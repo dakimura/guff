@@ -91,6 +91,11 @@ var atoms = []string{
 	"\\p{cased letter}", "\\p{Cased-Letter}", "\\p{Nd}", "\\p{^}", "\\p^",
 	"\\p{Han}", "\\pX", "\\p{Latin", "\\p{L}\\p{L}", "(?i)\\p{Greek}",
 	"(?i)\\pL", "(?i)\\p{Lu}", "(?i)[\\p{Lu}]", "\\p{Xyz}", "\\P{Foo}",
+	// Script names that are not already canonical: go1.27 looks them up
+	// through canonicalName (aliases.scripts), go1.26 rejected them.
+	"\\p{Old_Italic}", "\\p{old italic}", "\\p{OLD-ITALIC}", "\\P{Old_Italic}",
+	"\\p{Olditalic}", "\\p{^Old_Italic}", "(?i)\\p{Old_Italic}", "[\\p{Old_Italic}]",
+	"\\p{greek}", "\\p{GREEK}", "\\p{Tolong_Siki}", "\\p{Garay}", "\\p{Old_Italics}",
 
 	// Character classes.
 	"[a]", "[^a]", "[]", "[]a]", "[^]a]", "[a", "[^a", "[-]", "[a-]", "[-a]",
@@ -142,7 +147,7 @@ var wrappers = []string{
 // that quietly stops straddling the limit.
 const (
 	maxRunesLimit = 128 << 20 / 4
-	runesPerPC    = 1424
+	runesPerPC    = 1482
 )
 
 // standalone covers what the grid cannot express: the depth and size limits,
@@ -174,7 +179,7 @@ func standalone() []string {
 		"(?:a{1000}){1000}{1000}",
 		// ErrLarge via maxRunes, which is a different counter from checkSize's:
 		// it sums len(re.Rune) over every pushed class. `\pC` is the densest
-		// class Go has (1424 runes for three bytes of pattern), so these two
+		// class Go has (1482 runes under Unicode 17 for three bytes of pattern), so these two
 		// rows straddle the limit as cheaply as it can be straddled — they are
 		// still the largest rows in the file by two orders of magnitude, which
 		// is the price of covering a counter whose threshold is 33.5M runes.

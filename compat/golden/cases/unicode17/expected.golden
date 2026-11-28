@@ -1,0 +1,17 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unicode17
+# Produced by running golangci-lint on compat/golden/cases/unicode17/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+docascii/docascii.go:4:1:gofmt::File is not properly formatted
+docdigit/docdigit.go:4:1:gofmt::File is not properly formatted
+docupper/docupper.go:4:1:gofmt::File is not properly formatted
+mux/mux.go:7:18:govet::httpmux: possible enhanced ServeMux pattern used with Go version before 1.22 (update go.mod file?)
+mux/mux.go:8:18:govet::httpmux: possible enhanced ServeMux pattern used with Go version before 1.22 (update go.mod file?)
+mux/mux.go:10:18:govet::httpmux: possible enhanced ServeMux pattern used with Go version before 1.22 (update go.mod file?)
+sa/sa.go:19:21:staticcheck::SA1000: error parsing regexp: invalid character class range: `\\p{Old_Italics}`
+sa/sa.go:21:21:staticcheck::SA1000: error parsing regexp: invalid character class range: `\\p{NotAScript}`
+sa/sa.go:30:40:staticcheck::SA1001: template: :1: bad character U+00A7 '§'

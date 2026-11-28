@@ -2132,6 +2132,14 @@ fn unicode_table(name: &[u8]) -> Option<(UnicodeTable, Option<UnicodeTable>, i32
             return Some((t, lookup(FOLD_CATEGORY, actual.as_bytes()), 1));
         }
     }
+    // go1.27 added the same for unicode.Scripts (`aliases.scripts`): a script
+    // whose key is not already canonical — `Old_Italic`, `Tolong_Siki` — is
+    // found by its canonical form (`Olditalic`). go1.26 rejected those.
+    for &(script, t) in SCRIPTS {
+        if canonical_name(script.as_bytes()) == name {
+            return Some((t, lookup(FOLD_SCRIPT, script.as_bytes()), 1));
+        }
+    }
     None
 }
 

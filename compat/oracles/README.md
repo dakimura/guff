@@ -56,7 +56,7 @@ same rule [`../golden`](../golden/README.md) follows.
 | `gotime` | `crates/guff-staticcheck/tests/testdata/gostd/time_parse.tsv` | `gostd::time` (SA1002) |
 | `gourl` | `crates/guff-staticcheck/tests/testdata/gostd/url_parse.tsv` | `gostd::url`, `gostd::netip` (SA1007) |
 | `goquote` | `crates/guff-staticcheck/tests/testdata/gostd/quote.tsv` | `gostd::strconv` |
-| `goquote-table` | `crates/guff-staticcheck/src/gostd/isprint_table.rs` | `gostd::strconv::is_print` |
+| `goquote-table` | `crates/guff-gostd/src/isprint_table.rs` | `guff_gostd::strconv::is_print` |
 | `gotemplate` | `crates/guff-staticcheck/tests/testdata/gostd/template_parse.tsv` | `gostd::template`, `gostd::fmt` (SA1001) |
 | `gotemplate-table` | `crates/guff-staticcheck/src/gostd/unicode_table.rs` | `gostd::unicode` |
 | `goregexp` | `crates/guff-staticcheck/tests/testdata/gostd/regexp_compile.tsv` | `gostd::regexp` (SA1000) |
@@ -125,3 +125,8 @@ Two couplings are worth knowing before you regenerate:
   above. `goregexp-table` is the one where a bump is visible to users twice over:
   a script or category Go adds becomes a `\p{…}` that stops being a finding, and
   the range sizes move the rune budget behind `expression too large`.
+  Regenerate the tables with the Go that **built the pinned golangci-lint**
+  (`go version -m $(which golangci-lint)`), not the one on PATH: go1.27 carries
+  Unicode 17.0.0 and go1.26 carries 15.0.0. `scripts/gen-doccomment-tables.go`
+  (guff-ast's doc-comment L/Lu/Nd/P) moves with them, and the `unicode17`
+  golden case holds one Unicode 16 character per table-driven finding.

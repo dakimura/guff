@@ -46,11 +46,9 @@ fn is_serve_mux_register(full_name: &str) -> bool {
 
 /// `/\{[_\pL][_\pL\p{Nd}]*(\.\.\.)?\}` matches somewhere in `pat`.
 ///
-/// DEFERRED: the L / Nd tables were generated from go1.26.5 (Unicode 15.0.0);
-/// golangci-lint v2.15.0 is built with go1.27 (Unicode 17.0.0), so a wildcard
-/// name made of a letter assigned in Unicode 16 or 17 is reported upstream and
-/// not here. The fix is regenerating the shared tables (which also moves
-/// gofmt's doc-comment parsing and SA1001's template lexer), not a local copy.
+/// The L / Nd tables are the shared doc-comment ones, generated from the Go
+/// that builds the pinned golangci-lint (Unicode 17.0.0 under go1.27); the
+/// `unicode17` golden case holds wildcard names made of Unicode 16 letters.
 fn has_wildcard(pat: &str) -> bool {
     let mut rest = pat;
     while let Some(i) = rest.find("/{") {
