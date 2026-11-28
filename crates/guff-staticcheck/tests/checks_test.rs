@@ -760,7 +760,7 @@ fn sa1007_flags_invalid_urls() {
     // Pin the whole message: `contains("is not a valid URL")` only checks
     // staticcheck's own wrapper, never the `net/url` error inside it — which
     // is the part that used to come from a Rust crate and match nothing.
-    // Expectations are golangci-lint 2.12.2's output (compat/golden).
+    // Expectations are golangci-lint's output (compat/golden).
     let messages = support::run_analyzer(sa1007::analyzer(), &pkg);
     assert_eq!(
         messages,
@@ -777,6 +777,13 @@ fn sa1007_flags_invalid_urls() {
             // `%q` renders the ill-formed byte as `\xff`; a U+FFFD would have
             // printed `\xef\xbf\xbd`, three escapes where Go writes one.
             r#""http://example.com/\x7f\xff" is not a valid URL: parse "http://example.com/\x7f\xff": net/url: invalid control character in URL"#.to_string(),
+            // urlstrictcolons: http/https split the port at the first colon.
+            r#""http://h1:5432:5433/" is not a valid URL: parse "http://h1:5432:5433/": invalid port ":5432:5433" after host"#.to_string(),
+            r#""https://h1:5432:5433/" is not a valid URL: parse "https://h1:5432:5433/": invalid port ":5432:5433" after host"#.to_string(),
+            r#""HTTP://h1:5432:5433/" is not a valid URL: parse "HTTP://h1:5432:5433/": invalid port ":5432:5433" after host"#.to_string(),
+            r#""http://h::" is not a valid URL: parse "http://h::": invalid port "::" after host"#.to_string(),
+            r#""http://h:80:" is not a valid URL: parse "http://h:80:": invalid port ":80:" after host"#.to_string(),
+            r#""http://u@h:1:2/" is not a valid URL: parse "http://u@h:1:2/": invalid port ":1:2" after host"#.to_string(),
         ],
     );
 }

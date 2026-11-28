@@ -98,6 +98,12 @@ sa1007/bad/bad.go:13:12:staticcheck::SA1007: "http://x[::1]/" is not a valid URL
 sa1007/bad/bad.go:14:12:staticcheck::SA1007: "http://[12345::]/" is not a valid URL: parse "http://[12345::]/": invalid host: ParseAddr("12345::"): each group must have 4 or less digits (at "12345::")
 sa1007/bad/bad.go:15:12:staticcheck::SA1007: "http://us er@host/" is not a valid URL: parse "http://us er@host/": net/url: invalid userinfo
 sa1007/bad/bad.go:18:12:staticcheck::SA1007: "http://example.com/\\x7f\\xff" is not a valid URL: parse "http://example.com/\\x7f\\xff": net/url: invalid control character in URL
+sa1007/bad/bad.go:22:12:staticcheck::SA1007: "http://h1:5432:5433/" is not a valid URL: parse "http://h1:5432:5433/": invalid port ":5432:5433" after host
+sa1007/bad/bad.go:23:12:staticcheck::SA1007: "https://h1:5432:5433/" is not a valid URL: parse "https://h1:5432:5433/": invalid port ":5432:5433" after host
+sa1007/bad/bad.go:24:12:staticcheck::SA1007: "HTTP://h1:5432:5433/" is not a valid URL: parse "HTTP://h1:5432:5433/": invalid port ":5432:5433" after host
+sa1007/bad/bad.go:25:12:staticcheck::SA1007: "http://h::" is not a valid URL: parse "http://h::": invalid port "::" after host
+sa1007/bad/bad.go:26:12:staticcheck::SA1007: "http://h:80:" is not a valid URL: parse "http://h:80:": invalid port ":80:" after host
+sa1007/bad/bad.go:27:12:staticcheck::SA1007: "http://u@h:1:2/" is not a valid URL: parse "http://u@h:1:2/": invalid port ":1:2" after host
 sa1008/bad/bad.go:10:9:staticcheck::SA1008: keys in http.Header are canonicalized, "host" is not canonical; fix the constant or use http.CanonicalHeaderKey
 sa1008/bad/bad.go:18:38:staticcheck::SA4009: argument v is overwritten before first use
 sa1008/bad/bad.go:19:2:staticcheck::SA4009(related information): assignment to v
