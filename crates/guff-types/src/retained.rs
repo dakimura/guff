@@ -27,6 +27,15 @@ pub struct RetainedBytes {
     pub intern_tables: usize,
     /// `Info` map entry estimates (Arc-deduped).
     pub info_maps: usize,
+    /// Breakdown of [`Self::type_slots`] (PERF_TASKS_V9 §V9-3): distinct base
+    /// `Arc`s and their summed len / capacity, and summed overlay len / capacity.
+    pub type_bases: usize,
+    pub type_base_len: usize,
+    pub type_base_cap: usize,
+    pub type_overlay_len: usize,
+    pub type_overlay_cap: usize,
+    /// Base elements shadowed by a per-arena private copy (`Layered::patch`).
+    pub type_patch_len: usize,
 }
 
 impl RetainedBytes {

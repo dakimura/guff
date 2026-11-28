@@ -181,6 +181,15 @@ pub fn report_packages(label: &str, packages: &[Arc<Package>]) {
         mib(r.arenas.types_total()),
     );
     eprintln!(
+        "guff:   type slots: bases={} base len={} cap={}  overlays len={} cap={}  patched={}",
+        r.arenas.type_bases,
+        r.arenas.type_base_len,
+        r.arenas.type_base_cap,
+        r.arenas.type_overlay_len,
+        r.arenas.type_overlay_cap,
+        r.arenas.type_patch_len,
+    );
+    eprintln!(
         "guff:   Info maps: {:.1}MiB",
         mib(r.arenas.info_maps)
     );
