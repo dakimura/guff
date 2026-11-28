@@ -810,9 +810,9 @@
 "http://host:80#%zz"	687474703a2f2f686f73743a383023257a7a	parse "http://host:80#%zz": invalid URL escape "%zz"
 "http://host:80#fr ag"	687474703a2f2f686f73743a3830236672206167	
 "http://host:80/p?q#f"	687474703a2f2f686f73743a38302f703f712366	
-"http://host:80:opaque"	687474703a2f2f686f73743a38303a6f7061717565	parse "http://host:80:opaque": invalid port ":opaque" after host
+"http://host:80:opaque"	687474703a2f2f686f73743a38303a6f7061717565	parse "http://host:80:opaque": invalid port ":80:opaque" after host
 "http://host:80rel/path"	687474703a2f2f686f73743a383072656c2f70617468	parse "http://host:80rel/path": invalid port ":80rel" after host
-"http://host:80a:b/c"	687474703a2f2f686f73743a3830613a622f63	parse "http://host:80a:b/c": invalid port ":b" after host
+"http://host:80a:b/c"	687474703a2f2f686f73743a3830613a622f63	parse "http://host:80a:b/c": invalid port ":80a:b" after host
 "http://host:80./rel"	687474703a2f2f686f73743a38302e2f72656c	parse "http://host:80./rel": invalid port ":80." after host
 "http://host:80../rel"	687474703a2f2f686f73743a38302e2e2f72656c	parse "http://host:80../rel": invalid port ":80.." after host
 "http://host:"	687474703a2f2f686f73743a	
@@ -831,9 +831,9 @@
 "http://host:#%zz"	687474703a2f2f686f73743a23257a7a	parse "http://host:#%zz": invalid URL escape "%zz"
 "http://host:#fr ag"	687474703a2f2f686f73743a236672206167	
 "http://host:/p?q#f"	687474703a2f2f686f73743a2f703f712366	
-"http://host::opaque"	687474703a2f2f686f73743a3a6f7061717565	parse "http://host::opaque": invalid port ":opaque" after host
+"http://host::opaque"	687474703a2f2f686f73743a3a6f7061717565	parse "http://host::opaque": invalid port "::opaque" after host
 "http://host:rel/path"	687474703a2f2f686f73743a72656c2f70617468	parse "http://host:rel/path": invalid port ":rel" after host
-"http://host:a:b/c"	687474703a2f2f686f73743a613a622f63	parse "http://host:a:b/c": invalid port ":b" after host
+"http://host:a:b/c"	687474703a2f2f686f73743a613a622f63	parse "http://host:a:b/c": invalid port ":a:b" after host
 "http://host:./rel"	687474703a2f2f686f73743a2e2f72656c	parse "http://host:./rel": invalid port ":." after host
 "http://host:../rel"	687474703a2f2f686f73743a2e2e2f72656c	parse "http://host:../rel": invalid port ":.." after host
 "http://host:port"	687474703a2f2f686f73743a706f7274	parse "http://host:port": invalid port ":port" after host
@@ -852,32 +852,32 @@
 "http://host:port#%zz"	687474703a2f2f686f73743a706f727423257a7a	parse "http://host:port": invalid port ":port" after host
 "http://host:port#fr ag"	687474703a2f2f686f73743a706f7274236672206167	parse "http://host:port": invalid port ":port" after host
 "http://host:port/p?q#f"	687474703a2f2f686f73743a706f72742f703f712366	parse "http://host:port/p?q": invalid port ":port" after host
-"http://host:port:opaque"	687474703a2f2f686f73743a706f72743a6f7061717565	parse "http://host:port:opaque": invalid port ":opaque" after host
+"http://host:port:opaque"	687474703a2f2f686f73743a706f72743a6f7061717565	parse "http://host:port:opaque": invalid port ":port:opaque" after host
 "http://host:portrel/path"	687474703a2f2f686f73743a706f727472656c2f70617468	parse "http://host:portrel/path": invalid port ":portrel" after host
-"http://host:porta:b/c"	687474703a2f2f686f73743a706f7274613a622f63	parse "http://host:porta:b/c": invalid port ":b" after host
+"http://host:porta:b/c"	687474703a2f2f686f73743a706f7274613a622f63	parse "http://host:porta:b/c": invalid port ":porta:b" after host
 "http://host:port./rel"	687474703a2f2f686f73743a706f72742e2f72656c	parse "http://host:port./rel": invalid port ":port." after host
 "http://host:port../rel"	687474703a2f2f686f73743a706f72742e2e2f72656c	parse "http://host:port../rel": invalid port ":port.." after host
-"http://host:80:90"	687474703a2f2f686f73743a38303a3930	
-"http://host:80:90/"	687474703a2f2f686f73743a38303a39302f	
-"http://host:80:90/path"	687474703a2f2f686f73743a38303a39302f70617468	
-"http://host:80:90/path/to"	687474703a2f2f686f73743a38303a39302f706174682f746f	
-"http://host:80:90/pa th"	687474703a2f2f686f73743a38303a39302f7061207468	
-"http://host:80:90/%2f"	687474703a2f2f686f73743a38303a39302f253266	
-"http://host:80:90/%zz"	687474703a2f2f686f73743a38303a39302f257a7a	parse "http://host:80:90/%zz": invalid URL escape "%zz"
-"http://host:80:90/%"	687474703a2f2f686f73743a38303a39302f25	parse "http://host:80:90/%": invalid URL escape "%"
-"http://host:80:90?"	687474703a2f2f686f73743a38303a39303f	
-"http://host:80:90?a=b"	687474703a2f2f686f73743a38303a39303f613d62	
-"http://host:80:90?a=b?c=d"	687474703a2f2f686f73743a38303a39303f613d623f633d64	
-"http://host:80:90#"	687474703a2f2f686f73743a38303a393023	
-"http://host:80:90#frag"	687474703a2f2f686f73743a38303a39302366726167	
-"http://host:80:90#%zz"	687474703a2f2f686f73743a38303a393023257a7a	parse "http://host:80:90#%zz": invalid URL escape "%zz"
-"http://host:80:90#fr ag"	687474703a2f2f686f73743a38303a3930236672206167	
-"http://host:80:90/p?q#f"	687474703a2f2f686f73743a38303a39302f703f712366	
-"http://host:80:90:opaque"	687474703a2f2f686f73743a38303a39303a6f7061717565	parse "http://host:80:90:opaque": invalid port ":opaque" after host
-"http://host:80:90rel/path"	687474703a2f2f686f73743a38303a393072656c2f70617468	parse "http://host:80:90rel/path": invalid port ":90rel" after host
-"http://host:80:90a:b/c"	687474703a2f2f686f73743a38303a3930613a622f63	parse "http://host:80:90a:b/c": invalid port ":b" after host
-"http://host:80:90./rel"	687474703a2f2f686f73743a38303a39302e2f72656c	parse "http://host:80:90./rel": invalid port ":90." after host
-"http://host:80:90../rel"	687474703a2f2f686f73743a38303a39302e2e2f72656c	parse "http://host:80:90../rel": invalid port ":90.." after host
+"http://host:80:90"	687474703a2f2f686f73743a38303a3930	parse "http://host:80:90": invalid port ":80:90" after host
+"http://host:80:90/"	687474703a2f2f686f73743a38303a39302f	parse "http://host:80:90/": invalid port ":80:90" after host
+"http://host:80:90/path"	687474703a2f2f686f73743a38303a39302f70617468	parse "http://host:80:90/path": invalid port ":80:90" after host
+"http://host:80:90/path/to"	687474703a2f2f686f73743a38303a39302f706174682f746f	parse "http://host:80:90/path/to": invalid port ":80:90" after host
+"http://host:80:90/pa th"	687474703a2f2f686f73743a38303a39302f7061207468	parse "http://host:80:90/pa th": invalid port ":80:90" after host
+"http://host:80:90/%2f"	687474703a2f2f686f73743a38303a39302f253266	parse "http://host:80:90/%2f": invalid port ":80:90" after host
+"http://host:80:90/%zz"	687474703a2f2f686f73743a38303a39302f257a7a	parse "http://host:80:90/%zz": invalid port ":80:90" after host
+"http://host:80:90/%"	687474703a2f2f686f73743a38303a39302f25	parse "http://host:80:90/%": invalid port ":80:90" after host
+"http://host:80:90?"	687474703a2f2f686f73743a38303a39303f	parse "http://host:80:90?": invalid port ":80:90" after host
+"http://host:80:90?a=b"	687474703a2f2f686f73743a38303a39303f613d62	parse "http://host:80:90?a=b": invalid port ":80:90" after host
+"http://host:80:90?a=b?c=d"	687474703a2f2f686f73743a38303a39303f613d623f633d64	parse "http://host:80:90?a=b?c=d": invalid port ":80:90" after host
+"http://host:80:90#"	687474703a2f2f686f73743a38303a393023	parse "http://host:80:90": invalid port ":80:90" after host
+"http://host:80:90#frag"	687474703a2f2f686f73743a38303a39302366726167	parse "http://host:80:90": invalid port ":80:90" after host
+"http://host:80:90#%zz"	687474703a2f2f686f73743a38303a393023257a7a	parse "http://host:80:90": invalid port ":80:90" after host
+"http://host:80:90#fr ag"	687474703a2f2f686f73743a38303a3930236672206167	parse "http://host:80:90": invalid port ":80:90" after host
+"http://host:80:90/p?q#f"	687474703a2f2f686f73743a38303a39302f703f712366	parse "http://host:80:90/p?q": invalid port ":80:90" after host
+"http://host:80:90:opaque"	687474703a2f2f686f73743a38303a39303a6f7061717565	parse "http://host:80:90:opaque": invalid port ":80:90:opaque" after host
+"http://host:80:90rel/path"	687474703a2f2f686f73743a38303a393072656c2f70617468	parse "http://host:80:90rel/path": invalid port ":80:90rel" after host
+"http://host:80:90a:b/c"	687474703a2f2f686f73743a38303a3930613a622f63	parse "http://host:80:90a:b/c": invalid port ":80:90a:b" after host
+"http://host:80:90./rel"	687474703a2f2f686f73743a38303a39302e2f72656c	parse "http://host:80:90./rel": invalid port ":80:90." after host
+"http://host:80:90../rel"	687474703a2f2f686f73743a38303a39302e2e2f72656c	parse "http://host:80:90../rel": invalid port ":80:90.." after host
 "http://h o st"	687474703a2f2f68206f207374	parse "http://h o st": invalid character " " in host name
 "http://h o st/"	687474703a2f2f68206f2073742f	parse "http://h o st/": invalid character " " in host name
 "http://h o st/path"	687474703a2f2f68206f2073742f70617468	parse "http://h o st/path": invalid character " " in host name
@@ -1523,9 +1523,9 @@
 "https://host:80#%zz"	68747470733a2f2f686f73743a383023257a7a	parse "https://host:80#%zz": invalid URL escape "%zz"
 "https://host:80#fr ag"	68747470733a2f2f686f73743a3830236672206167	
 "https://host:80/p?q#f"	68747470733a2f2f686f73743a38302f703f712366	
-"https://host:80:opaque"	68747470733a2f2f686f73743a38303a6f7061717565	parse "https://host:80:opaque": invalid port ":opaque" after host
+"https://host:80:opaque"	68747470733a2f2f686f73743a38303a6f7061717565	parse "https://host:80:opaque": invalid port ":80:opaque" after host
 "https://host:80rel/path"	68747470733a2f2f686f73743a383072656c2f70617468	parse "https://host:80rel/path": invalid port ":80rel" after host
-"https://host:80a:b/c"	68747470733a2f2f686f73743a3830613a622f63	parse "https://host:80a:b/c": invalid port ":b" after host
+"https://host:80a:b/c"	68747470733a2f2f686f73743a3830613a622f63	parse "https://host:80a:b/c": invalid port ":80a:b" after host
 "https://host:80./rel"	68747470733a2f2f686f73743a38302e2f72656c	parse "https://host:80./rel": invalid port ":80." after host
 "https://host:80../rel"	68747470733a2f2f686f73743a38302e2e2f72656c	parse "https://host:80../rel": invalid port ":80.." after host
 "https://host:"	68747470733a2f2f686f73743a	
@@ -1544,9 +1544,9 @@
 "https://host:#%zz"	68747470733a2f2f686f73743a23257a7a	parse "https://host:#%zz": invalid URL escape "%zz"
 "https://host:#fr ag"	68747470733a2f2f686f73743a236672206167	
 "https://host:/p?q#f"	68747470733a2f2f686f73743a2f703f712366	
-"https://host::opaque"	68747470733a2f2f686f73743a3a6f7061717565	parse "https://host::opaque": invalid port ":opaque" after host
+"https://host::opaque"	68747470733a2f2f686f73743a3a6f7061717565	parse "https://host::opaque": invalid port "::opaque" after host
 "https://host:rel/path"	68747470733a2f2f686f73743a72656c2f70617468	parse "https://host:rel/path": invalid port ":rel" after host
-"https://host:a:b/c"	68747470733a2f2f686f73743a613a622f63	parse "https://host:a:b/c": invalid port ":b" after host
+"https://host:a:b/c"	68747470733a2f2f686f73743a613a622f63	parse "https://host:a:b/c": invalid port ":a:b" after host
 "https://host:./rel"	68747470733a2f2f686f73743a2e2f72656c	parse "https://host:./rel": invalid port ":." after host
 "https://host:../rel"	68747470733a2f2f686f73743a2e2e2f72656c	parse "https://host:../rel": invalid port ":.." after host
 "https://host:port"	68747470733a2f2f686f73743a706f7274	parse "https://host:port": invalid port ":port" after host
@@ -1565,32 +1565,32 @@
 "https://host:port#%zz"	68747470733a2f2f686f73743a706f727423257a7a	parse "https://host:port": invalid port ":port" after host
 "https://host:port#fr ag"	68747470733a2f2f686f73743a706f7274236672206167	parse "https://host:port": invalid port ":port" after host
 "https://host:port/p?q#f"	68747470733a2f2f686f73743a706f72742f703f712366	parse "https://host:port/p?q": invalid port ":port" after host
-"https://host:port:opaque"	68747470733a2f2f686f73743a706f72743a6f7061717565	parse "https://host:port:opaque": invalid port ":opaque" after host
+"https://host:port:opaque"	68747470733a2f2f686f73743a706f72743a6f7061717565	parse "https://host:port:opaque": invalid port ":port:opaque" after host
 "https://host:portrel/path"	68747470733a2f2f686f73743a706f727472656c2f70617468	parse "https://host:portrel/path": invalid port ":portrel" after host
-"https://host:porta:b/c"	68747470733a2f2f686f73743a706f7274613a622f63	parse "https://host:porta:b/c": invalid port ":b" after host
+"https://host:porta:b/c"	68747470733a2f2f686f73743a706f7274613a622f63	parse "https://host:porta:b/c": invalid port ":porta:b" after host
 "https://host:port./rel"	68747470733a2f2f686f73743a706f72742e2f72656c	parse "https://host:port./rel": invalid port ":port." after host
 "https://host:port../rel"	68747470733a2f2f686f73743a706f72742e2e2f72656c	parse "https://host:port../rel": invalid port ":port.." after host
-"https://host:80:90"	68747470733a2f2f686f73743a38303a3930	
-"https://host:80:90/"	68747470733a2f2f686f73743a38303a39302f	
-"https://host:80:90/path"	68747470733a2f2f686f73743a38303a39302f70617468	
-"https://host:80:90/path/to"	68747470733a2f2f686f73743a38303a39302f706174682f746f	
-"https://host:80:90/pa th"	68747470733a2f2f686f73743a38303a39302f7061207468	
-"https://host:80:90/%2f"	68747470733a2f2f686f73743a38303a39302f253266	
-"https://host:80:90/%zz"	68747470733a2f2f686f73743a38303a39302f257a7a	parse "https://host:80:90/%zz": invalid URL escape "%zz"
-"https://host:80:90/%"	68747470733a2f2f686f73743a38303a39302f25	parse "https://host:80:90/%": invalid URL escape "%"
-"https://host:80:90?"	68747470733a2f2f686f73743a38303a39303f	
-"https://host:80:90?a=b"	68747470733a2f2f686f73743a38303a39303f613d62	
-"https://host:80:90?a=b?c=d"	68747470733a2f2f686f73743a38303a39303f613d623f633d64	
-"https://host:80:90#"	68747470733a2f2f686f73743a38303a393023	
-"https://host:80:90#frag"	68747470733a2f2f686f73743a38303a39302366726167	
-"https://host:80:90#%zz"	68747470733a2f2f686f73743a38303a393023257a7a	parse "https://host:80:90#%zz": invalid URL escape "%zz"
-"https://host:80:90#fr ag"	68747470733a2f2f686f73743a38303a3930236672206167	
-"https://host:80:90/p?q#f"	68747470733a2f2f686f73743a38303a39302f703f712366	
-"https://host:80:90:opaque"	68747470733a2f2f686f73743a38303a39303a6f7061717565	parse "https://host:80:90:opaque": invalid port ":opaque" after host
-"https://host:80:90rel/path"	68747470733a2f2f686f73743a38303a393072656c2f70617468	parse "https://host:80:90rel/path": invalid port ":90rel" after host
-"https://host:80:90a:b/c"	68747470733a2f2f686f73743a38303a3930613a622f63	parse "https://host:80:90a:b/c": invalid port ":b" after host
-"https://host:80:90./rel"	68747470733a2f2f686f73743a38303a39302e2f72656c	parse "https://host:80:90./rel": invalid port ":90." after host
-"https://host:80:90../rel"	68747470733a2f2f686f73743a38303a39302e2e2f72656c	parse "https://host:80:90../rel": invalid port ":90.." after host
+"https://host:80:90"	68747470733a2f2f686f73743a38303a3930	parse "https://host:80:90": invalid port ":80:90" after host
+"https://host:80:90/"	68747470733a2f2f686f73743a38303a39302f	parse "https://host:80:90/": invalid port ":80:90" after host
+"https://host:80:90/path"	68747470733a2f2f686f73743a38303a39302f70617468	parse "https://host:80:90/path": invalid port ":80:90" after host
+"https://host:80:90/path/to"	68747470733a2f2f686f73743a38303a39302f706174682f746f	parse "https://host:80:90/path/to": invalid port ":80:90" after host
+"https://host:80:90/pa th"	68747470733a2f2f686f73743a38303a39302f7061207468	parse "https://host:80:90/pa th": invalid port ":80:90" after host
+"https://host:80:90/%2f"	68747470733a2f2f686f73743a38303a39302f253266	parse "https://host:80:90/%2f": invalid port ":80:90" after host
+"https://host:80:90/%zz"	68747470733a2f2f686f73743a38303a39302f257a7a	parse "https://host:80:90/%zz": invalid port ":80:90" after host
+"https://host:80:90/%"	68747470733a2f2f686f73743a38303a39302f25	parse "https://host:80:90/%": invalid port ":80:90" after host
+"https://host:80:90?"	68747470733a2f2f686f73743a38303a39303f	parse "https://host:80:90?": invalid port ":80:90" after host
+"https://host:80:90?a=b"	68747470733a2f2f686f73743a38303a39303f613d62	parse "https://host:80:90?a=b": invalid port ":80:90" after host
+"https://host:80:90?a=b?c=d"	68747470733a2f2f686f73743a38303a39303f613d623f633d64	parse "https://host:80:90?a=b?c=d": invalid port ":80:90" after host
+"https://host:80:90#"	68747470733a2f2f686f73743a38303a393023	parse "https://host:80:90": invalid port ":80:90" after host
+"https://host:80:90#frag"	68747470733a2f2f686f73743a38303a39302366726167	parse "https://host:80:90": invalid port ":80:90" after host
+"https://host:80:90#%zz"	68747470733a2f2f686f73743a38303a393023257a7a	parse "https://host:80:90": invalid port ":80:90" after host
+"https://host:80:90#fr ag"	68747470733a2f2f686f73743a38303a3930236672206167	parse "https://host:80:90": invalid port ":80:90" after host
+"https://host:80:90/p?q#f"	68747470733a2f2f686f73743a38303a39302f703f712366	parse "https://host:80:90/p?q": invalid port ":80:90" after host
+"https://host:80:90:opaque"	68747470733a2f2f686f73743a38303a39303a6f7061717565	parse "https://host:80:90:opaque": invalid port ":80:90:opaque" after host
+"https://host:80:90rel/path"	68747470733a2f2f686f73743a38303a393072656c2f70617468	parse "https://host:80:90rel/path": invalid port ":80:90rel" after host
+"https://host:80:90a:b/c"	68747470733a2f2f686f73743a38303a3930613a622f63	parse "https://host:80:90a:b/c": invalid port ":80:90a:b" after host
+"https://host:80:90./rel"	68747470733a2f2f686f73743a38303a39302e2f72656c	parse "https://host:80:90./rel": invalid port ":80:90." after host
+"https://host:80:90../rel"	68747470733a2f2f686f73743a38303a39302e2e2f72656c	parse "https://host:80:90../rel": invalid port ":80:90.." after host
 "https://h o st"	68747470733a2f2f68206f207374	parse "https://h o st": invalid character " " in host name
 "https://h o st/"	68747470733a2f2f68206f2073742f	parse "https://h o st/": invalid character " " in host name
 "https://h o st/path"	68747470733a2f2f68206f2073742f70617468	parse "https://h o st/path": invalid character " " in host name
@@ -2949,9 +2949,9 @@
 "HTTP://host:80#%zz"	485454503a2f2f686f73743a383023257a7a	parse "HTTP://host:80#%zz": invalid URL escape "%zz"
 "HTTP://host:80#fr ag"	485454503a2f2f686f73743a3830236672206167	
 "HTTP://host:80/p?q#f"	485454503a2f2f686f73743a38302f703f712366	
-"HTTP://host:80:opaque"	485454503a2f2f686f73743a38303a6f7061717565	parse "HTTP://host:80:opaque": invalid port ":opaque" after host
+"HTTP://host:80:opaque"	485454503a2f2f686f73743a38303a6f7061717565	parse "HTTP://host:80:opaque": invalid port ":80:opaque" after host
 "HTTP://host:80rel/path"	485454503a2f2f686f73743a383072656c2f70617468	parse "HTTP://host:80rel/path": invalid port ":80rel" after host
-"HTTP://host:80a:b/c"	485454503a2f2f686f73743a3830613a622f63	parse "HTTP://host:80a:b/c": invalid port ":b" after host
+"HTTP://host:80a:b/c"	485454503a2f2f686f73743a3830613a622f63	parse "HTTP://host:80a:b/c": invalid port ":80a:b" after host
 "HTTP://host:80./rel"	485454503a2f2f686f73743a38302e2f72656c	parse "HTTP://host:80./rel": invalid port ":80." after host
 "HTTP://host:80../rel"	485454503a2f2f686f73743a38302e2e2f72656c	parse "HTTP://host:80../rel": invalid port ":80.." after host
 "HTTP://host:"	485454503a2f2f686f73743a	
@@ -2970,9 +2970,9 @@
 "HTTP://host:#%zz"	485454503a2f2f686f73743a23257a7a	parse "HTTP://host:#%zz": invalid URL escape "%zz"
 "HTTP://host:#fr ag"	485454503a2f2f686f73743a236672206167	
 "HTTP://host:/p?q#f"	485454503a2f2f686f73743a2f703f712366	
-"HTTP://host::opaque"	485454503a2f2f686f73743a3a6f7061717565	parse "HTTP://host::opaque": invalid port ":opaque" after host
+"HTTP://host::opaque"	485454503a2f2f686f73743a3a6f7061717565	parse "HTTP://host::opaque": invalid port "::opaque" after host
 "HTTP://host:rel/path"	485454503a2f2f686f73743a72656c2f70617468	parse "HTTP://host:rel/path": invalid port ":rel" after host
-"HTTP://host:a:b/c"	485454503a2f2f686f73743a613a622f63	parse "HTTP://host:a:b/c": invalid port ":b" after host
+"HTTP://host:a:b/c"	485454503a2f2f686f73743a613a622f63	parse "HTTP://host:a:b/c": invalid port ":a:b" after host
 "HTTP://host:./rel"	485454503a2f2f686f73743a2e2f72656c	parse "HTTP://host:./rel": invalid port ":." after host
 "HTTP://host:../rel"	485454503a2f2f686f73743a2e2e2f72656c	parse "HTTP://host:../rel": invalid port ":.." after host
 "HTTP://host:port"	485454503a2f2f686f73743a706f7274	parse "HTTP://host:port": invalid port ":port" after host
@@ -2991,32 +2991,32 @@
 "HTTP://host:port#%zz"	485454503a2f2f686f73743a706f727423257a7a	parse "HTTP://host:port": invalid port ":port" after host
 "HTTP://host:port#fr ag"	485454503a2f2f686f73743a706f7274236672206167	parse "HTTP://host:port": invalid port ":port" after host
 "HTTP://host:port/p?q#f"	485454503a2f2f686f73743a706f72742f703f712366	parse "HTTP://host:port/p?q": invalid port ":port" after host
-"HTTP://host:port:opaque"	485454503a2f2f686f73743a706f72743a6f7061717565	parse "HTTP://host:port:opaque": invalid port ":opaque" after host
+"HTTP://host:port:opaque"	485454503a2f2f686f73743a706f72743a6f7061717565	parse "HTTP://host:port:opaque": invalid port ":port:opaque" after host
 "HTTP://host:portrel/path"	485454503a2f2f686f73743a706f727472656c2f70617468	parse "HTTP://host:portrel/path": invalid port ":portrel" after host
-"HTTP://host:porta:b/c"	485454503a2f2f686f73743a706f7274613a622f63	parse "HTTP://host:porta:b/c": invalid port ":b" after host
+"HTTP://host:porta:b/c"	485454503a2f2f686f73743a706f7274613a622f63	parse "HTTP://host:porta:b/c": invalid port ":porta:b" after host
 "HTTP://host:port./rel"	485454503a2f2f686f73743a706f72742e2f72656c	parse "HTTP://host:port./rel": invalid port ":port." after host
 "HTTP://host:port../rel"	485454503a2f2f686f73743a706f72742e2e2f72656c	parse "HTTP://host:port../rel": invalid port ":port.." after host
-"HTTP://host:80:90"	485454503a2f2f686f73743a38303a3930	
-"HTTP://host:80:90/"	485454503a2f2f686f73743a38303a39302f	
-"HTTP://host:80:90/path"	485454503a2f2f686f73743a38303a39302f70617468	
-"HTTP://host:80:90/path/to"	485454503a2f2f686f73743a38303a39302f706174682f746f	
-"HTTP://host:80:90/pa th"	485454503a2f2f686f73743a38303a39302f7061207468	
-"HTTP://host:80:90/%2f"	485454503a2f2f686f73743a38303a39302f253266	
-"HTTP://host:80:90/%zz"	485454503a2f2f686f73743a38303a39302f257a7a	parse "HTTP://host:80:90/%zz": invalid URL escape "%zz"
-"HTTP://host:80:90/%"	485454503a2f2f686f73743a38303a39302f25	parse "HTTP://host:80:90/%": invalid URL escape "%"
-"HTTP://host:80:90?"	485454503a2f2f686f73743a38303a39303f	
-"HTTP://host:80:90?a=b"	485454503a2f2f686f73743a38303a39303f613d62	
-"HTTP://host:80:90?a=b?c=d"	485454503a2f2f686f73743a38303a39303f613d623f633d64	
-"HTTP://host:80:90#"	485454503a2f2f686f73743a38303a393023	
-"HTTP://host:80:90#frag"	485454503a2f2f686f73743a38303a39302366726167	
-"HTTP://host:80:90#%zz"	485454503a2f2f686f73743a38303a393023257a7a	parse "HTTP://host:80:90#%zz": invalid URL escape "%zz"
-"HTTP://host:80:90#fr ag"	485454503a2f2f686f73743a38303a3930236672206167	
-"HTTP://host:80:90/p?q#f"	485454503a2f2f686f73743a38303a39302f703f712366	
-"HTTP://host:80:90:opaque"	485454503a2f2f686f73743a38303a39303a6f7061717565	parse "HTTP://host:80:90:opaque": invalid port ":opaque" after host
-"HTTP://host:80:90rel/path"	485454503a2f2f686f73743a38303a393072656c2f70617468	parse "HTTP://host:80:90rel/path": invalid port ":90rel" after host
-"HTTP://host:80:90a:b/c"	485454503a2f2f686f73743a38303a3930613a622f63	parse "HTTP://host:80:90a:b/c": invalid port ":b" after host
-"HTTP://host:80:90./rel"	485454503a2f2f686f73743a38303a39302e2f72656c	parse "HTTP://host:80:90./rel": invalid port ":90." after host
-"HTTP://host:80:90../rel"	485454503a2f2f686f73743a38303a39302e2e2f72656c	parse "HTTP://host:80:90../rel": invalid port ":90.." after host
+"HTTP://host:80:90"	485454503a2f2f686f73743a38303a3930	parse "HTTP://host:80:90": invalid port ":80:90" after host
+"HTTP://host:80:90/"	485454503a2f2f686f73743a38303a39302f	parse "HTTP://host:80:90/": invalid port ":80:90" after host
+"HTTP://host:80:90/path"	485454503a2f2f686f73743a38303a39302f70617468	parse "HTTP://host:80:90/path": invalid port ":80:90" after host
+"HTTP://host:80:90/path/to"	485454503a2f2f686f73743a38303a39302f706174682f746f	parse "HTTP://host:80:90/path/to": invalid port ":80:90" after host
+"HTTP://host:80:90/pa th"	485454503a2f2f686f73743a38303a39302f7061207468	parse "HTTP://host:80:90/pa th": invalid port ":80:90" after host
+"HTTP://host:80:90/%2f"	485454503a2f2f686f73743a38303a39302f253266	parse "HTTP://host:80:90/%2f": invalid port ":80:90" after host
+"HTTP://host:80:90/%zz"	485454503a2f2f686f73743a38303a39302f257a7a	parse "HTTP://host:80:90/%zz": invalid port ":80:90" after host
+"HTTP://host:80:90/%"	485454503a2f2f686f73743a38303a39302f25	parse "HTTP://host:80:90/%": invalid port ":80:90" after host
+"HTTP://host:80:90?"	485454503a2f2f686f73743a38303a39303f	parse "HTTP://host:80:90?": invalid port ":80:90" after host
+"HTTP://host:80:90?a=b"	485454503a2f2f686f73743a38303a39303f613d62	parse "HTTP://host:80:90?a=b": invalid port ":80:90" after host
+"HTTP://host:80:90?a=b?c=d"	485454503a2f2f686f73743a38303a39303f613d623f633d64	parse "HTTP://host:80:90?a=b?c=d": invalid port ":80:90" after host
+"HTTP://host:80:90#"	485454503a2f2f686f73743a38303a393023	parse "HTTP://host:80:90": invalid port ":80:90" after host
+"HTTP://host:80:90#frag"	485454503a2f2f686f73743a38303a39302366726167	parse "HTTP://host:80:90": invalid port ":80:90" after host
+"HTTP://host:80:90#%zz"	485454503a2f2f686f73743a38303a393023257a7a	parse "HTTP://host:80:90": invalid port ":80:90" after host
+"HTTP://host:80:90#fr ag"	485454503a2f2f686f73743a38303a3930236672206167	parse "HTTP://host:80:90": invalid port ":80:90" after host
+"HTTP://host:80:90/p?q#f"	485454503a2f2f686f73743a38303a39302f703f712366	parse "HTTP://host:80:90/p?q": invalid port ":80:90" after host
+"HTTP://host:80:90:opaque"	485454503a2f2f686f73743a38303a39303a6f7061717565	parse "HTTP://host:80:90:opaque": invalid port ":80:90:opaque" after host
+"HTTP://host:80:90rel/path"	485454503a2f2f686f73743a38303a393072656c2f70617468	parse "HTTP://host:80:90rel/path": invalid port ":80:90rel" after host
+"HTTP://host:80:90a:b/c"	485454503a2f2f686f73743a38303a3930613a622f63	parse "HTTP://host:80:90a:b/c": invalid port ":80:90a:b" after host
+"HTTP://host:80:90./rel"	485454503a2f2f686f73743a38303a39302e2f72656c	parse "HTTP://host:80:90./rel": invalid port ":80:90." after host
+"HTTP://host:80:90../rel"	485454503a2f2f686f73743a38303a39302e2e2f72656c	parse "HTTP://host:80:90../rel": invalid port ":80:90.." after host
 "HTTP://h o st"	485454503a2f2f68206f207374	parse "HTTP://h o st": invalid character " " in host name
 "HTTP://h o st/"	485454503a2f2f68206f2073742f	parse "HTTP://h o st/": invalid character " " in host name
 "HTTP://h o st/path"	485454503a2f2f68206f2073742f70617468	parse "HTTP://h o st/path": invalid character " " in host name
@@ -6434,8 +6434,8 @@
 "http://[fe80::1%25%32%35en0]"	687474703a2f2f5b666538303a3a31253235253332253335656e305d	
 "http://host/#a#b"	687474703a2f2f686f73742f23612362	
 "postgres://h1:5432,h2:5433/db"	706f7374677265733a2f2f68313a353433322c68323a353433332f6462	
-"http://h1:5432,h2:5433/db"	687474703a2f2f68313a353433322c68323a353433332f6462	
+"http://h1:5432,h2:5433/db"	687474703a2f2f68313a353433322c68323a353433332f6462	parse "http://h1:5432,h2:5433/db": invalid port ":5432,h2:5433" after host
 "scheme://h1:5432:5433/"	736368656d653a2f2f68313a353433323a353433332f	
-"http://h1:5432:5433/"	687474703a2f2f68313a353433323a353433332f	
+"http://h1:5432:5433/"	687474703a2f2f68313a353433323a353433332f	parse "http://h1:5432:5433/": invalid port ":5432:5433" after host
 "http://é.example.com/"	687474703a2f2fc3a92e6578616d706c652e636f6d2f	
 "http://example.com/é"	687474703a2f2f6578616d706c652e636f6d2fc3a9	

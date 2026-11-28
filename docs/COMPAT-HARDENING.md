@@ -1957,6 +1957,8 @@ Go 1.26 は http/https のホストで「ポート区切りは**最初**のコ�
 `compat/oracles/gourl/go.mod` を `go 1.25.0` に固定し、理由をコメントに書いた。
 **golangci-lint が go directive を上げたら、ここも上げて golden が動くのを見ること。**
 
+> **2026-11-29 更新**: v2.15.0 は `go 1.26.0` なので strict に切り替えた（oracle は全部 `go 1.26.0`）。下のセッションログ参照。
+
 **結果**
 
 - golden: **7 ケース全部**が gate 通過。staticcheck-sa の ratchet は
@@ -38587,3 +38589,10 @@ golangci-lint v2.15.0 は go1.27.0 でビルドされている（Unicode 17.0.0�
 表とは別に go1.27 の `regexp/syntax` は script 名も `canonicalName` で引く（`aliases.scripts`）ようになり、`\p{Old_Italic}`・`\p{old italic}`・`\p{Tolong_Siki}` は go1.26 では SA1000、go1.27 では有効。`gostd::regexp::unicode_table` に同じ経路を足し、oracle の corpus に 11 形（×格子で 169 行）を追加。
 新しい golden case `unicode17`（9 行、gofmt の old-style heading・SA1000 の `\p{Garay}` 等・SA1001 の template 識別子・govet httpmux の wildcard）が 2.15.0 と一致。旧表のバイナリでは missing 4・extra 6（aliases.scripts 移植前の新表でも extra 2）。
 **未対応で見つけたもの**: oracle の `go.mod` は `go 1.25.0`（golangci v2.12.2 の go 行）だが v2.15.0 は `go 1.26.0`。`gourl` を `go 1.26.0` で回すと `url_parse.tsv` が 106 行変わる（urlstrictcolons、SA1007 の文言）。次の PR。
+
+### 2026-11-29 — SA1007：`urlstrictcolons`（http/https はポートを最初のコロンで区切る）
+
+golangci-lint v2.15.0 の go.mod は `go 1.26.0`。バイナリの `DefaultGODEBUG` にも `urlstrictcolons=0` は入っていないので、上流の `url.Parse` は strict 側で動く。つまり http/https のホストに `:` が複数あると、**最初**の `:` でポートを区切る。ユーザーの go.mod には依存しない。`go 1.25.0` の scratch module でも、`http://h1:5432:5433/`・`https://`・`HTTP://`・`http://h::`・`http://h:80:`・`http://u@h:1:2/` は SA1007 になった。一方 `ftp://`・`postgres://`・`mongodb://` の複数コロンは黙る。
+guff の `gostd/url.rs` `parse_host` は `scheme` を無視して最後の `:` 固定だった。上流（go1.27.1 `net/url/url.go` `parseHost`）と同じく、`http`/`https`（parse 側で小文字化済み）のときは最初の `:` で区切るようにした。
+`compat/oracles/*/go.mod` と `compat/gospans/go.mod` を `go 1.26.0` に揃え、全 oracle を go1.27.1 で再生成した。動いたのは `url_parse.tsv` の 83 行だけで、すべて http/https の複数コロン。sa1007 の fixture に bad 6 形・ok 3 形を足した。golden `staticcheck-sa` は +6 行（キー集合で既存行の変化なし）、fix ベースラインは不変。
+

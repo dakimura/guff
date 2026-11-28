@@ -108,7 +108,7 @@ to lean on, so the Rust side compares bytes.
 Regenerate under a different Go toolchain and rows will move. That is the point:
 each move is a behaviour change users would see, so read the diff.
 
-Every oracle's `go.mod` pins `go 1.25.0`, which is **golangci-lint v2.12.2's own
+Every oracle's `go.mod` pins `go 1.26.0`, which is **golangci-lint v2.15.0's own
 go directive** — not a guess about what is new enough to compile. GODEBUG
 defaults are derived from the main module's directive, so that line is what
 decides which behaviour the standard library gives golangci-lint, and therefore
@@ -120,7 +120,10 @@ Two couplings are worth knowing before you regenerate:
   `http`/`https` hosts take the *first* colon as the port separator rather than
   the last, behind a godebug whose default comes from the main module's go
   directive (go.dev/issue/75223). guff has to match **golangci-lint's** build,
-  and v2.12.2 declares `go 1.25.0`. Bump this when golangci-lint bumps its own.
+  and v2.15.0 declares `go 1.26.0`, so strict colons are on (the user's own
+  go.mod does not matter — check `go version -m $(which golangci-lint)`:
+  `DefaultGODEBUG` would list `urlstrictcolons=0` if it were off). Bump this
+  when golangci-lint bumps its own.
 - **Unicode version** (`goquote-table`, `gotemplate-table`, `goregexp-table`), as
   above. `goregexp-table` is the one where a bump is visible to users twice over:
   a script or category Go adds becomes a `\p{…}` that stops being a finding, and

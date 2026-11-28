@@ -191,17 +191,24 @@ fn parse_host(scheme: &[u8], host: &[u8]) -> Result<(), String> {
         None => {
             // RFC 3986 does not allow a colon in the host subcomponent, but
             // PostgreSQL and MongoDB URLs carry comma-separated host:port
-            // lists, so Go takes the *last* colon as the port separator.
+            // lists, so Go historically took the *last* colon as the port
+            // separator.
             //
-            // Go 1.26 made http/https take the first instead, behind the
+            // Go 1.26 made http/https take the *first* instead, behind the
             // `urlstrictcolons` godebug, whose default follows the main
-            // module's go directive (go.dev/issue/75223) — which is why
-            // upstream's signature takes `scheme` and this one ignores it.
-            // golangci-lint v2.12.2 declares `go 1.25.0`, so the pre-1.26
-            // behaviour is what guff has to reproduce; `compat/oracles/gourl`
-            // pins the same directive and gates the choice.
-            let _ = scheme;
-            if let Some(i) = host.iter().rposition(|&c| c == b':') {
+            // module's go directive (go.dev/issue/75223, go.dev/issue/78077).
+            // The godebug that counts is golangci-lint's own build, not the
+            // user's go.mod: v2.15.0 declares `go 1.26.0`, its binary carries
+            // no `urlstrictcolons=0` in DefaultGODEBUG, so strict is what guff
+            // reproduces. `scheme` arrives lower-cased from `parse`, so
+            // `HTTP://` is strict too. `compat/oracles/gourl` pins the same
+            // directive and gates the choice.
+            let sep = if scheme == b"http" || scheme == b"https" {
+                host.iter().position(|&c| c == b':')
+            } else {
+                host.iter().rposition(|&c| c == b':')
+            };
+            if let Some(i) = sep {
                 let colon_port = &host[i..];
                 if !valid_optional_port(colon_port) {
                     return Err(format!("invalid port {} after host", quote_bytes(colon_port)));

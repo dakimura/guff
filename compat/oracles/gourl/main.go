@@ -8,13 +8,14 @@
 // An empty third column means Parse succeeded. SA1007 wraps the error as
 // `%q is not a valid URL: %s`, so the raw error is what the port must match.
 //
-// go.mod pins `go 1.25.0` on purpose. Go 1.26 added the `urlstrictcolons`
+// go.mod pins `go 1.26.0` on purpose. Go 1.26 added the `urlstrictcolons`
 // godebug (go.dev/issue/75223), whose default is derived from the main module's
 // go directive: under 1.26+ an http/https host takes the *first* colon as the
-// port separator, so "http://h1:5432:5433/" becomes an error, and under 1.25
-// and earlier it takes the last and parses clean. golangci-lint v2.12.2
-// declares `go 1.25.0`, so that is the behaviour guff has to match. Bump this
-// directive when golangci-lint bumps its own, and expect the golden to move.
+// port separator, so "http://h1:5432:5433/" is an error, and under 1.25 and
+// earlier it takes the last and parses clean. golangci-lint v2.15.0 declares
+// `go 1.26.0` (its binary's DefaultGODEBUG carries no urlstrictcolons=0), so
+// strict is the behaviour guff has to match. Bump this directive when
+// golangci-lint bumps its own, and expect the golden to move.
 //
 // Regenerate with ../regen.sh; never hand-edit the output.
 package main
