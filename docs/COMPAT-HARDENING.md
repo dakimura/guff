@@ -38582,7 +38582,7 @@ httpmux の版判定は `pass.Pkg.GoVersion()`（module の `go` 行）を `semv
 
 ### 2026-11-29 — Unicode 表を go1.27.1（Unicode 17.0.0）で再生成
 
-golangci-lint v2.15.0 は go1.27.0 でビルドされている（Unicode 17.0.0）が、guff が生成済み Rust として持つ表 4 つ（`guff-ast` doc/comment の L/Lu/Nd/P、`guff-staticcheck` gostd の template 用 L/Nd と `regexp/syntax` のカテゴリ・script・SimpleFold、`guff-gostd` の `strconv.IsPrint`）は go1.26.5＝Unicode 15.0.0 のままだった。Unicode 16 で入った文字・script で上流と分かれる。
+golangci-lint v2.15.0 は go1.27.0 でビルドされている（Unicode 17.0.0）が、guff が生成済み Rust として持つ表 4 つ（`guff-ast` doc/comment の L/Lu/Nd/P、`guff-staticcheck` gostd の template 用 L/Nd と `regexp/syntax` のカテゴリ・script・SimpleFold、`guff-gostd` の `strconv.IsPrint`）は go1.26.5＝Unicode 15.0.0 のままだった。Unicode 16・17 で入った文字・script で上流と分かれる。
 `scripts/gen-doccomment-tables.go` と `compat/oracles/regen.sh` を go1.27.1 で回し、oracle の tsv（quote・template_parse・regexp_compile）も同時に更新。`regen.sh` の `goquote-table` の出力先が旧パス（`guff-staticcheck/src/gostd/isprint_table.rs`）のままだったのを `guff-gostd` に直し、`goregexp` の `runesPerPC`（`\pC` の rune 数）は Unicode 17 で 1424→1482 になったので定数を更新（oracle 自身の assert が検出）。PR #44 が生成物を手で `pub fn is_letter/is_digit` に直していて生成器は `pub(super)` のままだったので、生成器側を直した。
 表とは別に go1.27 の `regexp/syntax` は script 名も `canonicalName` で引く（`aliases.scripts`）ようになり、`\p{Old_Italic}`・`\p{old italic}`・`\p{Tolong_Siki}` は go1.26 では SA1000、go1.27 では有効。`gostd::regexp::unicode_table` に同じ経路を足し、oracle の corpus に 11 形（×格子で 169 行）を追加。
 新しい golden case `unicode17`（9 行、gofmt の old-style heading・SA1000 の `\p{Garay}` 等・SA1001 の template 識別子・govet httpmux の wildcard）が 2.15.0 と一致。旧表のバイナリでは missing 4・extra 6（aliases.scripts 移植前の新表でも extra 2）。

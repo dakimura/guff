@@ -6,7 +6,7 @@ import (
 )
 
 func Regexps() {
-	// Scripts Unicode 16 added: valid since go1.27.
+	// Scripts Unicode 16 and 17 added: valid since go1.27.
 	regexp.MustCompile(`\p{Garay}`)
 	regexp.MustCompile(`\p{Tolong_Siki}+`)
 	regexp.MustCompile(`[\p{Sunuwar}\P{Kirat_Rai}]`)
@@ -22,7 +22,7 @@ func Regexps() {
 }
 
 func Templates() {
-	// Identifiers made of letters and digits Unicode 16 added.
+	// Identifiers made of letters and digits Unicode 16 and 17 added.
 	template.Must(template.New("a").Parse(`{{.AꟋ}}`))
 	template.Must(template.New("b").Parse(`{{.࢏x}}`))
 	template.Must(template.New("c").Parse(`{{$v𐵀 := 1}}{{$v𐵀}}`))

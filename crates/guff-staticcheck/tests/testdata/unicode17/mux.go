@@ -3,7 +3,7 @@ package mux
 import "net/http"
 
 func Register(h http.HandlerFunc) {
-	// Wildcard names made of letters/digits Unicode 16 added.
+	// Wildcard names made of letters/digits Unicode 16 and 17 added.
 	http.HandleFunc("/{Ɤ}", h)
 	http.HandleFunc("/x/{࢏𐵀}", h)
 	// Control: an ASCII wildcard.

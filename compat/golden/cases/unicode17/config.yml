@@ -9,7 +9,7 @@
 #
 # - gofmt: go/doc/comment's old-style heading must start with an uppercase
 #   letter (U+A7CB) and end in a letter or digit (U+10D40 GARAY DIGIT ZERO).
-# - SA1000: `\p{Garay}` and the other Unicode 16 scripts are valid classes.
+# - SA1000: `\p{Garay}` and the other Unicode 16/17 scripts are valid classes.
 #   go1.27 also looks scripts up by canonical name, so `\p{Old_Italic}` and
 #   `\p{old italic}` stopped being findings (go1.26 rejected them).
 # - SA1001: template identifiers are `[\pL_][\pL\pNd_]*`.

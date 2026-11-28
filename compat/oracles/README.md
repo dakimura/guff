@@ -129,4 +129,4 @@ Two couplings are worth knowing before you regenerate:
   (`go version -m $(which golangci-lint)`), not the one on PATH: go1.27 carries
   Unicode 17.0.0 and go1.26 carries 15.0.0. `scripts/gen-doccomment-tables.go`
   (guff-ast's doc-comment L/Lu/Nd/P) moves with them, and the `unicode17`
-  golden case holds one Unicode 16 character per table-driven finding.
+  golden case holds one Unicode 16/17 character per table-driven finding.
