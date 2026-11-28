@@ -130,7 +130,7 @@ impl PackageId {
 /// (B-5). Named / Interface / etc. are never interned.
 #[derive(Debug, Default, Clone)]
 pub struct TypeArena {
-    types: Layered<TypeData>,
+    types: Layered<TypeData, true>,
     /// Intern table for the frozen base (shared across [`TypeArena::shared_clone`]).
     intern_base: Arc<HashMap<InternKey, TypeId>>,
     /// Intern table for types appended after the last freeze / shared_clone.
@@ -183,26 +183,84 @@ pub struct PackageArena {
 /// free and the copy happens only if the callee actually appends — which is the
 /// rare case, and costs exactly what the unconditional clone used to.
 ///
-/// Mutating a base element first promotes the base to a private copy
-/// (`Arc::make_mut`); this is rare in practice — measured on Prometheus, only a
-/// handful of packages mutate a base type during type-checking and none during
-/// SSA construction — so the shared prefix survives for almost every clone.
+/// Mutating an element of a shared base promotes the whole base to a private
+/// copy (`Arc::make_mut`) — unless `PATCH`, where it copies that one element
+/// into `patch`, which shadows the base from then on (PERF_TASKS_V9 §V9-3).
+///
+/// The type arena is `PATCH`. "Rare" was true of its base writes but did not
+/// make them free: on prometheus `./...` five root packages each wrote one or
+/// two seed types — the lazily cached type set of a seed interface, the lazy
+/// method expansion of a seed instance (`expand_instance_methods`) — and each
+/// write copied all 751k seed types, `Box<Named>` / `Box<Interface>` payloads
+/// included: 6 bases and 4.5M type slots where one base and 0.75M do, peak RSS
+/// about 300 MiB.
+///
+/// The other arenas are not `PATCH`, so their `get` compiles to exactly what
+/// it was. Do not make them `PATCH` without measuring: `get` is inlined at
+/// every arena read, and each shape of the patch test tried there moved
+/// prometheus by +1% to +3% instructions retired.
 #[derive(Debug, Clone)]
-struct Layered<T> {
+struct Layered<T, const PATCH: bool = false> {
     base: Arc<Vec<T>>,
     overlay: Arc<Vec<T>>,
+    /// Private replacements for elements of a shared `base`, by base index.
+    /// Always `None` unless `PATCH`.
+    patch: Option<Arc<Patch<T>>>,
 }
 
-impl<T> Default for Layered<T> {
+/// The shadowing elements of a [`Layered`] whose base is shared.
+///
+/// `bits` has one bit per base index and is checked before `map`: an arena
+/// that patched anything reads every base element through here (about 15M
+/// reads on prometheus `./...`), so the common miss is a bit test rather than
+/// a hash probe. The base cannot grow while a patch exists
+/// ([`Layered::freeze`] and [`Layered::extend_base`] fold it first), so the
+/// bitmap never needs resizing.
+#[derive(Debug, Clone)]
+struct Patch<T> {
+    bits: Vec<u64>,
+    map: HashMap<usize, T>,
+}
+
+impl<T> Patch<T> {
+    fn new(base_len: usize) -> Self {
+        Self {
+            bits: vec![0; base_len.div_ceil(64)],
+            map: HashMap::default(),
+        }
+    }
+
+    #[inline]
+    fn has(&self, idx: usize) -> bool {
+        (self.bits[idx / 64] >> (idx % 64)) & 1 != 0
+    }
+
+    #[inline]
+    fn get(&self, idx: usize) -> Option<&T> {
+        if self.has(idx) {
+            self.map.get(&idx)
+        } else {
+            None
+        }
+    }
+
+    fn insert(&mut self, idx: usize, v: T) -> &mut T {
+        self.bits[idx / 64] |= 1 << (idx % 64);
+        self.map.entry(idx).or_insert(v)
+    }
+}
+
+impl<T, const PATCH: bool> Default for Layered<T, PATCH> {
     fn default() -> Self {
         Self {
             base: Arc::new(Vec::new()),
             overlay: Arc::new(Vec::new()),
+            patch: None,
         }
     }
 }
 
-impl<T: Clone> Layered<T> {
+impl<T: Clone, const PATCH: bool> Layered<T, PATCH> {
     #[inline]
     fn len(&self) -> usize {
         self.base.len() + self.overlay.len()
@@ -217,9 +275,24 @@ impl<T: Clone> Layered<T> {
     fn get(&self, idx: usize) -> &T {
         let b = self.base.len();
         if idx < b {
+            if PATCH && self.patch.is_some() {
+                return self.get_patched(idx);
+            }
             &self.base[idx]
         } else {
             &self.overlay[idx - b]
+        }
+    }
+
+    /// `get` for a base index once a patch exists. Out of line: `get` is
+    /// inlined at every arena read, and only the few arenas that patched
+    /// anything come here.
+    #[cold]
+    #[inline(never)]
+    fn get_patched(&self, idx: usize) -> &T {
+        match self.patch.as_ref().and_then(|p| p.get(idx)) {
+            Some(v) => v,
+            None => &self.base[idx],
         }
     }
 
@@ -227,10 +300,25 @@ impl<T: Clone> Layered<T> {
     fn get_mut(&mut self, idx: usize) -> &mut T {
         let b = self.base.len();
         if idx < b {
-            // Copy-on-write: promote the shared base to a private copy so we can
-            // mutate element `idx`. Cheap and one-shot per arena (subsequent base
-            // mutations reuse the now-owned copy).
-            &mut Arc::make_mut(&mut self.base)[idx]
+            if !PATCH {
+                // Copy-on-write of the whole base: promote it to a private copy.
+                // One-shot per arena (later writes reuse the owned copy).
+                return &mut Arc::make_mut(&mut self.base)[idx];
+            }
+            // An element already patched stays patched: it shadows the base,
+            // so writing the base underneath it would be lost.
+            if self.patch.as_ref().is_some_and(|p| p.has(idx)) {
+                let patch = Arc::make_mut(self.patch.as_mut().expect("checked above"));
+                return patch.map.get_mut(&idx).expect("bit set iff mapped");
+            }
+            // Sole owner of the base: write it in place, as before.
+            if Arc::get_mut(&mut self.base).is_some() {
+                return &mut Arc::get_mut(&mut self.base).expect("checked above")[idx];
+            }
+            // Shared base: copy-on-write this one element, not the whole base.
+            let v = self.base[idx].clone();
+            let patch = Arc::make_mut(self.patch.get_or_insert_with(|| Arc::new(Patch::new(b))));
+            patch.insert(idx, v)
         } else {
             &mut Arc::make_mut(&mut self.overlay)[idx - b]
         }
@@ -253,9 +341,22 @@ impl<T: Clone> Layered<T> {
     /// Fold the overlay into the base so the whole store can subsequently be
     /// shared read-only via [`Layered::shared_clone`].
     fn freeze(&mut self) {
-        if !self.overlay.is_empty() {
+        if !self.overlay.is_empty() || self.patch.is_some() {
+            self.fold_patch();
             let base = Arc::make_mut(&mut self.base);
             base.append(Arc::make_mut(&mut self.overlay));
+        }
+    }
+
+    /// Write `patch` back into the base (copying the base if it is shared —
+    /// the one copy `get_mut` deferred) and drop it.
+    fn fold_patch(&mut self) {
+        if let Some(patch) = self.patch.take() {
+            let base = Arc::make_mut(&mut self.base);
+            let patch = Arc::try_unwrap(patch).unwrap_or_else(|shared| (*shared).clone());
+            for (idx, v) in patch.map {
+                base[idx] = v;
+            }
         }
     }
 
@@ -285,6 +386,7 @@ impl<T: Clone> Layered<T> {
             self.overlay.is_empty(),
             "extend_base requires a frozen store (empty overlay)"
         );
+        self.fold_patch();
         let base = Arc::make_mut(&mut self.base);
         base.extend(items);
     }
@@ -299,6 +401,7 @@ impl<T: Clone> Layered<T> {
         Self {
             base: Arc::clone(&self.base),
             overlay: Arc::new(Vec::new()),
+            patch: self.patch.clone(),
         }
     }
 
@@ -309,6 +412,11 @@ impl<T: Clone> Layered<T> {
     /// under `GUFF_DEBUG_RSS`, and only while a scratch clone is alive.
     pub(crate) fn parts(&self) -> (&Arc<Vec<T>>, &Vec<T>) {
         (&self.base, &self.overlay)
+    }
+
+    /// Number of base elements shadowed by a private copy (RSS attribution).
+    pub(crate) fn patch_len(&self) -> usize {
+        self.patch.as_ref().map_or(0, |p| p.map.len())
     }
 }
 
@@ -892,6 +1000,17 @@ impl TypeArena {
         use std::mem::size_of;
 
         let (base, overlay) = self.types.parts();
+        acct.type_overlay_len += overlay.len();
+        acct.type_patch_len += self.types.patch_len();
+        acct.type_slots = acct
+            .type_slots
+            .saturating_add(self.types.patch_len().saturating_mul(size_of::<TypeData>()));
+        acct.type_overlay_cap += overlay.capacity();
+        if !overlay_only && !acct.seen_ptrs.contains(&(Arc::as_ptr(base) as usize)) {
+            acct.type_bases += 1;
+            acct.type_base_len += base.len();
+            acct.type_base_cap += base.capacity();
+        }
         if overlay_only {
             acct.type_slots = acct
                 .type_slots
@@ -1054,5 +1173,113 @@ impl PackageArena {
         for p in overlay.iter() {
             acct.name_bytes = acct.name_bytes.saturating_add(path_bytes(p));
         }
+    }
+}
+
+#[cfg(test)]
+mod layered_patch_tests {
+    //! Element-level copy-on-write of a shared base (PERF_TASKS_V9 §V9-3).
+    use super::Layered;
+    use std::sync::Arc;
+
+    /// A frozen store of `0..n` and a second handle sharing its base, as
+    /// `TypeArena::shared_clone` hands one to every root package's checker.
+    fn shared(n: u32) -> (Layered<u32, true>, Layered<u32, true>) {
+        let mut seed = Layered::default();
+        for i in 0..n {
+            seed.push(i);
+        }
+        seed.freeze();
+        let child = seed.shared_clone();
+        (seed, child)
+    }
+
+    #[test]
+    fn writing_a_shared_base_patches_one_element() {
+        let (seed, mut child) = shared(4);
+        *child.get_mut(2) = 20;
+        assert_eq!(*child.get(2), 20);
+        assert_eq!(*seed.get(2), 2, "the other handle must not see the write");
+        assert!(Arc::ptr_eq(&seed.base, &child.base), "the base must stay shared");
+        assert_eq!(child.patch_len(), 1);
+        assert_eq!((0..4).map(|i| *child.get(i)).collect::<Vec<_>>(), [0, 1, 20, 3]);
+        child.push(4);
+        assert_eq!(*child.get(4), 4, "overlay reads past a patched base");
+    }
+
+    #[test]
+    fn without_patch_a_shared_base_is_copied_whole() {
+        let mut seed: Layered<u32> = Layered::default();
+        seed.push(0);
+        seed.push(1);
+        seed.freeze();
+        let mut child = seed.shared_clone();
+        *child.get_mut(1) = 10;
+        assert!(!Arc::ptr_eq(&seed.base, &child.base));
+        assert_eq!((*seed.get(1), *child.get(1)), (1, 10));
+        assert_eq!(child.patch_len(), 0);
+    }
+
+    #[test]
+    fn sole_owner_writes_in_place() {
+        let (seed, mut child) = shared(3);
+        drop(seed);
+        *child.get_mut(1) = 10;
+        assert_eq!(child.patch_len(), 0);
+        assert_eq!(child.base[1], 10);
+    }
+
+    #[test]
+    fn a_patched_element_stays_patched_once_the_base_is_unique() {
+        let (seed, mut child) = shared(3);
+        *child.get_mut(1) = 10;
+        drop(seed); // base now uniquely owned by `child`
+        *child.get_mut(1) += 1;
+        assert_eq!(*child.get(1), 11, "the write must land in the shadowing patch");
+        assert_eq!(child.base[1], 1);
+    }
+
+    #[test]
+    fn a_scratch_clone_does_not_write_through_a_shared_patch() {
+        let (_seed, mut child) = shared(3);
+        *child.get_mut(0) = 7;
+        let mut scratch = child.clone();
+        *scratch.get_mut(0) = 8;
+        *scratch.get_mut(2) = 9;
+        assert_eq!((*child.get(0), *child.get(2)), (7, 2));
+        assert_eq!((*scratch.get(0), *scratch.get(2)), (8, 9));
+    }
+
+    #[test]
+    fn shared_clone_carries_the_patch() {
+        let (_seed, mut child) = shared(3);
+        *child.get_mut(0) = 7;
+        let grandchild = child.shared_clone();
+        assert_eq!(*grandchild.get(0), 7);
+    }
+
+    #[test]
+    fn freeze_and_extend_base_fold_the_patch_back() {
+        let (seed, mut child) = shared(3);
+        *child.get_mut(1) = 10;
+        child.push(3);
+        child.freeze();
+        assert_eq!(child.patch_len(), 0);
+        assert_eq!(*child.base, [0, 10, 2, 3]);
+        assert_eq!(*seed.base, [0, 1, 2], "folding copies a still-shared base");
+
+        let (_seed, mut child) = shared(2);
+        *child.get_mut(0) = 5;
+        child.extend_base(vec![2]);
+        assert_eq!(child.patch_len(), 0);
+        assert_eq!(*child.base, [5, 1, 2]);
+    }
+
+    #[test]
+    fn into_overlay_drops_the_patch_with_the_base() {
+        let (_seed, mut child) = shared(2);
+        *child.get_mut(0) = 5;
+        child.push(2);
+        assert_eq!(child.into_overlay(), [2]);
     }
 }

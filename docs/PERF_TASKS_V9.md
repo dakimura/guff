@@ -385,7 +385,7 @@ issue 集合は 12 回とも同一（`Pos.Offset` はファイルセット内の
 `IfStmt` / `ForStmt` は数が多く、1 文ごとの確保に見合わない。`Stmt` はここで打ち止めとします。
 `Decl`（312 B）自体はファイル直下の `Vec<Decl>` にしか並ばないので触っていません。
 
-### V9-3 — 型アリーナの slot（**半分着手済み。`TypeData` は 112 → 72 に縮めました**）
+### V9-3 — 型アリーナの slot（**`TypeData` 112 → 72 B。さらに 2026-11-29、seed の丸ごとコピーを要素単位にして peak RSS −300 MiB**）
 
 V8-5 の正しい入口です。型アリーナ 843 MiB のうち 545.6 MiB が type slot で、
 `rss.rs` はこれを **`capacity × size_of::<TypeData>()`** として数えています。
@@ -427,11 +427,69 @@ wall と CPU は交互 A/B 2 回でどちらも符号が安定せず＝中立。
   > （attribution が数えるようにしました）、差の大半は
   > 「peak は analyze 中の一過性の確保で決まる」ことによります。
   > **`objects=` の減り幅を peak RSS の減り幅として引用しないでください。**
-- `capacity` と `len` の差（Vec の倍々成長の余り）も未計測。ただし第7弾の
-  「macOS では解放しても RSS は戻らない」があるので `shrink_to_fit` は期待薄です。
-- 種類ごとの重複率（同じ `[]byte` が何本あるか）は依然未計測で、
-  **intern が効いていない種類があればそこが次の答え**です。
-  第8弾が想定した mmap + 遅延展開はその後の話です。
+- ~~種類ごとの重複率は依然未計測~~ **測ってありました**（第2弾 B-5、`GUFF_DEBUG_CACHE=2` の
+  `type arena structural dups (seed)` 行）。いまの seed は 751k 型で dup_rate 16.5%、
+  残りはほぼ `Slice`（68,565 本 / 異なり 12,743）。`Slice` を intern しないのは
+  revive `var-declaration` が `TypeId` の `==` で比べるためで、これは B-5 に書いてあります。
+- **5.1M slot の正体は重複ではなく、seed の丸ごとコピーでした（2026-11-29、完了）。**
+  seed は 751k 型しかないのに `types=354 MiB`（≒ 5.1M slot × 72 B）。
+  attribution に内訳の行（`type slots: bases=… base len=… overlays len=… patched=…`）を
+  足すと **`bases=6 base len=4,506,306`**＝ seed と同じ長さの base が 6 本ありました。
+  root パッケージの checker は seed の base を `Arc` で共有していますが、
+  base の要素を 1 個でも書くと `Arc::make_mut` が **base 全体**（`Box<Named>` /
+  `Box<Interface>` の中身ごと）を私有コピーにしていました。書いていたのは 5 パッケージで、
+  中身は 2 種類の遅延キャッシュです:
+
+  | 書かれた seed 型 | 書いた箇所 | 上流 |
+  |---|---|---|
+  | `Interface`（complete、`tset: None`） | `compute_interface_type_set` の型集合キャッシュ | 遅延計算（同じ） |
+  | インスタンス `Named`（`methods: []`） | `expand_instance_methods` → `push_method` | `Named.expandMethod` の遅延展開 |
+
+  **直し方**: `Layered<T, const PATCH: bool>`。型アリーナだけ `PATCH` にして、共有 base の
+  要素への書き込みは**その 1 要素だけ**を `patch`（bitmap + HashMap）に複製し、
+  以後それが base を覆います。`freeze` / `extend_base` は patch を base に畳み戻し、
+  `into_overlay`（seed wave の worker）は従来どおり base ごと捨てます。
+
+  prometheus `./...`、交互 4 ラウンド（順序を毎回入れ替え）、findings 174 行は全ラウンドでバイト一致:
+
+  | | before | after | |
+  |---|---:|---:|---|
+  | attribution `types=` | 354.4 MiB | **96.6 MiB** | `bases=6` → `bases=1, patched=22` |
+  | peak RSS cold | 1769 MiB | **1459 MiB** | **−310 MiB（−17.5%）**、全ペア同符号 |
+  | peak RSS seed warm | 1712 MiB | **1413 MiB** | **−299 MiB**、全ペア同符号 |
+  | wall cold / warm | 2.50s / 1.74s | 2.50s / 1.74s | 中立 |
+  | instructions cold | 137.6G | 139.1G | **+1.1%**（全ペア同符号） |
+  | instructions warm | 102.46G | 102.73G | +0.27% |
+
+  > **instructions は増えています。** 原因は patch の仕事量ではありません
+  > （`get_patched` は 1 run で約 1500 万回、patch を作るのは 5 回だけ）。
+  > `get` は**ワークスペース中の全アリーナ読み出しにインライン展開される**ので、
+  > そこに足した分岐の形ひとつで codegen が数 G instructions 動きます。試した形:
+  >
+  > | `get` の形（全アリーナに適用） | cold instructions |
+  > |---|---:|
+  > | `if idx < b { patch.and_then(get) … }`（HashMap 直引き） | +1.7% |
+  > | 同上＋bitmap で先に弾く | +1.4% |
+  > | 同上＋遅い経路を `#[cold] #[inline(never)]` に | +1.1% |
+  > | 「素通しで読める長さ」`plain` をフィールドに持つ（patch があれば 0） | **+2.8%**（悪化） |
+  > | **型アリーナだけ `PATCH`**（採用。他のアリーナの `get` は main と同一コード） | +1.1%（warm +0.27%） |
+  >
+  > 書き手の側を消す案（seed 時点で型集合を前倒し計算する）も試しました。
+  > interface 由来の 4 件は消えましたが、隠れていたインスタンス `Named` の
+  > method 展開 4 件が表に出て `bases=5` にしかならず、method 展開は Checker
+  > （`obj_decl`）が要るので `merge_wave` では前倒しできません。不採用。
+  >
+  > **計測の罠**: 「patch を読まない」（不正確な）変種は findings 同一のまま
+  > −6.3% instructions を示しましたが、これは型集合が読めずに経路が変わった結果で、
+  > 速さの上限ではありません。また worktree の `corpus/cache/prometheus` は
+  > 本体の checkout への symlink なので、そこから `../../../target/release/guff` と
+  > 書くと**本体の古いバイナリ**が走ります（最初の 1 回をこれで無駄にしました）。
+
+- 残り: seed base の `capacity` 1,299,456 に対して `len` 751,051（42% が倍々成長の余り、
+  約 39 MiB の slot）。第7弾の「macOS では解放しても RSS は戻らない」があるので
+  `shrink_to_fit` は peak には効かない可能性が高いですが、最後の `extend_base` で
+  `reserve_exact` する形なら確保そのものを減らせます。未測定。
+- 第8弾が想定した mmap + 遅延展開はその後の話です。
 
 ### V9-4 — `seed dep check` の `open()`（**測って据え置き / 難物**）
 
@@ -548,8 +606,11 @@ analyze から CPU を奪うだけです。
    代わりに **§V9-6 の表の「未着手」行**（~~`syntax_decl` の `FuncDecl` clone 0.51%~~ 完了、
    `Builder::address` の `Expr` clone 約 0.55% など）から。どれも「clone をやめて借用する」
    だけで、findings が変わらないことは prometheus の出力のバイト比較で確かめられます。
-3. RSS を続けるなら `V9-3` の残り＝ **`ObjectData`（104 B × 約 2.3M）のヴァリアント別サイズ**。
-   これも同じ手順で 30 分で判断がつくはずです。
+3. ~~RSS を続けるなら `V9-3` の残り＝ `ObjectData` のヴァリアント別サイズ。~~ 完了（64 B）。
+   **2026-11-29: 型 slot の 5.1M は重複ではなく seed base の丸ごとコピー 5 本でした**（§V9-3）。
+   要素単位の copy-on-write にして peak RSS −300 MiB。**`GUFF_DEBUG_RSS=1` の
+   `type slots: bases=` が 1 でなければ、また誰かが共有 base を書いています**。
+   objects / scopes の base が同じ目に遭っているかは未測定（同じ内訳行を足せば 1 回で分かります）。
 4. `V9-4` はユーザー承認が要る意味論の変更を含みます。勝手に入れないでください。
 5. `V9-5`（`--watch`）は**アイドル RSS の目標値を決めてから**。
    いまの実装が型を毎回捨てているのは事故ではなく設計です。
