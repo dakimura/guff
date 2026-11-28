@@ -1,0 +1,10 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+a/a.go                crates/guff-govet/tests/testdata/sortslice/a.go
+other/other.go        crates/guff-govet/tests/testdata/sortslice/other/other.go
+wrap/wrap.go          crates/guff-govet/tests/testdata/sortslice/wrap/wrap.go
+noimport/noimport.go  crates/guff-govet/tests/testdata/sortslice/noimport/noimport.go
+dotimp/dotimp.go      crates/guff-govet/tests/testdata/sortslice/dotimp/dotimp.go
+a/extra.go            crates/guff-govet/tests/testdata/sortslice/extra.go
+testonly/t.go         crates/guff-govet/tests/testdata/sortslice/testonly/t.go
+testonly/t_test.go    crates/guff-govet/tests/testdata/sortslice/testonly/t_test.go

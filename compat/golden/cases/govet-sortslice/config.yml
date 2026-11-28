@@ -1,0 +1,26 @@
+# Golden case: govet sortslice, outside golangci-lint's default set (it only
+# runs under `enable-all` or an explicit `enable`, so no other case exercises
+# it). Every SuggestedFix branch has a shape here — array → `[:]`, pointer to
+# slice → `*`, nullary func returning a slice → `()` — so the --fix tier sees
+# the printed replacement text, which the golden key does not carry.
+# noimport/ reaches sort.Slice only through wrap/, so the direct-import gate
+# skips it.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - sortslice
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
