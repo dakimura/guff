@@ -1,0 +1,7 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+docupper/docupper.go  crates/guff-staticcheck/tests/testdata/unicode17/docupper.go
+docdigit/docdigit.go  crates/guff-staticcheck/tests/testdata/unicode17/docdigit.go
+docascii/docascii.go  crates/guff-staticcheck/tests/testdata/unicode17/docascii.go
+sa/sa.go              crates/guff-staticcheck/tests/testdata/unicode17/sa.go
+mux/mux.go            crates/guff-staticcheck/tests/testdata/unicode17/mux.go

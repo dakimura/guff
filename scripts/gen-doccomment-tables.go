@@ -108,7 +108,7 @@ fn in_ranges(table: &[(u32, u32)], c: u32) -> bool {
 	// The ASCII arms are spelled out rather than derived, so that a reader can
 	// check them against Go by eye. gen verifies them below.
 	b.WriteString(`/// Go ` + "`unicode.IsLetter`" + `: reports whether ` + "`c`" + ` is in category L.
-pub(super) fn is_letter(c: char) -> bool {
+pub fn is_letter(c: char) -> bool {
     if c.is_ascii() {
         return c.is_ascii_alphabetic();
     }
@@ -124,7 +124,7 @@ pub(super) fn is_upper(c: char) -> bool {
 }
 
 /// Go ` + "`unicode.IsDigit`" + `: reports whether ` + "`c`" + ` is in category Nd.
-pub(super) fn is_digit(c: char) -> bool {
+pub fn is_digit(c: char) -> bool {
     if c.is_ascii() {
         return c.is_ascii_digit();
     }

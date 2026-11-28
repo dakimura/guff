@@ -18,7 +18,7 @@ dest_for() {
   case "$1" in
     gotime)        echo "crates/guff-staticcheck/tests/testdata/gostd/time_parse.tsv" ;;
     goquote)       echo "crates/guff-staticcheck/tests/testdata/gostd/quote.tsv" ;;
-    goquote-table) echo "crates/guff-staticcheck/src/gostd/isprint_table.rs" ;;
+    goquote-table) echo "crates/guff-gostd/src/isprint_table.rs" ;;
     gourl)         echo "crates/guff-staticcheck/tests/testdata/gostd/url_parse.tsv" ;;
     gotemplate)    echo "crates/guff-staticcheck/tests/testdata/gostd/template_parse.tsv" ;;
     gotemplate-table) echo "crates/guff-staticcheck/src/gostd/unicode_table.rs" ;;
