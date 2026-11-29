@@ -1,0 +1,29 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-deepequalerrors
+# Produced by running golangci-lint on compat/golden/cases/govet-deepequalerrors/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+a/a.go:36:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/a.go:37:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/a.go:38:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/a.go:39:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/a.go:40:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/a.go:41:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/a.go:42:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/a.go:43:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/a.go:46:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:40:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:41:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:42:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:43:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:44:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:45:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:46:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:50:5:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:52:27:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+a/extra.go:84:2:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+aliasimp/aliasimp.go:6:9:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
+testonly/t_test.go:9:6:govet::deepequalerrors: avoid using reflect.DeepEqual with errors
