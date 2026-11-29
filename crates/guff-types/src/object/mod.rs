@@ -201,7 +201,7 @@ impl ObjectId {
         fold_case: bool,
     ) -> bool {
         let self_name = self.name(arena);
-        if fold_case && self_name.eq_ignore_ascii_case(name) {
+        if fold_case && guff_gostd::unicode::equal_fold(self_name, name) {
             return true;
         }
         if self_name != name {

@@ -264,7 +264,10 @@ impl Checker {
                         self.error(
                             kv.key.pos().0 as u32,
                             Code::InvalidLitField,
-                            "invalid field name in struct literal",
+                            format!(
+                                "invalid field name {} in struct literal",
+                                crate::exprstring::expr_string(&kv.key)
+                            ),
                         );
                         continue;
                     }

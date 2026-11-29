@@ -806,6 +806,7 @@ dependencies = [
  "guff-ast",
  "guff-constant",
  "guff-exportdata",
+ "guff-gostd",
  "guff-goversion",
  "guff-types-errors",
  "guff-version",

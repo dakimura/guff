@@ -1118,15 +1118,17 @@ impl Checker {
         let exp = match scope_lookup(&self.scopes, pkg_scope, sel) {
             Some(o) => o,
             None => {
-                let pname = self.packages.get(pkg).name().to_string();
+                // Upstream prints `ast.Expr(e)`: the qualifier as written, so
+                // an import alias, not the package's name.
+                let qual = expr_string(sel_expr);
                 // Prefer a case-insensitive hint when an exported name matches (D03).
                 let hint = lookup_ignoring_case(&self.scopes, pkg_scope, sel, true)
                     .into_iter()
                     .next()
                     .map(|o| o.name(&self.objects).to_string());
                 let msg = match hint {
-                    Some(alt) => format!("undefined: {}.{} (but have {})", pname, sel, alt),
-                    None => format!("undefined: {}.{}", pname, sel),
+                    Some(alt) => format!("undefined: {} (but have {})", qual, alt),
+                    None => format!("undefined: {}", qual),
                 };
                 self.error(e.sel.pos().0 as u32, Code::UndeclaredImportedName, msg);
                 self.set_selector_error(x, sel_expr);

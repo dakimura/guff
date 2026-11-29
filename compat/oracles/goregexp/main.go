@@ -24,7 +24,7 @@
 //
 // The -rust flag emits the Unicode tables the port needs as a Rust source file.
 // They are generated for the same reason isprint_table.rs is: unicode.Categories,
-// unicode.Scripts and unicode.SimpleFold answer for the Unicode version Go's own
+// unicode.Scripts and unicode.SimpleFold (the last emitted by ../gofold) answer for the Unicode version Go's own
 // tables are pinned to. The names decide whether `\p{Foo}` is a finding at all,
 // and the ranges feed p.numRunes, which is what ErrLarge is measured against.
 //
@@ -300,19 +300,8 @@ func emitRustTables(w *bufio.Writer) {
 		fmt.Fprintf(w, "    (%q, %q),\n", n, unicode.CategoryAliases[n])
 	}
 	fmt.Fprintln(w, "];")
-	fmt.Fprintln(w)
 
-	// SimpleFold, as the pairs that are not the identity. `\p{...}` under (?i)
-	// and every folded class range walk this orbit.
-	fmt.Fprintln(w, "/// `unicode.SimpleFold`: ascending `(rune, SimpleFold(rune))` for every rune")
-	fmt.Fprintln(w, "/// the function does not map to itself. Everything else is the identity.")
-	fmt.Fprintln(w, "pub(super) const SIMPLE_FOLD: &[(u32, u32)] = &[")
-	for r := rune(0); r <= unicode.MaxRune; r++ {
-		if f := unicode.SimpleFold(r); f != r {
-			fmt.Fprintf(w, "    (0x%X, 0x%X),\n", r, f)
-		}
-	}
-	fmt.Fprintln(w, "];")
+	// SimpleFold lives in guff-gostd (oracle gofold-table): go/types needs it too.
 }
 
 // -------------------------------------------------------------------- driver
