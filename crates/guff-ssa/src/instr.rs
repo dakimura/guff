@@ -5,6 +5,12 @@ use guff_types::{ObjectId, TypeId};
 use crate::ids::FuncId;
 use crate::value::Value;
 
+// ~1.7M of these on prometheus `./...`. The widest variants are `Call` (48 B:
+// `CallCommon` is 40) and `Phi` (48 B); keep them from growing the enum
+// (PERF_TASKS_V9 §V9-7).
+const _: () = assert!(std::mem::size_of::<InstrData>() <= 56);
+const _: () = assert!(std::mem::size_of::<Phi>() <= 48);
+
 /// InstrData represents an SSA instruction.
 /// (Go: `Instruction`)
 #[derive(Debug)]
@@ -221,7 +227,9 @@ pub struct Range {
 #[derive(Debug)]
 pub struct Phi {
     pub edges: Vec<Option<Value>>,
-    pub comment: String,
+    /// `Box<str>`, not `String`: the spare capacity word made `Phi` the widest
+    /// variant and set `InstrData` at 56 bytes (PERF_TASKS_V9 §V9-7).
+    pub comment: Box<str>,
     pub typ: TypeId,
 }
 /// One communication state of a [`Select`]. (Go: `SelectState`)

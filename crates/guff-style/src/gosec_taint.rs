@@ -809,7 +809,8 @@ impl Taint<'_> {
         for iid in hits {
             // `SinkPos: call.Pos()` on an `*ssa.Call`, which go/ssa sets to the
             // CallExpr's Lparen — not to the callee.
-            if let Some(pos) = func.instr_pos.get(&iid) {
+            let pos = func.pos(iid);
+            if pos.is_valid() {
                 pending.push((pos.0 as u32, pos.0 as u32, msg.clone()));
             }
         }

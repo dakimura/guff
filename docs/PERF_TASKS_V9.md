@@ -75,6 +75,7 @@
 > | `TypeData` | 112 B | 72 B | 2 | RSS −150 MiB（wall/CPU 中立） |
 > | `ObjectData` | 104 B | 64 B | 1 | RSS −38 MiB（wall/CPU 中立） |
 > | `Stmt`（V9-2） | 320 B | 168 B | 3 | RSS −66 MiB（wall/CPU 中立） |
+| SSA `Function`（V9-7） | 1152 B | 696 B | 7 | RSS −33 MiB（wall/CPU 中立。`instr_pos` の密配列化を含む） |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -581,6 +582,59 @@ wall                      1.10s
 
 工数特大で、**間違えると古い findings を返す**という最悪の回帰になります。
 
+### V9-7 — SSA IR のサイズ（**完了 / 2026-11-29。`Function` 1152 → 696 B、peak RSS −33 MiB**）
+
+§1 は「attribution が名前を付けていない約 900 MiB（SSA IR / allocator / stack）」を次の大物と
+書いていました。**SSA はその大半ではありません。** `GUFF_DEBUG_RSS=1` に buildir の SSA の
+内訳（`guff_ssa::rss`、`capacity × size_of` ＋要素が持つ heap）と、**同時に生きている量**
+（`BuildIrResult` が drop されるまで数える）を足して測りました（prometheus `./...`、cold）:
+
+```
+ssa biggest pkg=…/prometheus/tsdb 82.9MiB (overlays 6.3 + ssa 76.7: 4326 funcs, 15888 blocks, 435367 instrs)
+ssa live peak≈124.7MiB across 112 buildir pkgs; summed ssa 362.0MiB =
+    funcs 89.6 blocks 28.9 instrs 131.3 instr-heap 4.3 referrers 55.5
+    reg_nums 7.2 instr_pos 40.3 objects 1.4 other 3.6
+    (56192 funcs, 83224 blocks, 1704387 instrs)
+```
+
+- **同時に生きている SSA は peak で約 125 MiB**（peak RSS 1465 MiB の 8.5%）。
+  run 全体の合計は 362 MiB ですが、パッケージごとに作って捨てるので重なりません。
+  peak のほぼ全部は `tsdb` 1 パッケージ（83 MiB）です。
+- 以前の見積もり（`functions.len() × 512`）は 1 関数 512 B としていました。実際の
+  `Function` は **1152 B** でした。56k 関数のうち 83k ブロックを持つものは一部で、
+  大半は本体の無い外部関数の stub です。それでも全員が 1152 B を払っていました。
+
+| | before | after | 直し方 |
+|---|---:|---:|---|
+| `Function` | 1152 B | **696 B** | `syntax_range: Option<RangeStmt>`（320 B）と `subst: Option<Subster>`（144 B）を `Box` に入れた。yield 関数と generic instance しか使わない |
+| `instr_pos` | `FxHashMap<InstrId, Pos>` | `Vec<Pos>` | ほぼ全命令に位置があるので、密な配列のほうが小さい（合計 40.3 → 18.7 MiB） |
+| `Phi` | 56 B | 48 B | `comment: String` → `Box<str>` |
+| `InstrData` | 56 B | 56 B | **縮まない**。`Call` も 48 B で（`CallCommon` が 40 B）、tag が乗って 56 B になる。`args` を `Box<[Value]>` にすれば 40 B になるが、builder が構築中に `push` するので見送り |
+
+壊れた箇所は 7 個です（Box 化 2、`Phi.comment` 3、`instr_pos` を直接読んでいた 2）。
+`sa1015` の fallback は `instr_pos` の走査順に依存しますが、使い道はファイル単位の判定
+（stdlib version と test ファイル）なので、関数内のどの位置を拾っても結果は同じです。
+
+実測（prometheus `./...` cold、交互 5 ラウンドで奇数回と偶数回の順序を入れ替え。出力 174 行は 10 回ともバイト一致）:
+
+| | main（中央値） | after（中央値） | |
+|---|---:|---:|---|
+| peak RSS | 1465 MiB | **1432 MiB** | **−33 MiB（−2.3%）**。範囲は main 1443〜1475、after 1413〜1452 |
+| instructions retired | 139.21G | 138.90G | −0.2% |
+| wall / user | 2.49s / 12.10s | 2.51s / 12.17s | 中立 |
+
+SSA の attribution では、合計が 362 → 305 MiB、同時に生きている量の peak が 124.7 → 110.6 MiB です。
+peak RSS の減り幅（−33 MiB）はこれより大きくなっています。構築中に一時的に確保する分（`Function` の
+move、`instr_pos` の rehash）も減ったためと読んでいますが、内訳は測っていません。
+**attribution の減り幅と peak RSS の減り幅は別の量です**（§4.1）。
+
+`Function` ≤ 696 B、`InstrData` ≤ 56 B、`Phi` ≤ 48 B に const assert を置いてあります。
+
+**SSA で残っている大物**（同時に生きている量の比率で見る）は、`instrs`（36%）、`Function`（約 18%）、
+`referrers`（`FxHashMap<Value, Vec<InstrId>>`、18%）です。どれも 1 個あたり 10 MiB 級で、
+900 MiB の未帰属分の主因は **SSA の外**（allocator の断片化と、typecheck 中の一時確保）にあります。
+次に RSS を追うなら、SSA ではなく `post typecheck_roots` までの一時確保を測ってください。
+
 ---
 
 ## 3. 測って「やらない」と確定したもの（第8弾 §5 に追加）
@@ -640,6 +694,10 @@ analyze から CPU を奪うだけです。
 4. `V9-4` はユーザー承認が要る意味論の変更を含みます。勝手に入れないでください。
 5. `V9-5`（`--watch`）は**アイドル RSS の目標値を決めてから**。
    いまの実装が型を毎回捨てているのは事故ではなく設計です。
+6. **2026-11-29（V9-7）: SSA は「未帰属の 900 MiB」の主因ではありません。** buildir の SSA が
+   同時に生きている量は peak で約 110 MiB です。`GUFF_DEBUG_RSS=1` の `ssa live peak≈` 行で確かめられます。
+   `Function` と `instr_pos` を縮めて peak RSS −33 MiB。`InstrData` は 56 B のまま
+   （`CallCommon.args` を箱にしないと縮まない）。
 
 ### 4.1 この回の手順（そのまま再利用できます）
 

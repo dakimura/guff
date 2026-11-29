@@ -68,6 +68,11 @@ impl<Id: ArenaId, T> Arena<Id, T> {
         self.items.is_empty()
     }
 
+    /// Slots reserved by the backing `Vec` (for `GUFF_DEBUG_RSS` accounting).
+    pub fn capacity(&self) -> usize {
+        self.items.capacity()
+    }
+
     pub fn values(&self) -> impl Iterator<Item = &T> {
         self.items.iter()
     }

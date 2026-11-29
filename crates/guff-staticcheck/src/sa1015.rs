@@ -21,7 +21,7 @@ fn func_pos(pass: &Pass<'_>, func: &Function) -> u32 {
         }
     }
     func.instr_pos
-        .values()
+        .iter()
         .find(|p| p.0 > 0)
         .map(|p| p.0 as u32)
         .unwrap_or(0)

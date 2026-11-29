@@ -37,6 +37,7 @@ pub mod node;
 pub mod package;
 pub mod print;
 pub mod program;
+pub mod rss;
 pub mod sanity;
 pub mod source;
 pub mod ssautil;

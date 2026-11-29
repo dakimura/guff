@@ -211,7 +211,7 @@ fn lift_alloc(
                 let v = f.blocks.get(v_id);
                 let phi = Phi {
                     edges: vec![None; v.preds.len()],
-                    comment: alloc_comment.clone(),
+                    comment: alloc_comment.as_str().into(),
                     typ: alloc_typ,
                 };
                 let phi_id = f.instrs.alloc(InstrData::Phi(phi));

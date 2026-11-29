@@ -353,7 +353,7 @@ struct Numbering {
 
 impl Numbering {
     fn new(prog: &Program, f: &Function) -> Self {
-        let is_lift_phi = |p: &guff_ssa::instr::Phi| p.comment != "&&" && p.comment != "||";
+        let is_lift_phi = |p: &guff_ssa::instr::Phi| &*p.comment != "&&" && &*p.comment != "||";
         let mut live: HashSet<InstrId> = HashSet::new();
         let mut work: Vec<InstrId> = Vec::new();
         for (_, b) in f.live_blocks() {

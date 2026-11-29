@@ -88,7 +88,7 @@ impl<'a> Builder<'a> {
             y.build_strategy = BuildStrategy::YieldFunc;
             y.jump_var = Some(jump_obj);
             y.source_func = Some(source_func);
-            y.syntax_range = Some(s.clone());
+            y.syntax_range = Some(Box::new(s.clone()));
             y.yield_label = label.map(str::to_string);
             if let Some(name) = label {
                 y.lblocks.insert(
