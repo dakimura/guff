@@ -311,19 +311,12 @@ impl Checker {
                 }
             }
             Expr::IndexListExpr(ie) => {
-                // Multi-argument explicit instantiation `f[T1, T2]` as a value.
-                self.expr(x, &ie.x);
-                if self.is_generic_func_value(x) {
+                // Multi-argument explicit instantiation `f[T1, T2]` as a value,
+                // a type instantiation `T[A, B]`, or an ordinary index written
+                // with several indices (`s[i, j]` — "more than one index").
+                // Go routes both forms through one `indexExpr`.
+                if self.indexed_expr(x, &ie.x, &ie.indices) {
                     self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, true, t);
-                } else if x.mode != OperandMode::Invalid {
-                    let xs = self.operand_string_of(x);
-                    self.error(
-                        ie.x.pos().0 as u32,
-                        guff_types_errors::Code::NonIndexableOperand,
-                        format!("cannot index {}", xs),
-                    );
-                    x.mode = OperandMode::Invalid;
-                    x.typ = Some(self.invalid_type());
                 }
             }
             Expr::SliceExpr(se) => self.slice_expr(x, se),
