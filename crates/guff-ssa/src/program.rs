@@ -432,13 +432,11 @@ impl Program {
         crate::dom::build_dom_tree(f);
 
         if !self.mode.contains(crate::mode::BuilderMode::NAIVE_FORM) {
-            let lifted = crate::lift::lift(self, func_id);
-            // Re-run blockopt/dom only when lifting rewrote the CFG.
-            if lifted {
-                let f = self.functions.get_mut(func_id);
-                crate::blockopt::optimize_blocks(f);
-                crate::dom::build_dom_tree(f);
-            }
+            // `lift` leaves the CFG alone, so the blocks and dominator tree
+            // built above stay valid. Like go/ssa and honnef `finishBody`,
+            // the blocks are not optimized again: a block that lifting
+            // emptied (`if c { x = 2 }; x = 3`) and the `if` into it remain.
+            crate::lift::lift(self, func_id);
         }
 
         // Assign register numbers ("tN") once all transformation passes are done.

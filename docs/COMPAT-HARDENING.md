@@ -38661,3 +38661,10 @@ golden case `govet-unusedwrite`（78 行）は golangci-lint 2.15.0 と完全一
 **セルフレビューで見つけた欠陥**: guff の `BasicBlock::remove_pred` は pred だけを消し、φ の辺を消していなかった（上流 `removePred` は「Strike out φ-edge too」）。build 直後の φ が `&&`/`||` のものだけだった間は表に出なかった。escape するループ変数の本体が必ず抜けると、`for.post` が到達不能として消されるのに、φ に辺が残っていた（上流 `phi [0: t0] #i`、guff `phi [0: t0, -1: …]`）。`remove_pred` を上流どおり φ の辺も詰める関数にした。旧版では追加した 2 形がずれる。unusedwrite の golden に 3 節 for の 6 形を足し、116 から 122 キーにした。golangci-lint 2.15.0 と完全一致する（`extra.go` の注意書きと unusedwrite の DEFERRED から 3 節 for を外した）。scratch の SA4006／wastedassign／ineffassign／nilness／SA4018 のループ変数 9 形でも上流と一致した。
 
 **残り**: `versions.FileVersion` による版ゲートは移植していない。range と同じく常に go1.22+ で組むので、go.mod が 1.22 未満のモジュールの 3 節 for は上流（pre-go1.22 の forStmt）と違う。init が `:=` でない 3 節 for は従来の `for_stmt` のままで、条件が無いときも `for.loop` を作る（上流は `loop = body`）。この既存差は今回は触っていない。
+
+### 2026-11-29 — guff-ssa：lift 後の `optimize_blocks` 二重適用と `&&`/`||` の φ の生死を上流に合わせた
+
+PHASE9-LEDGER §1.3 の needs-port 2 件。(1) `finish_function` が `lift` の後にもう一度 `optimize_blocks`・`build_dom_tree` をかけていた。go/ssa x/tools v0.52 と honnef go/ir v0.8.2 の `finishBody` はどちらも lift の前に 1 回だけかける。debug 無しのビルドで lift が空にした `if.then` が畳まれ、`if c { x = 2 }; x = 3` の `if c goto 1 else 2` が消えていた。(2) `remove_dead_phis` は `&&`/`||` 由来の既存の φ を、φ 以外の referrer があるときだけ live にしていた。上流は無条件に live にする（Go issue 19622）。`_ = c && x` で `x` の φ を `&&` の φ だけが読む形では、guff は `x` の φ を消し、`&&` の φ の辺が消えた命令を指していた。
+
+**測定**: ssadump v0.52（go1.27.1）の `-build=F`／`-build=DF` と 17 関数で命令列が一致（`crates/guff-ssa/tests/lift_cfg_v052_test.rs`。旧実装では 4 件ずれる）。golden・fix は変化なし。
+
