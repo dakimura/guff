@@ -78,6 +78,7 @@
 | SSA `Function`（V9-7） | 1152 B | 696 B | 7 | RSS −33 MiB（wall/CPU 中立。`instr_pos` の密配列化を含む） |
 | AST の早期解放（V9-9。サイズではなく寿命） | — | — | 2 | RSS −103〜112 MiB（−7.5%。instructions +0.6〜0.9%、wall 中立） |
 | Info maps の早期解放（V9-10。寿命） | — | — | 8（本番。ほかはテストの struct リテラル） | RSS −43〜49 MiB（−3.5%。instructions・wall 中立） |
+| printer の size probe 打ち切り（V9-11。仕事量） | — | — | 0（printer 内で完結） | formatter の instructions −22〜25%、prometheus `run` −5.6%（wall・RSS 中立） |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -724,6 +725,51 @@ opt-in のフラグも同じ `RunnerOptions::release_syntax` です。壊れた�
 
 V9-9 と違って instructions が増えないのは、map の free が木の free（ノード単位で数百万回）より
 ずっと少ない回数で済むからだと考えています（未検証）。
+
+### V9-11 — printer の size probe を最初の改行で打ち切る（**完了 / 2026-11-30。formatter の instructions −22〜25%、prometheus `run` −5.6%**）
+
+V9-10 の後に prometheus cold を `samply` で取り直すと（待機を除いた CPU の内訳）、formatter
+（gofumpt＋gci の共有経路と goimports）が CPU の約 19% で、その**約半分が `Printer::node_size`**でした。
+
+`node_size` は go/printer の `nodeSize` の移植です。`exprList` は、各要素の幅を測るために
+`nodeSize(x, infinity)` を呼びます。上流はこのとき、要素を**丸ごと** RawFormat で `sizeCounter` に
+印字して捨てます。答えが必要なのは「1 行に収まって `maxSize` 以下か」だけです。改行が 1 つ出た時点で
+結果は `maxSize+1` に決まるのに、`t.Run("x", func(t *testing.T) { …100 行… })` のような
+関数リテラル引数は本体ごと印字されていました。入れ子のリストでは、深さの回数だけ同じ部分木を印字し直します。
+
+**直し方**: probe 用の sub-printer に `stop_at_newline` を立てます。`write_byte` / `write_string` が
+改行（`\n` / `\x0c`）を出したら `stopped` にし、以後は `print` / `expr1` / `stmt` / 入れ子の
+`node_size` を no-op にします。呼び出し元には改行 1 個を渡します。
+
+**出力が変わらない理由**:
+- 打ち切った probe の結果は、全部印字した場合と同じ `maxSize+1` です。trimmer は改行を落としません
+  （`\f` は `\n` に変わるだけで、escape の中身はそのまま通ります）。
+- 打ち切りで省かれるのは、後半にある入れ子の `nodeSize` 呼び出しだけです。memo（`node_sizes`）に
+  入るはずだった値は、後で同じ節点を測るときに同じ値として計算されます。呼び出し元ごとに
+  `maxSize` が固定だからです（要素と key は `INFINITY`、1 行の field 型は 30、`bodySize` は 100）。
+  1 つの節点が 2 つの `maxSize` で測られることはありません。
+- 停止中の `node_size` は memo を書きません。
+
+実測:
+
+| | main | after | |
+|---|---:|---:|---|
+| `guff fmt -E gofmt`（corpus 18.7k ファイル） | 104.8G | **78.4G** | **−25%**、出力は全ファイルでバイト一致 |
+| 同上、インデントと整列を潰した版（13.7k ファイルが書き換わる） | 113.4G | **87.1G** | −23%、一致 |
+| `guff fmt -E gofumpt -E gci`（整形済み／潰した版） | 234.7G / 237.9G | **181.9G / 185.1G** | −22%、一致 |
+| prometheus `run` cold instructions（交互 4 ラウンド、main の 1 回目は除外） | 139.66G | **131.85G** | **−5.6%**、全ペアで同符号 |
+| prometheus `run` cold user CPU | 12.46s | 11.7s | 約 −0.7s |
+| wall / peak RSS | 2.50s / 1312 MiB | 2.49s / 1312 MiB | 中立（format は wall の律速ではない。§0.1） |
+
+corpus は prometheus・kubernetes・grafana（vendor を除く）の .go と、GOROOT の go/printer testdata
+です。goimports はこの比較から外しました。go.mod の無いディレクトリでは system goimports に落ちるためです。
+native の goimports は gofmt と同じ `format::source_opt` を通ります。
+
+単体テスト（`printer/size_probe_tests.rs`）は、打ち切りを test 専用の thread-local で無効にした
+（上流と同じく全部印字する）結果とバイト比較します。対象は手書きの 5 ケースと、`crates/` 以下の
+全 .go（そのままと、潰した版）です。手書きケースでは打ち切りが実際に発火したことも数えます。
+
+**2 vCPU の CI runner では format が analyze と CPU を取り合う**ので、wall にも効く可能性があります（未測定）。
 
 ---
 

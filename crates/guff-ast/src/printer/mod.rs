@@ -26,6 +26,8 @@ mod comment;
 pub(crate) mod gobuild;
 mod nodes;
 pub(crate) mod printer;
+#[cfg(test)]
+mod size_probe_tests;
 
 pub use printer::{
     fprint, CommentedNode, Config, Mode, PrintNode, NORMALIZE_NUMBERS, RAW_FORMAT, SOURCE_POS,
