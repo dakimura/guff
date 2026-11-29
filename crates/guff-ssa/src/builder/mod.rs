@@ -168,8 +168,7 @@ pub(crate) fn build_syntactic_body(
 ///   4. jump to `init.done` and `return`, then run the post-construction passes.
 ///
 /// DEFERRED vs go/ssa: calling the `init` of imported packages (needs import
-/// resolution and prerequisite SSA packages), and the transient per-initializer
-/// goversion switch.
+/// resolution and prerequisite SSA packages).
 pub fn build_package_init(prog: &mut Program, pkg_id: PackageId, files: &[File]) {
     let fid = prog
         .packages
@@ -212,8 +211,13 @@ pub fn build_package_init(prog: &mut Program, pkg_id: PackageId, files: &[File])
     // Initialize package-level vars in dependency order.
     let init_order = b.prog.info.init_order.clone();
     for varinit in &init_order {
-        let rhs = find_pkg_level_expr(files, varinit.rhs.as_u32())
+        let (rhs, file_version) = find_pkg_level_expr(files, varinit.rhs.as_u32())
             .expect("init_order rhs must resolve in package files");
+        // Each initializer is built under its own file's version, so a
+        // `func() { for i := … }` literal in it gets that version too. (Go:
+        // `fn.goversion = p.initVersion[varinit.Rhs]`, reset to "" after.)
+        let pre = file_before_go122(file_version, &b.prog.go_version);
+        b.func_mut().pre_go122 = pre;
         if varinit.lhs.len() == 1 {
             // 1:1 initialization: var x = a()
             let obj = varinit.lhs[0];
@@ -251,6 +255,8 @@ pub fn build_package_init(prog: &mut Program, pkg_id: PackageId, files: &[File])
             }
         }
     }
+
+    b.func_mut().pre_go122 = false;
 
     // Call all declared init() functions in source order. Collect first to keep
     // the borrow of `files`/`prog` separate from the emission below.
@@ -298,8 +304,11 @@ pub fn build_package_init(prog: &mut Program, pkg_id: PackageId, files: &[File])
 
 /// Resolve a stamped expression id from package-level `var`/`const` specs.
 /// Used for [`guff_types::Initializer::rhs`] after C-1 Phase 2 (NodeId).
-fn find_pkg_level_expr(files: &[File], id: u32) -> Option<&Expr> {
+/// Also returns the declaring file's `//go:build` version, for the initializer's
+/// per-initializer go1.22 gate.
+fn find_pkg_level_expr(files: &[File], id: u32) -> Option<(&Expr, &str)> {
     for file in files {
+        let fv = file.go_version.as_str();
         for decl in &file.decls {
             let Decl::GenDecl(gd) = decl else {
                 continue;
@@ -310,18 +319,44 @@ fn find_pkg_level_expr(files: &[File], id: u32) -> Option<&Expr> {
                 };
                 if let Some(ty) = &vs.ty {
                     if ty.id() == id {
-                        return Some(ty);
+                        return Some((ty, fv));
                     }
                 }
                 for v in &vs.values {
                     if v.id() == id {
-                        return Some(v);
+                        return Some((v, fv));
                     }
                 }
             }
         }
     }
     None
+}
+
+/// Whether a file's language version is older than go1.22 — upstream's
+/// `!versions.AtLeast(versions.Lang(versions.FileVersion(info, file)),
+/// versions.Go1_22)`.
+///
+/// `file_version` is the file's `//go:build` version (`ast.File.GoVersion`)
+/// and `pkg_version` the package's (`types.Config.GoVersion`, the module's
+/// `go` line). go/types records `max(file, go1.21)` when the file has a valid
+/// version — a `//go:build go1.18` tag cannot drag a file below go1.21 — and
+/// the package version otherwise (`Checker.initFiles`). An invalid or empty
+/// result is versions' `Future`, which is at least every release: unknown
+/// means go1.22 semantics.
+pub fn file_before_go122(file_version: &str, pkg_version: &str) -> bool {
+    let go1_22 = guff_types::go1_22();
+    let file = guff_types::as_go_version(file_version);
+    let v = if file.is_valid() {
+        if file.cmp(&guff_types::go1_21()) < 0 {
+            guff_types::go1_21()
+        } else {
+            file
+        }
+    } else {
+        guff_types::as_go_version(pkg_version)
+    };
+    v.is_valid() && v.cmp(&go1_22) < 0
 }
 
 /// build_package builds the SSA bodies of every function declared in package

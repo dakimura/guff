@@ -90,6 +90,7 @@ impl Program {
         let orig_sig = origin.signature.expect("generic origin has a signature");
         let orig_object = origin.object;
         let orig_from_syntax = origin.from_syntax;
+        let orig_pre_go122 = origin.pre_go122;
         let orig_syntax_decl = origin.syntax_decl.clone();
         let orig_syntax_pos = origin.syntax_pos;
         let orig_recv_tparams = if origin.recv_type_params.is_empty() {
@@ -208,6 +209,7 @@ impl Program {
         inst.signature = Some(sig);
         inst.synthetic = Some(synthetic);
         inst.from_syntax = orig_from_syntax; // shares origin syntax (Go: `syntax: fn.syntax`)
+        inst.pre_go122 = orig_pre_go122; // (Go: `goversion: fn.goversion`)
         inst.syntax_decl = orig_syntax_decl;
         inst.syntax_pos = orig_syntax_pos;
         inst.top_level_origin = Some(fn_id);

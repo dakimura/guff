@@ -308,7 +308,12 @@ pub fn create_function(
     parent: Option<FuncId>,
     pkg: Option<PackageId>,
 ) -> FuncId {
-    let fn_obj = Function::new(name, parent, pkg);
+    let mut fn_obj = Function::new(name, parent, pkg);
+    // A closure or yield function has its parent's version. (Go:
+    // `goversion: fn.goversion` in `funcLit` and `rangeFunc`.)
+    if let Some(p) = parent {
+        fn_obj.pre_go122 = prog.functions.get(p).pre_go122;
+    }
     prog.functions.alloc(fn_obj)
 }
 
@@ -322,22 +327,25 @@ pub fn create_function(
 /// consult.
 ///
 /// DEFERRED vs. go/ssa: the synthesized `init` function, the `init$guard`
-/// variable, per-decl syntax/goversion recording (used only by the build
+/// variable, per-decl syntax recording (used only by the build
 /// phase), and the export-data (no-syntax) path for imported packages.
 pub fn populate_package_members(prog: &mut Program, pkg_id: PackageId, files: &[File]) {
     if !files.is_empty() {
         prog.packages.get_mut(pkg_id).has_syntax = true;
     }
     for file in files {
+        // (Go: `goversion := versions.Lang(versions.FileVersion(p.info, file))`
+        // in `CreatePackage`, handed to every member the file declares.)
+        let pre_go122 = crate::builder::file_before_go122(&file.go_version, &prog.go_version);
         for decl in &file.decls {
-            members_from_decl(prog, pkg_id, decl);
+            members_from_decl(prog, pkg_id, decl, pre_go122);
         }
     }
 }
 
 /// members_from_decl populates `pkg` with members for each type-checker object
 /// (var, func, const or type) associated with `decl`. (Go: `membersFromDecl`)
-fn members_from_decl(prog: &mut Program, pkg_id: PackageId, decl: &Decl) {
+fn members_from_decl(prog: &mut Program, pkg_id: PackageId, decl: &Decl, pre_go122: bool) {
     match decl {
         Decl::GenDecl(gd) => match gd.tok {
             Some(Token::CONST) | Some(Token::TYPE) | Some(Token::VAR) => {
@@ -347,13 +355,13 @@ fn members_from_decl(prog: &mut Program, pkg_id: PackageId, decl: &Decl) {
                             // const or var: one member per declared name.
                             for id in &vs.names {
                                 if let Some(obj) = def_object(prog, id) {
-                                    member_from_object(prog, pkg_id, obj);
+                                    member_from_object(prog, pkg_id, obj, pre_go122);
                                 }
                             }
                         }
                         Spec::TypeSpec(ts) => {
                             if let Some(obj) = def_object(prog, &ts.name) {
-                                member_from_object(prog, pkg_id, obj);
+                                member_from_object(prog, pkg_id, obj, pre_go122);
                             }
                         }
                         Spec::ImportSpec(_) => {}
@@ -364,7 +372,7 @@ fn members_from_decl(prog: &mut Program, pkg_id: PackageId, decl: &Decl) {
         },
         Decl::FuncDecl(fd) => {
             if let Some(obj) = def_object(prog, &fd.name) {
-                member_from_object(prog, pkg_id, obj);
+                member_from_object(prog, pkg_id, obj, pre_go122);
             }
         }
         Decl::BadDecl(_) => {}
@@ -380,7 +388,7 @@ fn def_object(prog: &Program, id: &Ident) -> Option<ObjectId> {
 
 /// member_from_object populates `pkg` with a member for the type-checker object
 /// `obj`. (Go: `memberFromObject`)
-fn member_from_object(prog: &mut Program, pkg_id: PackageId, obj: ObjectId) {
+fn member_from_object(prog: &mut Program, pkg_id: PackageId, obj: ObjectId, pre_go122: bool) {
     let name = obj.name(&prog.object_arena).to_string();
     match prog.object_arena.get(obj) {
         ObjectData::TypeName(_) => {
@@ -443,6 +451,7 @@ fn member_from_object(prog: &mut Program, pkg_id: PackageId, obj: ObjectId) {
                 let f = prog.functions.get_mut(fid);
                 f.signature = sig;
                 f.object = Some(obj);
+                f.pre_go122 = pre_go122;
             }
             // Mirror go/ssa createFunction: populate typeparams from the signature
             // so Ident-time generic instantiation can see them before Build.
@@ -498,8 +507,8 @@ pub fn ensure_package_member(prog: &mut Program, obj: ObjectId) -> Option<Value>
     match prog.object_arena.get(obj) {
         ObjectData::Func(_)
         | ObjectData::Const(_)
-        | ObjectData::TypeName(_) => member_from_object(prog, ssa_pkg, obj),
-        ObjectData::Var(_) => member_from_object(prog, ssa_pkg, obj),
+        | ObjectData::TypeName(_) => member_from_object(prog, ssa_pkg, obj, false),
+        ObjectData::Var(_) => member_from_object(prog, ssa_pkg, obj, false),
         _ => return None,
     }
     prog.packages.get(ssa_pkg).objects.get(&obj).copied()
@@ -603,7 +612,7 @@ pub fn populate_imported_package_members(prog: &mut Program, main_type_pkg: Type
             .filter(|obj| is_package_level_object(prog, *obj))
             .collect();
         for obj in objects {
-            member_from_object(prog, ssa_pkg, obj);
+            member_from_object(prog, ssa_pkg, obj, false);
         }
     }
 }

@@ -94,6 +94,7 @@ fn build(pass: &Pass<'_>) -> Option<Built> {
         pass.fset().clone(),
         BuilderMode::default(),
         no_return,
+        &guff_analysis::code::module_go_version(pass),
     )
     .ok()?;
     let prog = &mut built.prog;

@@ -299,7 +299,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<ctrlflow::CtrlFlowResult>(ctrlflow::analyzer())
         .map(|r| r.no_return_objects().clone())
         .unwrap_or_default();
-    let built = build_package_for_analysis(artifacts, pass.files(), fset, mode, no_return)
+    let go_version = crate::code::module_go_version(pass);
+    let built = build_package_for_analysis(artifacts, pass.files(), fset, mode, no_return, &go_version)
         .map_err(|e| format!("buildir: {e}"))?;
     if let Some(t0) = t0 {
         let el = t0.elapsed().as_secs_f64();

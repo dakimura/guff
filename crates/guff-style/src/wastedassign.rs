@@ -887,6 +887,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         pass.fset().clone(),
         BuilderMode::NAIVE_FORM,
         Default::default(),
+        &guff_analysis::code::module_go_version(pass),
     )
     .map_err(|e| format!("wastedassign: {e}"))?;
 

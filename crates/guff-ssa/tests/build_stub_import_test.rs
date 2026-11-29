@@ -41,6 +41,7 @@ fn build_stub_fixture(dir: &str, dep: (&str, &str)) {
         fset,
         BuilderMode::SANITY_CHECK_FUNCTIONS,
         Default::default(),
+        "",
     )
     .expect("ssa build");
 

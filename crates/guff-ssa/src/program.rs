@@ -76,6 +76,12 @@ pub struct Program {
     /// `(*Program).SetNoReturn`; `buildssa` passes `cfgs.NoReturn`. A set is
     /// enough here because guff's predicate is a fact lookup either way.)
     no_return: HashSet<ObjectId>,
+    /// The package's Go version — the module's `go` line as `"go1.N"` (Go:
+    /// `types.Config.GoVersion`, which go/packages fills from
+    /// `Module.GoVersion`). Empty when unknown. Only read to derive each
+    /// file's version for the go1.22 loop-variable gates; see
+    /// [`crate::builder::file_before_go122`].
+    pub go_version: String,
 }
 
 /// Returns the type of value `v`, interpreted in function `f`'s value-space.
@@ -143,6 +149,7 @@ impl Program {
             pending_builds: Vec::new(),
             make_interface_types: HashSet::default(),
             no_return: HashSet::default(),
+            go_version: String::new(),
         }
     }
 

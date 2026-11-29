@@ -1,0 +1,843 @@
+# Name: example.com/p.init$1$1
+# Package: example.com/p
+# Parent: init$1
+# Free variables:
+#   0:	i *int
+func init$1$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: example.com/p.init$1
+# Package: example.com/p
+# Parent: init
+func init$1() int:
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t1 = make closure init$1$1 [t0]                              func() int
+	*sinkF = t1
+	t2 = *t0                                                            int
+	t3 = t2 + 1:int                                                     int
+	*t0 = t3
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return 0:int
+3:                                                      for.loop P:2 S:2 idom:0
+	t4 = *t0                                                            int
+	t5 = t4 < 3:int                                                    bool
+	if t5 goto 1 else 2
+
+# Name: example.com/p.init$2
+# Package: example.com/p
+# Parent: init
+func init$2() int:
+0:                                                                entry P:0 S:1
+	t0 = new [2]int (slicelit)                                      *[2]int
+	t1 = &t0[0:int]                                                    *int
+	*t1 = 1:int
+	t2 = &t0[1:int]                                                    *int
+	*t2 = 2:int
+	t3 = slice t0[:]                                                  []int
+	t4 = len(t3)                                                        int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t5 = phi [0: -1:int, 2: t6] #rangeindex                             int
+	t6 = t5 + 1:int                                                     int
+	t7 = t6 < t4                                                       bool
+	if t7 goto 2 else 3
+2:                                               rangeindex.body P:1 S:1 idom:1
+	t8 = &t3[t6]                                                       *int
+	t9 = *t8                                                            int
+	t10 = new int (x)                                                  *int
+	*t10 = t9
+	*sinkP = t10
+	jump 1
+3:                                               rangeindex.done P:1 S:0 idom:1
+	return 0:int
+
+# Name: example.com/p.init
+# Package: example.com/p
+# Synthetic: package initializer
+func init():
+0:                                                                entry P:0 S:2
+	t0 = *init$guard                                                   bool
+	if t0 goto 2 else 1
+1:                                                    init.start P:1 S:1 idom:0
+	*init$guard = true:bool
+	t1 = init$1()                                                       int
+	*g = t1
+	t2 = init$2()                                                       int
+	*gq = t2
+	jump 2
+2:                                                     init.done P:2 S:0 idom:0
+	return
+
+# Name: example.com/p.capture$1
+# Package: example.com/p
+# Parent: capture
+# Free variables:
+#   0:	i *int
+func capture$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: example.com/p.capture
+# Package: example.com/p
+func capture(n int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t1 = make closure capture$1 [t0]                             func() int
+	*sinkF = t1
+	t2 = *t0                                                            int
+	t3 = t2 + 1:int                                                     int
+	*t0 = t3
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return
+3:                                                      for.loop P:2 S:2 idom:0
+	t4 = *t0                                                            int
+	t5 = t4 < n                                                        bool
+	if t5 goto 1 else 2
+
+# Name: example.com/p.simple
+# Package: example.com/p
+func simple(n int) int:
+0:                                                                entry P:0 S:1
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t0 = t2 + t3                                                        int
+	t1 = t3 + 1:int                                                     int
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return t2
+3:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: 0:int, 1: t0] #s                                       int
+	t3 = phi [0: 0:int, 1: t1] #i                                       int
+	t4 = t3 < n                                                        bool
+	if t4 goto 1 else 2
+
+# Name: example.com/p.twoVars
+# Package: example.com/p
+func twoVars(n int) int:
+0:                                                                entry P:0 S:1
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t0 = t5 * t6                                                        int
+	t1 = t4 + t0                                                        int
+	t2 = t5 + 1:int                                                     int
+	t3 = t6 - 1:int                                                     int
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return t4
+3:                                                      for.loop P:2 S:2 idom:0
+	t4 = phi [0: 0:int, 1: t1] #s                                       int
+	t5 = phi [0: 0:int, 1: t2] #i                                       int
+	t6 = phi [0: n, 1: t3] #j                                           int
+	t7 = t5 < t6                                                       bool
+	if t7 goto 1 else 2
+
+# Name: example.com/p.twoVarsCapture$1
+# Package: example.com/p
+# Parent: twoVarsCapture
+# Free variables:
+#   0:	i *int
+#   1:	j *int
+func twoVarsCapture$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	t1 = *j                                                             int
+	t2 = t0 - t1                                                        int
+	return t2
+
+# Name: example.com/p.twoVarsCapture
+# Package: example.com/p
+func twoVarsCapture(n int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	t1 = new int (j)                                                   *int
+	*t0 = 0:int
+	*t1 = n
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t2 = make closure twoVarsCapture$1 [t0, t1]                  func() int
+	*sinkF = t2
+	t3 = *t0                                                            int
+	t4 = t3 + 1:int                                                     int
+	t5 = *t1                                                            int
+	t6 = t5 - 1:int                                                     int
+	*t0 = t4
+	*t1 = t6
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return
+3:                                                      for.loop P:2 S:2 idom:0
+	t7 = *t0                                                            int
+	t8 = *t1                                                            int
+	t9 = t7 < t8                                                       bool
+	if t9 goto 1 else 2
+
+# Name: example.com/p.addrOf
+# Package: example.com/p
+func addrOf(n int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	*sinkP = t0
+	t1 = *t0                                                            int
+	t2 = t1 + 1:int                                                     int
+	*t0 = t2
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return
+3:                                                      for.loop P:2 S:2 idom:0
+	t3 = *t0                                                            int
+	t4 = t3 < n                                                        bool
+	if t4 goto 1 else 2
+
+# Name: example.com/p.noCond
+# Package: example.com/p
+func noCond(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.body P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t2] #i                                       int
+	t1 = t0 > n                                                        bool
+	if t1 goto 2 else 3
+2:                                                       if.then P:1 S:0 idom:1
+	return t0
+3:                                                       if.done P:1 S:1 idom:1
+	t2 = t0 + 1:int                                                     int
+	jump 1
+
+# Name: example.com/p.noCondCapture
+# Package: example.com/p
+func noCondCapture(n int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 1
+1:                                                      for.body P:2 S:2 idom:0
+	t1 = *t0                                                            int
+	t2 = t1 > n                                                        bool
+	if t2 goto 2 else 3
+2:                                                       if.then P:1 S:0 idom:1
+	return
+3:                                                       if.done P:1 S:1 idom:1
+	*sinkP = t0
+	t3 = *t0                                                            int
+	t4 = t3 + 1:int                                                     int
+	*t0 = t4
+	jump 1
+
+# Name: example.com/p.noCondNoPost
+# Package: example.com/p
+func noCondNoPost(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.body P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t2] #s                                       int
+	t1 = phi [0: 0:int, 3: t4] #i                                       int
+	t2 = t0 + t1                                                        int
+	t3 = t2 > n                                                        bool
+	if t3 goto 2 else 3
+2:                                                       if.then P:1 S:0 idom:1
+	return t2
+3:                                                       if.done P:1 S:1 idom:1
+	t4 = t1 + 1:int                                                     int
+	jump 1
+
+# Name: example.com/p.forever
+# Package: example.com/p
+func forever(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.body P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 1: t1] #i                                       int
+	t1 = t0 + 1:int                                                     int
+	t2 = t1 > n                                                        bool
+	if t2 goto 2 else 1
+2:                                                       if.then P:1 S:0 idom:1
+	return t1
+
+# Name: example.com/p.postOnly
+# Package: example.com/p
+func postOnly(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.body P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t2] #i                                       int
+	t1 = t0 > n                                                        bool
+	if t1 goto 2 else 3
+2:                                                       if.then P:1 S:0 idom:1
+	return t0
+3:                                                       if.done P:1 S:1 idom:1
+	t2 = t0 + 1:int                                                     int
+	jump 1
+
+# Name: example.com/p.assignInit
+# Package: example.com/p
+func assignInit(n int) int:
+0:                                                                entry P:0 S:1
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t0 = t4 + t3                                                        int
+	t1 = t3 + 1:int                                                     int
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	t2 = t4 + t3                                                        int
+	return t2
+3:                                                      for.loop P:2 S:2 idom:0
+	t3 = phi [0: 0:int, 1: t1] #i                                       int
+	t4 = phi [0: 0:int, 1: t0] #s                                       int
+	t5 = t3 < n                                                        bool
+	if t5 goto 1 else 2
+
+# Name: example.com/p.labelled
+# Package: example.com/p
+func labelled(n int) int:
+0:                                                                entry P:0 S:1
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t0 = new int (j)                                                   *int
+	*t0 = 0:int
+	jump 6
+2:                                                      for.done P:2 S:0 idom:3
+	t1 = phi [3: t2, 7: t8] #s                                          int
+	return t1
+3:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: 0:int, 4: t8] #s                                       int
+	t3 = phi [0: 0:int, 4: t5] #i                                       int
+	t4 = t3 < n                                                        bool
+	if t4 goto 1 else 2
+4:                                                      for.post P:2 S:1 idom:6
+	t5 = t3 + 1:int                                                     int
+	jump 3
+5:                                                      for.body P:1 S:2 idom:6
+	t6 = *t0                                                            int
+	t7 = t6 == t3                                                      bool
+	if t7 goto 4 else 7
+6:                                                      for.loop P:2 S:2 idom:1
+	t8 = phi [1: t2, 8: t14] #s                                         int
+	t9 = *t0                                                            int
+	t10 = t9 < n                                                       bool
+	if t10 goto 5 else 4
+7:                                                       if.done P:1 S:2 idom:5
+	t11 = *t0                                                           int
+	t12 = t11 > 5:int                                                  bool
+	if t12 goto 2 else 8
+8:                                                       if.done P:1 S:1 idom:7
+	*sinkP = t0
+	t13 = *t0                                                           int
+	t14 = t8 + t13                                                      int
+	t15 = *t0                                                           int
+	t16 = t15 + 1:int                                                   int
+	*t0 = t16
+	jump 6
+
+# Name: example.com/p.continueCapture$1
+# Package: example.com/p
+# Parent: continueCapture
+# Free variables:
+#   0:	i *int
+func continueCapture$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: example.com/p.continueCapture
+# Package: example.com/p
+func continueCapture(n int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 3
+1:                                                      for.body P:1 S:2 idom:3
+	t1 = *t0                                                            int
+	t2 = t1 % 2:int                                                     int
+	t3 = t2 == 0:int                                                   bool
+	if t3 goto 4 else 5
+2:                                                      for.done P:1 S:0 idom:3
+	return
+3:                                                      for.loop P:2 S:2 idom:0
+	t4 = *t0                                                            int
+	t5 = t4 < n                                                        bool
+	if t5 goto 1 else 2
+4:                                                      for.post P:2 S:1 idom:1
+	t6 = *t0                                                            int
+	t7 = t6 + 1:int                                                     int
+	*t0 = t7
+	jump 3
+5:                                                       if.done P:1 S:1 idom:1
+	t8 = make closure continueCapture$1 [t0]                     func() int
+	*sinkF = t8
+	jump 4
+
+# Name: example.com/p.rangeSlice
+# Package: example.com/p
+func rangeSlice(xs []int) int:
+0:                                                                entry P:0 S:1
+	t0 = len(xs)                                                        int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t1 = phi [0: 0:int, 2: t8] #s                                       int
+	t2 = phi [0: -1:int, 2: t3] #rangeindex                             int
+	t3 = t2 + 1:int                                                     int
+	t4 = t3 < t0                                                       bool
+	if t4 goto 2 else 3
+2:                                               rangeindex.body P:1 S:1 idom:1
+	t5 = &xs[t3]                                                       *int
+	t6 = *t5                                                            int
+	t7 = t3 * t6                                                        int
+	t8 = t1 + t7                                                        int
+	jump 1
+3:                                               rangeindex.done P:1 S:0 idom:1
+	return t1
+
+# Name: example.com/p.rangeCapture$1
+# Package: example.com/p
+# Parent: rangeCapture
+# Free variables:
+#   0:	i *int
+#   1:	x *int
+func rangeCapture$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	t1 = *x                                                             int
+	t2 = t0 + t1                                                        int
+	return t2
+
+# Name: example.com/p.rangeCapture
+# Package: example.com/p
+func rangeCapture(xs []int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	t1 = new int (x)                                                   *int
+	t2 = len(xs)                                                        int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t3 = phi [0: -1:int, 2: t4] #rangeindex                             int
+	t4 = t3 + 1:int                                                     int
+	t5 = t4 < t2                                                       bool
+	if t5 goto 2 else 3
+2:                                               rangeindex.body P:1 S:1 idom:1
+	t6 = &xs[t4]                                                       *int
+	t7 = *t6                                                            int
+	*t0 = t4
+	*t1 = t7
+	t8 = make closure rangeCapture$1 [t0, t1]                    func() int
+	*sinkF = t8
+	jump 1
+3:                                               rangeindex.done P:1 S:0 idom:1
+	return
+
+# Name: example.com/p.rangeAddr
+# Package: example.com/p
+func rangeAddr(xs []int):
+0:                                                                entry P:0 S:1
+	t0 = new int (x)                                                   *int
+	t1 = len(xs)                                                        int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t2 = phi [0: -1:int, 2: t3] #rangeindex                             int
+	t3 = t2 + 1:int                                                     int
+	t4 = t3 < t1                                                       bool
+	if t4 goto 2 else 3
+2:                                               rangeindex.body P:1 S:1 idom:1
+	t5 = &xs[t3]                                                       *int
+	t6 = *t5                                                            int
+	*t0 = t6
+	*sinkP = t0
+	jump 1
+3:                                               rangeindex.done P:1 S:0 idom:1
+	return
+
+# Name: example.com/p.rangeArray
+# Package: example.com/p
+func rangeArray(a [3]int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t1 = phi [0: -1:int, 2: t2] #rangeindex                             int
+	t2 = t1 + 1:int                                                     int
+	t3 = t2 < 3:int                                                    bool
+	if t3 goto 2 else 3
+2:                                               rangeindex.body P:1 S:1 idom:1
+	*t0 = t2
+	*sinkP = t0
+	jump 1
+3:                                               rangeindex.done P:1 S:0 idom:1
+	return
+
+# Name: example.com/p.rangeMap$1
+# Package: example.com/p
+# Parent: rangeMap
+# Free variables:
+#   0:	k *string
+func rangeMap$1() string:
+0:                                                                entry P:0 S:0
+	t0 = *k                                                          string
+	return t0
+
+# Name: example.com/p.rangeMap
+# Package: example.com/p
+func rangeMap(m map[string]int):
+0:                                                                entry P:0 S:1
+	t0 = new string (k)                                             *string
+	t1 = range m                                             $ssa.rangeIter
+	jump 1
+1:                                                rangeiter.loop P:3 S:2 idom:0
+	t2 = next t1                                 (ok bool, k string, v int)
+	t3 = extract t2 #0                                                 bool
+	if t3 goto 2 else 3
+2:                                                rangeiter.body P:1 S:2 idom:1
+	t4 = extract t2 #1                                               string
+	t5 = extract t2 #2                                                  int
+	*t0 = t4
+	t6 = t5 > 0:int                                                    bool
+	if t6 goto 4 else 1
+3:                                                rangeiter.done P:1 S:0 idom:1
+	return
+4:                                                       if.then P:1 S:1 idom:2
+	t7 = make closure rangeMap$1 [t0]                         func() string
+	*sinkS = t7
+	jump 1
+
+# Name: example.com/p.rangeString
+# Package: example.com/p
+func rangeString(s string) int:
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	t1 = range s                                             $ssa.rangeIter
+	jump 1
+1:                                                rangeiter.loop P:2 S:2 idom:0
+	t2 = phi [0: 0:int, 2: t8] #n                                       int
+	t3 = next t1                                   (ok bool, k int, v rune)
+	t4 = extract t3 #0                                                 bool
+	if t4 goto 2 else 3
+2:                                                rangeiter.body P:1 S:1 idom:1
+	t5 = extract t3 #1                                                  int
+	t6 = extract t3 #2                                                 rune
+	*t0 = t5
+	*sinkP = t0
+	t7 = convert int <- rune (t6)                                       int
+	t8 = t2 + t7                                                        int
+	jump 1
+3:                                                rangeiter.done P:1 S:0 idom:1
+	return t2
+
+# Name: example.com/p.rangeChan
+# Package: example.com/p
+func rangeChan(c chan int):
+0:                                                                entry P:0 S:1
+	t0 = new int (v)                                                   *int
+	jump 1
+1:                                                rangechan.loop P:2 S:2 idom:0
+	t1 = <-c,ok                                            (k int, ok bool)
+	t2 = extract t1 #1                                                 bool
+	if t2 goto 2 else 3
+2:                                                rangechan.body P:1 S:1 idom:1
+	t3 = extract t1 #0                                                  int
+	*t0 = t3
+	*sinkP = t0
+	jump 1
+3:                                                rangechan.done P:1 S:0 idom:1
+	return
+
+# Name: example.com/p.rangeKeyOnly
+# Package: example.com/p
+func rangeKeyOnly(xs []int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	t1 = len(xs)                                                        int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t2 = phi [0: -1:int, 2: t3] #rangeindex                             int
+	t3 = t2 + 1:int                                                     int
+	t4 = t3 < t1                                                       bool
+	if t4 goto 2 else 3
+2:                                               rangeindex.body P:1 S:1 idom:1
+	*t0 = t3
+	*sinkP = t0
+	jump 1
+3:                                               rangeindex.done P:1 S:0 idom:1
+	return
+
+# Name: example.com/p.rangeBreak
+# Package: example.com/p
+func rangeBreak(xs []int) int:
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	t1 = len(xs)                                                        int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t2 = phi [0: -1:int, 5: t3] #rangeindex                             int
+	t3 = t2 + 1:int                                                     int
+	t4 = t3 < t1                                                       bool
+	if t4 goto 2 else 3
+2:                                               rangeindex.body P:1 S:2 idom:1
+	t5 = &xs[t3]                                                       *int
+	t6 = *t5                                                            int
+	*t0 = t3
+	t7 = t6 > 3:int                                                    bool
+	if t7 goto 4 else 5
+3:                                               rangeindex.done P:2 S:0 idom:1
+	return 0:int
+4:                                                       if.then P:1 S:1 idom:2
+	*sinkP = t0
+	jump 3
+5:                                                       if.done P:1 S:1 idom:2
+	t8 = t6 < 0:int                                                    bool
+	jump 1
+
+# Name: example.com/p.rangeAssign
+# Package: example.com/p
+func rangeAssign(xs []int) int:
+0:                                                                entry P:0 S:1
+	t0 = len(xs)                                                        int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t1 = phi [0: 0:int, 2: t4] #i                                       int
+	t2 = phi [0: 0:int, 2: t7] #x                                       int
+	t3 = phi [0: -1:int, 2: t4] #rangeindex                             int
+	t4 = t3 + 1:int                                                     int
+	t5 = t4 < t0                                                       bool
+	if t5 goto 2 else 3
+2:                                               rangeindex.body P:1 S:1 idom:1
+	t6 = &xs[t4]                                                       *int
+	t7 = *t6                                                            int
+	jump 1
+3:                                               rangeindex.done P:1 S:0 idom:1
+	t8 = t1 + t2                                                        int
+	return t8
+
+# Name: example.com/p.nested$1$1
+# Package: example.com/p
+# Parent: nested$1
+# Free variables:
+#   0:	i *int
+func nested$1$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: example.com/p.nested$1
+# Package: example.com/p
+# Parent: nested
+# Free variables:
+#   0:	n *int
+func nested$1():
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t1 = make closure nested$1$1 [t0]                            func() int
+	*sinkF = t1
+	t2 = *t0                                                            int
+	t3 = t2 + 1:int                                                     int
+	*t0 = t3
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return
+3:                                                      for.loop P:2 S:2 idom:0
+	t4 = *t0                                                            int
+	t5 = *n                                                             int
+	t6 = t4 < t5                                                       bool
+	if t6 goto 1 else 2
+
+# Name: example.com/p.nested
+# Package: example.com/p
+func nested(n int) func():
+0:                                                                entry P:0 S:0
+	t0 = new int (n)                                                   *int
+	*t0 = n
+	t1 = make closure nested$1 [t0]                                  func()
+	return t1
+
+# Name: example.com/p.generic
+# Package: example.com/p
+func generic[T any](xs []T):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	*sinkP = t0
+	t1 = *t0                                                            int
+	t2 = t1 + 1:int                                                     int
+	*t0 = t2
+	jump 3
+2:                                                      for.done P:1 S:1 idom:3
+	t3 = new T (x)                                                       *T
+	t4 = len(xs)                                                        int
+	jump 4
+3:                                                      for.loop P:2 S:2 idom:0
+	t5 = *t0                                                            int
+	t6 = len(xs)                                                        int
+	t7 = t5 < t6                                                       bool
+	if t7 goto 1 else 2
+4:                                               rangeindex.loop P:2 S:2 idom:2
+	t8 = phi [2: -1:int, 5: t9] #rangeindex                             int
+	t9 = t8 + 1:int                                                     int
+	t10 = t9 < t4                                                      bool
+	if t10 goto 5 else 6
+5:                                               rangeindex.body P:1 S:1 idom:4
+	t11 = &xs[t9]                                                        *T
+	t12 = *t11                                                            T
+	*t3 = t12
+	t13 = make any <- *T (t3)                                           any
+	*sinkA = t13
+	jump 4
+6:                                               rangeindex.done P:1 S:0 idom:4
+	return
+
+# Name: example.com/p.captureQ$1
+# Package: example.com/p
+# Parent: captureQ
+# Free variables:
+#   0:	i *int
+func captureQ$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: example.com/p.captureQ
+# Package: example.com/p
+func captureQ(n int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t1 = phi [0: t0, 2: t6] #i                                         *int
+	t2 = *t1                                                            int
+	t3 = t2 < n                                                        bool
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t4 = make closure captureQ$1 [t1]                            func() int
+	*sinkF = t4
+	t5 = *t1                                                            int
+	t6 = new int (i)                                                   *int
+	*t6 = t5
+	t7 = *t6                                                            int
+	t8 = t7 + 1:int                                                     int
+	*t6 = t8
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return
+
+# Name: example.com/p.rangeIntQ
+# Package: example.com/p
+func rangeIntQ(n int):
+0:                                                                entry P:0 S:2
+	t0 = 0:int < n                                                     bool
+	if t0 goto 1 else 2
+1:                                                 rangeint.body P:2 S:2 idom:0
+	t1 = phi [0: 0:int, 1: t3] #rangeint.iter                           int
+	t2 = new int (i)                                                   *int
+	*t2 = t1
+	*sinkP = t2
+	t3 = t1 + 1:int                                                     int
+	t4 = t3 < n                                                        bool
+	if t4 goto 1 else 2
+2:                                                 rangeint.done P:2 S:0 idom:0
+	return
+
+# Name: example.com/p.rangeAddrQ
+# Package: example.com/p
+func rangeAddrQ(xs []int):
+0:                                                                entry P:0 S:1
+	t0 = len(xs)                                                        int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t1 = phi [0: -1:int, 2: t2] #rangeindex                             int
+	t2 = t1 + 1:int                                                     int
+	t3 = t2 < t0                                                       bool
+	if t3 goto 2 else 3
+2:                                               rangeindex.body P:1 S:1 idom:1
+	t4 = &xs[t2]                                                       *int
+	t5 = *t4                                                            int
+	t6 = new int (x)                                                   *int
+	*t6 = t5
+	*sinkP = t6
+	jump 1
+3:                                               rangeindex.done P:1 S:0 idom:1
+	return
+
+# Name: example.com/p.noCondQ
+# Package: example.com/p
+func noCondQ(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t2] #i                                       int
+	t1 = t0 > n                                                        bool
+	if t1 goto 2 else 3
+2:                                                       if.then P:1 S:0 idom:1
+	return t0
+3:                                                       if.done P:1 S:1 idom:1
+	t2 = t0 + 1:int                                                     int
+	jump 1
+
+# Name: example.com/p.captureR$1
+# Package: example.com/p
+# Parent: captureR
+# Free variables:
+#   0:	i *int
+func captureR$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: example.com/p.captureR
+# Package: example.com/p
+func captureR(n int):
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t1 = make closure captureR$1 [t0]                            func() int
+	*sinkF = t1
+	t2 = *t0                                                            int
+	t3 = t2 + 1:int                                                     int
+	*t0 = t3
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return
+3:                                                      for.loop P:2 S:2 idom:0
+	t4 = *t0                                                            int
+	t5 = t4 < n                                                        bool
+	if t5 goto 1 else 2
+
+# Name: example.com/p.rangeAddrR
+# Package: example.com/p
+func rangeAddrR(xs []int):
+0:                                                                entry P:0 S:1
+	t0 = new int (x)                                                   *int
+	t1 = len(xs)                                                        int
+	jump 1
+1:                                               rangeindex.loop P:2 S:2 idom:0
+	t2 = phi [0: -1:int, 2: t3] #rangeindex                             int
+	t3 = t2 + 1:int                                                     int
+	t4 = t3 < t1                                                       bool
+	if t4 goto 2 else 3
+2:                                               rangeindex.body P:1 S:1 idom:1
+	t5 = &xs[t3]                                                       *int
+	t6 = *t5                                                            int
+	*t0 = t6
+	*sinkP = t0
+	jump 1
+3:                                               rangeindex.done P:1 S:0 idom:1
+	return
+
