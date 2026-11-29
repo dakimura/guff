@@ -147,6 +147,11 @@ fn type_param_typeset(
 pub struct TypeError {
     format_: String,
     args: Vec<String>,
+    /// When every argument is a type: the types themselves, so a checker can
+    /// render them with its own qualifier (Go's `err.format(check)` →
+    /// `check.sprintf`). `args` holds the package-path rendering used by
+    /// [`TypeError::format`].
+    type_args: Vec<TypeId>,
 }
 
 impl TypeError {
@@ -159,7 +164,27 @@ impl TypeError {
         Self {
             format_: format.to_string(),
             args,
+            type_args: Vec::new(),
         }
+    }
+
+    /// Like [`TypeError::new`] for a message whose arguments are all types:
+    /// keeps the `TypeId`s for [`TypeError::format_with`].
+    pub fn with_types(format: &str, args: Vec<String>, types: Vec<TypeId>) -> Self {
+        let mut e = Self::new(format, args);
+        e.type_args = types;
+        e
+    }
+
+    /// Render with `type_str` for the type arguments (Go's
+    /// `err.format(check)`, which prints types with the checker's qualifier).
+    /// Errors without type arguments fall back to [`TypeError::format`].
+    pub fn format_with(&self, type_str: impl Fn(TypeId) -> String) -> String {
+        if self.type_args.is_empty() {
+            return self.format();
+        }
+        let args = self.type_args.iter().map(|&t| type_str(t)).collect();
+        Self::new(&self.format_, args).format()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -283,12 +308,13 @@ pub fn common_under(
             if !identical(arena, oarena, parena, chu_elem, ch_elem) {
                 return (
                     None,
-                    Some(type_errorf(
+                    Some(TypeError::with_types(
                         "channels %s and %s have different element types",
                         vec![
                             type_string(arena, oarena, parena, ct_id, None),
                             type_string(arena, oarena, parena, this_t, None),
                         ],
+                        vec![ct_id, this_t],
                     )),
                 );
             }
@@ -306,12 +332,13 @@ pub fn common_under(
                 _ => {
                     return (
                         None,
-                        Some(type_errorf(
+                        Some(TypeError::with_types(
                             "channels %s and %s have conflicting directions",
                             vec![
                                 type_string(arena, oarena, parena, ct_id, None),
                                 type_string(arena, oarena, parena, this_t, None),
                             ],
+                            vec![ct_id, this_t],
                         )),
                     );
                 }
@@ -324,12 +351,13 @@ pub fn common_under(
         if !identical(arena, oarena, parena, cu_id, u) {
             return (
                 None,
-                Some(type_errorf(
+                Some(TypeError::with_types(
                     "%s and %s have different underlying types",
                     vec![
                         type_string(arena, oarena, parena, ct_id, None),
                         type_string(arena, oarena, parena, this_t, None),
                     ],
+                    vec![ct_id, this_t],
                 )),
             );
         }

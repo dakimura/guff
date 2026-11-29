@@ -38713,3 +38713,20 @@ go/types の index.go は `%s` に operand `x` を渡し、`operandString` で�
 - map 添字の代入エラー。上流は `cannot use 1 (untyped int constant) as string value in map index`、guff は `cannot convert 1 (untyped int constant) to type string`。
 - float64 範囲外の定数の `String()`（`%.6ge%+d`）は DEFERRED。Float と分数の両方が対象で、`1e-400` は上流では `1e-400 (untyped float constant)`、guff では正確な分数が出る。
 - `convertUntyped` が named の target を underlying に直していない（既存差）。上流は `1000 (untyped int constant) overflows int8`、guff は `overflows MyInt` を出す。
+
+### 2026-11-29 — guff-types：文（stmt／range／send・receive）の診断を `operandString` で描画する
+
+前回（index／slice）の続き。stmt.go・range.go・`chanElem` の `%s` は operand `&x` を渡す。guff は `operand_str`（識別子なら名前、それ以外は型）で描いていた。上流を箇所ごとに読んで、次のように置き換えた。
+- `operand_string_of` に置き換えた箇所: go/defer の `discards result of`・`requires function call, not conversion`、式文の `is not used`・`must be called`・`is not an expression`、`duplicate case`、`cannot switch on`、range の 3 文言、type switch の 2 文言。
+- inc/dec は operand ではなく式 `s.X` を描き、`invalid operation: ` 接頭辞が付く（`invalid operation: (str)++ (non-numeric type string)`）。
+- `cannot assign to %s (neither addressable …)` は `x.expr`（check_assign.rs）。
+- send と receive は `Checker::chan_elem` に寄せて `chanElem` を移植した。cause は型集合の該当項の型を描く。通常の operand では `invalid operation: cannot send to non-channel int x (variable of type int)`、型パラメータでは `cannot send to c (…): channels chan int and chan string have different element types`。receive の位置は `<-` ではなく operand の位置。
+- `rangeKeyVal` の cause を移植した: `receive from send-only channel T`、型集合の不一致、`func must be func(yield func(...) bool): …` の 7 種、`yield func of type … cannot be variadic`。あわせて `requires go1.22 or later`（整数）／`go1.23`（関数）の版ゲートも入れた。これまで guff は版を見ずに受け入れていた。
+- `common_under` は cond を呼ぶ間 type arena を可変借用しているので、cond の中で checker を読めない。`Checker::common_under_cond` が `all` の組を先に評価し、その答えを順に渡す。
+- `common_under` の cause（`channels A and B have different element types` など）は修飾子なし（パッケージパス）で文字列化していた。これまで捨てていたので表に出なかった。`TypeError::with_types` で型を保持し、`format_with(|t| self.type_str(t))` で checker の修飾子で描く（Go の `err.format(check)`）。
+
+**測定**: go1.27.1 の go/types の出力 94 行と完全一致（`crates/guff-types/tests/stmt_operand_string.rs`）。形は識別子・selector・呼び出し・変換・builtin・定数（畳み込み値つき）・リテラル・nil・括弧・named・型パラメータ・同じパッケージの named 型を含む型集合。版ゲートは go1.21／1.22／1.23 の 3 版で測った。型エラーは typecheck finding に出ないので golden は無い。
+
+**残り**:
+- untyped 定数を range clause で代入するときの overflow。上流は `cannot use 1 << 70 (…) as int value in range clause (overflows)`、guff は `… overflows int`。`assignment` が `implicitTypeAndValue` ではなく `convert_untyped` を通るため（map 添字と同じ根）。
+- `operand_str` の残り: builtins 16・expr 5・typexpr 4・call 2（定義を含む）・check_assign 1・check_lookup 1・literals 1。

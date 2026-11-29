@@ -501,7 +501,8 @@ impl Checker {
         match x.mode {
             OperandMode::Variable | OperandMode::MapIndex => Some(xtyp),
             _ => {
-                let xs = self.operand_str(&x);
+                // Upstream prints `x.expr`, not the operand.
+                let xs = x.expr.map(crate::exprstring::expr_string).unwrap_or_default();
                 self.error(
                     x.pos() as u32,
                     Code::UnassignableOperand,
