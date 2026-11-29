@@ -134,25 +134,25 @@ func rfAssign(q *T, m map[int]int, seq func(yield func(int, int) bool)) {
 "#;
 
 /// Each expectation is `ssadump -build=F` of golang.org/x/tools v0.52.0
-/// built with go1.27.1, type column, constant `:type` suffixes and the phi
-/// comments (`#rangeindex`) dropped. `defineStrEscape` (`for i, r := range s`
+/// built with go1.27.1, type column, and constant `:type` suffixes
+/// dropped. `defineStrEscape` (`for i, r := range s`
 /// with both captured) also has the new order but is not listed: guff's
 /// printer spells the `rune` alias `int32`.
 #[test]
 fn test_range_assign_instrs_v052() {
     let cases: &[(&str, &[&str])] = &[
-        ("sliceAssign", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2]", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &s[t2]", "t5 = *t4", "t6 = &q.A [#0]", "*t6 = t2", "t7 = &q.B [#1]", "*t7 = t5", "jump 1", "return"]),
-        ("arrAssign", &["jump 1", "t0 = phi [0: -1, 2: t1]", "t1 = t0 + 1", "t2 = t1 < 3", "if t2 goto 2 else 3", "t3 = a[t1]", "t4 = &q.B [#1]", "t5 = *t4", "t6 = &q.A [#0]", "*t6 = t1", "m[t5] = t3", "jump 1", "return"]),
-        ("ptrArrAssign", &["jump 1", "t0 = phi [0: -1, 2: t1]", "t1 = t0 + 1", "t2 = t1 < 3", "if t2 goto 2 else 3", "t3 = &a[t1]", "t4 = *t3", "t5 = &q.A [#0]", "*t5 = t1", "t6 = &q.B [#1]", "*t6 = t4", "jump 1", "return"]),
+        ("sliceAssign", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2] #rangeindex", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &s[t2]", "t5 = *t4", "t6 = &q.A [#0]", "*t6 = t2", "t7 = &q.B [#1]", "*t7 = t5", "jump 1", "return"]),
+        ("arrAssign", &["jump 1", "t0 = phi [0: -1, 2: t1] #rangeindex", "t1 = t0 + 1", "t2 = t1 < 3", "if t2 goto 2 else 3", "t3 = a[t1]", "t4 = &q.B [#1]", "t5 = *t4", "t6 = &q.A [#0]", "*t6 = t1", "m[t5] = t3", "jump 1", "return"]),
+        ("ptrArrAssign", &["jump 1", "t0 = phi [0: -1, 2: t1] #rangeindex", "t1 = t0 + 1", "t2 = t1 < 3", "if t2 goto 2 else 3", "t3 = &a[t1]", "t4 = *t3", "t5 = &q.A [#0]", "*t5 = t1", "t6 = &q.B [#1]", "*t6 = t4", "jump 1", "return"]),
         ("strAssign", &["t0 = range s", "jump 1", "t1 = next t0", "t2 = extract t1 #0", "if t2 goto 2 else 3", "t3 = extract t1 #1", "t4 = extract t1 #2", "t5 = &q.A [#0]", "*t5 = t3", "t6 = &q.R [#2]", "*t6 = t4", "jump 1", "return"]),
         ("mapAssign", &["t0 = range m", "jump 1", "t1 = next t0", "t2 = extract t1 #0", "if t2 goto 2 else 3", "t3 = extract t1 #1", "t4 = extract t1 #2", "t5 = &q.A [#0]", "*t5 = t3", "t6 = &q.B [#1]", "*t6 = t4", "jump 1", "return"]),
-        ("keyOnly", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2]", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &q.A [#0]", "*t4 = t2", "jump 1", "return"]),
-        ("valueOnly", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2]", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &s[t2]", "t5 = *t4", "t6 = &q.B [#1]", "*t6 = t5", "jump 1", "return"]),
-        ("define", &["t0 = len(s)", "jump 1", "t1 = phi [0: 0, 2: t8]", "t2 = phi [0: -1, 2: t3]", "t3 = t2 + 1", "t4 = t3 < t0", "if t4 goto 2 else 3", "t5 = &s[t3]", "t6 = *t5", "t7 = t3 + t6", "t8 = t1 + t7", "jump 1", "return t1"]),
-        ("defineEscape", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2]", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &s[t2]", "t5 = *t4", "t6 = new int (i)", "t7 = new int (x)", "*t6 = t2", "*t7 = t5", "t8 = make closure defineEscape$1 [t6, t7]", "*sink = t8", "jump 1", "return"]),
+        ("keyOnly", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2] #rangeindex", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &q.A [#0]", "*t4 = t2", "jump 1", "return"]),
+        ("valueOnly", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2] #rangeindex", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &s[t2]", "t5 = *t4", "t6 = &q.B [#1]", "*t6 = t5", "jump 1", "return"]),
+        ("define", &["t0 = len(s)", "jump 1", "t1 = phi [0: 0, 2: t8] #n", "t2 = phi [0: -1, 2: t3] #rangeindex", "t3 = t2 + 1", "t4 = t3 < t0", "if t4 goto 2 else 3", "t5 = &s[t3]", "t6 = *t5", "t7 = t3 + t6", "t8 = t1 + t7", "jump 1", "return t1"]),
+        ("defineEscape", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2] #rangeindex", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &s[t2]", "t5 = *t4", "t6 = new int (i)", "t7 = new int (x)", "*t6 = t2", "*t7 = t5", "t8 = make closure defineEscape$1 [t6, t7]", "*sink = t8", "jump 1", "return"]),
         ("defineMapEscape", &["t0 = range m", "jump 1", "t1 = next t0", "t2 = extract t1 #0", "if t2 goto 2 else 3", "t3 = extract t1 #1", "t4 = extract t1 #2", "t5 = new string (k)", "t6 = new int (v)", "*t5 = t3", "*t6 = t4", "t7 = make closure defineMapEscape$1 [t5, t6]", "*sink = t7", "jump 1", "return"]),
-        ("localAssign", &["t0 = len(s)", "jump 1", "t1 = phi [0: 0, 2: t4]", "t2 = phi [0: 0, 2: t7]", "t3 = phi [0: -1, 2: t4]", "t4 = t3 + 1", "t5 = t4 < t0", "if t5 goto 2 else 3", "t6 = &s[t4]", "t7 = *t6", "jump 1", "t8 = t1 + t2", "return t8"]),
-        ("idxAssign", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2]", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &s[t2]", "t5 = *t4", "t6 = &a[0]", "*t6 = t2", "t7 = &a[1]", "*t7 = t5", "jump 1", "return"]),
+        ("localAssign", &["t0 = len(s)", "jump 1", "t1 = phi [0: 0, 2: t4] #i", "t2 = phi [0: 0, 2: t7] #x", "t3 = phi [0: -1, 2: t4] #rangeindex", "t4 = t3 + 1", "t5 = t4 < t0", "if t5 goto 2 else 3", "t6 = &s[t4]", "t7 = *t6", "jump 1", "t8 = t1 + t2", "return t8"]),
+        ("idxAssign", &["t0 = len(s)", "jump 1", "t1 = phi [0: -1, 2: t2] #rangeindex", "t2 = t1 + 1", "t3 = t2 < t0", "if t3 goto 2 else 3", "t4 = &s[t2]", "t5 = *t4", "t6 = &a[0]", "*t6 = t2", "t7 = &a[1]", "*t7 = t5", "jump 1", "return"]),
     ];
     let mut bad = Vec::new();
     for (fname, want) in cases {

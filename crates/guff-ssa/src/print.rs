@@ -64,7 +64,7 @@ pub fn disassemble_value(v: Value, prog: &Program, f: &Function) -> String {
 /// chan, map, func, and interface zeros are `nil`; struct and array zeros are
 /// `T{}` (named/alias types keep their own name). (Go:
 /// `typesinternal.ZeroString`, used by `(*Const).RelString`.)
-fn zero_value_string(prog: &Program, typ: TypeId) -> String {
+pub fn zero_value_string(prog: &Program, typ: TypeId) -> String {
     use guff_types::{TypeData, IS_BOOLEAN, IS_NUMERIC, IS_STRING};
     match prog.type_arena.get(typ) {
         TypeData::Basic(b) => {

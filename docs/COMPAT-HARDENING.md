@@ -38622,3 +38622,30 @@ x/tools v0.52.0 の `shadow` を移植した。既定の govet 集合には無�
 新しい golden case は 2 本。`govet-shadow`（32 行）と `govet-shadow-strict`（36 行）。上流 testdata（6 件）に加えて、分岐ごとの形を extra.go に入れた。package 変数（後で使う・後で宣言・宣言より前で使う）、引数、receiver、型パラメータ型の引数、universe 名、typed/untyped 定数、func 宣言と func literal、import 名、構造が同じ composite 型（slice・struct の map・interface・func）、冪等形の各枝（非識別子への型アサーションは冪等扱い、長さ違いは非冪等）、var spec の早期 return、for 初期化・select・range（range は AssignStmt でないので対象外）、func literal、型 switch の case 変数。zmulti.go は span がファイル順で字句的に決まること、a_test.go はテスト版パッケージも検査されること（`tv` は shadow の後に a_test.go でしか言及されず、テスト版だけが extra.go に報告を出す）を確かめる。セルフレビューの指摘で、型名（`var T T`）・alias・generic 型（`G[int]` は `G` と同一でない）・配列長に使う局所定数・半角濁点（Go の識別子として有効な文字。メッセージの引用は Rust の `{:?}` ではなく `strconv.Quote` 相当にした）も足した。両 case とも golangci-lint 2.15.0 と完全一致した。fix は無い。
 **既知差（DEFERRED）**: dot import した変数を shadow すると、guff の source seed では輸入オブジェクトの位置が 0 なので `at line 0` になる（上流は依存先ファイルの行）。非 strict では span に入らない限り報告しないので影響は strict だけ。strict の case からは p/・dot/ を外し、理由を config に書いた。直すには importer 側でオブジェクトの位置を保つ必要がある。
 scout は asmdecl を推したが、golangci-lint 2.15.0 でも `.s` の診断は 0 件だった（`go vet` は同じ入力に 2 件出す。guff も 0 件で一致）ので見送った。残る未実装は asmdecl（観測不能）・atomicalign・unusedwrite。
+
+### 2026-11-29 — govet unusedwrite を新規移植（既定で無効）
+
+x/tools v0.52.0 の `unusedwrite` を移植した。コーパスでは consul・argo-workflows・buildkit・gitea が有効にしている。traefik も文言で除外しているので、実際に出る linter である。guff はこれまで黙って 0 件を返していた。
+
+判定は上流どおり。`unsafe` を import するパッケージは丸ごと飛ばす。それ以外では、ソース関数（メソッドと func literal を含む）の `Store` のうち、アドレスが `FieldAddr` か `IndexAddr` であるものを対象にする。その対象 `obj` が struct か配列の `Alloc` で、他の referrer が `obj` を使っていなければ報告する。使っているとみなすのは次の場合。
+- 呼び出しに渡す。
+- 同じ field の `FieldAddr`。
+- 任意の `IndexAddr`（同じ配列に 2 つ目の index があれば、どの要素の書き込みも生きる）。
+- `Lookup`。
+- `obj` 自身の `Store`。
+- その他の命令。
+
+上流は debug 無しの `buildssa` で組む。guff の `buildir` は既定経路で `GLOBAL_DEBUG` なので、`DebugRef` の referrer は飛ばす（上流の `default` 枝では生きている扱いになる）。
+
+array の文言は、index の SSA 値を `%s` で出す（`parameter i : int`・`i + 1:int`・`convert uint8 <- int (i)`・`*t2`・`m["k":string]`・`len(s)`・`phi [0: 0:int, 1: t2] #i`）。guff の disassembler は定数に `:型` を付けず、型も完全修飾で出すので、この用途には使えない。そこで go/ssa の `print.go` の `Value.String()`・`relName`・`relType`・`(*Const).RelString`（20 byte で `...` に切る）・`printCall`（variadic の `...`）を unusedwrite.rs に移した。あわせて、lift が作る φ に alloc の変数名を `comment` として入れた（go/ssa の `phi.Comment = alloc.Comment`）。これまでは空で、`#i` が出なかった。
+
+register 番号も上流の debug 無し SSA に合わせて振り直す。上流の lift は「φ 以外の読み手」が無い φ を捨てる。guff では DebugRef がその読み手になるので、`j := 0; if b { j = 1 }; _ = j` の φ が残り、後続の番号が 1 つずれていた（`t2 - 1:int`。上流は `t1 - 1:int`）。そこで、DebugRef だけが読む lift の φ を除いて番号を振る。`Function.RelString` も上流どおりにした。method・thunk（`(example.com/uw/dep.T).M$thunk`）・bound、generic instance は origin の package で修飾する（`example.com/uw/dep.Gen[int]`）。この 2 つはセルフレビューが推測で挙げ、上流で実測して差を確かめたもの。
+
+golden case `govet-unusedwrite`（78 行）は golangci-lint 2.15.0 と完全一致した。中身は次のとおり。
+- 上流 testdata（a/・importsunsafe/）。
+- isDeadStore の分岐ごとの形と、hasStructOrArrayType の形。heap/stack の alloc、別の FieldAddr/IndexAddr を経た field、型パラメータ、値レシーバ、generic 型、複合リテラル、クロージャ、defer/go の func literal、多重代入、名前付き戻り値。
+- index の形ごとに 1 関数（index.go の 19 形と index2.go の 13 形）。index2.go には、あらゆる種類の callee の呼び出し、named 型、型アサーション、comma-ok、DebugRef だけが読む φ（3 形）を入れた。
+- xp/：dep/ の member と型を参照する形。import path で修飾されることを確かめる。
+- ut/：test ファイルだけが unsafe を import するパッケージ。golangci-lint はテスト版だけを解析するので、非 test 側の書き込みも出ない。
+
+**既知差（DEFERRED）**: 3 節 for（`for i := 0; i < n; i++`）のループ変数を index にすると、φ の block 番号と register 番号が上流と違う（上流 `phi [0: 0:int, 2: t4] #i`、guff `phi [0: 0:int, 1: t2] #i`）。guff-ssa に forStmtGo122 が無いためで、PHASE8-LEDGER §2.3 の needs-port 行が初めて観測できる形になった。fixture では `for i < n` 形と range 形を使っている。型パラメータからの変換（`a[int(i)]`、`i` の型が `I interface{ ~int | ~int8 }`）は、上流では `multiconvert int <- I (i) [int <- ~int | int <- ~int8]` になる。guff-ssa は MultiConvert を組まない（`emit_conv` の DEFERRED）ので `convert int <- I (i)` になる。これも fixture から外した。govet の未実装は asmdecl（観測不能）・atomicalign（64bit では常に 0 件）だけになった。

@@ -1,0 +1,31 @@
+# Golden case: govet unusedwrite, outside golangci-lint's default set (it only
+# runs under `enable-all` or an explicit `enable`). a.go and importsunsafe/ are
+# upstream's testdata. extra.go has one shape per arm of isDeadStore (a call,
+# the same / another field, a second IndexAddr, a Store of the object, any
+# other use) and of hasStructOrArrayType (heap and stack allocs, fields reached
+# through another FieldAddr/IndexAddr, type parameters, value receivers).
+# index.go / index2.go have one function per index shape, because a second
+# IndexAddr keeps the array live: the message prints the index's ssa.Value
+# String() (calls of every callee kind, a φ only a DebugRef reads). xp/ names
+# members and types of dep/, which print qualified by import path. ut/
+# imports unsafe only from its test file — golangci-lint analyzes only the test
+# variant of such a package, so its non-test write is not reported either.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - unusedwrite
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

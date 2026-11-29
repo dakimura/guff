@@ -47,6 +47,7 @@ mod unmarshal;
 mod unreachable;
 mod unsafeptr;
 mod unusedresult;
+mod unusedwrite;
 mod waitgroup;
 
 pub use appends::analyzer as appends_analyzer;
@@ -91,6 +92,7 @@ pub use unmarshal::analyzer as unmarshal_analyzer;
 pub use unreachable::analyzer as unreachable_analyzer;
 pub use unsafeptr::analyzer as unsafeptr_analyzer;
 pub use unusedresult::analyzer as unusedresult_analyzer;
+pub use unusedwrite::analyzer as unusedwrite_analyzer;
 pub use waitgroup::analyzer as waitgroup_analyzer;
 
 use guff_analysis::Analyzer;
@@ -140,6 +142,7 @@ pub fn analyzers() -> Vec<&'static Analyzer> {
         unreachable::analyzer(),
         unsafeptr::analyzer(),
         unusedresult::analyzer(),
+        unusedwrite::analyzer(),
         waitgroup::analyzer(),
     ]
 }
