@@ -201,6 +201,16 @@ impl GovetSettings {
             name: self.analyzer_flag("findcall", "name").unwrap_or_default(),
         }
     }
+
+    /// `shadow`'s `-strict` flag (`settings.shadow.strict`). The flag is a
+    /// `flag.BoolVar`, so the string goes through `strconv.ParseBool`; a value
+    /// it rejects makes upstream fail the run, and guff keeps the default.
+    pub fn to_guff_shadow(&self) -> guff_govet::ShadowOptions {
+        let strict = self
+            .analyzer_flag("shadow", "strict")
+            .is_some_and(|v| matches!(v.as_str(), "1" | "t" | "T" | "TRUE" | "true" | "True"));
+        guff_govet::ShadowOptions { strict }
+    }
 }
 
 /// Port of goanalysis's `valueToString` (`pkg/goanalysis/linter.go`): a list
@@ -3161,6 +3171,7 @@ impl LinterSettings {
         bag.insert("wsl_v5", self.wsl_v5.to_guff_wsl_v5());
         bag.insert("paralleltest", self.paralleltest.to_guff_paralleltest());
         bag.insert(guff_govet::FINDCALL_SETTINGS_KEY, self.govet.to_guff_findcall());
+        bag.insert(guff_govet::SHADOW_SETTINGS_KEY, self.govet.to_guff_shadow());
         bag.insert("testpackage", self.testpackage.to_guff_testpackage());
         bag.insert("tagliatelle", self.tagliatelle.to_guff_tagliatelle());
         bag.insert("decorder", self.decorder.to_guff_decorder());
@@ -5241,6 +5252,31 @@ custom:
         // A repeated-flag key (`<flag>-<X>$`) names the flag before the `-`.
         assert_eq!(name("settings: {findcall: {name-1$: Bar}}"), "Bar");
         assert_eq!(name("settings: {findcall: {name-1: Bar}}"), "");
+    }
+
+    #[test]
+    fn govet_settings_reach_the_shadow_strict_flag() {
+        let strict = |yaml: &str| {
+            serde_yaml::from_str::<GovetSettings>(yaml)
+                .unwrap()
+                .to_guff_shadow()
+                .strict
+        };
+        assert!(!strict("enable: [shadow]"));
+        assert!(strict("settings: {shadow: {strict: true}}"));
+        assert!(!strict("settings: {shadow: {strict: false}}"));
+        assert!(strict("settings: {Shadow: {STRICT: true}}"));
+        // `flag.BoolVar` parses with `strconv.ParseBool`.
+        assert!(strict("settings: {shadow: {strict: \"1\"}}"));
+        assert!(strict("settings: {shadow: {strict: T}}"));
+        assert!(!strict("settings: {shadow: {strict: \"0\"}}"));
+        // ParseBool rejects these (upstream errors out); guff keeps the default.
+        assert!(!strict("settings: {shadow: {strict: yes}}"));
+        // `valueToString` joins a list with `,` first: `[true]` is "true".
+        assert!(strict("settings: {shadow: {strict: [true]}}"));
+        assert!(!strict("settings: {shadow: {strict: [true, false]}}"));
+        // Another analyzer's flag of the same name does not leak.
+        assert!(!strict("settings: {printf: {strict: true}}"));
     }
 
     fn leak_name(name: &'static str) -> &'static Analyzer {

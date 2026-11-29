@@ -77,7 +77,7 @@
 | goprintffuncname | ✅ | |
 | gosec | 🟡 | 主要ルール対応（G115 = 整数オーバーフロー変換はレンジ解析ごと、G101 = zxcvbn のエントロピー推定ごと移植済み）。G113 / G116–G121 / G123 / G201 / G304–G305 / G307 / G601 と G7xx の完全な taint エンジンは DEFERRED |
 | gosmopolitan | ✅ | |
-| govet | 🟡 | 上流 46 pass のうち **42 を実装**。printf は引数個数・型照合まで `go vet` 一致。32 pass は `compat/golden/cases/govet` で位置・文言まで完全一致（cgocall / framepointer は環境依存で golden に載せられない）。既定で無効の fieldalignment / httpmux / nilness / reflectvaluecompare / sortslice / deepequalerrors / findcall は個別の golden case で突合済み（findcall は `settings.findcall.name` を与えたときだけ報告する。`govet.settings` は今のところ findcall の `name` だけを読み、他の analyzer の flag は無視する）。未実装 4: asmdecl（golangci-lint は `.s` の診断を 1 件も出さないので観測できない） / atomicalign / shadow / unusedwrite（この 3 は `enable-all` か明示 enable 専用） |
+| govet | 🟡 | 上流 46 pass のうち **43 を実装**。printf は引数個数・型照合まで `go vet` 一致。32 pass は `compat/golden/cases/govet` で位置・文言まで完全一致（cgocall / framepointer は環境依存で golden に載せられない）。既定で無効の fieldalignment / httpmux / nilness / reflectvaluecompare / sortslice / deepequalerrors / findcall / shadow は個別の golden case で突合済み（findcall は `settings.findcall.name` を与えたときだけ報告する。shadow は `settings.shadow.strict` も読む。`govet.settings` は今のところこの 2 つの flag だけを読み、他の analyzer の flag は無視する）。未実装 3: asmdecl（golangci-lint は `.s` の診断を 1 件も出さないので観測できない。2.15.0 でも再測定して 0 件） / atomicalign / unusedwrite（この 2 は `enable-all` か明示 enable 専用） |
 | grouper | ✅ | |
 | iface | ✅ | |
 | importas | ✅ | |

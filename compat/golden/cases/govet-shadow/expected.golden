@@ -1,0 +1,40 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-shadow
+# Produced by running golangci-lint on compat/golden/cases/govet-shadow/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+a.go:20:6:govet::shadow: declaration of "err" shadows declaration at line 13
+a.go:28:3:govet::shadow: declaration of "x" shadows declaration at line 14
+a.go:29:10:govet::shadow: declaration of "err" shadows declaration at line 13
+a.go:49:7:govet::shadow: declaration of "x" shadows declaration at line 14
+a.go:81:4:govet::shadow: declaration of "t" shadows declaration at line 78
+a.go:96:7:govet::shadow: declaration of "a" shadows declaration at line 94
+a_test.go:12:6:govet::shadow: declaration of "err" shadows declaration at line 11
+extra.go:31:2:govet::shadow: declaration of "pkgVar" shadows declaration at line 8
+extra.go:40:3:govet::shadow: declaration of "x" shadows declaration at line 38
+extra.go:49:3:govet::shadow: declaration of "r" shadows declaration at line 47
+extra.go:82:3:govet::shadow: declaration of "s" shadows declaration at line 77
+extra.go:83:7:govet::shadow: declaration of "m" shadows declaration at line 78
+extra.go:84:7:govet::shadow: declaration of "e" shadows declaration at line 79
+extra.go:85:3:govet::shadow: declaration of "fn" shadows declaration at line 80
+extra.go:101:3:govet::shadow: declaration of "typedConst" shadows declaration at line 10
+extra.go:110:2:govet::shadow: declaration of "helper" shadows declaration at line 14
+extra.go:136:3:govet::shadow: declaration of "a" shadows declaration at line 125
+extra.go:146:3:govet::shadow: declaration of "a" shadows declaration at line 125
+extra.go:146:6:govet::shadow: declaration of "b" shadows declaration at line 125
+extra.go:169:4:govet::shadow: declaration of "b" shadows declaration at line 155
+extra.go:175:7:govet::shadow: declaration of "a" shadows declaration at line 155
+extra.go:185:6:govet::shadow: declaration of "i" shadows declaration at line 183
+extra.go:192:7:govet::shadow: declaration of "v" shadows declaration at line 184
+extra.go:203:3:govet::shadow: declaration of "n" shadows declaration at line 201
+extra.go:213:7:govet::shadow: declaration of "x" shadows declaration at line 211
+extra.go:253:2:govet::shadow: declaration of "late2" shadows declaration at line 257
+extra.go:265:3:govet::shadow: declaration of "tv" shadows declaration at line 261
+extra.go:279:7:govet::shadow: declaration of "T" shadows declaration at line 270
+extra.go:283:7:govet::shadow: declaration of "Alias" shadows declaration at line 272
+extra.go:297:3:govet::shadow: declaration of "N" shadows declaration at line 295
+extra.go:309:3:govet::shadow: declaration of "ｶﾞ" shadows declaration at line 305
+zmulti.go:19:3:govet::shadow: declaration of "onlyHere" shadows declaration at line 5

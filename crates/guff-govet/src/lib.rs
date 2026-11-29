@@ -31,6 +31,7 @@ mod printf;
 mod reflectvaluecompare;
 mod printf_types;
 mod printf_wrappers;
+mod shadow;
 mod shift;
 mod sigchanyzer;
 mod slog;
@@ -74,6 +75,7 @@ pub use nilfunc::analyzer as nilfunc_analyzer;
 pub use nilness::analyzer as nilness_analyzer;
 pub use printf::analyzer as printf_analyzer;
 pub use reflectvaluecompare::analyzer as reflectvaluecompare_analyzer;
+pub use shadow::{analyzer as shadow_analyzer, ShadowOptions, SHADOW_SETTINGS_KEY};
 pub use shift::analyzer as shift_analyzer;
 pub use sigchanyzer::analyzer as sigchanyzer_analyzer;
 pub use slog::analyzer as slog_analyzer;
@@ -122,6 +124,7 @@ pub fn analyzers() -> Vec<&'static Analyzer> {
         nilness::analyzer(),
         printf::analyzer(),
         reflectvaluecompare::analyzer(),
+        shadow::analyzer(),
         shift::analyzer(),
         sigchanyzer::analyzer(),
         slog::analyzer(),
