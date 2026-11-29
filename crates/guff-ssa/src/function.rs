@@ -91,6 +91,11 @@ pub struct FreeVar {
     pub outer: Value,
 }
 
+// One per SSA function, ~56k on prometheus `./...` (most of them external
+// stubs with no body). `syntax_range` (320 B) and `subst` (144 B) are boxed:
+// only yield functions and generic instances set them (PERF_TASKS_V9 §V9-7).
+const _: () = assert!(std::mem::size_of::<Function>() <= 696);
+
 /// Function represents a Go function or method.
 /// (Go: `Function`)
 pub struct Function {
@@ -141,10 +146,15 @@ pub struct Function {
     /// register numbers ("tN") for value-producing instructions, assigned by
     /// number_registers after all transformation passes. (Go: `register.num`)
     pub reg_nums: HashMap<InstrId, u32>,
-    /// source position of each instruction, set at emit time. Instructions
-    /// absent from the map have no position (`NO_POS`). (Go: the per-instruction
-    /// `pos token.Pos` field, embedded in `register`/`anInstruction`.)
-    pub instr_pos: HashMap<InstrId, Pos>,
+    /// source position of each instruction, indexed by [`InstrId`] and set at
+    /// emit time; `NO_POS` where none was recorded, and the vector stops at the
+    /// last positioned instruction. Read it through [`Self::pos`]. (Go: the
+    /// per-instruction `pos token.Pos` field, embedded in
+    /// `register`/`anInstruction`.)
+    ///
+    /// Dense rather than a map: almost every instruction has a position, and a
+    /// hash entry costs 2–4× the 8-byte `Pos` (PERF_TASKS_V9 §V9-7).
+    pub instr_pos: Vec<Pos>,
     /// if non-empty, a description of the reason this function was synthesized
     /// rather than derived from syntax (e.g. `"package initializer"`). Mirrors
     /// go/ssa's `Function.Synthetic`, printed by the disassembler preamble.
@@ -166,7 +176,7 @@ pub struct Function {
     /// `Function.source`.)
     pub source_func: Option<FuncId>,
     /// `RangeStmt` syntax for a synthetic yield function. (Go: `Function.syntax`.)
-    pub syntax_range: Option<guff::ast::RangeStmt>,
+    pub syntax_range: Option<Box<guff::ast::RangeStmt>>,
     /// Label on the enclosing `range` statement, if any.
     pub yield_label: Option<String>,
     /// Monotonic counter for unique exit ids within this function tree. (Go:
@@ -212,7 +222,7 @@ pub struct Function {
     /// Type-argument substitution applied when building a concrete instance
     /// from the origin's syntax; `None` unless the build strategy is
     /// [`BuildStrategy::FromSyntax`]. (Go: `Function.subst`, a `*subster`.)
-    pub subst: Option<Subster>,
+    pub subst: Option<Box<Subster>>,
     /// Which builder routine constructs this function's body. (Go:
     /// `Function.build`.)
     pub build_strategy: BuildStrategy,
@@ -247,7 +257,7 @@ impl Function {
             objects: HashMap::default(),
             referrers: None,
             reg_nums: HashMap::default(),
-            instr_pos: HashMap::default(),
+            instr_pos: Vec::new(),
             synthetic: None,
             anon_funcs: Vec::new(),
             lblocks: HashMap::default(),
@@ -275,14 +285,19 @@ impl Function {
     /// pos returns the source position of instruction `id`, or `NO_POS` if none
     /// was recorded. (Go: `Instruction.Pos`)
     pub fn pos(&self, id: InstrId) -> Pos {
-        self.instr_pos.get(&id).copied().unwrap_or(NO_POS)
+        self.instr_pos.get(id.index()).copied().unwrap_or(NO_POS)
     }
 
     /// set_pos records the source position of instruction `id`. Recording
-    /// `NO_POS` is a no-op so the map stays sparse.
+    /// `NO_POS` is a no-op (it neither grows the vector nor clears a recorded
+    /// position, as the map this replaced did not).
     pub fn set_pos(&mut self, id: InstrId, pos: Pos) {
         if pos.is_valid() {
-            self.instr_pos.insert(id, pos);
+            let i = id.index();
+            if i >= self.instr_pos.len() {
+                self.instr_pos.resize(i + 1, NO_POS);
+            }
+            self.instr_pos[i] = pos;
         }
     }
 

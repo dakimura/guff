@@ -216,7 +216,7 @@ impl Program {
         inst.type_args = targs.to_vec();
         inst.recv_type_args = rtargs.to_vec();
         inst.build_strategy = strategy;
-        inst.subst = subst;
+        inst.subst = subst.map(Box::new);
 
         self.functions.alloc(inst)
     }

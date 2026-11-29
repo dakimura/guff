@@ -37,6 +37,31 @@ pub struct BuildIrResult {
     expr_values_all: OnceLock<ExprValueIndex>,
     /// Built on first use — see [`Self::call_target_names`].
     call_target_names: OnceLock<HashSet<String>>,
+    /// `GUFF_DEBUG_RSS` only: releases this program's bytes from the live
+    /// SSA total when the last clone of the result is dropped.
+    rss_live: Option<Arc<SsaLiveGuard>>,
+}
+
+/// `GUFF_DEBUG_RSS` bookkeeping: bytes of buildir SSA currently alive across
+/// all packages, and the maximum it reached.
+static SSA_LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static SSA_LIVE_PEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+struct SsaLiveGuard(usize);
+
+impl SsaLiveGuard {
+    fn new(bytes: usize) -> Self {
+        use std::sync::atomic::Ordering;
+        let now = SSA_LIVE.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        SSA_LIVE_PEAK.fetch_max(now, Ordering::Relaxed);
+        Self(bytes)
+    }
+}
+
+impl Drop for SsaLiveGuard {
+    fn drop(&mut self) {
+        SSA_LIVE.fetch_sub(self.0, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 impl BuildIrResult {
@@ -55,6 +80,7 @@ impl BuildIrResult {
             src_funcs_all: OnceLock::new(),
             expr_values_all: OnceLock::new(),
             call_target_names: OnceLock::new(),
+            rss_live: None,
         }
     }
 
@@ -287,9 +313,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
     }
 
-    if std::env::var_os("GUFF_DEBUG_RSS").is_some() {
-        sample_ssa_rss(pass.pkg().pkg_path.as_str(), &built.prog);
-    }
+    let rss_live = std::env::var_os("GUFF_DEBUG_RSS")
+        .is_some()
+        .then(|| Arc::new(sample_ssa_rss(pass.pkg().pkg_path.as_str(), &built.prog)));
 
     // Default true (go/ssa SrcFuncs includes methods) for direct analyzer use /
     // unit tests. guff-lint sets this false when contextcheck is off to avoid
@@ -299,64 +325,77 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .copied()
         .unwrap_or(true);
     let src_funcs = collect_src_funcs(&built.prog, built.pkg, include_methods);
-    Ok(Some(Box::new(BuildIrResult::new(
-        Arc::new(built.prog),
-        built.pkg,
-        built.type_pkg,
-        src_funcs,
-    ))))
+    let mut result = BuildIrResult::new(Arc::new(built.prog), built.pkg, built.type_pkg, src_funcs);
+    result.rss_live = rss_live;
+    Ok(Some(Box::new(result)))
 }
 
-/// One-shot SSA incremental size sample (PERF_TASKS_V2 C-8). Shared type-arena
-/// bases are already counted in the post-typecheck report; here we charge the
-/// owned overlays + SSA function arena so concurrent peak ≈ this × workers.
-fn sample_ssa_rss(pkg_path: &str, prog: &Program) {
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+/// SSA size sample (PERF_TASKS_V2 C-8, V9 §V9-7). Shared type-arena bases are
+/// already counted in the post-typecheck report; here we charge the owned
+/// overlays plus the SSA functions (by component, see [`guff_ssa::rss`]).
+/// Returns the guard that keeps the bytes in the live total.
+fn sample_ssa_rss(pkg_path: &str, prog: &Program) -> SsaLiveGuard {
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    use std::sync::Mutex;
 
-    static SAMPLED: AtomicBool = AtomicBool::new(false);
-    static PEAK_INCR: AtomicU64 = AtomicU64::new(0);
     static SAMPLES: AtomicU64 = AtomicU64::new(0);
+    static BIGGEST: AtomicUsize = AtomicUsize::new(0);
+    static SUM: Mutex<guff_ssa::rss::SsaBytes> = Mutex::new(guff_ssa::rss::SsaBytes {
+        functions: 0, blocks: 0, instrs: 0, instr_heap: 0, referrers: 0, reg_nums: 0,
+        instr_pos: 0, objects: 0, other: 0, n_functions: 0, n_blocks: 0, n_instrs: 0,
+    });
 
     let mut acct = guff_types::RetainedBytes::default();
     prog.type_arena.account_overlay_only(&mut acct);
     prog.object_arena.account_overlay_only(&mut acct);
     prog.package_arena.account_overlay_only(&mut acct);
     // ScopeArena is emptied in snapshot_for_ssa.
-    let fn_bytes = prog.functions.len().saturating_mul(512); // rough Function envelope
-    let incr = acct.types_total().saturating_add(fn_bytes);
+    let ssa = guff_ssa::rss::account_program(prog);
+    let incr = acct.types_total().saturating_add(ssa.total());
     let n = SAMPLES.fetch_add(1, Ordering::Relaxed) + 1;
-    let peak = {
-        let mut cur = PEAK_INCR.load(Ordering::Relaxed);
-        while incr as u64 > cur {
-            match PEAK_INCR.compare_exchange_weak(
-                cur,
-                incr as u64,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => break,
-                Err(v) => cur = v,
-            }
-        }
-        PEAK_INCR.load(Ordering::Relaxed)
+    let guard = SsaLiveGuard::new(incr);
+    let sum = {
+        let mut sum = SUM.lock().unwrap_or_else(|e| e.into_inner());
+        sum.add(&ssa);
+        *sum
     };
-
-    // Print the first sample in detail; always refresh a running peak line
-    // every 16th package so the final peak is visible without flooding.
-    if !SAMPLED.swap(true, Ordering::Relaxed) {
+    let mib = |b: usize| b as f64 / (1024.0 * 1024.0);
+    if incr > BIGGEST.fetch_max(incr, Ordering::Relaxed) {
         eprintln!(
-            "guff:   ssa sample pkg={pkg_path} incremental≈{:.1}MiB \
-             (type/obj/pkg overlays + ~SSA funcs; shared seed base excluded)",
-            incr as f64 / (1024.0 * 1024.0),
+            "guff:   ssa biggest pkg={pkg_path} {:.1}MiB (overlays {:.1} + ssa {:.1}: \
+             {} funcs, {} blocks, {} instrs)",
+            mib(incr),
+            mib(acct.types_total()),
+            mib(ssa.total()),
+            ssa.n_functions,
+            ssa.n_blocks,
+            ssa.n_instrs,
         );
     }
     if n % 16 == 0 || n == 1 {
         eprintln!(
-            "guff:   ssa incremental peak≈{:.1}MiB across {n} buildir pkgs \
-             (× concurrency ≈ additive RSS during analyze)",
-            peak as f64 / (1024.0 * 1024.0),
+            "guff:   ssa live peak≈{:.1}MiB (now {:.1}) across {n} buildir pkgs; \
+             summed ssa {:.1}MiB = funcs {:.1} blocks {:.1} instrs {:.1} instr-heap {:.1} \
+             referrers {:.1} reg_nums {:.1} instr_pos {:.1} objects {:.1} other {:.1} \
+             ({} funcs, {} blocks, {} instrs)",
+            mib(SSA_LIVE_PEAK.load(Ordering::Relaxed)),
+            mib(SSA_LIVE.load(Ordering::Relaxed)),
+            mib(sum.total()),
+            mib(sum.functions),
+            mib(sum.blocks),
+            mib(sum.instrs),
+            mib(sum.instr_heap),
+            mib(sum.referrers),
+            mib(sum.reg_nums),
+            mib(sum.instr_pos),
+            mib(sum.objects),
+            mib(sum.other),
+            sum.n_functions,
+            sum.n_blocks,
+            sum.n_instrs,
         );
     }
+    guard
 }
 
 fn buildir_analyzer_impl() -> Analyzer {

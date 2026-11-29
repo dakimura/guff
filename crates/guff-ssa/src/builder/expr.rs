@@ -485,7 +485,7 @@ impl<'a> Builder<'a> {
             done,
             InstrData::Phi(crate::instr::Phi {
                 edges,
-                comment: bin.op.to_string(),
+                comment: bin.op.to_string().into(),
                 typ,
             }),
             bin.op_pos,
