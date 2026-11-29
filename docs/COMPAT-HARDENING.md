@@ -38772,3 +38772,14 @@ go/types の index.go は `%s` に operand `x` を渡し、`operandString` で�
 **測定**: go1.27.1 の go/types の出力と完全一致（`crates/guff-types/tests/call_conversion_assert_operand_string.rs`。単一パッケージ 54 行＋別パッケージ `example.com/q` の型 6 行。上流は source importer で測った）。
 
 **残り**: 変換エラーの `: cause`（型パラメータ先の `: cannot convert 1.5 (untyped float constant) to type int (in P)`、`convertibleTo` 由来の `int(e)` の `: need type assertion`、`I(t)` の `: T1 does not implement I (…)`）。guff の `convertible_to` は cause を返さない。`implements` の文言（`X does not satisfy Y (…)`）は qualifier 無しのまま。`Value::go_string` の文字列の quote は `strconv.Quote` と違う（`"\a"` が `"\x07"`、U+007F・U+00A0 を生で出す）。重複キーの文言でこの差が見える。前回からの積み残し（`exclude` を `Checker::expr` 全体に、`s[1, 2]` の `more than one index`、append の `S ~string|~[]byte`）はそのまま。
+
+### 2026-11-30 — guff-types：`s[i, j]` の `more than one index`（`singleIndex`）
+
+go/parser は 2 個目以降の添字が型として読めれば（識別子・`[]int` など）`s[i, j]` を IndexListExpr として通す（`s[1, 2]` は `expected type, found 2` で構文エラー）。上流の `indexExpr` は IndexExpr と IndexListExpr を `unpackIndexedExpr` で同じ経路に流し、通常の添字では `singleIndex` が `invalid operation: more than one index` を `indices[1]` に出して、**1 個目で添字を続ける**（2 個目以降は評価しない＝`s[i, undef]` に `undefined` は出ず、そこでしか使わない変数は `declared and not used`）。guff は IndexListExpr を非 generic なら一律 `cannot index x` にしていた。
+- `index_expr` を添字のスライスを取る `indexed_expr`（上流の `indexExpr`）と、評価済み operand の通常添字 `index_value` に分けた。値位置の IndexListExpr は `indexed_expr`、呼び出し先（`fs[0, i]()`）は `index_value` を通る。型パラメータ経路・map 経路も `single_index` を通す。
+- 添字不可の operand（`n[i, j]`）は従来どおり `cannot index`。上流と同じく全添字を `use` する。code は NonIndexableOperand（以前は NonSliceableOperand）。built-in（`len[int]`・`len[int, string](s)`）も上流は `cannot index len (built-in)` を出すが、guff は「型が invalid なら黙る」ガードで単一添字のときから落としていた（self-review で判明）。ガードを `Builtin || is_valid` にした（invalid 型の変数は上流でも `invalid type` を含む文言として捨てられる）。
+- ついでに `index N out of bounds [0:M]` に上流の `invalid argument: ` を付けた（単一添字でも欠けていた）。
+
+**測定**: go1.27.1 の go/types の出力 35 行と完全一致（`crates/guff-types/tests/more_than_one_index.rs`。slice・配列・配列ポインタ・string・map・型パラメータ・3 添字・未定義添字・添字不可・generic 関数／型・代入左辺・`&`・複合リテラル・範囲外の 1 個目・呼び出し先・built-in・invalid 型の変数）。
+
+**残り（いずれも単一添字でも出る既存差、fixture から外した）**: 値位置の型 `_ = U[int]`（上流 `U[int] (type) is not an expression`、guff `cannot assign to  in assignment to _ identifier`）。check_assign の `cannot use string value as int value in map index`（上流は `str (variable of type string)`、untyped 定数は guff が `cannot convert` を出す）。呼び出し引数の中のエラー数：go1.27.1 は `use(s[2.5])`・`one(s[2.5])` で同じエラーを **2 回**出し、guff は 1 回。逆に `append(s, s[2.5])` は上流 1 回・guff 2 回（`builtin_append` が `arguments` で引数を再評価する）。

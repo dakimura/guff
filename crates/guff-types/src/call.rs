@@ -118,21 +118,19 @@ impl Checker {
                     // jaeger's packages are that one line.
                     self.errors.truncate(mark);
                     self.expr_or_type(x, &call.fun);
-                } else if x.mode != OperandMode::Invalid {
-                    // A multi-index on a non-generic operand is not a valid call
-                    // target (ordinary indexing takes a single index).
-                    // go/types: `check.errorf(x, NonIndexableOperand,
-                    // "cannot index %s", x)` in `indexExpr`. DEFERRED: an
-                    // indexable operand (slice, array, string, map) takes
-                    // `singleIndex` there instead ("more than one index").
-                    let xs = self.operand_string_of(x);
-                    self.error(
-                        ie.x.pos().0 as u32,
-                        Code::NonIndexableOperand,
-                        format!("cannot index {}", xs),
-                    );
-                    x.mode = OperandMode::Invalid;
-                    x.typ = Some(self.invalid_type());
+                } else if x.mode == OperandMode::Invalid {
+                    // go/types: `check.use(e.indices...)` in `indexExpr`.
+                    for i in &ie.indices {
+                        let mut op = Operand::invalid();
+                        self.expr(&mut op, i);
+                    }
+                } else {
+                    // Ordinary indexing of a non-generic operand with several
+                    // indices: "cannot index x" for a non-indexable one,
+                    // otherwise `singleIndex`'s "more than one index" and the
+                    // call goes on with the element the first index selects
+                    // (`fs[0, i]()`).
+                    self.index_value(x, &ie.x, &ie.indices);
                 }
             }
             _ => {

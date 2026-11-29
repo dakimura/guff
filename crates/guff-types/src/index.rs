@@ -6,8 +6,9 @@
 //! [`Checker::is_valid_index`].
 //!
 //! Our AST is go/ast-shaped, so an `IndexExpr` carries a *single* `index`
-//! expression (multi-index generic instantiation is a separate `IndexListExpr`)
-//! — Go's `singleIndex` / `ListExpr` unpacking is therefore unnecessary.
+//! expression and `a[i, j]` is a separate `IndexListExpr`; both go through
+//! [`Checker::indexed_expr`] (Go's `unpackIndexedExpr`), and `singleIndex`
+//! reports the extra indices of an ordinary index.
 //!
 //! ## Deferrals (chunk-28, see §8)
 //!
@@ -83,7 +84,8 @@ impl Checker {
     fn index_type_param<'a>(
         &mut self,
         x: &mut Operand<'a>,
-        e: &'a IndexExpr,
+        ex: &'a Expr,
+        indices: &'a [Expr],
         t: TypeId,
     ) -> bool {
         let byte_t = self.basic(BasicKind::Uint8);
@@ -173,11 +175,11 @@ impl Checker {
             _ => {
                 let xs = self.operand_string_of(x);
                 self.error(
-                    e.x.pos().0 as u32,
-                    Code::NonSliceableOperand,
+                    ex.pos().0 as u32,
+                    Code::NonIndexableOperand,
                     format!("cannot index {}", xs),
                 );
-                self.use1(&e.index);
+                self.use_exprs_list(indices);
                 x.mode = OperandMode::Invalid;
                 x.typ = Some(self.invalid_type());
                 return false;
@@ -185,8 +187,13 @@ impl Checker {
         };
 
         if let Some(key) = key {
+            let Some(index) = self.single_index(indices) else {
+                x.mode = OperandMode::Invalid;
+                x.typ = Some(self.invalid_type());
+                return false;
+            };
             let mut k = Operand::invalid();
-            self.expr(&mut k, &e.index);
+            self.expr(&mut k, index);
             self.assignment(&mut k, Some(key), "map index");
             // OK to continue even if indexing failed — the element type is known.
             x.mode = OperandMode::MapIndex;
@@ -196,7 +203,12 @@ impl Checker {
 
         x.mode = mode;
         x.typ = Some(elem);
-        self.index(&e.index, length);
+        let Some(index) = self.single_index(indices) else {
+            x.mode = OperandMode::Invalid;
+            x.typ = Some(self.invalid_type());
+            return false;
+        };
+        self.index(index, length);
         false
     }
 
@@ -298,11 +310,28 @@ impl Checker {
     ///
     /// Equivalent to `Checker.indexExpr` (chunk-28 subset, chunk-71 func inst).
     pub fn index_expr<'a>(&mut self, x: &mut Operand<'a>, e: &'a IndexExpr) -> bool {
-        self.expr(x, &e.x);
+        self.indexed_expr(x, &e.x, std::slice::from_ref(&*e.index))
+    }
+
+    /// [`Checker::index_expr`] over Go's `indexedExpr`: `ex[indices...]`,
+    /// which is either an `IndexExpr` (one index) or an `IndexListExpr`
+    /// (`a[i, j]`, `f[A, B]`, `T[A, B]`). The parser accepts several indices
+    /// whenever the ones after the first parse as types (`s[i, j]`), so an
+    /// `IndexListExpr` reaches ordinary indexing too; `singleIndex` reports
+    /// it there.
+    ///
+    /// Equivalent to `Checker.indexExpr` with go/types' `unpackIndexedExpr`.
+    pub fn indexed_expr<'a>(
+        &mut self,
+        x: &mut Operand<'a>,
+        ex: &'a Expr,
+        indices: &'a [Expr],
+    ) -> bool {
+        self.expr(x, ex);
 
         match x.mode {
             OperandMode::Invalid => {
-                self.use1(&e.index);
+                self.use_exprs_list(indices);
                 return false;
             }
             OperandMode::TypeExpr => {
@@ -320,8 +349,7 @@ impl Checker {
                 // then read `p.Apply` as a bare identifier, `p` had no
                 // referrers, and SA4006 called it dead: grafana/tempo's
                 // `modules/frontend/pipeline/pipeline.go:152`.
-                let args = std::slice::from_ref(e.index.as_ref());
-                let t = self.instantiated_type(&e.x, args, e.x.pos().0 as u32);
+                let t = self.instantiated_type(ex, indices, ex.pos().0 as u32);
                 x.mode = OperandMode::TypeExpr;
                 x.typ = Some(t);
                 return false;
@@ -338,6 +366,18 @@ impl Checker {
             _ => {}
         }
 
+        self.index_value(x, ex, indices)
+    }
+
+    /// The ordinary-indexing half of `Checker.indexExpr`, for an operand `x`
+    /// (already evaluated from `ex`) that is neither invalid, a type, nor a
+    /// generic function value.
+    pub(crate) fn index_value<'a>(
+        &mut self,
+        x: &mut Operand<'a>,
+        ex: &'a Expr,
+        indices: &'a [Expr],
+    ) -> bool {
         let xtyp = x.typ.unwrap_or_else(|| self.invalid_type());
         let under = xtyp.underlying(&self.types);
 
@@ -345,7 +385,7 @@ impl Checker {
         // type set is, and they agree on the element (and, for maps, the key)
         // type — `func Head[S ~[]E, E any](s S) E { return s[0] }`.
         if is_type_param(&self.types, xtyp) {
-            return self.index_type_param(x, e, xtyp);
+            return self.index_type_param(x, ex, indices, xtyp);
         }
 
         // Classify the operand's underlying type (snapshot before mutating).
@@ -380,8 +420,13 @@ impl Checker {
                 x.typ = Some(elem);
             }
             Indexable::Map(key, elem) => {
+                let Some(index) = self.single_index(indices) else {
+                    x.mode = OperandMode::Invalid;
+                    x.typ = Some(self.invalid_type());
+                    return false;
+                };
                 let mut k = Operand::invalid();
-                self.expr(&mut k, &e.index);
+                self.expr(&mut k, index);
                 self.assignment(&mut k, Some(key), "map index");
                 // OK to continue even if indexing failed — the element type is
                 // known.
@@ -391,15 +436,19 @@ impl Checker {
                 return false;
             }
             Indexable::None => {
-                if is_valid(&self.types, under) {
+                // Upstream reports unconditionally; an operand of invalid type
+                // renders as "… of invalid type", which its error reporter
+                // drops. A built-in has no type in its rendering
+                // ("cannot index len (built-in)"), so it is reported.
+                if x.mode == OperandMode::Builtin || is_valid(&self.types, under) {
                     let xs = self.operand_string_of(x);
                     self.error(
-                        e.x.pos().0 as u32,
-                        Code::NonSliceableOperand,
+                        ex.pos().0 as u32,
+                        Code::NonIndexableOperand,
                         format!("cannot index {}", xs),
                     );
                 }
-                self.use1(&e.index);
+                self.use_exprs_list(indices);
                 x.mode = OperandMode::Invalid;
                 x.typ = Some(self.invalid_type());
                 return false;
@@ -411,9 +460,41 @@ impl Checker {
             x.typ = Some(self.invalid_type());
         }
 
-        self.index(&e.index, length);
+        let Some(index) = self.single_index(indices) else {
+            x.mode = OperandMode::Invalid;
+            x.typ = Some(self.invalid_type());
+            return false;
+        };
+        self.index(index, length);
         // expr set by raw_expr / caller
         false
+    }
+
+    /// The (single) index of an indexed expression. A second index is
+    /// reported at its own position and ignored — it and any after it are
+    /// never evaluated, exactly as upstream (so `s[i, undef]` reports no
+    /// `undefined`, and a variable used only there is "declared and not
+    /// used"). Indexing then proceeds with the first index.
+    ///
+    /// Equivalent to `Checker.singleIndex`. The zero-index case is a
+    /// malformed tree our parser never builds.
+    fn single_index<'a>(&mut self, indices: &'a [Expr]) -> Option<&'a Expr> {
+        let first = indices.first()?;
+        if let Some(second) = indices.get(1) {
+            self.error(
+                second.pos().0 as u32,
+                Code::InvalidIndex,
+                "invalid operation: more than one index".to_string(),
+            );
+        }
+        Some(first)
+    }
+
+    /// `Checker.use` over a list of expressions.
+    fn use_exprs_list(&mut self, es: &[Expr]) {
+        for e in es {
+            self.use1(e);
+        }
     }
 
     /// Type-check a slice expression `x[lo:hi]` / `x[lo:hi:max]`.
@@ -582,7 +663,7 @@ impl Checker {
                     self.error(
                         index.pos().0 as u32,
                         Code::InvalidIndex,
-                        format!("index {} out of bounds [0:{}]", val, max),
+                        format!("invalid argument: index {} out of bounds [0:{}]", val, max),
                     );
                     return (invalid, -1);
                 }
