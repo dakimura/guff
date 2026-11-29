@@ -121,10 +121,14 @@ impl Checker {
                 } else if x.mode != OperandMode::Invalid {
                     // A multi-index on a non-generic operand is not a valid call
                     // target (ordinary indexing takes a single index).
-                    let xs = self.operand_str(x);
+                    // go/types: `check.errorf(x, NonIndexableOperand,
+                    // "cannot index %s", x)` in `indexExpr`. DEFERRED: an
+                    // indexable operand (slice, array, string, map) takes
+                    // `singleIndex` there instead ("more than one index").
+                    let xs = self.operand_string_of(x);
                     self.error(
                         ie.x.pos().0 as u32,
-                        Code::NonSliceableOperand,
+                        Code::NonIndexableOperand,
                         format!("cannot index {}", xs),
                     );
                     x.mode = OperandMode::Invalid;
@@ -1644,18 +1648,6 @@ impl Checker {
         x.mode = OperandMode::Invalid;
         x.typ = Some(self.invalid_type());
         x.expr = Some(sel_expr);
-    }
-
-    /// Short rendering of an operand for error messages. Uses the expression
-    /// source where available, else the operand's type.
-    pub(crate) fn operand_str(&self, x: &Operand<'_>) -> String {
-        match x.expr {
-            Some(Expr::Ident(id)) => id.name.to_string(),
-            _ => match x.typ {
-                Some(t) => self.type_str(t),
-                None => "<expr>".to_string(),
-            },
-        }
     }
 }
 

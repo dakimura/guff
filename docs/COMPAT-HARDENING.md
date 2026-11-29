@@ -38759,3 +38759,16 @@ go/types の index.go は `%s` に operand `x` を渡し、`operandString` で�
 **測定**: go1.27.1 の go/types の出力 67 行と完全一致（`crates/guff-types/tests/expr_typexpr_operand_string.rs`）。
 
 **残り**: `operand_str` は call 2（定義を含む）・check_assign 1・check_lookup 1・literals 1。`[unsafe.Sizeof]int` は上流では `Checker.expr` 末尾の `exclude` が `unsafe.Sizeof (built-in) must be called` を出す。guff はまだ `expr` 全体に `exclude` を掛けていないので `array length … must be constant` になる（fixture から外した）。`s[1, 2]`（slice への複数添字）は上流が `more than one index` を出すが、guff は IndexListExpr を非 generic なら一律 `cannot index` にする（self-review で判明、未着手）。
+
+### 2026-11-30 — guff-types：`operand_str` の残り 4 箇所（call・conversion・型アサーション・map の重複キー）
+
+前回（expr／typexpr）の続き。残っていた 4 箇所を上流と照合して置き換え、`Checker::operand_str` を削除した。
+- 呼び出し先の複数添字（`x[int, string](1)`）: `cannot index x (variable of type int)`。code は NonIndexableOperand（以前は NonSliceableOperand）。
+- 変換: `cannot convert s (variable of struct type S) to type string`（以前は `cannot convert s to type string`／`cannot convert untyped int to type S`）。
+- 型アサーション: 上流の `typeAssertion` は `impossible type assertion: i.(T1)\n\tT1 does not implement I (missing method M)` を `x.(T)` の先頭に出す。guff は T と x の型を取り違え（`I does not implement i`）、cause の括弧を二重にし、位置を `(` にしていた。type switch の case は `impossible type switch case: T1\n\ti (variable of interface type I) cannot have dynamic type T1 (…)`。
+- `missingMethod` の cause: `(T3.M is a field, not a method)`、`(ambiguous selector AB.M)`（以前は型名なし）。have/want は上流の `funcString(f, false)` と同じく名前付き・引数名なし（`have M(q.W)`、以前は `have func(x q.W)`）。cause の型は checker の qualifier で描く（`q.T3`。以前は import path）。free の `missing_method` に `qf` 引数を足した。`implements` と govet の ifaceassert は従来どおり None。
+- map リテラルの重複キー: 上流は operand ではなく `x.val`（constant.Value の String）を出す。`duplicate key "a"`・`(0 + 1i)`・`0.333333`・長い文字列は `...` で切る。`Value::go_string` を使う。
+
+**測定**: go1.27.1 の go/types の出力と完全一致（`crates/guff-types/tests/call_conversion_assert_operand_string.rs`。単一パッケージ 54 行＋別パッケージ `example.com/q` の型 6 行。上流は source importer で測った）。
+
+**残り**: 変換エラーの `: cause`（型パラメータ先の `: cannot convert 1.5 (untyped float constant) to type int (in P)`、`convertibleTo` 由来の `int(e)` の `: need type assertion`、`I(t)` の `: T1 does not implement I (…)`）。guff の `convertible_to` は cause を返さない。`implements` の文言（`X does not satisfy Y (…)`）は qualifier 無しのまま。`Value::go_string` の文字列の quote は `strconv.Quote` と違う（`"\a"` が `"\x07"`、U+007F・U+00A0 を生で出す）。重複キーの文言でこの差が見える。前回からの積み残し（`exclude` を `Checker::expr` 全体に、`s[1, 2]` の `more than one index`、append の `S ~string|~[]byte`）はそのまま。

@@ -900,7 +900,7 @@ impl Checker {
             seen.push((t, e.pos().0 as u32));
             if let Some(sx) = sx {
                 if let Some(ty) = t {
-                    self.type_assertion(e.pos().0 as u32, sx, ty, true);
+                    self.type_assertion(e, sx, ty, true);
                 }
             }
         }

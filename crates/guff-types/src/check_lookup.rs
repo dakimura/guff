@@ -30,10 +30,12 @@
 
 use crate::hash::HashSet;
 
+use guff::ast::Expr;
 use guff_types_errors::Code;
 
 use crate::arena::{ObjectArena, ObjectData, ObjectId, PackageArena, TypeArena, TypeData, TypeId};
 use crate::check::Checker;
+use crate::exprstring::expr_string;
 use crate::interface::interface_typeset;
 use crate::lookup::{
     as_named, deref, has_invalid_embedded_fields, interface_ptr_error, is_interface_ptr,
@@ -45,7 +47,7 @@ use crate::operand::Operand;
 use crate::pointer::pointer_elem;
 use crate::predicates::{comparable_type, identical, is_interface, is_valid};
 use crate::termlist;
-use crate::typestring::type_string;
+use crate::typestring::{func_string, type_string, Qualifier};
 
 /// The outcome of a failed [`missing_method`] check: which method on `T` was
 /// the problem, whether it was a signature/receiver mismatch (vs. a plain
@@ -104,6 +106,9 @@ fn sig_identical(
 /// implemented by, `v`. Returns `None` when `v` provides every method of `t`.
 ///
 /// Equivalent to `Checker.missingMethod` (with `equivalent = Identical`).
+/// `qf` qualifies the types in the cause; go/types uses the checker's
+/// qualifier (`check.sprintf`), so checker callers pass theirs.
+#[allow(clippy::too_many_arguments)]
 pub fn missing_method(
     types: &mut TypeArena,
     oarena: &ObjectArena,
@@ -111,6 +116,7 @@ pub fn missing_method(
     v: TypeId,
     t: TypeId,
     static_: bool,
+    qf: Qualifier<'_>,
 ) -> Option<MissingMethod> {
     let tu = t.underlying(types);
     let methods = match types.get(tu) {
@@ -216,9 +222,11 @@ pub fn missing_method(
 
     let m = cur_m.expect("non-ok state must have a current method");
     let m_name = m.name(oarena).to_string();
+    // `check.funcString(f, false)`: the method name and its signature
+    // without parameter names (`M(int)`).
     let sig_str = |types: &TypeArena, obj: Option<ObjectId>| -> String {
-        obj.and_then(|o| o.typ(oarena))
-            .map(|s| type_string(types, oarena, parena, s, None))
+        obj.and_then(|o| o.typ(oarena).map(|s| (o.name(oarena).to_string(), s)))
+            .map(|(n, s)| func_string(types, oarena, parena, &n, s, qf))
             .unwrap_or_default()
     };
     let cause = match state {
@@ -226,7 +234,7 @@ pub fn missing_method(
         // interface), but keep upstream's order.
         State::NotFound if is_interface_ptr(types, v) || is_interface_ptr(types, t) => {
             let p = if is_interface_ptr(types, v) { v } else { t };
-            let ps = type_string(types, oarena, parena, p, None);
+            let ps = type_string(types, oarena, parena, p, qf);
             format!("({})", interface_ptr_error(types, p, &ps))
         }
         State::NotFound => format!("(missing method {})", m_name),
@@ -243,9 +251,17 @@ pub fn missing_method(
             sig_str(types, cur_f),
             sig_str(types, Some(m))
         ),
-        State::AmbigSel => format!("(ambiguous selector {})", m_name),
+        State::AmbigSel => format!(
+            "(ambiguous selector {}.{})",
+            type_string(types, oarena, parena, v, qf),
+            m_name
+        ),
         State::PtrRecv => format!("(method {} has pointer receiver)", m_name),
-        State::Field => format!("({} is a field, not a method)", m_name),
+        State::Field => format!(
+            "({}.{} is a field, not a method)",
+            type_string(types, oarena, parena, v, qf),
+            m_name
+        ),
         State::Ok => unreachable!(),
     };
 
@@ -345,7 +361,8 @@ pub fn implements(
     }
 
     // V must implement T's methods.
-    if let Some(mm) = missing_method(types, oarena, parena, v, t, true) {
+    // DEFERRED: `implements` has no checker qualifier (see `ts` above).
+    if let Some(mm) = missing_method(types, oarena, parena, v, t, true, None) {
         return Err(format!(
             "{} does not {} {} {}",
             ts(types, v),
@@ -507,6 +524,8 @@ impl Checker {
     /// See the free [`missing_method`].
     pub fn missing_method(&mut self, v: TypeId, t: TypeId, static_: bool) -> Option<MissingMethod> {
         self.prepare_method_set(v);
+        let cur = self.pkg;
+        let qf = move |pkg, parena: &PackageArena| crate::format::qualifier(cur, pkg, parena);
         missing_method(
             &mut self.types,
             &self.objects,
@@ -514,6 +533,7 @@ impl Checker {
             v,
             t,
             static_,
+            Some(&qf),
         )
     }
 
@@ -547,6 +567,8 @@ impl Checker {
             return Ok(());
         }
         self.prepare_method_set(v);
+        let cur = self.pkg;
+        let qf = move |pkg, parena: &PackageArena| crate::format::qualifier(cur, pkg, parena);
         match missing_method(
             &mut self.types,
             &self.objects,
@@ -554,6 +576,7 @@ impl Checker {
             v,
             t,
             static_,
+            Some(&qf),
         ) {
             None => Ok(()),
             Some(mm) => {
@@ -728,34 +751,33 @@ impl Checker {
     /// Check the type assertion `x.(T)`. The type of `x` must be an interface.
     ///
     /// Equivalent to `Checker.typeAssertion` (`expr.go`). Reports an
-    /// `ImpossibleAssert` error when the assertion can never succeed.
-    pub fn type_assertion(&mut self, pos: u32, x: &Operand, t: TypeId, type_switch: bool) {
+    /// `ImpossibleAssert` error at `e` when the assertion can never succeed:
+    /// `e` is the whole `x.(T)` expression, or for a type switch the case's
+    /// type expression. The cause already carries its parentheses.
+    pub fn type_assertion(&mut self, e: &Expr, x: &Operand, t: TypeId, type_switch: bool) {
         let v = x.typ.unwrap_or_else(|| self.invalid_type());
         let cause = match self.assertable_to(v, t) {
             Ok(()) => return, // success
             Err(c) => c,
         };
-        let xs = self.operand_str(x);
-        if type_switch {
-            let ts = self.type_str(t);
-            self.error(
-                pos,
-                Code::ImpossibleAssert,
-                format!(
-                    "impossible type switch case: {} cannot have dynamic type {} ({})",
-                    xs, ts, cause
-                ),
-            );
-            return;
-        }
-        let vs = self.type_str(v);
-        self.error(
-            pos,
-            Code::ImpossibleAssert,
+        let (es, ts) = (expr_string(e), self.type_str(t));
+        let msg = if type_switch {
             format!(
-                "impossible type assertion: {} does not implement {} ({})",
-                vs, xs, cause
-            ),
-        );
+                "impossible type switch case: {}\n\t{} cannot have dynamic type {} {}",
+                es,
+                self.operand_string_of(x),
+                ts,
+                cause
+            )
+        } else {
+            format!(
+                "impossible type assertion: {}\n\t{} does not implement {} {}",
+                es,
+                ts,
+                self.type_str(v),
+                cause
+            )
+        };
+        self.error(e.pos().0 as u32, Code::ImpossibleAssert, msg);
     }
 }

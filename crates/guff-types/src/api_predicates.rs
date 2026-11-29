@@ -240,7 +240,7 @@ fn has_all_methods(
     if !is_valid(types, v) {
         return true;
     }
-    match missing_method(types, oarena, parena, v, t, false) {
+    match missing_method(types, oarena, parena, v, t, false, None) {
         None => true,
         // An invalid embedded field could hide the method — assume present.
         Some(_) => has_invalid_embedded_fields(types, oarena, v),

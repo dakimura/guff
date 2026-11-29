@@ -329,7 +329,7 @@ impl Checker {
             Expr::SliceExpr(se) => self.slice_expr(x, se),
             Expr::FuncLit(fl) => self.func_lit(x, fl),
             Expr::CompositeLit(cl) => self.composite_lit(x, cl, hint),
-            Expr::TypeAssertExpr(ta) => self.type_assert(x, ta),
+            Expr::TypeAssertExpr(ta) => self.type_assert(x, ta, e),
 
             // DEFERRED (later sub-chunks): every other expression form leaves
             // the operand invalid for now.
@@ -480,7 +480,12 @@ impl Checker {
     /// The `.(type)` form (`ty == None`) is only legal inside a type switch
     /// guard, which is handled directly in `stmt.rs`; reaching it here is a
     /// syntax error.
-    fn type_assert<'a>(&mut self, x: &mut Operand<'a>, e: &'a guff::ast::TypeAssertExpr) {
+    fn type_assert<'a>(
+        &mut self,
+        x: &mut Operand<'a>,
+        e: &'a guff::ast::TypeAssertExpr,
+        whole: &'a Expr,
+    ) {
         self.expr(x, &e.x);
         if x.mode == OperandMode::Invalid {
             return;
@@ -531,7 +536,7 @@ impl Checker {
             x.mode = OperandMode::Invalid;
             return;
         }
-        self.type_assertion(e.lparen.0 as u32, x, t, false);
+        self.type_assertion(whole, x, t, false);
         x.mode = OperandMode::CommaOk;
         x.typ = Some(t);
         // expr set by raw_expr
