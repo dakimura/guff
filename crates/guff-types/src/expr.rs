@@ -33,7 +33,7 @@ use guff::token::Token;
 use guff_constant::{binary_op, compare, make_bool, shift, sign, uint64_val, unary_op, Value};
 use guff_types_errors::Code;
 
-use crate::arena::{ObjectData, TypeData, TypeId};
+use crate::arena::{ObjectData, ObjectId, TypeData, TypeId};
 use crate::basic::BasicKind;
 use crate::check::Checker;
 use crate::object::builtin::ExprKind;
@@ -316,10 +316,10 @@ impl Checker {
                 if self.is_generic_func_value(x) {
                     self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, true, t);
                 } else if x.mode != OperandMode::Invalid {
-                    let xs = self.operand_str(x);
+                    let xs = self.operand_string_of(x);
                     self.error(
                         ie.x.pos().0 as u32,
-                        guff_types_errors::Code::NonSliceableOperand,
+                        guff_types_errors::Code::NonIndexableOperand,
                         format!("cannot index {}", xs),
                     );
                     x.mode = OperandMode::Invalid;
@@ -373,11 +373,13 @@ impl Checker {
         // The bases are collected first and compared afterwards: `identical`
         // needs the object and package arenas alongside a `&mut TypeArena`,
         // which `under_is` is already holding for the duration of the walk.
-        // go/types reports at the first mismatching term; the walk here is
-        // total, and the error, its code and its position are the same.
-        // The walk only collects; the checks run after it. `under_is` holds
-        // `&mut TypeArena` for its duration, and `is_pointer` / `pointer_elem`
-        // / `identical` all need the arenas too.
+        // go/types reports at the first failing term, in type-set order: a
+        // non-pointer term is "cannot indirect", a pointer whose base differs
+        // from an earlier term's is "pointers of … must have identical base
+        // types" (`~*int | ~*string | ~int` reports the latter). The walk
+        // here only collects; the checks run after it, in the same order.
+        // `under_is` holds `&mut TypeArena` for its duration, and
+        // `is_pointer` / `pointer_elem` / `identical` all need the arenas too.
         let mut terms: Vec<Option<TypeId>> = Vec::new();
         crate::under::under_is(
             &mut self.types,
@@ -389,39 +391,42 @@ impl Checker {
                 true
             },
         );
-        let mut bases: Vec<TypeId> = Vec::new();
-        let every_term_is_a_pointer = !terms.is_empty()
-            && terms.iter().all(|u| match u {
-                Some(u) if is_pointer(&self.types, *u) => {
-                    bases.push(pointer_elem(&self.types, *u));
-                    true
-                }
-                _ => false,
-            });
-        if !every_term_is_a_pointer {
-            let xs = self.operand_str(x);
-            self.error(
-                e.star.0 as u32,
-                Code::InvalidIndirection,
-                format!("invalid indirect of {}", xs),
-            );
-            x.mode = OperandMode::Invalid;
-            return;
+        // An empty type set calls the predicate once with no type, which is
+        // not a pointer.
+        if terms.is_empty() {
+            terms.push(None);
         }
-        let base = bases.first().copied();
-        if let Some(first) = base {
-            for &other in &bases[1..] {
-                if !identical(&mut self.types, &self.objects, &self.packages, first, other) {
-                    let xs = self.operand_str(x);
+        let mut base: Option<TypeId> = None;
+        for u in terms {
+            let elem = match u {
+                Some(u) if is_pointer(&self.types, u) => pointer_elem(&self.types, u),
+                _ => {
+                    let xs = self.operand_string_of(x);
                     self.error(
-                        e.star.0 as u32,
+                        e.x.pos().0 as u32,
                         Code::InvalidIndirection,
-                        format!("pointers of {} must have identical base types", xs),
+                        format!("invalid operation: cannot indirect {}", xs),
+                    );
+                    x.mode = OperandMode::Invalid;
+                    return;
+                }
+            };
+            if let Some(b) = base {
+                if !identical(&mut self.types, &self.objects, &self.packages, elem, b) {
+                    let xs = self.operand_string_of(x);
+                    self.error(
+                        e.x.pos().0 as u32,
+                        Code::InvalidIndirection,
+                        format!(
+                            "invalid operation: pointers of {} must have identical base types",
+                            xs
+                        ),
                     );
                     x.mode = OperandMode::Invalid;
                     return;
                 }
             }
+            base = Some(elem);
         }
         // A pointer indirection is addressable **whatever the pointer
         // expression was** — the spec lists it alongside "a variable" and "a
@@ -497,7 +502,7 @@ impl Checker {
 
         let xtyp = x.typ.unwrap_or_else(|| self.invalid_type());
         if is_type_param(&self.types, xtyp) {
-            let xs = self.operand_str(x);
+            let xs = self.operand_string_of(x);
             self.error(
                 e.x.pos().0 as u32,
                 Code::InvalidAssert,
@@ -511,7 +516,7 @@ impl Checker {
         }
         let xu = xtyp.underlying(&self.types);
         if !is_interface(&self.types, xu) {
-            let xs = self.operand_str(x);
+            let xs = self.operand_string_of(x);
             self.error(
                 e.x.pos().0 as u32,
                 Code::InvalidAssert,
@@ -980,7 +985,6 @@ impl Checker {
 
         // DEFERRED: verifyVersionf gate for predeclared comparable/any.
         self.record_use(e, obj);
-        self.mark_dot_import_use(Some(found_scope), name);
 
         let is_type_name = matches!(self.objects.get(obj), ObjectData::TypeName(_));
 
@@ -988,14 +992,27 @@ impl Checker {
         // a better error (go.dev/issue/65344).
         if !is_type_name && want_type {
             let pos = e.pos().0 as u32;
-            let kind = object_kind(self.objects.get(obj));
+            let kind = self.object_kind(obj);
             self.error(
                 pos,
                 Code::NotAType,
                 format!("{} ({}) is not a type", name, kind),
             );
+            // Avoid "declared and not used" errors (go/types marks the
+            // variable used without evaluating it).
+            if matches!(self.objects.get(obj), ObjectData::Var(_))
+                && obj.pkg(&self.objects) == Some(self.pkg)
+            {
+                self.used_vars.insert(obj);
+            }
             return;
         }
+
+        // The object may have been dot-imported; mark the package used. As
+        // in go/types this happens after the not-a-type early return, so
+        // `var _ Println` with `import . "fmt"` still reports the import as
+        // unused.
+        self.mark_dot_import_use(Some(found_scope), name);
 
         // Type-check the object. Match go/types `Checker.ident`:
         // - `typ == nil` → force objDecl (TypeName / Func before their decl).
@@ -1216,16 +1233,74 @@ fn is_iota(name: &str, obj: crate::ObjectId, check: &Checker) -> bool {
     obj.parent(&check.objects) == Some(check.universe_scope)
 }
 
-/// A short human-readable object-kind label for error messages. Mirrors the
-/// relevant cases of `objectKind`.
-fn object_kind(obj: &ObjectData) -> &'static str {
-    match obj {
-        ObjectData::Const(_) => "constant",
-        ObjectData::TypeName(_) => "type",
-        ObjectData::Var(_) => "variable",
-        ObjectData::Func(_) => "func",
-        ObjectData::Builtin(_) => "builtin",
-        ObjectData::Nil(_) => "nil",
-        ObjectData::PkgName(_) => "package",
+impl Checker {
+    /// A description of the object's kind (`package name`, `local variable`,
+    /// `defined type`, `built-in function`, …).
+    ///
+    /// Equivalent to `objectKind` (`object.go`).
+    pub(crate) fn object_kind(&self, obj: ObjectId) -> &'static str {
+        use crate::object::var::VarKind;
+        match self.objects.get(obj) {
+            ObjectData::PkgName(_) => "package name",
+            ObjectData::Const(_) => "constant",
+            ObjectData::TypeName(_) => {
+                if self.type_name_is_alias(obj) {
+                    "type alias"
+                } else if matches!(
+                    obj.typ(&self.objects).map(|t| self.types.get(t)),
+                    Some(TypeData::TypeParam(_))
+                ) {
+                    "type parameter"
+                } else {
+                    "defined type"
+                }
+            }
+            ObjectData::Var(v) => match v.kind() {
+                VarKind::Package => "package-level variable",
+                VarKind::Local => "local variable",
+                VarKind::Recv => "receiver",
+                VarKind::Param => "parameter",
+                VarKind::Result => "result variable",
+                VarKind::Field => "struct field",
+                VarKind::Unset => "unknown symbol",
+            },
+            ObjectData::Func(f) => {
+                let has_recv = f.typ().is_some_and(|t| {
+                    matches!(self.types.get(t), TypeData::Signature(s) if s.recv().is_some())
+                });
+                if has_recv {
+                    "method"
+                } else {
+                    "function"
+                }
+            }
+            ObjectData::Builtin(_) => "built-in function",
+            ObjectData::Nil(_) => "untyped nil",
+        }
+    }
+
+    /// `TypeName.IsAlias`.
+    fn type_name_is_alias(&self, obj: ObjectId) -> bool {
+        let Some(t) = obj.typ(&self.objects) else {
+            return false;
+        };
+        match self.types.get(t) {
+            TypeData::Basic(b) => {
+                // unsafe.Pointer is not an alias. Predeclared `byte` and
+                // `rune` are; any other basic is an alias when renamed or
+                // declared in a package.
+                let pkg = obj.pkg(&self.objects);
+                if pkg.is_some_and(|p| self.packages.get(p).path() == "unsafe") {
+                    return false;
+                }
+                pkg.is_some()
+                    || obj.name(&self.objects) != b.name()
+                    || b.name() == "byte"
+                    || b.name() == "rune"
+            }
+            TypeData::Named(n) => n.obj() != obj,
+            TypeData::TypeParam(tp) => tp.obj() != obj,
+            _ => true,
+        }
     }
 }

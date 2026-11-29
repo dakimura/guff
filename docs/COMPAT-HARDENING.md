@@ -38746,3 +38746,16 @@ go/types の index.go は `%s` に operand `x` を渡し、`operandString` で�
 **残り**: `operand_str` は expr 5・typexpr 4・call 2（定義を含む）・check_assign 1・check_lookup 1・literals 1。`exclude` を `Checker::expr` 全体に掛けるのは別 PR（呼び出し元が型式を `expr` で評価していないかの洗い出しが要る）。go1.18 の `softErrorf`（real/imag/complex の型パラメータ）は未移植。
 - `append(b, s...)` の特例（`[]byte` に string を足す）は、guff では `all_string(y)` を要求している。上流は、型集合の各項が `[]byte` か string で、少なくとも 1 項が string なら受け入れる。そのため `func f[S ~string | ~[]byte](b []byte, s S) { _ = append(b, s...) }` を guff は誤って拒否する（パッケージ全体が ill-typed になる）。copy は既に型集合で判定している（self-review で判明。未着手）。
 - `new` の引数が `typ` の検査で弾かれた型式（例: `new(comparable)`）は、guff では `comparable (type) is not an expression` になる。上流は `validVarType` の文言を出す。受理と拒否の判定は上流と同じ。
+
+### 2026-11-30 — guff-types：式・型式の診断を `operandString` で描画する
+
+前回（builtins）の続き。expr.go・index.go・typexpr.go の `%s` に渡る operand `x` を、`operand_str` から `operand_string_of` に置き換えた（expr 5・typexpr 4 箇所）。あわせて次を直した。
+- 非 generic な値の明示的インスタンス化（`x[int, string]`）: `cannot index x (variable of type int)`。code は上流どおり NonIndexableOperand（以前は NonSliceableOperand）。
+- ポインタの間接参照: 文言は `invalid operation: cannot indirect x (…)`（以前は `invalid indirect of x`）。位置は `*` ではなく operand の先頭。型パラメータは上流の `underIs` と同じく項の順に判定する。`~*int | ~*string | ~int` は `pointers of x (…) must have identical base types` を出す（以前は cannot indirect）。空の型集合は cannot indirect。
+- 型アサーション: `invalid operation: x (variable of type int) is not an interface`、`cannot use type assertion on type parameter value x (…)`。
+- 型の位置の識別子: `v (parameter) is not a type`。`objectKind` を `Checker::object_kind` として移植した（package-level／local variable・parameter・result variable・receiver・struct field・function・method・built-in function・untyped nil・package name・type alias／parameter・defined type）。`Checker::ident` の want_type 分岐も同じ関数を使う。上流と同じく変数は used にする。dot import の used 印は上流と同じくこの早期 return の後に移した（`import . "unsafe"; var _ Sizeof` は `"unsafe" imported and not used` も出す）。selector は `unsafe.Sizeof (built-in) is not a type`。
+- 配列長: 未定義の識別子は `undefined array length N or missing type constraint`（code は InvalidArrayLen。以前は `undefined: N`）。範囲外の整数リテラルも一般経路を通るので `invalid array length 99999999999999999999 (untyped int constant)` になる。
+
+**測定**: go1.27.1 の go/types の出力 67 行と完全一致（`crates/guff-types/tests/expr_typexpr_operand_string.rs`）。
+
+**残り**: `operand_str` は call 2（定義を含む）・check_assign 1・check_lookup 1・literals 1。`[unsafe.Sizeof]int` は上流では `Checker.expr` 末尾の `exclude` が `unsafe.Sizeof (built-in) must be called` を出す。guff はまだ `expr` 全体に `exclude` を掛けていないので `array length … must be constant` になる（fixture から外した）。`s[1, 2]`（slice への複数添字）は上流が `more than one index` を出すが、guff は IndexListExpr を非 generic なら一律 `cannot index` にする（self-review で判明、未着手）。

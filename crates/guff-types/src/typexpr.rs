@@ -169,7 +169,7 @@ impl Checker {
                     // Invalid: error already reported by `selector`.
                     OperandMode::Invalid => self.invalid_type(),
                     OperandMode::NoValue => {
-                        let xs = self.operand_str(&x);
+                        let xs = self.operand_string_of(&x);
                         self.error(
                             e.pos().0 as u32,
                             Code::NotAType,
@@ -178,7 +178,7 @@ impl Checker {
                         self.invalid_type()
                     }
                     _ => {
-                        let xs = self.operand_str(&x);
+                        let xs = self.operand_string_of(&x);
                         self.error(
                             e.pos().0 as u32,
                             Code::NotAType,
@@ -202,8 +202,11 @@ impl Checker {
     ///
     /// Equivalent to `Checker.arrayLength`.
     fn array_length<'a>(&mut self, e: &'a Expr) -> Option<i64> {
-        match e {
-            Expr::BasicLit(lit) if lit.kind == Some(Token::INT) => {
+        // Fast path for the common in-range integer literal. Anything else
+        // (including an out-of-range literal) takes the general path so the
+        // error renders the operand like go/types.
+        if let Expr::BasicLit(lit) = e {
+            if lit.kind == Some(Token::INT) {
                 let val = to_int(make_from_literal(&lit.value, Token::INT, 0));
                 if val.kind() == Kind::Int {
                     if let (n, true) = int64_val(&val) {
@@ -212,89 +215,84 @@ impl Checker {
                         }
                     }
                 }
-                self.error(
-                    e.pos().0 as u32,
-                    Code::InvalidArrayLen,
-                    format!("invalid array length {}", lit.value),
-                );
-                None
             }
-            _ => {
-                // An identifier length must name a constant. Go checks this up
-                // front so that `type T [P]int` (a parameterized declaration
-                // with a missing constraint) is reported as a bad array length
-                // rather than as a mysterious non-constant expression.
-                if let Expr::Ident(name) = e {
-                    match self.lookup(name.name.as_str()) {
-                        None => {
-                            self.error(
-                                e.pos().0 as u32,
-                                Code::UndeclaredName,
-                                format!("undefined: {}", name.name),
-                            );
-                            return None;
-                        }
-                        Some(obj) => {
-                            if !matches!(self.objects.get(obj), ObjectData::Const(_)) {
-                                self.error(
-                                    e.pos().0 as u32,
-                                    Code::InvalidArrayLen,
-                                    format!("invalid array length {}", name.name),
-                                );
-                                return None;
-                            }
-                        }
-                    }
+        }
+        // An identifier length must name a constant. Go checks this up
+        // front so that `type T [P]int` (a parameterized declaration
+        // with a missing constraint) is reported as a bad array length
+        // rather than as a mysterious non-constant expression.
+        if let Expr::Ident(name) = e {
+            match self.lookup(name.name.as_str()) {
+                None => {
+                    self.error(
+                        e.pos().0 as u32,
+                        Code::InvalidArrayLen,
+                        format!(
+                            "undefined array length {} or missing type constraint",
+                            name.name
+                        ),
+                    );
+                    return None;
                 }
-
-                let mut x = Operand::invalid();
-                self.expr(&mut x, e);
-                if x.mode != OperandMode::Constant {
-                    if x.mode != OperandMode::Invalid {
-                        let xs = self.operand_str(&x);
+                Some(obj) => {
+                    if !matches!(self.objects.get(obj), ObjectData::Const(_)) {
                         self.error(
                             e.pos().0 as u32,
                             Code::InvalidArrayLen,
-                            format!("array length {} must be constant", xs),
+                            format!("invalid array length {}", name.name),
                         );
+                        return None;
                     }
-                    return None;
                 }
+            }
+        }
 
-                let typ = x.typ.unwrap_or_else(|| self.invalid_type());
-                let is_int = crate::predicates::is_integer(&self.types, typ);
-                if crate::predicates::is_untyped(&self.types, typ) || is_int {
-                    if let Some(v) = &x.val {
-                        let val = to_int(v.clone());
-                        if val.kind() == Kind::Int {
-                            let int_t = self.basic(crate::basic::BasicKind::Int);
-                            if crate::check_expr_const::representable_const(
-                                &self.types,
-                                &val,
-                                int_t,
-                            )
-                            .is_some()
-                            {
-                                if let (n, true) = int64_val(&val) {
-                                    if n >= 0 {
-                                        return Some(n);
-                                    }
-                                }
+        let mut x = Operand::invalid();
+        self.expr(&mut x, e);
+        if x.mode != OperandMode::Constant {
+            if x.mode != OperandMode::Invalid {
+                let xs = self.operand_string_of(&x);
+                self.error(
+                    e.pos().0 as u32,
+                    Code::InvalidArrayLen,
+                    format!("array length {} must be constant", xs),
+                );
+            }
+            return None;
+        }
+
+        let typ = x.typ.unwrap_or_else(|| self.invalid_type());
+        let is_int = crate::predicates::is_integer(&self.types, typ);
+        if crate::predicates::is_untyped(&self.types, typ) || is_int {
+            if let Some(v) = &x.val {
+                let val = to_int(v.clone());
+                if val.kind() == Kind::Int {
+                    let int_t = self.basic(crate::basic::BasicKind::Int);
+                    if crate::check_expr_const::representable_const(
+                        &self.types,
+                        &val,
+                        int_t,
+                    )
+                    .is_some()
+                    {
+                        if let (n, true) = int64_val(&val) {
+                            if n >= 0 {
+                                return Some(n);
                             }
                         }
                     }
                 }
-
-                let xs = self.operand_str(&x);
-                let msg = if is_int {
-                    format!("invalid array length {}", xs)
-                } else {
-                    format!("array length {} must be integer", xs)
-                };
-                self.error(e.pos().0 as u32, Code::InvalidArrayLen, msg);
-                None
             }
         }
+
+        let xs = self.operand_string_of(&x);
+        let msg = if is_int {
+            format!("invalid array length {}", xs)
+        } else {
+            format!("array length {} must be integer", xs)
+        };
+        self.error(e.pos().0 as u32, Code::InvalidArrayLen, msg);
+        None
     }
 
     /// Resolve a type identifier to its `TypeId`.
@@ -317,15 +315,24 @@ impl Checker {
         };
 
         self.record_use(id, obj);
-        self.mark_dot_import_use(Some(found_scope), name);
 
         // Classify the object without holding an arena borrow across the
         // (mutating) objDecl call below.
+        // go/types: "%s (%s) is not a type" with `objectKind`
+        // (go.dev/issue/65344), and the variable is marked used.
         if !matches!(self.objects.get(obj), ObjectData::TypeName(_)) {
             let pos = id.pos().0 as u32;
-            self.error(pos, Code::NotAType, format!("{} is not a type", name));
+            let kind = self.object_kind(obj);
+            self.error(pos, Code::NotAType, format!("{} ({}) is not a type", name, kind));
+            if matches!(self.objects.get(obj), ObjectData::Var(_))
+                && obj.pkg(&self.objects) == Some(self.pkg)
+            {
+                self.used_vars.insert(obj);
+            }
             return self.invalid_type();
         }
+        // Dot-import use is marked after the not-a-type return (go/types).
+        self.mark_dot_import_use(Some(found_scope), name);
 
         // The type name hasn't been checked yet — force it now (chunk 23 wires
         // objDecl; recovers the chunk-21 deferral).
