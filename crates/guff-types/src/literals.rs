@@ -285,15 +285,21 @@ impl Checker {
                         (obj, index, indirect)
                     }
                     _ => {
-                        let bs = self.type_str(base);
-                        self.error(
-                            kv.key.pos().0 as u32,
-                            Code::MissingLitField,
-                            format!(
-                                "unknown field {} in struct literal of type {}",
-                                key.name, bs
-                            ),
-                        );
+                        let alt = match crate::lookup::lookup_field_or_method_fold(
+                            &mut self.types,
+                            &self.objects,
+                            &self.packages,
+                            u,
+                            false,
+                            Some(self.pkg),
+                            &key.name,
+                            true,
+                        ) {
+                            crate::lookup::LookupResult::Found { obj, .. } => Some(obj),
+                            _ => None,
+                        };
+                        let msg = self.lookup_error(base, &key.name, alt, true);
+                        self.error(kv.key.pos().0 as u32, Code::MissingLitField, msg);
                         continue;
                     }
                 };
