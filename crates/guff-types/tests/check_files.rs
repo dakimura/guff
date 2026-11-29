@@ -2812,6 +2812,7 @@ fn assignment_errors_render_the_operand_and_the_cause() {
         ("func f[P any](p P) { var x int = p; _ = x }", "cannot use p (variable of type P constrained by any) as int value in variable declaration"),
         ("func f[P ~int | ~string](p P) { var x int = p; _ = x }", "cannot use p (variable of type P constrained by ~int | ~string) as int value in variable declaration"),
         ("func f[P ~int](x []int) { var p P = x; _ = p }", "cannot use x (variable of type []int) as P value in variable declaration: cannot assign []int to int (in P)"),
+        ("type A = []int\nfunc f[P ~int](a A) { var p P = a; _ = p }", "cannot use a (variable of slice type A) as P value in variable declaration: cannot assign A to int (in P)"),
         ("func f(s string) int { return s }", "cannot use s (variable of type string) as int value in return statement"),
         ("func f(s string) { _ = []int{s} }", "cannot use s (variable of type string) as int value in array or slice literal"),
         ("func f(s string) { take(s) }", "cannot use s (variable of type string) as int value in argument to take"),

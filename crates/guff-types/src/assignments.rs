@@ -277,7 +277,8 @@ pub fn assignable_to_cause(
     // each specific type in T's type set.
     if !has_name(arena, v) && tp {
         let terms = tparam_terms(arena, oarena, parena, t);
-        // `cannot assign %s to %s (in %s)`, x.typ(), T.typ, Tp
+        // `cannot assign %s to %s (in %s)`, x.typ(), T.typ, Tp — `x.typ()`
+        // keeps an alias (`A`, not `[]int`); only the local `V` is unaliased.
         return assign_over_terms(
             arena,
             oarena,
@@ -287,7 +288,7 @@ pub fn assignable_to_cause(
             representable,
             cause,
             |tt| (x.clone(), tt),
-            |ts, tt| format!("cannot assign {} to {} (in {})", ts(v), ts(tt), ts(t)),
+            |ts, tt| format!("cannot assign {} to {} (in {})", ts(x_typ), ts(tt), ts(t)),
         );
     }
 
