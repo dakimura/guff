@@ -14,18 +14,21 @@
 //! - **`recordSelection`** populates `Info.Selections` (chunk 53); its
 //!   `recordUse(x.Sel, obj)` side effect is part of it. `addDeclDep`
 //!   (dependency tracking) is wired separately (chunk 48).
-//! - Error diagnostics are simplified: `interfacePtrError` / `lookupError`
-//!   produce a short "(no field or method ...)" reason rather than Go's
-//!   "wrong case"/"pointer receiver" hints.
+//! - A failed lookup is explained by `interfacePtrError` or, after a
+//!   case-folded lookup, `lookupError` (`errsupport.rs`), as in go1.27.
 
 use guff::ast::{CallExpr, Expr, SelectorExpr};
 use guff_types_errors::Code;
 
 use crate::arena::{ObjectData, TypeData, TypeId};
 use crate::check::Checker;
+use crate::exprstring::expr_string;
 use crate::infer::{infer, rename_tparams, InferResult};
 use crate::instantiate::instantiate;
-use crate::lookup::{interface_ptr_error, is_interface_ptr, lookup_field_or_method, LookupResult};
+use crate::lookup::{
+    interface_ptr_error, is_interface_ptr, lookup_field_or_method, lookup_field_or_method_fold,
+    LookupResult,
+};
 use crate::object::builtin::{ExprKind, PREDECLARED_FUNCS};
 use crate::object::var::new_param;
 use crate::operand::{Operand, OperandMode};
@@ -1207,9 +1210,11 @@ impl Checker {
         self.expr(x, &e.x);
         match x.mode {
             OperandMode::Builtin => {
-                let xs = self.operand_str(x);
+                // Go formats the operand: `len (built-in)`.
+                let xs = format!("{} (built-in)", expr_string(&e.x));
+                // Reported at `e.Sel` (go/types; types2 uses the '.').
                 self.error(
-                    e.x.pos().0 as u32,
+                    e.sel.pos().0 as u32,
                     Code::UncalledBuiltin,
                     format!("invalid use of {} in selector expression", xs),
                 );
@@ -1228,7 +1233,7 @@ impl Checker {
             self.error(
                 e.sel.pos().0 as u32,
                 Code::NotAType,
-                format!("{}.{} is not a type", self.operand_str(x), sel),
+                format!("{}.{} is not a type", expr_string(&e.x), sel),
             );
             self.set_selector_error(x, sel_expr);
             return;
@@ -1256,7 +1261,7 @@ impl Checker {
                 self.error(
                     e.sel.pos().0 as u32,
                     Code::AmbiguousSelector,
-                    format!("ambiguous selector {}.{}", self.operand_str(x), sel),
+                    format!("ambiguous selector {}.{}", expr_string(&e.x), sel),
                 );
                 self.set_selector_error(x, sel_expr);
                 return;
@@ -1287,16 +1292,27 @@ impl Checker {
                     let ts = self.type_str(xtyp);
                     interface_ptr_error(&self.types, xtyp, &ts)
                 } else {
-                    format!(
-                        "type {} has no field or method {}",
-                        self.type_str(xtyp),
-                        sel
-                    )
+                    // Look again with case folding for an alternative
+                    // spelling (`lookupError`).
+                    let alt = match lookup_field_or_method_fold(
+                        &mut self.types,
+                        &self.objects,
+                        &self.packages,
+                        xtyp,
+                        addressable,
+                        Some(self.pkg),
+                        &sel,
+                        true,
+                    ) {
+                        LookupResult::Found { obj, .. } => Some(obj),
+                        _ => None,
+                    };
+                    self.lookup_error(xtyp, &sel, alt, false)
                 };
                 self.error(
                     e.sel.pos().0 as u32,
                     Code::MissingFieldOrMethod,
-                    format!("{}.{} undefined ({})", self.operand_str(x), sel, why),
+                    format!("{}.{} undefined ({})", expr_string(&e.x), sel, why),
                 );
                 self.set_selector_error(x, sel_expr);
                 return;
