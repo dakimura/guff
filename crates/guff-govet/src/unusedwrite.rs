@@ -36,9 +36,7 @@
 //! Register numbers follow upstream's debug-free SSA too; see
 //! [`Numbering`].
 //!
-//! DEFERRED: three index shapes render differently. A three-clause `for`
-//! loop variable is a φ with other block/register numbers (guff-ssa has no
-//! forStmtGo122, PHASE8-LEDGER §2.3). A conversion from a type parameter is
+//! DEFERRED: two index shapes render differently. A conversion from a type parameter is
 //! a `MultiConvert` upstream (`multiconvert int <- I (i) [int <- ~int | …]`),
 //! which guff-ssa's `emit_conv` does not build, so guff prints `convert …`.
 //! A chained multi-value call into a variadic tail (`f(g())`) is flattened

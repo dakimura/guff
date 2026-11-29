@@ -56,7 +56,7 @@ fn delete_unreachable_blocks(f: &mut Function) {
             let succs = f.blocks.get(id).succs.clone();
             for succ_id in succs {
                 if reachable.contains(&succ_id) {
-                    f.blocks.get_mut(succ_id).remove_pred(id);
+                    crate::block::BasicBlock::remove_pred(f, succ_id, id);
                 }
             }
             f.blocks.get_mut(id).deleted = true;
@@ -137,7 +137,7 @@ fn jump_threading(f: &mut Function, b_id: BlockId) -> bool {
             f.blocks.get_mut(a_id).instrs.pop();
             f.blocks.get_mut(a_id).instrs.push(f.instrs.alloc(InstrData::Jump(crate::instr::Jump {})));
             f.blocks.get_mut(a_id).succs.pop();
-            f.blocks.get_mut(c_id).remove_pred(b_id);
+            crate::block::BasicBlock::remove_pred(f, c_id, b_id);
         } else {
             if i == 0 {
                 f.blocks.get_mut(c_id).replace_pred(b_id, a_id);

@@ -61,8 +61,38 @@ impl BasicBlock {
         panic!("block {} is not a predecessor of {}", b.index(), self.index);
     }
 
-    pub fn remove_pred(&mut self, p: BlockId) {
-        self.preds.retain(|&x| x != p);
+    /// remove_pred removes every occurrence of `p` from `b`'s predecessor
+    /// list *and* the matching edge of each of `b`'s φ-nodes, preserving edge
+    /// order. (Go: `BasicBlock.removePred`, x/tools v0.52.0 block.go:85;
+    /// honnef go/ir v0.8.2 block.go:105.) It is an associated function
+    /// because the φs live in the function's instruction arena. Striking
+    /// only the pred left a φ with an edge per *former* pred — harmless while
+    /// the only pre-lift φs came from `&&`/`||`, but a go1.22 loop φ whose
+    /// `for.post` is unreachable (`for i := 0; …; i++ { return func() int {
+    /// return i } }`) kept an edge into the deleted block.
+    pub fn remove_pred(f: &mut crate::function::Function, b: BlockId, p: BlockId) {
+        let blk = f.blocks.get(b);
+        let keep: Vec<bool> = blk.preds.iter().map(|&x| x != p).collect();
+        if keep.iter().all(|&k| k) {
+            return;
+        }
+        let phis: Vec<crate::ids::InstrId> = blk
+            .instrs
+            .iter()
+            .copied()
+            .take_while(|&id| matches!(f.instrs.get(id), crate::instr::InstrData::Phi(_)))
+            .collect();
+        for id in phis {
+            if let crate::instr::InstrData::Phi(phi) = f.instrs.get_mut(id) {
+                let mut i = 0;
+                phi.edges.retain(|_| {
+                    let k = keep.get(i).copied().unwrap_or(true);
+                    i += 1;
+                    k
+                });
+            }
+        }
+        f.blocks.get_mut(b).preds.retain(|&x| x != p);
     }
 
     pub fn replace_succ(&mut self, old: BlockId, new: BlockId) {

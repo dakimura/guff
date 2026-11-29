@@ -17,32 +17,38 @@ a_test.go:9:3:govet::unusedwrite: unused write to array index 1:int
 extra.go:47:4:govet::unusedwrite: unused write to field x
 extra.go:50:4:govet::unusedwrite: unused write to field x
 extra.go:71:5:govet::unusedwrite: unused write to array index 0:int
-extra.go:81:4:govet::unusedwrite: unused write to array index phi [0: 0:int, 1: t2] #i
-extra.go:89:4:govet::unusedwrite: unused write to array index t2 + 1:int
-extra.go:95:3:govet::unusedwrite: unused write to array index 1:int
-extra.go:104:4:govet::unusedwrite: unused write to field n
-extra.go:108:4:govet::unusedwrite: unused write to field z
-extra.go:129:5:govet::unusedwrite: unused write to field x
-extra.go:131:4:govet::unusedwrite: unused write to field y
-extra.go:145:3:govet::unusedwrite: unused write to array index 0:int
-extra.go:148:4:govet::unusedwrite: unused write to field ä
-extra.go:153:4:govet::unusedwrite: unused write to field x
-extra.go:167:5:govet::unusedwrite: unused write to field x
-extra.go:172:5:govet::unusedwrite: unused write to field y
-extra.go:177:4:govet::unusedwrite: unused write to array index 1:int
-extra.go:183:4:govet::unusedwrite: unused write to field x
-extra.go:186:4:govet::unusedwrite: unused write to field v
-extra.go:188:4:govet::unusedwrite: unused write to field v
-extra.go:192:4:govet::unusedwrite: unused write to field n
-extra.go:193:4:govet::unusedwrite: unused write to field in
-extra.go:198:4:govet::unusedwrite: unused write to field v
-extra.go:202:3:govet::unusedwrite: unused write to array index 0:int
-extra.go:208:5:govet::unusedwrite: unused write to field x
-extra.go:210:5:govet::unusedwrite: unused write to field y
-extra.go:215:5:govet::unusedwrite: unused write to field x
-extra.go:230:4:govet::unusedwrite: unused write to field x
-extra.go:230:9:govet::unusedwrite: unused write to field y
-extra.go:234:4:govet::unusedwrite: unused write to field x
+extra.go:79:4:govet::unusedwrite: unused write to array index phi [0: 0:int, 1: t2] #i
+extra.go:90:4:govet::unusedwrite: unused write to array index phi [0: 0:int, 2: t4] #i
+extra.go:98:4:govet::unusedwrite: unused write to array index phi [0: 3:int, 2: t6] #j
+extra.go:110:4:govet::unusedwrite: unused write to array index phi [0: 0:int, 3: t4] #i
+extra.go:124:4:govet::unusedwrite: unused write to array index *t2
+extra.go:132:4:govet::unusedwrite: unused write to array index *t2
+extra.go:146:5:govet::unusedwrite: unused write to array index phi [2: 0:int, 7: t8] #j
+extra.go:154:4:govet::unusedwrite: unused write to array index t2 + 1:int
+extra.go:160:3:govet::unusedwrite: unused write to array index 1:int
+extra.go:169:4:govet::unusedwrite: unused write to field n
+extra.go:173:4:govet::unusedwrite: unused write to field z
+extra.go:194:5:govet::unusedwrite: unused write to field x
+extra.go:196:4:govet::unusedwrite: unused write to field y
+extra.go:210:3:govet::unusedwrite: unused write to array index 0:int
+extra.go:213:4:govet::unusedwrite: unused write to field ä
+extra.go:218:4:govet::unusedwrite: unused write to field x
+extra.go:232:5:govet::unusedwrite: unused write to field x
+extra.go:237:5:govet::unusedwrite: unused write to field y
+extra.go:242:4:govet::unusedwrite: unused write to array index 1:int
+extra.go:248:4:govet::unusedwrite: unused write to field x
+extra.go:251:4:govet::unusedwrite: unused write to field v
+extra.go:253:4:govet::unusedwrite: unused write to field v
+extra.go:257:4:govet::unusedwrite: unused write to field n
+extra.go:258:4:govet::unusedwrite: unused write to field in
+extra.go:263:4:govet::unusedwrite: unused write to field v
+extra.go:267:3:govet::unusedwrite: unused write to array index 0:int
+extra.go:273:5:govet::unusedwrite: unused write to field x
+extra.go:275:5:govet::unusedwrite: unused write to field y
+extra.go:280:5:govet::unusedwrite: unused write to field x
+extra.go:295:4:govet::unusedwrite: unused write to field x
+extra.go:295:9:govet::unusedwrite: unused write to field y
+extra.go:299:4:govet::unusedwrite: unused write to field x
 index.go:9:48:govet::unusedwrite: unused write to array index parameter i : int
 index.go:10:48:govet::unusedwrite: unused write to array index parameter u : uint
 index.go:11:48:govet::unusedwrite: unused write to array index parameter b : byte

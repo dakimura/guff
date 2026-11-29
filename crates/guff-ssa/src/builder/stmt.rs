@@ -1276,6 +1276,20 @@ impl<'a> Builder<'a> {
     }
 
     fn for_stmt(&mut self, s: &ForStmt, label: Option<&str>) {
+        // Use for_stmt_go122 when the init defines its variables. go/ssa and
+        // honnef go/ir gate it on `fn.goversion >= go1.22`; guff-ssa records
+        // no per-file goversion yet and builds every loop the go1.22+ way
+        // (as `range_stmt` already does).
+        if let Some(init) = s.init.as_deref() {
+            if let Stmt::AssignStmt(a) = init {
+                if a.tok == Some(Token::DEFINE) {
+                    if let Some(vars) = self.for_go122_vars(a) {
+                        self.for_stmt_go122(s, a, vars, label);
+                        return;
+                    }
+                }
+            }
+        }
         if let Some(init) = &s.init {
             self.stmt_with_label(init, None);
         }
@@ -1333,6 +1347,214 @@ impl<'a> Builder<'a> {
         self.set_block(Some(done));
     }
 
+    /// The variables a `for` init `:=` defines, or `None` if one of its LHSs is
+    /// not an identifier with a recorded `Var` definition (ill-typed code),
+    /// in which case the loop is built the pre-go1.22 way. Blank identifiers
+    /// are left out: upstream allocates cells for them too, but nothing ever
+    /// refers to those, so `lift` deletes them before anything is numbered.
+    /// (Go: `identVar(fn, lhs.(*ast.Ident))` in `forStmtGo122`.)
+    fn for_go122_vars(&self, init: &AssignStmt) -> Option<Vec<guff_types::ObjectId>> {
+        let mut vars = Vec::with_capacity(init.lhs.len());
+        for lhs in &init.lhs {
+            let Expr::Ident(id) = lhs else {
+                return None;
+            };
+            if is_blank_name(id) {
+                continue;
+            }
+            let obj = self.prog.info.defs.get(&id.id).copied().flatten()?;
+            if !matches!(self.prog.object_arena.get(obj), guff_types::ObjectData::Var(_)) {
+                return None;
+            }
+            obj.typ(&self.prog.object_arena)?;
+            vars.push(obj);
+        }
+        Some(vars)
+    }
+
+    /// for_stmt_go122 emits a `for` statement whose init defines its
+    /// variables, giving each iteration its own copy of them (go1.22 loop
+    /// semantics). (Go: `builder.forStmtGo122`, x/tools v0.52.0
+    /// builder.go:1861; honnef go/ir v0.8.2 builder.go:2185 is the same
+    /// algorithm.)
+    ///
+    /// ```text
+    ///     i_outer = alloc[T]
+    ///     *i_outer = ...init...        // under objects[i] = i_outer
+    ///     jump loop
+    /// loop:
+    ///     i = phi [head: i_outer, loop: i_next]
+    ///     ...cond...                   // under objects[i] = i
+    ///     if cond goto body else done
+    /// body:
+    ///     ...body...                   // under objects[i] = i (same as loop)
+    ///     jump post
+    /// post:
+    ///     tmp = *i
+    ///     i_next = alloc[T]
+    ///     *i_next = tmp
+    ///     ...post...                   // under objects[i] = i_next
+    ///     goto loop
+    /// done:
+    /// ```
+    ///
+    /// A variable whose `i_next` does not escape (the common case) is then
+    /// fused back into `i_outer`, and the loop is the single cell it was
+    /// before go1.22 — but the blocks are now always `for.loop`, `for.body`,
+    /// `for.post`, `for.done`, in that order, with a `for.post` even when
+    /// there is no post statement. A variable that escapes (captured by a
+    /// closure, `&i`) keeps its per-iteration cells and the φ over them.
+    fn for_stmt_go122(
+        &mut self,
+        s: &ForStmt,
+        init: &AssignStmt,
+        objs: Vec<guff_types::ObjectId>,
+        label: Option<&str>,
+    ) {
+        use crate::ids::InstrId;
+        struct LoopVar {
+            obj: guff_types::ObjectId,
+            outer: Value,
+            phi: InstrId,
+            load: InstrId,
+            next: Value,
+            store: InstrId,
+        }
+        let starting_blocks = self.func().blocks.len();
+        let pre = self.block.expect("no current block");
+        let loop_ = self.new_basic_block("for.loop".to_string());
+        let body = self.new_basic_block("for.body".to_string());
+        let post = self.new_basic_block("for.post".to_string());
+        let done = self.new_basic_block("for.done".to_string());
+
+        // Five SSA values per loop variable: outer (pre), phi (loop), and
+        // load, next and store (post).
+        let fid = self.func_id;
+        let mut vars: Vec<LoopVar> = Vec::with_capacity(objs.len());
+        for obj in objs {
+            let typ = obj.typ(&self.prog.object_arena).expect("loop var has a type");
+            let name = obj.name(&self.prog.object_arena).to_string();
+            let pos = guff::position::Pos(obj.pos(&self.prog.object_arena) as i64);
+            let outer = crate::emit::emit_local(self.prog, fid, pre, typ, pos, name.clone());
+            let ptr = crate::program::value_type_of(self.prog, self.func(), outer);
+            let phi = crate::emit::emit_with_pos(
+                self.func_mut(),
+                loop_,
+                InstrData::Phi(crate::instr::Phi {
+                    edges: Vec::new(),
+                    comment: name.clone().into(),
+                    typ: ptr,
+                }),
+                pos,
+            );
+            // If next is local, it reuses the address and zeroes the old
+            // value, so load before allocating next.
+            let load = crate::emit::emit_load(self.func_mut(), post, Value::Instr(phi), typ);
+            let next = crate::emit::emit_local(self.prog, fid, post, typ, pos, name);
+            crate::emit::emit_store(self.prog, fid, post, next, load, guff::NO_POS);
+            let store = *self.func().blocks.get(post).instrs.last().expect("store emitted");
+            // The pre edge is added before the post edge.
+            if let InstrData::Phi(p) = self.func_mut().instrs.get_mut(phi) {
+                p.edges = vec![Some(outer), Some(next)];
+            }
+            let Value::Instr(load) = load else {
+                unreachable!("emit_load returns an instruction")
+            };
+            vars.push(LoopVar { obj, outer, phi, load, next, store });
+        }
+
+        // ...init... under objects[v] = i_outer
+        self.set_block(Some(pre));
+        for v in &vars {
+            self.func_mut().objects.insert(v.obj, v.outer);
+        }
+        self.assign_lists(&init.lhs, &init.rhs, false); // assign to the outers
+        if let Some(name) = label {
+            self.set_label_loop_targets(name, done, post);
+        }
+        if self.block.is_some() {
+            self.emit_jump(loop_);
+        }
+
+        // ...cond... under objects[v] = i
+        self.set_block(Some(loop_));
+        for v in &vars {
+            self.func_mut().objects.insert(v.obj, Value::Instr(v.phi));
+        }
+        if let Some(cond) = &s.cond {
+            self.cond(cond, body, done);
+        } else {
+            self.emit_jump(body);
+        }
+
+        // ...body... under objects[v] = i
+        self.set_block(Some(body));
+        self.push_targets(done, post);
+        self.block_stmt(&s.body, None);
+        self.pop_targets();
+        if self.block.is_some() {
+            self.emit_jump(post);
+        }
+
+        // ...post... under objects[v] = i_next
+        for v in &vars {
+            self.func_mut().objects.insert(v.obj, v.next);
+        }
+        self.set_block(Some(post));
+        if let Some(p) = &s.post {
+            self.stmt_with_label(p, None);
+        }
+        if self.block.is_some() {
+            self.emit_jump(loop_); // back-edge
+        }
+        self.set_block(Some(done));
+
+        // Fuse each variable whose next cell does not escape into its outer
+        // cell: their live ranges are disjoint. Testing i_next suffices, since
+        // escape through the cond or post marks it too (`mark_escaping`
+        // distributes over the φ).
+        let is_heap = |f: &crate::function::Function, v: Value| match v {
+            Value::Instr(id) => matches!(f.instrs.get(id), InstrData::Alloc(a) if a.heap),
+            _ => false,
+        };
+        let mut replace: Vec<(Value, Value)> = Vec::new();
+        let mut dead: Vec<InstrId> = Vec::new();
+        for v in &vars {
+            if is_heap(self.func(), v.next) {
+                continue;
+            }
+            replace.push((v.next, v.outer));
+            replace.push((Value::Instr(v.phi), v.outer));
+            let Value::Instr(next) = v.next else { unreachable!() };
+            dead.extend([v.phi, next, v.load, v.store]);
+            self.func_mut().objects.insert(v.obj, v.outer);
+        }
+        if replace.is_empty() {
+            return;
+        }
+        // Replace every use of i_next and the φ with i_outer. Only the blocks
+        // the loop added can hold one.
+        let f = self.func_mut();
+        let blocks: Vec<crate::ids::BlockId> =
+            f.blocks.iter().skip(starting_blocks).map(|(id, _)| id).collect();
+        for b in &blocks {
+            let instrs = f.blocks.get(*b).instrs.clone();
+            for id in instrs {
+                f.instrs.get_mut(id).for_each_operand_mut(|op| {
+                    if let Some((_, to)) = replace.iter().find(|(from, _)| from == op) {
+                        *op = *to;
+                    }
+                });
+            }
+        }
+        // Remove the φ, load, store and next. (Upstream leaves the dead next
+        // Alloc in `Locals` for `lift` to drop; guff drops it here.)
+        for b in [loop_, post] {
+            f.blocks.get_mut(b).instrs.retain(|id| !dead.contains(id));
+        }
+        f.locals.retain(|id| !dead.contains(id));
+    }
+
     /// assign_stmt translates an assignment or short variable declaration.
     /// The side effects of all LHSs and RHSs must occur in left-to-right order,
     /// so it computes every lvalue first (evaluating LHS receivers eagerly),
@@ -1358,25 +1580,31 @@ impl<'a> Builder<'a> {
         }
 
         let is_def = s.tok == Some(Token::DEFINE);
+        self.assign_lists(&s.lhs, &s.rhs, is_def);
+    }
 
+    /// The non-compound half of [`Self::assign_stmt`], on bare LHS/RHS lists
+    /// so `for_stmt_go122` can assign its init into pre-allocated cells with
+    /// `is_def == false`. (Go: `builder.assignStmt(fn, lhss, rhss, isDef)`.)
+    fn assign_lists(&mut self, lhs: &[Expr], rhs: &[Expr], is_def: bool) {
         // Phase 1: compute an lvalue for each LHS (left-to-right), creating a
         // local cell first for each variable a `:=` newly defines.
-        let lvals = self.assign_lhs(&s.lhs, is_def);
+        let lvals = self.assign_lhs(lhs, is_def);
 
-        if s.lhs.len() == s.rhs.len() {
+        if lhs.len() == rhs.len() {
             // Simple / parallel assignment or short var decl. The RHSs may refer
             // to the LHSs, so evaluate every RHS into a store buffer, then flush.
             // Each newly-`:=`-defined cell holds its zero value (`is_zero`);
             // a redeclared one does not.
             let mut sb = crate::lvalue::StoreBuf::new();
-            for ((lval, is_zero), r) in lvals.into_iter().zip(&s.rhs) {
+            for ((lval, is_zero), r) in lvals.into_iter().zip(rhs) {
                 self.assign(lval, r, is_zero, Some(&mut sb));
             }
             sb.emit(self);
         } else {
             // Multi-valued assignment: a, b = f()
-            let tuple = self.expr_n(&s.rhs[0]);
-            self.emit_debug_ref(&s.rhs[0], tuple, false);
+            let tuple = self.expr_n(&rhs[0]);
+            self.emit_debug_ref(&rhs[0], tuple, false);
             let block = self.block.expect("no current block");
             for (i, (lval, _)) in lvals.into_iter().enumerate() {
                 let elem = crate::emit::emit_extract(self.prog, self.func_id, block, tuple, i);
