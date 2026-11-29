@@ -76,6 +76,7 @@
 > | `ObjectData` | 104 B | 64 B | 1 | RSS −38 MiB（wall/CPU 中立） |
 > | `Stmt`（V9-2） | 320 B | 168 B | 3 | RSS −66 MiB（wall/CPU 中立） |
 | SSA `Function`（V9-7） | 1152 B | 696 B | 7 | RSS −33 MiB（wall/CPU 中立。`instr_pos` の密配列化を含む） |
+| AST の早期解放（V9-9。サイズではなく寿命） | — | — | 2 | RSS −103〜112 MiB（−7.5%。instructions +0.6〜0.9%、wall 中立） |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -635,6 +636,55 @@ move、`instr_pos` の rehash）も減ったためと読んでいますが、内
 900 MiB の未帰属分の主因は **SSA の外**（allocator の断片化と、typecheck 中の一時確保）にあります。
 次に RSS を追うなら、SSA ではなく `post typecheck_roots` までの一時確保を測ってください。
 
+### V9-9 — 解析が終わったパッケージの AST をその場で捨てる（**完了 / 2026-11-29。peak RSS −103〜112 MiB**）
+
+§4 の 7 は「Info maps 136 MiB と target AST 122 MiB は analyze が終わるまで生きている」でした。
+action はそれぞれ `Arc<Package>` を持ち、graph を drop するまで手放しません。そのため、
+最初の 50 ms で解析が終わったパッケージの木も phase の最後まで残っていました。
+
+**AST を読むのは、そのパッケージ自身の action だけです。** analyze 中に `pkg.syntax` を読む本番コードは
+`Action::execute`（`Pass::files` / `Pass::pkg`）の 1 箇所だけです。`InspectResult` の生ポインタと
+`result_of` も、同じパッケージの依存 action からしか渡りません（`execute` が `Arc::ptr_eq` で絞っています）。
+analyze の後で木を読む箇所もありません。issues は `fset` から、nolint はディスクから再パースして、
+`--fix` は位置から作ります。watch は毎回新しく typecheck するので、同じ `Arc` を 2 回解析することはありません。
+
+そこで次のように変えました。
+- `Package.syntax` を `Syntax` 型にしました。`Vec<File>` に deref し、`unsafe fn release(&self)` を持ちます。
+- `Sched` がパッケージごとに残りの action 数を数え、0 になった worker が `release` します。
+- これは `RunnerOptions::release_syntax` で opt-in にしてあり、立てているのは `guff run`（`run_linters_on_graph`）だけです。
+  同じパッケージを 2 回解析するテストやライブラリ利用者が、空の木を受け取らないようにするためです。
+
+壊れた本番の箇所は 2 個でした（代入 2）。テストの struct リテラルは `.into()` を足しただけです。
+
+実測（prometheus `./...`、main と交互、出力 174 行は全実行でバイト一致）:
+
+| | main（中央値） | after（中央値） | |
+|---|---:|---:|---|
+| seed warm peak RSS（4 ラウンド） | 1400 MiB | **1298 MiB** | **−103 MiB（−7.4%）**、全ペアで同符号 |
+| cold peak RSS（4 ラウンド） | 1442 MiB | **1330 MiB** | **−112 MiB（−7.8%）**、全ペアで同符号 |
+| `-j 1` peak RSS（2 ラウンド） | 1193 MiB | 1096 MiB | −97 MiB |
+| instructions retired | warm 101.69G / cold 138.92G | 102.64G / 139.77G | **+0.9% / +0.6%**（`-j 1` は +0.2%） |
+| wall | warm 1.57s / cold 2.58s | 1.64s / 2.60s | +0.02〜0.04s（ノイズ幅） |
+
+instructions の増分は、木を drop する仕事そのものです。main は木を解放せず、プロセス終了まで
+リークさせていました（`Teardown::LeakOnProcessExit`）。`-j 1` では +0.2% にとどまるので、
+並列時の大半は**スレッドをまたぐ free**の分です。木を確保したのは typecheck の global pool で、
+free するのは analyze の pool だからです。
+
+**測って分かったこと（次の人へ）**:
+- **macOS では、mimalloc が解放しても `ps` の RSS は下がりません。** `GUFF_DEBUG_RSS=3` の破壊的な
+  category probe は、全カテゴリを落としても `+0 MiB` と出ます。global pool の全スレッドに
+  `mi_collect(true)` を broadcast しても同じです。mimalloc の stats は `purged 1.7 GiB` と言いますが、
+  RSS は動きません。**それでもページは使い直されます。** 全部落とした後に 200 MiB を確保し直すと、
+  RSS の増分は +2 MiB（同じスレッド）／+36 MiB（新しいスレッド）／+0 MiB（pool）でした。
+  なので「何を落とせるか」は probe では測れず、**早く落として peak を測る**しかありません。
+- **Info maps だけを落としても効きません**（−12〜−53 MiB、符号は揃うが小さい）。`types_info` は
+  `TypecheckArtifacts::info` と同じ `Arc` なので、package 側の参照を外しても本体は解放されないからです。
+  やるなら artifacts（型アリーナ）ごと落とす必要があります。ただし型アリーナは
+  ほかのパッケージの SSA からも読まれるので、AST と同じ議論は成り立ちません。未着手です。
+- **analyze の直前に全スレッドで collect するだけでは効きません**（4 ラウンドで −45〜+17 MiB、符号が揃わない）。
+  V9-8（§3.6）と同じく、効くのは「解放したものを後の確保が使い直せる」ことだけです。
+
 ---
 
 ## 3. 測って「やらない」と確定したもの（第8弾 §5 に追加）
@@ -765,6 +815,9 @@ reclaim できるはずです。結果は main と同じでした（1437/1438/14
    typecheck の解放ページを使えない」ぶんで、最大でも約 90 MiB です。ただし、既定の幅のまま取る形はまだ見つかっていません。
    RSS をさらに下げるなら、次の大物は同時に生きている量です。Info maps 136 MiB と target AST 122 MiB は
    analyze が終わるまで生きています。
+   **2026-11-29（V9-9）: AST は、パッケージの最後の action が終わった時点で捨てるようにしました（peak RSS −103〜112 MiB）。**
+   Info maps は artifacts と `Arc` を共有しているので、package 側だけ外しても効きません。
+   **RSS を probe で測る前に §V9-9 の「macOS では解放しても RSS が下がらない」を読んでください。**
 
 ### 4.1 この回の手順（そのまま再利用できます）
 

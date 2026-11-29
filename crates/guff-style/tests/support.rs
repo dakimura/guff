@@ -154,7 +154,7 @@ pub fn typecheck_with_deps_ignored(
         compiled_go_files: vec![main_path.to_path_buf()],
         go_files: vec![main_path.to_path_buf()],
         ignored_files: ignored_files.iter().map(PathBuf::from).collect(),
-        syntax: vec![main_file],
+        syntax: vec![main_file].into(),
         fset: Some(fset),
         types: Some(check.pkg),
         types_info: Some(std::sync::Arc::new(check.info.clone())),

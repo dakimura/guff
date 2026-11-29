@@ -70,7 +70,7 @@ pub fn typecheck_pkg_files(pkg_id: &str, paths: &[PathBuf]) -> Arc<Package> {
         dir,
         compiled_go_files: paths.to_vec(),
         go_files: paths.to_vec(),
-        syntax,
+        syntax: syntax.into(),
         fset: Some(fset),
         types: Some(check.pkg),
         types_info: Some(std::sync::Arc::new(check.info.clone())),

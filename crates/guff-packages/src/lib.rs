@@ -42,7 +42,7 @@ pub use load_mode::LoadMode;
 pub use native::{diff_responses, native_or_golist, NativeListMode};
 pub use offline::{offline_driver, OfflineDriver};
 pub use package::{
-    DriverResponse, Error, ErrorKind, Module, ModuleError, Package, TypecheckArtifacts,
+    DriverResponse, Error, ErrorKind, Module, ModuleError, Package, Syntax, TypecheckArtifacts,
 };
 pub use preset::load_for_go_analysis;
 /// Fast hashmap used by package-loading hot paths (and a few public typecheck helpers).

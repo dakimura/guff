@@ -57,7 +57,7 @@ pub fn typecheck_pkg(pkg_id: &str, main_path: &Path) -> Arc<Package> {
         dir: main_path.parent().unwrap_or(main_path).to_path_buf(),
         compiled_go_files: vec![main_path.to_path_buf()],
         go_files: vec![main_path.to_path_buf()],
-        syntax: vec![main_file],
+        syntax: vec![main_file].into(),
         fset: Some(fset),
         types: Some(check.pkg),
         types_info: Some(std::sync::Arc::new(check.info.clone())),
