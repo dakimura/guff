@@ -19,9 +19,9 @@
 
 use std::collections::HashMap;
 
-use super::regexp_table::{
-    CATEGORIES, CATEGORY_ALIASES, FOLD_CATEGORY, FOLD_SCRIPT, SCRIPTS, SIMPLE_FOLD,
-};
+use guff_gostd::unicode::simple_fold;
+
+use super::regexp_table::{CATEGORIES, CATEGORY_ALIASES, FOLD_CATEGORY, FOLD_SCRIPT, SCRIPTS};
 
 const MAX_RUNE: i32 = 0x10_FFFF;
 const RUNE_ERROR: i32 = 0xFFFD;
@@ -2034,19 +2034,6 @@ fn negate_class(r: &mut Vec<i32>) {
 }
 
 // ----------------------------------------------------------------- unicode
-
-/// `unicode.SimpleFold`. The table holds only the runes that do not map to
-/// themselves; everything else is the identity.
-fn simple_fold(r: i32) -> i32 {
-    if r < 0 || r > MAX_RUNE {
-        return r;
-    }
-    let key = r as u32;
-    match SIMPLE_FOLD.binary_search_by_key(&key, |&(k, _)| k) {
-        Ok(i) => SIMPLE_FOLD[i].1 as i32,
-        Err(_) => r,
-    }
-}
 
 /// The minimum rune fold-equivalent to `r`.
 fn min_fold_rune(r: i32) -> i32 {

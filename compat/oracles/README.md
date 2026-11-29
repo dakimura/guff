@@ -61,12 +61,16 @@ same rule [`../golden`](../golden/README.md) follows.
 | `gotemplate-table` | `crates/guff-staticcheck/src/gostd/unicode_table.rs` | `gostd::unicode` |
 | `goregexp` | `crates/guff-staticcheck/tests/testdata/gostd/regexp_compile.tsv` | `gostd::regexp` (SA1000) |
 | `goregexp-table` | `crates/guff-staticcheck/src/gostd/regexp_table.rs` | `gostd::regexp`'s Unicode data |
+| `gofold` | `crates/guff-gostd/tests/testdata/equal_fold.tsv` | `guff_gostd::unicode::equal_fold` (go/types' case-folded name lookups) |
+| `gofold-table` | `crates/guff-gostd/src/simplefold_table.rs` | `guff_gostd::unicode::simple_fold` (also read by `gostd::regexp`) |
 
-The Rust side is `crates/guff-staticcheck/tests/gostd_*.rs`.
+The Rust side is `crates/guff-staticcheck/tests/gostd_*.rs`, and
+`crates/guff-gostd/tests/equal_fold.rs` for `gofold`.
 
-The three `-table` oracles are the outputs that are source rather than testdata.
+The four `-table` oracles are the outputs that are source rather than testdata.
 `strconv.IsPrint`, `unicode.IsLetter`, `unicode.IsDigit`, and the
-`Categories` / `Scripts` / `SimpleFold` data `regexp/syntax` consults are pinned
+`Categories` / `Scripts` / `SimpleFold` data `regexp/syntax` consults (and
+`strings.EqualFold`, which go/types calls on names, walks) are pinned
 to the Unicode version Go's own tables carry, and a Rust category crate on any
 other version disagrees on every code point assigned in between — 5812 of them
 between Go 1.26 and `unicode-general-category` 1.x. Go's `strconv` ships a
@@ -97,6 +101,9 @@ along in the same file, and a `parse` row carries a **fourth** column — the
 package the receiver came from, so the test asserts on every row that the two
 agree, which is what lets one port serve both.
 
+`gofold` compares two strings, so a row is `<%q a> <%q b> <hex a> <hex b>
+<true|false>`.
+
 `goregexp` deviates in the third column, which is **hex rather than verbatim**.
 `syntax.Error` embeds `Expr`, a raw slice of the pattern, between backquotes,
 and that slice can hold a tab, a newline, or bytes that are not valid UTF-8 —
@@ -124,7 +131,8 @@ Two couplings are worth knowing before you regenerate:
   go.mod does not matter — check `go version -m $(which golangci-lint)`:
   `DefaultGODEBUG` would list `urlstrictcolons=0` if it were off). Bump this
   when golangci-lint bumps its own.
-- **Unicode version** (`goquote-table`, `gotemplate-table`, `goregexp-table`), as
+- **Unicode version** (`goquote-table`, `gotemplate-table`, `goregexp-table`,
+  `gofold-table`), as
   above. `goregexp-table` is the one where a bump is visible to users twice over:
   a script or category Go adds becomes a `\p{…}` that stops being a finding, and
   the range sizes move the rune budget behind `expression too large`.

@@ -357,7 +357,7 @@ pub fn named_lookup_method(
 
     if fold_case {
         for (i, m) in sn.methods.iter().enumerate() {
-            if m.name(object_arena).eq_ignore_ascii_case(name) {
+            if guff_gostd::unicode::equal_fold(m.name(object_arena), name) {
                 return Some((i, *m));
             }
         }

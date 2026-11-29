@@ -14,10 +14,16 @@
 //! (COMPAT-HARDENING 続き 61), which is a linter silently doing less because of
 //! where a file sits in the crate graph.
 //!
+//! `unicode` is here for the same reason: `regexp/syntax` (SA1000) walks
+//! `unicode.SimpleFold` orbits, and go/types compares names with
+//! `strings.EqualFold`, which walks the same table.
+//!
 //! The charter is exactly that: a port moves here when a second crate needs it,
 //! not on the theory that it might. `regexp_table.rs` alone is 9,000 lines, and
 //! every crate that depends on this one pays to build what it holds.
 
 mod isprint_table;
+mod simplefold_table;
 
 pub mod strconv;
+pub mod unicode;

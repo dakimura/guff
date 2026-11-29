@@ -168,7 +168,7 @@ pub fn lookup_ignoring_case(
 ) -> Vec<ObjectId> {
     let mut matches = Vec::new();
     for n in arena.get(scope).names() {
-        if (!exported || is_exported(&n)) && n.eq_ignore_ascii_case(name) {
+        if (!exported || is_exported(&n)) && guff_gostd::unicode::equal_fold(&n, name) {
             if let Some(obj) = lookup(arena, scope, &n) {
                 matches.push(obj);
             }
