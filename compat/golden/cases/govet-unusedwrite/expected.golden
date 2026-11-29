@@ -75,6 +75,44 @@ index2.go:72:3:govet::unusedwrite: unused write to array index extract t0 #0
 index2.go:83:3:govet::unusedwrite: unused write to array index i + t4
 index2.go:97:3:govet::unusedwrite: unused write to array index t0 - 1:int
 ut/x_test.go:9:4:govet::unusedwrite: unused write to field G
+varargs.go:24:77:govet::unusedwrite: unused write to array index t8 + 1:int
+varargs.go:25:56:govet::unusedwrite: unused write to array index va8(t4...)
+varargs.go:26:56:govet::unusedwrite: unused write to array index va8(nil:[]int...)
+varargs.go:27:56:govet::unusedwrite: unused write to array index va8(t3...)
+varargs.go:28:56:govet::unusedwrite: unused write to array index va9(i, t4...)
+varargs.go:29:56:govet::unusedwrite: unused write to array index va9(i, nil:[]int...)
+varargs.go:30:56:govet::unusedwrite: unused write to array index va8(s...)
+varargs.go:31:56:govet::unusedwrite: unused write to array index vaAny(t7...)
+varargs.go:32:56:govet::unusedwrite: unused write to array index vaAny(t4...)
+varargs.go:33:56:govet::unusedwrite: unused write to array index invoke x.M(t4...)
+varargs.go:34:56:govet::unusedwrite: unused write to array index (VaT).M(t, t3...)
+varargs.go:35:56:govet::unusedwrite: unused write to array index (VaT).M(t1, t4...)
+varargs.go:36:95:govet::unusedwrite: unused write to array index vClosure$1(t4...)
+varargs.go:37:77:govet::unusedwrite: unused write to array index i + t6
+varargs.go:38:56:govet::unusedwrite: unused write to array index len(t4)
+varargs.go:39:71:govet::unusedwrite: unused write to array index i + t2
+varargs.go:40:77:govet::unusedwrite: unused write to array index i + t8
+varargs.go:41:77:govet::unusedwrite: unused write to array index i + t2
+varargs.go:42:80:govet::unusedwrite: unused write to array index i + t2
+varargs.go:43:81:govet::unusedwrite: unused write to array index t7 + 1:int
+varargs.go:44:70:govet::unusedwrite: unused write to array index t5 + 1:int
+varargs.go:45:71:govet::unusedwrite: unused write to array index t2 + 1:int
+varargs.go:46:82:govet::unusedwrite: unused write to array index t6 + 1:int
+varargs.go:47:56:govet::unusedwrite: unused write to array index va8(t8...)
+varargs.go:52:67:govet::unusedwrite: unused write to array index f(t4...)
+varargs.go:53:76:govet::unusedwrite: unused write to array index t6 + 1:int
+varargs.go:54:88:govet::unusedwrite: unused write to array index i + t6
+varargs.go:55:85:govet::unusedwrite: unused write to array index i + t6
+varargs.go:59:3:govet::unusedwrite: unused write to array index i + t6
+varargs.go:61:42:govet::unusedwrite: unused write to array index gVa[int](t4...)
+varargs.go:66:50:govet::unusedwrite: unused write to array index min(i, j)
+varargs.go:67:50:govet::unusedwrite: unused write to array index max(i, j, 2:int)
+varargs.go:68:50:govet::unusedwrite: unused write to array index cap(s)
+varargs.go:69:50:govet::unusedwrite: unused write to array index copy(s, t)
+varargs.go:70:50:govet::unusedwrite: unused write to array index <-c
+varargs.go:71:50:govet::unusedwrite: unused write to array index *t1
+varargs.go:72:50:govet::unusedwrite: unused write to array index *t1
+varargs.go:73:50:govet::unusedwrite: unused write to array index m["a-key-longer-than...":string]
 xp/xp.go:5:44:govet::unusedwrite: unused write to array index *example.com/uw/dep.V
 xp/xp.go:6:44:govet::unusedwrite: unused write to array index example.com/uw/dep.F()
 xp/xp.go:7:44:govet::unusedwrite: unused write to array index example.com/uw/dep.Gen[int]()

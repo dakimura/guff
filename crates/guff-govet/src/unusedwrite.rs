@@ -34,13 +34,19 @@
 //! without their `:type` and types fully qualified.
 //!
 //! Register numbers follow upstream's debug-free SSA too; see
-//! [`debug_free_reg_nums`].
+//! [`Numbering`].
 //!
-//! DEFERRED: two index shapes render differently. A three-clause `for`
+//! DEFERRED: three index shapes render differently. A three-clause `for`
 //! loop variable is a φ with other block/register numbers (guff-ssa has no
 //! forStmtGo122, PHASE8-LEDGER §2.3). A conversion from a type parameter is
 //! a `MultiConvert` upstream (`multiconvert int <- I (i) [int <- ~int | …]`),
 //! which guff-ssa's `emit_conv` does not build, so guff prints `convert …`.
+//! A chained multi-value call into a variadic tail (`f(g())`) is flattened
+//! with `Extract`s and packed upstream; guff-ssa keeps the tuple as one
+//! argument, so it and the registers after it are numbered lower.
+//! Separately, an inferred generic callee (`g(i)` for `func g[T any](T)`)
+//! gets its arguments converted to the uninstantiated `T` by guff-ssa's
+//! `convert_call_args`, one register too many per argument.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -93,6 +99,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 /// `checkStores` plus the report loop of `run`.
 fn check_stores(prog: &Program, fid: FuncId, out: &mut Vec<(u32, String)>) {
     let f = prog.functions.get(fid);
+    // Computed once, and only for a function with an array-index report.
+    let mut numbering: Option<Numbering> = None;
     for (_, blk) in f.live_blocks() {
         for &iid in &blk.instrs {
             let InstrData::Store(store) = f.instrs.get(iid) else {
@@ -117,7 +125,8 @@ fn check_stores(prog: &Program, fid: FuncId, out: &mut Vec<(u32, String)>) {
                     if !is_dead_store(prog, f, iid, ia.x, addr_id) {
                         continue;
                     }
-                    format!("unused write to array index {}", value_string(prog, f, ia.index))
+                    let nums = numbering.get_or_insert_with(|| Numbering::new(prog, f));
+                    format!("unused write to array index {}", value_string(prog, f, nums, ia.index))
                 }
                 _ => continue,
             };
@@ -315,76 +324,240 @@ fn func_rel_string(prog: &Program, fid: FuncId, from: Option<PackageId>) -> Stri
     fun.name.clone()
 }
 
-/// Register numbers as upstream's debug-free SSA has them.
+/// Register numbers as upstream's debug-free `buildssa` program has them.
 ///
-/// `lift` keeps a new φ only when something other than a φ reads it (or a
-/// live φ does). guff's program is built with `GLOBAL_DEBUG`, so a `DebugRef`
-/// counts as such a reader: in `j := 0; if b { j = 1 }; _ = j` the φ of `j`
-/// survives here and takes a register number that upstream's φ-free function
-/// gives to the next value (`t2 - 1:int` instead of `t1 - 1:int`). Number the
-/// registers again without those φs. The `&&`/`||` φs the builder makes are
-/// not lift's to prune and always count. `None` when nothing differs.
-fn debug_free_reg_nums(f: &Function) -> Option<HashMap<InstrId, u32>> {
-    let is_lift_phi = |p: &guff_ssa::instr::Phi| p.comment != "&&" && p.comment != "||";
-    let mut live: HashSet<InstrId> = HashSet::new();
-    let mut work: Vec<InstrId> = Vec::new();
-    let mut any_dead = false;
-    for (_, b) in f.live_blocks() {
-        for &iid in &b.instrs {
-            let InstrData::Phi(p) = f.instrs.get(iid) else {
-                continue;
-            };
-            let direct = !is_lift_phi(p)
-                || guff_analysis::referrers(f, Value::Instr(iid)).iter().any(|&r| {
-                    !matches!(f.instrs.get(r), InstrData::Phi(_) | InstrData::DebugRef(_))
-                });
-            if direct {
-                work.push(iid);
-            } else {
-                any_dead = true;
+/// Two things guff-ssa builds differently shift them:
+///
+/// - `lift` keeps a new φ only when something other than a φ reads it (or a
+///   live φ does). guff's program is built with `GLOBAL_DEBUG`, so a
+///   `DebugRef` counts as such a reader: in `j := 0; if b { j = 1 }; _ = j`
+///   the φ of `j` survives here and takes a register number that upstream's
+///   φ-free function gives to the next value (`t2 - 1:int` instead of
+///   `t1 - 1:int`). Those φs get no number. The `&&`/`||` φs the builder
+///   makes are not lift's to prune and always count.
+/// - go/ssa's `emitCallArgs` packs a variadic tail written without `...` into
+///   a fresh slice: `new [N]T (varargs)`, one `IndexAddr` (and the store's
+///   conversion) per element, then `Slice`. guff-ssa passes the tail through
+///   individually (`builder/call.rs`), so `fmt.Println("x", i)` takes four
+///   registers fewer here and every later value is numbered lower. The
+///   missing registers are counted in just before the call, and the `Slice`'s
+///   number is kept in [`Numbering::varargs`] for [`print_call`].
+struct Numbering {
+    regs: HashMap<InstrId, u32>,
+    /// Call (`Call`/`Go`/`Defer`) → (index of the first packed argument, the
+    /// register number of the varargs `Slice` upstream passes instead, or
+    /// `None` for an empty tail — a `nil` constant — and the variadic
+    /// parameter's slice type).
+    varargs: HashMap<InstrId, (usize, Option<u32>, TypeId)>,
+}
+
+impl Numbering {
+    fn new(prog: &Program, f: &Function) -> Self {
+        let is_lift_phi = |p: &guff_ssa::instr::Phi| p.comment != "&&" && p.comment != "||";
+        let mut live: HashSet<InstrId> = HashSet::new();
+        let mut work: Vec<InstrId> = Vec::new();
+        for (_, b) in f.live_blocks() {
+            for &iid in &b.instrs {
+                let InstrData::Phi(p) = f.instrs.get(iid) else {
+                    continue;
+                };
+                let direct = !is_lift_phi(p)
+                    || guff_analysis::referrers(f, Value::Instr(iid)).iter().any(|&r| {
+                        !matches!(f.instrs.get(r), InstrData::Phi(_) | InstrData::DebugRef(_))
+                    });
+                if direct {
+                    work.push(iid);
+                }
             }
         }
-    }
-    if !any_dead {
-        return None;
-    }
-    // `markLivePhi`
-    while let Some(iid) = work.pop() {
-        if !live.insert(iid) {
-            continue;
-        }
-        if let InstrData::Phi(p) = f.instrs.get(iid) {
-            for e in p.edges.iter().flatten() {
-                if let Value::Instr(e) = e {
-                    if matches!(f.instrs.get(*e), InstrData::Phi(_)) {
-                        work.push(*e);
+        // `markLivePhi`
+        while let Some(iid) = work.pop() {
+            if !live.insert(iid) {
+                continue;
+            }
+            if let InstrData::Phi(p) = f.instrs.get(iid) {
+                for e in p.edges.iter().flatten() {
+                    if let Value::Instr(e) = e {
+                        if matches!(f.instrs.get(*e), InstrData::Phi(_)) {
+                            work.push(*e);
+                        }
                     }
                 }
             }
         }
-    }
-    // `numberRegisters`, in the order `Function::number_registers` walks.
-    let mut nums = HashMap::new();
-    let mut n = 0u32;
-    for (_, b) in f.live_blocks() {
-        for &iid in &b.instrs {
-            let data = f.instrs.get(iid);
-            if !data.is_value() || (matches!(data, InstrData::Phi(_)) && !live.contains(&iid)) {
-                continue;
+        // `numberRegisters`, in the order `Function::number_registers` walks.
+        let mut regs = HashMap::new();
+        let mut varargs = HashMap::new();
+        let mut n = 0u32;
+        for (_, b) in f.live_blocks() {
+            for &iid in &b.instrs {
+                let data = f.instrs.get(iid);
+                let call = match data {
+                    InstrData::Call(c) => Some(&c.call),
+                    InstrData::Go(c) => Some(&c.call),
+                    InstrData::Defer(c) => Some(&c.call),
+                    _ => None,
+                };
+                if let Some(t) = call.and_then(|c| varargs_tail(prog, f, c)) {
+                    let slice = if t.len == 0 {
+                        None
+                    } else {
+                        // `new [N]T`, N × `IndexAddr`, the conversions guff
+                        // did not make, then the `Slice`.
+                        n += 1 + t.len as u32 + t.missing_convs;
+                        n += 1;
+                        Some(n - 1)
+                    };
+                    varargs.insert(iid, (t.start, slice, t.slice_type));
+                }
+                if !data.is_value() || (matches!(data, InstrData::Phi(_)) && !live.contains(&iid)) {
+                    continue;
+                }
+                regs.insert(iid, n);
+                n += 1;
             }
-            nums.insert(iid, n);
-            n += 1;
+        }
+        Numbering { regs, varargs }
+    }
+}
+
+/// The variadic tail of a call that go/ssa packs into a slice.
+struct VarargsTail {
+    /// Index in `CallCommon::args` of the first packed argument.
+    start: usize,
+    len: usize,
+    /// The variadic parameter's type (`[]T`), for an empty tail's `nil`.
+    slice_type: TypeId,
+    /// Element conversions go/ssa's `emitStore` emits as registers that
+    /// guff-ssa did not build (it converts no builtin's arguments).
+    missing_convs: u32,
+}
+
+/// `sig.Variadic() && e.Ellipsis == 0` in `emitCallArgs`, with the tail it
+/// packs. `None` when nothing is packed, and when guff's arguments do not
+/// line up with the signature (a chained multi-value call `f(g())`, which
+/// go/ssa flattens with `Extract`s and guff keeps as one tuple — DEFERRED).
+fn varargs_tail(prog: &Program, f: &Function, c: &CallCommon) -> Option<VarargsTail> {
+    if c.ellipsis {
+        return None;
+    }
+    let ta = &prog.type_arena;
+    let slice_elem_of = |t: TypeId| {
+        let u = core_type(ta, t)?;
+        matches!(ta.get(u), TypeData::Slice(_)).then(|| guff_types::slice::slice_elem(ta, u))
+    };
+    if let Value::Builtin(b) = c.value {
+        // The only variadic builtin whose call reaches `emitCallArgs`: the
+        // checker records `func(S, ...T) S` for `append(s, x, y)`.
+        if prog.builtins.get(b).name != "append" || c.args.is_empty() {
+            return None;
+        }
+        let slice_type = value_type_of(prog, f, c.args[0]);
+        let elem = slice_elem_of(slice_type)?;
+        let missing_convs =
+            c.args[1..].iter().filter(|&&a| conv_is_register(prog, f, a, elem)).count() as u32;
+        return Some(VarargsTail { start: 1, len: c.args.len() - 1, slice_type, missing_convs });
+    }
+    let sig = match c.method {
+        Some(m) => m.typ(&prog.object_arena)?,
+        None => value_type_of(prog, f, c.value),
+    };
+    let Some(sig) = core_type(ta, sig) else {
+        return None;
+    };
+    if !matches!(ta.get(sig), TypeData::Signature(_))
+        || !guff_types::signature::signature_variadic(ta, sig)
+    {
+        return None;
+    }
+    // A static method call passes its receiver as the first argument.
+    let recv = (c.method.is_none() && guff_types::signature::signature_recv(ta, sig).is_some())
+        as usize;
+    let params = guff_types::signature::signature_params(ta, sig);
+    let np = guff_types::tuple::tuple_len(ta, params);
+    let start = recv + np - 1;
+    if c.args.len() < start {
+        return None;
+    }
+    let slice_type = guff_types::tuple::tuple_at(ta, params?, np - 1).typ(&prog.object_arena)?;
+    let elem = slice_elem_of(slice_type)?;
+    // One tuple-typed argument standing for several (`f(g())`), possibly
+    // wrapped in the conversion to the element type `convert_call_args`
+    // gives it: not lined up.
+    let is_tuple = |v: Value| matches!(ta.get(value_type_of(prog, f, v)), TypeData::Tuple(_));
+    if c.args.len() == start + 1 {
+        let a = c.args[start];
+        let inner = match a {
+            Value::Instr(i) => match f.instrs.get(i) {
+                InstrData::Convert(x) => Some(x.x),
+                InstrData::ChangeType(x) => Some(x.x),
+                InstrData::MakeInterface(x) => Some(x.x),
+                InstrData::ChangeInterface(x) => Some(x.x),
+                _ => None,
+            },
+            _ => None,
+        };
+        if is_tuple(a) || inner.is_some_and(is_tuple) {
+            return None;
         }
     }
-    Some(nums)
+    Some(VarargsTail { start, len: c.args.len() - start, slice_type, missing_convs: 0 })
+}
+
+/// `typeparams.CoreType(t)`, read-only: the underlying type, or for a type
+/// parameter the one underlying type every term of its constraint's type set
+/// shares (`F func(...int) int`, `S ~[]int`). `None` when there is none, or
+/// when the type set was never computed (the checker computes it for every
+/// constraint it checks against, so in practice it is there).
+fn core_type(ta: &guff_types::arena::TypeArena, t: TypeId) -> Option<TypeId> {
+    // A bound named by an interface type (`T fmt.Stringer`) is one more step.
+    let u = t.underlying(ta).underlying(ta);
+    if !matches!(ta.get(t), TypeData::TypeParam(_)) {
+        return Some(u);
+    }
+    let TypeData::Interface(i) = ta.get(u) else {
+        return None;
+    };
+    let terms = i.cached_typeset()?.term_types()?;
+    let mut core: Option<TypeId> = None;
+    for term in terms {
+        let tu = term.underlying(ta);
+        match core {
+            None => core = Some(tu),
+            Some(c) if c == tu => {}
+            Some(_) => return None,
+        }
+    }
+    core
+}
+
+/// Whether go/ssa's `emitConv(v, elem)` emits a register: not for identical
+/// types, and not for a constant unless it is boxed into an interface
+/// (a `nil` becomes the interface's zero constant).
+fn conv_is_register(prog: &Program, f: &Function, v: Value, elem: TypeId) -> bool {
+    let ta = &prog.type_arena;
+    let t = value_type_of(prog, f, v);
+    // `types.Identical`, approximated without the `&mut` arena: the same id,
+    // or the same underlying type with neither side named. A type parameter's
+    // underlying type is its constraint interface, which it is never
+    // identical to.
+    let plain = |t: TypeId| !matches!(ta.get(t), TypeData::Named(_) | TypeData::TypeParam(_));
+    let same = t == elem || (plain(t) && plain(elem) && t.underlying(ta) == elem.underlying(ta));
+    if same {
+        return false;
+    }
+    match v {
+        Value::Const(c) => {
+            prog.constants.get(c).val.is_some() && guff_types::is_interface(ta, elem)
+        }
+        _ => true,
+    }
 }
 
 /// `Value.Name()` of a register, parameter or free variable.
-fn value_name(f: &Function, v: Value) -> Option<String> {
+fn value_name(f: &Function, nums: &Numbering, v: Value) -> Option<String> {
     Some(match v {
-        Value::Instr(id) => match debug_free_reg_nums(f)
-            .map_or_else(|| f.reg_nums.get(&id).copied(), |m| m.get(&id).copied())
-        {
+        Value::Instr(id) => match nums.regs.get(&id) {
             Some(n) => format!("t{}", n),
             None => format!("t{}", guff_ssa::arena::ArenaId::index(id)),
         },
@@ -396,7 +569,7 @@ fn value_name(f: &Function, v: Value) -> Option<String> {
 
 /// `relName(v, i)`: members and constants by `RelString(from)`, everything
 /// else by `Name()`.
-fn rel_name(prog: &Program, f: &Function, v: Value) -> String {
+fn rel_name(prog: &Program, f: &Function, nums: &Numbering, v: Value) -> String {
     let from = rel_pkg(prog, f);
     match v {
         Value::Const(c) => const_rel_string(prog, c, from),
@@ -406,7 +579,7 @@ fn rel_name(prog: &Program, f: &Function, v: Value) -> String {
         }
         Value::Function(fid) => func_rel_string(prog, fid, from),
         Value::Builtin(b) => prog.builtins.get(b).name.clone(),
-        _ => value_name(f, v).unwrap_or_default(),
+        _ => value_name(f, nums, v).unwrap_or_default(),
     }
 }
 
@@ -423,23 +596,45 @@ fn block_of(f: &Function, iid: InstrId) -> Option<BlockId> {
 }
 
 /// `printCall`
-fn print_call(prog: &Program, f: &Function, c: &CallCommon, prefix: &str) -> String {
+fn print_call(
+    prog: &Program,
+    f: &Function,
+    nums: &Numbering,
+    call: InstrId,
+    c: &CallCommon,
+    prefix: &str,
+) -> String {
     let mut s = String::from(prefix);
     match c.method {
-        None => s.push_str(&rel_name(prog, f, c.value)),
+        None => s.push_str(&rel_name(prog, f, nums, c.value)),
         Some(m) => {
             s.push_str("invoke ");
-            s.push_str(&rel_name(prog, f, c.value));
+            s.push_str(&rel_name(prog, f, nums, c.value));
             s.push('.');
             s.push_str(m.name(&prog.object_arena));
         }
     }
     s.push('(');
-    for (i, a) in c.args.iter().enumerate() {
+    // go/ssa's args: the variadic tail is one packed slice (or `nil`).
+    let packed = nums.varargs.get(&call);
+    let n_args = packed.map_or(c.args.len(), |&(start, _, _)| start);
+    for (i, a) in c.args[..n_args].iter().enumerate() {
         if i > 0 {
             s.push_str(", ");
         }
-        s.push_str(&rel_name(prog, f, *a));
+        s.push_str(&rel_name(prog, f, nums, *a));
+    }
+    if let Some(&(start, slice, slice_type)) = packed {
+        if start > 0 {
+            s.push_str(", ");
+        }
+        match slice {
+            Some(n) => s.push_str(&format!("t{}", n)),
+            None => {
+                let from = rel_pkg(prog, f);
+                s.push_str(&format!("nil:{}", rel_type(prog, slice_type, from)));
+            }
+        }
     }
     // `v.Signature().Variadic()`: the callee's signature, or for an invoke
     // the method's.
@@ -447,8 +642,9 @@ fn print_call(prog: &Program, f: &Function, c: &CallCommon, prefix: &str) -> Str
         Some(m) => m.typ(&prog.object_arena),
         None => Some(value_type_of(prog, f, c.value)),
     };
-    if sig.is_some_and(|t| {
-        let u = t.underlying(&prog.type_arena);
+    // `typeparams.CoreType(c.Value.Type())`, for a callee of type parameter
+    // type.
+    if sig.and_then(|t| core_type(&prog.type_arena, t)).is_some_and(|u| {
         matches!(prog.type_arena.get(u), TypeData::Signature(_))
             && guff_types::signature::signature_variadic(&prog.type_arena, u)
     }) {
@@ -459,14 +655,21 @@ fn print_call(prog: &Program, f: &Function, c: &CallCommon, prefix: &str) -> Str
 }
 
 /// `printConv`
-fn print_conv(prog: &Program, f: &Function, prefix: &str, typ: TypeId, x: Value) -> String {
+fn print_conv(
+    prog: &Program,
+    f: &Function,
+    nums: &Numbering,
+    prefix: &str,
+    typ: TypeId,
+    x: Value,
+) -> String {
     let from = rel_pkg(prog, f);
     format!(
         "{} {} <- {} ({})",
         prefix,
         rel_type(prog, typ, from),
         rel_type(prog, value_type_of(prog, f, x), from),
-        rel_name(prog, f, x)
+        rel_name(prog, f, nums, x)
     )
 }
 
@@ -480,7 +683,7 @@ fn field_name(prog: &Program, struct_ty: TypeId, i: usize) -> String {
 }
 
 /// go/ssa's `Value.String()`.
-pub(crate) fn value_string(prog: &Program, f: &Function, v: Value) -> String {
+fn value_string(prog: &Program, f: &Function, nums: &Numbering, v: Value) -> String {
     let from = rel_pkg(prog, f);
     let iid = match v {
         Value::Const(c) => return const_rel_string(prog, c, None),
@@ -500,7 +703,7 @@ pub(crate) fn value_string(prog: &Program, f: &Function, v: Value) -> String {
         Value::Function(fid) => return func_rel_string(prog, fid, None),
         Value::Instr(iid) => iid,
     };
-    let rn = |v: Value| rel_name(prog, f, v);
+    let rn = |v: Value| rel_name(prog, f, nums, v);
     match f.instrs.get(iid) {
         InstrData::Alloc(a) => {
             let op = if a.heap { "new" } else { "local" };
@@ -531,13 +734,13 @@ pub(crate) fn value_string(prog: &Program, f: &Function, v: Value) -> String {
             }
             s
         }
-        InstrData::Call(c) => print_call(prog, f, &c.call, ""),
+        InstrData::Call(c) => print_call(prog, f, nums, iid, &c.call, ""),
         InstrData::BinOp(b) => format!("{} {} {}", rn(b.x), b.op.as_str(), rn(b.y)),
         InstrData::UnOp(u) => format!("{}{}{}", u.op.as_str(), rn(u.x), comma_ok(u.comma_ok)),
-        InstrData::ChangeType(c) => print_conv(prog, f, "changetype", c.typ, c.x),
-        InstrData::Convert(c) => print_conv(prog, f, "convert", c.typ, c.x),
-        InstrData::ChangeInterface(c) => print_conv(prog, f, "change interface", c.typ, c.x),
-        InstrData::MakeInterface(m) => print_conv(prog, f, "make", m.typ, m.x),
+        InstrData::ChangeType(c) => print_conv(prog, f, nums, "changetype", c.typ, c.x),
+        InstrData::Convert(c) => print_conv(prog, f, nums, "convert", c.typ, c.x),
+        InstrData::ChangeInterface(c) => print_conv(prog, f, nums, "change interface", c.typ, c.x),
+        InstrData::MakeInterface(m) => print_conv(prog, f, nums, "make", m.typ, m.x),
         InstrData::Field(fld) => {
             let name = field_name(prog, value_type_of(prog, f, fld.x), fld.field);
             format!("{}.{} [#{}]", rn(fld.x), name, fld.field)

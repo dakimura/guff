@@ -5,6 +5,7 @@ a_test.go                crates/guff-govet/tests/testdata/unusedwrite/a_test.go
 extra.go                 crates/guff-govet/tests/testdata/unusedwrite/extra.go
 index.go                 crates/guff-govet/tests/testdata/unusedwrite/index.go
 index2.go                crates/guff-govet/tests/testdata/unusedwrite/index2.go
+varargs.go               crates/guff-govet/tests/testdata/unusedwrite/varargs.go
 dep/dep.go               crates/guff-govet/tests/testdata/unusedwrite/dep/dep.go
 xp/xp.go                 crates/guff-govet/tests/testdata/unusedwrite/xp/xp.go
 importsunsafe/i.go       crates/guff-govet/tests/testdata/unusedwrite/importsunsafe/i.go

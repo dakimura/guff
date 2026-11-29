@@ -6,7 +6,9 @@
 # through another FieldAddr/IndexAddr, type parameters, value receivers).
 # index.go / index2.go have one function per index shape, because a second
 # IndexAddr keeps the array live: the message prints the index's ssa.Value
-# String() (calls of every callee kind, a φ only a DebugRef reads). xp/ names
+# String() (calls of every callee kind, a φ only a DebugRef reads).
+# varargs.go pins the registers of the slice go/ssa packs a variadic tail
+# into, and the remaining Value.String() arms (min/max/cap/copy/<-c). xp/ names
 # members and types of dep/, which print qualified by import path. ut/
 # imports unsafe only from its test file — golangci-lint analyzes only the test
 # variant of such a package, so its non-test write is not reported either.
