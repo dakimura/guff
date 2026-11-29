@@ -195,5 +195,5 @@ fn value_object_used_as_type_errors() {
 
     let t = c.typ(&ident("v"));
     assert_eq!(t, c.invalid_type());
-    assert!(c.errors.iter().any(|e| e.msg.contains("v is not a type")));
+    assert!(c.errors.iter().any(|e| e.msg == "v (package-level variable) is not a type"));
 }
