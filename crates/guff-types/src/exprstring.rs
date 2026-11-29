@@ -21,6 +21,24 @@ pub fn expr_string(x: &Expr) -> String {
     buf
 }
 
+/// [`expr_string`] of a call held as a bare `CallExpr` (the built-in
+/// checker receives the call node, not the enclosing `Expr`).
+pub fn expr_string_call(c: &guff::ast::CallExpr) -> String {
+    let mut buf = String::new();
+    write_call(&mut buf, c);
+    buf
+}
+
+fn write_call(buf: &mut String, c: &guff::ast::CallExpr) {
+    write_expr(buf, &c.fun);
+    buf.push('(');
+    write_expr_list(buf, &c.args);
+    if c.ellipsis.0 != 0 {
+        buf.push_str("...");
+    }
+    buf.push(')');
+}
+
 /// Equivalent to `types.WriteExpr`.
 ///
 /// The AST preserves source-level parentheses, so no parentheses are inserted
@@ -117,15 +135,7 @@ pub fn write_expr(buf: &mut String, x: &Expr) {
             buf.push(')');
         }
 
-        Expr::CallExpr(c) => {
-            write_expr(buf, &c.fun);
-            buf.push('(');
-            write_expr_list(buf, &c.args);
-            if c.ellipsis.0 != 0 {
-                buf.push_str("...");
-            }
-            buf.push(')');
-        }
+        Expr::CallExpr(c) => write_call(buf, c),
 
         Expr::StarExpr(s) => {
             buf.push('*');

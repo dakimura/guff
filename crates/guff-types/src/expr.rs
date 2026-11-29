@@ -58,6 +58,11 @@ pub(crate) struct Target {
     pub sig: TypeId,
 }
 
+/// [`Checker::exclude`] mode bits (`1<<novalue`, `1<<builtin`, `1<<typexpr`).
+pub(crate) const EXCLUDE_NOVALUE: u8 = 1;
+pub(crate) const EXCLUDE_BUILTIN: u8 = 2;
+pub(crate) const EXCLUDE_TYPEXPR: u8 = 4;
+
 impl Checker {
     /// `newTarget`: a target only exists when the type is a signature.
     pub(crate) fn new_target(&mut self, typ: Option<TypeId>) -> Option<Target> {
@@ -97,6 +102,31 @@ impl Checker {
         kind
     }
 
+    /// Report an error if `x.mode` is in `modeset` and invalidate `x`.
+    /// `modeset` is a union of [`EXCLUDE_NOVALUE`], [`EXCLUDE_BUILTIN`] and
+    /// [`EXCLUDE_TYPEXPR`].
+    ///
+    /// Equivalent to `Checker.exclude`. Only the built-in argument paths call
+    /// it so far; [`Checker::expr`] still defers it.
+    pub(crate) fn exclude(&mut self, x: &mut Operand<'_>, modeset: u8) {
+        let (bit, msg, code) = match x.mode {
+            OperandMode::NoValue if modeset & EXCLUDE_TYPEXPR != 0 => {
+                (EXCLUDE_NOVALUE, "used as value", Code::TooManyValues)
+            }
+            OperandMode::NoValue => (EXCLUDE_NOVALUE, "used as value or type", Code::TooManyValues),
+            OperandMode::Builtin => (EXCLUDE_BUILTIN, "must be called", Code::UncalledBuiltin),
+            OperandMode::TypeExpr => (EXCLUDE_TYPEXPR, "is not an expression", Code::NotAnExpr),
+            _ => return,
+        };
+        if modeset & bit == 0 {
+            return;
+        }
+        let xs = self.operand_string_of(x);
+        self.error(x.pos() as u32, code, format!("{xs} {msg}"));
+        x.mode = OperandMode::Invalid;
+        x.typ = Some(self.invalid_type());
+    }
+
     /// [`Checker::expr`] with the assignment target that `e` is being checked
     /// against, so a generic function value can have its type arguments
     /// inferred from it.
@@ -134,7 +164,7 @@ impl Checker {
     /// consumes a tuple (`a, b := f()`, `g(f())`, `return f()`) goes through
     /// [`Checker::raw_expr`] instead, exactly as Go's `multiExpr` / `exprList`
     /// do — so reaching here with a tuple *is* the error.
-    fn single_value(&mut self, x: &mut Operand<'_>) {
+    pub(crate) fn single_value(&mut self, x: &mut Operand<'_>) {
         if x.mode != OperandMode::Value {
             return;
         }
