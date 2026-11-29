@@ -147,6 +147,7 @@ honnef IR は **SSI（σ ノード）をやめて go/ssa 相当の pruned SSA �
   通常ケース（go.mod が 1.22+）でも、クロージャが 3 節 for のループ変数を捕捉する形で honnef IR と alloc の形が違うはず。
   → needs-port（S〜M）。SA4006 / SA4010 / SA5011 系の fixture で測る。
   2026-11-29: govet unusedwrite の文言で初めて観測できた。3 節 for のループ変数を配列の index にすると、`phi [0: 0:int, 2: t4] #i`（上流）が guff では `phi [0: 0:int, 1: t2] #i` になる（block と register の番号）。
+  **2026-11-29 done**: `for_stmt_go122` を移植（`builder/stmt.rs`）。ssadump v0.52 `-build=F`/`-build=DF` の 26 関数（capture・`&i`・cond/post だけの capture・複数変数・ラベル付き continue ほか）が命令列・DebugRef 列まで一致（`tests/for_go122_v052_test.rs`）。版ゲートは無く、常に go1.22+ で組む（range と同じ。go.mod が 1.22 未満のモジュールでは上流と違う）。
 - typeindex の generic Origin 記録 → 現在の Symbol パターンに generic が無いので not-applicable。
 
 ### 2.4 formatter の printer（go1.27）と toolchain
@@ -438,7 +439,7 @@ testdata 列は fixture にする上流ファイル（`—` は無し）。
 
 | # | upstream_path | kind | 要約 | guff の場所 | status | effort | upstream testdata |
 |---|---------------|------|------|-------------|--------|--------|-------------------|
-| 1 | internal/xtools-internal/versions | behavior | FileVersion の Future 化。**guff-ssa に forStmtGo122 が無い** | guff-ssa/src/builder/stmt.rs:1280 for_stmt | needs-port（**S ではなく M**：guff-ssa に Go 1.22 の 3 節 for のイテレーション毎変数そのものが無い。loop 変数を捕まえる closure の値が変わる substrate の変更） | S | — |
+| 1 | internal/xtools-internal/versions | behavior | FileVersion の Future 化。**guff-ssa に forStmtGo122 が無い** | guff-ssa/src/builder/stmt.rs:1280 for_stmt | **done**（2026-11-29、`for_stmt_go122`。FileVersion による版ゲートは未移植で常に go1.22+） | M | — |
 | 2 | xtools-internal typeindex | behavior | Origin 記録と Calls 拡張（現行パターンでは観測不能） | typeindex.rs:86 DEFERRED | not-applicable | S | — |
 
 ### revive（v1.15 → v1.17）

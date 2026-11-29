@@ -71,15 +71,80 @@ func indices(i int, u uint, b byte, arr [4]int) {
 	arr[0] = 1 // value parameter, spilled
 }
 
-// The index is a φ, printed with its variable name. A three-clause loop
-// (`for i := 0; i < 4; i++`) prints the same φ with other block and register
-// numbers in guff: guff-ssa has no forStmtGo122 (PHASE8-LEDGER §2.3).
+// The index is a φ, printed with its variable name.
 func loopIndex() {
 	var a [4]int
 	i := 0
 	for i < 4 {
 		a[i] = i
 		i++
+	}
+}
+
+// A three-clause loop that defines its variable is built go1.22-style
+// (forStmtGo122): for.loop, for.body, for.post, for.done, in that order, so
+// the φ's edge from the back-edge is block 2, not the loop header's.
+func loopIndexFor() {
+	var a [4]int
+	for i := 0; i < 4; i++ {
+		a[i] = i
+	}
+}
+
+// Two loop variables, the second one counting down.
+func loopIndexForTwo() {
+	var a [4]int
+	for i, j := 0, 3; i < j; i, j = i+1, j-1 {
+		a[j] = i
+	}
+}
+
+// No condition and no post statement: for.post still exists (and is the
+// target of continue).
+func loopIndexForNoPost(n int) {
+	var a [4]int
+	for i := 0; ; {
+		if i >= n {
+			return
+		}
+		a[i] = 1
+		i += 2
+		if i == 3 {
+			continue
+		}
+	}
+}
+
+// A captured loop variable keeps one cell per iteration: the index is a load
+// through a φ over `new int (i)` cells.
+func loopIndexForCaptured(fs []func() int) {
+	var a [4]int
+	for i := 0; i < 4; i++ {
+		fs[i] = func() int { return i }
+		a[i] = 2
+	}
+}
+
+// Only the post statement captures it.
+func loopIndexForPostCaptured(g func(func() int)) {
+	var a [4]int
+	for i := 0; i < 4; i, _ = i+1, 0 {
+		a[i] = 3
+		g(func() int { return i })
+	}
+}
+
+// A labelled continue of the outer loop goes to its for.post.
+func loopIndexForLabeled() {
+	var a [4]int
+L:
+	for i := 0; i < 4; i++ {
+		for j := 0; j < i; j++ {
+			if j == 2 {
+				continue L
+			}
+			a[j] = i
+		}
 	}
 }
 

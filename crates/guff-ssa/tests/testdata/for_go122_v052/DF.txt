@@ -1,0 +1,708 @@
+# Name: p.init
+# Package: p
+# Synthetic: package initializer
+func init():
+0:                                                                entry P:0 S:2
+	t0 = *init$guard                                                   bool
+	if t0 goto 2 else 1
+1:                                                    init.start P:1 S:1 idom:0
+	*init$guard = true:bool
+	jump 2
+2:                                                     init.done P:2 S:0 idom:0
+	return
+
+# Name: p.use
+# Package: p
+func use(int):
+0:                                                                entry P:0 S:0
+	return
+
+# Name: p.simple
+# Package: p
+func simple(n int) int:
+0:                                                                entry P:0 S:1
+	; var s int @ 6:2 is 0:int
+	; var i int @ 7:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t3] #s                                       int
+	t1 = phi [0: 0:int, 2: t4] #i                                       int
+	; var i int @ 7:14 is t1
+	; var n int @ 7:18 is n
+	t2 = t1 < n                                                        bool
+	; *ast.BinaryExpr @ 7:14 is t2
+	if t2 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; var i int @ 8:8 is t1
+	t3 = t0 + t1                                                        int
+	; var s int @ 8:3 is t3
+	t4 = t1 + 1:int                                                     int
+	; var i int @ 7:21 is t4
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var s int @ 10:9 is t0
+	return t0
+
+# Name: p.multi
+# Package: p
+func multi(n int) int:
+0:                                                                entry P:0 S:1
+	; var s int @ 14:2 is 0:int
+	; var n int @ 15:17 is n
+	; var i int @ 15:6 is 0:int
+	; var j int @ 15:9 is n
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t5] #s                                       int
+	t1 = phi [0: 0:int, 2: t6] #i                                       int
+	t2 = phi [0: n, 2: t7] #j                                           int
+	; var i int @ 15:20 is t1
+	; var j int @ 15:24 is t2
+	t3 = t1 < t2                                                       bool
+	; *ast.BinaryExpr @ 15:20 is t3
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; var i int @ 16:8 is t1
+	; var j int @ 16:12 is t2
+	t4 = t1 * t2                                                        int
+	; *ast.BinaryExpr @ 16:8 is t4
+	t5 = t0 + t4                                                        int
+	; var s int @ 16:3 is t5
+	; var i int @ 15:34 is t1
+	t6 = t1 + 1:int                                                     int
+	; *ast.BinaryExpr @ 15:34 is t6
+	; var j int @ 15:39 is t2
+	t7 = t2 - 1:int                                                     int
+	; *ast.BinaryExpr @ 15:39 is t7
+	; var i int @ 15:27 is t6
+	; var j int @ 15:30 is t7
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var s int @ 18:9 is t0
+	return t0
+
+# Name: p.capture$1
+# Package: p
+# Parent: capture
+# Free variables:
+#   0:	i *int
+func capture$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	; var i int @ 24:31 is t0
+	return t0
+
+# Name: p.capture
+# Package: p
+func capture(n int) []func() int:
+0:                                                                entry P:0 S:1
+	; var n int @ 22:27 is n
+	t0 = make []func() int n n                                 []func() int
+	; *ast.CallExpr @ 22:8 is t0
+	; var fs []func() int @ 22:2 is t0
+	t1 = new int (i)                                                   *int
+	*t1 = 0:int
+	; var i int @ 23:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: t1, 2: t9] #i                                         *int
+	t3 = *t2                                                            int
+	; var i int @ 23:14 is t3
+	; var n int @ 23:18 is n
+	t4 = t3 < n                                                        bool
+	; *ast.BinaryExpr @ 23:14 is t4
+	if t4 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; var fs []func() int @ 24:3 is t0
+	t5 = *t2                                                            int
+	; var i int @ 24:6 is t5
+	t6 = make closure capture$1 [t2]                             func() int
+	; *ast.FuncLit @ 24:11 is t6
+	t7 = &t0[t5]                                                *func() int
+	*t7 = t6
+	; *ast.IndexExpr @ 24:3 is t6
+	t8 = *t2                                                            int
+	t9 = new int (i)                                                   *int
+	*t9 = t8
+	t10 = *t9                                                           int
+	t11 = t10 + 1:int                                                   int
+	*t9 = t11
+	; var i int @ 23:21 is t11
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var fs []func() int @ 26:9 is t0
+	return t0
+
+# Name: p.partial$1
+# Package: p
+# Parent: partial
+# Free variables:
+#   0:	i *int
+func partial$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	; var i int @ 33:33 is t0
+	return t0
+
+# Name: p.partial
+# Package: p
+func partial(n int) []func() int:
+0:                                                                entry P:0 S:1
+	; var n int @ 30:27 is n
+	t0 = make []func() int n n                                 []func() int
+	; *ast.CallExpr @ 30:8 is t0
+	; var fs []func() int @ 30:2 is t0
+	t1 = new int (i)                                                   *int
+	*t1 = 0:int
+	; var i int @ 31:6 is 0:int
+	; var j int @ 31:9 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: 0:int, 2: t7] #j                                       int
+	t3 = phi [0: t1, 2: t12] #i                                        *int
+	t4 = *t3                                                            int
+	; var i int @ 31:20 is t4
+	; var n int @ 31:24 is n
+	t5 = t4 < n                                                        bool
+	; *ast.BinaryExpr @ 31:20 is t5
+	if t5 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t6 = *t3                                                            int
+	; var i int @ 32:8 is t6
+	t7 = t2 + t6                                                        int
+	; var j int @ 32:3 is t7
+	; var fs []func() int @ 33:3 is t0
+	; var j int @ 33:6 is t7
+	; var n int @ 33:8 is n
+	t8 = t7 % n                                                         int
+	; *ast.BinaryExpr @ 33:6 is t8
+	t9 = make closure partial$1 [t3]                             func() int
+	; *ast.FuncLit @ 33:13 is t9
+	t10 = &t0[t8]                                               *func() int
+	*t10 = t9
+	; *ast.IndexExpr @ 33:3 is t9
+	t11 = *t3                                                           int
+	t12 = new int (i)                                                  *int
+	*t12 = t11
+	t13 = *t12                                                          int
+	t14 = t13 + 1:int                                                   int
+	*t12 = t14
+	; var i int @ 31:27 is t14
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var fs []func() int @ 35:9 is t0
+	return t0
+
+# Name: p.addr
+# Package: p
+func addr(n int) *int:
+0:                                                                entry P:0 S:1
+	; var p *int @ 39:6 is nil:*int
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	; var i int @ 40:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t1 = phi [0: nil:*int, 2: t2] #p                                   *int
+	t2 = phi [0: t0, 2: t6] #i                                         *int
+	t3 = *t2                                                            int
+	; var i int @ 40:14 is t3
+	; var n int @ 40:18 is n
+	t4 = t3 < n                                                        bool
+	; *ast.BinaryExpr @ 40:14 is t4
+	if t4 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; address of var i int @ 41:8 is t2
+	; *ast.UnaryExpr @ 41:7 is t2
+	; var p *int @ 41:3 is t2
+	t5 = *t2                                                            int
+	t6 = new int (i)                                                   *int
+	*t6 = t5
+	t7 = *t6                                                            int
+	t8 = t7 + 1:int                                                     int
+	*t6 = t8
+	; var i int @ 40:21 is t8
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var p *int @ 43:9 is t1
+	return t1
+
+# Name: p.condCapture$1
+# Package: p
+# Parent: condCapture
+# Free variables:
+#   0:	i *int
+#   1:	n *int
+func condCapture$1() bool:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	; var i int @ 47:35 is t0
+	t1 = *n                                                             int
+	; var n int @ 47:39 is t1
+	t2 = t0 < t1                                                       bool
+	; *ast.BinaryExpr @ 47:35 is t2
+	return t2
+
+# Name: p.condCapture
+# Package: p
+func condCapture(n int) int:
+0:                                                                entry P:0 S:1
+	t0 = new int (n)                                                   *int
+	*t0 = n
+	t1 = new int (i)                                                   *int
+	*t1 = 0:int
+	; var i int @ 47:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: t1, 2: t8] #i                                         *int
+	t3 = make closure condCapture$1 [t2, t0]                    func() bool
+	; *ast.FuncLit @ 47:14 is t3
+	t4 = t3()                                                          bool
+	; *ast.CallExpr @ 47:14 is t4
+	if t4 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; func p.use(int) @ 48:3 is use
+	t5 = *t2                                                            int
+	; var i int @ 48:7 is t5
+	t6 = use(t5)                                                         ()
+	; *ast.CallExpr @ 48:3 is t6
+	t7 = *t2                                                            int
+	t8 = new int (i)                                                   *int
+	*t8 = t7
+	t9 = *t8                                                            int
+	t10 = t9 + 1:int                                                    int
+	*t8 = t10
+	; var i int @ 47:46 is t10
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return 0:int
+
+# Name: p.postCapture$1
+# Package: p
+# Parent: postCapture
+# Free variables:
+#   0:	i *int
+func postCapture$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	; var i int @ 54:53 is t0
+	return t0
+
+# Name: p.postCapture
+# Package: p
+# Locals:
+#   0:	t0 int
+func postCapture(n int):
+0:                                                                entry P:0 S:1
+	t0 = local int (i)                                                 *int
+	*t0 = 0:int
+	; var i int @ 54:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t1 = phi [0: t0, 2: t7] #i                                         *int
+	t2 = *t1                                                            int
+	; var i int @ 54:14 is t2
+	; var n int @ 54:18 is n
+	t3 = t2 < n                                                        bool
+	; *ast.BinaryExpr @ 54:14 is t3
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; func p.use(int) @ 55:3 is use
+	t4 = *t1                                                            int
+	; var i int @ 55:7 is t4
+	t5 = use(t4)                                                         ()
+	; *ast.CallExpr @ 55:3 is t5
+	t6 = *t1                                                            int
+	t7 = new int (i)                                                   *int
+	*t7 = t6
+	t8 = *t7                                                            int
+	; var i int @ 54:28 is t8
+	t9 = t8 + 1:int                                                     int
+	; *ast.BinaryExpr @ 54:28 is t9
+	t10 = make closure postCapture$1 [t7]                        func() int
+	; *ast.FuncLit @ 54:33 is t10
+	t11 = t10()                                                         int
+	; *ast.CallExpr @ 54:33 is t11
+	*t7 = t9
+	; var i int @ 54:21 is t9
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return
+
+# Name: p.noCond
+# Package: p
+func noCond(n int) int:
+0:                                                                entry P:0 S:1
+	; var i int @ 60:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t2] #i                                       int
+	; var i int @ 61:6 is t0
+	; var n int @ 61:10 is n
+	t1 = t0 > n                                                        bool
+	; *ast.BinaryExpr @ 61:6 is t1
+	if t1 goto 2 else 3
+2:                                                       if.then P:1 S:0 idom:1
+	; var i int @ 62:11 is t0
+	return t0
+3:                                                       if.done P:1 S:1 idom:1
+	t2 = t0 + 1:int                                                     int
+	; var i int @ 60:16 is t2
+	jump 1
+
+# Name: p.noPost
+# Package: p
+func noPost(n int) int:
+0:                                                                entry P:0 S:1
+	; var i int @ 68:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t2] #i                                       int
+	; var i int @ 68:14 is t0
+	; var n int @ 68:18 is n
+	t1 = t0 < n                                                        bool
+	; *ast.BinaryExpr @ 68:14 is t1
+	if t1 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t2 = t0 + 2:int                                                     int
+	; var i int @ 69:3 is t2
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var n int @ 71:9 is n
+	return n
+
+# Name: p.assignInit
+# Package: p
+func assignInit(n int) int:
+0:                                                                entry P:0 S:1
+	; var i int @ 75:6 is 0:int
+	; var i int @ 76:6 is 0:int
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	; func p.use(int) @ 77:3 is use
+	; var i int @ 77:7 is t2
+	t0 = use(t2)                                                         ()
+	; *ast.CallExpr @ 77:3 is t0
+	t1 = t2 + 1:int                                                     int
+	; var i int @ 76:20 is t1
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	; var i int @ 79:9 is t2
+	return t2
+3:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: 0:int, 1: t1] #i                                       int
+	; var i int @ 76:13 is t2
+	; var n int @ 76:17 is n
+	t3 = t2 < n                                                        bool
+	; *ast.BinaryExpr @ 76:13 is t3
+	if t3 goto 1 else 2
+
+# Name: p.noInit
+# Package: p
+func noInit(n int) int:
+0:                                                                entry P:0 S:1
+	; var i int @ 83:2 is 0:int
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	; func p.use(int) @ 85:3 is use
+	; var i int @ 85:7 is t2
+	t0 = use(t2)                                                         ()
+	; *ast.CallExpr @ 85:3 is t0
+	t1 = t2 + 1:int                                                     int
+	; var i int @ 84:15 is t1
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	; var i int @ 87:9 is t2
+	return t2
+3:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: 0:int, 1: t1] #i                                       int
+	; var i int @ 84:8 is t2
+	; var n int @ 84:12 is n
+	t3 = t2 < n                                                        bool
+	; *ast.BinaryExpr @ 84:8 is t3
+	if t3 goto 1 else 2
+
+# Name: p.cont
+# Package: p
+func cont(n int) int:
+0:                                                                entry P:0 S:1
+	; var s int @ 91:2 is 0:int
+	; var i int @ 92:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t5] #s                                       int
+	t1 = phi [0: 0:int, 3: t6] #i                                       int
+	; var i int @ 92:14 is t1
+	; var n int @ 92:18 is n
+	t2 = t1 < n                                                        bool
+	; *ast.BinaryExpr @ 92:14 is t2
+	if t2 goto 2 else 4
+2:                                                      for.body P:1 S:2 idom:1
+	; var i int @ 93:6 is t1
+	t3 = t1 % 2:int                                                     int
+	; *ast.BinaryExpr @ 93:6 is t3
+	t4 = t3 == 0:int                                                   bool
+	; *ast.BinaryExpr @ 93:6 is t4
+	if t4 goto 3 else 5
+3:                                                      for.post P:2 S:1 idom:2
+	t5 = phi [2: t0, 6: t8] #s                                          int
+	t6 = t1 + 1:int                                                     int
+	; var i int @ 92:21 is t6
+	jump 1
+4:                                                      for.done P:2 S:0 idom:1
+	; var s int @ 101:9 is t0
+	return t0
+5:                                                       if.done P:1 S:2 idom:2
+	; var i int @ 96:6 is t1
+	t7 = t1 > 10:int                                                   bool
+	; *ast.BinaryExpr @ 96:6 is t7
+	if t7 goto 4 else 6
+6:                                                       if.done P:1 S:1 idom:5
+	; var i int @ 99:8 is t1
+	t8 = t0 + t1                                                        int
+	; var s int @ 99:3 is t8
+	jump 3
+
+# Name: p.labeled
+# Package: p
+func labeled(n int) int:
+0:                                                                entry P:0 S:1
+	; var s int @ 105:2 is 0:int
+	; var i int @ 107:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t5] #s                                       int
+	t1 = phi [0: 0:int, 3: t3] #i                                       int
+	; var i int @ 107:14 is t1
+	; var n int @ 107:18 is n
+	t2 = t1 < n                                                        bool
+	; *ast.BinaryExpr @ 107:14 is t2
+	if t2 goto 2 else 4
+2:                                                      for.body P:1 S:1 idom:1
+	; var j int @ 108:7 is 0:int
+	jump 5
+3:                                                      for.post P:2 S:1 idom:5
+	t3 = t1 + 1:int                                                     int
+	; var i int @ 107:21 is t3
+	jump 1
+4:                                                      for.done P:2 S:0 idom:1
+	t4 = phi [1: t0, 7: t5] #s                                          int
+	; var s int @ 118:9 is t4
+	return t4
+5:                                                      for.loop P:2 S:2 idom:2
+	t5 = phi [2: t0, 8: t10] #s                                         int
+	t6 = phi [2: 0:int, 8: t11] #j                                      int
+	; var j int @ 108:15 is t6
+	; var n int @ 108:19 is n
+	t7 = t6 < n                                                        bool
+	; *ast.BinaryExpr @ 108:15 is t7
+	if t7 goto 6 else 3
+6:                                                      for.body P:1 S:2 idom:5
+	; var j int @ 109:7 is t6
+	; var i int @ 109:11 is t1
+	t8 = t6 > t1                                                       bool
+	; *ast.BinaryExpr @ 109:7 is t8
+	if t8 goto 3 else 7
+7:                                                       if.done P:1 S:2 idom:6
+	; var j int @ 112:7 is t6
+	t9 = t6 == 5:int                                                   bool
+	; *ast.BinaryExpr @ 112:7 is t9
+	if t9 goto 4 else 8
+8:                                                       if.done P:1 S:1 idom:7
+	; var j int @ 115:9 is t6
+	t10 = t5 + t6                                                       int
+	; var s int @ 115:4 is t10
+	t11 = t6 + 1:int                                                    int
+	; var j int @ 108:22 is t11
+	jump 5
+
+# Name: p.mutate
+# Package: p
+func mutate(n int) int:
+0:                                                                entry P:0 S:1
+	; var s int @ 122:2 is 0:int
+	; var i int @ 123:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t4] #s                                       int
+	t1 = phi [0: 0:int, 2: t5] #i                                       int
+	; var i int @ 123:14 is t1
+	; var n int @ 123:18 is n
+	t2 = t1 < n                                                        bool
+	; *ast.BinaryExpr @ 123:14 is t2
+	if t2 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t3 = t1 * 2:int                                                     int
+	; var i int @ 124:3 is t3
+	; var i int @ 125:8 is t3
+	t4 = t0 + t3                                                        int
+	; var s int @ 125:3 is t4
+	t5 = t3 + 1:int                                                     int
+	; var i int @ 123:21 is t5
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var s int @ 127:9 is t0
+	return t0
+
+# Name: p.blank
+# Package: p
+func blank(n int) int:
+0:                                                                entry P:0 S:1
+	; var s int @ 131:2 is 0:int
+	; var n int @ 132:17 is n
+	; var i int @ 132:6 is 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t3] #s                                       int
+	t1 = phi [0: 0:int, 2: t4] #i                                       int
+	; var i int @ 132:20 is t1
+	; var n int @ 132:24 is n
+	t2 = t1 < n                                                        bool
+	; *ast.BinaryExpr @ 132:20 is t2
+	if t2 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; var i int @ 133:8 is t1
+	t3 = t0 + t1                                                        int
+	; var s int @ 133:3 is t3
+	t4 = t1 + 1:int                                                     int
+	; var i int @ 132:27 is t4
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var s int @ 135:9 is t0
+	return t0
+
+# Name: p.onlyReturn
+# Package: p
+func onlyReturn(n int) int:
+0:                                                                entry P:0 S:2
+	; var i int @ 139:6 is 0:int
+	; var i int @ 139:14 is 0:int
+	; var n int @ 139:18 is n
+	t0 = 0:int < n                                                     bool
+	; *ast.BinaryExpr @ 139:14 is t0
+	if t0 goto 1 else 2
+1:                                                      for.body P:1 S:0 idom:0
+	; var i int @ 140:10 is 0:int
+	return 0:int
+2:                                                      for.done P:1 S:0 idom:0
+	return -1:int
+
+# Name: p.multiValue
+# Package: p
+func multiValue(f func() (int, int)) int:
+0:                                                                entry P:0 S:1
+	; var s int @ 146:2 is 0:int
+	; var f func() (int, int) @ 147:14 is f
+	t0 = f()                                                     (int, int)
+	; *ast.CallExpr @ 147:14 is t0
+	t1 = extract t0 #0                                                  int
+	; var a int @ 147:6 is t1
+	t2 = extract t0 #1                                                  int
+	; var b int @ 147:9 is t2
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t3 = phi [0: 0:int, 2: t6] #s                                       int
+	t4 = phi [0: t1, 2: t7] #a                                          int
+	; var a int @ 147:19 is t4
+	; var b int @ 147:23 is t2
+	t5 = t4 < t2                                                       bool
+	; *ast.BinaryExpr @ 147:19 is t5
+	if t5 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; var a int @ 148:8 is t4
+	t6 = t3 + t4                                                        int
+	; var s int @ 148:3 is t6
+	t7 = t4 + 1:int                                                     int
+	; var a int @ 147:26 is t7
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var s int @ 150:9 is t3
+	return t3
+
+# Name: p.iface
+# Package: p
+func iface(n int) any:
+0:                                                                entry P:0 S:1
+	; var r any @ 154:6 is nil:any
+	t0 = make any <- int (0:int)                                        any
+	; *ast.CallExpr @ 155:11 is t0
+	; var x any @ 155:6 is t0
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t1 = phi [0: nil:any, 2: t2] #r                                     any
+	t2 = phi [0: t0, 2: nil:any] #x                                     any
+	; var x any @ 155:19 is t2
+	t3 = t2 != nil:any                                                 bool
+	; *ast.BinaryExpr @ 155:19 is t3
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; var x any @ 156:7 is t2
+	; var r any @ 156:3 is t2
+	; var x any @ 155:29 is nil:any
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	; var r any @ 158:9 is t1
+	return t1
+
+# Name: p.escapeReturn$1
+# Package: p
+# Parent: escapeReturn
+# Free variables:
+#   0:	i *int
+func escapeReturn$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	; var i int @ 165:30 is t0
+	return t0
+
+# Name: p.escapeReturn
+# Package: p
+func escapeReturn(n int) func() int:
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	; var i int @ 164:6 is 0:int
+	jump 1
+1:                                                      for.loop P:1 S:2 idom:0
+	t1 = phi [0: t0] #i                                                *int
+	t2 = *t1                                                            int
+	; var i int @ 164:14 is t2
+	; var n int @ 164:18 is n
+	t3 = t2 < n                                                        bool
+	; *ast.BinaryExpr @ 164:14 is t3
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:0 idom:1
+	t4 = make closure escapeReturn$1 [t1]                        func() int
+	; *ast.FuncLit @ 165:10 is t4
+	return t4
+3:                                                      for.done P:1 S:0 idom:1
+	return nil:func() int
+
+# Name: p.escapeBreak
+# Package: p
+func escapeBreak(n int) *int:
+0:                                                                entry P:0 S:1
+	; var p *int @ 171:6 is nil:*int
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	; var i int @ 172:6 is 0:int
+	; var j int @ 172:9 is 1:int
+	jump 1
+1:                                                      for.loop P:1 S:2 idom:0
+	t1 = phi [0: t0] #i                                                *int
+	t2 = *t1                                                            int
+	; var i int @ 172:20 is t2
+	; var n int @ 172:24 is n
+	t3 = t2 < n                                                        bool
+	; *ast.BinaryExpr @ 172:20 is t3
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	; address of var i int @ 173:8 is t1
+	; *ast.UnaryExpr @ 173:7 is t1
+	; var p *int @ 173:3 is t1
+	jump 3
+3:                                                      for.done P:2 S:0 idom:1
+	t4 = phi [1: nil:*int, 2: t1] #p                                   *int
+	; var p *int @ 176:9 is t4
+	return t4
+

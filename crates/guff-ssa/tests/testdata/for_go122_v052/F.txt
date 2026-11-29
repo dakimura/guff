@@ -1,0 +1,489 @@
+# Name: p.init
+# Package: p
+# Synthetic: package initializer
+func init():
+0:                                                                entry P:0 S:2
+	t0 = *init$guard                                                   bool
+	if t0 goto 2 else 1
+1:                                                    init.start P:1 S:1 idom:0
+	*init$guard = true:bool
+	jump 2
+2:                                                     init.done P:2 S:0 idom:0
+	return
+
+# Name: p.use
+# Package: p
+func use(int):
+0:                                                                entry P:0 S:0
+	return
+
+# Name: p.simple
+# Package: p
+func simple(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t3] #s                                       int
+	t1 = phi [0: 0:int, 2: t4] #i                                       int
+	t2 = t1 < n                                                        bool
+	if t2 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t3 = t0 + t1                                                        int
+	t4 = t1 + 1:int                                                     int
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return t0
+
+# Name: p.multi
+# Package: p
+func multi(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t5] #s                                       int
+	t1 = phi [0: 0:int, 2: t6] #i                                       int
+	t2 = phi [0: n, 2: t7] #j                                           int
+	t3 = t1 < t2                                                       bool
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t4 = t1 * t2                                                        int
+	t5 = t0 + t4                                                        int
+	t6 = t1 + 1:int                                                     int
+	t7 = t2 - 1:int                                                     int
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return t0
+
+# Name: p.capture$1
+# Package: p
+# Parent: capture
+# Free variables:
+#   0:	i *int
+func capture$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: p.capture
+# Package: p
+func capture(n int) []func() int:
+0:                                                                entry P:0 S:1
+	t0 = make []func() int n n                                 []func() int
+	t1 = new int (i)                                                   *int
+	*t1 = 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: t1, 2: t9] #i                                         *int
+	t3 = *t2                                                            int
+	t4 = t3 < n                                                        bool
+	if t4 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t5 = *t2                                                            int
+	t6 = make closure capture$1 [t2]                             func() int
+	t7 = &t0[t5]                                                *func() int
+	*t7 = t6
+	t8 = *t2                                                            int
+	t9 = new int (i)                                                   *int
+	*t9 = t8
+	t10 = *t9                                                           int
+	t11 = t10 + 1:int                                                   int
+	*t9 = t11
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return t0
+
+# Name: p.partial$1
+# Package: p
+# Parent: partial
+# Free variables:
+#   0:	i *int
+func partial$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: p.partial
+# Package: p
+func partial(n int) []func() int:
+0:                                                                entry P:0 S:1
+	t0 = make []func() int n n                                 []func() int
+	t1 = new int (i)                                                   *int
+	*t1 = 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: 0:int, 2: t7] #j                                       int
+	t3 = phi [0: t1, 2: t12] #i                                        *int
+	t4 = *t3                                                            int
+	t5 = t4 < n                                                        bool
+	if t5 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t6 = *t3                                                            int
+	t7 = t2 + t6                                                        int
+	t8 = t7 % n                                                         int
+	t9 = make closure partial$1 [t3]                             func() int
+	t10 = &t0[t8]                                               *func() int
+	*t10 = t9
+	t11 = *t3                                                           int
+	t12 = new int (i)                                                  *int
+	*t12 = t11
+	t13 = *t12                                                          int
+	t14 = t13 + 1:int                                                   int
+	*t12 = t14
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return t0
+
+# Name: p.addr
+# Package: p
+func addr(n int) *int:
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t1 = phi [0: nil:*int, 2: t2] #p                                   *int
+	t2 = phi [0: t0, 2: t6] #i                                         *int
+	t3 = *t2                                                            int
+	t4 = t3 < n                                                        bool
+	if t4 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t5 = *t2                                                            int
+	t6 = new int (i)                                                   *int
+	*t6 = t5
+	t7 = *t6                                                            int
+	t8 = t7 + 1:int                                                     int
+	*t6 = t8
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return t1
+
+# Name: p.condCapture$1
+# Package: p
+# Parent: condCapture
+# Free variables:
+#   0:	i *int
+#   1:	n *int
+func condCapture$1() bool:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	t1 = *n                                                             int
+	t2 = t0 < t1                                                       bool
+	return t2
+
+# Name: p.condCapture
+# Package: p
+func condCapture(n int) int:
+0:                                                                entry P:0 S:1
+	t0 = new int (n)                                                   *int
+	*t0 = n
+	t1 = new int (i)                                                   *int
+	*t1 = 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: t1, 2: t8] #i                                         *int
+	t3 = make closure condCapture$1 [t2, t0]                    func() bool
+	t4 = t3()                                                          bool
+	if t4 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t5 = *t2                                                            int
+	t6 = use(t5)                                                         ()
+	t7 = *t2                                                            int
+	t8 = new int (i)                                                   *int
+	*t8 = t7
+	t9 = *t8                                                            int
+	t10 = t9 + 1:int                                                    int
+	*t8 = t10
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return 0:int
+
+# Name: p.postCapture$1
+# Package: p
+# Parent: postCapture
+# Free variables:
+#   0:	i *int
+func postCapture$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: p.postCapture
+# Package: p
+# Locals:
+#   0:	t0 int
+func postCapture(n int):
+0:                                                                entry P:0 S:1
+	t0 = local int (i)                                                 *int
+	*t0 = 0:int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t1 = phi [0: t0, 2: t7] #i                                         *int
+	t2 = *t1                                                            int
+	t3 = t2 < n                                                        bool
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t4 = *t1                                                            int
+	t5 = use(t4)                                                         ()
+	t6 = *t1                                                            int
+	t7 = new int (i)                                                   *int
+	*t7 = t6
+	t8 = *t7                                                            int
+	t9 = t8 + 1:int                                                     int
+	t10 = make closure postCapture$1 [t7]                        func() int
+	t11 = t10()                                                         int
+	*t7 = t9
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return
+
+# Name: p.noCond
+# Package: p
+func noCond(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t2] #i                                       int
+	t1 = t0 > n                                                        bool
+	if t1 goto 2 else 3
+2:                                                       if.then P:1 S:0 idom:1
+	return t0
+3:                                                       if.done P:1 S:1 idom:1
+	t2 = t0 + 1:int                                                     int
+	jump 1
+
+# Name: p.noPost
+# Package: p
+func noPost(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t2] #i                                       int
+	t1 = t0 < n                                                        bool
+	if t1 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t2 = t0 + 2:int                                                     int
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return n
+
+# Name: p.assignInit
+# Package: p
+func assignInit(n int) int:
+0:                                                                entry P:0 S:1
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t0 = use(t2)                                                         ()
+	t1 = t2 + 1:int                                                     int
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return t2
+3:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: 0:int, 1: t1] #i                                       int
+	t3 = t2 < n                                                        bool
+	if t3 goto 1 else 2
+
+# Name: p.noInit
+# Package: p
+func noInit(n int) int:
+0:                                                                entry P:0 S:1
+	jump 3
+1:                                                      for.body P:1 S:1 idom:3
+	t0 = use(t2)                                                         ()
+	t1 = t2 + 1:int                                                     int
+	jump 3
+2:                                                      for.done P:1 S:0 idom:3
+	return t2
+3:                                                      for.loop P:2 S:2 idom:0
+	t2 = phi [0: 0:int, 1: t1] #i                                       int
+	t3 = t2 < n                                                        bool
+	if t3 goto 1 else 2
+
+# Name: p.cont
+# Package: p
+func cont(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t5] #s                                       int
+	t1 = phi [0: 0:int, 3: t6] #i                                       int
+	t2 = t1 < n                                                        bool
+	if t2 goto 2 else 4
+2:                                                      for.body P:1 S:2 idom:1
+	t3 = t1 % 2:int                                                     int
+	t4 = t3 == 0:int                                                   bool
+	if t4 goto 3 else 5
+3:                                                      for.post P:2 S:1 idom:2
+	t5 = phi [2: t0, 6: t8] #s                                          int
+	t6 = t1 + 1:int                                                     int
+	jump 1
+4:                                                      for.done P:2 S:0 idom:1
+	return t0
+5:                                                       if.done P:1 S:2 idom:2
+	t7 = t1 > 10:int                                                   bool
+	if t7 goto 4 else 6
+6:                                                       if.done P:1 S:1 idom:5
+	t8 = t0 + t1                                                        int
+	jump 3
+
+# Name: p.labeled
+# Package: p
+func labeled(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 3: t5] #s                                       int
+	t1 = phi [0: 0:int, 3: t3] #i                                       int
+	t2 = t1 < n                                                        bool
+	if t2 goto 2 else 4
+2:                                                      for.body P:1 S:1 idom:1
+	jump 5
+3:                                                      for.post P:2 S:1 idom:5
+	t3 = t1 + 1:int                                                     int
+	jump 1
+4:                                                      for.done P:2 S:0 idom:1
+	t4 = phi [1: t0, 7: t5] #s                                          int
+	return t4
+5:                                                      for.loop P:2 S:2 idom:2
+	t5 = phi [2: t0, 8: t10] #s                                         int
+	t6 = phi [2: 0:int, 8: t11] #j                                      int
+	t7 = t6 < n                                                        bool
+	if t7 goto 6 else 3
+6:                                                      for.body P:1 S:2 idom:5
+	t8 = t6 > t1                                                       bool
+	if t8 goto 3 else 7
+7:                                                       if.done P:1 S:2 idom:6
+	t9 = t6 == 5:int                                                   bool
+	if t9 goto 4 else 8
+8:                                                       if.done P:1 S:1 idom:7
+	t10 = t5 + t6                                                       int
+	t11 = t6 + 1:int                                                    int
+	jump 5
+
+# Name: p.mutate
+# Package: p
+func mutate(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t4] #s                                       int
+	t1 = phi [0: 0:int, 2: t5] #i                                       int
+	t2 = t1 < n                                                        bool
+	if t2 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t3 = t1 * 2:int                                                     int
+	t4 = t0 + t3                                                        int
+	t5 = t3 + 1:int                                                     int
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return t0
+
+# Name: p.blank
+# Package: p
+func blank(n int) int:
+0:                                                                entry P:0 S:1
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t0 = phi [0: 0:int, 2: t3] #s                                       int
+	t1 = phi [0: 0:int, 2: t4] #i                                       int
+	t2 = t1 < n                                                        bool
+	if t2 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t3 = t0 + t1                                                        int
+	t4 = t1 + 1:int                                                     int
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return t0
+
+# Name: p.onlyReturn
+# Package: p
+func onlyReturn(n int) int:
+0:                                                                entry P:0 S:2
+	t0 = 0:int < n                                                     bool
+	if t0 goto 1 else 2
+1:                                                      for.body P:1 S:0 idom:0
+	return 0:int
+2:                                                      for.done P:1 S:0 idom:0
+	return -1:int
+
+# Name: p.multiValue
+# Package: p
+func multiValue(f func() (int, int)) int:
+0:                                                                entry P:0 S:1
+	t0 = f()                                                     (int, int)
+	t1 = extract t0 #0                                                  int
+	t2 = extract t0 #1                                                  int
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t3 = phi [0: 0:int, 2: t6] #s                                       int
+	t4 = phi [0: t1, 2: t7] #a                                          int
+	t5 = t4 < t2                                                       bool
+	if t5 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	t6 = t3 + t4                                                        int
+	t7 = t4 + 1:int                                                     int
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return t3
+
+# Name: p.iface
+# Package: p
+func iface(n int) any:
+0:                                                                entry P:0 S:1
+	t0 = make any <- int (0:int)                                        any
+	jump 1
+1:                                                      for.loop P:2 S:2 idom:0
+	t1 = phi [0: nil:any, 2: t2] #r                                     any
+	t2 = phi [0: t0, 2: nil:any] #x                                     any
+	t3 = t2 != nil:any                                                 bool
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	jump 1
+3:                                                      for.done P:1 S:0 idom:1
+	return t1
+
+# Name: p.escapeReturn$1
+# Package: p
+# Parent: escapeReturn
+# Free variables:
+#   0:	i *int
+func escapeReturn$1() int:
+0:                                                                entry P:0 S:0
+	t0 = *i                                                             int
+	return t0
+
+# Name: p.escapeReturn
+# Package: p
+func escapeReturn(n int) func() int:
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 1
+1:                                                      for.loop P:1 S:2 idom:0
+	t1 = phi [0: t0] #i                                                *int
+	t2 = *t1                                                            int
+	t3 = t2 < n                                                        bool
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:0 idom:1
+	t4 = make closure escapeReturn$1 [t1]                        func() int
+	return t4
+3:                                                      for.done P:1 S:0 idom:1
+	return nil:func() int
+
+# Name: p.escapeBreak
+# Package: p
+func escapeBreak(n int) *int:
+0:                                                                entry P:0 S:1
+	t0 = new int (i)                                                   *int
+	*t0 = 0:int
+	jump 1
+1:                                                      for.loop P:1 S:2 idom:0
+	t1 = phi [0: t0] #i                                                *int
+	t2 = *t1                                                            int
+	t3 = t2 < n                                                        bool
+	if t3 goto 2 else 3
+2:                                                      for.body P:1 S:1 idom:1
+	jump 3
+3:                                                      for.done P:2 S:0 idom:1
+	t4 = phi [1: nil:*int, 2: t1] #p                                   *int
+	return t4
+
