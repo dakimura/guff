@@ -355,8 +355,8 @@ fn subst_interface(
     typ: TypeId,
 ) -> TypeId {
     // Snapshot.
-    let (methods, embeddeds) = match arena.get(typ) {
-        TypeData::Interface(i) => (i.methods.clone(), i.embeddeds.clone()),
+    let (methods, embeddeds, implicit) = match arena.get(typ) {
+        TypeData::Interface(i) => (i.methods.clone(), i.embeddeds.clone(), i.is_implicit()),
         _ => unreachable!(),
     };
     let mut methods_changed = false;
@@ -380,7 +380,13 @@ fn subst_interface(
     if !methods_changed && !embeds_changed {
         return typ;
     }
-    crate::interface::new_interface_type(arena, new_methods, new_embeds)
+    let iface = crate::interface::new_interface_type(arena, new_methods, new_embeds);
+    // `iface.implicit = t.implicit`: a substituted `~T | U` constraint
+    // still prints as the bare union.
+    if implicit {
+        crate::interface::interface_mark_implicit(arena, iface);
+    }
+    iface
     // Still skipping `replaceRecvType`: the substituted methods keep receivers
     // pointing at the *original* interface, so a method of an instantiated
     // generic interface names its origin. Doing it right means cloning the Func

@@ -38690,3 +38690,26 @@ go/types が大小文字を無視して名前を引く 3 箇所（`Object.sameId
 同じ PR で隣の文言を 2 つ直した。`invalid field name in struct literal` → 上流どおり `invalid field name %s in struct literal`（`%s` は `kv.Key` の式。literals.go:179）。修飾付き識別子の `undefined: %s` は上流が `ast.Expr(e)` を描くので、import alias（`r "q"`）では `r.x` になる（guff はパッケージ名で `q.x` と出していた）。
 
 **測定**: field（同一／他パッケージ、公開／非公開）・method（named、他パッケージの非公開）・型式の method・パッケージ修飾子（alias 含む）・struct literal キーの fold 一致と不一致（`İx`/`ix`）、キーの形 8 種（`(x)`・`a.b`・`a[0]`・`1`・`f()`・`*p`・`"Éte"`・`[]int{1}[0]`）を go1.27.1 の go/types で測った 30 行と完全一致（`crates/guff-types/tests/unicode_fold_lookup.rs`）。型エラーは typecheck finding に出ないので golden は無い。
+
+### 2026-11-29 — guff-types：index／slice の診断で operand を `operandString` で描画する
+
+go/types の index.go は `%s` に operand `x` を渡し、`operandString` で描画する（例: `cannot index x (variable of type int)`、`x (variable of type T constrained by ~int | ~string)`）。guff の `Checker::operand_str` は識別子なら名前だけ、それ以外は型だけを出していた。`Checker::operand_string_of`（`format.rs`）に go/types 版の `operandString` を移植し、checker の修飾子を使うようにした。対象は index.rs の 10 箇所と、`invalidConversion`（`truncated to`・`overflows`・`cannot convert`）。nil は guff では `NilValue` mode なので、untyped のときは `nil`、型が付いていれば value として描く。operand の移植に合わせて、次の 4 つの既存差も直した。
+- `isValidIndex` の 3 文言に `invalid argument: ` 接頭辞が無かった。
+- slice の型集合エラーの文言が旧版のままだった。`no specific type in T`、`int and string have different underlying types` が正しい。
+- `bound()` が `~T`・`A|B` の制約 interface に implicit の印を付けていなかった（decl.go:655）。印が無いと `interface{~int | ~string}` と表示される。subst も `iface.implicit = t.implicit` を引き継ぐようにした。
+- 定数値は Go の `constant.Value.String()` で描く必要がある（`%.6g`。`3/2` ではなく `1.5`、`1e+30`）。`guff_constant::Value::go_string` を足した。
+
+**測定**: 次の形を 1 ファイルに書き、go1.27.1 の go/types の出力 54 行と完全一致させた（`tests/index_operand_string.rs`）。
+- 変数の型: basic・named・struct・func・alias・pointer・chan・interface・generic instance
+- 呼び出し結果、untyped 定数（int・float・bool）、nil、括弧式、二項式、composite literal、func literal、func 値
+- 非 addressable な配列の slice
+- 定数添字: 負数、非整数、overflow、72 文字超の文字列、浮動小数
+- 型パラメータ: core type 無し、underlying 不一致（`~[]int | ~string` を含む）、空の型集合
+
+`go_string` は浮動小数リテラル 22 個とその符号反転、`1/3`、複素数を `constant.MakeFromLiteral(...).String()` と突き合わせた（`guff-constant/tests/go_string.rs`）。
+
+**残り**:
+- `operand_str` の残り約 50 箇所。stmt・builtins・expr・typexpr ほか。箇所ごとに上流が `x` と `x.expr` のどちらを渡しているかを読む。
+- map 添字の代入エラー。上流は `cannot use 1 (untyped int constant) as string value in map index`、guff は `cannot convert 1 (untyped int constant) to type string`。
+- float64 範囲外の定数の `String()`（`%.6ge%+d`）は DEFERRED。Float と分数の両方が対象で、`1e-400` は上流では `1e-400 (untyped float constant)`、guff では正確な分数が出る。
+- `convertUntyped` が named の target を underlying に直していない（既存差）。上流は `1000 (untyped int constant) overflows int8`、guff は `overflows MyInt` を出す。

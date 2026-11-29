@@ -926,7 +926,13 @@ impl Checker {
                 incomplete: false,
                 id: 0, // synthetic node — not recorded in Info.Types
             };
-            return self.interface_type(&iface);
+            let t = self.interface_type(&iface);
+            // Mark t as an implicit interface if all went well, so it
+            // prints as the bare `~T` / `A | B` it was written as.
+            if matches!(self.types.get(t), TypeData::Interface(_)) {
+                crate::interface::interface_mark_implicit(&mut self.types, t);
+            }
+            return t;
         }
         self.typ(x)
     }

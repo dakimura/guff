@@ -2072,17 +2072,17 @@ fn an_indexed_argument_reports_its_errors_once() {
     let cases: &[(&str, &[&str])] = &[
         (
             "func f(x int) {}\nfunc g() { var s struct{}; f(s[0]) }",
-            &["cannot index s"],
+            &["cannot index s (variable of type struct{})"],
         ),
         (
             "func f(x int) {}\nfunc g(m map[string]int) { f(m[1]) }",
-            &["cannot convert untyped int to type string"],
+            &["cannot convert 1 (untyped int constant) to type string"],
         ),
         (
             "func f(a, b int) {}\nfunc g(m map[string]int) { f(m[1], m[2]) }",
             &[
-                "cannot convert untyped int to type string",
-                "cannot convert untyped int to type string",
+                "cannot convert 1 (untyped int constant) to type string",
+                "cannot convert 2 (untyped int constant) to type string",
             ],
         ),
     ];
@@ -2145,21 +2145,22 @@ fn nil_comparison_against_a_type_parameter_matches_the_toolchain() {
         // One non-nilable term is enough. Upstream words it "invalid
         // operation: v == nil (mismatched types T and untyped nil)" — it fails
         // the assignability step before the comparison one; guff reports the
-        // same verdict from the conversion path, in its own words.
+        // same verdict from the conversion path, in its own words (the
+        // operand itself renders as upstream's `operandString` does: `nil`).
         (
             "type Mixed interface{ ~[]int | ~int }\n\
              func f[T Mixed](v T) bool { return v == nil }",
-            Some("cannot convert untyped nil to type T"),
+            Some("cannot convert nil to type T"),
         ),
         // `any` and `comparable` have no terms at all, which is `underIs`
         // calling its callback once with a nil underlying: not nilable.
         (
             "func f[T any](v T) bool { return v == nil }",
-            Some("cannot convert untyped nil to type T"),
+            Some("cannot convert nil to type T"),
         ),
         (
             "func f[T comparable](v T) bool { return v == nil }",
-            Some("cannot convert untyped nil to type T"),
+            Some("cannot convert nil to type T"),
         ),
     ];
 

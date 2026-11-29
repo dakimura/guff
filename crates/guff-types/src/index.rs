@@ -171,7 +171,7 @@ impl Checker {
         let elem = match (ok, elem) {
             (true, Some(el)) => el,
             _ => {
-                let xs = self.operand_str(x);
+                let xs = self.operand_string_of(x);
                 self.error(
                     e.x.pos().0 as u32,
                     Code::NonSliceableOperand,
@@ -217,23 +217,26 @@ impl Checker {
             let byte_t = self.basic(BasicKind::Uint8);
             new_slice(&mut self.types, byte_t)
         };
-        let mut pairs: Vec<Option<TypeId>> = Vec::new();
-        crate::under::all(&mut self.types, &self.objects, &self.packages, t, |_, u| {
-            pairs.push(u);
+        let mut pairs: Vec<(Option<TypeId>, Option<TypeId>)> = Vec::new();
+        crate::under::all(&mut self.types, &self.objects, &self.packages, t, |t, u| {
+            pairs.push((t, u));
             true
         });
 
+        // `ct` is the type whose underlying type became `cu`; both are named
+        // in the "different underlying types" error.
+        let mut ct: Option<TypeId> = None;
         let mut cu: Option<TypeId> = None;
         let mut has_string = false;
-        for u in pairs {
+        for (tt, u) in pairs {
             let mut u = match u {
                 Some(u) => u,
                 None => {
-                    let xs = self.operand_str(x);
+                    let xs = self.operand_string_of(x);
                     self.error(
                         e.x.pos().0 as u32,
                         Code::NonSliceableOperand,
-                        format!("cannot slice {}: no specific type in its type set", xs),
+                        format!("cannot slice {}: no specific type in {}", xs, self.type_str(t)),
                     );
                     return None;
                 }
@@ -243,7 +246,10 @@ impl Checker {
                 has_string = true;
             }
             match cu {
-                None => cu = Some(u),
+                None => {
+                    ct = tt;
+                    cu = Some(u);
+                }
                 Some(prev) => {
                     if !crate::predicates::identical(
                         &mut self.types,
@@ -252,11 +258,13 @@ impl Checker {
                         prev,
                         u,
                     ) {
-                        let xs = self.operand_str(x);
+                        let xs = self.operand_string_of(x);
+                        let cts = ct.map(|c| self.type_str(c)).unwrap_or_default();
+                        let ts = tt.map(|c| self.type_str(c)).unwrap_or_default();
                         self.error(
                             e.x.pos().0 as u32,
                             Code::NonSliceableOperand,
-                            format!("cannot slice {}: types in its type set have different underlying types", xs),
+                            format!("cannot slice {}: {} and {} have different underlying types", xs, cts, ts),
                         );
                         return None;
                     }
@@ -265,11 +273,11 @@ impl Checker {
         }
 
         if cu.is_none() {
-            let xs = self.operand_str(x);
+            let xs = self.operand_string_of(x);
             self.error(
                 e.x.pos().0 as u32,
                 Code::NonSliceableOperand,
-                format!("cannot slice {}: no specific type in its type set", xs),
+                format!("cannot slice {}: no specific type in {}", xs, self.type_str(t)),
             );
             return None;
         }
@@ -384,7 +392,7 @@ impl Checker {
             }
             Indexable::None => {
                 if is_valid(&self.types, under) {
-                    let xs = self.operand_str(x);
+                    let xs = self.operand_string_of(x);
                     self.error(
                         e.x.pos().0 as u32,
                         Code::NonSliceableOperand,
@@ -467,7 +475,7 @@ impl Checker {
             TypeData::Array(_) => {
                 length = array_len(&self.types, cu);
                 if x.mode != OperandMode::Variable {
-                    let xs = self.operand_str(x);
+                    let xs = self.operand_string_of(x);
                     self.error(
                         e.x.pos().0 as u32,
                         Code::NonSliceableOperand,
@@ -498,7 +506,7 @@ impl Checker {
         }
 
         if !valid {
-            let xs = self.operand_str(x);
+            let xs = self.operand_string_of(x);
             self.error(
                 e.x.pos().0 as u32,
                 Code::NonSliceableOperand,
@@ -607,11 +615,11 @@ impl Checker {
         let xt = x.typ.unwrap_or_else(|| self.invalid_type());
         // spec: "the index x must be of integer type or an untyped constant"
         if !crate::predicates::all_integer(&mut self.types, &self.objects, &self.packages, xt) {
-            let xs = self.operand_str(x);
+            let xs = self.operand_string_of(x);
             self.error(
                 x.pos() as u32,
                 code,
-                format!("{} {} must be integer", what, xs),
+                format!("invalid argument: {} {} must be integer", what, xs),
             );
             return false;
         }
@@ -619,21 +627,21 @@ impl Checker {
             if let Some(v) = x.val.clone() {
                 // spec: "a constant index must be non-negative ..."
                 if !allow_negative && sign(&v) < 0 {
-                    let xs = self.operand_str(x);
+                    let xs = self.operand_string_of(x);
                     self.error(
                         x.pos() as u32,
                         code,
-                        format!("{} {} must not be negative", what, xs),
+                        format!("invalid argument: {} {} must not be negative", what, xs),
                     );
                     return false;
                 }
                 // spec: "... and representable by a value of type int"
                 if !is_representable_int(&v) {
-                    let xs = self.operand_str(x);
+                    let xs = self.operand_string_of(x);
                     self.error(
                         x.pos() as u32,
                         code,
-                        format!("{} {} overflows int", what, xs),
+                        format!("invalid argument: {} {} overflows int", what, xs),
                     );
                     return false;
                 }

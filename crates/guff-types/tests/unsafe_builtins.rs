@@ -255,7 +255,7 @@ fn add_non_integer_length_is_error() {
         check
             .errors
             .iter()
-            .any(|e| e.msg.contains("convert untyped string") || e.msg.contains("must be integer")),
+            .any(|e| e.msg.contains("(untyped string constant) to type int") || e.msg.contains("must be integer")),
         "expected non-integer length error, got: {:?}",
         check.errors
     );

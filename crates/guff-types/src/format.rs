@@ -35,7 +35,13 @@
 
 use crate::arena::{PackageArena, PackageId};
 use crate::check::Checker;
-use crate::operand::{operand_string, Operand};
+use crate::alias::unalias_readonly;
+use crate::arena::TypeData;
+use crate::basic::{BasicKind, IS_UNTYPED};
+use crate::exprstring::expr_string;
+use crate::object::builtin::PREDECLARED_FUNCS;
+use crate::operand::{composite_kind, operand_string, Operand, OperandMode};
+use crate::predicates::{has_empty_typeset, is_generic, is_valid};
 use crate::typestring::{type_string, Qualifier};
 
 /// The lowest subscript digit, `'₀'` (U+2080). `stripAnnotations` strips the
@@ -143,5 +149,136 @@ impl Checker {
         }
         out.push(']');
         out
+    }
+
+    /// Render operand `x` for an error message the way go/types'
+    /// `operandString` does with the checker's qualifier:
+    /// `expr (<untyped kind> <mode> <val> of <desc>type T)`, e.g.
+    /// `x (variable of int type MyInt)`, `1 (untyped int constant)`,
+    /// `x (variable of type T constrained by any)`.
+    ///
+    /// This is the `%s`-of-an-operand case of `sprintf`; prefer it over
+    /// [`Checker::operand_str`] wherever upstream passes the operand `x`
+    /// (not `x.expr`) to `errorf`.
+    ///
+    /// guff marks the predeclared `nil` with [`OperandMode::NilValue`]
+    /// (types2's representation); go/types uses `value` mode, so a `nil`
+    /// operand renders as go/types renders it: `nil` while untyped, else as a
+    /// value of its type.
+    ///
+    /// Equivalent to `operandString` (go/types branch).
+    pub(crate) fn operand_string_of(&self, x: &Operand<'_>) -> String {
+        let mut mode = x.mode;
+        if mode == OperandMode::NilValue {
+            if x.typ.is_none_or(|t| {
+                matches!(self.types.get(t), TypeData::Basic(b) if b.kind() == BasicKind::UntypedNil)
+            }) {
+                return "nil".to_string();
+            }
+            mode = OperandMode::Value;
+        }
+
+        let expr = match x.expr {
+            Some(e) => expr_string(e),
+            None => match mode {
+                OperandMode::Builtin => x
+                    .id
+                    .map(|id| PREDECLARED_FUNCS[id as usize].name.to_string())
+                    .unwrap_or_default(),
+                OperandMode::TypeExpr => x.typ.map(|t| self.type_str(t)).unwrap_or_default(),
+                OperandMode::Constant => x.val.as_ref().map(|v| v.go_string()).unwrap_or_default(),
+                _ => String::new(),
+            },
+        };
+
+        let mut buf = String::new();
+        // <expr> (
+        if !expr.is_empty() {
+            buf.push_str(&expr);
+            buf.push_str(" (");
+        }
+
+        // <untyped kind>
+        let mut has_type = false;
+        match mode {
+            OperandMode::Invalid
+            | OperandMode::NoValue
+            | OperandMode::Builtin
+            | OperandMode::TypeExpr => {}
+            _ => {
+                if let Some(t) = x.typ {
+                    match self.types.get(t) {
+                        TypeData::Basic(b) if (b.info().0 & IS_UNTYPED.0) != 0 => {
+                            buf.push_str(b.name());
+                            buf.push(' ');
+                        }
+                        _ => has_type = true,
+                    }
+                }
+            }
+        }
+
+        // <mode>
+        buf.push_str(mode.as_str());
+
+        // <val>
+        if mode == OperandMode::Constant {
+            if let Some(v) = &x.val {
+                let s = v.go_string();
+                if s != expr {
+                    buf.push(' ');
+                    buf.push_str(&s);
+                }
+            }
+        }
+
+        // <typ>
+        if has_type {
+            let t = x.typ.expect("has_type implies a type");
+            if is_valid(&self.types, t) {
+                let mut desc = String::new();
+                if is_generic(&self.types, t) {
+                    desc.push_str("generic ");
+                }
+                // Describe the structure of an *Alias or *Named type (the
+                // basic type's name for a renamed basic type); for a type
+                // parameter, describe the constraint instead.
+                let tpar = match self.types.get(unalias_readonly(&self.types, t)) {
+                    TypeData::TypeParam(tp) => Some(tp.constraint()),
+                    _ => None,
+                };
+                if tpar.is_none() && matches!(self.types.get(t), TypeData::Alias(_) | TypeData::Named(_)) {
+                    let mut what = composite_kind(&self.types, t);
+                    if what.is_empty() {
+                        if let TypeData::Basic(b) = self.types.get(t.underlying(&self.types)) {
+                            what = b.name();
+                        }
+                    }
+                    desc.push_str(what);
+                    desc.push(' ');
+                }
+                buf.push_str(" of ");
+                buf.push_str(&desc);
+                buf.push_str("type ");
+                buf.push_str(&self.type_str(t));
+                if let Some(bound) = tpar {
+                    buf.push_str(" constrained by ");
+                    if let Some(b) = bound {
+                        buf.push_str(&self.type_str(b));
+                    }
+                    if has_empty_typeset(&self.types, t) {
+                        buf.push_str(" with empty type set");
+                    }
+                }
+            } else {
+                buf.push_str(" with invalid type");
+            }
+        }
+
+        // )
+        if !expr.is_empty() {
+            buf.push(')');
+        }
+        buf
     }
 }
