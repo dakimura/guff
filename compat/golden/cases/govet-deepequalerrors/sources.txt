@@ -1,0 +1,9 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+a/a.go                crates/guff-govet/tests/testdata/deepequalerrors/a.go
+a/extra.go            crates/guff-govet/tests/testdata/deepequalerrors/extra.go
+wrap/wrap.go          crates/guff-govet/tests/testdata/deepequalerrors/wrap/wrap.go
+noimport/noimport.go  crates/guff-govet/tests/testdata/deepequalerrors/noimport/noimport.go
+aliasimp/aliasimp.go  crates/guff-govet/tests/testdata/deepequalerrors/aliasimp/aliasimp.go
+testonly/t.go         crates/guff-govet/tests/testdata/deepequalerrors/testonly/t.go
+testonly/t_test.go    crates/guff-govet/tests/testdata/deepequalerrors/testonly/t_test.go

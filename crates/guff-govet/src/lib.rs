@@ -8,6 +8,7 @@ mod buildtag;
 mod cgocall;
 mod composites;
 mod copylocks;
+mod deepequalerrors;
 mod defers;
 mod directive;
 mod errorsas;
@@ -54,6 +55,7 @@ pub use buildtag::analyzer as buildtag_analyzer;
 pub use cgocall::analyzer as cgocall_analyzer;
 pub use composites::analyzer as composites_analyzer;
 pub use copylocks::analyzer as copylocks_analyzer;
+pub use deepequalerrors::analyzer as deepequalerrors_analyzer;
 pub use defers::analyzer as defers_analyzer;
 pub use directive::analyzer as directive_analyzer;
 pub use errorsas::analyzer as errorsas_analyzer;
@@ -100,6 +102,7 @@ pub fn analyzers() -> Vec<&'static Analyzer> {
         cgocall::analyzer(),
         composites::analyzer(),
         copylocks::analyzer(),
+        deepequalerrors::analyzer(),
         defers::analyzer(),
         directive::analyzer(),
         errorsas::analyzer(),

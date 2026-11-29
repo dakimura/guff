@@ -1,0 +1,28 @@
+# Golden case: govet deepequalerrors, outside golangci-lint's default set (it
+# only runs under `enable-all` or an explicit `enable`, so no other case
+# exercises it). a/a.go is upstream's testdata; a/extra.go adds one shape per
+# branch of containsError (alias, cycle, generic instance, chan/func not
+# walked, a structurally identical interface literal that is not errorType).
+# The direct-import gate cannot change the finding set (a static call to
+# reflect.DeepEqual needs the import), so noimport/ only checks that calls
+# through wrap/'s func and var stay silent; aliasimp/ imports reflect under
+# another name; testonly/ imports reflect from its _test.go alone.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - deepequalerrors
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
