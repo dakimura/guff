@@ -1,0 +1,34 @@
+# Golden case: govet shadow, outside golangci-lint's default set (it only runs
+# under `enable-all` or an explicit `enable`). a.go is upstream's testdata
+# (x/tools v0.52.0); extra.go has one shape per branch: plain `=`, package
+# variables (used later, declared later, used before declaration), params,
+# receivers, generic params, universe names, typed/untyped constants, a func
+# decl vs a func literal, an import name, structurally identical composite
+# types (slice, map of struct, interface, func), the pairwise idiomatic forms
+# (`a, b := a, b`, `x := x.(T)`, a non-ident assertion, length mismatch), var
+# specs (the first idiomatic spec ends the whole GenDecl), for-init / select /
+# range, a func literal, and type-switch case variables. zmulti.go checks that
+# the span is lexical across files (file order), and a_test.go that the test
+# variant is checked (tv: only a_test.go mentions it after the shadowing).
+# p/ + dot/ shadow a dot-imported variable outside its span (no report).
+# govet-shadow-strict runs the same sources with
+# `settings.shadow.strict: true`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - shadow
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

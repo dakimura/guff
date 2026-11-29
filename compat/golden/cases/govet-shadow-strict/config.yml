@@ -1,0 +1,28 @@
+# Golden case: govet shadow with `-strict` (`settings.shadow.strict: true`):
+# every shadowing of an earlier declaration is reported, whether or not the
+# shadowed variable is mentioned after it. Same sources as govet-shadow except
+# p/ and dot/: a variable shadowing a dot-imported one is reported by both, but
+# guff's source seed gives the imported object position 0, so the message
+# says "at line 0" instead of the line in p.go (DEFERRED in shadow.rs).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - shadow
+      settings:
+        shadow:
+          strict: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
