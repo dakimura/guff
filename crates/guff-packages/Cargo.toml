@@ -12,6 +12,7 @@ name = "guff_packages"
 path = "src/lib.rs"
 
 [dependencies]
+memchr = "2"
 guff-ast = { path = "../guff-ast" }
 guff-build = { path = "../guff-build" }
 guff-exportdata = { path = "../guff-exportdata" }

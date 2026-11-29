@@ -676,6 +676,7 @@ dependencies = [
  "guff-exportdata",
  "guff-golist",
  "guff-types",
+ "memchr",
  "rayon",
  "rustc-hash",
  "serde",

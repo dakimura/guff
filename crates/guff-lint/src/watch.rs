@@ -174,6 +174,8 @@ fn run_one_pass(
 }
 
 fn reclaim_and_invalidate(prepared: &mut PreparedLint, paths: &[PathBuf]) -> Result<(), RunError> {
+    // Seed-recorded "cannot contain" hints describe the old bytes.
+    guff_packages::source_hints::forget(paths);
     let Some(arc) = prepared.cache.take() else {
         return Ok(());
     };
