@@ -255,8 +255,31 @@ pub struct Printer<'a> {
 
     pub(crate) node_sizes: HashMap<SizeKey, i32>,
 
+    /// Set on the sub-printers [`node_size`](Self::node_size) /
+    /// [`node_size_stmt`](Self::node_size_stmt) create. Once such a printer
+    /// writes a newline (or formfeed) its caller's answer is fixed — `nodeSize`
+    /// returns `maxSize+1` for any node whose text has a line break — so the
+    /// rest of the node is not printed: [`stopped`](Self::stopped) turns
+    /// `print`, `expr1`, `stmt` and nested size probes into no-ops.
+    ///
+    /// Go prints the whole node into a `sizeCounter` and discards it. Skipping
+    /// the tail only skips nested `nodeSize` calls whose results are pure
+    /// functions of the nested node (every call site passes a fixed `maxSize`
+    /// per node kind), so a later lookup computes the same value the skipped
+    /// call would have memoized.
+    pub(crate) stop_at_newline: bool,
+    pub(crate) stopped: bool,
+
     cached_pos: Pos,
     cached_line: i64,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test-only: make size probes print the whole node, as Go does.
+    pub(crate) static FULL_SIZE_PROBES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Test-only: how many size probes took the newline shortcut.
+    pub(crate) static STOPPED_SIZE_PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl<'a> Printer<'a> {
@@ -295,6 +318,8 @@ impl<'a> Printer<'a> {
                 ..Default::default()
             },
             node_sizes,
+            stop_at_newline: false,
+            stopped: false,
             cached_pos: Pos(-1),
             cached_line: 0,
         }
@@ -431,7 +456,26 @@ impl<'a> Printer<'a> {
         INFINITY as i64
     }
 
+    /// Whether size probes stop at their first newline. Always true outside
+    /// tests; `size_probe_tests` turns it off to compare against Go's
+    /// print-the-whole-node behavior.
+    fn stop_size_probes() -> bool {
+        #[cfg(test)]
+        {
+            !FULL_SIZE_PROBES.with(std::cell::Cell::get)
+        }
+        #[cfg(not(test))]
+        {
+            true
+        }
+    }
+
     pub(crate) fn node_size(&mut self, n: &Expr, max_size: usize) -> usize {
+        if self.stopped {
+            // This printer's output is already known to be discarded; do not
+            // memoize a size computed (or not) for that reason.
+            return max_size + 1;
+        }
         let key = SizeKey {
             tag: size_tag::EXPR,
             pos: n.pos().0,
@@ -455,7 +499,7 @@ impl<'a> Printer<'a> {
             size: 0,
             has_newline: false,
         };
-        if let Ok(sizes) = cfg.fprint_with_sizes(&mut counter, self.fset, PrintNode::Expr(n), sizes)
+        if let Ok(sizes) = cfg.fprint_with_sizes(&mut counter, self.fset, PrintNode::Expr(n), sizes, Self::stop_size_probes())
         {
             self.node_sizes = sizes;
         }
@@ -468,6 +512,9 @@ impl<'a> Printer<'a> {
     }
 
     pub(crate) fn node_size_stmt(&mut self, n: &Stmt, max_size: usize) -> usize {
+        if self.stopped {
+            return max_size + 1;
+        }
         let key = SizeKey {
             tag: size_tag::STMT,
             pos: n.pos().0,
@@ -487,7 +534,7 @@ impl<'a> Printer<'a> {
             size: 0,
             has_newline: false,
         };
-        if let Ok(sizes) = cfg.fprint_with_sizes(&mut counter, self.fset, PrintNode::Stmt(n), sizes)
+        if let Ok(sizes) = cfg.fprint_with_sizes(&mut counter, self.fset, PrintNode::Stmt(n), sizes, Self::stop_size_probes())
         {
             self.node_sizes = sizes;
         }
@@ -558,6 +605,7 @@ impl<'a> Printer<'a> {
             self.output.extend_from_slice(line.as_bytes());
             self.output.push(b'\n');
             self.output.push(tabwriter::ESCAPE);
+            self.stopped |= self.stop_at_newline;
             self.out.filename = pos.filename.clone();
             self.out.line = pos.line;
         }
@@ -592,6 +640,7 @@ impl<'a> Printer<'a> {
         }
         self.pos.offset += n as i64;
         if ch == b'\n' || ch == b'\x0c' {
+            self.stopped |= self.stop_at_newline && n > 0;
             self.pos.line += n as i64;
             self.out.line += n as i64;
             self.pos.column = 1;
@@ -628,6 +677,7 @@ impl<'a> Printer<'a> {
         }
         self.pos.offset += s.len() as i64;
         if nlines > 0 {
+            self.stopped |= self.stop_at_newline;
             self.pos.line += nlines;
             self.out.line += nlines;
             let c = (s.len() - li) as i64;
@@ -928,6 +978,9 @@ impl<'a> Printer<'a> {
     }
 
     pub(crate) fn print(&mut self, args: &[Item<'_>]) {
+        if self.stopped {
+            return;
+        }
         for arg in args {
             let (data, is_lit, mut implied_semi): (String, bool, bool);
             match self.last_tok {
@@ -1407,7 +1460,7 @@ impl Config {
         fset: &Arc<FileSet>,
         node: PrintNode<'_>,
     ) -> io::Result<()> {
-        self.fprint_with_sizes(output, fset, node, HashMap::new())
+        self.fprint_with_sizes(output, fset, node, HashMap::new(), false)
             .map(|_| ())
     }
 
@@ -1418,16 +1471,28 @@ impl Config {
     /// on deeply nested literals — issue 1628). Rust can't alias `self`'s map
     /// through a sub-printer, so we move it in and return the enriched map to be
     /// moved back — same effect, no clone.
+    ///
+    /// `stop_at_newline` is for size probes only: see
+    /// [`Printer::stop_at_newline`]. When the probe stops, `output` receives a
+    /// single newline instead of a (truncated) rendering.
     pub(crate) fn fprint_with_sizes<W: Write>(
         &self,
         output: &mut W,
         fset: &Arc<FileSet>,
         node: PrintNode<'_>,
         node_sizes: HashMap<SizeKey, i32>,
+        stop_at_newline: bool,
     ) -> io::Result<HashMap<SizeKey, i32>> {
         let mut p = Printer::new(self.clone(), fset, node_sizes);
+        p.stop_at_newline = stop_at_newline;
         if let Err(e) = p.print_node(node) {
             return Err(io::Error::new(io::ErrorKind::Other, e));
+        }
+        if p.stopped {
+            #[cfg(test)]
+            STOPPED_SIZE_PROBES.with(|c| c.set(c.get() + 1));
+            output.write_all(b"\n")?;
+            return Ok(std::mem::take(&mut p.node_sizes));
         }
         p.implied_semi = false;
         p.flush(

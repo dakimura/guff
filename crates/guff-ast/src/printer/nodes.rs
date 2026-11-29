@@ -710,6 +710,9 @@ impl<'a> Printer<'a> {
     }
 
     pub(crate) fn expr1(&mut self, x: &Expr, prec1: i32, mut depth: i32) {
+        if self.stopped {
+            return;
+        }
         self.set_pos(x.pos());
         match x {
             Expr::BadExpr(_) => self.print(&[text("BadExpr")]),
@@ -1104,6 +1107,9 @@ impl<'a> Printer<'a> {
     }
 
     pub(crate) fn stmt(&mut self, s: &Stmt, next_is_rbrace: bool) {
+        if self.stopped {
+            return;
+        }
         self.set_pos(s.pos());
         match s {
             Stmt::BadStmt(_) => self.print(&[text("BadStmt")]),
