@@ -35,7 +35,7 @@ fn build_stub_fixture(dir: &str, dep: (&str, &str)) {
             objects: check.objects,
             scopes: check.scopes,
             packages: check.packages,
-            info: std::sync::Arc::new(check.info),
+            info: std::sync::Arc::new(check.info).into(),
         },
         std::slice::from_ref(&main_file),
         fset,

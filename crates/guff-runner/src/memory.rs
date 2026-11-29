@@ -18,7 +18,7 @@ pub fn trim_package_memory(pkg: &mut Package, keep_syntax: bool) {
     }
     pkg.type_artifacts = None;
     if !keep_syntax {
-        pkg.types_info = None;
+        pkg.types_info = None.into();
         pkg.fset = None;
         pkg.types = None;
     }

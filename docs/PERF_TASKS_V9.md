@@ -77,6 +77,7 @@
 > | `Stmt`（V9-2） | 320 B | 168 B | 3 | RSS −66 MiB（wall/CPU 中立） |
 | SSA `Function`（V9-7） | 1152 B | 696 B | 7 | RSS −33 MiB（wall/CPU 中立。`instr_pos` の密配列化を含む） |
 | AST の早期解放（V9-9。サイズではなく寿命） | — | — | 2 | RSS −103〜112 MiB（−7.5%。instructions +0.6〜0.9%、wall 中立） |
+| Info maps の早期解放（V9-10。寿命） | — | — | 8（本番。ほかはテストの struct リテラル） | RSS −43〜49 MiB（−3.5%。instructions・wall 中立） |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -680,10 +681,49 @@ free するのは analyze の pool だからです。
   なので「何を落とせるか」は probe では測れず、**早く落として peak を測る**しかありません。
 - **Info maps だけを落としても効きません**（−12〜−53 MiB、符号は揃うが小さい）。`types_info` は
   `TypecheckArtifacts::info` と同じ `Arc` なので、package 側の参照を外しても本体は解放されないからです。
-  やるなら artifacts（型アリーナ）ごと落とす必要があります。ただし型アリーナは
-  ほかのパッケージの SSA からも読まれるので、AST と同じ議論は成り立ちません。未着手です。
+  ~~やるなら artifacts（型アリーナ）ごと落とす必要があります。~~ **→ §V9-10: 両方の参照を外せば
+  アリーナは残したまま取れました（−43〜49 MiB）。**
 - **analyze の直前に全スレッドで collect するだけでは効きません**（4 ラウンドで −45〜+17 MiB、符号が揃わない）。
   V9-8（§3.6）と同じく、効くのは「解放したものを後の確保が使い直せる」ことだけです。
+
+### V9-10 — 解析が終わったパッケージの Info maps をその場で捨てる（**完了 / 2026-11-30。peak RSS −43〜49 MiB**）
+
+V9-9 の続きです。`Info`（`types`/`defs`/`uses`/`selections`… の map）は 1 つの `Arc` を
+`Package::types_info` と `TypecheckArtifacts::info` の 2 か所が持っています。V9-9 の時点で
+「package 側だけ外しても効かない」と分かっていたので、**両方を同じタイミングで外しました**。
+
+**読み手の洗い出し**（ここが論点でした）:
+- analyze 中に他パッケージの artifacts を読む本番コードは、fact の継承（`inherit_facts` →
+  `remap_facts` → `encode_fact_store`）だけです。importer の action が**依存側の** artifacts を
+  読みます。依存側の action が全部終わった後でも読まれるので、**アリーナ（`types`/`objects`/
+  `scopes`/`packages`）は落とせません**。ただし objectpath が使うのはアリーナだけで、`info` は読みません。
+- `Pass::types_info` とその派生（typeindex・buildir・`code.rs` の helper 群）は、すべて自分の
+  パッケージの `pkg.types_info` / `pass.pkg().type_artifacts` から借ります。`pass.pkg().imports` を
+  辿る analyzer（bodyclose・inline）が読むのはファイルパスと `dir` だけです。
+- analyze の後で `Info` を読む箇所はありません（issues・nolint・`--fix` は V9-9 と同じ理由）。
+  `GUFF_DEBUG_RSS=1` の `post analyze` の attribution は、解放後の値（Info maps が小さい）を出します。
+- buildir などの SSA `Program` が `Arc` を clone して持っているぶんは、その action の結果が
+  `release_finished_deps` で落ちるまで残ります。安全側です（効果が少し減るだけです）。
+
+実装は V9-9 と同じ形です。`Releasable<T>`（`UnsafeCell` に `Deref` と `unsafe fn replace` を足しただけ）で
+2 つのフィールドを包み、`Sched::release_finished_syntax` が木と一緒に `None` / 空の `Arc` を入れます。
+opt-in のフラグも同じ `RunnerOptions::release_syntax` です。壊れた本番の箇所は代入と構築の 6 個と、
+`load.rs` の move 2 個でした。残りはテストの struct リテラルに `.into()` を足しただけです。
+`parallel_test` の `release_syntax_keeps_diagnostics_and_frees_trees` は、Info が空になり
+アリーナが残ることも確かめます。
+
+実測（prometheus `./...`、main と交互、出力 58 件は全実行で一致。`Pos.Offset` は除いて比較）:
+
+| | main（中央値） | after（中央値） | |
+|---|---:|---:|---|
+| cold peak RSS（4 ラウンド） | 1350 MiB | **1301 MiB** | **−49 MiB（−3.6%）**、全ペアで同符号（−12〜−64） |
+| seed warm peak RSS（4 ラウンド） | 1277 MiB | **1235 MiB** | **−43 MiB（−3.3%）**、全ペアで同符号（−20〜−61） |
+| `-j 1` peak RSS（2 ラウンド） | 1147 MiB | 1117 MiB | −30 MiB |
+| instructions retired | cold 138.6G / warm 103.07G | 138.55G / 103.10G | 中立（±0.1%） |
+| wall | cold 2.42s / warm 1.73s | 2.43s / 1.75s | 中立 |
+
+V9-9 と違って instructions が増えないのは、map の free が木の free（ノード単位で数百万回）より
+ずっと少ない回数で済むからだと考えています（未検証）。
 
 ---
 
@@ -817,6 +857,9 @@ reclaim できるはずです。結果は main と同じでした（1437/1438/14
    analyze が終わるまで生きています。
    **2026-11-29（V9-9）: AST は、パッケージの最後の action が終わった時点で捨てるようにしました（peak RSS −103〜112 MiB）。**
    Info maps は artifacts と `Arc` を共有しているので、package 側だけ外しても効きません。
+   **2026-11-30（V9-10）: 両方の参照を同じタイミングで外して peak RSS −43〜49 MiB。** アリーナは
+   fact の継承が importer 側から読むので残しています。これを落とすには「全 importer の fact action が
+   終わったら」というカウンタが別に要ります。
    **RSS を probe で測る前に §V9-9 の「macOS では解放しても RSS が下がらない」を読んでください。**
 
 ### 4.1 この回の手順（そのまま再利用できます）

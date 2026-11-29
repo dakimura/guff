@@ -27,12 +27,13 @@ pub struct RunnerOptions {
     ///
     /// See [`crate::memory`] and deferral PL06 for full `decUse` semantics.
     pub release_memory: bool,
-    /// Free each package's syntax trees during analysis, as soon as the
-    /// package's last action has run (PERF_TASKS_V9 §V9-9).
+    /// Free each package's syntax trees and `Info` maps during analysis, as
+    /// soon as the package's last action has run (PERF_TASKS_V9 §V9-9, §V9-10).
     ///
-    /// The packages come out of the run with empty `syntax`, so set this only
-    /// when the packages are analyzed once and nothing reads their trees
-    /// afterwards (issues render from `source_files`). `guff run` does.
+    /// The packages come out of the run with empty `syntax`, no `types_info`
+    /// and an empty `type_artifacts.info` (the arenas stay), so set this only
+    /// when the packages are analyzed once and nothing reads their trees or
+    /// maps afterwards (issues render from `source_files`). `guff run` does.
     pub release_syntax: bool,
     /// Per-linter settings shared with every [`guff_analysis::Pass`].
     pub settings: Arc<SettingsBag>,

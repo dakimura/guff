@@ -1378,10 +1378,11 @@ fn topo_postorder(roots: &[Arc<Action>]) -> Vec<Arc<Action>> {
     out
 }
 
-/// `release_syntax`: free each package's syntax trees as soon as its last
-/// action finishes ([`Sched::release_finished_syntax`]). Destructive — the
-/// packages come out of the run with empty `syntax` — so only a caller that
-/// analyzes its packages once and never reads their trees afterwards may set it.
+/// `release_syntax`: free each package's syntax trees and `Info` maps as soon
+/// as its last action finishes ([`Sched::release_finished_syntax`]).
+/// Destructive — the packages come out of the run with empty `syntax` and no
+/// `Info` — so only a caller that analyzes its packages once and never reads
+/// their trees or maps afterwards may set it.
 pub(crate) fn exec_all(
     roots: &[Arc<Action>],
     sequential: bool,
@@ -1630,6 +1631,20 @@ impl<'a> Sched<'a> {
             // `execute` (the count above), and only those actions borrow its
             // trees — see `Package::syntax`.
             unsafe { act.package.syntax.release() };
+            // The `Info` maps likewise: only the package's own actions read
+            // `types_info` / `type_artifacts.info` (an importer's fact
+            // inheritance reads the dependency's arenas, never its `info`).
+            // Both fields hold the same `Arc`, so both must let go; SSA
+            // programs that cloned it keep theirs until their action result
+            // is released. On prometheus `./...` this is ~45 MiB of peak RSS
+            // (PERF_TASKS_V9 §V9-10).
+            // Safety: as above — see `Package::types_info`.
+            unsafe {
+                act.package.types_info.replace(None);
+                if let Some(arts) = act.package.type_artifacts.as_ref() {
+                    arts.info.replace(Arc::default());
+                }
+            }
         }
     }
 

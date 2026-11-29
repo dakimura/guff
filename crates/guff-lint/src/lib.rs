@@ -865,10 +865,10 @@ fn open_issue_cache(opts: &LintOptions) -> Option<IssueCache> {
 
 /// Output from [`run_linters`].
 pub struct LintResult {
-    /// The analyzed packages. Their `syntax` is **empty**: the run frees each
-    /// package's trees as soon as its last analyze action has finished
-    /// (`RunnerOptions::release_syntax`). Positions (`fset`) and
-    /// `source_files` are kept.
+    /// The analyzed packages. Their `syntax` is **empty** and their `Info`
+    /// maps are gone: the run frees each package's trees and maps as soon as
+    /// its last analyze action has finished (`RunnerOptions::release_syntax`).
+    /// Positions (`fset`), `source_files` and the type arenas are kept.
     pub packages: Vec<std::sync::Arc<guff_packages::Package>>,
     pub run: RunResult,
     pub filter: IssueFilter,
@@ -1304,7 +1304,7 @@ fn rss_category_probe(mut result: LintResult) {
 
     for pkg in &mut result.packages {
         if let Some(p) = std::sync::Arc::get_mut(pkg) {
-            p.types_info = None;
+            p.types_info = None.into();
         }
     }
     guff_packages::report_process("after dropping Info maps");

@@ -356,7 +356,7 @@ fn clear_unrequested_fields(by_id: &mut HashMap<String, Arc<Package>>, mode: Loa
             pkg.fset = None;
         }
         if !mode.contains(LoadMode::NEED_TYPES_INFO) {
-            pkg.types_info = None;
+            pkg.types_info = None.into();
         }
         if !mode.contains(LoadMode::NEED_TYPES_SIZES) {
             pkg.types_sizes = None;

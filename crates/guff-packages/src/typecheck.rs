@@ -626,11 +626,11 @@ pub fn typecheck_package_with_seed(
                 objects: check.objects,
                 scopes: check.scopes,
                 packages: check.packages,
-                info: std::sync::Arc::clone(&info),
+                info: std::sync::Arc::clone(&info).into(),
             });
         }
         if mode.contains(LoadMode::NEED_TYPES_INFO) {
-            pkg.types_info = Some(info);
+            pkg.types_info = Some(info).into();
         }
     }
     if mode.contains(LoadMode::NEED_SYNTAX) {

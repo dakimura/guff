@@ -85,9 +85,10 @@ fn sequential_and_parallel_diagnostics_match() {
     );
 }
 
-/// `release_syntax` frees each package's trees once its last action has run.
-/// The diagnostics must not change (no analyzer may read a released tree), and
-/// the packages must come out with no syntax — on both schedules.
+/// `release_syntax` frees each package's trees and `Info` maps once its last
+/// action has run. The diagnostics must not change (no analyzer may read a
+/// released tree or map), and the packages must come out with neither — on
+/// both schedules. The arenas stay: importers' fact inheritance reads them.
 #[test]
 fn release_syntax_keeps_diagnostics_and_frees_trees() {
     let analyzers = [
@@ -100,9 +101,10 @@ fn release_syntax_keeps_diagnostics_and_frees_trees() {
             fixture_pkg("printf", "example.com/smoke/printf"),
         ]
     };
+    let kept_packages = fresh();
     let kept = run_on_packages(
         &analyzers,
-        &fresh(),
+        &kept_packages,
         &RunnerOptions {
             sequential: true,
             ..RunnerOptions::default()
@@ -110,7 +112,18 @@ fn release_syntax_keeps_diagnostics_and_frees_trees() {
     )
     .expect("kept");
     assert!(!diag_keys(&kept.diagnostics()).is_empty(), "fixture must report something");
-    assert!(kept.packages.iter().all(|p| !p.syntax.is_empty()));
+    assert!(kept_packages.iter().all(|p| !p.syntax.is_empty()));
+    // The Info maps go with the trees (both fields share one `Arc`).
+    let info_len = |p: &Package| {
+        (
+            p.types_info.as_ref().map_or(0, |i| i.defs.len()),
+            p.type_artifacts.as_ref().map_or(0, |a| a.info.defs.len()),
+        )
+    };
+    for p in &kept_packages {
+        let (pkg_side, arts_side) = info_len(p);
+        assert!(pkg_side > 0 && arts_side > 0, "{} must be typechecked with Info", p.id);
+    }
 
     for (sequential, concurrency) in [(true, None), (false, Some(4))] {
         let packages = fresh();
@@ -132,6 +145,9 @@ fn release_syntax_keeps_diagnostics_and_frees_trees() {
         );
         for p in &packages {
             assert!(p.syntax.is_empty(), "{} kept its trees (sequential={sequential})", p.id);
+            assert!(p.types_info.is_none(), "{} kept types_info (sequential={sequential})", p.id);
+            assert_eq!(info_len(p), (0, 0), "{} kept its Info maps (sequential={sequential})", p.id);
+            assert!(p.type_artifacts.is_some(), "{} lost its arenas (sequential={sequential})", p.id);
         }
     }
 }
