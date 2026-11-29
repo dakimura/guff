@@ -15,8 +15,8 @@ use guff::token::Token;
 /// lift replaces local and new Allocs accessed only with load/store by SSA
 /// registers, inserting φ-nodes where necessary.
 ///
-/// Returns `true` if any Alloc was lifted (CFG/instrs changed). Callers can
-/// skip a follow-up blockopt/dom pass when this returns `false`.
+/// Returns `true` if any Alloc was lifted. The CFG is never changed, so
+/// the dominator tree built before lifting stays valid.
 /// (Go: `lift`)
 pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     let f = prog.functions.get_mut(func_id);
@@ -405,11 +405,15 @@ fn remove_dead_phis(prog: &mut Program, func_id: FuncId, new_phis: &mut HashMap<
     }
     
     for (_, block) in f.blocks.iter() {
+        if block.deleted {
+            continue;
+        }
         for &instr_id in &block.instrs {
+            // Existing φ-nodes due to && and || operators are all
+            // considered live (Go issue 19622), whether or not anything
+            // reads them; a lifted φ on one of their edges stays with them.
             if let InstrData::Phi(_) = f.instrs.get(instr_id) {
-                if !live_phis.contains(&instr_id) && phi_has_direct_referrer(f, instr_id) {
-                    mark_live_phi(f, &mut live_phis, instr_id);
-                }
+                mark_live_phi(f, &mut live_phis, instr_id);
             } else {
                 break;
             }

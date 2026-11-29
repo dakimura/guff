@@ -183,13 +183,9 @@ fn test_lift_renames_debugrefs_v052() {
 
 /// The instructions match too: the shared zero constant, the φs, a φ that
 /// is not needed because the join is overwritten (`deadPhi`), and the debug
-/// build lifts exactly what the plain build lifts.
-///
-/// `deadPhi` is compared only in the debug build: without DebugRefs its
-/// `if.then` block is empty after lifting, and guff's `finish_function` runs
-/// `optimize_blocks` a second time after `lift` and folds the `if` away,
-/// while go/ssa's `finishBody` does not (`ssadump -build=F` keeps
-/// `if c goto 1 else 2`). PHASE9-LEDGER §1.3, needs-port.
+/// build lifts exactly what the plain build lifts. Without DebugRefs the
+/// `if.then` of `deadPhi` is empty after lifting and stays, as in
+/// `ssadump -build=F` (see `lift_cfg_v052_test.rs`).
 #[test]
 fn test_lift_debugref_instrs_v052() {
     let cases: &[(&str, &[&str])] = &[
@@ -209,9 +205,6 @@ fn test_lift_debugref_instrs_v052() {
     let mut bad = Vec::new();
     for mode in [BuilderMode::default(), BuilderMode::GLOBAL_DEBUG] {
         for (fname, want) in cases {
-            if *fname == "deadPhi" && mode == BuilderMode::default() {
-                continue;
-            }
             let asm = build(SRC, fname, mode);
             if instrs(&asm) != *want {
                 bad.push(format!("{fname} ({mode:?}):\nwant {want:#?}\n{asm}"));
