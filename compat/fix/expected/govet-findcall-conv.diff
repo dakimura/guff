@@ -1,0 +1,35 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh govet-findcall-conv
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/govet-findcall-conv/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/d/d.go
++++ b/d/d.go
+@@ -21,5 +21,5 @@
+ 
+ func value() {
+ 	Conv := func(int) int { return 0 } // a func value named Conv: reported
+-	_ = Conv(7)
++	_ = Conv_TEST_(7)
+ }
+--- a/typename.go
++++ b/typename.go
+@@ -9,11 +9,11 @@
+ 
+ func conv() {
+ 	_ = Conv(1)
+-	_ = b.Conv(2)
++	_ = b.Conv_TEST_(2)
+ 	b.Conv2()
+ 	_ = (Conv)(3)
+ 	var c Conv
+-	_ = c.Conv()
++	_ = c.Conv_TEST_()
+ }
+ 
+ func (Conv) Conv() int { return 0 }

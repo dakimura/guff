@@ -1,0 +1,30 @@
+# Golden case: govet findcall with `name: Conv`, on govet-findcall's sources.
+# typename.go: go/types records Types for a selector expression and never for
+# its Sel, so `b.Conv(2)` — a conversion to a qualified type — is reported,
+# while the bare `Conv(1)` is IsType() and is not; d/ converts to a type
+# parameter, a function-local type and a block-local alias, all named Conv
+# (excluded), and calls a func value named Conv (reported). The keys are spelled in
+# mixed case on purpose: viper lowercases every key, so `FindCall`/`Name`
+# still reach the flag.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - findcall
+      settings:
+        FindCall:
+          Name: Conv
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

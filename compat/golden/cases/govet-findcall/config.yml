@@ -1,0 +1,32 @@
+# Golden case: govet findcall, outside golangci-lint's default set (it only
+# runs under `enable-all` or an explicit `enable`). Its `-name` flag defaults
+# to empty — which finds nothing — and is set from `settings.findcall.name`,
+# which goanalysis applies to the analyzer before the run. a.go is upstream's
+# testdata; extra.go has one shape per arm of the callee switch (selector on a
+# value, a pointer and a func-typed field; nested calls; defer/go; a shadowing
+# local func value) and the shapes it does not look at (parenthesized, a call
+# result, a generic instantiation). c/ declares a type named println: a bare
+# conversion is IsType() and excluded. govet-findcall-conv runs the same
+# sources with another name.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - findcall
+      settings:
+        findcall:
+          name: println
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
