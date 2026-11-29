@@ -35,6 +35,8 @@ use crate::check::Checker;
 use crate::object::builtin::ExprKind;
 use crate::object::var::{new_var, VarKind};
 use crate::operand::{Operand, OperandMode};
+use crate::exprstring::expr_string;
+use crate::under::{type_errorf, TypeError};
 use crate::predicates::{
     comparable, has_nil, identical, is_integer, is_interface, is_string,
     is_type_param, is_valid,
@@ -255,7 +257,7 @@ impl Checker {
             ExprKind::Expression => ("discards result of", Code::UnusedResults),
             ExprKind::Statement => return,
         };
-        let xs = self.operand_str(&x);
+        let xs = self.operand_string_of(&x);
         self.error(x.pos() as u32, code, format!("{} {} {}", keyword, msg, xs));
     }
 
@@ -279,42 +281,84 @@ impl Checker {
         }
     }
 
-    /// The element type of `x` when used as a send destination (`x <- v`).
-    /// Reports `InvalidSend` and returns `None` if `x` is not a sendable
-    /// channel.
+    /// `commonUnder(t, cond)` where `cond` needs to read the checker (type
+    /// strings, channel directions). [`crate::under::common_under`] holds the
+    /// type arena mutably while it calls `cond`, so the condition is evaluated
+    /// here first for every `(t, u)` pair of `t`'s type set — in the order
+    /// `common_under` will visit them — and the precomputed answers are fed
+    /// back. `common_under` stops at the first `Some`, exactly as Go's loop
+    /// returns at the first failing `cond`.
+    pub(crate) fn common_under_cond(
+        &mut self,
+        t: TypeId,
+        cond: impl Fn(&Self, Option<TypeId>, Option<TypeId>) -> Option<TypeError>,
+    ) -> (Option<TypeId>, Option<TypeError>) {
+        let mut pairs: Vec<(Option<TypeId>, Option<TypeId>)> = Vec::new();
+        crate::under::all(&mut self.types, &self.objects, &self.packages, t, |tt, uu| {
+            pairs.push((tt, uu));
+            true
+        });
+        let mut answers = pairs.into_iter().map(|(tt, uu)| cond(self, tt, uu)).collect::<Vec<_>>();
+        answers.reverse();
+        let mut feed = |_: Option<TypeId>, _: Option<TypeId>| answers.pop().flatten();
+        crate::under::common_under(
+            &mut self.types,
+            &self.objects,
+            &self.packages,
+            t,
+            Some(&mut feed),
+        )
+    }
+
+    /// The channel element type of `x` for a receive from `x` (`recv`) or a
+    /// send to `x` (`!recv`). Reports `InvalidReceive` / `InvalidSend` at `pos`
+    /// and returns `None` if the operation is not valid.
     ///
-    /// Port of `Checker.chanElem` for the send (`recv == false`) case. The
-    /// underlying type comes from `commonUnder`, so `c <- 1` type-checks when
-    /// `c`'s type parameter has one common channel underlying type.
-    fn send_chan_elem(&mut self, x: &Operand, pos: u32) -> Option<TypeId> {
+    /// Port of `Checker.chanElem` (go1.27 `expr.go`). The channel comes from
+    /// `commonUnder`, so `c <- 1` / `<-c` type-check when `c`'s type parameter
+    /// has one common channel underlying type. The cause names the offending
+    /// term: `cannot send to non-channel int x (variable of type int)` for an
+    /// ordinary operand, `cannot send to x (…): non-channel int` for a type
+    /// parameter.
+    pub(crate) fn chan_elem(&mut self, pos: u32, x: &Operand, recv: bool) -> Option<TypeId> {
         let xtyp = x.typ?;
-        let (common, _err) =
-            crate::under::common_under(&mut self.types, &self.objects, &self.packages, xtyp, None);
-        let u = common.unwrap_or_else(|| xtyp.underlying(&self.types));
-        match self.types.get(u) {
-            TypeData::Chan(_) => {
-                if crate::chan::chan_dir(&self.types, u) == crate::chan::ChanDir::RecvOnly {
-                    let xs = self.operand_str(x);
-                    self.error(
-                        pos,
-                        Code::InvalidSend,
-                        format!("cannot send to receive-only channel {}", xs),
-                    );
-                    None
-                } else {
-                    Some(crate::chan::chan_elem(&self.types, u))
-                }
+        let (u, err) = self.common_under_cond(xtyp, |c, t, u| {
+            let u = match u {
+                Some(u) => u,
+                None => return Some(type_errorf("no specific channel type", Vec::new())),
+            };
+            let ts = || t.map(|t| c.type_str(t)).unwrap_or_default();
+            if !matches!(c.types.get(u), TypeData::Chan(_)) {
+                return Some(type_errorf("non-channel %s", vec![ts()]));
             }
-            _ => {
-                let xs = self.operand_str(x);
-                self.error(
-                    pos,
-                    Code::InvalidSend,
-                    format!("cannot send to non-channel {}", xs),
-                );
-                None
+            let dir = crate::chan::chan_dir(&c.types, u);
+            if recv && dir == crate::chan::ChanDir::SendOnly {
+                return Some(type_errorf("send-only channel %s", vec![ts()]));
             }
+            if !recv && dir == crate::chan::ChanDir::RecvOnly {
+                return Some(type_errorf("receive-only channel %s", vec![ts()]));
+            }
+            None
+        });
+        if let Some(u) = u {
+            return Some(crate::chan::chan_elem(&self.types, u));
         }
+
+        let cause = err.map(|e| e.format_with(|t| self.type_str(t))).unwrap_or_default();
+        let xs = self.operand_string_of(x);
+        let (code, verb) = if recv {
+            (Code::InvalidReceive, "receive from")
+        } else {
+            (Code::InvalidSend, "send to")
+        };
+        let msg = if is_type_param(&self.types, xtyp) {
+            format!("invalid operation: cannot {} {}: {}", verb, xs, cause)
+        } else {
+            // Only the non-channel and wrong-direction errors are possible.
+            format!("invalid operation: cannot {} {} {}", verb, cause, xs)
+        };
+        self.error(pos, code, msg);
+        None
     }
 
     /// The key and value types produced by a `range` clause over an expression
@@ -327,18 +371,28 @@ impl Checker {
     /// `Underlying()` instead answered `TypeParam` and rejected the loop, which
     /// took the whole package ill-typed (kubernetes' `pkg/api/validate`,
     /// COMPAT-HARDENING §7 / 12th session).
-    fn range_key_val(&mut self, orig: TypeId) -> (Option<TypeId>, Option<TypeId>, bool) {
-        // Upstream's `cond` callback rejects a send-only channel in the type
-        // set. Checking the *result* is equivalent: when every term shares one
-        // underlying type, that type is the channel, and when they do not,
-        // `common_under` fails either way.
-        let (common, _err) =
-            crate::under::common_under(&mut self.types, &self.objects, &self.packages, orig, None);
+    fn range_key_val(
+        &mut self,
+        orig: TypeId,
+    ) -> (Option<TypeId>, Option<TypeId>, String, bool) {
+        let bad = |cause: String| (None, None, cause, false);
+        // A channel must permit receive operations.
+        let (common, err) = self.common_under_cond(orig, |c, t, u| {
+            let u = u?;
+            if matches!(c.types.get(u), TypeData::Chan(_))
+                && crate::chan::chan_dir(&c.types, u) == crate::chan::ChanDir::SendOnly
+            {
+                let ts = t.map(|t| c.type_str(t)).unwrap_or_default();
+                return Some(type_errorf("receive from send-only channel %s", vec![ts]));
+            }
+            None
+        });
         let u = match common {
             Some(u) => u,
-            // No single common underlying type — Go reports the cause and
-            // bails; guff's caller reports `cannot range over x`.
-            None => return (None, None, false),
+            None => {
+                let cause = err.map(|e| e.format_with(|t| self.type_str(t)));
+                return bad(cause.unwrap_or_default());
+            }
         };
         // arrayPtrDeref: range over `*[N]T` ranges over the array.
         let t = if let TypeData::Pointer(_) = self.types.get(u) {
@@ -353,81 +407,115 @@ impl Checker {
             u
         };
 
+        const FUNC_MUST: &str = "func must be func(yield func(...) bool): ";
         match self.types.get(t) {
             TypeData::Basic(_) => {
                 if is_string(&self.types, t) {
                     (
                         Some(self.basic(BasicKind::Int)),
                         Some(self.basic(RUNE)),
+                        String::new(),
                         true,
                     )
                 } else if is_integer(&self.types, t) {
+                    if !self.allow_version(&crate::version::go1_22()) {
+                        return bad("requires go1.22 or later".to_string());
+                    }
                     // range over integer (go1.22): key is the range type, no value.
-                    (Some(orig), None, true)
+                    (Some(orig), None, String::new(), true)
                 } else {
-                    (None, None, false)
+                    bad(String::new())
                 }
             }
             TypeData::Array(_) => (
                 Some(self.basic(BasicKind::Int)),
                 Some(crate::array::array_elem(&self.types, t)),
+                String::new(),
                 true,
             ),
             TypeData::Slice(_) => (
                 Some(self.basic(BasicKind::Int)),
                 Some(crate::slice::slice_elem(&self.types, t)),
+                String::new(),
                 true,
             ),
             TypeData::Map(_) => (
                 Some(crate::map::map_key(&self.types, t)),
                 Some(crate::map::map_elem(&self.types, t)),
+                String::new(),
                 true,
             ),
+            // The send-only case was rejected by the `cond` above.
             TypeData::Chan(_) => {
-                if crate::chan::chan_dir(&self.types, t) == crate::chan::ChanDir::SendOnly {
-                    (None, None, false)
-                } else {
-                    (Some(crate::chan::chan_elem(&self.types, t)), None, true)
-                }
+                (Some(crate::chan::chan_elem(&self.types, t)), None, String::new(), true)
             }
             // range-over-func (go1.23): `f` is `func(yield func(K[, V]) bool)`.
             // The key/value types are the yield callback's parameter types.
             TypeData::Signature(_) => {
+                if !self.allow_version(&crate::version::go1_23()) {
+                    return bad("requires go1.23 or later".to_string());
+                }
                 let params = crate::signature::signature_params(&self.types, t);
                 let results = crate::signature::signature_results(&self.types, t);
-                // The iterator: exactly one parameter (yield), no results.
-                if crate::tuple::tuple_len(&self.types, params) != 1
-                    || crate::tuple::tuple_len(&self.types, results) != 0
-                {
-                    return (None, None, false);
+                // check iterator arity: exactly one parameter (yield), no results.
+                if crate::tuple::tuple_len(&self.types, params) != 1 {
+                    return bad(format!("{FUNC_MUST}wrong argument count"));
                 }
+                if crate::tuple::tuple_len(&self.types, results) != 0 {
+                    return bad(format!("{FUNC_MUST}unexpected results"));
+                }
+                // check iterator argument type: it must itself be a function.
                 let yield_var = crate::tuple::tuple_at(&self.types, params.unwrap(), 0);
-                let yield_typ = match yield_var.typ(&self.objects) {
-                    Some(ty) => ty,
-                    None => return (None, None, false),
+                let yield_typ = yield_var.typ(&self.objects).unwrap_or_else(|| self.invalid_type());
+                let (cb, err) = crate::under::common_under(
+                    &mut self.types,
+                    &self.objects,
+                    &self.packages,
+                    yield_typ,
+                    None,
+                );
+                let cb = match cb {
+                    Some(cb) if matches!(self.types.get(cb), TypeData::Signature(_)) => cb,
+                    _ => {
+                        return bad(match err {
+                            Some(err) => format!(
+                                "{FUNC_MUST}in yield type, {}",
+                                err.format_with(|t| self.type_str(t))
+                            ),
+                            None => format!("{FUNC_MUST}argument is not func"),
+                        })
+                    }
                 };
-                // The yield argument must itself be a function.
-                let cb = yield_typ.underlying(&self.types);
-                if !matches!(self.types.get(cb), TypeData::Signature(_)) {
-                    return (None, None, false);
-                }
                 let cb_params = crate::signature::signature_params(&self.types, cb);
                 let cb_results = crate::signature::signature_results(&self.types, cb);
                 let np = crate::tuple::tuple_len(&self.types, cb_params);
-                // yield takes at most two params and returns exactly one `bool`
-                // (a named boolean type is rejected — go.dev/issue/71131).
-                if np > 2 || crate::tuple::tuple_len(&self.types, cb_results) != 1 {
-                    return (None, None, false);
+                if np > 2 {
+                    return bad(format!("{FUNC_MUST}yield func has too many parameters"));
                 }
-                let res0 = crate::tuple::tuple_at(&self.types, cb_results.unwrap(), 0);
-                let res0_t = res0.typ(&self.objects).unwrap_or_else(|| self.invalid_type());
-                if res0_t != self.basic(BasicKind::Bool) {
-                    return (None, None, false);
+                // yield returns exactly one `bool` (a named boolean type is
+                // rejected — go.dev/issue/71131, go.dev/issue/71164).
+                let res0_t = (crate::tuple::tuple_len(&self.types, cb_results) == 1).then(|| {
+                    crate::tuple::tuple_at(&self.types, cb_results.unwrap(), 0)
+                        .typ(&self.objects)
+                        .unwrap_or_else(|| self.invalid_type())
+                });
+                let bool_t = self.basic(BasicKind::Bool);
+                let returns_bool = res0_t.is_some_and(|r| {
+                    identical(&mut self.types, &self.objects, &self.packages, r, bool_t)
+                });
+                if !returns_bool {
+                    let user_bool =
+                        res0_t.is_some_and(|r| crate::predicates::is_boolean(&self.types, r));
+                    return bad(if user_bool {
+                        format!("{FUNC_MUST}yield func returns user-defined boolean, not bool")
+                    } else {
+                        format!("{FUNC_MUST}yield func does not return bool")
+                    });
                 }
-                // go1.27: "yield func of type %s cannot be variadic"
-                // (go.dev/issue/78483). Checked after the result, as upstream.
+                // go1.27 (go.dev/issue/78483). Checked after the result, as upstream.
                 if crate::signature::signature_variadic(&self.types, cb) {
-                    return (None, None, false);
+                    let cbs = self.type_str(cb);
+                    return bad(format!("yield func of type {} cannot be variadic", cbs));
                 }
                 let param_typ = |i: usize| {
                     crate::tuple::tuple_at(&self.types, cb_params.unwrap(), i)
@@ -436,9 +524,9 @@ impl Checker {
                 };
                 let key = if np >= 1 { Some(param_typ(0)) } else { None };
                 let val = if np >= 2 { Some(param_typ(1)) } else { None };
-                (key, val, true)
+                (key, val, String::new(), true)
             }
-            _ => (None, None, false),
+            _ => bad(String::new()),
         }
     }
 
@@ -732,7 +820,7 @@ impl Checker {
                 identical(&mut self.types, &self.objects, &self.packages, vtyp, other)
             });
             if dup {
-                let vs = self.operand_str(&v);
+                let vs = self.operand_string_of(&v);
                 self.error(
                     e.pos().0 as u32,
                     Code::DuplicateCase,
@@ -903,7 +991,7 @@ impl Checker {
                     _ => Some(("is not used", Code::UnusedExpr)),
                 };
                 if let Some((msg, code)) = diag {
-                    let xs = self.operand_str(&x);
+                    let xs = self.operand_string_of(&x);
                     self.error(x.pos() as u32, code, format!("{} {}", xs, msg));
                 }
             }
@@ -984,11 +1072,17 @@ impl Checker {
                         &self.packages,
                         xtyp,
                     ) {
-                        let (xs, ts) = (self.operand_str(&x), self.type_str(xtyp));
+                        // Upstream prints the expression `s.X`, not the operand.
+                        let (xs, ts) = (expr_string(&s.x), self.type_str(xtyp));
                         self.error(
                             s.x.pos().0 as u32,
                             Code::NonNumericIncDec,
-                            format!("{}{} (non-numeric type {})", xs, s.tok.as_str(), ts),
+                            format!(
+                                "invalid operation: {}{} (non-numeric type {})",
+                                xs,
+                                s.tok.as_str(),
+                                ts
+                            ),
                         );
                     } else {
                         // Synthesize `x <op> 1` and assign it back to x.
@@ -1022,7 +1116,7 @@ impl Checker {
                 self.expr(&mut ch, &s.chan_);
                 self.expr(&mut val, &s.value);
                 if ch.mode != OperandMode::Invalid && val.mode != OperandMode::Invalid {
-                    if let Some(elem) = self.send_chan_elem(&ch, s.arrow.0 as u32) {
+                    if let Some(elem) = self.chan_elem(s.arrow.0 as u32, &ch, false) {
                         self.assignment(&mut val, Some(elem), "send");
                     }
                 }
@@ -1112,7 +1206,7 @@ impl Checker {
                         let cmp = comparable(&mut self.types, &self.objects, &self.packages, xtyp);
                         let nilable = has_nil(&mut self.types, &self.objects, &self.packages, xtyp);
                         if !cmp && !nilable {
-                            let (xs, ts) = (self.operand_str(&x), self.type_str(xtyp));
+                            let (xs, ts) = (self.operand_string_of(&x), self.type_str(xtyp));
                             self.error(
                                 x.pos() as u32,
                                 Code::InvalidExprSwitch,
@@ -1207,23 +1301,24 @@ impl Checker {
                 // Determine key/value types.
                 let (key, val) = if x.mode != OperandMode::Invalid {
                     let xtyp = x.typ.unwrap_or_else(|| self.invalid_type());
-                    let (k, v, ok) = self.range_key_val(xtyp);
+                    let (k, v, cause, ok) = self.range_key_val(xtyp);
                     if !ok {
-                        let xs = self.operand_str(&x);
-                        self.error(
-                            x.pos() as u32,
-                            Code::InvalidRangeExpr,
-                            format!("cannot range over {}", xs),
-                        );
+                        let xs = self.operand_string_of(&x);
+                        let msg = if cause.is_empty() {
+                            format!("cannot range over {}", xs)
+                        } else {
+                            format!("cannot range over {}: {}", xs, cause)
+                        };
+                        self.error(x.pos() as u32, Code::InvalidRangeExpr, msg);
                     } else if k.is_none() && s.key.is_some() {
-                        let xs = self.operand_str(&x);
+                        let xs = self.operand_string_of(&x);
                         self.error(
                             s.key.as_ref().unwrap().pos().0 as u32,
                             Code::InvalidIterVar,
                             format!("range over {} permits no iteration variables", xs),
                         );
                     } else if v.is_none() && s.value.is_some() {
-                        let xs = self.operand_str(&x);
+                        let xs = self.operand_string_of(&x);
                         self.error(
                             s.value.as_ref().unwrap().pos().0 as u32,
                             Code::InvalidIterVar,
@@ -1480,7 +1575,7 @@ impl Checker {
                     if x.mode != OperandMode::Invalid {
                         let xtyp = x.typ.unwrap_or_else(|| self.invalid_type());
                         if is_type_param(&self.types, xtyp) {
-                            let xs = self.operand_str(&x);
+                            let xs = self.operand_string_of(&x);
                             self.error(
                                 x.pos() as u32,
                                 Code::InvalidTypeSwitch,
@@ -1489,7 +1584,7 @@ impl Checker {
                         } else if is_interface(&self.types, xtyp) {
                             sx = Some(x);
                         } else {
-                            let xs = self.operand_str(&x);
+                            let xs = self.operand_string_of(&x);
                             self.error(
                                 x.pos() as u32,
                                 Code::InvalidTypeSwitch,

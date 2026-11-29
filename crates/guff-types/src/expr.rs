@@ -544,44 +544,18 @@ impl Checker {
             Token::ARROW => {
                 // `Checker.chanElem` reaches the channel through `commonUnder`,
                 // so `<-c` works when `c`'s type parameter has a single common
-                // channel underlying type.
-                let (common, _err) = crate::under::common_under(
-                    &mut self.types,
-                    &self.objects,
-                    &self.packages,
-                    typ,
-                    None,
-                );
-                let u = common.unwrap_or_else(|| typ.underlying(&self.types));
-                let chan = match self.types.get(u) {
-                    crate::arena::TypeData::Chan(_) => u,
-                    _ => {
-                        let xs = self.operand_str(x);
-                        self.error(
-                            e.op_pos.0 as u32,
-                            Code::InvalidReceive,
-                            format!("cannot receive from non-channel {}", xs),
-                        );
-                        x.mode = OperandMode::Invalid;
-                        return;
-                    }
-                };
-                if crate::chan::chan_dir(&self.types, chan) == crate::chan::ChanDir::SendOnly {
-                    let xs = self.operand_str(x);
-                    self.error(
-                        e.op_pos.0 as u32,
-                        Code::InvalidReceive,
-                        format!("cannot receive from send-only channel {}", xs),
-                    );
+                // channel underlying type. Errors are reported at the operand.
+                let pos = x.pos() as u32;
+                let Some(elem) = self.chan_elem(pos, x, true) else {
                     x.mode = OperandMode::Invalid;
                     return;
-                }
+                };
                 // A receive yields a comma-ok operand: in a 2-valued context
                 // (`v, ok := <-ch`) it unpacks to (elem, bool) via eval_multi;
                 // in a single-valued context it behaves as a plain value of the
                 // element type. (Go: `x.mode = commaok`.)
                 x.mode = OperandMode::CommaOk;
-                x.typ = Some(crate::chan::chan_elem(&self.types, chan));
+                x.typ = Some(elem);
                 return;
             }
             _ => {}
