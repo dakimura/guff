@@ -180,15 +180,16 @@ pub fn report_packages(label: &str, packages: &[Arc<Package>]) {
         mib(r.arenas.intern_tables),
         mib(r.arenas.types_total()),
     );
-    eprintln!(
-        "guff:   type slots: bases={} base len={} cap={}  overlays len={} cap={}  patched={}",
-        r.arenas.type_bases,
-        r.arenas.type_base_len,
-        r.arenas.type_base_cap,
-        r.arenas.type_overlay_len,
-        r.arenas.type_overlay_cap,
-        r.arenas.type_patch_len,
-    );
+    for (name, l) in [
+        ("type", &r.arenas.type_layout),
+        ("object", &r.arenas.object_layout),
+        ("scope", &r.arenas.scope_layout),
+    ] {
+        eprintln!(
+            "guff:   {name} slots: bases={} base len={} cap={}  overlays len={} cap={}  patched={}",
+            l.bases, l.base_len, l.base_cap, l.overlay_len, l.overlay_cap, l.patched,
+        );
+    }
     eprintln!(
         "guff:   Info maps: {:.1}MiB",
         mib(r.arenas.info_maps)

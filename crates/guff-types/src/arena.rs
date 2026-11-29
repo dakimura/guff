@@ -418,6 +418,25 @@ impl<T: Clone, const PATCH: bool> Layered<T, PATCH> {
     pub(crate) fn patch_len(&self) -> usize {
         self.patch.as_ref().map_or(0, |p| p.map.len())
     }
+
+    /// Add this store's shape to `out` (RSS attribution, PERF_TASKS_V9 §V9-3).
+    /// Call before the base pointer is inserted into `seen`: a base already in
+    /// `seen` was counted by an earlier clone that shares it.
+    pub(crate) fn note_layout(
+        &self,
+        seen: &crate::hash::HashSet<usize>,
+        overlay_only: bool,
+        out: &mut crate::retained::SlotLayout,
+    ) {
+        out.overlay_len += self.overlay.len();
+        out.overlay_cap += self.overlay.capacity();
+        out.patched += self.patch_len();
+        if !overlay_only && !seen.contains(&(Arc::as_ptr(&self.base) as usize)) {
+            out.bases += 1;
+            out.base_len += self.base.len();
+            out.base_cap += self.base.capacity();
+        }
+    }
 }
 
 /// Backing data for each [`TypeId`]. One variant per Go type kind.
@@ -1000,17 +1019,11 @@ impl TypeArena {
         use std::mem::size_of;
 
         let (base, overlay) = self.types.parts();
-        acct.type_overlay_len += overlay.len();
-        acct.type_patch_len += self.types.patch_len();
+        self.types
+            .note_layout(&acct.seen_ptrs, overlay_only, &mut acct.type_layout);
         acct.type_slots = acct
             .type_slots
             .saturating_add(self.types.patch_len().saturating_mul(size_of::<TypeData>()));
-        acct.type_overlay_cap += overlay.capacity();
-        if !overlay_only && !acct.seen_ptrs.contains(&(Arc::as_ptr(base) as usize)) {
-            acct.type_bases += 1;
-            acct.type_base_len += base.len();
-            acct.type_base_cap += base.capacity();
-        }
         if overlay_only {
             acct.type_slots = acct
                 .type_slots
@@ -1048,6 +1061,8 @@ impl ObjectArena {
         use std::mem::size_of;
 
         let (base, overlay) = self.objects.parts();
+        self.objects
+            .note_layout(&acct.seen_ptrs, overlay_only, &mut acct.object_layout);
         let name_len = |obj: &ObjectData| -> usize {
             match obj {
                 ObjectData::Var(v) => v.name().len(),
@@ -1120,6 +1135,8 @@ impl ScopeArena {
         use std::mem::size_of;
 
         let (base, overlay) = self.scopes.parts();
+        self.scopes
+            .note_layout(&acct.seen_ptrs, overlay_only, &mut acct.scope_layout);
         if overlay_only {
             acct.scope_slots = acct
                 .scope_slots
