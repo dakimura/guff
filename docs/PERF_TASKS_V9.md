@@ -676,6 +676,67 @@ analyze から CPU を奪うだけです。
 1.6M ノード中の `Ident` 数十万個 × 確保 1 回 ≈ 数十 ms で、合計 CPU 8〜16s の中では見えません。
 129 ファイルの変更に見合わないので revert しました。
 
+### 3.6 V9-8 — analyze を typecheck と同じスレッドで走らせる案を入れない — 2026-11-29
+
+V9-7 の引き継ぎ（「`post typecheck_roots` までの一時確保を測れ」）を測りました。
+prometheus `./...`、`GUFF_DEBUG_RSS=1`、findings 174 行は全実行でバイト一致。
+
+**1. seed の一時確保は後の phase で再利用されています。** wave ごとに RSS を出すと
+（一時的に、merge の前と後で）、cold では 1 つの wave が大半を積んでいます:
+
+```
+seed wave 44 n=163                    469 MiB
+seed wave 45 resolved                 679 MiB (+211)  ← aws-sdk-go-v2/service/ec2 (59k types)、
+                                                         osc-sdk-go、google api compute/v1、oci core
+seed wave 45 n=71  (merge 後)          794 MiB (+115)
+seed wave 46 n=103 (merge 後)          867 MiB (+73)   ← overlay は小さい。base Vec の倍伸長の realloc
+post typecheck_roots                  1112 MiB
+```
+
+seed warm（overlay をキャッシュから読む。パースも型検査もしない）だと
+`seed build done` は 686〜711 MiB で cold より約 170 MiB 低いのに、
+`post typecheck_roots` は 1070〜1093 MiB で **差は約 40 MiB しか残りません**。
+seed が解放したページは、同じスレッド（global pool の 4 本）の target typecheck が使い直しています。
+**seed の一時確保（AST・`Checker`・realloc のコピー）を減らしても peak はほとんど動きません。**
+
+**2. mimalloc の解放ページはスレッドをまたいで再利用されません。** analyze は
+専用 pool（ncpu＝10 本の新しいスレッド）で走り、typecheck は global pool（4 本）で走ります。
+`GUFF_DEBUG_RSS=2` の mimalloc stats では、post analyze の時点で `pages current 10.0K` のうち
+`abandoned current 8.9K` です。同じ 10 本で両方を走らせた場合と比べるため、
+`GUFF_RAYON_THREADS=0`（typecheck 幅 10）にそろえ、analyze を専用 pool で走らせた場合と
+global pool で走らせた場合を交互に 3 ラウンド測りました:
+
+| `GUFF_RAYON_THREADS=0` で | peak RSS |
+|---|---:|
+| analyze は専用 pool（今のコード） | 1550 / 1569 / 1555 MiB |
+| analyze は global pool（同じスレッド） | **1476 / 1468 / 1451 MiB**（**−90〜100 MiB**、全ペアで同符号） |
+
+typecheck 側のスレッドを analyze の前に終わらせる案も測りました。typecheck を使い捨ての
+4 スレッド pool で走らせ、終了後に drop すると、ページは abandoned になり、ほかのスレッドが
+reclaim できるはずです。結果は main と同じでした（1437/1438/1429 対 1427/1426/1463 MiB）。
+`MIMALLOC_PURGE_DECOMMITS=1`（`MIMALLOC_PURGE_DELAY=0` との併用を含む）も効果がありません（±15 MiB）。
+**効くのは「同じスレッドが使い直す」ことだけです。**
+
+**3. しかし、既定の幅のままその効果を得る方法がありません。** 試した形は次の 2 つです
+（prometheus cold。どちらも main と交互に測った中央値で、差は同じ組の main に対する値）:
+
+| 形 | ラウンド | peak RSS | wall | user | sys |
+|---|---:|---:|---:|---:|---:|
+| A. global pool を 10 本にして analyze をそこで走らせ、typecheck の同時実行数は「4 レーン」に制限（各レーンが次の index を取りに行く） | 4 | **−21 MiB**（1440 → 1420） | ±0.00s | +0.2s | **+0.5s** |
+| B. typecheck も 10 幅（`GUFF_RAYON_THREADS=0`）＋ analyze を global pool で | 3 | **+41 MiB**（1437 → 1478） | **−0.18s（−7%）** | **+1.5s** | **+0.8s** |
+| B の seed warm | 3 | +22 MiB | −0.02s | +0.2s | +0.5s |
+
+- A では、typecheck のページを持つのは 10 本中の 4 本だけです。取り戻せるのは −90 MiB の
+  約 2 割にとどまり、sys が +0.5s 増えます。sys が増えた原因は切り分けていません（候補は、idle の 6 本が
+  wave ごとに起こされること、load の par_iter が 10 幅になったこと）。
+- B は「CPU を wall に替える」既定値の変更です。cold wall は −7% 縮みますが、CPU は +2.3s 増え、RSS も増えます。
+  これは人間が決めることです。2 vCPU の CI runner では幅がもともと 3（`(ncpu/2).clamp(3,4)`）なので、
+  何も変わりません。
+
+試作の diff（`width.rs` の `bounded_filter_map`、`global_pool_fits`）は採用していません。
+**次にこの方向を試すなら、analyze の `Sched` を「global pool の 4 本＋追加の 6 本」で
+共有させる形が要ります**（rayon の scope は pool をまたげません）。期待値は最大でも −90 MiB（−6%）です。
+
 ---
 
 ## 4. 次のセッションへの引き継ぎ
@@ -698,6 +759,12 @@ analyze から CPU を奪うだけです。
    同時に生きている量は peak で約 110 MiB です。`GUFF_DEBUG_RSS=1` の `ssa live peak≈` 行で確かめられます。
    `Function` と `instr_pos` を縮めて peak RSS −33 MiB。`InstrData` は 56 B のまま
    （`CallCommon.args` を箱にしないと縮まない）。
+7. **2026-11-29（V9-8、§3.6）: `post typecheck_roots` までの一時確保も主因ではありません。** seed が積んだ一時確保は
+   後の phase が同じスレッドで使い直しています（cold と seed warm の差は seed 終了時に 170 MiB、
+   `post typecheck_roots` では 40 MiB）。残っている取り分は「analyze が新しいスレッドで走るので
+   typecheck の解放ページを使えない」ぶんで、最大でも約 90 MiB です。ただし、既定の幅のまま取る形はまだ見つかっていません。
+   RSS をさらに下げるなら、次の大物は同時に生きている量です。Info maps 136 MiB と target AST 122 MiB は
+   analyze が終わるまで生きています。
 
 ### 4.1 この回の手順（そのまま再利用できます）
 
