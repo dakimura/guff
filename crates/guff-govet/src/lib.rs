@@ -13,6 +13,7 @@ mod defers;
 mod directive;
 mod errorsas;
 mod fieldalignment;
+mod findcall;
 mod expreq;
 mod framepointer;
 mod govet_util;
@@ -59,6 +60,7 @@ pub use deepequalerrors::analyzer as deepequalerrors_analyzer;
 pub use defers::analyzer as defers_analyzer;
 pub use directive::analyzer as directive_analyzer;
 pub use errorsas::analyzer as errorsas_analyzer;
+pub use findcall::{analyzer as findcall_analyzer, FindcallOptions, FINDCALL_SETTINGS_KEY};
 pub use framepointer::analyzer as framepointer_analyzer;
 pub use hostport::analyzer as hostport_analyzer;
 pub use httpmux::analyzer as httpmux_analyzer;
@@ -106,6 +108,7 @@ pub fn analyzers() -> Vec<&'static Analyzer> {
         defers::analyzer(),
         directive::analyzer(),
         errorsas::analyzer(),
+        findcall::analyzer(),
         framepointer::analyzer(),
         hostport::analyzer(),
         httpmux::analyzer(),

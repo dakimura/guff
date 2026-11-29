@@ -1,0 +1,67 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh govet-findcall
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/govet-findcall/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/a.go
++++ b/a.go
+@@ -1,8 +1,8 @@
+ package main // want package:"found"
+ 
+ func main() {
+-	println("hi") // want "call of println"
+-	print("hi")   // not a call of println
++	println_TEST_("hi") // want "call of println"
++	print("hi")         // not a call of println
+ }
+ 
+ func println(s string) {} // want println:"found"
+--- a/b/b.go
++++ b/b/b.go
+@@ -8,4 +8,4 @@
+ 
+ func Conv2() {}
+ 
+-func Use() { println("in b") }
++func Use() { println_TEST_("in b") }
+--- a/extra.go
++++ b/extra.go
+@@ -12,22 +12,22 @@
+ 
+ // Each shape findcall's switch distinguishes.
+ func shapes(t T, p *T, w W, f func() func(string)) {
+-	t.println("method")                // selector: reported
+-	p.println("pointer method")        // selector through a pointer: reported
+-	w.println("field of func type")    // selector naming a field: reported
+-	println(func() string { println("nested"); return "" }()) // two calls, two parens
+-	(println)("parenthesized")         // ParenExpr callee: not looked at
+-	f()("call result")                 // CallExpr callee: not looked at
+-	_ = b.Println[int]                 // not a call
+-	b.Println[int](1)                  // IndexExpr callee: not looked at
++	t.println_TEST_("method")                                             // selector: reported
++	p.println_TEST_("pointer method")                                     // selector through a pointer: reported
++	w.println_TEST_("field of func type")                                 // selector naming a field: reported
++	println_TEST_(func() string { println_TEST_("nested"); return "" }()) // two calls, two parens
++	(println)("parenthesized")                                            // ParenExpr callee: not looked at
++	f()("call result")                                                    // CallExpr callee: not looked at
++	_ = b.Println[int]                                                    // not a call
++	b.Println[int](1)                                                     // IndexExpr callee: not looked at
+ 	var println3 = println
+ 	println3("other name")
+-	defer println("deferred")
+-	go println("go statement")
++	defer println_TEST_("deferred")
++	go println_TEST_("go statement")
+ 	_ = []int{len("println")}
+ }
+ 
+ func local() {
+ 	println := func(string) {} // shadowed by a local func value: still reported
+-	println("local")
++	println_TEST_("local")
+ }

@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-findcall
+# Produced by running golangci-lint on compat/golden/cases/govet-findcall/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+a.go:4:9:govet::findcall: call of println(...)
+b/b.go:11:21:govet::findcall: call of println(...)
+extra.go:15:11:govet::findcall: call of println(...)
+extra.go:16:11:govet::findcall: call of println(...)
+extra.go:17:11:govet::findcall: call of println(...)
+extra.go:18:9:govet::findcall: call of println(...)
+extra.go:18:33:govet::findcall: call of println(...)
+extra.go:25:15:govet::findcall: call of println(...)
+extra.go:26:12:govet::findcall: call of println(...)
+extra.go:32:9:govet::findcall: call of println(...)

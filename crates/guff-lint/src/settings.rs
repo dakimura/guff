@@ -151,11 +151,83 @@ pub struct GovetSettings {
     pub enable: Vec<String>,
     #[serde(default, deserialize_with = "string_or_seq")]
     pub disable: Vec<String>,
+    /// `settings`: `analyzer -> flag -> value`. golangci-lint hands this map
+    /// to goanalysis, which `Flags.Set`s each value (`valueToString`) on the
+    /// analyzer of that name before the run. Only the flags of ported
+    /// analyzers are read (see [`GovetSettings::to_guff_findcall`]); others
+    /// are ignored rather than rejected the way upstream rejects an unknown
+    /// analyzer or flag name.
+    #[serde(default)]
+    pub settings: HashMap<String, HashMap<String, serde_yaml::Value>>,
     /// `run.go`, pushed here by [`LinterSettings::apply_go_version`]. Not a
     /// config key: upstream's field is `mapstructure:"-"` and only the loader
     /// writes it.
     #[serde(skip)]
     pub go: Option<String>,
+}
+
+impl GovetSettings {
+    /// The flag `analyzer.flag` as the analyzer would see it after
+    /// `Flags.Set(valueToString(v))`, or `None` when it is not configured.
+    /// Keys are matched case-insensitively: viper lowercases every key.
+    fn analyzer_flag(&self, analyzer: &str, flag: &str) -> Option<String> {
+        let flags = self
+            .settings
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(analyzer))?
+            .1;
+        // `configureAnalyzer`: a key ending in `$` is a repeated flag,
+        // `<flag>-<X>$`; the flag is the part before the last `-`.
+        let flag_name = |k: &str| -> String {
+            match k.rfind('-') {
+                Some(i) if k.len() > 3 && k.ends_with('$') => k[..i].to_string(),
+                _ => k.to_string(),
+            }
+        };
+        // `range cfg` sets every matching key; the last one wins. Map order
+        // is Go's random order there, so sort for a deterministic answer.
+        let mut matches: Vec<_> = flags
+            .iter()
+            .filter(|(k, _)| flag_name(k).eq_ignore_ascii_case(flag))
+            .collect();
+        matches.sort_by(|a, b| a.0.cmp(b.0));
+        let value = matches.last()?.1;
+        Some(govet_flag_value_to_string(value))
+    }
+
+    /// `findcall`'s `-name` flag (`settings.findcall.name`).
+    pub fn to_guff_findcall(&self) -> guff_govet::FindcallOptions {
+        guff_govet::FindcallOptions {
+            name: self.analyzer_flag("findcall", "name").unwrap_or_default(),
+        }
+    }
+}
+
+/// Port of goanalysis's `valueToString` (`pkg/goanalysis/linter.go`): a list
+/// is joined with `,`, anything else is `fmt.Sprint`ed.
+fn govet_flag_value_to_string(v: &serde_yaml::Value) -> String {
+    fn sprint(v: &serde_yaml::Value) -> String {
+        match v {
+            serde_yaml::Value::Null => "<nil>".to_string(),
+            serde_yaml::Value::Bool(b) => b.to_string(),
+            serde_yaml::Value::Number(n) => n.to_string(),
+            serde_yaml::Value::String(s) => s.clone(),
+            serde_yaml::Value::Sequence(items) => {
+                format!("[{}]", items.iter().map(sprint).collect::<Vec<_>>().join(" "))
+            }
+            serde_yaml::Value::Mapping(_) | serde_yaml::Value::Tagged(_) => {
+                // DEFERRED: `fmt.Sprint` of a map (`map[k:v]`, sorted keys);
+                // no ported analyzer flag takes one.
+                String::new()
+            }
+        }
+    }
+    match v {
+        serde_yaml::Value::Sequence(items) => {
+            items.iter().map(sprint).collect::<Vec<_>>().join(",")
+        }
+        _ => sprint(v),
+    }
 }
 
 /// `linters.settings.staticcheck` / `stylecheck` / `linters-settings.*`.
@@ -3088,6 +3160,7 @@ impl LinterSettings {
         bag.insert("ginkgolinter", self.ginkgolinter.to_guff_ginkgolinter());
         bag.insert("wsl_v5", self.wsl_v5.to_guff_wsl_v5());
         bag.insert("paralleltest", self.paralleltest.to_guff_paralleltest());
+        bag.insert(guff_govet::FINDCALL_SETTINGS_KEY, self.govet.to_guff_findcall());
         bag.insert("testpackage", self.testpackage.to_guff_testpackage());
         bag.insert("tagliatelle", self.tagliatelle.to_guff_tagliatelle());
         bag.insert("decorder", self.decorder.to_guff_decorder());
@@ -5143,6 +5216,31 @@ custom:
         assert!(!settings.paralleltest.to_guff_paralleltest().ignore_loop_var);
         settings.apply_go_version(Some(""));
         assert_eq!(settings.govet.go, None);
+    }
+
+    #[test]
+    fn govet_settings_reach_the_findcall_name_flag() {
+        let name = |yaml: &str| {
+            serde_yaml::from_str::<GovetSettings>(yaml)
+                .unwrap()
+                .to_guff_findcall()
+                .name
+        };
+        // Unset: the flag keeps its default, the empty string.
+        assert_eq!(name("enable: [findcall]"), "");
+        assert_eq!(name("settings: {printf: {funcs: [x]}}"), "");
+        assert_eq!(name("settings: {findcall: {name: Foo}}"), "Foo");
+        // viper lowercases keys, not values.
+        assert_eq!(name("settings: {FindCall: {NAME: Foo}}"), "Foo");
+        // goanalysis `valueToString`: lists join with `,`, the rest is fmt.Sprint.
+        assert_eq!(name("settings: {findcall: {name: [a, 1, true]}}"), "a,1,true");
+        assert_eq!(name("settings: {findcall: {name: 12}}"), "12");
+        assert_eq!(name("settings: {findcall: {name: false}}"), "false");
+        assert_eq!(name("settings: {findcall: {name: ~}}"), "<nil>");
+        assert_eq!(name("settings: {findcall: {name: [[a, b], c]}}"), "[a b],c");
+        // A repeated-flag key (`<flag>-<X>$`) names the flag before the `-`.
+        assert_eq!(name("settings: {findcall: {name-1$: Bar}}"), "Bar");
+        assert_eq!(name("settings: {findcall: {name-1: Bar}}"), "");
     }
 
     fn leak_name(name: &'static str) -> &'static Analyzer {
