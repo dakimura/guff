@@ -133,7 +133,7 @@ pub fn typecheck_with_deps_and_sizes(
                     .find(|(p, _)| *p == import_path)
                     .map(|(_, path)| (*path).to_path_buf())
                     .unwrap_or_default()],
-                syntax: vec![dep_file.clone()],
+                syntax: vec![dep_file.clone()].into(),
                 fset: Some(fset.clone()),
                 types: Some(type_pkg),
                 types_info: Some(std::sync::Arc::new(check.info.clone())),
@@ -153,7 +153,7 @@ pub fn typecheck_with_deps_and_sizes(
         dir: main_path.parent().unwrap_or(main_path).to_path_buf(),
         compiled_go_files: vec![main_path.to_path_buf()],
         go_files: vec![main_path.to_path_buf()],
-        syntax: vec![main_file],
+        syntax: vec![main_file].into(),
         fset: Some(fset),
         types: Some(check.pkg),
         types_info: Some(std::sync::Arc::new(check.info.clone())),

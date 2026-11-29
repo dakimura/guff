@@ -294,19 +294,27 @@ struct Events {
     /// offset arithmetic, never dereferenced.**
     files_ptr: *const File,
     files_len: usize,
-    /// Keeps that AST alive for as long as any clone of this result exists.
+    /// Keeps the `Package` alive for as long as any clone of this result exists.
     ///
-    /// Without it, `from_erased` would be sound only because of how the runner
-    /// happens to order `release_finished_deps` against dropping the `Action`
-    /// that owns the package. With it, the guarantee is local and cannot be
-    /// invalidated from outside this file.
+    /// This is **not** a local guarantee that the trees stay alive: a run with
+    /// `RunnerOptions::release_syntax` frees `_owner.syntax` (via
+    /// `Syntax::release`) once the package's last action has finished, while
+    /// a root's result can outlive that. It stays sound because results are
+    /// only handed to actions on the same package (`Action::execute` fills
+    /// `result_of` from same-package dependencies only), all of which finish
+    /// before the release — so no `InspectResult` is queried after its trees
+    /// are gone. Querying one later (even with a new `&[File]` that happens to
+    /// reuse the old address, which `events_for` would accept) would be a
+    /// use-after-free.
     _owner: Arc<Package>,
 }
 
 // SAFETY: `Events` is immutable once built, and its raw pointers are only ever
 // read through `&`. They point into the AST owned by `_owner`, and
 // `Arc<Package>` is already shared across rayon workers by the runner — so
-// sharing these pointers is exactly as safe as sharing that `&Package`.
+// sharing these pointers is exactly as safe as sharing that `&Package` — for
+// as long as the trees live, which under `release_syntax` is until the
+// package's last action finishes (see `_owner`).
 unsafe impl Send for Events {}
 unsafe impl Sync for Events {}
 
@@ -817,7 +825,7 @@ mod tests {
         let b = parse_file(&fset, "b.go", SRC2.as_bytes(), Mode::NONE).expect("parse b");
         let pkg = Package {
             id: "p".into(),
-            syntax: vec![a, b],
+            syntax: vec![a, b].into(),
             ..Package::default()
         };
         (Arc::new(pkg), fset)

@@ -27,6 +27,13 @@ pub struct RunnerOptions {
     ///
     /// See [`crate::memory`] and deferral PL06 for full `decUse` semantics.
     pub release_memory: bool,
+    /// Free each package's syntax trees during analysis, as soon as the
+    /// package's last action has run (PERF_TASKS_V9 §V9-9).
+    ///
+    /// The packages come out of the run with empty `syntax`, so set this only
+    /// when the packages are analyzed once and nothing reads their trees
+    /// afterwards (issues render from `source_files`). `guff run` does.
+    pub release_syntax: bool,
     /// Per-linter settings shared with every [`guff_analysis::Pass`].
     pub settings: Arc<SettingsBag>,
     /// Optional persistent issues cache (`GUFF_CACHE` / `GOLANGCI_LINT_CACHE`).
@@ -48,6 +55,7 @@ impl std::fmt::Debug for RunnerOptions {
             .field("sequential", &self.sequential)
             .field("concurrency", &self.concurrency)
             .field("release_memory", &self.release_memory)
+            .field("release_syntax", &self.release_syntax)
             .field("settings", &self.settings)
             .field("cache", &self.cache.as_ref().map(|c| c.dir()))
             .finish()
@@ -60,6 +68,7 @@ impl Default for RunnerOptions {
             sequential: false,
             concurrency: None,
             release_memory: false,
+            release_syntax: false,
             typed_by_id: None,
             typed_imports: crate::action::TypedImports::All,
             settings: Arc::new(SettingsBag::default()),
@@ -143,6 +152,7 @@ pub fn run_on_packages(
             opts.cache.clone(),
             opts.typed_by_id.clone(),
             opts.typed_imports,
+            opts.release_syntax,
         )?
     };
 

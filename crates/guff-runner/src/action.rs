@@ -874,6 +874,7 @@ pub fn analyze_with_settings(
         cache,
         None,
         TypedImports::All,
+        false,
     )
 }
 
@@ -901,6 +902,7 @@ pub fn analyze_with_typed_imports(
     cache: Option<Arc<IssueCache>>,
     typed_by_id: Option<Arc<std::collections::HashMap<String, Arc<Package>>>>,
     typed_imports: TypedImports,
+    release_syntax: bool,
 ) -> Result<Graph, ValidateError> {
     validate(analyzers)?;
     ensure_builtin_fact_decoders();
@@ -1136,7 +1138,7 @@ pub fn analyze_with_typed_imports(
         report_import_gate("SA1000", &gate_keep, &gate_skip, "no regexp import");
     }
 
-    exec_all(&roots, sequential, concurrency);
+    exec_all(&roots, sequential, concurrency, release_syntax);
     report_analyzer_timing();
 
     for act in &all {
@@ -1376,7 +1378,16 @@ fn topo_postorder(roots: &[Arc<Action>]) -> Vec<Arc<Action>> {
     out
 }
 
-pub(crate) fn exec_all(roots: &[Arc<Action>], sequential: bool, concurrency: Option<usize>) {
+/// `release_syntax`: free each package's syntax trees as soon as its last
+/// action finishes ([`Sched::release_finished_syntax`]). Destructive — the
+/// packages come out of the run with empty `syntax` — so only a caller that
+/// analyzes its packages once and never reads their trees afterwards may set it.
+pub(crate) fn exec_all(
+    roots: &[Arc<Action>],
+    sequential: bool,
+    concurrency: Option<usize>,
+    release_syntax: bool,
+) {
     let order = topo_postorder(roots);
 
     // Reverse-dependency counts, keyed by action pointer: how many not-yet-run
@@ -1408,13 +1419,14 @@ pub(crate) fn exec_all(roots: &[Arc<Action>], sequential: bool, concurrency: Opt
         // results alive at once. Running the ready queue depth-first instead
         // costs nothing here and takes `-j 1` peak RSS on prometheus `./...`
         // from 2953 MiB to the same neighbourhood as the parallel run.
-        let sched = Sched::new(&order, remaining);
+        let sched = Sched::new(&order, remaining, release_syntax);
         let mut stack: Vec<u32> = sched.initial_ready.clone();
         while let Some(i) = stack.pop() {
             let i = i as usize;
             let act = &sched.order[i];
             act.execute();
             release_finished_deps(act, &sched.remaining);
+            sched.release_finished_syntax(act);
             for &d in &sched.dependents[i] {
                 if sched.indeg[d as usize].fetch_sub(1, Ordering::AcqRel) == 1 {
                     stack.push(d);
@@ -1459,7 +1471,7 @@ pub(crate) fn exec_all(roots: &[Arc<Action>], sequential: bool, concurrency: Opt
         .stack_size(WORKER_STACK)
         .build()
         .expect("rayon thread pool");
-    let sched = Sched::new(&order, remaining);
+    let sched = Sched::new(&order, remaining, release_syntax);
     pool.install(|| {
         rayon::scope(|s| {
             for &i in &sched.initial_ready {
@@ -1493,6 +1505,10 @@ struct Sched<'a> {
     indeg: Vec<AtomicUsize>,
     /// Outstanding-consumer counts for [`release_finished_deps`].
     remaining: HashMap<usize, AtomicUsize>,
+    /// Not-yet-finished actions per package (keyed by `Arc<Package>` pointer),
+    /// for [`Sched::release_finished_syntax`]. Empty unless the run asked for
+    /// `release_syntax`.
+    pkg_left: HashMap<usize, AtomicUsize>,
     /// Actions with no dependencies, grouped so that consecutive entries belong
     /// to the same package. Rayon hands stealing workers consecutive tasks, so
     /// grouping keeps them on one package instead of fanning across all 118 —
@@ -1503,7 +1519,7 @@ struct Sched<'a> {
 }
 
 impl<'a> Sched<'a> {
-    fn new(order: &'a [Arc<Action>], remaining: HashMap<usize, AtomicUsize>) -> Self {
+    fn new(order: &'a [Arc<Action>], remaining: HashMap<usize, AtomicUsize>, release_syntax: bool) -> Self {
         let mut index: HashMap<usize, u32> =
             HashMap::with_capacity_and_hasher(order.len(), Default::default());
         for (i, act) in order.iter().enumerate() {
@@ -1574,12 +1590,46 @@ impl<'a> Sched<'a> {
             let key = Arc::as_ptr(&order[i as usize].package) as usize;
             (pkg_rank[&key], i)
         });
+        let mut pkg_left: HashMap<usize, AtomicUsize> = HashMap::default();
+        for act in order.iter().filter(|_| release_syntax) {
+            pkg_left
+                .entry(Arc::as_ptr(&act.package) as usize)
+                .or_insert_with(|| AtomicUsize::new(0))
+                .fetch_add(1, Ordering::Relaxed);
+        }
         Self {
             order,
             dependents,
             indeg,
             remaining,
+            pkg_left,
             initial_ready,
+        }
+    }
+
+    /// After `act` has run, free its package's syntax trees if it was the
+    /// package's last action.
+    ///
+    /// The trees are read only by the package's own actions — `Pass::files`,
+    /// `Pass::pkg`, and the node pointers in its `InspectResult` all come from
+    /// `act.package` in [`Action::execute`] — and nothing after analyze reads
+    /// them (issues render from `source_files`). Every action still holds its
+    /// `Arc<Package>` until the graph is dropped, so without this the trees of
+    /// a package that finished in the first 50 ms stay resident through the
+    /// whole phase. On prometheus `./...` that is ~100 MiB of peak RSS
+    /// (PERF_TASKS_V9 §V9-9). Leftover actions run after a cycle never brought
+    /// their package's count to zero, so they cannot see released trees.
+    fn release_finished_syntax(&self, act: &Arc<Action>) {
+        let Some(left) = self.pkg_left.get(&(Arc::as_ptr(&act.package) as usize)) else {
+            return;
+        };
+        // `AcqRel`: the worker that observes zero must see every other action
+        // on this package as finished (their reads happen-before the free).
+        if left.fetch_sub(1, Ordering::AcqRel) == 1 {
+            // Safety: every action on this `Arc<Package>` has returned from
+            // `execute` (the count above), and only those actions borrow its
+            // trees — see `Package::syntax`.
+            unsafe { act.package.syntax.release() };
         }
     }
 
@@ -1587,6 +1637,7 @@ impl<'a> Sched<'a> {
         let act = &self.order[i];
         act.execute();
         release_finished_deps(act, &self.remaining);
+        self.release_finished_syntax(act);
         for &d in &self.dependents[i] {
             let d = d as usize;
             // `AcqRel` for the same reason as `release_finished_deps`: the
@@ -1834,7 +1885,7 @@ mod tests {
 
         let order = topo_postorder(&[fact_user]);
         let idx = |a: &Arc<Action>| order.iter().position(|o| Arc::ptr_eq(o, a)).unwrap() as u32;
-        let sched = Sched::new(&order, reverse_dep_counts(&order));
+        let sched = Sched::new(&order, reverse_dep_counts(&order), false);
 
         // build@user has no `deps`, but it must not start before fact@dep: its
         // result would be held for the whole wait.

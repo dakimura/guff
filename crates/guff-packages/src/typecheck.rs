@@ -634,7 +634,7 @@ pub fn typecheck_package_with_seed(
         }
     }
     if mode.contains(LoadMode::NEED_SYNTAX) {
-        pkg.syntax = std::mem::take(&mut check.files);
+        pkg.syntax = std::mem::take(&mut check.files).into();
         // Keep bytes aligned with the syntax we handed the checker (same order
         // as successful parses). Length may differ from `compiled_go_files`
         // when some paths failed to parse.

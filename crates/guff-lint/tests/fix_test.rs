@@ -151,7 +151,7 @@ fn typecheck_sa1004_fixture(dir: &Path) -> Arc<Package> {
                     .find(|(p, _)| p == import_path)
                     .map(|(_, path)| path.to_path_buf())
                     .unwrap_or_default()],
-                syntax: vec![dep_file.clone()],
+                syntax: vec![dep_file.clone()].into(),
                 fset: Some(fset.clone()),
                 types: Some(type_pkg),
                 types_info: Some(std::sync::Arc::new(check.info.clone())),
@@ -169,7 +169,7 @@ fn typecheck_sa1004_fixture(dir: &Path) -> Arc<Package> {
         name: pkg_name.into(),
         dir: dir.to_path_buf(),
         compiled_go_files: vec![main_path],
-        syntax: vec![main_file],
+        syntax: vec![main_file].into(),
         fset: Some(fset),
         types: Some(check.pkg),
         types_info: Some(std::sync::Arc::new(check.info.clone())),

@@ -52,6 +52,80 @@ impl TypecheckArtifacts {
     }
 }
 
+/// A package's parsed files: [`Package::syntax`].
+///
+/// Reads like the `Vec<File>` it wraps (`Deref`/`DerefMut`). The one thing a
+/// plain `Vec` field cannot do is [`Syntax::release`]: free the trees through
+/// a shared `&Package`. The analyze scheduler needs that because every action
+/// holds an `Arc<Package>` until the whole graph is dropped, while the last
+/// reader of a package's trees is that package's last action — on prometheus
+/// `./...` the trees of the packages that finished early are ~100 MiB of the
+/// analyze peak (PERF_TASKS_V9 §V9-9).
+#[derive(Default)]
+pub struct Syntax(std::cell::UnsafeCell<Vec<File>>);
+
+// Safety: the cell is only ever written through `&mut self` or through
+// `release`, whose contract is that no other thread (and no live borrow) is
+// looking at the trees. Everything else is a shared read of a `Vec<File>`,
+// which is `Sync`.
+unsafe impl Sync for Syntax {}
+
+impl Syntax {
+    /// Free the trees, leaving the package with no files.
+    ///
+    /// # Safety
+    ///
+    /// No reference into the trees may be alive, and none may be created
+    /// concurrently: nothing may read this package's `syntax` (directly, via
+    /// `Pass::files`, or via pointers such as `InspectResult`'s) while this
+    /// runs. Reads that happen strictly *after* it see an empty `Vec`.
+    pub unsafe fn release(&self) {
+        // Safety: forwarded to the caller.
+        drop(std::mem::take(unsafe { &mut *self.0.get() }));
+    }
+}
+
+impl From<Vec<File>> for Syntax {
+    fn from(files: Vec<File>) -> Self {
+        Self(std::cell::UnsafeCell::new(files))
+    }
+}
+
+impl std::ops::Deref for Syntax {
+    type Target = Vec<File>;
+    fn deref(&self) -> &Vec<File> {
+        // Safety: see `unsafe impl Sync` — mutation is excluded by `release`'s
+        // contract while this borrow lives.
+        unsafe { &*self.0.get() }
+    }
+}
+
+impl std::ops::DerefMut for Syntax {
+    fn deref_mut(&mut self) -> &mut Vec<File> {
+        self.0.get_mut()
+    }
+}
+
+impl<'a> IntoIterator for &'a Syntax {
+    type Item = &'a File;
+    type IntoIter = std::slice::Iter<'a, File>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl Clone for Syntax {
+    fn clone(&self) -> Self {
+        Self::from((**self).clone())
+    }
+}
+
+impl std::fmt::Debug for Syntax {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
 /// A loaded Go package.
 ///
 /// Equivalent to `packages.Package`.
@@ -116,7 +190,11 @@ pub struct Package {
     /// Whether the package or a dependency has type errors.
     pub ill_typed: bool,
     /// Parsed syntax trees for `compiled_go_files`.
-    pub syntax: Vec<File>,
+    ///
+    /// Only this package's own analyze actions may borrow it: the scheduler
+    /// [`Syntax::release`]s it when the package's last action finishes, so an
+    /// analyzer must not read an *imported* package's trees.
+    pub syntax: Syntax,
     /// Source bytes for each entry in [`Self::syntax`] (same length/order).
     ///
     /// Filled during typecheck so byte-oriented analyzers (misspell, revive

@@ -698,6 +698,10 @@ pub(crate) fn run_linters_on_graph(
             cache,
             typed_by_id,
             typed_imports,
+            // `typed` was type-checked for this run alone (watch re-checks every
+            // pass) and nothing below reads the trees: issues, nolint and
+            // `--fix` work from positions and `source_files`.
+            release_syntax: true,
             ..RunnerOptions::default()
         },
     )
@@ -861,6 +865,10 @@ fn open_issue_cache(opts: &LintOptions) -> Option<IssueCache> {
 
 /// Output from [`run_linters`].
 pub struct LintResult {
+    /// The analyzed packages. Their `syntax` is **empty**: the run frees each
+    /// package's trees as soon as its last analyze action has finished
+    /// (`RunnerOptions::release_syntax`). Positions (`fset`) and
+    /// `source_files` are kept.
     pub packages: Vec<std::sync::Arc<guff_packages::Package>>,
     pub run: RunResult,
     pub filter: IssueFilter,
@@ -1284,7 +1292,7 @@ fn rss_category_probe(mut result: LintResult) {
                 if !p.syntax.is_empty() {
                     with_syntax += 1;
                 }
-                p.syntax = Vec::new();
+                p.syntax = Default::default();
                 p.source_files = Vec::new();
             }
             None => shared += 1,

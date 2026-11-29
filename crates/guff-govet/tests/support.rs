@@ -131,7 +131,7 @@ pub fn typecheck_with_config_and_other_files(
         compiled_go_files: vec![main_path.to_path_buf()],
         go_files: vec![main_path.to_path_buf()],
         other_files: other_files.to_vec(),
-        syntax: vec![main_file],
+        syntax: vec![main_file].into(),
         fset: Some(fset),
         types: Some(check.pkg),
         types_info: Some(std::sync::Arc::new(check.info.clone())),
