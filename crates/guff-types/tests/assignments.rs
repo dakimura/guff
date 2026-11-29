@@ -13,12 +13,13 @@ use guff_types::{
 };
 use guff_types_errors::Code;
 
-type ImplementsFn = dyn Fn(&mut TypeArena, &ObjectArena, &PackageArena, TypeId, TypeId) -> bool;
+type ImplementsFn =
+    dyn Fn(&mut TypeArena, &ObjectArena, &PackageArena, TypeId, TypeId) -> Result<(), String>;
 type RepresentableFn =
     dyn Fn(&mut TypeArena, &ObjectArena, &PackageArena, &Operand, TypeId) -> bool;
 
-const IMPLEMENTS_NONE: &ImplementsFn = &|_, _, _, _, _| false;
-const IMPLEMENTS_ALL: &ImplementsFn = &|_, _, _, _, _| true;
+const IMPLEMENTS_NONE: &ImplementsFn = &|_, _, _, _, _| Err(String::new());
+const IMPLEMENTS_ALL: &ImplementsFn = &|_, _, _, _, _| Ok(());
 const REPR_NONE: &RepresentableFn = &|_, _, _, _, _| false;
 const REPR_ALL: &RepresentableFn = &|_, _, _, _, _| true;
 

@@ -17,11 +17,14 @@ use guff_constant::{make_string, uint64_val};
 use guff_types_errors::Code;
 
 use crate::arena::{ObjectArena, ObjectData, PackageArena, TypeArena, TypeData, TypeId};
-use crate::assignments::{assignable_to as assignable_to_fn, AssignableResult};
+use crate::assignments::{
+    assignable_to as assignable_to_fn, assignable_to_cause as assignable_to_cause_fn,
+    AssignableResult, Cause,
+};
 use crate::basic::BasicKind;
 use crate::check::Checker;
 use crate::check_expr_const::representable_const;
-use crate::check_lookup::implements as implements_fn;
+use crate::check_lookup::{implements as implements_fn, implements_qf};
 use crate::conversions::convertible_to as convertible_to_fn;
 use crate::object::var::{new_var, VarKind};
 use crate::operand::{Operand, OperandMode};
@@ -40,8 +43,8 @@ fn implements_closure(
     p: &PackageArena,
     v: TypeId,
     t: TypeId,
-) -> bool {
-    implements_fn(a, o, p, v, t, false).is_ok()
+) -> Result<(), String> {
+    implements_fn(a, o, p, v, t, false)
 }
 
 /// The `representable` closure: is operand `x` representable as `t`?
@@ -99,6 +102,21 @@ impl Checker {
     /// Checker-driven wrapper over [`crate::assignments::assignable_to`] with
     /// the real interface-satisfaction and constant-representability logic.
     pub fn assignable_to(&mut self, x: &Operand, target: TypeId) -> AssignableResult {
+        self.assignable_to_impl(x, target, false).0
+    }
+
+    /// [`Self::assignable_to`], also returning Go's `cause` (empty when there
+    /// is none) with types qualified relative to the package being checked.
+    pub fn assignable_to_with_cause(&mut self, x: &Operand, target: TypeId) -> (AssignableResult, String) {
+        self.assignable_to_impl(x, target, true)
+    }
+
+    fn assignable_to_impl(
+        &mut self,
+        x: &Operand,
+        target: TypeId,
+        want_cause: bool,
+    ) -> (AssignableResult, String) {
         // If either side is a generic instance, expand its methods first so the
         // interface-satisfaction check compares instantiated method signatures
         // (Go's lazy `Named.Method(i)`). No-op for non-instances.
@@ -109,15 +127,41 @@ impl Checker {
             self.ensure_method_sigs(v);
         }
         self.expand_instance_methods(target);
-        assignable_to_fn(
+        if !want_cause {
+            let res = assignable_to_fn(
+                &mut self.types,
+                &self.objects,
+                &self.packages,
+                x,
+                target,
+                &implements_closure,
+                &representable_closure,
+            );
+            return (res, String::new());
+        }
+        let cur = self.pkg;
+        let qf = move |pkg, parena: &PackageArena| crate::format::qualifier(cur, pkg, parena);
+        let implements = |a: &mut TypeArena, o: &ObjectArena, p: &PackageArena, v, t| {
+            implements_qf(a, o, p, v, t, false, Some(&qf))
+        };
+        let type_str = |a: &TypeArena, o: &ObjectArena, p: &PackageArena, t| {
+            crate::typestring::type_string(a, o, p, t, Some(&qf))
+        };
+        let mut cause = Cause {
+            msg: String::new(),
+            type_str: &type_str,
+        };
+        let res = assignable_to_cause_fn(
             &mut self.types,
             &self.objects,
             &self.packages,
             x,
             target,
-            &implements_closure,
+            &implements,
             &representable_closure,
-        )
+            Some(&mut cause),
+        );
+        (res, cause.msg)
     }
 
     /// Is the conversion `target(x)` valid?
@@ -279,6 +323,17 @@ impl Checker {
     /// identifier `_`. `singleValue`, generic-function rejection, and `Info`
     /// recording are deferred.
     pub fn assignment(&mut self, x: &mut Operand, target: Option<TypeId>, context: &str) {
+        self.assignment_in(x, target, &|| context.to_string());
+    }
+
+    /// [`Self::assignment`] with the context rendered on demand — for a call's
+    /// `argument to f(…)`, which is only needed when an error is reported.
+    pub(crate) fn assignment_in(
+        &mut self,
+        x: &mut Operand,
+        target: Option<TypeId>,
+        context: &dyn Fn() -> String,
+    ) {
         // DEFERRED: singleValue(x).
         match x.mode {
             OperandMode::Invalid => return,
@@ -294,7 +349,7 @@ impl Checker {
                 self.error(
                     x.pos() as u32,
                     guff_types_errors::Code::IncompatibleAssign,
-                    format!("cannot assign to {} in {}", ts, context),
+                    format!("cannot assign to {} in {}", ts, context()),
                 );
                 x.mode = OperandMode::Invalid;
                 return;
@@ -342,10 +397,33 @@ impl Checker {
                     return;
                 }
             };
-            self.convert_untyped(x, conv_target);
-            if x.mode == OperandMode::Invalid {
+            // Go inlines `implicitTypeAndValue` here (not `convertUntyped`), so
+            // a failure reads as an assignment error naming the context, with
+            // the representation problem as a suffix.
+            let (new_type, val, code) = self.implicit_type_and_value(x, conv_target);
+            if let Some(code) = code {
+                let mut msg = format!(
+                    "cannot use {} as {} value in {}",
+                    self.operand_string_of(x),
+                    self.type_str(conv_target),
+                    context()
+                );
+                let code = match code {
+                    Code::TruncatedFloat => {
+                        msg.push_str(" (truncated)");
+                        code
+                    }
+                    Code::NumericOverflow => {
+                        msg.push_str(" (overflows)");
+                        code
+                    }
+                    _ => Code::IncompatibleAssign,
+                };
+                self.error(x.pos() as u32, code, msg);
+                x.mode = OperandMode::Invalid;
                 return;
             }
+            self.apply_implicit_type_and_value(x, new_type, val);
         }
 
         // x.typ is now typed. If target is the blank identifier, we're done.
@@ -354,32 +432,30 @@ impl Checker {
             None => return,
         };
 
-        let res = self.assignable_to(x, target);
+        let (res, cause) = self.assignable_to_with_cause(x, target);
         if !res.ok {
-            let (xs, ts) = (
-                x.typ.map(|t| self.type_str(t)).unwrap_or_default(),
-                self.type_str(target),
-            );
+            let (xs, ts) = (self.operand_string_of(x), self.type_str(target));
             let code = res
                 .code
                 .unwrap_or(guff_types_errors::Code::IncompatibleAssign);
-            self.error(
-                x.pos() as u32,
-                code,
-                format!("cannot use {} value as {} value in {}", xs, ts, context),
-            );
+            let msg = if cause.is_empty() {
+                format!("cannot use {} as {} value in {}", xs, ts, context())
+            } else {
+                format!("cannot use {} as {} value in {}: {}", xs, ts, context(), cause)
+            };
+            self.error(x.pos() as u32, code, msg);
             x.mode = OperandMode::Invalid;
         }
     }
 
     /// The default type for an untyped operand being assigned without a target
     /// (or to an interface). Reports `UntypedNilUse` for untyped nil.
-    fn default_for(&mut self, xtyp: TypeId, x: &mut Operand, context: &str) -> TypeId {
+    fn default_for(&mut self, xtyp: TypeId, x: &mut Operand, context: &dyn Fn() -> String) -> TypeId {
         if xtyp == self.basic(BasicKind::UntypedNil) || x.is_nil() {
             self.error(
                 x.pos() as u32,
                 guff_types_errors::Code::UntypedNilUse,
-                format!("use of untyped nil in {}", context),
+                format!("use of untyped nil in {}", context()),
             );
             return self.invalid_type();
         }

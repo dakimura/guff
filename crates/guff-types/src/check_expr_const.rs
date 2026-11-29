@@ -341,7 +341,7 @@ impl Checker {
     /// Equivalent to `Checker.implicitTypeAndValue`. Untyped nil and untyped
     /// non-nil → interface (empty / ordinary) are handled; type-param interface
     /// targets still report `InvalidUntypedConversion`.
-    fn implicit_type_and_value(
+    pub(crate) fn implicit_type_and_value(
         &mut self,
         x: &Operand,
         target: TypeId,
@@ -492,6 +492,17 @@ impl Checker {
             x.mode = OperandMode::Invalid;
             return;
         }
+        self.apply_implicit_type_and_value(x, new_type, val);
+    }
+
+    /// The success tail of `convertUntyped` / `assignment`'s untyped branch:
+    /// record the rounded constant and the new type on `x` and its expression.
+    pub(crate) fn apply_implicit_type_and_value(
+        &mut self,
+        x: &mut Operand,
+        new_type: Option<TypeId>,
+        val: Option<Value>,
+    ) {
         if let Some(v) = val {
             x.val = Some(v.clone());
             if let Some(xe) = x.expr {

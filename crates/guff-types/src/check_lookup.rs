@@ -286,7 +286,21 @@ pub fn implements(
     t: TypeId,
     constraint: bool,
 ) -> Result<(), String> {
-    let ts = |types: &TypeArena, x: TypeId| type_string(types, oarena, parena, x, None);
+    implements_qf(types, oarena, parena, v, t, constraint, None)
+}
+
+/// [`implements`], rendering the types in the cause with `qf` (the
+/// checker's qualifier, as `check.sprintf` does).
+pub fn implements_qf(
+    types: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    v: TypeId,
+    t: TypeId,
+    constraint: bool,
+    qf: Qualifier<'_>,
+) -> Result<(), String> {
+    let ts = |types: &TypeArena, x: TypeId| type_string(types, oarena, parena, x, qf);
 
     // Go's `under(V)` on a type parameter is `tpar.iface()` — a constraint is
     // *always* an interface there, because a constraint written as a bare type
@@ -361,8 +375,7 @@ pub fn implements(
     }
 
     // V must implement T's methods.
-    // DEFERRED: `implements` has no checker qualifier (see `ts` above).
-    if let Some(mm) = missing_method(types, oarena, parena, v, t, true, None) {
+    if let Some(mm) = missing_method(types, oarena, parena, v, t, true, qf) {
         return Err(format!(
             "{} does not {} {} {}",
             ts(types, v),
@@ -394,7 +407,7 @@ pub fn implements(
         }
         Err(format!(
             "{} does not {} comparable",
-            type_string(types, oarena, parena, v, None),
+            type_string(types, oarena, parena, v, qf),
             verb
         ))
     };
