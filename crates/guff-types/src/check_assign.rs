@@ -477,10 +477,11 @@ impl Checker {
             return;
         }
         if x.mode != OperandMode::Constant {
+            let xs = self.operand_string_of(x);
             self.error(
                 x.pos() as u32,
                 guff_types_errors::Code::InvalidConstInit,
-                "initializer is not constant",
+                format!("{} is not constant", xs),
             );
             self.set_const_typ(lhs, self.invalid_type());
             return;

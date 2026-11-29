@@ -189,6 +189,14 @@ pub struct Checker {
     pub delayed: Vec<Action>,
     /// Path of object dependencies during checking (for cycle reporting).
     pub obj_path: Vec<ObjectId>,
+    /// The `obj_path` entries pushed by `has_var_size` for a `Named` type,
+    /// as `(index into obj_path, the Named)`. go/types gives every instance
+    /// its own `TypeName`, so `objPathIdx[t.obj]` tells `T[int]` from `T`;
+    /// guff's instances share the origin's object, so an instance is found
+    /// on the path by its type instead.
+    pub(crate) var_size_path: Vec<(usize, TypeId)>,
+    /// `Named.varSize` (go1.27): the `has_var_size` result per `Named`.
+    pub(crate) var_size: HashMap<TypeId, bool>,
     /// `type T U` whose `U` was still being declared when `T`'s RHS was
     /// checked (`type A s; type B s; type C struct{ a *A; b *B }; type s
     /// struct{ c *C }` reaches `B` from inside `s`): `U` → the `T`s waiting
@@ -544,6 +552,8 @@ impl Checker {
             methods: HashMap::default(),
             delayed: Vec::new(),
             obj_path: Vec::new(),
+            var_size_path: Vec::new(),
+            var_size: HashMap::default(),
             pending_underlying: HashMap::default(),
             env: Environment::default(),
             mono: crate::mono::MonoGraph::default(),
@@ -654,6 +664,8 @@ impl Checker {
             methods: HashMap::default(),
             delayed: Vec::new(),
             obj_path: Vec::new(),
+            var_size_path: Vec::new(),
+            var_size: HashMap::default(),
             pending_underlying: HashMap::default(),
             env: Environment::default(),
             mono: crate::mono::MonoGraph::default(),

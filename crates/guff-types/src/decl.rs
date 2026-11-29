@@ -226,6 +226,11 @@ impl Checker {
         if let Some(p) = init_ptr {
             let ie = unsafe { &*p };
             self.expr(&mut x, ie);
+            // `Checker.expr` excludes novalue|builtin|typexpr; guff's
+            // `expr` still defers that, so do it here: `const _ = int` is
+            // `int (type) is not an expression`, not `… is not constant`.
+            use crate::expr::{EXCLUDE_BUILTIN, EXCLUDE_NOVALUE, EXCLUDE_TYPEXPR};
+            self.exclude(&mut x, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
         }
         self.init_const(obj, &mut x);
 
@@ -713,7 +718,7 @@ impl Checker {
         let (Some(&obj), Some(&typ)) = (path.first(), types.first()) else {
             return;
         };
-        let name = self.cycle_name(obj, typ);
+        let name = self.cycle_name(obj, Some(typ));
         let msg = if path.len() == 1 {
             format!("invalid recursive type: {} refers to itself", name)
         } else {
@@ -723,9 +728,9 @@ impl Checker {
     }
 
     /// The `name` closure of `Checker.cycleError` for a `Named` type `typ`
-    /// declared by `obj`.
-    fn cycle_name(&self, obj: ObjectId, typ: TypeId) -> String {
-        if matches!(self.types.get(typ), TypeData::Named(n) if n.is_instance()) {
+    /// declared by `obj` (any other object: `typ` is its type, or `None`).
+    pub(crate) fn cycle_name(&self, obj: ObjectId, typ: Option<TypeId>) -> String {
+        if let Some(typ) = typ.filter(|&t| matches!(self.types.get(t), TypeData::Named(n) if n.is_instance())) {
             return self.type_str(typ);
         }
         let mut s = String::new();

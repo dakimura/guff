@@ -31,10 +31,10 @@ use guff_constant::{
 };
 use guff_types_errors::Code;
 
-use crate::arena::{ObjectData, TypeData, TypeId};
+use crate::arena::{ObjectData, ObjectId, TypeData, TypeId};
 use crate::basic::BasicKind;
 use crate::check::Checker;
-use crate::lookup::{as_named, deref_struct_ptr, lookup_field_or_method, LookupResult};
+use crate::lookup::{deref_struct_ptr, lookup_field_or_method, LookupResult};
 use crate::object::builtin::{builtin_info, BuiltinId};
 use crate::operand::{Operand, OperandMode};
 use crate::pointer::{new_pointer, pointer_elem};
@@ -824,40 +824,140 @@ impl Checker {
         offs
     }
 
-    /// `hasVarSize(t)` — reports whether `t`'s size depends on a type parameter
-    /// (and is therefore not a compile-time constant). Cycles through `Named`
-    /// types are broken via the `seen` set.
-    fn has_var_size(&self, t: TypeId) -> bool {
-        self.has_var_size_inner(t, &mut Vec::new())
-    }
+    /// `Checker.hasVarSize` (go1.27 `builtins.go`): whether the size of `t`
+    /// is variable because of type parameters, or infinite because of a
+    /// cycle the type's own check has not reported yet. A cycle through the
+    /// object path is reported here (`cycleError`) and counts as variable,
+    /// so `unsafe.Sizeof` of it is not a constant.
+    ///
+    /// Go walks a `Named`'s RHS so that every name of a `type B A` chain is
+    /// on the path; guff keeps no separate RHS (`from_rhs` is the
+    /// underlying), so a chain is crossed in one step and only its first
+    /// name joins the cycle. That changes at most which element a
+    /// multi-element cycle is reported on.
+    pub(crate) fn has_var_size(&mut self, t: TypeId) -> bool {
+        let t = crate::alias::unalias_readonly(&self.types, t);
+        match self.types.get(t) {
+            TypeData::Named(n) => {
+                let (obj, is_instance, u) = (n.obj(), n.is_instance(), n.underlying());
+                if let Some(&v) = self.var_size.get(&t) {
+                    return v;
+                }
+                if let Some(i) = self.var_size_path_index(t, obj, is_instance) {
+                    self.var_size_cycle_error(i);
+                    return true;
+                }
 
-    fn has_var_size_inner(&self, t: TypeId, seen: &mut Vec<TypeId>) -> bool {
-        // Cycles are only possible through Named types.
-        if let Some(named) = as_named(&self.types, t) {
-            if seen.contains(&named) {
-                return false;
+                self.var_size_path.push((self.obj_path.len(), t));
+                self.push(obj);
+                // An incomplete Named (still being declared) has no
+                // underlying yet: nothing to walk.
+                let mut var_size = match u {
+                    Some(u) if u != t => self.has_var_size(u),
+                    _ => false,
+                };
+                self.pop();
+                self.var_size_path.pop();
+
+                // Special case for portable simd types that rewrite to
+                // unknown sizes.
+                if obj.name(&self.objects) == "_simd"
+                    && obj
+                        .pkg(&self.objects)
+                        .is_some_and(|p| self.packages.get(p).path() == "simd")
+                {
+                    var_size = true;
+                }
+
+                *self.var_size.entry(t).or_insert(var_size)
             }
-            seen.push(named);
-        }
-        let u = t.underlying(&self.types);
-        match self.types.get(u) {
             TypeData::Array(_) => {
-                self.has_var_size_inner(crate::array::array_elem(&self.types, u), seen)
+                // The array length is already computed. If it was a valid
+                // length, it is constant; else, an error was reported in the
+                // computation.
+                let elem = crate::array::array_elem(&self.types, t);
+                self.has_var_size(elem)
             }
             TypeData::Struct(_) => {
-                let n = struct_num_fields(&self.types, u);
+                let n = struct_num_fields(&self.types, t);
                 for i in 0..n {
-                    let f = struct_field(&self.types, u, i);
+                    let f = struct_field(&self.types, t, i);
                     let ftyp = f.typ(&self.objects).expect("struct field has a type");
-                    if self.has_var_size_inner(ftyp, seen) {
+                    if self.has_var_size(ftyp) {
                         return true;
                     }
                 }
                 false
             }
-            TypeData::Interface(_) => crate::predicates::is_type_param(&self.types, t),
+            TypeData::TypeParam(_) => true,
             _ => false,
         }
+    }
+
+    /// `check.objPathIdx[t.obj]` for the `Named` `t` declared by `obj`.
+    ///
+    /// An instance is on the path only if `has_var_size` pushed that very
+    /// instance (Go: its own `TypeName`); a declared type matches its
+    /// object anywhere on the path except where it stands for an instance.
+    fn var_size_path_index(&self, t: TypeId, obj: ObjectId, is_instance: bool) -> Option<usize> {
+        if is_instance {
+            return self
+                .var_size_path
+                .iter()
+                .find(|&&(_, typ)| typ == t)
+                .map(|&(i, _)| i);
+        }
+        self.obj_path.iter().enumerate().position(|(i, &o)| {
+            o == obj
+                && !self.var_size_path.iter().any(|&(j, typ)| {
+                    j == i && matches!(self.types.get(typ), TypeData::Named(n) if n.is_instance())
+                })
+        })
+    }
+
+    /// `check.cycleError(cycle, firstInSrc(cycle))` for the cycle
+    /// `obj_path[i..]` found by `has_var_size`.
+    ///
+    /// Go adds a `\t%s refers to %s` line per edge; guff keeps the first
+    /// line only (as `valid_type_cycle_error` does). An instance shares its
+    /// origin's object, so it is reported at the declaration rather than
+    /// at the instantiation.
+    fn var_size_cycle_error(&mut self, i: usize) {
+        let cycle: Vec<(ObjectId, Option<TypeId>)> = (i..self.obj_path.len())
+            .map(|k| {
+                let obj = self.obj_path[k];
+                let typ = self
+                    .var_size_path
+                    .iter()
+                    .find(|&&(j, _)| j == k)
+                    .map(|&(_, t)| t)
+                    .or_else(|| obj.typ(&self.objects));
+                (obj, typ)
+            })
+            .collect();
+        // firstInSrc: the element with the smallest source position.
+        let mut start = 0;
+        for (k, &(o, _)) in cycle.iter().enumerate().skip(1) {
+            if o.pos(&self.objects) < cycle[start].0.pos(&self.objects) {
+                start = k;
+            }
+        }
+        let (obj, typ) = cycle[start];
+        let is_tname = matches!(self.objects.get(obj), ObjectData::TypeName(_));
+        // If obj is a type alias, mark it as valid (not broken) in order to
+        // avoid follow-on errors.
+        if let Some(a) = typ.filter(|&a| is_tname && matches!(self.types.get(a), TypeData::Alias(_))) {
+            let invalid = self.invalid_type();
+            crate::alias::alias_set_rhs(&mut self.types, a, invalid);
+        }
+        let name = self.cycle_name(obj, typ);
+        let msg = match (cycle.len() == 1, is_tname) {
+            (true, true) => format!("invalid recursive type: {} refers to itself", name),
+            (true, false) => format!("invalid cycle in declaration: {} refers to itself", name),
+            (false, true) => format!("invalid recursive type {}", name),
+            (false, false) => format!("invalid cycle in declaration of {}", name),
+        };
+        self.error(obj.pos(&self.objects), Code::InvalidDeclCycle, msg);
     }
 
     /// The `BasicKind` of `t` if its underlying type is a `Basic`, else `None`.

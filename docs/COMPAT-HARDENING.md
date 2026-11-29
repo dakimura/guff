@@ -38794,3 +38794,15 @@ go/parser は 2 個目以降の添字が型として読めれば（識別子・`
 **測定**: go1.27.1 の go/types と完全一致。単一パッケージ 19 形（`check_files.rs` の `assignment_errors_render_the_operand_and_the_cause`：型違い・pointer receiver・missing method・wrong type（have/want）・interface 同士・need type assertion・型パラメータ 3 形・alias の型（`cannot assign A to int (in P)`。上流は unalias 前の `x.typ()` を描く。self-review で判明）・return・slice リテラル・呼び出し引数・overflows・truncated・名前付き string・`*I`・untyped string・map 代入）と、別パッケージ `example.com/q` の型 5 行（`assignment_cause_qualifier.rs`）。既存 test の旧文言 3 箇所（map index の untyped 定数・`take(pair())`・`*Route` の return）も上流の実測に合わせた。
 
 **残り**: 変換エラーの `: cause`（`convertible_to` は cause を返さない）。`X does not satisfy Y` の qualifier。呼び出し引数の中のエラー数の差（上流 2 回・guff 1 回）は前回のまま。
+
+### 2026-11-30 — guff-types：go1.27 の `hasVarSize`（Phase 9 台帳 types #18）
+
+guff の `has_var_size` は 1.26 の形（`seen` で黙って打ち切る、cycle を報告しない）で、`type A [unsafe.Sizeof(S{})]byte; type S struct{ a A }` を何も言わずに通し、`type T[P any] struct{ T[P] }; const _ = unsafe.Sizeof(T[int]{})` で stack overflow していた（`conf_sizeof` が無限再帰）。
+- `Checker::has_var_size(&mut self)` に。Named は (1) `var_size` キャッシュ (2) `obj_path` 上にあれば cycle を報告して true (3) push して underlying を再帰、`simd._simd` は true、の順。上流は instance ごとに TypeName を作るので `objPathIdx[t.obj]` で `T` と `T[int]` を区別できるが、guff の instance は origin の object を共有する。`has_var_size` が push した Named を `var_size_path`（obj_path の添字と型）に残し、instance はその型で、宣言型は object で（instance の entry を除いて）照合する。
+- cycle の報告は `cycleError` の 1 行目（`invalid recursive type[: X refers to itself]`、型以外は `invalid cycle in declaration`、alias は valid に戻す）。名前は `cycle_name`（instance は `T[int]`）。
+- const の初期化子：`init_const` の `initializer is not constant` を上流の `%s is not constant` に。`Checker::expr` の exclude はまだ DEFERRED なので、const 宣言だけ `exclude(novalue|builtin|typexpr)` を掛けた（`const _ = int` は `int (type) is not an expression`）。
+
+**測定**: go1.27.1 の go/types を呼ぶ小さな main（全 Error を出す）と、`tests/has_var_size.rs` の 9 テスト（issue52915/75918/76478/77382、Named 3 段・入れ子 array・`type S B`・alias・instance 経由・Alignof・同じ cycle を 2 回・pointer で切れる形・型パラメータ（Sizeof/Alignof/Offsetof/instance）・simd とそれ以外の path・const 初期化子 7 形）で完全一致（instance の cycle の位置だけ宣言位置にした）。simd は `"simd"` を差し替える importer を足した main で測った。上流 testdata のうち `unsafe` を import する 33 ファイルで 1 行目の一致 209→242、上流に無い行 186→180、失った行 0。
+
+**残り**: 台帳 #18 の「残り」（#17 `isComplete` が無いので、上流が operand を捨てる形で `must be constant` を余分に出す。instance の cycle の位置）。issue52915 の関数本体の `T[P]{}` に出る `invalid composite literal type T[P]` は main でも `T[int]{}` で出る既存差（上流は `isValid(utyp)` を見る、guff は base を見る）。
+
