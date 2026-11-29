@@ -312,10 +312,7 @@ impl Checker {
     /// Build the message for `invalidConversion`.
     fn invalid_conversion_msg(&self, code: Code, x: &Operand, target: TypeId) -> String {
         let target_str = self.type_str(target);
-        let x_str = x
-            .typ
-            .map(|t| self.type_str(t))
-            .unwrap_or_else(|| "value".to_string());
+        let x_str = self.operand_string_of(x);
         match code {
             Code::TruncatedFloat => format!("{} truncated to {}", x_str, target_str),
             Code::NumericOverflow => format!("{} overflows {}", x_str, target_str),

@@ -515,7 +515,33 @@ impl fmt::Display for Value {
 }
 
 impl Value {
-    /// Returns the full-precision string form, suitable for round-tripping.
+    /// Returns a short, quoted (human-readable) form of the value, exactly as
+    /// Go's `constant.Value.String()` does: strings are quoted and shortened,
+    /// and floats and fractions are printed with `%.6g` (`3/2` is `1.5`,
+    /// `1e30` is `1e+30`). [`fmt::Display`] differs for fractions (it prints
+    /// them exactly) and is kept for its existing callers.
+    ///
+    /// Equivalent to Go's `constant.Value.String()`.
+    pub fn go_string(&self) -> String {
+        match self {
+            Value::Rat(v) => {
+                // ratVal.String is rtof(x).String().
+                let (f, _) = approx_rbig_as_f64(v);
+                let is_int = *v.denominator() == dashu::integer::UBig::ONE;
+                float_val_string(f, rbig_signum(v) == 0, is_int).unwrap_or_else(|| self.to_string())
+            }
+            Value::Float(v) => {
+                let (f, _) = float64_val(self);
+                let repr = v.repr();
+                let is_int = repr.exponent() >= 0 || repr.significand().is_zero();
+                float_val_string(f, fbig_is_zero(v), is_int).unwrap_or_else(|| self.to_string())
+            }
+            Value::Complex { re, im } => format!("({} + {}i)", re.go_string(), im.go_string()),
+            _ => self.to_string(),
+        }
+    }
+
+
     ///
     /// Equivalent to Go's `constant.Value.ExactString()`.
     pub fn exact_string(&self) -> String {
@@ -585,5 +611,84 @@ fn quote_shortened(s: &[u8]) -> String {
     }
     let mut out: String = quoted.chars().take(MAX_LEN - 3).collect();
     out.push_str("...");
+    out
+}
+
+/// The float64-range half of Go's `floatVal.String`: `%.6g`, or the shortest
+/// `%g` when `%.6g` would hide that a non-integer is not an integer. `None`
+/// when `f` (the nearest float64) underflows to 0 or overflows to infinity;
+/// the caller then falls back to the exact form.
+// DEFERRED: Go's manual mantissa/exponent form (`%.6ge%+d`) for values out of
+// float64 range (both floats and fractions: `1e-400` prints as its exact
+// fraction instead of `1e-400`).
+fn float_val_string(f: f64, is_zero: bool, is_int: bool) -> Option<String> {
+    if is_zero != (f == 0.0) || f.is_infinite() {
+        return None;
+    }
+    let s = format_g(f, Some(6));
+    if !is_int && !s.contains('.') {
+        return Some(format_g(f, None));
+    }
+    Some(s)
+}
+
+/// Go's `strconv.FormatFloat(f, 'g', prec, 64)` (`prec` `None` = shortest):
+/// `%e` when the decimal exponent is < -4 or >= the precision (6 for the
+/// shortest form), else `%f`; trailing zeros are dropped.
+fn format_g(f: f64, prec: Option<usize>) -> String {
+    if f == 0.0 {
+        return if f.is_sign_negative() { "-0".into() } else { "0".into() };
+    }
+    // Decimal digits and exponent, rounded to `prec` significant digits.
+    let e_form = match prec {
+        Some(p) => format!("{:.*e}", p.max(1) - 1, f),
+        None => format!("{:e}", f),
+    };
+    let (mant, exp) = e_form.split_once('e').expect("{:e} has an exponent");
+    let exp: i32 = exp.parse().expect("{:e} exponent is an integer");
+    let neg = mant.starts_with('-');
+    let digits: String = mant.chars().filter(|c| c.is_ascii_digit()).collect();
+    let digits = digits.trim_end_matches('0');
+    let digits = if digits.is_empty() { "0" } else { digits };
+    let eprec = match prec {
+        Some(p) => p.max(1) as i32,
+        None => 6,
+    };
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if exp < -4 || exp >= eprec {
+        out.push_str(&digits[..1]);
+        if digits.len() > 1 {
+            out.push('.');
+            out.push_str(&digits[1..]);
+        }
+        out.push('e');
+        out.push(if exp < 0 { '-' } else { '+' });
+        let a = exp.unsigned_abs();
+        if a < 10 {
+            out.push('0');
+        }
+        out.push_str(&a.to_string());
+    } else if exp < 0 {
+        out.push_str("0.");
+        for _ in 0..(-exp - 1) {
+            out.push('0');
+        }
+        out.push_str(digits);
+    } else {
+        let int_len = exp as usize + 1;
+        if digits.len() <= int_len {
+            out.push_str(digits);
+            for _ in digits.len()..int_len {
+                out.push('0');
+            }
+        } else {
+            out.push_str(&digits[..int_len]);
+            out.push('.');
+            out.push_str(&digits[int_len..]);
+        }
+    }
     out
 }
