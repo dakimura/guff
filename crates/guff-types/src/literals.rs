@@ -487,7 +487,9 @@ impl Checker {
                             dup
                         };
                         if duplicate {
-                            let ks = self.operand_str(&xk);
+                            // go/types prints `x.val` (constant.Value's
+                            // String), not the operand.
+                            let ks = val.go_string();
                             self.error(
                                 kv.key.pos().0 as u32,
                                 Code::DuplicateLitKey,

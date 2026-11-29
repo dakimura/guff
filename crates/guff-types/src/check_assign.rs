@@ -198,7 +198,7 @@ impl Checker {
         }
 
         if !ok {
-            let (xs, ts) = (self.operand_str(x), self.type_str(t));
+            let (xs, ts) = (self.operand_string_of(x), self.type_str(t));
             self.error(
                 x.pos() as u32,
                 Code::InvalidConversion,

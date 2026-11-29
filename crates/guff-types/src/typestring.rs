@@ -70,6 +70,26 @@ pub fn signature_string(
     w.buf
 }
 
+/// Writes `name` followed by signature `sig` without parameter names, e.g.
+/// `M(int) error`.
+///
+/// Equivalent to `Checker.funcString(f, false)` (`lookup.go`), which
+/// `missingMethod` uses for its `have`/`want` lines.
+pub fn func_string(
+    arena: &TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    name: &str,
+    sig: TypeId,
+    qf: Qualifier<'_>,
+) -> String {
+    let mut w = TypeWriter::new(arena, oarena, parena, qf);
+    w.buf.push_str(name);
+    w.param_names = false;
+    w.signature(sig);
+    w.buf
+}
+
 const TERM_SEP: &str = " | ";
 
 struct TypeWriter<'a> {

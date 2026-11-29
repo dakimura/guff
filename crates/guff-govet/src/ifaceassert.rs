@@ -35,6 +35,7 @@ fn iface_conflict(pass: &Pass<'_>, v: guff_types::TypeId, t: guff_types::TypeId)
         v,
         t,
         false,
+        None, // only `wrong_type` is read; the cause is unused
     )?;
     if !mm.wrong_type {
         return None;

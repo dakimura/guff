@@ -158,7 +158,7 @@ impl Checker {
     /// `x (variable of type T constrained by any)`.
     ///
     /// This is the `%s`-of-an-operand case of `sprintf`; prefer it over
-    /// [`Checker::operand_str`] wherever upstream passes the operand `x`
+    /// `expr_string` wherever upstream passes the operand `x`
     /// (not `x.expr`) to `errorf`.
     ///
     /// guff marks the predeclared `nil` with [`OperandMode::NilValue`]
