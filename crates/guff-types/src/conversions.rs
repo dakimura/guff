@@ -27,22 +27,17 @@
 //! ## `check == nil` semantics
 //!
 //! Go gates slice→array (`go1.20`) and slice→array-pointer (`go1.17`)
-//! conversions behind `check == nil || check.allowVersion(...)`. We are
-//! Checker-less here, which is exactly Go's `check == nil` ("exported API
-//! call, all methods type-checked") path — so those conversions are always
-//! permitted, with no version error produced.
+//! conversions behind `check == nil || check.allowVersion(...)`.
+//! [`convertible_to`] is Go's `check == nil` ("exported API call, all methods
+//! type-checked") path, so those conversions are always permitted. The
+//! Checker calls [`convertible_to_cause`] with its version gates
+//! ([`AllowVersionFn`]) and a cause.
 //!
-//! ## Deferred to Tier 4 (`Checker`)
-//!
-//! `Checker.conversion(x, T)` — the driver that mutates the operand in place,
-//! evaluates constant conversions via `representableConst`, emits
-//! `InvalidConversion` errors, and calls `updateExprType` — is **not** ported
-//! here. It pulls in `Checker.errorf`/`sprintf`/`updateExprType` and the
-//! constant machinery, none of which exists until the Checker chunk. See the
-//! forward-pointer comment at the bottom of this file.
+//! `Checker.conversion` (the in-place driver) lives in `check_assign.rs`.
 
 use crate::arena::{ObjectArena, PackageArena, TypeArena, TypeData, TypeId};
 use crate::array::array_elem;
+use crate::assignments::Cause;
 use crate::basic::BasicKind;
 use crate::interface::interface_compute_typeset;
 use crate::operand::Operand;
@@ -54,6 +49,7 @@ use crate::predicates::{
 use crate::slice::slice_elem;
 use crate::typeparam::type_param_iface;
 use crate::typeset::TypeSet;
+use crate::version::GoVersion;
 
 /// Reports whether the underlying type of `typ` is the predeclared
 /// `uintptr` basic type.
@@ -101,8 +97,8 @@ pub fn is_bytes_or_runes(arena: &TypeArena, typ: TypeId) -> bool {
 /// type `t` (Go's `operand.assignableTo`, ignoring the returned error code).
 /// See the module docs for why this is injected rather than called directly.
 ///
-/// Equivalent to `(x *operand) convertibleTo`. The `*cause` out-parameter is
-/// dropped — it only feeds error messages, which belong to the Checker chunk.
+/// Equivalent to `(x *operand) convertibleTo` with `check == nil` and a nil
+/// `cause`; [`convertible_to_cause`] is the Checker-side form.
 pub fn convertible_to(
     arena: &mut TypeArena,
     oarena: &ObjectArena,
@@ -111,11 +107,50 @@ pub fn convertible_to(
     target: TypeId,
     assignable_to: &dyn Fn(&mut TypeArena, &ObjectArena, &PackageArena, &Operand, TypeId) -> bool,
 ) -> bool {
+    let assignable = |a: &mut TypeArena,
+                      o: &ObjectArena,
+                      p: &PackageArena,
+                      x: &Operand,
+                      t: TypeId,
+                      _: Option<&mut Cause<'_>>| assignable_to(a, o, p, x, t);
+    convertible_to_cause(arena, oarena, parena, x, target, &assignable, None, None)
+}
+
+/// The injected `assignableTo` of [`convertible_to_cause`]: like
+/// [`crate::assignments::assignable_to_cause`], it fills in the cause (when
+/// one is given) on failure.
+pub type AssignableCauseFn<'a> = dyn Fn(&mut TypeArena, &ObjectArena, &PackageArena, &Operand, TypeId, Option<&mut Cause<'_>>) -> bool
+    + 'a;
+
+/// The Checker's `allowVersion`, asked only when a slice → array
+/// (`go1.20`) or slice → array-pointer (`go1.17`) conversion is reached, so
+/// the common conversions never compute the effective version.
+pub type AllowVersionFn<'a> = dyn Fn(&GoVersion) -> bool + 'a;
+
+/// [`convertible_to`], also filling in Go's `*cause` when one is given.
+///
+/// `allow_version` is `None` for Go's `check == nil` (both slice conversions are
+/// allowed); otherwise a refused version gate fails with its cause. The
+/// type-parameter cases prepend `cannot convert … (in P)` to the cause so far
+/// (Go's local `errorf`), which only happens with a cause, as in Go
+/// (`check != nil && cause != nil`).
+///
+/// Equivalent to `(x *operand) convertibleTo`.
+#[allow(clippy::too_many_arguments)]
+pub fn convertible_to_cause(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    x: &Operand,
+    target: TypeId,
+    assignable_to: &AssignableCauseFn<'_>,
+    allow_version: Option<&AllowVersionFn<'_>>,
+    mut cause: Option<&mut Cause<'_>>,
+) -> bool {
     // "x is assignable to T"
-    if assignable_to(arena, oarena, parena, x, target) {
+    if assignable_to(arena, oarena, parena, x, target, cause.as_deref_mut()) {
         return true;
     }
-
     // x.typ should be set by the time a conversion is checked; if it isn't
     // we can't say anything structural, so refuse defensively. (Go assumes
     // x.typ != nil here.)
@@ -192,21 +227,33 @@ pub fn convertible_to(
     // "V is a slice, T is an array or pointer-to-array type,
     // and the slice and array types have identical element types."
     //
-    // We are Checker-less (= Go's `check == nil`), so the go1.20 / go1.17
-    // version gates are always satisfied.
+    // `versions == None` is Go's `check == nil`: both gates are satisfied.
     if matches!(arena.get(vu), TypeData::Slice(_)) {
         let s_elem = slice_elem(arena, vu);
         if matches!(arena.get(tu), TypeData::Array(_)) {
             let a_elem = array_elem(arena, tu);
             if identical(arena, oarena, parena, s_elem, a_elem) {
-                return true;
+                if allow_version.is_none_or(|f| f(&crate::version::go1_20())) {
+                    return true;
+                }
+                if let Some(c) = cause.as_deref_mut() {
+                    c.msg = "conversion of slice to array requires go1.20 or later".to_string();
+                }
+                return false;
             }
         } else if matches!(arena.get(tu), TypeData::Pointer(_)) {
             let base_u = pointer_elem(arena, tu).underlying(arena);
             if matches!(arena.get(base_u), TypeData::Array(_)) {
                 let a_elem = array_elem(arena, base_u);
                 if identical(arena, oarena, parena, s_elem, a_elem) {
-                    return true;
+                    if allow_version.is_none_or(|f| f(&crate::version::go1_17())) {
+                        return true;
+                    }
+                    if let Some(c) = cause.as_deref_mut() {
+                        c.msg =
+                            "conversion of slice to array pointer requires go1.17 or later".to_string();
+                    }
+                    return false;
                 }
             }
         }
@@ -217,6 +264,26 @@ pub fn convertible_to(
         return false;
     }
 
+    // Go's local `errorf`: wrap the cause so far (only with a cause).
+    fn wrap(
+        arena: &TypeArena,
+        oarena: &ObjectArena,
+        parena: &PackageArena,
+        cause: Option<&mut Cause<'_>>,
+        parts: &[(&str, TypeId)],
+        tail: &str,
+    ) {
+        if let Some(c) = cause {
+            let mut msg = String::new();
+            for (lit, t) in parts {
+                msg.push_str(lit);
+                msg.push_str(&(c.type_str)(arena, oarena, parena, *t));
+            }
+            msg.push_str(tail);
+            c.wrap(msg);
+        }
+    }
+
     // generic cases with specific type terms
     // (generic operands cannot be constants, so we can ignore x.val)
     match (vp_is_tparam, tp_is_tparam) {
@@ -224,31 +291,74 @@ pub fn convertible_to(
             let v_terms = tparam_terms(arena, oarena, parena, v);
             let t_terms = tparam_terms(arena, oarena, parena, t);
             // `Vp.is`: all V terms must hold; "no specific types" ⇒ false.
-            v_terms.iter().all(|&(_, v_typ)| {
+            let mut xx = x.clone(); // don't clobber outer x
+            for &(_, v_typ) in &v_terms {
                 let Some(vt) = v_typ else { return false };
-                let mut xx = x.clone(); // don't clobber outer x
                 xx.typ = Some(vt);
-                t_terms.iter().all(|&(_, t_typ)| {
+                for &(_, t_typ) in &t_terms {
                     let Some(tt) = t_typ else { return false };
-                    convertible_to(arena, oarena, parena, &xx, tt, assignable_to)
-                })
-            })
+                    let ok = convertible_to_cause(
+                        arena, oarena, parena, &xx, tt, assignable_to, allow_version, cause.as_deref_mut(),
+                    );
+                    if !ok {
+                        wrap(
+                            arena,
+                            oarena,
+                            parena,
+                            cause,
+                            &[("cannot convert ", vt), (" (in ", v), (") to type ", tt), (" (in ", t)],
+                            ")",
+                        );
+                        return false;
+                    }
+                }
+            }
+            true
         }
         (true, false) => {
             let v_terms = tparam_terms(arena, oarena, parena, v);
-            v_terms.iter().all(|&(_, v_typ)| {
+            let mut xx = x.clone(); // don't clobber outer x
+            for &(_, v_typ) in &v_terms {
                 let Some(vt) = v_typ else { return false };
-                let mut xx = x.clone(); // don't clobber outer x
                 xx.typ = Some(vt);
-                convertible_to(arena, oarena, parena, &xx, target, assignable_to)
-            })
+                let ok = convertible_to_cause(
+                    arena, oarena, parena, &xx, target, assignable_to, allow_version, cause.as_deref_mut(),
+                );
+                if !ok {
+                    // Go prints `origT` (the target before unaliasing).
+                    wrap(
+                        arena,
+                        oarena,
+                        parena,
+                        cause,
+                        &[("cannot convert ", vt), (" (in ", v), (") to type ", target)],
+                        "",
+                    );
+                    return false;
+                }
+            }
+            true
         }
         (false, true) => {
             let t_terms = tparam_terms(arena, oarena, parena, t);
-            t_terms.iter().all(|&(_, t_typ)| {
+            for &(_, t_typ) in &t_terms {
                 let Some(tt) = t_typ else { return false };
-                convertible_to(arena, oarena, parena, x, tt, assignable_to)
-            })
+                let ok = convertible_to_cause(
+                    arena, oarena, parena, x, tt, assignable_to, allow_version, cause.as_deref_mut(),
+                );
+                if !ok {
+                    wrap(
+                        arena,
+                        oarena,
+                        parena,
+                        cause,
+                        &[("cannot convert ", x_typ), (" to type ", tt), (" (in ", t)],
+                        ")",
+                    );
+                    return false;
+                }
+            }
+            true
         }
         (false, false) => false,
     }
@@ -278,22 +388,3 @@ pub(crate) fn tparam_terms(
     });
     terms
 }
-
-// ---------------------------------------------------------------------------
-// Forward pointer for the Checker chunk (Tier 4) — `Checker.conversion`.
-//
-// Go's `(check *Checker) conversion(x *operand, T Type)` is the in-place
-// conversion driver. It is NOT ported here because it needs:
-//
-//   - `representableConst` + `constant.*` for the constant-conversion path,
-//   - `check.errorf(x, InvalidConversion, ...)` for diagnostics,
-//   - `check.updateExprType(x.expr, final, true)` for untyped-result typing,
-//   - `check.allowVersion(...)` (we approximate with the `check == nil` path
-//     inside `convertible_to`).
-//
-// When lifted, it will live on the Checker and call `convertible_to` with a
-// real `assignable_to` closure backed by `Checker.implements`. Sketch:
-//
-//     impl Checker {
-//         fn conversion(&mut self, x: &mut Operand, t: TypeId) { ... }
-//     }

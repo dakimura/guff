@@ -90,7 +90,7 @@ pub struct Cause<'c> {
 impl Cause<'_> {
     /// `assignableTo`'s local `errorf`: the new message wraps the cause so far
     /// on a following, tab-indented line.
-    fn wrap(&mut self, msg: String) {
+    pub(crate) fn wrap(&mut self, msg: String) {
         let mut msg = msg;
         if !self.msg.is_empty() {
             msg.push_str("\n\t");

@@ -25,7 +25,7 @@ use crate::basic::BasicKind;
 use crate::check::Checker;
 use crate::check_expr_const::representable_const;
 use crate::check_lookup::{implements as implements_fn, implements_qf};
-use crate::conversions::convertible_to as convertible_to_fn;
+use crate::conversions::{convertible_to_cause as convertible_to_cause_fn};
 use crate::object::var::{new_var, VarKind};
 use crate::operand::{Operand, OperandMode};
 use crate::predicates::{
@@ -166,8 +166,19 @@ impl Checker {
 
     /// Is the conversion `target(x)` valid?
     ///
-    /// Checker-driven wrapper over [`crate::conversions::convertible_to`].
+    /// Checker-driven wrapper over [`crate::conversions::convertible_to_cause`]
+    /// (with the Checker's version gates for the slice conversions).
     pub fn convertible_to(&mut self, x: &Operand, target: TypeId) -> bool {
+        self.convertible_to_impl(x, target, false).0
+    }
+
+    /// [`Self::convertible_to`], also returning Go's `cause` (empty when there
+    /// is none) with types qualified relative to the package being checked.
+    pub fn convertible_to_with_cause(&mut self, x: &Operand, target: TypeId) -> (bool, String) {
+        self.convertible_to_impl(x, target, true)
+    }
+
+    fn convertible_to_impl(&mut self, x: &Operand, target: TypeId, want_cause: bool) -> (bool, String) {
         // A conversion's first question is "is x assignable to T", so it needs
         // the same lazy completion `assignable_to` does. Without it a
         // conversion to an interface written *above* the method that satisfies
@@ -179,18 +190,64 @@ impl Checker {
             self.prepare_method_set(v);
         }
         self.prepare_method_set(target);
-        let assignable =
-            |a: &mut TypeArena, o: &ObjectArena, p: &PackageArena, x: &Operand, t: TypeId| {
+        // `check.allowVersion`, evaluated only on the slice → array paths.
+        let env_version = &self.env.version;
+        let allow_version = |want: &crate::version::GoVersion| {
+            let v = crate::version::as_go_version(env_version);
+            !v.is_valid() || v.cmp(want) >= 0
+        };
+        if !want_cause {
+            let assignable = |a: &mut TypeArena,
+                              o: &ObjectArena,
+                              p: &PackageArena,
+                              x: &Operand,
+                              t: TypeId,
+                              _: Option<&mut Cause<'_>>| {
                 assignable_to_fn(a, o, p, x, t, &implements_closure, &representable_closure).ok
             };
-        convertible_to_fn(
+            let ok = convertible_to_cause_fn(
+                &mut self.types,
+                &self.objects,
+                &self.packages,
+                x,
+                target,
+                &assignable,
+                Some(&allow_version),
+                None,
+            );
+            return (ok, String::new());
+        }
+        let cur = self.pkg;
+        let qf = move |pkg, parena: &PackageArena| crate::format::qualifier(cur, pkg, parena);
+        let implements = |a: &mut TypeArena, o: &ObjectArena, p: &PackageArena, v, t| {
+            implements_qf(a, o, p, v, t, false, Some(&qf))
+        };
+        let type_str = |a: &TypeArena, o: &ObjectArena, p: &PackageArena, t| {
+            crate::typestring::type_string(a, o, p, t, Some(&qf))
+        };
+        let assignable = |a: &mut TypeArena,
+                          o: &ObjectArena,
+                          p: &PackageArena,
+                          x: &Operand,
+                          t: TypeId,
+                          c: Option<&mut Cause<'_>>| {
+            assignable_to_cause_fn(a, o, p, x, t, &implements, &representable_closure, c).ok
+        };
+        let mut cause = Cause {
+            msg: String::new(),
+            type_str: &type_str,
+        };
+        let ok = convertible_to_cause_fn(
             &mut self.types,
             &self.objects,
             &self.packages,
             x,
             target,
             &assignable,
-        )
+            Some(&allow_version),
+            Some(&mut cause),
+        );
+        (ok, cause.msg)
     }
 
     /// Type-check the conversion `T(x)` in place (the result is left in `x`).
@@ -201,10 +258,8 @@ impl Checker {
     /// and the untyped-argument final-type update (so e.g. `[]byte("foo")`
     /// records the constant `"foo"` as `string`, not `[]byte`).
     ///
-    /// DEFERRED: the constant-to-type-parameter branch falls back to
-    /// `convertible_to` (precise per-term overflow causes are not produced);
-    /// the `allString` check for the integer→string final-type case looks only
-    /// at the target's underlying type (type-parameter targets are
+    /// DEFERRED: the `allString` check for the integer→string final-type case
+    /// looks only at the target's underlying type (type-parameter targets are
     /// approximated).
     pub fn conversion(&mut self, x: &mut Operand, t: TypeId) {
         let const_arg = x.mode == OperandMode::Constant;
@@ -212,6 +267,7 @@ impl Checker {
         let t_const = is_const_type(&self.types, t);
 
         let mut ok = false;
+        let mut cause = String::new();
 
         if const_arg && t_const {
             // constant conversion
@@ -230,24 +286,64 @@ impl Checker {
                 return;
             }
         } else if const_arg && is_type_param(&self.types, t) {
-            // x converts to T if it converts to each specific type in T's type
-            // set. DEFERRED: precise per-term overflow causes — reuse the
-            // structural `convertible_to`, which recurses over the terms.
-            ok = self.convertible_to(x, t);
+            // x is convertible to T if it is convertible to each specific type
+            // in the type set of T. If T's type set is empty, or if it doesn't
+            // have specific types, constant x cannot be converted.
+            let mut terms: Vec<Option<TypeId>> = Vec::new();
+            crate::under::under_is(&mut self.types, &self.objects, &self.packages, t, |u| {
+                terms.push(u);
+                true
+            });
+            ok = true;
+            for u in terms {
+                // u is None if there are no specific type terms
+                let Some(u) = u else {
+                    cause = format!("{} does not contain specific types", self.type_str(t));
+                    ok = false;
+                    break;
+                };
+                if is_string(&self.types, x_typ)
+                    && crate::conversions::is_bytes_or_runes(&self.types, u)
+                {
+                    continue;
+                }
+                let mut probe = x.clone(); // `constConvertibleTo(u, nil)`: x.val is not updated
+                if !self.const_convertible_to(&mut probe, u) {
+                    cause = if is_integer(&self.types, x_typ) && is_integer(&self.types, u) {
+                        // see comment above on constant conversion
+                        let vs = x.val.as_ref().map(|v| v.go_string()).unwrap_or_default();
+                        format!("constant {} overflows {} (in {})", vs, self.type_str(u), self.type_str(t))
+                    } else {
+                        format!(
+                            "cannot convert {} to type {} (in {})",
+                            self.operand_string_of(x),
+                            self.type_str(u),
+                            self.type_str(t)
+                        )
+                    };
+                    ok = false;
+                    break;
+                }
+            }
             x.mode = OperandMode::Value; // type parameters are not constants
         } else if self.convertible_to(x, t) {
             // non-constant conversion
             ok = true;
             x.mode = OperandMode::Value;
+        } else {
+            // Only a failed conversion needs Go's cause: build it on this
+            // (rare) path rather than formatting types on every conversion.
+            cause = self.convertible_to_with_cause(x, t).1;
         }
 
         if !ok {
             let (xs, ts) = (self.operand_string_of(x), self.type_str(t));
-            self.error(
-                x.pos() as u32,
-                Code::InvalidConversion,
-                format!("cannot convert {} to type {}", xs, ts),
-            );
+            let msg = if cause.is_empty() {
+                format!("cannot convert {} to type {}", xs, ts)
+            } else {
+                format!("cannot convert {} to type {}: {}", xs, ts, cause)
+            };
+            self.error(x.pos() as u32, Code::InvalidConversion, msg);
             x.mode = OperandMode::Invalid;
             return;
         }

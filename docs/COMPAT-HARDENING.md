@@ -38806,3 +38806,14 @@ guff の `has_var_size` は 1.26 の形（`seen` で黙って打ち切る、cycl
 
 **残り**: 台帳 #18 の「残り」（#17 `isComplete` が無いので、上流が operand を捨てる形で `must be constant` を余分に出す。instance の cycle の位置）。issue52915 の関数本体の `T[P]{}` に出る `invalid composite literal type T[P]` は main でも `T[int]{}` で出る既存差（上流は `isValid(utyp)` を見る、guff は base を見る）。
 
+
+### 2026-11-30 — guff-types：変換エラーの `cannot convert x to type T[: cause]`
+
+#71 の「残り」。guff の `convertible_to` は cause を捨てていて（doc に「dropped」）、変換の失敗はいつも `cannot convert x to type T` だけだった。const → 型パラメータの枝も `convertible_to` に落としていたので、上流の `constant 300 overflows int8 (in T)`／`cannot convert 1.5 (untyped float constant) to type int (in T)`／`U does not contain specific types` が出ていなかった。slice → array（go1.20）／array pointer（go1.17）の version gate は Checker でも常に通していた（上流は `check.allowVersion` で拒否し、cause に `conversion of slice to array requires go1.20 or later`）。
+- free の `convertible_to_cause`（Go の `cause *string`）を足した。注入する `assignableTo` は cause を受け取り、#71 の `assignable_to_cause` をそのまま使う。型パラメータの 3 枝は上流の local `errorf` どおり `cannot convert V (in Vp) to type T (in Tp)`（片側だけの 2 形も）を先頭に付け、それまでの cause を `\n\t` で後ろに連結する。cause は 1 つを共有し、項の反復は最初の失敗で止まる（上流と同じ）。既存の `convertible_to` は `check == nil`・cause 無しのラッパー。
+- `Checker::convertible_to` は version gate（`AllowVersionFn`。slice の枝に着いたときだけ版を計算する）を渡す。cause は失敗したときだけ `convertible_to_with_cause` でもう一度測って作る（成功する変換ごとに型を描かない）。qualifier は #71 と同じ `implements_qf`／`type_string(cur)`。
+- `Checker.conversion` の const ＋型パラメータ枝を `underIs` の移植に（DEFERRED を外した）。string → bytes/runes の項は通し、整数同士は `constant %s overflows %s (in %s)`、それ以外は operand 付きの `cannot convert … (in T)`。
+
+**測定**: go1.27.1 の go/types（`types.Config{Error: …}` で全件を出す小さな main、source importer、module `example.com` の `q`／`p`）と完全一致（`crates/guff-types/tests/conversion_cause.rs`）。22 行：pointer receiver・wrong type（have/want）・別パッケージの型と alias（`a (variable of struct type A)` に対し cause は `q.T does not implement J`）・need type assertion・cause 無しの形（`string(f)`・`int(b)`・`[]int("x")`・`[2]string(x)`・struct）・Vp+Tp・Vp のみ 2 形・Tp のみ（`cannot assign []int to string (in T)` が `\n\t` で続く入れ子）・const＋型パラメータの 3 種＋string→bytes/runes の通過・制約が interface（I・any）の cause 無し形。version gate は go1.19 で 2 行（slice→array と、型パラメータ経由の入れ子）。未変更の main では 2 テストとも落ちることを確認した。
+
+**残り**: `X does not satisfy Y` の qualifier（`implements_qf` を `Checker::implements` に）。`check_expr_const.rs` の untyped 変換の `cannot convert … to type …` は別経路で未確認。
