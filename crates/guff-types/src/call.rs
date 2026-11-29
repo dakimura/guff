@@ -1311,16 +1311,16 @@ impl Checker {
 
         if x.mode == OperandMode::TypeExpr {
             // Method expression `T.M`: the receiver becomes the first param.
+            // A field selected from a type expression (`S.x`) is reported
+            // at `e.X` (go1.27 `case *Var:` in selector).
             if !is_func {
                 self.error(
-                    e.sel.pos().0 as u32,
+                    e.x.pos().0 as u32,
                     Code::MissingFieldOrMethod,
                     format!(
-                        "{}.{} undefined (type {} has no method {})",
-                        self.operand_str(x),
+                        "operand for field selector {} must be value of type {}",
                         sel,
-                        self.type_str(xtyp),
-                        sel
+                        self.type_str(xtyp)
                     ),
                 );
                 self.set_selector_error(x, sel_expr);
