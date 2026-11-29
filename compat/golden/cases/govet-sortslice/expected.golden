@@ -1,0 +1,64 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-sortslice
+# Produced by running golangci-lint on compat/golden/cases/govet-sortslice/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+a/a.go:16:2:govet::sortslice: sort.Slice's argument must be a slice; is called with int
+a/a.go:17:2:govet::sortslice: sort.SliceStable's argument must be a slice; is called with int
+a/a.go:18:2:govet::sortslice: sort.SliceIsSorted's argument must be a slice; is called with int
+a/a.go:78:2:govet::sortslice: sort.Slice's argument must be a slice; is called with (*[]string, func(i int, j int) bool)
+a/a.go:79:2:govet::sortslice: sort.Slice's argument must be a slice; is called with (int, func(i int, j int) bool)
+a/a.go:115:2:govet::sortslice: sort.Slice's argument must be a slice; is called with untyped nil
+a/a.go:121:2:govet::sortslice: sort.Slice's argument must be a slice; is called with [3]int
+a/a.go:122:2:govet::sortslice: sort.SliceStable's argument must be a slice; is called with [3]int
+a/a.go:124:2:govet::sortslice: sort.SliceIsSorted's argument must be a slice; is called with [2]example.com/sortslice/a.point
+a/a.go:126:2:govet::sortslice: sort.Slice's argument must be a slice; is called with [4]example.com/sortslice/other.T
+a/a.go:128:2:govet::sortslice: sort.Slice's argument must be a slice; is called with [3]int
+a/a.go:130:2:govet::sortslice: sort.Slice's argument must be a slice; is called with [2]int
+a/a.go:136:2:govet::sortslice: sort.Slice's argument must be a slice; is called with *[]int
+a/a.go:138:2:govet::sortslice: sort.SliceStable's argument must be a slice; is called with *[]int
+a/a.go:140:2:govet::sortslice: sort.Slice's argument must be a slice; is called with *example.com/sortslice/a.mySlice
+a/a.go:141:2:govet::sortslice: sort.Slice's argument must be a slice; is called with *[]int
+a/a.go:143:2:govet::sortslice: sort.Slice's argument must be a slice; is called with *example.com/sortslice/other.Slice
+a/a.go:149:2:govet::sortslice: sort.Slice's argument must be a slice; is called with *[3]int
+a/a.go:151:2:govet::sortslice: sort.Slice's argument must be a slice; is called with *int
+a/a.go:153:2:govet::sortslice: sort.Slice's argument must be a slice; is called with **[]int
+a/a.go:167:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []int
+a/a.go:168:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() example.com/sortslice/a.mySlice
+a/a.go:170:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []example.com/sortslice/a.point
+a/a.go:171:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []int
+a/a.go:173:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []string
+a/a.go:174:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []string
+a/a.go:175:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []int
+a/a.go:180:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func(n int) []int
+a/a.go:181:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() ([]int, bool)
+a/a.go:182:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() int
+a/a.go:183:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() *[]int
+a/a.go:186:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []int
+a/a.go:191:2:govet::sortslice: sort.Slice's argument must be a slice; is called with string
+a/a.go:192:2:govet::sortslice: sort.Slice's argument must be a slice; is called with float64
+a/a.go:193:2:govet::sortslice: sort.Slice's argument must be a slice; is called with map[int]int
+a/a.go:194:2:govet::sortslice: sort.Slice's argument must be a slice; is called with chan int
+a/a.go:195:2:govet::sortslice: sort.Slice's argument must be a slice; is called with example.com/sortslice/a.point
+a/a.go:196:2:govet::sortslice: sort.Slice's argument must be a slice; is called with example.com/sortslice/other.T
+a/a.go:197:2:govet::sortslice: sort.Slice's argument must be a slice; is called with struct{a int}
+a/a.go:198:2:govet::sortslice: sort.Slice's argument must be a slice; is called with bool
+a/a.go:200:2:govet::sortslice: sort.Slice's argument must be a slice; is called with complex128
+a/extra.go:21:2:govet::sortslice: sort.Slice's argument must be a slice; is called with [3]int
+a/extra.go:23:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []int
+a/extra.go:26:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []int
+a/extra.go:27:2:govet::sortslice: sort.Slice's argument must be a slice; is called with func() []int
+a/extra.go:28:2:govet::sortslice: sort.Slice's argument must be a slice; is called with (p *[]string, f func(i int, j int) bool)
+a/extra.go:30:2:govet::sortslice: sort.Slice's argument must be a slice; is called with example.com/sortslice/a.arrAlias
+a/extra.go:32:2:govet::sortslice: sort.Slice's argument must be a slice; is called with example.com/sortslice/a.ptrAlias
+a/extra.go:34:2:govet::sortslice: sort.Slice's argument must be a slice; is called with example.com/sortslice/a.namedPtr
+a/extra.go:36:2:govet::sortslice: sort.Slice's argument must be a slice; is called with example.com/sortslice/a.namedFunc
+a/extra.go:38:2:govet::sortslice: sort.Slice's argument must be a slice; is called with *T
+a/extra.go:40:2:govet::sortslice: sort.Slice's argument must be a slice; is called with [2]int
+a/extra.go:41:2:govet::sortslice: sort.Slice's argument must be a slice; is called with [2]int
+dotimp/dotimp.go:11:2:govet::sortslice: sort.Slice's argument must be a slice; is called with [2]int
+dotimp/dotimp.go:12:2:govet::sortslice: sort.SliceStable's argument must be a slice; is called with *[2]int
+testonly/t_test.go:9:2:govet::sortslice: sort.Slice's argument must be a slice; is called with int

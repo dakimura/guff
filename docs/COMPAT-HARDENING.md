@@ -38596,3 +38596,9 @@ golangci-lint v2.15.0 の go.mod は `go 1.26.0`。バイナリの `DefaultGODEB
 guff の `gostd/url.rs` `parse_host` は `scheme` を無視して最後の `:` 固定だった。上流（go1.27.1 `net/url/url.go` `parseHost`）と同じく、`http`/`https`（parse 側で小文字化済み）のときは最初の `:` で区切るようにした。
 `compat/oracles/*/go.mod` と `compat/gospans/go.mod` を `go 1.26.0` に揃え、全 oracle を go1.27.1 で再生成した。動いたのは `url_parse.tsv` の 83 行だけで、すべて http/https の複数コロン。sa1007 の fixture に bad 6 形・ok 3 形を足した。golden `staticcheck-sa` は +6 行（キー集合で既存行の変化なし）、fix ベースラインは不変。
 
+
+### 2026-11-29 — govet sortslice を新規移植（既定で無効）
+
+x/tools v0.52.0 の `sortslice` を移植した。`sort` を直接 import しないパッケージは丸ごと飛ばす（`typesinternal.Imports`）。callee は `sort.Slice`・`SliceStable`・`SliceIsSorted` の静的 callee（dot import・別名 import も同じ。関数値に束縛した `f := sort.Slice; f(…)` は対象外）。第 1 引数の underlying が slice か interface なら黙る。型パラメータは制約の interface になるので `T any`・`S ~[]int` も黙る。`sort.Slice(f())` は第 1 戻り値で判定し、報告は tuple 全体の型で行う（`(*[]string, func(i int, j int) bool)`）。型は nil qualifier（完全パス）で書き、`nil` は `untyped nil` と出る。
+SuggestedFix は 3 種で、上流は引数を包んだ新しい AST ノードを `format.Node` で印字する。配列は `[:]`、slice へのポインタは `*`、引数なしで slice を 1 つ返す関数は `()` を付ける。guff も `SliceExpr`・`StarExpr`・`CallExpr` を組んで `guff::format::node` で印字する。go/printer が括弧を足す `*pa` → `(*pa)[:]`、`*pf` → `(*pf)()` は、ソース文字列を連結するだけでは再現できない。
+新しい golden case `govet-sortslice`（56 行）と fix ベースライン（123 行）が golangci-lint 2.15.0 と完全一致した。fixture には次の形も入れた。複数行の引数（gofmt が潰さない `grid.\n rows[1]`）、引数内のコメント（`format.Node` は落とす）、`gen[int]`、名前付き戻り値の tuple（`(p *[]string, f func(i int, j int) bool)`）、alias と named 型（文言は alias 名のまま）、`*T`（T は型パラメータ。fix 無し）、括弧付き callee、test ファイルだけが `sort` を import するパッケージ。`m["k"]` や `getArray()` のようなアドレス不能な配列にも、上流は `[:]` を付けてコンパイルできない木を作る。fix tier の警告になるので、fixture からは外した。残る未実装は asmdecl・atomicalign・deepequalerrors・findcall・shadow・unusedwrite。

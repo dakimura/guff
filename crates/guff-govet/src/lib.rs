@@ -32,6 +32,7 @@ mod printf_wrappers;
 mod shift;
 mod sigchanyzer;
 mod slog;
+mod sortslice;
 mod stdmethods;
 mod stdversion;
 mod stringintconv;
@@ -72,6 +73,7 @@ pub use reflectvaluecompare::analyzer as reflectvaluecompare_analyzer;
 pub use shift::analyzer as shift_analyzer;
 pub use sigchanyzer::analyzer as sigchanyzer_analyzer;
 pub use slog::analyzer as slog_analyzer;
+pub use sortslice::analyzer as sortslice_analyzer;
 pub use stdmethods::analyzer as stdmethods_analyzer;
 pub use stdversion::analyzer as stdversion_analyzer;
 pub use stringintconv::analyzer as stringintconv_analyzer;
@@ -117,6 +119,7 @@ pub fn analyzers() -> Vec<&'static Analyzer> {
         shift::analyzer(),
         sigchanyzer::analyzer(),
         slog::analyzer(),
+        sortslice::analyzer(),
         stdmethods::analyzer(),
         stdversion::analyzer(),
         stringintconv::analyzer(),

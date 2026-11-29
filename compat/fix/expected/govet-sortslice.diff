@@ -1,0 +1,133 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh govet-sortslice
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/govet-sortslice/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/a/a.go
++++ b/a/a.go
+@@ -118,29 +118,29 @@
+ // Arrays get "[:]".
+ func Arrays() {
+ 	var a [3]int
+-	sort.Slice(a, lessFn)
+-	sort.SliceStable((a), lessFn)
++	sort.Slice(a[:], lessFn)
++	sort.SliceStable((a)[:], lessFn)
+ 	var ps [2]point
+-	sort.SliceIsSorted(ps, lessFn)
++	sort.SliceIsSorted(ps[:], lessFn)
+ 	var os [4]other.T
+-	sort.Slice(os, lessFn)
++	sort.Slice(os[:], lessFn)
+ 	pa := &a
+-	sort.Slice(*pa, lessFn) // go/printer parenthesizes: (*pa)[:]
++	sort.Slice((*pa)[:], lessFn) // go/printer parenthesizes: (*pa)[:]
+ 	var st struct{ arr [2]int }
+-	sort.Slice(st.arr, lessFn)
++	sort.Slice(st.arr[:], lessFn)
+ }
+ 
+ // Pointers to a slice get "*".
+ func Pointers() {
+ 	s := []int{1}
+-	sort.Slice(&s, lessFn)
++	sort.Slice(*&s, lessFn)
+ 	p := &s
+-	sort.SliceStable(p, lessFn)
++	sort.SliceStable(*p, lessFn)
+ 	ms := mySlice{1}
+-	sort.Slice(&ms, lessFn)
+-	sort.Slice((&s), lessFn)
++	sort.Slice(*&ms, lessFn)
++	sort.Slice(*(&s), lessFn)
+ 	var po *other.Slice
+-	sort.Slice(po, lessFn)
++	sort.Slice(*po, lessFn)
+ }
+ 
+ // Pointers to anything else report without a fix.
+@@ -164,15 +164,15 @@
+ 
+ // Nullary functions returning a slice get "()".
+ func Funcs() {
+-	sort.Slice(getSlice, lessFn)
+-	sort.Slice(getMySlice, lessFn)
++	sort.Slice(getSlice(), lessFn)
++	sort.Slice(getMySlice(), lessFn)
+ 	var pt point
+-	sort.Slice(pt.items, lessFn)
+-	sort.Slice((&pt).pitems, lessFn)
++	sort.Slice(pt.items(), lessFn)
++	sort.Slice((&pt).pitems(), lessFn)
+ 	var fv func() []string
+-	sort.Slice(fv, lessFn)
+-	sort.Slice(other.Names, lessFn)
+-	sort.Slice(func() []int { return nil }, lessFn)
++	sort.Slice(fv(), lessFn)
++	sort.Slice(other.Names(), lessFn)
++	sort.Slice(func() []int { return nil }(), lessFn)
+ }
+ 
+ // Other functions report without a fix.
+@@ -183,7 +183,7 @@
+ 	sort.Slice(getPtrSlice, lessFn)
+ 	fs := getSlice
+ 	pf := &fs
+-	sort.Slice(*pf, lessFn) // go/printer parenthesizes: (*pf)()
++	sort.Slice((*pf)(), lessFn) // go/printer parenthesizes: (*pf)()
+ }
+ 
+ // Everything else reports without a fix.
+--- a/a/extra.go
++++ b/a/extra.go
+@@ -19,24 +19,24 @@
+ func Extra[T ~[]int]() {
+ 	var grid struct{ rows [2][3]int }
+ 	sort.Slice(grid.
+-		rows[1], lessFn)
++		rows[1][:], lessFn)
+ 	sort.Slice(func() []int {
+ 		return nil
+-	}, lessFn)
+-	sort.Slice(func() []int { /* c */ return nil }, lessFn)
+-	sort.Slice(gen[int], lessFn)
++	}(), lessFn)
++	sort.Slice(func() []int { return nil }(), lessFn)
++	sort.Slice(gen[int](), lessFn)
+ 	sort.Slice(named())
+ 	var aa arrAlias
+-	sort.Slice(aa, lessFn)
++	sort.Slice(aa[:], lessFn)
+ 	var pa ptrAlias
+-	sort.Slice(pa, lessFn)
++	sort.Slice(*pa, lessFn)
+ 	var np namedPtr
+-	sort.Slice(np, lessFn)
++	sort.Slice(*np, lessFn)
+ 	var nf namedFunc
+-	sort.Slice(nf, lessFn)
++	sort.Slice(nf(), lessFn)
+ 	var tp *T
+ 	sort.Slice(tp, lessFn)
+ 	var a [2]int
+-	(sort.Slice)(a, lessFn)
+-	sort.Slice(a /* after */, lessFn)
++	(sort.Slice)(a[:], lessFn)
++	sort.Slice(a[:] /* after */, lessFn)
+ }
+--- a/dotimp/dotimp.go
++++ b/dotimp/dotimp.go
+@@ -8,7 +8,7 @@
+ 
+ func F() {
+ 	var a [2]int
+-	Slice(a, func(i, j int) bool { return false })
++	Slice(a[:], func(i, j int) bool { return false })
+ 	srt.SliceStable(&a, func(i, j int) bool { return false })
+ 	_ = Ints
+ }
