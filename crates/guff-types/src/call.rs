@@ -681,9 +681,12 @@ impl Checker {
             _ => (params, variadic),
         };
         let rnpars = tuple_len(&self.types, rparams);
+        // `check.sprintf("argument to %s", call.Fun)`, rendered only when an
+        // argument is actually reported.
+        let context = || format!("argument to {}", crate::exprstring::expr_string(&call.fun));
         for i in 0..nargs {
             let ptyp = self.param_type(rparams, rnpars, rvariadic, ddd, i);
-            self.assignment(&mut args[i], Some(ptyp), "argument to call");
+            self.assignment_in(&mut args[i], Some(ptyp), &context);
         }
         Some(rsig)
     }

@@ -36,8 +36,8 @@ fn implements_closure(
     p: &PackageArena,
     v: TypeId,
     t: TypeId,
-) -> bool {
-    implements_fn(a, o, p, v, t, false).is_ok()
+) -> Result<(), String> {
+    implements_fn(a, o, p, v, t, false)
 }
 
 /// The `representable` closure: is constant operand `x` representable as `t`?

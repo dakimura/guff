@@ -1137,7 +1137,8 @@ fn single_multi_valued_argument_is_spread() {
     assert!(
         bad.errors
             .iter()
-            .any(|e| e.msg.contains("cannot use string value as int value")),
+            .any(|e| e.msg
+                == "cannot use pair() (value of type string) as int value in argument to take"),
         "expected a per-value assignment error, got: {:?}",
         bad.errors
     );
@@ -1652,7 +1653,7 @@ fn embedded_generic_instance_still_reports_a_method_set_that_does_not_match() {
         // The promotion yields `*Route` — not `T`, and not `*Other`. Without
         // this line the three above would also pass on an expansion that
         // substituted the *wrong* arguments, or none at all.
-        "*Route value as *Other",
+        "r (variable of type *Route) as *Other value",
     ] {
         assert_eq!(
             msgs.iter()
@@ -2077,13 +2078,13 @@ fn an_indexed_argument_reports_its_errors_once() {
         ),
         (
             "func f(x int) {}\nfunc g(m map[string]int) { f(m[1]) }",
-            &["cannot convert 1 (untyped int constant) to type string"],
+            &["cannot use 1 (untyped int constant) as string value in map index"],
         ),
         (
             "func f(a, b int) {}\nfunc g(m map[string]int) { f(m[1], m[2]) }",
             &[
-                "cannot convert 1 (untyped int constant) to type string",
-                "cannot convert 2 (untyped int constant) to type string",
+                "cannot use 1 (untyped int constant) as string value in map index",
+                "cannot use 2 (untyped int constant) as string value in map index",
             ],
         ),
     ];
@@ -2707,9 +2708,10 @@ fn nullary_generic_call_without_type_arguments_still_fails_to_infer() {
 /// (`P []byte`, issue79883), whose interface guff builds lazily.
 /// Messages measured with go1.27.1 `go vet` (go/types).
 ///
-/// Not covered here: guff's assignment and conversion errors do not carry a
-/// cause at all yet (`cannot use T value as I value in ...`), so issue79883's
-/// own conversion shape is asserted through `implements` below instead.
+/// Not covered here: guff's conversion errors do not carry a cause yet
+/// (`cannot convert x to type *I`), so issue79883's own conversion shape is
+/// asserted through `implements` below instead. The assignment shape is in
+/// `assignment_errors_render_the_operand_and_the_cause`.
 #[test]
 fn interface_ptr_error_names_the_type_and_type_parameters() {
     let cases: &[(&str, &str)] = &[
@@ -2780,4 +2782,55 @@ fn interface_ptr_error_names_the_type_and_type_parameters() {
         check.implements(string_t, ptr_p, false).unwrap_err(),
         "string does not implement *P (type *P is pointer to type parameter, not type parameter)"
     );
+}
+
+/// `Checker.assignment`'s final error (go1.27 `assignments.go`): the operand is
+/// rendered whole (`s (variable of type string)`), and `assignableTo`'s cause —
+/// the `implements` reason, "need type assertion", or the type-parameter
+/// `cannot assign … (in P)` chain — follows after `: `. The untyped branch
+/// (`implicitTypeAndValue` failing) appends ` (overflows)` / ` (truncated)`
+/// instead. One package per case so each shape is measured on its own.
+/// Messages measured with go1.27.1 go/types (`types.Config.Check`).
+#[test]
+fn assignment_errors_render_the_operand_and_the_cause() {
+    let decls = "type I interface{ M() }\n\
+                 type J interface{ M(); N() }\n\
+                 type T struct{}\n\
+                 func (*T) M() {}\n\
+                 type U struct{}\n\
+                 func (U) M() int { return 0 }\n\
+                 type W struct{}\n\
+                 type S string\n\
+                 func take(int) {}\n";
+    let cases: &[(&str, &str)] = &[
+        ("func f(s string) { var x int = s; _ = x }", "cannot use s (variable of type string) as int value in variable declaration"),
+        ("func f() { var t T; var i I = t; _ = i }", "cannot use t (variable of struct type T) as I value in variable declaration: T does not implement I (method M has pointer receiver)"),
+        ("func f() { var w W; var i I = w; _ = i }", "cannot use w (variable of struct type W) as I value in variable declaration: W does not implement I (missing method M)"),
+        ("func f() { var u U; var i I = u; _ = i }", "cannot use u (variable of struct type U) as I value in variable declaration: U does not implement I (wrong type for method M)\n\t\thave M() int\n\t\twant M()"),
+        ("func f(i I) { var j J = i; _ = j }", "cannot use i (variable of interface type I) as J value in variable declaration: I does not implement J (missing method N)"),
+        ("func f(i I) { var t *T = i; _ = t }", "cannot use i (variable of interface type I) as *T value in variable declaration: need type assertion"),
+        ("func f[P any](p P) { var x int = p; _ = x }", "cannot use p (variable of type P constrained by any) as int value in variable declaration"),
+        ("func f[P ~int | ~string](p P) { var x int = p; _ = x }", "cannot use p (variable of type P constrained by ~int | ~string) as int value in variable declaration"),
+        ("func f[P ~int](x []int) { var p P = x; _ = p }", "cannot use x (variable of type []int) as P value in variable declaration: cannot assign []int to int (in P)"),
+        ("type A = []int\nfunc f[P ~int](a A) { var p P = a; _ = p }", "cannot use a (variable of slice type A) as P value in variable declaration: cannot assign A to int (in P)"),
+        ("func f(s string) int { return s }", "cannot use s (variable of type string) as int value in return statement"),
+        ("func f(s string) { _ = []int{s} }", "cannot use s (variable of type string) as int value in array or slice literal"),
+        ("func f(s string) { take(s) }", "cannot use s (variable of type string) as int value in argument to take"),
+        ("func f() { var x int8 = 1000; _ = x }", "cannot use 1000 (untyped int constant) as int8 value in variable declaration (overflows)"),
+        ("func f() { var x int = 1.5; _ = x }", "cannot use 1.5 (untyped float constant) as int value in variable declaration (truncated)"),
+        ("func f(s S) { var t string = s; _ = t }", "cannot use s (variable of string type S) as string value in variable declaration"),
+        ("func f(x *I) { var i I = x; _ = i }", "cannot use x (variable of type *I) as I value in variable declaration: *I does not implement I (type *I is pointer to interface, not interface)"),
+        ("func f() { var x int = \"s\"; _ = x }", "cannot use \"s\" (untyped string constant) as int value in variable declaration"),
+        ("func f(m map[string]int, s string) { m[s] = s }", "cannot use s (variable of type string) as int value in assignment"),
+    ];
+    let mut bad = Vec::new();
+    for (body, want) in cases {
+        let src = format!("package p\n{decls}{body}\n");
+        let check = check_src(&src);
+        let msgs: Vec<String> = check.errors.iter().map(|e| e.msg.clone()).collect();
+        if msgs != vec![want.to_string()] {
+            bad.push(format!("{body}\n  got:  {msgs:?}\n  want: {want:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
 }

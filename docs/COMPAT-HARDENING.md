@@ -38783,3 +38783,14 @@ go/parser は 2 個目以降の添字が型として読めれば（識別子・`
 **測定**: go1.27.1 の go/types の出力 35 行と完全一致（`crates/guff-types/tests/more_than_one_index.rs`。slice・配列・配列ポインタ・string・map・型パラメータ・3 添字・未定義添字・添字不可・generic 関数／型・代入左辺・`&`・複合リテラル・範囲外の 1 個目・呼び出し先・built-in・invalid 型の変数）。
 
 **残り（いずれも単一添字でも出る既存差、fixture から外した）**: 値位置の型 `_ = U[int]`（上流 `U[int] (type) is not an expression`、guff `cannot assign to  in assignment to _ identifier`）。check_assign の `cannot use string value as int value in map index`（上流は `str (variable of type string)`、untyped 定数は guff が `cannot convert` を出す）。呼び出し引数の中のエラー数：go1.27.1 は `use(s[2.5])`・`one(s[2.5])` で同じエラーを **2 回**出し、guff は 1 回。逆に `append(s, s[2.5])` は上流 1 回・guff 2 回（`builtin_append` が `arguments` で引数を再評価する）。
+
+### 2026-11-30 — guff-types：`Checker.assignment` の `cannot use x as T value in ctx[: cause]`
+
+前回の「残り」の check_assign。guff は最終枝を `cannot use string value as int value in …`（型名だけ・cause 無し）、untyped 枝を `convertUntyped` の文言（`1000 (untyped int constant) overflows int8`・`cannot convert "s" … to type int`）で出していた。上流の `assignment` は untyped 枝で `implicitTypeAndValue` を直接呼び、`cannot use %s as %s value in %s` に ` (truncated)`／` (overflows)` を付ける（ほかは code を IncompatibleAssign に）。最終枝は `assignableTo` の cause を `: ` で続ける。
+- free の `assignable_to` に `assignable_to_cause`（Go の `cause *string`）を足した。注入する `implements` は `bool` ではなく `Result<(), cause>` を返す。cause は `implements` の理由、`need type assertion`、型パラメータの `cannot assign []int to int (in P)`／`cannot assign V (in P) to T`（入れ子は `\n\t` で包む）。V が型パラメータで implements が失敗したときは cause を空に戻す（上流どおり）。
+- cause の型は checker の qualifier で描く。free `implements` に qualifier 付きの `implements_qf` を足した（既存の `implements` は None のまま。`X does not satisfy Y` も従来どおり）。
+- 呼び出し引数の context を `argument to call` から上流の `argument to <call.Fun>` にした（文字列はエラー時にだけ作る `assignment_in`）。
+
+**測定**: go1.27.1 の go/types と完全一致。単一パッケージ 19 形（`check_files.rs` の `assignment_errors_render_the_operand_and_the_cause`：型違い・pointer receiver・missing method・wrong type（have/want）・interface 同士・need type assertion・型パラメータ 3 形・alias の型（`cannot assign A to int (in P)`。上流は unalias 前の `x.typ()` を描く。self-review で判明）・return・slice リテラル・呼び出し引数・overflows・truncated・名前付き string・`*I`・untyped string・map 代入）と、別パッケージ `example.com/q` の型 5 行（`assignment_cause_qualifier.rs`）。既存 test の旧文言 3 箇所（map index の untyped 定数・`take(pair())`・`*Route` の return）も上流の実測に合わせた。
+
+**残り**: 変換エラーの `: cause`（`convertible_to` は cause を返さない）。`X does not satisfy Y` の qualifier。呼び出し引数の中のエラー数の差（上流 2 回・guff 1 回）は前回のまま。
