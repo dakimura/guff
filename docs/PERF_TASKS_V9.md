@@ -485,10 +485,36 @@ wall と CPU は交互 A/B 2 回でどちらも符号が安定せず＝中立。
   > 本体の checkout への symlink なので、そこから `../../../target/release/guff` と
   > 書くと**本体の古いバイナリ**が走ります（最初の 1 回をこれで無駄にしました）。
 
-- 残り: seed base の `capacity` 1,299,456 に対して `len` 751,051（42% が倍々成長の余り、
-  約 39 MiB の slot）。第7弾の「macOS では解放しても RSS は戻らない」があるので
-  `shrink_to_fit` は peak には効かない可能性が高いですが、最後の `extend_base` で
-  `reserve_exact` する形なら確保そのものを減らせます。未測定。
+- **objects / scopes の base は丸ごと複製されていません**（測定済み）。`GUFF_DEBUG_RSS=1` に
+  `object slots:` / `scope slots:` 行を足しました（`type slots:` と同じ形、`SlotLayout`）。
+  prometheus cold、post analyze:
+
+  ```
+  type slots:   bases=1 base len=751051  cap=1299456  overlays len=82200  cap=107056  patched=22
+  object slots: bases=1 base len=1109465 cap=2153088  overlays len=120470 cap=176664  patched=0
+  scope slots:  bases=1 base len=219736  cap=253952   overlays len=77077  cap=104160  patched=0
+  ```
+
+  型アリーナ以外に共有 base を書く人はいないので、`PATCH` を広げる理由はありません
+  （広げると `get` の codegen が動く。上の表）。
+
+- **base の倍々成長の余りは RSS ではありません（`reserve_exact` は NO-GO）**。
+  slot の余りは type 548k×72 B ≈ 38 MiB、object 1.04M×64 B ≈ 64 MiB で、attribution の
+  `types=` / `objects=` は `capacity × size_of` で数えているので余りごと計上しています。
+  `merge_wave` で wave ごとに増分の合計だけ `reserve_exact` する試作（cap が len に一致する
+  ことを確認）を prometheus 交互 4 ラウンドで測りました。findings 174 行は全ラウンドでバイト一致:
+
+  | | before（中央値） | `reserve_exact`（中央値） | |
+  |---|---:|---:|---|
+  | peak RSS cold | 1475 MiB | 1466 MiB | 1 ペアは逆符号 = 誤差 |
+  | peak RSS seed warm | 1401 MiB | 1388 MiB | 1 ペアは逆符号 = 誤差 |
+  | instructions cold / warm | 139.1G / 103.1G | 139.1G / 103.2G | ±0.1% |
+
+  期待値（約 100 MiB）が出ないのは、余りの末尾が**一度も書かれていない**からです。
+  OS から取った大きな確保は触ったページだけが resident になり、倍に伸ばす realloc がコピーするのは
+  前の capacity までです（最後の伸長の前の cap は len より小さい）。**attribution の
+  `types=` / `objects=` は RSS の上限であって、その分だけ RSS を減らせるという意味ではありません。**
+  `shrink_to_fit` も同じ理由で効きません。
 - 第8弾が想定した mmap + 遅延展開はその後の話です。
 
 ### V9-4 — `seed dep check` の `open()`（**測って据え置き / 難物**）
