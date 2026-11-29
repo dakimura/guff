@@ -146,6 +146,7 @@ honnef IR は **SSI（σ ノード）をやめて go/ssa 相当の pruned SSA �
   **guff-ssa の `for_stmt` には `forStmtGo122` 相当が無い**（range は 1.22+ で組んでいる）。
   通常ケース（go.mod が 1.22+）でも、クロージャが 3 節 for のループ変数を捕捉する形で honnef IR と alloc の形が違うはず。
   → needs-port（S〜M）。SA4006 / SA4010 / SA5011 系の fixture で測る。
+  2026-11-29: govet unusedwrite の文言で初めて観測できた。3 節 for のループ変数を配列の index にすると、`phi [0: 0:int, 2: t4] #i`（上流）が guff では `phi [0: 0:int, 1: t2] #i` になる（block と register の番号）。
 - typeindex の generic Origin 記録 → 現在の Symbol パターンに generic が無いので not-applicable。
 
 ### 2.4 formatter の printer（go1.27）と toolchain

@@ -189,8 +189,11 @@ fn lift_alloc(
 
     // The promoted register holds the *pointee* value, so the φ type is the
     // Alloc's pointee `T`, not its own `*T` value type. (Go: `deref(alloc.Type())`.)
-    let alloc_typ = if let InstrData::Alloc(a) = f.instrs.get(alloc_id) {
-        guff_types::pointer_elem(type_arena, a.typ)
+    // The φ is named after the variable it replaces: go/ssa sets
+    // `phi.Comment = alloc.Comment`, which `Phi.String()` prints as ` #x`
+    // (unusedwrite's "unused write to array index phi [...] #i" shows it).
+    let (alloc_typ, alloc_comment) = if let InstrData::Alloc(a) = f.instrs.get(alloc_id) {
+        (guff_types::pointer_elem(type_arena, a.typ), a.comment.clone())
     } else {
         panic!("not an alloc");
     };
@@ -208,7 +211,7 @@ fn lift_alloc(
                 let v = f.blocks.get(v_id);
                 let phi = Phi {
                     edges: vec![None; v.preds.len()],
-                    comment: "".to_string(),
+                    comment: alloc_comment.clone(),
                     typ: alloc_typ,
                 };
                 let phi_id = f.instrs.alloc(InstrData::Phi(phi));

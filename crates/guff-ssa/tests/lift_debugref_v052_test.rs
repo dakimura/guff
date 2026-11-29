@@ -195,8 +195,8 @@ fn test_lift_debugref_instrs_v052() {
     let cases: &[(&str, &[&str])] = &[
         ("define", &["return 2"]),
         ("varDecl", &["t0 = 0 + 0", "return t0"]),
-        ("phi", &["if c goto 1 else 2", "jump 2", "t0 = phi [0: 0, 1: 1]", "return t0"]),
-        ("loop", &["jump 3", "t0 = t2 + t3", "t1 = t3 + 1", "jump 3", "return t2", "t2 = phi [0: 0, 1: t0]", "t3 = phi [0: 0, 1: t1]", "t4 = t3 < n", "if t4 goto 1 else 2"]),
+        ("phi", &["if c goto 1 else 2", "jump 2", "t0 = phi [0: 0, 1: 1] #x", "return t0"]),
+        ("loop", &["jump 3", "t0 = t2 + t3", "t1 = t3 + 1", "jump 3", "return t2", "t2 = phi [0: 0, 1: t0] #s", "t3 = phi [0: 0, 1: t1] #i", "t4 = t3 < n", "if t4 goto 1 else 2"]),
         ("incDec", &["t0 = 1 + 1", "t1 = t0 - 1", "return t1"]),
         ("compound", &["t0 = y + 2", "t1 = t0 * y", "return t1"]),
         ("newCell", &["t0 = new int (new)", "*t0 = 3", "t1 = *t0", "return t1"]),
