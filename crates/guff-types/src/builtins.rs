@@ -44,6 +44,7 @@ use crate::selection::SelectionKind;
 use crate::signature::new_signature_type;
 use crate::sizes::{default_sizes, Sizes};
 use crate::slice::{new_slice, slice_elem};
+use crate::expr::{EXCLUDE_BUILTIN, EXCLUDE_NOVALUE, EXCLUDE_TYPEXPR};
 use crate::under::{all, common_under};
 use crate::version::{go1_17, go1_20, go1_21, go1_26};
 
@@ -60,9 +61,9 @@ impl Checker {
         // `append` is the only built-in that permits `...` for the last arg.
         if has_dots && id != BuiltinId::Append {
             self.error(
-                call.pos().0 as u32,
+                call.ellipsis.0 as u32,
                 Code::InvalidDotDotDot,
-                format!("invalid use of ... with built-in {}", bin.name),
+                format!("invalid operation: invalid use of ... with built-in {}", bin.name),
             );
             self.use_exprs(&call.args);
             return false;
@@ -87,6 +88,7 @@ impl Checker {
                 let a = &call.args[0];
                 let mut op = Operand::invalid();
                 self.raw_expr(&mut op, a, None, None);
+                self.exclude(&mut op, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
                 let tuple = op.typ.filter(|_| op.mode != OperandMode::Invalid).filter(
                     |t| matches!(self.types.get(*t), crate::arena::TypeData::Tuple(_)),
                 );
@@ -105,8 +107,11 @@ impl Checker {
                 }
             } else {
                 for a in &call.args {
+                    // `genericExpr`: rawExpr, exclude, singleValue.
                     let mut op = Operand::invalid();
-                    self.expr(&mut op, a);
+                    self.raw_expr(&mut op, a, None, None);
+                    self.exclude(&mut op, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
+                    self.single_value(&mut op);
                     args.push(op);
                 }
             }
@@ -127,12 +132,15 @@ impl Checker {
         let too_many = !bin.variadic && nargs > bin.nargs as usize;
         if too_few || too_many {
             let msg = if too_few { "not enough" } else { "too many" };
+            // `argErrPos(call)` is the closing parenthesis; `%v` of the call
+            // is its source form.
+            let cs = crate::exprstring::expr_string_call(call);
             self.error(
-                call.pos().0 as u32,
+                call.rparen.0 as u32,
                 Code::WrongArgCount,
                 format!(
-                    "{} arguments for built-in {} (expected {}, found {})",
-                    msg, bin.name, bin.nargs, nargs
+                    "invalid operation: {} arguments for {} (expected {}, found {})",
+                    msg, cs, bin.nargs, nargs
                 ),
             );
             return false;
@@ -215,35 +223,42 @@ impl Checker {
     /// `close(c)` — `c` must be a sendable channel.
     fn builtin_close(&mut self, x: &mut Operand) -> bool {
         let typ = x.typ.unwrap_or_else(|| self.invalid_type());
-        // `commonUnder(x.typ, …)`: a type parameter constrained to channels is
-        // closeable, and its own underlying type is the constraint interface.
-        let u = common_under(&mut self.types, &self.objects, &self.packages, typ, None)
-            .0
-            .unwrap_or_else(|| self.invalid_type());
-        match self.types.get(u) {
-            TypeData::Chan(_) => {
-                if crate::chan::chan_dir(&self.types, u) == crate::chan::ChanDir::RecvOnly {
-                    let xs = self.operand_str(x);
-                    self.error(
-                        x.pos() as u32,
-                        Code::InvalidClose,
-                        format!("cannot close receive-only channel {}", xs),
-                    );
-                    return false;
-                }
-            }
-            _ => {
-                let xs = self.operand_str(x);
+        // `underIs(x.typ, …)`: every term of a type parameter's type set must
+        // be a closeable channel; the terms need not share an element type.
+        for uu in self.typeset_unders(typ) {
+            let Some(u) = uu.filter(|u| matches!(self.types.get(*u), TypeData::Chan(_))) else {
+                let xs = self.operand_string_of(x);
                 self.error(
                     x.pos() as u32,
                     Code::InvalidClose,
-                    format!("cannot close non-channel {}", xs),
+                    format!("invalid operation: cannot close non-channel {xs}"),
+                );
+                return false;
+            };
+            if crate::chan::chan_dir(&self.types, u) == crate::chan::ChanDir::RecvOnly {
+                let xs = self.operand_string_of(x);
+                self.error(
+                    x.pos() as u32,
+                    Code::InvalidClose,
+                    format!("invalid operation: cannot close receive-only channel {xs}"),
                 );
                 return false;
             }
         }
         x.mode = OperandMode::NoValue;
         true
+    }
+
+    /// The underlying types `underIs` / `typeset` visit: `under(t)` for an
+    /// ordinary type, one entry per term of a type parameter's type set
+    /// (`None` for a term-less set such as `any`).
+    fn typeset_unders(&mut self, t: TypeId) -> Vec<Option<TypeId>> {
+        let mut unders: Vec<Option<TypeId>> = Vec::new();
+        all(&mut self.types, &self.objects, &self.packages, t, |_, uu| {
+            unders.push(uu);
+            true
+        });
+        unders
     }
 
     /// `complex(x, y floatT) complexT`.
@@ -413,11 +428,11 @@ impl Checker {
             let at = a.typ.unwrap_or_else(|| self.invalid_type());
             if !crate::predicates::all_ordered(&mut self.types, &self.objects, &self.packages, at)
             {
-                let as_ = self.operand_str(&a);
+                let as_ = self.operand_string_of(&a);
                 self.error(
                     a.pos() as u32,
                     Code::InvalidMinMaxOperand,
-                    format!("{} cannot be ordered", as_),
+                    format!("invalid argument: {as_} cannot be ordered"),
                 );
                 return false;
             }
@@ -513,7 +528,7 @@ impl Checker {
         } else {
             let size = self.conf_sizeof(t);
             if size < 0 {
-                let xs = self.operand_str(x);
+                let xs = self.operand_string_of(x);
                 self.error(
                     x.pos() as u32,
                     Code::TypeTooLarge,
@@ -639,7 +654,7 @@ impl Checker {
         } else {
             let offs = self.conf_offsetof(base, &index);
             if offs < 0 {
-                let xs = self.operand_str(x);
+                let xs = self.operand_string_of(x);
                 self.error(
                     x.pos() as u32,
                     Code::TypeTooLarge,
@@ -685,7 +700,7 @@ impl Checker {
         let base = match base {
             Some(b) => b,
             None => {
-                let xs = self.operand_str(x);
+                let xs = self.operand_string_of(x);
                 self.error(
                     x.pos() as u32,
                     Code::InvalidUnsafeSlice,
@@ -715,7 +730,7 @@ impl Checker {
         let elem = match elem {
             Some(e) => e,
             None => {
-                let xs = self.operand_str(x);
+                let xs = self.operand_string_of(x);
                 self.error(
                     x.pos() as u32,
                     Code::InvalidUnsafeSliceData,
@@ -1002,18 +1017,12 @@ impl Checker {
             x.typ = Some(self.invalid_type());
             return false;
         }
-        if matches!(
-            x.mode,
-            OperandMode::NoValue | OperandMode::Builtin | OperandMode::TypeExpr
-        ) {
-            let xs = self.operand_str(x);
-            let msg = match x.mode {
-                OperandMode::NoValue => format!("{} used as value", xs),
-                _ => format!("invalid argument: {} is not an expression", xs),
-            };
-            self.error(arg.pos().0 as u32, Code::NotAnExpr, msg);
-            x.mode = OperandMode::Invalid;
-            x.typ = Some(self.invalid_type());
+        // `exprOrType` excludes novalue (hence "used as value or type"), then
+        // `new` excludes builtin. A type expression here is one the `typ`
+        // probe above rejected; report it rather than accept it silently.
+        self.exclude(x, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN);
+        self.exclude(x, EXCLUDE_TYPEXPR);
+        if x.mode == OperandMode::Invalid {
             return false;
         }
         // An untyped operand takes its default type; this also rejects
@@ -1042,22 +1051,40 @@ impl Checker {
     /// `delete(m, k)`.
     fn builtin_delete<'a>(&mut self, x: &mut Operand<'a>, args: &[Operand<'a>]) -> bool {
         let map_typ = x.typ.unwrap_or_else(|| self.invalid_type());
-        // `commonUnder`, for the same reason as `close`.
-        let u = common_under(&mut self.types, &self.objects, &self.packages, map_typ, None)
-            .0
-            .unwrap_or_else(|| self.invalid_type());
-        let key = match self.types.get(u) {
-            TypeData::Map(_) => crate::map::map_key(&self.types, u),
-            _ => {
-                let xs = self.operand_str(x);
+        // `underIs`: every term must be a map, and all of them must agree on
+        // the key type (the value types may differ).
+        let mut key: Option<TypeId> = None;
+        for uu in self.typeset_unders(map_typ) {
+            let Some(u) = uu.filter(|u| matches!(self.types.get(*u), TypeData::Map(_))) else {
+                let xs = self.operand_string_of(x);
                 self.error(
                     x.pos() as u32,
                     Code::InvalidDelete,
-                    format!("invalid argument: {} is not a map", xs),
+                    format!("invalid argument: {xs} is not a map"),
                 );
                 return false;
+            };
+            let k = crate::map::map_key(&self.types, u);
+            if let Some(prev) = key {
+                if !crate::predicates::identical(
+                    &mut self.types,
+                    &self.objects,
+                    &self.packages,
+                    prev,
+                    k,
+                ) {
+                    let xs = self.operand_string_of(x);
+                    self.error(
+                        x.pos() as u32,
+                        Code::InvalidDelete,
+                        format!("invalid argument: maps of {xs} must have identical key types"),
+                    );
+                    return false;
+                }
             }
-        };
+            key = Some(k);
+        }
+        let key = key.unwrap_or_else(|| self.invalid_type());
 
         let mut k = args[1].clone();
         self.assignment(&mut k, Some(key), "argument to delete");
@@ -1072,17 +1099,18 @@ impl Checker {
     fn builtin_clear(&mut self, x: &mut Operand) -> bool {
         let typ = x.typ.unwrap_or_else(|| self.invalid_type());
         // The message already says "(or constrained by)"; now it is true.
-        let u = common_under(&mut self.types, &self.objects, &self.packages, typ, None)
-            .0
-            .unwrap_or_else(|| self.invalid_type());
-        if !matches!(self.types.get(u), TypeData::Map(_) | TypeData::Slice(_)) {
-            let xs = self.operand_str(x);
+        // `underIs`: every term of the type set must be a map or a slice
+        // (`~[]int | ~map[int]int` is clearable).
+        let ok = self.typeset_unders(typ).into_iter().all(|uu| {
+            uu.is_some_and(|u| matches!(self.types.get(u), TypeData::Map(_) | TypeData::Slice(_)))
+        });
+        if !ok {
+            let xs = self.operand_string_of(x);
             self.error(
                 x.pos() as u32,
                 Code::InvalidClear,
                 format!(
-                    "cannot clear {}: argument must be (or constrained by) map or slice",
-                    xs
+                    "invalid argument: cannot clear {xs}: argument must be (or constrained by) map or slice"
                 ),
             );
             return false;
@@ -1101,15 +1129,10 @@ impl Checker {
     ) -> bool {
         // The first argument must be a slice; E is its element type.
         let s_typ = x.typ.unwrap_or_else(|| self.invalid_type());
-        let elem = match self.slice_elem_of(s_typ) {
-            Some(e) => e,
-            None => {
-                let xs = self.operand_str(x);
-                self.error(
-                    x.pos() as u32,
-                    Code::InvalidAppend,
-                    format!("invalid append: argument {} is not a slice", xs),
-                );
+        let elem = match self.slice_elem_checked(x) {
+            Ok(e) => e,
+            Err(msg) => {
+                self.error(x.pos() as u32, Code::InvalidAppend, format!("invalid append: {msg}"));
                 return false;
             }
         };
@@ -1225,7 +1248,7 @@ impl Checker {
                 } else {
                     Code::InvalidCap
                 };
-                let xs = self.operand_str(x);
+                let xs = self.operand_string_of(x);
                 self.error(
                     x.pos() as u32,
                     code,
@@ -1283,7 +1306,7 @@ impl Checker {
         // excluded by the assignability requirement alone for the special
         // case (go.dev/issue/79687)." — go1.27 asks `sliceElem(x)` before it
         // looks at the special case, so `copy(nil, "s")` is an error too.
-        let dst_e = match self.copy_slice_elem(x) {
+        let dst_e = match self.slice_elem_checked(x) {
             Ok(e) => e,
             Err(msg) => {
                 self.error(x.pos() as u32, Code::InvalidCopy, format!("invalid copy: {msg}"));
@@ -1335,7 +1358,7 @@ impl Checker {
         }
 
         if !special {
-            let src_e = match self.copy_slice_elem(y) {
+            let src_e = match self.slice_elem_checked(y) {
                 Ok(e) => e,
                 Err(msg) => {
                     // "If we have a string, for a better error message proceed
@@ -1353,7 +1376,8 @@ impl Checker {
                         );
                         return false;
                     }
-                    byte
+                    // `universeByte`, so the mismatch reads "int and byte".
+                    crate::basic::lookup_byte(&self.types).unwrap_or(byte)
                 }
             };
             if !crate::predicates::identical(
@@ -1363,7 +1387,7 @@ impl Checker {
                 dst_e,
                 src_e,
             ) {
-                let (xs, ys) = (self.operand_str(x), self.operand_str(y));
+                let (xs, ys) = (self.operand_string_of(x), self.operand_string_of(y));
                 let (de, se) = (self.type_str(dst_e), self.type_str(src_e));
                 self.error(
                     x.pos() as u32,
@@ -1383,7 +1407,7 @@ impl Checker {
 
     /// `sliceElem` — the element type shared by every term of the operand's
     /// type set, or the message go/types would print.
-    fn copy_slice_elem<'a>(&mut self, x: &Operand<'a>) -> Result<TypeId, String> {
+    fn slice_elem_checked<'a>(&mut self, x: &Operand<'a>) -> Result<TypeId, String> {
         let typ = x.typ.unwrap_or_else(|| self.invalid_type());
         let mut unders: Vec<Option<TypeId>> = Vec::new();
         all(&mut self.types, &self.objects, &self.packages, typ, |_, uu| {
@@ -1397,7 +1421,7 @@ impl Checker {
                 if x.is_nil() {
                     return Err("argument must be a slice; have untyped nil".to_string());
                 }
-                let xs = self.operand_str(x);
+                let xs = self.operand_string_of(x);
                 return Err(format!("argument must be a slice; have {xs}"));
             }
             let elem = slice_elem(&self.types, uu.unwrap());
@@ -1412,7 +1436,7 @@ impl Checker {
                         elem,
                     ) {
                         let (pe, ce) = (self.type_str(prev), self.type_str(elem));
-                        let xs = self.operand_str(x);
+                        let xs = self.operand_string_of(x);
                         return Err(format!(
                             "mismatched slice element types {pe} and {ce} in {xs}"
                         ));
@@ -1421,26 +1445,9 @@ impl Checker {
             }
         }
         e.ok_or_else(|| {
-            let xs = self.operand_str(x);
+            let xs = self.operand_string_of(x);
             format!("argument must be a slice; have {xs}")
         })
-    }
-
-    /// `append`, `copy` and friends ask go/types for `coreType(S)`, not
-    /// `under(S)`: a type parameter's underlying type is its constraint
-    /// interface, and only its *type set* says whether every member is a slice.
-    /// syncthing's `func without[E comparable, S ~[]E](s S, e E) S` is the shape
-    /// that makes the difference — with `under` the `append(s[:i], …)` inside it
-    /// is "argument S is not a slice", the package is ill-typed, and every
-    /// analyzer that refuses ill-typed packages goes quiet for the whole of
-    /// `lib/model`.
-    fn slice_elem_of(&mut self, t: TypeId) -> Option<TypeId> {
-        let (u, _) = common_under(&mut self.types, &self.objects, &self.packages, t, None);
-        let u = u?;
-        match self.types.get(u) {
-            TypeData::Slice(_) => Some(slice_elem(&self.types, u)),
-            _ => None,
-        }
     }
 
     /// If `t` is a pointer to an array, return that array type; else `t`.

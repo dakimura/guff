@@ -190,6 +190,14 @@ pub fn lookup_rune(arena: &TypeArena) -> Option<TypeId> {
     })
 }
 
+/// The predeclared `byte` alias basic (go/types' `universeByte`); see
+/// [`lookup_rune`].
+pub fn lookup_byte(arena: &TypeArena) -> Option<TypeId> {
+    (1..=arena.len()).map(TypeId::from_index).find(|&id| {
+        matches!(arena.get(id), TypeData::Basic(b) if b.kind == BYTE && b.name == "byte")
+    })
+}
+
 /// Initialize the predeclared basic types into a fresh arena.
 ///
 /// Returns a populated [`TypeArena`] and a lookup table indexed by

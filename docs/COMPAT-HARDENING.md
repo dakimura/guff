@@ -38730,3 +38730,19 @@ go/types の index.go は `%s` に operand `x` を渡し、`operandString` で�
 **残り**:
 - untyped 定数を range clause で代入するときの overflow。上流は `cannot use 1 << 70 (…) as int value in range clause (overflows)`、guff は `… overflows int`。`assignment` が `implicitTypeAndValue` ではなく `convert_untyped` を通るため（map 添字と同じ根）。
 - `operand_str` の残り: builtins 16・expr 5・typexpr 4・call 2（定義を含む）・check_assign 1・check_lookup 1・literals 1。
+
+### 2026-11-30 — guff-types：組み込み関数の診断を `operandString` で描画する
+
+前々回（index／slice）・前回（stmt）の続き。builtins.go の `%s` は operand `x` を渡す。guff の `operand_str` の 16 箇所を上流と 1 箇所ずつ照合して `operand_string_of` に置き換えた。あわせて次を直した。
+- 接頭辞の欠落: close の `invalid operation: `、min/max・clear の `invalid argument: `。
+- append は上流どおり `sliceElem` を使う（`invalid append: argument must be a slice; have x (…)`、型集合の要素型不一致は `mismatched slice element types A and B in l (…)`）。`slice_elem_of`（`commonUnder` 版）は消した。
+- close・clear・delete は `commonUnder` ではなく上流の `underIs`（型集合の各項を個別に判定）にした。`C ~chan int | ~chan string` の close、`~[]int | ~map[int]int` の clear、キー型が同じで値型が違う map の delete を、これまで guff は誤って拒否していた（go1.27.1 は受け入れる）。delete の `maps of %s must have identical key types` も移植した。
+- `exclude` を `Checker::exclude` として移植した（`expr.rs`）。使っているのは組み込み関数の引数（`genericExprList` の単一引数と `genericExpr`）と `new` だけで、`Checker::expr` ではまだ DEFERRED。`len(len)` はこれまで受け入れていた。`new(h())` は `used as value or type`（`exprOrType` は novalue だけを除外する）。
+- 引数個数の誤りは `invalid operation: not enough arguments for len() (expected 1, found 0)` で、位置は `)`。`...` の誤用は位置を `...` にし、`invalid operation: ` 接頭辞を付けた。
+- copy で string の要素型を補うときは `universeByte` を使う。文言は `int and byte` になる（以前は `int and uint8`）。`basic::lookup_byte` を足した。
+
+**測定**: go1.27.1 の go/types の出力 89 行と完全一致（`crates/guff-types/tests/builtins_operand_string.rs`）。形は識別子・selector・呼び出し・括弧・untyped 定数・nil・named・型パラメータ。型集合の受け入れは別テストで確認。check_files.rs の既存 2 テストの期待値は上流で測り直した。
+
+**残り**: `operand_str` は expr 5・typexpr 4・call 2（定義を含む）・check_assign 1・check_lookup 1・literals 1。`exclude` を `Checker::expr` 全体に掛けるのは別 PR（呼び出し元が型式を `expr` で評価していないかの洗い出しが要る）。go1.18 の `softErrorf`（real/imag/complex の型パラメータ）は未移植。
+- `append(b, s...)` の特例（`[]byte` に string を足す）は、guff では `all_string(y)` を要求している。上流は、型集合の各項が `[]byte` か string で、少なくとも 1 項が string なら受け入れる。そのため `func f[S ~string | ~[]byte](b []byte, s S) { _ = append(b, s...) }` を guff は誤って拒否する（パッケージ全体が ill-typed になる）。copy は既に型集合で判定している（self-review で判明。未着手）。
+- `new` の引数が `typ` の検査で弾かれた型式（例: `new(comparable)`）は、guff では `comparable (type) is not an expression` になる。上流は `validVarType` の文言を出す。受理と拒否の判定は上流と同じ。

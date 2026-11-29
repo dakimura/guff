@@ -1538,7 +1538,8 @@ fn append_rejects_a_type_parameter_that_is_not_all_slices() {
          func bad[S ~[]int | ~map[int]int](s S) S { return append(s, 1) }\n",
     );
     assert!(
-        check.errors.iter().any(|e| e.msg.contains("not a slice")),
+        check.errors.iter().any(|e| e.msg
+            == "invalid append: argument must be a slice; have s (variable of type S constrained by ~[]int | ~map[int]int)"),
         "expected an append error, got {:?}",
         check.errors.iter().map(|e| &e.msg).collect::<Vec<_>>()
     );
@@ -1856,33 +1857,33 @@ fn copy_over_type_parameters_matches_the_toolchain() {
         // type set shares. A string term has none.
         (
             "func f[S ByteStr](d []int, s S) { copy(d, s) }",
-            Some("invalid copy: argument must be a slice; have s"),
+            Some("invalid copy: argument must be a slice; have s (variable of type S constrained by ByteStr)"),
         ),
         // Same, and `allString` is false as well, so the byte fallback does
         // not apply either.
         (
             "func f[S NotByteStr](s S) []byte { d := make([]byte, len(s)); copy(d, s); return d }",
-            Some("invalid copy: argument must be a slice; have s"),
+            Some("invalid copy: argument must be a slice; have s (variable of type S constrained by NotByteStr)"),
         ),
         // Two slice terms with different elements: the special case rejects
         // `[]int`, and `sliceElem` then has two answers.
         (
             "func f[S TwoSlices](d []byte, s S) { copy(d, s) }",
-            Some("invalid copy: mismatched slice element types byte and int in s"),
+            Some("invalid copy: mismatched slice element types byte and int in s (variable of type S constrained by TwoSlices)"),
         ),
         // The concrete `copy([]byte, string)` case, with the wrong element.
         (
             "func f(d []int, s string) { copy(d, s) }",
-            Some("invalid copy: arguments d and s have different element types int and uint8"),
+            Some("invalid copy: arguments d (variable of type []int) and s (variable of type string) have different element types int and byte"),
         ),
-        ("func f(d int, s []int) { copy(d, s) }", Some("invalid copy: argument must be a slice; have d")),
+        ("func f(d int, s []int) { copy(d, s) }", Some("invalid copy: argument must be a slice; have d (variable of type int)")),
         // go1.27 (go.dev/issue/79687): the destination must be a slice even
         // when the special case would accept it — untyped nil is assignable
         // to []byte. Messages and acceptance measured with go1.27.1.
         ("func f() { copy(nil, []byte{}) }", Some("invalid copy: argument must be a slice; have untyped nil")),
         ("func f() { copy(nil, \"s\") }", Some("invalid copy: argument must be a slice; have untyped nil")),
         ("func f(raw []byte) { copy(nil, raw) }", Some("invalid copy: argument must be a slice; have untyped nil")),
-        ("func f(d string) { copy(d, \"s\") }", Some("invalid copy: argument must be a slice; have d")),
+        ("func f(d string) { copy(d, \"s\") }", Some("invalid copy: argument must be a slice; have d (variable of type string)")),
         ("func f() { copy([]byte(nil), \"s\") }", None),
         ("type BS []byte\nfunc f(d BS) { copy(d, \"s\") }", None),
         ("func f[D Bytes](d D, s string) int { return copy(d, s) }", None),
