@@ -197,7 +197,7 @@ mod tests {
             objects: check.objects,
             scopes: check.scopes,
             packages: check.packages,
-            info: std::sync::Arc::new(check.info.clone()),
+            info: std::sync::Arc::new(check.info.clone()).into(),
         };
         (arts, obj)
     }

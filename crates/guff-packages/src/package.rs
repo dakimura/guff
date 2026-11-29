@@ -27,7 +27,13 @@ pub struct TypecheckArtifacts {
     pub packages: PackageArena,
     /// Shared with [`Package::types_info`] and SSA [`Program`] via Arc so
     /// buildir does not deep-clone the (often large) `types`/`defs`/`uses` maps.
-    pub info: Arc<Info>,
+    ///
+    /// The analyze scheduler [`Releasable::replace`]s it with an empty map when
+    /// the package's last action finishes (with [`Package::types_info`]): like
+    /// the syntax trees, only the package's own actions read it. Other
+    /// packages' actions do read these artifacts — fact inheritance resolves
+    /// object paths in a dependency's arenas — but never its `info`.
+    pub info: Releasable<Arc<Info>>,
 }
 
 impl TypecheckArtifacts {
@@ -47,8 +53,74 @@ impl TypecheckArtifacts {
             objects: self.objects.clone(),
             scopes: ScopeArena::new(),
             packages: self.packages.clone(),
-            info: Arc::clone(&self.info),
+            info: Arc::clone(&self.info).into(),
         }
+    }
+}
+
+/// A value that can be swapped out through a shared reference.
+///
+/// Reads like the `T` it wraps (`Deref`/`DerefMut`); [`Releasable::replace`]
+/// is the one write through `&self`. [`Package`] keeps its type information in
+/// these so the analyze scheduler can free a finished package's `Info` maps
+/// while every action still holds its `Arc<Package>` (PERF_TASKS_V9 §V9-10).
+/// [`Syntax`] is the same idea for the trees.
+#[derive(Default)]
+pub struct Releasable<T>(std::cell::UnsafeCell<T>);
+
+// Safety: the cell is only written through `&mut self` or through `replace`,
+// whose contract is that nobody else is looking at the value. Everything else
+// is a shared read of a `T`.
+unsafe impl<T: Sync + Send> Sync for Releasable<T> {}
+
+impl<T> Releasable<T> {
+    /// Swap in `value`, returning the old one.
+    ///
+    /// # Safety
+    ///
+    /// No reference into the value may be alive, and none may be created
+    /// concurrently: nothing may read it while this runs. Reads that happen
+    /// strictly *after* it see `value`.
+    pub unsafe fn replace(&self, value: T) -> T {
+        // Safety: forwarded to the caller.
+        std::mem::replace(unsafe { &mut *self.0.get() }, value)
+    }
+
+    pub fn into_inner(self) -> T {
+        self.0.into_inner()
+    }
+}
+
+impl<T> From<T> for Releasable<T> {
+    fn from(value: T) -> Self {
+        Self(std::cell::UnsafeCell::new(value))
+    }
+}
+
+impl<T> std::ops::Deref for Releasable<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        // Safety: see `unsafe impl Sync` — mutation is excluded by `replace`'s
+        // contract while this borrow lives.
+        unsafe { &*self.0.get() }
+    }
+}
+
+impl<T> std::ops::DerefMut for Releasable<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.0.get_mut()
+    }
+}
+
+impl<T: Clone> Clone for Releasable<T> {
+    fn clone(&self) -> Self {
+        Self::from((**self).clone())
+    }
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for Releasable<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (**self).fmt(f)
     }
 }
 
@@ -205,7 +277,11 @@ pub struct Package {
     ///
     /// Shared with [`TypecheckArtifacts::info`] (same `Arc`) when both are
     /// populated, so analyzers and buildir see one map without a deep clone.
-    pub types_info: Option<Arc<Info>>,
+    ///
+    /// Like [`Self::syntax`], only this package's own analyze actions may read
+    /// it: the scheduler releases it (and `type_artifacts.info`) when the
+    /// package's last action finishes.
+    pub types_info: Releasable<Option<Arc<Info>>>,
     /// Effective sizes for `types_info`.
     pub types_sizes: Option<Sizes>,
 }

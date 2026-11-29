@@ -55,7 +55,7 @@ pub fn build_package_from_loaded(
     let type_pkg = artifacts.type_pkg;
     let mut prog = Program::new(
         mode,
-        artifacts.info,
+        artifacts.info.into_inner(),
         artifacts.types,
         artifacts.objects,
         artifacts.packages,
@@ -105,7 +105,7 @@ pub fn build_package_for_analysis(
     let type_pkg = artifacts.type_pkg;
     let mut prog = Program::new(
         mode,
-        artifacts.info,
+        artifacts.info.into_inner(),
         artifacts.types,
         artifacts.objects,
         artifacts.packages,
