@@ -86,12 +86,18 @@ pub fn build_package_from_loaded(
 /// objects that cannot return normally (`ctrlflow`'s answer); pass an empty
 /// set where the caller has no such analysis, which leaves the dead code
 /// after `log.Fatal(…)` in the IR.
+///
+/// `go_version` is the package's Go version as `"go1.N"` (the module's `go`
+/// line; golangci-lint's `types.Config.GoVersion`), empty when unknown. Files
+/// below go1.22 build `for i := …` / `for k, v := range …` with one variable
+/// shared across iterations.
 pub fn build_package_for_analysis(
     artifacts: TypecheckArtifacts,
     files: &[File],
     fset: Arc<FileSet>,
     mode: BuilderMode,
     no_return: std::collections::HashSet<guff_types::ObjectId>,
+    go_version: &str,
 ) -> Result<BuildPackageResult, BuildFromLoadedError> {
     if files.is_empty() {
         return Err(BuildFromLoadedError::MissingSyntax);
@@ -109,6 +115,7 @@ pub fn build_package_for_analysis(
     // call is emitted. (Go: `buildssa` calls `prog.SetNoReturn` right after
     // `ssa.NewProgram`, before `ssapkg.Build()`.)
     prog.set_no_return(no_return.into_iter().collect());
+    prog.go_version = go_version.to_string();
 
     create_import_packages(&mut prog, type_pkg);
 

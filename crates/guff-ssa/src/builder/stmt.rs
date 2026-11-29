@@ -224,6 +224,13 @@ impl<'a> Builder<'a> {
 
     /// range_stmt translates a `for range` loop. (Go: `builder.rangeStmt`)
     fn range_stmt(&mut self, s: &RangeStmt, label: Option<&str>) {
+        // Before go1.22, `:=` iteration variables are created once, outside
+        // the loop; from go1.22 `range_assign` creates them in the body, once
+        // per iteration. (Go: `rangeStmt`'s `afterGo122`.)
+        if s.tok == Some(Token::DEFINE) && self.func().pre_go122 {
+            let (want_key, want_value) = range_wanted(s);
+            self.range_create_vars(s, want_key, want_value);
+        }
         let x = self.expr(&s.x);
         let x_ty = crate::program::value_type_of(self.prog, self.func(), x);
         let u = x_ty.underlying(&self.prog.type_arena);
@@ -269,7 +276,7 @@ impl<'a> Builder<'a> {
     /// Still creates `:=` locals so later uses resolve, then continues in the
     /// current block as if the loop never ran.
     fn range_soft_skip(&mut self, s: &RangeStmt, label: Option<&str>) {
-        if s.tok == Some(Token::DEFINE) {
+        if s.tok == Some(Token::DEFINE) && !self.func().pre_go122 {
             let want_key = s
                 .key
                 .as_ref()
@@ -499,7 +506,7 @@ impl<'a> Builder<'a> {
     /// `new` comes after the element load, and for `for x.f, m[x.g] = range`,
     /// whose second lvalue reads `x.g` before the key is stored.)
     fn range_assign(&mut self, s: &RangeStmt, k: Option<Value>, v: Option<Value>) {
-        if s.tok == Some(Token::DEFINE) {
+        if s.tok == Some(Token::DEFINE) && !self.func().pre_go122 {
             self.range_create_vars(s, k.is_some(), v.is_some());
         }
         let kl = match (k, &s.key) {
@@ -518,8 +525,9 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Creates iteration variables for `for k, v := range x` (Go 1.22+:
-    /// inside the loop). (Go: `rangeStmt`'s `createVars`.)
+    /// Creates iteration variables for `for k, v := range x`: inside the loop
+    /// from go1.22, once before it for older files (see `range_stmt`). (Go:
+    /// `rangeStmt`'s `createVars`.)
     pub(crate) fn range_create_vars(&mut self, s: &RangeStmt, want_key: bool, want_value: bool) {
         if want_key {
             if let Some(Expr::Ident(id)) = s.key.as_ref() {
@@ -1276,13 +1284,13 @@ impl<'a> Builder<'a> {
     }
 
     fn for_stmt(&mut self, s: &ForStmt, label: Option<&str>) {
-        // Use for_stmt_go122 when the init defines its variables. go/ssa and
-        // honnef go/ir gate it on `fn.goversion >= go1.22`; guff-ssa records
-        // no per-file goversion yet and builds every loop the go1.22+ way
-        // (as `range_stmt` already does).
+        // Use for_stmt_go122 when the init defines its variables and the
+        // function's syntax is go1.22 or later. (Go: `forStmt`'s
+        // `versions.AtLeast(fn.goversion, versions.Go1_22)`, the same in
+        // honnef go/ir.)
         if let Some(init) = s.init.as_deref() {
             if let Stmt::AssignStmt(a) = init {
-                if a.tok == Some(Token::DEFINE) {
+                if a.tok == Some(Token::DEFINE) && !self.func().pre_go122 {
                     if let Some(vars) = self.for_go122_vars(a) {
                         self.for_stmt_go122(s, a, vars, label);
                         return;
@@ -1295,7 +1303,14 @@ impl<'a> Builder<'a> {
         }
         let body = self.new_basic_block("for.body".to_string());
         let done = self.new_basic_block("for.done".to_string());
-        let loop_ = self.new_basic_block("for.loop".to_string());
+        // With no condition the back-edge goes straight to the body: there is
+        // no `for.loop` block. (Go: `loop := body; if s.Cond != nil { loop =
+        // fn.newBasicBlock("for.loop") }`.)
+        let loop_ = if s.cond.is_some() {
+            self.new_basic_block("for.loop".to_string())
+        } else {
+            body
+        };
         // go/ssa's `forStmt`: with a post statement, `continue` goes to a
         // `for.post` block that runs it and then jumps to the loop. guff used
         // to jump straight back to `for.loop` and append the post statement to
@@ -1314,11 +1329,9 @@ impl<'a> Builder<'a> {
 
         if let Some(cond) = &s.cond {
             self.cond(cond, body, done);
-        } else {
-            self.emit_jump(body);
+            self.set_block(Some(body));
         }
 
-        self.set_block(Some(body));
         // go/ssa sets the labelled statement's break/continue targets *before*
         // building the body (`label._break = done`). Setting them after left
         // every `break <label>` inside the body unresolved, and `branch_stmt`
@@ -2448,6 +2461,14 @@ fn is_blank_name(id: &guff::ast::Ident) -> bool {
 /// (Go: `isBlankIdent`.)
 pub(crate) fn is_blank_ident(e: &guff::ast::Expr) -> bool {
     matches!(e, guff::ast::Expr::Ident(id) if is_blank_name(id))
+}
+
+/// Whether a range statement's key and value are present and not `_` — the
+/// iteration variables `createVars` declares. (Go: `tk != nil` / `tv != nil`
+/// in `rangeStmt`.)
+fn range_wanted(s: &RangeStmt) -> (bool, bool) {
+    let want = |e: &Option<Expr>| e.as_ref().is_some_and(|e| !is_blank_ident(e));
+    (want(&s.key), want(&s.value))
 }
 
 /// Maps a compound-assignment token (`+=`, …) to the corresponding binary op.

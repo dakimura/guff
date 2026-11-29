@@ -189,6 +189,15 @@ pub struct Function {
     /// Proxy for go/ssa's `fn.syntax != nil`, consulted when choosing a generic
     /// instance's build strategy. Set when a `FuncDecl` body is recorded.
     pub from_syntax: bool,
+    /// The function's syntax is older than go1.22, so `for i := …` and
+    /// `for k, v := range …` share one variable across iterations. Set from
+    /// the declaring file's version (see [`crate::builder::file_before_go122`])
+    /// and inherited by closures, yield functions and generic instances;
+    /// `false` (go1.22 semantics) for synthetic functions, as upstream's
+    /// `goversion: ""` is the unknown future version. (Go: the only two reads
+    /// of `Function.goversion`, `versions.AtLeast(fn.goversion,
+    /// versions.Go1_22)` in `forStmt` and `rangeStmt`.)
+    pub pre_go122: bool,
     /// The function declaration AST when built from syntax, kept only for a
     /// generic function (one with type parameters or receiver type parameters):
     /// its instances are built from this syntax and share it. (Go:
@@ -268,6 +277,7 @@ impl Function {
             yield_label: None,
             uniq: 0,
             from_syntax: false,
+            pre_go122: false,
             syntax_decl: None,
             syntax_pos: None,
             top_level_origin: None,

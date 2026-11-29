@@ -39,6 +39,7 @@ fn build_package_for_analysis_leaves_package_intact() {
         fset_arc,
         BuilderMode::SANITY_CHECK_FUNCTIONS,
         Default::default(),
+        "",
     )
     .expect("build");
 

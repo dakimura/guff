@@ -63,6 +63,7 @@ pub(crate) fn check_ssa_analyzers(
         pass.fset().clone(),
         BuilderMode::GLOBAL_DEBUG,
         Default::default(),
+        &guff_analysis::code::module_go_version(pass),
     ) else {
         return;
     };

@@ -38668,3 +38668,11 @@ PHASE9-LEDGER §1.3 の needs-port 2 件。(1) `finish_function` が `lift` の�
 
 **測定**: ssadump v0.52（go1.27.1）の `-build=F`／`-build=DF` と 17 関数で命令列が一致（`crates/guff-ssa/tests/lift_cfg_v052_test.rs`。旧実装では 4 件ずれる）。golden・fix は変化なし。
 
+
+### 2026-11-29 — guff-ssa：ループ変数の go1.22 版ゲート（`versions.FileVersion`）
+
+go/ssa と honnef go/ir は `for i := …` と `for k, v := range …` を関数の `goversion` で組み分ける（x/tools v0.52.0 builder.go:1797・:2303、go/ir v0.8.2 builder.go:2122・:2616）。go1.22 以上は `forStmtGo122` と本体内の `createVars`、未満は旧経路と、ループの外で 1 回だけの `createVars` になる。guff-ssa は常に go1.22 流で組んでいたので、go.mod が `go 1.21` 以下のモジュールでは、capture されたループ変数にイテレーションごとの cell と φ ができていた。上流にはそれが無い。block・register の番号もずれていた。
+
+`Function.pre_go122` を足した。値は上流の `versions.Lang(versions.FileVersion(info, file))` と同じ規則で決める。`//go:build go1.N` があれば `max(N, go1.21)`（go/types `initFiles`）、無ければ module の `go` 行（golangci-lint の `types.Config.GoVersion`）を使う。どちらも不正・空なら `Future` とみなし、go1.22 流にする。ファイルの member を作るときに設定し、closure・yield 関数・generic instance は親や origin から継承する。package init は初期化子ごとに切り替える（`initVersion`）。wrapper などの合成関数は `""`＝go1.22 流のまま。旧経路の `for` は、cond が無いとき `for.loop` を作らず、back-edge を body に向ける（`loop := body`）。これは go1.22 以上のファイルの `for {}`・`for ; ; i++`・`for i = 0; ; …` にも効く（#55 の「残り」に書いた既存差）。SSA を組む 4 つの呼び出し元（buildir・wastedassign・gosec SSA・loggercheck nilness）には `module_go_version(pass)` を渡す。
+
+**測定**: go 1.21 module（タグ無し・`//go:build go1.22`・`//go:build go1.18` の 3 ファイル）を ssadump v0.52（go1.27.1）にかけ、`-build=F`／`-build=DF` の 43 関数を突き合わせた。全行一致した（`crates/guff-ssa/tests/goversion_v052_test.rs`）。版を無視する旧挙動では 19 関数がずれる。対象の形は 3 節 for の capture・`&i`・2 変数・cond 無し・ラベル付き continue/break・`=` の init、range の slice/array/map/string/chan・key だけ・`=`・`&x`・break、入れ子の closure、generic、package 変数の初期化子。scratch の go 1.21 module（staticcheck・govet 全部・wastedassign・ineffassign・gosec・unparam、ループ変数 16 形）では、変更前も変更後も golangci-lint 2.15.0 と一致した。lint の件数として見える差は、この形では出なかった。
