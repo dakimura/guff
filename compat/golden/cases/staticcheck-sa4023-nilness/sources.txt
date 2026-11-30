@@ -1,0 +1,17 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go
+upstream/go1.0/CheckTypedNilInterface/real.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/CheckTypedNilInterface/real.go
+upstream/go1.0/i26000/26000.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/i26000/26000.go
+upstream/go1.0/i27815/27815.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/i27815/27815.go
+upstream/go1.0/i28241/28241.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/i28241/28241.go
+upstream/go1.0/i31873/31873.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/i31873/31873.go
+upstream/go1.0/i33965/33965.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/i33965/33965.go
+upstream/go1.0/i33994/33994.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/i33994/33994.go
+upstream/go1.0/i35217/35217.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/i35217/35217.go
+upstream/go1.0/issue1737/issue1737.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.0/issue1737/issue1737.go
+upstream/go1.18/CheckTypedNilInterface/generics.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.18/CheckTypedNilInterface/generics.go
+upstream/go1.9/CheckTypedNilInterface/CheckTypedNilInterface.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa4023/testdata/go1.9/CheckTypedNilInterface/CheckTypedNilInterface.go
+sa4023/extra/extra.go  crates/guff-staticcheck/tests/testdata/v082-extra/sa4023/extra.go
+sa4023/extra/extra_test.go  crates/guff-staticcheck/tests/testdata/v082-extra/sa4023/extra_test.go
+sa4023/extra/dep/dep.go  crates/guff-staticcheck/tests/testdata/v082-extra/sa4023/dep/dep.go
