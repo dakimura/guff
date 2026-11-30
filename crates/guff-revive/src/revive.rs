@@ -31,6 +31,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // cache is scoped to this package so its ASTs are dropped with it.
     crate::util::clear_reparse_cache();
     let mut failures = rules::run_enabled_rules(pass);
+    // A rule that gives up when `TypeCheck` errs, and is the only one ever to
+    // call it, always gets the error (see `typecheck`).
+    if crate::typecheck::matters(pass) {
+        if let Some(rule) =
+            crate::typecheck::TypeCheckCalls::of(pass).and_then(|calls| calls.silenced_rule())
+        {
+            failures.retain(|f| f.rule != rule);
+        }
+    }
     // `//revive:disable[...]` comments, read from the same reparse the
     // comment-reading rules use, before the cache is dropped.
     let enabled_rules: Vec<String> = config::all_rules()

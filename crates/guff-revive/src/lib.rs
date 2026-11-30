@@ -48,6 +48,7 @@ pub fn needs_ast_object_resolution(settings: Option<&settings::Settings>) -> boo
 }
 
 mod settings;
+mod typecheck;
 mod util;
 
 pub use config::{DEFAULT_RULES, EXTENDED_RULES, extended_test_settings, with_extended_rules, with_settings};
