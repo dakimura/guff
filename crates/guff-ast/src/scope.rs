@@ -21,7 +21,8 @@
 // * Scope mutation goes through a `Mutex<HashMap<…>>` so an
 //   `Arc<Scope>` is safe to share.
 
-use std::collections::HashMap;
+// FxHash: the parser resolver looks up every identifier (PERF_TASKS_V9 V9-16).
+use rustc_hash::FxHashMap as HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
@@ -220,7 +221,7 @@ impl Scope {
     pub fn new(outer: Option<Arc<Scope>>) -> Arc<Self> {
         Arc::new(Scope {
             outer: Mutex::new(outer),
-            objects: Mutex::new(HashMap::with_capacity(4)),
+            objects: Mutex::new(HashMap::with_capacity_and_hasher(4, Default::default())),
         })
     }
 

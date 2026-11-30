@@ -83,6 +83,7 @@
 | 呼び出し先の名前を作らずに比べる（V9-13。確保） | — | — | 0（`code` と `ssa_util` の比較関数を差し替え、直接比較 11 箇所） | instructions cold −1.3% / warm −1.7%（全ペア同符号）、wall・RSS 中立 |
 | 名前の描画から `format!` を外す（V9-14。確保） | — | — | 0（`func_name` / `type_func_name` の本体だけ） | instructions cold −1.2% / warm −1.7%（全ペア同符号）、wall・RSS 中立 |
 | scanner の literal を検証し直さない・keyword を引く表をやめる（V9-15。仕事量） | — | — | 0（`scanner.rs` と `token::lookup` だけ） | instructions cold −1.6% / warm −1.5%（全ペア同符号）、wall・RSS 中立 |
+| 熱い 4 箇所の `HashMap` を SipHash から FxHash に（V9-16。仕事量） | — | — | 0（型と構築子の差し替えだけ） | instructions cold −2.0% / warm −2.8%（全ペア同符号）、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1083,6 +1084,50 @@ V9-14 の後に prometheus cold を `samply` で取り直しました。`func_na
 - `core::hash::sip::Hasher` が self 1.3%（`hash_one` と合わせて 2.8%）。
   std の既定 `HashMap`（SipHash）を、熱い経路で使っている箇所が残っています。
   最大の呼び出し元は gocritic の `run` の closure（0.4%）で、次に walk の `preorder*` 内の insert が続きます。
+
+
+### V9-16 — 熱い経路の `HashMap` を SipHash から FxHash にする（**完了 / 2026-11-30。instructions cold −2.0% / seed warm −2.8%**）
+
+V9-15 の「残り」にあった SipHash を測りました。prometheus cold を `samply` で記録し、`scripts/perf-profile.py --callers 'BuildHasher::hash_one$|sip::Hasher' --depth 30` で集計しました。
+その際、hashbrown・walk・`visit_masked` の frame は飛ばし、最初の呼び出し元ごとにまとめています。
+`hash_one` の包含は **3.0%** で、20 以上の呼び出し元に散っていました。上位は次のとおりです:
+
+| 呼び出し元 | CPU | map |
+|---|---:|---|
+| `guff_unused::run` | 0.48% | object・identifier ごとの集合（ファイル全体で 20 個） |
+| `gocritic::run` の closure | 0.46% | 有効チェック集合 `HashSet<String>`。walk の 1 ノードごとに、`enabled`／`scoped` で 5〜10 回、名前を引いている |
+| `Scope::lookup`／`insert`（parser resolver） | 0.41% | `Mutex<HashMap<String, Arc<Object>>>` |
+| `Printer::node_size` | 0.38% | `node_sizes` memo |
+
+この 4 箇所だけを `rustc_hash` の `FxHashMap`／`FxHashSet` に替えました。
+- gocritic は有効チェック集合だけです（`type CheckSet`）。それ以外の map は測っていないので触っていません。
+- 残りの呼び出し元はどれも 0.15% 以下です（modernize の `limit_is_safe`、typeindex、ineffassign など）。
+
+**出力が変わらない理由**:
+- gocritic の有効チェック集合は `contains` でしか引いていません。イテレートしていないので、順序は関係ありません。
+- Scope・printer の map も同様です。`Scope::objects()` の順序は再宣言エラーの順にしか効かず、それは元からランダムでした。
+- **unused は報告順が集合のイテレーション順のままです**（`candidates`／`field_candidates` を回して `pending` に積み、ソートしていません）。
+  std の `RandomState` では毎回ランダムだった順序が、固定の任意順に変わるだけです。
+  ただし、同じ文言が 4 件以上ある場合は、`max-same-issues`（既定 3）でどれが残るかがこの順序で決まります。それは元から上流の選び方ではありませんでした。
+  位置でソートするなら、別の測定付きの変更にしてください。
+
+実測（prometheus `./...`、`.golangci.yml`、profiling ビルド、main と交互 5 ラウンド、順序はラウンドごとに入れ替え）。
+出力 174 行は全 20 実行でバイト一致しました:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions | 123.30〜123.59G | **120.91〜121.04G** | **−2.0%**、全 5 ペアで同符号 |
+| seed warm instructions | 88.00〜88.11G | **85.54〜85.66G** | **−2.8%**、全 5 ペアで同符号 |
+| cold wall | 2.22〜2.48s | 2.31〜2.43s | 中立（揺れの内側） |
+| cold max RSS | 1284〜1324 MiB | 1298〜1312 MiB | 中立 |
+
+**見出しの 3.0% より大きく減った理由**は確かめていません。
+`hash_one` の外側でインライン化されたハッシュ計算があり、そこもまとめて減ったのだと思われます。
+
+**残り**: SipHash の呼び出し元はまだ 20 箇所以上あります。ただし 1 箇所あたり 0.15% 以下です。
+全部を一括で置き換えないでください。測った箇所だけを替えてください。
+- 理由 1: イテレート結果を出力に使う map は、順序が「ランダム」から「固定の別順」に変わります。
+- 理由 2: 確保側の `with_capacity` も書き換えが要ります。
 
 ---
 

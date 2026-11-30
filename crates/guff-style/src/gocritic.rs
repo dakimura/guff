@@ -397,9 +397,9 @@ fn is_enabled_by_default(name: &str) -> bool {
 ///
 /// Because 4 and 5 come after 2 and 3, a checker named in `enabled-checks`
 /// whose tag is in `disabled-tags` ends up **off**.
-fn enabled_set(opts: &GocriticOptions) -> HashSet<String> {
-    let mut set: HashSet<String> = if opts.disable_all {
-        HashSet::new()
+fn enabled_set(opts: &GocriticOptions) -> CheckSet {
+    let mut set: CheckSet = if opts.disable_all {
+        CheckSet::default()
     } else if opts.enable_all {
         implemented_checks().map(|s| s.to_string()).collect()
     } else {
@@ -444,7 +444,13 @@ fn enabled_set(opts: &GocriticOptions) -> HashSet<String> {
     set
 }
 
-fn enabled(set: &HashSet<String>, name: &str) -> bool {
+/// The enabled-checks set. `run` asks it by name for every walked node and
+/// every checker (87 call sites), so it uses FxHash rather than SipHash
+/// (PERF_TASKS_V9 V9-16). It is only ever probed with `contains`, never
+/// iterated, so the hasher cannot change which checks run or their order.
+type CheckSet = rustc_hash::FxHashSet<String>;
+
+fn enabled(set: &CheckSet, name: &str) -> bool {
     set.contains(name)
 }
 
@@ -3439,7 +3445,7 @@ fn declaration_docs(file: &File) -> Vec<&CommentGroup> {
 
 fn run_comment_checks(
     pass: &Pass<'_>,
-    set: &HashSet<String>,
+    set: &CheckSet,
     params: &crate::GocriticCheckSettings,
     pending: &mut Pending,
 ) {
