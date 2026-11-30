@@ -39066,3 +39066,47 @@ fixture を作る途中で、revive の exclude glob `**/en/*.go` が `gen/use.g
 それなのに guff は本物の型で判定している。context-keys-type・string-of-int・time-naming は同じ形で guff だけが出す。
 これを正しく直すには、std だけを解決する importer で guff-types をもう一度走らせ、revive 用の `Info` を作る必要がある。
 rule ごとの近似では、`x := sub.N; string(x)` のように型が伝わっていく形を拾えない。
+
+### 2026-12-01 — staticcheck：nilness fact を移植（honnef v0.8.2 `analysis/facts/nilness`、Phase 9 台帳 staticcheck #2 / Phase 8 staticcheck-ir #7）
+
+SA4023 の Call/Extract 枝（「関数が nil の interface を返さないのに `f() == nil` と比べている」）が読む fact を、先に単独で移植した。
+SA4023 にはまだ接続していないので、lint の出力は変わらない。
+移植したのは、6 要素の lattice（`AlwaysNilGlobal` を含む）と、always-nil 側の Inner を捨てる Merge。
+`dense.Forward` は、優先度キュー・次 sweep への deferred・dirty の扱いを含めて移した。
+lazy numbering も移した。上流の `state.get` は、番号が slice の内側なら identity でもそのまま返すので、番号を振る順序が結果に効く。
+
+guff は標準ライブラリを解析しない。そこで、上流の analyzer を `std` に走らせて fact を表にした（`scripts/gen-nilness-std.py`）。
+`singlechecker -debug=f` は package 名でしか修飾しないので、行頭のソースパスから import path を戻している。
+linux と darwin で 146 行違う（syscall・net・os/user など）ので、表は 2 枚にした。
+lint 対象外の第三者 module の関数には fact が無い。上流が「解析しなかった」ときと同じ答えになる。
+
+基盤の差は次のとおり。
+
+- honnef IR の `Load`／`Recv`／`MapLookup` は、guff では `UnOp *`／`UnOp <-`／`Lookup`。
+- slice から配列（ポインタ）への変換は `Convert`。
+- unsafe の builtin は go/types の名前（`Slice`・`Add` など）で来る。
+- `x != nil` の nil 定数は guff-ssa では untyped nil のまま。上流は x の型に変換している。
+- `Const::is_nil` は型を見ない（DEFERRED）。そこで上流の `IsNil`＝`nillable` を nilness 側に移した。上流 testdata の generic4（`var zero T; n <= zero`）の形。
+
+**測定**: 上流 testdata の want を全件照合した（Nilness.go・Nilness_go17.go・Nilness_go118.go）。
+自作の 42 関数は、v0.8.2 の analyzer を go1.27.1 で同じファイルに走らせて want に書き写した（`tests/testdata/nilness/extra`）。
+両方とも、fact を出すかどうかまで一致する。
+実装を 2 か所わざと壊して（global の Load、Merge の Inner）、テストが落ちることも確かめた。
+
+self-review で 2 つ直した。
+- 解析順を上流の `irpkg.Functions`（宣言順）にした。`src_funcs_with_methods` は名前順で、相互再帰ではどちらが fact を得るかが変わる。
+- method value の呼び出し（`g := t.New; g()`）で、`MakeClosure` の関数＝bound wrapper を callee にした。wrapper の object は method なので、method の fact が import される。
+
+**DEFERRED（type switch）**: honnef は変数を束縛したときだけ、case ごとの Extract で「switch した値は non-nil」を学ぶ。束縛が無いとき、`case nil` からは何も学ばない。
+guff-ssa は comma-ok TypeAssert と `x == nil` の連鎖で組み、束縛の有無を残さない。
+そのため、学び損ねる形（ts2）と、余計に学ぶ形（ts1）の両方がある。
+
+**見つけた guff-ssa の既存差（needs-port）**: 関数内で宣言した型への変換 `type T *[5]int; (T)(x)` を、guff-ssa は nil の呼び出し `t0 = nil(nil)` として組む（fn25/fn26）。
+staticcheck・unparam・wastedassign の 3 形では、lint 出力は 2.15.0 と同じ 0 件だった。
+fn29（型パラメータの合成リテラル）は既知の DEFERRED。
+この 3 関数と ts1・ts2 は、テストの `KNOWN_GAPS` に書いた。直って上流と一致すると、テストが落ちて削除を促す。
+
+**次**: SA4023 の Call/Extract 枝を接続する。あわせて次の 3 つを入れる。
+- `TypedImports::Only` に `fact_nilness` を足す。
+- issue1737 の回帰（0 件のまま）を確かめる。
+- golden を足す。
