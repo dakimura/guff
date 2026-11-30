@@ -379,7 +379,26 @@ impl Checker {
         indices: &'a [Expr],
     ) -> bool {
         let xtyp = x.typ.unwrap_or_else(|| self.invalid_type());
+
+        // We cannot index on an incomplete type; make sure it's complete. If
+        // x.typ is a pointer to an array type, indexing implicitly
+        // dereferences the value, meaning its base type must also be
+        // complete; if it is a map type, indexing produces a value of its
+        // element type, which must be complete too (go1.27).
+        if !self.is_complete(xtyp) {
+            x.mode = OperandMode::Invalid;
+            return false;
+        }
         let under = xtyp.underlying(&self.types);
+        let implied = match self.types.get(under) {
+            TypeData::Pointer(_) => Some(pointer_elem(&self.types, under)),
+            TypeData::Map(_) => Some(crate::map::map_elem(&self.types, under)),
+            _ => None,
+        };
+        if implied.is_some_and(|t| !self.is_complete(t)) {
+            x.mode = OperandMode::Invalid;
+            return false;
+        }
 
         // A value of type-parameter type is indexable when *every* type in its
         // type set is, and they agree on the element (and, for maps, the key)
@@ -526,6 +545,17 @@ impl Checker {
         } else {
             xtyp.underlying(&self.types)
         };
+
+        // If x.typ is a pointer to an array type, slicing implicitly
+        // dereferences the value, meaning its base type must also be
+        // complete (go1.27).
+        let u = xtyp.underlying(&self.types);
+        if matches!(self.types.get(u), TypeData::Pointer(_))
+            && !self.is_complete(pointer_elem(&self.types, u))
+        {
+            x.mode = OperandMode::Invalid;
+            return;
+        }
 
         let mut valid = false;
         let mut length: i64 = -1;

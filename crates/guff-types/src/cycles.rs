@@ -25,8 +25,9 @@
 //! (black) and skip re-processing.
 //!
 //! **Deferred**:
-//! - `finiteSize` (cycles.go) — needs the `Named` finite-size state machine
-//!   (`hasFinite`/`finite`) and `objPathIdx`, neither of which is ported.
+//! - `isComplete` (go1.27, replacing `finiteSize`) is ported as
+//!   [`Checker::is_complete`]; guff has no separate `Named` RHS, so it
+//!   follows `pending_underlying` instead of `fromRHS`.
 //! - The multi-line `cycleError` detail (one "X refers to Y" line per edge,
 //!   with per-object positions) — we report a single concise message (D07).
 //! - The alias `fromRHS`/`validAlias` reset — we set the `TypeName`'s type to
@@ -37,7 +38,7 @@ use crate::hash::HashMap;
 use guff::ast::Expr;
 use guff_types_errors::Code;
 
-use crate::arena::ObjectData;
+use crate::arena::{ObjectData, TypeData, TypeId};
 use crate::check::Checker;
 use crate::object::type_name::type_name_set_typ;
 use crate::scope;
@@ -173,4 +174,72 @@ fn first_in_src(check: &Checker, path: &[ObjectId]) -> usize {
         }
     }
     fst
+}
+
+impl Checker {
+    /// `Checker.isComplete` (go1.27 `cycles.go`): whether `t` is complete,
+    /// i.e. not a `Named`/`Alias` whose declaration is still on the object
+    /// path (directly, or through the names its RHS leads to). An incomplete
+    /// type is a cycle: it is reported (`cycleError(objPath[i:],
+    /// firstInSrc)`) and the caller drops the operand. Go calls this where
+    /// a value of `t` would otherwise come into existence without one being
+    /// at hand (conversion, call result, receive, `*p`, type assertion,
+    /// composite literal) or through an implicit dereference (selector,
+    /// index and slice of a pointer, map index).
+    ///
+    /// Go walks `fromRHS`; guff keeps no separate RHS for a `Named`. A
+    /// `type T U` whose `U` is still being declared waits in
+    /// `pending_underlying` (keyed by `U`), so that is the RHS to follow; any
+    /// other `Named` not on the path already has its underlying. An instance
+    /// shares its origin's object, so it is on the path only where
+    /// `has_var_size` pushed that very instance (`var_size_path_index`);
+    /// otherwise it counts as complete (Go reads its `fromRHS`, nil until
+    /// expanded; go1.27.1 itself panics further on when such an instance's
+    /// origin is still being declared).
+    pub(crate) fn is_complete(&mut self, t: TypeId) -> bool {
+        // Only an object on the path makes a type incomplete; in function
+        // bodies (where nearly every call comes from) the path is empty.
+        if self.obj_path.is_empty() {
+            return true;
+        }
+        // Iterative, with the names already crossed: a waiting chain that
+        // loops back on itself (a direct cycle, reported elsewhere) must not
+        // recurse forever.
+        let mut seen: Vec<TypeId> = Vec::new();
+        let mut t = t;
+        loop {
+            let (obj, is_instance, next) = match self.types.get(t) {
+                TypeData::Alias(_) => (
+                    crate::alias::alias_obj(&self.types, t),
+                    false,
+                    crate::alias::alias_rhs(&self.types, t),
+                ),
+                TypeData::Named(n) => {
+                    let (obj, is_instance) = (n.obj(), n.is_instance());
+                    let waiting_on = self
+                        .pending_underlying
+                        .iter()
+                        .find(|(_, v)| v.contains(&t))
+                        .map(|(&w, _)| w);
+                    (obj, is_instance, waiting_on)
+                }
+                _ => return true,
+            };
+
+            if let Some(i) = self.var_size_path_index(t, obj, is_instance) {
+                self.var_size_cycle_error(i);
+                return false;
+            }
+
+            // Only a waiting `Named` or an `Alias` has a next name; the
+            // common case (a complete `Named`) returns without allocating.
+            match next {
+                Some(rhs) if rhs != t && !seen.contains(&rhs) => {
+                    seen.push(t);
+                    t = rhs;
+                }
+                _ => return true,
+            }
+        }
+    }
 }

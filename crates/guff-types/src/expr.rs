@@ -428,8 +428,15 @@ impl Checker {
         // rejected `*(*Sample)(ptr) = …` (deref of a conversion) and
         // `*getPtrFunc(app) = …` (deref of a call result), which are five
         // ill-typed packages across thanos, argo-cd and cli.
+        let base = base.unwrap_or_else(|| pointer_elem(&self.types, typ));
+        // We cannot dereference a pointer with an incomplete base type; make
+        // sure it's complete (go1.27).
+        if !self.is_complete(base) {
+            x.mode = OperandMode::Invalid;
+            return;
+        }
         x.mode = OperandMode::Variable;
-        x.typ = Some(base.unwrap_or_else(|| pointer_elem(&self.types, typ)));
+        x.typ = Some(base);
     }
 
     /// Type-check a basic literal (int/float/imag/char/string).
@@ -529,6 +536,12 @@ impl Checker {
             x.mode = OperandMode::Invalid;
             return;
         }
+        // We cannot assert to an incomplete type; make sure it's complete
+        // (go1.27).
+        if !self.is_complete(t) {
+            x.mode = OperandMode::Invalid;
+            return;
+        }
         self.type_assertion(whole, x, t, false);
         x.mode = OperandMode::CommaOk;
         x.typ = Some(t);
@@ -583,6 +596,12 @@ impl Checker {
                     x.mode = OperandMode::Invalid;
                     return;
                 };
+                // We cannot receive a value with an incomplete type; make
+                // sure it's complete (go1.27).
+                if !self.is_complete(elem) {
+                    x.mode = OperandMode::Invalid;
+                    return;
+                }
                 // A receive yields a comma-ok operand: in a 2-valued context
                 // (`v, ok := <-ch`) it unpacks to (elem, bool) via eval_multi;
                 // in a single-valued context it behaves as a plain value of the

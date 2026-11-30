@@ -38920,3 +38920,13 @@ go1.27 の `Checker.overflow` は、型なし文字列定数が 2e9 byte（`cmd/
 **測定**: go1.27.1 の go/types（全 Error を出す小さな main）と `tests/const_string_len.rs` が一致した。2 行：issue78346.go の `F = E + E`（35:8）と、左結合の `E + E + E`（最初の `+`）。unknown になった `G = F + F`・`len(F)`、2e9 以下の連結、typed、`len(E)` が正確に 2^30 になることでは何も出ない。テストの peak RSS は 2.15GB（a〜E の保持分。`H = E + "x"` を入れた版は 3.2GB だったので外した）。参考：golangci-lint 2.15.0 はこのファイルで `go list -export` のコンパイラ ICE（`internal compiler error: panic: assertion failed`）を typecheck として出し、RSS は 8.8GB。guff はコンパイラのエラーを出さないので lint 出力は一致しない（既存差、parse エラーと同じ「go list -export 由来の typecheck」）。
 
 **残り**: typed の文字列定数は上流も検査しないが、guff は実体化するので 2e9 超の typed 連結は上流より大きく確保する（`Value::String` の rope 化が要る。実コードには出ない形）。
+
+### 2026-11-30 — guff-types：不完全な型の使用で cycle を報告（go1.27 `isComplete`、Phase 9 台帳 types #17）
+
+go1.27 は 1.26 の `finiteSize` / `pendingType` を `Checker.isComplete` に置き換えた。宣言中の型（object path 上の Named/Alias、または RHS がそこへ至る名前）から値を作る箇所と、暗黙に dereference する箇所で cycle を報告し、operand を捨てる。guff には 1.26 版も無かったので、`unsafe.Sizeof(T0{})` のような不正な再帰型を見逃すか、`invalid composite literal type` や `must be constant` を代わりに出していた。
+- `Checker::is_complete`（cycles.rs）を新設した。path 上の照合と cycle の報告は #18 の `var_size_path_index` / `var_size_cycle_error` を共用する。guff の Named は RHS を持たないため、`fromRHS` の代わりに `pending_underlying` をたどる（`type A B; type B [unsafe.Sizeof(A{})]int` の A → B）。
+- 呼び出し箇所は上流の 12 か所すべて。call.rs（変換・呼び出し結果・selector とその pointer の base）、expr.rs（`<-`・型アサーション・`*p`）、index.rs（index とその pointer の base・map の elem、slice の pointer の base）、literals.rs（composite literal の base）。
+
+**測定**: go1.27.1 の go/types（全 Error を出す小さな main）で cycles6.go・issue79265.go と、分岐ごとの形（pending の連鎖、pointer 型フィールド経由の selector、map・chan の elem、alias への変換、`len` の中の literal、値の slice、正しいコード）を測り、`tests/is_complete.rs` の 5 本に固定した。上流 testdata（check・fixedbugs・spec の 357 ファイル、1 ファイル 1 プロセス）では、1 行目の一致が main 1356 → 1381。失った行は 0 で、guff だけが出す行はどのファイルでも増えていない。
+
+**残り**: instance は path 上かどうかを判定しない（go1.27.1 の go/types 自身が、宣言中の origin の instance で `expandRHS` の nil typ panic を起こす）。`const c = unsafe.Sizeof(K{}); type K [c]int` で guff が余分に出す `invalid composite literal type K` は main からの既存差。cycles0/2/5・issue49043 の残りの差は、objDecl の cycle 報告（`validCycle`）と多要素 cycle の書式によるもので、#17 とは別。

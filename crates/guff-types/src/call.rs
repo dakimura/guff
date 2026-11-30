@@ -162,6 +162,12 @@ impl Checker {
                 // Conversion `T(x)`.
                 let t = x.typ.unwrap_or_else(|| self.invalid_type());
                 x.mode = OperandMode::Invalid;
+                // We cannot convert a value to an incomplete type; make sure
+                // it's complete (go1.27; the arguments are not evaluated).
+                if !self.is_complete(t) {
+                    x.expr = Some(call_e);
+                    return ExprKind::Conversion;
+                }
                 let has_dots = crate::util::has_dots(call);
                 match call.args.len() {
                     0 => {
@@ -283,7 +289,17 @@ impl Checker {
             1 => {
                 x.mode = OperandMode::Value;
                 let r = tuple_at(&self.types, results.unwrap(), 0);
-                x.typ = r.typ(&self.objects);
+                let typ = r.typ(&self.objects);
+                // We cannot return a value of an incomplete type; make sure
+                // it's complete (go1.27).
+                if let Some(typ) = typ {
+                    if !self.is_complete(typ) {
+                        x.mode = OperandMode::Invalid;
+                        x.expr = Some(call_e);
+                        return ExprKind::Statement;
+                    }
+                }
+                x.typ = typ;
             }
             _ => {
                 x.mode = OperandMode::Value;
@@ -1413,6 +1429,15 @@ impl Checker {
             _ => {}
         }
 
+        // We cannot select on an incomplete type; make sure it's complete
+        // (go1.27).
+        if let Some(t) = x.typ {
+            if !self.is_complete(t) {
+                self.set_selector_error(x, sel_expr);
+                return;
+            }
+        }
+
         // A selector never denotes a type (go.dev/issue/57522).
         if want_type {
             self.error(
@@ -1425,6 +1450,18 @@ impl Checker {
         }
 
         let xtyp = x.typ.unwrap_or_else(|| self.invalid_type());
+        // Additionally, if x.typ is a pointer type, selecting implicitly
+        // dereferences the value, meaning its base type must also be
+        // complete (go1.27).
+        let ptr_base = {
+            let u = xtyp.underlying(&self.types);
+            crate::conversions::is_pointer(&self.types, u)
+                .then(|| crate::pointer::pointer_elem(&self.types, u))
+        };
+        if ptr_base.is_some_and(|b| !self.is_complete(b)) {
+            self.set_selector_error(x, sel_expr);
+            return;
+        }
         let addressable = x.mode == OperandMode::Variable;
         let result = lookup_field_or_method(
             &mut self.types,
