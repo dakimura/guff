@@ -130,6 +130,15 @@ detached HEAD に揃え、終了後に PR をマージするかを機械的に�
    - `AUTOPILOT_RESULT: pr-open #<番号> <一言>` — PR を出した／既存 PR に push した
    - `AUTOPILOT_RESULT: no-task <理由>`
    - `AUTOPILOT_RESULT: blocked <理由>` — 人間の判断が要る（journal に NEEDS-HUMAN と書く）
+4. 人間の判断が要るとき（blocked でも、PR を出しつつ NEEDS-HUMAN を残すときでも）は
+   `{{STATE_DIR}}/question.md` に質問を書く。ドライバがこれを `needs-human` ラベルの
+   GitHub issue にし、オーナーがスマホから答えると journal の `HUMAN-DECISION` になる。
+   - 1 行目 `# <何を決めてほしいか>`（80 字以内。同じ質問は同じタイトルにする＝重複 issue を作らない）
+   - 本文: 背景（何が起きて何を測ったか）、選択肢（各々の帰結）、自分の推奨とその理由。
+     オーナーが issue だけ読んで決められるように書く。
+   - **リポジトリは public**。勤務先や社内由来の名前・ローカルの絶対パス・秘密情報を書かない。
+   - signals の `open human questions` に既に同じ質問があれば書かない（回答待ち）。
+   - `gh issue` で自分で issue を作ったりコメントしたりしない（ドライバの仕事）。
 
 ---
 

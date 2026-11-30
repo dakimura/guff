@@ -46,7 +46,7 @@ set -uo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE="${AUTOPILOT_STATE:-$HOME/.guff-autopilot}"
 RUN_DIR="$STATE/run"
-mkdir -p "$STATE/logs" "$STATE/reviews" "$STATE/scout" "$STATE/gates"
+mkdir -p "$STATE/logs" "$STATE/reviews" "$STATE/scout" "$STATE/gates" "$STATE/questions"
 
 # The main checkout is wherever these scripts came from; when running from the
 # copied $RUN_DIR it is recorded in $STATE/main-checkout.
@@ -330,7 +330,7 @@ start_scout() {  # $1 = pr being waited on
 # left #22 and #28 unmerged. After each worktree reset, adopt origin/main's copy
 # and re-exec (same pid, so the lock stays ours; drain_open_prs then runs again).
 RUN_FILES=(run.sh gate.sh signals.sh guard.py prompt.md review-prompt.md scout-prompt.md
-           release.sh update_formula.py)
+           release.sh update_formula.py human_issues.py)
 self_update() {
   local f changed=()
   for f in "${RUN_FILES[@]}"; do
@@ -570,11 +570,48 @@ wired_pct() {
 
 human_decisions() { local n; n="$(grep -c '^### HUMAN-DECISION' "$STATE/journal.md" 2>/dev/null)"; echo "${n:-0}"; }
 
-# Sleep up to $1 seconds, waking early on STOP (→ 1) or a new HUMAN-DECISION (→ 0).
+# ------------------------------------------------------ human decisions via issues
+# A blocked worker writes $QFILE (title + background + options); the driver opens a
+# `needs-human` issue from it, so the question reaches the owner's phone instead of
+# only this Mac's notification centre. The owner answers with a comment; the driver
+# copies it into the journal as a HUMAN-DECISION and closes the issue. Polling costs
+# no tokens. Only the repo owner's comments count (human_issues.py: public repo).
+QFILE="$STATE/question.md"
+
+ask_human() {  # $1 label, $2 fallback reason when the worker wrote no question file
+  local qf="$QFILE" out
+  if [[ ! -s "$qf" ]]; then
+    [[ -n "$2" ]] || return 0
+    qf="$(mktemp)"
+    printf '# %s\n\n%s\n\n（worker は質問ファイルを書かなかった。詳細はローカルの journal にある）\n' \
+      "$(printf '%s' "$2" | cut -c1-90)" "$2" > "$qf"
+  fi
+  if out="$(python3 "$RUN_DIR/human_issues.py" ask --repo "$REPO" --file "$qf" 2>&1)"; then
+    note "human question ($1): $out"
+    [[ "$out" == opened* ]] && notify "question for you: ${out#opened }"
+  else
+    note "could not open a needs-human issue ($1): $out"
+  fi
+  [[ -s "$QFILE" ]] && mv -f "$QFILE" "$STATE/questions/$1.md"
+  return 0
+}
+
+ingest_answers() {
+  local out
+  out="$(python3 "$RUN_DIR/human_issues.py" ingest --repo "$REPO" \
+           --journal "$STATE/journal.md" --seen "$STATE/ingested-comments" 2>&1)" \
+    || { log "ingest_answers: $out"; return 0; }
+  [[ -n "$out" ]] && note "$out"
+  return 0
+}
+
+# Sleep up to $1 seconds, waking early on STOP (→ 1) or a new HUMAN-DECISION (→ 0),
+# whether written into the journal by hand or answered on an issue (checked every 5 min).
 nap_for_human() {
-  local end=$(( $(date +%s) + $1 )) h0; h0="$(human_decisions)"
+  local end=$(( $(date +%s) + $1 )) h0 n=0; h0="$(human_decisions)"
   while (( $(date +%s) < end )); do
     stopping && return 1
+    (( n++ % 10 == 0 )) && ingest_answers
     (( $(human_decisions) > h0 )) && { log "new HUMAN-DECISION; resuming"; return 0; }
     sleep 30
   done
@@ -585,6 +622,7 @@ nap_for_human() {
 # (after waiting), 2 when it should stop.
 preflight() {
   local spent w until
+  ingest_answers
   spent="$(spent_today)"
   if (( spent >= DAILY_USD )); then
     until=$(( $(date -j -v+1d -v0H -v5M -v0S +%s) ))
@@ -652,6 +690,11 @@ loop() {
     # The scout's brief was for this iteration; it is stale now.
     [[ -f "$STATE/next-task.md" ]] && mv -f "$STATE/next-task.md" "$STATE/scout/used-$label.md"
     (( $(needs_human_count) > nh0 )) && notify "NEEDS-HUMAN in journal ($label)"
+    if [[ "$RESULT_KIND" == blocked ]]; then
+      ask_human "$label" "$(printf '%s' "$RESULT_LINE" | sed -E 's/^.*AUTOPILOT_RESULT:[[:space:]]*blocked[[:space:]]*//')"
+    else
+      ask_human "$label" ""   # a NEEDS-HUMAN question raised alongside a PR
+    fi
 
     secs="$(cat "${logf%.jsonl}.secs" 2>/dev/null)"
     if [[ "$RESULT_KIND" != limit ]] && (( ${secs:-0} < SPIN_SECS )); then
@@ -688,12 +731,16 @@ loop() {
         fails=0; blocked=$((blocked + 1))
         note "$label blocked ($blocked/$BLOCKED_MAX): $RESULT_LINE"
         notify "blocked: $RESULT_LINE"
+        # After BLOCKED_MAX the driver no longer asks again on a timer: it waits
+        # (no tokens) until an answer arrives on the issue or in the journal.
         if (( blocked >= BLOCKED_MAX )); then
-          note "blocked $blocked times in a row; driver exiting — write a HUMAN-DECISION in the journal, then run.sh start"
-          break
-        fi
-        status "blocked ($blocked/$BLOCKED_MAX) — waiting for a HUMAN-DECISION, at most $(( 1 << (blocked - 1) ))h"
-        nap_for_human $(( 3600 << (blocked - 1) )) || break ;;
+          note "blocked $blocked times in a row; waiting for an answer (needs-human issue or journal HUMAN-DECISION) — no more workers until then"
+          status "blocked — waiting for an answer on the needs-human issue (no tokens spent)"
+          nap_for_human $(( 30 * 86400 )) || break
+        else
+          status "blocked ($blocked/$BLOCKED_MAX) — waiting for a HUMAN-DECISION, at most $(( 1 << (blocked - 1) ))h"
+          nap_for_human $(( 3600 << (blocked - 1) )) || break
+        fi ;;
       limit)
         local now; now=$(date +%s)
         local wait=$(( LIMIT_UNTIL > now ? LIMIT_UNTIL - now + 120 : 1800 ))

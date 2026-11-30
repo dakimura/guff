@@ -36,8 +36,14 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
   ツリーハッシュで引く。ワーカーがゲート後にコードを変えて push すると記録が合わず、マージされない。
 - ローカルの OSS nightly tier は回さない（メモリ不足で落ちる。main への push で CI が回す）。
 - 人が見るべきこと（journal の `NEEDS-HUMAN`、blocked、ドライバの停止）は macOS の通知で知らせる。
+- **人間への質問は GitHub issue**（`needs-human` ラベル、タイトル `[autopilot] …`）。ワーカーが
+  `~/.guff-autopilot/question.md` に書き、ドライバ（`human_issues.py`）が issue にする。同じタイトルは 1 つだけ。
+  オーナーが issue にコメントすると、ドライバが 5 分以内（待機中）／次のイテレーション前に
+  journal の `HUMAN-DECISION` に転記して issue を close する。**リポジトリ所有者のコメントだけ**を
+  取り込む（public repo なので他人のコメントをワーカーへの指示にしない）。blocked が 3 回続いたら
+  ワーカーを起動せず回答を待つ（トークン不要）。
 - 状態は `~/.guff-autopilot/`：`journal.md`（ワーカーの記録）、`driver-notes.md`、`iterations.tsv`
   （全セッションの所要時間・API 換算コスト）、`logs/`、`reviews/`、`scout/`、`gates/`、`main-health.tsv`。
 - 実行中のスクリプトはコピーなので、このディレクトリを編集しても走っているループには
   影響しない（反映は `stop` → `start`）。
-- 人間の判断は journal に `### HUMAN-DECISION <日付> <件名>` で追記すると、次のワーカーが最優先で拾う。
+- 人間の判断は issue へのコメントのほか、journal に `### HUMAN-DECISION <日付> <件名>` で直接追記してもよい。次のワーカーが最優先で拾う。

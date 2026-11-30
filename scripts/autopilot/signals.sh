@@ -96,6 +96,13 @@ fi
 golangci_go="$("$ROOT/compat/.tools/golangci-lint-$pin/golangci-lint" version 2>/dev/null | sed -nE 's/.*built with (go[0-9.]+).*/\1/p')"
 [[ -n "$golangci_go" ]] && echo "  - pinned golangci-lint binary is built with $golangci_go"
 
+# --- questions waiting for the owner (needs-human issues) ------------------------
+qs="$(python3 "$(dirname "${BASH_SOURCE[0]}")/human_issues.py" list --repo "$REPO" 2>/dev/null)"
+if [[ -n "$qs" ]]; then
+  echo "- **open human questions** (answer pending; do not ask again, work on something else):"
+  echo "$qs"
+fi
+
 # --- local queues -------------------------------------------------------------
 if [[ -x corpus/status.py ]]; then
   echo "- corpus queue: $(./corpus/status.py next 2>/dev/null | tail -1)"
