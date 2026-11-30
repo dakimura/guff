@@ -357,6 +357,7 @@ impl Checker {
                 typ: Some(old.typ),
                 val: Some(val.clone()),
                 id: None,
+                dummy: None,
             };
             self.convert_untyped(&mut c, typ);
             if c.mode == OperandMode::Invalid {

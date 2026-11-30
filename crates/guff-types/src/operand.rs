@@ -112,6 +112,52 @@ pub struct Operand<'a> {
     pub typ: Option<TypeId>,
     pub val: Option<Value>,
     pub id: Option<BuiltinId>,
+    /// Set for an operand that stands for one value of a multi-valued
+    /// expression: go/types' `multiExpr` gives each such value a dummy
+    /// `ast.Ident` (`2nd function result`, `ok value of (comma, ok)
+    /// expression`) positioned at the expression. `expr` is then `None`, as
+    /// the dummy is not part of the syntax tree: nothing may record a type
+    /// for the original expression through it.
+    pub dummy: Option<Dummy>,
+}
+
+/// The name and position of a dummy operand expression — see
+/// [`Operand::dummy`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dummy {
+    pub what: DummyWhat,
+    /// Position of the expression the value comes from (`e.Pos()`).
+    pub pos: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DummyWhat {
+    /// The n-th (1-based) result of a call: `nth(n, "function result")`.
+    FunctionResult(u32),
+    /// The second value of a map index, type assertion or receive.
+    OkValue,
+    /// The second value of a comma-err (cgo) call.
+    ErrValue,
+}
+
+impl std::fmt::Display for DummyWhat {
+    /// Equivalent to the dummy identifier names of `Checker.multiExpr`
+    /// (and `nth`).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            DummyWhat::FunctionResult(n) => {
+                let ext = match n {
+                    1 => "st",
+                    2 => "nd",
+                    3 => "rd",
+                    _ => "th",
+                };
+                write!(f, "{n}{ext} function result")
+            }
+            DummyWhat::OkValue => f.write_str("ok value of (comma, ok) expression"),
+            DummyWhat::ErrValue => f.write_str("err value of (comma, err) expression"),
+        }
+    }
 }
 
 impl<'a> Operand<'a> {
@@ -120,14 +166,16 @@ impl<'a> Operand<'a> {
         Self::default()
     }
 
-    /// Position of the expression corresponding to this operand. Returns
-    /// `0` (= nopos) if `expr` is `None`.
+    /// Position of the expression corresponding to this operand: the
+    /// dummy's position when the operand stands for one value of a
+    /// multi-valued expression, and `0` (= nopos) when there is neither.
     ///
     /// Equivalent to `operand.Pos`.
     pub fn pos(&self) -> i64 {
-        match self.expr {
-            Some(e) => e.pos().0,
-            None => 0,
+        match (self.expr, self.dummy) {
+            (Some(e), _) => e.pos().0,
+            (None, Some(d)) => d.pos,
+            (None, None) => 0,
         }
     }
 

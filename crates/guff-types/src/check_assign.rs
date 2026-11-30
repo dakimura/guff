@@ -23,6 +23,7 @@ use crate::assignments::{
 };
 use crate::basic::BasicKind;
 use crate::check::Checker;
+use crate::operand::{Dummy, DummyWhat};
 use crate::check_expr_const::representable_const;
 use crate::check_lookup::{implements as implements_fn, implements_qf};
 use crate::conversions::{convertible_to_cause as convertible_to_cause_fn};
@@ -692,14 +693,17 @@ impl Checker {
     /// Check the assignment `lhs = rhs` (when `x` is `None`), or `lhs = x` (when
     /// `x` is the already-evaluated rhs operand; `rhs` is then ignored).
     ///
-    /// Equivalent to `Checker.assignVar`.
+    /// Equivalent to `Checker.assignVar`. Go updates the caller's operand in
+    /// place; here the type it ends up with is returned instead (`None` when
+    /// the operand is invalid afterwards), which is what `assignVars` reads
+    /// back for `recordCommaOkTypes`.
     pub fn assign_var(
         &mut self,
         lhs: &Expr,
         rhs: Option<&Expr>,
         x: Option<Operand>,
         context: &str,
-    ) {
+    ) -> Option<TypeId> {
         let t = self.lhs_var(lhs); // None = blank `_`
         if let Some(tid) = t {
             if !is_valid(&self.types, tid) {
@@ -710,7 +714,7 @@ impl Checker {
                         self.expr(&mut tmp, r);
                     }
                 }
-                return;
+                return None;
             }
         }
 
@@ -734,6 +738,11 @@ impl Checker {
             context
         };
         self.assignment(&mut xop, t, ctx);
+        if xop.mode == OperandMode::Invalid {
+            None
+        } else {
+            xop.typ
+        }
     }
 
     /// Type-check assignments of `rhs` expressions to `lhs` expressions.
@@ -741,6 +750,11 @@ impl Checker {
     /// Equivalent to `Checker.assignVars`.
     pub fn assign_vars(&mut self, lhs: &[Expr], rhs: &[Expr]) {
         let (l, r) = (lhs.len(), rhs.len());
+        let context = if l > 1 {
+            "multiple assignment"
+        } else {
+            "assignment"
+        };
 
         // A single call on the right is *never* handled as an n:n mapping,
         // even when `l == r == 1`: the call may yield a tuple, and routing it
@@ -754,20 +768,20 @@ impl Checker {
         if r == 1 && (l != 1 || is_call) {
             let (mut values, comma_ok) = self.eval_multi(&rhs[0], l == 2);
             if values.len() == l {
-                // Capture the value types before the operands are consumed.
-                let t0 = values[0].typ.unwrap_or_else(|| self.invalid_type());
-                let t1 = values
-                    .get(1)
-                    .and_then(|o| o.typ)
-                    .unwrap_or_else(|| self.invalid_type());
-                let err_before = self.errors.len();
+                let mut typs: [Option<TypeId>; 2] = [None, None];
                 for (i, x) in values.iter_mut().enumerate() {
-                    self.assign_var(&lhs[i], None, Some(std::mem::take(x)), "assignment");
+                    let t = self.assign_var(&lhs[i], None, Some(std::mem::take(x)), context);
+                    if i < 2 {
+                        typs[i] = t;
+                    }
                 }
                 // Only record the comma-ok 2-tuple if both assignments
-                // succeeded (go.dev/issue/59371) — proxied by "no new error".
-                if comma_ok && self.errors.len() == err_before {
-                    self.record_comma_ok_types(&rhs[0], t0, t1);
+                // succeeded (go.dev/issue/59371), with the types the values
+                // were converted to (the ok value starts out untyped).
+                if comma_ok {
+                    if let [Some(t0), Some(t1)] = typs {
+                        self.record_comma_ok_types(&rhs[0], t0, t1);
+                    }
                 }
                 return;
             }
@@ -782,7 +796,7 @@ impl Checker {
 
         if l == r {
             for i in 0..l {
-                self.assign_var(&lhs[i], Some(&rhs[i]), None, "assignment");
+                self.assign_var(&lhs[i], Some(&rhs[i]), None, context);
             }
             return;
         }
@@ -837,12 +851,14 @@ impl Checker {
     ///
     /// Equivalent to `Checker.initVars`.
     pub fn init_vars(&mut self, lhs: &[ObjectId], rhs: &[Expr], is_return: bool) {
+        let (l, r) = (lhs.len(), rhs.len());
         let context = if is_return {
             "return statement"
+        } else if l > 1 {
+            "multiple assignment"
         } else {
             "assignment"
         };
-        let (l, r) = (lhs.len(), rhs.len());
 
         // See `assign_vars`: a single call is never an n:n mapping, so that
         // `x := f()` with a two-valued `f` is a mismatch and not a silent pass.
@@ -853,13 +869,15 @@ impl Checker {
         if r == 1 && (l != 1 || is_call) {
             let (mut values, comma_ok) = self.eval_multi(&rhs[0], l == 2 && !is_return);
             if values.len() == l {
-                let err_before = self.errors.len();
                 for (i, x) in values.iter_mut().enumerate() {
                     self.init_var(lhs[i], x, context);
                 }
                 // Only record the comma-ok 2-tuple if both initializations
-                // succeeded (go.dev/issue/59371) — proxied by "no new error".
-                if comma_ok && self.errors.len() == err_before {
+                // succeeded (go.dev/issue/59371).
+                if comma_ok
+                    && values[0].mode != OperandMode::Invalid
+                    && values[1].mode != OperandMode::Invalid
+                {
                     let t0 = values[0].typ.unwrap_or_else(|| self.invalid_type());
                     let t1 = values[1].typ.unwrap_or_else(|| self.invalid_type());
                     self.record_comma_ok_types(&rhs[0], t0, t1);
@@ -910,20 +928,28 @@ impl Checker {
     ///
     /// Equivalent to `Checker.multiExpr`: returns the per-value operands plus a
     /// `comma_ok` flag. When `allow_comma_ok`, a comma-ok-able operand (a map
-    /// index, type assertion, or channel receive) is expanded to `(value,
-    /// bool)` and the flag is `true`; a tuple-valued expression (e.g. a
-    /// multi-return call) is unpacked with the flag `false`.
+    /// index, type assertion, or channel receive) is expanded to `(x, ok
+    /// value)` — `x` itself and an untyped bool — and the flag is `true`; a
+    /// tuple-valued expression (e.g. a multi-return call) is unpacked with the
+    /// flag `false`. Values other than `x` itself are [`Dummy`] operands.
     fn eval_multi<'e>(&mut self, e: &'e Expr, allow_comma_ok: bool) -> (Vec<Operand<'e>>, bool) {
         let mut x = Operand::invalid();
         // `raw_expr`, not `expr`: this is the one context that *may* yield a
         // tuple, so `single_value` must not run (Go's `multiExpr` calls
         // `rawExpr` for the same reason).
         self.raw_expr(&mut x, e, None, None);
+        self.exclude(
+            &mut x,
+            crate::expr::EXCLUDE_NOVALUE | crate::expr::EXCLUDE_BUILTIN | crate::expr::EXCLUDE_TYPEXPR,
+        );
         if x.mode == OperandMode::Invalid {
             return (vec![x], false);
         }
+        let pos = e.pos().0;
         if let Some(t) = x.typ {
             if matches!(self.types.get(t), TypeData::Tuple(_)) {
+                // One dummy operand per result, named `nth(i+1, "function
+                // result")` for error messages.
                 let n = crate::tuple::tuple_len(&self.types, Some(t));
                 let mut out = Vec::with_capacity(n);
                 for i in 0..n {
@@ -931,25 +957,35 @@ impl Checker {
                     let mut op = Operand::invalid();
                     op.mode = OperandMode::Value;
                     op.typ = v.typ(&self.objects);
-                    op.expr = x.expr;
+                    op.dummy = Some(Dummy {
+                        what: DummyWhat::FunctionResult(i as u32 + 1),
+                        pos,
+                    });
                     out.push(op);
                 }
                 return (out, false);
             }
         }
         // Comma-ok form: `v, ok := m[k]` / `v, ok := x.(T)` / `v, ok := <-ch`.
-        // The first value is the operand's type; the second is a plain `bool`.
-        if allow_comma_ok && matches!(x.mode, OperandMode::MapIndex | OperandMode::CommaOk) {
-            let value_typ = x.typ;
-            let mut value = Operand::invalid();
-            value.mode = OperandMode::Value;
-            value.typ = value_typ;
-            value.expr = x.expr;
+        // The first value is the operand itself (its mode still reads `map
+        // index expression` / `comma, ok expression`); the second is an
+        // untyped bool (an `error` for comma-err), named by a dummy.
+        if allow_comma_ok
+            && matches!(
+                x.mode,
+                OperandMode::MapIndex | OperandMode::CommaOk | OperandMode::CommaErr
+            )
+        {
+            let (what, typ) = if x.mode == OperandMode::CommaErr {
+                (DummyWhat::ErrValue, self.universe_error)
+            } else {
+                (DummyWhat::OkValue, self.basic(BasicKind::UntypedBool))
+            };
             let mut ok = Operand::invalid();
             ok.mode = OperandMode::Value;
-            ok.typ = Some(self.basic(BasicKind::Bool));
-            ok.expr = x.expr;
-            return (vec![value, ok], true);
+            ok.typ = Some(typ);
+            ok.dummy = Some(Dummy { what, pos });
+            return (vec![x, ok], true);
         }
         (vec![x], false)
     }

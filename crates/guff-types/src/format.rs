@@ -180,6 +180,7 @@ impl Checker {
 
         let expr = match x.expr {
             Some(e) => expr_string(e),
+            None if x.dummy.is_some() => x.dummy.map(|d| d.what.to_string()).unwrap_or_default(),
             None => match mode {
                 OperandMode::Builtin => x
                     .id

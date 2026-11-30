@@ -27,6 +27,7 @@ fn value_of(typ: TypeId) -> Operand<'static> {
         typ: Some(typ),
         val: None,
         id: None,
+        dummy: None,
     }
 }
 

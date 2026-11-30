@@ -170,7 +170,7 @@ pub use objectpath::{
     for_object as objectpath_for, object as objectpath_object, Path as ObjectPath,
 };
 pub use objset::ObjSet;
-pub use operand::{composite_kind, operand_string, Operand, OperandMode};
+pub use operand::{composite_kind, operand_string, Dummy, DummyWhat, Operand, OperandMode};
 pub use package::{new_package, Package};
 pub use pointer::{new_pointer, pointer_elem, Pointer};
 pub use predicates::{
