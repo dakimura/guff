@@ -2020,9 +2020,7 @@ fn reverse_type_inference_matches_the_toolchain() {
             "type Num interface{ ~int | ~float64 }\n\
              func add[T Num](a, b T) T { return a + b }\n\
              var F func(string, string) string = add",
-            // guff's constraint message omits upstream's parenthetical cause
-            // — a pre-existing printer gap, not part of this port.
-            &["string does not satisfy Num"],
+            &["string does not satisfy Num (string missing in ~int | ~float64)"],
         ),
         // 13. inference succeeds from the parameter and the result then
         //     disagrees. Toolchain: "inferred type func(v int) int for
