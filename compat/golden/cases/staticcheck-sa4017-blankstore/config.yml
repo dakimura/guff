@@ -1,0 +1,26 @@
+# Golden case: SA4017 on functions whose only extra instruction is a store to
+# the blank identifier (honnef.co/go/tools v0.8.2, golangci-lint 2.15.0).
+# honnef's IR keeps `_ = x` / `var _ = x` as a BlankStore, which
+# irutil.IsStub does not allow, so the function may be pure; guff-ssa has no
+# such instruction and reads the body instead. The fixture also pins the
+# shapes that stay stubs (`const _`, a store only inside a nested literal,
+# stores in unreachable code) and the ones whose extra work is elsewhere
+# (`_, _ = f()`). The calls in Use are ignored on purpose.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - SA4017
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

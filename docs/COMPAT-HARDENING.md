@@ -39134,3 +39134,15 @@ self-review で 3 形を足し、上流で測ってから直した。
 - 関数内の `const _ = 1`：store は無いので、上流は trivial で沈黙する。
 - `var _, _ = f()`（n:1）：上流は blank を store しないので trivial で沈黙する。`_, _ = f()` のほうは Extract が出るので、どちらの側でも非 trivial になる。
 到達不能なコードにある `_ =` は guff だけが数える（honnef はそのブロックを捨てる）。まれな形なので、doc に書いて残した。
+
+### 2026-12-01 — staticcheck：purity の `IsStub` も honnef の `BlankStore` を数える（honnef v0.8.2、SA4017。Phase 9 台帳 staticcheck #10）
+
+前の PR で SA4023 の `IsTrivial` に入れた「`_ = x` は非 trivial」を、purity fact の `IsStub` にも入れた。
+上流の `irutil.IsStub` は Panic／Return／Jump／MakeInterface／Alloc 以外の命令を見ると false を返す。honnef の IR は `_ = x`（`var _ = x`、`var _ int = x`、`_, _ = x, 0`、`a, _ := 0, x`）を `BlankStore` として残すので、`func f(x int) int { _ = x; return 0 }` は stub ではなく、pure になりうる（SA4017 が `f(1)` を報告する）。
+guff-ssa にはこの命令が無いので、guff は stub と判定して SA4017 を黙らせていた。
+
+構文の判定（`blank_store_decls`）を `guff_analysis::irutil::blank_store_funcs` に移し、SA4023 と purity の両方から使う。
+あわせて、前の PR で「まれなので残す」とした到達不能コードの扱いを直した。honnef は到達不能なブロックを捨てるので、`return`／`goto`／`break`／`continue`／`fallthrough`／`panic(…)`（末尾が jump の入れ子 block、`L: return` を含む）の後ろの文を、次のラベルまで数えない。
+
+**測定**: scratch で v0.8.2 の SA4017 を singlechecker にして、上流と guff を比べた。対象は 5 パッケージ・計 50 関数（blank 代入 13 形、stub の対照 7、ネストしたリテラル 2、到達不能 6、range／switch・if 初期化文／fallthrough など 7）。新しい golden `staticcheck-sa4017-blankstore`（29 関数）は golangci-lint 2.15.0 と 13/13 一致した。main では 13 件のうち `_ = x` 系の 9 件が欠けていた。
+罠：fixture の `Use()` で panic だけの関数を途中で呼ぶと、後ろの呼び出しが全部到達不能になり「上流は沈黙」に見える（ここでも 1 度嵌まった）。そういう呼び出しは最後に置く。

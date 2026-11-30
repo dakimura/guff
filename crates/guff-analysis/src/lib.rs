@@ -15,6 +15,7 @@ pub mod golinters;
 mod diagnostic;
 mod fact_codec;
 mod facts;
+pub mod irutil;
 mod pass;
 mod pattern_match;
 pub mod passes;
