@@ -1,0 +1,35 @@
+# Golden case: revive-typecheck-first.
+#
+# revive type-checks a package once, on the first rule's `TypeCheck` call, and
+# only that caller sees the error. epoch-naming, inefficient-map-lookup and
+# time-equal give up on it; atomic reads TypesInfo() without type-checking.
+# Each directory has exactly one (rule, file) pair reaching TypeCheck, or none
+# (atomicpkg), which is when the outcome is deterministic upstream. Excludes
+# carve the pairs. Directory names must not end in another's name: revive's
+# `**/en/*.go` also matches `gen/use.go`.
+version: "2"
+
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - name: time-equal
+          exclude: ["**/two/b.go", "**/epoch/*.go", "**/maplookup/*.go", "**/atomicpkg/*.go"]
+        - name: epoch-naming
+          exclude: ["**/sub/*.go", "**/one/*.go", "**/mainpkg/*.go", "**/two/*.go", "**/gen/*.go", "**/gen2/*.go", "**/rva/*.go", "**/maplookup/*.go", "**/atomicpkg/*.go"]
+        - name: inefficient-map-lookup
+          exclude: ["**/sub/*.go", "**/one/*.go", "**/mainpkg/*.go", "**/two/*.go", "**/gen/*.go", "**/gen2/*.go", "**/rva/*.go", "**/epoch/*.go", "**/atomicpkg/*.go"]
+        - name: unexported-return
+          exclude: ["**/sub/*.go", "**/one/*.go", "**/two/*.go", "**/gen/*.go", "**/gen2/*.go", "**/rva/*.go", "**/epoch/*.go", "**/maplookup/*.go"]
+        - name: range-val-address
+        - name: atomic
+issues:
+  max-same-issues: 0
+  max-issues-per-linter: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

@@ -1,0 +1,15 @@
+# Who calls revive's TypeCheck first (revive R3, golangci-lint 2.15.0).
+atomicpkg/at.go  crates/guff-revive/tests/testdata/revive/typecheck-first/atomicpkg/at.go
+atomicpkg/at2.go  crates/guff-revive/tests/testdata/revive/typecheck-first/atomicpkg/at2.go
+epoch/epoch.go  crates/guff-revive/tests/testdata/revive/typecheck-first/epoch/epoch.go
+gen/gen.go  crates/guff-revive/tests/testdata/revive/typecheck-first/gen/gen.go
+gen/use.go  crates/guff-revive/tests/testdata/revive/typecheck-first/gen/use.go
+gen2/gen.go  crates/guff-revive/tests/testdata/revive/typecheck-first/gen2/gen.go
+gen2/use.go  crates/guff-revive/tests/testdata/revive/typecheck-first/gen2/use.go
+mainpkg/main.go  crates/guff-revive/tests/testdata/revive/typecheck-first/mainpkg/main.go
+maplookup/maplookup.go  crates/guff-revive/tests/testdata/revive/typecheck-first/maplookup/maplookup.go
+one/one.go  crates/guff-revive/tests/testdata/revive/typecheck-first/one/one.go
+rva/rva.go  crates/guff-revive/tests/testdata/revive/typecheck-first/rva/rva.go
+sub/sub.go  crates/guff-revive/tests/testdata/revive/typecheck-first/sub/sub.go
+two/a.go  crates/guff-revive/tests/testdata/revive/typecheck-first/two/a.go
+two/b.go  crates/guff-revive/tests/testdata/revive/typecheck-first/two/b.go
