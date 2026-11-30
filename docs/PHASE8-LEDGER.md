@@ -423,7 +423,7 @@ testdata 列は fixture にする上流ファイル（`—` は無し）。
 | 4 | go/ir const.go | substrate | 定数が命令でなく、使用ごと | guff-ssa/src/program.rs:330 | already-matches | S | — |
 | 5 | irutil/stub.go | behavior | IsStub の拡張、IsTrivial | passes/facts/purity.rs:223 | **IsStub done (PR 14n)**（MakeInterface / Alloc、ソース無しは stub でない）。IsTrivial は SA4023 の nilness DFA（#7）と一緒に | S | — |
 | 6 | buildir.go 直接 import | behavior | FuncValue が nil | guff-ssa/src/ssautil/load.rs:310 | not-applicable | S | testdata/indirect.txtar |
-| 7 | analysis/facts/nilness（DFA） | substrate | nilness fact 書き換え、typedness 削除 | 無し | needs-port | L | Nilness/*.go |
+| 7 | analysis/facts/nilness（DFA） | substrate | nilness fact 書き換え、typedness 削除 | guff-analysis/src/passes/facts/nilness.rs | **fact は done（v0.8.2 の形で、2026-12-01）／SA4023 への接続は needs-port**（PHASE9-LEDGER staticcheck #2） | L | Nilness/*.go |
 | 8 | typeutil MaybePointerLike | behavior | 項なし型パラメータ | callcheck.rs:721 | already-matches | S | — |
 | 9 | typeutil CoreType | behavior | 異なる chan 項 | 無し | unsure | S | — |
 | 10 | typeutil Unify | substrate | 型単一化 | lenient_implements.rs | **done (PR 4)**（上流 testdata `generic-interfaces.go` も golden に） | M | — |
