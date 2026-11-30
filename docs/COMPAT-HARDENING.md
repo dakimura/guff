@@ -38899,3 +38899,13 @@ go1.27 の `initVars`／`assignVars` は左辺が 2 個以上なら context を 
 **構文だけの実行は型エラーで ill-typed にしない**: quick ゲートの golden で `config-default-fast` が落ちた（`ill-typed packages 1 > baseline 0`、9 件欠落）。fixture の `x := 1; x = 2` は go1.27.1 でも `declared and not used: x` になる。それでも golangci が ineffassign 等を出すのは、有効な linter が全部 `fast`（`WithLoadForGoAnalysis()` 無し＝`LoadModeSyntax`）だと `loadingPackage.loadFromSource` が parse の直後に return し、型検査しないから。そのため IllTyped になるのは `go list` と parse のエラーだけ。guff は常に型検査するので、`TypecheckEnv::syntax_only_run`（有効な analyzer が全部 `FAST_LINTER_NAMES` の linter のもの）のときは型エラーで `ill_typed` を立てないようにした。これまでは `lhs_var` が代入を use と数えていたせいで、この差が隠れていた。
 
 **残り**: dot import した別パッケージの変数への代入は単体テストに importer が無いので未測定（上流は `w.pkg == check.pkg` で除外、guff も同じ述語）。`var _ string = f0()` の `exclude` は DEFERRED のまま。
+
+### 2026-11-30 — guff-packages：parse に失敗したファイルがあるパッケージは ill-typed のまま（go/packages `loadPackage`）
+
+`typecheck_package_with_seed` は、読めない・parse できないファイルで `ill_typed = true` を立てる。ところが残りのファイルを型検査した後に `ill_typed = !check.errors.is_empty()` で上書きしていた。そのため型エラーが 0 件だと false に戻り、壊れたファイルを除いた残りで analyzer が走っていた。上流 go/packages（x/tools v0.52.0 `loadPackage`）は parse エラーを `appendError` した後で型検査し、`illTyped := len(lpkg.Errors) > 0` とする。parse エラーも数に入るので、ill-typed のまま。golangci の `loadFromSource` も同じ（parse エラーがあれば型検査せず `IllTyped = true`）。
+- 修正: ローカルの `load_failed` を覚えておき、`ill_typed = load_failed || !check.errors.is_empty()` とした。`syntax_only_run`（型検査しない run）の分岐は変えていない。
+- 単体テスト `typecheck_parse_error_survives_clean_type_check`：型が通る `ok.go` と `func g( {` の `broken.go`。両方の `syntax_only_run` で検証する。
+
+**測定**（go1.27.1、golangci-lint 2.15.0）：上の 2 ファイルを unused／ineffassign／govet／staticcheck／wastedassign で走らせた。上流は typecheck 3 件だけを出し、`InvalidIssue` が他を全部消す。main の guff は `unused` 2 件と `ineffassign` 1 件を出していた（壊れたファイルを除いた残りへの偽陽性）。修正後は 0 件。
+
+**残り（別タスク）**：guff は parse エラーを typecheck issue として出さない（`guff-lint/src/typecheck.rs` は `ErrorKind::List` だけ出す）。そのため上流の typecheck 3 件は出ず、`run_despite_errors` の linter（例: fast run の `wsl`）は guff だけが出す。go/parser の文言（`expected ')', found '{'`）と、go list の `# pkg` 付きのエラーの両方を合わせる必要がある。
