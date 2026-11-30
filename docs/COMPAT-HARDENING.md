@@ -38909,3 +38909,14 @@ go1.27 の `initVars`／`assignVars` は左辺が 2 個以上なら context を 
 **測定**（go1.27.1、golangci-lint 2.15.0）：上の 2 ファイルを unused／ineffassign／govet／staticcheck／wastedassign で走らせた。上流は typecheck 3 件だけを出し、`InvalidIssue` が他を全部消す。main の guff は `unused` 2 件と `ineffassign` 1 件を出していた（壊れたファイルを除いた残りへの偽陽性）。修正後は 0 件。
 
 **残り（別タスク）**：guff は parse エラーを typecheck issue として出さない（`guff-lint/src/typecheck.rs` は `ErrorKind::List` だけ出す）。そのため上流の typecheck 3 件は出ず、`run_despite_errors` の linter（例: fast run の `wsl`）は guff だけが出す。go/parser の文言（`expected ')', found '{'`）と、go list の `# pkg` 付きのエラーの両方を合わせる必要がある。
+
+### 2026-11-30 — guff-types：型なし文字列定数の長さ上限（go1.27 `overflow`、Phase 9 台帳 types #20）
+
+go1.27 の `Checker.overflow` は、型なし文字列定数が 2e9 byte（`cmd/internal/obj.MaxSymSize`）を超えると `constant string too long (N bytes > 2000000000 bytes)` を演算子の位置に出し、値を unknown にする（go.dev/issue/78346）。guff には検査が無かった。しかも `Value::String` は平らな `Vec<u8>` なので、上流 testdata `fixedbugs/issue78346.go`（1 byte を 32 回倍加）では `F` に 2GB、`G` に 4GB を確保していた。
+- `guff_constant::string_len`（`constant.StringLen`、複製しない）を足し、`overflow` の Int 検査の後ろに文字列の検査を移植した（`Checker::string_too_long`）。
+- 型なしの `+` の畳み込みは、連結の**前に** `len(x)+len(y)` で同じ検査をする。上流の `stringVal` は遅延 rope で、`BinaryOp` の後に `overflow` が長さを読む。結果（長さ・位置・unknown 化）は同じで、上限を超える `Vec` を作らない。typed は `overflow` と同じく検査しない。
+- `len(const)` を上流（builtins.go `constant.StringLen`）どおり複製しない形に。連結の `Vec` は capacity を正確に取る（`to_vec`＋`extend` は最大 2 倍の capacity が定数の寿命だけ残る）。
+
+**測定**: go1.27.1 の go/types（全 Error を出す小さな main）と `tests/const_string_len.rs` が一致した。2 行：issue78346.go の `F = E + E`（35:8）と、左結合の `E + E + E`（最初の `+`）。unknown になった `G = F + F`・`len(F)`、2e9 以下の連結、typed、`len(E)` が正確に 2^30 になることでは何も出ない。テストの peak RSS は 2.15GB（a〜E の保持分。`H = E + "x"` を入れた版は 3.2GB だったので外した）。参考：golangci-lint 2.15.0 はこのファイルで `go list -export` のコンパイラ ICE（`internal compiler error: panic: assertion failed`）を typecheck として出し、RSS は 8.8GB。guff はコンパイラのエラーを出さないので lint 出力は一致しない（既存差、parse エラーと同じ「go list -export 由来の typecheck」）。
+
+**残り**: typed の文字列定数は上流も検査しないが、guff は実体化するので 2e9 超の typed 連結は上流より大きく確保する（`Value::String` の rope 化が要る。実コードには出ない形）。

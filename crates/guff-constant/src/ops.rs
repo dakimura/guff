@@ -141,7 +141,10 @@ pub fn binary_op(x_in: Value, op: Token, y_in: Value) -> Value {
         Value::String(s) => {
             if let Value::String(t) = y {
                 if op == Token::ADD {
-                    let mut combined = s.to_vec();
+                    // Exact capacity: `to_vec` + `extend` may double the
+                    // buffer, and the result lives as long as the constant.
+                    let mut combined = Vec::with_capacity(s.len() + t.len());
+                    combined.extend_from_slice(&s);
                     combined.extend_from_slice(&t);
                     return crate::value::make_string_bytes(combined);
                 }
