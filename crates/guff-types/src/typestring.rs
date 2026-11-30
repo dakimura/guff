@@ -55,6 +55,23 @@ pub fn type_string(
     w.buf
 }
 
+/// Appends the representation of `typ` to `buf` — [`type_string`] without a
+/// separate `String` for callers that render the type inside a larger name
+/// (`(*pkg.T).M`).
+pub fn write_type_string(
+    buf: &mut String,
+    arena: &TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+    qf: Qualifier<'_>,
+) {
+    let mut w = TypeWriter::new(arena, oarena, parena, qf);
+    w.buf = std::mem::take(buf);
+    w.typ(typ);
+    *buf = w.buf;
+}
+
 /// Writes the representation of signature `sig` (without a leading `func`).
 ///
 /// Equivalent to `WriteSignature`.
