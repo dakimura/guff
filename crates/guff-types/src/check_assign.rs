@@ -851,7 +851,7 @@ impl Checker {
     ///
     /// Equivalent to `Checker.useN` / `Checker.use` / `Checker.useLHS`. The
     /// blank identifier is skipped either way, as Go does.
-    fn use_n(&mut self, args: &[Expr], lhs: bool) -> bool {
+    pub(crate) fn use_n(&mut self, args: &[Expr], lhs: bool) -> bool {
         let mut ok = true;
         for e in args {
             if !self.use_1(e, lhs) {
@@ -1034,8 +1034,9 @@ impl Checker {
 
     /// Type-check a short variable declaration `lhs := rhs`.
     ///
-    /// Equivalent to `Checker.shortVarDecl`.
-    pub fn short_var_decl(&mut self, lhs: &[Expr], rhs: &[Expr]) {
+    /// Equivalent to `Checker.shortVarDecl`; `tok_pos` is the position of
+    /// the `:=` token (go/types' `inNode(s, s.TokPos)`).
+    pub fn short_var_decl(&mut self, tok_pos: u32, lhs: &[Expr], rhs: &[Expr]) {
         let top = self.delayed.len();
         let scope = match self.env.scope {
             Some(s) => s,
@@ -1055,10 +1056,14 @@ impl Checker {
             let id = match ident {
                 Some(id) => id,
                 None => {
+                    self.use_n(std::slice::from_ref(l), true);
                     self.error(
                         l.pos().0 as u32,
                         Code::BadDecl,
-                        "non-name on left side of :=",
+                        format!(
+                            "non-name {} on left side of :=",
+                            crate::exprstring::expr_string(l)
+                        ),
                     );
                     has_err = true;
                     let invalid = self.invalid_type();
@@ -1126,8 +1131,7 @@ impl Checker {
         self.process_delayed(top);
 
         if new_vars.is_empty() && !has_err {
-            let pos = lhs.first().map(|e| e.pos().0 as u32).unwrap_or(0);
-            self.error(pos, Code::NoNewVar, "no new variables on left side of :=");
+            self.error(tok_pos, Code::NoNewVar, "no new variables on left side of :=");
             return;
         }
 

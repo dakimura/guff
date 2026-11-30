@@ -1006,7 +1006,7 @@ impl Checker {
                             "missing lhs in assignment",
                         );
                     } else if a.tok == Some(Token::DEFINE) {
-                        self.short_var_decl(&a.lhs, &a.rhs);
+                        self.short_var_decl(a.tok_pos.0 as u32, &a.lhs, &a.rhs);
                     } else {
                         self.assign_vars(&a.lhs, &a.rhs);
                     }
@@ -1172,8 +1172,8 @@ impl Checker {
                     }
                 }
                 self.simple_stmt(s.post.as_deref());
-                // spec: "the post statement must not be a short variable
-                // declaration."
+                // spec: "The init statement may be a short variable
+                // declaration, but the post statement must not."
                 if let Some(post) = s.post.as_deref() {
                     if let Stmt::AssignStmt(a) = post {
                         if a.tok == Some(Token::DEFINE) {
@@ -1182,6 +1182,10 @@ impl Checker {
                                 Code::InvalidPostDecl,
                                 "cannot declare in post statement",
                             );
+                            // Like go/types: `use`, not `useLHS` — the lhs
+                            // of this erroneous statement counts as used so
+                            // it draws no follow-up "declared and not used".
+                            self.use_n(&a.lhs, false);
                         }
                     }
                 }
