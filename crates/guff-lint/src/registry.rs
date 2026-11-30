@@ -89,7 +89,7 @@ pub fn analyzers_for_linter(name: &str) -> Option<Vec<&'static Analyzer>> {
 /// so the ten passes outside it (fieldalignment and friends) had no owner and
 /// were reported under their own name, with no `fieldalignment: ` prefix and
 /// no match for an exclude rule naming `govet`.
-fn all_analyzers_for_linter(name: &str) -> Option<Vec<&'static Analyzer>> {
+pub(crate) fn all_analyzers_for_linter(name: &str) -> Option<Vec<&'static Analyzer>> {
     let unfiltered = LinterSettings::unfiltered();
     analyzers_for_linter_with_settings(name, &unfiltered)
 }

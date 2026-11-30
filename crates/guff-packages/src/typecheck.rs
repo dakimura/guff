@@ -81,6 +81,15 @@ pub struct TypecheckEnv {
     /// (today: `ineffassign`, `maintidx`). The type checker uses stamped node
     /// ids + `Info` maps, not `Ident.obj`. Default `false` (resolve).
     pub skip_object_resolution: bool,
+    /// Type errors do not make a package ill-typed. golangci-lint loads the
+    /// whole run with the strongest load mode of its enabled linters; when
+    /// every one is syntax-only (`LoadModeSyntax`, the `fast` set) it never
+    /// type-checks (`loadingPackage.loadFromSource` returns after parsing), so
+    /// only `go list` and parse errors mark a package `IllTyped`. guff still
+    /// type-checks — its analyzers read the types — but must not skip them
+    /// over an error upstream never sees (`x := 1; x = 2` is `declared and not
+    /// used`). Default `false`.
+    pub syntax_only_run: bool,
 }
 
 impl Default for TypecheckEnv {
@@ -92,6 +101,7 @@ impl Default for TypecheckEnv {
             from_source: true,
             parallel: true,
             skip_object_resolution: false,
+            syntax_only_run: false,
         }
     }
 }
@@ -120,6 +130,7 @@ impl TypecheckEnv {
             from_source: false,
             parallel: true,
             skip_object_resolution: false,
+            syntax_only_run: false,
         }
     }
 
@@ -603,7 +614,9 @@ pub fn typecheck_package_with_seed(
     check.check_files(files);
     detail::add(&detail::CHECK_NS, t_check);
 
-    pkg.ill_typed = !check.errors.is_empty();
+    if !env.syntax_only_run {
+        pkg.ill_typed = !check.errors.is_empty();
+    }
     for err in &check.errors {
         pkg.errors.push(Error {
             pos: if err.pos == 0 {
@@ -2066,6 +2079,7 @@ mod tests {
             from_source: false,
             parallel: true,
             skip_object_resolution: false,
+            syntax_only_run: false,
         };
         assert_eq!(env.sizes().word_size, 4);
     }

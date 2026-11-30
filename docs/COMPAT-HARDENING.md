@@ -38883,3 +38883,19 @@ go1.27 の `initVars`／`assignVars` は左辺が 2 個以上なら context を 
 上流 testdata のうち `range` を含む 30 ファイルで main と比べた。変わった 4 行（spec/range.go:105 ×2、spec/range_int.go:171・188）はすべて `ERROR` 注釈と一致し、失った行は 0。
 
 **残り**: `lhs_var` が上流の「左辺の識別子は use ではない」（`usedVars` の退避と復元）を移植していない。そのため `var f int; f = 1` で上流の `declared and not used: f` を guff は出さない（range に限らない既存差）。`var _ string = f0()` の `exclude` は DEFERRED のまま。
+
+
+### 2026-11-30 — guff-types：代入の左辺は変数の「use」ではない（go1.27 `lhsVar`／`use1`、#82 の残り）
+
+上流の `lhsVar` は、左辺が（括弧付きでもよい）識別子で、検査中のパッケージの `*Var` を指すとき、`check.expr` の前に `usedVars[v]` を退避し、後で戻す（左辺が invalid でも、早期 return より前に戻す）。`useLHS`（`use1` の lhs 分岐）も同じことをする。`useLHS` は代入の個数不一致や右辺が invalid のときに左辺を評価する経路。guff はどちらも省いていた。そのため `var f int; f = 1` で、上流の `declared and not used: f` を guff は出さなかった。
+- `Checker::save_lhs_var_used`／`restore_lhs_var_used` を足し、`lhs_var` と `use_1` の識別子分岐で使う。
+- `x++`・`x op= y`・`t.f = 1`・`s[0] = 1`・`*u = 1`・`w[0] = 1`、右辺の読み（`r = r + 1`）は従来どおり use。
+- `:=` の再宣言（`bb, cc := 1, 2` の `bb`）、クロージャ内からの代入、`for dd = 0; …` の初期化、`for ee = range 3` も use ではない（上流と一致）。package-level 変数は usedVars に入るだけで unused の対象外。
+
+**測定**: go1.27.1 の go/types（全 Error を出す小さな main）と `tests/lhs_var_not_a_use.rs` の 2 fixture（単一代入 11 行・個数不一致 21 行）が完全一致。main では前者の 11 行中 9 行が出ない。上流 testdata 373 ファイル（パースできる 358）で main と比べた変化は 0 行（testdata は代入した変数を必ず読むため）。
+
+**type switch の変数**（self-review の指摘、上流 `stmt.go` の `TypeSwitchStmt`）: 文言を上流の `v declared and not used` にした（guff は `declared and not used: v`）。case 変数は使われていてもいなくても全部 used にして、後の `usage` が case ごとに同じ位置へもう一度出さないようにした（case 2 つで 3 件出ていた）。case が 1 つも無い `switch v := x.(type) {}` も報告する。go1.27.1 と 2 行一致（`tests/lhs_var_not_a_use.rs` の 3 本目）。
+
+**構文だけの実行は型エラーで ill-typed にしない**: quick ゲートの golden で `config-default-fast` が落ちた（`ill-typed packages 1 > baseline 0`、9 件欠落）。fixture の `x := 1; x = 2` は go1.27.1 でも `declared and not used: x` になる。それでも golangci が ineffassign 等を出すのは、有効な linter が全部 `fast`（`WithLoadForGoAnalysis()` 無し＝`LoadModeSyntax`）だと `loadingPackage.loadFromSource` が parse の直後に return し、型検査しないから。そのため IllTyped になるのは `go list` と parse のエラーだけ。guff は常に型検査するので、`TypecheckEnv::syntax_only_run`（有効な analyzer が全部 `FAST_LINTER_NAMES` の linter のもの）のときは型エラーで `ill_typed` を立てないようにした。これまでは `lhs_var` が代入を use と数えていたせいで、この差が隠れていた。
+
+**残り**: dot import した別パッケージの変数への代入は単体テストに importer が無いので未測定（上流は `w.pkg == check.pkg` で除外、guff も同じ述語）。`var _ string = f0()` の `exclude` は DEFERRED のまま。

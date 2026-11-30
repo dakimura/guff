@@ -412,6 +412,21 @@ fn analyzers_need_ast_object_resolution(analyzers: &[&Analyzer]) -> bool {
         .any(|a| AST_OBJECT_RESOLUTION_ANALYZERS.contains(&a.name))
 }
 
+/// Whether golangci-lint would load this run with `LoadModeSyntax`: every
+/// enabled analyzer belongs to a linter of the `fast` set (the linters built
+/// without `WithLoadForGoAnalysis()`, [`crate::registry::FAST_LINTER_NAMES`]).
+/// Such a run is never type-checked upstream, so a type error must not make a
+/// package ill-typed ([`TypecheckEnv::syntax_only_run`]).
+fn analyzers_are_syntax_only(analyzers: &[&Analyzer]) -> bool {
+    let fast: HashSet<&'static str> = crate::registry::FAST_LINTER_NAMES
+        .iter()
+        .filter_map(|n| crate::registry::all_analyzers_for_linter(n))
+        .flatten()
+        .map(|a| a.name)
+        .collect();
+    analyzers.iter().all(|a| fast.contains(a.name))
+}
+
 /// The same question for revive, which cannot be answered from the analyzer
 /// list alone: only one *rule* of it reads `Ident.obj` (`defer`'s `methodCall`
 /// sub-case), and whether that sub-case runs depends on the rule's arguments.
@@ -490,6 +505,7 @@ pub(crate) fn prepare_linter_run(opts: &LintOptions) -> Result<PreparedLint, Run
     speculate_env.parallel = !sequential;
     speculate_env.skip_object_resolution = !analyzers_need_ast_object_resolution(&opts.analyzers)
         && !revive_needs_ast_object_resolution(opts);
+    speculate_env.syntax_only_run = analyzers_are_syntax_only(&opts.analyzers);
     let speculate_job = if !opts.use_cache && dep_source {
         start_seed_speculation(&meta_cfg, &opts.patterns, &speculate_env)
     } else {
@@ -640,6 +656,7 @@ pub(crate) fn run_linters_on_graph(
     env.parallel = !sequential;
     env.skip_object_resolution = !analyzers_need_ast_object_resolution(&opts.analyzers)
         && !revive_needs_ast_object_resolution(opts);
+    env.syntax_only_run = analyzers_are_syntax_only(&opts.analyzers);
     let prebuilt = speculate_job.and_then(|job| {
         job.finish_if_matches(all_packages, &typecheck_ids)
             .map(|s| (s.seed, s.fset))
@@ -1457,6 +1474,23 @@ mod format_check_tests {
             printf,
             guff_ineffassign::analyzer(),
         ]));
+    }
+
+    #[test]
+    fn syntax_only_run_is_the_fast_set() {
+        let fast: Vec<&'static Analyzer> = crate::registry::FAST_LINTER_NAMES
+            .iter()
+            .filter_map(|n| crate::registry::analyzers_for_linter(n))
+            .flatten()
+            .collect();
+        assert!(!fast.is_empty());
+        assert!(analyzers_are_syntax_only(&fast));
+        assert!(analyzers_are_syntax_only(&[guff_ineffassign::analyzer()]));
+        let printf = guff_govet::analyzers()
+            .into_iter()
+            .find(|a| a.name == "printf")
+            .expect("printf");
+        assert!(!analyzers_are_syntax_only(&[guff_ineffassign::analyzer(), printf]));
     }
 
     #[test]

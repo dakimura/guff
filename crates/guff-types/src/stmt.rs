@@ -1669,30 +1669,33 @@ impl Checker {
                     self.close_scope();
                 }
 
+                // If lhs exists, at least one of the clause variables must have
+                // been used; all of them act as one. Every clause variable is
+                // then marked used so the scope-wise `usage` pass does not
+                // report it again (go/types `TypeSwitchStmt`). This holds
+                // without any clause too (`switch v := x.(type) {}`).
                 if let Some(name) = &lhs_name {
-                    if !clause_binding_objs.is_empty() {
-                        let any_used = clause_binding_objs
-                            .iter()
-                            .any(|obj| self.used_vars.contains(obj));
-                        if !any_used {
-                            let lhs_pos = match s.assign.as_ref() {
-                                Stmt::AssignStmt(a) => a
-                                    .lhs
-                                    .first()
-                                    .map(|e| e.pos().0 as u32)
-                                    .unwrap_or_else(|| s.assign.pos().0 as u32),
-                                _ => s.assign.pos().0 as u32,
-                            };
-                            self.error(
-                                lhs_pos,
-                                Code::UnusedVar,
-                                format!("declared and not used: {}", name),
-                            );
-                        } else {
-                            for obj in clause_binding_objs {
-                                self.used_vars.insert(obj);
-                            }
+                    let mut used = false;
+                    for obj in clause_binding_objs {
+                        if self.used_vars.contains(&obj) {
+                            used = true;
                         }
+                        self.used_vars.insert(obj);
+                    }
+                    if !used {
+                        let lhs_pos = match s.assign.as_ref() {
+                            Stmt::AssignStmt(a) => a
+                                .lhs
+                                .first()
+                                .map(|e| e.pos().0 as u32)
+                                .unwrap_or_else(|| s.assign.pos().0 as u32),
+                            _ => s.assign.pos().0 as u32,
+                        };
+                        self.error(
+                            lhs_pos,
+                            Code::UnusedVar,
+                            format!("{} declared and not used", name),
+                        );
                     }
                 }
 
