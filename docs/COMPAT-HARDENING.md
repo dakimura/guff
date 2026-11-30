@@ -38930,3 +38930,13 @@ go1.27 は 1.26 の `finiteSize` / `pendingType` を `Checker.isComplete` に置
 **測定**: go1.27.1 の go/types（全 Error を出す小さな main）で cycles6.go・issue79265.go と、分岐ごとの形（pending の連鎖、pointer 型フィールド経由の selector、map・chan の elem、alias への変換、`len` の中の literal、値の slice、正しいコード）を測り、`tests/is_complete.rs` の 5 本に固定した。上流 testdata（check・fixedbugs・spec の 357 ファイル、1 ファイル 1 プロセス）では、1 行目の一致が main 1356 → 1381。失った行は 0 で、guff だけが出す行はどのファイルでも増えていない。
 
 **残り**: instance は path 上かどうかを判定しない（go1.27.1 の go/types 自身が、宣言中の origin の instance で `expandRHS` の nil typ panic を起こす）。`const c = unsafe.Sizeof(K{}); type K [c]int` で guff が余分に出す `invalid composite literal type K` は main からの既存差。cycles0/2/5・issue49043 の残りの差は、objDecl の cycle 報告（`validCycle`）と多要素 cycle の書式によるもので、#17 とは別。
+
+### 2026-11-30 — guff-types：generic method の method value / expression の Instance に receiver を戻す（go.dev/issue/79657、Phase 9 台帳 types #9）
+
+go1.27 の `recordInstance` は、method value / method expression として選ばれた generic method の Instance を、receiver を戻した Signature で記録する（method value は選択で落とした receiver、method expression は第 1 引数を receiver に戻す）。guff は receiver の無い署名をそのまま記録していた。
+- 上流の `Signature.recvold` は `recordInstance` でしか読まれないので、Signature のフィールドにはせず `Checker::recvold`（selector が作った generic な署名の TypeId → `RecvOld`）に置いた。`Checker::record_func_instance` が復元して記録する。推論で generic な引数の tparams を rename するときは側表を引き継ぐ。
+- 同じ測定で見つかった 3 つの差も直した。(1) method expression の第 1 引数の名前（上流は第 1 引数が無名なら無名。guff は常に receiver 名で、`func(t T, int)` と混在していた。型エラー文言に出る）。(2) `collectRecv` の receiver 型 `G[F]` の Instance。(3) 推論で実体化した generic な引数（`app(Gen, 1)`、`take(t.M)`）の Instance と、実体化後の `Info.Types`（以前は `func[X any](x X) X` のまま）。(4) 部分的に型引数を書いて推論で補う形（`Gen2[int](1, "x")`、`take2(t.Pair[int])`）の Instance。index 式ごと渡るので、`instantiated_ident` が上流どおり `.X` を剥がすようにした（独立レビューで発見）。
+
+**測定**: go1.27.1 の go/types（Instances と Signature の receiver・引数数・型引数数を出す小さな main）で Instances 41 行（pointer receiver、可変長の method expression、埋め込んだ instance から昇格したメソッド、1 呼び出しに 2 つの instance を含む）、generic な引数の Types 9 行、method expression の型エラー文言 5 行を測り、`tests/instances_recv.rs` に固定した。
+
+**残り**: receiver の型引数の数が base と食い違う不正な宣言では、上流は型エラーを出したうえで instance を作り Instances に記録するが、guff は instance を作らない（既存）。

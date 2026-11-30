@@ -289,6 +289,7 @@ impl Checker {
                     base_named,
                     recv_tparams.clone(),
                 );
+                self.record_instance(&base, recv_tparams.clone(), recv_type);
                 if ptr && is_valid(&self.types, recv_type) {
                     recv_type = new_pointer(&mut self.types, recv_type);
                 }
