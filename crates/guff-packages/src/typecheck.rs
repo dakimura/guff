@@ -511,6 +511,11 @@ pub fn typecheck_package_with_seed(
     let acct = crate::debug::detailed();
     let mut syntax = Vec::new();
     let mut source_files: Vec<Arc<[u8]>> = Vec::new();
+    // A file that cannot be read or parsed is a `packages.Error` like any type
+    // error, and go/packages sets `IllTyped = len(lpkg.Errors) > 0` *after*
+    // type-checking the files that did parse. Remember it so the type
+    // checker's verdict below cannot clear it.
+    let mut load_failed = false;
     for path in paths {
         let t_read = detail::start(acct);
         let src = match fs::read(path) {
@@ -522,6 +527,7 @@ pub fn typecheck_package_with_seed(
                     kind: ErrorKind::Parse,
                 });
                 pkg.ill_typed = true;
+                load_failed = true;
                 continue;
             }
         };
@@ -555,6 +561,7 @@ pub fn typecheck_package_with_seed(
             }
             Err(errs) => {
                 pkg.ill_typed = true;
+                load_failed = true;
                 for err in errs.iter() {
                     pkg.errors.push(Error {
                         pos: path.display().to_string(),
@@ -615,7 +622,10 @@ pub fn typecheck_package_with_seed(
     detail::add(&detail::CHECK_NS, t_check);
 
     if !env.syntax_only_run {
-        pkg.ill_typed = !check.errors.is_empty();
+        // `illTyped := len(lpkg.Errors) > 0` (go/packages `loadPackage`):
+        // parse errors count, so one unparsable file keeps the package
+        // ill-typed even when the rest type-checks cleanly.
+        pkg.ill_typed = load_failed || !check.errors.is_empty();
     }
     for err in &check.errors {
         pkg.errors.push(Error {
@@ -2068,6 +2078,44 @@ mod tests {
         );
         assert!(pkg.ill_typed);
         assert!(pkg.errors.iter().any(|e| e.kind == ErrorKind::Type));
+    }
+
+    /// One unparsable file next to a file that type-checks cleanly: go/packages
+    /// still type-checks `ok.go`, finds no type error, and reports the package
+    /// `IllTyped` because `lpkg.Errors` holds the parse error. The type
+    /// checker's empty verdict used to overwrite the parse failure.
+    #[test]
+    fn typecheck_parse_error_survives_clean_type_check() {
+        let dir = testdata("parse_error");
+        for syntax_only_run in [false, true] {
+            let mut pkg = package_from_dir("example.com/parse_error", &dir);
+            let fset = FileSet::new();
+            let env = TypecheckEnv {
+                syntax_only_run,
+                ..TypecheckEnv::default()
+            };
+            typecheck_package(
+                &mut pkg,
+                &fset,
+                &HashMap::default(),
+                &HashMap::default(),
+                default_sizes(),
+                &env,
+                LoadMode::LOAD_SYNTAX,
+            );
+            assert!(
+                pkg.errors.iter().any(|e| e.kind == ErrorKind::Parse),
+                "{:?}",
+                pkg.errors
+            );
+            assert!(
+                !pkg.errors.iter().any(|e| e.kind == ErrorKind::Type),
+                "{:?}",
+                pkg.errors
+            );
+            assert_eq!(pkg.syntax.len(), 1, "ok.go is still type-checked");
+            assert!(pkg.ill_typed, "syntax_only_run={syntax_only_run}");
+        }
     }
 
     #[test]
