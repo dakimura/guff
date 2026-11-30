@@ -82,6 +82,7 @@
 | 依存ファイルの読み直しをやめる（V9-12。syscall） | — | — | 0（analyzer 2 つに guard 1 行ずつ） | instructions cold −2.4% / warm −3.3%、wall −0.04〜0.05s（全ペア同符号）、RSS 中立 |
 | 呼び出し先の名前を作らずに比べる（V9-13。確保） | — | — | 0（`code` と `ssa_util` の比較関数を差し替え、直接比較 11 箇所） | instructions cold −1.3% / warm −1.7%（全ペア同符号）、wall・RSS 中立 |
 | 名前の描画から `format!` を外す（V9-14。確保） | — | — | 0（`func_name` / `type_func_name` の本体だけ） | instructions cold −1.2% / warm −1.7%（全ペア同符号）、wall・RSS 中立 |
+| scanner の literal を検証し直さない・keyword を引く表をやめる（V9-15。仕事量） | — | — | 0（`scanner.rs` と `token::lookup` だけ） | instructions cold −1.6% / warm −1.5%（全ペア同符号）、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1037,6 +1038,51 @@ scope slots:  bases=1 base len=220298  cap=252992   overlays len=77077  cap=1041
 
 prometheus の peak RSS は 1 回ごとに ±20〜60 MiB 揺れます。期待値はその揺れより小さく、新しいカウンタと
 use-after-release の危険に見合いません。
+
+### V9-15 — scanner：literal ごとの UTF-8 再検証と keyword の HashMap 引きをやめる（**完了 / 2026-11-30。instructions cold −1.6% / seed warm −1.5%**）
+
+V9-14 の後に prometheus cold を `samply` で取り直しました。`func_name` 系はもう上位にいません。
+包含で最大の単一関数は `Scanner::scan`（**10.3%**。parser の `next0` から 8.6%、whitespace と revive の
+コメント走査から 1.6%）でした。`--subtree` で中身を見ると、次の 3 つが scanner 固有の無駄でした。
+- `Utf8Chunks::next` ＋ `from_utf8_lossy` が全体の 1.1%。
+  識別子・数値・文字列のたびに、`String::from_utf8_lossy(&src[a..b]).into_owned()` で切り出した範囲を検証し直していました。
+- `token::lookup` が 0.7%。2 文字以上の識別子ごとに、`FxHashMap<&str, Token>` を引いていました。
+- keyword の lit も、毎回 `String` を確保していました。
+
+**直し方**（`crates/guff-ast/src/scanner.rs` と `token.rs` だけ）:
+- `init` でファイル全体を 1 回だけ `str::from_utf8` で検証し、`src_utf8` に記録します。
+  - `src_str(a, b)` は、`src_utf8` で、かつ両端が char 境界（末尾か、continuation byte でない）のときだけ、検証せずに `&str` にします。
+  - それ以外は従来どおり lossy にします。この 2 条件があれば、slice は必ず valid UTF-8 です。
+    scanner の不変条件には頼っていません。
+- 識別子は範囲だけを返し、`&str` のまま `lookup` します。keyword なら lit は `Cow::Borrowed(tok.as_str())` にします。
+  内容は同じ文字列で、確保しません。
+- `lookup` は 25 語の `match` にしました。先頭が `a..=z` でなければ即 IDENT を返します。
+- raw string（CR あり）とコメントは `String::from_utf8(vec)` に渡し、失敗時だけ lossy にします。
+  従来の「lossy → `into_owned` でもう 1 回コピー」をやめました。
+
+**出力が変わらない理由**: 単体テストを 3 本足しました。
+- `lookup_matches_keyword_table`：25 語すべてとその近傍（大文字化・前後に 1 文字・1 文字欠け）で、`match` が旧来の表と一致することを確かめます。
+- `literal_text_is_the_source_text`：valid UTF-8 のファイルで、全 literal と 20 個以上の keyword が、その offset のソース文字列そのものであることを確かめます。
+- `literal_text_in_an_invalid_utf8_file_is_lossy`：invalid byte を含むファイルで、valid な literal・invalid な literal・CR を含む raw string・コメントがすべて lossy 復号どおりであることを確かめます。
+
+実測（prometheus `./...`、`.golangci.yml`、release ビルド、main と交互 5 ラウンド、順序はラウンドごとに入れ替え）。
+出力 174 行は全 20 実行でバイト一致しました:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions | 125.47〜125.62G | **123.44〜123.62G** | **−1.6%**、全 5 ペアで同符号 |
+| seed warm instructions | 89.27〜89.39G | **87.91〜87.98G** | **−1.5%**、全 5 ペアで同符号 |
+| cold wall | 2.28〜2.51s | 2.29〜2.45s | 中立（揺れの内側） |
+| cold max RSS | 1288〜1304 MiB | 1291〜1315 MiB | 中立（new の最大 1 回を除けば重なる） |
+
+**残り**（同じ profile から）:
+- `Scanner::scan` の self は 5.1%、`Scanner::next` は 3.1% です。1 文字ずつ `next()` で rune を復号する Go 直訳の形です。
+  識別子と空白の ASCII を byte 単位で読み飛ばすと、まだ削れます。
+  ただし `next()` は改行で `File::add_line` を呼び、`offset`／`rd_offset`／`ch` の 3 つを同期しています。
+  ここは別タスクとして、位置の単体テストを先に厚くしてからにしてください。
+- `core::hash::sip::Hasher` が self 1.3%（`hash_one` と合わせて 2.8%）。
+  std の既定 `HashMap`（SipHash）を、熱い経路で使っている箇所が残っています。
+  最大の呼び出し元は gocritic の `run` の closure（0.4%）で、次に walk の `preorder*` 内の insert が続きます。
 
 ---
 

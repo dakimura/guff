@@ -80,6 +80,9 @@ pub struct Scanner<'eh> {
     file: Option<Arc<File>>,
     dir: String,
     src: Vec<u8>,
+    /// `src` is valid UTF-8 as a whole (checked once in [`Scanner::init`]).
+    /// Lets [`Scanner::src_string`] skip re-validating every literal.
+    src_utf8: bool,
     err: Option<ErrorHandler<'eh>>,
     mode: Mode,
 
@@ -102,6 +105,7 @@ impl<'eh> Default for Scanner<'eh> {
             file: None,
             dir: String::new(),
             src: Vec::new(),
+            src_utf8: true,
             err: None,
             mode: Mode::NONE,
             ch: ' ' as i32,
@@ -143,6 +147,7 @@ impl<'eh> Scanner<'eh> {
         self.dir = dir.to_string();
         self.file = Some(file);
         self.src = src.to_vec();
+        self.src_utf8 = std::str::from_utf8(src).is_ok();
         self.err = err;
         self.mode = mode;
 
@@ -350,6 +355,30 @@ impl<'eh> Scanner<'eh> {
         }
     }
 
+    /// `src[start..end]` as an owned `String`, with invalid UTF-8 replaced by
+    /// U+FFFD (the same result as `String::from_utf8_lossy(..).into_owned()`).
+    ///
+    /// Every identifier, number and string literal goes through here, so when
+    /// the whole file is valid UTF-8 the slice is not validated again.
+    fn src_string(&self, start: usize, end: usize) -> String {
+        self.src_str(start, end).into_owned()
+    }
+
+    /// Borrowing form of [`Scanner::src_string`].
+    fn src_str(&self, start: usize, end: usize) -> Cow<'_, str> {
+        let bytes = &self.src[start..end];
+        // A cut point is a char boundary iff it is the end of `src` or does
+        // not land on a continuation byte (0b10xx_xxxx).
+        let boundary = |i: usize| i == self.src.len() || (self.src[i] as i8) >= -0x40;
+        if self.src_utf8 && boundary(start) && boundary(end) {
+            // SAFETY: `src` is valid UTF-8 (checked in `init`) and both ends
+            // of `bytes` are char boundaries, so `bytes` is valid UTF-8.
+            Cow::Borrowed(unsafe { std::str::from_utf8_unchecked(bytes) })
+        } else {
+            String::from_utf8_lossy(bytes)
+        }
+    }
+
     /// Byte following the most recently read character (0 at EOF).
     fn peek(&self) -> u8 {
         if self.rd_offset < self.src.len() {
@@ -440,8 +469,7 @@ impl<'eh> Scanner<'eh> {
             lit = strip_cr(&lit, lit[1] == b'*');
         }
 
-        let s = String::from_utf8_lossy(&lit).into_owned();
-        (s, nl_offset)
+        (lossy_string(lit), nl_offset)
     }
 
     fn update_line_info(&mut self, next: usize, offs: usize, text: &[u8]) {
@@ -648,7 +676,7 @@ impl<'eh> Scanner<'eh> {
             self.next();
         }
 
-        let lit = String::from_utf8_lossy(&self.src[offs..self.offset]).into_owned();
+        let lit = self.src_string(offs, self.offset);
         if tok == Token::INT {
             if let Some(invalid) = invalid {
                 let bad = lit.as_bytes()[invalid - offs] as char;
@@ -768,7 +796,7 @@ impl<'eh> Scanner<'eh> {
             self.error(offs, "illegal rune literal");
         }
 
-        String::from_utf8_lossy(&self.src[offs..self.offset]).into_owned()
+        self.src_string(offs, self.offset)
     }
 
     fn scan_string(&mut self) -> String {
@@ -788,7 +816,7 @@ impl<'eh> Scanner<'eh> {
             }
         }
 
-        String::from_utf8_lossy(&self.src[offs..self.offset]).into_owned()
+        self.src_string(offs, self.offset)
     }
 
     fn scan_raw_string(&mut self) -> (String, usize) {
@@ -809,14 +837,13 @@ impl<'eh> Scanner<'eh> {
             }
         }
 
-        let lit_bytes = &self.src[offs..self.offset];
-        let raw_len = lit_bytes.len();
+        let raw_len = self.offset - offs;
         let lit = if has_cr {
-            strip_cr(lit_bytes, false)
+            lossy_string(strip_cr(&self.src[offs..self.offset], false))
         } else {
-            lit_bytes.to_vec()
+            self.src_string(offs, self.offset)
         };
-        (String::from_utf8_lossy(&lit).into_owned(), raw_len)
+        (lit, raw_len)
     }
 
     fn skip_whitespace(&mut self) {
@@ -831,12 +858,13 @@ impl<'eh> Scanner<'eh> {
 
     // -- Identifier ---------------------------------------------------
 
-    fn scan_identifier(&mut self) -> String {
+    /// Advance over an identifier and return its byte range in `src`.
+    fn scan_identifier(&mut self) -> (usize, usize) {
         let offs = self.offset;
         while is_letter(self.ch) || is_digit(self.ch) {
             self.next();
         }
-        String::from_utf8_lossy(&self.src[offs..self.offset]).into_owned()
+        (offs, self.offset)
     }
 
     // -- Multi-char operator helpers ----------------------------------
@@ -900,9 +928,16 @@ impl<'eh> Scanner<'eh> {
 
             let ch = self.ch;
             if is_letter(ch) {
-                lit = Cow::Owned(self.scan_identifier());
-                if lit.len() > 1 {
-                    tok = token::lookup(lit.as_ref());
+                let (start, end) = self.scan_identifier();
+                let text = self.src_str(start, end);
+                if text.len() > 1 {
+                    tok = token::lookup(text.as_ref());
+                    // A keyword's text is its token string: no allocation.
+                    lit = if tok == Token::IDENT {
+                        Cow::Owned(text.into_owned())
+                    } else {
+                        Cow::Borrowed(tok.as_str())
+                    };
                     match tok {
                         Token::IDENT
                         | Token::BREAK
@@ -914,6 +949,7 @@ impl<'eh> Scanner<'eh> {
                         _ => {}
                     }
                 } else {
+                    lit = Cow::Owned(text.into_owned());
                     insert_semi = true;
                     tok = Token::IDENT;
                 }
@@ -1149,6 +1185,12 @@ fn digit_val(ch: i32) -> i32 {
     } else {
         16 // larger than any legal digit val
     }
+}
+
+/// `String::from_utf8_lossy(&bytes).into_owned()` without copying `bytes`
+/// again when it is already valid UTF-8.
+fn lossy_string(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
 fn is_letter(ch: i32) -> bool {
@@ -3939,6 +3981,82 @@ mod tests {
                 tok
             };
             assert_eq!(tok, Token::EOF, "{:?}: trailing", case.src);
+        }
+    }
+
+    // ---- Literal text (src_string / keyword lits) --------------------
+
+    fn scan_lits(src: &[u8]) -> Vec<(i64, Token, String)> {
+        let fset = fset();
+        let file = fset.add_file("", fset.base(), src.len() as i64);
+        let base = file.base();
+        let mut s: Scanner<'_> = Scanner::new();
+        let eh: ErrorHandler<'_> = Box::new(|_, _| {});
+        s.init(file, src, Some(eh), SCAN_COMMENTS);
+        let mut out = Vec::new();
+        loop {
+            let (pos, tok, lit) = s.scan();
+            if tok == Token::EOF {
+                return out;
+            }
+            out.push((pos.0 - base, tok, lit.into_owned()));
+        }
+    }
+
+    /// In a valid UTF-8 file every literal (identifier, keyword, number,
+    /// string, rune, comment) is the source text at its offset — the
+    /// unvalidated fast path of `src_string` and the borrowed keyword lits
+    /// must not change a byte.
+    #[test]
+    fn literal_text_is_the_source_text() {
+        let src = "package ä变量\n\
+            func f(x int) (r rune) { // кириллица\n\
+            \tvar s, t = \"a\\\"é\\n\", `raw ✓`\n\
+            \tfor i := 0x1_F; i < 1e3i; i++ { goto L }\n\
+            L:\n\
+            \tswitch { case true: fallthrough; default: break }\n\
+            \tselect {}; go f(0); defer f(1); _ = map[chan int]interface{}(nil)\n\
+            \t/* ブロック */ return '✓' + 'x' + '\\''\n\
+            }\ntype T struct{}; const C = .5; import _ \"fmt\"; if x := range s {} else {}; continue\n";
+        let lits = scan_lits(src.as_bytes());
+        let mut keywords = 0;
+        for (off, tok, lit) in &lits {
+            if lit.is_empty() || lit == "\n" {
+                continue;
+            }
+            let off = *off as usize;
+            assert_eq!(&src[off..off + lit.len()], lit, "{tok:?} at {off}");
+            if tok.is_keyword() {
+                keywords += 1;
+                assert_eq!(lit, tok.as_str());
+            }
+        }
+        assert!(keywords >= 20, "{keywords}");
+        assert!(lits.iter().any(|(_, t, l)| *t == Token::IDENT && l == "ä变量"));
+    }
+
+    /// With invalid UTF-8 anywhere in the file, every literal is still the
+    /// lossy decoding of its bytes — including literals that are themselves
+    /// valid, and raw strings / comments whose `\r` is stripped.
+    #[test]
+    fn literal_text_in_an_invalid_utf8_file_is_lossy() {
+        let src: &[u8] = b"package p\nvar \xc3\xa4 = \"a\x80b\" + `r\xff\r\n` + '\xc3\xa9' // c\xfe\r\nfunc x\x80y() {}\n";
+        let lits: Vec<(Token, String)> =
+            scan_lits(src).into_iter().map(|(_, t, l)| (t, l)).collect();
+        let want = |t: Token, l: &str| (t, l.to_string());
+        for w in [
+            want(Token::PACKAGE, "package"),
+            want(Token::VAR, "var"),
+            want(Token::IDENT, "\u{e4}"),
+            want(Token::STRING, "\"a\u{FFFD}b\""),
+            want(Token::STRING, "`r\u{FFFD}\n`"),
+            want(Token::CHAR, "'\u{e9}'"),
+            want(Token::COMMENT, "// c\u{FFFD}"),
+            want(Token::FUNC, "func"),
+            want(Token::IDENT, "x"),
+            want(Token::IDENT, "y"),
+        ] {
+            assert!(lits.contains(&w), "missing {w:?} in {lits:?}");
         }
     }
 

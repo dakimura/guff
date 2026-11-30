@@ -335,8 +335,45 @@ fn keywords() -> &'static HashMap<&'static str, Token> {
 }
 
 /// Maps `ident` to its keyword token or [`Token::IDENT`] if it isn't a keyword.
+///
+/// The scanner calls this for every identifier longer than one byte, so it is
+/// a `match` rather than a lookup in [`keywords`]: the compiler dispatches on
+/// the length and compares at most a few bytes, with no hashing. The test
+/// `lookup_matches_keyword_table` keeps it equal to the `TOKENS` table.
 pub fn lookup(ident: &str) -> Token {
-    keywords().get(ident).copied().unwrap_or(Token::IDENT)
+    // Every Go keyword is 2..=11 lower-case ASCII bytes.
+    match ident.as_bytes().first() {
+        Some(b'a'..=b'z') => {}
+        _ => return Token::IDENT,
+    }
+    match ident {
+        "break" => Token::BREAK,
+        "case" => Token::CASE,
+        "chan" => Token::CHAN,
+        "const" => Token::CONST,
+        "continue" => Token::CONTINUE,
+        "default" => Token::DEFAULT,
+        "defer" => Token::DEFER,
+        "else" => Token::ELSE,
+        "fallthrough" => Token::FALLTHROUGH,
+        "for" => Token::FOR,
+        "func" => Token::FUNC,
+        "go" => Token::GO,
+        "goto" => Token::GOTO,
+        "if" => Token::IF,
+        "import" => Token::IMPORT,
+        "interface" => Token::INTERFACE,
+        "map" => Token::MAP,
+        "package" => Token::PACKAGE,
+        "range" => Token::RANGE,
+        "return" => Token::RETURN,
+        "select" => Token::SELECT,
+        "struct" => Token::STRUCT,
+        "switch" => Token::SWITCH,
+        "type" => Token::TYPE,
+        "var" => Token::VAR,
+        _ => Token::IDENT,
+    }
 }
 
 /// True iff `name` starts with an upper-case letter.
@@ -367,4 +404,35 @@ pub fn is_identifier(name: &str) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+
+    /// `lookup` is a hand-written `match`; it must agree with the `TOKENS`
+    /// table (via [`keywords`]) on every keyword and on near misses.
+    #[test]
+    fn lookup_matches_keyword_table() {
+        let table = keywords();
+        assert_eq!(table.len(), 25);
+        for (&kw, &tok) in table.iter() {
+            assert_eq!(lookup(kw), tok, "{kw}");
+            let mut upper = kw.to_string();
+            upper.replace_range(0..1, &kw[0..1].to_uppercase());
+            for miss in [
+                upper,
+                format!("{kw}_"),
+                format!("_{kw}"),
+                format!("{kw}x"),
+                kw[..kw.len() - 1].to_string(),
+                kw[1..].to_string(),
+            ] {
+                assert_eq!(lookup(&miss), table.get(miss.as_str()).copied().unwrap_or(Token::IDENT), "{miss}");
+            }
+        }
+        for s in ["", "x", "_", "IDENT", "fun", "funcs", "Func", "é", "ifé", "chan1", "true", "nil", "int"] {
+            assert_eq!(lookup(s), table.get(s).copied().unwrap_or(Token::IDENT), "{s}");
+        }
+    }
 }
