@@ -38987,3 +38987,31 @@ go1.26 に下げたファイルを用意した。対象の分岐は次のとお�
 go1.27.1 と golangci-lint 2.15.0 で比べた結果は、golden 59/59 が桁まで一致し、`--fix` の書き換えも一致した（壊れたコードを書く 3 形も含む）。
 golden case `modernize-embedlit` の go.mod は go 1.27。
 
+
+### 2026-12-01 — revive：`struct-tag` を全部移植（revive v1.17.1、Phase 9 台帳 revive R9）
+
+guff の `struct-tag` は json / yaml / xml の 3 つしか見ておらず、上流の 17 チェッカーのうち 14 個
+（asn1, bson, cbor, codec, datastore, default, mapstructure, properties, protobuf, required, spanner, toml, url, validate）が
+丸ごと無かった。共有の部分にも差があった。
+
+- タグ名の重複（`key:name`）とタグ番号の重複（`useTagNbr`、key ごと）は struct ごとに数える。nested struct は別に数える。
+- ignored field の文言：上流は `useless option X for ignored field in K tag`。guff は独自の文言を出していた。
+- json の `omitzero` は go 1.24 未満で報告する。
+- 非公開フィールドの警告は `_` にも出す。codec の `_struct` は例外。
+- `Configure` の `"key,opt…"`（user-defined options）と `"!key"`（解析しない key）を読んでいなかった。
+
+parser は fatih/structtag v1.2.0 の `Parse` をそのまま写した。上流は `strings.Trim(Tag.Value, "`")` に渡すので、
+解釈済み文字列リテラルのタグは `"` が残って `malformed tag` になる。空白だけのタグや、`strconv.Unquote` に失敗するエスケープも同じく `malformed tag` になる。
+
+**測定**: 上流 test/struct_tag_test.go の 4 本（TestStructTag・AfterGo1_24・WithUserOptions・WithOmittedTags）を、
+引数ごと golden case にした。上流が踏まない形は extra.go と extra_user.go に 1 形ずつ足した（約 120 形）。
+対象は、parser のエラー、非公開フィールド（`_`・複数名・`Ä`）、asn1 の `tag:`／`default:`、protobuf と asn1 と cbor で番号の名前空間が分かれること、
+cbor の名前重複が json の `key:name` と同じ set を使うこと、codec の `_struct`、validate の `|`／`=`／`keys`、
+properties の `default=`／`layout=`、`ParseInt`／`ParseFloat` の受理集合（`+5`・`1_000`・`0x1p-2`・`inf`）、
+nested／関数内の struct、user-defined options の空白と空要素、`!key` と非公開警告の関係。
+golangci-lint 2.15.0 と比べた結果、5 case の 276 行が桁まで一致した。
+
+`\xNN`／8 進のエスケープは Go では 1 バイトになる（`guff_gostd::strconv::unquote` は Latin-1 の文字に広げる）。
+そこで tag 値はバイト単位で復号し、UTF-8 として不正なバイトだけを私用面の文字で持つ。こうすると `"\xff"` と `"ÿ"` は別物として扱われ、
+`"\xc3\xbf"` は `"ÿ"` と同じ名前として重複に数えられる。`%q` の出力も `"\xff"` で上流と一致することを scratch で確かめた。
+ただし `%s` で出す文言（`useless option X`）だけは、上流が生のバイトを出すのに対し、guff は U+FFFD を出す（Rust の文字列は UTF-8 しか持てない）。

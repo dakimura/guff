@@ -1,0 +1,3 @@
+# revive v1.17.1 test/struct_tag_test.go TestStructTag (go 1.23: omitzero is reported), plus extra.go (not upstream: parser, unexported, asn1/protobuf/cbor/codec/validate/properties/default shapes).
+st/struct_tag.go                              crates/guff-revive/tests/testdata/revive/struct-tag-upstream-v1.17.1/go1.23/struct_tag.go
+st/extra.go                                   crates/guff-revive/tests/testdata/revive/struct-tag-upstream-v1.17.1/go1.23/extra.go

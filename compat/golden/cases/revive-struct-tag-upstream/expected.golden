@@ -1,0 +1,133 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-struct-tag-upstream
+# Produced by running golangci-lint on compat/golden/cases/revive-struct-tag-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+st/extra.go:8:17:revive:warning:struct-tag: malformed tag
+st/extra.go:9:17:revive:warning:struct-tag: malformed tag
+st/extra.go:11:2:revive:warning:struct-tag: tag on not-exported field empty
+st/extra.go:12:17:revive:warning:struct-tag: malformed tag
+st/extra.go:13:17:revive:warning:struct-tag: malformed tag
+st/extra.go:14:17:revive:warning:struct-tag: malformed tag
+st/extra.go:20:2:revive:warning:struct-tag: tag on not-exported field _
+st/extra.go:22:2:revive:warning:struct-tag: tag on not-exported field c
+st/extra.go:24:2:revive:warning:struct-tag: tag on not-exported field ä
+st/extra.go:25:2:revive:warning:struct-tag: tag on not-exported field _struct
+st/extra.go:30:11:revive:warning:struct-tag: duplicated tag number 1 in asn1 tag
+st/extra.go:31:11:revive:warning:struct-tag: tag must be a number but is "x" in asn1 tag
+st/extra.go:32:11:revive:warning:struct-tag: type mismatch between field type and default value type in asn1 tag
+st/extra.go:34:11:revive:warning:struct-tag: unknown option "unknown" in asn1 tag
+st/extra.go:35:11:revive:warning:struct-tag: unknown option "" in asn1 tag
+st/extra.go:40:11:revive:warning:struct-tag: duplicated tag name "j" in protobuf tag
+st/extra.go:41:11:revive:warning:struct-tag: unknown option "unknown" in protobuf tag
+st/extra.go:43:11:revive:warning:struct-tag: duplicated tag number 7 in protobuf tag
+st/extra.go:44:11:revive:warning:struct-tag: duplicated option "proto3" in protobuf tag
+st/extra.go:45:11:revive:warning:struct-tag: invalid tag name "" in protobuf tag
+st/extra.go:46:11:revive:warning:struct-tag: invalid tag name "-" in protobuf tag
+st/extra.go:46:11:revive:warning:struct-tag: useless option 9 for ignored field in protobuf tag
+st/extra.go:51:11:revive:warning:struct-tag: duplicated tag name x in cbor tag
+st/extra.go:52:11:revive:warning:struct-tag: duplicated tag name json:y in cbor tag
+st/extra.go:54:11:revive:warning:struct-tag: duplicated integer key -5 in cbor tag
+st/extra.go:55:11:revive:warning:struct-tag: integer tag names are only allowed in presence of "keyasint" option in cbor tag
+st/extra.go:56:11:revive:warning:struct-tag: options "omitempty" and "omitzero" are ignored in presence of "toarray" option in cbor tag
+st/extra.go:58:11:revive:warning:struct-tag: unknown option "" in cbor tag
+st/extra.go:59:11:revive:warning:struct-tag: integer tag names are only allowed in presence of "keyasint" option in cbor tag
+st/extra.go:64:15:revive:warning:struct-tag: redundant option "omitempty", already set for all fields in codec tag
+st/extra.go:66:15:revive:warning:struct-tag: duplicated tag name "a" in codec tag
+st/extra.go:67:15:revive:warning:struct-tag: useless option - for ignored field in codec tag
+st/extra.go:68:15:revive:warning:struct-tag: redundant option "toarray", already set for all fields in codec tag
+st/extra.go:72:2:revive:warning:struct-tag: tag on not-exported field _struct
+st/extra.go:73:2:revive:warning:struct-tag: tag on not-exported field a
+st/extra.go:77:11:revive:warning:struct-tag: unknown option "" in validate tag
+st/extra.go:79:11:revive:warning:struct-tag: unknown option "nope" in validate tag
+st/extra.go:81:11:revive:warning:struct-tag: unknown option "foo" in validate tag
+st/extra.go:83:13:revive:warning:struct-tag: option "keys" must follow a "dive" option in validate tag
+st/extra.go:85:11:revive:warning:struct-tag: unknown option "" in validate tag
+st/extra.go:86:11:revive:warning:struct-tag: option "keys" must follow a "dive" option in validate tag
+st/extra.go:98:15:revive:warning:struct-tag: option "default" not of the form default=value in properties tag
+st/extra.go:100:15:revive:warning:struct-tag: unknown or malformed option "" in properties tag
+st/extra.go:107:12:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/extra.go:109:12:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/extra.go:112:12:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/extra.go:117:11:revive:warning:struct-tag: required should be "true" or "false" in required tag
+st/extra.go:118:11:revive:warning:struct-tag: unknown option "inline" in toml tag
+st/extra.go:119:11:revive:warning:struct-tag: can not set both "comma" and "comma" as delimiters in url tag
+st/extra.go:121:11:revive:warning:struct-tag: useless option omitempty for ignored field in json tag
+st/extra.go:122:11:revive:warning:struct-tag: useless options attr,omitempty for ignored field in xml tag
+st/extra.go:123:11:revive:warning:struct-tag: prior Go 1.24, option "omitzero" is unsupported in json tag
+st/extra.go:124:11:revive:warning:struct-tag: duplicated tag name "h" in bson tag
+st/extra.go:126:11:revive:warning:struct-tag: duplicated tag name "i" in spanner tag
+st/extra.go:128:11:revive:warning:struct-tag: duplicated tag name "k" in yaml tag
+st/extra.go:132:11:revive:warning:struct-tag: option can not be empty in json tag
+st/extra.go:139:3:revive:warning:struct-tag: tag on not-exported field b
+st/extra.go:141:8:revive:warning:struct-tag: duplicated tag name "a" in json tag
+st/extra.go:147:9:revive:warning:struct-tag: duplicated tag name "a" in json tag
+st/extra.go:147:9:revive:warning:struct-tag: unknown option "unknown" in json tag
+st/extra.go:150:9:revive:warning:struct-tag: unknown option "bad" in yaml tag
+st/struct_tag.go:9:21:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/struct_tag.go:12:35:revive:warning:struct-tag: duplicated tag name "defaultInt2" in json tag
+st/struct_tag.go:12:35:revive:warning:struct-tag: unknown option "inline" in json tag
+st/struct_tag.go:14:35:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/struct_tag.go:17:35:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/struct_tag.go:19:35:revive:warning:struct-tag: required should be "true" or "false" in required tag
+st/struct_tag.go:24:2:revive:warning:struct-tag: tag on not-exported field optionalQuery
+st/struct_tag.go:27:21:revive:warning:struct-tag: option can not be empty in json tag
+st/struct_tag.go:28:21:revive:warning:struct-tag: prior Go 1.24, option "omitzero" is unsupported in json tag
+st/struct_tag.go:30:18:revive:warning:struct-tag: duplicated tag name "other" in json tag
+st/struct_tag.go:30:18:revive:warning:struct-tag: option can not be empty in json tag
+st/struct_tag.go:34:20:revive:warning:struct-tag: unknown option "inline" in json tag
+st/struct_tag.go:36:27:revive:warning:struct-tag: unknown option "flow" in json tag
+st/struct_tag.go:37:27:revive:warning:struct-tag: unknown option "inline" in json tag
+st/struct_tag.go:43:27:revive:warning:struct-tag: unknown option "flow" in bson tag
+st/struct_tag.go:52:20:revive:warning:struct-tag: duplicated tag number 0 in asn1 tag
+st/struct_tag.go:53:20:revive:warning:struct-tag: unknown option "other" in asn1 tag
+st/struct_tag.go:54:20:revive:warning:struct-tag: tag must be a number but is "invalid" in asn1 tag
+st/struct_tag.go:64:50:revive:warning:struct-tag: unknown option "other" in xml tag
+st/struct_tag.go:69:8:revive:warning:struct-tag: duplicated tag name "a" in xml tag
+st/struct_tag.go:75:8:revive:warning:struct-tag: duplicated tag name "b" in bson tag
+st/struct_tag.go:82:8:revive:warning:struct-tag: duplicated tag name "c" in yaml tag
+st/struct_tag.go:88:8:revive:warning:struct-tag: duplicated tag name "c" in protobuf tag
+st/struct_tag.go:93:8:revive:warning:struct-tag: duplicated tag name "field_a" in spanner tag
+st/struct_tag.go:118:32:revive:warning:struct-tag: mandatory option "name" not found in protobuf tag
+st/struct_tag.go:119:32:revive:warning:struct-tag: unknown option "jsonx" in protobuf tag
+st/struct_tag.go:120:32:revive:warning:struct-tag: duplicated option "name" in protobuf tag
+st/struct_tag.go:121:32:revive:warning:struct-tag: duplicated option "json" in protobuf tag
+st/struct_tag.go:123:32:revive:warning:struct-tag: duplicated tag name "o_sint32_str" in protobuf tag
+st/struct_tag.go:125:32:revive:warning:struct-tag: duplicated tag number 14 in protobuf tag
+st/struct_tag.go:126:32:revive:warning:struct-tag: invalid tag name "fixed6" in protobuf tag
+st/struct_tag.go:129:32:revive:warning:struct-tag: duplicated tag name "ameno" in protobuf tag
+st/struct_tag.go:142:32:revive:warning:struct-tag: can not set both "semicolon" and "space" as delimiters in url tag
+st/struct_tag.go:144:32:revive:warning:struct-tag: unknown option "myURLOption" in url tag
+st/struct_tag.go:150:20:revive:warning:struct-tag: unknown option "unknownOption" in datastore tag
+st/struct_tag.go:155:20:revive:warning:struct-tag: unknown option "unknownOption" in mapstructure tag
+st/struct_tag.go:164:22:revive:warning:struct-tag: unknown option "displayName" in validate tag
+st/struct_tag.go:166:22:revive:warning:struct-tag: option "keys" must follow a "dive" option in validate tag
+st/struct_tag.go:167:22:revive:warning:struct-tag: option "endkeys" without a previous "keys" option in validate tag
+st/struct_tag.go:168:22:revive:warning:struct-tag: option "endkeys" without a previous "keys" option in validate tag
+st/struct_tag.go:176:18:revive:warning:struct-tag: unknown option "unknown" in toml tag
+st/struct_tag.go:183:26:revive:warning:struct-tag: type mismatch between field type and default value type in properties tag
+st/struct_tag.go:184:26:revive:warning:struct-tag: unknown or malformed option "default:15" in properties tag
+st/struct_tag.go:185:26:revive:warning:struct-tag: duplicated option "default" in properties tag
+st/struct_tag.go:188:26:revive:warning:struct-tag: unknown or malformed option "layout" in properties tag
+st/struct_tag.go:189:26:revive:warning:struct-tag: option "layout" not of the form layout=value in properties tag
+st/struct_tag.go:190:26:revive:warning:struct-tag: layout option is only applicable to fields of type time.Time in properties tag
+st/struct_tag.go:192:26:revive:warning:struct-tag: unknown or malformed option "omitempty" in properties tag
+st/struct_tag.go:200:22:revive:warning:struct-tag: unknown option "unknown" in spanner tag
+st/struct_tag.go:204:2:revive:warning:struct-tag: tag on not-exported field _something
+st/struct_tag.go:208:22:revive:warning:struct-tag: redundant option "omitempty", already set for all fields in codec tag
+st/struct_tag.go:209:22:revive:warning:struct-tag: redundant option "int", already set for all fields in codec tag
+st/struct_tag.go:215:2:revive:warning:struct-tag: tag on not-exported field _struct
+st/struct_tag.go:217:19:revive:warning:struct-tag: duplicated tag name "field_a" in codec tag
+st/struct_tag.go:224:21:revive:warning:struct-tag: useless option omitempty for ignored field in cbor tag
+st/struct_tag.go:225:21:revive:warning:struct-tag: tag name for option "keyasint" should be an integer in cbor tag
+st/struct_tag.go:226:21:revive:warning:struct-tag: tag name for option "keyasint" should be an integer in cbor tag
+st/struct_tag.go:227:21:revive:warning:struct-tag: unknown option "optempty" in cbor tag
+st/struct_tag.go:228:21:revive:warning:struct-tag: integer tag names are only allowed in presence of "keyasint" option in cbor tag
+st/struct_tag.go:229:21:revive:warning:struct-tag: tag name for option "toarray" should be empty in cbor tag
+st/struct_tag.go:230:21:revive:warning:struct-tag: duplicated integer key 1 in cbor tag
+st/struct_tag.go:231:21:revive:warning:struct-tag: duplicated tag name errors in cbor tag
+st/struct_tag.go:232:21:revive:warning:struct-tag: options "omitempty" and "omitzero" are ignored in presence of "toarray" option in cbor tag
+st/struct_tag.go:233:21:revive:warning:struct-tag: options "omitempty" and "omitzero" are ignored in presence of "toarray" option in cbor tag

@@ -1,0 +1,2 @@
+# revive v1.17.1 test/struct_tag_test.go TestStructTagWithUserOptions.
+st/struct_tag_user_options.go                 crates/guff-revive/tests/testdata/revive/struct-tag-upstream-v1.17.1/user_options/struct_tag_user_options.go

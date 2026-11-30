@@ -1,0 +1,79 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-struct-tag-upstream-go124
+# Produced by running golangci-lint on compat/golden/cases/revive-struct-tag-upstream-go124/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+st/extra.go:8:17:revive:warning:struct-tag: malformed tag
+st/extra.go:9:17:revive:warning:struct-tag: malformed tag
+st/extra.go:11:2:revive:warning:struct-tag: tag on not-exported field empty
+st/extra.go:12:17:revive:warning:struct-tag: malformed tag
+st/extra.go:13:17:revive:warning:struct-tag: malformed tag
+st/extra.go:14:17:revive:warning:struct-tag: malformed tag
+st/extra.go:20:2:revive:warning:struct-tag: tag on not-exported field _
+st/extra.go:22:2:revive:warning:struct-tag: tag on not-exported field c
+st/extra.go:24:2:revive:warning:struct-tag: tag on not-exported field ä
+st/extra.go:25:2:revive:warning:struct-tag: tag on not-exported field _struct
+st/extra.go:30:11:revive:warning:struct-tag: duplicated tag number 1 in asn1 tag
+st/extra.go:31:11:revive:warning:struct-tag: tag must be a number but is "x" in asn1 tag
+st/extra.go:32:11:revive:warning:struct-tag: type mismatch between field type and default value type in asn1 tag
+st/extra.go:34:11:revive:warning:struct-tag: unknown option "unknown" in asn1 tag
+st/extra.go:35:11:revive:warning:struct-tag: unknown option "" in asn1 tag
+st/extra.go:40:11:revive:warning:struct-tag: duplicated tag name "j" in protobuf tag
+st/extra.go:41:11:revive:warning:struct-tag: unknown option "unknown" in protobuf tag
+st/extra.go:43:11:revive:warning:struct-tag: duplicated tag number 7 in protobuf tag
+st/extra.go:44:11:revive:warning:struct-tag: duplicated option "proto3" in protobuf tag
+st/extra.go:45:11:revive:warning:struct-tag: invalid tag name "" in protobuf tag
+st/extra.go:46:11:revive:warning:struct-tag: invalid tag name "-" in protobuf tag
+st/extra.go:46:11:revive:warning:struct-tag: useless option 9 for ignored field in protobuf tag
+st/extra.go:51:11:revive:warning:struct-tag: duplicated tag name x in cbor tag
+st/extra.go:52:11:revive:warning:struct-tag: duplicated tag name json:y in cbor tag
+st/extra.go:54:11:revive:warning:struct-tag: duplicated integer key -5 in cbor tag
+st/extra.go:55:11:revive:warning:struct-tag: integer tag names are only allowed in presence of "keyasint" option in cbor tag
+st/extra.go:56:11:revive:warning:struct-tag: options "omitempty" and "omitzero" are ignored in presence of "toarray" option in cbor tag
+st/extra.go:58:11:revive:warning:struct-tag: unknown option "" in cbor tag
+st/extra.go:59:11:revive:warning:struct-tag: integer tag names are only allowed in presence of "keyasint" option in cbor tag
+st/extra.go:64:15:revive:warning:struct-tag: redundant option "omitempty", already set for all fields in codec tag
+st/extra.go:66:15:revive:warning:struct-tag: duplicated tag name "a" in codec tag
+st/extra.go:67:15:revive:warning:struct-tag: useless option - for ignored field in codec tag
+st/extra.go:68:15:revive:warning:struct-tag: redundant option "toarray", already set for all fields in codec tag
+st/extra.go:72:2:revive:warning:struct-tag: tag on not-exported field _struct
+st/extra.go:73:2:revive:warning:struct-tag: tag on not-exported field a
+st/extra.go:77:11:revive:warning:struct-tag: unknown option "" in validate tag
+st/extra.go:79:11:revive:warning:struct-tag: unknown option "nope" in validate tag
+st/extra.go:81:11:revive:warning:struct-tag: unknown option "foo" in validate tag
+st/extra.go:83:13:revive:warning:struct-tag: option "keys" must follow a "dive" option in validate tag
+st/extra.go:85:11:revive:warning:struct-tag: unknown option "" in validate tag
+st/extra.go:86:11:revive:warning:struct-tag: option "keys" must follow a "dive" option in validate tag
+st/extra.go:98:15:revive:warning:struct-tag: option "default" not of the form default=value in properties tag
+st/extra.go:100:15:revive:warning:struct-tag: unknown or malformed option "" in properties tag
+st/extra.go:107:12:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/extra.go:109:12:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/extra.go:112:12:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/extra.go:117:11:revive:warning:struct-tag: required should be "true" or "false" in required tag
+st/extra.go:118:11:revive:warning:struct-tag: unknown option "inline" in toml tag
+st/extra.go:119:11:revive:warning:struct-tag: can not set both "comma" and "comma" as delimiters in url tag
+st/extra.go:121:11:revive:warning:struct-tag: useless option omitempty for ignored field in json tag
+st/extra.go:122:11:revive:warning:struct-tag: useless options attr,omitempty for ignored field in xml tag
+st/extra.go:124:11:revive:warning:struct-tag: duplicated tag name "h" in bson tag
+st/extra.go:126:11:revive:warning:struct-tag: duplicated tag name "i" in spanner tag
+st/extra.go:128:11:revive:warning:struct-tag: duplicated tag name "k" in yaml tag
+st/extra.go:132:11:revive:warning:struct-tag: option can not be empty in json tag
+st/extra.go:139:3:revive:warning:struct-tag: tag on not-exported field b
+st/extra.go:141:8:revive:warning:struct-tag: duplicated tag name "a" in json tag
+st/extra.go:147:9:revive:warning:struct-tag: duplicated tag name "a" in json tag
+st/extra.go:147:9:revive:warning:struct-tag: unknown option "unknown" in json tag
+st/extra.go:150:9:revive:warning:struct-tag: unknown option "bad" in yaml tag
+st/struct_tag.go:7:21:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/struct_tag.go:10:35:revive:warning:struct-tag: duplicated tag name "defaultInt2" in json tag
+st/struct_tag.go:10:35:revive:warning:struct-tag: unknown option "inline" in json tag
+st/struct_tag.go:12:35:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/struct_tag.go:15:35:revive:warning:struct-tag: type mismatch between field type and default value type in default tag
+st/struct_tag.go:17:35:revive:warning:struct-tag: required should be "true" or "false" in required tag
+st/struct_tag.go:22:2:revive:warning:struct-tag: tag on not-exported field optionalQuery
+st/struct_tag.go:25:21:revive:warning:struct-tag: option can not be empty in json tag
+st/struct_tag.go:30:20:revive:warning:struct-tag: unknown option "inline" in json tag
+st/struct_tag.go:32:27:revive:warning:struct-tag: unknown option "flow" in json tag
+st/struct_tag.go:33:27:revive:warning:struct-tag: unknown option "inline" in json tag

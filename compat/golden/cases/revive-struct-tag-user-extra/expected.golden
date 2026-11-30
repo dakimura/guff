@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-struct-tag-user-extra
+# Produced by running golangci-lint on compat/golden/cases/revive-struct-tag-user-extra/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+st/extra_user.go:7:11:revive:warning:struct-tag: unknown option "other" in asn1 tag
+st/extra_user.go:12:11:revive:warning:struct-tag: unknown option "nope" in validate tag
+st/extra_user.go:14:11:revive:warning:struct-tag: unknown option "myXML" in xml tag
+st/extra_user.go:16:2:revive:warning:struct-tag: tag on not-exported field k
+st/extra_user.go:17:2:revive:warning:struct-tag: tag on not-exported field l
+st/extra_user.go:27:11:revive:warning:struct-tag: unknown option "bad" in yaml tag

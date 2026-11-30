@@ -235,7 +235,7 @@ impl<'a> SharedFileRules<'a> {
                 .then(|| string_format::Checker::try_new(pass))
                 .flatten(),
             string_of_int: enabled("string-of-int").then(|| string_of_int::Checker::new(pass)),
-            struct_tag: enabled("struct-tag").then(struct_tag::Checker::new),
+            struct_tag: enabled("struct-tag").then(|| struct_tag::Checker::new(pass)),
             time_date: enabled("time-date").then(time_date::Checker::new),
             time_equal: enabled("time-equal").then(|| time_equal::Checker::new(pass)),
             time_naming: enabled("time-naming").then(|| time_naming::Checker::new(pass)),
