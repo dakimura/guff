@@ -1,0 +1,391 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-embedlit
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-embedlit/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/embedlit/embedlit_go127.go
++++ b/embedlit/embedlit_go127.go
+@@ -79,19 +79,17 @@
+ }
+ 
+ var (
+-	_ = A{B: B{b: 1}}                         // want "embedded field type can be removed from struct literal"
+-	_ = A{a: 1, B: B{b: 1, C: C{c: 1}}}       // want "embedded field type can be removed from struct literal" "embedded field type can be removed from struct literal"
+-	_ = E{F: F{1}}                            // nope: cannot promote unkeyed fields
+-	_ = D{E: E{F: F{1}}, d: 1}                // want "embedded field type can be removed from struct literal"
+-	_ = D{E: E{e: 2, F: F{1}}}                // want "embedded field type can be removed from struct literal"
+-	_ = A{a: 10, B: B{C: C{1, D{d: 1}}}}      // want "embedded field type can be removed from struct literal"
+-	_ = H{F: F{f: 1}}                         // nope: cannot promote ambiguous fields
+-	_ = J{I: I{i: 1}, F: F{f: 1}, G: G{f: 1}} // want "embedded field type can be removed from struct literal"
++	_ = A{b: 1}                         // want "embedded field type can be removed from struct literal"
++	_ = A{a: 1, b: 1, c: 1}             // want "embedded field type can be removed from struct literal" "embedded field type can be removed from struct literal"
++	_ = E{F: F{1}}                      // nope: cannot promote unkeyed fields
++	_ = D{F: F{1}, d: 1}                // want "embedded field type can be removed from struct literal"
++	_ = D{e: 2, F: F{1}}                // want "embedded field type can be removed from struct literal"
++	_ = A{a: 10, C: C{1, D{d: 1}}}      // want "embedded field type can be removed from struct literal"
++	_ = H{F: F{f: 1}}                   // nope: cannot promote ambiguous fields
++	_ = J{i: 1, F: F{f: 1}, G: G{f: 1}} // want "embedded field type can be removed from struct literal"
+ 	// multi-line with commas
+ 	_ = A{ // want +1 "embedded field type can be removed from struct literal"
+-		B: B{
+-			b: 1,
+-		},
++		b: 1,
+ 	}
+ 
+ 	_ = A{a: 1, B: B{}} // nope: empty composite lit
+@@ -114,66 +112,55 @@
+ 		},
+ 		a: 2,
+ 	}
+-	_ = A{B: /* comment */ B{b: 1}}       // nope: comment in range to delete
+-	_ = A{B: B{b: 1} /* comment */, a: 2} // want "embedded field type can be removed from struct literal"
+-	_ = K{L: L{zero: 0}}                  // nope: cannot promote slice elements
+-	_ = K{L: L{0: 100}}                   // nope: cannot promote slice elements
++	_ = A{B: /* comment */ B{b: 1}} // nope: comment in range to delete
++	_ = A{b: 1 /* comment */, a: 2} // want "embedded field type can be removed from struct literal"
++	_ = K{L: L{zero: 0}}            // nope: cannot promote slice elements
++	_ = K{L: L{0: 100}}             // nope: cannot promote slice elements
+ 
+ 	_ = A{ // want +2 "embedded field type can be removed from struct literal"
+ 		// want +2 "embedded field type can be removed from struct literal"
+-		B: B{
+-			C: C{
+-				c: 1,
+-			},
+-			b: 2,
+-		},
++		c: 1,
++		b: 2,
+ 		a: 3,
+ 	}
+ 
+-	_ = A{B: B{C: C{c: 1}}} // want "embedded field type can be removed from struct literal" "embedded field type can be removed from struct literal"
++	_ = A{c: 1} // want "embedded field type can be removed from struct literal" "embedded field type can be removed from struct literal"
+ 
+-	_ = A{B: B{ // want "embedded field type can be removed from struct literal"
++	_ = A{ // want "embedded field type can be removed from struct literal"
+ 		// want +1 "embedded field type can be removed from struct literal"
+-		C: C{
+-			c: 1,
+-		},
+-	}}
++		c: 1}
+ 
+ 	_ = A{ // want +1 "embedded field type can be removed from struct literal" "embedded field type can be removed from struct literal"
+-		B: B{C: C{c: 1}},
++		c: 1,
+ 	}
+ 
+ 	_ = A{ // want +2 "embedded field type can be removed from struct literal"
+ 		// want +2 "embedded field type can be removed from struct literal"
+-		B: B{ // comment here
+-			C: C{
+-				c: 1,
+-			},
+-		},
++		// comment here
++		c: 1,
+ 	}
+ 
+ 	_ = E{ // want +2 "embedded field type can be removed from struct literal"
+ 		e: 2,
+-		F: F{f: 1},
++		f: 1,
+ 	}
+ 
+ 	_ = W{ // want +1 "embedded field type can be removed from struct literal"
+-		V: V{x: 1,
+-			y: 1,
+-		},
++		x: 1,
++		y: 1,
+ 	}
+ )
+ 
+ func _() {
+-	t1 := A{a: 1} // want "embedded field assignment can be moved to struct literal"
+-	t1.b = 2
++	t1 := A{a: 1, // want "embedded field assignment can be moved to struct literal"
++		b: 2}
+ 
+ 	var t2 A
+-	t2 = A{a: 1} // want "embedded field assignment can be moved to struct literal"
+-	t2.b = 2
++	t2 = A{a: 1, // want "embedded field assignment can be moved to struct literal"
++		b: 2}
+ 
+-	var t3 = A{a: 1} // want "embedded field assignment can be moved to struct literal"
+-	t3.b = 2
++	var t3 = A{a: 1, // want "embedded field assignment can be moved to struct literal"
++		b: 2}
+ 
+ 	t4 := T{1, 2, U{x: 3}} // nope: can't mix keyed and unkeyed elements
+ 	t4.x = 4
+@@ -185,49 +172,48 @@
+ 	t6 := A{a: 1} // nope: value assigned depends on t6 itself
+ 	t6.b = t6.a + 1
+ 
+-	t7 := A{a: 1} // want "embedded field assignment can be moved to struct literal"
+-	t7.b = foo()
++	t7 := A{a: 1, // want "embedded field assignment can be moved to struct literal"
++		b: foo()}
+ 
+ 	// Only apply edits from pattern A first even though both patterns apply.
+ 	t8 := A{ // want +1 "embedded field type can be removed from struct literal"
+-		B: B{b: 1},
++		b: 1,
+ 	}
+ 	t8.a = 2
+ 
+ 	t9 := A{} // nope: multiple assignments not yet supported
+ 	t9.a, t9.b = 1, 2
+ 
+-	t10 := A{} // want "embedded field assignment can be moved to struct literal"
+-	t10.a = 1  // this comment is preserved
+-	t10.b = 2  // this one too
++	t10 := A{ // want "embedded field assignment can be moved to struct literal"
++		a: 1, // this comment is preserved
++		b: 2} // this one too
+ 
+-	t11 := A{a: 1} // want "embedded field assignment can be moved to struct literal"
+-	t11.b = 2
+-	t11.c = 3
++	t11 := A{a: 1, // want "embedded field assignment can be moved to struct literal"
++		b: 2,
++		c: 3}
+ 
+-	t12 := A{} // want "embedded field assignment can be moved to struct literal"
+-	t12.B = B{
+-		b: 1, // this comment is preserved
+-	}
++	t12 := A{ // want "embedded field assignment can be moved to struct literal"
++		B: B{
++			b: 1, // this comment is preserved
++		}}
+ 
+-	t13 := A{} // want "embedded field assignment can be moved to struct literal"
+-	t13.a = 1
+-	// comment between assignments
+-	t13.b = 2
++	t13 := A{ // want "embedded field assignment can be moved to struct literal"
++		a: 1,
++		// comment between assignments
++		b: 2}
+ 
+-	t14 := A{} // want "embedded field assignment can be moved to struct literal"
+-	t14.a = 1
+-	t14.b =
+-		foo() +
+-			1
++	t14 := A{ // want "embedded field assignment can be moved to struct literal"
++		a: 1,
++		b: foo() +
++			1}
+ 
+ 	t15 := A{a: 1} // nope: += in field assignment
+ 	t15.b += 2
+ 
+ 	t16 := A{ // want "embedded field assignment can be moved to struct literal"
+ 		a: 1, // comment, with a comma
+-	}
+-	t16.b = 2
++
++		b: 2}
+ 
+ 	assgn1, assgn2 := A{}, A{} // nope, multi-assign
+ 	assgn1.e = 1
+@@ -251,23 +237,23 @@
+ 	t18.x = 1
+ 	t18.y = 2 // nope: not embedded
+ 
+-	t19 := U{} // want "embedded field assignment can be moved to struct literal"
+-	t19.y = 2
+-	t19.x = 1
++	t19 := U{ // want "embedded field assignment can be moved to struct literal"
++		y: 2,
++		x: 1}
+ 
+-	t20 := A{a: 1 /* a, b */} // want "embedded field assignment can be moved to struct literal"
+-	t20.b = 2
++	t20 := A{a: 1, /* a, b */ // want "embedded field assignment can be moved to struct literal"
++		b: 2}
+ 
+-	t21 := A{a: 1 /* a, b */} // want "embedded field assignment can be moved to struct literal"
+-	t21.b = 2
++	t21 := A{a: 1, /* a, b */ // want "embedded field assignment can be moved to struct literal"
++		b: 2}
+ 
+ 	t22 := W{ // want +1 "embedded field type can be removed from struct literal"
+-		V: V{y: 2},
++		y: 2,
+ 	}
+ 	_ = t22
+ 
+-	t23 := W{} // want "embedded field assignment can be moved to struct literal"
+-	t23.V = newV()
++	t23 := W{ // want "embedded field assignment can be moved to struct literal"
++		V: newV()}
+ 	t23.x = 1 // cannot be combined with V
+ 
+ 	t24 := W{
+@@ -280,15 +266,15 @@
+ 	}
+ 	t25.x = 2 // nope: duplicate field
+ 
+-	t26 := W{} // want "embedded field assignment can be moved to struct literal"
+-	t26.x = 1
+-	t26.y = 2
++	t26 := W{ // want "embedded field assignment can be moved to struct literal"
++		x: 1,
++		y: 2}
+ 
+ 	t27 := A{a: 1}
+ 	t27.a = 2 // nope: duplicate field name b in struct literal
+ 
+-	t28 := A{a: 1} // want "embedded field assignment can be moved to struct literal"
+-	t28.b = 5
++	t28 := A{a: 1, // want "embedded field assignment can be moved to struct literal"
++		b: 5}
+ 	t28.a = 9 // nope: duplicate field name a in struct literal
+ 
+ 	t29 := X{V: &V{}}
+--- a/extra/embedlit_extra.go
++++ b/extra/embedlit_extra.go
+@@ -34,32 +34,30 @@
+ 
+ // Pattern A: which literals are visited.
+ var (
+-	_ = []A{{B: B{b: 1}}}                // elided element of a slice
+-	_ = []*A{{B: B{b: 1}}}               // elided &A element: the literal's type is *A
+-	_ = &A{B: B{b: 1}}                   // under &
++	_ = []A{{b: 1}}                // elided element of a slice
++	_ = []*A{{b: 1}}               // elided &A element: the literal's type is *A
++	_ = &A{b: 1}                   // under &
+ 	_ = map[string]A{"k": {B: B{b: 1}}}  // a map value is a KeyValueExpr value: never visited
+ 	_ = map[string]A{"k": A{B: B{b: 1}}} // same, with the type spelled
+-	_ = A{B: B{c: 1}}                    // inner key is itself promoted (B.C.c)
+-	_ = HasGen{Gen: Gen[int]{v: 1}}      // generic embedded type
++	_ = A{c: 1}                    // inner key is itself promoted (B.C.c)
++	_ = HasGen{v: 1}      // generic embedded type
+ 	_ = X{V: &V{x: 1}}                   // pointer embed: value is not a composite literal
+ 	_ = A{B: (B{b: 1})}                  // parenthesized: not a composite literal
+ )
+ 
+ func patternA() {
+-	use(A{B: B{b: 1}})
++	use(A{b: 1})
+ 	use(A{ // comment ending exactly at the key below
+ 		/* touching */B: B{b: 1},
+ 	})
+ 	use(A{B: B{/* touching the brace */ b: 1}})
+ 	use(A{B: B{b: 1 /* before the closing brace */}})
+ 	use(A{
+-		B: B{b: 1,
+-		},
++		b: 1,
+ 	})
+ 	use(A{
+-		a: 1, B: B{
++		a: 1, 
+ 			b: 2,
+-		},
+ 	})
+ }
+ 
+@@ -67,14 +65,14 @@
+ func patternB() {
+ 	switch {
+ 	case true:
+-		t := A{a: 1} // case clause body
+-		t.b = 2
++		t := A{a: 1, // case clause body
++		b: 2}
+ 	}
+ 
+ 	var (
+-		t2 = A{a: 1} // one spec in parentheses
++		t2 = A{a: 1, // one spec in parentheses
+ 	)
+-	t2.b = 2
++	b: 2}
+ 
+ 	var (
+ 		t3a = A{a: 1} // two specs: nope
+@@ -98,37 +96,37 @@
+ 	t7 := H{}
+ 	t7.F.f = 1 // selector of a selector: nope
+ 
+-	t8 := A{a: 1} // stops at the compound assignment
+-	t8.b = 2
++	t8 := A{a: 1, // stops at the compound assignment
++	b: 2}
+ 	t8.c += 3
+ 
+-	t9 := A{a: 1, /* x, y */} // trailing comma before a comment
+-	t9.b = 2
++	t9 := A{a: 1, /* x, y */ // trailing comma before a comment
++	b: 2}
+ 
+ 	t10 := A{a: 1 /* x, y */,
+-	}
+-	t10.b = 2
++	
++	b: 2}
+ 
+-	t11 := HasGen{}
+-	t11.v = 1
++	t11 := HasGen{
++	v: 1}
+ 
+-	t12 := A{a: 1}
+-	t12.b = 2
++	t12 := A{a: 1,
++	b: 2}
+ 	t12.B = B{} // conflicts with b: the run stops before it
+ 
+-	t13 := X{}
+-	t13.V = &V{}
++	t13 := X{
++	V: &V{}}
+ 	t13.x = 1 // through the pointer: stops here
+ 
+ 	select {
+ 	default:
+-		t14 := A{a: 1} // comm clause body
+-		t14.c = 2
++		t14 := A{a: 1, // comm clause body
++		c: 2}
+ 	}
+ 
+ 	func() {
+-		t15 := A{a: 1}
+-		t15.b = func() int { t15 := 0; return t15 }() // a different t15
++		t15 := A{a: 1,
++		b: func() int { t15 := 0; return t15 }()} // a different t15
+ 	}()
+ }
+ 
+@@ -139,7 +137,7 @@
+ 	for t := (A{a: 1}); ; t.b = 2 { // parenthesized: nope
+ 		break
+ 	}
+-	for t := struct{ B }{}; ; t.b = 2 {
++	for t := struct{ B }{; ; b: 2} {
+ 		break
+ 	}
+ 	for t := struct{ B }{}; t.b < 3; t.b = 2 { // condition in between: nope
+@@ -148,7 +146,7 @@
+ 	for t := struct {
+ 		B
+ 		a int
+-	}{a: 1}; ; t.b = 2 {
++	}{a: 1,; ; b: 2} {
+ 		break
+ 	}
+ }

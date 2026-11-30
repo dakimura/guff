@@ -1,0 +1,67 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-embedlit
+# Produced by running golangci-lint on compat/golden/cases/modernize-embedlit/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+embedlit/embedlit_go127.go:82:8:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:83:14:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:83:25:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:85:8:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:86:8:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:87:15:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:89:8:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:92:3:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:118:8:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:124:3:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:125:4:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:133:8:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:133:13:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:135:8:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:137:3:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:143:3:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:143:8:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:148:3:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:149:4:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:157:3:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:161:3:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:168:8:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:172:7:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:175:11:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:188:8:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:193:3:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:200:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:204:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:208:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:213:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:218:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:227:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:254:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:258:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:261:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:265:3:modernize::embedlit: embedded field type can be removed from struct literal
+embedlit/embedlit_go127.go:269:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:283:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+embedlit/embedlit_go127.go:290:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:37:11:modernize::embedlit: embedded field type can be removed from struct literal
+extra/embedlit_extra.go:38:12:modernize::embedlit: embedded field type can be removed from struct literal
+extra/embedlit_extra.go:39:9:modernize::embedlit: embedded field type can be removed from struct literal
+extra/embedlit_extra.go:42:8:modernize::embedlit: embedded field type can be removed from struct literal
+extra/embedlit_extra.go:43:13:modernize::embedlit: embedded field type can be removed from struct literal
+extra/embedlit_extra.go:49:8:modernize::embedlit: embedded field type can be removed from struct literal
+extra/embedlit_extra.go:56:3:modernize::embedlit: embedded field type can be removed from struct literal
+extra/embedlit_extra.go:60:9:modernize::embedlit: embedded field type can be removed from struct literal
+extra/embedlit_extra.go:70:8:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:75:8:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:101:8:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:105:8:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:108:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:112:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:115:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:119:9:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:125:10:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:130:10:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:142:11:modernize::embedlit: embedded field assignment can be moved to struct literal
+extra/embedlit_extra.go:148:11:modernize::embedlit: embedded field assignment can be moved to struct literal

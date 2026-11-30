@@ -299,11 +299,11 @@ needs-port 14 のうち 3 行（modernize #7 embedlit、passes #9 printf go1.27�
 | 4 | modernize/stringscut.go byte 変数 | behavior | `IndexByte(s, b)` で b が変数のとき `string(b)` ではなく `string([]byte{b})`（0x80 以上が 2 バイトの UTF-8 になるのを避ける） | modernize.rs:6193 `"string("` | **done (autopilot)**（fix tier: `modernize-upstream` が上流と完全一致になり pending を削除、`modernize` の pending の該当 hunk も上流と一致） | S | stringscut/stringscut.go{,.golden}（strings_byte_var_nonascii{,_contains}）、stringscut_go127.go |
 | 5 | modernize/stringscut.go byte 定数 | behavior | 定数 byte を `string([]byte{byte(val)})` で quote するので `0xff` は `"\xff"`（v0.50 は `"ÿ"`） | modernize.rs:6199 `quote_bytes(&[v as u8])`（不正な UTF-8 を `\x` で出す） | already-matches（**実測**で一致：`strings.Cut(s, "\xff")`。guff は v0.50 とは食い違っていて、v0.52 と偶然一致していた） | S | stringscut/stringscut.go{,.golden}（strings_byte_nonascii*, bytes_byte_nonascii） |
 | 6 | modernize/newexpr.go | behavior | `//go:fix inline` が既にあるかを `ast.ParseDirective` で見る（`//go:fix inline // 理由` は**別物**になり、2 行目を足す） | modernize.rs:6279 `has_go_fix_inline`、6617 | **done (autopilot)**（候補のあるファイルだけ `comments::reparse_with_comments` で再パースし、同じ `func` 位置の FuncDecl の doc を `parse_directive` で判定（Tool/Name/Args の完全一致）。v0.52 の newexpr testdata（`alreadyAnnotated`）と自作 `newexpr_directive.go`（13 形：doc の後・空白 2 つ・`// keep` 付き・余分な引数・`/* */`・`// go:fix`・空行あり・`inlined`・別 directive・method）を golden `modernize-upstream-v052` に追加、findings と fix tier が 2.15.0 と完全一致） | S | newexpr/newexpr.go{,.golden}（自作で `// keep` 付きと無しの 2 形を足す） |
-| 7 | modernize/embedlit.go | new-check | （Phase 8 #6 の持ち越し）v0.52 は fix の guard を 2 つ足しただけ：Lbrace / Rbrace が不正・範囲外なら fix を出さない（#81590）、`startPos < endPos <= closingPos` | 無し（modernize.rs の `enabled(&options, …)` に embedlit が無い） | needs-port（持ち越し。Go 1.27 ファイル限定なので golden では測れない） | L | embedlit*.go{,.golden} |
+| 7 | modernize/embedlit.go | new-check | （Phase 8 #6 の持ち越し）v0.52 は fix の guard を 2 つ足しただけ：Lbrace / Rbrace が不正・範囲外なら fix を出さない（#81590）、`startPos < endPos <= closingPos` | modernize.rs `check_embedlit`（`Embedlit::unnest` / `combine`） | **done**（2026-12-01 autopilot。Unnest・Combine の両方。golden `modernize-embedlit`＝go 1.27 module で 59/59、fix tier も一致。「golden では測れない」は CI が go1.27.1 になって外れていた） | L | embedlit*.go{,.golden} |
 | 8 | modernize/bloop.go | behavior | timer 呼び出しの削除を `refactor.DeleteStmt` にした（行ごと、同じ行のコメントも消す） | guff-lint/src/settings.rs:4136 SUITE_EXTRA_OFF `"bloop"`（Suite 外。上流の Suite でもコメントアウトされたまま） | not-applicable | S | bloop/bloop_test.go{,.golden} |
 | 9 | internal/refactor/delete.go safeLineOf | behavior | DeleteStmt / DeleteDecl の行判定が `//line` を無視する | guff-analysis/src/refactor.rs:279 `delete_with_line`（ソースのバイト列で行を判定するので `//line` はもともと効かない） | already-matches | S | refactor/delete_test.go TestDeleteDeclLineDirective |
 | 10 | modernize/{reflect,reflecttypeassert,stringsbuilder,omitzero,modernize,doc}.go | other | `astutil.UnparenEnclosingCursor` → `cursorutil.UnparenEnclosing`（同じ実装を移しただけ）、`sync.OnceValue` の型引数、import の順序、doc の追記 | — | not-applicable（挙動の変化なし。cursorutil/util.go と旧 astutil/cursor.go を突き合わせて同じ） | — | — |
-| 11 | modernize.go Suite | default-change | Suite の構成は v0.50 と同じ（新しい analyzer は無い） | settings.rs:4134-4138 SUITE_EXTRA_OFF（slicesdelete / bloop / fmtappendf） | already-matches（欠けているのは #7 embedlit だけ） | — | — |
+| 11 | modernize.go Suite | default-change | Suite の構成は v0.50 と同じ（新しい analyzer は無い） | settings.rs:4134-4138 SUITE_EXTRA_OFF（slicesdelete / bloop / fmtappendf） | already-matches（#7 embedlit も 2026-12-01 に入った） | — | — |
 
 ###### xtools-passes（govet）
 
@@ -352,7 +352,7 @@ golden と OSS tier で確かめる。後は独立していて、どの順でも
 | 4 | **goimports-embed** | substrate #10 ensureEmbedImport（AddImport / DeleteImport → SetImportName `_`） | S | TestEmbedDirective の各 case を fmt の golden に入れる |
 | 5 | **load-import-cycle** | substrate #8：まず循環を typecheck として出す（既存の欠け。seed が循環で止まらないように）。そのうえで `ImportStack` を付け、` (test)` を削る | M（循環で seed が壊れているなら L） | `phase9/cyc`（test）と `phase9/cyc2`（通常）を 2.15 と比べる |
 | 6 | （小）**inline-directive-ws** | passes #4：前段フィルタをタブ区切りにも効くようにする | S | 自作 1 形 |
-| — | 持ち越し | modernize #7 embedlit（L）、passes #8 printf go1.27（M、Phase 8 の「PR 15」）、substrate #12 export data `'i'`（L、Go 1.28 待ち） | — | Phase 8 の台帳どおり |
+| — | 持ち越し | modernize #7 embedlit（L、**done** 2026-12-01）、passes #8 printf go1.27（M、Phase 8 の「PR 15」）、substrate #12 export data `'i'`（L、Go 1.28 待ち） | — | Phase 8 の台帳どおり |
 
 重複：passes #3 / #4 / #5 と modernize #6 は、どれも上流の同じ変更（`astutil.Directives` → `ast.ParseDirective`）から来ている。
 guff 側では inline と nilness は既に一致していて、残りは modernize #6（newexpr、既存の欠陥と一緒に直す）と passes #4（タブ）の 2 か所。

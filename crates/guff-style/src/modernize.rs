@@ -45,8 +45,10 @@
 //! - `atomictypes` — `var x int32` + `atomic.AddInt32(&x, …)` → `atomic.Int32`
 //!   (Go 1.19+; And/Or need Go 1.23+; Pointer variants / IgnoredFiles gating
 //!   DEFERRED)
+//! - `embedlit` — `T{U: U{f: v}}` → `T{f: v}` and `t := T{…}; t.x = v` →
+//!   `t := T{…, x: v}` (Go 1.27+; x/tools v0.52, both patterns)
 //!
-//! DEFERRED (recognized in `disable` / documented): embedlit,
+//! DEFERRED (recognized in `disable` / documented):
 //! appendclipped (unsafe-by-default upstream),
 //! atomictypes Pointer variants / IgnoredFiles,
 //! stditerators Seq2 dual-component patterns, unsafefuncs Slice/String helpers, importcomment Module==nil
@@ -68,7 +70,8 @@ use std::fs;
 use std::sync::OnceLock;
 
 use guff::ast::{
-    AssignStmt, BinaryExpr, BlockStmt, BranchStmt, CallExpr, CommentGroup, Decl, Expr, Field, File,
+    AssignStmt, BinaryExpr, BlockStmt, BranchStmt, CallExpr, CommentGroup, CompositeLit, Decl, Expr,
+    Field, File, KeyValueExpr,
     ForStmt, FuncDecl, FuncLit, GenDecl, GoStmt, Ident, IfStmt, IncDecStmt, InterfaceType,
     RangeStmt, SliceExpr, Spec, Stmt, StructType, UnaryExpr, ValueSpec,
 };
@@ -168,6 +171,13 @@ fn ident_name(expr: &Expr) -> Option<&str> {
 /// `if globIdx < 0 { globIdx = 0 }` is a `max`, and the whole diagnostic went
 /// missing because the preceding call could not be rendered.
 fn node_text(pass: &Pass<'_>, pos: guff::Pos, end: guff::Pos) -> Option<String> {
+    String::from_utf8(node_bytes(pass, pos, end)?).ok()
+}
+
+/// The raw source bytes between two positions — [`node_text`] without the
+/// UTF-8 check, for callers that only scan the bytes (upstream's
+/// `pass.ReadFile` slices, which a Latin-1 comment does not stop).
+fn node_bytes(pass: &Pass<'_>, pos: guff::Pos, end: guff::Pos) -> Option<Vec<u8>> {
     let fset = pass.fset();
     let file = fset.file(pos)?;
     let (lo, hi) = (file.offset(pos), file.offset(end));
@@ -198,7 +208,7 @@ fn node_text(pass: &Pass<'_>, pos: guff::Pos, end: guff::Pos) -> Option<String> 
     if hi > src.len() {
         return None;
     }
-    String::from_utf8(src[lo..hi].to_vec()).ok()
+    Some(src[lo..hi].to_vec())
 }
 
 /// [`expr_text`], falling back to the node's own source text.
@@ -9002,6 +9012,478 @@ fn check_atomictypes(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// embedlit — x/tools v0.52 `modernize/embedlit.go`
+//
+// Go 1.27 lets a struct literal name a promoted field directly. Two patterns:
+// A (`embedlitUnnest`) drops a redundant embedded-field literal,
+// `T{U: U{f: v}}` → `T{f: v}`; B (`embedlitCombine`) moves the field
+// assignments that immediately follow a literal into it,
+// `t := T{…}; t.x = v` → `t := T{…, x: v}`. Upstream runs B on a literal only
+// when A reported nothing for it ("only apply edits from one pattern at a
+// time").
+
+/// Go's `LookupFieldOrMethod` triple: `(obj, index, indirect)`. An ambiguous
+/// selector is `(nil, index, false)` — the index of the collision — which
+/// matters to `embedlitCombine`, whose literal keys only need a non-empty path.
+type GoLookup = (Option<ObjectId>, Vec<i32>, bool);
+
+struct Embedlit<'p, 'a> {
+    pass: &'p Pass<'a>,
+    file: &'p File,
+    types: &'p guff_types::arena::TypeArena,
+    objects: &'p guff_types::arena::ObjectArena,
+    packages: &'p guff_types::arena::PackageArena,
+    type_pkg: guff_types::arena::PackageId,
+    /// `lookup_field_or_method` needs a mutable type arena; cloned on first use.
+    scratch: Option<guff_types::arena::TypeArena>,
+    /// The file's comments (the production load parses without them).
+    comments: Option<Vec<CommentGroup>>,
+}
+
+impl<'p, 'a> Embedlit<'p, 'a> {
+    fn lookup(&mut self, t: TypeId, pkg: Option<guff_types::arena::PackageId>, name: &str) -> GoLookup {
+        let (base, objects, packages) = (self.types, self.objects, self.packages);
+        let types = self.scratch.get_or_insert_with(|| base.clone());
+        match guff_types::lookup::lookup_field_or_method(
+            types,
+            objects,
+            packages,
+            t,
+            true,
+            pkg,
+            name,
+        ) {
+            guff_types::lookup::LookupResult::Found { obj, index, indirect } => (Some(obj), index, indirect),
+            guff_types::lookup::LookupResult::Ambiguous { index } => (None, index, false),
+            guff_types::lookup::LookupResult::PtrRecvRequired => (None, Vec::new(), true),
+            guff_types::lookup::LookupResult::NotFound => (None, Vec::new(), false),
+        }
+    }
+
+    fn lit_type(&self, lit: &CompositeLit) -> Option<TypeId> {
+        self.pass.types_info()?.types.get(&lit.id).map(|tav| tav.typ)
+    }
+
+    /// `Some(embedded)` when `obj` is a struct field.
+    fn field_var(&self, obj: ObjectId) -> Option<bool> {
+        match self.objects.get(obj) {
+            ObjectData::Var(v) if v.is_field() => Some(v.embedded()),
+            _ => None,
+        }
+    }
+
+    /// Upstream `keyedField`: the field object a literal key names.
+    fn keyed_field(&self, kv: &KeyValueExpr) -> Option<ObjectId> {
+        let Expr::Ident(k) = &*kv.key else {
+            return None;
+        };
+        let obj = code::object_of(self.pass, k)?;
+        self.field_var(obj).map(|_| obj)
+    }
+
+    /// Upstream `astutil.Comments(file, start, end)` is non-empty: some comment
+    /// with `End() >= start` and `Pos() <= end` — both ends inclusive, so a
+    /// comment touching the range counts.
+    fn has_comments(&mut self, start: Pos, end: Pos) -> bool {
+        let (pass, file) = (self.pass, self.file);
+        let groups = self
+            .comments
+            .get_or_insert_with(|| guff_analysis::comments::file_comments(pass, file));
+        groups
+            .iter()
+            .flat_map(|g| g.list.iter())
+            .any(|c| c.end() >= start && c.pos() <= end)
+    }
+
+    /// Upstream `isEmbeddedFieldLit`.
+    fn embedded_field_lit<'n>(&mut self, top: TypeId, kv: &'n KeyValueExpr) -> Option<&'n CompositeLit> {
+        let obj = self.keyed_field(kv)?;
+        if !self.field_var(obj)? {
+            return None;
+        }
+        let Expr::CompositeLit(lit) = &*kv.value else {
+            return None;
+        };
+        if lit.elts.is_empty() {
+            return None;
+        }
+        for elt in &lit.elts {
+            let Expr::KeyValueExpr(kv) = elt else {
+                return None;
+            };
+            let obj = self.keyed_field(kv)?;
+            let Expr::Ident(k) = &*kv.key else {
+                return None;
+            };
+            let pkg = obj.pkg(self.objects);
+            let (parent, _, _) = self.lookup(top, pkg, &k.name);
+            if parent != Some(obj) {
+                return None;
+            }
+        }
+        Some(lit)
+    }
+
+    /// Pattern A for one outermost literal; returns whether it reported.
+    fn unnest(&mut self, lit: &CompositeLit, out: &mut Vec<Diagnostic>) -> bool {
+        let Some(top) = self.lit_type(lit) else {
+            return false;
+        };
+        let before = out.len();
+        self.unnest_lit(top, lit, out);
+        out.len() > before
+    }
+
+    fn unnest_lit(&mut self, top: TypeId, lit: &CompositeLit, out: &mut Vec<Diagnostic>) {
+        for (i, elt) in lit.elts.iter().enumerate() {
+            let Expr::KeyValueExpr(kv) = elt else {
+                continue;
+            };
+            let Some(inner) = self.embedded_field_lit(top, kv) else {
+                continue;
+            };
+            let closing = inner.elts[inner.elts.len() - 1].end();
+            let kv_pos = kv.key.pos();
+            let Some(tf) = self.pass.fset().file(kv_pos) else {
+                continue;
+            };
+            let file_end = Pos(tf.base() + tf.size());
+            // golang/go#81590 (v0.52).
+            if !inner.lbrace.is_valid()
+                || !inner.rbrace.is_valid()
+                || kv_pos > inner.lbrace
+                || closing > inner.rbrace
+                || inner.rbrace >= file_end
+            {
+                continue;
+            }
+            let after_lbrace = Pos(inner.lbrace.0 + 1);
+            let after_rbrace = Pos(inner.rbrace.0 + 1);
+            if self.has_comments(kv_pos, after_lbrace) || self.has_comments(closing, after_rbrace) {
+                continue;
+            }
+            let (mut start, mut end) = (kv_pos, after_lbrace);
+            // Delete the whole line when the key and its brace sit alone on it.
+            let line_of = |p: Pos| tf.line_for(p, false);
+            let cur = line_of(kv_pos);
+            let prev = if i == 0 {
+                line_of(lit.lbrace)
+            } else {
+                line_of(lit.elts[i - 1].end())
+            };
+            if prev < cur && cur < tf.line_count() as i64 && line_of(inner.elts[0].pos()) > cur {
+                let line_start = tf.line_start(cur as usize);
+                let next_line_start = tf.line_start(cur as usize + 1);
+                if !self.has_comments(line_start, next_line_start) {
+                    start = line_start;
+                    end = next_line_start;
+                }
+            }
+            if !(start < end && end <= closing) {
+                continue;
+            }
+            let Expr::Ident(key) = &*kv.key else {
+                continue;
+            };
+            out.push(Diagnostic {
+                pos: kv_pos.0 as u32,
+                end: after_lbrace.0 as u32,
+                category: "embedlit".into(),
+                message: "embedded field type can be removed from struct literal".into(),
+                suggested_fixes: vec![SuggestedFix {
+                    message: format!("Remove embedded field type {}", key.name),
+                    text_edits: vec![
+                        TextEdit {
+                            pos: start.0 as u32,
+                            end: end.0 as u32,
+                            new_text: String::new(),
+                        },
+                        TextEdit {
+                            pos: closing.0 as u32,
+                            end: after_rbrace.0 as u32,
+                            new_text: String::new(),
+                        },
+                    ],
+                }],
+                ..Diagnostic::default()
+            });
+            self.unnest_lit(top, inner, out);
+        }
+    }
+
+    /// The statements of one list (block, case or comm clause body).
+    fn combine_list(&mut self, list: &[Stmt], out: &mut Vec<Diagnostic>) {
+        for (i, stmt) in list.iter().enumerate() {
+            self.combine_at(stmt, &list[i + 1..], out);
+        }
+    }
+
+    /// Pattern B for the literal `stmt` initializes, if any; `rest` are the
+    /// statements upstream's `Cursor.NextSibling` would walk to.
+    fn combine_at(&mut self, stmt: &Stmt, rest: &[Stmt], out: &mut Vec<Diagnostic>) {
+        let (lhs, rhs): (&Ident, &[Expr]) = match stmt {
+            Stmt::AssignStmt(a) => {
+                if a.lhs.len() != 1 {
+                    return;
+                }
+                let Expr::Ident(id) = &a.lhs[0] else {
+                    return;
+                };
+                (id, &a.rhs)
+            }
+            Stmt::DeclStmt(d) => {
+                let Decl::GenDecl(g) = &d.decl else {
+                    return;
+                };
+                if g.specs.len() != 1 {
+                    return;
+                }
+                let Spec::ValueSpec(vs) = &g.specs[0] else {
+                    return;
+                };
+                if vs.names.len() != 1 {
+                    return;
+                }
+                (&vs.names[0], &vs.values)
+            }
+            _ => return,
+        };
+        for v in rhs {
+            if let Expr::CompositeLit(lit) = v {
+                if !self.unnest(lit, &mut Vec::new()) {
+                    self.combine(lit, lhs, rest, out);
+                }
+            }
+        }
+    }
+
+    /// Upstream `embedlitCombine` once the initializing statement is known.
+    fn combine(&mut self, lit: &CompositeLit, lhs: &Ident, rest: &[Stmt], out: &mut Vec<Diagnostic>) {
+        if !lit.elts.iter().all(|e| matches!(e, Expr::KeyValueExpr(_))) {
+            return;
+        }
+        let Some(t_obj) = code::object_of(self.pass, lhs) else {
+            return;
+        };
+        let Some(top) = self.lit_type(lit) else {
+            return;
+        };
+        let pkg = Some(self.type_pkg);
+        let mut field_paths: Vec<Vec<i32>> = Vec::new();
+        for elt in &lit.elts {
+            let Expr::KeyValueExpr(kv) = elt else {
+                return;
+            };
+            let Expr::Ident(k) = &*kv.key else {
+                return;
+            };
+            let (_, idx, _) = self.lookup(top, pkg, &k.name);
+            if idx.is_empty() {
+                return;
+            }
+            field_paths.push(idx);
+        }
+        let conflicts = |p1: &[i32], p2: &[i32]| {
+            (p1.len() >= p2.len() && p1[..p2.len()] == *p2) || (p2.len() >= p1.len() && p2[..p1.len()] == *p1)
+        };
+        let mut taken = 0usize;
+        let mut has_embedded = false;
+        for stmt in rest {
+            let Stmt::AssignStmt(a) = stmt else {
+                break;
+            };
+            if a.lhs.len() != 1 || !matches!(a.tok, Some(Token::ASSIGN) | Some(Token::DEFINE)) {
+                break;
+            }
+            let Expr::SelectorExpr(sel) = &a.lhs[0] else {
+                break;
+            };
+            let Expr::Ident(x) = &*sel.x else {
+                break;
+            };
+            if code::object_of(self.pass, x) != Some(t_obj) {
+                break;
+            }
+            let (fobj, idx, indirect) = self.lookup(top, pkg, &sel.sel.name);
+            let Some(embedded) = fobj.and_then(|o| match self.objects.get(o) {
+                ObjectData::Var(v) => Some(v.embedded()),
+                _ => None,
+            }) else {
+                break;
+            };
+            if idx.is_empty() || indirect {
+                break;
+            }
+            if field_paths.iter().any(|p| conflicts(p, &idx)) {
+                break;
+            }
+            if embedded || idx.len() > 1 {
+                has_embedded = true;
+            }
+            let Some(rhs) = a.rhs.first() else {
+                break;
+            };
+            let mut reads_t = false;
+            walk::inspect(expr_ref(rhs), |n| {
+                if let Some(NodeRef::Ident(id)) = n {
+                    if code::object_of(self.pass, id) == Some(t_obj) {
+                        reads_t = true;
+                    }
+                }
+                !reads_t
+            });
+            if reads_t {
+                break;
+            }
+            field_paths.push(idx);
+            taken += 1;
+        }
+        if taken == 0 || !has_embedded {
+            return;
+        }
+        let assigns = &rest[..taken];
+
+        // A trailing comma after the last element, outside comments.
+        let mut has_trailing_comma = false;
+        if let Some(last) = lit.elts.last() {
+            let (from, to) = (last.end(), lit.rbrace);
+            let Some(mut span) = node_bytes(self.pass, from, to) else {
+                return;
+            };
+            let (pass, file) = (self.pass, self.file);
+            let groups = self
+                .comments
+                .get_or_insert_with(|| guff_analysis::comments::file_comments(pass, file));
+            for c in groups.iter().flat_map(|g| g.list.iter()) {
+                if c.end() < from || c.pos() > to {
+                    continue;
+                }
+                let start = (c.pos().0 - from.0).max(0) as usize;
+                let end = ((c.end().0 - from.0).max(0) as usize).min(span.len());
+                if start < end {
+                    span[start..end].fill(0);
+                }
+            }
+            has_trailing_comma = span.contains(&b',');
+        }
+
+        let rbrace = lit.rbrace.0 as u32;
+        let mut edits = vec![TextEdit {
+            pos: rbrace,
+            end: rbrace + 1,
+            new_text: if !lit.elts.is_empty() && !has_trailing_comma {
+                ",".into()
+            } else {
+                String::new()
+            },
+        }];
+        for (k, stmt) in assigns.iter().enumerate() {
+            let Stmt::AssignStmt(a) = stmt else {
+                return;
+            };
+            let Expr::SelectorExpr(sel) = &a.lhs[0] else {
+                return;
+            };
+            edits.push(TextEdit {
+                pos: stmt.pos().0 as u32,
+                end: sel.sel.pos().0 as u32,
+                new_text: String::new(),
+            });
+            edits.push(TextEdit {
+                pos: a.lhs[0].end().0 as u32,
+                end: (a.tok_pos.0 + 1) as u32,
+                new_text: ":".into(),
+            });
+            if k > 0 {
+                let prev_end = assigns[k - 1].end().0 as u32;
+                edits.push(TextEdit {
+                    pos: prev_end,
+                    end: prev_end,
+                    new_text: ",".into(),
+                });
+            }
+            if k == taken - 1 {
+                let end = stmt.end().0 as u32;
+                edits.push(TextEdit {
+                    pos: end,
+                    end,
+                    new_text: "}".into(),
+                });
+            }
+        }
+        let lit_pos = lit.ty.as_ref().map_or(lit.lbrace, |t| t.pos());
+        out.push(Diagnostic {
+            pos: lit_pos.0 as u32,
+            end: rbrace + 1,
+            category: "embedlit".into(),
+            message: "embedded field assignment can be moved to struct literal".into(),
+            suggested_fixes: vec![SuggestedFix {
+                message: "Move embedded field assignment to struct literal".into(),
+                text_edits: edits,
+            }],
+            ..Diagnostic::default()
+        });
+    }
+}
+
+/// `embedlit` over one file. Both patterns gate on
+/// `FileUsesGoVersion(go1.27)` of the enclosing file, so the gate is hoisted.
+fn check_embedlit(pass: &Pass<'_>, file: &File, pending: &mut Vec<Diagnostic>) {
+    if !go_at_least(pass, file.package.0 as u32, "go1.27") {
+        return;
+    }
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return;
+    };
+    if pass.types_info().is_none() {
+        return;
+    }
+    let mut cx = Embedlit {
+        pass,
+        file,
+        types: &artifacts.types,
+        objects: &artifacts.objects,
+        packages: &artifacts.packages,
+        type_pkg: artifacts.type_pkg,
+        scratch: None,
+        comments: None,
+    };
+    // Upstream visits every literal whose parent edge is not
+    // `KeyValueExpr_Value`. Preorder reaches the key-value pair first.
+    let mut kv_values: HashSet<*const CompositeLit> = HashSet::new();
+    walk::inspect(NodeRef::File(file), |n| {
+        let Some(n) = n else {
+            return true;
+        };
+        match n {
+            NodeRef::KeyValueExpr(kv) => {
+                if let Expr::CompositeLit(lit) = &*kv.value {
+                    kv_values.insert(lit as *const CompositeLit);
+                }
+            }
+            NodeRef::CompositeLit(lit) => {
+                if !kv_values.contains(&(lit as *const CompositeLit)) {
+                    cx.unnest(lit, pending);
+                }
+            }
+            NodeRef::BlockStmt(b) => cx.combine_list(&b.list, pending),
+            NodeRef::CaseClause(c) => cx.combine_list(&c.body, pending),
+            NodeRef::CommClause(c) => cx.combine_list(&c.body, pending),
+            // `for t := T{}; ; t.x = v {}`: with no condition the post
+            // statement is the init's next sibling.
+            NodeRef::ForStmt(f) => {
+                if let (Some(init), None) = (&f.init, &f.cond) {
+                    let post: &[Stmt] = f.post.as_deref().map_or(&[], std::slice::from_ref);
+                    cx.combine_at(init, post, pending);
+                }
+            }
+            _ => {}
+        }
+        true
+    });
+}
+
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let _ = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
@@ -9062,6 +9544,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             let _before = pending.len();
             check_stringsbuilder(pass, file, &mut pending);
             stamp_category(&mut pending, _before, "stringsbuilder");
+        }
+        if enabled(&options, "embedlit") {
+            check_embedlit(pass, file, &mut pending);
         }
         // The `if`s that are another `if`'s `else` branch: minmax skips them
         // (`curIfStmt.ParentEdgeKind() == edge.IfStmt_Else`).

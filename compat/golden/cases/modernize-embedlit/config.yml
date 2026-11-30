@@ -1,0 +1,23 @@
+# Golden case: modernize `embedlit` (x/tools v0.52.0, golangci-lint 2.15.0;
+# PHASE9-LEDGER xtools-modernize #7). Both patterns — dropping a redundant
+# embedded-field literal and moving the field assignments that follow a
+# literal into it — gate on the file's Go version being 1.27, so the module
+# is go 1.27 and extra/embedlit_go126.go lowers itself with //go:build go1.26.
+# The fix tier replays this case with --fix. Some of upstream's rewrites are
+# not valid Go (a `var ( t = T{} )` spec, a `for` init/post): guff writes the
+# same bytes.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

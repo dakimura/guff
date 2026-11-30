@@ -38958,3 +38958,32 @@ guff-plugin-example を建て、`version --short` が `0.9.0-custom-gcl-5X4l…`
 **上流との意図的な差**: Rust の build 出力 `target/` を飛ばす。上流 `dirFiles` の入れ子 module 判定は最上位の
 `go.mod` を見ている（Go の plugin では最上位のファイルしか hash されない）が、guff は `dirhash.DirFiles` 本来の
 「`go.mod` を持つ子ディレクトリを飛ばす」にした。
+
+### 2026-12-01 — modernize：`embedlit` を移植（x/tools v0.52、Phase 9 台帳 xtools-modernize #7）
+
+Go 1.27 では struct literal に昇格フィールドを直接書ける。上流 `embedlit` はこれを使う 2 形を出す。
+A（`embedlitUnnest`）は `T{U: U{f: v}}` を `T{f: v}` にする。B（`embedlitCombine`）は、literal の直後に続く
+`t.x = v` を literal に入れる。guff には check 自体が無く、go 1.27 のファイルで 2.15.0 の modernize を全部取りこぼしていた。
+`check_embedlit` は上流の分岐をそのまま写した。
+
+- 訪問するのは「親の辺が `KeyValueExpr_Value` でない」literal だけ。map の値の literal（`map[K]A{"k": {B: B{…}}}`）は
+  A の対象にならない。
+- B は A が何も出さなかった literal だけに出す。
+- B の「次の兄弟」は `Cursor.NextSibling` に従う。block・case・comm 節の文の並びのほかに、
+  条件の無い `for` の init → post もこれに当たる（上流はここで壊れたコードを書く。guff も同じバイト列を書く）。
+- コメント判定は `astutil.Comments` と同じく両端を含む。
+- `LookupFieldOrMethod` の曖昧な結果は `(nil, index)` として扱う。
+
+**測定**: 上流 testdata（embedlit_go127.go）に加え、上流が踏まない分岐を 1 形ずつ足した fixture（embedlit_extra.go）と、
+go1.26 に下げたファイルを用意した。対象の分岐は次のとおり。
+
+- 親の形：slice の省略要素、`[]*A` の省略要素、`&A{}`、map の値、括弧
+- 内側のキー自体が昇格フィールドのもの、generic な embed、pointer embed
+- コメントが範囲に接するもの
+- 行全体を削除する形と、同じ行に前の要素がある形
+- case・comm 節、`var ( t = … )`、ラベル付きの文、if の init
+- `+=` で止まる、別の `t`、ポインタ越しで止まる、`for` の init/post
+
+go1.27.1 と golangci-lint 2.15.0 で比べた結果は、golden 59/59 が桁まで一致し、`--fix` の書き換えも一致した（壊れたコードを書く 3 形も含む）。
+golden case `modernize-embedlit` の go.mod は go 1.27。
+
