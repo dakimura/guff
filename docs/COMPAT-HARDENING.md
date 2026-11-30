@@ -38940,3 +38940,21 @@ go1.27 の `recordInstance` は、method value / method expression として選�
 **測定**: go1.27.1 の go/types（Instances と Signature の receiver・引数数・型引数数を出す小さな main）で Instances 41 行（pointer receiver、可変長の method expression、埋め込んだ instance から昇格したメソッド、1 呼び出しに 2 つの instance を含む）、generic な引数の Types 9 行、method expression の型エラー文言 5 行を測り、`tests/instances_recv.rs` に固定した。
 
 **残り**: receiver の型引数の数が base と食い違う不正な宣言では、上流は型エラーを出したうえで instance を作り Instances に記録するが、guff は instance を作らない（既存）。
+
+### 2026-12-01 — guff-lint：`guff custom` の版文字列に plugin の hash を入れる（golangci-lint 2.15 `createVersion`、Phase 9 台帳 core #1）
+
+2.15 は custom バイナリの版を `sanitizeVersion(orig)-custom-gcl-sanitizeVersion(base64url(sha256(…)))` にし、
+`path` の plugin はディレクトリの dirhash h1、`module`+`version` の plugin は `module@version` を config 順に
+hash に入れる（2.14 は後者を飛ばしていた）。guff は両方とも持っておらず、生成した custom バイナリの版も
+issues cache の salt も素の `CARGO_PKG_VERSION` だったので、plugin のソースや版を変えて建て直しても古い
+キャッシュが返り得た。生成する `main` が `cli::main()` の前に `guff_lint::set_custom_gcl_hash` を呼び、
+`guff_version()` がそれ以降 `<ver>-custom-gcl-<hash>` を返す（上流の `-X main.version` に相当）。
+
+**測定**: 上流の `dirhash.HashDir` と `createVersion` の hash 部（go1.27.1 で実行）と、同じディレクトリ・同じ plugin 列で
+値が一致（custom.rs の単体テスト。`sanitizeVersion` は builder_test.go の表をそのまま）。実際に `guff custom` で
+guff-plugin-example を建て、`version --short` が `0.9.0-custom-gcl-5X4l…` になり、通常の guff は `0.9.0` のままであることを確認した。
+あわせて、空白だけの `path` は上流の `Validate`（`TrimSpace`）と同じく「無い」と扱う（生成する依存と hash の両方）。
+
+**上流との意図的な差**: Rust の build 出力 `target/` を飛ばす。上流 `dirFiles` の入れ子 module 判定は最上位の
+`go.mod` を見ている（Go の plugin では最上位のファイルしか hash されない）が、guff は `dirhash.DirFiles` 本来の
+「`go.mod` を持つ子ディレクトリを飛ばす」にした。
