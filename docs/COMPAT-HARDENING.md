@@ -38830,3 +38830,14 @@ guff の `has_var_size` は 1.26 の形（`seen` で黙って打ち切る、cycl
 **測定**: go1.27.1 の go/types（全 Error を出す小さな main、source importer、module `example.com` の `q`／`p`）と完全一致（`crates/guff-types/tests/instantiate_cause_qualifier.rs`、14 行）：pointer receiver・wrong type（have/want）・missing method・別パッケージの constraint・generic instance（`q.Item[int]`／`*q.Item[int]`）・comparable・型宣言の instantiation（`S[q.T]`）・`~int | ~float64` の 3 形・termlist に別パッケージの型・mentions・possibly missing ~・ローカル型の V。未変更の main ではこのテストが落ちる（qualifier と detail の両方）。`check_files.rs` の reverse inference case 12 が記録していた「parenthetical cause が無い」既存差も上流どおりになった。
 
 **残り**: 推論された型引数の constraint 違反（上流は `infer` が `in call to f, X (type q.T) does not satisfy I (…)`、guff の推論経路は verify しないので何も出さない。`call.rs` のコメント）。constraint interface を型引数に使う `h[q.Num]`（上流 `cannot use type q.Num outside a type constraint: interface contains type constraints`、guff 無言）。`check_expr_const.rs` の untyped 変換の文言。
+
+### 2026-11-30 — guff-types：推論された型引数の constraint 検査（`instantiateSignature` の verify）
+
+#76 の「残り」の筆頭。guff の推論経路（`call.rs` の `infer_call`）は推論が成功すれば制約も成り立つとみなして verify を走らせていなかった。実際には step 1 は引数の型を unify するだけなので、`fn(S(""))`（`fn[X ~int | ~float64]`）は `X = S` で通り、型集合・`comparable`・メソッド集合の違反は何も出なかった（パッケージが上流では ill-typed なのに guff では well-typed）。
+- 上流の `instantiateSignature` と同じく、callee の元の tparams で `verify_targs` を呼ぶ。位置は書かれた型引数があればそれ（`f3[S](…)`）、無ければ呼び出し（`call.Pos()`）。mono の instance 記録は verify 成功時だけ、xlist 付きで。
+- generic 関数の**引数**（`ap(fn, S(""))`）も上流は `instantiateSignature(call.Pos(), arg, asig, targs[j:k], nil)` で verify するので、同じく呼び出し位置で出す。
+- `infer.rs` の step 2（メソッド集合）は触らない。上流はそこで `in call to fm, X (type q.U) does not satisfy q.I (missing method M)` を出すが、guff は今回の verify で `q.U does not satisfy q.I (missing method M)`（同位置・同 cause、prefix 無し）を出す。DEFERRED としてテストで差を固定。
+
+**測定**: go1.27.1 の go/types（全 Error を出す小さな main、source importer、module `example.com` の `q`／`p`）と `crates/guff-types/tests/infer_verify.rs` の 15 行中 13 行が完全一致（型集合・untyped 定数の既定型・comparable 2 形・複数 tparam の 2 個目・部分明示（書いた側／推論側）・generic 引数・`~[]E` の要素・variadic・逆推論・明示 instantiation）、残り 2 行は上記の method 段の prefix 差。上流 testdata（check/examples/fixedbugs/spec、365 ファイル、1 ファイル 1 プロセス）で main と比べ、新たに出る 7 行はすべて上流も出すエラー（issue45920 ×2・49179・51376 ×2 は文言も一致、51139 は termlist の `p.L` が probe の package path 空による測定差、61685 は method 段の prefix 差）、失った行 0。
+
+**残り**: `infer` の step 2 の `in call to f, X (type T) does not satisfy C cause`（`InferResult::Failed` に cause を持たせる。step 2 の core term unify 失敗も同じ文言）。`h[q.Num]` の `cannot use type q.Num outside a type constraint`。`check_expr_const.rs` の untyped 変換の文言。

@@ -655,6 +655,12 @@ pub fn infer(
                     // any shape guff's unifier cannot match — an embedded or
                     // pointer-receiver method it looks up differently — into a
                     // lost package rather than a lost binding.
+                    //
+                    // DEFERRED: the violation is still reported (by `verify`
+                    // in `infer_call`), but as `q.U does not satisfy q.I
+                    // (missing method M)` rather than upstream's `in call to
+                    // fm, X (type q.U) does not satisfy q.I (missing method
+                    // M)` (`tests/infer_verify.rs`).
                     let _ = unify(
                         &mut u,
                         type_arena,

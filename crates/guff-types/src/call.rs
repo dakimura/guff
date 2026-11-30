@@ -967,6 +967,17 @@ impl Checker {
                         at,
                         atargs,
                     );
+                    // `arguments` instantiates each generic argument through
+                    // `instantiateSignature` with no written list, so its
+                    // constraints are verified too and a violation is
+                    // reported at the call (`ap(fn, S(""))`).
+                    if let Some(atparams) = crate::signature::signature_type_params(&self.types, at)
+                        .map(|l| l.list().to_vec())
+                    {
+                        if let Some((_, cause)) = self.verify_targs(&atparams, &targs[j..k]) {
+                            self.error(call.pos().0 as u32, Code::InvalidTypeArg, cause);
+                        }
+                    }
                     args[i].typ = Some(inst_arg);
                     j = k;
                 }
@@ -986,21 +997,42 @@ impl Checker {
                     sig,
                     targs.clone(),
                 );
-                // Record in the monomorphization flow graph. Go gates this on
-                // the deferred `verify` success; the inference path here does
-                // not run an explicit verify, so we record unconditionally
-                // (a successful inference implies the constraints hold).
-                self.mono.record_instance(
-                    &self.types,
-                    &self.objects,
-                    &self.scopes,
-                    &self.packages,
-                    self.pkg,
-                    call.pos().0 as u32,
-                    tparam_ids,
-                    &targs,
-                    &[],
-                );
+                // `instantiateSignature`'s deferred `verify`. A successful
+                // inference does **not** imply the constraints hold: step 1
+                // only unifies parameter types, so `fn(S(""))` for
+                // `fn[X ~int | ~float64]` infers `X = S` and leaves the type
+                // set, `comparable` and the like to this check. A violation is
+                // reported at the written type argument when there is one
+                // (`f3[S](…)`), otherwise at the call; the monomorphization
+                // graph records the instance only when it verifies.
+                let xlist: &[Expr] = if partial_targs.is_empty() {
+                    &[]
+                } else {
+                    match call.fun.as_ref() {
+                        Expr::IndexExpr(ie) => std::slice::from_ref(&*ie.index),
+                        Expr::IndexListExpr(ie) => &ie.indices,
+                        _ => &[],
+                    }
+                };
+                if let Some((i, cause)) = self.verify_targs(tparam_ids, &targs) {
+                    let at = xlist
+                        .get(i)
+                        .map(|e| e.pos().0 as u32)
+                        .unwrap_or(call.pos().0 as u32);
+                    self.error(at, Code::InvalidTypeArg, cause);
+                } else {
+                    self.mono.record_instance(
+                        &self.types,
+                        &self.objects,
+                        &self.scopes,
+                        &self.packages,
+                        self.pkg,
+                        call.pos().0 as u32,
+                        tparam_ids,
+                        &targs,
+                        xlist,
+                    );
+                }
                 // recordInstance: map the inferred callee identifier (`F` in
                 // `F(args)`) to its inferred type arguments and instantiated
                 // signature.
