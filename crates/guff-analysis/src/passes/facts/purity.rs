@@ -42,6 +42,7 @@ use crate::analyzer::{AnalysisResult, Analyzer, RunError, RunFn};
 use crate::callcheck::static_callee;
 use crate::code::type_func_name;
 use crate::facts::{Fact, FactTypeId};
+use crate::irutil;
 use crate::pass::Pass;
 use crate::passes::buildir;
 
@@ -222,7 +223,14 @@ fn full_name(prog: &Program, obj: ObjectId) -> String {
 /// to allow them here; guff models them as `Value::Const` operands, which never
 /// appear in an instruction list. A function with no source (`fn.Source() ==
 /// nil`) is never a stub: what it does cannot be seen.
-fn is_stub(func: &Function) -> bool {
+///
+/// honnef's `BlankStore` (`_ = x`) is one of the instructions that is not
+/// allowed, and guff-ssa has none, so `blank_stores` (from
+/// [`irutil::blank_store_funcs`]) stands in for it: `func f(x int) int { _ =
+/// x; return 0 }` is not a stub upstream, and so may be pure. The set walks
+/// the whole package's syntax, so it is asked for only once the instructions
+/// alone say "stub".
+fn is_stub(func: &Function, blank_stores: impl FnOnce() -> bool) -> bool {
     if func.syntax_pos.is_none() {
         return false;
     }
@@ -239,7 +247,7 @@ fn is_stub(func: &Function) -> bool {
             }
         }
     }
-    true
+    !blank_stores()
 }
 
 /// Port of the local `isBasic` in `purity`: basic types, and structs all of
@@ -265,6 +273,8 @@ struct Purity<'a, 'p> {
     /// Memoized `check` answers, so a helper called from twenty places is not
     /// re-walked twenty times.
     answers: HashMap<FuncId, bool>,
+    /// [`irutil::blank_store_funcs`], read on the first `is_stub` question.
+    blank_stores: Option<HashSet<u32>>,
 }
 
 impl Purity<'_, '_> {
@@ -303,8 +313,17 @@ impl Purity<'_, '_> {
     }
 
     fn compute(&mut self, fid: FuncId, obj: ObjectId) -> bool {
-        let func = self.prog.functions.get(fid);
-        if is_stub(func) {
+        let prog = self.prog;
+        let func = prog.functions.get(fid);
+        let pass = self.pass;
+        let cache = &mut self.blank_stores;
+        let has_blank_store = || {
+            let pos = func.syntax_pos.map_or(0, |p| p.0 as u32);
+            cache
+                .get_or_insert_with(|| irutil::blank_store_funcs(pass))
+                .contains(&pos)
+        };
+        if is_stub(func, has_blank_store) {
             return false;
         }
         if is_pure_stdlib(self.prog, obj) {
@@ -401,6 +420,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         seen: HashSet::new(),
         pure: HashSet::new(),
         answers: HashMap::new(),
+        blank_stores: None,
     };
     for &fid in ir.src_funcs_with_methods() {
         state.check(fid);

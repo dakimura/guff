@@ -16,12 +16,10 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use guff::ast::{BlockStmt, Expr, Ident};
-use guff::walk::{preorder_prune, NodeRef};
-
 use guff::token::Token;
 use guff_analysis::callcheck;
 use guff_analysis::code;
+use guff_analysis::irutil;
 use guff_analysis::passes::buildir;
 use guff_analysis::passes::facts::nilness::{self, Nilness, NilnessResult};
 use guff_analysis::is_nil_const;
@@ -171,7 +169,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 // function of another package has no source in upstream's
                 // IR, so it is never trivial — nor is one not found here.
                 if let Some(f) = func_value(ir, obj) {
-                    let blank = blank_stores.get_or_insert_with(|| blank_store_decls(pass));
+                    let blank = blank_stores.get_or_insert_with(|| irutil::blank_store_funcs(pass));
                     if is_trivial(&ir.prog, ir.pkg, blank, f, &mut Vec::new()) {
                         continue;
                     }
@@ -227,61 +225,6 @@ fn func_value(ir: &buildir::BuildIrResult, obj: guff_types::ObjectId) -> Option<
     })
 }
 
-/// `Type.Pos()` (the `func` keyword) of every function declaration and
-/// literal whose own body assigns to `_`.
-///
-/// honnef's IR keeps `_ = x` as a `BlankStore`, which `irutil.IsTrivial` does
-/// not allow — upstream's own testdata relies on it (`_ = x // not a trivial
-/// function`). go/ssa, and so guff-ssa, emit nothing for a store to the blank
-/// identifier, so the body is read instead. Nested literals are functions of
-/// their own and are judged separately. An `_ =` in unreachable code counts
-/// here although honnef drops the block — rare enough to leave.
-///
-/// `_, _ = f()` is also a `BlankStore` upstream, but both sides already see
-/// the `Extract` first, which is not trivial either.
-fn blank_store_decls(pass: &Pass<'_>) -> HashSet<u32> {
-    fn stores_to_blank(body: &BlockStmt) -> bool {
-        let is_blank = |e: &Expr| matches!(e, Expr::Ident(Ident { name, .. }) if name == "_");
-        let mut found = false;
-        preorder_prune(NodeRef::BlockStmt(body), |n| match n {
-            _ if found => false,
-            NodeRef::FuncLit(_) => false,
-            NodeRef::AssignStmt(a) => {
-                found |= !a.rhs.is_empty() && a.lhs.iter().any(is_blank);
-                true
-            }
-            // A local `const _ = …` stores nothing.
-            NodeRef::GenDecl(g) => g.tok == Some(Token::VAR),
-            // `var _, _ = f()` (n:1) stores only the named results; `var _ =
-            // x` (1:1) is a `BlankStore`.
-            NodeRef::ValueSpec(v) => {
-                found |= v.names.len() == v.values.len() && v.names.iter().any(|n| n.name == "_");
-                true
-            }
-            _ => true,
-        });
-        found
-    }
-    let mut out = HashSet::new();
-    for file in pass.files() {
-        preorder_prune(NodeRef::File(file), |n| {
-            let (ty, body) = match n {
-                NodeRef::FuncDecl(fd) => match &fd.body {
-                    Some(body) => (&fd.ty, body),
-                    None => return false,
-                },
-                NodeRef::FuncLit(fl) => (&fl.ty, &fl.body),
-                _ => return true,
-            };
-            if stores_to_blank(body) {
-                out.insert(ty.pos().0 as u32);
-            }
-            true
-        });
-    }
-    out
-}
-
 /// Port of `irutil.IsTrivial` (honnef v0.8.2): a stub (only panics, returns,
 /// jumps, interface boxing and allocations), possibly also loading globals and
 /// calling other trivial functions. Mutual recursion is not trivial, and a
@@ -291,7 +234,7 @@ fn blank_store_decls(pass: &Pass<'_>) -> HashSet<u32> {
 /// honnef's `Load` is go/ssa's `UnOp` `*`; constants are operands here, not
 /// instructions, so they need no case. honnef's IR has no `DebugRef` at these
 /// points, and its `BlankStore` has no guff-ssa counterpart — see
-/// [`blank_store_decls`].
+/// [`irutil::blank_store_funcs`].
 fn is_trivial(
     prog: &Program,
     pkg: guff_ssa::ids::PackageId,

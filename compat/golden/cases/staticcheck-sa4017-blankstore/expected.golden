@@ -1,0 +1,21 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-sa4017-blankstore
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-sa4017-blankstore/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+blankstore/blankstore.go:90:2:staticcheck::SA4017: base doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:97:2:staticcheck::SA4017: assign doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:98:2:staticcheck::SA4017: assignCall doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:100:2:staticcheck::SA4017: assignPair doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:101:2:staticcheck::SA4017: assignConv doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:102:2:staticcheck::SA4017: assignParam doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:103:2:staticcheck::SA4017: assignDefine doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:104:2:staticcheck::SA4017: varBlank doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:105:2:staticcheck::SA4017: varTyped doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:106:2:staticcheck::SA4017: varPair doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:109:2:staticcheck::SA4017: generic doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:110:2:staticcheck::SA4017: inIf doesn't have side effects and its return value is ignored
+blankstore/blankstore.go:115:2:staticcheck::SA4017: afterLabel doesn't have side effects and its return value is ignored
