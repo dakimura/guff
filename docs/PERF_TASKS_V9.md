@@ -85,6 +85,7 @@
 | scanner の literal を検証し直さない・keyword を引く表をやめる（V9-15。仕事量） | — | — | 0（`scanner.rs` と `token::lookup` だけ） | instructions cold −1.6% / warm −1.5%（全ペア同符号）、wall・RSS 中立 |
 | 熱い 4 箇所の `HashMap` を SipHash から FxHash に（V9-16。仕事量） | — | — | 0（型と構築子の差し替えだけ） | instructions cold −2.0% / warm −2.8%（全ペア同符号）、wall・RSS 中立 |
 | scanner の ASCII を byte 単位で読み飛ばす（V9-17。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −3.7% / warm −2.3%（全ペア同符号）、wall・RSS 中立 |
+| scanner の block コメントも byte 単位で読み飛ばす（V9-18。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −0.35%（全ペア同符号）/ seed warm 中立、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1171,7 +1172,36 @@ cold の方が大きく減るのは、cold が依存パッケージのソース�
 
 **残り**: 数値リテラルと block コメントは 1 文字ずつのままです。block コメントは `*/` の 2 文字状態があるので、
 `*` と改行を拒否する pred で同じことができます。ただし改行で止まるので、効果は行の長さに比例して小さくなります。
-測ってから判断してください。
+測ってから判断してください。→ block コメントは V9-18 で済み。
+
+### V9-18 — scanner：block コメントも byte 単位で読み飛ばす（**完了 / 2026-12-01。instructions cold −0.35%、seed warm 中立**）
+
+V9-17 の「残り」の 1 つ目です。`scan_comment` と `skip_comment`（`SKIP_FUNC_BODIES` の本体読み飛ばし経路）の
+`/* */` ループの先頭で `skip_ascii_run(is_plain_block_comment_byte)` を呼びます。pred は `*`・CR・LF・NUL・`>= 0x80` を
+拒否します。飛ばした byte はどれも `*`（終端の候補）・CR（`num_cr`）・LF（`nl_offset`）ではないので、ループ本体の
+どの分岐も発火しなかったはずです。連続の最後の byte が `ch` に残り、いつもどおり `next()` で次に進みます。
+
+**出力が変わらない理由**: V9-17 の比較テスト `ascii_runs_are_invisible` に 11 形を足しました（1 行・複数行、`**/`・`/***/`、
+`*` の連続、`/*` の入れ子、CRLF と単独 CR、NUL・壊れた UTF-8・BOM・非 ASCII、`//* */`、`/*line*/`、本体中の `}` を含む
+コメント、EOF で終わる `/* … *`・`/* … *x`・`/*`・`/**`）。`.go` 全部の比較もそのまま緑です。
+pred から `*` を外す改変・LF を外す改変では 2 本とも、CR を外す改変では合成ケースの 1 本が落ちることを確かめました
+（リポジトリの `.go` には CR を含む block コメントが無いため）。
+
+実測（V9-17 と同じ手順。prometheus `./...`、main と交互 5 ラウンド、順序はラウンドごとに入れ替え）。出力 174 行はバイト一致:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions | 115.56〜116.10G | **115.27〜115.46G** | **−0.35%**（−0.14〜−0.63%）、全 5 ペアで同符号 |
+| seed warm instructions | 83.37〜83.43G | 83.31〜83.46G | 中立（3 ペアで減、2 ペアで増） |
+| cold wall / max RSS | 2.14〜2.34s / 1284〜1305 MiB | 2.15〜2.34s / 1292〜1306 MiB | 中立 |
+
+効果が cold にしか出ないのは、Go のコードで block コメントが多いのは依存パッケージ（生成コード・ライセンス表記）で、
+prometheus 本体はほぼ `//` だからです。見込みどおり小さいですが、仕事量は確実に減り、挙動は変わりません。
+
+**V9-18 の後の profile**（seed warm、CPU 合計 9.37s）: `Scanner::scan` の self はまだ **4.85%** あります（inline された
+識別子・数値・文字列の処理込み）。`_platform_memmove` 7.0% と SipHash 0.9% は呼び出し元が散っていて（memmove の
+最大は `RawVec::finish_grow` の realloc 0.78%）、単独で取れる塊はありません。数値リテラルの早送りは
+数値が短いので見送りました（測っていません）。
 
 ---
 

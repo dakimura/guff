@@ -297,6 +297,7 @@ impl<'eh> Scanner<'eh> {
             // /* … */
             self.next();
             while self.ch >= 0 {
+                self.skip_ascii_run(is_plain_block_comment_byte);
                 let ch = self.ch;
                 self.next();
                 if ch == '*' as i32 && self.ch == '/' as i32 {
@@ -467,6 +468,9 @@ impl<'eh> Scanner<'eh> {
             // -- /*…*/-style comment --
             self.next();
             while self.ch >= 0 {
+                // The skipped bytes are none of `*`, CR or LF, so none of the
+                // checks below would have fired on them.
+                self.skip_ascii_run(is_plain_block_comment_byte);
                 let ch = self.ch;
                 if ch == '\r' as i32 {
                     num_cr += 1;
@@ -1268,6 +1272,14 @@ fn is_plain_string_byte(b: u8) -> bool {
 #[inline]
 fn is_plain_comment_byte(b: u8) -> bool {
     b < 0x80 && b != 0 && b != b'\n' && b != b'\r'
+}
+
+/// ASCII bytes inside a `/* */` comment that need no handling beyond `next`:
+/// not `*` (may close the comment), a newline (`scan_comment` records the
+/// first one), a CR (counted by `scan_comment`) or NUL.
+#[inline]
+fn is_plain_block_comment_byte(b: u8) -> bool {
+    b < 0x80 && b != 0 && b != b'\n' && b != b'\r' && b != b'*'
 }
 
 fn is_letter(ch: i32) -> bool {
@@ -4232,6 +4244,19 @@ mod tests {
             b"package p\nfunc f() { unclosed",
             b"package p\nfunc f() { s := \"x",
             b"package p\nfunc f() { // c",
+            // block comments: one line, multi-line, `**/`, `*` runs, nested
+            // `/*`, CRLF, lone CR, NUL, bad UTF-8, BOM, non-ASCII, unterminated
+            b"package p\n/* one line */ var a /* x */ int\n/*\n multi\n line\n*/\nvar b int\n",
+            b"package p\n/** doc **/ var a int /***/ /* a * b ** c *\\/ */ /* /* nested */ var b int\n",
+            b"package p\r\n/* crlf\r\n body\r\n*/ var a int /* lone\rcr */ var b int\n",
+            b"package p\n/* n\x00ul */ var a /* b\xffad */ int /* \xef\xbb\xbfbom */ /* \xe6\x97\xa5x */\n",
+            b"package p\n//* x */ var a int\n/* // not line */ var b int\n/*line q.go:7:3*/var c int\n",
+            b"package p\nfunc f() { /* } * / */ x := 1 /* {\n*/ }\nvar after = 1\n",
+            b"package p\n/* unterminated *",
+            b"package p\n/* unterminated *x",
+            b"package p\n/* unterminated",
+            b"package p\n/**",
+            b"package p\nvar a = 1 /* tail */\nvar b = 2 /* multi\n */\n",
             b"  \t \r\n",
             b"a",
             b"",
