@@ -108,6 +108,7 @@ fn operand_list_str_value_operand() {
         typ: Some(int),
         val: None,
         id: None,
+        dummy: None,
     };
     assert_eq!(check.operand_list_str(&[v]), "[value of type int]");
 }

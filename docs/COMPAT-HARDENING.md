@@ -38852,3 +38852,15 @@ guff の `has_var_size` は 1.26 の形（`seen` で黙って打ち切る、cycl
 **測定**: go1.27.1 の go/types（全 Error を出す小さな main、source importer、module `example.com` の `q`／`p`）と `crates/guff-types/tests/infer_step2_cause.rs` の 24 行が完全一致（missing method・pointer receiver・wrong type（have/want）・core tilde 有無・map/slice・named 型・型パラメータを含む constraint の wrong type・部分明示 `fpart[int]`・generic 引数・2 個目の tparam・逆推論 2 形・`Getter2[V]` の欠落メソッド 2 形・結果型 int／X・`comparable` の偽失敗の後ろの本物）。`tests/infer_verify.rs` の DEFERRED 2 行も上流どおりに（15 行全一致）。`tests/check_files.rs` の `Viewer[V]` 2 ケース（wrong type／missing method）も `cannot infer type arguments in call` から上流の文言に（上流で測定）。上流 testdata（check/examples/fixedbugs/spec、365 ファイル）で main と比べ、変わった 7 行はすべて testdata の `ERROR` 注釈と一致（examples/inference ×3、issue45985・49112・51472・60542・61685）、失った行 0。
 
 **残り**: `_ = g()`（`g` が結果なし）で guff は `cannot assign to  in assignment to _ identifier`、上流は `g() (no value) used as value`（非 generic でも出る既存差。`var _ = g()`／`x := g()` も別文言）。step 1 の失敗（`type X of y does not match …`）と `cannot infer T (declared at …)` は従来どおり `cannot infer type arguments in call`。go1.20 以前の module ではメソッド段が走らない（interface inference の gate）ので従来の verify 文言。`h[q.Num]` の `cannot use type q.Num outside a type constraint`。
+
+### 2026-11-30 — guff-types：多重代入の `multiple assignment` と多値のダミー operand（Phase 9 台帳 types #15）
+
+go1.27 の `initVars`／`assignVars` は左辺が 2 個以上なら context を `multiple assignment` にする（return は `return statement` のまま）。`multiExpr` は多値の各値に dummy の `ast.Ident`（`2nd function result`、`ok value of (comma, ok) expression`）を付け、comma-ok の 1 個目は operand そのもの（`map index expression`／`comma, ok expression` の mode のまま）、ok 値は **untyped bool**。guff は context が常に `assignment`、全値が元の式の `value of type …`、ok 値が `bool` だった。
+- `Operand` に `dummy: Option<Dummy>`（名前と `e.Pos()`）を足した。dummy の operand は `expr: None`（上流の dummy は構文木に無いので、untyped bool の変換が `m[s]` の記録型を書き換えないように）。`pos()` と `operand_string_of` が dummy を読む。
+- ok 値が untyped bool になったので、named bool（`type B bool`）や `~bool` の型パラメータへの代入で guff だけが出していた偽の型エラーが消えた（上流 testdata の fixedbugs/issue66878.go の 3 件）。comma-ok の記録 tuple は上流どおり**代入後**の型（`_, nb = m[s]` は `(int, B)`）。`assign_var` が代入後の型を返す。
+- `eval_multi` に `exclude(novalue|builtin|typexpr)` を入れた：`_ = g()`／`x := g()`／`a, b = g()`（`g` が結果なし）が `g() (no value) used as value`、`a, b = len` が `len (built-in) must be called`。
+
+**測定**: go1.27.1 の go/types（全 Error を出す小さな main）と `tests/multi_assign_context.rs` の 44 行（issue78884 の全形・n 番目 1〜4・map index／型アサーション／受信の comma-ok と ok 値・named bool・n:n・`_` と nil・単一代入・return・var 宣言・`:=` の再代入・exclude 3 種）と記録 tuple 7 形が完全一致。上流 testdata 373 ファイルで main と比べ、変わった 9 行（issue78884 ×6、spec/range.go ×2、check/errors.go ×1）はすべて `ERROR` 注釈と一致、消えた 3 行は issue66878 の偽エラー（上流 0 件）、失った正しい行 0。self-review 欠陥なし。
+
+**残り**: `var _ string = f0()`（`Checker::expr` の `exclude` は DEFERRED のまま、`cannot assign to string in variable declaration`）。range の非 int 側の `y` は `expr` を持たない（`for _, s = range []int{1}` で上流は `cannot use s (value of type int) …`、guff は `cannot use value of type int …` を pos 0 で。self-review が見つけた既存差）。range over int の `cannot use iteration variable of type float64` も未移植。
+

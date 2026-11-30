@@ -13,6 +13,7 @@ fn untyped_int_const(c: &Checker, n: i64) -> Operand<'static> {
         typ: Some(c.basic(BasicKind::UntypedInt)),
         val: Some(Value::Int64(n)),
         id: None,
+        dummy: None,
     }
 }
 
