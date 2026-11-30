@@ -354,6 +354,11 @@ plugins:
 
 **3. `guff custom`**（要: `GUFF_SRC` またはソースからビルドした `guff`）→ `./custom-guff`
 
+できたバイナリの版は golangci-lint 2.15 と同じ形の `<guff の版>-custom-gcl-<hash>` になる。hash は plugin を
+config の順に並べて計算する（`version` の plugin は `module@version`、`path` の plugin はディレクトリの dirhash h1。
+`target/`・`vendor/`・VCS は除く）。版は issues cache の salt に入るので、plugin の版やソースを変えて建て直すと
+古いキャッシュは使われない。
+
 **4. `.golangci.yml`**:
 
 ```yaml

@@ -71,9 +71,31 @@ pub use settings::{
 /// guff uses its own SemVer; bump this when the compatibility pin moves.
 pub const GOLANGCI_LINT_COMPAT: &str = "2.15.0";
 
-/// Package version (`CARGO_PKG_VERSION`), for `guff version --short`.
+/// Version string of a binary built by `guff custom`, set by its generated
+/// `main` before [`cli::main`] runs (see [`set_custom_gcl_hash`]).
+static CUSTOM_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Package version (`CARGO_PKG_VERSION`), for `guff version --short`, the
+/// banner and the issues-cache salt. A `guff custom` binary reports
+/// `<ver>-custom-gcl-<hash>` instead, like golangci-lint's custom builds.
 pub fn guff_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    match CUSTOM_VERSION.get() {
+        Some(v) => v.as_str(),
+        None => env!("CARGO_PKG_VERSION"),
+    }
+}
+
+/// Called by the `main` that `guff custom` generates, with the plugin hash
+/// from `custom::plugins_version_hash`: from then on [`guff_version`] is
+/// golangci-lint's `createVersion` shape, so a plugin whose source or version
+/// changed gets a new version string and a new issues-cache salt. An empty
+/// hash, or a second call, leaves the version alone.
+#[doc(hidden)]
+pub fn set_custom_gcl_hash(hash: &str) {
+    if hash.is_empty() {
+        return;
+    }
+    let _ = CUSTOM_VERSION.set(custom::custom_version(env!("CARGO_PKG_VERSION"), hash));
 }
 
 /// Default one-line version banner, matching golangci-lint's style plus compat pin.
