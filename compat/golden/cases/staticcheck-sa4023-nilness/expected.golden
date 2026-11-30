@@ -1,0 +1,50 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-sa4023-nilness
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-sa4023-nilness/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+sa4023/extra/extra.go:79:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:80:6:staticcheck::SA4023: this comparison is always true
+sa4023/extra/extra.go:82:22:staticcheck::SA4023: this comparison is always true
+sa4023/extra/extra.go:88:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:89:27:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:96:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:100:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:103:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:106:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:108:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:111:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:112:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:114:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:203:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:204:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:205:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:208:6:staticcheck::SA4023: this comparison is never true
+sa4023/extra/extra.go:212:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:181:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:184:7:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:187:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:189:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:190:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:191:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:192:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:194:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:195:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:196:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:197:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:207:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/CheckTypedNilInterface.go:210:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/CheckTypedNilInterface/real.go:34:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/i26000/26000.go:29:5:staticcheck::SA4023: this comparison is always true
+upstream/go1.0/i27815/27815.go:23:5:staticcheck::SA4023: this comparison is always true
+upstream/go1.0/i28241/28241.go:35:3:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/i31873/31873.go:23:14:staticcheck::SA4023: this comparison is always true
+upstream/go1.0/i33965/33965.go:25:14:staticcheck::SA4023: this comparison is never true
+upstream/go1.0/i33994/33994.go:11:5:staticcheck::SA4023: this comparison is always true
+upstream/go1.0/i35217/35217.go:23:24:staticcheck::SA4023: this comparison is never true
+upstream/go1.18/CheckTypedNilInterface/generics.go:19:5:staticcheck::SA4023: this comparison is never true
+upstream/go1.18/CheckTypedNilInterface/generics.go:42:6:staticcheck::SA4023: this comparison is never true
+upstream/go1.9/CheckTypedNilInterface/CheckTypedNilInterface.go:6:6:staticcheck::SA4023: this comparison is never true

@@ -39110,3 +39110,27 @@ fn29（型パラメータの合成リテラル）は既知の DEFERRED。
 - `TypedImports::Only` に `fact_nilness` を足す。
 - issue1737 の回帰（0 件のまま）を確かめる。
 - golden を足す。
+
+### 2026-12-01 — staticcheck：SA4023 の Call/Extract 枝を nilness fact に接続（honnef v0.8.2、Phase 9 台帳 staticcheck #2・#3）
+
+前の PR で移植した nilness fact を SA4023 から読むようにした。
+`err := f(); err == nil` の `f` が「nil の interface は返さないが、typed nil を入れて返しうる」とき、比較は常に偽になる。
+Flatten した左辺が Call、または Call の tuple の Extract なら、callee の fact の Outer＝NeverNil かつ Inner∈{MaybeNil, AlwaysNil} で報告する。
+`_test.go` の中と、callee が `irutil.IsTrivial` のときは黙る。`TypedImports::Only` に `fact_nilness` を足した（依存パッケージの fact が無いと全部 MaybeNil で黙る）。
+
+上流の判断は、sa4023 と IsTrivial に debug 出力を入れた v0.8.2 を singlechecker で走らせ、比較 1 つずつ確かめた。分かったこと：
+
+- `Prog.FuncValue(obj)` は呼ばれた関数ではなく宣言を返す。method value `g := r.mStub; g()` は bound wrapper を呼ぶが、trivial かどうかは method 本体で決まる（沈黙）。
+- 別パッケージの関数は上流の IR に source が無く、常に非 trivial。`dep.TypedNil()` は trivial な本体でも報告される。
+- honnef の IR は `_ = x` を `BlankStore` として残し、IsTrivial はそれを許さない。上流 testdata の `tpgen4`（`_ = x // not a trivial function`）がこれに依存する。go/ssa 系の guff-ssa には対応する命令が無いので、関数本体（リテラルは別に）の blank 代入を構文で見る。honnef の IR のこの位置には DebugRef も無いので、guff の DebugRef は許す。
+- noReturn な関数の呼び出しより後ろは到達不能になり、何も報告されない。fixture で 1 度これに嵌まり、後ろの 20 形が全部「上流は沈黙」に見えた。
+
+**測定**: 新しい golden `staticcheck-sa4023-nilness`（上流 v0.8.2 の sa4023 testdata 12 ファイルをそのまま＋自作 extra）で golangci-lint 2.15.0 と 42/42 一致した。issue1737 は 0 件のまま。
+extra の形は次のとおり：単値の Call／`!=`／`nil == f()`（沈黙）／tuple の Extract（idx 1 は AlwaysNil で沈黙、idx 2 は報告）／if 初期化文／stub・global の Load・trivial を呼ぶ関数・相互再帰／method・method value・method expression／generic／関数リテラル／別パッケージ／2 つの Call の φ（Flatten 失敗で沈黙）／blank 代入／リテラルの結果を box する関数／`_test.go`。
+blank 代入の判定を外すと上流 testdata の generics.go:42 が欠けることも確かめた。
+
+self-review で 3 形を足し、上流で測ってから直した。
+- generic 関数のインスタンス（`genStub[int]()` を返すだけの関数）：guff-ssa のインスタンスは pkg を持たないので、origin の pkg で判定する。上流は trivial で沈黙する。
+- 関数内の `const _ = 1`：store は無いので、上流は trivial で沈黙する。
+- `var _, _ = f()`（n:1）：上流は blank を store しないので trivial で沈黙する。`_, _ = f()` のほうは Extract が出るので、どちらの側でも非 trivial になる。
+到達不能なコードにある `_ =` は guff だけが数える（honnef はそのブロックを捨てる）。まれな形なので、doc に書いて残した。

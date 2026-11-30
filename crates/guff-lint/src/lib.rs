@@ -712,7 +712,7 @@ pub(crate) fn run_linters_on_graph(
     let typed_imports = if need_fact_pkgs {
         guff_runner::TypedImports::All
     } else {
-        guff_runner::TypedImports::Only(&["printf", "fact_ctrlflow", "fact_purity"])
+        guff_runner::TypedImports::Only(&["printf", "fact_ctrlflow", "fact_purity", "fact_nilness"])
     };
     if timing {
         eprintln!(

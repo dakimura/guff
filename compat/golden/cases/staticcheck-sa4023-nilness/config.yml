@@ -1,0 +1,27 @@
+# Golden case: SA4023 on call results — the `Call`/`Extract` branches, which
+# read the nilness fact (honnef.co/go/tools v0.8.2, golangci-lint 2.15.0).
+# upstream/ is v0.8.2's own sa4023 testdata, one package per directory,
+# verbatim (MIT, LICENSE next to them); issue1737 must stay at zero. Upstream's
+# `//@ diag` markers are its own runner's answer; this golden is
+# golangci-lint's. extra/ is guff's own: tuple results, `irutil.IsTrivial`
+# (stubs, globals, trivial callees, recursion), method values, generic
+# callees, another package's functions (never trivial from the importer), Phi
+# flattening, and a _test.go file (silent).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - SA4023
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
