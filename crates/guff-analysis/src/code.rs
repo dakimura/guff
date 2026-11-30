@@ -137,14 +137,21 @@ pub fn type_func_name(
     let recv_type = recv
         .typ(objects)
         .expect("method receiver must have type");
-    let recv_str = {
-        let resolved = guff_types::alias::unalias_readonly(type_arena, recv_type);
-        match type_arena.get(resolved) {
-            TypeData::Interface(_) => "interface".to_string(),
-            _ => guff_types::typestring::type_string(type_arena, objects, packages, recv_type, None),
-        }
-    };
-    format!("({recv_str}).{name}")
+    // One buffer, rendered into in place: `format!` over a separately rendered
+    // receiver cost half of this function's CPU in the formatter machinery and
+    // the reallocations behind it (PERF_TASKS_V9 V9-14).
+    let mut out = String::with_capacity(48 + name.len());
+    out.push('(');
+    let resolved = guff_types::alias::unalias_readonly(type_arena, recv_type);
+    match type_arena.get(resolved) {
+        TypeData::Interface(_) => out.push_str("interface"),
+        _ => guff_types::typestring::write_type_string(
+            &mut out, type_arena, objects, packages, recv_type, None,
+        ),
+    }
+    out.push_str(").");
+    out.push_str(name);
+    out
 }
 
 /// `type_func_name(..) == want` without building the name.
@@ -214,7 +221,13 @@ pub fn func_name(
             if path.is_empty() {
                 name.to_string()
             } else {
-                format!("{path}.{name}")
+                // Exact capacity, no formatter: `format!` here was half of
+                // this function's CPU (PERF_TASKS_V9 V9-14).
+                let mut out = String::with_capacity(path.len() + 1 + name.len());
+                out.push_str(path);
+                out.push('.');
+                out.push_str(name);
+                out
             }
         }
         None => name.to_string(),

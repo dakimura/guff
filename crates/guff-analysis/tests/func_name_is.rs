@@ -100,3 +100,73 @@ fn name_is_agrees_with_rendered_name_in_a_pathed_package() {
 fn name_is_agrees_with_rendered_name_without_a_path() {
     check("");
 }
+
+/// V9-14 rewrote `func_name` / `type_func_name` to fill one exact-capacity
+/// buffer instead of `format!` over a separately rendered receiver. Every
+/// analyzer keys rule tables by these strings, so they must stay byte-identical
+/// to the old rendering: `"{path}.{name}"` and `"({type_string(recv)}).{name}"`
+/// (`"interface"` for interface receivers).
+fn old_renderings_agree(path: &str) {
+    use guff_types::arena::TypeData;
+    use guff_types::typestring::type_string;
+
+    let fset = FileSet::new();
+    let file = parse_file(&fset, "p.go", SRC.as_bytes(), Mode::NONE).expect("parse");
+    let mut check = Checker::new(Config::default());
+    check.packages.get_mut(check.pkg).set_path(path);
+    check.check_files(vec![file]);
+    assert!(check.errors.is_empty(), "{:?}", check.errors);
+
+    let mut objs: Vec<_> = check.info.defs.values().filter_map(|o| *o).collect();
+    objs.extend(check.info.uses.values().copied());
+    let (mut methods, mut funcs) = (0, 0);
+    for obj in objs {
+        if !matches!(check.objects.get(obj), ObjectData::Func(_)) {
+            continue;
+        }
+        let name = obj.name(&check.objects);
+        let old_plain = match obj.pkg(&check.objects) {
+            Some(pkg) if !check.packages.get(pkg).path().is_empty() => {
+                format!("{}.{name}", check.packages.get(pkg).path())
+            }
+            _ => name.to_string(),
+        };
+        assert_eq!(func_name(&check.objects, &check.packages, obj), old_plain);
+
+        let recv = obj
+            .typ(&check.objects)
+            .and_then(|sig| guff_types::signature::signature_recv(&check.types, sig));
+        let old_typed = match recv {
+            None => {
+                funcs += 1;
+                old_plain
+            }
+            Some(recv) => {
+                methods += 1;
+                let rt = recv.typ(&check.objects).unwrap();
+                let resolved = guff_types::alias::unalias_readonly(&check.types, rt);
+                let recv_str = match check.types.get(resolved) {
+                    TypeData::Interface(_) => "interface".to_string(),
+                    _ => type_string(&check.types, &check.objects, &check.packages, rt, None),
+                };
+                format!("({recv_str}).{name}")
+            }
+        };
+        assert_eq!(
+            type_func_name(&check.types, &check.objects, &check.packages, obj),
+            old_typed
+        );
+    }
+    // Methods: V P Gv Gp M N Error (plus instances); functions: F H use_ useErr.
+    assert!(methods >= 7 && funcs >= 4, "methods={methods} funcs={funcs}");
+}
+
+#[test]
+fn rendering_matches_the_old_format_in_a_pathed_package() {
+    old_renderings_agree("example.com/p");
+}
+
+#[test]
+fn rendering_matches_the_old_format_without_a_path() {
+    old_renderings_agree("");
+}

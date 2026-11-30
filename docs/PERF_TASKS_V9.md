@@ -81,6 +81,7 @@
 | printer の size probe 打ち切り（V9-11。仕事量） | — | — | 0（printer 内で完結） | formatter の instructions −22〜25%、prometheus `run` −5.6%（wall・RSS 中立） |
 | 依存ファイルの読み直しをやめる（V9-12。syscall） | — | — | 0（analyzer 2 つに guard 1 行ずつ） | instructions cold −2.4% / warm −3.3%、wall −0.04〜0.05s（全ペア同符号）、RSS 中立 |
 | 呼び出し先の名前を作らずに比べる（V9-13。確保） | — | — | 0（`code` と `ssa_util` の比較関数を差し替え、直接比較 11 箇所） | instructions cold −1.3% / warm −1.7%（全ペア同符号）、wall・RSS 中立 |
+| 名前の描画から `format!` を外す（V9-14。確保） | — | — | 0（`func_name` / `type_func_name` の本体だけ） | instructions cold −1.2% / warm −1.7%（全ペア同符号）、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -872,6 +873,45 @@ self の 1 位は `_platform_memmove` の 6.8% でした。呼び出し元を見
 s1038、`printf_wrappers::names_of`、errcheck、sloglint など。合計で包含 1% 弱）。これらは名前を表のキーに使うので、
 `_is` には置き換えられません。直すなら、呼び出しごとに描画せず object 単位でメモする形になります
 （`callcheck::call_target_name_memo` が先例です）。
+
+
+### V9-14 — `func_name` / `type_func_name` を `format!` なしで組み立てる（**完了 / 2026-11-30。instructions cold −1.2% / seed warm −1.7%**）
+
+V9-13 の後に prometheus cold を `samply` で取り直すと、`code::func_name` と `code::type_func_name` は
+まだそれぞれ包含 1.3% ありました。呼び出し元は 20 箇所以上に散っています（testifylint の `new_call_meta`、
+sa1006、`printf_wrappers::names_of`、s1035、s1038、sloglint、errcheck、perfsprint、gocritic など）。
+1 箇所あたりは 0.2% 以下なので、呼び出し元ごとに object 単位のメモを入れても割に合いません。
+
+そこで中身を `--subtree` で見ました。`func_name` の self は、半分以上が `format_inner`・`Formatter::pad`・
+`fmt::write`・`String::write_str` と、伸長の realloc（`finish_grow`・`_mi_theap_realloc_zero`）でした。
+`type_func_name` も同じです。こちらは受け手の型を別の `String` に描画してから、`format!("({recv}).{name}")` で
+もう 1 回コピーしていました。
+
+**直し方**（呼び出し元は 0 箇所変更）:
+- `func_name` は `path.len() + 1 + name.len()` の容量で確保し、`push_str` を 3 回します。
+- `type_func_name` は 1 つのバッファに `(`、受け手の型、`).name` を順に書きます。
+  受け手の型は、新設の `typestring::write_type_string` がこのバッファへ直接描画します。
+  `type_string` と同じ `TypeWriter` で、`buf` を差し替えただけです。
+
+**出力が変わらない理由**: `tests/func_name_is.rs` に 2 本足しました。旧実装（`format!` と `type_string`）を
+テスト内に書き写し、関数・値／ポインタ受け手・generic 型・interface・alias・universe の `error.Error` について、
+パッケージパスあり・なしの両方でバイト一致を確かめています。
+
+実測（prometheus `./...`、`.golangci.yml`、profiling ビルド、main と交互 4 ラウンド、1 ラウンド目は warm-up として除外）。
+出力 174 行は全 8 実行でバイト一致しました:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions | 127.26〜127.39G | **125.78〜125.85G** | **−1.2%**、全ペアで同符号 |
+| seed warm instructions | 89.47〜89.52G | **87.93〜87.96G** | **−1.7%**、全 4 ペアで同符号 |
+| cold wall | 2.35〜2.44s | 2.39〜2.51s | 中立（揺れの内側） |
+| cold max RSS | 1283〜1323 MiB | 1294〜1318 MiB | 中立 |
+
+包含 2.6% の半分（≒1.3%）を見込んでいたので、cold はほぼ見積りどおりです。warm で cold より減ったのは、
+warm では型検査が飛んで分母が小さくなるからです。
+
+**残り**: `type_func_name` を表のキーに使う呼び出し元の、文字列そのもののコスト（1 回の確保と memmove）は
+まだ残っています。ただ、最大の呼び出し元でも 0.2% なので、object 単位のメモは割に合いません。
 
 ---
 
