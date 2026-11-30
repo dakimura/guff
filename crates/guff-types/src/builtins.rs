@@ -899,7 +899,7 @@ impl Checker {
     /// An instance is on the path only if `has_var_size` pushed that very
     /// instance (Go: its own `TypeName`); a declared type matches its
     /// object anywhere on the path except where it stands for an instance.
-    fn var_size_path_index(&self, t: TypeId, obj: ObjectId, is_instance: bool) -> Option<usize> {
+    pub(crate) fn var_size_path_index(&self, t: TypeId, obj: ObjectId, is_instance: bool) -> Option<usize> {
         if is_instance {
             return self
                 .var_size_path
@@ -916,13 +916,13 @@ impl Checker {
     }
 
     /// `check.cycleError(cycle, firstInSrc(cycle))` for the cycle
-    /// `obj_path[i..]` found by `has_var_size`.
+    /// `obj_path[i..]` found by `has_var_size` or `is_complete`.
     ///
     /// Go adds a `\t%s refers to %s` line per edge; guff keeps the first
     /// line only (as `valid_type_cycle_error` does). An instance shares its
     /// origin's object, so it is reported at the declaration rather than
     /// at the instantiation.
-    fn var_size_cycle_error(&mut self, i: usize) {
+    pub(crate) fn var_size_cycle_error(&mut self, i: usize) {
         let cycle: Vec<(ObjectId, Option<TypeId>)> = (i..self.obj_path.len())
             .map(|k| {
                 let obj = self.obj_path[k];

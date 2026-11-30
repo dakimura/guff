@@ -183,6 +183,13 @@ impl Checker {
             (inv, inv)
         };
 
+        // We cannot create a literal of an incomplete type; make sure it's
+        // complete (go1.27; the elements are not evaluated).
+        if !self.is_complete(base) {
+            x.mode = OperandMode::Invalid;
+            return;
+        }
+
         // Switch on the common underlying type of `base`.
         let (cu, _) = common_under(&mut self.types, &self.objects, &self.packages, base, None);
 
