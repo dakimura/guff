@@ -648,22 +648,56 @@ impl Checker {
         self.assignment(x, Some(target), context);
     }
 
+    /// The variable `name` denotes and whether it is currently used, when it
+    /// is a variable of the checked package — the part of `lhsVar` and of
+    /// `use1`'s lhs arm that keeps an assignment from counting as a 'use'.
+    /// Variables of other packages are ignored, as go/types does (to avoid
+    /// races on dot-imported variables). Pair with
+    /// [`Self::restore_lhs_var_used`] around the lhs evaluation.
+    fn save_lhs_var_used(&self, name: &str) -> Option<(ObjectId, bool)> {
+        let obj = self.lookup(name)?;
+        if matches!(self.objects.get(obj), ObjectData::Var(_))
+            && obj.pkg(&self.objects) == Some(self.pkg)
+        {
+            Some((obj, self.used_vars.contains(&obj)))
+        } else {
+            None
+        }
+    }
+
+    /// Restore what [`Self::save_lhs_var_used`] saved (`usedVars[v] = v_used`).
+    fn restore_lhs_var_used(&mut self, saved: Option<(ObjectId, bool)>) {
+        if let Some((obj, false)) = saved {
+            self.used_vars.remove(&obj);
+        }
+    }
+
     /// Determine the type of an assignment's left-hand side and check that it
     /// is assignable to. Returns `None` for the blank identifier `_`,
     /// `Some(Typ[Invalid])` on error, and `Some(t)` for a valid target.
     ///
-    /// Equivalent to `Checker.lhsVar` (the `usedVars` save/restore is omitted —
-    /// use tracking is deferred).
+    /// Equivalent to `Checker.lhsVar`.
     fn lhs_var(&mut self, lhs: &Expr) -> Option<TypeId> {
         // The blank identifier is not evaluated.
-        if let Expr::Ident(id) = unparen(lhs) {
+        let ident = match unparen(lhs) {
+            Expr::Ident(id) => Some(id),
+            _ => None,
+        };
+        if let Some(id) = ident {
             if id.name == "_" {
                 return None;
             }
         }
 
+        // If the lhs is an identifier denoting a variable v, this reference is
+        // not a 'use' of v: remember whether v was used and restore that after
+        // evaluating the lhs.
+        let saved = ident.and_then(|id| self.save_lhs_var_used(&id.name));
+
         let mut x = Operand::invalid();
         self.expr(&mut x, lhs);
+
+        self.restore_lhs_var_used(saved);
 
         let xtyp = x.typ.unwrap_or_else(|| self.invalid_type());
         if x.mode == OperandMode::Invalid || !is_valid(&self.types, xtyp) {
@@ -810,14 +844,13 @@ impl Checker {
         }
     }
 
-    /// Evaluate `args` for their side effects — errors, and (once use tracking
-    /// lands) marking identifiers used — discarding the values. `lhs` marks
-    /// them as assignment left-hand sides. Reports whether all were valid.
+    /// Evaluate `args` for their side effects — errors, and marking
+    /// identifiers used — discarding the values. `lhs` marks them as
+    /// assignment left-hand sides: a variable named directly there is not
+    /// marked used. Reports whether all were valid.
     ///
     /// Equivalent to `Checker.useN` / `Checker.use` / `Checker.useLHS`. The
-    /// `usedVars` save/restore of `use1`'s lhs arm is omitted (use tracking is
-    /// deferred), so `lhs` currently changes nothing on its own; the blank
-    /// identifier is skipped either way, as Go does.
+    /// blank identifier is skipped either way, as Go does.
     fn use_n(&mut self, args: &[Expr], lhs: bool) -> bool {
         let mut ok = true;
         for e in args {
@@ -835,12 +868,21 @@ impl Checker {
     /// reports "x is not a type" when it is a value, so `raw_expr` is used
     /// directly here — the operand is discarded either way, and only the
     /// diagnostics differ.
-    fn use_1(&mut self, e: &Expr, _lhs: bool) -> bool {
+    fn use_1(&mut self, e: &Expr, lhs: bool) -> bool {
         let mut x = Operand::invalid();
         x.mode = OperandMode::Value; // anything but invalid
-        // Evaluating blank is not an error.
-        if !matches!(unparen(e), Expr::Ident(id) if id.name == "_") {
-            self.raw_expr(&mut x, e, None, None);
+        match unparen(e) {
+            // Evaluating blank is not an error.
+            Expr::Ident(id) if id.name == "_" => {}
+            Expr::Ident(id) => {
+                // An identifier denoting a variable on the lhs is not a 'use'.
+                let saved = if lhs { self.save_lhs_var_used(&id.name) } else { None };
+                self.raw_expr(&mut x, e, None, None);
+                self.restore_lhs_var_used(saved);
+            }
+            _ => {
+                self.raw_expr(&mut x, e, None, None);
+            }
         }
         x.mode != OperandMode::Invalid
     }
