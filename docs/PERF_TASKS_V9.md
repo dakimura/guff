@@ -80,6 +80,7 @@
 | Info maps の早期解放（V9-10。寿命） | — | — | 8（本番。ほかはテストの struct リテラル） | RSS −43〜49 MiB（−3.5%。instructions・wall 中立） |
 | printer の size probe 打ち切り（V9-11。仕事量） | — | — | 0（printer 内で完結） | formatter の instructions −22〜25%、prometheus `run` −5.6%（wall・RSS 中立） |
 | 依存ファイルの読み直しをやめる（V9-12。syscall） | — | — | 0（analyzer 2 つに guard 1 行ずつ） | instructions cold −2.4% / warm −3.3%、wall −0.04〜0.05s（全ペア同符号）、RSS 中立 |
+| 呼び出し先の名前を作らずに比べる（V9-13。確保） | — | — | 0（`code` と `ssa_util` の比較関数を差し替え、直接比較 11 箇所） | instructions cold −1.3% / warm −1.7%（全ペア同符号）、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -825,6 +826,52 @@ seed のワーカースレッドで行ったことだと考えています。こ
 **測り方のメモ**: samply の mac 版は、待機中のスレッドもサンプルします。`samples.threadCPUDelta`（µs）で
 重み付けすると、待機を手で除かなくても CPU 時間の内訳になります。`read` は重み付けの有無で 14.6% → 4.6% と
 大きく変わりました。
+
+### V9-13 — 「X の呼び出しか」を、名前の `String` を作らずに判定する（**完了 / 2026-11-30。instructions cold −1.3% / seed warm −1.7%**）
+
+V9-12 の後に prometheus cold を `samply` で取り直しました（`scripts/perf-profile.py`、`threadCPUDelta` 重み）。
+self の 1 位は `_platform_memmove` の 6.8% でした。呼び出し元を見ると、そのうち最大の 0.9% は
+`format_inner` → `String::write_str` です。`format_inner` の呼び出し元を見ると、ほぼ全部が
+`guff_analysis::code::func_name`（包含 2.5%）と `type_func_name`（包含 1.4%）でした。
+
+呼んでいるのは `is_call_to` / `is_call_to_any` です。qf1005・sa1005・sa6006・qf1010・modernize などは、
+**訪れた call すべて**に対して `"pkg/path.Name"` を `format!` で組み立てていました。比べた直後に捨てていて、
+答えはほぼ全部「違う」です。SSA 側の `ssa_util::is_call_to` は `type_func_name` を使っています。
+こちらはメソッドなら受け手の型を `type_string` で描画してから比べていました。
+
+**直し方**: 描画せずに比べる関数を足しました。`func_name_is`・`type_func_name_is`・`call_name_is`・
+`object_call_name_is`・`callee_full_name_is` です。
+- `func_name_is` は `want` の末尾から名前と `.` を外し、残りがパッケージパスと等しいかを見ます。
+- `type_func_name_is` は、まず `want` が `").{name}"` で終わり `(` で始まるかを見ます。
+  受け手の型を描画するのは、これに合格したときだけです。名前が違えばここで落ちるので、ほぼ描画しません。
+- `is_call_to_any` は object を 1 回だけ解決し、候補ごとに比べます。
+
+差し替えた呼び出し元は次のとおりです。
+- `code::is_call_to` / `is_call_to_any`。
+- `ssa_util::is_call_to` / `is_call_to_any`。
+- 直接比較していた 11 箇所（`call_name(..).as_deref() == Some("append")` の形）。
+  場所は hostport・appends・s1035・sa1023・s1019・testifylint ×2・arangolint・reflectvaluecompare・
+  deepequalerrors・s1012 です。
+
+**出力が変わらない理由**: どの `_is` も「描画した文字列 == `want`」と同値です。
+`tests/func_name_is.rs` で、この同値を直接確かめています。対象はパッケージパスあり・なしの両方で、
+関数・値／ポインタ受け手のメソッド・generic 型のメソッド・interface のメソッド・alias 経由の呼び出しを含みます。
+比べる `want` は、正解と、その前後を切ったもの・`(*`／`(interface)` に変えたものなどです。
+
+実測（prometheus `./...`、`.golangci.yml`、profiling ビルド、main と交互 4 ラウンド、1 ラウンド目は warm-up として除外）。
+出力 58 件は cold 全 8 実行で一致しました（`Pos.Offset` を除いて比較）:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions | 128.61〜128.78G | **127.04〜127.27G** | **−1.3%**、全ペアで同符号 |
+| seed warm instructions | 92.48〜92.54G | **90.90〜91.03G** | **−1.7%**、全 4 ペアで同符号 |
+| cold / warm wall | 2.29〜2.40s / 1.58〜1.68s | 2.33〜2.41s / 1.60〜1.69s | 中立（揺れの内側） |
+| cold max RSS | 1351〜1386 MiB | 1348〜1369 MiB | 中立 |
+
+**残り**: `type_func_name` をそのまま文字列として使う呼び出し元がまだあります（testifylint の `new_call_meta`、
+s1038、`printf_wrappers::names_of`、errcheck、sloglint など。合計で包含 1% 弱）。これらは名前を表のキーに使うので、
+`_is` には置き換えられません。直すなら、呼び出しごとに描画せず object 単位でメモする形になります
+（`callcheck::call_target_name_memo` が先例です）。
 
 ---
 

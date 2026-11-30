@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use guff::ast::{CallExpr, Expr};
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::{call_name, is_integer_literal, same_non_dynamic};
+use guff_analysis::code::{call_name_is, is_integer_literal, same_non_dynamic};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
 use guff_types::{Chan, TypeData, TypeId};
@@ -37,7 +37,7 @@ fn suggested_make(call: &CallExpr) -> String {
 }
 
 fn check_make(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
-    if call_name(pass, &call.fun)? != "make" {
+    if !call_name_is(pass, &call.fun, "make") {
         return None;
     }
     if call.args.len() == 2 && is_integer_literal(pass, &call.args[1], 0) {

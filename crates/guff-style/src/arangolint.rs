@@ -471,7 +471,7 @@ fn is_fmt_sprintf_call(expr: &Expr, pass: &Pass<'_>) -> bool {
     let Expr::CallExpr(c) = expr else {
         return false;
     };
-    code::call_name(pass, &c.fun).as_deref() == Some("fmt.Sprintf")
+    code::call_name_is(pass, &c.fun, "fmt.Sprintf")
 }
 
 /// `q := "…" + var` / `q = fmt.Sprintf(…)` / `q += var` before the call site.

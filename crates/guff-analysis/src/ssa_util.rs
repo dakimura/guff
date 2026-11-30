@@ -34,27 +34,26 @@ pub fn block_control<'a>(func: &'a Function, block: &BasicBlock) -> Option<&'a I
     None
 }
 
-/// Resolves the static callee name of `common` (e.g. `"time.Tick"`), if any.
-fn resolved_call_name(ctx_prog: &Program, common: &CallCommon) -> Option<String> {
-    let target = callcheck::resolve_call_target(common, ctx_prog)?;
-    Some(code::type_func_name(
-        &ctx_prog.type_arena,
-        &ctx_prog.object_arena,
-        &ctx_prog.package_arena,
-        target,
-    ))
-}
-
 /// Reports whether `common` is a static call to `name` (e.g. `"time.Tick"`).
 pub fn is_call_to(ctx_prog: &Program, common: &CallCommon, name: &str) -> bool {
-    resolved_call_name(ctx_prog, common).is_some_and(|resolved| resolved == name)
+    is_call_to_any(ctx_prog, common, &[name])
 }
 
 /// Reports whether `common` is a static call to any of `names`.
 ///
 /// Resolves the callee name once (unlike calling [`is_call_to`] in a loop).
 pub fn is_call_to_any(ctx_prog: &Program, common: &CallCommon, names: &[&str]) -> bool {
-    resolved_call_name(ctx_prog, common).is_some_and(|resolved| names.iter().any(|n| *n == resolved))
+    callcheck::resolve_call_target(common, ctx_prog).is_some_and(|target| {
+        names.iter().any(|n| {
+            code::type_func_name_is(
+                &ctx_prog.type_arena,
+                &ctx_prog.object_arena,
+                &ctx_prog.package_arena,
+                target,
+                n,
+            )
+        })
+    })
 }
 
 /// Returns referrers of `value` in `func`, or an empty slice.

@@ -386,7 +386,7 @@ fn is_func(pass: &Pass<'_>, expr: &Expr) -> bool {
 }
 
 fn is_pkg_fn_call(pass: &Pass<'_>, ce: &CallExpr, pkg: &str, fn_name: &str) -> bool {
-    code::call_name(pass, &ce.fun).as_deref() == Some(&format!("{pkg}.{fn_name}"))
+    code::call_name_is(pass, &ce.fun, &format!("{pkg}.{fn_name}"))
 }
 
 fn is_strings_contains_call(pass: &Pass<'_>, ce: &CallExpr) -> bool {
@@ -1265,7 +1265,7 @@ fn is_builtin_len_call<'a>(pass: &Pass<'_>, expr: &'a Expr) -> Option<&'a Expr> 
     if ce.args.len() != 1 {
         return None;
     }
-    if code::call_name(pass, &ce.fun).as_deref() == Some("len") {
+    if code::call_name_is(pass, &ce.fun, "len") {
         return Some(&ce.args[0]);
     }
     None

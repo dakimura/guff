@@ -15,7 +15,7 @@ use guff::ast::{AssignStmt, CallExpr, Expr, Ident, ValueSpec};
 use guff::token::Token;
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::{call_name, expr_to_bytes, unparen};
+use guff_analysis::code::{call_name, call_name_is, expr_to_bytes, unparen};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
@@ -146,7 +146,7 @@ fn bad_addr_format(pass: &Pass<'_>, e: &Expr) -> Option<(u32, u32, String)> {
     if call.args.len() != 3 {
         return None;
     }
-    if call_name(pass, &call.fun).as_deref() != Some("fmt.Sprintf") {
+    if !call_name_is(pass, &call.fun, "fmt.Sprintf") {
         return None;
     }
     let format_arg = &call.args[0];
