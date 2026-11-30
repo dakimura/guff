@@ -14,9 +14,8 @@
 //! Expected lines are go1.27.1's go/types output (source importer, module
 //! `example.com` with packages `q` and `p`), sorted by position.
 //!
-//! Not covered here (guff differs): a constraint violated by an *inferred*
-//! type argument (`in call to f, X (type T) does not satisfy I …`, reported by
-//! `infer`; guff's inference path does not verify) and a constraint interface
+//! Not covered here: a constraint violated by an *inferred* type argument
+//! (`tests/infer_verify.rs`) and, where guff differs, a constraint interface
 //! used as a type argument (`cannot use type q.Num outside a type
 //! constraint`).
 
