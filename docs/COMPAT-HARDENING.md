@@ -38817,3 +38817,16 @@ guff の `has_var_size` は 1.26 の形（`seen` で黙って打ち切る、cycl
 **測定**: go1.27.1 の go/types（`types.Config{Error: …}` で全件を出す小さな main、source importer、module `example.com` の `q`／`p`）と完全一致（`crates/guff-types/tests/conversion_cause.rs`）。22 行：pointer receiver・wrong type（have/want）・別パッケージの型と alias（`a (variable of struct type A)` に対し cause は `q.T does not implement J`）・need type assertion・cause 無しの形（`string(f)`・`int(b)`・`[]int("x")`・`[2]string(x)`・struct）・Vp+Tp・Vp のみ 2 形・Tp のみ（`cannot assign []int to string (in T)` が `\n\t` で続く入れ子）・const＋型パラメータの 3 種＋string→bytes/runes の通過・制約が interface（I・any）の cause 無し形。version gate は go1.19 で 2 行（slice→array と、型パラメータ経由の入れ子）。未変更の main では 2 テストとも落ちることを確認した。
 
 **残り**: `X does not satisfy Y` の qualifier（`implements_qf` を `Checker::implements` に）。`check_expr_const.rs` の untyped 変換の `cannot convert … to type …` は別経路で未確認。
+
+
+### 2026-11-30 — guff-types：`X does not satisfy Y (cause)` の qualifier と型集合の detail
+
+#73 の「残り」。`Checker.verify`（`verify_targs`）と `Checker::implements` は qualifier 無しの free `implements` を呼んでいて、別パッケージの型が `example.com/q.T` と import path 付きで出ていた。型集合の枝（V が T の項に入らない）は上流の `(detail)` を丸ごと落としていた。
+- `verify_targs` と `Checker::implements` を `implements_qf`（`qualifier(cur)`）に。cause（have/want を含む）も同じ qualifier で描かれる。
+- 型集合の枝に上流の 3 形を移植：`possibly missing ~ for T in C`（tilde 無しの項 `t` で `V ∈ ~t`、かつ `t` が自分の underlying）、`C mentions V, but V is not in the type set of C`（`mentions`：interface は embedded を、union は項を再帰、それ以外は `Identical`）、それ以外は `V missing in <terms>`。
+- `<terms>` は `check.sprintf` に termlist の case が無いので `termlist.String`（各型を nil qualifier で）に落ちる。上流でも別パッケージの型は `example.com/q.T` のまま出る（測定済み）ので、guff も qualifier 無しで描く。
+- module doc の「possibly missing ~ は省略」の DEFERRED を外した。go1.20 の comparability gate は従来どおり DEFERRED。
+
+**測定**: go1.27.1 の go/types（全 Error を出す小さな main、source importer、module `example.com` の `q`／`p`）と完全一致（`crates/guff-types/tests/instantiate_cause_qualifier.rs`、14 行）：pointer receiver・wrong type（have/want）・missing method・別パッケージの constraint・generic instance（`q.Item[int]`／`*q.Item[int]`）・comparable・型宣言の instantiation（`S[q.T]`）・`~int | ~float64` の 3 形・termlist に別パッケージの型・mentions・possibly missing ~・ローカル型の V。未変更の main ではこのテストが落ちる（qualifier と detail の両方）。`check_files.rs` の reverse inference case 12 が記録していた「parenthetical cause が無い」既存差も上流どおりになった。
+
+**残り**: 推論された型引数の constraint 違反（上流は `infer` が `in call to f, X (type q.T) does not satisfy I (…)`、guff の推論経路は verify しないので何も出さない。`call.rs` のコメント）。constraint interface を型引数に使う `h[q.Num]`（上流 `cannot use type q.Num outside a type constraint: interface contains type constraints`、guff 無言）。`check_expr_const.rs` の untyped 変換の文言。

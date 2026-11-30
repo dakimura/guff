@@ -25,7 +25,7 @@ use crate::arena::{ObjectData, ObjectId, TypeData, TypeId};
 use crate::array::new_array;
 use crate::chan::{new_chan, ChanDir};
 use crate::check::Checker;
-use crate::check_lookup::implements;
+use crate::check_lookup::implements_qf;
 use crate::instantiate::instantiate;
 use crate::map::new_map;
 use crate::operand::{Operand, OperandMode};
@@ -575,13 +575,20 @@ impl Checker {
             // `Checker.assignable_to` expands for the same reason.
             self.expand_instance_methods(targs[i]);
             self.ensure_method_sigs(targs[i]);
-            if let Err(cause) = implements(
+            // The cause names types with the checker's qualifier, as
+            // `check.sprintf` does in `Checker.implements`.
+            let cur = self.pkg;
+            let qf = move |pkg, parena: &crate::arena::PackageArena| {
+                crate::format::qualifier(cur, pkg, parena)
+            };
+            if let Err(cause) = implements_qf(
                 &mut self.types,
                 &self.objects,
                 &self.packages,
                 targs[i],
                 bound,
                 true,
+                Some(&qf),
             ) {
                 return Some((i, cause));
             }

@@ -21,7 +21,6 @@
 //!   signature.
 //! - The comparability **version gate** in `implements` (go1.20) is treated as
 //!   always satisfied (matches the Checker-less path in `conversions.rs`).
-//! - The "possibly missing ~" alternative-type suggestion is omitted.
 //!
 //! Checker wrappers call [`Checker::ensure_method_sigs`] before the free
 //! [`missing_method`] / [`implements`] so package-level `var _ Iface = (*T)(nil)`
@@ -276,8 +275,7 @@ pub fn missing_method(
 /// interface `t`. `Ok(())` on success, `Err(cause)` otherwise.
 ///
 /// Equivalent to `Checker.implements` (`instantiate.go`). The go1.20
-/// comparability version gate and the "possibly missing ~" suggestion are
-/// deferred (see module docs).
+/// comparability version gate is deferred (see module docs).
 pub fn implements(
     types: &mut TypeArena,
     oarena: &ObjectArena,
@@ -430,16 +428,125 @@ pub fn implements_qf(
         return check_comparability(types);
     }
 
-    // Otherwise V's type must be included in T's type set.
-    if !termlist::includes(types, oarena, parena, &tts.terms, v) {
+    // Otherwise V's type must be included in T's type set. While looking,
+    // remember the first non-tilde term `t` with `V ∈ ~t` (and `t` its own
+    // underlying type) to suggest the missing `~`.
+    let mut alt: Option<TypeId> = None;
+    let mut included = false;
+    for &term in &tts.terms {
+        if crate::typeterm::includes(types, oarena, parena, term, v) {
+            included = true;
+            break;
+        }
+        if alt.is_none() {
+            if let Some(crate::typeterm::Term { tilde: false, typ: Some(tt) }) = term {
+                let ttu = tt.underlying(types);
+                if identical(types, oarena, parena, tt, ttu)
+                    && crate::typeterm::includes(
+                        types,
+                        oarena,
+                        parena,
+                        Some(crate::typeterm::Term::tilde(tt)),
+                        v,
+                    )
+                {
+                    alt = Some(tt);
+                }
+            }
+        }
+    }
+    if !included {
+        let detail = if let Some(alt) = alt {
+            format!("possibly missing ~ for {} in {}", ts(types, alt), ts(types, t))
+        } else if mentions(types, oarena, parena, tu, v) {
+            format!(
+                "{} mentions {}, but {} is not in the type set of {}",
+                ts(types, t),
+                ts(types, v),
+                ts(types, v),
+                ts(types, t)
+            )
+        } else {
+            // `check.sprintf` has no case for a termlist, so it falls back to
+            // `termlist.String`, which prints each type with a nil qualifier —
+            // imported types by their full import path (`example.com/q.T`).
+            format!(
+                "{} missing in {}",
+                ts(types, v),
+                termlist_string(types, oarena, parena, &tts.terms)
+            )
+        };
         return Err(format!(
-            "{} does not {} {}",
+            "{} does not {} {} ({})",
             ts(types, v),
             verb,
-            ts(types, t)
+            ts(types, t),
+            detail
         ));
     }
     check_comparability(types)
+}
+
+/// Reports whether `t` "mentions" `typ` in an (embedded) element or term of
+/// `t`, whether or not `typ` is in `t`'s type set. Only for error messages.
+///
+/// Equivalent to `mentions` (`instantiate.go`): the switch is on `t`'s own
+/// type, so a *named* embedded interface is compared with `Identical` rather
+/// than searched.
+fn mentions(
+    types: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    t: TypeId,
+    typ: TypeId,
+) -> bool {
+    match types.get(t) {
+        TypeData::Interface(_) => {
+            let n = crate::interface::interface_num_embeddeds(types, t);
+            (0..n).any(|i| {
+                let e = crate::interface::interface_embedded_type(types, t, i);
+                mentions(types, oarena, parena, e, typ)
+            })
+        }
+        TypeData::Union(_) => {
+            let n = crate::union::union_len(types, t);
+            (0..n).any(|i| {
+                let e = crate::union::union_term(types, t, i).typ();
+                mentions(types, oarena, parena, e, typ)
+            })
+        }
+        _ => identical(types, oarena, parena, t, typ),
+    }
+}
+
+/// `termlist.String`: terms joined by ` | `, `∅` for the empty list, each
+/// type printed with a nil qualifier (`term.String` calls `typ.String()`).
+fn termlist_string(
+    types: &TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    xl: &termlist::TermList,
+) -> String {
+    if xl.is_empty() {
+        return "∅".to_string();
+    }
+    let mut out = String::new();
+    for (i, x) in xl.iter().enumerate() {
+        if i > 0 {
+            out.push_str(" | ");
+        }
+        match x {
+            None => out.push('∅'),
+            Some(crate::typeterm::Term { typ: None, .. }) => out.push('𝓤'),
+            Some(crate::typeterm::Term { tilde, typ: Some(ty) }) => {
+                if *tilde {
+                    out.push('~');
+                }
+                out.push_str(&type_string(types, oarena, parena, *ty, None));
+            }
+        }
+    }
+    out
 }
 
 impl Checker {
@@ -553,13 +660,16 @@ impl Checker {
     /// See the free [`implements`].
     pub fn implements(&mut self, v: TypeId, t: TypeId, constraint: bool) -> Result<(), String> {
         self.prepare_method_set(v);
-        implements(
+        let cur = self.pkg;
+        let qf = move |pkg, parena: &PackageArena| crate::format::qualifier(cur, pkg, parena);
+        implements_qf(
             &mut self.types,
             &self.objects,
             &self.packages,
             v,
             t,
             constraint,
+            Some(&qf),
         )
     }
 
