@@ -30,7 +30,7 @@ use guff_constant::{make_bool, Kind as ConstKind, Value};
 use guff_types_errors::Code;
 
 use crate::arena::{ObjectData, TypeData};
-use crate::basic::{BasicKind, RUNE};
+use crate::basic::BasicKind;
 use crate::check::Checker;
 use crate::object::builtin::ExprKind;
 use crate::object::var::{new_var, VarKind};
@@ -413,7 +413,8 @@ impl Checker {
                 if is_string(&self.types, t) {
                     (
                         Some(self.basic(BasicKind::Int)),
-                        Some(self.basic(RUNE)),
+                        // use the `rune` name (universeRune)
+                        Some(self.typ[crate::predicates::UNIVERSE_RUNE_SLOT]),
                         String::new(),
                         true,
                     )
@@ -1375,21 +1376,31 @@ impl Checker {
                             new_var(&mut self.objects, "_", invalid)
                         };
 
+                        // initialize lhs iteration variable, if any
                         match rhs[i] {
-                            None => {
+                            Some(t) if is_valid(&self.types, t) => {
+                                if range_over_int {
+                                    self.init_var(obj, &mut x, "range clause");
+                                } else {
+                                    // Upstream: `y.expr = lhs // we don't have a
+                                    // better rhs expression to use here`; the
+                                    // error is on the variable, so the context
+                                    // is "assignment", not "range clause".
+                                    let mut y = Operand::invalid();
+                                    y.mode = OperandMode::Value;
+                                    y.expr = Some(lhs_e);
+                                    y.typ = Some(t);
+                                    self.init_var(obj, &mut y, "assignment");
+                                }
+                            }
+                            _ => {
+                                // No (or an invalid) type: the range clause was
+                                // already reported. Don't complain about the
+                                // variable being unused.
                                 if let ObjectData::Var(v) = self.objects.get_mut(obj) {
                                     v.set_typ(invalid);
                                 }
-                            }
-                            Some(t) if range_over_int && i == 0 => {
-                                self.init_var(obj, &mut x, "range clause");
-                                let _ = t;
-                            }
-                            Some(t) => {
-                                let mut y = Operand::invalid();
-                                y.mode = OperandMode::Value;
-                                y.typ = Some(t);
-                                self.init_var(obj, &mut y, "assignment");
+                                self.used_vars.insert(obj);
                             }
                         }
                     }
@@ -1414,14 +1425,28 @@ impl Checker {
                             None => continue,
                         };
                         let t = match rhs[i] {
-                            Some(t) => t,
-                            None => continue,
+                            Some(t) if is_valid(&self.types, t) => t,
+                            _ => continue,
                         };
-                        if range_over_int && i == 0 {
-                            self.assign_var(lhs_e, None, Some(x.clone()), "range clause");
+                        if range_over_int {
+                            let typ = self.assign_var(lhs_e, None, Some(x.clone()), "range clause");
+                            // If the assignment succeeded and x was untyped, x
+                            // now has the type inferred via the assignment. It
+                            // must be an integer (go.dev/issue/67027).
+                            if let Some(typ) = typ {
+                                if !is_integer(&self.types, typ) {
+                                    let ts = self.type_str(typ);
+                                    self.error(
+                                        lhs_e.pos().0 as u32,
+                                        Code::InvalidRangeExpr,
+                                        format!("cannot use iteration variable of type {}", ts),
+                                    );
+                                }
+                            }
                         } else {
                             let mut y = Operand::invalid();
                             y.mode = OperandMode::Value;
+                            y.expr = Some(lhs_e); // no better rhs expression
                             y.typ = Some(t);
                             self.assign_var(lhs_e, None, Some(y), "assignment");
                         }

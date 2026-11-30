@@ -38864,3 +38864,22 @@ go1.27 の `initVars`／`assignVars` は左辺が 2 個以上なら context を 
 
 **残り**: `var _ string = f0()`（`Checker::expr` の `exclude` は DEFERRED のまま、`cannot assign to string in variable declaration`）。range の非 int 側の `y` は `expr` を持たない（`for _, s = range []int{1}` で上流は `cannot use s (value of type int) …`、guff は `cannot use value of type int …` を pos 0 で。self-review が見つけた既存差）。range over int の `cannot use iteration variable of type float64` も未移植。
 
+
+### 2026-11-30 — guff-types：range 節の反復変数の operand（go1.27 `range.go`、#81 の残り）
+
+上流の `rangeStmt` は、非 int の range の値を `y.expr = lhs`（反復変数そのもの）の value operand として `initVar`／`assignVar` に渡す。range over int で既存変数に代入したあとは、x の型が整数でなければ `cannot use iteration variable of type %s` を出す（go.dev/issue/67027。`var f float64; for f = range 10`）。型が nil か Invalid の反復変数は `usedVars` に入れる。guff には次の 4 つの差があった。
+- `y` に expr が無かった。そのため `cannot use value of type int as string value in assignment` が**位置 0** で出ていた。
+- iteration variable の検査が無かった。
+- 文字列の range の値が `int32` と表示されていた（上流は `universeRune`＝`rune`）。
+- invalid な range（`for a, b := range 1.5`、send-only chan）と、int の range の余分な変数（`for x, y := range 10`）で、偽の `declared and not used` を出していた。
+
+**測定**: go1.27.1 の go/types（全 Error を出す小さな main）と `tests/range_clause_operands.rs` の 34 行が完全一致した。fixture は次の形を含む。
+- range over int を float64／string／named int／uint8 overflow／`g()`／named 変数へ代入する形。
+- slice・map の key/value・chan・string・range-over-func の 1/2 変数。
+- 左辺が `t.f`／`a[0]`／`*p` の形。
+- `~int` の型パラメータ。
+- `:=` の各型と invalid range。
+
+上流 testdata のうち `range` を含む 30 ファイルで main と比べた。変わった 4 行（spec/range.go:105 ×2、spec/range_int.go:171・188）はすべて `ERROR` 注釈と一致し、失った行は 0。
+
+**残り**: `lhs_var` が上流の「左辺の識別子は use ではない」（`usedVars` の退避と復元）を移植していない。そのため `var f int; f = 1` で上流の `declared and not used: f` を guff は出さない（range に限らない既存差）。`var _ string = f0()` の `exclude` は DEFERRED のまま。
