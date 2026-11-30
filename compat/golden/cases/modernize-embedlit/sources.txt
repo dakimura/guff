@@ -1,0 +1,9 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# x/tools v0.52.0's embedlit testdata, verbatim, plus guff's own shapes
+# (one per branch upstream's file does not reach) and a go1.26 file.
+embedlit/embedlit.go  crates/guff-style/tests/testdata/modernize/upstream-v0.52.0/embedlit/embedlit.go
+embedlit/embedlit_go127.go  crates/guff-style/tests/testdata/modernize/upstream-v0.52.0/embedlit/embedlit_go127.go
+extra/embedlit_extra.go  crates/guff-style/tests/testdata/modernize/embedlit_extra.go
+extra/embedlit_go126.go  crates/guff-style/tests/testdata/modernize/embedlit_go126.go
