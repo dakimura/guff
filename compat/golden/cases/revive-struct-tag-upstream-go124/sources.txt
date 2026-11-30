@@ -1,0 +1,3 @@
+# revive v1.17.1 test/struct_tag_test.go TestStructTagAfterGo1_24, plus extra.go (not upstream) under go 1.24.
+st/struct_tag.go                              crates/guff-revive/tests/testdata/revive/struct-tag-upstream-v1.17.1/go1.24/struct_tag.go
+st/extra.go                                   crates/guff-revive/tests/testdata/revive/struct-tag-upstream-v1.17.1/go1.23/extra.go

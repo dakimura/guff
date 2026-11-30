@@ -71,7 +71,7 @@ Phase 8（`docs/PHASE8-LEDGER.md`）と同じ作り方: 出力ではなく**上�
 | 6 | 2.15 の linter 群 | exhaustive（L、typeswitch は別 L）、predeclared（M）、gocognit（M）、iface（S）、errcheck（M）、revive（M×2＋S×7）、canonicalheader・paralleltest・loggercheck ゲート・golines pin（S）、wrapcheck（M）、loggercheck nilness（L） | 計 L×4 程度 |
 | 7 | x/tools 0.52 | SSA の評価順 2 件（M）、modernize の過剰報告 3 形・stringscut fix（M）、stringintconv fix（M）、goimports embed（S）、import cycle（M〜L） | M×4 |
 | 8 | staticcheck 0.8.2・core の小物 | SelectorName（S）、custom 版 hash（M）、`fast` 集合（M）、警告類（S） | M×2＋S×4 |
-| 9 | 低優先 | go-types T6/T7（文言・不正コード専用）、nilness DFA（Phase 8 staticcheck-ir #7 に合流、L）、revive struct-tag チェッカー（L） | — |
+| 9 | 低優先 | go-types T6/T7（文言・不正コード専用）、nilness DFA（Phase 8 staticcheck-ir #7 に合流、L）、revive struct-tag チェッカー（L、**done** 2026-12-01） | — |
 
 見積もり（Phase 8 の速度で）: 1〜4 が 1.5〜2 週、5〜8 が 1.5〜2 週。合計 **3〜4 週**。
 
@@ -670,7 +670,7 @@ golangci 側の wrapper（`pkg/golinters/<name>/`、`pkg/goformatters/golines/`�
 | R6 | golangci revive.go `safeTomlSlice` 削除 | config-schema | viper は既に `map[string]any` を渡すので変換は no-op だった | — | not-applicable | S | — |
 | R7 | rule/function_length.go `return nil`→`continue` | behavior | 空 body の関数でファイル全体を打ち切るバグの修正。guff はそのバグを意図的に再現している | guff-revive/src/rules/function_length.rs:62-90 | **done (P9-6)** | S | function_length1.go（`funLengthEmpty` 追加）、golden extended_bad.go:294:1（実測 `exp/rv2/fl`, `ac` で gcl-only） |
 | R8 | rule/max_public_structs.go | behavior | exported な **struct** の TypeSpec だけ数える（2.14 は先頭 1 バイトの ToUpper 比較で interface・名前付き型・`_foo` も数え、`Éclair` は数えなかった）。guff には **rule 自体が無い**。**P9-6 で rule を新設**（`ast.IsExported` は先頭 rune の大文字判定、関数内・alias・generic も数える）。golden `revive-max-public-structs-upstream` 1/1、`revive-v1171-upstream` の shapes_mps_* | guff-revive/src/config.rs:43-126（EXTENDED_RULES に無い）, rules/mod.rs | **done (P9-6)** | S | max_public_structs.go, max_public_structs_ok.go（実測 mps.go:1:1 が gcl-only） |
-| R9 | rule/struct_tag.go `useTagNbr` | behavior | asn1 / cbor / protobuf のタグ番号を key ごとの名前空間に。guff はこの 3 つのチェッカー自体が無い（「DEFERRED」）ので今回の差分は偶然一致だが、struct_tag.go の他の MATCH は落ちたまま | guff-revive/src/rules/struct_tag.rs:3-4 | needs-port | L | struct_tag.go（`CrossFormatTagNumbers` ほか）, go1.24/struct_tag.go |
+| R9 | rule/struct_tag.go `useTagNbr` | behavior | asn1 / cbor / protobuf のタグ番号を key ごとの名前空間に。guff はこの 3 つのチェッカー自体が無い（「DEFERRED」）ので今回の差分は偶然一致だが、struct_tag.go の他の MATCH は落ちたまま | guff-revive/src/rules/struct_tag.rs | **done**（2026-12-01 autopilot。17 チェッカー全部・`checkContext`（タグ名／番号の重複、codec の `_struct`）・`Configure`（user-defined options と `!key`）・fatih/structtag の parser・go1.24 の omitzero を移植。golden 5 case＝上流 testdata 4 本＋extra で計 276 行が桁まで一致） | L | struct_tag.go（`CrossFormatTagNumbers` ほか）, go1.24/struct_tag.go |
 | R10 | rule/unnecessary_format.go `strconv.Unquote` | behavior | 書式は**値**で `%` を探す（`"\x25d"` は黙る）。guff は引用符を剥がすだけ。**P9-6 で修正**（`guff_gostd::strconv::unquote`）。併せて**既存の乖離**: guff の関数表は上流 27 行のうち 5 行（fmt.Errorf/Printf/Sprintf/Fprintf, log.Printf）だけだった → 表を丸ごと移植（Appendf / scan 系 / log.Fatalf・Panicf / logger.* / t・b・f.* / trace.Logf） | rules/unnecessary_format.rs:134-142, util.rs:288-297 | **done (P9-6)** | S | unnecessary_format.go 末尾 4 行（実測 un.go:26:7 が guff-only） |
 | R11 | rule/unnecessary_format.go `fmt.Sprintf` の文言（**既存の乖離**） | message | 上流の alternative は `` `"fmt.Sprint" or just the string itself"` `` で末尾に `"` が付く（v1.17.0 から同じ）。guff は付けていない。**P9-6 で修正** | rules/unnecessary_format.rs:31 | **done (P9-6)** | S | unnecessary_format.go（MATCH の `itself"/`、実測 un.go:27:7 の文言差） |
 | R12 | rule/unnecessary_if.go | behavior | then/else の真偽値が**相補**で、代入トークンが同じ、両側の lhs が 1 個のときだけ。併せて: 上流は `exprs[0].(*ast.Ident)` で括弧を剥がさないが guff は `unparen` している（既存の乖離、未実測）。**P9-6 で移植**。併せて**既存の乖離** 3 つ: 上流は FuncDecl の body だけを walk し（package var の closure は見ない）、報告した if の部分木に降りない（`return nil`）。cond / lhs の描画は `GoFmt`（実 printer。`something+10`、FuncLit の改行）で、guff の簡易描画では一致しなかった。golden `revive-v1171-upstream` 63/63 | rules/unnecessary_if.rs:69-114 | **done (P9-6)** | S | unnecessary_if.go 末尾（実測 un.go:7:2 が guff-only） |
@@ -743,6 +743,6 @@ golangci 側の wrapper（`pkg/golinters/<name>/`、`pkg/goformatters/golines/`�
 | G | loggercheck ruleset ゲート | L1 | S | golden loggercheck を regen、klog / logr の fixture を足す（現 fixture は slog だけで、ゲート後は全部沈黙して何も測らない） |
 | H | loggercheck nilness（自前 SSA + noReturn） | L2 | L | v0.13.0 タグの testdata/src/a/nilness 全体（91 want）を上流 testdata ごと |
 | I | golines pin を v0.16.0 に | G1 | S | compat/pins.json、fmt case 1 本 |
-| 後回し | revive struct-tag の asn1 / cbor / protobuf チェッカー | R9 | L | struct_tag.go 全体 |
+| 後回し | revive struct-tag の asn1 / cbor / protobuf チェッカー（**done** 2026-12-01） | R9 | L | struct_tag.go 全体 |
 
 件数: needs-port 22、already-matches 3、unsure 2、not-applicable 14（計 41 行）。

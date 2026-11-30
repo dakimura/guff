@@ -1,0 +1,2 @@
+# revive v1.17.1 test/struct_tag_test.go TestStructTagWithOmittedTags.
+st/struct_tag_user_options_omit.go            crates/guff-revive/tests/testdata/revive/struct-tag-upstream-v1.17.1/omit/struct_tag_user_options_omit.go

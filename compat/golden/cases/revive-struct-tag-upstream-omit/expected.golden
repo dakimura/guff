@@ -1,0 +1,41 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-struct-tag-upstream-omit
+# Produced by running golangci-lint on compat/golden/cases/revive-struct-tag-upstream-omit/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+st/struct_tag_user_options_omit.go:9:27:revive:warning:struct-tag: unknown option "flow" in json tag
+st/struct_tag_user_options_omit.go:15:27:revive:warning:struct-tag: unknown option "flow" in bson tag
+st/struct_tag_user_options_omit.go:20:28:revive:warning:struct-tag: unknown option "commmma" in url tag
+st/struct_tag_user_options_omit.go:27:20:revive:warning:struct-tag: unknown option "unknownOption" in datastore tag
+st/struct_tag_user_options_omit.go:32:20:revive:warning:struct-tag: unknown option "unknownOption" in mapstructure tag
+st/struct_tag_user_options_omit.go:54:14:revive:warning:struct-tag: useless option mySpannerOption for ignored field in spanner tag
+st/struct_tag_user_options_omit.go:55:14:revive:warning:struct-tag: unknown option "unknownOption" in spanner tag
+st/struct_tag_user_options_omit.go:59:15:revive:warning:struct-tag: unknown option "" in bson tag
+st/struct_tag_user_options_omit.go:60:15:revive:warning:struct-tag: useless option omitempty for ignored field in bson tag
+st/struct_tag_user_options_omit.go:61:15:revive:warning:struct-tag: useless options omitempty,omitempty for ignored field in bson tag
+st/struct_tag_user_options_omit.go:62:15:revive:warning:struct-tag: unknown option "" in datastore tag
+st/struct_tag_user_options_omit.go:63:15:revive:warning:struct-tag: useless option omitempty for ignored field in datastore tag
+st/struct_tag_user_options_omit.go:64:15:revive:warning:struct-tag: useless options omitempty,omitempty for ignored field in datastore tag
+st/struct_tag_user_options_omit.go:66:15:revive:warning:struct-tag: useless option omitempty for ignored field in json tag
+st/struct_tag_user_options_omit.go:67:15:revive:warning:struct-tag: useless options omitempty,omitempty for ignored field in json tag
+st/struct_tag_user_options_omit.go:68:15:revive:warning:struct-tag: unknown option "" in mapstructure tag
+st/struct_tag_user_options_omit.go:69:15:revive:warning:struct-tag: useless option squash for ignored field in mapstructure tag
+st/struct_tag_user_options_omit.go:70:15:revive:warning:struct-tag: useless options omitempty,omitempty for ignored field in mapstructure tag
+st/struct_tag_user_options_omit.go:71:15:revive:warning:struct-tag: unknown or malformed option "" in properties tag
+st/struct_tag_user_options_omit.go:72:15:revive:warning:struct-tag: useless option default=15 for ignored field in properties tag
+st/struct_tag_user_options_omit.go:73:15:revive:warning:struct-tag: useless options layout=2006-01-02,default=2006-01-02 for ignored field in properties tag
+st/struct_tag_user_options_omit.go:74:15:revive:warning:struct-tag: unknown option "" in spanner tag
+st/struct_tag_user_options_omit.go:75:15:revive:warning:struct-tag: useless option mySpannerOption for ignored field in spanner tag
+st/struct_tag_user_options_omit.go:76:15:revive:warning:struct-tag: useless options mySpannerOption,mySpannerOption for ignored field in spanner tag
+st/struct_tag_user_options_omit.go:80:15:revive:warning:struct-tag: unknown option "" in url tag
+st/struct_tag_user_options_omit.go:81:15:revive:warning:struct-tag: useless option omitempty for ignored field in url tag
+st/struct_tag_user_options_omit.go:82:15:revive:warning:struct-tag: useless options omitempty,omitempty for ignored field in url tag
+st/struct_tag_user_options_omit.go:83:15:revive:warning:struct-tag: unknown option "" in xml tag
+st/struct_tag_user_options_omit.go:84:15:revive:warning:struct-tag: useless option omitempty for ignored field in xml tag
+st/struct_tag_user_options_omit.go:85:15:revive:warning:struct-tag: useless options omitempty,omitempty for ignored field in xml tag
+st/struct_tag_user_options_omit.go:86:15:revive:warning:struct-tag: unknown option "" in yaml tag
+st/struct_tag_user_options_omit.go:87:15:revive:warning:struct-tag: useless option omitempty for ignored field in yaml tag
+st/struct_tag_user_options_omit.go:88:15:revive:warning:struct-tag: useless options omitempty,omitempty for ignored field in yaml tag

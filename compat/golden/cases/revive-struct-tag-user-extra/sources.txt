@@ -1,0 +1,2 @@
+# Not upstream: user-defined options for asn1/protobuf/validate LHS, whitespace and empty entries, omitted keys vs the unexported-field warning.
+st/extra_user.go                              crates/guff-revive/tests/testdata/revive/struct-tag-upstream-v1.17.1/user_extra/extra_user.go
