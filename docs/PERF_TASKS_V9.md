@@ -79,6 +79,7 @@
 | AST の早期解放（V9-9。サイズではなく寿命） | — | — | 2 | RSS −103〜112 MiB（−7.5%。instructions +0.6〜0.9%、wall 中立） |
 | Info maps の早期解放（V9-10。寿命） | — | — | 8（本番。ほかはテストの struct リテラル） | RSS −43〜49 MiB（−3.5%。instructions・wall 中立） |
 | printer の size probe 打ち切り（V9-11。仕事量） | — | — | 0（printer 内で完結） | formatter の instructions −22〜25%、prometheus `run` −5.6%（wall・RSS 中立） |
+| 依存ファイルの読み直しをやめる（V9-12。syscall） | — | — | 0（analyzer 2 つに guard 1 行ずつ） | instructions cold −2.4% / warm −3.3%、wall −0.04〜0.05s（全ペア同符号）、RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -771,6 +772,60 @@ native の goimports は gofmt と同じ `format::source_opt` を通ります。
 
 **2 vCPU の CI runner では format が analyze と CPU を取り合う**ので、wall にも効く可能性があります（未測定）。
 
+### V9-12 — seed が読んだ依存ファイルを analyzer が開き直さない（**完了 / 2026-11-30。instructions cold −2.4% / seed warm −3.3%**）
+
+V9-11 の後に prometheus cold を `samply` で取り直し、**サンプルを `threadCPUDelta` で重み付けすると**
+（待機を除く代わりに、実際に CPU を使った時間で数える）、self の 1 位は `__open` の **7.8%** でした。
+`read` は 4.6% です。重み付けしないと `read` が 14.6% に見えますが、これはディスク待ちのサンプルを含んでいます。
+`open` の呼び出し元のうち、analyze 中のものが 2 つありました。
+
+| 呼び出し元 | `open` の CPU | 包含 CPU | 何を読んでいたか |
+|---|---:|---:|---|
+| `staticcheck::sa1019::dep_facts` → `scan_import_deprecated` | 2.3% | 4.0% | 依存パッケージの全ファイル（`Deprecated:` の doc を探す） |
+| `govet::inline::dependency_inline_decls` | 1.1% | 2.0% | 依存パッケージの全ファイル（`//go:fix inline` を探す。296 pkg・6,911 ファイル） |
+
+どちらもプロセス全体のキャッシュを持っていて、**重複スキャンはほぼありませんでした**（一時的な計測で
+inline は 298 回中 296 種、sa1019 は 642 回すべて別のパッケージ）。コストは初回の読み込みそのものです。
+しかも、どちらも読んだ直後に substring の probe をかけ、**ほぼ全ファイルを捨てていました**。
+inline のうちルートモジュールのファイル（バイトがメモリに残っているもの）は 349 本だけで、
+残りの 6,500 本はモジュールキャッシュと GOROOT です。
+
+**一方で、source seed はこれらのファイルを毎回読んでいます**。warm でも、overlay キャッシュのキー
+（`pkg_self_hash_from_sources`）を作るために読みます。そこで `guff_packages::source_hints` を足しました。
+seed（と root の typecheck）がバイトを持っている間に、ファイルごとに「`go:fix` を含むか」
+「`Deprecated:` を含むか」の 2 ビットを記録します。analyzer は、**「含まない」と記録されたファイルだけ**
+開かずに飛ばします。記録が無いファイル（export data の依存・seed が読まない test ファイルなど）と、
+含むと記録されたファイルは、従来どおり読みます。
+`--watch` は同じプロセスで pass を重ねるので、変更されたファイルの印は `reclaim_and_invalidate` で
+消します（次にそのファイルを source から読んだ pass が記録し直すまでは、analyzer が自分で読みます）。
+
+**出力が変わらない理由**: 各ビットは消費側の probe の**必要条件**です。`go:fix` は inline の
+`may_carry_fix_inline` と同じ文字列です。sa1019 の 3 つの形（`// Deprecated:`・`* Deprecated:`・
+`\nDeprecated:`）はどれも `Deprecated:` を含みます。package doc の probe は、ファイルの先頭部分を探すだけです。
+
+**キーはパスのコピーではなく、BLAKE3 の先頭 128 ビットにしました。** 最初の版は
+`HashMap<PathBuf, _>` で、peak RSS が**全 8 ペアで約 +13 MiB** 増えました。表そのものは
+13.4k エントリで 2〜3 MiB のはずです。増えた原因は、小さな長寿命の確保（パス 1 本約 122 B）を
+seed のワーカースレッドで行ったことだと考えています。これが同じサイズクラスの一時確保（AST ノード）と
+ページを共有し、ページが使い直せなくなります（§3.6 の「mimalloc の再利用はスレッド単位」と同じ現象）。
+キーを固定長にすると、この増分は消えました。
+
+実測（prometheus `./...`、`.golangci.yml`、main と交互 4 ラウンド、順序は毎ラウンド入れ替え。
+出力 58 件は全 16 実行で一致（`Pos.Offset` を除いて比較）。prometheus の依存由来の SA1019 1 件も残っている）:
+
+| | main（中央値） | after（中央値） | |
+|---|---:|---:|---|
+| cold instructions | 132.42G | **129.20G** | **−2.4%**、全ペアで同符号 |
+| seed warm instructions | 95.93G | **92.74G** | **−3.3%**、全ペアで同符号 |
+| cold wall | 2.49s | 2.45s | −0.02〜−0.05s、全ペアで同符号 |
+| seed warm wall | 1.73s | 1.68s | −0.04〜−0.05s、全ペアで同符号 |
+| cold max RSS | 1302 MiB | 1284 MiB | −11〜−27 MiB（全ペアで同符号。ただし揺れの幅に近い） |
+| seed warm max RSS | 1237 MiB | 1241 MiB | 中立（−9〜+20） |
+
+**測り方のメモ**: samply の mac 版は、待機中のスレッドもサンプルします。`samples.threadCPUDelta`（µs）で
+重み付けすると、待機を手で除かなくても CPU 時間の内訳になります。`read` は重み付けの有無で 14.6% → 4.6% と
+大きく変わりました。
+
 ---
 
 ## 3. 測って「やらない」と確定したもの（第8弾 §5 に追加）
@@ -873,6 +928,29 @@ reclaim できるはずです。結果は main と同じでした（1437/1438/14
 **次にこの方向を試すなら、analyze の `Sched` を「global pool の 4 本＋追加の 6 本」で
 共有させる形が要ります**（rayon の scope は pool をまたげません）。期待値は最大でも −90 MiB（−6%）です。
 
+### 3.7 型アリーナを「全 importer の fact action 後」に解放しない — 2026-11-30
+
+§4 の 7 にあった「アリーナを落とすには『全 importer の fact action が終わったら』というカウンタが要る」案です。
+作る前に上限を測りました（prometheus `./...` cold、`GUFF_DEBUG_RSS=1` の `post analyze` 行）。
+
+```
+type slots:   bases=1 base len=753076  cap=1376256  overlays len=82200  cap=107056
+object slots: bases=1 base len=1112051 cap=2138624  overlays len=120470 cap=176664
+scope slots:  bases=1 base len=220298  cap=252992   overlays len=77077  cap=104160
+```
+
+- **base は全パッケージで 1 本を共有しています**（seed の base。`bases=1`）。そのため、どのパッケージの
+  artifacts を落としても base は解放されません。§4 の 3 の「objects / scopes の base が型と同じ目に
+  遭っているか」も、この行で答えが出ました。**遭っていません**（どちらも `bases=1`）。
+- 解放できるのはパッケージごとの overlay だけです。cap×要素サイズで見積もると、types 約 7 MiB、
+  objects 約 11 MiB、scopes 約 10 MiB です（scopes は全体 35.4 MiB を cap の比で按分）。**合計の上限は約 28 MiB**です。
+- しかも上限どおりには減りません。解放は「そのパッケージを import する root が全部終わった後」なので、
+  peak の時点で解放済みなのはその一部です。さらに §4.1 のとおり、attribution の減り幅は peak RSS の減り幅の
+  上限であって、予想値ではありません。
+
+prometheus の peak RSS は 1 回ごとに ±20〜60 MiB 揺れます。期待値はその揺れより小さく、新しいカウンタと
+use-after-release の危険に見合いません。
+
 ---
 
 ## 4. 次のセッションへの引き継ぎ
@@ -887,7 +965,7 @@ reclaim できるはずです。結果は main と同じでした（1437/1438/14
    **2026-11-29: 型 slot の 5.1M は重複ではなく seed base の丸ごとコピー 5 本でした**（§V9-3）。
    要素単位の copy-on-write にして peak RSS −300 MiB。**`GUFF_DEBUG_RSS=1` の
    `type slots: bases=` が 1 でなければ、また誰かが共有 base を書いています**。
-   objects / scopes の base が同じ目に遭っているかは未測定（同じ内訳行を足せば 1 回で分かります）。
+   ~~objects / scopes の base が同じ目に遭っているかは未測定~~ **2026-11-30 に測定。遭っていません（どちらも `bases=1`。§3.7）。**
 4. `V9-4` はユーザー承認が要る意味論の変更を含みます。勝手に入れないでください。
 5. `V9-5`（`--watch`）は**アイドル RSS の目標値を決めてから**。
    いまの実装が型を毎回捨てているのは事故ではなく設計です。
@@ -905,7 +983,8 @@ reclaim できるはずです。結果は main と同じでした（1437/1438/14
    Info maps は artifacts と `Arc` を共有しているので、package 側だけ外しても効きません。
    **2026-11-30（V9-10）: 両方の参照を同じタイミングで外して peak RSS −43〜49 MiB。** アリーナは
    fact の継承が importer 側から読むので残しています。これを落とすには「全 importer の fact action が
-   終わったら」というカウンタが別に要ります。
+   終わったら」というカウンタが別に要ります。**2026-11-30: 上限を測ったら約 28 MiB でした。base が共有なので、
+   落とせるのは overlay だけです。作りません（§3.7）。**
    **RSS を probe で測る前に §V9-9 の「macOS では解放しても RSS が下がらない」を読んでください。**
 
 ### 4.1 この回の手順（そのまま再利用できます）

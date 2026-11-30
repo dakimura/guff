@@ -24,6 +24,7 @@ mod preset;
 mod rss;
 mod seed_cache;
 mod speculate;
+pub mod source_hints;
 mod typecheck;
 
 pub use config::Config;

@@ -887,6 +887,11 @@ fn dependency_inline_decls(
     let mut out = HashSet::new();
     let mut consts = HashMap::new();
     for file in files {
+        // The seed already read most dependency files; its hint is the same
+        // `go:fix` probe as below, so a file it rules out need not be opened.
+        if guff_analysis::source_hints::lookup(&file).is_some_and(|h| !h.may_contain_go_fix()) {
+            continue;
+        }
         let Ok(src) = fs::read(&file) else {
             continue;
         };

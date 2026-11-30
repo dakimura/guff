@@ -668,6 +668,13 @@ fn scan_import_deprecated(
             // this analyzer's CPU on prometheus `./...`.
             Some(bytes) => bytes,
             None => {
+                // Both probes below search for a form of `Deprecated:`; a file
+                // the seed read without one cannot be `interesting`.
+                if guff_analysis::source_hints::lookup(path)
+                    .is_some_and(|h| !h.may_contain_deprecated())
+                {
+                    continue;
+                }
                 let read = if need_objects {
                     fs::read(path).ok()
                 } else {

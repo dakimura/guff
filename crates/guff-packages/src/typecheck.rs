@@ -515,6 +515,9 @@ pub fn typecheck_package_with_seed(
             }
         };
         detail::add(&detail::READ_NS, t_read);
+        // Another root's govet `inline` reads this package's files by path
+        // (it only has the importee's file list); see `source_hints`.
+        crate::source_hints::record([(path.as_path(), src.as_slice())]);
         // Prefer a stable path string for diagnostics (compat/R21 diffs on
         // file:line:linter). Fall back to the basename only when the path is
         // not valid UTF-8.
@@ -1152,6 +1155,9 @@ fn build_source_seed_inner(
             // Read each source file once; the bytes feed both the self-hash key
             // and (on a miss) the parser, so a miss never re-reads from disk.
             let sources = read_dep_sources(&seed_files);
+            // The analyzers that probe dependency files for a marker (govet
+            // `inline`, SA1019) skip the ones these bytes rule out.
+            crate::source_hints::record(sources.iter().map(|(p, s)| (p.as_path(), s.as_slice())));
             let self_hash = persist
                 .as_ref()
                 .map(|_| crate::seed_cache::pkg_self_hash_from_sources(&pkg.pkg_path, &sources));
