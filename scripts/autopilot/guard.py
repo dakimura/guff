@@ -27,6 +27,8 @@ WORKER_RULES = [
      "タグと release はドライバ（release.sh）の仕事。ワーカーは作らない。"),
     (r"\bgh\s+pr\s+(merge|review)\b",
      "マージとレビュー判定はドライバ（run.sh）の仕事。PR を出したら AUTOPILOT_RESULT を出して終わる。"),
+    (r"\bgh\s+issue\s+(create|comment|close|edit|reopen|delete)\b",
+     "人間への質問は ~/.guff-autopilot/question.md に書く。issue の作成・回答の取り込みはドライバ（human_issues.py）の仕事。"),
     (r"\bgh\s+(api\s+\S*rulesets|repo\s+(edit|delete))\b",
      "リポジトリ設定は変更しない。"),
     (r"\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b",
