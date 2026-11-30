@@ -132,7 +132,8 @@ pub use conversions::{
 pub use format::{ndigits, qualifier, strip_annotations};
 pub use importer::{ImportCtx, Importer};
 pub use infer::{
-    core_term, infer, is_parameterized, kill_cycles, rename_tparams, CoreTerm, InferResult,
+    core_term, infer, infer_explained, is_parameterized, kill_cycles, rename_tparams, CoreTerm,
+    InferNotes, InferResult, Unsatisfied,
 };
 pub use instantiate::{
     instantiate, new_alias_instance, new_named_instance, new_signature_instance,

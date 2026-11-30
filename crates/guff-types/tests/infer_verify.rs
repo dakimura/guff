@@ -10,10 +10,8 @@
 //!
 //! A known type argument missing a constraint *method* fails earlier upstream,
 //! inside `infer` (step 2's `hasAllMethods`): `in call to fm, X (type q.U) does
-//! not satisfy q.I (missing method M)`. guff's step 2 ignores that failure
-//! (`infer.rs`), so `verify` catches it instead — same position, same cause,
-//! but without the `in call to fm, X (type …)` prefix. Those two lines are
-//! asserted separately below so the difference stays visible.
+//! not satisfy q.I (missing method M)`, and `verify` never runs
+//! (`tests/infer_step2_cause.rs` covers that step's shapes).
 //!
 //! Expected lines are go1.27.1's go/types output (source importer, module
 //! `example.com` with packages `q` and `p`), sorted by position.
@@ -98,6 +96,8 @@ fn inferred_type_arguments_are_verified() {
         "18:2: string does not satisfy q.Num (string missing in ~int | ~float64)",
         "19:2: []int does not satisfy comparable",
         "20:2: func() does not satisfy comparable",
+        "21:2: in call to fm, X (type q.U) does not satisfy q.I (missing method M)",
+        "22:2: in call to fm, X (type q.T) does not satisfy q.I (method M has pointer receiver)",
         "23:2: S does not satisfy q.Num (S missing in ~int | ~float64)",
         "24:2: S does not satisfy q.Num (S missing in ~int | ~float64)",
         "25:5: S does not satisfy q.Num (S missing in ~int | ~float64)",
@@ -108,15 +108,5 @@ fn inferred_type_arguments_are_verified() {
         "30:18: S does not satisfy q.Num (S missing in ~int | ~float64)",
         "31:9: S does not satisfy q.Num (S missing in ~int | ~float64)",
     ];
-    // DEFERRED: upstream's lines here are `in call to fm, X (type q.U) does
-    // not satisfy q.I (missing method M)` and `… X (type q.T) … (method M has
-    // pointer receiver)`, reported by `infer`'s method step (see `infer.rs`).
-    let method_step = [
-        "21:2: q.U does not satisfy q.I (missing method M)",
-        "22:2: q.T does not satisfy q.I (method M has pointer receiver)",
-    ];
-    let (method, rest): (Vec<String>, Vec<String>) =
-        got.into_iter().partition(|l| l.starts_with("21:") || l.starts_with("22:"));
-    assert_eq!(rest, want);
-    assert_eq!(method, method_step);
+    assert_eq!(got, want);
 }

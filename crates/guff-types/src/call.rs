@@ -23,7 +23,7 @@ use guff_types_errors::Code;
 use crate::arena::{ObjectData, TypeData, TypeId};
 use crate::check::Checker;
 use crate::exprstring::expr_string;
-use crate::infer::{infer, rename_tparams, InferResult};
+use crate::infer::{infer_explained, rename_tparams, InferNotes, InferResult};
 use crate::instantiate::instantiate;
 use crate::lookup::{
     interface_ptr_error, is_interface_ptr, lookup_field_or_method, lookup_field_or_method_fold,
@@ -291,6 +291,23 @@ impl Checker {
             }
         }
         x.expr = Some(call_e);
+        // If type inference failed, a parameterized result must be invalidated
+        // (operands cannot have a parameterized type). `arguments` hands back
+        // the generic signature only when inference stopped.
+        if x.mode == OperandMode::Value {
+            let sig_tparams: Vec<TypeId> =
+                crate::signature::signature_type_params(&self.types, sig)
+                    .map(|l| l.list().to_vec())
+                    .unwrap_or_default();
+            if let Some(t) = x.typ {
+                if !sig_tparams.is_empty()
+                    && crate::infer::is_parameterized(&self.types, &self.objects, &sig_tparams, t)
+                {
+                    x.mode = OperandMode::Invalid;
+                    x.typ = Some(self.invalid_type());
+                }
+            }
+        }
         ExprKind::Statement
     }
 
@@ -446,7 +463,8 @@ impl Checker {
             let untyped: Vec<Option<TypeId>> = vec![None; args.len()];
             let typ_table = self.typ.clone();
             let enable_iface_inference = self.allow_version(&crate::version::go1_21());
-            let result = crate::infer::infer(
+            let mut notes = InferNotes::default();
+            let result = infer_explained(
                 &mut self.types,
                 &mut self.objects,
                 &self.packages,
@@ -457,7 +475,23 @@ impl Checker {
                 &untyped,
                 &typ_table,
                 enable_iface_inference,
+                &mut notes,
             );
+            // Step 2's constraint failures are reported bare here: upstream's
+            // `funcInst` calls `err.report()` with no `in call to` wrapper.
+            let unsatisfied = {
+                let inferred: Vec<Option<TypeId>> = match &result {
+                    InferResult::Ok(ts) => ts.iter().copied().map(Some).collect(),
+                    InferResult::Failed(ts) => ts.clone(),
+                };
+                self.infer_unsatisfied(&tparams2, &inferred, &notes)
+            };
+            if let Some(msg) = unsatisfied {
+                self.error(pos, Code::CannotInferTypeArgs, msg);
+                x.mode = OperandMode::Invalid;
+                x.typ = Some(self.invalid_type());
+                return Vec::new();
+            }
             let targs = match result {
                 InferResult::Ok(ts) => ts,
                 InferResult::Failed(_) => {
@@ -667,8 +701,10 @@ impl Checker {
                 partial_targs,
                 &atargs,
             ) {
-                Some(s) => s,
-                None => return None,
+                Ok(s) => s,
+                // Inference stopped: `arguments` returns early, with the
+                // generic signature when upstream's `rsig` is still `sig`.
+                Err(rsig) => return rsig,
             }
         } else {
             sig
@@ -775,7 +811,7 @@ impl Checker {
         ddd: bool,
         partial_targs: &[TypeId],
         atargs: &[Vec<TypeId>],
-    ) -> Option<TypeId> {
+    ) -> Result<TypeId, Option<TypeId>> {
         // Build the parameter tuple matching the call's argument count
         // (variadic functions need their tail expanded — `infer` requires
         // `params.len() == args.len()`).
@@ -931,7 +967,8 @@ impl Checker {
         // Go enables shared-method interface inference for go1.21+ (an unset
         // language version defaults to current, so this is on by default).
         let enable_iface_inference = self.allow_version(&crate::version::go1_21());
-        let result = infer(
+        let mut notes = InferNotes::default();
+        let result = infer_explained(
             &mut self.types,
             &mut self.objects,
             &self.packages,
@@ -942,7 +979,33 @@ impl Checker {
             &untyped_types,
             &typ_table,
             enable_iface_inference,
+            &mut notes,
         );
+        // A constraint violation found by `infer`'s step 2 ends the call
+        // there, as upstream's `infer` returns nil: `arguments` reports
+        // `in call to f, X (type T) does not satisfy C[ cause]` at the call and
+        // neither instantiates nor verifies.
+        let unsatisfied = {
+            let inferred: Vec<Option<TypeId>> = match &result {
+                InferResult::Ok(ts) => ts.iter().copied().map(Some).collect(),
+                InferResult::Failed(ts) => ts.clone(),
+            };
+            self.infer_unsatisfied(&renamed_tparams, &inferred, &notes)
+        };
+        if let Some(msg) = unsatisfied {
+            let fun = crate::exprstring::expr_string(&call.fun);
+            self.error(
+                call.pos().0 as u32,
+                Code::CannotInferTypeArgs,
+                format!("in call to {}, {}", fun, msg),
+            );
+            // Upstream's `arguments` returns with `rsig` still the generic
+            // `sig`, and `callExpr` types the call from it — invalidating the
+            // result only when it mentions the type parameters. So
+            // `var s string = fr(q.U{})` with `fr[X q.I](X) int` still reports
+            // the assignment.
+            return Err(Some(sig));
+        }
         match result {
             InferResult::Ok(targs) => {
                 // The first `callee_ntparams` entries belong to the callee; the
@@ -985,7 +1048,7 @@ impl Checker {
                 // — has nothing of its own to instantiate; the inference existed
                 // only to type the argument, which the loop above just did.
                 if callee_ntparams == 0 {
-                    return Some(sig);
+                    return Ok(sig);
                 }
                 let callee_targs: Vec<TypeId> =
                     targs.iter().copied().take(callee_ntparams).collect();
@@ -1037,7 +1100,7 @@ impl Checker {
                 // `F(args)`) to its inferred type arguments and instantiated
                 // signature.
                 self.record_instance(&call.fun, targs, inst);
-                Some(inst)
+                Ok(inst)
             }
             InferResult::Failed(_) => {
                 self.error(
@@ -1045,8 +1108,91 @@ impl Checker {
                     Code::CannotInferTypeArgs,
                     "cannot infer type arguments in call".to_string(),
                 );
-                None
+                Err(None)
             }
+        }
+    }
+
+    /// The message for a constraint violation `infer`'s step 2 ran into, if
+    /// any: `X (type T) does not satisfy C` for the core-term step and
+    /// `X (type T) does not satisfy C (cause)` for the method step
+    /// (go1.27.1 `infer.go`), without the caller's `in call to` wrapper.
+    ///
+    /// A method-step failure is guff's unifier's verdict, which is stricter
+    /// than upstream's on some shapes; it is reported only when the checker's
+    /// method-set check (`hasAllMethods`, with `Identical`) agrees, against the
+    /// constraint with the type arguments inferred so far substituted in. It
+    /// comes first because upstream stops at it (see `InferNotes::methods`).
+    fn infer_unsatisfied(
+        &mut self,
+        tparams: &[TypeId],
+        inferred: &[Option<TypeId>],
+        notes: &InferNotes,
+    ) -> Option<String> {
+        for &m in &notes.methods {
+            let iface = crate::typeparam::type_param_iface(
+                &mut self.types,
+                &self.objects,
+                &self.packages,
+                m.tpar,
+            );
+            let mut smap: crate::subst::SubstMap = Default::default();
+            for (&tp, t) in tparams.iter().zip(inferred.iter()) {
+                if let Some(t) = t {
+                    smap.insert(tp, *t);
+                }
+            }
+            let substituted = crate::subst::subst(
+                &mut self.types,
+                &mut self.objects,
+                &smap,
+                None,
+                &mut self.ctxt,
+                iface,
+            );
+            self.expand_instance_methods(m.tx);
+            self.ensure_method_sigs(m.tx);
+            if let Err(cause) = self.has_all_methods(m.tx, substituted, true) {
+                // The cause, though, names the constraint's own type
+                // parameters, as upstream's unifier compares against the
+                // unsubstituted `tpar.iface()`: `want Clone() X`, not
+                // `want Clone() D`. That check (with `Identical`, where
+                // upstream unifies) can fail earlier, on a method that only
+                // mentions a type parameter, so its cause is used only when it
+                // names the same method.
+                let failed = |this: &mut Self, t: TypeId| {
+                    this.missing_method(m.tx, t, true)
+                        .map(|mm| mm.method.name(&this.objects).to_string())
+                };
+                let want = failed(self, substituted);
+                let cause = match self.has_all_methods(m.tx, iface, true) {
+                    Err(c) if want.is_some() && failed(self, iface) == want => c,
+                    _ => cause,
+                };
+                return Some(format!(
+                    "{} (type {}) does not satisfy {} {}",
+                    self.type_str(m.tpar),
+                    self.type_str(m.tx),
+                    self.constraint_str(m.tpar),
+                    cause
+                ));
+            }
+        }
+        notes.core.map(|c| {
+            format!(
+                "{} (type {}) does not satisfy {}",
+                self.type_str(c.tpar),
+                self.type_str(c.tx),
+                self.constraint_str(c.tpar)
+            )
+        })
+    }
+
+    /// `tpar.Constraint()` rendered with the checker's qualifier.
+    fn constraint_str(&self, tpar: TypeId) -> String {
+        match crate::typeparam::type_param_constraint(&self.types, tpar) {
+            Some(c) => self.type_str(c),
+            None => "<nil>".to_string(),
         }
     }
 

@@ -2218,20 +2218,23 @@ fn a_type_parameter_named_only_in_a_constraint_is_inferred_from_methods() {
              func use(i Item) ItemView { return get(i) }",
             None,
         ),
-        // The method exists with the wrong signature: nothing binds V, so
-        // inference fails. Upstream words it "T (type Item) does not satisfy
-        // Viewer[V] (wrong type for method View)"; the verdict is the point.
+        // The method exists with the wrong signature: step 2's method check
+        // fails and inference stops there (go1.27.1 wording; the result `V`
+        // is parameterized, so the call is invalid and nothing follows).
         (
             "type Item struct{}\n\
              func (Item) View(int) string { return \"\" }\n\
              func use(i Item) string { return get(i) }",
-            Some("cannot infer type arguments in call"),
+            Some(
+                "in call to get, T (type Item) does not satisfy Viewer[V] \
+                 (wrong type for method View)\n\t\thave View(int) string\n\t\twant View() V",
+            ),
         ),
         // No such method.
         (
             "type Item struct{}\n\
              func use(i Item) int { return get(i) }",
-            Some("cannot infer type arguments in call"),
+            Some("in call to get, T (type Item) does not satisfy Viewer[V] (missing method View)"),
         ),
     ];
 
