@@ -191,6 +191,7 @@ impl<'eh> Scanner<'eh> {
         // we are inside a block, not between statements the parser will see.
         self.nl_pos = NO_POS;
         loop {
+            self.skip_ascii_run(is_plain_body_byte);
             let ch = self.ch;
             if ch < 0 {
                 return None;
@@ -224,6 +225,7 @@ impl<'eh> Scanner<'eh> {
     fn skip_string(&mut self) {
         let offs = self.offset - 1;
         loop {
+            self.skip_ascii_run(is_plain_string_byte);
             let ch = self.ch;
             if ch == '\n' as i32 || ch < 0 {
                 self.error(offs, "string literal not terminated");
@@ -288,6 +290,7 @@ impl<'eh> Scanner<'eh> {
         if self.ch == '/' as i32 {
             self.next();
             while self.ch != '\n' as i32 && self.ch >= 0 {
+                self.skip_ascii_run(is_plain_comment_byte);
                 self.next();
             }
         } else {
@@ -301,6 +304,41 @@ impl<'eh> Scanner<'eh> {
                     break;
                 }
             }
+        }
+    }
+
+    /// Advance over a run of ASCII bytes accepted by `pred`, leaving the
+    /// scanner exactly where repeated [`Scanner::next`] calls would leave it
+    /// on the **last** byte of the run (the caller's loop then calls `next`
+    /// once more as usual, which reads the terminator through the full path).
+    ///
+    /// No-op unless the current char itself is an ASCII byte accepted by
+    /// `pred`. `pred` must reject `\n` (so no skipped `next` would record a
+    /// line), NUL (an error in `next`) and every byte `>= 0x80` (multi-byte
+    /// decoding, BOM and invalid-UTF-8 errors); under those conditions each
+    /// skipped `next` is `offset = rd_offset; ch = src[rd_offset]; rd_offset += 1`
+    /// and nothing else, which is what this does in one step.
+    #[inline]
+    fn skip_ascii_run(&mut self, pred: impl Fn(u8) -> bool) {
+        #[cfg(test)]
+        if NO_ASCII_RUNS.with(|c| c.get()) {
+            return;
+        }
+        let ch = self.ch;
+        if !(0..RUNE_SELF).contains(&ch) || !pred(ch as u8) {
+            return;
+        }
+        debug_assert_eq!(self.rd_offset, self.offset + 1);
+        let src = &self.src;
+        let start = self.rd_offset;
+        let mut i = start;
+        while i < src.len() && pred(src[i]) {
+            i += 1;
+        }
+        if i > start {
+            self.offset = i - 1;
+            self.ch = src[i - 1] as i32;
+            self.rd_offset = i;
         }
     }
 
@@ -417,6 +455,7 @@ impl<'eh> Scanner<'eh> {
                 if self.ch == '\r' as i32 {
                     num_cr += 1;
                 }
+                self.skip_ascii_run(is_plain_comment_byte);
                 self.next();
             }
             let mut end = self.offset;
@@ -802,6 +841,7 @@ impl<'eh> Scanner<'eh> {
     fn scan_string(&mut self) -> String {
         let offs = self.offset - 1; // '"' already consumed
         loop {
+            self.skip_ascii_run(is_plain_string_byte);
             let ch = self.ch;
             if ch == '\n' as i32 || ch < 0 {
                 self.error(offs, "string literal not terminated");
@@ -852,6 +892,7 @@ impl<'eh> Scanner<'eh> {
             || (self.ch == '\n' as i32 && !self.insert_semi)
             || self.ch == '\r' as i32
         {
+            self.skip_ascii_run(|b| b == b' ' || b == b'\t' || b == b'\r');
             self.next();
         }
     }
@@ -862,6 +903,7 @@ impl<'eh> Scanner<'eh> {
     fn scan_identifier(&mut self) -> (usize, usize) {
         let offs = self.offset;
         while is_letter(self.ch) || is_digit(self.ch) {
+            self.skip_ascii_run(is_ascii_ident_byte);
             self.next();
         }
         (offs, self.offset)
@@ -1191,6 +1233,41 @@ fn digit_val(ch: i32) -> i32 {
 /// again when it is already valid UTF-8.
 fn lossy_string(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Turns [`Scanner::skip_ascii_run`] off so tests can compare against the
+    /// plain one-`next`-per-char scanner.
+    static NO_ASCII_RUNS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// ASCII bytes that [`Scanner::skip_to_closing_brace`] passes over without
+/// looking at: not a brace, a quote, `/` (comment start), a newline or NUL.
+#[inline]
+fn is_plain_body_byte(b: u8) -> bool {
+    b < 0x80
+        && !matches!(b, 0 | b'\n' | b'{' | b'}' | b'"' | b'\'' | b'`' | b'/')
+}
+
+/// ASCII bytes that continue an identifier (see [`Scanner::skip_ascii_run`]).
+#[inline]
+fn is_ascii_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// ASCII bytes inside an interpreted string that need no handling beyond
+/// `next`: not the closing quote, an escape, a newline or NUL.
+#[inline]
+fn is_plain_string_byte(b: u8) -> bool {
+    b < 0x80 && b != 0 && b != b'"' && b != b'\\' && b != b'\n'
+}
+
+/// ASCII bytes inside a `//` comment that need no handling beyond `next`:
+/// not a newline, a CR (counted by `scan_comment`) or NUL.
+#[inline]
+fn is_plain_comment_byte(b: u8) -> bool {
+    b < 0x80 && b != 0 && b != b'\n' && b != b'\r'
 }
 
 fn is_letter(ch: i32) -> bool {
@@ -4058,6 +4135,137 @@ mod tests {
         ] {
             assert!(lits.contains(&w), "missing {w:?} in {lits:?}");
         }
+    }
+
+    // ---- skip_ascii_run is invisible ---------------------------------
+
+    /// Everything observable from one scan of `src`: each token with its
+    /// position, the scanner's internal cursor after it (`offset`,
+    /// `rd_offset`, `ch`, `line_offset`, `insert_semi`), every error, and the
+    /// final line table. With `skip_bodies`, every `{` is followed by
+    /// `skip_to_closing_brace(1)` (the `SKIP_FUNC_BODIES` path).
+    fn scan_trace(src: &[u8], mode: Mode, skip_bodies: bool, fast: bool) -> Vec<String> {
+        NO_ASCII_RUNS.with(|c| c.set(!fast));
+        let fset = fset();
+        let file = fset.add_file("t.go", fset.base(), src.len() as i64);
+        let errs = std::cell::RefCell::new(Vec::new());
+        let mut out = Vec::new();
+        {
+            let mut s: Scanner<'_> = Scanner::new();
+            let eh: ErrorHandler<'_> =
+                Box::new(|pos: Position, msg: &str| errs.borrow_mut().push(format!("E {pos} {msg}")));
+            s.init(Arc::clone(&file), src, Some(eh), mode);
+            loop {
+                let (pos, tok, lit) = s.scan();
+                out.push(format!(
+                    "{} {tok:?} {lit:?} | {} {} {} {} {}",
+                    fset.position(pos),
+                    s.offset,
+                    s.rd_offset,
+                    s.ch,
+                    s.line_offset,
+                    s.insert_semi
+                ));
+                if tok == Token::EOF {
+                    break;
+                }
+                if skip_bodies && tok == Token::LBRACE {
+                    let r = s.skip_to_closing_brace(1);
+                    out.push(format!(
+                        "skip {:?} | {} {} {} {} {}",
+                        r.map(|p| fset.position(p).to_string()),
+                        s.offset,
+                        s.rd_offset,
+                        s.ch,
+                        s.line_offset,
+                        s.insert_semi
+                    ));
+                }
+            }
+        }
+        NO_ASCII_RUNS.with(|c| c.set(false));
+        out.extend(errs.into_inner());
+        out.push(format!("lines {:?}", file.lines()));
+        out
+    }
+
+    fn assert_ascii_runs_invisible(src: &[u8]) {
+        for mode in [SCAN_COMMENTS, Mode(0)] {
+            for skip_bodies in [false, true] {
+                let slow = scan_trace(src, mode, skip_bodies, false);
+                let fast = scan_trace(src, mode, skip_bodies, true);
+                assert_eq!(
+                    fast, slow,
+                    "mode {} skip_bodies {skip_bodies} src {:?}",
+                    mode.0,
+                    String::from_utf8_lossy(src)
+                );
+            }
+        }
+    }
+
+    /// `skip_ascii_run` must leave the scanner in exactly the state the
+    /// one-`next`-per-char loops did: same tokens, positions, cursor, errors
+    /// and line table, for every shape that ends or interrupts an ASCII run.
+    #[test]
+    fn ascii_runs_are_invisible() {
+        let cases: &[&[u8]] = &[
+            b"package p\n\nfunc f(abc_123 int, _x, X9 string) {\n\treturn abc_123\n}\n",
+            b"package p\nvar a\xc3\xa4b, c\xe2\x82\xacd = 1, 2\n", // letter / non-letter after ASCII
+            b"package p\nvar \xe6\x97\xa5\xe6\x9c\xacx = 1\n",    // non-ASCII start, ASCII tail
+            b"\xef\xbb\xbfpackage p\nvar x\xef\xbb\xbfy = 1\n",       // BOM at start and mid-identifier
+            b"package p\nvar ab\x00cd = \"x\x00y\" // c\x00d\n",          // NUL in ident, string, comment
+            b"package p\nvar ab\xffcd = \"x\xffy\" // c\xffd\n",          // invalid UTF-8
+            b"\xff\xfepackage p\n",                                     // UTF-16
+            b"package p\nvar x = y",                                    // EOF inside identifier
+            b"package p\nvar x = abcdefghijklmnopqrstuvwxyz0123456789", // long ident to EOF
+            b"package p\r\nvar x = 1 \t\r\n\r\n\t  \tvar y = 2\r\n",   // CRLF, mixed blanks
+            b"package p\rvar\rx = 1\r",                                 // lone CR
+            b"package p\nvar x = a\nvar y = b\n\n",                     // ident then newline (semi)
+            b"package p\nvar s = \"abc\\tdef\\\"ghi\\u00e9\\x41\" + \"jk\xc3\xa9lm\" + \"open\n",
+            b"package p\nvar s = \"unterminated",
+            b"package p\nvar s = \"bad \\q escape\"\n",
+            b"package p // trailing comment\r\n// two\r\r\n//\n// \xc3\xa9t\xc3\xa9 ok\n/* blk\n * x */ var y int\n// eof comment",
+            b"package p\n//line foo.go:10\nvar x int\n  //line bar.go:20\nvar y int\n/*line baz.go:30:5*/var z int\n",
+            b"package p\nfunc f() { a := \"}{\"; b := '}'; c := `}\n{`; // }\n /* { */ if x { y() } }\nfunc g() {}\n",
+            b"package p\nfunc f() {\n\tx := 1\xc3\xa9 + y\x00z\n\t{ { } }\n}\nvar after = 1\n",
+            b"package p\nfunc f() { unclosed",
+            b"package p\nfunc f() { s := \"x",
+            b"package p\nfunc f() { // c",
+            b"  \t \r\n",
+            b"a",
+            b"",
+        ];
+        for src in cases {
+            assert_ascii_runs_invisible(src);
+        }
+    }
+
+    /// Same check over real Go source: every `.go` file under `crates/` and
+    /// `compat/golden/` (fixtures and golden inputs; symlinks are not followed).
+    #[test]
+    fn ascii_runs_are_invisible_on_go_files() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut stack = vec![root.join("crates"), root.join("compat/golden")];
+        let mut n = 0;
+        while let Some(dir) = stack.pop() {
+            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            for e in rd.flatten() {
+                let p = e.path();
+                // `DirEntry::file_type` does not follow symlinks.
+                let Ok(ft) = e.file_type() else { continue };
+                if ft.is_dir() {
+                    if p.file_name().is_some_and(|f| f != "target") {
+                        stack.push(p);
+                    }
+                } else if ft.is_file() && p.extension().is_some_and(|x| x == "go") {
+                    let src = std::fs::read(&p).unwrap();
+                    assert_ascii_runs_invisible(&src);
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 100, "only {n} .go files found");
     }
 
     // ---- Example: ExampleScanner_Scan -------------------------------

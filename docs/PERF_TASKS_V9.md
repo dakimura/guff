@@ -84,6 +84,7 @@
 | 名前の描画から `format!` を外す（V9-14。確保） | — | — | 0（`func_name` / `type_func_name` の本体だけ） | instructions cold −1.2% / warm −1.7%（全ペア同符号）、wall・RSS 中立 |
 | scanner の literal を検証し直さない・keyword を引く表をやめる（V9-15。仕事量） | — | — | 0（`scanner.rs` と `token::lookup` だけ） | instructions cold −1.6% / warm −1.5%（全ペア同符号）、wall・RSS 中立 |
 | 熱い 4 箇所の `HashMap` を SipHash から FxHash に（V9-16。仕事量） | — | — | 0（型と構築子の差し替えだけ） | instructions cold −2.0% / warm −2.8%（全ペア同符号）、wall・RSS 中立 |
+| scanner の ASCII を byte 単位で読み飛ばす（V9-17。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −3.7% / warm −2.3%（全ペア同符号）、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1128,6 +1129,49 @@ V9-15 の「残り」にあった SipHash を測りました。prometheus cold �
 全部を一括で置き換えないでください。測った箇所だけを替えてください。
 - 理由 1: イテレート結果を出力に使う map は、順序が「ランダム」から「固定の別順」に変わります。
 - 理由 2: 確保側の `with_capacity` も書き換えが要ります。
+
+### V9-17 — scanner：ASCII の連続を `next()` 1 文字ずつでなく byte 単位で読み飛ばす（**完了 / 2026-12-01。instructions cold −3.7% / seed warm −2.3%**）
+
+V9-15 の「残り」の 1 つ目です。`Scanner::scan` の self 5.1% と `Scanner::next` の 3.1% は、Go 直訳の
+「1 文字ごとに `next()` で rune を復号する」ループでした。
+
+**直し方**（`crates/guff-ast/src/scanner.rs` だけ）:
+- `skip_ascii_run(pred)` を足しました。現在の `ch` が `pred` を満たす ASCII のときだけ、`rd_offset` から先の
+  `pred` を満たす byte を数え、**連続の最後の byte の上**に `offset`／`rd_offset`／`ch` を 1 回で置きます。
+  終端の文字は呼び出し側のループがいつもどおり `next()` で読みます。
+- `pred` は必ず `\n`・NUL・`>= 0x80` を拒否します。そうすると、飛ばした各 `next()` は
+  「`offset = rd_offset; ch = src[rd_offset]; rd_offset += 1`」だけになります。
+  改行の記録（`add_line`）、NUL・UTF-8・BOM のエラーはどれも起きないので、まとめて進めても同じです。
+- 適用箇所は 6 つのループの先頭か本体です。識別子（`[A-Za-z0-9_]`）、空白（space・tab・CR。改行は `next()` のまま）、
+  解釈文字列 2 つ（`"`・`\\`・改行以外）、`//` コメント 2 つ（改行・CR 以外。CR は `scan_comment` が数えるので）、
+  `skip_to_closing_brace`（括弧・引用符・`/`・改行以外。`SKIP_FUNC_BODIES` の本体読み飛ばし）です。
+- block コメント（`*` と `/` の 2 文字状態）と raw string、rune、数値は触っていません。
+
+**出力が変わらない理由**: 単体テストを 2 本足しました。どちらも `#[cfg(test)]` のスイッチで早送りを切った
+scanner と、全 token の位置・lit、各 token 後の内部カーソル（`offset`／`rd_offset`／`ch`／`line_offset`／`insert_semi`）、
+全エラー、最終的な行表を突き合わせます。comments モードの有無、`skip_to_closing_brace` 経路の有無の 4 通りで比べています。
+- `ascii_runs_are_invisible`：25 形です。非 ASCII の letter／non-letter が識別子に続くもの、先頭・途中の BOM、
+  識別子・文字列・コメント中の NUL や壊れた UTF-8、UTF-16、EOF で終わる識別子・文字列・コメント・本体、
+  CRLF と単独の CR、line directive、本体中の `}` を含む文字列・rune・raw・コメントなどを含みます。
+- `ascii_runs_are_invisible_on_go_files`：`crates/` と `compat/golden/` の `.go` 全部（約 5000 本。symlink は辿らない）で同じ比較をします。
+- pred から `\r`（コメント）や `}`（本体）を外す改変を入れると、2 本とも落ちることを確かめました。
+
+実測（prometheus `./...`、`.golangci.yml`、release ビルド、main と交互 5 ラウンド、順序はラウンドごとに入れ替え）。
+cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置いた `GUFF_CACHE` で、どちらも `--no-cache` を付けています。
+出力 174 行はバイト一致しました:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions | 120.42〜120.60G | **115.71〜116.22G** | **−3.7%**、全 5 ペアで同符号 |
+| seed warm instructions | 85.21〜85.36G | **83.34〜83.48G** | **−2.3%**、全 5 ペアで同符号 |
+| cold wall | 2.23〜2.46s | 2.25〜2.48s | 中立（揺れの内側） |
+| cold max RSS | 1281〜1308 MiB | 1286〜1322 MiB | 中立（重なる） |
+
+cold の方が大きく減るのは、cold が依存パッケージのソースも全部 scan するからです（seed warm はそれを cache から読む）。
+
+**残り**: 数値リテラルと block コメントは 1 文字ずつのままです。block コメントは `*/` の 2 文字状態があるので、
+`*` と改行を拒否する pred で同じことができます。ただし改行で止まるので、効果は行の長さに比例して小さくなります。
+測ってから判断してください。
 
 ---
 
