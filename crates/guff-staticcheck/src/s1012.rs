@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use guff::ast::{CallExpr, Expr, SelectorExpr};
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::{self, is_call_to, type_func_name};
+use guff_analysis::code::{self, is_call_to, type_func_name_is};
 
 use crate::render::render_node;
 use guff_analysis::passes::inspect;
@@ -34,7 +34,7 @@ fn is_now_sub(pass: &Pass<'_>, call: &CallExpr) -> bool {
     let Some(a) = pass.pkg().type_artifacts.as_ref() else {
         return false;
     };
-    type_func_name(&a.types, &a.objects, &a.packages, obj) == "(time.Time).Sub"
+    type_func_name_is(&a.types, &a.objects, &a.packages, obj, "(time.Time).Sub")
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {

@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use guff::ast::{AssignStmt, CallExpr, Expr, FuncDecl, IndexExpr, Stmt};
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::{call_name, object_of, refers_to};
+use guff_analysis::code::{call_name_is, object_of, refers_to};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
 use guff_types::arena::TypeData;
@@ -91,7 +91,7 @@ fn buf_modification_positions(
 }
 
 fn is_append_onto(pass: &Pass<'_>, call: &CallExpr, buf: guff_types::arena::ObjectId) -> bool {
-    call_name(pass, &call.fun).as_deref() == Some("append")
+    call_name_is(pass, &call.fun, "append")
         && call.args.first().is_some_and(|a| refers_to(pass, a, buf))
 }
 

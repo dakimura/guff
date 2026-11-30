@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::call_name;
+use guff_analysis::code::call_name_is;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
@@ -29,7 +29,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // is a user function called `append` in another package. `call_name`
         // resolves the object the same way (and unparenthesizes, which upstream
         // gets from `typeutil.Callee`'s own `astutil.Unparen`).
-        if call_name(pass, &call.fun).as_deref() != Some("append") {
+        if !call_name_is(pass, &call.fun, "append") {
             return;
         }
         // ReportRangef(call, …): the range starts at the call, i.e. at `append`.

@@ -16,7 +16,7 @@ use guff::ast::Expr;
 use guff::node_mask;
 use guff::token::Token;
 use guff::walk::NodeRef;
-use guff_analysis::code::{callee_full_name, type_with_name};
+use guff_analysis::code::{callee_full_name_is, type_with_name};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::alias::unalias_readonly;
@@ -58,7 +58,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             }
         }
         NodeRef::CallExpr(call) => {
-            if callee_full_name(pass, call).as_deref() != Some("reflect.DeepEqual") {
+            if !callee_full_name_is(pass, call, "reflect.DeepEqual") {
                 return;
             }
             let [a, b, ..] = call.args.as_slice() else {

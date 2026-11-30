@@ -22,7 +22,7 @@ use std::sync::OnceLock;
 use guff::ast::Expr;
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::callee_full_name;
+use guff_analysis::code::callee_full_name_is;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::arena::{ObjectArena, ObjectData, TypeArena, TypeData};
@@ -104,7 +104,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let NodeRef::CallExpr(call) = n else {
             return;
         };
-        if callee_full_name(pass, call).as_deref() != Some("reflect.DeepEqual") {
+        if !callee_full_name_is(pass, call, "reflect.DeepEqual") {
             return;
         }
         // Upstream indexes Args[0] and Args[1] unchecked; a well-typed call

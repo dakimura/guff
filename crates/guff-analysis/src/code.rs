@@ -59,6 +59,11 @@ pub fn src_func_decls(file: &guff::ast::File) -> impl Iterator<Item = &guff::ast
 ///
 /// Port of `code.CallName` / `typeutil.FuncName`.
 pub fn call_name(pass: &Pass<'_>, fun: &Expr) -> Option<String> {
+    object_call_name(pass, call_name_object(pass, fun)?)
+}
+
+/// The object [`call_name`] names, before it is rendered.
+fn call_name_object(pass: &Pass<'_>, fun: &Expr) -> Option<ObjectId> {
     let info = pass.types_info()?;
 
     // Upstream opens with `astutil.Unparen(call.Fun)` and then peels one level
@@ -71,12 +76,32 @@ pub fn call_name(pass: &Pass<'_>, fun: &Expr) -> Option<String> {
         other => other,
     };
 
-    let obj_id = match fun {
+    match fun {
         Expr::Ident(id) => info.uses.get(&id.id).copied(),
         Expr::SelectorExpr(sel) => info.uses.get(&sel.sel.id).copied(),
         _ => None,
-    }?;
-    object_call_name(pass, obj_id)
+    }
+}
+
+/// `call_name(pass, fun).as_deref() == Some(want)` without building the name.
+///
+/// Every analyzer asks "is this a call to X?" of every call it visits, and
+/// almost every answer is no; rendering `"pkg/path.Name"` just to compare and
+/// drop it cost about 2.5% of a prometheus run's CPU.
+pub fn call_name_is(pass: &Pass<'_>, fun: &Expr, want: &str) -> bool {
+    call_name_object(pass, fun).is_some_and(|obj| object_call_name_is(pass, obj, want))
+}
+
+/// `object_call_name(pass, obj_id).as_deref() == Some(want)` without building the name.
+pub fn object_call_name_is(pass: &Pass<'_>, obj_id: ObjectId, want: &str) -> bool {
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    match artifacts.objects.get(obj_id) {
+        ObjectData::Func(_) => func_name_is(&artifacts.objects, &artifacts.packages, obj_id, want),
+        ObjectData::Builtin(b) => b.name() == want,
+        _ => false,
+    }
 }
 
 /// Returns the fully-qualified name of an object when used as a call target.
@@ -120,6 +145,60 @@ pub fn type_func_name(
         }
     };
     format!("({recv_str}).{name}")
+}
+
+/// `type_func_name(..) == want` without building the name.
+///
+/// The method form is `"(" + recv + ")." + name`; the cheap suffix test on the
+/// method name rejects nearly every candidate before the receiver type is rendered.
+pub fn type_func_name_is(
+    type_arena: &TypeArena,
+    objects: &ObjectArena,
+    packages: &PackageArena,
+    obj_id: ObjectId,
+    want: &str,
+) -> bool {
+    let Some(sig_id) = obj_id.typ(objects) else {
+        return func_name_is(objects, packages, obj_id, want);
+    };
+    let Some(recv) = signature_recv(type_arena, sig_id) else {
+        return func_name_is(objects, packages, obj_id, want);
+    };
+    let Some(recv_want) = want
+        .strip_suffix(obj_id.name(objects))
+        .and_then(|w| w.strip_suffix(")."))
+        .and_then(|w| w.strip_prefix('('))
+    else {
+        return false;
+    };
+    let recv_type = recv
+        .typ(objects)
+        .expect("method receiver must have type");
+    let resolved = guff_types::alias::unalias_readonly(type_arena, recv_type);
+    match type_arena.get(resolved) {
+        TypeData::Interface(_) => recv_want == "interface",
+        _ => guff_types::typestring::type_string(type_arena, objects, packages, recv_type, None) == recv_want,
+    }
+}
+
+/// `func_name(..) == want` without building the name.
+pub fn func_name_is(
+    objects: &ObjectArena,
+    packages: &PackageArena,
+    obj_id: ObjectId,
+    want: &str,
+) -> bool {
+    let name = obj_id.name(objects);
+    let path = match obj_id.pkg(objects) {
+        Some(pkg) => packages.get(pkg).path(),
+        None => "",
+    };
+    if path.is_empty() {
+        return want == name;
+    }
+    want.strip_suffix(name)
+        .and_then(|w| w.strip_suffix('.'))
+        .is_some_and(|w| w == path)
 }
 
 /// Returns `"import/path.FuncName"` for a function object.
@@ -170,15 +249,27 @@ pub fn callee_full_name(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
     ))
 }
 
+/// `callee_full_name(pass, call).as_deref() == Some(want)` without building the name.
+pub fn callee_full_name_is(pass: &Pass<'_>, call: &CallExpr, want: &str) -> bool {
+    let Some(obj) = call_target_object(pass, &call.fun) else {
+        return false;
+    };
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    matches!(artifacts.objects.get(obj), ObjectData::Func(_))
+        && type_func_name_is(&artifacts.types, &artifacts.objects, &artifacts.packages, obj, want)
+}
+
 /// Reports whether `call` invokes the named function (`"time.Sleep"`, `"len"`, …).
 pub fn is_call_to(pass: &Pass<'_>, call: &CallExpr, name: &str) -> bool {
-    call_name(pass, &call.fun).as_deref() == Some(name)
+    call_name_is(pass, &call.fun, name)
 }
 
 /// Reports whether `call` invokes any of the named functions.
 pub fn is_call_to_any(pass: &Pass<'_>, call: &CallExpr, names: &[&str]) -> bool {
-    call_name(pass, &call.fun)
-        .is_some_and(|n| names.iter().any(|want| *want == n))
+    call_name_object(pass, &call.fun)
+        .is_some_and(|obj| names.iter().any(|want| object_call_name_is(pass, obj, want)))
 }
 
 /// If `expr` is an integer constant representable as `i64`, returns its value.

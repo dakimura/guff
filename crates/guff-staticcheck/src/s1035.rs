@@ -62,7 +62,7 @@ fn is_canonical_header_key_arg(pass: &Pass<'_>, arg: &Expr) -> bool {
     let Expr::CallExpr(call) = unparen(arg) else {
         return false;
     };
-    code::call_name(pass, &call.fun).as_deref() == Some("net/http.CanonicalHeaderKey")
+    code::call_name_is(pass, &call.fun, "net/http.CanonicalHeaderKey")
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
