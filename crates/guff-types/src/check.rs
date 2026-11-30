@@ -223,6 +223,13 @@ pub struct Checker {
     /// nil-map gates on `check.Types` / `Defs` / … Seed workers discard `Info`
     /// via [`Self::into_worker_overlays`], so recording there is pure waste.
     pub record_info: bool,
+    /// The receiver a method value or method expression of a *generic*
+    /// method dropped, keyed on the (still generic) signature the selector
+    /// produced: go/types' `Signature.recvold`. Upstream reads it only in
+    /// `recordInstance` (go.dev/issue/79657), so guff keeps it beside the
+    /// signature rather than in it — a field would join the hash-cons key and
+    /// the seed's serialized form for no other observable effect.
+    pub(crate) recvold: HashMap<TypeId, crate::recording::RecvOld>,
 }
 
 /// Shared, already-decoded export-data graph for parallel type-checks (R24.3).
@@ -559,6 +566,7 @@ impl Checker {
             mono: crate::mono::MonoGraph::default(),
             ignore_func_bodies: false,
             record_info: true,
+            recvold: HashMap::default(),
         }
     }
 
@@ -672,6 +680,7 @@ impl Checker {
             // A from_seed checker always checks a *target* package fully.
             ignore_func_bodies: false,
             record_info: true,
+            recvold: HashMap::default(),
         }
     }
 

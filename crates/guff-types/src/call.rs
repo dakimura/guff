@@ -573,7 +573,7 @@ impl Checker {
         );
         // recordInstance: map the instantiated identifier (`f`) to its explicit
         // type arguments and the resulting concrete signature.
-        self.record_instance(base, targs, inst);
+        self.record_func_instance(base, targs, sig, inst);
         x.typ = Some(inst);
         x.mode = OperandMode::Value;
         Vec::new()
@@ -954,6 +954,10 @@ impl Checker {
                     renamed,
                     crate::typelists::TypeParamList::from_bound(new_tparams.clone()),
                 );
+                // Renaming is a substitution, which keeps `recvold`.
+                if let Some(old) = self.recvold.get(&at).copied() {
+                    self.recvold.insert(renamed, old);
+                }
                 arg_types[i] = Some(renamed);
                 arg_targ_slots.push((all_tparams.len(), new_tparams.len()));
                 all_tparams.extend(new_tparams);
@@ -1039,6 +1043,7 @@ impl Checker {
                         .map(|l| l.len())
                         .unwrap_or(0);
                     let atargs: Vec<TypeId> = targs[j..k].to_vec();
+                    let atargs_rec = atargs.clone();
                     let inst_arg = instantiate(
                         &mut self.types,
                         &mut self.objects,
@@ -1058,6 +1063,15 @@ impl Checker {
                         }
                     }
                     args[i].typ = Some(inst_arg);
+                    // `instantiateSignature` records the argument's instance
+                    // (`app(Gen, 1)` records `Gen`), and `arguments` records
+                    // the instantiated type, since the argument was evaluated
+                    // while still generic.
+                    if let Some(e) = args[i].expr {
+                        self.record_func_instance(e, atargs_rec, at, inst_arg);
+                        let a = args[i].clone();
+                        self.record(&a, e);
+                    }
                     j = k;
                 }
                 // A non-generic callee with a generic argument — `take(objMatches)`
@@ -1115,7 +1129,7 @@ impl Checker {
                 // recordInstance: map the inferred callee identifier (`F` in
                 // `F(args)`) to its inferred type arguments and instantiated
                 // signature.
-                self.record_instance(&call.fun, targs, inst);
+                self.record_func_instance(&call.fun, targs, sig, inst);
                 Ok(inst)
             }
             InferResult::Failed(_) => {
@@ -1598,9 +1612,27 @@ impl Checker {
             }
 
             // Promote the receiver type (`x.typ`) to the new first parameter.
-            let recv_name = recv
-                .map(|r| r.name(&self.objects).to_string())
-                .unwrap_or_default();
+            // Its name follows the method's parameters, so the signature does
+            // not mix named and unnamed parameters: the receiver's name (`_`
+            // if it has none) when the first parameter is named, else none.
+            let first_param_named = params
+                .and_then(|p| match self.types.get(p) {
+                    TypeData::Tuple(t) if t.len() > 0 => Some(t.at(0)),
+                    _ => None,
+                })
+                .is_some_and(|v| !v.name(&self.objects).is_empty());
+            let recv_name = if first_param_named {
+                let n = recv
+                    .map(|r| r.name(&self.objects).to_string())
+                    .unwrap_or_default();
+                if n.is_empty() {
+                    "_".to_string()
+                } else {
+                    n
+                }
+            } else {
+                String::new()
+            };
             let arg0 = crate::object::var::new_param(&mut self.objects, recv_name, xtyp);
             let mut new_params: Vec<crate::ObjectId> = vec![arg0];
             if let Some(p_id) = params {
@@ -1618,6 +1650,7 @@ impl Checker {
             }
             let new_params_tup = crate::tuple::new_tuple(&mut self.types, &new_params);
             // A generic method (Go 1.27) keeps its own type parameters.
+            let generic = tparams.as_ref().is_some_and(|l| l.len() > 0);
             let new_sig = crate::signature::new_generic_signature_type(
                 &mut self.types,
                 None,
@@ -1627,6 +1660,10 @@ impl Checker {
                 results,
                 variadic,
             );
+            if generic && self.record_info {
+                self.recvold
+                    .insert(new_sig, crate::recording::RecvOld::MethodExpr);
+            }
             x.mode = OperandMode::Value;
             x.typ = Some(new_sig);
             self.add_decl_dep(obj);
@@ -1676,6 +1713,7 @@ impl Checker {
                         _ => (None, None, false, None),
                     };
                     // A generic method (Go 1.27) keeps its own type parameters.
+                    let generic = tparams.as_ref().is_some_and(|l| l.len() > 0);
                     let new_sig = crate::signature::new_generic_signature_type(
                         &mut self.types,
                         None,
@@ -1685,6 +1723,18 @@ impl Checker {
                         results,
                         variadic,
                     );
+                    // The receiver the selection drops is that of the
+                    // selected method (re-typed to the instance for a method
+                    // of a generic type's instance).
+                    if generic && self.record_info {
+                        let recv = sel_obj
+                            .typ(&self.objects)
+                            .and_then(|t| crate::signature::signature_recv(&self.types, t));
+                        if let Some(recv) = recv {
+                            self.recvold
+                                .insert(new_sig, crate::recording::RecvOld::Recv(recv));
+                        }
+                    }
                     x.mode = OperandMode::Value;
                     x.typ = Some(new_sig);
                     self.add_decl_dep(obj);

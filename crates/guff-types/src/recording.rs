@@ -77,13 +77,24 @@ use guff::ast::{Expr, Ident, SelectorExpr};
 use guff::token::Token;
 
 use crate::api::{Instance, TypeAndValue};
-use crate::arena::{ObjectData, ObjectId, TypeId};
+use crate::arena::{ObjectData, ObjectId, TypeData, TypeId};
 use crate::check::Checker;
 use crate::object::var::{new_var, VarKind};
 use crate::operand::{Operand, OperandMode};
 use crate::predicates::is_untyped;
 use crate::selection::{Selection, SelectionKind};
 use guff_constant::Value;
+
+/// What a method value or method expression of a generic method dropped from
+/// the method's signature: go/types' `Signature.recvold`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RecvOld {
+    /// A method value: the method's receiver.
+    Recv(ObjectId),
+    /// A method expression (`methodExprSentinel`): the receiver is the first
+    /// parameter.
+    MethodExpr,
+}
 use guff_types_errors::Code;
 
 /// Information about an untyped expression awaiting its final type.
@@ -186,6 +197,61 @@ impl Checker {
                 typ,
             },
         );
+    }
+
+    /// [`record_instance`](Checker::record_instance) for the instantiation
+    /// `inst` of the generic signature `orig`: when `orig` is a generic
+    /// method selected as a method value or a method expression, the recorded
+    /// Signature gets its receiver back (go1.27 `recordInstance`,
+    /// go.dev/issue/79657). A method value stores the receiver the selection
+    /// dropped; a method expression moves its first parameter (the receiver
+    /// operand's type) back to the receiver. `x.typ` keeps the receiver-less
+    /// signature.
+    pub(crate) fn record_func_instance(
+        &mut self,
+        expr: &Expr,
+        targs: Vec<TypeId>,
+        orig: TypeId,
+        inst: TypeId,
+    ) {
+        if !self.record_info {
+            return;
+        }
+        let typ = match self.recvold.get(&orig).copied() {
+            Some(old) => self.with_recv_restored(inst, old),
+            None => inst,
+        };
+        self.record_instance(expr, targs, typ);
+    }
+
+    /// A copy of signature `sig` with the receiver `old` describes put back.
+    fn with_recv_restored(&mut self, sig: TypeId, old: RecvOld) -> TypeId {
+        let (params, results, variadic) = match self.types.get(sig) {
+            TypeData::Signature(s) => (s.params(), s.results(), s.variadic()),
+            _ => return sig,
+        };
+        let (recv, params) = match old {
+            RecvOld::Recv(recv) => (recv, params),
+            RecvOld::MethodExpr => {
+                let vars: Vec<ObjectId> = match params.map(|p| self.types.get(p)) {
+                    Some(TypeData::Tuple(t)) => (0..t.len()).map(|i| t.at(i)).collect(),
+                    _ => return sig,
+                };
+                let Some((&recv, rest)) = vars.split_first() else {
+                    return sig;
+                };
+                (recv, crate::tuple::new_tuple(&mut self.types, rest))
+            }
+        };
+        crate::signature::new_signature_type(
+            &mut self.types,
+            Some(recv),
+            &[],
+            &[],
+            params,
+            results,
+            variadic,
+        )
     }
 
     /// Convert operand `x` (evaluated for expression `e`) into a user-friendly
@@ -476,11 +542,19 @@ fn is_shift_token(op: Token) -> bool {
 ///
 /// - `Ident` → that identifier.
 /// - `SelectorExpr` (`pkg.T`) → the selector's `sel`.
+/// - `IndexExpr` / `IndexListExpr` → the above, of the indexed operand. A
+///   partially written instantiation that inference completes passes the
+///   whole index expression (`Gen2[int](1, "x")`, `take(t.Pair[int])`).
 ///
 /// Returns `None` for any other shape (Go panics with a "please report"
 /// diagnostic; we stay defensive).
 fn instantiated_ident(expr: &Expr) -> Option<&Ident> {
-    match expr {
+    let sel_or_ident = match expr {
+        Expr::IndexExpr(e) => &*e.x,
+        Expr::IndexListExpr(e) => &*e.x,
+        e => e,
+    };
+    match sel_or_ident {
         Expr::Ident(id) => Some(id),
         Expr::SelectorExpr(s) => Some(&s.sel),
         _ => None,
