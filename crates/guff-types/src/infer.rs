@@ -500,10 +500,12 @@ pub enum InferResult {
 ///
 /// **Operand-dependent deferrals** (carry into Tier-3 port):
 /// - untyped-argument default-type promotion (Go's `--- 3 ---` block).
-/// - `hasAllMethods` constraint method-set check (chunk-11 deferral).
+/// - `hasAllMethods` constraint method-set check: guff's unifier decides and
+///   failures are only *recorded* (see [`InferNotes::methods`]).
 /// - `reverse` flag for reverse-inference error formatting.
 ///
 /// Equivalent to `Checker.infer` minus the deferrals.
+#[allow(clippy::too_many_arguments)]
 pub fn infer(
     type_arena: &mut TypeArena,
     object_arena: &mut ObjectArena,
@@ -515,6 +517,69 @@ pub fn infer(
     untyped_args: &[Option<TypeId>],
     typ_table: &[TypeId],
     enable_interface_inference: bool,
+) -> InferResult {
+    let mut notes = InferNotes::default();
+    infer_explained(
+        type_arena,
+        object_arena,
+        package_arena,
+        tparams,
+        targs,
+        params,
+        args,
+        untyped_args,
+        typ_table,
+        enable_interface_inference,
+        &mut notes,
+    )
+}
+
+/// Why step 2 of [`infer_explained`] stopped (or, for the method step, *would*
+/// have stopped upstream). go/types reports these as
+/// `%s (type %s) does not satisfy %s[ %s]` — the type parameter, its known type
+/// argument, the type parameter's constraint and, for the method step, the
+/// `hasAllMethods` cause — and `arguments` wraps it in `in call to %s, …`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unsatisfied {
+    /// The (renamed) type parameter whose constraint is violated.
+    pub tpar: TypeId,
+    /// Its known type argument.
+    pub tx: TypeId,
+}
+
+/// Failure details [`infer_explained`] records alongside its [`InferResult`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InferNotes {
+    /// Step 2's core-term unification failed (`infer.go`'s first `does not
+    /// satisfy`, no cause). Set only together with [`InferResult::Failed`],
+    /// which upstream returns at that point.
+    pub core: Option<Unsatisfied>,
+    /// Every known, non-parameterized type argument whose method set guff's
+    /// unifier could not match against its constraint (`infer.go`'s
+    /// `hasAllMethods` step), in the order step 2 met them. Upstream fails
+    /// inference at the first; guff only records them and carries on, because
+    /// its unifier also fails on shapes upstream's accepts (an embedded or
+    /// pointer-receiver method looked up differently, interfaces disagreeing
+    /// on `comparable`). The caller reports the first one the checker's own
+    /// method-set check confirms — and, as upstream returns at the first
+    /// failure, that takes precedence over a `core` failure.
+    pub methods: Vec<Unsatisfied>,
+}
+
+/// [`infer`], recording in `notes` why step 2 failed. See [`InferNotes`].
+#[allow(clippy::too_many_arguments)]
+pub fn infer_explained(
+    type_arena: &mut TypeArena,
+    object_arena: &mut ObjectArena,
+    package_arena: &PackageArena,
+    tparams: &[TypeId],
+    targs: &[Option<TypeId>],
+    params: Option<TypeId>,
+    args: &[Option<TypeId>],
+    untyped_args: &[Option<TypeId>],
+    typ_table: &[TypeId],
+    enable_interface_inference: bool,
+    notes: &mut InferNotes,
 ) -> InferResult {
     let n = tparams.len();
     assert!(n > 0);
@@ -608,6 +673,7 @@ pub fn infer(
                             c.typ,
                             UnifyMode::ZERO,
                         ) {
+                            notes.core = Some(Unsatisfied { tpar, tx: t });
                             return InferResult::Failed(u.inferred(tparams));
                         }
                     }
@@ -649,19 +715,15 @@ pub fn infer(
                 {
                     let iface =
                         crate::typeparam::type_param_iface(type_arena, object_arena, package_arena, tpar);
-                    // Upstream reports "does not satisfy" on failure. guff does
-                    // not: a constraint that is genuinely violated is caught by
-                    // `verify_targs` on the way out, and failing here would turn
-                    // any shape guff's unifier cannot match — an embedded or
-                    // pointer-receiver method it looks up differently — into a
-                    // lost package rather than a lost binding.
-                    //
-                    // DEFERRED: the violation is still reported (by `verify`
-                    // in `infer_call`), but as `q.U does not satisfy q.I
-                    // (missing method M)` rather than upstream's `in call to
-                    // fm, X (type q.U) does not satisfy q.I (missing method
-                    // M)` (`tests/infer_verify.rs`).
-                    let _ = unify(
+                    // Upstream fails inference here ("does not satisfy").
+                    // guff does not: failing would turn any shape guff's
+                    // unifier cannot match — an embedded or pointer-receiver
+                    // method it looks up differently — into a lost package
+                    // rather than a lost binding. It records the first failure
+                    // instead, and the caller reports it only when the
+                    // checker's own method-set check (`has_all_methods`)
+                    // confirms it (`InferNotes::methods`).
+                    if !unify(
                         &mut u,
                         type_arena,
                         object_arena,
@@ -669,7 +731,10 @@ pub fn infer(
                         tx,
                         iface,
                         UnifyMode::ASSIGN,
-                    );
+                    ) && !notes.methods.iter().any(|m| m.tpar == tpar && m.tx == tx)
+                    {
+                        notes.methods.push(Unsatisfied { tpar, tx });
+                    }
                 }
             }
         }
