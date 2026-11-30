@@ -796,6 +796,7 @@ dependencies = [
  "memchr",
  "regex",
  "regex-syntax",
+ "rustc-hash",
  "serde_json",
 ]
 
@@ -830,6 +831,7 @@ dependencies = [
  "guff-packages",
  "guff-runner",
  "guff-types",
+ "rustc-hash",
 ]
 
 [[package]]

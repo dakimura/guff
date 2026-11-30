@@ -6,7 +6,8 @@
 // Layout mirrors the Go file. Node-printing methods live in `nodes.rs`
 // as additional `impl Printer` blocks.
 
-use std::collections::HashMap;
+// FxHash: `node_size` memoizes every probed node (PERF_TASKS_V9 V9-16).
+use rustc_hash::FxHashMap as HashMap;
 use std::io::{self, Write};
 use std::sync::Arc;
 
@@ -1460,7 +1461,7 @@ impl Config {
         fset: &Arc<FileSet>,
         node: PrintNode<'_>,
     ) -> io::Result<()> {
-        self.fprint_with_sizes(output, fset, node, HashMap::new(), false)
+        self.fprint_with_sizes(output, fset, node, HashMap::default(), false)
             .map(|_| ())
     }
 

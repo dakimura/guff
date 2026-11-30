@@ -13,7 +13,13 @@
 mod lenient_implements;
 mod unify;
 
-use std::collections::{HashMap, HashSet};
+// FxHash rather than SipHash: `run` builds and probes these maps for every
+// object and identifier of the package (PERF_TASKS_V9 V9-16). The findings
+// are pushed in `candidates` / `field_candidates` iteration order, which under
+// std's RandomState was different on every run; FxHash makes that order fixed
+// (still arbitrary — which of several same-text findings survive
+// `max-same-issues` was, and is, not upstream's choice).
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::OnceLock;
 
 use guff::ast::{Decl, Expr, GenDecl, Ident, Spec, TypeSpec, ValueSpec};
@@ -410,7 +416,7 @@ fn collect_write_positions(
     objects: &guff_types::arena::ObjectArena,
     opts: &Options,
 ) -> HashSet<u32> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     // Every consumer of this set is a `FieldWritesAreUses` branch, and with the
     // option on upstream never takes one: `g.write(sel)` is `readSelectorExpr`,
     // the same thing a read does. Returning nothing keeps the default path
@@ -724,7 +730,7 @@ fn collect_ident_write_positions(
     fset: &guff::position::FileSet,
     opts: &Options,
 ) -> HashSet<u32> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     // `g.write`: `*ast.ParenExpr` recurses, `*ast.Ident` is the arm that
     // silences. Everything else either reads its operand (`a[i]`, `*p`) or is
     // the selector case [`collect_write_positions`] handles.
@@ -841,12 +847,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let fset = pass.fset().clone();
     let pkg_name = pass.pkg().name.as_str();
-    let mut candidates = HashSet::new();
-    let mut roots = HashSet::new();
+    let mut candidates = HashSet::default();
+    let mut roots = HashSet::default();
     let mut const_groups: Vec<Vec<ObjectId>> = Vec::new();
-    let mut method_recv_type: HashMap<ObjectId, ObjectId> = HashMap::new();
-    let mut method_display: HashMap<ObjectId, String> = HashMap::new();
-    let mut iface_method_names: HashSet<String> = HashSet::new();
+    let mut method_recv_type: HashMap<ObjectId, ObjectId> = HashMap::default();
+    let mut method_display: HashMap<ObjectId, String> = HashMap::default();
+    let mut iface_method_names: HashSet<String> = HashSet::default();
     // Interface types whose methods have to be compared by signature rather
     // than by name: the generic declarations in this package, and the
     // instantiations of them the source writes. Upstream's `allInterfaces`
@@ -1186,9 +1192,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // `libbeat/reader/readjson/json_test.go` and never mentions it again, and
     // `type fields struct{…}` the same way in
     // `x-pack/metricbeat/module/prometheus/collector/counter_test.go`.
-    let mut local_owner: HashMap<ObjectId, ObjectId> = HashMap::new();
-    let mut local_spec_skip: HashSet<u32> = HashSet::new();
-    let no_skip: HashSet<u32> = HashSet::new();
+    let mut local_owner: HashMap<ObjectId, ObjectId> = HashMap::default();
+    let mut local_spec_skip: HashSet<u32> = HashSet::default();
+    let no_skip: HashSet<u32> = HashSet::default();
     for file in pass.files() {
         if is_generated_at(pass, file.file_start.0 as u32) {
             continue;
@@ -1279,8 +1285,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // order-dependent reports." A type declared inside a function is named and
     // is tracked like any other (measured: `localStruct.dead` is a finding).
     let mut fields = FieldModel::default();
-    let mut field_candidates: HashSet<ObjectId> = HashSet::new();
-    let mut struct_type_objs: HashSet<ObjectId> = HashSet::new();
+    let mut field_candidates: HashSet<ObjectId> = HashSet::default();
+    let mut struct_type_objs: HashSet<ObjectId> = HashSet::default();
     // honnef spells every 6.x exemption as `g.use(field, typ)` — an edge from
     // the struct, not a root. That matters: the field's own (7.2) edge to its
     // type is what keeps an embedded type alive, so simply skipping the field
@@ -1293,7 +1299,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // mapping. Upstream tracks these like any other named type — measured,
     // `type localStruct struct { dead int }` inside a used function reports
     // `dead`.
-    let mut obj_by_pos: HashMap<u32, ObjectId> = HashMap::new();
+    let mut obj_by_pos: HashMap<u32, ObjectId> = HashMap::default();
     for obj in info.uses.values() {
         obj_by_pos.entry(obj.pos(&artifacts.objects)).or_insert(*obj);
     }
@@ -1430,11 +1436,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         &fset,
         &opts,
     ));
-    let mut edges: HashMap<ObjectId, HashSet<ObjectId>> = HashMap::new();
+    let mut edges: HashMap<ObjectId, HashSet<ObjectId>> = HashMap::default();
     for (type_obj, field) in field_exempt {
         edges.entry(type_obj).or_default().insert(field);
     }
-    let mut attributed: HashSet<u32> = HashSet::new();
+    let mut attributed: HashSet<u32> = HashSet::default();
     // Fields and every named struct type join `local`, so `attribute_uses`
     // records an edge to them. The struct types matter even when they are not
     // candidates — a type declared inside a function is what decides whether
@@ -1711,16 +1717,16 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // to the method the source declares (added for SA5010, COMPAT-HARDENING
     // 続き 280) and would do this more precisely; the name pair is what the
     // corpus has been gated on, so swapping it is its own measured change.
-    let mut used_methods: HashSet<(String, String)> = HashSet::new();
+    let mut used_methods: HashSet<(String, String)> = HashSet::default();
     // Names that reachability can never retract: everything used that is not a
     // package-level declaration of this package — imported objects, locals,
     // fields. The receiver-type rules below match on names, and these were part
     // of the old flat set.
-    let mut foreign_used_names: HashSet<String> = HashSet::new();
+    let mut foreign_used_names: HashSet<String> = HashSet::default();
     // `used` starts empty and the roots go through the queue like any other
     // node: seeding it with them would make the very first `used.insert` say
     // "already there" and skip their outgoing edges.
-    let mut used: HashSet<ObjectId> = HashSet::new();
+    let mut used: HashSet<ObjectId> = HashSet::default();
     let mut queue: Vec<ObjectId> = roots.iter().copied().collect();
 
     // `//lint:ignore U1000` / `//lint:file-ignore U1000` is a *root*, not a
@@ -1781,7 +1787,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // Reachability, then the two name-keyed rules, to a fixed point: an
     // interface-satisfying method that becomes reachable can itself keep more
     // of the package alive.
-    let mut used_type_names: HashSet<String> = HashSet::new();
+    let mut used_type_names: HashSet<String> = HashSet::default();
     loop {
         while let Some(obj) = queue.pop() {
             if !used.insert(obj) {

@@ -13,6 +13,7 @@ path = "src/lib.rs"
 
 [dependencies]
 guff-ast = { path = "../guff-ast" }
+rustc-hash = "2"
 guff-analysis = { path = "../guff-analysis" }
 guff-gostd = { path = "../guff-gostd" }
 guff-ssa = { path = "../guff-ssa" }
