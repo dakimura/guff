@@ -22,8 +22,8 @@
 
 use guff::token::Token;
 use guff_constant::{
-    binary_op, float32_val, float64_val, imag, make_float64, make_imag, real, to_complex, to_float,
-    to_int, Kind, Value,
+    binary_op, float32_val, float64_val, imag, make_float64, make_imag, real, string_len,
+    to_complex, to_float, to_int, Kind, Value,
 };
 use guff_types_errors::Code;
 
@@ -200,6 +200,10 @@ fn representable_int(xi: &Value, kind: BasicKind) -> bool {
     }
 }
 
+/// The longest untyped string constant go/types accepts: `maxLen` in
+/// `Checker.overflow` (go1.27 const.go), which is `cmd/internal/obj.MaxSymSize`.
+pub(crate) const MAX_CONST_STRING_LEN: i64 = 2_000_000_000;
+
 impl Checker {
     /// Check that the constant operand `x` is representable in basic type
     /// `typ`. On success the operand's value is replaced with the rounded
@@ -291,7 +295,37 @@ impl Checker {
                 format!("constant {op_name}{sep}overflow"),
             );
             x.val = Some(Value::Unknown);
+            return;
         }
+
+        // String values must not become arbitrarily long (go.dev/issue/78346).
+        if val.kind() == Kind::String {
+            self.string_too_long(x, op_pos, string_len(&val));
+        }
+    }
+
+    /// The length half of `overflow` for an untyped string constant of `len`
+    /// bytes: report it and make `x` unknown if `len` exceeds
+    /// [`MAX_CONST_STRING_LEN`]. Returns whether it did.
+    ///
+    /// Also called by the `+` fold *before* concatenating. go/constant's
+    /// `stringVal` is a lazy rope, so `constant.BinaryOp` costs nothing and
+    /// `overflow` reads the length off the tree. guff's `Value::String` is a
+    /// flat byte vector, and building the over-long result first would
+    /// allocate more than 2 GB — the go.dev/issue/78346 test file doubles a
+    /// one-byte string 31 times. Checking `len(x) + len(y)` before the fold
+    /// reports the same length at the same position without that allocation.
+    pub(crate) fn string_too_long(&mut self, x: &mut Operand, op_pos: u32, len: i64) -> bool {
+        if len <= MAX_CONST_STRING_LEN {
+            return false;
+        }
+        self.error(
+            op_pos,
+            Code::InvalidConstVal,
+            format!("constant string too long ({len} bytes > {MAX_CONST_STRING_LEN} bytes)"),
+        );
+        x.val = Some(Value::Unknown);
+        true
     }
 
     /// Choose the error code for a failed representation, mirroring

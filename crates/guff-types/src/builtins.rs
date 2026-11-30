@@ -27,7 +27,7 @@
 use guff::ast::{CallExpr, Expr};
 use guff::token::Token;
 use guff_constant::{
-    binary_op, compare, imag, make_imag, make_int64, real, sign, string_val, to_float, Value,
+    binary_op, compare, imag, make_imag, make_int64, real, sign, string_len, to_float, Value,
 };
 use guff_types_errors::Code;
 
@@ -1294,7 +1294,7 @@ impl Checker {
                 if x.mode == OperandMode::Constant {
                     mode = OperandMode::Constant;
                     if let Some(v) = &x.val {
-                        val = Some(make_int64(string_val(v).len() as i64));
+                        val = Some(make_int64(string_len(v)));
                     }
                 } else {
                     mode = OperandMode::Value;

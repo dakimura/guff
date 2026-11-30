@@ -26,6 +26,6 @@ pub use utf8::decode_lossy;
 pub use ops::{binary_op, compare, shift, unary_op};
 pub use value::{
     bit_len, bool_val, float32_val, float64_val, int64_val, make, make_bool, make_float64,
-    make_int64, make_string, make_string_bytes, make_uint64, make_unknown, sign, string_val,
-    string_val_lossy, uint64_val, val, BinFloat, Kind, ValRepr, Value, PREC,
+    make_int64, make_string, make_string_bytes, make_uint64, make_unknown, sign, string_len,
+    string_val, string_val_lossy, uint64_val, val, BinFloat, Kind, ValRepr, Value, PREC,
 };

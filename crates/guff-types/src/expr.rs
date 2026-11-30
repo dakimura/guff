@@ -769,6 +769,19 @@ impl Checker {
             } else {
                 op
             };
+            // An over-long untyped concatenation is reported before it is
+            // built — see `string_too_long`. Typed constants skip the length
+            // check in `overflow`, so they skip it here too.
+            if fold_op == Token::ADD
+                && xv.kind() == guff_constant::Kind::String
+                && yv.kind() == guff_constant::Kind::String
+                && !is_typed(&self.types, xt)
+            {
+                let len = guff_constant::string_len(&xv) + guff_constant::string_len(&yv);
+                if self.string_too_long(x, e.op_pos.0 as u32, len) {
+                    return;
+                }
+            }
             x.val = Some(binary_op(xv, fold_op, yv));
             // expr set by raw_expr
             self.overflow(x, e.op_pos.0 as u32, op_name_binary(op));

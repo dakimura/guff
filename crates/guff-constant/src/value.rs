@@ -246,6 +246,22 @@ pub fn string_val(x: &Value) -> Vec<u8> {
     }
 }
 
+/// Returns the length in bytes of `x`, which must be a [`Kind::String`] or
+/// [`Kind::Unknown`]. Unknown produces 0.
+///
+/// Equivalent to `constant.StringLen` (go1.27). Unlike [`string_val`] it does
+/// not copy the bytes.
+///
+/// # Panics
+/// Panics if `x` is not String or Unknown.
+pub fn string_len(x: &Value) -> i64 {
+    match x {
+        Value::String(s) => s.len() as i64,
+        Value::Unknown => 0,
+        other => panic!("{:?} not a String", other),
+    }
+}
+
 /// [`string_val`] decoded as UTF-8, with ill-formed bytes replaced by U+FFFD.
 ///
 /// This is the right accessor whenever the consumer would itself have ranged
