@@ -1752,3 +1752,103 @@ fn cli_rejects_config_combined_with_no_config() {
     assert!(enabled.contains("misspell:"), "{stdout}");
     assert!(!enabled.contains("errcheck:"), "{stdout}");
 }
+
+/// golangci-lint searches for a config in `./`, then from `args[0]` up to `/`,
+/// then `$HOME` (`BaseLoader.getConfigSearchPaths`), and expands `~` in `-c`.
+#[test]
+fn cli_discovers_config_from_the_first_argument_and_home() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().join("root");
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(root.join("sub/pkg")).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(root.join("go.mod"), "module example.com/x\n\ngo 1.24\n").unwrap();
+    // A misspelling (misspell) and a block that gofumpt, not gofmt, rewrites.
+    std::fs::write(
+        root.join("sub/pkg/a.go"),
+        "package pkg\n\n// F does not recieve anything.\nfunc F() {\n\n\tprintln()\n}\n",
+    )
+    .unwrap();
+    const MISSPELL: &str = "version: \"2\"\nlinters:\n  default: none\n  enable: [misspell]\n\
+                            formatters:\n  enable: [gofumpt]\n";
+    const ERRCHECK: &str = "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n";
+
+    let guff = |args: &[&str], cwd: &std::path::Path| {
+        let out = Command::new(bin())
+            .args(args)
+            .current_dir(cwd)
+            .env("PWD", cwd)
+            .env("HOME", &home)
+            .output()
+            .expect("spawn guff");
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let misspelled = |args: &[&str], cwd: &std::path::Path| {
+        let (code, stdout, stderr) = guff(args, cwd);
+        assert!(matches!(code, Some(0) | Some(1)), "{args:?}: {stderr}");
+        stdout.contains("recieve")
+    };
+
+    // No config anywhere: v2 defaults, misspell is off, `fmt` is gofmt only.
+    assert!(!misspelled(&["run", "./sub/..."], &root));
+    let (code, _, stderr) = guff(&["fmt", "-d", "./sub/pkg"], &root);
+    assert_eq!(code, Some(0), "{stderr}");
+
+    // A config next to `args[0]` is found from the module root, for a
+    // `dir/...` pattern and a directory alike (a file argument starts at its
+    // directory too: `config_search_paths_follow_golangci`).
+    std::fs::write(root.join("sub/.golangci.yml"), MISSPELL).unwrap();
+    for arg in ["./sub/...", "./sub/pkg"] {
+        assert!(misspelled(&["run", arg], &root), "{arg}");
+    }
+    // ...but not for `./...`, which starts at the working directory.
+    assert!(!misspelled(&["run", "./..."], &root));
+    // Only the first argument counts.
+    assert!(!misspelled(&["run", "./...", "./sub/..."], &root));
+    // `fmt` searches the same way: gofumpt from the `sub` config.
+    let (code, stdout, stderr) = guff(&["fmt", "-d", "./sub/pkg"], &root);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stdout.contains("println"), "{stdout}");
+
+    // A config in the working directory wins over the one next to `args[0]`.
+    // (`.golangci.yml` here enables errcheck, so an unchecked error proves it was read.)
+    std::fs::write(root.join(".golangci.yml"), ERRCHECK).unwrap();
+    std::fs::write(
+        root.join("sub/pkg/b.go"),
+        "package pkg\n\nimport \"os\"\n\nfunc G() { os.Remove(\"x\") }\n",
+    )
+    .unwrap();
+    let (code, stdout, stderr) = guff(&["run", "./sub/..."], &root);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stdout.contains("errcheck") && !stdout.contains("recieve"), "{stdout}");
+    std::fs::remove_file(root.join("sub/pkg/b.go")).unwrap();
+    std::fs::remove_file(root.join(".golangci.yml")).unwrap();
+    std::fs::remove_file(root.join("sub/.golangci.yml")).unwrap();
+
+    // `$HOME/.golangci.yml` is the last resort.
+    std::fs::write(home.join(".golangci.yml"), MISSPELL).unwrap();
+    assert!(misspelled(&["run", "./..."], &root));
+    let (code, stdout, stderr) = guff(&["linters"], &root);
+    assert_eq!(code, Some(0), "{stderr}");
+    let enabled = stdout.split("Disabled").next().unwrap();
+    assert!(enabled.contains("misspell:"), "{stdout}");
+
+    // `-c ~/...` reads the home directory; `~user` is refused like upstream.
+    std::fs::write(home.join("other.yml"), MISSPELL).unwrap();
+    std::fs::remove_file(home.join(".golangci.yml")).unwrap();
+    assert!(misspelled(&["run", "-c", "~/other.yml", "./..."], &root));
+    for cmd in ["run", "fmt", "linters"] {
+        let (code, _, stderr) = guff(&[cmd, "-c", "~nobody/x.yml"], &root);
+        assert_ne!(code, Some(0), "{cmd}: {stderr}");
+        assert!(
+            stderr.contains(
+                "can't load config: can't parse --config option: failed to expand configuration path"
+            ),
+            "{cmd}: {stderr}"
+        );
+    }
+}

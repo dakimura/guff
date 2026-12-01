@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use guff_lint::{
-    discover_config, load_config, migrate_config_file, parse_config_str, LinterDefault,
+    config_search_paths, discover_config, load_config, migrate_config_file, parse_config_str, LinterDefault,
     LinterSelection,
 };
 
@@ -564,4 +564,68 @@ fn parse_v2_issues_fix() {
     // Absent means false, not "inherit --fix".
     let off = parse_config_str("version: \"2\"\nlinters:\n  default: none\n").unwrap();
     assert!(!off.effective_issues().fix);
+}
+
+/// `BaseLoader.getConfigSearchPaths`: `./` alone, then `args[0]` (or its `Dir`)
+/// up to `/`, then home — absolute and without repeats, as viper keeps them.
+#[test]
+fn config_search_paths_follow_golangci() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = guff_build::clean_path(tmp.path());
+    let root = base.join("root");
+    let home = base.join("home");
+    fs::create_dir_all(root.join("sub/pkg")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(root.join("sub/pkg/a.go"), "package pkg\n").unwrap();
+
+    let ancestors = |from: &Path| -> Vec<std::path::PathBuf> {
+        from.ancestors().map(Path::to_path_buf).collect()
+    };
+    let with_home = |mut v: Vec<std::path::PathBuf>| {
+        v.push(home.clone());
+        v
+    };
+
+    // No argument and `./...` both start at the working directory.
+    let want = with_home(ancestors(&root));
+    assert_eq!(config_search_paths(&root, None, Some(&home)), want);
+    assert_eq!(config_search_paths(&root, Some("./..."), Some(&home)), want);
+    assert_eq!(config_search_paths(&root, Some("."), Some(&home)), want);
+
+    // A directory argument: `./` first, then the argument and its parents
+    // (the working directory is not repeated).
+    let mut want = vec![root.clone(), root.join("sub/pkg"), root.join("sub")];
+    want.extend(ancestors(&base));
+    let want = with_home(want);
+    assert_eq!(config_search_paths(&root, Some("sub/pkg"), Some(&home)), want);
+    // A file, a missing path and `dir/...` all start at their `Dir`.
+    let mut from_sub = vec![root.clone(), root.join("sub")];
+    from_sub.extend(ancestors(&base));
+    let from_sub = with_home(from_sub);
+    assert_eq!(config_search_paths(&root, Some("./sub/..."), Some(&home)), from_sub);
+    assert_eq!(config_search_paths(&root, Some("sub/missing"), Some(&home)), from_sub);
+    assert_eq!(config_search_paths(&root, Some("sub/pkg/a.go"), Some(&home)), want);
+    // An absolute argument outside the working directory.
+    let abs = root.join("sub").to_string_lossy().into_owned();
+    assert_eq!(config_search_paths(&home, Some(&abs), Some(&home)), {
+        let mut v = vec![home.clone(), root.join("sub")];
+        v.extend(ancestors(&root));
+        v
+    });
+
+    // Home is appended once, and not at all when it is already on the path.
+    let inside = home.join("proj");
+    fs::create_dir_all(&inside).unwrap();
+    assert_eq!(config_search_paths(&inside, None, Some(&home)), ancestors(&inside));
+    assert_eq!(config_search_paths(&root, None, None), ancestors(&root));
+}
+
+/// viper tries `.golangci.yaml` before `.golangci.yml` in each directory.
+#[test]
+fn discover_config_prefers_yaml_over_yml_like_viper() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join(".golangci.yml"), "version: \"2\"\n").unwrap();
+    fs::write(tmp.path().join(".golangci.yaml"), "version: \"2\"\n").unwrap();
+    let found = discover_config(tmp.path()).unwrap();
+    assert!(found.ends_with(".golangci.yaml"), "{}", found.display());
 }

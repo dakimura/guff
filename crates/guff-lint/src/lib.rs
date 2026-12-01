@@ -21,7 +21,8 @@ mod typecheck;
 mod watch;
 
 pub use config::{
-    backup_path, discover_config, load_config, migrate_config_file, normalize_linter_name,
+    backup_path, config_search_paths, discover_config, discover_config_for_args, expand_config_path,
+    load_config, migrate_config_file, normalize_linter_name,
     parse_config_str, parse_gofmt_settings, validate_gocritic_options, ConfigError, ConfigFile,
     ConfigV2, ExcludeRule,
     FormatterExclusions, FormattersV2, IssuesConfig, LinterDefault, LinterExclusions,
