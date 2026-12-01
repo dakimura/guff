@@ -855,8 +855,11 @@ impl IssueCache {
                 return Ok(*h);
             }
         }
-        let bytes = fs::read(path)?;
-        let dig = *blake3::hash(&bytes).as_bytes();
+        // Hash the bytes the type checker will see (see `source_stash::peek`).
+        let dig = match guff_packages::source_stash::peek(path, |b| *blake3::hash(b).as_bytes()) {
+            Some(dig) => dig,
+            None => *blake3::hash(&fs::read(path)?).as_bytes(),
+        };
         self.file_hashes
             .lock()
             .unwrap()

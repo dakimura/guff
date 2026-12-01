@@ -88,6 +88,7 @@
 | scanner の block コメントも byte 単位で読み飛ばす（V9-18。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −0.35%（全ペア同符号）/ seed warm 中立、wall・RSS 中立 |
 | scanner の raw string も byte 単位で読み飛ばす（V9-19。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −0.3%（全ペア同符号）/ seed warm 中立、wall・RSS 中立 |
 | fact の持ち主パッケージを呼び出しごとに 1 回だけ引く（V9-20。仕事量） | — | — | 0（`decode_facts_into` の中だけ） | instructions cold −3.2% / warm −4.2%（全ペア同符号）、wall −0.1s 前後（揺れの内側）、RSS 中立 |
+| listing が丸ごと読んだ `.go` を型検査に渡す（V9-21。syscall） | — | — | 0（新モジュール `source_stash` と読み手 3 箇所） | instructions cold `--no-cache` −3.2〜−4.9% / cache 有効の cold −4.7〜−6.6%（全ペア同符号）、cache 有効の cold wall −8%、seed warm 中立、cold の peak RSS +10 MiB 前後（+0.8%） |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1262,9 +1263,52 @@ encoded fact もすべてここで decode するためです。
 **V9-20 の profile で見えた次の候補**（cold、CPU 合計 12.0s）:
 - `__open` 5.1% と `read` 4.2%。listing の `load_package_files` が header を 64 KiB まで読み（read 3.4%・open 0.9%）、
   seed の `build_source_seed_inner` が同じファイルを開き直して全部読みます（open 2.5%）。1 ファイル 2 回開いています。
-  ただし listing の結果は別 crate・別段で、cache の経路もあります。V9-4 の open と合わせて設計が要ります。
+  ただし listing の結果は別 crate・別段で、cache の経路もあります。V9-4 の open と合わせて設計が要ります。 → **V9-21 で完了**（cold のみ。V9-4 は未着手）。
 - `Checker::check_files` の self 5.9%（inline の塊）と `_platform_memmove` 6.2%（呼び出し元が散っている）。
 - `__rename` 1.0%（cache の書き込み）。
+
+### V9-21 — listing が丸ごと読んだ `.go` を型検査に渡す（**完了 / 2026-12-01。instructions cold −3.2〜−4.9%、cache 有効の cold −4.7〜−6.6%**）
+
+V9-20 の profile の「1 ファイル 2 回開いている」です。listing（`guff-build` の `load_package_files`）は build 制約と import を
+読むために各 `.go` の先頭 64 KiB を読みます。**64 KiB 未満のファイルではこれがファイル全体**です（prometheus `./...` の依存と
+root で 17,733 ファイル中 17,415、128 MB）。そのあと source seed（`read_dep_sources`）と root の型検査が同じパスを `fs::read` で
+開き直していました。`open()` は macOS のカーネルで直列化される（§V9-4）ので、開く回数そのものが効きます。
+
+**直し方**: `guff_build::source_stash`。listing が丸ごと読んだファイルのバイトを path をキーにした process 全体の表に置き、
+型検査の読み手 2 箇所がそれを**取り出し**ます（2 回目以降の読み手、たとえば同じファイルを持つ test variant はディスクを読む）。
+issue cache のファイルハッシュ（`guff-runner` の `file_hash`）は取り出さずに**覗き**ます。
+
+- **表は `Scope` の中でだけ働きます。** スコープは `run_linters`（metadata load と analysis load は別の load なので、両方を
+  覆う必要がある。`load_graph_with_driver` だけに置いた最初の版は効果ゼロでした）、`--watch` の 1 パスごと、`load_graph_with_driver`。
+  最後のスコープが終わると残りを捨てるので、別の load や watch の次のパスに古いバイトが届くことはありません。
+- **cache key と findings が同じスナップショットを見る**ためにハッシュ側も表を読みます。ディスクを読むと、listing 後・ハッシュ前に
+  保存されたファイルについて「新しい内容のキーに listing 時点の findings」が載り、次の run が古い結果を返します（従来の
+  競合は逆向き＝古いキーに新しい findings で、次の run が miss するだけ）。
+- 持つのは 64 KiB 未満のファイルだけ・cgo 無効で捨てる cgo ファイルは持たない。`//go:embed` の解析は
+  丸ごと読めていれば同じバイトを、そうでなければ従来どおり読み直します（`read_whole_go_file` と同じ挙動）。
+
+**RSS**: 最大 128 MB を listing から型検査まで抱えます。誰も取らなかった entry（cache hit の root、export data の依存、
+cgo の元ファイル）が analyze（peak のある段）まで残らないよう、`run_linters_on_graph` は型検査の直後に `release()` で表を空にします
+（独立レビューの指摘）。それでも cold の peak RSS は **+10 MiB 前後（+0.8%）** 増えます（cache 有効 10 ペア中 8 で増、平均 1314→1322 MiB。
+`--no-cache` 4 ペアで 1306→1316 MiB）。listing のスレッドで確保したバッファを型検査のスレッドが解放するので、mimalloc の
+スレッド単位の再利用（memory: mimalloc-reuse-is-per-thread）に乗らない分と読んでいます（未検証）。instructions −3〜−6% と
+wall −8%（cache 有効の cold）との交換として受け入れました。完全 warm（issue cache hit）は listing が cache から来るので中立です。
+
+実測（prometheus `./...`、`.golangci.yml`、release ビルド 2 本、main と交互、順序はラウンドごとに入れ替え。cold は毎回新しい
+`GUFF_CACHE`、seed warm は binary ごとに作り置いた `GUFF_CACHE`）。出力 174 行はすべてバイト一致、cache 有効の run の
+`dep_hash_registry` もバイト一致:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold `--no-cache` instructions（5 ラウンド） | 116.68〜118.85G | **113.02〜114.44G** | **−3.2〜−4.9%**、全 5 ペアで同符号 |
+| cold cache 有効 instructions（4 ラウンド） | 126.29〜128.48G | **119.91〜121.21G** | **−4.7〜−6.6%**、全 4 ペアで同符号 |
+| cold cache 有効 wall | 2.82〜3.28s | 2.58〜2.85s | 全ペアで減 |
+| seed warm `--no-cache` instructions | 84.21〜84.32G | 84.19〜84.29G | 中立（listing が cache から来るので読まない） |
+| cold max RSS（cache 有効、10 ラウンド） | 平均 1314 MiB | 平均 1322 MiB | **+0.8%**（8/10 ペアで増） |
+| 完全 warm（issue cache hit）instructions / RSS | 3.34〜3.71G / 102〜119 MiB | 3.35〜3.61G / 104〜106 MiB | 中立 |
+
+cache 有効の cold で効果が大きいのは、`set_dep_hashes` が全パッケージのファイルを読んでハッシュしていた分も覗きに置き換わるからです。
+**残り**: seed warm の `seed dep check`（§V9-4）は listing を cache から読むので表が空です。そこは手を付けていません。
 
 ---
 

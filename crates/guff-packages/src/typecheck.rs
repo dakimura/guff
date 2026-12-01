@@ -518,7 +518,7 @@ pub fn typecheck_package_with_seed(
     let mut load_failed = false;
     for path in paths {
         let t_read = detail::start(acct);
-        let src = match fs::read(path) {
+        let src = match guff_build::source_stash::read(path) {
             Ok(bytes) => bytes,
             Err(err) => {
                 pkg.errors.push(Error {
@@ -1640,7 +1640,7 @@ fn production_reaches_stack(
 fn read_dep_sources(paths: &[PathBuf]) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::with_capacity(paths.len());
     for path in paths {
-        if let Ok(src) = fs::read(path) {
+        if let Ok(src) = guff_build::source_stash::read(path) {
             out.push((path.clone(), src));
         }
     }
