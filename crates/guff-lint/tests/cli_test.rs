@@ -1691,3 +1691,64 @@ fn cli_run_no_config_keeps_upstream_issue_limits_and_generated_mode() {
     assert_eq!(got.len(), 50, "max-issues-per-linter 50: {got:?}");
     assert_eq!(got, run(&[]), "--no-config vs no config file");
 }
+
+/// golangci-lint (`BaseLoader.evaluateOptions`) refuses `--no-config` with a
+/// non-empty `--config` on `run`, `fmt` and `linters`, before the path is
+/// read: a missing file gets the same error. `-c ""` is no `--config`.
+/// guff used to ignore `-c` and run without a config.
+#[test]
+fn cli_rejects_config_combined_with_no_config() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("go.mod"), "module example.com\n\ngo 1.24\n").unwrap();
+    std::fs::write(tmp.path().join("a.go"), "package a\n\nfunc F() {}\n").unwrap();
+    std::fs::write(tmp.path().join("x.yml"), "version: \"2\"\n").unwrap();
+
+    const WANT: &str = "can't load config: can't parse --config option: \
+                        can't combine option --config and --no-config";
+    for cmd in ["run", "fmt", "linters"] {
+        for cfg in ["x.yml", "missing.yml"] {
+            let out = Command::new(bin())
+                .args([cmd, "--no-config", "-c", cfg])
+                .current_dir(tmp.path())
+                .output()
+                .expect("spawn guff");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_ne!(out.status.code(), Some(0), "{cmd} -c {cfg}: stderr={stderr}");
+            assert!(stderr.contains(WANT), "{cmd} -c {cfg}: stderr={stderr}");
+        }
+        // `-c ""` and either flag alone still load as before.
+        let alone: [&[&str]; 3] = [&["--no-config", "-c", ""], &["--no-config"], &["-c", "x.yml"]];
+        for flags in alone {
+            let mut args = vec![cmd];
+            args.extend_from_slice(flags);
+            if cmd == "run" {
+                args.extend_from_slice(&["--default", "none", "-E", "errcheck"]);
+            }
+            let out = Command::new(bin())
+                .args(&args)
+                .current_dir(tmp.path())
+                .output()
+                .expect("spawn guff");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(0), "{args:?}: stderr={stderr}");
+            assert!(!stderr.contains("can't combine"), "{args:?}: stderr={stderr}");
+        }
+    }
+
+    // `-c ""` alone still discovers `.golangci.yml`, as upstream does.
+    std::fs::write(
+        tmp.path().join(".golangci.yml"),
+        "version: \"2\"\nlinters:\n  default: none\n  enable: [misspell]\n",
+    )
+    .unwrap();
+    let out = Command::new(bin())
+        .args(["linters", "-c", ""])
+        .current_dir(tmp.path())
+        .output()
+        .expect("spawn guff linters -c ''");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    let enabled = stdout.split("Disabled").next().unwrap();
+    assert!(enabled.contains("misspell:"), "{stdout}");
+    assert!(!enabled.contains("errcheck:"), "{stdout}");
+}
