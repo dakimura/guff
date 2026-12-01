@@ -1,0 +1,24 @@
+# Dependencies that fail to list
+
+Each directory is a module whose root imports a package that `go list`
+reports an error for, while that package is **not** linted itself (it lives in
+a nested module pulled in with `replace … => ./dep`, which `./...` does not
+enter). golangci-lint type-checks the root with an
+importer that returns the dependency's first error, and go/types reports it at
+the import's path literal: `could not import P (…)`. Measured against
+golangci-lint 2.15.0 built with go1.27.1; the `compat/golden/cases/typecheck-dep-*`
+cases lint them with both tools.
+
+| Dir | Shape |
+|-----|-------|
+| `depgodebug/` | `r` → `dep/b` → `dep/a`, and `a` has an invalid `//go:debug`. Nested: `could not import …/b (dep/b/b.go:3:8: could not import …/a (-: # …/a⏎…))`, the middle position shortened by `PathShortener`. `r` also imports a clean `dep/c` in a grouped import |
+| `depembed/` | `r` imports `dep/e`, whose `//go:embed` pattern matches nothing |
+
+The go.mod files are the golden cases' (`compat/golden/cases/typecheck-dep-*/`).
+
+A root importing a package that does not exist, an import cycle among
+dependencies, the `./...` form (the failing package is a root and cancels the
+importer) and a syntax-only run are covered by
+`crates/guff-lint/tests/cli_test.rs` (`cli_run_reports_a_failing_dependency_on_its_importer`):
+the first two make the root ill-typed in guff as well, which a golden case may
+not be.

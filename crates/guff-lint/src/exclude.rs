@@ -768,6 +768,15 @@ impl IssueFilter {
             });
         }
 
+        // `PathShortener`, between `SourceCode` and `Severity`: the working
+        // directory is cut out of every issue's *text*, so a severity rule
+        // matching on text sees the short form.
+        if let Some(wd) = shortener_wd() {
+            for issue in &mut issues {
+                shorten_paths_in_text(&mut issue.text, &wd);
+            }
+        }
+
         for issue in &mut issues {
             self.assign_severity(issue);
         }
@@ -1260,9 +1269,40 @@ pub fn process_diagnostics(
     filter.apply(IssueFilter::collect_issues(fset, diagnostics), packages)
 }
 
+/// `fsutils.Getwd` for `PathShortener`: the working directory with symlinks
+/// evaluated. Under a symlinked directory (macOS `/tmp`) a path `go list`
+/// printed through the symlink does not start with it and stays absolute,
+/// exactly as upstream leaves it.
+fn shortener_wd() -> Option<String> {
+    let wd = std::env::current_dir().ok()?;
+    let wd = std::fs::canonicalize(&wd).unwrap_or(wd);
+    Some(wd.to_str()?.to_string())
+}
+
+/// `PathShortener.Process`: `wd + "/"` and then `wd` itself, every occurrence.
+/// A linter's message rarely names a file; go/types' `could not import`
+/// through a non-root dependency does (`typecheck::issues_from_import_failures`).
+fn shorten_paths_in_text(text: &mut String, wd: &str) {
+    if wd.is_empty() || !text.contains(wd) {
+        return;
+    }
+    *text = text.replace(&format!("{wd}/"), "").replace(wd, "");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_shortener_cuts_the_working_directory_out_of_the_text() {
+        let mut text = "could not import x/b (/w/m/b/b.go:3:8: could not import x/a (/w/m/a.go:1:1: e))".to_string();
+        shorten_paths_in_text(&mut text, "/w/m");
+        assert_eq!(text, "could not import x/b (b/b.go:3:8: could not import x/a (a.go:1:1: e))");
+        // `wd` without the slash goes too, and a path elsewhere stays.
+        let mut text = "in /w/m and /w/mm/x.go and /tmp/x.go".to_string();
+        shorten_paths_in_text(&mut text, "/w/m");
+        assert_eq!(text, "in  and m/x.go and /tmp/x.go");
+    }
 
     /// Like [`issue`], but on an explicit line. `uniq-by-line` keys on
     /// (file, line) alone, so a test that wants two issues to survive in the

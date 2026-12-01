@@ -1361,3 +1361,131 @@ go.mod:5: usage: godebug key=value\\n\"\n"),
     assert_eq!(out.status.code(), Some(1), "stdout:\n{stdout}\nstderr:\n{stderr}");
     assert!(stdout.contains("(govet)"), "{stdout}");
 }
+
+/// A package that fails to list fails the roots that import it: golangci-lint
+/// type-checks each root with an importer returning the dependency's first
+/// error, and go/types prints `could not import P (…)` at the path literal,
+/// nested through non-root packages. Each `want` is golangci-lint 2.15.0's
+/// stdout for the same tree and patterns with go1.27.1
+/// (crates/guff-golist/tests/testdata/importfail/README.md has the golden
+/// cases; these are the shapes a golden case cannot carry — the pattern is
+/// not `./...`, or the root is ill-typed in guff too).
+#[test]
+fn cli_run_reports_a_failing_dependency_on_its_importer() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    // `/var/folders` is a symlink on macOS: lint from the resolved path, as a
+    // user's shell would print it, so `go list` and the native lister agree.
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    let cache_dir = root.join("guff-cache");
+    let config = "version: \"2\"\nlinters:\n  default: none\n  enable: [staticcheck, errcheck]\n\
+issues:\n  max-same-issues: 0\n  uniq-by-line: false\n";
+    let bad_a = ("a/a.go", "//go:debug foo=1\npackage a\n\nfunc F() {}\n");
+    let chain: &[(&str, &str)] = &[
+        bad_a,
+        ("b/b.go", "package b\n\nimport \"example.com/m/a\"\n\nfunc H() { a.F() }\n"),
+        ("r/r.go", "package r\n\nimport \"example.com/m/b\"\n\nfunc G() { b.H() }\n"),
+    ];
+    let two_roots: &[(&str, &str)] = &[
+        bad_a,
+        ("r/r.go", "package r\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n"),
+        ("q/q.go", "package q\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n"),
+    ];
+    let test_only: &[(&str, &str)] = &[
+        bad_a,
+        ("r/r.go", "package r\n\nfunc G() {}\n"),
+        ("r/r_test.go", "package r\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/a\"\n)\n\n\
+func TestX(t *testing.T) { a.F() }\n"),
+    ];
+    let missing: &[(&str, &str)] = &[(
+        "r/r.go",
+        "package r\n\nimport \"example.com/m/nope\"\n\nfunc G() { nope.F() }\n",
+    )];
+    let cycle: &[(&str, &str)] = &[
+        ("a/a.go", "package a\n\nimport _ \"example.com/m/c\"\n"),
+        ("c/c.go", "package c\n\nimport _ \"example.com/m/a\"\n"),
+        ("r/r.go", "package r\n\nimport _ \"example.com/m/a\"\n"),
+    ];
+    // `r`'s own invalid directive is withdrawn (its dependency failed first),
+    // so it gets `could not import`.
+    let own_directive: &[(&str, &str)] = &[
+        bad_a,
+        ("r/r.go", "//go:debug bar=1\npackage r\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n"),
+    ];
+    // `r` has its own load error: `loadFromSource` never type-checks it.
+    let own_embed: &[(&str, &str)] = &[
+        bad_a,
+        ("r/r.go", "package r\n\nimport (\n\t_ \"embed\"\n\n\t\"example.com/m/a\"\n)\n\n\
+//go:embed missing.txt\nvar S string\n\nfunc G() { a.F() }\n"),
+    ];
+    const A_ERR: &str = "# example.com/m/a\na/a.go:1:1: invalid //go:debug: unknown //go:debug setting \"foo\"";
+    let a_import = |file: &str, line: &str, src: &str, caret: &str| {
+        format!("{file}:{line}: could not import example.com/m/a (-: {A_ERR}) (typecheck)\n{src}\n{caret}^\n")
+    };
+    // (name, files, patterns, want stdout)
+    let cases: Vec<(&str, &[(&str, &str)], &[&str], String)> = vec![
+        ("chain", chain, &["./r/..."], format!(
+            "r/r.go:3:8: could not import example.com/m/b (b/b.go:3:8: could not import \
+example.com/m/a (-: {A_ERR})) (typecheck)\nimport \"example.com/m/b\"\n       ^\n")),
+        // `a` is a root: its failed actions cancel the run before `r` (and
+        // `b`) are analyzed, so only its own error prints.
+        ("chain-all", chain, &["./..."], format!("a/a.go:1: : {A_ERR} (typecheck)\n//go:debug foo=1\n")),
+        // `b` is a root and fails on `a`: `r` is cancelled.
+        ("chain-b", chain, &["./r/...", "./b/..."],
+         a_import("b/b.go", "3:8", "import \"example.com/m/a\"", "       ")),
+        ("two-roots", two_roots, &["./r/...", "./q/..."], format!("{}{}",
+            a_import("q/q.go", "3:8", "import \"example.com/m/a\"", "       "),
+            a_import("r/r.go", "3:8", "import \"example.com/m/a\"", "       "))),
+        ("test-only", test_only, &["./r/..."],
+         a_import("r/r_test.go", "6:2", "\t\"example.com/m/a\"", "\t")),
+        ("own-directive", own_directive, &["./r/..."],
+         a_import("r/r.go", "4:8", "import \"example.com/m/a\"", "       ")),
+        ("own-embed", own_embed, &["./r/..."], "r/r.go:9:12: pattern missing.txt: no matching files \
+found (typecheck)\n//go:embed missing.txt\n           ^\n".to_string()),
+        ("missing", missing, &["./r/..."], "r/r.go:3:8: could not import example.com/m/nope \
+(r/r.go:3:8: no required module provides package example.com/m/nope; to add it:\n\tgo get \
+example.com/m/nope) (typecheck)\nimport \"example.com/m/nope\"\n       ^\n".to_string()),
+        ("cycle", cycle, &["./r/..."], "r/r.go:3:10: could not import example.com/m/a (-: import \
+cycle not allowed: import stack: [example.com/m/r example.com/m/a example.com/m/c \
+example.com/m/a]) (typecheck)\nimport _ \"example.com/m/a\"\n         ^\n".to_string()),
+    ];
+    let lint = |module: &std::path::Path, config: &str, patterns: &[&str]| {
+        std::fs::write(module.join(".golangci.yml"), config).unwrap();
+        Command::new(bin())
+            .arg("run")
+            .args(patterns)
+            .current_dir(module)
+            .env("GUFF_CACHE", &cache_dir)
+            .env("PWD", module)
+            .env_remove("GOWORK")
+            .env_remove("GOFLAGS")
+            .output()
+            .expect("spawn guff run")
+    };
+    let write_module = |name: &str, files: &[(&str, &str)]| {
+        let module = root.join(name);
+        for (path, src) in files {
+            let path = module.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, src).unwrap();
+        }
+        std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.22\n").unwrap();
+        module
+    };
+    for (name, files, patterns, want) in &cases {
+        let module = write_module(name, files);
+        let out = lint(&module, config, patterns);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{name}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+        assert_eq!(&stdout, want, "{name}\nstderr:\n{stderr}");
+    }
+
+    // A syntax-only run is never type-checked upstream: no `could not import`,
+    // and revive's own findings stay.
+    let module = write_module("syntax-only", chain);
+    let revive = "version: \"2\"\nlinters:\n  default: none\n  enable: [revive]\n";
+    let out = lint(&module, revive, &["./r/..."]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!stdout.contains("(typecheck)"), "{stdout}");
+    assert!(stdout.contains("(revive)"), "{stdout}");
+}

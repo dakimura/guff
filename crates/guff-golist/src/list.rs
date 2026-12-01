@@ -612,7 +612,13 @@ fn process_listed_package(
         // { return nil, p.Error }` comes first). Each test variant is built
         // on its own, so it gets its own error rather than this one.
         let prod_error = prod_embed_error.clone().or_else(|| {
-            godebug.error(is_root, &build_pkg.debug_directives, &build_pkg.dir, src_dir, &pkg_path)
+            godebug.error(
+                GodebugCheck::checks(is_root, &module),
+                &build_pkg.debug_directives,
+                &build_pkg.dir,
+                src_dir,
+                &pkg_path,
+            )
         });
 
         packages.insert(
@@ -1495,19 +1501,33 @@ struct GodebugCheck<'a> {
 }
 
 impl GodebugCheck<'_> {
-    /// The package error for `directives`, if any. Only pattern roots are
-    /// checked: golangci-lint reports the error of a listed package, and a
-    /// dependency's directives are not even recorded when its scan comes
-    /// from the module-metadata cache.
+    /// Whether a package's directives are checked: pattern roots, and the
+    /// dependencies that live in a module without a version (the main module,
+    /// a workspace module, a directory `replace`).
+    ///
+    /// `cmd/go` checks every package it builds, and golangci-lint shows a
+    /// dependency's failure on the root that imports it (`could not import P
+    /// (-: # P\n…)`, `guff_lint::typecheck`). A versioned or standard package
+    /// is left out because its scan may come from the module-metadata cache,
+    /// which does not record directives — checking it would report on a cold
+    /// run and go quiet on the next. Standard packages carry no `//go:debug`
+    /// (go1.27.1), so only a versioned module whose directive the toolchain
+    /// refuses is missed.
+    fn checks(is_root: bool, module: &ResolvedModule) -> bool {
+        is_root || (!module.standard && module.version.is_empty())
+    }
+
+    /// The package error for `directives`, if any (`check` from
+    /// [`Self::checks`]).
     fn error(
         &self,
-        is_root: bool,
+        check: bool,
         directives: &[guff_build::Directive],
         dir: &Path,
         src_dir: &Path,
         desc: &str,
     ) -> Option<ListError> {
-        if !is_root || directives.is_empty() {
+        if !check || directives.is_empty() {
             return None;
         }
         let table = self

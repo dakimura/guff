@@ -90,18 +90,38 @@
 //! asking for it costs nothing (prometheus `./...`, 0.32s vs 0.21s, inside the
 //! noise). guff's own field list already asks for both.
 //!
-//! # What a `./...` run makes unnecessary
+//! # A broken dependency shows on the root that imports it
 //!
-//! Upstream's `extractErrorsImpl` recurses into a package's imports when the
-//! package itself has no errors, which is how `d` importing a broken `a` gets
-//! `could not import example.com/tc/a (a/a.go:5:12: …)`. Measured: that
-//! finding appears when **only** `d` is linted, and disappears when `a` is in
-//! the same run — `stackCrusher` reduces it to the inner message, which `a`'s
-//! own error already claimed. Every corpus target is linted as `./...`, so the
-//! broken package is always in the set and the direct error is always the one
-//! that survives.
+//! A package that is not itself linted still fails the roots that import it.
+//! golangci-lint type-checks each root from source with an importer that
+//! returns the dependency's `Errors[0]` (`runner_loadingpackage.go`), and
+//! go/types wraps it: `could not import example.com/m/a (-: # example.com/m/a
+//! ⏎a/a.go:1:1: invalid //go:debug: …)` at the import's path literal. Through
+//! a non-root chain it nests, with the middle package's position absolute:
+//! `could not import example.com/m/b (/abs/b/b.go:3:8: could not import
+//! example.com/m/a (…))`. [`issues_from_import_failures`] rebuilds that from
+//! the dependencies' `go list` errors — an invalid `//go:debug`, an embed
+//! pattern with no match, a missing package, an import cycle.
+//!
+//! When the broken package **is** a root of the run, only its own error
+//! shows. Not `stackCrusher` (that dedups within one package's list): the
+//! runner analyzes a package after its imports (`analyzeRecursive`), and the
+//! broken root's failed actions call the run-wide `cancel()` before the
+//! importer is reached. Measured with errcheck, ineffassign, staticcheck,
+//! govet and unused alike, and four runs out of four. A linted `a [a.test]`
+//! counts for importers of plain `a` too: on alertmanager (`ui`'s embed
+//! pattern, `ui/web_test.go` present) upstream printed `ui`'s own line alone
+//! three times of three. On a two-package toy the race can go either way.
+//!
+//! The dependency's error is only what `go list` says. A dependency that does
+//! not compile carries `cmd/go`'s compiler text (`# P⏎a/a.go:4:1: syntax
+//! error: …`), which guff does not produce — the same boundary as above —
+//! so those roots stay silent. And when every enabled linter asks the
+//! runner for `LoadModeSyntax` (revive alone, say — not the same set as
+//! `fast`), upstream never type-checks a root and nothing is reported
+//! (`SYNTAX_LOAD_MODE_LINTERS` in `lib.rs`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -189,6 +209,177 @@ pub fn issues_from_package_errors(packages: &[Arc<Package>], base: &Path) -> Vec
         }
     }
     out
+}
+
+/// `could not import P (…)` on the roots whose dependencies failed to list —
+/// see the module doc. `roots` are the run's roots, `all` the whole listed
+/// graph (each package's `imports` are resolved through it by id).
+///
+/// A root gets one issue per failing import path, at the first import spec
+/// that names it, in file order (go/types' `importPackage` caches the fake
+/// package per path, so later specs are silent). A root none of whose
+/// dependencies failed — the common case — costs a hash lookup; files are
+/// read only once some package in the graph has a `go list` error.
+pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>]) -> Vec<Issue> {
+    if !all
+        .iter()
+        .chain(roots)
+        .any(|p| p.errors.iter().any(|e| e.kind == ErrorKind::List))
+    {
+        return Vec::new();
+    }
+    let by_id: HashMap<&str, &Arc<Package>> = all.iter().map(|p| (p.id.as_str(), p)).collect();
+    let mut failures = Failures {
+        by_id: &by_id,
+        memo: HashMap::new(),
+    };
+    let failing_root_paths: HashSet<&str> = roots
+        .iter()
+        .filter(|r| failures.of(r).is_some())
+        .map(|r| id_path(&r.id))
+        .collect();
+
+    let mut seen: HashSet<(String, i64, i64, String)> = HashSet::new();
+    let mut out = Vec::new();
+    for root in roots {
+        // `loadFromSource` returns before type-checking a package whose
+        // `Errors` are already non-empty: a root with its own `go list` error
+        // shows that error alone (`issues_from_package_errors`), never an
+        // import's. (A root whose invalid `//go:debug` was withdrawn because
+        // a dependency failed has none, and does get `could not import`.)
+        if root.errors.iter().any(|e| e.kind == ErrorKind::List) {
+            continue;
+        }
+        // A dependency that is itself linted and fails cancels the run before
+        // this root is analyzed: only its own issue prints. Matched on the
+        // package path, not the id: with tests on, the linted variant is
+        // `P [P.test]` while importers reach plain `P`, and upstream still
+        // prints `P`'s line alone (alertmanager's `ui`, 3 runs of 3).
+        let cancelled = root.deps.iter().any(|d| {
+            let path = id_path(d);
+            path != id_path(&root.id) && failing_root_paths.contains(path)
+        });
+        if cancelled {
+            continue;
+        }
+        for spec in failures.failing_imports(root) {
+            let key = (spec.file.clone(), spec.line, spec.column, spec.text.clone());
+            if !seen.insert(key) {
+                continue;
+            }
+            out.push(Issue {
+                from_linter: "typecheck".into(),
+                analyzer: "typecheck".into(),
+                text: spec.text,
+                severity: String::new(),
+                filename: spec.file,
+                line: spec.line,
+                column: spec.column,
+                source_line: None,
+                diagnostic: guff_analysis::Diagnostic::default(),
+            });
+        }
+    }
+    out
+}
+
+/// The import path of a package id: `P` for `P [P.test]`.
+fn id_path(id: &str) -> &str {
+    id.split_once(" [").map_or(id, |(path, _)| path)
+}
+
+/// One `could not import` a package's type check would report.
+struct FailedImport {
+    file: String,
+    line: i64,
+    column: i64,
+    text: String,
+}
+
+/// `Errors[0]` of each package as the importer would see it, memoized by id.
+struct Failures<'a> {
+    by_id: &'a HashMap<&'a str, &'a Arc<Package>>,
+    /// `None` while a package is being computed, so an import cycle (which
+    /// `go list` reports as an error anyway) cannot recurse forever.
+    memo: HashMap<String, Option<String>>,
+}
+
+impl Failures<'_> {
+    /// The text of the first error golangci-lint's importer would return for
+    /// `pkg`: its first `go list` error, else the first import that fails.
+    fn of(&mut self, pkg: &Arc<Package>) -> Option<String> {
+        if let Some(known) = self.memo.get(&pkg.id) {
+            return known.clone();
+        }
+        self.memo.insert(pkg.id.clone(), None);
+        let pkg = self.by_id.get(pkg.id.as_str()).copied().unwrap_or(pkg).clone();
+        let failure = match pkg.errors.iter().find(|e| e.kind == ErrorKind::List) {
+            Some(err) => Some(err.to_string()),
+            None => self
+                .failing_imports(&pkg)
+                .into_iter()
+                .next()
+                .map(|f| format!("{}:{}:{}: {}", f.file, f.line, f.column, f.text)),
+        };
+        self.memo.insert(pkg.id.clone(), failure.clone());
+        failure
+    }
+
+    /// Every import path of `pkg` whose package fails, at its first spec.
+    fn failing_imports(&mut self, pkg: &Arc<Package>) -> Vec<FailedImport> {
+        let mut out = Vec::new();
+        if !pkg.imports.values().any(|imp| self.of(imp).is_some()) {
+            return out;
+        }
+        let files = if pkg.has_cgo { &pkg.go_files } else { &pkg.compiled_go_files };
+        let mut done: HashSet<String> = HashSet::new();
+        for path in files {
+            for (path_lit, line, column) in import_specs(path) {
+                if !done.insert(path_lit.clone()) {
+                    continue;
+                }
+                let Some(imp) = pkg.imports.get(&path_lit) else {
+                    continue;
+                };
+                if let Some(inner) = self.of(imp) {
+                    out.push(FailedImport {
+                        file: path.to_string_lossy().into_owned(),
+                        line,
+                        column,
+                        text: format!("could not import {path_lit} ({inner})"),
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+/// `(import path, line, column)` of each import spec's path literal, in
+/// source order. A file that does not read or parse gives none.
+fn import_specs(path: &Path) -> Vec<(String, i64, i64)> {
+    let Ok(src) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let fset = guff::position::FileSet::new();
+    let name = path.to_string_lossy();
+    let Ok(file) = guff::parser::parse_file(
+        &fset,
+        &name,
+        &src,
+        guff::parser::IMPORTS_ONLY | guff::parser::SKIP_OBJECT_RESOLUTION,
+    ) else {
+        return Vec::new();
+    };
+    file.imports
+        .iter()
+        .filter_map(|spec| {
+            let lit = &spec.path.value;
+            let unquoted = lit.get(1..lit.len().checked_sub(1)?)?;
+            let pos = fset.position(spec.path.value_pos);
+            Some((unquoted.to_string(), pos.line as i64, pos.column as i64))
+        })
+        .collect()
 }
 
 /// `InvalidIssue`, whose first four lines are the whole rule:
@@ -283,6 +474,69 @@ mod tests {
             ("/m/a/x.go", 3, 4)
         );
         assert!(!issues[0].text.starts_with(':'));
+    }
+
+    #[test]
+    fn a_failing_dependency_is_reported_where_the_root_imports_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, src: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, src).unwrap();
+            path
+        };
+        let r_go = file("r.go", "package r\n\nimport (\n\t\"x/c\"\n\t_ \"x/b\"\n)\n");
+        let r2_go = file("r2.go", "package r\n\nimport \"x/b\"\n");
+        let b_go = file("b.go", "package b\n\nimport \"x/a\"\n");
+        let pkg = |id: &str, files: Vec<std::path::PathBuf>, imports: Vec<Arc<Package>>, list_err: Option<&str>| {
+            Arc::new(Package {
+                id: id.into(),
+                pkg_path: id.into(),
+                compiled_go_files: files.clone(),
+                go_files: files,
+                deps: imports.iter().flat_map(|p| p.deps.iter().cloned().chain([p.id.clone()])).collect(),
+                imports: imports.into_iter().map(|p| (p.id.clone(), p)).collect(),
+                errors: list_err
+                    .map(|m| guff_packages::Error { pos: String::new(), msg: m.into(), kind: ErrorKind::List })
+                    .into_iter()
+                    .collect(),
+                ..Package::default()
+            })
+        };
+        let a = pkg("x/a", vec![], vec![], Some("# x/a\nbad"));
+        let b = pkg("x/b", vec![b_go.clone()], vec![a.clone()], None);
+        let c = pkg("x/c", vec![], vec![], None);
+        let r = pkg("x/r", vec![r_go.clone(), r2_go], vec![b.clone(), c.clone()], None);
+        let all = vec![a.clone(), b.clone(), c, r.clone()];
+
+        let issues = issues_from_import_failures(&[r.clone()], &all);
+        // One issue per path, at its first spec; the middle position is absolute.
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!((issues[0].filename.as_str(), issues[0].line, issues[0].column),
+                   (r_go.to_str().unwrap(), 5, 4));
+        assert_eq!(
+            issues[0].text,
+            format!("could not import x/b ({}:3:8: could not import x/a (-: # x/a\nbad))", b_go.display())
+        );
+        // `b` a root too: it reports, and cancels `r`.
+        let issues = issues_from_import_failures(&[r.clone(), b.clone()], &all);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].filename, b_go.to_str().unwrap());
+        // `a` a root: neither reports here (its own error is `issues_from_package_errors`'s).
+        assert!(issues_from_import_failures(&[r.clone(), b, a.clone()], &all).is_empty());
+        // With tests on, the linted variant is `x/a [x/a.test]` and `r`'s
+        // chain reaches plain `x/a`: it is still cancelled (matched by path).
+        let a_test = pkg("x/a [x/a.test]", vec![], vec![], Some("# x/a [x/a.test]\nbad"));
+        let mut all_t = all.clone();
+        all_t.push(a_test.clone());
+        assert!(issues_from_import_failures(&[r.clone(), a_test], &all_t).is_empty());
+        assert_eq!(id_path("x/a [x/a.test]"), "x/a");
+        assert_eq!(id_path("x/a_test [x/a.test]"), "x/a_test");
+        // A root with its own `go list` error is never type-checked.
+        let r_own = Arc::new(Package {
+            errors: vec![guff_packages::Error { pos: "r.go:1:1".into(), msg: "own".into(), kind: ErrorKind::List }],
+            ..(*r).clone()
+        });
+        assert!(issues_from_import_failures(&[r_own], &all).is_empty());
     }
 
     #[test]

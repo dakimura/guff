@@ -218,6 +218,7 @@ fn sa1004_offers_two_conflicting_fixes_so_nothing_is_written() {
         run,
         filter: guff_lint::IssueFilter::default(),
         cached_issues: Vec::new(),
+        import_failures: Vec::new(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };

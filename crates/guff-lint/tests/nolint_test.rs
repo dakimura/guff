@@ -69,6 +69,7 @@ fn nolint_errcheck_suppresses_finding() {
         .expect("run"),
         filter,
         cached_issues: Vec::new(),
+        import_failures: Vec::new(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };
@@ -119,6 +120,7 @@ fn nolintlint_reports_unused_directive() {
         .expect("run"),
         filter,
         cached_issues: Vec::new(),
+        import_failures: Vec::new(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };
@@ -182,6 +184,7 @@ fn an_excluded_finding_leaves_its_nolint_directive_unused() {
         .expect("run"),
         filter,
         cached_issues: Vec::new(),
+        import_failures: Vec::new(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };
@@ -246,6 +249,7 @@ fn nolintlint_unused_is_cancelled_by_a_covering_directive_that_matched() {
         .expect("run"),
         filter,
         cached_issues: Vec::new(),
+        import_failures: Vec::new(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };
