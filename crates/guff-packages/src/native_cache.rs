@@ -81,7 +81,12 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // `./...` no longer descends into a symlinked directory. Neither changes the
 // key when the working directory itself is not a link, so a v5 graph would
 // keep the canonical paths and the extra packages.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v6";
+//
+// v7: a pattern naming a `.go` file (`./a.go`) bails to `go list`, which
+// builds the `command-line-arguments` package. The native lister used to
+// take it for a directory and list nothing, and v6 kept that empty graph
+// under the same key — the fix would never be seen by anyone who had run it.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v7";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
