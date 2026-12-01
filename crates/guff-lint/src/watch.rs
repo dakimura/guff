@@ -81,7 +81,7 @@ pub fn run_watch(opts: &LintOptions) -> Result<i32, RunError> {
     // (see `run_linters`); a content-only change re-runs without relisting, so
     // the scope must end after each pass or a later pass could see old bytes.
     let mut stash = Some(guff_packages::source_stash::Scope::enter());
-    let mut prepared = prepare_linter_run(opts).map_err(RunError::Runner)?;
+    let mut prepared = prepare_linter_run(opts).map_err(RunError::from)?;
     let mut last_code = 0i32;
     let mut iters = 0u32;
     let max_iters = watch_max_iters();
@@ -125,7 +125,7 @@ pub fn run_watch(opts: &LintOptions) -> Result<i32, RunError> {
                     eprintln!("guff: watch: structural change; reloading package graph");
                 }
                 stash = Some(guff_packages::source_stash::Scope::enter());
-                prepared = prepare_linter_run(opts).map_err(RunError::Runner)?;
+                prepared = prepare_linter_run(opts).map_err(RunError::from)?;
             }
         }
     }
@@ -139,7 +139,7 @@ fn run_one_pass(
     let timing = crate::debug::enabled();
     let cache = prepared.cache.as_ref().map(Arc::clone);
     let result = run_linters_on_graph(opts, &prepared.graph, cache, speculate)
-        .map_err(RunError::Runner)?;
+        .map_err(RunError::from)?;
 
     let tf = Instant::now();
     let mut issues = result.unfiltered_issues();

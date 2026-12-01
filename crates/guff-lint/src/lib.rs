@@ -1391,7 +1391,8 @@ fn run_and_write_with_timeout(
     // Collect into a buffer on the worker so we only print on success.
     let opts = opts.clone();
     const LINT_WORKER_STACK: usize = 8 * 1024 * 1024;
-    let (tx, rx) = mpsc::channel::<Result<(Vec<u8>, i32), String>>();
+    // `Err(Ok(msg))` is a `RunError::Failure`, `Err(Err(msg))` anything else.
+    let (tx, rx) = mpsc::channel::<Result<(Vec<u8>, i32), Result<String, String>>>();
     std::thread::Builder::new()
         .stack_size(LINT_WORKER_STACK)
         .spawn(move || {
@@ -1399,7 +1400,8 @@ fn run_and_write_with_timeout(
             let result = run_and_write_inner(&opts, &mut buf, teardown);
             let _ = tx.send(match result {
                 Ok(code) => Ok((buf, code)),
-                Err(e) => Err(e.to_string()),
+                Err(RunError::Failure(m)) => Err(Ok(m)),
+                Err(e) => Err(Err(e.to_string())),
             });
         })
         .map_err(|e| RunError::Message(format!("failed to spawn lint worker: {e}")))?;
@@ -1409,7 +1411,8 @@ fn run_and_write_with_timeout(
             out.write_all(&buf).map_err(RunError::Io)?;
             Ok(code)
         }
-        Ok(Err(msg)) => Err(RunError::Message(msg)),
+        Ok(Err(Ok(msg))) => Err(RunError::Failure(msg)),
+        Ok(Err(Err(msg))) => Err(RunError::Message(msg)),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(RunError::Timeout),
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             Err(RunError::Message(
@@ -1429,6 +1432,21 @@ pub enum RunError {
     Timeout,
     /// Worker finished with an error string (Io/Runner aren't Send through the channel).
     Message(String),
+    /// golangci-lint's `Running error: <msg>` (`exitcodes.Failure`): the
+    /// run itself failed. The CLI prints it the way logrus does and exits
+    /// [`EXIT_RUN_FAILURE`].
+    Failure(String),
+}
+
+impl RunError {
+    /// `level=error msg=…` exactly as golangci-lint's logrus text formatter
+    /// writes it: the value is `%q`-quoted, since it always has a space.
+    pub fn failure_log_line(msg: &str) -> String {
+        format!(
+            "level=error msg={}",
+            guff_gostd::strconv::quote(&format!("Running error: {msg}"))
+        )
+    }
 }
 
 impl std::fmt::Display for RunError {
@@ -1442,6 +1460,7 @@ impl std::fmt::Display for RunError {
                 "timeout exceeded: try increasing it by passing --timeout option"
             ),
             Self::Message(m) => write!(f, "{m}"),
+            Self::Failure(m) => write!(f, "Running error: {m}"),
         }
     }
 }
@@ -1450,7 +1469,16 @@ impl std::error::Error for RunError {}
 
 impl From<RunnerError> for RunError {
     fn from(value: RunnerError) -> Self {
-        Self::Runner(value)
+        match value {
+            // `ContextBuilder.Build` → `PackageLoader.Load` →
+            // `loadPackages` → `buildPackages`, each wrapping the error
+            // go/packages returned.
+            RunnerError::Load(guff_packages::LoadError::GoPackages(msg)) => Self::Failure(format!(
+                "context loading failed: failed to load packages: failed to load packages: \
+                 failed to load with go/packages: {msg}"
+            )),
+            other => Self::Runner(other),
+        }
     }
 }
 

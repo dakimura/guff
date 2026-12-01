@@ -39181,3 +39181,18 @@ guff-build が package 節より前の `//go:debug` 行を位置付きで集め�
 **依存が失敗した package は検査されない**（self-review で発覚）：`(*Builder).Do` は依存の action が失敗すると自分の Actor を走らせない（`a.Failed` が trigger へ伝わる）。`b` が不正な `a` を import していれば `b` の不正は出ず、prod が不正なら xtest の不正も出ない（上流で 3/3 同じ）。guff は列挙の最後に、推移的な依存のどれかにエラーがある package から build action 由来のエラー（`ListError::from_build`）を取り消す。golden `godebug-depfailed`・`godebug-xtest`。
 表の読み取りは、1 行 1 エントリでないとき、`Old` が `s == "x" || …` 以外の形のときは表ごと捨てる（誤った表で run 全体を消すより検査しない方がよい）。
 未対応：root でない依存パッケージの directive、go.mod の `godebug` 行（上流は run 全体が exit 3 で形が違う）。
+
+### 2026-12-01 — go.mod／go.work の不正な `godebug` 行で run 全体を失敗させる（Phase 9 台帳「CI の Go」の残り）
+
+`godebug foo=1` のような行は、`modload` がパッケージを読む前に拒否する（`CheckGodebug`、構文が崩れていれば `x/mod` の `usage: godebug key=value`）。そのため `go list` が exit 1 で終わり、go/packages はそれを `err: exit status 1: stderr: go: error loading go.mod:\ngo.mod:5: unknown godebug "foo"\n` というエラーとして返す。golangci-lint 2.15.0 は `level=error msg="Running error: context loading failed: failed to load packages: failed to load packages: failed to load with go/packages: …"` を出して exit 3 で終わる。
+guff の native lister は go.mod の `godebug` を読んでいなかったので、何も起きずに lint していた。`GUFF_NATIVE_LIST=0` の場合は `guff: go list failed (exit status: 1): …` を出して exit 2 だった。
+
+- **判定**: `guff_build::ModFile::godebugs`（go.mod）と go.work の `godebug` 行を生のまま集める。cmd/go が見るのは、workspace mode なら go.work の行、そうでなければ main module の go.mod の行。native lister はこれを `GodebugTable::accepts_mod_entry`（`x/mod` の parse と `CheckGodebug`）で判定する。拒否される行があるか、表を読めないときは、`BailReason::InvalidGodebug` で `go list` に任せる。**文言は 1 文字も作らない**。
+- **出力**: golangci-lint は常に export file を要求するので、`invokeGo` は `go list` の失敗を stderr に関係なく許す（stdout を使う）。load を落とすのは並行して走る `getSizesForArgs`（`go list -f … -- unsafe`）で、これはモジュール自体が読めないときだけ失敗する。そこで `GoListError::go_packages_error` は、stderr が `go: error loading go.mod:`／`errors parsing go.mod:`／`go.work` の 2 つ／`go: cannot load module `（workspace の go.mod が parse できない）で始まるときだけ go/packages の `err: exit status 1: stderr: …` を返す（self-review の指摘で、最初の `invokeGo` 移植から狭めた）。この経路は `LoadError::GoPackages` → `RunError::Failure` を通り、logrus の `%q` 形で出して exit 3 になる。それ以外の `go list` 失敗は従来どおり guff 自身のエラー（exit 2）のまま。exit status の書式も Go の `exit status 1` に揃えた。
+- **lexer とキャッシュ**: `godebug` の後ろは空白でもタブでもよい。block 内の行は、directive に見えても entry として扱う（`x/mod` は複数引数の entry として拒否する）。`isIdent` が拒む文字と `/*` は拒否する。workspace mode では go.work の entry に `CheckGodebug` を掛ける。各 module の go.mod は検査されないが parse はされるので、構文だけは確かめる。`GOWORK` が設定されていれば、entry が 1 つでもあると bail する（lister は GOWORK を読まない）。native cache は v4 に上げた（v3 の graph が不正な行を素通りさせ続けないように）。上位ディレクトリの go.work と `GOWORK` もキーに入れた。
+- **測定**: golangci-lint 2.15.0 と go1.27.1 で 15 形を測り、stderr と exit code が byte 一致した。15 形の内訳は、タブ区切り、block 内の `godebug …` 行、workspace 下の go.mod の構文エラー（`cannot load module . listed in go.work file`）、go.work が同じディレクトリにある形、未知キー、removed の old 値、`default=` が新しすぎる場合、`default=go1.21`（通る）、block、非 main、サブディレクトリから実行（`../go.mod:5:`）、go.work の行、go.work 下の go.mod の行（検査されない＝通る）、2 行（`go: error loading go.mod:` が 2 回）、`godebug panicnil`（`errors parsing go.mod`）。cli test `cli_run_fails_on_an_invalid_godebug_line` に 10 形を入れた。go.mod を後から壊した場合も、native cache が古い答えを返さないことを確認した。
+
+未対応は 2 つある。
+- **root でない依存の不正な `//go:debug`**: 上流は root の import 行に `could not import example.com/m/b (-: # example.com/m/b\nb/b.go:1:1: invalid //go:debug: …) (typecheck)` を出す（replace した別 module でも同じ）。これは go/types の import エラーで、依存の List エラー全般（構文エラーでも同じ形）を root に伝える仕組みが guff に無いことによる欠けだ（import cycle 行の欠け ② と同根）。
+- **godebug 以外の go.mod 構文エラー**（`bogus foo` → `errors parsing go.mod: unknown directive`）: native lister が気付かないので 0 件のまま。
+

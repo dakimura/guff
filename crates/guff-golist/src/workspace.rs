@@ -20,6 +20,11 @@ pub struct Workspace {
     pub modules: Vec<WorkspaceModule>,
     /// Workspace-level replaces (take precedence over module replaces).
     pub replaces: Vec<Replace>,
+    /// The `godebug` entries `cmd/go` validates before loading anything:
+    /// `go.work`'s in workspace mode (`loadWorkFile`), the main module's
+    /// `go.mod` otherwise (`loadModFile` skips go.mod's in workspace mode).
+    /// Raw entry text, as [`ModFile::godebugs`].
+    pub godebugs: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -59,6 +64,7 @@ pub fn load_workspace(src_dir: &Path, module_root: &Path) -> Result<Workspace, B
     Ok(Workspace {
         root: module_root.to_path_buf(),
         go_version: mod_file.go_version.clone(),
+        godebugs: mod_file.godebugs.clone(),
         modules: vec![WorkspaceModule {
             dir: module_root.to_path_buf(),
             mod_file,
@@ -106,6 +112,7 @@ fn load_from_gowork(ws_root: &Path) -> Result<Workspace, Bail> {
         go_version: parsed.go_version,
         modules,
         replaces: parsed.replaces,
+        godebugs: parsed.godebugs,
     })
 }
 
@@ -114,6 +121,7 @@ struct ParsedGoWork {
     go_version: Option<String>,
     uses: Vec<String>,
     replaces: Vec<Replace>,
+    godebugs: Vec<String>,
 }
 
 fn parse_gowork(data: &str) -> Result<ParsedGoWork, Bail> {
@@ -144,6 +152,19 @@ fn parse_gowork(data: &str) -> Result<ParsedGoWork, Bail> {
             }
             continue;
         }
+        // Same reading as `guff_build`'s go.mod parser (see there).
+        if matches!(block, Some(BlockKind::Godebug)) {
+            out.godebugs.push(line.to_string());
+            continue;
+        }
+        if let Some(rest) = guff_build::godebug_directive(line) {
+            match rest.strip_prefix('(').map(str::trim) {
+                Some("") => block = Some(BlockKind::Godebug),
+                Some(")") => {}
+                _ => out.godebugs.push(rest.to_string()),
+            }
+            continue;
+        }
         if starts_directive(line, "replace") {
             if let Some(rest) = open_block(line, "replace") {
                 block = Some(BlockKind::Replace);
@@ -161,6 +182,7 @@ fn parse_gowork(data: &str) -> Result<ParsedGoWork, Bail> {
         }
         match block {
             Some(BlockKind::Use) => out.uses.push(line.to_string()),
+            Some(BlockKind::Godebug) => unreachable!("handled before the directives"),
             Some(BlockKind::Replace) => {
                 if let Some(r) = parse_replace_line(line) {
                     out.replaces.push(r);
@@ -176,6 +198,7 @@ fn parse_gowork(data: &str) -> Result<ParsedGoWork, Bail> {
 enum BlockKind {
     Use,
     Replace,
+    Godebug,
 }
 
 fn starts_directive(line: &str, name: &str) -> bool {

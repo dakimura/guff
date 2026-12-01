@@ -63,6 +63,11 @@ pub enum BailReason {
     /// ios/arm64, …) while cgo is off. `go list -e` makes `LinkerDeps`'
     /// error the package's `Error` and lists no Deps for it.
     ExternalLinkWithoutCgo,
+    /// A `godebug` line of `go.mod` / `go.work` that `cmd/go` would refuse
+    /// (`modload.CheckGodebug`, or `x/mod`'s `usage: godebug key=value`).
+    /// That fails the whole `go list`, so golangci-lint's run ends in
+    /// `Running error` — the message is `go list`'s stderr, left to it.
+    InvalidGodebug,
     /// Filesystem / parse error while listing.
     Io,
 }
