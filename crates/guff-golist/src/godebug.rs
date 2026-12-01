@@ -55,7 +55,8 @@ impl GodebugTable {
     pub fn load(goroot: &Path, goroot_version: &str) -> Option<Self> {
         let path = goroot.join("src/internal/godebugs/table.go");
         let src = std::fs::read_to_string(path).ok()?;
-        let local = goroot_version.strip_prefix("go")?;
+        // `$GOROOT/VERSION` has a `time …` line after the version.
+        let local = goroot_version.lines().next()?.trim().strip_prefix("go")?;
         if !guff_gover::is_valid(local) {
             return None;
         }
@@ -412,3 +413,4 @@ var Removed = []RemovedInfo{
         assert!(GodebugTable::parse(&broken, "1.27.1").is_none());
     }
 }
+
