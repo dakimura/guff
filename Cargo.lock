@@ -543,6 +543,7 @@ name = "guff-golist"
 version = "0.9.0"
 dependencies = [
  "guff-build",
+ "guff-gover",
  "rayon",
  "rustc-hash",
  "serde",
