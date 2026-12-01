@@ -159,6 +159,11 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     let goroot = PathBuf::from(&ctxt.goroot);
     let goroot_ver = modmeta::goroot_version(&goroot);
     let linker_deps = linker_deps(&ctxt.goos, &ctxt.goarch, ctxt.cgo_enabled);
+    let godebug = GodebugCheck {
+        goroot: &goroot,
+        goroot_version: &goroot_ver,
+        table: std::sync::OnceLock::new(),
+    };
     let modmeta_session = ModMetaSession::new();
 
     let root_dirs = expand_patterns(
@@ -308,6 +313,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                 is_root,
                 build_pkg,
                 &linker_deps,
+                &godebug,
             )?;
         }
         if bfs_debug {
@@ -469,6 +475,7 @@ fn process_listed_package(
     is_root: bool,
     build_pkg: guff_build::Package,
     linker_deps: &Result<Vec<&'static str>, String>,
+    godebug: &GodebugCheck<'_>,
 ) -> Result<(), Bail> {
         let go_files = abs_join(&build_pkg.dir, &build_pkg.go_files);
         // Match go list's Package.GoFiles which merges CgoFiles into GoFiles.
@@ -592,8 +599,15 @@ fn process_listed_package(
         // golangci-lint reports as `typecheck`. The three variants each resolve
         // their own pattern set, and `ptest` inherits the production error when
         // there is one (`if ptest.Error == nil { ptest.Error = ptestErr }`).
-        let (prod_patterns, prod_files, prod_error) =
+        let (prod_patterns, prod_files, prod_embed_error) =
             resolve_embeds(&build_pkg.dir, &build_pkg.embed_patterns, src_dir);
+        // An invalid `//go:debug` fails the *build* action, which `go list`
+        // only reaches for a package that loaded cleanly (`if p.Error != nil
+        // { return nil, p.Error }` comes first). Each test variant is built
+        // on its own, so it gets its own error rather than this one.
+        let prod_error = prod_embed_error.clone().or_else(|| {
+            godebug.error(is_root, &build_pkg.debug_directives, &build_pkg.dir, src_dir, &pkg_path)
+        });
 
         packages.insert(
             pkg_path.clone(),
@@ -706,9 +720,16 @@ fn process_listed_package(
                             // the file list gains the test patterns' output.
                             embed_patterns: prod_patterns.clone(),
                             embed_files: ptest_files,
-                            errors: prod_error
+                            // `ptest.Internal.Build.Directives` is the
+                            // production list followed by `TestDirectives`.
+                            errors: prod_embed_error
                                 .clone()
                                 .or(test_error)
+                                .or_else(|| {
+                                    let mut dirs = build_pkg.debug_directives.clone();
+                                    dirs.extend(build_pkg.test_debug_directives.iter().cloned());
+                                    godebug.error(true, &dirs, &build_pkg.dir, src_dir, &internal_id)
+                                })
                                 .into_iter()
                                 .collect(),
                         },
@@ -781,7 +802,18 @@ fn process_listed_package(
                             // XTestEmbedFiles and its own error.
                             embed_patterns: Vec::new(),
                             embed_files: xtest_embed_files,
-                            errors: xtest_error.into_iter().collect(),
+                            errors: xtest_error
+                                .or_else(|| {
+                                    godebug.error(
+                                        true,
+                                        &build_pkg.xtest_debug_directives,
+                                        &build_pkg.dir,
+                                        src_dir,
+                                        &xtest_id,
+                                    )
+                                })
+                                .into_iter()
+                                .collect(),
                         },
                     );
                     response.roots.push(xtest_id.clone());
@@ -1411,6 +1443,45 @@ fn transitive_deps(id: &str, direct: &FxHashMap<String, Vec<String>>) -> (Vec<St
     }
     out.sort();
     (out, cyclic)
+}
+
+/// The `//go:debug` check of `cmd/go`'s build action, with its table read
+/// from GOROOT the first time a package has a directive to check.
+struct GodebugCheck<'a> {
+    goroot: &'a Path,
+    goroot_version: &'a str,
+    table: std::sync::OnceLock<Option<crate::godebug::GodebugTable>>,
+}
+
+impl GodebugCheck<'_> {
+    /// The package error for `directives`, if any. Only pattern roots are
+    /// checked: golangci-lint reports the error of a listed package, and a
+    /// dependency's directives are not even recorded when its scan comes
+    /// from the module-metadata cache.
+    fn error(
+        &self,
+        is_root: bool,
+        directives: &[guff_build::Directive],
+        dir: &Path,
+        src_dir: &Path,
+        desc: &str,
+    ) -> Option<ListError> {
+        if !is_root || directives.is_empty() {
+            return None;
+        }
+        let table = self
+            .table
+            .get_or_init(|| crate::godebug::GodebugTable::load(self.goroot, self.goroot_version))
+            .as_ref()?;
+        // `reportCmd` rewrites the package directory with `base.ShortPath`,
+        // which turns the listing directory itself into `.`.
+        let msg = table.check_directives(directives, &short_path(dir, src_dir), desc)?;
+        // No position: golangci-lint anchors it to line 1 of the first file.
+        Some(ListError {
+            pos: String::new(),
+            msg,
+        })
+    }
 }
 
 /// `resolveEmbed` plus the position `cmd/go` attaches to its error.

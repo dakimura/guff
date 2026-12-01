@@ -60,6 +60,25 @@ pub struct Package {
     pub test_embed_patterns: Vec<EmbedPattern>,
     /// `//go:embed` patterns from XTestGoFiles.
     pub xtest_embed_patterns: Vec<EmbedPattern>,
+
+    /// `//go:debug…` directives from GoFiles + CgoFiles (`Directives`, cut
+    /// down to the ones `cmd/go`'s `checkDirectives` reads), in file order.
+    pub debug_directives: Vec<Directive>,
+    /// The same from TestGoFiles (`TestDirectives`).
+    pub test_debug_directives: Vec<Directive>,
+    /// The same from XTestGoFiles (`XTestDirectives`).
+    pub xtest_debug_directives: Vec<Directive>,
+}
+
+/// `build.Directive`: a directive comment and where it is.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Directive {
+    /// The comment text, `//` included.
+    pub text: String,
+    /// Base name of the file holding it.
+    pub file: String,
+    pub line: usize,
+    pub column: usize,
 }
 
 /// A `//go:embed` pattern with the position `go list` blames when it fails.

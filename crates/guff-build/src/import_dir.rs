@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use crate::context::Context;
 use crate::embed::parse_go_embeds;
 use crate::go_source::parse_go_file_info;
-use crate::package::{BuildError, EmbedPattern, MultiplePackageError, NoGoError, Package};
+use crate::package::{
+    BuildError, Directive, EmbedPattern, MultiplePackageError, NoGoError, Package,
+};
 
 impl Context {
     /// Loads the Go package in the named directory.
@@ -61,6 +63,9 @@ impl Context {
         let mut embeds: Vec<EmbedPattern> = Vec::new();
         let mut test_embeds: Vec<EmbedPattern> = Vec::new();
         let mut xtest_embeds: Vec<EmbedPattern> = Vec::new();
+        let mut directives: Vec<Directive> = Vec::new();
+        let mut test_directives: Vec<Directive> = Vec::new();
+        let mut xtest_directives: Vec<Directive> = Vec::new();
 
         let entries = fs::read_dir(&pkg.dir)?;
         let mut names: Vec<String> = entries
@@ -112,7 +117,7 @@ impl Context {
                 continue;
             }
 
-            let info = match parse_go_file_info(&content) {
+            let mut info = match parse_go_file_info(&content) {
                 Ok(i) => i,
                 Err(_) => {
                     pkg.invalid_go_files.push(name.clone());
@@ -157,10 +162,12 @@ impl Context {
                 Vec::new()
             };
 
+            let file_directives = std::mem::take(&mut info.debug_directives);
             if info.imports_c {
                 all_tags.insert("cgo".to_string());
                 if self.cgo_enabled {
                     push_embeds(&mut embeds, &name, file_embeds);
+                    push_directives(&mut directives, &name, file_directives);
                     pkg.cgo_files.push(name);
                     for imp in info.imports {
                         if seen_imp.insert(imp.clone()) {
@@ -174,6 +181,7 @@ impl Context {
                 }
             } else if is_xtest {
                 push_embeds(&mut xtest_embeds, &name, file_embeds);
+                push_directives(&mut xtest_directives, &name, file_directives);
                 pkg.xtest_go_files.push(name);
                 for imp in info.imports {
                     if seen_xtest_imp.insert(imp.clone()) {
@@ -182,6 +190,7 @@ impl Context {
                 }
             } else if is_test {
                 push_embeds(&mut test_embeds, &name, file_embeds);
+                push_directives(&mut test_directives, &name, file_directives);
                 pkg.test_go_files.push(name);
                 for imp in info.imports {
                     if seen_test_imp.insert(imp.clone()) {
@@ -190,6 +199,7 @@ impl Context {
                 }
             } else {
                 push_embeds(&mut embeds, &name, file_embeds);
+                push_directives(&mut directives, &name, file_directives);
                 pkg.go_files.push(name);
                 for imp in info.imports {
                     if seen_imp.insert(imp.clone()) {
@@ -208,6 +218,9 @@ impl Context {
         pkg.embed_patterns = embeds;
         pkg.test_embed_patterns = test_embeds;
         pkg.xtest_embed_patterns = xtest_embeds;
+        pkg.debug_directives = directives;
+        pkg.test_debug_directives = test_directives;
+        pkg.xtest_debug_directives = xtest_directives;
 
         pkg.imports = imports;
         pkg.test_imports = test_imports;
@@ -259,6 +272,19 @@ fn push_embeds(out: &mut Vec<EmbedPattern>, file: &str, found: Vec<crate::embed:
             column: emb.column,
         });
     }
+}
+
+fn push_directives(
+    out: &mut Vec<Directive>,
+    file: &str,
+    found: Vec<crate::go_source::DebugDirective>,
+) {
+    out.extend(found.into_iter().map(|d| Directive {
+        text: d.text,
+        file: file.to_string(),
+        line: d.line,
+        column: d.column,
+    }));
 }
 
 fn read_go_header(path: &Path) -> std::io::Result<Vec<u8>> {

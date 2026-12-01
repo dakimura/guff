@@ -7,6 +7,7 @@
 mod bail;
 pub mod embed;
 mod escape;
+mod godebug;
 mod list;
 mod modcache;
 mod modmeta;
