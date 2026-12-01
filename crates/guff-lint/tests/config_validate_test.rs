@@ -154,6 +154,23 @@ fn output_path_mode_rel_is_a_config_error() {
     accept(V2_HEAD);
 }
 
+/// `Output.validateSortOrder`, measured against 2.15.0. It runs before the
+/// path-mode check.
+#[test]
+fn output_sort_order_names_are_validated() {
+    let err = reject(&format!("{V2_HEAD}output:\n  sort-order: [a]\n"));
+    assert_eq!(err, "can't load config: unsupported sort-order name \"a\"");
+    let err = reject(&format!("{V2_HEAD}output:\n  sort-order: [file, file]\n"));
+    assert_eq!(
+        err,
+        "can't load config: the sort-order name \"file\" is repeated several times"
+    );
+    let err = reject(&format!("{V2_HEAD}output:\n  sort-order: [a]\n  path-mode: rel\n"));
+    assert_eq!(err, "can't load config: unsupported sort-order name \"a\"");
+    accept(&format!("{V2_HEAD}output:\n  sort-order: [severity, linter, file]\n"));
+    accept(&format!("{V2_HEAD}output:\n  sort-order: []\n"));
+}
+
 // --- gocritic option combinations ------------------------------------------
 
 fn gocritic(

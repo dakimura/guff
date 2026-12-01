@@ -263,6 +263,9 @@ pub struct IssueFilter {
     /// this before `exclusions.paths` / rule `path` regexes run — otherwise a
     /// pattern like `.github` matches `/github.com/` in the absolute path.
     path_base: Option<PathBuf>,
+    /// `output.sort-order`, applied by `LintResult::filter_issues_fixing`
+    /// once paths are in their printed form.
+    sort_order: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -400,6 +403,16 @@ impl IssueFilter {
     pub fn with_path_base(mut self, base: impl Into<PathBuf>) -> Self {
         self.path_base = Some(base.into());
         self
+    }
+
+    /// golangci `output.sort-order` (empty: `[linter, file]`).
+    pub fn with_sort_order(mut self, order: Vec<String>) -> Self {
+        self.sort_order = order;
+        self
+    }
+
+    pub fn sort_order(&self) -> &[String] {
+        &self.sort_order
     }
 
     /// Convert runner diagnostics into [`Issue`]s (before filtering).

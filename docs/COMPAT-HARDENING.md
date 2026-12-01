@@ -39266,3 +39266,11 @@ config ファイルがどこにも無いとき、guff は `IssuesConfig::default
 **測定**（golangci-lint 2.15.0、go1.27.1、govet・unused・ineffassign）: `./sub/pkg/a.go`・`./a.go ./b.go`・`sub/pkg/a.go`・絶対パス・`c_plan9.go`・`//go:build ignore` 付き・`a_test.go` 単独、混在 2 順。どれも上流と finding 集合が一致した（guff が件数要約を出さない既存差を除く）。cli test `cli_run_lints_named_go_files_as_one_package`（修正前は落ちる）。
 
 **別件**（未着手）: 存在しないファイル（`./nope.go`）は、上流では root package の list error になる。上流はそれを `[linters_context] typechecking error: stat …: directory not found` とログして `0 issues.`、rc=7。guff は rc=0 で何も出さない。go list が失敗する形（`./a.go ./x/missing.go`、別 dir のファイル `named files must all be in one directory`）も同様で、go/packages は stderr を見て `command-line-arguments` の error package に変える（`invokeGo`）。guff は `guff: go list failed` で落ちる。guff には root package の load error を linters_context としてログする経路が無い。offline driver（`go` が無いときだけ）は今も `.go` 引数を dir として扱う。
+
+### 2026-12-02 — 最終出力を `output.sort-order` で並べる（`SortResults`、12-02 の「別件」）
+
+上流の processor 列の最後は `SortResults` である（`PathPrettifier` の後）。`output.sort-order` が空なら `[linter, file]` を使う。`file` は表示用パスを `strings.Compare` で比べ、次に line、column の順。`linter` は `FromLinter`、`severity` は `[low, medium, high, warning, error]` の位置で比べる（classic に無い名前は classic より前、名前同士は文字列順）。line・column が 0 以下なら `numericCompare` は「等しい」を返す。guff は並べ替えをしておらず、linter 順のまま package-graph 順で出していた。
+- `crates/guff-lint/src/sort_results.rs`: 比較器と `slices.SortFunc`（pdqsort）の逐語移植。比較器は全順序ではない（`(5:0)` は `(5:1)` とも `(5:3)` とも等しい）ので、Rust の `sort_by` は panic しうる。同順位の並びも上流の不安定 sort と同じにしたい。`LintResult::filter_issues_fixing` の path 整形の後で呼ぶ。
+- `OutputConfig.sort_order` と `validateSortOrder`（`unsupported sort-order name "a"`・`… is repeated several times`）。上流と同じく path-mode の検査より先。終了コードは既存の設定エラーと同じ rc=2 で、上流の 3 とは違う（既存差）。
+
+**測定**（golangci-lint 2.15.0）: errcheck＋staticcheck、2 package・3 file、severity rule で `error`／`medium`／`info`（classic 外）を付けた。既定・`[file]`・`[severity, file]`・`[linter, severity, file]`・`[file, severity]` の 5 通りすべてで、印字順が上流と一致した。`[linter]` 単独では同じ linter 内が同順位になり、上流は入力順（pdqsort は 12 件以下なら挿入 sort）で出す。guff の入力順は上流と違うので、そこは一致しない。golden は多重集合で比べるので順序を見られない。そのため `tests/sort_order_test.rs` で印字順を assert している。

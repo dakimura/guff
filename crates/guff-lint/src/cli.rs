@@ -856,7 +856,8 @@ fn load_run_config(
     // The generated-file mode the *linters* pipeline uses.
     let issues_generated: Option<String> = issues.generated.clone();
 
-    let mut filter = IssueFilter::from_config(&issues, &severity);
+    let mut filter =
+        IssueFilter::from_config(&issues, &severity).with_sort_order(output.sort_order.clone());
     // golangci `run.relative-path-mode` (`fsutils.GetBasePath`): every issue's
     // `RelativePath` is taken against this directory, and both the exclusion
     // path regexes and the printed path use it.

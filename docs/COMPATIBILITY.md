@@ -196,7 +196,7 @@
 | `output.formats` / `format`（deprecated） | ✅ | §3 |
 | `output.print-linter-name` | ✅ | 既定 `true`。text / tab / colored-* に配線 |
 | `output.print-issued-lines` | ✅ | 既定 `true`。text / colored-line-number でソース行 + `^` |
-| `output.sort-results` | 🟡 | パースのみ（診断は決定的順序で出力） |
+| `output.sort-order` | ✅ | 既定 `[linter, file]`。`linter` / `file` / `severity`、不正名・重複は設定エラー（v1 の `sort-results` は v2 に無い） |
 | `output.path-prefix` | 🟡 | パースのみ（未実効） |
 | `output.show-stats` | 🟡 | パースのみ（未実効） |
 
