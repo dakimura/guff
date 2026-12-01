@@ -9,6 +9,8 @@
 // FxHash: `node_size` memoizes every probed node (PERF_TASKS_V9 V9-16).
 use rustc_hash::FxHashMap as HashMap;
 use std::io::{self, Write};
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ast::{
@@ -16,7 +18,7 @@ use crate::ast::{
     ImportSpec, Spec, Stmt, TypeSpec, ValueSpec,
 };
 use crate::constraint;
-use crate::position::{FileSet, Pos, Position};
+use crate::position::{FileSet, Pos};
 use crate::tabwriter::{self, Writer as TabWriter};
 use crate::token::Token;
 
@@ -223,6 +225,39 @@ impl ParamMode {
     pub const TYPE_TPARAM: ParamMode = ParamMode::TypeTParam;
 }
 
+/// The printer's `token.Position`.
+///
+/// Same fields and meaning as [`crate::position::Position`], but the file name
+/// is a shared `Rc<str>`. Go copies a `token.Position` by value — the name is a
+/// string header — and the port does the same at nearly every token
+/// (`next := p.pos`, `p.last = p.pos`, `p.pos = p.posFor(x)`). With a `String`
+/// each of those copies was a heap allocation, a memcpy and a free.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct PrinterPos {
+    pub(crate) filename: Rc<str>,
+    pub(crate) offset: i64,
+    pub(crate) line: i64,
+    pub(crate) column: i64,
+}
+
+impl PrinterPos {
+    pub(crate) fn is_valid(&self) -> bool {
+        self.line > 0
+    }
+}
+
+impl std::fmt::Display for PrinterPos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        crate::position::Position {
+            filename: self.filename.to_string(),
+            offset: self.offset,
+            line: self.line,
+            column: self.column,
+        }
+        .fmt(f)
+    }
+}
+
 /// The printer state machine (Go `printer` struct).
 pub struct Printer<'a> {
     pub(crate) config: Config,
@@ -240,9 +275,11 @@ pub struct Printer<'a> {
     pub(crate) go_build: Vec<usize>,
     pub(crate) plus_build: Vec<usize>,
 
-    pub(crate) pos: Position,
-    pub(crate) out: Position,
-    pub(crate) last: Position,
+    pub(crate) pos: PrinterPos,
+    pub(crate) out: PrinterPos,
+    pub(crate) last: PrinterPos,
+    /// See [`intern_filename`](Self::intern_filename).
+    last_filename: RefCell<Rc<str>>,
     pub(crate) line_ptr: Option<*mut i64>,
     pub(crate) source_pos_err: Option<String>,
 
@@ -299,17 +336,18 @@ impl<'a> Printer<'a> {
             wsbuf: Vec::with_capacity(16),
             go_build: Vec::new(),
             plus_build: Vec::new(),
-            pos: Position {
+            pos: PrinterPos {
                 line: 1,
                 column: 1,
                 ..Default::default()
             },
-            out: Position {
+            out: PrinterPos {
                 line: 1,
                 column: 1,
                 ..Default::default()
             },
-            last: Position::default(),
+            last: PrinterPos::default(),
+            last_filename: RefCell::new(Rc::from("")),
             line_ptr: None,
             source_pos_err: None,
             comments: Vec::new(),
@@ -372,12 +410,12 @@ impl<'a> Printer<'a> {
         self.comments.get(idx)
     }
 
-    pub(crate) fn comment_before(&self, next: &Position) -> bool {
+    pub(crate) fn comment_before(&self, next: &PrinterPos) -> bool {
         self.comment.comment_offset < next.offset as i32
             && (!self.implied_semi || !self.comment.comment_newline)
     }
 
-    pub(crate) fn comment_size_before(&mut self, next: Position) -> i32 {
+    pub(crate) fn comment_size_before(&mut self, next: PrinterPos) -> i32 {
         let saved = self.comment;
         let mut size = 0i32;
         while self.comment_before(&next) {
@@ -569,8 +607,23 @@ impl<'a> Printer<'a> {
         body_size
     }
 
-    pub(crate) fn pos_for(&self, pos: Pos) -> Position {
-        self.fset.position_for(pos, false)
+    pub(crate) fn pos_for(&self, pos: Pos) -> PrinterPos {
+        self.fset.with_position(pos, false, |name, offset, line, column| PrinterPos {
+            filename: self.intern_filename(name),
+            offset,
+            line,
+            column,
+        })
+    }
+
+    /// The shared name for `name`: a printer almost always asks about one
+    /// file, so the last name is kept and handed out again while it matches.
+    fn intern_filename(&self, name: &str) -> Rc<str> {
+        let mut last = self.last_filename.borrow_mut();
+        if &**last != name {
+            *last = Rc::from(name);
+        }
+        last.clone()
     }
 
     pub(crate) fn line_for(&self, pos: Pos) -> i64 {
@@ -588,7 +641,7 @@ impl<'a> Printer<'a> {
         self.cached_line
     }
 
-    fn write_line_directive(&mut self, pos: &Position) {
+    fn write_line_directive(&mut self, pos: &PrinterPos) {
         if pos.is_valid()
             && (self.out.line != pos.line || self.out.filename != pos.filename)
         {
@@ -652,7 +705,7 @@ impl<'a> Printer<'a> {
         self.out.column += n as i64;
     }
 
-    pub(crate) fn write_string(&mut self, pos: Position, s: &str, is_lit: bool) {
+    pub(crate) fn write_string(&mut self, pos: PrinterPos, s: &str, is_lit: bool) {
         if self.out.column == 1 {
             if self.config.mode & SOURCE_POS != 0 {
                 self.write_line_directive(&pos);
@@ -696,8 +749,8 @@ impl<'a> Printer<'a> {
 
     fn write_comment_prefix(
         &mut self,
-        pos: Position,
-        next: Position,
+        pos: PrinterPos,
+        next: PrinterPos,
         prev: Option<&Comment>,
         tok: Token,
     ) {
@@ -870,7 +923,7 @@ impl<'a> Printer<'a> {
         self.wsbuf.iter().any(|ch| *ch == NEWLINE || *ch == FORMFEED)
     }
 
-    fn intersperse_comments(&mut self, next: Position, tok: Token) -> (bool, bool) {
+    fn intersperse_comments(&mut self, next: PrinterPos, tok: Token) -> (bool, bool) {
         let mut last: Option<Comment> = None;
         while self.comment_before(&next) {
             let Some(group) = self.current_comment().cloned() else {
@@ -1081,7 +1134,7 @@ impl<'a> Printer<'a> {
         }
     }
 
-    pub(crate) fn flush(&mut self, next: Position, tok: Token) -> (bool, bool) {
+    pub(crate) fn flush(&mut self, next: PrinterPos, tok: Token) -> (bool, bool) {
         if self.comment_before(&next) {
             self.intersperse_comments(next, tok)
         } else {
@@ -1497,7 +1550,7 @@ impl Config {
         }
         p.implied_semi = false;
         p.flush(
-            Position {
+            PrinterPos {
                 offset: INFINITY as i64,
                 line: INFINITY as i64,
                 ..Default::default()

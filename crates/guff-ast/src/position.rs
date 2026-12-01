@@ -305,8 +305,21 @@ impl File {
     }
 
     fn unpack(&self, offset: i64, adjusted: bool) -> (String, i64, i64) {
+        self.unpack_with(offset, adjusted, |filename, line, column| {
+            (filename.to_owned(), line, column)
+        })
+    }
+
+    /// [`unpack`](Self::unpack) without cloning the file name: `k` sees it
+    /// borrowed (from `self.name`, or from the `//line` entry when `adjusted`).
+    fn unpack_with<R>(
+        &self,
+        offset: i64,
+        adjusted: bool,
+        k: impl FnOnce(&str, i64, i64) -> R,
+    ) -> R {
         let m = self.mutable.read().unwrap();
-        let mut filename = self.name.clone();
+        let mut filename: &str = &self.name;
         let mut line: i64 = 0;
         let mut column: i64 = 0;
         let i = search_ints(&m.lines, offset);
@@ -318,7 +331,7 @@ impl File {
             let j = search_line_infos(&m.infos, offset);
             if j >= 0 {
                 let alt = &m.infos[j as usize];
-                filename = alt.filename.clone();
+                filename = &alt.filename;
                 let k = search_ints(&m.lines, alt.offset);
                 if k >= 0 {
                     let d = line - (k + 1) as i64;
@@ -331,7 +344,7 @@ impl File {
                 }
             }
         }
-        (filename, line, column)
+        k(filename, line, column)
     }
 
     /// Line of `p`, without materializing a [`Position`].
@@ -370,6 +383,21 @@ impl File {
             line,
             column,
         }
+    }
+
+    /// [`position_for`](Self::position_for) handed to `k` as
+    /// `(filename, offset, line, column)` with the file name borrowed rather
+    /// than cloned into a fresh `String`. `p` must not be [`NO_POS`].
+    pub(crate) fn with_position<R>(
+        &self,
+        p: Pos,
+        adjusted: bool,
+        k: impl FnOnce(&str, i64, i64, i64) -> R,
+    ) -> R {
+        let offset = self.fix_offset(p.0 - self.base);
+        self.unpack_with(offset, adjusted, |filename, line, column| {
+            k(filename, offset, line, column)
+        })
     }
 
     /// Position of `p`, optionally honoring `//line`-style overrides.
@@ -598,6 +626,27 @@ impl FileSet {
     /// Position of `p` with line-directive adjustments applied.
     pub fn position(&self, p: Pos) -> Position {
         self.position_for(p, true)
+    }
+
+    /// [`position_for`](Self::position_for) handed to `k` as
+    /// `(filename, offset, line, column)`, the file name borrowed instead of
+    /// cloned. The go/printer port asks for a position at nearly every token it
+    /// lays out; cloning the name there was an allocation and a free per query.
+    /// An invalid `p` gives `k` the zero position (`""`, 0, 0, 0), as
+    /// `position_for` returns `Position::default()`.
+    pub fn with_position<R>(
+        &self,
+        p: Pos,
+        adjusted: bool,
+        k: impl FnOnce(&str, i64, i64, i64) -> R,
+    ) -> R {
+        if p == NO_POS {
+            return k("", 0, 0, 0);
+        }
+        match self.file_internal(p) {
+            Some(f) => f.with_position(p, adjusted, k),
+            None => k("", 0, 0, 0),
+        }
     }
 
     /// Line of `p`, without materializing a [`Position`] — see
