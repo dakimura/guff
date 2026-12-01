@@ -91,6 +91,7 @@
 | listing が丸ごと読んだ `.go` を型検査に渡す（V9-21。syscall） | — | — | 0（新モジュール `source_stash` と読み手 3 箇所） | instructions cold `--no-cache` −3.2〜−4.9% / cache 有効の cold −4.7〜−6.6%（全ペア同符号）、cache 有効の cold wall −8%、seed warm 中立、cold の peak RSS +10 MiB 前後（+0.8%） |
 | modernize の importcomment が再パースしない（V9-22。仕事量） | — | — | 0（modernize の前置フィルタ 2 つ） | instructions cold −2.5〜−3.7% / seed warm −3.7〜−3.9%（全ペア同符号）、wall・RSS 中立 |
 | printer の位置からファイル名の `String` を外す（V9-23。確保） | — | — | 0（printer 内の型 1 つと `FileSet::with_position`） | instructions cold −1.4〜−1.9% / seed warm −1.9〜−2.0%（全ペア同符号）、wall・RSS 中立 |
+| printer の行探索を直前の行から始める（V9-24。二分探索） | — | — | 0（`search_ints_hinted` と `FileSet` の hinted 版 2 つ） | instructions cold −1.0〜−1.2% / seed warm −1.5〜−1.7%（全ペア同符号）、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1392,6 +1393,35 @@ cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置�
 
 **次の候補**: `set_pos` の残り（`position_internal` の self、つまり `RwLock` と二分探索）。printer はソース順に進むので、
 直前の行番号を hint にすれば探索を省けます（hint は lines で検証するので正しさは探索に依存しない）。上限は包含 1% 前後です。
+
+### V9-24 — printer の行探索を直前の行から始める（**完了 / 2026-12-02。instructions cold −1.0〜−1.2% / seed warm −1.5〜−1.7%**）
+
+V9-23 後の profile（prometheus cold、CPU 合計 10.9s）で `Printer::pos_for` は包含 2.06%、self 1.44% でした。self は
+inline された `File::unpack_with` の `RwLock` 読み取りと `search_ints`（行表の二分探索）です。`File::line_for`（printer の
+`line_for` 経由）も self 0.77% ありました。Go の go/printer も毎回 `fset.PositionFor` を二分探索するので、上流に対応する差はありません。
+
+**直し方**: `search_ints_hinted(a, x, hint)` を足しました。`hint` は前回の答え（行の添字）で、`x` がその行か次の行にあれば
+`a[h] <= x < a[h+1]` を確かめて直接返し、外れたら従来の二分探索に落ちます。**どの hint でも答えは `search_ints` と同じ**
+（行表で検証する）なので、別ファイルの hint が残っていても遅くなるだけです。`FileSet::with_position_hinted`／`line_for_hinted` が
+これを使い、printer は `pos_for` 用と `line_for` 用に別々の `Cell<usize>` を持ちます（`line_for` はリストの末尾や閉じ括弧へ
+先読みして戻るので、同じ hint を共有すると互いに外す）。`//line` の補正（`adjusted`）の探索はそのままです（printer は `adjusted=false`）。
+`RwLock` の読み取りと `file_internal` の thread-local 引きは残っています。
+
+単体テストは、7 種の行表（空・重複オフセットを含む）× 範囲外を含む全 hint × 全オフセットで `search_ints` と一致すること、
+2 ファイルを前進・後退・交互に引いて `position_for`／`line_for` と一致すること（`//line` 付き、`adjusted` 両方）を総当たりします。
+
+実測（V9-23 と同じ手順。profiling ビルド 2 本、main と交互、順序はラウンドごとに入れ替え）。出力 174 行はすべてバイト一致:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions（5 ラウンド） | 109.77〜109.85G | **108.50〜108.66G** | **−1.0〜−1.2%**、全 5 ペアで同符号 |
+| seed warm instructions（4 ラウンド） | 80.01〜80.08G | **78.69〜78.82G** | **−1.5〜−1.7%**、全 4 ペアで同符号 |
+| cold wall | 2.09〜2.19s | 2.08〜2.23s | 揺れの内側 |
+| cold max RSS | 1284〜1327 MiB | 1306〜1315 MiB | 中立 |
+
+**次の候補**: `pos_for` に残るのは `RwLock` の読み取りと `file_internal`（thread-local の引きと `Arc` の clone）です。
+printer が `Arc<File>` を持てば両方省けますが、`remove_file` の世代チェックを迂回するので、やるなら printer の生存中に
+FileSet からファイルが消えないことを先に示してください。
 
 ---
 
