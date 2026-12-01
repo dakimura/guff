@@ -22,7 +22,7 @@
 //   it is both uncontended and actually warm, since a worker runs one action
 //   at a time.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -318,11 +318,24 @@ impl File {
         adjusted: bool,
         k: impl FnOnce(&str, i64, i64) -> R,
     ) -> R {
+        self.unpack_with_search(offset, adjusted, search_ints, k)
+    }
+
+    /// [`unpack_with`](Self::unpack_with) with the line index of `offset`
+    /// found by `search` (which must answer exactly as [`search_ints`]).
+    #[inline(always)]
+    fn unpack_with_search<R>(
+        &self,
+        offset: i64,
+        adjusted: bool,
+        search: impl FnOnce(&[i64], i64) -> isize,
+        k: impl FnOnce(&str, i64, i64) -> R,
+    ) -> R {
         let m = self.mutable.read().unwrap();
         let mut filename: &str = &self.name;
         let mut line: i64 = 0;
         let mut column: i64 = 0;
-        let i = search_ints(&m.lines, offset);
+        let i = search(&m.lines, offset);
         if i >= 0 {
             line = (i + 1) as i64;
             column = offset - m.lines[i as usize] + 1;
@@ -354,12 +367,24 @@ impl File {
     /// with a formatter enabled that clone is a heap allocation per query and
     /// nothing reads it. Same answer as `position_for(p, adjusted).line`.
     pub fn line_for(&self, p: Pos, adjusted: bool) -> i64 {
+        self.line_for_search(p, adjusted, search_ints)
+    }
+
+    /// [`line_for`](Self::line_for) with the line index of the offset found by
+    /// `search` (which must answer exactly as [`search_ints`]).
+    #[inline(always)]
+    fn line_for_search(
+        &self,
+        p: Pos,
+        adjusted: bool,
+        search: impl FnOnce(&[i64], i64) -> isize,
+    ) -> i64 {
         if p == NO_POS {
             return 0;
         }
         let offset = self.fix_offset(p.0 - self.base);
         let m = self.mutable.read().unwrap();
-        let i = search_ints(&m.lines, offset);
+        let i = search(&m.lines, offset);
         let mut line = if i >= 0 { (i + 1) as i64 } else { 0 };
         if adjusted && !m.infos.is_empty() {
             let j = search_line_infos(&m.infos, offset);
@@ -398,6 +423,24 @@ impl File {
         self.unpack_with(offset, adjusted, |filename, line, column| {
             k(filename, offset, line, column)
         })
+    }
+
+    /// [`with_position`](Self::with_position), starting the line search at
+    /// `hint` — see [`search_ints_hinted`].
+    pub(crate) fn with_position_hinted<R>(
+        &self,
+        p: Pos,
+        adjusted: bool,
+        hint: &Cell<usize>,
+        k: impl FnOnce(&str, i64, i64, i64) -> R,
+    ) -> R {
+        let offset = self.fix_offset(p.0 - self.base);
+        self.unpack_with_search(
+            offset,
+            adjusted,
+            |lines, x| search_ints_hinted(lines, x, hint),
+            |filename, line, column| k(filename, offset, line, column),
+        )
     }
 
     /// Position of `p`, optionally honoring `//line`-style overrides.
@@ -661,6 +704,40 @@ impl FileSet {
         }
     }
 
+    /// [`with_position`](Self::with_position) for a caller that walks a file
+    /// roughly in source order (the printer): the line search starts at
+    /// `hint`, the line index of the previous query, and `hint` is updated.
+    /// Any `hint` value gives the same answer — it is checked against the
+    /// file's line table, and a miss falls back to the binary search — so a
+    /// hint left over from another file is only slower, never wrong.
+    pub fn with_position_hinted<R>(
+        &self,
+        p: Pos,
+        adjusted: bool,
+        hint: &Cell<usize>,
+        k: impl FnOnce(&str, i64, i64, i64) -> R,
+    ) -> R {
+        if p == NO_POS {
+            return k("", 0, 0, 0);
+        }
+        match self.file_internal(p) {
+            Some(f) => f.with_position_hinted(p, adjusted, hint, k),
+            None => k("", 0, 0, 0),
+        }
+    }
+
+    /// [`line_for`](Self::line_for) with the line search started at `hint`,
+    /// as in [`with_position_hinted`](Self::with_position_hinted).
+    pub fn line_for_hinted(&self, p: Pos, adjusted: bool, hint: &Cell<usize>) -> i64 {
+        if p == NO_POS {
+            return 0;
+        }
+        match self.file_internal(p) {
+            Some(f) => f.line_for_search(p, adjusted, |lines, x| search_ints_hinted(lines, x, hint)),
+            None => 0,
+        }
+    }
+
     /// Internal: read-locked access to (base, tree-snapshot) for serialize.
     pub(crate) fn snapshot_for_serialize(&self) -> (i64, Vec<Arc<File>>) {
         let inner = self.inner.read().unwrap();
@@ -761,6 +838,38 @@ pub(crate) fn search_ints(a: &[i64], x: i64) -> isize {
         }
     }
     i as isize - 1
+}
+
+/// [`search_ints`] for a caller whose queries mostly land on or just after
+/// the line of the previous one. `hint` holds the previous answer: if `x` is
+/// on that line or the next, the answer is read off directly; otherwise the
+/// binary search runs. The result is identical to `search_ints(a, x)` for every
+/// `hint` value (`a` must be sorted, as a file's line table is). `hint` is set
+/// to the result when there is one.
+#[inline]
+pub(crate) fn search_ints_hinted(a: &[i64], x: i64, hint: &Cell<usize>) -> isize {
+    let h = hint.get();
+    // Line `h` holds `x` when a[h] <= x < a[h+1] (or `h` is the last line).
+    if let Some(&start) = a.get(h) {
+        if start <= x {
+            match a.get(h + 1) {
+                None => return h as isize,
+                Some(&next) if x < next => return h as isize,
+                Some(_) => {
+                    // The next line: a[h+1] <= x < a[h+2].
+                    if a.get(h + 2).map_or(true, |&after| x < after) {
+                        hint.set(h + 1);
+                        return (h + 1) as isize;
+                    }
+                }
+            }
+        }
+    }
+    let i = search_ints(a, x);
+    if i >= 0 {
+        hint.set(i as usize);
+    }
+    i
 }
 
 fn search_line_infos(a: &[LineInfo], x: i64) -> isize {
@@ -1462,5 +1571,91 @@ mod tests {
                 got.unwrap().base()
             );
         }
+    }
+
+    /// `search_ints_hinted` answers exactly as `search_ints` for every query
+    /// and every starting hint (including hints past the end of the table and
+    /// hints left behind by a different table), and leaves the answer as the
+    /// next hint.
+    #[test]
+    fn hinted_search_matches_binary_search_for_every_hint() {
+        let tables: [&[i64]; 7] = [
+            &[],
+            &[0],
+            &[0, 1, 2, 3],
+            &[0, 5, 10, 20, 30, 70, 71, 72, 80],
+            &[3, 7],
+            &[0, 10, 11, 24],
+            &[0, 0, 4, 4, 9],
+        ];
+        for a in tables {
+            let max = a.last().copied().unwrap_or(0) + 3;
+            for h in 0..a.len() + 4 {
+                for x in -2..=max {
+                    let hint = std::cell::Cell::new(h);
+                    let want = search_ints(a, x);
+                    assert_eq!(search_ints_hinted(a, x, &hint), want, "a={a:?} x={x} hint={h}");
+                    if want >= 0 {
+                        assert_eq!(hint.get(), want as usize, "a={a:?} x={x} hint={h}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The hinted `FileSet` queries give the same position and line as the
+    /// plain ones at every offset of every file, walking forward, backward and
+    /// alternating between two files with one shared hint — the printer's
+    /// patterns plus the worst case for a stale hint.
+    #[test]
+    fn hinted_positions_match_plain_positions() {
+        let fset = FileSet::new();
+        let a_lines = vec![0, 4, 5, 12, 30, 31];
+        let b_lines = vec![0, 1, 2, 3, 40];
+        let fa = fset.add_file("a.go", -1, 50);
+        assert!(fa.set_lines(a_lines.clone()));
+        let fb = fset.add_file("b.go", -1, 45);
+        assert!(fb.set_lines(b_lines.clone()));
+        // `//line` entries must not change the unadjusted answers the hinted
+        // queries are used for, nor the adjusted ones.
+        fa.add_line_column_info(12, "x.go", 100, 3);
+        let mut ps: Vec<Pos> = Vec::new();
+        for f in [&fa, &fb] {
+            for off in 0..=f.size() {
+                ps.push(f.pos(off));
+            }
+        }
+        let forward = ps.clone();
+        let backward: Vec<Pos> = ps.iter().rev().copied().collect();
+        let n = (fa.size() + 1) as usize;
+        let mut alternating = Vec::new();
+        for (i, &p) in ps[..n].iter().enumerate() {
+            alternating.push(p);
+            alternating.push(ps[n + i % (ps.len() - n)]);
+        }
+        for order in [forward, backward, alternating] {
+            for adjusted in [false, true] {
+                let pos_hint = std::cell::Cell::new(0);
+                let line_hint = std::cell::Cell::new(0);
+                for &p in &order {
+                    let want = fset.position_for(p, adjusted);
+                    let got = fset.with_position_hinted(p, adjusted, &pos_hint, |name, offset, line, column| Position {
+                        filename: name.to_owned(),
+                        offset,
+                        line,
+                        column,
+                    });
+                    assert_eq!(got, want, "p={p:?} adjusted={adjusted}");
+                    assert_eq!(
+                        fset.line_for_hinted(p, adjusted, &line_hint),
+                        fset.line_for(p, adjusted),
+                        "p={p:?} adjusted={adjusted}"
+                    );
+                }
+            }
+        }
+        let hint = std::cell::Cell::new(7);
+        assert_eq!(fset.line_for_hinted(NO_POS, false, &hint), 0);
+        assert_eq!(fset.with_position_hinted(NO_POS, false, &hint, |n, o, l, c| (n.to_owned(), o, l, c)), (String::new(), 0, 0, 0));
     }
 }

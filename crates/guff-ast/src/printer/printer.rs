@@ -9,7 +9,7 @@
 // FxHash: `node_size` memoizes every probed node (PERF_TASKS_V9 V9-16).
 use rustc_hash::FxHashMap as HashMap;
 use std::io::{self, Write};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -280,6 +280,16 @@ pub struct Printer<'a> {
     pub(crate) last: PrinterPos,
     /// See [`intern_filename`](Self::intern_filename).
     last_filename: RefCell<Rc<str>>,
+    /// Line index of the last [`pos_for`](Self::pos_for) answer, where the
+    /// next query's line search starts — see
+    /// [`FileSet::with_position_hinted`]. The printer moves through a file in
+    /// source order, so the next position is nearly always on the same line or
+    /// the one after.
+    pos_line_hint: Cell<usize>,
+    /// The same for [`line_for`](Self::line_for), kept apart because those
+    /// queries jump ahead (to a list's last element, a closing brace) and
+    /// back.
+    line_hint: Cell<usize>,
     pub(crate) line_ptr: Option<*mut i64>,
     pub(crate) source_pos_err: Option<String>,
 
@@ -348,6 +358,8 @@ impl<'a> Printer<'a> {
             },
             last: PrinterPos::default(),
             last_filename: RefCell::new(Rc::from("")),
+            pos_line_hint: Cell::new(0),
+            line_hint: Cell::new(0),
             line_ptr: None,
             source_pos_err: None,
             comments: Vec::new(),
@@ -608,7 +620,7 @@ impl<'a> Printer<'a> {
     }
 
     pub(crate) fn pos_for(&self, pos: Pos) -> PrinterPos {
-        self.fset.with_position(pos, false, |name, offset, line, column| PrinterPos {
+        self.fset.with_position_hinted(pos, false, &self.pos_line_hint, |name, offset, line, column| PrinterPos {
             filename: self.intern_filename(name),
             offset,
             line,
@@ -630,13 +642,13 @@ impl<'a> Printer<'a> {
         // cached — need interior mutability; use cell-like update via raw
         // We can't mutate through &self; use a simplified uncached path for
         // &self callers and cached for &mut self.
-        self.fset.line_for(pos, false)
+        self.fset.line_for_hinted(pos, false, &self.line_hint)
     }
 
     pub(crate) fn line_for_mut(&mut self, pos: Pos) -> i64 {
         if pos != self.cached_pos {
             self.cached_pos = pos;
-            self.cached_line = self.fset.line_for(pos, false);
+            self.cached_line = self.fset.line_for_hinted(pos, false, &self.line_hint);
         }
         self.cached_line
     }
