@@ -106,6 +106,38 @@
 +package importcomment
  
  func ok() {}
+--- a/importcomment/importcomment_block.go
++++ b/importcomment/importcomment_block.go
+@@ -1,4 +1,4 @@
+-package importcomment /* import "example.com/block" */
++package importcomment
+ 
+ // Block comment on the package line: reported.
+ func block() {}
+--- a/importcomment/importcomment_crlf.go
++++ b/importcomment/importcomment_crlf.go
+@@ -1,4 +1,4 @@
+-package importcomment // import "example.com/crlf"
++package importcomment
+ 
+ // CRLF line endings: reported.
+ func crlf() {}
+--- a/importcomment/importcomment_lead.go
++++ b/importcomment/importcomment_lead.go
+@@ -1 +1 @@
+-/* leading */ package importcomment // import "example.com/lead"
++/* leading */ package importcomment
+--- a/importcomment/importcomment_noeol.go
++++ b/importcomment/importcomment_noeol.go
+@@ -1 +1 @@
+-package importcomment // import "example.com/noeol"
+\ No newline at end of file
++package importcomment
+--- a/importcomment/importcomment_semi.go
++++ b/importcomment/importcomment_semi.go
+@@ -1 +1 @@
+-package importcomment; // import "example.com/semi"
++package importcomment
 --- a/indexcut/indexcut.go
 +++ b/indexcut/indexcut.go
 @@ -18,34 +18,34 @@

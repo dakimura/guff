@@ -2193,6 +2193,12 @@ fn package_uses_kubebuilder(pass: &Pass<'_>) -> bool {
                 Err(_) => continue,
             },
         };
+        // A comment's text is a slice of the source (less any `\r`, which the
+        // scanner drops from comments), so a file without the marker anywhere
+        // cannot have it in a comment: skip the parse.
+        if memchr::memmem::find(src, b"+kubebuilder:").is_none() && memchr::memchr(b'\r', src).is_none() {
+            continue;
+        }
         let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
@@ -5460,6 +5466,29 @@ fn is_import_comment(text: &str) -> bool {
     text.starts_with("import \"") && text.ends_with('"')
 }
 
+/// Can a comment start on the package line after the package name?
+///
+/// Only such a comment is reported, and it begins with `/` somewhere between
+/// the end of the name and the end of that line. When that stretch of the
+/// source has no `/` at all, the re-parse below can only come back empty, so
+/// it is skipped — nearly every file, and it was a full parse with comments
+/// per file (V9-22). Answers `true` (re-parse) whenever the source does not
+/// line up with the loaded file, so the shortcut can never drop a finding.
+fn package_line_may_hold_comment(ft: &guff::position::File, file: &File, src: &[u8]) -> bool {
+    if ft.size() != src.len() as i64 {
+        return true;
+    }
+    let off = ft.offset(file.name.end());
+    let Some(rest) = usize::try_from(off).ok().and_then(|o| src.get(o..)) else {
+        return true;
+    };
+    let line = match memchr::memchr(b'\n', rest) {
+        Some(nl) => &rest[..nl],
+        None => rest,
+    };
+    memchr::memchr(b'/', line).is_some()
+}
+
 /// Obsolete `package p // import "path"` comments (ignored in module mode).
 ///
 /// Package-line trailing comments are dropped unless `PARSE_COMMENTS` is set,
@@ -5471,24 +5500,38 @@ fn check_importcomment(
     pending: &mut Vec<Diagnostic>,
 ) {
     // DEFERRED: skip when Package.module is None (GOPATH mode), matching upstream.
-    let Some(path) = pass.pkg().compiled_go_files.get(file_idx) else {
+    let pkg = pass.pkg();
+    let Some(path) = pkg.compiled_go_files.get(file_idx) else {
         return;
     };
-    let Ok(src) = fs::read(path) else {
+    // Retained source when the typechecker kept it, the file otherwise (as
+    // `package_uses_kubebuilder` does).
+    let owned;
+    let src: &[u8] = match pkg.source_bytes(file_idx) {
+        Some(bytes) => bytes,
+        None => match fs::read(path) {
+            Ok(bytes) => {
+                owned = bytes;
+                &owned
+            }
+            Err(_) => return,
+        },
+    };
+    let Some(ft) = pass.fset().file(file.pos()) else {
         return;
     };
+    if !package_line_may_hold_comment(&ft, file, src) {
+        return;
+    }
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
         return;
     };
     let re_fset = FileSet::new();
-    let Ok(parsed) = parse_file(&re_fset, name, &src, PARSE_COMMENTS) else {
+    let Ok(parsed) = parse_file(&re_fset, name, src, PARSE_COMMENTS) else {
         return;
     };
     let pkg_end = parsed.name.end();
     let pkg_line = re_fset.position(pkg_end).line;
-    let Some(ft) = pass.fset().file(file.pos()) else {
-        return;
-    };
     for group in &parsed.comments {
         if group.list.len() != 1 {
             continue;
