@@ -17,8 +17,8 @@ use crate::{
     guff_version, is_meta_linter, load_config, migrate_config_file, parse_go_duration,
     partition_linters, resolve_linters_with_settings, resolve_out_formats,
     run_and_write_with_teardown, version_banner, ConfigError, ConfigFile, FormattersV2,
-    IssueFilter, LinterDefault, LinterSelection, LinterSettings, LintOptions, IssuesConfig,
-    OutputSpec, PrinterOptions, RunError, SeverityConfig, Teardown, DEFAULT_TIMEOUT,
+    IssueFilter, LinterDefault, LinterSelection, LinterSettings, LintOptions,
+    OutputSpec, PrinterOptions, RunError, Teardown, DEFAULT_TIMEOUT,
     EXIT_RUN_FAILURE, EXIT_TIMEOUT, NOLINTLINT_NAME,
 };
 use crate::watch::run_watch;
@@ -794,8 +794,13 @@ fn load_run_config(
         // `strict` mode (`Loader.Load` fills that in whether or not a file was
         // read). `IssuesConfig::default()` is v1's meaning (`exclude-use-default:
         // true`), which hid errcheck's `os.Remove` / `Close` / `Setenv` here.
-        // `--no-config` keeps its own branch below.
-        None if !no_config => {
+        //
+        // `--no-config` is the same run: upstream's `BaseLoader` only skips the
+        // file search (`errConfigDisabled`), the issues flags keep their
+        // defaults (`max-issues-per-linter: 50` / `max-same-issues: 3`,
+        // `commands/flagsets.go`) and `Loader.Load` still makes `generated`
+        // strict.
+        None => {
             let empty = ConfigFile::empty_v2();
             (
                 empty.effective_issues(),
@@ -806,39 +811,12 @@ fn load_run_config(
                 String::new(),
             )
         }
-        None => (
-            IssuesConfig::default(),
-            SeverityConfig::default(),
-            Default::default(),
-            Default::default(),
-            LinterSettings::default(),
-            String::new(),
-        ),
     };
 
-    // The generated-file mode the *linters* pipeline uses. `--no-config` has no
-    // config to read it from, so it keeps guff's unfiltered behaviour.
-    let issues_generated: Option<String> = if no_config {
-        None
-    } else {
-        issues.generated.clone()
-    };
+    // The generated-file mode the *linters* pipeline uses.
+    let issues_generated: Option<String> = issues.generated.clone();
 
-    // --no-config: still apply empty/default filter (no path excludes from file).
-    let mut filter = if no_config {
-        IssueFilter::from_config(
-            &IssuesConfig {
-                exclude_use_default: false,
-                max_issues_per_linter: 0,
-                max_same_issues: 0,
-                exclude_dirs_use_default: Some(false),
-                ..IssuesConfig::default()
-            },
-            &SeverityConfig::default(),
-        )
-    } else {
-        IssueFilter::from_config(&issues, &severity)
-    };
+    let mut filter = IssueFilter::from_config(&issues, &severity);
     // golangci `run.relative-path-mode` (`fsutils.GetBasePath`): every issue's
     // `RelativePath` is taken against this directory, and both the exclusion
     // path regexes and the printed path use it.
