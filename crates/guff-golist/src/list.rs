@@ -31,7 +31,7 @@ pub struct ListConfig {
 impl Default for ListConfig {
     fn default() -> Self {
         Self {
-            dir: std::env::current_dir().unwrap_or_default(),
+            dir: guff_build::getwd().unwrap_or_default(),
             build_tags: Vec::new(),
             tests: false,
             need_deps: true,
@@ -1370,9 +1370,13 @@ fn resolve_pattern_dir(
         } else {
             src_dir.join(p)
         };
-        return dir.canonicalize().map_err(|e| {
-            Bail::new(BailReason::Io, format!("pattern {pattern}: {e}"))
-        });
+        // `filepath.Join(base.Cwd(), pattern)`: lexical, no symlink resolved
+        // (see `guff_build::wd`).
+        let dir = guff_build::clean_path(&dir);
+        return match std::fs::metadata(&dir) {
+            Ok(_) => Ok(dir),
+            Err(e) => Err(Bail::new(BailReason::Io, format!("pattern {pattern}: {e}"))),
+        };
     }
     if path_prefix_match(pattern, &mod_file.module_path) {
         if let Some(dir) = module_import_dir_checked(module_root, &mod_file.module_path, pattern) {
@@ -1432,9 +1436,13 @@ fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<
             continue;
         };
         for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
+            // `fsys.WalkDir` in `modload.matchPackages` does not follow a
+            // symlinked directory below the walk root (it warns `ignoring
+            // symlink` and moves on), so `./...` never reaches a package
+            // through one. `DirEntry::file_type` is the link itself;
+            // `Path::is_dir` would follow it.
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(entry.path());
             }
         }
     }
@@ -1457,12 +1465,12 @@ fn abs_join(dir: &Path, files: &[String]) -> Vec<PathBuf> {
 }
 
 fn abs_dir(dir: &Path) -> Result<PathBuf, Bail> {
+    // `os.Getwd` / `filepath.Abs`, not `canonicalize`: `go list` reports
+    // paths under the logical working directory (see `guff_build::wd`).
     if dir.as_os_str().is_empty() {
-        return std::env::current_dir().map_err(|e| Bail::new(BailReason::Io, e.to_string()));
+        return guff_build::getwd().map_err(|e| Bail::new(BailReason::Io, e.to_string()));
     }
-    dir.canonicalize()
-        .or_else(|_| Ok(dir.to_path_buf()))
-        .map_err(|e: std::io::Error| Bail::new(BailReason::Io, e.to_string()))
+    guff_build::abs_path(dir).map_err(|e| Bail::new(BailReason::Io, e.to_string()))
 }
 
 /// The transitive imports of `id`, sorted, and whether `id` is among them

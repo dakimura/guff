@@ -700,15 +700,23 @@ fn relative_path_base(
     mode: Option<&str>,
     config_path: Option<&Path>,
 ) -> Result<Option<PathBuf>, ConfigError> {
+    // `fsutils.Getwd` (the `wd` mode, and `cfg` without a config) evaluates
+    // symlinks; the config directory is `filepath.Abs` and `go env GOMOD`
+    // walks up from `os.Getwd`, both of which keep `$PWD`'s logical path
+    // (`guff_build::wd`). Issue paths are logical too, so under a symlinked
+    // checkout only `cfg`/`gomod` print them short — upstream's own quirk.
     let Ok(cwd) = std::env::current_dir() else {
         return Ok(None);
     };
+    let logical = guff_build::getwd().unwrap_or_else(|_| cwd.clone());
     let base = match mode.unwrap_or("").trim() {
-        "" | "cfg" => match config_path.and_then(|p| p.parent()) {
-            Some(dir) if !dir.as_os_str().is_empty() => cwd.join(dir),
-            _ => cwd,
+        // `filepath.Abs(filepath.Dir(cfg))`: `-c x.yml` is the working
+        // directory, logically.
+        "" | "cfg" => match config_path {
+            Some(p) => guff_build::join_clean(&logical, p.parent().unwrap_or(Path::new(""))),
+            None => cwd,
         },
-        "gomod" => cwd
+        "gomod" => logical
             .ancestors()
             .find(|d| d.join("go.mod").is_file())
             .map(Path::to_path_buf)
@@ -742,7 +750,7 @@ fn load_run_config(
     } else {
         let path = match config {
             Some(p) => Some(p.clone()),
-            None => discover_config(&std::env::current_dir().unwrap_or_default()),
+            None => discover_config(&guff_build::getwd().unwrap_or_default()),
         };
         match path {
             Some(p) => {
@@ -1019,7 +1027,7 @@ fn load_formatters_config(
     }
     let path = match config_path {
         Some(p) => Some(p.clone()),
-        None => discover_config(&std::env::current_dir().unwrap_or_default()),
+        None => discover_config(&guff_build::getwd().unwrap_or_default()),
     };
     let Some(path) = path else {
         return Ok((FormattersV2::default(), None));
@@ -1032,7 +1040,7 @@ fn load_formatters_config(
 fn migrate_cmd(args: MigrateArgs) -> Result<(), ConfigError> {
     let path = match args.config {
         Some(p) => p,
-        None => discover_config(&std::env::current_dir().unwrap_or_default())
+        None => discover_config(&guff_build::getwd().unwrap_or_default())
             .ok_or(ConfigError::NotFound)?,
     };
 

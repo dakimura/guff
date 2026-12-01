@@ -15,6 +15,7 @@ mod import_path;
 mod match_file;
 mod module;
 mod package;
+mod wd;
 pub mod source_stash;
 
 pub use context::{default_context, default_tool_tags, goroot_release, release_tags_for_version, Context, DEFAULT};
@@ -24,6 +25,7 @@ pub use module::{
     find_module_root, godebug_directive, module_import_dir, parse_mod_contents, parse_mod_file,
     ModFile, Replace, Require,
 };
+pub use wd::{abs_path, clean_path, getwd, join_clean};
 pub use embed::{parse_go_embeds, FileEmbed};
 pub use package::{
     BuildError, Directive, EmbedPattern, ImportMode, MultiplePackageError, NoGoError, Package,

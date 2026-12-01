@@ -622,6 +622,7 @@ dependencies = [
  "clap",
  "guff-analysis",
  "guff-ast",
+ "guff-build",
  "guff-comment",
  "guff-context",
  "guff-dupl",

@@ -164,14 +164,11 @@ fn resolve_via_modules(
 
     let (mod_dir, effective_path, effective_version) = match replace {
         Some(r) if r.new_version.is_empty() => {
-            let local = if Path::new(&r.new_path).is_absolute() {
-                PathBuf::from(&r.new_path)
-            } else {
-                // Relative replace is relative to the file that declared it:
-                // workspace replace → go.work dir; module replace → that module.
-                anchor.join(&r.new_path)
-            };
-            let local = local.canonicalize().map_err(|e| {
+            // Relative replace is relative to the file that declared it:
+            // workspace replace → go.work dir; module replace → that module.
+            // `filepath.Join`, lexical: `go list` keeps the path as written.
+            let local = guff_build::join_clean(&anchor, Path::new(&r.new_path));
+            std::fs::metadata(&local).map_err(|e| {
                 Bail::new(
                     BailReason::Io,
                     format!("replace {} => {}: {e}", r.old_path, r.new_path),

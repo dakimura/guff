@@ -30,6 +30,7 @@ serde_yaml = "0.9"
 guff-ast = { path = "../guff-ast" }
 guff-analysis = { path = "../guff-analysis" }
 guff-packages = { path = "../guff-packages" }
+guff-build = { path = "../guff-build" }
 guff-runner = { path = "../guff-runner" }
 guff-staticcheck = { path = "../guff-staticcheck" }
 guff-govet = { path = "../guff-govet" }

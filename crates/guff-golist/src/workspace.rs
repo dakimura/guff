@@ -35,7 +35,8 @@ pub struct WorkspaceModule {
 
 /// Walks upward from `start` looking for `go.work`.
 pub fn find_workspace_root(start: &Path) -> Option<PathBuf> {
-    let mut dir = start.canonicalize().ok()?;
+    // Lexical, like `modload.findWorkspaceFile` from `base.Cwd()`.
+    let mut dir = guff_build::abs_path(start).ok()?;
     loop {
         if dir.join("go.work").is_file() {
             return Some(dir);
@@ -87,12 +88,9 @@ fn load_from_gowork(ws_root: &Path) -> Result<Workspace, Bail> {
 
     let mut modules = Vec::new();
     for use_path in &parsed.uses {
-        let dir = if Path::new(use_path).is_absolute() {
-            PathBuf::from(use_path)
-        } else {
-            ws_root.join(use_path)
-        };
-        let dir = dir.canonicalize().map_err(|e| {
+        // `filepath.Join(workDir, use)`: lexical, the link a `use` names stays.
+        let dir = guff_build::join_clean(ws_root, Path::new(use_path));
+        std::fs::metadata(&dir).map_err(|e| {
             Bail::new(
                 BailReason::GoWork,
                 format!("go.work use {use_path}: {e}"),
@@ -246,7 +244,10 @@ fn strip_comment(line: &str) -> &str {
 impl Workspace {
     /// Module that contains `dir` (longest path match), if any.
     pub fn module_containing(&self, dir: &Path) -> Option<&WorkspaceModule> {
-        let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        // Every directory here is built lexically from the same logical root
+        // (`guff_build::wd`), so a lexical clean is the comparison `go list`
+        // makes; resolving links would miss a module reached through one.
+        let dir = guff_build::abs_path(dir).unwrap_or_else(|_| dir.to_path_buf());
         self.modules
             .iter()
             .filter(|m| dir.starts_with(&m.dir))

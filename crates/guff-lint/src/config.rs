@@ -882,7 +882,10 @@ impl From<serde_yaml::Error> for ConfigError {
 
 /// Discover a config file starting at `start` and walking up to the filesystem root.
 pub fn discover_config(start: &Path) -> Option<PathBuf> {
-    let mut dir = start.canonicalize().ok()?;
+    // Lexical, like viper's search from `./` and `filepath.Abs(args[0])`: a
+    // config found through a symlinked directory keeps that directory, and
+    // `relative-path-mode: cfg` relativizes against it (`guff_build::wd`).
+    let mut dir = guff_build::abs_path(start).ok()?;
     loop {
         for name in CONFIG_FILE_NAMES {
             let candidate = dir.join(name);

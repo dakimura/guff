@@ -39208,3 +39208,18 @@ golangci-lint は root を source から型検査し、importer は依存の `Er
 
 **測定**（golangci-lint 2.15.0＋go1.27.1、symlink でない dir）: 依存の godebug・2 段の連鎖・2 つの依存のうち片方・test だけの import・2 root・存在しない package・2 段の存在しない package・依存の embed・依存の import cycle を `./r/...` で測り、全部 byte 一致した。抑止 4 形（`./...`、`./r ./a`、`./r ./b`、2 root）も一致。golden `typecheck-dep-godebug`（2 段＋grouped import＋PathShortener）と `typecheck-dep-embed` を追加した。存在しない package と import cycle は guff でも root が ill-typed になり、golden の ill-typed 0 規約に当たる。そこでこの 2 つは、`./...` でない形と一緒に cli test に入れた。
 **残り**: 依存がコンパイルできない（構文・型エラー）ときの `# P⏎<コンパイラ文言>`。中間の非 root package に構文エラーがあると、上流の `Errors[0]` はその構文エラーだが、guff は imports だけを parse するので入れ子の `could not import` を書く（件数は同じで文言が違う）。module plugin の load mode は見ず、常に型検査ありとして扱う。cwd が symlink 下（macOS の `/tmp`）のときの中間パスは、native lister が実体パスを使うので上流（`$PWD`）とずれる。これは既存の「symlink 越しの cwd」の件と同じ。
+
+### 2026-12-01 — symlink 越しの checkout で native lister が実体パスを返していた件（「symlink 越しの cwd」の残件）
+
+`go list` はリンクを解かない。`base.Cwd()` は `os.Getwd()` で、`$PWD` が `.` と同じファイルを指すときは `$PWD`（論理パス）を返す。module root（`findModuleRoot`）・go.work（`findWorkspaceFile`）はそこから字句的に上へ辿り、`./x` パターン・go.work の `use`・ローカル `replace`・`Dir`／`GoFiles`／`EmbedFiles` はどれも `filepath.Join` と `Clean` で作られる。
+guff は cwd を `current_dir()`（`getcwd`＝実体パス）で取り、native lister の各所で `canonicalize()` していた。そのため symlink の下から走らせると、全 issue が `../../../../private/var/.../x.go` の形で出ていた（macOS の `$TMPDIR` は `/var`→`/private/var` 自体がリンクなので、temp dir で試すだけで出る）。config ディレクトリ（`relative-path-mode: cfg` の基準）は論理パスなので、実体パスの issue はそこから相対化できない。`GUFF_NATIVE_LIST=0`（go list 経路）では正しく出ていた。
+
+- **`guff_build::wd`**: `getwd`（`os.Getwd` の `$PWD` 判定）、`clean_path`（`filepath.Clean`）、`abs_path`、`join_clean`。
+- **native lister**: `abs_dir`・パターン・`find_module_root`・`find_workspace_root`・go.work の `use`・ローカル `replace`・`module_containing` から `canonicalize` を外し、字句的な結合に置き換えた。存在確認は `metadata` で残した。`guff_packages::Config` の既定 `dir` も `getwd()` にした。
+- **`./...` は symlink のディレクトリを辿らない**: `modload.matchPackages` の `fsys.WalkDir` は、walk root より下のリンクに入らない。guff は `Path::is_dir()`（リンクを辿る）で入っていた。`mod/pkgs -> 外` で上流は `matched no packages`、guff は 1 package を lint していた。`DirEntry::file_type()` に替えた（offline driver も同じ）。
+- **guff-lint**: config の自動検出を `getwd()` から字句的に辿るようにした（viper は `./` と `filepath.Abs(args[0])` から探す）。`relative-path-mode: cfg` の基準は `filepath.Abs(filepath.Dir(cfg))` にした（`-c x.yml` の素の名前も論理 cwd）。`gomod` は論理 cwd から辿る。`wd`（と config 無し）は `fsutils.Getwd`＝リンクを解いた cwd のまま。そのため、symlink 下で config 無しだと上流も `../../…/link/x.go` を出す。上流の癖で、guff も同じ形で出す。`path_absoluter` と go list エラー位置の基準も論理 cwd にした。`PathShortener` は上流どおり実体パスのまま。
+- native list cache は v6 に上げた。cwd がリンクでない run では鍵が変わらないので、v5 の graph が実体パスと余分な package を返し続けるのを防ぐため。
+
+**測定**（golangci-lint 2.15.0＋go1.27.1、`$TMPDIR` 下の `real/` と `link -> real`）: `-c` 絶対パス／`-c` 相対パス／`.golangci.yml` の自動検出、それぞれ link と link/sub から、`./...` と `../...` で比べた。`relative-path-mode` は `wd`・`gomod`・`cfg`・`gitroot`。`typecheck-dep-godebug` の case を link 下に置き、`./...`・`./r/...`・`r` から `../config.yml` も比べた。全 16 形で issue 行が一致した。`GUFF_NATIVE_LIST=verify` は link、`link/sub` の `. ..`、`./../...`、リンク先が module の外にある package、go.work の `use` がリンク、`replace` 先がリンク、`$PWD` が古い場合のすべてで OK（`./...` がリンクを辿る形は修正前 DIFF、修正後は両方とも 0 package）。
+テストは 3 本足した。`guff-golist/tests/symlink_cwd.rs`（go list で読んだ値。修正前は 4 本中 3 本が落ちる）、`guff-build/tests/getwd_test.rs`（`$PWD` が正しい／古い／相対／未設定）、cli test `cli_run_under_a_symlinked_directory_prints_paths_like_golangci`（上流と同じ 3 形）。
+**別件**（symlink と無関係、未着手）: config 無しで `default: standard` のとき、guff は `sub/s.go` の `os.Remove` の errcheck を 1 件落とす（実体パスの dir でも同じ）。go.mod の `ignore` ディレクティブ（Go 1.25）を native lister は読んでいない。
