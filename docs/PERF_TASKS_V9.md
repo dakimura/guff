@@ -90,6 +90,7 @@
 | fact の持ち主パッケージを呼び出しごとに 1 回だけ引く（V9-20。仕事量） | — | — | 0（`decode_facts_into` の中だけ） | instructions cold −3.2% / warm −4.2%（全ペア同符号）、wall −0.1s 前後（揺れの内側）、RSS 中立 |
 | listing が丸ごと読んだ `.go` を型検査に渡す（V9-21。syscall） | — | — | 0（新モジュール `source_stash` と読み手 3 箇所） | instructions cold `--no-cache` −3.2〜−4.9% / cache 有効の cold −4.7〜−6.6%（全ペア同符号）、cache 有効の cold wall −8%、seed warm 中立、cold の peak RSS +10 MiB 前後（+0.8%） |
 | modernize の importcomment が再パースしない（V9-22。仕事量） | — | — | 0（modernize の前置フィルタ 2 つ） | instructions cold −2.5〜−3.7% / seed warm −3.7〜−3.9%（全ペア同符号）、wall・RSS 中立 |
+| printer の位置からファイル名の `String` を外す（V9-23。確保） | — | — | 0（printer 内の型 1 つと `FileSet::with_position`） | instructions cold −1.4〜−1.9% / seed warm −1.9〜−2.0%（全ペア同符号）、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1358,6 +1359,39 @@ cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置�
 - cache 書き込みスレッドの `__open`／`write`／`__rename` が合計約 3%。バックグラウンドなので wall には効きにくい。
 - `File::position_internal` 1.5〜1.7%。printer の `set_pos` 経由は約 1.0%（scout の候補。上限が小さい）。
 - `Checker::check_files` の self 6.3〜6.5% は inline の塊で、行単位の profile が無いと着手できません。
+
+### V9-23 — printer の位置からファイル名の `String` を外す（**完了 / 2026-12-02。instructions cold −1.4〜−1.9% / seed warm −1.9〜−2.0%**）
+
+scout の 1 位案（analyzer のソース読み直し 3 箇所を `source_bytes` に）は、取り直した profile（cold、CPU 合計 11.2s）で
+包含の合計が `sa4032::run` 0.46%・`package_has_go_fix_inline` 0.28%・`deprecated::run` 0.19% で、しかも inline は
+依存のディレクトリを読むので置き換えられません。上限 1% 未満なので **NO-GO**（作りません）。
+
+代わりに 2 位案の `File::position_internal`（包含 1.67%、うち `Printer::set_pos` 経由 1.58%）の中身を `--subtree` で見ると、
+二分探索だけでなく `memmove`・`mi_malloc`・`mi_free` が混ざっていました。`format_gci_gofumpt_shared` の subtree（包含 8.7%）でも
+self 1 位が `memmove` 13%、`mi_free`・`mi_malloc` が計 8% です。
+
+原因は **printer の位置型が `token.Position` を `String` のファイル名ごと持っていた**ことです。Go は `p.pos`・`p.last`・`next := p.pos` を
+値でコピーしますが、ファイル名は string header なのでタダです。移植ではそのたびに `String` の確保・コピー・解放が起き、
+1 トークンあたり 4 回前後（`print` の `next := p.pos` と `flush(next)`、`writeString` 末尾の `p.last = p.pos`、`set_pos` の `posFor`）払っていました。
+
+**直し方**: printer 内だけの `PrinterPos`（ファイル名が `Rc<str>`、ほかは同じ）に置き換え、`pos_for` は新設の
+`FileSet::with_position`（`position_for` と同じ計算で、名前を借用のまま closure に渡す）から作ります。名前は printer が
+直前の 1 つを持っていて、同じなら `Rc` を配り直すだけです（printer はほぼ常に 1 ファイルしか見ない）。比較は `Rc<str>` の
+`PartialEq`（中身の比較）なので、ファイル名の等値で分岐する 2 箇所（`write_comment_prefix` の formfeed、`//line` 出力）の挙動は同じです。
+二分探索（`search_ints`）と `RwLock` はそのままです。
+
+実測（prometheus `./...`、`.golangci.yml`、profiling ビルド 2 本、main と交互、順序はラウンドごとに入れ替え、`--no-cache`。
+cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置いた `GUFF_CACHE`）。出力 174 行はすべてバイト一致:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions（5 ラウンド） | 111.40〜112.15G | **109.75〜110.02G** | **−1.4〜−1.9%**、全 5 ペアで同符号 |
+| seed warm instructions（4 ラウンド） | 81.47〜81.53G | **79.94〜80.00G** | **−1.9〜−2.0%**、全 4 ペアで同符号 |
+| cold wall | 2.11〜2.31s | 2.11〜2.74s | 揺れの内側 |
+| cold max RSS | 1309〜1325 MiB | 1300〜1326 MiB | 中立 |
+
+**次の候補**: `set_pos` の残り（`position_internal` の self、つまり `RwLock` と二分探索）。printer はソース順に進むので、
+直前の行番号を hint にすれば探索を省けます（hint は lines で検証するので正しさは探索に依存しない）。上限は包含 1% 前後です。
 
 ---
 
