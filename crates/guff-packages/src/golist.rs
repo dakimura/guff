@@ -73,6 +73,12 @@ impl GoListError {
 
 impl From<GoListError> for crate::LoadError {
     fn from(value: GoListError) -> Self {
+        // `createDriverResponse`'s `Error{Pos, Msg}` for an entry without an
+        // import path: go/packages returns it from `Load`, so golangci-lint's
+        // whole run fails with it (`-: named files must be .go files: ./dir`).
+        if let GoListError::List(err) = &value {
+            return Self::GoPackages(err.to_string());
+        }
         match value.go_packages_error() {
             Some(msg) => Self::GoPackages(msg),
             None => Self::Driver(value.to_string()),
@@ -2160,7 +2166,11 @@ fn other_files(p: &JsonPackage) -> Vec<String> {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 struct JsonPackage {
-    #[serde(rename = "ImportPath")]
+    // Absent on the one entry `go list -e` prints for an argument it rejects
+    // before loading anything (`named files must be .go files: ./dir` for
+    // `a.go ./dir`). go/packages turns that entry into its load error, which
+    // `golist_driver` does too — but only if the entry decodes at all.
+    #[serde(default, rename = "ImportPath")]
     import_path: String,
     #[serde(default, rename = "Dir")]
     dir: String,

@@ -1107,6 +1107,17 @@ fn check_bail_preconditions(cfg: &ListConfig, patterns: &[String]) -> Result<(),
 }
 
 fn pattern_supported(pattern: &str) -> bool {
+    // `go list a.go b.go` (`load.GoFilesPackage`): named files make one
+    // synthesized `command-line-arguments` package from exactly those files
+    // (build constraints ignored, `_test.go` turned into its test variant),
+    // and mixing them with a directory is `named files must be .go files`.
+    // Nothing here builds such a package — `resolve_pattern_dir` would take
+    // `./a.go` for a directory, list nothing and lint nothing — so `go list`
+    // answers. Its suffix check is `strings.HasSuffix(arg, ".go")`, the same
+    // one used here, so a directory named `x.go` bails too, as it should.
+    if pattern.ends_with(".go") {
+        return false;
+    }
     if pattern.is_empty() || pattern == "." || pattern == "./..." || pattern == "..." {
         return true;
     }

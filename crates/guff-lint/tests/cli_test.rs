@@ -1852,3 +1852,125 @@ fn cli_discovers_config_from_the_first_argument_and_home() {
         );
     }
 }
+
+/// `guff run ./dir/a.go`: named `.go` files are one `command-line-arguments`
+/// package of exactly those files (`load.GoFilesPackage`): the other files of
+/// the directory are not read, build constraints are ignored
+/// (`ctxt.UseAllFiles`), and a lone `_test.go` is linted as its test variant.
+/// golangci-lint 2.15.0 (go1.27.1) reported each finding below for the same
+/// tree. The native lister took `./a.go` for a directory and linted nothing;
+/// the `./`-less `sub/pkg/a.go` already reached `go list` (outside the main
+/// module) and is kept as a control.
+///
+/// A `.go` file mixed with a directory is `go list`'s `named files must be .go
+/// files`, on an entry with no `ImportPath`; go/packages returns it from
+/// `Load` and the run fails with exit 3. guff could not decode that entry.
+#[test]
+fn cli_run_lints_named_go_files_as_one_package() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let module = tmp.path().join("m");
+    let pkg = module.join("sub/pkg");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    std::fs::write(
+        module.join(".golangci.yml"),
+        "version: \"2\"\nlinters:\n  default: none\n  enable: [govet, unused]\n\
+issues:\n  max-same-issues: 0\n  max-issues-per-linter: 0\n",
+    )
+    .unwrap();
+    for (file, tag) in [("a", ""), ("b", ""), ("c_plan9", ""), ("d", "//go:build ignore\n\n")] {
+        std::fs::write(
+            pkg.join(format!("{file}.go")),
+            format!(
+                "{tag}package pkg\n\nimport \"fmt\"\n\nfunc F{file}() {{ fmt.Printf(\"%d\\n\", \"{file}\") }}\n\n\
+func unused_{file}() {{}}\n"
+            ),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        pkg.join("a_test.go"),
+        "package pkg\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\n\
+func TestA(t *testing.T) { fmt.Printf(\"%d\\n\", \"t\") }\n",
+    )
+    .unwrap();
+    let cache_dir = tmp.path().join("guff-cache");
+    let abs_b = pkg.join("b.go").to_string_lossy().into_owned();
+    let found = |f: &str| {
+        vec![
+            format!("sub/pkg/{f}.go:"),
+            format!("has arg \"{f}\" of wrong type string (govet)"),
+            format!("func unused_{f} is unused (unused)"),
+        ]
+    };
+    // (args, files whose findings must appear; every other file's must not)
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["./sub/pkg/a.go"], &["a"]),
+        (&["sub/pkg/a.go"], &["a"]),
+        (&["./sub/pkg/a.go", "./sub/pkg/b.go"], &["a", "b"]),
+        (&[abs_b.as_str()], &["b"]),
+        (&["./sub/pkg/c_plan9.go"], &["c_plan9"]),
+        (&["./sub/pkg/d.go"], &["d"]),
+    ];
+    for (args, want) in cases {
+        let out = Command::new(bin())
+            .arg("run")
+            .args(*args)
+            .current_dir(&module)
+            .env("GUFF_CACHE", &cache_dir)
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+        for f in ["a", "b", "c_plan9", "d"] {
+            for line in found(f) {
+                assert_eq!(
+                    stdout.contains(&line),
+                    want.contains(&f),
+                    "{args:?}: {line:?}\nstdout:\n{stdout}"
+                );
+            }
+        }
+        assert!(!stdout.contains("a_test.go"), "{args:?}: {stdout}");
+    }
+
+    // A lone test file: its finding, nothing from the package's other files.
+    let out = Command::new(bin())
+        .args(["run", "./sub/pkg/a_test.go"])
+        .current_dir(&module)
+        .env("GUFF_CACHE", &cache_dir)
+        .output()
+        .expect("spawn guff run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "stdout:\n{stdout}");
+    assert!(
+        stdout.contains(
+            "sub/pkg/a_test.go:8:40: printf: fmt.Printf format %d has arg \"t\" of wrong type string (govet)"
+        ),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("sub/pkg/a.go"), "{stdout}");
+
+    // A named file next to a directory, in either order.
+    for args in [["./sub/pkg/b.go", "./sub/pkg"], ["./sub/pkg", "./sub/pkg/b.go"]] {
+        let out = Command::new(bin())
+            .arg("run")
+            .args(args)
+            .current_dir(&module)
+            .env("GUFF_CACHE", &cache_dir)
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(guff_lint::EXIT_RUN_FAILURE), "{args:?}\n{stderr}");
+        assert!(stdout.is_empty(), "{args:?}: {stdout}");
+        assert_eq!(
+            stderr,
+            "level=error msg=\"Running error: context loading failed: failed to load packages: \
+failed to load packages: failed to load with go/packages: -: named files must be .go files: \
+./sub/pkg\"\n",
+            "{args:?}"
+        );
+    }
+}

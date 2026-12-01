@@ -39254,3 +39254,15 @@ config ファイルがどこにも無いとき、guff は `IssuesConfig::default
 **測定**（golangci-lint 2.15.0、`$TMPDIR` 下の `root/sub/pkg` と `home/`、`HOME=home`）: `run -v ./sub/...`・`./sub/pkg/a.go`・存在しない `sub/nope/x`・`fmt -v ./sub/...` は、どれも `sub/.golangci.yaml` を使った（同じ dir に `.yml` もあった）。search paths のログは `[./ …/root/sub …/root … / …/home]` だった。他に config が無いときは `run ./...` も `linters` も `home/.golangci.yml` を使った。`-c '~/.golangci.yml'` も同じファイルを読んだ。cwd が `home/proj` のときは、`home` が祖先として先に出て、末尾には重ならない。テスト: `config_search_paths_follow_golangci`、`discover_config_prefers_yaml_over_yml_like_viper`、cli test `cli_discovers_config_from_the_first_argument_and_home`（修正前は落ちる）。
 
 **別件**（未着手）: `guff run ./sub/pkg/a.go`（.go ファイルを引数に渡す）は、config の有無に関係なく何も報告しない。上流は `command-line-arguments` package として lint する。
+
+### 2026-12-02 — `.go` ファイル引数（`guff run ./sub/pkg/a.go`）を上流どおり lint する
+
+`go list a.go b.go`（`load.GoFilesPackage`）は、名前を挙げたファイルだけで `command-line-arguments` package を 1 つ作る。同じ dir の他のファイルは読まず、build constraint は無視する（`ctxt.UseAllFiles = true`）。`_test.go` だけを渡すとテスト variant になる。native lister は `./a.go` と絶対パスの `a.go` を dir として `resolve_pattern_dir` に通し、何も list せず黙って 0 件で終わっていた。`./` の無い `sub/pkg/a.go` は「main module の外」で bail して `go list` に落ちるので、もとから正しかった。
+
+- `pattern_supported` は `.go` で終わる pattern で bail する（`go list` の判定も `strings.HasSuffix(arg, ".go")`）。
+- 修正前の空の結果が native list cache に同じ key で残るので、`NATIVE_LIST_CACHE_VERSION` を v7 に上げた。
+- `.go` と dir を混ぜると、`go list -e` は `ImportPath` の無い entry に `named files must be .go files: ./dir` を載せる。guff は serde で `ImportPath` 必須のため `JSON decoding failed` で落ちていた（rc=2）。`ImportPath` を省略可にし、`GoListError::List` を go/packages の `Load` エラー（`-: named files must be .go files: ./sub/pkg`）に写した。上流と同じ文言で rc=3。
+
+**測定**（golangci-lint 2.15.0、go1.27.1、govet・unused・ineffassign）: `./sub/pkg/a.go`・`./a.go ./b.go`・`sub/pkg/a.go`・絶対パス・`c_plan9.go`・`//go:build ignore` 付き・`a_test.go` 単独、混在 2 順。どれも上流と finding 集合が一致した（guff が件数要約を出さない既存差を除く）。cli test `cli_run_lints_named_go_files_as_one_package`（修正前は落ちる）。
+
+**別件**（未着手）: 存在しないファイル（`./nope.go`）は、上流では root package の list error になる。上流はそれを `[linters_context] typechecking error: stat …: directory not found` とログして `0 issues.`、rc=7。guff は rc=0 で何も出さない。go list が失敗する形（`./a.go ./x/missing.go`、別 dir のファイル `named files must all be in one directory`）も同様で、go/packages は stderr を見て `command-line-arguments` の error package に変える（`invokeGo`）。guff は `guff: go list failed` で落ちる。guff には root package の load error を linters_context としてログする経路が無い。offline driver（`go` が無いときだけ）は今も `.go` 引数を dir として扱う。
