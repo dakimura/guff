@@ -156,11 +156,24 @@ impl Context {
             // file imports "embed" — that gate is why a directive in a package
             // without the import contributes no pattern and `go list` stays
             // silent about it (the compiler is what rejects that program).
+            // A header read that stopped short of `GO_HEADER_BYTES` holds the
+            // whole file.
+            let whole_file = (content.len() as u64) < GO_HEADER_BYTES;
             let file_embeds = if info.imports.iter().any(|imp| imp == "embed") {
-                parse_go_embeds(&read_whole_go_file(&path, content)?)
+                if whole_file {
+                    parse_go_embeds(&content)
+                } else {
+                    parse_go_embeds(&fs::read(&path).map_err(BuildError::Io)?)
+                }
             } else {
                 Vec::new()
             };
+            // The type checker reads every file the listing keeps; hand it
+            // these bytes instead of a second open (see `source_stash`). cgo
+            // files that cgo-off drops below are never read.
+            if whole_file && !(info.imports_c && !self.cgo_enabled) {
+                crate::source_stash::put(path.clone(), content);
+            }
 
             let file_directives = std::mem::take(&mut info.debug_directives);
             if info.imports_c {
@@ -247,15 +260,6 @@ impl Context {
 /// Must clear large leading documentation comments — `math/big/natdiv.go` puts
 /// `package` past 24 KiB. Shrinking this broke `GUFF_NATIVE_LIST=verify`.
 const GO_HEADER_BYTES: u64 = 64 * 1024;
-
-/// The bytes of the whole file, reusing the header read when it already holds
-/// all of them (`read_go_header` stops at [`GO_HEADER_BYTES`]).
-fn read_whole_go_file(path: &Path, header: Vec<u8>) -> Result<Vec<u8>, BuildError> {
-    if (header.len() as u64) < GO_HEADER_BYTES {
-        return Ok(header);
-    }
-    fs::read(path).map_err(BuildError::Io)
-}
 
 /// Records each pattern's *first* occurrence; a repeat in a later file (or a
 /// later line) keeps the earlier position, which is what `EmbedPatternPos[p][0]`

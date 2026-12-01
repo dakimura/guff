@@ -28,6 +28,8 @@ pub mod source_hints;
 mod typecheck;
 
 pub use config::Config;
+/// Bytes the listing read whole, for the load that follows it (V9-21).
+pub use guff_build::source_stash;
 pub use dedup::{
     carry_production_deps, external_test_package_under_test, filter_duplicate_packages,
     filter_test_main_packages, import_path_dep_graph, package_for_import_path,

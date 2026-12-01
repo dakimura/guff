@@ -466,6 +466,11 @@ fn revive_needs_ast_object_resolution(opts: &LintOptions) -> bool {
 /// Load packages and run analyzers. Returns diagnostics and non-zero exit hint.
 pub fn run_linters(opts: &LintOptions) -> Result<LintResult, RunnerError> {
     guff_runner::init_rayon_global_stack();
+    // The metadata load lists every package (reading each short `.go` file
+    // whole) and the analysis load type-checks them; the scope lets the second
+    // take the first's bytes instead of reopening ~17k files on a cold
+    // prometheus run (V9-21). Leftovers are dropped when it ends.
+    let _stash = guff_packages::source_stash::Scope::enter();
     let prepared = prepare_linter_run(opts)?;
     run_linters_on_graph(opts, &prepared.graph, prepared.cache, prepared.speculate_job)
 }
@@ -685,6 +690,10 @@ pub(crate) fn run_linters_on_graph(
     });
     let mut typed =
         typecheck_roots_with_prebuilt_seed(all_packages, &typecheck_ids, analysis_mode, &env, prebuilt);
+    // Nothing reads the listing's bytes after the type check. Entries nobody
+    // took (cache-hit roots, export-data deps, cgo originals) would otherwise
+    // stay alive through analyze, where peak RSS is.
+    guff_packages::source_stash::release();
     // The runner resolves an import stub to the type-checked package of the same
     // id through this table. Handing it the packages instead of rewriting each
     // one's `imports` keeps `Package`'s `Vec<File>` of syntax un-cloned: doing

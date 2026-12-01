@@ -68,6 +68,10 @@ pub fn load_graph_with_driver<D: Driver>(
         ..cfg.clone()
     };
 
+    // The listing keeps the bytes of every short `.go` file it read whole; the
+    // type checker in `refine` takes them instead of opening the file again.
+    // Leftovers are dropped with the scope, so they never reach another load.
+    let _stash = guff_build::source_stash::Scope::enter();
     let response = driver.load(&effective_cfg, patterns)?;
     refine(&effective_cfg, requested_mode, response)
 }
