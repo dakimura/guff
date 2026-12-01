@@ -1044,7 +1044,8 @@ fn absolutize(norm: &str) -> Option<String> {
     static CWD: OnceLock<Option<String>> = OnceLock::new();
     let cwd = CWD
         .get_or_init(|| {
-            std::env::current_dir()
+            // `filepath.Abs`: `os.Getwd`, the logical directory.
+            guff_build::getwd()
                 .ok()
                 .map(|p| normalize_slashes(&p.to_string_lossy()).into_owned())
         })

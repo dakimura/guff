@@ -362,9 +362,13 @@ fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<
             Err(_) => continue,
         };
         for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
+            // `fsys.WalkDir` in `modload.matchPackages` does not follow a
+            // symlinked directory below the walk root (it warns `ignoring
+            // symlink` and moves on), so `./...` never reaches a package
+            // through one. `DirEntry::file_type` is the link itself;
+            // `Path::is_dir` would follow it.
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(entry.path());
             }
         }
     }

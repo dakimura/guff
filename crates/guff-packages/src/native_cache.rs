@@ -75,7 +75,13 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // v5: dependencies in an unversioned module carry their invalid `//go:debug`
 // error too (the root shows it as `could not import`); a v4 graph has it on
 // roots only.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v5";
+//
+// v6: directories keep the path they were reached by (`$PWD`, go.work `use`,
+// local `replace`, a linked package dir) instead of the canonical one, and
+// `./...` no longer descends into a symlinked directory. Neither changes the
+// key when the working directory itself is not a link, so a v5 graph would
+// keep the canonical paths and the extra packages.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v6";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

@@ -47,8 +47,13 @@ pub struct Replace {
 
 /// Walks upward from `start` to find a directory containing `go.mod`.
 pub fn find_module_root(start: &Path) -> Option<PathBuf> {
-    let start = start.canonicalize().ok()?;
-    let mut dir = start;
+    // Lexical, like `modload.findModuleRoot` walking up from `base.Cwd()`:
+    // a module reached through a symlink keeps the path it was reached by.
+    let dir = crate::wd::abs_path(start).ok()?;
+    if !dir.is_dir() {
+        return None;
+    }
+    let mut dir = dir;
     loop {
         if dir.join("go.mod").is_file() {
             return Some(dir.to_path_buf());

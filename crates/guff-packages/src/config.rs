@@ -41,7 +41,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             mode: LoadMode::default(),
-            dir: std::env::current_dir().unwrap_or_default(),
+            dir: guff_build::getwd().unwrap_or_default(),
             env: None,
             build_flags: Vec::new(),
             tests: false,

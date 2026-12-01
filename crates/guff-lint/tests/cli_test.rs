@@ -1489,3 +1489,68 @@ example.com/m/a]) (typecheck)\nimport _ \"example.com/m/a\"\n         ^\n".to_st
     assert!(!stdout.contains("(typecheck)"), "{stdout}");
     assert!(stdout.contains("(revive)"), "{stdout}");
 }
+
+/// A checkout reached through a symlink prints the paths golangci-lint does.
+///
+/// `go list` reports directories under `$PWD` (the logical path), and the
+/// config directory — `relative-path-mode: cfg`, the default — is
+/// `filepath.Abs` of it, logical too. The native lister used the canonical
+/// path, so every issue printed as `../../real/main.go` (on macOS, where the
+/// temp dir is itself a link, as `../../../../private/var/...`).
+#[cfg(unix)]
+#[test]
+fn cli_run_under_a_symlinked_directory_prints_paths_like_golangci() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cache_dir = tmp.path().join("guff-cache");
+    let real = tmp.path().join("real");
+    std::fs::create_dir_all(real.join("sub")).unwrap();
+    std::fs::write(real.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    let body = "package main\n\nfunc main() {\n\tx := 1\n\tx = 2\n\t_ = x\n}\n";
+    std::fs::write(real.join("main.go"), body).unwrap();
+    std::fs::write(
+        real.join("sub/s.go"),
+        "package sub\n\nfunc F() int {\n\tx := 1\n\tx = 2\n\treturn x\n}\n",
+    )
+    .unwrap();
+    let cfg = "version: \"2\"\nlinters:\n  default: none\n  enable: [ineffassign]\n";
+    std::fs::write(real.join(".golangci.yml"), cfg).unwrap();
+    let link = tmp.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    // (run dir under the link, args, want stdout issue lines)
+    let cases: &[(&str, &[&str], &[&str])] = &[
+        ("", &["run", "./..."], &[
+            "main.go:4:2: ineffectual assignment to x (ineffassign)",
+            "sub/s.go:4:2: ineffectual assignment to x (ineffassign)",
+        ]),
+        ("sub", &["run", "./..."], &["sub/s.go:4:2: ineffectual assignment to x (ineffassign)"]),
+        ("sub", &["run", "-c", "../.golangci.yml", "../..."], &[
+            "main.go:4:2: ineffectual assignment to x (ineffassign)",
+            "sub/s.go:4:2: ineffectual assignment to x (ineffassign)",
+        ]),
+    ];
+    for (dir, args, want) in cases {
+        let run_dir = link.join(dir);
+        let out = Command::new(bin())
+            .args(*args)
+            .current_dir(&run_dir)
+            .env("PWD", &run_dir)
+            .env("GUFF_CACHE", &cache_dir)
+            .env_remove("GOWORK")
+            .env_remove("GOFLAGS")
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let mut got: Vec<&str> = stdout
+            .lines()
+            .filter(|l| l.contains("(ineffassign)"))
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            *want,
+            "{dir} {args:?}\nstdout:\n{stdout}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
