@@ -126,13 +126,20 @@ pub fn decode_facts_into(
     current_pkg_path: &str,
     store: &mut FactStore,
 ) {
+    // `find_by_path` scans every package of the arena, and a dependency's
+    // encoded facts carry one owner path per fact (hundreds of facts, a
+    // handful of owners), so resolve each owner once per call (V9-20).
+    let mut owners: HashMap<&str, Option<PackageId>> = HashMap::new();
     for ef in encoded {
         let owner_path = if ef.pkg_path.is_empty() {
             current_pkg_path
         } else {
             ef.pkg_path.as_str()
         };
-        let Some(pkg) = artifacts.packages.find_by_path(owner_path) else {
+        let pkg = *owners
+            .entry(owner_path)
+            .or_insert_with(|| artifacts.packages.find_by_path(owner_path));
+        let Some(pkg) = pkg else {
             continue;
         };
         let Some(fact) = decode_fact(&ef.fact_type, ef.payload.clone()) else {

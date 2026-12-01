@@ -87,6 +87,7 @@
 | scanner の ASCII を byte 単位で読み飛ばす（V9-17。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −3.7% / warm −2.3%（全ペア同符号）、wall・RSS 中立 |
 | scanner の block コメントも byte 単位で読み飛ばす（V9-18。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −0.35%（全ペア同符号）/ seed warm 中立、wall・RSS 中立 |
 | scanner の raw string も byte 単位で読み飛ばす（V9-19。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −0.3%（全ペア同符号）/ seed warm 中立、wall・RSS 中立 |
+| fact の持ち主パッケージを呼び出しごとに 1 回だけ引く（V9-20。仕事量） | — | — | 0（`decode_facts_into` の中だけ） | instructions cold −3.2% / warm −4.2%（全ペア同符号）、wall −0.1s 前後（揺れの内側）、RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1230,6 +1231,40 @@ cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置�
 （絶対値が V9-18 の表より約 5G 高いのは測定日の環境差です。比は同じ機械・同じ時間帯の交互測定でしか見ていません。）
 効果が cold にしか出ない理由は V9-18 と同じで、長い raw string は依存パッケージ（生成コード、埋め込みテンプレート）に多いからです。
 **scanner の早送りはこれで打ち止め**です。残る 1 文字ずつのループは rune と数値だけで、どちらも短い。
+
+### V9-20 — fact の decode で持ち主パッケージを fact ごとに線形探索しない（**完了 / 2026-12-01。instructions cold −3.2% / seed warm −4.2%**）
+
+V9-19 の後に prometheus cold の profile（`--profile profiling`、CPU 合計 12.0s）を取り直すと、
+`guff_analysis::fact_codec::decode_facts_into` の self が **2.4%**（包含 2.7%、呼び出し元は全部 `Action::execute` の
+fact 継承）で、V9-6〜19 が触っていない中で最大の「仕事量」型の塊でした。self の 89% が関数自身なのは、
+inline された `PackageArena::find_by_path` が **arena の全パッケージを線形に走査して `path()` を比べる**からです。
+これが encoded fact **1 件ごと**に呼ばれていました。依存の fact は数百件あっても持ち主のパスは数種類しかありません。
+
+**直し方**: `decode_facts_into` の 1 回の呼び出しの中で、持ち主パス → `Option<PackageId>` を `HashMap` に
+メモします（見つからなかった結果もメモする）。`remap_facts`（同じ run の依存）と cache 由来の encoded fact の両方がこの関数を通ります。
+
+**出力が変わらない理由**: `find_by_path` は arena を読むだけで、ループ中に変わるのは `FactStore` だけです。
+同じパスには同じ答えが返ります。fact を処理する順番も変わりません。
+
+実測（prometheus `./...`、`.golangci.yml`、profiling ビルド 2 本、main と交互 5 ラウンド、順序はラウンドごとに入れ替え。
+cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置いた `GUFF_CACHE`、どちらも `--no-cache`）。出力 174 行はバイト一致:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions | 120.79〜120.95G | **116.97〜117.15G** | **−3.2%**、全 5 ペアで同符号 |
+| seed warm instructions | 88.27〜88.37G | **84.50〜84.62G** | **−4.2%**、全 5 ペアで同符号 |
+| cold wall | 2.28〜2.54s | 2.24〜2.42s | 全ペアで減だが揺れの内側 |
+| cold max RSS | 1291〜1324 MiB | 1291〜1319 MiB | 中立（重なる） |
+
+`decode_facts_into` の包含は 2.68% → 0.54% です。seed warm の方が大きく減るのは、cache から読んだ依存の
+encoded fact もすべてここで decode するためです。
+
+**V9-20 の profile で見えた次の候補**（cold、CPU 合計 12.0s）:
+- `__open` 5.1% と `read` 4.2%。listing の `load_package_files` が header を 64 KiB まで読み（read 3.4%・open 0.9%）、
+  seed の `build_source_seed_inner` が同じファイルを開き直して全部読みます（open 2.5%）。1 ファイル 2 回開いています。
+  ただし listing の結果は別 crate・別段で、cache の経路もあります。V9-4 の open と合わせて設計が要ります。
+- `Checker::check_files` の self 5.9%（inline の塊）と `_platform_memmove` 6.2%（呼び出し元が散っている）。
+- `__rename` 1.0%（cache の書き込み）。
 
 ---
 
