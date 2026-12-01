@@ -86,6 +86,7 @@
 | 熱い 4 箇所の `HashMap` を SipHash から FxHash に（V9-16。仕事量） | — | — | 0（型と構築子の差し替えだけ） | instructions cold −2.0% / warm −2.8%（全ペア同符号）、wall・RSS 中立 |
 | scanner の ASCII を byte 単位で読み飛ばす（V9-17。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −3.7% / warm −2.3%（全ペア同符号）、wall・RSS 中立 |
 | scanner の block コメントも byte 単位で読み飛ばす（V9-18。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −0.35%（全ペア同符号）/ seed warm 中立、wall・RSS 中立 |
+| scanner の raw string も byte 単位で読み飛ばす（V9-19。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −0.3%（全ペア同符号）/ seed warm 中立、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1202,6 +1203,33 @@ prometheus 本体はほぼ `//` だからです。見込みどおり小さいで
 識別子・数値・文字列の処理込み）。`_platform_memmove` 7.0% と SipHash 0.9% は呼び出し元が散っていて（memmove の
 最大は `RawVec::finish_grow` の realloc 0.78%）、単独で取れる塊はありません。数値リテラルの早送りは
 数値が短いので見送りました（測っていません）。
+
+### V9-19 — scanner：raw string も byte 単位で読み飛ばす（**完了 / 2026-12-01。instructions cold −0.3%、seed warm 中立**）
+
+V9-17 が触らなかった残り（raw string・rune・数値）のうち、長くなりうるのは raw string だけです。
+`scan_raw_string` と `skip_raw_string`（`SKIP_FUNC_BODIES` の本体読み飛ばし経路）のループの先頭で
+`skip_ascii_run(is_plain_raw_string_byte)` を呼びます。pred は `` ` ``（終端）・CR（`scan_raw_string` が `has_cr` を立てて
+literal から捨てる）・LF・NUL・`>= 0x80` を拒否します。連続の最後の byte が `ch` に残り、ループ本体はそれを
+いつもどおり見てから `next()` します。rune は 1 文字、数値は短いので触っていません。
+
+**出力が変わらない理由**: `ascii_runs_are_invisible` に 10 形を足しました（空・1 行・複数行、struct tag のように隣接するもの、
+CRLF と単独 CR、**CR が run の途中に 1 つだけある `` `a\rb` ``**、NUL・壊れた UTF-8・BOM・非 ASCII、本体中の `}` `{` を含むもの、
+EOF・CR・`` ` `` 直後で終わる未終端）。pred から LF を外す改変では 2 本とも、CR を外す改変では合成ケースの 1 本が落ちることを
+確かめました。CR の形は最初「`lone\rcr\r`」しか無く、CR がいつも run の**最後の** byte になる（＝ループ本体が見る）ので
+改変を検出できませんでした。run の途中にだけ CR がある形が要ります。
+
+実測（prometheus `./...`、`.golangci.yml`、release ビルド、main と交互 5 ラウンド、順序はラウンドごとに入れ替え。
+cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置いた `GUFF_CACHE`、どちらも `--no-cache`）。出力 174 行はバイト一致:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions | 120.45〜120.55G | **120.13〜120.29G** | **−0.3%**（−0.13〜−0.36%）、全 5 ペアで同符号 |
+| seed warm instructions | 87.97〜88.10G | 87.94〜88.01G | 中立（4 ペアで減か同値、差は 0.1% 未満） |
+| cold wall / max RSS | 2.32〜2.50s / 1306〜1313 MiB | 2.31〜2.52s / 1294〜1331 MiB | 中立 |
+
+（絶対値が V9-18 の表より約 5G 高いのは測定日の環境差です。比は同じ機械・同じ時間帯の交互測定でしか見ていません。）
+効果が cold にしか出ない理由は V9-18 と同じで、長い raw string は依存パッケージ（生成コード、埋め込みテンプレート）に多いからです。
+**scanner の早送りはこれで打ち止め**です。残る 1 文字ずつのループは rune と数値だけで、どちらも短い。
 
 ---
 

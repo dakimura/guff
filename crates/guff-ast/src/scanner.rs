@@ -273,6 +273,7 @@ impl<'eh> Scanner<'eh> {
     fn skip_raw_string(&mut self) {
         let offs = self.offset - 1;
         loop {
+            self.skip_ascii_run(is_plain_raw_string_byte);
             let ch = self.ch;
             if ch < 0 {
                 self.error(offs, "raw string literal not terminated");
@@ -867,6 +868,7 @@ impl<'eh> Scanner<'eh> {
         let offs = self.offset - 1; // '`' already consumed
         let mut has_cr = false;
         loop {
+            self.skip_ascii_run(is_plain_raw_string_byte);
             let ch = self.ch;
             if ch < 0 {
                 self.error(offs, "raw string literal not terminated");
@@ -1280,6 +1282,14 @@ fn is_plain_comment_byte(b: u8) -> bool {
 #[inline]
 fn is_plain_block_comment_byte(b: u8) -> bool {
     b < 0x80 && b != 0 && b != b'\n' && b != b'\r' && b != b'*'
+}
+
+/// ASCII bytes inside a raw string that need no handling beyond `next`:
+/// not the closing backquote, a newline, a CR (`scan_raw_string` strips it
+/// from the literal) or NUL.
+#[inline]
+fn is_plain_raw_string_byte(b: u8) -> bool {
+    b < 0x80 && b != 0 && b != b'\n' && b != b'\r' && b != b'`'
 }
 
 fn is_letter(ch: i32) -> bool {
@@ -4257,6 +4267,20 @@ mod tests {
             b"package p\n/* unterminated",
             b"package p\n/**",
             b"package p\nvar a = 1 /* tail */\nvar b = 2 /* multi\n */\n",
+            // raw strings: empty, one line, multi-line, adjacent (struct
+            // tags), CRLF and lone CR (stripped from the literal), NUL, bad
+            // UTF-8, BOM, non-ASCII, `}` inside a skipped body, unterminated
+            b"package p\nvar a, b = ``, `abc def`\nvar c = `multi\n  line\n\n`\n",
+            b"package p\ntype T struct {\n\tA int `json:\"a\"` `x`\n\tB int `yaml:\"b,omitempty\"`\n}\n",
+            b"package p\r\nvar a = `crlf\r\nbody\r\n` + `lone\rcr\r`\r\n",
+            // the only CR sits mid-run: skipping it would lose `has_cr`
+            b"package p\nvar a = `a\rb`\n",
+            b"package p\nvar a = `n\x00ul` + `b\xffad` + `\xef\xbb\xbfbom` + `\xe6\x97\xa5x\\n\\`\n",
+            b"package p\nfunc f() { s := `} {\r\n}}` ; t := `{` }\nvar after = `x`\n",
+            b"package p\nvar a = `unterminated\n",
+            b"package p\nvar a = `unterminated\r",
+            b"package p\nvar a = `",
+            b"package p\nfunc f() { s := `unterminated",
             b"  \t \r\n",
             b"a",
             b"",
