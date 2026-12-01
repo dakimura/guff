@@ -13,7 +13,7 @@ use crate::custom::{
     build_custom, discover_custom_config, load_custom_config, BuildCustomOptions, CustomError,
 };
 use crate::{
-    default_stdout_format, discover_config, format_linters_listing, formats_from_output_config,
+    default_stdout_format, discover_config_for_args, expand_config_path, format_linters_listing, formats_from_output_config,
     guff_version, is_meta_linter, load_config, migrate_config_file, parse_go_duration,
     partition_linters, resolve_linters_with_settings, resolve_out_formats,
     run_and_write_with_teardown, version_banner, ConfigError, ConfigFile, FormattersV2,
@@ -166,7 +166,7 @@ struct RunArgs {
 #[derive(Parser)]
 struct MigrateArgs {
     /// Config file to migrate (default: discover `.golangci.yml` / `.guff.yml`).
-    #[arg(short = 'c', long)]
+    #[arg(short = 'c', long, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 
     /// Skip validation (allow re-migrating or v2 files).
@@ -316,6 +316,7 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
     let loaded = load_run_config(
         args.no_config,
         args.config.as_ref(),
+        args.patterns.first().map(String::as_str),
         args.preset.as_deref(),
         &args.enable,
         &args.disable,
@@ -748,7 +749,7 @@ fn reject_config_with_no_config(
     no_config: bool,
     config: Option<&PathBuf>,
 ) -> Result<(), ConfigError> {
-    if no_config && config_flag(config).is_some() {
+    if no_config && config.is_some_and(|p| !p.as_os_str().is_empty()) {
         return Err(ConfigError::Validation(
             "can't parse --config option: can't combine option --config and --no-config"
                 .to_string(),
@@ -766,26 +767,30 @@ fn config_path_arg() -> impl clap::builder::TypedValueParser<Value = PathBuf> {
 }
 
 /// `-c ""` is no `--config` upstream (`Config != ""`): the config is still
-/// discovered from the working directory.
-fn config_flag(config: Option<&PathBuf>) -> Option<&PathBuf> {
-    config.filter(|p| !p.as_os_str().is_empty())
+/// discovered. A given path goes through `homedir.Expand` first
+/// (`BaseLoader.evaluateOptions`), so `-c ~/x.yml` reads the home directory.
+fn config_flag(config: Option<&PathBuf>) -> Result<Option<PathBuf>, ConfigError> {
+    config
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| expand_config_path(p))
+        .transpose()
 }
 
 fn load_run_config(
     no_config: bool,
     config: Option<&PathBuf>,
+    first_arg: Option<&str>,
     preset: Option<&str>,
     enable: &[String],
     disable: &[String],
 ) -> Result<LoadedRun, ConfigError> {
     reject_config_with_no_config(no_config, config)?;
-    let config = config_flag(config);
     let (file, config_path): (Option<ConfigFile>, Option<PathBuf>) = if no_config {
         (None, None)
     } else {
-        let path = match config {
-            Some(p) => Some(p.clone()),
-            None => discover_config(&guff_build::getwd().unwrap_or_default()),
+        let path = match config_flag(config)? {
+            Some(p) => Some(p),
+            None => discover_config_for_args(first_arg),
         };
         match path {
             Some(p) => {
@@ -969,6 +974,8 @@ fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
     let loaded = load_run_config(
         args.no_config,
         args.config.as_ref(),
+        // `linters` takes no arguments upstream: the search starts at `./...`.
+        None,
         args.preset.as_deref(),
         &args.enable,
         &args.disable,
@@ -980,7 +987,11 @@ fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
 }
 
 fn fmt_cmd(args: FmtArgs) -> Result<i32, RunError> {
-    let (formatters, go_version) = load_formatters_config(args.no_config, args.config.as_ref())?;
+    let (formatters, go_version) = load_formatters_config(
+        args.no_config,
+        args.config.as_ref(),
+        args.paths.first().map(String::as_str),
+    )?;
 
     let enable = if args.enable.is_empty() {
         formatters.enable.clone()
@@ -1052,15 +1063,15 @@ fn validate_formatters(enable: &[String]) -> Result<Vec<String>, RunError> {
 fn load_formatters_config(
     no_config: bool,
     config_path: Option<&PathBuf>,
+    first_arg: Option<&str>,
 ) -> Result<(FormattersV2, Option<String>), RunError> {
     reject_config_with_no_config(no_config, config_path).map_err(RunError::Config)?;
-    let config_path = config_flag(config_path);
     if no_config {
         return Ok((FormattersV2::default(), None));
     }
-    let path = match config_path {
-        Some(p) => Some(p.clone()),
-        None => discover_config(&guff_build::getwd().unwrap_or_default()),
+    let path = match config_flag(config_path).map_err(RunError::Config)? {
+        Some(p) => Some(p),
+        None => discover_config_for_args(first_arg),
     };
     let Some(path) = path else {
         return Ok((FormattersV2::default(), None));
@@ -1071,10 +1082,10 @@ fn load_formatters_config(
 }
 
 fn migrate_cmd(args: MigrateArgs) -> Result<(), ConfigError> {
-    let path = match args.config {
-        Some(p) => p,
-        None => discover_config(&guff_build::getwd().unwrap_or_default())
-            .ok_or(ConfigError::NotFound)?,
+    let path = match args.config.filter(|p| !p.as_os_str().is_empty()) {
+        Some(p) => expand_config_path(&p)?,
+        // `migrate` takes no arguments upstream: the search starts at `./...`.
+        None => discover_config_for_args(None).ok_or(ConfigError::NotFound)?,
     };
 
     let migrated = migrate_config_file(&path, args.skip_validation)?;

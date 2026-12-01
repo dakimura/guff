@@ -39242,3 +39242,15 @@ config ファイルがどこにも無いとき、guff は `IssuesConfig::default
 上流の `BaseLoader.evaluateOptions` は `NoConfig && Config != ""` のとき `can't combine option --config and --no-config` を返す。これは path を読む前の判定なので、存在しないファイルでも同じエラーになる。guff は `-c` を黙って無視していた。`run`・`fmt`・`linters` の config 読み込みの先頭で、同じ判定をするようにした（`reject_config_with_no_config`）。`-c ""` は上流では「未指定」扱いで、config を探索する。guff では clap の `PathBuf` パーサが空文字を拒否していたので、`config_path_arg` で受け付けるようにした。空文字は `config_flag` で None に落とす。
 
 **測定**（golangci-lint 2.15.0、go1.27.1）: `run`・`fmt`・`linters`・`config verify`・`config path` の 5 つとも、`--no-config -c x.yml` と `--no-config -c missing.yml` は `can't load config: can't parse --config option: can't combine option --config and --no-config` を出し、rc=3 だった。`--no-config -c ""` は rc=0 で、`-c ""` だけのときは `.golangci.yml` を探索して使った。guff は同じ文言を `guff: ` を付けて出し、rc=2 で終わる（config エラーの終了コードは既存の差。guff には `config` サブコマンドが無い）。cli test `cli_rejects_config_combined_with_no_config` を足した（修正前は落ちる）。
+
+### 2026-12-02 — config 探索の起点を上流どおりにする（`args[0]`・`$HOME`・`-c ~`）
+
+上流の `BaseLoader.getConfigSearchPaths` は、`./`（cwd だけで親は含まない）→ 第 1 引数（無ければ `./...`）を `filepath.Abs` したもの（ディレクトリでなければ `Dir`）とその親を `/` まで → `homedir.Dir()` の順で viper に渡す。viper の `AddConfigPath` が絶対化と重複除去をする。各ディレクトリでは `SupportedExts`（json, toml, yaml, yml, …）の順に `.golangci.*` を探す。guff は cwd から上に辿るだけだった。そのため `guff run ./sub/...` が `sub/.golangci.yml` を、また `$HOME/.golangci.yml` を見なかった。同じディレクトリに `.yml` と `.yaml` が両方あると、`.yml` を選んでいた。`-c` の `homedir.Expand`（`~/x` は展開、`~user` はエラー）も無かった。
+
+- `config_search_paths(cwd, first_arg, home)` と `discover_config_for_args` を足した。`run` は `patterns[0]`、`fmt` は `paths[0]`、`linters`・`migrate` は引数無し（上流は `cobra.NoArgs`）で `./...` から探す。
+- `CONFIG_FILE_NAMES` を `.golangci.yaml` → `.golangci.yml` の順にした。`.golangci.json`／`.toml` は DEFERRED（TOML の reader が無い）。
+- `-c` は `expand_config_path` を通す。`~user` は `can't load config: can't parse --config option: failed to expand configuration path`。
+
+**測定**（golangci-lint 2.15.0、`$TMPDIR` 下の `root/sub/pkg` と `home/`、`HOME=home`）: `run -v ./sub/...`・`./sub/pkg/a.go`・存在しない `sub/nope/x`・`fmt -v ./sub/...` は、どれも `sub/.golangci.yaml` を使った（同じ dir に `.yml` もあった）。search paths のログは `[./ …/root/sub …/root … / …/home]` だった。他に config が無いときは `run ./...` も `linters` も `home/.golangci.yml` を使った。`-c '~/.golangci.yml'` も同じファイルを読んだ。cwd が `home/proj` のときは、`home` が祖先として先に出て、末尾には重ならない。テスト: `config_search_paths_follow_golangci`、`discover_config_prefers_yaml_over_yml_like_viper`、cli test `cli_discovers_config_from_the_first_argument_and_home`（修正前は落ちる）。
+
+**別件**（未着手）: `guff run ./sub/pkg/a.go`（.go ファイルを引数に渡す）は、config の有無に関係なく何も報告しない。上流は `command-line-arguments` package として lint する。

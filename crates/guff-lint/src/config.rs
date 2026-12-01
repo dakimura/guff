@@ -11,10 +11,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::registry::{known_linter_names, FAST_LINTER_NAMES, STANDARD_LINTER_NAMES};
 
-/// Default config file names searched from the working directory upward.
+/// Config file names tried in each search directory, in order.
+///
+/// golangci-lint asks viper for `.golangci` with viper's `SupportedExts`
+/// (`json`, `toml`, `yaml`, `yml`, …), checked per directory in that order, so a
+/// directory holding both picks `.golangci.yaml` over `.golangci.yml`. The
+/// `.guff.*` names are guff's own and come after.
+// DEFERRED: `.golangci.json` / `.golangci.toml` (upstream finds them first in a
+// directory); guff has no TOML reader.
 pub const CONFIG_FILE_NAMES: &[&str] = &[
-    ".golangci.yml",
     ".golangci.yaml",
+    ".golangci.yml",
     ".guff.yml",
     ".guff.yaml",
 ];
@@ -887,17 +894,101 @@ pub fn discover_config(start: &Path) -> Option<PathBuf> {
     // `relative-path-mode: cfg` relativizes against it (`guff_build::wd`).
     let mut dir = guff_build::abs_path(start).ok()?;
     loop {
-        for name in CONFIG_FILE_NAMES {
-            let candidate = dir.join(name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
+        if let Some(found) = config_in_dir(&dir) {
+            return Some(found);
         }
         if !dir.pop() {
             break;
         }
     }
     None
+}
+
+fn config_in_dir(dir: &Path) -> Option<PathBuf> {
+    CONFIG_FILE_NAMES
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+/// The directories golangci-lint searches for a config when `-c` is not given
+/// (`config.BaseLoader.getConfigSearchPaths`), in order:
+///
+/// 1. `./` — the working directory alone, not its parents;
+/// 2. the first positional argument (`./...` when there is none) made absolute
+///    with `filepath.Abs`, or its `Dir` when it is not a directory (a file, a
+///    `pkg/...` pattern, a path that does not exist), then each parent up to `/`;
+/// 3. the home directory (`homedir.Dir`, i.e. `$HOME`).
+///
+/// viper's `AddConfigPath` makes each one absolute and drops repeats, so the
+/// default `./...` searches the working directory and its parents, then home.
+/// A config next to the working directory wins over one next to `args[0]`.
+pub fn config_search_paths(cwd: &Path, first_arg: Option<&str>, home: Option<&Path>) -> Vec<PathBuf> {
+    let first = first_arg.unwrap_or("./...");
+    let abs = guff_build::join_clean(cwd, Path::new(first));
+    let mut current = if abs.is_dir() {
+        abs
+    } else {
+        abs.parent().map(Path::to_path_buf).unwrap_or(abs)
+    };
+    let mut paths = vec![guff_build::clean_path(cwd)];
+    loop {
+        if !paths.contains(&current) {
+            paths.push(current.clone());
+        }
+        if !current.pop() {
+            break;
+        }
+    }
+    if let Some(home) = home.filter(|h| !h.as_os_str().is_empty()) {
+        let home = guff_build::join_clean(cwd, home);
+        if !paths.contains(&home) {
+            paths.push(home);
+        }
+    }
+    paths
+}
+
+/// [`config_search_paths`] for this process (`$PWD`, `$HOME`), returning the
+/// first config file found.
+pub fn discover_config_for_args(first_arg: Option<&str>) -> Option<PathBuf> {
+    let cwd = guff_build::getwd().ok()?;
+    let home = home_dir();
+    config_search_paths(&cwd, first_arg, home.as_deref())
+        .iter()
+        .find_map(|dir| config_in_dir(dir))
+}
+
+/// `homedir.Dir` on unix: `$HOME` when set and non-empty.
+// DEFERRED: with `$HOME` empty, go-homedir falls back to `dscl` (darwin) or
+// `getent passwd` / `sh -c "cd && pwd"`; guff then has no home directory.
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// `homedir.Expand` as golangci-lint applies it to `-c`: a leading `~` or `~/`
+/// becomes the home directory (joined and cleaned); `~user` is an error, as is
+/// a `~` with no home directory. Anything else is returned unchanged.
+pub fn expand_config_path(path: &Path) -> Result<PathBuf, ConfigError> {
+    let failed = || {
+        ConfigError::Validation(
+            "can't parse --config option: failed to expand configuration path".to_string(),
+        )
+    };
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if bytes.first() != Some(&b'~') {
+        return Ok(path.to_path_buf());
+    }
+    if bytes.len() > 1 && bytes[1] != b'/' && bytes[1] != b'\\' {
+        return Err(failed());
+    }
+    let home = home_dir().ok_or_else(failed)?;
+    // SAFETY: splitting off the ASCII `~` (and `/`) keeps the encoded bytes valid.
+    let rest = unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(&bytes[1..]) };
+    let rest = Path::new(rest).strip_prefix("/").unwrap_or(Path::new(rest));
+    Ok(guff_build::clean_path(&home.join(rest)))
 }
 
 /// Load configuration from `path`. Accepts golangci v1 or v2 YAML.
