@@ -1602,8 +1602,11 @@ fn cli_run_without_a_config_file_uses_v2_defaults() {
             .lines()
             .filter(|l| l.ends_with("(errcheck)"))
             .map(|l| {
-                let at = l.rfind("/m/").map_or(0, |i| i + 3);
-                l[at..].split(": ").next().unwrap().to_string()
+                // Only the file name: the directory part depends on the
+                // path-relativity base (`-c` outside the module prints
+                // `m/a.go` relative to the config's directory).
+                let loc = l.split(": ").next().unwrap();
+                loc.rsplit('/').next().unwrap().to_string()
             })
             .collect();
         found.sort();
