@@ -25,7 +25,7 @@ Phase 8（`docs/PHASE8-LEDGER.md`）と同じ作り方: 出力ではなく**上�
 | `math/rand/v2`（stdlib 自身が generic method を持つ）を import するだけ | 上と同じ混成環境での測定だったので**無効**（guff は 1.26.5 の `math/rand/v2` を読んでいた）。本物の go1.27 環境では、対応前の parser は `rand.go:213` の `func (r *Rand) N[Int intType]` を捨てる。対応後のバイナリでは正しく出る |
 | `compat/drift.py --candidate 2.15.0`（golden 366 case） | 上流の出力が動いたのは 10 case: canonicalheader ×2、exhaustive ×4、iface-edges、loggercheck、predeclared、revive。inventory は predeclared が `fast` から外れた 1 件 |
 
-**CI の Go（2026-11-26）**: go1.27 で削除された GODEBUG（`asynctimerchan` など）を `//go:debug` に書くと `go list` が load error にし、上流は typecheck として全件落とす。guff は出さない（**needs-port**、govet golden の fixture は `panicnil=1` に替えて回避）。
+**CI の Go（2026-11-26）**: go1.27 で削除された GODEBUG（`asynctimerchan` など）を `//go:debug` に書くと `go list` が load error にし、上流は typecheck として全件落とす。guff は出さない（govet golden の fixture は `panicnil=1` に替えて回避）。→ **ported**（2026-12-01）: native lister が cmd/go `checkDirectives` を移植し、表は GOROOT の `internal/godebugs/table.go` から読む。golden `godebug-{unknown,removed,repeated,testonly,depfailed,xtest}`。未対応: 依存パッケージ（root でない）の directive と、go.mod の `godebug` 行（上流は run 全体が exit 3）。
 **CI の Go（2026-11-26）**: `.go-version` は **go1.27.1**。go1.27.2 以上は pkgbits V5 を書き、go1.27.0 でビルドされた golangci-lint 2.15.0 の importer が読めず revive の型依存規則が上流だけ黙る（COMPAT-HARDENING §4 2026-11-26）。
 
 **測るときの注意**: Go 1.27 で測るときは `PATH=<go1.27 の bin>:$PATH GOTOOLCHAIN=local` にする。`GOTOOLCHAIN=go1.27.3` だけでは guff が古い stdlib を読む。

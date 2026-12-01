@@ -25,5 +25,5 @@ pub use module::{
 };
 pub use embed::{parse_go_embeds, FileEmbed};
 pub use package::{
-    BuildError, EmbedPattern, ImportMode, MultiplePackageError, NoGoError, Package,
+    BuildError, Directive, EmbedPattern, ImportMode, MultiplePackageError, NoGoError, Package,
 };

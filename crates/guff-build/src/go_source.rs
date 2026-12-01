@@ -7,6 +7,23 @@ pub struct GoFileInfo {
     pub imports_c: bool,
     /// Import paths in declaration order (including `"C"` when present).
     pub imports: Vec<String>,
+    /// `//go:debug…` line comments above the `package` clause, in file order.
+    pub debug_directives: Vec<DebugDirective>,
+}
+
+/// A `//go:debug…` comment from a file header: the subset of `build.Directive`
+/// (`readGoInfo` collects every `//go:` comment that ends before `package`)
+/// that `cmd/go`'s `checkDirectives` looks at — it skips the rest with
+/// `strings.HasPrefix(d.Text, "//go:debug")`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DebugDirective {
+    /// The comment text, `//` included, with carriage returns removed as
+    /// go/scanner removes them from a `//` comment.
+    pub text: String,
+    /// 1-based line of the `//`.
+    pub line: usize,
+    /// 1-based byte column of the `//` (`token.Position.Column`).
+    pub column: usize,
 }
 
 /// Parses `package` name, import paths, and whether the file imports `"C"`.
@@ -15,6 +32,14 @@ pub struct GoFileInfo {
 pub fn parse_go_file_info(content: &[u8]) -> Result<GoFileInfo, String> {
     let mut data = strip_bom(content);
     data = skip_space_and_comments(data);
+    // Everything before `package` is space and comments; the directives are
+    // among them. Most headers hold none, so look before scanning.
+    let header = &content[..content.len() - data.len()];
+    let debug_directives = if find_subslice(header, b"//go:debug").is_some() {
+        scan_debug_directives(content, header.len())
+    } else {
+        Vec::new()
+    };
 
     let (word, rest) = parse_word(data).ok_or_else(|| "expected package clause".to_string())?;
     if word != b"package" {
@@ -32,6 +57,7 @@ pub fn parse_go_file_info(content: &[u8]) -> Result<GoFileInfo, String> {
             package_name,
             imports_c: false,
             imports: Vec::new(),
+            debug_directives,
         });
     }
 
@@ -91,7 +117,60 @@ pub fn parse_go_file_info(content: &[u8]) -> Result<GoFileInfo, String> {
         package_name,
         imports_c,
         imports,
+        debug_directives,
     })
+}
+
+/// The `//go:debug…` line comments in `content[..end]`, which holds only
+/// space and comments (the part of the file before `package`).
+///
+/// `readGoInfo` keeps a comment group when `group.Pos() < info.parsed.Package`,
+/// i.e. every comment that starts before the clause, which is all of them here.
+/// `/* … */` comments are skipped whole, so a `//go:debug` inside one is text.
+fn scan_debug_directives(content: &[u8], end: usize) -> Vec<DebugDirective> {
+    let mut out = Vec::new();
+    let mut i = if content.starts_with(&[0xef, 0xbb, 0xbf]) { 3 } else { 0 };
+    let mut line = 1;
+    let mut line_start = 0;
+    while i < end {
+        match content[i] {
+            b'\n' => {
+                line += 1;
+                i += 1;
+                line_start = i;
+            }
+            b'/' if content.get(i + 1) == Some(&b'/') => {
+                let stop = content[i..end]
+                    .iter()
+                    .position(|&b| b == b'\n')
+                    .map_or(end, |n| i + n);
+                let raw = &content[i..stop];
+                if raw.starts_with(b"//go:debug") {
+                    let text: Vec<u8> = raw.iter().copied().filter(|&b| b != b'\r').collect();
+                    out.push(DebugDirective {
+                        text: String::from_utf8_lossy(&text).into_owned(),
+                        line,
+                        column: i - line_start + 1,
+                    });
+                }
+                i = stop;
+            }
+            b'/' if content.get(i + 1) == Some(&b'*') => {
+                let close = find_subslice(&content[i + 2..end], b"*/").map_or(end, |n| i + 2 + n + 2);
+                for &b in &content[i..close] {
+                    if b == b'\n' {
+                        line += 1;
+                    }
+                }
+                if let Some(nl) = content[i..close].iter().rposition(|&b| b == b'\n') {
+                    line_start = i + nl + 1;
+                }
+                i = close;
+            }
+            _ => i += 1,
+        }
+    }
+    out
 }
 
 fn strip_bom(content: &[u8]) -> &[u8] {
