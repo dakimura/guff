@@ -1,0 +1,24 @@
+# Golden case: a dependency that fails to list, reported on the root that
+# imports it as go/types' `could not import P (<the dependency's error>)`.
+#
+# The failing package is not a root of the run, so this is the only place its
+# error shows. `other/` carries errorlint's fixture: `InvalidIssue` drops every
+# non-typecheck issue once one exists. One failing root per case (several make
+# the answer depend on which one cancels the run first).
+#
+# The fixture's shape is described in crates/guff-golist/tests/testdata/importfail/README.md.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

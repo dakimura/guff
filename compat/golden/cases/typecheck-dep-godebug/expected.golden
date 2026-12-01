@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-dep-godebug
+# Produced by running golangci-lint on compat/golden/cases/typecheck-dep-godebug/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+r/r.go:6:2:typecheck::could not import example.com/dep/b (dep/b/b.go:3:8: could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:1:1: invalid //go:debug: unknown //go:debug setting "foo"))

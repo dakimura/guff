@@ -449,6 +449,40 @@ fn analyzers_are_syntax_only(analyzers: &[&Analyzer]) -> bool {
     analyzers.iter().all(|a| fast.contains(a.name))
 }
 
+/// Linters golangci-lint 2.15.0 builds with `WithLoadMode(goanalysis.LoadModeSyntax)`
+/// (`pkg/golinters/*/`; every other linter there says `LoadModeTypesInfo`).
+///
+/// Not the `fast` preset: revive, misspell, ineffassign, lll, mnd and others
+/// are loaded for go/analysis (`WithLoadForGoAnalysis()`) yet ask the runner
+/// for syntax only. The runner takes the largest mode of the enabled set
+/// (`MetaLinter.getLoadMode`), and below `LoadModeTypesInfo`
+/// `loadFromSource` returns after parsing — no root is type-checked, so a
+/// dependency that fails to list never becomes `could not import`.
+const SYNTAX_LOAD_MODE_LINTERS: &[&str] = &[
+    "asciicheck", "bidichk", "copyloopvar", "cyclop", "decorder", "depguard",
+    "dogsled", "dupl", "dupword", "embeddedstructfieldcheck", "funcorder",
+    "funlen", "gocheckcompilerdirectives", "gochecknoinits", "gocognit",
+    "gocyclo", "godoclint", "godot", "godox", "goheader", "gomoddirectives",
+    "gomodguard", "gomodguard_v2", "goprintffuncname", "grouper", "inamedparam",
+    "ineffassign", "interfacebloat", "iotamixing", "lll", "maintidx", "misspell",
+    "mnd", "nakedret", "nestif", "nlreturn", "nolintlint", "nosprintfhostport",
+    "promlinter", "revive", "tagalign", "testableexamples", "testpackage",
+    "unqueryvet", "usestdlibvars", "whitespace", "wsl",
+];
+
+/// Whether golangci-lint's runner would type-check the roots of this run:
+/// some enabled analyzer belongs to a linter outside
+/// [`SYNTAX_LOAD_MODE_LINTERS`].
+fn analyzers_type_check_roots(analyzers: &[&Analyzer]) -> bool {
+    let syntax: HashSet<&'static str> = SYNTAX_LOAD_MODE_LINTERS
+        .iter()
+        .filter_map(|n| crate::registry::all_analyzers_for_linter(n))
+        .flatten()
+        .map(|a| a.name)
+        .collect();
+    analyzers.iter().any(|a| !syntax.contains(a.name))
+}
+
 /// The same question for revive, which cannot be answered from the analyzer
 /// list alone: only one *rule* of it reads `Ident.obj` (`defer`'s `methodCall`
 /// sub-case), and whether that sub-case runs depends on the rule's arguments.
@@ -777,11 +811,22 @@ pub(crate) fn run_linters_on_graph(
     let mut packages = miss_roots;
     packages.extend(hit_roots);
 
+    // Roots whose dependencies failed to list, as go/types' `could not
+    // import` (`typecheck::issues_from_import_failures`). Read off the listed
+    // graph, so a cache hit gets them too. A run whose linters all load
+    // syntax only never type-checks a root upstream and reports none.
+    let import_failures = if analyzers_type_check_roots(&opts.analyzers) {
+        crate::typecheck::issues_from_import_failures(roots, all_packages)
+    } else {
+        Vec::new()
+    };
+
     Ok(LintResult {
         packages,
         run: result,
         filter: opts.filter.clone(),
         cached_issues,
+        import_failures,
         path_mode: opts.path_mode,
         path_prefix: opts.path_prefix.clone(),
     })
@@ -923,6 +968,9 @@ pub struct LintResult {
     /// Issues restored from the persistent cache for packages that were not
     /// re-analyzed. Positions are already resolved (no `FileSet` needed).
     pub cached_issues: Vec<Issue>,
+    /// `typecheck` issues for roots whose dependencies failed to list
+    /// (`could not import P (…)`); positions resolved, paths absolute.
+    pub import_failures: Vec<Issue>,
     pub path_mode: PathMode,
     pub path_prefix: Option<String>,
 }
@@ -933,6 +981,7 @@ impl LintResult {
     /// Positions are resolved; paths are still absolute (filters need that).
     pub fn unfiltered_issues(&self) -> Vec<Issue> {
         let mut issues = self.cached_issues.clone();
+        issues.extend(self.import_failures.iter().cloned());
         // Each analyze root may share a FileSet Arc after typecheck_roots, but
         // empty packages get a private empty FileSet. Resolve each diagnostic
         // against the producing package's fset (`analyzer@pkg_path`) so positions
@@ -1550,6 +1599,33 @@ mod format_check_tests {
             .find(|a| a.name == "printf")
             .expect("printf");
         assert!(!analyzers_are_syntax_only(&[guff_ineffassign::analyzer(), printf]));
+    }
+
+    #[test]
+    fn roots_are_type_checked_unless_every_linter_loads_syntax_only() {
+        // Every name must be a linter guff knows, or a typo silently turns a
+        // syntax-only run into a type-checked one.
+        for name in SYNTAX_LOAD_MODE_LINTERS {
+            assert!(
+                crate::registry::all_analyzers_for_linter(name).is_some(),
+                "{name} is not a linter"
+            );
+        }
+        let syntax: Vec<&'static Analyzer> = SYNTAX_LOAD_MODE_LINTERS
+            .iter()
+            .filter_map(|n| crate::registry::all_analyzers_for_linter(n))
+            .flatten()
+            .collect();
+        assert!(!analyzers_type_check_roots(&syntax));
+        // revive is loaded for go/analysis but asks for syntax only.
+        let revive: Vec<&'static Analyzer> =
+            crate::registry::all_analyzers_for_linter("revive").unwrap();
+        assert!(!analyzers_type_check_roots(&revive));
+        let printf = guff_govet::analyzers()
+            .into_iter()
+            .find(|a| a.name == "printf")
+            .expect("printf");
+        assert!(analyzers_type_check_roots(&[guff_ineffassign::analyzer(), printf]));
     }
 
     #[test]

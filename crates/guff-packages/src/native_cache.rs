@@ -71,7 +71,11 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // v4: a go.mod / go.work `godebug` entry `cmd/go` refuses now bails (the run
 // fails like golangci-lint's); a v3 graph of such a module would keep
 // answering as if the entry were fine.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v4";
+//
+// v5: dependencies in an unversioned module carry their invalid `//go:debug`
+// error too (the root shows it as `could not import`); a v4 graph has it on
+// roots only.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v5";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

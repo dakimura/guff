@@ -1,0 +1,6 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+r/r.go  crates/guff-golist/tests/testdata/importfail/depembed/r/r.go
+dep/go.mod  compat/golden/cases/typecheck-dep-embed/dep.go.mod
+dep/e/e.go  crates/guff-golist/tests/testdata/importfail/depembed/dep/e/e.go
+other/bad.go  compat/isolate/fixtures/errorlint/bad.go
