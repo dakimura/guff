@@ -35,6 +35,14 @@ minmaxshadow/minmaxshadow.go        crates/guff-style/tests/testdata/modernize/m
 bloop/bloop.go                      crates/guff-style/tests/testdata/modernize/bloop.go
 errorsastype/errorsastype.go        crates/guff-style/tests/testdata/modernize/errorsastype.go
 importcomment/importcomment.go      crates/guff-style/tests/testdata/modernize/importcomment.go
+importcomment/importcomment_block.go  crates/guff-style/tests/testdata/modernize/importcomment_block.go
+importcomment/importcomment_crlf.go  crates/guff-style/tests/testdata/modernize/importcomment_crlf.go
+importcomment/importcomment_noeol.go  crates/guff-style/tests/testdata/modernize/importcomment_noeol.go
+importcomment/importcomment_lead.go  crates/guff-style/tests/testdata/modernize/importcomment_lead.go
+importcomment/importcomment_semi.go  crates/guff-style/tests/testdata/modernize/importcomment_semi.go
+importcomment/importcomment_nextline.go  crates/guff-style/tests/testdata/modernize/importcomment_nextline.go
+importcomment/importcomment_two.go  crates/guff-style/tests/testdata/modernize/importcomment_two.go
+importcomment/importcomment_span.go  crates/guff-style/tests/testdata/modernize/importcomment_span.go
 reflecttypeassert/reflecttypeassert.go  crates/guff-style/tests/testdata/modernize/reflecttypeassert.go
 reflecttypefor/reflecttypefor.go    crates/guff-style/tests/testdata/modernize/reflecttypefor.go
 slicesbackward/slicesbackward.go    crates/guff-style/tests/testdata/modernize/slicesbackward.go

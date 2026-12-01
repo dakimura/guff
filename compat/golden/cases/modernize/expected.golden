@@ -26,6 +26,11 @@ errorsastype/errorsastype.go:76:14:modernize::errorsastype: errors.As can be sim
 errorsastype/errorsastype.go:82:7:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
 errorsastype/errorsastype.go:109:6:modernize::errorsastype: errors.As can be simplified using AsType[FooError]
 importcomment/importcomment.go:1:23:modernize::importcomment: canonical import path comment is ignored in module mode
+importcomment/importcomment_block.go:1:23:modernize::importcomment: canonical import path comment is ignored in module mode
+importcomment/importcomment_crlf.go:1:23:modernize::importcomment: canonical import path comment is ignored in module mode
+importcomment/importcomment_lead.go:1:37:modernize::importcomment: canonical import path comment is ignored in module mode
+importcomment/importcomment_noeol.go:1:23:modernize::importcomment: canonical import path comment is ignored in module mode
+importcomment/importcomment_semi.go:1:24:modernize::importcomment: canonical import path comment is ignored in module mode
 indexcut/indexcut.go:21:11:modernize::stringscut: strings.Index can be simplified using strings.Cut
 indexcut/indexcut.go:30:12:modernize::stringscut: strings.IndexByte can be simplified using strings.Cut
 indexcut/indexcut.go:38:7:modernize::stringscut: strings.IndexByte can be simplified using strings.Cut

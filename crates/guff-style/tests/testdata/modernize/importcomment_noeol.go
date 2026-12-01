@@ -1,0 +1,1 @@
+package importcomment // import "example.com/noeol"

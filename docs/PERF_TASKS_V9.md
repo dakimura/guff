@@ -89,6 +89,7 @@
 | scanner の raw string も byte 単位で読み飛ばす（V9-19。仕事量） | — | — | 0（`scanner.rs` だけ） | instructions cold −0.3%（全ペア同符号）/ seed warm 中立、wall・RSS 中立 |
 | fact の持ち主パッケージを呼び出しごとに 1 回だけ引く（V9-20。仕事量） | — | — | 0（`decode_facts_into` の中だけ） | instructions cold −3.2% / warm −4.2%（全ペア同符号）、wall −0.1s 前後（揺れの内側）、RSS 中立 |
 | listing が丸ごと読んだ `.go` を型検査に渡す（V9-21。syscall） | — | — | 0（新モジュール `source_stash` と読み手 3 箇所） | instructions cold `--no-cache` −3.2〜−4.9% / cache 有効の cold −4.7〜−6.6%（全ペア同符号）、cache 有効の cold wall −8%、seed warm 中立、cold の peak RSS +10 MiB 前後（+0.8%） |
+| modernize の importcomment が再パースしない（V9-22。仕事量） | — | — | 0（modernize の前置フィルタ 2 つ） | instructions cold −2.5〜−3.7% / seed warm −3.7〜−3.9%（全ペア同符号）、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1309,6 +1310,54 @@ wall −8%（cache 有効の cold）との交換として受け入れました�
 
 cache 有効の cold で効果が大きいのは、`set_dep_hashes` が全パッケージのファイルを読んでハッシュしていた分も覗きに置き換わるからです。
 **残り**: seed warm の `seed dep check`（§V9-4）は listing を cache から読むので表が空です。そこは手を付けていません。
+
+### V9-22 — modernize の importcomment が全ファイルを読み直して再パースしない（**完了 / 2026-12-02。instructions cold −2.5〜−3.7% / seed warm −3.7〜−3.9%**）
+
+V9-21 の後に prometheus cold の profile（`--profile profiling`、CPU 合計 11.7s）を取り直すと、self の上位は
+`check_files` 6.5%・`memmove` 6.4%・`Scanner::scan` 5.1% でした。ところが `--inclusive` で見ると
+**`guff_style::modernize::run` が包含 5.6%** あり、その中身（`--subtree`）は scanner・parser・resolver・`__open` でした。
+analyzer の中で**ファイルをもう一度パースしている**ということです。
+
+原因は `check_importcomment` です。`package p // import "path"` を見つけるために、production の load が捨てた
+コメントを取り戻そうとして、**root の全ファイルを `fs::read` し、`PARSE_COMMENTS` 付きで丸ごとパースし直して**いました。
+importcomment は既定で有効なので、modernize を有効にした設定ならどこでも毎ファイル払っています。
+
+**直し方**: 報告されるのは「package 名の後ろ、同じ行で始まるコメント」だけです（上流 x/tools v0.52
+`modernize/importcomment.go`）。そのコメントは package 行の名前の終わりから行末までのどこかに `/` を持ちます。
+読み込み済みの AST の `file.name.end()` から行末までの元ソースに `/` が 1 つも無ければ、再パースしても結果は空なので飛ばします。
+ソースは typecheck が保持した `source_bytes` を使い（無ければ従来どおり `fs::read`）、`File` のサイズとソース長が
+合わないときは必ず再パースします（取りこぼしようがない向きに倒す）。
+
+ついでに `package_uses_kubebuilder`（omitzero が有効なときだけ全ファイルを再パースする）にも同じ形の前置フィルタを入れました。
+コメントの text はソースの切り出し（scanner がコメントから落とす `\r` を除く）なので、ソースのどこにも `+kubebuilder:` が無く
+`\r` も無いファイルはパースしません。prometheus は omitzero を無効にしているので、この分は上の数字に入っていません。
+
+**fixture**: 既存の golden は 1 形（`// import` を行末に持つ LF のファイル）だけでした。上流 2.15.0 で 8 形を測り、
+main・新バイナリと 3 者一致を確かめてから golden の `modernize` case に足しました。
+- 報告あり: block コメント、CRLF、末尾改行なし、package の前に block コメント、`package p;`。
+- 報告なし: 次の行のコメント、同じ行の 2 コメント（1 グループで `len(c.List) != 1`）、package 行で始まり次の行で終わるグループ。
+
+golden は +5 キー、fix の `modernize.diff` は +32 行（足した 5 形の削除 fix）です。
+
+実測（prometheus `./...`、`.golangci.yml`、profiling ビルド 2 本、main と交互 5 ラウンド、順序はラウンドごとに入れ替え。
+cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置いた `GUFF_CACHE`、どちらも `--no-cache`）。出力 174 行はすべてバイト一致:
+
+| | main | after | |
+|---|---:|---:|---|
+| cold instructions | 115.12〜115.92G | **111.20〜112.71G** | **−2.5〜−3.7%**、全 5 ペアで同符号 |
+| seed warm instructions | 84.67〜84.89G | **81.54〜81.66G** | **−3.7〜−3.9%**、全 5 ペアで同符号 |
+| cold wall | 2.22〜2.57s | 2.26〜2.56s | 揺れの内側 |
+| cold max RSS | 1302〜1314 MiB | 1290〜1326 MiB | 中立（重なる） |
+
+`modernize::run` の包含は 5.64% → 1.71% です。
+
+**V9-22 の profile で見えた次の候補**（cold、CPU 合計 11.1〜11.7s）:
+- **analyzer がソースを読み直す箇所はまだあります**。`govet::inline::package_has_go_fix_inline` 0.3〜0.5%（依存のファイルを読む）、
+  `sa4032::run` 0.25〜0.4%（`read_to_string`）、`facts::deprecated::run` 0.2%、`fmt::runner::check_file_multi` 0.2%。
+  どれも小さいので、まとめて 1 PR にするなら「`source_bytes` があればそれを使う」形で。
+- cache 書き込みスレッドの `__open`／`write`／`__rename` が合計約 3%。バックグラウンドなので wall には効きにくい。
+- `File::position_internal` 1.5〜1.7%。printer の `set_pos` 経由は約 1.0%（scout の候補。上限が小さい）。
+- `Checker::check_files` の self 6.3〜6.5% は inline の塊で、行単位の profile が無いと着手できません。
 
 ---
 
