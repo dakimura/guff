@@ -1042,6 +1042,12 @@ impl ConfigFile {
         }
     }
 
+    /// The config golangci-lint v2 runs with when no file is found: one that
+    /// says only `version: "2"`.
+    pub fn empty_v2() -> Self {
+        parse_config_str("version: \"2\"\n").expect("an empty v2 config parses")
+    }
+
     /// Issues config with v2 `linters.exclusions` folded in (golangci v2 shape).
     ///
     /// V2 has no default exclusions unless `linters.exclusions.presets` is set.

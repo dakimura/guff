@@ -788,6 +788,24 @@ fn load_run_config(
             LinterSettings::from_yaml(c.linter_settings_raw()),
             c.linter_settings_fingerprint(),
         ),
+        // No config file found: golangci-lint v2 runs with its own defaults,
+        // which are those of a config that says only `version: "2"` — no EXC*
+        // default exclusions, no default excluded dirs, and generated files in
+        // `strict` mode (`Loader.Load` fills that in whether or not a file was
+        // read). `IssuesConfig::default()` is v1's meaning (`exclude-use-default:
+        // true`), which hid errcheck's `os.Remove` / `Close` / `Setenv` here.
+        // `--no-config` keeps its own branch below.
+        None if !no_config => {
+            let empty = ConfigFile::empty_v2();
+            (
+                empty.effective_issues(),
+                empty.effective_severity(),
+                Default::default(),
+                Default::default(),
+                LinterSettings::default(),
+                String::new(),
+            )
+        }
         None => (
             IssuesConfig::default(),
             SeverityConfig::default(),
