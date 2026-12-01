@@ -257,6 +257,11 @@ pub struct Package {
     pub types: Option<PackageId>,
     /// Owned type-checker state (`Types`, `TypesInfo`, arenas).
     pub type_artifacts: Option<TypecheckArtifacts>,
+    /// The predeclared handles `type_artifacts`' arenas were built with, so a
+    /// consumer can type-check again inside them
+    /// ([`guff_types::Checker::reopen`]; revive's std-only check). Shared with
+    /// the seed (an `Arc` bump) when the package was checked from one.
+    pub predeclared: Option<Arc<guff_types::Predeclared>>,
     /// Shared file set for syntax and types.
     pub fset: Option<Arc<FileSet>>,
     /// Whether the package or a dependency has type errors.
@@ -329,6 +334,7 @@ impl Clone for Package {
             has_cgo: self.has_cgo,
             types: self.types,
             type_artifacts: None,
+            predeclared: self.predeclared.clone(),
             fset: self.fset.clone(),
             ill_typed: self.ill_typed,
             syntax: self.syntax.clone(),

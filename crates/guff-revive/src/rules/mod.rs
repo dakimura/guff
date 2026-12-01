@@ -115,6 +115,19 @@ use crate::config;
 use crate::failure::Failure;
 use crate::ifelse;
 
+/// Run one of [`crate::revive_types::TYPED_RULES`] on its own.
+pub fn apply_typed_rule(name: &str, pass: &Pass<'_>) -> Vec<Failure> {
+    match name {
+        "context-keys-type" => context_keys_type::apply(pass),
+        "epoch-naming" => epoch_naming::apply(pass),
+        "inefficient-map-lookup" => inefficient_map_lookup::apply(pass),
+        "string-of-int" => string_of_int::apply(pass),
+        "time-equal" => time_equal::apply(pass),
+        "time-naming" => time_naming::apply(pass),
+        _ => unreachable!("{name} is not a typed rule"),
+    }
+}
+
 pub fn run_enabled_rules(pass: &Pass<'_>) -> Vec<Failure> {
     let settings = config::effective_settings(pass);
     let all = config::all_rules();

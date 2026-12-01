@@ -1,0 +1,14 @@
+# Types revive's std-only check makes invalid (revive R3, golangci-lint 2.15.0).
+aliasp/alias.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/aliasp/alias.go
+ckt/ckt.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/ckt/ckt.go
+dotp/dot.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/dotp/dot.go
+epochp/epoch.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/epochp/epoch.go
+gen3/gen.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/gen3/gen.go
+gen3/use.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/gen3/use.go
+iml/iml.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/iml/iml.go
+soi/in_test.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/soi/in_test.go
+soi/soi_test.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/soi/soi_test.go
+soi/soi.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/soi/soi.go
+sub/sub.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/sub/sub.go
+teq/teq.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/teq/teq.go
+tnm/tnm.go  crates/guff-revive/tests/testdata/revive/typecheck-nonstd/tnm/tnm.go

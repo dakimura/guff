@@ -243,6 +243,15 @@ pub struct ExportSeed {
     objects: ObjectArena,
     scopes: ScopeArena,
     packages: PackageArena,
+    universe: Arc<Predeclared>,
+    /// Shared with workers via [`Checker::from_seed`] (Arc bump, CoW on write).
+    import_cache: Arc<HashMap<String, PackageId>>,
+}
+
+/// The predeclared handles of a set of arenas (the universe they were built
+/// with): what [`Checker::reopen`] needs besides the arenas themselves.
+#[derive(Clone, Debug)]
+pub struct Predeclared {
     typ: Vec<TypeId>,
     universe_scope: ScopeId,
     unsafe_pkg: PackageId,
@@ -251,8 +260,6 @@ pub struct ExportSeed {
     universe_comparable: TypeId,
     universe_nil: ObjectId,
     builtins: HashMap<BuiltinId, ObjectId>,
-    /// Shared with workers via [`Checker::from_seed`] (Arc bump, CoW on write).
-    import_cache: Arc<HashMap<String, PackageId>>,
 }
 
 /// One finished worker's own arena allocations (its overlays), extracted via
@@ -363,6 +370,11 @@ impl WorkerOverlays {
 }
 
 impl ExportSeed {
+    /// The predeclared handles of the seed's arenas (shared, an `Arc` bump).
+    pub fn universe(&self) -> Arc<Predeclared> {
+        Arc::clone(&self.universe)
+    }
+
     /// Number of packages present in the import cache (deps + unsafe if any).
     pub fn cached_import_count(&self) -> usize {
         self.import_cache.len()
@@ -593,15 +605,17 @@ impl Checker {
             types: self.types,
             objects: self.objects,
             scopes: self.scopes,
+            universe: Arc::new(Predeclared {
+                typ: self.typ,
+                universe_scope: self.universe_scope,
+                unsafe_pkg: self.unsafe_pkg,
+                universe_error: self.universe_error,
+                universe_any: self.universe_any,
+                universe_comparable: self.universe_comparable,
+                universe_nil: self.universe_nil,
+                builtins: self.builtins,
+            }),
             packages: self.packages,
-            typ: self.typ,
-            universe_scope: self.universe_scope,
-            unsafe_pkg: self.unsafe_pkg,
-            universe_error: self.universe_error,
-            universe_any: self.universe_any,
-            universe_comparable: self.universe_comparable,
-            universe_nil: self.universe_nil,
-            builtins: self.builtins,
             import_cache: self.import_cache,
         }
     }
@@ -632,25 +646,88 @@ impl Checker {
     pub fn from_seed(seed: &ExportSeed, conf: Config) -> Checker {
         // Share the seed's frozen bases (Arc bumps); the checker appends this
         // package's own types/objects/scopes/packages into private overlays.
-        let mut packages = seed.packages.shared_clone();
-        let mut scopes = seed.scopes.shared_clone();
-        let pkg = new_package(&mut packages, &mut scopes, seed.universe_scope, "", "");
-        Checker {
-            types: seed.types.shared_clone(),
-            objects: seed.objects.shared_clone(),
+        Self::from_parts(
+            seed.types.shared_clone(),
+            seed.objects.shared_clone(),
+            seed.scopes.shared_clone(),
+            seed.packages.shared_clone(),
+            &seed.universe,
+            Arc::clone(&seed.import_cache),
+            conf,
+        )
+    }
+
+    /// The predeclared handles of this checker's arenas, for
+    /// [`Self::reopen`].
+    pub fn universe(&self) -> Predeclared {
+        Predeclared {
+            typ: self.typ.clone(),
+            universe_scope: self.universe_scope,
+            unsafe_pkg: self.unsafe_pkg,
+            universe_error: self.universe_error,
+            universe_any: self.universe_any,
+            universe_comparable: self.universe_comparable,
+            universe_nil: self.universe_nil,
+            builtins: self.builtins.clone(),
+        }
+    }
+
+    /// A checker over the arenas of a finished check (types, objects, scopes
+    /// and packages it left behind, e.g. a package's `TypecheckArtifacts`),
+    /// checking a new package in them.
+    ///
+    /// The arenas are cloned by the caller (their overlays are `Arc`s, so the
+    /// clone is cheap and copy-on-write); `universe` must be the one those
+    /// arenas were built with. There is no importer: an import path resolves
+    /// only when `import_cache` has it, and any other path is left unbound.
+    /// This is how revive's own type check — whose importer resolves the
+    /// standard library and nothing else — is replayed (`guff-revive`).
+    pub fn reopen(
+        types: TypeArena,
+        objects: ObjectArena,
+        scopes: ScopeArena,
+        packages: PackageArena,
+        universe: &Predeclared,
+        import_cache: HashMap<String, PackageId>,
+        conf: Config,
+    ) -> Checker {
+        Self::from_parts(
+            types,
+            objects,
             scopes,
             packages,
-            typ: seed.typ.clone(),
-            universe_scope: seed.universe_scope,
-            unsafe_pkg: seed.unsafe_pkg,
-            universe_error: seed.universe_error,
-            universe_any: seed.universe_any,
-            universe_comparable: seed.universe_comparable,
-            universe_nil: seed.universe_nil,
-            builtins: seed.builtins.clone(),
+            universe,
+            Arc::new(import_cache),
+            conf,
+        )
+    }
+
+    fn from_parts(
+        types: TypeArena,
+        objects: ObjectArena,
+        mut scopes: ScopeArena,
+        mut packages: PackageArena,
+        u: &Predeclared,
+        import_cache: Arc<HashMap<String, PackageId>>,
+        conf: Config,
+    ) -> Checker {
+        let pkg = new_package(&mut packages, &mut scopes, u.universe_scope, "", "");
+        Checker {
+            types,
+            objects,
+            scopes,
+            packages,
+            typ: u.typ.clone(),
+            universe_scope: u.universe_scope,
+            unsafe_pkg: u.unsafe_pkg,
+            universe_error: u.universe_error,
+            universe_any: u.universe_any,
+            universe_comparable: u.universe_comparable,
+            universe_nil: u.universe_nil,
+            builtins: u.builtins.clone(),
             conf,
             importer: None,
-            import_cache: Arc::clone(&seed.import_cache),
+            import_cache,
             sources: HashMap::default(),
             importing: Vec::new(),
             ctxt: Context::new(),

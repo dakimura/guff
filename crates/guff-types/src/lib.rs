@@ -122,7 +122,9 @@ pub use basic::{
     IS_NUMERIC, IS_ORDERED, IS_STRING, IS_UNSIGNED, IS_UNTYPED, RUNE,
 };
 pub use chan::{chan_dir, chan_elem, new_chan, Chan, ChanDir};
-pub use check::{Action, Checker, Environment, ExportSeed, WorkerOverlays, SEED_OVERLAY_SCHEMA};
+pub use check::{
+    Action, Checker, Environment, ExportSeed, Predeclared, WorkerOverlays, SEED_OVERLAY_SCHEMA,
+};
 pub use check_expr_const::representable_const;
 pub use check_lookup::MissingMethod;
 pub use context::Context;

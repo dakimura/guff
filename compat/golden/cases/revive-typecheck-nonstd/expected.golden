@@ -1,0 +1,24 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-typecheck-nonstd
+# Produced by running golangci-lint on compat/golden/cases/revive-typecheck-nonstd/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+aliasp/alias.go:12:5:revive:warning:time-naming: var barSecs is of type time.Duration; don't use unit-specific suffix "Secs"
+ckt/ckt.go:17:6:revive:warning:context-keys-type: should not use basic type int as key in context.WithValue
+ckt/ckt.go:18:6:revive:warning:context-keys-type: should not use basic type string as key in context.WithValue
+dotp/dot.go:12:5:revive:warning:time-naming: var barSecs is of type time.Duration; don't use unit-specific suffix "Secs"
+dotp/dot.go:18:6:revive:warning:context-keys-type: should not use basic type string as key in context.WithValue
+gen3/use.go:10:5:revive:warning:time-naming: var barSecs is of type time.Duration; don't use unit-specific suffix "Secs"
+gen3/use.go:16:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+soi/in_test.go:7:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+soi/soi.go:12:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+soi/soi.go:14:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+soi/soi.go:19:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+soi/soi.go:22:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+soi/soi_test.go:14:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+tnm/tnm.go:11:5:revive:warning:time-naming: var barSecs is of type time.Duration; don't use unit-specific suffix "Secs"
+tnm/tnm.go:12:5:revive:warning:time-naming: var bazSecs is of type time.Duration; don't use unit-specific suffix "Secs"
+tnm/tnm.go:19:6:revive:warning:time-naming: var bSecs is of type time.Duration; don't use unit-specific suffix "Secs"

@@ -646,6 +646,10 @@ pub fn typecheck_package_with_seed(
         let info = std::sync::Arc::new(std::mem::take(&mut check.info));
         if mode.contains(LoadMode::NEED_TYPES) {
             pkg.types = Some(check.pkg);
+            pkg.predeclared = Some(match seed {
+                Some(seed) => seed.universe(),
+                None => Arc::new(check.universe()),
+            });
             pkg.type_artifacts = Some(TypecheckArtifacts {
                 type_pkg: check.pkg,
                 types: check.types,

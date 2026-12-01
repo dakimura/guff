@@ -14,6 +14,7 @@ pub mod filefilter;
 mod ifelse;
 mod names;
 mod revive;
+mod revive_types;
 mod rules;
 
 /// Whether the enabled revive rules read `ast::Ident.obj`, the parser's

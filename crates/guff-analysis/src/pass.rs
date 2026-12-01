@@ -155,6 +155,13 @@ impl<'a> Pass<'a> {
         &self.settings
     }
 
+    /// Owning handle to the settings bag, for building another [`Pass`] over
+    /// the same run (a linter replaying part of its work against different
+    /// type information).
+    pub fn settings_arc(&self) -> Arc<SettingsBag> {
+        Arc::clone(&self.settings)
+    }
+
     /// Typed settings previously stored under `key` (usually a linter name).
     pub fn settings<T: Any + Send + Sync>(&self, key: &str) -> Option<&T> {
         self.settings.get(key)

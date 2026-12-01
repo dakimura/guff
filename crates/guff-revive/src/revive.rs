@@ -31,6 +31,27 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // cache is scoped to this package so its ASTs are dropped with it.
     crate::util::clear_reparse_cache();
     let mut failures = rules::run_enabled_rules(pass);
+    // What a typed rule reported from guff's own types, it reports only if
+    // revive's own type check agrees (see `revive_types`). That check can
+    // only take reports away, so the survivors keep their place: the order
+    // decides which of two findings on one line `uniq-by-line` keeps.
+    let typed: Vec<&'static str> = crate::revive_types::TYPED_RULES
+        .iter()
+        .copied()
+        .filter(|r| failures.iter().any(|f| f.rule == *r))
+        .collect();
+    if !typed.is_empty() {
+        if let Some(replayed) = crate::revive_types::rerun(pass, &typed, rules::apply_typed_rule) {
+            let kept: std::collections::HashSet<(&str, u32, String)> = replayed
+                .into_iter()
+                .flat_map(|(_, again)| again)
+                .map(|f| (f.rule, f.pos, f.message))
+                .collect();
+            failures.retain(|f| {
+                !typed.contains(&f.rule) || kept.contains(&(f.rule, f.pos, f.message.clone()))
+            });
+        }
+    }
     // A rule that gives up when `TypeCheck` errs, and is the only one ever to
     // call it, always gets the error (see `typecheck`).
     if crate::typecheck::matters(pass) {
