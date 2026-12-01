@@ -39169,3 +39169,15 @@ guff-ssa にはこの命令が無いので、guff は stub と判定して SA401
 
 **測定**: scratch で v0.8.2 の SA4017 を singlechecker にして、上流と guff を比べた。対象は 5 パッケージ・計 50 関数（blank 代入 13 形、stub の対照 7、ネストしたリテラル 2、到達不能 6、range／switch・if 初期化文／fallthrough など 7）。新しい golden `staticcheck-sa4017-blankstore`（29 関数）は golangci-lint 2.15.0 と 13/13 一致した。main では 13 件のうち `_ = x` 系の 9 件が欠けていた。
 罠：fixture の `Use()` で panic だけの関数を途中で呼ぶと、後ろの呼び出しが全部到達不能になり「上流は沈黙」に見える（ここでも 1 度嵌まった）。そういう呼び出しは最後に置く。
+
+### 2026-12-01 — typecheck：不正な `//go:debug` を load error として出す（cmd/go `checkDirectives`、Phase 9 台帳「CI の Go」の needs-port）
+
+go1.27 で削除された GODEBUG（`asynctimerchan=1` など）や未知の設定を `//go:debug` に書くと、`go list -compiled`（go/packages が golangci 用に付ける）の build action が `p.Error` に `# <p.Desc()>\n./main.go:1:1: invalid //go:debug: …` を入れ、上流は typecheck 1 件だけを残して他の linter の結果を全部落とす。`go list -e -json` には出ないので、guff の native lister も `GUFF_NATIVE_LIST=0` 経路も出していなかった。
+
+guff-build が package 節より前の `//go:debug` 行を位置付きで集め（prod／test／xtest 別）、guff-golist の `godebug.rs` が `checkDirectives`・`ParseGoDebug`・`CheckGodebug` を移植した。判定表は patch で変わる（go1.27.4 で 1 行増えた）ので転記せず、**GOROOT の `internal/godebugs/table.go` を読む**（読めなければ何も検査しない＝誤検出で run を消さない）。go1.26 の `Removed` には `Old` が無く、どの値でも `use of removed` になる形も持つ。ptest は prod＋TestDirectives を `[P.test]` の desc で、xtest は XTestDirectives だけで検査する。位置の dir は `base.ShortPath`（listing dir 自身は `./`、サブディレクトリは `cmd/x/main.go`）。
+
+**測定**: golangci-lint 2.15.0＋go1.27.1 で 23 形（未知キー・空白/カンマ入り・`default=`・Removed の old/new 値・`gotypesalias=0`・repeated（同一ファイル／2 ファイル）・package の後ろ・`//go:debugX`・非 main・test だけ・サブディレクトリ）を測り、release の guff と byte 一致。新しい golden 6 case `godebug-{unknown,removed,repeated,testonly,depfailed,xtest}` は各 1/1 一致（main の guff はこの load error を出さないので、errorlint の結果が残って不一致になる）。
+罠：`modmeta::goroot_version` は `GOROOT/VERSION` の 2 行目（`time …`）まで返す。版として比べるなら 1 行目だけ読む（これで 23 形が全部「未検出」に見えていた）。
+**依存が失敗した package は検査されない**（self-review で発覚）：`(*Builder).Do` は依存の action が失敗すると自分の Actor を走らせない（`a.Failed` が trigger へ伝わる）。`b` が不正な `a` を import していれば `b` の不正は出ず、prod が不正なら xtest の不正も出ない（上流で 3/3 同じ）。guff は列挙の最後に、推移的な依存のどれかにエラーがある package から build action 由来のエラー（`ListError::from_build`）を取り消す。golden `godebug-depfailed`・`godebug-xtest`。
+表の読み取りは、1 行 1 エントリでないとき、`Old` が `s == "x" || …` 以外の形のときは表ごと捨てる（誤った表で run 全体を消すより検査しない方がよい）。
+未対応：root でない依存パッケージの directive、go.mod の `godebug` 行（上流は run 全体が exit 3 で形が違う）。

@@ -1,0 +1,28 @@
+# Golden case: an invalid `//go:debug` directive, reported as `typecheck`.
+#
+# `go list -e -json` does not report it; `go list -compiled` (which go/packages
+# asks for on golangci-lint's behalf) runs cmd/go's build action, whose
+# `checkDirectives` sets the package error `# <pkg>\n<file>:<line>:<col>: …`.
+# golangci-lint renders it at the package's first file, line 1, no column.
+#
+# `other/` carries errorlint's fixture: `InvalidIssue` drops every non-typecheck
+# issue once one exists, so the expected set is the typecheck issue alone. One
+# broken package per case, as in `typecheck-embed` (several make the answer
+# nondeterministic).
+#
+# The fixture's shape is described in crates/guff-golist/tests/testdata/godebug/README.md.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

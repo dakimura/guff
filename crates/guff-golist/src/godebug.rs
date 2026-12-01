@@ -66,17 +66,16 @@ impl GodebugTable {
     fn parse(src: &str, local: &str) -> Option<Self> {
         let all = block(src, "var All = []Info{")?;
         let removed = block(src, "var Removed = []RemovedInfo{")?;
+        // One entry per line. An entry this reader cannot take apart (wrapped
+        // over lines, `Name` not first) refuses the whole table: a dropped
+        // name would make every use of that setting "unknown".
         let mut known = Vec::new();
-        for line in all.lines() {
-            if let Some(name) = field_string(line, "Name:") {
-                known.push(name);
-            }
+        for line in entries(all) {
+            known.push(field_string(line, "Name:")?);
         }
         let mut out = Vec::new();
-        for line in removed.lines() {
-            let Some(name) = field_string(line, "Name:") else {
-                continue;
-            };
+        for line in entries(removed) {
+            let name = field_string(line, "Name:")?;
             let removed = field_word(line, "Removed:")?;
             let old = match line.find("Old:") {
                 None => None,
@@ -86,7 +85,7 @@ impl GodebugTable {
                     // reading literals out of the expression.
                     let expr = expr.split("//").next().unwrap_or(expr);
                     let values = if expr.starts_with("func") {
-                        string_literals(expr)
+                        old_values(expr)?
                     } else {
                         // A named predicate: `one`, `zero`.
                         let ident: String = expr
@@ -96,7 +95,7 @@ impl GodebugTable {
                         let decl = src
                             .lines()
                             .find(|l| l.starts_with(&format!("func {ident}(")))?;
-                        string_literals(decl)
+                        old_values(decl)?
                     };
                     if values.is_empty() {
                         return None;
@@ -227,6 +226,37 @@ impl GodebugTable {
     }
 }
 
+/// The entry lines of a table block: `\t{Name: "…", …},`.
+fn entries(block: &str) -> impl Iterator<Item = &str> {
+    block.lines().filter(|l| l.trim_start().starts_with('{'))
+}
+
+/// The values an `Old` predicate accepts, when it is one line of the form
+/// `func[ name](s string) bool { return s == "a" || s == "b" }`. Any other
+/// body (`!=`, `strings.HasPrefix`, …) is `None`: reading its literals as the
+/// accepted set would invert or widen the check.
+fn old_values(decl: &str) -> Option<Vec<String>> {
+    let open = decl.find('(')?;
+    let close = open + decl[open..].find(')')?;
+    let param = decl[open + 1..close].trim().strip_suffix("string")?.trim();
+    if param.is_empty() || !param.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    let body = decl[close + 1..].trim_start().strip_prefix("bool")?.trim_start();
+    let body = body.strip_prefix('{')?.trim_start().strip_prefix("return ")?;
+    let body = body[..body.find('}')?].trim();
+    let mut values = Vec::new();
+    for term in body.split("||") {
+        let lit = term.trim().strip_prefix(param)?.trim_start().strip_prefix("==")?.trim();
+        let lit = lit.strip_prefix('"')?.strip_suffix('"')?;
+        if lit.contains('"') || lit.contains('\\') {
+            return None;
+        }
+        values.push(lit.to_string());
+    }
+    Some(values)
+}
+
 /// The text between `opener` and the first line that is exactly `}`.
 fn block<'a>(src: &'a str, opener: &str) -> Option<&'a str> {
     let start = src.find(opener)? + opener.len();
@@ -332,6 +362,24 @@ var Removed = []RemovedInfo{
             line,
             column: 1,
         }
+    }
+
+    #[test]
+    fn refuses_a_table_it_cannot_read_exactly() {
+        // A predicate whose literals are not the accepted set.
+        let neq = TABLE_127.replace(r#"return s == "0""#, r#"return s != "0""#);
+        assert!(GodebugTable::parse(&neq, "1.27.1").is_none());
+        let prefix = TABLE_127.replace(
+            r#"func(s string) bool { return s == "1" || s == "2" }"#,
+            r#"func(s string) bool { return strings.HasPrefix(s, "1") }"#,
+        );
+        assert!(GodebugTable::parse(&prefix, "1.27.1").is_none());
+        // An entry wrapped over two lines would silently lose its name.
+        let wrapped = TABLE_127.replace(
+            r#"	{Name: "panicnil", Package"#,
+            "\t{\n\t\tName: \"panicnil\", Package",
+        );
+        assert!(GodebugTable::parse(&wrapped, "1.27.1").is_none());
     }
 
     #[test]

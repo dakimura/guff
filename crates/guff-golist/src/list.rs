@@ -77,6 +77,10 @@ pub struct ListError {
     /// `file:line:col`, relativized the way `base.ShortPath` does.
     pub pos: String,
     pub msg: String,
+    /// Set by `cmd/go`'s build action (`checkDirectives`) rather than by the
+    /// loader. Such an error only exists when every dependency built, so it is
+    /// withdrawn when one of them failed (see `withdraw_build_errors`).
+    pub from_build: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -387,6 +391,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         }
     }
     let deps_nanos = deps_start.map(|s| s.elapsed().as_nanos()).unwrap_or(0);
+    withdraw_build_errors(&mut packages);
 
     let finish_start = bfs_debug.then(std::time::Instant::now);
     let mut pkgs: Vec<ListPackage> = packages.into_values().collect();
@@ -1480,7 +1485,33 @@ impl GodebugCheck<'_> {
         Some(ListError {
             pos: String::new(),
             msg,
+            from_build: true,
         })
+    }
+}
+
+/// `(*Builder).Do` runs an action only when none of its dependencies failed
+/// (`a.Failed == nil`), and a failure propagates to every action it triggers.
+/// So a package whose (transitive) import has an error never reaches
+/// `checkDirectives`: its own invalid `//go:debug` goes unreported. `deps`
+/// includes the test variants an xtest imports, so a failing `P` or
+/// `P [P.test]` also silences `P_test [P.test]`.
+fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>) {
+    if !packages
+        .values()
+        .any(|p| p.errors.iter().any(|e| e.from_build))
+    {
+        return;
+    }
+    let failed: FxHashSet<String> = packages
+        .values()
+        .filter(|p| !p.errors.is_empty())
+        .map(|p| p.id.clone())
+        .collect();
+    for pkg in packages.values_mut() {
+        if pkg.errors.iter().any(|e| e.from_build) && pkg.deps.iter().any(|d| failed.contains(d)) {
+            pkg.errors.retain(|e| !e.from_build);
+        }
     }
 }
 
@@ -1521,6 +1552,7 @@ fn resolve_embeds(
                 Some(ListError {
                     pos,
                     msg: e.text(),
+                    from_build: false,
                 }),
             )
         }
