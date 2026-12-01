@@ -39236,3 +39236,9 @@ config ファイルがどこにも無いとき、guff は `IssuesConfig::default
 `--no-config` のとき guff は専用の `IssueFilter`（`max-issues-per-linter: 0`・`max-same-issues: 0`）を作り、generated の判定もしていなかった。上流の `--no-config` が止めるのは config ファイルの探索だけである（`BaseLoader` の `errConfigDisabled`）。issues の flag 既定値（`commands/flagsets.go` の 50／3）はそのまま効き、`Loader.Load` は generated を `strict` にする。`load_run_config` の 2 つの「ファイル無し」枝を `ConfigFile::empty_v2()` の 1 枝にまとめた。
 
 **測定**（golangci-lint 2.15.0、`--default none -E errcheck`）: 同じ文言の `os.Remove` 5 件、`// Code generated … DO NOT EDIT.` の `gen.go`、文言が全部違う 60 件（`x.F0`…`x.F59`）、`third_party/` を置いた。上流は 3＋0＋（合計 50 で打ち切り）だった。上限を外す（`--max-*=0`）と、`--no-config` と config 無しで集合が一致した。修正前の guff は `--no-config` で上限なしに全部（gen.go も）を出していた。修正後は config 無しと同じ 3＋47 件になる。50 件の中でどれが残るかは、上流ではパッケージの完了順で変わる（cache clean の前後で `third_party` の 1 件が入れ替わる）。そのため cli test `cli_run_no_config_keeps_upstream_issue_limits_and_generated_mode` は件数で assert し、パッケージは 1 つにした（修正前は落ちる）。
+
+### 2026-12-02 — `--no-config` と `-c` の併用を上流どおり拒否する
+
+上流の `BaseLoader.evaluateOptions` は `NoConfig && Config != ""` のとき `can't combine option --config and --no-config` を返す。これは path を読む前の判定なので、存在しないファイルでも同じエラーになる。guff は `-c` を黙って無視していた。`run`・`fmt`・`linters` の config 読み込みの先頭で、同じ判定をするようにした（`reject_config_with_no_config`）。`-c ""` は上流では「未指定」扱いで、config を探索する。guff では clap の `PathBuf` パーサが空文字を拒否していたので、`config_path_arg` で受け付けるようにした。空文字は `config_flag` で None に落とす。
+
+**測定**（golangci-lint 2.15.0、go1.27.1）: `run`・`fmt`・`linters`・`config verify`・`config path` の 5 つとも、`--no-config -c x.yml` と `--no-config -c missing.yml` は `can't load config: can't parse --config option: can't combine option --config and --no-config` を出し、rc=3 だった。`--no-config -c ""` は rc=0 で、`-c ""` だけのときは `.golangci.yml` を探索して使った。guff は同じ文言を `guff: ` を付けて出し、rc=2 で終わる（config エラーの終了コードは既存の差。guff には `config` サブコマンドが無い）。cli test `cli_rejects_config_combined_with_no_config` を足した（修正前は落ちる）。

@@ -66,7 +66,7 @@ struct FmtArgs {
     paths: Vec<String>,
 
     /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
-    #[arg(short = 'c', long)]
+    #[arg(short = 'c', long, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 
     /// Do not read a configuration file.
@@ -97,7 +97,7 @@ struct RunArgs {
     patterns: Vec<String>,
 
     /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
-    #[arg(short = 'c', long)]
+    #[arg(short = 'c', long, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 
     /// Do not read a configuration file.
@@ -184,7 +184,7 @@ struct VersionArgs {
 #[derive(Parser)]
 struct LintersArgs {
     /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
-    #[arg(short = 'c', long)]
+    #[arg(short = 'c', long, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 
     /// Do not read a configuration file.
@@ -738,6 +738,39 @@ fn relative_path_base(
     Ok(Some(base))
 }
 
+/// golangci-lint's `BaseLoader.evaluateOptions` refuses `--no-config` next to
+/// a non-empty `--config` before it looks at the path (so a missing file is
+/// reported the same way), on every command that loads a config (`run`,
+/// `fmt`, `linters`). `-c ""` is "no `--config`" there (`Config != ""`).
+/// Upstream wraps it as `can't load config: can't parse --config option: …`;
+/// [`ConfigError::Validation`] supplies the outer prefix.
+fn reject_config_with_no_config(
+    no_config: bool,
+    config: Option<&PathBuf>,
+) -> Result<(), ConfigError> {
+    if no_config && config_flag(config).is_some() {
+        return Err(ConfigError::Validation(
+            "can't parse --config option: can't combine option --config and --no-config"
+                .to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// `-c`/`--config` value parser that, like golangci-lint's string flag,
+/// accepts `-c ""` (clap's `PathBuf` parser refuses an empty value). An empty
+/// path means "not given": see [`config_flag`].
+fn config_path_arg() -> impl clap::builder::TypedValueParser<Value = PathBuf> {
+    use clap::builder::TypedValueParser;
+    clap::builder::OsStringValueParser::new().map(PathBuf::from)
+}
+
+/// `-c ""` is no `--config` upstream (`Config != ""`): the config is still
+/// discovered from the working directory.
+fn config_flag(config: Option<&PathBuf>) -> Option<&PathBuf> {
+    config.filter(|p| !p.as_os_str().is_empty())
+}
+
 fn load_run_config(
     no_config: bool,
     config: Option<&PathBuf>,
@@ -745,6 +778,8 @@ fn load_run_config(
     enable: &[String],
     disable: &[String],
 ) -> Result<LoadedRun, ConfigError> {
+    reject_config_with_no_config(no_config, config)?;
+    let config = config_flag(config);
     let (file, config_path): (Option<ConfigFile>, Option<PathBuf>) = if no_config {
         (None, None)
     } else {
@@ -1018,6 +1053,8 @@ fn load_formatters_config(
     no_config: bool,
     config_path: Option<&PathBuf>,
 ) -> Result<(FormattersV2, Option<String>), RunError> {
+    reject_config_with_no_config(no_config, config_path).map_err(RunError::Config)?;
+    let config_path = config_flag(config_path);
     if no_config {
         return Ok((FormattersV2::default(), None));
     }
