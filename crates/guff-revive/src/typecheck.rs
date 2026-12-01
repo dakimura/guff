@@ -109,11 +109,7 @@ impl TypeCheckCalls {
             // `lintPackage` drops generated files before building the package
             // (golangci-lint pins `ignore-generated-header: false`): they are
             // neither linted nor type-checked.
-            let generated = match pass.pkg().source_bytes(idx) {
-                Some(src) => is_generated(src),
-                None => std::fs::read(name).map(|src| is_generated(&src)).unwrap_or(false),
-            };
-            if generated {
+            if file_is_generated(pass, idx, name) {
                 skipped.push((file.file_start.0 as u32, file.file_end.0 as u32));
                 continue;
             }
@@ -156,25 +152,63 @@ impl TypeCheckCalls {
     }
 }
 
+/// The files revive lints and type-checks (indices into `pass.files()`):
+/// every file but the generated ones `lintPackage` drops. `None` in a cgo
+/// package (see [`TypeCheckCalls::of`]).
+pub fn linted_files(pass: &Pass<'_>) -> Option<(Vec<usize>, bool)> {
+    if pass.pkg().has_cgo {
+        return None;
+    }
+    let mut linted = Vec::new();
+    let mut any_skipped = false;
+    for (idx, file) in pass.files().iter().enumerate() {
+        let Some(ft) = pass.fset().file(file.pos()) else {
+            continue;
+        };
+        if file_is_generated(pass, idx, ft.name()) {
+            any_skipped = true;
+        } else {
+            linted.push(idx);
+        }
+    }
+    Some((linted, any_skipped))
+}
+
+/// Does a linted file import something revive's `importer.Default()` cannot
+/// resolve (a non-std path, or `"C"`)?
+pub fn imports_beyond_std(pass: &Pass<'_>, file: &File) -> bool {
+    import_paths(file).any(|path| path == "C" || !revive_can_import(pass, path))
+}
+
+/// The import paths of `file`, unquoted.
+pub fn import_paths(file: &File) -> impl Iterator<Item = &str> {
+    file.decls
+        .iter()
+        .filter_map(|decl| match decl {
+            Decl::GenDecl(g) if g.tok == Some(Token::IMPORT) => Some(&g.specs),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|spec| match spec {
+            Spec::ImportSpec(is) => Some(is.path.value.trim_matches(|c| c == '"' || c == '`')),
+            _ => None,
+        })
+}
+
+fn file_is_generated(pass: &Pass<'_>, idx: usize, name: &str) -> bool {
+    match pass.pkg().source_bytes(idx) {
+        Some(src) => is_generated(src),
+        None => std::fs::read(name).map(|src| is_generated(&src)).unwrap_or(false),
+    }
+}
+
 /// Does revive's `config.Check` of the `linted` files certainly return an error?
 fn check_fails(pass: &Pass<'_>, linted: &[&File], skipped: &[(u32, u32)]) -> bool {
     // `importer.Default()` resolves the standard library and nothing else
     // (`revive_can_import`); `"C"` is not a package at all to a go/types
     // without `FakeImportC`. One failed import is an error.
-    for file in linted {
-        for decl in &file.decls {
-            let Decl::GenDecl(g) = decl else { continue };
-            if g.tok != Some(Token::IMPORT) {
-                continue;
-            }
-            for spec in &g.specs {
-                let Spec::ImportSpec(is) = spec else { continue };
-                let path = is.path.value.trim_matches(|c| c == '"' || c == '`');
-                if path == "C" || !revive_can_import(pass, path) {
-                    return true;
-                }
-            }
-        }
+    if linted.iter().any(|file| imports_beyond_std(pass, file)) {
+        return true;
     }
     if skipped.is_empty() {
         // A type error of guff's own is one revive meets too.

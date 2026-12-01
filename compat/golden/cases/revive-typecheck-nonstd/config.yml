@@ -1,0 +1,32 @@
+# Golden case: revive-typecheck-nonstd.
+#
+# revive type-checks a package itself, with `importer.Default()`: the standard
+# library resolves, nothing else does. Whatever comes from another package of
+# the module (or from a generated file, which revive leaves out of the check)
+# is invalid to it, also through declarations (`x := sub.N`), conversions
+# (`int(sub.N)`) and calls (`sub.Int()`); an explicit std type
+# (`var y int = sub.N`) is valid again. Each package's candidates are either
+# all invalid upstream or belong to rules that do not give up on the type
+# error, so the outcome does not depend on which rule calls TypeCheck first.
+version: "2"
+
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - name: context-keys-type
+        - name: string-of-int
+        - name: time-naming
+        - name: epoch-naming
+        - name: time-equal
+        - name: inefficient-map-lookup
+issues:
+  max-same-issues: 0
+  max-issues-per-linter: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

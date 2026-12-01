@@ -39067,6 +39067,29 @@ fixture を作る途中で、revive の exclude glob `**/en/*.go` が `gen/use.g
 これを正しく直すには、std だけを解決する importer で guff-types をもう一度走らせ、revive 用の `Info` を作る必要がある。
 rule ごとの近似では、`x := sub.N; string(x)` のように型が伝わっていく形を拾えない。
 
+### 2026-12-01 — revive：std 以外から来た式の型は revive では invalid（revive v1.17.1 `lint/package.go`、Phase 9 台帳 revive R3 の残り）
+
+revive は golangci が読んだ型情報を使わず、生成ファイルを除いた package を `importer.Default()`（std しか解決しない）・既定の `types.Config`・path＝package 名で自分で型検査する。
+std 以外の import から来た式は invalid になり、宣言（`x := sub.N`）・変換（`int(sub.N)`）・呼び出し（`sub.Int()`）・`len(sub.K)`・`2 * sub.D` を通じても invalid のまま伝わる。明示した std の型（`var y int = sub.N`）は有効に戻る。
+生成ファイルで宣言された名前も、revive の検査からは undefined になる。
+
+guff は本物の型で判定していたので、6 rule（context-keys-type・string-of-int・time-naming・epoch-naming・time-equal・inefficient-map-lookup）が上流に無い報告を出していた。
+台帳の結論どおり、guff-types をもう一度走らせて revive 用の `Info` を作った。
+- `guff_types::Checker::reopen`：package の arenas（overlay は `Arc` なので clone は安い）と、その arenas の predeclared 表（`Predeclared`）から Checker を作る。importer は無く、`import_cache` にある path だけが解決する。
+- `Package::predeclared`：seed から作った package では seed と共有する（`Arc` 1 本）。
+- `guff-revive/src/revive_types.rs`：std の import だけを `import_cache` に入れる（PkgName の `imported()` から）。そのうえで、生成ファイル以外の clone を検査し、その結果を持つ影の `Package`／`Pass` で rule を再実行する。
+- 再実行するのは、6 rule のどれかが guff の型で報告候補を出し、かつ package に std 以外の import か生成ファイルがあるときだけ。6 rule はどれも「特定の有効な型」でしか報告しないので、revive の検査は報告を減らすことしかない。
+- 生き残った failure は元の位置のまま残す。末尾に足し直すと順番が変わり、`uniq-by-line`（既定 true）で同じ行に残る finding が入れ替わった（minio・vault で測って気づいた）。
+
+**測定**：新しい golden `revive-typecheck-nonstd` を作った（10 package、16 行）。golangci 2.15.0 で cache clean を挟んで 3 回走らせ、3 回とも同じ結果だった。
+- main の guff は 48 行を出す（32 行が過剰）。新しい guff は 16/16 で一致する。
+- 形は次のとおり：直接の selector、代入による伝播、明示した std の型、変換・呼び出し・演算、dot import、alias import、内部テスト・外部テスト、生成ファイルの名前。
+- bail する 3 rule は、上流で誰が最初に呼ぶかが非決定的になる。そこで、bail rule の候補が全部 invalid になる package にだけ置いた。
+- `revive-typecheck-first` もそのまま一致する。
+- corpus（enable-all-rules）では、prometheus・gitea・caddy は差なし。minio は 1 行、vault は 7 行減った。
+  - 減った行は、revive と同じ `importer.Default()` の go/types で式の型を出す probe で、全部 nil／invalid と確かめた。
+  - probe は生成ファイルを除くこと。除かないと msgp の `_gen.go` があるパッケージで型がずれる。
+
 ### 2026-12-01 — staticcheck：nilness fact を移植（honnef v0.8.2 `analysis/facts/nilness`、Phase 9 台帳 staticcheck #2 / Phase 8 staticcheck-ir #7）
 
 SA4023 の Call/Extract 枝（「関数が nil の interface を返さないのに `f() == nil` と比べている」）が読む fact を、先に単独で移植した。
