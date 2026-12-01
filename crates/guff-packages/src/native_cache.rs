@@ -67,7 +67,11 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // retires graphs listed before test-only roots / the xtest import edge matched
 // `go list`. A v2 graph listed under go1.26 answered go1.27 with the v1
 // `encoding/json` files, since nothing in its key named the toolchain.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v3";
+//
+// v4: a go.mod / go.work `godebug` entry `cmd/go` refuses now bails (the run
+// fails like golangci-lint's); a v3 graph of such a module would keep
+// answering as if the entry were fine.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v4";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -204,6 +208,19 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
                 }
             }
         }
+        // A go.work above the module makes it a workspace (and its
+        // `godebug` entries are the ones `cmd/go` checks), yet the loop above
+        // only reads one next to go.mod.
+        if let Some(ws_dir) = find_go_work_dir_above(mod_dir) {
+            match std::fs::read(ws_dir.join("go.work")) {
+                Ok(bytes) => {
+                    h.update(format!("file={}/go.work\n", ws_dir.display()).as_bytes());
+                    h.update(&bytes);
+                    h.update(b"\n");
+                }
+                Err(_) => h.update(b"file=ancestor go.work=unreadable\n"),
+            }
+        }
         // Vendor mode changes resolution without touching go.mod contents.
         let modules_txt = mod_dir.join("vendor").join("modules.txt");
         match std::fs::read(&modules_txt) {
@@ -241,6 +258,7 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
                     | "GOROOT"
                     | "GOFLAGS"
                     | "GOEXPERIMENT"
+                    | "GOWORK"
             ) {
                 interesting.push((k.to_string(), v.to_string()));
             }
@@ -255,6 +273,20 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
     crate::golist::hash_toolchain(&mut h);
 
     hex_encode(&h.finalize())
+}
+
+/// The nearest directory strictly above `mod_dir` holding a `go.work`.
+fn find_go_work_dir_above(mod_dir: &Path) -> Option<PathBuf> {
+    let mut cur = mod_dir.to_path_buf();
+    for _ in 0..64 {
+        if !cur.pop() {
+            break;
+        }
+        if cur.join("go.work").is_file() {
+            return Some(cur);
+        }
+    }
+    None
 }
 
 fn find_go_mod_dir(dir: &Path) -> Option<PathBuf> {

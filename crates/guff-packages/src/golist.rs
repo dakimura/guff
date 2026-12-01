@@ -40,9 +40,43 @@ impl std::fmt::Display for GoListError {
 
 impl std::error::Error for GoListError {}
 
+impl GoListError {
+    /// The error go/packages returns for this failure when golangci-lint's
+    /// load would fail on it too: `gocommand`'s friendly error, `err:
+    /// <ExitError>: stderr: <stderr>`.
+    ///
+    /// golangci-lint always asks for export files, so `invokeGo` tolerates a
+    /// failing `go list` whatever its stderr (it keeps stdout). What fails the
+    /// load is `getSizesForArgs` — `go list -f … -- unsafe`, run alongside —
+    /// and that fails only when the module itself does not load (outside a
+    /// module it falls back to `go env`). So only `cmd/go`'s module-file
+    /// errors answer here, which both commands print the same way; anything
+    /// else stays a guff error of its own.
+    pub fn go_packages_error(&self) -> Option<String> {
+        let Self::CommandFailed { status, stderr } = self else {
+            return None;
+        };
+        const MODULE_FILE: [&str; 5] = [
+            "go: error loading go.mod:",
+            // A `use`d module's go.mod that does not parse, in workspace mode.
+            "go: cannot load module ",
+            "go: errors parsing go.mod:",
+            "go: error loading go.work:",
+            "go: errors parsing go.work:",
+        ];
+        MODULE_FILE
+            .iter()
+            .any(|p| stderr.starts_with(p))
+            .then(|| format!("err: {status}: stderr: {stderr}"))
+    }
+}
+
 impl From<GoListError> for crate::LoadError {
     fn from(value: GoListError) -> Self {
-        Self::Driver(value.to_string())
+        match value.go_packages_error() {
+            Some(msg) => Self::GoPackages(msg),
+            None => Self::Driver(value.to_string()),
+        }
     }
 }
 
@@ -1972,11 +2006,40 @@ fn invoke_go(cfg: &Config, args: &[String]) -> Result<String, GoListError> {
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     if !output.status.success() {
         return Err(GoListError::CommandFailed {
-            status: output.status.to_string(),
+            status: go_exit_error(&output.status),
             stderr,
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// `(*exec.ExitError).Error()`: `exit status 1`, or `signal: killed`.
+fn go_exit_error(status: &std::process::ExitStatus) -> String {
+    if let Some(code) = status.code() {
+        return format!("exit status {code}");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = status.signal() {
+            return format!("signal: {}", signal_name(sig));
+        }
+    }
+    status.to_string()
+}
+
+/// The names `syscall.Signal.String()` prints for the signals that end a
+/// `go list` in practice; others keep the number.
+#[cfg(unix)]
+fn signal_name(sig: i32) -> String {
+    match sig {
+        2 => "interrupt".into(),
+        6 => "abort trap".into(),
+        9 => "killed".into(),
+        11 => "segmentation fault".into(),
+        15 => "terminated".into(),
+        n => format!("signal {n}"),
+    }
 }
 
 /// Ensure `GOCACHE` is set for `go list` so export/cgo artifacts land in a

@@ -27,6 +27,7 @@ fn parse_mod_file_extracts_module_and_requires() {
             replaces: vec![],
             has_exclude: false,
             has_retract: false,
+            godebugs: vec![],
         }
     );
 }
@@ -68,4 +69,21 @@ fn is_local_import_paths() {
     assert!(is_local_import("./foo"));
     assert!(is_local_import("../foo"));
     assert!(!is_local_import("example.com/foo"));
+}
+
+#[test]
+fn parse_mod_contents_keeps_godebug_entries_raw() {
+    let m = parse_mod_contents(
+        "module example.com/m\n\ngo 1.24\n\ngodebug default=go1.21 // why\n\
+         godebug (\n\tpanicnil=1\n\tfoo=2\n\tgodebug x=1\n)\ngodebug (x=1)\ngodebug ()\n\
+         godebug\ttab=1\ngodebugs=1\n\
+         require example.com/a v1.0.0\n",
+    )
+    .unwrap();
+    assert_eq!(
+        m.godebugs,
+        vec!["default=go1.21", "panicnil=1", "foo=2", "godebug x=1", "(x=1)", "tab=1"],
+        "a one-line block keeps its paren so it fails validation"
+    );
+    assert_eq!(m.requires.len(), 1);
 }

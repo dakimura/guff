@@ -21,8 +21,8 @@ pub use context::{default_context, default_tool_tags, goroot_release, release_ta
 pub use import_path::is_local_import;
 pub use match_file::MatchError;
 pub use module::{
-    find_module_root, module_import_dir, parse_mod_contents, parse_mod_file, ModFile, Replace,
-    Require,
+    find_module_root, godebug_directive, module_import_dir, parse_mod_contents, parse_mod_file,
+    ModFile, Replace, Require,
 };
 pub use embed::{parse_go_embeds, FileEmbed};
 pub use package::{

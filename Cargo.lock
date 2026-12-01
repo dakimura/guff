@@ -629,6 +629,7 @@ dependencies = [
  "guff-error",
  "guff-fmt",
  "guff-gostaticanalysis",
+ "guff-gostd",
  "guff-govet",
  "guff-import",
  "guff-ineffassign",

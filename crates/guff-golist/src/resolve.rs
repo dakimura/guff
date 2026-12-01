@@ -401,6 +401,7 @@ pub fn resolve_import_single(
             mod_file: mod_file.clone(),
         }],
         replaces: Vec::new(),
+        godebugs: mod_file.godebugs.clone(),
     };
     resolve_import(import_path, &ws, cache, goroot, from_standard, None)
 }

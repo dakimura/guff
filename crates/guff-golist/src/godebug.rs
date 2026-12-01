@@ -30,6 +30,30 @@
 
 use std::path::Path;
 
+/// `x/mod`'s reading of one `godebug` entry: exactly one token, no quote or
+/// comma (`usage: godebug key=value`), split at the first `=`.
+///
+/// The lexer ends a token at anything `isIdent` refuses — space, `( ) [ ] { }
+/// ,`, a non-printable rune — so such a character makes a second token (a
+/// usage error) or an `unexpected input character`, and `/*` is an error of
+/// its own. Every one of those is `None` here: the caller only needs to know
+/// that `cmd/go` refuses the line, never why.
+pub fn mod_entry_syntax(entry: &str) -> Option<(&str, &str)> {
+    let arg = entry.trim_matches([' ', '\t', '\r']);
+    let ident = |c: char| {
+        !matches!(c, ' ' | '(' | ')' | '[' | ']' | '{' | '}' | ',')
+            && !c.is_whitespace()
+            && !c.is_control()
+    };
+    if arg.is_empty() || !arg.chars().all(ident) || arg.contains("/*") {
+        return None;
+    }
+    if arg.contains(['"', '`', '\'']) {
+        return None;
+    }
+    arg.split_once('=')
+}
+
 /// `godebugs.Info` reduced to what `CheckGodebug` reads, plus `Removed`.
 #[derive(Debug, Default)]
 pub struct GodebugTable {
@@ -160,6 +184,13 @@ impl GodebugTable {
             };
         }
         Err(format!("unknown {verb} {}", go_quote(k)))
+    }
+
+    /// Whether `cmd/go` accepts one `godebug` entry of `go.mod` / `go.work`
+    /// (`entry` as [`guff_build::ModFile::godebugs`] keeps it): `x/mod`'s
+    /// parse ([`mod_entry_syntax`]) and then `CheckGodebug`.
+    pub fn accepts_mod_entry(&self, entry: &str) -> bool {
+        mod_entry_syntax(entry).is_some_and(|(k, v)| self.check("godebug", k, v).is_ok())
     }
 
     /// `load.ParseGoDebug`. `Ok(None)` is `ErrNotGoDebug`.
@@ -361,6 +392,34 @@ var Removed = []RemovedInfo{
             file: file.into(),
             line,
             column: 1,
+        }
+    }
+
+    #[test]
+    fn mod_entries_follow_x_mod_parse_then_check_godebug() {
+        let t = GodebugTable::parse(TABLE_127, "1.27.1").unwrap();
+        for ok in ["panicnil=1", " panicnil=1\t", "default=go1.21", "default=go1.27.1", "asynctimerchan=0", "panicnil=whatever"] {
+            assert!(t.accepts_mod_entry(ok), "{ok}");
+        }
+        for bad in [
+            "foo=1",
+            "asynctimerchan=1",
+            "gotypesalias=0",
+            "default=go1.999",
+            "default=1.21",
+            "panicnil",
+            "panicnil=1 x=2",
+            "panicnil=\"1\"",
+            "panicnil=1,2",
+            "(panicnil=1",
+            "panicnil=[1]",
+            "panicnil=1)",
+            "panicnil=1/*x",
+            "panicnil=1\u{b}",
+            "godebug panicnil=1",
+            "",
+        ] {
+            assert!(!t.accepts_mod_entry(bad), "{bad}");
         }
     }
 

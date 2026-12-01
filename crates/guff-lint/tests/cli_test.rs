@@ -1257,3 +1257,107 @@ type '' is not defined\"\n";
     assert!(stdout.contains("missing cases for A (gochecksumtype)"), "{stdout}");
     assert!(stdout.contains("(govet)"), "{stdout}");
 }
+
+/// A `godebug` line `cmd/go` refuses fails `go list` before any package is
+/// loaded (`modload.CheckGodebug` / `x/mod`'s parse), go/packages returns
+/// that as an error, and golangci-lint 2.15.0 ends the run: nothing on
+/// stdout, one `level=error` line, exit 3. Each `want` below is the stderr
+/// golangci-lint printed for the same tree with go1.27.1 (only `default=`
+/// names the toolchain, so that one is checked up to the version).
+///
+/// The native lister cannot see the line it does not validate, so before
+/// this the run linted as if go.mod were fine. The accepted shapes must
+/// still lint: `default=go1.21` and `panicnil=1` are both valid.
+#[test]
+fn cli_run_fails_on_an_invalid_godebug_line() {
+    const PREFIX: &str = "level=error msg=\"Running error: context loading failed: failed to load \
+packages: failed to load packages: failed to load with go/packages: err: exit status 1: stderr: ";
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cache_dir = tmp.path().join("guff-cache");
+    let main_go = "package main\n\nfunc main() {}\n";
+    // (name, go.mod godebug part, go.work, run dir, want stderr after PREFIX)
+    let cases: &[(&str, &str, Option<&str>, &str, &str)] = &[
+        ("unknown", "godebug foo=1\n", None, ".",
+         "go: error loading go.mod:\\ngo.mod:5: unknown godebug \\\"foo\\\"\\n\"\n"),
+        ("block", "godebug (\n\tpanicnil=1\n\tfoo=2\n)\n", None, ".",
+         "go: error loading go.mod:\\ngo.mod:7: unknown godebug \\\"foo\\\"\\n\"\n"),
+        ("two", "godebug foo=1\ngodebug bar=2\n", None, ".",
+         "go: error loading go.mod:\\ngo.mod:5: unknown godebug \\\"foo\\\"\\n\
+go: error loading go.mod:\\ngo.mod:6: unknown godebug \\\"bar\\\"\\n\"\n"),
+        ("usage", "godebug panicnil\n", None, ".",
+         "go: errors parsing go.mod:\\ngo.mod:5: usage: godebug key=value\\n\"\n"),
+        ("subdir", "godebug foo=1\n", None, "sub",
+         "go: error loading go.mod:\\n../go.mod:5: unknown godebug \\\"foo\\\"\\n\"\n"),
+        ("gowork", "", Some("go 1.27\n\nuse .\n\ngodebug foo=1\n"), ".",
+         "go: error loading go.work:\\ngo.work:5: unknown godebug \\\"foo\\\"\\n\"\n"),
+        ("tab", "godebug\tfoo=1\n", None, ".",
+         "go: error loading go.mod:\\ngo.mod:5: unknown godebug \\\"foo\\\"\\n\"\n"),
+        ("block-verb", "godebug (\n\tgodebug panicnil=1\n)\n", None, ".",
+         "go: errors parsing go.mod:\\ngo.mod:6:2: usage: godebug key=value\\n\"\n"),
+        // In workspace mode go.mod's entries are not checked, but parsed.
+        ("gowork-gomod", "godebug panicnil\n", Some("go 1.27\n\nuse .\n"), ".",
+         "go: cannot load module . listed in go.work file: errors parsing go.mod:\\n\
+go.mod:5: usage: godebug key=value\\n\"\n"),
+        ("too-new", "godebug default=go1.999\n", None, ".",
+         "go: error loading go.mod:\\ngo.mod:5: default=go1.999 too new (toolchain is go"),
+    ];
+    for (name, godebug, gowork, run_dir, want) in cases {
+        let module = tmp.path().join(name);
+        std::fs::create_dir_all(module.join("sub")).unwrap();
+        std::fs::write(
+            module.join("go.mod"),
+            format!("module example.com/m\n\ngo 1.24\n\n{godebug}"),
+        )
+        .unwrap();
+        if let Some(w) = gowork {
+            std::fs::write(module.join("go.work"), w).unwrap();
+        }
+        std::fs::write(module.join("main.go"), main_go).unwrap();
+        std::fs::write(module.join("sub/sub.go"), "package sub\n").unwrap();
+        let out = Command::new(bin())
+            .args(["run", "--no-config", "./..."])
+            .current_dir(module.join(run_dir))
+            .env("GUFF_CACHE", &cache_dir)
+            .env_remove("GOWORK")
+            .env_remove("GOFLAGS")
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(guff_lint::EXIT_RUN_FAILURE),
+            "{name}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+        assert!(stdout.is_empty(), "{name}: a failed run prints no issue:\n{stdout}");
+        assert!(
+            stderr.starts_with(&format!("{PREFIX}{want}")),
+            "{name}: stderr:\n{stderr}"
+        );
+    }
+
+    // Valid entries keep the native listing and lint normally.
+    let module = tmp.path().join("ok");
+    std::fs::create_dir_all(&module).unwrap();
+    std::fs::write(
+        module.join("go.mod"),
+        "module example.com/m\n\ngo 1.24\n\ngodebug default=go1.21\n\ngodebug (\n\tpanicnil=1\n)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        module.join("main.go"),
+        "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Printf(\"%d\\n\", \"x\") }\n",
+    )
+    .unwrap();
+    let out = Command::new(bin())
+        .args(["run", "--no-config", "./..."])
+        .current_dir(&module)
+        .env("GUFF_CACHE", &cache_dir)
+        .env_remove("GOWORK")
+        .output()
+        .expect("spawn guff run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "stdout:\n{stdout}\nstderr:\n{stderr}");
+    assert!(stdout.contains("(govet)"), "{stdout}");
+}

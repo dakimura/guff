@@ -162,6 +162,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     }
     let goroot = PathBuf::from(&ctxt.goroot);
     let goroot_ver = modmeta::goroot_version(&goroot);
+    check_mod_godebugs(&goroot, &goroot_ver, &workspace)?;
     let linker_deps = linker_deps(&ctxt.goos, &ctxt.goarch, ctxt.cgo_enabled);
     let godebug = GodebugCheck {
         goroot: &goroot,
@@ -1113,6 +1114,41 @@ fn pattern_supported(pattern: &str) -> bool {
         return false;
     }
     true
+}
+
+/// `modload`'s `godebug` checks, which run before any package is loaded:
+/// one bad entry makes `go list` exit 1 with `go: error loading go.mod:` (or
+/// `go.work:`), and golangci-lint's whole run fails with exit 3.
+///
+/// Nothing is phrased here. A rejected entry — or one this cannot judge,
+/// because the toolchain's table did not read — bails, and `go list`
+/// produces the error itself.
+///
+/// In workspace mode `CheckGodebug` runs on `go.work`'s entries only, but
+/// every `use`d module's `go.mod` is still parsed, so its entries must at
+/// least be well-formed. `GOWORK` (unread by this lister) can switch the
+/// mode or the file; when it is set, any entry at all bails.
+fn check_mod_godebugs(goroot: &Path, goroot_ver: &str, workspace: &Workspace) -> Result<(), Bail> {
+    let module_entries = || workspace.modules.iter().flat_map(|m| m.mod_file.godebugs.iter());
+    if workspace.godebugs.is_empty() && module_entries().next().is_none() {
+        return Ok(());
+    }
+    let bail = |entry: &str| Err(Bail::new(BailReason::InvalidGodebug, format!("godebug {entry}")));
+    if std::env::var_os("GOWORK").is_some_and(|v| !v.is_empty()) {
+        return bail("(GOWORK is set)");
+    }
+    if let Some(entry) = module_entries().find(|e| crate::godebug::mod_entry_syntax(e).is_none()) {
+        return bail(entry);
+    }
+    let table = crate::godebug::GodebugTable::load(goroot, goroot_ver);
+    match workspace
+        .godebugs
+        .iter()
+        .find(|e| table.as_ref().is_none_or(|t| !t.accepts_mod_entry(e)))
+    {
+        None => Ok(()),
+        Some(entry) => bail(entry),
+    }
 }
 
 fn check_mod_file(mod_file: &ModFile) -> Result<(), Bail> {

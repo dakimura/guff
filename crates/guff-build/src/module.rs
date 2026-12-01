@@ -19,6 +19,11 @@ pub struct ModFile {
     pub has_exclude: bool,
     /// True when the file contains a `retract` directive (native lister bails).
     pub has_retract: bool,
+    /// `godebug` entries, one per line, as the text after the verb (or the
+    /// whole line inside a `godebug ( … )` block). Kept raw: the native
+    /// lister only decides whether `cmd/go` would accept them, and leaves
+    /// every rejection — and its wording — to `go list`.
+    pub godebugs: Vec<String>,
 }
 
 /// A `require` directive entry.
@@ -68,6 +73,7 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
     let mut replaces = Vec::new();
     let mut has_exclude = false;
     let mut has_retract = false;
+    let mut godebugs = Vec::new();
     let mut block: Option<BlockKind> = None;
 
     for raw in data.lines() {
@@ -102,6 +108,24 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
             has_retract = true;
             if line.contains('(') && !line.contains(')') {
                 block = Some(BlockKind::Ignore);
+            }
+            continue;
+        }
+        // Inside a `godebug (` block every line is an entry, even one that
+        // reads like a directive: `x/mod` takes it as a multi-argument entry
+        // and refuses it, so it must reach validation.
+        if matches!(block, Some(BlockKind::Godebug)) {
+            godebugs.push(line.to_string());
+            continue;
+        }
+        if let Some(rest) = godebug_directive(line) {
+            // `godebug ( … )` on one line is not a block `x/mod` reads the
+            // way this parser would: keep the paren so the entry fails
+            // validation and the lister defers to `go list`.
+            match rest.strip_prefix('(').map(str::trim) {
+                Some("") => block = Some(BlockKind::Godebug),
+                Some(")") => {}
+                _ => godebugs.push(rest.to_string()),
             }
             continue;
         }
@@ -148,6 +172,7 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
                     replaces.push(r);
                 }
             }
+            Some(BlockKind::Godebug) => unreachable!("handled before the directives"),
             Some(BlockKind::Ignore) => {}
             None => {}
         }
@@ -164,6 +189,7 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
         replaces,
         has_exclude,
         has_retract,
+        godebugs,
     })
 }
 
@@ -171,7 +197,20 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
 enum BlockKind {
     Require,
     Replace,
+    Godebug,
     Ignore,
+}
+
+/// The text after a `godebug` verb, which `x/mod`'s lexer separates from it
+/// by a space, a tab or a `(`. `None` when the line is another directive.
+pub fn godebug_directive(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("godebug")?;
+    match rest.chars().next() {
+        None => Some(""),
+        Some(' ' | '\t' | '\r') => Some(rest.trim_start_matches([' ', '\t', '\r'])),
+        Some('(') => Some(rest),
+        Some(_) => None,
+    }
 }
 
 fn starts_directive(line: &str, name: &str) -> bool {

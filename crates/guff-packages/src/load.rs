@@ -15,6 +15,10 @@ use crate::typecheck::{typecheck_packages, TypecheckEnv};
 #[derive(Debug)]
 pub enum LoadError {
     Driver(String),
+    /// A `go list` failure go/packages would also have returned as an error
+    /// (see `GoListError::go_packages_error`); the text is go/packages'.
+    /// golangci-lint ends the run on it, so the CLI does too.
+    GoPackages(String),
     MissingRoot(String),
 }
 
@@ -22,6 +26,7 @@ impl std::fmt::Display for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Driver(msg) => write!(f, "{msg}"),
+            Self::GoPackages(msg) => write!(f, "failed to load with go/packages: {msg}"),
             Self::MissingRoot(id) => write!(f, "root package {id} is missing"),
         }
     }
