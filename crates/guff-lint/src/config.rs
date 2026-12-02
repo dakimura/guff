@@ -407,6 +407,10 @@ pub struct OutputConfig {
     pub print_linter_name: Option<bool>,
     #[serde(default, rename = "sort-results")]
     pub sort_results: Option<bool>,
+    /// golangci v2 `output.sort-order` (`linter`, `file`, `severity`); empty
+    /// means `[linter, file]` — see `sort_results.rs`.
+    #[serde(default, rename = "sort-order")]
+    pub sort_order: Vec<String>,
     #[serde(default, rename = "path-prefix")]
     pub path_prefix: Option<String>,
     /// golangci `output.path-mode`: empty/`rel` (default) or `abs`.
@@ -425,6 +429,7 @@ impl OutputConfig {
             && self.print_issued_lines.is_none()
             && self.print_linter_name.is_none()
             && self.sort_results.is_none()
+            && self.sort_order.is_empty()
             && self.path_prefix.is_none()
             && self.path_mode.is_none()
             && self.show_stats.is_none()
@@ -1446,6 +1451,9 @@ impl ConfigFile {
         match self {
             Self::V2(v2) => {
                 validate_relative_path_mode(&v2.run)?;
+                // `Output.Validate` checks the sort order before the path mode.
+                crate::sort_results::validate_sort_order(&v2.output.sort_order)
+                    .map_err(ConfigError::Validation)?;
                 validate_path_mode(&v2.output)?;
                 // `config.Linters.validateNoFormatters`: v2 moved these six to
                 // their own section, and naming one under `linters` is a config

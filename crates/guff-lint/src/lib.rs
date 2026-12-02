@@ -17,6 +17,7 @@ pub mod nolintlint;
 mod pathutil;
 mod registry;
 mod settings;
+mod sort_results;
 mod typecheck;
 mod watch;
 
@@ -1035,6 +1036,9 @@ impl LintResult {
         for issue in &mut issues {
             issue.filename = format_issue_path(&issue.filename, self.path_mode, prefix, base);
         }
+        // `SortResults`, the processor after `PathPrettifier`: `file` orders by
+        // the path as printed.
+        crate::sort_results::sort_results(&mut issues, self.filter.sort_order());
         (issues, fixed)
     }
 

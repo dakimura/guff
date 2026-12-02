@@ -878,8 +878,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     }
 
     // Upstream reports the definition errors first and the switches after,
-    // and golangci's `sort_results` then orders them by position; guff's
-    // output keeps report order, so report in position order.
+    // and golangci's `sort_results` then orders them by position. This sort
+    // predates guff's port of `sort_results` (`guff-lint/src/sort_results.rs`)
+    // and is kept as it was.
     pending.sort_by_key(|&(pos, _)| pos);
     for (pos, msg) in pending {
         pass.reportf(pos, &msg);
