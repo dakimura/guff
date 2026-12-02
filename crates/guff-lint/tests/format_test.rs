@@ -394,7 +394,7 @@ fn cli_out_format_github_actions_writes_annotations() {
 }
 
 #[test]
-fn cli_out_format_unknown_exits_2() {
+fn cli_out_format_unknown_exits_3() {
     let dir = fixture_dir();
     let out = Command::new(bin())
         .args([
@@ -409,7 +409,7 @@ fn cli_out_format_unknown_exits_2() {
         .current_dir(&dir)
         .output()
         .expect("spawn");
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(3));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
         err.contains("unknown output format") || err.contains("not-a-format"),

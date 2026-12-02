@@ -149,7 +149,7 @@ fn cli_rejects_invalid_timeout() {
         .current_dir(&dir)
         .output()
         .expect("spawn");
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(3));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("timeout") || stderr.contains("invalid"),
@@ -242,11 +242,12 @@ fn run_with_cache_env(env: &[(&str, &str)], extra: &[&str]) -> std::process::Out
 }
 
 /// `internal/go/cache.initDefaultCache`: `run` without a usable cache
-/// directory stops rather than linting uncached.
+/// directory stops rather than linting uncached — through `log.Fatalf`, so
+/// with exit 1, not `exitcodes.Failure`.
 #[test]
 fn cli_run_requires_a_cache_dir() {
     let out = run_with_cache_env(&[("GOLANGCI_LINT_CACHE", "rel/dir")], &[]);
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains(
@@ -256,7 +257,7 @@ fn cli_run_requires_a_cache_dir() {
     );
 
     let out = run_with_cache_env(&[("GOLANGCI_LINT_CACHE", "off")], &[]);
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("build cache is disabled by GOLANGCI_LINT_CACHE=off, but required as of Go 1.12"),
@@ -302,7 +303,7 @@ fn cli_cache_status_off_and_relative() {
         .env("GOLANGCI_LINT_CACHE", "rel/dir")
         .output()
         .expect("spawn");
-    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&out.stderr).contains("GOLANGCI_LINT_CACHE is not an absolute path"));
 }
 
@@ -2292,5 +2293,70 @@ failed to load packages: package {path}: no go files to analyze\"\n"
         assert_eq!(out.status.code(), Some(5), "{args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         assert_eq!(&stderr, stderr_want, "{args:?}");
         assert!(stdout.is_empty(), "{args:?}: nothing is printed\nstdout:\n{stdout}");
+    }
+}
+
+/// `cmd/golangci-lint/main.go`: every error out of `Execute` — a config that
+/// does not load, a flag value that does not parse, an unknown flag or
+/// command — exits with `exitcodes.Failure` (3), whatever the subcommand.
+/// A bare invocation prints the help and exits 0. Measured on 2.15.0.
+#[test]
+fn cli_command_errors_exit_with_failure() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("go.mod"), "module ex\n\ngo 1.24\n").unwrap();
+    std::fs::write(dir.join("a.go"), "package ex\n\nfunc F() {}\n").unwrap();
+    std::fs::write(
+        dir.join("bad.yml"),
+        "version: \"2\"\nlinters:\n  default: none\n  enable: [govet]\n  - bad\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("ok.yml"),
+        "version: \"2\"\nlinters:\n  default: none\n  enable: [govet]\n",
+    )
+    .unwrap();
+    let cache = dir.join("cache");
+
+    let cases: &[&[&str]] = &[
+        // can't load config
+        &["run", "-c", "bad.yml", "./..."],
+        &["run", "-c", "nofile.yml", "./..."],
+        &["fmt", "-c", "nofile.yml"],
+        &["linters", "-c", "nofile.yml"],
+        &["migrate", "-c", "nofile.yml"],
+        // flag values
+        &["run", "-c", "ok.yml", "--timeout", "zz", "./..."],
+        &["run", "--timeout"],
+        // cobra usage errors
+        &["run", "-c", "ok.yml", "--nosuchflag", "./..."],
+        &["fmt", "--nosuchflag"],
+        &["linters", "--nosuchflag"],
+        &["cache", "--nosuchflag"],
+        &["nosuchcmd"],
+    ];
+    for args in cases {
+        let out = Command::new(bin())
+            .args(*args)
+            .current_dir(dir)
+            .env("GUFF_CACHE", &cache)
+            .output()
+            .expect("spawn");
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "args={args:?} stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.stdout.is_empty(), "args={args:?}");
+    }
+
+    let out = Command::new(bin()).current_dir(dir).output().expect("spawn");
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Usage:"));
+    for help in [&["--help"][..], &["run", "--help"][..]] {
+        let out = Command::new(bin()).args(help).output().expect("spawn");
+        assert_eq!(out.status.code(), Some(0), "args={help:?}");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("Usage:"));
     }
 }
