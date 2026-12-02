@@ -92,8 +92,7 @@ struct FmtArgs {
 
 #[derive(Parser)]
 struct RunArgs {
-    /// Package patterns (default: `.`).
-    #[arg(default_value = ".")]
+    /// Package patterns (default: `./...`; see [`build_args`]).
     patterns: Vec<String>,
 
     /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
@@ -452,10 +451,11 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         crate::config::warn_gofumpt_deprecations(g);
     }
 
+    let patterns = build_args(&args.patterns);
     let formatters = build_formatter_run_config(
         &loaded.formatters,
         loaded.go_version.as_deref(),
-        &args.patterns,
+        &patterns,
         fix,
         !args.no_cache,
         loaded.tests,
@@ -496,7 +496,7 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
     bag.insert("buildir_src_methods", need_ctx);
     bag.insert("buildir_despite_errors", need_ctx);
     let opts = LintOptions {
-        patterns: args.patterns,
+        patterns,
         analyzers,
         sequential,
         issues_exit_code: args.issues_exit_code,
@@ -596,6 +596,29 @@ fn build_formatter_run_config(
         include_tests,
         build_tags,
     })
+}
+
+/// golangci-lint's `buildArgs` (`pkg/lint/package.go`): no argument is
+/// `./...`, and an argument that starts with neither `.` nor a path root is
+/// made local — `q` is `./q`, `example.com/m/q` is `./example.com/m/q` (a
+/// directory that is usually not there, so `go list` reports it). go/packages
+/// never sees a bare import path, which is why `golangci-lint run q` lints the
+/// directory `q` rather than asking for a standard-library package `q`.
+///
+/// The config search (`args[0]`) and `linters` read the arguments as given.
+fn build_args(args: &[String]) -> Vec<String> {
+    if args.is_empty() {
+        return vec!["./...".to_string()];
+    }
+    args.iter()
+        .map(|arg| {
+            if arg.starts_with('.') || Path::new(arg).is_absolute() {
+                arg.clone()
+            } else {
+                format!(".{}{arg}", std::path::MAIN_SEPARATOR)
+            }
+        })
+        .collect()
 }
 
 /// Map `go list` patterns to filesystem roots for formatter checks.

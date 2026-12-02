@@ -211,6 +211,55 @@ pub fn issues_from_package_errors(packages: &[Arc<Package>], base: &Path) -> Vec
     out
 }
 
+/// The other branch of `BuildIssuesFromIllTypedError`: a `go list` error whose
+/// position does not parse is not an issue but a log line,
+/// `lintCtx.Log.Errorf("typechecking error: %s", err.Msg)`, once per distinct
+/// message (`uniqReportedIssues[err.Msg]`).
+///
+/// [`anchor_to_first_file`] gives every error of a package with Go files a
+/// position, so what lands here is a root `go list` could not find any file
+/// for: a path argument that does not exist. `go list -e` prints one entry
+/// per such argument with an empty `Pos` — `stat <abs>: directory not found`
+/// for `./nodir`, `./x.go` and an in-module import path, `pattern ./nodir/...:
+/// lstat ./nodir/: no such file or directory` for a `...` pattern — and
+/// golangci-lint 2.15.0 logs it as
+/// `level=error msg="[linters_context] typechecking error: …"`. Since logging
+/// at error level sets `reportData.Error`, a run that prints no issue exits
+/// with `exitcodes.ErrorWasLogged` (7) rather than 0.
+///
+/// An argument with no Go files at all (`./emptydir`) never gets here
+/// upstream: `parseLoadedPackagesErrors` fails the load on `no Go files`
+/// first (exit 5), which guff does not model yet, so those are skipped.
+///
+/// What upstream does to the *other* roots of the run is a race: the broken
+/// root's actions fail and call the run-wide `cancel()`, and whatever has not
+/// started yet is dropped. On a cold cache `./p ./nodir` printed `0 issues.`
+/// for a `p` that imports `fmt`; with `p`'s issues already cached, or a `q`
+/// with no imports, the finding came through (one run of three). guff keeps
+/// the other roots' findings — the answer upstream gives whenever the race
+/// lets it — so the run still fails, with 1 instead of 7.
+pub fn logged_package_errors(packages: &[Arc<Package>], base: &Path) -> Vec<String> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut out = Vec::new();
+    for pkg in packages {
+        if !pkg.go_files.is_empty() {
+            continue;
+        }
+        for err in &pkg.errors {
+            if err.kind != ErrorKind::List
+                || parse_position(&err.pos, base).is_some()
+                || err.msg.contains("no Go files")
+            {
+                continue;
+            }
+            if seen.insert(err.msg.as_str()) {
+                out.push(err.msg.clone());
+            }
+        }
+    }
+    out
+}
+
 /// `could not import P (…)` on the roots whose dependencies failed to list —
 /// see the module doc. `roots` are the run's roots, `all` the whole listed
 /// graph (each package's `imports` are resolved through it by id).
@@ -436,6 +485,40 @@ mod tests {
             parse_position("ui/web.go:1:2:3", base),
             Some(("/m/ui/web.go".into(), 1, 0))
         );
+    }
+
+    #[test]
+    fn an_error_with_no_position_and_no_file_is_logged_once() {
+        let pkg = |id: &str, go_files: Vec<&str>, pos: &str, msg: &str| {
+            Arc::new(Package {
+                id: id.into(),
+                go_files: go_files.into_iter().map(Into::into).collect(),
+                errors: vec![guff_packages::Error {
+                    pos: pos.into(),
+                    msg: msg.into(),
+                    kind: ErrorKind::List,
+                }],
+                ..Package::default()
+            })
+        };
+        let base = Path::new("/m");
+        let missing = "stat /m/nodir: directory not found";
+        let logged = logged_package_errors(
+            &[
+                pkg("./nodir", vec![], "", missing),
+                // The same argument twice: one line (`uniqReportedIssues`).
+                pkg("./nodir", vec![], "", missing),
+                // Anchored to its first file: an issue, not a log line.
+                pkg("ex/a", vec!["/m/a/a.go"], "", "import cycle not allowed"),
+                // Has a position: an issue.
+                pkg("ex/b", vec![], "b/x.go:3:4", "pattern x: no matching files found"),
+                // Upstream fails the load on it before analysis (exit 5).
+                pkg("./empty", vec![], "", "no Go files in /m/empty"),
+            ],
+            base,
+        );
+        assert_eq!(logged, vec![missing.to_string()]);
+        assert!(issues_from_package_errors(&[pkg("./nodir", vec![], "", missing)], base).is_empty());
     }
 
     #[test]

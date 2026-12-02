@@ -1974,3 +1974,136 @@ failed to load packages: failed to load with go/packages: -: named files must be
         );
     }
 }
+
+/// Path arguments the way golangci-lint's `buildArgs` hands them to
+/// go/packages, and what happens to the ones `go list` cannot find.
+///
+/// - No argument is `./...`, not `.`: a module with no package at its root
+///   is linted whole.
+/// - An argument starting with neither `.` nor `/` gets `./` in front, so `q`
+///   is the directory `q`, and an in-module import path is a directory that
+///   is usually not there.
+/// - An argument that names nothing (`./nodir`, `./nodir/...`, a missing
+///   `.go` file) is a `go list -e` entry with an error and no position. It is
+///   not an issue: `BuildIssuesFromIllTypedError` logs it once as
+///   `[linters_context] typechecking error: …`, and a run that prints no issue
+///   then exits 7 (`ErrorWasLogged`), issues found still 1.
+///
+/// - `go list` failing outright (`./a.go ./x/missing.go`, files in two
+///   directories) is not a load failure either: `invokeGo` makes its stderr
+///   the error of one `command-line-arguments` entry, logged the same way.
+///
+/// Every stderr line and exit code below is golangci-lint 2.15.0's
+/// (go1.27.1) for the same tree. With another root, upstream's cold-cache
+/// run can lose that root's findings to the run-wide cancel (a race); guff
+/// keeps them, as upstream does whenever the race or its cache lets it.
+#[test]
+fn cli_run_builds_args_and_logs_missing_paths() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let module = tmp.path().join("m");
+    for dir in ["p", "q"] {
+        std::fs::create_dir_all(module.join(dir)).unwrap();
+        std::fs::write(
+            module.join(dir).join(format!("{dir}.go")),
+            format!("package {dir}\n\nfunc F() error {{ return nil }}\n\nfunc G() {{ F() }}\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    std::fs::write(
+        module.join(".golangci.yml"),
+        "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n",
+    )
+    .unwrap();
+    let cache_dir = tmp.path().join("guff-cache");
+    let m = module.to_string_lossy().into_owned();
+    let stat = |rel: &str| {
+        format!("level=error msg=\"[linters_context] typechecking error: stat {m}/{rel}: directory not found\"\n")
+    };
+    let lstat = |dir: &str| {
+        format!(
+            "level=error msg=\"[linters_context] typechecking error: pattern ./{dir}/...: lstat ./{dir}/: \
+no such file or directory\"\n"
+        )
+    };
+    let typecheck =
+        |msg: &str| format!("level=error msg=\"[linters_context] typechecking error: {msg}\"\n");
+    let finding = |dir: &str| format!("{dir}/{dir}.go:5:13: Error return value is not checked (errcheck)");
+    // (args, exit code, stderr, packages whose finding is printed)
+    let cases: Vec<(Vec<&str>, i32, String, Vec<&str>)> = vec![
+        (vec![], 1, String::new(), vec!["p", "q"]),
+        (vec!["q"], 1, String::new(), vec!["q"]),
+        (vec!["q/..."], 1, String::new(), vec!["q"]),
+        (vec!["./nodir"], 7, stat("nodir"), vec![]),
+        (vec!["./nodir/..."], 7, lstat("nodir"), vec![]),
+        (vec!["./nonexist.go"], 7, stat("nonexist.go"), vec![]),
+        (vec!["./sub/b.go"], 7, stat("sub/b.go"), vec![]),
+        (vec!["./q/nonexist.go"], 7, stat("q/nonexist.go"), vec![]),
+        (vec!["example.com/m/q"], 7, stat("example.com/m/q"), vec![]),
+        (vec!["./nodir", "./nodir"], 7, stat("nodir"), vec![]),
+        (vec!["q", "./nodir"], 1, stat("nodir"), vec!["q"]),
+        // `go list` itself fails on these; go/packages' `invokeGo` turns its
+        // stderr into one `command-line-arguments` entry.
+        (vec!["./p/p.go", "./x/missing.go"], 7, typecheck("stat ./x/missing.go: no such file or directory"), vec![]),
+        (vec!["./x/missing.go", "./p/p.go"], 7, typecheck("stat ./x/missing.go: no such file or directory"), vec![]),
+        (vec!["./p/p.go", "./p/missing.go"], 7, typecheck("stat ./p/missing.go: no such file or directory"), vec![]),
+        (
+            vec!["./p/p.go", "./q/q.go"],
+            7,
+            typecheck("named files must all be in one directory; have p and q"),
+            vec![],
+        ),
+    ];
+    for (args, code, stderr_want, want) in &cases {
+        let out = Command::new(bin())
+            .arg("run")
+            .args(args)
+            .current_dir(&module)
+            .env("PWD", &module)
+            .env("GUFF_CACHE", &cache_dir)
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(*code), "{args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+        assert_eq!(&stderr, stderr_want, "{args:?}");
+        for dir in ["p", "q"] {
+            assert_eq!(
+                stdout.contains(&finding(dir)),
+                want.contains(&dir),
+                "{args:?}: {dir}\nstdout:\n{stdout}"
+            );
+        }
+    }
+
+    // `--issues-exit-code 0` with an issue found: the code is still 0 when
+    // `setupExitCode` sees the logged error, so it is 7 (upstream measured).
+    let out = Command::new(bin())
+        .args(["run", "--issues-exit-code", "0", "q", "./nodir"])
+        .current_dir(&module)
+        .env("PWD", &module)
+        .env("GUFF_CACHE", &cache_dir)
+        .output()
+        .expect("spawn guff run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(guff_lint::EXIT_ERROR_WAS_LOGGED), "{stdout}");
+    assert!(stdout.contains(&finding("q")), "{stdout}");
+
+    // Two missing `...` patterns: one line each.
+    let out = Command::new(bin())
+        .args(["run", "./nodir/...", "./nodir2/..."])
+        .current_dir(&module)
+        .env("PWD", &module)
+        .env("GUFF_CACHE", &cache_dir)
+        .output()
+        .expect("spawn guff run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(guff_lint::EXIT_ERROR_WAS_LOGGED), "{stderr}");
+    let mut lines: Vec<&str> = stderr.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        vec![lstat("nodir").trim_end(), lstat("nodir2").trim_end()],
+        "{stderr}"
+    );
+}
