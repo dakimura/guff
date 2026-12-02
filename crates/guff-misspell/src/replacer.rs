@@ -83,6 +83,10 @@ pub struct Replacer {
     entries: Arc<FxHashMap<Box<str>, Entry>>,
     /// Longest key, so the prefix scan stops instead of walking the word.
     max_key_len: usize,
+    /// Shortest key. `correction_for` needs the whole word to be a key, so a
+    /// word outside `min_key_len..=max_key_len` is skipped before casing and
+    /// hashing — most identifiers in a Go file (`i`, `err`, `ctx`) are.
+    min_key_len: usize,
 }
 
 impl Replacer {
@@ -140,6 +144,7 @@ impl Replacer {
     {
         let mut entries: FxHashMap<Box<str>, Entry> = FxHashMap::default();
         let mut max_key_len = 0usize;
+        let mut min_key_len = usize::MAX;
         for (index, (key, value)) in pairs.enumerate() {
             if ignore.iter().any(|w| w.as_str() == key.as_ref()) {
                 continue;
@@ -150,6 +155,7 @@ impl Replacer {
                 }
                 None => {
                     max_key_len = max_key_len.max(key.len());
+                    min_key_len = min_key_len.min(key.len());
                     entries.insert(
                         key.clone(),
                         Entry {
@@ -164,6 +170,7 @@ impl Replacer {
         Self {
             entries: Arc::new(entries),
             max_key_len,
+            min_key_len,
         }
     }
 
@@ -276,6 +283,9 @@ impl Replacer {
             }
             // Word spans are ASCII `[a-zA-Z0-9']+`; same range is valid UTF-8 in `line`.
             let word = &line[start..i];
+            if word.len() < self.min_key_len || word.len() > self.max_key_len {
+                continue;
+            }
             let style = case_style(word);
             if style == CaseStyle::Unknown {
                 continue;
