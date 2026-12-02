@@ -127,6 +127,11 @@ struct RunArgs {
     #[arg(long = "build-tags")]
     build_tags: Vec<String>,
 
+    /// Modules download mode (`run.modules-download-mode`). If not empty,
+    /// passed as `-mod=<mode>` to go tools.
+    #[arg(long = "modules-download-mode")]
+    modules_download_mode: Option<String>,
+
     /// Timeout for the whole run (Go duration: `1m`, `5m`, `30s`). `0` disables.
     /// Default: config `run.timeout`, else `1m`.
     #[arg(long)]
@@ -332,6 +337,7 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         args.preset.as_deref(),
         &args.enable,
         &args.disable,
+        args.modules_download_mode.as_deref(),
     )?;
     let selection = loaded.selection;
     let linter_names = selection.resolve_names();
@@ -514,6 +520,7 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         sequential,
         issues_exit_code: args.issues_exit_code,
         build_tags,
+        modules_download_mode: loaded.modules_download_mode,
         tests: loaded.tests,
         filter,
         settings: std::sync::Arc::new(bag),
@@ -676,6 +683,8 @@ struct LoadedRun {
     selection: LinterSelection,
     filter: IssueFilter,
     build_tags: Vec<String>,
+    /// `run.modules-download-mode`, already overridden by the flag.
+    modules_download_mode: Option<String>,
     tests: bool,
     linter_settings: LinterSettings,
     /// Canonical fingerprint of the raw linter-settings YAML (cache salt).
@@ -823,6 +832,7 @@ fn load_run_config(
     preset: Option<&str>,
     enable: &[String],
     disable: &[String],
+    modules_download_mode_flag: Option<&str>,
 ) -> Result<LoadedRun, ConfigError> {
     reject_config_with_no_config(no_config, config)?;
     let (file, config_path): (Option<ConfigFile>, Option<PathBuf>) = if no_config {
@@ -838,12 +848,17 @@ fn load_run_config(
                 // golangci-lint validates before it runs anything, so a config
                 // in this family produces no findings there. Running it here
                 // with a silently different enable set is not compatibility.
-                cfg.validate()?;
+                cfg.validate_with_flags(modules_download_mode_flag)?;
                 (Some(cfg), Some(p))
             }
             None => (None, None),
         }
     };
+    if file.is_none() {
+        // `Config.Validate` runs on the defaults too, so a bad flag is refused
+        // without a config file (and under `--no-config`).
+        crate::config::validate_modules_download_mode(modules_download_mode_flag)?;
+    }
 
     let base = file
         .as_ref()
@@ -995,6 +1010,9 @@ fn load_run_config(
         filter,
         settings_fingerprint,
         build_tags: run.build_tags,
+        modules_download_mode: modules_download_mode_flag
+            .map(str::to_string)
+            .or(run.modules_download_mode),
         // golangci-lint default for `run.tests` is true (analyze `*_test.go`).
         tests: run.tests.unwrap_or(true),
         linter_settings,
@@ -1021,6 +1039,7 @@ fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
         args.preset.as_deref(),
         &args.enable,
         &args.disable,
+        None,
     )?;
     let (enabled, disabled) = partition_linters(&loaded.selection);
     format_linters_listing(&enabled, &disabled, &mut std::io::stdout())

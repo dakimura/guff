@@ -26,6 +26,9 @@ pub struct ListConfig {
     pub gomodcache: Option<PathBuf>,
     /// Override GOROOT (tests). `None` → `Context` default.
     pub goroot: Option<PathBuf>,
+    /// `-mod=<mode>` (`run.modules-download-mode`). Only listed where it
+    /// means what this lister already does — see [`check_mod_flag`].
+    pub mod_flag: Option<String>,
 }
 
 impl Default for ListConfig {
@@ -37,6 +40,7 @@ impl Default for ListConfig {
             need_deps: true,
             gomodcache: None,
             goroot: None,
+            mod_flag: None,
         }
     }
 }
@@ -135,6 +139,12 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     } else {
         load_vendor_index(&module_root)?
     };
+    check_mod_flag(
+        cfg.mod_flag.as_deref(),
+        workspace.root.join("go.work").is_file(),
+        &module_root,
+        vendor.is_some(),
+    )?;
 
     // Version / exclude gates apply to the active module (the one we list from).
     // Other workspace modules are only used for path resolution.
@@ -1100,6 +1110,35 @@ fn remap_imports_with_var_map(
     }
 }
 
+/// `-mod=<mode>` is listed natively only where it changes nothing: `vendor`
+/// when this lister already resolves from `vendor/`, and `readonly` in a
+/// module with no `vendor/` directory (cmd/go's default there). `-mod=mod`
+/// may rewrite go.mod, `-mod=vendor` without a vendor index and `-mod=readonly`
+/// next to one pick a different copy of the dependencies (or fail), and
+/// workspace mode has its own vendor rules — `go list` answers those.
+fn check_mod_flag(
+    mod_flag: Option<&str>,
+    workspace_mode: bool,
+    module_root: &Path,
+    vendored: bool,
+) -> Result<(), Bail> {
+    let same_as_default = match mod_flag {
+        None => true,
+        Some(_) if workspace_mode => false,
+        Some("vendor") => vendored,
+        Some("readonly") => !vendored && !module_root.join("vendor").exists(),
+        Some(_) => false,
+    };
+    if same_as_default {
+        Ok(())
+    } else {
+        Err(Bail::new(
+            BailReason::UnsupportedBuildFlags,
+            format!("-mod={} differs from the default here", mod_flag.unwrap_or("")),
+        ))
+    }
+}
+
 fn check_bail_preconditions(cfg: &ListConfig, patterns: &[String]) -> Result<(), Bail> {
     let _ = cfg;
     for pattern in patterns {
@@ -1709,5 +1748,35 @@ mod linker_deps_tests {
         );
         // android/arm64 links internally (PIE supported internally).
         assert_eq!(linker_deps("android", "arm64", false), Ok(vec!["runtime"]));
+    }
+}
+
+#[cfg(test)]
+mod mod_flag_tests {
+    use super::check_mod_flag;
+
+    #[test]
+    fn only_the_mode_cmd_go_would_pick_anyway_is_listed_natively() {
+        let root = std::env::temp_dir().join(format!("guff-mod-flag-{}", std::process::id()));
+        let bare = root.join("bare");
+        let with_vendor = root.join("with-vendor");
+        std::fs::create_dir_all(&bare).unwrap();
+        std::fs::create_dir_all(with_vendor.join("vendor")).unwrap();
+
+        assert!(check_mod_flag(None, false, &bare, false).is_ok());
+        assert!(check_mod_flag(None, true, &bare, false).is_ok());
+        // Default without vendor/ is readonly; with a vendor index, vendor.
+        assert!(check_mod_flag(Some("readonly"), false, &bare, false).is_ok());
+        assert!(check_mod_flag(Some("vendor"), false, &with_vendor, true).is_ok());
+        // Anything that picks another copy, may write go.mod, or fails.
+        assert!(check_mod_flag(Some("readonly"), false, &with_vendor, true).is_err());
+        // A vendor/ dir that yielded no index (e.g. outside the active module).
+        assert!(check_mod_flag(Some("readonly"), false, &with_vendor, false).is_err());
+        assert!(check_mod_flag(Some("vendor"), false, &bare, false).is_err());
+        assert!(check_mod_flag(Some("mod"), false, &bare, false).is_err());
+        assert!(check_mod_flag(Some("readonly"), true, &bare, false).is_err());
+        assert!(check_mod_flag(Some("vendor"), true, &with_vendor, true).is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

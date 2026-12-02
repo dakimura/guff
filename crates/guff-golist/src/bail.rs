@@ -43,7 +43,7 @@ pub enum BailReason {
     UnsupportedPattern,
     /// Formerly used when `Config.tests` was unsupported; kept for ABI stability.
     Tests,
-    /// Build flags other than `-tags=...`.
+    /// Build flags other than `-tags=...` (and a `-mod=` that matches the default).
     UnsupportedBuildFlags,
     /// A required module is not extracted under GOMODCACHE (never download).
     ModuleNotInCache,
