@@ -1379,6 +1379,18 @@ fn validate_relative_path_mode(run: &RunConfig) -> Result<(), ConfigError> {
     }
 }
 
+/// `config.Run.Validate`: `run.modules-download-mode` is passed to `go list`
+/// as `-mod=<mode>` (`PackageLoader.makeBuildFlags`), and only the three modes
+/// `go help modules` names are accepted. Empty is unset.
+pub fn validate_modules_download_mode(mode: Option<&str>) -> Result<(), ConfigError> {
+    match mode {
+        None | Some("") | Some("mod") | Some("readonly") | Some("vendor") => Ok(()),
+        Some(other) => Err(ConfigError::Validation(format!(
+            "invalid modules download path {other}, only (mod|readonly|vendor) allowed"
+        ))),
+    }
+}
+
 /// `config.Output.validatePathMode`: only unset and `abs` exist.
 ///
 /// `rel` reads like the name of the default, and is not a value — measured
@@ -1448,9 +1460,23 @@ impl ConfigFile {
     /// The order matches upstream's validator list (`output`, then `linters`,
     /// then `severity`), so the first complaint a user sees is the same one.
     pub fn validate(&self) -> Result<(), ConfigError> {
+        self.validate_with_flags(None)
+    }
+
+    /// [`Self::validate`] with `--modules-download-mode` when given: viper
+    /// binds the flag to `run.modules-download-mode`, so it replaces the
+    /// file's value before `Run.Validate` sees it.
+    pub fn validate_with_flags(
+        &self,
+        modules_download_mode_flag: Option<&str>,
+    ) -> Result<(), ConfigError> {
         match self {
             Self::V2(v2) => {
                 validate_relative_path_mode(&v2.run)?;
+                // `Config.Validate` runs `Run.Validate` first.
+                validate_modules_download_mode(
+                    modules_download_mode_flag.or(v2.run.modules_download_mode.as_deref()),
+                )?;
                 // `Output.Validate` checks the sort order before the path mode.
                 crate::sort_results::validate_sort_order(&v2.output.sort_order)
                     .map_err(ConfigError::Validation)?;
@@ -1491,7 +1517,11 @@ impl ConfigFile {
                 // golangci-lint v2 refuses v1 configs outright, so there is no
                 // upstream behaviour to match on the v2-only keys. These two
                 // rules are the ones v1's own `Config.Validate` had, with the
-                // v1 spellings.
+                // v1 spellings. `--modules-download-mode` is checked here
+                // too, or a bad value would reach `go list -mod=…`.
+                validate_modules_download_mode(
+                    modules_download_mode_flag.or(v1.run.modules_download_mode.as_deref()),
+                )?;
                 validate_exclude_rules(&v1.issues.exclude_rules)?;
                 validate_severity(&v1.severity, v1.severity.default_severity.as_ref())?;
             }

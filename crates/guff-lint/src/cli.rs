@@ -127,6 +127,11 @@ struct RunArgs {
     #[arg(long = "build-tags")]
     build_tags: Vec<String>,
 
+    /// Modules download mode (`run.modules-download-mode`). If not empty,
+    /// passed as `-mod=<mode>` to go tools.
+    #[arg(long = "modules-download-mode")]
+    modules_download_mode: Option<String>,
+
     /// Timeout for the whole run (Go duration: `1m`, `5m`, `30s`). `0` disables.
     /// Default: config `run.timeout`, else `1m`.
     #[arg(long)]
@@ -146,6 +151,19 @@ struct RunArgs {
     /// Path display mode: `rel` (default, like golangci) or `abs`.
     #[arg(long = "path-mode", value_name = "MODE")]
     path_mode: Option<String>,
+
+    /// Print the `N issues:` / `0 issues.` summary after the report
+    /// (`output.show-stats`, default true). `--show-stats=false` turns it off;
+    /// like a Go bool flag, the value needs `=`.
+    #[arg(
+        long = "show-stats",
+        value_name = "BOOL",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    show_stats: Option<bool>,
 
     /// Disable the persistent issues cache.
     #[arg(long = "no-cache")]
@@ -319,6 +337,7 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         args.preset.as_deref(),
         &args.enable,
         &args.disable,
+        args.modules_download_mode.as_deref(),
     )?;
     let selection = loaded.selection;
     let linter_names = selection.resolve_names();
@@ -501,6 +520,7 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         sequential,
         issues_exit_code: args.issues_exit_code,
         build_tags,
+        modules_download_mode: loaded.modules_download_mode,
         tests: loaded.tests,
         filter,
         settings: std::sync::Arc::new(bag),
@@ -515,6 +535,8 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         formatters,
         path_mode,
         path_prefix: loaded.path_prefix,
+        // pflag: the flag, when given, wins over the config key.
+        show_stats: args.show_stats.unwrap_or(loaded.show_stats),
     };
     if args.watch {
         run_watch(&opts)
@@ -661,6 +683,8 @@ struct LoadedRun {
     selection: LinterSelection,
     filter: IssueFilter,
     build_tags: Vec<String>,
+    /// `run.modules-download-mode`, already overridden by the flag.
+    modules_download_mode: Option<String>,
     tests: bool,
     linter_settings: LinterSettings,
     /// Canonical fingerprint of the raw linter-settings YAML (cache salt).
@@ -679,6 +703,8 @@ struct LoadedRun {
     go_version: Option<String>,
     path_mode: crate::PathMode,
     path_prefix: Option<String>,
+    /// `output.show-stats` (golangci default true, also under `--no-config`).
+    show_stats: bool,
     /// `issues.fix` — the config spelling of `--fix`.
     ///
     /// golangci-lint applies the fix and then omits the issue, so a config
@@ -806,6 +832,7 @@ fn load_run_config(
     preset: Option<&str>,
     enable: &[String],
     disable: &[String],
+    modules_download_mode_flag: Option<&str>,
 ) -> Result<LoadedRun, ConfigError> {
     reject_config_with_no_config(no_config, config)?;
     let (file, config_path): (Option<ConfigFile>, Option<PathBuf>) = if no_config {
@@ -821,12 +848,17 @@ fn load_run_config(
                 // golangci-lint validates before it runs anything, so a config
                 // in this family produces no findings there. Running it here
                 // with a silently different enable set is not compatibility.
-                cfg.validate()?;
+                cfg.validate_with_flags(modules_download_mode_flag)?;
                 (Some(cfg), Some(p))
             }
             None => (None, None),
         }
     };
+    if file.is_none() {
+        // `Config.Validate` runs on the defaults too, so a bad flag is refused
+        // without a config file (and under `--no-config`).
+        crate::config::validate_modules_download_mode(modules_download_mode_flag)?;
+    }
 
     let base = file
         .as_ref()
@@ -978,6 +1010,9 @@ fn load_run_config(
         filter,
         settings_fingerprint,
         build_tags: run.build_tags,
+        modules_download_mode: modules_download_mode_flag
+            .map(str::to_string)
+            .or(run.modules_download_mode),
         // golangci-lint default for `run.tests` is true (analyze `*_test.go`).
         tests: run.tests.unwrap_or(true),
         linter_settings,
@@ -990,6 +1025,7 @@ fn load_run_config(
         go_version,
         path_mode,
         path_prefix: output.path_prefix.clone(),
+        show_stats: output.show_stats.unwrap_or(true),
         issues_fix: issues.fix,
     })
 }
@@ -1003,6 +1039,7 @@ fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
         args.preset.as_deref(),
         &args.enable,
         &args.disable,
+        None,
     )?;
     let (enabled, disabled) = partition_linters(&loaded.selection);
     format_linters_listing(&enabled, &disabled, &mut std::io::stdout())

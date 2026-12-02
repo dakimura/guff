@@ -10,6 +10,19 @@ use guff_lint::{
 use guff_analysis::Diagnostic;
 use serde_json::Value;
 
+/// A JSON report on stdout and the `output.show-stats` summary golangci-lint
+/// prints after it (`N issues:` / `* linter: n`, or `0 issues.`).
+fn json_then_stats(stdout: &str) -> (Value, String) {
+    let mut stream = serde_json::Deserializer::from_str(stdout).into_iter::<Value>();
+    let v = stream.next().expect("JSON on stdout").expect("valid JSON on stdout");
+    let rest = stdout[stream.byte_offset()..].trim_start_matches('\n').to_string();
+    assert!(
+        rest.chars().next().is_some_and(|c| c.is_ascii_digit()) && rest.contains(" issues"),
+        "summary after the JSON: {rest:?}"
+    );
+    (v, rest)
+}
+
 fn sample_issue() -> Issue {
     Issue {
         from_linter: "errcheck".into(),
@@ -267,7 +280,8 @@ fn cli_out_format_json_writes_golangci_schema() {
     );
 
     let stdout = String::from_utf8_lossy(&out.stdout);
-    let v: Value = serde_json::from_str(stdout.trim()).expect("valid JSON on stdout");
+    let (v, stats) = json_then_stats(&stdout);
+    assert!(stats.contains(" issues:\n* errcheck: "), "summary after the JSON: {stats}");
     assert!(v["Issues"].is_array(), "Issues array missing: {stdout}");
     assert!(!v["Issues"].as_array().unwrap().is_empty());
     assert!(v["Report"].is_null());
@@ -341,7 +355,7 @@ fn cli_out_format_sarif_writes_schema() {
         "stderr={}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let v: Value = serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim()).unwrap();
+    let (v, _stats) = json_then_stats(&String::from_utf8_lossy(&out.stdout));
     assert_eq!(v["version"], "2.1.0");
     assert_eq!(v["runs"][0]["tool"]["driver"]["name"], "guff");
     assert!(!v["runs"][0]["results"].as_array().unwrap().is_empty());
@@ -429,10 +443,12 @@ fn cli_out_format_path_writes_json_file_not_stdout() {
         "stderr={}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // The report goes to the file; stdout carries only the
+    // `output.show-stats` summary, as golangci-lint prints it.
+    let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        out.stdout.is_empty(),
-        "file destination must leave stdout empty, got {}",
-        String::from_utf8_lossy(&out.stdout)
+        stdout.contains(" issues:\n* errcheck: ") && !stdout.contains('{'),
+        "file destination must leave only the summary on stdout, got {stdout}"
     );
     let contents = std::fs::read_to_string(&out_path).expect("json file written");
     let v: Value = serde_json::from_str(&contents).unwrap();

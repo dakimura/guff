@@ -187,8 +187,11 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
 
 fn list_config_from(cfg: &Config) -> Result<ListConfig, Bail> {
     let mut build_tags = Vec::new();
+    let mut mod_flag = None;
     for flag in &cfg.build_flags {
-        if let Some(tags) = flag.strip_prefix("-tags=") {
+        if let Some(mode) = flag.strip_prefix("-mod=") {
+            mod_flag = Some(mode.to_string());
+        } else if let Some(tags) = flag.strip_prefix("-tags=") {
             for tag in tags.split(',') {
                 let tag = tag.trim();
                 if !tag.is_empty() {
@@ -218,6 +221,7 @@ fn list_config_from(cfg: &Config) -> Result<ListConfig, Bail> {
         need_deps,
         gomodcache: None,
         goroot: None,
+        mod_flag,
     })
 }
 

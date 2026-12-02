@@ -1477,7 +1477,10 @@ example.com/m/a]) (typecheck)\nimport _ \"example.com/m/a\"\n         ^\n".to_st
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{name}\nstdout:\n{stdout}\nstderr:\n{stderr}");
-        assert_eq!(&stdout, want, "{name}\nstderr:\n{stderr}");
+        // `output.show-stats` (default true) follows the report.
+        let n = want.matches(" (typecheck)\n").count();
+        let want = format!("{want}{n} issues:\n* typecheck: {n}\n");
+        assert_eq!(stdout, want, "{name}\nstderr:\n{stderr}");
     }
 
     // A syntax-only run is never type-checked upstream: no `could not import`,

@@ -93,6 +93,7 @@
 | printer の位置からファイル名の `String` を外す（V9-23。確保） | — | — | 0（printer 内の型 1 つと `FileSet::with_position`） | instructions cold −1.4〜−1.9% / seed warm −1.9〜−2.0%（全ペア同符号）、wall・RSS 中立 |
 | printer の行探索を直前の行から始める（V9-24。二分探索） | — | — | 0（`search_ints_hinted` と `FileSet` の hinted 版 2 つ） | instructions cold −1.0〜−1.2% / seed warm −1.5〜−1.7%（全ペア同符号）、wall・RSS 中立 |
 | godot の再パースで関数本体を作らない（V9-25。仕事量） | — | — | 0（godot の reparse mode と guard 1 つ） | instructions seed warm −0.9〜−1.1%（全 5 ペア同符号）/ cold −0.7〜−1.7%（11 ペア中 9）、wall・RSS 中立 |
+| misspell の正規表現で capture を取らない（V9-26。仕事量） | — | — | 0（`notwords.rs` の置換ヘルパ 1 つ） | instructions seed warm −0.6〜−0.9%（全 6 ペア同符号）/ cold は順序効果で ±2% 揺れて判定不能、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1466,6 +1467,39 @@ cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置�
   stamp の包含は再パース全体で 0.6% 前後で、利用者 12 箇所が node id を読まないことを先に示す必要があります。
 - `misspell::run` 1.67%（`Replacer::diffs_in_line` の self 1.0%。単語ごとの `case_style` と辞書引き）。
 - `testifylint::run` 2.39%、`sa1019::run` 1.84%（scanner が 18% ＝依存のコメントの再パース）、`govet::inline::run` 1.77%。
+
+
+### V9-26 — misspell の正規表現で capture を取らない（**完了 / 2026-12-03。instructions seed warm −0.6〜−0.9%**）
+
+V9-25 の「次の候補」にあった `misspell::run`（prometheus cold で包含 1.69%）を、profile で分解しました。
+その結果、`remove_not_words` の正規表現が misspell の CPU の約 4 割を占めていました。
+内訳の 27% は `regex_automata::nfa::thompson::backtrack::BoundedBacktracker::search_imp` でした。
+
+原因は、置換に closure を渡す `Regex::replace_all` が、マッチごとに capture group を解決することです。
+`RE_HOST`（`([[:alnum:]-]+\.)+[[:alpha:]]{2,63}`）のように group を繰り返す正規表現では、そこで backtracker が走ります。
+既定の mode はファイル全体をテキストとして読むので、`fmt.Println` のような行は毎回 `RE_HOST` に当たります。
+ところが、4 つの置換はどれも `caps[0]`（マッチ全体）しか読んでいませんでした。
+
+**直し方**: `find_iter` で回す置換ヘルパ `replace_matches` を作りました。
+- `find_iter` は lazy DFA だけで同じ leftmost-first のマッチを返すので、出力は変わりません。
+- `replace_host` は「大文字を含むので残す」ときに `None` を返します。マッチが全部残る行（コードの `pkg.Func` はほぼこれ）では、行のコピーも作りません。
+- ついでに、`diffs_in_line` は辞書キーの長さ（最短 3 文字）の外にある単語を、case 判定と hash の前に飛ばします。効果はほぼありません（下の profile で `diffs_in_line` の self は 0.078s → 0.074s）。
+
+scout は「`.` の前置フィルタで `RE_HOST` を飛ばす」案を出していました。これは効きません。コードの行のドットは、ほぼ必ずホスト形（英数字 `.` 英字）だからです。
+
+**同一性の確認**:
+- 単体テスト `find_iter_rewrite_matches_replace_all`。旧実装（`replace_all` と captures の連鎖）をテスト内に残し、URL・host・email・path・backslash・混在・非 ASCII を含む 22 形で一致することを確かめています。
+- corpus 36 リポジトリで、misspell だけを有効（`max-same-issues: 0`）にして main と新バイナリを走らせました。既定（US）、`mode: restricted`、`locale: UK` の 3 設定、計 108 組の出力はすべてバイト一致でした（指摘は合計約 1.7 万件）。
+
+実測（prometheus `./...`、`.golangci.yml`、`--no-cache`、profiling ビルド 2 本、main と交互に 6 ラウンド、順序はラウンドごとに入れ替え）。出力は一致しています:
+
+| | main | after | |
+|---|---:|---:|---|
+| seed warm instructions | 77.93〜78.04G | **77.32〜77.48G** | **−0.6〜−0.9%**、全 6 ペアで同符号 |
+| cold instructions | 106.9〜108.2G | 106.2〜107.7G | 判定不能。新が先のラウンドは 3 回とも −1.8〜−1.9%、main が先のラウンドは −0.4〜+0.6% で、順序効果のほうが大きい |
+| wall / max RSS | | | 揺れの内側 |
+
+`misspell::run` の包含は 0.18s → 0.12s（−33%）でした。残りは `diffs_in_line` の self（単語走査、0.074s）と、DFA の `find_fwd`／`find_rev` です。
 
 ---
 

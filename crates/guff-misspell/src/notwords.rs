@@ -20,11 +20,12 @@ fn replace_with_blanks(s: &str) -> String {
     " ".repeat(s.len())
 }
 
-fn replace_host(s: &str) -> String {
-    if s.chars().any(|c| c.is_ascii_uppercase()) {
-        s.to_string()
+/// Hosts with an upper-case letter stay (`fmt.Println` is code, not a host).
+fn replace_host(s: &str) -> Option<String> {
+    if s.bytes().any(|c| c.is_ascii_uppercase()) {
+        None
     } else {
-        replace_with_blanks(s)
+        Some(replace_with_blanks(s))
     }
 }
 
@@ -62,31 +63,49 @@ fn remove_path(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Apply `re.replace_all`, preserving `Cow::Borrowed` when nothing changes.
-fn replace_cow<'a>(
+/// `re.replace_all(s, |caps| repl(&caps[0]))`, but driven by `find_iter`.
+///
+/// Every replacement here reads only the whole match, and a closure passed to
+/// `replace_all` makes the regex crate resolve capture groups for each match —
+/// for `RE_HOST`'s repeated group that is the bounded backtracker, which was
+/// most of misspell's regex time. `find_iter` reports the same leftmost-first
+/// matches without the groups. `repl` returns `None` when the match stays as it
+/// is, so a line whose matches are all kept is not copied at all.
+fn replace_matches<'a>(
     s: Cow<'a, str>,
     re: &Regex,
-    repl: impl Fn(&regex::Captures<'_>) -> String,
+    repl: impl Fn(&str) -> Option<String>,
 ) -> Cow<'a, str> {
-    match s {
-        Cow::Borrowed(b) => match re.replace_all(b, &repl) {
-            Cow::Borrowed(b2) => Cow::Borrowed(b2),
-            Cow::Owned(o) => Cow::Owned(o),
-        },
-        Cow::Owned(o) => match re.replace_all(&o, &repl) {
-            // No match: keep the existing allocation.
-            Cow::Borrowed(_) => Cow::Owned(o),
-            Cow::Owned(o2) => Cow::Owned(o2),
-        },
+    let mut out: Option<String> = None;
+    let mut last = 0;
+    for m in re.find_iter(&s) {
+        let Some(rep) = repl(m.as_str()) else {
+            continue;
+        };
+        let buf = out.get_or_insert_with(|| String::with_capacity(s.len()));
+        buf.push_str(&s[last..m.start()]);
+        buf.push_str(&rep);
+        last = m.end();
+    }
+    match out {
+        None => s,
+        Some(mut buf) => {
+            buf.push_str(&s[last..]);
+            Cow::Owned(buf)
+        }
     }
 }
 
-fn strip_url(s: &str) -> Cow<'_, str> {
+fn blanks(s: &str) -> Option<String> {
+    Some(replace_with_blanks(s))
+}
+
+fn strip_url(s: Cow<'_, str>) -> Cow<'_, str> {
     // Scheme always contains "://"; skip the URL regex otherwise.
     if !s.contains("://") {
-        return Cow::Borrowed(s);
+        return s;
     }
-    RE_URL.replace_all(s, |caps: &regex::Captures| replace_with_blanks(&caps[0]))
+    replace_matches(s, &RE_URL, blanks)
 }
 
 /// Blank out substrings that should not be spell-checked.
@@ -109,13 +128,7 @@ pub fn remove_not_words(s: &str) -> Cow<'_, str> {
     let mut out: Cow<'_, str> = Cow::Borrowed(s);
 
     if has_slash {
-        out = match out {
-            Cow::Borrowed(b) => strip_url(b),
-            Cow::Owned(o) => match strip_url(&o) {
-                Cow::Borrowed(_) => Cow::Owned(o),
-                Cow::Owned(o2) => Cow::Owned(o2),
-            },
-        };
+        out = strip_url(out);
         out = match out {
             Cow::Borrowed(b) => remove_path(b),
             Cow::Owned(o) => match remove_path(&o) {
@@ -126,15 +139,15 @@ pub fn remove_not_words(s: &str) -> Cow<'_, str> {
     }
 
     if has_at {
-        out = replace_cow(out, &RE_EMAIL, |caps| replace_with_blanks(&caps[0]));
+        out = replace_matches(out, &RE_EMAIL, blanks);
     }
 
     if has_dot {
-        out = replace_cow(out, &RE_HOST, |caps| replace_host(&caps[0]));
+        out = replace_matches(out, &RE_HOST, replace_host);
     }
 
     if has_bs {
-        out = replace_cow(out, &RE_BACKSLASH, |caps| replace_with_blanks(&caps[0]));
+        out = replace_matches(out, &RE_BACKSLASH, blanks);
     }
 
     out
@@ -175,5 +188,74 @@ mod tests {
         let out = remove_not_words(s);
         assert!(!out.as_ref().contains("\\n"));
         assert_eq!(out.len(), s.len());
+    }
+
+    /// The `replace_all`-with-captures chain this module used before
+    /// `replace_matches`, kept to pin that the rewrite is output-identical.
+    fn reference(s: &str) -> String {
+        let mut out = s.to_string();
+        if out.contains('/') {
+            if out.contains("://") {
+                out = RE_URL
+                    .replace_all(&out, |c: &regex::Captures| replace_with_blanks(&c[0]))
+                    .into_owned();
+            }
+            out = remove_path(&out).into_owned();
+        }
+        if s.contains('@') {
+            out = RE_EMAIL
+                .replace_all(&out, |c: &regex::Captures| replace_with_blanks(&c[0]))
+                .into_owned();
+        }
+        if s.contains('.') {
+            out = RE_HOST
+                .replace_all(&out, |c: &regex::Captures| {
+                    replace_host(&c[0]).unwrap_or_else(|| c[0].to_string())
+                })
+                .into_owned();
+        }
+        if s.contains('\\') {
+            out = RE_BACKSLASH
+                .replace_all(&out, |c: &regex::Captures| replace_with_blanks(&c[0]))
+                .into_owned();
+        }
+        out
+    }
+
+    #[test]
+    fn find_iter_rewrite_matches_replace_all() {
+        let lines = [
+            "",
+            "plain prose with no markers",
+            "End of sentence.",
+            "fmt.Println(x) and os.path.join and a.b.c",
+            "version 1.5 and 1.2.3 and v1.beta",
+            "trailing dot only.",
+            ".leading and ..double.. and -.x and x-.y",
+            "visit example.com or golang.org/x/tools today",
+            "Mixed Example.Com and example.COM and EXAMPLE.com",
+            "mail user@example.com, other@host.org; bad@x",
+            "a@b.c and foo@bar.baz.qux1 and x@y.zz.",
+            "see https://example.com/foo?q=1#frag and HTTP://Example.org/A",
+            "ftp://files.example.net/pub and https://-.x/ and http://a.b.c./d",
+            "paths /usr/bin and ./a/b and ../c [/d/e] (/f/g) and /tmp",
+            "escapes \\n \\t \\X and \\\\ and trailing \\",
+            "all: https://u.example.com/p user@mail.example.com /x/y a.bc \\q",
+            "typo in host recieve.example.com and plain recieve",
+            "comment // the reciever.go file in pkg/reciever/x.go",
+            "dots..in..a..row.and.more.words",
+            "caf\u{e9}.example.com and naïve.org and ünï.côdé",
+            "a.b@c.d.ef! x@y.com.",
+            "x.y.z.w.v.u.t.s.r.q.p.o.n.m.l.k.j.i.h.g.f.e.d.c.b.aa",
+        ];
+        for line in lines {
+            assert_eq!(remove_not_words(line).as_ref(), reference(line), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn kept_hosts_are_not_copied() {
+        let s = "fmt.Println(os.Args) and strings.ToLower(x)";
+        assert!(matches!(remove_not_words(s), Cow::Borrowed(_)));
     }
 }
