@@ -39287,3 +39287,27 @@ config ファイルがどこにも無いとき、guff は `IssuesConfig::default
 **上流が tree の関数でない所**: `q ./nodir` で、壊れた root の action が run 全体を `cancel()` する。cold cache では import のある root の finding が消え `0 issues.`／rc=7 になる。warm cache か import の無い root だと残る（3 回中 1 回）。guff は残す側にした（rc=1）。
 
 **別件（未着手）**: `./emptydir` は上流では `parseLoadedPackagesErrors` の `no Go files`（rc=5、`Running error: context loading failed: … package ./empty: no go files to analyze`）になる。`./...` が 0 package のときも rc=5。guff は rc=0 で何も出さない。`invokeGo` の `no Go files in` 分岐は未移植。JSON 出力の `Report`（`Error` を含む）は guff では常に null。件数要約（`0 issues.`）を出さない既存差もある。
+
+### 2026-12-02 — lint する package が無い引数は rc=5（`no go files to analyze`）（#117 の「別件」）
+
+- **`parseLoadedPackagesErrors` を移植した**（`typecheck::package_loader_error`）。root の error に `no Go files` を含むものがあれば、最初の 1 つ（`go list` の順＝引数順）で run を止める。出力は `level=error msg="Running error: context loading failed: failed to load packages: failed to load packages: package <PkgPath>: no go files to analyze"`、rc=5。`cannot find package` を含むものは rc=3 で同じ形にした。`# command-line-arguments` を含むものは読み飛ばす。
+  - この判定は `typechecking error` のログより前に行う。そのため `./nodir ./emptydir` では rc=5 の 1 行だけが出る。
+  - `--issues-exit-code 0` を付けても rc=5 のまま。
+- **root が 0 個のとき**（`ContextBuilder.Build`）は `Running error: context loading failed: no go files to analyze: running \`go mod tidy\` may solve the problem`、rc=5。該当するのは、Go ファイルの無いモジュールで `./...` を指定した場合と引数なしの場合、それに `./emptydir/...`。
+- `RunError::Failure` が終了コードを持つようにした。
+- **native lister の取りこぼしも直した**。名指しの dir（`...` で辿ったものではない）に buildable な Go ファイルが無いと、native は root を黙って捨てていた。`./emptydir` が「root 0 個」になり、`./ign`（全ファイルが `//go:build ignore`）は #117 の `build constraints exclude all Go files` ログも rc=7 も出していなかった（既定経路の欠陥。`GUFF_NATIVE_LIST=verify` で `missing in native` と出る）。今は `BailReason::NoGoFilesInNamedDir` で go list に回す。test だけの dir は既存の rescan で root のまま残る。
+- **上流で変わらないもの**: test だけの dir（`no non-test Go files`）と build constraint で全除外された dir は、文言に `no Go files` を含まない。このため rc=0、または rc=7 のログになる。
+
+**測定**（golangci-lint 2.15.0、go1.27.1）: 次の形すべてで stderr と rc が上流と一致した（cli test は `cli_run_with_no_go_files_exits_5`）。
+- `./emptydir`、`emptydir`
+- empty な dir 2 つ（両方の順）
+- `./ok ./emptydir`、`./nodir ./emptydir`、`./ign ./emptydir`
+- `--issues-exit-code 0`
+- `./emptydir/...`、`./testonly`、`./testonly ./ign`
+- Go ファイルの無いモジュールでの `./...`／引数なし／`.`
+
+JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と guff はどちらも stdout に何も出さず rc=5 で終わる。
+
+**残り**:
+- **絶対パス引数**（`/abs/m/emptydir`）は、rc=5 は一致するが文言の package 名が違う。上流は `package example.com/m/emptydir` を出す。go/packages の golang.org/issue/33157 回避策で、error 付きの絶対パス ImportPath を `go list -m -json all` の main／replace module から package path に直しているため。guff は絶対パスのまま出す。
+- `invokeGo` の `no Go files in` 分岐（go list 自体が失敗する形）は未移植。JSON `Report`、件数要約（`N issues:`）は既存差のまま。

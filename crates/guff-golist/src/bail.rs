@@ -68,6 +68,12 @@ pub enum BailReason {
     /// That fails the whole `go list`, so golangci-lint's run ends in
     /// `Running error` — the message is `go list`'s stderr, left to it.
     InvalidGodebug,
+    /// A directory named by a pattern (not reached by a `...` walk) has no
+    /// buildable Go file. `go list -e` still lists it, with the package's
+    /// `Error` saying `no Go files in <dir>` or `build constraints exclude
+    /// all Go files in <dir>` — what golangci-lint ends the run on (exit 5)
+    /// or logs (exit 7) — so it is left to `go list`.
+    NoGoFilesInNamedDir,
     /// Filesystem / parse error while listing.
     Io,
 }

@@ -2107,3 +2107,100 @@ no such file or directory\"\n"
         "{stderr}"
     );
 }
+
+/// Arguments that leave nothing to lint end the run before any linter, with
+/// golangci-lint's `exitcodes.NoGoFiles` (5):
+///
+/// - a root whose `go list` error says `no Go files` (`./emptydir`, `.` in a
+///   module with no `.go` file) — `parseLoadedPackagesErrors` names the first
+///   such root in argument order, even next to a root with findings or a
+///   missing one (whose `typechecking error` is then never logged);
+/// - no root at all (`./...` or no argument in such a module,
+///   `./emptydir/...`) — `ContextBuilder.Build` adds the `go mod tidy` hint.
+///
+/// `--issues-exit-code 0` does not change it. A test-only directory and one
+/// whose files are all excluded by build constraints do not say `no Go files`
+/// and are linted / logged as before.
+///
+/// Every stderr line and exit code below is golangci-lint 2.15.0's (go1.27.1)
+/// for the same tree.
+#[test]
+fn cli_run_with_no_go_files_exits_5() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let module = tmp.path().join("m");
+    for dir in ["ok", "emptydir", "empt2", "testonly", "ign"] {
+        std::fs::create_dir_all(module.join(dir)).unwrap();
+    }
+    std::fs::write(
+        module.join("ok/a.go"),
+        "package ok\n\nfunc F() error { return nil }\n\nfunc G() { F() }\n",
+    )
+    .unwrap();
+    std::fs::write(module.join("testonly/a_test.go"), "package testonly\n").unwrap();
+    std::fs::write(module.join("ign/a.go"), "//go:build ignore\n\npackage ign\n").unwrap();
+    std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    let config = "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n";
+    std::fs::write(module.join(".golangci.yml"), config).unwrap();
+    // A module with no `.go` file anywhere.
+    let bare = tmp.path().join("e");
+    std::fs::create_dir_all(&bare).unwrap();
+    std::fs::write(bare.join("go.mod"), "module example.com/e\n\ngo 1.24\n").unwrap();
+    std::fs::write(bare.join(".golangci.yml"), config).unwrap();
+
+    let cache_dir = tmp.path().join("guff-cache");
+    let m = module.to_string_lossy().into_owned();
+    let no_go_files = |path: &str| {
+        format!(
+            "level=error msg=\"Running error: context loading failed: failed to load packages: \
+failed to load packages: package {path}: no go files to analyze\"\n"
+        )
+    };
+    let nothing_left = "level=error msg=\"Running error: context loading failed: no go files to analyze: \
+running `go mod tidy` may solve the problem\"\n"
+        .to_string();
+    let finding = "ok/a.go:5:13: Error return value is not checked (errcheck)";
+    // (dir, args, exit code, stderr, finding printed)
+    let cases: Vec<(&std::path::Path, Vec<&str>, i32, String, bool)> = vec![
+        (&module, vec!["./emptydir"], 5, no_go_files("./emptydir"), false),
+        (&module, vec!["emptydir"], 5, no_go_files("./emptydir"), false),
+        (&module, vec!["./empt2", "./emptydir"], 5, no_go_files("./empt2"), false),
+        (&module, vec!["./emptydir", "./empt2"], 5, no_go_files("./emptydir"), false),
+        (&module, vec!["./ok", "./emptydir"], 5, no_go_files("./emptydir"), false),
+        (&module, vec!["./nodir", "./emptydir"], 5, no_go_files("./emptydir"), false),
+        (&module, vec!["./ign", "./emptydir"], 5, no_go_files("./emptydir"), false),
+        (&module, vec!["--issues-exit-code", "0", "./emptydir"], 5, no_go_files("./emptydir"), false),
+        (&module, vec!["./emptydir/..."], 5, nothing_left.clone(), false),
+        (&module, vec!["./ok/..."], 1, String::new(), true),
+        (&module, vec!["./testonly"], 0, String::new(), false),
+        (
+            &module,
+            vec!["./testonly", "./ign"],
+            7,
+            format!(
+                "level=error msg=\"[linters_context] typechecking error: build constraints exclude all Go files in {m}/ign\"\n"
+            ),
+            false,
+        ),
+        (&bare, vec![], 5, nothing_left.clone(), false),
+        (&bare, vec!["./..."], 5, nothing_left.clone(), false),
+        (&bare, vec!["."], 5, no_go_files("."), false),
+    ];
+    for (dir, args, code, stderr_want, want) in &cases {
+        let out = Command::new(bin())
+            .arg("run")
+            .args(args)
+            .current_dir(dir)
+            .env("PWD", dir)
+            .env("GUFF_CACHE", &cache_dir)
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(*code), "{args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+        assert_eq!(&stderr, stderr_want, "{args:?}");
+        assert_eq!(stdout.contains(finding), *want, "{args:?}\nstdout:\n{stdout}");
+        if *code == 5 {
+            assert!(stdout.is_empty(), "{args:?}: nothing is printed\nstdout:\n{stdout}");
+        }
+    }
+}

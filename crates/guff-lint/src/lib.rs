@@ -129,6 +129,10 @@ pub const EXIT_RUN_FAILURE: i32 = 3;
 /// `go list` could not find.
 pub const EXIT_ERROR_WAS_LOGGED: i32 = 7;
 
+/// Exit code when the arguments leave nothing to lint (golangci-lint's
+/// `exitcodes.NoGoFiles`), e.g. a directory with no `.go` file.
+pub const EXIT_NO_GO_FILES: i32 = 5;
+
 /// Exit code when `--timeout` / `run.timeout` is exceeded (golangci-lint uses 4).
 pub const EXIT_TIMEOUT: i32 = 4;
 
@@ -582,6 +586,9 @@ pub(crate) fn prepare_linter_run(opts: &LintOptions) -> Result<PreparedLint, Run
 
     let (roots, all_packages) =
         load_graph(&meta_cfg, &opts.patterns).map_err(RunnerError::Load)?;
+    if let Some(err) = crate::typecheck::package_loader_error(&roots) {
+        return Err(RunnerError::Load(err));
+    }
     if timing {
         eprintln!(
             "guff: phase load_graph (go list) {:.2}s ({} roots, {} total pkgs)",
@@ -1488,8 +1495,9 @@ fn run_and_write_with_timeout(
     // Collect into a buffer on the worker so we only print on success.
     let opts = opts.clone();
     const LINT_WORKER_STACK: usize = 8 * 1024 * 1024;
-    // `Err(Ok(msg))` is a `RunError::Failure`, `Err(Err(msg))` anything else.
-    let (tx, rx) = mpsc::channel::<Result<(Vec<u8>, i32), Result<String, String>>>();
+    // `Err(Ok((msg, code)))` is a `RunError::Failure`, `Err(Err(msg))` anything else.
+    #[allow(clippy::type_complexity)]
+    let (tx, rx) = mpsc::channel::<Result<(Vec<u8>, i32), Result<(String, i32), String>>>();
     std::thread::Builder::new()
         .stack_size(LINT_WORKER_STACK)
         .spawn(move || {
@@ -1497,7 +1505,7 @@ fn run_and_write_with_timeout(
             let result = run_and_write_inner(&opts, &mut buf, teardown);
             let _ = tx.send(match result {
                 Ok(code) => Ok((buf, code)),
-                Err(RunError::Failure(m)) => Err(Ok(m)),
+                Err(RunError::Failure(m, code)) => Err(Ok((m, code))),
                 Err(e) => Err(Err(e.to_string())),
             });
         })
@@ -1508,7 +1516,7 @@ fn run_and_write_with_timeout(
             out.write_all(&buf).map_err(RunError::Io)?;
             Ok(code)
         }
-        Ok(Err(Ok(msg))) => Err(RunError::Failure(msg)),
+        Ok(Err(Ok((msg, code)))) => Err(RunError::Failure(msg, code)),
         Ok(Err(Err(msg))) => Err(RunError::Message(msg)),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(RunError::Timeout),
         Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -1529,10 +1537,11 @@ pub enum RunError {
     Timeout,
     /// Worker finished with an error string (Io/Runner aren't Send through the channel).
     Message(String),
-    /// golangci-lint's `Running error: <msg>` (`exitcodes.Failure`): the
-    /// run itself failed. The CLI prints it the way logrus does and exits
-    /// [`EXIT_RUN_FAILURE`].
-    Failure(String),
+    /// golangci-lint's `Running error: <msg>`: the run itself failed. The CLI
+    /// prints it the way logrus does and exits with the code — usually
+    /// [`EXIT_RUN_FAILURE`] (`exitcodes.Failure`), [`EXIT_NO_GO_FILES`] when
+    /// there was nothing to lint.
+    Failure(String, i32),
 }
 
 impl RunError {
@@ -1557,7 +1566,7 @@ impl std::fmt::Display for RunError {
                 "timeout exceeded: try increasing it by passing --timeout option"
             ),
             Self::Message(m) => write!(f, "{m}"),
-            Self::Failure(m) => write!(f, "Running error: {m}"),
+            Self::Failure(m, _) => write!(f, "Running error: {m}"),
         }
     }
 }
@@ -1570,10 +1579,37 @@ impl From<RunnerError> for RunError {
             // `ContextBuilder.Build` → `PackageLoader.Load` →
             // `loadPackages` → `buildPackages`, each wrapping the error
             // go/packages returned.
-            RunnerError::Load(guff_packages::LoadError::GoPackages(msg)) => Self::Failure(format!(
-                "context loading failed: failed to load packages: failed to load packages: \
-                 failed to load with go/packages: {msg}"
-            )),
+            RunnerError::Load(guff_packages::LoadError::GoPackages(msg)) => Self::Failure(
+                format!(
+                    "context loading failed: failed to load packages: failed to load packages: \
+                     failed to load with go/packages: {msg}"
+                ),
+                EXIT_RUN_FAILURE,
+            ),
+            // `PackageLoader.loadPackages` → `parseLoadedPackagesErrors`,
+            // wrapped like the go/packages error above minus its own layer.
+            RunnerError::Load(
+                err @ (guff_packages::LoadError::NoGoFiles(Some(_))
+                | guff_packages::LoadError::CannotFindPackage(_)),
+            ) => {
+                let code = match err {
+                    guff_packages::LoadError::NoGoFiles(_) => EXIT_NO_GO_FILES,
+                    _ => EXIT_RUN_FAILURE,
+                };
+                Self::Failure(
+                    format!(
+                        "context loading failed: failed to load packages: failed to load packages: {err}"
+                    ),
+                    code,
+                )
+            }
+            // `ContextBuilder.Build` with no package left.
+            RunnerError::Load(guff_packages::LoadError::NoGoFiles(None)) => Self::Failure(
+                "context loading failed: no go files to analyze: \
+                 running `go mod tidy` may solve the problem"
+                    .to_string(),
+                EXIT_NO_GO_FILES,
+            ),
             other => Self::Runner(other),
         }
     }

@@ -86,7 +86,12 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // builds the `command-line-arguments` package. The native lister used to
 // take it for a directory and list nothing, and v6 kept that empty graph
 // under the same key — the fix would never be seen by anyone who had run it.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v7";
+//
+// v8: a directory named by a pattern with no buildable Go file (`./emptydir`,
+// `./ign` with only `//go:build ignore` files) bails to `go list`, which
+// lists it with its `no Go files` / `build constraints exclude` error. A v7
+// graph had silently dropped that root under the same key.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v8";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
