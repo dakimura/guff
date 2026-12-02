@@ -39383,3 +39383,4 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - 文言は guff のまま。上流は `Error: <msg>` と `The command is terminated due to an error: <msg>` の 2 行で、config エラーは `can't load config: …` で包む。
   - `run.go: "abc"` は上流では `can't load config: malformed version: abc`（rc=3）になるが、guff は検証せず rc=0。
   - `guff --version` は未対応（上流は rc=0）。
+  - 以前からある差。`linters -c <未知の linter を含む config>`: 上流は rc=3、guff は一覧を出して rc=0。`help run`: 上流は rc=3、guff は 0。`completion`／`config`: 上流は help を出して 0、guff は未知コマンドで 3。`run --fast-only`: guff は未知フラグで 3。

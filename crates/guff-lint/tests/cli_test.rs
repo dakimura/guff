@@ -2351,9 +2351,17 @@ fn cli_command_errors_exit_with_failure() {
         assert!(out.stdout.is_empty(), "args={args:?}");
     }
 
-    let out = Command::new(bin()).current_dir(dir).output().expect("spawn");
-    assert_eq!(out.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&out.stdout).contains("Usage:"));
+    // A bare command prints the same help as `--help`, on stdout.
+    for (bare, help) in [
+        (&[][..], &["--help"][..]),
+        (&["cache"][..], &["cache", "--help"][..]),
+    ] {
+        let out = Command::new(bin()).args(bare).current_dir(dir).output().expect("spawn");
+        assert_eq!(out.status.code(), Some(0), "args={bare:?}");
+        assert!(out.stderr.is_empty(), "args={bare:?}");
+        let want = Command::new(bin()).args(help).output().expect("spawn");
+        assert_eq!(out.stdout, want.stdout, "args={bare:?}");
+    }
     for help in [&["--help"][..], &["run", "--help"][..]] {
         let out = Command::new(bin()).args(help).output().expect("spawn");
         assert_eq!(out.status.code(), Some(0), "args={help:?}");

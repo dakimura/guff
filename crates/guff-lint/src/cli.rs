@@ -305,8 +305,9 @@ fn command_error(err: impl std::fmt::Display) -> ExitCode {
 /// cobra's usage errors (unknown flag or command, a flag value that does not
 /// parse, a missing flag value) come back out of `Execute` like any other
 /// error, so golangci-lint exits with `exitcodes.Failure` where clap would
-/// exit 2. A bare `golangci-lint` prints the help and exits 0; `--help` and
-/// `--version` stay clap's (0).
+/// exit 2. A bare `golangci-lint` (or a bare `cache`) prints the help on
+/// stdout and exits 0; `--help` stays clap's (0). guff has no top-level
+/// `--version` flag (upstream does), so that one is still a usage error.
 fn clap_exit(err: clap::Error) -> ExitCode {
     use clap::error::ErrorKind;
     match err.kind() {
@@ -316,7 +317,8 @@ fn clap_exit(err: clap::Error) -> ExitCode {
         }
         ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
             // The help clap renders here goes to stderr; cobra's goes to stdout.
-            let _ = writeln!(io::stdout(), "{}", err.render());
+            // The rendered help already ends with a newline, as `--help`'s does.
+            let _ = write!(io::stdout(), "{}", err.render());
             ExitCode::SUCCESS
         }
         _ => {
