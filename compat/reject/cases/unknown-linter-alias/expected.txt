@@ -1,0 +1,1 @@
+unknown linters: 'vet,gas', run 'golangci-lint help linters' to see the list of supported linters

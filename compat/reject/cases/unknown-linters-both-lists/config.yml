@@ -1,0 +1,11 @@
+version: "2"
+linters:
+  default: none
+  # Every unknown name is reported, `enable` before `disable`, joined with a
+  # bare comma inside one pair of quotes: 'nosuchone,nosuchtwo,nosuchthree'.
+  enable:
+    - errcheck
+    - nosuchone
+    - nosuchtwo
+  disable:
+    - nosuchthree

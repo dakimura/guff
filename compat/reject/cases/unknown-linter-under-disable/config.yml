@@ -1,0 +1,10 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - errcheck
+  # `lintersdb.Validator.validateLintersNames` checks `disable` as written,
+  # not just the set that ends up enabled: a typo here refuses to start
+  # upstream. guff only looked at the resolved enable set, so this ran clean.
+  disable:
+    - nosuchlinter
