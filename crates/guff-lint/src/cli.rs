@@ -19,7 +19,7 @@ use crate::{
     run_and_write_with_teardown, version_banner, ConfigError, ConfigFile, FormattersV2,
     IssueFilter, LinterDefault, LinterSelection, LinterSettings, LintOptions,
     OutputSpec, PrinterOptions, RunError, Teardown, DEFAULT_TIMEOUT,
-    EXIT_TIMEOUT, NOLINTLINT_NAME,
+    EXIT_FAILURE, EXIT_LOG_FATAL, EXIT_TIMEOUT, NOLINTLINT_NAME,
 };
 use crate::watch::run_watch;
 
@@ -240,7 +240,10 @@ pub fn main() -> ExitCode {
     // A-9: wall from process entry through config+registry, before run_linters.
     let startup = Instant::now();
     guff_runner::init_rayon_global_stack();
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => return clap_exit(err),
+    };
     match cli.command {
         Commands::Run(args) => match run_cmd(args, startup) {
             Ok(code) => ExitCode::from(code as u8),
@@ -252,24 +255,19 @@ pub fn main() -> ExitCode {
                 eprintln!("{}", RunError::failure_log_line(&msg));
                 ExitCode::from(code as u8)
             }
-            Err(err) => {
-                eprintln!("guff: {err}");
-                ExitCode::from(2)
+            Err(RunError::Fatal(msg)) => {
+                eprintln!("guff: {msg}");
+                ExitCode::from(EXIT_LOG_FATAL as u8)
             }
+            Err(err) => command_error(err),
         },
         Commands::Fmt(args) => match fmt_cmd(args) {
             Ok(code) => ExitCode::from(code as u8),
-            Err(err) => {
-                eprintln!("guff: {err}");
-                ExitCode::from(2)
-            }
+            Err(err) => command_error(err),
         },
         Commands::Migrate(args) => match migrate_cmd(args) {
             Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                eprintln!("guff: {err}");
-                ExitCode::from(2)
-            }
+            Err(err) => command_error(err),
         },
         Commands::Version(args) => {
             if args.short {
@@ -281,28 +279,52 @@ pub fn main() -> ExitCode {
         }
         Commands::Linters(args) => match linters_cmd(args) {
             Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                eprintln!("guff: {err}");
-                ExitCode::from(2)
-            }
+            Err(err) => command_error(err),
         },
         Commands::Cache(args) => match cache_cmd(args) {
             Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                eprintln!("guff: {err}");
-                ExitCode::from(2)
-            }
+            Err(err) => command_error(err),
         },
         Commands::Custom(args) => match custom_cmd(args) {
             Ok(path) => {
                 println!("{}", path.display());
                 ExitCode::SUCCESS
             }
-            Err(err) => {
-                eprintln!("guff: {err}");
-                ExitCode::from(2)
-            }
+            Err(err) => command_error(err),
         },
+    }
+}
+
+/// `cmd/golangci-lint/main.go`: an error out of `Execute` exits with
+/// `exitcodes.Failure`, whichever subcommand returned it.
+fn command_error(err: impl std::fmt::Display) -> ExitCode {
+    eprintln!("guff: {err}");
+    ExitCode::from(EXIT_FAILURE as u8)
+}
+
+/// cobra's usage errors (unknown flag or command, a flag value that does not
+/// parse, a missing flag value) come back out of `Execute` like any other
+/// error, so golangci-lint exits with `exitcodes.Failure` where clap would
+/// exit 2. A bare `golangci-lint` (or a bare `cache`) prints the help on
+/// stdout and exits 0; `--help` stays clap's (0). guff has no top-level
+/// `--version` flag (upstream does), so that one is still a usage error.
+fn clap_exit(err: clap::Error) -> ExitCode {
+    use clap::error::ErrorKind;
+    match err.kind() {
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
+            let _ = err.print();
+            ExitCode::SUCCESS
+        }
+        ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+            // The help clap renders here goes to stderr; cobra's goes to stdout.
+            // The rendered help already ends with a newline, as `--help`'s does.
+            let _ = write!(io::stdout(), "{}", err.render());
+            ExitCode::SUCCESS
+        }
+        _ => {
+            let _ = err.print();
+            ExitCode::from(EXIT_FAILURE as u8)
+        }
     }
 }
 
@@ -455,7 +477,7 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
     // relative cache path or an unknown UserCacheDir stops the run instead of
     // linting uncached. `--no-cache` (guff only) needs no directory.
     if !args.no_cache {
-        guff_runner::require_cache_dir().map_err(RunError::Message)?;
+        guff_runner::require_cache_dir().map_err(RunError::Fatal)?;
     }
 
     // `--fix` and `issues.fix` are the same switch; upstream ORs them.

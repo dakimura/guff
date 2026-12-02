@@ -136,6 +136,16 @@ pub const EXIT_NO_GO_FILES: i32 = 5;
 /// Exit code when `--timeout` / `run.timeout` is exceeded (golangci-lint uses 4).
 pub const EXIT_TIMEOUT: i32 = 4;
 
+/// Exit code for any error a command returns (golangci-lint's
+/// `exitcodes.Failure`): `cmd/golangci-lint/main.go` ends every `Execute`
+/// error — a config that does not load, a bad flag value, an unknown flag or
+/// command — with `os.Exit(exitcodes.Failure)`, whatever the subcommand.
+pub const EXIT_FAILURE: i32 = 3;
+
+/// Exit code of Go's `log.Fatal`, which golangci-lint reaches when
+/// `internal/go/cache.initDefaultCache` cannot locate a cache directory.
+pub const EXIT_LOG_FATAL: i32 = 1;
+
 /// Default `run.timeout` when neither CLI nor config set one (golangci-lint default).
 pub const DEFAULT_TIMEOUT: &str = "1m";
 
@@ -1617,6 +1627,9 @@ pub enum RunError {
     /// [`EXIT_RUN_FAILURE`] (`exitcodes.Failure`), [`EXIT_NO_GO_FILES`] when
     /// there was nothing to lint.
     Failure(String, i32),
+    /// Upstream stops with `log.Fatalf` (exit [`EXIT_LOG_FATAL`]) rather than
+    /// returning an error, e.g. a `run` with no usable cache directory.
+    Fatal(String),
 }
 
 impl RunError {
@@ -1642,6 +1655,7 @@ impl std::fmt::Display for RunError {
             ),
             Self::Message(m) => write!(f, "{m}"),
             Self::Failure(m, _) => write!(f, "Running error: {m}"),
+            Self::Fatal(m) => write!(f, "{m}"),
         }
     }
 }

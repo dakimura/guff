@@ -39366,3 +39366,21 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - `run.modules-download-mode` を guff は `go list` に渡していない（既存差）。上流は `-mod=X` を付けるので、`vendor/` があって `modules-download-mode: mod` のときは `go list -m -json all` が通り、名前が書き換わる。guff は書き換えない。
   - go_list_driver の `seen` による重複処理は、上流（`golist.go` の 36188 回避策）と残す側が逆で、`additionalErrors` の付け替えも未移植（既存差）。書き換えで同名になった偽 package（GOPATH の `$GOPATH/src/fmt` など）はこの経路に入る。
   - 細部: GOPATH の `..` を clean しない（上流は `filepath.Abs`）。`WithNoopFallback`（Go < 1.22 の intrange）と syntax の module plugin は「export 構成」と判定する。どちらも vendor＋絶対パスの空 dir と重なったときだけ差になる。
+
+### 2026-12-03 — コマンドのエラーは rc=3（`exitcodes.Failure`）
+
+- `cmd/golangci-lint/main.go` は、`Execute` が返したエラーをサブコマンドに関係なく `os.Exit(exitcodes.Failure)`（3）で終える。guff は `run`／`fmt`／`linters`／`cache`／`migrate`／`custom` のどのエラーでも rc=2 で終えていたので、3 に揃えた（`EXIT_FAILURE`）。
+  - 対象: config が読めない（YAML の誤り、`-c` のファイルが無い、`output.path-mode` の不正値）。flag 値が parse できない（`--timeout zz`）。
+- **clap の usage エラーも 3 にした**（`Cli::try_parse`）。cobra の未知フラグ、未知コマンド、値の無いフラグは `Execute` のエラーとして同じ経路を通る。引数なしの `golangci-lint` は help を stdout に出して rc=0 で終わるので、guff もそうした。`--help` は 0 のまま。
+- **cache dir が無い `run` は rc=1**。`internal/go/cache.initDefaultCache` は `log.Fatalf` で止まる（`RunError::Fatal`）。一方 `cache status` の相対パスは cobra のエラーなので 3。
+- **測定**（golangci-lint 2.15.0）: 次の 21 形で rc が一致した（cli test `cli_command_errors_exit_with_failure`、ほかに既存 test 5 本の期待値を 2 から 3／1 に変更）。
+  - `run`: 不正な YAML 2 形、存在しない `-c`、`path-mode` の不正値、`--timeout zz`、`--timeout`（値なし）、未知フラグ、未知の linter
+  - `fmt`／`linters`／`migrate` の存在しない `-c`
+  - `fmt`／`linters`／`cache` の未知フラグ
+  - 未知コマンド、引数なし、`run --help`
+  - `GOLANGCI_LINT_CACHE=rel/dir` と `=off` での `run`（1）と `cache status`（3／0）
+- **残り（未着手）**:
+  - 文言は guff のまま。上流は `Error: <msg>` と `The command is terminated due to an error: <msg>` の 2 行で、config エラーは `can't load config: …` で包む。
+  - `run.go: "abc"` は上流では `can't load config: malformed version: abc`（rc=3）になるが、guff は検証せず rc=0。
+  - `guff --version` は未対応（上流は rc=0）。
+  - 以前からある差。`linters -c <未知の linter を含む config>`: 上流は rc=3、guff は一覧を出して rc=0。`help run`: 上流は rc=3、guff は 0。`completion`／`config`: 上流は help を出して 0、guff は未知コマンドで 3。`run --fast-only`: guff は未知フラグで 3。
