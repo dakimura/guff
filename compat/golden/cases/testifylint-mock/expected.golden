@@ -54,4 +54,5 @@ bad/bad_test.go:132:2:testifylint::useless-assert: meaningless assertion
 bad/bad_test.go:135:1:testifylint::suite-method-signature: method conflicts with suite.SetupTestSuite interface
 bad/bad_test.go:138:2:testifylint::suite-broken-parallel: testify v1 does not support suite's parallel tests and subtests
 bad/bad_test.go:140:3:testifylint::suite-broken-parallel: testify v1 does not support suite's parallel tests and subtests
-bad/bad_test.go:144:1:testifylint::suite-thelper: suite helper method must start with s.T().Helper()
+bad/bad_test.go:155:2:testifylint::suite-broken-parallel: testify v1 does not support suite's parallel tests and subtests
+bad/bad_test.go:166:1:testifylint::suite-thelper: suite helper method must start with s.T().Helper()

@@ -141,6 +141,28 @@ func (s *SuiteBad) TestParallelBroken() {
 	})
 }
 
+// notT has a Parallel method but is not a testing.T. In the same package as the
+// calls above, the implements answer for *testing.T must not leak onto it (the
+// answer is memoized per package, keyed by type): only the second call is
+// reported.
+type notT struct{}
+
+func (notT) Parallel() {}
+
+func (s *SuiteBad) TestParallelOnOtherType() {
+	var x notT
+	x.Parallel()
+	s.T().Parallel()
+}
+
+// SuiteGood implements suite.SetupTestSuite, which SuiteBad above does not:
+// the same interface asked of two types, one answer each.
+type SuiteGood struct {
+	suite.Suite
+}
+
+func (s *SuiteGood) SetupTest() {}
+
 func (s *SuiteBad) helperWithoutTHelper() {
 	s.Equal(1, 2)
 }
