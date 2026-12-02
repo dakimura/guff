@@ -39384,3 +39384,24 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - `run.go: "abc"` は上流では `can't load config: malformed version: abc`（rc=3）になるが、guff は検証せず rc=0。
   - `guff --version` は未対応（上流は rc=0）。
   - 以前からある差。`linters -c <未知の linter を含む config>`: 上流は rc=3、guff は一覧を出して rc=0。`help run`: 上流は rc=3、guff は 0。`completion`／`config`: 上流は help を出して 0、guff は未知コマンドで 3。`run --fast-only`: guff は未知フラグで 3。
+
+### 2026-12-03 — 未知の linter 名は `enable` と `disable` の両方で、`linters` でも拒否する
+
+- 上流の `lintersdb.NewManager` は、plugin を build したあと、どの linter の context setter よりも前に `Validator.validateLintersNames` を呼ぶ。この検証は `linters.enable` と `linters.disable` を**書かれたとおり**に検査する（`-E`／`-D` は viper で同じキーの後ろに足される）。未知の名前は全部、`enable` が先で、1 組の引用符の中に `,` で並ぶ（`unknown linters: 'a,b,c'`）。`linters` コマンドも同じ `NewManager` を通るので、rc=3 で止まる。
+- guff は、解決後の enable 集合しか見ていなかった。そのため次の 4 つの差があった。
+  - `disable: [nosuch]` を受け付けて、何も出さずに通っていた。
+  - `guff linters` は何も検証せず、`nosuch` を「Enabled」として一覧に出していた。
+  - 文言は `'a', 'b'` の形だった。
+  - v1 の別名（`vet`、`gas`）を v2 の config でも受け付けていた。
+- 直した点: `LinterSelection::unknown_names`（`enable`→`disable` の順、重複もそのまま残す）を `load_run_config` で計算する。`run` は設定警告を出したあとで、`linters` は一覧を出す前に拒否する。`missing_module_plugin` よりは後、gocritic の option 検証よりは前に置いた（上流の順序どおり）。
+- **v1 の config には掛けない**。上流は v1 を起動すらしない。guff は v1 を `migrate` 相当に読み替えて走らせていて、v1 のリストには formatter（`gofumpt`）、別名、v2 で消えた linter（`golint`）が普通に入っている。corpus の uber-go/fx がこれで落ちた。v1 は従来どおり、resolver の検査だけを通る。
+- **測定**（golangci-lint 2.15.0）: 次の形で rc と文言が一致した。
+  - `linters`／`run` × {enable の未知 2 個、disable の未知、両方、`enable: [all]`、`vet,gas`、`--no-config -E/-D nosuch`、config＋`-E zz -D yy`}
+  - 正常系 `default: all` ＋ `disable: [nolintlint, wsl, unused]` ＋ `enable: [nolintlint]`
+  - `-E nosuch,bodyclose`（rc=3、`'nosuch'` だけ）と `-D govet,errcheck`（rc=0）。上流の `-E`／`-D` は pflag の `StringSlice` なので `a,b` は 2 つの名前になる。guff は `,` で分けていなかったので、`-D a,b` は今回の検査で誤って拒否されるところだった（以前は黙って無視されていた）。self-review で見つかったもので、`value_delimiter = ','` を付けて直した。
+  - reject tier に 4 case を足した（19 case 全部一致）。cli test は `cli_unknown_linter_names_in_either_list_refuse_to_start`。
+  - corpus／compat の config 全部に `guff linters -c` を掛け、新たに拒否されるものが無いことを確かめた。
+- **残り（未着手）**:
+  - `-E gofmt`／`-D typecheck`（CLI からの formatter 名や typecheck）は、上流では loader が `can't load config: gofmt is a formatter`／`typecheck is not a linter, …` を返す。guff はどちらも `unknown linters` になる。rc はどちらも 3 で一致している。config ファイル経由のほうは既に一致している。
+  - `linters` は、linter の構築時に出る設定警告（exhaustive の deprecated キーなど）をまだ出さない。
+  - `linters --json` と `--enable-only` は未対応。

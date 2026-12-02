@@ -1,0 +1,1 @@
+unknown linters: 'nosuchone,nosuchtwo,nosuchthree', run 'golangci-lint help linters' to see the list of supported linters

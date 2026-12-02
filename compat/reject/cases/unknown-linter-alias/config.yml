@@ -1,0 +1,9 @@
+version: "2"
+linters:
+  default: none
+  # v1 aliases are not v2 linter names: `vet` and `gas` are unknown here,
+  # even though `guff migrate` rewrites them in a v1 file.
+  enable:
+    - vet
+  disable:
+    - gas

@@ -108,6 +108,24 @@ impl Default for LinterSelection {
 }
 
 impl LinterSelection {
+    /// The names in `enable` and then `disable` that are not linters, in the
+    /// order written, duplicates kept — `lintersdb.Validator.validateLintersNames`.
+    ///
+    /// Upstream checks both lists *as written*, before either is applied, so a
+    /// typo under `disable` refuses to start just like one under `enable`. guff
+    /// used to look only at the resolved enable set, so `disable: [nosuch]` ran
+    /// clean and `guff linters` validated nothing at all. The CLI's `-E` / `-D`
+    /// are appended to the lists by then (viper binds them to the same keys),
+    /// which is why they come after the config's names in the message.
+    pub fn unknown_names(&self, is_known: impl Fn(&str) -> bool) -> Vec<String> {
+        self.enable
+            .iter()
+            .chain(&self.disable)
+            .filter(|n| !is_known(n))
+            .cloned()
+            .collect()
+    }
+
     /// Merge CLI overrides on top of a file-based selection.
     pub fn with_cli_overrides(
         mut self,

@@ -2368,3 +2368,80 @@ fn cli_command_errors_exit_with_failure() {
         assert!(String::from_utf8_lossy(&out.stdout).contains("Usage:"));
     }
 }
+
+/// `lintersdb.Validator.validateLintersNames` runs inside `NewManager`, which
+/// `linters` builds exactly like `run`: every name in `enable` and then
+/// `disable` (config first, `-E` / `-D` appended) must be a linter, and the
+/// unknown ones are reported together, joined by a bare comma inside one pair
+/// of quotes. guff's `linters` validated nothing (exit 0, `nosuch` listed as
+/// enabled) and `run` looked only at the resolved enable set, so a typo under
+/// `disable` ran clean. Every row was measured on golangci-lint 2.15.0.
+#[test]
+fn cli_unknown_linter_names_in_either_list_refuse_to_start() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("go.mod"), "module ex\n\ngo 1.24\n").unwrap();
+    std::fs::write(dir.join("a.go"), "package ex\n").unwrap();
+    let write = |name: &str, body: &str| std::fs::write(dir.join(name), body).unwrap();
+    write("en.yml", "version: \"2\"\nlinters:\n  enable: [nosuch, govet, other]\n");
+    write("dis.yml", "version: \"2\"\nlinters:\n  disable: [nosuch]\n");
+    write("both.yml", "version: \"2\"\nlinters:\n  disable: [nosuch]\n  enable: [nope]\n");
+    write("all.yml", "version: \"2\"\nlinters:\n  default: none\n  enable: [all]\n");
+    write("alias.yml", "version: \"2\"\nlinters:\n  enable: [vet, gas]\n");
+    write(
+        "ok.yml",
+        "version: \"2\"\nlinters:\n  default: all\n  disable: [nolintlint, wsl, unused]\n  enable: [nolintlint]\n",
+    );
+    // A v1 file is run as `migrate` would rewrite it; its formatter names and
+    // aliases are not unknown (uber-go/fx's config in the corpus).
+    write("v1.yml", "linters:\n  enable: [gofumpt, vet]\n  disable: [golint]\n");
+    let cache = dir.join("cache");
+
+    let cases: &[(&[&str], Option<&str>)] = &[
+        (&["linters", "-c", "en.yml"], Some("'nosuch,other'")),
+        (&["linters", "-c", "dis.yml"], Some("'nosuch'")),
+        (&["linters", "-c", "both.yml"], Some("'nope,nosuch'")),
+        (&["linters", "-c", "all.yml"], Some("'all'")),
+        (&["linters", "-c", "alias.yml"], Some("'vet,gas'")),
+        (&["linters", "--no-config", "-E", "nosuch"], Some("'nosuch'")),
+        (&["linters", "--no-config", "-D", "nosuch"], Some("'nosuch'")),
+        (&["linters", "-c", "en.yml", "-E", "zz", "-D", "yy"], Some("'nosuch,other,zz,yy'")),
+        (&["run", "-c", "dis.yml", "./..."], Some("'nosuch'")),
+        (&["run", "--no-config", "-D", "nosuch", "./..."], Some("'nosuch'")),
+        (&["run", "-c", "en.yml", "-E", "zz", "-D", "yy", "./..."], Some("'nosuch,other,zz,yy'")),
+        (&["run", "-c", "alias.yml", "./..."], Some("'vet,gas'")),
+        // `-E` / `-D` are pflag `StringSlice`s: `a,b` is two names.
+        (&["linters", "--no-config", "-E", "nosuch,bodyclose"], Some("'nosuch'")),
+        (&["linters", "--no-config", "-D", "govet,errcheck"], None),
+        (&["run", "--no-config", "-D", "govet,errcheck", "./..."], None),
+        (&["linters", "-c", "ok.yml"], None),
+        (&["linters", "-c", "v1.yml"], None),
+    ];
+    for (args, want) in cases {
+        let out = Command::new(bin())
+            .args(*args)
+            .current_dir(dir)
+            .env("GUFF_CACHE", &cache)
+            .output()
+            .expect("spawn");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        match want {
+            Some(names) => {
+                assert_eq!(out.status.code(), Some(3), "args={args:?} stderr={stderr}");
+                assert_eq!(
+                    stderr.trim_end(),
+                    format!(
+                        "guff: unknown linters: {names}, run 'guff linters' to see the list \
+                         of supported linters"
+                    ),
+                    "args={args:?}"
+                );
+                assert!(out.stdout.is_empty(), "args={args:?}");
+            }
+            None => {
+                assert_eq!(out.status.code(), Some(0), "args={args:?} stderr={stderr}");
+                assert!(!stderr.contains("unknown linters"), "args={args:?} stderr={stderr}");
+            }
+        }
+    }
+}

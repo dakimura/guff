@@ -1,0 +1,6 @@
+version: "2"
+linters:
+  # `all` is a value of `default`, not a linter: in `enable` it is unknown.
+  default: none
+  enable:
+    - all

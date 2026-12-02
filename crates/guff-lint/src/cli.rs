@@ -107,12 +107,13 @@ struct RunArgs {
     #[arg(long, visible_alias = "default")]
     preset: Option<String>,
 
-    /// Enable an additional linter by name (repeatable).
-    #[arg(short = 'E', long = "enable")]
+    /// Enable an additional linter by name (repeatable; `a,b` is two names —
+    /// upstream's flag is a pflag `StringSlice`).
+    #[arg(short = 'E', long = "enable", value_delimiter = ',')]
     enable: Vec<String>,
 
     /// Disable a linter from the preset (repeatable).
-    #[arg(short = 'D', long = "disable")]
+    #[arg(short = 'D', long = "disable", value_delimiter = ',')]
     disable: Vec<String>,
 
     /// Run analyzers sequentially (tests / deterministic output).
@@ -212,12 +213,13 @@ struct LintersArgs {
     #[arg(long, visible_alias = "default")]
     preset: Option<String>,
 
-    /// Enable an additional linter by name (repeatable).
-    #[arg(short = 'E', long = "enable")]
+    /// Enable an additional linter by name (repeatable; `a,b` is two names —
+    /// upstream's flag is a pflag `StringSlice`).
+    #[arg(short = 'E', long = "enable", value_delimiter = ',')]
     enable: Vec<String>,
 
     /// Disable a linter from the preset (repeatable).
-    #[arg(short = 'D', long = "disable")]
+    #[arg(short = 'D', long = "disable", value_delimiter = ',')]
     disable: Vec<String>,
 }
 
@@ -402,16 +404,13 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
     // golangci-lint v2 linter names plus any linked module plugin — gated by
     // `cli_test::every_isolate_linter_name_resolves` — so a name that reaches
     // here is genuinely not a linter.
+    //
+    // The names as written are checked first (`LoadedRun::unknown_linters`, the
+    // upstream check); what is left for the resolver to refuse is a declared
+    // plugin that failed to build, which has already said why.
+    let unknown = if loaded.unknown_linters.is_empty() { unknown } else { loaded.unknown_linters.clone() };
     if !unknown.is_empty() {
-        let names = unknown
-            .iter()
-            .map(|n| format!("'{n}'"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        eprintln!(
-            "guff: unknown linters: {names}, run 'guff linters' to see the list \
-             of supported linters"
-        );
+        eprintln!("guff: {}", unknown_linters_message(&unknown));
         return Ok(crate::EXIT_CONFIG_ERROR);
     }
 
@@ -703,6 +702,8 @@ fn resolve_timeout(
 
 struct LoadedRun {
     selection: LinterSelection,
+    /// [`LinterSelection::unknown_names`]; the command refuses to start on it.
+    unknown_linters: Vec<String>,
     filter: IssueFilter,
     build_tags: Vec<String>,
     /// `run.modules-download-mode`, already overridden by the flag.
@@ -882,6 +883,7 @@ fn load_run_config(
         crate::config::validate_modules_download_mode(modules_download_mode_flag)?;
     }
 
+    let is_v1 = file.as_ref().is_some_and(ConfigFile::is_v1);
     let base = file
         .as_ref()
         .map(|c| c.linter_selection())
@@ -981,10 +983,29 @@ fn load_run_config(
         )));
     }
 
+    // `lintersdb.NewManager` validates the names once the plugins are built
+    // (above) and before any linter's context setter runs (gocritic, below).
+    // The error itself is raised by the commands, after `run` has logged the
+    // settings warnings the linter constructors print.
+    //
+    // A v1 file is not something upstream starts on at all; guff runs it as
+    // `migrate` would rewrite it, and a v1 list legitimately names formatters
+    // (`gofumpt`), aliases (`vet`) and linters v2 dropped (`golint`) — the
+    // corpus's uber-go/fx config enables `gofumpt`. Those keep going through
+    // the resolver's check in `run_cmd` only, as before.
+    let known = crate::registry::known_linter_names();
+    let unknown_linters = if is_v1 {
+        Vec::new()
+    } else {
+        selection.unknown_names(|name| {
+            known.contains(&name) || linter_settings.custom.contains_key(name)
+        })
+    };
+
     // gocritic validates its own option combinations from the linter's context
     // setter, so upstream only rejects them when gocritic is enabled — a stale
     // settings block under a disabled linter starts fine there and must here.
-    if selection.resolve_names().iter().any(|n| n == "gocritic") {
+    if unknown_linters.is_empty() && selection.resolve_names().iter().any(|n| n == "gocritic") {
         let gc = &linter_settings.gocritic;
         crate::config::validate_gocritic_options(
             gc.enable_all,
@@ -1029,6 +1050,7 @@ fn load_run_config(
 
     Ok(LoadedRun {
         selection,
+        unknown_linters,
         filter,
         settings_fingerprint,
         build_tags: run.build_tags,
@@ -1052,6 +1074,15 @@ fn load_run_config(
     })
 }
 
+/// `validateLintersNames`'s error: upstream joins the names with a bare `,`
+/// inside one pair of quotes (`'a,b'`), not one pair per name.
+fn unknown_linters_message(names: &[String]) -> String {
+    format!(
+        "unknown linters: '{}', run 'guff linters' to see the list of supported linters",
+        names.join(",")
+    )
+}
+
 fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
     let loaded = load_run_config(
         args.no_config,
@@ -1063,6 +1094,11 @@ fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
         &args.disable,
         None,
     )?;
+    // `linters` builds the same `lintersdb.Manager` as `run`, validator
+    // included, so a name that would stop `run` stops the listing too.
+    if !loaded.unknown_linters.is_empty() {
+        return Err(ConfigError::LinterSettings(unknown_linters_message(&loaded.unknown_linters)));
+    }
     let (enabled, disabled) = partition_linters(&loaded.selection);
     format_linters_listing(&enabled, &disabled, &mut std::io::stdout())
         .map_err(|e| ConfigError::Io(e))?;

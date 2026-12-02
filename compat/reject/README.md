@@ -97,12 +97,16 @@ the rules themselves are asserted at the unit level in
 | `gocritic-disable-all-and-disabled-checks` | same |
 | `gocritic-disable-all-enabling-nothing` | same |
 | `unknown-linter` | `Linters.Validate` — a name that is not a linter stops the run |
+| `unknown-linter-under-disable` | `Validator.validateLintersNames` — `disable` is checked as written too |
+| `unknown-linters-both-lists` | same; every unknown name, `enable` first, joined `'a,b,c'` |
+| `unknown-linter-alias` | same; v1 aliases (`vet`, `gas`) are not v2 names |
+| `unknown-linter-all` | same; `all` is a value of `default`, not a linter |
 
 Not covered, deliberately: upstream also compiles `path` / `path-except` /
 `text` / `source` as **Go** regexes and rejects the config when one fails. guff
 matches with Rust's `regex`, and the dialects disagree in both directions, so
 porting that check would reject configs golangci-lint runs.
 
-Also measured but not matched: upstream exits **3** on all of these, guff exits
-**2** (its documented error code, `docs/COMPATIBILITY.md`). The tier asserts
-"both refuse", not the number.
+Both tools exit **3** on all of these (`exitcodes.Failure`; guff matched it in
+#124). The tier itself asserts "both refuse", not the number — the exit code is
+asserted in `crates/guff-lint/tests/cli_test.rs`.
