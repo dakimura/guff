@@ -124,6 +124,11 @@ pub const EXIT_CONFIG_ERROR: i32 = 3;
 /// `guff_analysis::run_failure`.
 pub const EXIT_RUN_FAILURE: i32 = 3;
 
+/// Exit code when the run printed no issue but logged an error
+/// (golangci-lint's `exitcodes.ErrorWasLogged`), e.g. a path argument
+/// `go list` could not find.
+pub const EXIT_ERROR_WAS_LOGGED: i32 = 7;
+
 /// Exit code when `--timeout` / `run.timeout` is exceeded (golangci-lint uses 4).
 pub const EXIT_TIMEOUT: i32 = 4;
 
@@ -1014,6 +1019,27 @@ impl LintResult {
         issues
     }
 
+    /// `go list` errors golangci-lint logs instead of reporting
+    /// (`typechecking error: …`), see [`crate::typecheck::logged_package_errors`].
+    pub fn logged_errors(&self) -> Vec<String> {
+        let base = guff_build::getwd().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        crate::typecheck::logged_package_errors(&self.packages, &base)
+    }
+
+    /// Print [`Self::logged_errors`] the way golangci-lint's logrus does
+    /// (`level=error msg="[linters_context] typechecking error: …"`, the
+    /// message `%q`-quoted) and say whether there was any.
+    pub fn log_errors(&self) -> bool {
+        let logged = self.logged_errors();
+        for msg in &logged {
+            eprintln!(
+                "level=error msg={}",
+                guff_gostd::strconv::quote(&format!("[linters_context] typechecking error: {msg}"))
+            );
+        }
+        !logged.is_empty()
+    }
+
     /// Apply the configured post-processing filter and path display mode.
     pub fn filter_issues(&self, issues: Vec<Issue>) -> Vec<Issue> {
         self.filter_issues_fixing(issues, None).0
@@ -1259,6 +1285,10 @@ fn run_and_write_inner(
         });
 
     let result = run_linters(opts)?;
+    // `BuildIssuesFromIllTypedError` logs these while it collects the
+    // runner's errors — before an analyzer failure is returned, and before
+    // any issue is printed. logrus quotes the whole message (`%q`).
+    let logged = result.log_errors();
     // An analyzer error fails golangci's `goanalysis_metalinter`, and with it
     // the run: `Runner.Run` logs the warning, `run` returns the joined error,
     // no issue is printed and the exit code is `exitcodes.Failure`.
@@ -1336,11 +1366,10 @@ fn run_and_write_inner(
     if timing {
         eprintln!("guff: phase print {:.2}s", tp.elapsed().as_secs_f64());
     }
-    let code = if issues.is_empty() {
-        0
-    } else {
-        opts.issues_exit_code
-    };
+    // `setExitCodeIfIssuesFound`, then `setupExitCode`: an error-level log
+    // turns a code that is still 0 into `exitcodes.ErrorWasLogged` — also
+    // when issues were found under `--issues-exit-code 0`.
+    let code = run_exit_code(issues.is_empty(), opts.issues_exit_code, logged);
     let td = std::time::Instant::now();
     if rss_category_probe_enabled() {
         rss_category_probe(result);
@@ -1361,6 +1390,18 @@ fn run_and_write_inner(
         );
     }
     Ok(code)
+}
+
+/// `setExitCodeIfIssuesFound`, then `setupExitCode`: an error-level log turns
+/// a code that is still 0 into `exitcodes.ErrorWasLogged` — also when issues
+/// were found under `--issues-exit-code 0`.
+pub(crate) fn run_exit_code(no_issues: bool, issues_exit_code: i32, error_logged: bool) -> i32 {
+    let code = if no_issues { 0 } else { issues_exit_code };
+    if code == 0 && error_logged {
+        EXIT_ERROR_WAS_LOGGED
+    } else {
+        code
+    }
 }
 
 /// Whether `GUFF_DEBUG_RSS=3` asked for the destructive category probe.

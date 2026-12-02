@@ -140,6 +140,7 @@ fn run_one_pass(
     let cache = prepared.cache.as_ref().map(Arc::clone);
     let result = run_linters_on_graph(opts, &prepared.graph, cache, speculate)
         .map_err(RunError::from)?;
+    let logged = result.log_errors();
 
     let tf = Instant::now();
     let mut issues = result.unfiltered_issues();
@@ -172,11 +173,7 @@ fn run_one_pass(
     if timing {
         eprintln!("guff: phase print {:.2}s", tp.elapsed().as_secs_f64());
     }
-    Ok(if issues.is_empty() {
-        0
-    } else {
-        opts.issues_exit_code
-    })
+    Ok(crate::run_exit_code(issues.is_empty(), opts.issues_exit_code, logged))
 }
 
 fn reclaim_and_invalidate(prepared: &mut PreparedLint, paths: &[PathBuf]) -> Result<(), RunError> {

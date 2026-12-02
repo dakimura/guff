@@ -39274,3 +39274,16 @@ config ファイルがどこにも無いとき、guff は `IssuesConfig::default
 - `OutputConfig.sort_order` と `validateSortOrder`（`unsupported sort-order name "a"`・`… is repeated several times`）。上流と同じく path-mode の検査より先。終了コードは既存の設定エラーと同じ rc=2 で、上流の 3 とは違う（既存差）。
 
 **測定**（golangci-lint 2.15.0）: errcheck＋staticcheck、2 package・3 file、severity rule で `error`／`medium`／`info`（classic 外）を付けた。既定・`[file]`・`[severity, file]`・`[linter, severity, file]`・`[file, severity]` の 5 通りすべてで、印字順が上流と一致した。`[linter]` 単独では同じ linter 内が同順位になり、上流は入力順（pdqsort は 12 件以下なら挿入 sort）で出す。guff の入力順は上流と違うので、そこは一致しない。golden は多重集合で比べるので順序を見られない。そのため `tests/sort_order_test.rs` で印字順を assert している。
+
+### 2026-12-02 — 引数を上流の `buildArgs` で整え、見つからない引数を `typechecking error` としてログする（#114 の「別件」）
+
+- **既定の pattern は `./...`**。guff の `guff run` は引数なしで `.` だけを lint していた。上流の `buildArgs` は引数なしを `./...` にする。root に package の無いモジュールでは、guff は黙って 0 件で終わっていた。
+- **`.` でも絶対パスでもない引数には `./` を付ける**（`buildArgs`）。`q` は dir `q` になり、`example.com/m/q` は dir `./example.com/m/q`（普通は無い）になる。guff は import path として扱っていたので、`q` は「std に無い」、`q/...` は 0 件、in-module の import path は lint 対象になっていた。config 探索（`args[0]`）は上流どおり生の引数のまま。
+- **位置の無い root の list error はログする**（`BuildIssuesFromIllTypedError` の `parseError` 失敗側）。対象は `./nodir`・`./nodir/...`・存在しない `.go`。出力は `level=error msg="[linters_context] typechecking error: <go list の Err>"`。同じ文言は 1 回だけ出す。終了コードは、issue が 0 件なら rc=7（`setupExitCode` の `ErrorWasLogged`）、issue があれば `--issues-exit-code` の値。ただしその値が 0 のときは 7 になる（上流で実測）。ログは analyzer の失敗（rc=3）より前に出す。`--watch` も同じ規則に従う。実装は `typecheck::logged_package_errors`・`LintResult::log_errors`・`run_exit_code`。
+- **`go list` 自体が非 0 で終わる形**は、go/packages の `invokeGo` の workaround を移植した（`golist::adhoc_error_entry`、x/tools v0.52.0 の順）。対象は `./a.go ./x/missing.go`・`./p/a.go ./q/b.go`（`named files must all be in one directory`）。stderr から `command-line-arguments` の error entry を 1 つ作り、同じくログする。この entry は cache しない。guff はこれまで `guff: go list failed` で rc=2 だった。
+
+**測定**（golangci-lint 2.15.0、go1.27.1、errcheck）: 上の全形、混在（`q ./nodir`）、同じ引数 2 回、存在しない `...` 2 つで、stderr・終了コード・finding が上流と一致した。cli test は `cli_run_builds_args_and_logs_missing_paths`。
+
+**上流が tree の関数でない所**: `q ./nodir` で、壊れた root の action が run 全体を `cancel()` する。cold cache では import のある root の finding が消え `0 issues.`／rc=7 になる。warm cache か import の無い root だと残る（3 回中 1 回）。guff は残す側にした（rc=1）。
+
+**別件（未着手）**: `./emptydir` は上流では `parseLoadedPackagesErrors` の `no Go files`（rc=5、`Running error: context loading failed: … package ./empty: no go files to analyze`）になる。`./...` が 0 package のときも rc=5。guff は rc=0 で何も出さない。`invokeGo` の `no Go files in` 分岐は未移植。JSON 出力の `Report`（`Error` を含む）は guff では常に null。件数要約（`0 issues.`）を出さない既存差もある。
