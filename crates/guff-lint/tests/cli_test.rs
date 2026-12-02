@@ -2207,3 +2207,90 @@ running `go mod tidy` may solve the problem\"\n"
         }
     }
 }
+
+/// An absolute-path argument with no package is named by its package path,
+/// like go/packages' golang.org/issue/33157 workaround: the main and replaced
+/// modules of `go list -m -json all` map directories to import paths. Under
+/// `-mod=vendor` (a `vendor/` dir) `all` fails; golangci-lint's load then
+/// keeps the path unless no linter needs export data (revive alone), when
+/// go/packages falls back to `go list -m -json`. Every case was measured
+/// against golangci-lint 2.15.0 / go1.27.1.
+#[test]
+fn cli_run_absolute_path_arg_is_named_by_package_path() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let module = tmp.path().join("m");
+    for dir in ["ok", "emptydir", "sub/inner", "rep/e"] {
+        std::fs::create_dir_all(module.join(dir)).unwrap();
+    }
+    std::fs::write(module.join("ok/a.go"), "package ok\n").unwrap();
+    std::fs::write(
+        module.join("go.mod"),
+        "module example.com/m\n\ngo 1.24\n\nrequire example.com/rep v0.0.0\n\nreplace example.com/rep => ./rep\n",
+    )
+    .unwrap();
+    // A nested module that is not in the build list: its directory still
+    // belongs to the main module's prefix.
+    std::fs::write(module.join("sub/go.mod"), "module example.com/sub\n\ngo 1.24\n").unwrap();
+    std::fs::write(module.join("rep/go.mod"), "module example.com/rep\n\ngo 1.24\n").unwrap();
+    let errcheck = "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n";
+    let revive = "version: \"2\"\nlinters:\n  default: none\n  enable: [revive]\n";
+    std::fs::write(module.join(".golangci.yml"), errcheck).unwrap();
+    let vendored = tmp.path().join("v");
+    std::fs::create_dir_all(vendored.join("e")).unwrap();
+    std::fs::create_dir_all(vendored.join("vendor")).unwrap();
+    std::fs::write(vendored.join("vendor/modules.txt"), "").unwrap();
+    std::fs::write(vendored.join("go.mod"), "module example.com/v\n\ngo 1.24\n").unwrap();
+    std::fs::write(vendored.join("errcheck.yml"), errcheck).unwrap();
+    std::fs::write(vendored.join("revive.yml"), revive).unwrap();
+
+    let cache_dir = tmp.path().join("guff-cache");
+    let m = module.to_string_lossy().into_owned();
+    let v = vendored.to_string_lossy().into_owned();
+    let no_go_files = |path: &str| {
+        format!(
+            "level=error msg=\"Running error: context loading failed: failed to load packages: \
+failed to load packages: package {path}: no go files to analyze\"\n"
+        )
+    };
+    let mut cases: Vec<(&std::path::Path, Vec<String>, String)> = vec![
+        (&module, vec![format!("{m}/emptydir")], no_go_files("example.com/m/emptydir")),
+        (&module, vec![m.clone()], no_go_files("example.com/m")),
+        (&module, vec![format!("{m}/sub/inner")], no_go_files("example.com/m/sub/inner")),
+        (&module, vec![format!("{m}/rep/e")], no_go_files("example.com/rep/e")),
+        (&module, vec![format!("{m}/ok"), format!("{m}/emptydir")], no_go_files("example.com/m/emptydir")),
+        // A relative spelling of the same directory is named as given.
+        (&module, vec!["./emptydir".into(), format!("{m}/emptydir")], no_go_files("./emptydir")),
+        (
+            &vendored,
+            vec!["-c".into(), "errcheck.yml".into(), format!("{v}/e")],
+            no_go_files(&format!("{v}/e")),
+        ),
+        (
+            &vendored,
+            vec!["-c".into(), "revive.yml".into(), format!("{v}/e")],
+            no_go_files("example.com/v/e"),
+        ),
+    ];
+    // Containment is lexical: through a symlink (macOS `/var` → `/private/var`)
+    // the directory is outside every module root and keeps its path.
+    let canonical = std::fs::canonicalize(&module).unwrap();
+    let c = canonical.to_string_lossy().into_owned();
+    if c != m {
+        cases.push((&module, vec![format!("{c}/emptydir")], no_go_files(&format!("{c}/emptydir"))));
+    }
+    for (dir, args, stderr_want) in &cases {
+        let out = Command::new(bin())
+            .arg("run")
+            .args(args)
+            .current_dir(dir)
+            .env("PWD", dir)
+            .env("GUFF_CACHE", &cache_dir)
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(5), "{args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+        assert_eq!(&stderr, stderr_want, "{args:?}");
+        assert!(stdout.is_empty(), "{args:?}: nothing is printed\nstdout:\n{stdout}");
+    }
+}

@@ -39344,3 +39344,25 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 **残り**:
 - **絶対パス引数**（`/abs/m/emptydir`）は、rc=5 は一致するが文言の package 名が違う。上流は `package example.com/m/emptydir` を出す。go/packages の golang.org/issue/33157 回避策で、error 付きの絶対パス ImportPath を `go list -m -json all` の main／replace module から package path に直しているため。guff は絶対パスのまま出す。
 - `invokeGo` の `no Go files in` 分岐（go list 自体が失敗する形）は未移植。JSON `Report`、件数要約（`N issues:`）は既存差のまま。
+
+### 2026-12-03 — 絶対パス引数の package 名（go/packages の golang.org/issue/33157 回避策）（#118 の「残り」）
+
+- `go list -e` は、package の無い絶対パス引数（`no Go files in`、`directory not found`）を、ImportPath がそのパス自身の偽 package として返す。go/packages の `createDriverResponse` はこれを `getPkgPath` で package path に直す。guff の `go_list_driver` に同じ書き換えを移植した（`determine_root_dirs`／`pkg_path_in_roots`）。結果、`/abs/m/emptydir` は `package example.com/m/emptydir: no go files to analyze` になる。
+  - root dir の求め方: `go env -json GOMOD GOPATH` で `GOMOD` が空でなければ、`go list -m -json all` の Main と replace された module の `Dir → Path`。空なら `$GOPATH/src → ""`。いちばん長い root を採り、`path.Join`。
+  - 包含判定は字句的（`filepath.Rel`＋`IsLocal`）。symlink は辿らない。macOS で `/private/var/…` と綴った引数は、`$PWD` 由来の `/var/…` の module Dir の外になり、絶対パスのまま残る。上流も同じ。
+  - 入れ子の module（build list に無い `sub/go.mod`）の中の dir は、main module の prefix で `example.com/m/sub/inner` になる。上流も同じ。
+  - 追加の `go` 呼び出しは、error 付きの絶対パス package があるときだけ（`go env` と `go list -m` が 1 回ずつ）。`./...` の run では呼ばない。
+- **`-mod=vendor`（`vendor/` がある module）は linter 構成で答えが変わる**。`go list -m -json all` は `can't compute 'all' using the vendor directory` で失敗する。go/packages の `invokeGo` は、export data を使う load（`usesExportData`＝`NeedExportFile`）では、失敗した go コマンドの stdout（空）を成功として返す。このため root が 0 個になり、名前は書き換わらない。syntax だけの load では失敗が返り、`go list -m -json` に fallback して書き換わる。
+  - golangci の load mode は有効な linter の和（`findLoadMode`）で、`NeedExportFile` を足すのは `WithLoadForGoAnalysis()` だけ。これを付けないのは fast 集合＋revive＋formatter 系。revive は `ConsiderSlow()` だけで、`analyzers_are_syntax_only`（fast 集合）とは別の述語になる（`upstream_load_uses_export_data`、`Config::upstream_export_data`）。
+- **測定**（golangci-lint 2.15.0、go1.27.1）: 次の形すべてで stderr と rc が上流と一致した（cli test `cli_run_absolute_path_arg_is_named_by_package_path`）。
+  - module 内の空 dir、module root そのもの、入れ子 module の内側、replace 先 module の内側
+  - `abs/ok abs/emptydir`、`./emptydir abs/emptydir`（相対の綴りが先なら `./emptydir` のまま）
+  - vendor × errcheck／godot／misspell／revive／unused、`--no-config`
+  - symlink 越しの綴り、go.work の 2 module、module 外の空 dir（export 構成）、GOPATH モード（`foo/bar`）
+- **別件（未着手）**:
+  - module 外で syntax だけの構成のとき、go list 自体が `go.mod file not found` で失敗する。上流は `failed to load with go/packages: err: exit status 1: stderr: …`、rc=3。guff は `guff: go list failed …`、rc=2。
+  - GOPATH モード（`GO111MODULE=off`）では、上流だけが `[formatter] gci: reading go.mod` と `[gomod_salt]` の 2 行を出す。
+  - 件数要約（`0 issues.`、show-stats）は既存差のまま。
+  - `run.modules-download-mode` を guff は `go list` に渡していない（既存差）。上流は `-mod=X` を付けるので、`vendor/` があって `modules-download-mode: mod` のときは `go list -m -json all` が通り、名前が書き換わる。guff は書き換えない。
+  - go_list_driver の `seen` による重複処理は、上流（`golist.go` の 36188 回避策）と残す側が逆で、`additionalErrors` の付け替えも未移植（既存差）。書き換えで同名になった偽 package（GOPATH の `$GOPATH/src/fmt` など）はこの経路に入る。
+  - 細部: GOPATH の `..` を clean しない（上流は `filepath.Abs`）。`WithNoopFallback`（Go < 1.22 の intrange）と syntax の module plugin は「export 構成」と判定する。どちらも vendor＋絶対パスの空 dir と重なったときだけ差になる。

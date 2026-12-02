@@ -35,6 +35,15 @@ pub struct Config {
     /// [`TypecheckEnv::from_source`](crate::TypecheckEnv). Default `true`
     /// (hybrid cold path); set `GUFF_DEP_SOURCE=0` to force the export-data path.
     pub dep_source: bool,
+    /// Whether golangci-lint's own go/packages load for this run uses export
+    /// data (`NeedExportFile`: some enabled linter is built with
+    /// `WithLoadForGoAnalysis()`). go/packages' `invokeGo` then takes a failed
+    /// `go list` for an empty success, which only shows where guff runs an
+    /// extra `go list` to mirror upstream: the golang.org/issue/33157 rename
+    /// of absolute-path arguments (`go list -m -json all` fails under
+    /// `-mod=vendor`, and only a syntax-only load falls back to `go list -m`).
+    /// Default `true`.
+    pub upstream_export_data: bool,
 }
 
 impl Default for Config {
@@ -48,6 +57,7 @@ impl Default for Config {
             overlay: HashMap::new(),
             disable_cache: false,
             dep_source: true,
+            upstream_export_data: true,
         }
     }
 }

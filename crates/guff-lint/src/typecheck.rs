@@ -279,10 +279,9 @@ pub fn logged_package_errors(packages: &[Arc<Package>], base: &Path) -> Vec<Stri
 /// exit-5 line.
 ///
 /// `<PkgPath>` is `go list`'s `ImportPath`. For an absolute-path argument
-/// that is the path itself; go/packages renames it to the package path
-/// (its golang.org/issue/33157 workaround, from `go list -m -json all`),
-/// which guff's driver does not port, so `/abs/m/emptydir` is named as
-/// given where upstream says `example.com/m/emptydir`.
+/// with no package that is the path itself, which the driver renames to the
+/// package path like go/packages (golang.org/issue/33157), so
+/// `/abs/m/emptydir` is named `example.com/m/emptydir`.
 pub fn package_loader_error(roots: &[Arc<Package>]) -> Option<guff_packages::LoadError> {
     for pkg in roots {
         for err in &pkg.errors {
