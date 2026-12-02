@@ -6893,6 +6893,25 @@ fn testifylint_flags_common_anti_patterns() {
         messages.iter().all(|m| !m.contains("suite-thelper")),
         "suite-thelper should be off by default: {messages:?}"
     );
+    // `implements` answers are memoized per package, keyed by type: the
+    // `notT.Parallel()` next to the third `s.T().Parallel()` stays silent, and
+    // `SuiteGood.SetupTest` does not inherit `SuiteBad`'s conflict.
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| m.starts_with("suite-broken-parallel"))
+            .count(),
+        3,
+        "suite-broken-parallel: {messages:?}"
+    );
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| m.contains("method conflicts with suite.SetupTestSuite"))
+            .count(),
+        1,
+        "suite-method-signature: {messages:?}"
+    );
 }
 
 #[test]

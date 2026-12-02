@@ -316,6 +316,16 @@ fn new_call_meta<'a>(pass: &Pass<'_>, call: &'a CallExpr) -> Option<CallMeta<'a>
     if !matches!(artifacts.objects.get(obj_id), ObjectData::Func(_)) {
         return None;
     }
+    // `parse_testify_callee` only accepts `assert.Fn` / `require.Fn` and the
+    // `(*assert.Assertions).Fn` / `(*require.Assertions).Fn` methods. Both
+    // renderings start with the path of the package that declares the object
+    // (a method's receiver type is declared in the method's own package), so an
+    // object from any other package can never match: skip rendering its name.
+    // That is nearly every call in a package (PERF_TASKS_V9 V9-27).
+    let pkg_path = artifacts.packages.get(obj_id.pkg(&artifacts.objects)?).path();
+    if pkg_path != ASSERT_PKG && pkg_path != REQUIRE_PKG {
+        return None;
+    }
     // Prefer type_func_name so methods become `(*pkg.Assertions).Fn`
     // (call_name collapses them to `pkg.Fn` and mis-classifies as package calls).
     let name = code::type_func_name(
@@ -3001,7 +3011,10 @@ fn lookup_named_type_uncached(pass: &Pass<'_>, pkg_path: &str, name: &str) -> Op
     for i in 0..artifacts.packages.len() {
         let pid = artifacts.packages.id_at(i);
         let pkg = artifacts.packages.get(pid);
-        if cut_vendor(pkg.path()) != pkg_path {
+        // `cut_vendor` returns a suffix of its argument, so this is a necessary
+        // condition, and far cheaper than the `rfind("/vendor/")` behind it
+        // (that searcher was 15% of testifylint, PERF_TASKS_V9 V9-27).
+        if !pkg.path().ends_with(pkg_path) || cut_vendor(pkg.path()) != pkg_path {
             continue;
         }
         let oid = scope_lookup(&artifacts.scopes, pkg.scope(), name)?;
@@ -3013,7 +3026,33 @@ fn lookup_named_type_uncached(pass: &Pass<'_>, pkg_path: &str, name: &str) -> Op
     None
 }
 
+/// Memo for [`implements_iface`], keyed by `(typ, iface)`.
+///
+/// The callers ask the same question over and over — every `t.Parallel()`,
+/// `s.T().Run(..)` and suite-method receiver in a package checks `*testing.T`
+/// or the suite type against the same two or three interfaces — and each
+/// answer walks the method sets (`lookup_field_or_method`, `missing_method`).
+/// The answer depends only on the two types, and `TypeId`s are stable for one
+/// package's arena, so it is reset per package next to [`TYPE_SCRATCH`].
+thread_local! {
+    static IMPLEMENTS_MEMO: RefCell<HashMap<(TypeId, TypeId), bool>> =
+        RefCell::new(HashMap::new());
+}
+
+fn reset_implements_memo() {
+    IMPLEMENTS_MEMO.with(|c| c.borrow_mut().clear());
+}
+
 fn implements_iface(pass: &Pass<'_>, typ: TypeId, iface: TypeId) -> bool {
+    if let Some(hit) = IMPLEMENTS_MEMO.with(|c| c.borrow().get(&(typ, iface)).copied()) {
+        return hit;
+    }
+    let found = implements_iface_uncached(pass, typ, iface);
+    IMPLEMENTS_MEMO.with(|c| c.borrow_mut().insert((typ, iface), found));
+    found
+}
+
+fn implements_iface_uncached(pass: &Pass<'_>, typ: TypeId, iface: TypeId) -> bool {
     with_types_mut(pass, |types, objects, packages| {
         if api_implements(types, objects, packages, typ, iface) {
             return true;
@@ -4556,6 +4595,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // Fresh scratch for this package (rayon workers reuse threads across pkgs).
     reset_type_scratch();
     reset_named_type_memo();
+    reset_implements_memo();
 
     let options = pass
         .settings::<TestifylintOptions>("testifylint")

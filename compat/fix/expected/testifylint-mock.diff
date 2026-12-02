@@ -89,7 +89,7 @@
  	s.T().Run("sub", func(t *testing.T) {
  		assert.Equal(t, 1, 2)
  	})
-@@ -135,13 +135,13 @@
+@@ -135,9 +135,7 @@
  func (s *SuiteBad) SetupTest(_ int) {}
  
  func (s *SuiteBad) TestParallelBroken() {
@@ -98,6 +98,17 @@
 -		s.T().Parallel()
  	})
  }
+ 
+@@ -152,7 +150,6 @@
+ func (s *SuiteBad) TestParallelOnOtherType() {
+ 	var x notT
+ 	x.Parallel()
+-	s.T().Parallel()
+ }
+ 
+ // SuiteGood implements suite.SetupTestSuite, which SuiteBad above does not:
+@@ -164,6 +161,8 @@
+ func (s *SuiteGood) SetupTest() {}
  
  func (s *SuiteBad) helperWithoutTHelper() {
 +	s.T().Helper()

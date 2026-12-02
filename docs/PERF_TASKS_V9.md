@@ -94,6 +94,7 @@
 | printer の行探索を直前の行から始める（V9-24。二分探索） | — | — | 0（`search_ints_hinted` と `FileSet` の hinted 版 2 つ） | instructions cold −1.0〜−1.2% / seed warm −1.5〜−1.7%（全ペア同符号）、wall・RSS 中立 |
 | godot の再パースで関数本体を作らない（V9-25。仕事量） | — | — | 0（godot の reparse mode と guard 1 つ） | instructions seed warm −0.9〜−1.1%（全 5 ペア同符号）/ cold −0.7〜−1.7%（11 ペア中 9）、wall・RSS 中立 |
 | misspell の正規表現で capture を取らない（V9-26。仕事量） | — | — | 0（`notwords.rs` の置換ヘルパ 1 つ） | instructions seed warm −0.6〜−0.9%（全 6 ペア同符号）/ cold は順序効果で ±2% 揺れて判定不能、wall・RSS 中立 |
+| testifylint で testify 以外の呼び出しと同じ implements を早く捨てる（V9-27。仕事量） | — | — | 0（`testifylint.rs` の前置判定 2 つと memo 1 つ） | instructions seed warm −1.7〜−2.2% / cold −1.4〜−2.9%（どちらも全 6 ペア同符号）、RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1500,6 +1501,42 @@ scout は「`.` の前置フィルタで `RE_HOST` を飛ばす」案を出し�
 | wall / max RSS | | | 揺れの内側 |
 
 `misspell::run` の包含は 0.18s → 0.12s（−33%）でした。残りは `diffs_in_line` の self（単語走査、0.074s）と、DFA の `find_fwd`／`find_rev` です。
+
+
+### V9-27 — testifylint で testify 以外の呼び出しと同じ implements を早く捨てる（**完了 / 2026-12-03。instructions seed warm −1.7〜−2.2%**）
+
+V9-25 の「次の候補」にあった `testifylint::run`（prometheus cold で包含 2.08%、0.222s）を、profile で分解しました。
+上流（testifylint v1.6.4 の `analyzer.go`）は testify を import しないパッケージも skip しません（コメントで明言しています）。
+そのため、パッケージ単位のゲートは入れていません。仕事は次の 3 か所に散っていました。
+
+1. **`lookup_named_type_uncached` の `cut_vendor`（15%）**。memo の miss は、型 closure の全パッケージ（prometheus で約 1455）の path に `rfind("/vendor/")` を掛けます。
+   そのたびに `StrSearcher::new` が作られていました。`cut_vendor` は引数の suffix を返すので、`ends_with(pkg_path)` は必要条件です。
+   これを先に見て、ほぼ全部を `rfind` の前に落とします。
+2. **`implements_iface`（0.069s）**。`t.Parallel()`・`s.T().Run(..)`・suite メソッドの受け手は、同じパッケージで同じ「`*testing.T` は `assert.TestingT` を満たすか」を何度も聞きます。
+   そのたびに method set を引いていました（`lookup_field_or_method`・`missing_method`）。答えは 2 つの型だけで決まり、`TypeId` はパッケージの arena の中で安定しています。
+   そこで、`(typ, iface)` をキーにパッケージ単位の memo を置きました（`TYPE_SCRATCH` の隣でリセット）。
+3. **`new_call_meta`（0.051s）**。全 `CallExpr` で `type_func_name` を描画し、`parse_testify_callee` が `format!` で 2 つの prefix を作っていました。
+   受け入れる形は `assert.Fn`／`require.Fn` と `(*assert.Assertions).Fn`／`(*require.Assertions).Fn` だけで、どちらも object を宣言したパッケージの path で始まります（メソッドの受け手型はメソッドと同じパッケージで宣言される）。
+   そこで、object のパッケージが assert／require でなければ描画せずに捨てます。
+
+**同一性の確認**:
+- fixture（`bad.go`）に 2 形を足しました。同じ suite メソッドの中で、`*testing.T` ではない型の `.Parallel()` は出ず、`s.T().Parallel()` は出る形。もう 1 つは、同じ `SetupTestSuite` を満たす suite 型と満たさない suite 型です。
+  上流 2.15.0 で golden を取り直し、Rust テストでは件数で assert しています。
+- corpus のうち testify を require する 41 リポジトリで、testifylint だけを有効（`enable-all: true`、`max-same-issues: 0`）にして main と新バイナリを走らせました（指摘は合計約 1.4 万件）。
+  38 リポジトリはバイト一致でした。残る 3 リポジトリ（argo-rollouts・authelia・cli）は集合として一致し、違うのは**同じ line:col の 2 件の並び順だけ**です。
+  これは既存の非決定性です。main 同士でも実行ごとに入れ替わります（cli の `api/queries_repo_test.go:1043:2` の `formatter` と `require-error` で、main を 3 回走らせると 2 通りの順が出た）。
+
+実測（prometheus `./...`、`.golangci.yml`、`--no-cache`、profiling ビルド 2 本、main と交互に 6 ラウンド、順序はラウンドごとに入れ替え）。出力 174 行は全ラウンドでバイト一致しました:
+
+| | main | after | |
+|---|---:|---:|---|
+| seed warm instructions | 77.56〜77.66G | **75.95〜76.25G** | **−1.7〜−2.2%**、全 6 ペアで同符号 |
+| cold instructions | 106.6〜108.5G | **105.08〜105.31G** | **−1.4〜−2.9%**、全 6 ペアで同符号 |
+| cold / seed warm max RSS | 1352〜1381 / 1281〜1321 MiB | 1346〜1385 / 1280〜1314 MiB | 中立 |
+
+`testifylint::run` の包含は 0.222s → 0.070s（−68%）です。残りは `check_call`（0.019s）と `new_call_meta`（testify の呼び出しの描画、0.014s）です。
+
+**次の候補**（V9-25 の profile から）: `sa1019::run` 1.84%（scanner が 18% ＝依存のコメントの再パース）、`govet::inline::run` 1.77%。
 
 ---
 
