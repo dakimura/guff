@@ -27,7 +27,8 @@ python3 - "$json" "$OUT" <<'PY'
 import json, sys
 
 with open(sys.argv[1]) as fh:
-    issues = json.load(fh).get("Issues") or []
+    # The `N issues:` summary (`output.show-stats`) follows the JSON on stdout.
+    issues = json.JSONDecoder().raw_decode(fh.read().lstrip())[0].get("Issues") or []
 
 lines = sorted(
     "{}:{}:{}:{}:{}".format(

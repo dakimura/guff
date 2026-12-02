@@ -39,6 +39,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from normalize import extract_issues_json  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COVDIR = os.path.join(ROOT, "compat", "coverage")
 INVENTORY = os.path.join(COVDIR, "inventory.json")
@@ -206,8 +209,12 @@ def check_id_of(linter: str, text: str) -> str | None:
 
 def _scan_json(path: str) -> collections.Counter:
     fired = collections.Counter()
+    # Both tools print the `N issues:` / `* linter: n` summary
+    # (`output.show-stats`) after a JSON report on stdout, so the file is not
+    # one JSON document; take the object that carries `Issues`.
     try:
-        data = json.load(open(path, encoding="utf-8"))
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            data = extract_issues_json(fh.read())
     except Exception:
         return fired
     for issue in data.get("Issues") or []:
