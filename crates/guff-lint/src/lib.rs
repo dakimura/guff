@@ -164,6 +164,9 @@ pub struct LintOptions {
     pub issues_exit_code: i32,
     /// Passed to `go list` as `-tags=...`.
     pub build_tags: Vec<String>,
+    /// `run.modules-download-mode` / `--modules-download-mode`, passed to
+    /// `go list` as `-mod=<mode>`. `None` (or empty) leaves `go` its default.
+    pub modules_download_mode: Option<String>,
     /// Include test packages (`run.tests`).
     pub tests: bool,
     /// Post-processing filter (`issues` + `severity`).
@@ -409,6 +412,7 @@ impl LintOptions {
             sequential: false,
             issues_exit_code: 1,
             build_tags: Vec::new(),
+            modules_download_mode: None,
             tests: false,
             settings_fingerprint: String::new(),
             filter: IssueFilter::default(),
@@ -539,11 +543,27 @@ pub(crate) struct PreparedLint {
     pub(crate) speculate_job: Option<guff_packages::SpeculativeSeedJob>,
 }
 
-fn metadata_and_full_cfg(opts: &LintOptions) -> (Config, Config, LoadMode, bool, bool) {
-    let mut build_flags = Vec::new();
-    if !opts.build_tags.is_empty() {
-        build_flags.push(format!("-tags={}", opts.build_tags.join(",")));
+/// golangci-lint's `PackageLoader.makeBuildFlags`, minus `-buildvcs=false`:
+/// the build tags, then `-mod=<run.modules-download-mode>`.
+///
+/// Tags are spelled `-tags=a,b` where upstream passes `-tags`, `a b`: cmd/go
+/// splits either into the same list (`tagsFlag.Set`), and the native lister
+/// reads only this spelling. `-buildvcs=false` is left out because `go list`
+/// stamps VCS information only for `-export` or the `Stale` fields, and the
+/// native lister refuses any flag it does not model.
+fn go_build_flags(build_tags: &[String], modules_download_mode: Option<&str>) -> Vec<String> {
+    let mut flags = Vec::new();
+    if !build_tags.is_empty() {
+        flags.push(format!("-tags={}", build_tags.join(",")));
     }
+    if let Some(mode) = modules_download_mode.filter(|m| !m.is_empty()) {
+        flags.push(format!("-mod={mode}"));
+    }
+    flags
+}
+
+fn metadata_and_full_cfg(opts: &LintOptions) -> (Config, Config, LoadMode, bool, bool) {
+    let build_flags = go_build_flags(&opts.build_tags, opts.modules_download_mode.as_deref());
     let sequential = opts.sequential || opts.concurrency == Some(1);
     let analysis_mode = load_for_go_analysis();
     let metadata_mode = LoadMode::NEED_NAME
@@ -955,10 +975,11 @@ fn open_issue_cache(opts: &LintOptions) -> Option<IssueCache> {
     let mut names: Vec<&str> = opts.analyzers.iter().map(|a| a.name).collect();
     names.sort_unstable();
     // Keys alone are not enough: two runs that enable the same linters with
-    // different settings must not share cache entries.
+    // different settings must not share cache entries. `-mod` picks which copy
+    // of a dependency (`vendor/` or the module cache) is type-checked against.
     let settings_fp = format!(
-        "keys={:?} raw={}",
-        opts.settings, opts.settings_fingerprint
+        "keys={:?} raw={} mod={:?}",
+        opts.settings, opts.settings_fingerprint, opts.modules_download_mode
     );
     let salt = build_salt(
         guff_version(),

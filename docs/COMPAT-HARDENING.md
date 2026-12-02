@@ -39288,6 +39288,27 @@ config ファイルがどこにも無いとき、guff は `IssuesConfig::default
 
 **別件（未着手）**: `./emptydir` は上流では `parseLoadedPackagesErrors` の `no Go files`（rc=5、`Running error: context loading failed: … package ./empty: no go files to analyze`）になる。`./...` が 0 package のときも rc=5。guff は rc=0 で何も出さない。`invokeGo` の `no Go files in` 分岐は未移植。JSON 出力の `Report`（`Error` を含む）は guff では常に null。件数要約（`0 issues.`）を出さない既存差もある。
 
+### 2026-12-03 — `run.modules-download-mode` を `go list` に渡す（`-mod=<mode>`）
+
+- guff は `run.modules-download-mode` をパースするだけで、`go list` に渡していなかった。上流の `PackageLoader.makeBuildFlags` は `-mod=<mode>` を付ける。`vendor/` のある module で `readonly`／`mod` を指定すると、上流は replace 先（または module cache）の依存で型検査し、guff は常に `vendor/` の依存で型検査していた。errcheck なら finding の有無が変わる。
+- 移植した内容:
+  - `-mod=<mode>`（`go_build_flags`）。
+  - CLI の `--modules-download-mode`。viper と同じく、設定ファイルの値をフラグが上書きする。空の値は未指定と同じ。
+  - `Run.Validate` の `invalid modules download path X, only (mod|readonly|vendor) allowed`。検証順は relative-path-mode → これ → `output.sort-order`。`--no-config` でもフラグを検証する。
+  - issues cache の salt にもモードを入れた。
+- native lister は、cmd/go の既定と同じ意味になる形だけを自前で list する。`vendor/modules.txt` があるときの `vendor`、`vendor/` が無いときの `readonly` の 2 つ。それ以外は `UnsupportedBuildFlags` で `go list` に回す。`mod`（go.mod を書き換えうる）、別の依存を選ぶ形、workspace モードがこれに当たる。
+- `-tags` は guff では `-tags=a,b`、上流では `-tags`, `a b` と綴る。cmd/go の `tagsFlag.Set` はどちらも同じリストに分ける。native lister はこの綴りしか読まないので、`-tags=a,b` のまま残した。`-buildvcs=false` は付けない。`go list` が VCS を stamp するのは `-export` か `Stale` 系のフィールドを要求したときだけで、native lister は知らないフラグを全部 bail するため。
+- **測定**（golangci-lint 2.15.0、go1.27.1）: cli test `modules_download_mode_test.rs` に固定した。
+  - vendor あり × {未指定, vendor, readonly, mod, 空}：フラグでも設定ファイルでも finding と rc が一致した。
+  - フラグによる設定値の上書き（両方向）。
+  - vendor なし × {readonly, mod} は一致した。vendor なし × vendor は、どちらも `go: inconsistent vendoring` で失敗する。
+  - 不正値（フラグ／設定ファイル／`--no-config`）と、ほかの設定エラーとの優先順位。
+  - native list は `GUFF_NATIVE_LIST=verify` で OK を確認した。bail する形は `go list` に回る。
+- **既存差（未着手）**:
+  - 設定エラーと load 失敗の rc は、guff が 2、上流が 3（`relative-path-mode` などでも同じ）。
+  - #120（絶対パス引数の package 名）がマージされると、その `go list -m -json all` も `cfg.build_flags` を読むので `-mod` が付く（上流と同じ）。
+  - `-mod` が渡らない `go` 呼び出しが 2 つ残っている。`GUFF_EXPORT_REUSE=1` の `fetch_package_exports`（opt-in、`-tags` も同じく渡らない）と、govet inline の `dependency_dir`（vendored copy を先に見る）。
+
 ### 2026-12-03 — 件数要約（`output.show-stats`、`0 issues.`／`N issues:`）（#118・#119 の「既存差」）
 
 （#120 と同時に進めたので、末尾ではなくここに置いた。）
