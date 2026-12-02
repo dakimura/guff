@@ -92,6 +92,7 @@
 | modernize の importcomment が再パースしない（V9-22。仕事量） | — | — | 0（modernize の前置フィルタ 2 つ） | instructions cold −2.5〜−3.7% / seed warm −3.7〜−3.9%（全ペア同符号）、wall・RSS 中立 |
 | printer の位置からファイル名の `String` を外す（V9-23。確保） | — | — | 0（printer 内の型 1 つと `FileSet::with_position`） | instructions cold −1.4〜−1.9% / seed warm −1.9〜−2.0%（全ペア同符号）、wall・RSS 中立 |
 | printer の行探索を直前の行から始める（V9-24。二分探索） | — | — | 0（`search_ints_hinted` と `FileSet` の hinted 版 2 つ） | instructions cold −1.0〜−1.2% / seed warm −1.5〜−1.7%（全ペア同符号）、wall・RSS 中立 |
+| godot の再パースで関数本体を作らない（V9-25。仕事量） | — | — | 0（godot の reparse mode と guard 1 つ） | instructions seed warm −0.9〜−1.1%（全 5 ペア同符号）/ cold −0.7〜−1.7%（11 ペア中 9）、wall・RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1422,6 +1423,49 @@ inline された `File::unpack_with` の `RwLock` 読み取りと `search_ints`�
 **次の候補**: `pos_for` に残るのは `RwLock` の読み取りと `file_internal`（thread-local の引きと `Arc` の clone）です。
 printer が `Arc<File>` を持てば両方省けますが、`remove_file` の世代チェックを迂回するので、やるなら printer の生存中に
 FileSet からファイルが消えないことを先に示してください。
+
+### V9-25 — godot の再パースで関数本体を作らない（**完了 / 2026-12-03。instructions seed warm −0.9〜−1.1% / cold −0.7〜−1.7%**）
+
+scout の案（analyzer のソース読み直し 4 箇所を `source_bytes` に）は V9-23 で既に NO-GO と判定済みでした（上限 1% 未満、inline は
+依存を読むので置き換えられない）。取り直した profile（prometheus cold、CPU 合計 10.6s）で analyzer ごとの包含を並べると
+**`guff_comment::godot::run` が 1.86%** あり、`--subtree` の中身は scanner 32%・parser 約 35%・`stamp_expr` 12% でした。
+godot は全ファイルを `COMMENTS_ONLY` で再パースしています。
+
+ところが既定の `declarations` scope が読むのは、トップレベル宣言の doc と、トップレベルの `var (`／`const (` などの括弧の中で
+桁 2 にあるコメントだけです（`collect_comment_groups`）。**関数本体の文の木は作られ、ID を振られ、一度も読まれずに捨てられていました。**
+
+**直し方**: `declarations` scope（`all` 以外）では `COMMENTS_ONLY | SKIP_FUNC_BODIES | SKIP_STAMP_NODE_IDS` で再パースします。
+`SKIP_FUNC_BODIES` は seed が使っている byte 単位の body skipper です。本体を飛ばして変わるのは「本体の中のコメントが
+`file.comments` に入らない」ことだけで、次の宣言の doc group は従来どおり `}` トークンの後で組まれます。
+本体のコメントが scope に入りうる形は guard（`bodies_are_invisible`）で従来の再パースに戻します:
+- 括弧付き GenDecl の中の関数リテラル（未整形なら本体のコメントが桁 2 に来うる）。
+- ソースのどこかに `//line ` か `/*line ` がある（skipper は本体の中の directive を記録しないので、後ろの行番号が動く）。
+
+本体の構文エラーも見えなくなりますが、そのファイルは本番の load で ill-typed になり、godot は `run_despite_errors: false` なので走りません。
+
+**同一性の確認**: 単体テスト 2 本（8 形で両 mode の `collect_comment_groups` の位置と本文が一致すること、guard が 4 形を
+従来の経路に回すこと）。corpus 39 リポジトリで godot だけを有効（`capital: true`、`max-same-issues: 0`）にして main と新バイナリを
+走らせ、出力はすべてバイト一致（godot の指摘は合計約 3.7 万件）。
+
+実測（prometheus `./...`、`.golangci.yml`、profiling ビルド 2 本、main と交互、順序はラウンドごとに入れ替え、`--no-cache`。
+cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置いた `GUFF_CACHE`）。出力 174 行はすべてバイト一致:
+
+| | main | after | |
+|---|---:|---:|---|
+| seed warm instructions（5 ラウンド） | 78.79〜78.92G | **78.01〜78.09G** | **−0.9〜−1.1%**、全 5 ペアで同符号 |
+| cold instructions（11 ラウンド） | 107.71〜108.91G | **106.80〜108.20G** | **−0.7〜−1.7%**（11 ペア中 9）。残り 2 ペアは main が低い側（107.7〜107.8G）に出た回で +0.3〜0.4% |
+| cold wall | 2.23〜2.43s | 2.32〜2.44s | 揺れの内側 |
+| cold max RSS（追加の 8 ラウンド） | 1291〜1322 MiB（平均 1307） | 1295〜1316 MiB（平均 1307） | 中立（新が低いのは 8 ペア中 5）。最初の 5 ラウンドは 5 ペアとも新が +4〜15 MiB だったので測り直した |
+| seed warm max RSS | 1217〜1259 MiB | 1235〜1275 MiB | 揺れの内側（差は −14〜+58 MiB の両向き） |
+
+`godot::run` の包含は 1.86% → 0.42% です。
+
+**次の候補**（同じ profile）:
+- 同じ形の再パースはほかにもあります（godox・dupword・godoclint・gocritic のコメント検査・revive）。ただし本体のコメントを読むものが多く、
+  `SKIP_FUNC_BODIES` は使えません。`SKIP_STAMP_NODE_IDS` だけなら `COMMENTS_ONLY` の全利用者に効きますが、
+  stamp の包含は再パース全体で 0.6% 前後で、利用者 12 箇所が node id を読まないことを先に示す必要があります。
+- `misspell::run` 1.67%（`Replacer::diffs_in_line` の self 1.0%。単語ごとの `case_style` と辞書引き）。
+- `testifylint::run` 2.39%、`sa1019::run` 1.84%（scanner が 18% ＝依存のコメントの再パース）、`govet::inline::run` 1.77%。
 
 ---
 

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use guff::ast::{CommentGroup, Decl, File};
-use guff::parser::{parse_file, COMMENTS_ONLY};
+use guff::parser::{parse_file, Mode, COMMENTS_ONLY};
 use guff::position::{FileSet, Pos};
 
 /// Re-parse `path` with comments so free-floating comments are available.
@@ -29,6 +29,17 @@ use guff::position::{FileSet, Pos};
 /// Parsed with [`COMMENTS_ONLY`]: godot, dupword, godox and godoclint read
 /// comments and doc strings, never `Ident.obj`.
 pub fn reparse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<(Arc<FileSet>, File)> {
+    reparse_with_mode(path, cached, COMMENTS_ONLY)
+}
+
+/// [`reparse_with_comments`] with an explicit parser `mode`, for a caller that
+/// can prove it needs less of the tree (godot's `declarations` scope skips
+/// function bodies). `mode` must include [`guff::parser::PARSE_COMMENTS`].
+pub fn reparse_with_mode(
+    path: &Path,
+    cached: Option<&[u8]>,
+    mode: Mode,
+) -> Option<(Arc<FileSet>, File)> {
     let owned;
     let src: &[u8] = match cached {
         Some(b) => b,
@@ -39,7 +50,7 @@ pub fn reparse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<(Arc<
     };
     let name = path.file_name()?.to_str()?;
     let fset = FileSet::new();
-    let file = parse_file(&fset, name, src, COMMENTS_ONLY).ok()?;
+    let file = parse_file(&fset, name, src, mode).ok()?;
     Some((fset, file))
 }
 
