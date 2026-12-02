@@ -13,7 +13,9 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::CommentGroup;
+use guff::ast::{CommentGroup, Decl};
+use guff::parser::{Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
+use guff::walk::{self, NodeRef};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
@@ -23,7 +25,7 @@ use regex::Regex;
 use crate::options::GodotOptions;
 use crate::util::{
     block_comments, comment_group_raw_text, declaration_docs, line_pos,
-    reparse_with_comments,
+    reparse_with_comments, reparse_with_mode,
 };
 
 const NO_PERIOD: &str = "Comment should end in a period";
@@ -290,6 +292,63 @@ fn collect_comment_groups<'a>(
     }
 }
 
+/// The reparse mode of the `declarations` scope: comments, but no function
+/// bodies and no node ids.
+///
+/// That scope reads only the docs of top-level declarations and the comments
+/// inside top-level `var (` / `const (` groups (`collect_comment_groups`), so
+/// the statement trees of the reparse were built, stamped and dropped without
+/// being looked at — on prometheus `./...` most of godot's time
+/// (PERF_TASKS_V9 §V9-25). Skipping a body drops its comments from
+/// `file.comments`, and the next declaration's doc group is still formed after
+/// the `}` token, exactly as before. It also hides most syntax errors inside a
+/// body, which cannot matter here: such a file fails the analysis load, the
+/// package is ill-typed, and godot (`run_despite_errors: false`) never runs.
+/// Nothing here reads a node id.
+const DECL_SCOPE_MODE: Mode = Mode(COMMENTS_ONLY.0 | SKIP_FUNC_BODIES.0 | SKIP_STAMP_NODE_IDS.0);
+
+/// Whether skipping function bodies leaves the `declarations` scope unchanged
+/// for this file. Two shapes can put a body's comment in front of godot:
+///
+/// - a function literal inside a top-level `var (` / `const (` group, whose
+///   body comments at column 2 `block_comments` would pick up (only in
+///   unformatted code, but upstream checks them);
+/// - a `//line` or `/*line` directive inside a body, which the byte-level body
+///   skipper does not record, so every reported line after it would move.
+///
+/// Either one sends the file down the full reparse. `file` is the analysis AST
+/// of the same source, which has the same declarations as the reparse.
+fn bodies_are_invisible(file: &guff::ast::File, src: Option<&[u8]>) -> bool {
+    let Some(src) = src else {
+        return false;
+    };
+    if src
+        .windows(7)
+        .any(|w| w == b"//line " || w == b"/*line ")
+    {
+        return false;
+    }
+    for decl in &file.decls {
+        let Decl::GenDecl(g) = decl else {
+            continue;
+        };
+        if g.lparen.0 == 0 {
+            continue;
+        }
+        let mut has_func_lit = false;
+        walk::preorder(walk::decl_ref(decl), |n| {
+            if matches!(n, NodeRef::FuncLit(_)) {
+                has_func_lit = true;
+            }
+            !has_func_lit
+        });
+        if has_func_lit {
+            return false;
+        }
+    }
+    true
+}
+
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let _ = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
@@ -312,8 +371,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(path) = paths.get(i) else {
             continue;
         };
-        let Some((re_fset, parsed)) = reparse_with_comments(path, pass.pkg().source_bytes(i))
-        else {
+        let src = pass.pkg().source_bytes(i);
+        let reparsed = if is_decl_scope && bodies_are_invisible(file, src) {
+            reparse_with_mode(path, src, DECL_SCOPE_MODE)
+        } else {
+            reparse_with_comments(path, src)
+        };
+        let Some((re_fset, parsed)) = reparsed else {
             continue;
         };
         for doc in collect_comment_groups(&re_fset, &parsed, &options.scope) {
@@ -395,4 +459,77 @@ pub fn analyzer() -> &'static Analyzer {
         requires: vec![inspect::analyzer()],
         fact_types: vec![],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    /// What the `declarations` scope sees: each group's position and text.
+    fn decl_scope_groups(fset: &guff::FileSet, file: &guff::ast::File) -> Vec<(i64, i64, String)> {
+        collect_comment_groups(fset, file, "declarations")
+            .into_iter()
+            .map(|g| {
+                let p = fset.position(g.pos());
+                (p.line, p.column, comment_group_raw_text(g))
+            })
+            .collect()
+    }
+
+    /// The body-skipping reparse finds exactly the groups the full reparse
+    /// finds, for every shape where a body sits next to what the scope reads.
+    #[test]
+    fn decl_scope_mode_sees_what_the_full_reparse_sees() {
+        let sources = [
+            // Doc right after a body whose last line is a comment.
+            "package p\n\n// A does.\nfunc A() {\n\tx := 1\n\t_ = x\n\t// trailing\n}\n// B does\nfunc B() {}\n",
+            // Comment on the `}` line, then a doc.
+            "package p\n\nfunc A() {\n\t_ = 1\n} // after brace\n\n// B does\nfunc B() { /* inline */ }\n",
+            // Bodies with braces in strings, runes, raw strings and comments.
+            "package p\n\n// A\nfunc A() {\n\ts := \"}{\"\n\tr := '}'\n\tq := `}\n{`\n\t/* } */ // {\n\t_, _, _ = s, r, q\n}\n\n// B\nfunc B() {}\n",
+            // Groups, with and without parens, and a method.
+            "package p\n\n// Grouped consts\nconst (\n\t// A is a\n\tA = 1\n\t// free floating\n\n\tB = 2 // trailing\n)\n\nconst C = 3\n\n// T is\ntype T struct{}\n\n// M does\nfunc (T) M() {\n\t// body\n}\n",
+            // Nested function literals in a body.
+            "package p\n\n// F\nfunc F() {\n\tf := func() {\n\t\t// inside\n\t\tg := func() {}\n\t\t_ = g\n\t}\n\t_ = f\n}\n// G\nvar G = 1\n",
+            // Function literal outside a group: its body is not in scope.
+            "package p\n\n// V\nvar V = func() {\n\t// inside\n}\n\n// W\nfunc W() {}\n",
+            // Doc separated by a blank line (not a doc), CRLF line ends.
+            "package p\r\n\r\n// not a doc\r\n\r\nfunc A() {\r\n\t// x\r\n}\r\n\r\n// B\r\nfunc B() {}\r\n",
+            // Generic function and a body with a label and goto.
+            "package p\n\n// Map maps\nfunc Map[T any](xs []T) []T {\nL:\n\tfor range xs {\n\t\tgoto L\n\t}\n\treturn xs\n}\n",
+        ];
+        for src in sources {
+            let path = Path::new("x.go");
+            let (fset_full, full) = reparse_with_comments(path, Some(src.as_bytes())).unwrap();
+            assert!(bodies_are_invisible(&full, Some(src.as_bytes())), "{src}");
+            let (fset_skip, skip) =
+                reparse_with_mode(path, Some(src.as_bytes()), DECL_SCOPE_MODE).unwrap();
+            assert_eq!(
+                decl_scope_groups(&fset_full, &full),
+                decl_scope_groups(&fset_skip, &skip),
+                "{src}"
+            );
+        }
+    }
+
+    /// The shapes the body skip would change go down the full reparse.
+    #[test]
+    fn bodies_that_matter_take_the_full_reparse() {
+        let sources = [
+            // A function literal in a `var (` group with a column-2 comment.
+            "package p\n\nvar (\n\tf = func() {\n\t// in a body at column 2\n\t}\n)\n",
+            "package p\n\nconst (\n\tA = len([1]func(){func() {}})\n)\n",
+            // `//line` and `/*line` directives move every later line.
+            "package p\n\nfunc A() {\n//line other.go:100\n}\n\n// B\nfunc B() {}\n",
+            "package p\n\nfunc A() {\n\t/*line other.go:100*/ _ = 1\n}\n",
+        ];
+        for src in sources {
+            let (_, full) = reparse_with_comments(Path::new("x.go"), Some(src.as_bytes())).unwrap();
+            assert!(!bodies_are_invisible(&full, Some(src.as_bytes())), "{src}");
+        }
+        let (_, f) = reparse_with_comments(Path::new("x.go"), Some(b"package p\n")).unwrap();
+        assert!(!bodies_are_invisible(&f, None));
+    }
 }
