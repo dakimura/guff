@@ -460,6 +460,28 @@ fn analyzers_are_syntax_only(analyzers: &[&Analyzer]) -> bool {
     analyzers.iter().all(|a| fast.contains(a.name))
 }
 
+/// Linters golangci-lint 2.15.0 builds without `WithLoadForGoAnalysis()` that
+/// are not in the `fast` set: revive (`ConsiderSlow()` alone) and the
+/// formatters, which are linters too (`lintersdb/builder_linter.go`).
+const NO_EXPORT_DATA_SLOW_LINTERS: &[&str] =
+    &["revive", "gci", "gofmt", "gofumpt", "golines", "goimports", "swaggo"];
+
+/// Whether golangci-lint's go/packages load asks for export data: the mode is
+/// the union of the enabled linters' (`findLoadMode`), and only
+/// `WithLoadForGoAnalysis()` adds `NeedExportFile`. Not
+/// [`analyzers_are_syntax_only`]: revive is slow but loads no export data, so
+/// a revive-only run is still a syntax load to go/packages.
+fn upstream_load_uses_export_data(analyzers: &[&Analyzer]) -> bool {
+    let no_export: HashSet<&'static str> = crate::registry::FAST_LINTER_NAMES
+        .iter()
+        .chain(NO_EXPORT_DATA_SLOW_LINTERS)
+        .filter_map(|n| crate::registry::all_analyzers_for_linter(n))
+        .flatten()
+        .map(|a| a.name)
+        .collect();
+    !analyzers.iter().all(|a| no_export.contains(a.name))
+}
+
 /// Linters golangci-lint 2.15.0 builds with `WithLoadMode(goanalysis.LoadModeSyntax)`
 /// (`pkg/golinters/*/`; every other linter there says `LoadModeTypesInfo`).
 ///
@@ -548,12 +570,14 @@ fn metadata_and_full_cfg(opts: &LintOptions) -> (Config, Config, LoadMode, bool,
         | LoadMode::NEED_EXPORT_FILE
         | LoadMode::NEED_MODULE;
     let dep_source = dep_source_enabled();
+    let upstream_export_data = upstream_load_uses_export_data(&opts.analyzers);
     let meta_cfg = Config {
         mode: metadata_mode,
         build_flags: build_flags.clone(),
         tests: opts.tests,
         disable_cache: !opts.use_cache,
         dep_source,
+        upstream_export_data,
         ..Config::default()
     };
     let full_cfg = Config {
@@ -562,6 +586,7 @@ fn metadata_and_full_cfg(opts: &LintOptions) -> (Config, Config, LoadMode, bool,
         tests: opts.tests,
         disable_cache: !opts.use_cache,
         dep_source,
+        upstream_export_data,
         ..Config::default()
     };
     (meta_cfg, full_cfg, analysis_mode, dep_source, sequential)
@@ -1683,6 +1708,20 @@ mod format_check_tests {
             .find(|a| a.name == "printf")
             .expect("printf");
         assert!(!analyzers_are_syntax_only(&[guff_ineffassign::analyzer(), printf]));
+    }
+
+    #[test]
+    fn upstream_export_data_unless_every_linter_skips_load_for_go_analysis() {
+        let of = |n: &str| crate::registry::analyzers_for_linter(n).expect(n);
+        let revive = of("revive");
+        let godot = of("godot");
+        assert!(!upstream_load_uses_export_data(&revive));
+        assert!(!upstream_load_uses_export_data(&[revive[0], godot[0]]));
+        // revive is not fast: the run is still type-checked elsewhere.
+        assert!(!analyzers_are_syntax_only(&revive));
+        let unused = of("unused");
+        assert!(upstream_load_uses_export_data(&[godot[0], unused[0]]));
+        assert!(upstream_load_uses_export_data(&of("errcheck")));
     }
 
     #[test]

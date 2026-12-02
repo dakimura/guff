@@ -116,9 +116,11 @@ pub fn go_list_driver(cfg: &Config, patterns: &[String]) -> Result<DriverRespons
     let mut seen: HashMap<String, JsonPackage> = HashMap::default();
     let mut additional_errors: HashMap<String, Vec<Error>> = HashMap::default();
 
+    let mut root_dirs: Option<Vec<(PathBuf, String)>> = None;
+
     let stream = serde_json::Deserializer::from_str(&stdout).into_iter::<JsonPackage>();
     for item in stream {
-        let p = item.map_err(|e| GoListError::Json(e.to_string()))?;
+        let mut p = item.map_err(|e| GoListError::Json(e.to_string()))?;
         if p.import_path.is_empty() {
             if let Some(err) = p.error {
                 return Err(GoListError::List(Error {
@@ -130,6 +132,19 @@ pub fn go_list_driver(cfg: &Config, patterns: &[String]) -> Result<DriverRespons
             return Err(GoListError::Internal(format!(
                 "package missing import path: {p:?}"
             )));
+        }
+
+        // Work around https://golang.org/issue/33157 (go/packages): for an
+        // absolute-path argument with no package there (`no Go files in`,
+        // `directory not found`), `go list -e` names the fake package by the
+        // path itself; it is renamed to the package path it would have in a
+        // main/replaced module (or GOPATH entry), so golangci-lint reports
+        // `package example.com/m/emptydir: no go files to analyze`.
+        if p.error.is_some() && Path::new(&p.import_path).is_absolute() {
+            let roots = root_dirs.get_or_insert_with(|| determine_root_dirs(cfg));
+            if let Some(pkg_path) = pkg_path_in_roots(roots, Path::new(&p.import_path)) {
+                p.import_path = pkg_path;
+            }
         }
 
         if let Some(old) = seen.get(&p.import_path) {
@@ -2058,6 +2073,118 @@ pub fn stdlib_from_source_env() -> bool {
     !stdlib_export_requested()
 }
 
+/// go/packages' `determineRootDirs`: absolute directories that can hold code,
+/// with the import path prefix each maps to. In module mode (`GOMOD` set,
+/// `/dev/null` included) these are the main modules and replaced modules of
+/// `go list -m -json all` — or of `go list -m -json` when `all` fails (outside
+/// a module, `-mod=vendor`) in a syntax-only load
+/// ([`Config::upstream_export_data`]); in GOPATH mode, each `$GOPATH/src` with an empty
+/// prefix. Only asked for when an absolute-path argument has no package, so
+/// `./...` runs never pay for it.
+///
+/// Where upstream fails the whole load (`go env` or both `go list -m` calls
+/// failing), guff keeps the absolute path: the main `go list` already
+/// succeeded with the same environment, so neither happens in practice.
+fn determine_root_dirs(cfg: &Config) -> Vec<(PathBuf, String)> {
+    let Ok(env_json) = invoke_go(cfg, &["env".into(), "-json".into(), "GOMOD".into(), "GOPATH".into()])
+    else {
+        return Vec::new();
+    };
+    let Ok(env) = serde_json::from_str::<HashMap<String, String>>(&env_json) else {
+        return Vec::new();
+    };
+    if env.get("GOMOD").is_some_and(|m| !m.is_empty()) {
+        root_dirs_modules(cfg)
+    } else {
+        let gopath = env.get("GOPATH").map(String::as_str).unwrap_or("");
+        root_dirs_gopath(gopath)
+    }
+}
+
+fn root_dirs_modules(cfg: &Config) -> Vec<(PathBuf, String)> {
+    let list_m = |all: bool| {
+        let mut args = vec!["list".to_string()];
+        args.extend(cfg.build_flags.iter().cloned());
+        args.extend(["-m".to_string(), "-json".to_string()]);
+        if all {
+            args.push("all".to_string());
+        }
+        invoke_go(cfg, &args)
+    };
+    let out = match list_m(true) {
+        Ok(out) => out,
+        // go/packages' `invokeGo` returns a failed `go list`'s stdout as a
+        // success when the load uses export data, so the fallback is only
+        // taken by a syntax-only load (`-mod=vendor`: no rename upstream
+        // unless every linter is syntax-only). guff drops that stdout, which
+        // is empty in the `-mod=vendor` case.
+        Err(_) if cfg.upstream_export_data => return Vec::new(),
+        Err(_) => match list_m(false) {
+            Ok(out) => out,
+            Err(_) => return Vec::new(),
+        },
+    };
+    let mut roots: Vec<(PathBuf, String)> = Vec::new();
+    for item in serde_json::Deserializer::from_str(&out).into_iter::<JsonModule>() {
+        let Ok(m) = item else {
+            return Vec::new();
+        };
+        let Some(dir) = m.dir.filter(|d| !d.is_empty()) else {
+            continue;
+        };
+        if m.path.is_empty() {
+            continue;
+        }
+        if m.main || m.replace.as_ref().is_some_and(|r| !r.path.is_empty()) {
+            let abs = path_from_maybe_relative(&dir, &cfg.dir);
+            // A Go map keyed by directory: a later module with the same
+            // directory replaces the earlier one.
+            roots.retain(|(d, _)| *d != abs);
+            roots.push((abs, m.path));
+        }
+    }
+    roots
+}
+
+fn root_dirs_gopath(gopath: &str) -> Vec<(PathBuf, String)> {
+    std::env::split_paths(gopath)
+        .filter_map(|d| std::path::absolute(d).ok())
+        .map(|d| (d.join("src"), String::new()))
+        .collect()
+}
+
+/// go/packages' `getPkgPath`: the package path of the absolute directory
+/// `dir` under the most specific root (longest directory, ties broken
+/// lexically). Containment is lexical — `filepath.Rel` plus `IsLocal`, no
+/// symlink resolution — so `/private/var/…` is not inside `/var/…`.
+fn pkg_path_in_roots(roots: &[(PathBuf, String)], dir: &Path) -> Option<String> {
+    let mut best: Option<(&Path, &str, PathBuf)> = None;
+    for (rdir, rpath) in roots {
+        let Ok(rel) = dir.strip_prefix(rdir) else {
+            continue;
+        };
+        let better = match &best {
+            None => true,
+            Some((b, _, _)) => {
+                let (rl, bl) = (rdir.as_os_str().len(), b.as_os_str().len());
+                rl > bl || rl == bl && rdir.as_os_str() < b.as_os_str()
+            }
+        };
+        if better {
+            best = Some((rdir, rpath, rel.to_path_buf()));
+        }
+    }
+    let (_, rpath, rel) = best?;
+    let rel = rel.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+    // `path.Join(rpath, rel)`, where `filepath.Rel` says `.` for the root itself.
+    Some(match (rpath.is_empty(), rel.is_empty()) {
+        (true, true) => ".".to_string(),
+        (false, true) => rpath.to_string(),
+        (true, false) => rel,
+        (false, false) => format!("{rpath}/{rel}"),
+    })
+}
+
 fn invoke_go(cfg: &Config, args: &[String]) -> Result<String, GoListError> {
     let mut cmd = Command::new("go");
     if !cfg.dir.as_os_str().is_empty() {
@@ -2777,6 +2904,27 @@ mod tests {
         let flag = json_flag(&cfg, 22);
         assert!(flag.contains("Imports"));
         assert!(flag.contains("ImportMap"));
+    }
+
+    #[test]
+    fn pkg_path_in_roots_picks_the_most_specific_root() {
+        let roots = vec![
+            (PathBuf::from("/w/m"), "example.com/m".to_string()),
+            (PathBuf::from("/w/m/rep"), "example.com/rep".to_string()),
+            (PathBuf::from("/gopath/src"), String::new()),
+        ];
+        let got = |d: &str| pkg_path_in_roots(&roots, Path::new(d));
+        assert_eq!(got("/w/m/emptydir").as_deref(), Some("example.com/m/emptydir"));
+        assert_eq!(got("/w/m/a/b").as_deref(), Some("example.com/m/a/b"));
+        assert_eq!(got("/w/m").as_deref(), Some("example.com/m"));
+        assert_eq!(got("/w/m/rep/e").as_deref(), Some("example.com/rep/e"));
+        // Component-wise, not a string prefix.
+        assert_eq!(got("/w/mm/e"), None);
+        // Lexical: a symlinked spelling of the same directory is outside.
+        assert_eq!(got("/private/w/m/e"), None);
+        // GOPATH roots map to the bare relative path, `.` for the root itself.
+        assert_eq!(got("/gopath/src/x/y").as_deref(), Some("x/y"));
+        assert_eq!(got("/gopath/src").as_deref(), Some("."));
     }
 
     #[test]
