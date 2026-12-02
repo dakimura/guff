@@ -20,6 +20,15 @@ pub enum LoadError {
     /// golangci-lint ends the run on it, so the CLI does too.
     GoPackages(String),
     MissingRoot(String),
+    /// golangci-lint's verdict on a load with nothing to lint
+    /// (`exitcodes.ErrNoGoFiles`, exit 5): `Some(pkg_path)` for a root whose
+    /// `go list` error says `no Go files` (`parseLoadedPackagesErrors`),
+    /// `None` when no root is left at all (`ContextBuilder.Build`).
+    NoGoFiles(Option<String>),
+    /// golangci-lint's `parseLoadedPackagesErrors` on a root error saying
+    /// `cannot find package` (`exitcodes.ErrFailure`, exit 3); the text is
+    /// the error's (GOPATH mode only: `cannot find package "." in: <dir>`).
+    CannotFindPackage(String),
 }
 
 impl std::fmt::Display for LoadError {
@@ -28,6 +37,10 @@ impl std::fmt::Display for LoadError {
             Self::Driver(msg) => write!(f, "{msg}"),
             Self::GoPackages(msg) => write!(f, "failed to load with go/packages: {msg}"),
             Self::MissingRoot(id) => write!(f, "root package {id} is missing"),
+            Self::NoGoFiles(Some(path)) => write!(f, "package {path}: no go files to analyze"),
+            Self::NoGoFiles(None) => write!(f, "no go files to analyze"),
+            // `fmt.Errorf("%v: %w", err.Msg, exitcodes.ErrFailure)`.
+            Self::CannotFindPackage(msg) => write!(f, "{msg}: failed to analyze"),
         }
     }
 }

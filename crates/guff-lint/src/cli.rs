@@ -19,7 +19,7 @@ use crate::{
     run_and_write_with_teardown, version_banner, ConfigError, ConfigFile, FormattersV2,
     IssueFilter, LinterDefault, LinterSelection, LinterSettings, LintOptions,
     OutputSpec, PrinterOptions, RunError, Teardown, DEFAULT_TIMEOUT,
-    EXIT_RUN_FAILURE, EXIT_TIMEOUT, NOLINTLINT_NAME,
+    EXIT_TIMEOUT, NOLINTLINT_NAME,
 };
 use crate::watch::run_watch;
 
@@ -230,9 +230,9 @@ pub fn main() -> ExitCode {
                 eprintln!("guff: {err}");
                 ExitCode::from(EXIT_TIMEOUT as u8)
             }
-            Err(RunError::Failure(msg)) => {
+            Err(RunError::Failure(msg, code)) => {
                 eprintln!("{}", RunError::failure_log_line(&msg));
-                ExitCode::from(EXIT_RUN_FAILURE as u8)
+                ExitCode::from(code as u8)
             }
             Err(err) => {
                 eprintln!("guff: {err}");

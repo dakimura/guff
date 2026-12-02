@@ -227,9 +227,8 @@ pub fn issues_from_package_errors(packages: &[Arc<Package>], base: &Path) -> Vec
 /// at error level sets `reportData.Error`, a run that prints no issue exits
 /// with `exitcodes.ErrorWasLogged` (7) rather than 0.
 ///
-/// An argument with no Go files at all (`./emptydir`) never gets here
-/// upstream: `parseLoadedPackagesErrors` fails the load on `no Go files`
-/// first (exit 5), which guff does not model yet, so those are skipped.
+/// An argument with no Go files at all (`./emptydir`) never gets here:
+/// [`package_loader_error`] fails the load on it first (exit 5).
 ///
 /// What upstream does to the *other* roots of the run is a race: the broken
 /// root's actions fail and call the run-wide `cancel()`, and whatever has not
@@ -258,6 +257,49 @@ pub fn logged_package_errors(packages: &[Arc<Package>], base: &Path) -> Vec<Stri
         }
     }
     out
+}
+
+/// golangci-lint's verdicts on the loaded roots before anything is linted,
+/// `PackageLoader.loadPackages` → `parseLoadedPackagesErrors` and then
+/// `ContextBuilder.Build` (2.15.0):
+///
+/// - the first root error (in `go list` order, errors in order) that says
+///   `no Go files` — `./emptydir`, `.` in a module with no `.go` file — ends
+///   the run with `package <PkgPath>: no go files to analyze` (exit 5);
+/// - one that says `cannot find package` ends it with that text (exit 3);
+/// - errors mentioning `# command-line-arguments` are skipped, like upstream's
+///   go1.20 workaround;
+/// - with no root left at all (`./...` in a module with no package) the run
+///   ends with `no go files to analyze` (exit 5).
+///
+/// Neither `no non-test Go files` (a test-only directory) nor `build
+/// constraints exclude all Go files` contains `no Go files`, so those go on
+/// to be linted / logged (see [`logged_package_errors`]). The check comes
+/// before the `typechecking error` log: `./nodir ./emptydir` prints only the
+/// exit-5 line.
+///
+/// `<PkgPath>` is `go list`'s `ImportPath`. For an absolute-path argument
+/// that is the path itself; go/packages renames it to the package path
+/// (its golang.org/issue/33157 workaround, from `go list -m -json all`),
+/// which guff's driver does not port, so `/abs/m/emptydir` is named as
+/// given where upstream says `example.com/m/emptydir`.
+pub fn package_loader_error(roots: &[Arc<Package>]) -> Option<guff_packages::LoadError> {
+    for pkg in roots {
+        for err in &pkg.errors {
+            if err.msg.contains("# command-line-arguments") {
+                continue;
+            }
+            if err.msg.contains("no Go files") {
+                return Some(guff_packages::LoadError::NoGoFiles(Some(pkg.pkg_path.clone())));
+            }
+            if err.msg.contains("cannot find package") {
+                return Some(guff_packages::LoadError::CannotFindPackage(err.msg.clone()));
+            }
+        }
+    }
+    roots
+        .is_empty()
+        .then_some(guff_packages::LoadError::NoGoFiles(None))
 }
 
 /// `could not import P (…)` on the roots whose dependencies failed to list —
@@ -484,6 +526,61 @@ mod tests {
         assert_eq!(
             parse_position("ui/web.go:1:2:3", base),
             Some(("/m/ui/web.go".into(), 1, 0))
+        );
+    }
+
+    #[test]
+    fn package_loader_error_follows_parse_loaded_packages_errors() {
+        use guff_packages::LoadError;
+        let pkg = |path: &str, msgs: &[&str]| {
+            Arc::new(Package {
+                id: path.into(),
+                pkg_path: path.into(),
+                errors: msgs
+                    .iter()
+                    .map(|m| guff_packages::Error {
+                        pos: String::new(),
+                        msg: (*m).into(),
+                        kind: ErrorKind::List,
+                    })
+                    .collect(),
+                ..Package::default()
+            })
+        };
+        let found = |roots: &[Arc<Package>]| match package_loader_error(roots) {
+            None => "none".to_string(),
+            Some(LoadError::NoGoFiles(p)) => format!("5 {p:?}"),
+            Some(LoadError::CannotFindPackage(m)) => format!("3 {m}"),
+            Some(other) => format!("? {other}"),
+        };
+        assert_eq!(found(&[]), "5 None");
+        assert_eq!(found(&[pkg("example.com/m/ok", &[])]), "none");
+        // Neither says `no Go files`.
+        assert_eq!(
+            found(&[
+                pkg("./t", &["no non-test Go files in /m/t"]),
+                pkg("./i", &["build constraints exclude all Go files in /m/i"]),
+                pkg("./nodir", &["stat /m/nodir: directory not found"]),
+            ]),
+            "none"
+        );
+        // The first root in order, past roots with other errors.
+        assert_eq!(
+            found(&[
+                pkg("./nodir", &["stat /m/nodir: directory not found"]),
+                pkg("./b", &["no Go files in /m/b"]),
+                pkg("./a", &["no Go files in /m/a"]),
+            ]),
+            "5 Some(\"./b\")"
+        );
+        assert_eq!(
+            found(&[pkg("x", &["cannot find package \"x\" in any of: …"])]),
+            "3 cannot find package \"x\" in any of: …"
+        );
+        // `# command-line-arguments` errors are skipped, whatever they say.
+        assert_eq!(
+            found(&[pkg("command-line-arguments", &["# command-line-arguments\nno Go files"])]),
+            "none"
         );
     }
 

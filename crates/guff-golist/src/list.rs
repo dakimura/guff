@@ -171,7 +171,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     };
     let modmeta_session = ModMetaSession::new();
 
-    let root_dirs = expand_patterns(
+    let (root_dirs, named_dirs) = expand_patterns(
         &ctxt,
         &src_dir,
         &module_root,
@@ -269,8 +269,15 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                 Err(e) => {
                     // `./...` walk is a cheap `.go` name gate; dirs with no
                     // buildable files (build tags / empty) are not roots.
+                    // A directory named outright is: `go list -e` lists it
+                    // with the error, which only `go list` words.
                     if is_root {
-                        let _ = e;
+                        if named_dirs.contains(&dir) {
+                            return Err(Bail::new(
+                                BailReason::NoGoFilesInNamedDir,
+                                format!("{}: {e}", dir.display()),
+                            ));
+                        }
                         continue;
                     }
                     packages.insert(
@@ -1327,7 +1334,10 @@ fn expand_patterns(
     module_root: &Path,
     mod_file: &ModFile,
     patterns: &[String],
-) -> Result<Vec<PathBuf>, Bail> {
+) -> Result<(Vec<PathBuf>, FxHashSet<PathBuf>), Bail> {
+    // Directories named without `...`: one with no buildable file is still
+    // a root of `go list`, unlike one a walk reached.
+    let mut named = FxHashSet::default();
     let patterns = if patterns.is_empty() {
         vec![".".to_string()]
     } else {
@@ -1352,6 +1362,7 @@ fn expand_patterns(
             continue;
         }
         let dir = resolve_pattern_dir(src_dir, module_root, mod_file, pattern)?;
+        named.insert(dir.clone());
         dirs.push(dir);
     }
     dirs.sort();
@@ -1362,7 +1373,7 @@ fn expand_patterns(
             "no packages matched patterns",
         ));
     }
-    Ok(dirs)
+    Ok((dirs, named))
 }
 
 fn resolve_pattern_dir(
