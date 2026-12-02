@@ -28,7 +28,11 @@ import sys
 
 def load(path: str) -> list[str]:
     with open(path, encoding="utf-8") as fh:
-        doc = json.load(fh)
+        raw = fh.read()
+    # `guff run --out-format json` is followed on stdout by the
+    # `N issues:` summary (`output.show-stats`, on by default), so decode the
+    # leading JSON document and ignore what follows it.
+    doc, _end = json.JSONDecoder().raw_decode(raw.lstrip())
     out = []
     for issue in doc.get("Issues") or []:
         issue = json.loads(json.dumps(issue))

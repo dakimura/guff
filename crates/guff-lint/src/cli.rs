@@ -147,6 +147,19 @@ struct RunArgs {
     #[arg(long = "path-mode", value_name = "MODE")]
     path_mode: Option<String>,
 
+    /// Print the `N issues:` / `0 issues.` summary after the report
+    /// (`output.show-stats`, default true). `--show-stats=false` turns it off;
+    /// like a Go bool flag, the value needs `=`.
+    #[arg(
+        long = "show-stats",
+        value_name = "BOOL",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    show_stats: Option<bool>,
+
     /// Disable the persistent issues cache.
     #[arg(long = "no-cache")]
     no_cache: bool,
@@ -515,6 +528,8 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         formatters,
         path_mode,
         path_prefix: loaded.path_prefix,
+        // pflag: the flag, when given, wins over the config key.
+        show_stats: args.show_stats.unwrap_or(loaded.show_stats),
     };
     if args.watch {
         run_watch(&opts)
@@ -679,6 +694,8 @@ struct LoadedRun {
     go_version: Option<String>,
     path_mode: crate::PathMode,
     path_prefix: Option<String>,
+    /// `output.show-stats` (golangci default true, also under `--no-config`).
+    show_stats: bool,
     /// `issues.fix` — the config spelling of `--fix`.
     ///
     /// golangci-lint applies the fix and then omits the issue, so a config
@@ -990,6 +1007,7 @@ fn load_run_config(
         go_version,
         path_mode,
         path_prefix: output.path_prefix.clone(),
+        show_stats: output.show_stats.unwrap_or(true),
         issues_fix: issues.fix,
     })
 }

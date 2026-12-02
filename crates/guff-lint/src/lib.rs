@@ -204,6 +204,11 @@ pub struct LintOptions {
     pub path_mode: PathMode,
     /// golangci `output.path-prefix`.
     pub path_prefix: Option<String>,
+    /// golangci `output.show-stats` / `--show-stats`: after the report, print
+    /// `0 issues.` or `N issues:` with one `* linter: n` line per linter to
+    /// `out` (stdout), like `runCommand.printStats`. The CLI defaults it to
+    /// true as upstream does; the library default is false.
+    pub show_stats: bool,
 }
 
 /// Formatter configuration for `guff run` diagnostics (golangci `formatters`).
@@ -418,6 +423,7 @@ impl LintOptions {
             formatters: None,
             path_mode: PathMode::Rel,
             path_prefix: None,
+            show_stats: false,
         }
     }
 }
@@ -1370,6 +1376,9 @@ fn run_and_write_inner(
     }
     let tp = std::time::Instant::now();
     print_issues_with(&opts.out_formats, &opts.printer, &issues, out).map_err(RunError::Io)?;
+    if opts.show_stats {
+        write_stats(&issues, out).map_err(RunError::Io)?;
+    }
     if timing {
         eprintln!("guff: phase print {:.2}s", tp.elapsed().as_secs_f64());
     }
@@ -1397,6 +1406,26 @@ fn run_and_write_inner(
         );
     }
     Ok(code)
+}
+
+/// golangci `runCommand.printStats`: `0 issues.`, or `N issues:` followed by
+/// `* <linter>: <count>` in linter-name order. It counts the issues that were
+/// printed — after exclusions, `max-*` limits and `--fix` dropped the fixed
+/// ones — and is written to stdout whatever `output.formats` says, so a JSON
+/// report on stdout is followed by it too (measured on 2.15.0).
+pub(crate) fn write_stats(issues: &[Issue], out: &mut dyn Write) -> io::Result<()> {
+    if issues.is_empty() {
+        return writeln!(out, "0 issues.");
+    }
+    let mut stats: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for issue in issues {
+        *stats.entry(issue.from_linter.as_str()).or_default() += 1;
+    }
+    writeln!(out, "{} issues:", issues.len())?;
+    for (linter, n) in stats {
+        writeln!(out, "* {linter}: {n}")?;
+    }
+    Ok(())
 }
 
 /// `setExitCodeIfIssuesFound`, then `setupExitCode`: an error-level log turns

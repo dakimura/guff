@@ -198,7 +198,7 @@
 | `output.print-issued-lines` | ✅ | 既定 `true`。text / colored-line-number でソース行 + `^` |
 | `output.sort-order` | ✅ | 既定 `[linter, file]`。`linter` / `file` / `severity`、不正名・重複は設定エラー（v1 の `sort-results` は v2 に無い） |
 | `output.path-prefix` | 🟡 | パースのみ（未実効） |
-| `output.show-stats` | 🟡 | パースのみ（未実効） |
+| `output.show-stats` | ✅ | 既定 `true`。報告の後に stdout へ `0 issues.`／`N issues:`＋`* linter: n`（linter 名順）。JSON を stdout に出すときもその後ろに出る。`--show-stats[=bool]` が config より優先 |
 
 v1 → v2 移行（`guff migrate`）では、`formatters` へ移った linter（gci/gofmt/gofumpt/goimports/golines/swaggo）と
 v2 で削除された linter（deadcode / structcheck / varcheck / golint / interfacer / maligned / scopelint /

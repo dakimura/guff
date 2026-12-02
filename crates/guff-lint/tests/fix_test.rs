@@ -286,8 +286,10 @@ fn cli_fix_flag_applies_and_clears_output() {
         String::from_utf8_lossy(&out.stderr),
         String::from_utf8_lossy(&out.stdout),
     );
-    assert!(
-        out.stdout.is_empty(),
+    // Only the `output.show-stats` summary, which counts what is left.
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "0 issues.\n",
         "fixed issues should not appear in stdout: {}",
         String::from_utf8_lossy(&out.stdout)
     );
