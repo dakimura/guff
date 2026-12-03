@@ -17,3 +17,4 @@ exitafterdefer.go  crates/guff-style/tests/testdata/gocritic/exitafterdefer.go
 # dupSubExpr's two guards (resultIsFloat / SideEffectFree) and the composite,
 # slice and unary shapes its AST comparison had no arm for.
 dupsubexpr.go  crates/guff-style/tests/testdata/gocritic/dupsubexpr.go
+builtinsig.go  crates/guff-style/tests/testdata/gocritic/builtinsig.go

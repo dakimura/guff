@@ -127,3 +127,26 @@ func G122WalkDir(root string) error {
 		return nil
 	})
 }
+
+// silent — `append` is a variadic call: go/types records
+// `func([]string, ...string) []string` for it, and go/ssa packs `path` into a
+// slice before the call, so the path chain stops at the append.
+func G122ThroughAppend(root string) error {
+	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		parts := append([]string{}, path)
+		_ = os.Remove(parts[0])
+
+		return nil
+	})
+}
+
+// fires — with `...` nothing is packed: the spread `path` is an ordinary
+// argument of the append call, and the chain follows it through the
+// conversion.
+func G122ThroughAppendSpread(root string) error {
+	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		_ = os.Remove(string(append([]byte{}, path...)))
+
+		return nil
+	})
+}

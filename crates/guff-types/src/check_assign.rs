@@ -487,6 +487,9 @@ impl Checker {
                 }
                 Some(t) => Some(t),
             };
+            if x.mode == OperandMode::Invalid {
+                return; // untyped nil without a target, already reported
+            }
             let conv_target = match conv_target {
                 Some(t) => t,
                 None => {
@@ -554,6 +557,8 @@ impl Checker {
                 guff_types_errors::Code::UntypedNilUse,
                 format!("use of untyped nil in {}", context()),
             );
+            // go/types: `x.invalidate(); return`.
+            x.mode = OperandMode::Invalid;
             return self.invalid_type();
         }
         default_type(&self.types, &self.typ, xtyp)

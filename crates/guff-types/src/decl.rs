@@ -123,6 +123,8 @@ impl Checker {
         let saved_scope = self.env.scope;
         let saved_version = std::mem::take(&mut self.env.version);
         let saved_decl = self.env.decl;
+        // `check.environment = environment{scope: d.file, version: d.version}`
+        let saved_call_or_recv = std::mem::replace(&mut self.env.has_call_or_recv, false);
         self.env.scope = file_scope;
         self.env.version = version;
 
@@ -166,6 +168,7 @@ impl Checker {
         self.env.scope = saved_scope;
         self.env.version = saved_version;
         self.env.decl = saved_decl;
+        self.env.has_call_or_recv = saved_call_or_recv;
         self.pop();
     }
 

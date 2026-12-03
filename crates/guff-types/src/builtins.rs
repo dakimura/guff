@@ -14,10 +14,10 @@
 //!
 //! - **Type-parameter arguments** (Go's `underIs` / `sliceElem`-over-typeset
 //!   branches) are reduced to the operand's underlying type.
-//! - `hasCallOrRecv` tracking is omitted, so `len`/`cap` of an array is always
-//!   treated as a constant (Go also makes it constant when there is no call /
-//!   receive — the common case).
-//! - `recordBuiltinType` is a no-op. `verifyVersionf` version gates
+//! - `recordBuiltinType` records the call's signature on `call.Fun` (and any
+//!   parentheses around it) wherever go/types does — never for a call whose
+//!   result is a constant (`len("abc")`, `unsafe.Sizeof` of a fixed-size type).
+//!   `verifyVersionf` version gates
 //!   (clear/min/max → go1.21, unsafe.Add/Slice → go1.17,
 //!   unsafe.SliceData/String/StringData → go1.20) are applied at the dispatch
 //!   site in [`Checker::builtin`]; the `new(expr)` value form (go1.26) is gated
@@ -55,6 +55,19 @@ impl Checker {
     ///
     /// Equivalent to `Checker.builtin` (chunk-29a subset).
     pub fn builtin<'a>(&mut self, x: &mut Operand<'a>, call: &'a CallExpr, id: BuiltinId) -> bool {
+        // For len(x) and cap(x) we need to know if x contains any function
+        // calls or receive operations: save the current setting and clear it
+        // for the evaluation of the arguments, restore it afterwards.
+        if matches!(id, BuiltinId::Len | BuiltinId::Cap) {
+            let saved = std::mem::replace(&mut self.env.has_call_or_recv, false);
+            let ok = self.builtin_call(x, call, id);
+            self.env.has_call_or_recv = saved;
+            return ok;
+        }
+        self.builtin_call(x, call, id)
+    }
+
+    fn builtin_call<'a>(&mut self, x: &mut Operand<'a>, call: &'a CallExpr, id: BuiltinId) -> bool {
         let bin = builtin_info(id);
         let has_dots = crate::util::has_dots(call);
 
@@ -184,33 +197,35 @@ impl Checker {
 
         match id {
             BuiltinId::Append => self.builtin_append(x, call, &args, nargs),
-            BuiltinId::Len | BuiltinId::Cap => self.builtin_len_cap(x, id, bin.name),
-            BuiltinId::Copy => self.builtin_copy(x, &args),
+            BuiltinId::Len | BuiltinId::Cap => self.builtin_len_cap(x, call, id, bin.name),
+            BuiltinId::Copy => self.builtin_copy(x, call, &args),
             BuiltinId::Make => self.builtin_make(x, call, nargs),
             BuiltinId::New => self.builtin_new(x, call),
-            BuiltinId::Delete => self.builtin_delete(x, &args),
-            BuiltinId::Clear => self.builtin_clear(x),
-            BuiltinId::Close => self.builtin_close(x),
+            BuiltinId::Delete => self.builtin_delete(x, call, &args),
+            BuiltinId::Clear => self.builtin_clear(x, call),
+            BuiltinId::Close => self.builtin_close(x, call),
             BuiltinId::Complex => self.builtin_complex(x, &args, call),
-            BuiltinId::Real | BuiltinId::Imag => self.builtin_real_imag(x, id),
-            BuiltinId::Min | BuiltinId::Max => self.builtin_min_max(x, &args, id, bin.name),
-            BuiltinId::Panic => self.builtin_panic(x),
+            BuiltinId::Real | BuiltinId::Imag => self.builtin_real_imag(x, call, id),
+            BuiltinId::Min | BuiltinId::Max => {
+                self.builtin_min_max(x, call, &args, id, bin.name)
+            }
+            BuiltinId::Panic => self.builtin_panic(x, call),
             BuiltinId::Print | BuiltinId::Println => {
-                let ok = self.builtin_print(&mut args);
+                let ok = self.builtin_print(call, &mut args);
                 if ok {
                     x.mode = OperandMode::NoValue;
                 }
                 ok
             }
-            BuiltinId::Recover => self.builtin_recover(x),
-            BuiltinId::Sizeof => self.builtin_sizeof(x),
-            BuiltinId::Alignof => self.builtin_alignof(x),
+            BuiltinId::Recover => self.builtin_recover(x, call),
+            BuiltinId::Sizeof => self.builtin_sizeof(x, call),
+            BuiltinId::Alignof => self.builtin_alignof(x, call),
             BuiltinId::Offsetof => self.builtin_offsetof(x, call),
-            BuiltinId::Add => self.builtin_add(x, &args),
-            BuiltinId::Slice => self.builtin_slice(x, &args),
-            BuiltinId::SliceData => self.builtin_slice_data(x),
-            BuiltinId::String => self.builtin_string(x, &args),
-            BuiltinId::StringData => self.builtin_string_data(x),
+            BuiltinId::Add => self.builtin_add(x, call, &args),
+            BuiltinId::Slice => self.builtin_slice(x, call, &args),
+            BuiltinId::SliceData => self.builtin_slice_data(x, call),
+            BuiltinId::String => self.builtin_string(x, call, &args),
+            BuiltinId::StringData => self.builtin_string_data(x, call),
             // DEFERRED: test-only assert/trace.
             _ => {
                 x.mode = OperandMode::Invalid;
@@ -220,8 +235,53 @@ impl Checker {
         }
     }
 
+    /// Record `func(params...) res` as the signature of the built-in callee
+    /// `call.Fun` — go/types' `check.recordBuiltinType(call.Fun, makeSig(res,
+    /// params...))` under `check.recordTypes()`. As in `makeSig`, every
+    /// parameter takes its default type (an untyped constant argument is
+    /// recorded as `int`, `float64`, …).
+    fn record_builtin_sig(
+        &mut self,
+        call: &CallExpr,
+        res: Option<TypeId>,
+        params: &[TypeId],
+        variadic: bool,
+    ) {
+        if !self.record_info {
+            return;
+        }
+        let vars: Vec<ObjectId> = params
+            .iter()
+            .map(|&t| {
+                let d = crate::predicates::default_type(&self.types, &self.typ, t);
+                crate::object::var::new_param(&mut self.objects, "", d)
+            })
+            .collect();
+        let params = crate::tuple::new_tuple(&mut self.types, &vars);
+        let results = res.and_then(|r| {
+            let v = crate::object::var::new_var(&mut self.objects, "", r);
+            if let ObjectData::Var(var) = self.objects.get_mut(v) {
+                var.set_kind(crate::object::var::VarKind::Result);
+            }
+            crate::tuple::new_tuple(&mut self.types, &[v])
+        });
+        let sig = new_signature_type(&mut self.types, None, &[], &[], params, results, variadic);
+        self.record_builtin_type(&call.fun, sig);
+    }
+
+    /// go/types' `emptyInterface`: the `interface{}` that `panic` takes and
+    /// `recover` returns (the type `any` is an alias of).
+    fn empty_interface(&mut self) -> TypeId {
+        crate::alias::unalias(&mut self.types, self.universe_any)
+    }
+
+    /// go/types' `universeByte` — the basic spelled `byte`.
+    fn universe_byte(&self) -> TypeId {
+        crate::basic::lookup_byte(&self.types).unwrap_or_else(|| self.basic(BasicKind::Uint8))
+    }
+
     /// `close(c)` — `c` must be a sendable channel.
-    fn builtin_close(&mut self, x: &mut Operand) -> bool {
+    fn builtin_close(&mut self, x: &mut Operand, call: &CallExpr) -> bool {
         let typ = x.typ.unwrap_or_else(|| self.invalid_type());
         // `underIs(x.typ, …)`: every term of a type parameter's type set must
         // be a closeable channel; the terms need not share an element type.
@@ -246,6 +306,7 @@ impl Checker {
             }
         }
         x.mode = OperandMode::NoValue;
+        self.record_builtin_sig(call, None, &[typ], false);
         true
     }
 
@@ -262,7 +323,7 @@ impl Checker {
     }
 
     /// `complex(x, y floatT) complexT`.
-    fn builtin_complex<'a>(&mut self, x: &mut Operand<'a>, args: &[Operand<'a>], _call: &CallExpr) -> bool {
+    fn builtin_complex<'a>(&mut self, x: &mut Operand<'a>, args: &[Operand<'a>], call: &CallExpr) -> bool {
         let mut y = args[1].clone();
 
         // Convert or check untyped arguments.
@@ -345,12 +406,15 @@ impl Checker {
         } else {
             x.mode = OperandMode::Value;
         }
+        if x.mode != OperandMode::Constant {
+            self.record_builtin_sig(call, Some(res), &[xt, xt], false);
+        }
         x.typ = Some(res);
         true
     }
 
     /// `real(complexT) floatT` / `imag(complexT) floatT`.
-    fn builtin_real_imag(&mut self, x: &mut Operand, id: BuiltinId) -> bool {
+    fn builtin_real_imag(&mut self, x: &mut Operand, call: &CallExpr, id: BuiltinId) -> bool {
         let xt = x.typ.unwrap_or_else(|| self.invalid_type());
         if !crate::predicates::is_typed(&self.types, xt) {
             if x.mode == OperandMode::Constant {
@@ -402,6 +466,9 @@ impl Checker {
         } else {
             x.mode = OperandMode::Value;
         }
+        if x.mode != OperandMode::Constant {
+            self.record_builtin_sig(call, Some(res), &[xt], false);
+        }
         x.typ = Some(res);
         true
     }
@@ -410,6 +477,7 @@ impl Checker {
     fn builtin_min_max<'a>(
         &mut self,
         x: &mut Operand<'a>,
+        call: &CallExpr,
         args: &[Operand<'a>],
         id: BuiltinId,
         name: &str,
@@ -481,42 +549,53 @@ impl Checker {
                 return false;
             }
         }
+        if x.mode != OperandMode::Constant {
+            let t = x.typ.unwrap_or_else(|| self.invalid_type());
+            self.record_builtin_sig(call, Some(t), &vec![t; args.len()], false);
+        }
         true
     }
 
     /// `panic(x)`.
-    fn builtin_panic(&mut self, x: &mut Operand) -> bool {
+    fn builtin_panic(&mut self, x: &mut Operand, call: &CallExpr) -> bool {
         let any = self.universe_any;
         self.assignment(x, Some(any), "argument to panic");
         if x.mode == OperandMode::Invalid {
             return false;
         }
         x.mode = OperandMode::NoValue;
+        let empty = self.empty_interface();
+        self.record_builtin_sig(call, None, &[empty], false);
         true
     }
 
     /// `print(x, ...)` / `println(x, ...)`.
-    fn builtin_print(&mut self, args: &mut [Operand]) -> bool {
+    fn builtin_print(&mut self, call: &CallExpr, args: &mut [Operand]) -> bool {
+        let mut params: Vec<TypeId> = Vec::with_capacity(args.len());
         for a in args.iter_mut() {
             self.assignment(a, None, "argument to built-in print");
             if a.mode == OperandMode::Invalid {
                 return false;
             }
+            params.push(a.typ.unwrap_or_else(|| self.invalid_type()));
         }
+        self.record_builtin_sig(call, None, &params, false);
         // The result of print is recorded on the first operand by the caller;
         // we set it below in builtin() via the returned NoValue mode.
         true
     }
 
     /// `recover() interface{}`.
-    fn builtin_recover(&mut self, x: &mut Operand) -> bool {
+    fn builtin_recover(&mut self, x: &mut Operand, call: &CallExpr) -> bool {
         x.mode = OperandMode::Value;
         x.typ = Some(self.universe_any);
+        let empty = self.empty_interface();
+        self.record_builtin_sig(call, Some(empty), &[], false);
         true
     }
 
     /// `unsafe.Sizeof(x T) uintptr`. `x` already holds the (evaluated) argument.
-    fn builtin_sizeof(&mut self, x: &mut Operand) -> bool {
+    fn builtin_sizeof(&mut self, x: &mut Operand, call: &CallExpr) -> bool {
         self.assignment(x, None, "argument to unsafe.Sizeof");
         if x.mode == OperandMode::Invalid {
             return false;
@@ -525,6 +604,8 @@ impl Checker {
         if self.has_var_size(t) {
             // Size depends on a type parameter — not a compile-time constant.
             x.mode = OperandMode::Value;
+            let uintptr = self.basic(BasicKind::Uintptr);
+            self.record_builtin_sig(call, Some(uintptr), &[t], false);
         } else {
             let size = self.conf_sizeof(t);
             if size < 0 {
@@ -544,7 +625,7 @@ impl Checker {
     }
 
     /// `unsafe.Alignof(x T) uintptr`. `x` already holds the (evaluated) argument.
-    fn builtin_alignof(&mut self, x: &mut Operand) -> bool {
+    fn builtin_alignof(&mut self, x: &mut Operand, call: &CallExpr) -> bool {
         self.assignment(x, None, "argument to unsafe.Alignof");
         if x.mode == OperandMode::Invalid {
             return false;
@@ -552,6 +633,8 @@ impl Checker {
         let t = x.typ.unwrap_or_else(|| self.invalid_type());
         if self.has_var_size(t) {
             x.mode = OperandMode::Value;
+            let uintptr = self.basic(BasicKind::Uintptr);
+            self.record_builtin_sig(call, Some(uintptr), &[t], false);
         } else {
             // alignof always returns a value >= 1.
             x.mode = OperandMode::Constant;
@@ -651,6 +734,13 @@ impl Checker {
 
         if self.has_var_size(base) {
             x.mode = OperandMode::Value;
+            let uintptr = self.basic(BasicKind::Uintptr);
+            // `obj.Type()` — the field is a Var (methods were rejected above).
+            let field_typ = match self.objects.get(obj) {
+                ObjectData::Var(v) => v.typ(),
+                _ => self.invalid_type(),
+            };
+            self.record_builtin_sig(call, Some(uintptr), &[field_typ], false);
         } else {
             let offs = self.conf_offsetof(base, &index);
             if offs < 0 {
@@ -673,7 +763,7 @@ impl Checker {
     /// `x` already holds the first (evaluated) argument; `args[1]` is the
     /// length. The go1.17 version gate is applied at the dispatch site (see
     /// `builtin`).
-    fn builtin_add<'a>(&mut self, x: &mut Operand<'a>, args: &[Operand<'a>]) -> bool {
+    fn builtin_add<'a>(&mut self, x: &mut Operand<'a>, call: &CallExpr, args: &[Operand<'a>]) -> bool {
         let usp = self.basic(BasicKind::UnsafePointer);
         self.assignment(x, Some(usp), "argument to unsafe.Add");
         if x.mode == OperandMode::Invalid {
@@ -685,21 +775,21 @@ impl Checker {
         }
         x.mode = OperandMode::Value;
         x.typ = Some(usp);
+        let yt = y.typ.unwrap_or_else(|| self.invalid_type());
+        self.record_builtin_sig(call, Some(usp), &[usp, yt], false);
         true
     }
 
     /// `unsafe.Slice(ptr *T, len IntegerType) []T`. The go1.17 version gate is
     /// applied at the dispatch site (see `builtin`).
-    fn builtin_slice<'a>(&mut self, x: &mut Operand<'a>, args: &[Operand<'a>]) -> bool {
+    fn builtin_slice<'a>(&mut self, x: &mut Operand<'a>, call: &CallExpr, args: &[Operand<'a>]) -> bool {
         let xt = x.typ.unwrap_or_else(|| self.invalid_type());
         let (u, _) = common_under(&mut self.types, &self.objects, &self.packages, xt, None);
-        let base = u.and_then(|uid| match self.types.get(uid) {
-            TypeData::Pointer(_) => Some(pointer_elem(&self.types, uid)),
-            _ => None,
-        });
-        let base = match base {
-            Some(b) => b,
-            None => {
+        let ptr = u.filter(|&uid| matches!(self.types.get(uid), TypeData::Pointer(_)));
+        let base = ptr.map(|uid| pointer_elem(&self.types, uid));
+        let (ptr, base) = match (ptr, base) {
+            (Some(p), Some(b)) => (p, b),
+            _ => {
                 let xs = self.operand_string_of(x);
                 self.error(
                     x.pos() as u32,
@@ -714,22 +804,23 @@ impl Checker {
             return false;
         }
         x.mode = OperandMode::Value;
-        x.typ = Some(new_slice(&mut self.types, base));
+        let res = new_slice(&mut self.types, base);
+        x.typ = Some(res);
+        let yt = y.typ.unwrap_or_else(|| self.invalid_type());
+        self.record_builtin_sig(call, Some(res), &[ptr, yt], false);
         true
     }
 
     /// `unsafe.SliceData(slice []T) *T`. The go1.20 version gate is applied at
     /// the dispatch site (see `builtin`).
-    fn builtin_slice_data(&mut self, x: &mut Operand) -> bool {
+    fn builtin_slice_data(&mut self, x: &mut Operand, call: &CallExpr) -> bool {
         let xt = x.typ.unwrap_or_else(|| self.invalid_type());
         let (u, _) = common_under(&mut self.types, &self.objects, &self.packages, xt, None);
-        let elem = u.and_then(|uid| match self.types.get(uid) {
-            TypeData::Slice(_) => Some(slice_elem(&self.types, uid)),
-            _ => None,
-        });
-        let elem = match elem {
-            Some(e) => e,
-            None => {
+        let slice = u.filter(|&uid| matches!(self.types.get(uid), TypeData::Slice(_)));
+        let elem = slice.map(|uid| slice_elem(&self.types, uid));
+        let (slice, elem) = match (slice, elem) {
+            (Some(s), Some(e)) => (s, e),
+            _ => {
                 let xs = self.operand_string_of(x);
                 self.error(
                     x.pos() as u32,
@@ -740,13 +831,15 @@ impl Checker {
             }
         };
         x.mode = OperandMode::Value;
-        x.typ = Some(new_pointer(&mut self.types, elem));
+        let res = new_pointer(&mut self.types, elem);
+        x.typ = Some(res);
+        self.record_builtin_sig(call, Some(res), &[slice], false);
         true
     }
 
     /// `unsafe.String(ptr *byte, len IntegerType) string`. The go1.20 version
     /// gate is treated as satisfied.
-    fn builtin_string<'a>(&mut self, x: &mut Operand<'a>, args: &[Operand<'a>]) -> bool {
+    fn builtin_string<'a>(&mut self, x: &mut Operand<'a>, call: &CallExpr, args: &[Operand<'a>]) -> bool {
         let byte_t = self.basic(BasicKind::Uint8);
         let ptr_byte = new_pointer(&mut self.types, byte_t);
         self.assignment(x, Some(ptr_byte), "argument to unsafe.String");
@@ -758,13 +851,20 @@ impl Checker {
             return false;
         }
         x.mode = OperandMode::Value;
-        x.typ = Some(self.basic(BasicKind::String));
+        let str_t = self.basic(BasicKind::String);
+        x.typ = Some(str_t);
+        if self.record_info {
+            let byte = self.universe_byte();
+            let ptr_byte = new_pointer(&mut self.types, byte);
+            let yt = y.typ.unwrap_or_else(|| self.invalid_type());
+            self.record_builtin_sig(call, Some(str_t), &[ptr_byte, yt], false);
+        }
         true
     }
 
     /// `unsafe.StringData(str string) *byte`. The go1.20 version gate is
     /// applied at the dispatch site (see `builtin`).
-    fn builtin_string_data(&mut self, x: &mut Operand) -> bool {
+    fn builtin_string_data(&mut self, x: &mut Operand, call: &CallExpr) -> bool {
         let str_t = self.basic(BasicKind::String);
         self.assignment(x, Some(str_t), "argument to unsafe.StringData");
         if x.mode == OperandMode::Invalid {
@@ -773,6 +873,11 @@ impl Checker {
         x.mode = OperandMode::Value;
         let byte_t = self.basic(BasicKind::Uint8);
         x.typ = Some(new_pointer(&mut self.types, byte_t));
+        if self.record_info {
+            let byte = self.universe_byte();
+            let res = new_pointer(&mut self.types, byte);
+            self.record_builtin_sig(call, Some(res), &[str_t], false);
+        }
         true
     }
 
@@ -1071,9 +1176,12 @@ impl Checker {
         }
 
         // The size arguments must be valid integer indices.
+        let mut types: Vec<TypeId> = vec![t];
         let mut sizes: Vec<i64> = Vec::new();
         for arg in &call.args[1..] {
-            let (_, size) = self.index(arg, -1);
+            // ok to continue with an invalid type
+            let (typ, size) = self.index(arg, -1);
+            types.push(typ);
             if size >= 0 {
                 sizes.push(size);
             }
@@ -1089,6 +1197,7 @@ impl Checker {
 
         x.mode = OperandMode::Value;
         x.typ = Some(t);
+        self.record_builtin_sig(call, Some(t), &types, false);
         true
     }
 
@@ -1106,7 +1215,9 @@ impl Checker {
         let t = self.typ(arg);
         if is_valid(&self.types, t) {
             x.mode = OperandMode::Value;
-            x.typ = Some(crate::pointer::new_pointer(&mut self.types, t));
+            let res = crate::pointer::new_pointer(&mut self.types, t);
+            x.typ = Some(res);
+            self.record_builtin_sig(call, Some(res), &[t], false);
             return true;
         }
         self.errors.truncate(mark);
@@ -1144,12 +1255,14 @@ impl Checker {
 
         let elem = x.typ.unwrap_or_else(|| self.invalid_type());
         x.mode = OperandMode::Value;
-        x.typ = Some(crate::pointer::new_pointer(&mut self.types, elem));
+        let res = crate::pointer::new_pointer(&mut self.types, elem);
+        x.typ = Some(res);
+        self.record_builtin_sig(call, Some(res), &[elem], false);
         true
     }
 
     /// `delete(m, k)`.
-    fn builtin_delete<'a>(&mut self, x: &mut Operand<'a>, args: &[Operand<'a>]) -> bool {
+    fn builtin_delete<'a>(&mut self, x: &mut Operand<'a>, call: &CallExpr, args: &[Operand<'a>]) -> bool {
         let map_typ = x.typ.unwrap_or_else(|| self.invalid_type());
         // `underIs`: every term must be a map, and all of them must agree on
         // the key type (the value types may differ).
@@ -1192,11 +1305,12 @@ impl Checker {
             return false;
         }
         x.mode = OperandMode::NoValue;
+        self.record_builtin_sig(call, None, &[map_typ, key], false);
         true
     }
 
     /// `clear(m)` / `clear(s)` — clears a map or slice.
-    fn builtin_clear(&mut self, x: &mut Operand) -> bool {
+    fn builtin_clear(&mut self, x: &mut Operand, call: &CallExpr) -> bool {
         let typ = x.typ.unwrap_or_else(|| self.invalid_type());
         // The message already says "(or constrained by)"; now it is true.
         // `underIs`: every term of the type set must be a map or a slice
@@ -1216,6 +1330,7 @@ impl Checker {
             return false;
         }
         x.mode = OperandMode::NoValue;
+        self.record_builtin_sig(call, None, &[typ], false);
         true
     }
 
@@ -1257,6 +1372,9 @@ impl Checker {
                 let sig =
                     new_signature_type(&mut self.types, None, &[], &[], params, results, true);
                 self.arguments(call, sig, &[]);
+                // `makeSig(x.typ(), x.typ(), y.typ())`: an untyped string
+                // argument is recorded as `string`.
+                self.record_builtin_sig(call, Some(s_typ), &[s_typ, y_typ], true);
                 x.mode = OperandMode::Value;
                 x.typ = Some(s_typ);
                 return true;
@@ -1274,6 +1392,7 @@ impl Checker {
         let sig = new_signature_type(&mut self.types, None, &[], &[], params, results, true);
         // Discard the result — we already know the result type is S.
         self.arguments(call, sig, &[]);
+        self.record_builtin_type(&call.fun, sig);
 
         x.mode = OperandMode::Value;
         x.typ = Some(s_typ); // unchanged
@@ -1281,7 +1400,7 @@ impl Checker {
     }
 
     /// `len(x)` / `cap(x)`.
-    fn builtin_len_cap(&mut self, x: &mut Operand, id: BuiltinId, name: &str) -> bool {
+    fn builtin_len_cap(&mut self, x: &mut Operand, call: &CallExpr, id: BuiltinId, name: &str) -> bool {
         let xtyp = x.typ.unwrap_or_else(|| self.invalid_type());
         let under = xtyp.underlying(&self.types);
         let t = self.array_ptr_deref(under);
@@ -1301,15 +1420,20 @@ impl Checker {
                 }
             }
             TypeData::Array(_) => {
-                // spec: len/cap of an array (without calls/receives) is a
-                // constant. We don't track hasCallOrRecv, so treat as constant.
-                mode = OperandMode::Constant;
-                let len = crate::array::array_len(&self.types, t);
-                val = Some(if len >= 0 {
-                    make_int64(len)
-                } else {
-                    Value::Unknown
-                });
+                mode = OperandMode::Value;
+                // spec: "The expressions len(s) and cap(s) are constants if
+                // the type of s is an array or pointer to an array and the
+                // expression s does not contain channel receives or function
+                // calls; in this case s is not evaluated."
+                if !self.env.has_call_or_recv {
+                    mode = OperandMode::Constant;
+                    let len = crate::array::array_len(&self.types, t);
+                    val = Some(if len >= 0 {
+                        make_int64(len)
+                    } else {
+                        Value::Unknown
+                    });
+                }
             }
             TypeData::Slice(_) | TypeData::Chan(_) => mode = OperandMode::Value,
             TypeData::Map(_) if id == BuiltinId::Len => mode = OperandMode::Value,
@@ -1358,8 +1482,13 @@ impl Checker {
             return false;
         }
 
+        // Record the signature before changing x.typ.
+        let int = self.basic(BasicKind::Int);
+        if mode != OperandMode::Constant {
+            self.record_builtin_sig(call, Some(int), &[xtyp], false);
+        }
         x.mode = mode;
-        x.typ = Some(self.basic(BasicKind::Int));
+        x.typ = Some(int);
         x.val = val;
         true
     }
@@ -1400,7 +1529,7 @@ impl Checker {
     /// such an `s` into a `[]byte`, and guff — which only knew the concrete
     /// `copy([]byte, string)` special case — called `internal/logtemplate`
     /// ill-typed and analysed the whole package not at all.
-    fn builtin_copy<'a>(&mut self, x: &mut Operand<'a>, args: &[Operand<'a>]) -> bool {
+    fn builtin_copy<'a>(&mut self, x: &mut Operand<'a>, call: &CallExpr, args: &[Operand<'a>]) -> bool {
         // "In either case, the first argument must be a slice; in particular
         // it cannot be the predeclared nil value. Note that nil is not
         // excluded by the assignability requirement alone for the special
@@ -1500,8 +1629,11 @@ impl Checker {
             }
         }
 
+        let (xt, yt) = (x.typ.unwrap_or_else(|| self.invalid_type()), src_typ);
+        let int = self.basic(BasicKind::Int);
+        self.record_builtin_sig(call, Some(int), &[xt, yt], false);
         x.mode = OperandMode::Value;
-        x.typ = Some(self.basic(BasicKind::Int));
+        x.typ = Some(int);
         true
     }
 

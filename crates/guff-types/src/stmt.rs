@@ -557,6 +557,7 @@ impl Checker {
         let saved_scope = self.env.scope;
         let saved_sig = self.env.sig.take();
         let saved_decl = self.env.decl;
+        let saved_call_or_recv = std::mem::replace(&mut self.env.has_call_or_recv, false);
         // Track the enclosing package-level declaration so identifiers in the
         // body add dependency edges (for init_order). Equivalent to Go's
         // `environment{decl: decl, ...}` in `funcBody`.
@@ -610,6 +611,7 @@ impl Checker {
         self.env.scope = saved_scope;
         self.env.sig = saved_sig;
         self.env.decl = saved_decl;
+        self.env.has_call_or_recv = saved_call_or_recv;
 
         // Resolve labels (declared/used/placement) across the whole body.
         self.labels(body);

@@ -1,0 +1,35 @@
+10:6 fun=invalid type
+11:6 fun=invalid type
+12:6 fun=invalid type
+13:6 fun=invalid type
+14:2 fun=invalid type
+15:2 fun=invalid type
+16:2 fun=invalid type
+17:2 fun=invalid type
+18:2 fun=invalid type
+19:6 fun=invalid type
+20:6 fun=invalid type
+21:6 fun=invalid type
+22:6 fun=invalid type
+23:6 fun=invalid type
+24:6 fun=invalid type
+25:6 fun=invalid type
+26:6 fun=func([]int, invalid type) []int recv=nil tparams=0
+27:6 fun=invalid type
+28:6 fun=invalid type
+29:2 fun=invalid type
+30:2 fun=invalid type
+31:6 fun=invalid type
+32:6 fun=invalid type
+33:6 fun=invalid type
+34:6 fun=invalid type
+35:6 fun=invalid type
+36:6 fun=invalid type
+37:6 fun=invalid type
+38:6 fun=invalid type
+39:6 fun=invalid type
+40:6 fun=invalid type
+6:6 fun=invalid type
+7:6 fun=invalid type
+8:6 fun=func([]int, ...int) []int recv=nil tparams=0
+9:6 fun=func([]int, ...int) []int recv=nil tparams=0
