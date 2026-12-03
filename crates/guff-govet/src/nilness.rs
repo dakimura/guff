@@ -17,31 +17,10 @@
 //! `cmd/vet`'s default analyzers, so golangci reaches it only under
 //! `govet.enable-all` or an explicit `govet.enable`.
 //!
-//! # Measured gap
-//!
-//! Upstream's `conversionpanic` category (`nil slice being cast to an array of
-//! len > 0 will always panic`) is not reachable here: guff-ssa models
-//! `SliceToArrayPointer` as an operand-less placeholder — it carries neither
-//! the slice nor a result type, so `result_type()` answers `None` and the
-//! builder never emits one — and the category needs the operand *and* the
-//! target array's length. The same placeholder costs `nilnessOf`'s unwrapping
-//! arm for that instruction.
-//!
-//! Measured, with `govet.enable: [nilness]`, on
-//!
-//! ```go
-//! func conv(s []byte) byte {
-//!     if s == nil {
-//!         p := (*[1]byte)(s)
-//!         return p[0]
-//!     }
-//!     return 0
-//! }
-//! ```
-//!
-//! golangci-lint 2.12.2 reports one finding at the conversion and guff
-//! reports none. Closing it means building the instruction in guff-ssa, not
-//! changing anything here. Nothing else in the pass is elided.
+//! Nothing in the pass is elided. `conversionpanic` (`nil slice being cast to
+//! an array of len > 0 will always panic`) needs guff-ssa's
+//! `SliceToArrayPointer`, which carries the slice and the `*[N]T` result type
+//! as go/ssa's does.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -401,8 +380,18 @@ impl Ctx<'_> {
                     self.report(iid, "panic with nil value".to_string());
                 }
             }
-            // The `SliceToArrayPointer` arm is unreachable here; see the
-            // module doc.
+            if let InstrData::SliceToArrayPointer(c) = self.func().instrs.get(iid) {
+                let x = c.x;
+                if self.nilness_of(stack, x) == Nilness::IsNil && self.slice2array_ptr_len(iid) > 0 {
+                    // A slice-to-array conversion `[N]T(s)` positions only its
+                    // load, so this reports nothing for it (Go: `reportf`
+                    // drops an invalid pos) — only `(*[N]T)(s)` is reported.
+                    self.report(
+                        iid,
+                        "nil slice being cast to an array of len > 0 will always panic".to_string(),
+                    );
+                }
+            }
         }
     }
 
@@ -594,6 +583,27 @@ impl Ctx<'_> {
                         return under;
                     }
                 }
+                InstrData::SliceToArrayPointer(c) => {
+                    let nn = self.nilness_of(stack, c.x);
+                    if self.slice2array_ptr_len(iid) > 0 {
+                        if nn == Nilness::IsNil {
+                            // We know that *(*[1]byte)(nil) is going to panic
+                            // because of the conversion. So return unknown to
+                            // the caller, prevent useless nil dereference
+                            // reporting due to * operator.
+                            return Nilness::Unknown;
+                        }
+                        // Otherwise, the conversion yields a non-nil pointer
+                        // to array (it can still panic on a short slice, but
+                        // a later instruction may assume it did not).
+                        return Nilness::IsNonNil;
+                    }
+                    // In case array length is zero, the conversion result
+                    // depends on nilness of the slice.
+                    if nn != Nilness::Unknown {
+                        return nn;
+                    }
+                }
                 _ => {}
             }
         }
@@ -648,6 +658,24 @@ impl Ctx<'_> {
             out.push(cur);
         }
         out
+    }
+
+    /// The length of the array a `SliceToArrayPointer` points to.
+    /// (Go: `slice2ArrayPtrLen`, which type-asserts `v.Type()` to
+    /// `*types.Pointer` and panics on a named pointer type; guff takes the
+    /// underlying type instead of crashing the run.)
+    fn slice2array_ptr_len(&self, iid: InstrId) -> i64 {
+        let InstrData::SliceToArrayPointer(c) = self.func().instrs.get(iid) else {
+            return 0;
+        };
+        let types = &self.prog.type_arena;
+        let TypeData::Pointer(p) = types.get(c.typ.underlying(types)) else {
+            return 0;
+        };
+        match types.get(p.elem().underlying(types)) {
+            TypeData::Array(a) => a.len(),
+            _ => 0,
+        }
     }
 
     fn call_common(&self, iid: InstrId) -> Option<&CallCommon> {

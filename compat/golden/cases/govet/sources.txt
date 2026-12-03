@@ -84,6 +84,7 @@ nilness/bad/bad.go                                 crates/guff-govet/tests/testd
 # is a package of its own rather than part of nilness/bad.
 nilness/noreturn/noreturn.go                       crates/guff-govet/tests/testdata/nilness/noreturn.go
 nilness/unsafeptr/unsafeptr.go                     crates/guff-govet/tests/testdata/nilness/unsafeptr.go
+nilness/slicetoarray/slicetoarray.go               crates/guff-govet/tests/testdata/nilness/slicetoarray.go
 printf/argcount/argcount.go                        crates/guff-govet/tests/testdata/printf/argcount.go
 printf/escapes/escapes.go                          crates/guff-govet/tests/testdata/printf/escapes.go
 printf/indexes/indexes.go                          crates/guff-govet/tests/testdata/printf/indexes.go

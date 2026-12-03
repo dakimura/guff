@@ -267,8 +267,23 @@ pub struct Slice {
     /// the resulting slice type (Go: `Slice.Type()`).
     pub typ: TypeId,
 }
+/// SliceToArrayPointer yields the conversion of slice `x` to the array
+/// pointer type `typ` (`*[N]T`, or a named type with that underlying type).
+/// It panics at run time if `len(x) < N`; a nil slice converts to a nil
+/// pointer only when `N == 0`. go/ssa also emits it, followed by a `*` load,
+/// for a slice-to-array conversion `[N]T(s)` with `N > 0`.
+/// (Go: `SliceToArrayPointer`)
 #[derive(Debug)]
-pub struct SliceToArrayPointer {}
+pub struct SliceToArrayPointer {
+    pub x: Value,
+    pub typ: TypeId,
+    /// Emitted for a slice-to-*array* conversion `[N]T(s)` (`N > 0`): the
+    /// only user is the `*` load that follows. honnef's IR (staticcheck) has
+    /// a single `SliceToArray` instruction for that conversion, with no load;
+    /// its ports use this to tell the two shapes apart. go/ssa has no such
+    /// field (its `*SliceToArrayPointer` + `UnOp` is what guff builds).
+    pub to_array: bool,
+}
 #[derive(Debug)]
 pub struct TypeAssert {
     pub x: Value,
@@ -411,6 +426,7 @@ impl InstrData {
             InstrData::ChangeInterface(c) => Some(c.typ),
             InstrData::MakeInterface(m) => Some(m.typ),
             InstrData::Convert(c) => Some(c.typ),
+            InstrData::SliceToArrayPointer(c) => Some(c.typ),
             InstrData::Index(i) => Some(i.typ),
             InstrData::IndexAddr(i) => Some(i.typ),
             InstrData::Lookup(l) => Some(l.typ),
@@ -559,6 +575,9 @@ impl InstrData {
                 f(&i.x);
             }
             InstrData::Convert(i) => {
+                f(&i.x);
+            }
+            InstrData::SliceToArrayPointer(i) => {
                 f(&i.x);
             }
             InstrData::Select(i) => {
@@ -713,6 +732,9 @@ impl InstrData {
                 f(&mut i.x);
             }
             InstrData::Convert(i) => {
+                f(&mut i.x);
+            }
+            InstrData::SliceToArrayPointer(i) => {
                 f(&mut i.x);
             }
             InstrData::Select(i) => {

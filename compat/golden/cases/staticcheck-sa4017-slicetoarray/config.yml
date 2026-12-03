@@ -1,0 +1,23 @@
+# Golden case: SA4017 (purity) across slice-to-array conversions
+# (honnef.co/go/tools v0.8.2, golangci-lint 2.15.0). honnef's IR has a single
+# SliceToArray instruction for `[N]T(s)`; guff-ssa builds go/ssa's
+# SliceToArrayPointer + load, and purity must not count that load. An explicit
+# `*(*[N]T)(s)` is a load in both IRs and stays impure.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - SA4017
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

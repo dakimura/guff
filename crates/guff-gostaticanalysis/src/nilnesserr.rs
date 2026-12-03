@@ -4,8 +4,8 @@
 //! checked non-nil. Combines control-flow nilness facts (from x/tools nilness)
 //! with nilerr-style error-value tracking.
 //!
-//! DEFERRED: full `ChangeInterface` / `MakeInterface` modeling (guff-ssa stubs),
-//! `SliceToArrayPointer`, and type-parameter CoreType nillability.
+//! DEFERRED: full `ChangeInterface` / `MakeInterface` modeling (guff-ssa stubs)
+//! and type-parameter CoreType nillability.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -381,6 +381,21 @@ fn nilness_of(prog: &Program, func: &Function, stack: &[Fact], v: Value) -> Niln
                     return underlying;
                 }
             }
+            InstrData::SliceToArrayPointer(c) => {
+                let nn = nilness_of(prog, func, stack, c.x);
+                if slice2array_ptr_len(prog, c.typ) > 0 {
+                    // `*(*[1]byte)(nil)` panics in the conversion; report
+                    // nothing more about it. Otherwise the pointer is non-nil.
+                    if nn == Nilness::Nil {
+                        return Nilness::Unknown;
+                    }
+                    return Nilness::NonNil;
+                }
+                // A zero-length array pointer is nil iff the slice is.
+                if nn != Nilness::Unknown {
+                    return nn;
+                }
+            }
             _ => {}
         }
     }
@@ -413,6 +428,21 @@ fn nilness_of(prog: &Program, func: &Function, stack: &[Fact], v: Value) -> Niln
         }
     }
     Nilness::Unknown
+}
+
+/// The array length behind a `SliceToArrayPointer`'s `*[N]T` type.
+/// (Go: `slice2ArrayPtrLen`, which type-asserts `*types.Pointer` and panics on
+/// a named pointer type — `type P *[5]int; P(s)` crashes the upstream run;
+/// guff takes the underlying type instead.)
+fn slice2array_ptr_len(prog: &Program, typ: TypeId) -> i64 {
+    let types = &prog.type_arena;
+    let TypeData::Pointer(p) = types.get(typ.underlying(types)) else {
+        return 0;
+    };
+    match types.get(p.elem().underlying(types)) {
+        TypeData::Array(a) => a.len(),
+        _ => 0,
+    }
 }
 
 fn eq_bin_op(

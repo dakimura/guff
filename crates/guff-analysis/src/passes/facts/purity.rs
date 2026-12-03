@@ -366,8 +366,12 @@ impl Purity<'_, '_> {
                     // TODO(upstream): make use of proper escape analysis.
                     InstrData::Alloc(a) => !a.heap,
                     // honnef's IR has a dedicated `*ir.Load`; guff models a load
-                    // as go/ssa does, `UnOp(MUL)`.
-                    InstrData::UnOp(u) if u.op == Token::MUL => is_stack_addr(func, u.x),
+                    // as go/ssa does, `UnOp(MUL)`. A slice-to-array conversion
+                    // `[N]T(s)` is go/ssa's `*SliceToArrayPointer(s)` but a
+                    // single `*ir.SliceToArray` in honnef's IR, not a load.
+                    InstrData::UnOp(u) if u.op == Token::MUL => {
+                        is_stack_addr(func, u.x) || is_slice_to_array_ptr(func, u.x)
+                    }
                     _ => true,
                 };
                 if !ok {
@@ -394,6 +398,16 @@ impl Purity<'_, '_> {
         }
         self.check(callee)
     }
+}
+
+/// Reports whether `v` is the array pointer guff-ssa builds for a
+/// slice-to-array conversion `[N]T(s)`, whose load is honnef's single
+/// `*ir.SliceToArray` rather than an `*ir.Load`.
+fn is_slice_to_array_ptr(func: &Function, v: Value) -> bool {
+    let Value::Instr(iid) = v else {
+        return false;
+    };
+    matches!(func.instrs.get(iid), InstrData::SliceToArrayPointer(p) if p.to_array)
 }
 
 /// Port of the local `isStackAddr`.

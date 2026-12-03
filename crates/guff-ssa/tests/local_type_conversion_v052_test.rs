@@ -9,9 +9,7 @@
 //! affected: the `*` records its operand through `typ`.
 //!
 //! Expected lines are `ssadump -build=F` of x/tools v0.52.0 (built with
-//! go1.27.1), type column dropped. One known difference is normalised: guff
-//! has no `SliceToArrayPointer` and emits a `Convert` (DEFERRED in
-//! `emit_conv`), so `slice to array pointer` reads `convert` here.
+//! go1.27.1), type column dropped.
 
 use guff::parser::{parse_file, Mode};
 use guff::position::FileSet;
@@ -103,16 +101,16 @@ fn instrs(asm: &str) -> Vec<String> {
 const CASES: &[(&str, &[&str])] = &[
     (
         "parenPtr",
-        &["t0 = convert T <- []int (x)", "t1 = changetype *[5]int <- T (t0)", "return t1"],
+        &["t0 = slice to array pointer T <- []int (x)", "t1 = changetype *[5]int <- T (t0)", "return t1"],
     ),
     (
         "bare",
-        &["t0 = convert T <- []int (x)", "t1 = changetype *[5]int <- T (t0)", "return t1"],
+        &["t0 = slice to array pointer T <- []int (x)", "t1 = changetype *[5]int <- T (t0)", "return t1"],
     ),
     ("basic", &["t0 = changetype T <- int (i)", "t1 = changetype int <- T (t0)", "return t1"]),
     (
         "starPtr",
-        &["t0 = convert *T <- []int (x)", "t1 = changetype *[0]int <- *T (t0)", "return t1"],
+        &["t0 = slice to array pointer *T <- []int (x)", "t1 = changetype *[0]int <- *T (t0)", "return t1"],
     ),
     ("shadow", &["t0 = convert G <- int (i)", "t1 = convert int <- G (t0)", "return t1"]),
     ("inBlock", &["t0 = changetype T <- int (i)", "t1 = changetype int <- T (t0)", "return t1"]),

@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-sa4017-slicetoarray
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-sa4017-slicetoarray/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+slicetoarray/slicetoarray.go:41:2:staticcheck::SA4017: pureArr doesn't have side effects and its return value is ignored
+slicetoarray/slicetoarray.go:42:2:staticcheck::SA4017: pureNamedArr doesn't have side effects and its return value is ignored
+slicetoarray/slicetoarray.go:44:2:staticcheck::SA4017: purePtrLen doesn't have side effects and its return value is ignored
+slicetoarray/slicetoarray.go:45:2:staticcheck::SA4017: pureZero doesn't have side effects and its return value is ignored
+slicetoarray/slicetoarray.go:46:2:staticcheck::SA4017: pureIndex doesn't have side effects and its return value is ignored

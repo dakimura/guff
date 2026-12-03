@@ -240,8 +240,13 @@ impl<'a> Builder<'a> {
             let fid = self.func_id;
             let y = crate::emit::emit_conv(self.prog, fid, block, x, typ);
             // Stamp the conversion instruction with the '(' position when we
-            // actually emitted one (Go updates Convert/ChangeType.pos).
-            if let Value::Instr(iid) = y {
+            // actually emitted one (Go updates the pos of Convert, ChangeType,
+            // MakeInterface, SliceToArrayPointer and the `*` load of a
+            // slice-to-array conversion; guff stamps any instruction, which
+            // differs for ChangeInterface). A no-op conversion returns `x`
+            // itself, whose own position must not be overwritten
+            // (Go: `if y != x`).
+            if let (true, Value::Instr(iid)) = (y != x, y) {
                 self.prog.functions.get_mut(fid).set_pos(iid, e.lparen);
             }
             return y;
