@@ -39417,3 +39417,16 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   4. **guff-ssa の `emit_conv` の順序**（self-review で発見）：上流（go/ssa v0.52・honnef go/ir v0.8.2）では、interface でない変換先なら、定数の畳み込み（基本型への変換、または nil）が `case changeType` より**先**にある。guff は value-preserving の ChangeType を先に出していた。そのため `MySlice([]int(nil))`、`(*MyInt)((*int)(nil))`、型付き定数 `c` の `MyInt(c)` が、上流では定数なのに guff では ChangeType になっていた。ChangeType の guard を外すと、この差が SA4006 の過剰報告として表に出る（4 件）。順序を上流どおりにした。interface の変換先の `ChangeType`（`changetype error <- E (nil:E)`）は、上流も畳み込まないので従来どおり。`sa4006/conversions` に 6 形を足した（上流が報告するのは k6 の 1 件だけ）。
 - **測定**: すべて golangci-lint 2.15.0（go1.27.1）で測った。`default: all` などの scratch 4 本（`uniq-by-line: false`、計 82 件）で、修正後は上流と完全に一致した。修正前は、durationcheck が 1 件、SA4006 が 3 件（`G(i)`）、nilerr が 5 件ずれていた。
 - **別件（未着手）**: 上流の nilnesserr v0.2.0 は、名前付きポインタ型への slice→配列ポインタ変換（`type T *[5]int; (T)(x)`）で panic する（`slice2ArrayPtrLen` の `*types.Named` の型 assert）。golangci-lint は run 全体を `can't run linter goanalysis_metalinter` で落とす。guff は SliceToArrayPointer を組まないので落ちない。fixture には入れていない。
+
+### 2026-12-03 — slice → 配列／配列ポインタ変換を `SliceToArrayPointer` で組む（`emit_conv` の DEFERRED、#128 の「次」）
+
+- **症状**: guff-ssa の `SliceToArrayPointer` は operand の無い空の placeholder で、`emit_conv` は `[]T → *[N]T`／`[N]T`／`[0]T` をすべて `Convert` にしていた。nil 定数の slice も無条件に畳み込んでいた。その結果、govet nilness の `conversionpanic`（`nil slice being cast to an array of len > 0 will always panic`）が一度も出ず、`nilnessOf` の SliceToArrayPointer の枝（非 0 長は non-nil、0 長は slice と同じ）も欠けていた。
+- **修正**（go/ssa v0.52 `emitConv` の `classify`）:
+  - `SliceToArrayPointer { x, typ, to_array }`。印字は `slice to array pointer *[N]T <- []T (s)`。`*[N]T` へは単独、`[N]T`（N>0）へは `*[N]T` への SliceToArrayPointer と load、`[0]T` へはゼロ定数。nil 定数は `mayPanic`（非 0 長）のとき畳まない。
+  - 型パラメータの source（`S ~[]int`）は term ごとに classify する。全 term が同じ case のときだけ採り、混在（上流の MultiConvert）は従来どおり `Convert`。
+  - `builder/call.rs` の位置付けを上流の `if y != x` どおりにした。無変換のとき `x` 自身の位置を `(` で上書きしていた。
+  - consumer: govet nilness（`conversionpanic` と `nilnessOf`）、nilnesserr の `nilnessOf`、staticcheck の nilness fact（`*ir.SliceToArrayPointer` の枝を移した）。
+  - **purity（SA4017）**: honnef の IR では `[N]T(s)` は単独の `*ir.SliceToArray` で、load ではない。guff-ssa は go/ssa の形（ポインタ＋load）なので、何もしないと load で impure になる。`to_array` が立つ SliceToArrayPointer の load は数えないようにした。明示的な `*(*[N]T)(s)` は両方の IR で load なので、impure のまま。
+- **上流の panic（fixture に入れない）**: `slice2ArrayPtrLen` は `v.Type().(*types.Pointer)` と `.(*types.Array)` を型 assert する。そのため、名前付きポインタ型（`type P *[5]int; P(s)`）や型パラメータの変換先（`A ~[2]int` への `A(s)`）では、nilness・nilnesserr が panic し、golangci-lint は run ごと落ちる。guff は underlying で長さを取り、落とさない。
+- **測定**: golangci-lint 2.15.0（go1.27.1）で scratch 5 本を測った。govet nilness 8＋1 件、staticcheck・unparam・nilnesserr・gosec の all、SA4017 の 6 形、generic の 3 形で、すべて完全一致した。ssadump v0.52 `-build=F` とは 14 関数の命令列が両モードで一致した（`guff-ssa/tests/slice_to_array_v052_test.rs`。定数の `:type` 接尾辞は既知の印字差）。`local_type_conversion_v052_test.rs` の `convert` 正規化を外した。
+- **golden**: `govet` に `nilness/slicetoarray`（+8 行）。新 case `staticcheck-sa4017-slicetoarray`（5 行）。

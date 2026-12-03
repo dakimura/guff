@@ -6,7 +6,8 @@ use crate::function::Function;
 use crate::ids::{BlockId, FuncId, InstrId};
 use crate::instr::{
     Alloc, Call, CallCommon, ChangeInterface, ChangeType, Convert, Extract, Field, FieldAddr,
-    IndexAddr, InstrData, MakeInterface, Panic, Return, Store, TypeAssert, UnOp,
+    IndexAddr, InstrData, MakeInterface, Panic, Return, SliceToArrayPointer, Store, TypeAssert,
+    UnOp,
 };
 use crate::program::{value_type_of, Program};
 use crate::value::Value;
@@ -254,9 +255,15 @@ pub fn emit_type_coercion(
 /// [`is_value_preserving`]) uses [`ChangeType`]; an interface destination uses
 /// [`ChangeInterface`] or [`MakeInterface`]; everything else uses [`Convert`].
 ///
-/// DEFERRED vs go/ssa: the slice-to-array / slice-to-array-pointer cases and
-/// `MultiConvert` (the type-parameter fan-out), which go/ssa reaches through its
-/// `classify` term walk. Every other arm is ported.
+/// A slice converted to an array pointer is a [`SliceToArrayPointer`]; to a
+/// non-empty array, a `SliceToArrayPointer` followed by a `*` load; to an empty
+/// array, the zero constant.
+///
+/// DEFERRED vs go/ssa: `MultiConvert` (the type-parameter fan-out), which go/ssa
+/// reaches when its `classify` term walk over the type sets finds more than one
+/// case. guff walks the terms for the slice-to-array cases only; the
+/// `changeType` / `convert` arms still look at the operands' underlying types.
+/// Every other arm is ported.
 /// (Go: `emitConv`)
 pub fn emit_conv(
     prog: &mut Program,
@@ -335,6 +342,10 @@ pub fn emit_conv(
         return Value::Instr(id);
     }
 
+    // Conversion from slice to array or slice to array pointer?
+    // (Go: the `*types.Slice` arm of `classify`.)
+    let slice_conv = slice_to_array_case_of_terms(prog, t_src, typ);
+
     // Conversion of a compile-time constant to a basic type is *folded*: go/ssa
     // returns `NewConst(c.Value, typ)` rather than emitting anything. Emitting a
     // `Convert` here is not merely noisy — SA4015 asks "was this argument
@@ -346,11 +357,50 @@ pub fn emit_conv(
             let cv = prog.constants.get(cid).val.clone();
             return prog.emit_const(cv, typ);
         }
-        // A nil constant converts to a nil of the destination type; the
-        // slice-to-array cases that could panic are not modelled here.
-        if prog.constants.get(cid).val.is_none() {
+        // Can we always convert from zero value without panicking? A nil
+        // slice converted to a non-empty array (pointer) panics at run time,
+        // so it stays an instruction (Go: `mayPanic`).
+        let may_panic = matches!(
+            slice_conv,
+            Some(SliceConv { zero_len: false, .. })
+        );
+        if prog.constants.get(cid).val.is_none() && !may_panic {
             return prog.emit_const(None, typ);
         }
+    }
+
+    if let Some(SliceConv { ptr, zero_len }) = slice_conv {
+        if ptr {
+            // sliceToArrayPtr, sliceTo0ArrayPtr
+            let id = emit(
+                prog.functions.get_mut(fid),
+                block,
+                InstrData::SliceToArrayPointer(SliceToArrayPointer {
+                    x: val,
+                    typ,
+                    to_array: false,
+                }),
+            );
+            return Value::Instr(id);
+        }
+        if zero_len {
+            // sliceTo0Array: the zero-length array constant; the operand is
+            // not evaluated further (Go: `zeroConst(typ)`).
+            return prog.emit_const(None, typ);
+        }
+        // sliceToArray: convert to `*[N]T`, then load.
+        let ptype = new_pointer(&mut prog.type_arena, typ);
+        let f = prog.functions.get_mut(fid);
+        let p = emit(
+            f,
+            block,
+            InstrData::SliceToArrayPointer(SliceToArrayPointer {
+                x: val,
+                typ: ptype,
+                to_array: true,
+            }),
+        );
+        return emit_load(f, block, Value::Instr(p), typ);
     }
 
     // Just a change of type, but not value or representation? This comes
@@ -374,6 +424,117 @@ pub fn emit_conv(
         InstrData::Convert(Convert { x: val, typ }),
     );
     Value::Instr(id)
+}
+
+/// The shape of a slice-to-array(-pointer) conversion. (Go: the
+/// `sliceToArray` / `sliceToArrayPtr` / `sliceTo0Array` / `sliceTo0ArrayPtr`
+/// conversion cases of `emitConv`.)
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SliceConv {
+    /// The destination is a pointer to an array.
+    ptr: bool,
+    /// The array has length 0 (the conversion cannot panic).
+    zero_len: bool,
+}
+
+/// Classifies a conversion of underlying types `ut_src` -> `ut_dst` as a
+/// slice-to-array or slice-to-array-pointer conversion, if it is one. The
+/// element types must be identical. (Go: the `*types.Slice` arm of `classify`.)
+fn slice_to_array_case(prog: &mut Program, ut_src: TypeId, ut_dst: TypeId) -> Option<SliceConv> {
+    let s_elem = match prog.type_arena.get(ut_src) {
+        TypeData::Slice(s) => s.elem(),
+        _ => return None,
+    };
+    let (arr, ptr) = match prog.type_arena.get(ut_dst) {
+        TypeData::Array(_) => (ut_dst, false),
+        TypeData::Pointer(p) => (p.elem().underlying(&prog.type_arena), true),
+        _ => return None,
+    };
+    let (a_elem, a_len) = match prog.type_arena.get(arr) {
+        TypeData::Array(a) => (a.elem(), a.len()),
+        _ => return None,
+    };
+    if !identical(
+        &mut prog.type_arena,
+        &prog.object_arena,
+        &prog.package_arena,
+        s_elem,
+        a_elem,
+    ) {
+        return None;
+    }
+    Some(SliceConv { ptr, zero_len: a_len == 0 })
+}
+
+/// [`slice_to_array_case`] over the type sets of `t_src` and `t_dst`: every
+/// pair of terms must classify as the same slice-to-array case (a type
+/// parameter `S ~[]int` converted to `*[1]int` does; go/ssa's `classify` walks
+/// the terms with `underIs`). A mix of cases is go/ssa's `MultiConvert`, which
+/// guff does not build (DEFERRED in [`emit_conv`]), so it answers `None`.
+fn slice_to_array_case_of_terms(
+    prog: &mut Program,
+    t_src: TypeId,
+    t_dst: TypeId,
+) -> Option<SliceConv> {
+    // emit_conv runs for every conversion; only a slice or a type parameter
+    // source can classify, and only those pay for the term lists.
+    let src_u = t_src.underlying(&prog.type_arena);
+    match prog.type_arena.get(src_u) {
+        TypeData::Slice(_) => {
+            let dst_u = t_dst.underlying(&prog.type_arena);
+            if !matches!(
+                prog.type_arena.get(guff_types::unalias_readonly(&prog.type_arena, t_dst)),
+                TypeData::TypeParam(_)
+            ) {
+                return slice_to_array_case(prog, src_u, dst_u);
+            }
+        }
+        _ if matches!(
+            prog.type_arena.get(guff_types::unalias_readonly(&prog.type_arena, t_src)),
+            TypeData::TypeParam(_)
+        ) =>
+        {
+            // `float64(v)` in a generic body: only an array, array pointer
+            // or type-parameter destination can be a slice-to-array case.
+            let dst = guff_types::unalias_readonly(&prog.type_arena, t_dst);
+            let dst_u = t_dst.underlying(&prog.type_arena);
+            if !matches!(prog.type_arena.get(dst), TypeData::TypeParam(_))
+                && !matches!(
+                    prog.type_arena.get(dst_u),
+                    TypeData::Array(_) | TypeData::Pointer(_)
+                )
+            {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    let src = crate::typeset::typeset_pairs(
+        &mut prog.type_arena,
+        &prog.object_arena,
+        &prog.package_arena,
+        t_src,
+    );
+    let dst = crate::typeset::typeset_pairs(
+        &mut prog.type_arena,
+        &prog.object_arena,
+        &prog.package_arena,
+        t_dst,
+    );
+    let mut out: Option<SliceConv> = None;
+    for &(_, us) in &src {
+        for &(_, ud) in &dst {
+            let (Some(us), Some(ud)) = (us, ud) else {
+                return None;
+            };
+            let c = slice_to_array_case(prog, us, ud)?;
+            match out {
+                Some(prev) if prev != c => return None,
+                _ => out = Some(c),
+            }
+        }
+    }
+    out
 }
 
 /// Reports whether converting `ut_src` to `ut_dst` changes the type but neither

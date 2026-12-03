@@ -978,6 +978,13 @@ impl Nil<'_, '_> {
             let v = Value::Instr(iid);
             match func.instrs.get(iid) {
                 InstrData::Convert(c) => {
+                    // guff-ssa builds a `SliceToArrayPointer` when every pair
+                    // of type-set terms is the same slice-to-array case (see
+                    // `emit_conv`). A mix (honnef's `MultiConvert`, e.g. to
+                    // `P ~*[0]int | ~*[1]int`) is still a `Convert`, which
+                    // these arms model as honnef's single-case instructions —
+                    // honnef records no fact for a MultiConvert (DEFERRED with
+                    // `emit_conv`'s MultiConvert).
                     let src = cx.type_of(c.x);
                     let dst = cx.type_of(v);
                     let src_slice = matches!(types.get(src.underlying(types)), TypeData::Slice(_));
@@ -1091,7 +1098,34 @@ impl Nil<'_, '_> {
                     let n = s.get(c.x);
                     s.set(v, n);
                 }
-                InstrData::MultiConvert(_) | InstrData::SliceToArrayPointer(_) => {}
+                InstrData::SliceToArrayPointer(c) => {
+                    // `*ir.SliceToArrayPointer`, and — with `to_array` — the
+                    // pointer half of `*ir.SliceToArray` (`[N]T(s)`, N > 0),
+                    // which guff-ssa builds as go/ssa does: a conversion to
+                    // `*[N]T` and a load. Both panic on a nil slice, so the
+                    // slice is non-nil afterwards; the pointer's own fact has no
+                    // honnef counterpart in the `to_array` case and only its
+                    // load reads it.
+                    let dst = cx.type_of(v);
+                    let non_zero = all_terms(types, dst, &mut |t| {
+                        let TypeData::Pointer(p) = types.get(t.underlying(types)) else {
+                            return false;
+                        };
+                        all_terms(types, p.elem(), &mut |e| {
+                            matches!(types.get(e.underlying(types)), TypeData::Array(a) if a.len() != 0)
+                        })
+                    });
+                    if non_zero {
+                        // converting a slice to an array pointer of length > 0
+                        // panics if the slice is nil
+                        s.set_outer(v, NeverNil);
+                        s.set_outer(c.x, NeverNil);
+                    } else {
+                        let n = s.get(c.x);
+                        s.set(v, n);
+                    }
+                }
+                InstrData::MultiConvert(_) => {}
                 InstrData::UnOp(u) if u.op == Token::MUL => {
                     // Load.
                     if matches!(u.x, Value::Global(_)) {
