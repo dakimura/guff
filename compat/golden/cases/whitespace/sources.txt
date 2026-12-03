@@ -1,2 +1,3 @@
 # The isolate fixture, so the two tiers cannot drift.
 bad.go  compat/isolate/fixtures/whitespace/bad.go
+comments.go  compat/isolate/fixtures/whitespace/comments.go

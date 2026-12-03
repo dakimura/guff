@@ -96,6 +96,7 @@
 | misspell の正規表現で capture を取らない（V9-26。仕事量） | — | — | 0（`notwords.rs` の置換ヘルパ 1 つ） | instructions seed warm −0.6〜−0.9%（全 6 ペア同符号）/ cold は順序効果で ±2% 揺れて判定不能、wall・RSS 中立 |
 | testifylint で testify 以外の呼び出しと同じ implements を早く捨てる（V9-27。仕事量） | — | — | 0（`testifylint.rs` の前置判定 2 つと memo 1 つ） | instructions seed warm −1.7〜−2.2% / cold −1.4〜−2.9%（どちらも全 6 ペア同符号）、RSS 中立 |
 | callcheck の呼び出し箇所を 1 回だけ解決し、stdversion の memo キーで `String` を作らない（V9-29。仕事量） | — | — | 0（`BuildIrResult` の lazy index 1 つと memo キー） | instructions seed warm −0.8〜−1.0% / cold −0.5〜−1.8%（どちらも全 6 ペア同符号）、RSS 中立 |
+| whitespace はコメント無しで候補が出たファイルだけコメントを走査し、行番号でファイル名を複製しない（V9-30。仕事量） | — | — | 0（`whitespace.rs` だけ） | instructions seed warm −0.05〜−0.18%（全 5 ペア同符号）、whitespace 単体の run で −0.56%。cold は揺れの内側、RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1595,6 +1596,42 @@ scout は「`COMMENTS_ONLY` の再パースで stamp を省く（上限 0.6%）�
 包含は `callcheck::run` が 0.156s → 0.025s（−84%）、`stdversion::run` が 0.132s → 0.052s（−61%）です。
 
 **次の候補**（同じ profile、包含）: `revive::run` 4.4%（scanner 20%＝再パース）、`gocritic::run` 3.1%、`modernize::run` 1.9%、`unused::run` 1.7%、`whitespace::run` 1.2%（44% が scanner。トークンを読み直している）。self の 1 位は依然 `Checker::check_files` 7.2%（inline された関数の合計で、行単位の profile が要る）。
+
+### V9-30 — whitespace はコメントを要るファイルでだけ走査する（**完了 / 2026-12-03。instructions seed warm −0.05〜−0.18%、whitespace 単体 −0.56%**）
+
+V9-29 の「次の候補」で、`whitespace::run` は包含 1.2%、そのうち 44% が scanner でした。load が `Mode::NONE` で本体のコメントを持たないので、コメントを含むファイルはすべて `Scanner` で全トークンを読み直していました。
+
+**観察**: コメントは finding を**消す方向にしか働きません**。
+- `first` を前に、`last` を後ろに動かすだけです。
+- `{` の行のコメントは `opening` を同じ行の中で動かすか、`first` を `{` の行に置きます。
+- multi-if／multi-func で改行を求めるブロックは、もともとコメントを見ません。
+
+したがって、コメントを無視して finding が 0 件のファイルは、コメントを入れても 0 件です。
+
+**直し方**:
+- まずコメント無しで全関数を判定します。候補が出たファイルだけコメントを集め、判定をやり直します。prometheus は whitespace の指摘が 0 件の repo なので、走査はほぼ全部なくなります。
+- `pos_line` を `FileSet::line_for` にしました。`position()` はブロックごとに 4 回以上ファイル名の `String` を複製していました。
+
+**fixture**: golden の whitespace case にはコメントの形が 1 つもありませんでした（`bad.go` だけ）。`compat/isolate/fixtures/whitespace/comments.go` に 18 形を足し、上流 2.15.0 で取りました（+12 行）。足した形は次のとおりです。
+- 空行の前後のコメント
+- `{` の行の行コメント、1 行の block コメント、複数行の block コメント
+- 末尾側のコメント
+- コメントだけのブロック
+- 文字列・raw string・rune の中の `//`
+- if／func literal の中
+- multi-if／multi-func とコメント
+
+fix の baseline も撮り直しました。変更前のバイナリでも 15/15 一致します（挙動を変えていないことの確認）。
+
+**実測**（prometheus `./...`、`.golangci.yml`、`--no-cache`、release 2 本、main と交互に 5 ラウンド。出力は全 20 回で md5 同一）:
+
+| | main | after | |
+|---|---:|---:|---|
+| seed warm instructions | 74.88〜74.97G | 74.77〜74.87G | **−0.05〜−0.18%**、全 5 ペアで同符号 |
+| cold instructions | 103.79〜105.03G | 103.70〜105.00G | 揺れの内側（cold は順序効果で ±1%） |
+| whitespace だけの config（seed warm、3 ラウンド） | 19.88G | 19.77G | **−0.56%**（−112M）。コメント遅延化だけだと −60M |
+
+効果は scout の見積り（上限約 0.5%）の 1/3 でした。scanner は V9-17〜19 で速くなっていて、包含 1.2% の残りは walk と行の二分探索でした。
 
 ---
 

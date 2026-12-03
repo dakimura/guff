@@ -30,3 +30,85 @@
  		_ = 1
  	}
  }
+--- a/comments.go
++++ b/comments.go
+@@ -7,7 +7,6 @@
+ func use(...any) {}
+ 
+ func CommentAfterBlankLeading() {
+-
+ 	// a comment, then the code
+ 	use(1)
+ }
+@@ -19,14 +18,12 @@
+ }
+ 
+ func BlankCommentBlankLeading() {
+-
+ 	// between two blank lines
+ 
+ 	use(1)
+ }
+ 
+ func OpeningLineComment() { // on the brace line
+-
+ 	use(1)
+ }
+ 
+@@ -37,14 +34,12 @@
+ }
+ 
+ func OpeningLineShortBlockComment() { /* one line */
+-
+ 	use(1)
+ }
+ 
+ func CommentBeforeBlankTrailing() {
+ 	use(1)
+ 	// a comment, then a blank line
+-
+ }
+ 
+ func CommentAfterBlankTrailing() {
+@@ -57,7 +52,6 @@
+ 	use(1)
+ 	/* a block
+ 	   comment */
+-
+ }
+ 
+ func OnlyComment() {
+@@ -67,20 +61,16 @@
+ }
+ 
+ func SlashesInStrings() {
+-
+ 	use("http://example.com/*not a comment*/", `raw // too`, '/')
+ }
+ 
+ func NestedIf(a bool) {
+ 	if a {
+-
+ 		// inside the if
+ 		use(1)
+ 	}
+ 	if a {
+-
+ 		use(1) // trailing comment on the statement
+-
+ 	}
+ }
+ 
+@@ -107,12 +97,10 @@
+ 
+ func FuncLitComment() {
+ 	f := func() {
+-
+ 		// inside a func literal
+ 		use(1)
+ 	}
+ 	g := func() {
+-
+ 		use(1)
+ 	}
+ 	use(f, g)
