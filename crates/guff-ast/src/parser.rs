@@ -176,6 +176,9 @@ struct Parser {
     imports: Vec<ImportSpec>,
 
     nest_lev: usize,
+
+    /// This parse's block of node ids (see [`crate::ast::NodeIds`]).
+    ids: crate::ast::NodeIds,
 }
 
 // SimpleStmt parsing modes
@@ -213,6 +216,7 @@ impl Parser {
             in_rhs: false,
             imports: Vec::new(),
             nest_lev: 0,
+            ids: crate::ast::NodeIds::take(),
         };
         p.next();
         p
@@ -492,7 +496,7 @@ impl Parser {
             name_pos: pos,
             name,
             obj: std::sync::Mutex::new(None),
-            id: crate::ast::next_node_id(),
+            id: self.ids.next(),
         }
     }
 
@@ -1841,7 +1845,7 @@ impl Parser {
                                 name_pos: pos,
                                 name: "_".to_string(),
                                 obj: std::sync::Mutex::new(None),
-                                id: crate::ast::next_node_id(),
+                                id: self.ids.next(),
                             };
                             x = Expr::SelectorExpr(SelectorExpr {
                                 id: 0,
@@ -2652,7 +2656,7 @@ impl Parser {
                     name_pos: self.pos,
                     name: ".".to_string(),
                     obj: std::sync::Mutex::new(None),
-                    id: crate::ast::next_node_id(),
+                    id: self.ids.next(),
                 });
                 self.next();
             }
@@ -3227,6 +3231,10 @@ pub fn parse_file(
     };
     let mut errs = errors_handle.borrow().clone();
     errs.sort();
+    // Hand the parser's unused node ids back to the thread before stamping,
+    // or the stamping pass reserves a fresh block and this file's remainder
+    // is lost when the parser drops over it (see `NodeIds`).
+    drop(p);
     if let Some(mut file) = file_opt {
         file.file_start = file_start;
         file.file_end = file_end;
@@ -3279,6 +3287,10 @@ pub fn parse_expr_from(
     }));
     let mut errs = errors_handle.borrow().clone();
     errs.sort();
+    // Hand the parser's unused node ids back to the thread before stamping,
+    // or the stamping pass reserves a fresh block and this file's remainder
+    // is lost when the parser drops over it (see `NodeIds`).
+    drop(p);
     match result {
         Ok(mut expr) => {
             crate::stamp::stamp_expr_ids(&mut expr);

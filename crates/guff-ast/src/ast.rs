@@ -42,9 +42,83 @@ use crate::Pos;
 /// serve as the "unstamped / synthetic" sentinel.
 static NODE_ID: AtomicU32 = AtomicU32::new(1);
 
+/// How many ids a thread reserves from [`NODE_ID`] at a time.
+///
+/// Every parsed identifier and every stamped expression takes an id, and the
+/// load parses on all worker threads at once. One shared `fetch_add` per node
+/// made that cache line bounce between cores: in a gocritic-only run on
+/// prometheus, `parse_ident` and `stamp_expr` — whose only shared write is this
+/// counter — were 47% of the comment-check re-parse (PERF_TASKS_V9 V9-31).
+/// Reserving a block per thread turns that into one shared write per
+/// `NODE_ID_BLOCK` nodes.
+///
+/// Ids stay process-unique and nonzero. Nothing may rely on their order: they
+/// were never ordered *across* threads (files are parsed in parallel), and a
+/// nested [`NodeIds`] holder that puts its block back under an older one can
+/// make later ids on the same thread lower. They are map keys only.
+const NODE_ID_BLOCK: u32 = 1024;
+
+thread_local! {
+    /// `(next, end)`: this thread's unused ids are `next..end`.
+    static LOCAL_NODE_IDS: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// A thread's reserved block of node ids, held by a parse or a stamping pass
+/// so that taking an id is a compare and an add, not a thread-local lookup.
+///
+/// [`NodeIds::take`] moves the thread's block out (leaving the thread an empty
+/// one, so a nested parse on the same thread reserves its own block and can
+/// never hand out the same id); dropping puts what is left back. The only cost
+/// of nesting is that the inner remainder is lost when the outer one is put
+/// back over it.
+pub struct NodeIds {
+    next: u32,
+    end: u32,
+}
+
+impl NodeIds {
+    /// Take this thread's reserved block (possibly empty).
+    pub fn take() -> NodeIds {
+        let (next, end) = LOCAL_NODE_IDS.with(|local| local.replace((0, 0)));
+        NodeIds { next, end }
+    }
+
+    /// A fresh, process-unique nonzero node id. See [`NODE_ID`].
+    #[inline]
+    pub fn next(&mut self) -> u32 {
+        if self.next < self.end {
+            let id = self.next;
+            self.next += 1;
+            id
+        } else {
+            self.refill()
+        }
+    }
+
+    #[cold]
+    fn refill(&mut self) -> u32 {
+        let start = NODE_ID.fetch_add(NODE_ID_BLOCK, Ordering::Relaxed);
+        self.next = start + 1;
+        self.end = start.wrapping_add(NODE_ID_BLOCK);
+        start
+    }
+}
+
+impl Drop for NodeIds {
+    fn drop(&mut self) {
+        let rest = (self.next, self.end);
+        // `try_with`: a parse running while the thread tears down its locals
+        // simply loses its remainder.
+        let _ = LOCAL_NODE_IDS.try_with(|local| local.set(rest));
+    }
+}
+
 /// Returns a fresh, process-unique nonzero node id. See [`NODE_ID`].
+///
+/// Code that takes many ids in a row (the parser, [`crate::stamp`]) holds a
+/// [`NodeIds`] instead.
 pub fn next_node_id() -> u32 {
-    NODE_ID.fetch_add(1, Ordering::Relaxed)
+    NodeIds::take().next()
 }
 
 // ============================================================
