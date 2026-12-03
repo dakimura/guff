@@ -835,7 +835,12 @@ fn is_known_inlinable_alias(pkg_path: &str, name: &str) -> bool {
 /// target qualified the way the use is (`pkg.One`). Upstream carries the
 /// constant as a fact. A right-hand side that is itself qualified would need
 /// an import at the use site and is not handled here.
-fn dependency_const_target(pass: &Pass<'_>, obj: ObjectId, qualifier: &Expr) -> Option<String> {
+fn dependency_const_target(
+    pass: &Pass<'_>,
+    obj: ObjectId,
+    qualifier: &Expr,
+    deps: &mut DepDecls,
+) -> Option<String> {
     let a = pass.pkg().type_artifacts.as_ref()?;
     if !matches!(a.objects.get(obj), ObjectData::Const(_)) {
         return None;
@@ -847,39 +852,71 @@ fn dependency_const_target(pass: &Pass<'_>, obj: ObjectId, qualifier: &Expr) -> 
     let Expr::Ident(q) = qualifier else {
         return None;
     };
-    let path = a.packages.get(obj_pkg).path().to_string();
-    let (_, consts) = dependency_inline_decls(pass, &path);
+    let (_, consts) = deps.get(pass, obj_pkg);
     let rhs = consts.get(obj.name(&a.objects))?;
     (!rhs.contains('.')).then(|| format!("{}.{rhs}", q.name))
 }
 
+/// The `//go:fix inline` aliases and constants of one dependency package.
+type Decls = (
+    std::sync::Arc<HashSet<String>>,
+    std::sync::Arc<HashMap<String, String>>,
+);
+
+/// Per-pass memo in front of [`dependency_inline_decls`], keyed by the
+/// declaring package's `PackageId` (one path per id within a pass).
+///
+/// Every `Ident` / `SelectorExpr` that uses a const or type name of another
+/// package asks this question, and the answer is almost always "nothing". Going
+/// straight to the process-wide cache paid a global `Mutex` (contended across
+/// the worker threads), a `path.to_string()` and a SipHash of the path on each
+/// of those uses; on prometheus `./...` the lock wait alone was 0.3% of CPU.
+/// The memo asks the shared cache once per dependency per pass.
+#[derive(Default)]
+struct DepDecls {
+    by_pkg: HashMap<guff_types::PackageId, Decls>,
+}
+
+impl DepDecls {
+    fn get(&mut self, pass: &Pass<'_>, pkg: guff_types::PackageId) -> &Decls {
+        self.by_pkg.entry(pkg).or_insert_with(|| {
+            let path = pass
+                .pkg()
+                .type_artifacts
+                .as_ref()
+                .map(|a| a.packages.get(pkg).path().to_string())
+                .unwrap_or_default();
+            dependency_inline_decls(pass, &path)
+        })
+    }
+}
+
 /// The `//go:fix inline` aliases declared by the package at `path`, read from
 /// its source files (cached per path for the run).
-fn dependency_inline_decls(
-    pass: &Pass<'_>,
-    path: &str,
-) -> (std::sync::Arc<HashSet<String>>, std::sync::Arc<HashMap<String, String>>) {
+fn dependency_inline_decls(pass: &Pass<'_>, path: &str) -> Decls {
     use std::sync::{Arc, Mutex};
-    type Decls = (Arc<HashSet<String>>, Arc<HashMap<String, String>>);
     static CACHE: OnceLock<Mutex<HashMap<String, Decls>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(hit) = cache.lock().unwrap().get(path) {
         return hit.clone();
     }
-    let mut files: Vec<std::path::PathBuf> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
+    // Depth-first over the import graph, in the same order as before; `seen`
+    // borrows the ids rather than cloning each one (the clone and its hash
+    // were most of this function's CPU on a miss).
+    let mut files: &[std::path::PathBuf] = &[];
+    let mut seen: HashSet<&str> = HashSet::new();
     let mut queue: Vec<&guff_analysis::Package> = vec![pass.pkg()];
     while let Some(pkg) = queue.pop() {
         if pkg.pkg_path == path {
             files = if pkg.compiled_go_files.is_empty() {
-                pkg.go_files.clone()
+                &pkg.go_files
             } else {
-                pkg.compiled_go_files.clone()
+                &pkg.compiled_go_files
             };
             break;
         }
         for imp in pkg.imports.values() {
-            if seen.insert(imp.id.clone()) {
+            if seen.insert(imp.id.as_str()) {
                 queue.push(imp);
             }
         }
@@ -889,10 +926,10 @@ fn dependency_inline_decls(
     for file in files {
         // The seed already read most dependency files; its hint is the same
         // `go:fix` probe as below, so a file it rules out need not be opened.
-        if guff_analysis::source_hints::lookup(&file).is_some_and(|h| !h.may_contain_go_fix()) {
+        if guff_analysis::source_hints::lookup(file).is_some_and(|h| !h.may_contain_go_fix()) {
             continue;
         }
-        let Ok(src) = fs::read(&file) else {
+        let Ok(src) = fs::read(file) else {
             continue;
         };
         if !may_carry_fix_inline(&src) {
@@ -1008,6 +1045,7 @@ fn inlinable_alias(
     pass: &Pass<'_>,
     obj: ObjectId,
     local: &mut Option<HashSet<ObjectId>>,
+    deps: &mut DepDecls,
 ) -> bool {
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return false;
@@ -1031,8 +1069,7 @@ fn inlinable_alias(
         // Upstream exports a goFixInline fact for every alias it inlines, and
         // golangci-lint computes facts for every dependency. guff reads the
         // declaring package's files instead, found through the import graph.
-        let path = artifacts.packages.get(obj_pkg).path().to_string();
-        return dependency_inline_decls(pass, &path).0.contains(name);
+        return deps.get(pass, obj_pkg).0.contains(name);
     }
     let set = local.get_or_insert_with(|| {
         if !package_has_go_fix_inline(pass) {
@@ -1408,6 +1445,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // non-stdlib candidate appears (prometheus typically only hits reflect.Ptr).
     let mut local: Option<HashMap<ObjectId, String>> = None;
     let mut local_aliases: Option<HashSet<ObjectId>> = None;
+    let mut deps = DepDecls::default();
     let mut pending: Pending = Vec::new();
     // Only visit CallExpr when a known call-site diagnostic can fire.
     let visit_exp = package_imports_exp_gofix(pass);
@@ -1440,9 +1478,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     return;
                 };
                 let target = inline_target(pass, obj, &mut local)
-                    .or_else(|| dependency_const_target(pass, obj, &sel.x));
+                    .or_else(|| dependency_const_target(pass, obj, &sel.x, &mut deps));
                 let Some(target) = target else {
-                    if inlinable_alias(pass, obj, &mut local_aliases)
+                    if inlinable_alias(pass, obj, &mut local_aliases, &mut deps)
                         && !renames_embedded_field(pass, sel.sel.id, obj)
                         && !within_test_of(pass, sel.x.pos().0 as u32, obj)
                     {
@@ -1487,7 +1525,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     return;
                 };
                 let Some(target) = inline_target(pass, obj, &mut local) else {
-                    if inlinable_alias(pass, obj, &mut local_aliases)
+                    if inlinable_alias(pass, obj, &mut local_aliases, &mut deps)
                         && !renames_embedded_field(pass, id.id, obj)
                         && !within_test_of(pass, id.pos().0 as u32, obj)
                     {
