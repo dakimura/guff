@@ -181,8 +181,7 @@ fn int_type_info(prog: &Program, t: TypeId) -> Option<IntTypeInfo> {
 }
 
 /// `Value.Type()` without [`value_type_of`]'s panics: an operand whose
-/// instruction records no result type (guff models `MultiConvert` as a
-/// placeholder) must make the conversion unanalyzable,
+/// instruction records no result type must make the conversion unanalyzable,
 /// not abort the linter.
 fn value_type(prog: &Program, func: &Function, v: Value) -> Option<TypeId> {
     match v {

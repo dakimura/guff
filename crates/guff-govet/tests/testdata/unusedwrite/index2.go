@@ -3,10 +3,10 @@ package a
 // More index shapes: calls of every callee kind, named and asserted types,
 // and a φ that only a DebugRef reads. upstream's buildssa has no DebugRefs,
 // so lift drops that φ and it takes no register number; guff's buildir is
-// built with GLOBAL_DEBUG. A conversion from a type parameter
-// (`a[int(i)]`, i of type `I interface{ ~int | ~int8 }`) is a MultiConvert
-// upstream, which guff-ssa does not build (DEFERRED in emit_conv), so it is
-// left out.
+// built with GLOBAL_DEBUG. A conversion from a type parameter is a
+// MultiConvert when its terms convert differently (`int(i)` for
+// `~int | ~int8`), printed with the term cross product, and a changetype
+// when every term is a change of type (`int(i)` for `~int`).
 
 func debugOnlyPhi(b bool, i int) {
 	j := 0
@@ -95,4 +95,25 @@ func debugOnlyPhiChain(b, c bool, i int) {
 	x := i * 3
 	var a [8]int
 	a[x-1] = 1
+}
+
+type TI interface{ ~int | ~int8 }
+
+func multiConvert[T TI](i T) {
+	var a [8]int
+	a[int(i)] = 1
+	var b [8]int
+	b[int(i)+1] = 1
+}
+
+func multiConvertTo[T TI](i int) {
+	var a [8]T
+	a[i] = T(i)
+	var b [8]int
+	b[T(i)] = 1
+}
+
+func changeType[T ~int](i T) {
+	var a [8]int
+	a[int(i)] = 1
 }

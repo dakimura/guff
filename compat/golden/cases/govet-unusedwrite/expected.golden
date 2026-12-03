@@ -80,6 +80,11 @@ index2.go:66:3:govet::unusedwrite: unused write to array index typeassert v.(int
 index2.go:72:3:govet::unusedwrite: unused write to array index extract t0 #0
 index2.go:83:3:govet::unusedwrite: unused write to array index i + t4
 index2.go:97:3:govet::unusedwrite: unused write to array index t0 - 1:int
+index2.go:104:3:govet::unusedwrite: unused write to array index multiconvert int <- T (i) [int <- ~int | int <- ~int8]
+index2.go:106:3:govet::unusedwrite: unused write to array index t4 + 1:int
+index2.go:111:3:govet::unusedwrite: unused write to array index parameter i : int
+index2.go:113:3:govet::unusedwrite: unused write to array index multiconvert T <- int (i) [~int <- int | ~int8 <- int]
+index2.go:118:3:govet::unusedwrite: unused write to array index changetype int <- T (i)
 ut/x_test.go:9:4:govet::unusedwrite: unused write to field G
 varargs.go:24:77:govet::unusedwrite: unused write to array index t8 + 1:int
 varargs.go:25:56:govet::unusedwrite: unused write to array index va8(t4...)

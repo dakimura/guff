@@ -207,8 +207,28 @@ pub struct MakeSlice {
     /// The resulting slice type. (Go: `MakeSlice.Type()`.)
     pub typ: TypeId,
 }
+/// MultiConvert yields the conversion of `x` to `typ` when the source or
+/// destination is a type parameter and the pairs of type-set terms do not all
+/// classify as the same conversion case (`int(x)` for `T ~int | ~int8` is a
+/// change of type for one term and a representation change for the other).
+/// It prints the cross product of the terms of `from` and `typ`.
+/// (Go: `MultiConvert`; honnef go/ir has the same instruction.)
 #[derive(Debug)]
-pub struct MultiConvert {}
+pub struct MultiConvert {
+    pub x: Value,
+    /// The source type (Go: `MultiConvert.from`, `t_src` at the conversion).
+    pub from: TypeId,
+    /// The destination type (Go: `MultiConvert.to` and `Type()`, which are
+    /// the same type).
+    pub typ: TypeId,
+    /// The cross product of the normalized terms of `from` and `typ`, in
+    /// print order (source terms outer, destination terms inner), as
+    /// `((dst_tilde, dst), (src_tilde, src))`. Computed when the instruction
+    /// is emitted because a term list needs the type arena mutably and the
+    /// printer only reads it. (Go: `termListOf(v.from)` × `termListOf(v.to)`
+    /// in `MultiConvert.String`.)
+    pub terms: Box<[((bool, TypeId), (bool, TypeId))]>,
+}
 /// Next advances a map or string range iterator. (Go: `Next`)
 #[derive(Debug)]
 pub struct Next {
@@ -427,6 +447,7 @@ impl InstrData {
             InstrData::MakeInterface(m) => Some(m.typ),
             InstrData::Convert(c) => Some(c.typ),
             InstrData::SliceToArrayPointer(c) => Some(c.typ),
+            InstrData::MultiConvert(c) => Some(c.typ),
             InstrData::Index(i) => Some(i.typ),
             InstrData::IndexAddr(i) => Some(i.typ),
             InstrData::Lookup(l) => Some(l.typ),
@@ -578,6 +599,9 @@ impl InstrData {
                 f(&i.x);
             }
             InstrData::SliceToArrayPointer(i) => {
+                f(&i.x);
+            }
+            InstrData::MultiConvert(i) => {
                 f(&i.x);
             }
             InstrData::Select(i) => {
@@ -735,6 +759,9 @@ impl InstrData {
                 f(&mut i.x);
             }
             InstrData::SliceToArrayPointer(i) => {
+                f(&mut i.x);
+            }
+            InstrData::MultiConvert(i) => {
                 f(&mut i.x);
             }
             InstrData::Select(i) => {

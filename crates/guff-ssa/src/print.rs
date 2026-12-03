@@ -408,6 +408,31 @@ fn instr_body(id: InstrId, block: BlockId, f: &Function, prog: &Program) -> Stri
                 disassemble_value(c.x, prog, f)
             )
         }
+        InstrData::MultiConvert(c) => {
+            // Go: printConv("multiconvert", v, v.X) + " [d <- s | …]".
+            let x_ty = crate::program::value_type_of(prog, f, c.x);
+            let mut s = format!(
+                "multiconvert {} <- {} ({}) [",
+                rel_type(prog, c.typ),
+                rel_type(prog, x_ty),
+                disassemble_value(c.x, prog, f)
+            );
+            for (i, &((dt, d), (st, src))) in c.terms.iter().enumerate() {
+                if i != 0 {
+                    s.push_str(" | ");
+                }
+                // Go: relTerm — a tilde term prints with a leading `~`.
+                let term = |tilde: bool, t: TypeId| {
+                    let r = rel_type(prog, t);
+                    if tilde { format!("~{r}") } else { r }
+                };
+                s.push_str(&term(dt, d));
+                s.push_str(" <- ");
+                s.push_str(&term(st, src));
+            }
+            s.push(']');
+            s
+        }
         InstrData::Return(ret) => {
             let mut s = String::from("return");
             for (i, v) in ret.results.iter().enumerate() {

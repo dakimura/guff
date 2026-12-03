@@ -39430,3 +39430,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **上流の panic（fixture に入れない）**: `slice2ArrayPtrLen` は `v.Type().(*types.Pointer)` と `.(*types.Array)` を型 assert する。そのため、名前付きポインタ型（`type P *[5]int; P(s)`）や型パラメータの変換先（`A ~[2]int` への `A(s)`）では、nilness・nilnesserr が panic し、golangci-lint は run ごと落ちる。guff は underlying で長さを取り、落とさない。
 - **測定**: golangci-lint 2.15.0（go1.27.1）で scratch 5 本を測った。govet nilness 8＋1 件、staticcheck・unparam・nilnesserr・gosec の all、SA4017 の 6 形、generic の 3 形で、すべて完全一致した。ssadump v0.52 `-build=F` とは 14 関数の命令列が両モードで一致した（`guff-ssa/tests/slice_to_array_v052_test.rs`。定数の `:type` 接尾辞は既知の印字差）。`local_type_conversion_v052_test.rs` の `convert` 正規化を外した。
 - **golden**: `govet` に `nilness/slicetoarray`（+8 行）。新 case `staticcheck-sa4017-slicetoarray`（5 行）。
+
+### 2026-12-03 — 型パラメータの変換を term ごとに分類し、混在を `MultiConvert` で組む（`emit_conv` の最後の DEFERRED）
+
+- **症状**: guff-ssa の `emit_conv` は、型パラメータの変換を制約 interface 同士で比べていた。そのため `int(x)` は `T ~int` でも `T ~int | ~int8` でも `Convert` になっていた。上流（go/ssa v0.52・honnef go/ir v0.8.2）は、source と destination の type-set の term の組ごとに `classify` する。全組が同じ case ならその命令（`T ~int` なら `changetype int <- T`）を出し、混在なら `MultiConvert` を出す（`multiconvert int <- T (x) [int <- ~int | int <- ~int8]`）。`MultiConvert` は operand の無い空の placeholder だった。
+- **修正**:
+  - `classify` を bit 集合で移植した（`conv::*`）。walk は入れ子の `underIs` と同じで、最初の組で空の term 集合に当たったら 0 を返す。上流はそこで panic するが、guff は `Convert` にする。term を持たない型同士は、従来どおり 1 組だけ classify する（hot path）。
+  - `MultiConvert { x, from, typ, terms }`。`terms` は印字用の term の直積で、emit の時点で計算する（term list の計算は arena を可変で借りるが、printer は読むだけ）。`typeset::normal_terms` は `termListOf`／`NormalTerms` の移植。
+  - 定数: `T(3)`（T は `~int | ~int8`）は、変換先の underlying が基本型ではないので畳まない。これは上流と同じ（`multiconvert T <- int (3:int)`）。
+  - consumer: staticcheck の nilness fact は、`*ir.MultiConvert` で上流どおり `s.set(v, s.get(x))` にした。混在の slice→配列ポインタを近似していた `Convert` の枝は、上流と同じ素通しに戻した。govet unusedwrite の印字に `multiconvert … [d <- s | …]` を足した。gosec G115 は、上流が `*ssa.Convert` しか見ないので変更なし。混在は自然に対象外になる。
+  - **SA6001**（AST の近似）: 上流は `Convert` と `MultiConvert` の両方を拾う。source の type-set の term のどれかが byte slice なら報告する（`tset.Any`）。guff の AST 版は `[]byte` の underlying しか見ていなかったので、`T ~string | ~[]byte` と `T ~[]byte` を取りこぼしていた。term を見るようにした。あわせて要素型の判定も上流に揃えた。上流は `== types.Universe.Lookup("byte").Type()` で、事前宣言の `byte` との同一性を比べる。`Typ[Uint8]` とは別のオブジェクトなので、`[]uint8`、`type U8 uint8` の要素、`~[]uint8` は報告しない。一方、`type By byte` の要素は報告する。guff はこれまで `Uint8` の kind で比べていた（self-review で発見）。
+  - **`is_value_preserving` が struct tag を比べていた**（self-review で発見）。上流は `types.IdenticalIgnoreTags` を使う。そのため、tag だけが違う struct 同士の変換 `B(a)` は、上流では `changetype`、guff では `convert` になっていた。
+- **測定**: golangci-lint 2.15.0（go1.27.1）で scratch 2 本を測った（govet enable-all・gosec G115/G602・staticcheck all・unparam・nilnesserr・unconvert・wastedassign・gocritic・forcetypeassert・nilerr、計 23 関数）。修正後は上流と完全に一致した（10 件）。修正前は unusedwrite が 2 件、SA6001 が 2 件欠けており、SA6001 が `uint8` の 3 形で過剰だった。ssadump v0.52 `-build=F` とは 13 関数が両モードで一致した（`guff-ssa/tests/multi_convert_v052_test.rs`）。
+- **golden**: `govet-unusedwrite` に index2.go の 3 関数（+5 行。multiconvert の両向き、changetype）を足した。`staticcheck-sa` に sa6001 の generic 2 形、名前付き `[]byte`、`[]By`（+5 行。うち 1 行は `By` の doc の ST1021）を足した。ok.go には `~string`、`~[]rune | ~string`、`uint8` の 3 形を足した。
+- **上流の panic（fixture に入れない）**: govet nilness は、型パラメータの変換先 `P ~*[1]int` への `P(s)`（単一 case なので SliceToArrayPointer）で `slice2ArrayPtrLen` が panic し、run ごと落ちる（#129 の節と同じ根）。

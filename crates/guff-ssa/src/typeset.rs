@@ -118,6 +118,28 @@ fn term_list_of(
     out
 }
 
+/// The normalized term list of `typ` as `(tilde, type)` pairs, for printing a
+/// [`MultiConvert`](crate::instr::MultiConvert). A type parameter or an
+/// interface (also through a named type) yields its specific terms; any
+/// other type is the single non-tilde term `typ`. An empty term set, or the
+/// set of all types, yields an empty `Vec`. (Go: `termListOf`, i.e.
+/// `typeparams.NormalTerms` with errors mapped to no terms.)
+pub fn normal_terms(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+) -> Vec<(bool, TypeId)> {
+    let mut t = unalias(arena, typ);
+    if matches!(arena.get(t), TypeData::Named(_)) {
+        t = t.underlying(arena);
+    }
+    match arena.get(t) {
+        TypeData::TypeParam(_) | TypeData::Interface(_) => term_list_of(arena, oarena, parena, t),
+        _ => vec![(false, typ)],
+    }
+}
+
 /// Reports whether the type set of `typ` is empty. (Go: `typeSetIsEmpty`.)
 pub fn typeset_is_empty(
     arena: &mut TypeArena,
