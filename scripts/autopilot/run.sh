@@ -550,7 +550,14 @@ BLOCKED_MAX="${AUTOPILOT_BLOCKED_MAX:-3}"      # consecutive `blocked` → drive
 SPIN_SECS="${AUTOPILOT_SPIN_SECS:-300}"        # a worker shorter than this is "short"
 SPIN_MAX="${AUTOPILOT_SPIN_MAX:-4}"            # this many short ones without a merge → exit
 DAILY_USD="${AUTOPILOT_DAILY_USD:-150}"        # all sessions (worker+review+scout) per day
-MAX_WIRED_PCT="${AUTOPILOT_MAX_WIRED_PCT:-50}" # kernel-wired share of RAM that breaks gates
+# Wired memory: above MAX_WIRED_PCT the driver first *proves* the timing gates still
+# pass on origin/main (wired_probe, no tokens) and only pauses when they do not; above
+# HARD_WIRED_PCT it pauses without asking. A fixed 50% paused the loop for 12h at 53%
+# while main's regress passed (2026-12-03).
+MAX_WIRED_PCT="${AUTOPILOT_MAX_WIRED_PCT:-50}"   # above this, probe before spending tokens
+HARD_WIRED_PCT="${AUTOPILOT_HARD_WIRED_PCT:-70}" # above this, pause (the 11-28 failure was 72%)
+WIRED_PROBE_STEP="${AUTOPILOT_WIRED_PROBE_STEP:-3}" # re-probe after this many more points
+WIRED_RETRY_SECS=$(( 6 * 3600 ))                 # a failed probe is retried this often
 
 spent_today() {
   awk -F'\t' -v d="$(date +%F)" 'index($1, d) == 1 { c = $4; gsub(/\$/, "", c); t += c }
@@ -566,6 +573,36 @@ wired_pct() {
   wired="$(vm_stat 2>/dev/null | awk '/Pages wired down/ { gsub(/\./, "", $4); print $4 }')"
   [[ -n "$page" && -n "$total" && -n "$wired" ]] || { echo 0; return; }
   echo $(( wired * page * 100 / total ))
+}
+
+wired_mib() { vm_stat 2>/dev/null | awk -v p="$(sysctl -n hw.pagesize 2>/dev/null)" \
+  '/Pages wired down/ { gsub(/\./, "", $4); printf "%d", $4 * p / 1048576 }'; }
+# $STATE/wired.tsv: time, event, wired MiB before, after, detail. gate.sh adds one row
+# per step; `run.sh wired` sums the growth per kind of event.
+wired_log() {  # $1 event $2 before-MiB ("-" for a point sample) $3 detail
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$1" "$2" "$(wired_mib)" "${3:-}" >> "$STATE/wired.tsv"
+}
+
+# Do build / regress / regress-full pass on origin/main at this wired level?
+wired_probe() {  # $1 wired %
+  local out
+  reset_worktree || return 1
+  out="$(mktemp -d "$STATE/logs/wired-probe.XXXXXX")"
+  status "wired $1% > ${MAX_WIRED_PCT}%: probing build/regress/regress-full on origin/main (no tokens)"
+  log "wired probe at $1% (logs $out)"
+  ( cd "$WT" && GATE_OUT="$out" AUTOPILOT_STATE="$STATE" "$RUN_DIR/gate.sh" --only build,regress,regress-full ) \
+    > "$out/gate.out" 2>&1
+  wired_log probe - "$1% $(tr '\t\n' ': ' < "$out/record.tsv" 2>/dev/null)"
+  [[ -s "$out/record.tsv" ]] && ! grep -q $'\tFAIL' "$out/record.tsv"
+}
+
+pause_wired() {  # $1 wired %, $2 why
+  if [[ ! -f "$STATE/wired-noted" ]]; then
+    touch "$STATE/wired-noted"
+    note "kernel wired memory $1%: $2 — reboot the machine. Waiting (no tokens spent)"
+    notify "wired memory $1%: reboot the Mac; autopilot is waiting"
+  fi
+  status "paused: wired memory $1% — $2 (reboot needed); rechecking every 30 min"
 }
 
 human_decisions() { local n; n="$(grep -c '^### HUMAN-DECISION' "$STATE/journal.md" 2>/dev/null)"; echo "${n:-0}"; }
@@ -621,7 +658,7 @@ nap_for_human() {
 # Pre-flight before each worker. Returns 1 when the loop should go round again
 # (after waiting), 2 when it should stop.
 preflight() {
-  local spent w until
+  local spent w until ok
   ingest_answers
   spent="$(spent_today)"
   if (( spent >= DAILY_USD )); then
@@ -636,18 +673,32 @@ preflight() {
     return 1
   fi
   w="$(wired_pct)"
-  if (( w > MAX_WIRED_PCT )); then
-    if [[ ! -f "$STATE/wired-noted" ]]; then
-      touch "$STATE/wired-noted"
-      note "kernel wired memory ${w}% > ${MAX_WIRED_PCT}% — gates cannot pass; reboot the machine. Waiting (no tokens spent)"
-      notify "wired memory ${w}%: reboot the Mac; autopilot is waiting"
-    fi
-    status "paused: wired memory ${w}% > ${MAX_WIRED_PCT}% (reboot needed) — rechecking every 30 min"
+  if (( w <= MAX_WIRED_PCT )); then
+    rm -f "$STATE/wired-noted" "$STATE/wired-ok" "$STATE/wired-bad"   # e.g. after a reboot
+    return 0
+  fi
+  if (( w > HARD_WIRED_PCT )); then
+    pause_wired "$w" "above the hard limit ${HARD_WIRED_PCT}%"
     nap 1800 || return 2
     return 1
   fi
-  rm -f "$STATE/wired-noted"
-  return 0
+  ok="$(cat "$STATE/wired-ok" 2>/dev/null)"
+  (( ${ok:-0} > 0 && w < ok + WIRED_PROBE_STEP )) && return 0
+  if [[ -f "$STATE/wired-bad" ]] \
+     && (( $(date +%s) - $(stat -f %m "$STATE/wired-bad") < WIRED_RETRY_SECS )); then
+    pause_wired "$w" "main's timing gates failed at $(cat "$STATE/wired-bad")%"
+    nap 1800 || return 2
+    return 1
+  fi
+  if wired_probe "$w"; then
+    echo "$w" > "$STATE/wired-ok"; rm -f "$STATE/wired-bad" "$STATE/wired-noted"
+    note "wired memory ${w}% > ${MAX_WIRED_PCT}%, but build/regress/regress-full pass on main — continuing (next probe at $(( w + WIRED_PROBE_STEP ))%)"
+    return 0
+  fi
+  echo "$w" > "$STATE/wired-bad"; rm -f "$STATE/wired-noted"
+  pause_wired "$w" "main's timing gates fail at this level"
+  nap 1800 || return 2
+  return 1
 }
 
 needs_human_count() { local n; n="$(grep -c 'NEEDS-HUMAN' "$STATE/journal.md" 2>/dev/null)"; echo "${n:-0}"; }
@@ -665,7 +716,7 @@ loop() {
   ensure_worktree || { log "worktree setup failed"; exit 1; }
   log "driver up: repo=$REPO worktree=$WT state=$STATE"
 
-  local i=0 fails=0 idle=0 blocked=0 short=0 secs label logf pr nh0 rc
+  local i=0 fails=0 idle=0 blocked=0 short=0 secs label logf pr nh0 rc w0
   drain_open_prs
   [[ -f "$STATE/main-health.tsv" ]] || main_health
   while (( i < MAX_ITERS )); do
@@ -685,7 +736,9 @@ loop() {
     status "$label running (worker log $logf)"
     log "$label start"
     nh0="$(needs_human_count)"
+    w0="$(wired_mib)"
     run_worker "$label" "$logf"
+    wired_log "worker:$label" "$w0" "$RESULT_KIND"
     log "$label -> [$RESULT_KIND] $RESULT_LINE (cost \$${COST:-?}, ${TURNS:-?} turns)"
     # The scout's brief was for this iteration; it is stale now.
     [[ -f "$STATE/next-task.md" ]] && mv -f "$STATE/next-task.md" "$STATE/scout/used-$label.md"
@@ -782,6 +835,13 @@ case "${1:-}" in
   release)  # ask the running loop to cut a release at its next step, regardless of cadence
     touch "$STATE/RELEASE-NOW"
     echo "release requested; the loop cuts it before its next iteration (still needs a mergeable bump PR)" ;;
+  wired)  # how much wired memory each kind of activity left behind (wired.tsv)
+    echo "now: $(wired_mib) MiB wired ($(wired_pct)%), up$(uptime | sed -E 's/.* up ([^,]*),.*/ \1/')"
+    echo; echo "growth MiB  runs  max MiB  kind (worker rows include their own gate steps)"
+    awk -F'\t' '$3 != "-" && $3 != "" { k = $2; if (k ~ /^worker:/) k = "worker"
+           d = $4 - $3; n[k]++; s[k] += d; if (d > m[k]) m[k] = d }
+         END { for (k in n) printf "%10d %5d %8d  %s\n", s[k], n[k], m[k], k }' "$STATE/wired.tsv" 2>/dev/null | sort -rn
+    echo; echo "probes:"; awk -F'\t' '$2 == "probe"' "$STATE/wired.tsv" 2>/dev/null | tail -5 ;;
   release-check)  # would a release be due now, and which version?
     ensure_worktree >/dev/null && git -C "$WT" fetch -q --tags origin
     echo "last tag : $(last_tag)"; echo "next     : v$(next_version)"

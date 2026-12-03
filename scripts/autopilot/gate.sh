@@ -132,6 +132,13 @@ cmd_for() {
   esac
 }
 
+# Kernel wired memory before/after each step, into $STATE/wired.tsv. Wired pages only
+# come back with a reboot and the gates fail once they pile up (2026-11-28), so the
+# per-step deltas are how we find which activity leaks them (`run.sh wired`).
+wired_mib() { vm_stat 2>/dev/null | awk -v p="$(sysctl -n hw.pagesize 2>/dev/null)" \
+  '/Pages wired down/ { gsub(/\./, "", $4); printf "%d", $4 * p / 1048576 }'; }
+WIRED_TSV="$STATE/wired.tsv"
+
 started=0
 [[ -z "$FROM" ]] && started=1
 rc_all=0
@@ -143,11 +150,12 @@ for s in $STEPS; do
   fi
   c="$(cmd_for "$s")" || { echo "gate: unknown step $s" >&2; exit 2; }
   log="$OUT/$s.log"
-  t0=$(date +%s)
+  t0=$(date +%s); w0="$(wired_mib)"
   printf -- '-- gate: %-18s %s\n' "$s" "$c"
   bash -c "$c" > "$log" 2>&1
   rc=$?
   dt=$(( $(date +%s) - t0 ))
+  printf '%s\tgate:%s\t%s\t%s\trc=%s %ss\n' "$(date '+%F %T')" "$s" "$w0" "$(wired_mib)" "$rc" "$dt" >> "$WIRED_TSV" 2>/dev/null
   if [[ $rc == 0 ]]; then
     printf '%-18s PASS %5ss\n' "$s" "$dt" | tee -a "$SUMMARY"
     printf '%s\tPASS\t%s\n' "$s" "$dt" >> "$RECORD"

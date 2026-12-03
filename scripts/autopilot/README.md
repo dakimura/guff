@@ -6,6 +6,7 @@ scripts/autopilot/run.sh status   # 現在の状態・main health・直近のセ
 scripts/autopilot/run.sh stop     # 今のイテレーションが終わったら止める（--now で即停止）
 scripts/autopilot/run.sh prompt   # 次のワーカーに渡るプロンプトを表示
 scripts/autopilot/run.sh release-check  # release の時期か・次のバージョン
+scripts/autopilot/run.sh wired    # wired memory を何が増やしたか（gate の段・ワーカーごとの増分の合計）
 scripts/autopilot/run.sh release  # 次のステップで release を切らせる（周期・CI 条件を 1 回だけ無視）
 ```
 
@@ -47,3 +48,8 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
 - 実行中のスクリプトはコピーなので、このディレクトリを編集しても走っているループには
   影響しない（反映は `stop` → `start`）。
 - 人間の判断は issue へのコメントのほか、journal に `### HUMAN-DECISION <日付> <件名>` で直接追記してもよい。次のワーカーが最優先で拾う。
+- **wired memory**（カーネルが固定し再起動でしか戻らないメモリ）が `AUTOPILOT_MAX_WIRED_PCT`（50%）を超えたら、
+  ワーカーを起動する前に origin/main で build・regress・regress-full を回して（トークン不要）通るか確かめる。
+  通れば続行し、3 ポイント増えるごとに確かめ直す。落ちたら一時停止して 6 時間ごとに再確認する。
+  `AUTOPILOT_HARD_WIRED_PCT`（70%）を超えたら確かめずに停止。gate.sh は各段の前後の wired を
+  `~/.guff-autopilot/wired.tsv` に記録し、`run.sh wired` がその増分を種類ごとに集計する（どの作業が漏らしているかの調査用）。
