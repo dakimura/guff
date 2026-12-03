@@ -1,0 +1,28 @@
+21:46 fun=func(A) A recv=nil tparams=0
+33:6 fun=func(x int) int recv=nil tparams=0
+34:6 fun=func(a int, b string) int recv=nil tparams=0 inner=func[A, B any](a A, b B) A
+35:6 fun=func(a int, b string) int recv=nil tparams=0 inner=func[A, B any](a A, b B) A
+36:6 fun=func(x int) int recv=nil tparams=0 inner=func[X any](x X) X
+38:6 fun=func(p int) int recv=nil tparams=0
+39:6 fun=func(p int) int recv=nil tparams=0 inner=func[P any](p P) P
+40:6 fun=func(t T, p int) int recv=nil tparams=0
+42:6 fun=func(f int) int recv=nil tparams=0
+43:6 fun=func(f int, p string) string recv=nil tparams=0
+44:6 fun=func(g G[int], f int, p float64) float64 recv=nil tparams=0
+45:6 fun=func(xs ...int) int recv=nil tparams=0
+46:6 fun=func(xs ...int) int recv=nil tparams=0 inner=func[X any](xs ...X) int
+47:6 fun=func(xs ...string) int recv=nil tparams=0
+48:14 fun=func() int recv=nil tparams=0 inner=func[X any]() X
+50:6 fun=func(f func(int) int, a int) int recv=nil tparams=0
+51:6 fun=func(x int) int recv=nil tparams=0 inner=func(x int) int
+52:2 fun=func(int) recv=nil tparams=0
+54:6 fun=func(int) int recv=nil tparams=0
+55:2 fun=func(int) recv=nil tparams=0
+56:6 fun=int
+58:2 fun=func(int) recv=nil tparams=0 inner=[]func(int)
+60:6 fun=func(int) int recv=nil tparams=0 inner=map[string]func(int) int
+61:6 fun=Box[int]
+61:6 fun=Box[int] inner=Box[X any]
+62:6 fun=Pair[int, string] inner=Pair[A, B any]
+63:6 fun=Box[int] inner=Box[int]
+65:6 fun=Pair[int, string] inner=Pair[A, B any]

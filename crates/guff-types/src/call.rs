@@ -87,9 +87,18 @@ impl Checker {
         // where one `infer` sees both what was written and what the arguments
         // imply (`callExpr` → `arguments(call, sig, targs, …)`).
         let mut partial_targs: Vec<TypeId> = Vec::new();
+        // Go's `wasGeneric`, captured before the signature is instantiated:
+        // an explicit instantiation in call position (`f[int](x)`) is done by
+        // `func_inst` here, before the generic signature is ever seen below.
+        let mut was_generic = false;
         match call.fun.as_ref() {
             Expr::IndexExpr(ie) => {
                 if self.index_expr(x, ie) {
+                    was_generic = true;
+                    // `x.expr = call.Fun; check.record(x)` after `indexExpr`:
+                    // the generic signature, before it is instantiated.
+                    x.expr = Some(call.fun.as_ref());
+                    self.record(x, &call.fun);
                     partial_targs = self.func_inst(
                         x,
                         &ie.x,
@@ -98,14 +107,25 @@ impl Checker {
                         false,
                         None,
                     );
+                } else {
+                    // `index_expr` already fully evaluated `x` (ordinary
+                    // indexing yielding a function value `fs[0](1)`, a generic
+                    // type instantiated for a conversion `G[int](v)`, or an
+                    // invalid operand), which upstream records for `call.Fun`
+                    // too.
+                    x.expr = Some(call.fun.as_ref());
+                    self.record(x, &call.fun);
                 }
-                // Otherwise `index_expr` already fully evaluated `x` (ordinary
-                // indexing yielding a function value, or an invalid operand).
             }
             Expr::IndexListExpr(ie) => {
                 let mark = self.errors.len();
                 self.expr(x, &ie.x);
                 if self.is_generic_func_value(x) {
+                    was_generic = true;
+                    // `x.expr = call.Fun; check.record(x)` after `indexExpr`:
+                    // the generic signature, before it is instantiated.
+                    x.expr = Some(call.fun.as_ref());
+                    self.record(x, &call.fun);
                     partial_targs =
                         self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, false, None);
                 } else if x.mode == OperandMode::TypeExpr {
@@ -131,6 +151,8 @@ impl Checker {
                     // call goes on with the element the first index selects
                     // (`fs[0, i]()`).
                     self.index_value(x, &ie.x, &ie.indices);
+                    x.expr = Some(call.fun.as_ref());
+                    self.record(x, &call.fun);
                 }
             }
             _ => {
@@ -266,18 +288,45 @@ impl Checker {
             }
         };
 
+        let was_generic = was_generic
+            || crate::signature::signature_type_params(&self.types, sig)
+                .is_some_and(|l| !l.is_empty());
+
         // Check arguments. For a generic callee, `arguments` infers the type
         // arguments from the call's argument types and returns the instantiated
         // (non-generic) signature; for an ordinary callee it returns `sig`.
+        let sig_in = sig;
         let sig = match self.arguments(call, sig, &partial_targs) {
             Some(s) => s,
             None => {
+                // Upstream's `arguments` hands the signature back on an
+                // argument-count or `...` error, so an explicitly instantiated
+                // callee (`F[int](1, 2)`) still gets its instantiated type.
+                if was_generic
+                    && crate::signature::signature_type_params(&self.types, sig_in)
+                        .is_none_or(|l| l.is_empty())
+                {
+                    self.record_type_and_value(&call.fun, OperandMode::Value, sig_in, None);
+                }
                 x.mode = OperandMode::Invalid;
                 x.typ = Some(self.invalid_type());
                 x.expr = Some(call_e);
                 return ExprKind::Statement;
             }
         };
+
+        // Update the recorded type of `call.Fun` to its instantiated type: the
+        // identifier of an inferred call `F(1)` and the `IndexExpr` of
+        // `F[int](1)` / `F2[int](1, "x")` were recorded with the generic
+        // `func[X any](x X) X` when they were evaluated. Readers of `Info.Types[call.Fun]` (the SSA builder's
+        // call signature) see `func(x int) int`, as with go/types. The
+        // `IndexExpr`'s operand keeps the generic signature.
+        if was_generic
+            && crate::signature::signature_type_params(&self.types, sig)
+                .is_none_or(|l| l.is_empty())
+        {
+            self.record_type_and_value(&call.fun, OperandMode::Value, sig, None);
+        }
 
         // Determine the result.
         let results = match self.types.get(sig) {
