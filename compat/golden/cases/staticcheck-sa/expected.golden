@@ -299,6 +299,25 @@ sa4006/complit_partial/complit_partial.go:129:2:staticcheck::SA4006: this value 
 sa4006/complit_partial/complit_partial.go:137:2:staticcheck::SA4006: this value of ar is never used
 sa4006/complit_partial/complit_partial.go:153:2:staticcheck::SA4006: this value of s is never used
 sa4006/complit_partial/complit_partial.go:167:2:staticcheck::SA4006: this value of s is never used
+sa4006/conversions/conversions.go:20:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:32:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:38:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:44:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:50:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:56:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:62:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:68:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:74:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:80:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:86:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:92:2:staticcheck::SA4006: this value of v is never used
+sa4006/conversions/conversions.go:100:2:staticcheck::SA4006: this value of g is never used
+sa4006/conversions/conversions.go:106:2:staticcheck::SA4006: this value of g is never used
+sa4006/conversions/conversions.go:112:2:staticcheck::SA4006: this value of g is never used
+sa4006/conversions/conversions.go:118:2:staticcheck::SA4006: this value of g is never used
+sa4006/conversions/conversions.go:125:2:staticcheck::SA4006: this value of x is never used
+sa4006/conversions/conversions.go:136:1:staticcheck::ST1021: comment on exported type T should be of the form "T ..." (with optional leading article)
+sa4006/conversions/conversions.go:179:2:staticcheck::SA4006: this value of v is never used
 sa4006/generic_conv/generic_conv.go:58:2:staticcheck::SA4006: this value of p is never used
 sa4006/loops/loops.go:32:3:staticcheck::SA4006: this value of moreDiags is never used
 sa4006/loops/loops.go:43:2:staticcheck::SA4006: this value of moreDiags is never used

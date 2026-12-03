@@ -150,7 +150,12 @@ fn is_return_nil(
     let mut error_returns = 0;
     for (i, &res) in results.iter().enumerate() {
         let typ = value_type_of(prog, func, res);
-        let is_nil = is_nil_const(prog, func, SsaValue::new(res));
+        // Upstream: `v, ok := res.(*ssa.Const); if !ok { return nil }` — the
+        // result itself, not what it flattens to. `return E(nil)` out of a
+        // func returning `error` (E a named error interface) is a ChangeType
+        // of the constant in go/ssa, so it is not "returns nil"; neither is a
+        // φ whose edges are all nil.
+        let is_nil = matches!(res, Value::Const(id) if prog.constants.get(id).is_nil());
         let is_err = cache.is_err_type(prog, typ);
         if is_err {
             error_returns += 1;

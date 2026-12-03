@@ -119,14 +119,7 @@ const KNOWN_GAPS: &[(&str, &str)] = &[
     // lowers a type switch to comma-ok TypeAsserts and `x == nil`.
     ("ts1", "type switch: guff learns x != nil from the `case nil` test"),
     ("ts2", "type switch: guff misses x != nil inside a bound case"),
-    // The rest are guff-ssa building a different body, not the port.
-    // `type T *[5]int; return (T)(x)` inside the function: guff-ssa builds the
-    // conversion to a function-local named type as a *call* of a nil value
-    // (`t0 = nil(nil)`), so the result is {MaybeNil MaybeNil} and no fact is
-    // exported. Upstream: SliceToArrayPointer → NeverNil (len 5) / the nil
-    // slice → AlwaysNil (len 0).
-    ("fn25", "local named type conversion built as a call"),
-    ("fn26", "local named type conversion built as a call"),
+    // guff-ssa building a different body, not the port.
     // `func fn29[T []int]() T { return T{} }`: guff-ssa's comp_lit does not
     // take the core type of a type parameter and returns the zero constant
     // (nil); upstream allocates the empty slice → NeverNil.

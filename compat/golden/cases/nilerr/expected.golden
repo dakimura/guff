@@ -12,3 +12,5 @@ bad/bad.go:29:3:nilerr::error is not nil (line 25) but it returns nil
 bad/bad.go:40:3:nilerr::error is not nil (line 36) but it returns nil
 bad/bad.go:50:3:nilerr::error is not nil (line 48) but it returns nil
 bad/bad.go:78:3:nilerr::error is not nil (lines [73 75]) but it returns nil
+bad/bad.go:91:3:nilerr::error is not nil (line 89) but it returns nil
+bad/bad.go:99:3:nilerr::error is not nil (line 97) but it returns nil
