@@ -1,0 +1,17 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-unusedwrite-go127
+# Produced by running golangci-lint on compat/golden/cases/govet-unusedwrite-go127/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+methodexpr.go:17:62:govet::unusedwrite: unused write to array index t3 + 1:int
+methodexpr.go:18:62:govet::unusedwrite: unused write to array index t3 + 1:int
+methodexpr.go:19:62:govet::unusedwrite: unused write to array index t6 + 1:int
+methodexpr.go:20:61:govet::unusedwrite: unused write to array index t2 + 1:int
+methodexpr.go:21:67:govet::unusedwrite: unused write to array index t3 + 1:int
+methodexpr.go:22:62:govet::unusedwrite: unused write to array index t2 + 1:int
+methodexpr.go:23:59:govet::unusedwrite: unused write to array index t3 + 1:int
+methodexpr.go:24:59:govet::unusedwrite: unused write to array index t6 + 1:int
+methodexpr.go:25:56:govet::unusedwrite: unused write to array index t2 + 1:int

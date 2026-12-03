@@ -6,6 +6,8 @@ extra.go                 crates/guff-govet/tests/testdata/unusedwrite/extra.go
 index.go                 crates/guff-govet/tests/testdata/unusedwrite/index.go
 index2.go                crates/guff-govet/tests/testdata/unusedwrite/index2.go
 varargs.go               crates/guff-govet/tests/testdata/unusedwrite/varargs.go
+mrv.go                   crates/guff-govet/tests/testdata/unusedwrite/mrv.go
+generic.go               crates/guff-govet/tests/testdata/unusedwrite/generic.go
 dep/dep.go               crates/guff-govet/tests/testdata/unusedwrite/dep/dep.go
 xp/xp.go                 crates/guff-govet/tests/testdata/unusedwrite/xp/xp.go
 importsunsafe/i.go       crates/guff-govet/tests/testdata/unusedwrite/importsunsafe/i.go
