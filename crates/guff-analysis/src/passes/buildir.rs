@@ -2,7 +2,6 @@
 //!
 //! Port of `honnef.co/go/tools/internal/passes/buildir`.
 
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use std::sync::Arc;
@@ -35,8 +34,8 @@ pub struct BuildIrResult {
     src_funcs_all: OnceLock<Vec<FuncId>>,
     /// Built on first use — see [`Self::expr_values_with_methods`].
     expr_values_all: OnceLock<ExprValueIndex>,
-    /// Built on first use — see [`Self::call_target_names`].
-    call_target_names: OnceLock<HashSet<String>>,
+    /// Built on first use — see [`Self::call_sites`].
+    call_sites: OnceLock<crate::callcheck::CallSites>,
     /// `GUFF_DEBUG_RSS` only: releases this program's bytes from the live
     /// SSA total when the last clone of the result is dropped.
     rss_live: Option<Arc<SsaLiveGuard>>,
@@ -79,7 +78,7 @@ impl BuildIrResult {
             expr_values: OnceLock::new(),
             src_funcs_all: OnceLock::new(),
             expr_values_all: OnceLock::new(),
-            call_target_names: OnceLock::new(),
+            call_sites: OnceLock::new(),
             rss_live: None,
         }
     }
@@ -134,29 +133,29 @@ impl BuildIrResult {
             .get_or_init(|| ExprValueIndex::build(&self.prog, self.src_funcs_with_methods()))
     }
 
-    /// The set of call-target names this package uses, built once on first ask.
+    /// Every resolved static call site in [`Self::src_funcs_with_methods`],
+    /// in walk order, with its rendered call-target name. Built once on first
+    /// ask.
     ///
     /// Twenty-five staticcheck analyzers hand [`crate::callcheck::run`] a rule
-    /// table keyed by call-target name, and each of them walked every
-    /// instruction of every function to find out that this package calls none
-    /// of them. Most packages call none: SA1030's rules are all
-    /// `strconv.Quote`-shaped, SA6000's are `regexp.Match`-shaped, and an
-    /// average package touches neither. That walk was 0.32s of self CPU on
-    /// prometheus `./...`, twenty-five times over the same instructions.
+    /// table keyed by call-target name. Each of them used to walk every
+    /// instruction of every function, resolve the callee and look its name up
+    /// — first to find out whether the package calls any of its rules at all
+    /// (0.32s of self CPU on prometheus `./...`), and then, when it did (most
+    /// packages call *something* `fmt.Sprintf`-shaped), once more to find the
+    /// sites. The sites and their names are the same for all of them, so the
+    /// first analyzer to ask resolves them and the others filter a flat list
+    /// by name index (PERF_TASKS_V9 V9-29).
     ///
-    /// The answer is the same for all of them, so the first analyzer to ask
-    /// pays for it and the other twenty-four get a hash lookup per rule.
-    /// Whoever does match still walks, and reports in the order it always did.
-    ///
-    /// `build` supplies the names — collecting them needs the type arenas and
+    /// `build` supplies the index — naming a target needs the type arenas and
     /// the call-target memo, which live above this pass. Same lifetime as the
     /// other lazy indices here: the runner hands every analyzer for a package
     /// the same `Arc<BuildIrResult>` and drops it when the last one is done.
-    pub fn call_target_names(
+    pub fn call_sites(
         &self,
-        build: impl FnOnce() -> HashSet<String>,
-    ) -> &HashSet<String> {
-        self.call_target_names.get_or_init(build)
+        build: impl FnOnce() -> crate::callcheck::CallSites,
+    ) -> &crate::callcheck::CallSites {
+        self.call_sites.get_or_init(build)
     }
 }
 

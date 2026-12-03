@@ -95,6 +95,7 @@
 | godot の再パースで関数本体を作らない（V9-25。仕事量） | — | — | 0（godot の reparse mode と guard 1 つ） | instructions seed warm −0.9〜−1.1%（全 5 ペア同符号）/ cold −0.7〜−1.7%（11 ペア中 9）、wall・RSS 中立 |
 | misspell の正規表現で capture を取らない（V9-26。仕事量） | — | — | 0（`notwords.rs` の置換ヘルパ 1 つ） | instructions seed warm −0.6〜−0.9%（全 6 ペア同符号）/ cold は順序効果で ±2% 揺れて判定不能、wall・RSS 中立 |
 | testifylint で testify 以外の呼び出しと同じ implements を早く捨てる（V9-27。仕事量） | — | — | 0（`testifylint.rs` の前置判定 2 つと memo 1 つ） | instructions seed warm −1.7〜−2.2% / cold −1.4〜−2.9%（どちらも全 6 ペア同符号）、RSS 中立 |
+| callcheck の呼び出し箇所を 1 回だけ解決し、stdversion の memo キーで `String` を作らない（V9-29。仕事量） | — | — | 0（`BuildIrResult` の lazy index 1 つと memo キー） | instructions seed warm −0.8〜−1.0% / cold −0.5〜−1.8%（どちらも全 6 ペア同符号）、RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1568,6 +1569,32 @@ V9-27 の「次の候補」の 2 つを、prometheus cold の profile（threadCP
 
 `inline::run` の包含は 0.219s → 0.138s（−37%）です。命令数の差が CPU の差より小さいのは、消えた分の 1/3 が Mutex の待ちだからです（命令数には出ない）。
 残りは、共有キャッシュが miss したときの DFS の SipHash（`hash_one` 0.035s）と、`go:fix` を含みうる依存ファイルの `open` です（0.024s）。前者を直すには、直接 import を先に引くか、速い hasher が要ります。ただ、前者は「同じ `pkg_path` の Package が 2 つあるとき、どちらを拾うか」を変えうるので、ここでは入れていません。
+
+
+### V9-29 — callcheck の呼び出し箇所を 1 回だけ解決する／stdversion の memo キーで `String` を作らない（**完了 / 2026-12-03。instructions seed warm −0.8〜−1.0% / cold −0.5〜−1.8%**）
+
+scout は「`COMMENTS_ONLY` の再パースで stamp を省く（上限 0.6%）」を挙げていました。先に V9-28 の後の profile（prometheus cold、threadCPUDelta 重み、CPU 合計 10.25s）を取り直し、analyzer ごとの包含を並べました。仕事の量に比べて重いものが 2 つありました。
+
+- **`callcheck::run`（包含 0.156s、1.52%）**。staticcheck の 25 個の analyzer（SA1000〜SA9005 の call 規則）が、それぞれパッケージの全 SSA 命令を歩き直していました。各命令で callee を解決し、名前の memo を引きます。「このパッケージは規則の名前を 1 つも呼ばない」の判定は V1 系で共有されていました（`call_target_names`）。ところが `fmt.Sprintf` 系を呼ぶパッケージでは判定が真になり、結局 25 回歩いていました。self 0.063s に加えて、`OnceLock` の待ちが 0.066s ありました。
+- **`stdversion::run`（包含 0.132s、1.29%）**。他パッケージの object を使う `Ident` ごとに、memo のキー `(PackageId, String)` を作っていました。そのたびにファイルの Go version を `to_string()` し、SipHash に掛けていました。中身は `hash_one`・SipHash・`memmove` で 0.059s でした。
+
+**直し方**:
+1. `BuildIrResult` に `CallSites` を lazy に持たせました。中身は、呼び出し箇所（`src_funcs_with_methods` 順 → live block → 命令の順）の `(FuncId, InstrId, target, 名前 index)` と、名前 → index の表です。最初の analyzer が作り、残りは規則表を名前 index の配列（`Vec<Option<CheckFn>>`）に写して、平らな列を index で絞るだけです。報告の順は従来の歩き方と同じです。旧 `call_target_names` は消しました（呼び出し元は callcheck だけでした）。
+2. stdversion は、ファイルの version を `TooNew` の中で intern し、memo を `FxHashMap<(PackageId, usize), _>` にしました。引いた表が空なら（std 以外のパッケージ、または新しすぎるものが無いとき）、`origin()` と表引きを飛ばします。
+
+**同一性の確認**: prometheus の出力は全 24 回（cold／seed warm × 6 ラウンド × 2 バイナリ）でバイト一致しました（md5 同一）。golden の `govet-stdversion*`（5 case）と staticcheck の SA call 規則の case はゲートで確認しています。
+
+実測（prometheus `./...`、`.golangci.yml`、`--no-cache`、profiling ビルド 2 本、main と交互に 6 ラウンド、順序はラウンドごとに入れ替え）:
+
+| | main | after | |
+|---|---:|---:|---|
+| seed warm instructions | 75.72〜75.77G | **75.04〜75.12G** | **−0.8〜−1.0%**、全 6 ペアで同符号 |
+| cold instructions | 104.79〜105.94G | **104.04〜104.27G** | **−0.5〜−1.8%**、全 6 ペアで同符号 |
+| cold wall / max RSS | 2.12〜2.33s / 1306〜1319 MiB | 2.08〜2.29s / 1296〜1335 MiB | 揺れの内側 |
+
+包含は `callcheck::run` が 0.156s → 0.025s（−84%）、`stdversion::run` が 0.132s → 0.052s（−61%）です。
+
+**次の候補**（同じ profile、包含）: `revive::run` 4.4%（scanner 20%＝再パース）、`gocritic::run` 3.1%、`modernize::run` 1.9%、`unused::run` 1.7%、`whitespace::run` 1.2%（44% が scanner。トークンを読み直している）。self の 1 位は依然 `Checker::check_files` 7.2%（inline された関数の合計で、行単位の profile が要る）。
 
 ---
 

@@ -60,19 +60,34 @@ type Disallowed = Rc<HashMap<ObjectId, Symbol>>;
 
 struct TooNew<'a> {
     pass: &'a Pass<'a>,
-    memo: HashMap<(PackageId, String), Disallowed>,
+    /// File Go versions seen so far; [`Self::memo`] keys refer to them by
+    /// index. Every `Ident` that uses another package's object asks for its
+    /// table, so the key is built without allocating the version `String`
+    /// (PERF_TASKS_V9 V9-29).
+    versions: Vec<String>,
+    memo: rustc_hash::FxHashMap<(PackageId, usize), Disallowed>,
     /// `lookup_field_or_method` may intern types; it gets a private copy of
     /// the arena, made only once a field or method actually needs looking up.
     scratch: Option<TypeArena>,
 }
 
 impl TooNew<'_> {
-    fn disallowed(&mut self, pkg: PackageId, version: &str) -> Disallowed {
-        let key = (pkg, version.to_string());
+    /// Index of `version` in [`Self::versions`], interning it on first sight.
+    fn version_id(&mut self, version: &str) -> usize {
+        if let Some(i) = self.versions.iter().position(|v| v == version) {
+            return i;
+        }
+        self.versions.push(version.to_string());
+        self.versions.len() - 1
+    }
+
+    fn disallowed(&mut self, pkg: PackageId, version: usize) -> Disallowed {
+        let key = (pkg, version);
         if let Some(d) = self.memo.get(&key) {
             return Rc::clone(d);
         }
-        let d = Rc::new(self.too_new_std_symbols(pkg, version));
+        let v = self.versions[version].clone();
+        let d = Rc::new(self.too_new_std_symbols(pkg, &v));
         self.memo.insert(key, Rc::clone(&d));
         d
     }
@@ -186,7 +201,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let mut too_new = TooNew {
         pass,
-        memo: HashMap::new(),
+        versions: Vec::new(),
+        memo: rustc_hash::FxHashMap::default(),
         scratch: None,
     };
     let mut diags = Vec::new();
@@ -199,6 +215,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if file_version.is_empty() {
             continue;
         }
+        let version_id = too_new.version_id(&file_version);
         walk::inspect(NodeRef::File(file), |n| {
             let Some(NodeRef::Ident(id)) = n else {
                 return true;
@@ -209,7 +226,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             let Some(pkg) = obj.pkg(&a.objects) else {
                 return true;
             };
-            let disallowed = too_new.disallowed(pkg, &file_version);
+            let disallowed = too_new.disallowed(pkg, version_id);
+            if disallowed.is_empty() {
+                // Not a standard-library package, or nothing in it is too new.
+                return true;
+            }
             if let Some(sym) = disallowed.get(&origin(&a.objects, &a.types, obj)) {
                 diags.push(Diagnostic {
                     pos: id.pos().0 as u32,

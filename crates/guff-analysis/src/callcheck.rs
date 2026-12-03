@@ -2,7 +2,7 @@
 //!
 //! Port of `honnef.co/go/tools/analysis/callcheck`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use guff::ast::{CallExpr, File};
 use guff::token::Token;
@@ -150,6 +150,69 @@ fn call_target_name_memo(
     name
 }
 
+/// Resolved static call sites of a package, shared by every [`run`] caller
+/// through [`BuildIrResult::call_sites`].
+#[derive(Clone)]
+pub struct CallSites {
+    /// Distinct call-target names (`code::type_func_name`) → the index
+    /// [`CallSite::name`] refers to them by.
+    by_name: HashMap<String, u32>,
+    /// Every call/defer/go instruction with a resolvable target, in the order
+    /// the per-analyzer walk visited them (functions in
+    /// `src_funcs_with_methods` order, live blocks, instructions).
+    sites: Vec<CallSite>,
+}
+
+#[derive(Clone)]
+struct CallSite {
+    func: FuncId,
+    instr: InstrId,
+    target: ObjectId,
+    name: u32,
+}
+
+impl CallSites {
+    fn build(pass: &Pass<'_>, ir: &BuildIrResult, objects: &ObjectArena, packages: &PackageArena) -> Self {
+        let mut by_name: HashMap<String, u32> = HashMap::new();
+        let mut sites = Vec::new();
+        for &fid in ir.src_funcs_with_methods() {
+            let caller = ir.prog.functions.get(fid);
+            for (_, block) in caller.live_blocks() {
+                for &iid in &block.instrs {
+                    let Some((_, common)) = call_common(caller, iid) else {
+                        continue;
+                    };
+                    let Some(target) = resolve_call_target(common, &ir.prog) else {
+                        continue;
+                    };
+                    let name = call_target_name_memo(
+                        pass.pkg().id.as_str(),
+                        &ir.prog.type_arena,
+                        objects,
+                        packages,
+                        target,
+                    );
+                    let idx = match by_name.get(&*name) {
+                        Some(&idx) => idx,
+                        None => {
+                            let idx = by_name.len() as u32;
+                            by_name.insert(name.to_string(), idx);
+                            idx
+                        }
+                    };
+                    sites.push(CallSite {
+                        func: fid,
+                        instr: iid,
+                        target,
+                        name: idx,
+                    });
+                }
+            }
+        }
+        CallSites { by_name, sites }
+    }
+}
+
 /// Runs `rules` over every static call in the package's SSA IR.
 pub fn run(pass: &mut Pass<'_>, rules: &HashMap<&str, CheckFn>) {
     let pending = {
@@ -161,99 +224,69 @@ pub fn run(pass: &mut Pass<'_>, rules: &HashMap<&str, CheckFn>) {
             None => return,
         };
 
-        // Does this package call anything this rule table names? The set of
-        // names it calls is the same question all twenty-five analyzers below
-        // were each answering with their own full walk, so it is built once per
-        // package and cached on the IR — see `BuildIrResult::call_target_names`.
-        // When the answer is no, which it is for most packages, this returns
-        // without walking. When it is yes, the walk below runs unchanged and
-        // reports in the order it always did.
-        let called = ir.call_target_names(|| {
-            let mut out = HashSet::new();
-            for &fid in ir.src_funcs_with_methods() {
-                let caller = ir.prog.functions.get(fid);
-                for (_, block) in caller.live_blocks() {
-                    for &iid in &block.instrs {
-                        let Some((_, common)) = call_common(caller, iid) else {
-                            continue;
-                        };
-                        let Some(target) = resolve_call_target(common, &ir.prog) else {
-                            continue;
-                        };
-                        out.insert(
-                            call_target_name_memo(
-                                pass.pkg().id.as_str(),
-                                &ir.prog.type_arena,
-                                &artifacts.objects,
-                                &artifacts.packages,
-                                target,
-                            )
-                            .to_string(),
-                        );
-                    }
+        // The package's call sites and their target names are the same for
+        // all twenty-five analyzers below, so they are resolved once per
+        // package and cached on the IR — see `BuildIrResult::call_sites`.
+        // Each analyzer maps its rule table onto the name indices; when no
+        // rule names anything this package calls, which is the common case,
+        // it returns without looking at a single site.
+        let sites = ir.call_sites(|| CallSites::build(pass, &ir, &artifacts.objects, &artifacts.packages));
+        let mut checks: Vec<Option<CheckFn>> = Vec::new();
+        for (name, &check) in rules {
+            if let Some(&idx) = sites.by_name.get(*name) {
+                if checks.is_empty() {
+                    checks.resize(sites.by_name.len(), None);
                 }
+                checks[idx as usize] = Some(check);
             }
-            out
-        });
-        if !rules.keys().any(|name| called.contains(*name)) {
+        }
+        if checks.is_empty() {
             return;
         }
 
         let mut pending = Vec::new();
 
-        for &fid in ir.src_funcs_with_methods() {
-            let caller = ir.prog.functions.get(fid);
-            for (_, block) in caller.live_blocks() {
-                for &iid in &block.instrs {
-                    let Some((kind, common)) = call_common(caller, iid) else {
-                        continue;
-                    };
-                    let Some(target) = resolve_call_target(common, &ir.prog) else {
-                        continue;
-                    };
-                    let name = call_target_name_memo(
-                        pass.pkg().id.as_str(),
-                        &ir.prog.type_arena,
-                        &artifacts.objects,
-                        &artifacts.packages,
-                        target,
-                    );
-                    let Some(&check) = rules.get(&*name) else {
-                        continue;
-                    };
+        for site in &sites.sites {
+            let Some(check) = checks[site.name as usize] else {
+                continue;
+            };
+            let caller = ir.prog.functions.get(site.func);
+            let iid = site.instr;
+            let Some((kind, common)) = call_common(caller, iid) else {
+                continue;
+            };
+            let target = site.target;
 
-                    let pos = caller.pos(iid);
-                    let mut call = build_call(&ir.prog, caller, common, target);
-                    let ctx = CallContext {
-                        prog: &ir.prog,
-                        caller,
-                        callee: static_callee(common),
-                        pkg_path: pass.pkg().pkg_path.as_str(),
-                        sizes: pass.types_sizes(),
-                    };
-                    check(&mut call, &ctx);
-                    let (arg_msgs, call_msgs) = call.into_reports();
-                    // A rule that looked at this call and found nothing still
-                    // produced a `PendingReport`, and `emit_report` opens with
-                    // an unconditional `find_ast_call` — a full preorder walk of
-                    // the package's files to locate one node by position. Since
-                    // the overwhelming majority of matched calls are clean (every
-                    // correct `fmt.Printf` is one), that walk ran for findings
-                    // that never existed: `callcheck::run <- sa5009::run` alone
-                    // was 0.78s of `walk::preorder::rec` on prometheus `./...`.
-                    // Dropping a report with no messages emits exactly the same
-                    // diagnostics — `emit_report`'s `diags` would be empty.
-                    if call_msgs.is_empty() && arg_msgs.iter().all(|m| m.is_empty()) {
-                        continue;
-                    }
-                    pending.push(PendingReport {
-                        kind,
-                        pos,
-                        arg_msgs,
-                        call_msgs,
-                    });
-                }
+            let pos = caller.pos(iid);
+            let mut call = build_call(&ir.prog, caller, common, target);
+            let ctx = CallContext {
+                prog: &ir.prog,
+                caller,
+                callee: static_callee(common),
+                pkg_path: pass.pkg().pkg_path.as_str(),
+                sizes: pass.types_sizes(),
+            };
+            check(&mut call, &ctx);
+            let (arg_msgs, call_msgs) = call.into_reports();
+            // A rule that looked at this call and found nothing still
+            // produced a `PendingReport`, and `emit_report` opens with
+            // an unconditional `find_ast_call` — a full preorder walk of
+            // the package's files to locate one node by position. Since
+            // the overwhelming majority of matched calls are clean (every
+            // correct `fmt.Printf` is one), that walk ran for findings
+            // that never existed: `callcheck::run <- sa5009::run` alone
+            // was 0.78s of `walk::preorder::rec` on prometheus `./...`.
+            // Dropping a report with no messages emits exactly the same
+            // diagnostics — `emit_report`'s `diags` would be empty.
+            if call_msgs.is_empty() && arg_msgs.iter().all(|m| m.is_empty()) {
+                continue;
             }
+            pending.push(PendingReport {
+                kind,
+                pos,
+                arg_msgs,
+                call_msgs,
+            });
         }
         pending
     };
