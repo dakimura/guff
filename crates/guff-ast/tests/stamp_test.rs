@@ -168,3 +168,53 @@ fn scope_bearing_nodes_are_stamped() {
     // We should have seen all four statement kinds plus their blocks + file/body.
     assert!(ids.len() >= 8, "expected many scope nodes, got {ids:?}");
 }
+
+/// Node ids come from per-thread blocks (`guff::ast::NodeIds`, PERF_TASKS_V9
+/// V9-31). A parse and its stamping pass must hand the unused part of the
+/// block back: `package p` takes exactly two ids (the name identifier and the
+/// `File`), so the next id on the thread follows them directly. Losing the
+/// remainder per file would burn up to a block per parse and exhaust the u32
+/// space on a large repository.
+#[test]
+fn parse_and_stamp_do_not_waste_the_thread_block() {
+    std::thread::spawn(|| {
+        let before = guff::ast::next_node_id();
+        let fset = FileSet::new();
+        let file = parse_file(&fset, "p.go", b"package p\n", Mode::NONE).expect("parse");
+        assert_eq!(file.name.id, before + 1);
+        assert_eq!(file.id, before + 2);
+        assert_eq!(guff::ast::next_node_id(), before + 3);
+
+        let e = parse_expr("a + b").unwrap();
+        assert_eq!(e.id(), before + 6, "a, b by the parser, then the binary expr");
+        assert_eq!(guff::ast::next_node_id(), before + 7);
+    })
+    .join()
+    .unwrap();
+}
+
+/// Ids stay process-unique across threads parsing at once, and a nested taker
+/// on the same thread never re-issues an id its outer holder still owns.
+#[test]
+fn node_ids_are_unique_across_threads_and_nesting() {
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            std::thread::spawn(|| {
+                let mut out = Vec::new();
+                for _ in 0..3000 {
+                    let mut outer = guff::ast::NodeIds::take();
+                    out.push(outer.next());
+                    out.push(guff::ast::next_node_id());
+                    out.push(outer.next());
+                }
+                out
+            })
+        })
+        .collect();
+    let mut all: Vec<u32> = handles.into_iter().flat_map(|h| h.join().unwrap()).collect();
+    assert!(all.iter().all(|&id| id != 0));
+    let n = all.len();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), n, "duplicate node id");
+}

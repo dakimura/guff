@@ -97,6 +97,7 @@
 | testifylint で testify 以外の呼び出しと同じ implements を早く捨てる（V9-27。仕事量） | — | — | 0（`testifylint.rs` の前置判定 2 つと memo 1 つ） | instructions seed warm −1.7〜−2.2% / cold −1.4〜−2.9%（どちらも全 6 ペア同符号）、RSS 中立 |
 | callcheck の呼び出し箇所を 1 回だけ解決し、stdversion の memo キーで `String` を作らない（V9-29。仕事量） | — | — | 0（`BuildIrResult` の lazy index 1 つと memo キー） | instructions seed warm −0.8〜−1.0% / cold −0.5〜−1.8%（どちらも全 6 ペア同符号）、RSS 中立 |
 | whitespace はコメント無しで候補が出たファイルだけコメントを走査し、行番号でファイル名を複製しない（V9-30。仕事量） | — | — | 0（`whitespace.rs` だけ） | instructions seed warm −0.05〜−0.18%（全 5 ペア同符号）、whitespace 単体の run で −0.56%。cold は揺れの内側、RSS 中立 |
+| AST の node id をスレッドごとに 1024 個ずつ予約し、ノードごとの共有 `fetch_add` をやめる（V9-31。競合） | — | — | 0（`ast.rs` の採番と、parser／stamp がブロックを持つこと） | cycles seed warm −0.7〜−1.9% / cold −1.1〜−1.5%（どちらも全 6 ペア同符号）、instructions は中立（±0.1%） |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1634,6 +1635,29 @@ fix の baseline も撮り直しました。変更前のバイナリでも 15/15
 効果は scout の見積り（上限約 0.5%）の 1/3 でした。scanner は V9-17〜19 で速くなっていて、包含 1.2% の残りは walk と行の二分探索でした。
 
 ---
+
+### V9-31 — AST の node id をスレッドごとのブロックで採番する（**完了 / 2026-12-03。cycles seed warm −0.7〜−1.9% / cold −1.1〜−1.5%、instructions 中立**）
+
+scout の案は gocritic `run` の `enabled(&set, …)` の事前計算でした。ところが `CheckSet` は V9-16 で既に FxHash になっていました。gocritic だけの config で prometheus の profile を取ると（seed warm）、`gocritic::run` の subtree 0.40s のうち 47% が `Parser::parse_ident`（24%）と `stamp::stamp_expr`（23%）の **self** でした。呼んでいるのはコメント検査の再パース（`run_comment_checks`）です。どちらの関数も、共有メモリへの書き込みは `next_node_id()` の `NODE_ID.fetch_add(1)` しかありません。全ワーカーが並列にパースするので、ノード 1 つごとに 1 本のキャッシュラインをコア間で取り合っていました。
+
+**直し方**: `NodeIds` を導入しました。スレッドは `NODE_ID` から 1024 個ずつ予約します（thread local の `(next, end)`）。parser と `stamp_node_ids`／`stamp_expr_ids` は、開始時にスレッドのブロックを `NodeIds::take()` で取り出し、終了時の drop で余りを戻します。こうすると 1 ノードあたりは比較と加算だけで済みます。`parse_file`／`parse_expr_from` は、stamp の前に parser を drop します。これをしないと stamp が新しいブロックを取り、ファイルごとに余りが捨てられて u32 を食い潰します（単体テスト `parse_and_stamp_do_not_waste_the_thread_block` で、`package p` がちょうど 2 id であることを確かめています）。
+
+id は従来どおり process 内で一意かつ非 0 です。順序は保証しません。スレッド間の順序は、ファイルが並列にパースされる以上もともと決まっていませんでした。id の大小や連続性を見ているコードは無いことを確認しています（id を比べるのは map のキーだけ）。
+
+**instructions retired では測れません。** 取り合いは命令数ではなく cycles に出ます。thread local を毎回引く最初の版は、instructions が +0.3% で cycles が −1.3〜2.4% でした。ブロックを parser／stamp が持つ今の形は、instructions が中立です。
+
+実測（prometheus `./...`、`.golangci.yml`、`--no-cache`、profiling ビルド 2 本、main と交互に 6 ラウンド、順序はラウンドごとに入れ替え。cold は毎回新しい `GUFF_CACHE`、seed warm は binary ごとに作り置き。`/usr/bin/time -l` の `cycles elapsed`＝全スレッドの合計）。出力は全 24 回で md5 が同一でした:
+
+| | main | after | |
+|---|---:|---:|---|
+| seed warm cycles | 26.84〜27.30G | 26.58〜27.11G | **−0.7〜−1.9%**、全 6 ペアで同符号 |
+| cold cycles | 35.57〜36.05G | 35.18〜35.50G | **−1.1〜−1.5%**、全 6 ペアで同符号 |
+| instructions（warm／cold） | 74.89〜74.99G／103.60〜103.79G | 74.92〜75.04G／103.69〜103.83G | 中立（±0.1%） |
+| user+sys CPU | 8.1〜9.2s／10.6〜11.7s | 8.2〜9.1s／10.8〜11.6s | load が 1.5→3.5 に上がっていく間の測定で、判定不能 |
+
+self は `parse_ident` が 0.047s→0.027s、`stamp_expr` が 0.060s→0.044s でした（seed warm のフル config、CPU 合計 8.0s）。
+
+**次の候補**: gocritic のコメント検査の再パースは、`SKIP_STAMP_NODE_IDS` を付けられます（読み手 8 個は位置と本文しか見ない）。ただし stamp の残りは walk だけなので、効果は小さいはずです。**cycles で測ること。** 2 位以下は変わらず `modernize::run` 1.9%、`unused::run` 1.7% です。
 
 ## 4. 次のセッションへの引き継ぎ
 
