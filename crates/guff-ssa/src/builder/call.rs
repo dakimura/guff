@@ -39,7 +39,23 @@ impl<'a> Builder<'a> {
         // receiver, 0 otherwise. (Go: `offset := len(args)`.)
         let offset = c.args.len();
         for arg in &e.args {
-            c.args.push(self.expr(arg));
+            let v = self.expr(arg);
+            // A chained call `f(g())` where `g` has multiple results (MRV):
+            // the tuple is flattened into one `Extract` per result, so the
+            // actuals line up with the formals (and a suffix of them may fall
+            // into the variadic tail). `f(g()...)` is not valid Go, so the
+            // ellipsis form never reaches here with a tuple. (Go: the
+            // `ttuple` loop in `emitCallArgs`.)
+            let n = if c.ellipsis { None } else { self.tuple_len_of(v) };
+            match n {
+                Some(n) => {
+                    for i in 0..n {
+                        let x = self.emit_extract(v, i);
+                        c.args.push(x);
+                    }
+                }
+                None => c.args.push(v),
+            }
         }
         self.convert_call_args(e, c, offset);
     }
@@ -52,6 +68,33 @@ impl<'a> Builder<'a> {
         // go/ssa; converting against a synthesized signature would be wrong.
         if matches!(c.value, Value::Builtin(_)) {
             return None;
+        }
+        // A generic callee, explicitly instantiated or inferred: go/types
+        // records the *instantiated* signature for `g` in `g(i)`, and
+        // go/ssa converts each actual against that (`func(int)`), which for an
+        // `int` actual is no conversion at all. guff's `Types` entry for the
+        // identifier holds the generic `func[T any](T)`, so every argument got
+        // a `ChangeType`/`MakeInterface` to the type parameter `T` that
+        // upstream never builds — one register too many per argument. The
+        // instance recorded for the identifier has the instantiated type.
+        // (Go: `fn.typeOf(e.Fun)` in `setCall`.)
+        let ident_id = match unparen(&e.fun) {
+            Expr::IndexExpr(ie) => instance_ident_id(&ie.x),
+            Expr::IndexListExpr(ile) => instance_ident_id(&ile.x),
+            other => instance_ident_id(other),
+        };
+        //
+        // The one exception is a generic method's method expression
+        // (`T.M(t, 3)`, Go 1.27): its instance is recorded with the receiver
+        // moved back out of the parameters, while the receiver is the first
+        // actual here. [`Self::convert_call_args`] skips over it; the
+        // receiver has exactly the type `T.M` names, so upstream's conversion
+        // of it is the identity.
+        if let Some(inst) = ident_id.and_then(|id| self.prog.info.instances.get(&id)) {
+            let u = self.typ_type(inst.typ).underlying(&self.prog.type_arena);
+            if matches!(self.prog.type_arena.get(u), TypeData::Signature(_)) {
+                return Some(u);
+            }
         }
         if let Some(tv) = self.prog.info.types.get(&unparen(&e.fun).id()) {
             let sig = self.typ_type(tv.typ);
@@ -84,6 +127,10 @@ impl<'a> Builder<'a> {
         let Some(sig) = self.call_signature(e, c) else {
             return;
         };
+        let offset = offset + self.method_expr_recv_skip(e, sig);
+        if c.args.len() < offset {
+            return;
+        }
         let arena = &self.prog.type_arena;
         let params = guff_types::signature::signature_params(arena, sig);
         let n_params = guff_types::tuple::tuple_len(arena, params);
@@ -91,11 +138,9 @@ impl<'a> Builder<'a> {
         let n_actual = c.args.len() - offset;
 
         // Actuals and formals must line up one-for-one before anything is
-        // converted. They do not for a chained multi-value call (`f(g())`):
-        // go/ssa flattens the tuple with `emitExtract`, guff keeps the tuple as
-        // one argument. Converting under that mismatch would coerce the wrong
-        // operand, so leave the call alone.
-        // DEFERRED: the MRV flattening that would make this case convertible.
+        // converted. A chained multi-value call (`f(g())`) has already been
+        // flattened by `emit_call_args`; what is left is incomplete type
+        // info, where converting would coerce the wrong operand.
         let lines_up = if c.ellipsis {
             n_actual == n_params
         } else if variadic {
@@ -142,6 +187,38 @@ impl<'a> Builder<'a> {
         for i in (offset + n_direct)..c.args.len() {
             let arg = c.args[i];
             c.args[i] = crate::emit::emit_conv(self.prog, fid, block, arg, elem);
+        }
+    }
+
+    /// 1 when `sig` is the instance signature of a generic method called
+    /// through a method expression (`T.M[int](t, x)`, `T.M(t, x)`): the
+    /// signature keeps its receiver apart, but the receiver is the first
+    /// actual. 0 otherwise — a non-generic method expression's `Types` entry
+    /// already has the receiver as its first parameter.
+    fn method_expr_recv_skip(&self, e: &CallExpr, sig: TypeId) -> usize {
+        let fun = match unparen(&e.fun) {
+            Expr::IndexExpr(ie) => unparen(&ie.x),
+            Expr::IndexListExpr(ile) => unparen(&ile.x),
+            other => other,
+        };
+        let Expr::SelectorExpr(sel) = fun else {
+            return 0;
+        };
+        let is_method_expr = self
+            .selection(sel)
+            .is_some_and(|s| s.kind() == SelectionKind::MethodExpr);
+        let has_recv =
+            guff_types::signature::signature_recv(&self.prog.type_arena, sig).is_some();
+        (is_method_expr && has_recv) as usize
+    }
+
+    /// The arity of `v`'s type when it is a tuple (a multi-value call's
+    /// result), `None` otherwise.
+    fn tuple_len_of(&self, v: Value) -> Option<usize> {
+        let t = value_type(self.prog, self.func_id, v);
+        match self.prog.type_arena.get(t) {
+            TypeData::Tuple(tp) => Some(tp.len()),
+            _ => None,
         }
     }
 
@@ -468,5 +545,15 @@ impl<'a> Builder<'a> {
 
     pub(crate) fn selection(&self, e: &SelectorExpr) -> Option<guff_types::Selection> {
         self.prog.info.selections.get(&e.id).cloned()
+    }
+}
+
+/// The node id of the identifier an instance is recorded on: `g` in `g(x)`,
+/// the `Sel` of `pkg.g(x)`. (Go: the `*ast.Ident` cases of `instance`.)
+fn instance_ident_id(e: &Expr) -> Option<u32> {
+    match unparen(e) {
+        Expr::Ident(id) => Some(id.id),
+        Expr::SelectorExpr(sel) => Some(sel.sel.id),
+        _ => None,
     }
 }

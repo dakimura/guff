@@ -1,0 +1,3 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+methodexpr.go  crates/guff-govet/tests/testdata/unusedwrite_go127/methodexpr.go

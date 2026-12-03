@@ -1,0 +1,24 @@
+# Golden case: govet unusedwrite over Go 1.27 generic methods. A method
+# expression's instance signature keeps the receiver apart while the receiver
+# is the call's first actual; the registers after such calls pin that each
+# actual is converted against its own parameter. Needs a go1.27 toolchain
+# (`.go-version`).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - unusedwrite
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

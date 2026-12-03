@@ -36,13 +36,10 @@
 //! Register numbers follow upstream's debug-free SSA too; see
 //! [`Numbering`].
 //!
-//! DEFERRED: one index shape renders differently.
-//! A chained multi-value call into a variadic tail (`f(g())`) is flattened
-//! with `Extract`s and packed upstream; guff-ssa keeps the tuple as one
-//! argument, so it and the registers after it are numbered lower.
-//! Separately, an inferred generic callee (`g(i)` for `func g[T any](T)`)
-//! gets its arguments converted to the uninstantiated `T` by guff-ssa's
-//! `convert_call_args`, one register too many per argument.
+//! DEFERRED: a call of a generic method (Go 1.27) prints without its type
+//! arguments — `(T).M(t, t1, 1:int)` where upstream has `(T).M[int](…)`,
+//! and `(T).M$thunk` for `(T).M[int]$thunk` (golden case
+//! `govet-unusedwrite-go127` pins only the registers after such calls).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -431,8 +428,8 @@ struct VarargsTail {
 
 /// `sig.Variadic() && e.Ellipsis == 0` in `emitCallArgs`, with the tail it
 /// packs. `None` when nothing is packed, and when guff's arguments do not
-/// line up with the signature (a chained multi-value call `f(g())`, which
-/// go/ssa flattens with `Extract`s and guff keeps as one tuple — DEFERRED).
+/// line up with the signature. (A chained multi-value call `f(g())` lines up:
+/// guff-ssa flattens it with `Extract`s, as go/ssa does.)
 fn varargs_tail(prog: &Program, f: &Function, c: &CallCommon) -> Option<VarargsTail> {
     if c.ellipsis {
         return None;
@@ -477,26 +474,6 @@ fn varargs_tail(prog: &Program, f: &Function, c: &CallCommon) -> Option<VarargsT
     }
     let slice_type = guff_types::tuple::tuple_at(ta, params?, np - 1).typ(&prog.object_arena)?;
     let elem = slice_elem_of(slice_type)?;
-    // One tuple-typed argument standing for several (`f(g())`), possibly
-    // wrapped in the conversion to the element type `convert_call_args`
-    // gives it: not lined up.
-    let is_tuple = |v: Value| matches!(ta.get(value_type_of(prog, f, v)), TypeData::Tuple(_));
-    if c.args.len() == start + 1 {
-        let a = c.args[start];
-        let inner = match a {
-            Value::Instr(i) => match f.instrs.get(i) {
-                InstrData::Convert(x) => Some(x.x),
-                InstrData::ChangeType(x) => Some(x.x),
-                InstrData::MakeInterface(x) => Some(x.x),
-                InstrData::ChangeInterface(x) => Some(x.x),
-                _ => None,
-            },
-            _ => None,
-        };
-        if is_tuple(a) || inner.is_some_and(is_tuple) {
-            return None;
-        }
-    }
     Some(VarargsTail { start, len: c.args.len() - start, slice_type, missing_convs: 0 })
 }
 

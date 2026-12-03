@@ -6,10 +6,8 @@ import "fmt"
 // (`new [N]T (varargs)`, one IndexAddr per element, then Slice), which guff-ssa
 // does not build: these shapes pin the register numbers that follow such a
 // call and the packed `tN...` / `nil:[]T...` the call prints. append's tail is
-// packed too, with its element conversions. Not covered (DEFERRED): a chained
-// multi-value call `va8(vaTwo())`, which go/ssa flattens with Extracts before
-// packing (it and every register after it), and an inferred generic callee
-// (`gVa(i, 2)`), whose arguments guff-ssa converts to the uninstantiated `T`.
+// packed too, with its element conversions. A chained multi-value call
+// `va8(vaTwo())` is in mrv.go, inferred generic callees in generic.go.
 
 type VaI interface{ M(xs ...int) int }
 type VaT struct{}
