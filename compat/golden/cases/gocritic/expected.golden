@@ -50,6 +50,11 @@ bad.go:231:9:gocritic::regexpMust: for const patterns like "abc", use regexp.Mus
 bad.go:235:6:gocritic::wrapperFunc: use strings.Split method in `strings.SplitN(s, ",", -1)`
 bad.go:240:6:gocritic::argOrder: "#" and s arguments order looks reversed
 bad.go:248:6:gocritic::argOrder: "#prefix" and s+"/" arguments order looks reversed
+builtinsig.go:14:25:gocritic::dupOption: function argument `f` is duplicated
+builtinsig.go:26:6:gocritic::unlambda: replace `func(p unsafe.Pointer, n int) unsafe.Pointer { return unsafe.Add(p, n) }` with `unsafe.Add`
+builtinsig.go:27:6:gocritic::unlambda: replace `func(b *byte, n int) string { return unsafe.String(b, n) }` with `unsafe.String`
+builtinsig.go:28:6:gocritic::unlambda: replace `func(s string) *byte { return unsafe.StringData(s) }` with `unsafe.StringData`
+builtinsig.go:29:6:gocritic::unlambda: replace `func(p unsafe.Pointer, n int8) unsafe.Pointer { return unsafe.Add(p, n) }` with `unsafe.Add`
 deprecated.go:19:2:gocritic::deprecatedComment: `Deprecated: ` notices should be in a dedicated paragraph, separated from the rest
 deprecated.go:26:1:gocritic::deprecatedComment: `Deprecated: ` notices should be in a dedicated paragraph, separated from the rest
 deprecated.go:31:2:gocritic::deprecatedComment: `Deprecated: ` notices should be in a dedicated paragraph, separated from the rest

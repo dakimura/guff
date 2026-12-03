@@ -74,6 +74,13 @@ pub struct Environment {
     /// `environment.decl` (`*declInfo`); we key by `ObjectId` because our
     /// `DeclInfo`s live in `Checker::obj_map`.
     pub decl: Option<ObjectId>,
+    /// Set when an expression contains a function call or a channel receive
+    /// (Go's `environment.hasCallOrRecv`). `len`/`cap` clear it around their
+    /// argument: the length of an array is a constant only when the argument
+    /// has neither. Part of the environment so that a declaration checked
+    /// lazily from inside an expression (`obj_decl`) or a function body
+    /// starts from `false` and cannot leak its calls into the caller.
+    pub(crate) has_call_or_recv: bool,
 }
 
 /// The type checker state.

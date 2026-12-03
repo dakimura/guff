@@ -1556,7 +1556,14 @@ fn expr_mentions_ident_nonvariadic(pass: &Pass<'_>, expr: &Expr, name: &str) -> 
     }
 }
 
+/// Whether go/ssa packs this call's trailing arguments into a slice: the
+/// callee is variadic (for a built-in, the signature go/types records for the
+/// call — `append(s, x)` is `func([]T, ...T) []T`) and the call does not spread
+/// with `...`, which passes the slice through as an ordinary argument.
 fn call_is_variadic(pass: &Pass<'_>, call: &CallExpr) -> bool {
+    if call.ellipsis.is_valid() {
+        return false;
+    }
     let Some(info) = pass.types_info() else {
         return false;
     };

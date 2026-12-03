@@ -39463,3 +39463,20 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - 型エラーのあるコード 11 行（引数の数・`...`・未定義の型引数・型引数過多・部分指定の推論失敗・引数側の推論失敗・可変長の引数エラー・不正な引数での推論）は、修正前に 9 行が食い違っていた。
   - 修正後は両方とも完全一致した（`crates/guff-types/tests/types_call_fun.rs`）。golden と fix は不変。
 - **残り**: builtin の呼び出しで `recordBuiltinType` が no-op になっている（`builtins.rs` 冒頭）。上流は `len(xs)` に `func([]int) int` を、`append(s, x)` に `func(S, ...X) S` を記録する（定数になる呼び出しは記録しない）。guff の `Types[len]` は 24 形すべてで `invalid type` になる（上流の builtins.go の 24 箇所）。次のタスク候補。
+
+### 2026-12-03 — builtin 呼び出しの `Info.Types[call.Fun]` に呼び出しごとの署名を記録する（`recordBuiltinType`）／`hasCallOrRecv`
+
+- **症状**: go/types は builtin の呼び出しに成功すると、`call.Fun`（と、それを囲む括弧）に、その呼び出しの署名を `recordBuiltinType(call.Fun, makeSig(res, params...))` で記録する。`len(s)` なら `func([]int) int`、`append(b, s...)` なら `func([]byte, string...) []byte`、`panic(x)` なら `func(interface{})`。`makeSig` は引数を `Default` に通す。結果が定数になる呼び出し（`len("abc")`、配列の `len`、固定長型の `unsafe.Sizeof`、`complex(1, 2)`）は記録しない。guff ではこれが no-op で（builtins.rs の冒頭に記載）、どの builtin の Fun も `invalid type` のままだった。さらに `hasCallOrRecv` も未移植で、`len(arr())` や `len(<-ch)` を定数として扱っていた。上流では値。
+- **読み手への影響**: `TypeOf(call.Fun)` が Signature かどうかを見る linter は、上流では builtin にも発火する。scratch（golangci 2.15.0、go1.27.1）で一致を確かめた。
+  - asasalint: `append(is, js)`（`[]interface{}` 同士）を報告する。`[]any` では報告しない。要素が alias の `any` で、`*types.Interface` ではないため。
+  - gocritic: dupOption が `append(opts, f, f)` を報告する。unlambda は `unsafe.Add`／`String`／`StringData` を報告する。go-critic の builtin 一覧に unsafe は無い。
+  - gosec G122: walk の callback 内で `append([]string{}, path)` を経由した path を辿らなくなる。append は variadic で、go/ssa が引数を slice に詰めるため。修正前の guff はこれを報告していた（偽陽性）。ただし `...` で展開する `append(b, path...)` は何も詰めない。そのため上流は辿って報告する。guff の `call_is_variadic` は `...` を見ていなかったので、self-review で直した（普通の variadic 関数の `f(xs...)` も同じ）。
+  - 上の形は、修正前の guff ではすべて上流と食い違っていた。golden に足した（純追加 7 キー）: asasalint の isolate fixture（+1）、gocritic の `builtinsig.go`（+5）、gosec の `g122.go`（+1、`append` で詰める形は上流でも出ない）。fix は不変。
+- **修正**:
+  - builtins.rs の各 handler の成功経路で、上流と同じ位置・同じ型で記録する（`record_builtin_sig`）。`append` は、`check.arguments` が引数を拒否しても記録する。`make` の size が不正な index なら、その引数は `invalid type` として記録する。`panic`／`recover` の型は `interface{}`（`any` ではない）。`unsafe.String`／`StringData` の型は `*byte`（universe byte）。
+  - `hasCallOrRecv` を移植した。関数呼び出し・非定数の builtin・受信で立てる。`len`／`cap` は引数の評価の前後で保存・復元する。上流ではこのフラグは `environment` のメンバーで、`objDecl`／`funcBody` が環境ごと差し替える。guff でも `Environment` に置き、`obj_decl`／`func_body` で false から始めて元に戻す。self-review で見つかった点で、最初の版は Checker 直下に置いていた。その版では `type A [len([1]int{v})]int; var v = f()` で、len の中から遅延検査した `v` の呼び出しが外へ漏れ、配列長が非定数になって ill-typed になった。fixture に入れてある。
+  - あわせて、測定中に見つけた差を直した。target の無い `assignment` で untyped nil を渡すと、エラーを出したうえで operand を invalid にする（上流の `x.invalidate()`）。修正前は `new(nil)` が `*untyped nil` として通っていた。
+- **測定**: go1.27.1 の go/types を呼ぶ小さな main（#134 と同じ形）で、全呼び出しの `Types[call.Fun]` を出して比べた。
+  - 正しい型のコード 115 行: builtin 22 種 × 型の形。型パラメータ・括弧・`unsafe` の別名 import・`len(arr())`／`len(<-ch)`・`[]byte` に string を `...` で渡す形・名前付き型を含む。
+  - 型エラーのコード 35 行。
+  - どちらも完全一致した（`crates/guff-types/tests/types_builtin_fun.rs`）。修正前は、上流が builtin の署名を記録する行（と `len(arr())` 系）がすべて食い違っていた。

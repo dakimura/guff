@@ -608,6 +608,7 @@ impl Checker {
                 // element type. (Go: `x.mode = commaok`.)
                 x.mode = OperandMode::CommaOk;
                 x.typ = Some(elem);
+                self.env.has_call_or_recv = true;
                 return;
             }
             _ => {}

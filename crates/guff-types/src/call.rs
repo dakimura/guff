@@ -245,6 +245,10 @@ impl Checker {
                     x.mode = OperandMode::Invalid;
                 }
                 x.expr = Some(call_e);
+                // A non-constant result implies a function call.
+                if x.mode != OperandMode::Invalid && x.mode != OperandMode::Constant {
+                    self.env.has_call_or_recv = true;
+                }
                 // Go returns `predeclaredFuncs[id].kind` (expression or
                 // statement) regardless of success.
                 return PREDECLARED_FUNCS[id as usize].kind;
@@ -356,6 +360,7 @@ impl Checker {
             }
         }
         x.expr = Some(call_e);
+        self.env.has_call_or_recv = true;
         // If type inference failed, a parameterized result must be invalidated
         // (operands cannot have a parameterized type). `arguments` hands back
         // the generic signature only when inference stopped.

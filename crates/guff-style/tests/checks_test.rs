@@ -653,11 +653,11 @@ fn gosec_g122_resolves_named_callbacks_and_dedupes_by_sink() {
     let pkg = support::typecheck_fixture("gosec", "example.com/gosec/g122", "g122.go");
     let messages = support::run_analyzer(gosec(), &pkg);
     let g122 = messages.iter().filter(|m| m.starts_with("G122: ")).count();
-    // Counted: eleven walks, four findings. Two inline literals, one named
-    // callback (reached three times, deduped to one) and one reached only
-    // through a local. The other five callbacks are silent, and each is silent
-    // for its own reason — see the fixture.
-    assert_eq!(g122, 4, "{messages:?}");
+    // Counted: thirteen walks, five findings. Three inline literals (one through
+    // `append(b, path...)`), one named callback (reached three times, deduped to
+    // one) and one reached only through a local. The other six callbacks are
+    // silent, and each is silent for its own reason — see the fixture.
+    assert_eq!(g122, 5, "{messages:?}");
 }
 
 /// G304 over one fixture whose every function is one file-reading call.
