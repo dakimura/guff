@@ -978,56 +978,11 @@ impl Nil<'_, '_> {
             let v = Value::Instr(iid);
             match func.instrs.get(iid) {
                 InstrData::Convert(c) => {
-                    // guff-ssa builds a `SliceToArrayPointer` when every pair
-                    // of type-set terms is the same slice-to-array case (see
-                    // `emit_conv`). A mix (honnef's `MultiConvert`, e.g. to
-                    // `P ~*[0]int | ~*[1]int`) is still a `Convert`, which
-                    // these arms model as honnef's single-case instructions —
-                    // honnef records no fact for a MultiConvert (DEFERRED with
-                    // `emit_conv`'s MultiConvert).
-                    let src = cx.type_of(c.x);
-                    let dst = cx.type_of(v);
-                    let src_slice = matches!(types.get(src.underlying(types)), TypeData::Slice(_));
-                    let to_array_ptr = src_slice
-                        && all_terms(types, dst, &mut |t| {
-                            matches!(types.get(t.underlying(types)), TypeData::Pointer(p)
-                                if matches!(types.get(p.elem().underlying(types)), TypeData::Array(_)))
-                        });
-                    let to_array = src_slice
-                        && !to_array_ptr
-                        && all_terms(types, dst, &mut |t| {
-                            matches!(types.get(t.underlying(types)), TypeData::Array(_))
-                        });
-                    if to_array_ptr {
-                        // SliceToArrayPointer: converting to a non-empty array
-                        // pointer panics on a nil slice.
-                        let non_zero = all_terms(types, dst, &mut |t| {
-                            let TypeData::Pointer(p) = types.get(t.underlying(types)) else {
-                                return false;
-                            };
-                            all_terms(types, p.elem(), &mut |e| {
-                                matches!(types.get(e.underlying(types)), TypeData::Array(a) if a.len() != 0)
-                            })
-                        });
-                        if non_zero {
-                            s.set_outer(v, NeverNil);
-                            s.set_outer(c.x, NeverNil);
-                        } else {
-                            let n = s.get(c.x);
-                            s.set(v, n);
-                        }
-                    } else if to_array {
-                        // SliceToArray.
-                        let non_zero = all_terms(types, dst, &mut |t| {
-                            matches!(types.get(t.underlying(types)), TypeData::Array(a) if a.len() != 0)
-                        });
-                        if non_zero {
-                            s.set_outer(c.x, NeverNil);
-                        }
-                    } else {
-                        let n = s.get(c.x);
-                        s.set(v, n);
-                    }
+                    // A slice-to-array(-pointer) conversion is never a
+                    // Convert: guff-ssa builds a `SliceToArrayPointer` (arm
+                    // below) or, for a mix of term cases, a `MultiConvert`.
+                    let n = s.get(c.x);
+                    s.set(v, n);
                 }
                 InstrData::Slice(sl) => {
                     // `typeutil.All(v.X.Type(), IsType[*types.Array])`. Both
@@ -1125,7 +1080,10 @@ impl Nil<'_, '_> {
                         s.set(v, n);
                     }
                 }
-                InstrData::MultiConvert(_) => {}
+                InstrData::MultiConvert(c) => {
+                    let n = s.get(c.x);
+                    s.set(v, n);
+                }
                 InstrData::UnOp(u) if u.op == Token::MUL => {
                     // Load.
                     if matches!(u.x, Value::Global(_)) {

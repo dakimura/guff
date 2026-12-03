@@ -36,9 +36,7 @@
 //! Register numbers follow upstream's debug-free SSA too; see
 //! [`Numbering`].
 //!
-//! DEFERRED: two index shapes render differently. A conversion from a type parameter is
-//! a `MultiConvert` upstream (`multiconvert int <- I (i) [int <- ~int | …]`),
-//! which guff-ssa's `emit_conv` does not build, so guff prints `convert …`.
+//! DEFERRED: one index shape renders differently.
 //! A chained multi-value call into a variadic tail (`f(g())`) is flattened
 //! with `Extract`s and packed upstream; guff-ssa keeps the tuple as one
 //! argument, so it and the registers after it are numbered lower.
@@ -737,6 +735,24 @@ fn value_string(prog: &Program, f: &Function, nums: &Numbering, v: Value) -> Str
         InstrData::UnOp(u) => format!("{}{}{}", u.op.as_str(), rn(u.x), comma_ok(u.comma_ok)),
         InstrData::ChangeType(c) => print_conv(prog, f, nums, "changetype", c.typ, c.x),
         InstrData::Convert(c) => print_conv(prog, f, nums, "convert", c.typ, c.x),
+        InstrData::MultiConvert(c) => {
+            // Go: `MultiConvert.String` — printConv plus the term cross
+            // product, each term through `relTerm`.
+            let term = |tilde: bool, t: TypeId| {
+                let r = rel_type(prog, t, from);
+                if tilde { format!("~{r}") } else { r }
+            };
+            let pairs: Vec<String> = c
+                .terms
+                .iter()
+                .map(|&((dt, d), (st, src))| format!("{} <- {}", term(dt, d), term(st, src)))
+                .collect();
+            format!(
+                "{} [{}]",
+                print_conv(prog, f, nums, "multiconvert", c.typ, c.x),
+                pairs.join(" | ")
+            )
+        }
         InstrData::ChangeInterface(c) => print_conv(prog, f, nums, "change interface", c.typ, c.x),
         InstrData::MakeInterface(m) => print_conv(prog, f, nums, "make", m.typ, m.x),
         InstrData::Field(fld) => {

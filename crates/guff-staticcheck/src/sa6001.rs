@@ -11,9 +11,23 @@ use guff::walk::NodeRef;
 use guff_analysis::code::object_of;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
-use guff_types::arena::{ObjectId, TypeData};
+use guff_types::arena::{ObjectId, TypeData, TypeId};
 use guff_types::basic::BasicKind;
 
+/// Whether the operand of `string(x)` has a byte slice among its type-set
+/// terms. Upstream asks it of the conversion's source type, with
+///
+/// ```go
+/// tset := typeutil.NewTypeSet(fromType)
+/// tset.Any(func(term *types.Term) bool {
+///     s, ok := term.Type().Underlying().(*types.Slice)
+///     return ok && s.Elem().Underlying() == types.Universe.Lookup("byte").Type()
+/// })
+/// ```
+///
+/// so a type parameter `T ~string | ~[]byte` counts (its conversion is a
+/// `MultiConvert`, which upstream accepts beside `Convert`). A type parameter
+/// without specific terms has none.
 fn is_byte_slice_type(pass: &Pass<'_>, expr: &Expr) -> bool {
     let Some(info) = pass.types_info() else {
         return false;
@@ -24,14 +38,36 @@ fn is_byte_slice_type(pass: &Pass<'_>, expr: &Expr) -> bool {
     let Some(tav) = info.types.get(&expr.id()) else {
         return false;
     };
-    let TypeData::Slice(s) = artifacts.types.get(tav.typ.underlying(&artifacts.types)) else {
-        return false;
+    let arena = &artifacts.types;
+    // `== types.Universe.Lookup("byte").Type()` is pointer equality with the
+    // predeclared `byte` basic, which is not `Typ[Uint8]`: `[]byte` and
+    // `[]B` for `type B byte` match, `[]uint8` does not.
+    let is_byte_slice = |t: TypeId| {
+        let TypeData::Slice(s) = arena.get(t.underlying(arena)) else {
+            return false;
+        };
+        let elem = s.elem().underlying(arena);
+        matches!(arena.get(elem), TypeData::Basic(b) if b.kind() == BasicKind::Uint8 && b.name() == "byte")
     };
-    let elem = s.elem().underlying(&artifacts.types);
-    matches!(
-        artifacts.types.get(elem),
-        TypeData::Basic(b) if b.kind() == BasicKind::Uint8
-    )
+    let t = guff_types::alias::unalias_readonly(arena, tav.typ);
+    match arena.get(t) {
+        // `typeparams.NormalTerms` of a type parameter: its constraint's terms.
+        TypeData::TypeParam(tp) => {
+            let Some(c) = tp.constraint() else {
+                return false;
+            };
+            match arena.get(c.underlying(arena)) {
+                TypeData::Interface(i) => i
+                    .cached_typeset()
+                    .and_then(|ts| ts.term_types())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .any(is_byte_slice),
+                _ => false,
+            }
+        }
+        _ => is_byte_slice(t),
+    }
 }
 
 fn is_string_convert(call: &CallExpr) -> bool {
