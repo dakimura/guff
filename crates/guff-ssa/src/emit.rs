@@ -278,18 +278,20 @@ pub fn emit_conv(
 
     let ut_src = t_src.underlying(&prog.type_arena);
     let ut_dst = typ.underlying(&prog.type_arena);
-    if is_value_preserving(prog, ut_src, ut_dst) {
-        let id = emit(
-            prog.functions.get_mut(fid),
-            block,
-            InstrData::ChangeType(ChangeType { x: val, typ }),
-        );
-        return Value::Instr(id);
-    }
 
     // Conversion to, or construction of a value of, an interface type?
     // (Go: the `isNonTypeParamInterface(typ)` arm of `emitConv`.)
     if is_non_type_param_interface(&prog.type_arena, typ) {
+        // Interface name change? (`changetype error <- E (nil:E)` — a
+        // constant is not folded on this path, upstream neither.)
+        if is_value_preserving(prog, ut_src, ut_dst) {
+            let id = emit(
+                prog.functions.get_mut(fid),
+                block,
+                InstrData::ChangeType(ChangeType { x: val, typ }),
+            );
+            return Value::Instr(id);
+        }
         // Interface -> interface is a widening/narrowing of the method set;
         // it always succeeds, so it is a ChangeInterface, not a MakeInterface.
         if is_non_type_param_interface(&prog.type_arena, t_src) {
@@ -349,6 +351,21 @@ pub fn emit_conv(
         if prog.constants.get(cid).val.is_none() {
             return prog.emit_const(None, typ);
         }
+    }
+
+    // Just a change of type, but not value or representation? This comes
+    // *after* the constant fold, as in go/ssa v0.52 and honnef go/ir v0.8.2
+    // (`switch classifications { case changeType: … }`): `MySlice([]int(nil))`
+    // and `MyInt(c)` for a typed constant `c` are constants there, not a
+    // ChangeType of one — SA4006 skips a constant, so guff reported
+    // `v := MySlice([]int(nil)); v = …` and upstream did not.
+    if is_value_preserving(prog, ut_src, ut_dst) {
+        let id = emit(
+            prog.functions.get_mut(fid),
+            block,
+            InstrData::ChangeType(ChangeType { x: val, typ }),
+        );
+        return Value::Instr(id);
     }
 
     let id = emit(

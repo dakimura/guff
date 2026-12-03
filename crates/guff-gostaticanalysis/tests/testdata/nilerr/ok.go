@@ -110,3 +110,74 @@ func deferredInLit() func(error) error {
 
 // Without the defer both halves are reported, so the pair above is measuring
 // the recover block and not merely the shape — see bad.go.
+
+// upstream's `isReturnNil` asks `res.(*ssa.Const)` of the returned value
+// itself. Out of a func returning `error`, a nil of a *named* error interface
+// arrives through a ChangeType (`changetype error <- E (nil:E)`), and a φ of
+// nils is a φ — neither is "returns nil", so none of these is reported.
+type namedErr error
+
+type otherErr interface{ Error() string }
+
+func okNamedNilConv() error {
+	err := do()
+	if err != nil {
+		return namedErr(nil)
+	}
+	return nil
+}
+
+func okNamedNilConvParen() error {
+	err := do()
+	if err != nil {
+		return (namedErr)(nil)
+	}
+	return nil
+}
+
+func okNamedNilLocal() error {
+	err := do()
+	if err != nil {
+		e := namedErr(nil)
+		return e
+	}
+	return nil
+}
+
+func okNamedZeroVar() error {
+	err := do()
+	if err != nil {
+		var e namedErr
+		return e
+	}
+	return nil
+}
+
+func okOtherIfaceNil() error {
+	err := do()
+	if err != nil {
+		return otherErr(nil)
+	}
+	return nil
+}
+
+func okLocalNamedNil() error {
+	type local error
+	err := do()
+	if err != nil {
+		return (local)(nil)
+	}
+	return nil
+}
+
+func okNilPhi(c bool) error {
+	err := do()
+	if err != nil {
+		var e error
+		if c {
+			e = nil
+		}
+		return e
+	}
+	return nil
+}

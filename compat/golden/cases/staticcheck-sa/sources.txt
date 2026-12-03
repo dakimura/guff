@@ -129,6 +129,9 @@ sa4006/complit/complit.go                    crates/guff-staticcheck/tests/testd
 # Partial array literals are initialized in place by staticcheck's IR, so
 # none is reported; full, empty and slice literals are.
 sa4006/complit_partial/complit_partial.go    crates/guff-staticcheck/tests/testdata/sa4006/complit_partial.go
+# Every kind of conversion instruction is a value SA4006 judges, and `(T)(x)`
+# is a conversion, not a call.
+sa4006/conversions/conversions.go            crates/guff-staticcheck/tests/testdata/sa4006/conversions.go
 sa4008/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa4008/bad.go
 sa4008/ok/ok.go                              crates/guff-staticcheck/tests/testdata/sa4008/ok.go
 sa4009/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa4009/bad.go

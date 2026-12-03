@@ -249,7 +249,9 @@ fn nilerr_use_of_the_error_is_read_off_the_call_arguments() {
     let ok_messages = support::run_analyzer(nilerr(), &ok);
     assert!(
         ok_messages.is_empty(),
-        "an error boxed into `any` for a variadic call is a use: {ok_messages:?}"
+        "an error boxed into `any` for a variadic call is a use, and a nil that \
+         reaches the return through a ChangeType or a φ is not a constant: \
+         {ok_messages:?}"
     );
 
     let bad = support::typecheck_pkg("example.com/nilerr", &dir.join("bad.go"));
@@ -259,10 +261,10 @@ fn nilerr_use_of_the_error_is_read_off_the_call_arguments() {
             .iter()
             .filter(|m| m.contains("error is not nil (line "))
             .count(),
-        4,
+        6,
         "the three added blocks — err.Error() only, err copied to a local, and \
-         a nil in a real error position — are findings alongside the original: \
-         {bad_messages:?}"
+         a nil in a real error position — and `error(nil)` / `(error)(nil)` \
+         are findings alongside the original: {bad_messages:?}"
     );
 }
 

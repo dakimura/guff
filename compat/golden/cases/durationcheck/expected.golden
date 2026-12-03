@@ -9,3 +9,7 @@
 bad.go:6:9:durationcheck::Multiplication of durations: `d * time.Second`
 bad.go:12:9:durationcheck::Multiplication of durations: `time.Second * d`
 bad.go:16:9:durationcheck::Multiplication of durations: `a * b`
+bad.go:23:9:durationcheck::Multiplication of durations: `(time.Duration)(n) * time.Second`
+bad.go:27:9:durationcheck::Multiplication of durations: `time.Second * (time.Duration)(n)`
+bad.go:45:9:durationcheck::Multiplication of durations: `(time.Duration)(d) * time.Second`
+bad.go:50:2:durationcheck::Multiplication of durations: `d *= (time.Duration)(n)`

@@ -83,7 +83,13 @@ impl Checker {
         match e {
             Expr::BadExpr(_) => self.invalid_type(), // error reported before
             Expr::Ident(id) => self.type_ident(id),
-            Expr::ParenExpr(p) => self.typ_internal(&p.x),
+            // go/types: `return check.declaredType(e.X, def)`, which records the
+            // inner expression as a `typexpr` too. Recursing through
+            // `typ_internal` recorded only the `ParenExpr`, so `(T)(x)` left the
+            // `T` with no `Info.Types` entry and the SSA builder, which asks
+            // `IsType()` of the unparenthesised callee, lowered the conversion
+            // as a call of a nil function (`t0 = nil(x)`).
+            Expr::ParenExpr(p) => self.typ(&p.x),
 
             // *T — pointer.
             Expr::StarExpr(s) => {

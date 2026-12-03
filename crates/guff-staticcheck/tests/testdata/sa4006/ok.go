@@ -59,16 +59,18 @@ func overwrittenByConst() {
 	_ = n
 }
 
-// A conversion that only re-labels an existing value (a ChangeType in IR) is
-// not reported, unlike a real conversion such as `string(b)`.
+// Not reported, but not because it is a ChangeType: assigning the MySlice to
+// the []string `x` converts it once more, and that second ChangeType is a
+// referrer of the value `ValueForExpr(MySlice(y))` answers. A conversion whose
+// value nothing reads is reported (conversions.go).
 func relabelConversion(y []string) {
 	x := []string{"a"}
 	_ = x
 	x = MySlice(y)
 }
 
-// Boxing into an interface (a MakeInterface in IR) is skipped for the same
-// reason.
+// `ValueForExpr(n)` is the parameter `n`, which the MakeInterface that boxes it
+// reads — so it has a use.
 func interfaceBoxing(n int) {
 	var i interface{} = 1
 	_ = i

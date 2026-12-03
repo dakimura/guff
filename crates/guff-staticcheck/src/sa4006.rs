@@ -774,19 +774,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     let Some((v, _)) = value else {
                         continue;
                     };
-                    // A conversion that only re-labels an existing value —
-                    // `MySlice(y)` (ChangeType) or boxing into an interface
-                    // (MakeInterface) — is not a finding upstream, while a real
-                    // conversion (`string(b)`, a Convert) is. Verified against
-                    // golangci-lint 2.12.2 with all four shapes side by side.
-                    if let Value::Instr(iid) = v {
-                        if matches!(
-                            func.instrs.get(iid),
-                            InstrData::ChangeType(_) | InstrData::MakeInterface(_)
-                        ) {
-                            continue;
-                        }
-                    }
                     if matches!(v, Value::Const(_)) {
                         continue;
                     }

@@ -82,3 +82,21 @@ func MergedFromTwoBranches(c bool) error {
 
 func errNotFound() error { return nil }
 func errOther() error    { return nil }
+
+// A conversion to `error` itself is the identical type, so the constant is
+// returned as is — still reported.
+func badErrorNilConv() error {
+	err := do()
+	if err != nil {
+		return error(nil)
+	}
+	return nil
+}
+
+func badErrorNilConvParen() error {
+	err := do()
+	if err != nil {
+		return (error)(nil)
+	}
+	return nil
+}

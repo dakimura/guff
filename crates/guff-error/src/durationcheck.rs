@@ -51,11 +51,14 @@ fn is_duration(pass: &Pass<'_>, typ: TypeId) -> bool {
     s == "time.Duration" || s == "*time.Duration"
 }
 
+/// Upstream `isAcceptableCast` / `isDurationCast` type-assert `e.Fun` to a
+/// `*ast.SelectorExpr` and `selector.X` to an `*ast.Ident` with no unparen, so
+/// `(time.Duration)(n)` is *not* an acceptable cast and gets reported.
 fn is_duration_cast(fun: &Expr) -> bool {
-    let Expr::SelectorExpr(SelectorExpr { x, sel, .. }) = unparen(fun) else {
+    let Expr::SelectorExpr(SelectorExpr { x, sel, .. }) = fun else {
         return false;
     };
-    matches!(unparen(x), Expr::Ident(Ident { name, .. }) if name == "time")
+    matches!(x.as_ref(), Expr::Ident(Ident { name, .. }) if name == "time")
         && sel.name == "Duration"
 }
 
