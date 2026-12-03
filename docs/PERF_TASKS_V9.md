@@ -1538,6 +1538,37 @@ V9-25 の「次の候補」にあった `testifylint::run`（prometheus cold で
 
 **次の候補**（V9-25 の profile から）: `sa1019::run` 1.84%（scanner が 18% ＝依存のコメントの再パース）、`govet::inline::run` 1.77%。
 
+
+### V9-28 — govet inline が依存の `//go:fix inline` 宣言を引くたびにグローバル Mutex を取らない（**完了 / 2026-12-03。instructions seed warm −0.2〜−0.3%、`inline::run` −37%**）
+
+V9-27 の「次の候補」の 2 つを、prometheus cold の profile（threadCPUDelta 重み、全 CPU 10.15s）で分解しました。
+
+- **`sa1019::run`（包含 0.260s、2.56%）は見送り**。内訳は `dep_facts` 0.157s で、その 6 割は `Deprecated:` doc を持つ依存ファイルの再パース（scanner・parser・`File` の drop・`CommentGroup::text`）です。これは答えを作る本体の仕事です。
+  - 再スキャンは 663 回で、重複は 1 パッケージだけでした（`GUFF_DBG` 計測。process 全体の store が効いている）。
+  - 依存側を呼ぶ selector は 93k 件で、うち 67k 件は事実が空のパッケージでした。早期 return で削れるのは名前の描画と `format!` くらいで、見積もりは 0.1% 前後です。
+  - scout が挙げた `deprecated.rs` の前置フィルタは、すでに入っています（`docs_by_offset_from_source` の `Deprecated:` 判定）。
+- **`govet::inline::run`（包含 0.219s、2.16%）のうち 0.133s は `dependency_inline_decls`** でした。中身は次の 3 つです。
+  - `_platform_memmove` 0.047s・SipHash 0.027s：import グラフの DFS が、訪問済み集合に `imp.id.clone()` を入れていた分です。
+  - `__psynch_mutexwait` 0.043s：プロセス全体のキャッシュの Mutex の待ちです。
+  - 他パッケージの const・型名を使う `Ident`／`SelectorExpr` の**すべて**が、`path.to_string()` → グローバル Mutex → SipHash を通っていました。答えはほぼ常に「何も無い」です。
+
+**直し方**:
+1. pass 単位の memo `DepDecls`（`PackageId` → 宣言）を前に置き、共有キャッシュに行くのは依存パッケージごとに 1 回だけにしました。id から path への変換は、旧呼び出し元 2 か所と同じ `a.packages.get(obj_pkg).path()` です。
+2. DFS は訪問順を変えずに、id を借用します（`HashSet<&str>`）。ファイル一覧も `Vec` を clone せずに借用します。
+
+**同一性の確認**: prometheus の出力は全 12 回（cold／seed warm × 6 ラウンド × 2 バイナリ）でバイト一致しました（md5 同一）。golden の `govet-inline-*`／`inline-gofix-sibling` はゲートで確認しています。
+
+実測（prometheus `./...`、`.golangci.yml`、`--no-cache`、profiling ビルド 2 本、main と交互に 6 ラウンド、順序はラウンドごとに入れ替え）:
+
+| | main | after | |
+|---|---:|---:|---|
+| seed warm instructions | 75.73〜75.84G | **75.56〜75.64G** | **−0.2〜−0.3%**、全 6 ペアで同符号 |
+| cold instructions | 104.53〜105.88G | 104.36〜104.48G | −0.1〜−0.3%（r1 だけ −1.3%）、全 6 ペアで同符号 |
+| max RSS | | | 揺れの内側 |
+
+`inline::run` の包含は 0.219s → 0.138s（−37%）です。命令数の差が CPU の差より小さいのは、消えた分の 1/3 が Mutex の待ちだからです（命令数には出ない）。
+残りは、共有キャッシュが miss したときの DFS の SipHash（`hash_one` 0.035s）と、`go:fix` を含みうる依存ファイルの `open` です（0.024s）。前者を直すには、直接 import を先に引くか、速い hasher が要ります。ただ、前者は「同じ `pkg_path` の Package が 2 つあるとき、どちらを拾うか」を変えうるので、ここでは入れていません。
+
 ---
 
 ## 4. 次のセッションへの引き継ぎ
