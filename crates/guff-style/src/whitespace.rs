@@ -7,9 +7,11 @@
 //! Comments inside blocks are required for leading-newline accuracy. Production
 //! load uses `Mode::NONE` (no body comments on the typed AST), so we scan each
 //! file once for COMMENT tokens and remap them onto the Pass [`FileSet`]. That
-//! avoids a full `PARSE_COMMENTS` re-parse of every file.
+//! avoids a full `PARSE_COMMENTS` re-parse of every file. Comments can only
+//! remove findings, so the scan runs only for files that have a finding when
+//! comments are ignored (see `run`).
 //!
-//! DEFERRED: SuggestedFix; `ignore-leading` / `ignore-trailing` settings.
+//! DEFERRED: `ignore-leading` / `ignore-trailing` settings.
 
 use std::collections::HashMap;
 use std::fs;
@@ -36,8 +38,10 @@ struct WhitespaceVisitor<'a> {
     multi_func: bool,
 }
 
+/// Line of `pos` (with `//line` adjustments, as `position(pos).line`), without
+/// cloning the file name into a `Position` — this runs several times per block.
 fn pos_line(fset: &FileSet, pos: Pos) -> i64 {
-    fset.position(pos).line
+    fset.line_for(pos, true)
 }
 
 fn check_multi_line(v: &mut WhitespaceVisitor<'_>, body: &BlockStmt, start: Pos, end: Pos) {
@@ -283,7 +287,7 @@ fn collect_comments(src: &[u8], pass_file: &File) -> Vec<CommentGroup> {
         match tok {
             Token::EOF => break,
             Token::COMMENT => {
-                let line = temp_fset.position(pos).line;
+                let line = temp_fset.line_for(pos, true);
                 if !cur.is_empty() && (endline < 0 || line > endline + 1) {
                     groups.push(CommentGroup {
                         list: std::mem::take(&mut cur),
@@ -336,14 +340,32 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     for i in 0..n {
         let file = &pass.files()[i];
-        let name = fset.position(file.pos()).filename;
-        if !name.ends_with(".go") {
+        if !fset.with_position(file.pos(), true, |name, _, _, _| name.ends_with(".go")) {
             continue;
         }
 
         let Some(pass_file) = fset.file(file.pos()) else {
             continue;
         };
+
+        // Comments can only *remove* findings: they move `first` earlier and
+        // `last` later (never across a line that would create a gap), and an
+        // opening-line comment keeps `opening` on the `{` line. A block with
+        // no finding when comments are ignored therefore has none with them.
+        // So check the file without comments first and pay for the comment
+        // scan only when that pass found a candidate — most files have none.
+        let mut candidates = Vec::new();
+        run_file_decls(
+            &file.decls,
+            &fset,
+            &[],
+            options.multi_if,
+            options.multi_func,
+            &mut candidates,
+        );
+        if candidates.is_empty() {
+            continue;
+        }
 
         // Prefer a comment scan when the on-disk path is known. Fall back to
         // whatever comments the loaded AST already has (tests / overlays).
@@ -364,6 +386,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             file.comments.clone()
         };
 
+        if comments.is_empty() {
+            pending.append(&mut candidates);
+            continue;
+        }
         run_file_decls(
             &file.decls,
             &fset,
