@@ -72,11 +72,12 @@ impl<'a> Builder<'a> {
         // A generic callee, explicitly instantiated or inferred: go/types
         // records the *instantiated* signature for `g` in `g(i)`, and
         // go/ssa converts each actual against that (`func(int)`), which for an
-        // `int` actual is no conversion at all. guff's `Types` entry for the
-        // identifier holds the generic `func[T any](T)`, so every argument got
-        // a `ChangeType`/`MakeInterface` to the type parameter `T` that
-        // upstream never builds — one register too many per argument. The
-        // instance recorded for the identifier has the instantiated type.
+        // `int` actual is no conversion at all. guff-types used to leave the
+        // generic `func[T any](T)` in `Types` for the identifier, so every
+        // argument got a `ChangeType`/`MakeInterface` to the type parameter
+        // `T` that upstream never builds; it now records the instantiated
+        // signature for `call.Fun` like go/types, and the instance recorded
+        // for the identifier (looked up first) has the same type.
         // (Go: `fn.typeOf(e.Fun)` in `setCall`.)
         let ident_id = match unparen(&e.fun) {
             Expr::IndexExpr(ie) => instance_ident_id(&ie.x),

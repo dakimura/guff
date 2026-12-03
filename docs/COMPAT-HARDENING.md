@@ -39453,3 +39453,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **self-review で発見（Go 1.27 の generic method）**: method expression `T.M(t, 3, i)` の instance は、receiver を params から外した署名で記録されている。一方、呼び出しでは receiver が実引数の先頭に来る。そのため instance を引くと 1 つずれ、可変長の `T.V(t, i, 2)` では struct の `t` を `int` へ「変換」していた。method expression のときだけ receiver を飛ばして変換するようにした（`method_expr_recv_skip`。receiver の変換は上流でも恒等）。method value は receiver が recv の位置にあるので、ずれない。
 - **golden**: `govet-unusedwrite` に mrv.go（23 行）と generic.go（16 行）を足した（+39 キー、既存行は varargs.go の行ずれだけ）。go 1.27 の新 case `govet-unusedwrite-go127`（9 行）を追加した。中身は method expression と method value の後ろの register で、修正前は 5 行ずれていた。fix は、上流が何も直さないので変化なし。
 - **残り（DEFERRED）**: generic method の呼び出しを印字すると型引数が落ちる（上流 `(T).M[int](…)`／`(T).M[int]$thunk`、guff `(T).M(…)`／`(T).M$thunk`）。これは以前からの差。go1.27 の case では呼び出し自体を印字させていない。
+
+### 2026-12-03 — 呼び出しの `Info.Types[call.Fun]` を上流どおりに記録する（推論 generic は実体化後の署名、添字付き callee は評価直後に）
+
+- **症状**: go/types の `callExpr` は、callee が generic で呼び出し後の署名に型パラメータが残らなければ（`wasGeneric && sig.TypeParams().Len() == 0`）、`call.Fun` の型を実体化後の署名で記録し直す。guff にはこの更新が無く、推論呼び出し `F(1)`・`t.M(2)`・`T.M(t, 3)` の Fun は generic な `func[X any](x X) X` のままだった。さらに、添字付きの callee（`IndexExpr`／`IndexListExpr`）は `index_expr` で評価されて `expr` を通らないので、記録そのものが無かった。対象は `F[int](1)`・`F2[int](1, "x")` と、正しい型のコードの `fs[0](1)`・`m["f"](1)`・generic 型への変換 `Box[int](f)`／`Pair[int, string](p)`。上流は `indexExpr` の直後に `x.expr = call.Fun; check.record(x)` を置く。PR #133 は SSA 側で `Info.Instances` を先に引いて回避していたが、他の読み手（satisfy・errcheck・unused・SSA の `is_type_expr` など、`Types[call.Fun]` の mode／型を見るもの）は未対処だった。
+- **修正**: `call_expr` で `was_generic` を取り、`arguments` の後に Fun を記録し直す。`arguments` が引数の数や `...` の誤りで失敗した場合も、明示的に instantiate した callee の記録は残す。これは上流の `arguments` が `rsig = sig` を返すのに合わせたもの。添字付きの callee は、評価した直後（generic 関数なら `func_inst` の前の generic な署名）に記録する。
+- **測定**: go1.27.1 の go/types を呼ぶ小さな main で、全呼び出しの `Types[call.Fun]`（と括弧／添字の中身）を出して比べた。
+  - 正しい型のコード 28 行（推論／部分指定／全指定・generic method の値／式・generic 型の method・可変長・戻り値だけ generic・逆推論で渡した generic・括弧・関数値の添字・map の値・generic 型への変換 1／2 型引数・非 generic・型変換）は、修正前に 17 行が食い違っていた。
+  - 型エラーのあるコード 11 行（引数の数・`...`・未定義の型引数・型引数過多・部分指定の推論失敗・引数側の推論失敗・可変長の引数エラー・不正な引数での推論）は、修正前に 9 行が食い違っていた。
+  - 修正後は両方とも完全一致した（`crates/guff-types/tests/types_call_fun.rs`）。golden と fix は不変。
+- **残り**: builtin の呼び出しで `recordBuiltinType` が no-op になっている（`builtins.rs` 冒頭）。上流は `len(xs)` に `func([]int) int` を、`append(s, x)` に `func(S, ...X) S` を記録する（定数になる呼び出しは記録しない）。guff の `Types[len]` は 24 形すべてで `invalid type` になる（上流の builtins.go の 24 箇所）。次のタスク候補。
