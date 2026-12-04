@@ -19,7 +19,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use dashu::base::BitTest;
+use dashu::base::{BitTest, UnsignedAbs};
 use dashu::float::round::mode::HalfEven;
 use dashu::float::FBig;
 use dashu::integer::IBig;
@@ -567,10 +567,29 @@ impl Value {
             Value::String(s) => quote(s),
             Value::Int64(_) | Value::Int(_) => self.to_string(),
             Value::Rat(v) => v.to_string(),
-            Value::Float(v) => v.to_string(),
+            Value::Float(v) => float_text_p(v),
             Value::Complex { re, im } => format!("({} + {}i)", re.exact_string(), im.exact_string()),
         }
     }
+}
+
+/// `big.Float.Text('p', 0)`, Go's `floatVal.ExactString`: `0`, or
+/// `[-]0x.<hex mantissa>p±<exp>` with the mantissa in `[0.5, 1)`, its hex
+/// digits msb-first and trailing zeros dropped.
+fn float_text_p(v: &BinFloat) -> String {
+    let repr = v.repr();
+    let sig = repr.significand();
+    if sig.is_zero() {
+        return "0".to_string();
+    }
+    let neg = sig.sign() == dashu::base::Sign::Negative;
+    let mag = sig.clone().unsigned_abs();
+    let bits = mag.bit_len();
+    let exp = repr.exponent() as i64 + bits as i64;
+    let mag = mag << ((4 - bits % 4) % 4);
+    let hex = format!("{:x}", mag);
+    let hex = hex.trim_end_matches('0');
+    format!("{}0x.{}p{}{}", if neg { "-" } else { "" }, hex, if exp >= 0 { "+" } else { "" }, exp)
 }
 
 fn fbig_is_zero_rat(r: &RBig) -> bool {

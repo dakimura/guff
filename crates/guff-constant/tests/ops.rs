@@ -266,3 +266,43 @@ fn bit_len_basics() {
     assert_eq!(bit_len(&make_int64(-1)), 1);
     assert_eq!(bit_len(&make_unknown()), 0);
 }
+
+/// big.Float keeps its exponent in an int32 (`MinExp`/`MaxExp`): a float
+/// product past it underflows to zero or overflows to an unknown value
+/// (`makeFloat` of ±Inf). go/types' complex-division check (issue 20227)
+/// depends on the underflow.
+#[test]
+fn float_product_past_big_float_exponent_range() {
+    use guff_constant::make_from_literal;
+    let tiny = || make_from_literal("1e-600000000", Token::FLOAT, 0);
+    let huge = || make_from_literal("1e600000000", Token::FLOAT, 0);
+
+    let z = binary_op(tiny(), Token::MUL, tiny());
+    assert_eq!(z.kind(), Kind::Float);
+    assert_eq!(sign(&z), 0);
+    let neg = unary_op(Token::SUB, tiny(), 0);
+    assert_eq!(sign(&binary_op(neg, Token::MUL, tiny())), 0);
+    assert_eq!(binary_op(huge(), Token::MUL, huge()).kind(), Kind::Unknown);
+    assert_eq!(binary_op(huge(), Token::QUO, tiny()).kind(), Kind::Unknown);
+
+    // Still inside the range: 1e-300000000 squared is about 2^-1993156856.
+    let t = make_from_literal("1e-300000000", Token::FLOAT, 0);
+    assert_eq!(sign(&binary_op(t.clone(), Token::MUL, t)), 1);
+}
+
+/// Float sums are rounded once from the exact result; a far smaller operand
+/// is dropped only when it lies below the rounding bit, not merely below the
+/// other operand's last bit.
+#[test]
+fn float_sum_keeps_a_small_operand_within_precision() {
+    use guff_constant::make_from_literal;
+    let big = make_from_literal("1e-1300", Token::FLOAT, 0); // a 512-bit float
+    let one = binary_op(big.clone(), Token::QUO, big.clone()); // exactly 1
+    let tiny = make_from_literal("0x1p-100", Token::FLOAT, 0);
+    let tiny = binary_op(tiny, Token::MUL, binary_op(big.clone(), Token::QUO, big));
+    let sum = binary_op(one.clone(), Token::ADD, tiny);
+    assert_eq!(sum.exact_string(), "0x.80000000000000000000000008p+1");
+    let far = make_from_literal("1e-600000000", Token::FLOAT, 0);
+    assert_eq!(binary_op(one.clone(), Token::ADD, far.clone()).exact_string(), "0x.8p+1");
+    assert_eq!(binary_op(one, Token::SUB, far).exact_string(), "0x.8p+1");
+}

@@ -248,14 +248,21 @@ fn binary_op_rbig(a: RBig, op: Token, b: RBig) -> Value {
 }
 
 fn binary_op_fbig(a: BinFloat, op: Token, b: BinFloat) -> Value {
+    // Go computes into a fresh 512-bit Float: one rounding of the exact
+    // result, within big.Float's exponent range (a product or quotient past
+    // it is 0 or ±Inf, and makeFloat turns ±Inf into Unknown; go/types relies
+    // on the underflow to reject `1 / 1e-600000000i`). dashu's operators and
+    // its `Context` can return a 513-bit result that a second rounding then
+    // gets wrong (`1.5 / 1e-600000000` ended in `…642c` where Go has
+    // `…642d`), so every result is built exactly and rounded once.
     let z = match op {
-        Token::ADD => a + b,
-        Token::SUB => a - b,
-        Token::MUL => a * b,
-        Token::QUO => a / b,
+        Token::ADD => crate::helpers::fbig_add(&a, &b, false),
+        Token::SUB => crate::helpers::fbig_add(&a, &b, true),
+        Token::MUL => crate::helpers::fbig_mul(&a, &b),
+        Token::QUO => crate::helpers::fbig_quo(&a, &b),
         _ => panic!("invalid Float binary operation {}", op.as_str()),
     };
-    make_float(z.with_precision(crate::value::PREC).value())
+    make_float(z)
 }
 
 fn binary_op_complex(ax: Value, ay: Value, op: Token, bx: Value, by: Value) -> Value {

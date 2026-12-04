@@ -1,0 +1,14 @@
+4:11 untyped float = unknown
+5:11 untyped float = unknown
+5:11 untyped float = unknown
+6:11 <none>
+6:16 untyped float = 0
+7:11 untyped float = 0
+8:11 untyped bool = true
+8:12 untyped float = 0
+9:11 untyped float = 0
+10:11 untyped float = unknown
+11:9 float64 = unknown
+12:11 untyped float = 0
+13:11 untyped float = unknown
+14:11 untyped float = 0x.8623872e7c492b0ee37eef2a079a7d6a6a42f99056d0e022dacb4d8b7d4fa38e6baa72381e248c6c902b81da9b9f41cce6ea346a49cc3a9e51dfac7a755a5faap-1993156856

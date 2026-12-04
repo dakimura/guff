@@ -1,0 +1,6 @@
+a.go:4:15: constant result is not representable
+a.go:5:15: constant result is not representable
+a.go:6:15: invalid operation: division by zero
+a.go:10:15: constant result is not representable
+a.go:11:13: constant result is not representable
+a.go:13:23: constant result is not representable

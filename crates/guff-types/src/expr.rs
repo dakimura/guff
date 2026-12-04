@@ -46,7 +46,7 @@ use crate::exprstring::expr_string;
 use crate::pointer::{new_pointer, pointer_elem};
 use crate::predicates::{
     all_boolean, all_integer, all_numeric, all_unsigned, all_numeric_or_string, all_ordered, all_string,
-    default_type, has_nil, identical, is_integer, is_interface,
+    default_type, has_nil, identical, is_complex, is_integer, is_interface,
     is_non_type_param_interface, is_type_param, is_typed, is_unsigned, is_untyped, is_valid,
 };
 
@@ -790,6 +790,28 @@ impl Checker {
                 if let Some(yv) = &y.val {
                     if sign(yv) == 0 {
                         // Go reports at the divisor.
+                        self.error(
+                            y.pos() as u32,
+                            Code::DivByZero,
+                            "invalid operation: division by zero",
+                        );
+                        x.mode = OperandMode::Invalid;
+                        return;
+                    }
+                }
+            }
+
+            // Divisor underflow in complex division (go.dev/issue/20227):
+            // both squared parts of the divisor round to zero.
+            if x.mode == OperandMode::Constant
+                && y.mode == OperandMode::Constant
+                && is_complex(&self.types, xt)
+            {
+                if let Some(yv) = &y.val {
+                    let (re, im) = (guff_constant::real(yv.clone()), guff_constant::imag(yv.clone()));
+                    let re2 = guff_constant::binary_op(re.clone(), Token::MUL, re);
+                    let im2 = guff_constant::binary_op(im.clone(), Token::MUL, im);
+                    if sign(&re2) == 0 && sign(&im2) == 0 {
                         self.error(
                             y.pos() as u32,
                             Code::DivByZero,
