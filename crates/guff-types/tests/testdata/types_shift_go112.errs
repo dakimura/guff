@@ -1,0 +1,3 @@
+a.go:9:11: invalid operation: signed shift count i (variable of type int) requires go1.13 or later
+a.go:10:11: invalid operation: signed shift count i8 (variable of type int8) requires go1.13 or later
+a.go:13:8: invalid operation: signed shift count i (variable of type int) requires go1.13 or later

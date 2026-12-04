@@ -280,7 +280,9 @@ impl Checker {
         if is_typed(&self.types, xt) {
             let under = xt.underlying(&self.types);
             if matches!(self.types.get(under), TypeData::Basic(_)) {
-                self.representable(x, xt);
+                // Go checks against `under(x.typ)`: `I8(1) << 7` for a
+                // named int8 reads `… overflows int8`.
+                self.representable(x, under);
             }
             return;
         }
