@@ -24,7 +24,7 @@
 
 use crate::hash::HashMap;
 
-use guff::ast::{BasicLit, BinaryExpr, BlockStmt, CallExpr, Expr, Stmt};
+use guff::ast::{BasicLit, BlockStmt, CallExpr, Expr, Stmt};
 use guff::token::Token;
 use guff_constant::{make_bool, Kind as ConstKind, Value};
 use guff_types_errors::Code;
@@ -796,7 +796,7 @@ impl Checker {
             // Compare v against x (error positions land at the case value).
             let mut res = v.clone();
             let mut xx = x.clone();
-            self.comparison(&mut res, &mut xx, Token::EQL, e.pos().0 as u32);
+            self.comparison(&mut res, &mut xx, Token::EQL, true);
             if res.mode == OperandMode::Invalid {
                 continue;
             }
@@ -1025,17 +1025,12 @@ impl Checker {
                             ),
                         );
                     } else if let Some(op) = assign_op(tok) {
-                        // Synthesize `lhs <op> rhs` and evaluate it; the result
-                        // operand is then assigned back to the lhs.
-                        let synth = Expr::BinaryExpr(BinaryExpr {
-                            x: Box::new(a.lhs[0].clone()),
-                            op_pos: a.tok_pos,
-                            op,
-                            y: Box::new(a.rhs[0].clone()),
-                            id: 0, // synthetic node — not recorded
-                        });
+                        // Go: `check.binary(&x, nil, lhs[0], rhs[0], op, s.TokPos)`
+                        // — there is no whole expression, which changes how a
+                        // type mismatch is reported (`x += y (mismatched …)`).
                         let mut x = Operand::invalid();
-                        self.expr(&mut x, &synth);
+                        self.expr(&mut x, &a.lhs[0]);
+                        self.binary_rhs(&mut x, None, &a.lhs[0], &a.rhs[0], op, a.tok_pos.0 as u32);
                         if x.mode != OperandMode::Invalid {
                             self.assign_var(&a.lhs[0], None, Some(x), "assignment");
                         }
@@ -1097,15 +1092,10 @@ impl Checker {
                             value: "1".to_string(),
                             id: 0, // synthetic node — not recorded
                         });
-                        let synth = Expr::BinaryExpr(BinaryExpr {
-                            x: Box::new(s.x.clone()),
-                            op_pos: s.tok_pos,
-                            op,
-                            y: Box::new(one),
-                            id: 0, // synthetic node — not recorded
-                        });
+                        // Go: `check.binary(&x, nil, s.X, Y, op, s.TokPos)`.
                         let mut r = Operand::invalid();
-                        self.expr(&mut r, &synth);
+                        self.expr(&mut r, &s.x);
+                        self.binary_rhs(&mut r, None, &s.x, &one, op, s.tok_pos.0 as u32);
                         if r.mode != OperandMode::Invalid {
                             self.assign_var(&s.x, None, Some(r), "assignment");
                         }

@@ -957,7 +957,9 @@ pub fn comparable_type(
     t: TypeId,
     dynamic: bool,
     seen: &mut HashSet<TypeId>,
-) -> Result<(), String> {
+) -> Result<(), crate::under::TypeError> {
+    use crate::typestring::type_string;
+    use crate::under::TypeError;
     if seen.contains(&t) {
         return Ok(());
     }
@@ -976,7 +978,7 @@ pub fn comparable_type(
     match arena.get(u) {
         TypeData::Basic(b) => {
             if b.kind() == BasicKind::UntypedNil {
-                return Err(String::new());
+                return Err(TypeError::default());
             }
             // Assume invalid types are comparable to avoid follow-on errors.
             Ok(())
@@ -991,11 +993,12 @@ pub fn comparable_type(
             for f in fields {
                 let ftyp = f.typ(oarena).expect("Var must have typ");
                 if comparable_type(arena, oarena, parena, ftyp, dynamic, seen).is_err() {
-                    let name = match oarena.get(f) {
-                        ObjectData::Var(v) => v.name().to_string(),
-                        _ => String::new(),
-                    };
-                    return Err(format!("struct containing {} cannot be compared", name));
+                    let s = type_string(arena, oarena, parena, ftyp, None);
+                    return Err(TypeError::with_types(
+                        "struct containing %s cannot be compared",
+                        vec![s],
+                        vec![ftyp],
+                    ));
                 }
             }
             Ok(())
@@ -1005,8 +1008,11 @@ pub fn comparable_type(
                 TypeData::Array(a) => a.elem(),
                 _ => unreachable!(),
             };
-            comparable_type(arena, oarena, parena, elem, dynamic, seen)
-                .map_err(|_| format!("array element is not comparable"))
+            if comparable_type(arena, oarena, parena, elem, dynamic, seen).is_err() {
+                let s = type_string(arena, oarena, parena, t, None);
+                return Err(TypeError::with_types("%s cannot be compared", vec![s], vec![t]));
+            }
+            Ok(())
         }
         TypeData::Interface(_) => {
             // dynamic + non-TypeParam interface: always comparable.
@@ -1028,11 +1034,11 @@ pub fn comparable_type(
             if is_comp {
                 Ok(())
             } else if is_empty {
-                Err("empty type set".to_string())
+                Err(TypeError::new("empty type set", Vec::new()))
             } else {
-                Err("incomparable types in type set".to_string())
+                Err(TypeError::new("incomparable types in type set", Vec::new()))
             }
         }
-        _ => Err(String::new()),
+        _ => Err(TypeError::default()),
     }
 }

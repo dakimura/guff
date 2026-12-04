@@ -37,13 +37,14 @@ use crate::arena::{ObjectData, ObjectId, TypeData, TypeId};
 use crate::basic::BasicKind;
 use crate::check::Checker;
 use crate::object::builtin::ExprKind;
-use crate::operand::{Operand, OperandMode};
+use crate::operand::{composite_kind, Operand, OperandMode};
 use crate::conversions::is_pointer;
+use crate::exprstring::expr_string;
 use crate::pointer::{new_pointer, pointer_elem};
 use crate::predicates::{
-    all_boolean, all_integer, all_numeric, all_numeric_or_string, all_ordered, comparable,
-    default_type, has_nil, identical, is_integer, is_interface, is_type_param, is_typed,
-    is_unsigned, is_untyped, is_valid,
+    all_boolean, all_integer, all_numeric, all_numeric_or_string, all_ordered, all_string,
+    default_type, has_nil, identical, is_integer, is_interface,
+    is_non_type_param_interface, is_type_param, is_typed, is_unsigned, is_untyped, is_valid,
 };
 
 /// The signature an expression is being assigned to, when there is one.
@@ -289,7 +290,7 @@ impl Checker {
                     return ExprKind::Statement;
                 }
             }
-            Expr::BinaryExpr(b) => self.binary(x, b),
+            Expr::BinaryExpr(b) => self.binary(x, e, b),
             Expr::SelectorExpr(_) => self.selector(x, e, false),
             Expr::CallExpr(_) => return self.call_expr(x, e),
             Expr::IndexExpr(ie) => {
@@ -616,11 +617,7 @@ impl Checker {
 
         // Validate the operator against the operand's type.
         if !unary_op_ok(&mut self.types, &self.objects, &self.packages, op, typ) {
-            self.error(
-                e.op_pos.0 as u32,
-                Code::UndefinedOp,
-                format!("operator {:?} not defined on operand", op),
-            );
+            self.undefined_op(x, op);
             x.mode = OperandMode::Invalid;
             return;
         }
@@ -674,7 +671,7 @@ impl Checker {
     /// no findings, no message a user could act on. So walk the spine into a
     /// vector first and fold it back up, which keeps the stack flat in the one
     /// operand position that can be arbitrarily deep.
-    fn binary<'a>(&mut self, x: &mut Operand<'a>, e: &'a BinaryExpr) {
+    fn binary<'a>(&mut self, x: &mut Operand<'a>, node: &'a Expr, e: &'a BinaryExpr) {
         // The inner nodes of the left spine, outermost first. `e` itself is
         // handled by the caller's `raw_expr`, so it is not in here.
         let mut spine: Vec<(&'a Expr, &'a BinaryExpr)> = Vec::new();
@@ -685,7 +682,7 @@ impl Checker {
         }
         self.expr(x, &deepest.x);
         for (node, bin) in spine.iter().rev() {
-            self.binary_rhs(x, bin);
+            self.binary_rhs(x, Some(node), &bin.x, &bin.y, bin.op, bin.op_pos.0 as u32);
             // What `raw_expr` and `expr` would have done on the way out of
             // this node: stamp the operand with the full source expression,
             // record it, and reject a tuple in a single-value context.
@@ -693,15 +690,28 @@ impl Checker {
             self.record(x, node);
             self.single_value(x);
         }
-        self.binary_rhs(x, e);
+        self.binary_rhs(x, Some(node), &e.x, &e.y, e.op, e.op_pos.0 as u32);
     }
 
-    /// The rest of [`Checker::binary`] once the left operand is in `x`:
-    /// check `e.y`, then combine. Split out so the left spine can be folded
+    /// The rest of [`Checker::binary`] once the left operand `lhs` is in `x`:
+    /// check `rhs`, then combine. Split out so the left spine can be folded
     /// iteratively — see the note on `binary`.
-    fn binary_rhs<'a>(&mut self, x: &mut Operand<'a>, e: &'a BinaryExpr) {
+    ///
+    /// `e` is the whole expression; it is `None` for an assignment operation
+    /// (`x op= y`) and an inc/dec statement, as Go's `binary(x, nil, lhs, rhs,
+    /// …)` is called from `assignment`/`stmt`. It only changes how a type
+    /// mismatch is reported (Go's `e == nil` branch).
+    pub(crate) fn binary_rhs<'a>(
+        &mut self,
+        x: &mut Operand<'a>,
+        e: Option<&'a Expr>,
+        lhs: &'a Expr,
+        rhs: &'a Expr,
+        op: Token,
+        op_pos: u32,
+    ) {
         let mut y = Operand::invalid();
-        self.expr(&mut y, &e.y);
+        self.expr(&mut y, rhs);
 
         if x.mode == OperandMode::Invalid {
             return;
@@ -712,9 +722,8 @@ impl Checker {
             return;
         }
 
-        let op = e.op;
         if is_shift_op(op) {
-            self.shift(x, &mut y, e, op);
+            self.shift(x, &mut y, op_pos, op);
             return;
         }
 
@@ -724,31 +733,48 @@ impl Checker {
         }
 
         if is_comparison_op(op) {
-            self.comparison(x, &mut y, op, e.op_pos.0 as u32);
+            self.comparison(x, &mut y, op, false);
             return;
         }
 
         let xt = x.typ.unwrap_or_else(|| self.invalid_type());
         let yt = y.typ.unwrap_or_else(|| self.invalid_type());
         if !identical(&mut self.types, &self.objects, &self.packages, xt, yt) {
+            // Only report an error if we have valid types (otherwise one was
+            // reported elsewhere already). Go reports at `e`, or at the left
+            // operand when there is no `e`.
             if is_valid(&self.types, xt) && is_valid(&self.types, yt) {
                 let (xs, ys) = (self.type_str(xt), self.type_str(yt));
-                self.error(
-                    e.op_pos.0 as u32,
-                    Code::MismatchedTypes,
-                    format!("mismatched types {} and {}", xs, ys),
-                );
+                let (pos, msg) = match e {
+                    Some(e) => (
+                        e.pos().0 as u32,
+                        format!(
+                            "invalid operation: {} (mismatched types {} and {})",
+                            expr_string(e),
+                            xs,
+                            ys
+                        ),
+                    ),
+                    None => (
+                        x.pos() as u32,
+                        format!(
+                            "invalid operation: {} {}= {} (mismatched types {} and {})",
+                            expr_string(lhs),
+                            op.as_str(),
+                            expr_string(rhs),
+                            xs,
+                            ys
+                        ),
+                    ),
+                };
+                self.error(pos, Code::MismatchedTypes, msg);
             }
             x.mode = OperandMode::Invalid;
             return;
         }
 
         if !binary_op_ok(&mut self.types, &self.objects, &self.packages, op, xt) {
-            self.error(
-                e.op_pos.0 as u32,
-                Code::UndefinedOp,
-                format!("operator {:?} not defined on operand", op),
-            );
+            self.undefined_op(x, op);
             x.mode = OperandMode::Invalid;
             return;
         }
@@ -760,7 +786,12 @@ impl Checker {
             if x_intish && y.mode == OperandMode::Constant {
                 if let Some(yv) = &y.val {
                     if sign(yv) == 0 {
-                        self.error(e.op_pos.0 as u32, Code::DivByZero, "division by zero");
+                        // Go reports at the divisor.
+                        self.error(
+                            y.pos() as u32,
+                            Code::DivByZero,
+                            "invalid operation: division by zero",
+                        );
                         x.mode = OperandMode::Invalid;
                         return;
                     }
@@ -798,13 +829,13 @@ impl Checker {
                 && !is_typed(&self.types, xt)
             {
                 let len = guff_constant::string_len(&xv) + guff_constant::string_len(&yv);
-                if self.string_too_long(x, e.op_pos.0 as u32, len) {
+                if self.string_too_long(x, op_pos, len) {
                     return;
                 }
             }
             x.val = Some(binary_op(xv, fold_op, yv));
             // expr set by raw_expr
-            self.overflow(x, e.op_pos.0 as u32, op_name_binary(op));
+            self.overflow(x, op_pos, op_name_binary(op));
             return;
         }
 
@@ -813,20 +844,15 @@ impl Checker {
     }
 
     /// If one operand is untyped, convert it toward the other's type (and vice
-    /// versa). Simplified `Checker.matchTypes` — the `mayConvert` guard is
-    /// reduced to "attempt only when at least one operand is untyped"; a true
-    /// type mismatch surfaces as a conversion error from `convert_untyped`.
+    /// versa). Equivalent to `Checker.matchTypes`: the conversion is only
+    /// attempted when [`Checker::may_convert`] says the types could match
+    /// afterwards; otherwise the operands are left alone and the caller
+    /// reports the mismatch (`invalid operation: … (mismatched types …)`).
     pub(crate) fn match_types<'a>(&mut self, x: &mut Operand<'a>, y: &mut Operand<'a>) {
-        let xt = x.typ.unwrap_or_else(|| self.invalid_type());
+        if !self.may_convert(x, y) {
+            return;
+        }
         let yt = y.typ.unwrap_or_else(|| self.invalid_type());
-        if (x.is_nil() && has_nil(&mut self.types, &self.objects, &self.packages, yt))
-            || (y.is_nil() && has_nil(&mut self.types, &self.objects, &self.packages, xt))
-        {
-            return;
-        }
-        if is_typed(&self.types, xt) && is_typed(&self.types, yt) {
-            return;
-        }
         self.convert_untyped(x, yt);
         if x.mode == OperandMode::Invalid {
             return;
@@ -838,57 +864,198 @@ impl Checker {
         }
     }
 
+    /// Go's `incomparableCause`, folded with the `!Comparable(t)` test that
+    /// guards it: `None` when `t` is comparable, else the cause text.
+    fn incomparable_cause(&mut self, t: TypeId) -> Option<String> {
+        let mut seen = crate::hash::HashSet::default();
+        let err = crate::predicates::comparable_type(
+            &mut self.types,
+            &self.objects,
+            &self.packages,
+            t,
+            true,
+            &mut seen,
+        )
+        .err()?;
+        let u = t.underlying(&self.types);
+        if matches!(
+            self.types.get(u),
+            TypeData::Slice(_) | TypeData::Signature(_) | TypeData::Map(_)
+        ) {
+            return Some(format!(
+                "{} can only be compared to nil",
+                composite_kind(&self.types, t)
+            ));
+        }
+        // See if we can extract a more specific error.
+        Some(err.format_with(|t| self.type_str(t)))
+    }
+
+    /// `mayConvert` in Go's `matchTypes`: whether `x` and `y` may possibly
+    /// have matching types after converting one untyped operand to the type
+    /// of the other. The order of the tests matters (an interface accepts
+    /// any untyped operand of matching numeric-ness, before the boolean and
+    /// string tests run).
+    fn may_convert(&mut self, x: &Operand<'_>, y: &Operand<'_>) -> bool {
+        let xt = x.typ.unwrap_or_else(|| self.invalid_type());
+        let yt = y.typ.unwrap_or_else(|| self.invalid_type());
+        let (t, o, p) = (&mut self.types, &self.objects, &self.packages);
+        // If both operands are typed, there's no need for an implicit conversion.
+        if is_typed(t, xt) && is_typed(t, yt) {
+            return false;
+        }
+        // A numeric type can only convert to another numeric type.
+        if all_numeric(t, o, p, xt) != all_numeric(t, o, p, yt) {
+            return false;
+        }
+        // An untyped operand may convert to its default type when paired
+        // with an empty interface.
+        if is_non_type_param_interface(t, xt) || is_non_type_param_interface(t, yt) {
+            return true;
+        }
+        // A boolean type can only convert to another boolean type.
+        if all_boolean(t, o, p, xt) != all_boolean(t, o, p, yt) {
+            return false;
+        }
+        // A string type can only convert to another string type.
+        if all_string(t, o, p, xt) != all_string(t, o, p, yt) {
+            return false;
+        }
+        // Untyped nil can only convert to a type that has a nil.
+        if x.is_nil() {
+            return has_nil(t, o, p, yt);
+        }
+        if y.is_nil() {
+            return has_nil(t, o, p, xt);
+        }
+        // An untyped operand cannot convert to a pointer.
+        if is_pointer(t, xt) || is_pointer(t, yt) {
+            return false;
+        }
+        true
+    }
+
+    /// The failure branch of Go's `check.op`: `operator OP not defined on X`,
+    /// reported at the operand.
+    fn undefined_op(&mut self, x: &Operand<'_>, op: Token) {
+        let xs = self.operand_string_of(x);
+        self.error(
+            x.pos() as u32,
+            Code::UndefinedOp,
+            format!("invalid operation: operator {} not defined on {}", op.as_str(), xs),
+        );
+    }
+
     /// Type-check a comparison (`x op y`). The result is an untyped boolean.
     ///
     /// Spec: "In any comparison, the first operand must be assignable to the
     /// type of the second operand, or vice versa." Channel direction narrowing
     /// (`chan T` vs `<-chan T`) relies on that assignability check — identity
     /// alone rejects valid comparisons (vault `helper/fairshare`).
-    pub(crate) fn comparison<'a>(&mut self, x: &mut Operand<'a>, y: &mut Operand<'a>, op: Token, pos: u32) {
+    ///
+    /// With `switch_case`, `x` is a case value and `y` the switch tag, and a
+    /// failure reads `invalid case X in switch on Y (cause)` at the case.
+    pub(crate) fn comparison<'a>(
+        &mut self,
+        x: &mut Operand<'a>,
+        y: &mut Operand<'a>,
+        op: Token,
+        switch_case: bool,
+    ) {
         let xt = x.typ.unwrap_or_else(|| self.invalid_type());
         let yt = y.typ.unwrap_or_else(|| self.invalid_type());
+        // Avoid spurious errors if any of the operands has an invalid type
+        // (go.dev/issue/54405).
         if !is_valid(&self.types, xt) || !is_valid(&self.types, yt) {
             x.mode = OperandMode::Invalid;
             return;
         }
+        let op = if switch_case { Token::EQL } else { op };
 
-        // Nil vs typed: covered by assignable_to, but keep the explicit path
-        // for the defined-on-operands check below.
-        let nil_ok =
-            (x.is_nil() && has_nil(&mut self.types, &self.objects, &self.packages, yt))
-                || (y.is_nil() && has_nil(&mut self.types, &self.objects, &self.packages, xt));
-        if !nil_ok {
+        // Go's `errOp` (true: the error is reported at `y`) and `cause`, filled
+        // in by the first failing test below.
+        let failure: Option<(Code, bool, String)> = 'check: {
+            // spec: "In any comparison, the first operand must be assignable
+            // to the type of the second operand, or vice versa."
             let ok = self.assignable_to(x, yt).ok || self.assignable_to(y, xt).ok;
             if !ok {
+                // Reported on the 2nd operand: only after seeing it do we know
+                // there is a mismatch.
                 let (xs, ys) = (self.type_str(xt), self.type_str(yt));
-                self.error(
-                    pos,
+                break 'check Some((
                     Code::MismatchedTypes,
+                    true,
                     format!("mismatched types {} and {}", xs, ys),
-                );
-                x.mode = OperandMode::Invalid;
-                return;
+                ));
             }
-        }
-
-        let defined = match op {
-            Token::EQL | Token::NEQ => {
-                nil_ok
-                    || (comparable(&mut self.types, &self.objects, &self.packages, xt)
-                        && comparable(&mut self.types, &self.objects, &self.packages, yt))
+            match op {
+                Token::EQL | Token::NEQ => {
+                    if x.is_nil() || y.is_nil() {
+                        // Comparison against nil requires that the other
+                        // operand's type has nil ("nil == nil" fails here).
+                        let typ = if x.is_nil() { yt } else { xt };
+                        if !has_nil(&mut self.types, &self.objects, &self.packages, typ) {
+                            break 'check Some((Code::UndefinedOp, true, String::new()));
+                        }
+                    } else if let Some(cause) = self.incomparable_cause(xt) {
+                        break 'check Some((Code::UndefinedOp, false, cause));
+                    } else if let Some(cause) = self.incomparable_cause(yt) {
+                        break 'check Some((Code::UndefinedOp, true, cause));
+                    }
+                }
+                Token::LSS | Token::LEQ | Token::GTR | Token::GEQ => {
+                    if !all_ordered(&mut self.types, &self.objects, &self.packages, xt) {
+                        break 'check Some((Code::UndefinedOp, false, String::new()));
+                    }
+                    if !all_ordered(&mut self.types, &self.objects, &self.packages, yt) {
+                        break 'check Some((Code::UndefinedOp, true, String::new()));
+                    }
+                }
+                _ => unreachable!("comparison with non-comparison operator {op:?}"),
             }
-            Token::LSS | Token::LEQ | Token::GTR | Token::GEQ => {
-                all_ordered(&mut self.types, &self.objects, &self.packages, xt)
-                    && all_ordered(&mut self.types, &self.objects, &self.packages, yt)
-            }
-            _ => false,
+            None
         };
-        if !defined {
-            self.error(
-                pos,
-                Code::UndefinedOp,
-                format!("operator {:?} not defined on operands", op),
-            );
+
+        if let Some((code, mut at_y, mut cause)) = failure {
+            if cause.is_empty() {
+                if is_type_param(&self.types, xt) || is_type_param(&self.types, yt) {
+                    if !is_type_param(&self.types, xt) {
+                        at_y = true;
+                    }
+                    let et = if at_y { yt } else { xt };
+                    cause = format!(
+                        "type parameter {} cannot use operator {}",
+                        self.type_str(et),
+                        op.as_str()
+                    );
+                } else {
+                    // Catch-all: neither x nor y is a type parameter.
+                    let et = if at_y { yt } else { xt };
+                    let what = match composite_kind(&self.types, et) {
+                        "" => self.type_str(et),
+                        k => k.to_string(),
+                    };
+                    cause = format!("operator {} not defined on {}", op.as_str(), what);
+                }
+            }
+            // A tag-less switch compares against Go's synthesized `true` ident.
+            let text = |o: &Operand<'_>| o.expr.map(expr_string).unwrap_or_else(|| "true".into());
+            let (xs, ys) = (text(x), text(y));
+            if switch_case {
+                // The error position is always at the case value.
+                self.error(
+                    x.pos() as u32,
+                    code,
+                    format!("invalid case {xs} in switch on {ys} ({cause})"),
+                );
+            } else {
+                let pos = if at_y { y.pos() } else { x.pos() };
+                self.error(
+                    pos as u32,
+                    code,
+                    format!("invalid operation: {xs} {} {ys} ({cause})", op.as_str()),
+                );
+            }
             x.mode = OperandMode::Invalid;
             return;
         }
@@ -926,14 +1093,14 @@ impl Checker {
     /// Simplified `Checker.shift`: handles the common constant case and the
     /// non-constant value case. The full untyped-lhs / delayed-type machinery
     /// (Go's `updateExprType` interplay) is DEFERRED.
-    fn shift<'a>(&mut self, x: &mut Operand<'a>, y: &mut Operand<'a>, e: &BinaryExpr, op: Token) {
+    fn shift<'a>(&mut self, x: &mut Operand<'a>, y: &mut Operand<'a>, op_pos: u32, op: Token) {
         let xt = x.typ.unwrap_or_else(|| self.invalid_type());
 
         // The shift count must be an integer.
         let yt = y.typ.unwrap_or_else(|| self.invalid_type());
         if !all_integer(&mut self.types, &self.objects, &self.packages, yt) {
             self.error(
-                e.op_pos.0 as u32,
+                op_pos,
                 Code::InvalidShiftCount,
                 "shift count must be integer",
             );
@@ -947,7 +1114,7 @@ impl Checker {
             || (x.mode == OperandMode::Constant && is_untyped_int_const(&self.types, xt));
         if !x_int_ok {
             self.error(
-                e.op_pos.0 as u32,
+                op_pos,
                 Code::InvalidShiftOperand,
                 "shifted operand must be integer",
             );
@@ -966,7 +1133,7 @@ impl Checker {
             let (count, _) = uint64_val(&yv);
             x.val = Some(shift(xv, op, count as u32));
             // expr set by raw_expr
-            self.overflow(x, e.op_pos.0 as u32, op_name_binary(Token::SHL));
+            self.overflow(x, op_pos, op_name_binary(Token::SHL));
             // If x was untyped, it stays untyped int here (default applied
             // later). x.typ is unchanged.
             return;

@@ -148,9 +148,18 @@ pub fn write_expr(buf: &mut String, x: &Expr) {
         }
 
         Expr::BinaryExpr(b) => {
-            write_expr(buf, &b.x);
-            let _ = write!(buf, " {} ", b.op);
-            write_expr(buf, &b.y);
+            // Walk the left spine iteratively: generated `"" + "…" + …`
+            // chains run to tens of thousands of terms, and a type error in
+            // one of them prints the whole chain (see `Checker::binary`).
+            let mut spine = vec![b];
+            while let Expr::BinaryExpr(inner) = spine.last().unwrap().x.as_ref() {
+                spine.push(inner);
+            }
+            write_expr(buf, &spine.last().unwrap().x);
+            for b in spine.iter().rev() {
+                let _ = write!(buf, " {} ", b.op);
+                write_expr(buf, &b.y);
+            }
         }
 
         Expr::ArrayType(a) => {

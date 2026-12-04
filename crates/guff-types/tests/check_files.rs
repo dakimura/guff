@@ -2142,25 +2142,22 @@ fn nil_comparison_against_a_type_parameter_matches_the_toolchain() {
         ("func f[T any](p *T) bool { return p == nil }", None),
 
         // --- rejected: some term has no nil ------------------------------
-        // One non-nilable term is enough. Upstream words it "invalid
-        // operation: v == nil (mismatched types T and untyped nil)" — it fails
-        // the assignability step before the comparison one; guff reports the
-        // same verdict from the conversion path, in its own words (the
-        // operand itself renders as upstream's `operandString` does: `nil`).
+        // One non-nilable term is enough. `matchTypes`' mayConvert says no
+        // (T has no nil), so the comparison's assignability step fails.
         (
             "type Mixed interface{ ~[]int | ~int }\n\
              func f[T Mixed](v T) bool { return v == nil }",
-            Some("cannot convert nil to type T"),
+            Some("invalid operation: v == nil (mismatched types T and untyped nil)"),
         ),
         // `any` and `comparable` have no terms at all, which is `underIs`
         // calling its callback once with a nil underlying: not nilable.
         (
             "func f[T any](v T) bool { return v == nil }",
-            Some("cannot convert nil to type T"),
+            Some("invalid operation: v == nil (mismatched types T and untyped nil)"),
         ),
         (
             "func f[T comparable](v T) bool { return v == nil }",
-            Some("cannot convert nil to type T"),
+            Some("invalid operation: v == nil (mismatched types T and untyped nil)"),
         ),
     ];
 

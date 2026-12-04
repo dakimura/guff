@@ -372,9 +372,7 @@ impl Checker {
     /// context expecting `target`. Returns `(new_type, new_val, error_code)`;
     /// `error_code` is `None` on success.
     ///
-    /// Equivalent to `Checker.implicitTypeAndValue`. Untyped nil and untyped
-    /// non-nil → interface (empty / ordinary) are handled; type-param interface
-    /// targets still report `InvalidUntypedConversion`.
+    /// Equivalent to `Checker.implicitTypeAndValue`.
     pub(crate) fn implicit_type_and_value(
         &mut self,
         x: &Operand,
@@ -476,34 +474,36 @@ impl Checker {
                     return (Some(target), None, None);
                 }
                 let _ = other;
-                let _ = default_type(&self.types, &self.typ, xtyp);
-                // Empty interface (no methods) accepts every default type.
-                // Non-empty interfaces: assignability of the default type is
-                // checked by callers via comparison/assignment; for convert
-                // we accept here when the interface has no required methods.
-                match self.types.get(u) {
-                    TypeData::Interface(iface) => {
-                        let empty = iface
-                            .cached_typeset()
-                            .map_or(true, |ts| ts.is_empty());
-                        if empty {
-                            (Some(target), None, None)
-                        } else {
-                            // Conservative: still allow — comparison's
-                            // assignable_to path validates concrete cases.
-                            (Some(target), None, None)
-                        }
-                    }
-                    _ => (Some(target), None, None),
+                // Values must have concrete dynamic types: an untyped operand
+                // takes its default type, not the interface (nil, kept untyped,
+                // was handled above). Untyped values cannot be assigned to a
+                // non-empty interface.
+                let empty = match self.types.get(u) {
+                    TypeData::Interface(_) => crate::interface::interface_empty(
+                        &mut self.types,
+                        &self.objects,
+                        &self.packages,
+                        u,
+                    ),
+                    _ => true,
+                };
+                if !empty {
+                    return (None, None, Some(Code::InvalidUntypedConversion));
                 }
+                (Some(default_type(&self.types, &self.typ, xtyp)), None, None)
             }
-            _ => {
-                if x.is_nil() && has_nil(&mut self.types, &self.objects, &self.packages, target) {
-                    (Some(target), None, None)
-                } else {
-                    (None, None, Some(Code::InvalidUntypedConversion))
+            TypeData::Pointer(_)
+            | TypeData::Signature(_)
+            | TypeData::Slice(_)
+            | TypeData::Map(_)
+            | TypeData::Chan(_) => {
+                if !x.is_nil() {
+                    return (None, None, Some(Code::InvalidUntypedConversion));
                 }
+                // Keep nil untyped (go.dev/issue/13061), as for interfaces.
+                (Some(self.basic(BasicKind::UntypedNil)), None, None)
             }
+            _ => (None, None, Some(Code::InvalidUntypedConversion)),
         }
     }
 
@@ -518,10 +518,15 @@ impl Checker {
     pub fn convert_untyped(&mut self, x: &mut Operand, target: TypeId) {
         let (new_type, val, code) = self.implicit_type_and_value(x, target);
         if let Some(code) = code {
-            // Go reports against safeUnderlying(target) for non-type-params;
-            // we use target itself for the message (rendering is best-effort).
-            let _ = is_type_param(&self.types, target);
-            let msg = self.invalid_conversion_msg(code, x, target);
+            // Go reports against safeUnderlying(target) for non-type-params:
+            // `err == "x"` reads `… to type interface{Error() string}`, and
+            // `v == 1000` for a named int8 `… overflows int8`.
+            let t = if is_type_param(&self.types, target) {
+                target
+            } else {
+                target.underlying(&self.types)
+            };
+            let msg = self.invalid_conversion_msg(code, x, t);
             self.error(x.pos() as u32, code, msg);
             x.mode = OperandMode::Invalid;
             return;
