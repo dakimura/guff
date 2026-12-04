@@ -7,28 +7,28 @@
 class Guff < Formula
   desc "Blazing-fast golangci-lint compatible Go linter"
   homepage "https://github.com/dakimura/guff"
-  version "0.9.0"
+  version "0.10.0"
   license "GPL-3.0-only"
 
   on_macos do
     on_arm do
-      url "https://github.com/dakimura/guff/releases/download/v0.9.0/guff_0.9.0_darwin_arm64.tar.gz"
-      sha256 "7cf7d428e5d6f5ac2bb8cd50ac993be8fc2f39d63bf5d42681f83c43e52bb9e3"
+      url "https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_darwin_arm64.tar.gz"
+      sha256 "d839d770b6714406e3d7048030ee10d4ee8abdd7627f658c765af99eef587258"
     end
     on_intel do
-      url "https://github.com/dakimura/guff/releases/download/v0.9.0/guff_0.9.0_darwin_amd64.tar.gz"
-      sha256 "d143d71bb041918ab9cf1351d9b64bd8168d5ff82b4047e28cef2463b5f623f5"
+      url "https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_darwin_amd64.tar.gz"
+      sha256 "17af5d8dc294295e21e8819a7f5896fdb2368cc0481fe5a2fe223d1d05ef49fc"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/dakimura/guff/releases/download/v0.9.0/guff_0.9.0_linux_arm64.tar.gz"
-      sha256 "fee1dc0fdfdf3ac85b6de8a0d8d9d669072d23abb3acc052b9776a6773dc4f2b"
+      url "https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_linux_arm64.tar.gz"
+      sha256 "c018ac63c1c10157db21906094a9d241509eaa3afffe94cb6e9de7b3f21d10e7"
     end
     on_intel do
-      url "https://github.com/dakimura/guff/releases/download/v0.9.0/guff_0.9.0_linux_amd64.tar.gz"
-      sha256 "0b9af059131ba3a76dd1d446490485ea64afceeed45b89881c1a4ee9e2fe83ff"
+      url "https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_linux_amd64.tar.gz"
+      sha256 "2090f04c26cc523b3fbdcc52a38accff1c9d52aa77d5847572b9ccbaf28d84d9"
     end
   end
 
