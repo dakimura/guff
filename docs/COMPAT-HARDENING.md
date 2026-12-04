@@ -39495,3 +39495,19 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - 型エラーのコード 20 形: `Types[call.Fun]` と、エラー文言の全文。
   - golden は純追加 1 キー（ineffassign `genericappend/`、golangci 2.15.0 で生成）。手元の guff 0.8.0 は、同じ形でこの報告を落としていた。
 - **残り**: `return_error` は have/want の行をまだ出さない（`typesSummary` は移植済み。operand の型が要る）。
+
+### 2026-12-04 — `return` の数の不一致に have/want の行を付ける／`recover()` の型を `interface{}` に
+
+- **症状**:
+  - guff の `return_error` は `too many / not enough return values` の 1 行だけを出していた。上流の `returnError` は `have (…)`／`want (…)` の行（`typesSummary`）を付ける。
+  - 値の無い `return`（無名の結果を持つ関数）は位置 0 で報告していた。上流は `return` の位置。
+  - `recover()` の結果型は `any`（alias）だった。上流は `&emptyInterface` なので、文言には `interface{}` と出る。
+- **修正**:
+  - `init_vars` に `return` の位置を渡す（上流の `returnStmt` 引数）。
+  - 値が複数のときは、上流の `check.exprList(orig_rhs)` どおりに値を `expr` で評価し直してから have を作る。そのため、`return two(), 1` は `multiple-value two() … in single-value context` を出し、have に `(int, string)` の tuple 型が残る。func リテラルの本体の `declared and not used` が 2 回出る点も上流と同じ。評価し直しでは上流の `check.expr` と同じく `exclude` も掛ける（`g() (no value) used as value`／`int (type) is not an expression`／`len (built-in) must be called`）。上流の `invalidate` は型を残すので、have は `(func(), …)` になる。guff の `exclude` は型を消すので、呼ぶ前の型を使う（self-review で見つかった）。
+  - 値が 1 つ（多値呼び出しの展開）のときは `multiExpr` の値をそのまま使う。
+- **測定**: go1.27.1 の go/types を呼ぶ probe（#135 と同じ main）と比べた。fixture は 41 形で、エラー全文と位置が完全一致した（`crates/guff-types/tests/return_count.rs` の `return_count_errors_match_go_types`）。
+- **残り**: 二項演算の型の不一致の文言が上流と違う。
+  - `"a" + 1` は、上流が `invalid operation: "a" + 1 (mismatched types untyped string and untyped int)`、guff が `cannot convert "a" (untyped string constant) to type untyped int`。
+  - `recover() + 1` は、上流が `invalid operation: recover() + 1 (mismatched types interface{} and untyped int)`（col 19）、guff が `operator ADD not defined on operand`（col 29）。
+  - どちらも今回の fixture からは外した。

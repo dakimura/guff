@@ -302,7 +302,7 @@ impl Checker {
                 self.set_var_typ(l, t);
             }
         }
-        self.init_vars(lhs, std::slice::from_ref(init), false);
+        self.init_vars(lhs, std::slice::from_ref(init), None);
     }
 
     /// Type-check a local declaration statement (`const` / `var` / `type`
@@ -470,7 +470,7 @@ impl Checker {
                                 self.set_var_typ(obj, t);
                             }
                         }
-                        self.init_vars(&lhs, &vs.values, false);
+                        self.init_vars(&lhs, &vs.values, None);
                     }
 
                     self.process_delayed(top);

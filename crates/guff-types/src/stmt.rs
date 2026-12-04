@@ -1294,7 +1294,7 @@ impl Checker {
                         }
                     }
                 } else {
-                    self.init_vars(&res, &s.results, true);
+                    self.init_vars(&res, &s.results, Some(s.return_.0 as u32));
                 }
             }
 

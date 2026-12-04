@@ -897,7 +897,12 @@ impl Checker {
     /// assignment of result expressions to result parameters.
     ///
     /// Equivalent to `Checker.initVars`.
-    pub fn init_vars(&mut self, lhs: &[ObjectId], rhs: &[Expr], is_return: bool) {
+    ///
+    /// `return_stmt` is the position of the `return` keyword when this is a
+    /// return statement (Go's `returnStmt` argument): a count mismatch with no
+    /// result expressions is reported there.
+    pub fn init_vars(&mut self, lhs: &[ObjectId], rhs: &[Expr], return_stmt: Option<u32>) {
+        let is_return = return_stmt.is_some();
         let (l, r) = (lhs.len(), rhs.len());
         let context = if is_return {
             "return statement"
@@ -934,8 +939,10 @@ impl Checker {
             let got = values.len();
             // Only report a mismatch if the rhs itself was fine.
             if values[0].mode != OperandMode::Invalid {
-                if is_return {
-                    self.return_error(rhs, l, got);
+                if let Some(at) = return_stmt {
+                    let have: Vec<(u32, Option<TypeId>)> =
+                        values.iter().map(|x| (x.pos() as u32, x.typ)).collect();
+                    self.return_error(at, lhs, &have);
                 } else {
                     self.assign_error(rhs, l, got);
                 }
@@ -960,8 +967,13 @@ impl Checker {
         // l != r and r != 1: a genuine count mismatch. Only report it if the
         // rhs had no error of its own.
         if self.use_n(rhs, false) {
-            if is_return {
-                self.return_error(rhs, l, r);
+            if let Some(at) = return_stmt {
+                // Go's `check.exprList(orig_rhs)`: the values are evaluated
+                // again, as single values, for the have/want lines — so a
+                // multi-valued call among them reports "multiple-value ... in
+                // single-value context" and keeps its tuple type.
+                let have = self.expr_list_types(rhs);
+                self.return_error(at, lhs, &have);
             } else {
                 self.assign_error(rhs, l, r);
             }
@@ -1130,7 +1142,7 @@ impl Checker {
             self.record_def(id, Some(obj));
         }
 
-        self.init_vars(&lhs_vars, rhs, false);
+        self.init_vars(&lhs_vars, rhs, None);
 
         // Process function literals in rhs expressions before scope changes.
         self.process_delayed(top);
@@ -1175,27 +1187,60 @@ impl Checker {
         );
     }
 
-    /// Report a return-value-count mismatch (`l` results expected, `r` given).
+    /// The `(position, type)` of each value of Go's `check.exprList(rhs)`:
+    /// a single expression goes through `multiExpr` (a tuple is spread, one
+    /// entry per result at the call), several through `expr` one by one.
+    fn expr_list_types(&mut self, rhs: &[Expr]) -> Vec<(u32, Option<TypeId>)> {
+        if rhs.len() == 1 {
+            let (values, _) = self.eval_multi(&rhs[0], false);
+            return values.iter().map(|x| (x.pos() as u32, x.typ)).collect();
+        }
+        rhs.iter()
+            .map(|e| {
+                let mut x = Operand::invalid();
+                self.expr(&mut x, e);
+                // Go's `check.expr` also runs `exclude(novalue|builtin|
+                // typexpr)` — `g() (no value) used as value`, `int (type) is
+                // not an expression` — and its `invalidate` keeps the type
+                // (have reads `(func(), …)`), while guff's `exclude` resets it.
+                let typ = x.typ;
+                self.exclude(
+                    &mut x,
+                    crate::expr::EXCLUDE_NOVALUE
+                        | crate::expr::EXCLUDE_BUILTIN
+                        | crate::expr::EXCLUDE_TYPEXPR,
+                );
+                (e.pos().0 as u32, typ)
+            })
+            .collect()
+    }
+
+    /// Report a return-value-count mismatch: the results `lhs` against the
+    /// values `rhs` (`(position, type)` each). `at` is the `return` keyword.
     ///
-    /// Simplified `Checker.returnError`: reports the "not enough" / "too many
-    /// return values" qualifier with a `WrongResultCount` code. The
-    /// have/want type-summary secondary lines are dropped.
-    fn return_error(&mut self, rhs: &[Expr], l: usize, r: usize) {
-        // Report at the first extra value (too many) or the last value (too
-        // few, when there is one); otherwise at the first rhs / statement.
-        let qualifier = if r > l { "too many" } else { "not enough" };
-        let at = if r > l {
-            rhs.get(l).map(|e| e.pos().0 as u32)
-        } else if r > 0 {
-            rhs.get(r - 1).map(|e| e.pos().0 as u32)
+    /// Equivalent to `Checker.returnError`: reported at the first extra
+    /// value (too many), the last value (not enough, when there is one) or
+    /// the `return`, with `have`/`want` lines from `typesSummary`.
+    fn return_error(&mut self, at: u32, lhs: &[ObjectId], rhs: &[(u32, Option<TypeId>)]) {
+        let (l, r) = (lhs.len(), rhs.len());
+        let mut at = at;
+        let qualifier = if r > l {
+            at = rhs[l].0; // report at first extra value
+            "too many"
         } else {
-            None
+            if r > 0 {
+                at = rhs[r - 1].0; // report at last value
+            }
+            "not enough"
         };
-        let pos = at.or_else(|| rhs.first().map(|e| e.pos().0 as u32)).unwrap_or(0);
+        let have: Vec<Option<TypeId>> = rhs.iter().map(|&(_, t)| t).collect();
+        let want: Vec<Option<TypeId>> = lhs.iter().map(|&v| v.typ(&self.objects)).collect();
+        let have = self.types_summary(&have, false, false);
+        let want = self.types_summary(&want, false, false);
         self.error(
-            pos,
+            at,
             Code::WrongResultCount,
-            format!("{} return values", qualifier),
+            format!("{} return values\n\thave {}\n\twant {}", qualifier, have, want),
         );
     }
 
