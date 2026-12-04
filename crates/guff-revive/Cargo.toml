@@ -17,6 +17,7 @@ guff-analysis = { path = "../guff-analysis" }
 guff-packages = { path = "../guff-packages" }
 guff-types = { path = "../guff-types" }
 guff-gostd = { path = "../guff-gostd" }
+memchr = "2"
 regex = "1"
 
 [dev-dependencies]

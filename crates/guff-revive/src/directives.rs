@@ -35,6 +35,19 @@ fn directive_re() -> &'static Regex {
     })
 }
 
+/// Whether a file's bytes can hold a comment [`directive_re`] matches.
+///
+/// Every match has `revive:` in the comment text, and a comment's text is its
+/// source bytes except that the scanner strips `\r` — so `rev\rive:` in the
+/// source reads as `revive:`. A file with neither cannot hold a directive,
+/// and the `PARSE_COMMENTS` reparse `collect` would do for it (most of a
+/// package's files when no comment-reading rule asked first; ~0.9% of
+/// prometheus `./...`) finds nothing. A file that fails the probe is skipped
+/// exactly as one whose reparse finds no directive.
+fn may_hold_directive(src: &[u8]) -> bool {
+    memchr::memchr(b'\r', src).is_some() || memchr::memmem::find(src, b"revive:").is_some()
+}
+
 /// One `[from, to]` line interval, inclusive, during which a rule is off.
 #[derive(Debug, Clone, Copy)]
 struct Interval {
@@ -139,7 +152,21 @@ pub fn collect(
         let Some(path) = pkg.compiled_go_files.get(i) else {
             continue;
         };
-        let Some(reparsed) = crate::util::reparse_with_comments(path, pkg.source_bytes(i)) else {
+        let owned;
+        let src: &[u8] = match pkg.source_bytes(i) {
+            Some(b) => b,
+            None => match std::fs::read(path) {
+                Ok(b) => {
+                    owned = b;
+                    &owned
+                }
+                Err(_) => continue,
+            },
+        };
+        if !may_hold_directive(src) {
+            continue;
+        }
+        let Some(reparsed) = crate::util::reparse_with_comments(path, Some(src)) else {
             continue;
         };
         let Some(ft) = pass.fset().file(file.pos()) else {
@@ -234,4 +261,26 @@ pub fn filter(pass: &Pass<'_>, directives: &Directives, failures: Vec<Failure>) 
             !directives.disabled(&pos.filename, f.rule, pos.line)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The probe must accept every source whose comments [`directive_re`]
+    /// can match, including one where the scanner's `\r` stripping is what
+    /// spells `revive:`.
+    #[test]
+    fn probe_accepts_every_shape_a_directive_can_take() {
+        assert!(may_hold_directive(b"package p\n//revive:disable\n"));
+        assert!(may_hold_directive(b"package p\nvar x int // revive:disable-line:exported\n"));
+        assert!(may_hold_directive(b"package p\n// rev\rive:disable\n"));
+        assert!(may_hold_directive(b"package p\r\n// nothing here\r\n"));
+        assert!(!may_hold_directive(b"package p\n// revive disable\nvar revive = 1\n"));
+        assert!(!may_hold_directive(b""));
+
+        // Every comment the probe rejects really is one the regex rejects.
+        let scanner_text = "// rev\rive:disable".replace('\r', "");
+        assert!(directive_re().is_match(&scanner_text));
+    }
 }

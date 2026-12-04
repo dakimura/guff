@@ -733,6 +733,7 @@ dependencies = [
  "guff-packages",
  "guff-runner",
  "guff-types",
+ "memchr",
  "regex",
 ]
 
