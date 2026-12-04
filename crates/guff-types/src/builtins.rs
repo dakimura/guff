@@ -594,8 +594,10 @@ impl Checker {
     /// `recover() interface{}`.
     fn builtin_recover(&mut self, x: &mut Operand, call: &CallExpr) -> bool {
         x.mode = OperandMode::Value;
-        x.typ = Some(self.universe_any);
+        // go/types: `x.typ = &emptyInterface` — spelled `interface{}`, not
+        // the `any` alias.
         let empty = self.empty_interface();
+        x.typ = Some(empty);
         self.record_builtin_sig(call, Some(empty), &[], false);
         true
     }

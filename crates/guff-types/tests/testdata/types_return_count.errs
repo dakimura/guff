@@ -1,0 +1,92 @@
+a.go:9:36: not enough return values
+	have ()
+	want (int)
+a.go:10:43: not enough return values
+	have (number)
+	want (int, string)
+a.go:11:46: too many return values
+	have (number, number)
+	want (int)
+a.go:12:46: too many return values
+	have (number, string, bool)
+	want (int)
+a.go:13:43: not enough return values
+	have (number)
+	want (int, string)
+a.go:14:43: not enough return values
+	have (int)
+	want (int, string)
+a.go:15:43: too many return values
+	have (int, string)
+	want (int)
+a.go:16:43: too many return values
+	have (int, string, bool)
+	want (int, string)
+a.go:17:51: too many return values
+	have (number, string, nil)
+	want (string, int)
+a.go:18:43: too many return values
+	have (number)
+	want ()
+a.go:19:43: too many return values
+	have (number, number)
+	want ()
+a.go:20:43: not enough return values
+	have (nil)
+	want (int, error)
+a.go:21:43: not enough return values
+	have (P)
+	want (P, int)
+a.go:22:54: too many return values
+	have (int, []int, []int)
+	want (int, []int)
+a.go:23:54: too many return values
+	have (T, *T, number)
+	want (T, *T)
+a.go:24:48: not enough return values
+	have (number, number)
+	want (int, string, bool)
+a.go:25:43: not enough return values
+	have (number)
+	want (float64, complex128)
+a.go:26:36: not enough return values
+	have ()
+	want (int, string)
+a.go:27:43: multiple-value two() (value of type (int, string)) in single-value context
+a.go:27:50: cannot use 1 (untyped int constant) as string value in return statement
+a.go:28:62: too many return values
+	have (func(), nil, nil)
+	want (func(), map[string]int)
+a.go:29:43: too many return values
+	have (int, string)
+	want (int)
+a.go:30:25: multiple-value two() (value of type (int, string)) in single-value context
+a.go:30:32: too many return values
+	have ((int, string), number)
+	want (int)
+a.go:31:25: undefined: nosuch
+a.go:32:40: undefined: nosuch
+a.go:33:36: too many return values
+	have (int, number)
+	want (int)
+a.go:34:35: undefined: nosuch
+a.go:35:27: cannot use recover() (value of type interface{}) as int value in variable declaration: need type assertion
+a.go:36:19: cannot index recover() (value of type interface{})
+a.go:37:26: cannot use recover() (value of type interface{}) as int value in return statement: need type assertion
+a.go:38:46: cannot use x (variable of type interface{}) as string value in variable declaration: need type assertion
+a.go:39:24: g() (no value) used as value
+a.go:39:29: too many return values
+	have (func(), number)
+	want (int)
+a.go:40:24: int (type) is not an expression
+a.go:40:29: too many return values
+	have (int, number)
+	want (int)
+a.go:41:24: len (built-in) must be called
+a.go:41:29: too many return values
+	have (unknown type, number)
+	want (int)
+a.go:42:36: g() (no value) used as value
+a.go:42:41: not enough return values
+	have (func(), number)
+	want (int, int, int)

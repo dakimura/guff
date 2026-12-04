@@ -36,7 +36,7 @@ fn too_many_return_values_is_reported() {
     );
     assert_eq!(
         result_count_errors(&check),
-        vec!["too many return values"],
+        vec!["too many return values\n\thave (number, number)\n\twant (int)"],
         "all errors: {:?}",
         check.errors
     );
@@ -50,7 +50,7 @@ fn not_enough_return_values_is_reported() {
     );
     assert_eq!(
         result_count_errors(&check),
-        vec!["not enough return values"],
+        vec!["not enough return values\n\thave (number)\n\twant (int, int)"],
         "all errors: {:?}",
         check.errors
     );
@@ -65,7 +65,7 @@ fn bare_return_with_unnamed_results_is_reported() {
     );
     assert_eq!(
         result_count_errors(&check),
-        vec!["not enough return values"],
+        vec!["not enough return values\n\thave ()\n\twant (int)"],
         "all errors: {:?}",
         check.errors
     );
@@ -158,4 +158,39 @@ fn bare_return_without_shadowing_is_ok() {
         "unshadowed named result must be fine: {:?}",
         check.errors
     );
+}
+
+/// `returnError`'s position and full text, as go1.27.1's go/types prints
+/// them: at the first extra value (too many), the last value (not enough)
+/// or the `return` keyword, followed by `have`/`want` lines from
+/// `typesSummary` — untyped numeric values read `number`, a multi-valued
+/// call among several values keeps its tuple type. `recover()` is
+/// `interface{}`, not `any`.
+///
+/// Measured with a small main that type-checks the fixture with go1.27.1's
+/// go/types (`conf.Check("p", …)`, `GoVersion: "go1.27"`) and prints every
+/// `types.Error` verbatim.
+#[test]
+fn return_count_errors_match_go_types() {
+    use guff::position::Pos;
+    let fset = FileSet::new();
+    let src = include_str!("testdata/types_return_count.go");
+    let mut file = parse_file(&fset, "a.go", src.as_bytes(), Mode::NONE).expect("parse");
+    file.go_version = "go1.27".to_string();
+    let mut check = Checker::new(Config::default());
+    check.check_files(vec![file]);
+    let got: Vec<String> = check
+        .errors
+        .iter()
+        .flat_map(|e| {
+            let p = fset.position(Pos(e.pos as i64));
+            let full = format!("a.go:{}:{}: {}", p.line, p.column, e.msg);
+            full.lines().map(str::to_string).collect::<Vec<_>>()
+        })
+        .collect();
+    let want: Vec<String> = include_str!("testdata/types_return_count.errs")
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(got, want);
 }

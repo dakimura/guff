@@ -449,7 +449,10 @@ fn recover_yields_interface() {
     check.call_expr(&mut op, &c);
     assert!(check.errors.is_empty(), "no errors: {:?}", check.errors);
     assert_eq!(op.mode, OperandMode::Value);
-    assert_eq!(op.typ.unwrap(), check.universe_any);
+    // go/types: `&emptyInterface`, which prints as `interface{}` (not `any`).
+    let t = op.typ.unwrap();
+    assert_ne!(t, check.universe_any);
+    assert_eq!(check.type_str(t), "interface{}");
 }
 
 #[test]

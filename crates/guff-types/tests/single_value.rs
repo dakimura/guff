@@ -149,6 +149,6 @@ fn return_of_a_two_valued_call_into_one_result_is_a_mismatch() {
     // `returnError`'s wording, not `assignError`'s.
     assert_eq!(
         messages(&format!("{TWO}func f() int {{\n\treturn two()\n}}\n")),
-        ["too many return values"]
+        ["too many return values\n\thave (int, error)\n\twant (int)"]
     );
 }
