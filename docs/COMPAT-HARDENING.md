@@ -39538,3 +39538,18 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: `Checker.shift` を上流の順序（lhs → count → 定数×定数の shiftBound → untyped lhs の遅延）で移植した。`overflow` は underlying で representable を呼ぶ。`update_expr_type` の is_lhs の文言を直した。`shift` の Int64 SHR は 63 で頭打ちにした。
 - **測定**: go1.27.1 の go/types を呼ぶ probe と比べた。エラー 38＋3＋3＋2 件の全文と位置、シフト式と lhs の記録型・定数値 26 件が完全一致した。定数 lhs の `c <<= 1000` は上流どおり nopos・式なしで出る（`x.expr = e` が nil になるため。self-review で発見）（`crates/guff-types/tests/shift_errors.rs`。fixture は `testdata/types_shift*.go`）。
 - **残り**: 複素数の除算での divisor underflow（go.dev/issue/20227）。
+
+### 2026-12-05 — 複素数除算の divisor underflow と big.Float の指数範囲（go.dev/issue/20227）
+
+- **症状**:
+  - `const _ = 1 / (1e-600000000 + 1e-600000000i)` を、上流は `invalid operation: division by zero` で拒否する（`binary` の複素数用の枝）。guff はこの枝を持っていなかった。
+  - さらに `guff_constant` は big.Float の int32 指数範囲（MinExp/MaxExp）を持たず、`1e-600000000 * 1e-600000000` が 0 に潰れなかった。逆側の `1e600000000 * 1e600000000` も unknown にならなかった（上流は `constant result is not representable`）。
+  - 浮動小数リテラルは 10^exp を厳密に作ってから判定していた。そのため `1e-600000000` を含むパッケージでは型検査が数十秒以上止まった。上流は `makeFloatFromLiteral` で、まず 512bit の big.Float（`Float.scan`＋`pow5`）を作り、small なときだけ有理数にする。underflow して 0 になったものは "0"（issue 20228）として扱う。
+  - Float の `ExactString` が 10 進表記だった。上流は `Text('p', 0)`（`0x.<hex>p±e`）。また、dashu の `/` と `Context` の演算は 513bit の結果を返すことがあり、そのあと丸め直すと最後の 1 bit がずれた（`1.5 / 1e-600000000` で上流は `…642d`、guff は `…642c`。`1e1300 - 1e1299` でも同様）。
+- **修正**:
+  - `binary` に上流の divisor underflow の枝を足した。
+  - `binary_op_fbig` は、厳密な結果を 1 回だけ丸めるようにした（`fbig_add`／`fbig_mul`／`fbig_quo`→`round_exact`。`fbig_add` は丸め bit の 1/4 より下にある operand を落とす）。指数範囲の外は 0 か unknown にする（underflow は丸める前、overflow は丸めた後の指数で判定）。
+  - リテラル解析は `Float.scan` を移植した（`big_float_from_decimal`／`big_float_pow5`、上流と同じ精度 576/640 で丸める）。
+  - `exact_string` は `Text('p', 0)` にした。`rbig_to_fbig` は厳密な分子・分母を `fbig_quo` で割る（`Float.SetRat`）。
+- **測定**: go1.27.1 の go/types を呼ぶ probe と比べた。3 つの fixture でエラー 9＋6＋1 件と二項式の記録型・定数値 66 件が完全一致し、512bit の hex 仮数の末尾まで一致した。self-review の指摘（リテラル解析が dashu の `Context` を通っていて、362 桁の仮数で二重丸めになる。underflow は丸める前の指数で判定する。`rbig_to_fbig` が分子・分母を先に丸めていた）も直し、362 桁・400 桁の仮数を fixture に入れた（`crates/guff-types/tests/complex_div_underflow.rs`、fixture は `testdata/types_{complex_div,float_exp_range,float_literal}.go`）。テストは 0.01 秒で終わる（変更前は同じ fixture で 80 秒以上）。
+- **残り**: `small_float`（helpers.rs）は、指数を `1 <= m < 2` の形で測っている。上流の `MantExp`（`0.5 <= m < 1`）とは境界で 1 ずれる（今回のリテラル解析では使っていない）。hex float リテラル（`binary_to_value`）は今も厳密な分母を作るので、`0x1p-600000000` は遅いはず（未測定。int32 を超える指数の `exponent overflow` 判定も無い）。

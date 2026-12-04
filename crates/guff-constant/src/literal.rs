@@ -9,7 +9,7 @@
 //! parsing that are relevant to Go literal syntax. Invalid input produces
 //! [`Value::Unknown`], matching Go's behavior.
 
-use std::str::FromStr;
+use dashu::base::{BitTest, UnsignedAbs};
 
 use dashu::integer::{IBig, UBig};
 use dashu::rational::RBig;
@@ -179,29 +179,105 @@ fn parse_decimal_float(s: &str) -> Option<Value> {
     Some(decimal_to_value(mantissa_int, final_exp))
 }
 
-/// Build a `Value` from a decimal `mantissa * 10^exp`, choosing between
-/// [`Value::Rat`] and [`Value::Float`] based on smallness, mirroring Go's
-/// `makeFloatFromLiteral`.
+/// Build a `Value` from a decimal `mantissa * 10^exp`, mirroring Go's
+/// `makeFloatFromLiteral`: parse as a 512-bit big.Float first (`Float.scan`,
+/// see [`big_float_from_decimal`]), and only when that float is small
+/// (`smallFloat`) re-parse the literal exactly as a rational. A float that
+/// underflowed to zero re-parses as `0` (Go's issue 20228) — the exact
+/// rational of `6e-1886451601` would never finish.
 fn decimal_to_value(mantissa: IBig, exp: i64) -> Value {
-    // Try the exact rational path first.
-    if let Some(r) = build_rational_pow10(mantissa.clone(), exp) {
-        if rational_is_small(&r) {
-            return make_rat(r);
+    let Some(f) = big_float_from_decimal(&mantissa, exp) else {
+        return Value::Unknown;
+    };
+    if f.repr().is_infinite() {
+        return Value::Unknown;
+    }
+    if big_float_is_small(&f) {
+        if f.repr().is_zero() {
+            return Value::Rat(RBig::ZERO);
+        }
+        if let Some(r) = build_rational_pow10(mantissa, exp) {
+            return Value::Rat(r);
         }
     }
-    // Fall back to BinFloat — parse with the same rounding mode as BinFloat
-    // (HalfEven), then convert from base 10 to base 2.
-    let dbig_str = format!("{}e{}", mantissa, exp);
-    type DBigE = dashu::float::FBig<dashu::float::round::mode::HalfEven, 10>;
-    let dec = match DBigE::from_str(&dbig_str) {
-        Ok(d) => d,
-        Err(_) => return Value::Unknown,
+    Value::Float(f)
+}
+
+/// Go's `smallFloat`: big.Float's exponent (`0.5 <= mantissa < 1`) strictly
+/// inside `±maxExp`.
+fn big_float_is_small(f: &BinFloat) -> bool {
+    let repr = f.repr();
+    let bits = repr.significand().bit_len();
+    if bits == 0 {
+        return true;
+    }
+    let e = repr.exponent() as i64 + bits as i64;
+    let max = crate::helpers::MAX_EXP as i64;
+    -max < e && e < max
+}
+
+/// `big.Float.scan` for a base-10 literal `mantissa * 10^exp` at precision
+/// [`PREC`]: the mantissa is exact, `10^exp = 2^exp * 5^exp`, and `5^|exp|`
+/// is built by [`big_float_pow5`] at `PREC + 64` bits, then multiplied or
+/// divided in once with a single rounding to `PREC`. `None` is Go's
+/// `exponent overflow` (the normalised binary exponent leaves int32).
+///
+/// The decimal exponent never becomes an exact power of ten here, so a
+/// literal like `1e-600000000` parses in microseconds.
+fn big_float_from_decimal(mantissa: &IBig, exp: i64) -> Option<BinFloat> {
+    let bits = mantissa.clone().unsigned_abs().bit_len() as i64;
+    if bits == 0 {
+        return Some(BinFloat::ZERO.with_precision(PREC).value());
+    }
+    let exp2 = bits.checked_add(exp)?;
+    if exp2 < i32::MIN as i64 || exp2 > i32::MAX as i64 {
+        return None;
+    }
+    let e = isize::try_from(exp).ok()?;
+    // `Quo`/`Mul` of the exact mantissa by `5^|exp|`, one rounding each, in
+    // big.Float's exponent range (±0 or ±Inf past it).
+    Some(if exp == 0 {
+        crate::helpers::round_exact(mantissa.clone(), 0)
+    } else {
+        let x = BinFloat::from_parts(mantissa.clone(), e);
+        let p = big_float_pow5(exp.unsigned_abs());
+        if exp < 0 {
+            crate::helpers::fbig_quo(&x, &p)
+        } else {
+            crate::helpers::fbig_mul(&x, &p)
+        }
+    })
+}
+
+/// `big.Float.pow5` on a float of precision `PREC + 64`: `5^n` exactly from
+/// the table up to `5^27`, beyond it repeated squaring of a `PREC + 128`-bit
+/// `5` multiplied into the `5^27` start. The rounding of each step is Go's,
+/// so the last bits of a huge-exponent literal match go/constant.
+fn big_float_pow5(n: u64) -> BinFloat {
+    const M: u64 = 27;
+    // Exact product, one rounding to `prec` (dashu's `Context::mul` can
+    // leave an extra bit; see `binary_op_fbig`).
+    let mul = |x: &BinFloat, y: &BinFloat, prec: usize| {
+        let (x, y) = (x.repr(), y.repr());
+        BinFloat::from_parts(x.significand() * y.significand(), x.exponent() + y.exponent())
+            .with_precision(prec)
+            .value()
     };
-    let bin: BinFloat = match dec.with_base::<2>() {
-        dashu::base::Approximation::Exact(b) => b,
-        dashu::base::Approximation::Inexact(b, _) => b,
-    };
-    Value::Float(bin.with_precision(PREC).value())
+    let exact = |k: u64| BinFloat::from(dashu::integer::UBig::from(5u32).pow(k as usize));
+    if n <= M {
+        return exact(n).with_precision(PREC + 64).value();
+    }
+    let mut z = exact(M).with_precision(PREC + 64).value();
+    let mut f = exact(1).with_precision(PREC + 128).value();
+    let mut n = n - M;
+    while n > 0 {
+        if n & 1 != 0 {
+            z = mul(&z, &f, PREC + 64);
+        }
+        f = mul(&f, &f, PREC + 128);
+        n >>= 1;
+    }
+    z
 }
 
 fn build_rational_pow10(mantissa: IBig, exp: i64) -> Option<RBig> {

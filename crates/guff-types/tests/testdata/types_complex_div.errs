@@ -1,0 +1,9 @@
+a.go:4:16: invalid operation: division by zero
+a.go:5:15: invalid operation: division by zero
+a.go:9:15: invalid operation: division by zero
+a.go:10:16: invalid operation: division by zero
+a.go:11:16: invalid operation: division by zero
+a.go:12:15: invalid operation: division by zero
+a.go:14:16: invalid operation: division by zero
+a.go:17:11: invalid operation: operator % not defined on 1i (untyped complex constant (0 + 1i))
+a.go:23:10: invalid operation: division by zero

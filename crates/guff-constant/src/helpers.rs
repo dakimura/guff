@@ -150,9 +150,102 @@ pub(crate) fn ibig_to_fbig(x: IBig) -> BinFloat {
 /// `RBig` → binary float at [`PREC`] precision.
 pub(crate) fn rbig_to_fbig(r: RBig) -> BinFloat {
     let (num, den) = r.into_parts();
-    let num_f: BinFloat = ibig_to_fbig(num);
-    let den_f: BinFloat = ibig_to_fbig(IBig::from(den));
-    (num_f / den_f).with_precision(PREC).value()
+    // `Float.SetRat`: numerator and denominator stay exact, one rounding.
+    let num_f: BinFloat = FBig::from_parts(num, 0);
+    let den_f: BinFloat = FBig::from_parts(IBig::from(den), 0);
+    fbig_quo(&num_f, &den_f)
+}
+
+/// The exact value `sig * 2^exp` rounded once to [`PREC`] bits, with
+/// big.Float's exponent range (`setExpAndRound`, `round`): an exponent below
+/// `MinExp` *before* rounding underflows to zero, one above `MaxExp` after
+/// rounding overflows to infinity (which `make_float` turns into Unknown).
+/// big.Float's exponent is the `0.5 <= mantissa < 1` one, i.e. the exclusive
+/// top-bit position. dashu's exponent is an isize and never does either.
+pub(crate) fn round_exact(sig: IBig, exp: isize) -> BinFloat {
+    if sig.is_zero() {
+        return BinFloat::ZERO.with_precision(PREC).value();
+    }
+    if (exp as i64 + sig.bit_len() as i64) < i32::MIN as i64 {
+        return BinFloat::ZERO.with_precision(PREC).value();
+    }
+    let f = FBig::from_parts(sig, exp).with_precision(PREC).value();
+    let r = f.repr();
+    if r.exponent() as i64 + r.significand().bit_len() as i64 > i32::MAX as i64 {
+        return BinFloat::INFINITY;
+    }
+    f
+}
+
+/// `a + b` (or `a - b` when `negate_b`) correctly rounded to [`PREC`] bits.
+/// The sum is exact before the one rounding, except that an operand lying
+/// wholly below a quarter of the last bit of a `PREC`-bit result led by the
+/// other cannot change the rounded result (that other operand is then
+/// exactly representable), so it is dropped instead of aligning across a
+/// gap of millions of bits (`1e-600000000 + 1`).
+pub(crate) fn fbig_add(a: &BinFloat, b: &BinFloat, negate_b: bool) -> BinFloat {
+    let (ra, rb) = (a.repr(), b.repr());
+    let sb = if negate_b {
+        -rb.significand().clone()
+    } else {
+        rb.significand().clone()
+    };
+    let sa = ra.significand().clone();
+    if sb.is_zero() {
+        return round_exact(sa, ra.exponent());
+    }
+    if sa.is_zero() {
+        return round_exact(sb, rb.exponent());
+    }
+    // Top bit position (exclusive) of each operand.
+    let top = |s: &IBig, e: isize| e as i64 + s.bit_len() as i64;
+    let (ta, tb) = (top(&sa, ra.exponent()), top(&sb, rb.exponent()));
+    let (ea, eb) = (ra.exponent() as i64, rb.exponent() as i64);
+    // The last bit of a PREC-bit result led by the larger operand.
+    let p = PREC as i64;
+    if sa.bit_len() <= PREC && tb < ta - p - 2 {
+        return round_exact(sa, ra.exponent());
+    }
+    if sb.bit_len() <= PREC && ta < tb - p - 2 {
+        return round_exact(sb, rb.exponent());
+    }
+    let e = ea.min(eb);
+    let sum = (sa << (ea - e) as usize) + (sb << (eb - e) as usize);
+    round_exact(sum, e as isize)
+}
+
+/// `a * b` from the exact product, rounded once (big.Float's `umul`).
+pub(crate) fn fbig_mul(a: &BinFloat, b: &BinFloat) -> BinFloat {
+    let (a, b) = (a.repr(), b.repr());
+    round_exact(a.significand() * b.significand(), a.exponent() + b.exponent())
+}
+
+/// `a / b` correctly rounded to [`PREC`] bits, as big.Float's `uquo` does:
+/// an integer quotient with at least two guard bits, a sticky bit for a
+/// non-zero remainder, then one rounding. The quotient's top bit is the
+/// exact value's, so the underflow test in [`round_exact`] sees Go's
+/// pre-rounding exponent.
+pub(crate) fn fbig_quo(a: &BinFloat, b: &BinFloat) -> BinFloat {
+    use dashu::base::{BitTest, DivRem, UnsignedAbs};
+    let (a, b) = (a.repr(), b.repr());
+    let (sa, sb) = (a.significand(), b.significand());
+    if sa.is_zero() {
+        return BinFloat::ZERO.with_precision(PREC).value();
+    }
+    let neg = (sa.sign() == dashu::base::Sign::Negative) != (sb.sign() == dashu::base::Sign::Negative);
+    let (ma, mb) = (sa.clone().unsigned_abs(), sb.clone().unsigned_abs());
+    let k = (PREC + 2 + mb.bit_len()).saturating_sub(ma.bit_len());
+    let (q, r) = (ma << k).div_rem(&mb);
+    let mut sig = q << 1;
+    if !r.is_zero() {
+        sig |= dashu::integer::UBig::ONE;
+    }
+    let mut sig = IBig::from(sig);
+    if neg {
+        sig = -sig;
+    }
+    let exp = a.exponent() - b.exponent() - k as isize - 1;
+    round_exact(sig, exp)
 }
 
 /// Numeric `Value` → [`Value::Complex`] (with zero imaginary part).
