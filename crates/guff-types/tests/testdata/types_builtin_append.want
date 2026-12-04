@@ -1,0 +1,26 @@
+15:53 fun=func([]byte, string...) []byte recv=nil tparams=0
+16:54 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+17:54 fun=func([]uint8, string...) []uint8 recv=nil tparams=0
+18:54 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+19:54 fun=func(MyBytes, string...) MyBytes recv=nil tparams=0
+20:54 fun=func(MyBytes, MyString...) MyBytes recv=nil tparams=0
+21:54 fun=func([]byte, MyString...) []byte recv=nil tparams=0
+22:54 fun=func([]byte, string...) []byte recv=nil tparams=0
+23:54 fun=func([]byte, string...) []byte recv=nil tparams=0
+24:54 fun=func([]byte, T...) []byte recv=nil tparams=0
+25:54 fun=func([]byte, T...) []byte recv=nil tparams=0
+26:55 fun=func([]byte, T...) []byte recv=nil tparams=0
+27:58 fun=func([]byte, T...) []byte recv=nil tparams=0
+28:62 fun=func([]uint8, T...) []uint8 recv=nil tparams=0
+29:55 fun=func([]byte, T...) []byte recv=nil tparams=0
+30:54 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+31:54 fun=func(S, string...) S recv=nil tparams=0
+32:66 fun=func(S, T...) S recv=nil tparams=0
+33:54 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+36:57 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+37:57 fun=func([]byte, T...) []byte recv=nil tparams=0
+38:57 fun=func([]byte, string...) []byte recv=nil tparams=0
+39:57 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+39:68 fun=func(string) *byte recv=nil tparams=0
+40:57 fun=func([]byte, string...) []byte recv=nil tparams=0
+40:67 fun=func(*byte, int) string recv=nil tparams=0

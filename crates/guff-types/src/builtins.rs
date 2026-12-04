@@ -107,12 +107,18 @@ impl Checker {
                 );
                 match tuple {
                     Some(t) => {
+                        // `multiExpr`: a dummy expression per result,
+                        // `nth(i+1, "function result")` at the call's position.
+                        let pos = op.pos();
                         for i in 0..crate::tuple::tuple_len(&self.types, Some(t)) {
                             let v = crate::tuple::tuple_at(&self.types, t, i);
                             let mut e = Operand::invalid();
                             e.mode = OperandMode::Value;
                             e.typ = v.typ(&self.objects);
-                            e.expr = op.expr;
+                            e.dummy = Some(crate::operand::Dummy {
+                                what: crate::operand::DummyWhat::FunctionResult(i as u32 + 1),
+                                pos,
+                            });
                             args.push(e);
                         }
                     }
@@ -276,7 +282,7 @@ impl Checker {
     }
 
     /// go/types' `universeByte` — the basic spelled `byte`.
-    fn universe_byte(&self) -> TypeId {
+    pub(crate) fn universe_byte(&self) -> TypeId {
         crate::basic::lookup_byte(&self.types).unwrap_or_else(|| self.basic(BasicKind::Uint8))
     }
 
@@ -840,7 +846,7 @@ impl Checker {
     /// `unsafe.String(ptr *byte, len IntegerType) string`. The go1.20 version
     /// gate is treated as satisfied.
     fn builtin_string<'a>(&mut self, x: &mut Operand<'a>, call: &CallExpr, args: &[Operand<'a>]) -> bool {
-        let byte_t = self.basic(BasicKind::Uint8);
+        let byte_t = self.universe_byte();
         let ptr_byte = new_pointer(&mut self.types, byte_t);
         self.assignment(x, Some(ptr_byte), "argument to unsafe.String");
         if x.mode == OperandMode::Invalid {
@@ -871,7 +877,7 @@ impl Checker {
             return false;
         }
         x.mode = OperandMode::Value;
-        let byte_t = self.basic(BasicKind::Uint8);
+        let byte_t = self.universe_byte();
         x.typ = Some(new_pointer(&mut self.types, byte_t));
         if self.record_info {
             let byte = self.universe_byte();
@@ -1352,26 +1358,20 @@ impl Checker {
             }
         };
 
-        // Special case: append([]byte, string...) appends the string's bytes.
-        // go/types: nargs==2 && dots, first assignable to []byte, second is string.
-        let uint8 = self.basic(BasicKind::Uint8);
-        let byte_slice = new_slice(&mut self.types, uint8);
+        // Special case: append(bytes, y...) appends the bytes of y, where the
+        // type set of y is {string} or {string, []byte}. go/types: nargs==2
+        // && dots, x assignable to []byte, and every term of typeset(y) is a
+        // []byte (`Identical(s.elem, universeByte)`) or a string, at least
+        // one being a string. A type parameter constrained by
+        // `~[]byte | ~string` takes this path; `~[]byte` alone does not.
         if nargs == 2 && crate::util::has_dots(call) {
-            let y = &args[1];
-            let y_typ = y.typ.unwrap_or_else(|| self.invalid_type());
-            if crate::predicates::all_string(&mut self.types, &self.objects, &self.packages, y_typ)
-                && self.assignable_to(x, byte_slice).ok
-            {
-                let s_param = crate::object::var::new_param(&mut self.objects, "", s_typ);
-                // Variadic last param is the string type itself (not []string),
-                // matching go/types Signature special case for append.
-                let rest_param = crate::object::var::new_param(&mut self.objects, "", y_typ);
-                let params = crate::tuple::new_tuple(&mut self.types, &[s_param, rest_param]);
-                let result_var = crate::object::var::new_param(&mut self.objects, "", s_typ);
-                let results = crate::tuple::new_tuple(&mut self.types, &[result_var]);
-                let sig =
-                    new_signature_type(&mut self.types, None, &[], &[], params, results, true);
-                self.arguments(call, sig, &[]);
+            let byte = self.universe_byte();
+            let byte_slice = new_slice(&mut self.types, byte);
+            let y_typ = args[1].typ.unwrap_or_else(|| self.invalid_type());
+            if self.assignable_to(x, byte_slice).ok && self.typeset_is_bytes_or_string(y_typ) {
+                // go/types does not run `check.arguments` here: the operands
+                // were already evaluated (a lone `two()...` spread into two),
+                // and an untyped string argument keeps its untyped type.
                 // `makeSig(x.typ(), x.typ(), y.typ())`: an untyped string
                 // argument is recorded as `string`.
                 self.record_builtin_sig(call, Some(s_typ), &[s_typ, y_typ], true);
@@ -1390,8 +1390,11 @@ impl Checker {
         let result_var = crate::object::var::new_param(&mut self.objects, "", s_typ);
         let results = crate::tuple::new_tuple(&mut self.types, &[result_var]);
         let sig = new_signature_type(&mut self.types, None, &[], &[], params, results, true);
-        // Discard the result — we already know the result type is S.
-        self.arguments(call, sig, &[]);
+        // Discard the result — we already know the result type is S. go/types
+        // passes the operands `builtin` evaluated (`check.arguments(call, sig,
+        // nil, nil, args, nil)`), so a lone `two()` is checked as its dummy
+        // `1st/2nd function result` values and nothing is evaluated twice.
+        self.arguments_of(call, sig, &[], args.to_vec(), vec![Vec::new(); call.args.len()]);
         self.record_builtin_type(&call.fun, sig);
 
         x.mode = OperandMode::Value;
@@ -1546,7 +1549,7 @@ impl Checker {
         let y = &args[1];
         let src_typ = y.typ.unwrap_or_else(|| self.invalid_type());
 
-        let byte = self.basic(BasicKind::Uint8);
+        let byte = self.universe_byte();
         let byte_slice = new_slice(&mut self.types, byte);
         let mut special = self.assignable_to(x, byte_slice).ok;
         if special {
@@ -1606,7 +1609,7 @@ impl Checker {
                         return false;
                     }
                     // `universeByte`, so the mismatch reads "int and byte".
-                    crate::basic::lookup_byte(&self.types).unwrap_or(byte)
+                    byte
                 }
             };
             if !crate::predicates::identical(
@@ -1635,6 +1638,40 @@ impl Checker {
         x.mode = OperandMode::Value;
         x.typ = Some(int);
         true
+    }
+
+    /// The `append(bytes, y...)` test on y's type set: every term's
+    /// underlying type is a `[]byte` or a string, and at least one is a
+    /// string (`hasString`). An empty type set (no specific terms) fails.
+    fn typeset_is_bytes_or_string(&mut self, y: TypeId) -> bool {
+        let mut unders: Vec<Option<TypeId>> = Vec::new();
+        all(&mut self.types, &self.objects, &self.packages, y, |_, uu| {
+            unders.push(uu);
+            true
+        });
+        let byte = self.universe_byte();
+        let mut has_string = false;
+        for uu in unders {
+            let Some(u) = uu else { return false };
+            if let TypeData::Slice(_) = self.types.get(u) {
+                let elem = slice_elem(&self.types, u);
+                if crate::predicates::identical(
+                    &mut self.types,
+                    &self.objects,
+                    &self.packages,
+                    elem,
+                    byte,
+                ) {
+                    continue;
+                }
+            }
+            if is_string(&self.types, u) {
+                has_string = true;
+                continue;
+            }
+            return false;
+        }
+        has_string
     }
 
     /// `sliceElem` — the element type shared by every term of the operand's

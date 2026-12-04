@@ -88,7 +88,7 @@ impl Checker {
         indices: &'a [Expr],
         t: TypeId,
     ) -> bool {
-        let byte_t = self.basic(BasicKind::Uint8);
+        let byte_t = self.universe_byte();
         let mut unders: Vec<Option<TypeId>> = Vec::new();
         crate::under::all(&mut self.types, &self.objects, &self.packages, t, |_, u| {
             unders.push(u);
@@ -226,7 +226,7 @@ impl Checker {
         t: TypeId,
     ) -> Option<TypeId> {
         let byte_slice = {
-            let byte_t = self.basic(BasicKind::Uint8);
+            let byte_t = self.universe_byte();
             new_slice(&mut self.types, byte_t)
         };
         let mut pairs: Vec<(Option<TypeId>, Option<TypeId>)> = Vec::new();
@@ -420,7 +420,7 @@ impl Checker {
                 }
                 // An indexed string yields a (non-constant) byte value.
                 x.mode = OperandMode::Value;
-                x.typ = Some(self.basic(BasicKind::Uint8));
+                x.typ = Some(self.universe_byte());
             }
             Indexable::Array(elem, len) => {
                 length = len;

@@ -143,9 +143,10 @@ fn string_index_yields_byte() {
     let mut op = Operand::invalid();
     check.index_expr(&mut op, &e);
     assert!(check.errors.is_empty(), "no errors: {:?}", check.errors);
-    // An indexed string yields a (non-constant) byte value.
+    // An indexed string yields a (non-constant) byte value — go/types'
+    // universeByte, the basic spelled `byte` (index.go: "use 'byte' name").
     assert_eq!(op.mode, OperandMode::Value);
-    assert_eq!(op.typ.unwrap(), check.basic(BasicKind::Uint8));
+    assert_eq!(check.type_str(op.typ.unwrap()), "byte");
 }
 
 #[test]
