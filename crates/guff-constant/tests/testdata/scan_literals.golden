@@ -1,0 +1,119 @@
+0x1p-2 Float 1/4
+0x.8p1 Float 1
+0x1.fp+10 Float 1984
+0x1p2 Float 4
+0x1p0 Float 1
+0x10p-4 Float 1
+0x1.8p1 Float 3
+0X_1p-2 Float 1/4
+0x1p4094 Float <1233 chars>0195434508359022560951177085100788547584
+0x1p4095 Float 0x.8p+4096
+0x1p4096 Float 0x.8p+4097
+0x1p-4095 Float <1235 chars>0390869016718045121902354170201577095168
+0x1p-4096 Float <1236 chars>0781738033436090243804708340403154190336
+0x1p-4097 Float 0x.8p-4096
+0x3p4094 Float 0x.cp+4096
+0x1p10000 Float 0x.8p+10001
+0x1p-10000 Float 0x.8p-9999
+0x1p1048576 Float 0x.8p+1048577
+0x1p2147483646 Float 0x.8p+2147483647
+0x1p2147483647 Unknown unknown
+0x1p2147483648 Unknown unknown
+0x1p-2147483648 Float 0x.8p-2147483647
+0x1p-2147483649 Float 0x.8p-2147483648
+0x1p-2147483650 Unknown unknown
+0x1p-9999999999 Unknown unknown
+0x1p9999999999 Unknown unknown
+0x0p9999999999 Float 0
+0x0p-99999999999999999999 Unknown unknown
+0x1p99999999999999999999 Unknown unknown
+0x.0001p-2147483632 Float 0x.8p-2147483647
+0x.0001p-2147483633 Float 0x.8p-2147483648
+0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp0 Float 4562440617622195218641171605700291324893228507248559930579192517899275167208677386505912811317371399778642309573594407310688704721375437998252661319722214188251994674360264950082874192246603775
+0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp-5000 Float 0x.8p-4359
+0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp2147483135 Unknown unknown
+0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp2147483136 Unknown unknown
+0x1p-2i Complex (0 + 1/4i)
+0x1p5000i Complex (0 + 0x.8p+5001i)
+0x1p-3000000000i Unknown unknown
+0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp2147483007 Unknown unknown
+0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp2147483006 Float 0x.8p+2147483647
+0x1p-1_0 Float 1/1024
+0x1p+1_000 Float <302 chars>6542167660429831652624386837205668069376
+0x1i Complex (0 + 1i)
+0x_1fi Complex (0 + 31i)
+0b101i Complex (0 + 5i)
+0o17i Complex (0 + 15i)
+0O1_7i Complex (0 + 15i)
+017i Complex (0 + 17i)
+0_17i Complex (0 + 17i)
+0x1.8p1i Complex (0 + 3i)
+1_0.5e1_0 Float 105000000000
+1e+_1 Unknown unknown
+1e-1_0 Float 1/10000000000
+1_.5 Unknown unknown
+0x1_p2 Unknown unknown
+0x_.8p1 Unknown unknown
+0x.8_p1 Unknown unknown
+0x1p_2 Unknown unknown
+0x1p+_2 Unknown unknown
+0b1.1 Float 3/2
+0B101 Float 5
+0o17 Float 15
+0x1 Float 1
+0x1.8 Float 3/2
+.5 Float 1/2
+1. Float 1
+0.e0 Float 0
+0x_1f Int 31
+0b_101 Int 5
+0o_17 Int 15
+0_17 Int 15
+0_9 Unknown unknown
+0__1 Unknown unknown
+0x_ Unknown unknown
+1_000 Int 1000
+0X_FF Int 255
+017 Int 15
+0B1 Int 1
+00 Int 0
+0x1_ffff_ffff_ffff_ffff_ff Int 9444732965739290427391
+1e-1300 Float 0x.b433e2bfe0562ca834427eb454334e7bb15af547dde4ab5b58bff737d97c94567312a3f1ebd1bba7d67ed9862f11c4e21ae513892c3a3e971956cc94454359b9p-4318
+1e1300 Float 0x.b5d6f63476b4ae830450cdc5fc6c12e7866ada7924272e875304dfaa4d0c02df31ebf85a185476feb10f881751b14d6cb98ab51f4f85976eeb341112d500b631p+4319
+1.5 Float 3/2
+.5e1 Float 5
+0.0 Float 0
+0e5 Float 0
+1e646456993 Unknown unknown
+6e-1886451601 Float 0
+0. Float 0
+00.5 Float 1/2
+08.5 Float 17/2
+09 Float 9
+0x1.p1 Float 2
+0x.p1 Unknown unknown
+0xp1 Unknown unknown
+0x1 Float 1
+0x Unknown unknown
+1e Unknown unknown
+1e+ Unknown unknown
+1p2 Float 4
+0b1e2 Float 100
+0o1.4p1 Float 3
+-1.5 Float -3/2
++0x1p2 Float 4
+-0x1p-2 Float -1/4
+-5 Int -5
++0x_F Int 15
+0 Int 0
+00 Int 0
+08 Unknown unknown
+0_ Unknown unknown
+0x Unknown unknown
+9223372036854775808 Int 9223372036854775808
+-9223372036854775808 Int -9223372036854775808
+1e1000001 Float 0x.aae08b2c876595c8db61b65ff8a898f6ea74230b15272f58d2a9ea6142faed35b920054bc3ca0f53198ffc8172cc54cba6c1b8ca19e41e821eee6a577bcd6fe9p+3321932
+1e-1000001 Float 0x.bfc3768a3a3b67a164eea388e42b034718d5c99594b8483c58e93087d1d7d6ad6ed0b2988be09524fef95f1e5475e1b725a882e256ad690e708183a1c803f7e1p-3321931
+10000000000000000000000000000000000000000000000000e-1000040 Float 0x.df3dfc14fe8af4d70d9b547021ddee587c658e4f2799d245dcf63b187cccbd7b1d520cba58a25d3a47843c9fe5d38ae409c9063f530b839dc98e9c1c536c75b3p-3321898
+0x1p10000001 Float 0x.8p+10000002
+0x1p-10000001 Float 0x.8p-10000000

@@ -322,6 +322,7 @@ pub fn uint64_val(x: &Value) -> (u64, bool) {
 /// `x` must be numeric or [`Kind::Unknown`], but not [`Kind::Complex`].
 /// Unknown returns `(0.0, false)`.
 ///
+///
 /// # Panics
 /// Panics if `x` is not numeric or Unknown.
 pub fn float32_val(x: &Value) -> (f32, bool) {
@@ -330,12 +331,18 @@ pub fn float32_val(x: &Value) -> (f32, bool) {
             let f = *v as f32;
             (f, (f as i64) == *v)
         }
-        Value::Int(v) => approx_ibig_as_f32(v),
-        Value::Rat(v) => approx_rbig_as_f32(v),
-        Value::Float(v) => match v.to_f32() {
-            dashu::base::Approximation::Exact(f) => (f, true),
-            dashu::base::Approximation::Inexact(f, _) => (f, false),
-        },
+        Value::Int(v) => {
+            let (f, exact) = int_to_ieee(v, crate::helpers::IEEE_F32);
+            (f as f32, exact)
+        }
+        Value::Rat(v) => {
+            let (f, exact) = crate::helpers::rbig_to_ieee(v, crate::helpers::IEEE_F32);
+            (f as f32, exact)
+        }
+        Value::Float(v) => {
+            let (f, exact) = fbig_to_ieee(v, crate::helpers::IEEE_F32);
+            (f as f32, exact)
+        }
         Value::Unknown => (0.0, false),
         other => panic!("{:?} not a Float", other),
     }
@@ -354,45 +361,25 @@ pub fn float64_val(x: &Value) -> (f64, bool) {
             let f = *v as f64;
             (f, (f as i64) == *v)
         }
-        Value::Int(v) => approx_ibig_as_f64(v),
-        Value::Rat(v) => approx_rbig_as_f64(v),
-        Value::Float(v) => match v.to_f64() {
-            dashu::base::Approximation::Exact(f) => (f, true),
-            dashu::base::Approximation::Inexact(f, _) => (f, false),
-        },
+        Value::Int(v) => int_to_ieee(v, crate::helpers::IEEE_F64),
+        Value::Rat(v) => crate::helpers::rbig_to_ieee(v, crate::helpers::IEEE_F64),
+        Value::Float(v) => fbig_to_ieee(v, crate::helpers::IEEE_F64),
         Value::Unknown => (0.0, false),
         other => panic!("{:?} not a Float", other),
     }
 }
 
-fn approx_ibig_as_f32(v: &IBig) -> (f32, bool) {
-    let f = FBig::<HalfEven, 2>::from(v.clone());
-    match f.to_f32() {
-        dashu::base::Approximation::Exact(x) => (x, true),
-        dashu::base::Approximation::Inexact(x, _) => (x, false),
-    }
+/// `newFloat().SetInt(x).Float64()`: an integer past [`PREC`] bits is
+/// rounded to the 512-bit float first (its accuracy dropped), then to the
+/// float64 — two roundings, as in Go (`2^600 + 2^547 + 2^88` rounds down
+/// twice to `2^600`; `2^600 + 1` is then exact).
+fn int_to_ieee(v: &IBig, fmt: crate::helpers::Ieee) -> (f64, bool) {
+    fbig_to_ieee(&crate::helpers::round_to_prec(v.clone(), 0, PREC), fmt)
 }
 
-fn approx_ibig_as_f64(v: &IBig) -> (f64, bool) {
-    let f = FBig::<HalfEven, 2>::from(v.clone());
-    match f.to_f64() {
-        dashu::base::Approximation::Exact(x) => (x, true),
-        dashu::base::Approximation::Inexact(x, _) => (x, false),
-    }
-}
-
-fn approx_rbig_as_f32(v: &RBig) -> (f32, bool) {
-    match v.to_f32() {
-        dashu::base::Approximation::Exact(f) => (f, true),
-        dashu::base::Approximation::Inexact(f, _) => (f, false),
-    }
-}
-
-fn approx_rbig_as_f64(v: &RBig) -> (f64, bool) {
-    match v.to_f64() {
-        dashu::base::Approximation::Exact(f) => (f, true),
-        dashu::base::Approximation::Inexact(f, _) => (f, false),
-    }
+fn fbig_to_ieee(v: &BinFloat, fmt: crate::helpers::Ieee) -> (f64, bool) {
+    let repr = v.repr();
+    crate::helpers::exact_to_ieee(repr.significand(), repr.exponent(), fmt)
 }
 
 /// Untyped "dynamic" snapshot of a [`Value`], used by [`val`] / [`make`] as a
@@ -542,15 +529,17 @@ impl Value {
         match self {
             Value::Rat(v) => {
                 // ratVal.String is rtof(x).String().
-                let (f, _) = approx_rbig_as_f64(v);
-                let is_int = *v.denominator() == dashu::integer::UBig::ONE;
-                float_val_string(f, rbig_signum(v) == 0, is_int).unwrap_or_else(|| self.to_string())
+                let fv = crate::helpers::rbig_to_fbig(v.clone());
+                let (f, _) = fbig_to_ieee(&fv, crate::helpers::IEEE_F64);
+                // `IsInt` of the rounded float, not of the fraction.
+                let is_int = fv.repr().exponent() >= 0 || fv.repr().significand().is_zero();
+                float_val_string(f, rbig_signum(v) == 0, is_int).unwrap_or_else(|| float_val_string_out_of_range(&fv))
             }
             Value::Float(v) => {
                 let (f, _) = float64_val(self);
                 let repr = v.repr();
                 let is_int = repr.exponent() >= 0 || repr.significand().is_zero();
-                float_val_string(f, fbig_is_zero(v), is_int).unwrap_or_else(|| self.to_string())
+                float_val_string(f, fbig_is_zero(v), is_int).unwrap_or_else(|| float_val_string_out_of_range(v))
             }
             Value::Complex { re, im } => format!("({} + {}i)", re.go_string(), im.go_string()),
             _ => self.to_string(),
@@ -652,10 +641,7 @@ fn quote_shortened(s: &[u8]) -> String {
 /// The float64-range half of Go's `floatVal.String`: `%.6g`, or the shortest
 /// `%g` when `%.6g` would hide that a non-integer is not an integer. `None`
 /// when `f` (the nearest float64) underflows to 0 or overflows to infinity;
-/// the caller then falls back to the exact form.
-// DEFERRED: Go's manual mantissa/exponent form (`%.6ge%+d`) for values out of
-// float64 range (both floats and fractions: `1e-400` prints as its exact
-// fraction instead of `1e-400`).
+/// the caller then uses [`float_val_string_out_of_range`].
 fn float_val_string(f: f64, is_zero: bool, is_int: bool) -> Option<String> {
     if is_zero != (f == 0.0) || f.is_infinite() {
         return None;
@@ -665,6 +651,36 @@ fn float_val_string(f: f64, is_zero: bool, is_int: bool) -> Option<String> {
         return Some(format_g(f, None));
     }
     Some(s)
+}
+
+/// The out-of-float64-range half of Go's `floatVal.String` (also reached by
+/// `ratVal.String` through `rtof`): an approximate manual conversion to
+/// `%.6ge%+d`. `mant` is the float with its exponent removed
+/// (`0.5 <= |mant| < 1`), rounded to a float64; the decimal exponent is
+/// `exp * log10(2)` truncated, its fractional part folded back into `mant`.
+fn float_val_string_out_of_range(v: &BinFloat) -> String {
+    use dashu::base::BitTest;
+    let repr = v.repr();
+    let sig = repr.significand();
+    let bits = sig.bit_len() as i64;
+    let exp = repr.exponent() as i64 + bits;
+    // mant.Float64(): round to 53 bits (nearest even), then it is exact.
+    let m53 = crate::helpers::round_to_prec(sig.clone(), 0, 53);
+    let r = m53.repr();
+    let hi = i64::try_from(r.significand()).expect("53-bit significand fits i64");
+    let mut m = hi as f64 * 2f64.powi((r.exponent() as i64 - bits) as i32);
+    let d = exp as f64 * std::f64::consts::LOG10_2;
+    let mut e = d as i64;
+    m *= 10f64.powf(d - e as f64);
+    let am = m.abs();
+    if am < 1.0 - 0.5e-6 {
+        m *= 10.0;
+        e -= 1;
+    } else if am >= 10.0 {
+        m /= 10.0;
+        e += 1;
+    }
+    format!("{}e{:+}", format_g(m, Some(6)), e)
 }
 
 /// Go's `strconv.FormatFloat(f, 'g', prec, 64)` (`prec` `None` = shortest):

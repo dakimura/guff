@@ -7,9 +7,8 @@
 //! common representation.
 
 use dashu::base::{BitTest, Sign};
-use dashu::float::round::mode::HalfEven;
 use dashu::float::FBig;
-use dashu::integer::IBig;
+use dashu::integer::{IBig, UBig};
 use dashu::rational::RBig;
 
 use crate::value::{BinFloat, Value, PREC};
@@ -82,15 +81,19 @@ pub(crate) fn small_int(x: &IBig) -> bool {
     x.bit_len() < MAX_EXP as usize
 }
 
-/// Mirror of `smallFloat` in Go: a float is "small" when its base-2 exponent
-/// stays within `±MAX_EXP`. Operations that would convert this float to a
+/// Mirror of `smallFloat` in Go: a float is "small" when its big.Float
+/// exponent (`x.MantExp(nil)`, the `0.5 <= mantissa < 1` one) lies strictly
+/// inside `±MAX_EXP`. Operations that would convert this float to a
 /// rational/integer use this to avoid producing huge representations.
 pub(crate) fn small_float(f: &BinFloat) -> bool {
+    if f.repr().is_infinite() {
+        return false;
+    }
     if is_zero(f) {
         return true;
     }
-    let exp = base2_exponent(f);
-    -MAX_EXP < exp && exp < MAX_EXP
+    let exp = mant_exp(f);
+    -(MAX_EXP as i64) < exp && exp < MAX_EXP as i64
 }
 
 /// Returns true when `f` represents zero (positive or negative).
@@ -106,15 +109,12 @@ pub(crate) fn is_finite(f: &BinFloat) -> bool {
     !f.repr().is_infinite()
 }
 
-/// Approximate base-2 exponent of a (non-zero) [`BinFloat`]. The mantissa is
-/// stored as a signed `IBig` significand `m` plus an exponent `e` such that the
-/// value is `m * 2^e`; the magnitude exponent is `e + bit_len(|m|) - 1`.
-pub(crate) fn base2_exponent(f: &BinFloat) -> i32 {
+/// big.Float's `MantExp` of a non-zero finite [`BinFloat`]: dashu stores
+/// `significand * 2^exponent`, big.Float `0.5 <= mantissa < 1`, so the
+/// exponent is the exclusive top-bit position.
+pub(crate) fn mant_exp(f: &BinFloat) -> i64 {
     let repr = f.repr();
-    let exp = repr.exponent();
-    let bits = repr.significand().bit_len();
-    let mag_bits = if bits == 0 { 0 } else { bits as isize - 1 };
-    (exp + mag_bits) as i32
+    repr.exponent() as i64 + repr.significand().bit_len() as i64
 }
 
 // ----------------------------------------------------------------------------
@@ -143,8 +143,128 @@ pub(crate) fn ibig_to_rbig(x: IBig) -> RBig {
 
 /// `IBig` → binary float at [`PREC`] precision.
 pub(crate) fn ibig_to_fbig(x: IBig) -> BinFloat {
-    let f = FBig::<HalfEven, 2>::from_parts(x, 0);
-    f.with_precision(PREC).value()
+    round_to_prec(x, 0, PREC)
+}
+
+/// The exact value `sig * 2^exp` rounded to nearest-even at `prec` bits.
+///
+/// dashu-float's own rounding (`with_precision`, `Context`) cannot be used
+/// for this: its `round_fract` decides "above half" from a `log2_bounds`
+/// estimate, and when the dropped bits are a multiple of 64 it gets that
+/// wrong — `2^640 - 1` at 512 bits stays `2^640 - 2^128` instead of
+/// rounding up to `2^640`, as does a dropped part of exactly half plus one.
+/// Here the half bit and the sticky bits are read directly; the rounded
+/// significand has at most `prec + 1` bits and only trailing zeros past
+/// `prec`, so the final `with_precision` is exact.
+pub(crate) fn round_to_prec(sig: IBig, exp: isize, prec: usize) -> BinFloat {
+    use dashu::base::UnsignedAbs;
+    let bits = sig.bit_len();
+    if bits <= prec {
+        return FBig::from_parts(sig, exp).with_precision(prec).value();
+    }
+    let shift = bits - prec;
+    let neg = sig.sign() == Sign::Negative;
+    let mag = sig.unsigned_abs();
+    let mut hi = &mag >> shift;
+    let half = mag.bit(shift - 1);
+    let sticky = mag.trailing_zeros().is_some_and(|tz| tz < shift - 1);
+    if half && (sticky || hi.bit(0)) {
+        hi += UBig::ONE;
+    }
+    let hi = IBig::from(hi);
+    let hi = if neg { -hi } else { hi };
+    FBig::from_parts(hi, exp + shift as isize)
+        .with_precision(prec)
+        .value()
+}
+
+/// An IEEE binary format for [`exact_to_ieee`]: `prec` significand bits,
+/// the smallest normal is `2^(emin-1)`, values reach up to `2^emax`.
+#[derive(Clone, Copy)]
+pub(crate) struct Ieee {
+    prec: i64,
+    emin: i64,
+    emax: i64,
+}
+
+pub(crate) const IEEE_F64: Ieee = Ieee { prec: 53, emin: -1021, emax: 1024 };
+pub(crate) const IEEE_F32: Ieee = Ieee { prec: 24, emin: -125, emax: 128 };
+
+/// `2^e` as an f64, for `-1074 <= e <= 1023`.
+fn pow2(e: i64) -> f64 {
+    if e >= -1022 {
+        f64::from_bits(((e + 1023) as u64) << 52)
+    } else {
+        f64::from_bits(1u64 << (e + 1074))
+    }
+}
+
+/// The exact value `sig * 2^exp` rounded to the nearest value of `fmt`
+/// (ties to even), with its subnormals and overflow to ±Inf, and whether
+/// that was exact: big.Float's `Float64`/`Float32`. dashu's `to_f64` rounds
+/// subnormals wrongly (`1.5 * 2^-1075` became 0, not `2^-1074`). A `float32`
+/// result is returned as the f64 holding it exactly.
+pub(crate) fn exact_to_ieee(sig: &IBig, exp: isize, fmt: Ieee) -> (f64, bool) {
+    use dashu::base::UnsignedAbs;
+    if sig.is_zero() {
+        return (0.0, true);
+    }
+    let neg = sig.sign() == Sign::Negative;
+    let mag = sig.clone().unsigned_abs();
+    let bits = mag.bit_len() as i64;
+    let top = exp as i64 + bits; // 2^(top-1) <= |x| < 2^top
+    // Significand bits available at this magnitude (fewer when subnormal).
+    let prec = if top >= fmt.emin { fmt.prec } else { top - (fmt.emin - fmt.prec) };
+    let (v, exact) = if prec < 0 {
+        (0.0, false)
+    } else if prec == 0 {
+        // Between half the smallest subnormal and it: exactly half is a tie
+        // that rounds to even (0).
+        let tie = mag.trailing_zeros() == Some(bits as usize - 1);
+        (if tie { 0.0 } else { pow2(fmt.emin - fmt.prec) }, false)
+    } else {
+        let shift = bits - prec;
+        let exact = shift <= 0 || mag.trailing_zeros().is_some_and(|tz| tz as i64 >= shift);
+        let r = round_to_prec(IBig::from(mag), exp, prec as usize);
+        let rs = u64::try_from(r.repr().significand()).expect("rounded significand fits u64");
+        let re = r.repr().exponent() as i64;
+        if re + (64 - rs.leading_zeros() as i64) > fmt.emax {
+            (f64::INFINITY, false)
+        } else {
+            (rs as f64 * pow2(re), exact)
+        }
+    };
+    (if neg { -v } else { v }, exact)
+}
+
+/// big.Rat's `Float64`/`Float32`: the exact quotient rounded once to `fmt`.
+/// The integer quotient keeps at least two bits past `fmt`'s precision and
+/// a sticky bit for a non-zero remainder, so the one rounding is correct.
+///
+/// Below half the smallest subnormal `quotToFloat64` skips its subnormal
+/// step: the result is ±0, and it is called exact when the quotient is
+/// exact and fits `fmt`'s precision (`0x1p-1076` is `(0, true)`). That
+/// flag is Go's, and `Float64Val` passes it on.
+pub(crate) fn rbig_to_ieee(r: &RBig, fmt: Ieee) -> (f64, bool) {
+    use dashu::base::{DivRem, UnsignedAbs};
+    let (num, den) = (r.numerator(), r.denominator());
+    if num.is_zero() {
+        return (0.0, true);
+    }
+    let neg = num.sign() == Sign::Negative;
+    let mag = num.clone().unsigned_abs();
+    let k = (fmt.prec as usize + 2 + den.bit_len()).saturating_sub(mag.bit_len());
+    let (q, rem) = (mag << k).div_rem(den);
+    // 2^(top-1) <= |r| < 2^top.
+    let top = q.bit_len() as i64 - k as i64;
+    if top < fmt.emin - fmt.prec {
+        let width = q.bit_len() - q.trailing_zeros().unwrap_or(0);
+        let exact = rem.is_zero() && width as i64 <= fmt.prec;
+        return (if neg { -0.0 } else { 0.0 }, exact);
+    }
+    let sig = IBig::from((q << 1) | UBig::from(u8::from(!rem.is_zero())));
+    let sig = if neg { -sig } else { sig };
+    exact_to_ieee(&sig, -(k as isize) - 1, fmt)
 }
 
 /// `RBig` → binary float at [`PREC`] precision.
@@ -169,7 +289,7 @@ pub(crate) fn round_exact(sig: IBig, exp: isize) -> BinFloat {
     if (exp as i64 + sig.bit_len() as i64) < i32::MIN as i64 {
         return BinFloat::ZERO.with_precision(PREC).value();
     }
-    let f = FBig::from_parts(sig, exp).with_precision(PREC).value();
+    let f = round_to_prec(sig, exp, PREC);
     let r = f.repr();
     if r.exponent() as i64 + r.significand().bit_len() as i64 > i32::MAX as i64 {
         return BinFloat::INFINITY;
