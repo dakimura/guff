@@ -39523,3 +39523,18 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: `matchTypes`（mayConvert）、`binary` の不一致の報告、`check.op`、`comparison`、`incomparableCause` を移植した。`comparable_type` の cause は型付きの `TypeError` にした（struct は field 名ではなく field の型、array は配列型を出す）。`convert_untyped` の文言は `safeUnderlying(target)` を使う（`err == "x"` → `interface{Error() string}`）。min/max の不一致の文言も直した。`expr_string` は BinaryExpr の左スパインを反復で辿る。深い連鎖の途中に不一致があると、文言に式全体を出すときに再帰でスタックが溢れたため（deep_binary_chain が検出した）。
 - **測定**: go1.27.1 の go/types を呼ぶ probe と比べた。エラー 95 件の全文と位置、basic literal・nil の記録型 47 件が完全一致した（`crates/guff-types/tests/binary_mismatch.rs`。fixture は `testdata/types_binary_mismatch.go`／`types_untyped_nil_default.go`）。
 - **残り**: 複素数の除算での divisor underflow（expr.go の go.dev/issue/20227）は未移植。`shift` の文言は未照合。
+
+### 2026-12-05 — shift の型エラーと定数畳み込みを go/types に揃える（Checker.shift）
+
+- **症状**:
+  - **正しい Go を拒否していた**。`_ = 2.0 << 3` と `var h int = 1.0 << u` で guff は `shifted operand must be integer` を出し、パッケージが ill-typed になっていた。上流は lhs を `constant.ToInt` してから整数かを見るが、guff は untyped int／rune の型しか許していなかった。
+  - `x := 2.0 << 3` の型が `float64` になっていた。上流は、整数でない untyped 定数 lhs の定数シフトの結果を untyped int にするので `int`。
+  - `1 << -1` は `constant shift overflow` になっていた。シフト量を `count as u32` で切り詰めていたため。上流は `invalid operation: negative shift count -1 (untyped int constant)`。`1 << 1000000` も上流は `invalid shift count`（shiftBound 1074）。
+  - untyped 定数のシフト量（`1 << 1.5`・`1 << "a"`）は、上流では `uint` への representable／convertUntyped のエラー（`1.5 (untyped float constant) truncated to uint`）になる。guff は `shift count must be integer` だった。
+  - 文言に `invalid operation:` prefix と operand（`f (variable of type float64)`）が無く、位置は演算子だった。上流は lhs のエラーを x、count のエラーを y の位置に出す。遅延検査（`var g float64 = 1 << u`）の文言は `shifted operand 1 (type float64) must be integer`。
+  - go1.13 未満の signed shift count（`requires go1.13 or later`）は未実装だった。
+  - 型付き定数の overflow は `under(x.typ)` で測る（`I8(1) << 7` → `overflows int8`）。式も `int8(1) << 8` 全体を出す（guff は lhs だけだった）。
+  - `guff_constant::shift` の Int64 の SHR は、シフト量が 64 以上だと debug で panic、release で wrap していた（`1 >> 100`、`-8 >> 70`）。
+- **修正**: `Checker.shift` を上流の順序（lhs → count → 定数×定数の shiftBound → untyped lhs の遅延）で移植した。`overflow` は underlying で representable を呼ぶ。`update_expr_type` の is_lhs の文言を直した。`shift` の Int64 SHR は 63 で頭打ちにした。
+- **測定**: go1.27.1 の go/types を呼ぶ probe と比べた。エラー 38＋3＋3＋2 件の全文と位置、シフト式と lhs の記録型・定数値 26 件が完全一致した。定数 lhs の `c <<= 1000` は上流どおり nopos・式なしで出る（`x.expr = e` が nil になるため。self-review で発見）（`crates/guff-types/tests/shift_errors.rs`。fixture は `testdata/types_shift*.go`）。
+- **残り**: 複素数の除算での divisor underflow（go.dev/issue/20227）。

@@ -1,0 +1,26 @@
+8:6 int = 16
+8:6 untyped float = 2
+9:6 int = 0
+9:6 untyped int = 1
+10:6 int = -1
+10:6 untyped int = -8
+11:6 int = -1
+11:6 untyped int = -8
+12:6 rune = 388
+12:6 untyped rune = 97
+13:6 float64
+13:6 <none>
+14:6 int = unknown
+14:6 untyped int = 1
+15:6 int64 = 0
+15:6 int64 = 1
+16:6 uint64 = 9223372036854775808
+16:6 uint64 = 1
+17:6 int
+17:6 int
+18:18 float64
+18:18 <none>
+20:7 int = 16
+20:7 untyped float = 2
+22:6 int = 2
+22:6 untyped float = 4

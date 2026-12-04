@@ -318,7 +318,8 @@ pub fn shift(x: Value, op: Token, s: u32) -> Value {
                     let z = i64_to_ibig(v) << (s as usize);
                     make_int(z)
                 }
-                Token::SHR => Value::Int64(v >> s),
+                // Arithmetic shift; a count past the width leaves the sign.
+                Token::SHR => Value::Int64(v >> s.min(63)),
                 _ => panic!("invalid shift {:?} {} {}", v, op.as_str(), s),
             }
         }

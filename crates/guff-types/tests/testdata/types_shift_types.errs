@@ -1,0 +1,3 @@
+a.go:13:6: invalid operation: shifted operand 1.0 (type float64) must be integer
+a.go:14:8: constant shift overflow
+a.go:18:18: invalid operation: shifted operand 3 (type float64) must be integer

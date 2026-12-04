@@ -1,0 +1,4 @@
+-: constant overflow
+a.go:7:2: cannot assign to c (neither addressable nor a map index expression)
+-: 1024 (constant of type int8) overflows int8
+a.go:9:2: cannot assign to c (neither addressable nor a map index expression)

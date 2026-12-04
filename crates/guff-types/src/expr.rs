@@ -30,11 +30,14 @@
 
 use guff::ast::{BasicLit, BinaryExpr, Expr, Ident, StarExpr, UnaryExpr};
 use guff::token::Token;
-use guff_constant::{binary_op, compare, make_bool, shift, sign, uint64_val, unary_op, Value};
+use guff_constant::{
+    binary_op, compare, make_bool, shift, sign, to_int, uint64_val, unary_op, Kind, Value,
+};
 use guff_types_errors::Code;
 
 use crate::arena::{ObjectData, ObjectId, TypeData, TypeId};
 use crate::basic::BasicKind;
+use crate::version::go1_13;
 use crate::check::Checker;
 use crate::object::builtin::ExprKind;
 use crate::operand::{composite_kind, Operand, OperandMode};
@@ -42,7 +45,7 @@ use crate::conversions::is_pointer;
 use crate::exprstring::expr_string;
 use crate::pointer::{new_pointer, pointer_elem};
 use crate::predicates::{
-    all_boolean, all_integer, all_numeric, all_numeric_or_string, all_ordered, all_string,
+    all_boolean, all_integer, all_numeric, all_unsigned, all_numeric_or_string, all_ordered, all_string,
     default_type, has_nil, identical, is_integer, is_interface,
     is_non_type_param_interface, is_type_param, is_typed, is_unsigned, is_untyped, is_valid,
 };
@@ -723,7 +726,7 @@ impl Checker {
         }
 
         if is_shift_op(op) {
-            self.shift(x, &mut y, op_pos, op);
+            self.shift(x, &mut y, e, op_pos, op);
             return;
         }
 
@@ -1090,72 +1093,188 @@ impl Checker {
 
     /// Type-check a shift (`x << y` / `x >> y`).
     ///
-    /// Simplified `Checker.shift`: handles the common constant case and the
-    /// non-constant value case. The full untyped-lhs / delayed-type machinery
-    /// (Go's `updateExprType` interplay) is DEFERRED.
-    fn shift<'a>(&mut self, x: &mut Operand<'a>, y: &mut Operand<'a>, op_pos: u32, op: Token) {
+    /// Equivalent to `Checker.shift` (go1.27 expr.go). `e` is the whole shift
+    /// expression; it is `None` for an assignment operation (`x <<= y`), where
+    /// `x` is addressable and so never a constant.
+    ///
+    /// An untyped constant lhs under a non-constant count keeps its untyped
+    /// type and is marked `is_lhs` in the untyped map; `update_expr_type`
+    /// reports it once the final type is known to be a non-integer.
+    fn shift<'a>(
+        &mut self,
+        x: &mut Operand<'a>,
+        y: &mut Operand<'a>,
+        e: Option<&'a Expr>,
+        op_pos: u32,
+        op: Token,
+    ) {
         let xt = x.typ.unwrap_or_else(|| self.invalid_type());
 
-        // The shift count must be an integer.
-        let yt = y.typ.unwrap_or_else(|| self.invalid_type());
-        if !all_integer(&mut self.types, &self.objects, &self.packages, yt) {
-            self.error(
-                op_pos,
-                Code::InvalidShiftCount,
-                "shift count must be integer",
-            );
-            x.mode = OperandMode::Invalid;
-            return;
-        }
+        // `constant.ToInt`: an untyped constant such as `2.0` is still a
+        // valid shifted operand.
+        let xval = match (&x.mode, &x.val) {
+            (OperandMode::Constant, Some(v)) => Some(to_int(v.clone())),
+            _ => None,
+        };
 
-        // The left operand must be an integer (or an untyped constant that can
-        // become one).
-        let x_int_ok = all_integer(&mut self.types, &self.objects, &self.packages, xt)
-            || (x.mode == OperandMode::Constant && is_untyped_int_const(&self.types, xt));
-        if !x_int_ok {
+        let lhs_ok = all_integer(&mut self.types, &self.objects, &self.packages, xt)
+            || (is_untyped(&self.types, xt)
+                && xval.as_ref().is_some_and(|v| v.kind() == Kind::Int));
+        if !lhs_ok {
+            // shift has no chance
+            let xs = self.operand_string_of(x);
             self.error(
-                op_pos,
+                x.pos() as u32,
                 Code::InvalidShiftOperand,
-                "shifted operand must be integer",
+                format!("invalid operation: shifted operand {xs} must be integer"),
             );
             x.mode = OperandMode::Invalid;
             return;
         }
 
-        if x.mode == OperandMode::Constant && y.mode == OperandMode::Constant {
-            let (xv, yv) = match (&x.val, &y.val) {
-                (Some(a), Some(b)) => (a.clone(), b.clone()),
-                _ => {
-                    x.val = Some(Value::Unknown);
+        // spec: "The right operand in a shift expression must have integer
+        // type or be an untyped constant representable by a value of type
+        // uint." Constants are checked for representability, but not
+        // converted (go.dev/issue/47243).
+        let yt = y.typ.unwrap_or_else(|| self.invalid_type());
+        let mut yval = None;
+        if y.mode == OperandMode::Constant {
+            // Provide a good error message for negative shift counts:
+            // consider -1 and 1.0, but not -1.1.
+            let yv = y.val.clone().map(to_int).unwrap_or(Value::Unknown);
+            if yv.kind() == Kind::Int && sign(&yv) < 0 {
+                let ys = self.operand_string_of(y);
+                self.error(
+                    y.pos() as u32,
+                    Code::InvalidShiftCount,
+                    format!("invalid operation: negative shift count {ys}"),
+                );
+                x.mode = OperandMode::Invalid;
+                return;
+            }
+            yval = Some(yv);
+
+            if is_untyped(&self.types, yt) {
+                // Check representability here rather than below: is_integer
+                // includes untyped integers (go.dev/issue/43697).
+                let uint = self.basic(BasicKind::Uint);
+                self.representable(y, uint);
+                if y.mode == OperandMode::Invalid {
+                    x.mode = OperandMode::Invalid;
                     return;
                 }
-            };
-            let (count, _) = uint64_val(&yv);
-            x.val = Some(shift(xv, op, count as u32));
-            // expr set by raw_expr
-            self.overflow(x, op_pos, op_name_binary(Token::SHL));
-            // If x was untyped, it stays untyped int here (default applied
-            // later). x.typ is unchanged.
-            return;
-        }
-
-        // Non-constant shift with an untyped constant lhs: per spec the lhs
-        // keeps the type it would have on its own, so leave it untyped and mark
-        // its node as a shift-lhs operand. When it later materialises, its
-        // final type is checked to be an integer (Go's `info.isLhs = true`).
-        if x.mode == OperandMode::Constant && is_untyped(&self.types, xt) {
-            if let Some(xe) = x.expr {
-                if let Some(info) = self.untyped.get_mut(&xe.id()) {
-                    info.is_lhs = true;
+            }
+        } else if all_integer(&mut self.types, &self.objects, &self.packages, yt) {
+            if !all_unsigned(&mut self.types, &self.objects, &self.packages, yt) {
+                let ys = self.operand_string_of(y);
+                if !self.verify_versionf(
+                    y.pos() as u32,
+                    &go1_13(),
+                    format!("invalid operation: signed shift count {ys}"),
+                ) {
+                    x.mode = OperandMode::Invalid;
+                    return;
                 }
             }
-            x.mode = OperandMode::Value;
+        } else if is_untyped(&self.types, yt) {
+            // This is incorrect, but preserves pre-existing behavior
+            // (go.dev/issue/47410).
+            let uint = self.basic(BasicKind::Uint);
+            self.convert_untyped(y, uint);
+            if y.mode == OperandMode::Invalid {
+                x.mode = OperandMode::Invalid;
+                return;
+            }
+        } else {
+            let ys = self.operand_string_of(y);
+            self.error(
+                y.pos() as u32,
+                Code::InvalidShiftCount,
+                format!("invalid operation: shift count {ys} must be integer"),
+            );
+            x.mode = OperandMode::Invalid;
             return;
         }
 
-        // Non-constant shift: result has the type of the left operand.
+        if x.mode == OperandMode::Constant {
+            if y.mode == OperandMode::Constant {
+                // If either x or y has an unknown value, the result is unknown.
+                let x_unknown = x.val.as_ref().is_none_or(|v| v.kind() == Kind::Unknown);
+                let y_unknown = y.val.as_ref().is_none_or(|v| v.kind() == Kind::Unknown);
+                if x_unknown || y_unknown {
+                    x.val = Some(Value::Unknown);
+                    // Ensure the correct type — see below.
+                    if !is_integer(&self.types, xt) {
+                        x.typ = Some(self.basic(BasicKind::UntypedInt));
+                    }
+                    return;
+                }
+                // The count must be within reasonable bounds in constant
+                // shifts, so smallestFloat64 is expressible (go.dev/issue/44057).
+                const SHIFT_BOUND: u64 = 1023 - 1 + 52;
+                let (s, ok) = uint64_val(yval.as_ref().unwrap_or(&Value::Unknown));
+                if !ok || s > SHIFT_BOUND {
+                    let ys = self.operand_string_of(y);
+                    self.error(
+                        y.pos() as u32,
+                        Code::InvalidShiftCount,
+                        format!("invalid operation: invalid shift count {ys}"),
+                    );
+                    x.mode = OperandMode::Invalid;
+                    return;
+                }
+                // The lhs is representable as an integer but may not be one
+                // (e.g. 2.0, an untyped float): make the result an integer.
+                if !is_integer(&self.types, xt) {
+                    x.typ = Some(self.basic(BasicKind::UntypedInt));
+                }
+                // x is a constant, so xval is Some and of Int kind.
+                let xv = xval.unwrap_or(Value::Unknown);
+                x.val = Some(shift(xv, op, s as u32));
+                // Go sets `x.expr = e` even when it is nil (`c <<= 1000` on a
+                // constant `c`): the overflow is then reported at nopos with
+                // no operator name and no expression.
+                x.expr = e;
+                match e {
+                    Some(_) => self.overflow(x, op_pos, op_name_binary(op)),
+                    None => self.overflow(x, 0, ""),
+                }
+                return;
+            }
+
+            // Non-constant shift with constant lhs.
+            if is_untyped(&self.types, xt) {
+                // spec: "If the left operand of a non-constant shift
+                // expression is an untyped constant, the type of the constant
+                // is what it would be if the shift expression were replaced by
+                // its left operand alone." Delay the check until the final
+                // type is known by marking the lhs as a shift operand. The
+                // entry may be missing when a declaration cycle evaluates the
+                // same expression twice (go.dev/issue/11347).
+                if let Some(xe) = x.expr {
+                    if let Some(info) = self.untyped.get_mut(&xe.id()) {
+                        info.is_lhs = true;
+                    }
+                }
+                // keep x's type
+                x.mode = OperandMode::Value;
+                return;
+            }
+        }
+
+        // Non-constant shift: the lhs must be an integer.
+        if !all_integer(&mut self.types, &self.objects, &self.packages, xt) {
+            let xs = self.operand_string_of(x);
+            self.error(
+                x.pos() as u32,
+                Code::InvalidShiftOperand,
+                format!("invalid operation: shifted operand {xs} must be integer"),
+            );
+            x.mode = OperandMode::Invalid;
+            return;
+        }
+
         x.mode = OperandMode::Value;
-        // x.typ unchanged.
     }
 
     /// Resolve an identifier operand.
@@ -1386,15 +1505,6 @@ fn binary_op_ok(
         Token::LAND | Token::LOR => all_boolean(arena, objects, packages, t),
         _ => false,
     }
-}
-
-/// Reports whether `t` is the untyped-int/rune basic type (used to permit an
-/// untyped constant on the left of a shift).
-fn is_untyped_int_const(arena: &crate::arena::TypeArena, t: crate::TypeId) -> bool {
-    matches!(
-        arena.get(t.underlying(arena)),
-        crate::arena::TypeData::Basic(b) if matches!(b.kind(), BasicKind::UntypedInt | BasicKind::UntypedRune)
-    )
 }
 
 /// Reports whether unary operator `op` is defined on an operand of type `t`.

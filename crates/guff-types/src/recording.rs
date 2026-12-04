@@ -405,11 +405,16 @@ impl Checker {
             && !crate::predicates::all_integer(&mut self.types, &self.objects, &self.packages, typ)
         {
             // The lhs of a non-constant shift must end up an integer type.
+            // Go formats the expression here, not an operand.
             let es = self.type_str(typ);
             self.error(
                 e.pos().0 as u32,
                 Code::InvalidShiftOperand,
-                format!("shifted operand (type {}) must be integer", es),
+                format!(
+                    "invalid operation: shifted operand {} (type {}) must be integer",
+                    crate::exprstring::expr_string(e),
+                    es
+                ),
             );
             return;
         }
