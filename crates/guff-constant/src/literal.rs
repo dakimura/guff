@@ -9,13 +9,13 @@
 //! parsing that are relevant to Go literal syntax. Invalid input produces
 //! [`Value::Unknown`], matching Go's behavior.
 
-use dashu::base::{BitTest, UnsignedAbs};
+use dashu::base::BitTest;
 
 use dashu::integer::{IBig, UBig};
 use dashu::rational::RBig;
 use guff::token::Token;
 
-use crate::helpers::{ibig_to_fbig, make_complex, make_int, make_rat, rbig_to_fbig, small_int};
+use crate::helpers::{make_complex, make_int};
 use crate::value::{make_int64, make_string_bytes, BinFloat, Value, PREC};
 
 /// Parses a Go literal string into a constant [`Value`].
@@ -51,88 +51,268 @@ pub fn make_from_literal(lit: &str, tok: Token, _zero: u32) -> Value {
 }
 
 // ----------------------------------------------------------------------------
+// Number scanning: ports of math/big's `scanSign`, `nat.scan` (base 0) and
+// `scanExponent`, which go/constant reaches through `Int.SetString(lit, 0)`,
+// `Float.SetString` and `Rat.SetString`. They decide which spellings are
+// numbers: a base prefix (`0b`, `0o`, `0x`, or a legacy-octal `0` for
+// integers), `_` only after a digit or the prefix and before a digit, and a
+// radix point in any base for floats.
+
+/// The literal as Go's `strings.Reader` used as an `io.ByteScanner`.
+struct Reader<'a> {
+    s: &'a [u8],
+    i: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn new(s: &'a str) -> Self {
+        Reader { s: s.as_bytes(), i: 0 }
+    }
+
+    fn read(&mut self) -> Option<u8> {
+        let c = *self.s.get(self.i)?;
+        self.i += 1;
+        Some(c)
+    }
+
+    /// Only after a successful [`Reader::read`], as Go's `UnreadByte`.
+    fn unread(&mut self) {
+        self.i -= 1;
+    }
+
+    fn at_eof(&self) -> bool {
+        self.i >= self.s.len()
+    }
+}
+
+/// `scanSign`: an optional `+` or `-`. `None` on an empty string (Go's EOF
+/// error).
+fn scan_sign(r: &mut Reader) -> Option<bool> {
+    match r.read()? {
+        b'-' => Some(true),
+        b'+' => Some(false),
+        _ => {
+            r.unread();
+            Some(false)
+        }
+    }
+}
+
+/// `nat.scan(r, 0, frac_ok)`: the magnitude, the base it was written in, and
+/// the digit count — or, when a radix point was seen, `-(digits after it)`.
+/// `None` is any of Go's errors (no digits, a misplaced `_`).
+fn nat_scan(r: &mut Reader, mut frac_ok: bool) -> Option<(UBig, u32, i64)> {
+    let mut prev = b'.';
+    let mut inval_sep = false;
+    let mut ch = r.read();
+    let (mut b, mut prefix) = (10u32, 0u8);
+    let mut count: i64 = 0;
+    if ch == Some(b'0') {
+        prev = b'0';
+        count = 1;
+        ch = r.read();
+        if let Some(c) = ch {
+            match c {
+                b'b' | b'B' => (b, prefix) = (2, b'b'),
+                b'o' | b'O' => (b, prefix) = (8, b'o'),
+                b'x' | b'X' => (b, prefix) = (16, b'x'),
+                _ if !frac_ok => (b, prefix) = (8, b'0'),
+                _ => {}
+            }
+            if prefix != 0 {
+                count = 0; // the prefix is not counted
+                if prefix != b'0' {
+                    ch = r.read();
+                }
+            }
+        }
+    }
+    let mut digits = String::new();
+    let mut dp: i64 = -1;
+    while let Some(c) = ch {
+        if c == b'.' && frac_ok {
+            frac_ok = false;
+            if prev == b'_' {
+                inval_sep = true;
+            }
+            prev = b'.';
+            dp = count;
+        } else if c == b'_' {
+            if prev != b'0' {
+                inval_sep = true;
+            }
+            prev = b'_';
+        } else {
+            let d1 = match c {
+                b'0'..=b'9' => u32::from(c - b'0'),
+                b'a'..=b'z' => u32::from(c - b'a') + 10,
+                b'A'..=b'Z' => u32::from(c - b'A') + 10,
+                _ => u32::MAX,
+            };
+            if d1 >= b {
+                r.unread(); // not part of the number
+                break;
+            }
+            prev = b'0';
+            count += 1;
+            digits.push(c as char);
+        }
+        ch = r.read();
+    }
+    if inval_sep || prev == b'_' {
+        return None;
+    }
+    if count == 0 {
+        if prefix == b'0' {
+            // A lone legacy-octal `0`.
+            return Some((UBig::ZERO, 10, 1));
+        }
+        return None;
+    }
+    let z = if digits.is_empty() {
+        // Only the leading `0` (`0`, `0.`).
+        UBig::ZERO
+    } else {
+        UBig::from_str_radix(&digits, b).ok()?
+    };
+    if dp >= 0 {
+        count = dp - count;
+    }
+    Some((z, b, count))
+}
+
+/// `scanExponent(r, true, true)`: an optional `e`/`E` (base 10) or `p`/`P`
+/// (base 2) exponent with `_` separators. `(0, 10)` when there is none.
+fn scan_exponent(r: &mut Reader) -> Option<(i64, u32)> {
+    let Some(ch) = r.read() else {
+        return Some((0, 10));
+    };
+    let base = match ch {
+        b'e' | b'E' => 10,
+        b'p' | b'P' => 2,
+        _ => {
+            r.unread();
+            return Some((0, 10));
+        }
+    };
+    let mut digits = String::new();
+    let mut ch = r.read();
+    if let Some(c @ (b'+' | b'-')) = ch {
+        if c == b'-' {
+            digits.push('-');
+        }
+        ch = r.read();
+    }
+    let mut prev = b'.';
+    let mut inval_sep = false;
+    let mut has_digits = false;
+    while let Some(c) = ch {
+        if c.is_ascii_digit() {
+            digits.push(c as char);
+            prev = b'0';
+            has_digits = true;
+        } else if c == b'_' {
+            if prev != b'0' {
+                inval_sep = true;
+            }
+            prev = b'_';
+        } else {
+            r.unread();
+            break;
+        }
+        ch = r.read();
+    }
+    if !has_digits {
+        return None;
+    }
+    // strconv.ParseInt: an exponent past int64 is an error.
+    let exp: i64 = digits.parse().ok()?;
+    if inval_sep || prev == b'_' {
+        return None;
+    }
+    Some((exp, base))
+}
+
+// ----------------------------------------------------------------------------
 // Integer literals
 
+/// `strconv.ParseInt(lit, 0, 64)`, else `Int.SetString(lit, 0)`: both accept
+/// the same spellings, so one scan serves.
 fn parse_int_lit(lit: &str) -> Option<Value> {
-    let (sign_negative, rest) = strip_sign(lit);
-    let (radix, digits) = detect_int_radix(rest);
-    let cleaned = strip_underscores(digits)?;
-    if cleaned.is_empty() {
+    let mut r = Reader::new(lit);
+    let neg = scan_sign(&mut r)?;
+    let (mag, _, _) = nat_scan(&mut r, false)?;
+    if !r.at_eof() {
         return None;
     }
-    let mag = UBig::from_str_radix(&cleaned, radix).ok()?;
-    let mut value = IBig::from(mag);
-    if sign_negative {
-        value = -value;
-    }
-    // Try the i64 fast path first.
-    if let Ok(v) = i64::try_from(&value) {
-        return Some(make_int64(v));
-    }
-    Some(make_int(value))
-}
-
-fn strip_sign(s: &str) -> (bool, &str) {
-    if let Some(rest) = s.strip_prefix('-') {
-        return (true, rest);
-    }
-    if let Some(rest) = s.strip_prefix('+') {
-        return (false, rest);
-    }
-    (false, s)
-}
-
-/// Detect a Go integer literal's base from its prefix and return the digit
-/// substring with the prefix removed. Recognized prefixes:
-///   `0b` / `0B` → 2,  `0o` / `0O` → 8,  `0x` / `0X` → 16,
-///   leading `0` (no other prefix) with only digit chars → legacy octal,
-///   anything else → 10.
-fn detect_int_radix(s: &str) -> (u32, &str) {
-    if let Some(rest) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        return (16, rest);
-    }
-    if let Some(rest) = s.strip_prefix("0o").or_else(|| s.strip_prefix("0O")) {
-        return (8, rest);
-    }
-    if let Some(rest) = s.strip_prefix("0b").or_else(|| s.strip_prefix("0B")) {
-        return (2, rest);
-    }
-    // Legacy Go octal: a leading 0 (with more digits, all 0-7) means octal.
-    if s.len() > 1 && s.starts_with('0') && s[1..].chars().all(|c| ('0'..='7').contains(&c) || c == '_') {
-        return (8, &s[1..]);
-    }
-    (10, s)
-}
-
-/// Remove ASCII underscores from a digit string. Underscores can only appear
-/// between digits — we return `None` if they appear at the start/end or
-/// adjacent to another underscore. (Go's `strconv.ParseInt` requires the same.)
-fn strip_underscores(s: &str) -> Option<String> {
-    if s.starts_with('_') || s.ends_with('_') || s.contains("__") {
-        return None;
-    }
-    Some(s.chars().filter(|c| *c != '_').collect())
+    let v = IBig::from(mag);
+    Some(make_int(if neg { -v } else { v }))
 }
 
 // ----------------------------------------------------------------------------
 // Float literals
 
-fn parse_float_lit(lit: &str) -> Option<Value> {
-    // Empty isn't a valid Go float literal.
-    if lit.is_empty() {
+/// A scanned float literal: `mant * 2^exp2 * 5^exp5`, the exponents being
+/// the radix point's and the exponent's contributions (Go splits `10^e` into
+/// `2^e * 5^e`).
+struct FloatLit {
+    neg: bool,
+    mant: UBig,
+    exp2: i64,
+    exp5: i64,
+}
+
+/// The scan shared by `Float.SetString` and `Rat.SetString`: sign, mantissa
+/// with an optional radix point in its base, exponent, end of string.
+fn scan_float_lit(lit: &str) -> Option<FloatLit> {
+    let mut r = Reader::new(lit);
+    let neg = scan_sign(&mut r)?;
+    let (mant, base, fcount) = nat_scan(&mut r, true)?;
+    let (exp, ebase) = scan_exponent(&mut r)?;
+    if !r.at_eof() {
         return None;
     }
-    let (sign_negative, rest) = strip_sign(lit);
-    // Hex float?
-    let parsed = if let Some(after_prefix) = rest
-        .strip_prefix("0x")
-        .or_else(|| rest.strip_prefix("0X"))
-    {
-        parse_hex_float(after_prefix)?
+    let (mut exp2, mut exp5) = (0i64, 0i64);
+    if fcount < 0 {
+        let d = fcount;
+        match base {
+            10 => (exp5, exp2) = (d, d),
+            2 => exp2 = d,
+            8 => exp2 = d.wrapping_mul(3),
+            _ => exp2 = d.wrapping_mul(4),
+        }
+    }
+    if ebase == 10 {
+        exp5 = exp5.wrapping_add(exp);
+    }
+    exp2 = exp2.wrapping_add(exp);
+    Some(FloatLit { neg, mant, exp2, exp5 })
+}
+
+/// `makeFloatFromLiteral`: parse as a 512-bit big.Float first, and only when
+/// that float is small (`smallFloat`) re-parse the literal exactly as a
+/// rational. A float that underflowed to zero re-parses as `0` (Go's issue
+/// 20228) — the exact rational of `6e-1886451601` would never finish. The
+/// rational is kept as `ratVal` even when it is an integer (`0x1p2` is a
+/// Float-kind `4`).
+fn parse_float_lit(lit: &str) -> Option<Value> {
+    let l = scan_float_lit(lit)?;
+    let f = big_float_from_lit(&l)?;
+    let v = if f.repr().is_infinite() {
+        Value::Unknown
+    } else if crate::helpers::small_float(&f) {
+        if f.repr().is_zero() {
+            Value::Rat(RBig::ZERO)
+        } else {
+            match rat_from_lit(&l) {
+                Some(r) => Value::Rat(r),
+                None => Value::Float(f),
+            }
+        }
     } else {
-        parse_decimal_float(rest)?
+        Value::Float(f)
     };
-    Some(apply_sign(parsed, sign_negative))
+    Some(apply_sign(v, l.neg))
 }
 
 /// Apply a leading minus sign by negating the numeric `Value`.
@@ -146,107 +326,70 @@ fn apply_sign(v: Value, negative: bool) -> Value {
             None => make_int(-IBig::from(n)),
         },
         Value::Int(n) => make_int(-n),
-        Value::Rat(r) => make_rat(-r),
+        Value::Rat(r) => Value::Rat(-r),
         Value::Float(f) => Value::Float(f.with_precision(PREC).value().neg()),
         other => other,
     }
 }
 
-/// Parse a Go decimal float literal: `[digits][.digits][eE[+-]?digits]`.
-/// At least one digit must appear, and at least one of `.` or exponent if no
-/// fractional digits.
-fn parse_decimal_float(s: &str) -> Option<Value> {
-    let (mantissa, exp) = split_exponent(s, &['e', 'E'])?;
-    let exp: i64 = if exp.is_empty() {
-        0
-    } else {
-        let cleaned = strip_underscores(exp)?;
-        cleaned.parse::<i64>().ok()?
-    };
-    let (int_part, frac_part) = split_at_dot(mantissa);
-    let int_clean = strip_underscores(int_part)?;
-    let frac_clean = strip_underscores(frac_part)?;
-    if int_clean.is_empty() && frac_clean.is_empty() {
-        return None;
-    }
-    let digits = format!("{}{}", int_clean, frac_clean);
-    if digits.is_empty() {
-        return None;
-    }
-    let mantissa_int = UBig::from_str_radix(&digits, 10).ok()?;
-    let mantissa_int = IBig::from(mantissa_int);
-    let final_exp = exp - frac_clean.len() as i64;
-    Some(decimal_to_value(mantissa_int, final_exp))
-}
-
-/// Build a `Value` from a decimal `mantissa * 10^exp`, mirroring Go's
-/// `makeFloatFromLiteral`: parse as a 512-bit big.Float first (`Float.scan`,
-/// see [`big_float_from_decimal`]), and only when that float is small
-/// (`smallFloat`) re-parse the literal exactly as a rational. A float that
-/// underflowed to zero re-parses as `0` (Go's issue 20228) — the exact
-/// rational of `6e-1886451601` would never finish.
-fn decimal_to_value(mantissa: IBig, exp: i64) -> Value {
-    let Some(f) = big_float_from_decimal(&mantissa, exp) else {
-        return Value::Unknown;
-    };
-    if f.repr().is_infinite() {
-        return Value::Unknown;
-    }
-    if big_float_is_small(&f) {
-        if f.repr().is_zero() {
-            return Value::Rat(RBig::ZERO);
-        }
-        if let Some(r) = build_rational_pow10(mantissa, exp) {
-            return Value::Rat(r);
-        }
-    }
-    Value::Float(f)
-}
-
-/// Go's `smallFloat`: big.Float's exponent (`0.5 <= mantissa < 1`) strictly
-/// inside `±maxExp`.
-fn big_float_is_small(f: &BinFloat) -> bool {
-    let repr = f.repr();
-    let bits = repr.significand().bit_len();
-    if bits == 0 {
-        return true;
-    }
-    let e = repr.exponent() as i64 + bits as i64;
-    let max = crate::helpers::MAX_EXP as i64;
-    -max < e && e < max
-}
-
-/// `big.Float.scan` for a base-10 literal `mantissa * 10^exp` at precision
-/// [`PREC`]: the mantissa is exact, `10^exp = 2^exp * 5^exp`, and `5^|exp|`
-/// is built by [`big_float_pow5`] at `PREC + 64` bits, then multiplied or
-/// divided in once with a single rounding to `PREC`. `None` is Go's
-/// `exponent overflow` (the normalised binary exponent leaves int32).
+/// The rest of `big.Float.scan` at precision [`PREC`]: the normalised
+/// binary exponent must fit big.Float's int32 (`None` is Go's `exponent
+/// overflow`); with no decimal exponent the exact mantissa is rounded once,
+/// otherwise `5^|exp5|` from [`big_float_pow5`] is multiplied or divided in
+/// with a single rounding. Past the exponent range the result is ±0 or ±Inf.
 ///
-/// The decimal exponent never becomes an exact power of ten here, so a
-/// literal like `1e-600000000` parses in microseconds.
-fn big_float_from_decimal(mantissa: &IBig, exp: i64) -> Option<BinFloat> {
-    let bits = mantissa.clone().unsigned_abs().bit_len() as i64;
+/// The exponent never becomes an exact power here, so a literal like
+/// `1e-600000000` or `0x1p-2000000000` parses in microseconds.
+fn big_float_from_lit(l: &FloatLit) -> Option<BinFloat> {
+    let bits = l.mant.bit_len() as i64;
     if bits == 0 {
         return Some(BinFloat::ZERO.with_precision(PREC).value());
     }
-    let exp2 = bits.checked_add(exp)?;
-    if exp2 < i32::MIN as i64 || exp2 > i32::MAX as i64 {
+    let top = bits.wrapping_add(l.exp2);
+    if top < i32::MIN as i64 || top > i32::MAX as i64 {
         return None;
     }
-    let e = isize::try_from(exp).ok()?;
-    // `Quo`/`Mul` of the exact mantissa by `5^|exp|`, one rounding each, in
-    // big.Float's exponent range (±0 or ±Inf past it).
-    Some(if exp == 0 {
-        crate::helpers::round_exact(mantissa.clone(), 0)
+    let e = isize::try_from(l.exp2).ok()?;
+    let m = IBig::from(l.mant.clone());
+    Some(if l.exp5 == 0 {
+        crate::helpers::round_exact(m, e)
     } else {
-        let x = BinFloat::from_parts(mantissa.clone(), e);
-        let p = big_float_pow5(exp.unsigned_abs());
-        if exp < 0 {
+        let x = BinFloat::from_parts(m, e);
+        let p = big_float_pow5(l.exp5.unsigned_abs());
+        if l.exp5 < 0 {
             crate::helpers::fbig_quo(&x, &p)
         } else {
             crate::helpers::fbig_mul(&x, &p)
         }
     })
+}
+
+/// The exact `Rat.SetString` of a scanned literal, or `None` where Go gives
+/// up on an excessively large exponent (`|exp5| > 1e6`, `|exp2| > 1e7`).
+fn rat_from_lit(l: &FloatLit) -> Option<RBig> {
+    let mut num = IBig::from(l.mant.clone());
+    let mut den = UBig::ONE;
+    if l.exp5 != 0 {
+        let n = l.exp5.checked_abs()?;
+        if n > 1_000_000 {
+            return None;
+        }
+        let p = UBig::from(5u32).pow(n as usize);
+        if l.exp5 > 0 {
+            num *= IBig::from(p);
+        } else {
+            den = p;
+        }
+    }
+    if !(-10_000_000..=10_000_000).contains(&l.exp2) {
+        return None;
+    }
+    if l.exp2 > 0 {
+        num <<= l.exp2 as usize;
+    } else if l.exp2 < 0 {
+        den <<= (-l.exp2) as usize;
+    }
+    Some(RBig::from_parts(num, den))
 }
 
 /// `big.Float.pow5` on a float of precision `PREC + 64`: `5^n` exactly from
@@ -256,12 +399,15 @@ fn big_float_from_decimal(mantissa: &IBig, exp: i64) -> Option<BinFloat> {
 fn big_float_pow5(n: u64) -> BinFloat {
     const M: u64 = 27;
     // Exact product, one rounding to `prec` (dashu's `Context::mul` can
-    // leave an extra bit; see `binary_op_fbig`).
+    // leave an extra bit, and its rounding misjudges some halves; see
+    // `round_to_prec`).
     let mul = |x: &BinFloat, y: &BinFloat, prec: usize| {
         let (x, y) = (x.repr(), y.repr());
-        BinFloat::from_parts(x.significand() * y.significand(), x.exponent() + y.exponent())
-            .with_precision(prec)
-            .value()
+        crate::helpers::round_to_prec(
+            x.significand() * y.significand(),
+            x.exponent() + y.exponent(),
+            prec,
+        )
     };
     let exact = |k: u64| BinFloat::from(dashu::integer::UBig::from(5u32).pow(k as usize));
     if n <= M {
@@ -278,107 +424,6 @@ fn big_float_pow5(n: u64) -> BinFloat {
         n >>= 1;
     }
     z
-}
-
-fn build_rational_pow10(mantissa: IBig, exp: i64) -> Option<RBig> {
-    if exp >= 0 {
-        let e = usize::try_from(exp).ok()?;
-        let num = mantissa * pow10(e);
-        return Some(RBig::from(num));
-    }
-    let e = usize::try_from(-exp).ok()?;
-    let den = pow10_ubig(e);
-    Some(RBig::from_parts(mantissa, den))
-}
-
-fn pow10(n: usize) -> IBig {
-    IBig::from(10u32).pow(n)
-}
-
-fn pow10_ubig(n: usize) -> UBig {
-    UBig::from(10u32).pow(n)
-}
-
-/// True iff `r`'s numerator and denominator are both "small" enough to keep
-/// in rational form rather than promote to [`BinFloat`].
-fn rational_is_small(r: &RBig) -> bool {
-    small_int(r.numerator()) && small_int(&IBig::from(r.denominator().clone()))
-}
-
-/// Split `s` at the last occurrence of any character in `markers` (e.g. `e`
-/// for decimal float exponent). Returns `(prefix, suffix_after_marker)`, or
-/// `(s, "")` if no marker is present.
-fn split_exponent<'a>(s: &'a str, markers: &[char]) -> Option<(&'a str, &'a str)> {
-    if let Some(idx) = s.rfind(markers) {
-        let (a, b) = s.split_at(idx);
-        // Skip the marker character itself.
-        let suffix = &b[b.chars().next()?.len_utf8()..];
-        Some((a, suffix))
-    } else {
-        Some((s, ""))
-    }
-}
-
-/// Split a float mantissa at its decimal/hex point. Returns
-/// `(int_part, frac_part)`; either may be empty.
-fn split_at_dot(s: &str) -> (&str, &str) {
-    match s.find('.') {
-        Some(idx) => {
-            let (a, b) = s.split_at(idx);
-            (a, &b[1..])
-        }
-        None => (s, ""),
-    }
-}
-
-// ----------------------------------------------------------------------------
-// Hex floats: 0x<hex_digits>[.<hex_digits>]p[+-]?<dec_digits>
-
-fn parse_hex_float(s: &str) -> Option<Value> {
-    let (mantissa, exp_str) = split_exponent(s, &['p', 'P'])?;
-    if exp_str.is_empty() {
-        // Hex floats require an exponent in Go.
-        return None;
-    }
-    let exp: i64 = strip_underscores(exp_str)?.parse().ok()?;
-    let (int_part, frac_part) = split_at_dot(mantissa);
-    let int_clean = strip_underscores(int_part)?;
-    let frac_clean = strip_underscores(frac_part)?;
-    if int_clean.is_empty() && frac_clean.is_empty() {
-        return None;
-    }
-    let hex_digits = format!("{}{}", int_clean, frac_clean);
-    let mantissa_int = UBig::from_str_radix(&hex_digits, 16).ok()?;
-    let mantissa_int = IBig::from(mantissa_int);
-    // Each hex frac digit is 4 binary bits.
-    let final_exp = exp - 4 * frac_clean.len() as i64;
-    Some(binary_to_value(mantissa_int, final_exp))
-}
-
-/// Build a Value from `mantissa * 2^exp`.
-fn binary_to_value(mantissa: IBig, exp: i64) -> Value {
-    if exp >= 0 {
-        let e = match usize::try_from(exp) {
-            Ok(e) => e,
-            Err(_) => return Value::Float(ibig_to_fbig(mantissa)),
-        };
-        let shifted = mantissa << e;
-        if small_int(&shifted) {
-            return make_int(shifted);
-        }
-        return Value::Float(ibig_to_fbig(shifted));
-    }
-    let e = match usize::try_from(-exp) {
-        Ok(e) => e,
-        Err(_) => return Value::Float(ibig_to_fbig(mantissa)),
-    };
-    let mut den = UBig::ZERO;
-    den.set_bit(e);
-    let r = RBig::from_parts(mantissa, den);
-    if rational_is_small(&r) {
-        return make_rat(r);
-    }
-    Value::Float(rbig_to_fbig(r))
 }
 
 // ----------------------------------------------------------------------------

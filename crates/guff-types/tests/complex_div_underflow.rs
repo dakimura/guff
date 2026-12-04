@@ -61,6 +61,22 @@ fn float_literals_match_go_types() {
     );
 }
 
+/// Hex floats and prefixed numbers scan as math/big does (`nat.scan` with
+/// base 0, `scanExponent`): `0x1i`, `0b101i`, `0o17i` and a `_` right after
+/// the base prefix (`0x_1f`, `0_17`) are numbers, not malformed constants.
+/// A hex float goes through the same 512-bit `Float.scan` as a decimal one:
+/// big.Float's int32 exponent range, one rounding of a long mantissa, and a
+/// Float-kind rational only when the float is small (`smallFloat`'s
+/// `MantExp`, so `0x1p4095` stays a float that cannot be shifted).
+#[test]
+fn hex_float_and_prefixed_literals_match_go_types() {
+    assert_matches_go_types(
+        include_str!("testdata/types_hex_float_literal.go"),
+        include_str!("testdata/types_hex_float_literal.errs"),
+        include_str!("testdata/types_hex_float_literal.types"),
+    );
+}
+
 fn assert_matches_go_types(src: &str, errs: &str, types: &str) {
     let (check, fset, file) = check(src);
     let got_errs: Vec<String> = check

@@ -39553,3 +39553,28 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - `exact_string` は `Text('p', 0)` にした。`rbig_to_fbig` は厳密な分子・分母を `fbig_quo` で割る（`Float.SetRat`）。
 - **測定**: go1.27.1 の go/types を呼ぶ probe と比べた。3 つの fixture でエラー 9＋6＋1 件と二項式の記録型・定数値 66 件が完全一致し、512bit の hex 仮数の末尾まで一致した。self-review の指摘（リテラル解析が dashu の `Context` を通っていて、362 桁の仮数で二重丸めになる。underflow は丸める前の指数で判定する。`rbig_to_fbig` が分子・分母を先に丸めていた）も直し、362 桁・400 桁の仮数を fixture に入れた（`crates/guff-types/tests/complex_div_underflow.rs`、fixture は `testdata/types_{complex_div,float_exp_range,float_literal}.go`）。テストは 0.01 秒で終わる（変更前は同じ fixture で 80 秒以上）。
 - **残り**: `small_float`（helpers.rs）は、指数を `1 <= m < 2` の形で測っている。上流の `MantExp`（`0.5 <= m < 1`）とは境界で 1 ずれる（今回のリテラル解析では使っていない）。hex float リテラル（`binary_to_value`）は今も厳密な分母を作るので、`0x1p-600000000` は遅いはず（未測定。int32 を超える指数の `exponent overflow` 判定も無い）。
+
+### 2026-12-05 — 数値リテラルの走査を math/big に揃える（hex float・基数接頭辞の `_`・16/8/2 進の虚数）、dashu の丸めを使わない
+
+- **症状**（go1.27.1 の `constant.MakeFromLiteral`／go/types と比べた）:
+  - 正しい Go の `0x1i`・`0b101i`・`0o17i`、接頭辞の直後に `_` がある `0x_1f`・`0b_101`・`0o_17`・`0_17`・`0X_1p-2` が Unknown になり、`malformed constant` で ill-typed になっていた。
+  - hex float は厳密な分母（`0x1p-9999999999` で 2^9999999999）を作っていた。int32 の指数範囲の判定もなかった。`0x1p2` は Int-kind になっていた（上流は Float-kind の `ratVal`）。160 桁の仮数を 512bit に丸めていなかった。
+  - `small_float` は `1 <= m < 2` で指数を測っていた。上流の `MantExp` とは境界で 1 ずれ、`0x1p4095 >> 4000` が通っていた（上流は `must be integer`）。
+  - dashu-float の `with_precision` は、捨てる bit 数が 64 の倍数のとき「半分より上」を誤判定して切り捨てる（`2^640-1` を 512bit に丸めると `2^640-2^128`）。`to_f64` も subnormal を誤る（`1.5*2^-1075` が 0）。
+  - `floatVal.String` の float64 範囲外の枝（`%.6ge%+d`）が DEFERRED のままで、エラー文言に全桁の値が出ていた。
+- **修正**:
+  - `literal.rs` に `scanSign`／`nat.scan`（base 0）／`scanExponent` を移植し、int（`Int.SetString(lit, 0)`）と float（`Float.scan`→`smallFloat`→`Rat.SetString`）で共有した。Rat の `|exp5| > 1e6`・`|exp2| > 1e7` の打ち切りも移植した。
+  - `helpers::round_to_prec` は、half bit と sticky bit を直接読んで偶数丸めする。`round_exact`・`ibig_to_fbig`・`pow5` の丸めはこれを通す。
+  - `exact_to_ieee`／`rbig_to_ieee` は `big.Float.Float64`／`big.Rat.Float64` に当たり、subnormal・overflow・ties-to-even を扱う。`float64_val`／`float32_val` はこれを通す。
+  - `small_float` は `MantExp` で測る。`go_string` には範囲外の枝を移植した。
+  - self-review の指摘 3 件も上流で再現してから直した。
+    - 512bit を超える Int は、上流どおり 512bit の Float を経て 2 回丸める（`2^600+2^547+2^88`）。
+    - `quotToFloat64` の「最小 subnormal の半分未満は 0、商が 53bit に収まれば exact」（`0x1p-1076` は `(0, true)`）。
+    - `ratVal.String` の整数判定は、丸めた Float の `IsInt` で行う。
+- **測定**:
+  - go/constant: 119 形の `lit Kind ExactString` が完全一致した（`crates/guff-constant/tests/scan_literals.rs`、fixture は `testdata/scan_literals.{txt,golden}`）。
+  - go/types: エラー 15 件と二項式の記録型・定数値 50 件が完全一致した（`complex_div_underflow.rs` の `hex_float_and_prefixed_literals_match_go_types`、fixture は `testdata/types_hex_float_literal.go`）。
+  - 変更前の guff は、測った 3 組（int 13 形・接頭辞と虚数 25 形・int32 境界を除く hex float 24 形）のうち 29 形がずれていた。int32 境界の形は、変更前は巨大な分母を作るので測っていない。
+- **残り**:
+  - `to_int` の「508bit に寄せて再試行」は、上流（`ToZero`／`AwayFromZero` で 508bit に丸めて `Int` の exact を見る）と形が違う。今回は触っていない。
+  - `floatVal.String` の範囲外の枝は `math.Pow(10, …)` を Rust の `powf` で代えている。Go の純 Go 実装とは 1ulp ずれうるので、`%.6g` の 6 桁目が丸め境界に来る値では表記が変わりうる（未観測）。

@@ -1,0 +1,16 @@
+a.go:13:11: malformed constant: 0x1p2147483647
+a.go:15:11: malformed constant: 0x1p-2147483650
+a.go:16:11: malformed constant: 0x1p-9999999999
+a.go:19:11: malformed constant: 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffp2147483007
+a.go:34:11: invalid operation: shifted operand 0x1p4095 (untyped float constant 5.22194e+1232) must be integer
+a.go:35:23: invalid operation: invalid shift count 4000 (untyped int constant)
+a.go:36:11: invalid operation: shifted operand 0x1p-4096 (untyped float constant 0.957498e-1233) must be integer
+a.go:37:11: invalid operation: shifted operand 0x1p-4097 (untyped float constant 4.78749e-1234) must be integer
+a.go:40:19: cannot use 0x1p1024 + 0 (untyped float constant 1.79769e+308) as float64 value in constant declaration (overflows)
+a.go:44:11: invalid operation: shifted operand -0x1p5000 (untyped float constant -1.41247e+1505) must be integer
+a.go:45:11: invalid operation: shifted operand 1e-400 (untyped float constant) must be integer
+a.go:46:11: invalid operation: shifted operand -1.5e-400 (untyped float constant) must be integer
+a.go:47:11: invalid operation: shifted operand 0x1p-1080 (untyped float constant 0.771978e-325) must be integer
+a.go:48:11: invalid operation: shifted operand 0x1.8p-1075 (untyped float constant 4.94066e-324) must be integer
+a.go:49:25: constant shift overflow
+a.go:56:11: invalid operation: shifted operand 0x1p5000 * 0x1.8p-6075 (untyped float constant 4.94066e-324) must be integer
