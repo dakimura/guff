@@ -39480,3 +39480,18 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - 正しい型のコード 115 行: builtin 22 種 × 型の形。型パラメータ・括弧・`unsafe` の別名 import・`len(arr())`／`len(<-ch)`・`[]byte` に string を `...` で渡す形・名前付き型を含む。
   - 型エラーのコード 35 行。
   - どちらも完全一致した（`crates/guff-types/tests/types_builtin_fun.rs`）。修正前は、上流が builtin の署名を記録する行（と `len(arr())` 系）がすべて食い違っていた。
+
+### 2026-12-04 — `append(bytes, y...)` の特例を y の型集合で判定する／`byte` の綴り／引数の数のエラー文言
+
+- **症状**: go/types の `append` の特例は、x が `[]byte` に代入可能で、y の型集合の各項が `[]byte`（要素が universeByte と Identical）か string、かつ string を 1 つ以上含むときに成立する。guff は `all_string(y)` で判定していた。そのため、`func f[T ~[]byte | ~string](b []byte, s T) { append(b, s...) }` のような正しいコード（`[]byte | string`、`MB | string`、`~[]uint8 | ~string` も同様）に偽の型エラーを出していた。パッケージが ill-typed になり、同じパッケージの他の linter（例: ineffassign）の報告が消えた。
+- **修正**:
+  - 特例の判定を上流のループどおりに移植した（`typeset_is_bytes_or_string`）。
+  - 特例の経路では、上流と同じく `check.arguments` を呼ばない。そのため untyped string の引数は untyped のまま記録される。
+  - append の一般の経路は、`builtin` が評価済みの operand を `arguments_of` に渡す。上流の `check.arguments(call, sig, nil, nil, args, nil)` と同じで、引数を二重に評価しない。builtin の多値展開には `multiExpr` の dummy（`2nd function result`）を付けた。
+  - 上流が universeByte を使う箇所を `universe_byte()` に揃えた。string の添字・型パラメータの添字とスライス・copy・`unsafe.String`／`StringData`。`s[0]` の型は `byte` になる（修正前は `uint8`）。
+  - `arguments` の引数の数のエラーを上流どおりにした。位置は、多すぎるときは最初の余分な引数、足りないときは `)`。文言は `… arguments in call to f` に have/want の行（`typesSummary`）を付ける。`...` を非可変長の関数に渡したときは `...` の位置で `non-variadic f` と出す。可変長の `f(g()...)` には `cannot use ... with N-valued g()` を移植した。この 2 つは self-review で見つかった。
+- **測定**: go1.27.1 の go/types を呼ぶ probe（#135 と同じ main）と比べた。結果はすべて完全一致（`crates/guff-types/tests/types_builtin_fun.rs`）。
+  - 正しい型のコード 24 形: `Types[call.Fun]` と全引数の `Types`。
+  - 型エラーのコード 20 形: `Types[call.Fun]` と、エラー文言の全文。
+  - golden は純追加 1 キー（ineffassign `genericappend/`、golangci 2.15.0 で生成）。手元の guff 0.8.0 は、同じ形でこの報告を落としていた。
+- **残り**: `return_error` は have/want の行をまだ出さない（`typesSummary` は移植済み。operand の型が要る）。

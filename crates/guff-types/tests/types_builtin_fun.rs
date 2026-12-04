@@ -94,3 +94,96 @@ fn failing_builtin_calls_record_like_go_types() {
     assert_eq!(got, want);
 }
 
+
+/// `append(bytes, y...)`: go/types takes the special case when the first
+/// argument is assignable to `[]byte` and every term of y's type set is a
+/// `[]byte` or a string, at least one being a string — so a type parameter
+/// constrained by `~[]byte | ~string` is spread as bytes, while `~[]byte`
+/// alone goes through the general `...byte` signature.
+#[test]
+fn append_bytes_special_case_follows_the_type_set() {
+    let got = call_funs(include_str!("testdata/types_builtin_append.go"), false);
+    let want: Vec<String> = include_str!("testdata/types_builtin_append.want")
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn append_bytes_special_case_rejects_like_go_types() {
+    let got = call_funs(include_str!("testdata/types_builtin_append_errors.go"), true);
+    let want: Vec<String> = include_str!("testdata/types_builtin_append_errors.want")
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(got, want);
+}
+
+/// `Info.Types` of every call argument, `line:col arg=<type>` in source
+/// order — measured with the same go1.27.1 main, printing
+/// `TypeString(Types[arg])` for each `call.Args` element.
+fn call_args(src: &str) -> Vec<String> {
+    let fset = FileSet::new();
+    let mut file = parse_file(&fset, "a.go", src.as_bytes(), Mode::NONE).expect("parse");
+    file.go_version = "go1.27".to_string();
+    let mut args: Vec<(_, i64)> = Vec::new();
+    inspect(NodeRef::File(&file), |n| {
+        if let Some(NodeRef::CallExpr(c)) = n {
+            for a in &c.args {
+                args.push((a.id(), a.pos().0));
+            }
+        }
+        true
+    });
+    let mut check = Checker::new(Config::default());
+    check.check_files(vec![file]);
+    args.iter()
+        .map(|&(id, pos)| {
+            let p = fset.position(Pos(pos));
+            match check.info.types.get(&id) {
+                Some(tv) => format!("{}:{} arg={}", p.line, p.column, check.type_str(tv.typ)),
+                None => format!("{}:{} arg=<none>", p.line, p.column),
+            }
+        })
+        .collect()
+}
+
+/// The special case does not run `check.arguments`, so an untyped string
+/// constant spread into it keeps its untyped type.
+#[test]
+fn append_bytes_special_case_leaves_arguments_untyped() {
+    let got = call_args(include_str!("testdata/types_builtin_append.go"));
+    let want: Vec<String> = include_str!("testdata/types_builtin_append.args")
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(got, want);
+}
+
+/// The type errors of the ill-typed append forms, `a.go:line:col: msg` (a
+/// multi-line message spans several lines) — what go1.27.1's go/types
+/// prints through `Config.Error`.
+#[test]
+fn append_bytes_special_case_errors_read_like_go_types() {
+    let src = include_str!("testdata/types_builtin_append_errors.go");
+    let fset = FileSet::new();
+    let mut file = parse_file(&fset, "a.go", src.as_bytes(), Mode::NONE).expect("parse");
+    file.go_version = "go1.27".to_string();
+    let mut check = Checker::new(Config::default());
+    check.check_files(vec![file]);
+    let got: Vec<String> = check
+        .errors
+        .iter()
+        .flat_map(|e| {
+            let p = fset.position(Pos(e.pos as i64));
+            let full = format!("a.go:{}:{}: {}", p.line, p.column, e.msg);
+            full.lines().map(str::to_string).collect::<Vec<_>>()
+        })
+        .collect();
+    let want: Vec<String> = include_str!("testdata/types_builtin_append_errors.errs")
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(got, want);
+}

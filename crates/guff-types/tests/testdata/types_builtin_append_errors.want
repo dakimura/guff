@@ -1,0 +1,24 @@
+10:65 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+11:65 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+12:65 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+13:65 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+18:2 fun=func(xs ...int) recv=nil tparams=0
+19:2 fun=func(a int, b int) recv=nil tparams=0
+20:2 fun=func(a int, b int) recv=nil tparams=0
+21:2 fun=func(a int, b int) recv=nil tparams=0
+22:2 fun=func(xs ...int) recv=nil tparams=0
+23:2 fun=func(a int, b int) recv=nil tparams=0
+31:13 fun=func() ([]byte, string) recv=nil tparams=0
+31:6 fun=func([]byte, string...) []byte recv=nil tparams=0
+32:13 fun=func() ([]int, []int) recv=nil tparams=0
+32:6 fun=func([]int, ...int) []int recv=nil tparams=0
+33:2 fun=func(xs ...[]int) recv=nil tparams=0
+33:5 fun=func() ([]int, []int) recv=nil tparams=0
+34:2 fun=func(a []int, b []int) recv=nil tparams=0
+34:5 fun=func() ([]int, []int) recv=nil tparams=0
+35:13 fun=func() ([]byte, string) recv=nil tparams=0
+35:6 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+6:65 fun=func([]B, ...B) []B recv=nil tparams=0
+7:67 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+8:65 fun=func([]byte, ...byte) []byte recv=nil tparams=0
+9:65 fun=func([]int, ...int) []int recv=nil tparams=0

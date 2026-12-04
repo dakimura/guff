@@ -633,6 +633,50 @@ impl Checker {
         Vec::new()
     }
 
+    /// `Checker.typesSummary`: `(T1, T2, ...)` for a have/want line. An
+    /// untyped numeric reads `number`, other untyped kinds drop the
+    /// `untyped ` prefix; the last entry of a variadic list is `...E`, of a
+    /// `...` call `T...`.
+    pub(crate) fn types_summary(
+        &mut self,
+        list: &[Option<TypeId>],
+        variadic: bool,
+        has_dots: bool,
+    ) -> String {
+        let mut res = Vec::with_capacity(list.len());
+        for (i, &t) in list.iter().enumerate() {
+            let mut s = match t {
+                Some(t) if crate::predicates::is_valid(&self.types, t) => {
+                    if crate::predicates::is_untyped(&self.types, t) {
+                        if crate::predicates::is_numeric(&self.types, t) {
+                            "number".to_string()
+                        } else {
+                            self.type_str(t).replace("untyped ", "")
+                        }
+                    } else {
+                        self.type_str(t)
+                    }
+                }
+                _ => "unknown type".to_string(),
+            };
+            if i + 1 == list.len() {
+                if variadic {
+                    if let Some(t) = t {
+                        if let TypeData::Slice(_) = self.types.get(t) {
+                            let e = crate::slice::slice_elem(&self.types, t);
+                            s = self.type_str(e);
+                        }
+                    }
+                    s = format!("...{s}");
+                } else if has_dots {
+                    s.push_str("...");
+                }
+            }
+            res.push(s);
+        }
+        format!("({})", res.join(", "))
+    }
+
     /// Count-check and `assignment`-check a call's arguments against `sig`,
     /// returning the (possibly instantiated) signature to read results from, or
     /// `None` (after reporting an error) on a count / `...` / inference failure.
@@ -645,19 +689,16 @@ impl Checker {
     /// positions upstream seeds them. Multi-valued single arguments are not
     /// handled (see [`Checker::call_expr`] deferrals). Variadic spreading
     /// builds the per-argument target type inline.
-    pub(crate) fn arguments(
+    pub(crate) fn arguments<'a>(
         &mut self,
-        call: &CallExpr,
+        call: &'a CallExpr,
         sig: TypeId,
         partial_targs: &[TypeId],
     ) -> Option<TypeId> {
-        let (params, variadic) = match self.types.get(sig) {
-            TypeData::Signature(s) => (s.params(), s.variadic()),
-            _ => return None,
-        };
-        let npars = tuple_len(&self.types, params);
+        if !matches!(self.types.get(sig), TypeData::Signature(_)) {
+            return None;
+        }
         let nargs = call.args.len();
-        let ddd = call.ellipsis.0 != 0;
 
         // Evaluate every argument (so all are "used" even on a later error).
         // A lone argument goes through `raw_expr`, since a multi-valued call
@@ -688,7 +729,9 @@ impl Checker {
         // `mux.Handle(newHandler(x))` where `newHandler` returns
         // `(string, http.Handler)`. Go does this in `exprList`/`multiExpr`;
         // without it the call looks like it has one argument too few.
-        if args.len() == 1 && !ddd {
+        // Go spreads it whether or not the call has `...`; a variadic
+        // `f(g()...)` is then rejected below.
+        if args.len() == 1 {
             if let Some(t) = args[0].typ {
                 if matches!(self.types.get(t), TypeData::Tuple(_)) {
                     let n = tuple_len(&self.types, Some(t));
@@ -706,14 +749,54 @@ impl Checker {
                 }
             }
         }
+        self.arguments_of(call, sig, partial_targs, args, atargs)
+    }
+
+    /// The part of `Checker.arguments` after the arguments were evaluated:
+    /// `args` are the operands (a lone multi-valued argument already spread),
+    /// `atargs` the partial type arguments of each written argument. The
+    /// built-in `append` comes in here with the operands `builtin` evaluated,
+    /// as go/types passes its `args` to `check.arguments`.
+    pub(crate) fn arguments_of<'a>(
+        &mut self,
+        call: &'a CallExpr,
+        sig: TypeId,
+        partial_targs: &[TypeId],
+        mut args: Vec<Operand<'a>>,
+        atargs: Vec<Vec<TypeId>>,
+    ) -> Option<TypeId> {
+        let (params, variadic) = match self.types.get(sig) {
+            TypeData::Signature(s) => (s.params(), s.variadic()),
+            _ => return None,
+        };
+        let npars = tuple_len(&self.types, params);
+        let ddd = call.ellipsis.0 != 0;
         let nargs = args.len();
 
-        // `...` is only valid in a call to a variadic function.
+        // `f()...` is not permitted if f() is multi-valued.
+        if ddd && variadic && call.args.len() == 1 && nargs > 1 {
+            self.error(
+                call.ellipsis.0 as u32,
+                Code::InvalidDotDotDot,
+                format!(
+                    "cannot use ... with {}-valued {}",
+                    nargs,
+                    crate::exprstring::expr_string(&call.args[0])
+                ),
+            );
+            return None;
+        }
+
+        // `...` is only valid in a call to a variadic function, reported at
+        // the `...` (`inNode(call, call.Ellipsis)`).
         if ddd && !variadic {
             self.error(
-                call.pos().0 as u32,
+                call.ellipsis.0 as u32,
                 Code::NonVariadicDotDotDot,
-                "cannot use ... in call to non-variadic function".to_string(),
+                format!(
+                    "cannot use ... in call to non-variadic {}",
+                    crate::exprstring::expr_string(&call.fun)
+                ),
             );
             return None;
         }
@@ -729,15 +812,32 @@ impl Checker {
             nargs == npars
         };
         if !count_ok {
-            let qualifier = if nargs > npars {
-                "too many"
+            // Go's `arguments` compares nargs with npars after expanding a
+            // non-`...` variadic signature to nargs parameters, so the only
+            // failures left are: too many (reported at the first extra
+            // argument) and not enough (reported at the closing paren).
+            let (qualifier, at) = if nargs > npars {
+                let at = args[npars].pos();
+                ("too many", at)
             } else {
-                "not enough"
+                ("not enough", call.rparen.0)
             };
+            let have: Vec<Option<TypeId>> = args.iter().map(|a| a.typ).collect();
+            let want: Vec<Option<TypeId>> = (0..npars)
+                .map(|i| tuple_at(&self.types, params.unwrap(), i).typ(&self.objects))
+                .collect();
+            let have = self.types_summary(&have, false, ddd);
+            let want = self.types_summary(&want, variadic, false);
             self.error(
-                call.pos().0 as u32,
+                at as u32,
                 Code::WrongArgCount,
-                format!("{} arguments in call", qualifier),
+                format!(
+                    "{} arguments in call to {}\n\thave {}\n\twant {}",
+                    qualifier,
+                    crate::exprstring::expr_string(&call.fun),
+                    have,
+                    want
+                ),
             );
             return None;
         }
