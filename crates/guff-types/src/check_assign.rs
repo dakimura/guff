@@ -355,8 +355,10 @@ impl Checker {
         if is_untyped(&self.types, x_typ) {
             let untyped_nil = self.basic(BasicKind::UntypedNil);
             let mut final_ = t;
-            if x_typ == untyped_nil {
-                // keep T (isTypes2 && untyped nil argument)
+            if x_typ == untyped_nil || x.is_nil() {
+                // go/types (`!isTypes2 && x.isNil()`) keeps untyped nil: the
+                // default type of untyped nil is untyped nil.
+                final_ = untyped_nil;
             } else if is_non_type_param_interface(&self.types, t) || (const_arg && !t_const) {
                 // default type (e.g. []byte("foo") records "foo" as string).
                 final_ = default_type(&self.types, &self.typ, x_typ);

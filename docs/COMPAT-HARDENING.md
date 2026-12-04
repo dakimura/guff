@@ -39511,3 +39511,15 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - `"a" + 1` は、上流が `invalid operation: "a" + 1 (mismatched types untyped string and untyped int)`、guff が `cannot convert "a" (untyped string constant) to type untyped int`。
   - `recover() + 1` は、上流が `invalid operation: recover() + 1 (mismatched types interface{} and untyped int)`（col 19）、guff が `operator ADD not defined on operand`（col 29）。
   - どちらも今回の fixture からは外した。
+
+### 2026-12-05 — 二項演算・比較の型エラーを go/types に揃える（matchTypes の mayConvert、comparison の errOp/cause、implicitTypeAndValue）
+
+- **症状**:
+  - `"a" + 1` で guff は `cannot convert "a" … to type untyped int` を出していた。上流は `invalid operation: "a" + 1 (mismatched types untyped string and untyped int)`。原因は `match_types` に `mayConvert` が無く、untyped が片方にあれば必ず変換を試していたこと。
+  - 演算子が定義されていないときの文言は `operator ADD not defined on operand`（位置は演算子）だった。上流は `invalid operation: operator + not defined on x (variable of type T)` で、位置は operand。unary も同じ。
+  - 比較のエラーは `mismatched types X and Y`／`operator EQL not defined on operands` だけだった。上流は `invalid operation: x == y (cause)` で、cause は `slice can only be compared to nil`／`struct containing []int cannot be compared`／`type parameter T cannot use operator <` など。位置は errOp で、型の不一致は第 2 operand。switch の case は `invalid case X in switch on Y (cause)`。
+  - `x += y` の不一致は `x += y (mismatched …)` の形で、位置は lhs（上流は `binary(x, nil, …)`）。division by zero は割る数の位置で、`invalid operation:` prefix 付き。
+  - `implicit_type_and_value` は untyped 定数を interface に変換するとき interface 型を返し（上流は既定型。空でない interface なら失敗）、pointer/func/slice/map/chan に対する nil にはその型を返していた（上流は untyped nil のまま。go.dev/issue/13061）。変換 `(*int)(nil)` の引数も types2 の形で T を記録していた（go/types は untyped nil）。**記録型（Info.Types）が上流と違っていた**: `i == 1` の `1` が `any`、`f(nil)` や `p = nil` の nil が `*int` など。
+- **修正**: `matchTypes`（mayConvert）、`binary` の不一致の報告、`check.op`、`comparison`、`incomparableCause` を移植した。`comparable_type` の cause は型付きの `TypeError` にした（struct は field 名ではなく field の型、array は配列型を出す）。`convert_untyped` の文言は `safeUnderlying(target)` を使う（`err == "x"` → `interface{Error() string}`）。min/max の不一致の文言も直した。`expr_string` は BinaryExpr の左スパインを反復で辿る。深い連鎖の途中に不一致があると、文言に式全体を出すときに再帰でスタックが溢れたため（deep_binary_chain が検出した）。
+- **測定**: go1.27.1 の go/types を呼ぶ probe と比べた。エラー 95 件の全文と位置、basic literal・nil の記録型 47 件が完全一致した（`crates/guff-types/tests/binary_mismatch.rs`。fixture は `testdata/types_binary_mismatch.go`／`types_untyped_nil_default.go`）。
+- **残り**: 複素数の除算での divisor underflow（expr.go の go.dev/issue/20227）は未移植。`shift` の文言は未照合。

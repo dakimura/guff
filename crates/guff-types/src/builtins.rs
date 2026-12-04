@@ -526,10 +526,14 @@ impl Checker {
                     at,
                 ) {
                     let (xs, as_) = (self.type_str(xt), self.type_str(at));
+                    let ae = a.expr.map(crate::exprstring::expr_string).unwrap_or_default();
                     self.error(
                         a.pos() as u32,
                         Code::MismatchedTypes,
-                        format!("mismatched types {} (previous argument) and {}", xs, as_),
+                        format!(
+                            "invalid argument: mismatched types {} (previous argument) and {} (type of {})",
+                            xs, as_, ae
+                        ),
                     );
                     return false;
                 }
