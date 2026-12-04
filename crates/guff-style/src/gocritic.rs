@@ -81,7 +81,7 @@ use guff::ast::{
     IfStmt, ImportSpec, IndexExpr, LabeledStmt, RangeStmt, ReturnStmt, SelectorExpr, SliceExpr,
     Spec, StarExpr, Stmt, SwitchStmt, TypeAssertExpr, TypeSwitchStmt, ValueSpec,
 };
-use guff::parser::{parse_file, COMMENTS_ONLY};
+use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_STAMP_NODE_IDS};
 use guff::position::{FileSet, Pos, NO_POS};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
@@ -3357,6 +3357,21 @@ fn check_codegen_comment(doc: &CommentGroup, pending: &mut Pending) {
     }
 }
 
+/// How the comment checks re-parse a file: [`COMMENTS_ONLY`] without the
+/// post-parse node-id stamp.
+///
+/// The ids exist for the type checker's `Info` maps. A re-parse never reaches
+/// the checker, so its ids are fresh numbers no map holds, and none of the
+/// eight checks in `run_comment_checks` (nor `declaration_docs` and
+/// `function_for_local_comment`) keys anything on a node id or reads
+/// `File.imports` (which the stamp rebuilds) — they read positions and comment
+/// text. The stamp was ~0.65% of the CPU of prometheus `./...` (PERF_TASKS_V9
+/// §V9-33). Identifiers are still stamped inline by the parser.
+///
+/// Do not reuse this mode for a re-parse whose reader collects ids into a set
+/// (revive's rules do): every unstamped expression shares id 0.
+const COMMENT_REPARSE_MODE: Mode = Mode(COMMENTS_ONLY.0 | SKIP_STAMP_NODE_IDS.0);
+
 /// `cached` is the package's already-read source bytes; re-opening the file the
 /// type-checker just read makes the kernel do the work twice (PERF_TASKS_V3
 /// V1-4).
@@ -3371,7 +3386,7 @@ fn reparse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<(Arc<File
     };
     let name = path.file_name()?.to_str()?;
     let fset = FileSet::new();
-    let file = parse_file(&fset, name, src, COMMENTS_ONLY).ok()?;
+    let file = parse_file(&fset, name, src, COMMENT_REPARSE_MODE).ok()?;
     Some((fset, file))
 }
 
@@ -3694,7 +3709,9 @@ fn parsed_commented_out_code_stmts(text: &str) -> Option<Vec<Stmt>> {
         &fset,
         "commented_out_code.go",
         src.as_bytes(),
-        guff::parser::Mode::NONE,
+        // Only the statement kinds are read (see the two `permitted`
+        // predicates above); the ids would go unused.
+        SKIP_STAMP_NODE_IDS,
     )
     .ok()?;
     let decl = parsed.decls.into_iter().find_map(|decl| match decl {

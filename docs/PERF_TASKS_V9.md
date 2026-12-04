@@ -99,6 +99,7 @@
 | whitespace はコメント無しで候補が出たファイルだけコメントを走査し、行番号でファイル名を複製しない（V9-30。仕事量） | — | — | 0（`whitespace.rs` だけ） | instructions seed warm −0.05〜−0.18%（全 5 ペア同符号）、whitespace 単体の run で −0.56%。cold は揺れの内側、RSS 中立 |
 | AST の node id をスレッドごとに 1024 個ずつ予約し、ノードごとの共有 `fetch_add` をやめる（V9-31。競合） | — | — | 0（`ast.rs` の採番と、parser／stamp がブロックを持つこと） | cycles seed warm −0.7〜−1.9% / cold −1.1〜−1.5%（どちらも全 6 ペア同符号）、instructions は中立（±0.1%） |
 | revive の `//revive:` 指令の収集は、`revive:` も `\r` も含まないファイルを再パースしない（V9-32。仕事量） | — | — | 0（`directives.rs` だけ） | instructions seed warm −1.15〜−1.33%、revive 単体の run で −4.0〜−4.2%（どちらも全 5 ペア同符号）。cycles −0.7〜−1.8%、RSS 中立 |
+| gocritic のコメント検査の再パースで node id の stamp を省く（V9-33。仕事量） | — | — | 0（`gocritic.rs` の parse mode 2 箇所） | instructions seed warm −0.06〜−0.32%、gocritic 単体の run で −0.24〜−0.67%（どちらも全 5 ペア同符号）。cycles はフル config では判定不能、RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1678,6 +1679,35 @@ scout の案は `modernize::run` の `enabled()` の前計算でした。とこ�
 prometheus には指令が 1 つもないので、指令があるときの経路は golden の `revive-v117-directives` などが見ています。
 
 **次の候補**（同じ profile、包含）: `gocritic::run` 4.2%、`modernize::run` 2.4%、`sa1019::run` 2.3%、`unused::run` 2.1%、`govet::inline::run` 1.8%。revive の残りの再パースは `exported` の 0.9% です（doc コメントを持たない宣言の判定に、コメントの位置が要る）。self の上位は `_platform_memmove` 6.5%（呼び出し元は散っている）と `__open` 5.8%（うち 3.6% は listing の `load_package_files`。seed warm でも `--no-cache` だと listing は読み直す。§V9-4）。
+
+### V9-33 — gocritic のコメント検査の再パースで node id の stamp を省く（**完了 / 2026-12-05。instructions seed warm −0.06〜−0.32%、gocritic 単体 −0.24〜−0.67%**）
+
+scout の案は「コメントを 1 つも持たないファイルは `run_comment_checks` の再パースを飛ばす」でした。**数えると prometheus の 726 ファイル（vendor 除く）はすべて `//` か `/*` を含みます**（ライセンスヘッダ）。上限 0 なので NO-GO です。実コードのファイルはほぼ必ずコメントを持つので、「コメントの有無」で再パースを省く案は、どの linter でも効きません。
+
+代わりに profile を取り直しました（prometheus `./...`、seed warm、フル config、CPU 合計 7.83s）。COMMENTS_ONLY の再パースの包含は gocritic 0.139s、revive 0.095s、sa1019 `dep_facts` 0.068s、guff-comment（godot）0.036s、nolint 0.012s でした。そのうち `stamp::stamp_decl`（パース後の node id 付与）は gocritic の下で **0.051s（0.65%）**、revive の下で 0.010s でした。
+
+- **全 comment linter で再パースを共有する案は採っていません。** `guff-comment/src/util.rs` の注記どおり、V3 §V1-4 で +0.94 GiB RSS の NO-GO になっています。V9-9 以降はパッケージ終了時に解放できますが、パッケージの全 action が終わるまで第 2 の AST が生きるので、RSS の上積みは避けられません。測るなら交互 5 回で RSS を見ること。
+
+**直し方**: gocritic の再パース（`reparse_with_comments`）を `COMMENTS_ONLY | SKIP_STAMP_NODE_IDS` にしました。commentedOutCode がコメント本文を文として読む小さなパースも `SKIP_STAMP_NODE_IDS` にしました。
+
+- id は型検査の `Info` のキーです。再パースの木は型検査に渡らないので、付けた id はどの map にも無い新しい番号でしかありません。
+- 8 つの comment check と `declaration_docs`／`function_for_local_comment` は、位置とコメント本文だけを読みます。id をキーにせず、stamp が作り直す `File.imports` も読みません。
+- **revive には付けられません。** `cognitive_complexity` や `import_shadowing` などが id を集合のキーにしています。stamp を省くと、識別子以外の式がすべて id 0 になって衝突します。
+- guff-comment は id を読みませんが、`godoclint` が `File.imports` を読みます。効果も 0.005s 程度なので、今回は触っていません。
+
+実測（prometheus `./...`、`--no-cache`、profiling ビルド 2 本、main と交互に 5 ラウンド、順序はラウンドごとに入れ替え。seed warm の `GUFF_CACHE` は binary ごとに作り置き）。出力は全 20 回で md5 が同一でした（フル config 174 行、gocritic `enable-all` だけの config 2,228 行）:
+
+| | main | after | |
+|---|---:|---:|---|
+| フル config instructions | 73.93〜74.08G | 73.84〜73.89G | **−0.06〜−0.32%**、全 5 ペアで同符号 |
+| gocritic だけの config instructions | 23.71〜23.82G | 23.65〜23.67G | **−0.24〜−0.67%**、全 5 ペアで同符号 |
+| フル config cycles | 26.77〜27.18G | 26.81〜26.97G | −0.9〜+0.8%、判定不能 |
+| gocritic だけの config cycles | 7.44〜7.80G | 7.42〜7.46G | −0.1〜−4.3%、全 5 ペアで同符号 |
+| max RSS（フル） | 1249〜1258 MiB | 1237〜1264 MiB | 中立 |
+
+profile 上の 0.65% より instructions の減りが小さいのは、stamp が命令数より、作ったばかりの木を書き換えるメモリアクセスで時間を食っていたためと見ています（V9-31 と同じく cycles 側に出る）。
+
+**次の候補**（同じ profile、包含）: `gocritic::run` の残り（再パースそのもの 0.09s）、`modernize::run`、`sa1019::run`（`dep_facts` の依存ファイル再パース 0.068s を含む）、`unused::run`。formatter の再パース（`format::source_opt` 0.117s、`format_gci_gofumpt_shared` 0.106s）も上位です。
 
 ## 4. 次のセッションへの引き継ぎ
 
