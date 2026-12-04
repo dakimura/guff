@@ -190,16 +190,16 @@ pub fn to_int(x: Value) -> Value {
             if let Some(n) = fbig_to_exact_ibig(&f) {
                 return make_int(n);
             }
-            // Then try a slightly relaxed precision in both rounding directions:
-            // sometimes a tiny rounding error in prior computations makes the
-            // value look non-integer when it should be.
+            // If we can get an integer by rounding up or down, assume x is
+            // not an integer because of rounding errors in prior
+            // computations: round x to `PREC - DELTA` bits toward zero,
+            // then away from zero, and take the first result that is an
+            // integer (go/constant ToInt's `t.SetMode(…); t.Set(x.val)`).
             const DELTA: usize = 4;
-            let relaxed = f.clone().with_precision(crate::value::PREC - DELTA).value();
-            if let Some(n) = round_to_ibig(&relaxed, RoundMode::Zero) {
-                return make_int(n);
-            }
-            if let Some(n) = round_to_ibig(&relaxed, RoundMode::Away) {
-                return make_int(n);
+            for away in [false, true] {
+                if let Some(n) = int_after_directed_round(&f, crate::value::PREC - DELTA, away) {
+                    return make_int(n);
+                }
             }
             Value::Unknown
         }
@@ -275,48 +275,39 @@ fn fbig_to_exact_ibig(f: &BinFloat) -> Option<IBig> {
     Some(repr.significand().clone() >> e)
 }
 
-#[derive(Clone, Copy)]
-enum RoundMode {
-    /// Round toward zero (truncate).
-    Zero,
-    /// Round away from zero (ceil for positives, floor for negatives).
-    Away,
-}
-
-/// Round `f` to an `IBig` using the given rounding mode. Returns `None` if
-/// the rounded value is not exact at the current precision (i.e. the
-/// rounded representation differs from the true value at the discarded bits).
-fn round_to_ibig(f: &BinFloat, mode: RoundMode) -> Option<IBig> {
+/// `f` rounded to `prec` bits toward zero (`away == false`, big.ToZero) or
+/// away from zero (big.AwayFromZero), if the rounded value is an integer.
+///
+/// The rounding is done here on the significand rather than with dashu's
+/// `with_precision`, which takes neither mode and misrounds when the dropped
+/// bit count is a multiple of 64.
+fn int_after_directed_round(f: &BinFloat, prec: usize, away: bool) -> Option<IBig> {
+    use dashu::base::{BitTest, UnsignedAbs};
     let repr = f.repr();
-    let exp = repr.exponent();
-    if exp >= 0 {
-        let e = usize::try_from(exp).ok()?;
-        return Some(repr.significand().clone() << e);
+    let sig = repr.significand();
+    let neg = ibig_signum(sig) < 0;
+    let mut mag: UBig = sig.clone().unsigned_abs();
+    let mut exp = repr.exponent();
+    let bits = mag.bit_len();
+    if bits > prec {
+        let shift = bits - prec;
+        let inexact = mag.trailing_zeros().is_some_and(|tz| tz < shift);
+        mag >>= shift;
+        exp += shift as isize;
+        if away && inexact {
+            mag += UBig::ONE;
+        }
     }
-    let e = (-exp) as usize;
-    let sig = repr.significand().clone();
-    let sign_negative = ibig_signum(&sig) < 0;
-    let mag = sig.clone().unsigned_abs();
-    let truncated = (&mag) >> e;
-    let has_remainder = mag.trailing_zeros().unwrap_or(0) < e;
-    let needs_bump = has_remainder
-        && matches!(mode, RoundMode::Away);
-    let mut result = IBig::from(truncated);
-    if needs_bump {
-        result += IBig::ONE;
-    }
-    if sign_negative {
-        result = -result;
-    }
-    if has_remainder && matches!(mode, RoundMode::Zero) {
-        // For Zero mode, truncation is exact-enough — Go's `Int` returns
-        // `big.Exact` only when there's no remainder; we mirror that.
-        return None;
-    }
-    if has_remainder && matches!(mode, RoundMode::Away) {
-        return None;
-    }
-    Some(result)
+    let n = if exp >= 0 {
+        IBig::from(mag) << usize::try_from(exp).ok()?
+    } else {
+        let e = exp.unsigned_abs();
+        if mag.trailing_zeros().is_some_and(|tz| tz < e) {
+            return None;
+        }
+        IBig::from(mag >> e)
+    };
+    Some(if neg { -n } else { n })
 }
 
 // ----------------------------------------------------------------------------
