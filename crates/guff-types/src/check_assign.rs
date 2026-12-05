@@ -752,7 +752,7 @@ impl Checker {
                 if x.is_none() {
                     if let Some(r) = rhs {
                         let mut tmp = Operand::invalid();
-                        self.expr(&mut tmp, r);
+                        self.raw_expr(&mut tmp, r, None, None);
                     }
                 }
                 return None;
@@ -1200,19 +1200,12 @@ impl Checker {
         rhs.iter()
             .map(|e| {
                 let mut x = Operand::invalid();
+                // `expr` excludes novalue|builtin|typexpr — `g() (no value)
+                // used as value`, `int (type) is not an expression` — and,
+                // like go/types' `invalidate`, keeps the type, which the
+                // have list prints (`(func(), …)`).
                 self.expr(&mut x, e);
-                // Go's `check.expr` also runs `exclude(novalue|builtin|
-                // typexpr)` — `g() (no value) used as value`, `int (type) is
-                // not an expression` — and its `invalidate` keeps the type
-                // (have reads `(func(), …)`), while guff's `exclude` resets it.
-                let typ = x.typ;
-                self.exclude(
-                    &mut x,
-                    crate::expr::EXCLUDE_NOVALUE
-                        | crate::expr::EXCLUDE_BUILTIN
-                        | crate::expr::EXCLUDE_TYPEXPR,
-                );
-                (e.pos().0 as u32, typ)
+                (e.pos().0 as u32, x.typ)
             })
             .collect()
     }

@@ -1,0 +1,116 @@
+a.go:22:5: len (built-in) must be called
+a.go:24:5: int (type) is not an expression
+a.go:26:5: nothing() (no value) used as value
+a.go:28:6: len (built-in) must be called
+a.go:30:6: int (type) is not an expression
+a.go:32:6: nothing() (no value) used as value
+a.go:36:9: len (built-in) must be called
+a.go:38:9: int (type) is not an expression
+a.go:40:9: nothing() (no value) used as value
+a.go:44:8: len (built-in) must be called
+a.go:45:8: int (type) is not an expression
+a.go:46:8: nothing() (no value) used as value
+a.go:47:2: len (built-in) must be called
+a.go:50:2: len (built-in) must be called
+a.go:51:2: int (type) is not an expression
+a.go:56:8: len (built-in) must be called
+a.go:57:8: int (type) is not an expression
+a.go:58:8: nothing() (no value) used as value
+a.go:59:8: len (built-in) must be called
+a.go:60:8: int (type) is not an expression
+a.go:61:8: nothing() (no value) used as value
+a.go:62:8: len (built-in) must be called
+a.go:63:9: int (type) is not an expression
+a.go:64:9: nothing() (no value) used as value
+a.go:67:12: len (built-in) must be called
+a.go:68:12: int (type) is not an expression
+a.go:69:12: nothing() (no value) used as value
+a.go:70:18: len (built-in) must be called
+a.go:71:21: int (type) is not an expression
+a.go:72:18: nothing() (no value) used as value
+a.go:73:11: len (built-in) must be called
+a.go:74:8: int (type) is not an expression
+a.go:75:15: nothing() (no value) used as value
+a.go:78:7: len (built-in) must be called
+a.go:79:7: int (type) is not an expression
+a.go:80:7: nothing() (no value) used as value
+a.go:81:6: len (built-in) must be called
+a.go:82:10: int (type) is not an expression
+a.go:83:6: nothing() (no value) used as value
+a.go:84:6: len (built-in) must be called
+a.go:85:7: nothing() (no value) used as value or type
+a.go:86:8: len (built-in) must be called
+a.go:89:6: nothing() (no value) used as value or type
+a.go:91:6: nothing() (no value) used as value
+a.go:92:6: len (built-in) must be called
+a.go:95:6: (len) (built-in) must be called
+a.go:96:6: (nothing()) (no value) used as value
+a.go:99:12: len (built-in) must be called
+a.go:101:12: nothing() (no value) used as value
+a.go:105:2: len (built-in) must be called
+a.go:106:2: nothing() (no value) used as value
+a.go:109:18: int (type) is not an expression
+a.go:112:10: len (built-in) must be called
+a.go:113:10: int (type) is not an expression
+a.go:114:10: nothing() (no value) used as value
+a.go:117:6: len (built-in) must be called
+a.go:117:6: too many arguments in call to one
+	have (unknown type)
+	want ()
+a.go:118:6: int (type) is not an expression
+a.go:118:6: too many arguments in call to one
+	have (int)
+	want ()
+a.go:121:6: len (built-in) must be called
+a.go:122:6: int (type) is not an expression
+a.go:125:26: len (built-in) must be called
+a.go:126:26: int (type) is not an expression
+a.go:127:26: nothing() (no value) used as value
+a.go:130:11: len (built-in) must be called
+a.go:131:11: int (type) is not an expression
+a.go:132:11: nothing() (no value) used as value
+a.go:134:8: len (built-in) must be called
+a.go:135:8: int (type) is not an expression
+a.go:136:8: nothing() (no value) used as value
+a.go:139:7: len (built-in) must be called
+a.go:140:7: int (type) is not an expression
+a.go:141:7: nothing() (no value) used as value
+a.go:142:8: len (built-in) must be called
+a.go:143:8: int (type) is not an expression
+a.go:144:8: nothing() (no value) used as value
+a.go:153:6: nothing() (no value) used as value
+a.go:153:6: too many arguments in call to one
+	have (func())
+	want ()
+a.go:154:6: new (built-in) must be called
+a.go:154:6: too many arguments in call to one
+	have (unknown type)
+	want ()
+a.go:155:10: nothing() (no value) used as value or type
+a.go:156:10: len (built-in) must be called
+a.go:160:6: len (built-in) must be called
+a.go:161:6: int (type) is not an expression
+a.go:161:11: nothing() (no value) used as value
+a.go:162:18: len (built-in) must be called
+a.go:163:22: int (type) is not an expression
+a.go:163:27: nothing() (no value) used as value
+a.go:165:6: operand for field selector a must be value of type S
+a.go:166:6: operand for field selector a must be value of type *S
+a.go:167:10: invalid use of len (built-in) in selector expression
+a.go:168:6: nothing() (no value) used as value or type
+a.go:169:6: cannot index len (built-in)
+a.go:171:6: *int (type) is not an expression
+a.go:172:7: invalid operation: cannot indirect len (built-in)
+a.go:179:7: len (built-in) must be called
+a.go:180:7: int (type) is not an expression
+a.go:181:7: nothing() (no value) used as value
+a.go:186:9: len (built-in) must be called
+a.go:188:9: nothing() (no value) used as value
+a.go:191:7: len (built-in) must be called
+a.go:193:11: invalid array length len
+a.go:194:12: nothing() (no value) used as value
+a.go:196:12: len (built-in) must be called
+a.go:197:12: nothing() (no value) used as value
+a.go:198:8: len (built-in) must be called
+a.go:199:10: int (type) is not an expression
+a.go:200:8: nothing() (no value) used as value

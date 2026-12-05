@@ -119,7 +119,7 @@ impl Checker {
             }
             Expr::IndexListExpr(ie) => {
                 let mark = self.errors.len();
-                self.expr(x, &ie.x);
+                self.raw_expr_or_type(x, &ie.x);
                 if self.is_generic_func_value(x) {
                     was_generic = true;
                     // `x.expr = call.Fun; check.record(x)` after `indexExpr`:
@@ -142,7 +142,7 @@ impl Checker {
                     // go/types: `check.use(e.indices...)` in `indexExpr`.
                     for i in &ie.indices {
                         let mut op = Operand::invalid();
-                        self.expr(&mut op, i);
+                        self.raw_expr(&mut op, i, None, None);
                     }
                 } else {
                     // Ordinary indexing of a non-generic operand with several
@@ -169,7 +169,7 @@ impl Checker {
                 if is_type_syntax(call.fun.as_ref()) {
                     self.expr_or_type(x, &call.fun);
                 } else {
-                    self.expr(x, &call.fun);
+                    self.raw_expr_or_type(x, &call.fun);
                 }
             }
         }
@@ -718,7 +718,15 @@ impl Checker {
             if let Some(targs) = self.generic_index_arg(&mut op, a) {
                 atargs[i] = targs;
             } else if nargs == 1 {
+                // `genericExprList`: `rawExpr` (a lone tuple may be spread
+                // below) followed by the usual `exclude`.
                 self.raw_expr(&mut op, a, None, None);
+                self.exclude(
+                    &mut op,
+                    crate::expr::EXCLUDE_NOVALUE
+                        | crate::expr::EXCLUDE_BUILTIN
+                        | crate::expr::EXCLUDE_TYPEXPR,
+                );
             } else {
                 self.expr(&mut op, a);
             }
@@ -731,7 +739,7 @@ impl Checker {
         // without it the call looks like it has one argument too few.
         // Go spreads it whether or not the call has `...`; a variadic
         // `f(g()...)` is then rejected below.
-        if args.len() == 1 {
+        if args.len() == 1 && args[0].mode != OperandMode::Invalid {
             if let Some(t) = args[0].typ {
                 if matches!(self.types.get(t), TypeData::Tuple(_)) {
                     let n = tuple_len(&self.types, Some(t));
@@ -937,7 +945,7 @@ impl Checker {
             }
             Expr::IndexListExpr(ie) => {
                 let mark = self.errors.len();
-                self.expr(x, &ie.x);
+                self.raw_expr_or_type(x, &ie.x);
                 if !self.is_generic_func_value(x) {
                     // Not a generic function: undo the evaluation and let the
                     // ordinary path (conversion, indexing, error) handle it.
@@ -1463,7 +1471,7 @@ impl Checker {
     fn use_args(&mut self, args: &[Expr]) {
         for a in args {
             let mut op = Operand::invalid();
-            self.expr(&mut op, a);
+            self.raw_expr(&mut op, a, None, None);
         }
     }
     /// Resolve a qualified identifier `pkg.sel` where `pkg` names an imported
@@ -1576,7 +1584,7 @@ impl Checker {
 
         // Check the operand expression `e.X` (which may itself be a type, for
         // a method expression `T.M`).
-        self.expr(x, &e.x);
+        self.raw_expr_or_type(x, &e.x);
         match x.mode {
             OperandMode::Builtin => {
                 // Go formats the operand: `len (built-in)`.

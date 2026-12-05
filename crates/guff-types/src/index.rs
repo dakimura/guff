@@ -327,7 +327,7 @@ impl Checker {
         ex: &'a Expr,
         indices: &'a [Expr],
     ) -> bool {
-        self.expr(x, ex);
+        self.raw_expr_or_type(x, ex);
 
         match x.mode {
             OperandMode::Invalid => {
@@ -765,7 +765,7 @@ impl Checker {
     /// Single-expression form of `Checker.use`.
     fn use1(&mut self, e: &Expr) {
         let mut op = Operand::invalid();
-        self.expr(&mut op, e);
+        self.raw_expr(&mut op, e, None, None);
     }
 
     /// Evaluate all present slice indices (for the invalid-operand path).

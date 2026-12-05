@@ -1235,7 +1235,7 @@ impl Checker {
         self.errors.truncate(mark);
 
         // new(expr): the operand's type is the allocated type.
-        self.expr(x, arg);
+        self.raw_expr_or_type(x, arg);
         if x.mode == OperandMode::Invalid {
             x.typ = Some(self.invalid_type());
             return false;
@@ -1774,7 +1774,7 @@ impl Checker {
     fn use_exprs(&mut self, args: &[Expr]) {
         for a in args {
             let mut op = Operand::invalid();
-            self.expr(&mut op, a);
+            self.raw_expr(&mut op, a, None, None);
         }
     }
 }
