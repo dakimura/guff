@@ -103,3 +103,19 @@ func _() {
 }
 
 func gh[P any]() {}
+
+// The probe must not evaluate a value twice through an instantiation's base,
+// its type arguments, or a selector's base either.
+type S2 struct{ m func() }
+
+func getFns(f func()) []func() { return []func(){f} }
+func getS(f func()) []S2       { return nil }
+
+func _() {
+	(getFns(func() { var unused4 int })[0])()
+	_ = new(getS(func() { var unused5 int })[0])
+	(getS(func() { var unused6 int })[0].m)()
+	(G[func() int { var unused7 int; return 0 }()])(nil)
+	_ = new(G[func() int { var unused8 int; return 0 }()])
+	(getFns(nil)[1:][0])()
+}

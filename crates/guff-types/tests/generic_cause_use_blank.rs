@@ -52,5 +52,5 @@ fn not_a_generic_type_cause_and_blank_use_match_go_types() {
         .map(str::to_string)
         .collect();
     assert_eq!(got, want);
-    assert_eq!(got.len(), 63);
+    assert_eq!(got.len(), 70);
 }

@@ -1704,15 +1704,21 @@ pub(crate) fn is_type_literal(e: &Expr) -> bool {
 /// they roll back the diagnostics but not the evaluation, and the value path
 /// after the probe would evaluate `e` a second time (a function literal's
 /// body would be checked twice). Upstream's `exprOrType` evaluates once.
+///
+/// The base of an instantiation and its type arguments are checked too: `typ`
+/// resolves them (`generic_type`, `type_list`), so `getFns(f)[0]` or `G[g()]`
+/// would reach the arm one level down. A selector names a type only as
+/// `pkg.T`; any other base (`getS(f).m`) is evaluated by `selector` itself.
 pub(crate) fn may_denote_type(e: &Expr) -> bool {
     match e {
         Expr::ParenExpr(p) => may_denote_type(&p.x),
         Expr::StarExpr(s) => may_denote_type(&s.x),
-        Expr::BadExpr(_)
-        | Expr::Ident(_)
-        | Expr::SelectorExpr(_)
-        | Expr::IndexExpr(_)
-        | Expr::IndexListExpr(_) => true,
+        Expr::SelectorExpr(s) => matches!(*s.x, Expr::Ident(_)),
+        Expr::IndexExpr(ix) => may_denote_type(&ix.x) && may_denote_type(&ix.index),
+        Expr::IndexListExpr(ix) => {
+            may_denote_type(&ix.x) && ix.indices.iter().all(may_denote_type)
+        }
+        Expr::BadExpr(_) | Expr::Ident(_) => true,
         _ => is_type_literal(e),
     }
 }

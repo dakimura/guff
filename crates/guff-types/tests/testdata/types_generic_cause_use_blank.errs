@@ -61,3 +61,10 @@ a.go:101:5: ga.((ast: <nil>)) is not a type
 a.go:101:5: use of .(type) outside type switch
 a.go:102:8: ga.((ast: <nil>)) is not a type
 a.go:102:8: use of .(type) outside type switch
+a.go:115:23: declared and not used: unused4
+a.go:116:28: declared and not used: unused5
+a.go:117:21: declared and not used: unused6
+a.go:118:5: (func() int literal)() is not a type
+a.go:118:22: declared and not used: unused7
+a.go:119:12: (func() int literal)() is not a type
+a.go:119:29: declared and not used: unused8
