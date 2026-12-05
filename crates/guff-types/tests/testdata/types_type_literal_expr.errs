@@ -1,0 +1,63 @@
+a.go:91:9: undefined array length undefinedLen or missing type constraint
+a.go:91:24: undefined: undefinedElem
+a.go:88:8: undefined array length undefinedLen or missing type constraint
+a.go:88:21: undefined: undefinedElem
+a.go:89:8: invalid use of [...] array (outside a composite literal)
+a.go:89:12: undefined: undefinedElem
+a.go:90:8: invalid array length -1 (untyped int constant)
+a.go:90:12: invalid use of [...] array (outside a composite literal)
+a.go:14:6: []int (type) is not an expression
+a.go:15:6: [3]int (type) is not an expression
+a.go:16:7: invalid use of [...] array (outside a composite literal)
+a.go:16:6: [...]int (type) is not an expression
+a.go:17:6: map[string]int (type) is not an expression
+a.go:18:6: chan int (type) is not an expression
+a.go:19:6: <-chan int (type) is not an expression
+a.go:20:6: chan<- int (type) is not an expression
+a.go:21:6: func() (type) is not an expression
+a.go:22:6: func(int) string (type) is not an expression
+a.go:23:6: struct{} (type) is not an expression
+a.go:24:6: struct{x int} (type) is not an expression
+a.go:25:6: interface{} (type) is not an expression
+a.go:26:6: interface{m()} (type) is not an expression
+a.go:27:6: any (type) is not an expression
+a.go:28:7: []int (type) is not an expression
+a.go:29:10: map[int]int (type) is not an expression
+a.go:33:10: []bool (type) is not an expression
+a.go:35:8: chan int (type) is not an expression
+a.go:37:6: []int (type) is not an expression
+a.go:38:10: []int (type) is not an expression
+a.go:39:7: []int (type) is not an expression
+a.go:40:7: struct{} (type) is not an expression
+a.go:41:6: []int (type) is not an expression
+a.go:42:4: []int (type) is not an expression
+a.go:43:7: []int (type) is not an expression
+a.go:44:4: []int (type) is not an expression
+a.go:45:8: []int (type) is not an expression
+a.go:46:8: map[int]int (type) is not an expression
+a.go:47:14: []int (type) is not an expression
+a.go:48:9: []int (type) is not an expression
+a.go:49:15: []int (type) is not an expression
+a.go:54:25: []int (type) is not an expression
+a.go:56:35: []int (type) is not an expression
+a.go:60:8: undefined: undefined
+a.go:60:6: []undefined (type) is not an expression
+a.go:61:10: undefined: undefined
+a.go:61:6: map[undefined]int (type) is not an expression
+a.go:62:11: undefined: undefined
+a.go:62:6: chan undefined (type) is not an expression
+a.go:63:11: undefined: undefined
+a.go:63:6: func(undefined) (type) is not an expression
+a.go:64:16: undefined: undefined
+a.go:64:6: struct{x undefined} (type) is not an expression
+a.go:65:7: invalid array length -1 (untyped int constant)
+a.go:65:6: [-1]int (type) is not an expression
+a.go:66:7: undefined array length undefined or missing type constraint
+a.go:66:6: [undefined]int (type) is not an expression
+a.go:75:13: nil (untyped nil) is not a type
+a.go:75:6: func() nil (type) is not an expression
+a.go:94:7: undefined array length undefinedLen or missing type constraint
+a.go:94:20: undefined: undefinedElem
+a.go:94:6: [undefinedLen]undefinedElem (type) is not an expression
+a.go:95:11: undefined: undefinedElem
+a.go:96:10: invalid use of [...] array (outside a composite literal)

@@ -345,10 +345,25 @@ impl Checker {
             Expr::FuncLit(fl) => self.func_lit(x, fl),
             Expr::CompositeLit(cl) => self.composite_lit(x, cl, hint),
             Expr::TypeAssertExpr(ta) => self.type_assert(x, ta, e),
+            // A type literal is a type operand (`typexpr`), even when the type
+            // itself is broken: `expr`'s `exclude` then reports `[]int (type)
+            // is not an expression` after whatever `typ` reported, and a
+            // conversion `[]byte(s)` reaching here through `exprOrType` gets
+            // its type.
+            Expr::ArrayType(_)
+            | Expr::StructType(_)
+            | Expr::FuncType(_)
+            | Expr::InterfaceType(_)
+            | Expr::MapType(_)
+            | Expr::ChanType(_) => {
+                x.mode = OperandMode::TypeExpr;
+                x.typ = Some(self.typ(e));
+            }
 
-            // DEFERRED (later sub-chunks): every other expression form leaves
-            // the operand invalid for now.
-            //   type-expression forms → later
+            // Go's `exprInternal` reports `no key:value expected` for a stray
+            // `KeyValueExpr` (the parser never produces one outside a
+            // composite literal) and panics on anything else; both leave the
+            // operand invalid here.
             _ => {}
         }
         ExprKind::Expression
