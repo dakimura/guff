@@ -39599,3 +39599,24 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - `exclude` は `x.typ` を invalid に書き換えないようにした（上流の `invalidate` は mode だけを戻す。`one(int)` の `have (int)`）。
 - **測定**: `tests/expr_exclude.rs`。go/types のエラー 116 行（`types_exclude.errs`）と一致し、正しい形 30 種（変換、メソッド式、インスタンス化、`new(x)`、展開呼び出し、builtin、型 switch）の `types_exclude_valid.go` は上流も guff も 0 件。上流 testdata（`internal/types/testdata` の 345 ファイル）を main／変更後／go/types で突き合わせると、上流にあって guff に無い行は 868→858、guff だけの行は 488→480 で、悪化したファイルは 0。
 - **残り**: `int[0]`（非 generic 型の添字）は main から `int is not a generic type` で、上流の `invalid operation: int[0] (int is not a generic type)` とずれている（`genericType` の cause 経路）。今回の fixture には入れていない。式の位置に置いた型リテラル（`_ = []int`）は guff では黙って invalid になり、上流の `[]int (type) is not an expression` が出ない（`expr_internal` の `_ => {}`）。`check.use` の移植（`use_args` など）は `_` を飛ばさないので、`undefinedFn(_)` で上流に無い `cannot use _ as value or type` が足される。どちらも main からの差で、型エラーのあるコードでしか出ない。
+
+### 2026-12-05 — 式の位置の型リテラルを `typexpr` にする（`[]int (type) is not an expression`）、配列型は長さを先に検査する
+
+- **症状**（go1.27.1 の go/types と比べた）:
+  - 上流の `exprInternal` は、`*ast.ArrayType`／`StructType`／`FuncType`／`InterfaceType`／`MapType`／`ChanType` を `check.typ` で評価し、mode を `typexpr` にする。そのため `_ = []int`、`f([]int)`、`return []int`、`ch <- chan int` などは `exclude` で `[]int (type) is not an expression` になる。型の中のエラー（`undefined: X`、`invalid use of [...] array`）も先に出る。
+  - guff の `expr_internal` にはこれらの枝がなく（`_ => {}`）、operand は黙って invalid になっていた。
+  - `typ` の配列型は要素型を先に、長さを後に検査していたので、エラーの順序が上流と逆だった。`[...]` の報告位置は `[`（上流は `...`）、コードは `InvalidArrayLen`（上流は `BadDotDotDotSyntax`）だった。
+- **修正**:
+  - `expr_internal` に 6 つの型リテラルの枝を足した（`x.mode = TypeExpr; x.typ = typ(e)`）。
+  - `typexpr.rs` の配列型は、長さ→要素型の順で検査し、`[...]` は `...` の位置に `BadDotDotDotSyntax` で出すようにした。
+  - self-review の指摘を上流で再現してから直した。壊れた型リテラル（`new([-1]int)`、`[-1]struct{ P }(nil)`、`[f()]int(nil)`、`[-1]G[string](nil)`）は、上流では 1 回の `typ` で `typexpr` になる。guff は `expr_or_type`／`builtin_new` の `typ` 試行が失敗するとエラーを捨て、値として評価し直していた。新しい枝はそこで型を 2 回評価する。そのため、後回しにされた検査（埋め込みフィールド、型引数の制約、配列長の中の関数リテラル本体）が 2 回走り、`new` では余計な `is not an expression` も出ていた。`is_type_literal` なら試行の結果とエラーをそのまま使うようにした。
+- **測定**:
+  - `tests/expr_type_literal.rs` の `types_type_literal_expr.{go,errs}`（79 行）は go/types と完全一致する（main は 79 行中 3 行）。
+  - 合法な隣接形（変換、複合リテラル、`new`／`make`、型リテラルのメソッド式（`interface{ m() }.m`・`(*struct{ T }).m`）、型引数、型 switch）を集めた `types_type_literal_expr_valid.go` は、上流も guff も 0 件。
+  - 上流 testdata（`internal/types/testdata` の 373 ファイル、1 ファイル 1 プロセス）を main と変更後で突き合わせた。上流にあって guff に無い行は 925→922、guff だけにある行は 516→515 になり、悪化したファイルは 0。rc の分布（panic 2・timeout 1）は変わらない。
+- **NO-GO（scout 案）**: `floatVal.String` の範囲外の枝で使っている `powf` を、Go の `math.Pow` の移植に置き換える案は見送った。
+  - 境界を狙ったリテラル 18,170 個（`X.XXXXX5eN`、|N| が 309〜1500）で測った。go1.27.1 の linux/amd64 相当（darwin で `GOARCH=amd64`）と guff がずれたのは 3 個（いずれも `e1026`）だった。
+  - 一方、go1.27.1 自身でも、arm64 と amd64 の間で 7,438 個ずれる。arm64 のコンパイラが `float64(exp)*(Ln2/Ln10) - float64(e)` を FMA に融合するので、`Pow` に渡る小数部が最大 7.5 万 ulp 変わるためである。
+  - amd64 の `Pow` は、asm の `Exp`（FMA の有無で分岐する）と asm の `Log` を通る。そのため、移植してもホストの CPU 次第になる。
+  - 上流自身がプラットフォームで揺れる表記なので、これ以上は追わない。
+

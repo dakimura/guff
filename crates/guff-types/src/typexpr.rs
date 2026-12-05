@@ -104,24 +104,27 @@ impl Checker {
 
             // [N]T (array), []T (slice), or invalid [...]T outside a composite lit.
             Expr::ArrayType(a) => {
-                let elem = self.typ(&a.elt);
-                if crate::util::is_ddd_array(a) {
+                let Some(len) = &a.len else {
+                    let elem = self.typ(&a.elt);
+                    return new_slice(&mut self.types, elem);
+                };
+                // The length is checked before the element type (go/types'
+                // order), and `[...]` is reported at the `...`.
+                let n = if crate::util::is_ddd_array(a) {
                     self.error(
-                        a.lbrack.0 as u32,
-                        Code::InvalidArrayLen,
+                        len.pos().0 as u32,
+                        Code::BadDotDotDotSyntax,
                         "invalid use of [...] array (outside a composite literal)",
                     );
-                    self.invalid_type()
+                    None
                 } else {
-                    match &a.len {
-                        None => new_slice(&mut self.types, elem),
-                        Some(len) => match self.array_length(len) {
-                            Some(n) => new_array(&mut self.types, elem, n),
-                            // length was non-constant / not a literal: deferred or
-                            // already reported.
-                            None => self.invalid_type(),
-                        },
-                    }
+                    // `None`: non-constant / not a literal, already reported.
+                    self.array_length(len)
+                };
+                let elem = self.typ(&a.elt);
+                match n {
+                    Some(n) => new_array(&mut self.types, elem, n),
+                    None => self.invalid_type(),
                 }
             }
 
