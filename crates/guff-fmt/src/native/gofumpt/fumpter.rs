@@ -1395,7 +1395,7 @@ fn unquote_path(s: &str) -> String {
 fn comment_group_looks_like_code(group: &CommentGroup) -> bool {
     let src = format!("package p\nfunc _() {{\n{}}}\n", group.text());
     let fset = Arc::new(FileSet::new());
-    let mode = guff::parser::Mode(guff::parser::SKIP_OBJECT_RESOLUTION.0);
+    let mode = guff::parser::Mode(guff::parser::SKIP_OBJECT_RESOLUTION.0 | guff::parser::SKIP_STAMP_NODE_IDS.0);
     let Ok(file) = guff::parser_interface::parse_file(&fset, "", Some(src.as_bytes()), mode) else {
         return false;
     };

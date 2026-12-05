@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::ast::{Decl, File};
 use crate::import::sort_imports;
-use crate::parser::{Mode as ParserMode, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION};
+use crate::parser::{Mode as ParserMode, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
 use crate::parser_interface::{self, ParseError};
 use crate::position::FileSet;
 use crate::printer::{self, Config, Mode as PrinterMode, PrintNode, NORMALIZE_NUMBERS, TAB_INDENT, USE_SPACES};
@@ -21,7 +21,12 @@ use crate::token::Token;
 /// Keep in sync with cmd/gofmt and go/format.
 const TAB_WIDTH: i32 = 8;
 const PRINTER_MODE: PrinterMode = USE_SPACES | TAB_INDENT | NORMALIZE_NUMBERS;
-const PARSER_MODE: ParserMode = ParserMode(PARSE_COMMENTS.0 | SKIP_OBJECT_RESOLUTION.0);
+/// No node ids: they key the type checker's `Info` maps, and a formatter's AST
+/// never reaches the checker. The parse → sort → simplify → print pipeline
+/// reads positions and text only (`Expr` has no `PartialEq` for an id to leak
+/// into). Skipping the stamp is PERF_TASKS_V9 §V9-34.
+const PARSER_MODE: ParserMode =
+    ParserMode(PARSE_COMMENTS.0 | SKIP_OBJECT_RESOLUTION.0 | SKIP_STAMP_NODE_IDS.0);
 
 fn default_config() -> Config {
     Config {
