@@ -102,6 +102,7 @@
 | gocritic のコメント検査の再パースで node id の stamp を省く（V9-33。仕事量） | — | — | 0（`gocritic.rs` の parse mode 2 箇所） | instructions seed warm −0.06〜−0.32%、gocritic 単体の run で −0.24〜−0.67%（どちらも全 5 ペア同符号）。cycles はフル config では判定不能、RSS 中立 |
 | formatter（gofmt／gofumpt／gci）のパースで node id の stamp を省く（V9-34。仕事量） | — | — | 0（parse mode 4 箇所） | instructions は formatter だけの run で −0.57〜−0.62%（全 5 ペア同符号）、フル config で −0.02〜−0.30%（全 7 ペア同符号）。`guff fmt` 単体では −0.9〜−2.0%。RSS 中立 |
 | sa1019 の依存ファイル再パースで node id の stamp を省く（V9-35。仕事量） | — | — | 0（`sa1019.rs` の parse mode 1 箇所） | instructions は SA1019 だけの run で平均 −0.1%（15 ペア中 12 ペアが減少）、フル config は誤差内（−0.06%、5 ペア中 4 ペア減少）。RSS 中立 |
+| native goimports が import を書き換えない出口で、同じバイトを gofmt のために再パースしない（V9-36。仕事量） | — | — | 0（`goimports/mod.rs` の出口 2 箇所） | instructions はフル config で −1.8〜−1.9%、goimports だけの run で −5.0%（どちらも全 5 ペア同符号）。`guff fmt -E goimports` 単体では −11〜−15%。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1765,6 +1766,47 @@ V9-34 の「次の候補」にあった `sa1019::run` の `dep_facts`（依存�
 gocritic（V9-33）や formatter（V9-34）より小さいのは、`interesting`（`Deprecated:` を含むファイル）だけがパースまで進むためです。prometheus の依存で該当するファイルは少数です。
 
 **次の候補**（V9-33 の profile、包含）: `modernize::run`、`unused::run`、`gocritic::run` の再パースそのもの（0.09s）。revive は id を集合のキーに使うので stamp を省けません。いずれも、stamp を読む箇所がないかを先に調べてください。
+
+### V9-36 — native goimports が、import を書き換えない出口で同じバイトを再パースしない（**完了 / 2026-12-05。instructions フル config −1.8〜−1.9%、goimports だけの run −5.0%**）
+
+**最初の候補は NO-GO でした。** scout は V9-35 の流れで、modernize の再パース 3 箇所（`package_uses_kubebuilder`、`check_importcomment`、共有ヘルパの `guff_analysis::comments::reparse_with_comments`）に `SKIP_STAMP_NODE_IDS` を付ける案を出しました。prometheus の modernize だけの config（6 ペア）と cluster-api（`+kubebuilder:` を含むファイル 171 本、4 ペア）で測ったところ、instructions の差は ±0.15% の揺れの内側でした。prometheus では、これらの経路はほとんど通りません。この変更は出していません。
+
+**見つけ方**: prometheus フル config の profile（seed warm）で、`parse_file` の呼び出し元を並べました。すると `Goimports::format` の下に、パースが 3 本ありました。
+
+- `format_inner_impl` 自身のパース: 1.14%
+- `guff::format::source_opt` のパース: 1.19%
+- `fix::get_fixes` の兄弟ファイルのパース: 0.47%
+
+2 本目は、import を書き換えない 2 つの出口で起きていました。対象は「import が 1 つも無い」出口と、「fix も並べ替えも空行もマージも要らない」出口です。どちらも、本体の gofmt のために `go_format::source(src)` を呼んでいました（goimports は gofmt も兼ねるので、import が正しくても本体の整形は要ります）。この関数は、いま手元にある AST と同じバイトを、もう一度パースします。
+
+**直し方**: この 2 出口では、手元の `file` を `go_format::source_parsed` に渡します。これは gci+gofumpt の共有経路（V8-2）と同じ関数です。
+
+**AST が同じであることの確認**:
+- goimports の `PARSER_MODE` と gofmt の `PARSER_MODE` の違いは `ALL_ERRORS` だけです。
+  - `ALL_ERRORS` が変えるのはエラーの報告だけです。
+  - `file` はエラーなしでパースできた場合にしか存在しません。
+- `resolve_file_names_only` は `Ident.obj` を埋めます。しかし `sort_imports` も printer も `obj` を読みません（grep で 0 件）。
+- `get_fixes` が同じ `FileSet` に兄弟ファイルを足すことがあります。兄弟ファイルは別の位置範囲に置かれ、printer は `FileSet` 全体を走査しません。
+- 最後の出口（import を組み直したバイト `dist` を整形する）は、別のバイトなので、従来どおりパースします。
+
+**出力の同一性**:
+- prometheus・cluster-api・caddy・cobra のコピー（go.mod 付き、vendor 除く、`.go` 2,440 本）を使いました。原本と、インデントと連続空白を潰した版の 2 組です。
+- それぞれを main とこのブランチで `guff fmt --no-config -E goimports` し、`diff -rq` で比べました。差分は 0 件です。書き換わったファイルは、原本で 4 本、崩した版で 2,249 本でした。
+- 単体テスト `unchanged_import_exits_print_like_go_format_source` を足しました。CRLF、`//line`、import ブロック内のコメント、`import ()`、import 無し、の 7 形について、出力が `go_format::source(src)` とバイト一致することを確かめます。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、release ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き）。出力の md5 は全回で同一でした。
+
+| | main | after | |
+|---|---:|---:|---|
+| フル config（174 行）instructions（5 ラウンド） | 73.60〜73.74G | 72.23〜72.33G | **−1.8〜−1.9%**、全 5 ペアで同符号 |
+| goimports だけの config instructions（5 ラウンド、初回は seed 作成込み） | 27.56〜27.57G | 26.17〜26.20G | **−5.0%**、全 5 ペアで同符号 |
+| max RSS（フル config） | 1242〜1274 MiB | 1241〜1260 MiB | 中立 |
+| `guff fmt -E goimports`（4 repo、原本／崩した版） | 9.43G・12.66G・2.64G・0.43G／9.83G・13.36G・2.84G・0.45G | 8.06G・11.23G・2.34G・0.37G／8.50G・11.95G・2.54G・0.39G | **−11〜−15%** |
+
+**次の候補**（同じ profile）:
+- `get_fixes` の兄弟ファイルのパース（0.47%）。上流の goimports も、参照が解決できないときは同じディレクトリの兄弟をパースします。省けるかどうかは、上流の条件を読んでから判断してください。
+- `format_only_inner` にも、同じ形の `go_format::source(src)` の出口（import が無いとき）があります。ただし `format_only_inner` 自体が、最初のパースが失敗または panic したときか、resolver が要るのに system goimports が無いときにしか呼ばれません。
+- seed warm の `__open` 4.6%（`build_source_seed_inner`）は V9-4 です。ユーザーの承認が要ります。
 
 ## 4. 次のセッションへの引き継ぎ
 
