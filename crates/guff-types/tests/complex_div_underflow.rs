@@ -77,6 +77,20 @@ fn hex_float_and_prefixed_literals_match_go_types() {
     );
 }
 
+/// `constant.ToInt` of a float that is not an integer at 512 bits retries
+/// at 508 bits, rounding toward zero and then away from zero, and takes the
+/// first integer it gets: `3 + 5*2^-509` is 3, `3 - 7*2^-509` is 3, and
+/// `2^511 - 1/2` truncates to `2^511 - 8`. Constant conversions, shift
+/// operands and counts, and array lengths all go through it.
+#[test]
+fn to_int_directed_rounding_matches_go_types() {
+    assert_matches_go_types(
+        include_str!("testdata/types_to_int_round.go"),
+        include_str!("testdata/types_to_int_round.errs"),
+        include_str!("testdata/types_to_int_round.types"),
+    );
+}
+
 fn assert_matches_go_types(src: &str, errs: &str, types: &str) {
     let (check, fset, file) = check(src);
     let got_errs: Vec<String> = check

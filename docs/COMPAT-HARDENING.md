@@ -39578,3 +39578,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **残り**:
   - `to_int` の「508bit に寄せて再試行」は、上流（`ToZero`／`AwayFromZero` で 508bit に丸めて `Int` の exact を見る）と形が違う。今回は触っていない。
   - `floatVal.String` の範囲外の枝は `math.Pow(10, …)` を Rust の `powf` で代えている。Go の純 Go 実装とは 1ulp ずれうるので、`%.6g` の 6 桁目が丸め境界に来る値では表記が変わりうる（未観測）。
+
+### 2026-12-05 — `constant.ToInt` の 508bit 再試行を ToZero／AwayFromZero の丸めにする
+
+- **症状**（go1.27.1 の `constant.ToInt`／go/types と比べた）: 上流は、512bit では整数でない float を 508bit に**向きを指定して**丸め直す（`t.SetMode(big.ToZero); t.Set(x.val)`、次に `big.AwayFromZero`）。そして、最初に整数になった方を返す。guff は dashu の `with_precision` で nearest に 1 回丸めてから、剰余を見るだけの判定を 2 回していた。そのため次のようにずれていた。
+  - `3 + 5·2^-509`（下へ丸めると 3）と `3 - 7·2^-509`（上へ丸めると 3）が unknown になり、`const a int = …` が `(truncated)` で ill-typed になっていた。
+  - `2^511 - 1/2` が `2^511`（上流は切り捨てで `2^511 - 8`）になっていた。
+  - 複素数 `… + 0i` も同じ経路を通る。
+- **修正**: `convert.rs` の `int_after_directed_round` は significand の上位 508bit を直接切り、Away のときは剰余があれば 1 足す。そのあと整数かどうかを判定する。dashu の丸めは使わない。旧 `round_to_ibig`／`RoundMode` は削除した。
+- **測定**: `tests/convert.rs` の単体テストは、`(base·2^5000 + off·2^(5000-e) + 1) / 2^5000` 形の 32 値と、`2^k ± 1/2` 形の 6 値と、複素数 1 件。いずれも go1.27.1 の `ExactString` と一致する（変更前は 6 値と複素数が不一致）。go/types の fixture は `testdata/types_to_int_round.go`（const 変換、シフトの被演算子とシフト量、配列長）で、エラー 4 件と記録値 34 件が一致する（変更前は不一致）。
