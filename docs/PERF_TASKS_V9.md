@@ -103,6 +103,7 @@
 | formatter（gofmt／gofumpt／gci）のパースで node id の stamp を省く（V9-34。仕事量） | — | — | 0（parse mode 4 箇所） | instructions は formatter だけの run で −0.57〜−0.62%（全 5 ペア同符号）、フル config で −0.02〜−0.30%（全 7 ペア同符号）。`guff fmt` 単体では −0.9〜−2.0%。RSS 中立 |
 | sa1019 の依存ファイル再パースで node id の stamp を省く（V9-35。仕事量） | — | — | 0（`sa1019.rs` の parse mode 1 箇所） | instructions は SA1019 だけの run で平均 −0.1%（15 ペア中 12 ペアが減少）、フル config は誤差内（−0.06%、5 ペア中 4 ペア減少）。RSS 中立 |
 | native goimports が import を書き換えない出口で、同じバイトを gofmt のために再パースしない（V9-36。仕事量） | — | — | 0（`goimports/mod.rs` の出口 2 箇所） | instructions はフル config で −1.8〜−1.9%、goimports だけの run で −5.0%（どちらも全 5 ペア同符号）。`guff fmt -E goimports` 単体では −11〜−15%。RSS 中立 |
+| errorlint の識別子索引を使うときだけ作る／gofumpt は書き換え対象の行が無いコメント群を試しパースしない（V9-37。仕事量） | — | — | 0（`errorlint.rs` の索引、`fumpter.rs` の述語 1 つ） | instructions はフル config で −0.80〜−1.02%、cycles −0.7〜−1.5%（どちらも全 5 ペア同符号）。errorlint 単体 −1.0〜−1.5%、gofumpt 単体 −1.5〜−1.8%。`guff fmt -E gofumpt -E gci` 単体（16,879 本）で −2.8%。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1807,6 +1808,36 @@ gocritic（V9-33）や formatter（V9-34）より小さいのは、`interesting`
 - `get_fixes` の兄弟ファイルのパース（0.47%）。上流の goimports も、参照が解決できないときは同じディレクトリの兄弟をパースします。省けるかどうかは、上流の条件を読んでから判断してください。
 - `format_only_inner` にも、同じ形の `go_format::source(src)` の出口（import が無いとき）があります。ただし `format_only_inner` 自体が、最初のパースが失敗または panic したときか、resolver が要るのに system goimports が無いときにしか呼ばれません。
 - seed warm の `__open` 4.6%（`build_source_seed_inner`）は V9-4 です。ユーザーの承認が要ります。
+
+### V9-37 — errorlint の識別子索引を使うときだけ作る／gofumpt は何も変えないコメント群を試しパースしない（**完了 / 2026-12-05。instructions フル config −0.80〜−1.02%、errorlint 単体 −1.0〜−1.5%、gofumpt 単体 −1.5〜−1.8%**）
+
+scout の案（gocritic のコメント再パースをコメント走査だけにする）は、測る前に見送りました。V9-33 の時点で残りが再パースそのもの 0.09s で、`commentedOutCode` が関数本体のコメントを読むので本体を飛ばせません。代わりに profile を取り直しました（prometheus `./...`、seed warm、フル config、CPU 合計 7.78s）。AST 走査（`preorder`／`inspect`）を、walk の frame を除いた最初の呼び出し元で集計すると、`errorlint::run` が 0.114s（1.47%）で 2 位でした。中身はほぼ全部 `AllowIndex::build` です（包含 0.054s＋その走査と map の解放）。
+
+**直し方 1（errorlint）**: `AllowIndex` は、パッケージの全ファイルを歩いて、全識別子を「object → 識別子 id の列」の map に入れ、全代入の「左辺 id → 右辺」も入れます。これを読むのは `is_allowed_error_comparison` の、片側が識別子のときだけです。しかもその答えは、もう片側が selector（`io.EOF` など）でなければ必ず `false` です。そこで次のようにしました。
+- 索引は `OnceCell` で、最初に要るときに作ります。中身はファイル集合だけで決まるので、遅く作っても同じです（読むのは `get` だけで、反復順は使いません）。
+- `is_allowed_error_comparison` は、先に sentinel の名前（最後の selector）を決め、空なら索引を引かずに `false` を返します。上流は 1 つのループで両方を埋めますが、どちらも副作用が無いので順序は答えを変えません。
+
+**直し方 2（gofumpt）**: `//` の後に空白を足す規則は、各コメント群について `commentGroupLooksLikeCode`（群の本文を関数本体に包んでパースする）を呼びます。prose の doc コメントもほぼ全部ここまで来ます（先頭が空白なら弾かれない）。ところが書き換えは「本文が空白以外で始まる行」にしか作用しません。そういう行が無い群（普通の `// Foo does…`）は、パースの答えにかかわらず変わりません。そこで、その群ではパースを省きます。書き換えのループと同じ述語（`comment_needs_space`）を使っているので、ずれる余地はありません。
+
+**出力の同一性**:
+- errorlint: errorlint だけの config で prometheus（8 行）・atlas（77 行）・avalanchego（320 行）・beats（299 行）・argo-cd（0 件）を main とこのブランチで比べ、sort 後の差分は 0 でした。golden の errorlint case も通ります。
+- gofumpt: prometheus と kubernetes の `.go`（vendor・testdata 除く、16,879 本）を使いました。原本と、行頭の `// ` を `//` に潰した版（書き換えとパースの経路を通す。15,123 本が該当）の 2 組です。それぞれを `guff fmt --no-config -E gofumpt -E gci` で整形し、`diff -rq` で main と比べました。差分は 0 件です（書き換わったファイルは原本 3,989 本、潰した版 8,100 本）。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き。go1.27.1）。出力の md5 は全回で同一でした。
+
+| | main | after | |
+|---|---:|---:|---|
+| フル config（174 行）instructions（5 ラウンド、両方の変更） | 72.51〜72.63G | 71.85〜71.97G | **−0.80〜−1.02%**、全 5 ペアで同符号 |
+| 同 cycles | 26.30〜26.41G | 25.95〜26.12G | **−0.7〜−1.5%**、全 5 ペアで同符号 |
+| 同 max RSS | 1221〜1262 MiB | 1206〜1234 MiB | 中立 |
+| フル config instructions（5 ラウンド、errorlint の変更だけ） | 72.53〜72.59G | 72.30〜72.34G | −0.32〜−0.40%、全 5 ペアで同符号 |
+| errorlint だけの config instructions（3 ラウンド） | 19.83〜19.85G | 19.56〜19.64G | **−1.0〜−1.5%**、全 3 ペアで同符号 |
+| gofumpt だけの config（`extra-rules`、122 行）instructions（3 ラウンド） | 25.80〜25.86G | 25.40〜25.43G | **−1.5〜−1.8%**、全 3 ペアで同符号 |
+| `guff fmt -E gofumpt -E gci`（16,879 本、1 回、原本／潰した版） | 113.51G／114.64G | 110.33G／114.55G | **−2.8%**／−0.08% |
+
+潰した版で効かないのは想定どおりです（どの群にも書き換え対象の行があるので、パースは省けない）。
+
+**次の候補**（同じ profile）: AST 走査の呼び出し元の上位は `modernize::run` 0.138s、`testifylint::run` 0.081s、`typeindex::run` 0.072s、`unused::run` 0.057s、`loggercheck::run` 0.053s。errorlint と同じく「結果を使う形が見つかったときだけ作れる前計算」が他にも無いかを、関数の実体を読んで探すこと（V9-32 の注意どおり、見出しの数字だけで決めない）。
 
 ## 4. 次のセッションへの引き継ぎ
 

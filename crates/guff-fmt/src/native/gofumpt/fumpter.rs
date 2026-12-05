@@ -410,16 +410,22 @@ impl Fumpter {
                         break;
                     }
                 }
-                skip || comment_group_looks_like_code(&file.comments[gi])
+                // The rewrite below only touches a line whose body starts
+                // with a non-space; a group without one (the usual
+                // `// Foo does…` doc comment) comes out unchanged whatever
+                // `commentGroupLooksLikeCode` says, so do not build the
+                // statement-parse it runs (V9-37).
+                skip
+                    || !file.comments[gi].list.iter().any(comment_needs_space)
+                    || comment_group_looks_like_code(&file.comments[gi])
             };
             if skip {
                 continue;
             }
             for comment in &mut file.comments[gi].list {
-                if let Some(body) = comment.text.strip_prefix("//") {
-                    if body.chars().next().is_some_and(|r| !r.is_whitespace()) {
-                        comment.text = format!("// {body}");
-                    }
+                if comment_needs_space(comment) {
+                    let body = &comment.text["//".len()..];
+                    comment.text = format!("// {body}");
                 }
             }
         }
@@ -1390,6 +1396,15 @@ fn unquote_path(s: &str) -> String {
     } else {
         s.to_string()
     }
+}
+
+/// Whether the space-adding rewrite changes this comment: a `//` comment
+/// whose body starts with something other than a space.
+fn comment_needs_space(comment: &Comment) -> bool {
+    comment
+        .text
+        .strip_prefix("//")
+        .is_some_and(|body| body.chars().next().is_some_and(|r| !r.is_whitespace()))
 }
 
 fn comment_group_looks_like_code(group: &CommentGroup) -> bool {
