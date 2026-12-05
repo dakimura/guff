@@ -14,7 +14,9 @@ use std::sync::{Arc, OnceLock};
 
 use guff::ast::{CompositeLit, Decl, Expr, GenDecl, ImportSpec, SelectorExpr, Spec};
 use guff::node_mask;
-use guff::parser::{parse_file, COMMENTS_ONLY};
+use guff::parser::{
+    parse_file, Mode, COMMENTS_ONLY, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS,
+};
 use guff::position::FileSet;
 use guff::token::Token;
 use guff::walk::{NodeMask, NodeRef};
@@ -630,10 +632,14 @@ fn scan_import_deprecated(
     };
     // Package docs survive without PARSE_COMMENTS; object docs need it. Neither
     // needs object resolution — this scan reads `Deprecated:` doc text only.
+    //
+    // Nor node ids: ids key the type checker's `Info`, and this tree never
+    // reaches it. The loop below reads doc comments and identifier *names*
+    // only, never an id or the `File.imports` that stamping rebuilds (V9-35).
     let parse_mode = if need_objects {
-        COMMENTS_ONLY
+        Mode(COMMENTS_ONLY.0 | SKIP_STAMP_NODE_IDS.0)
     } else {
-        guff::parser::SKIP_OBJECT_RESOLUTION
+        Mode(SKIP_OBJECT_RESOLUTION.0 | SKIP_STAMP_NODE_IDS.0)
     };
     // `prefer_package_doc_files` puts `doc.go` and `{basename}.go` first and
     // the loop below stops at the first package doc it finds, so the
