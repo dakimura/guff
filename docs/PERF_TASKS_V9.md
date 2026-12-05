@@ -101,6 +101,7 @@
 | revive の `//revive:` 指令の収集は、`revive:` も `\r` も含まないファイルを再パースしない（V9-32。仕事量） | — | — | 0（`directives.rs` だけ） | instructions seed warm −1.15〜−1.33%、revive 単体の run で −4.0〜−4.2%（どちらも全 5 ペア同符号）。cycles −0.7〜−1.8%、RSS 中立 |
 | gocritic のコメント検査の再パースで node id の stamp を省く（V9-33。仕事量） | — | — | 0（`gocritic.rs` の parse mode 2 箇所） | instructions seed warm −0.06〜−0.32%、gocritic 単体の run で −0.24〜−0.67%（どちらも全 5 ペア同符号）。cycles はフル config では判定不能、RSS 中立 |
 | formatter（gofmt／gofumpt／gci）のパースで node id の stamp を省く（V9-34。仕事量） | — | — | 0（parse mode 4 箇所） | instructions は formatter だけの run で −0.57〜−0.62%（全 5 ペア同符号）、フル config で −0.02〜−0.30%（全 7 ペア同符号）。`guff fmt` 単体では −0.9〜−2.0%。RSS 中立 |
+| sa1019 の依存ファイル再パースで node id の stamp を省く（V9-35。仕事量） | — | — | 0（`sa1019.rs` の parse mode 1 箇所） | instructions は SA1019 だけの run で平均 −0.1%（15 ペア中 12 ペアが減少）、フル config は誤差内（−0.06%、5 ペア中 4 ペア減少）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1745,6 +1746,25 @@ V9-33 の「次の候補」にあった formatter の再パース（`format::sou
 | `guff fmt -E gofumpt -E gci`（同、1 回） | 114.83G／117.18G | 113.37G／115.65G | −1.3%／−1.3% |
 
 **次の候補**（V9-33 の profile、包含）: `sa1019::run` の `dep_facts`（依存ファイルの再パース 0.068s）、`modernize::run`、`unused::run`、`gocritic::run` の再パースそのもの（0.09s）。
+
+
+### V9-35 — sa1019 の依存ファイル再パースで node id の stamp を省く（**完了 / 2026-12-05。instructions SA1019 単体で平均 −0.1%、フル config は誤差内**）
+
+V9-34 の「次の候補」にあった `sa1019::run` の `dep_facts`（依存ファイルの再パース 0.068s、包含）に、`SKIP_STAMP_NODE_IDS` を付けました。対象は `scan_import_deprecated` の parse mode です（`need_objects` の `COMMENTS_ONLY` 側と、package doc だけを読む `SKIP_OBJECT_RESOLUTION` 側の両方）。
+
+**id を読む者がいないことの確認**: この木は型検査に渡りません。ループが読むのは `file.doc`、各 decl／spec／interface method／struct field の doc と、識別子の**名前**（`receiver_type_name` を含む）だけです。id も、stamp が作り直す `File.imports` も読みません。結果の `PkgDeprecatedFacts` は文字列だけを持ちます。
+
+実測（prometheus `./...`、`--no-cache`、release ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き。Go は両側とも go1.26.5 で、比は有効）。出力の md5 は全回で同一でした（フル config 174 行、`staticcheck` の `SA1019` だけの config 416 行）。
+
+| | main | after | |
+|---|---:|---:|---|
+| SA1019 だけの config instructions（15 ラウンド） | 21.20〜21.27G | 21.16〜21.27G | 平均 **約 −0.1%**、12/15 ペアで減少（最大 −0.39%、増加は +0.15% まで） |
+| フル config instructions（5 ラウンド） | 73.75〜73.88G | 73.72〜73.80G | 平均 −0.06%、4/5 ペアで減少。誤差内 |
+| max RSS | 1286〜1323 MiB | 1297〜1317 MiB | 中立 |
+
+gocritic（V9-33）や formatter（V9-34）より小さいのは、`interesting`（`Deprecated:` を含むファイル）だけがパースまで進むためです。prometheus の依存で該当するファイルは少数です。
+
+**次の候補**（V9-33 の profile、包含）: `modernize::run`、`unused::run`、`gocritic::run` の再パースそのもの（0.09s）。revive は id を集合のキーに使うので stamp を省けません。いずれも、stamp を読む箇所がないかを先に調べてください。
 
 ## 4. 次のセッションへの引き継ぎ
 
