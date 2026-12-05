@@ -350,7 +350,14 @@ impl Checker {
                 // referrers, and SA4006 called it dead: grafana/tempo's
                 // `modules/frontend/pipeline/pipeline.go:152`.
                 let t = self.instantiated_type(ex, indices, ex.pos().0 as u32);
-                x.mode = OperandMode::TypeExpr;
+                // go/types: `x.invalidate()`, and the mode is `typexpr` only
+                // for a valid instance — `_ = int[0]` reports the invalid
+                // operation and nothing more (not `is not an expression`).
+                x.mode = if is_valid(&self.types, t) {
+                    OperandMode::TypeExpr
+                } else {
+                    OperandMode::Invalid
+                };
                 x.typ = Some(t);
                 return false;
             }
@@ -764,8 +771,8 @@ impl Checker {
     /// Evaluate an expression for its side effects, discarding the result.
     /// Single-expression form of `Checker.use`.
     fn use1(&mut self, e: &Expr) {
-        let mut op = Operand::invalid();
-        self.raw_expr(&mut op, e, None, None);
+        // go/types' `check.use`: the blank identifier is skipped.
+        self.use_n(std::slice::from_ref(e), false);
     }
 
     /// Evaluate all present slice indices (for the invalid-operand path).

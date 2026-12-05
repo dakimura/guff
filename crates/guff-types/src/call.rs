@@ -140,10 +140,7 @@ impl Checker {
                     self.expr_or_type(x, &call.fun);
                 } else if x.mode == OperandMode::Invalid {
                     // go/types: `check.use(e.indices...)` in `indexExpr`.
-                    for i in &ie.indices {
-                        let mut op = Operand::invalid();
-                        self.raw_expr(&mut op, i, None, None);
-                    }
+                    self.use_n(&ie.indices, false);
                 } else {
                     // Ordinary indexing of a non-generic operand with several
                     // indices: "cannot index x" for a non-indexable one,
@@ -1469,10 +1466,8 @@ impl Checker {
     /// Evaluate each expression for its side effects (so variables are marked
     /// used and errors surface) discarding the result. Mirrors `Checker.use`.
     fn use_args(&mut self, args: &[Expr]) {
-        for a in args {
-            let mut op = Operand::invalid();
-            self.raw_expr(&mut op, a, None, None);
-        }
+        // go/types' `check.use`: the blank identifier is skipped.
+        self.use_n(args, false);
     }
     /// Resolve a qualified identifier `pkg.sel` where `pkg` names an imported
     /// package. Looks `sel` up in the package's scope and fills `x` from the

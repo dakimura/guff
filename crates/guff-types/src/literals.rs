@@ -213,8 +213,7 @@ impl Checker {
                         Expr::KeyValueExpr(kv) => &kv.value,
                         other => other,
                     };
-                    let mut tmp = Operand::invalid();
-                    self.raw_expr(&mut tmp, target, None, None);
+                    self.use_n(std::slice::from_ref(target), false);
                 }
                 if is_valid(&self.types, base) {
                     let qualifier = if is_elem { " element" } else { "" };

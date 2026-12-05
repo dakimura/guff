@@ -224,6 +224,10 @@ impl Checker {
         // (`compat/health.py`); rclone's `lib/atexit` and `fs/rc/jobs` are two
         // packages of exactly this shape. Roll the probe's diagnostics back,
         // the way `builtin_new` already does for `new(x)`.
+        if !may_denote_type(e) {
+            self.raw_expr_or_type(x, e);
+            return;
+        }
         let mark = self.errors.len();
         let t = self.typ(e);
         // A type literal is a type even when it is broken (`[-1]int(nil)`):
@@ -537,9 +541,12 @@ impl Checker {
         let ty = match &e.ty {
             Some(t) => t,
             None => {
+                // go/types: `BadTypeKeyword` on the whole assertion, not
+                // `InvalidSyntaxTree` — go/parser produces this AST
+                // (`f[x.(type)]()`, go.dev/issue/58612).
                 self.error(
-                    e.lparen.0 as u32,
-                    Code::InvalidSyntaxTree,
+                    whole.pos().0 as u32,
+                    Code::BadTypeKeyword,
                     "use of .(type) outside type switch",
                 );
                 x.mode = OperandMode::Invalid;
@@ -1687,4 +1694,25 @@ pub(crate) fn is_type_literal(e: &Expr) -> bool {
             | Expr::MapType(_)
             | Expr::ChanType(_)
     )
+}
+
+/// Whether `typ` could resolve `e` without reaching `typInternal`'s `default`
+/// arm: a name, a qualified name, an instantiation, a pointer or a type
+/// literal, through parentheses and `*`. That arm reports `%s is not a type`
+/// and evaluates `e` as a value (`check.use`), so the speculative `typ` of
+/// [`Checker::expr_or_type`] and `new(x)` must not run on any other shape —
+/// they roll back the diagnostics but not the evaluation, and the value path
+/// after the probe would evaluate `e` a second time (a function literal's
+/// body would be checked twice). Upstream's `exprOrType` evaluates once.
+pub(crate) fn may_denote_type(e: &Expr) -> bool {
+    match e {
+        Expr::ParenExpr(p) => may_denote_type(&p.x),
+        Expr::StarExpr(s) => may_denote_type(&s.x),
+        Expr::BadExpr(_)
+        | Expr::Ident(_)
+        | Expr::SelectorExpr(_)
+        | Expr::IndexExpr(_)
+        | Expr::IndexListExpr(_) => true,
+        _ => is_type_literal(e),
+    }
 }

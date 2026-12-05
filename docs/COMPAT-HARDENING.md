@@ -39620,3 +39620,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - amd64 の `Pow` は、asm の `Exp`（FMA の有無で分岐する）と asm の `Log` を通る。そのため、移植してもホストの CPU 次第になる。
   - 上流自身がプラットフォームで揺れる表記なので、これ以上は追わない。
 
+
+### 2026-12-05 — `genericType` の cause を呼び出し元で報告する、`check.use` は `_` を飛ばす、`typInternal` の default 枝
+
+- **症状**（go1.27.1 の go/types と比べた）:
+  - 上流の `genericType` は `X is not a generic type` を自分では出さず、cause を返すだけ。`instantiatedType` が `invalid operation: int[int] (int is not a generic type)`（`ix.orig`＝添字式全体、コード NotAGenericType）で出し、レシーバ（`func (N[T]) m()`）は cause をそのまま `InvalidRecv` で出す。guff の `generic_type` は cause を直接エラーにしていたので、型の位置・式の位置・変換の callee・複合リテラルの型のどれでも `int is not a generic type` になっていた。
+  - 式の位置の `_ = int[0]` は、上流の `indexExpr` が `x.invalidate()` してから有効な instance のときだけ `typexpr` にする。guff は無効でも `TypeExpr` にしたので、`exclude` が余計な `int[0] (type) is not an expression` を足していた。
+  - 上流の `check.use`（`use1`）は、括弧を外した式が `_` の識別子なら評価しない。guff は `use_n`／`use_1`（代入側）ではそうしていたが、呼び出しの引数（`use_args`）、builtin の引数（`use_exprs`）、添字・スライス（`use1`／多重添字）、型が壊れた複合リテラルの要素、左辺が invalid な代入の右辺は `raw_expr` を直接呼んでいたので、`undefinedFn(_)` に上流に無い `cannot use _ as value or type` が付いていた。
+- **修正**: `generic_type` は `(TypeId, Option<cause>)` を返す。`instantiated_type` は `expr_string(x)[args…]` で上流の `ix.orig` を描いて invalid operation を出し、`signature_check` は cause を `InvalidRecv` で出す。`index.rs` の型の instance は無効なら mode を Invalid にする。上の 5 か所の「use」は `use_n(…, false)`（`Checker.use`）に寄せた。
+- **追加（self-review が見つけた隣の差）**:
+  - 上流の `typInternal` の `default` 枝は `%s is not a type` を出し、`check.use(e0)` で式の中も評価する。guff は `_ => self.invalid_type()` で黙っていたので、`G[f()]{}`・`make(f(), 1)` のような型引数・型の位置の値は**エラー無しで通り**、パッケージが well-typed 扱いになっていた。default 枝を移植し、`Ellipsis` は上流どおり `invalid use of ...` にした。
+  - guff の `expr_or_type` と `new(x)` は、任意の式に `typ` を試しに掛け、失敗したら診断だけ巻き戻す。default 枝が `use` で式を評価するようになると、その probe が式を 2 回評価する（関数リテラルの本体が 2 回検査され、`declared and not used` が二重に出る。ガードを外して fixture で確かめた）。型になりうる形（名前・選択子・添字・`*`・括弧・型リテラル）でだけ probe する `may_denote_type` を入れた。それ以外の形は以前も `typ` が黙って invalid を返していたので、振る舞いは変わらない。
+  - testdata の issue58612 で見えた `.(type)` の位置外使用は、上流が `BadTypeKeyword` をアサーション全体の位置に出す（go/parser が作る AST なので `InvalidSyntaxTree` ではない）。guff は `InvalidSyntaxTree`（`invalid syntax tree: ` 付き）を `(` の位置に出していたので合わせた。
+- **測定**: `tests/generic_cause_use_blank.rs` の `types_generic_cause_use_blank.{go,errs}`（63 行。型の位置 9・式の位置 7・レシーバ 4・無効な base 2・`_` の use 17・default 枝 16・二重評価しない形 4・`.(type)` 4）は go/types と完全一致する。`_ + 1` と、要素型が壊れた `[]undefinedT{_}` の要素（`exprWithHint` 経由で `use` ではない）は上流も報告するので、guard が広すぎないことを確かめる形として入れた。上流 testdata（`internal/types/testdata` の 373 ファイル）は、上流にあって guff に無い行が 892→887、guff だけの行が 515→513 になり、悪化したファイルは 0（builtins0 で `make(f0(), …)` 系 3 行、issue58612 で 2 行）。rc の分布は変わらない。
+- **残り**: generic alias をレシーバにしたときの `cannot define new methods on generic alias type %s`（`signature.go`）は guff に無い。self-review が挙げた残りの差: 非関数の呼び出し（`i(undefinedZ, _)`）は上流が `invalid operation: cannot call i (variable of type int): int is not a function` だけを出して引数を評価しないが、guff は別の文言で引数も評価する。`got N type arguments but want M` の位置は上流が最初の余分な型引数、guff は最後。`index.rs` の型の instance は上流の `varType`（制約インタフェースを型の位置で拒否する）を通らない。
