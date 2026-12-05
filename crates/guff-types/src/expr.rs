@@ -224,6 +224,10 @@ impl Checker {
         // (`compat/health.py`); rclone's `lib/atexit` and `fs/rc/jobs` are two
         // packages of exactly this shape. Roll the probe's diagnostics back,
         // the way `builtin_new` already does for `new(x)`.
+        if !may_denote_type(e) {
+            self.raw_expr_or_type(x, e);
+            return;
+        }
         let mark = self.errors.len();
         let t = self.typ(e);
         // A type literal is a type even when it is broken (`[-1]int(nil)`):
@@ -537,9 +541,12 @@ impl Checker {
         let ty = match &e.ty {
             Some(t) => t,
             None => {
+                // go/types: `BadTypeKeyword` on the whole assertion, not
+                // `InvalidSyntaxTree` — go/parser produces this AST
+                // (`f[x.(type)]()`, go.dev/issue/58612).
                 self.error(
-                    e.lparen.0 as u32,
-                    Code::InvalidSyntaxTree,
+                    whole.pos().0 as u32,
+                    Code::BadTypeKeyword,
                     "use of .(type) outside type switch",
                 );
                 x.mode = OperandMode::Invalid;
@@ -1687,4 +1694,31 @@ pub(crate) fn is_type_literal(e: &Expr) -> bool {
             | Expr::MapType(_)
             | Expr::ChanType(_)
     )
+}
+
+/// Whether `typ` could resolve `e` without reaching `typInternal`'s `default`
+/// arm: a name, a qualified name, an instantiation, a pointer or a type
+/// literal, through parentheses and `*`. That arm reports `%s is not a type`
+/// and evaluates `e` as a value (`check.use`), so the speculative `typ` of
+/// [`Checker::expr_or_type`] and `new(x)` must not run on any other shape —
+/// they roll back the diagnostics but not the evaluation, and the value path
+/// after the probe would evaluate `e` a second time (a function literal's
+/// body would be checked twice). Upstream's `exprOrType` evaluates once.
+///
+/// The base of an instantiation and its type arguments are checked too: `typ`
+/// resolves them (`generic_type`, `type_list`), so `getFns(f)[0]` or `G[g()]`
+/// would reach the arm one level down. A selector names a type only as
+/// `pkg.T`; any other base (`getS(f).m`) is evaluated by `selector` itself.
+pub(crate) fn may_denote_type(e: &Expr) -> bool {
+    match e {
+        Expr::ParenExpr(p) => may_denote_type(&p.x),
+        Expr::StarExpr(s) => may_denote_type(&s.x),
+        Expr::SelectorExpr(s) => matches!(*s.x, Expr::Ident(_)),
+        Expr::IndexExpr(ix) => may_denote_type(&ix.x) && may_denote_type(&ix.index),
+        Expr::IndexListExpr(ix) => {
+            may_denote_type(&ix.x) && ix.indices.iter().all(may_denote_type)
+        }
+        Expr::BadExpr(_) | Expr::Ident(_) => true,
+        _ => is_type_literal(e),
+    }
 }

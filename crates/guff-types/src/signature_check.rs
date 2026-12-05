@@ -235,7 +235,11 @@ impl Checker {
         // Parameterized receiver: rbase must denote a generic base type.
         // Resolve it *before* declaring the receiver type parameters (which may
         // share its name — go.dev/issue/52038).
-        let base_typ = self.generic_type(&base);
+        let (base_typ, cause) = self.generic_type(&base);
+        if let Some(cause) = cause {
+            // go/types reports the cause bare, at rbase (`InvalidRecv`).
+            self.error(base.pos().0 as u32, Code::InvalidRecv, cause);
+        }
         let base_named = if matches!(self.types.get(base_typ), TypeData::Named(_)) {
             Some(base_typ)
         } else {

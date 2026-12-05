@@ -26,6 +26,7 @@ use crate::array::new_array;
 use crate::chan::{new_chan, ChanDir};
 use crate::check::Checker;
 use crate::check_lookup::implements_qf;
+use crate::exprstring::expr_string;
 use crate::instantiate::instantiate;
 use crate::map::new_map;
 use crate::operand::{Operand, OperandMode};
@@ -198,7 +199,26 @@ impl Checker {
                 }
             }
 
-            _ => self.invalid_type(),
+            // go/types: dots are handled explicitly where they are valid.
+            Expr::Ellipsis(_) => {
+                self.error(e.pos().0 as u32, Code::InvalidSyntaxTree, "invalid use of ...");
+                self.invalid_type()
+            }
+
+            // go/types' `default` arm: `%s is not a type` on the expression as
+            // written, then `check.use(e0)` so the errors inside it (an
+            // undefined name, `_` as a value) are reported too. Reached from
+            // a type-argument list in expression position, `G[f()]{}`, and
+            // from `make(f(), 1)`.
+            _ => {
+                self.error(
+                    e.pos().0 as u32,
+                    Code::NotAType,
+                    format!("{} is not a type", expr_string(e)),
+                );
+                self.use_n(std::slice::from_ref(e), false);
+                self.invalid_type()
+            }
         }
     }
 
@@ -356,21 +376,20 @@ impl Checker {
 
     /// Type-check `x` as a type expression that must denote a *generic* type.
     ///
-    /// Equivalent to `Checker.genericType` (with the `cause` out-param folded
-    /// into a direct error report). If `x` resolves to a valid but
-    /// non-generic type, reports `NotAGenericType` and returns `Typ[Invalid]`.
-    pub(crate) fn generic_type(&mut self, x: &Expr) -> TypeId {
+    /// Equivalent to `Checker.genericType`. If `x` resolves to a valid but
+    /// non-generic type, returns `Typ[Invalid]` together with the cause
+    /// (`"int is not a generic type"`). Like upstream, it does not report the
+    /// cause itself: `instantiatedType` reports it as an invalid operation on
+    /// the whole index expression and the receiver of a method reports it
+    /// bare, each with its own code.
+    pub(crate) fn generic_type(&mut self, x: &Expr) -> (TypeId, Option<String>) {
         let typ = self.typ_internal(x);
         if is_valid(&self.types, typ) && !is_generic(&self.types, typ) {
-            self.error(
-                x.pos().0 as u32,
-                Code::NotAGenericType,
-                format!("{} is not a generic type", self.type_str(typ)),
-            );
-            return self.invalid_type();
+            let cause = format!("{} is not a generic type", self.type_str(typ));
+            return (self.invalid_type(), Some(cause));
         }
         // DEFERRED: recordTypeAndValue(x, typexpr, typ) (chunk 37).
-        typ
+        (typ, None)
     }
 
     /// Evaluate a list of type-argument expressions.
@@ -427,7 +446,18 @@ impl Checker {
     /// [`Checker::verify_targs`] (chunk 35b). `recordInstance` populates
     /// `Info.Instances` (chunk 53); `mono.recordInstance` remains a no-op.
     pub(crate) fn instantiated_type(&mut self, x: &Expr, xlist: &[Expr], pos: u32) -> TypeId {
-        let gtyp = self.generic_type(x);
+        let (gtyp, cause) = self.generic_type(x);
+        if let Some(cause) = cause {
+            // go/types: `invalidOp+"%s (%s)"` with `ix.orig`, the whole
+            // index expression as written (`int[0]`, `(int)[0]`, `N[A, B]`).
+            let args: Vec<String> = xlist.iter().map(expr_string).collect();
+            let orig = format!("{}[{}]", expr_string(x), args.join(", "));
+            self.error(
+                pos,
+                Code::NotAGenericType,
+                format!("invalid operation: {} ({})", orig, cause),
+            );
+        }
         if !is_valid(&self.types, gtyp) {
             return gtyp; // error already reported
         }

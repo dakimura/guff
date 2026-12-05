@@ -1224,7 +1224,14 @@ impl Checker {
         // first and roll back the "is not a type" diagnostics that probe emits
         // when it turns out to be a value.
         let mark = self.errors.len();
-        let t = self.typ(arg);
+        // Only shapes that can name a type are probed: any other one would
+        // reach `typ`'s `default` arm, which evaluates the argument as a value
+        // before the rollback below (see `may_denote_type`).
+        let t = if crate::expr::may_denote_type(arg) {
+            self.typ(arg)
+        } else {
+            self.invalid_type()
+        };
         if is_valid(&self.types, t) {
             x.mode = OperandMode::Value;
             let res = crate::pointer::new_pointer(&mut self.types, t);
@@ -1780,10 +1787,8 @@ impl Checker {
     /// Evaluate each expression for its side effects (so variables are marked
     /// used and errors surface) discarding the result.
     fn use_exprs(&mut self, args: &[Expr]) {
-        for a in args {
-            let mut op = Operand::invalid();
-            self.raw_expr(&mut op, a, None, None);
-        }
+        // go/types' `check.use`: the blank identifier is skipped.
+        self.use_n(args, false);
     }
 }
 

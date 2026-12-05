@@ -751,8 +751,8 @@ impl Checker {
                 // lhs is invalid; still evaluate rhs for its errors.
                 if x.is_none() {
                     if let Some(r) = rhs {
-                        let mut tmp = Operand::invalid();
-                        self.raw_expr(&mut tmp, r, None, None);
+                        // go/types: `check.use(rhs)`.
+                        self.use_n(std::slice::from_ref(r), false);
                     }
                 }
                 return None;
