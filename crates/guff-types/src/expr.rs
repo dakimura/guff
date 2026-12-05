@@ -226,7 +226,12 @@ impl Checker {
         // the way `builtin_new` already does for `new(x)`.
         let mark = self.errors.len();
         let t = self.typ(e);
-        if is_valid(&self.types, t) {
+        // A type literal is a type even when it is broken (`[-1]int(nil)`):
+        // keep what `typ` reported rather than evaluate it a second time
+        // through `expr_internal`, which would repeat the diagnostics that
+        // `typ` queued for later (embedded fields, type-argument bounds,
+        // function-literal bodies in an array length).
+        if is_valid(&self.types, t) || is_type_literal(e) {
             x.mode = OperandMode::TypeExpr;
             x.typ = Some(t);
             x.expr = Some(e);
@@ -1666,4 +1671,20 @@ impl Checker {
             _ => true,
         }
     }
+}
+
+/// Reports whether `e`, with parentheses removed, is a type literal
+/// (`[N]T`, `[]T`, `struct{…}`, `func(…)`, `interface{…}`, `map[K]V`,
+/// `chan T`): a form go/types' `exprInternal` evaluates with `check.typ`
+/// alone, so it denotes a type whether or not that type is valid.
+pub(crate) fn is_type_literal(e: &Expr) -> bool {
+    matches!(
+        crate::stmt::unparen(e),
+        Expr::ArrayType(_)
+            | Expr::StructType(_)
+            | Expr::FuncType(_)
+            | Expr::InterfaceType(_)
+            | Expr::MapType(_)
+            | Expr::ChanType(_)
+    )
 }

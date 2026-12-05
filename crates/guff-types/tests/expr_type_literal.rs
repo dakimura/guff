@@ -10,9 +10,13 @@
 //! expression" lines were reported, nor the errors inside the broken types.
 //!
 //! `types_type_literal_expr.errs` is every error go1.27.1's go/types reports
-//! for the fixture (`Config.Error`); the last function holds the legal
-//! neighbours (conversions, composite literals, `new`/`make`), of which only
-//! `func()(nil)` — a signature with result type `nil` — is an error.
+//! for the fixture (`Config.Error`). Its neighbour-conversion function holds
+//! one error (`func()(nil)` is a signature with result type `nil`); the last
+//! function holds broken type literals in type position (`new([-1]int)`,
+//! `[-1]struct{ P }(nil)`), which go/types reports once each and never as
+//! "not an expression". `types_type_literal_expr_valid.go` holds the legal
+//! forms (conversions, composite literals, `new`/`make`, method expressions
+//! on type literals, type arguments, type switches): no errors on either side.
 
 use guff::parser::{parse_file, Mode};
 use guff::position::{FileSet, Pos};
@@ -44,7 +48,7 @@ fn type_literals_in_expression_position_are_not_expressions() {
         .map(str::to_string)
         .collect();
     assert_eq!(got, want);
-    assert_eq!(got.len(), 63);
+    assert_eq!(got.len(), 79);
 }
 
 #[test]

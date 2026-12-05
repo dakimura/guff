@@ -95,3 +95,23 @@ func _() {
 	_ = [...]undefinedElem{}
 	_ = [2][...]int{}
 }
+
+// a broken type literal is still a type: one diagnostic, no "is not an
+// expression", and nothing reported twice
+type P *int
+
+type G[T ~int] int
+
+func _() {
+	_ = new([-1]int)
+	_ = new([...]int)
+	_ = new([-1]struct{ P })
+	_ = [-1]int(nil)
+	_ = ([-1]int)(nil)
+	_ = [...]int(nil)
+	_ = [-1]struct{ P }(nil)
+	_ = [func() int { return undef }()]int(nil)
+	_ = [-1]G[string](nil)
+	_ = new([-1]G[string])
+	_ = [-1]int{}
+}

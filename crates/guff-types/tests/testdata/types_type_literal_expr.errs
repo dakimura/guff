@@ -61,3 +61,19 @@ a.go:94:20: undefined: undefinedElem
 a.go:94:6: [undefinedLen]undefinedElem (type) is not an expression
 a.go:95:11: undefined: undefinedElem
 a.go:96:10: invalid use of [...] array (outside a composite literal)
+a.go:106:11: invalid array length -1 (untyped int constant)
+a.go:107:11: invalid use of [...] array (outside a composite literal)
+a.go:108:11: invalid array length -1 (untyped int constant)
+a.go:108:22: embedded field type cannot be a pointer
+a.go:109:7: invalid array length -1 (untyped int constant)
+a.go:110:8: invalid array length -1 (untyped int constant)
+a.go:111:7: invalid use of [...] array (outside a composite literal)
+a.go:112:7: invalid array length -1 (untyped int constant)
+a.go:112:18: embedded field type cannot be a pointer
+a.go:113:7: array length (func() int literal)() (value of type int) must be constant
+a.go:113:27: undefined: undef
+a.go:114:7: invalid array length -1 (untyped int constant)
+a.go:114:12: string does not satisfy ~int (string missing in ~int)
+a.go:115:11: invalid array length -1 (untyped int constant)
+a.go:115:16: string does not satisfy ~int (string missing in ~int)
+a.go:116:7: invalid array length -1 (untyped int constant)

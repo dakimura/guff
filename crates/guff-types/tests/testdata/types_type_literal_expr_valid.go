@@ -32,6 +32,7 @@ func _(v I, t T, c chan int) {
 	_ = interface{ m() }.m
 	interface{ m() }.m(v)
 	_ = struct{ T }.m
+	_ = (*struct{ T }).m
 	struct{ T }.m(struct{ T }{})
 	_ = v.(interface{ m() })
 	_ = g[[]int]

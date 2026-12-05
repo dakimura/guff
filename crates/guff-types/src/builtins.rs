@@ -1232,6 +1232,14 @@ impl Checker {
             self.record_builtin_sig(call, Some(res), &[t], false);
             return true;
         }
+        // A broken type literal (`new([-1]int)`) is still `new(T)`: keep the
+        // probe's diagnostics; evaluating it again as an operand would repeat
+        // them and add `… (type) is not an expression`.
+        if crate::expr::is_type_literal(arg) {
+            x.mode = OperandMode::Invalid;
+            x.typ = Some(self.invalid_type());
+            return false;
+        }
         self.errors.truncate(mark);
 
         // new(expr): the operand's type is the allocated type.
