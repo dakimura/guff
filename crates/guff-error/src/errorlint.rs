@@ -5,6 +5,7 @@
 //! the way upstream keys it: on the (sentinel, producing function) *pair*.
 
 use std::collections::{HashMap, HashSet};
+use std::cell::OnceCell;
 use std::sync::OnceLock;
 
 use guff::ast::{
@@ -178,6 +179,32 @@ impl<'a> AllowIndex<'a> {
     }
 }
 
+/// [`AllowIndex`], built on first use.
+///
+/// The index walks every file of the package and records every identifier,
+/// but only the allowlist check of an error comparison whose one side is a
+/// selector and the other an identifier ever reads it. Most packages have no
+/// such comparison, so building it up front was a whole-package walk plus a
+/// map entry per identifier for nothing (V9-37). The index is a function of
+/// the files alone, so building it later yields the same contents.
+struct LazyAllowIndex<'a> {
+    files: &'a [guff::ast::File],
+    cell: OnceCell<AllowIndex<'a>>,
+}
+
+impl<'a> LazyAllowIndex<'a> {
+    fn new(files: &'a [guff::ast::File]) -> Self {
+        LazyAllowIndex {
+            files,
+            cell: OnceCell::new(),
+        }
+    }
+
+    fn get(&self, pass: &Pass<'_>) -> &AllowIndex<'a> {
+        self.cell.get_or_init(|| AllowIndex::build(pass, self.files))
+    }
+}
+
 fn object_of(pass: &Pass<'_>, ident: &Ident) -> Option<ObjectId> {
     let info = pass.types_info()?;
     info.uses
@@ -269,26 +296,35 @@ fn is_allowed_err_and_func(err: &str, fun: &str) -> bool {
 /// a function that is not on the list).
 fn is_allowed_error_comparison<'a>(
     pass: &Pass<'_>,
-    idx: &AllowIndex<'a>,
+    idx: &LazyAllowIndex<'a>,
     a: &'a Expr,
     b: &'a Expr,
 ) -> bool {
+    // The sentinel's name first: without it the answer is `false` whatever
+    // the calls are, so the identifier side need not be traced (nor the
+    // package index built). Upstream fills both in one loop; the last
+    // selector wins either way.
     let mut err_name = String::new();
+    for expr in [a, b] {
+        if let Expr::SelectorExpr(sel) = expr {
+            err_name = code::selector_name(pass, sel).unwrap_or_default();
+        }
+    }
+    if err_name.is_empty() {
+        return false;
+    }
     let mut calls: Vec<&Expr> = Vec::new();
     for expr in [a, b] {
         match expr {
-            Expr::SelectorExpr(sel) => {
-                err_name = code::selector_name(pass, sel).unwrap_or_default();
-            }
             Expr::Ident(id) => {
                 let mut visited = HashSet::new();
-                assigning_call_exprs(pass, idx, id, &mut visited, &mut calls);
+                assigning_call_exprs(pass, idx.get(pass), id, &mut visited, &mut calls);
             }
             Expr::CallExpr(_) => calls.push(expr),
             _ => {}
         }
     }
-    if err_name.is_empty() || calls.is_empty() {
+    if calls.is_empty() {
         return false;
     }
     calls.iter().all(|call| {
@@ -367,7 +403,7 @@ impl Default for ErrorlintOptions {
 
 fn check_comparison<'a>(
     pass: &Pass<'_>,
-    idx: &AllowIndex<'a>,
+    idx: &LazyAllowIndex<'a>,
     be: &'a BinaryExpr,
     stack: &[NodeRef<'_>],
     pending: &mut Vec<Diagnostic>,
@@ -649,7 +685,7 @@ fn switch_compares_non_nil(sw: &SwitchStmt) -> bool {
 
 fn check_value_switch<'a>(
     pass: &Pass<'_>,
-    idx: &AllowIndex<'a>,
+    idx: &LazyAllowIndex<'a>,
     sw: &'a SwitchStmt,
     stack: &[NodeRef<'_>],
     pending: &mut Vec<(u32, String)>,
@@ -993,7 +1029,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut msgs = Vec::new();
     {
         let files = pass.files();
-        let idx = AllowIndex::build(pass, files);
+        let idx = LazyAllowIndex::new(files);
         for file in files {
             let mut stack = Vec::new();
             walk::preorder_stack(NodeRef::File(file), &mut stack, |n, stack| {
