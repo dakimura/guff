@@ -39587,3 +39587,15 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - 複素数 `… + 0i` も同じ経路を通る。
 - **修正**: `convert.rs` の `int_after_directed_round` は significand の上位 508bit を直接切り、Away のときは剰余があれば 1 足す。そのあと整数かどうかを判定する。dashu の丸めは使わない。旧 `round_to_ibig`／`RoundMode` は削除した。
 - **測定**: `tests/convert.rs` の単体テストは、`(base·2^5000 + off·2^(5000-e) + 1) / 2^5000` 形の 32 値と、`2^k ± 1/2` 形の 6 値と、複素数 1 件。いずれも go1.27.1 の `ExactString` と一致する（変更前は 6 値と複素数が不一致）。go/types の fixture は `testdata/types_to_int_round.go`（const 変換、シフトの被演算子とシフト量、配列長）で、エラー 4 件と記録値 34 件が一致する（変更前は不一致）。
+
+### 2026-12-05 — `Checker.expr` の `exclude`（built-in・型・no-value を式の位置で拒否する）を移植
+
+- **症状**（go1.27.1 の go/types と比べた）: 上流の `expr`／`genericExpr`／`multiExpr` は、評価の直後に `exclude(x, novalue|builtin|typexpr)` を呼ぶ。そのため `if len {}`・`ch <- int`・`_ = s[nothing()]` は `len (built-in) must be called`／`int (type) is not an expression`／`nothing() (no value) used as value` になる。guff の `expr` はこれを `// DEFERRED` にしていた。そのため各呼び出し元が別々の文言を出していた（`non-boolean condition in if statement`、`cannot assign to int in send`、`cannot range over len (built-in)`、`cannot convert len (built-in) to type int`、`cannot assign to  in assignment to _ identifier` など）。fixture に対する上流のエラー 116 行のうち、main が同じ行を出していたのは 32 行だけだった（main は 100 行を出し、68 行は別の文言）。
+- **修正**:
+  - `expr`・`expr_with_target`・`expr_with_hint` に `exclude` を入れた。
+  - 上流が `exprOrType` を呼ぶ位置（`call.Fun`、`x.f` の `x`、`*x`、`x[i]` の `x`、`new(x)`、`expr_or_type` の値側）は、新しい `raw_expr_or_type`（`exclude(novalue)` だけ）にした。
+  - 上流が `check.use`（`rawExpr`）で済ませる位置（`use_args`／`use_exprs`／`use1`、型の壊れた複合リテラルの要素、左辺が invalid な代入の右辺、多重添字の残り）は `raw_expr` にした。
+  - 引数 1 個の呼び出しは `rawExpr` の後に `exclude` を足した（`genericExprList`）。
+  - `exclude` は `x.typ` を invalid に書き換えないようにした（上流の `invalidate` は mode だけを戻す。`one(int)` の `have (int)`）。
+- **測定**: `tests/expr_exclude.rs`。go/types のエラー 116 行（`types_exclude.errs`）と一致し、正しい形 30 種（変換、メソッド式、インスタンス化、`new(x)`、展開呼び出し、builtin、型 switch）の `types_exclude_valid.go` は上流も guff も 0 件。上流 testdata（`internal/types/testdata` の 345 ファイル）を main／変更後／go/types で突き合わせると、上流にあって guff に無い行は 868→858、guff だけの行は 488→480 で、悪化したファイルは 0。
+- **残り**: `int[0]`（非 generic 型の添字）は main から `int is not a generic type` で、上流の `invalid operation: int[0] (int is not a generic type)` とずれている（`genericType` の cause 経路）。今回の fixture には入れていない。式の位置に置いた型リテラル（`_ = []int`）は guff では黙って invalid になり、上流の `[]int (type) is not an expression` が出ない（`expr_internal` の `_ => {}`）。`check.use` の移植（`use_args` など）は `_` を飛ばさないので、`undefinedFn(_)` で上流に無い `cannot use _ as value or type` が足される。どちらも main からの差で、型エラーのあるコードでしか出ない。

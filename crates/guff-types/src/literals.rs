@@ -214,7 +214,7 @@ impl Checker {
                         other => other,
                     };
                     let mut tmp = Operand::invalid();
-                    self.expr(&mut tmp, target);
+                    self.raw_expr(&mut tmp, target, None, None);
                 }
                 if is_valid(&self.types, base) {
                     let qualifier = if is_elem { " element" } else { "" };

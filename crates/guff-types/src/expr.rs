@@ -17,9 +17,9 @@
 //!
 //! - target `T`/`hint`, `genericExpr`/`exprOrType`/`exprWithHint`,
 //!   `nonGeneric`/`pendingType`, and `record`/`recordUse` are omitted (no Info
-//!   recording — §18b). `singleValue` landed 2026-08-11; `exclude` has not, so
-//!   `x := none()` reports "cannot assign to func()" where Go says
-//!   "none() (no value) used as value".
+//!   recording — §18b). `singleValue` landed 2026-08-11 and `exclude`
+//!   2026-12-05 (`expr` rejects a built-in, a type and a no-value call;
+//!   [`Checker::raw_expr_or_type`] is the `exprOrType` form).
 //! - `usedVars`/`addDeclDep` (use & dependency tracking), dot-import marking,
 //!   `verifyVersionf` gates on `any`/`comparable`, and the broken-alias check
 //!   are omitted.
@@ -101,7 +101,23 @@ impl Checker {
     /// Equivalent to `Checker.expr` (without the assignment target).
     pub fn expr<'a>(&mut self, x: &mut Operand<'a>, e: &'a Expr) -> ExprKind {
         let kind = self.raw_expr(x, e, None, None);
-        // DEFERRED: exclude(x, novalue|builtin|typexpr).
+        self.exclude(x, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
+        self.single_value(x);
+        kind
+    }
+
+    /// `Checker.exprOrType` as its callers inside expression checking use it
+    /// (`call.Fun`, the operand of `x.f`, `*x` and `x[i]`): the operand may
+    /// be a type or a built-in, and only a no-value operand is rejected
+    /// (`f() (no value) used as value or type`).
+    ///
+    /// Unlike [`Checker::expr_or_type`] it does not probe `e` as a type first,
+    /// so a composite type literal is left to the caller; it is the shape of
+    /// the old `expr` before `exclude` was ported, minus nothing but the
+    /// no-value case.
+    pub(crate) fn raw_expr_or_type<'a>(&mut self, x: &mut Operand<'a>, e: &'a Expr) -> ExprKind {
+        let kind = self.raw_expr(x, e, None, None);
+        self.exclude(x, EXCLUDE_NOVALUE);
         self.single_value(x);
         kind
     }
@@ -110,8 +126,7 @@ impl Checker {
     /// `modeset` is a union of [`EXCLUDE_NOVALUE`], [`EXCLUDE_BUILTIN`] and
     /// [`EXCLUDE_TYPEXPR`].
     ///
-    /// Equivalent to `Checker.exclude`. Only the built-in argument paths call
-    /// it so far; [`Checker::expr`] still defers it.
+    /// Equivalent to `Checker.exclude`.
     pub(crate) fn exclude(&mut self, x: &mut Operand<'_>, modeset: u8) {
         let (bit, msg, code) = match x.mode {
             OperandMode::NoValue if modeset & EXCLUDE_TYPEXPR != 0 => {
@@ -127,8 +142,9 @@ impl Checker {
         }
         let xs = self.operand_string_of(x);
         self.error(x.pos() as u32, code, format!("{xs} {msg}"));
+        // `x.invalidate()` only resets the mode: the type stays, and
+        // `too many arguments … have (int)` prints it for an excluded `int`.
         x.mode = OperandMode::Invalid;
-        x.typ = Some(self.invalid_type());
     }
 
     /// [`Checker::expr`] with the assignment target that `e` is being checked
@@ -141,6 +157,7 @@ impl Checker {
         t: Option<Target>,
     ) -> ExprKind {
         let kind = self.raw_expr(x, e, None, t);
+        self.exclude(x, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
         self.single_value(x);
         kind
     }
@@ -157,6 +174,7 @@ impl Checker {
         hint: TypeId,
     ) -> ExprKind {
         let kind = self.raw_expr(x, e, Some(hint), None);
+        self.exclude(x, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
         self.single_value(x);
         kind
     }
@@ -215,7 +233,7 @@ impl Checker {
             self.record_type_and_value(e, OperandMode::TypeExpr, t, None);
         } else {
             self.errors.truncate(mark);
-            self.expr(x, e);
+            self.raw_expr_or_type(x, e);
         }
     }
 
@@ -343,7 +361,7 @@ impl Checker {
     /// Without this branch the type case fell through to the indirection path
     /// and was rejected outright with "invalid indirect of T (Type)".
     fn star_expr<'a>(&mut self, x: &mut Operand<'a>, e: &'a StarExpr) {
-        self.expr(x, &e.x);
+        self.raw_expr_or_type(x, &e.x);
         if x.mode == OperandMode::Invalid {
             return;
         }

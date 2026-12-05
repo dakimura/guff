@@ -228,12 +228,9 @@ impl Checker {
         let mut x = Operand::invalid();
         if let Some(p) = init_ptr {
             let ie = unsafe { &*p };
-            self.expr(&mut x, ie);
-            // `Checker.expr` excludes novalue|builtin|typexpr; guff's
-            // `expr` still defers that, so do it here: `const _ = int` is
+            // `expr` excludes novalue|builtin|typexpr: `const _ = int` is
             // `int (type) is not an expression`, not `… is not constant`.
-            use crate::expr::{EXCLUDE_BUILTIN, EXCLUDE_NOVALUE, EXCLUDE_TYPEXPR};
-            self.exclude(&mut x, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
+            self.expr(&mut x, ie);
         }
         self.init_const(obj, &mut x);
 
