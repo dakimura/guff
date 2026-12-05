@@ -206,7 +206,7 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
     };
 
     let fset = Arc::new(FileSet::new());
-    let file = match parser_interface::parse_file(&fset, filename, Some(src), PARSER_MODE) {
+    let mut file = match parser_interface::parse_file(&fset, filename, Some(src), PARSER_MODE) {
         Ok(f) => f,
         // Unparseable / too many errors: try format-only, else leave bytes.
         Err(_) => {
@@ -236,7 +236,7 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
     if imps.is_empty() && !region.saw_import && region.c_chunks.is_empty() {
         // No imports to arrange — but goimports still *formats*, so the body
         // has to go through gofmt before we can call the file clean.
-        return Ok(FormatOutcome::Formatted(go_format::source(src)?));
+        return Ok(FormatOutcome::Formatted(gofmt_parsed(&fset, &mut file)?));
     }
 
     // No add/delete/rename: only rewrite when in-run sort order actually
@@ -248,7 +248,7 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
         && !import_runs_need_group_blanks(&imps, &local)
         && !needs_import_decl_merge(&file)
     {
-        return Ok(FormatOutcome::Formatted(go_format::source(src)?));
+        return Ok(FormatOutcome::Formatted(gofmt_parsed(&fset, &mut file)?));
     }
 
     let dist = reconstruct(src, &region, &imps, &local);
@@ -269,6 +269,27 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
     // goimports CPU on prometheus), so the cost is measured in the PR rather
     // than assumed away.
     Ok(FormatOutcome::Formatted(go_format::source(&dist)?))
+}
+
+/// `go_format::source(src)` for the `src` that `file` was parsed from, without
+/// parsing it a second time (PERF_TASKS_V9 §V9-36).
+///
+/// The two exits that leave the bytes alone used to hand `src` back to
+/// `go_format::source`, which re-parses it and prints. `file` is already that
+/// parse: [`PARSER_MODE`] differs from gofmt's only by `ALL_ERRORS`, which
+/// changes how errors are *reported*, not the tree of a file that parsed
+/// cleanly (`file` exists only if it did), and by `resolve_file_names_only`,
+/// which sets `Ident.obj` — something neither `sort_imports` nor the printer
+/// reads. The sibling files `fix::get_fixes` may have added to `fset` occupy
+/// their own position ranges. The file name differs (`""` there, the real
+/// name here), but gofmt's printer mode has no `SOURCE_POS` and looks
+/// positions up without `//line` adjustment, so the name never reaches the
+/// output. The re-parse was about 1.2% of the CPU of
+/// prometheus `./...` with goimports enabled.
+///
+/// `file` is import-sorted in place; nothing reads it afterwards.
+fn gofmt_parsed(fset: &Arc<FileSet>, file: &mut guff::ast::File) -> Result<Vec<u8>, AstFormatError> {
+    Ok(go_format::source_parsed(fset, file)?)
 }
 
 /// True when any blank-line run's specs are not already in goimports sort order.
@@ -1150,6 +1171,42 @@ var _ = strings.TrimSpace
             clean.as_slice(),
             "a clean file must stay byte-identical"
         );
+    }
+
+    /// The two exits that keep the import block print the AST `format_inner_impl`
+    /// already parsed (`gofmt_parsed`) instead of re-parsing `src`. The output
+    /// must stay byte-identical to `go_format::source(src)` — what those exits
+    /// returned before — across the shapes where a second parse could differ:
+    /// CRLF line endings, `//line` directives, comments in and around the
+    /// import block, a file with no imports, a cgo-free `import ()`, and
+    /// bodies that need gofmt.
+    #[test]
+    fn unchanged_import_exits_print_like_go_format_source() {
+        let cases: &[&[u8]] = &[
+            // Imports correct, body needs gofmt.
+            b"package p\n\nimport \"strings\"\n\ntype a struct {\n\tx  int // one\n\tyy strings.Builder // two\n}\n",
+            // No imports, body needs gofmt.
+            b"package p\n\nfunc f( ) {\nx:=1\n_ = x\n}\n",
+            // CRLF everywhere, including inside comments.
+            b"package p\r\n\r\n// doc\r\nimport \"strings\"\r\n\r\n/* block\r\n comment */\r\nvar _ = strings.TrimSpace\r\n",
+            // `//line` directives move reported positions, not the printed ones.
+            b"package p\n\nimport \"strings\"\n\n//line other.go:100\nvar _ = strings.TrimSpace\n\n//line :7:3\nfunc f() {   }\n",
+            // Comments in the import block and a grouped, sorted block.
+            b"package p\n\nimport (\n\t// c1\n\t\"fmt\"    // trailing\n\t\"strings\"\n)\n\nvar _ = fmt.Sprint\nvar _ = strings.TrimSpace\n",
+            // Empty parenthesised import decl.
+            b"package p\n\nimport ()\n\nvar x = 1\n",
+            // Already gofmt-clean.
+            b"package p\n\nimport \"strings\"\n\nvar _ = strings.TrimSpace\n",
+        ];
+        for (i, src) in cases.iter().enumerate() {
+            let want = go_format::source(src).unwrap();
+            let got = format(src, &opts("", "p.go")).unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&got),
+                String::from_utf8_lossy(&want),
+                "case {i}"
+            );
+        }
     }
 
     /// `addImportSpaces`: goimports always separates import groups, even when
