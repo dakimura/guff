@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use guff::format::FormatError as AstFormatError;
 use guff::import::sort_imports;
-use guff::parser::{Mode as ParserMode, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION};
+use guff::parser::{Mode as ParserMode, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
 use guff::parser_interface;
 use guff::printer::{
     Config, Mode as PrinterMode, PrintNode, NORMALIZE_NUMBERS, TAB_INDENT, USE_SPACES,
@@ -23,7 +23,10 @@ use crate::runner::FormatError;
 
 use fumpter::{apply_file, Extra, Options as FumptOptions};
 
-const PARSER_MODE: ParserMode = ParserMode(PARSE_COMMENTS.0 | SKIP_OBJECT_RESOLUTION.0);
+/// No node ids (PERF_TASKS_V9 §V9-34): the AST is only rewritten and printed,
+/// never type-checked, and nothing here keys on an id.
+const PARSER_MODE: ParserMode =
+    ParserMode(PARSE_COMMENTS.0 | SKIP_OBJECT_RESOLUTION.0 | SKIP_STAMP_NODE_IDS.0);
 const TAB_WIDTH: i32 = 8;
 const PRINTER_MODE: PrinterMode = USE_SPACES | TAB_INDENT | NORMALIZE_NUMBERS;
 

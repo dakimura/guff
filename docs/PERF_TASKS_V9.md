@@ -100,6 +100,7 @@
 | AST の node id をスレッドごとに 1024 個ずつ予約し、ノードごとの共有 `fetch_add` をやめる（V9-31。競合） | — | — | 0（`ast.rs` の採番と、parser／stamp がブロックを持つこと） | cycles seed warm −0.7〜−1.9% / cold −1.1〜−1.5%（どちらも全 6 ペア同符号）、instructions は中立（±0.1%） |
 | revive の `//revive:` 指令の収集は、`revive:` も `\r` も含まないファイルを再パースしない（V9-32。仕事量） | — | — | 0（`directives.rs` だけ） | instructions seed warm −1.15〜−1.33%、revive 単体の run で −4.0〜−4.2%（どちらも全 5 ペア同符号）。cycles −0.7〜−1.8%、RSS 中立 |
 | gocritic のコメント検査の再パースで node id の stamp を省く（V9-33。仕事量） | — | — | 0（`gocritic.rs` の parse mode 2 箇所） | instructions seed warm −0.06〜−0.32%、gocritic 単体の run で −0.24〜−0.67%（どちらも全 5 ペア同符号）。cycles はフル config では判定不能、RSS 中立 |
+| formatter（gofmt／gofumpt／gci）のパースで node id の stamp を省く（V9-34。仕事量） | — | — | 0（parse mode 4 箇所） | instructions は formatter だけの run で −0.57〜−0.62%（全 5 ペア同符号）、フル config で −0.02〜−0.30%（全 7 ペア同符号）。`guff fmt` 単体では −0.9〜−2.0%。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1708,6 +1709,42 @@ scout の案は「コメントを 1 つも持たないファイルは `run_comme
 profile 上の 0.65% より instructions の減りが小さいのは、stamp が命令数より、作ったばかりの木を書き換えるメモリアクセスで時間を食っていたためと見ています（V9-31 と同じく cycles 側に出る）。
 
 **次の候補**（同じ profile、包含）: `gocritic::run` の残り（再パースそのもの 0.09s）、`modernize::run`、`sa1019::run`（`dep_facts` の依存ファイル再パース 0.068s を含む）、`unused::run`。formatter の再パース（`format::source_opt` 0.117s、`format_gci_gofumpt_shared` 0.106s）も上位です。
+
+### V9-34 — formatter のパースで node id の stamp を省く（**完了 / 2026-12-05。instructions formatter だけの run −0.57〜−0.62%、フル config −0.02〜−0.30%**）
+
+V9-33 の「次の候補」にあった formatter の再パース（`format::source_opt` 0.117s、`format_gci_gofumpt_shared` 0.106s）に、V9-33 と同じ `SKIP_STAMP_NODE_IDS` を付けました。対象は次の 4 箇所です。
+
+- `guff-ast/src/format.rs` の `PARSER_MODE`（`source`／`source_simplified`／`node` の import 並べ替え用の再パース）
+- `guff-fmt` native gci の `PARSER_MODE`（gofumpt と共有するパースを含む）
+- native gofumpt の `PARSER_MODE`
+- gofumpt の `comment_group_looks_like_code`
+
+**id を読む者がいないことの確認**: id は型検査の `Info` のキーです。formatter の AST は型検査に渡りません。
+
+- printer・`simplify`・`sort_imports`・gofumpt・gci のどれも、id を読みません。
+  - grep で出る `id` は、gofumpt の `walk_case` が `CaseClause` を作り直すときに値をそのまま写す 1 箇所だけです。
+- `Expr` は `PartialEq` を持ちません。id が 0 にそろっても、ノード同士の比較に漏れる経路はありません。
+- stamp が作り直す `File.imports` は、パース時の clone のままになります（id 以外は同じ）。`sort_imports` が並べ替えたあとに作り直します。
+- goimports は前から `SKIP_STAMP_NODE_IDS` でした。
+
+**出力の同一性**: prometheus と kubernetes の `.go`（vendor・testdata 除く）に GOROOT の `go/printer` testdata を足した 16,899 本と、インデントと連続空白を潰した版の 2 組を使いました。それぞれを main とこのブランチで整形し、`diff -rq` で比べました。
+
+- 組み合わせは `-E gofmt`、`-E gofumpt -E gci`、`gofmt` の `simplify: true` ＋ `rewrite-rules` です。
+- どれも差分は 0 件でした。
+- 書き換わったファイルは 26〜8,586 本で、整形の経路を広く通っています。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、release ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き）。出力の md5 は全回で同一でした。
+
+| | main | after | |
+|---|---:|---:|---|
+| formatter だけの config（gofmt/gofumpt/gci/goimports、354 件）instructions | 46.95〜46.98G | 46.68〜46.70G | **−0.57〜−0.62%**、全 5 ペアで同符号 |
+| 同 cycles | 13.53〜13.65G | 13.31〜13.55G | −0.4〜−2.1%、全 5 ペアで同符号 |
+| prometheus 自身の config（174 行）instructions | 73.57〜73.67G | 73.45〜73.55G | **−0.02〜−0.30%**、全 7 ペアで同符号 |
+| 同 max RSS | 1218〜1273 MiB | 1239〜1278 MiB | 中立（範囲が重なる。7 ラウンド） |
+| `guff fmt -E gofmt`（16,899 本、1 回） | 51.36G／55.23G | 50.30G／54.73G | −2.0%／−0.9%（原本／崩した版） |
+| `guff fmt -E gofumpt -E gci`（同、1 回） | 114.83G／117.18G | 113.37G／115.65G | −1.3%／−1.3% |
+
+**次の候補**（V9-33 の profile、包含）: `sa1019::run` の `dep_facts`（依存ファイルの再パース 0.068s）、`modernize::run`、`unused::run`、`gocritic::run` の再パースそのもの（0.09s）。
 
 ## 4. 次のセッションへの引き継ぎ
 
