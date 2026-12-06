@@ -181,3 +181,36 @@ fn blank_import_still_resolves_dependency_errors() {
         check.errors
     );
 }
+
+/// The import path is the *value* of the literal (Go: `validatedImportPath`
+/// → `strconv.Unquote`), so every escape spelling of `p2` imports `p2`.
+/// Before the fix the resolver only stripped the quotes, asked the importer
+/// for `p\x32`, and left the name unbound: the use below was then an
+/// "undefined" error and every type-aware finding through it vanished.
+#[test]
+fn escaped_import_paths_resolve_to_the_unquoted_path() {
+    for lit in [
+        r#""p\x32""#,
+        r#""\x70\x32""#,
+        r#""p\062""#,
+        r#""p\u0032""#,
+        r#""\U00000070\u0032""#,
+        "`p2`",
+    ] {
+        let src = format!("package p\nimport {lit}\nconst D = p2.C\n");
+        let check = check_with_importer(&src);
+        assert!(check.errors.is_empty(), "{lit}: {:?}", check.errors);
+    }
+}
+
+#[test]
+fn escaped_import_path_unused_reports_the_unquoted_path() {
+    let check = check_with_importer("package p\nimport \"p\\x32\"\n");
+    assert_eq!(unused_import_errors(&check), vec!["\"p2\" imported and not used"]);
+
+    let check = check_with_importer("package p\nimport q \"\\x70\\x32\"\n");
+    assert_eq!(
+        unused_import_errors(&check),
+        vec!["\"p2\" imported as q and not used"]
+    );
+}

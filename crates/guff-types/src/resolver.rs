@@ -170,7 +170,23 @@ impl Checker {
     /// `Checker.collectObjects`. Dot-imports, blank imports, the `pkg.imports`
     /// list, and unused-import tracking are deferred (D16).
     fn import_decl(&mut self, spec: &ImportSpec, file_scope: ScopeId) {
-        let path = unquote_import_path(&spec.path.value);
+        // Go (`collectObjects`): an empty literal was reported by the parser;
+        // otherwise `validatedImportPath`, and a failure is reported at the
+        // literal and the import is skipped.
+        if spec.path.value.is_empty() {
+            return;
+        }
+        let path = match validated_import_path(&spec.path.value) {
+            Ok(p) => p,
+            Err(err) => {
+                self.error(
+                    spec.path.value_pos.0 as u32,
+                    Code::BadImportPath,
+                    format!("invalid import path ({})", err),
+                );
+                return;
+            }
+        };
 
         // Resolve the package: `unsafe` directly, everything else via the
         // installed importer. An unresolvable path (no importer / unknown path)
@@ -814,18 +830,88 @@ fn unpack_recv(rtyp: &Expr) -> (bool, Option<String>) {
     (ptr, name)
 }
 
-/// Removes the surrounding quotes from an import path literal (`"unsafe"` →
-/// `unsafe`). Import paths are always interpreted (double-quoted) or raw
-/// (backquoted) string literals; we only need the enclosed text.
-fn unquote_import_path(lit: &str) -> String {
-    let bytes = lit.as_bytes();
-    if bytes.len() >= 2 {
-        let (first, last) = (bytes[0], bytes[bytes.len() - 1]);
-        if (first == b'"' && last == b'"') || (first == b'`' && last == b'`') {
-            return lit[1..lit.len() - 1].to_string();
+/// Go's `validatedImportPath` (resolver.go): the literal's value as
+/// `strconv.Unquote` gives it, so `"\x73trings"`, `"stri\156gs"` and
+/// `"\u0073trings"` all import `strings`, and a raw literal drops its
+/// carriage returns. The error text is the `err` of
+/// `invalid import path (%s)`.
+///
+/// `\xNN` and octal escapes are single **bytes** (Go appends `byte(c)` when
+/// the escape is not multibyte), not Latin-1 characters: `"caf\xc3\xa9"` is
+/// `café`. A value that is not valid UTF-8 decodes to U+FFFD under Go's
+/// `range`, which the character check rejects.
+///
+/// `unicode.IsGraphic` is `strconv.IsPrint` (Go's own tables, in
+/// `guff_gostd`) plus the Zs space separators; `unicode.IsSpace` is the
+/// White_Space property, which is what `char::is_whitespace` tests.
+fn validated_import_path(lit: &str) -> Result<String, String> {
+    let bytes = unquote_bytes(lit).ok_or_else(|| "invalid syntax".to_string())?;
+    let s = match String::from_utf8(bytes) {
+        Ok(s) => s,
+        Err(_) => return Err(format!("invalid character {}", sharp_u('\u{FFFD}'))),
+    };
+    if s.is_empty() {
+        return Err("empty string".to_string());
+    }
+    const ILLEGAL: &str = "!\"#$%&'()*,:;<=>?[\\]^{|}`\u{FFFD}";
+    for r in s.chars() {
+        if !is_graphic(r) || r.is_whitespace() || ILLEGAL.contains(r) {
+            return Err(format!("invalid character {}", sharp_u(r)));
         }
     }
-    lit.to_string()
+    Ok(s)
+}
+
+/// `unicode.IsGraphic`: `IsPrint` plus category Zs.
+fn is_graphic(r: char) -> bool {
+    guff_gostd::strconv::is_print(r)
+        || matches!(r, '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
+}
+
+/// `fmt`'s `%#U`: `U+0021 '!'`, or just `U+0009` when `strconv.IsPrint`
+/// says the rune is not printable.
+fn sharp_u(r: char) -> String {
+    if guff_gostd::strconv::is_print(r) {
+        format!("U+{:04X} '{}'", r as u32, r)
+    } else {
+        format!("U+{:04X}", r as u32)
+    }
+}
+
+/// `strconv.Unquote` for a string literal, as bytes.
+fn unquote_bytes(lit: &str) -> Option<Vec<u8>> {
+    let b = lit.as_bytes();
+    if b.len() < 2 || b[0] != b[b.len() - 1] {
+        return None;
+    }
+    let inner = &lit[1..lit.len() - 1];
+    match b[0] {
+        b'`' => {
+            if inner.contains('`') {
+                return None;
+            }
+            Some(inner.bytes().filter(|&c| c != b'\r').collect())
+        }
+        b'"' => {
+            if inner.contains('\n') {
+                return None;
+            }
+            let mut out = Vec::with_capacity(inner.len());
+            let mut rest = inner;
+            while !rest.is_empty() {
+                let (c, multibyte, next) = guff_gostd::strconv::unquote_char(rest, b'"').ok()?;
+                rest = next;
+                if (c as u32) < 0x80 || !multibyte {
+                    out.push(c as u32 as u8);
+                } else {
+                    let mut buf = [0u8; 4];
+                    out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+                }
+            }
+            Some(out)
+        }
+        _ => None,
+    }
 }
 
 /// Strips enclosing parentheses from an expression. Mirrors `ast.Unparen`.

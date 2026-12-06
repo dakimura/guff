@@ -1,0 +1,73 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh importescape
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/importescape/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/escape.go
++++ b/escape.go
+@@ -6,42 +6,42 @@
+ // type-aware finding on a call through it disappears.
+ 
+ import (
+-	s "\x73trings"     // \x escape, renamed
+-	"stri\156gs"       // octal escape
+-	u "\u0073trings"   // \u escape, renamed
+-	"\x73\x6fr\x74"    // only escapes in the first letters
+-	r `strings`        // raw literal
+-	"\U00000073trconv" // \U escape
++	"sort"      // only escapes in the first letters
++	"strconv"   // \U escape
++	"strings"   // octal escape
++	r "strings" // raw literal
++	s "strings" // \x escape, renamed
++	u "strings" // \u escape, renamed
+ )
+ 
+ func HexRenamed(x string) string {
+-	i := s.Index(x, "=")
+-	if i >= 0 {
+-		return x[:i]
++	before, _, ok := s.Cut(x, "=")
++	if ok {
++		return before
+ 	}
+ 	return ""
+ }
+ 
+ func Octal(x string) string {
+-	i := strings.Index(x, ":")
+-	if i >= 0 {
+-		return x[i+1:]
++	_, after, ok := strings.Cut(x, ":")
++	if ok {
++		return after
+ 	}
+ 	return ""
+ }
+ 
+ func UnicodeRenamed(x string) string {
+-	j := u.IndexByte(x, '=')
+-	if j >= 0 {
+-		return x[:j]
++	before, _, ok := u.Cut(x, "=")
++	if ok {
++		return before
+ 	}
+ 	return ""
+ }
+ 
+ func Raw(x string) string {
+-	k := r.Index(x, ";")
+-	if k >= 0 {
+-		return x[:k]
++	before, _, ok := r.Cut(x, ";")
++	if ok {
++		return before
+ 	}
+ 	return ""
+ }

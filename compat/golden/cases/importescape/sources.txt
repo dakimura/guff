@@ -1,0 +1,9 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# Import paths spelled with escapes (\x, octal, \u, \U) and as a raw literal.
+# go/types decodes the literal (validatedImportPath -> strconv.Unquote); guff's
+# resolver used to strip the quotes only, so the import stayed unbound and
+# every type-aware finding through it disappeared (upstream 4 stringscut, guff 0).
+
+escape.go               crates/guff-lint/tests/testdata/importescape/escape.go

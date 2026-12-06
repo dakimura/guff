@@ -1,0 +1,24 @@
+# Golden case: import paths written with string escapes.
+#
+# `"\x73trings"`, `"stri\156gs"`, `u "\u0073trings"`, `` r `strings` `` all
+# import `strings`. modernize's stringscut only fires when the call resolves
+# to the `strings` package object, so this case measures the type checker's
+# import resolution, not modernize. The `sort` and `strconv` imports produce
+# no finding; they are here so the package keeps building with every spelling
+# (an unresolved import would make it a typecheck failure upstream).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+    - staticcheck
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
