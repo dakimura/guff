@@ -263,7 +263,7 @@ impl Checker {
                 // Struct fields (keyed or positional) do NOT propagate the
                 // element hint in Go — nested `{...}` needs an explicit type.
                 let mut xe = Operand::invalid();
-                self.expr(&mut xe, &kv.value);
+                self.generic_expr(&mut xe, &kv.value, None);
                 let key = match &*kv.key {
                     Expr::Ident(id) => id,
                     _ => {
@@ -386,7 +386,7 @@ impl Checker {
                     continue;
                 }
                 let mut xe = Operand::invalid();
-                self.expr(&mut xe, el);
+                self.generic_expr(&mut xe, el, None);
                 if i >= field_objs.len() {
                     let bs = self.type_str(base);
                     self.error(
@@ -472,7 +472,7 @@ impl Checker {
                 }
             };
             let mut xk = Operand::invalid();
-            self.expr_with_hint(&mut xk, &kv.key, key_t);
+            self.generic_expr(&mut xk, &kv.key, Some(key_t));
             self.assignment(&mut xk, Some(key_t), "map literal");
             if xk.mode != OperandMode::Invalid {
                 if let (OperandMode::Constant, Some(val)) = (xk.mode, xk.val.as_ref()) {
@@ -507,7 +507,7 @@ impl Checker {
                 }
             }
             let mut xv = Operand::invalid();
-            self.expr_with_hint(&mut xv, &kv.value, elem_t);
+            self.generic_expr(&mut xv, &kv.value, Some(elem_t));
             self.assignment(&mut xv, Some(elem_t), "map literal");
         }
         let _ = x;
@@ -569,7 +569,7 @@ impl Checker {
             }
 
             let mut xe = Operand::invalid();
-            self.expr_with_hint(&mut xe, eval, typ);
+            self.generic_expr(&mut xe, eval, Some(typ));
             self.assignment(&mut xe, Some(typ), "array or slice literal");
         }
         max

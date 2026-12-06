@@ -459,14 +459,17 @@ impl Checker {
         // function assigned to a function type in any assignment context —
         // a composite-literal element, a map key, a send — has its type
         // arguments inferred from it.
+        // Without a function-typed target (`var _ any = id`, `[]any{id}`)
+        // a generic function value is rejected.
         // A generic target is no target: guff types `g := id` by giving `g`
         // `id`'s own (generic) type before this check, where go/types has
-        // none yet.
-        let tg = self.new_target(target).filter(|tg| {
-            !matches!(self.types.get(tg.sig), TypeData::Signature(s)
+        // none yet. (`id` itself was already rejected by `expr` then.)
+        let generic_target = target.is_some_and(|t| {
+            matches!(self.types.get(t), TypeData::Signature(s)
                 if s.type_params().is_some_and(|l| !l.is_empty()))
         });
-        if let (Some(e), Some(tg)) = (x.expr, tg) {
+        if let (Some(e), false) = (x.expr, generic_target) {
+            let tg = self.new_target(target);
             self.non_generic(x, e, tg);
             if x.mode == OperandMode::Invalid {
                 return;
@@ -884,11 +887,14 @@ impl Checker {
             Expr::Ident(id) => {
                 // An identifier denoting a variable on the lhs is not a 'use'.
                 let saved = if lhs { self.save_lhs_var_used(&id.name) } else { None };
-                self.raw_expr(&mut x, e, None, None);
+                // go/types evaluates the unparenthesized identifier
+                // (`exprOrType(n, true)`): `(id)` is no generic-function
+                // error here.
+                self.raw_expr(&mut x, unparen(e), None, None, true);
                 self.restore_lhs_var_used(saved);
             }
             _ => {
-                self.raw_expr(&mut x, e, None, None);
+                self.raw_expr(&mut x, e, None, None, true);
             }
         }
         x.mode != OperandMode::Invalid
@@ -998,7 +1004,7 @@ impl Checker {
         // `raw_expr`, not `expr`: this is the one context that *may* yield a
         // tuple, so `single_value` must not run (Go's `multiExpr` calls
         // `rawExpr` for the same reason).
-        self.raw_expr(&mut x, e, None, None);
+        self.raw_expr(&mut x, e, None, None, false);
         self.exclude(
             &mut x,
             crate::expr::EXCLUDE_NOVALUE | crate::expr::EXCLUDE_BUILTIN | crate::expr::EXCLUDE_TYPEXPR,

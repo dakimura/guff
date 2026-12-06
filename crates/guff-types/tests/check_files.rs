@@ -2043,12 +2043,12 @@ fn reverse_type_inference_matches_the_toolchain() {
 
         // --- no target at all --------------------------------------------
         // The toolchain falls through to `nonGeneric`'s "cannot use generic
-        // function id without instantiation"; a short variable declaration
-        // has nothing to check against and guff accepts it. That lenience is
-        // not this port's: the rejection is a new diagnostic, and any file
-        // containing the shape fails to compile, so no repository can hold
-        // one. Measured, not assumed.
-        ("func f() { g := id; _ = g }", &[]),
+        // function id without instantiation"; so does guff since `nonGeneric`
+        // rejects generic values without a target.
+        (
+            "func f() { g := id; _ = g }",
+            &["cannot use generic function id without instantiation"],
+        ),
     ];
 
     for (body, want) in cases {

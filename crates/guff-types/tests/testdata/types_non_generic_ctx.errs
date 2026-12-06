@@ -1,0 +1,32 @@
+a.go:10:26: cannot use generic function id without instantiation
+a.go:11:8: cannot use generic function id without instantiation
+a.go:12:8: cannot use generic function id without instantiation
+a.go:17:10: cannot use generic function id without instantiation
+a.go:18:10: cannot use generic type G without instantiation
+a.go:19:10: cannot use generic type G without instantiation
+a.go:20:10: cannot use generic type G without instantiation
+a.go:21:11: cannot use generic type G[T any] without instantiation
+a.go:22:13: cannot use generic type G without instantiation
+a.go:23:22: cannot use generic type G without instantiation
+a.go:24:10: cannot use generic type G without instantiation
+a.go:25:8: cannot use generic type G without instantiation
+a.go:26:10: cannot use generic function id without instantiation
+a.go:27:9: id (function) is not a type
+a.go:27:6: [](id) (type) is not an expression
+a.go:28:10: cannot use generic function id without instantiation
+a.go:29:15: cannot use generic type G without instantiation
+a.go:31:8: G (type) is not an expression
+a.go:32:8: cannot use generic function id without instantiation
+a.go:33:6: cannot use generic function id without instantiation
+a.go:34:15: cannot use generic type G without instantiation
+a.go:35:7: cannot use generic type G without instantiation
+a.go:36:8: cannot use generic type G without instantiation
+a.go:37:6: G[int] (type) is not an expression
+a.go:39:9: cannot use generic type G[T any] without instantiation
+a.go:40:8: cannot use generic type G[T any] without instantiation
+a.go:41:9: cannot use generic type G without instantiation
+a.go:42:11: cannot use generic type G[T any] without instantiation
+a.go:43:5: cannot use generic type G without instantiation
+a.go:44:8: not enough arguments in call to id
+	have ()
+	want (T)

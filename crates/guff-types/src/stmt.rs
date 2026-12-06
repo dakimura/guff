@@ -257,6 +257,14 @@ impl Checker {
             ExprKind::Expression => ("discards result of", Code::UnusedResults),
             ExprKind::Statement => return,
         };
+        // An invalid operand renders as `… (invalid operand)`, and go/types'
+        // `report` drops a message containing that once an error has been
+        // reported (its "cheap trick" against follow-on errors): `go G()` on
+        // a generic `G` is only `cannot use generic type G without
+        // instantiation`.
+        if x.mode == OperandMode::Invalid && self.first_err.is_some() {
+            return;
+        }
         let xs = self.operand_string_of(&x);
         self.error(x.pos() as u32, code, format!("{} {} {}", keyword, msg, xs));
     }
@@ -986,7 +994,7 @@ impl Checker {
                 // line), so `single_value` must not run here. Go's ExprStmt
                 // case calls `rawExpr` for the same reason.
                 let mut x = Operand::invalid();
-                let kind = self.raw_expr(&mut x, &es.x, None, None);
+                let kind = self.raw_expr(&mut x, &es.x, None, None, false);
                 let diag = match x.mode {
                     OperandMode::Invalid => None,
                     OperandMode::Builtin => Some(("must be called", Code::UncalledBuiltin)),
@@ -1110,7 +1118,7 @@ impl Checker {
                 let mut ch = Operand::invalid();
                 let mut val = Operand::invalid();
                 self.expr(&mut ch, &s.chan_);
-                self.expr(&mut val, &s.value);
+                self.generic_expr(&mut val, &s.value, None);
                 if ch.mode != OperandMode::Invalid && val.mode != OperandMode::Invalid {
                     if let Some(elem) = self.chan_elem(s.arrow.0 as u32, &ch, false) {
                         self.assignment(&mut val, Some(elem), "send");

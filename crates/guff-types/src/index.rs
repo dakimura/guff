@@ -193,7 +193,7 @@ impl Checker {
                 return false;
             };
             let mut k = Operand::invalid();
-            self.expr(&mut k, index);
+            self.generic_expr(&mut k, index, None);
             self.assignment(&mut k, Some(key), "map index");
             // OK to continue even if indexing failed — the element type is known.
             x.mode = OperandMode::MapIndex;
@@ -327,7 +327,7 @@ impl Checker {
         ex: &'a Expr,
         indices: &'a [Expr],
     ) -> bool {
-        self.raw_expr_or_type(x, ex);
+        self.raw_expr_or_type(x, ex, true);
 
         match x.mode {
             OperandMode::Invalid => {
@@ -455,7 +455,7 @@ impl Checker {
                     return false;
                 };
                 let mut k = Operand::invalid();
-                self.expr(&mut k, index);
+                self.generic_expr(&mut k, index, None);
                 self.assignment(&mut k, Some(key), "map index");
                 // OK to continue even if indexing failed — the element type is
                 // known.

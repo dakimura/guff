@@ -67,9 +67,10 @@ impl Checker {
     /// that *probe* an expression as a type where go/types runs `exprOrType`
     /// (`expr_or_type`, `new(x)`). Upstream rejects a bare generic type there
     /// through `nonGeneric`, with its own wording (`cannot use generic type G
-    /// without instantiation`, the expression rather than the type), which is
-    /// not ported; reporting `typ`'s wording from the probe would be a third
-    /// variant, and failing the probe would re-evaluate the operand as a value.
+    /// without instantiation`, the expression rather than the type): the
+    /// callers apply [`Self::non_generic`] to a successful probe (`new(G)`,
+    /// the conversion `G(x)`); failing the probe would re-evaluate the
+    /// operand as a value.
     pub(crate) fn typ_probe(&mut self, e: &Expr) -> TypeId {
         let t = self.typ_internal(e);
         self.record_type_and_value(e, OperandMode::TypeExpr, t, None);

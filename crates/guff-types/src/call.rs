@@ -117,7 +117,7 @@ impl Checker {
             }
             Expr::IndexListExpr(ie) => {
                 let mark = self.errors.len();
-                self.raw_expr_or_type(x, &ie.x);
+                self.raw_expr_or_type(x, &ie.x, true);
                 if self.is_generic_func_value(x) {
                     was_generic = true;
                     // `x.expr = call.Fun; check.record(x)` after `indexExpr`:
@@ -164,7 +164,7 @@ impl Checker {
                 if is_type_syntax(call.fun.as_ref()) {
                     self.expr_or_type(x, &call.fun);
                 } else {
-                    self.raw_expr_or_type(x, &call.fun);
+                    self.raw_expr_or_type(x, &call.fun, true);
                 }
             }
         }
@@ -176,7 +176,14 @@ impl Checker {
                 return ExprKind::Statement;
             }
             OperandMode::TypeExpr => {
-                // Conversion `T(x)`.
+                // Conversion `T(x)`. The callee was evaluated with
+                // `allowGeneric`, so a bare generic type is rejected here
+                // (the arguments are not evaluated).
+                self.non_generic(x, &call.fun, None);
+                if x.mode == OperandMode::Invalid {
+                    x.expr = Some(call_e);
+                    return ExprKind::Conversion;
+                }
                 let t = x.typ.unwrap_or_else(|| self.invalid_type());
                 x.mode = OperandMode::Invalid;
                 // We cannot convert a value to an incomplete type; make sure
@@ -782,7 +789,7 @@ impl Checker {
             } else if nargs == 1 {
                 // `genericExprList`: `rawExpr` (a lone tuple may be spread
                 // below) followed by the usual `exclude`.
-                self.raw_expr(&mut op, a, None, None);
+                self.raw_expr(&mut op, a, None, None, true);
                 self.exclude(
                     &mut op,
                     crate::expr::EXCLUDE_NOVALUE
@@ -790,7 +797,7 @@ impl Checker {
                         | crate::expr::EXCLUDE_TYPEXPR,
                 );
             } else {
-                self.expr(&mut op, a);
+                self.generic_expr(&mut op, a, None);
             }
             args.push(op);
         }
@@ -1007,7 +1014,7 @@ impl Checker {
             }
             Expr::IndexListExpr(ie) => {
                 let mark = self.errors.len();
-                self.raw_expr_or_type(x, &ie.x);
+                self.raw_expr_or_type(x, &ie.x, true);
                 if !self.is_generic_func_value(x) {
                     // Not a generic function: undo the evaluation and let the
                     // ordinary path (conversion, indexing, error) handle it.
@@ -1644,7 +1651,7 @@ impl Checker {
 
         // Check the operand expression `e.X` (which may itself be a type, for
         // a method expression `T.M`).
-        self.raw_expr_or_type(x, &e.x);
+        self.raw_expr_or_type(x, &e.x, false);
         match x.mode {
             OperandMode::Builtin => {
                 // Go formats the operand: `len (built-in)`.

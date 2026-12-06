@@ -1,5 +1,5 @@
 //! `Checker.exclude` on the expression evaluators: `expr`, `genericExpr`
-//! (guff's `expr_with_hint` / `expr_with_target`) and `multiExpr` reject a
+//! (guff's `generic_expr` / `expr_with_target`) and `multiExpr` reject a
 //! built-in, a type and a no-value call (`len (built-in) must be called`,
 //! `int (type) is not an expression`, `f() (no value) used as value`), while
 //! `exprOrType` (`call.Fun`, the operand of `x.f`, `*x`, `x[i]` and `new`)
