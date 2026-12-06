@@ -5069,6 +5069,12 @@ fn defer_before_in_func(body: &BlockStmt, before: i64) -> bool {
 /// in any statement list — a bare block, a `for` body, a `case` clause. guff
 /// only scanned function and literal bodies and missed all three.
 fn check_testingcontext(pass: &Pass<'_>, file: &File, pending: &mut Vec<Diagnostic>) {
+    // Upstream starts from `index.Calls(index.Object("context", "WithCancel"))`,
+    // and every report here needs such a call (`check_testingcontext_list`),
+    // which only a file importing "context" can name.
+    if !file_imports_any(file, &["context"]) {
+        return;
+    }
     let mut stack: Vec<NodeRef<'_>> = Vec::new();
     walk::preorder_stack(NodeRef::File(file), &mut stack, |n, stack| {
         let list: &[Stmt] = match n {
@@ -5935,7 +5941,8 @@ fn check_stringsplit_cut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
         let v = info.types.get(&e.id())?.val.as_ref()?;
         (v.kind() == guff_constant::Kind::String).then(|| guff_constant::string_val_lossy(v))
     };
-    for file in pass.files() {
+    // Only a file that imports "strings" can name `strings.Split`.
+    for file in pass.files().iter().filter(|f| file_imports_any(f, &["strings"])) {
         walk::preorder(NodeRef::File(file), |n| {
             let NodeRef::AssignStmt(assign) = n else {
                 return true;
@@ -6022,6 +6029,18 @@ fn check_stringsplit_cut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
     }
 }
 
+/// Whether `file` imports one of `paths` (any name, `_` and `.` included).
+/// Purely syntactic: a call that resolves to a package-level function of
+/// `paths` can only appear in such a file. A path written with escapes
+/// (`"\x73trings"`, which Go accepts) counts as a match: the answer only
+/// decides whether the file is scanned, so erring towards yes is safe.
+fn file_imports_any(file: &File, paths: &[&str]) -> bool {
+    file.imports.iter().any(|spec| {
+        let v = spec.path.value.as_str();
+        v.len() >= 2 && (v.contains('\\') || paths.contains(&&v[1..v.len() - 1]))
+    })
+}
+
 fn check_stringscut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
     check_stringsplit_cut(pass, pending);
     // x/tools v0.50 adds the LastIndex family: `CutLast` (Go 1.27), or
@@ -6050,23 +6069,20 @@ fn check_stringscut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
         call: &'a CallExpr,
         stack: Vec<NodeRef<'a>>,
     }
+    // Upstream starts from `index.Calls(index.Object("strings", "Index"))`
+    // etc.: naming a package-level function of `strings`/`bytes` takes an
+    // import of it in the same file, so other files cannot hold a candidate.
+    // Most packages have none, and then nothing below runs.
     let mut cands: Vec<Cand<'_>> = Vec::new();
-    let mut use_pos: HashMap<ObjectId, Vec<u32>> = HashMap::new();
-    for file in pass.files() {
+    for file in pass.files().iter().filter(|f| file_imports_any(f, &["strings", "bytes"])) {
         let mut stack = Vec::new();
         walk::preorder_stack(NodeRef::File(file), &mut stack, |n, st| {
-            match n {
-                NodeRef::CallExpr(call) => {
-                    if let Some(which) = FUNCS.iter().position(|(f, _, _)| code::is_call_to(pass, call, f)) {
+            if let NodeRef::CallExpr(call) = n {
+                if let Some(obj) = code::call_name_object(pass, &call.fun) {
+                    if let Some(which) = FUNCS.iter().position(|(f, _, _)| code::object_call_name_is(pass, obj, f)) {
                         cands.push(Cand { which, call, stack: st.to_vec() });
                     }
                 }
-                NodeRef::Ident(id) => {
-                    if let Some(&o) = info.uses.get(&id.id) {
-                        use_pos.entry(o).or_default().push(id.name_pos.0 as u32);
-                    }
-                }
-                _ => {}
             }
             true
         });
@@ -6099,12 +6115,16 @@ fn check_stringscut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
             });
         }
     }
+    // Every use's position by object (for `freshName`), and the uses of the
+    // wanted objects with their ancestors.
+    let mut use_pos: HashMap<ObjectId, Vec<u32>> = HashMap::new();
     let mut uses: HashMap<ObjectId, Vec<CutUse<'_>>> = HashMap::new();
     for file in pass.files() {
         let mut stack = Vec::new();
         walk::preorder_stack(NodeRef::File(file), &mut stack, |n, st| {
             if let NodeRef::Ident(id) = n {
                 if let Some(&o) = info.uses.get(&id.id) {
+                    use_pos.entry(o).or_default().push(id.name_pos.0 as u32);
                     if wanted.contains(&o) {
                         uses.entry(o).or_default().push(CutUse { ident: id, stack: st.to_vec() });
                     }
@@ -8901,7 +8921,9 @@ fn atomictypes_unkeyed_fields(pass: &Pass<'_>) -> HashSet<ObjectId> {
 
 fn check_atomictypes(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
     let mut cands: HashMap<ObjectId, AtomicCand<'_>> = HashMap::new();
-    for file in pass.files() {
+    // Upstream returns early unless the package imports "sync/atomic"; a call
+    // to one of its functions can only be in a file that does.
+    for file in pass.files().iter().filter(|f| file_imports_any(f, &["sync/atomic"])) {
         walk::inspect(NodeRef::File(file), |n| {
             let Some(n) = n else {
                 return true;
@@ -8928,6 +8950,9 @@ fn check_atomictypes(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
             entry.sites.push((call, vexpr));
             true
         });
+    }
+    if cands.is_empty() {
+        return;
     }
 
     // Upstream: `if !isLocal(v) && len(pass.IgnoredFiles) > 0 { continue }`.
