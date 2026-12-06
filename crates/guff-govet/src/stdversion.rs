@@ -5,12 +5,12 @@
 //! the `typesinternal.TooNewStdSymbols` it calls. The symbol table is
 //! [`guff_stdlib`].
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
 use guff::walk::{self, NodeRef};
-use guff_analysis::code::{effective_file_go_version, version_compare};
+use guff_analysis::code::{effective_file_go_version, parse_go_version, version_compare};
 use guff_analysis::{AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn};
 use guff_analysis::passes::inspect;
 use guff_types::arena::{ObjectArena, ObjectData, PackageId, TypeArena, TypeData};
@@ -56,7 +56,7 @@ pub(crate) fn package_go_version(pass: &Pass<'_>) -> String {
         .unwrap_or_default()
 }
 
-type Disallowed = Rc<HashMap<ObjectId, Symbol>>;
+type Disallowed = Rc<FxHashMap<ObjectId, Symbol>>;
 
 struct TooNew<'a> {
     pass: &'a Pass<'a>,
@@ -65,7 +65,7 @@ struct TooNew<'a> {
     /// table, so the key is built without allocating the version `String`
     /// (PERF_TASKS_V9 V9-29).
     versions: Vec<String>,
-    memo: rustc_hash::FxHashMap<(PackageId, usize), Disallowed>,
+    memo: FxHashMap<(PackageId, usize), Disallowed>,
     /// `lookup_field_or_method` may intern types; it gets a private copy of
     /// the arena, made only once a field or method actually needs looking up.
     scratch: Option<TypeArena>,
@@ -93,8 +93,8 @@ impl TooNew<'_> {
     }
 
     /// `typesinternal.TooNewStdSymbols`.
-    fn too_new_std_symbols(&mut self, pkg: PackageId, version: &str) -> HashMap<ObjectId, Symbol> {
-        let mut disallowed = HashMap::new();
+    fn too_new_std_symbols(&mut self, pkg: PackageId, version: &str) -> FxHashMap<ObjectId, Symbol> {
+        let mut disallowed = FxHashMap::default();
         let Some(a) = self.pass.pkg().type_artifacts.as_ref() else {
             return disallowed;
         };
@@ -114,12 +114,17 @@ impl TooNew<'_> {
         let Some(symbols) = package_symbols(path) else {
             return disallowed;
         };
+        // `versions.Before(version, sym.Version.String())`, without formatting
+        // and re-parsing "go1.N" for every symbol of the package: this runs for
+        // each (package, file version) a package refers to (PERF_TASKS_V9 V9-42).
+        let want = parse_go_version(version);
+        let too_new = |sym: &Symbol| want < 1000 + u32::from(sym.minor);
         let scope = a.packages.get(pkg).scope();
         let lookup = |name: &str| guff_types::scope::lookup(&a.scopes, scope, name);
 
         // Pass 1: package-level symbols.
         for sym in symbols {
-            if before(version, &sym.version()) {
+            if too_new(sym) {
                 if let Kind::Func | Kind::Var | Kind::Const | Kind::Type = sym.kind {
                     if let Some(obj) = lookup(sym.name) {
                         disallowed.insert(obj, *sym);
@@ -132,9 +137,9 @@ impl TooNew<'_> {
         // new (a compatibility shim may declare the type differently on older
         // releases). In the presence of embedding two or more "pkg.T.name"
         // strings may map to one object; the shorter index path wins.
-        let mut depth: HashMap<ObjectId, usize> = HashMap::new();
+        let mut depth: FxHashMap<ObjectId, usize> = FxHashMap::default();
         for sym in symbols {
-            if !before(version, &sym.version()) {
+            if !too_new(sym) {
                 continue;
             }
             let (typename, ptr, name) = match sym.kind {
@@ -202,7 +207,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut too_new = TooNew {
         pass,
         versions: Vec::new(),
-        memo: rustc_hash::FxHashMap::default(),
+        memo: FxHashMap::default(),
         scratch: None,
     };
     let mut diags = Vec::new();

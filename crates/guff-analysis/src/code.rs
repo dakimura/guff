@@ -1145,7 +1145,9 @@ pub fn version_compare(a: &str, b: &str) -> i32 {
     }
 }
 
-fn parse_go_version(v: &str) -> u32 {
+/// The number [`version_compare`] orders by: `major * 1000 + minor` (patch and
+/// pre-release ignored, unparsable parts read as 0).
+pub fn parse_go_version(v: &str) -> u32 {
     let v = v.strip_prefix("go").unwrap_or(v);
     let major_minor = v.split('.').take(2).collect::<Vec<_>>();
     let major: u32 = major_minor.first().and_then(|s| s.parse().ok()).unwrap_or(0);
