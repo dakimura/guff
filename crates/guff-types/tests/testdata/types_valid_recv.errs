@@ -1,0 +1,51 @@
+a.go:75:6: method has no receiver
+a.go:51:7: cannot define new methods on instantiated type G[int]
+a.go:52:8: cannot define new methods on instantiated type G[int]
+a.go:53:7: cannot define new methods on generic alias type GA[X any]
+a.go:62:7: undefined: Undefined
+a.go:64:7: cannot define new methods on instantiated type G[int]
+a.go:66:13: method has multiple receivers
+a.go:68:10: method has multiple receivers
+a.go:69:7: cannot define new methods on instantiated type GA[int]
+a.go:70:7: cannot define new methods on instantiated type GA[int]
+a.go:71:8: cannot define new methods on generic alias type GA[X any]
+a.go:72:7: cannot define new methods on generic alias type GA[X any]
+a.go:76:10: method has multiple receivers
+a.go:77:13: method has multiple receivers
+a.go:78:9: receiver type parameter []int must be an identifier
+a.go:79:10: receiver type parameter *int must be an identifier
+a.go:80:7: receiver declares 1 type parameter, but receiver base type declares 2
+a.go:81:7: receiver declares 2 type parameters, but receiver base type declares 1
+a.go:82:10: receiver type parameter q.T must be an identifier
+a.go:26:7: cannot define new methods on non-local type int
+a.go:27:8: cannot define new methods on non-local type int
+a.go:28:7: cannot define new methods on non-local type string
+a.go:29:7: cannot define new methods on non-local type error
+a.go:30:7: invalid receiver type P (pointer or interface type)
+a.go:31:8: invalid receiver type P (pointer or interface type)
+a.go:32:7: invalid receiver type I (pointer or interface type)
+a.go:33:8: invalid receiver type I (pointer or interface type)
+a.go:34:7: invalid receiver type U (unsafe.Pointer)
+a.go:35:7: cannot define new methods on non-local type q.T
+a.go:36:8: cannot define new methods on non-local type q.T
+a.go:37:7: invalid receiver type []int
+a.go:38:7: invalid receiver type map[int]int
+a.go:39:7: invalid receiver type func()
+a.go:40:8: invalid receiver type *[]int
+a.go:41:7: cannot define new methods on non-local type A
+a.go:42:8: cannot define new methods on non-local type A
+a.go:45:8: invalid receiver type *AP
+a.go:46:7: invalid receiver type AI (pointer or interface type)
+a.go:47:7: cannot define new methods on non-local type _Ctype_int
+a.go:48:7: invalid receiver type GP[X] (pointer or interface type)
+a.go:49:8: invalid receiver type GP[X] (pointer or interface type)
+a.go:50:7: invalid receiver type GI[X] (pointer or interface type)
+a.go:56:7: invalid receiver type struct{}
+a.go:57:7: invalid receiver type chan int
+a.go:58:7: invalid receiver type [2]int
+a.go:59:7: invalid receiver type interface{}
+a.go:60:7: cannot define new methods on non-local type unsafe.Pointer
+a.go:61:7: cannot define new methods on non-local type q.I
+a.go:63:8: invalid receiver type **T
+a.go:67:10: invalid receiver type ***[]int
+a.go:68:7: cannot define new methods on non-local type A

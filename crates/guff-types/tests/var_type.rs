@@ -23,9 +23,10 @@
 //!   is evaluated again as a value, the probe's delayed actions are dropped:
 //!   each error is reported once.
 //!
-//! Not covered here (not ported): `validRecv` (`invalid receiver type C
-//! (pointer or interface type)`), and `nonGeneric`'s `cannot use generic type
-//! G without instantiation` for an operand (`(*G)(nil)`, `new(G)`).
+//! Not covered here: `validRecv` (`invalid receiver type C (pointer or
+//! interface type)`) is tested in `valid_recv.rs`; `nonGeneric`'s `cannot use
+//! generic type G without instantiation` for an operand (`(*G)(nil)`,
+//! `new(G)`) is not ported.
 //!
 //! `types_var_type.errs` is every error go1.27.1's go/types reports for the
 //! fixture (`Config.Error`), in report order.

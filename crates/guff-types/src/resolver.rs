@@ -617,6 +617,10 @@ impl Checker {
 
         if !is_method {
             // regular function
+            if let Some(r) = fd.recv.as_ref() {
+                // `func () f()`: report, then treat as a function.
+                self.error(r.pos().0 as u32, Code::BadRecv, "method has no receiver");
+            }
             if name == "init" {
                 // init functions are invisible — not declared in pkg scope.
                 let pkg_scope = self.packages.get(self.pkg).scope();
