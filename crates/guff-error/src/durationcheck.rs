@@ -28,7 +28,7 @@ fn has_time_import(pass: &Pass<'_>) -> bool {
                 let guff::ast::Spec::ImportSpec(is) = spec else {
                     continue;
                 };
-                if is.path.value.trim_matches('"') == "time" {
+                if guff_types::resolver::validated_import_path(&is.path.value).is_ok_and(|p| p == "time") {
                     return true;
                 }
             }

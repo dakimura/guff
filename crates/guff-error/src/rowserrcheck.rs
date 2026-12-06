@@ -56,7 +56,11 @@ fn imports_directly(pass: &Pass<'_>, path: &str) -> bool {
     pass.files().iter().any(|file| {
         file.imports
             .iter()
-            .any(|spec| cut_vendor(spec.path.value.trim_matches('"')) == path)
+            .any(|spec| {
+                // Decoded as the resolved import path (`"database/s\x71l"`).
+                guff_types::resolver::validated_import_path(&spec.path.value)
+                    .is_ok_and(|p| cut_vendor(&p) == path)
+            })
     })
 }
 

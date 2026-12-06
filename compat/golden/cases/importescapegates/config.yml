@@ -1,0 +1,23 @@
+# Golden case: package-level import gates with escaped import paths.
+#
+# bodyclose, sqlclosecheck and rowserrcheck skip a package unless it imports
+# net/http / database/sql directly (upstream: `pass.Pkg.Imports()`, which holds
+# resolved paths). guff walked the import specs with the quotes trimmed, so
+# `"net/\x68ttp"`, `"database/\163ql"` and raw `` `net/http` `` spellings
+# skipped the package whole (upstream 6 findings, guff 0).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
