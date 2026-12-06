@@ -31,7 +31,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
 
         for (path, specs) in imports {
-            let unquoted = path.trim_matches('"');
+            // `path[1:len(path)-1]`: a raw `` `unsafe` `` is `unsafe` too.
+            let unquoted = path.get(1..path.len().saturating_sub(1)).unwrap_or(path);
             if unquoted == "unsafe" {
                 // Cgo-generated code imports unsafe as _cgo_unsafe in addition
                 // to the user's import.

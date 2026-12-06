@@ -112,8 +112,11 @@ fn sprintf_package_name(format: &str, pkg: &str) -> String {
     out
 }
 
+/// `strings.TrimSpace(strings.Trim(imports[n].Path.Value, "\""))`
+/// (gomodguard processor.go): only the double quotes come off, so a raw
+/// `` `example.org/m` `` literal matches no blocked module upstream.
 fn unquote_import(path: &str) -> &str {
-    path.trim_matches('"').trim_matches('`')
+    path.trim_matches('"').trim()
 }
 
 fn options_default() -> GomodguardOptions {

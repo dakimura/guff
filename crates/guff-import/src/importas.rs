@@ -18,8 +18,12 @@ use regex::Regex;
 
 use crate::options::{ImportasAlias, ImportasOptions};
 
-fn unquote_import(path: &str) -> &str {
-    path.trim_matches('"').trim_matches('`')
+/// `strconv.Unquote(node.Path.Value)` (importas analyzer.go): escapes are
+/// decoded, so `f "f\x6dt"` is checked as `fmt`. On error upstream reports
+/// "import not quoted" and goes on with `""`; the scanner never hands such a
+/// literal to an analyzer, so only the `""` is kept.
+fn unquote_import(path: &str) -> String {
+    guff_gostd::strconv::unquote(path).unwrap_or_default()
 }
 
 struct CompiledRule {
@@ -191,6 +195,7 @@ fn visit_import(
     }
 
     let path = unquote_import(&imp.path.value);
+    let path = path.as_str();
     let pos = import_pos(imp);
     let end = import_end(imp);
 

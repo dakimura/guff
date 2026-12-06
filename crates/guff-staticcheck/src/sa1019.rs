@@ -1132,8 +1132,15 @@ fn import_diagnostic(
         return None;
     };
     let imported = artifacts.packages.get(pn.imported());
+    // `path` is the imported package's own path, which keys guff's lookups of
+    // the package fact. Upstream names the package by the literal with its
+    // first and last byte cut off (`p[1 : len(p)-1]`) — a raw `` `io/ioutil` ``
+    // is `io/ioutil`, an escaped `"io/iouti\x6c"` keeps its escape — and uses
+    // that for the message, the stdlib test and the exemptions below.
     let path = imported.path();
-    if related_pkg_path(pass, path) {
+    let lit = spec.path.value.as_str();
+    let p = lit.get(1..lit.len().saturating_sub(1)).unwrap_or(lit);
+    if related_pkg_path(pass, p) {
         return None;
     }
     // Upstream: `if path == "github.com/golang/protobuf/proto" { gen, ok :=
@@ -1141,7 +1148,7 @@ fn import_diagnostic(
     // generated.ProtocGenGo { return } }` — protoc-gen-go output may import
     // the deprecated package. Only that generator: mockgen output importing it
     // is still reported.
-    if path == "github.com/golang/protobuf/proto"
+    if p == "github.com/golang/protobuf/proto"
         && guff_analysis::code::generator_at(pass, spec.path.value_pos.0 as u32)
             == Some(guff_analysis::passes::facts::generated::Generator::ProtocGenGo)
     {
@@ -1174,11 +1181,10 @@ fn import_diagnostic(
     } else {
         return None;
     };
-    let p = spec.path.value.trim_matches('"');
     let pos = spec.path.value_pos.0 as u32;
     // `handleDeprecation(depr, spec.Path, path, path, nil)`: v0.8.1 names the
     // package by its unquoted path; v0.7.0 rendered the quoted literal.
-    handle_deprecation(pass, deprs, depr, p, path, pos, None).map(|msg| (pos, msg))
+    handle_deprecation(pass, deprs, depr, p, p, pos, None).map(|msg| (pos, msg))
 }
 
 fn sa1019_analyzer_impl() -> Analyzer {

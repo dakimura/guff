@@ -1,0 +1,59 @@
+# Golden case: import path literals that are raw (`os`) or escaped ("o\x73").
+#
+# Each upstream linter reads ImportSpec.Path.Value its own way, and guff must
+# copy the way, not "decode it properly":
+#   - depguard, gomodguard: strings.Trim(v, `"`) — a raw literal keeps its
+#     backquotes and matches no deny entry (guff trimmed them too and
+#     reported). depguard reports at imp.Pos(), the renaming when there is one.
+#   - importas, testifylint blank-import, x/tools FileQualifier (modernize's
+#     rangeint fix): strconv.Unquote — escapes decoded. FileQualifier keeps
+#     the last renaming of a path imported twice.
+#   - staticcheck SA1019, ST1001, ST1019: v[1:len(v)-1] — a raw literal is
+#     clean, an escape stays.
+#   - staticcheck ST1023 (QF1011 has no such gate and still fires), gocritic
+#     importShadow: resolved objects (pass.Pkg.Imports(), PkgName.Imported()),
+#     which also give the imported package's own name (example.org/yaml.v3 is
+#     `yaml`) and go-critic's vendored `go list std` table (`mylib` is not std).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - gocritic
+    - gomodguard
+    - importas
+    - modernize
+    - staticcheck
+    - testifylint
+  settings:
+    staticcheck:
+      checks: ["all"]
+      dot-import-whitelist: ["fmt"]
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: os
+              desc: no os
+    gomodguard:
+      blocked:
+        modules:
+          - example.org/bad:
+              reason: bad
+    importas:
+      alias:
+        - pkg: fmt
+          alias: fff
+        - pkg: example.org/bad
+          alias: bbb
+    gocritic:
+      enable-all: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

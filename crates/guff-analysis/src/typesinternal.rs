@@ -142,13 +142,20 @@ pub fn file_qualifier(
             return String::new();
         }
         let path = packages.get(p).path();
+        // Upstream fills a map from path to renaming over `f.Imports`, so when
+        // one path is imported twice under two names, the last one wins.
+        let mut found = None;
         for imp in &file.imports {
             let Some(name) = imp.name.as_ref().filter(|n| n.name != "_") else {
                 continue;
             };
-            if imp.path.value.trim_matches(|c| c == '"' || c == '`') == path {
-                return if name.name == "." { String::new() } else { name.name.clone() };
+            // `path, _ := strconv.Unquote(imp.Path.Value)`: escapes decoded.
+            if guff_gostd::strconv::unquote(&imp.path.value).is_ok_and(|p| p == path) {
+                found = Some(if name.name == "." { String::new() } else { name.name.clone() });
             }
+        }
+        if let Some(found) = found {
+            return found;
         }
         packages.get(p).name().to_string()
     }

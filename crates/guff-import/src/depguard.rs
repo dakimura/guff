@@ -17,8 +17,11 @@ use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
 use crate::options::{DenyEntry, DepguardOptions, DepguardRule, ListMode};
 
+/// `strings.Trim(lit.Value, "\"")` (depguard v2.2.1 `rawBasicLit`): only the
+/// double quotes come off, so a raw `` `os` `` literal keeps its backquotes —
+/// it matches no `deny` entry, and an `allow` list reports it as `` '`os`' ``.
 fn unquote_import(path: &str) -> &str {
-    path.trim_matches('"').trim_matches('`')
+    path.trim_matches('"')
 }
 
 /// Top-level GOROOT/src directory names (`$gostd` expander).
@@ -293,7 +296,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                             message.push_str(&desc);
                         }
                     }
-                    pending.push((imp.path.value_pos.0 as u32, message));
+                    // `Pos: imp.Pos()`: the ImportSpec starts at its local
+                    // name when it has one (`o "os"` reports at the `o`).
+                    let pos = imp.name.as_ref().map_or(imp.path.value_pos.0, |n| n.pos().0);
+                    pending.push((pos as u32, message));
                 }
             }
         }

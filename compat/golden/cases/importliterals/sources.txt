@@ -1,0 +1,43 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# One package per spelling. Not gofmt-formatted on purpose: gofmt rewrites a
+# raw `os` import literal to "os", which is the shape under test.
+
+depbt/a.go              crates/guff-lint/tests/testdata/importliterals/depbt/a.go
+depesc/a.go             crates/guff-lint/tests/testdata/importliterals/depesc/a.go
+deprename/a.go          crates/guff-lint/tests/testdata/importliterals/deprename/a.go
+gcbt/a.go               crates/guff-lint/tests/testdata/importliterals/gcbt/a.go
+gcesc/a.go              crates/guff-lint/tests/testdata/importliterals/gcesc/a.go
+gcnodot/a.go            crates/guff-lint/tests/testdata/importliterals/gcnodot/a.go
+gcren/a.go              crates/guff-lint/tests/testdata/importliterals/gcren/a.go
+gcyaml/a.go             crates/guff-lint/tests/testdata/importliterals/gcyaml/a.go
+gmbt/a.go               crates/guff-lint/tests/testdata/importliterals/gmbt/a.go
+gmesc/a.go              crates/guff-lint/tests/testdata/importliterals/gmesc/a.go
+iabt/a.go               crates/guff-lint/tests/testdata/importliterals/iabt/a.go
+iaesc/a.go              crates/guff-lint/tests/testdata/importliterals/iaesc/a.go
+modbt/a.go              crates/guff-lint/tests/testdata/importliterals/modbt/a.go
+modesc/a.go             crates/guff-lint/tests/testdata/importliterals/modesc/a.go
+moddup/a.go             crates/guff-lint/tests/testdata/importliterals/moddup/a.go
+sa1019bt/a.go           crates/guff-lint/tests/testdata/importliterals/sa1019bt/a.go
+sa1019esc/a.go          crates/guff-lint/tests/testdata/importliterals/sa1019esc/a.go
+sa1019plain/a.go        crates/guff-lint/tests/testdata/importliterals/sa1019plain/a.go
+sa1019dsa/a.go          crates/guff-lint/tests/testdata/importliterals/sa1019dsa/a.go
+st1001bt/a.go           crates/guff-lint/tests/testdata/importliterals/st1001bt/a.go
+st1001esc/a.go          crates/guff-lint/tests/testdata/importliterals/st1001esc/a.go
+st1019bt/a.go           crates/guff-lint/tests/testdata/importliterals/st1019bt/a.go
+st1023bt/a.go           crates/guff-lint/tests/testdata/importliterals/st1023bt/a.go
+st1023esc/a.go          crates/guff-lint/tests/testdata/importliterals/st1023esc/a.go
+tlbt/a.go               crates/guff-lint/tests/testdata/importliterals/tlbt/a.go
+tlesc/a.go              crates/guff-lint/tests/testdata/importliterals/tlesc/a.go
+tlplain/a.go            crates/guff-lint/tests/testdata/importliterals/tlplain/a.go
+
+# Stub modules, replaced in so ./... never lints them.
+bad/go.mod              compat/golden/cases/importliterals/bad.go.mod
+bad/bad.go              crates/guff-lint/tests/testdata/importliterals/stubs/bad/bad.go
+yaml/go.mod             compat/golden/cases/importliterals/yaml.go.mod
+yaml/y.go               crates/guff-lint/tests/testdata/importliterals/stubs/yaml/y.go
+mylib/go.mod            compat/golden/cases/importliterals/mylib.go.mod
+mylib/l.go              crates/guff-lint/tests/testdata/importliterals/stubs/mylib/l.go
+testify/go.mod          compat/golden/cases/importliterals/testify.go.mod
+testify/assert/a.go     crates/guff-lint/tests/testdata/importliterals/stubs/testify/assert/a.go
