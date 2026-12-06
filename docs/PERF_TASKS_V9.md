@@ -107,6 +107,7 @@
 | loggercheck は callee の名前がどの規則の末尾とも一致しない呼び出しで、完全名を組み立てない（V9-38。仕事量） | — | — | 0（`loggercheck.rs` の述語 1 つ） | instructions は loggercheck だけの run で −1.0〜−1.3%（全 3 ペア同符号）、フル config で −0.11〜−0.34%（5 ペア中 4 ペア減少、1 ペア +0.02%）。RSS 中立 |
 | typeindex は誰も読まない `uses`／`def` 索引を作らない（V9-39。仕事量） | — | — | 0（`typeindex.rs` の 2 フィールドと参照メソッド 3 つを削除） | instructions は staticcheck＋modernize だけの run で −0.55〜−0.61%（全 3 ペア同符号）、フル config で −0.17〜−0.31%（全 5 ペア同符号）。RSS 中立 |
 | modernize の stringscut／testingcontext／atomictypes は、対象 package を import していないファイルを走査しない（V9-40。仕事量） | — | — | 0（`modernize.rs` の述語 1 つと前置判定 4 箇所） | instructions は modernize だけの run で −2.4〜−2.6%（全 3 ペア同符号）、フル config で −0.62〜−0.78%（全 5 ペア同符号）。RSS 中立 |
+| unused の `run` は、ファイルごとに別々だった全 AST 走査 4 本（interface のメソッド名・書き込み位置の識別子・関数内の `type`／`const`・struct の type spec）を decl ごとの 1 本にまとめ、関数内宣言の 2 本目の走査は集めた `DeclStmt` を使い回す（V9-41。仕事量） | — | — | 0（`guff-unused/src/lib.rs` の `run` だけ） | instructions は unused だけの run で −1.0〜−1.1%（warm の全 2 ペア同符号）、フル config で −0.24〜−0.42%（5 ペア全部で減少、1 ペア目は −1.8% の外れ値）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1904,6 +1905,31 @@ V9-39 の「次の候補」の `modernize::run`（0.138s）です。modernize �
 | 同 max RSS | 1231〜1247 MiB | 1229〜1260 MiB | 中立 |
 
 **次の候補**: 修正後の profile で AST 走査を呼び出し元で集計すると、`modernize::run`（インライン化された `check_stringsbuilder`・`check_embedlit`・本体の `inspect`）0.091s、`typeindex::run` 0.042s、`check_stringscut`（候補のあるパッケージの識別子走査）0.021s。`check_stringsbuilder` は `+=` の左辺が候補なので import では絞れません。`unused::run`（0.057s）は未着手です。
+
+### V9-41 — unused の全 AST 走査を decl ごとの 1 本にまとめる（**完了 / 2026-12-07。instructions unused 単体 −1.0〜−1.1%、フル config −0.24〜−0.42%**）
+
+V9-40 の「次の候補」の `unused::run` です。prometheus のフル config で取り直した profile で、AST 走査（`walk::*::rec`）を walk・closure・hash の frame を除いた最初の呼び出し元で集計すると、`guff_unused::run` が 0.116s で 1 位でした（2 位 testifylint 0.094s、3 位 modernize 0.069s）。`run` は既定設定でファイルごとに全 AST を 7 回歩いていました（この変更の後は 3 回）。
+
+- interface のメソッド名（generic interface の部分木は剪定）
+- 書き込み位置の識別子（`collect_ident_write_positions`）
+- FuncDecl ごとの `type`／`const` の `DeclStmt`（局所の候補。generated ファイルは除く）
+- struct の type spec
+- 帰属（`attribute_uses`／`attribute_field_uses`。この 2 本は剪定の仕方が違うので残す）
+- 帰属ループの中で、FuncDecl ごとに `DeclStmt` をもう一度
+
+**直し方**: 最初の 4 本を decl ごとの `preorder_prune` 1 本にまとめ、各 collector はノードを集めるだけにしました。本体は、集めたノードに対して元の位置・元の順序で走らせます。`DeclStmt` は FuncDecl のアドレスをキーにして集め、最後の 1 本もそれを使い回します。generic interface の剪定は interface メソッド名の collector だけのものなので、剪定した部分木は残りの collector のために `preorder` で歩き直します（`[unsafe.Sizeof(func(){ type inIface struct{…} })]` の形。上流は `deadF` を報告します）。`collect_write_positions` は既定（`field-writes-are-uses: true`）では走らないので、そのままにしました。
+
+**出力の同一性**: unused だけの config（`max-same-issues: 0`）で 14 リポジトリ（cluster-api・lnd 2,057 行・go-ethereum・syncthing・tailscale・helm・argo-cd・cert-manager・caddy・gitea 416 行・traefik・beats・cilium・kubernetes 257 行）を main とこのブランチで比べ、sort 後の差分は 0 でした。prometheus はフル config の全ラウンドで出力の md5 が一致しています。golden `unused` に `walkshapes` package を足しました（generic interface の部分木の struct、パッケージレベルの func リテラル内の局所型、FuncDecl 内の func リテラルの局所型、generated ファイル）。key 集合は 4 件の追加だけで、main と golangci-lint も同じ 4 件を出します。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| unused だけの config instructions（warm 2 ラウンド） | 20.79〜20.80G | 20.56〜20.58G | **−1.0〜−1.1%** |
+| フル config instructions（5 ラウンド） | 71.11〜72.65G | 70.91〜71.37G | **−0.24〜−0.42%**（1 ペア目の −1.8% は main 側の外れ値） |
+| 同 max RSS | 1235〜1271 MiB | 1215〜1246 MiB | 中立 |
+
+**次の候補**: 同じ集計で testifylint 0.094s（既にパッケージ単位で testify の直接 import に gate 済み。走査は `preorder_stack` で全 `CallExpr` に `new_call_meta`）、modernize 0.069s、stdversion 0.062s。self の 1 位は `__open` 6.5% で、ほぼ全部が seed の依存ソース読み込み（`build_source_seed_inner`）です。
 
 ## 4. 次のセッションへの引き継ぎ
 

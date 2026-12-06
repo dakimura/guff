@@ -27,3 +27,9 @@ globalwrites/globalwrites_test.go   crates/guff-unused/tests/testdata/globalwrit
 fields/fields.go                      crates/guff-unused/tests/testdata/fields/fields.go
 fieldsunsafe/fieldsunsafe.go          crates/guff-unused/tests/testdata/fieldsunsafe/fieldsunsafe.go
 genericifaces/generic_interfaces.go   crates/guff-unused/tests/testdata/basic/generic_interfaces_v081.go
+
+# One walk per declaration feeds four collectors (V9-41). The generic-interface
+# prune is the interface-method collector's alone; the generated file's struct
+# and local type are seen but exempt.
+walkshapes/walkshapes.go              crates/guff-unused/tests/testdata/walkshapes/walkshapes.go
+walkshapes/walkshapes_gen.go          crates/guff-unused/tests/testdata/walkshapes/walkshapes_gen.go

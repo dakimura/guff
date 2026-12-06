@@ -722,15 +722,19 @@ fn attribute_field_uses(
 /// This is not the `field-writes-are-uses` question — that option governs
 /// `g.write`'s `*ast.SelectorExpr` arm, which is why
 /// [`collect_write_positions`] is gated on it and this is not.
-fn collect_ident_write_positions(
-    files: &[guff::ast::File],
+///
+/// Called once per node from the shared walk in [`run`] rather than walking
+/// the files itself: the package's AST is walked once for every collector that
+/// only needs to see each node (V9-41).
+fn note_ident_write_positions(
+    n: guff::walk::NodeRef<'_>,
     info: &guff_types::api::Info,
     objects: &guff_types::arena::ObjectArena,
     pkg_scope: Option<guff_types::arena::ScopeId>,
     fset: &guff::position::FileSet,
     opts: &Options,
-) -> HashSet<u32> {
-    let mut out = HashSet::default();
+    out: &mut HashSet<u32>,
+) {
     // `g.write`: `*ast.ParenExpr` recurses, `*ast.Ident` is the arm that
     // silences. Everything else either reads its operand (`a[i]`, `*p`) or is
     // the selector case [`collect_write_positions`] handles.
@@ -766,31 +770,25 @@ fn collect_ident_write_positions(
             _ => {}
         }
     }
-    for file in files {
-        guff::walk::preorder(guff::walk::NodeRef::File(file), |n| {
-            match n {
-                guff::walk::NodeRef::AssignStmt(a) => {
-                    for lhs in &a.lhs {
-                        note(lhs, info, objects, pkg_scope, fset, &mut out);
-                    }
-                }
-                guff::walk::NodeRef::RangeStmt(r) => {
-                    if let Some(k) = r.key.as_ref() {
-                        note(k, info, objects, pkg_scope, fset, &mut out);
-                    }
-                    if let Some(v) = r.value.as_ref() {
-                        note(v, info, objects, pkg_scope, fset, &mut out);
-                    }
-                }
-                guff::walk::NodeRef::IncDecStmt(inc) if !opts.post_statements_are_reads => {
-                    note(&inc.x, info, objects, pkg_scope, fset, &mut out);
-                }
-                _ => {}
+    match n {
+        guff::walk::NodeRef::AssignStmt(a) => {
+            for lhs in &a.lhs {
+                note(lhs, info, objects, pkg_scope, fset, out);
             }
-            true
-        });
+        }
+        guff::walk::NodeRef::RangeStmt(r) => {
+            if let Some(k) = r.key.as_ref() {
+                note(k, info, objects, pkg_scope, fset, out);
+            }
+            if let Some(v) = r.value.as_ref() {
+                note(v, info, objects, pkg_scope, fset, out);
+            }
+        }
+        guff::walk::NodeRef::IncDecStmt(inc) if !opts.post_statements_are_reads => {
+            note(&inc.x, info, objects, pkg_scope, fset, out);
+        }
+        _ => {}
     }
-    out
 }
 
 fn attribute_uses(
@@ -869,46 +867,103 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // caddy's `setReadSize` and `tlsNetConn` were reported unused. They were
     // invisible until the ill-typed count dropped and the package was analysed
     // at all (COMPAT-HARDENING §4, 15th session).
+    //
+    // The same walk feeds three more collectors that only need to see each
+    // node once, in preorder: the identifiers in a write position, the local
+    // `type`/`const` declarations of each function, and the struct type specs.
+    // Each used to walk every file on its own (V9-41); their bodies below run
+    // over the collected nodes in the order the separate walks met them.
+    let opts = pass
+        .settings::<Options>("unused")
+        .copied()
+        .unwrap_or_default();
+    let pkg_scope = Some(artifacts.packages.get(artifacts.type_pkg).scope());
+    let mut ident_writes: HashSet<u32> = HashSet::default();
+    // Keyed by the `FuncDecl`'s address: every `DeclStmt` declaring a `type`
+    // or `const` anywhere under that function, function literals included.
+    let mut fn_decl_stmts: HashMap<usize, Vec<&guff::ast::DeclStmt>> = HashMap::default();
+    // `(spec, in a generated file)` for every type spec, at any depth.
+    let mut struct_specs: Vec<(&TypeSpec, bool)> = Vec::new();
     for file in pass.files() {
-        guff::walk::preorder_prune(guff::walk::NodeRef::File(file), |n| {
-            // A *generic* interface is skipped, and that is upstream's answer
-            // rather than a simplification. staticcheck's unused builds a graph
-            // edge from a concrete method to the interface method it implements,
-            // and for an interface with type parameters it does not: dapr's
-            //
-            //     type streamer[T differ.Resource] interface { list(…) … }
-            //     newResource[componentsapi.Component](…, new(components))
-            //
-            // leaves `(*components).list` unreachable, and golangci-lint reports
-            // all four methods of all ten streamers — forty findings dapr
-            // silences with `//nolint:unused`, which guff then called unused
-            // directives. The non-generic form still counts as a use, which the
-            // fixture pins beside this one.
-            if let guff::walk::NodeRef::TypeSpec(spec) = n {
-                if spec.type_params.is_some()
-                    && matches!(spec.ty, guff::ast::Expr::InterfaceType(_))
-                {
-                    // Not a hole: the *signatures* decide, and they are asked
-                    // below through `lenient_implements`. Adding these method
-                    // names to the flat set would silence dapr's ten
-                    // `streamer[T]` implementations, which upstream reports.
-                    if let Some(Some(obj)) = info.defs.get(&spec.name.id) {
-                        if let Some(t) = obj.typ(&artifacts.objects) {
-                            generic_ifaces.push(t);
+        let generated = is_generated_at(pass, file.file_start.0 as u32);
+        for decl in &file.decls {
+            let fn_key = match decl {
+                Decl::FuncDecl(f) => Some(std::ptr::from_ref(f) as usize),
+                _ => None,
+            };
+            let mut collect = |n| {
+                note_ident_write_positions(
+                    n,
+                    info,
+                    &artifacts.objects,
+                    pkg_scope,
+                    &fset,
+                    &opts,
+                    &mut ident_writes,
+                );
+                match n {
+                    guff::walk::NodeRef::DeclStmt(ds) => {
+                        let Some(key) = fn_key else {
+                            return;
+                        };
+                        if matches!(
+                            &ds.decl,
+                            Decl::GenDecl(GenDecl { tok: Some(Token::TYPE | Token::CONST), .. })
+                        ) {
+                            fn_decl_stmts.entry(key).or_default().push(ds);
                         }
                     }
-                    return false;
+                    guff::walk::NodeRef::TypeSpec(ts) => struct_specs.push((ts, generated)),
+                    _ => {}
                 }
-            }
-            if let guff::walk::NodeRef::InterfaceType(iface) = n {
-                for field in &iface.methods.list {
-                    for name in &field.names {
-                        iface_method_names.insert(name.name.clone());
+            };
+            guff::walk::preorder_prune(guff::walk::decl_ref(decl), |n| {
+                // A *generic* interface is skipped, and that is upstream's answer
+                // rather than a simplification. staticcheck's unused builds a graph
+                // edge from a concrete method to the interface method it implements,
+                // and for an interface with type parameters it does not: dapr's
+                //
+                //     type streamer[T differ.Resource] interface { list(…) … }
+                //     newResource[componentsapi.Component](…, new(components))
+                //
+                // leaves `(*components).list` unreachable, and golangci-lint reports
+                // all four methods of all ten streamers — forty findings dapr
+                // silences with `//nolint:unused`, which guff then called unused
+                // directives. The non-generic form still counts as a use, which the
+                // fixture pins beside this one.
+                if let guff::walk::NodeRef::TypeSpec(spec) = n {
+                    if spec.type_params.is_some()
+                        && matches!(spec.ty, guff::ast::Expr::InterfaceType(_))
+                    {
+                        // Not a hole: the *signatures* decide, and they are asked
+                        // below through `lenient_implements`. Adding these method
+                        // names to the flat set would silence dapr's ten
+                        // `streamer[T]` implementations, which upstream reports.
+                        if let Some(Some(obj)) = info.defs.get(&spec.name.id) {
+                            if let Some(t) = obj.typ(&artifacts.objects) {
+                                generic_ifaces.push(t);
+                            }
+                        }
+                        // The prune is this collector's alone; the others still
+                        // see the subtree, in the same order a full walk would.
+                        guff::walk::preorder(n, |m| {
+                            collect(m);
+                            true
+                        });
+                        return false;
                     }
                 }
-            }
-            true
-        });
+                if let guff::walk::NodeRef::InterfaceType(iface) = n {
+                    for field in &iface.methods.list {
+                        for name in &field.names {
+                            iface_method_names.insert(name.name.clone());
+                        }
+                    }
+                }
+                collect(n);
+                true
+            });
+        }
     }
 
     // The other half of `allInterfaces`, and the reason the skip above is a
@@ -1207,16 +1262,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 continue;
             };
             let fn_obj = *fn_obj;
-            guff::walk::preorder(guff::walk::NodeRef::FuncDecl(f), |n| {
-                let guff::walk::NodeRef::DeclStmt(ds) = n else {
-                    return true;
-                };
+            let key = std::ptr::from_ref(f) as usize;
+            for ds in fn_decl_stmts.get(&key).into_iter().flatten() {
                 let Decl::GenDecl(GenDecl { tok, specs, .. }) = &ds.decl else {
-                    return true;
+                    continue;
                 };
-                if !matches!(tok, Some(Token::TYPE | Token::CONST)) {
-                    return true;
-                }
                 // Same `astutil.GroupSpecs` adjacency as the package level: a
                 // spec joins the previous group only when it starts on the line
                 // right after the previous one ends.
@@ -1268,8 +1318,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 if *tok == Some(Token::CONST) && decl_group.len() > 1 {
                     const_groups.push(decl_group);
                 }
-                true
-            });
+            }
         }
     }
 
@@ -1303,109 +1352,102 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     for obj in info.uses.values() {
         obj_by_pos.entry(obj.pos(&artifacts.objects)).or_insert(*obj);
     }
-    for file in pass.files() {
-        let generated = is_generated_at(pass, file.file_start.0 as u32);
-        guff::walk::preorder(guff::walk::NodeRef::File(file), |n| {
-            let guff::walk::NodeRef::TypeSpec(ts) = n else {
-                return true;
-            };
-            // The struct has to be *written out here*. honnef's `namedType`
-            // walks the AST field list, so `type myConn tls.Conn` — a defined
-            // type whose underlying `types.Struct` is the *imported* one, field
-            // objects and all — contributes no fields. Reading the type instead
-            // of the syntax made `crypto/tls`'s `ekm` and one of gin's
-            // dependencies' `ctx` findings in caddy and gin, reported at
-            // position 0 because an imported object carries none.
-            // An alias (`type S = struct{…}`) declares no named type of its
-            // own, so there is nothing to own the fields.
-            if !matches!(ts.ty, Expr::StructType(_)) || ts.assign.0 != 0 {
-                return true;
-            }
-            let type_obj = match info.defs.get(&ts.name.id).copied().flatten() {
-                Some(o) => o,
-                None => match obj_by_pos.get(&(ts.name.pos().0 as u32)) {
-                    Some(o) => *o,
-                    None => return true,
-                },
-            };
-            let Some(typ) = type_obj.typ(&artifacts.objects) else {
-                return true;
-            };
-            let Some(st_id) = struct_type_of(&artifacts.types, typ) else {
-                return true;
-            };
-            let TypeData::Struct(st) = artifacts.types.get(st_id) else {
-                return true;
-            };
-            struct_type_objs.insert(type_obj);
-            let n_fields = st.num_fields();
-            fields.arity.insert(type_obj, n_fields);
-            // (6.6) `structs.HostLayout` marks the whole struct as
-            // layout-sensitive, so every field of it is used.
-            let host_layout = (0..n_fields).any(|i| {
-                st.field(i)
-                    .typ(&artifacts.objects)
-                    .and_then(|t| named_origin_obj(&artifacts.types, t))
-                    .is_some_and(|o| {
-                        o.name(&artifacts.objects) == "HostLayout"
-                            && o.pkg(&artifacts.objects).is_some_and(|p| {
-                                artifacts.packages.get(p).path() == "structs"
-                            })
-                    })
-            });
-            for i in 0..n_fields {
-                let field = st.field(i);
-                let name = field.name(&artifacts.objects).to_string();
-                fields.by_index.insert((type_obj, i), field);
-                fields.owner.insert(field, type_obj);
-                fields.by_name.insert((type_obj, name.clone()), i);
-                if generated || host_layout || name == "_" || is_exported(&name) {
-                    // (6.2) exported fields are used; a blank one cannot be
-                    // referred to; a generated file's objects are all used.
-                    field_exempt.push((type_obj, field));
-                    continue;
-                }
-                let Some(ftyp) = field.typ(&artifacts.objects) else {
-                    continue;
-                };
-                // (6.1) a `noCopy` sentinel exists to be found by `go vet`,
-                // never to be read.
-                if is_no_copy_type(&artifacts.types, &artifacts.objects, ftyp) {
-                    field_exempt.push((type_obj, field));
-                    continue;
-                }
-                let embedded =
-                    matches!(artifacts.objects.get(field), ObjectData::Var(v) if v.embedded());
-                if embedded {
-                    // (6.4) embedded fields that have exported methods,
-                    // (6.3) or that contribute a method some interface requires,
-                    // (6.5) or embedded structs that have exported fields.
-                    let exported_method = method_set_has(
-                        &artifacts.types,
-                        &artifacts.objects,
-                        ftyp,
-                        0,
-                        &is_exported,
-                    );
-                    let iface_method = method_set_has(
-                        &artifacts.types,
-                        &artifacts.objects,
-                        ftyp,
-                        0,
-                        &|m: &str| iface_method_names.contains(m),
-                    );
-                    if exported_method
-                        || iface_method
-                        || has_exported_field(&artifacts.types, &artifacts.objects, ftyp, 0)
-                    {
-                        field_exempt.push((type_obj, field));
-                        continue;
-                    }
-                }
-                field_candidates.insert(field);
-            }
-            true
+    for &(ts, generated) in &struct_specs {
+        // The struct has to be *written out here*. honnef's `namedType`
+        // walks the AST field list, so `type myConn tls.Conn` — a defined
+        // type whose underlying `types.Struct` is the *imported* one, field
+        // objects and all — contributes no fields. Reading the type instead
+        // of the syntax made `crypto/tls`'s `ekm` and one of gin's
+        // dependencies' `ctx` findings in caddy and gin, reported at
+        // position 0 because an imported object carries none.
+        // An alias (`type S = struct{…}`) declares no named type of its
+        // own, so there is nothing to own the fields.
+        if !matches!(ts.ty, Expr::StructType(_)) || ts.assign.0 != 0 {
+            continue;
+        }
+        let type_obj = match info.defs.get(&ts.name.id).copied().flatten() {
+            Some(o) => o,
+            None => match obj_by_pos.get(&(ts.name.pos().0 as u32)) {
+                Some(o) => *o,
+                None => continue,
+            },
+        };
+        let Some(typ) = type_obj.typ(&artifacts.objects) else {
+            continue;
+        };
+        let Some(st_id) = struct_type_of(&artifacts.types, typ) else {
+            continue;
+        };
+        let TypeData::Struct(st) = artifacts.types.get(st_id) else {
+            continue;
+        };
+        struct_type_objs.insert(type_obj);
+        let n_fields = st.num_fields();
+        fields.arity.insert(type_obj, n_fields);
+        // (6.6) `structs.HostLayout` marks the whole struct as
+        // layout-sensitive, so every field of it is used.
+        let host_layout = (0..n_fields).any(|i| {
+            st.field(i)
+                .typ(&artifacts.objects)
+                .and_then(|t| named_origin_obj(&artifacts.types, t))
+                .is_some_and(|o| {
+                    o.name(&artifacts.objects) == "HostLayout"
+                        && o.pkg(&artifacts.objects).is_some_and(|p| {
+                            artifacts.packages.get(p).path() == "structs"
+                        })
+                })
         });
+        for i in 0..n_fields {
+            let field = st.field(i);
+            let name = field.name(&artifacts.objects).to_string();
+            fields.by_index.insert((type_obj, i), field);
+            fields.owner.insert(field, type_obj);
+            fields.by_name.insert((type_obj, name.clone()), i);
+            if generated || host_layout || name == "_" || is_exported(&name) {
+                // (6.2) exported fields are used; a blank one cannot be
+                // referred to; a generated file's objects are all used.
+                field_exempt.push((type_obj, field));
+                continue;
+            }
+            let Some(ftyp) = field.typ(&artifacts.objects) else {
+                continue;
+            };
+            // (6.1) a `noCopy` sentinel exists to be found by `go vet`,
+            // never to be read.
+            if is_no_copy_type(&artifacts.types, &artifacts.objects, ftyp) {
+                field_exempt.push((type_obj, field));
+                continue;
+            }
+            let embedded =
+                matches!(artifacts.objects.get(field), ObjectData::Var(v) if v.embedded());
+            if embedded {
+                // (6.4) embedded fields that have exported methods,
+                // (6.3) or that contribute a method some interface requires,
+                // (6.5) or embedded structs that have exported fields.
+                let exported_method = method_set_has(
+                    &artifacts.types,
+                    &artifacts.objects,
+                    ftyp,
+                    0,
+                    &is_exported,
+                );
+                let iface_method = method_set_has(
+                    &artifacts.types,
+                    &artifacts.objects,
+                    ftyp,
+                    0,
+                    &|m: &str| iface_method_names.contains(m),
+                );
+                if exported_method
+                    || iface_method
+                    || has_exported_field(&artifacts.types, &artifacts.objects, ftyp, 0)
+                {
+                    field_exempt.push((type_obj, field));
+                    continue;
+                }
+            }
+            field_candidates.insert(field);
+        }
     }
 
     // honnef's graph is *reachability from a root* (`unused.go`'s `color`),
@@ -1423,19 +1465,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // `linters.settings.unused`. With the defaults (`field-writes-are-uses:
     // true`) no edge below is skipped, so the settings are inert unless the
     // target's config turns one off.
-    let opts = pass
-        .settings::<Options>("unused")
-        .copied()
-        .unwrap_or_default();
+    // `opts` is read above, before the shared walk.
     let mut writes = collect_write_positions(pass.files(), info, &artifacts.objects, &opts);
-    writes.extend(collect_ident_write_positions(
-        pass.files(),
-        info,
-        &artifacts.objects,
-        Some(artifacts.packages.get(artifacts.type_pkg).scope()),
-        &fset,
-        &opts,
-    ));
+    writes.extend(ident_writes);
     let mut edges: HashMap<ObjectId, HashSet<ObjectId>> = HashMap::default();
     for (type_obj, field) in field_exempt {
         edges.entry(type_obj).or_default().insert(field);
@@ -1486,16 +1518,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     // package-level arm below does. Without this their idents
                     // are never attributed and the "unreached ident is a root"
                     // fallback would resurrect whatever they mention.
-                    guff::walk::preorder(guff::walk::NodeRef::FuncDecl(f), |n| {
-                        let guff::walk::NodeRef::DeclStmt(ds) = n else {
-                            return true;
+                    let key = std::ptr::from_ref(f) as usize;
+                    for ds in fn_decl_stmts.get(&key).into_iter().flatten() {
+                        let Decl::GenDecl(GenDecl { specs, .. }) = &ds.decl else {
+                            continue;
                         };
-                        let Decl::GenDecl(GenDecl { tok, specs, .. }) = &ds.decl else {
-                            return true;
-                        };
-                        if !matches!(tok, Some(Token::TYPE | Token::CONST)) {
-                            return true;
-                        }
                         for spec in specs {
                             match spec {
                                 Spec::TypeSpec(ts) => {
@@ -1589,8 +1616,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                                 _ => {}
                             }
                         }
-                        true
-                    });
+                    }
                 }
                 Decl::GenDecl(GenDecl { tok, specs, .. }) => {
                     if !matches!(tok, Some(Token::VAR | Token::CONST | Token::TYPE)) {
