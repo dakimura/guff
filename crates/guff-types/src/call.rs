@@ -670,22 +670,32 @@ impl Checker {
         index_exprs: &[Expr],
         pos: u32,
     ) -> Vec<TypeId> {
-        if let Some((i, cause)) = self.verify_targs(tparams, &targs) {
-            let at = index_exprs.get(i).map(|e| e.pos().0 as u32).unwrap_or(pos);
-            self.error(at, Code::InvalidTypeArg, cause);
-        } else {
-            self.mono.record_instance(
-                &self.types,
-                &self.objects,
-                &self.scopes,
-                &self.packages,
-                self.pkg,
-                pos,
-                tparams,
-                &targs,
-                index_exprs,
-            );
-        }
+        // Verified lazily, as in go/types (`instantiateSignature`'s
+        // `check.later`, go.dev/issue/50450): a constraint may mention a
+        // type instance whose own count error is reported by a deferred
+        // check, and a failure against it is then a follow-on error
+        // (`f[Y]` with `f[U interface{ M() T2[int, int] }]`).
+        let tparams_for_later = tparams.to_vec();
+        let targs_for_later = targs.clone();
+        let arg_positions: Vec<u32> = index_exprs.iter().map(|e| e.pos().0 as u32).collect();
+        self.later(move |c| {
+            if let Some((i, cause)) = c.verify_targs(&tparams_for_later, &targs_for_later) {
+                let at = arg_positions.get(i).copied().unwrap_or(pos);
+                c.error(at, Code::InvalidTypeArg, cause);
+            } else {
+                c.mono.record_instance_at(
+                    &c.types,
+                    &c.objects,
+                    &c.scopes,
+                    &c.packages,
+                    c.pkg,
+                    pos,
+                    &tparams_for_later,
+                    &targs_for_later,
+                    &arg_positions,
+                );
+            }
+        });
 
         let inst = instantiate(
             &mut self.types,

@@ -215,7 +215,11 @@ impl Checker {
                     };
                     self.use_n(std::slice::from_ref(target), false);
                 }
-                if is_valid(&self.types, base) {
+                // go/types tests the core type (`isValid(utyp)`), not `base`:
+                // a named instance with the wrong number of type arguments is
+                // a valid type whose underlying is invalid, and its count
+                // error is reported later (`G1[C, C]{}`).
+                if is_valid(&self.types, base) && cu.is_none_or(|u| is_valid(&self.types, u)) {
                     let qualifier = if is_elem { " element" } else { "" };
                     let ts = self.type_str(typ);
                     self.error(

@@ -78,8 +78,9 @@ fn instance(
 /// `Named.expandRHS`. The result is registered with `ctxt` so concurrent
 /// instantiations of the same `(orig, targs)` return the same TypeId.
 ///
-/// Soft-returns `orig` when `orig` is not Named or when `targs`/`tparams`
-/// lengths disagree (incomplete hybrid info — error reported elsewhere).
+/// Soft-returns `orig` when `orig` is not a generic Named. When `targs`/
+/// `tparams` lengths disagree the instance's underlying is `Typ[Invalid]`
+/// (the error is reported by the checker).
 pub fn new_named_instance(
     arena: &mut TypeArena,
     oarena: &mut ObjectArena,
@@ -99,9 +100,19 @@ pub fn new_named_instance(
         }
         _ => return orig,
     };
-    if targs.len() != orig_tparams.len() {
-        return orig; // mismatch — error reported elsewhere
+    // A count mismatch still yields an instance (go/types' `newNamedInstance`
+    // does not look at the count): its underlying is `Typ[Invalid]`, as
+    // `Named.expandRHS` returns when `targs.Len() != tpars.Len()`. The
+    // checker reports the mismatch later (`instantiatedType`'s deferred
+    // `validateTArgLen`), so `G2[C](nil)` still reports `cannot convert nil
+    // to type G2[C]` first. Returning `orig` here made the instance a bare
+    // generic type. A non-generic origin (no type parameters; only
+    // incomplete hybrid info asks for that, the checker's `genericType`
+    // never does) still soft-returns `orig`.
+    if orig_tparams.is_empty() {
+        return orig;
     }
+    let count_mismatch = targs.len() != orig_tparams.len();
 
     // Allocate the new Named (placeholder underlying — will fill via
     // substitution below).
@@ -126,6 +137,13 @@ pub fn new_named_instance(
     // Register in context BEFORE expansion so any recursive references
     // (e.g. `type T[P] struct { next *T[P] }`) short-circuit here.
     ctxt.update(orig, targs.clone(), new_id);
+
+    if count_mismatch {
+        let invalid = crate::basic::lookup_basic(arena, crate::basic::BasicKind::Invalid)
+            .expect("universe must define BasicKind::Invalid");
+        crate::named::set_underlying(arena, new_id, invalid);
+        return new_id;
+    }
 
     // Expand the underlying via substitution of orig's fromRHS.
     if let Some(rhs) = orig_from_rhs {
