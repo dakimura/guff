@@ -108,6 +108,7 @@
 | typeindex は誰も読まない `uses`／`def` 索引を作らない（V9-39。仕事量） | — | — | 0（`typeindex.rs` の 2 フィールドと参照メソッド 3 つを削除） | instructions は staticcheck＋modernize だけの run で −0.55〜−0.61%（全 3 ペア同符号）、フル config で −0.17〜−0.31%（全 5 ペア同符号）。RSS 中立 |
 | modernize の stringscut／testingcontext／atomictypes は、対象 package を import していないファイルを走査しない（V9-40。仕事量） | — | — | 0（`modernize.rs` の述語 1 つと前置判定 4 箇所） | instructions は modernize だけの run で −2.4〜−2.6%（全 3 ペア同符号）、フル config で −0.62〜−0.78%（全 5 ペア同符号）。RSS 中立 |
 | unused の `run` は、ファイルごとに別々だった全 AST 走査 4 本（interface のメソッド名・書き込み位置の識別子・関数内の `type`／`const`・struct の type spec）を decl ごとの 1 本にまとめ、関数内宣言の 2 本目の走査は集めた `DeclStmt` を使い回す（V9-41。仕事量） | — | — | 0（`guff-unused/src/lib.rs` の `run` だけ） | instructions は unused だけの run で −1.0〜−1.1%（warm の全 2 ペア同符号）、フル config で −0.24〜−0.42%（5 ペア全部で減少、1 ペア目は −1.8% の外れ値）。RSS 中立 |
+| stdversion の `TooNewStdSymbols` で、std の全シンボルについて版を `format!` して文字列パースし直すのをやめ、ファイルの版を 1 回だけ数に直して比べる（V9-42。仕事量） | — | — | 0（`stdversion.rs` の比較 2 箇所、表 2 つを `FxHashMap` に、`code::parse_go_version` を pub に） | instructions は stdversion だけの run で −1.7%（全 6 ペア同符号）、フル config で −0.46〜−0.54%（全 5 ペア同符号）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1929,7 +1930,26 @@ V9-40 の「次の候補」の `unused::run` です。prometheus のフル confi
 | フル config instructions（5 ラウンド） | 71.11〜72.65G | 70.91〜71.37G | **−0.24〜−0.42%**（1 ペア目の −1.8% は main 側の外れ値） |
 | 同 max RSS | 1235〜1271 MiB | 1215〜1246 MiB | 中立 |
 
-**次の候補**: 同じ集計で testifylint 0.094s（既にパッケージ単位で testify の直接 import に gate 済み。走査は `preorder_stack` で全 `CallExpr` に `new_call_meta`）、modernize 0.069s、stdversion 0.062s。self の 1 位は `__open` 6.5% で、ほぼ全部が seed の依存ソース読み込み（`build_source_seed_inner`）です。
+**次の候補**: 同じ集計で testifylint 0.094s（走査は `preorder_stack` で全 `CallExpr` に `new_call_meta`。~~既にパッケージ単位で testify の直接 import に gate 済み~~ **誤り（2026-12-07 訂正）**: guff の `run` にも上流 `analyzer.go` にも import による gate はありません。上流は V9-27 のとおり testify を import しない package も skip しないとコメントで明言しています。gate を足すと findings が変わるので perf 案としても NO-GO）、modernize 0.069s、stdversion 0.062s。self の 1 位は `__open` 6.5% で、ほぼ全部が seed の依存ソース読み込み（`build_source_seed_inner`）です。
+
+
+### V9-42 — stdversion の版比較でシンボルごとに文字列を作らない（**完了 / 2026-12-07。instructions stdversion 単体 −1.7%、フル config −0.46〜−0.54%**）
+
+V9-41 の「次の候補」の stdversion（AST 走査の呼び出し元 0.062s）です。stdversion だけの config で prometheus（seed warm、CPU 合計 1.76s）を profile すると、`stdversion::run` の包含は 0.044s でした。そのうち約 1/3 は AST 走査ではなく、`CharSearcher::next_match`・`lang`・`parse_go_version`・`pad_integral` でした。出どころは `too_new_std_symbols`（上流 `typesinternal.TooNewStdSymbols`）です。これは analyze する package ごと、参照される package × ファイルの版ごとに 1 回走ります。中で std の全シンボル（例えば `os` なら数百）について `before(version, &sym.version())` を呼び、`format!("go1.N")` で文字列を作ってから `split('.')` でパースし直していました。
+
+**直し方**: ファイルの版は `parse_go_version` で 1 回だけ数に直し、シンボル側は `1000 + minor` と比べます。`version_compare` が比べる値と同じなので、結果は変わりません。上流の pass 1・pass 2 の両方の判定をこれに置き換えました。あわせて、識別子ごとに引く `disallowed` 表と `depth` 表を SipHash の `HashMap` から `FxHashMap` にしました（反復はしないので順序の影響はありません）。AST 走査そのもの（全 `Ident` で `uses` を引く）は上流と同じ形なので残しています。import で絞ることはできません。std の型のフィールドやメソッドは、その package を import していないファイルからも参照できるからです。
+
+**出力の同一性**: stdversion だけの config（`max-same-issues: 0`）で 14 リポジトリを main とこのブランチで比べ、差分は 0 でした（実リポジトリでは指摘がほぼ 0 件です）。そこで、caddy・helm・syncthing・tailscale・cert-manager のコピーで `//go:build` の無い全ファイルに `//go:build go1.21` を足し、新しい std API の使用を大量に指摘させました。この形でも 5 リポジトリ合計 1,438 件（`sync.(*WaitGroup).Go`・`testing.(*B).Loop` などのメソッドを含む）で sort 後の差分は 0 でした。prometheus はフル config の全ラウンドで出力の md5 が一致しています。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| stdversion だけの config instructions（6 ラウンド） | 19.80〜19.85G | 19.46〜19.48G | **−1.7%**（全 6 ペア同符号） |
+| フル config instructions（5 ラウンド） | 70.86〜71.03G | 70.51〜70.65G | **−0.46〜−0.54%**（全 5 ペア同符号） |
+| 同 max RSS | 1238〜1255 MiB | 1222〜1257 MiB | 中立 |
+
+**次の候補**: modernize の `check_stringsbuilder`（0.069s）。`+=` の左辺が候補になるので import では絞れず、本体の走査と統合する必要があります。testifylint は上の訂正のとおり、gate 案は NO-GO です。
 
 ## 4. 次のセッションへの引き継ぎ
 
