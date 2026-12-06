@@ -110,6 +110,7 @@
 | unused の `run` は、ファイルごとに別々だった全 AST 走査 4 本（interface のメソッド名・書き込み位置の識別子・関数内の `type`／`const`・struct の type spec）を decl ごとの 1 本にまとめ、関数内宣言の 2 本目の走査は集めた `DeclStmt` を使い回す（V9-41。仕事量） | — | — | 0（`guff-unused/src/lib.rs` の `run` だけ） | instructions は unused だけの run で −1.0〜−1.1%（warm の全 2 ペア同符号）、フル config で −0.24〜−0.42%（5 ペア全部で減少、1 ペア目は −1.8% の外れ値）。RSS 中立 |
 | stdversion の `TooNewStdSymbols` で、std の全シンボルについて版を `format!` して文字列パースし直すのをやめ、ファイルの版を 1 回だけ数に直して比べる（V9-42。仕事量） | — | — | 0（`stdversion.rs` の比較 2 箇所、表 2 つを `FxHashMap` に、`code::parse_go_version` を pub に） | instructions は stdversion だけの run で −1.7%（全 6 ペア同符号）、フル config で −0.46〜−0.54%（全 5 ペア同符号）。RSS 中立 |
 | modernize の stringsbuilder の候補収集を minmax の else-if 収集と同じ走査にまとめ、stringscut の `freshName` 用の全識別子の使用位置表をやめて該当 block だけを歩く（V9-43。仕事量） | — | — | 0（`modernize.rs` の走査 2 箇所） | instructions は modernize だけの run で −0.10〜−0.28%（全 4 ペア同符号）、フル config で −0.03〜−0.13%（5 ペア中 4 ペア減少、1 ペア +0.04%）。RSS 中立 |
+| typeindex の索引作成で、自パッケージの object への使用は package-level 判定（scope 引き）より先に外し、別パッケージの import path の `String` は package ごとに 1 回だけ作る（V9-44。仕事量） | — | — | 0（`typeindex.rs` の `Index::new` 2 箇所） | instructions は modernize だけの run で −0.17〜−0.46%（全 6 ペア同符号）、フル config で平均 −0.05%（6 ペア中 5 ペア減少、1 ペア +0.08%）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1976,6 +1977,29 @@ V9-42 の「次の候補」の `check_stringsbuilder` です。modernize だけ�
 サンプリング（1 回ずつ）では、`modernize::run` の包含が 0.111s から 0.069s、`check_stringscut` が 0.044s から 0.024s でした。ただし instructions の差はこれより桁が小さいです。走査 1 本の命令数は少なく、サンプリングの差の大半はノイズかメモリ待ちだと考えています。
 
 **次の候補**: `typeindex::run`（0.042s、V9-40）。`check_stringscut` に残っている「wanted な object の使用を祖先つきで集める」走査は、候補のあるパッケージの全ファイルを歩きます。これは上流の `index.Uses` と cursor に相当するもので、wanted が空ならこの走査は飛ばせます（候補は `i` の識別子を必ず持つので、空になることはほぼありません）。
+
+### V9-44 — typeindex の索引作成で同じ package を何度も登録しない（**完了 / 2026-12-07。instructions modernize 単体 −0.17〜−0.46%、フル config 平均 −0.05%**）
+
+V9-43 の「次の候補」の `typeindex::run`（0.042s）です。`Index::new` は全ファイルの全識別子について `info.uses` を引き、使われた object が package-level でなければ（別パッケージのフィールド・メソッドなど）その package を `packages: HashMap<String, PackageId>` に登録します。上流 `typeindex.New` の `addPackage` と同じです。2 つの無駄がありました。
+
+- 識別子の大半は自パッケージの object を指します。`add_package` は自パッケージを捨てるのに、その前に毎回 `is_package_level`（親 scope と package scope の比較）を呼んでいました。
+- 別パッケージの識別子は同じ数個の package を何千回も指します。そのたびに `packages.get(p).path().to_string()` で `String` を作り、同じキーで `insert` し直していました。
+
+**直し方**: `obj.pkg` を先に取り、自パッケージなら `is_package_level` を呼ばずに飛ばします。登録済みの `PackageId` を小さな `Vec` で覚え、`String` は package ごとに 1 回だけ作ります。PackageId と path は 1 対 1 なので、できる map は同じです。
+
+**出力の同一性**: staticcheck（`checks: all`）＋modernize の config（`max-same-issues: 0`）で、caddy・cobra・echo・cert-manager・alertmanager・argo-rollouts・client_golang・ebpf の 8 リポジトリ（合計約 6,500 行）を main とこのブランチで比べました。`Offset` を除いて sort した後の差分は 0 でした。prometheus は、フル config と modernize だけの config の全ラウンドで出力の md5 が一致しています。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| modernize だけの config instructions（6 ラウンド） | 20.44〜20.49G | 20.39〜20.40G | **−0.17〜−0.46%**（全 6 ペア同符号） |
+| フル config instructions（6 ラウンド） | 70.21〜70.37G | 70.21〜70.32G | 平均 **−0.05%**（6 ペア中 5 ペア減少、1 ペア +0.08%） |
+| 同 max RSS | 1219〜1259 MiB | 1232〜1259 MiB | 中立 |
+
+`GUFF_DEBUG_CACHE=1` の analyzer 表では、typeindex は 0.04〜0.05s から 0.03s になりました。残りの大半は全識別子の `info.uses` 引き（std `HashMap`）で、これは `Info` の表の作り方の問題なので、typeindex だけでは縮められません。
+
+**次の候補**: `unused::run` の残り 3 本の走査（0.057s、V9-41 の続き）。ただし意味論上まとめにくいものが残っています。`for_each_call`（呼び出し元は QF1004 の 1 箇所）と `selection` の `TypeArena` clone（`pattern_match` の 1 箇所）は、呼び出し回数を数えてから判断してください。
 
 ## 4. 次のセッションへの引き継ぎ
 
