@@ -3705,30 +3705,49 @@ fn need_skip_require_error(
     is_last && no_calls_after
 }
 
-fn check_require_error(
-    pass: &Pass<'_>,
-    file: &File,
-    opts: &TestifylintOptions,
-    pending: &mut Vec<Finding>,
-) {
-    let fn_pat = opts
-        .require_error_fn_pattern
-        .as_deref()
-        .and_then(|p| Regex::new(p).ok());
+/// require-error's per-file state. Its walk is the one `run` shares with
+/// the other `CallExpr` checkers (PERF_TASKS_V9 V9-45): `visit` is the body
+/// of upstream's `insp.WithStack` callback and `finish` is what follows it.
+struct RequireError<'a> {
+    calls_by_func: HashMap<u32, Vec<usize>>,
+    func_meta: HashMap<u32, FuncMeta>,
+    calls: Vec<ReqErrCall<'a>>,
+    /// Upstream returns `testifyCall == nil` from the callback, which prunes
+    /// the subtree of a recorded assertion ("do not support asserts in
+    /// asserts"): `f()` in `assert.NoError(t, f())` is not a call of its own.
+    /// The shared walk does not prune, so the pruned call and its depth in
+    /// the ancestor stack are kept and every call below it is skipped here.
+    pruned: Option<(usize, &'a CallExpr)>,
+}
 
-    let mut calls_by_func: HashMap<u32, Vec<usize>> = HashMap::new();
-    let mut func_meta: HashMap<u32, FuncMeta> = HashMap::new();
-    let mut calls: Vec<ReqErrCall<'_>> = Vec::new();
+impl<'a> RequireError<'a> {
+    fn new() -> Self {
+        RequireError {
+            calls_by_func: HashMap::new(),
+            func_meta: HashMap::new(),
+            calls: Vec::new(),
+            pruned: None,
+        }
+    }
 
-    let mut stack = Vec::new();
-    walk::preorder_stack(NodeRef::File(file), &mut stack, |n, stk| {
-        let walk::NodeRef::CallExpr(ce) = n else {
-            return true;
+    fn visit(
+        &mut self,
+        pass: &Pass<'_>,
+        ce: &'a CallExpr,
+        stk: &[walk::NodeRef<'a>],
+        meta: Option<&CallMeta<'_>>,
+    ) {
+        if let Some((depth, pruned)) = self.pruned {
+            if matches!(stk.get(depth), Some(walk::NodeRef::CallExpr(c)) if std::ptr::eq(*c, pruned))
+            {
+                return;
+            }
+            self.pruned = None;
+        }
+        let Some((fkey, fmeta)) = find_surrounding_func_meta(pass, stk) else {
+            return;
         };
-        let Some((fkey, meta)) = find_surrounding_func_meta(pass, stk) else {
-            return true;
-        };
-        func_meta.entry(fkey).or_insert(meta);
+        self.func_meta.entry(fkey).or_insert(fmeta);
 
         // Upstream indexes a stack whose last entry is the call itself
         // (`stack[len(stack)-2]` is its parent); `preorder_stack` hands over
@@ -3746,12 +3765,13 @@ fn check_require_error(
         let root_if = find_root_if(stk);
         let parent_block = find_nearest_block(stk);
 
-        let testify = new_call_meta(pass, ce).map(|m| {
-            (m.is_assert, m.fn_name.clone(), m.fn_name_trimmed.clone())
-        });
+        let testify = meta.map(|m| (m.is_assert, m.fn_name.clone(), m.fn_name_trimmed.clone()));
+        if testify.is_some() {
+            self.pruned = Some((stk.len(), ce));
+        }
 
-        let idx = calls.len();
-        calls.push(ReqErrCall {
+        let idx = self.calls.len();
+        self.calls.push(ReqErrCall {
             call: ce,
             testify,
             root_if_id: root_if.map(|i| i.id),
@@ -3761,55 +3781,63 @@ fn check_require_error(
             in_bool_expr,
             in_no_error_seq: false,
         });
-        calls_by_func.entry(fkey).or_default().push(idx);
-        // Upstream: `return testifyCall == nil` — "do not support asserts in
-        // asserts". `preorder_stack` prunes the subtree on false, so the walk
-        // continues with the siblings; what it stops is recording `f()` in
-        // `assert.NoError(t, f())` as a call of its own.
-        calls[idx].testify.is_none()
-    });
-
-    let mut calls_by_block: HashMap<u32, Vec<usize>> = HashMap::new();
-    for (i, c) in calls.iter().enumerate() {
-        if let Some(b) = c.parent_block {
-            calls_by_block.entry(b.id).or_default().push(i);
-        }
+        self.calls_by_func.entry(fkey).or_default().push(idx);
     }
-    mark_calls_in_no_error_sequence(&calls_by_block, &mut calls);
 
-    for (fkey, idxs) in &calls_by_func {
-        let meta = func_meta.get(fkey).copied().unwrap_or(FuncMeta {
-            is_test_cleanup: false,
-            is_goroutine: false,
-            is_http_handler: false,
-        });
-        if meta.is_test_cleanup || meta.is_goroutine || meta.is_http_handler {
-            continue;
+    fn finish(self, opts: &TestifylintOptions, pending: &mut Vec<Finding>) {
+        let RequireError {
+            calls_by_func,
+            func_meta,
+            mut calls,
+            pruned: _,
+        } = self;
+        let fn_pat = opts
+            .require_error_fn_pattern
+            .as_deref()
+            .and_then(|p| Regex::new(p).ok());
+
+        let mut calls_by_block: HashMap<u32, Vec<usize>> = HashMap::new();
+        for (i, c) in calls.iter().enumerate() {
+            if let Some(b) = c.parent_block {
+                calls_by_block.entry(b.id).or_default().push(i);
+            }
         }
-        for (pos, &i) in idxs.iter().enumerate() {
-            let c = &calls[i];
-            let Some((is_assert, fn_name, trimmed)) = c.testify.as_ref() else {
-                continue;
-            };
-            if !is_assert {
-                continue;
-            }
-            // Upstream skips CollectT (`Obj.Name() != "Assertions"`). Package
-            // and Assertions methods are accepted; CollectT is not modeled yet.
-            if !is_require_error_fn(trimmed) {
+        mark_calls_in_no_error_sequence(&calls_by_block, &mut calls);
+
+        for (fkey, idxs) in &calls_by_func {
+            let meta = func_meta.get(fkey).copied().unwrap_or(FuncMeta {
+                is_test_cleanup: false,
+                is_goroutine: false,
+                is_http_handler: false,
+            });
+            if meta.is_test_cleanup || meta.is_goroutine || meta.is_http_handler {
                 continue;
             }
-            if need_skip_require_error(&calls, idxs, pos, &calls_by_block) {
-                continue;
-            }
-            if let Some(pat) = &fn_pat {
-                if !pat.is_match(fn_name) {
+            for (pos, &i) in idxs.iter().enumerate() {
+                let c = &calls[i];
+                let Some((is_assert, fn_name, trimmed)) = c.testify.as_ref() else {
+                    continue;
+                };
+                if !is_assert {
                     continue;
                 }
+                // Upstream skips CollectT (`Obj.Name() != "Assertions"`). Package
+                // and Assertions methods are accepted; CollectT is not modeled yet.
+                if !is_require_error_fn(trimmed) {
+                    continue;
+                }
+                if need_skip_require_error(&calls, idxs, pos, &calls_by_block) {
+                    continue;
+                }
+                if let Some(pat) = &fn_pat {
+                    if !pat.is_match(fn_name) {
+                        continue;
+                    }
+                }
+                pending.push(Finding::new(c.call.pos().0 as u32,
+                    "require-error: for error assertions use require".into(),
+                ));
             }
-            pending.push(Finding::new(c.call.pos().0 as u32,
-                "require-error: for error assertions use require".into(),
-            ));
         }
     }
 }
@@ -4157,34 +4185,47 @@ fn report_go_require_call(
     }
 }
 
-fn check_go_require(
-    pass: &Pass<'_>,
-    file: &File,
-    opts: &TestifylintOptions,
-    pending: &mut Vec<Finding>,
-) {
-    let tests = collect_test_decls(pass, file);
-    let mut processed: HashMap<ObjectId, GoRequireVerdict> = HashMap::new();
+/// go-require's per-file state, fed by the walk `run` shares with the other
+/// `CallExpr` checkers (PERF_TASKS_V9 V9-45). Upstream walks the file twice —
+/// once for goroutines and once for HTTP handlers — and the findings keep
+/// that order: `in_goroutine` first, then `in_http_handler`.
+struct GoRequire<'a> {
+    tests: HashMap<ObjectId, &'a FuncDecl>,
+    processed: HashMap<ObjectId, GoRequireVerdict>,
+    check_http_handlers: bool,
+    in_goroutine: Vec<Finding>,
+    in_http_handler: Vec<Finding>,
+}
 
-    let mut stack = Vec::new();
-    walk::preorder_stack(NodeRef::File(file), &mut stack, |n, stk| {
-        let NodeRef::CallExpr(ce) = n else {
-            return true;
-        };
+impl<'a> GoRequire<'a> {
+    fn new(pass: &Pass<'_>, file: &'a File, opts: &TestifylintOptions) -> Self {
+        GoRequire {
+            tests: collect_test_decls(pass, file),
+            processed: HashMap::new(),
+            check_http_handlers: !opts.go_require_ignore_http_handlers,
+            in_goroutine: Vec::new(),
+            in_http_handler: Vec::new(),
+        }
+    }
 
+    fn visit(
+        &mut self,
+        pass: &Pass<'_>,
+        ce: &CallExpr,
+        stk: &[NodeRef<'_>],
+        meta: Option<&CallMeta<'_>>,
+    ) {
         let in_test_go = in_goroutine_running_test_func(pass, stk);
         if in_test_go == Some(false) {
-            if let Some(meta) = new_call_meta(pass, ce) {
-                report_go_require_call(&meta, false, pending);
-                return true;
-            }
-            if let Some(oid) = called_func_obj(pass, ce) {
-                if let Some(fd) = tests.get(&oid).copied() {
-                    if check_go_require_func(pass, fd, &tests, &mut processed)
+            if let Some(meta) = meta {
+                report_go_require_call(meta, false, &mut self.in_goroutine);
+            } else if let Some(oid) = called_func_obj(pass, ce) {
+                if let Some(fd) = self.tests.get(&oid).copied() {
+                    if check_go_require_func(pass, fd, &self.tests, &mut self.processed)
                         != GoRequireVerdict::NoExit
                     {
                         let caller = expr_string(pass, &ce.fun);
-                        pending.push(Finding::new(ce.pos().0 as u32,
+                        self.in_goroutine.push(Finding::new(ce.pos().0 as u32,
                             format!(
                                 "go-require: {caller} contains assertions that must only be used in the goroutine running the test function"
                             ),
@@ -4193,23 +4234,19 @@ fn check_go_require(
                 }
             }
         }
-        true
-    });
 
-    if !opts.go_require_ignore_http_handlers {
-        let mut stack = Vec::new();
-        walk::preorder_stack(NodeRef::File(file), &mut stack, |n, stk| {
-            let NodeRef::CallExpr(ce) = n else {
-                return true;
-            };
-            if !surrounding_func_is_http_handler(pass, stk) {
-                return true;
+        if self.check_http_handlers {
+            if let Some(meta) = meta {
+                if surrounding_func_is_http_handler(pass, stk) {
+                    report_go_require_call(meta, true, &mut self.in_http_handler);
+                }
             }
-            if let Some(meta) = new_call_meta(pass, ce) {
-                report_go_require_call(&meta, true, pending);
-            }
-            true
-        });
+        }
+    }
+
+    fn finish(self, pending: &mut Vec<Finding>) {
+        pending.extend(self.in_goroutine);
+        pending.extend(self.in_http_handler);
     }
 }
 
@@ -4609,6 +4646,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .cloned()
         .unwrap_or_default();
     let enabled = enabled_checkers(&options);
+    let check_broken_parallel = enabled.contains("suite-broken-parallel");
+    let check_subtest_run = enabled.contains("suite-subtest-run");
+    let check_mock = enabled.contains("mock-expect");
+    let check_require_error = enabled.contains("require-error");
+    let check_go_require = enabled.contains("go-require");
     let mut pending = Vec::new();
 
     for file in pass.files() {
@@ -4626,29 +4668,41 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 check_suite_thelper(pass, fd, &mut pending);
             }
         }
+        // One walk feeds every `CallExpr` checker, require-error and
+        // go-require included; each used to walk the file on its own and
+        // build the call's `CallMeta` again (PERF_TASKS_V9 V9-45).
+        let mut require_error = check_require_error.then(RequireError::new);
+        let mut go_require = check_go_require.then(|| GoRequire::new(pass, file, &options));
         let mut stack = Vec::new();
         walk::preorder_stack(NodeRef::File(file), &mut stack, |n, stk| {
             if let NodeRef::CallExpr(ce) = n {
-                if enabled.contains("suite-broken-parallel") {
+                if check_broken_parallel {
                     check_suite_broken_parallel(pass, ce, stk, &mut pending);
                 }
-                if enabled.contains("suite-subtest-run") {
+                if check_subtest_run {
                     check_suite_subtest_run(pass, ce, &mut pending);
                 }
-                if enabled.contains("mock-expect") {
+                if check_mock {
                     check_mock_expect(pass, ce, &mut pending);
                 }
-                if let Some(meta) = new_call_meta(pass, ce) {
-                    check_call(pass, &meta, &enabled, &options, &mut pending);
+                let meta = new_call_meta(pass, ce);
+                if let Some(meta) = &meta {
+                    check_call(pass, meta, &enabled, &options, &mut pending);
+                }
+                if let Some(re) = &mut require_error {
+                    re.visit(pass, ce, stk, meta.as_ref());
+                }
+                if let Some(gr) = &mut go_require {
+                    gr.visit(pass, ce, stk, meta.as_ref());
                 }
             }
             true
         });
-        if enabled.contains("require-error") {
-            check_require_error(pass, file, &options, &mut pending);
+        if let Some(re) = require_error {
+            re.finish(&options, &mut pending);
         }
-        if enabled.contains("go-require") {
-            check_go_require(pass, file, &options, &mut pending);
+        if let Some(gr) = go_require {
+            gr.finish(&mut pending);
         }
     }
 

@@ -111,6 +111,7 @@
 | stdversion の `TooNewStdSymbols` で、std の全シンボルについて版を `format!` して文字列パースし直すのをやめ、ファイルの版を 1 回だけ数に直して比べる（V9-42。仕事量） | — | — | 0（`stdversion.rs` の比較 2 箇所、表 2 つを `FxHashMap` に、`code::parse_go_version` を pub に） | instructions は stdversion だけの run で −1.7%（全 6 ペア同符号）、フル config で −0.46〜−0.54%（全 5 ペア同符号）。RSS 中立 |
 | modernize の stringsbuilder の候補収集を minmax の else-if 収集と同じ走査にまとめ、stringscut の `freshName` 用の全識別子の使用位置表をやめて該当 block だけを歩く（V9-43。仕事量） | — | — | 0（`modernize.rs` の走査 2 箇所） | instructions は modernize だけの run で −0.10〜−0.28%（全 4 ペア同符号）、フル config で −0.03〜−0.13%（5 ペア中 4 ペア減少、1 ペア +0.04%）。RSS 中立 |
 | typeindex の索引作成で、自パッケージの object への使用は package-level 判定（scope 引き）より先に外し、別パッケージの import path の `String` は package ごとに 1 回だけ作る（V9-44。仕事量） | — | — | 0（`typeindex.rs` の `Index::new` 2 箇所） | instructions は modernize だけの run で −0.17〜−0.46%（全 6 ペア同符号）、フル config で平均 −0.05%（6 ペア中 5 ペア減少、1 ペア +0.08%）。RSS 中立 |
+| testifylint の require-error／go-require（2 本）がファイルごとに別々に歩いていた AST 走査を、他の `CallExpr` checker の走査 1 本にまとめ、呼び出しごとの `new_call_meta` も 1 回にする（V9-45。仕事量） | — | — | 0（`testifylint.rs` の `run` と、2 つの checker を per-file の状態＋`visit`／`finish` に分割） | instructions は testifylint だけの run で −1.9〜−2.1%（全 3 ペア同符号）、フル config で −0.28〜−0.36%（warm の全 4 ペア同符号。cold の 1 ペア目は −1.4%）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2000,6 +2001,36 @@ V9-43 の「次の候補」の `typeindex::run`（0.042s）です。`Index::new`
 `GUFF_DEBUG_CACHE=1` の analyzer 表では、typeindex は 0.04〜0.05s から 0.03s になりました。残りの大半は全識別子の `info.uses` 引き（std `HashMap`）で、これは `Info` の表の作り方の問題なので、typeindex だけでは縮められません。
 
 **次の候補**: `unused::run` の残り 3 本の走査（0.057s、V9-41 の続き）。ただし意味論上まとめにくいものが残っています。`for_each_call`（呼び出し元は QF1004 の 1 箇所）と `selection` の `TypeArena` clone（`pattern_match` の 1 箇所）は、呼び出し回数を数えてから判断してください。
+
+### V9-45 — testifylint の走査を 1 ファイル 1 本にまとめる（**完了 / 2026-12-07。instructions testifylint 単体 −1.9〜−2.1%、フル config −0.28〜−0.36%**）
+
+testifylint だけの config（`enable-all: true`）で prometheus を profile すると（seed warm、CPU 合計 1.71s）、`testifylint::run` の包含は 0.144s でした。その self の 43%（0.062s）は `preorder_stack::rec`（インライン化された closure を含む）、16%（0.023s）は `new_call_meta` です。`run` はファイルごとに、AST を最大 4 本歩いていました。
+
+- 通常の `CallExpr` checker の走査
+- require-error の走査
+- go-require の走査が 2 本（goroutine 用と、既定で有効な HTTP handler 用）
+
+この 3 つの走査のどれもが、全呼び出しについて `new_call_meta` を作り直していました。
+
+**直し方**: require-error と go-require を、ファイルごとの状態（`RequireError`／`GoRequire`）と `visit`／`finish` に分けました。`visit` は共有の走査から、同じ `CallMeta` を受け取って呼ばれます。
+
+require-error の走査は、記録した testify 呼び出しの部分木を剪定していました（上流 `return testifyCall == nil`）。共有の走査は剪定できないので、剪定した呼び出しとその stack の深さを持ちます。stack の同じ深さに同じノード（ポインタで比較）がある間は記録しません。深さだけで判定すると、部分木を抜けた後のもっと深い呼び出し（`_ = []error{f()}`）を誤って落とします。
+
+finding の順序（共有走査 → require-error → go-require の goroutine → HTTP handler）は変わっていません。
+
+**fixture**: `require_error_prune.go` を golden case `testifylint-mock` に足しました（上流の regen で 4 キーの純増）。単体テスト `testifylint_require_error_prunes_assertion_arguments` は、各 checker を単独で有効にして件数を assert します。「剪定しない」変異では 6 件、「深さだけで判定」の変異では 2 件になり、どちらも 3 件の期待と一致せず検出できます。
+
+**出力の同一性**: testifylint `enable-all` で、testify を使う 10 リポジトリ（cert-manager・argo-rollouts・alertmanager・caddy・client_golang・avalanchego・cometbft・buildkit・celestia-node・argo-workflows）を main とこのブランチで比べました。sort 後の差分は 0 で、合計 3,412 行、うち require-error 929 件・go-require 58 件です。prometheus は、フル config と testifylint だけの config の全ラウンドで出力の md5 が一致しています。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| testifylint だけの config instructions（warm 2 ラウンド） | 20.73G | 20.29〜20.33G | **−1.9〜−2.1%**（cold の 1 ラウンド目も −2.1%） |
+| フル config instructions（warm 4 ラウンド） | 70.47〜70.52G | 70.26〜70.31G | **−0.28〜−0.36%**（全 4 ペア同符号） |
+| 同 max RSS | 1230〜1260 MiB | 1227〜1258 MiB | 中立 |
+
+**次の候補**: testifylint の残りは `new_call_meta`（0.023s self）と `implements_iface`（0.024s 包含）です。前者は assert/require 以外の object を早く落とした後の `info.uses` 引きと `ObjectData` の照合で、後者は memo 済みです。
 
 ## 4. 次のセッションへの引き継ぎ
 
