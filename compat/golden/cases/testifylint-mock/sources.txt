@@ -5,6 +5,10 @@ mockexpect/mock_expect.go   crates/guff-style/tests/testdata/testifylint/mock_ex
 # whether upstream found nothing or the module failed to build.
 bad/bad_test.go             crates/guff-style/tests/testdata/testifylint/bad.go
 
+# prune.go pins the subtree require-error skips: the calls inside an
+# assertion's arguments, and only those (a deeper call after it still counts).
+prune/prune_test.go         crates/guff-style/tests/testdata/testifylint/require_error_prune.go
+
 # ok.go is the negatives half — including the JSON-ish strings that are valid
 # JSON and not JSON-*like*, which is the distinction encoded-compare draws.
 ok/ok_test.go               crates/guff-style/tests/testdata/testifylint/ok.go

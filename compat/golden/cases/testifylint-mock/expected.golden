@@ -56,3 +56,7 @@ bad/bad_test.go:138:2:testifylint::suite-broken-parallel: testify v1 does not su
 bad/bad_test.go:140:3:testifylint::suite-broken-parallel: testify v1 does not support suite's parallel tests and subtests
 bad/bad_test.go:155:2:testifylint::suite-broken-parallel: testify v1 does not support suite's parallel tests and subtests
 bad/bad_test.go:166:1:testifylint::suite-thelper: suite helper method must start with s.T().Helper()
+prune/prune_test.go:24:2:testifylint::require-error: for error assertions use require
+prune/prune_test.go:30:2:testifylint::require-error: for error assertions use require
+prune/prune_test.go:46:2:testifylint::require-error: for error assertions use require
+prune/prune_test.go:48:4:testifylint::go-require: require must only be used in the goroutine running the test function

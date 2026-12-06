@@ -7173,6 +7173,54 @@ fn testifylint_require_error_fn_pattern() {
     );
 }
 
+/// require-error skips exactly the calls inside an assertion's arguments
+/// (upstream prunes that subtree); a call after it — even one deeper in the
+/// tree — still counts, and go-require still sees a pruned assertion.
+/// `compat/golden/cases/testifylint-mock` pins the positions against
+/// golangci-lint; this pins the counts with each checker on its own, since
+/// the two share one walk with the other `CallExpr` checkers.
+#[test]
+fn testifylint_require_error_prunes_assertion_arguments() {
+    use std::sync::Arc;
+
+    use guff_analysis::SettingsBag;
+    use guff_runner::RunnerOptions;
+    use guff_style::TestifylintOptions;
+
+    let pkg = support::typecheck_fixture(
+        "testifylint",
+        "example.com/testifylint",
+        "require_error_prune.go",
+    );
+    let count = |enable: &[&str], needle: &str| {
+        let mut bag = SettingsBag::new();
+        bag.insert(
+            "testifylint",
+            TestifylintOptions {
+                disable_all: true,
+                enable: enable.iter().map(|s| (*s).to_string()).collect(),
+                ..TestifylintOptions::default()
+            },
+        );
+        let messages = support::run_analyzer_with_settings(
+            testifylint(),
+            &pkg,
+            &RunnerOptions {
+                settings: Arc::new(bag),
+                ..RunnerOptions::default()
+            },
+        );
+        (messages.iter().filter(|m| m.contains(needle)).count(), messages)
+    };
+
+    let (n, messages) = count(&["require-error"], "require-error");
+    assert_eq!(n, 3, "{messages:?}");
+    let (n, messages) = count(&["go-require"], "go-require");
+    assert_eq!(n, 1, "{messages:?}");
+    let (n, messages) = count(&["require-error", "go-require"], "require");
+    assert_eq!(n, 4, "{messages:?}");
+}
+
 #[test]
 fn testifylint_go_require_ignore_http_handlers() {
     use std::sync::Arc;
