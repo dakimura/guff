@@ -86,8 +86,9 @@ fn cut_vendor(path: &str) -> &str {
 fn imports_sql_package(pass: &Pass<'_>) -> bool {
     pass.files().iter().any(|file| {
         file.imports.iter().any(|spec| {
-            let path = spec.path.value.trim_matches('"');
-            SQL_PACKAGES.contains(&cut_vendor(path))
+            // Decoded as the resolved import path (see bodyclose's gate).
+            guff_types::resolver::validated_import_path(&spec.path.value)
+                .is_ok_and(|path| SQL_PACKAGES.contains(&cut_vendor(&path)))
         })
     })
 }

@@ -1,0 +1,16 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh importescapegates
+# Produced by running golangci-lint on compat/golden/cases/importescapegates/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+httpesc/a.go:7:20:bodyclose::response body must be closed
+httpraw/a.go:7:20:bodyclose::response body must be closed
+sqlesc/a.go:7:23:rowserrcheck::rows.Err must be checked
+sqlesc/a.go:7:23:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+sqlplain/a.go:7:23:rowserrcheck::rows.Err must be checked
+sqlplain/a.go:7:23:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+sqlraw/a.go:7:23:rowserrcheck::rows.Err must be checked
+sqlraw/a.go:7:23:sqlclosecheck::Rows/Stmt/NamedStmt was not closed

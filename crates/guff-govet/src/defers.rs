@@ -27,8 +27,9 @@ fn imports_package(pass: &Pass<'_>, import_path: &str) -> bool {
                 let Spec::ImportSpec(is) = spec else {
                     continue;
                 };
-                let trimmed = is.path.value.trim_matches('"');
-                if trimmed == import_path {
+                if guff_types::resolver::validated_import_path(&is.path.value)
+                    .is_ok_and(|p| p == import_path)
+                {
                     return true;
                 }
             }

@@ -1,0 +1,11 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# One package per spelling: the gates are package-wide, so a second spelling in
+# the same package would be satisfied by the first.
+
+httpesc/a.go    crates/guff-lint/tests/testdata/importescapegates/httpesc/a.go
+httpraw/a.go    crates/guff-lint/tests/testdata/importescapegates/httpraw/a.go
+sqlesc/a.go     crates/guff-lint/tests/testdata/importescapegates/sqlesc/a.go
+sqlraw/a.go     crates/guff-lint/tests/testdata/importescapegates/sqlraw/a.go
+sqlplain/a.go   crates/guff-lint/tests/testdata/importescapegates/sqlplain/a.go

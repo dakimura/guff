@@ -2371,9 +2371,14 @@ fn handle_value_spec(
 fn imports_net_http(pass: &Pass<'_>) -> bool {
     pass.files().iter().any(|file| {
         file.imports.iter().any(|spec| {
-            let path = spec.path.value.trim_matches('"');
+            // `Imports()` holds resolved packages: the literal's decoded
+            // value (`"net/\x68ttp"`, `` `net/http` ``), and nothing for an
+            // invalid path.
+            let Ok(path) = guff_types::resolver::validated_import_path(&spec.path.value) else {
+                return false;
+            };
             // `analysisutil.RemoveVendor`.
-            let path = path.rsplit_once("/vendor/").map_or(path, |(_, rest)| rest);
+            let path = path.rsplit_once("/vendor/").map_or(path.as_str(), |(_, rest)| rest);
             path == HTTP_PKG
         })
     })

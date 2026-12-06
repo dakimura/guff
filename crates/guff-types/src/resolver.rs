@@ -836,6 +836,10 @@ fn unpack_recv(rtyp: &Expr) -> (bool, Option<String>) {
 /// carriage returns. The error text is the `err` of
 /// `invalid import path (%s)`.
 ///
+/// Public so linters that ask "does this package import P?" from the AST
+/// (upstream: `pass.Pkg.Imports()`, i.e. resolved paths) can compare the
+/// decoded value rather than the literal with its quotes trimmed.
+///
 /// `\xNN` and octal escapes are single **bytes** (Go appends `byte(c)` when
 /// the escape is not multibyte), not Latin-1 characters: `"caf\xc3\xa9"` is
 /// `café`. A value that is not valid UTF-8 decodes to U+FFFD under Go's
@@ -844,7 +848,7 @@ fn unpack_recv(rtyp: &Expr) -> (bool, Option<String>) {
 /// `unicode.IsGraphic` is `strconv.IsPrint` (Go's own tables, in
 /// `guff_gostd`) plus the Zs space separators; `unicode.IsSpace` is the
 /// White_Space property, which is what `char::is_whitespace` tests.
-fn validated_import_path(lit: &str) -> Result<String, String> {
+pub fn validated_import_path(lit: &str) -> Result<String, String> {
     let bytes = unquote_bytes(lit).ok_or_else(|| "invalid syntax".to_string())?;
     let s = match String::from_utf8(bytes) {
         Ok(s) => s,
