@@ -1,8 +1,8 @@
 //! Port of `cmd/compile/internal/types2/union.go`.
 //!
 //! Chunk 2 ports the data structures ([`Union`], [`Term`]) and their public
-//! constructors and accessors. The `parseUnion`/`parseTilde` validation logic
-//! is Checker-internal and lands with the type-checker proper.
+//! constructors and accessors. The Checker-internal `parseUnion`/`parseTilde`
+//! validation lives in `interface_check.rs`.
 
 use serde::{Deserialize, Serialize};
 
