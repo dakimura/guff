@@ -558,25 +558,33 @@ impl Checker {
         };
 
         // Determine the type parameters and the type's name for diagnostics.
-        let (tparams, name) = match self.types.get(gtyp) {
+        let (tparams, name, is_alias) = match self.types.get(gtyp) {
             TypeData::Named(n) => (
                 n.type_params()
                     .map(|tp| tp.list().to_vec())
                     .unwrap_or_default(),
                 n.obj().name(&self.objects).to_string(),
+                false,
             ),
             TypeData::Alias(a) => (
                 a.type_params()
                     .map(|tp| tp.list().to_vec())
                     .unwrap_or_default(),
                 a.obj().name(&self.objects).to_string(),
+                true,
             ),
             // genericType guaranteed a generic Named/Alias above.
             _ => return self.invalid_type(),
         };
 
-        // Guard the instantiate panic on a count mismatch.
-        if !self.validate_targ_len(pos, &name, tparams.len(), targs.len()) {
+        // The count is checked where go/types checks it. An alias instance
+        // checks it eagerly (`Checker.instance`'s `*Alias` case) and is
+        // `Typ[Invalid]` on a mismatch. A named instance is built regardless
+        // (its underlying is invalid) and the count is checked in the
+        // deferred closure below, so the use of the instance reports first:
+        // `G2[C](nil)` is `cannot convert nil to type G2[C]`, then `not
+        // enough type arguments for type G2: have 1, want 2`.
+        if is_alias && !self.validate_targ_len(pos, &name, tparams.len(), targs.len()) {
             return self.invalid_type();
         }
 
@@ -607,7 +615,14 @@ impl Checker {
         // The closure outlives the AST, so keep positions rather than `xlist`.
         let arg_positions: Vec<u32> = xlist.iter().map(|e| e.pos().0 as u32).collect();
         self.later(move |c| {
-            let _ = &name_for_later;
+            if !c.validate_targ_len(
+                pos,
+                &name_for_later,
+                tparams_for_later.len(),
+                targs_for_later.len(),
+            ) {
+                return;
+            }
             if let Some((i, cause)) = c.verify_targs(&tparams_for_later, &targs_for_later) {
                 let at = arg_positions.get(i).copied().unwrap_or(pos);
                 c.error(at, Code::InvalidTypeArg, cause);

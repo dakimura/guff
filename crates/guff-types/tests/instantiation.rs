@@ -121,8 +121,12 @@ fn too_many_type_args_is_error() {
         indices: vec![ident("int"), ident("string")],
         rbrack: Pos::default(),
     });
+    // As in go/types, a named instance is built regardless (its underlying
+    // is invalid) and the count is checked by a deferred action.
     let t = c.typ(&e);
-    assert!(!guff_types::is_valid(&c.types, t));
+    assert!(guff_types::is_valid(&c.types, t));
+    assert!(c.errors.is_empty(), "count checked later: {:?}", c.errors);
+    c.process_delayed(0);
     assert!(
         c.errors.iter().any(|e| e.code == Code::WrongTypeArgCount),
         "expected WrongTypeArgCount, got: {:?}",

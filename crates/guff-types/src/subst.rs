@@ -468,7 +468,13 @@ fn subst_named(
         return typ;
     }
     if existing_targs.len() != tparams_len {
-        return typ; // mismatch — error reported elsewhere
+        // An instance with the wrong number of type arguments (`T2[U, int]`
+        // for `T2[A any]`; its count error is reported by the checker)
+        // substitutes to `Typ[Invalid]`, as in go/types. A constraint
+        // mentioning one then has an `invalid type` in its method, so a
+        // failed `verify` against it is a dropped follow-on error.
+        return crate::basic::lookup_basic(arena, crate::basic::BasicKind::Invalid)
+            .expect("universe must define BasicKind::Invalid");
     }
     let mut changed = false;
     let mut new_targs = Vec::with_capacity(existing_targs.len());
