@@ -1,0 +1,33 @@
+# Golden case: govet cgocall on golang.org/x/tools v0.52.0's own testdata
+# (vendored verbatim, BSD, LICENSE next to them) plus guff's shapes.
+#
+# Until this case, cgocall never fired in any gate (docs/COVERAGE.md listed
+# it as `never`), and guff reported nothing for a cgo package: the schedule
+# gated it on "C" in the package's imports, which the lister never records,
+# and the analyzer looked for `C.f(…)` in the cooked files, where cmd/cgo has
+# already rewritten every such call. Upstream re-parses the raw files and
+# type-checks them with the cooked package dot-imported, so only exported
+# package-level names resolve — `shapes/` measures that (unexported vars,
+# types, receivers and fields; a non-cgo sibling file; parenthesized
+# arguments; several arguments; function literals and initializers).
+#
+# Needs cgo (a C compiler), like the other *-cgo cases.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - cgocall
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

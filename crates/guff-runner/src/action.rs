@@ -1237,10 +1237,12 @@ fn analyzer_applies_to_package(analyzer: &Analyzer, package: &Package, memo: &mu
                 || package_imports_prefix(package, "encoding/asn1")
                 || package_imports_prefix(package, "encoding/gob")
         }
-        "cgocall" => {
-            package_imports_prefix(package, "runtime/cgo")
-                || package_imports_prefix(package, "C")
-        }
+        // Upstream: `typesinternal.Imports(pass.Pkg, "runtime/cgo")`. The
+        // cooked files of a cgo package import it from `_cgo_gotypes.go`,
+        // but the lister records that import in Deps only (and drops "C"),
+        // so `has_cgo` stands in for it. Gating on "C" in `imports` skipped
+        // every cgo package.
+        "cgocall" => package.has_cgo || package.imports.contains_key("runtime/cgo"),
         _ => true,
     }
 }
@@ -2203,10 +2205,22 @@ mod tests {
             fact_types: vec![],
         };
         assert!(!analyzer_applies_to_package(&cgocall, &Package::default(), &mut DepMemo::default()));
+        // The lister never records "C" as an import: a cgo package is known
+        // by `has_cgo`.
         let mut with_c = Package::default();
         with_c
             .imports
             .insert("C".into(), Arc::new(Package::default()));
-        assert!(analyzer_applies_to_package(&cgocall, &with_c, &mut DepMemo::default()));
+        assert!(!analyzer_applies_to_package(&cgocall, &with_c, &mut DepMemo::default()));
+        let with_cgo = Package {
+            has_cgo: true,
+            ..Package::default()
+        };
+        assert!(analyzer_applies_to_package(&cgocall, &with_cgo, &mut DepMemo::default()));
+        let mut with_runtime_cgo = Package::default();
+        with_runtime_cgo
+            .imports
+            .insert("runtime/cgo".into(), Arc::new(Package::default()));
+        assert!(analyzer_applies_to_package(&cgocall, &with_runtime_cgo, &mut DepMemo::default()));
     }
 }

@@ -64,6 +64,11 @@ pub fn typecheck_with_config_and_other_files(
         .file_name()
         .and_then(|s| s.to_str())
         .expect("main file name");
+    // A cgo package (`fake_import_c`) is registered under its full path, and
+    // flagged `has_cgo` with its predeclared handles below: `cgocall`
+    // re-reads the raw file and type-checks it again in the same arenas.
+    let cgo = config.fake_import_c;
+    let main_name = if cgo { main_path.to_str().expect("main path") } else { main_name };
     let main_file = parse_file(&fset, main_name, &main_src, Mode::NONE).expect("parse main");
 
     let mut check = Checker::new(config);
@@ -75,6 +80,7 @@ pub fn typecheck_with_config_and_other_files(
     }
     check.check_files(vec![main_file.clone()]);
 
+    let predeclared = cgo.then(|| Arc::new(check.universe()));
     let ill_typed = !check.errors.is_empty();
     let errors: Vec<Error> = check
         .errors
@@ -147,6 +153,8 @@ pub fn typecheck_with_config_and_other_files(
         errors,
         imports,
         types_sizes: Some(default_sizes()),
+        has_cgo: cgo,
+        predeclared,
         ..Package::default()
     })
 }

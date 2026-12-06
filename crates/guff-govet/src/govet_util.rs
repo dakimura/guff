@@ -1,6 +1,5 @@
 //! Shared helpers for govet analyzers.
 
-use std::collections::HashSet;
 
 use guff::ast::{CallExpr, Expr, Field, FieldList, Ident, SelectorExpr};
 use guff::token::Token;
@@ -301,96 +300,6 @@ pub fn root_ident<'a>(expr: &'a Expr) -> Option<&'a Ident> {
         Expr::Ident(id) => Some(id),
         _ => None,
     }
-}
-
-pub fn is_c_call(fun: &Expr) -> Option<&str> {
-    let Expr::SelectorExpr(SelectorExpr { x, sel, .. }) = unparen(fun) else {
-        return None;
-    };
-    match x.as_ref() {
-        Expr::Ident(id) if id.name == "C" => Some(&sel.name),
-        _ => None,
-    }
-}
-
-pub fn cgo_base_type(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
-    let expr = unparen(expr);
-    match expr {
-        Expr::CallExpr(call) if call.args.len() == 1 && is_unsafe_pointer_type(pass, &call.fun) => {
-            cgo_base_type(pass, &call.args[0])
-        }
-        Expr::StarExpr(star) => {
-            let Expr::CallExpr(call) = unparen(&star.x) else {
-                return expr_type(pass, expr);
-            };
-            if call.args.len() != 1 {
-                return expr_type(pass, expr);
-            }
-            let Some(fun_typ) = expr_type(pass, &call.fun) else {
-                return expr_type(pass, expr);
-            };
-            let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-                return expr_type(pass, expr);
-            };
-            let u = fun_typ.underlying(&artifacts.types);
-            let TypeData::Pointer(p) = artifacts.types.get(u) else {
-                return expr_type(pass, expr);
-            };
-            let elem = p.elem().underlying(&artifacts.types);
-            if !matches!(artifacts.types.get(elem), TypeData::Basic(b) if b.kind() == BasicKind::UnsafePointer) {
-                return expr_type(pass, expr);
-            }
-            let Expr::CallExpr(inner) = unparen(&call.args[0]) else {
-                return expr_type(pass, expr);
-            };
-            if inner.args.len() != 1 || !is_unsafe_pointer_type(pass, &inner.fun) {
-                return expr_type(pass, expr);
-            }
-            let Expr::UnaryExpr(u) = unparen(&inner.args[0]) else {
-                return expr_type(pass, expr);
-            };
-            if u.op != Token::AND {
-                return expr_type(pass, expr);
-            }
-            cgo_base_type(pass, &u.x)
-        }
-        _ => expr_type(pass, expr),
-    }
-}
-
-pub fn type_ok_for_cgo_call(pass: &Pass<'_>, typ: TypeId) -> bool {
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return true;
-    };
-    fn walk(
-        types: &guff_types::arena::TypeArena,
-        objects: &guff_types::arena::ObjectArena,
-        typ: TypeId,
-        seen: &mut HashSet<TypeId>,
-    ) -> bool {
-        if !seen.insert(typ) {
-            return true;
-        }
-        let u = typ.underlying(types);
-        match types.get(u) {
-            TypeData::Chan(_) | TypeData::Map(_) | TypeData::Slice(_) => false,
-            TypeData::Signature(_) => false,
-            TypeData::Pointer(p) => walk(types, objects, p.elem(), seen),
-            TypeData::Array(a) => walk(types, objects, a.elem(), seen),
-            TypeData::Struct(s) => (0..s.num_fields()).all(|i| {
-                s.field(i)
-                    .typ(objects)
-                    .is_none_or(|t| walk(types, objects, t, seen))
-            }),
-            _ => true,
-        }
-    }
-    walk(
-        &artifacts.types,
-        &artifacts.objects,
-        typ,
-        &mut HashSet::new(),
-    )
 }
 
 pub fn selection_kind(pass: &Pass<'_>, sel: &SelectorExpr) -> Option<SelectionKind> {
