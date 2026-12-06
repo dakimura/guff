@@ -113,6 +113,7 @@
 | typeindex の索引作成で、自パッケージの object への使用は package-level 判定（scope 引き）より先に外し、別パッケージの import path の `String` は package ごとに 1 回だけ作る（V9-44。仕事量） | — | — | 0（`typeindex.rs` の `Index::new` 2 箇所） | instructions は modernize だけの run で −0.17〜−0.46%（全 6 ペア同符号）、フル config で平均 −0.05%（6 ペア中 5 ペア減少、1 ペア +0.08%）。RSS 中立 |
 | testifylint の require-error／go-require（2 本）がファイルごとに別々に歩いていた AST 走査を、他の `CallExpr` checker の走査 1 本にまとめ、呼び出しごとの `new_call_meta` も 1 回にする（V9-45。仕事量） | — | — | 0（`testifylint.rs` の `run` と、2 つの checker を per-file の状態＋`visit`／`finish` に分割） | instructions は testifylint だけの run で −1.9〜−2.1%（全 3 ペア同符号）、フル config で −0.28〜−0.36%（warm の全 4 ペア同符号。cold の 1 ペア目は −1.4%）。RSS 中立 |
 | unused の帰属で、同じ部分木を同じ剪定で続けて歩いていた 2 本（識別子の `Info.Uses` と、field の選択・複合リテラル・変換）を 1 本にまとめる（V9-46。仕事量） | — | — | 0（`guff-unused/src/lib.rs` の `attribute_uses`／`attribute_field_uses` を node 単位の `note_uses`／`note_field_uses` と共有の `attribute` に） | instructions は unused だけの run で −0.34〜−0.43%（warm の全 4 ペア同符号）、フル config で平均 −0.09%（7 ペア中 6 ペア減少、1 ペア +0.01%）。RSS 中立 |
+| fatcontext がファイルごとに必ず歩いていた前計算の走査 2 本（run-once の関数リテラル、`*testing.T` 系の引数）を、本体の走査が候補の代入を見つけたときだけ遅延で作る（V9-47。仕事量） | — | — | 0（`fatcontext.rs` の `run` と `is_empty_context`） | instructions は fatcontext だけの run（cold）で prometheus −0.07〜−0.15%・buildkit −0.3%・dapr −0.1%（全 8 ペア同符号）、フル config で −0.06〜−0.07%（warm の 2 ペア。cold の 1 ペア目は −1.2% の外れ値）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2060,6 +2061,32 @@ scout が挙げた 2 本は、既定の run では効きません。
 | 同 max RSS | 1228〜1239 MiB | 1222〜1236 MiB | 中立 |
 
 **次の候補**: 同じ集計の errorlint 0.057s と fatcontext 0.037s です。fatcontext は、ファイルごとに 3 本歩いています（`run_once_func_lits`・`testing_params`・本体）。前 2 本は、どちらも構文だけの前計算です。unused の残り 2 本（収集と帰属）は、依存があるのでまとめられません。
+
+### V9-47 — fatcontext の前計算走査を遅延にする（**完了 / 2026-12-07。instructions fatcontext 単体 −0.07〜−0.3%、フル config −0.06〜−0.07%**）
+
+V9-46 の「次の候補」です。fatcontext の `run` は、ファイルごとに AST を 3 本歩いていました。
+- `run_once_func_lits`: `defer func(){…}()`／`t.Cleanup(func(){…})` の関数リテラル（祖先 stack つき。`Cleanup` の判定で型を引く）
+- `testing_params`: `*testing.T`／`B`／`TB` で宣言された引数・結果・receiver の名前位置
+- 本体（`preorder`）
+
+前 2 本は、本体が「body の中にネストした context の代入」を見つけたときにしか読まれません。`testing_params` は、右辺が `x.Context()` で、`x` が `context` 以外の識別子のとき（`is_empty_context`）だけ読まれます。`run_once` は、候補が見つかった node が関数リテラルのときだけ読まれます。候補を含むファイルは少ない（prometheus の fatcontext 単体で 17 件）ので、まとめて 1 本にするより、どちらも `OnceCell` で初回だけ作る方が、走査そのものがほぼ消えます。
+
+run-once の判定は、元は `body_of` の前で行い、run-once のリテラルは探索ごと飛ばしていました。今は探索（`find_nested_context`。副作用なし）の後で判定し、報告だけを落とします。報告は同じです。`return true` は剪定ではなく「次の node へ」の意味なので、走査の形も変わりません。
+
+**fixture**: 追加はありません。golden case `fatcontext-v0101-common`（上流 v0.10.1 の testdata）が、defer／3 種の `Cleanup`／ループ内の同形／`tb.Context()`・`b.Context()`・`t.Context()` のリセットを、すべて候補つきで持っています。遅延の両経路は、この case で必ず初期化されます。
+
+**出力の同一性**: fatcontext だけの config（`check-struct-pointers: true`、`max-same-issues: 0`）で、main とこのブランチを比べました。sort 後の差分は 0 です（prometheus 48 行・dapr 33 行（`t.Context()` のリセットを含む）・k6 63 行・buildkit・cri-o・argo-cd・docker-cli・otel-collector・go-client・pipeline）。dapr は 1 回目に main 側だけ load の揺れで typecheck エラー 3 件になったので、測り直しています。prometheus はフル config でも全ラウンド一致です（174 行）。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、release ビルド 2 本を交互に。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus fatcontext だけ（3 ラウンド） | 50.35〜51.38G | 50.30〜50.33G | −0.07〜−0.15%（1 ペア目は −2.0%） |
+| buildkit fatcontext だけ（3 ラウンド） | 29.06〜29.49G | 28.97〜28.98G | −0.29〜−0.32%（1 ペア目は −1.8%） |
+| dapr fatcontext だけ（2 ラウンド） | 81.84〜83.28G | 81.76〜82.12G | −0.11%（1 ペア目は −1.4%） |
+| prometheus フル config（3 ラウンド） | 101.26〜102.37G | 101.16〜101.20G | −0.06〜−0.07%（1 ペア目は −1.2%） |
+
+**次の候補**: 同じ集計の errorlint 0.057s です。`run` は既に `preorder_stack` 1 本ですが、`LazyAllowIndex::build`（`errorlint.rs`）が全識別子で `object_of` を引くので、実際にどの設定で build されるかを先に数えてください。
 
 ## 4. 次のセッションへの引き継ぎ
 
