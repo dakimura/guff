@@ -24,6 +24,7 @@ use guff::ast::{Expr, Field, FieldList, FuncType, Ident};
 use guff_types_errors::Code;
 
 use crate::arena::{ObjectData, TypeData};
+use crate::basic::BasicKind;
 use crate::check::Checker;
 use crate::instantiate::instantiate;
 use crate::object::var::{new_param, VarKind};
@@ -40,6 +41,17 @@ use crate::tuple::new_tuple;
 use crate::typelists::bind_tparams;
 use crate::typeparam::{set_constraint, type_param_constraint};
 use crate::{ObjectId, TypeId, TypeParamList};
+
+/// What [`Checker::instantiated_recv_base`] found on a receiver's alias chain.
+enum RecvAliasChain {
+    /// No instance and no cycle.
+    Ok,
+    /// An instance of a generic type (`cannot define new methods on
+    /// instantiated type`).
+    Instantiated(TypeId),
+    /// An alias that refers to itself (invalid in go/types).
+    Cyclic,
+}
 
 impl Checker {
     /// Build a `Signature` type from an optional receiver field list and a
@@ -202,8 +214,13 @@ impl Checker {
     /// declared in the (already-open) function scope with bounds copied from
     /// the base type's parameters, and the base is instantiated with them.
     ///
-    /// **Deferred**: `validRecv` (later), methods on generic *aliases* error,
-    /// `mono.recordCanon`, `recordInstance` of the base.
+    /// Like go/types, the receiver is validated by a delayed action
+    /// ([`Checker::valid_recv`], `check.later`) at the receiver base type
+    /// expression; a receiver naming an instance through an alias, or a
+    /// parameterized receiver on a generic alias, is reported here and left
+    /// invalid.
+    ///
+    /// **Deferred**: `mono.recordCanon`.
     fn collect_recv(&mut self, field: &Field) -> (Option<ObjectId>, Option<TypeParamList>) {
         let rtyp = match field.ty.as_ref() {
             Some(t) => t.clone(),
@@ -218,7 +235,25 @@ impl Checker {
 
         if rtparam_names.is_empty() {
             // No receiver type parameters: typecheck the receiver type directly.
-            let typ = self.var_type(&rtyp);
+            let mut typ = self.var_type(&rtyp);
+            // Defining new methods on instantiated (alias or defined) types is
+            // not permitted: follow the literal pointer/alias chain.
+            match self.instantiated_recv_base(typ) {
+                RecvAliasChain::Instantiated(g) => {
+                    let gs = self.type_str(g);
+                    self.error(
+                        base.pos().0 as u32,
+                        Code::InvalidRecv,
+                        format!("cannot define new methods on instantiated type {gs}"),
+                    );
+                    typ = self.invalid_type(); // avoid follow-on errors by valid_recv
+                }
+                // go/types invalidates such an alias when it declares it, so
+                // the receiver is invalid and nothing more is reported here.
+                RecvAliasChain::Cyclic => typ = self.invalid_type(),
+                RecvAliasChain::Ok => {}
+            }
+            self.check_single_recv_name(field);
             let recv = self.new_param_var(name, typ, VarKind::Recv, field.pos().0 as u32);
             // Record the receiver definition (Go declares a named receiver via
             // `check.declare(.., recvPar.Name, recv, ..)` → recordDef). An
@@ -229,6 +264,7 @@ impl Checker {
             } else {
                 self.record_implicit(field.id, recv);
             }
+            self.later_valid_recv(base.pos().0 as u32, recv);
             return (Some(recv), None);
         }
 
@@ -242,6 +278,19 @@ impl Checker {
         }
         let base_named = if matches!(self.types.get(base_typ), TypeData::Named(_)) {
             Some(base_typ)
+        } else if matches!(self.types.get(base_typ), TypeData::Alias(_)) {
+            // Methods on generic aliases are not permitted (only reported
+            // for a valid alias); the receiver type stays invalid
+            // (go.dev/issue/70417).
+            if is_valid(&self.types, base_typ) {
+                let ts = self.type_str(base_typ);
+                self.error(
+                    base.pos().0 as u32,
+                    Code::InvalidRecv,
+                    format!("cannot define new methods on generic alias type {ts}"),
+                );
+            }
+            None
         } else {
             // Alias / invalid base: leave the receiver type invalid (but still
             // declare the type parameters below for scope hygiene).
@@ -300,17 +349,21 @@ impl Checker {
 
                 self.record_parenthesized_recv_type(&rtyp, recv_type);
             } else {
+                // `measure`: "1 type parameter", "2 type parameters".
+                let n = recv_tparams.len();
+                let got = format!("{n} type parameter{}", if n == 1 { "" } else { "s" });
                 self.error(
                     base.pos().0 as u32,
                     Code::BadRecv,
                     format!(
-                        "receiver declares {} type parameters, but receiver base type declares {}",
-                        recv_tparams.len(),
+                        "receiver declares {got}, but receiver base type declares {}",
                         base_tparams.len()
                     ),
                 );
             }
         }
+
+        self.check_single_recv_name(field);
 
         let recv = self.new_param_var(name, recv_type, VarKind::Recv, field.pos().0 as u32);
         if let Some(id) = field.names.first() {
@@ -318,7 +371,157 @@ impl Checker {
         } else {
             self.record_implicit(field.id, recv);
         }
+        self.later_valid_recv(base.pos().0 as u32, recv);
         (Some(recv), rparams_list)
+    }
+
+    /// Make sure the receiver has no more than one name (`func (a, b T) m()`
+    /// reports `method has multiple receivers` at the last name).
+    fn check_single_recv_name(&mut self, field: &Field) {
+        if field.names.len() > 1 {
+            let at = field.names[field.names.len() - 1].pos().0 as u32;
+            self.error(at, Code::InvalidRecv, "method has multiple receivers");
+        }
+    }
+
+    /// Follow the literal pointer/alias chain of a non-parameterized receiver
+    /// type and report the generic type (an instance of a generic defined
+    /// type or alias) it reaches, if any.
+    ///
+    /// The loop of `collectRecv` that reports `cannot define new methods on
+    /// instantiated type`. Like go/types it follows `fromRHS` without
+    /// unaliasing, so `type IA = G[int]` and `type P = *IA` are both caught.
+    ///
+    /// go/types never meets a cyclic alias here (`type A = *A`): `objDecl`'s
+    /// `validCycle` makes it invalid. guff-types does not (the alias keeps
+    /// its RHS), so an alias that reaches itself is reported as
+    /// [`RecvAliasChain::Cyclic`] instead of looping forever.
+    fn instantiated_recv_base(&self, recv_type: TypeId) -> RecvAliasChain {
+        let mut a = self.unpointer(recv_type);
+        while let TypeData::Alias(alias) = self.types.get(a) {
+            let Some(rhs) = alias.rhs() else {
+                return RecvAliasChain::Ok;
+            };
+            if self.alias_reaches_itself(a) {
+                return RecvAliasChain::Cyclic;
+            }
+            let base = self.unpointer(rhs);
+            let generic = match self.types.get(base) {
+                TypeData::Named(_) => {
+                    let o = crate::named::named_origin(&self.types, base);
+                    matches!(self.types.get(o), TypeData::Named(n) if n.type_params().is_some())
+                }
+                TypeData::Alias(_) => {
+                    let o = crate::alias::alias_origin(&self.types, base);
+                    matches!(self.types.get(o), TypeData::Alias(n) if n.type_params().is_some())
+                }
+                _ => false,
+            };
+            if generic {
+                return RecvAliasChain::Instantiated(base);
+            }
+            a = base;
+        }
+        RecvAliasChain::Ok
+    }
+
+    /// Whether alias `start` reaches itself through its RHS without passing
+    /// a defined type: through aliases and pointer, slice, array, map and
+    /// channel literals (`type A = *A`, `type B = *C; type C = B`,
+    /// `type D = []D`). Such a cycle is invalid in go/types.
+    fn alias_reaches_itself(&self, start: TypeId) -> bool {
+        let mut seen: crate::hash::HashSet<TypeId> = Default::default();
+        let mut stack: Vec<TypeId> = Vec::new();
+        let push_rhs = |t: TypeId, stack: &mut Vec<TypeId>| match self.types.get(t) {
+            TypeData::Alias(a) => stack.extend(a.rhs()),
+            TypeData::Pointer(p) => stack.push(p.elem()),
+            TypeData::Slice(x) => stack.push(x.elem()),
+            TypeData::Array(x) => stack.push(x.elem()),
+            TypeData::Chan(x) => stack.push(x.elem()),
+            TypeData::Map(m) => stack.extend([m.key(), m.elem()]),
+            _ => {}
+        };
+        push_rhs(start, &mut stack);
+        while let Some(t) = stack.pop() {
+            if t == start {
+                return true;
+            }
+            if seen.insert(t) {
+                push_rhs(t, &mut stack);
+            }
+        }
+        false
+    }
+
+    /// Strip all (literal, not aliased) pointer indirections. Equivalent to
+    /// `unpointer`.
+    fn unpointer(&self, mut t: TypeId) -> TypeId {
+        while let TypeData::Pointer(p) = self.types.get(t) {
+            t = p.elem();
+        }
+        t
+    }
+
+    /// Queue [`Checker::valid_recv`] for `recv` (go/types delays it because it
+    /// may prematurely expand the types the receiver depends on,
+    /// go.dev/issue/51232).
+    fn later_valid_recv(&mut self, pos: u32, recv: ObjectId) {
+        self.later(move |check| check.valid_recv(pos, recv));
+    }
+
+    /// Verify that the receiver satisfies the spec ("The receiver type must
+    /// be of the form T or *T where T is a type name … it must not be a
+    /// pointer or interface type and it must be declared in the same package
+    /// as the method") and report an error at `pos` (the receiver base type
+    /// expression) otherwise.
+    ///
+    /// Equivalent to `Checker.validRecv`. `isCGoTypeObj` is ported for the
+    /// `_Ctype_` name prefix only: guff-types has no file names, so a type
+    /// declared in a `_cgo_*` file under another name is treated as local.
+    fn valid_recv(&mut self, pos: u32, recv: ObjectId) {
+        let Some(recv_typ) = recv.typ(&self.objects) else {
+            return;
+        };
+        let (rtyp, _) = crate::lookup::deref(&self.types, recv_typ);
+        let atyp = crate::alias::unalias_readonly(&self.types, rtyp);
+        if !is_valid(&self.types, atyp) {
+            return; // error was reported before
+        }
+        let msg = match self.types.get(atyp) {
+            TypeData::Named(n) => {
+                let obj = n.obj();
+                let local = obj.pkg(&self.objects) == Some(self.pkg)
+                    && !obj.name(&self.objects).starts_with("_Ctype_");
+                if !local {
+                    Some(format!(
+                        "cannot define new methods on non-local type {}",
+                        self.type_str(rtyp)
+                    ))
+                } else {
+                    // An instance's underlying has the kind of its origin's
+                    // (it cannot be a type parameter), which is complete here.
+                    let origin = crate::named::named_origin(&self.types, atyp);
+                    let cause = match self.types.get(origin.underlying(&self.types)) {
+                        TypeData::Basic(b) if b.kind() == BasicKind::UnsafePointer => {
+                            Some("unsafe.Pointer")
+                        }
+                        TypeData::Pointer(_) | TypeData::Interface(_) => {
+                            Some("pointer or interface type")
+                        }
+                        _ => None,
+                    };
+                    cause.map(|c| format!("invalid receiver type {} ({c})", self.type_str(rtyp)))
+                }
+            }
+            TypeData::Basic(_) => Some(format!(
+                "cannot define new methods on non-local type {}",
+                self.type_str(rtyp)
+            )),
+            _ => Some(format!("invalid receiver type {}", self.type_str(recv_typ))),
+        };
+        if let Some(msg) = msg {
+            self.error(pos, Code::InvalidRecv, msg);
+        }
     }
 
     /// Record the type of a parameterized receiver type expression and of
@@ -381,11 +584,16 @@ impl Checker {
     fn recv_tparam_ident(&mut self, arg: &Expr) -> Ident {
         match arg {
             Expr::Ident(id) => id.clone(),
+            // error already reported by the parser
+            Expr::BadExpr(_) => Ident::new_ident("_"),
             other => {
                 self.error(
                     other.pos().0 as u32,
                     Code::BadDecl,
-                    "receiver type parameter must be an identifier",
+                    format!(
+                        "receiver type parameter {} must be an identifier",
+                        crate::exprstring::expr_string(other)
+                    ),
                 );
                 Ident::new_ident("_")
             }
