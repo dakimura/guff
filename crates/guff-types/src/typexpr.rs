@@ -42,14 +42,84 @@ impl Checker {
     /// Type-check the type expression `e` and return its type, or
     /// `Typ[Invalid]`.
     ///
-    /// Equivalent to `Checker.typ` (→ `declaredType(e, nil)` → `typInternal`).
+    /// Equivalent to `Checker.typ` (→ `declaredType(e, nil)` → `typInternal`):
+    /// a generic type used without instantiation (`var x G`, `[]G`,
+    /// `type T G`) is reported and becomes `Typ[Invalid]`.
     pub fn typ(&mut self, e: &Expr) -> TypeId {
-        let t = self.typ_internal(e);
+        let mut t = self.typ_internal(e);
+        if is_generic(&self.types, t) {
+            let ts = self.type_str(t);
+            self.error(
+                e.pos().0 as u32,
+                Code::WrongTypeArgCount,
+                format!("cannot use generic type {} without instantiation", ts),
+            );
+            t = self.invalid_type();
+        }
         // Go's `typInternal` records every type expression as a `typexpr`-mode
         // entry in `Info.Types` (chunk 50). Sub-expressions reached via further
         // `typ` calls are recorded by their own invocation.
         self.record_type_and_value(e, OperandMode::TypeExpr, t, None);
         t
+    }
+
+    /// [`Self::typ`] without `declaredType`'s generic check, for the callers
+    /// that *probe* an expression as a type where go/types runs `exprOrType`
+    /// (`expr_or_type`, `new(x)`). Upstream rejects a bare generic type there
+    /// through `nonGeneric`, with its own wording (`cannot use generic type G
+    /// without instantiation`, the expression rather than the type), which is
+    /// not ported; reporting `typ`'s wording from the probe would be a third
+    /// variant, and failing the probe would re-evaluate the operand as a value.
+    pub(crate) fn typ_probe(&mut self, e: &Expr) -> TypeId {
+        let t = self.typ_internal(e);
+        self.record_type_and_value(e, OperandMode::TypeExpr, t, None);
+        t
+    }
+
+    /// Type-check the type expression `e` as the type of a variable, field,
+    /// parameter, element, … — [`Self::typ`] plus [`Self::valid_var_type`].
+    ///
+    /// Equivalent to `Checker.varType`.
+    pub(crate) fn var_type(&mut self, e: &Expr) -> TypeId {
+        let t = self.typ(e);
+        self.valid_var_type(e.pos().0 as u32, t);
+        t
+    }
+
+    /// Report `typ` if it is a constraint interface (`comparable`, `~int`,
+    /// `int | string`, or an interface embedding one) used outside a type
+    /// constraint, at `pos` (the type expression's start).
+    ///
+    /// Equivalent to `Checker.validVarType`: a type parameter is accepted
+    /// outright, and the interface check is delayed (`check.later`) — the
+    /// underlying type and the type set may not be complete yet while the
+    /// parameters of an interface method are being declared.
+    pub(crate) fn valid_var_type(&mut self, pos: u32, typ: TypeId) {
+        if crate::predicates::is_type_param(&self.types, typ) {
+            return;
+        }
+        self.later(move |c| {
+            let u = typ.underlying(&c.types);
+            if !matches!(c.types.get(u), TypeData::Interface(_)) {
+                return;
+            }
+            let tset =
+                crate::interface::interface_typeset(&mut c.types, &c.objects, &c.packages, u);
+            if tset.is_method_set() {
+                return;
+            }
+            let why = if tset.comparable() {
+                "interface is (or embeds) comparable"
+            } else {
+                "interface contains type constraints"
+            };
+            let ts = c.type_str(typ);
+            c.error(
+                pos,
+                Code::MisplacedConstraintIface,
+                format!("cannot use type {} outside a type constraint: {}", ts, why),
+            );
+        });
     }
 
     /// Look up `name` starting from the current environment scope, falling
@@ -94,7 +164,7 @@ impl Checker {
 
             // *T — pointer.
             Expr::StarExpr(s) => {
-                let base = self.typ(&s.x);
+                let base = self.var_type(&s.x);
                 // If the base is invalid, *base isn't useful — return invalid
                 // (mirrors Go's go.dev/issue/49005 handling).
                 if !is_valid(&self.types, base) {
@@ -106,7 +176,7 @@ impl Checker {
             // [N]T (array), []T (slice), or invalid [...]T outside a composite lit.
             Expr::ArrayType(a) => {
                 let Some(len) = &a.len else {
-                    let elem = self.typ(&a.elt);
+                    let elem = self.var_type(&a.elt);
                     return new_slice(&mut self.types, elem);
                 };
                 // The length is checked before the element type (go/types'
@@ -122,7 +192,7 @@ impl Checker {
                     // `None`: non-constant / not a literal, already reported.
                     self.array_length(len)
                 };
-                let elem = self.typ(&a.elt);
+                let elem = self.var_type(&a.elt);
                 match n {
                     Some(n) => new_array(&mut self.types, elem, n),
                     None => self.invalid_type(),
@@ -131,15 +201,15 @@ impl Checker {
 
             // map[K]V.
             Expr::MapType(m) => {
-                let key = self.typ(&m.key);
-                let elem = self.typ(&m.value);
+                let key = self.var_type(&m.key);
+                let elem = self.var_type(&m.value);
                 // DEFERRED (chunk 25): the `later` comparable-key-type check.
                 new_map(&mut self.types, key, elem)
             }
 
             // chan T / chan<- T / <-chan T.
             Expr::ChanType(ch) => {
-                let elem = self.typ(&ch.value);
+                let elem = self.var_type(&ch.value);
                 let dir = match ch.dir {
                     d if d == AstChanDir::SEND => ChanDir::SendOnly,
                     d if d == AstChanDir::RECV => ChanDir::RecvOnly,
@@ -400,7 +470,7 @@ impl Checker {
         let mut res = Vec::with_capacity(list.len());
         let mut ok = true;
         for x in list {
-            let t = self.typ(x);
+            let t = self.var_type(x);
             if !is_valid(&self.types, t) {
                 ok = false;
             }

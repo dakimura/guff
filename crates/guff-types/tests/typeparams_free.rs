@@ -85,7 +85,16 @@ fn checked() -> Checker {
     let file = parse_file(&fset, "p.go", SRC.as_bytes(), Mode::NONE).expect("parse");
     let mut check = Checker::new(Config::default());
     check.check_files(vec![file]);
-    assert!(check.errors.is_empty(), "SRC must type-check: {:?}", check.errors);
+    // `fixedConstraint` is not valid Go — go/types rejects a constraint
+    // interface as a parameter type (`validVarType`) — but the parameter still
+    // gets the interface type, which is what the `Interface` arm needs. That
+    // one error, and nothing else.
+    let msgs: Vec<&str> = check.errors.iter().map(|e| e.msg.as_str()).collect();
+    assert_eq!(
+        msgs,
+        ["cannot use type Num outside a type constraint: interface contains type constraints"],
+        "SRC must type-check apart from fixedConstraint"
+    );
     check
 }
 

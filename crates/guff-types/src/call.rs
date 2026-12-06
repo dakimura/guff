@@ -209,6 +209,22 @@ impl Checker {
                                     Code::BadDotDotDotSyntax,
                                     format!("invalid use of ... in conversion to {}", ts),
                                 );
+                            } else if self.is_constraint_iface_conversion(t) {
+                                // go/types reports at the call and `break`s with
+                                // `x` still holding the evaluated argument (so
+                                // `_ = C(nil)` goes on to report the untyped nil).
+                                let ts = self.type_str(t);
+                                self.error(
+                                    call.pos().0 as u32,
+                                    Code::MisplacedConstraintIface,
+                                    format!(
+                                        "cannot use interface {} in conversion (contains specific type constraints or is comparable)",
+                                        ts
+                                    ),
+                                );
+                                x.mode = arg.mode;
+                                x.typ = arg.typ;
+                                x.val = arg.val;
                             } else {
                                 // The in-place conversion driver folds constants
                                 // (representability rounding, integer→string),
@@ -379,6 +395,20 @@ impl Checker {
             }
         }
         ExprKind::Statement
+    }
+
+    /// Reports whether `T(x)` converts to a constraint interface: `T`'s
+    /// underlying type is an interface that is not a plain method set, and
+    /// `T` is not a type parameter (go/types' `callExpr` conversion case).
+    fn is_constraint_iface_conversion(&mut self, t: TypeId) -> bool {
+        if crate::predicates::is_type_param(&self.types, t) {
+            return false;
+        }
+        let u = t.underlying(&self.types);
+        if !matches!(self.types.get(u), TypeData::Interface(_)) {
+            return false;
+        }
+        !crate::interface::interface_is_method_set(&mut self.types, &self.objects, &self.packages, u)
     }
 
     /// Reports whether operand `x` is a generic function value — a `Value`

@@ -1,0 +1,82 @@
+a.go:98:9: cannot use generic type G[T any] without instantiation
+a.go:100:11: cannot use generic type G[T any] without instantiation
+a.go:101:11: cannot use generic type G[T any] without instantiation
+a.go:99:11: cannot use generic type G[T any] without instantiation
+a.go:21:8: cannot use generic type G[T any] without instantiation
+a.go:31:9: cannot use generic type G[T any] without instantiation
+a.go:49:10: cannot use generic type G[T any] without instantiation
+a.go:53:9: cannot use generic type G[T any] without instantiation
+a.go:34:4: cannot use type C outside a type constraint: interface contains type constraints
+a.go:35:6: cannot use type C outside a type constraint: interface contains type constraints
+a.go:36:5: cannot use type C outside a type constraint: interface contains type constraints
+a.go:37:8: cannot use type C outside a type constraint: interface contains type constraints
+a.go:38:12: cannot use type C outside a type constraint: interface contains type constraints
+a.go:39:9: cannot use type C outside a type constraint: interface contains type constraints
+a.go:40:7: cannot use type C outside a type constraint: interface contains type constraints
+a.go:41:9: cannot use type C outside a type constraint: interface contains type constraints
+a.go:42:14: cannot use type C outside a type constraint: interface contains type constraints
+a.go:46:2: cannot use type C outside a type constraint: interface contains type constraints
+a.go:97:21: cannot use type C outside a type constraint: interface contains type constraints
+a.go:97:24: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:15:8: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:16:8: cannot use type C outside a type constraint: interface contains type constraints
+a.go:17:8: cannot use type CM outside a type constraint: interface is (or embeds) comparable
+a.go:18:8: cannot use type NC outside a type constraint: interface contains type constraints
+a.go:19:8: cannot use type interface{~int | string} outside a type constraint: interface contains type constraints
+a.go:23:8: cannot use type E outside a type constraint: interface contains type constraints
+a.go:24:9: cannot use type AC outside a type constraint: interface is (or embeds) comparable
+a.go:25:14: cannot use type C outside a type constraint: interface contains type constraints
+a.go:25:14: cannot use type C outside a type constraint: interface contains type constraints
+a.go:26:9: cannot use type interface{comparable} outside a type constraint: interface is (or embeds) comparable
+a.go:27:9: cannot use type interface{int} outside a type constraint: interface contains type constraints
+a.go:29:11: cannot use type C outside a type constraint: interface contains type constraints
+a.go:29:19: cannot use type C outside a type constraint: interface contains type constraints
+a.go:29:25: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:51:9: cannot use type C outside a type constraint: interface contains type constraints
+a.go:52:15: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:57:9: cannot use type C outside a type constraint: interface contains type constraints
+a.go:58:12: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:60:7: cannot use type C outside a type constraint: interface contains type constraints
+a.go:61:7: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:64:7: cannot use type C outside a type constraint: interface contains type constraints
+a.go:67:8: cannot use type C outside a type constraint: interface contains type constraints
+a.go:68:11: cannot use type C outside a type constraint: interface contains type constraints
+a.go:69:11: cannot use generic type G[T any] without instantiation
+a.go:70:10: cannot use type C outside a type constraint: interface contains type constraints
+a.go:71:13: cannot use type C outside a type constraint: interface contains type constraints
+a.go:72:11: invalid argument: cannot make C: type must be slice, map, or channel
+a.go:72:11: cannot use type C outside a type constraint: interface contains type constraints
+a.go:73:11: cannot use generic type G[T any] without instantiation
+a.go:74:8: cannot use type C outside a type constraint: interface contains type constraints
+a.go:75:6: cannot use interface C in conversion (contains specific type constraints or is comparable)
+a.go:75:6: use of untyped nil in assignment to _ identifier
+a.go:76:8: cannot use type C outside a type constraint: interface contains type constraints
+a.go:78:8: cannot use generic type G[T any] without instantiation
+a.go:80:11: cannot use type C outside a type constraint: interface contains type constraints
+a.go:81:17: cannot use type C outside a type constraint: interface contains type constraints
+a.go:82:8: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:83:9: cannot use generic type G[T any] without instantiation
+a.go:93:9: cannot use type C outside a type constraint: interface contains type constraints
+a.go:94:10: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:104:6: cannot use interface CI[int] in conversion (contains specific type constraints or is comparable)
+a.go:104:6: cannot use type CI[int] outside a type constraint: interface contains type constraints
+a.go:105:8: cannot use type CI[int] outside a type constraint: interface contains type constraints
+a.go:106:9: cannot use type CI[string] outside a type constraint: interface contains type constraints
+a.go:107:8: cannot use type CM outside a type constraint: interface is (or embeds) comparable
+a.go:108:11: cannot use type C outside a type constraint: interface contains type constraints
+a.go:109:20: cannot use type C outside a type constraint: interface contains type constraints
+a.go:110:13: cannot use type C outside a type constraint: interface contains type constraints
+a.go:115:15: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:116:11: cannot use type C outside a type constraint: interface contains type constraints
+a.go:120:12: cannot use type C outside a type constraint: interface contains type constraints
+a.go:120:15: cannot use type C outside a type constraint: interface contains type constraints
+a.go:121:21: invalid argument: cannot make (int): type must be slice, map, or channel
+a.go:121:38: invalid argument: cannot make *int: type must be slice, map, or channel
+a.go:125:7: cannot use generic type G[T any] without instantiation
+a.go:130:5: t.m undefined (type comparable has no field or method m)
+a.go:129:7: cannot use type comparable outside a type constraint: interface is (or embeds) comparable
+a.go:133:7: undefined: undefinedT
+a.go:142:12: undefined: undefinedU
+a.go:142:9: cannot use type C outside a type constraint: interface contains type constraints
+a.go:143:16: undefined: undefinedV
+a.go:143:13: cannot use type C outside a type constraint: interface contains type constraints

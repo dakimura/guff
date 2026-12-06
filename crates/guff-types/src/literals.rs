@@ -142,7 +142,7 @@ impl Checker {
         if let Some(te) = e.ty.as_deref() {
             if let Expr::ArrayType(a) = te {
                 if matches!(a.len.as_deref(), Some(Expr::Ellipsis(_))) {
-                    let elem = self.typ(&a.elt);
+                    let elem = self.var_type(&a.elt);
                     let n = self.indexed_elts(&e.elts, elem, -1);
                     let arr = new_array(&mut self.types, elem, n);
                     x.mode = OperandMode::Value;

@@ -872,11 +872,14 @@ impl Checker {
                 let mut dummy = Operand::invalid();
                 self.expr(&mut dummy, e); // run through expr for the usual checks
             } else {
-                let ty = self.typ(e);
+                // go/types assigns `T` before `continue L`: a lone invalid case
+                // type leaves the clause variable invalid (no follow-on errors on
+                // its uses), not the guard's type.
+                let ty = self.var_type(e);
+                t = Some(ty);
                 if !is_valid(&self.types, ty) {
                     continue 'outer;
                 }
-                t = Some(ty);
             }
             // Look for duplicate types (quadratic, but type switches are small).
             for (other, _pos) in seen.iter() {

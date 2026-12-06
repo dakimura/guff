@@ -145,7 +145,7 @@ impl Checker {
             };
 
             let base = match &ftype {
-                Some(e) => self.typ(e),
+                Some(e) => self.var_type(e),
                 None => self.invalid_type(),
             };
             // For the variadic parameter, the Var's type is `[]base`.
@@ -218,7 +218,7 @@ impl Checker {
 
         if rtparam_names.is_empty() {
             // No receiver type parameters: typecheck the receiver type directly.
-            let typ = self.typ(&rtyp);
+            let typ = self.var_type(&rtyp);
             let recv = self.new_param_var(name, typ, VarKind::Recv, field.pos().0 as u32);
             // Record the receiver definition (Go declares a named receiver via
             // `check.declare(.., recvPar.Name, recv, ..)` → recordDef). An

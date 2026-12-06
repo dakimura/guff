@@ -2305,18 +2305,18 @@ fn make_over_a_type_parameter_matches_the_toolchain() {
         // Terms with different underlying types have no common one.
         (
             "func f[T ~[]int | ~map[string]int]() T { return make(T) }",
-            Some("cannot make T: []int and map[string]int have different underlying types"),
+            Some("invalid argument: cannot make T: []int and map[string]int have different underlying types"),
         ),
         // A term `make` cannot build is reported as such, even though these
         // two terms also differ — `cond` runs before the identical check.
         (
             "func f[T ~[]int | ~int]() T { return make(T) }",
-            Some("cannot make T: type must be slice, map, or channel"),
+            Some("invalid argument: cannot make T: type must be slice, map, or channel"),
         ),
         // No specific terms at all.
         (
             "func f[T any]() T { return make(T) }",
-            Some("cannot make T: no specific type"),
+            Some("invalid argument: cannot make T: no specific type"),
         ),
     ];
 
