@@ -7,6 +7,56 @@
 # ledger cannot quietly outlive the defect it records.
 #
 # Re-record with: ./compat/fix/regen.sh --pending errorlint
+--- a/assignrhs/a.go
++++ b/assignrhs/a.go
+@@ -30,7 +30,7 @@
+ 	_, err := r.ReadByte()
+ 	n, e := g(), err
+ 	_, _ = n, e
+-	return err == io.EOF
++	return errors.Is(err, io.EOF)
+ }
+ 
+ // 2: err on the RHS at index 0: same object, skipped.
+@@ -65,19 +65,19 @@
+ 	other := h()
+ 	a, b := other, err
+ 	_, _ = a, b
+-	return err == io.EOF
++	return errors.Is(err, io.EOF)
+ }
+ 
+ // 6: parenthesized callee: not a selector, reported.
+ func parenCallee() bool {
+ 	_, err := (r.ReadByte)()
+-	return err == io.EOF
++	return errors.Is(err, io.EOF)
+ }
+ 
+ // 7: parenthesized call on the RHS: neither a call nor an identifier, reported.
+ func parenCall() bool {
+ 	_, err := (r.ReadByte())
+-	return err == io.EOF
++	return errors.Is(err, io.EOF)
+ }
+ 
+ // 8: `=` with err on the RHS; Rhs[0] is a conversion (callee not a selector): reported.
+@@ -87,7 +87,7 @@
+ 	var n byte
+ 	n, e = byte(r.Size()), err
+ 	_, _ = n, e
+-	return err == io.EOF
++	return errors.Is(err, io.EOF)
+ }
+ 
+ // 9: parenthesized fmt.Errorf: not recognized, so no non-wrapping finding.
+@@ -97,5 +97,5 @@
+ 
+ // 10: plain fmt.Errorf for contrast: reported.
+ func plainErrorf(err error) error {
+-	return fmt.Errorf("wrap: %v", err)
++	return fmt.Errorf("wrap: %w", err)
+ }
 --- a/bad/bad.go
 +++ b/bad/bad.go
 @@ -5,7 +5,7 @@
@@ -65,6 +115,62 @@
 +		return target
 +	}().msg
  }
+--- a/crossfile/a.go
++++ b/crossfile/a.go
+@@ -36,13 +36,13 @@
+ // Declared in b.go: no Obj, reported.
+ func otherFile() bool {
+ 	_, otherFileErr = r.ReadByte()
+-	return otherFileErr == io.EOF
++	return errors.Is(otherFileErr, io.EOF)
+ }
+ 
+ // Sentinel on the left: same answer.
+ func otherFileReversed() bool {
+ 	_, otherFileErr = r.ReadByte()
+-	return io.EOF == otherFileErr
++	return errors.Is(io.EOF, otherFileErr)
+ }
+ 
+ // A local copied from the other-file variable: the recursion into the
+@@ -50,7 +50,7 @@
+ func copiedFromOtherFile() bool {
+ 	_, otherFileErr = r.ReadByte()
+ 	e := otherFileErr
+-	return e == io.EOF
++	return errors.Is(e, io.EOF)
+ }
+ 
+ // The other-file variable assigned from a local that is traced: the subject
+@@ -58,7 +58,7 @@
+ func otherFileFromLocal() bool {
+ 	_, e := r.ReadByte()
+ 	otherFileErr = e
+-	return otherFileErr == io.EOF
++	return errors.Is(otherFileErr, io.EOF)
+ }
+ 
+ // A local copied from the same-file variable: traced, allowed.
+@@ -71,7 +71,7 @@
+ // Declared in this file and assigned in b.go, once from a call that is not on
+ // the allowlist: every assignment in the package counts, reported.
+ func sameFileAssignedElsewhere() bool {
+-	return sharedErr == io.EOF
++	return errors.Is(sharedErr, io.EOF)
+ }
+ 
+ // A switch on the other-file variable goes through the same check.
+--- a/crossfile/b.go
++++ b/crossfile/b.go
+@@ -17,7 +17,7 @@
+ // identifier has no Obj in this file, reported.
+ func sameFileErrFromB() bool {
+ 	_, sameFileErr = r.ReadByte()
+-	return sameFileErr == io.EOF
++	return errors.Is(sameFileErr, io.EOF)
+ }
+ 
+ // Declared and compared in b.go: traced, allowed.
 --- a/errorf/errorf.go
 +++ b/errorf/errorf.go
 @@ -26,19 +26,19 @@

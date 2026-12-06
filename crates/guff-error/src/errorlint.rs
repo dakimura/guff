@@ -145,28 +145,31 @@ impl<'a> AllowIndex<'a> {
                         }
                     }
                     Some(NodeRef::AssignStmt(a)) => {
-                        for (i, lhs) in a.lhs.iter().enumerate() {
-                            let Expr::Ident(name) = lhs else {
-                                continue;
-                            };
-                            // Upstream defaults to `Rhs[0]` and only pairs LHS
-                            // with RHS position-wise when the two lists are the
-                            // same length — which is what makes `a, b := f()`
-                            // (2 vs 1) still trace back to the single call.
-                            let rhs = if a.lhs.len() == a.rhs.len() {
-                                let j = a
-                                    .lhs
-                                    .iter()
-                                    .position(|l| {
+                        // Upstream keys on `NodeParent[ident]` being the
+                        // `AssignStmt`, which holds for an identifier directly
+                        // on *either* side: `n, e := g(), err` makes `err`'s
+                        // "assigning expression" `Rhs[0]` (no LHS shares its
+                        // name), so `g()` counts against the allowlist.
+                        for side in [&a.lhs, &a.rhs] {
+                            for operand in side.iter() {
+                                let Expr::Ident(name) = operand else {
+                                    continue;
+                                };
+                                // `Rhs[0]` unless the two lists have the same
+                                // length and an LHS identifier has this name —
+                                // which is what makes `a, b := f()` (2 vs 1)
+                                // still trace back to the single call.
+                                let mut rhs = a.rhs.first();
+                                if a.lhs.len() == a.rhs.len() {
+                                    if let Some(j) = a.lhs.iter().position(|l| {
                                         matches!(l, Expr::Ident(other) if other.name == name.name)
-                                    })
-                                    .unwrap_or(i);
-                                a.rhs.get(j)
-                            } else {
-                                a.rhs.first()
-                            };
-                            if let Some(rhs) = rhs {
-                                idx.assigned_rhs.insert(name.id, rhs);
+                                    }) {
+                                        rhs = a.rhs.get(j);
+                                    }
+                                }
+                                if let Some(rhs) = rhs {
+                                    idx.assigned_rhs.insert(name.id, rhs);
+                                }
                             }
                         }
                     }
@@ -213,6 +216,24 @@ fn object_of(pass: &Pass<'_>, ident: &Ident) -> Option<ObjectId> {
         .or_else(|| info.defs.get(&ident.id).copied().flatten())
 }
 
+/// Whether go/parser would have set `subject.Obj`: the resolver only sees the
+/// one file, so it resolves an identifier to a declaration in that file — a
+/// local, a parameter, or a package-level name declared there — and leaves
+/// everything else (package-level names from the package's other files,
+/// dot-imported and universe objects) at nil. Objects from other packages and
+/// the universe carry position 0, which no file's range contains.
+fn has_parser_obj(pass: &Pass<'_>, subject: &Ident, obj: ObjectId) -> bool {
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    let decl = guff::Pos(i64::from(obj.pos(&artifacts.objects)));
+    let at = subject.pos();
+    pass.files()
+        .iter()
+        .find(|f| f.file_start <= at && at <= f.file_end)
+        .is_some_and(|f| f.file_start <= decl && decl <= f.file_end)
+}
+
 /// `assigningCallExprs`: every call whose result was assigned to `subject`,
 /// following assignments through intermediate identifiers.
 fn assigning_call_exprs<'a>(
@@ -225,6 +246,18 @@ fn assigning_call_exprs<'a>(
     let Some(obj) = object_of(pass, subject) else {
         return;
     };
+    // Upstream's first line is `if subject.Obj == nil { return nil }`, and
+    // `Obj` is go/parser's *per-file* resolution, not the type checker's: a
+    // package-level variable declared in another file of the package has none.
+    // Such a variable is never traced, so comparing it against an allowed
+    // sentinel is reported however it was assigned — and a local copied from
+    // it (`e := otherFileErr`) reaches this check through the recursion below
+    // and stops here the same way. guff parses lint inputs with
+    // `SKIP_OBJECT_RESOLUTION`, so `Ident.obj` is always empty here; the
+    // parser's answer is rebuilt from the object's declaring position.
+    if !has_parser_obj(pass, subject, obj) {
+        return;
+    }
     if !visited.insert(obj) {
         return;
     }
@@ -257,7 +290,9 @@ fn call_function_name(pass: &Pass<'_>, call: &Expr) -> Option<String> {
     let Expr::CallExpr(call) = call else {
         return None;
     };
-    let Expr::SelectorExpr(sel) = unparen(&call.fun) else {
+    // `callExpr.Fun.(*ast.SelectorExpr)` with no unparen: `(r.ReadByte)()`
+    // is "not a selector", i.e. not allowed.
+    let Expr::SelectorExpr(sel) = &*call.fun else {
         return None;
     };
     let info = pass.types_info()?;
@@ -876,8 +911,10 @@ enum ParseStep {
 /// `isFmtErrorfCallExpr`: is this a call of `fmt.Errorf`, named through a
 /// selector?
 fn is_fmt_errorf_call(pass: &Pass<'_>, call: &CallExpr) -> Option<()> {
-    // "TODO: Support fmt.Errorf variable aliases?" — upstream needs a selector.
-    let Expr::SelectorExpr(sel) = unparen(&call.fun) else {
+    // "TODO: Support fmt.Errorf variable aliases?" — upstream needs a selector,
+    // and `call.Fun.(*ast.SelectorExpr)` does not unparen: `(fmt.Errorf)(…)`
+    // is not checked.
+    let Expr::SelectorExpr(sel) = &*call.fun else {
         return None;
     };
     let info = pass.types_info()?;
