@@ -56,8 +56,14 @@ impl Index {
     ) -> Self {
         let mut ix = Index::default();
 
+        // Every identifier that resolves into another package lands here, so
+        // the same few packages arrive thousands of times. Remember which ids
+        // were already keyed and build the path `String` only once per package
+        // (V9-44). A package id maps to one path, so this is the same map.
+        let mut seen: Vec<PackageId> = Vec::new();
         let mut add_package = |pkg2: PackageId| {
-            if pkg2 != pkg {
+            if pkg2 != pkg && !seen.contains(&pkg2) {
+                seen.push(pkg2);
                 let path = packages.get(pkg2).path().to_string();
                 ix.packages.insert(path, pkg2);
             }
@@ -75,8 +81,11 @@ impl Index {
                     }
                     NodeRef::Ident(id) => {
                         if let Some(obj) = info.uses.get(&id.id).copied() {
-                            if !is_package_level(objects, packages, pkg, obj) {
-                                if let Some(p) = obj.pkg(objects) {
+                            // Most uses are of this package's own objects,
+                            // which `add_package` drops anyway; test that
+                            // first so they skip the scope lookup.
+                            if let Some(p) = obj.pkg(objects) {
+                                if p != pkg && !is_package_level(objects, packages, pkg, obj) {
                                     add_package(p);
                                 }
                             }
