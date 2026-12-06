@@ -1660,13 +1660,38 @@ fn minmax_call_arg(
     )
 }
 
-fn else_if_stmts(file: &File) -> HashSet<*const IfStmt> {
-    let mut out = HashSet::new();
+/// Syntax that two per-file checks need before the main walk, gathered in
+/// one preorder walk instead of one each.
+struct FileScan<'a> {
+    /// The `if`s that are another `if`'s `else` branch: minmax skips them
+    /// (`curIfStmt.ParentEdgeKind() == edge.IfStmt_Else`).
+    else_ifs: HashSet<*const IfStmt>,
+    /// The (unparenthesised) identifier on the LHS of every single-LHS `+=`,
+    /// in preorder: stringsbuilder's candidate scan. Only filled when
+    /// `want_add_assigns`.
+    add_assign_lhs: Vec<&'a Ident>,
+}
+
+fn scan_file(file: &File, want_add_assigns: bool) -> FileScan<'_> {
+    let mut out = FileScan {
+        else_ifs: HashSet::new(),
+        add_assign_lhs: Vec::new(),
+    };
     walk::preorder(NodeRef::File(file), |n| {
-        if let NodeRef::IfStmt(s) = n {
-            if let Some(Stmt::IfStmt(e)) = s.else_.as_deref() {
-                out.insert(&*e as *const IfStmt);
+        match n {
+            NodeRef::IfStmt(s) => {
+                if let Some(Stmt::IfStmt(e)) = s.else_.as_deref() {
+                    out.else_ifs.insert(&*e as *const IfStmt);
+                }
             }
+            NodeRef::AssignStmt(assign) if want_add_assigns => {
+                if assign.tok == Some(Token::AddAssign) && assign.lhs.len() == 1 {
+                    if let Expr::Ident(id) = unparen_expr(&assign.lhs[0]) {
+                        out.add_assign_lhs.push(id);
+                    }
+                }
+            }
+            _ => {}
         }
         true
     });
@@ -6115,16 +6140,14 @@ fn check_stringscut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
             });
         }
     }
-    // Every use's position by object (for `freshName`), and the uses of the
-    // wanted objects with their ancestors.
-    let mut use_pos: HashMap<ObjectId, Vec<u32>> = HashMap::new();
+    // The uses of the wanted objects with their ancestors. (`freshName`'s
+    // "used in the block after `i`" walks just that block below.)
     let mut uses: HashMap<ObjectId, Vec<CutUse<'_>>> = HashMap::new();
     for file in pass.files() {
         let mut stack = Vec::new();
         walk::preorder_stack(NodeRef::File(file), &mut stack, |n, st| {
             if let NodeRef::Ident(id) = n {
                 if let Some(&o) = info.uses.get(&id.id) {
-                    use_pos.entry(o).or_default().push(id.name_pos.0 as u32);
                     if wanted.contains(&o) {
                         uses.entry(o).or_default().push(CutUse { ident: id, stack: st.to_vec() });
                     }
@@ -6197,7 +6220,6 @@ fn check_stringscut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
         };
         let last_pos = node_pos(stmt_ref(last_stmt)).0 as u32;
         let last_end = node_end(stmt_ref(last_stmt)).0 as u32;
-        let (block_pos, block_end) = (block.pos().0 as u32, block.end().0 as u32);
         let i_pos = i_ident.name_pos.0 as u32;
         // `freshName`: a new name only if `preferred` is declared at the end
         // of the block *and* referred to in it after `i`; shadowing an unused
@@ -6207,8 +6229,20 @@ fn check_stringscut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
             let Some((_, obj)) = guff_types::scope::lookup_parent(&artifacts.scopes, &artifacts.objects, at, preferred, last_pos) else {
                 return preferred.to_string();
             };
-            let used_after = use_pos.get(&obj).is_some_and(|ps| {
-                ps.iter().any(|&p| p >= block_pos && p < block_end && p >= i_pos)
+            // Upstream asks `index.Uses(obj)` for one in `[block.Pos(),
+            // block.End())` at or after `i`: exactly the identifiers of the
+            // block's subtree, so walk that rather than the whole package.
+            let mut used_after = false;
+            walk::preorder(NodeRef::BlockStmt(block), |n| {
+                if used_after {
+                    return false;
+                }
+                if let NodeRef::Ident(id) = n {
+                    if id.name_pos.0 as u32 >= i_pos && info.uses.get(&id.id) == Some(&obj) {
+                        used_after = true;
+                    }
+                }
+                true
             });
             if used_after {
                 guff_analysis::refactor::fresh_name(&artifacts.scopes, &artifacts.objects, scope, last_end, preferred)
@@ -7862,7 +7896,12 @@ fn build_stringsbuilder_decl_edits(
     Some(with_imports(&import_edits, out))
 }
 
-fn check_stringsbuilder(pass: &Pass<'_>, file: &File, pending: &mut Vec<Diagnostic>) {
+fn check_stringsbuilder(
+    pass: &Pass<'_>,
+    file: &File,
+    add_assign_lhs: &[&Ident],
+    pending: &mut Vec<Diagnostic>,
+) {
     let pkg = pass.pkg().pkg_path.as_str();
     if pkg == "strings"
         || pkg.starts_with("strings/")
@@ -7890,29 +7929,17 @@ fn check_stringsbuilder(pass: &Pass<'_>, file: &File, pending: &mut Vec<Diagnost
         return;
     }
 
-    // Candidates: local string vars on the LHS of some `+=`.
+    // Candidates: local string vars on the LHS of some `+=` (collected by
+    // `scan_file`).
     let mut candidates: HashSet<ObjectId> = HashSet::new();
-    walk::inspect(NodeRef::File(file), |n| {
-        let Some(n) = n else {
-            return true;
-        };
-        let NodeRef::AssignStmt(assign) = n else {
-            return true;
-        };
-        if assign.tok != Some(Token::AddAssign) || assign.lhs.len() != 1 {
-            return true;
-        }
-        let Expr::Ident(id) = unparen_expr(&assign.lhs[0]) else {
-            return true;
-        };
+    for id in add_assign_lhs {
         let Some(obj) = ident_obj(pass, id) else {
-            return true;
+            continue;
         };
         if is_local_string_var(pass, obj) {
             candidates.insert(obj);
         }
-        true
-    });
+    }
 
     let mut ordered: Vec<ObjectId> = candidates.into_iter().collect();
     if let Some(artifacts) = pass.pkg().type_artifacts.as_ref() {
@@ -9588,6 +9615,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // when `omitzero` is on — it re-parses every file for comments.
     let uses_kubebuilder = enabled(&options, "omitzero") && package_uses_kubebuilder(pass);
     for (file_idx, file) in pass.files().iter().enumerate() {
+        let scan = scan_file(file, enabled(&options, "stringsbuilder"));
         if enabled(&options, "plusbuild") && go_at_least(pass, file.package.0 as u32, "go1.18") {
             let _before = pending.len();
             check_plusbuild(file, &mut pending);
@@ -9610,15 +9638,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
         if enabled(&options, "stringsbuilder") {
             let _before = pending.len();
-            check_stringsbuilder(pass, file, &mut pending);
+            check_stringsbuilder(pass, file, &scan.add_assign_lhs, &mut pending);
             stamp_category(&mut pending, _before, "stringsbuilder");
         }
         if enabled(&options, "embedlit") {
             check_embedlit(pass, file, &mut pending);
         }
-        // The `if`s that are another `if`'s `else` branch: minmax skips them
-        // (`curIfStmt.ParentEdgeKind() == edge.IfStmt_Else`).
-        let else_ifs = else_if_stmts(file);
+        let else_ifs = &scan.else_ifs;
         walk::inspect(NodeRef::File(file), |n| {
             let Some(n) = n else {
                 return true;
