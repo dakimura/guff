@@ -25,7 +25,11 @@ use crate::arena::TypeData;
 use crate::check::Checker;
 use crate::interface::{interface_compute_typeset, new_interface_type};
 use crate::object::func::new_func;
-use crate::predicates::is_valid;
+use crate::exprstring::expr_string;
+use crate::interface::interface_typeset;
+use crate::predicates::{identical, is_interface, is_type_param, is_valid};
+use crate::typestring::type_string;
+use crate::typeterm::{disjoint, Term as TTerm};
 use crate::union::{new_term, new_union};
 use crate::{ObjectId, TypeId};
 
@@ -112,36 +116,208 @@ impl Checker {
 
     /// Parse an embedded interface element: a plain type, or a type-constraint
     /// union `~T | U | ...`. A single non-`~` term yields that type directly;
-    /// otherwise a `Union` is built. Simplified `parseUnion`.
+    /// otherwise a `Union` is built, and the validity of its terms is checked
+    /// later (once the term types are set up).
+    ///
+    /// Equivalent to `parseUnion` (union.go). Not ported: the
+    /// `recordTypeAndValue` calls for the `|` binary expressions and `~T`
+    /// terms (nothing reads them).
     fn parse_interface_embedded(&mut self, e: &Expr) -> TypeId {
-        let mut terms: Vec<(bool, &Expr)> = Vec::new();
-        collect_union_terms(e, &mut terms);
+        let mut tlist: Vec<UnionTermExpr<'_>> = Vec::new();
+        collect_union_terms(e, &mut tlist);
 
-        if terms.len() == 1 && !terms[0].0 {
-            // Plain embedded type (e.g. another interface).
-            return self.typ(terms[0].1);
+        let n = tlist.len();
+        let mut terms: Vec<(bool, TypeId)> = Vec::with_capacity(n.min(MAX_TERM_COUNT));
+        // `isValid(u)` in go/types: false once the term limit was exceeded
+        // (`u = Typ[Invalid]`), so the limit is reported only once.
+        let mut valid = true;
+        for x in &tlist {
+            let (tilde, typ) = self.parse_tilde(x);
+            if n == 1 && !tilde {
+                // Single type. All relevant checks were done in parse_tilde.
+                return typ;
+            }
+            if terms.len() >= MAX_TERM_COUNT {
+                if valid {
+                    self.error(
+                        x.full.pos().0 as u32,
+                        Code::InvalidUnion,
+                        format!(
+                            "cannot handle more than {} union terms (implementation limitation)",
+                            MAX_TERM_COUNT
+                        ),
+                    );
+                    valid = false;
+                }
+            } else {
+                terms.push((tilde, typ));
+            }
         }
 
-        let mut union_terms = Vec::with_capacity(terms.len());
-        for (tilde, te) in terms {
-            let t = self.typ(te);
-            union_terms.push(new_term(tilde, t));
+        if !valid {
+            return self.invalid_type();
         }
-        new_union(&mut self.types, union_terms)
+
+        let union_terms = terms.iter().map(|&(tilde, t)| new_term(tilde, t)).collect();
+        let u = new_union(&mut self.types, union_terms);
+
+        // Check validity of terms. Done later because it requires the term
+        // types to be set up. Quadratic, but unions tend to be short.
+        let positions: Vec<u32> = tlist.iter().map(|x| x.full.pos().0 as u32).collect();
+        self.later(move |check| check.check_union_terms(&terms, &positions));
+
+        u
     }
+
+    /// The `later` part of `parseUnion`: reject `~` on interfaces and on
+    /// types that are not their own underlying type, interfaces with methods
+    /// or `comparable` in a union, and overlapping (non-disjoint) terms.
+    fn check_union_terms(&mut self, terms: &[(bool, TypeId)], positions: &[u32]) {
+        for (i, &(tilde, typ)) in terms.iter().enumerate() {
+            if !is_valid(&self.types, typ) {
+                continue;
+            }
+            let pos = positions[i];
+            let u = typ.underlying(&self.types);
+            let f = matches!(self.types.get(u), TypeData::Interface(_));
+            if tilde {
+                if f {
+                    let msg = format!("invalid use of ~ ({} is an interface)", self.type_str(typ));
+                    self.error(pos, Code::InvalidUnion, msg);
+                    continue; // don't report another error for t
+                }
+                if !identical(&mut self.types, &self.objects, &self.packages, u, typ) {
+                    let msg = format!(
+                        "invalid use of ~ (underlying type of {} is {})",
+                        self.type_str(typ),
+                        self.type_str(u)
+                    );
+                    self.error(pos, Code::InvalidUnion, msg);
+                    continue;
+                }
+            }
+
+            // Stand-alone embedded interfaces are handled by the single-type
+            // case in parse_interface_embedded; `~` on interfaces is excluded
+            // above. Here there are at least two syntactic terms.
+            if f {
+                let tset = interface_typeset(&mut self.types, &self.objects, &self.packages, u);
+                // `%s` of a `*Term` is `Term.String()`: no qualifier.
+                let ts = || self.term_string(tilde, typ);
+                if tset.num_methods() != 0 {
+                    let t = ts();
+                    let msg = format!("cannot use {} in union ({} contains methods)", t, t);
+                    self.error(pos, Code::InvalidUnion, msg);
+                } else if typ == self.universe_comparable {
+                    self.error(pos, Code::InvalidUnion, "cannot use comparable in union");
+                } else if tset.comparable() {
+                    let t = ts();
+                    let msg = format!("cannot use {} in union ({} embeds comparable)", t, t);
+                    self.error(pos, Code::InvalidUnion, msg);
+                }
+                continue; // interface terms are not subject to the no-overlap rule
+            }
+
+            // Report overlapping (non-disjoint) terms such as a|a, a|~a,
+            // ~a|~a, and ~a|A (where under(A) == a). A soft error in go/types,
+            // which only matters to an `Error` callback; collected the same.
+            if let Some(j) = self.overlapping_term(&terms[..i], tilde, typ) {
+                let msg = format!(
+                    "overlapping terms {} and {}",
+                    self.term_string(tilde, typ),
+                    self.term_string(terms[j].0, terms[j].1)
+                );
+                self.error(pos, Code::InvalidUnion, msg);
+            }
+        }
+    }
+
+    /// The index of the term in `terms` that overlaps (is not disjoint from)
+    /// the non-interface term `(tilde, typ)`; terms with an interface type are
+    /// ignored.
+    ///
+    /// Equivalent to `overlappingTerm`.
+    fn overlapping_term(&mut self, terms: &[(bool, TypeId)], tilde: bool, typ: TypeId) -> Option<usize> {
+        let y = TTerm { tilde, typ: Some(typ) };
+        for (i, &(xt, xtyp)) in terms.iter().enumerate() {
+            if is_interface(&self.types, xtyp) {
+                continue;
+            }
+            let x = TTerm { tilde: xt, typ: Some(xtyp) };
+            if !disjoint(&mut self.types, &self.objects, &self.packages, Some(x), Some(y)) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    /// `Term.String()`: `~` for a tilde term, then the type rendered without
+    /// a qualifier (full package paths), as `fmt`'s `%s` does for a `*Term`
+    /// argument (`Checker.sprintf` has no case for it).
+    fn term_string(&self, tilde: bool, typ: TypeId) -> String {
+        let s = type_string(&self.types, &self.objects, &self.packages, typ, None);
+        if tilde {
+            format!("~{}", s)
+        } else {
+            s
+        }
+    }
+
+    /// Evaluate one union term, rejecting a type parameter as a term
+    /// (go.dev/issue/47127); such a term becomes `Typ[Invalid]`.
+    ///
+    /// Equivalent to `parseTilde`.
+    fn parse_tilde(&mut self, x: &UnionTermExpr<'_>) -> (bool, TypeId) {
+        let mut typ = self.typ(x.typ);
+        if is_type_param(&self.types, typ) {
+            let pos = x.typ.pos().0 as u32;
+            if x.tilde {
+                let msg = format!(
+                    "type in term {} cannot be a type parameter",
+                    expr_string(x.full)
+                );
+                self.error(pos, Code::MisplacedTypeParam, msg);
+            } else {
+                self.error(pos, Code::MisplacedTypeParam, "term cannot be a type parameter");
+            }
+            typ = self.invalid_type();
+        }
+        (x.tilde, typ)
+    }
+}
+
+/// Avoid excessive type-checking times due to quadratic termlist operations.
+///
+/// Equivalent to `maxTermCount`.
+const MAX_TERM_COUNT: usize = 100;
+
+/// One leaf of a union expression: the whole term (`~T`, the error position
+/// of the term checks) and its type expression (`T`).
+struct UnionTermExpr<'a> {
+    tilde: bool,
+    typ: &'a Expr,
+    full: &'a Expr,
 }
 
 /// Collect the `|`-separated terms of a type-constraint element, recording for
 /// each whether it carried a leading `~`.
-fn collect_union_terms<'a>(e: &'a Expr, out: &mut Vec<(bool, &'a Expr)>) {
+///
+/// Equivalent to `flattenUnion` (the leaf list `tlist`).
+fn collect_union_terms<'a>(e: &'a Expr, out: &mut Vec<UnionTermExpr<'a>>) {
     match e {
         Expr::BinaryExpr(b) if b.op == Token::OR => {
             collect_union_terms(&b.x, out);
             collect_union_terms(&b.y, out);
         }
-        Expr::UnaryExpr(u) if u.op == Token::TILDE => {
-            out.push((true, &u.x));
-        }
-        other => out.push((false, other)),
+        Expr::UnaryExpr(u) if u.op == Token::TILDE => out.push(UnionTermExpr {
+            tilde: true,
+            typ: &u.x,
+            full: e,
+        }),
+        other => out.push(UnionTermExpr {
+            tilde: false,
+            typ: other,
+            full: other,
+        }),
     }
 }
