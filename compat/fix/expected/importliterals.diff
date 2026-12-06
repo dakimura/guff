@@ -1,0 +1,119 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh importliterals
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/importliterals/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/gcren/a.go
++++ b/gcren/a.go
+@@ -1,10 +1,10 @@
+ package gcren
+ 
+-import s "string\x73"
+-import t `example.org/bad`
++import s "strings"
++import bbb "example.org/bad"
+ 
+ var _ = s.ToUpper
+-var _ = t.F
++var _ = bbb.F
+ 
+ func f() int {
+ 	s := 1
+--- a/iabt/a.go
++++ b/iabt/a.go
+@@ -1,5 +1,5 @@
+ package iabt
+ 
+-import f `fmt`
++import fff "fmt"
+ 
+-var _ = f.Sprint
++var _ = fff.Sprint
+--- a/iaesc/a.go
++++ b/iaesc/a.go
+@@ -1,5 +1,5 @@
+ package iaesc
+ 
+-import f "f\x6dt"
++import fff "fmt"
+ 
+-var _ = f.Sprint
++var _ = fff.Sprint
+--- a/modbt/a.go
++++ b/modbt/a.go
+@@ -1,11 +1,11 @@
+ package modbt
+ 
+-import t `time`
++import t "time"
+ 
+ const lim = 10
+ 
+ func f() {
+-	for i := t.Duration(0); i < lim; i++ {
++	for i := range t.Duration(lim) {
+ 		_ = i
+ 	}
+ }
+--- a/moddup/a.go
++++ b/moddup/a.go
+@@ -10,7 +10,7 @@
+ const lim = 10
+ 
+ func f() {
+-	for i := b.Duration(0); i < lim; i++ {
++	for i := range b.Duration(lim) {
+ 		_ = i
+ 	}
+ }
+--- a/modesc/a.go
++++ b/modesc/a.go
+@@ -1,11 +1,11 @@
+ package modesc
+ 
+-import t "ti\x6de"
++import t "time"
+ 
+ const lim = 10
+ 
+ func f() {
+-	for i := t.Duration(0); i < lim; i++ {
++	for i := range t.Duration(lim) {
+ 		_ = i
+ 	}
+ }
+--- a/st1023bt/a.go
++++ b/st1023bt/a.go
+@@ -1,10 +1,10 @@
+ package st1023bt
+ 
+-import `unsafe`
++import "unsafe"
+ 
+ var _ = unsafe.Sizeof(0)
+ 
+ func f() int {
+-	var x int = 1
++	var x = 1
+ 	return x
+ }
+--- a/st1023esc/a.go
++++ b/st1023esc/a.go
+@@ -1,10 +1,10 @@
+ package st1023esc
+ 
+-import "un\x73afe"
++import "unsafe"
+ 
+ var _ = unsafe.Sizeof(0)
+ 
+ func f() int {
+-	var x int = 1
++	var x = 1
+ 	return x
+ }

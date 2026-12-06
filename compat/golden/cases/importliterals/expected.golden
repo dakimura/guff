@@ -1,0 +1,63 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh importliterals
+# Produced by running golangci-lint on compat/golden/cases/importliterals/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+depbt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+depesc/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+deprename/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+deprename/a.go:3:8:depguard::import 'os' is not allowed from list 'main': no os
+gcbt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+gcbt/a.go:8:2:gocritic::importShadow: shadow of imported package 'strings'
+gcesc/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+gcesc/a.go:8:2:gocritic::importShadow: shadow of imported package 'strings'
+gcnodot/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+gcnodot/a.go:8:2:gocritic::importShadow: shadow of imported from 'mylib' package 'mylib'
+gcren/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+gcren/a.go:4:8:importas::import "example.org/bad" imported as "t" but must be "bbb" according to config
+gcren/a.go:10:2:gocritic::importShadow: shadow of imported package 's'
+gcren/a.go:11:2:gocritic::importShadow: shadow of imported from 'example.org/bad' package 't'
+gcyaml/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+gcyaml/a.go:8:2:gocritic::importShadow: shadow of imported from 'example.org/yaml.v3' package 'yaml'
+gmbt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+gmesc/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+iabt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+iabt/a.go:3:8:importas::import "fmt" imported as "f" but must be "fff" according to config
+iaesc/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+iaesc/a.go:3:8:importas::import "fmt" imported as "f" but must be "fff" according to config
+modbt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+modbt/a.go:8:6:modernize::rangeint: for loop can be modernized using range over int
+moddup/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+moddup/a.go:4:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 4 and 5
+moddup/a.go:4:2:staticcheck::ST1019: package "time" is being imported more than once
+moddup/a.go:5:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 4 and 5
+moddup/a.go:5:2:staticcheck::ST1019(related information): other import of "time"
+moddup/a.go:13:6:modernize::rangeint: for loop can be modernized using range over int
+modesc/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+modesc/a.go:8:6:modernize::rangeint: for loop can be modernized using range over int
+sa1019bt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+sa1019bt/a.go:3:8:staticcheck::SA1019: io/ioutil has been deprecated since Go 1.19: As of Go 1.16, the same functionality is now provided by package [io] or package [os], and those implementations should be preferred in new code. See the specific function documentation for details. 
+sa1019dsa/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+sa1019dsa/a.go:3:8:staticcheck::SA1019: crypto/dsa has been deprecated since Go 1.16 because it shouldn't be used: DSA is a legacy algorithm, and modern alternatives such as Ed25519 (implemented by package crypto/ed25519) should be used instead. Keys with 1024-bit moduli (L1024N160 parameters) are cryptographically weak, while bigger keys are not widely supported. Note that FIPS 186-5 no longer approves DSA for signature generation. 
+sa1019esc/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+sa1019plain/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+sa1019plain/a.go:3:8:staticcheck::SA1019: io/ioutil has been deprecated since Go 1.19: As of Go 1.16, the same functionality is now provided by package [io] or package [os], and those implementations should be preferred in new code. See the specific function documentation for details. 
+st1001bt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+st1001esc/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+st1001esc/a.go:3:8:staticcheck::ST1001: should not use dot imports
+st1019bt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+st1019bt/a.go:4:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 4 and 5
+st1019bt/a.go:5:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 4 and 5
+st1023bt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+st1023bt/a.go:8:8:staticcheck::QF1011: could omit type int from declaration; it will be inferred from the right-hand side
+st1023esc/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+st1023esc/a.go:8:8:staticcheck::QF1011: could omit type int from declaration; it will be inferred from the right-hand side
+tlbt/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+tlbt/a.go:3:8:testifylint::blank-import: avoid blank import of github.com/stretchr/testify/assert as it does nothing
+tlesc/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+tlesc/a.go:3:8:testifylint::blank-import: avoid blank import of github.com/stretchr/testify/assert as it does nothing
+tlplain/a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+tlplain/a.go:3:8:testifylint::blank-import: avoid blank import of github.com/stretchr/testify/assert as it does nothing

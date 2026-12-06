@@ -39729,3 +39729,24 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: `guff_types::resolver::validated_import_path` を pub にし、3 つの gate で literal を解読してから比べる（不正な path は上流の `Imports()` にも入らないので「一致しない」）。govet の atomic・defers・cgocall・`imports_package` と durationcheck の fallback も同じ形に直した。ただし、これらは先に `pkg().imports`（go list の解決済みパス）を引くので、本番では元から一致していた（scratch で 3 件一致を確認済み）。
 - **測定**: 新しい golden case `importescapegates`（`\x`・8 進・raw・通常の 5 package）で、上流の 8 件と一致した（main は通常形の 2 件のみ）。fix tier の baseline は「上流は何も直さない」。
 - **残り**: revive（import-shadowing・redundant-import-alias・`util.rs` の import 判定）、staticcheck（SA1019・ST1001・ST1019・ST1023）、gocritic、ireturn、mirror の literal 読みは未照合。上流がそれぞれ `strconv.Unquote` か `strings.Trim` かを確かめてから直す。
+
+### 2026-12-07 — linter ごとの import literal の読み方（depguard・gomodguard・importas・testifylint・gocritic importShadow・staticcheck・FileQualifier）
+
+- **症状**（#170 の「残り」の監査）: 上流の各 linter は `ImportSpec.Path.Value` を別々のやり方で読む。`strings.Trim(v, "\"")`（depguard・gomodguard・ireturn・mirror・revive）、`strconv.Unquote`（importas・testifylint・go-critic の rename 解決・x/tools の `FileQualifier`）、`v[1:len(v)-1]`（staticcheck の SA1019・ST1001・ST1019）、解決済みの object（ST1023 の `pass.Pkg.Imports()`、go-critic の `PkgName.Imported()`）の 4 系統がある。guff は `trim_matches` で一律に近似していた。そのため、raw の `` `os` `` と `"f\x6dt"` で 9 種類の差があった（golangci-lint 2.15.0 で測定）。
+  - depguard・gomodguard は raw literal でも報告していた（上流では backquote が残って何にも一致しない）。
+  - importas は `f "f\x6dt"` を見逃していた。
+  - ST1001 は whitelist 済みの `` . `fmt` `` を報告していた。
+  - ST1019 は `` `unsafe` `` を 2 回 import すると報告していた。
+  - ST1023 は raw やエスケープで書いた `unsafe` import に気づかず ST1023 を出していた（上流は ST1023 を出さず、QF1011 だけを出す）。
+  - SA1019 は `` `io/ioutil` `` を見逃していた。
+  - gocritic importShadow は、raw やエスケープで書いた `strings` を見逃し、メッセージに backquote 付きの path を出していた。
+- **同時に見つけた既存差（通常の綴りでも出る）**:
+  - gocritic importShadow は、名前の無い import を path の末尾で名付けていた。上流は import 先の package 名を使う（`example.org/yaml.v3` は `yaml`）。また、std かどうかを「先頭要素にドットが無い」で判定していたが、上流は `go list std` を生成した表（`goStdlib`、183 件）を引く。そのため、ドットの無いモジュールパス（`mylib`）の import では上流と文言が違った。
+  - testifylint の blank-import は、path の位置（`_ "…"` の 4 桁目）に出していた。上流は ImportSpec の位置（`_`）に出す。
+  - depguard は、別名付きの import（`o "os"`）で path の位置に出していた。上流は `imp.Pos()`＝別名の位置に出す（self-review が発見）。
+  - `FileQualifier` は、同じ path を 2 つの別名で import したとき、最初の別名を使っていた。上流は map を上書きするので最後の別名を使う（modernize の rangeint の修正文に出る。self-review が発見）。
+  - SA1019 の、export data しか無い std package 用の合成メッセージ（io/ioutil・crypto/dsa）に、上流の末尾空白が無かった。上流は `Deprecated:` 段落の改行を空白に置き換えて trim しない。どちらの package でもこの段落が最後なので、末尾の `\n` が空白になる。つまり**素の `import "io/ioutil"` でも JSON の文言が 1 文字違っていた**（golden に package 単位の deprecation の case が無かったので、気づかれていなかった）。
+- **修正**: 各 linter で、上流と同じ読み方をそのまま移植した（一律の helper には寄せない）。
+  - go-critic の `goStdlib` は上流の表をそのまま転記した。go1.27.1 の `go list std` との差は、上流の表にだけある internal 3 件だけ。
+  - importShadow は、型情報があれば `defs`/`implicits` から PkgName を引き、名前と path を取る。
+- **測定**: 新しい golden case `importliterals`（27 package、stub module 4 つ）で上流の 55 キーと一致した。fix tier の baseline（109 行）も一致した。importas の別名修正と modernize の rangeint が `t.Duration(lim)` を書く形も含む。raw literal に対する ireturn・mirror・revive は、上流と同じ `Trim` なので変更していない。

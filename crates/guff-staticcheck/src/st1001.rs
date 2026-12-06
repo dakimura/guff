@@ -13,8 +13,12 @@ use guff_analysis::{match_pos, AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
 use crate::stylecheck_settings::StylecheckOptions;
 
+/// `path := imp.Path.Value; path = path[1 : len(path)-1]`: the first and last
+/// byte come off, so a raw `` `fmt` `` is `fmt` (whitelisted) while an escaped
+/// `"f\x6dt"` keeps its escape (not whitelisted).
 fn import_path(spec: &guff::ast::ImportSpec) -> String {
-    spec.path.value.trim_matches('"').to_string()
+    let lit = spec.path.value.as_str();
+    lit.get(1..lit.len().saturating_sub(1)).unwrap_or(lit).to_string()
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {

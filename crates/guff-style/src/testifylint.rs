@@ -227,8 +227,11 @@ struct CallMeta<'a> {
     args: &'a [Expr],
 }
 
-fn unquote_import(path: &str) -> &str {
-    path.trim_matches('"').trim_matches('`')
+/// `strconv.Unquote(imp.Path.Value)` (testifylint blank_import.go,
+/// analysisutil.Imports): escapes are decoded; a literal that does not
+/// unquote is skipped (`None`).
+fn unquote_import(path: &str) -> Option<String> {
+    guff_gostd::strconv::unquote(path).ok()
 }
 
 fn cut_vendor(path: &str) -> &str {
@@ -4450,9 +4453,13 @@ fn check_blank_import(file: &File, pending: &mut Vec<Finding>) {
         if name.name != "_" {
             continue;
         }
-        let pkg = unquote_import(&path.value);
-        if BAD.contains(&pkg) {
-            pending.push(Finding::new(path.value_pos.0 as u32,
+        let Some(pkg) = unquote_import(&path.value) else {
+            continue;
+        };
+        if BAD.contains(&pkg.as_str()) {
+            // `newDiagnostic(checker.Name(), imp, msg)`: the range is the
+            // whole ImportSpec, whose Pos() is the `_`, not the path.
+            pending.push(Finding::new(name.pos().0 as u32,
                 format!("blank-import: avoid blank import of {pkg} as it does nothing"),
             ));
         }

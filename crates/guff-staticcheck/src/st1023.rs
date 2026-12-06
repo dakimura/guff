@@ -18,8 +18,11 @@ use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
 use crate::redundant_type_decl::{check_gen_decl, report};
 
+/// Upstream asks `pass.Pkg.Imports()`, i.e. resolved paths: a raw
+/// `` `unsafe` `` and an escaped `"un\x73afe"` both import `unsafe`. A
+/// literal go/types rejects imports nothing.
 fn import_path(spec: &guff::ast::ImportSpec) -> String {
-    spec.path.value.trim_matches('"').to_string()
+    guff_types::resolver::validated_import_path(&spec.path.value).unwrap_or_default()
 }
 
 fn package_imports_low_level(pass: &Pass<'_>) -> bool {

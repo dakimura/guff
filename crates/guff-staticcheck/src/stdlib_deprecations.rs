@@ -251,13 +251,18 @@ fn table_key_package(key: &'static str) -> Option<&'static str> {
 /// Package-doc `Deprecated:` text for stdlib packages that are only available
 /// via export data (no AST for `fact_deprecated`). Keys must also appear in
 /// [`stdlib_deprecations`]. Frozen from GOROOT package comments.
+///
+/// Each keeps the trailing space upstream's fact carries: the deprecated
+/// fact takes the `Deprecated:` paragraph of `doc.Text()` and replaces its
+/// newlines with spaces without trimming, and in both packages that paragraph
+/// is the last one, so its final `\n` becomes a space in the message.
 pub fn stdlib_package_deprecation_msg(path: &str) -> Option<&'static str> {
     match path {
         "io/ioutil" => Some(
-            "As of Go 1.16, the same functionality is now provided by package [io] or package [os], and those implementations should be preferred in new code. See the specific function documentation for details.",
+            "As of Go 1.16, the same functionality is now provided by package [io] or package [os], and those implementations should be preferred in new code. See the specific function documentation for details. ",
         ),
         "crypto/dsa" => Some(
-            "DSA is a legacy algorithm, and modern alternatives such as Ed25519 (implemented by package crypto/ed25519) should be used instead. Keys with 1024-bit moduli (L1024N160 parameters) are cryptographically weak, while bigger keys are not widely supported. Note that FIPS 186-5 no longer approves DSA for signature generation.",
+            "DSA is a legacy algorithm, and modern alternatives such as Ed25519 (implemented by package crypto/ed25519) should be used instead. Keys with 1024-bit moduli (L1024N160 parameters) are cryptographically weak, while bigger keys are not widely supported. Note that FIPS 186-5 no longer approves DSA for signature generation. ",
         ),
         _ => None,
     }
