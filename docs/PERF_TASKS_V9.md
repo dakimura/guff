@@ -109,6 +109,7 @@
 | modernize の stringscut／testingcontext／atomictypes は、対象 package を import していないファイルを走査しない（V9-40。仕事量） | — | — | 0（`modernize.rs` の述語 1 つと前置判定 4 箇所） | instructions は modernize だけの run で −2.4〜−2.6%（全 3 ペア同符号）、フル config で −0.62〜−0.78%（全 5 ペア同符号）。RSS 中立 |
 | unused の `run` は、ファイルごとに別々だった全 AST 走査 4 本（interface のメソッド名・書き込み位置の識別子・関数内の `type`／`const`・struct の type spec）を decl ごとの 1 本にまとめ、関数内宣言の 2 本目の走査は集めた `DeclStmt` を使い回す（V9-41。仕事量） | — | — | 0（`guff-unused/src/lib.rs` の `run` だけ） | instructions は unused だけの run で −1.0〜−1.1%（warm の全 2 ペア同符号）、フル config で −0.24〜−0.42%（5 ペア全部で減少、1 ペア目は −1.8% の外れ値）。RSS 中立 |
 | stdversion の `TooNewStdSymbols` で、std の全シンボルについて版を `format!` して文字列パースし直すのをやめ、ファイルの版を 1 回だけ数に直して比べる（V9-42。仕事量） | — | — | 0（`stdversion.rs` の比較 2 箇所、表 2 つを `FxHashMap` に、`code::parse_go_version` を pub に） | instructions は stdversion だけの run で −1.7%（全 6 ペア同符号）、フル config で −0.46〜−0.54%（全 5 ペア同符号）。RSS 中立 |
+| modernize の stringsbuilder の候補収集を minmax の else-if 収集と同じ走査にまとめ、stringscut の `freshName` 用の全識別子の使用位置表をやめて該当 block だけを歩く（V9-43。仕事量） | — | — | 0（`modernize.rs` の走査 2 箇所） | instructions は modernize だけの run で −0.10〜−0.28%（全 4 ペア同符号）、フル config で −0.03〜−0.13%（5 ペア中 4 ペア減少、1 ペア +0.04%）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1950,6 +1951,31 @@ V9-41 の「次の候補」の stdversion（AST 走査の呼び出し元 0.062s�
 | 同 max RSS | 1238〜1255 MiB | 1222〜1257 MiB | 中立 |
 
 **次の候補**: modernize の `check_stringsbuilder`（0.069s）。`+=` の左辺が候補になるので import では絞れず、本体の走査と統合する必要があります。testifylint は上の訂正のとおり、gate 案は NO-GO です。
+
+### V9-43 — modernize の stringsbuilder／stringscut の全体走査を減らす（**完了 / 2026-12-07。instructions modernize 単体 −0.10〜−0.28%、フル config −0.03〜−0.13%**）
+
+V9-42 の「次の候補」の `check_stringsbuilder` です。modernize だけの config で prometheus を profile すると（seed warm、CPU 合計 1.69s）、`modernize::run` の包含は 0.111s、`check_stringscut` は 0.044s でした。AST 走査の呼び出し元は `modernize::run`（インライン化された per-file の走査）0.052s と `check_stringscut` 0.044s です。
+
+- `check_stringsbuilder` は、ファイルごとに `walk::inspect` で全体を歩き、`+=` の左辺の識別子を探していました。その直後に、同じファイルを minmax の `else_if_stmts` がもう 1 回 `preorder` で歩きます。
+- `check_stringscut` は、候補があるパッケージで全ファイルの全識別子を歩き、`use_pos: HashMap<ObjectId, Vec<u32>>` に**すべての使用**を積んでいました（識別子ごとに map 挿入）。読むのは `freshName` の「`preferred` が block 内で `i` 以降に使われているか」だけです。
+
+**直し方**:
+- 1 本目と 2 本目の走査を `scan_file` にまとめました。1 回の `preorder` で、else-if の集合と、単一左辺の `+=` の（括弧を外した）識別子の列を集めます。後者は stringsbuilder が有効なときだけ集めます。`check_stringsbuilder` はその列に `ident_obj`／`is_local_string_var` を掛けます。候補は従来どおり `HashSet` に入れてから位置で並べるので、集める順序は影響しません。
+- `use_pos` は削除しました。`used_after` は、その block の部分木を `preorder` で歩いて、`i` 以降の位置にあり `info.uses` が同じ object になる識別子を探します（見つけたら止めます）。上流の判定は「`index.Uses(obj)` のうち `[block.Pos(), block.End())` かつ `i` 以降のもの」です。Pos は FileSet 全体の offset なので、その範囲に入る識別子はちょうど block の部分木の識別子になります。wanted な object の `uses`（祖先つき）を集める走査は残しています。
+
+**出力の同一性**: modernize だけの config（`max-same-issues: 0`）で 12 リポジトリを main とこのブランチで比べました（prometheus・caddy・helm・syncthing・tailscale・go-ethereum 4,823 行・cluster-api 11,411 行・lnd・gitea・traefik・argo-cd・cert-manager）。sort 後の差分は 0 でした。実リポジトリでは stringsbuilder がほぼ 0 件です。そこで caddy・helm・syncthing のコピーで、test 以外の全ファイル（928 本）に `s += x` と `(t) += …` のループ関数を足しました。この形でも合計 5,940 行（stringsbuilder 1,600 件超を含む）で差分は 0 でした。prometheus はフル config の全ラウンドで出力の md5 が一致しています。`freshName` の衝突形（`ok0`／`before0`）は fix baseline `modernize-upstream-v052.diff` が押さえています。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| modernize だけの config instructions（4 ラウンド） | 20.46〜20.48G | 20.43〜20.44G | **−0.10〜−0.28%**（全 4 ペア同符号） |
+| フル config instructions（5 ラウンド） | 70.46〜70.60G | 70.39〜70.53G | **−0.03〜−0.13%**（5 ペア中 4 ペア減少） |
+| 同 max RSS | 1231〜1259 MiB | 1233〜1248 MiB | 中立 |
+
+サンプリング（1 回ずつ）では、`modernize::run` の包含が 0.111s から 0.069s、`check_stringscut` が 0.044s から 0.024s でした。ただし instructions の差はこれより桁が小さいです。走査 1 本の命令数は少なく、サンプリングの差の大半はノイズかメモリ待ちだと考えています。
+
+**次の候補**: `typeindex::run`（0.042s、V9-40）。`check_stringscut` に残っている「wanted な object の使用を祖先つきで集める」走査は、候補のあるパッケージの全ファイルを歩きます。これは上流の `index.Uses` と cursor に相当するもので、wanted が空ならこの走査は飛ばせます（候補は `i` の識別子を必ず持つので、空になることはほぼありません）。
 
 ## 4. 次のセッションへの引き継ぎ
 
