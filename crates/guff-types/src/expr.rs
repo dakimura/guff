@@ -229,7 +229,8 @@ impl Checker {
             return;
         }
         let mark = self.errors.len();
-        let t = self.typ(e);
+        let delayed_mark = self.delayed.len();
+        let t = self.typ_probe(e);
         // A type literal is a type even when it is broken (`[-1]int(nil)`):
         // keep what `typ` reported rather than evaluate it a second time
         // through `expr_internal`, which would repeat the diagnostics that
@@ -242,6 +243,10 @@ impl Checker {
             self.record_type_and_value(e, OperandMode::TypeExpr, t, None);
         } else {
             self.errors.truncate(mark);
+            // The value path below re-evaluates `e` and queues its own
+            // delayed actions; the probe's (`validVarType`, type-argument
+            // verification) would report a second time.
+            self.delayed.truncate(delayed_mark);
             self.raw_expr_or_type(x, e);
         }
     }
@@ -391,6 +396,8 @@ impl Checker {
         }
         if x.mode == OperandMode::TypeExpr {
             let elem = x.typ.unwrap_or_else(|| self.invalid_type());
+            // go/types: `check.validVarType(e.X, x.typ())`.
+            self.valid_var_type(e.x.pos().0 as u32, elem);
             x.typ = Some(crate::pointer::new_pointer(&mut self.types, elem));
             return;
         }
@@ -580,7 +587,7 @@ impl Checker {
             return;
         }
 
-        let t = self.typ(ty);
+        let t = self.var_type(ty);
         if !is_valid(&self.types, t) {
             x.mode = OperandMode::Invalid;
             return;

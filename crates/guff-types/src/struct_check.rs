@@ -42,7 +42,7 @@ impl Checker {
 
         for f in list {
             let typ = match &f.ty {
-                Some(t) => self.typ(t),
+                Some(t) => self.var_type(t),
                 None => self.invalid_type(),
             };
             let tag = f

@@ -350,6 +350,9 @@ impl Checker {
                 // referrers, and SA4006 called it dead: grafana/tempo's
                 // `modules/frontend/pipeline/pipeline.go:152`.
                 let t = self.instantiated_type(ex, indices, ex.pos().0 as u32);
+                // go/types evaluates `e.orig` with `varType`: an instance of a
+                // generic constraint interface is rejected here too.
+                self.valid_var_type(ex.pos().0 as u32, t);
                 // go/types: `x.invalidate()`, and the mode is `typexpr` only
                 // for a valid instance — `_ = int[0]` reports the invalid
                 // operation and nothing more (not `is not an expression`).

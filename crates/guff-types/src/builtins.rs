@@ -1087,7 +1087,7 @@ impl Checker {
 
     /// `make(T, n)` / `make(T, n, m)`.
     fn builtin_make(&mut self, x: &mut Operand, call: &CallExpr, nargs: usize) -> bool {
-        let t = self.typ(&call.args[0]);
+        let t = self.var_type(&call.args[0]);
         if !is_valid(&self.types, t) {
             return false;
         }
@@ -1158,12 +1158,14 @@ impl Checker {
         let u = match (cu, cause) {
             (Some(u), None) => u,
             (_, cause) => {
-                let ts = self.type_str(t);
+                // go/types: `invalidArg+"cannot make %s: %s", arg0` — the argument
+                // expression as written, not its type.
+                let es = crate::exprstring::expr_string(&call.args[0]);
                 let cause = cause.unwrap_or_else(|| "no specific type".to_string());
                 self.error(
                     call.args[0].pos().0 as u32,
                     Code::InvalidMake,
-                    format!("cannot make {}: {}", ts, cause),
+                    format!("invalid argument: cannot make {}: {}", es, cause),
                 );
                 return false;
             }
@@ -1224,15 +1226,18 @@ impl Checker {
         // first and roll back the "is not a type" diagnostics that probe emits
         // when it turns out to be a value.
         let mark = self.errors.len();
+        let delayed_mark = self.delayed.len();
         // Only shapes that can name a type are probed: any other one would
         // reach `typ`'s `default` arm, which evaluates the argument as a value
         // before the rollback below (see `may_denote_type`).
         let t = if crate::expr::may_denote_type(arg) {
-            self.typ(arg)
+            self.typ_probe(arg)
         } else {
             self.invalid_type()
         };
         if is_valid(&self.types, t) {
+            // go/types: `new(T)` → `check.validVarType(arg, x.typ())`.
+            self.valid_var_type(arg.pos().0 as u32, t);
             x.mode = OperandMode::Value;
             let res = crate::pointer::new_pointer(&mut self.types, t);
             x.typ = Some(res);
@@ -1248,6 +1253,8 @@ impl Checker {
             return false;
         }
         self.errors.truncate(mark);
+        // As in `expr_or_type`: the value path queues its own delayed actions.
+        self.delayed.truncate(delayed_mark);
 
         // new(expr): the operand's type is the allocated type.
         self.raw_expr_or_type(x, arg);

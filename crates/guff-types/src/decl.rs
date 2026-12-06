@@ -255,7 +255,7 @@ impl Checker {
         // Determine the declared type, if any.
         if let Some(p) = typ_ptr {
             let te = unsafe { &*p };
-            let t = self.typ(te);
+            let t = self.var_type(te);
             if let ObjectData::Var(v) = self.objects.get_mut(obj) {
                 v.set_typ(t);
             }
@@ -462,7 +462,7 @@ impl Checker {
                         // mismatch — apply a declared type to each lhs, then let
                         // `init_vars` unpack the tuple (or report the mismatch).
                         if let Some(te) = vs.ty.as_ref() {
-                            let t = self.typ(te);
+                            let t = self.var_type(te);
                             for &obj in &lhs {
                                 self.set_var_typ(obj, t);
                             }
