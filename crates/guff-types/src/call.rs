@@ -38,7 +38,7 @@ use crate::selection::SelectionKind;
 use crate::signature::new_signature_type;
 use crate::slice::slice_elem;
 use crate::tuple::{new_tuple, tuple_at, tuple_len};
-use crate::under::common_under;
+use crate::under::type_errorf;
 
 impl Checker {
     /// Type-check a call expression `fun(args...)`, recording the result in `x`.
@@ -99,13 +99,11 @@ impl Checker {
                     // the generic signature, before it is instantiated.
                     x.expr = Some(call.fun.as_ref());
                     self.record(x, &call.fun);
-                    partial_targs = self.func_inst(
+                    partial_targs = self.func_inst_call(
                         x,
                         &ie.x,
                         std::slice::from_ref(&*ie.index),
                         ie.x.pos().0 as u32,
-                        false,
-                        None,
                     );
                 } else {
                     // `index_expr` already fully evaluated `x` (ordinary
@@ -127,7 +125,7 @@ impl Checker {
                     x.expr = Some(call.fun.as_ref());
                     self.record(x, &call.fun);
                     partial_targs =
-                        self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, false, None);
+                        self.func_inst_call(x, &ie.x, &ie.indices, ie.x.pos().0 as u32);
                 } else if x.mode == OperandMode::TypeExpr {
                     // `T[A, B](v)` — a conversion to an instantiated generic
                     // *type*, not a call. The single-argument form reaches this
@@ -260,30 +258,35 @@ impl Checker {
         // `func New[T any, F func(Conn) T](fn F, c Conn) T { return fn(c) }`.
         // `commonUnder` collapses the type set to that signature; for every
         // other callee it is just the underlying type.
-        let under = {
-            let (u, _err) = common_under(
-                &mut self.types,
-                &self.objects,
-                &self.packages,
-                ftyp,
-                None,
-            );
-            u.unwrap_or_else(|| ftyp.underlying(&self.types))
-        };
-        let sig = match self.types.get(under) {
-            TypeData::Signature(_) => under,
+        //
+        // go/types: `invalidOp+"cannot call %s: %s"` with the operand and the
+        // cause (`int is not a function`, or commonUnder's own error for a
+        // type set without one underlying type), and — unlike every other
+        // early return of `callExpr` — the arguments are not `check.use`d:
+        // `i(undefinedZ)` reports only the call.
+        let (under, err) = self.common_under_cond(ftyp, |c, t, u| match u {
+            Some(u) if !matches!(c.types.get(u), TypeData::Signature(_)) => {
+                let ts = t.map(|t| c.type_str(t)).unwrap_or_default();
+                Some(type_errorf("%s is not a function", vec![ts]))
+            }
+            _ => None,
+        });
+        let sig = match under {
+            Some(u) if matches!(self.types.get(u), TypeData::Signature(_)) => u,
             _ => {
                 if is_valid(&self.types, ftyp) {
-                    let s = self.type_str(ftyp);
+                    let cause = err
+                        .map(|e| e.format_with(|t| self.type_str(t)))
+                        .unwrap_or_default();
+                    let xs = self.operand_string_of(x);
                     self.error(
-                        call.pos().0 as u32,
+                        call.fun.pos().0 as u32,
                         Code::InvalidCall,
-                        format!("cannot call non-function (of type {})", s),
+                        format!("invalid operation: cannot call {}: {}", xs, cause),
                     );
                 }
-                self.use_args(&call.args);
                 x.mode = OperandMode::Invalid;
-                x.typ = Some(self.invalid_type());
+                // `x.invalidate()` resets the mode only: the callee keeps its type, which an enclosing call prints (`have (int)`).
                 x.expr = Some(call_e);
                 return ExprKind::Statement;
             }
@@ -425,6 +428,37 @@ impl Checker {
         infer: bool,
         t: Option<crate::expr::Target>,
     ) -> Vec<TypeId> {
+        self.func_inst_at(x, base, index_exprs, pos, infer, t, false)
+    }
+
+    /// [`Checker::func_inst`] for the callee of a call (`f[A, B, C](x)`).
+    ///
+    /// go/types checks the explicit type arguments of a callee in `callExpr`
+    /// itself, not in `funcInst`, and the two report too many type arguments
+    /// at different places: `callExpr` at `xlist[want]` (the first one too
+    /// many), `funcInst` at `ix.indices[got-1]` (the last). With
+    /// `call_position` the former is used.
+    pub(crate) fn func_inst_call(
+        &mut self,
+        x: &mut Operand,
+        base: &Expr,
+        index_exprs: &[Expr],
+        pos: u32,
+    ) -> Vec<TypeId> {
+        self.func_inst_at(x, base, index_exprs, pos, false, None, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn func_inst_at(
+        &mut self,
+        x: &mut Operand,
+        base: &Expr,
+        index_exprs: &[Expr],
+        pos: u32,
+        infer: bool,
+        t: Option<crate::expr::Target>,
+        call_position: bool,
+    ) -> Vec<TypeId> {
         // Go: verifyVersionf(go1_18, "function instantiation") — gate deferred.
 
         // A function value's type is a Signature directly.
@@ -442,15 +476,16 @@ impl Checker {
             Some(t) => t,
             None => {
                 x.mode = OperandMode::Invalid;
-                x.typ = Some(self.invalid_type());
+                // `x.invalidate()` resets the mode only: the callee keeps its type, which an enclosing call prints (`have (int)`).
                 return Vec::new();
             }
         };
 
         let (got, want) = (targs.len(), tparams.len());
         if got > want {
+            // `callExpr`: `xlist[want]`; `funcInst`: `ix.indices[got-1]`.
             let at = index_exprs
-                .get(got - 1)
+                .get(if call_position { want } else { got - 1 })
                 .map(|e| e.pos().0 as u32)
                 .unwrap_or(pos);
             self.error(
@@ -459,7 +494,7 @@ impl Checker {
                 format!("got {} type arguments but want {}", got, want),
             );
             x.mode = OperandMode::Invalid;
-            x.typ = Some(self.invalid_type());
+            // `x.invalidate()` resets the mode only: the callee keeps its type, which an enclosing call prints (`have (int)`).
             return Vec::new();
         }
         if got < want {

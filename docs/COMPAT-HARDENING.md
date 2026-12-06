@@ -39646,3 +39646,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - fixture `crates/guff-error/tests/testdata/errorlint/assignrhs/a.go`（10 形）で上流 6 件と一致。修正前の guff は 4 件欠落・1 件余分。
 - 両 fixture は `errors` を import しておく（errorlint の `--fix` は import を足さないので、無いと fix 後のツリーがビルドできない。上流も同じ）。fix の expected と pending は追加 hunk だけ。
 - 調べて差が無かったもの: 上流の `callExprs = assigningCallExprs(...)` は追記ではなく上書きだが、`errName` が要る以上もう一方は selector なので、識別子が 2 つ並ぶことはなく結果は同じ。
+
+### 2026-12-06 — 非関数の呼び出しの文言（引数は評価しない）、呼び出し位置の `got N type arguments` は最初の余分な型引数
+
+- **症状**（go1.27.1 の go/types と比べた。12-05 の「残り」の 2 件）:
+  - 上流の `callExpr` は callee の型を `commonUnder` に通し、signature でない項があれば `invalid operation: cannot call %s: %s`（operand の書式＋cause）を `x`（callee 式）に出す。cause は `int is not a function`、型パラメータなら `commonUnder` 自身の `no specific type`／`func() and func(int) have different underlying types`。この枝だけは **`check.use(call.Args...)` をしない**ので、`i(undefinedZ)` は呼び出しのエラーしか出ず、引数の関数リテラルの本体も検査されない。guff は `cannot call non-function (of type int)` を出して引数を評価していた。
+  - callee に明示された型引数が多すぎる（`f[int, string, bool](x)`）とき、上流の `callExpr` は `xlist[want]`（最初の余分）に報告する。値としての `funcInst`（`g := f[int, string, bool]`）は `ix.indices[got-1]`（最後）。guff は両方とも `func_inst` で最後に出していた。
+- **修正**: `call.rs` の非関数の枝を `common_under_cond`（`chan_elem` と同じ形）＋`operand_string_of` にし、`use_args` を外した。呼び出し位置の 2 か所は `func_inst_call` を通して `want` の位置に出す（引数は従来どおり invalid operand の枝で `use` される）。self-review の指摘で、この 2 枝と型引数の評価失敗の枝は `x.typ` を invalid に潰さないようにした（上流の `x.invalidate()` は mode だけを戻すので、外側の呼び出しの `too many arguments` は `have (int)`／`have (func[A, B any](a A))` と callee の型を出す。guff は `have (unknown type)` だった）。
+- **測定**: `tests/call_nonfunc.rs` の `types_call_nonfunc.{go,errs}`（43 行。定数・struct・括弧・`nil`・map 添字・ポインタ・interface・文の位置・`defer`・型パラメータ 4 形、型引数の数は呼び出し 3 形と値 2 形、引数の未定義名・関数リテラル本体の `declared and not used`・評価されない引数の変数の `declared and not used`、外側の呼び出しの `have (…)` 3 形）が go/types と完全一致。上流 testdata（373 ファイル）は、上流にあって guff に無い行が 887→879、guff だけの行が 513→505、悪化したファイルは 0（decls1・lookup1・issue49482 の 8 行）。rc の分布は変わらない。
+- **残り**: `index.rs` の型の instance は上流の `varType`（制約インタフェースを型の位置で拒否する）を通らない。generic alias レシーバの `cannot define new methods on generic alias type %s`（`signature.go`）。
