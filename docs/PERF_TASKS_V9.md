@@ -105,6 +105,7 @@
 | native goimports が import を書き換えない出口で、同じバイトを gofmt のために再パースしない（V9-36。仕事量） | — | — | 0（`goimports/mod.rs` の出口 2 箇所） | instructions はフル config で −1.8〜−1.9%、goimports だけの run で −5.0%（どちらも全 5 ペア同符号）。`guff fmt -E goimports` 単体では −11〜−15%。RSS 中立 |
 | errorlint の識別子索引を使うときだけ作る／gofumpt は書き換え対象の行が無いコメント群を試しパースしない（V9-37。仕事量） | — | — | 0（`errorlint.rs` の索引、`fumpter.rs` の述語 1 つ） | instructions はフル config で −0.80〜−1.02%、cycles −0.7〜−1.5%（どちらも全 5 ペア同符号）。errorlint 単体 −1.0〜−1.5%、gofumpt 単体 −1.5〜−1.8%。`guff fmt -E gofumpt -E gci` 単体（16,879 本）で −2.8%。RSS 中立 |
 | loggercheck は callee の名前がどの規則の末尾とも一致しない呼び出しで、完全名を組み立てない（V9-38。仕事量） | — | — | 0（`loggercheck.rs` の述語 1 つ） | instructions は loggercheck だけの run で −1.0〜−1.3%（全 3 ペア同符号）、フル config で −0.11〜−0.34%（5 ペア中 4 ペア減少、1 ペア +0.02%）。RSS 中立 |
+| typeindex は誰も読まない `uses`／`def` 索引を作らない（V9-39。仕事量） | — | — | 0（`typeindex.rs` の 2 フィールドと参照メソッド 3 つを削除） | instructions は staticcheck＋modernize だけの run で −0.55〜−0.61%（全 3 ペア同符号）、フル config で −0.17〜−0.31%（全 5 ペア同符号）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1859,6 +1860,24 @@ V9-37 の「次の候補」の `loggercheck::run`（0.053s）を、loggercheck �
 フル config で効きが薄いのは見積りどおりです（loggercheck の包含がもともと総 CPU の約 0.7%）。
 
 **次の候補**（V9-37 の profile）: `modernize::run` 0.138s、`testifylint::run` 0.081s、`typeindex::run` 0.072s、`unused::run` 0.057s。同じ形（「全呼び出しで名前の `String` を作ってから表を引く」）は、`rfind`／`StrSearcher` が self 上位に出るかで見分けられます。
+
+### V9-39 — typeindex は誰も読まない `uses`／`def` 索引を作らない（**完了 / 2026-12-06。instructions staticcheck＋modernize 単体 −0.55〜−0.61%、フル config −0.17〜−0.31%**）
+
+V9-38 の「次の候補」の `typeindex::run`（0.072s）です。`Index::new` はパッケージごとに全ファイルを歩き、解決済みの**全識別子**を `def: HashMap<ObjectId, u32>` と `uses: HashMap<ObjectId, Vec<u32>>` に積んでいました（識別子ごとに map 挿入と、object ごとに `Vec` 1 本）。ところが `crates/` で `Index::uses`／`used`／`def` を呼ぶのは typeindex 自身のユニットテストだけでした（`git grep '\.uses(\|\.def(\|\.used('` で確認）。consumer（pattern の高速経路、QF1004・S1024・S1028・SA1001、modernize）が読むのは `calls`・`object`・`selection`（＝`packages`）だけです。しかも QF1004 と `clone_result` は `Index` を丸ごと clone するので、使わない 2 つの map も複製されていました。
+
+**直し方**: 2 フィールドと 3 メソッドを削除しました。`Ident` の枝に残るのは、`info.uses` で引いた object のパッケージを `packages` に登録する処理だけで、これは `object()`／`selection()` が読むので従来どおりです。`packages` と `calls` の中身は変わりません。上流の `Uses`／`Def` は、最初の consumer を移植するときに一緒に戻してください（モジュール doc に記載）。
+
+**出力の同一性**: staticcheck＋modernize だけの config（`max-same-issues: 0`）で cluster-api（13,632 行）・cert-manager・caddy・argo-cd を main とこのブランチで比べ、sort 後の差分は 0 でした。prometheus はフル config と単体 config の全ラウンドで出力の md5 が一致しています。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、release ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| staticcheck＋modernize だけの config instructions（3 ラウンド） | 33.06〜33.10G | 32.88〜32.92G | **−0.55〜−0.61%**、全 3 ペアで同符号 |
+| フル config instructions（5 ラウンド） | 71.35〜71.42G | 71.19〜71.27G | **−0.17〜−0.31%**、全 5 ペアで同符号 |
+| 同 max RSS | 1231〜1262 MiB | 1243〜1260 MiB | 中立 |
+
+**次の候補**（V9-37 の profile）: `modernize::run` 0.138s、`unused::run` 0.057s。typeindex の残り（全識別子の `info.uses` 参照と `is_package_level`）は `packages` の登録に要ります。上流も同じく、package-level でない object（フィールド・メソッド）のパッケージを「間接依存」として登録するので（honnef `typesinternal/typeindex.New`）、ここは削れません。
 
 ## 4. 次のセッションへの引き継ぎ
 

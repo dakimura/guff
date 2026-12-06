@@ -5,10 +5,16 @@
 //! (vendored by staticcheck as `honnef.co/go/tools/internal/xtools-internal/...`).
 //!
 //! Like [`inspect`](super::inspect), this is a helper for later passes; it
-//! reports no diagnostics of its own. Dependents use [`Index::uses`],
-//! [`Index::calls`], [`Index::object`], and [`Index::selection`] to skip
-//! packages that do not reference a symbol and to visit only relevant call
-//! sites instead of the whole AST.
+//! reports no diagnostics of its own. Dependents use [`Index::calls`],
+//! [`Index::object`], and [`Index::selection`] to skip packages that do not
+//! reference a symbol and to visit only relevant call sites instead of the
+//! whole AST.
+//!
+//! Upstream also builds `Uses` / `Def` (object → identifiers). No guff pass
+//! reads them, and they were the bulk of the index (one map entry per
+//! resolved identifier, rebuilt per package and cloned by every consumer),
+//! so they are not built (V9-39). Re-add them together with their first
+//! consumer.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -27,16 +33,11 @@ use crate::passes::inspect;
 
 /// Inverse of [`Info`](guff_types::api::Info) for a single package.
 ///
-/// Ident uses / defs are keyed by stamped [`Ident::id`]. Call sites are keyed
-/// by stamped [`CallExpr::id`].
+/// Call sites are keyed by stamped [`CallExpr::id`].
 #[derive(Clone, Default)]
 pub struct Index {
     /// Import path → package id for packages referenced from this package.
     packages: HashMap<String, PackageId>,
-    /// Object → defining Ident id (in this package), if any.
-    def: HashMap<ObjectId, u32>,
-    /// Object → Ident ids that use it (in this package).
-    uses: HashMap<ObjectId, Vec<u32>>,
     /// Object → CallExpr ids whose callee is that object ([`typeutil.Callee`]).
     calls: HashMap<ObjectId, Vec<u32>>,
 }
@@ -73,18 +74,12 @@ impl Index {
                         }
                     }
                     NodeRef::Ident(id) => {
-                        if let Some(Some(obj)) = info.defs.get(&id.id).copied() {
-                            ix.def.insert(obj, id.id);
-                        }
                         if let Some(obj) = info.uses.get(&id.id).copied() {
                             if !is_package_level(objects, packages, pkg, obj) {
                                 if let Some(p) = obj.pkg(objects) {
                                     add_package(p);
                                 }
                             }
-                            ix.uses.entry(obj).or_default().push(id.id);
-                            // DEFERRED: also record uses of generic Origin() for
-                            // instantiated field/method selections.
                         }
                     }
                     NodeRef::CallExpr(call) => {
@@ -99,24 +94,6 @@ impl Index {
         }
 
         ix
-    }
-
-    /// Ident node ids in this package that refer to `obj`.
-    pub fn uses(&self, obj: ObjectId) -> &[u32] {
-        self.uses.get(&obj).map(Vec::as_slice).unwrap_or(&[])
-    }
-
-    /// Reports whether any of `objs` has at least one use in this package.
-    ///
-    /// Nil / missing objects are ignored so callers can pass
-    /// [`Index::object`] results directly.
-    pub fn used(&self, objs: &[Option<ObjectId>]) -> bool {
-        objs.iter().any(|o| o.is_some_and(|id| self.uses.contains_key(&id)))
-    }
-
-    /// Defining Ident id for `obj` in this package, if any.
-    pub fn def(&self, obj: ObjectId) -> Option<u32> {
-        self.def.get(&obj).copied()
     }
 
     /// Package of the given import path, if referenced from this package.
@@ -428,7 +405,6 @@ mod tests {
             artifacts.objects.get(helper),
             ObjectData::Func(_)
         ));
-        assert!(index.used(&[Some(helper)]));
         assert_eq!(index.calls(helper).len(), 2);
 
         let mut n = 0;
