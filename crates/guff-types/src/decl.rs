@@ -19,10 +19,10 @@
 //!   stmt.go, chunk 30).
 //! - **generics**: type-parameter lists on a `type` decl, and generic aliases,
 //!   are not handled — they need `collectTypeParams`/`bound` (a later chunk).
-//! - **cycle detection**: the full grey/`objPathIdx`/`validCycle` machinery
-//!   (`cycles.go`, chunk 33) is reduced to the black-state check plus a guard
-//!   that maps a `Named`/`Alias` RHS-underlying to `Typ[Invalid]` (so a
-//!   self-referential `type T T` can't panic in `set_underlying`).
+//! - **cycle detection**: the grey branch runs `validCycle` (an object on
+//!   `obj_path`; there is no `objPathIdx` map). A guard still maps a
+//!   `Named`/`Alias` RHS-underlying to `Typ[Invalid]` (so a self-referential
+//!   `type T T` can't panic in `set_underlying`).
 //! - `validType` scheduled via `later` is omitted (the recursive-expansion
 //!   safety check); recovered with the cycles chunk.
 //! - `checkFieldUniqueness` (struct field-vs-method name clash) inside
@@ -61,21 +61,43 @@ enum DeclKind {
 impl Checker {
     /// Type-check the declaration of `obj` in its (file) environment.
     ///
-    /// Equivalent to `Checker.objDecl` — reduced to the acyclic path. An
-    /// object whose type is already set is "black" (done); otherwise its
-    /// declaration is processed under the declaring file's scope.
+    /// Equivalent to `Checker.objDecl`. An object on the declaration path is
+    /// "grey" (a cycle, checked by [`Checker::valid_cycle`]); one whose type
+    /// is already set is "black" (done); otherwise its declaration is
+    /// processed under the declaring file's scope.
     pub fn obj_decl(&mut self, obj: ObjectId) {
-        // Grey: already on the declaration path → cycle. Match go/types:
-        // Const/Var may still hold the Invalid placeholder while grey; bail
-        // without re-entering (cycle errors are reported via init_order).
+        // Grey: already on the declaration path → a (possibly invalid)
+        // cycle. go/types (`objDecl`): `validCycle` reports an invalid one;
+        // a Const/Var or TypeName on it becomes `Typ[Invalid]` (a Func keeps
+        // its signature). A Const/Var still holds the resolver's Invalid
+        // placeholder while grey, which is go/types' `obj.Type() == nil`.
+        //
+        // `has_var_size` pushes an instance under its origin's object; such
+        // an entry is a different object in go/types and not this one.
+        //
+        // A grey Func never gets here in go/types: `funcDecl` sets the
+        // signature first ("guard against cycles") and every objDecl call
+        // site wants an object without a type or a TypeName. guff fills a
+        // Func's type in only afterwards, so a Func is let through as before
+        // (`func g() [unsafe.Sizeof(g)]int` is valid).
         if self.obj_path.iter().any(|&o| o == obj) {
-            let placeholder = self.invalid_type();
-            if matches!(
+            let is_value_or_type = matches!(
                 self.objects.get(obj),
-                ObjectData::Const(_) | ObjectData::Var(_)
-            ) {
-                if obj.typ(&self.objects) == Some(placeholder) {
-                    // Keep Invalid; break the cycle so the outer decl finishes.
+                ObjectData::Const(_) | ObjectData::Var(_) | ObjectData::TypeName(_)
+            );
+            // (`t` is only read for an instance.)
+            let invalid_probe = self.invalid_type();
+            let start = self.var_size_path_index(invalid_probe, obj, false);
+            if let Some(start) = start.filter(|_| is_value_or_type) {
+                let valid = self.valid_cycle(start);
+                if !valid {
+                    let invalid = self.invalid_type();
+                    match self.objects.get_mut(obj) {
+                        ObjectData::Const(c) => c.set_typ(invalid),
+                        ObjectData::Var(v) => v.set_typ(invalid),
+                        ObjectData::TypeName(tn) => tn.set_typ(invalid),
+                        _ => {}
+                    }
                 }
             }
             return;
@@ -112,8 +134,7 @@ impl Checker {
             _ => return,
         };
 
-        // grey: mark as being-checked for cycle reporting (full validCycle is
-        // deferred to cycles.go, chunk 33).
+        // grey: mark as being-checked for cycle reporting (`validCycle` above).
         self.push(obj);
 
         // Save/restore the environment, set it up from the declaration info.
@@ -129,6 +150,7 @@ impl Checker {
         let saved_decl = self.env.decl;
         // `check.environment = environment{scope: d.file, version: d.version}`
         let saved_call_or_recv = std::mem::replace(&mut self.env.has_call_or_recv, false);
+        let saved_in_tparam_list = std::mem::replace(&mut self.env.in_tparam_list, false);
         self.env.scope = file_scope;
         self.env.version = version;
 
@@ -180,7 +202,49 @@ impl Checker {
         self.env.version = saved_version;
         self.env.decl = saved_decl;
         self.env.has_call_or_recv = saved_call_or_recv;
+        self.env.in_tparam_list = saved_in_tparam_list;
         self.pop();
+    }
+
+    /// Whether the cycle `obj_path[start..]` (closed by a reference back to
+    /// `obj_path[start]`) is valid; an invalid one is reported.
+    ///
+    /// Equivalent to `Checker.validCycle` (decl.go): a cycle through a type
+    /// parameter list reaching a generic type is valid (go.dev/issue/68162);
+    /// one of only constants and variables is reported later by
+    /// `init_order`; one of only types (and functions) needs at least one
+    /// type definition — a cycle of aliases alone would expand forever
+    /// (`type A = *A`). Anything else is `cycleError(cycle, firstInSrc)`.
+    pub(crate) fn valid_cycle(&mut self, start: usize) -> bool {
+        let mut tpar_cycle = false;
+        let mut nval = 0usize;
+        let mut ndef = 0usize;
+        let len = self.obj_path.len() - start;
+        for &o in &self.obj_path[start..] {
+            match self.objects.get(o) {
+                ObjectData::Const(_) | ObjectData::Var(_) => nval += 1,
+                ObjectData::TypeName(_) => {
+                    // A generic type reached from inside a type parameter
+                    // list: a cycle through that list.
+                    let generic = o
+                        .typ(&self.objects)
+                        .map_or(false, |t| crate::predicates::is_generic(&self.types, t));
+                    if self.env.in_tparam_list && generic {
+                        tpar_cycle = true;
+                        break;
+                    }
+                    if !self.type_name_is_alias(o) {
+                        ndef += 1;
+                    }
+                }
+                _ => {} // Func: ignored for now (as in go/types)
+            }
+        }
+        if tpar_cycle || nval == len || (nval == 0 && ndef > 0) {
+            return true;
+        }
+        self.var_size_cycle_error(start);
+        false
     }
 
     /// Type-check a constant declaration.
@@ -853,6 +917,11 @@ impl Checker {
         tparams: &[TypeId],
         field_of: &[usize],
     ) {
+        // Signal to cycle detection that we are in a type parameter list
+        // (`check.inTParamList = true; defer … = false`). Only one list is
+        // open at a time: a declaration checked from inside starts afresh
+        // (`obj_decl` resets the environment).
+        self.env.in_tparam_list = true;
         let invalid = self.invalid_type();
         let mut bound: TypeId = invalid;
         let mut last_fi: Option<usize> = None;
@@ -880,6 +949,7 @@ impl Checker {
             }
             set_constraint(&mut self.types, tp, bound);
         }
+        self.env.in_tparam_list = false;
     }
 
     /// Declare a single type parameter `name` in `scope`.

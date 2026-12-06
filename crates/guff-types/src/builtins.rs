@@ -1033,7 +1033,8 @@ impl Checker {
     }
 
     /// `check.cycleError(cycle, firstInSrc(cycle))` for the cycle
-    /// `obj_path[i..]` found by `has_var_size` or `is_complete`.
+    /// `obj_path[i..]` found by `has_var_size`, `is_complete` or
+    /// `valid_cycle`.
     ///
     /// Go adds a `\t%s refers to %s` line per edge; guff keeps the first
     /// line only (as `valid_type_cycle_error` does). An instance shares its

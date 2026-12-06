@@ -56,7 +56,7 @@ pub struct Action {
 ///
 /// Valid only for the duration of checking a specific object. Equivalent to
 /// Go's embedded `environment` struct (`check.go`). Only the fields needed so
-/// far are present; `errpos`, `in_tparam_list`, `has_label`, etc. are added on
+/// far are present; `errpos`, `has_label`, etc. are added on
 /// demand.
 #[derive(Debug, Default)]
 pub struct Environment {
@@ -81,6 +81,12 @@ pub struct Environment {
     /// lazily from inside an expression (`obj_decl`) or a function body
     /// starts from `false` and cannot leak its calls into the caller.
     pub(crate) has_call_or_recv: bool,
+    /// Set while the constraints of a type parameter list are being
+    /// resolved (Go's `environment.inTParamList`). `valid_cycle` accepts a
+    /// cycle through a generic type reached from there (go.dev/issue/68162).
+    /// Part of the environment so a declaration checked lazily from inside
+    /// the list (`obj_decl`) or a function body starts from `false`.
+    pub(crate) in_tparam_list: bool,
 }
 
 /// The type checker state.
@@ -196,6 +202,9 @@ pub struct Checker {
     pub delayed: Vec<Action>,
     /// Path of object dependencies during checking (for cycle reporting).
     pub obj_path: Vec<ObjectId>,
+    /// The head name of the expression [`Checker::typ_probe`] is probing
+    /// (as an address), where go/types' `ident` has `wantType = false`.
+    pub(crate) probe_head: Option<usize>,
     /// Package-level constants and variables whose declaration has been
     /// checked (go/types' black color). Their type alone cannot tell: the
     /// resolver seeds them with `Typ[Invalid]`, and a failed initializer
@@ -584,6 +593,7 @@ impl Checker {
             methods: HashMap::default(),
             delayed: Vec::new(),
             obj_path: Vec::new(),
+            probe_head: None,
             decl_done: crate::hash::HashSet::default(),
             var_size_path: Vec::new(),
             var_size: HashMap::default(),
@@ -763,6 +773,7 @@ impl Checker {
             methods: HashMap::default(),
             delayed: Vec::new(),
             obj_path: Vec::new(),
+            probe_head: None,
             decl_done: crate::hash::HashSet::default(),
             var_size_path: Vec::new(),
             var_size: HashMap::default(),

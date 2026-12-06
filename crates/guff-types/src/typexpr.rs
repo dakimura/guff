@@ -71,8 +71,17 @@ impl Checker {
     /// callers apply [`Self::non_generic`] to a successful probe (`new(G)`,
     /// the conversion `G(x)`); failing the probe would re-evaluate the
     /// operand as a value.
+    ///
+    /// The name at the head of the probed expression (under parentheses,
+    /// `*` and a selector) is where go/types' `exprInternal` calls
+    /// `ident` with `wantType = false`: a type name that already has a type
+    /// is not declared again there, so a grey one is no cycle
+    /// (`const k = unsafe.Sizeof(new(T))` inside `T`'s array length). Names
+    /// inside a type literal (`[]T(nil)`) are types (`wantType = true`).
     pub(crate) fn typ_probe(&mut self, e: &Expr) -> TypeId {
+        let saved = self.probe_head.replace(probe_head(e));
         let t = self.typ_internal(e);
+        self.probe_head = saved;
         self.record_type_and_value(e, OperandMode::TypeExpr, t, None);
         t
     }
@@ -434,9 +443,18 @@ impl Checker {
         // Dot-import use is marked after the not-a-type return (go/types).
         self.mark_dot_import_use(Some(found_scope), name);
 
-        // The type name hasn't been checked yet — force it now (chunk 23 wires
-        // objDecl; recovers the chunk-21 deferral).
-        if obj.typ(&self.objects).is_none() {
+        // go/types calls objDecl when the type name has no type yet, or when
+        // it is from the current package (a type is wanted here): a type
+        // name still being declared is then a cycle `validCycle` may reject
+        // (`type A = *A`). Never for another package's objects
+        // (go.dev/issue/69912). A TypeName that has a type and is not on the
+        // path is black, where objDecl returns at once; skip the call then.
+        let want_type = self.probe_head != Some(id as *const Ident as usize);
+        if obj.typ(&self.objects).is_none()
+            || (want_type
+                && obj.pkg(&self.objects) == Some(self.pkg)
+                && self.obj_path.contains(&obj))
+        {
             self.obj_decl(obj);
         }
         match obj.typ(&self.objects) {
@@ -704,5 +722,24 @@ impl Checker {
             }
         }
         None
+    }
+}
+
+/// The address of the name at the head of `e` as go/types' `exprInternal`
+/// reaches it in value context — through parentheses, `*` and the operand
+/// of a selector — or `0` if there is none. Not through an index: go/types
+/// evaluates a generic type's instance `T[int]` again as a type
+/// (`indexExpr` → `check.typ`), so its name is a type name there. See
+/// [`Checker::typ_probe`].
+fn probe_head(e: &Expr) -> usize {
+    let mut e = e;
+    loop {
+        e = match e {
+            Expr::Ident(id) => return id as *const Ident as usize,
+            Expr::ParenExpr(p) => &p.x,
+            Expr::StarExpr(s) => &s.x,
+            Expr::SelectorExpr(sel) => &sel.x,
+            _ => return 0,
+        };
     }
 }

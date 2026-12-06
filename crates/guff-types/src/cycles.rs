@@ -28,8 +28,8 @@
 //! - `isComplete` (go1.27, replacing `finiteSize`) is ported as
 //!   [`Checker::is_complete`]; guff has no separate `Named` RHS, so it
 //!   follows `pending_underlying` instead of `fromRHS`.
-//! - The multi-line `cycleError` detail (one "X refers to Y" line per edge,
-//!   with per-object positions) — we report a single concise message (D07).
+//! - The `\tX refers to Y` continuation lines of `cycleError` — guff reports
+//!   the first line only.
 //! - The alias `fromRHS`/`validAlias` reset — we set the `TypeName`'s type to
 //!   `Typ[Invalid]` directly instead.
 
@@ -127,10 +127,10 @@ impl Checker {
 
     /// Report a type-declaration cycle.
     ///
-    /// Simplified port of `Checker.cycleError`: we emit a single
-    /// [`Code::InvalidDeclCycle`] message. For multi-type cycles we render the
-    /// "X refers to Y refers to … refers to X" chain inline rather than as Go's
-    /// per-edge multi-line diagnostic (which needs per-object positions, D07).
+    /// Port of `Checker.cycleError`'s first line: `invalid recursive type: X
+    /// refers to itself` for a self reference, else `invalid recursive type
+    /// X`. Go adds a `\tX refers to Y` line per edge; guff keeps the first
+    /// line only (as `var_size_cycle_error` and `valid_type` do).
     fn cycle_error(&mut self, cycle: &[ObjectId]) {
         let start = first_in_src(self, cycle);
         let obj = cycle[start];
@@ -140,18 +140,7 @@ impl Checker {
         let msg = if cycle.len() == 1 {
             format!("invalid recursive type: {} refers to itself", name)
         } else {
-            // cycle[start] -> cycle[start+1] -> ... -> cycle[start] (wrap)
-            let mut chain: Vec<String> = Vec::with_capacity(cycle.len() + 1);
-            for i in 0..cycle.len() {
-                let cur = cycle[(start + i) % cycle.len()];
-                chain.push(cur.name(&self.objects).to_string());
-            }
-            chain.push(name.clone()); // close the loop
-            format!(
-                "invalid recursive type {}: {}",
-                name,
-                chain.join(" refers to ")
-            )
+            format!("invalid recursive type {}", name)
         };
 
         self.error(pos, Code::InvalidDeclCycle, msg);
