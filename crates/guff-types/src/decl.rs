@@ -83,7 +83,11 @@ impl Checker {
 
         // black: already type-checked. `Const`/`Var` carry a `Typ[Invalid]`
         // placeholder from the resolver; treat that as "not yet checked" so we
-        // run their declaration (chunk 23b).
+        // run their declaration (chunk 23b) — unless it has run already and
+        // left the type invalid.
+        if self.decl_done.contains(&obj) {
+            return;
+        }
         let placeholder = self.invalid_type();
         match obj.typ(&self.objects) {
             Some(t) if t != placeholder => return, // genuinely black
@@ -162,7 +166,14 @@ impl Checker {
                     None => (None, None, Vec::new()),
                 };
                 self.var_decl(obj, &lhs, vtyp, init);
+                // An n:1 declaration has given every variable on the left
+                // its type (go/types: `objDecl` blackens a white object
+                // whose type is set).
+                self.decl_done.extend(lhs.iter().copied());
             }
+        }
+        if matches!(kind, DeclKind::Const | DeclKind::Var) {
+            self.decl_done.insert(obj);
         }
 
         self.env.scope = saved_scope;

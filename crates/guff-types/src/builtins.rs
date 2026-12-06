@@ -100,7 +100,7 @@ impl Checker {
                 // `single_value` must not reduce it first.
                 let a = &call.args[0];
                 let mut op = Operand::invalid();
-                self.raw_expr(&mut op, a, None, None);
+                self.raw_expr(&mut op, a, None, None, false);
                 self.exclude(&mut op, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
                 let tuple = op.typ.filter(|_| op.mode != OperandMode::Invalid).filter(
                     |t| matches!(self.types.get(*t), crate::arena::TypeData::Tuple(_)),
@@ -126,9 +126,9 @@ impl Checker {
                 }
             } else {
                 for a in &call.args {
-                    // `genericExpr`: rawExpr, exclude, singleValue.
+                    // `exprList` → `expr`: rawExpr, exclude, singleValue.
                     let mut op = Operand::invalid();
-                    self.raw_expr(&mut op, a, None, None);
+                    self.raw_expr(&mut op, a, None, None, false);
                     self.exclude(&mut op, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
                     self.single_value(&mut op);
                     args.push(op);
@@ -1236,6 +1236,14 @@ impl Checker {
             self.invalid_type()
         };
         if is_valid(&self.types, t) {
+            // `exprOrType(x, arg, false)`: a bare generic type is rejected
+            // (`nonGeneric`), and `new` gives up.
+            x.mode = OperandMode::TypeExpr;
+            x.typ = Some(t);
+            self.non_generic(x, arg, None);
+            if x.mode == OperandMode::Invalid {
+                return false;
+            }
             // go/types: `new(T)` → `check.validVarType(arg, x.typ())`.
             self.valid_var_type(arg.pos().0 as u32, t);
             x.mode = OperandMode::Value;
@@ -1257,7 +1265,7 @@ impl Checker {
         self.delayed.truncate(delayed_mark);
 
         // new(expr): the operand's type is the allocated type.
-        self.raw_expr_or_type(x, arg);
+        self.raw_expr_or_type(x, arg, false);
         if x.mode == OperandMode::Invalid {
             x.typ = Some(self.invalid_type());
             return false;

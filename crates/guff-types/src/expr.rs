@@ -15,11 +15,10 @@
 //!
 //! ## Deferrals (chunk-25a, see §8)
 //!
-//! - target `T`/`hint`, `genericExpr`/`exprOrType`/`exprWithHint`,
-//!   `nonGeneric`/`pendingType`, and `record`/`recordUse` are omitted (no Info
-//!   recording — §18b). `singleValue` landed 2026-08-11 and `exclude`
+//! - `pendingType` is omitted. `singleValue` landed 2026-08-11 and `exclude`
 //!   2026-12-05 (`expr` rejects a built-in, a type and a no-value call;
-//!   [`Checker::raw_expr_or_type`] is the `exprOrType` form).
+//!   [`Checker::raw_expr_or_type`] is the `exprOrType` form); `nonGeneric`
+//!   and `genericExpr` ([`Checker::generic_expr`], `allowGeneric`) 2026-12-06.
 //! - `usedVars`/`addDeclDep` (use & dependency tracking), dot-import marking,
 //!   `verifyVersionf` gates on `any`/`comparable`, and the broken-alias check
 //!   are omitted.
@@ -77,30 +76,48 @@ impl Checker {
         matches!(self.types.get(u), TypeData::Signature(_)).then_some(Target { sig: u })
     }
 
-    /// Instantiate a generic function value from the type it is assigned to.
+    /// Reject a generic type or function used without instantiation, unless
+    /// `t` is a function-typed target a generic function value can have its
+    /// type arguments inferred from (`var f func(int) = id`).
     ///
-    /// Go's `nonGeneric` also rejects a generic function or type used without
-    /// instantiation; guff has never reported that, and adding the rejection
-    /// here would be a new diagnostic rather than a new acceptance, so only the
-    /// reverse-inference arm is ported.
-    pub(crate) fn non_generic(&mut self, x: &mut Operand, e: &Expr, t: Target) {
+    /// Equivalent to `Checker.nonGeneric`: reports `cannot use generic type G
+    /// without instantiation` (a named type or alias with type parameters) or
+    /// `cannot use generic function f without instantiation` at `e`, and
+    /// invalidates `x` (mode and type).
+    pub(crate) fn non_generic(&mut self, x: &mut Operand, e: &Expr, t: Option<Target>) {
         if x.mode == OperandMode::Invalid || x.mode == OperandMode::NoValue {
             return;
         }
         let Some(typ) = x.typ else { return };
-        let generic = matches!(self.types.get(typ), TypeData::Signature(s) if s
-            .type_params()
-            .is_some_and(|l| !l.is_empty()));
-        if generic {
-            self.func_inst(x, e, &[], e.pos().0 as u32, true, Some(t));
-        }
+        // `isGeneric` holds only for a named type or an alias.
+        let what = if crate::predicates::is_generic(&self.types, typ) {
+            "type"
+        } else if matches!(self.types.get(typ), TypeData::Signature(s)
+            if s.type_params().is_some_and(|l| !l.is_empty()))
+        {
+            if let Some(t) = t {
+                self.func_inst(x, e, &[], e.pos().0 as u32, true, Some(t));
+                return;
+            }
+            "function"
+        } else {
+            return;
+        };
+        let es = crate::exprstring::expr_string(e);
+        self.error(
+            e.pos().0 as u32,
+            Code::WrongTypeArgCount,
+            format!("cannot use generic {what} {es} without instantiation"),
+        );
+        x.mode = OperandMode::Invalid;
+        x.typ = Some(self.invalid_type());
     }
 
     /// Type-check the expression `e`, recording the result in `x`.
     ///
     /// Equivalent to `Checker.expr` (without the assignment target).
     pub fn expr<'a>(&mut self, x: &mut Operand<'a>, e: &'a Expr) -> ExprKind {
-        let kind = self.raw_expr(x, e, None, None);
+        let kind = self.raw_expr(x, e, None, None, false);
         self.exclude(x, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
         self.single_value(x);
         kind
@@ -115,8 +132,18 @@ impl Checker {
     /// so a composite type literal is left to the caller; it is the shape of
     /// the old `expr` before `exclude` was ported, minus nothing but the
     /// no-value case.
-    pub(crate) fn raw_expr_or_type<'a>(&mut self, x: &mut Operand<'a>, e: &'a Expr) -> ExprKind {
-        let kind = self.raw_expr(x, e, None, None);
+    ///
+    /// `allow_generic` is go/types' parameter of the same name: set for the
+    /// callee of a call and the operand of an index expression, where a
+    /// generic type or function is about to be instantiated; otherwise
+    /// [`Checker::non_generic`] rejects one.
+    pub(crate) fn raw_expr_or_type<'a>(
+        &mut self,
+        x: &mut Operand<'a>,
+        e: &'a Expr,
+        allow_generic: bool,
+    ) -> ExprKind {
+        let kind = self.raw_expr(x, e, None, None, allow_generic);
         self.exclude(x, EXCLUDE_NOVALUE);
         self.single_value(x);
         kind
@@ -156,24 +183,28 @@ impl Checker {
         e: &'a Expr,
         t: Option<Target>,
     ) -> ExprKind {
-        let kind = self.raw_expr(x, e, None, t);
+        let kind = self.raw_expr(x, e, None, t, false);
         self.exclude(x, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
         self.single_value(x);
         kind
     }
 
-    /// Type-check `e` where `hint` is the element type of the enclosing
+    /// Type-check `e` where the result may also be a generic function value
+    /// (it is left to the following `assignment` to infer its type arguments
+    /// or reject it). `hint`, when set, is the element type of the enclosing
     /// composite literal (so a typeless inner `{...}` picks it up).
     ///
-    /// Equivalent to `Checker.exprWithHint`. Only a bare `CompositeLit`
-    /// consumes the hint; every other expression form ignores it.
-    pub fn expr_with_hint<'a>(
+    /// Equivalent to `Checker.genericExpr` (composite-literal elements and
+    /// keys, a map index, a send's value, call arguments). Only a bare
+    /// `CompositeLit` consumes the hint; every other expression form ignores
+    /// it.
+    pub fn generic_expr<'a>(
         &mut self,
         x: &mut Operand<'a>,
         e: &'a Expr,
-        hint: TypeId,
+        hint: Option<TypeId>,
     ) -> ExprKind {
-        let kind = self.raw_expr(x, e, Some(hint), None);
+        let kind = self.raw_expr(x, e, hint, None, true);
         self.exclude(x, EXCLUDE_NOVALUE | EXCLUDE_BUILTIN | EXCLUDE_TYPEXPR);
         self.single_value(x);
         kind
@@ -214,7 +245,9 @@ impl Checker {
 
     /// Type-check `e` as a type expression when possible, otherwise as a value.
     ///
-    /// Equivalent to `Checker.exprOrType` (without the `allowGeneric` path).
+    /// Equivalent to `Checker.exprOrType` with `allowGeneric` (its only use
+    /// here is the callee of a call): a bare generic type is left to the
+    /// conversion, which rejects it.
     pub(crate) fn expr_or_type<'a>(&mut self, x: &mut Operand<'a>, e: &'a Expr) {
         // Probing as a type is not free: `typ` *reports* on the way, so
         // `(*p)()` — a call through a `*func()` variable, which is syntactically
@@ -225,7 +258,7 @@ impl Checker {
         // packages of exactly this shape. Roll the probe's diagnostics back,
         // the way `builtin_new` already does for `new(x)`.
         if !may_denote_type(e) {
-            self.raw_expr_or_type(x, e);
+            self.raw_expr_or_type(x, e, true);
             return;
         }
         let mark = self.errors.len();
@@ -247,37 +280,38 @@ impl Checker {
             // delayed actions; the probe's (`validVarType`, type-argument
             // verification) would report a second time.
             self.delayed.truncate(delayed_mark);
-            self.raw_expr_or_type(x, e);
+            self.raw_expr_or_type(x, e, true);
         }
     }
 
     /// The dispatch wrapper around [`Checker::expr_internal`].
     ///
-    /// Equivalent to `Checker.rawExpr` (minus `nonGeneric`/`pendingType`/
-    /// `record`, which are deferred). `hint`, when set, is the composite
-    /// literal element type threaded to a bare inner `{...}`. Returns the
-    /// expression's [`ExprKind`] (conversion/expression/statement).
+    /// Equivalent to `Checker.rawExpr` (minus `pendingType`, which is
+    /// deferred). `hint`, when set, is the composite literal element type
+    /// threaded to a bare inner `{...}`. Unless `allow_generic`, a generic
+    /// type or function value is rejected ([`Checker::non_generic`]; `t` may
+    /// instantiate the function instead). Returns the expression's
+    /// [`ExprKind`] (conversion/expression/statement).
     pub(crate) fn raw_expr<'a>(
         &mut self,
         x: &mut Operand<'a>,
         e: &'a Expr,
         hint: Option<TypeId>,
         t: Option<Target>,
+        allow_generic: bool,
     ) -> ExprKind {
         let kind = self.expr_internal(x, e, hint, t);
         // Go's `rawExpr` tail sets `x.expr = e` before recording, so the
         // delayed-untyped machinery (`update_expr_type`, which keys on the
         // operand's expr) sees the full source node. Mirror that here.
         x.expr = Some(e);
-        // `nonGeneric`: a bare generic function value assigned to a function
-        // type gets its type arguments from that type.
-        if let Some(t) = t {
+        if !allow_generic {
             self.non_generic(x, e, t);
         }
         // Record the type (and constant value) of `e` in `Info.Types`
         // (Go's `rawExpr` tail `check.record(x)`, chunk 50).
         self.record(x, e);
-        // DEFERRED: nonGeneric(x), pendingType(x).
+        // DEFERRED: pendingType(x).
         kind
     }
 
@@ -315,7 +349,10 @@ impl Checker {
             // builder with a signature-less function literal, whose parameters
             // then could not be declared, so `input` looked like a captured
             // free variable.
-            Expr::ParenExpr(p) => return self.raw_expr(x, &p.x, None, t),
+            //
+            // The target is dropped too: `var f func(int) int = (id)` is
+            // `cannot use generic function id without instantiation`.
+            Expr::ParenExpr(p) => return self.raw_expr(x, &p.x, None, None, false),
             Expr::StarExpr(st) => self.star_expr(x, st),
             // Channel receive `<-ch` is a valid statement (select case / bare
             // ExprStmt). Go's exprInternal returns `statement` for `token.ARROW`.
@@ -390,7 +427,7 @@ impl Checker {
     /// Without this branch the type case fell through to the indirection path
     /// and was rejected outright with "invalid indirect of T (Type)".
     fn star_expr<'a>(&mut self, x: &mut Operand<'a>, e: &'a StarExpr) {
-        self.raw_expr_or_type(x, &e.x);
+        self.raw_expr_or_type(x, &e.x, false);
         if x.mode == OperandMode::Invalid {
             return;
         }

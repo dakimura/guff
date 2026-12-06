@@ -196,6 +196,12 @@ pub struct Checker {
     pub delayed: Vec<Action>,
     /// Path of object dependencies during checking (for cycle reporting).
     pub obj_path: Vec<ObjectId>,
+    /// Package-level constants and variables whose declaration has been
+    /// checked (go/types' black color). Their type alone cannot tell: the
+    /// resolver seeds them with `Typ[Invalid]`, and a failed initializer
+    /// leaves that in place, so without this every use of `var v = undef`
+    /// checked the declaration again and repeated its errors.
+    pub(crate) decl_done: crate::hash::HashSet<ObjectId>,
     /// The `obj_path` entries pushed by `has_var_size` for a `Named` type,
     /// as `(index into obj_path, the Named)`. go/types gives every instance
     /// its own `TypeName`, so `objPathIdx[t.obj]` tells `T[int]` from `T`;
@@ -578,6 +584,7 @@ impl Checker {
             methods: HashMap::default(),
             delayed: Vec::new(),
             obj_path: Vec::new(),
+            decl_done: crate::hash::HashSet::default(),
             var_size_path: Vec::new(),
             var_size: HashMap::default(),
             pending_underlying: HashMap::default(),
@@ -756,6 +763,7 @@ impl Checker {
             methods: HashMap::default(),
             delayed: Vec::new(),
             obj_path: Vec::new(),
+            decl_done: crate::hash::HashSet::default(),
             var_size_path: Vec::new(),
             var_size: HashMap::default(),
             pending_underlying: HashMap::default(),

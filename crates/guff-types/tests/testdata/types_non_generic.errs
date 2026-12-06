@@ -1,0 +1,44 @@
+a.go:13:8: cannot use generic type G without instantiation
+a.go:14:6: cannot use generic type G without instantiation
+a.go:15:8: cannot use generic type G[T any] without instantiation
+a.go:16:10: cannot use generic type G without instantiation
+a.go:17:8: cannot use generic type A without instantiation
+a.go:18:6: cannot use generic type A without instantiation
+a.go:19:6: cannot use generic type S without instantiation
+a.go:20:6: cannot use generic type S[T any] without instantiation
+a.go:26:6: cannot use generic function id without instantiation
+a.go:27:14: cannot use generic type G without instantiation
+a.go:28:7: cannot use generic type G without instantiation
+a.go:30:7: cannot use generic type A without instantiation
+a.go:32:14: cannot use generic type G without instantiation
+a.go:33:4: G (type) is not an expression
+a.go:34:12: G (type) is not an expression
+a.go:35:18: G (type) is not an expression
+a.go:36:6: cannot use generic type G without instantiation
+a.go:36:11: cannot use generic type G without instantiation
+a.go:37:10: cannot use generic type G without instantiation
+a.go:38:7: cannot use generic type G without instantiation
+a.go:41:8: 0 is not a type
+a.go:42:6: cannot use generic type G without instantiation
+a.go:44:7: cannot use generic function id without instantiation
+a.go:45:12: cannot use generic function id without instantiation
+a.go:46:14: cannot use generic function id without instantiation
+a.go:47:22: G (type) is not an expression
+a.go:48:26: cannot use generic type G without instantiation
+a.go:49:26: cannot use generic function id without instantiation
+a.go:50:7: cannot use generic type G without instantiation
+a.go:51:7: cannot use generic type G without instantiation
+a.go:52:7: cannot use generic type G without instantiation
+a.go:53:6: cannot use generic type G without instantiation
+a.go:54:6: cannot use generic type A without instantiation
+a.go:56:9: cannot use generic type G without instantiation
+a.go:58:18: cannot use generic type G without instantiation
+a.go:59:10: cannot use generic type G without instantiation
+a.go:61:8: G (type) is not an expression
+a.go:62:12: cannot use generic type G without instantiation
+a.go:64:9: cannot use generic type G without instantiation
+a.go:65:5: cannot use generic type G without instantiation
+a.go:66:8: cannot use generic type G without instantiation
+a.go:67:5: cannot use generic type G without instantiation
+a.go:69:2: cannot use generic type G without instantiation
+a.go:70:6: cannot use generic type G without instantiation
