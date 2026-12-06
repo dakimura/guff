@@ -1226,7 +1226,7 @@ impl Checker {
         // (`[]int`, `map[k]v`, `struct{...}`), so probe the argument as a type
         // first and roll back the "is not a type" diagnostics that probe emits
         // when it turns out to be a value.
-        let mark = self.errors.len();
+        let mark = self.errors_mark();
         let delayed_mark = self.delayed.len();
         // Only shapes that can name a type are probed: any other one would
         // reach `typ`'s `default` arm, which evaluates the argument as a value
@@ -1261,7 +1261,7 @@ impl Checker {
             x.typ = Some(self.invalid_type());
             return false;
         }
-        self.errors.truncate(mark);
+        self.rollback_errors(mark);
         // As in `expr_or_type`: the value path queues its own delayed actions.
         self.delayed.truncate(delayed_mark);
 

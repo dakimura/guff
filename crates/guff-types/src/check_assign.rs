@@ -1238,10 +1238,12 @@ impl Checker {
         let want: Vec<Option<TypeId>> = lhs.iter().map(|&v| v.typ(&self.objects)).collect();
         let have = self.types_summary(&have, false, false);
         let want = self.types_summary(&want, false, false);
-        self.error(
+        // go/types: three `err.addf` sub-errors (`have`/`want` lines).
+        self.error_with_lines(
             at,
             Code::WrongResultCount,
-            format!("{} return values\n\thave {}\n\twant {}", qualifier, have, want),
+            format!("{} return values", qualifier),
+            &[format!("have {}", have), format!("want {}", want)],
         );
     }
 

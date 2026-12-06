@@ -261,7 +261,7 @@ impl Checker {
             self.raw_expr_or_type(x, e, true);
             return;
         }
-        let mark = self.errors.len();
+        let mark = self.errors_mark();
         let delayed_mark = self.delayed.len();
         let t = self.typ_probe(e);
         // A type literal is a type even when it is broken (`[-1]int(nil)`):
@@ -275,7 +275,7 @@ impl Checker {
             x.expr = Some(e);
             self.record_type_and_value(e, OperandMode::TypeExpr, t, None);
         } else {
-            self.errors.truncate(mark);
+            self.rollback_errors(mark);
             // The value path below re-evaluates `e` and queues its own
             // delayed actions; the probe's (`validVarType`, type-argument
             // verification) would report a second time.

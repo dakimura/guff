@@ -116,7 +116,7 @@ impl Checker {
                 }
             }
             Expr::IndexListExpr(ie) => {
-                let mark = self.errors.len();
+                let mark = self.errors_mark();
                 self.raw_expr_or_type(x, &ie.x, true);
                 if self.is_generic_func_value(x) {
                     was_generic = true;
@@ -134,7 +134,7 @@ impl Checker {
                     // `iter.Seq2[[]T, error](fn)` was reported as "cannot index
                     // iter.Seq2[K, V any]" and took its package with it. Nine of
                     // jaeger's packages are that one line.
-                    self.errors.truncate(mark);
+                    self.rollback_errors(mark);
                     self.expr_or_type(x, &call.fun);
                 } else if x.mode == OperandMode::Invalid {
                     // go/types: `check.use(e.indices...)` in `indexExpr`.
@@ -905,16 +905,16 @@ impl Checker {
                 .collect();
             let have = self.types_summary(&have, false, ddd);
             let want = self.types_summary(&want, variadic, false);
-            self.error(
+            // go/types: three `err.addf` sub-errors (`have`/`want` lines).
+            self.error_with_lines(
                 at as u32,
                 Code::WrongArgCount,
                 format!(
-                    "{} arguments in call to {}\n\thave {}\n\twant {}",
+                    "{} arguments in call to {}",
                     qualifier,
                     crate::exprstring::expr_string(&call.fun),
-                    have,
-                    want
                 ),
+                &[format!("have {}", have), format!("want {}", want)],
             );
             return None;
         }
@@ -997,9 +997,9 @@ impl Checker {
                 // argument — must leave no trace: the caller evaluates it
                 // again the ordinary way, and without undoing this probe every
                 // error inside it is reported twice.
-                let mark = self.errors.len();
+                let mark = self.errors_mark();
                 if !self.index_expr(x, ie) {
-                    self.errors.truncate(mark);
+                    self.rollback_errors(mark);
                     *x = Operand::invalid();
                     return None;
                 }
@@ -1013,12 +1013,12 @@ impl Checker {
                 )
             }
             Expr::IndexListExpr(ie) => {
-                let mark = self.errors.len();
+                let mark = self.errors_mark();
                 self.raw_expr_or_type(x, &ie.x, true);
                 if !self.is_generic_func_value(x) {
                     // Not a generic function: undo the evaluation and let the
                     // ordinary path (conversion, indexing, error) handle it.
-                    self.errors.truncate(mark);
+                    self.rollback_errors(mark);
                     *x = Operand::invalid();
                     return None;
                 }

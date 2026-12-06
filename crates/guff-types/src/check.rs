@@ -903,7 +903,6 @@ impl Checker {
 
         // Collect the dependency's diagnostics, then restore the caller's state.
         let dep_errors = std::mem::replace(&mut self.errors, saved_errors);
-        let dep_first_err = self.first_err.take();
         self.pkg = saved_pkg;
         self.info = saved_info;
         self.files = saved_files;
@@ -921,8 +920,10 @@ impl Checker {
         self.env = saved_env;
         self.mono = saved_mono;
         // Surface dependency diagnostics alongside the caller's.
+        // A dependency is its own go/types `Checker`: its errors do not make
+        // the caller's later follow-on messages droppable (`report`).
         self.errors.extend(dep_errors);
-        self.first_err = saved_first_err.or(dep_first_err);
+        self.first_err = saved_first_err;
 
         self.importing.pop();
         Some(dep_pkg)
