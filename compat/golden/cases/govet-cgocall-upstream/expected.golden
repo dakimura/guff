@@ -1,0 +1,47 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-cgocall-upstream
+# Produced by running golangci-lint on compat/golden/cases/govet-cgocall-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+a/cgo.go:16:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:17:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:20:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:21:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:24:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:25:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:28:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:29:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:32:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:33:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:36:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:37:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:40:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+a/cgo.go:41:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:29:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:33:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:34:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:42:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:44:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:48:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:50:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:54:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:55:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:56:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:57:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:62:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:66:8:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:67:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:68:27:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:69:33:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:75:7:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:80:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:82:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:84:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+shapes/shapes.go:89:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+typeparams/typeparams.go:16:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+typeparams/typeparams.go:17:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+typeparams/typeparams.go:20:6:govet::cgocall: possibly passing Go type with embedded pointer to C
+typeparams/typeparams.go:21:6:govet::cgocall: possibly passing Go type with embedded pointer to C

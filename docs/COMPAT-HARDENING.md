@@ -10351,7 +10351,7 @@ guff は 4 件を返した。**これを穴と呼ぶ前に**、同じソース�
 |-------|------|
 | `gocritic/whyNoLint` | 説明のない `//nolint` を報告する checker だが、その `//nolint` 自身が同じ行の findings を抑止するため、golangci-lint の出力に現れない（上流に食わせても 0 件）。単体テストでのみ検証可能。 |
 | `govet/framepointer` | **golangci-lint は `.s` ファイルの診断を 1 件も出さない**。同じ fixture に `go vet` を食わせると framepointer 2 件 + asmdecl 4 件が出るのに、golangci-lint 2.12.2 は 0 件（`GOARCH` を合わせても、ホスト arch のままでも同じ）。**この行の以前の理由（GOARCH がホスト依存だから）は誤り**で、ケース単位の環境変数を入れても解けない — その仕組み自体は 2026-08-11（2 本目）で入れてあり、`SA1027` はそれで回収できた。単体テストでのみ検証可能。 |
-| `govet/cgocall` | `import "C"` を含むファイルが要る。cgo と C コンパイラを CI ゲートの前提にしたくない。単体テストでのみ検証可能。 |
+| `govet/cgocall` | ~~`import "C"` を含むファイルが要る。cgo と C コンパイラを CI ゲートの前提にしたくない。単体テストでのみ検証可能。~~ **解消（2026-12-07）**：`*-cgo` の golden case が既に CI で回っていたので、golden `govet-cgocall-upstream` を足した。足してみると guff は cgo package で 1 件も出していなかった（下の 2026-12-07 の項）。 |
 | `govet/asmdecl`（**未実装**） | `framepointer` と同じ理由で、実装しても観測できない。実測（2026-08-13）: 引数サイズを意図的に間違えた `a_arm64.s` に `go vet` は `[arm64] Add: wrong argument size 8; expected $...-24` を出すが、golangci-lint 2.12.2 は **0 件**。**golangci-lint は `.s` の診断を 1 件も出さない**。移植の是非とは別に、ゲートに載せる方法が無い。 |
 
 ### 意図的な非互換: revive の importer 盲目には追従しない `[決定 2026-08-10]`
@@ -39750,3 +39750,16 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - go-critic の `goStdlib` は上流の表をそのまま転記した。go1.27.1 の `go list std` との差は、上流の表にだけある internal 3 件だけ。
   - importShadow は、型情報があれば `defs`/`implicits` から PkgName を引き、名前と path を取る。
 - **測定**: 新しい golden case `importliterals`（27 package、stub module 4 つ）で上流の 55 キーと一致した。fix tier の baseline（109 行）も一致した。importas の別名修正と modernize の rangeint が `t.Duration(lim)` を書く形も含む。raw literal に対する ireturn・mirror・revive は、上流と同じ `Trim` なので変更していない。
+
+### 2026-12-07 — govet cgocall が cgo package で 1 件も出ていなかった（raw ファイルの再型検査を移植）
+
+- **症状**: `docs/COVERAGE.md` で `never`（どのゲートでも一度も発火していない）だった check の 1 つ。x/tools v0.52 の cgocall testdata（a・b・c・typeparams）では、golangci-lint 2.15.0 が 18 件を出すのに guff は 0 件だった。原因は 2 つある。
+  - スケジュールの import gate（`analyzer_applies_to_package`）が「imports に `runtime/cgo` か `C` があるか」で判定していた。lister は `C` を imports に入れず、`runtime/cgo` も Deps にしか入れないので、cgo package は全部 skip されていた。
+  - analyzer は pass のファイル（cmd/cgo が書いた cooked ファイル）から `C.f(…)` を探していた。cooked ファイルではこの呼び出しは既に `_Cfunc_f` に書き換わっている。上流は `typeCheckCgoSourceFiles` を使う。`//line` から元の raw ファイルを読み直し、型宣言を捨て、var/const の名前と func の名前を `_` にし、receiver を引数に移し、cooked package を `import . "·this·"` で dot import して（FakeImportC で）型検査し直す。報告はその結果で判定する。
+- **上流の形の帰結**（全部 fixture にした）:
+  - dot import は公開名しか入れない。そのため、非公開の package 変数・型・関数の結果・非公開型の receiver は invalid になって報告されない。非 cgo の兄弟ファイルで宣言した非公開名も同じ。公開型の非公開フィールド（`&v.f`・`&PkgT.f`）は報告される。
+  - 引数は `ast.Unparen` しない。`C.f((unsafe.Pointer(&c)))` と `*(*unsafe.Pointer)((unsafe.Pointer(&c)))` は報告されない。`(C.f)(…)` と `unsafe.Pointer((&c))` は報告される。
+  - 1 つの呼び出しで報告するのは最初の 1 引数だけ（`break`）。型の無い引数は「OK」として扱って次の引数へ進む。
+- **修正**: `cgocall.rs` で `typeCheckCgoSourceFiles`・`checkCgo`・`cgoBaseType`・`typeOKForCgoCall` をそのまま移植した。raw ファイルは pass の FileSet に parse し、`Checker::reopen`（revive_types と同じ）で同じ arena の中で検査する。gate は `has_cgo || imports に runtime/cgo`。cooked ファイルが取れず raw ファイルのまま型検査した package に備えて、raw の `import "C"` でも走らせる。
+- **測定**: 新しい golden case `govet-cgocall-upstream`（上流 testdata を vendor したもの＋`shapes/` の 2 ファイル。shapes は非公開名・括弧・複数引数・receiver・関数リテラル・package 変数の初期化子・ローカル型・alias・配列・二重ポインタ）で、上流の 39 キーと一致した（main は 0）。fix tier は「上流は何も直さない」。既存の `*-cgo` case 4 つは変化なし。キャッシュが温まった 2 回目の実行も同じ出力だった。
+
