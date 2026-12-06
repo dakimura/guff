@@ -221,11 +221,18 @@ impl Checker {
                 // error is reported later (`G1[C, C]{}`).
                 if is_valid(&self.types, base) && cu.is_none_or(|u| is_valid(&self.types, u)) {
                     let qualifier = if is_elem { " element" } else { "" };
+                    // `commonUnder` found no common underlying type (type
+                    // sets with different underlyings, no specific type, an
+                    // empty set, conflicting channel directions).
+                    let cause = if cu.is_none() { " (no common underlying type)" } else { "" };
                     let ts = self.type_str(typ);
+                    // Reported at the literal (`errorf(e, …)`): its type if
+                    // it has one, else the `{`.
+                    let at = e.ty.as_deref().map_or(e.lbrace.0, |t| t.pos().0);
                     self.error(
-                        e.lbrace.0 as u32,
+                        at as u32,
                         Code::InvalidLit,
-                        format!("invalid composite literal{} type {}", qualifier, ts),
+                        format!("invalid composite literal{} type {}{}", qualifier, ts, cause),
                     );
                     x.mode = OperandMode::Invalid;
                     return;
