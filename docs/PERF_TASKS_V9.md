@@ -112,6 +112,7 @@
 | modernize の stringsbuilder の候補収集を minmax の else-if 収集と同じ走査にまとめ、stringscut の `freshName` 用の全識別子の使用位置表をやめて該当 block だけを歩く（V9-43。仕事量） | — | — | 0（`modernize.rs` の走査 2 箇所） | instructions は modernize だけの run で −0.10〜−0.28%（全 4 ペア同符号）、フル config で −0.03〜−0.13%（5 ペア中 4 ペア減少、1 ペア +0.04%）。RSS 中立 |
 | typeindex の索引作成で、自パッケージの object への使用は package-level 判定（scope 引き）より先に外し、別パッケージの import path の `String` は package ごとに 1 回だけ作る（V9-44。仕事量） | — | — | 0（`typeindex.rs` の `Index::new` 2 箇所） | instructions は modernize だけの run で −0.17〜−0.46%（全 6 ペア同符号）、フル config で平均 −0.05%（6 ペア中 5 ペア減少、1 ペア +0.08%）。RSS 中立 |
 | testifylint の require-error／go-require（2 本）がファイルごとに別々に歩いていた AST 走査を、他の `CallExpr` checker の走査 1 本にまとめ、呼び出しごとの `new_call_meta` も 1 回にする（V9-45。仕事量） | — | — | 0（`testifylint.rs` の `run` と、2 つの checker を per-file の状態＋`visit`／`finish` に分割） | instructions は testifylint だけの run で −1.9〜−2.1%（全 3 ペア同符号）、フル config で −0.28〜−0.36%（warm の全 4 ペア同符号。cold の 1 ペア目は −1.4%）。RSS 中立 |
+| unused の帰属で、同じ部分木を同じ剪定で続けて歩いていた 2 本（識別子の `Info.Uses` と、field の選択・複合リテラル・変換）を 1 本にまとめる（V9-46。仕事量） | — | — | 0（`guff-unused/src/lib.rs` の `attribute_uses`／`attribute_field_uses` を node 単位の `note_uses`／`note_field_uses` と共有の `attribute` に） | instructions は unused だけの run で −0.34〜−0.43%（warm の全 4 ペア同符号）、フル config で平均 −0.09%（7 ペア中 6 ペア減少、1 ペア +0.01%）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2031,6 +2032,34 @@ finding の順序（共有走査 → require-error → go-require の goroutine 
 | 同 max RSS | 1230〜1260 MiB | 1227〜1258 MiB | 中立 |
 
 **次の候補**: testifylint の残りは `new_call_meta`（0.023s self）と `implements_iface`（0.024s 包含）です。前者は assert/require 以外の object を早く落とした後の `info.uses` 引きと `ObjectData` の照合で、後者は memo 済みです。
+
+### V9-46 — unused の帰属走査 2 本を 1 本にまとめる（**完了 / 2026-12-07。instructions unused 単体 −0.34〜−0.43%、フル config 平均 −0.09%**）
+
+V9-44 の「次の候補」の `unused::run` の残りです。prometheus のフル config で profile を取り直し、AST 走査を walk・closure・hash の frame を除いた最初の呼び出し元で集計しました（CPU 合計 7.55s）。`guff_unused::run` は 0.096s で、まだ 1 位でした（以下 testifylint 0.069s・errorlint 0.057s・stdversion 0.055s・modernize 0.050s・fatcontext 0.037s・typeindex 0.037s）。
+
+scout が挙げた 2 本は、既定の run では効きません。
+- 439 行の `collect_write_positions` は、`field-writes-are-uses: false` のときしか走りません。
+- 2115 行の文の走査は、ignore directive を 1 つ解決するたびに走るだけです。
+
+既定で残っていたのは 3 本です。decl ごとの収集走査（V9-41）と、帰属の 2 本（`attribute_uses`／`attribute_field_uses`）です。帰属の 2 本は、7 つの呼び出し箇所すべてで同じ node・同じ owner・同じ `skip` を受け取り、続けて呼ばれていました。剪定も `skip_spec` だけで、どちらも同じです（V9-41 の「剪定の仕方が違うので残す」は、収集走査との比較でした）。2 本とも `edges`（集合）に辺を足すだけなので、1 つのノードで両方を処理しても、グラフは同じになります。収集走査は、帰属が読む `writes`・`local`・`fields` を作る側なので、帰属とはまとめられません。
+
+**直し方**: 2 つの closure 本体を、node 単位の関数 `note_uses`／`note_field_uses` にしました。共有の `attribute` が `preorder_prune` を 1 本歩き、`skip_spec` で剪定してから両方を呼びます。読むだけの引数は、`AttributeCx` にまとめました。
+
+**出力の同一性**: unused だけの config（`max-same-issues: 0`）で、main とこのブランチを比べました。sort 後の差分は 0 です。
+- 既定設定: 11 リポジトリ（prometheus・cluster-api・caddy・helm・gitea 414 行・syncthing・traefik・cert-manager・lnd 2,055 行・kubernetes 255 行）。
+- 非既定設定（`field-writes-are-uses: false`、`post-statements-are-reads: true`、`exported-fields-are-used: false`、`local-variables-are-used: false`）: 5 リポジトリ（lnd 2,319 行・gitea 504 行・syncthing 129 行・kubernetes 1,110 行・caddy 33 行）。
+
+剪定の述語は変えていないので、golden の追加はありません（V9-41 の `walkshapes` が剪定の形を持っています）。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| unused だけの config instructions（warm 4 ラウンド） | 20.585〜20.594G | 20.503〜20.525G | **−0.34〜−0.43%**（全 4 ペア同符号。cold の 1 ペア目は main 側の外れ値 21.18G） |
+| フル config instructions（7 ラウンド） | 70.339〜70.455G | 70.273〜70.379G | **平均 −0.09%**（7 ペア中 6 ペア減少、1 ペア +0.01%） |
+| 同 max RSS | 1228〜1239 MiB | 1222〜1236 MiB | 中立 |
+
+**次の候補**: 同じ集計の errorlint 0.057s と fatcontext 0.037s です。fatcontext は、ファイルごとに 3 本歩いています（`run_once_func_lits`・`testing_params`・本体）。前 2 本は、どちらも構文だけの前計算です。unused の残り 2 本（収集と帰属）は、依存があるのでまとめられません。
 
 ## 4. 次のセッションへの引き継ぎ
 

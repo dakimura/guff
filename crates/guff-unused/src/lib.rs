@@ -317,18 +317,6 @@ fn is_no_copy_type(types: &TypeArena, objects: &ObjectArena, typ: TypeId) -> boo
     has("Lock") && has("Unlock")
 }
 
-/// The field half of honnef's use rules, which `attribute_uses` cannot reach
-/// through `Info.Uses` alone.
-///
-/// - **(7.1) field accesses use fields**, and reading a *promoted* field reads
-///   every embedded field on the path (`Selection.Index`).
-/// - **unkeyed composite literals**: `T{1, 2}` names no field, so upstream
-///   walks the struct and uses them all (`FieldWritesAreUses`, on by default).
-/// - **(5.1) converting between equivalent structs** makes the two structs'
-///   fields use *each other* — not used outright: with no other access both
-///   sides are still reported (measured).
-/// - **(5.2) converting to or from `unsafe.Pointer`** uses every field.
-#[allow(clippy::too_many_arguments)]
 /// Split a named struct declaration into the sub-trees each *field* owns.
 ///
 /// Returns `None` for anything that is not a named struct type, which the
@@ -509,18 +497,32 @@ fn skip_spec(n: guff::walk::NodeRef<'_>, skip: &HashSet<u32>) -> bool {
     }
 }
 
-fn attribute_field_uses(
-    info: &guff_types::api::Info,
-    types: &TypeArena,
-    objects: &ObjectArena,
-    node: guff::walk::NodeRef<'_>,
+/// The field half of honnef's use rules, which [`note_uses`] cannot reach
+/// through `Info.Uses` alone.
+///
+/// - **(7.1) field accesses use fields**, and reading a *promoted* field reads
+///   every embedded field on the path (`Selection.Index`).
+/// - **unkeyed composite literals**: `T{1, 2}` names no field, so upstream
+///   walks the struct and uses them all (`FieldWritesAreUses`, on by default).
+/// - **(5.1) converting between equivalent structs** makes the two structs'
+///   fields use *each other* — not used outright: with no other access both
+///   sides are still reported (measured).
+/// - **(5.2) converting to or from `unsafe.Pointer`** uses every field.
+fn note_field_uses(
+    n: guff::walk::NodeRef<'_>,
+    cx: &AttributeCx<'_>,
     owners: &[ObjectId],
-    fields: &FieldModel,
     edges: &mut HashMap<ObjectId, HashSet<ObjectId>>,
-    opts: &Options,
-    writes: &HashSet<u32>,
-    skip: &HashSet<u32>,
 ) {
+    let AttributeCx {
+        info,
+        types,
+        objects,
+        fields,
+        opts,
+        writes,
+        ..
+    } = *cx;
     let use_field = |edges: &mut HashMap<ObjectId, HashSet<ObjectId>>, f: ObjectId| {
         for owner in owners {
             edges.entry(*owner).or_default().insert(f);
@@ -543,100 +545,91 @@ fn attribute_field_uses(
             }
         }
     };
-    // `preorder` stops the *whole* traversal on `false`; pruning one subtree is
-    // `preorder_prune`. Using the wrong one here meant the first local `type`
-    // declaration in a body ended the walk, so every composite literal after it
-    // lost its field writes and the type's fields were all reported.
-    guff::walk::preorder_prune(node, |n| {
-        if skip_spec(n, skip) {
-            return false;
-        }
-        match n {
-            guff::walk::NodeRef::SelectorExpr(sel) => {
-                let Some(selection) = info.selections.get(&sel.id) else {
-                    return true;
-                };
-                // Walk the whole path: `o.p` on an embedded `promotedInner`
-                // reads the embedded field as well as `p`, which is the only
-                // thing keeping a plain embedded struct alive. honnef does the
-                // same for a *method* selection — "by reading the selection, we
-                // read all embedded fields that are part of the path" — where
-                // the last index step names the method, not a field.
-                let steps = match selection.kind() {
-                    guff_types::selection::SelectionKind::FieldVal => selection.index(),
-                    guff_types::selection::SelectionKind::MethodVal
-                    | guff_types::selection::SelectionKind::MethodExpr => {
-                        let idx = selection.index();
-                        &idx[..idx.len().saturating_sub(1)]
-                    }
-                };
-                // `else { g.read(node.X, by); g.write(node.Sel, by) }`: with
-                // `field-writes-are-uses: false` a write selector is not read
-                // at all — neither the field it names nor the embedded fields
-                // the path crosses to reach it. Only `node.X` is read, and the
-                // walk reaches that on its own if it is a selector too, which
-                // is why `v.a.b = "x"` still uses `a` and a write to a
-                // *promoted* field uses nothing.
-                if writes.contains(&sel.sel.id) {
-                    return true;
+    match n {
+        guff::walk::NodeRef::SelectorExpr(sel) => {
+            let Some(selection) = info.selections.get(&sel.id) else {
+                return;
+            };
+            // Walk the whole path: `o.p` on an embedded `promotedInner`
+            // reads the embedded field as well as `p`, which is the only
+            // thing keeping a plain embedded struct alive. honnef does the
+            // same for a *method* selection — "by reading the selection, we
+            // read all embedded fields that are part of the path" — where
+            // the last index step names the method, not a field.
+            let steps = match selection.kind() {
+                guff_types::selection::SelectionKind::FieldVal => selection.index(),
+                guff_types::selection::SelectionKind::MethodVal
+                | guff_types::selection::SelectionKind::MethodExpr => {
+                    let idx = selection.index();
+                    &idx[..idx.len().saturating_sub(1)]
                 }
-                let mut cur = selection.recv();
-                for step in steps.iter() {
-                    let Some(ty_obj) = named_origin_obj(types, cur) else {
-                        break;
-                    };
-                    let idx = *step as usize;
-                    if let Some(&f) = fields.by_index.get(&(ty_obj, idx)) {
-                        use_field(edges, f);
-                    }
-                    let Some(st_id) = struct_type_of(types, cur) else {
-                        break;
-                    };
-                    let TypeData::Struct(st) = types.get(st_id) else {
-                        break;
-                    };
-                    if idx >= st.num_fields() {
-                        break;
-                    }
-                    let Some(next) = st.field(idx).typ(objects) else {
-                        break;
-                    };
-                    cur = next;
-                }
+            };
+            // `else { g.read(node.X, by); g.write(node.Sel, by) }`: with
+            // `field-writes-are-uses: false` a write selector is not read
+            // at all — neither the field it names nor the embedded fields
+            // the path crosses to reach it. Only `node.X` is read, and the
+            // walk reaches that on its own if it is a selector too, which
+            // is why `v.a.b = "x"` still uses `a` and a write to a
+            // *promoted* field uses nothing.
+            if writes.contains(&sel.sel.id) {
+                return;
             }
-            guff::walk::NodeRef::CompositeLit(lit) => {
-                let Some(tv) = info.types.get(&lit.id) else {
-                    return true;
+            let mut cur = selection.recv();
+            for step in steps.iter() {
+                let Some(ty_obj) = named_origin_obj(types, cur) else {
+                    break;
                 };
-                if struct_type_of(types, tv.typ).is_none() {
-                    return true;
+                let idx = *step as usize;
+                if let Some(&f) = fields.by_index.get(&(ty_obj, idx)) {
+                    use_field(edges, f);
                 }
-                let unkeyed = !lit.elts.is_empty()
-                    && !lit
-                        .elts
-                        .iter()
-                        .any(|e| matches!(e, Expr::KeyValueExpr(_)));
-                // `if g.opts.FieldWritesAreUses && unkeyed { use every field }`
-                // — with the option off an unkeyed literal uses none of them.
-                if unkeyed && opts.field_writes_are_uses {
-                    use_all(edges, owners, tv.typ);
+                let Some(st_id) = struct_type_of(types, cur) else {
+                    break;
+                };
+                let TypeData::Struct(st) = types.get(st_id) else {
+                    break;
+                };
+                if idx >= st.num_fields() {
+                    break;
                 }
-                // A keyed literal's keys are resolved by name here, which also
-                // covers an instantiated generic, whose field object is a
-                // substituted copy. (`Info.Uses` records keys too since the
-                // type checker's `recordUse(key, fld)` was added; the write
-                // set above keeps that from counting when writes are not uses.)
-                if let Some(ty_obj) = field_owner_obj(types, fields, tv.typ) {
-                    for elt in &lit.elts {
-                        if let Expr::KeyValueExpr(kv) = elt {
-                            if let Expr::Ident(key) = kv.key.as_ref() {
-                                if let Some(&i) = fields.by_name.get(&(ty_obj, key.name.clone())) {
-                                    if let Some(&f) = fields.by_index.get(&(ty_obj, i)) {
-                                        // `g.write(kv.Key, by)` — the key of a
-                                        // keyed literal is a write.
-                                        if opts.field_writes_are_uses {
-                                            use_field(edges, f);
-                                        }
+                let Some(next) = st.field(idx).typ(objects) else {
+                    break;
+                };
+                cur = next;
+            }
+        }
+        guff::walk::NodeRef::CompositeLit(lit) => {
+            let Some(tv) = info.types.get(&lit.id) else {
+                return;
+            };
+            if struct_type_of(types, tv.typ).is_none() {
+                return;
+            }
+            let unkeyed = !lit.elts.is_empty()
+                && !lit
+                    .elts
+                    .iter()
+                    .any(|e| matches!(e, Expr::KeyValueExpr(_)));
+            // `if g.opts.FieldWritesAreUses && unkeyed { use every field }`
+            // — with the option off an unkeyed literal uses none of them.
+            if unkeyed && opts.field_writes_are_uses {
+                use_all(edges, owners, tv.typ);
+            }
+            // A keyed literal's keys are resolved by name here, which also
+            // covers an instantiated generic, whose field object is a
+            // substituted copy. (`Info.Uses` records keys too since the
+            // type checker's `recordUse(key, fld)` was added; the write
+            // set above keeps that from counting when writes are not uses.)
+            if let Some(ty_obj) = field_owner_obj(types, fields, tv.typ) {
+                for elt in &lit.elts {
+                    if let Expr::KeyValueExpr(kv) = elt {
+                        if let Expr::Ident(key) = kv.key.as_ref() {
+                            if let Some(&i) = fields.by_name.get(&(ty_obj, key.name.clone())) {
+                                if let Some(&f) = fields.by_index.get(&(ty_obj, i)) {
+                                    // `g.write(kv.Key, by)` — the key of a
+                                    // keyed literal is a write.
+                                    if opts.field_writes_are_uses {
+                                        use_field(edges, f);
                                     }
                                 }
                             }
@@ -644,67 +637,66 @@ fn attribute_field_uses(
                     }
                 }
             }
-            guff::walk::NodeRef::CallExpr(call) => {
-                if call.args.len() != 1 {
-                    return true;
-                }
-                let is_conversion = info
-                    .types
-                    .get(&call.fun.id())
-                    .is_some_and(|tv| tv.mode == guff_types::operand::OperandMode::TypeExpr);
-                if !is_conversion {
-                    return true;
-                }
-                let Some(to) = info.types.get(&call.fun.id()).map(|tv| tv.typ) else {
-                    return true;
-                };
-                let Some(from) = info.types.get(&call.args[0].id()).map(|tv| tv.typ) else {
-                    return true;
-                };
-                // (5.2) unsafe.Pointer on either side uses every field of the
-                // other, because the conversion reinterprets the layout.
-                let unsafe_ptr = |t: TypeId| {
-                    matches!(
-                        types.get(unalias_readonly(types, t).underlying(types)),
-                        TypeData::Basic(b) if b.kind() == guff_types::BasicKind::UnsafePointer
-                    )
-                };
-                if unsafe_ptr(to) {
-                    use_all(edges, owners, from);
-                    return true;
-                }
-                if unsafe_ptr(from) {
-                    use_all(edges, owners, to);
-                    return true;
-                }
-                // (5.1) equivalent structs: field i of one uses field i of the
-                // other, in both directions.
-                let (Some(a), Some(b)) = (named_origin_obj(types, to), named_origin_obj(types, from))
-                else {
-                    return true;
-                };
-                if a == b {
-                    return true;
-                }
-                let (Some(&na), Some(&nb)) = (fields.arity.get(&a), fields.arity.get(&b)) else {
-                    return true;
-                };
-                if na != nb {
-                    return true;
-                }
-                for i in 0..na {
-                    if let (Some(&fa), Some(&fb)) =
-                        (fields.by_index.get(&(a, i)), fields.by_index.get(&(b, i)))
-                    {
-                        edges.entry(fa).or_default().insert(fb);
-                        edges.entry(fb).or_default().insert(fa);
-                    }
+        }
+        guff::walk::NodeRef::CallExpr(call) => {
+            if call.args.len() != 1 {
+                return;
+            }
+            let is_conversion = info
+                .types
+                .get(&call.fun.id())
+                .is_some_and(|tv| tv.mode == guff_types::operand::OperandMode::TypeExpr);
+            if !is_conversion {
+                return;
+            }
+            let Some(to) = info.types.get(&call.fun.id()).map(|tv| tv.typ) else {
+                return;
+            };
+            let Some(from) = info.types.get(&call.args[0].id()).map(|tv| tv.typ) else {
+                return;
+            };
+            // (5.2) unsafe.Pointer on either side uses every field of the
+            // other, because the conversion reinterprets the layout.
+            let unsafe_ptr = |t: TypeId| {
+                matches!(
+                    types.get(unalias_readonly(types, t).underlying(types)),
+                    TypeData::Basic(b) if b.kind() == guff_types::BasicKind::UnsafePointer
+                )
+            };
+            if unsafe_ptr(to) {
+                use_all(edges, owners, from);
+                return;
+            }
+            if unsafe_ptr(from) {
+                use_all(edges, owners, to);
+                return;
+            }
+            // (5.1) equivalent structs: field i of one uses field i of the
+            // other, in both directions.
+            let (Some(a), Some(b)) = (named_origin_obj(types, to), named_origin_obj(types, from))
+            else {
+                return;
+            };
+            if a == b {
+                return;
+            }
+            let (Some(&na), Some(&nb)) = (fields.arity.get(&a), fields.arity.get(&b)) else {
+                return;
+            };
+            if na != nb {
+                return;
+            }
+            for i in 0..na {
+                if let (Some(&fa), Some(&fb)) =
+                    (fields.by_index.get(&(a, i)), fields.by_index.get(&(b, i)))
+                {
+                    edges.entry(fa).or_default().insert(fb);
+                    edges.entry(fb).or_default().insert(fa);
                 }
             }
-            _ => {}
         }
-        true
-    });
+        _ => {}
+    }
 }
 
 /// Node ids of the plain identifiers that sit in a **write** position.
@@ -791,46 +783,81 @@ fn note_ident_write_positions(
     }
 }
 
-fn attribute_uses(
-    info: &guff_types::api::Info,
+/// Everything the attribution walk reads but does not change: one per package.
+struct AttributeCx<'a> {
+    info: &'a guff_types::api::Info,
+    types: &'a TypeArena,
+    objects: &'a ObjectArena,
+    local: &'a HashSet<ObjectId>,
+    fields: &'a FieldModel,
+    opts: &'a Options,
+    writes: &'a HashSet<u32>,
+}
+
+/// Charge every use under `node` to `owners`: the identifier half
+/// ([`note_uses`]) and the field half ([`note_field_uses`]) of honnef's use
+/// rules, in one walk.
+///
+/// The two used to walk the same sub-tree one after the other, with the same
+/// pruning (`skip_spec` and nothing else); both only add edges, so visiting
+/// each node once for both leaves the graph the same (V9-46).
+fn attribute(
+    cx: &AttributeCx<'_>,
     node: guff::walk::NodeRef<'_>,
     owners: &[ObjectId],
-    local: &HashSet<ObjectId>,
     edges: &mut HashMap<ObjectId, HashSet<ObjectId>>,
     attributed: &mut HashSet<u32>,
-    writes: &HashSet<u32>,
     skip: &HashSet<u32>,
 ) {
+    // `preorder` stops the *whole* traversal on `false`; pruning one subtree is
+    // `preorder_prune`. Using the wrong one here meant the first local `type`
+    // declaration in a body ended the walk, so every composite literal after it
+    // lost its field writes and the type's fields were all reported.
     guff::walk::preorder_prune(node, |n| {
         if skip_spec(n, skip) {
             return false;
         }
-        if let guff::walk::NodeRef::Ident(id) = n {
-            if let Some(target) = info.uses.get(&id.id) {
-                // Mark it attributed either way: the "unreached ident is a
-                // root" fallback must key on whether the *walk* saw it, not on
-                // what it pointed at.
-                attributed.insert(id.id);
-                // The `Sel` of a write selector under
-                // `field-writes-are-uses: false`. `attribute_field_uses`
-                // declines the same node; the ident reaches the field object a
-                // second way and has to decline too, or the gate does nothing.
-                if writes.contains(&id.id) {
-                    return true;
-                }
-                // Only a package-level declaration of this package can be
-                // reached-or-not; an import, a local, a field is decided
-                // elsewhere and storing it would grow the graph by an order of
-                // magnitude for nothing.
-                if local.contains(target) {
-                    for owner in owners {
-                        edges.entry(*owner).or_default().insert(*target);
-                    }
-                }
-            }
-        }
+        note_uses(n, cx, owners, edges, attributed);
+        note_field_uses(n, cx, owners, edges);
         true
     });
+}
+
+/// The identifier half of honnef's use rules: an identifier whose `Info.Uses`
+/// object is one of this package's declarations uses it.
+fn note_uses(
+    n: guff::walk::NodeRef<'_>,
+    cx: &AttributeCx<'_>,
+    owners: &[ObjectId],
+    edges: &mut HashMap<ObjectId, HashSet<ObjectId>>,
+    attributed: &mut HashSet<u32>,
+) {
+    let guff::walk::NodeRef::Ident(id) = n else {
+        return;
+    };
+    let Some(target) = cx.info.uses.get(&id.id) else {
+        return;
+    };
+    // Mark it attributed either way: the "unreached ident is a
+    // root" fallback must key on whether the *walk* saw it, not on
+    // what it pointed at.
+    attributed.insert(id.id);
+    // The `Sel` of a write selector under
+    // `field-writes-are-uses: false`. `note_field_uses` declines
+    // the same node; the ident reaches the field object a second
+    // way and has to decline too, or the gate does nothing.
+    if cx.writes.contains(&id.id) {
+        return;
+    }
+    // Only a package-level declaration of this package can be
+    // reached-or-not; an import, a local, a field is decided
+    // elsewhere and storing it would grow the graph by an order of
+    // magnitude for nothing.
+    if cx.local.contains(target) {
+        for owner in owners {
+            edges.entry(*owner).or_default().insert(*target);
+        }
+    }
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -1473,13 +1500,22 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         edges.entry(type_obj).or_default().insert(field);
     }
     let mut attributed: HashSet<u32> = HashSet::default();
-    // Fields and every named struct type join `local`, so `attribute_uses`
+    // Fields and every named struct type join `local`, so [`note_uses`]
     // records an edge to them. The struct types matter even when they are not
     // candidates — a type declared inside a function is what decides whether
     // its fields are reported or quiet.
     let mut local: HashSet<ObjectId> = candidates.union(&roots).copied().collect();
     local.extend(fields.owner.keys().copied());
     local.extend(struct_type_objs.iter().copied());
+    let cx = AttributeCx {
+        info,
+        types: &artifacts.types,
+        objects: &artifacts.objects,
+        local: &local,
+        fields: &fields,
+        opts: &opts,
+        writes: &writes,
+    };
     for file in pass.files() {
         // honnef sees the objects of a generated file like any others but marks
         // them used (`GeneratedIsUsed`, on by default), so what they reference
@@ -1491,28 +1527,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     let Some(Some(obj)) = info.defs.get(&f.name.id) else {
                         continue;
                     };
-                    attribute_uses(
-                        info,
-                        guff::walk::NodeRef::FuncDecl(f),
-                        &[*obj],
-                        &local,
-                        &mut edges,
-                        &mut attributed,
-                        &writes,
-                        &local_spec_skip,
-                    );
-                    attribute_field_uses(
-                        info,
-                        &artifacts.types,
-                        &artifacts.objects,
-                        guff::walk::NodeRef::FuncDecl(f),
-                        &[*obj],
-                        &fields,
-                        &mut edges,
-                        &opts,
-                        &writes,
-                        &local_spec_skip,
-                    );
+                    attribute(&cx, guff::walk::NodeRef::FuncDecl(f), &[*obj], &mut edges, &mut attributed, &local_spec_skip);
                     // The walk above skipped every local `type`/`const` spec;
                     // charge each one to the object it declares, exactly as the
                     // package-level arm below does. Without this their idents
@@ -1533,53 +1548,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                                         struct_field_owners(ts, &fields, *obj)
                                     {
                                         for (node, owners) in field_owners {
-                                            attribute_uses(
-                                                info,
-                                                node,
-                                                &owners,
-                                                &local,
-                                                &mut edges,
-                                                &mut attributed,
-                                                &writes,
-                                                &no_skip,
-                                            );
-                                            attribute_field_uses(
-                                                info,
-                                                &artifacts.types,
-                                                &artifacts.objects,
-                                                node,
-                                                &owners,
-                                                &fields,
-                                                &mut edges,
-                                                &opts,
-                                                &writes,
-                                                &no_skip,
-                                            );
+                                            attribute(&cx, node, &owners, &mut edges, &mut attributed, &no_skip);
                                         }
                                         continue;
                                     }
-                                    attribute_uses(
-                                        info,
-                                        guff::walk::NodeRef::TypeSpec(ts),
-                                        &[*obj],
-                                        &local,
-                                        &mut edges,
-                                        &mut attributed,
-                                        &writes,
-                                        &no_skip,
-                                    );
-                                    attribute_field_uses(
-                                        info,
-                                        &artifacts.types,
-                                        &artifacts.objects,
-                                        guff::walk::NodeRef::TypeSpec(ts),
-                                        &[*obj],
-                                        &fields,
-                                        &mut edges,
-                                        &opts,
-                                        &writes,
-                                        &no_skip,
-                                    );
+                                    attribute(&cx, guff::walk::NodeRef::TypeSpec(ts), &[*obj], &mut edges, &mut attributed, &no_skip);
                                 }
                                 Spec::ValueSpec(vs) => {
                                     let owners: Vec<ObjectId> = vs
@@ -1590,28 +1563,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                                     if owners.is_empty() {
                                         continue;
                                     }
-                                    attribute_uses(
-                                        info,
-                                        guff::walk::NodeRef::ValueSpec(vs),
-                                        &owners,
-                                        &local,
-                                        &mut edges,
-                                        &mut attributed,
-                                        &writes,
-                                        &no_skip,
-                                    );
-                                    attribute_field_uses(
-                                        info,
-                                        &artifacts.types,
-                                        &artifacts.objects,
-                                        guff::walk::NodeRef::ValueSpec(vs),
-                                        &owners,
-                                        &fields,
-                                        &mut edges,
-                                        &opts,
-                                        &writes,
-                                        &no_skip,
-                                    );
+                                    attribute(&cx, guff::walk::NodeRef::ValueSpec(vs), &owners, &mut edges, &mut attributed, &no_skip);
                                 }
                                 _ => {}
                             }
@@ -1644,53 +1596,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                                     struct_field_owners(ts, &fields, *obj)
                                 {
                                     for (node, owners) in field_owners {
-                                        attribute_uses(
-                                            info,
-                                            node,
-                                            &owners,
-                                            &local,
-                                            &mut edges,
-                                            &mut attributed,
-                                            &writes,
-                                            &no_skip,
-                                        );
-                                        attribute_field_uses(
-                                            info,
-                                            &artifacts.types,
-                                            &artifacts.objects,
-                                            node,
-                                            &owners,
-                                            &fields,
-                                            &mut edges,
-                                            &opts,
-                                            &writes,
-                                            &no_skip,
-                                        );
+                                        attribute(&cx, node, &owners, &mut edges, &mut attributed, &no_skip);
                                     }
                                     continue;
                                 }
-                                attribute_uses(
-                                    info,
-                                    guff::walk::NodeRef::TypeSpec(ts),
-                                    &[*obj],
-                                    &local,
-                                    &mut edges,
-                                    &mut attributed,
-                                    &writes,
-                                    &no_skip,
-                                );
-                                attribute_field_uses(
-                                    info,
-                                    &artifacts.types,
-                                    &artifacts.objects,
-                                    guff::walk::NodeRef::TypeSpec(ts),
-                                    &[*obj],
-                                    &fields,
-                                    &mut edges,
-                                    &opts,
-                                    &writes,
-                                    &no_skip,
-                                );
+                                attribute(&cx, guff::walk::NodeRef::TypeSpec(ts), &[*obj], &mut edges, &mut attributed, &no_skip);
                             }
                             Spec::ValueSpec(vs) => {
                                 // honnef pairs `names[i]` with `values[i]`;
@@ -1704,28 +1614,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                                 if owners.is_empty() {
                                     continue;
                                 }
-                                attribute_uses(
-                                    info,
-                                    guff::walk::NodeRef::ValueSpec(vs),
-                                    &owners,
-                                    &local,
-                                    &mut edges,
-                                    &mut attributed,
-                                    &writes,
-                                    &no_skip,
-                                );
-                                attribute_field_uses(
-                                    info,
-                                    &artifacts.types,
-                                    &artifacts.objects,
-                                    guff::walk::NodeRef::ValueSpec(vs),
-                                    &owners,
-                                    &fields,
-                                    &mut edges,
-                                    &opts,
-                                    &writes,
-                                    &no_skip,
-                                );
+                                attribute(&cx, guff::walk::NodeRef::ValueSpec(vs), &owners, &mut edges, &mut attributed, &no_skip);
                             }
                             _ => {}
                         }
