@@ -257,14 +257,10 @@ impl Checker {
             ExprKind::Expression => ("discards result of", Code::UnusedResults),
             ExprKind::Statement => return,
         };
-        // An invalid operand renders as `… (invalid operand)`, and go/types'
-        // `report` drops a message containing that once an error has been
-        // reported (its "cheap trick" against follow-on errors): `go G()` on
-        // a generic `G` is only `cannot use generic type G without
-        // instantiation`.
-        if x.mode == OperandMode::Invalid && self.first_err.is_some() {
-            return;
-        }
+        // An invalid operand renders as `… (invalid operand)`, which
+        // `Checker::error` drops as a follow-on once an error has been
+        // reported: `go G()` on a generic `G` is only `cannot use generic
+        // type G without instantiation`.
         let xs = self.operand_string_of(&x);
         self.error(x.pos() as u32, code, format!("{} {} {}", keyword, msg, xs));
     }

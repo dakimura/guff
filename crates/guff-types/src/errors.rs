@@ -6,6 +6,7 @@
 //! no callback — instead [`Checker::error`] *collects* diagnostics into
 //! `self.errors` (and remembers the first message in `self.first_err`) so
 //! tests can inspect the whole set. See §6.6 of the migration plan.
+//! `report`'s follow-on suppression is ported (`is_follow_on_error`).
 //!
 //! ## `errorf` convention (chunk-19)
 //!
@@ -16,9 +17,8 @@
 //!
 //! ## Deferrals (chunk-19, see §8)
 //!
-//! - The follow-on suppression "cheap trick" (dropping later messages that
-//!   contain "invalid operand"/"invalid type"), `soft` errors, multi-line
-//!   sub-errors (`desc []errorDesc`), continuation errors, `runtime.Caller`
+//! - `soft` errors, multi-line sub-errors (`desc []errorDesc`),
+//!   continuation errors, `runtime.Caller`
 //!   source locations, `ErrorURL`, and duplicate-report suppression are all
 //!   omitted. One error = one message, for now.
 //! - The rich `format.go` `sprintf` (operands, objects, positions, `this`)
@@ -34,9 +34,37 @@ impl Checker {
     /// `msg`. The first message also becomes [`Checker::first_err`].
     ///
     /// Equivalent to `Checker.error` followed by `report`/`handleError`, in
-    /// the collecting model (no eager callback, no bailout).
+    /// the collecting model (no eager callback, no bailout). Like `report`,
+    /// a follow-on message is dropped — and does not count as reported — see
+    /// [`is_follow_on_error`].
     pub fn error(&mut self, pos: u32, code: Code, msg: impl Into<String>) {
-        let mut msg = msg.into();
+        let msg = msg.into();
+        if self.first_err.is_some() && is_follow_on_error(&msg) {
+            return;
+        }
+        self.push_error(pos, code, msg);
+    }
+
+    /// An error go/types builds from several sub-errors without positions
+    /// (`err.addf(at, head)` then `err.addf(noposn, line)` per line), which
+    /// it reports as one message, the lines joined with `"\n\t"`. Only
+    /// `head` — go/types' `desc[0]` — decides whether it is a follow-on
+    /// ([`is_follow_on_error`]): `want ([]invalid type)` in a count error
+    /// does not drop it.
+    pub(crate) fn error_with_lines(&mut self, pos: u32, code: Code, head: String, lines: &[String]) {
+        if self.first_err.is_some() && is_follow_on_error(&head) {
+            return;
+        }
+        let mut msg = head;
+        for l in lines {
+            msg.push_str("\n\t");
+            msg.push_str(l);
+        }
+        self.push_error(pos, code, msg);
+    }
+
+    fn push_error(&mut self, pos: u32, code: Code, msg: String) {
+        let mut msg = msg;
 
         // Report invalid syntax trees explicitly (mirrors handleError).
         if code == Code::InvalidSyntaxTree {
@@ -49,6 +77,23 @@ impl Checker {
 
         self.errors
             .push(crate::api::TypeCheckError { pos, code, msg });
+    }
+
+    /// Remember the error state before a speculative evaluation (a type
+    /// probe that may be undone). go/types has no such probes, so whatever
+    /// they report must vanish completely on [`Checker::rollback_errors`] —
+    /// including `first_err`, which decides [`is_follow_on_error`] drops.
+    pub(crate) fn errors_mark(&self) -> ErrorsMark {
+        ErrorsMark {
+            len: self.errors.len(),
+            first_err: self.first_err.clone(),
+        }
+    }
+
+    /// Undo every error reported since `mark` (see [`Checker::errors_mark`]).
+    pub(crate) fn rollback_errors(&mut self, mark: ErrorsMark) {
+        self.errors.truncate(mark.len);
+        self.first_err = mark.first_err;
     }
 
     /// Render a type as a string for embedding in an error message, qualifying
@@ -65,4 +110,29 @@ impl Checker {
         };
         crate::typestring::type_string(&self.types, &self.objects, &self.packages, t, Some(&qf))
     }
+}
+
+/// The error state saved by [`Checker::errors_mark`].
+pub(crate) struct ErrorsMark {
+    len: usize,
+    first_err: Option<String>,
+}
+
+/// go/types' `report` "cheap trick": once an error has been reported, a
+/// message that contains "invalid operand" or "invalid type" anywhere but at
+/// its start is a follow-on error and is dropped (`strings.Index(msg, …) > 0`).
+/// go/types looks at the first sub-error (`desc[0]`) only. A guff message
+/// passed to [`Checker::error`] is that first sub-error: multi-line cycle
+/// reports keep only their first line, and a cause continued on `\n\t`
+/// lines inside one `errorf` (`does not implement …` with `have`/`want`,
+/// `impossible type assertion`) is one sub-error upstream too, so the whole
+/// message is searched. Errors go/types assembles from several sub-errors
+/// (the argument / return-value count errors) go through
+/// [`Checker::error_with_lines`], which searches the head only.
+///
+/// Used by [`Checker::error`] and [`Checker::error_with_lines`] — every
+/// diagnostic goes through one of them.
+fn is_follow_on_error(msg: &str) -> bool {
+    matches!(msg.find("invalid operand"), Some(i) if i > 0)
+        || matches!(msg.find("invalid type"), Some(i) if i > 0)
 }
