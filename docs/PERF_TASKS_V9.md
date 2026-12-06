@@ -106,6 +106,7 @@
 | errorlint の識別子索引を使うときだけ作る／gofumpt は書き換え対象の行が無いコメント群を試しパースしない（V9-37。仕事量） | — | — | 0（`errorlint.rs` の索引、`fumpter.rs` の述語 1 つ） | instructions はフル config で −0.80〜−1.02%、cycles −0.7〜−1.5%（どちらも全 5 ペア同符号）。errorlint 単体 −1.0〜−1.5%、gofumpt 単体 −1.5〜−1.8%。`guff fmt -E gofumpt -E gci` 単体（16,879 本）で −2.8%。RSS 中立 |
 | loggercheck は callee の名前がどの規則の末尾とも一致しない呼び出しで、完全名を組み立てない（V9-38。仕事量） | — | — | 0（`loggercheck.rs` の述語 1 つ） | instructions は loggercheck だけの run で −1.0〜−1.3%（全 3 ペア同符号）、フル config で −0.11〜−0.34%（5 ペア中 4 ペア減少、1 ペア +0.02%）。RSS 中立 |
 | typeindex は誰も読まない `uses`／`def` 索引を作らない（V9-39。仕事量） | — | — | 0（`typeindex.rs` の 2 フィールドと参照メソッド 3 つを削除） | instructions は staticcheck＋modernize だけの run で −0.55〜−0.61%（全 3 ペア同符号）、フル config で −0.17〜−0.31%（全 5 ペア同符号）。RSS 中立 |
+| modernize の stringscut／testingcontext／atomictypes は、対象 package を import していないファイルを走査しない（V9-40。仕事量） | — | — | 0（`modernize.rs` の述語 1 つと前置判定 4 箇所） | instructions は modernize だけの run で −2.4〜−2.6%（全 3 ペア同符号）、フル config で −0.62〜−0.78%（全 5 ペア同符号）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1878,6 +1879,31 @@ V9-38 の「次の候補」の `typeindex::run`（0.072s）です。`Index::new`
 | 同 max RSS | 1231〜1262 MiB | 1243〜1260 MiB | 中立 |
 
 **次の候補**（V9-37 の profile）: `modernize::run` 0.138s、`unused::run` 0.057s。typeindex の残り（全識別子の `info.uses` 参照と `is_package_level`）は `packages` の登録に要ります。上流も同じく、package-level でない object（フィールド・メソッド）のパッケージを「間接依存」として登録するので（honnef `typesinternal/typeindex.New`）、ここは削れません。
+
+### V9-40 — modernize の stringscut／testingcontext／atomictypes は、対象 package を import していないファイルを走査しない（**完了 / 2026-12-06。instructions modernize 単体 −2.4〜−2.6%、フル config −0.62〜−0.78%**）
+
+V9-39 の「次の候補」の `modernize::run`（0.138s）です。modernize だけの config で prometheus を profile すると、`modernize::run` の包含 0.190s のうち `check_stringscut` が 0.070s で、その半分が `preorder_stack` でした。中身は次のとおりです。
+
+- `check_stringscut` は全パッケージの全ファイルを `preorder_stack` で歩き、全 `CallExpr` に `is_call_to` を 8 回（`strings.Index` など）呼び、**同じ走査で全識別子の位置表 `use_pos` を作っていました**。`use_pos` は候補があるときの `freshName` でしか読みません。
+- `check_atomictypes` は全 `CallExpr` で `code::call_name`（`String` を組み立てる）を呼び、候補が 0 でも `atomictypes_unkeyed_fields` で全ファイルをもう 1 回歩いていました。
+- `check_testingcontext` は全ファイルを `preorder_stack` で歩き、ブロックごとに祖先を遡っていました。
+
+**直し方**: 上流の 3 つはどれも `index.Calls(index.Object("strings", "Index"))`（`context.WithCancel`、`sync/atomic` の関数）から始まります。package-level 関数を名指す呼び出しは、**同じファイル**にその package の import が要るので、import していないファイルには候補がありません。そこで構文だけで判定する `file_imports_any` を足し、候補を探す走査をそのファイルに絞りました（`check_stringsplit_cut` は `strings`、stringscut は `strings`／`bytes`、testingcontext は `context`、atomictypes は `sync/atomic`）。stringscut は `use_pos` を 2 本目の走査（候補があるときだけ走る）に移し、callee は 1 回だけ解決します（`code::call_name_object` を pub に）。atomictypes は候補 0 なら return します。
+
+- `"\x73trings"` のようにエスケープを含む import パスは「import しているかもしれない」側に倒して走査します（Go は受け付けます。guff の resolver は現状エスケープを解かないので、main でもこのファイルは 0 件で、上流は 1 件です。別の穴として残っています）。
+- `strings`／`bytes`／`context`／`sync/atomic` 自身を解析するときは、import 無しで `Index(...)` が自パッケージの関数に解決するので、以前は報告し得ました。上流の typeindex は自パッケージを索引しない（`pkg2 != pkg`）ので、この変更で上流に揃います。
+
+**出力の同一性**: modernize だけの config（`max-same-issues: 0`）で cluster-api（11,411 行）・lnd・go-ethereum・syncthing・tailscale・helm・argo-cd・cert-manager・caddy・gitea・traefik の 11 リポジトリを main とこのブランチで比べ、sort 後の差分は 0 でした。prometheus はフル config と単体 config の全ラウンドで出力の md5 が一致しています。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| modernize だけの config instructions（3 ラウンド） | 21.10〜21.14G | 20.58〜20.59G | **−2.4〜−2.6%**、全 3 ペアで同符号 |
+| フル config instructions（5 ラウンド） | 71.58〜71.66G | 71.06〜71.14G | **−0.62〜−0.78%**、全 5 ペアで同符号 |
+| 同 max RSS | 1231〜1247 MiB | 1229〜1260 MiB | 中立 |
+
+**次の候補**: 修正後の profile で AST 走査を呼び出し元で集計すると、`modernize::run`（インライン化された `check_stringsbuilder`・`check_embedlit`・本体の `inspect`）0.091s、`typeindex::run` 0.042s、`check_stringscut`（候補のあるパッケージの識別子走査）0.021s。`check_stringsbuilder` は `+=` の左辺が候補なので import では絞れません。`unused::run`（0.057s）は未着手です。
 
 ## 4. 次のセッションへの引き継ぎ
 

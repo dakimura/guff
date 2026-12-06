@@ -63,7 +63,7 @@ pub fn call_name(pass: &Pass<'_>, fun: &Expr) -> Option<String> {
 }
 
 /// The object [`call_name`] names, before it is rendered.
-fn call_name_object(pass: &Pass<'_>, fun: &Expr) -> Option<ObjectId> {
+pub fn call_name_object(pass: &Pass<'_>, fun: &Expr) -> Option<ObjectId> {
     let info = pass.types_info()?;
 
     // Upstream opens with `astutil.Unparen(call.Fun)` and then peels one level
