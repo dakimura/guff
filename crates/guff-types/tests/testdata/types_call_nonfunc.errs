@@ -1,0 +1,43 @@
+a.go:9:31: invalid operation: cannot call t (variable of type T constrained by int | string): int is not a function
+a.go:11:38: invalid operation: cannot call fn (variable of type F constrained by func() | func(int)): func() and func(int) have different underlying types
+a.go:18:6: invalid operation: cannot call i (variable of type int): int is not a function
+a.go:19:6: invalid operation: cannot call i (variable of type int): int is not a function
+a.go:20:6: invalid operation: cannot call C (untyped int constant 1): untyped int is not a function
+a.go:21:6: invalid operation: cannot call s (variable of struct type S): S is not a function
+a.go:22:6: invalid operation: cannot call (i) (variable of type int): int is not a function
+a.go:23:21: got 3 type arguments but want 2
+a.go:23:27: undefined: undefinedY
+a.go:24:21: got 4 type arguments but want 2
+a.go:25:8: undefined: undefinedT
+a.go:25:28: undefined: undefinedQ
+a.go:27:22: got 3 type arguments but want 2
+a.go:29:27: got 4 type arguments but want 2
+a.go:31:8: invalid operation: more than one index
+a.go:32:6: invalid operation: cannot call nil: untyped nil is not a function
+a.go:33:2: invalid operation: cannot call i (variable of type int): int is not a function
+a.go:34:8: invalid operation: cannot call i (variable of type int): int is not a function
+a.go:35:6: invalid operation: cannot call i (variable of type int): int is not a function
+a.go:37:2: invalid operation: cannot call pf (variable of type *func()): *func() is not a function
+a.go:40:2: invalid operation: cannot call e (variable of type interface{M()}): interface{M()} is not a function
+a.go:42:2: invalid operation: cannot call m["k"] (map index expression of type int): int is not a function
+a.go:43:21: got 3 type arguments but want 2
+a.go:43:40: declared and not used: unusedB
+a.go:47:2: invalid operation: cannot call i (variable of type int): int is not a function
+a.go:48:5: invalid operation: cannot call i (variable of type int): int is not a function
+a.go:48:5: too many arguments in call to g0
+	have (int)
+	want ()
+a.go:49:20: got 3 type arguments but want 2
+a.go:49:5: too many arguments in call to g0
+	have (func[A, B any](a A))
+	want ()
+a.go:50:7: undefined: undefinedV
+a.go:50:5: too many arguments in call to g0
+	have (func[A, B any](a A))
+	want ()
+a.go:52:6: invalid operation: cannot call i (variable of type int): int is not a function
+a.go:46:6: declared and not used: y
+a.go:51:6: declared and not used: t
+a.go:51:9: declared and not used: u
+a.go:57:23: invalid operation: cannot call fn (variable of type F constrained by any): no specific type
+a.go:61:45: invalid operation: cannot call fn (variable of type F constrained by interface{func() | int}): int is not a function
