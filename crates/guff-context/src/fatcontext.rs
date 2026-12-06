@@ -1,5 +1,6 @@
 //! Port of [`go.augendre.info/fatcontext`](https://github.com/Crocmagnon/fatcontext).
 
+use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -72,7 +73,7 @@ fn unparen(e: &Expr) -> &Expr {
 /// `t.Context()` where `t` is a parameter declared `*testing.T`, `*testing.B`
 /// or `testing.TB` — upstream resolves `ident.Obj.Decl` to that `*ast.Field`;
 /// `testing_params` holds the name positions of such parameters.
-fn is_empty_context(pass: &Pass<'_>, e: &Expr, testing_params: &HashSet<u32>) -> bool {
+fn is_empty_context(pass: &Pass<'_>, e: &Expr, testing_params: &LazyTestingParams<'_>) -> bool {
     let Expr::CallExpr(CallExpr { fun, .. }) = e else {
         return false;
     };
@@ -93,7 +94,28 @@ fn is_empty_context(pass: &Pass<'_>, e: &Expr, testing_params: &HashSet<u32>) ->
     };
     info.uses
         .get(&ident.id)
-        .is_some_and(|&obj| testing_params.contains(&obj.pos(&a.objects)))
+        .is_some_and(|&obj| testing_params.get().contains(&obj.pos(&a.objects)))
+}
+
+/// [`testing_params`] of one file, collected on first use. Only a
+/// `x.Context()` right-hand side in a loop or function-literal body asks, so
+/// most files never pay for the walk.
+struct LazyTestingParams<'f> {
+    file: &'f guff::ast::File,
+    set: OnceCell<HashSet<u32>>,
+}
+
+impl<'f> LazyTestingParams<'f> {
+    fn new(file: &'f guff::ast::File) -> Self {
+        Self {
+            file,
+            set: OnceCell::new(),
+        }
+    }
+
+    fn get(&self) -> &HashSet<u32> {
+        self.set.get_or_init(|| testing_params(self.file))
+    }
 }
 
 /// The name positions of every parameter, result or receiver declared with
@@ -242,7 +264,7 @@ fn find_nested_context<'a>(
     pass: &Pass<'_>,
     stmts: &'a [Stmt],
     enclosing: NodeRef<'_>,
-    testing_params: &HashSet<u32>,
+    testing_params: &LazyTestingParams<'_>,
 ) -> Option<&'a AssignStmt> {
     let mut reset: HashSet<String> = HashSet::new();
     for stmt in stmts {
@@ -430,20 +452,24 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let mut pending = Vec::new();
     for file in pass.files() {
-        let run_once = run_once_func_lits(pass, file);
-        let testing = testing_params(file);
+        // Both per-file pre-walks are needed only once a body holds a
+        // candidate, which few files do; skipping a run-once literal after the
+        // (pure) search reports the same as skipping it before.
+        let run_once: OnceCell<HashSet<u32>> = OnceCell::new();
+        let testing = LazyTestingParams::new(file);
         walk::preorder(NodeRef::File(file), |n| {
-            if let NodeRef::FuncLit(lit) = n {
-                if run_once.contains(&(lit.ty.pos().0 as u32)) {
-                    return true;
-                }
-            }
             let Some(body) = body_of(n) else {
                 return true;
             };
             let Some(assign) = find_nested_context(pass, &body.list, n, &testing) else {
                 return true;
             };
+            if let NodeRef::FuncLit(lit) = n {
+                let run_once = run_once.get_or_init(|| run_once_func_lits(pass, file));
+                if run_once.contains(&(lit.ty.pos().0 as u32)) {
+                    return true;
+                }
+            }
             let category = category_for(pass, n, assign);
             if !category_enabled(category, &opts) {
                 return true;
