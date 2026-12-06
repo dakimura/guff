@@ -393,9 +393,9 @@ impl Checker {
     /// unaliasing, so `type IA = G[int]` and `type P = *IA` are both caught.
     ///
     /// go/types never meets a cyclic alias here (`type A = *A`): `objDecl`'s
-    /// `validCycle` makes it invalid. guff-types does not (the alias keeps
-    /// its RHS), so an alias that reaches itself is reported as
-    /// [`RecvAliasChain::Cyclic`] instead of looping forever.
+    /// `validCycle` makes it invalid, and so does guff-types' `obj_decl`.
+    /// The check stays as a guard: an alias that still reaches itself is
+    /// reported as [`RecvAliasChain::Cyclic`] instead of looping forever.
     fn instantiated_recv_base(&self, recv_type: TypeId) -> RecvAliasChain {
         let mut a = self.unpointer(recv_type);
         while let TypeData::Alias(alias) = self.types.get(a) {

@@ -303,37 +303,21 @@ impl Checker {
 
     /// Report an error for the given initialization cycle.
     ///
-    /// Equivalent to `Checker.reportCycle`, but condensed into a single error
-    /// message (D07: positions are bare `u32`s; we don't emit one `refers to`
-    /// line per edge).
+    /// Equivalent to `Checker.reportCycle`'s first line. Go adds a
+    /// `\tX refers to Y` line per edge; guff keeps the first line only (as
+    /// `cycle_error` does).
     fn report_cycle(&mut self, cycle: &[ObjectId]) {
         let obj = cycle[0];
         let pos = obj.pos(&self.objects);
         let name = obj.name(&self.objects).to_string();
 
-        if cycle.len() == 1 {
-            self.error(
-                pos,
-                Code::InvalidInitCycle,
-                format!("initialization cycle: {name} refers to itself"),
-            );
-            return;
-        }
-
-        // "cycle[i] refers to cycle[j]" for (i,j) = (0,n-1), (n-1,n-2), ...,
-        // (1,0). Build a single chain "a refers to b refers to ... refers to a".
-        let mut chain = vec![name.clone()];
-        for j in (0..cycle.len()).rev() {
-            chain.push(cycle[j].name(&self.objects).to_string());
-        }
-        self.error(
-            pos,
-            Code::InvalidInitCycle,
-            format!(
-                "initialization cycle for {name}: {}",
-                chain.join(" refers to ")
-            ),
-        );
+        // report a more concise error for self references
+        let msg = if cycle.len() == 1 {
+            format!("initialization cycle: {name} refers to itself")
+        } else {
+            format!("initialization cycle for {name}")
+        };
+        self.error(pos, Code::InvalidInitCycle, msg);
     }
 }
 

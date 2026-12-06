@@ -1699,7 +1699,7 @@ impl Checker {
     }
 
     /// `TypeName.IsAlias`.
-    fn type_name_is_alias(&self, obj: ObjectId) -> bool {
+    pub(crate) fn type_name_is_alias(&self, obj: ObjectId) -> bool {
         let Some(t) = obj.typ(&self.objects) else {
             return false;
         };
