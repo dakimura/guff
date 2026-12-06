@@ -8,3 +8,11 @@
 # unit tests type-check them that way too.
 bad/bad.go        compat/isolate/fixtures/errorlint/bad.go
 errorf/errorf.go  crates/guff-error/tests/testdata/errorlint/errorf.go
+# Two files of one package: errorlint's allowlist trace depends on which file
+# a package-level variable is declared in (go/parser's per-file `Ident.Obj`).
+crossfile/a.go    crates/guff-error/tests/testdata/errorlint/crossfile/a.go
+crossfile/b.go    crates/guff-error/tests/testdata/errorlint/crossfile/b.go
+# The allowlist and fmt.Errorf read the AST literally: an identifier on an
+# assignment's right-hand side counts (its `Rhs[0]`), a parenthesized callee
+# is not a selector.
+assignrhs/a.go    crates/guff-error/tests/testdata/errorlint/assignrhs/a.go

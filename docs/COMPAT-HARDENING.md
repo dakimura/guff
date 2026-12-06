@@ -39634,3 +39634,15 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - testdata の issue58612 で見えた `.(type)` の位置外使用は、上流が `BadTypeKeyword` をアサーション全体の位置に出す（go/parser が作る AST なので `InvalidSyntaxTree` ではない）。guff は `InvalidSyntaxTree`（`invalid syntax tree: ` 付き）を `(` の位置に出していたので合わせた。
 - **測定**: `tests/generic_cause_use_blank.rs` の `types_generic_cause_use_blank.{go,errs}`（70 行。型の位置 9・式の位置 7・レシーバ 4・無効な base 2・`_` の use 17・default 枝 16・二重評価しない形 11・`.(type)` 4）は go/types と完全一致する。`_ + 1` と、要素型が壊れた `[]undefinedT{_}` の要素（`exprWithHint` 経由で `use` ではない）は上流も報告するので、guard が広すぎないことを確かめる形として入れた。上流 testdata（`internal/types/testdata` の 373 ファイル）は、上流にあって guff に無い行が 892→887、guff だけの行が 515→513 になり、悪化したファイルは 0（builtins0 で `make(f0(), …)` 系 3 行、issue58612 で 2 行）。rc の分布は変わらない。
 - **残り**: generic alias をレシーバにしたときの `cannot define new methods on generic alias type %s`（`signature.go`）は guff に無い。self-review が挙げた残りの差: 非関数の呼び出し（`i(undefinedZ, _)`）は上流が `invalid operation: cannot call i (variable of type int): int is not a function` だけを出して引数を評価しないが、guff は別の文言で引数も評価する。`got N type arguments but want M` の位置は上流が最初の余分な型引数、guff は最後。`index.rs` の型の instance は上流の `varType`（制約インタフェースを型の位置で拒否する）を通らない。
+
+### 2026-12-06 — errorlint の allowlist 追跡は go/parser の per-file `Ident.Obj` で止まる
+
+- **症状**: 上流 `assigningCallExprs`（go-errorlint v1.9.0 `allowed.go`）の最初の行は `if subject.Obj == nil { return nil }`。`Obj` は型検査器ではなく go/parser の**ファイル単位**の解決なので、同じパッケージの**別ファイルで宣言された** package 変数には付かない。その変数は代入元を追跡されず、許可リストの組（`(*bytes.Reader).ReadByte` と `io.EOF` など）でも `err == io.EOF` が報告される。`e := otherFileErr` のように別ファイルの変数からコピーしたローカルも、右辺の識別子への再帰が同じ行で止まるので報告される。guff はパッケージ全体の型情報で追跡していたので、これらを黙って許していた。
+- **修正**: guff の lint 入力は `SKIP_OBJECT_RESOLUTION` で parse するので `Ident.obj` は使えない。`has_parser_obj` で「object の宣言位置が subject と同じファイルの範囲にあるか」を見る（ローカル・引数・同じファイルの package 宣言は解決され、別ファイル・dot import・universe は解決されない＝go/parser の resolver と同じ。他パッケージと universe の object は pos 0 なのでどのファイルにも入らない）。上流で `Ident.Obj` を読むのはこの 2 か所（入口と `assignT.Obj == subject.Obj`）だけで、後者は既存の object 比較＋入口の判定で同じ結果になる。
+- **測定**: 2 ファイルの fixture（`crates/guff-error/tests/testdata/errorlint/crossfile/`、golden case errorlint に追加）で golangci-lint 2.15.0 は 7 件、この版の guff も同じ 7 件（line:col 一致）。main の guff は 1 件だけだった。前のイテレーションの途中版（`Ident.obj` をそのまま読む）はローカル変数まで報告して 11 件になった＝parse 時に解決していないことの確認。
+- **self-review が見つけた隣の差（同じ PR で直した）**:
+  - 上流は識別子の親が `*ast.AssignStmt` かどうかだけを見るので、**右辺に直接ある**識別子も「代入」に数える。代入式は左右の長さが同じで同名の左辺があればその位置、無ければ `Rhs[0]`。`n, e := g(), err` は `err` の代入式が `g()`（selector でない＝不許可）になり、`err == io.EOF` は報告される。guff の索引は左辺しか記録していなかった。
+  - callee は `call.Fun.(*ast.SelectorExpr)` を unparen せずに見る。`(r.ReadByte)()` は許可リストに当たらず報告、`(fmt.Errorf)("%v", err)` は fmt.Errorf と認識されず報告されない。guff は両方 `unparen` していた。
+  - fixture `crates/guff-error/tests/testdata/errorlint/assignrhs/a.go`（10 形）で上流 6 件と一致。修正前の guff は 4 件欠落・1 件余分。
+- 両 fixture は `errors` を import しておく（errorlint の `--fix` は import を足さないので、無いと fix 後のツリーがビルドできない。上流も同じ）。fix の expected と pending は追加 hunk だけ。
+- 調べて差が無かったもの: 上流の `callExprs = assigningCallExprs(...)` は追記ではなく上書きだが、`errName` が要る以上もう一方は selector なので、識別子が 2 つ並ぶことはなく結果は同じ。
