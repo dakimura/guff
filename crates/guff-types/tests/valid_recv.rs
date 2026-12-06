@@ -102,3 +102,41 @@ fn valid_receivers_report_nothing() {
         func (t *T) m() { _ = t }\n";
     assert_eq!(errors(src), Vec::<String>::new());
 }
+
+/// A receiver through an alias that refers to itself (`type A = *A`) is
+/// invalid: go/types invalidates the alias when it declares it, so the
+/// receiver gets no error of its own (go/types reports only `invalid recursive
+/// type: A refers to itself`, which guff-types does not port yet). Without
+/// the cycle check the instantiated-type walk followed `A -> *A` forever.
+#[test]
+fn receivers_through_cyclic_aliases_report_nothing() {
+    let src = "package p\n\
+        type A = *A\n\
+        type B = *C\n\
+        type C = B\n\
+        type D = []D\n\
+        type E = map[int]*E\n\
+        type F = *[2]F\n\
+        func (A) a()\n\
+        func (*A) b()\n\
+        func (B) c()\n\
+        func (*C) d()\n\
+        func (D) e()\n\
+        func (*E) f()\n\
+        func (F) g()\n";
+    assert_eq!(errors(src), Vec::<String>::new());
+}
+
+/// An alias of a non-cyclic slice is still checked (`type S = []T` reports
+/// `invalid receiver type S`), and an alias of an alias of `*T` is valid.
+#[test]
+fn acyclic_alias_chains_are_still_checked() {
+    let src = "package p\n\
+        type T struct{}\n\
+        type A = *T\n\
+        type B = A\n\
+        func (B) m()\n\
+        type S = []T\n\
+        func (S) n()\n";
+    assert_eq!(errors(src), vec!["a.go:7:7: invalid receiver type S".to_string()]);
+}

@@ -42,6 +42,17 @@ use crate::typelists::bind_tparams;
 use crate::typeparam::{set_constraint, type_param_constraint};
 use crate::{ObjectId, TypeId, TypeParamList};
 
+/// What [`Checker::instantiated_recv_base`] found on a receiver's alias chain.
+enum RecvAliasChain {
+    /// No instance and no cycle.
+    Ok,
+    /// An instance of a generic type (`cannot define new methods on
+    /// instantiated type`).
+    Instantiated(TypeId),
+    /// An alias that refers to itself (invalid in go/types).
+    Cyclic,
+}
+
 impl Checker {
     /// Build a `Signature` type from an optional receiver field list and a
     /// function-type AST node.
@@ -227,14 +238,20 @@ impl Checker {
             let mut typ = self.var_type(&rtyp);
             // Defining new methods on instantiated (alias or defined) types is
             // not permitted: follow the literal pointer/alias chain.
-            if let Some(g) = self.instantiated_recv_base(typ) {
-                let gs = self.type_str(g);
-                self.error(
-                    base.pos().0 as u32,
-                    Code::InvalidRecv,
-                    format!("cannot define new methods on instantiated type {gs}"),
-                );
-                typ = self.invalid_type(); // avoid follow-on errors by valid_recv
+            match self.instantiated_recv_base(typ) {
+                RecvAliasChain::Instantiated(g) => {
+                    let gs = self.type_str(g);
+                    self.error(
+                        base.pos().0 as u32,
+                        Code::InvalidRecv,
+                        format!("cannot define new methods on instantiated type {gs}"),
+                    );
+                    typ = self.invalid_type(); // avoid follow-on errors by valid_recv
+                }
+                // go/types invalidates such an alias when it declares it, so
+                // the receiver is invalid and nothing more is reported here.
+                RecvAliasChain::Cyclic => typ = self.invalid_type(),
+                RecvAliasChain::Ok => {}
             }
             self.check_single_recv_name(field);
             let recv = self.new_param_var(name, typ, VarKind::Recv, field.pos().0 as u32);
@@ -367,17 +384,28 @@ impl Checker {
         }
     }
 
-    /// The generic type (an instance of a generic defined type or alias)
-    /// reached by following the literal pointer/alias chain of a
-    /// non-parameterized receiver type, if any.
+    /// Follow the literal pointer/alias chain of a non-parameterized receiver
+    /// type and report the generic type (an instance of a generic defined
+    /// type or alias) it reaches, if any.
     ///
     /// The loop of `collectRecv` that reports `cannot define new methods on
     /// instantiated type`. Like go/types it follows `fromRHS` without
     /// unaliasing, so `type IA = G[int]` and `type P = *IA` are both caught.
-    fn instantiated_recv_base(&self, recv_type: TypeId) -> Option<TypeId> {
+    ///
+    /// go/types never meets a cyclic alias here (`type A = *A`): `objDecl`'s
+    /// `validCycle` makes it invalid. guff-types does not (the alias keeps
+    /// its RHS), so an alias that reaches itself is reported as
+    /// [`RecvAliasChain::Cyclic`] instead of looping forever.
+    fn instantiated_recv_base(&self, recv_type: TypeId) -> RecvAliasChain {
         let mut a = self.unpointer(recv_type);
         while let TypeData::Alias(alias) = self.types.get(a) {
-            let base = self.unpointer(alias.rhs()?);
+            let Some(rhs) = alias.rhs() else {
+                return RecvAliasChain::Ok;
+            };
+            if self.alias_reaches_itself(a) {
+                return RecvAliasChain::Cyclic;
+            }
+            let base = self.unpointer(rhs);
             let generic = match self.types.get(base) {
                 TypeData::Named(_) => {
                     let o = crate::named::named_origin(&self.types, base);
@@ -390,11 +418,39 @@ impl Checker {
                 _ => false,
             };
             if generic {
-                return Some(base);
+                return RecvAliasChain::Instantiated(base);
             }
             a = base;
         }
-        None
+        RecvAliasChain::Ok
+    }
+
+    /// Whether alias `start` reaches itself through its RHS without passing
+    /// a defined type: through aliases and pointer, slice, array, map and
+    /// channel literals (`type A = *A`, `type B = *C; type C = B`,
+    /// `type D = []D`). Such a cycle is invalid in go/types.
+    fn alias_reaches_itself(&self, start: TypeId) -> bool {
+        let mut seen: crate::hash::HashSet<TypeId> = Default::default();
+        let mut stack: Vec<TypeId> = Vec::new();
+        let push_rhs = |t: TypeId, stack: &mut Vec<TypeId>| match self.types.get(t) {
+            TypeData::Alias(a) => stack.extend(a.rhs()),
+            TypeData::Pointer(p) => stack.push(p.elem()),
+            TypeData::Slice(x) => stack.push(x.elem()),
+            TypeData::Array(x) => stack.push(x.elem()),
+            TypeData::Chan(x) => stack.push(x.elem()),
+            TypeData::Map(m) => stack.extend([m.key(), m.elem()]),
+            _ => {}
+        };
+        push_rhs(start, &mut stack);
+        while let Some(t) = stack.pop() {
+            if t == start {
+                return true;
+            }
+            if seen.insert(t) {
+                push_rhs(t, &mut stack);
+            }
+        }
+        false
     }
 
     /// Strip all (literal, not aliased) pointer indirections. Equivalent to
