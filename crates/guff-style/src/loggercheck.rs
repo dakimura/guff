@@ -198,7 +198,20 @@ fn build_rule_index(opts: &LoggercheckOptions) -> HashMap<String, (CheckerKind, 
     map
 }
 
-fn callee_name(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
+/// The last `.`-separated component of every rule key: the callee's own name.
+///
+/// `callee_name` always ends in `"." + obj.name()` (or is the bare name), and
+/// an object name holds no `.`, so a rule can only match a callee whose name is
+/// in this set. Checking it first skips rendering (and vendor-cutting) the full
+/// name for nearly every call in a package (PERF_TASKS_V9 V9-38).
+fn rule_func_names(rules: &HashMap<String, (CheckerKind, bool)>) -> HashSet<&str> {
+    rules
+        .keys()
+        .map(|k| k.rsplit('.').next().unwrap_or(k))
+        .collect()
+}
+
+fn callee_name(pass: &Pass<'_>, call: &CallExpr, names: &HashSet<&str>) -> Option<String> {
     let info = pass.types_info()?;
     let obj_id = match &*call.fun {
         Expr::Ident(id) => info.uses.get(&id.id).copied()?,
@@ -207,6 +220,9 @@ fn callee_name(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
     };
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
     if !matches!(artifacts.objects.get(obj_id), ObjectData::Func(_)) {
+        return None;
+    }
+    if !names.contains(obj_id.name(&artifacts.objects)) {
         return None;
     }
     let mut name = code::type_func_name(
@@ -319,6 +335,7 @@ fn check_call(
     pass: &Pass<'_>,
     call: &CallExpr,
     rules: &HashMap<String, (CheckerKind, bool)>,
+    names: &HashSet<&str>,
     opts: &LoggercheckOptions,
     nil_index: &mut crate::loggercheck_nilness::NilIndex,
     pending: &mut Vec<(u32, String)>,
@@ -327,7 +344,7 @@ fn check_call(
         return;
     }
 
-    let Some(name) = callee_name(pass, call) else {
+    let Some(name) = callee_name(pass, call, names) else {
         return;
     };
     let Some(&(kind, nil_stringer)) = rules.get(&name) else {
@@ -539,13 +556,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .cloned()
         .unwrap_or_default();
     let rules = build_rule_index(&options);
+    let names = rule_func_names(&rules);
 
     let mut pending = Vec::new();
     let mut nil_index = crate::loggercheck_nilness::NilIndex::default();
     for file in pass.files() {
         walk::preorder(NodeRef::File(file), |n| {
             if let NodeRef::CallExpr(call) = n {
-                check_call(pass, call, &rules, &options, &mut nil_index, &mut pending);
+                check_call(pass, call, &rules, &names, &options, &mut nil_index, &mut pending);
             }
             true
         });

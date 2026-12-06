@@ -104,6 +104,7 @@
 | sa1019 の依存ファイル再パースで node id の stamp を省く（V9-35。仕事量） | — | — | 0（`sa1019.rs` の parse mode 1 箇所） | instructions は SA1019 だけの run で平均 −0.1%（15 ペア中 12 ペアが減少）、フル config は誤差内（−0.06%、5 ペア中 4 ペア減少）。RSS 中立 |
 | native goimports が import を書き換えない出口で、同じバイトを gofmt のために再パースしない（V9-36。仕事量） | — | — | 0（`goimports/mod.rs` の出口 2 箇所） | instructions はフル config で −1.8〜−1.9%、goimports だけの run で −5.0%（どちらも全 5 ペア同符号）。`guff fmt -E goimports` 単体では −11〜−15%。RSS 中立 |
 | errorlint の識別子索引を使うときだけ作る／gofumpt は書き換え対象の行が無いコメント群を試しパースしない（V9-37。仕事量） | — | — | 0（`errorlint.rs` の索引、`fumpter.rs` の述語 1 つ） | instructions はフル config で −0.80〜−1.02%、cycles −0.7〜−1.5%（どちらも全 5 ペア同符号）。errorlint 単体 −1.0〜−1.5%、gofumpt 単体 −1.5〜−1.8%。`guff fmt -E gofumpt -E gci` 単体（16,879 本）で −2.8%。RSS 中立 |
+| loggercheck は callee の名前がどの規則の末尾とも一致しない呼び出しで、完全名を組み立てない（V9-38。仕事量） | — | — | 0（`loggercheck.rs` の述語 1 つ） | instructions は loggercheck だけの run で −1.0〜−1.3%（全 3 ペア同符号）、フル config で −0.11〜−0.34%（5 ペア中 4 ペア減少、1 ペア +0.02%）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -1838,6 +1839,26 @@ scout の案（gocritic のコメント再パースをコメント走査だけ�
 潰した版で効かないのは想定どおりです（どの群にも書き換え対象の行があるので、パースは省けない）。
 
 **次の候補**（同じ profile）: AST 走査の呼び出し元の上位は `modernize::run` 0.138s、`testifylint::run` 0.081s、`typeindex::run` 0.072s、`unused::run` 0.057s、`loggercheck::run` 0.053s。errorlint と同じく「結果を使う形が見つかったときだけ作れる前計算」が他にも無いかを、関数の実体を読んで探すこと（V9-32 の注意どおり、見出しの数字だけで決めない）。
+
+### V9-38 — loggercheck は規則に無い名前の呼び出しで完全名を組み立てない（**完了 / 2026-12-06。instructions loggercheck 単体 −1.0〜−1.3%、フル config −0.11〜−0.34%**）
+
+V9-37 の「次の候補」の `loggercheck::run`（0.053s）を、loggercheck だけの config で profile し直しました（prometheus `./...`、seed warm、CPU 合計 1.66s、うち loggercheck 0.037s）。`loggercheck::run` の下の self CPU は、`StrSearcher::new` 31%＋`TwoWaySearcher::next_back` 27%＝**`cut_vendor` の `rfind("/vendor/")` が 6 割**、残りは `Layered::get_patched`（型・object の参照）でした。`check_call` は**全** `CallExpr` について `code::type_func_name` で完全名（`(*pkg.T).M`／`pkg.F`）を組み立て、`cut_vendor` で `String` をもう 1 本作り、規則表を引いて、ほぼ全部を捨てていました。
+
+**直し方**: 規則表のキーの最後の `.` 以降（＝関数・メソッド自身の名前）の集合を `run` の頭で作り、`callee_name` は object が `Func` と分かった直後に `obj.name()` がこの集合に無ければ `None` を返します。完全名は（fixture の空 path の補完と `cut_vendor` の後でも）必ず `"." + obj.name()` で終わるか `obj.name()` そのもので、object 名は `.` を含まないので、規則に当たる呼び出しは必ずこの集合を通ります。答えは変わりません（自前 `rules` 行・generic レシーバの `[...]` の中の `.` も、最後の `.` 以降だけを見るので同じ）。
+
+**出力の同一性**: loggercheck だけの config で cluster-api・cert-manager・cri-o・mimir・celestia-node・flipt・ingress-nginx を main とこのブランチで比べ、sort 後の差分は 0 でした（cluster-api と cert-manager は finding あり）。golden の `loggercheck`／`loggercheck-upstream-nilness` と isolate も通ります。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。`GUFF_CACHE` は binary ごとに作り置き。go1.27.1）。出力の md5 は全回で同一でした。
+
+| | main | after | |
+|---|---:|---:|---|
+| loggercheck だけの config instructions（3 ラウンド） | 18.61〜18.64G | 18.40〜18.43G | **−1.0〜−1.3%**、全 3 ペアで同符号 |
+| フル config（174 行）instructions（5 ラウンド） | 70.68〜70.94G | 70.63〜70.76G | −0.11〜−0.34%（5 ペア中 4 ペア減少、1 ペア +0.02%） |
+| 同 max RSS | 1244〜1263 MiB | 1236〜1272 MiB | 中立 |
+
+フル config で効きが薄いのは見積りどおりです（loggercheck の包含がもともと総 CPU の約 0.7%）。
+
+**次の候補**（V9-37 の profile）: `modernize::run` 0.138s、`testifylint::run` 0.081s、`typeindex::run` 0.072s、`unused::run` 0.057s。同じ形（「全呼び出しで名前の `String` を作ってから表を引く」）は、`rfind`／`StrSearcher` が self 上位に出るかで見分けられます。
 
 ## 4. 次のセッションへの引き継ぎ
 
