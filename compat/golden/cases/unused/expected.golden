@@ -95,3 +95,7 @@ locals/locals.go:114:8:unused::type inIf is unused
 locals/locals.go:119:8:unused::type inCase is unused
 locals/locals.go:126:7:unused::type alias is unused
 locals/locals.go:127:7:unused::type box is unused
+walkshapes/walkshapes.go:29:24:unused::field deadF is unused
+walkshapes/walkshapes.go:42:3:unused::field b is unused
+walkshapes/walkshapes.go:48:7:unused::type unusedLocal is unused
+walkshapes/walkshapes.go:58:5:unused::var written is unused
