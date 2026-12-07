@@ -1,0 +1,22 @@
+# Golden case: nilnil-upstream with upstream's
+# TestNilNil_Flags_DetectOppositeAndCheckedTypes. The list is one string here,
+# as golangci-lint joins a list with "," before the flag splits it again.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - nilnil
+  settings:
+    nilnil:
+      detect-opposite: true
+      checked-types: "chan,map"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

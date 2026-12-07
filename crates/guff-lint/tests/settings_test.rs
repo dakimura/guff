@@ -1895,3 +1895,59 @@ linters:
     assert!(o.allow_empty_blank_assignments);
     assert!(o.explicit_mode);
 }
+
+/// nilnil's three keys, which serde used to drop. golangci-lint copies
+/// `detect-opposite` always, `only-two` only when set and `checked-types`
+/// only when non-empty, joining the list with `,` for the flag's `Set`.
+#[test]
+fn nilnil_settings_reach_the_analyzer() {
+    use guff_gostaticanalysis::{NilnilCheckedType as T, NilnilOptions};
+    let opts = |body: &str| -> NilnilOptions {
+        let yaml = format!("version: \"2\"\nlinters:\n  settings:\n    nilnil:\n{body}");
+        LinterSettings::from_yaml(parse_config_str(&yaml).unwrap().linter_settings_raw())
+            .nilnil
+            .to_guff_nilnil()
+    };
+    let d = opts("      {}\n");
+    assert!(d.only_two && !d.detect_opposite && d.config_error.is_none());
+    assert!(T::ALL.iter().all(|&t| d.checked_types.contains(t)));
+
+    let o = opts("      only-two: false\n      detect-opposite: true\n      checked-types: [ptr, uintptr]\n");
+    assert!(!o.only_two && o.detect_opposite);
+    for t in T::ALL {
+        assert_eq!(o.checked_types.contains(t), matches!(t, T::Ptr | T::Uintptr), "{t:?}");
+    }
+    // One string, a comma list inside a list, and empty fields all split the
+    // way `checkedTypes.Set` does.
+    for body in [
+        "      checked-types: \"chan,map\"\n",
+        "      checked-types: [\"chan,map\"]\n",
+        "      checked-types: [\",chan,\", map]\n",
+    ] {
+        let o = opts(body);
+        for t in T::ALL {
+            assert_eq!(o.checked_types.contains(t), matches!(t, T::Chan | T::Map), "{body}{t:?}");
+        }
+    }
+    // No names at all keeps the default set.
+    for body in ["      checked-types: []\n", "      checked-types: [\",\"]\n"] {
+        let o = opts(body);
+        assert!(T::ALL.iter().all(|&t| o.checked_types.contains(t)), "{body}");
+        assert!(o.config_error.is_none(), "{body}");
+    }
+    // A scalar is split on `,` by golangci-lint's decode hook, a list item
+    // is not: only the rendered value tells them apart.
+    let one = opts("      checked-types: \"ptr,bogus\"\n");
+    assert!(one.config_error.as_deref().unwrap().contains("with value [\"ptr\" \"bogus\"]"));
+    let item = opts("      checked-types: [\"ptr,bogus\"]\n");
+    assert!(item.config_error.as_deref().unwrap().contains("with value [\"ptr,bogus\"]"));
+    let bad = opts("      checked-types: [ptr, bogus]\n");
+    assert_eq!(
+        bad.config_error.as_deref(),
+        Some(
+            "failed to configure analyzer nilnil: failed to set analyzer setting \
+             \"checked-types\" with value [\"ptr\" \"bogus\"]: unknown checked type name \
+             \"bogus\" (see help)"
+        )
+    );
+}

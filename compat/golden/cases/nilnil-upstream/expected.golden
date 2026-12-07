@@ -1,0 +1,71 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh nilnil-upstream
+# Produced by running golangci-lint on compat/golden/cases/nilnil-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+examples/issue29.go:10:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:8:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:12:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:16:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:20:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:24:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:28:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:32:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:36:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:40:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:44:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:48:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:52:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:56:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:60:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:64:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:68:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:72:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:76:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:82:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:88:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:94:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:101:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:109:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:113:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:117:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:125:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:129:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:140:6:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:154:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_external_types.go:13:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_external_types.go:17:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_external_types.go:21:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_external_types.go:25:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_external_types.go:29:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_external_types.go:35:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_own_types.go:12:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_own_types.go:16:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_own_types.go:20:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_own_types.go:24:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_own_types.go:28:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_own_types.go:34:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_own_types.go:43:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+opposite-chan-map-only/positive.go:23:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+opposite-chan-map-only/positive.go:43:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+opposite-chan-map-only/positive.go:51:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+opposite/opposite.go:76:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+pointers-only/positive.go:8:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+pointers-only/positive.go:12:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+pointers-only/positive.go:16:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+pointers-only/positive.go:20:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+pointers-only/positive.go:24:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+pointers-only/positive.go:28:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+pointers-only/positive.go:32:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+pointers-only/positive.go:36:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:42:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:52:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:61:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:74:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:100:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:112:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:118:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:125:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead

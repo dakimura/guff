@@ -26,6 +26,27 @@ pub fn run_failure(message: impl Into<String>) -> RunError {
     format!("{RUN_FAILURE_MARK}{}", message.into())
 }
 
+/// Marks a [`run_failure`] message built by [`config_failure`].
+const CONFIG_FAILURE_MARK: &str = "\u{1}config\u{1}";
+
+/// A [`RunError`] for a setting golangci-lint fails to hand to the analyzer.
+///
+/// golangci-lint sets each `linters.settings` value on the analyzer's flags in
+/// the linter's pre-run (`goanalysis.Linter.preRun` → `configureAnalyzer`), so
+/// a value the flag rejects fails the metalinter before any package is
+/// analysed, worded `failed to pre-run <linter>: failed to configure
+/// analyzers: <msg>` rather than as an error of the analyzer's `run`.
+/// [`config_failure_message`] tells the two apart for the renderer.
+pub fn config_failure(message: impl Into<String>) -> RunError {
+    run_failure(format!("{CONFIG_FAILURE_MARK}{}", message.into()))
+}
+
+/// For a [`run_failure`] message (from [`as_run_failure`]): the message of a
+/// [`config_failure`], `None` for an ordinary run failure.
+pub fn config_failure_message(msg: &str) -> Option<&str> {
+    msg.strip_prefix(CONFIG_FAILURE_MARK)
+}
+
 /// The message of an error built by [`run_failure`]; `None` for any other.
 pub fn as_run_failure(err: &str) -> Option<&str> {
     err.strip_prefix(RUN_FAILURE_MARK)

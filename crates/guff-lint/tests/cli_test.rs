@@ -1177,6 +1177,71 @@ fn every_isolate_linter_name_resolves() {
     );
 }
 
+/// A nilnil `checked-types` name the analyzer's flag rejects fails
+/// golangci-lint's metalinter in the linter's pre-run, before any package is
+/// analysed: exit 3, no issue of any linter, and these two lines (logrus
+/// `%q`-quotes the message, so the inner quotes are escaped). Measured
+/// against golangci-lint 2.15.0.
+#[test]
+fn cli_run_fails_on_unknown_nilnil_checked_type() {
+    const WANT_STDERR: &str = "level=warning msg=\"[runner] Can't run linter goanalysis_metalinter: \
+failed to pre-run nilnil: failed to configure analyzers: failed to configure analyzer nilnil: \
+failed to set analyzer setting \\\"checked-types\\\" with value [\\\"ptr\\\" \\\"bogus\\\"]: \
+unknown checked type name \\\"bogus\\\" (see help)\"\n\
+level=error msg=\"Running error: can't run linter goanalysis_metalinter\\nfailed to pre-run nilnil: \
+failed to configure analyzers: failed to configure analyzer nilnil: failed to set analyzer setting \
+\\\"checked-types\\\" with value [\\\"ptr\\\" \\\"bogus\\\"]: unknown checked type name \
+\\\"bogus\\\" (see help)\"\n";
+    // A finding of nilnil and of govet, neither of which may be printed. The
+    // second source does not type-check: nilnil never runs on it, and the
+    // pre-run fails all the same. The scalar is split on `,` before the flag
+    // sees it, so both values render as the same list.
+    let cases = [
+        (
+            "package m\n\nimport \"fmt\"\n\nfunc F() (*int, error) {\n\tfmt.Printf(\"%d\\n\", \"x\")\n\
+             \treturn nil, nil\n}\n",
+            "[ptr, bogus]",
+        ),
+        (
+            "package m\n\nfunc F() (*int, error) {\n\tvar x int = \"s\"\n\t_ = x\n\treturn nil, nil\n}\n",
+            "\"ptr,bogus\"",
+        ),
+    ];
+    for (src, value) in cases {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let module = tmp.path().join("m");
+        std::fs::create_dir_all(&module).unwrap();
+        std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+        std::fs::write(module.join("a.go"), src).unwrap();
+        let cfg = module.join(".golangci.yml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "version: \"2\"\nlinters:\n  default: none\n  enable: [nilnil, govet]\n  \
+                 settings:\n    nilnil:\n      checked-types: {value}\n"
+            ),
+        )
+        .unwrap();
+        let out = Command::new(bin())
+            .args(["run", "-c"])
+            .arg(&cfg)
+            .arg("./...")
+            .current_dir(&module)
+            .env("GUFF_CACHE", tmp.path().join("guff-cache"))
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(guff_lint::EXIT_RUN_FAILURE),
+            "{value}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+        assert!(stdout.is_empty(), "{value}: a failed run prints no issue:\n{stdout}");
+        assert_eq!(stderr, WANT_STDERR, "{value}");
+    }
+}
+
 /// golangci-lint 2.14.0's gochecksumtype returns `notFoundError` from `run`
 /// when a `//sumtype:decl` documents a declaration with no `TypeSpec`, and an
 /// analyzer error fails the whole `goanalysis_metalinter`: no issue of any

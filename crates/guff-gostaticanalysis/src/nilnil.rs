@@ -8,6 +8,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::code;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use guff_types::alias::unalias_readonly;
 use guff_types::api_predicates::api_implements;
 use guff_types::arena::{ObjectData, TypeData};
 use guff_types::basic::BasicKind;
@@ -16,16 +17,123 @@ use guff_types::TypeId;
 
 const NIL_NIL_MSG: &str =
     "return both a `nil` error and an invalid value: use a sentinel error instead";
+const NOT_NIL_NOT_NIL_MSG: &str =
+    "return both a non-nil error and a valid value: use separate returns instead";
 
-#[derive(Clone, Copy, Debug)]
+/// One of upstream's `checked-types` names, as a bit of [`CheckedTypes`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckedType {
+    Ptr,
+    Func,
+    Iface,
+    Map,
+    Chan,
+    Uintptr,
+    UnsafePtr,
+}
+
+impl CheckedType {
+    /// Upstream's `typeName` constants, in its `newDefaultCheckedTypes` order.
+    pub const ALL: [CheckedType; 7] = [
+        CheckedType::Chan,
+        CheckedType::Func,
+        CheckedType::Iface,
+        CheckedType::Map,
+        CheckedType::Ptr,
+        CheckedType::Uintptr,
+        CheckedType::UnsafePtr,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            CheckedType::Ptr => "ptr",
+            CheckedType::Func => "func",
+            CheckedType::Iface => "iface",
+            CheckedType::Map => "map",
+            CheckedType::Chan => "chan",
+            CheckedType::Uintptr => "uintptr",
+            CheckedType::UnsafePtr => "unsafeptr",
+        }
+    }
+
+    fn bit(self) -> u8 {
+        1 << (self as u8)
+    }
+}
+
+/// The `checked-types` set (upstream `checkedTypes`); every type by default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckedTypes(u8);
+
+impl Default for CheckedTypes {
+    fn default() -> Self {
+        let mut c = CheckedTypes(0);
+        for t in CheckedType::ALL {
+            c.0 |= t.bit();
+        }
+        c
+    }
+}
+
+impl CheckedTypes {
+    pub fn contains(self, t: CheckedType) -> bool {
+        self.0 & t.bit() != 0
+    }
+
+    /// Port of `checkedTypes.Set` applied to golangci-lint's flag value.
+    ///
+    /// golangci-lint hands a `[]string` setting to the flag joined with `,`
+    /// (`valueToString`), and `Set` splits on `,` again dropping empty
+    /// fields: no names at all keeps the current set, otherwise the set is
+    /// replaced. An unknown name is an error (golangci-lint then fails to
+    /// configure the analyzer).
+    pub fn parse<S: AsRef<str>>(names: &[S]) -> Result<Option<CheckedTypes>, String> {
+        let joined = names
+            .iter()
+            .map(|s| s.as_ref())
+            .collect::<Vec<_>>()
+            .join(",");
+        let fields: Vec<&str> = joined.split(',').filter(|f| !f.is_empty()).collect();
+        if fields.is_empty() {
+            return Ok(None);
+        }
+        let mut c = CheckedTypes(0);
+        for f in fields {
+            let Some(t) = CheckedType::ALL.into_iter().find(|t| t.name() == f) else {
+                return Err(format!(
+                    "unknown checked type name {} (see help)",
+                    guff_gostd::strconv::quote(f)
+                ));
+            };
+            c.0 |= t.bit();
+        }
+        Ok(Some(c))
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Options {
     /// When true, only check functions with exactly two return values (upstream default).
     pub only_two: bool,
+    /// `detect-opposite`: also report a non-nil error next to a valid value.
+    pub detect_opposite: bool,
+    /// `checked-types`.
+    pub checked_types: CheckedTypes,
+    /// The error golangci-lint's flag configuration returns for a bad
+    /// `checked-types` value. Upstream fails the whole run with it in the
+    /// linter's pre-run (exit 3, `Running error`), so the analyzer returns
+    /// it as a [`guff_analysis::config_failure`].
+    pub config_error: Option<String>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { only_two: true }
+        Self {
+            only_two: true,
+            detect_opposite: false,
+            checked_types: CheckedTypes::default(),
+            config_error: None,
+        }
     }
 }
 
@@ -80,19 +188,58 @@ fn implements_error(pass: &Pass<'_>, typ: TypeId) -> bool {
     )
 }
 
-fn danger_zero(pass: &Pass<'_>, typ: TypeId) -> Option<ZeroValue> {
+/// Port of `isDangerNilType`: the zero value of `typ` and the
+/// `checked-types` name that gates it.
+///
+/// Upstream unaliases, follows a `*types.Named` to its underlying type, and
+/// matches only the concrete kinds below — a type parameter is none of them,
+/// whatever its constraint. `TypeId::underlying` would turn `T any` into its
+/// constraint's interface, so the walk is spelled out here.
+fn danger_zero(pass: &Pass<'_>, typ: TypeId) -> Option<(ZeroValue, CheckedType)> {
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
-    let u = typ.underlying(&artifacts.types);
-    match artifacts.types.get(u) {
-        TypeData::Pointer(_) => Some(ZeroValue::Nil),
-        TypeData::Signature(_) => Some(ZeroValue::Nil),
-        TypeData::Interface(_) => Some(ZeroValue::Nil),
-        TypeData::Map(_) => Some(ZeroValue::Nil),
-        TypeData::Chan(_) => Some(ZeroValue::Nil),
-        TypeData::Basic(b) if b.kind() == BasicKind::Uintptr => Some(ZeroValue::Zero),
-        TypeData::Basic(b) if b.kind() == BasicKind::UnsafePointer => Some(ZeroValue::Nil),
-        _ => None,
+    let arena = &artifacts.types;
+    let mut t = typ;
+    for _ in 0..256 {
+        match arena.get(t) {
+            TypeData::Alias(_) => {
+                let u = unalias_readonly(arena, t);
+                if u == t {
+                    return None;
+                }
+                t = u;
+            }
+            TypeData::Named(n) => t = n.underlying()?,
+            TypeData::Pointer(_) => return Some((ZeroValue::Nil, CheckedType::Ptr)),
+            TypeData::Signature(_) => return Some((ZeroValue::Nil, CheckedType::Func)),
+            TypeData::Interface(_) => return Some((ZeroValue::Nil, CheckedType::Iface)),
+            TypeData::Map(_) => return Some((ZeroValue::Nil, CheckedType::Map)),
+            TypeData::Chan(_) => return Some((ZeroValue::Nil, CheckedType::Chan)),
+            TypeData::Basic(b) if b.kind() == BasicKind::Uintptr => {
+                return Some((ZeroValue::Zero, CheckedType::Uintptr))
+            }
+            TypeData::Basic(b) if b.kind() == BasicKind::UnsafePointer => {
+                return Some((ZeroValue::Nil, CheckedType::UnsafePtr))
+            }
+            _ => return None,
+        }
     }
+    None
+}
+
+/// Port of upstream `isNil`: an identifier whose object is the universe
+/// `nil`. Unlike `code::is_nil`, a parenthesised `(nil)` is not nil here.
+fn is_nil_ident(pass: &Pass<'_>, e: &Expr) -> bool {
+    let Expr::Ident(id) = e else {
+        return false;
+    };
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return false;
+    };
+    info.uses
+        .get(&id.id)
+        .or_else(|| info.defs.get(&id.id).and_then(|o| o.as_ref()))
+        .is_some_and(|&o| matches!(artifacts.objects.get(o), ObjectData::Nil(_)))
 }
 
 /// Parse Go integer literal text the way `strconv.ParseInt(s, 0, 64)` does.
@@ -153,12 +300,7 @@ enum Outcome {
     Report(u32, String),
 }
 
-fn check_return(
-    pass: &Pass<'_>,
-    ft: &FuncType,
-    ret: &ReturnStmt,
-    only_two: bool,
-) -> Outcome {
+fn check_return(pass: &Pass<'_>, ft: &FuncType, ret: &ReturnStmt, opts: &Options) -> Outcome {
     if ret.results.len() < 2 {
         return Outcome::Stop;
     }
@@ -170,25 +312,31 @@ fn check_return(
     }
     // `only-two` does not skip the function, it pins the error slot to index 1
     // (upstream `lastIdx = 1`), so a third result is simply never looked at.
-    let last = if only_two { 1 } else { types.len() - 1 };
+    let last = if opts.only_two { 1 } else { types.len() - 1 };
     if !implements_error(pass, types[last]) {
         return Outcome::Stop;
     }
     // The error operand is part of the report condition, not a precondition:
     // a `return v, err` with a non-nil `err` reports nothing *and keeps
     // walking*, which is how a literal in `v` is reached.
-    let err_is_nil = code::is_nil(pass, &ret.results[last]);
+    let err_is_nil = is_nil_ident(pass, &ret.results[last]);
     for i in 0..last {
-        let Some(zv) = danger_zero(pass, types[i]) else {
+        let Some((zv, kind)) = danger_zero(pass, types[i]) else {
             continue;
         };
-        let hit = err_is_nil
-            && match zv {
-                ZeroValue::Nil => code::is_nil(pass, &ret.results[i]),
-                ZeroValue::Zero => is_zero_lit(&ret.results[i]),
-            };
-        if hit {
+        if !opts.checked_types.contains(kind) {
+            continue;
+        }
+        let val = &ret.results[i];
+        let val_is_zero = match zv {
+            ZeroValue::Nil => is_nil_ident(pass, val),
+            ZeroValue::Zero => is_zero_lit(val),
+        };
+        if err_is_nil && val_is_zero {
             return Outcome::Report(ret.return_.0 as u32, NIL_NIL_MSG.into());
+        }
+        if opts.detect_opposite && !err_is_nil && !val_is_zero {
+            return Outcome::Report(ret.return_.0 as u32, NOT_NIL_NOT_NIL_MSG.into());
         }
     }
     Outcome::Descend
@@ -209,8 +357,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let opts = pass
         .settings::<Options>("nilnil")
-        .copied()
+        .cloned()
         .unwrap_or_default();
+    if let Some(err) = &opts.config_error {
+        return Err(guff_analysis::config_failure(err.clone()));
+    }
 
     let mut pending = Vec::new();
     for file in pass.files() {
@@ -238,7 +389,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             let Some(ft) = enclosing_func_type(stack) else {
                 return false;
             };
-            match check_return(pass, ft, ret, opts.only_two) {
+            match check_return(pass, ft, ret, &opts) {
                 Outcome::Report(pos, message) => {
                     pending.push((pos, message));
                     false
