@@ -75,9 +75,77 @@ jobs:
             ${{ steps.package.outputs.asset }}.sha256
           if-no-files-found: error
 
+  build-windows:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            arch: amd64
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # The release gate for a platform development machines here do not
+      # cover: the full workspace suite runs natively, so a Windows-only
+      # regression blocks the release instead of shipping in it.
+      - name: Test
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked -p guff-lint --target ${{ matrix.target }}
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $bin = "target/${{ matrix.target }}/release/guff.exe"
+          & $bin version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $asset = "guff_${version}_windows_${{ matrix.arch }}.zip"
+          $bin = "target/${{ matrix.target }}/release/guff.exe"
+          if (-not (Test-Path $bin)) { throw "missing $bin" }
+          Compress-Archive -Path $bin -DestinationPath $asset
+          $hash = (Get-FileHash -Path $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          # sha256sum format ("<hash>  <file>"), matching the tar.gz assets
+          # so install.ps1 and install.sh parse checksums identically.
+          "$hash  $asset" | Set-Content -NoNewline "$asset.sha256"
+          "asset=$asset" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: guff-windows-${{ matrix.arch }}
+          path: |
+            ${{ steps.package.outputs.asset }}
+            ${{ steps.package.outputs.asset }}.sha256
+          if-no-files-found: error
+
   release:
     name: GitHub Release
-    needs: build-binaries
+    needs: [build-binaries, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
