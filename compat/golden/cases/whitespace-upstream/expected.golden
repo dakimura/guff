@@ -1,0 +1,55 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh whitespace-upstream
+# Produced by running golangci-lint on compat/golden/cases/whitespace-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+multiline/multiline.go:6:51:whitespace::unnecessary leading newline
+multiline/multiline.go:10:1:whitespace::unnecessary trailing newline
+multiline/multiline.go:13:51:whitespace::unnecessary leading newline
+multiline/multiline.go:19:1:whitespace::unnecessary trailing newline
+nomultiline/no_multiline.go:9:42:whitespace::unnecessary leading newline
+nomultiline/no_multiline.go:14:48:whitespace::unnecessary leading newline
+nomultiline/no_multiline.go:22:43:whitespace::unnecessary leading newline
+nomultiline/no_multiline.go:34:44:whitespace::unnecessary leading newline
+nomultiline/no_multiline.go:45:42:whitespace::unnecessary leading newline
+nomultiline/no_multiline.go:55:42:whitespace::unnecessary leading newline
+nomultiline/no_multiline.go:62:49:whitespace::unnecessary leading newline
+nomultiline/no_multiline.go:69:5:whitespace::unnecessary trailing newline
+nomultiline/no_multiline.go:74:1:whitespace::unnecessary trailing newline
+nomultiline/no_multiline.go:77:51:whitespace::unnecessary leading newline
+nomultiline/no_multiline.go:84:49:whitespace::unnecessary leading newline
+nomultiline/no_multiline.go:91:5:whitespace::unnecessary trailing newline
+nomultiline/no_multiline.go:96:1:whitespace::unnecessary trailing newline
+nomultiline/no_multiline.go:116:2:whitespace::unnecessary trailing newline
+nomultiline/no_multiline.go:121:1:whitespace::unnecessary trailing newline
+nomultiline/no_multiline.go:148:2:whitespace::unnecessary trailing newline
+nomultiline/no_multiline.go:153:1:whitespace::unnecessary trailing newline
+nomultiline/no_multiline.go:155:82:whitespace::unnecessary leading newline
+shapes/linedir.go:400:0:whitespace::unnecessary trailing newline
+shapes/shapes.go:11:16:whitespace::unnecessary leading newline
+shapes/shapes.go:17:2:whitespace::unnecessary trailing newline
+shapes/shapes.go:21:26:whitespace::unnecessary leading newline
+shapes/shapes.go:28:2:whitespace::unnecessary trailing newline
+shapes/shapes.go:29:7:whitespace::unnecessary leading newline
+shapes/shapes.go:33:10:whitespace::unnecessary leading newline
+shapes/shapes.go:43:12:whitespace::unnecessary leading newline
+shapes/shapes.go:52:2:whitespace::unnecessary trailing newline
+shapes/shapes.go:57:2:whitespace::unnecessary trailing newline
+shapes/shapes.go:61:3:whitespace::unnecessary leading newline
+shapes/shapes.go:69:2:whitespace::unnecessary trailing newline
+shapes/shapes.go:84:16:whitespace::unnecessary leading newline
+shapes/shapes.go:91:2:whitespace::unnecessary trailing newline
+shapes/shapes.go:95:51:whitespace::unnecessary leading newline
+shapes/shapes.go:99:27:whitespace::unnecessary leading newline
+shapes/shapes.go:118:2:whitespace::unnecessary trailing newline
+shapes/shapes.go:127:28:whitespace::unnecessary trailing newline
+shapes/shapes.go:133:2:whitespace::unnecessary trailing newline
+shapes/shapes.go:149:6:whitespace::unnecessary leading newline
+shapes/shapes.go:183:4:whitespace::unnecessary leading newline
+shapes/shapes.go:210:5:whitespace::unnecessary leading newline
+shapes/shapes.go:223:3:whitespace::unnecessary trailing newline
+shapes/shapes.go:225:2:whitespace::unnecessary trailing newline
+shapes/shapes.go:227:1:whitespace::unnecessary trailing newline

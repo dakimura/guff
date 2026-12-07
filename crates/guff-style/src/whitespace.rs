@@ -11,7 +11,9 @@
 //! remove findings, so the scan runs only for files that have a finding when
 //! comments are ignored (see `run`).
 //!
-//! DEFERRED: `ignore-leading` / `ignore-trailing` settings.
+//! Not ported: `ignore-leading` / `ignore-trailing`. They exist only after
+//! v0.2.0 (ultraware/whitespace#15); golangci-lint 2.15.0 pins v0.2.0 and its
+//! `WhitespaceSettings` has `multi-if` / `multi-func` only.
 
 use std::collections::HashMap;
 use std::fs;

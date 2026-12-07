@@ -1,0 +1,14 @@
+# ultraware/whitespace v0.2.0's own testdata (testdata/src/*/*.go, the version
+# golangci-lint 2.15.0 pins; `git show v0.2.0:...`, not the checkout's HEAD,
+# which adds ignore-leading/ignore-trailing that golangci does not expose),
+# verbatim, plus shapes the upstream files do not reach: else/else-if, loops,
+# select/switch bodies, bare and labeled blocks, empty blocks, defer/go
+# literals, comments on the opening and closing lines, multi-line if init vs
+# cond, type parameters/results/receivers spanning lines, //line directives,
+# and a file whose adjusted name is not .go. Both configurations read every
+# file.
+multiline/multiline.go       crates/guff-style/tests/testdata/whitespace/upstream-v0.2.0/multiline.go
+nomultiline/no_multiline.go  crates/guff-style/tests/testdata/whitespace/upstream-v0.2.0/no_multiline.go
+shapes/shapes.go             crates/guff-style/tests/testdata/whitespace/shapes/shapes.go
+shapes/linedir.go            crates/guff-style/tests/testdata/whitespace/shapes/linedir.go
+shapes/tmpl.go               crates/guff-style/tests/testdata/whitespace/shapes/tmpl.go
