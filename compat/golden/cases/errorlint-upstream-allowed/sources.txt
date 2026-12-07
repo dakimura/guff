@@ -1,0 +1,37 @@
+# go-errorlint v1.9.0's own testdata (errorlint/testdata/src), verbatim, every
+# package, plus allowshapes: the branches of the allow-list check upstream's
+# testdata does not reach (a method or interface function name, an exact pair
+# that is only a prefix, a wildcard with no `fun`, the value switch, a call in
+# the comparison, a traced identifier, mixed assignments, an entry with no
+# `fun`, and the default table next to the user's pairs).
+#
+# The two stub packages are separate modules replaced in (see go.mod), so they
+# keep their real import paths (`golang.org/x/sys/unix.` is in upstream's
+# default wildcard table) and `./...` never lints them.
+allowed/allowed.go                                         crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/allowed/allowed.go
+errorassert/errorassert.go                                 crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/errorassert/errorassert.go
+errorcompare/errorcompare.go                               crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/errorcompare/errorcompare.go
+errorsas/errorsas.go                                       crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/errorsas/errorsas.go
+errorsis/errorsis.go                                       crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/errorsis/errorsis.go
+expkg/stubs.go                                             crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/example.com/pkg/stubs.go
+fmterrorf-go1.19/github-36.go                              crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/fmterrorf-go1.19/github-36.go
+fmterrorf/fmterrorf.go                                     crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/fmterrorf/fmterrorf.go
+xsys/unix/stubs.go                                         crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/golang.org/x/sys/unix/stubs.go
+issues/github-11.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-11.go
+issues/github-19.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-19.go
+issues/github-21.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-21.go
+issues/github-26.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-26.go
+issues/github-29.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-29.go
+issues/github-42.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-42.go
+issues/github-50.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-50.go
+issues/github-54.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-54.go
+issues/github-57.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-57.go
+issues/github-61.go                                        crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/issues/github-61.go
+options/withAllowedErrors/withAllowedErrors.go             crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/options/withAllowedErrors/withAllowedErrors.go
+options/withAllowedWildcard/withAllowedWildcard.go         crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/options/withAllowedWildcard/withAllowedWildcard.go
+options/withAsserts/withAsserts.go                         crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/options/withAsserts/withAsserts.go
+options/withComparison/withComparison.go                   crates/guff-error/tests/testdata/errorlint/upstream-v1.9.0/options/withComparison/withComparison.go
+expkg/shapes.go                                            crates/guff-error/tests/testdata/errorlint/allowshapes/stub/shapes.go
+expkg/go.mod                                               compat/golden/cases/errorlint-upstream/expkg.go.mod
+xsys/go.mod                                                compat/golden/cases/errorlint-upstream/xsys.go.mod
+allowshapes/shapes.go                                      crates/guff-error/tests/testdata/errorlint/allowshapes/shapes.go

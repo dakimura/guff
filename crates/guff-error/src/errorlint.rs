@@ -308,19 +308,41 @@ fn call_function_name(pass: &Pass<'_>, call: &Expr) -> Option<String> {
         let name = selection.obj().name(&artifacts.objects);
         return Some(format!("({recv}).{name}"));
     }
-    code::selector_name(pass, sel)
+    selector_to_string(pass, sel)
 }
 
-fn is_allowed_err_and_func(err: &str, fun: &str) -> bool {
+/// `selectorToString`: `Uses[sel.Sel]`'s *declaring* package path and name.
+/// It is not "the package on the left": `s.ErrX` (a field of a struct declared
+/// in `example.com/m`) is `example.com/m.ErrX`, which a user's
+/// `allowed-errors` pair can name. `None` where upstream would dereference a
+/// nil object or package (it panics there; nothing can match).
+fn selector_to_string(pass: &Pass<'_>, sel: &guff::ast::SelectorExpr) -> Option<String> {
+    let obj = *pass.types_info()?.uses.get(&sel.sel.id)?;
+    let path = code::object_pkg_path(pass, obj)?;
+    Some(format!("{path}.{}", sel.sel.name))
+}
+
+fn is_allowed_err_and_func(opts: &ErrorlintOptions, err: &str, fun: &str) -> bool {
+    // Upstream keeps one global `allowedErrorsMap` and one global
+    // `allowedErrorWildcards`: `NewAnalyzer` runs the options first
+    // (`WithAllowedErrors` / `WithAllowedWildcard` *append*), then seeds the
+    // defaults. golangci-lint forwards `allowed-errors` /
+    // `allowed-errors-wildcard` as those options, so a user's pairs widen the
+    // built-in tables and never replace them.
     if ALLOWED_ERRORS
         .iter()
         .any(|(e, f)| *e == err && *f == fun)
+        || opts.allowed_errors.iter().any(|(e, f)| e == err && f == fun)
     {
         return true;
     }
     ALLOWED_WILDCARDS
         .iter()
         .any(|(e, f)| fun.starts_with(f) && err.starts_with(e))
+        || opts
+            .allowed_wildcards
+            .iter()
+            .any(|(e, f)| fun.starts_with(f.as_str()) && err.starts_with(e.as_str()))
 }
 
 /// Port of `isAllowedErrorComparison`. The exemption is a *pair*: the sentinel
@@ -331,6 +353,7 @@ fn is_allowed_err_and_func(err: &str, fun: &str) -> bool {
 /// a function that is not on the list).
 fn is_allowed_error_comparison<'a>(
     pass: &Pass<'_>,
+    opts: &ErrorlintOptions,
     idx: &LazyAllowIndex<'a>,
     a: &'a Expr,
     b: &'a Expr,
@@ -342,7 +365,7 @@ fn is_allowed_error_comparison<'a>(
     let mut err_name = String::new();
     for expr in [a, b] {
         if let Expr::SelectorExpr(sel) = expr {
-            err_name = code::selector_name(pass, sel).unwrap_or_default();
+            err_name = selector_to_string(pass, sel).unwrap_or_default();
         }
     }
     if err_name.is_empty() {
@@ -363,7 +386,7 @@ fn is_allowed_error_comparison<'a>(
         return false;
     }
     calls.iter().all(|call| {
-        call_function_name(pass, call).is_some_and(|fun| is_allowed_err_and_func(&err_name, &fun))
+        call_function_name(pass, call).is_some_and(|fun| is_allowed_err_and_func(opts, &err_name, &fun))
     })
 }
 
@@ -423,6 +446,12 @@ pub struct ErrorlintOptions {
     /// `errorf-multi`: more than one `%w` is permitted (valid since Go 1.20).
     /// It also selects a *different* traversal — see [`check_errorf`].
     pub errorf_multi: bool,
+    /// `allowed-errors`: extra `(err, fun)` pairs, matched exactly, on top of
+    /// upstream's built-in table (`WithAllowedErrors`).
+    pub allowed_errors: Vec<(String, String)>,
+    /// `allowed-errors-wildcard`: extra `(err, fun)` prefix pairs, on top of
+    /// the built-in wildcards (`WithAllowedWildcard`).
+    pub allowed_wildcards: Vec<(String, String)>,
 }
 
 impl Default for ErrorlintOptions {
@@ -432,12 +461,15 @@ impl Default for ErrorlintOptions {
             asserts: true,
             errorf: true,
             errorf_multi: true,
+            allowed_errors: Vec::new(),
+            allowed_wildcards: Vec::new(),
         }
     }
 }
 
 fn check_comparison<'a>(
     pass: &Pass<'_>,
+    opts: &ErrorlintOptions,
     idx: &LazyAllowIndex<'a>,
     be: &'a BinaryExpr,
     stack: &[NodeRef<'_>],
@@ -452,7 +484,7 @@ fn check_comparison<'a>(
     if !is_error_type(pass, &be.x) && !is_error_type(pass, &be.y) {
         return;
     }
-    if is_allowed_error_comparison(pass, idx, &be.x, &be.y) {
+    if is_allowed_error_comparison(pass, opts, idx, &be.x, &be.y) {
         return;
     }
     if in_error_is_method(stack, pass) {
@@ -720,6 +752,7 @@ fn switch_compares_non_nil(sw: &SwitchStmt) -> bool {
 
 fn check_value_switch<'a>(
     pass: &Pass<'_>,
+    opts: &ErrorlintOptions,
     idx: &LazyAllowIndex<'a>,
     sw: &'a SwitchStmt,
     stack: &[NodeRef<'_>],
@@ -748,7 +781,7 @@ fn check_value_switch<'a>(
             if is_nil_ident(e) {
                 continue;
             }
-            if !is_allowed_error_comparison(pass, idx, tag, e) {
+            if !is_allowed_error_comparison(pass, opts, idx, tag, e) {
                 problematic = Some(case.0 as u32);
                 break 'outer;
             }
@@ -1072,7 +1105,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             walk::preorder_stack(NodeRef::File(file), &mut stack, |n, stack| {
                 match n {
                     NodeRef::BinaryExpr(be) if opts.comparison => {
-                        check_comparison(pass, &idx, be, stack, &mut diags)
+                        check_comparison(pass, &opts, &idx, be, stack, &mut diags)
                     }
                     NodeRef::TypeAssertExpr(ta) if opts.asserts => {
                         check_type_assert(pass, ta, stack, &mut diags)
@@ -1081,7 +1114,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         check_type_switch(pass, ts, stack, &mut msgs)
                     }
                     NodeRef::SwitchStmt(sw) if opts.comparison => {
-                        check_value_switch(pass, &idx, sw, stack, &mut msgs)
+                        check_value_switch(pass, &opts, &idx, sw, stack, &mut msgs)
                     }
                     // Upstream walks `info.Types` for expressions whose type is
                     // exactly `error`; every such expression that is a call is

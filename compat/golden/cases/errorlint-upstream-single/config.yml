@@ -1,0 +1,22 @@
+# Golden case: errorlint-upstream with `errorf-multi: false` — upstream's
+# TestFmtErrorfMultiple (fmterrorf-go1.19) runs with it, and it selects a
+# different traversal of the format string.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+  settings:
+    errorlint:
+      errorf-multi: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Two `fmt.Errorf` calls can share a line.
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

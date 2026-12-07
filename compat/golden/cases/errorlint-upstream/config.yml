@@ -1,0 +1,25 @@
+# Golden case: go-errorlint v1.9.0's own testdata, with golangci-lint's
+# defaults (all four checks on). The `errorlint` case is guff's own grid; this
+# one is upstream's, so a shape upstream tests is never only in our heads.
+# allowshapes is here as the control for errorlint-upstream-allowed: with no
+# user pairs, every comparison in it except the default-table one is reported.
+#
+# Fix tier: pending, like `errorlint` (guff has no type-switch, value-switch or
+# blank-assertion rewrite yet). upstream's options/*.go do not import `errors`,
+# so the tree after --fix does not build for golangci-lint either.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Two `fmt.Errorf` calls can share a line.
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

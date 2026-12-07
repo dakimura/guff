@@ -1009,16 +1009,39 @@ pub struct ErrorlintSettings {
     pub asserts: Option<bool>,
     #[serde(default)]
     pub comparison: Option<bool>,
+    /// golangci-lint turns each list into an analyzer option
+    /// (`errorlint.WithAllowedErrors` / `WithAllowedWildcard`) that appends to
+    /// upstream's built-in tables; an empty list passes no option at all.
+    #[serde(default, rename = "allowed-errors")]
+    pub allowed_errors: Vec<ErrorlintAllowPair>,
+    #[serde(default, rename = "allowed-errors-wildcard")]
+    pub allowed_errors_wildcard: Vec<ErrorlintAllowPair>,
+}
+
+/// One entry of `errorlint.allowed-errors` / `allowed-errors-wildcard`. A
+/// missing key is `""` (mapstructure's zero value), which as a wildcard
+/// prefix matches everything.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct ErrorlintAllowPair {
+    #[serde(default)]
+    pub err: String,
+    #[serde(default)]
+    pub fun: String,
 }
 
 impl ErrorlintSettings {
     pub fn to_guff_errorlint(&self) -> guff_error::ErrorlintOptions {
+        fn pairs(v: &[ErrorlintAllowPair]) -> Vec<(String, String)> {
+            v.iter().map(|p| (p.err.clone(), p.fun.clone())).collect()
+        }
         let d = guff_error::ErrorlintOptions::default();
         guff_error::ErrorlintOptions {
             comparison: self.comparison.unwrap_or(d.comparison),
             asserts: self.asserts.unwrap_or(d.asserts),
             errorf: self.errorf.unwrap_or(d.errorf),
             errorf_multi: self.errorf_multi.unwrap_or(d.errorf_multi),
+            allowed_errors: pairs(&self.allowed_errors),
+            allowed_wildcards: pairs(&self.allowed_errors_wildcard),
         }
     }
 }
