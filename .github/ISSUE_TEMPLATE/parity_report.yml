@@ -1,0 +1,106 @@
+name: golangci-lint parity report
+description: Report different findings from guff and golangci-lint for the same code and configuration
+title: "[Parity]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form when guff and golangci-lint disagree on the same code
+        and configuration. A minimal reproduction helps maintainers fix guff
+        instead of adding an allowlist entry.
+
+  - type: input
+    id: linter
+    attributes:
+      label: Linter
+      description: The linter or check that differs.
+      placeholder: bodyclose
+    validations:
+      required: true
+
+  - type: dropdown
+    id: difference
+    attributes:
+      label: Difference type
+      options:
+        - guff misses a golangci-lint finding
+        - guff reports an extra finding
+        - Same finding, different position
+        - Same finding, different message
+        - Same finding, different severity or exit behavior
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: guff, golangci-lint, Go, operating system, and architecture.
+      placeholder: guff 0.10.0, golangci-lint v2.x, go1.27.1, Linux amd64
+    validations:
+      required: true
+
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Shared configuration
+      description: The exact `.golangci.yml` used with both tools. Remove private paths and secrets.
+      render: yaml
+      placeholder: |
+        version: "2"
+        linters:
+          default: none
+          enable:
+            - bodyclose
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal Go reproduction
+      description: The smallest Go code that produces the difference.
+      render: go
+      placeholder: |
+        package example
+
+        func Example() {}
+    validations:
+      required: true
+
+  - type: textarea
+    id: guff-output
+    attributes:
+      label: guff output
+      description: The command and complete relevant output from guff.
+      render: text
+      placeholder: |
+        $ guff run ./...
+    validations:
+      required: true
+
+  - type: textarea
+    id: golangci-output
+    attributes:
+      label: golangci-lint output
+      description: The command and complete relevant output from golangci-lint.
+      render: text
+      placeholder: |
+        $ golangci-lint run ./...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected parity behavior
+      description: Which output is correct, and why?
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Links to upstream documentation or issues, related guff issues, or notes about settings that affect the result.

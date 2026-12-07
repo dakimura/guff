@@ -1,0 +1,96 @@
+name: Bug report
+description: Report a guff crash, incorrect behavior, or installation problem
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Please remove secrets and private
+        source code from every field below.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What went wrong?
+      placeholder: guff exits with an error when I run it on a package that...
+    validations:
+      required: true
+
+  - type: input
+    id: guff-version
+    attributes:
+      label: guff version
+      description: Paste the output of `guff version`.
+      placeholder: guff 0.10.0
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, architecture, and Go version.
+      placeholder: macOS 15 arm64, go1.27.1
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command you ran.
+      render: shell
+      placeholder: guff run ./...
+    validations:
+      required: true
+
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Configuration
+      description: Relevant `.golangci.yml` or `.guff.yml` excerpt. Write "none" if no configuration file is used.
+      render: yaml
+      placeholder: |
+        version: "2"
+        linters:
+          default: standard
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: The smallest Go code and steps that reproduce the problem.
+      render: go
+      placeholder: |
+        package example
+
+        func Example() {}
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect guff to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include the complete error output when available.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Anything else that may help, such as whether the problem also occurs with `--no-cache`.
