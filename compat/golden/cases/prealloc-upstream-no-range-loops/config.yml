@@ -1,0 +1,21 @@
+# Golden case: prealloc v1.1.0's own testdata with range-loops off (only
+# make/append shapes outside loops and for-loops, which stay off here).
+# The prealloc-upstream* cases run the same tree under each setting.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - prealloc
+  settings:
+    prealloc:
+      range-loops: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
