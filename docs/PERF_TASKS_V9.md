@@ -115,6 +115,7 @@
 | unused の帰属で、同じ部分木を同じ剪定で続けて歩いていた 2 本（識別子の `Info.Uses` と、field の選択・複合リテラル・変換）を 1 本にまとめる（V9-46。仕事量） | — | — | 0（`guff-unused/src/lib.rs` の `attribute_uses`／`attribute_field_uses` を node 単位の `note_uses`／`note_field_uses` と共有の `attribute` に） | instructions は unused だけの run で −0.34〜−0.43%（warm の全 4 ペア同符号）、フル config で平均 −0.09%（7 ペア中 6 ペア減少、1 ペア +0.01%）。RSS 中立 |
 | fatcontext がファイルごとに必ず歩いていた前計算の走査 2 本（run-once の関数リテラル、`*testing.T` 系の引数）を、本体の走査が候補の代入を見つけたときだけ遅延で作る（V9-47。仕事量） | — | — | 0（`fatcontext.rs` の `run` と `is_empty_context`） | instructions は fatcontext だけの run（cold）で prometheus −0.07〜−0.15%・buildkit −0.3%・dapr −0.1%（全 8 ペア同符号）、フル config で −0.06〜−0.07%（warm の 2 ペア。cold の 1 ペア目は −1.2% の外れ値）。RSS 中立 |
 | debug 用の環境変数（`GUFF_DEBUG_CACHE`・`GUFF_DEBUG_ILL_TYPED`・`GUFF_DBG_CALLFUNC`）を action ごと・SSA の selector 呼び出しごとに `getenv` していたのを、`LazyLock` で 1 回だけ読む（V9-48。仕事量） | — | — | 0（`action.rs` の 3 箇所、`guff-ssa` の `call.rs` の 2 箇所） | instructions はフル config で prometheus −0.22〜−0.34%（全 5 ペア同符号）、buildkit −0.58〜−0.69%・cluster-api −0.56〜−0.66%（全 3 ペア同符号）。cycles −0.5〜−1.0%。RSS 中立 |
+| SA4009 で名前付き param ごとに全関数の param を線形探索していたのを、`ObjectId → (FuncId, ParamId)` の索引を 1 回だけ作って引く（V9-49。仕事量） | — | — | 0（`sa4009.rs` の探索 1 箇所） | instructions はフル config で prometheus −0.08〜−0.22%（全 4 ペア同符号）、buildkit −0.32〜−0.76%（全 3 ペア同符号）、cluster-api は誤差内（−0.47%／+0.04%／−0.06%） |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2111,6 +2112,28 @@ V9-47 の「次の候補」の errorlint（0.046s）に入る前に、prometheus
 | 同 cycles（cluster-api） | 42.33〜43.06G | 42.13〜42.49G | −0.5〜−1.0% |
 
 **次の候補**（同じ profile）: `guff_staticcheck::sa4009::run::{{closure}}` が **self** で 0.61% あります（包含も 0.61%）。closure 1 つの self としては大きいので、中身を読んでください。linter 別の包含は revive 5.5%・gocritic 4.7%・unused 2.3%・sa1019 1.8%・misspell 1.8%・callcheck 1.6% です。
+
+### V9-49 — SA4009 で param ごとに全関数の param を探さない（**完了 / 2026-12-07。instructions フル config prometheus −0.08〜−0.22%・buildkit −0.32〜−0.76%、cluster-api は誤差内**）
+
+V9-48 の「次の候補」です。`guff_staticcheck::sa4009::run::{{closure}}` の self 0.61% の中身は、名前付き param ごとに回していた `ir.src_funcs_with_methods().iter().find_map(|f| f.params.iter().find(|p| p.object == Some(obj)))` でした。パッケージ内の名前付き param の数を P、関数の数を F とすると、およそ P × F × (平均 param 数) の線形探索です。`find_map` は inline されるので、profile では closure の self に見えていました。
+
+上流（honnef `sa4009`）は `fn.Params` を直接走査するので、探索は 1 関数分です。guff は AST の `FuncDecl`／`FuncLit` から SSA の `Function` を直接引く経路を持っていません。
+
+**直し方**: 最初に名前付き param が見つかったときに、`ObjectId → (FuncId, ParamId)` の `FxHashMap` を 1 回だけ作ります（`OnceCell`）。同じ object が複数の関数に現れた場合も、`entry().or_insert` で `src_funcs_with_methods` の順の先勝ちにします。これは置き換えた `find_map` と同じです。`has_non_debug_referrer`・`body_has_pre_overwrite_value_use` の bail 順は変えていません。
+
+**出力の同一性**: フル config（各リポジトリの `.golangci.yml`）で main とこのブランチを比べました。sort 後の差分は 0 です（prometheus 174 行・buildkit 22 行・cluster-api 1,929 行）。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。PATH の Go は go1.26.5。両側同じ Go なので比は有効）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus フル config（4 ラウンド） | 100.96〜101.01G | 100.78〜100.89G | **−0.08〜−0.22%**（全 4 ペア同符号。予備の 1 回は −1.5%） |
+| buildkit フル config（3 ラウンド） | 78.73〜79.07G | 78.42〜78.48G | **−0.32〜−0.76%**（全 3 ペア同符号） |
+| cluster-api フル config（3 ラウンド） | 123.46〜124.19G | 123.39〜123.60G | −0.47%・+0.04%・−0.06%（3 ペア中 2 ペア。ほぼ誤差内） |
+
+cluster-api では効果が誤差と見分けられませんでした（理由は測っていません。探索のコストはパッケージ内の関数数に比例するので、小さいパッケージが多いと効きません）。悪化はしていません。
+
+**次の候補**: V9-48 の profile の linter 別包含（revive 5.5%・gocritic 4.7%・unused 2.3%・sa1019 1.8%・misspell 1.8%・callcheck 1.6%）。closure の self が大きい箇所は、今回のように inline された線形探索のことがあります。
 
 ## 4. 次のセッションへの引き継ぎ
 

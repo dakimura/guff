@@ -782,6 +782,7 @@ dependencies = [
  "guff-types",
  "memchr",
  "regex",
+ "rustc-hash",
  "unicode-general-category",
 ]
 
