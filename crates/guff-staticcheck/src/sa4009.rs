@@ -11,7 +11,10 @@
 //! `logger = logger.Named(...)` after lift), fall back to an AST value-use
 //! check so we do not false-positive overwrite-before-use.
 
+use std::cell::OnceCell;
 use std::sync::OnceLock;
+
+use rustc_hash::FxHashMap;
 
 use guff::ast::{Expr, Stmt};
 use guff::node_mask;
@@ -22,6 +25,7 @@ use guff_analysis::{
     has_non_debug_referrer, referrers, AnalysisResult, Analyzer, Diagnostic, Pass,
     RelatedInformation, RunError, RunFn,
 };
+use guff_ssa::ids::{FuncId, ParamId};
 use guff_ssa::value::Value;
 use guff_types::ObjectId;
 
@@ -159,6 +163,24 @@ fn body_has_pre_overwrite_value_use(pass: &Pass<'_>, body: &[Stmt], obj: ObjectI
     use_before
 }
 
+/// SSA Parameter of each type-checker Var, over `SrcFuncs` with methods.
+///
+/// Built once per package instead of scanning every function's params for each
+/// named param (that was O(params × funcs) and showed up as 0.61% self in the
+/// V9-48 profile). The first function in `src_funcs_with_methods` order wins,
+/// exactly like the `find_map` it replaces.
+fn build_param_index(ir: &buildir::BuildIrResult) -> FxHashMap<ObjectId, (FuncId, ParamId)> {
+    let mut index = FxHashMap::default();
+    for &fid in ir.src_funcs_with_methods() {
+        for (pid, p) in ir.prog.functions.get(fid).params.iter() {
+            if let Some(obj) = p.object {
+                index.entry(obj).or_insert((fid, pid));
+            }
+        }
+    }
+    index
+}
+
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let inspect = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
@@ -168,6 +190,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         return Ok(None);
     };
 
+    let param_index: OnceCell<FxHashMap<ObjectId, (FuncId, ParamId)>> = OnceCell::new();
     let mut pending = Vec::new();
     inspect.preorder_typed(node_mask!(FuncDecl, FuncLit), pass.files(), |node| {
         let (params, body) = match node {
@@ -194,15 +217,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 };
 
                 // Locate the SSA Parameter for this type-checker Var.
-                let Some((func, pid)) = ir.src_funcs_with_methods().iter().find_map(|&fid| {
-                    let f = ir.prog.functions.get(fid);
-                    f.params
-                        .iter()
-                        .find(|(_, p)| p.object == Some(obj))
-                        .map(|(pid, _)| (f, pid))
-                }) else {
+                let Some(&(fid, pid)) = param_index
+                    .get_or_init(|| build_param_index(&ir))
+                    .get(&obj)
+                else {
                     continue;
                 };
+                let func = ir.prog.functions.get(fid);
 
                 // Upstream: any non-DebugRef referrer means the param value was
                 // used (after lifting removes a dead spill Store).
