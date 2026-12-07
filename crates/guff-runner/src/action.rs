@@ -125,22 +125,27 @@ impl PkgTiming {
     }
 }
 
+/// `GUFF_DEBUG_CACHE` level, read once: `Action::execute` asks per action, and
+/// `getenv` takes the process-wide env lock and scans `environ` linearly
+/// (0.8% of CPU on prometheus `./...` before this was cached — PERF_TASKS_V9 §V9-48).
+static TIMING_LEVEL: std::sync::LazyLock<u8> =
+    std::sync::LazyLock::new(|| match std::env::var_os("GUFF_DEBUG_CACHE") {
+        None => 0,
+        Some(v) => v
+            .to_str()
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .unwrap_or(1)
+            .max(1),
+    });
+
 fn timing_enabled() -> bool {
-    std::env::var_os("GUFF_DEBUG_CACHE").is_some()
+    *TIMING_LEVEL >= 1
 }
 
 /// Whether the level-2 breakdown is on. Mirrors `guff-lint`'s `debug::detailed`;
 /// the crates deliberately share no support crate, so keep the mapping in sync.
 fn timing_detailed() -> bool {
-    match std::env::var_os("GUFF_DEBUG_CACHE") {
-        None => false,
-        Some(v) => v
-            .to_str()
-            .and_then(|s| s.trim().parse::<u8>().ok())
-            .unwrap_or(1)
-            .max(1)
-            >= 2,
-    }
+    *TIMING_LEVEL >= 2
 }
 
 fn record_package_time(
@@ -507,7 +512,9 @@ impl Action {
                 self.package.pkg_path
             ));
             // DEBUG: surface typecheck errors once per package when skipping.
-            if std::env::var_os("GUFF_DEBUG_ILL_TYPED").is_some() {
+            static ILL_TYPED_DEBUG: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var_os("GUFF_DEBUG_ILL_TYPED").is_some());
+            if *ILL_TYPED_DEBUG {
                 static ONCE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
                     std::sync::OnceLock::new();
                 let seen = ONCE.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));

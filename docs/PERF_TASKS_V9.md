@@ -114,6 +114,7 @@
 | testifylint の require-error／go-require（2 本）がファイルごとに別々に歩いていた AST 走査を、他の `CallExpr` checker の走査 1 本にまとめ、呼び出しごとの `new_call_meta` も 1 回にする（V9-45。仕事量） | — | — | 0（`testifylint.rs` の `run` と、2 つの checker を per-file の状態＋`visit`／`finish` に分割） | instructions は testifylint だけの run で −1.9〜−2.1%（全 3 ペア同符号）、フル config で −0.28〜−0.36%（warm の全 4 ペア同符号。cold の 1 ペア目は −1.4%）。RSS 中立 |
 | unused の帰属で、同じ部分木を同じ剪定で続けて歩いていた 2 本（識別子の `Info.Uses` と、field の選択・複合リテラル・変換）を 1 本にまとめる（V9-46。仕事量） | — | — | 0（`guff-unused/src/lib.rs` の `attribute_uses`／`attribute_field_uses` を node 単位の `note_uses`／`note_field_uses` と共有の `attribute` に） | instructions は unused だけの run で −0.34〜−0.43%（warm の全 4 ペア同符号）、フル config で平均 −0.09%（7 ペア中 6 ペア減少、1 ペア +0.01%）。RSS 中立 |
 | fatcontext がファイルごとに必ず歩いていた前計算の走査 2 本（run-once の関数リテラル、`*testing.T` 系の引数）を、本体の走査が候補の代入を見つけたときだけ遅延で作る（V9-47。仕事量） | — | — | 0（`fatcontext.rs` の `run` と `is_empty_context`） | instructions は fatcontext だけの run（cold）で prometheus −0.07〜−0.15%・buildkit −0.3%・dapr −0.1%（全 8 ペア同符号）、フル config で −0.06〜−0.07%（warm の 2 ペア。cold の 1 ペア目は −1.2% の外れ値）。RSS 中立 |
+| debug 用の環境変数（`GUFF_DEBUG_CACHE`・`GUFF_DEBUG_ILL_TYPED`・`GUFF_DBG_CALLFUNC`）を action ごと・SSA の selector 呼び出しごとに `getenv` していたのを、`LazyLock` で 1 回だけ読む（V9-48。仕事量） | — | — | 0（`action.rs` の 3 箇所、`guff-ssa` の `call.rs` の 2 箇所） | instructions はフル config で prometheus −0.22〜−0.34%（全 5 ペア同符号）、buildkit −0.58〜−0.69%・cluster-api −0.56〜−0.66%（全 3 ペア同符号）。cycles −0.5〜−1.0%。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2087,6 +2088,29 @@ run-once の判定は、元は `body_of` の前で行い、run-once のリテラ
 | prometheus フル config（3 ラウンド） | 101.26〜102.37G | 101.16〜101.20G | −0.06〜−0.07%（1 ペア目は −1.2%） |
 
 **次の候補**: 同じ集計の errorlint 0.057s です。`run` は既に `preorder_stack` 1 本ですが、`LazyAllowIndex::build`（`errorlint.rs`）が全識別子で `object_of` を引くので、実際にどの設定で build されるかを先に数えてください。
+
+### V9-48 — debug 用の環境変数を呼び出しごとに読まない（**完了 / 2026-12-07。instructions フル config −0.22〜−0.69%**）
+
+V9-47 の「次の候補」の errorlint（0.046s）に入る前に、prometheus のフル config で profile を取り直しました（seed cold、CPU 合計 7.53s）。self の上位に `__findenv_locked` が 0.79% ありました。`std::env::_var_os` の包含は **1.68%** です。呼び出し元は 2 つでした。
+- `guff_runner::action::Action::execute`（0.84%）: `timing_enabled()`／`timing_detailed()` が action ごとに `GUFF_DEBUG_CACHE` を読み、ill-typed の skip では `GUFF_DEBUG_ILL_TYPED` も読んでいました。
+- `guff_ssa::builder::Builder::set_call_func`（0.83%）: デバッグ用の `GUFF_DBG_CALLFUNC` を、selector の呼び出しごとに最大 2 回読んでいました。
+
+`getenv` は、プロセス全体の env ロックを取って `environ` を線形に探します。`guff-lint`（`debug.rs`）と `guff-analysis`（`inspect.rs`）は、同じ変数を既に `LazyLock` で 1 回だけ読んでいました。
+
+**直し方**: この 3 つを `LazyLock` にしました。level の解釈（未設定 0、数値でなければ 1、`max(1)`）は元のままです。値はプロセスの起動時に 1 回読むだけになります。プロセスの途中で変数を書き換えるテストはありません（`git grep set_var` で確認）。
+
+**出力の同一性**: フル config（各リポジトリの `.golangci.yml`）で、main とこのブランチを比べました。sort 後の差分は 0 です（prometheus 174 行・buildkit 22 行・cluster-api 1,929 行）。修正後の profile では、`_var_os` の包含は 0 になりました（`getenv` 0.02% は起動時の分）。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus フル config（5 ラウンド） | 101.76〜102.66G | 101.43〜101.54G | **−0.22〜−0.34%**（全 5 ペア同符号。1 ペア目は −1.1%） |
+| buildkit フル config（3 ラウンド） | 79.63〜80.09G | 79.08〜79.17G | **−0.58〜−0.69%** |
+| cluster-api フル config（3 ラウンド） | 124.75〜125.56G | 124.04〜124.13G | **−0.56〜−0.66%** |
+| 同 cycles（cluster-api） | 42.33〜43.06G | 42.13〜42.49G | −0.5〜−1.0% |
+
+**次の候補**（同じ profile）: `guff_staticcheck::sa4009::run::{{closure}}` が **self** で 0.61% あります（包含も 0.61%）。closure 1 つの self としては大きいので、中身を読んでください。linter 別の包含は revive 5.5%・gocritic 4.7%・unused 2.3%・sa1019 1.8%・misspell 1.8%・callcheck 1.6% です。
 
 ## 4. 次のセッションへの引き継ぎ
 

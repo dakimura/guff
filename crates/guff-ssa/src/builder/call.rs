@@ -12,6 +12,12 @@ use guff_types::arena::TypeData;
 use guff_types::basic::BasicKind;
 use guff_types::{is_interface, is_pointer, SelectionKind, TypeId};
 
+/// `GUFF_DBG_CALLFUNC`, read once. `set_call_func` runs for every selector call
+/// the SSA builder sees, and `getenv` takes the process-wide env lock and scans
+/// `environ` linearly (0.8% of CPU on prometheus `./...` — PERF_TASKS_V9 §V9-48).
+static DBG_CALLFUNC: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var_os("GUFF_DBG_CALLFUNC").is_some());
+
 impl<'a> Builder<'a> {
     pub(crate) fn set_call(&mut self, e: &CallExpr, c: &mut CallCommon) {
         c.ellipsis = e.ellipsis.is_valid();
@@ -244,7 +250,7 @@ impl<'a> Builder<'a> {
         };
 
         if let Expr::SelectorExpr(sel) = m {
-            if std::env::var_os("GUFF_DBG_CALLFUNC").is_some() {
+            if *DBG_CALLFUNC {
                 eprintln!(
                     "DBG set_call_func sel={} selection={:?}",
                     sel.sel.name,
@@ -263,7 +269,7 @@ impl<'a> Builder<'a> {
                             guff_types::signature::signature_recv(&self.prog.type_arena, sig)
                         })
                         .is_some();
-                    if std::env::var_os("GUFF_DBG_CALLFUNC").is_some() {
+                    if *DBG_CALLFUNC {
                         eprintln!("DBG   is_method={is_method} recv_t={:?}", recv_type(self.prog, obj).is_some());
                     }
                     if is_method {
