@@ -435,7 +435,7 @@ fn go_toolchain_fingerprint() -> String {
         return "go=unknown".to_string();
     };
     for dir in std::env::split_paths(&path) {
-        let candidate = dir.join("go");
+        let candidate = dir.join(guff_build::go_binary_name());
         // `metadata` follows symlinks, so version-manager shims report the
         // real toolchain rather than the (stable) link.
         let Ok(meta) = std::fs::metadata(&candidate) else {
@@ -503,7 +503,7 @@ fn env_goroot(cfg: &Config) -> Option<PathBuf> {
 fn go_root_from_path() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path) {
-        let candidate = dir.join("go");
+        let candidate = dir.join(guff_build::go_binary_name());
         if !candidate.is_file() {
             continue;
         }
@@ -2495,7 +2495,7 @@ pub fn go_available() -> bool {
         return false;
     };
     for dir in std::env::split_paths(&path) {
-        let candidate = dir.join("go");
+        let candidate = dir.join(guff_build::go_binary_name());
         if candidate.is_file() {
             return true;
         }
@@ -2871,7 +2871,7 @@ mod tests {
         std::fs::create_dir_all(&src).expect("src");
         std::fs::write(tmp.join("VERSION"), "go1.26.4\n").expect("VERSION");
         // A placeholder "go" binary so go_root_from_path accepts the layout.
-        let go_bin = bin.join("go");
+        let go_bin = bin.join(guff_build::go_binary_name());
         std::fs::write(&go_bin, b"#!/bin/sh\nexit 1\n").expect("go");
         #[cfg(unix)]
         {

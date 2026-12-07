@@ -93,6 +93,7 @@ runs:
   using: composite
   steps:
     - name: Install guff
+      if: runner.os != 'Windows'
       shell: bash
       env:
         GUFF_INSTALL_DIR: ${{ inputs.install-dir }}
@@ -112,6 +113,25 @@ runs:
         "${{ github.action_path }}/scripts/install.sh" -b "${GUFF_INSTALL_DIR}" "${VERSION}"
         echo "${GUFF_INSTALL_DIR}" >> "${GITHUB_PATH}"
 
+    - name: Install guff (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        GUFF_INSTALL_DIR: ${{ inputs.install-dir }}
+        INPUT_VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
+        # Needed when this Action's repo (or its Releases) are private.
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        $ErrorActionPreference = "Stop"
+        $version = $env:INPUT_VERSION
+        if ($version -eq "latest" -and $env:ACTION_REF -like "v*") {
+          $version = $env:ACTION_REF
+        }
+        New-Item -ItemType Directory -Path $env:GUFF_INSTALL_DIR -Force | Out-Null
+        & "${{ github.action_path }}/scripts/install.ps1" -Version $version -InstallDir $env:GUFF_INSTALL_DIR
+        $env:GUFF_INSTALL_DIR | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
     # Cache identity is resolved from the installed binary rather than from the
     # `version` input, so `latest` still produces a key that changes when the
     # release does — a cache written by an older guff would otherwise be
@@ -129,7 +149,11 @@ runs:
         CACHE_INTERVAL: ${{ inputs.cache-invalidation-interval }}
       run: |
         set -euo pipefail
-        guff_version="$("${GUFF_BIN_DIR}/guff" version --short)"
+        guff_bin="${GUFF_BIN_DIR}/guff"
+        if [ -f "${guff_bin}.exe" ]; then
+          guff_bin="${guff_bin}.exe"
+        fi
+        guff_version="$("${guff_bin}" version --short)"
 
         # One workflow often lints several modules in a matrix. Without the
         # working directory in the key those legs would overwrite each other's

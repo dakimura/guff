@@ -43,6 +43,19 @@ fn same_file(_a: &Path, _b: &Path) -> bool {
     false
 }
 
+/// File name of the `go` toolchain binary on this platform: `go.exe` on
+/// Windows, `go` elsewhere. `Command::new("go")` resolves either spelling,
+/// but stat-based PATH probes (`Path::is_file`) need the real name — on
+/// Windows `.../go` never exists, so a probe spelled `go` reports the
+/// toolchain missing on every Windows machine.
+pub fn go_binary_name() -> &'static str {
+    if cfg!(windows) {
+        "go.exe"
+    } else {
+        "go"
+    }
+}
+
 /// `filepath.Clean`, lexically: drops `.` elements, folds `name/..`, and
 /// keeps `..` at the root of an absolute path at the root.
 pub fn clean_path(path: &Path) -> PathBuf {
