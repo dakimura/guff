@@ -246,6 +246,12 @@ fn cap_eq(a: &Cap, b: &Cap) -> bool {
     match (a, b) {
         (Cap::Int(x), Cap::Int(y)) => x == y,
         (Cap::Leaf(x), Cap::Leaf(y)) => x.text == y.text,
+        // `intExpr(n)` is a `*ast.BasicLit`, and `basicLitEqual` compares it
+        // with a source literal by kind and spelling: `i <= n/2` from `i := 1`
+        // cancels to `n / 2`.
+        (Cap::Int(n), Cap::Leaf(l)) | (Cap::Leaf(l), Cap::Int(n)) => {
+            matches!(&l.expr, Some(Expr::BasicLit(lit)) if lit.kind == Some(Token::INT) && lit.value == n.to_string())
+        }
         (Cap::Bin(ax, ao, ay), Cap::Bin(bx, bo, by)) => {
             ao == bo
                 && ((cap_eq(ax, bx) && cap_eq(ay, by))
@@ -268,38 +274,74 @@ fn cap_eq(a: &Cap, b: &Cap) -> bool {
 
 /// `go/printer.walkBinary` — whether the tree contains precedence-4 and/or
 /// precedence-5 operators below `cap`, stopping where parentheses are inserted.
-fn walk_binary(x: &Cap, op: Op, y: &Cap, self_op: Op) -> (bool, bool) {
+///
+/// The third value is `maxProblem`: `x - -y` keeps its blanks so it does not
+/// read as a decrement (a [`Cap::Neg`] is always a unary minus).
+fn walk_binary(x: &Cap, op: Op, y: &Cap, self_op: Op) -> (bool, bool, u8) {
     let mut has4 = self_op.prec() == 4;
     let mut has5 = self_op.prec() == 5;
+    let mut problem = 0;
     let _ = op;
-    if let Cap::Bin(lx, lo, ly) = x {
-        if lo.prec() >= self_op.prec() {
-            let (a, b) = walk_binary(lx, *lo, ly, *lo);
+    match x {
+        Cap::Bin(lx, lo, ly) if lo.prec() >= self_op.prec() => {
+            let (a, b, m) = walk_binary(lx, *lo, ly, *lo);
             has4 |= a;
             has5 |= b;
+            problem = problem.max(m);
         }
+        // An operator `leaf` does not lift (`|`, `%`, `<<`, …) is still a
+        // binary expression to go/printer.
+        Cap::Leaf(l) => {
+            if let Some(Expr::BinaryExpr(lb)) = &l.expr {
+                if lb.op.precedence() as u8 >= self_op.prec() {
+                    let (a, b, m) = expr_walk_binary(lb);
+                    has4 |= a;
+                    has5 |= b;
+                    problem = problem.max(m as u8);
+                }
+            }
+        }
+        _ => {}
     }
-    if let Cap::Bin(rx, ro, ry) = y {
-        if ro.prec() > self_op.prec() {
-            let (a, b) = walk_binary(rx, *ro, ry, *ro);
+    match y {
+        Cap::Bin(rx, ro, ry) if ro.prec() > self_op.prec() => {
+            let (a, b, m) = walk_binary(rx, *ro, ry, *ro);
             has4 |= a;
             has5 |= b;
+            problem = problem.max(m);
         }
+        Cap::Neg(_) if self_op == Op::Sub => problem = problem.max(4),
+        Cap::Leaf(l) => match &l.expr {
+            Some(Expr::BinaryExpr(rb)) if rb.op.precedence() as u8 > self_op.prec() => {
+                let (a, b, m) = expr_walk_binary(rb);
+                has4 |= a;
+                has5 |= b;
+                problem = problem.max(m as u8);
+            }
+            // `n / *step` must not open a comment; `a + +b` must not read as
+            // an increment.
+            Some(Expr::StarExpr(_)) if self_op == Op::Quo => problem = 5,
+            Some(Expr::UnaryExpr(u)) if u.op == Token::ADD && self_op == Op::Add => {
+                problem = problem.max(4)
+            }
+            _ => {}
+        },
+        _ => {}
     }
-    (has4, has5)
+    (has4, has5, problem)
 }
 
 /// `go/printer.cutoff`.
 fn cutoff(x: &Cap, op: Op, y: &Cap, depth: u32) -> u8 {
-    let (has4, has5) = walk_binary(x, op, y, op);
+    let (has4, has5, problem) = walk_binary(x, op, y, op);
+    if problem > 0 {
+        return problem + 1;
+    }
     if has4 && has5 {
         return if depth == 1 { 5 } else { 4 };
     }
     if depth == 1 {
         return 6;
-    }
-    if has4 || has5 {
-        return 5;
     }
     4
 }
@@ -314,29 +356,44 @@ fn render1(cap: &Cap, prec1: u8, depth: u32, out: &mut String) {
     match cap {
         Cap::Int(n) => out.push_str(&n.to_string()),
         Cap::Leaf(l) => match &l.expr {
+            // `binaryExpr`'s `prec < prec1` parentheses: `2 * (n | m)`.
+            Some(e @ Expr::BinaryExpr(b)) if (b.op.precedence() as u8) < prec1 => {
+                out.push('(');
+                render_expr1(e, reduce_depth(depth as i32), out);
+                out.push(')');
+            }
             Some(e) => render_expr1(e, depth as i32, out),
             None => out.push_str(&l.text),
         },
+        // go/printer passes a call's depth on to its arguments, one deeper
+        // when there is more than one: `min(n-1, m)`, `len(s)`.
         Cap::Len(x) => {
             out.push_str("len(");
-            render1(x, 0, 1, out);
+            render1(x, 0, depth, out);
             out.push(')');
         }
         Cap::Call(fun, args) => {
             out.push_str(fun);
             out.push('(');
+            let adepth = if args.len() > 1 { depth + 1 } else { depth };
             for (i, a) in args.iter().enumerate() {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                render1(a, 0, 1, out);
+                render1(a, 0, adepth, out);
             }
             out.push(')');
         }
         Cap::Neg(x) => {
             out.push('-');
-            // Unary operands print at precedence 6.
-            render1(x, 6, 1, out);
+            // Unary operands print at precedence 6, at the same depth. The
+            // printer never lets two `-` tokens touch: `- -n`.
+            let mut inner = String::new();
+            render1(x, 6, depth, &mut inner);
+            if inner.starts_with('-') {
+                out.push(' ');
+            }
+            out.push_str(&inner);
         }
         Cap::Bin(x, op, y) => {
             let prec = op.prec();
@@ -350,6 +407,11 @@ fn render1(cap: &Cap, prec1: u8, depth: u32, out: &mut String) {
             // `diffPrec`: an operand of the same precedence keeps the depth.
             let ldepth = match x.as_ref() {
                 Cap::Bin(_, lop, _) if lop.prec() == prec => depth,
+                Cap::Leaf(l)
+                    if matches!(&l.expr, Some(Expr::BinaryExpr(b)) if b.op.precedence() as u8 == prec) =>
+                {
+                    depth
+                }
                 _ => depth + 1,
             };
             render1(x, prec, ldepth, out);
@@ -427,9 +489,6 @@ fn expr_cutoff(b: &guff::ast::BinaryExpr, depth: i32) -> i32 {
     if depth == 1 {
         return 6;
     }
-    if has4 || has5 {
-        return 5;
-    }
     4
 }
 
@@ -464,36 +523,60 @@ fn render_expr1(e: &Expr, depth: i32, out: &mut String) {
         render_expr1(&b.y, depth + 1, out);
         return;
     }
-    out.push_str(&render_expr_atom(e));
+    out.push_str(&render_expr_atom(e, depth));
 }
 
-fn render_expr_atom(e: &Expr) -> String {
+/// `go/printer.reduceDepth`.
+fn reduce_depth(depth: i32) -> i32 {
+    (depth - 1).max(1)
+}
+
+fn render_expr_at(e: &Expr, depth: i32) -> String {
+    let mut out = String::new();
+    render_expr1(e, depth, &mut out);
+    out
+}
+
+/// The non-binary nodes, with the depth go/printer hands their operands:
+/// unchanged for a unary operand, a selector base and a lone call argument,
+/// one deeper for several call arguments and for an index, one shallower
+/// inside parentheses. (`s[j+1]`, `min(n*2+1, m)`, `(n+m)*2`.)
+fn render_expr_atom(e: &Expr, depth: i32) -> String {
     match e {
         Expr::Ident(id) => id.name.clone(),
         Expr::BasicLit(l) => l.value.clone(),
-        Expr::ParenExpr(p) => format!("({})", render_expr(&p.x)),
-        Expr::UnaryExpr(u) => format!("{}{}", token_text(u.op), render_expr(&u.x)),
+        Expr::ParenExpr(p) => format!("({})", render_expr_at(&p.x, reduce_depth(depth))),
+        Expr::UnaryExpr(u) => {
+            let op = token_text(u.op);
+            let x = render_expr_at(&u.x, depth);
+            // `mayCombine`: `- -n`, `+ +n`.
+            let sep = if (op == "-" || op == "+") && x.starts_with(op) { " " } else { "" };
+            format!("{op}{sep}{x}")
+        }
         Expr::BinaryExpr(_) => {
             let mut out = String::new();
             render_expr1(e, 1, &mut out);
             out
         }
-        Expr::SelectorExpr(s) => format!("{}.{}", render_expr(&s.x), s.sel.name),
+        Expr::SelectorExpr(s) => format!("{}.{}", render_expr_at(&s.x, depth), s.sel.name),
         Expr::StarExpr(s) => format!("*{}", render_expr(&s.x)),
-        Expr::IndexExpr(i) => format!("{}[{}]", render_expr(&i.x), render_expr(&i.index)),
+        Expr::IndexExpr(i) => {
+            format!("{}[{}]", render_expr(&i.x), render_expr_at(&i.index, depth + 1))
+        }
         Expr::SliceExpr(s) => {
             let low = s.low.as_ref().map(|e| render_expr(e)).unwrap_or_default();
             let high = s.high.as_ref().map(|e| render_expr(e)).unwrap_or_default();
             format!("{}[{low}:{high}]", render_expr(&s.x))
         }
         Expr::CallExpr(c) => {
-            let mut s = render_expr(&c.fun);
+            let depth = if c.args.len() > 1 { depth + 1 } else { depth };
+            let mut s = render_expr_at(&c.fun, depth);
             s.push('(');
             for (i, a) in c.args.iter().enumerate() {
                 if i > 0 {
                     s.push_str(", ");
                 }
-                s.push_str(&render_expr(a));
+                s.push_str(&render_expr_at(a, depth));
             }
             if c.ellipsis.is_valid() {
                 s.push_str("...");
@@ -666,7 +749,49 @@ fn collect_subs(e: &Expr, out: &mut HashSet<String>) {
     }
 }
 
+/// Lift a source expression into a [`Cap`].
+///
+/// Upstream's arithmetic helpers (`addIntExpr`, `subIntExpr`, `incIntExpr`,
+/// `forLoopUpperBound`'s min/max fold) type-switch on the *source* AST as well
+/// as on the nodes they build: `-1` is a `*ast.UnaryExpr`, `n-1` and `m+n` are
+/// `*ast.BinaryExpr`, `min(n, 5)` is a `*ast.CallExpr` whose arguments the fold
+/// appends to. Keeping those opaque printed `n - -1`, `n - 1 + 1 - m`,
+/// `m + n - m` and `min(m, min(n, 5))` where upstream prints `n + 1`, `n - m`,
+/// `n` and `min(n, 5, m)`. A `ParenExpr` stays opaque, as it does upstream (no
+/// helper looks through one).
 fn leaf(e: &Expr) -> Cap {
+    match e {
+        Expr::UnaryExpr(u) if u.op == Token::SUB => return Cap::Neg(Rc::new(leaf(&u.x))),
+        Expr::BinaryExpr(b) => {
+            let op = match b.op {
+                Token::ADD => Some(Op::Add),
+                Token::SUB => Some(Op::Sub),
+                Token::MUL => Some(Op::Mul),
+                Token::QUO => Some(Op::Quo),
+                _ => None,
+            };
+            if let Some(op) = op {
+                return Cap::Bin(Rc::new(leaf(&b.x)), op, Rc::new(leaf(&b.y)));
+            }
+        }
+        Expr::CallExpr(c) if !c.ellipsis.is_valid() => {
+            if let Expr::Ident(id) = &*c.fun {
+                match id.name.as_str() {
+                    "len" if c.args.len() == 1 => return Cap::Len(Rc::new(leaf(&c.args[0]))),
+                    "min" | "max" if !c.args.is_empty() => {
+                        let fun = if id.name == "min" { "min" } else { "max" };
+                        return Cap::Call(fun, c.args.iter().map(leaf).collect());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    opaque(e)
+}
+
+fn opaque(e: &Expr) -> Cap {
     let mut refs = HashSet::new();
     collect_refs(e, &mut refs);
     let mut subs = HashSet::new();
@@ -1041,7 +1166,9 @@ impl<'a, 'p> Visitor<'a, 'p> {
             };
             self.decls.push(SliceDecl {
                 name: name.name.clone(),
-                pos: name.name_pos.0 as u32,
+                // Upstream reports at `s.Pos()` — the spec's first name, for
+                // every name in `var x, y []int`.
+                pos: vs.names[0].name_pos.0 as u32,
                 level: self.level,
                 len_expr: Some(len_expr),
                 exclude: false,
@@ -1075,7 +1202,8 @@ impl<'a, 'p> Visitor<'a, 'p> {
         }
         for (i, lhs) in s.lhs.iter().enumerate() {
             let Expr::Ident(ident) = lhs else { continue };
-            let pos = lhs.pos().0 as u32;
+            // `s.Pos()` upstream: the first left-hand side, for every name.
+            let pos = s.lhs[0].pos().0 as u32;
             if let Some(len_expr) = self.create_array(&s.rhs[i]) {
                 self.decls.push(SliceDecl {
                     name: ident.name.clone(),

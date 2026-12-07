@@ -1,0 +1,181 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh prealloc-upstream-not-simple
+# Produced by running golangci-lint on compat/golden/cases/prealloc-upstream-not-simple/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+shapes/operators.go:7:6:prealloc::Consider preallocating s with capacity 2 * (n | m)
+shapes/operators.go:15:6:prealloc::Consider preallocating s with capacity 2 * (n % m)
+shapes/operators.go:23:6:prealloc::Consider preallocating s with capacity (a|b)/2 + 1
+shapes/operators.go:31:2:prealloc::Consider preallocating s with capacity a | b + len(xs)
+shapes/operators.go:39:6:prealloc::Consider preallocating s with capacity a << b * n
+shapes/operators.go:47:6:prealloc::Consider preallocating s with capacity n / *step + 1
+shapes/operators.go:55:6:prealloc::Consider preallocating s with capacity n/+k + 1
+shapes/operators.go:63:6:prealloc::Consider preallocating s with capacity - -n
+shapes/operators.go:71:6:prealloc::Consider preallocating s with capacity n + (a | b)
+shapes/operators.go:79:6:prealloc::Consider preallocating s with capacity -(a | b)
+shapes/shapes.go:8:6:prealloc::Consider preallocating x with capacity n + m
+shapes/shapes.go:16:6:prealloc::Consider preallocating x with capacity n - -m
+shapes/shapes.go:24:6:prealloc::Consider preallocating x with capacity n + m - 1
+shapes/shapes.go:32:6:prealloc::Consider preallocating x with capacity m
+shapes/shapes.go:40:6:prealloc::Consider preallocating x with capacity n * m
+shapes/shapes.go:48:6:prealloc::Consider preallocating x with capacity (n*m+1)/2 + 1
+shapes/shapes.go:56:6:prealloc::Consider preallocating x with capacity n / 2
+shapes/shapes.go:64:6:prealloc::Consider preallocating x with capacity min(n-1, m+2)
+shapes/shapes.go:72:6:prealloc::Consider preallocating x with capacity min(n-1, m) - 1
+shapes/shapes.go:80:6:prealloc::Consider preallocating x with capacity max(n, m, k, 3)
+shapes/shapes.go:88:6:prealloc::Consider preallocating x with capacity min(max(n, m), k)
+shapes/shapes.go:96:6:prealloc::Consider preallocating x with capacity len(s) - 1 - 2
+shapes/shapes.go:104:6:prealloc::Consider preallocating x with capacity len(s)
+shapes/shapes.go:112:6:prealloc::Consider preallocating x with capacity len(s)*2 - m
+shapes/shapes.go:120:6:prealloc::Consider preallocating x with capacity (n + m) - 1
+shapes/shapes.go:128:6:prealloc::Consider preallocating x with capacity (n+m)*2 - k
+shapes/shapes.go:136:6:prealloc::Consider preallocating x with capacity min(n*2+1, m)
+shapes/shapes.go:144:6:prealloc::Consider preallocating x with capacity s[j+1]
+shapes/shapes.go:152:6:prealloc::Consider preallocating x with capacity n
+shapes/shapes.go:160:6:prealloc::Consider preallocating x with capacity b - 1 - (a + 1)
+shapes/shapes.go:168:6:prealloc::Consider preallocating x with capacity n - -m
+shapes/shapes.go:176:2:prealloc::Consider preallocating x with capacity 3
+shapes/shapes.go:176:2:prealloc::Consider preallocating y with capacity 3
+shapes/shapes.go:185:6:prealloc::Consider preallocating a with capacity 4
+shapes/shapes.go:185:6:prealloc::Consider preallocating b with capacity 4
+test/append.go:12:6:prealloc::Consider preallocating y with capacity 5
+test/append.go:22:6:prealloc::Consider preallocating x with capacity len(nums) * 5
+test/append.go:29:6:prealloc::Consider preallocating x with capacity 15
+test/append.go:36:6:prealloc::Consider preallocating x with capacity 25
+test/append.go:44:6:prealloc::Consider preallocating x with capacity len(y) * 5
+test/append.go:52:6:prealloc::Consider preallocating x with capacity 20
+test/append.go:60:6:prealloc::Consider preallocating x with capacity 10
+test/append.go:68:6:prealloc::Consider preallocating x with capacity (len(y) - 2) * 5
+test/append.go:76:6:prealloc::Consider preallocating x
+test/append.go:83:6:prealloc::Consider preallocating x with capacity 25
+test/append.go:105:6:prealloc::Consider preallocating x with capacity 10
+test/append.go:113:6:prealloc::Consider preallocating x with capacity 10
+test/append.go:121:6:prealloc::Consider preallocating x with capacity 10
+test/append.go:129:6:prealloc::Consider preallocating x with capacity 2 * n
+test/append.go:137:6:prealloc::Consider preallocating x with capacity 2 * len(s)
+test/append.go:144:6:prealloc::Consider preallocating x with capacity 4
+test/append.go:149:6:prealloc::Consider preallocating x with capacity 6
+test/branch.go:7:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:12:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:23:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:31:6:prealloc::Consider preallocating x with capacity 2
+test/branch.go:40:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:49:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:52:7:prealloc::Consider preallocating x with capacity 1
+test/branch.go:63:6:prealloc::Consider preallocating x with capacity 6
+test/branch.go:72:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:80:6:prealloc::Consider preallocating x with capacity 5
+test/branch.go:90:6:prealloc::Consider preallocating x with capacity 5
+test/branch.go:101:6:prealloc::Consider preallocating x with capacity 5
+test/branch.go:112:6:prealloc::Consider preallocating x with capacity 5
+test/branch.go:124:6:prealloc::Consider preallocating x with capacity 6
+test/branch.go:133:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:141:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:20:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:27:6:prealloc::Consider preallocating x with capacity 4
+test/for.go:34:6:prealloc::Consider preallocating x with capacity 6
+test/for.go:41:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:48:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:55:6:prealloc::Consider preallocating x with capacity 4
+test/for.go:62:6:prealloc::Consider preallocating x with capacity 6
+test/for.go:69:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:76:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:83:6:prealloc::Consider preallocating x with capacity 6
+test/for.go:90:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:97:6:prealloc::Consider preallocating x with capacity 6
+test/for.go:105:6:prealloc::Consider preallocating x with capacity n
+test/for.go:113:6:prealloc::Consider preallocating x with capacity n - 1
+test/for.go:121:6:prealloc::Consider preallocating x with capacity n + 1
+test/for.go:129:6:prealloc::Consider preallocating x with capacity 5 - m
+test/for.go:137:6:prealloc::Consider preallocating x with capacity 6 - m
+test/for.go:145:6:prealloc::Consider preallocating x with capacity -m
+test/for.go:154:6:prealloc::Consider preallocating x with capacity n - m
+test/for.go:163:6:prealloc::Consider preallocating x with capacity n + 1 - m
+test/for.go:172:6:prealloc::Consider preallocating x with capacity n - m
+test/for.go:181:6:prealloc::Consider preallocating x with capacity n - m
+test/for.go:190:6:prealloc::Consider preallocating x with capacity n
+test/for.go:225:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:233:6:prealloc::Consider preallocating x with capacity buf.Len()
+test/for.go:242:6:prealloc::Consider preallocating x with capacity min(m, n, 5)
+test/for.go:251:6:prealloc::Consider preallocating x with capacity min(n, 5, m)
+test/for.go:260:6:prealloc::Consider preallocating x with capacity max(m, n, 5)
+test/for.go:269:6:prealloc::Consider preallocating x with capacity max(n, 5, m)
+test/for.go:277:6:prealloc::Consider preallocating x
+test/for.go:285:6:prealloc::Consider preallocating x
+test/for.go:317:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:324:6:prealloc::Consider preallocating x with capacity 4
+test/for.go:331:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:339:6:prealloc::Consider preallocating x with capacity n/2 + 1
+test/for.go:346:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:353:6:prealloc::Consider preallocating x with capacity 5
+test/for.go:360:6:prealloc::Consider preallocating x with capacity 20
+test/for.go:367:6:prealloc::Consider preallocating x with capacity 20
+test/nested.go:7:7:prealloc::Consider preallocating x with capacity 5
+test/nested.go:13:8:prealloc::Consider preallocating y with capacity 5
+test/nested.go:19:9:prealloc::Consider preallocating z with capacity 5
+test/nested.go:30:6:prealloc::Consider preallocating x with capacity 50
+test/nested.go:85:6:prealloc::Consider preallocating x with capacity 5
+test/range.go:23:6:prealloc::Consider preallocating x with capacity 5
+test/range.go:31:6:prealloc::Consider preallocating x with capacity n
+test/range.go:38:6:prealloc::Consider preallocating x with capacity n
+test/range.go:45:6:prealloc::Consider preallocating x with capacity 5
+test/range.go:53:6:prealloc::Consider preallocating x
+test/range.go:61:6:prealloc::Consider preallocating x with capacity len(s)
+test/range.go:68:6:prealloc::Consider preallocating x with capacity len(s)
+test/range.go:76:6:prealloc::Consider preallocating x
+test/range.go:84:6:prealloc::Consider preallocating x with capacity len(a)
+test/range.go:91:6:prealloc::Consider preallocating x with capacity 3
+test/range.go:98:6:prealloc::Consider preallocating x with capacity 5
+test/range.go:106:6:prealloc::Consider preallocating x with capacity len(a)
+test/range.go:114:6:prealloc::Consider preallocating x
+test/range.go:121:6:prealloc::Consider preallocating x with capacity 5
+test/range.go:129:6:prealloc::Consider preallocating x
+test/range.go:137:6:prealloc::Consider preallocating x with capacity len(a)
+test/range.go:144:6:prealloc::Consider preallocating x with capacity 5
+test/range.go:152:6:prealloc::Consider preallocating x
+test/range.go:160:6:prealloc::Consider preallocating x with capacity len(m)
+test/range.go:167:6:prealloc::Consider preallocating x with capacity 2
+test/range.go:175:6:prealloc::Consider preallocating x
+test/range.go:182:6:prealloc::Consider preallocating x with capacity 5
+test/range.go:190:6:prealloc::Consider preallocating x with capacity buf.Len()
+test/range.go:197:6:prealloc::Consider preallocating x with capacity 5 + n + len(s) + (n + 1 - m)
+test/range.go:216:6:prealloc::Consider preallocating x with capacity 5 + len(s)
+test/range.go:228:6:prealloc::Consider preallocating x with capacity len(a)
+test/range.go:236:6:prealloc::Consider preallocating x with capacity 4
+test/range.go:244:6:prealloc::Consider preallocating x with capacity 2
+test/range.go:252:6:prealloc::Consider preallocating x with capacity len(a) - 2
+test/range.go:259:6:prealloc::Consider preallocating x with capacity 4
+test/range.go:266:6:prealloc::Consider preallocating x with capacity 4
+test/range.go:274:6:prealloc::Consider preallocating x with capacity len(y) + 2
+test/range.go:282:6:prealloc::Consider preallocating x with capacity 2 + len(y)
+test/sample.go:4:2:prealloc::Consider preallocating x with capacity 5
+test/sample.go:11:2:prealloc::Consider preallocating x with capacity 5
+test/sample.go:18:2:prealloc::Consider preallocating x with capacity 5
+test/sample.go:25:6:prealloc::Consider preallocating x with capacity 5
+test/sample.go:32:6:prealloc::Consider preallocating x with capacity 5
+test/sample.go:39:6:prealloc::Consider preallocating x with capacity 5
+test/sample.go:46:6:prealloc::Consider preallocating x with capacity 5
+test/sample.go:53:2:prealloc::Consider preallocating x with capacity 8
+test/sample.go:60:6:prealloc::Consider preallocating x with capacity 8
+test/sample.go:72:6:prealloc::Consider preallocating x with capacity 8
+test/sample.go:79:2:prealloc::Consider preallocating x with capacity 10
+test/sample.go:86:6:prealloc::Consider preallocating x with capacity 10
+test/sample.go:93:6:prealloc::Consider preallocating x with capacity 10
+test/sample.go:124:6:prealloc::Consider preallocating x with capacity 1
+test/sample.go:126:2:prealloc::Consider preallocating x with capacity 1
+test/sample.go:128:2:prealloc::Consider preallocating x with capacity 1
+test/sample.go:130:2:prealloc::Consider preallocating x with capacity 1
+test/sample.go:132:2:prealloc::Consider preallocating x with capacity 1
+test/sample.go:137:6:prealloc::Consider preallocating x with capacity 5
+test/sample.go:137:6:prealloc::Consider preallocating y with capacity 5
+test/typedef.go:8:2:prealloc::Consider preallocating x with capacity 5
+test/typedef.go:15:2:prealloc::Consider preallocating x with capacity 5
+test/typedef.go:22:2:prealloc::Consider preallocating x with capacity 5
+test/typedef.go:29:6:prealloc::Consider preallocating x with capacity 5
+test/typedef.go:36:6:prealloc::Consider preallocating x with capacity 5
+test/typedef.go:43:6:prealloc::Consider preallocating x with capacity 5
+test/typedef.go:51:6:prealloc::Consider preallocating x with capacity 5
+test/typedef.go:58:6:prealloc::Consider preallocating x with capacity 5

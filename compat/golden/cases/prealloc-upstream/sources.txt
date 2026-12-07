@@ -1,0 +1,17 @@
+# alexkohler/prealloc v1.1.0's own testdata (testdata/*.go), verbatim, plus
+# shapes the upstream files do not reach: capacity arithmetic over source
+# expressions (unary minus, + - * /, min/max/len calls, an index, parens) and
+# the go/printer spacing they get once nested, and multi-name declarations
+# (reported at the first name); operators kept opaque (| % <<) and unary
+# operands that go/printer must keep apart (`n / *step`, `- -n`).
+test/append.go        crates/guff-style/tests/testdata/prealloc/upstream-v1.1.0/append.go
+test/branch.go        crates/guff-style/tests/testdata/prealloc/upstream-v1.1.0/branch.go
+test/chan.go          crates/guff-style/tests/testdata/prealloc/upstream-v1.1.0/chan.go
+test/for.go           crates/guff-style/tests/testdata/prealloc/upstream-v1.1.0/for.go
+test/iter.go          crates/guff-style/tests/testdata/prealloc/upstream-v1.1.0/iter.go
+test/nested.go        crates/guff-style/tests/testdata/prealloc/upstream-v1.1.0/nested.go
+test/range.go         crates/guff-style/tests/testdata/prealloc/upstream-v1.1.0/range.go
+test/sample.go        crates/guff-style/tests/testdata/prealloc/upstream-v1.1.0/sample.go
+test/typedef.go       crates/guff-style/tests/testdata/prealloc/upstream-v1.1.0/typedef.go
+shapes/shapes.go      crates/guff-style/tests/testdata/prealloc/shapes/shapes.go
+shapes/operators.go   crates/guff-style/tests/testdata/prealloc/shapes/operators.go

@@ -1,0 +1,22 @@
+# Golden case: prealloc v1.1.0's own testdata with simple off and for-loops on
+# (loops with return/break/continue/goto are reported too).
+# The prealloc-upstream* cases run the same tree under each setting.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - prealloc
+  settings:
+    prealloc:
+      simple: false
+      for-loops: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

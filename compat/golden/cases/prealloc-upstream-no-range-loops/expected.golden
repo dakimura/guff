@@ -1,0 +1,21 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh prealloc-upstream-no-range-loops
+# Produced by running golangci-lint on compat/golden/cases/prealloc-upstream-no-range-loops/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+test/append.go:144:6:prealloc::Consider preallocating x with capacity 4
+test/append.go:149:6:prealloc::Consider preallocating x with capacity 6
+test/branch.go:7:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:12:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:23:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:49:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:72:6:prealloc::Consider preallocating x with capacity 1
+test/branch.go:133:6:prealloc::Consider preallocating x with capacity 1
+test/sample.go:124:6:prealloc::Consider preallocating x with capacity 1
+test/sample.go:126:2:prealloc::Consider preallocating x with capacity 1
+test/sample.go:128:2:prealloc::Consider preallocating x with capacity 1
+test/sample.go:130:2:prealloc::Consider preallocating x with capacity 1
+test/sample.go:132:2:prealloc::Consider preallocating x with capacity 1
