@@ -16,8 +16,15 @@ pub fn analyze_file(
     defs: &HashMap<u32, Option<ObjectId>>,
     uses: &HashMap<u32, ObjectId>,
     package_escape_objs: &HashSet<ObjectId>,
+    check_escaping_errors: bool,
 ) -> Vec<(u32, String)> {
-    let (roots, blocks, vars) = CfgBuilder::build_file(decls, defs, uses, package_escape_objs);
+    let (roots, blocks, vars) = CfgBuilder::build_file(
+        decls,
+        defs,
+        uses,
+        package_escape_objs,
+        check_escaping_errors,
+    );
     CfgChecker::check(&roots, &blocks, &vars)
 }
 
@@ -109,6 +116,11 @@ pub struct CfgBuilder {
     label_stmt: Option<String>,
     defs: HashMap<u32, Option<ObjectId>>,
     uses: HashMap<u32, ObjectId>,
+    /// Upstream's `check-escaping-errors` flag.
+    check_escaping_errors: bool,
+    /// Variables this file declares in a `var` spec whose type is the bare
+    /// identifier `error` — the ones `check-escaping-errors` never lets escape.
+    error_typed_vars: HashSet<ObjectId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -150,10 +162,12 @@ impl CfgBuilder {
         defs: &HashMap<u32, Option<ObjectId>>,
         uses: &HashMap<u32, ObjectId>,
         package_escape_objs: &HashSet<ObjectId>,
+        check_escaping_errors: bool,
     ) -> (Vec<BlockId>, Vec<CfgBlock>, HashMap<ObjectId, VarInfo>) {
         let mut b = Self::default();
         b.defs = defs.clone();
         b.uses = uses.clone();
+        b.check_escaping_errors = check_escaping_errors;
         // Package-level variables escape across functions (e.g. assigned in
         // init, read elsewhere). Upstream ineffassign never flags them as
         // ineffectual from a single function's CFG. Include decls from sibling
@@ -169,9 +183,19 @@ impl CfgBuilder {
             }) = decl
             {
                 for spec in specs {
-                    let Spec::ValueSpec(ValueSpec { names, .. }) = spec else {
+                    let Spec::ValueSpec(vs) = spec else {
                         continue;
                     };
+                    b.note_error_typed(vs);
+                    // Upstream's walk reaches the initializers too, so a
+                    // function literal in `var f = func() { … }` is checked
+                    // like any other body (`self.block` is None here, so the
+                    // reads themselves escape, as upstream's `bld.block ==
+                    // nil` does).
+                    for v in &vs.values {
+                        b.walk_expr(v);
+                    }
+                    let names = &vs.names;
                     for name in names {
                         if let Some(obj) = b.resolve_obj(name) {
                             b.vars.entry(obj).or_default().escapes = true;
@@ -294,6 +318,8 @@ impl CfgBuilder {
                 }
             }
             Stmt::SendStmt(s) => {
+                // A send on a closed channel panics.
+                self.maybe_panic();
                 self.walk_expr(&s.chan_);
                 self.walk_expr(&s.value);
             }
@@ -378,43 +404,62 @@ impl CfgBuilder {
     }
 
     fn walk_switch(&mut self, s: &SwitchStmt) {
+        // Upstream's `stmtLabel(n)` only matches the labelled statement itself;
+        // take the label before the init can reach a loop in a func literal.
+        let lbl = self.take_stmt_label();
         if let Some(init) = &s.init {
             self.walk_stmt(init);
         }
         if let Some(tag) = &s.tag {
             self.walk_expr(tag);
         }
-        self.walk_case_body(&s.body.list);
+        self.walk_case_body(lbl, &s.body.list);
     }
 
     fn walk_typeswitch(&mut self, s: &TypeSwitchStmt) {
+        let lbl = self.take_stmt_label();
         if let Some(init) = &s.init {
             self.walk_stmt(init);
         }
         self.walk_stmt(&s.assign);
-        self.walk_case_body(&s.body.list);
+        self.walk_case_body(lbl, &s.body.list);
     }
 
-    fn walk_case_body(&mut self, cases: &[Stmt]) {
-        let brek_idx = self.breaks.push(None);
+    /// gordonklaus/ineffassign `builder.swtch`.
+    ///
+    /// Each case's expression list hangs off the previous one (`list`), the
+    /// way the cases are tried in order. A `default` clause is entered only
+    /// from the last list (or by `fallthrough`), and when there is one the
+    /// switch cannot be skipped: `b0` is an exit only without a default. guff
+    /// had `b0` as both a parent of every clause and an exit, which kept a
+    /// store before a switch whose every clause (default included) overwrote
+    /// it alive.
+    fn walk_case_body(&mut self, lbl: Option<String>, cases: &[Stmt]) {
+        let brek_idx = self.breaks.push(lbl);
         let b0 = self.block.unwrap();
+        let mut list = b0;
         let mut exits = Vec::new();
+        let mut dfault = None;
         let mut fallthru = None;
         for case in cases {
             let Stmt::CaseClause(c) = case else { continue };
-            let mut parents = vec![b0];
             if !c.list.is_empty() {
-                let list = self.new_block_from(&[b0]);
+                list = self.new_block_from(&[list]);
                 for x in &c.list {
                     self.walk_expr(x);
                 }
-                parents = vec![list];
             }
-            if let Some(f) = fallthru {
+            let mut parents = Vec::new();
+            if !c.list.is_empty() {
+                parents.push(list);
+            }
+            if let Some(f) = fallthru.take() {
                 parents.push(f);
-                fallthru = None;
             }
-            self.new_block_from(&parents);
+            let entry = self.new_block_from(&parents);
+            if c.list.is_empty() {
+                dfault = Some(entry);
+            }
             for stmt in &c.body {
                 self.walk_stmt(stmt);
                 if let Stmt::BranchStmt(BranchStmt { tok: Token::FALLTHROUGH, .. }) = stmt {
@@ -425,16 +470,39 @@ impl CfgBuilder {
                 exits.push(self.block.unwrap());
             }
         }
-        exits.push(b0);
+        match dfault {
+            Some(d) => self.block_mut(list).children.push(d),
+            None => exits.push(b0),
+        }
         let dst = self.new_block_from(&exits);
         self.breaks.set_destination(brek_idx, dst, &mut self.blocks);
         self.breaks.pop();
     }
 
+    /// gordonklaus/ineffassign's `*ast.SelectStmt` case.
+    ///
+    /// Every comm's channel operands are evaluated first, in the block before
+    /// the select (for `v = <-ch` only the right-hand side); each clause then
+    /// walks its whole comm again, then its body. With a `default` clause the
+    /// select cannot be skipped, so `b0` is an exit only without one.
     fn walk_select(&mut self, s: &SelectStmt) {
-        let brek_idx = self.breaks.push(None);
+        let lbl = self.take_stmt_label();
+        let brek_idx = self.breaks.push(lbl);
+        for case in &s.body.list {
+            let Stmt::CommClause(c) = case else { continue };
+            match c.comm.as_deref() {
+                Some(Stmt::AssignStmt(a)) => {
+                    if let Some(rhs) = a.rhs.first() {
+                        self.walk_expr(rhs);
+                    }
+                }
+                Some(comm) => self.walk_stmt(comm),
+                None => {}
+            }
+        }
         let b0 = self.block.unwrap();
         let mut exits = Vec::new();
+        let mut dfault = false;
         for case in &s.body.list {
             let Stmt::CommClause(c) = case else { continue };
             self.new_block_from(&[b0]);
@@ -445,14 +513,20 @@ impl CfgBuilder {
                 self.walk_stmt(stmt);
             }
             exits.push(self.block.unwrap());
+            dfault |= c.comm.is_none();
         }
-        exits.push(b0);
+        if !dfault {
+            exits.push(b0);
+        }
         let dst = self.new_block_from(&exits);
         self.breaks.set_destination(brek_idx, dst, &mut self.blocks);
         self.breaks.pop();
     }
 
     fn walk_assign(&mut self, s: &AssignStmt) {
+        if matches!(s.tok, Some(Token::QuoAssign | Token::RemAssign)) {
+            self.maybe_panic();
+        }
         for r in &s.rhs {
             self.walk_expr(r);
         }
@@ -495,9 +569,11 @@ impl CfgBuilder {
             return;
         }
         for spec in &g.specs {
-            let Spec::ValueSpec(ValueSpec { names, values, .. }) = spec else {
+            let Spec::ValueSpec(vs) = spec else {
                 continue;
             };
+            self.note_error_typed(vs);
+            let ValueSpec { names, values, .. } = vs;
             for v in values {
                 self.walk_expr(v);
             }
@@ -566,6 +642,11 @@ impl CfgBuilder {
         match e {
             Expr::Ident(id) => self.use_ident(id),
             Expr::BinaryExpr(b) => {
+                // Comparing interfaces holding uncomparable values, and integer
+                // division, can panic (upstream's `*ast.BinaryExpr` case).
+                if matches!(b.op, Token::EQL | Token::QUO | Token::REM) {
+                    self.maybe_panic();
+                }
                 self.walk_expr(&b.x);
                 self.walk_expr(&b.y);
             }
@@ -577,6 +658,7 @@ impl CfgBuilder {
                 }
             }
             Expr::SelectorExpr(s) => {
+                self.maybe_panic();
                 if let Some(id) = ident(&s.x) {
                     self.escape(id);
                 }
@@ -584,7 +666,16 @@ impl CfgBuilder {
             }
             Expr::UnaryExpr(u) => {
                 if u.op == Token::AND {
-                    if let Some(id) = ident(&u.x) {
+                    // `&x` and `&x[i]` escape `x` (upstream: "we don't care
+                    // about indexing into slices, but without type
+                    // information we can do no better"). A plain `x[i]` does
+                    // not: a store to `x` read only through an index is still
+                    // checked.
+                    let target = match u.x.as_ref() {
+                        Expr::IndexExpr(ix) => ident(&ix.x),
+                        x => ident(x),
+                    };
+                    if let Some(id) = target {
                         self.escape(id);
                     }
                 }
@@ -592,9 +683,6 @@ impl CfgBuilder {
             }
             Expr::IndexExpr(i) => {
                 self.maybe_panic();
-                if let Some(id) = ident(&i.x) {
-                    self.escape(id);
-                }
                 self.walk_expr(&i.x);
                 self.walk_expr(&i.index);
             }
@@ -604,8 +692,12 @@ impl CfgBuilder {
             // `x.(T)` type assertion: `x` is a use of the operand. Without this
             // arm a variable used only in a type assertion (e.g. a range var
             // `for _, cfg := range … { cfg.(T) }`) is falsely ineffectual.
-            Expr::TypeAssertExpr(t) => self.walk_expr(&t.x),
+            Expr::TypeAssertExpr(t) => {
+                self.maybe_panic();
+                self.walk_expr(&t.x);
+            }
             Expr::SliceExpr(s) => {
+                self.maybe_panic();
                 if let Some(id) = ident(&s.x) {
                     self.escape(id);
                 }
@@ -615,7 +707,10 @@ impl CfgBuilder {
                     self.walk_expr(idx);
                 }
             }
-            Expr::StarExpr(s) => self.walk_expr(&s.x),
+            Expr::StarExpr(s) => {
+                self.maybe_panic();
+                self.walk_expr(&s.x);
+            }
             Expr::ParenExpr(p) => self.walk_expr(&p.x),
             Expr::FuncLit(fl) => self.walk_func(None, &fl.ty, &fl.body),
             // Composite-literal elements carry real value uses (and escapes,
@@ -697,10 +792,41 @@ impl CfgBuilder {
         self.new_op(id, false);
     }
 
+    /// Records the variables of `vs` when its type is the bare identifier
+    /// `error`, for [`Self::escape`].
+    ///
+    /// Upstream's test is on the *syntax* of the declaration go/parser bound the
+    /// identifier to: `id.Obj.Decl` is an `*ast.ValueSpec` whose `Type` is an
+    /// `*ast.Ident` named `error`. So `err := f()` (an `AssignStmt`), a
+    /// parameter or named result (a `Field`), `var err = f()` (no `Type`),
+    /// `var e MyErr` and `var e pkg.Error` all still escape, and the name alone
+    /// decides — a local `type error int` would count too. go/parser only
+    /// binds identifiers to declarations in the same file, which is the only
+    /// place this records them from (guff's lint inputs carry no `Ident.obj`).
+    fn note_error_typed(&mut self, vs: &ValueSpec) {
+        if !self.check_escaping_errors {
+            return;
+        }
+        if !matches!(&vs.ty, Some(Expr::Ident(t)) if t.name == "error") {
+            return;
+        }
+        for name in &vs.names {
+            if let Some(obj) = self.defs.get(&name.id).and_then(|o| *o) {
+                self.error_typed_vars.insert(obj);
+            }
+        }
+    }
+
     fn escape(&mut self, id: &Ident) {
         let Some(obj) = self.resolve_obj(id) else {
             return;
         };
+        // gordonklaus/ineffassign `builder.escape`: with
+        // `check-escaping-errors`, a variable declared `var err error` never
+        // escapes through `&err`, `err.x`, `err[i]` or `err[a:b]`.
+        if self.error_typed_vars.contains(&obj) {
+            return;
+        }
         if let Some(v) = self.vars.get_mut(&obj) {
             v.escapes = true;
         }

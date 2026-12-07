@@ -1,0 +1,75 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh ineffassign-upstream-escaping-errors
+# Produced by running golangci-lint on compat/golden/cases/ineffassign-upstream-escaping-errors/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+shapes/shapes.go:29:2:ineffassign::ineffectual assignment to err
+shapes/shapes.go:38:2:ineffassign::ineffectual assignment to err
+shapes/shapes.go:47:2:ineffassign::ineffectual assignment to err
+shapes/shapes.go:56:2:ineffassign::ineffectual assignment to err
+shapes/shapes.go:69:2:ineffassign::ineffectual assignment to err
+shapes/shapes.go:167:2:ineffassign::ineffectual assignment to e
+shapes/switches.go:12:2:ineffassign::ineffectual assignment to x
+shapes/switches.go:23:2:ineffassign::ineffectual assignment to x
+shapes/switches.go:62:3:ineffassign::ineffectual assignment to y
+shapes/switches.go:73:3:ineffassign::ineffectual assignment to y
+shapes/switches.go:79:2:ineffassign::ineffectual assignment to x
+shapes/switches.go:90:2:ineffassign::ineffectual assignment to x
+shapes/switches.go:170:4:ineffassign::ineffectual assignment to x
+shapes/switches.go:180:2:ineffassign::ineffectual assignment to x
+shapes/walk.go:13:2:ineffassign::ineffectual assignment to a
+shapes/walk.go:44:2:ineffassign::ineffectual assignment to x
+shapes/walk.go:52:3:ineffassign::ineffectual assignment to y
+shapes/walk.go:78:2:ineffassign::ineffectual assignment to n
+upstream/testdata.go:27:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:32:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:50:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:57:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:118:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:124:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:156:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:158:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:165:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:167:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:185:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:187:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:188:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:191:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:200:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:221:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:229:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:237:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:316:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:328:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:339:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:345:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:351:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:362:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:368:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:378:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:384:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:390:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:396:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:402:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:408:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:414:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:420:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:426:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:432:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:438:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:444:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:457:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:464:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:469:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:511:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:558:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:560:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:567:2:ineffassign::ineffectual assignment to x
+upstream/testdata.go:614:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:668:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:706:4:ineffassign::ineffectual assignment to x
+upstream/testdata.go:742:3:ineffassign::ineffectual assignment to x
+upstream/testdata.go:751:3:ineffassign::ineffectual assignment to err

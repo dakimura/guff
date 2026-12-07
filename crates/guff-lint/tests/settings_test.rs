@@ -1951,3 +1951,18 @@ fn nilnil_settings_reach_the_analyzer() {
         )
     );
 }
+
+/// ineffassign's `check-escaping-errors`, which serde used to drop.
+/// golangci-lint passes it to the analyzer's flag of the same name.
+#[test]
+fn ineffassign_check_escaping_errors_reaches_the_analyzer() {
+    let opts = |body: &str| -> guff_ineffassign::Options {
+        let yaml = format!("version: \"2\"\nlinters:\n  settings:\n    ineffassign:\n{body}");
+        LinterSettings::from_yaml(parse_config_str(&yaml).unwrap().linter_settings_raw())
+            .ineffassign
+            .to_guff_ineffassign()
+    };
+    assert!(!opts("      {}\n").check_escaping_errors);
+    assert!(opts("      check-escaping-errors: true\n").check_escaping_errors);
+    assert!(!opts("      check-escaping-errors: false\n").check_escaping_errors);
+}

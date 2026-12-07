@@ -9,7 +9,19 @@ use guff_analysis::code::is_generated_at;
 use guff_analysis::passes::facts::generated;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
 
+/// `linters.settings.ineffassign`, which golangci-lint passes to the
+/// analyzer as its `check-escaping-errors` flag (default false).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Never let a variable declared `var err error` escape, so assignments to
+    /// it are checked even after `&err` (gordonklaus/ineffassign v0.2.0).
+    pub check_escaping_errors: bool,
+}
+
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
+    let check_escaping_errors = pass
+        .settings::<Options>("ineffassign")
+        .is_some_and(|o| o.check_escaping_errors);
     let info = pass
         .types_info()
         .ok_or_else(|| "ineffassign requires types info".to_string())?;
@@ -64,6 +76,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             &defs_map,
             &uses_map,
             &package_escape_objs,
+            check_escaping_errors,
         ));
     }
 
