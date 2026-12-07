@@ -1,0 +1,63 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh godot-upstream-toplevel
+# Produced by running golangci-lint on compat/golden/cases/godot-upstream-toplevel/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+check/main.go:1:1:godot::Comment should end in a period
+check/main.go:34:1:godot::Sentence should start with a capital letter
+check/main.go:35:1:godot::Comment should end in a period
+check/main.go:43:1:godot::Comment should end in a period
+check/main.go:47:1:godot::Comment should end in a period
+check/main.go:53:1:godot::Comment should end in a period
+check/main.go:58:1:godot::Comment should end in a period
+check/main.go:61:1:godot::Comment should end in a period
+check/main.go:64:1:godot::Comment should end in a period
+check/main.go:66:1:godot::Comment should end in a period
+check/main.go:72:1:godot::Comment should end in a period
+check/main.go:115:1:godot::Comment should end in a period
+check/main.go:125:1:godot::Comment should end in a period
+check/main.go:157:1:godot::Sentence should start with a capital letter
+line/main.go:9:1:godot::Comment should end in a period
+line/main.go:9:1:godot::Sentence should start with a capital letter
+shapes/linedir.go:1:1:godot::Comment should end in a period
+shapes/linedir.go:1:1:godot::Sentence should start with a capital letter
+shapes/linedir.go:4:1:godot::Comment should end in a period
+shapes/linedir.go:4:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:1:1:godot::Comment should end in a period
+shapes/shapes.go:1:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:4:1:godot::Comment should end in a period
+shapes/shapes.go:4:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:10:1:godot::Comment should end in a period
+shapes/shapes.go:10:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:13:1:godot::Comment should end in a period
+shapes/shapes.go:13:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:16:1:godot::Comment should end in a period
+shapes/shapes.go:19:1:godot::Comment should end in a period
+shapes/shapes.go:19:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:22:1:godot::Comment should end in a period
+shapes/shapes.go:22:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:25:1:godot::Comment should end in a period
+shapes/shapes.go:25:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:29:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:31:1:godot::Comment should end in a period
+shapes/shapes.go:48:1:godot::Comment should end in a period
+shapes/shapes.go:60:1:godot::Comment should end in a period
+shapes/shapes.go:63:1:godot::Comment should end in a period
+shapes/shapes.go:67:1:godot::Comment should end in a period
+shapes/shapes.go:71:1:godot::Comment should end in a period
+shapes/shapes.go:71:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:77:1:godot::Comment should end in a period
+shapes/shapes.go:77:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:90:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:94:1:godot::Comment should end in a period
+shapes/shapes.go:94:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:97:1:godot::Comment should end in a period
+shapes/shapes.go:100:1:godot::Comment should end in a period
+shapes/shapes.go:107:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:114:1:godot::Comment should end in a period
+shapes/shapes.go:114:1:godot::Sentence should start with a capital letter
+shapes/shapes.go:116:1:godot::Comment should end in a period
+shapes/shapes.go:116:1:godot::Sentence should start with a capital letter

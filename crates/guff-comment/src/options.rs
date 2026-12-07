@@ -5,11 +5,11 @@
 /// Defaults match golangci-lint: `scope=declarations`, `period=true`,
 /// `capital=false`, empty exclude list.
 ///
-/// DEFERRED: full `toplevel` / `noinline` scopes (unknown scopes fall back to
-/// `declarations`); SuggestedFix; block comments inside `const (` / `var (`.
+/// Every scope is ported: `declarations`, `toplevel`, `noinline`, `all`; an
+/// empty scope is `declarations` and any other string checks nothing.
 #[derive(Debug, Clone)]
 pub struct GodotOptions {
-    /// Which comments to check: `declarations`, `all` (others → declarations).
+    /// Which comments to check: `declarations`, `toplevel`, `noinline`, `all`.
     pub scope: String,
     /// Regexps; matching comment lines are skipped (treated as special).
     pub exclude: Vec<String>,

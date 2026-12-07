@@ -1,0 +1,190 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh godot-upstream-capital
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/godot-upstream-capital/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/check/main.go
++++ b/check/main.go
+@@ -18,10 +18,10 @@
+ 
+ // Not gofmt-ed code [PASS].
+ const (
+-    one = 1
++	one = 1
+ 
+-        two = 2 // Inline comment [PERIOD_INLINE]
+-    
++	two = 2 // Inline comment [PERIOD_INLINE]
++
+ )
+ 
+ //tag: tagged comment without period [PASS]
+@@ -54,7 +54,7 @@
+ */
+ 
+ /* Mixed block of comments,
+-*/
++ */
+ // period must be here [PERIOD_TOP]
+ 
+ /*
+@@ -78,8 +78,9 @@
+ }
+ 
+ // Declaration comment without a period, with an indented code example:
+-//   co := ComplexObject{}
+-//   fmt.Println(co) // [PASS]
++//
++//	co := ComplexObject{}
++//	fmt.Println(co) // [PASS]
+ type ComplexObject struct {
+ 	// Exported field comment [PERIOD_ALL]
+ 	Type string
+@@ -88,8 +89,9 @@
+ }
+ 
+ // Declaration comment without a period, with a mixed indented code example:
+-// 	co := Message{}
+-// 	fmt.Println(co) // [PASS]
++//
++//	co := Message{}
++//	fmt.Println(co) // [PASS]
+ type Message struct {
+ 	Type string
+ }
+@@ -154,7 +156,7 @@
+ 	// @Comment without a period excluded by regexp pattern [PASS]
+ }
+ 
+-// nonCapital is a function. non-capital-decl first letter [CAPITAL_DECL].
++// nonCapital is a function. Non-capital-decl first letter [CAPITAL_DECL].
+ func nonCapital() int {
+ 	// Test abbreviation (e.g. like this) [PASS].
+ 	x := 10
+--- a/shapes/linedir.go
++++ b/shapes/linedir.go
+@@ -1,13 +1,15 @@
+ // Linedir has line directives. lower
+ package shapes
+ 
+-// Before the directive. lower
++// Before the directive. Lower
+ func Before() {}
+ 
++// After the directive points elsewhere. lower
++//
+ //line other.go:200
+-// After the directive points elsewhere. lower
+ func After() {}
+ 
++// Back to an earlier line. lower
++//
+ //line linedir.go:2
+-// Back to an earlier line. lower
+ func Back() {}
+--- a/shapes/shapes.go
++++ b/shapes/shapes.go
+@@ -1,33 +1,35 @@
+ // shapes is a package doc that starts lowercase. second sentence lowercase
+ package shapes
+ 
+-// lower is a declaration. it has a lowercase second sentence. and a third
++// lower is a declaration. It has a lowercase second sentence. and a third
+ func lower() {}
+ 
+ // Upper is fine. Every sentence starts with a capital.
+ func Upper() {}
+ 
+-// éclair starts with a multibyte letter. é is lowercase. ok
++// éclair starts with a multibyte letter. É is lowercase. ok
+ func éclair() {}
+ 
+-// Multi says ü. ünicode follows a multibyte rune. wrap
++// Multi says ü. Ünicode follows a multibyte rune. wrap
+ func Multi() {}
+ 
+ // Abbrev uses e.g. lowercase after an abbreviation, i.e. this one
+ func Abbrev() {}
+ 
+-// Paren (ends in a paren.) then lowercase follows
++// Paren (ends in a paren.) Then lowercase follows
+ func Paren() {}
+ 
+-// Exclaim! lower after bang? lower after question
++// Exclaim! Lower after bang? lower after question
+ func Exclaim() {}
+ 
+-/* Block is one line. lower in a block */
++/* Block is one line. Lower in a block */
+ func Block() {}
+ 
+ /*
+-Block2 spans lines. lower on a later line
+-  indented code line
++Block2 spans lines. Lower on a later line
++
++	indented code line
++
+ and lower again
+ */
+ func Block2() {}
+@@ -57,10 +59,11 @@
+ // Parenthesised (ends inside.)
+ func Parenthesised() {}
+ 
+-// Trailing spaces end here   
++// Trailing spaces end here
+ func Trailing() {}
+ 
+-/* Inline block before code */ func InlineBlock() {}
++/* Inline block before code */
++func InlineBlock() {}
+ 
+ // Multi-line with a blank in the middle
+ //
+@@ -68,13 +71,13 @@
+ func Blank() {}
+ 
+ var (
+-	// grouped is inside a var block. lowercase here
++	// Grouped is inside a var block. lowercase here
+ 	grouped = 1
+ 
+ 	// Grouped2 has a period.
+ 	grouped2 = 2
+ 
+-	/* blockInGroup is a block comment in a group */
++	/* BlockInGroup is a block comment in a group */
+ 	blockInGroup = 3
+ )
+ 
+@@ -87,11 +90,11 @@
+ // TODO handle this
+ func ExcludedLast() {}
+ 
+-// The fix for a period on the first line of two. lower
++// The fix for a period on the first line of two. Lower
+ // next line ends fine.
+ func TwoLines() {}
+ 
+-// ǆemo starts with a titlecase-able digraph. ǆ lower
++// ǆemo starts with a titlecase-able digraph. ǅ lower
+ func Digraph() {}
+ 
+ // Ordinal ª is Lo not Ll. ª then
+@@ -104,8 +107,8 @@
+ 	// body comment without period. lower
+ 	x := 1 // inline comment in body. lower
+ 	_ = x
+-/* column one in body */
+-// column one line comment in body
++	/* column one in body */
++	// column one line comment in body
+ 	/*
+ 	   multi-line block in body
+ 	*/

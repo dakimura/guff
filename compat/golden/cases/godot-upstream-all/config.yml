@@ -1,0 +1,20 @@
+# Golden case: godot-upstream's tree, scope all, capital on, excludes. Under
+# this config golangci-lint's --fix writes none of shapes/shapes.go's godot
+# edits (only its gofmt pass shows in compat/fix/expected/godot-upstream-all.diff),
+# while the noinline and toplevel cases do write them; guff matches both.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godot
+  settings:
+    godot: { scope: all, capital: true, exclude: ["^ @", "TODO"] }
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

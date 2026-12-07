@@ -1,0 +1,19 @@
+# Golden case: godot-upstream's tree, declarations scope with capital on and
+# period off. Declaration docs may start lowercase (the declared name); groups
+# inside var/const blocks may not.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godot
+  settings:
+    godot: { period: false, capital: true }
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

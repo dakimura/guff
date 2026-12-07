@@ -158,33 +158,3 @@ pub fn block_comments<'a>(fset: &FileSet, file: &'a File) -> Vec<&'a CommentGrou
     }
     out
 }
-
-/// Plain multiline text of a comment group with markers stripped.
-pub fn comment_group_raw_text(cg: &CommentGroup) -> String {
-    let mut parts = Vec::new();
-    for c in &cg.list {
-        parts.push(strip_comment_markers(&c.text));
-    }
-    parts.join("\n")
-}
-
-fn strip_comment_markers(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    if bytes.len() < 2 {
-        return raw.to_string();
-    }
-    match bytes[1] {
-        b'/' => {
-            let body = &raw[2..];
-            body.strip_prefix(' ').unwrap_or(body).to_string()
-        }
-        b'*' => {
-            let mut s = raw[2..].to_string();
-            if s.ends_with("*/") {
-                s.truncate(s.len() - 2);
-            }
-            s
-        }
-        _ => raw.to_string(),
-    }
-}

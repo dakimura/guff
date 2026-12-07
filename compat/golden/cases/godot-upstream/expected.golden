@@ -1,0 +1,32 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh godot-upstream
+# Produced by running golangci-lint on compat/golden/cases/godot-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+check/main.go:64:1:godot::Comment should end in a period
+check/main.go:66:1:godot::Comment should end in a period
+check/main.go:72:1:godot::Comment should end in a period
+check/main.go:115:1:godot::Comment should end in a period
+check/main.go:125:1:godot::Comment should end in a period
+shapes/linedir.go:4:1:godot::Comment should end in a period
+shapes/shapes.go:4:1:godot::Comment should end in a period
+shapes/shapes.go:10:1:godot::Comment should end in a period
+shapes/shapes.go:13:1:godot::Comment should end in a period
+shapes/shapes.go:16:1:godot::Comment should end in a period
+shapes/shapes.go:19:1:godot::Comment should end in a period
+shapes/shapes.go:22:1:godot::Comment should end in a period
+shapes/shapes.go:25:1:godot::Comment should end in a period
+shapes/shapes.go:31:1:godot::Comment should end in a period
+shapes/shapes.go:48:1:godot::Comment should end in a period
+shapes/shapes.go:60:1:godot::Comment should end in a period
+shapes/shapes.go:67:1:godot::Comment should end in a period
+shapes/shapes.go:71:1:godot::Comment should end in a period
+shapes/shapes.go:77:1:godot::Comment should end in a period
+shapes/shapes.go:83:1:godot::Comment should end in a period
+shapes/shapes.go:87:1:godot::Comment should end in a period
+shapes/shapes.go:94:1:godot::Comment should end in a period
+shapes/shapes.go:97:1:godot::Comment should end in a period
+shapes/shapes.go:100:1:godot::Comment should end in a period

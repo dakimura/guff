@@ -1,0 +1,18 @@
+# Golden case: godot-upstream's tree, scope noinline (every group except a
+# one-line group with code before it), capital on.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godot
+  settings:
+    godot: { scope: noinline, capital: true }
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

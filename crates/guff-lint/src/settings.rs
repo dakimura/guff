@@ -1251,8 +1251,6 @@ impl Default for FatcontextSettings {
 }
 
 /// `linters.settings.godot` / `linters-settings.godot`.
-///
-/// `toplevel` / `noinline` scopes remain DEFERRED (fall back to declarations).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct GodotSettings {
     #[serde(default)]
