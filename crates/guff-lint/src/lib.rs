@@ -1311,6 +1311,22 @@ fn fmt_thread_count(concurrency: Option<usize>, sequential: bool) -> usize {
     (ncpu / 3).clamp(2, 4)
 }
 
+/// The error golangci-lint's `goanalysis.Linter.preRun` returns for the
+/// enabled linters' settings, worded as `MetaLinter.Run` wraps it.
+fn pre_run_failure(opts: &LintOptions) -> Option<String> {
+    if !opts.analyzers.iter().any(|a| a.name == "nilnil") {
+        return None;
+    }
+    let err = opts
+        .settings
+        .get::<guff_gostaticanalysis::NilnilOptions>("nilnil")?
+        .config_error
+        .as_ref()?;
+    Some(format!(
+        "failed to pre-run nilnil: failed to configure analyzers: {err}"
+    ))
+}
+
 fn run_and_write_inner(
     opts: &LintOptions,
     out: &mut dyn Write,
@@ -1361,10 +1377,24 @@ fn run_and_write_inner(
     // An analyzer error fails golangci's `goanalysis_metalinter`, and with it
     // the run: `Runner.Run` logs the warning, `run` returns the joined error,
     // no issue is printed and the exit code is `exitcodes.Failure`.
-    if let Some(failure) = result.run.graph.run_failures().first() {
-        eprintln!("level=warning msg=\"[runner] Can't run linter goanalysis_metalinter: {failure}\"");
+    // A linter's pre-run (setting its analyzer's flags) fails the metalinter
+    // before any analyzer runs, so it wins over a run failure and does not
+    // depend on whether the analyzer got to run on any package (an
+    // ill-typed package skips it).
+    let failure = pre_run_failure(opts).or_else(|| result.run.graph.run_failures().into_iter().next());
+    if let Some(failure) = &failure {
+        // logrus prints a message with spaces through `%q`.
         eprintln!(
-            "level=error msg=\"Running error: can't run linter goanalysis_metalinter\\n{failure}\""
+            "level=warning msg={}",
+            guff_gostd::strconv::quote(&format!(
+                "[runner] Can't run linter goanalysis_metalinter: {failure}"
+            ))
+        );
+        eprintln!(
+            "level=error msg={}",
+            guff_gostd::strconv::quote(&format!(
+                "Running error: can't run linter goanalysis_metalinter\n{failure}"
+            ))
         );
         return Ok(EXIT_RUN_FAILURE);
     }

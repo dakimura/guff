@@ -735,7 +735,22 @@ impl Graph {
         for act in &self.all {
             if let Some(err) = act.error() {
                 if let Some(msg) = guff_analysis::as_run_failure(&err) {
-                    let line = format!("{}: {}", act.analyzer.name, msg);
+                    // A configuration failure is upstream's pre-run, which
+                    // fails the metalinter before any analyzer runs: it goes
+                    // first, worded as `MetaLinter.Run` wraps it.
+                    let line = match guff_analysis::config_failure_message(msg) {
+                        Some(cfg) => {
+                            let line = format!(
+                                "failed to pre-run {}: failed to configure analyzers: {cfg}",
+                                act.analyzer.name
+                            );
+                            if !out.contains(&line) {
+                                out.insert(0, line);
+                            }
+                            continue;
+                        }
+                        None => format!("{}: {}", act.analyzer.name, msg),
+                    };
                     if !out.contains(&line) {
                         out.push(line);
                     }

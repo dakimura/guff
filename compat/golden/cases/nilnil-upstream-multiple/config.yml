@@ -1,0 +1,20 @@
+# Golden case: nilnil-upstream with upstream's TestNilNil_Flags_MultipleNils:
+# with only-two off the error is the last result, whatever the count.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - nilnil
+  settings:
+    nilnil:
+      only-two: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

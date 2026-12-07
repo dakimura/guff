@@ -1,0 +1,19 @@
+# Golden case: nilnil v1.1.2's own testdata with golangci-lint's defaults
+# (only-two, every checked type, no opposite). The other nilnil-upstream-*
+# cases run the same tree with the settings of upstream's TestNilNil_Flags_*;
+# guff used to drop all three keys.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - nilnil
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

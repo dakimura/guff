@@ -1,0 +1,23 @@
+# nilnil v1.1.2's own testdata (pkg/analyzer/testdata/src), verbatim, every
+# package, plus shapes: the branches upstream's testdata does not reach (a
+# type parameter, `(nil)`, a generic named type, an alias, uintptr literals,
+# an unchecked result before a checked one, the opposite report stopping the
+# walk into a function literal).
+#
+# somepkg is imported as `somepkg`, so it is its own module replaced in (see
+# go.mod) and `./...` never lints it.
+examples/issue29.go                                        crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/examples/issue29.go
+examples/negative_opposite.go                              crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/examples/negative_opposite.go
+examples/negative.go                                       crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/examples/negative.go
+examples/positive_external_types.go                        crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/examples/positive_external_types.go
+examples/positive_own_types.go                             crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/examples/positive_own_types.go
+examples/positive.go                                       crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/examples/positive.go
+multiple-nils-and-opposite/multiple_nils_and_opposite.go   crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/multiple-nils-and-opposite/multiple_nils_and_opposite.go
+multiple-nils/multiple_nils.go                             crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/multiple-nils/multiple_nils.go
+opposite-chan-map-only/positive.go                         crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/opposite-chan-map-only/positive.go
+opposite/opposite.go                                       crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/opposite/opposite.go
+pointers-only/positive.go                                  crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/pointers-only/positive.go
+strange/aliases.go                                         crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/strange/aliases.go
+somepkg/channel.go                                         crates/guff-gostaticanalysis/tests/testdata/nilnil/upstream-v1.1.2/somepkg/channel.go
+somepkg/go.mod                                             compat/golden/cases/nilnil-upstream/somepkg.go.mod
+shapes/shapes.go                                           crates/guff-gostaticanalysis/tests/testdata/nilnil/shapes/shapes.go

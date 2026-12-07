@@ -57,6 +57,7 @@ pub struct LinterSettings {
     pub bodyclose: BodycloseSettings,
     pub fatcontext: FatcontextSettings,
     pub makezero: MakezeroSettings,
+    pub nilnil: NilnilSettings,
     pub godot: GodotSettings,
     pub godox: GodoxSettings,
     pub dupword: DupwordSettings,
@@ -1097,6 +1098,77 @@ impl MakezeroSettings {
         guff_gostaticanalysis::MakezeroOptions {
             always: self.always,
         }
+    }
+}
+
+/// `linters.settings.nilnil` / `linters-settings.nilnil`.
+///
+/// golangci-lint copies the three keys into the analyzer's flags
+/// (`pkg/golinters/nilnil`): `detect-opposite` always, `only-two` only when
+/// set, `checked-types` only when non-empty. Absent keys keep the analyzer's
+/// own defaults (`only-two: true`, every checked type).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct NilnilSettings {
+    #[serde(default, rename = "only-two")]
+    pub only_two: Option<bool>,
+    #[serde(default, rename = "detect-opposite")]
+    pub detect_opposite: bool,
+    /// A scalar is split on `,` first (golangci-lint's decode hook
+    /// `StringToSliceHookFunc(",")`), which only shows in the error text.
+    #[serde(default, rename = "checked-types", deserialize_with = "comma_string_or_seq")]
+    pub checked_types: Vec<String>,
+}
+
+/// `string_or_seq`, except that a scalar is split on `,` the way
+/// golangci-lint's `mapstructure.StringToSliceHookFunc(",")` does
+/// (`strings.Split`, and `""` is the empty list).
+fn comma_string_or_seq<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<Option<String>>),
+    }
+    Ok(match Option::<OneOrMany>::deserialize(deserializer)? {
+        None => Vec::new(),
+        Some(OneOrMany::One(s)) if s.is_empty() => Vec::new(),
+        Some(OneOrMany::One(s)) => s.split(',').map(str::to_owned).collect(),
+        Some(OneOrMany::Many(v)) => v.into_iter().map(Option::unwrap_or_default).collect(),
+    })
+}
+
+impl NilnilSettings {
+    pub fn to_guff_nilnil(&self) -> guff_gostaticanalysis::NilnilOptions {
+        let mut opts = guff_gostaticanalysis::NilnilOptions {
+            detect_opposite: self.detect_opposite,
+            ..Default::default()
+        };
+        if let Some(b) = self.only_two {
+            opts.only_two = b;
+        }
+        if !self.checked_types.is_empty() {
+            match guff_gostaticanalysis::NilnilCheckedTypes::parse(&self.checked_types) {
+                Ok(Some(c)) => opts.checked_types = c,
+                Ok(None) => {}
+                Err(e) => {
+                    // `configureAnalyzer` prints the value with `%q`.
+                    let value = self
+                        .checked_types
+                        .iter()
+                        .map(|s| guff_gostd::strconv::quote(s))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    opts.config_error = Some(format!(
+                        "failed to configure analyzer nilnil: failed to set analyzer \
+                         setting \"checked-types\" with value [{value}]: {e}"
+                    ));
+                }
+            }
+        }
+        opts
     }
 }
 
@@ -2825,6 +2897,11 @@ impl LinterSettings {
                 out.makezero = s;
             }
         }
+        if let Some(v) = map.get(serde_yaml::Value::String("nilnil".into())) {
+            if let Some(s) = parse_settings::<NilnilSettings>("nilnil", v) {
+                out.nilnil = s;
+            }
+        }
         if let Some(v) = map.get(serde_yaml::Value::String("fatcontext".into())) {
             if let Some(s) = parse_settings::<FatcontextSettings>("fatcontext", v) {
                 out.fatcontext = s;
@@ -3134,6 +3211,7 @@ impl LinterSettings {
         bag.insert("bodyclose", self.bodyclose.to_guff_bodyclose());
         bag.insert("fatcontext", self.fatcontext.to_guff_fatcontext());
         bag.insert("makezero", self.makezero.to_guff_makezero());
+        bag.insert("nilnil", self.nilnil.to_guff_nilnil());
         bag.insert("godot", self.godot.to_guff_godot());
         bag.insert("godox", self.godox.to_guff_godox());
         bag.insert("dupword", self.dupword.to_guff_dupword());

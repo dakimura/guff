@@ -1,0 +1,25 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh nilnil-upstream-opposite-chan-map
+# Produced by running golangci-lint on compat/golden/cases/nilnil-upstream-opposite-chan-map/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+examples/negative_opposite.go:45:2:nilnil::return both a non-nil error and a valid value: use separate returns instead
+examples/positive.go:44:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:48:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:52:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:72:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:76:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive.go:82:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_external_types.go:21:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+examples/positive_own_types.go:20:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+opposite-chan-map-only/positive.go:27:2:nilnil::return both a non-nil error and a valid value: use separate returns instead
+opposite-chan-map-only/positive.go:39:2:nilnil::return both a non-nil error and a valid value: use separate returns instead
+opposite-chan-map-only/positive.go:51:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+opposite/opposite.go:45:2:nilnil::return both a non-nil error and a valid value: use separate returns instead
+pointers-only/positive.go:24:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+pointers-only/positive.go:36:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:118:3:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead
+shapes/shapes.go:120:2:nilnil::return both a non-nil error and a valid value: use separate returns instead

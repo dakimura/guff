@@ -23,6 +23,7 @@ pub use mirror::analyzer as mirror;
 pub use nilerr::analyzer as nilerr;
 pub use nilnesserr::analyzer as nilnesserr;
 pub use nilnil::analyzer as nilnil;
+pub use nilnil::{CheckedType as NilnilCheckedType, CheckedTypes as NilnilCheckedTypes, Options as NilnilOptions};
 
 use guff_analysis::Analyzer;
 
