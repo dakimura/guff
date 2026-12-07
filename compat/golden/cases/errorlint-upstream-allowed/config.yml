@@ -1,0 +1,47 @@
+# Golden case: errorlint-upstream with `allowed-errors` and
+# `allowed-errors-wildcard`. golangci-lint turns each list into an analyzer
+# option (WithAllowedErrors / WithAllowedWildcard) that *appends* to upstream's
+# built-in tables; guff used to ignore both keys. The first pair of each list
+# is upstream's own TestOption; the rest are allowshapes' branches.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+  settings:
+    errorlint:
+      allowed-errors:
+        - err: io.EOF
+          fun: example.com/pkg.Read
+        - err: io.EOF
+          fun: (*example.com/pkg.Conn).Recv
+        - err: io.EOF
+          fun: (example.com/pkg.Src).Pull
+        # An exact pair, not a prefix: Other is still reported.
+        - err: example.com/pkg.ErrShape
+          fun: example.com/pkg.Oth
+        - err: example.com/pkg.ErrShape
+          fun: example.com/pkg.Shape
+        # A field is named by its declaring package.
+        - err: example.com/pkg.Closed
+          fun: example.com/pkg.Shape
+        - err: example.com/errorlintup/allowshapes.ErrGone
+          fun: example.com/pkg.Shape
+        # No `fun`: it is "", which no call's name equals.
+        - err: io.ErrUnexpectedEOF
+      allowed-errors-wildcard:
+        - err: example.com/pkg.ErrMagic
+          fun: example.com/pkg.Magic
+        # No `fun`: the empty prefix matches every function.
+        - err: example.com/pkg.ErrShapeT
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Two `fmt.Errorf` calls can share a line.
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
