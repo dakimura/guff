@@ -1,0 +1,27 @@
+# Golden case: protogetter-settings-scalar.
+#
+# A scalar list value is split on ',' by golangci-lint's decode hook before
+# protogetter sees it, braces or not: "{brace,curly}s.go" becomes "{brace" and
+# "curly}s.go" (both valid globs that match nothing here).
+#
+# golangci's own generated-file exclusion is off so that protogetter's file
+# skipping is what is measured.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - protogetter
+  exclusions:
+    generated: disable
+  settings:
+    protogetter:
+      skip-generated-by: "mygen"
+      skip-files: "skip_*.go,{brace,curly}s.go"
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

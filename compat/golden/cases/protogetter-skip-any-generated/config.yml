@@ -1,0 +1,27 @@
+# Golden case: protogetter-skip-any-generated.
+#
+# skip-any-generated: true has no effect through golangci-lint: protogetter
+# v1.0.1's NewAnalyzer declares the flag with fs.BoolVar(&cfg.SkipAnyGenerated,
+# ..., false), which resets the value golangci just copied in. The finding set
+# equals protogetter-settings-default's.
+#
+# golangci's own generated-file exclusion is off so that protogetter's file
+# skipping is what is measured.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - protogetter
+  exclusions:
+    generated: disable
+  settings:
+    protogetter:
+      skip-any-generated: true
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

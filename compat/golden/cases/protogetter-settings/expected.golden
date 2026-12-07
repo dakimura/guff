@@ -1,0 +1,22 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh protogetter-settings
+# Produced by running golangci-lint on compat/golden/cases/protogetter-settings/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+settings/after_package_gen.go:12:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+settings/append.go:8:19:protogetter::avoid direct access to proto field u.Names, use u.GetNames() instead
+settings/append.go:9:13:protogetter::avoid direct access to proto field v.Names, use v.GetNames() instead
+settings/append.go:9:22:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+settings/append.go:10:13:protogetter::avoid direct access to proto field u.Names, use u.GetNames() instead
+settings/append.go:10:22:protogetter::avoid direct access to proto field v.Names, use v.GetNames() instead
+settings/append.go:11:25:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+settings/append.go:11:33:protogetter::avoid direct access to proto field v.Name, use v.GetName() instead
+settings/append.go:12:27:protogetter::avoid direct access to proto field v.Name, use v.GetName() instead
+settings/append.go:14:19:protogetter::avoid direct access to proto field u.Nickname, use u.GetNickname() instead
+settings/append.go:15:14:protogetter::avoid direct access to proto field u.Names, use u.GetNames() instead
+settings/kept_basename.go:7:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+settings/no_comment.go:6:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+settings/second_comment_gen.go:13:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead

@@ -1,0 +1,29 @@
+# Golden case: protogetter-settings.
+#
+# Every setting golangci-lint hands protogetter, set: skip-generated-by (with
+# empty and blank entries, which are dropped), skip-files (a base-name pattern,
+# a full-path pattern where `*` crosses `/`, a brace alternation, a blank
+# entry) and replace-first-arg-in-append.
+#
+# golangci's own generated-file exclusion is off so that protogetter's file
+# skipping is what is measured.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - protogetter
+  exclusions:
+    generated: disable
+  settings:
+    protogetter:
+      skip-generated-by: ["mygen", " ", ""]
+      skip-files: ["skip_*.go", "**/globdir/*.go", " ", "{brace,curly}s.go"]
+      replace-first-arg-in-append: true
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
