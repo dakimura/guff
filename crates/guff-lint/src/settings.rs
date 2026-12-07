@@ -481,12 +481,16 @@ pub struct LllSettings {
 }
 
 /// `linters.settings.nakedret` / `linters-settings.nakedret`.
+///
+/// golangci-lint's `NakedretSettings` has `max-func-lines` only. The
+/// analyzer's `SkipTestFiles` is never set by the wrapper ("intentionally
+/// ignored => should be managed with `linters.exclusions.rules`",
+/// `pkg/golinters/nakedret/nakedret.go`), so a `skip-test-files:` key is
+/// dropped like any unknown key and `_test.go` files are still checked.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct NakedretSettings {
     #[serde(default, rename = "max-func-lines")]
     pub max_func_lines: Option<usize>,
-    #[serde(default, rename = "skip-test-files")]
-    pub skip_test_files: Option<bool>,
 }
 
 /// `linters.settings.nlreturn` / `linters-settings.nlreturn`.
@@ -3847,7 +3851,7 @@ impl NakedretSettings {
         let defaults = guff_style::NakedretOptions::default();
         guff_style::NakedretOptions {
             max_func_lines: self.max_func_lines.unwrap_or(defaults.max_func_lines),
-            skip_test_files: self.skip_test_files.unwrap_or(defaults.skip_test_files),
+            ..defaults
         }
     }
 }

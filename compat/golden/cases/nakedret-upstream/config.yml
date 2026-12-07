@@ -1,0 +1,20 @@
+# Golden case: nakedret v2.0.6's own testdata with golangci-lint's default
+# max-func-lines (30). The nakedret-upstream* cases run the same tree under
+# max-func-lines 0, 1 and 5.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - nakedret
+  settings:
+    nakedret: {}
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

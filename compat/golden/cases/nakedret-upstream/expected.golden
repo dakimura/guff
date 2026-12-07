@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh nakedret-upstream
+# Produced by running golangci-lint on compat/golden/cases/nakedret-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+shapes/linedir.go:11:0:nakedret::naked return in func `lineJumpsBack` with -192 lines of code
+shapes/linedir.go:201:0:nakedret::naked return in func `lineJumpsForward` with 195 lines of code
+shapes/linedir.go:503:0:nakedret::naked return in func `literalAfterDirective` with 490 lines of code
+shapes/shapes.go:209:2:nakedret::naked return in func `thirtyOneLines` with 31 lines of code
+x/example.go:54:2:nakedret::naked return in func `longFunc` with 34 lines of code

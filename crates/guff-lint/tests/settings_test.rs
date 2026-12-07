@@ -421,7 +421,6 @@ fn parse_v2_style_extended_linter_settings() {
     let settings = LinterSettings::from_yaml(cfg.linter_settings_raw());
     assert_eq!(settings.cyclop.package_average, Some(5.0));
     assert_eq!(settings.cyclop.skip_tests, Some(true));
-    assert_eq!(settings.nakedret.skip_test_files, Some(true));
     assert_eq!(settings.predeclared.ignore, vec!["len".to_string()]);
     assert_eq!(settings.predeclared.qualified, Some(true));
     assert_eq!(settings.perfsprint.integer_format, Some(false));
@@ -447,7 +446,9 @@ fn parse_v2_style_extended_linter_settings() {
             .package_average,
         5.0
     );
-    assert!(bag.get::<guff_style::NakedretOptions>("nakedret").unwrap().skip_test_files);
+    // The fixture sets `nakedret.skip-test-files: true`, but golangci-lint's
+    // wrapper never passes it to the analyzer: test files stay checked.
+    assert!(!bag.get::<guff_style::NakedretOptions>("nakedret").unwrap().skip_test_files);
     assert_eq!(
         bag.get::<guff_style::GoconstOptions>("goconst")
             .unwrap()

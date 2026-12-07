@@ -1,0 +1,20 @@
+# Golden case: nakedret v2.0.6's own testdata with max-func-lines: 5.
+# See nakedret-upstream for the tree.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - nakedret
+  settings:
+    nakedret:
+      max-func-lines: 5
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

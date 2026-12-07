@@ -1,0 +1,65 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh nakedret-upstream
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/nakedret-upstream/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/shapes/linedir.go
++++ b/shapes/linedir.go
+@@ -8,7 +8,7 @@
+ 	n = 1
+ //line linedir.go:200
+ 	n = 2
+-	return
++	return n
+ }
+ 
+ func lineJumpsBack() (n int) {
+@@ -17,7 +17,7 @@
+ 	n = 3
+ //line linedir.go:10
+ 	n = 4
+-	return
++	return n
+ }
+ 
+ func literalAfterDirective() (err error) {
+@@ -25,5 +25,5 @@
+ 	_ = func() (n int) {
+ 		return
+ 	}
+-	return
++	return err
+ }
+--- a/shapes/shapes.go
++++ b/shapes/shapes.go
+@@ -206,7 +206,7 @@
+ 	n++
+ 	n++
+ 	n++
+-	return
++	return n
+ }
+ 
+ // A literal inside a method value expression and a struct field initializer.
+@@ -259,7 +259,6 @@
+ 	a, b int,
+ 	c string,
+ 
+-
+ 	d error,
+ ) {
+ 	a, b, c, d = 1, 2, "", nil
+--- a/x/example.go
++++ b/x/example.go
+@@ -51,5 +51,5 @@
+ 	story += `He had whiskers on his chin-negan`
+ 	story += `The wind blew em out and then blew in again`
+ 	story += `Poor old Michael Finnegan Begin again`
+-	return // want "naked return in func `longFunc` with 34 lines of code"
++	return story // want "naked return in func `longFunc` with 34 lines of code"
+ }
