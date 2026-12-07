@@ -1,0 +1,18 @@
+# Golden case: godot-upstream's tree, scope toplevel (column-1 groups plus
+# groups at column 2 inside var/const blocks), capital on, one exclude.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godot
+  settings:
+    godot: { scope: toplevel, capital: true, exclude: ["^ @", "TODO"] }
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

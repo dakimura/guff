@@ -1,39 +1,50 @@
 //! Port of [`github.com/tetafro/godot`](https://github.com/tetafro/godot)
-//! (golangci-lint wrapper in `pkg/golinters/godot`).
+//! v1.5.6 (golangci-lint wrapper in `pkg/golinters/godot`).
 //!
 //! Defaults match golangci-lint: `scope=declarations`, `period=true`,
-//! `capital=false`, empty exclude list.
+//! `capital=false`, empty exclude list. An empty `scope` is `declarations`
+//! (the wrapper's `cmp.Or`); an unknown one selects no comments at all
+//! (upstream's `getComments` switch has no default).
 //!
 //! Comments are re-parsed with [`PARSE_COMMENTS`] because production package
 //! load uses `Mode::NONE`, which drops lead comments after the package clause.
 //!
+//! The structure follows upstream file by file — `getComments` and its
+//! getters (`file.go`), `checkPeriod` / `checkCapital` (`checks.go`) — because
+//! the arithmetic is the behaviour. Positions are `//line`-adjusted lines used
+//! as indexes into the *physical* lines of the file (so a group that straddles
+//! a directive is dropped by the bounds check), each issue's offset is the
+//! start of its physical line rebuilt from the raw line lengths, and every
+//! replacement is written back into the shared line buffer so a later issue on
+//! the same line (a capital after a period, or a second group on one line)
+//! carries the earlier one's edit.
+//!
 //! Settings: `linters.settings.godot` (`scope` / `exclude` / `period` / `capital`).
-//! DEFERRED: SuggestedFix; block comments inside `const (` / `var (` groups;
-//! full `toplevel` / `noinline` scopes (unknown → `declarations`).
 
 use std::sync::OnceLock;
 
 use guff::ast::{CommentGroup, Decl};
 use guff::parser::{Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::walk::{self, NodeRef};
+use guff::position::Position;
 use guff_analysis::passes::inspect;
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 use regex::Regex;
+use unicode_general_category::{get_general_category, GeneralCategory as GC};
 
 use crate::options::GodotOptions;
-use crate::util::{
-    block_comments, comment_group_raw_text, declaration_docs, line_pos,
-    reparse_with_comments, reparse_with_mode,
-};
+use crate::util::{block_comments, declaration_docs, reparse_with_comments, reparse_with_mode};
 
 const NO_PERIOD: &str = "Comment should end in a period";
 const NO_CAPITAL: &str = "Sentence should start with a capital letter";
 
+const SPECIAL_REPLACER: &str = "<godotSpecialReplacer>";
+
 const LAST_CHARS: &[&str] = &[
     ".", "?", "!", ".)", "?)", "!)", "。", "？", "！", "。）", "？）", "！）",
-    "<godotSpecialReplacer>",
+    SPECIAL_REPLACER,
 ];
 
 const ABBREVIATIONS: &[&str] = &[
@@ -41,10 +52,144 @@ const ABBREVIATIONS: &[&str] = &[
     "Etc.", "I.E.", "I. E.", "E.G.", "E. G.", "ETC.",
 ];
 
+/// godot's `Scope`, after the wrapper's `cmp.Or(scope, "declarations")`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Scope {
+    Declarations,
+    TopLevel,
+    NoInline,
+    All,
+    /// Any other string: upstream's switch matches nothing and checks nothing.
+    Unknown,
+}
+
+impl Scope {
+    fn parse(s: &str) -> Self {
+        match s {
+            "" | "declarations" => Scope::Declarations,
+            "toplevel" => Scope::TopLevel,
+            "noinline" => Scope::NoInline,
+            "all" => Scope::All,
+            _ => Scope::Unknown,
+        }
+    }
+}
+
+// --- Go's unicode predicates -------------------------------------------------
+//
+// Rust's `is_alphabetic` / `is_lowercase` are the derived properties
+// (Alphabetic, Lowercase), which also hold for marks, `ª`, `ʰ` and the like.
+// Go's `unicode.IsLetter` / `unicode.IsLower` are the general categories.
+
+fn is_go_letter(c: char) -> bool {
+    matches!(
+        get_general_category(c),
+        GC::UppercaseLetter
+            | GC::LowercaseLetter
+            | GC::TitlecaseLetter
+            | GC::ModifierLetter
+            | GC::OtherLetter
+    )
+}
+
+fn is_go_lower(c: char) -> bool {
+    get_general_category(c) == GC::LowercaseLetter
+}
+
+/// `unicode.ToTitle` for a lowercase letter: the *simple* titlecase mapping.
+///
+/// Rust only exposes full uppercase mappings. They agree with Go's simple
+/// titlecase except where the titlecase is not the uppercase (the four
+/// digraphs, Georgian Mkhedruli, which titlecases to itself) and where the
+/// full mapping expands to several characters (`ß` stays `ß`; the Greek
+/// letters with ypogegrammeni have a one-character simple mapping).
+fn go_to_title(c: char) -> char {
+    match c as u32 {
+        0x01C6 | 0x01C9 | 0x01CC | 0x01F3 => char::from_u32(c as u32 - 1).unwrap_or(c),
+        0x10D0..=0x10FA | 0x10FD..=0x10FF => c,
+        0x1F80..=0x1F87 | 0x1F90..=0x1F97 | 0x1FA0..=0x1FA7 => {
+            char::from_u32(c as u32 + 8).unwrap_or(c)
+        }
+        0x1FB3 => '\u{1FBC}',
+        0x1FC3 => '\u{1FCC}',
+        0x1FF3 => '\u{1FFC}',
+        _ => {
+            let mut up = c.to_uppercase();
+            match (up.next(), up.next()) {
+                (Some(u), None) => u,
+                _ => c,
+            }
+        }
+    }
+}
+
+/// Decode one rune the way Go's `range`/`[]rune` does: an invalid byte is
+/// `U+FFFD` and consumes exactly one byte.
+fn go_decode(b: &[u8]) -> (char, usize) {
+    let w = match b[0] {
+        0x00..=0x7F => return (b[0] as char, 1),
+        0xC2..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF4 => 4,
+        _ => return ('\u{FFFD}', 1),
+    };
+    if b.len() >= w {
+        if let Ok(s) = std::str::from_utf8(&b[..w]) {
+            if let Some(c) = s.chars().next() {
+                return (c, w);
+            }
+        }
+    }
+    ('\u{FFFD}', 1)
+}
+
+fn go_runes(mut b: &[u8]) -> Vec<char> {
+    let mut out = Vec::new();
+    while !b.is_empty() {
+        let (c, n) = go_decode(b);
+        out.push(c);
+        b = &b[n..];
+    }
+    out
+}
+
+/// `runeToByteColumn`: `len(string([]rune(s)[:i-1])) + 1`. `None` where Go
+/// would panic on the slice.
+fn rune_to_byte_column(s: &[u8], i: usize) -> Option<usize> {
+    let runes = go_runes(s);
+    let n = i.checked_sub(1)?;
+    if n > runes.len() {
+        return None;
+    }
+    Some(runes[..n].iter().map(|c| c.len_utf8()).sum::<usize>() + 1)
+}
+
+/// `byteToRuneColumn`: `len([]rune(s[:i-1])) + 1`.
+fn byte_to_rune_column(s: &[u8], i: usize) -> Option<usize> {
+    let n = i.checked_sub(1)?;
+    if n > s.len() {
+        return None;
+    }
+    Some(go_runes(&s[..n]).len() + 1)
+}
+
+/// `strings.Index` over bytes; `-1` when absent.
+fn index_of(hay: &[u8], needle: &[u8]) -> i64 {
+    if needle.is_empty() {
+        return 0;
+    }
+    hay.windows(needle.len())
+        .position(|w| w == needle)
+        .map_or(-1, |p| p as i64)
+}
+
+// --- special lines -----------------------------------------------------------
+
 fn has_suffix(s: &str, suffixes: &[&str]) -> bool {
     suffixes.iter().any(|suf| s.ends_with(suf))
 }
 
+/// `isSpecialBlock`.
 fn is_special_block(comment: &str) -> bool {
     if comment.starts_with("/*")
         && (comment.contains("#include") || comment.contains("#define"))
@@ -54,55 +199,39 @@ fn is_special_block(comment: &str) -> bool {
     comment.starts_with("// Output:") || comment.starts_with("// Unordered output:")
 }
 
-fn is_special_line(line: &str) -> bool {
-    if line.starts_with("//export ") {
+struct SpecialRes {
+    tags: Regex,
+    hashtags: Regex,
+    end_url: Regex,
+}
+
+/// Upstream's three regexps. Go's `\s` is ASCII `[\t\n\f\r ]`, so it is
+/// spelled out rather than left to Rust's Unicode `\s`.
+fn special_res() -> &'static SpecialRes {
+    static R: OnceLock<SpecialRes> = OnceLock::new();
+    R.get_or_init(|| SpecialRes {
+        tags: Regex::new(r"^\+?[a-z0-9-]+:").expect("tags"),
+        hashtags: Regex::new(r"^#[a-z]+($|[\t\n\x0C\r ])").expect("hashtags"),
+        end_url: Regex::new(r"[a-z]+://[^\t\n\x0C\r ]+$").expect("endURL"),
+    })
+}
+
+/// `isSpecialLine`.
+fn is_special_line(comment: &str) -> bool {
+    if comment.starts_with("//export ") {
         return true;
     }
-    let mut body = line;
-    if let Some(rest) = body.strip_prefix("//") {
-        body = rest;
-    } else if let Some(rest) = body.strip_prefix("/*") {
-        body = rest;
-    }
-    if body.starts_with("  ") || body.starts_with(" \t") || body.starts_with('\t') {
+    let comment = comment.strip_prefix("//").unwrap_or(comment);
+    let comment = comment.strip_prefix("/*").unwrap_or(comment);
+    if comment.starts_with("  ") || comment.starts_with(" \t") || comment.starts_with('\t') {
         return true;
     }
-    let trimmed = body.trim();
-    let tag = trimmed.trim_start_matches('+');
-    if let Some((name, _)) = tag.split_once(':') {
-        if !name.is_empty()
-            && name
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        {
-            return true;
-        }
-    }
-    if trimmed.starts_with('#') {
-        let rest = &trimmed[1..];
-        let end = rest
-            .find(|c: char| !c.is_ascii_lowercase())
-            .unwrap_or(rest.len());
-        if end > 0 && (end == rest.len() || rest[end..].starts_with(char::is_whitespace)) {
-            return true;
-        }
-    }
-    if trimmed.contains("://") {
-        if let Some(idx) = trimmed.rfind("://") {
-            let before = &trimmed[..idx];
-            if before
-                .chars()
-                .rev()
-                .take_while(|c| c.is_ascii_lowercase())
-                .count()
-                > 0
-                && !trimmed[idx..].contains(char::is_whitespace)
-            {
-                return true;
-            }
-        }
-    }
-    trimmed.starts_with("+build")
+    let comment = comment.trim();
+    let re = special_res();
+    re.tags.is_match(comment)
+        || re.hashtags.is_match(comment)
+        || re.end_url.is_match(comment)
+        || comment.starts_with("+build")
 }
 
 fn compile_excludes(patterns: &[String]) -> Vec<Regex> {
@@ -116,187 +245,320 @@ fn match_any(s: &str, excludes: &[Regex]) -> bool {
     excludes.iter().any(|re| re.is_match(s))
 }
 
-/// Build checkable comment text (special / excluded lines → replacer).
-fn comment_check_text(cg: &CommentGroup, excludes: &[Regex]) -> String {
-    if cg.list.is_empty() {
+/// `getText`: the group's text, one entry per source line (a block comment's
+/// trailing empty line included), special and excluded lines replaced by the
+/// sentinel.
+fn get_text(cg: &CommentGroup, excludes: &[Regex]) -> String {
+    if cg.list.first().is_some_and(|c| is_special_block(&c.text)) {
         return String::new();
     }
-    if is_special_block(&cg.list[0].text) {
-        return String::new();
-    }
-
-    let mut text_lines = Vec::new();
+    let mut s = String::new();
     for c in &cg.list {
-        let raw = &c.text;
-        let is_block = raw.starts_with("/*");
-        let stripped = if is_block {
-            let mut s = raw[2..].to_string();
-            if s.ends_with("*/") {
-                s.truncate(s.len() - 2);
+        let mut text = c.text.as_str();
+        let is_block = text.starts_with("/*");
+        if is_block {
+            text = text.strip_prefix("/*").unwrap_or(text);
+            text = text.strip_suffix("*/").unwrap_or(text);
+        }
+        for line in text.split('\n') {
+            if is_special_line(line) {
+                s.push_str(SPECIAL_REPLACER);
+                s.push('\n');
+                continue;
             }
-            s
-        } else {
-            raw.strip_prefix("//").unwrap_or(raw).to_string()
-        };
-        // A `//` comment is exactly one line, and `"".lines()` yields **zero**
-        // items — so splitting dropped a bare `//` entirely and every line
-        // after it in the group shifted up by one. Upstream joins one entry per
-        // comment, blank included. The blank lines are not decoration here:
-        // `check_period` reports the last non-empty line by index, and
-        // `check_capital`'s state machine treats a newline as a sentence
-        // boundary.
-        let lines: Vec<&str> = if is_block {
-            stripped.lines().collect()
-        } else {
-            vec![stripped.as_str()]
-        };
-        for line in lines {
-            let check_line = if is_block {
-                line.to_string()
+            let line = if is_block {
+                line
             } else {
-                format!("//{line}")
+                line.strip_prefix("//").unwrap_or(line)
             };
-            if is_special_line(&check_line) || match_any(line, excludes) {
-                text_lines.push("<godotSpecialReplacer>".to_string());
+            if match_any(line, excludes) {
+                s.push_str(SPECIAL_REPLACER);
             } else {
-                text_lines.push(line.to_string());
+                s.push_str(line);
             }
+            s.push('\n');
         }
     }
-    text_lines.join("\n")
+    s.pop();
+    s
 }
 
-/// The **last non-empty line** of the comment, as a 1-based index into `text`,
-/// when that line does not end a sentence.
-///
-/// Upstream reports there rather than at the comment's start, which for a
-/// multi-line doc comment is a different line — `checkPeriod` walks the lines
-/// backwards and builds its position from the one it stops on. guff reported
-/// the comment's first line, so every multi-line comment godot flagged was
-/// misplaced: 11 on cobra alone, counted once as a guff-only finding and again
-/// as a golangci-only one.
-fn check_period(text: &str) -> Option<usize> {
-    if text.is_empty() {
+// --- getters -----------------------------------------------------------------
+
+/// godot's `comment`: `lines` is a window `[first, first + len)` into the
+/// file's shared line buffer.
+struct Comment {
+    first: usize,
+    len: usize,
+    text: String,
+    /// `fset.Position(c.List[0].Slash)` — `//line`-adjusted.
+    start: Position,
+    decl: bool,
+}
+
+/// The `[firstLine, lastLine]` window every getter takes, or `None` where
+/// upstream skips the group ("broken consistency, probably by the `//line`
+/// directive").
+fn window(fset: &guff::FileSet, cg: &CommentGroup, n_lines: usize) -> Option<(usize, usize)> {
+    let first = fset.position(cg.pos()).line;
+    let last = fset.position(cg.end()).line;
+    if first < 1 || last < first || last as usize > n_lines {
         return None;
     }
-    let has_letters = text.chars().any(|c| c.is_alphabetic());
-    if !has_letters {
-        return None;
-    }
-
-    let lines: Vec<&str> = text.lines().collect();
-    let mut found: Option<(usize, &str)> = None;
-    for (i, line) in lines.iter().enumerate().rev() {
-        let trimmed = line.trim_end();
-        if !trimmed.is_empty() {
-            found = Some((i + 1, trimmed));
-            break;
-        }
-    }
-    let (idx, last) = found?;
-    (!has_suffix(last, LAST_CHARS)).then_some(idx)
+    Some((first as usize - 1, (last - first) as usize + 1))
 }
 
-// godot also computes a *column* — one past the end of the offending line,
-// shifted back out to the raw source by
-// `pos.column += strings.Index(c.lines[…], …)` — and golangci-lint throws it
-// away: its JSON reports column 1 for every godot finding, checked against
-// cobra. Only the line survives, so only the line is computed here. `godox`
-// carries the same note for the same reason, one function up.
-
-/// The edit that inserts godot's missing period, and the line it rewrites.
-///
-/// godot builds `Issue.Replacement` as the whole *raw* line with a `.` spliced
-/// in at the column it computed, and golangci replaces from the issue position
-/// to the end of that line with it. The column matters: for `/* text */` the
-/// period belongs after `text`, not after the closing marker, so appending to
-/// the trimmed line would write `/* text */.`.
-///
-/// The column is recovered the way godot recovers it — by finding the comment's
-/// own text inside the raw line (`strings.Index`) and stepping past its trimmed
-/// end. A line that an `exclude` pattern replaced with godot's sentinel is not
-/// findable that way, and gets no fix rather than a guessed one.
-fn period_edit(raw_line: &str, text_line: &str) -> Option<String> {
-    let trimmed = text_line.trim_end();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let at = raw_line.find(trimmed)? + trimmed.len();
-    Some(format!("{}.{}", &raw_line[..at], &raw_line[at..]))
-}
-
-/// The text of source line `line` (1-based), without its newline.
-fn raw_source_line(src: &[u8], line: i64) -> Option<&str> {
-    if line < 1 {
-        return None;
-    }
-    std::str::from_utf8(src)
-        .ok()?
-        .split('\n')
-        .nth((line - 1) as usize)
-        .map(|l| l.strip_suffix('\r').unwrap_or(l))
-}
-
-/// Returns true if any sentence after the first should start with a capital
-/// and currently starts with lowercase (declaration docs skip the first word).
-fn check_capital(text: &str, is_decl: bool) -> bool {
-    if text.is_empty() {
-        return false;
-    }
-    let mut cleaned = text.to_string();
-    for abbr in ABBREVIATIONS {
-        let repl = abbr.replace('.', "_");
-        cleaned = cleaned.replace(abbr, &repl);
-    }
-
-    // empty=1, endChar=2, endOfSentence=3
-    let mut state = if is_decl { 1 } else { 3 };
-    for r in cleaned.chars() {
-        match r {
-            '\n' => {
-                if state == 2 {
-                    state = 3;
-                }
-            }
-            '.' | '!' | '?' => state = 2,
-            ')' if state == 2 => {}
-            ' ' => {
-                if state == 2 {
-                    state = 3;
-                }
-            }
-            c if state == 3 && c.is_lowercase() => return true,
-            _ => state = 1,
-        }
-    }
-    false
-}
-
-fn collect_comment_groups<'a>(
+/// The groups `scope` checks, in upstream's order (`getComments`), each with
+/// its window. Groups outside the file's line range are already dropped.
+fn scope_groups<'a>(
     fset: &guff::FileSet,
-    parsed: &'a guff::ast::File,
-    scope: &str,
-) -> Vec<&'a CommentGroup> {
+    file: &'a guff::ast::File,
+    lines: &[Vec<u8>],
+    scope: Scope,
+) -> Vec<(&'a CommentGroup, usize, usize)> {
+    let with_window = |groups: Vec<&'a CommentGroup>| -> Vec<(&'a CommentGroup, usize, usize)> {
+        groups
+            .into_iter()
+            .filter(|g| !g.list.is_empty())
+            .filter_map(|g| window(fset, g, lines.len()).map(|(f, n)| (g, f, n)))
+            .collect()
+    };
     match scope {
-        "all" => parsed.comments.iter().collect(),
-        // godot's `declarations` scope is `getBlockComments() ++
-        // getDeclarationComments()` — the docs of top-level decls *and* the
-        // comments inside `var (` / `const (` groups.
-        //
-        // DEFERRED: toplevel / noinline — fall back to declarations.
-        _ => {
-            let mut out = block_comments(fset, parsed);
-            out.extend(declaration_docs(parsed));
+        Scope::All => with_window(file.comments.iter().collect()),
+        Scope::NoInline => with_window(file.comments.iter().collect())
+            .into_iter()
+            .filter(|&(g, first, n)| {
+                if n != 1 {
+                    return true;
+                }
+                // `c.lines[0][:c.start.Column-1]` — the code before the
+                // comment on its line. Upstream panics where that slice is
+                // out of range (column 0 after a `//line f:N` directive, or
+                // a `/*line*/` column past the line) and reports nothing for
+                // the package; the group is dropped here.
+                let col = fset.position(g.pos()).column;
+                let line = &lines[first];
+                if col < 1 || (col - 1) as usize > line.len() {
+                    return false;
+                }
+                let before = String::from_utf8_lossy(&line[..(col - 1) as usize]);
+                before.trim().is_empty()
+            })
+            .collect(),
+        Scope::TopLevel => {
+            let mut out = with_window(block_comments(fset, file));
+            out.extend(with_window(
+                file.comments
+                    .iter()
+                    .filter(|c| fset.position(c.pos()).column == 1)
+                    .collect(),
+            ));
             out
         }
+        Scope::Declarations => {
+            let mut out = with_window(block_comments(fset, file));
+            out.extend(with_window(declaration_docs(file)));
+            out
+        }
+        Scope::Unknown => Vec::new(),
     }
+}
+
+/// `getComments`: the scope's comments with the `decl` flag set (`setDecl`
+/// matches on the start position, first match only).
+fn get_comments(
+    fset: &guff::FileSet,
+    file: &guff::ast::File,
+    lines: &[Vec<u8>],
+    scope: Scope,
+    excludes: &[Regex],
+) -> Vec<Comment> {
+    let mut comments: Vec<Comment> = scope_groups(fset, file, lines, scope)
+        .into_iter()
+        .map(|(g, first, len)| Comment {
+            first,
+            len,
+            text: get_text(g, excludes),
+            start: fset.position(g.pos()),
+            decl: false,
+        })
+        .collect();
+    for d in declaration_docs(file) {
+        if d.list.is_empty() || window(fset, d, lines.len()).is_none() {
+            continue;
+        }
+        let start = fset.position(d.pos());
+        if let Some(c) = comments.iter_mut().find(|c| c.start == start) {
+            c.decl = true;
+        }
+    }
+    comments
+}
+
+// --- checks ------------------------------------------------------------------
+
+/// godot's `Issue`: `offset` is the start of the issue's physical line,
+/// `line` its adjusted line.
+struct Issue {
+    offset: i64,
+    line: i64,
+    column: i64,
+    message: &'static str,
+    replacement: Vec<u8>,
+}
+
+/// The offset of line `idx` (0-based) of the comment's window:
+/// `c.start.Offset - (c.start.Column - 1)` plus the raw lengths before it.
+fn line_offset(c: &Comment, lines: &[Vec<u8>], idx: usize) -> i64 {
+    let mut offset = c.start.offset - (c.start.column - 1);
+    for i in 0..idx {
+        offset += lines[c.first + i].len() as i64 + 1;
+    }
+    offset
+}
+
+/// `checkPeriod`.
+fn check_period(c: &Comment, lines: &mut [Vec<u8>]) -> Option<Issue> {
+    let text_lines: Vec<&str> = c.text.split('\n').collect();
+    if !c.text.chars().any(is_go_letter) {
+        return None;
+    }
+    let (idx, line) = text_lines
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, l)| (i, l.trim_end()))
+        .find(|(_, l)| !l.is_empty())?;
+    if has_suffix(line, LAST_CHARS) {
+        return None;
+    }
+    // `c.lines[pos.line-1]` panics upstream past the window; nothing is
+    // reported for such a group here.
+    if idx >= c.len {
+        return None;
+    }
+    let raw = &lines[c.first + idx];
+    let column = line.len() as i64 + 1 + index_of(raw, text_lines[idx].as_bytes());
+    let offset = line_offset(c, lines, idx);
+    let raw = &lines[c.first + idx];
+    if (raw.len() as i64) < column - 1 {
+        return None;
+    }
+    let at = (column - 1) as usize;
+    let mut replacement = raw[..at].to_vec();
+    replacement.push(b'.');
+    replacement.extend_from_slice(&raw[at..]);
+    lines[c.first + idx] = replacement.clone();
+    Some(Issue {
+        offset,
+        line: idx as i64 + 1 + c.start.line - 1,
+        column,
+        message: NO_PERIOD,
+        replacement,
+    })
+}
+
+/// `checkCapital`.
+fn check_capital(c: &Comment, lines: &mut [Vec<u8>]) -> Vec<Issue> {
+    let mut text = c.text.clone();
+    for abbr in ABBREVIATIONS {
+        text = text.replace(abbr, &abbr.replace('.', "_"));
+    }
+
+    const EMPTY: u8 = 1;
+    const END_CHAR: u8 = 2;
+    const END_OF_SENTENCE: u8 = 3;
+
+    let mut pp: Vec<(usize, usize)> = Vec::new();
+    let (mut line, mut column) = (1usize, 0usize);
+    let mut state = if c.decl { EMPTY } else { END_OF_SENTENCE };
+    for r in text.chars() {
+        column += 1;
+        if r == '\n' {
+            line += 1;
+            column = 0;
+            if state == END_CHAR {
+                state = END_OF_SENTENCE;
+            }
+            continue;
+        }
+        if r == '.' || r == '!' || r == '?' {
+            state = END_CHAR;
+            continue;
+        }
+        if r == ')' && state == END_CHAR {
+            continue;
+        }
+        if r == ' ' {
+            if state == END_CHAR {
+                state = END_OF_SENTENCE;
+            }
+            continue;
+        }
+        if state == END_OF_SENTENCE && is_go_lower(r) {
+            // Upstream indexes the *raw* line with the text's rune column;
+            // where that panics it loses the whole package. Give up on the
+            // group instead.
+            if line > c.len {
+                return Vec::new();
+            }
+            let Some(col) = rune_to_byte_column(&lines[c.first + line - 1], column) else {
+                return Vec::new();
+            };
+            pp.push((line, col));
+        }
+        state = EMPTY;
+    }
+
+    let mut issues = Vec::new();
+    for (pline, mut pcol) in pp {
+        let is_block = lines[c.first].starts_with(b"/*");
+        if (is_block && pline == 1) || !is_block {
+            pcol += 2;
+        }
+        let offset = line_offset(c, lines, pline - 1);
+        let column = pcol as i64 + c.start.column - 1;
+        let original = &lines[c.first + pline - 1];
+        if column < 1 {
+            continue;
+        }
+        let Some(rcol) = byte_to_rune_column(original, column as usize) else {
+            continue;
+        };
+        let Some(&r) = go_runes(original).get(rcol - 1) else {
+            continue;
+        };
+        let mut buf = [0u8; 4];
+        let rep = go_to_title(r).encode_utf8(&mut buf).as_bytes();
+        let at = (column - 1) as usize;
+        // Upstream `continue`s here but leaves a zero `Issue` in its
+        // preallocated slice, which golangci reports at 1:1 with an empty
+        // message and an empty edit. That artefact (a title case longer in
+        // UTF-8 than the rest of the line, e.g. `ɐ` → `Ɐ` at the end of a
+        // non-last line) is not reproduced.
+        if original.len() < at + rep.len() {
+            continue;
+        }
+        let mut replacement = original[..at].to_vec();
+        replacement.extend_from_slice(rep);
+        replacement.extend_from_slice(&original[at + rep.len()..]);
+        lines[c.first + pline - 1] = replacement.clone();
+        issues.push(Issue {
+            offset,
+            line: pline as i64 + c.start.line - 1,
+            column,
+            message: NO_CAPITAL,
+            replacement,
+        });
+    }
+    issues
 }
 
 /// The reparse mode of the `declarations` scope: comments, but no function
 /// bodies and no node ids.
 ///
 /// That scope reads only the docs of top-level declarations and the comments
-/// inside top-level `var (` / `const (` groups (`collect_comment_groups`), so
+/// inside top-level `var (` / `const (` groups (`scope_groups`), so
 /// the statement trees of the reparse were built, stamped and dropped without
 /// being looked at — on prometheus `./...` most of godot's time
 /// (PERF_TASKS_V9 §V9-25). Skipping a body drops its comments from
@@ -358,10 +620,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .settings::<GodotOptions>("godot")
         .cloned()
         .unwrap_or_default();
+    let scope = Scope::parse(&options.scope);
+    if scope == Scope::Unknown || (!options.period && !options.capital) {
+        return Ok(None);
+    }
     let excludes = compile_excludes(&options.exclude);
-    let is_decl_scope = options.scope != "all";
 
-    let mut pending: Vec<(u32, String, Option<TextEdit>)> = Vec::new();
+    let mut diags: Vec<Diagnostic> = Vec::new();
     let paths: Vec<_> = pass.pkg().compiled_go_files.clone();
     let fset = pass.fset().clone();
     let n = pass.files().len();
@@ -371,79 +636,87 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(path) = paths.get(i) else {
             continue;
         };
-        let src = pass.pkg().source_bytes(i);
-        let reparsed = if is_decl_scope && bodies_are_invisible(file, src) {
-            reparse_with_mode(path, src, DECL_SCOPE_MODE)
+        let owned;
+        let src: &[u8] = match pass.pkg().source_bytes(i) {
+            Some(b) => b,
+            None => match std::fs::read(path) {
+                Ok(b) => {
+                    owned = b;
+                    &owned
+                }
+                Err(_) => continue,
+            },
+        };
+        let reparsed = if scope == Scope::Declarations && bodies_are_invisible(file, Some(src)) {
+            reparse_with_mode(path, Some(src), DECL_SCOPE_MODE)
         } else {
-            reparse_with_comments(path, src)
+            reparse_with_comments(path, Some(src))
         };
         let Some((re_fset, parsed)) = reparsed else {
             continue;
         };
-        for doc in collect_comment_groups(&re_fset, &parsed, &options.scope) {
-            if comment_group_raw_text(doc).trim().is_empty() {
+        if parsed.comments.is_empty() {
+            continue;
+        }
+        let Some(ft) = fset.file(file.pos()) else {
+            continue;
+        };
+
+        let mut lines: Vec<Vec<u8>> = src.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
+        let comments = get_comments(&re_fset, &parsed, &lines, scope, &excludes);
+        let mut issues = Vec::new();
+        for c in &comments {
+            if options.period {
+                issues.extend(check_period(c, &mut lines));
+            }
+            if options.capital {
+                issues.extend(check_capital(c, &mut lines));
+            }
+        }
+        // `sortIssues`: by line, then column.
+        issues.sort_by_key(|iss| (iss.line, iss.column));
+
+        for iss in issues {
+            // `f.Pos(offset)` panics past the file upstream.
+            if iss.offset < 0 || iss.offset > ft.size() {
                 continue;
             }
-            let text = comment_check_text(doc, &excludes);
-            let start_line = re_fset.position(doc.pos()).line;
-            let period_at = if options.period {
-                check_period(&text)
-            } else {
+            let pos = (ft.base() + iss.offset) as u32;
+            // `goanalysis.EndOfLinePos(f, iss.Pos.Line)` — the adjusted line,
+            // used as a physical one.
+            let end = if iss.line < 1 {
                 None
+            } else if iss.line as usize >= ft.line_count() {
+                Some((ft.base() + ft.size()) as u32)
+            } else {
+                Some(ft.line_start(iss.line as usize + 1).0 as u32 - 1)
             };
-            // DEFERRED: `checkCapital` returns a position per sentence too;
-            // `capital` is off by default, so this still reports it at the
-            // comment's start.
-            let capital = options.capital && check_capital(&text, is_decl_scope);
-            if period_at.is_none() && !capital {
-                continue;
-            }
-            if let Some(idx) = period_at {
-                let line = start_line + idx as i64 - 1;
-                if let Some(pos) = line_pos(&fset, file.pos(), line) {
-                    // The replacement is the whole line, so the edit spans the
-                    // whole line — up to but not including its newline, since
-                    // godot's `Replacement` does not carry one.
-                    let edit = pass
-                        .pkg()
-                        .source_bytes(i)
-                        .and_then(|src| raw_source_line(src, line))
-                        .zip(text.lines().nth(idx - 1))
-                        .and_then(|(raw, text_line)| {
-                            let replacement = period_edit(raw, text_line)?;
-                            Some(TextEdit {
-                                pos,
-                                end: pos + raw.len() as u32,
-                                new_text: replacement,
-                            })
-                        });
-                    pending.push((pos, NO_PERIOD.to_string(), edit));
-                }
-            }
-            if capital {
-                if let Some(pos) = line_pos(&fset, file.pos(), start_line) {
-                    // DEFERRED: `capital` is off by default and its position is
-                    // already approximated (see above), so no fix is offered.
-                    pending.push((pos, NO_CAPITAL.to_string(), None));
-                }
-            }
+            let edit = end.filter(|&e| e >= pos).and_then(|end| {
+                // A replacement that is not UTF-8 (upstream splices bytes) is
+                // not offered as a fix.
+                String::from_utf8(iss.replacement)
+                    .ok()
+                    .map(|new_text| TextEdit { pos, end, new_text })
+            });
+            diags.push(Diagnostic {
+                pos,
+                end: end.unwrap_or(0),
+                message: iss.message.to_string(),
+                suggested_fixes: edit
+                    .map(|e| {
+                        vec![SuggestedFix {
+                            message: iss.message.to_string(),
+                            text_edits: vec![e],
+                        }]
+                    })
+                    .unwrap_or_default(),
+                ..Diagnostic::default()
+            });
         }
     }
 
-    for (pos, message, edit) in pending {
-        let Some(edit) = edit else {
-            pass.reportf(pos, message);
-            continue;
-        };
-        pass.report(Diagnostic {
-            pos,
-            message: message.clone(),
-            suggested_fixes: vec![SuggestedFix {
-                message,
-                text_edits: vec![edit],
-            }],
-            ..Diagnostic::default()
-        });
+    for d in diags {
+        pass.report(d);
     }
     Ok(None)
 }
@@ -468,12 +741,13 @@ mod tests {
     use super::*;
 
     /// What the `declarations` scope sees: each group's position and text.
-    fn decl_scope_groups(fset: &guff::FileSet, file: &guff::ast::File) -> Vec<(i64, i64, String)> {
-        collect_comment_groups(fset, file, "declarations")
+    fn decl_scope_groups(fset: &guff::FileSet, file: &guff::ast::File, src: &str) -> Vec<(i64, i64, String)> {
+        let lines: Vec<Vec<u8>> = src.as_bytes().split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
+        scope_groups(fset, file, &lines, Scope::Declarations)
             .into_iter()
-            .map(|g| {
+            .map(|(g, _, _)| {
                 let p = fset.position(g.pos());
-                (p.line, p.column, comment_group_raw_text(g))
+                (p.line, p.column, get_text(g, &[]))
             })
             .collect()
     }
@@ -507,11 +781,56 @@ mod tests {
             let (fset_skip, skip) =
                 reparse_with_mode(path, Some(src.as_bytes()), DECL_SCOPE_MODE).unwrap();
             assert_eq!(
-                decl_scope_groups(&fset_full, &full),
-                decl_scope_groups(&fset_skip, &skip),
+                decl_scope_groups(&fset_full, &full, src),
+                decl_scope_groups(&fset_skip, &skip, src),
                 "{src}"
             );
         }
+    }
+
+    /// The wrapper's `cmp.Or` makes an empty scope `declarations`; any other
+    /// unknown string checks nothing (measured against golangci-lint 2.15.0:
+    /// `scope: bogus` reports 0 on the godot-upstream tree).
+    #[test]
+    fn scope_parse_follows_the_wrapper_and_the_switch() {
+        assert_eq!(Scope::parse(""), Scope::Declarations);
+        assert_eq!(Scope::parse("declarations"), Scope::Declarations);
+        assert_eq!(Scope::parse("toplevel"), Scope::TopLevel);
+        assert_eq!(Scope::parse("noinline"), Scope::NoInline);
+        assert_eq!(Scope::parse("all"), Scope::All);
+        assert_eq!(Scope::parse("Declarations"), Scope::Unknown);
+    }
+
+    /// Go's predicates are general categories, not Rust's derived properties.
+    #[test]
+    fn unicode_predicates_are_gos() {
+        assert!(is_go_lower('a') && is_go_lower('é') && is_go_lower('ǆ'));
+        // Lo / Lm are Rust-lowercase but not Ll.
+        assert!('ª'.is_lowercase() && !is_go_lower('ª'));
+        assert!('ʰ'.is_lowercase() && !is_go_lower('ʰ'));
+        assert!(is_go_letter('ª') && is_go_letter('ʰ') && is_go_letter('Ж'));
+        // A combining mark is Alphabetic but not a letter.
+        assert!('\u{0345}'.is_alphabetic() && !is_go_letter('\u{0345}'));
+        // Simple titlecase mapping, not full uppercase.
+        assert_eq!(go_to_title('a'), 'A');
+        assert_eq!(go_to_title('ü'), 'Ü');
+        assert_eq!(go_to_title('ǆ'), 'ǅ');
+        assert_eq!(go_to_title('ß'), 'ß');
+        assert_eq!(go_to_title('ა'), 'ა');
+        assert_eq!(go_to_title('\u{1FB3}'), '\u{1FBC}');
+        assert_eq!(go_to_title('\u{1F80}'), '\u{1F88}');
+    }
+
+    /// `runeToByteColumn` / `byteToRuneColumn` with Go's decoding: an invalid
+    /// byte is one rune that re-encodes as three bytes.
+    #[test]
+    fn rune_byte_columns_match_go() {
+        assert_eq!(rune_to_byte_column("aé b".as_bytes(), 4), Some(5));
+        assert_eq!(byte_to_rune_column("aé b".as_bytes(), 5), Some(4));
+        assert_eq!(rune_to_byte_column(b"a\xffb", 3), Some(5));
+        assert_eq!(byte_to_rune_column(b"a\xffb", 3), Some(3));
+        assert_eq!(rune_to_byte_column(b"ab", 4), None);
+        assert_eq!(byte_to_rune_column(b"ab", 4), None);
     }
 
     /// The shapes the body skip would change go down the full reparse.

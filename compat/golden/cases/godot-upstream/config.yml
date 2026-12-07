@@ -1,0 +1,19 @@
+# Golden case: tetafro/godot v1.5.6's testdata under golangci-lint's
+# defaults (scope declarations, period on, capital off). The godot-upstream-*
+# cases run the same tree under the other scopes and settings.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godot
+  settings:
+    godot: {}
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

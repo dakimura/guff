@@ -1,0 +1,242 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh godot-upstream
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/godot-upstream/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/check/main.go
++++ b/check/main.go
+@@ -18,10 +18,10 @@
+ 
+ // Not gofmt-ed code [PASS].
+ const (
+-    one = 1
++	one = 1
+ 
+-        two = 2 // Inline comment [PERIOD_INLINE]
+-    
++	two = 2 // Inline comment [PERIOD_INLINE]
++
+ )
+ 
+ //tag: tagged comment without period [PASS]
+@@ -54,22 +54,22 @@
+ */
+ 
+ /* Mixed block of comments,
+-*/
++ */
+ // period must be here [PERIOD_TOP]
+ 
+ /*
+ // Comment inside comment [PERIOD_TOP]
+ */
+ 
+-// Block comment [PERIOD_DECL]
++// Block comment [PERIOD_DECL].
+ const (
+-	// Inside comment [PERIOD_DECL]
++	// Inside comment [PERIOD_DECL].
+ 	constant1 = "constant1"
+ 	// Inside comment [PASS].
+ 	constant2 = "constant2"
+ )
+ 
+-// Declaration comment without a period [PERIOD_DECL]
++// Declaration comment without a period [PERIOD_DECL].
+ type SimpleObject struct {
+ 	// Exported field comment [PERIOD_ALL]
+ 	Type string
+@@ -78,8 +78,9 @@
+ }
+ 
+ // Declaration comment without a period, with an indented code example:
+-//   co := ComplexObject{}
+-//   fmt.Println(co) // [PASS]
++//
++//	co := ComplexObject{}
++//	fmt.Println(co) // [PASS]
+ type ComplexObject struct {
+ 	// Exported field comment [PERIOD_ALL]
+ 	Type string
+@@ -88,8 +89,9 @@
+ }
+ 
+ // Declaration comment without a period, with a mixed indented code example:
+-// 	co := Message{}
+-// 	fmt.Println(co) // [PASS]
++//
++//	co := Message{}
++//	fmt.Println(co) // [PASS]
+ type Message struct {
+ 	Type string
+ }
+@@ -112,7 +114,7 @@
+ 
+ // Declaration multiline comment
+ // second line
+-// third line without a period [PERIOD_DECL]
++// third line without a period [PERIOD_DECL].
+ func Mult(a, b int) int {
+ 	return a * b
+ }
+@@ -122,7 +124,7 @@
+ 	return a + b
+ }
+ 
+-// Кириллица [PERIOD_DECL]
++// Кириллица [PERIOD_DECL].
+ func NonLatin() string {
+ 	// Тест: Mixed ASCII and non-ASCII chars.
+ 	return "привет, мир"
+--- a/shapes/linedir.go
++++ b/shapes/linedir.go
+@@ -1,13 +1,15 @@
+ // Linedir has line directives. lower
+ package shapes
+ 
+-// Before the directive. lower
++// Before the directive. lower.
+ func Before() {}
+ 
++// After the directive points elsewhere. lower
++//
+ //line other.go:200
+-// After the directive points elsewhere. lower
+ func After() {}
+ 
++// Back to an earlier line. lower
++//
+ //line linedir.go:2
+-// Back to an earlier line. lower
+ func Back() {}
+--- a/shapes/shapes.go
++++ b/shapes/shapes.go
+@@ -1,34 +1,36 @@
+ // shapes is a package doc that starts lowercase. second sentence lowercase
+ package shapes
+ 
+-// lower is a declaration. it has a lowercase second sentence. and a third
++// lower is a declaration. it has a lowercase second sentence. and a third.
+ func lower() {}
+ 
+ // Upper is fine. Every sentence starts with a capital.
+ func Upper() {}
+ 
+-// éclair starts with a multibyte letter. é is lowercase. ok
++// éclair starts with a multibyte letter. é is lowercase. ok.
+ func éclair() {}
+ 
+-// Multi says ü. ünicode follows a multibyte rune. wrap
++// Multi says ü. ünicode follows a multibyte rune. wrap.
+ func Multi() {}
+ 
+-// Abbrev uses e.g. lowercase after an abbreviation, i.e. this one
++// Abbrev uses e.g. lowercase after an abbreviation, i.e. this one.
+ func Abbrev() {}
+ 
+-// Paren (ends in a paren.) then lowercase follows
++// Paren (ends in a paren.) then lowercase follows.
+ func Paren() {}
+ 
+-// Exclaim! lower after bang? lower after question
++// Exclaim! lower after bang? lower after question.
+ func Exclaim() {}
+ 
+-/* Block is one line. lower in a block */
++/* Block is one line. lower in a block. */
+ func Block() {}
+ 
+ /*
+ Block2 spans lines. lower on a later line
+-  indented code line
+-and lower again
++
++	indented code line
++
++and lower again.
+ */
+ func Block2() {}
+ 
+@@ -45,7 +47,7 @@
+ //	x := 1
+ func Code() {}
+ 
+-// Colon ends with a colon:
++// Colon ends with a colon:.
+ func Colon() {}
+ 
+ // ---
+@@ -57,55 +59,56 @@
+ // Parenthesised (ends inside.)
+ func Parenthesised() {}
+ 
+-// Trailing spaces end here   
++// Trailing spaces end here.
+ func Trailing() {}
+ 
+-/* Inline block before code */ func InlineBlock() {}
++/* Inline block before code */
++func InlineBlock() {}
+ 
+ // Multi-line with a blank in the middle
+ //
+-// and a lowercase start and no period
++// and a lowercase start and no period.
+ func Blank() {}
+ 
+ var (
+-	// grouped is inside a var block. lowercase here
++	// grouped is inside a var block. lowercase here.
+ 	grouped = 1
+ 
+ 	// Grouped2 has a period.
+ 	grouped2 = 2
+ 
+-	/* blockInGroup is a block comment in a group */
++	/* blockInGroup is a block comment in a group. */
+ 	blockInGroup = 3
+ )
+ 
+ const single = 1 // inline on a const
+ 
+-// Excluded line matches the exclude pattern TODO
++// Excluded line matches the exclude pattern TODO.
+ func Excluded() {}
+ 
+ // Exclude only the last line.
+-// TODO handle this
++// TODO handle this.
+ func ExcludedLast() {}
+ 
+ // The fix for a period on the first line of two. lower
+ // next line ends fine.
+ func TwoLines() {}
+ 
+-// ǆemo starts with a titlecase-able digraph. ǆ lower
++// ǆemo starts with a titlecase-able digraph. ǆ lower.
+ func Digraph() {}
+ 
+-// Ordinal ª is Lo not Ll. ª then
++// Ordinal ª is Lo not Ll. ª then.
+ func Ordinal() {}
+ 
+-// Modifier ʰ is Lm. ʰ then
++// Modifier ʰ is Lm. ʰ then.
+ func Modifier() {}
+ 
+ func body() {
+ 	// body comment without period. lower
+ 	x := 1 // inline comment in body. lower
+ 	_ = x
+-/* column one in body */
+-// column one line comment in body
++	/* column one in body */
++	// column one line comment in body
+ 	/*
+ 	   multi-line block in body
+ 	*/

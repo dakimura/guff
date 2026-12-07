@@ -1,0 +1,12 @@
+# tetafro/godot v1.5.6's own testdata (testdata/{check,get,line}/main.go),
+# verbatim except check's `import "C"` (its cgo preamble does not compile, so
+# `go list` fails the package; the line is `_ "embed"` so every line number
+# stays put), plus shapes the upstream files do not reach: capital after
+# abbreviations, parens, `!`/`?`, multibyte and titlecase-only letters,
+# Ll vs Lo/Lm, block comments, inline groups, and //line directives that
+# push a group outside the file.
+check/main.go     crates/guff-comment/tests/testdata/godot/upstream-v1.5.6/check.go
+get/main.go       crates/guff-comment/tests/testdata/godot/upstream-v1.5.6/get.go
+line/main.go      crates/guff-comment/tests/testdata/godot/upstream-v1.5.6/line.go
+shapes/shapes.go  crates/guff-comment/tests/testdata/godot/shapes/shapes.go
+shapes/linedir.go  crates/guff-comment/tests/testdata/godot/shapes/linedir.go

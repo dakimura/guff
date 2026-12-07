@@ -1,0 +1,271 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh godot-upstream-noinline
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/godot-upstream-noinline/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/check/main.go
++++ b/check/main.go
+@@ -1,4 +1,4 @@
+-// Package comment without a period [PERIOD_TOP]
++// Package comment without a period [PERIOD_TOP].
+ package example
+ 
+ /*
+@@ -18,10 +18,10 @@
+ 
+ // Not gofmt-ed code [PASS].
+ const (
+-    one = 1
++	one = 1
+ 
+-        two = 2 // Inline comment [PERIOD_INLINE]
+-    
++	two = 2 // Inline comment [PERIOD_INLINE]
++
+ )
+ 
+ //tag: tagged comment without period [PASS]
+@@ -31,8 +31,8 @@
+ // #tag hashtag comment without period [PASS]
+ 
+ /*
+-non-capital-top [CAPITAL_TOP].
+-Multiline comment without a period [PERIOD_TOP]
++Non-capital-top [CAPITAL_TOP].
++Multiline comment without a period [PERIOD_TOP].
+ 
+ */
+ 
+@@ -40,56 +40,58 @@
+ Multiline comment with a period [PASS].
+ */
+ 
+-/* One-line comment without a period [PERIOD_TOP] */
++/* One-line comment without a period [PERIOD_TOP]. */
+ 
+ /* One-line comment with a period [PASS]. */
+ 
+-// Single-line comment without a period [PERIOD_TOP]
++// Single-line comment without a period [PERIOD_TOP].
+ 
+ // Single-line comment with a period [PASS].
+ 
+ // Mixed block of comments,
+ /*
+-period must be here [PERIOD_TOP]
++period must be here [PERIOD_TOP].
+ */
+ 
+ /* Mixed block of comments,
+-*/
+-// period must be here [PERIOD_TOP]
++ */
++// period must be here [PERIOD_TOP].
+ 
+ /*
+-// Comment inside comment [PERIOD_TOP]
++// Comment inside comment [PERIOD_TOP].
+ */
+ 
+-// Block comment [PERIOD_DECL]
++// Block comment [PERIOD_DECL].
+ const (
+-	// Inside comment [PERIOD_DECL]
++	// Inside comment [PERIOD_DECL].
+ 	constant1 = "constant1"
+ 	// Inside comment [PASS].
+ 	constant2 = "constant2"
+ )
+ 
+-// Declaration comment without a period [PERIOD_DECL]
++// Declaration comment without a period [PERIOD_DECL].
+ type SimpleObject struct {
+-	// Exported field comment [PERIOD_ALL]
++	// Exported field comment [PERIOD_ALL].
+ 	Type string
+-	// Unexported field comment [PERIOD_ALL]
++	// Unexported field comment [PERIOD_ALL].
+ 	secret int
+ }
+ 
+ // Declaration comment without a period, with an indented code example:
+-//   co := ComplexObject{}
+-//   fmt.Println(co) // [PASS]
++//
++//	co := ComplexObject{}
++//	fmt.Println(co) // [PASS]
+ type ComplexObject struct {
+-	// Exported field comment [PERIOD_ALL]
++	// Exported field comment [PERIOD_ALL].
+ 	Type string
+-	// Unexported field comment [PERIOD_ALL]
++	// Unexported field comment [PERIOD_ALL].
+ 	secret int
+ }
+ 
+ // Declaration comment without a period, with a mixed indented code example:
+-// 	co := Message{}
+-// 	fmt.Println(co) // [PASS]
++//
++//	co := Message{}
++//	fmt.Println(co) // [PASS]
+ type Message struct {
+ 	Type string
+ }
+@@ -103,7 +105,7 @@
+ // second line
+ // third line with a period [PASS].
+ func Sum(a, b int) int {
+-	// Inner comment [PERIOD_ALL]
++	// Inner comment [PERIOD_ALL].
+ 	a++
+ 	b++
+ 
+@@ -112,7 +114,7 @@
+ 
+ // Declaration multiline comment
+ // second line
+-// third line without a period [PERIOD_DECL]
++// third line without a period [PERIOD_DECL].
+ func Mult(a, b int) int {
+ 	return a * b
+ }
+@@ -122,7 +124,7 @@
+ 	return a + b
+ }
+ 
+-// Кириллица [PERIOD_DECL]
++// Кириллица [PERIOD_DECL].
+ func NonLatin() string {
+ 	// Тест: Mixed ASCII and non-ASCII chars.
+ 	return "привет, мир"
+@@ -145,21 +147,21 @@
+ }
+ 
+ func inside() {
+-	// Not a top level declaration [PERIOD_ALL]
++	// Not a top level declaration [PERIOD_ALL].
+ 	type thing struct {
+ 		field string
+ 	}
+ 	t := thing{} // Inline comment [PERIOD_INLINE]
+ 	println(t)
+-	// @Comment without a period excluded by regexp pattern [PASS]
++	// @Comment without a period excluded by regexp pattern [PASS].
+ }
+ 
+-// nonCapital is a function. non-capital-decl first letter [CAPITAL_DECL].
++// nonCapital is a function. Non-capital-decl first letter [CAPITAL_DECL].
+ func nonCapital() int {
+ 	// Test abbreviation (e.g. like this) [PASS].
+ 	x := 10
+ 
+-	// non-capital-all [CAPITAL_ALL].
++	// Non-capital-all [CAPITAL_ALL].
+ 	return x // non-capital-inline [CAPITAL_INLINE].
+ }
+ 
+@@ -175,4 +177,4 @@
+ // Multiline comment with a URL
+ // http://example.com/[PASS]
+ 
+-// @Comment without a period excluded by regexp pattern [PASS]
++// @Comment without a period excluded by regexp pattern [PASS].
+--- a/get/main.go
++++ b/get/main.go
+@@ -6,10 +6,10 @@
+ 
+ // Not gofmt-ed code [DECL].
+ const (
+-    one = 1
++	one = 1
+ 
+-        two = 2 // Inline comment [TOP]
+-    
++	two = 2 // Inline comment [TOP]
++
+ )
+ 
+ // Top level one-line comment [TOP].
+@@ -40,17 +40,17 @@
+ 
+ // Top level struct declaration comment [DECL].
+ type Thing struct {
+-	// Field is a struct field example; field declaration comment [ALL]
++	// Field is a struct field example; field declaration comment [ALL].
+ 	Field
+ }
+ 
+ // Example is an example function. Top level function declaration comment [DECL].
+ func Example() { // top level inline comment [INLINE]
+-	// Regular comment [ALL]
++	// Regular comment [ALL].
+ 
+-	// Declaration comment [ALL]
++	// Declaration comment [ALL].
+ 	prn := func() {
+-		// Nested comment [ALL]
++		// Nested comment [ALL].
+ 		fmt.Println("hello, world")
+ 	}
+ 
+--- a/shapes/linedir.go
++++ b/shapes/linedir.go
+@@ -4,10 +4,12 @@
+ // Before the directive. lower
+ func Before() {}
+ 
++// After the directive points elsewhere. lower
++//
+ //line other.go:200
+-// After the directive points elsewhere. lower
+ func After() {}
+ 
++// Back to an earlier line. lower
++//
+ //line linedir.go:2
+-// Back to an earlier line. lower
+ func Back() {}
+--- a/shapes/shapes.go
++++ b/shapes/shapes.go
+@@ -27,7 +27,9 @@
+ 
+ /*
+ Block2 spans lines. lower on a later line
+-  indented code line
++
++	indented code line
++
+ and lower again
+ */
+ func Block2() {}
+@@ -57,10 +59,11 @@
+ // Parenthesised (ends inside.)
+ func Parenthesised() {}
+ 
+-// Trailing spaces end here   
++// Trailing spaces end here
+ func Trailing() {}
+ 
+-/* Inline block before code */ func InlineBlock() {}
++/* Inline block before code */
++func InlineBlock() {}
+ 
+ // Multi-line with a blank in the middle
+ //
+@@ -104,8 +107,8 @@
+ 	// body comment without period. lower
+ 	x := 1 // inline comment in body. lower
+ 	_ = x
+-/* column one in body */
+-// column one line comment in body
++	/* column one in body */
++	// column one line comment in body
+ 	/*
+ 	   multi-line block in body
+ 	*/
