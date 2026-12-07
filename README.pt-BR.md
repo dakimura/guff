@@ -14,7 +14,17 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dakimura/guff/actions/workflows/compat.yml"><img src="https://github.com/dakimura/guff/actions/workflows/compat.yml/badge.svg?branch=main" alt="Compat CI" /></a>
+  <a href="https://github.com/dakimura/guff/releases"><img src="https://img.shields.io/github/v/release/dakimura/guff" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="GPL-3.0 license" /></a>
+</p>
+
+<p align="center">
   Rode seus linters de Go em segundos, não em minutos.
+</p>
+
+<p align="center">
+  O guff é GPL-3.0; executar a CLI no seu projeto Go não torna sua aplicação GPL. Veja o <a href="docs/LICENSE-FAQ.md">FAQ de licença</a>.
 </p>
 
 <p align="center">
@@ -53,7 +63,7 @@ guff:            20s
 
 Mesmo repositório.
 Mesma configuração.
-Mesmos achados.
+97 linters com paridade total; 17 parciais.
 ```
 
 ---
@@ -137,7 +147,7 @@ guff lê automaticamente:
 
 Compatibilidade:
 
-- ✅ 114 / 114 linters do golangci-lint v2 implementados
+- ✅ 114 / 114 linters do golangci-lint v2 implementados (97 com paridade total, 17 parciais)
 - ✅ Configurações existentes suportadas
 - ✅ Vários formatos de saída
 - ✅ Anotações do GitHub Actions
@@ -176,7 +186,9 @@ Instruções prontas para colar: [`docs/AGENTS.md`](docs/AGENTS.md) — cole no 
 
 ## Experimente agora
 
-### Instalar (não precisa de Rust)
+### Instalar (binário pré-compilado)
+
+O binário pré-compilado não requer Rust. Em tempo de execução, uma toolchain do Go no `PATH` é necessária para a resolução de pacotes.
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh | sh
@@ -364,12 +376,13 @@ v1 → v2: `guff migrate`
 
 # Linters suportados
 
-guff implementa o conjunto completo de linters do golangci-lint v2.
+guff implementa o conjunto de linters do golangci-lint v2: 97 linters têm paridade total e 17 são parciais. Os linters parciais são distribuídos, mas podem divergir do golangci-lint em casos extremos; veja [`docs/COMPARE.md`](docs/COMPARE.md).
 
 Compatibilidade atual:
 
 ```
-114 / 114 linters supported
+114 / 114 linters implemented
+97 full parity, 17 partial
 ```
 
 Exemplos:
@@ -536,7 +549,7 @@ Isolamento por linter (um habilitado por vez):
 
 O objetivo:
 
-> Mesma config. Mesmos achados. Execução bem mais rápida.
+> Mesma config. Paridade de achados como objetivo, com diferenças conhecidas documentadas. Execução bem mais rápida.
 
 ---
 

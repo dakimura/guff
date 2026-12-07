@@ -14,7 +14,17 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dakimura/guff/actions/workflows/compat.yml"><img src="https://github.com/dakimura/guff/actions/workflows/compat.yml/badge.svg?branch=main" alt="Compat CI" /></a>
+  <a href="https://github.com/dakimura/guff/releases"><img src="https://img.shields.io/github/v/release/dakimura/guff" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="GPL-3.0 license" /></a>
+</p>
+
+<p align="center">
   Ejecuta tus linters de Go en segundos, no en minutos.
+</p>
+
+<p align="center">
+  guff es GPL-3.0; ejecutar la CLI en tu proyecto Go no convierte tu aplicación en GPL. Consulta las <a href="docs/LICENSE-FAQ.md">preguntas frecuentes de licencia</a>.
 </p>
 
 <p align="center">
@@ -53,7 +63,7 @@ guff:            20s
 
 Mismo repositorio.
 Misma configuración.
-Mismos hallazgos.
+97 linters con paridad total; 17 parciales.
 ```
 
 ---
@@ -137,7 +147,7 @@ guff lee automáticamente:
 
 Compatibilidad:
 
-- ✅ 114 / 114 linters de golangci-lint v2 implementados
+- ✅ 114 / 114 linters de golangci-lint v2 implementados (97 con paridad total, 17 parciales)
 - ✅ Configuraciones existentes soportadas
 - ✅ Múltiples formatos de salida
 - ✅ Anotaciones de GitHub Actions
@@ -176,7 +186,9 @@ Instrucciones listas para copiar: [`docs/AGENTS.md`](docs/AGENTS.md) — pégala
 
 ## Pruébalo ahora
 
-### Instalar (no hace falta Rust)
+### Instalar (binario precompilado)
+
+El binario precompilado no requiere Rust. En tiempo de ejecución se necesita una toolchain de Go en el `PATH` para la resolución de paquetes.
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh | sh
@@ -364,12 +376,13 @@ v1 → v2: `guff migrate`
 
 # Linters soportados
 
-guff implementa el conjunto completo de linters de golangci-lint v2.
+guff implementa el conjunto de linters de golangci-lint v2: 97 linters tienen paridad total y 17 son parciales. Los linters parciales se distribuyen, pero pueden diferir de golangci-lint en casos límite; consulta [`docs/COMPARE.md`](docs/COMPARE.md).
 
 Compatibilidad actual:
 
 ```
-114 / 114 linters supported
+114 / 114 linters implemented
+97 full parity, 17 partial
 ```
 
 Ejemplos:
@@ -536,7 +549,7 @@ Aislamiento por linter (uno habilitado a la vez):
 
 El objetivo:
 
-> Misma config. Mismos hallazgos. Ejecución mucho más rápida.
+> Misma config. Paridad de hallazgos como objetivo, con diferencias conocidas documentadas. Ejecución mucho más rápida.
 
 ---
 

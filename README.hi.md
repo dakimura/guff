@@ -14,7 +14,17 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dakimura/guff/actions/workflows/compat.yml"><img src="https://github.com/dakimura/guff/actions/workflows/compat.yml/badge.svg?branch=main" alt="Compat CI" /></a>
+  <a href="https://github.com/dakimura/guff/releases"><img src="https://img.shields.io/github/v/release/dakimura/guff" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="GPL-3.0 license" /></a>
+</p>
+
+<p align="center">
   अपने Go लिंटर मिनटों में नहीं, सेकंडों में चलाइए।
+</p>
+
+<p align="center">
+  guff GPL-3.0 है; अपने Go प्रोजेक्ट पर CLI चलाने से आपका एप्लिकेशन GPL नहीं बनता। <a href="docs/LICENSE-FAQ.md">लाइसेंस FAQ</a> देखें।
 </p>
 
 <p align="center">
@@ -53,7 +63,7 @@ guff:            20s
 
 Same repository.
 Same config.
-Same findings.
+97 linters at full parity; 17 partial.
 ```
 
 ---
@@ -137,7 +147,7 @@ guff अपने आप ये फ़ाइलें पढ़ लेता ह
 
 संगतता:
 
-- ✅ golangci-lint v2 के 114 / 114 लिंटर लागू
+- ✅ golangci-lint v2 के 114 / 114 लिंटर लागू (97 पूर्ण समानता पर, 17 आंशिक)
 - ✅ मौजूदा कॉन्फ़िगरेशन समर्थित
 - ✅ कई आउटपुट फ़ॉर्मैट
 - ✅ GitHub Actions एनोटेशन
@@ -176,7 +186,9 @@ guff इनके लिए डिज़ाइन किया गया है:
 
 ## अभी आज़माइए
 
-### इंस्टॉल (Rust की ज़रूरत नहीं)
+### इंस्टॉल (प्रीबिल्ट बाइनरी)
+
+प्रीबिल्ट बाइनरी के लिए Rust की ज़रूरत नहीं है। पैकेज रिज़ॉल्यूशन के लिए रनटाइम पर `PATH` में Go टूलचेन आवश्यक है।
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh | sh
@@ -360,12 +372,13 @@ v1 → v2: `guff migrate`.
 
 # समर्थित लिंटर
 
-guff, golangci-lint v2 का पूरा लिंटर सेट लागू करता है।
+guff, golangci-lint v2 का लिंटर सेट लागू करता है: 97 लिंटर पूर्ण समानता पर हैं और 17 आंशिक हैं। आंशिक लिंटर उपलब्ध हैं, लेकिन एज केस में golangci-lint से भिन्न हो सकते हैं; [`docs/COMPARE.md`](docs/COMPARE.md) देखें।
 
 मौजूदा संगतता:
 
 ```
-114 / 114 linters supported
+114 / 114 linters implemented
+97 full parity, 17 partial
 ```
 
 उदाहरण:
@@ -534,7 +547,7 @@ guff लगातार अपने परिणामों की तुल�
 
 लक्ष्य:
 
-> वही कॉन्फ़िग। वही निष्कर्ष। कहीं तेज़ निष्पादन।
+> वही कॉन्फ़िग। निष्कर्ष-सेट समानता लक्ष्य के रूप में, ज्ञात अंतर दस्तावेज़ीकृत। कहीं तेज़ निष्पादन।
 
 ---
 
