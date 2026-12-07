@@ -121,7 +121,50 @@ asset_name() {
   echo "guff_${1#v}_${os}_${arch}.tar.gz"
 }
 
+checksum_name() {
+  # $1: asset file name → checksum file name
+  echo "$1.sha256"
+}
+
+verify_checksum() {
+  # verify_checksum <archive> <checksum-file>
+  archive="$1"
+  checksum_file="$2"
+
+  expected=$(awk 'NR == 1 { print $1 }' "$checksum_file" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+  case "$expected" in
+    ''|*[!0-9a-f]*)
+      echo "invalid SHA-256 checksum in ${checksum_file}" >&2
+      return 1
+      ;;
+  esac
+  if [ "${#expected}" -ne 64 ]; then
+    echo "invalid SHA-256 checksum length in ${checksum_file}" >&2
+    return 1
+  fi
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual=$(sha256sum "$archive" | awk '{ print $1 }')
+  elif command -v shasum >/dev/null 2>&1; then
+    actual=$(shasum -a 256 "$archive" | awk '{ print $1 }')
+  else
+    echo "need sha256sum or shasum to verify the release checksum" >&2
+    return 1
+  fi
+  actual=$(printf '%s' "$actual" | tr '[:upper:]' '[:lower:]')
+
+  if [ "$actual" != "$expected" ]; then
+    echo "checksum verification failed for ${archive}" >&2
+    echo "expected: ${expected}" >&2
+    echo "actual:   ${actual}" >&2
+    return 1
+  fi
+
+  echo "Verified SHA-256 checksum for $(basename "$archive")"
+}
+
 dest=""
+checksum_dest=""
 
 # Fast path: a pinned tag already names its asset, and the public download host
 # serves it without touching the API. That is one request instead of two, and it
@@ -130,10 +173,14 @@ dest=""
 # answers 404 here; the authenticated API path below then handles it.
 if [ "$VERSION" != "latest" ]; then
   asset=$(asset_name "$VERSION")
+  checksum_asset=$(checksum_name "$asset")
   url="${GITHUB_DL}/${REPO}/releases/download/${VERSION}/${asset}"
+  checksum_url="${GITHUB_DL}/${REPO}/releases/download/${VERSION}/${checksum_asset}"
   echo "Downloading ${url}"
-  if curl -fsSL -o "${tmpdir}/${asset}" "$url"; then
+  if curl -fsSL -o "${tmpdir}/${asset}" "$url" && \
+     curl -fsSL -o "${tmpdir}/${checksum_asset}" "$checksum_url"; then
     dest="${tmpdir}/${asset}"
+    checksum_dest="${tmpdir}/${checksum_asset}"
   else
     echo "direct download unavailable, falling back to the release API…"
   fi
@@ -163,8 +210,11 @@ if [ -z "$dest" ]; then
   fi
 
   asset=$(asset_name "$VERSION")
+  checksum_asset=$(checksum_name "$asset")
   asset_id=$(printf '%s' "$release_json" | asset_id_from_json "$asset") || true
+  checksum_id=$(printf '%s' "$release_json" | asset_id_from_json "$checksum_asset") || true
   dest="${tmpdir}/${asset}"
+  checksum_dest="${tmpdir}/${checksum_asset}"
 
   if [ -n "$asset_id" ]; then
     echo "Downloading ${asset} (id ${asset_id})"
@@ -182,7 +232,26 @@ if [ -z "$dest" ]; then
       exit 1
     }
   fi
+
+  if [ -n "$checksum_id" ]; then
+    echo "Downloading ${checksum_asset} (id ${checksum_id})"
+    api_curl "application/octet-stream" \
+      "${GITHUB_API}/repos/${REPO}/releases/assets/${checksum_id}" \
+      -o "$checksum_dest" || {
+        echo "checksum download failed" >&2
+        exit 1
+      }
+  else
+    checksum_url="${GITHUB_DL}/${REPO}/releases/download/${VERSION}/${checksum_asset}"
+    echo "Downloading ${checksum_url}"
+    curl -fsSL -o "$checksum_dest" "$checksum_url" || {
+      echo "checksum download failed; refusing to install an unverified archive" >&2
+      exit 1
+    }
+  fi
 fi
+
+verify_checksum "$dest" "$checksum_dest" || exit 1
 
 echo "Extracting…"
 tar -xzf "$dest" -C "$tmpdir"
