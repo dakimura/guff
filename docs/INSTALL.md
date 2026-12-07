@@ -19,7 +19,7 @@ Pin a version:
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh \
-  | sh -s -- -b ~/.local/bin v0.4.1
+  | sh -s -- -b ~/.local/bin v0.10.0
 ```
 
 ## Homebrew
@@ -52,7 +52,7 @@ registries:
     ref: v4.430.0 # use a tag that includes dakimura/guff
 
 packages:
-  - name: dakimura/guff@v0.4.1
+  - name: dakimura/guff@v0.10.0
 ```
 
 ```bash
@@ -65,7 +65,7 @@ Prefer the curl installer or Homebrew until aqua-registry carries guff. Example 
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh \
-  | sh -s -- -b "$HOME/.local/bin" v0.4.1
+  | sh -s -- -b "$HOME/.local/bin" v0.10.0
 ```
 
 CI should use the GitHub Action or Docker image so local mise/aqua drift does not affect gates.
@@ -77,7 +77,7 @@ CI should use the GitHub Action or Docker image so local mise/aqua drift does no
   with:
     go-version: stable
 
-- uses: dakimura/guff@v0.4.1
+- uses: dakimura/guff@v0.10.0
   with:
     args: run --out-format=github-actions ./...
 ```
@@ -89,7 +89,7 @@ and keeps the analysis cache key stable. Cache behavior and matrix setups are in
 ## Docker
 
 ```bash
-docker run --rm -v "$PWD":/app -w /app ghcr.io/dakimura/guff:0.4.1 run ./...
+docker run --rm -v "$PWD":/app -w /app ghcr.io/dakimura/guff:0.10.0 run ./...
 ```
 
 ## cargo (from source)

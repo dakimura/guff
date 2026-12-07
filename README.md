@@ -14,7 +14,17 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dakimura/guff/actions/workflows/compat.yml"><img src="https://github.com/dakimura/guff/actions/workflows/compat.yml/badge.svg?branch=main" alt="Compat CI" /></a>
+  <a href="https://github.com/dakimura/guff/releases"><img src="https://img.shields.io/github/v/release/dakimura/guff" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="GPL-3.0 license" /></a>
+</p>
+
+<p align="center">
   Run your Go linters in seconds, not minutes.
+</p>
+
+<p align="center">
+  guff is GPL-3.0; running the CLI on your Go project does not make your application GPL. See the <a href="docs/LICENSE-FAQ.md">license FAQ</a>.
 </p>
 
 <p align="center">
@@ -53,7 +63,7 @@ guff:            20s
 
 Same repository.
 Same config.
-Same findings.
+97 linters at full parity; 17 partial.
 ```
 
 ---
@@ -137,7 +147,7 @@ guff automatically reads:
 
 Compatibility:
 
-- ✅ 114 / 114 golangci-lint v2 linters implemented
+- ✅ 114 / 114 golangci-lint v2 linters implemented (97 at full parity, 17 partial)
 - ✅ Existing configurations supported
 - ✅ Multiple output formats
 - ✅ GitHub Actions annotations
@@ -176,7 +186,10 @@ Copy-paste agent instructions: [`docs/AGENTS.md`](docs/AGENTS.md) — drop them 
 
 ## Try it now
 
-### Install (no Rust required)
+### Install (prebuilt binary)
+
+The prebuilt binary does not require Rust. A Go toolchain on `PATH` is
+required at runtime for package resolution.
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh | sh
@@ -364,12 +377,15 @@ v1 → v2: `guff migrate`.
 
 # Supported Linters
 
-guff implements the full golangci-lint v2 linter set.
+guff implements the golangci-lint v2 linter set: 97 linters are at full
+parity and 17 are partial. Partial linters ship, but can diverge from
+golangci-lint on edge cases; see [`docs/COMPARE.md`](docs/COMPARE.md).
 
 Current compatibility:
 
 ```
-114 / 114 linters supported
+114 / 114 linters implemented
+97 full parity, 17 partial
 ```
 
 Examples:
@@ -538,7 +554,7 @@ Per-linter isolate (one linter enabled at a time):
 
 The goal:
 
-> Same config. Same findings. Much faster execution.
+> Same config. Finding-set parity as the goal, with known gaps documented. Much faster execution.
 
 ---
 
