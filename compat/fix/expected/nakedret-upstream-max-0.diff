@@ -1,0 +1,431 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh nakedret-upstream-max-0
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/nakedret-upstream-max-0/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/shapes/linedir.go
++++ b/shapes/linedir.go
+@@ -8,7 +8,7 @@
+ 	n = 1
+ //line linedir.go:200
+ 	n = 2
+-	return
++	return n
+ }
+ 
+ func lineJumpsBack() (n int) {
+@@ -17,13 +17,13 @@
+ 	n = 3
+ //line linedir.go:10
+ 	n = 4
+-	return
++	return n
+ }
+ 
+ func literalAfterDirective() (err error) {
+ //line linedir.go:500
+ 	_ = func() (n int) {
+-		return
++		return n
+ 	}
+-	return
++	return err
+ }
+--- a/shapes/shapes.go
++++ b/shapes/shapes.go
+@@ -6,7 +6,7 @@
+ // keyword.
+ func docCommented() (n int) {
+ 	n = 1
+-	return
++	return n
+ }
+ 
+ // A signature spread over several lines counts from `func` to the closing
+@@ -18,7 +18,7 @@
+ 	sum int,
+ ) {
+ 	sum = a + b
+-	return
++	return sum
+ }
+ 
+ type T struct{}
+@@ -26,7 +26,7 @@
+ // Methods are named by the method name alone.
+ func (T) method() (n int) {
+ 	n = 2
+-	return
++	return n
+ }
+ 
+ type G[E any] struct{ e E }
+@@ -34,7 +34,7 @@
+ // A generic receiver does not change the name.
+ func (g *G[E]) Get() (e E) {
+ 	e = g.e
+-	return
++	return e
+ }
+ 
+ // Generic functions: type parameters are not part of the name.
+@@ -42,19 +42,19 @@
+ 	for k := range m {
+ 		keys = append(keys, k)
+ 	}
+-	return
++	return keys
+ }
+ 
+ // Blank result names still count as named results; the fix spells `_`.
+ func blankResult() (_ int, err error) {
+ 	err = nil
+-	return
++	return _, err
+ }
+ 
+ // A grouped result field contributes each name.
+ func grouped() (a, b int, c string) {
+ 	a, b, c = 1, 2, "c"
+-	return
++	return a, b, c
+ }
+ 
+ // An unnamed-result literal inside a named-result function: the naked return
+@@ -67,14 +67,14 @@
+ 		err = nil
+ 	}
+ 	f()
+-	return
++	return err
+ }
+ 
+ // The reverse: a named-result literal inside an unnamed-result function.
+ func outerUnnamed() int {
+ 	f := func() (n int) {
+ 		n = 3
+-		return
++		return n
+ 	}
+ 	return f()
+ }
+@@ -88,24 +88,24 @@
+ 
+ // A literal declared on the same line as its enclosing literal.
+ func sameLine() (err error) {
+-	_ = func() (a int) { _ = func() (b int) { return }; return }
+-	return
++	_ = func() (a int) { _ = func() (b int) { return b }; return a }
++	return err
+ }
+ 
+ // Literals as arguments and in composite literals.
+ func inArgs() (err error) {
+ 	call(func() (n int) {
+-		return
++		return n
+ 	}, func() (m int) {
+ 		m = 1
+-		return
++		return m
+ 	})
+ 	_ = []func() (int, error){
+ 		func() (n int, err error) {
+-			return
++			return n, err
+ 		},
+ 	}
+-	return
++	return err
+ }
+ 
+ func call(fs ...func() int) {}
+@@ -117,31 +117,31 @@
+ 		select {
+ 		case v, ok = <-ch:
+ 			if !ok {
+-				return
++				return v, ok
+ 			}
+ 			break outer
+ 		default:
+-			return
++			return v, ok
+ 		}
+ 	}
+ 	switch x := any(v).(type) {
+ 	case int:
+ 		_ = x
+-		return
++		return v, ok
+ 	}
+ 	{
+-		return
++		return v, ok
+ 	}
+ }
+ 
+ // Exactly 1, 5 and 30 lines: the boundary is `length > max`.
+-func oneLine() (n int) { return }
++func oneLine() (n int) { return n }
+ 
+ func fiveLines() (n int) {
+ 	n = 1
+ 	n = 2
+ 	n = 3
+-	return
++	return n
+ }
+ 
+ func thirtyLines() (n int) {
+@@ -173,7 +173,7 @@
+ 	n++
+ 	n++
+ 	n++
+-	return
++	return n
+ }
+ 
+ func thirtyOneLines() (n int) {
+@@ -206,7 +206,7 @@
+ 	n++
+ 	n++
+ 	n++
+-	return
++	return n
+ }
+ 
+ // A literal inside a method value expression and a struct field initializer.
+@@ -214,7 +214,7 @@
+ 	f func() (n int)
+ }{
+ 	f: func() (n int) {
+-		return
++		return n
+ 	},
+ }
+ 
+@@ -225,7 +225,7 @@
+ }
+ 
+ func returnsFunc() (f func() (x int)) {
+-	return
++	return f
+ }
+ 
+ // Result names on separate lines: the fix is printed by go/printer from the
+@@ -235,12 +235,14 @@
+ 	b int,
+ ) {
+ 	a, b = 1, 2
+-	return
++	return a,
++		b
+ }
+ 
+ func multiLineGrouped() (a,
+ 	b int, c string) {
+-	return
++	return a,
++		b, c
+ }
+ 
+ // A blank line between names survives (go/printer keeps up to one), and
+@@ -252,16 +254,20 @@
+ 	b = 2
+ 	n := a + b
+ 	_ = n
+-	return
++	return a,
++
++		b
+ }
+ 
+ func manyLines() (
+ 	a, b int,
+ 	c string,
+ 
+-
+ 	d error,
+ ) {
+ 	a, b, c, d = 1, 2, "", nil
+-	return
++	return a, b,
++		c,
++
++		d
+ }
+--- a/x/example.go
++++ b/x/example.go
+@@ -2,20 +2,20 @@
+ 
+ func justone() (one string) {
+ 	one = `one`
+-	return // want "naked return in func `justone` with 3 lines of code"
++	return one // want "naked return in func `justone` with 3 lines of code"
+ }
+ 
+ func both() (one, two string) {
+ 	one = `one`
+ 	two = `two`
+-	return // want "naked return in func `both` with 4 lines of code"
++	return one, two // want "naked return in func `both` with 4 lines of code"
+ }
+ 
+ func three() (one, two string, three int) {
+ 	one = `one`
+ 	two = `two`
+ 	three = 3
+-	return // want "naked return in func `three` with 5 lines of code"
++	return one, two, three // want "naked return in func `three` with 5 lines of code"
+ }
+ 
+ func longFunc() (story string) {
+@@ -51,5 +51,5 @@
+ 	story += `He had whiskers on his chin-negan`
+ 	story += `The wind blew em out and then blew in again`
+ 	story += `Poor old Michael Finnegan Begin again`
+-	return // want "naked return in func `longFunc` with 34 lines of code"
++	return story // want "naked return in func `longFunc` with 34 lines of code"
+ }
+--- a/x/example_test.go
++++ b/x/example_test.go
+@@ -8,5 +8,5 @@
+ 
+ func SomeTestHelperFunction() (res string) {
+ 	res = "res"
+-	return
++	return res
+ }
+--- a/x/nested.go
++++ b/x/nested.go
+@@ -13,38 +13,38 @@
+ 		// This is okay because it belongs to the function literal
+ 		return
+ 	}()
+-	return // want "naked return in func `Bad` with 6 lines of code"
++	return err // want "naked return in func `Bad` with 6 lines of code"
+ }
+ 
+ func BadNested() {
+ 	_ = func() (i int) {
+-		return // want "naked return in func `BadNested.<func..:20>` with 2 lines of code"
++		return i // want "naked return in func `BadNested.<func..:20>` with 2 lines of code"
+ 	}
+ 	return
+ }
+ 
+ func MoreBad() {
+ 	var _ = func() (err error) {
+-		return // want "naked return in func `MoreBad.<func..:27>` with 2 lines of code"
++		return err // want "naked return in func `MoreBad.<func..:27>` with 2 lines of code"
+ 	}
+ 
+ 	func() (err error) {
+-		return // want "naked return in func `MoreBad.<func..:31>` with 2 lines of code"
++		return err // want "naked return in func `MoreBad.<func..:31>` with 2 lines of code"
+ 	}()
+ 
+ 	defer func() (err error) {
+-		return // want "naked return in func `MoreBad.<func..:35>` with 2 lines of code"
++		return err // want "naked return in func `MoreBad.<func..:35>` with 2 lines of code"
+ 	}()
+ 
+ 	go func() (err error) {
+-		return // want "naked return in func `MoreBad.<func..:39>` with 2 lines of code"
++		return err // want "naked return in func `MoreBad.<func..:39>` with 2 lines of code"
+ 	}()
+ }
+ 
+ func LiteralFuncCallReturn() int {
+ 	// function literal nested within a return statement
+ 	return func() (x int) {
+-		return // want "naked return in func `LiteralFuncCallReturn.<func..:46>` with 2 lines of code"
++		return x // want "naked return in func `LiteralFuncCallReturn.<func..:46>` with 2 lines of code"
+ 	}()
+ }
+ 
+@@ -52,7 +52,7 @@
+ 	// function literal nested within a return statement
+ 	return func() (x int) {
+ 		return func() (x int) {
+-			return // want "naked return in func `LiteralFuncCallReturn2.<func..:53>.<func..:54>` with 2 lines of code"
++			return x // want "naked return in func `LiteralFuncCallReturn2.<func..:53>.<func..:54>` with 2 lines of code"
+ 		}()
+ 	}()
+ }
+@@ -60,11 +60,11 @@
+ func ManyReturns() (x, y, z int, w int, s string, err error) {
+ 	switch {
+ 	case true:
+-		return // want "naked return in func `ManyReturns` with 8 lines of code"
++		return x, y, z, w, s, err // want "naked return in func `ManyReturns` with 8 lines of code"
+ 	case false:
+-		return // want "naked return in func `ManyReturns` with 8 lines of code"
++		return x, y, z, w, s, err // want "naked return in func `ManyReturns` with 8 lines of code"
+ 	}
+-	return // want "naked return in func `ManyReturns` with 8 lines of code"
++	return x, y, z, w, s, err // want "naked return in func `ManyReturns` with 8 lines of code"
+ }
+ 
+ func DeeplyNested(b int) (f func() (x, y int)) {
+@@ -75,33 +75,33 @@
+ 				case true:
+ 					x = func() (a int) {
+ 						a = b
+-						return // want "naked return in func `DeeplyNested.<func..:71>.<func..:72>.<func..:73>.<func..:76>` with 3 lines of code"
++						return a // want "naked return in func `DeeplyNested.<func..:71>.<func..:72>.<func..:73>.<func..:76>` with 3 lines of code"
+ 					}()
+ 					if x > y {
+-						return // want "naked return in func `DeeplyNested.<func..:71>.<func..:72>.<func..:73>` with 12 lines of code"
++						return x, y // want "naked return in func `DeeplyNested.<func..:71>.<func..:72>.<func..:73>` with 12 lines of code"
+ 					}
+ 				}
+-				return // want "naked return in func `DeeplyNested.<func..:71>.<func..:72>.<func..:73>` with 12 lines of code"
++				return x, y // want "naked return in func `DeeplyNested.<func..:71>.<func..:72>.<func..:73>` with 12 lines of code"
+ 			}()
+ 		}()
+-		return // want "naked return in func `DeeplyNested.<func..:71>` with 17 lines of code"
++		return x, y // want "naked return in func `DeeplyNested.<func..:71>` with 17 lines of code"
+ 	}
+-	return // want "naked return in func `DeeplyNested` with 20 lines of code"
++	return f // want "naked return in func `DeeplyNested` with 20 lines of code"
+ }
+ 
+ var ToplevelFuncLit = func(x int) (err error) {
+ 	if x > 0 {
+ 		return func() (err error) {
+-			return // want "naked return in func `<func..:92>.<func..:94>` with 2 lines of code"
++			return err // want "naked return in func `<func..:92>.<func..:94>` with 2 lines of code"
+ 		}()
+ 	}
+-	return // want "naked return in func `<func..:92>` with 7 lines of code"
++	return err // want "naked return in func `<func..:92>` with 7 lines of code"
+ }
+ 
+-func SingleLine() (err error) { return } // want "naked return in func `SingleLine` with 1 lines of code"
++func SingleLine() (err error) { return err } // want "naked return in func `SingleLine` with 1 lines of code"
+ 
+-var SingleLit = func() (err error) { return } // want "naked return in func `<func..:103>` with 1 lines of code"
++var SingleLit = func() (err error) { return err } // want "naked return in func `<func..:103>` with 1 lines of code"
+ 
+ func SingleLineNested() (err error) {
+-	return func() (err error) { return }() // want "naked return in func `SingleLineNested.<func..:106>` with 1 lines of code"
++	return func() (err error) { return err }() // want "naked return in func `SingleLineNested.<func..:106>` with 1 lines of code"
+ }
+--- a/x/ret-in-block.go
++++ b/x/ret-in-block.go
+@@ -6,7 +6,7 @@
+ 	fmt.Println("My Dummy function")
+ 	fmt.Println("This condition only exists to show a nested return")
+ 	if 1 == 1 {
+-		return // want "naked return in func `Dummy` with 8 lines of code"
++		return err // want "naked return in func `Dummy` with 8 lines of code"
+ 	}
+ 	fmt.Println("Greetings")
+ 	return nil

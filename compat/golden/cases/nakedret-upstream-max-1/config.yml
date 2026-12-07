@@ -1,0 +1,25 @@
+# Golden case: nakedret v2.0.6's own testdata with max-func-lines: 1.
+# See nakedret-upstream for the tree.
+#
+# skip-test-files is not a golangci-lint setting (NakedretSettings has
+# max-func-lines only; the wrapper leaves the analyzer's SkipTestFiles false),
+# so x/example_test.go is still reported.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - nakedret
+  settings:
+    nakedret:
+      max-func-lines: 1
+      skip-test-files: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

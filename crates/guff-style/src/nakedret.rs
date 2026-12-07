@@ -20,7 +20,12 @@ use crate::options::NakedretOptions;
 
 struct FuncInfo {
     name: String,
-    func_length: usize,
+    /// `file.Position(node.End()).Line - file.Position(node.Pos()).Line`,
+    /// signed: both lines are `//line`-adjusted, so a directive that jumps
+    /// back inside the body makes it negative. Upstream then compares
+    /// `uint(length) > v.maxLength` — the wrapped value is huge, so the
+    /// function is always reported — and prints the negative number.
+    func_length: i64,
     report_naked: bool,
     /// Every result name, flattened in declaration order.
     ///
@@ -29,20 +34,65 @@ struct FuncInfo {
     /// contributes both. Iterating fields alone renders `return a` and drops
     /// `b` silently, which is why the fixture gained a grouped case
     /// (COMPAT-HARDENING 続き 79).
-    result_names: Vec<String>,
+    ///
+    /// Each name carries its **unadjusted** source line: upstream prints the
+    /// fix with `printer.Fprint` over the signature's own idents, so
+    /// go/printer's `exprList` breaks the list where the names were broken
+    /// (see [`render_fix`]).
+    result_names: Vec<(String, i64)>,
 }
 
 /// `nakedReturnFix`: the result names, in order. Only `nil` idents are skipped
 /// upstream, so a blank `_` result name is carried through as written.
-fn result_names(func_type: &FuncType) -> Vec<String> {
+fn result_names(fset: &FileSet, func_type: &FuncType) -> Vec<(String, i64)> {
     let Some(results) = &func_type.results else {
         return Vec::new();
     };
     results
         .list
         .iter()
-        .flat_map(|field| field.names.iter().map(|n| n.name.clone()))
+        .flat_map(|field| {
+            field
+                .names
+                .iter()
+                .map(|n| (n.name.clone(), fset.position_for(n.name_pos, false).line as i64))
+        })
         .collect()
+}
+
+/// `printer.Fprint` of the `ReturnStmt` whose results are the result idents.
+///
+/// `ReturnStmt` calls `exprList(token.NoPos, …)`; with an invalid `prev` it
+/// always takes the "list entries span multiple lines" path, which breaks
+/// before an element that starts on a later line than the previous one
+/// ended. `linebreak` emits `min(Δline, maxNewlines=2)` newlines (so one blank
+/// line survives), and the continuation is indented once — via `indentList`'s
+/// `indent` or exprList's own `ws = indent`, whichever applies, never both.
+/// Elements on the same line get `, `. Idents are single-line, so no size or
+/// alignment rule changes the text. Measured against go1.27.1's go/printer:
+/// `(\n a int,\n b int,\n)` → `return a,\n\tb`; `(a,\n b int, c string)` →
+/// `return a,\n\tb, c`; a blank line between names → `return a,\n\n\tb`.
+fn render_fix(names: &[(String, i64)]) -> String {
+    let mut out = String::from("return");
+    let mut prev_line = 0i64;
+    for (i, (name, line)) in names.iter().enumerate() {
+        if i == 0 {
+            out.push(' ');
+        } else {
+            out.push(',');
+            if 0 < prev_line && prev_line < *line {
+                for _ in 0..(*line - prev_line).min(2) {
+                    out.push('\n');
+                }
+                out.push('\t');
+            } else {
+                out.push(' ');
+            }
+        }
+        out.push_str(name);
+        prev_line = *line;
+    }
+    out
 }
 
 struct ReturnsVisitor<'a> {
@@ -80,17 +130,19 @@ fn push_func(
     end: guff::position::Pos,
     max_func_lines: usize,
 ) {
-    let start_line = v.fset.position(start).line;
-    let end_line = v.fset.position(end).line;
-    let mut length = end_line.saturating_sub(start_line) as usize;
+    let start_line = v.fset.position(start).line as i64;
+    let end_line = v.fset.position(end).line as i64;
+    let mut length = end_line - start_line;
     if length == 0 {
         length = 1;
     }
+    // `uint(length) > v.maxLength`: a negative length wraps to a huge value.
+    let exceeds = length < 0 || length as u64 > max_func_lines as u64;
     v.functions.push(FuncInfo {
         name,
         func_length: length,
-        report_naked: length > max_func_lines && has_named_returns(func_type),
-        result_names: result_names(func_type),
+        report_naked: exceeds && has_named_returns(func_type),
+        result_names: result_names(v.fset, func_type),
     });
 }
 
@@ -154,7 +206,7 @@ fn check_return(v: &mut ReturnsVisitor<'_>, ret: &ReturnStmt) {
     if !fun.report_naked || !ret.results.is_empty() {
         return;
     }
-    let names = fun.result_names.join(", ");
+    let fix_text = render_fix(&fun.result_names);
     let fun_name = nested_func_name(&v.functions);
     let length = fun.func_length;
     // `Pos: s.Pos(), End: s.End()` — the whole `return`, replaced by the
@@ -167,7 +219,7 @@ fn check_return(v: &mut ReturnsVisitor<'_>, ret: &ReturnStmt) {
         Some((
             ret.return_.0 as u32,
             end,
-            format!("return {names}"),
+            fix_text,
         )),
     ));
 }

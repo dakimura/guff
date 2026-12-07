@@ -1,0 +1,34 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh nakedret-upstream-max-5
+# Produced by running golangci-lint on compat/golden/cases/nakedret-upstream-max-5/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+shapes/linedir.go:11:0:nakedret::naked return in func `lineJumpsBack` with -192 lines of code
+shapes/linedir.go:201:0:nakedret::naked return in func `lineJumpsForward` with 195 lines of code
+shapes/linedir.go:503:0:nakedret::naked return in func `literalAfterDirective` with 490 lines of code
+shapes/shapes.go:21:2:nakedret::naked return in func `multiLineSig` with 8 lines of code
+shapes/shapes.go:70:2:nakedret::naked return in func `outerNamed` with 9 lines of code
+shapes/shapes.go:108:2:nakedret::naked return in func `inArgs` with 13 lines of code
+shapes/shapes.go:120:5:nakedret::naked return in func `controlFlow` with 21 lines of code
+shapes/shapes.go:124:4:nakedret::naked return in func `controlFlow` with 21 lines of code
+shapes/shapes.go:130:3:nakedret::naked return in func `controlFlow` with 21 lines of code
+shapes/shapes.go:133:3:nakedret::naked return in func `controlFlow` with 21 lines of code
+shapes/shapes.go:176:2:nakedret::naked return in func `thirtyLines` with 30 lines of code
+shapes/shapes.go:209:2:nakedret::naked return in func `thirtyOneLines` with 31 lines of code
+shapes/shapes.go:238:2:nakedret::naked return in func `multiLineResults` with 6 lines of code
+shapes/shapes.go:255:2:nakedret::naked return in func `blankLineBetween` with 8 lines of code
+shapes/shapes.go:266:2:nakedret::naked return in func `manyLines` with 9 lines of code
+x/example.go:54:2:nakedret::naked return in func `longFunc` with 34 lines of code
+x/nested.go:16:2:nakedret::naked return in func `Bad` with 6 lines of code
+x/nested.go:63:3:nakedret::naked return in func `ManyReturns` with 8 lines of code
+x/nested.go:65:3:nakedret::naked return in func `ManyReturns` with 8 lines of code
+x/nested.go:67:2:nakedret::naked return in func `ManyReturns` with 8 lines of code
+x/nested.go:81:7:nakedret::naked return in func `DeeplyNested.<func():71>.<func():72>.<func():73>` with 12 lines of code
+x/nested.go:84:5:nakedret::naked return in func `DeeplyNested.<func():71>.<func():72>.<func():73>` with 12 lines of code
+x/nested.go:87:3:nakedret::naked return in func `DeeplyNested.<func():71>` with 17 lines of code
+x/nested.go:89:2:nakedret::naked return in func `DeeplyNested` with 20 lines of code
+x/nested.go:98:2:nakedret::naked return in func `<func():92>` with 7 lines of code
+x/ret-in-block.go:9:3:nakedret::naked return in func `Dummy` with 8 lines of code

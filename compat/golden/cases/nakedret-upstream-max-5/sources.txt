@@ -1,0 +1,13 @@
+# alexkohler/nakedret v2.0.6's own testdata (testdata/src/x/*.go), verbatim,
+# plus shapes the upstream files do not reach: doc comments, multi-line
+# signatures, methods and generic receivers, blank and grouped result names,
+# literals nested in literals on one line / in call arguments / in composite
+# literals, result names broken over lines (the fix is go/printer output),
+# the `length > max` boundary, and //line directives (upstream
+# measures adjusted lines).
+x/example.go        crates/guff-style/tests/testdata/nakedret/upstream-v2.0.6/example.go
+x/example_test.go   crates/guff-style/tests/testdata/nakedret/upstream-v2.0.6/example_test.go
+x/nested.go         crates/guff-style/tests/testdata/nakedret/upstream-v2.0.6/nested.go
+x/ret-in-block.go   crates/guff-style/tests/testdata/nakedret/upstream-v2.0.6/ret-in-block.go
+shapes/shapes.go    crates/guff-style/tests/testdata/nakedret/shapes/shapes.go
+shapes/linedir.go   crates/guff-style/tests/testdata/nakedret/shapes/linedir.go
