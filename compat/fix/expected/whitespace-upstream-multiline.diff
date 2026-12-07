@@ -1,0 +1,376 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh whitespace-upstream-multiline
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/whitespace-upstream-multiline/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/multiline/multiline.go
++++ b/multiline/multiline.go
+@@ -4,18 +4,14 @@
+ 
+ // No comments, only whitespace.
+ func fn1() { // want "unnecessary leading newline"
+-
+ 	fmt.Println("Hello, World")
+-
+ } // want "unnecessary trailing newline"
+ 
+ // Whitespace before leading and after trailing comment.
+ func fn2() { // want "unnecessary leading newline"
+-
+ 	// Some leading comments - this should yield error.
+ 	fmt.Println("Hello, World")
+ 	// And some trailing comments as well!
+-
+ } // want "unnecessary trailing newline"
+ 
+ // Whitespace after leading and before trailing comment - no diagnostic.
+@@ -32,10 +28,12 @@
+ 	arg1 int,
+ 	arg2 int,
+ ) { // want "multi-line statement should be followed by a newline"
++
+ 	fmt.Println("Hello, World")
+ 
+ 	if true &&
+ 		false { // want "multi-line statement should be followed by a newline"
++
+ 		fmt.Println("Hello, World")
+ 	}
+ 
+@@ -43,6 +41,7 @@
+ 		arg1 int,
+ 		arg2 int,
+ 	) { // want "multi-line statement should be followed by a newline"
++
+ 		fmt.Println("Hello, World")
+ 	}
+ 
+@@ -50,15 +49,16 @@
+ 		arg1 int,
+ 		arg2 int,
+ 	) { // want "multi-line statement should be followed by a newline"
++
+ 		_ = func(
+ 			arg1 int,
+ 			arg2 int,
+ 		) { // want "multi-line statement should be followed by a newline"
++
+ 			fmt.Println("Hello, World")
+ 		}
+ 	}
+ }
+-
+ 
+ // MultiFunc (FuncDecl), MultiIf and MultiFunc(FuncLit) with comments counting
+ // as newlines.
+--- a/nomultiline/no_multiline.go
++++ b/nomultiline/no_multiline.go
+@@ -28,6 +28,7 @@
+ 		arg1 int,
+ 		arg2 int,
+ 	) {
++
+ 		_ = func(
+ 			arg1 int,
+ 			arg2 int,
+@@ -53,46 +54,22 @@
+ 	arg1 int,
+ 	arg2 int,
+ ) { // want "unnecessary leading newline"
+-  
+-          
+-  
+-    // A comment.
++
++	// A comment.
+ 	fmt.Println("Hello, World")
+ 
+ 	if true { // want "unnecessary leading newline"
+-
+-
+-
+-        fmt.Println("No comments")
+-
+-
+-    } // want "unnecessary trailing newline"
+-       // Also at end
+-
+-
+-  
++		fmt.Println("No comments")
++	}
+ } // want "unnecessary trailing newline"
+ 
+ // Regular func (FuncDecl) that's not `gofmt`:ed.
+ func fn4() { // want "unnecessary leading newline"
+-  
+-          
+-	  
+-
+ 	fmt.Println("Hello, World")
+ 
+ 	if true { // want "unnecessary leading newline"
+-
+-
+-
+-        fmt.Println("No comments")
+-
+-
+-    } // want "unnecessary trailing newline"
+-
+-
+-
+-        
++		fmt.Println("No comments")
++	} // want "unnecessary trailing newline"
+ } // want "unnecessary trailing newline"
+ 
+ // Regular func (FuncDecl) that's not `gofmt`:ed. with comments
+@@ -100,24 +77,14 @@
+ 	// A comment that should still exist after this
+ 	// This one should also still exist
+ 
+-
+-
+ 	fmt.Println("Hello, World")
+ 
+ 	if true {
+ 		// A comment that should still exist after this
+ 		// This one should also still exist
+ 
+-
+-
+ 		fmt.Println("No comments")
+-
+-
+ 	} // want "unnecessary trailing newline"
+-
+-
+-
+-
+ } // want "unnecessary trailing newline"
+ 
+ // Regular func (FuncDecl) that's not `gofmt`:ed. with comment blocks
+@@ -129,8 +96,6 @@
+ 		Fusce viverra libero vitae tellus dictum, sed congue risus sodales.
+ 	*/
+ 
+-
+-
+ 	fmt.Println("Hello, World")
+ 
+ 	if true {
+@@ -141,19 +106,11 @@
+ 			Fusce viverra libero vitae tellus dictum, sed congue risus sodales.
+ 		*/
+ 
+-
+ 		fmt.Println("No comments")
+-
+-
+ 	} // want "unnecessary trailing newline"
+-
+-
+-
+-
+ } // want "unnecessary trailing newline"
+ 
+ func fn7() { /* Multiline spaning 1 line */ // want "unnecessary leading newline"
+-
+ 	fmt.Println("No comments")
+ }
+ 
+--- a/shapes/shapes.go
++++ b/shapes/shapes.go
+@@ -9,29 +9,23 @@
+ 	if a {
+ 		fmt.Println("a")
+ 	} else if !a {
+-
+ 		fmt.Println("else if")
+ 	} else {
+ 		fmt.Println("else")
+-
+ 	}
+ }
+ 
+ func loops(xs []int, ch chan int) {
+ 	for i := 0; i < 3; i++ {
+-
+ 		fmt.Println(i)
+ 	}
+ 	for _, x := range xs {
+ 		fmt.Println(x)
+-
+ 	}
+ 	for {
+-
+ 		break
+ 	}
+ 	select {
+-
+ 	case v := <-ch:
+ 
+ 		fmt.Println(v)
+@@ -41,31 +35,26 @@
+ 
+ func switches(x int) {
+ 	switch x {
+-
+ 	case 1:
+ 
+ 		fmt.Println("one")
+ 
+ 	case 2:
+ 		fmt.Println("two")
+-
+ 	}
+ 	switch y := any(x).(type) {
+ 	case int:
+ 		_ = y
+-
+ 	}
+ }
+ 
+ func bareBlocks() {
+ 	{
+-
+ 		fmt.Println("bare")
+ 	}
+ label:
+ 	{
+ 		fmt.Println("labeled")
+-
+ 	}
+ 	goto label
+ }
+@@ -76,28 +65,23 @@
+ 	}
+ 	for {
+ 
+-
+ 	}
+ }
+ 
+ func deferAndGo() {
+ 	defer func() {
+-
+ 		fmt.Println("defer")
+ 	}()
+ 	go func() {
+ 		fmt.Println("go")
+-
+ 	}()
+ }
+ 
+ func openingComments() {
+ 	if true { // same-line comment, then a blank line
+-
+ 		fmt.Println("x")
+ 	}
+ 	if true { /* a */ /* b */
+-
+ 		fmt.Println("x")
+ 	}
+ 	if true { // a
+@@ -105,7 +89,8 @@
+ 
+ 		fmt.Println("x")
+ 	}
+-	if true { fmt.Println("same line") // c
++	if true {
++		fmt.Println("same line") // c
+ 
+ 		fmt.Println("x")
+ 	}
+@@ -114,7 +99,6 @@
+ func closingComments() {
+ 	if true {
+ 		fmt.Println("x") // trailing on the last statement
+-
+ 	}
+ 	if true {
+ 		fmt.Println("x")
+@@ -123,13 +107,11 @@
+ 	}
+ 	if true {
+ 		fmt.Println("x")
+-
+-	/* on the closing line */ }
++	}
+ 	if true {
+ 		fmt.Println("x")
+ 		/* spans
+ 		lines */
+-
+ 	}
+ }
+ 
+@@ -138,6 +120,7 @@
+ func multiIfShapes(a, b bool) {
+ 	if x := a; x &&
+ 		b {
++
+ 		fmt.Println("init and multi-line cond")
+ 	}
+ 	if x := fmt.Sprint(
+@@ -162,6 +145,7 @@
+ 		fmt.Println("x")
+ 	} else if a &&
+ 		b {
++
+ 		fmt.Println("multi-line else-if")
+ 	}
+ }
+@@ -169,12 +153,14 @@
+ func typeParams[
+ 	T any,
+ ](x T) {
++
+ 	fmt.Println(x)
+ }
+ 
+ func multiResults() (
+ 	n int,
+ ) {
++
+ 	return 0
+ }
+ 
+@@ -190,18 +176,21 @@
+ func (r *recv) method(
+ 	a int,
+ ) {
++
+ 	fmt.Println(a)
+ }
+ 
+ func (
+ 	r *recv,
+ ) recvOnly() {
++
+ 	fmt.Println(r)
+ }
+ 
+ func funcLitShapes() {
+ 	f := func(a int,
+ 	) int {
++
+ 		return a
+ 	}
+ 	_ = f
+@@ -219,9 +208,6 @@
+ 	if a {
+ 		if a {
+ 			fmt.Println("x")
+-
+ 		}
+-
+ 	}
+-
+ }

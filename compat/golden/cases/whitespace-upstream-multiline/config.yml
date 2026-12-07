@@ -1,0 +1,21 @@
+# Golden case: ultraware/whitespace v0.2.0's own testdata with multi-if and
+# multi-func on (upstream's TestWantMultiline). See whitespace-upstream.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - whitespace
+  settings:
+    whitespace:
+      multi-if: true
+      multi-func: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

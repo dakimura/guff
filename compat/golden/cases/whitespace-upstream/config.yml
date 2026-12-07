@@ -1,0 +1,18 @@
+# Golden case: ultraware/whitespace v0.2.0's own testdata with golangci-lint's
+# defaults (multi-if and multi-func false; upstream's TestNoMultiline).
+# See sources.txt for the tree.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - whitespace
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
