@@ -106,6 +106,7 @@ mod modernize;
 mod musttag;
 mod sloglint;
 mod testifylint;
+mod testifylint_printf;
 mod gocheckcompilerdirectives;
 mod bidichk;
 mod canonicalheader;

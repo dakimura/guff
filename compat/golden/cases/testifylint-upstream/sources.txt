@@ -1,0 +1,116 @@
+# testifylint v1.6.4's analysistest tree, analyzer/testdata/src/checkers-default
+# (`git show v1.6.4:` — the version golangci-lint 2.15.0 pins, not the
+# checkout's HEAD): one directory per checker, verbatim, `.go.golden` fix
+# outputs left out. Upstream runs each directory with only its own checker
+# enabled; both configurations here read every directory, so a checker firing
+# on another checker's file is measured too.
+#
+# Upstream vendors testify and its dependencies. The stub under stub/ is that
+# vendor tree with every function body removed, made by
+#     go run scripts/gen-ginkgo-stub.go <testdata/src/vendor> <out> \
+#         github.com/stretchr/testify github.com/stretchr/testify/assert \
+#         github.com/stretchr/testify/require github.com/stretchr/testify/suite \
+#         github.com/stretchr/testify/mock github.com/stretchr/testify/http \
+#         github.com/pmezard/go-difflib/difflib gopkg.in/yaml.v3
+# (blank-import imports the last two). The files carry testgen's "Code
+# generated ... DO NOT EDIT." header, so the config turns generated-file
+# exclusion off.
+#
+# shapes/ adds what the upstream files do not reach: an operand printed in
+# parentheses (`assert.True(t, (a == a))`, `("")` as the message), any operand
+# shape for useless-assert, json.RawMessage with a parenthesized type, the
+# printf fork's edge cases (index forms, `*` width, `...`, fmt.Formatter
+# operands, recursive String/Error, raw and concatenated formats), a testify
+# call inside another's arguments in a goroutine, a package-level func literal,
+# a helper that is not a test, value receivers on a suite, and `nil` in the
+# TestingT position; review_test.go: named and alias string/byte types under
+# encoded-compare, parenthesized operands upstream does not unwrap, constants
+# whose quoted String() is shortened, and receivers that are not plain idents.
+
+shapes/shapes_test.go  crates/guff-style/tests/testdata/testifylint/shapes/shapes_test.go
+shapes/review_test.go  crates/guff-style/tests/testdata/testifylint/shapes/review_test.go
+blank-import/blank_import_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/blank-import/blank_import_test.go
+bool-compare/bool_compare_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/bool-compare/bool_compare_test.go
+compares/compares_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/compares/compares_test.go
+contains/contains_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/contains/contains_test.go
+empty/empty_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/empty/empty_test.go
+encoded-compare/encoded_compare_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/encoded-compare/encoded_compare_test.go
+equal-values/equal_values_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/equal-values/equal_values_test.go
+error-is-as/error_is_as_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/error-is-as/error_is_as_test.go
+error-nil/error_nil_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/error-nil/error_nil_test.go
+expected-actual/expected_actual_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/expected-actual/expected_actual_test.go
+float-compare/float_compare_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/float-compare/float_compare_test.go
+formatter/formatter_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/formatter/formatter_test.go
+go-require/go_require_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/go-require/go_require_test.go
+len/len_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/len/len_test.go
+negative-positive/negative_positive_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/negative-positive/negative_positive_test.go
+nil-compare/nil_compare_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/nil-compare/nil_compare_test.go
+regexp/regexp_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/regexp/regexp_test.go
+require-error/require_error_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/require-error/require_error_test.go
+suite-broken-parallel/suite_broken_parallel_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/suite-broken-parallel/suite_broken_parallel_test.go
+suite-dont-use-pkg/suite_dont_use_pkg_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/suite-dont-use-pkg/suite_dont_use_pkg_test.go
+suite-extra-assert-call/suite_extra_assert_call_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/suite-extra-assert-call/suite_extra_assert_call_test.go
+suite-method-signature/suite_method_signature_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/suite-method-signature/suite_method_signature_test.go
+suite-subtest-run/suite_subtest_run_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/suite-subtest-run/suite_subtest_run_test.go
+suite-thelper/suite_thelper_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/suite-thelper/suite_thelper_test.go
+useless-assert/useless_assert_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/checkers-default/useless-assert/useless_assert_test.go
+_stub/github.com/davecgh/go-spew/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/go.mod
+_stub/github.com/davecgh/go-spew/spew/bypass.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/bypass.go
+_stub/github.com/davecgh/go-spew/spew/common.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/common.go
+_stub/github.com/davecgh/go-spew/spew/config.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/config.go
+_stub/github.com/davecgh/go-spew/spew/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/doc.go
+_stub/github.com/davecgh/go-spew/spew/dump.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/dump.go
+_stub/github.com/davecgh/go-spew/spew/format.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/format.go
+_stub/github.com/davecgh/go-spew/spew/spew.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/spew.go
+_stub/github.com/pmezard/go-difflib/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/pmezard/go-difflib/go.mod
+_stub/github.com/pmezard/go-difflib/difflib/difflib.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/pmezard/go-difflib/difflib/difflib.go
+_stub/github.com/stretchr/objx/accessors.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/accessors.go
+_stub/github.com/stretchr/objx/conversions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/conversions.go
+_stub/github.com/stretchr/objx/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/doc.go
+_stub/github.com/stretchr/objx/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/go.mod
+_stub/github.com/stretchr/objx/map.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/map.go
+_stub/github.com/stretchr/objx/mutations.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/mutations.go
+_stub/github.com/stretchr/objx/security.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/security.go
+_stub/github.com/stretchr/objx/tests.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/tests.go
+_stub/github.com/stretchr/objx/type_specific.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/type_specific.go
+_stub/github.com/stretchr/objx/type_specific_codegen.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/type_specific_codegen.go
+_stub/github.com/stretchr/objx/value.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/value.go
+_stub/github.com/stretchr/testify/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/doc.go
+_stub/github.com/stretchr/testify/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/go.mod
+_stub/github.com/stretchr/testify/assert/assertion_compare.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertion_compare.go
+_stub/github.com/stretchr/testify/assert/assertion_format.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertion_format.go
+_stub/github.com/stretchr/testify/assert/assertion_forward.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertion_forward.go
+_stub/github.com/stretchr/testify/assert/assertion_order.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertion_order.go
+_stub/github.com/stretchr/testify/assert/assertions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertions.go
+_stub/github.com/stretchr/testify/assert/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/doc.go
+_stub/github.com/stretchr/testify/assert/errors.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/errors.go
+_stub/github.com/stretchr/testify/assert/forward_assertions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/forward_assertions.go
+_stub/github.com/stretchr/testify/assert/http_assertions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/http_assertions.go
+_stub/github.com/stretchr/testify/http/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/http/doc.go
+_stub/github.com/stretchr/testify/http/test_response_writer.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/http/test_response_writer.go
+_stub/github.com/stretchr/testify/http/test_round_tripper.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/http/test_round_tripper.go
+_stub/github.com/stretchr/testify/mock/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/mock/doc.go
+_stub/github.com/stretchr/testify/mock/mock.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/mock/mock.go
+_stub/github.com/stretchr/testify/require/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/doc.go
+_stub/github.com/stretchr/testify/require/forward_requirements.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/forward_requirements.go
+_stub/github.com/stretchr/testify/require/require.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/require.go
+_stub/github.com/stretchr/testify/require/require_forward.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/require_forward.go
+_stub/github.com/stretchr/testify/require/requirements.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/requirements.go
+_stub/github.com/stretchr/testify/suite/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/suite/doc.go
+_stub/github.com/stretchr/testify/suite/interfaces.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/suite/interfaces.go
+_stub/github.com/stretchr/testify/suite/stats.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/suite/stats.go
+_stub/github.com/stretchr/testify/suite/suite.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/suite/suite.go
+_stub/gopkg.in/yaml.v3/apic.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/apic.go
+_stub/gopkg.in/yaml.v3/decode.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/decode.go
+_stub/gopkg.in/yaml.v3/emitterc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/emitterc.go
+_stub/gopkg.in/yaml.v3/encode.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/encode.go
+_stub/gopkg.in/yaml.v3/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/go.mod
+_stub/gopkg.in/yaml.v3/parserc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/parserc.go
+_stub/gopkg.in/yaml.v3/readerc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/readerc.go
+_stub/gopkg.in/yaml.v3/resolve.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/resolve.go
+_stub/gopkg.in/yaml.v3/scannerc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/scannerc.go
+_stub/gopkg.in/yaml.v3/sorter.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/sorter.go
+_stub/gopkg.in/yaml.v3/writerc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/writerc.go
+_stub/gopkg.in/yaml.v3/yaml.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/yaml.go
+_stub/gopkg.in/yaml.v3/yamlh.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/yamlh.go
+_stub/gopkg.in/yaml.v3/yamlprivateh.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/yamlprivateh.go

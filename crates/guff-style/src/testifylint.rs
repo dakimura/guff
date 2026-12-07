@@ -23,8 +23,10 @@
 //! also leaves unfixed. (`time-compare`, like `zero`, has no counterpart in
 //! v1.6.4 at all and is not in enable-all.)
 //!
-//! DEFERRED: formatter full printf CheckPrintf / require-f-funcs object lookup
-//! parity, bool-compare custom-type casting in messages, compares time.Time
+//! formatter's `check-format-string` is testifylint's own printf fork, in
+//! [`crate::testifylint_printf`].
+//!
+//! DEFERRED: formatter require-f-funcs object lookup parity, bool-compare custom-type casting in messages, compares time.Time
 //! helpers, error-is-as CollectT special-case / full ErrorAs pointer
 //! diagnostics edge cases, require-error HTTP-handler / WaitGroup.Go context
 //! detection when `net/http` / `sync.WaitGroup.Go` are unavailable in the type
@@ -60,7 +62,7 @@ use guff_types::signature::{
 };
 use guff_types::slice::slice_elem;
 use guff_types::tuple::{tuple_at, tuple_len};
-use guff_types::{new_pointer, TypeId};
+use guff_types::TypeId;
 use regex::Regex;
 
 /// Per-rayon-worker mutable type arena for predicates that intern method sets.
@@ -244,16 +246,6 @@ fn cut_vendor(path: &str) -> &str {
     }
 }
 
-fn selector_x_str(expr: &Expr) -> String {
-    match expr {
-        Expr::Ident(id) => id.name.clone(),
-        Expr::SelectorExpr(sel) => format!("{}.{}", selector_x_str(&sel.x), sel.sel.name),
-        Expr::CallExpr(c) => format!("{}()", selector_x_str(&c.fun)),
-        Expr::ParenExpr(p) => selector_x_str(&p.x),
-        _ => "?".into(),
-    }
-}
-
 /// Best-effort source pretty-printer for diagnostic messages (mock-expect).
 fn expr_pretty(expr: &Expr) -> String {
     match expr {
@@ -340,7 +332,10 @@ fn new_call_meta<'a>(pass: &Pass<'_>, call: &'a CallExpr) -> Option<CallMeta<'a>
     let (is_assert, is_pkg, fn_name) = parse_testify_callee(&name)?;
     let is_fmt = fn_name.ends_with('f');
     let trimmed = fn_name.trim_end_matches('f').to_string();
-    let args = if is_pkg && !call.args.is_empty() {
+    // `trimTArg`: the first argument goes only if it implements `TestingT` —
+    // for a method call too, and not for `assert.Equal(nil, a, b)`, whose
+    // `nil` stays as `Args[0]`.
+    let args = if !call.args.is_empty() && implements_testing_t(pass, &call.args[0]) {
         &call.args[1..]
     } else {
         call.args.as_slice()
@@ -350,7 +345,9 @@ fn new_call_meta<'a>(pass: &Pass<'_>, call: &'a CallExpr) -> Option<CallMeta<'a>
         selector: sel,
         is_assert,
         is_pkg,
-        selector_x: selector_x_str(&sel.x),
+        // `analysisutil.NodeString(pass.Fset, se.X)`: `assert.New(t)`,
+        // `(a)`, `as[0]` as written.
+        selector_x: expr_string(pass, &sel.x),
         fn_name,
         fn_name_trimmed: trimmed,
         is_fmt,
@@ -398,8 +395,27 @@ fn is_func(pass: &Pass<'_>, expr: &Expr) -> bool {
     matches!(artifacts.types.get(typ), TypeData::Signature(_))
 }
 
+/// Port of upstream `isPkgFnCall`: `ce.Fun` is a selector (no unparen) whose
+/// `Sel` resolves to the package-scope object `pkg.fn_name` — any object, not
+/// only a func, so `json.RawMessage(x)` (a conversion to a type) counts too.
+/// A qualified identifier is the selector with no `Selections` entry.
 fn is_pkg_fn_call(pass: &Pass<'_>, ce: &CallExpr, pkg: &str, fn_name: &str) -> bool {
-    code::call_name_is(pass, &ce.fun, &format!("{pkg}.{fn_name}"))
+    let Expr::SelectorExpr(se) = &*ce.fun else {
+        return false;
+    };
+    if se.sel.name != fn_name {
+        return false;
+    }
+    let Some(info) = pass.types_info() else {
+        return false;
+    };
+    if info.selections.contains_key(&se.id) {
+        return false;
+    }
+    let Some(obj) = info.uses.get(&se.sel.id).copied() else {
+        return false;
+    };
+    code::object_pkg_path(pass, obj).as_deref() == Some(pkg)
 }
 
 fn is_strings_contains_call(pass: &Pass<'_>, ce: &CallExpr) -> bool {
@@ -546,26 +562,17 @@ fn is_string_or_bytes(pass: &Pass<'_>, expr: &Expr) -> bool {
     has_string_type(pass, expr) || has_bytes_type(pass, expr)
 }
 
-/// Like [`is_string_or_bytes`], but when the expression has no type info yet
-/// (ill-typed packages), do not reject — let name/literal heuristics decide.
-///
-/// golangci 2.12's testifylint still flags `MIMEJSON`-style idents under gin
-/// even when guff's type graph is incomplete for that package.
-fn is_string_or_bytes_or_unknown(pass: &Pass<'_>, expr: &Expr) -> bool {
-    if type_of(pass, expr).is_none() {
-        return true;
-    }
-    is_string_or_bytes(pass, expr)
-}
-
+/// `isIdentWithName`: no unparen.
 fn is_ident_with_name(expr: &Expr, name: &str) -> bool {
-    matches!(unparen(expr), Expr::Ident(Ident { name: n, .. }) if n == name)
+    matches!(expr, Expr::Ident(Ident { name: n, .. }) if n == name)
 }
 
+/// `isByteArray`: any `ArrayType` — `[4]byte` as well as `[]byte` — with no
+/// unparen.
 fn is_byte_array(expr: &Expr) -> bool {
     matches!(
-        unparen(expr),
-        Expr::ArrayType(ArrayType { len: None, elt, .. }) if is_ident_with_name(elt, "byte")
+        expr,
+        Expr::ArrayType(ArrayType { elt, .. }) if is_ident_with_name(elt, "byte")
     )
 }
 
@@ -577,8 +584,9 @@ fn is_errors_as_call(pass: &Pass<'_>, ce: &CallExpr) -> bool {
     is_pkg_fn_call(pass, ce, "errors", "As")
 }
 
+/// `isFmtSprintfCall`: `e.(*ast.CallExpr)`, no unparen.
 fn is_fmt_sprintf_call<'a>(pass: &Pass<'_>, expr: &'a Expr) -> Option<&'a [Expr]> {
-    let Expr::CallExpr(ce) = unparen(expr) else {
+    let Expr::CallExpr(ce) = expr else {
         return None;
     };
     if is_pkg_fn_call(pass, ce, "fmt", "Sprintf") {
@@ -641,14 +649,6 @@ fn json_ident_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"json|JSON|Json").expect("json ident regex"))
 }
 
-fn json_negative_word_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?i)^(invalid|bad|malformed|broken|corrupt|wrong)$")
-            .expect("json negative regex")
-    })
-}
-
 fn yaml_word_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -664,19 +664,49 @@ fn has_word_matching(s: &str, re: &Regex) -> bool {
     split_into_words(s).into_iter().any(|w| re.is_match(w))
 }
 
+/// `hasStringType` exactly: the recorded type *is* the predeclared `string`
+/// — not a named string type, not an alias of one.
+fn has_exact_string_type(pass: &Pass<'_>, expr: &Expr) -> bool {
+    let (Some(typ), Some(art)) = (type_of(pass, expr), pass.pkg().type_artifacts.as_ref()) else {
+        return false;
+    };
+    matches!(art.types.get(typ), TypeData::Basic(b) if b.kind() == BasicKind::String)
+}
+
+/// `hasBytesType` exactly: the recorded type *is* a slice (not a named one
+/// such as `json.RawMessage`) whose element is a `Basic` `uint8`.
+fn has_exact_bytes_type(pass: &Pass<'_>, expr: &Expr) -> bool {
+    let (Some(typ), Some(art)) = (type_of(pass, expr), pass.pkg().type_artifacts.as_ref()) else {
+        return false;
+    };
+    let TypeData::Slice(s) = art.types.get(typ) else {
+        return false;
+    };
+    matches!(art.types.get(s.elem()), TypeData::Basic(b) if b.kind() == BasicKind::Uint8)
+}
+
+/// `isJSONStyleExpr`, in upstream's order: an ident named after JSON decides
+/// on its type alone; otherwise a constant decides on `constant.Value`'s
+/// `String()` — quoted, and shortened to 72 runes; then `fmt.Sprintf`'s
+/// format. No unparen anywhere.
 fn is_json_style_expr(pass: &Pass<'_>, expr: &Expr) -> bool {
-    if let Some(s) = code::expr_to_string(pass, expr) {
-        if is_json_object_or_array(&s) {
-            return true;
-        }
+    if is_ident_named_after_pattern_strict(json_ident_re(), expr) {
+        return has_exact_bytes_type(pass, expr) || has_exact_string_type(pass, expr);
     }
-    if let Expr::Ident(id) = unparen(expr) {
-        if json_ident_re().is_match(&id.name)
-            && !has_word_matching(&id.name, json_negative_word_re())
-            && is_string_or_bytes_or_unknown(pass, expr)
-        {
-            return true;
-        }
+    if let Some(val) = pass
+        .types_info()
+        .and_then(|info| info.types.get(&expr.id()))
+        .and_then(|tv| tv.val.as_ref())
+    {
+        return is_json_object_or_array(&val.go_string());
+    }
+    if let Expr::BasicLit(BasicLit {
+        kind: Some(Token::STRING),
+        value,
+        ..
+    }) = expr
+    {
+        return is_json_object_or_array(value);
     }
     if let Some(args) = is_fmt_sprintf_call(pass, expr) {
         if let Some(first) = args.first() {
@@ -686,15 +716,22 @@ fn is_json_style_expr(pass: &Pass<'_>, expr: &Expr) -> bool {
     false
 }
 
+/// `isIdentNamedAfterPattern`, which does not unparen.
+fn is_ident_named_after_pattern_strict(pattern: &Regex, expr: &Expr) -> bool {
+    matches!(expr, Expr::Ident(Ident { name, .. }) if pattern.is_match(name))
+}
+
 fn is_yaml_style_expr(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let Expr::Ident(id) = unparen(expr) else {
+    let Expr::Ident(id) = expr else {
         return false;
     };
-    is_string_or_bytes_or_unknown(pass, expr) && has_word_matching(&id.name, yaml_word_re())
+    (has_exact_bytes_type(pass, expr) || has_exact_string_type(pass, expr))
+        && has_word_matching(&id.name, yaml_word_re())
 }
 
 fn encoded_unwrap<'a>(pass: &Pass<'_>, expr: &'a Expr) -> (&'a Expr, bool) {
-    let Expr::CallExpr(ce) = unparen(expr) else {
+    // `e.(*ast.CallExpr)`: no unparen.
+    let Expr::CallExpr(ce) = expr else {
         return (expr, false);
     };
     if ce.args.is_empty() {
@@ -886,7 +923,7 @@ fn is_expected_value_candidate(pass: &Pass<'_>, expr: &Expr, pattern: &Regex) ->
             if let Some(lv) = is_builtin_len_call(pass, expr) {
                 return is_ident_named_after_pattern(pattern, lv);
             }
-            matches!(unparen(&ce.fun), Expr::ParenExpr(_))
+            matches!(&*ce.fun, Expr::ParenExpr(_))
                 || is_casted_basic_lit_or_expected(ce, pattern)
                 || is_expected_value_factory(pass, ce, pattern)
         }
@@ -1168,58 +1205,6 @@ where
     }
 }
 
-fn expr_equal(a: &Expr, b: &Expr) -> bool {
-    match (unparen(a), unparen(b)) {
-        (Expr::Ident(Ident { name: na, .. }), Expr::Ident(Ident { name: nb, .. })) => na == nb,
-        (
-            Expr::BasicLit(BasicLit {
-                value: va,
-                kind: ka,
-                ..
-            }),
-            Expr::BasicLit(BasicLit {
-                value: vb,
-                kind: kb,
-                ..
-            }),
-        ) => va == vb && ka == kb,
-        (
-            Expr::SelectorExpr(SelectorExpr { x: xa, sel: sa, .. }),
-            Expr::SelectorExpr(SelectorExpr { x: xb, sel: sb, .. }),
-        ) => sa.name == sb.name && expr_equal(xa, xb),
-        (Expr::UnaryExpr(u1), Expr::UnaryExpr(u2)) if u1.op == u2.op => expr_equal(&u1.x, &u2.x),
-        (
-            Expr::BinaryExpr(BinaryExpr {
-                op: oa,
-                x: xa,
-                y: ya,
-                ..
-            }),
-            Expr::BinaryExpr(BinaryExpr {
-                op: ob,
-                x: xb,
-                y: yb,
-                ..
-            }),
-        ) => oa == ob && expr_equal(xa, xb) && expr_equal(ya, yb),
-        (
-            Expr::CallExpr(CallExpr {
-                fun: fa,
-                args: aa,
-                ..
-            }),
-            Expr::CallExpr(CallExpr {
-                fun: fb,
-                args: ab,
-                ..
-            }),
-        ) => aa.len() == ab.len()
-            && expr_equal(fa, fb)
-            && aa.iter().zip(ab).all(|(x, y)| expr_equal(x, y)),
-        _ => false,
-    }
-}
-
 fn is_empty_interface_type(pass: &Pass<'_>, typ: TypeId) -> bool {
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return false;
@@ -1334,6 +1319,17 @@ fn format_as_call_args(pass: &Pass<'_>, args: &[&Expr]) -> String {
         .map(|a| expr_string(pass, a))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// `newRemoveLastArgTextEdit`: `call.Args` from the first to the end of the
+/// last, rewritten as all but the last.
+fn remove_last_arg_edit(pass: &Pass<'_>, args: &[Expr]) -> TextEdit {
+    let keep: Vec<&Expr> = args[..args.len() - 1].iter().collect();
+    TextEdit {
+        pos: args[0].pos().0 as u32,
+        end: args[args.len() - 1].end().0 as u32,
+        new_text: format_as_call_args(pass, &keep),
+    }
 }
 
 /// One argument-list edit: the span from `start` to `end` becomes `with`,
@@ -2280,9 +2276,6 @@ fn check_encoded_compare(pass: &Pass<'_>, call: &CallMeta<'_>, pending: &mut Vec
     }
     let (a, a_explicit_json) = encoded_unwrap(pass, &call.args[0]);
     let (b, b_explicit_json) = encoded_unwrap(pass, &call.args[1]);
-    if !is_string_or_bytes_or_unknown(pass, a) || !is_string_or_bytes_or_unknown(pass, b) {
-        return;
-    }
     let proposed = if a_explicit_json
         || b_explicit_json
         || is_json_style_expr(pass, a)
@@ -2588,7 +2581,11 @@ fn check_positive(pass: &Pass<'_>, call: &CallMeta<'_>, pending: &mut Vec<Findin
     }
 }
 
-fn check_useless_assert_same_vars(call: &CallMeta<'_>, pending: &mut Vec<Finding>) -> bool {
+fn check_useless_assert_same_vars(
+    pass: &Pass<'_>,
+    call: &CallMeta<'_>,
+    pending: &mut Vec<Finding>,
+) -> bool {
     let (first, second) = match call.fn_name_trimmed.as_str() {
         "Contains"
         | "ElementsMatch"
@@ -2633,14 +2630,19 @@ fn check_useless_assert_same_vars(call: &CallMeta<'_>, pending: &mut Vec<Finding
             if call.args.is_empty() {
                 return false;
             }
-            let Expr::BinaryExpr(be) = unparen(&call.args[0]) else {
+            // `call.Args[0].(*ast.BinaryExpr)`: no unparen upstream, so
+            // `assert.True(t, (a == a))` is not reported.
+            let Expr::BinaryExpr(be) = &call.args[0] else {
                 return false;
             };
             (be.x.as_ref(), be.y.as_ref())
         }
         _ => return false,
     };
-    if expr_equal(first, second) {
+    // Upstream compares `analysisutil.NodeString` of the two operands — the
+    // printed source — so any shape counts (`tc.A()`, `(*T)(nil)`,
+    // `m["k"]`, composite literals), and `(a)` differs from `a`.
+    if expr_string(pass, first) == expr_string(pass, second) {
         report_msg(
             "useless-assert",
             call,
@@ -2654,7 +2656,7 @@ fn check_useless_assert_same_vars(call: &CallMeta<'_>, pending: &mut Vec<Finding
 }
 
 fn check_useless_assert(pass: &Pass<'_>, call: &CallMeta<'_>, pending: &mut Vec<Finding>) {
-    if check_useless_assert_same_vars(call, pending) {
+    if check_useless_assert_same_vars(pass, call, pending) {
         return;
     }
 
@@ -2832,24 +2834,6 @@ fn is_printf_like_call(pass: &Pass<'_>, call: &CallMeta<'_>) -> Option<usize> {
     Some(msg_and_args_pos)
 }
 
-fn string_lit_value(expr: &Expr) -> Option<String> {
-    let Expr::BasicLit(BasicLit {
-        kind: Some(Token::STRING),
-        value,
-        ..
-    }) = unparen(expr)
-    else {
-        return None;
-    };
-    if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
-        serde_json::from_str(value).ok()
-    } else if value.len() >= 2 && value.starts_with('`') && value.ends_with('`') {
-        Some(value[1..value.len() - 1].to_string())
-    } else {
-        None
-    }
-}
-
 fn check_formatter(
     pass: &Pass<'_>,
     call: &CallMeta<'_>,
@@ -2857,7 +2841,7 @@ fn check_formatter(
     pending: &mut Vec<Finding>,
 ) {
     if call.is_fmt {
-        check_formatter_fmt(pass, call, pending);
+        check_formatter_fmt(pass, call, opts, pending);
     } else {
         check_formatter_not_fmt(pass, call, opts, pending);
     }
@@ -2877,8 +2861,8 @@ fn check_formatter_not_fmt(
     let msg_and_args = &call.call.args[msg_and_args_pos];
 
     if matches!(call.fn_name_trimmed.as_str(), "Fail" | "FailNow") {
-        if let Some(failure_msg) = string_lit_value(&call.args[0]) {
-            if failure_msg.contains('%') {
+        if let Some(failure_msg) = crate::testifylint_printf::unquote_msg(&call.args[0]) {
+            if failure_msg.contains(&b'%') {
                 report_msg(
                     "formatter",
                     call,
@@ -2905,9 +2889,21 @@ fn check_formatter_not_fmt(
     }
 
     if has_string_type(pass, msg_and_args) {
-        if let Some(format) = string_lit_value(msg_and_args) {
+        // `strconv.Unquote(analysisutil.NodeString(...))`: fails for
+        // anything but a string literal.
+        if let Some(format) = crate::testifylint_printf::unquote_msg(msg_and_args) {
             if format.is_empty() {
-                report_msg("formatter", call, "empty message", pending);
+                // "Remove empty message": only when it is the last argument.
+                let edits = if is_single {
+                    vec![remove_last_arg_edit(pass, call.args)]
+                } else {
+                    Vec::new()
+                };
+                pending.push(Finding::with_edits(
+                    call.call.pos().0 as u32,
+                    "formatter: empty message".into(),
+                    edits,
+                ));
                 return;
             }
         }
@@ -2938,7 +2934,12 @@ fn check_formatter_not_fmt(
     }
 }
 
-fn check_formatter_fmt(pass: &Pass<'_>, call: &CallMeta<'_>, pending: &mut Vec<Finding>) {
+fn check_formatter_fmt(
+    pass: &Pass<'_>,
+    call: &CallMeta<'_>,
+    opts: &TestifylintOptions,
+    pending: &mut Vec<Finding>,
+) {
     let Some(format_pos) = get_msg_position(pass, call) else {
         return;
     };
@@ -2956,11 +2957,46 @@ fn check_formatter_fmt(pass: &Pass<'_>, call: &CallMeta<'_>, pending: &mut Vec<F
         }
     }
 
-    if let Some(format) = string_lit_value(msg) {
-        if format.is_empty() {
-            report_msg("formatter", call, "empty message", pending);
+    // `strconv.Unquote(analysisutil.NodeString(pass.Fset, msg))`: anything
+    // but a string literal stops here.
+    let Some(format) = crate::testifylint_printf::unquote_msg(msg) else {
+        return;
+    };
+    if format.is_empty() {
+        // "Remove empty message and use `Fn`": the `f` goes and so does the
+        // message, but only when no format arguments follow it.
+        let edits = if no_format_args {
+            vec![
+                {
+                    let sel = &call.selector.sel;
+                    TextEdit {
+                        pos: sel.name_pos.0 as u32,
+                        end: (sel.name_pos.0 + sel.name.len() as i64) as u32,
+                        new_text: call.fn_name_trimmed.clone(),
+                    }
+                },
+                remove_last_arg_edit(pass, call.args),
+            ]
+        } else {
+            Vec::new()
+        };
+        pending.push(Finding::with_edits(
+            call.call.pos().0 as u32,
+            "formatter: empty message".into(),
+            edits,
+        ));
+        return;
+    }
+    if opts.formatter_check_format_string {
+        if let Some(body) = crate::testifylint_printf::check_printf(
+            pass,
+            call.call,
+            &call_fn_string(call),
+            &format,
+            format_pos,
+        ) {
+            report_msg("formatter", call, &body, pending);
         }
-        // DEFERRED: check-format-string via full printf.CheckPrintf.
     }
 }
 
@@ -3055,13 +3091,13 @@ fn implements_iface(pass: &Pass<'_>, typ: TypeId, iface: TypeId) -> bool {
     found
 }
 
+/// Upstream's `implements`: `types.Implements(TypeOf(e), iface)` on the type
+/// as written — a value receiver `func (s MySuite)` does not have the
+/// pointer-receiver methods `suite.Suite` brings, so it is not a suite
+/// method, and suite-method-signature says nothing about it.
 fn implements_iface_uncached(pass: &Pass<'_>, typ: TypeId, iface: TypeId) -> bool {
     with_types_mut(pass, |types, objects, packages| {
-        if api_implements(types, objects, packages, typ, iface) {
-            return true;
-        }
-        let ptr = new_pointer(types, typ);
-        api_implements(types, objects, packages, ptr, iface)
+        api_implements(types, objects, packages, typ, iface)
     })
     .unwrap_or(false)
 }
@@ -3942,30 +3978,44 @@ fn is_waitgroup_go(pass: &Pass<'_>, ce: &CallExpr) -> bool {
 }
 
 /// Whether `stack` places us in the goroutine that runs the test function.
-/// `None` = not inside a testing function (insufficient context).
+/// `None` = not inside anything upstream pushes (insufficient context).
+///
+/// Upstream keeps a `boolStack` in `insp.Nodes` over `FuncDecl`, `FuncType`,
+/// `GoStmt` and `CallExpr`, pushing on entry and popping on exit:
+///
+/// - a testing `FuncDecl` pushes true; any other `FuncDecl` returns false, so
+///   nothing inside it is visited at all;
+/// - a testing anonymous `FuncType` pushes true — but a `FuncType` is only
+///   the signature, and it is popped before the `FuncLit`'s body is visited,
+///   so `go func(t *testing.T) { require… }(t)` is still outside the test's
+///   goroutine. That entry never affects anything here;
+/// - every `GoStmt` pushes false and every `t.Run` / `s.Run` call pushes
+///   true, with or without anything beneath them on the stack;
+/// - a testify call reached under false is checked and pruned.
 fn in_goroutine_running_test_func(pass: &Pass<'_>, stack: &[NodeRef<'_>]) -> Option<bool> {
     let mut status: Option<bool> = None;
     for n in stack {
         match n {
-            NodeRef::FuncDecl(fd) if is_testing_func_or_method(pass, fd) => {
-                status = Some(true);
-            }
-            NodeRef::FuncLit(fl) if has_testing_t_param(pass, &fl.ty) => {
-                status = Some(true);
-            }
-            NodeRef::GoStmt(_) => {
-                if status.is_some() {
-                    status = Some(false);
+            NodeRef::FuncDecl(fd) => {
+                if !is_testing_func_or_method(pass, fd) {
+                    return None;
                 }
+                status = Some(true);
             }
+            NodeRef::GoStmt(_) => status = Some(false),
             NodeRef::CallExpr(ce) => {
                 // Only a `go` statement leaves the test's goroutine upstream.
                 // `wg.Go(func(){…})` does too in fact, but testifylint v1.6.4
                 // does not know it — its walk names `*ast.GoStmt` and nothing
                 // else — and knowing better here is a finding golangci-lint
                 // does not produce (jaeger `bad_test.go`).
-                if status.is_some() && is_subtest_run(pass, ce) {
+                if is_subtest_run(pass, ce) {
                     status = Some(true);
+                } else if status == Some(false) && new_call_meta(pass, ce).is_some() {
+                    // A testify call outside the test's goroutine is checked
+                    // and then pruned (`return false`): nothing in its
+                    // arguments is visited.
+                    return None;
                 }
             }
             _ => {}
