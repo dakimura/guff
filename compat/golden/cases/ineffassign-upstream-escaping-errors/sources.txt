@@ -1,0 +1,13 @@
+# gordonklaus/ineffassign v0.2.0's own testdata (pkg/ineffassign/testdata),
+# verbatim, plus shapes for check-escaping-errors: which declarations the flag
+# applies to (a `var` spec typed with the bare identifier `error`) and which it
+# does not (`:=`, untyped `var`, named and qualified types, parameters, named
+# results, package-level vars, struct fields), switch/select shapes (a
+# `default` clause, a label on the statement), and the rest of the walk
+# (operations that may panic under a defer, `x[i]` vs `&x[i]`, function
+# literals in package-level initializers).
+upstream/testdata.go  crates/guff-ineffassign/tests/testdata/escaping_errors/upstream/testdata.go
+shapes/shapes.go      crates/guff-ineffassign/tests/testdata/escaping_errors/shapes/shapes.go
+shapes/other.go       crates/guff-ineffassign/tests/testdata/escaping_errors/shapes/other.go
+shapes/switches.go    crates/guff-ineffassign/tests/testdata/escaping_errors/shapes/switches.go
+shapes/walk.go        crates/guff-ineffassign/tests/testdata/escaping_errors/shapes/walk.go

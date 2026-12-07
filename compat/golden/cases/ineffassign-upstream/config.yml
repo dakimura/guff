@@ -1,0 +1,16 @@
+# Golden case: ineffassign v0.2.0's testdata and the check-escaping-errors
+# shapes with the default settings (the flag off: `&err` hides every store).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - ineffassign
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

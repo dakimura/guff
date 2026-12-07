@@ -57,6 +57,7 @@ pub struct LinterSettings {
     pub bodyclose: BodycloseSettings,
     pub fatcontext: FatcontextSettings,
     pub makezero: MakezeroSettings,
+    pub ineffassign: IneffassignSettings,
     pub nilnil: NilnilSettings,
     pub godot: GodotSettings,
     pub godox: GodoxSettings,
@@ -1082,6 +1083,24 @@ pub struct BodycloseSettings {
     /// Default: false (golangci-lint parity).
     #[serde(default, rename = "check-consumption")]
     pub check_consumption: bool,
+}
+
+/// `linters.settings.ineffassign` / `linters-settings.ineffassign`.
+///
+/// golangci-lint passes `check-escaping-errors` to the analyzer's flag of the
+/// same name (`pkg/golinters/ineffassign`). Default: false.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct IneffassignSettings {
+    #[serde(default, rename = "check-escaping-errors")]
+    pub check_escaping_errors: bool,
+}
+
+impl IneffassignSettings {
+    pub fn to_guff_ineffassign(&self) -> guff_ineffassign::Options {
+        guff_ineffassign::Options {
+            check_escaping_errors: self.check_escaping_errors,
+        }
+    }
 }
 
 /// `linters.settings.makezero` / `linters-settings.makezero`.
@@ -2892,6 +2911,11 @@ impl LinterSettings {
                 out.rowserrcheck = s;
             }
         }
+        if let Some(v) = map.get(serde_yaml::Value::String("ineffassign".into())) {
+            if let Some(s) = parse_settings::<IneffassignSettings>("ineffassign", v) {
+                out.ineffassign = s;
+            }
+        }
         if let Some(v) = map.get(serde_yaml::Value::String("makezero".into())) {
             if let Some(s) = parse_settings::<MakezeroSettings>("makezero", v) {
                 out.makezero = s;
@@ -3211,6 +3235,7 @@ impl LinterSettings {
         bag.insert("bodyclose", self.bodyclose.to_guff_bodyclose());
         bag.insert("fatcontext", self.fatcontext.to_guff_fatcontext());
         bag.insert("makezero", self.makezero.to_guff_makezero());
+        bag.insert("ineffassign", self.ineffassign.to_guff_ineffassign());
         bag.insert("nilnil", self.nilnil.to_guff_nilnil());
         bag.insert("godot", self.godot.to_guff_godot());
         bag.insert("godox", self.godox.to_guff_godox());

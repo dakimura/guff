@@ -1,0 +1,19 @@
+# Golden case: the same sources with check-escaping-errors on — a variable
+# declared `var err error` no longer escapes, so its dead stores are reported.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - ineffassign
+  settings:
+    ineffassign:
+      check-escaping-errors: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
