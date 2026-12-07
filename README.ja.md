@@ -14,7 +14,17 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dakimura/guff/actions/workflows/compat.yml"><img src="https://github.com/dakimura/guff/actions/workflows/compat.yml/badge.svg?branch=main" alt="Compat CI" /></a>
+  <a href="https://github.com/dakimura/guff/releases"><img src="https://img.shields.io/github/v/release/dakimura/guff" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="GPL-3.0 license" /></a>
+</p>
+
+<p align="center">
   Go の lint を、分単位ではなく秒単位で。
+</p>
+
+<p align="center">
+  guff は GPL-3.0 です。あなたの Go プロジェクトで CLI を実行しても、あなたのアプリケーションが GPL になることはありません。詳しくは <a href="docs/LICENSE-FAQ.md">ライセンス FAQ</a> をご覧ください。
 </p>
 
 <p align="center">
@@ -53,7 +63,7 @@ guff:            20s
 
 同じリポジトリ。
 同じ設定。
-同じ指摘。
+97件が完全互換、17件が部分互換。
 ```
 
 ---
@@ -135,7 +145,7 @@ guff が自動で読むファイル:
 
 互換性:
 
-- ✅ golangci-lint v2 の 114 / 114 リンターを実装
+- ✅ golangci-lint v2 の 114 / 114 リンターを実装（97件が完全互換、17件が部分互換）
 - ✅ 既存設定に対応
 - ✅ 複数の出力フォーマット
 - ✅ GitHub Actions アノテーション
@@ -174,7 +184,9 @@ guff は次のために設計されています:
 
 ## 今すぐ試す
 
-### インストール（Rust 不要）
+### インストール（ビルド済みバイナリ）
+
+ビルド済みバイナリに Rust は不要です。パッケージ解決のため、実行時に `PATH` 上の Go ツールチェーンが必要です。
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh | sh
@@ -362,12 +374,13 @@ v1 → v2: `guff migrate`
 
 # 対応リンター
 
-guff は golangci-lint v2 のリンター一式を実装しています。
+guff は golangci-lint v2 のリンター一式を実装しています。97件が完全互換で、17件が部分互換です。部分互換のリンターも出荷されますが、エッジケースでは golangci-lint と結果が異なる場合があります。詳しくは [`docs/COMPARE.md`](docs/COMPARE.md) をご覧ください。
 
 現状:
 
 ```
-114 / 114 linters supported
+114 / 114 linters implemented
+97 full parity, 17 partial
 ```
 
 例:
@@ -534,7 +547,7 @@ guff は golangci-lint との指摘差分を継続的に比較します。
 
 目標:
 
-> 同じ設定。同じ指摘。はるかに速い実行。
+> 同じ設定。指摘セットの一致を目標とし、既知の差分は文書化。はるかに速い実行。
 
 ---
 

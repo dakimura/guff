@@ -14,7 +14,17 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dakimura/guff/actions/workflows/compat.yml"><img src="https://github.com/dakimura/guff/actions/workflows/compat.yml/badge.svg?branch=main" alt="Compat CI" /></a>
+  <a href="https://github.com/dakimura/guff/releases"><img src="https://img.shields.io/github/v/release/dakimura/guff" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="GPL-3.0 license" /></a>
+</p>
+
+<p align="center">
   让 Go lint 在数秒内完成，而不是数分钟。
+</p>
+
+<p align="center">
+  guff 采用 GPL-3.0；在你的 Go 项目上运行该 CLI 不会使你的应用变为 GPL。见 <a href="docs/LICENSE-FAQ.md">许可 FAQ</a>。
 </p>
 
 <p align="center">
@@ -53,7 +63,7 @@ guff:            20s
 
 同一仓库。
 同一配置。
-同一结果。
+97 个 linter 完全兼容；17 个部分兼容。
 ```
 
 ---
@@ -137,7 +147,7 @@ guff 会自动读取：
 
 兼容性：
 
-- ✅ 已实现 golangci-lint v2 的 114 / 114 个 linter
+- ✅ 已实现 golangci-lint v2 的 114 / 114 个 linter（97 个完全兼容，17 个部分兼容）
 - ✅ 支持现有配置
 - ✅ 多种输出格式
 - ✅ GitHub Actions 注解
@@ -176,7 +186,9 @@ guff 面向：
 
 ## 立即试用
 
-### 安装（无需 Rust）
+### 安装（预编译二进制）
+
+预编译二进制无需 Rust。运行时需要 `PATH` 中有 Go 工具链以进行包解析。
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh | sh
@@ -363,12 +375,13 @@ v1 → v2：`guff migrate`
 
 # 支持的 Linter
 
-guff 实现了完整的 golangci-lint v2 linter 集合。
+guff 实现了 golangci-lint v2 的 linter 集合：97 个 linter 完全兼容，17 个部分兼容。部分兼容的 linter 也会发布，但在边缘情况下可能与 golangci-lint 的结果不同；见 [`docs/COMPARE.md`](docs/COMPARE.md)。
 
 当前兼容性：
 
 ```
-114 / 114 linters supported
+114 / 114 linters implemented
+97 full parity, 17 partial
 ```
 
 示例：
@@ -535,7 +548,7 @@ guff 持续将结果与 golangci-lint 对比。
 
 目标：
 
-> 同一配置。同一结果。快得多的执行。
+> 同一配置。以结果集一致为目标，已知差异均有文档说明。快得多的执行。
 
 ---
 
