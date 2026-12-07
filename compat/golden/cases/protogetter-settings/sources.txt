@@ -1,0 +1,18 @@
+# The settings fixtures: one file per skip-generated-by / skip-files /
+# append shape, shared by the protogetter-settings* cases so each case differs
+# from protogetter-settings-default only in config.yml.
+settings/after_package_gen.go    crates/guff-style/tests/testdata/protogetter/settings/after_package_gen.go
+settings/append.go               crates/guff-style/tests/testdata/protogetter/settings/append.go
+settings/braces.go               crates/guff-style/tests/testdata/protogetter/settings/braces.go
+settings/custom_gen.go           crates/guff-style/tests/testdata/protogetter/settings/custom_gen.go
+settings/custom_gen_prefix.go    crates/guff-style/tests/testdata/protogetter/settings/custom_gen_prefix.go
+settings/kept_basename.go        crates/guff-style/tests/testdata/protogetter/settings/kept_basename.go
+settings/no_comment.go           crates/guff-style/tests/testdata/protogetter/settings/no_comment.go
+settings/protoc_gen.go           crates/guff-style/tests/testdata/protogetter/settings/protoc_gen.go
+settings/second_comment_gen.go   crates/guff-style/tests/testdata/protogetter/settings/second_comment_gen.go
+settings/skip_basename.go        crates/guff-style/tests/testdata/protogetter/settings/skip_basename.go
+settings/globdir/glob.go         crates/guff-style/tests/testdata/protogetter/settings/globdir/glob.go
+
+# The stub proto package, as its own module so `./...` does not lint it.
+pb/go.mod    compat/golden/cases/protogetter/pb.go.mod
+pb/pb.go     crates/guff-style/tests/testdata/protogetter/stub/example.com/pb/pb.go

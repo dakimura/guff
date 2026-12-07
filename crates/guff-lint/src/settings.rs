@@ -59,6 +59,7 @@ pub struct LinterSettings {
     pub makezero: MakezeroSettings,
     pub ineffassign: IneffassignSettings,
     pub nilnil: NilnilSettings,
+    pub protogetter: ProtogetterSettings,
     pub godot: GodotSettings,
     pub godox: GodoxSettings,
     pub dupword: DupwordSettings,
@@ -1188,6 +1189,35 @@ impl NilnilSettings {
             }
         }
         opts
+    }
+}
+
+/// `linters.settings.protogetter` / `linters-settings.protogetter`.
+///
+/// golangci-lint copies all four keys into protogetter's `Config`
+/// (`pkg/golinters/protogetter`). `skip-any-generated` is read so it is not a
+/// silently unknown key, and still has no effect: protogetter's `NewAnalyzer`
+/// resets it to `false` when it declares its flags (see the analyzer's doc).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct ProtogetterSettings {
+    /// A scalar is split on `,` (golangci-lint's `StringToSliceHookFunc(",")`).
+    #[serde(default, rename = "skip-generated-by", deserialize_with = "comma_string_or_seq")]
+    pub skip_generated_by: Vec<String>,
+    #[serde(default, rename = "skip-files", deserialize_with = "comma_string_or_seq")]
+    pub skip_files: Vec<String>,
+    #[serde(default, rename = "skip-any-generated")]
+    pub skip_any_generated: bool,
+    #[serde(default, rename = "replace-first-arg-in-append")]
+    pub replace_first_arg_in_append: bool,
+}
+
+impl ProtogetterSettings {
+    pub fn to_guff_protogetter(&self) -> guff_style::ProtogetterOptions {
+        guff_style::ProtogetterOptions {
+            skip_generated_by: self.skip_generated_by.clone(),
+            skip_files: self.skip_files.clone(),
+            replace_first_arg_in_append: self.replace_first_arg_in_append,
+        }
     }
 }
 
@@ -2926,6 +2956,11 @@ impl LinterSettings {
                 out.nilnil = s;
             }
         }
+        if let Some(v) = map.get(serde_yaml::Value::String("protogetter".into())) {
+            if let Some(s) = parse_settings::<ProtogetterSettings>("protogetter", v) {
+                out.protogetter = s;
+            }
+        }
         if let Some(v) = map.get(serde_yaml::Value::String("fatcontext".into())) {
             if let Some(s) = parse_settings::<FatcontextSettings>("fatcontext", v) {
                 out.fatcontext = s;
@@ -3237,6 +3272,7 @@ impl LinterSettings {
         bag.insert("makezero", self.makezero.to_guff_makezero());
         bag.insert("ineffassign", self.ineffassign.to_guff_ineffassign());
         bag.insert("nilnil", self.nilnil.to_guff_nilnil());
+        bag.insert("protogetter", self.protogetter.to_guff_protogetter());
         bag.insert("godot", self.godot.to_guff_godot());
         bag.insert("godox", self.godox.to_guff_godox());
         bag.insert("dupword", self.dupword.to_guff_dupword());

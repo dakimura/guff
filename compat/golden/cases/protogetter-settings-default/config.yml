@@ -1,0 +1,24 @@
+# Golden case: protogetter-settings-default.
+#
+# The baseline for the protogetter-settings* cases: no settings. Only the
+# always-skipped protoc-gen-go prefix (protoc_gen.go, a prefix match on
+# protoc-gen-go-vtproto) and append's first argument are filtered.
+#
+# golangci's own generated-file exclusion is off so that protogetter's file
+# skipping is what is measured.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - protogetter
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

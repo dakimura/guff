@@ -1242,6 +1242,63 @@ failed to configure analyzers: failed to configure analyzer nilnil: failed to se
     }
 }
 
+/// protogetter compiles `skip-files` with gobwas/glob at the top of `Run`, and
+/// a pattern that does not compile is returned as the analyzer's error, which
+/// fails the whole `goanalysis_metalinter` (exit 3, no issue printed). Any
+/// well-typed package triggers it: the patterns are compiled before a file is
+/// looked at. Measured with golangci-lint v2.15.0 for each pattern below.
+#[test]
+fn cli_run_fails_on_protogetter_invalid_skip_files_glob() {
+    let cases = [
+        ("[\"[abc\"]", "unexpected end of input"),
+        ("[\"ok_*.go\", \"[]\"]", "could not parse range"),
+        ("\"[z-a]\"", "hi character 'a' should be greater than lo 'z'"),
+    ];
+    for (value, err) in cases {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let module = tmp.path().join("m");
+        std::fs::create_dir_all(&module).unwrap();
+        std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+        std::fs::write(
+            module.join("a.go"),
+            "package m\n\nimport \"fmt\"\n\nfunc F() {\n\tfmt.Printf(\"%d\\n\", \"x\")\n}\n",
+        )
+        .unwrap();
+        let cfg = module.join(".golangci.yml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "version: \"2\"\nlinters:\n  default: none\n  enable: [protogetter, govet]\n  \
+                 settings:\n    protogetter:\n      skip-files: {value}\n"
+            ),
+        )
+        .unwrap();
+        let out = Command::new(bin())
+            .args(["run", "-c"])
+            .arg(&cfg)
+            .arg("./...")
+            .current_dir(&module)
+            .env("GUFF_CACHE", tmp.path().join("guff-cache"))
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(guff_lint::EXIT_RUN_FAILURE),
+            "{value}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+        );
+        assert!(stdout.is_empty(), "{value}: a failed run prints no issue:\n{stdout}");
+        let want = format!(
+            "level=warning msg=\"[runner] Can't run linter goanalysis_metalinter: \
+             protogetter: invalid glob pattern: {err}\"\n\
+             level=error msg=\"Running error: can't run linter goanalysis_metalinter\\n\
+             protogetter: invalid glob pattern: {err}\"\n"
+        );
+        assert_eq!(stderr, want, "{value}");
+    }
+}
+
 /// golangci-lint 2.14.0's gochecksumtype returns `notFoundError` from `run`
 /// when a `//sumtype:decl` documents a declaration with no `TypeSpec`, and an
 /// analyzer error fails the whole `goanalysis_metalinter`: no issue of any

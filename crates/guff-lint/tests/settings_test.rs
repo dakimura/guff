@@ -1966,3 +1966,33 @@ fn ineffassign_check_escaping_errors_reaches_the_analyzer() {
     assert!(opts("      check-escaping-errors: true\n").check_escaping_errors);
     assert!(!opts("      check-escaping-errors: false\n").check_escaping_errors);
 }
+
+/// protogetter's four settings, which serde used to drop. golangci-lint copies
+/// them into protogetter's `Config`; a scalar list is split on `,` first, even
+/// inside a gobwas brace (`{brace,curly}` becomes two patterns, as measured
+/// with golangci-lint v2.15.0). `skip-any-generated` is read but not passed
+/// on: protogetter resets it when it declares its flags.
+#[test]
+fn protogetter_settings_reach_the_analyzer() {
+    let settings = |body: &str| {
+        let yaml = format!("version: \"2\"\nlinters:\n  settings:\n    protogetter:\n{body}");
+        LinterSettings::from_yaml(parse_config_str(&yaml).unwrap().linter_settings_raw()).protogetter
+    };
+    let defaults = settings("      {}\n").to_guff_protogetter();
+    assert_eq!(defaults, guff_style::ProtogetterOptions::default());
+
+    let s = settings(
+        "      skip-generated-by: [\"mygen\", \" \"]\n      skip-files: [\"*.pb.go\", \"{a,b}.go\"]\n      \
+         skip-any-generated: true\n      replace-first-arg-in-append: true\n",
+    );
+    assert!(s.skip_any_generated);
+    let o = s.to_guff_protogetter();
+    assert_eq!(o.skip_generated_by, vec!["mygen", " "]);
+    assert_eq!(o.skip_files, vec!["*.pb.go", "{a,b}.go"]);
+    assert!(o.replace_first_arg_in_append);
+
+    let o = settings("      skip-generated-by: \"mygen\"\n      skip-files: \"skip_*.go,{brace,curly}s.go\"\n")
+        .to_guff_protogetter();
+    assert_eq!(o.skip_generated_by, vec!["mygen"]);
+    assert_eq!(o.skip_files, vec!["skip_*.go", "{brace", "curly}s.go"]);
+}
