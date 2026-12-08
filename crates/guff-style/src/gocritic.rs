@@ -81,7 +81,7 @@ use guff::ast::{
     IfStmt, ImportSpec, IndexExpr, LabeledStmt, RangeStmt, ReturnStmt, SelectorExpr, SliceExpr,
     Spec, StarExpr, Stmt, SwitchStmt, TypeAssertExpr, TypeSwitchStmt, ValueSpec,
 };
-use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_STAMP_NODE_IDS};
+use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::position::{FileSet, Pos, NO_POS};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
@@ -3375,7 +3375,11 @@ const COMMENT_REPARSE_MODE: Mode = Mode(COMMENTS_ONLY.0 | SKIP_STAMP_NODE_IDS.0)
 /// `cached` is the package's already-read source bytes; re-opening the file the
 /// type-checker just read makes the kernel do the work twice (PERF_TASKS_V3
 /// V1-4).
-fn reparse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<(Arc<FileSet>, File)> {
+fn reparse_with_comments(
+    path: &Path,
+    cached: Option<&[u8]>,
+    mode: Mode,
+) -> Option<(Arc<FileSet>, File)> {
     let owned;
     let src: &[u8] = match cached {
         Some(b) => b,
@@ -3386,8 +3390,82 @@ fn reparse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<(Arc<File
     };
     let name = path.file_name()?.to_str()?;
     let fset = FileSet::new();
-    let file = parse_file(&fset, name, src, COMMENT_REPARSE_MODE).ok()?;
+    let file = parse_file(&fset, name, src, mode).ok()?;
     Some((fset, file))
+}
+
+/// [`COMMENT_REPARSE_MODE`] that also skips function bodies, for the checks
+/// that read only the file doc, top-level declaration docs and the import
+/// block (`declaration_docs` never enters a body). Comments inside a skipped
+/// body are absent from `File.comments`, so a check that reads every comment
+/// group takes them from [`scan_comment_groups`] instead.
+const DECL_REPARSE_MODE: Mode = Mode(COMMENT_REPARSE_MODE.0 | SKIP_FUNC_BODIES.0);
+
+/// The file's comments grouped exactly as go/parser groups them into
+/// `File.Comments`, by scanning instead of parsing (PERF_TASKS_V9 §V9-50).
+///
+/// The token stream is the parser's own (same scanner, same mode), and the
+/// grouping is `Parser::next`'s: a comment on the line of the previous token
+/// opens a group that takes only comments starting on the line the group has
+/// reached (`consume_comment_group(0)`); any other group takes comments
+/// starting at most one line after it (`consume_comment_group(1)`); any token
+/// ends a group. Only a `/*` comment can span lines.
+///
+/// Positions are in a private one-file `FileSet` built the way `parse_file`
+/// builds it, so they equal a [`reparse_with_comments`] of the same bytes and
+/// map back through the same `remap_reparsed_pos`.
+fn scan_comment_groups(
+    path: &Path,
+    cached: Option<&[u8]>,
+) -> Option<(Arc<FileSet>, Vec<CommentGroup>)> {
+    let owned;
+    let src: &[u8] = match cached {
+        Some(b) => b,
+        None => {
+            owned = fs::read(path).ok()?;
+            &owned
+        }
+    };
+    let name = path.file_name()?.to_str()?;
+    let fset = FileSet::new();
+    let sfile = fset.add_file(name, -1, src.len() as i64);
+    let mut s: guff::scanner::Scanner<'_> = guff::scanner::Scanner::new();
+    s.init(Arc::clone(&sfile), src, None, guff::scanner::SCAN_COMMENTS);
+    let mut groups: Vec<CommentGroup> = Vec::new();
+    let mut open = false; // the last group can still grow
+    let mut slack = 1i64; // 0 for a group opened on the previous token's line
+    let mut end_line = 0i64; // where the last group's last comment ends
+    // The previous token's line is needed only when a group opens; a line
+    // lookup is a binary search, so keep the position and resolve it lazily.
+    let mut prev_tok = guff::Pos(0);
+    loop {
+        let (pos, tok, lit) = s.scan();
+        match tok {
+            Token::EOF => break,
+            Token::COMMENT => {
+                let start = sfile.line_for(pos, false);
+                if !(open && start <= end_line + slack) {
+                    let prev_line = if prev_tok.0 == 0 { 0 } else { sfile.line_for(prev_tok, false) };
+                    slack = if start == prev_line { 0 } else { 1 };
+                    groups.push(CommentGroup { list: Vec::new() });
+                }
+                end_line = start;
+                if lit.as_bytes().get(1) == Some(&b'*') {
+                    end_line += lit.bytes().filter(|b| *b == b'\n').count() as i64;
+                }
+                groups.last_mut()?.list.push(guff::ast::Comment {
+                    slash: pos,
+                    text: lit.into_owned(),
+                });
+                open = true;
+            }
+            _ => {
+                open = false;
+                prev_tok = pos;
+            }
+        }
+    }
+    Some((fset, groups))
 }
 
 /// `astwalk.WalkerForDocComment`'s file walk: every doc comment attached to a
@@ -3484,6 +3562,19 @@ fn run_comment_checks(
         return;
     }
 
+    // What each check reads decides how much of the file is rebuilt
+    // (PERF_TASKS_V9 §V9-50):
+    // - commentedOutCode and docStub walk function bodies → the full re-parse;
+    // - codegenComment, deprecatedComment and commentedOutImport read only the
+    //   file doc, top-level declaration docs and the import block → a re-parse
+    //   that skips function bodies (godot's `DECL_SCOPE_MODE` does the same),
+    //   with positions mapped through a scan's FileSet (see below);
+    // - commentFormatting, todoCommentWithoutDetail and whyNoLint read only the
+    //   comment groups → scanned, not parsed, when no full re-parse exists.
+    let need_full = need_commented_code || need_doc_stub;
+    let need_decls = need_codegen || need_depr || need_commented_import;
+    let need_groups = need_fmt || need_todo || need_why_nolint;
+
     let paths: Vec<_> = pass.pkg().compiled_go_files.clone();
     let n = pass.files().len();
     for i in 0..n {
@@ -3491,9 +3582,40 @@ fn run_comment_checks(
         let Some(path) = paths.get(i) else {
             continue;
         };
-        let Some((re_fset, parsed)) = reparse_with_comments(path, pass.pkg().source_bytes(i))
-        else {
-            continue;
+        let src = pass.pkg().source_bytes(i);
+        let reparsed = if need_full {
+            reparse_with_comments(path, src, COMMENT_REPARSE_MODE)
+        } else if need_decls {
+            reparse_with_comments(path, src, DECL_REPARSE_MODE)
+        } else {
+            None
+        };
+        let (re_fset, parsed) = match reparsed {
+            Some((fs, f)) if need_full => (fs, f),
+            Some((_, mut f)) => {
+                // The decl-scope parse skips bodies byte by byte, so it neither
+                // keeps their comments nor registers a `//line` directive
+                // inside one — and `remap_reparsed_pos` reads the line through
+                // those directives. The scan sees every token, as the full
+                // parse does; its one-file FileSet has the same base, so the
+                // parse's positions are valid in it, and its line table is the
+                // full parse's.
+                let Some((scan_fset, groups)) = scan_comment_groups(path, src) else {
+                    continue;
+                };
+                if need_groups {
+                    f.comments = groups;
+                }
+                (scan_fset, f)
+            }
+            None if need_full || need_decls => continue,
+            None => {
+                let Some((fs, groups)) = scan_comment_groups(path, src) else {
+                    continue;
+                };
+                // Only `parsed.comments` is read on this path.
+                (fs, File { comments: groups, ..File::default() })
+            }
         };
 
         if need_codegen {
@@ -10239,5 +10361,105 @@ mod selector_tests {
             .filter(|n| check_tags(n).is_empty())
             .collect();
         assert!(untagged.is_empty(), "checkers with no tags: {untagged:?}");
+    }
+}
+
+#[cfg(test)]
+mod comment_scan_tests {
+    use super::*;
+
+    fn key(cgs: &[CommentGroup]) -> Vec<Vec<(i64, String)>> {
+        cgs.iter()
+            .map(|g| g.list.iter().map(|c| (c.slash.0, c.text.clone())).collect())
+            .collect()
+    }
+
+    /// The scanned groups and the decl-scope parse stand in for the full
+    /// comment re-parse (PERF_TASKS_V9 §V9-50); both must see exactly what it
+    /// sees. Swept over 299,569 corpus and golden files with no mismatch; these
+    /// are the shapes the grouping rule branches on.
+    #[test]
+    fn scan_and_decl_parse_match_the_full_reparse() {
+        let src = br#"// Package p doc.
+package p // trailing on package
+
+import (
+	"fmt" // trailing import
+	// "os"
+	/* "io" */
+)
+
+// Deprecated: use G.
+func F() { // trailing brace
+	x := 1 // trailing a
+	// next line, own group
+	// joins
+
+	/* block
+	spanning */ // same line as block end
+	// after block
+	_ = x
+	fmt.Println() /* b1 */ /* b2 */
+	// tail
+}
+
+type T struct {
+	// Deprecated: field.
+	A int // trailing field
+	B struct {
+		// Deprecated: nested.
+		C int
+	}
+}
+
+var v = func() int {
+	// inside a func literal
+	return 1
+}()
+
+const (
+	// Deprecated: c1.
+	c1 = 1
+	c2 = 2 // c2 trailing
+)
+// detached at the end
+"#;
+        let path = Path::new("p.go");
+        let (_, full) = reparse_with_comments(path, Some(src), COMMENT_REPARSE_MODE).unwrap();
+        let (_, groups) = scan_comment_groups(path, Some(src)).unwrap();
+        assert_eq!(key(&groups), key(&full.comments));
+        assert!(groups.len() > 10);
+
+        let (_, light) = reparse_with_comments(path, Some(src), DECL_REPARSE_MODE).unwrap();
+        let docs = |f: &File| -> Vec<CommentGroup> {
+            declaration_docs(f).into_iter().cloned().collect()
+        };
+        assert_eq!(key(&docs(&light)), key(&docs(&full)));
+        assert_eq!(docs(&full).len(), 4);
+        assert_eq!(key(light.doc.as_slice()), key(full.doc.as_slice()));
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        check_commented_out_import(&full, &mut a);
+        check_commented_out_import(&light, &mut b);
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        assert_eq!(a.len(), 2);
+    }
+
+    /// A `//line` directive inside a body moves the reported line of every
+    /// comment after it. The decl-scope parse skips the body byte by byte and
+    /// never registers the directive, so its positions must be read through
+    /// the scan's FileSet, whose line table is the full parse's.
+    #[test]
+    fn scan_fileset_keeps_line_directives_in_skipped_bodies() {
+        let src = b"package p\n\nfunc f() {\n//line gen.y:40\n\t//no space\n}\n\n// deprecated: use H.\nfunc G() {}\n";
+        let path = Path::new("p.go");
+        let (full_fs, full) = reparse_with_comments(path, Some(src), COMMENT_REPARSE_MODE).unwrap();
+        let (scan_fs, _) = scan_comment_groups(path, Some(src)).unwrap();
+        let (decl_fs, light) = reparse_with_comments(path, Some(src), DECL_REPARSE_MODE).unwrap();
+        let doc = declaration_docs(&light)[0].list[0].slash;
+        assert_eq!(doc, declaration_docs(&full)[0].list[0].slash);
+        let line = |fs: &FileSet| fs.position(doc).line;
+        assert_eq!(line(&scan_fs), line(&full_fs));
+        assert_eq!(line(&full_fs), 43);
+        assert_ne!(line(&decl_fs), line(&full_fs));
     }
 }
