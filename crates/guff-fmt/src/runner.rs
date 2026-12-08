@@ -1125,7 +1125,12 @@ mod tests {
         collect_go_files(&dir, &mut files).unwrap();
         let names: Vec<String> = files
             .iter()
-            .map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned())
+            .map(|p| {
+                p.strip_prefix(&dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/")
+            })
             .collect();
 
         // `./...` does not reach into a module of its own, so neither does the
@@ -1199,7 +1204,7 @@ mod tests {
         runner.run(&[dir.clone()], &mut out).unwrap();
         // Walked from an absolute root so the test does not touch the process
         // cwd; the prefix is the root, joined the way `filepath.Join` does.
-        let prefix = format!("{}/", dir.to_string_lossy());
+        let prefix = format!("{}/", dir.to_string_lossy().replace('\\', "/"));
         let headers: Vec<String> = String::from_utf8_lossy(&out)
             .lines()
             .filter(|l| l.starts_with("diff "))
