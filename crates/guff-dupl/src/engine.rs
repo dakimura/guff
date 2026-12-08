@@ -194,7 +194,7 @@ mod engine_tests {
                 .expect("run")
                 .into_iter()
                 .map(|i| {
-                    let name = i.from.filename.rsplit('/').next().unwrap_or("").to_string();
+                    let name = i.from.filename.rsplit(['/', '\']).next().unwrap_or("").to_string();
                     (name, i.from.line_start, i.from.line_end)
                 })
                 .collect();
