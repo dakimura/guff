@@ -948,7 +948,14 @@ fn config_in_dir(dir: &Path) -> Option<PathBuf> {
 /// A config next to the working directory wins over one next to `args[0]`.
 pub fn config_search_paths(cwd: &Path, first_arg: Option<&str>, home: Option<&Path>) -> Vec<PathBuf> {
     let first = first_arg.unwrap_or("./...");
-    let abs = guff_build::join_clean(cwd, Path::new(first));
+    let mut abs = guff_build::join_clean(cwd, Path::new(first));
+    // A `./...` pattern names the directory itself for search purposes.
+    // Left in place, Windows `is_dir` resolves the trailing `...` (trailing
+    // dots are stripped by the Win32 path parser) and the walk below starts
+    // from a `root/...` entry that duplicates `root`.
+    if abs.file_name().is_some_and(|n| n == "...") {
+        abs.pop();
+    }
     let mut current = if abs.is_dir() {
         abs
     } else {
