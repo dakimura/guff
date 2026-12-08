@@ -209,6 +209,9 @@ Other installers:
 # Homebrew
 brew tap dakimura/guff https://github.com/dakimura/guff
 brew install guff
+
+# Go (downloads the matching release binary on first run)
+go install github.com/dakimura/guff/cmd/guff@latest
 ```
 
 Docker, aqua, Actions, cargo: [`docs/INSTALL.md`](docs/INSTALL.md).
