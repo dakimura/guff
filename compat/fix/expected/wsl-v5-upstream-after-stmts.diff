@@ -1,0 +1,215 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-after-stmts
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-after-stmts/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/after_stmts/after_stmts.go
++++ b/after_stmts/after_stmts.go
+@@ -10,6 +10,7 @@
+ 
+ func simpleDeferMissing() {
+ 	defer fmt.Println("cleanup") // want `missing whitespace below this line \(after-defer\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -26,6 +27,7 @@
+ func multipleDefersMissing() {
+ 	defer fmt.Println("a")
+ 	defer fmt.Println("b") // want `missing whitespace below this line \(after-defer\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -46,6 +48,7 @@
+ 		_ = err
+ 	}
+ 	defer f.Close() // want `missing whitespace below this line \(after-defer\)`
++
+ 	data := []byte("test")
+ 	_ = f
+ 	_ = data
+@@ -61,6 +64,7 @@
+ 
+ func deferTrailingCommentMissing() {
+ 	defer fmt.Println("cleanup") // want `missing whitespace below this line \(after-defer\)`
++
+ 	// trailing comment
+ }
+ 
+@@ -74,6 +78,7 @@
+ 
+ func simpleGoMissing() {
+ 	go fmt.Println("work") // want `missing whitespace below this line \(after-go\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -90,6 +95,7 @@
+ func multipleGoMissing() {
+ 	go fmt.Println("a")
+ 	go fmt.Println("b") // want `missing whitespace below this line \(after-go\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -108,11 +114,13 @@
+ 	go func() {
+ 		fmt.Println("work")
+ 	}() // want `missing whitespace below this line \(after-go\)`
++
+ 	fmt.Println("next")
+ }
+ 
+ func goTrailingCommentMissing() {
+ 	go fmt.Println("work") // want `missing whitespace below this line \(after-go\)`
++
+ 	// trailing comment
+ }
+ 
+@@ -126,6 +134,7 @@
+ 
+ func simpleVarMissing() {
+ 	var x int // want `missing whitespace below this line \(after-decl\)`
++
+ 	x = 1
+ 
+ 	fmt.Println(x)
+@@ -142,6 +151,7 @@
+ func cuddledVarsMissing() {
+ 	var a int
+ 	var b int // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(a, b)
+ }
+ 
+@@ -157,6 +167,7 @@
+ 		a = 1
+ 		b = 2
+ 	) // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(a, b)
+ }
+ 
+@@ -171,6 +182,7 @@
+ 
+ func constMissing() {
+ 	const c = 1 // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(c)
+ }
+ 
+@@ -180,6 +192,7 @@
+ 
+ func declTrailingCommentMissing() {
+ 	var x = 1 // want `missing whitespace below this line \(after-decl\)`
++
+ 	// trailing comment
+ 	_ = x
+ }
+@@ -195,6 +208,7 @@
+ 
+ func simpleExprMissing() {
+ 	fmt.Println("hello") // want `missing whitespace below this line \(after-expr\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -211,6 +225,7 @@
+ func multipleExprsMissing() {
+ 	fmt.Println("a")
+ 	fmt.Println("b") // want `missing whitespace below this line \(after-expr\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -227,6 +242,7 @@
+ 
+ func exprTrailingCommentMissing() {
+ 	fmt.Println("hello") // want `missing whitespace below this line \(after-expr\)`
++
+ 	// trailing comment
+ }
+ 
+@@ -240,14 +256,18 @@
+ 
+ func deferFollowedByExpr() {
+ 	defer fmt.Println("cleanup") // want `missing whitespace below this line \(after-defer\)`
+-	fmt.Println("next")          // want `missing whitespace below this line \(after-expr\)`
++
++	fmt.Println("next") // want `missing whitespace below this line \(after-expr\)`
++
+ 	x := 1
+ 	_ = x
+ }
+ 
+ func goFollowedByDefer() {
+-	go fmt.Println("work")       // want `missing whitespace below this line \(after-go\)`
++	go fmt.Println("work") // want `missing whitespace below this line \(after-go\)`
++
+ 	defer fmt.Println("cleanup") // want `missing whitespace below this line \(after-defer\)`
++
+ 	x := 1
+ 	_ = x
+ }
+@@ -265,6 +285,7 @@
+ 	var mu sync.Mutex
+ 
+ 	mu.Lock() // want `missing whitespace below this line \(after-expr\)`
++
+ 	defer fmt.Println("cleanup")
+ 
+ 	fmt.Println("world")
+@@ -272,15 +293,19 @@
+ 
+ func declFollowedByExpr() {
+ 	var x = 1 // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(x)
+ }
+ 
+ func mixedDeclKindsMissing() {
+ 	var a = 1 // want `missing whitespace below this line \(after-decl\)`
++
+ 	type B struct {
+ 		B string
+ 	} // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(a) // want `missing whitespace below this line \(after-expr\)`
++
+ 	_ = B{}
+ }
+ 
+@@ -303,6 +328,7 @@
+ 	type B struct {
+ 		B string
+ 	} // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(A{}, B{})
+ }
+ 
+@@ -319,7 +345,9 @@
+ 
+ func varThenConstMissing() {
+ 	var a = 1 // want `missing whitespace below this line \(after-decl\)`
++
+ 	const b = 2 // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(a, b)
+ }
+ 
+@@ -333,7 +361,9 @@
+ 
+ func constThenVarMissing() {
+ 	const a = 1 // want `missing whitespace below this line \(after-decl\)`
++
+ 	var b = 2 // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(a, b)
+ }
+ 

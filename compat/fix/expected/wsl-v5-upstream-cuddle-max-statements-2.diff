@@ -1,0 +1,132 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-cuddle-max-statements-2
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-cuddle-max-statements-2/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/cuddle_max_statements_2/cuddle_max_statements_2.go
++++ b/cuddle_max_statements_2/cuddle_max_statements_2.go
+@@ -16,6 +16,7 @@
+ 
+ func errPairOverridesMax2WithExtra() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -26,8 +27,8 @@
+ 
+ func errPairUncuddledWithExtraMax2() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -45,6 +46,7 @@
+ 
+ func ifThreeExceedsLimit() {
+ 	a := 1
++
+ 	b := 2 // want `missing whitespace above this line \(too many statements above if\)`
+ 	c := 3
+ 	if a+b+c > 0 {
+@@ -54,6 +56,7 @@
+ 
+ func ifPrevNotUsed() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with if\)`
+ 	if b > 0 {
+ 		fmt.Println("ok")
+@@ -71,6 +74,7 @@
+ 
+ func ifSingleNoIntersection() {
+ 	a := 1
++
+ 	if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -88,6 +92,7 @@
+ 
+ func forPrevNotUsed() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with for\)`
+ 	for i := 0; i < b; i++ {
+ 		fmt.Println(i)
+@@ -119,6 +124,7 @@
+ 
+ func switchPrevNotUsed() {
+ 	notUsed := 1
++
+ 	a := 2 // want `missing whitespace above this line \(variable not shared with switch\)`
+ 	switch {
+ 	case a > 0:
+@@ -138,8 +144,12 @@
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	limitsStr := strings.Split(intervalStr, "-")
+-	var inter int
+-	var err error
++
++	var (
++		inter int
++		err   error
++	)
++
+ 	inter, err = strconv.Atoi(limitsStr[0]) // want `missing whitespace above this line \(invalid statement above assign\)`
+ 	if err != nil || inter == 0 {
+ 		return
+@@ -148,8 +158,10 @@
+ 
+ func twoVars() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
+ 	if a > b {
+ 		fmt.Println("a")
+ 	}
+@@ -158,14 +170,17 @@
+ func threeVars() {
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
+-	var c = 3
++	var (
++		a = 1
++		b = 2
++		c = 3
++	)
+ 	if a > b+c {
+ 		fmt.Println("a")
+ 	}
+ 
+ 	x := 1
++
+ 	y := 2 // want `missing whitespace above this line \(too many statements above if\)`
+ 	z := 3
+ 	if x > y+z {
+@@ -175,9 +190,9 @@
+ 
+ func threeVarsGrouped() {
+ 	var (
+-	    a = 1
+-	    b = 2
+-	    c = 3
++		a = 1
++		b = 2
++		c = 3
+ 	)
+ 	if a > b+c {
+ 		fmt.Println("a")

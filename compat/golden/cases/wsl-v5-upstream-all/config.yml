@@ -1,0 +1,23 @@
+# Golden case: wsl v5.9.0's own testdata, every directory of the tree (default_config and with_config), under upstream's
+# TestWithConfig/TestDefaultConfig config `all_enabled: Checks = AllChecks(), CaseMaxLines = 1`.
+# See sources.txt for the tree and its edits.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wsl_v5
+  settings:
+    wsl_v5:
+      default: all
+      case-max-lines: 1
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

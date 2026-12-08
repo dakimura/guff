@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-whole-block
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-whole-block/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+whole_block/block.go:11:4:wsl_v5::missing whitespace above this line (no shared variables above if)
+whole_block/block.go:63:2:wsl_v5::missing whitespace above this line (no shared variables above range)
+whole_block/block.go:81:2:wsl_v5::missing whitespace above this line (no shared variables above for)
+whole_block/block.go:102:2:wsl_v5::missing whitespace above this line (no shared variables above switch)
+whole_block/block.go:120:2:wsl_v5::missing whitespace above this line (no shared variables above go)
+whole_block/block.go:136:2:wsl_v5::missing whitespace above this line (no shared variables above defer)

@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-cuddle-max-statements-unlimited
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-cuddle-max-statements-unlimited/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:17:2:wsl_v5::missing whitespace above this line (too many statements above if)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:28:1:wsl_v5::unnecessary whitespace (err)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:48:2:wsl_v5::missing whitespace above this line (variable not shared with if)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:61:2:wsl_v5::missing whitespace above this line (variable not shared with if)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:80:2:wsl_v5::missing whitespace above this line (variable not shared with for)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:110:2:wsl_v5::missing whitespace above this line (variable not shared with go)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:126:2:wsl_v5::missing whitespace above this line (variable not shared with defer)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:144:2:wsl_v5::missing whitespace above this line (variable not shared with if)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:162:2:wsl_v5::missing whitespace above this line (no shared variables above if)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:174:2:wsl_v5::missing whitespace above this line (never cuddle decl)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:175:2:wsl_v5::missing whitespace above this line (never cuddle decl)
+cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go:176:2:wsl_v5::missing whitespace above this line (never cuddle decl)

@@ -1,0 +1,100 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-cuddle-max-statements-zero
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-cuddle-max-statements-zero/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/cuddle_max_statements_zero/cuddle_max_statements_zero.go
++++ b/cuddle_max_statements_zero/cuddle_max_statements_zero.go
+@@ -14,6 +14,7 @@
+ 
+ func errPairOverridesMaxZeroWithExtra() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -24,8 +25,8 @@
+ 
+ func errPairUncuddledWithExtraMaxZero() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -37,6 +38,7 @@
+ // even when the variable is used by it.
+ func ifSingleSharing() {
+ 	x := 1
++
+ 	if x > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -46,6 +48,7 @@
+ 	a := 1
+ 	b := 2
+ 	c := 3
++
+ 	if a+b+c > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -55,6 +58,7 @@
+ // share at all is reported as "no shared variables".
+ func ifNoSharing() {
+ 	a := 1
++
+ 	if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -67,6 +71,7 @@
+ func ifMidChainNotShared() {
+ 	notUsed := 1
+ 	b := 2
++
+ 	if b > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -77,6 +82,7 @@
+ // Other triggers behave the same.
+ func forSingleSharing() {
+ 	a := 1
++
+ 	for i := 0; i < a; i++ { // want `missing whitespace above this line \(too many statements above for\)`
+ 		fmt.Println(i)
+ 	}
+@@ -84,6 +90,7 @@
+ 
+ func switchSingleSharing() {
+ 	a := 1
++
+ 	switch a { // want `missing whitespace above this line \(too many statements above switch\)`
+ 	case 1:
+ 		fmt.Println("a")
+@@ -92,11 +99,13 @@
+ 
+ func goSingleSharing() {
+ 	a := 1
++
+ 	go fmt.Println(a) // want `missing whitespace above this line \(too many statements above go\)`
+ }
+ 
+ func deferSingleSharing() {
+ 	a := 1
++
+ 	defer fmt.Println(a) // want `missing whitespace above this line \(too many statements above defer\)`
+ }
+ 
+@@ -104,6 +113,7 @@
+ // block stmt, but cuddling is still disallowed with max=0.
+ func ifAllowFirstInBlock() {
+ 	a := 1
++
+ 	if true { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println(a)
+ 	}

@@ -1,0 +1,20 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-append-only
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-append-only/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/append_only/append_only.go
++++ b/append_only/append_only.go
+@@ -5,6 +5,7 @@
+ 	s = append(s, a)
+ 
+ 	x := 1
++
+ 	s = append(s, "s") // want `missing whitespace above this line \(no shared variables above append\)`
+ 
+ 	_ = x

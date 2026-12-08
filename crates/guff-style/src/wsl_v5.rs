@@ -1,370 +1,1563 @@
 //! Port of [`github.com/bombsimon/wsl/v5`](https://github.com/bombsimon/wsl)
-//! (golangci-lint wrapper `wsl_v5`).
+//! v5.9.0 (golangci-lint wrapper `wsl_v5`): `wsl.go`, `cursor.go` and the
+//! reporting loop of `analyzer.go`.
 //!
-//! Implements default cuddle checks with v5 message format and core settings
-//! (`allow-first-in-block` / `allow-whole-block` / `branch-max-lines` /
-//! `cuddle-max-statements` / `default`+`enable`/`disable`).
+//! The structure follows upstream function for function, including the parts
+//! that read like accidents, because the findings depend on them:
 //!
-//! DEFERRED: SuggestedFix; `case-max-lines` trailing newlines; `after-block` /
-//! `after-decl` / `after-defer` / `after-expr` / `after-go`; `assign-exclusive` /
-//! `assign-expr` / `cuddle-group`; full `err` type Implements; decl grouping
-//! (`maybeGroupDecl`); Lock/Unlock heuristics; comment-map nuance.
+//! - A [`Cursor`]'s `Save()` restores only the index, never the check type —
+//!   `SetChecker` outlives the call that set it.
+//! - `checkDefer` moves the cursor back two statements to look past an `if`
+//!   and, when that statement does not share a variable, keeps going with the
+//!   moved cursor (the restore is deferred to the end of the function).
+//! - Issues are keyed by report position: the first message at a position wins
+//!   and later reports only add a fix range that does not overlap one already
+//!   there (`addErrorWithMessageAndFix`).
+//! - Deferred calls run in upstream's order (`checkAppend` after `checkAssign`,
+//!   `checkAfter*` last, the labeled statement after the label).
+//!
+//! The pass AST carries no comments, so the file is re-parsed with comments
+//! once ([`comments::reparse_with_comments`]) for `w.file.Comments` and for the
+//! `ValueSpec.Doc`/`Comment` that `asGenDeclWithValueSpecs` reads.
 
-use std::collections::HashSet;
-use std::path::Path;
-use std::sync::OnceLock;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 
-use guff::ast::{BlockStmt, Decl, Expr, Spec, Stmt};
-use guff::walk::{preorder, stmt_ref, NodeRef};
-use guff::parser::{parse_file, COMMENTS_ONLY};
-use guff::position::{FileSet, Pos};
+use guff::ast::{
+    BlockStmt, CaseClause, CommClause, Decl, Expr, GenDecl, IfStmt, Spec, Stmt, ValueSpec,
+};
+use guff::format;
+use guff::position::{File as PosFile, Pos, NO_POS};
+use guff::printer::PrintNode;
+use guff::token::Token;
+use guff::walk::{expr_ref, preorder_prune, stmt_ref, NodeRef};
+use guff_analysis::comments;
 use guff_analysis::passes::inspect;
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
-
-use guff_types::arena::{ObjectData, ObjectId};
+use guff_types::api_predicates::api_implements;
+use guff_types::alias::unalias_readonly;
+use guff_types::arena::{ObjectData, ObjectId, TypeArena, TypeData};
+use guff_types::TypeId;
 
 use crate::options::{WslV5Check, WslV5Options};
 
 const MSG_ABOVE: &str = "missing whitespace above this line";
+const MSG_BELOW: &str = "missing whitespace below this line";
 const MSG_REMOVE: &str = "unnecessary whitespace";
-const MSG_BLOCK_START: &str = "unnecessary whitespace (leading-whitespace)";
-const MSG_BLOCK_END: &str = "unnecessary whitespace (trailing-whitespace)";
 
-/// A pending finding: report position, message, and the edits the fix applies.
-///
-/// v5 differs from v4 here: `NewText` is **per range** (analyzer.go:122), not
-/// always a newline. `addErrorWithMessage` inserts `"\n"`, and
-/// `addErrorRemoveNewline` replaces a span with **nothing** (wsl.go:1516).
-type Pending = Vec<(u32, String, Vec<(u32, u32, &'static str)>)>;
+/// Upstream's `CheckType.String()` for the cursor's current checker. The two
+/// values that are not a [`WslV5Check`] are `invalid` (a fresh cursor) and
+/// `case-trailing-newline` (reporting only, gated by `case-max-lines`).
+type CheckName = &'static str;
+const CHECK_INVALID: CheckName = "invalid";
+const CHECK_CASE_TRAILING_NEWLINE: CheckName = "case-trailing-newline";
 
-/// Upstream's `lineStartOf(pos)` (wsl.go:1434): the insert goes at **column 1**
-/// of the statement's line, not at the statement itself. Inserting after the
-/// indentation would leave a tab on the blank line — gofmt strips it afterwards,
-/// but the bytes before that pass would not be upstream's.
-fn insert_at(fset: &FileSet, pos: Pos) -> Vec<(u32, u32, &'static str)> {
-    let at = fset
-        .file(pos)
-        .map(|f| f.line_start(line(fset, pos) as usize))
-        .unwrap_or(pos)
-        .0 as u32;
-    vec![(at, at, "\n")]
+/// `cursor.go`. `Save()` is a copy of `idx`; restoring writes it back.
+struct Cursor<'a> {
+    idx: isize,
+    stmts: &'a [Stmt],
+    check: CheckName,
+    /// `rbraceLine`: 0 when the enclosing block is unknown (case clauses).
+    rbrace_line: i64,
 }
 
-/// `addErrorRemoveNewline(LineStart(from), LineStart(to))` (wsl.go:827): delete
-/// whole lines by spanning column 1 of the first to column 1 of the last, and
-/// replace with **nothing**. Anchoring on `near` only picks which file to ask.
-/// A removal reports at the range it deletes, not at the brace beside it:
-/// `addErrorRemoveNewline(start, end, …)` passes `start` as the report position
-/// (wsl.go:1516). Reporting at the brace put the leading-whitespace finding on
-/// the `{`'s own line and column instead of column 1 of the first blank line.
-fn report_at(edits: &[(u32, u32, &'static str)], fallback: u32) -> u32 {
-    edits.first().map(|(from, _, _)| *from).unwrap_or(fallback)
-}
-
-fn remove_lines(fset: &FileSet, near: Pos, from: i64, to: i64) -> Vec<(u32, u32, &'static str)> {
-    let Some(f) = fset.file(near) else {
-        return Vec::new();
-    };
-    if from >= to || from < 1 {
-        return Vec::new();
+impl<'a> Cursor<'a> {
+    fn new(stmts: &'a [Stmt]) -> Self {
+        Cursor { idx: -1, stmts, check: CHECK_INVALID, rbrace_line: 0 }
     }
-    let (start, end) = (f.line_start(from as usize), f.line_start(to as usize));
-    if start.0 >= end.0 {
-        return Vec::new();
+
+    fn new_block(stmts: &'a [Stmt], rbrace_line: i64) -> Self {
+        Cursor { idx: -1, stmts, check: CHECK_INVALID, rbrace_line }
     }
-    vec![(start.0 as u32, end.0 as u32, "")]
-}
 
-fn line(fset: &FileSet, pos: Pos) -> i64 {
-    fset.position(pos).line
-}
+    fn next(&mut self) -> bool {
+        if self.idx >= self.stmts.len() as isize - 1 {
+            return false;
+        }
+        self.idx += 1;
+        true
+    }
 
-fn stmt_start(fset: &FileSet, s: &Stmt) -> i64 {
-    line(fset, s.pos())
-}
+    fn previous(&mut self) -> bool {
+        if self.idx <= 0 {
+            return false;
+        }
+        self.idx -= 1;
+        true
+    }
 
-fn stmt_end(fset: &FileSet, s: &Stmt) -> i64 {
-    line(fset, s.end())
-}
+    fn next_node(&self) -> Option<&'a Stmt> {
+        let i = self.idx + 1;
+        if i >= 0 && (i as usize) < self.stmts.len() {
+            Some(&self.stmts[i as usize])
+        } else {
+            None
+        }
+    }
 
-fn lists_overlap(a: &[String], b: &[String]) -> bool {
-    let set: HashSet<&str> = a.iter().map(|s| s.as_str()).collect();
-    b.iter().any(|x| set.contains(x.as_str()))
-}
+    fn previous_node(&self) -> Option<&'a Stmt> {
+        if self.idx <= 0 {
+            return None;
+        }
+        Some(&self.stmts[(self.idx - 1) as usize])
+    }
 
-fn find_lhs(stmt: &Stmt) -> Vec<String> {
-    match stmt {
-        Stmt::AssignStmt(a) => a.lhs.iter().flat_map(expr_idents).collect(),
-        Stmt::IncDecStmt(i) => expr_idents(&i.x),
-        Stmt::DeclStmt(d) => match &d.decl {
-            Decl::GenDecl(g) => g
-                .specs
-                .iter()
-                .flat_map(|sp| match sp {
-                    Spec::ValueSpec(vs) => {
-                        vs.names.iter().map(|n| n.name.clone()).collect::<Vec<_>>()
-                    }
-                    _ => Vec::new(),
-                })
-                .collect(),
-            _ => Vec::new(),
-        },
-        Stmt::IfStmt(i) => expr_idents(&i.cond),
-        _ => Vec::new(),
+    fn stmt(&self) -> &'a Stmt {
+        &self.stmts[self.idx as usize]
+    }
+
+    fn len(&self) -> usize {
+        self.stmts.len()
+    }
+
+    fn nth(&self, n: usize) -> &'a Stmt {
+        &self.stmts[n]
+    }
+
+    fn nth_previous(&self, n: usize) -> Option<&'a Stmt> {
+        let i = self.idx - n as isize;
+        if i < 0 {
+            return None;
+        }
+        Some(&self.stmts[i as usize])
     }
 }
 
-fn find_rhs(stmt: &Stmt) -> Vec<String> {
-    match stmt {
-        Stmt::AssignStmt(a) => a.rhs.iter().flat_map(expr_idents).collect(),
-        Stmt::ExprStmt(e) => expr_idents(&e.x),
-        Stmt::IfStmt(i) => {
-            let mut v = expr_idents(&i.cond);
-            if let Some(init) = &i.init {
-                v.extend(find_rhs(init));
-                v.extend(find_lhs(init));
-            }
-            v
-        }
-        Stmt::RangeStmt(r) => {
-            let mut v = expr_idents(&r.x);
-            if let Some(k) = &r.key {
-                v.extend(expr_idents(k));
-            }
-            if let Some(val) = &r.value {
-                v.extend(expr_idents(val));
-            }
-            v
-        }
-        Stmt::ForStmt(f) => f.cond.as_ref().map(expr_idents).unwrap_or_default(),
-        Stmt::DeferStmt(d) => call_idents(&d.call),
-        Stmt::GoStmt(g) => call_idents(&g.call),
-        Stmt::ReturnStmt(r) => r.results.iter().flat_map(expr_idents).collect(),
-        Stmt::SwitchStmt(s) => s.tag.as_ref().map(expr_idents).unwrap_or_default(),
-        Stmt::TypeSwitchStmt(s) => {
-            let mut v = find_lhs(&s.assign);
-            v.extend(find_rhs(&s.assign));
-            v
-        }
-        Stmt::SelectStmt(_) => Vec::new(),
-        Stmt::SendStmt(s) => {
-            let mut v = expr_idents(&s.chan_);
-            v.extend(expr_idents(&s.value));
-            v
-        }
-        Stmt::IncDecStmt(i) => expr_idents(&i.x),
-        Stmt::LabeledStmt(l) => find_rhs(&l.stmt),
-        _ => Vec::new(),
-    }
+/// One comment of `w.file.Comments`, positioned in the pass `FileSet`.
+struct CommentPos {
+    pos: Pos,
+    end: Pos,
 }
 
-fn call_idents(c: &guff::ast::CallExpr) -> Vec<String> {
-    let mut out = Vec::new();
-    collect_idents(&c.fun, &mut out);
-    for a in &c.args {
-        collect_idents(a, &mut out);
-    }
-    out
+struct CommentGroupPos {
+    pos: Pos,
+    end: Pos,
+    list: Vec<CommentPos>,
 }
 
-fn expr_idents(e: &Expr) -> Vec<String> {
-    let mut out = Vec::new();
-    collect_idents(e, &mut out);
-    out
+#[derive(Default)]
+struct Issue {
+    message: String,
+    fixes: Vec<(Pos, Pos, String)>,
 }
 
-fn collect_idents(e: &Expr, out: &mut Vec<String>) {
-    match e {
-        Expr::Ident(i) => out.push(i.name.clone()),
-        Expr::SelectorExpr(s) => {
-            collect_idents(&s.x, out);
-            out.push(s.sel.name.clone());
-        }
-        Expr::CallExpr(c) => {
-            collect_idents(&c.fun, out);
-            for a in &c.args {
-                collect_idents(a, out);
-            }
-        }
-        Expr::ParenExpr(p) => collect_idents(&p.x, out),
-        Expr::UnaryExpr(u) => collect_idents(&u.x, out),
-        Expr::StarExpr(s) => collect_idents(&s.x, out),
-        Expr::BinaryExpr(b) => {
-            collect_idents(&b.x, out);
-            collect_idents(&b.y, out);
-        }
-        Expr::IndexExpr(i) => {
-            collect_idents(&i.x, out);
-            collect_idents(&i.index, out);
-        }
-        Expr::SliceExpr(s) => {
-            collect_idents(&s.x, out);
-            if let Some(l) = &s.low {
-                collect_idents(l, out);
-            }
-            if let Some(h) = &s.high {
-                collect_idents(h, out);
-            }
-        }
-        Expr::TypeAssertExpr(t) => collect_idents(&t.x, out),
-        Expr::KeyValueExpr(kv) => {
-            collect_idents(&kv.key, out);
-            collect_idents(&kv.value, out);
-        }
-        Expr::CompositeLit(c) => {
-            for elt in &c.elts {
-                collect_idents(elt, out);
-            }
-        }
-        Expr::FuncLit(f) => {
-            for s in &f.body.list {
-                out.extend(find_lhs(s));
-                out.extend(find_rhs(s));
-            }
-        }
-        _ => {}
-    }
+/// Lazily computed `error` interface and a scratch copy of the type arena for
+/// `types.Implements` (which may intern types).
+struct ErrIface {
+    err: Option<TypeId>,
+    scratch: Option<TypeArena>,
 }
 
-fn first_body_stmt(stmt: &Stmt) -> Option<&Stmt> {
-    match stmt {
-        Stmt::IfStmt(i) => i.body.list.first(),
-        Stmt::RangeStmt(r) => r.body.list.first(),
-        Stmt::ForStmt(f) => f.body.list.first(),
-        Stmt::SwitchStmt(s) => {
-            if let Some(Stmt::CaseClause(c)) = s.body.list.first() {
-                c.body.first()
-            } else {
-                None
-            }
-        }
-        Stmt::TypeSwitchStmt(s) => {
-            if let Some(Stmt::CaseClause(c)) = s.body.list.first() {
-                c.body.first()
-            } else {
-                None
-            }
-        }
-        Stmt::SelectStmt(s) => {
-            if let Some(Stmt::CommClause(c)) = s.body.list.first() {
-                c.body.first()
-            } else {
-                None
-            }
-        }
-        Stmt::DeferStmt(d) => {
-            if let Expr::FuncLit(fl) = &*d.call.fun {
-                fl.body.list.first()
-            } else {
-                None
-            }
-        }
-        Stmt::GoStmt(g) => {
-            if let Expr::FuncLit(fl) = &*g.call.fun {
-                fl.body.list.first()
-            } else {
-                None
-            }
-        }
-        _ => None,
-    }
+struct Wsl<'a, 'p> {
+    pass: &'a Pass<'p>,
+    file: Arc<PosFile>,
+    comments: Vec<CommentGroupPos>,
+    /// Start positions (pass `FileSet`) of `ValueSpec`s with a `Doc` or
+    /// `Comment` in the comment-bearing re-parse.
+    commented_specs: HashSet<i64>,
+    config: &'a WslV5Options,
+    skip: &'a HashSet<u32>,
+    err_iface: &'a mut Option<ErrIface>,
+    issues: HashMap<i64, Issue>,
+    order: Vec<i64>,
 }
 
-fn whole_block_idents(stmt: &Stmt) -> Vec<String> {
-    let mut out = find_lhs(stmt);
-    out.extend(find_rhs(stmt));
-    match stmt {
-        Stmt::IfStmt(i) => {
-            for s in &i.body.list {
-                out.extend(find_lhs(s));
-                out.extend(find_rhs(s));
-            }
-        }
-        Stmt::RangeStmt(r) => {
-            for s in &r.body.list {
-                out.extend(find_lhs(s));
-                out.extend(find_rhs(s));
-            }
-        }
-        Stmt::ForStmt(f) => {
-            for s in &f.body.list {
-                out.extend(find_lhs(s));
-                out.extend(find_rhs(s));
-            }
-        }
-        _ => {}
-    }
-    out
-}
-
-/// wsl's `identsFromNode(node, skipBlock=true)`: every identifier a statement
-/// mentions, minus the ones upstream drops — type names, universe constants,
-/// `nil`, package qualifiers and `_`. `skip` holds the node ids of those, built
-/// once per package from the type-checker's `Uses`/`Defs` (see `ident_skip_set`);
-/// an identifier the checker never resolved is *kept*, as upstream keeps it.
-///
-/// Nested blocks are not descended into, which is what `skipBlock` means: a
-/// func literal's body does not contribute the caller's identifiers.
-/// `(start_line, end_line)` for every comment group in `path`.
-///
-/// Mirrors `funlen`'s on-demand re-parse: the production typecheck runs without
-/// `PARSE_COMMENTS`, so `File::comments` is empty in a pass. The re-parse gets
-/// its own `FileSet`, which is why callers compare lines rather than positions.
-fn reparse_comment_lines(path: &Path, cached: Option<&[u8]>) -> Option<Vec<(i64, i64)>> {
-    let owned;
-    let src: &[u8] = match cached {
-        Some(b) => b,
-        None => {
-            owned = std::fs::read(path).ok()?;
-            &owned
-        }
-    };
-    let name = path.file_name()?.to_str()?;
-    let fset = FileSet::new();
-    let file = parse_file(&fset, name, src, COMMENTS_ONLY).ok()?;
-    Some(
-        file.comments
-            .iter()
-            .map(|cg| (line(&fset, cg.pos()), line(&fset, cg.end())))
-            .collect(),
+fn is_assign_decl_or_inc_dec(n: Option<&Stmt>) -> bool {
+    matches!(
+        n,
+        Some(Stmt::AssignStmt(_) | Stmt::DeclStmt(_) | Stmt::IncDecStmt(_))
     )
 }
 
-fn stmt_all_idents(stmt: &Stmt, skip: &HashSet<u32>) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    preorder(stmt_ref(stmt), |n| {
+fn unlabeled_stmt(mut n: Option<&Stmt>) -> Option<&Stmt> {
+    while let Some(Stmt::LabeledStmt(l)) = n {
+        n = Some(&l.stmt);
+    }
+    n
+}
+
+fn idents_intersect(a: &[&str], b: &[&str]) -> bool {
+    a.iter().any(|x| b.iter().any(|y| x == y))
+}
+
+/// `hasSelectorCall`: the outermost selector expressions of `node` (not inside
+/// a nested block) — does one of them select a name in `names`?
+fn has_selector_call(node: NodeRef<'_>, names: &[&str]) -> bool {
+    let mut found = false;
+    preorder_prune(node, |n| {
+        if found {
+            return false;
+        }
         match n {
-            // `skipBlock`: do not descend into a nested block.
-            NodeRef::BlockStmt(_) => return false,
-            NodeRef::Ident(id) => {
-                if id.name.is_empty() || id.name == "_" || skip.contains(&id.id) {
+            NodeRef::BlockStmt(_) => false,
+            NodeRef::SelectorExpr(s) => {
+                found = names.contains(&s.sel.name.as_str());
+                false
+            }
+            _ => true,
+        }
+    });
+    found
+}
+
+fn gen_decl_of(n: &Stmt) -> Option<&GenDecl> {
+    let Stmt::DeclStmt(d) = n else {
+        return None;
+    };
+    let Decl::GenDecl(g) = &d.decl else {
+        return None;
+    };
+    Some(g)
+}
+
+fn value_spec_pos(v: &ValueSpec) -> Pos {
+    v.names.first().map(|n| n.name_pos).unwrap_or(NO_POS)
+}
+
+impl<'a, 'p> Wsl<'a, 'p> {
+    fn enabled(&self, c: WslV5Check) -> bool {
+        self.config.checks.contains(&c)
+    }
+
+    fn line_for(&self, p: Pos) -> i64 {
+        self.file.position_for(p, false).line
+    }
+
+    fn column_for(&self, p: Pos) -> i64 {
+        self.file.position_for(p, false).column
+    }
+
+    /// `file.LineStart(line)`; `None` where Go would panic (out of range).
+    fn line_start(&self, line: i64) -> Option<Pos> {
+        if line < 1 || line as usize > self.file.line_count() {
+            return None;
+        }
+        Some(self.file.line_start(line as usize))
+    }
+
+    fn line_start_of(&self, p: Pos) -> Pos {
+        self.line_start(self.line_for(p)).unwrap_or(p)
+    }
+
+    /// `identsFromNode`: names of every identifier under `node` except type
+    /// names, universe constants, `nil`, package names and `_`; with
+    /// `skip_block`, nested blocks are not entered.
+    fn idents(&self, node: Option<NodeRef<'a>>, skip_block: bool) -> Vec<&'a str> {
+        let mut out: Vec<&'a str> = Vec::new();
+        let Some(node) = node else {
+            return out;
+        };
+        let skip = self.skip;
+        preorder_prune(node, |n| {
+            if skip_block {
+                if let NodeRef::BlockStmt(_) = n {
+                    return false;
+                }
+            }
+            if let NodeRef::Ident(id) = n {
+                let name = id.name.as_str();
+                if name.is_empty() || name == "_" || skip.contains(&id.id) {
                     return true;
                 }
-                if seen.insert(id.name.clone()) {
-                    out.push(id.name.clone());
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+            true
+        });
+        out
+    }
+
+    fn stmt_idents(&self, s: Option<&'a Stmt>, skip_block: bool) -> Vec<&'a str> {
+        self.idents(s.map(stmt_ref), skip_block)
+    }
+
+    fn has_intersection(&self, a: Option<NodeRef<'a>>, b: Option<NodeRef<'a>>) -> bool {
+        idents_intersect(&self.idents(a, true), &self.idents(b, true))
+    }
+
+    fn number_of_statements_above(&self, cursor: &mut Cursor<'a>) -> usize {
+        let saved = cursor.idx;
+        let mut n = 0;
+        let mut current_start = self.line_for(cursor.stmt().pos());
+        while cursor.previous() {
+            if self.line_for(cursor.stmt().end()) != current_start - 1 {
+                break;
+            }
+            current_start = self.line_for(cursor.stmt().pos());
+            n += 1;
+        }
+        cursor.idx = saved;
+        n
+    }
+
+    // ---- reporting -------------------------------------------------------
+
+    fn add_error_with_message_and_fix(
+        &mut self,
+        report: Pos,
+        start: Pos,
+        end: Pos,
+        message: String,
+        fix: String,
+    ) {
+        let key = report.0;
+        let iss = self.issues.entry(key).or_insert_with(|| {
+            self.order.push(key);
+            Issue { message, fixes: Vec::new() }
+        });
+        for (s, e, _) in &iss.fixes {
+            if start.0 < e.0 && end.0 > s.0 {
+                return;
+            }
+        }
+        iss.fixes.push((start, end, fix));
+    }
+
+    fn add_error_with_message(&mut self, report: Pos, start: Pos, end: Pos, message: String) {
+        self.add_error_with_message_and_fix(report, start, end, message, "\n".to_string());
+    }
+
+    fn add_error(&mut self, report: Pos, start: Pos, end: Pos, message: &str, ct: CheckName) {
+        self.add_error_with_message(report, start, end, format!("{message} ({ct})"));
+    }
+
+    fn add_error_remove_newline(&mut self, start: Pos, end: Pos, ct: CheckName) {
+        self.add_error_with_message_and_fix(
+            start,
+            start,
+            end,
+            format!("{MSG_REMOVE} ({ct})"),
+            String::new(),
+        );
+    }
+
+    fn add_above(&mut self, pos: Pos, what: &str, ct: CheckName) {
+        let insert = self.line_start_of(pos);
+        self.add_error_with_message(pos, insert, insert, format!("{MSG_ABOVE} ({what} {ct})"));
+    }
+
+    fn add_error_invalid_type_cuddle(&mut self, pos: Pos, ct: CheckName) {
+        self.add_above(pos, "invalid statement above", ct);
+    }
+
+    fn add_error_too_many_statements(&mut self, pos: Pos, ct: CheckName) {
+        self.add_above(pos, "too many statements above", ct);
+    }
+
+    fn add_error_no_intersection(&mut self, pos: Pos, ct: CheckName) {
+        self.add_above(pos, "no shared variables above", ct);
+    }
+
+    fn add_error_variable_not_shared(&mut self, pos: Pos, ct: CheckName) {
+        self.add_above(pos, "variable not shared with", ct);
+    }
+
+    fn add_error_too_many_lines(&mut self, pos: Pos, ct: CheckName) {
+        self.add_above(pos, "too many lines above", ct);
+    }
+
+    fn add_error_never_allow(&mut self, pos: Pos, ct: CheckName) {
+        self.add_above(pos, "never cuddle", ct);
+    }
+
+    // ---- types -----------------------------------------------------------
+
+    fn implements_err(&mut self, id: &guff::ast::Ident) -> bool {
+        let Some(info) = self.pass.types_info() else {
+            return false;
+        };
+        let Some(artifacts) = self.pass.pkg().type_artifacts.as_ref() else {
+            return false;
+        };
+        // `TypesInfo.TypeOf(ident)`: the recorded expression type, else the
+        // type of the object it uses or defines.
+        let typ = match info.types.get(&id.id) {
+            Some(tv) => Some(tv.typ),
+            None => {
+                let obj: Option<ObjectId> = info
+                    .uses
+                    .get(&id.id)
+                    .copied()
+                    .or_else(|| info.defs.get(&id.id).copied().flatten());
+                obj.and_then(|o| o.typ(&artifacts.objects))
+            }
+        };
+        let Some(typ) = typ else {
+            return false;
+        };
+        let iface = self.err_iface.get_or_insert_with(|| ErrIface {
+            err: universe_error(self.pass),
+            scratch: None,
+        });
+        let Some(err) = iface.err else {
+            return false;
+        };
+        if typ == err {
+            return true;
+        }
+        // A type with an empty method set cannot implement `error`; settle
+        // those without the scratch arena (`if p == nil` on a pointer to a
+        // basic type, a slice, a map, a func...). Structs may embed `error`,
+        // so they take the full check like named types do.
+        let no_methods = |t: TypeId| {
+            matches!(
+                artifacts.types.get(unalias_readonly(&artifacts.types, t)),
+                TypeData::Basic(_)
+                    | TypeData::Array(_)
+                    | TypeData::Slice(_)
+                    | TypeData::Map(_)
+                    | TypeData::Chan(_)
+                    | TypeData::Signature(_)
+                    | TypeData::Tuple(_)
+                    | TypeData::Pointer(_)
+            )
+        };
+        let base = unalias_readonly(&artifacts.types, typ);
+        let settled = match artifacts.types.get(base) {
+            TypeData::Pointer(p) => no_methods(p.elem()),
+            _ => no_methods(base),
+        };
+        if settled {
+            return false;
+        }
+        let types = iface.scratch.get_or_insert_with(|| artifacts.types.clone());
+        api_implements(types, &artifacts.objects, &artifacts.packages, typ, err)
+    }
+
+    /// `isErrNotNilCheck`.
+    fn is_err_not_nil_check(&mut self, stmt: &'a Stmt) -> Option<&'a str> {
+        let Stmt::IfStmt(i) = stmt else {
+            return None;
+        };
+        if i.init.is_some() {
+            return None;
+        }
+        let Expr::BinaryExpr(b) = &i.cond else {
+            return None;
+        };
+        if b.op != Token::NEQ && b.op != Token::EQL {
+            return None;
+        }
+        let Expr::Ident(x) = &*b.x else {
+            return None;
+        };
+        if !self.implements_err(x) {
+            return None;
+        }
+        let Expr::Ident(y) = &*b.y else {
+            return None;
+        };
+        if y.name != "nil" {
+            return None;
+        }
+        Some(x.name.as_str())
+    }
+
+    // ---- walking ---------------------------------------------------------
+
+    fn check_stmt(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        match stmt {
+            Stmt::IfStmt(s) => self.check_if(stmt, s, cursor, false),
+            Stmt::ForStmt(s) => self.maybe_check_block(stmt, &s.body, cursor, WslV5Check::For),
+            Stmt::RangeStmt(s) => self.maybe_check_block(stmt, &s.body, cursor, WslV5Check::Range),
+            Stmt::SwitchStmt(s) => {
+                self.maybe_check_block(stmt, &s.body, cursor, WslV5Check::Switch)
+            }
+            Stmt::TypeSwitchStmt(s) => {
+                self.maybe_check_block(stmt, &s.body, cursor, WslV5Check::TypeSwitch)
+            }
+            Stmt::ReturnStmt(_) => self.check_return(stmt, cursor),
+            Stmt::BranchStmt(_) => self.check_branch(stmt, cursor),
+            Stmt::DeclStmt(_) => self.check_decl_stmt(stmt, cursor),
+            Stmt::AssignStmt(_) => self.check_assign(stmt, cursor),
+            Stmt::IncDecStmt(_) => self.check_inc_dec(stmt, cursor),
+            Stmt::DeferStmt(_) => self.check_defer(stmt, cursor),
+            Stmt::GoStmt(_) => self.check_go(stmt, cursor),
+            Stmt::ExprStmt(_) => self.check_expr_stmt(stmt, cursor),
+            Stmt::CaseClause(c) => self.check_case_clause(c, cursor),
+            Stmt::CommClause(c) => self.check_comm_clause(c, cursor),
+            Stmt::BlockStmt(b) => self.check_block(b, cursor),
+            Stmt::SelectStmt(s) => {
+                self.maybe_check_block(stmt, &s.body, cursor, WslV5Check::Select)
+            }
+            Stmt::SendStmt(_) => self.check_send(stmt, cursor),
+            Stmt::LabeledStmt(_) => self.check_label(stmt, cursor),
+            _ => {}
+        }
+    }
+
+    fn walk_body(&mut self, cursor: &mut Cursor<'a>) {
+        while cursor.next() {
+            let s = cursor.stmt();
+            self.check_stmt(s, cursor);
+        }
+    }
+
+    fn check_body_block(&mut self, block: &'a BlockStmt) {
+        let mut c = Cursor::new_block(&block.list, self.line_for(block.rbrace));
+        self.walk_body(&mut c);
+    }
+
+    fn check_body_stmts(&mut self, stmts: &'a [Stmt]) {
+        let mut c = Cursor::new(stmts);
+        self.walk_body(&mut c);
+    }
+
+    fn check_cuddling_block(
+        &mut self,
+        stmt: &'a Stmt,
+        block_list: &'a [Stmt],
+        allowed: &[&'a str],
+        cursor: &mut Cursor<'a>,
+    ) {
+        self.check_cuddling_max_allowed(stmt, block_list.first(), allowed, cursor, true);
+    }
+
+    fn check_cuddling(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>, enforce_limit: bool) {
+        self.check_cuddling_max_allowed(stmt, None, &[], cursor, enforce_limit);
+    }
+
+    fn check_cuddling_max_allowed(
+        &mut self,
+        stmt: &'a Stmt,
+        first_block_stmt: Option<&'a Stmt>,
+        allowed: &[&'a str],
+        cursor: &mut Cursor<'a>,
+        enforce_limit: bool,
+    ) {
+        if let Stmt::LabeledStmt(_) = cursor.stmt() {
+            return;
+        }
+
+        let previous_node = cursor.previous_node();
+        let previous_stmt_node = unlabeled_stmt(previous_node);
+        let num_above = self.number_of_statements_above(cursor);
+        let previous_idents = self.stmt_idents(previous_stmt_node, true);
+
+        if num_above == 0 {
+            self.check_error(num_above, stmt, previous_node, cursor);
+            return;
+        }
+
+        if self.is_lock_or_unlock(stmt, previous_stmt_node) {
+            return;
+        }
+
+        let relaxes = matches!(stmt, Stmt::DeferStmt(_) | Stmt::GoStmt(_));
+
+        if !is_assign_decl_or_inc_dec(previous_stmt_node) && !relaxes {
+            self.add_error_invalid_type_cuddle(cursor.stmt().pos(), cursor.check);
+            return;
+        }
+
+        let target = self.cuddle_target_idents(stmt, first_block_stmt, allowed);
+
+        if !idents_intersect(&previous_idents, &target) {
+            self.add_error_no_intersection(stmt.pos(), cursor.check);
+            return;
+        }
+
+        if !enforce_limit {
+            return;
+        }
+
+        let err_enabled = self.enabled(WslV5Check::Err);
+        let err_ident = self.is_err_not_nil_check(stmt);
+        if err_enabled {
+            if let Some(e) = err_ident {
+                if idents_intersect(&[e], &previous_idents) {
+                    if num_above > 1 {
+                        if let Some(n) = cursor.nth_previous(1) {
+                            self.add_error_too_many_statements(n.pos(), cursor.check);
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+
+        if self.enabled(WslV5Check::CuddleGroup) {
+            let (shared, stopped) =
+                self.count_valid_cuddled_statements(&target, cursor, relaxes, usize::MAX);
+            if stopped || shared > self.config.cuddle_max_statements {
+                self.add_error_too_many_statements(cursor.stmt().pos(), cursor.check);
+            }
+            return;
+        }
+
+        let (allowed_count, stopped) = self.count_valid_cuddled_statements(
+            &target,
+            cursor,
+            relaxes,
+            self.config.cuddle_max_statements,
+        );
+        if num_above <= allowed_count {
+            return;
+        }
+
+        let Some(error_node) = cursor.nth_previous(allowed_count) else {
+            return;
+        };
+
+        if stopped {
+            self.add_error_variable_not_shared(error_node.pos(), cursor.check);
+        } else {
+            self.add_error_too_many_statements(error_node.pos(), cursor.check);
+        }
+    }
+
+    fn cuddle_target_idents(
+        &self,
+        stmt: &'a Stmt,
+        first_block_stmt: Option<&'a Stmt>,
+        allowed: &[&'a str],
+    ) -> Vec<&'a str> {
+        let mut idents = Vec::new();
+        if self.config.allow_whole_block {
+            idents.extend(self.stmt_idents(Some(stmt), false));
+        } else {
+            idents.extend(self.stmt_idents(Some(stmt), true));
+            if self.config.allow_first_in_block {
+                idents.extend(self.stmt_idents(first_block_stmt, true));
+            }
+        }
+        idents.extend_from_slice(allowed);
+        idents
+    }
+
+    fn count_valid_cuddled_statements(
+        &self,
+        target: &[&'a str],
+        cursor: &mut Cursor<'a>,
+        allow_any_stmt_type: bool,
+        limit: usize,
+    ) -> (usize, bool) {
+        let saved = cursor.idx;
+        let mut current_start = self.line_for(cursor.stmt().pos());
+        let mut count = 0usize;
+        let mut result = (0, false);
+        let mut done = false;
+        while cursor.previous() {
+            if self.line_for(cursor.stmt().end()) != current_start - 1 {
+                break;
+            }
+            if count >= limit {
+                break;
+            }
+            let prev = cursor.stmt();
+            if !is_assign_decl_or_inc_dec(Some(prev)) && !allow_any_stmt_type {
+                break;
+            }
+            let prev_idents = self.stmt_idents(Some(prev), true);
+            if !idents_intersect(&prev_idents, target) {
+                result = (count, true);
+                done = true;
+                break;
+            }
+            count += 1;
+            current_start = self.line_for(cursor.stmt().pos());
+        }
+        cursor.idx = saved;
+        if done {
+            result
+        } else {
+            (count, false)
+        }
+    }
+
+    fn check_cuddling_without_intersection(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        if self.number_of_statements_above(cursor) == 0 {
+            return;
+        }
+        if let Stmt::LabeledStmt(_) = cursor.stmt() {
+            return;
+        }
+
+        let previous_node = cursor.previous_node();
+
+        let curr_assign = match stmt {
+            Stmt::AssignStmt(a) => Some(a),
+            _ => None,
+        };
+        let prev_assign = match previous_node {
+            Some(Stmt::AssignStmt(a)) => Some(a),
+            _ => None,
+        };
+        let mut prev_is_assign = prev_assign.is_some();
+        let mut prev_is_decl = matches!(previous_node, Some(Stmt::DeclStmt(_)));
+        let mut prev_is_inc_dec = matches!(previous_node, Some(Stmt::IncDecStmt(_)));
+
+        if self.enabled(WslV5Check::Decl) {
+            prev_is_decl = false;
+        }
+
+        if self.enabled(WslV5Check::AssignExclusive) {
+            prev_is_decl = false;
+            prev_is_inc_dec = false;
+            if let (Some(p), Some(c)) = (prev_assign, curr_assign) {
+                prev_is_assign = p.tok == c.tok;
+            }
+        }
+
+        let mut prev_is_valid_type =
+            previous_node.is_none() || prev_is_assign || prev_is_decl || prev_is_inc_dec;
+
+        if !self.enabled(WslV5Check::AssignExpr) {
+            if let Some(p @ Stmt::ExprStmt(_)) = previous_node {
+                if self.has_intersection(Some(stmt_ref(stmt)), Some(stmt_ref(p))) {
+                    prev_is_valid_type = true;
+                }
+            }
+        }
+
+        if prev_is_valid_type {
+            return;
+        }
+
+        if self.is_lock_or_unlock(stmt, previous_node) {
+            return;
+        }
+
+        self.add_error_invalid_type_cuddle(stmt.pos(), cursor.check);
+    }
+
+    fn check_block(&mut self, block: &'a BlockStmt, cursor: &mut Cursor<'a>) {
+        self.check_leading_newline(block.lbrace, &block.list);
+        self.check_trailing_newline(block);
+        self.check_newline_after_block(block, cursor);
+        self.check_body_block(block);
+    }
+
+    fn check_newline_after_block(&mut self, block: &'a BlockStmt, cursor: &mut Cursor<'a>) {
+        if !self.enabled(WslV5Check::AfterBlock) {
+            return;
+        }
+        if cursor.len() == 0 {
+            return;
+        }
+        let current = cursor.stmt();
+        let current_is_err_check = self.is_err_not_nil_check(current).is_some();
+        self.check_newline_after(
+            block.rbrace,
+            block.end(),
+            current,
+            cursor,
+            WslV5Check::AfterBlock,
+            &|w, next, prev| {
+                if current_is_err_check {
+                    if let (Stmt::DeferStmt(_), Some(prev)) = (next, prev) {
+                        if w.has_intersection(Some(stmt_ref(prev)), Some(stmt_ref(next))) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            },
+        );
+    }
+
+    /// `checkNewlineAfter`; `boundary_end` is `boundary.End()`.
+    #[allow(clippy::too_many_arguments)]
+    fn check_newline_after(
+        &mut self,
+        report: Pos,
+        boundary_end: Pos,
+        current: &'a Stmt,
+        cursor: &mut Cursor<'a>,
+        check: WslV5Check,
+        is_exception: &dyn Fn(&Self, &'a Stmt, Option<&'a Stmt>) -> bool,
+    ) {
+        if !self.enabled(check) {
+            return;
+        }
+        if cursor.len() == 0 {
+            return;
+        }
+
+        let saved = cursor.idx;
+        let previous_node = cursor.previous_node();
+
+        if !cursor.next() {
+            if let Some(cpos) = self.comment_on_line_after(boundary_end) {
+                let is_after = cpos.0 >= current.end().0;
+                let same_line = self.line_for(cpos) == cursor.rbrace_line;
+                let unknown_or_not_same = cursor.rbrace_line == 0 || !same_line;
+                if is_after && unknown_or_not_same {
+                    let insert = self.line_start_of(cpos);
+                    self.add_error(report, insert, insert, MSG_BELOW, check.as_str());
+                }
+            }
+            cursor.idx = saved;
+            return;
+        }
+
+        let next = cursor.stmt();
+        if is_exception(self, next, previous_node) {
+            cursor.idx = saved;
+            return;
+        }
+
+        let boundary_line = self.line_for(boundary_end);
+        let mut next_pos = next.pos();
+        let mut next_line = self.line_for(next_pos);
+
+        for cg in &self.comments {
+            if cg.end.0 <= boundary_end.0 {
+                continue;
+            }
+            if cg.pos.0 < current.end().0 {
+                continue;
+            }
+            if self.line_for(cg.end) == boundary_line {
+                continue;
+            }
+            let cl = self.line_for(cg.pos);
+            if cl > boundary_line && cl < next_line {
+                next_pos = cg.pos;
+                next_line = cl;
+            }
+            break;
+        }
+
+        if next_line <= boundary_line + 1 {
+            let insert = self.line_start_of(next_pos);
+            self.add_error(report, insert, insert, MSG_BELOW, check.as_str());
+        }
+        cursor.idx = saved;
+    }
+
+    fn check_case_clause(&mut self, cc: &'a CaseClause, cursor: &mut Cursor<'a>) {
+        self.check_leading_newline(cc.colon, &cc.body);
+        if self.config.case_max_lines != 0 {
+            self.check_case_trailing_newline(&cc.body, cursor);
+        }
+        self.check_body_stmts(&cc.body);
+    }
+
+    fn check_comm_clause(&mut self, cc: &'a CommClause, cursor: &mut Cursor<'a>) {
+        self.check_leading_newline(cc.colon, &cc.body);
+        if self.config.case_max_lines != 0 {
+            self.check_case_trailing_newline(&cc.body, cursor);
+        }
+        self.check_body_stmts(&cc.body);
+    }
+
+    fn check_assign(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        if self.enabled(WslV5Check::Assign) {
+            cursor.check = WslV5Check::Assign.as_str();
+            self.check_cuddling_without_intersection(stmt, cursor);
+        }
+        // deferred
+        self.check_append(stmt, cursor);
+    }
+
+    fn check_append(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        if !self.enabled(WslV5Check::Append) {
+            return;
+        }
+        if self.number_of_statements_above(cursor) == 0 {
+            return;
+        }
+        let previous_node = cursor.previous_node();
+        let Stmt::AssignStmt(a) = stmt else {
+            return;
+        };
+        let mut append_node: Option<&'a Expr> = None;
+        for e in &a.rhs {
+            let Expr::CallExpr(c) = e else {
+                continue;
+            };
+            if let Expr::Ident(f) = &*c.fun {
+                if f.name == "append" {
+                    append_node = Some(e);
+                    break;
+                }
+            }
+        }
+        let Some(append_node) = append_node else {
+            return;
+        };
+        if !self.has_intersection(Some(expr_ref(append_node)), previous_node.map(stmt_ref)) {
+            self.add_error_no_intersection(stmt.pos(), WslV5Check::Append.as_str());
+        }
+    }
+
+    fn check_branch(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        if !self.enabled(WslV5Check::Branch) {
+            return;
+        }
+        cursor.check = WslV5Check::Branch.as_str();
+        if self.number_of_statements_above(cursor) == 0 {
+            return;
+        }
+        let last = &cursor.stmts[cursor.len() - 1];
+        let first = cursor.nth(0);
+        if self.line_for(last.end()) - self.line_for(first.pos())
+            < self.config.branch_max_lines as i64
+        {
+            return;
+        }
+        self.add_error_too_many_lines(stmt.pos(), cursor.check);
+    }
+
+    fn check_decl_stmt(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        if self.enabled(WslV5Check::Decl) {
+            cursor.check = WslV5Check::Decl.as_str();
+            if self.number_of_statements_above(cursor) != 0 && !self.maybe_group_decl(stmt, cursor)
+            {
+                self.add_error_never_allow(stmt.pos(), cursor.check);
+            }
+        }
+        // deferred: maybeGroupDecl may have advanced the cursor.
+        let last_decl = match cursor.stmt() {
+            s @ Stmt::DeclStmt(_) => s,
+            _ => stmt,
+        };
+        self.check_after_decl(last_decl, cursor);
+    }
+
+    fn check_after_decl(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        let curr_tok = gen_decl_of(stmt).and_then(|g| g.tok);
+        self.check_newline_after(
+            stmt.end(),
+            stmt.end(),
+            stmt,
+            cursor,
+            WslV5Check::AfterDecl,
+            &|_, next, _| match (curr_tok, gen_decl_of(next)) {
+                (Some(t), Some(n)) => matches!(next, Stmt::DeclStmt(_)) && n.tok == Some(t),
+                _ => false,
+            },
+        );
+    }
+
+    fn check_defer(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        let Stmt::DeferStmt(d) = stmt else {
+            return;
+        };
+        if self.enabled(WslV5Check::Defer) {
+            cursor.check = WslV5Check::Defer.as_str();
+            let previous_node = cursor.previous_node();
+            let previous_is_defer = matches!(previous_node, Some(Stmt::DeferStmt(_)));
+            let previous_is_if = matches!(previous_node, Some(Stmt::IfStmt(_)));
+            let saved = cursor.idx;
+            let mut restore = false;
+            'body: {
+                if previous_is_if && self.number_of_statements_above(cursor) >= 2 {
+                    restore = true;
+                    cursor.previous();
+                    cursor.previous();
+                    if self.has_intersection(Some(stmt_ref(cursor.stmt())), Some(stmt_ref(stmt))) {
+                        break 'body;
+                    }
+                }
+                if previous_is_defer {
+                    break 'body;
+                }
+                if let Expr::FuncLit(fl) = &*d.call.fun {
+                    self.check_cuddling_block(stmt, &fl.body.list, &[], cursor);
+                    break 'body;
+                }
+                self.check_cuddling(stmt, cursor, true);
+            }
+            if restore {
+                cursor.idx = saved;
+            }
+        }
+        // deferred
+        self.check_newline_after(
+            stmt.end(),
+            stmt.end(),
+            stmt,
+            cursor,
+            WslV5Check::AfterDefer,
+            &|_, next, _| matches!(next, Stmt::DeferStmt(_)),
+        );
+    }
+
+    /// `checkError`.
+    fn check_error(
+        &mut self,
+        stmts_above: usize,
+        if_stmt: &'a Stmt,
+        previous_node: Option<&'a Stmt>,
+        cursor: &mut Cursor<'a>,
+    ) {
+        if !self.enabled(WslV5Check::Err) {
+            return;
+        }
+        if stmts_above > 0 {
+            return;
+        }
+        if let Stmt::LabeledStmt(_) = cursor.stmt() {
+            return;
+        }
+
+        let saved = cursor.idx;
+        self.check_error_inner(if_stmt, previous_node, cursor);
+        cursor.idx = saved;
+    }
+
+    fn check_error_inner(
+        &mut self,
+        if_stmt: &'a Stmt,
+        previous_node: Option<&'a Stmt>,
+        cursor: &mut Cursor<'a>,
+    ) {
+        let Some(err_ident) = self.is_err_not_nil_check(if_stmt) else {
+            return;
+        };
+
+        let mut previous_idents: Vec<&'a str> = Vec::new();
+        match previous_node {
+            Some(Stmt::AssignStmt(a)) => {
+                for lhs in &a.lhs {
+                    previous_idents.extend(self.idents(Some(expr_ref(lhs)), true));
+                }
+            }
+            Some(s @ Stmt::DeclStmt(_)) => {
+                if let Some(g) = gen_decl_of(s) {
+                    for spec in &g.specs {
+                        if let Spec::ValueSpec(vs) = spec {
+                            previous_idents.extend(vs.names.iter().map(|n| n.name.as_str()));
+                        }
+                    }
                 }
             }
             _ => {}
         }
+
+        if !idents_intersect(&[err_ident], &previous_idents) {
+            return;
+        }
+        let Some(previous_node) = previous_node else {
+            return;
+        };
+
+        cursor.check = WslV5Check::Err.as_str();
+
+        let previous_end_line = self.line_for(previous_node.end());
+
+        for cg in &self.comments {
+            if cg.pos.0 >= if_stmt.pos().0 {
+                break;
+            }
+            if cg.pos.0 < previous_node.end().0 || cg.end.0 > if_stmt.pos().0 {
+                continue;
+            }
+            if self.line_for(cg.end) != previous_end_line {
+                return;
+            }
+        }
+
+        let if_line = self.line_for(if_stmt.pos());
+        let (Some(remove_start), Some(remove_end)) =
+            (self.line_start(previous_end_line + 1), self.line_start(if_line))
+        else {
+            return;
+        };
+        self.add_error_remove_newline(remove_start, remove_end, cursor.check);
+
+        cursor.previous();
+
+        if self.number_of_statements_above(cursor) > 0 {
+            let insert = self.line_start_of(previous_node.pos());
+            self.add_error(remove_start, insert, insert, MSG_ABOVE, cursor.check);
+        }
+    }
+
+    fn check_expr_stmt(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        if self.enabled(WslV5Check::Expr) {
+            cursor.check = WslV5Check::Expr.as_str();
+            if !matches!(cursor.previous_node(), Some(Stmt::ExprStmt(_))) {
+                self.check_cuddling(stmt, cursor, false);
+            }
+        }
+        // deferred
+        self.check_newline_after(
+            stmt.end(),
+            stmt.end(),
+            stmt,
+            cursor,
+            WslV5Check::AfterExpr,
+            &|w, next, _| match next {
+                Stmt::ExprStmt(_) => true,
+                Stmt::DeferStmt(_) => {
+                    w.has_intersection(Some(stmt_ref(stmt)), Some(stmt_ref(next)))
+                }
+                _ => false,
+            },
+        );
+    }
+
+    fn check_go(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        let Stmt::GoStmt(g) = stmt else {
+            return;
+        };
+        if self.enabled(WslV5Check::Go) {
+            cursor.check = WslV5Check::Go.as_str();
+            if !matches!(cursor.previous_node(), Some(Stmt::GoStmt(_))) {
+                if let Expr::FuncLit(fl) = &*g.call.fun {
+                    self.check_cuddling_block(stmt, &fl.body.list, &[], cursor);
+                } else {
+                    self.check_cuddling(stmt, cursor, true);
+                }
+            }
+        }
+        // deferred
+        self.check_newline_after(
+            stmt.end(),
+            stmt.end(),
+            stmt,
+            cursor,
+            WslV5Check::AfterGo,
+            &|_, next, _| matches!(next, Stmt::GoStmt(_)),
+        );
+    }
+
+    fn check_if(&mut self, stmt: &'a Stmt, i: &'a IfStmt, cursor: &mut Cursor<'a>, is_else: bool) {
+        self.check_block(&i.body, cursor);
+
+        match i.else_.as_deref() {
+            Some(e @ Stmt::IfStmt(inner)) => self.check_if(e, inner, cursor, true),
+            Some(Stmt::BlockStmt(b)) => self.check_block(b, cursor),
+            _ => {}
+        }
+
+        if !is_else && self.enabled(WslV5Check::If) {
+            cursor.check = WslV5Check::If.as_str();
+            self.check_cuddling_block(stmt, &i.body.list, &[], cursor);
+        } else if !is_else && self.enabled(WslV5Check::Err) {
+            let previous_node = cursor.previous_node();
+            let n = self.number_of_statements_above(cursor);
+            self.check_error(n, stmt, previous_node, cursor);
+        }
+    }
+
+    fn check_inc_dec(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        if !self.enabled(WslV5Check::IncDec) {
+            return;
+        }
+        cursor.check = WslV5Check::IncDec.as_str();
+        self.check_cuddling_without_intersection(stmt, cursor);
+    }
+
+    fn check_label(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        let Stmt::LabeledStmt(l) = stmt else {
+            return;
+        };
+        if self.enabled(WslV5Check::Label) {
+            cursor.check = WslV5Check::Label.as_str();
+            if self.number_of_statements_above(cursor) != 0 {
+                self.add_error_never_allow(stmt.pos(), cursor.check);
+            }
+        }
+        // deferred
+        self.check_stmt(&l.stmt, cursor);
+    }
+
+    fn check_return(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        if !self.enabled(WslV5Check::Return) {
+            return;
+        }
+        cursor.check = WslV5Check::Return.as_str();
+        if cursor.len() <= 1 {
+            return;
+        }
+        if self.number_of_statements_above(cursor) == 0 {
+            return;
+        }
+        let first = cursor.nth(0);
+        if self.line_for(stmt.end()) - self.line_for(first.pos())
+            < self.config.branch_max_lines as i64
+        {
+            return;
+        }
+        self.add_error_too_many_lines(stmt.pos(), cursor.check);
+    }
+
+    fn check_send(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) {
+        let Stmt::SendStmt(s) = stmt else {
+            return;
+        };
+        if !self.enabled(WslV5Check::Send) {
+            return;
+        }
+        cursor.check = WslV5Check::Send.as_str();
+        // `ast.Inspect` keeps walking after a block: the last one wins.
+        let mut stmts: &'a [Stmt] = &[];
+        preorder_prune(expr_ref(&s.value), |n| {
+            if let NodeRef::BlockStmt(b) = n {
+                stmts = &b.list;
+                return false;
+            }
+            true
+        });
+        self.check_cuddling_block(stmt, stmts, &[], cursor);
+    }
+
+    fn check_case_trailing_newline(&mut self, body: &'a [Stmt], cursor: &mut Cursor<'a>) {
+        if body.is_empty() {
+            return;
+        }
+        let saved = cursor.idx;
+        if !cursor.next() {
+            cursor.idx = saved;
+            return;
+        }
+        let next_case_pos = match cursor.stmt() {
+            Stmt::CaseClause(c) => c.case,
+            Stmt::CommClause(c) => c.case,
+            _ => {
+                cursor.idx = saved;
+                return;
+            }
+        };
+        cursor.idx = saved;
+
+        let first = &body[0];
+        let last = &body[body.len() - 1];
+        let total_lines = self.line_for(next_case_pos) - self.line_for(first.pos());
+        if total_lines < self.config.case_max_lines as i64 {
+            return;
+        }
+
+        let last_end_line = self.line_for(last.end());
+        let next_case_line = self.line_for(next_case_pos);
+        let next_case_col = self.column_for(next_case_pos);
+
+        let mut last_or_comment_end = last.end();
+        let mut next_or_left_comment = next_case_pos;
+        let mut last_left_comment_end = NO_POS;
+
+        for cg in &self.comments {
+            if cg.pos.0 >= next_case_pos.0 {
+                break;
+            }
+            if cg.end.0 <= last.end().0 {
+                continue;
+            }
+            for c in &cg.list {
+                let cl = self.line_for(c.pos);
+                if cl <= last_end_line || cl >= next_case_line {
+                    continue;
+                }
+                let col = self.column_for(c.pos);
+                if col <= next_case_col {
+                    if last_left_comment_end == NO_POS {
+                        next_or_left_comment = c.pos;
+                    }
+                    last_left_comment_end = c.end;
+                } else {
+                    last_or_comment_end = c.end;
+                }
+            }
+        }
+
+        let last_or_comment_line = self.line_for(last_or_comment_end);
+        let next_or_leading_line = self.line_for(next_or_left_comment);
+
+        if last_left_comment_end != NO_POS {
+            let last_leading_end_line = self.line_for(last_left_comment_end);
+            if last_leading_end_line < next_case_line - 1 {
+                if let (Some(s), Some(e)) =
+                    (self.line_start(last_leading_end_line + 1), self.line_start(next_case_line))
+                {
+                    self.add_error_remove_newline(s, e, CHECK_CASE_TRAILING_NEWLINE);
+                }
+            }
+        }
+
+        if next_or_leading_line > last_or_comment_line + 1 {
+            return;
+        }
+
+        let insert = self.line_start_of(next_or_left_comment);
+        self.add_error(
+            last_or_comment_end,
+            insert,
+            insert,
+            MSG_BELOW,
+            CHECK_CASE_TRAILING_NEWLINE,
+        );
+    }
+
+    fn check_leading_newline(&mut self, start_pos: Pos, body: &'a [Stmt]) {
+        if !self.enabled(WslV5Check::LeadingWhitespace) {
+            return;
+        }
+        if body.is_empty() {
+            return;
+        }
+
+        let check = WslV5Check::LeadingWhitespace.as_str();
+        let open_line = self.line_for(start_pos);
+        let first_stmt_pos = body[0].pos();
+        let first_stmt_line = self.line_for(first_stmt_pos);
+
+        let mut leading: Vec<(Pos, Pos)> = Vec::new();
+        for cg in &self.comments {
+            if cg.pos.0 >= first_stmt_pos.0 {
+                break;
+            }
+            if cg.pos.0 > start_pos.0 {
+                leading.push((cg.pos, cg.end));
+            }
+        }
+
+        if leading.is_empty() {
+            if first_stmt_line > open_line + 1 {
+                if let (Some(s), Some(e)) =
+                    (self.line_start(open_line + 1), self.line_start(first_stmt_line))
+                {
+                    self.add_error_remove_newline(s, e, check);
+                }
+            }
+            return;
+        }
+
+        let mut first_content_line = first_stmt_line;
+        let mut last_comment_end_line = open_line;
+        for (p, e) in &leading {
+            let start_line = self.line_for(*p);
+            let end_line = self.line_for(*e);
+            if start_line > open_line && start_line < first_content_line {
+                first_content_line = start_line;
+            }
+            if end_line > last_comment_end_line {
+                last_comment_end_line = end_line;
+            }
+        }
+
+        if first_content_line > open_line + 1 {
+            if let (Some(s), Some(e)) =
+                (self.line_start(open_line + 1), self.line_start(first_content_line))
+            {
+                self.add_error_remove_newline(s, e, check);
+            }
+        }
+
+        if last_comment_end_line > open_line && first_stmt_line > last_comment_end_line + 1 {
+            if let (Some(s), Some(e)) =
+                (self.line_start(last_comment_end_line + 1), self.line_start(first_stmt_line))
+            {
+                self.add_error_remove_newline(s, e, check);
+            }
+        }
+    }
+
+    fn check_trailing_newline(&mut self, body: &'a BlockStmt) {
+        if !self.enabled(WslV5Check::TrailingWhitespace) {
+            return;
+        }
+        let Some(last) = body.list.last() else {
+            return;
+        };
+        if let Stmt::CaseClause(_) = last {
+            return;
+        }
+
+        let mut last_content_pos = last.end();
+        if let Stmt::LabeledStmt(l) = last {
+            if let Stmt::EmptyStmt(_) = &*l.stmt {
+                last_content_pos = last.pos();
+            }
+        }
+
+        for cg in &self.comments {
+            if cg.end.0 <= last_content_pos.0 {
+                continue;
+            }
+            if cg.pos.0 >= body.rbrace.0 {
+                break;
+            }
+            if cg.end.0 < body.rbrace.0 {
+                last_content_pos = cg.end;
+            }
+        }
+
+        let closing_line = self.line_for(body.rbrace);
+        let last_content_line = self.line_for(last_content_pos);
+
+        if closing_line > last_content_line + 1 {
+            if let (Some(s), Some(e)) =
+                (self.line_start(last_content_line + 1), self.line_start(closing_line))
+            {
+                self.add_error_remove_newline(s, e, WslV5Check::TrailingWhitespace.as_str());
+            }
+        }
+    }
+
+    /// `asGenDeclWithValueSpecs`.
+    fn as_gen_decl_with_value_specs(&self, n: Option<&'a Stmt>) -> Option<&'a GenDecl> {
+        let g = gen_decl_of(n?)?;
+        for spec in &g.specs {
+            let Spec::ValueSpec(vs) = spec else {
+                return None;
+            };
+            if self.commented_specs.contains(&value_spec_pos(vs).0) {
+                return None;
+            }
+        }
+        Some(g)
+    }
+
+    fn maybe_group_decl(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) -> bool {
+        let Some(first) = self.as_gen_decl_with_value_specs(cursor.previous_node()) else {
+            return false;
+        };
+        let first_pos = cursor.previous_node().map(|s| s.pos()).unwrap_or(NO_POS);
+        let Some(current) = self.as_gen_decl_with_value_specs(Some(stmt)) else {
+            return false;
+        };
+        if first.tok != current.tok {
+            return false;
+        }
+
+        let mut specs: Vec<&'a Spec> = first.specs.iter().chain(current.specs.iter()).collect();
+        let mut report: Vec<Pos> = vec![stmt.pos()];
+        let mut last_end = stmt.end();
+
+        loop {
+            let Some(peeked) = cursor.next_node() else {
+                break;
+            };
+            if self.line_for(last_end) < self.line_for(peeked.pos()) - 1 {
+                break;
+            }
+            let Some(next) = self.as_gen_decl_with_value_specs(Some(peeked)) else {
+                break;
+            };
+            if next.tok != first.tok {
+                break;
+            }
+            cursor.next();
+            specs.extend(next.specs.iter());
+            report.push(peeked.pos());
+            last_end = peeked.end();
+        }
+
+        let tok = first.tok.map(|t| t.to_string()).unwrap_or_default();
+        let mut buf = format!("{tok} (\n").into_bytes();
+        for spec in specs {
+            let mut spec_buf = Vec::new();
+            if format::node(&mut spec_buf, self.pass.fset(), PrintNode::Spec(spec)).is_err() {
+                return false;
+            }
+            buf.extend_from_slice(&spec_buf);
+            buf.push(b'\n');
+        }
+        buf.push(b')');
+        let fix = String::from_utf8_lossy(&buf).into_owned();
+
+        for p in report {
+            self.add_error_with_message_and_fix(
+                p,
+                first_pos,
+                last_end,
+                format!("{MSG_ABOVE} (never cuddle {})", WslV5Check::Decl.as_str()),
+                fix.clone(),
+            );
+        }
         true
-    });
-    out
+    }
+
+    fn maybe_check_block(
+        &mut self,
+        stmt: &'a Stmt,
+        block: &'a BlockStmt,
+        cursor: &mut Cursor<'a>,
+        check: WslV5Check,
+    ) {
+        self.check_block(block, cursor);
+
+        if self.enabled(check) {
+            cursor.check = check.as_str();
+            let (list, allowed): (&'a [Stmt], Vec<&'a str>) = match check {
+                WslV5Check::Switch | WslV5Check::TypeSwitch | WslV5Check::Select => {
+                    (&[], self.idents_from_case_arms(block))
+                }
+                _ => (&block.list, Vec::new()),
+            };
+            self.check_cuddling_block(stmt, list, &allowed, cursor);
+        }
+    }
+
+    fn idents_from_case_arms(&self, body: &'a BlockStmt) -> Vec<&'a str> {
+        let mut out: Vec<&'a str> = Vec::new();
+        let mut add = |v: Vec<&'a str>| {
+            for n in v {
+                if !out.contains(&n) {
+                    out.push(n);
+                }
+            }
+        };
+        for s in &body.list {
+            match s {
+                Stmt::CommClause(c) => add(self.stmt_idents(c.comm.as_deref(), true)),
+                Stmt::CaseClause(c) => {
+                    for e in &c.list {
+                        add(self.idents(Some(expr_ref(e)), true));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn comment_on_line_after(&self, node_end: Pos) -> Option<Pos> {
+        let node_end_line = self.line_for(node_end);
+        for cg in &self.comments {
+            if cg.end.0 <= node_end.0 {
+                continue;
+            }
+            let cl = self.line_for(cg.pos);
+            if cl == node_end_line {
+                continue;
+            }
+            if cl == node_end_line + 1 {
+                return Some(cg.pos);
+            }
+            break;
+        }
+        None
+    }
+
+    fn is_lock_or_unlock(&self, current: &'a Stmt, previous: Option<&'a Stmt>) -> bool {
+        if let Stmt::ExprStmt(_) = current {
+            return has_selector_call(stmt_ref(current), &["Unlock", "RWUnlock"]);
+        }
+        if let Some(p) = previous {
+            return has_selector_call(stmt_ref(p), &["Lock", "RWLock", "TryLock"]);
+        }
+        false
+    }
 }
 
-/// wsl's `hasIntersection`: do the two statements name a common identifier?
-fn has_intersection(a: &Stmt, b: &Stmt, skip: &HashSet<u32>) -> bool {
-    lists_overlap(&stmt_all_idents(a, skip), &stmt_all_idents(b, skip))
+fn universe_error(pass: &Pass<'_>) -> Option<TypeId> {
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    for oid in artifacts.objects.ids() {
+        let ObjectData::TypeName(tn) = artifacts.objects.get(oid) else {
+            continue;
+        };
+        if tn.name() != "error" {
+            continue;
+        }
+        if oid.pkg(&artifacts.objects).is_some() {
+            continue;
+        }
+        return tn.typ();
+    }
+    None
 }
 
 /// The node ids of identifiers `identsFromNode` filters out —
-/// `isTypeOrPredeclConst` plus `*types.Nil` and `*types.PkgName`.
-///
-/// Without this an assignment cuddled with a call that merely shares a *type*
-/// name would read as sharing a variable, and the `assign` check would go
-/// quiet where upstream reports.
+/// `isTypeOrPredeclConst` plus `*types.Nil` and `*types.PkgName`. An
+/// identifier the checker never resolved is *kept*, as upstream keeps it.
 fn ident_skip_set(pass: &Pass<'_>) -> HashSet<u32> {
     let mut skip = HashSet::new();
     let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
@@ -377,684 +1570,30 @@ fn ident_skip_set(pass: &Pass<'_>) -> HashSet<u32> {
             ObjectData::TypeName(_) => true,
             ObjectData::Nil(_) => true,
             ObjectData::PkgName(_) => true,
-            // Only the universe constants (`true`, `false`, `iota`), not every
-            // named constant.
-            ObjectData::Const(_) => obj.parent(objects).is_none(),
+            // `o.Parent() == types.Universe`: only the universe constants
+            // (`true`, `false`, `iota`), not every named constant. guff gives
+            // universe objects a parent scope too, so test for the package
+            // instead — the universe constants are the only ones without one.
+            ObjectData::Const(_) => obj.pkg(objects).is_none(),
             _ => false,
         };
         if drop {
             skip.insert(node);
         }
     };
+    // `Uses` wins over `Defs` upstream; an ident is in at most one of them.
     for (node, obj) in &info.uses {
         consider(*node, *obj);
     }
     for (node, obj) in &info.defs {
+        if info.uses.contains_key(node) {
+            continue;
+        }
         if let Some(obj) = obj {
             consider(*node, *obj);
         }
     }
     skip
-}
-
-fn is_assign_or_inc(stmt: &Stmt) -> bool {
-    matches!(stmt, Stmt::AssignStmt(_) | Stmt::IncDecStmt(_))
-}
-
-fn is_assign_decl_or_inc(stmt: &Stmt) -> bool {
-    matches!(
-        stmt,
-        Stmt::AssignStmt(_) | Stmt::DeclStmt(_) | Stmt::IncDecStmt(_)
-    )
-}
-
-fn cuddle_target(
-    stmt: &Stmt,
-    options: &WslV5Options,
-) -> Vec<String> {
-    if options.allow_whole_block {
-        return whole_block_idents(stmt);
-    }
-    let mut v = find_lhs(stmt);
-    v.extend(find_rhs(stmt));
-    if options.allow_first_in_block {
-        if let Some(first) = first_body_stmt(stmt) {
-            v.extend(find_lhs(first));
-            v.extend(find_rhs(first));
-        }
-    }
-    v
-}
-
-fn n_cuddled_before(fset: &FileSet, stmts: &[Stmt], i: usize) -> usize {
-    let mut n = 0;
-    let mut cur = i;
-    while cur > 0 {
-        let prev = &stmts[cur - 1];
-        let curr = &stmts[cur];
-        if stmt_end(fset, prev) + 1 != stmt_start(fset, curr) {
-            break;
-        }
-        n += 1;
-        cur -= 1;
-    }
-    n
-}
-
-fn check_enabled(options: &WslV5Options, check: WslV5Check) -> bool {
-    options.checks.contains(&check)
-}
-
-fn msg_invalid(check: &str) -> String {
-    format!("{MSG_ABOVE} (invalid statement above {check})")
-}
-
-fn msg_no_shared(check: &str) -> String {
-    format!("{MSG_ABOVE} (no shared variables above {check})")
-}
-
-fn msg_not_shared(check: &str) -> String {
-    format!("{MSG_ABOVE} (variable not shared with {check})")
-}
-
-fn msg_too_many(check: &str) -> String {
-    format!("{MSG_ABOVE} (too many statements above {check})")
-}
-
-fn msg_too_many_lines(check: &str) -> String {
-    format!("{MSG_ABOVE} (too many lines above {check})")
-}
-
-fn msg_never(check: &str) -> String {
-    format!("{MSG_ABOVE} (never cuddle {check})")
-}
-
-fn is_err_not_nil_check(stmt: &Stmt) -> Option<String> {
-    let Stmt::IfStmt(ifs) = stmt else {
-        return None;
-    };
-    if ifs.init.is_some() {
-        return None;
-    }
-    let Expr::BinaryExpr(b) = &ifs.cond else {
-        return None;
-    };
-    if b.op != guff::token::Token::NEQ {
-        return None;
-    }
-    // err != nil  /  nil != err
-    let (err_side, nil_side) = if matches!(&*b.y, Expr::Ident(id) if id.name == "nil") {
-        (&*b.x, &*b.y)
-    } else if matches!(&*b.x, Expr::Ident(id) if id.name == "nil") {
-        (&*b.y, &*b.x)
-    } else {
-        return None;
-    };
-    let _ = nil_side;
-    let Expr::Ident(err) = err_side else {
-        return None;
-    };
-    // Upstream checks Implements(error); we approximate with name "err" / "*err*".
-    if err.name == "err" || err.name.ends_with("Err") || err.name.starts_with("err") {
-        Some(err.name.clone())
-    } else {
-        None
-    }
-}
-
-fn assign_defines_err(stmt: &Stmt, err_name: &str) -> bool {
-    find_lhs(stmt).iter().any(|n| n == err_name)
-}
-
-/// `checkError`'s own `previousIdents`, which is **not** `identsFromNode`:
-/// upstream builds it from the left-hand side of an `*ast.AssignStmt` and the
-/// names of a `*ast.DeclStmt`, and from nothing else (wsl v5.8.0 `wsl.go:777`).
-/// So an `if` above whose *init* assigns `err` contributes no idents, the
-/// intersection is empty, and upstream returns before reporting anything.
-///
-/// authelia's `parseAttributeURI` is exactly that shape:
-///
-/// ```go
-/// if uri, err = url.ParseRequestURI(value); err == nil {
-///     …
-/// }
-///
-/// if err != nil {
-/// ```
-///
-/// `find_lhs` answers the wider question (it reaches into an `if` cond), which
-/// is right for `checkCuddlingMaxAllowed` and wrong here.
-fn err_declared_directly_above(stmt: &Stmt, err_name: &str) -> bool {
-    match stmt {
-        Stmt::AssignStmt(_) | Stmt::DeclStmt(_) => {
-            find_lhs(stmt).iter().any(|n| n == err_name)
-        }
-        _ => false,
-    }
-}
-
-/// Upstream bails out of `checkError` when a comment sits between the error
-/// assignment and the `if`, unless that comment ends on the assignment's own
-/// last line — i.e. unless it is a trailing comment (wsl v5.8.0 `wsl.go:803`).
-/// A comment on its own line is content the author put there deliberately, and
-/// removing the blank line would move it.
-///
-/// Compared by line, not position: the production typecheck parses without
-/// comments, so `comment_lines` comes from a re-parse with its own `FileSet`
-/// (see `check_leading_trailing` for the same constraint).
-fn comment_blocks_err_cuddle(
-    comment_lines: &[(i64, i64)],
-    prev_end_line: i64,
-    if_line: i64,
-) -> bool {
-    comment_lines.iter().any(|&(cg_start, cg_end)| {
-        cg_start >= prev_end_line && cg_start < if_line && cg_end != prev_end_line
-    })
-}
-
-fn check_leading_trailing(
-    fset: &FileSet,
-    comment_lines: &[(i64, i64)],
-    block: &BlockStmt,
-    options: &WslV5Options,
-    pending: &mut Pending,
-) {
-    if block.list.is_empty() {
-        return;
-    }
-    let start = line(fset, Pos(block.lbrace.0 + 1));
-    let end = line(fset, block.rbrace);
-    if start == end {
-        return;
-    }
-    let first = &block.list[0];
-    if check_enabled(options, WslV5Check::LeadingWhitespace) {
-        // A comment between `{` and the first statement is *content*, so the
-        // gap is measured to the comment, not past it. Upstream then makes a
-        // second check for a blank line between the comments and the first
-        // statement. Without this, `func f() {` followed by `//nolint:…` and
-        // then the first statement reads as a leading blank line.
-        // (wsl v5.8.0 `wsl.go` checkLeadingNewline.)
-        let first_stmt_line = stmt_start(fset, first);
-        // Comments are compared by *line*, not position: the production
-        // typecheck parses without comments, so these come from a re-parse
-        // with its own `FileSet` (see `run`). Line numbers agree between two
-        // parses of the same source; raw positions do not.
-        let mut first_content_line = first_stmt_line;
-        let mut last_comment_end_line = start;
-        let mut saw_comment = false;
-        for &(cg_start, cg_end) in comment_lines {
-            if cg_start <= start || cg_start >= first_stmt_line {
-                continue;
-            }
-            saw_comment = true;
-            if cg_start < first_content_line {
-                first_content_line = cg_start;
-            }
-            if cg_end > last_comment_end_line {
-                last_comment_end_line = cg_end;
-            }
-        }
-        if first_content_line > start + 1 {
-            let edits = remove_lines(fset, block.lbrace, start + 1, first_content_line);
-            pending.push((
-                report_at(&edits, block.lbrace.0 as u32 + 1),
-                MSG_BLOCK_START.into(),
-                edits,
-            ));
-        }
-        // A blank line between the leading comments and the first statement is
-        // its own diagnostic upstream.
-        if saw_comment
-            && last_comment_end_line > start
-            && first_stmt_line > last_comment_end_line + 1
-        {
-            let edits =
-                remove_lines(fset, block.lbrace, last_comment_end_line + 1, first_stmt_line);
-            pending.push((
-                report_at(&edits, block.lbrace.0 as u32 + 1),
-                MSG_BLOCK_START.into(),
-                edits,
-            ));
-        }
-    }
-    let last = block.list.last().unwrap();
-    if check_enabled(options, WslV5Check::TrailingWhitespace)
-        && end > stmt_end(fset, last) + 1
-    {
-        let edits = remove_lines(fset, block.rbrace, stmt_end(fset, last) + 1, end);
-        pending.push((
-            report_at(&edits, block.rbrace.0 as u32),
-            MSG_BLOCK_END.into(),
-            edits,
-        ));
-    }
-}
-
-fn check_err_cuddle(
-    fset: &FileSet,
-    comment_lines: &[(i64, i64)],
-    stmts: &[Stmt],
-    i: usize,
-    options: &WslV5Options,
-    pending: &mut Pending,
-) {
-    if !check_enabled(options, WslV5Check::Err) || i == 0 {
-        return;
-    }
-    let stmt = &stmts[i];
-    let Some(err_name) = is_err_not_nil_check(stmt) else {
-        return;
-    };
-    let prev = &stmts[i - 1];
-    if !err_declared_directly_above(prev, &err_name) {
-        return;
-    }
-    let prev_end_line = stmt_end(fset, prev);
-    let if_line = stmt_start(fset, stmt);
-    if comment_blocks_err_cuddle(comment_lines, prev_end_line, if_line) {
-        return;
-    }
-    // Gap between err assign and if → remove whitespace. Upstream reports the
-    // *removal range*, whose start is `file.LineStart(previousEndLine + 1)` —
-    // column 1 of the first blank line, not the assignment above it
-    // (wsl v5.8.0 `wsl.go:827`).
-    if prev_end_line + 1 < if_line {
-        let pos = fset
-            .file(prev.pos())
-            .map(|f| f.line_start(prev_end_line as usize + 1))
-            .unwrap_or_else(|| prev.pos());
-        pending.push((
-            pos.0 as u32,
-            format!("{MSG_REMOVE} (err)"),
-            remove_lines(fset, prev.pos(), prev_end_line + 1, if_line),
-        ));
-    }
-}
-
-/// `checkCuddlingMaxAllowed`.
-///
-/// `enforce_limit` is upstream's parameter of the same name, and only
-/// `checkExprStmt` passes it `false` (wsl v5.8.0 `wsl.go:867`). It gates *both*
-/// the `err`-precedence branch and the `cuddle-max-statements` limit, so an
-/// expression statement is never reported for having too many statements above
-/// it — only for cuddling an invalid type or sharing no identifier.
-/// `unlabeledStmt`: the statement under any number of labels.
-fn unlabeled_stmt(mut s: &Stmt) -> &Stmt {
-    while let Stmt::LabeledStmt(l) = s {
-        s = &l.stmt;
-    }
-    s
-}
-
-fn check_cuddle_blockish(
-    fset: &FileSet,
-    stmts: &[Stmt],
-    i: usize,
-    check_name: &str,
-    enforce_limit: bool,
-    options: &WslV5Options,
-    pending: &mut Pending,
-) {
-    let stmt = &stmts[i];
-    // `unlabeledStmt(previousNode)` (v5.9): `L: x := 1` above shares `x`
-    // like `x := 1` does. Positions still come from the statements as written.
-    let prev = unlabeled_stmt(&stmts[i - 1]);
-    let n_above = n_cuddled_before(fset, stmts, i);
-    if n_above == 0 {
-        return;
-    }
-
-    if !is_assign_decl_or_inc(prev)
-        && !matches!(stmt, Stmt::DeferStmt(_) | Stmt::GoStmt(_))
-    {
-        pending.push((stmt.pos().0 as u32, msg_invalid(check_name), insert_at(fset, stmt.pos())));
-        return;
-    }
-
-    let assigned_above = find_lhs(prev);
-    let target = cuddle_target(stmt, options);
-    if !lists_overlap(&assigned_above, &target)
-        && !lists_overlap(&find_rhs(prev), &target)
-    {
-        // Decl above may also contribute names via find_lhs.
-        pending.push((stmt.pos().0 as u32, msg_no_shared(check_name), insert_at(fset, stmt.pos())));
-        return;
-    }
-
-    if !enforce_limit {
-        return;
-    }
-
-    // err check always wins over cuddle-max when enabled. The report is at
-    // `cursor.NthPrevious(1)` — the err assignment itself.
-    if check_enabled(options, WslV5Check::Err) {
-        if let Some(err_name) = is_err_not_nil_check(stmt) {
-            if assign_defines_err(prev, &err_name) {
-                if n_above > 1 {
-                    let extra = &stmts[i - 1];
-                    pending.push((extra.pos().0 as u32, msg_too_many(check_name), insert_at(fset, extra.pos())));
-                }
-                return;
-            }
-        }
-    }
-
-    // `countValidCuddledStatements`: walk back over the cuddled statements
-    // as written — a labeled one is not an assignment, so it ends the run —
-    // counting those that share a name with the target, up to `limit`.
-    // `true` when the walk stopped at one that shares nothing.
-    let relaxes = matches!(stmt, Stmt::DeferStmt(_) | Stmt::GoStmt(_));
-    let count_valid = |limit: usize| -> (usize, bool) {
-        let mut count = 0;
-        let mut cur = i;
-        while cur > 0 {
-            let p = &stmts[cur - 1];
-            if stmt_end(fset, p) + 1 != stmt_start(fset, &stmts[cur]) {
-                break;
-            }
-            if count >= limit {
-                break;
-            }
-            if !is_assign_decl_or_inc(p) && !relaxes {
-                break;
-            }
-            let mut idents = find_lhs(p);
-            idents.extend(find_rhs(p));
-            if !lists_overlap(&idents, &target) {
-                return (count, true);
-            }
-            count += 1;
-            cur -= 1;
-        }
-        (count, false)
-    };
-
-    let max = options.cuddle_max_statements;
-    if check_enabled(options, WslV5Check::CuddleGroup) {
-        // The cuddled chain is a unit: any statement that shares nothing, or
-        // too many that do, separates the whole group from the trigger.
-        let (shared, stopped) = count_valid(usize::MAX);
-        if stopped || shared > max {
-            pending.push((stmt.pos().0 as u32, msg_too_many(check_name), insert_at(fset, stmt.pos())));
-        }
-        return;
-    }
-    let (allowed, stopped) = count_valid(max);
-    if n_above <= allowed {
-        return;
-    }
-    // `cursor.NthPrevious(allowedCount)`: the statement itself when none is
-    // allowed.
-    let node = &stmts[i - allowed];
-    let msg = if stopped {
-        msg_not_shared(check_name)
-    } else {
-        msg_too_many(check_name)
-    };
-    pending.push((node.pos().0 as u32, msg, insert_at(fset, node.pos())));
-}
-
-fn check_statements(
-    fset: &FileSet,
-    skip: &HashSet<u32>,
-    comment_lines: &[(i64, i64)],
-    stmts: &[Stmt],
-    options: &WslV5Options,
-    pending: &mut Pending,
-) {
-    for (i, stmt) in stmts.iter().enumerate() {
-        match stmt {
-            Stmt::IfStmt(ifs) => {
-                check_block(fset, skip, comment_lines, &ifs.body, options, pending);
-                if let Some(else_) = &ifs.else_ {
-                    walk_else(fset, skip, comment_lines, else_, options, pending);
-                }
-            }
-            Stmt::RangeStmt(r) => check_block(fset, skip, comment_lines, &r.body, options, pending),
-            Stmt::ForStmt(f) => check_block(fset, skip, comment_lines, &f.body, options, pending),
-            Stmt::SwitchStmt(s) => {
-                for c in &s.body.list {
-                    if let Stmt::CaseClause(cc) = c {
-                        check_statements(fset, skip, comment_lines, &cc.body, options, pending);
-                    }
-                }
-            }
-            Stmt::TypeSwitchStmt(s) => {
-                for c in &s.body.list {
-                    if let Stmt::CaseClause(cc) = c {
-                        check_statements(fset, skip, comment_lines, &cc.body, options, pending);
-                    }
-                }
-            }
-            Stmt::SelectStmt(s) => {
-                for c in &s.body.list {
-                    if let Stmt::CommClause(cc) = c {
-                        check_statements(fset, skip, comment_lines, &cc.body, options, pending);
-                    }
-                }
-            }
-            Stmt::AssignStmt(a) => {
-                for r in &a.rhs {
-                    if let Expr::FuncLit(fl) = r {
-                        check_block(fset, skip, comment_lines, &fl.body, options, pending);
-                    }
-                }
-            }
-            Stmt::ExprStmt(e) => {
-                if let Expr::CallExpr(c) = &e.x {
-                    if let Expr::FuncLit(fl) = &*c.fun {
-                        check_block(fset, skip, comment_lines, &fl.body, options, pending);
-                    }
-                }
-            }
-            Stmt::DeferStmt(d) => {
-                if let Expr::FuncLit(fl) = &*d.call.fun {
-                    check_block(fset, skip, comment_lines, &fl.body, options, pending);
-                }
-            }
-            Stmt::GoStmt(g) => {
-                if let Expr::FuncLit(fl) = &*g.call.fun {
-                    check_block(fset, skip, comment_lines, &fl.body, options, pending);
-                }
-            }
-            Stmt::LabeledStmt(l) => {
-                // Labels recurse into labeled statement.
-                check_statements(fset, skip, comment_lines, std::slice::from_ref(l.stmt.as_ref()), options, pending);
-            }
-            _ => {}
-        }
-
-        if i == 0 {
-            continue;
-        }
-        check_err_cuddle(fset, comment_lines, stmts, i, options, pending);
-
-        let prev = &stmts[i - 1];
-        let cuddled = stmt_end(fset, prev) + 1 == stmt_start(fset, stmt);
-        if !cuddled {
-            continue;
-        }
-
-        match stmt {
-            Stmt::IfStmt(_) if check_enabled(options, WslV5Check::If) => {
-                check_cuddle_blockish(fset, stmts, i, "if", true, options, pending);
-            }
-            Stmt::ReturnStmt(_) if check_enabled(options, WslV5Check::Return) => {
-                if stmts.is_empty() {
-                    continue;
-                }
-                let first = &stmts[0];
-                let last = stmts.last().unwrap();
-                if stmt_end(fset, last) - stmt_start(fset, first) < options.branch_max_lines as i64
-                {
-                    continue;
-                }
-                pending.push((stmt.pos().0 as u32, msg_too_many_lines("return"), insert_at(fset, stmt.pos())));
-            }
-            Stmt::BranchStmt(_) if check_enabled(options, WslV5Check::Branch) => {
-                let first = &stmts[0];
-                let last = stmts.last().unwrap();
-                if stmt_end(fset, last) - stmt_start(fset, first) < options.branch_max_lines as i64
-                {
-                    continue;
-                }
-                pending.push((stmt.pos().0 as u32, msg_too_many_lines("branch"), insert_at(fset, stmt.pos())));
-            }
-            Stmt::AssignStmt(a) => {
-                let is_append = a.rhs.iter().any(|e| {
-                    matches!(
-                        e,
-                        Expr::CallExpr(c)
-                            if matches!(&*c.fun, Expr::Ident(id) if id.name == "append")
-                    )
-                });
-                if is_append && check_enabled(options, WslV5Check::Append) {
-                    let assigned_above = find_lhs(prev);
-                    let called_above = find_rhs(prev);
-                    let rhs = find_rhs(stmt);
-                    let mut above = assigned_above;
-                    above.extend(called_above);
-                    if !lists_overlap(&above, &rhs) {
-                        pending.push((stmt.pos().0 as u32, msg_no_shared("append"), insert_at(fset, stmt.pos())));
-                    }
-                    continue;
-                }
-                if !check_enabled(options, WslV5Check::Assign) {
-                    continue;
-                }
-                if is_assign_or_inc(prev) {
-                    continue;
-                }
-                if matches!(prev, Stmt::ExprStmt(_)) {
-                    // Upstream only rejects expr→assign outright once the
-                    // (non-default) `assign-expr` check is on. With the default
-                    // set, an assignment may cuddle an expression statement
-                    // *when the two share an identifier* — the common
-                    // `assert.Equal(t, …, c.Now())` / `c.now = …` shape.
-                    // (wsl v5.8.0 `wsl.go` checkAssign: the `CheckAssignExpr`
-                    // guard around `hasIntersection`.)
-                    if !check_enabled(options, WslV5Check::AssignExpr)
-                        && has_intersection(stmt, prev, skip)
-                    {
-                        continue;
-                    }
-                    pending.push((stmt.pos().0 as u32, msg_invalid("assign"), insert_at(fset, stmt.pos())));
-                    continue;
-                }
-                if is_assign_decl_or_inc(prev) {
-                    continue;
-                }
-                // After blocks etc.
-                if matches!(
-                    prev,
-                    Stmt::IfStmt(_)
-                        | Stmt::ForStmt(_)
-                        | Stmt::RangeStmt(_)
-                        | Stmt::SwitchStmt(_)
-                        | Stmt::TypeSwitchStmt(_)
-                        | Stmt::SelectStmt(_)
-                ) {
-                    pending.push((stmt.pos().0 as u32, msg_invalid("assign"), insert_at(fset, stmt.pos())));
-                }
-            }
-            Stmt::IncDecStmt(_) if check_enabled(options, WslV5Check::IncDec) => {
-                if is_assign_or_inc(prev) {
-                    continue;
-                }
-                pending.push((stmt.pos().0 as u32, msg_invalid("inc-dec"), insert_at(fset, stmt.pos())));
-            }
-            Stmt::DeclStmt(_) if check_enabled(options, WslV5Check::Decl) => {
-                // Simplified: never cuddle decl (grouping DEFERRED).
-                pending.push((stmt.pos().0 as u32, msg_never("decl"), insert_at(fset, stmt.pos())));
-            }
-            Stmt::ExprStmt(_) if check_enabled(options, WslV5Check::Expr) => {
-                if matches!(prev, Stmt::ExprStmt(_)) {
-                    continue;
-                }
-                check_cuddle_blockish(fset, stmts, i, "expr", false, options, pending);
-            }
-            Stmt::DeferStmt(_) if check_enabled(options, WslV5Check::Defer) => {
-                if matches!(prev, Stmt::DeferStmt(_)) {
-                    continue;
-                }
-                // Allow: assign / if-err / defer chain with shared var.
-                if matches!(prev, Stmt::IfStmt(_)) {
-                    let n = n_cuddled_before(fset, stmts, i);
-                    if n >= 2 {
-                        let before_if = &stmts[i - 2];
-                        let target = find_rhs(stmt);
-                        if lists_overlap(&find_lhs(before_if), &target)
-                            || lists_overlap(&find_rhs(before_if), &target)
-                        {
-                            continue;
-                        }
-                    }
-                }
-                check_cuddle_blockish(fset, stmts, i, "defer", true, options, pending);
-            }
-            Stmt::GoStmt(_) if check_enabled(options, WslV5Check::Go) => {
-                if matches!(prev, Stmt::GoStmt(_)) {
-                    continue;
-                }
-                check_cuddle_blockish(fset, stmts, i, "go", true, options, pending);
-            }
-            Stmt::RangeStmt(_) if check_enabled(options, WslV5Check::Range) => {
-                check_cuddle_blockish(fset, stmts, i, "range", true, options, pending);
-            }
-            Stmt::ForStmt(_) if check_enabled(options, WslV5Check::For) => {
-                check_cuddle_blockish(fset, stmts, i, "for", true, options, pending);
-            }
-            Stmt::SwitchStmt(_) if check_enabled(options, WslV5Check::Switch) => {
-                check_cuddle_blockish(fset, stmts, i, "switch", true, options, pending);
-            }
-            Stmt::TypeSwitchStmt(_) if check_enabled(options, WslV5Check::TypeSwitch) => {
-                check_cuddle_blockish(fset, stmts, i, "type-switch", true, options, pending);
-            }
-            Stmt::SelectStmt(_) if check_enabled(options, WslV5Check::Select) => {
-                check_cuddle_blockish(fset, stmts, i, "select", true, options, pending);
-            }
-            Stmt::SendStmt(_) if check_enabled(options, WslV5Check::Send) => {
-                check_cuddle_blockish(fset, stmts, i, "send", true, options, pending);
-            }
-            Stmt::LabeledStmt(_) if check_enabled(options, WslV5Check::Label) => {
-                pending.push((stmt.pos().0 as u32, msg_never("label"), insert_at(fset, stmt.pos())));
-            }
-            _ => {}
-        }
-    }
-}
-
-fn walk_else(
-    fset: &FileSet,
-    skip: &HashSet<u32>,
-    comment_lines: &[(i64, i64)],
-    else_: &Stmt,
-    options: &WslV5Options,
-    pending: &mut Pending,
-) {
-    match else_ {
-        Stmt::BlockStmt(b) => check_block(fset, skip, comment_lines, b, options, pending),
-        Stmt::IfStmt(e) => {
-            check_block(fset, skip, comment_lines, &e.body, options, pending);
-            if let Some(next) = &e.else_ {
-                walk_else(fset, skip, comment_lines, next, options, pending);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn check_block(
-    fset: &FileSet,
-    skip: &HashSet<u32>,
-    comment_lines: &[(i64, i64)],
-    block: &BlockStmt,
-    options: &WslV5Options,
-    pending: &mut Pending,
-) {
-    check_leading_trailing(fset, comment_lines, block, options, pending);
-    check_statements(fset, skip, comment_lines, &block.list, options, pending);
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -1067,57 +1606,113 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .cloned()
         .unwrap_or_default();
 
-    let mut pending: Pending = Vec::new();
-    let fset = pass.fset().clone();
     let skip = ident_skip_set(pass);
-    let want_comments = check_enabled(&options, WslV5Check::LeadingWhitespace);
-    let paths = pass.pkg().compiled_go_files.clone();
-    for (i, file) in pass.files().iter().enumerate() {
-        // `leading-whitespace` has to know where the comments are, and the
-        // production typecheck parses without them, so the file is re-parsed
-        // comments-only — but only when that check is on.
-        let comment_lines: Vec<(i64, i64)> = if want_comments {
-            if file.comments.is_empty() {
-                paths
-                    .get(i)
-                    .and_then(|p| reparse_comment_lines(p, pass.pkg().source_bytes(i)))
-                    .unwrap_or_default()
-            } else {
-                file.comments
-                    .iter()
-                    .map(|cg| (line(&fset, cg.pos()), line(&fset, cg.end())))
-                    .collect()
+    let mut err_iface: Option<ErrIface> = None;
+    let mut out: Vec<(Pos, Issue)> = Vec::new();
+
+    {
+        let pass_ref: &Pass<'_> = pass;
+        for file in pass_ref.files() {
+            let Some(pfile) = pass_ref.fset().file(file.pos()) else {
+                continue;
+            };
+            if !pfile.name().ends_with(".go") {
+                continue;
             }
-        } else {
-            Vec::new()
-        };
-        for decl in &file.decls {
-            if let Decl::FuncDecl(f) = decl {
-                if let Some(body) = &f.body {
-                    check_block(&fset, &skip, &comment_lines, body, &options, &mut pending);
+
+            // Function bodies in `ast.Inspect` order: a FuncDecl's body, then
+            // the function literals under it.
+            let mut bodies: Vec<&BlockStmt> = Vec::new();
+            preorder_prune(NodeRef::File(file), |n| {
+                match n {
+                    NodeRef::FuncDecl(f) => {
+                        if let Some(b) = &f.body {
+                            bodies.push(b);
+                        }
+                    }
+                    NodeRef::FuncLit(f) => bodies.push(&f.body),
+                    _ => {}
+                }
+                true
+            });
+            if bodies.is_empty() {
+                continue;
+            }
+
+            let mut comments_out: Vec<CommentGroupPos> = Vec::new();
+            let mut commented_specs: HashSet<i64> = HashSet::new();
+            if let Some(r) = comments::reparse_with_comments(pass_ref, file) {
+                for cg in &r.file.comments {
+                    let list: Vec<CommentPos> = cg
+                        .list
+                        .iter()
+                        .map(|c| {
+                            let p = r.rebase(c.slash);
+                            CommentPos { pos: p, end: Pos(p.0 + c.text.len() as i64) }
+                        })
+                        .collect();
+                    let (Some(f), Some(l)) = (list.first(), list.last()) else {
+                        continue;
+                    };
+                    comments_out.push(CommentGroupPos { pos: f.pos, end: l.end, list });
+                }
+                // go/parser hands an ungrouped declaration's spec a nil Doc
+                // (`f(nil, keyword, 0)`; the lead comment is the GenDecl's),
+                // while guff's parser copies the GenDecl doc onto that spec —
+                // so a spec's own Doc only counts inside parentheses.
+                preorder_prune(NodeRef::File(&r.file), |n| {
+                    if let NodeRef::GenDecl(g) = n {
+                        let grouped = g.lparen.is_valid();
+                        for spec in &g.specs {
+                            if let Spec::ValueSpec(vs) = spec {
+                                if (grouped && vs.doc.is_some()) || vs.comment.is_some() {
+                                    commented_specs.insert(r.rebase(value_spec_pos(vs)).0);
+                                }
+                            }
+                        }
+                    }
+                    true
+                });
+            }
+
+            let mut w = Wsl {
+                pass: pass_ref,
+                file: pfile,
+                comments: comments_out,
+                commented_specs,
+                config: &options,
+                skip: &skip,
+                err_iface: &mut err_iface,
+                issues: HashMap::new(),
+                order: Vec::new(),
+            };
+            for b in bodies {
+                let empty: &[Stmt] = &[];
+                let mut c = Cursor::new(empty);
+                w.check_block(b, &mut c);
+            }
+            let Wsl { mut issues, order, .. } = w;
+            for k in order {
+                if let Some(iss) = issues.remove(&k) {
+                    out.push((Pos(k), iss));
                 }
             }
         }
-        // Also walk package-level FuncLit assigned in vars? Upstream walks
-        // FuncLit via Inspect; we cover nested FuncLits inside function bodies.
     }
 
-    for (pos, message, edits) in pending {
-        if edits.is_empty() {
-            pass.reportf(pos, message);
-            continue;
-        }
+    for (pos, iss) in out {
         pass.report(Diagnostic {
-            pos,
-            message,
+            pos: pos.0 as u32,
+            message: iss.message,
             suggested_fixes: vec![SuggestedFix {
                 message: String::new(),
-                text_edits: edits
+                text_edits: iss
+                    .fixes
                     .into_iter()
-                    .map(|(from, to, text)| TextEdit {
-                        pos: from,
-                        end: to,
-                        new_text: text.into(),
+                    .map(|(s, e, t)| TextEdit {
+                        pos: s.0 as u32,
+                        end: e.0 as u32,
+                        new_text: t,
                     })
                     .collect(),
             }],

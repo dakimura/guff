@@ -1,0 +1,462 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-after-block
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-after-block/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/after_block/blockstatements/blockstatements.go
++++ b/after_block/blockstatements/blockstatements.go
+@@ -7,6 +7,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("next statement")
+ }
+ 
+@@ -66,6 +67,7 @@
+ 	} else {
+ 		fmt.Println("not positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("next statement")
+ }
+ 
+@@ -100,6 +102,7 @@
+ 	} else {
+ 		fmt.Println("zero")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("next statement")
+ }
+ 
+@@ -107,6 +110,7 @@
+ 	for i := 0; i < 5; i++ {
+ 		fmt.Println(i)
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after loop")
+ }
+ 
+@@ -129,6 +133,7 @@
+ 	for _, item := range items {
+ 		fmt.Println(item)
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after loop")
+ }
+ 
+@@ -146,11 +151,14 @@
+ 	switch x {
+ 	case 1:
+ 		fmt.Println("one") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		fmt.Println("two") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		fmt.Println("other")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after switch")
+ }
+ 
+@@ -175,9 +183,11 @@
+ 	select {
+ 	case v := <-ch:
+ 		fmt.Println(v) // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		fmt.Println("default")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after select")
+ }
+ 
+@@ -200,6 +210,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	for i := 0; i < x; i++ {
+ 		fmt.Println(i)
+ 	}
+@@ -217,8 +228,10 @@
+ 		if y > 0 {
+ 			fmt.Println("both positive")
+ 		} // want `missing whitespace below this line \(after-block\)`
++
+ 		fmt.Println("x positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after outer if")
+ }
+ 
+@@ -241,8 +254,10 @@
+ 		for j := 0; j < 3; j++ {
+ 			fmt.Println(i, j)
+ 		} // want `missing whitespace below this line \(after-block\)`
++
+ 		fmt.Println("inner loop done")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after outer loop")
+ }
+ 
+@@ -267,10 +282,13 @@
+ 		case 2:
+ 			fmt.Println("x=1, y=2")
+ 		} // want `missing whitespace below this line \(after-block\)`
++
+ 		fmt.Println("x=1") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		fmt.Println("x=2")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after outer switch")
+ }
+ 
+@@ -299,9 +317,11 @@
+ 			switch i {
+ 			case 0:
+ 				fmt.Println("zero") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 			case 2:
+ 				fmt.Println("two")
+ 			} // want `missing whitespace below this line \(after-block\)`
++
+ 			fmt.Println("even")
+ 		}
+ 
+@@ -316,11 +336,14 @@
+ 	switch v := a.(type) {
+ 	case string:
+ 		fmt.Println("string:", v) // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case int:
+ 		fmt.Println("int:", v) // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		fmt.Println("unknown type")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after type switch")
+ }
+ 
+--- a/after_block/caseclauses/caseclauses.go
++++ b/after_block/caseclauses/caseclauses.go
+@@ -8,8 +8,10 @@
+ 	switch x {
+ 	case 1:
+ 		fmt.Println("one") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		fmt.Println("two") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		fmt.Println("other") // No blank line needed before }
+ 	}
+@@ -56,6 +58,7 @@
+ 	case 1:
+ 		fmt.Println("one")
+ 		fmt.Println("still one") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		fmt.Println("two")
+ 	}
+@@ -68,6 +71,7 @@
+ 	case 1:
+ 		fmt.Println("one")
+ 		fallthrough // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		fmt.Println("two")
+ 	}
+@@ -80,8 +84,10 @@
+ 	select {
+ 	case v := <-ch1:
+ 		fmt.Println(v) // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case ch2 <- 42:
+ 		fmt.Println("sent") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		fmt.Println("default")
+ 	}
+@@ -109,8 +115,10 @@
+ 	switch v := x.(type) {
+ 	case string:
+ 		fmt.Println("string:", v) // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case int:
+ 		fmt.Println("int:", v) // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		fmt.Println("unknown") // No blank line needed before }
+ 	}
+@@ -140,9 +148,11 @@
+ 		switch y {
+ 		case 1:
+ 			fmt.Println("1,1") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 		case 2:
+ 			fmt.Println("1,2")
+ 		} // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		fmt.Println("x=2") // No blank line needed before }
+ 	}
+@@ -173,6 +183,7 @@
+ 	switch x {
+ 	case 1:
+ 		fmt.Println("one") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	// This comment needs a blank line above
+ 	case 2:
+ 		fmt.Println("two") // No blank line needed before }
+@@ -225,8 +236,10 @@
+ 	switch {
+ 	case x < 0:
+ 		fmt.Println("negative") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case x == 0:
+ 		fmt.Println("zero") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case x > 0:
+ 		fmt.Println("positive") // No blank line needed before }
+ 	}
+@@ -260,6 +273,7 @@
+ 		}
+ 
+ 		fmt.Println("still case 1") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		for i := 0; i < 2; i++ {
+ 			fmt.Println(i)
+--- a/after_block/comments/comments.go
++++ b/after_block/comments/comments.go
+@@ -9,6 +9,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// This comment should have a blank line above
+ 	fmt.Println("next statement")
+ }
+@@ -30,6 +31,7 @@
+ 	} else {
+ 		fmt.Println("not positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// This comment should have a blank line above
+ 	fmt.Println("next statement")
+ }
+@@ -50,6 +52,7 @@
+ 	for i := 0; i < 5; i++ {
+ 		fmt.Println(i)
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// This comment should have a blank line above
+ 	fmt.Println("after loop")
+ }
+@@ -68,6 +71,7 @@
+ 	for _, item := range items {
+ 		fmt.Println(item)
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// This comment should have a blank line above
+ 	fmt.Println("after loop")
+ }
+@@ -87,11 +91,14 @@
+ 	switch x {
+ 	case 1:
+ 		fmt.Println("one") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		fmt.Println("two") // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		fmt.Println("other")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// This comment should have a blank line above
+ 	fmt.Println("after switch")
+ }
+@@ -118,11 +125,14 @@
+ 	switch v := a.(type) {
+ 	case string:
+ 		fmt.Println("string:", v) // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case int:
+ 		fmt.Println("int:", v) // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		fmt.Println("unknown type")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// This comment should have a blank line above
+ 	fmt.Println("after type switch")
+ }
+@@ -149,9 +159,11 @@
+ 	select {
+ 	case v := <-ch:
+ 		fmt.Println(v) // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		fmt.Println("default")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// This comment should have a blank line above
+ 	fmt.Println("after select")
+ }
+@@ -175,6 +187,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	/*
+ 		This is a multi-line comment
+ 		that should have a blank line above
+@@ -200,6 +213,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// Comment without following statement is still a violation
+ }
+ 
+@@ -258,9 +272,11 @@
+ 		if x > 3 {
+ 			fmt.Println("greater than 3")
+ 		} // want `missing whitespace below this line \(after-block\)`
++
+ 		// Inner comment needs spacing
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// Outer comment needs spacing
+ 	fmt.Println("done")
+ }
+@@ -285,6 +301,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("next statement")
+ 	// This comment is after a statement, not directly after a block - OK
+ }
+@@ -294,6 +311,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	// Block comment - should have newline above
+ 	fmt.Println("next")
+ }
+--- a/after_block/defer_after_err_check/defer_after_err_check.go
++++ b/after_block/defer_after_err_check/defer_after_err_check.go
+@@ -19,6 +19,7 @@
+ 	if _, err := fn(); err != nil {
+ 		panic(err)
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	defer f()
+ }
+ 
+@@ -27,6 +28,7 @@
+ 	if err != nil {
+ 		panic(err)
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	defer f()
+ }
+ 
+@@ -35,5 +37,6 @@
+ 	if x != nil {
+ 		panic(err)
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	defer f()
+ }
+--- a/after_block/newline_after_block/newline_after_block.go
++++ b/after_block/newline_after_block/newline_after_block.go
+@@ -4,6 +4,7 @@
+ 	if true {
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	if false {
+ 		_ = 1
+ 	}
+@@ -14,6 +15,7 @@
+ 	if true {
+ 		_ = 1
+ 	}
++
+ 	// This is a comment
+ 	if false {
+ 		_ = 1
+@@ -24,14 +26,17 @@
+ 	switch n {
+ 	case 1:
+ 		_ = 1 // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		_ = 1
+ 
+ 	case 3:
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	switch n {
+ 	case 1:
+ 		_ = 1 // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case 2:
+ 		_ = 1
+ 	}
+--- a/after_block/structliterals/structliterals.go
++++ b/after_block/structliterals/structliterals.go
+@@ -81,6 +81,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	p := Person{
+ 		Name: "John",
+ 		Age:  30,
+@@ -96,6 +97,7 @@
+ 	if p.Age > 18 {
+ 		fmt.Println("adult")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println(p.Name)
+ }
+ 
+@@ -108,6 +110,7 @@
+ 	if len(arr) > 0 {
+ 		fmt.Println("not empty")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println(arr)
+ }
+ 
+@@ -119,6 +122,7 @@
+ 	if len(m) > 0 {
+ 		fmt.Println("not empty")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println(m)
+ }
+ 
+@@ -130,5 +134,6 @@
+ 	if len(s) > 0 {
+ 		fmt.Println("not empty")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println(s)
+ }

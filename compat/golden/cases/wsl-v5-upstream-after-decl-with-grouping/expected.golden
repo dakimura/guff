@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-after-decl-with-grouping
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-after-decl-with-grouping/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+after_decl_with_grouping/after_decl_with_grouping.go:8:2:wsl_v5::missing whitespace above this line (never cuddle decl)
+after_decl_with_grouping/after_decl_with_grouping.go:8:11:wsl_v5::missing whitespace below this line (after-decl)
+after_decl_with_grouping/after_decl_with_grouping.go:25:2:wsl_v5::missing whitespace above this line (never cuddle decl)
+after_decl_with_grouping/after_decl_with_grouping.go:26:2:wsl_v5::missing whitespace above this line (never cuddle decl)
+after_decl_with_grouping/after_decl_with_grouping.go:26:11:wsl_v5::missing whitespace below this line (after-decl)
+after_decl_with_grouping/after_decl_with_grouping.go:44:3:wsl_v5::missing whitespace below this line (after-decl)

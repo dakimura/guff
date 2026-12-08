@@ -1,0 +1,103 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-cuddle-max-statements-unlimited
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-cuddle-max-statements-unlimited/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go
++++ b/cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go
+@@ -14,6 +14,7 @@
+ 
+ func errPairOverridesUnlimitedWithExtra() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -24,8 +25,8 @@
+ 
+ func errPairUncuddledWithExtraUnlimited() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -45,6 +46,7 @@
+ 
+ func ifEarlyNotUsed() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with if\)`
+ 	c := 3
+ 	d := 4
+@@ -58,6 +60,7 @@
+ func ifMiddleNotUsed() {
+ 	a := 1
+ 	notUsed := 2
++
+ 	c := 3 // want `missing whitespace above this line \(variable not shared with if\)`
+ 	if a+c > 0 {
+ 		fmt.Println("ok")
+@@ -77,6 +80,7 @@
+ 
+ func forEarlyNotUsed() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with for\)`
+ 	c := 3
+ 	for i := b; i < c; i++ {
+@@ -107,6 +111,7 @@
+ 
+ func goEarlyNotUsed() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with go\)`
+ 	c := 3
+ 	go fmt.Println(b, c)
+@@ -123,6 +128,7 @@
+ 
+ func deferEarlyNotUsed() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with defer\)`
+ 	c := 3
+ 	defer fmt.Println(b, c)
+@@ -141,6 +147,7 @@
+ 
+ func ifEarlyNotUsedInFirstBlock() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with if\)`
+ 	c := 3
+ 	if true {
+@@ -159,6 +166,7 @@
+ 
+ func noIntersectionStillErrors() {
+ 	a := 1
++
+ 	if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -170,10 +178,12 @@
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
+-	var c = 3
+-	var d = 4
++	var (
++		a = 1
++		b = 2
++		c = 3
++		d = 4
++	)
+ 	if a+b+c > d {
+ 		fmt.Println("ok")
+ 	}

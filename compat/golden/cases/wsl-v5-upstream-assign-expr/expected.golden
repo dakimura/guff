@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-assign-expr
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-assign-expr/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+assign_expr/assign_expr.go:11:2:wsl_v5::missing whitespace above this line (invalid statement above assign)

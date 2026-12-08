@@ -1,0 +1,14 @@
+# wsl v5.9.0's analysistest tree (testdata/src, the version golangci-lint
+# 2.15.0 pins), `.go` files only (the `.go.golden` fix outputs are left out).
+# Four line-preserving edits make every package type-check, because a
+# typecheck error makes golangci-lint report nothing else:
+#   default_config/decl/decl.go          b: "int" -> b: 12345 (struct field is int)
+#   default_config/lock_unlock           S.mu is rwMutex (new rwmutex.go gives it
+#                                        the RWLock/RWUnlock the file calls)
+#   with_config/after_block/defer_after_err_check.go
+#                                        fn returns func() so `defer f()` is a call
+#   with_config/cuddle_max_statements_2  `|| inter == 0` uses the unused var
+# with_config/after_block's files redeclare each other's functions, so each
+# one is its own package here.
+
+after_stmts/after_stmts.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/after_stmts/after_stmts.go

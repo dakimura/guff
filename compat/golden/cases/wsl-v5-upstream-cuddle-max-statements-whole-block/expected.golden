@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-cuddle-max-statements-whole-block
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-cuddle-max-statements-whole-block/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+cuddle_max_statements_whole_block/cuddle_max_statements_whole_block.go:15:2:wsl_v5::missing whitespace above this line (variable not shared with if)

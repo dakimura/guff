@@ -1,0 +1,22 @@
+# Golden case: wsl v5.9.0's own testdata, with_config/cuddle_max_statements_zero, under upstream's
+# TestWithConfig/TestDefaultConfig config `CuddleMaxStatements = 0`.
+# See sources.txt for the tree and its edits.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wsl_v5
+  settings:
+    wsl_v5:
+      cuddle-max-statements: 0
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

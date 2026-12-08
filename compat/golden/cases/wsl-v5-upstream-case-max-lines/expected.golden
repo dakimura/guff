@@ -1,0 +1,21 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-case-max-lines
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-case-max-lines/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+case_max_lines/case.go:15:6:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:29:8:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:43:6:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:49:33:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:54:15:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:56:6:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:80:34:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:92:6:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:124:20:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:132:22:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:147:6:wsl_v5::missing whitespace below this line (case-trailing-newline)
+case_max_lines/case.go:149:1:wsl_v5::unnecessary whitespace (case-trailing-newline)
+case_max_lines/case.go:157:1:wsl_v5::unnecessary whitespace (case-trailing-newline)
