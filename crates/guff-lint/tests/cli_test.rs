@@ -1732,7 +1732,7 @@ fn cli_run_without_a_config_file_uses_v2_defaults() {
                 // path-relativity base (`-c` outside the module prints
                 // `m/a.go` relative to the config's directory).
                 let loc = l.split(": ").next().unwrap();
-                loc.rsplit('/').next().unwrap().to_string()
+                loc.rsplit(['/', '\\']).next().unwrap().to_string()
             })
             .collect();
         found.sort();
@@ -1803,7 +1803,7 @@ fn cli_run_no_config_keeps_upstream_issue_limits_and_generated_mode() {
             .filter(|l| l.ends_with("(errcheck)"))
             .map(|l| {
                 let loc = l.split(": ").next().unwrap();
-                loc.rsplit('/').next().unwrap().to_string()
+                loc.rsplit(['/', '\\']).next().unwrap().to_string()
             })
             .collect();
         found.sort();
