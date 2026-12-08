@@ -96,7 +96,11 @@ fn upstream_testdata_gofmt_sections() {
     let mut checked = 0usize;
     let mut failures: Vec<String> = Vec::new();
     for file in &files {
-        let src = std::fs::read_to_string(file).expect("read fixture");
+        // Windows checkouts may rewrite the fixtures to CRLF; the txtar
+        // corpus is LF, and the comparison below is byte-exact.
+        let src = std::fs::read_to_string(file)
+            .expect("read fixture")
+            .replace("\r\n", "\n");
         let (_comment, sections) = txtar_parse(&src);
         let name = file.file_name().expect("file name").to_string_lossy();
 

@@ -1,0 +1,3 @@
+# The doc-comment txtar corpus is compared byte-for-byte; keep it LF on
+# every platform (Windows checkouts would otherwise rewrite it to CRLF).
+crates/guff-ast/tests/testdata/doc_comment/*.txt text eol=lf
