@@ -527,7 +527,7 @@ mod tests {
         assert_eq!(parse_position("ui/web.go:1:x", base), None);
         // A fourth field is not an error upstream: the column is just not read.
         assert_eq!(
-            parse_position("ui/web.go:1:2:3", base),
+            slashed(parse_position("ui/web.go:1:2:3", base)),
             Some(("/m/ui/web.go".into(), 1, 0))
         );
     }
