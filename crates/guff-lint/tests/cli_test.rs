@@ -1611,8 +1611,10 @@ example.com/m/a]) (typecheck)\nimport _ \"example.com/m/a\"\n         ^\n".to_st
     for (name, files, patterns, want) in &cases {
         let module = write_module(name, files);
         let out = lint(&module, config, patterns);
+        let module_prefix = slash(&module.to_string_lossy());
+        let module_prefix = module_prefix.strip_prefix("//?/").unwrap_or(&module_prefix);
         let stdout = slash(&String::from_utf8_lossy(&out.stdout))
-            .replace(&format!("{}/", slash(&module.to_string_lossy())), "");
+            .replace(&format!("{module_prefix}/"), "");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{name}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         // `output.show-stats` (default true) follows the report.
@@ -2161,6 +2163,17 @@ fn cli_run_builds_args_and_logs_missing_paths() {
     let stat = |rel: &str| {
         format!("level=error msg=\"[linters_context] typechecking error: stat {m}/{rel}: directory not found\"\n")
     };
+    // Go's stat error wording is the OS's: `lstat ...: no such file or
+    // directory` on Unix, `GetFileAttributesEx ...: The system cannot find
+    // the file specified.` on Windows.
+    #[cfg(windows)]
+    let lstat = |dir: &str| {
+        format!(
+            "level=error msg=\"[linters_context] typechecking error: pattern ./{dir}/...: \
+GetFileAttributesEx ./{dir}/: The system cannot find the file specified.\"\n"
+        )
+    };
+    #[cfg(not(windows))]
     let lstat = |dir: &str| {
         format!(
             "level=error msg=\"[linters_context] typechecking error: pattern ./{dir}/...: lstat ./{dir}/: \
@@ -2412,7 +2425,12 @@ failed to load packages: package {path}: no go files to analyze\"\n"
     // Containment is lexical: through a symlink (macOS `/var` → `/private/var`)
     // the directory is outside every module root and keeps its path.
     let canonical = std::fs::canonicalize(&module).unwrap();
-    let c = slash(&canonical.to_string_lossy());
+    // canonicalize yields the `\\?\` verbatim form on Windows; the
+    // slashed spelling keeps a `//?/` prefix no path parser accepts.
+    let c = slash(&canonical.to_string_lossy())
+        .strip_prefix("//?/")
+        .unwrap_or(&slash(&canonical.to_string_lossy()))
+        .to_string();
     if c != m {
         cases.push((&module, vec![format!("{c}/emptydir")], no_go_files(&format!("{c}/emptydir"))));
     }
