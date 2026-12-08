@@ -191,6 +191,24 @@ jobs:
             --generate-notes \
             --verify-tag
 
+      # `go install github.com/dakimura/guff/cmd/guff@latest` resolves the
+      # nested Go module in cmd/guff by its prefixed tag (cmd/guff/vX.Y.Z),
+      # not by the release tag. Keep the two in lockstep so the wrapper's
+      # stamped version always names a release archive that exists. The
+      # prefixed tag does not match this workflow's `v*` trigger, so
+      # pushing it cannot recurse into another release run.
+      - name: Tag the Go wrapper module
+        run: |
+          set -euo pipefail
+          tag="cmd/guff/${GITHUB_REF_NAME}"
+          git fetch --tags --quiet
+          if git rev-parse "$tag" >/dev/null 2>&1; then
+            echo "$tag already exists"
+          else
+            git tag "$tag"
+            git push origin "$tag"
+          fi
+
   docker:
     name: Docker ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}

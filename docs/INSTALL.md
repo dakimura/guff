@@ -101,6 +101,43 @@ curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.
 
 CI should use the GitHub Action or Docker image so local mise/aqua drift does not affect gates.
 
+## Go install
+
+If you already have a Go toolchain, install guff the Go way:
+
+```bash
+go install github.com/dakimura/guff/cmd/guff@latest
+```
+
+This installs a small wrapper binary. On first run it downloads the
+release archive matching its own version and your OS/architecture,
+verifies the published SHA-256 checksum, and caches the real binary under
+your user cache directory (`~/.cache/guff/<version>/` on Linux,
+`~/Library/Caches/guff/<version>/` on macOS, `%LocalAppData%\guff\<version>\`
+on Windows). Later runs re-verify the cached binary's hash and exec it, so
+they work offline and never run a tampered cache entry. Arguments, exit
+codes, and signals pass through unchanged.
+
+Pin guff as a project tool (Go 1.24+), so every contributor and CI job
+runs the same version:
+
+```bash
+go get -tool github.com/dakimura/guff/cmd/guff@latest
+go tool guff run ./...
+```
+
+`go get -tool` records the resolved version in your `go.mod`; bump it by
+re-running the command with a newer tag. The wrapper module is versioned
+in lockstep with guff releases, so any release tag from the wrapper's
+first release onward can be pinned the same way.
+
+Environment overrides: `GUFF_VERSION` (release tag to run, e.g.
+`v0.10.0`), `GUFF_CACHE_DIR` (cache root), `GUFF_RELEASE_BASE_URL`
+(download base URL, for mirrors).
+
+Uninstall: `rm "$(go env GOPATH)/bin/guff"` (plus the cache directory
+above, if you want it gone).
+
 ## GitHub Actions
 
 ```yaml
