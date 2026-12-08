@@ -1,0 +1,221 @@
+# testifylint v1.6.4's analysistest tree, analyzer/testdata/src minus
+# checkers-default (that is testifylint-upstream) and debug: the 27
+# directories of TestTestifyLint_NotDefaultCases (`git show v1.6.4:` — the
+# version golangci-lint 2.15.0 pins), `.go` files verbatim, `.go.golden` fix
+# outputs left out. Upstream runs each directory with its own flags; the
+# testifylint-upstream-not-default* cases read every directory under one
+# config each (enable-all; golangci's default set; enable-all with every
+# non-default setting upstream tests; enable-all with formatter.require-f-funcs and
+# require-string-msg), so a checker firing on another directory's file is measured too.
+#
+# One edit, line-preserving: upstream's testdata/src is a GOPATH-style root
+# (`import "go-require-issue67/suite"`); here the module is `testdata`, so the
+# imports of bool-compare-custom-types/types, equal-values-different-pkg/v2,
+# not-std-funcs/errors and go-require-issue67/{suite,tests} gain a
+# `testdata/` prefix.
+#
+# The stub is testifylint-upstream's (scripts/gen-ginkgo-stub.go over
+# testdata/src/vendor) with github.com/ghetzel/testify/require (not-true-testify)
+# and github.com/onsi/ginkgo/v2 (ginkgo) added to the package list; regenerating
+# the whole list leaves the existing stub files byte-identical.
+#
+# shapes/notdefault_test.go adds what the upstream files do not reach: bool
+# aliases and an alias of a named bool (hasBoolType does not unalias), Exactly
+# on parenthesized and converted operands, methods of *assert.CollectT and of
+# assert/require TestingT called directly and as method expressions, and
+# formatter.require-f-funcs on every msgAndArgs shape.
+
+shapes/notdefault_test.go  crates/guff-style/tests/testdata/testifylint/shapes/notdefault_test.go
+base-test/base_test_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/base-test/base_test_test.go
+bool-compare-custom-types/bool_compare_custom_types_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/bool-compare-custom-types/bool_compare_custom_types_test.go
+bool-compare-custom-types/builtin-override/bool_override_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/bool-compare-custom-types/builtin-override/bool_override_test.go
+bool-compare-custom-types/types/bool.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/bool-compare-custom-types/types/bool.go
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go
+checkers-priority/checkers_priority_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/checkers-priority/checkers_priority_test.go
+encoded-compare-issue196/false_positive_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/encoded-compare-issue196/false_positive_test.go
+encoded-compare-issue198/var_naming_and_type_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/encoded-compare-issue198/var_naming_and_type_test.go
+equal-values-different-pkg/equal_values_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/equal-values-different-pkg/equal_values_test.go
+equal-values-different-pkg/v2/request.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/equal-values-different-pkg/v2/request.go
+error-as-target/error_as_target_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/error-as-target/error_as_target_test.go
+error-is-as-issue231/assert_collect_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/error-is-as-issue231/assert_collect_test.go
+error-nil-issue95/mixed_struct_type_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/error-nil-issue95/mixed_struct_type_test.go
+expected-actual-issue174/expected_actual_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/expected-actual-issue174/expected_actual_test.go
+expected-var-custom-pattern/expected_var_custom_pattern_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/expected-var-custom-pattern/expected_var_custom_pattern_test.go
+formatter-issue170-suite/suie_only_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/formatter-issue170-suite/suie_only_test.go
+formatter-issue170/require_only_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/formatter-issue170/require_only_test.go
+formatter-not-defaults/formatter_not_defaults_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/formatter-not-defaults/formatter_not_defaults_test.go
+formatter-require-f-for-non-string-arg/formatter_require_f_for_non_string_arg.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/formatter-require-f-for-non-string-arg/formatter_require_f_for_non_string_arg.go
+ginkgo/ginkgo_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/ginkgo/ginkgo_test.go
+go-require-http-handlers/go_require_http_handlers_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-http-handlers/go_require_http_handlers_test.go
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go
+go-require-issue67/conformance_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/conformance_test.go
+go-require-issue67/suite/features.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/suite/features.go
+go-require-issue67/suite/suite.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/suite/suite.go
+go-require-issue67/tests/gateway-invalid-route-kind.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/gateway-invalid-route-kind.go
+go-require-issue67/tests/gateway-invalid-tls-configuration.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/gateway-invalid-tls-configuration.go
+go-require-issue67/tests/gateway-modify-listeners.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/gateway-modify-listeners.go
+go-require-issue67/tests/gateway-observed-generation-bump.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/gateway-observed-generation-bump.go
+go-require-issue67/tests/gateway-secret-invalid-reference-grant.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/gateway-secret-invalid-reference-grant.go
+go-require-issue67/tests/gateway-secret-missing-reference-grant.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/gateway-secret-missing-reference-grant.go
+go-require-issue67/tests/gateway-secret-reference-grant-all-in-namespace.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/gateway-secret-reference-grant-all-in-namespace.go
+go-require-issue67/tests/gateway-secret-reference-grant-specific.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/gateway-secret-reference-grant-specific.go
+go-require-issue67/tests/gateway-static-addresses.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/gateway-static-addresses.go
+go-require-issue67/tests/httproute-reference-grant.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/httproute-reference-grant.go
+go-require-issue67/tests/main.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/main.go
+go-require-issue67/tests/mesh-split.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/mesh-split.go
+go-require-issue67/tests/tlsroute-invalid-reference-grant.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/tests/tlsroute-invalid-reference-grant.go
+go-require-issue67/utils/http/mirror.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/go-require-issue67/utils/http/mirror.go
+not-std-funcs/errors/is.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/not-std-funcs/errors/is.go
+not-std-funcs/not_std_funcs_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/not-std-funcs/not_std_funcs_test.go
+not-test-file/service_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/not-test-file/service_test.go
+not-test-file/test_helpers.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/not-test-file/test_helpers.go
+not-true-testify/not_true_testify_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/not-true-testify/not_true_testify_test.go
+pkg-alias/pkg_alias_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/pkg-alias/pkg_alias_test.go
+require-error-fn-pattern/require_error_fn_pattern_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/require-error-fn-pattern/require_error_fn_pattern_test.go
+require-error-skip-logic/cleanup_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/require-error-skip-logic/cleanup_test.go
+require-error-skip-logic/else_if_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/require-error-skip-logic/else_if_test.go
+require-error-skip-logic/goroutine_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/require-error-skip-logic/goroutine_test.go
+require-error-skip-logic/issue73_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/require-error-skip-logic/issue73_test.go
+require-error-skip-logic/issue79_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/require-error-skip-logic/issue79_test.go
+require-error-skip-logic/noerror_group_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/require-error-skip-logic/noerror_group_test.go
+require-error-skip-logic/real_examples_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/require-error-skip-logic/real_examples_test.go
+require-error-skip-logic/suite_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/require-error-skip-logic/suite_test.go
+suite-extra-assert-call-issue176/main.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/suite-extra-assert-call-issue176/main.go
+suite-extra-assert-call-issue176/main_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/suite-extra-assert-call-issue176/main_test.go
+suite-extra-assert-call-issue176/unit_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/suite-extra-assert-call-issue176/unit_test.go
+suite-require-extra-assert-call/suite_require_extra_assert_call_test.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/not-default/suite-require-extra-assert-call/suite_require_extra_assert_call_test.go
+_stub/github.com/davecgh/go-spew/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/go.mod
+_stub/github.com/davecgh/go-spew/spew/bypass.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/bypass.go
+_stub/github.com/davecgh/go-spew/spew/common.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/common.go
+_stub/github.com/davecgh/go-spew/spew/config.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/config.go
+_stub/github.com/davecgh/go-spew/spew/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/doc.go
+_stub/github.com/davecgh/go-spew/spew/dump.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/dump.go
+_stub/github.com/davecgh/go-spew/spew/format.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/format.go
+_stub/github.com/davecgh/go-spew/spew/spew.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/davecgh/go-spew/spew/spew.go
+_stub/github.com/ghetzel/testify/assert/assertion_format.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/assert/assertion_format.go
+_stub/github.com/ghetzel/testify/assert/assertion_forward.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/assert/assertion_forward.go
+_stub/github.com/ghetzel/testify/assert/assertion_order.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/assert/assertion_order.go
+_stub/github.com/ghetzel/testify/assert/assertions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/assert/assertions.go
+_stub/github.com/ghetzel/testify/assert/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/assert/doc.go
+_stub/github.com/ghetzel/testify/assert/errors.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/assert/errors.go
+_stub/github.com/ghetzel/testify/assert/forward_assertions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/assert/forward_assertions.go
+_stub/github.com/ghetzel/testify/assert/http_assertions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/assert/http_assertions.go
+_stub/github.com/ghetzel/testify/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/go.mod
+_stub/github.com/ghetzel/testify/require/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/require/doc.go
+_stub/github.com/ghetzel/testify/require/forward_requirements.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/require/forward_requirements.go
+_stub/github.com/ghetzel/testify/require/require.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/require/require.go
+_stub/github.com/ghetzel/testify/require/require_forward.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/require/require_forward.go
+_stub/github.com/ghetzel/testify/require/requirements.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/ghetzel/testify/require/requirements.go
+_stub/github.com/go-logr/logr/context.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/go-logr/logr/context.go
+_stub/github.com/go-logr/logr/context_slog.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/go-logr/logr/context_slog.go
+_stub/github.com/go-logr/logr/discard.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/go-logr/logr/discard.go
+_stub/github.com/go-logr/logr/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/go-logr/logr/go.mod
+_stub/github.com/go-logr/logr/logr.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/go-logr/logr/logr.go
+_stub/github.com/go-logr/logr/sloghandler.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/go-logr/logr/sloghandler.go
+_stub/github.com/go-logr/logr/slogr.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/go-logr/logr/slogr.go
+_stub/github.com/go-logr/logr/slogsink.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/go-logr/logr/slogsink.go
+_stub/github.com/onsi/ginkgo/v2/config/deprecated.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/config/deprecated.go
+_stub/github.com/onsi/ginkgo/v2/core_dsl.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/core_dsl.go
+_stub/github.com/onsi/ginkgo/v2/decorator_dsl.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/decorator_dsl.go
+_stub/github.com/onsi/ginkgo/v2/deprecated_dsl.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/deprecated_dsl.go
+_stub/github.com/onsi/ginkgo/v2/formatter/colorable_others.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/formatter/colorable_others.go
+_stub/github.com/onsi/ginkgo/v2/formatter/formatter.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/formatter/formatter.go
+_stub/github.com/onsi/ginkgo/v2/ginkgo_t_dsl.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/ginkgo_t_dsl.go
+_stub/github.com/onsi/ginkgo/v2/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/go.mod
+_stub/github.com/onsi/ginkgo/v2/internal/counter.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/counter.go
+_stub/github.com/onsi/ginkgo/v2/internal/failer.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/failer.go
+_stub/github.com/onsi/ginkgo/v2/internal/focus.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/focus.go
+_stub/github.com/onsi/ginkgo/v2/internal/group.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/group.go
+_stub/github.com/onsi/ginkgo/v2/internal/interrupt_handler/interrupt_handler.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/interrupt_handler/interrupt_handler.go
+_stub/github.com/onsi/ginkgo/v2/internal/interrupt_handler/sigquit_swallower_unix.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/interrupt_handler/sigquit_swallower_unix.go
+_stub/github.com/onsi/ginkgo/v2/internal/node.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/node.go
+_stub/github.com/onsi/ginkgo/v2/internal/ordering.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/ordering.go
+_stub/github.com/onsi/ginkgo/v2/internal/output_interceptor.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/output_interceptor.go
+_stub/github.com/onsi/ginkgo/v2/internal/output_interceptor_unix.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/output_interceptor_unix.go
+_stub/github.com/onsi/ginkgo/v2/internal/parallel_support/client_server.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/parallel_support/client_server.go
+_stub/github.com/onsi/ginkgo/v2/internal/parallel_support/http_client.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/parallel_support/http_client.go
+_stub/github.com/onsi/ginkgo/v2/internal/parallel_support/http_server.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/parallel_support/http_server.go
+_stub/github.com/onsi/ginkgo/v2/internal/parallel_support/rpc_client.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/parallel_support/rpc_client.go
+_stub/github.com/onsi/ginkgo/v2/internal/parallel_support/rpc_server.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/parallel_support/rpc_server.go
+_stub/github.com/onsi/ginkgo/v2/internal/parallel_support/server_handler.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/parallel_support/server_handler.go
+_stub/github.com/onsi/ginkgo/v2/internal/progress_report.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/progress_report.go
+_stub/github.com/onsi/ginkgo/v2/internal/progress_report_unix.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/progress_report_unix.go
+_stub/github.com/onsi/ginkgo/v2/internal/progress_reporter_manager.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/progress_reporter_manager.go
+_stub/github.com/onsi/ginkgo/v2/internal/report_entry.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/report_entry.go
+_stub/github.com/onsi/ginkgo/v2/internal/spec.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/spec.go
+_stub/github.com/onsi/ginkgo/v2/internal/spec_context.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/spec_context.go
+_stub/github.com/onsi/ginkgo/v2/internal/suite.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/suite.go
+_stub/github.com/onsi/ginkgo/v2/internal/tree.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/tree.go
+_stub/github.com/onsi/ginkgo/v2/internal/writer.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/internal/writer.go
+_stub/github.com/onsi/ginkgo/v2/reporters/default_reporter.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/reporters/default_reporter.go
+_stub/github.com/onsi/ginkgo/v2/reporters/deprecated_reporter.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/reporters/deprecated_reporter.go
+_stub/github.com/onsi/ginkgo/v2/reporters/json_report.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/reporters/json_report.go
+_stub/github.com/onsi/ginkgo/v2/reporters/junit_report.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/reporters/junit_report.go
+_stub/github.com/onsi/ginkgo/v2/reporters/reporter.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/reporters/reporter.go
+_stub/github.com/onsi/ginkgo/v2/reporters/teamcity_report.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/reporters/teamcity_report.go
+_stub/github.com/onsi/ginkgo/v2/reporting_dsl.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/reporting_dsl.go
+_stub/github.com/onsi/ginkgo/v2/table_dsl.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/table_dsl.go
+_stub/github.com/onsi/ginkgo/v2/types/code_location.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/code_location.go
+_stub/github.com/onsi/ginkgo/v2/types/config.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/config.go
+_stub/github.com/onsi/ginkgo/v2/types/deprecated_types.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/deprecated_types.go
+_stub/github.com/onsi/ginkgo/v2/types/deprecation_support.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/deprecation_support.go
+_stub/github.com/onsi/ginkgo/v2/types/enum_support.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/enum_support.go
+_stub/github.com/onsi/ginkgo/v2/types/errors.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/errors.go
+_stub/github.com/onsi/ginkgo/v2/types/file_filter.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/file_filter.go
+_stub/github.com/onsi/ginkgo/v2/types/flags.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/flags.go
+_stub/github.com/onsi/ginkgo/v2/types/label_filter.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/label_filter.go
+_stub/github.com/onsi/ginkgo/v2/types/report_entry.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/report_entry.go
+_stub/github.com/onsi/ginkgo/v2/types/types.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/types.go
+_stub/github.com/onsi/ginkgo/v2/types/version.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/onsi/ginkgo/v2/types/version.go
+_stub/github.com/pmezard/go-difflib/difflib/difflib.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/pmezard/go-difflib/difflib/difflib.go
+_stub/github.com/pmezard/go-difflib/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/pmezard/go-difflib/go.mod
+_stub/github.com/stretchr/objx/accessors.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/accessors.go
+_stub/github.com/stretchr/objx/conversions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/conversions.go
+_stub/github.com/stretchr/objx/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/doc.go
+_stub/github.com/stretchr/objx/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/go.mod
+_stub/github.com/stretchr/objx/map.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/map.go
+_stub/github.com/stretchr/objx/mutations.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/mutations.go
+_stub/github.com/stretchr/objx/security.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/security.go
+_stub/github.com/stretchr/objx/tests.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/tests.go
+_stub/github.com/stretchr/objx/type_specific.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/type_specific.go
+_stub/github.com/stretchr/objx/type_specific_codegen.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/type_specific_codegen.go
+_stub/github.com/stretchr/objx/value.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/objx/value.go
+_stub/github.com/stretchr/testify/assert/assertion_compare.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertion_compare.go
+_stub/github.com/stretchr/testify/assert/assertion_format.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertion_format.go
+_stub/github.com/stretchr/testify/assert/assertion_forward.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertion_forward.go
+_stub/github.com/stretchr/testify/assert/assertion_order.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertion_order.go
+_stub/github.com/stretchr/testify/assert/assertions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/assertions.go
+_stub/github.com/stretchr/testify/assert/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/doc.go
+_stub/github.com/stretchr/testify/assert/errors.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/errors.go
+_stub/github.com/stretchr/testify/assert/forward_assertions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/forward_assertions.go
+_stub/github.com/stretchr/testify/assert/http_assertions.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/assert/http_assertions.go
+_stub/github.com/stretchr/testify/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/doc.go
+_stub/github.com/stretchr/testify/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/go.mod
+_stub/github.com/stretchr/testify/http/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/http/doc.go
+_stub/github.com/stretchr/testify/http/test_response_writer.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/http/test_response_writer.go
+_stub/github.com/stretchr/testify/http/test_round_tripper.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/http/test_round_tripper.go
+_stub/github.com/stretchr/testify/mock/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/mock/doc.go
+_stub/github.com/stretchr/testify/mock/mock.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/mock/mock.go
+_stub/github.com/stretchr/testify/require/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/doc.go
+_stub/github.com/stretchr/testify/require/forward_requirements.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/forward_requirements.go
+_stub/github.com/stretchr/testify/require/require.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/require.go
+_stub/github.com/stretchr/testify/require/require_forward.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/require_forward.go
+_stub/github.com/stretchr/testify/require/requirements.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/require/requirements.go
+_stub/github.com/stretchr/testify/suite/doc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/suite/doc.go
+_stub/github.com/stretchr/testify/suite/interfaces.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/suite/interfaces.go
+_stub/github.com/stretchr/testify/suite/stats.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/suite/stats.go
+_stub/github.com/stretchr/testify/suite/suite.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/github.com/stretchr/testify/suite/suite.go
+_stub/gopkg.in/yaml.v3/apic.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/apic.go
+_stub/gopkg.in/yaml.v3/decode.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/decode.go
+_stub/gopkg.in/yaml.v3/emitterc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/emitterc.go
+_stub/gopkg.in/yaml.v3/encode.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/encode.go
+_stub/gopkg.in/yaml.v3/go.mod  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/go.mod
+_stub/gopkg.in/yaml.v3/parserc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/parserc.go
+_stub/gopkg.in/yaml.v3/readerc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/readerc.go
+_stub/gopkg.in/yaml.v3/resolve.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/resolve.go
+_stub/gopkg.in/yaml.v3/scannerc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/scannerc.go
+_stub/gopkg.in/yaml.v3/sorter.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/sorter.go
+_stub/gopkg.in/yaml.v3/writerc.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/writerc.go
+_stub/gopkg.in/yaml.v3/yaml.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/yaml.go
+_stub/gopkg.in/yaml.v3/yamlh.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/yamlh.go
+_stub/gopkg.in/yaml.v3/yamlprivateh.go  crates/guff-style/tests/testdata/testifylint/upstream-v1.6.4/stub/gopkg.in/yaml.v3/yamlprivateh.go

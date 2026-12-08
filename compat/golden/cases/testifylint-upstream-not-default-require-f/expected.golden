@@ -1,0 +1,1828 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh testifylint-upstream-not-default-require-f
+# Produced by running golangci-lint on compat/golden/cases/testifylint-upstream-not-default-require-f/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+base-test/base_test_test.go:16:2:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:17:2:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:18:2:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:19:2:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:20:2:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:21:2:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:22:2:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:25:2:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:26:2:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:27:2:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:32:2:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:33:2:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:34:2:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:35:2:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:36:2:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:37:2:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:38:2:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:41:2:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:42:2:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:43:2:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:50:2:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:51:2:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:52:2:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:53:2:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:54:2:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:55:2:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:56:2:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:59:2:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:60:2:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:61:2:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:66:2:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:67:2:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:68:2:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:69:2:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:70:2:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:71:2:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:72:2:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:75:2:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:76:2:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:77:2:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:82:2:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:83:2:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:84:2:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:85:2:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:86:2:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:87:2:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:88:2:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:91:2:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:92:2:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:93:2:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:98:2:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:99:2:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:100:2:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:101:2:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:102:2:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:103:2:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:104:2:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:107:2:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:108:2:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:109:2:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:115:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:116:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:117:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:118:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:119:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:120:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:121:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:124:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:125:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:126:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:131:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:132:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:133:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:134:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:135:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:136:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:137:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:140:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:141:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:142:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:149:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:150:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:151:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:152:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:153:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:154:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:155:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:158:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:159:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:160:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:165:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:166:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:167:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:168:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:169:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:170:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:171:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:174:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:175:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:176:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:181:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:182:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:183:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:184:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:185:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:186:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:187:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:190:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:191:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:192:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:197:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:198:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:199:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:200:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:201:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:202:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:203:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:206:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:207:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:208:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:215:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:216:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:217:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:218:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:219:5:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:220:5:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:221:5:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:224:5:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:225:5:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:226:5:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:231:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:232:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:233:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:234:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:235:5:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:236:5:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:237:5:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:240:5:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:241:5:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:242:5:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:249:5:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:250:5:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:251:5:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:252:5:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:253:5:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:254:5:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:255:5:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:258:5:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:259:5:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:260:5:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:265:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:266:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:267:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:268:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:269:5:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:270:5:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:271:5:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:274:5:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:275:5:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:276:5:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:281:5:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:282:5:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:283:5:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:284:5:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:285:5:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:286:5:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:287:5:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:290:5:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:291:5:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:292:5:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:297:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:298:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:299:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:300:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:301:5:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:302:5:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:303:5:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:306:5:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:307:5:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:308:5:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:317:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:318:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:319:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:320:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:321:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:322:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:323:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:326:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:327:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:328:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:333:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:334:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:335:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:336:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:337:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:338:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:339:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:342:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:343:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:344:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:351:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:352:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:353:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:354:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:355:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:356:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:357:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:360:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:361:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:362:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:367:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:368:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:369:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:370:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:371:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:372:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:373:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:376:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:377:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:378:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:383:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:384:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:385:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:386:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:387:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:388:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:389:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:392:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:393:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:394:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:399:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:400:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:401:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:402:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:403:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:404:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:405:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:408:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:409:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:410:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:428:2:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:429:2:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:430:2:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:431:2:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:432:2:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:433:2:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:434:2:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:436:2:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:437:2:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:438:2:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:439:2:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:440:2:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:441:2:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:442:2:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:444:2:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:445:2:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:446:2:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:447:2:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:448:2:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:449:2:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:450:2:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:452:2:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:453:2:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:454:2:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:455:2:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:456:2:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:457:2:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:458:2:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:462:2:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:463:2:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:464:2:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:465:2:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:466:2:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:467:2:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:468:2:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:471:2:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:472:2:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:473:2:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:478:2:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:479:2:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:480:2:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:481:2:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:482:2:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:483:2:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:484:2:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:486:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:487:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:488:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:489:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:490:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:491:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:492:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:494:2:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:495:2:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:496:2:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:497:2:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:498:2:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:499:2:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:500:2:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:503:2:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:504:2:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:505:2:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:510:2:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:511:2:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:512:2:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:513:2:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:514:2:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:515:2:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:516:2:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:519:2:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:520:2:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:521:2:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:526:2:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:527:2:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:528:2:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:529:2:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:530:2:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:531:2:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:532:2:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:535:2:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:536:2:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:537:2:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:542:2:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:543:2:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:544:2:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:545:2:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:546:2:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:547:2:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:548:2:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:551:2:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:552:2:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:553:2:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:558:2:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:559:2:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:560:2:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:561:2:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:562:2:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:563:2:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:564:2:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:567:2:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:568:2:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:569:2:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:574:2:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:575:2:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:576:2:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:577:2:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:578:2:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:579:2:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:580:2:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:583:2:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:584:2:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:585:2:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:590:2:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:591:2:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:592:2:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:593:2:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:594:2:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:595:2:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:596:2:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:599:2:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:600:2:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:601:2:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:607:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:608:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:609:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:610:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:611:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:612:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:613:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:615:3:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:616:3:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:617:3:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:618:3:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:619:3:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:620:3:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:621:3:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:623:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:624:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:625:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:626:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:627:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:628:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:629:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:631:3:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:632:3:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:633:3:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:634:3:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:635:3:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:636:3:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:637:3:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:641:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:642:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:643:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:644:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:645:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:646:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:647:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:650:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:651:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:652:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:657:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:658:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:659:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:660:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:661:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:662:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:663:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:665:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:666:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:667:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:668:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:669:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:670:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:671:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:673:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:674:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:675:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:676:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:677:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:678:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:679:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:682:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:683:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:684:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:689:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:690:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:691:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:692:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:693:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:694:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:695:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:698:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:699:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:700:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:705:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:706:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:707:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:708:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:709:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:710:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:711:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:714:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:715:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:716:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:721:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:722:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:723:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:724:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:725:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:726:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:727:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:730:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:731:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:732:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:737:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:738:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:739:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:740:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:741:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:742:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:743:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:746:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:747:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:748:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:753:3:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:754:3:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:755:3:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:756:3:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:757:3:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:758:3:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:759:3:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:762:3:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:763:3:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:764:3:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:769:3:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:770:3:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:771:3:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:772:3:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:773:3:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:774:3:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:775:3:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:778:3:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:779:3:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:780:3:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:787:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:788:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:789:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:790:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:791:5:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:792:5:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:793:5:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:795:5:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:796:5:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:797:5:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:798:5:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:799:5:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:800:5:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:801:5:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:803:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:804:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:805:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:806:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:807:5:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:808:5:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:809:5:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:811:5:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:812:5:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:813:5:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:814:5:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:815:5:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:816:5:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:817:5:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:821:5:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:822:5:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:823:5:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:824:5:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:825:5:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:826:5:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:827:5:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:830:5:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:831:5:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:832:5:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:837:5:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:838:5:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:839:5:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:840:5:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:841:5:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:842:5:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:843:5:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:845:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:846:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:847:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:848:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:849:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:850:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:851:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:853:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:854:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:855:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:856:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:857:5:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:858:5:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:859:5:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:862:5:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:863:5:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:864:5:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:869:5:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:870:5:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:871:5:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:872:5:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:873:5:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:874:5:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:875:5:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:878:5:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:879:5:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:880:5:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:885:5:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:886:5:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:887:5:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:888:5:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:889:5:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:890:5:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:891:5:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:894:5:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:895:5:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:896:5:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:901:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:902:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:903:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:904:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:905:5:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:906:5:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:907:5:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:910:5:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:911:5:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:912:5:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:917:5:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:918:5:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:919:5:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:920:5:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:921:5:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:922:5:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:923:5:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:926:5:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:927:5:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:928:5:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:933:5:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:934:5:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:935:5:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:936:5:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:937:5:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:938:5:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:939:5:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:942:5:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:943:5:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:944:5:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:949:5:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:950:5:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:951:5:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:952:5:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:953:5:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:954:5:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:955:5:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:958:5:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:959:5:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:960:5:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:969:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:970:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:971:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:972:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:973:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:974:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:975:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:977:3:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:978:3:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:979:3:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:980:3:testifylint::suite-dont-use-pkg: use s.True
+base-test/base_test_test.go:981:3:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:982:3:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:983:3:testifylint::suite-dont-use-pkg: use s.Truef
+base-test/base_test_test.go:985:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:986:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:987:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:988:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:989:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:990:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:991:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:993:3:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:994:3:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:995:3:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:996:3:testifylint::suite-dont-use-pkg: use s.Require().True
+base-test/base_test_test.go:997:3:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:998:3:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:999:3:testifylint::suite-dont-use-pkg: use s.Require().Truef
+base-test/base_test_test.go:1003:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1004:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1005:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1006:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1007:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1008:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1009:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1012:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1013:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1014:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1019:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1020:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1021:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1022:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1023:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1024:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1025:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1027:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1028:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1029:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1030:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1031:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1032:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1033:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1035:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1036:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1037:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1038:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1039:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1040:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1041:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1044:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1045:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1046:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1051:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1052:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1053:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1054:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1055:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1056:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1057:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1060:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1061:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1062:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1067:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1068:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1069:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1070:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1071:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1072:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1073:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1076:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1077:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1078:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1083:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1084:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1085:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1086:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1087:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1088:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1089:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1092:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1093:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1094:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1099:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1100:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1101:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1102:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1103:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1104:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1105:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1108:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1109:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1110:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1115:3:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:1116:3:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:1117:3:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:1118:3:testifylint::bool-compare: use assert.New(s.T()).True
+base-test/base_test_test.go:1119:3:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:1120:3:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:1121:3:testifylint::bool-compare: use assert.New(s.T()).Truef
+base-test/base_test_test.go:1124:3:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:1125:3:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:1126:3:testifylint::formatter: use assert.New(s.T()).Truef
+base-test/base_test_test.go:1131:3:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:1132:3:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:1133:3:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:1134:3:testifylint::bool-compare: use require.New(s.T()).True
+base-test/base_test_test.go:1135:3:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:1136:3:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:1137:3:testifylint::bool-compare: use require.New(s.T()).Truef
+base-test/base_test_test.go:1140:3:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:1141:3:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:1142:3:testifylint::formatter: use require.New(s.T()).Truef
+base-test/base_test_test.go:1148:2:testifylint::suite-subtest-run: use s.Run to run subtest
+base-test/base_test_test.go:1149:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1150:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1151:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1152:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1153:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:1154:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:1155:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:1158:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:1159:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:1160:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:1165:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1166:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1167:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1168:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1169:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:1170:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:1171:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:1174:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:1175:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:1176:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:1183:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1184:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1185:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1186:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1187:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1188:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1189:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1192:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1193:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1194:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1199:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1200:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1201:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1202:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1203:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1204:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1205:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1207:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1208:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1209:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1210:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1211:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1212:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1213:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1215:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1216:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1217:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1218:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1219:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1220:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1221:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1224:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1225:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1226:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1231:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1232:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1233:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1234:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1235:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1236:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1237:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1240:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1241:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1242:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1247:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1248:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1249:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1250:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1251:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1252:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1253:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1256:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1257:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1258:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1263:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1264:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1265:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1266:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1267:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1268:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1269:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1272:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1273:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1274:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1279:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1280:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1281:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1282:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1283:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1284:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1285:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1288:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1289:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1290:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1295:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1296:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1297:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1298:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1299:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:1300:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:1301:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:1304:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:1305:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:1306:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:1311:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1312:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1313:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1314:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1315:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:1316:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:1317:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:1320:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:1321:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:1322:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:1328:4:testifylint::suite-subtest-run: use s.Run to run subtest
+base-test/base_test_test.go:1329:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1330:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1331:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1332:5:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1333:5:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:1334:5:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:1335:5:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:1338:5:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:1339:5:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:1340:5:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:1345:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1346:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1347:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1348:5:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1349:5:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:1350:5:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:1351:5:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:1354:5:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:1355:5:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:1356:5:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:1363:5:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1364:5:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1365:5:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1366:5:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1367:5:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1368:5:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1369:5:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1372:5:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1373:5:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1374:5:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1379:5:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1380:5:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1381:5:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1382:5:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1383:5:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1384:5:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1385:5:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1387:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1388:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1389:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1390:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1391:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1392:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1393:5:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1395:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1396:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1397:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1398:5:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1399:5:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1400:5:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1401:5:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1404:5:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1405:5:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1406:5:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1411:5:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1412:5:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1413:5:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1414:5:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1415:5:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1416:5:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1417:5:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1420:5:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1421:5:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1422:5:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1427:5:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1428:5:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1429:5:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1430:5:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1431:5:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1432:5:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1433:5:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1436:5:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1437:5:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1438:5:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1443:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1444:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1445:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1446:5:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1447:5:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1448:5:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1449:5:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1452:5:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1453:5:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1454:5:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1459:5:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1460:5:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1461:5:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1462:5:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1463:5:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1464:5:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1465:5:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1468:5:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1469:5:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1470:5:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1475:5:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1476:5:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1477:5:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1478:5:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1479:5:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:1480:5:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:1481:5:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:1484:5:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:1485:5:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:1486:5:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:1491:5:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1492:5:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1493:5:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1494:5:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1495:5:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:1496:5:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:1497:5:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:1500:5:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:1501:5:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:1502:5:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:1510:2:testifylint::suite-subtest-run: use s.Run to run subtest
+base-test/base_test_test.go:1511:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1512:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1513:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1514:3:testifylint::bool-compare: use assert.True
+base-test/base_test_test.go:1515:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:1516:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:1517:3:testifylint::bool-compare: use assert.Truef
+base-test/base_test_test.go:1520:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:1521:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:1522:3:testifylint::formatter: use assert.Truef
+base-test/base_test_test.go:1527:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1528:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1529:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1530:3:testifylint::bool-compare: use require.True
+base-test/base_test_test.go:1531:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:1532:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:1533:3:testifylint::bool-compare: use require.Truef
+base-test/base_test_test.go:1536:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:1537:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:1538:3:testifylint::formatter: use require.Truef
+base-test/base_test_test.go:1545:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1546:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1547:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1548:3:testifylint::bool-compare: use s.True
+base-test/base_test_test.go:1549:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1550:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1551:3:testifylint::bool-compare: use s.Truef
+base-test/base_test_test.go:1554:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1555:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1556:3:testifylint::formatter: use s.Truef
+base-test/base_test_test.go:1561:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1562:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1563:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1564:3:testifylint::bool-compare: use s.Assert().True
+base-test/base_test_test.go:1565:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1566:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1567:3:testifylint::bool-compare: use s.Assert().Truef
+base-test/base_test_test.go:1569:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1570:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1571:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1572:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+base-test/base_test_test.go:1573:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1574:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1575:3:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef
+base-test/base_test_test.go:1577:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1578:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1579:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1580:3:testifylint::bool-compare: use assertObj.True
+base-test/base_test_test.go:1581:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1582:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1583:3:testifylint::bool-compare: use assertObj.Truef
+base-test/base_test_test.go:1586:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1587:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1588:3:testifylint::formatter: use assertObj.Truef
+base-test/base_test_test.go:1593:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1594:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1595:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1596:3:testifylint::bool-compare: use suiteAssertObj.True
+base-test/base_test_test.go:1597:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1598:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1599:3:testifylint::bool-compare: use suiteAssertObj.Truef
+base-test/base_test_test.go:1602:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1603:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1604:3:testifylint::formatter: use suiteAssertObj.Truef
+base-test/base_test_test.go:1609:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1610:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1611:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1612:3:testifylint::bool-compare: use s.Require().True
+base-test/base_test_test.go:1613:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1614:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1615:3:testifylint::bool-compare: use s.Require().Truef
+base-test/base_test_test.go:1618:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1619:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1620:3:testifylint::formatter: use s.Require().Truef
+base-test/base_test_test.go:1625:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1626:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1627:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1628:3:testifylint::bool-compare: use requireObj.True
+base-test/base_test_test.go:1629:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1630:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1631:3:testifylint::bool-compare: use requireObj.Truef
+base-test/base_test_test.go:1634:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1635:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1636:3:testifylint::formatter: use requireObj.Truef
+base-test/base_test_test.go:1641:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1642:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1643:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1644:3:testifylint::bool-compare: use suiteRequireObj.True
+base-test/base_test_test.go:1645:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1646:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1647:3:testifylint::bool-compare: use suiteRequireObj.Truef
+base-test/base_test_test.go:1650:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1651:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1652:3:testifylint::formatter: use suiteRequireObj.Truef
+base-test/base_test_test.go:1657:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1658:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1659:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1660:3:testifylint::bool-compare: use assert.New(t).True
+base-test/base_test_test.go:1661:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:1662:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:1663:3:testifylint::bool-compare: use assert.New(t).Truef
+base-test/base_test_test.go:1666:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:1667:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:1668:3:testifylint::formatter: use assert.New(t).Truef
+base-test/base_test_test.go:1673:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1674:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1675:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1676:3:testifylint::bool-compare: use require.New(t).True
+base-test/base_test_test.go:1677:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:1678:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:1679:3:testifylint::bool-compare: use require.New(t).Truef
+base-test/base_test_test.go:1682:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:1683:3:testifylint::formatter: use require.New(t).Truef
+base-test/base_test_test.go:1684:3:testifylint::formatter: use require.New(t).Truef
+bool-compare-custom-types/bool_compare_custom_types_test.go:15:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:16:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:19:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:20:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:23:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:24:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:26:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:27:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:29:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:30:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:31:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:32:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:34:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:35:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:36:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:37:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:42:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:43:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:46:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:47:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:50:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:51:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:53:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:54:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:56:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:57:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:58:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:59:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:61:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:62:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:63:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:64:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:69:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:70:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:73:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:74:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:77:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:78:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:80:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:81:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:83:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:84:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:85:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:86:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:88:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:89:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-custom-types/bool_compare_custom_types_test.go:90:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:91:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:96:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:97:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:98:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:99:3:testifylint::bool-compare: use assert.False
+bool-compare-custom-types/bool_compare_custom_types_test.go:100:3:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:106:2:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:107:2:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:108:2:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:109:2:testifylint::bool-compare: use assert.True
+bool-compare-custom-types/bool_compare_custom_types_test.go:110:2:testifylint::bool-compare: use assert.Truef
+bool-compare-custom-types/bool_compare_custom_types_test.go:111:2:testifylint::bool-compare: use assert.Truef
+bool-compare-custom-types/bool_compare_custom_types_test.go:112:2:testifylint::bool-compare: use assert.Truef
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:15:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:16:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:19:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:20:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:23:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:24:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:26:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:27:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:29:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:30:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:31:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:32:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:34:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:35:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:36:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:37:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:42:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:43:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:46:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:47:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:50:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:51:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:53:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:54:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:56:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:57:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:58:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:59:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:61:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:62:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:63:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:64:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:69:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:70:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:73:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:74:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:77:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:78:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:80:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:81:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:83:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:84:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:85:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:86:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:88:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:89:3:testifylint::bool-compare: need to simplify the assertion
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:90:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:91:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:96:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:97:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:98:3:testifylint::bool-compare: use assert.True
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:99:3:testifylint::bool-compare: use assert.False
+bool-compare-ignore-custom-types/bool_compare_ignore_custom_types_test.go:100:3:testifylint::bool-compare: use assert.True
+checkers-priority/checkers_priority_test.go:15:2:testifylint::empty: use assert.Empty
+checkers-priority/checkers_priority_test.go:16:2:testifylint::expected-actual: need to reverse actual and expected values
+checkers-priority/checkers_priority_test.go:19:2:testifylint::float-compare: use require.InEpsilon (or InDelta)
+checkers-priority/checkers_priority_test.go:20:2:testifylint::bool-compare: use require.True
+checkers-priority/checkers_priority_test.go:21:2:testifylint::bool-compare: need to simplify the assertion
+checkers-priority/checkers_priority_test.go:22:2:testifylint::compares: use require.NotEqual
+equal-values-different-pkg/equal_values_test.go:11:2:testifylint::equal-values: use assert.Equal
+equal-values-different-pkg/equal_values_test.go:15:2:testifylint::equal-values: use assert.Equal
+error-as-target/error_as_target_test.go:26:3:testifylint::error-is-as: second argument to assert.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:26:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:27:3:testifylint::error-is-as: second argument to assert.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:27:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:28:3:testifylint::error-is-as: second argument to require.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:29:3:testifylint::error-is-as: second argument to require.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:31:3:testifylint::error-is-as: second argument to assert.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:31:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:32:3:testifylint::error-is-as: second argument to assert.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:32:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:33:3:testifylint::error-is-as: second argument to require.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:34:3:testifylint::error-is-as: second argument to require.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:36:3:testifylint::error-is-as: second argument to assert.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:36:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:37:3:testifylint::error-is-as: second argument to assert.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:37:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:38:3:testifylint::error-is-as: second argument to require.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:39:3:testifylint::error-is-as: second argument to require.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:41:3:testifylint::error-is-as: second argument to assert.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:41:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:42:3:testifylint::error-is-as: second argument to assert.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:42:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:43:3:testifylint::error-is-as: second argument to require.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:44:3:testifylint::error-is-as: second argument to require.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:46:3:testifylint::error-is-as: second argument to assert.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:46:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:47:3:testifylint::error-is-as: second argument to assert.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:47:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:48:3:testifylint::error-is-as: second argument to require.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:49:3:testifylint::error-is-as: second argument to require.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:51:3:testifylint::error-is-as: second argument to assert.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:51:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:52:3:testifylint::error-is-as: second argument to assert.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:52:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:53:3:testifylint::error-is-as: second argument to require.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:54:3:testifylint::error-is-as: second argument to require.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:56:3:testifylint::error-is-as: second argument to assert.ErrorAs should not be *error
+error-as-target/error_as_target_test.go:56:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:57:3:testifylint::error-is-as: second argument to assert.ErrorAsf should not be *error
+error-as-target/error_as_target_test.go:57:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:58:3:testifylint::error-is-as: second argument to require.ErrorAs should not be *error
+error-as-target/error_as_target_test.go:59:3:testifylint::error-is-as: second argument to require.ErrorAsf should not be *error
+error-as-target/error_as_target_test.go:61:3:testifylint::error-is-as: second argument to assert.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:62:3:testifylint::error-is-as: second argument to assert.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:63:3:testifylint::error-is-as: second argument to require.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:64:3:testifylint::error-is-as: second argument to require.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:66:3:testifylint::error-is-as: second argument to assert.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:67:3:testifylint::error-is-as: second argument to assert.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:68:3:testifylint::error-is-as: second argument to require.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:69:3:testifylint::error-is-as: second argument to require.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:71:3:testifylint::error-is-as: second argument to assert.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:72:3:testifylint::error-is-as: second argument to assert.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:73:3:testifylint::error-is-as: second argument to require.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:74:3:testifylint::error-is-as: second argument to require.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:76:3:testifylint::error-is-as: second argument to assert.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:77:3:testifylint::error-is-as: second argument to assert.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:78:3:testifylint::error-is-as: second argument to require.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:79:3:testifylint::error-is-as: second argument to require.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:81:3:testifylint::error-is-as: second argument to assert.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:82:3:testifylint::error-is-as: second argument to assert.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:83:3:testifylint::error-is-as: second argument to require.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:84:3:testifylint::error-is-as: second argument to require.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:86:3:testifylint::error-is-as: second argument to assert.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:87:3:testifylint::error-is-as: second argument to assert.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:88:3:testifylint::error-is-as: second argument to require.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:89:3:testifylint::error-is-as: second argument to require.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+error-as-target/error_as_target_test.go:91:3:testifylint::error-is-as: second argument to assert.NotErrorAs should not be *error
+error-as-target/error_as_target_test.go:92:3:testifylint::error-is-as: second argument to assert.NotErrorAsf should not be *error
+error-as-target/error_as_target_test.go:93:3:testifylint::error-is-as: second argument to require.NotErrorAs should not be *error
+error-as-target/error_as_target_test.go:94:3:testifylint::error-is-as: second argument to require.NotErrorAsf should not be *error
+error-as-target/error_as_target_test.go:99:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:100:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:104:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:105:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:109:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:110:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:114:3:testifylint::require-error: for error assertions use require
+error-as-target/error_as_target_test.go:115:3:testifylint::require-error: for error assertions use require
+error-is-as-issue231/assert_collect_test.go:20:5:testifylint::formatter: remove unnecessary fmt.Sprintf
+error-is-as-issue231/assert_collect_test.go:21:5:testifylint::formatter: c.Errorf format %v reads arg #1, but call has 0 args
+error-nil-issue95/mixed_struct_type_test.go:31:2:testifylint::formatter: do not use non-string value as first element (msg) of msgAndArgs
+expected-actual-issue174/expected_actual_test.go:14:2:testifylint::float-compare: use require.InEpsilon (or InDelta)
+expected-actual-issue174/expected_actual_test.go:15:2:testifylint::float-compare: use assert.InEpsilon (or InDelta)
+expected-actual-issue174/expected_actual_test.go:43:3:testifylint::formatter: use require.Equalf
+expected-actual-issue174/expected_actual_test.go:45:4:testifylint::formatter: use require.Equalf
+expected-actual-issue174/expected_actual_test.go:47:3:testifylint::formatter: use require.InEpsilonf
+expected-var-custom-pattern/expected_var_custom_pattern_test.go:33:3:testifylint::expected-actual: need to reverse actual and expected values
+expected-var-custom-pattern/expected_var_custom_pattern_test.go:34:3:testifylint::expected-actual: need to reverse actual and expected values
+expected-var-custom-pattern/expected_var_custom_pattern_test.go:37:3:testifylint::expected-actual: need to reverse actual and expected values
+expected-var-custom-pattern/expected_var_custom_pattern_test.go:38:3:testifylint::expected-actual: need to reverse actual and expected values
+formatter-issue170-suite/suie_only_test.go:19:2:testifylint::useless-assert: meaningless assertion
+formatter-issue170-suite/suie_only_test.go:23:2:testifylint::useless-assert: meaningless assertion
+formatter-issue170/require_only_test.go:11:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:16:2:testifylint::formatter: use assert.Errorf
+formatter-not-defaults/formatter_not_defaults_test.go:16:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:18:2:testifylint::formatter: do not use non-string value as first element (msg) of msgAndArgs
+formatter-not-defaults/formatter_not_defaults_test.go:19:2:testifylint::formatter: using msgAndArgs with non-string first element (msg) causes panic
+formatter-not-defaults/formatter_not_defaults_test.go:20:2:testifylint::formatter: failure message is not a format string, use msgAndArgs instead
+formatter-not-defaults/formatter_not_defaults_test.go:21:2:testifylint::formatter: failure message is not a format string, use msgAndArgs instead
+formatter-not-defaults/formatter_not_defaults_test.go:22:2:testifylint::formatter: do not use non-string value as first element (msg) of msgAndArgs
+formatter-not-defaults/formatter_not_defaults_test.go:23:2:testifylint::formatter: failure message is not a format string, use msgAndArgs instead
+formatter-not-defaults/formatter_not_defaults_test.go:24:2:testifylint::formatter: failure message is not a format string, use msgAndArgs instead
+formatter-not-defaults/formatter_not_defaults_test.go:25:2:testifylint::formatter: do not use non-string value as first element (msg) of msgAndArgs
+formatter-not-defaults/formatter_not_defaults_test.go:26:2:testifylint::formatter: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:27:2:testifylint::formatter: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:28:2:testifylint::formatter: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:33:2:testifylint::formatter: remove unnecessary fmt.Sprintf and use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:34:2:testifylint::formatter: remove unnecessary fmt.Sprintf and use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:35:2:testifylint::formatter: remove unnecessary fmt.Sprintf and use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:36:2:testifylint::formatter: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:37:2:testifylint::formatter: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:38:2:testifylint::formatter: remove unnecessary fmt.Sprintf
+formatter-not-defaults/formatter_not_defaults_test.go:39:2:testifylint::formatter: remove unnecessary fmt.Sprintf
+formatter-not-defaults/formatter_not_defaults_test.go:40:2:testifylint::formatter: remove unnecessary fmt.Sprintf
+formatter-not-defaults/formatter_not_defaults_test.go:48:2:testifylint::formatter: empty message
+formatter-not-defaults/formatter_not_defaults_test.go:49:2:testifylint::formatter: empty message
+formatter-not-defaults/formatter_not_defaults_test.go:50:2:testifylint::formatter: empty message
+formatter-not-defaults/formatter_not_defaults_test.go:51:2:testifylint::formatter: empty message
+formatter-not-defaults/formatter_not_defaults_test.go:52:2:testifylint::formatter: empty message
+formatter-not-defaults/formatter_not_defaults_test.go:53:2:testifylint::formatter: empty message
+formatter-not-defaults/formatter_not_defaults_test.go:54:2:testifylint::formatter: empty message
+formatter-not-defaults/formatter_not_defaults_test.go:55:2:testifylint::formatter: empty message
+formatter-not-defaults/formatter_not_defaults_test.go:56:2:testifylint::formatter: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:57:2:testifylint::formatter: use assertObj.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:58:2:testifylint::formatter: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:59:2:testifylint::formatter: use assertObj.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:66:2:testifylint::formatter: use assert.Conditionf
+formatter-not-defaults/formatter_not_defaults_test.go:68:2:testifylint::formatter: assert.Conditionf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:70:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:71:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:72:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:73:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:74:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:76:2:testifylint::formatter: use assert.DirExistsf
+formatter-not-defaults/formatter_not_defaults_test.go:78:2:testifylint::formatter: assert.DirExistsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:80:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:81:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:82:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:83:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:84:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:86:2:testifylint::formatter: use assert.Emptyf
+formatter-not-defaults/formatter_not_defaults_test.go:88:2:testifylint::formatter: assert.Emptyf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:90:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:91:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:92:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:93:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:94:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:95:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:96:2:testifylint::formatter: use assert.EqualErrorf
+formatter-not-defaults/formatter_not_defaults_test.go:96:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:97:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:98:2:testifylint::formatter: assert.EqualErrorf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:98:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:99:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:100:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:101:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:102:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:103:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:104:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:105:2:testifylint::equal-values: use assert.Equal
+formatter-not-defaults/formatter_not_defaults_test.go:106:2:testifylint::equal-values: use assert.Equal
+formatter-not-defaults/formatter_not_defaults_test.go:107:2:testifylint::equal-values: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:108:2:testifylint::equal-values: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:109:2:testifylint::equal-values: use assert.Equalf
+formatter-not-defaults/formatter_not_defaults_test.go:110:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:110:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:111:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:111:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:112:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:112:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:113:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:113:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:114:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:114:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:115:2:testifylint::error-is-as: second argument to assert.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:115:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:116:2:testifylint::error-is-as: second argument to assert.ErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:116:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:117:2:testifylint::error-is-as: second argument to assert.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:117:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:118:2:testifylint::error-is-as: second argument to assert.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:118:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:119:2:testifylint::error-is-as: second argument to assert.ErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:119:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:120:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:121:2:testifylint::formatter: use assert.ErrorContainsf
+formatter-not-defaults/formatter_not_defaults_test.go:121:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:122:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:123:2:testifylint::formatter: assert.ErrorContainsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:123:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:124:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:125:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:125:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:126:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:126:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:127:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:127:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:128:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:128:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:129:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:129:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:131:2:testifylint::formatter: use assert.Eventuallyf
+formatter-not-defaults/formatter_not_defaults_test.go:133:2:testifylint::formatter: assert.Eventuallyf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:136:2:testifylint::formatter: use assert.EventuallyWithTf
+formatter-not-defaults/formatter_not_defaults_test.go:138:2:testifylint::formatter: assert.EventuallyWithTf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:140:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:141:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:142:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:143:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:144:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:146:2:testifylint::formatter: use assert.Failf
+formatter-not-defaults/formatter_not_defaults_test.go:148:2:testifylint::formatter: assert.Failf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:151:2:testifylint::formatter: use assert.FailNowf
+formatter-not-defaults/formatter_not_defaults_test.go:153:2:testifylint::formatter: assert.FailNowf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:155:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:156:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:157:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:158:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:159:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:161:2:testifylint::formatter: use assert.FileExistsf
+formatter-not-defaults/formatter_not_defaults_test.go:163:2:testifylint::formatter: assert.FileExistsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:165:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:166:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:167:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:168:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:169:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:170:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:171:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:172:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:173:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:174:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:176:2:testifylint::formatter: use assert.HTTPBodyContainsf
+formatter-not-defaults/formatter_not_defaults_test.go:178:2:testifylint::formatter: assert.HTTPBodyContainsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:181:2:testifylint::formatter: use assert.HTTPBodyNotContainsf
+formatter-not-defaults/formatter_not_defaults_test.go:183:2:testifylint::formatter: assert.HTTPBodyNotContainsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:186:2:testifylint::formatter: use assert.HTTPErrorf
+formatter-not-defaults/formatter_not_defaults_test.go:188:2:testifylint::formatter: assert.HTTPErrorf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:191:2:testifylint::formatter: use assert.HTTPRedirectf
+formatter-not-defaults/formatter_not_defaults_test.go:193:2:testifylint::formatter: assert.HTTPRedirectf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:196:2:testifylint::formatter: use assert.HTTPStatusCodef
+formatter-not-defaults/formatter_not_defaults_test.go:198:2:testifylint::formatter: assert.HTTPStatusCodef call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:201:2:testifylint::formatter: use assert.HTTPSuccessf
+formatter-not-defaults/formatter_not_defaults_test.go:203:2:testifylint::formatter: assert.HTTPSuccessf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:205:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:206:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:207:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:208:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:209:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:210:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:211:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:212:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:213:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:214:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:215:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:216:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:217:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:218:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:219:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:220:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:221:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:222:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:223:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:224:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:225:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:226:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:227:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:228:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:229:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:230:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:231:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:232:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:233:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:234:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:236:2:testifylint::formatter: use assert.IsDecreasingf
+formatter-not-defaults/formatter_not_defaults_test.go:238:2:testifylint::formatter: assert.IsDecreasingf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:241:2:testifylint::formatter: use assert.IsIncreasingf
+formatter-not-defaults/formatter_not_defaults_test.go:243:2:testifylint::formatter: assert.IsIncreasingf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:246:2:testifylint::formatter: use assert.IsNonDecreasingf
+formatter-not-defaults/formatter_not_defaults_test.go:248:2:testifylint::formatter: assert.IsNonDecreasingf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:251:2:testifylint::formatter: use assert.IsNonIncreasingf
+formatter-not-defaults/formatter_not_defaults_test.go:253:2:testifylint::formatter: assert.IsNonIncreasingf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:255:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:256:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:257:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:258:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:259:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:260:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:261:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:262:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:263:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:264:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:265:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:266:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:267:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:268:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:269:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:270:2:testifylint::empty: use assert.Empty
+formatter-not-defaults/formatter_not_defaults_test.go:271:2:testifylint::empty: use assert.Empty
+formatter-not-defaults/formatter_not_defaults_test.go:272:2:testifylint::empty: use assert.Emptyf
+formatter-not-defaults/formatter_not_defaults_test.go:273:2:testifylint::empty: use assert.Emptyf
+formatter-not-defaults/formatter_not_defaults_test.go:274:2:testifylint::empty: use assert.Emptyf
+formatter-not-defaults/formatter_not_defaults_test.go:275:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:276:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:277:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:278:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:279:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:280:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:281:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:282:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:283:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:284:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:285:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:286:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:287:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:288:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:289:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:291:2:testifylint::formatter: use assert.Neverf
+formatter-not-defaults/formatter_not_defaults_test.go:293:2:testifylint::formatter: assert.Neverf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:295:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:296:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:297:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:298:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:299:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:301:2:testifylint::formatter: use assert.NoDirExistsf
+formatter-not-defaults/formatter_not_defaults_test.go:303:2:testifylint::formatter: assert.NoDirExistsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:305:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:306:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:307:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:308:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:309:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:311:2:testifylint::formatter: use assert.NoFileExistsf
+formatter-not-defaults/formatter_not_defaults_test.go:313:2:testifylint::formatter: assert.NoFileExistsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:316:2:testifylint::formatter: use assert.NotContainsf
+formatter-not-defaults/formatter_not_defaults_test.go:318:2:testifylint::formatter: assert.NotContainsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:320:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:321:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:322:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:323:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:324:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:326:2:testifylint::formatter: use assert.NotEmptyf
+formatter-not-defaults/formatter_not_defaults_test.go:328:2:testifylint::formatter: assert.NotEmptyf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:330:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:331:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:332:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:333:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:334:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:335:2:testifylint::equal-values: use assert.NotEqual
+formatter-not-defaults/formatter_not_defaults_test.go:336:2:testifylint::equal-values: use assert.NotEqual
+formatter-not-defaults/formatter_not_defaults_test.go:337:2:testifylint::equal-values: use assert.NotEqualf
+formatter-not-defaults/formatter_not_defaults_test.go:338:2:testifylint::equal-values: use assert.NotEqualf
+formatter-not-defaults/formatter_not_defaults_test.go:339:2:testifylint::equal-values: use assert.NotEqualf
+formatter-not-defaults/formatter_not_defaults_test.go:340:2:testifylint::error-is-as: second argument to assert.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:341:2:testifylint::error-is-as: second argument to assert.NotErrorAs must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:342:2:testifylint::error-is-as: second argument to assert.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:343:2:testifylint::error-is-as: second argument to assert.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:344:2:testifylint::error-is-as: second argument to assert.NotErrorAsf must be a non-nil pointer to either a type that implements error, or to any interface type
+formatter-not-defaults/formatter_not_defaults_test.go:345:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:345:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:346:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:346:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:347:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:347:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:348:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:348:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:349:2:testifylint::require-error: for error assertions use require
+formatter-not-defaults/formatter_not_defaults_test.go:349:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:351:2:testifylint::formatter: use assert.NotImplementsf
+formatter-not-defaults/formatter_not_defaults_test.go:353:2:testifylint::formatter: assert.NotImplementsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:355:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:356:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:357:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:358:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:359:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:361:2:testifylint::formatter: use assert.NotPanicsf
+formatter-not-defaults/formatter_not_defaults_test.go:363:2:testifylint::formatter: assert.NotPanicsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:366:2:testifylint::formatter: use assert.NotRegexpf
+formatter-not-defaults/formatter_not_defaults_test.go:368:2:testifylint::formatter: assert.NotRegexpf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:370:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:371:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:372:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:373:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:374:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:375:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:376:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:377:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:378:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:379:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:380:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:381:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:382:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:383:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:384:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:386:2:testifylint::formatter: use assert.Panicsf
+formatter-not-defaults/formatter_not_defaults_test.go:388:2:testifylint::formatter: assert.Panicsf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:391:2:testifylint::formatter: use assert.PanicsWithErrorf
+formatter-not-defaults/formatter_not_defaults_test.go:393:2:testifylint::formatter: assert.PanicsWithErrorf call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:396:2:testifylint::formatter: use assert.PanicsWithValuef
+formatter-not-defaults/formatter_not_defaults_test.go:398:2:testifylint::formatter: assert.PanicsWithValuef call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:400:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:401:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:402:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:403:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:404:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:405:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:406:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:407:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:408:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:409:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:410:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:411:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:412:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:413:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:414:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:415:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:416:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:417:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:418:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:419:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:420:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:421:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:422:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:423:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:424:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:426:2:testifylint::formatter: use assert.WithinRangef
+formatter-not-defaults/formatter_not_defaults_test.go:428:2:testifylint::formatter: assert.WithinRangef call has arguments but no formatting directives
+formatter-not-defaults/formatter_not_defaults_test.go:430:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:431:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:432:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:433:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:434:2:testifylint::useless-assert: asserting of the same variable
+formatter-not-defaults/formatter_not_defaults_test.go:435:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:436:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:437:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:438:2:testifylint::useless-assert: meaningless assertion
+formatter-not-defaults/formatter_not_defaults_test.go:439:2:testifylint::useless-assert: meaningless assertion
+formatter-require-f-for-non-string-arg/formatter_require_f_for_non_string_arg.go:11:2:testifylint::formatter: do not use non-string value as first element (msg) of msgAndArgs
+formatter-require-f-for-non-string-arg/formatter_require_f_for_non_string_arg.go:12:2:testifylint::formatter: use assert.Equalf
+ginkgo/ginkgo_test.go:26:3:testifylint::error-nil: use assert.NoError
+ginkgo/ginkgo_test.go:27:3:testifylint::expected-actual: need to reverse actual and expected values
+go-require-http-handlers/go_require_http_handlers_test.go:41:2:testifylint::require-error: for error assertions use require
+go-require-http-handlers/go_require_http_handlers_test.go:55:3:testifylint::go-require: do not use require in http handlers
+go-require-http-handlers/go_require_http_handlers_test.go:58:3:testifylint::go-require: do not use require in http handlers
+go-require-http-handlers/go_require_http_handlers_test.go:63:4:testifylint::go-require: do not use assert.FailNow in http handlers
+go-require-http-handlers/go_require_http_handlers_test.go:100:2:testifylint::go-require: do not use require in http handlers
+go-require-http-handlers/go_require_http_handlers_test.go:110:3:testifylint::go-require: do not use s.FailNow in http handlers
+go-require-http-handlers/go_require_http_handlers_test.go:118:2:testifylint::go-require: do not use require in http handlers
+go-require-http-handlers/go_require_http_handlers_test.go:128:3:testifylint::go-require: do not use s.FailNow in http handlers
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go:20:3:testifylint::go-require: do not use require in http handlers
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go:23:3:testifylint::go-require: do not use require in http handlers
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go:28:4:testifylint::go-require: do not use assert.FailNow in http handlers
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go:42:3:testifylint::go-require: require must only be used in the goroutine running the test function
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go:44:4:testifylint::go-require: require must only be used in the goroutine running the test function
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go:65:1:testifylint::suite-thelper: suite helper method must start with s.T().Helper()
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go:68:2:testifylint::go-require: do not use require in http handlers
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go:72:1:testifylint::suite-thelper: suite helper method must start with s.T().Helper()
+go-require-ignore-http-handlers/go_require_ignore_http_handlers_test.go:75:2:testifylint::go-require: do not use require in http handlers
+go-require-issue67/tests/gateway-modify-listeners.go:34:4:testifylint::formatter: use require.NotEqualf
+go-require-issue67/tests/gateway-modify-listeners.go:53:4:testifylint::formatter: use require.NotEqualf
+go-require-issue67/tests/gateway-observed-generation-bump.go:24:4:testifylint::formatter: use require.NotEqualf
+go-require-issue67/tests/gateway-static-addresses.go:47:3:testifylint::formatter: use require.NoErrorf
+go-require-issue67/tests/gateway-static-addresses.go:50:3:testifylint::formatter: use require.NoErrorf
+go-require-issue67/tests/gateway-static-addresses.go:54:3:testifylint::formatter: use require.NoErrorf
+go-require-issue67/tests/gateway-static-addresses.go:58:3:testifylint::formatter: use require.NoErrorf
+go-require-issue67/tests/gateway-static-addresses.go:61:3:testifylint::formatter: use require.Equalf
+go-require-issue67/tests/gateway-static-addresses.go:63:3:testifylint::formatter: use require.Equalf
+go-require-issue67/utils/http/mirror.go:27:4:testifylint::formatter: remove unnecessary fmt.Sprintf and use require.Eventuallyf
+go-require-issue67/utils/http/mirror.go:27:4:testifylint::go-require: require must only be used in the goroutine running the test function
+not-std-funcs/not_std_funcs_test.go:17:2:testifylint::nil-compare: use assert.Nil
+not-test-file/test_helpers.go:12:2:testifylint::bool-compare: use assert.True
+not-test-file/test_helpers.go:13:2:testifylint::bool-compare: use assert.Truef
+pkg-alias/pkg_alias_test.go:13:2:testifylint::bool-compare: use a.True
+pkg-alias/pkg_alias_test.go:14:2:testifylint::bool-compare: use r.True
+require-error-fn-pattern/require_error_fn_pattern_test.go:19:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:21:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:22:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:23:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:30:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:31:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:32:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:33:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:34:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:35:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:36:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:37:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:38:2:testifylint::require-error: for error assertions use require
+require-error-fn-pattern/require_error_fn_pattern_test.go:39:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/cleanup_test.go:11:3:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/cleanup_test.go:20:3:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/cleanup_test.go:23:4:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/cleanup_test.go:27:5:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/cleanup_test.go:35:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/cleanup_test.go:35:2:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:11:3:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:15:3:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:18:4:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:19:4:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:22:5:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:23:5:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:24:5:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:28:5:testifylint::require-error: for error assertions use require
+require-error-skip-logic/goroutine_test.go:28:5:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:29:5:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:36:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/goroutine_test.go:36:2:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:37:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/goroutine_test.go:37:2:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:43:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/goroutine_test.go:43:2:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/goroutine_test.go:44:2:testifylint::useless-assert: meaningless assertion
+require-error-skip-logic/issue73_test.go:79:1:testifylint::suite-thelper: suite helper method must start with s.T().Helper()
+require-error-skip-logic/issue73_test.go:82:2:testifylint::go-require: do not use require in http handlers
+require-error-skip-logic/issue73_test.go:86:1:testifylint::suite-thelper: suite helper method must start with s.T().Helper()
+require-error-skip-logic/issue73_test.go:89:2:testifylint::go-require: do not use require in http handlers
+require-error-skip-logic/issue79_test.go:22:3:testifylint::require-error: for error assertions use require
+require-error-skip-logic/issue79_test.go:43:3:testifylint::require-error: for error assertions use require
+require-error-skip-logic/noerror_group_test.go:27:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/noerror_group_test.go:30:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:69:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:98:3:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:115:4:testifylint::formatter: use assert.NoErrorf
+require-error-skip-logic/real_examples_test.go:115:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:117:4:testifylint::formatter: use assert.Errorf
+require-error-skip-logic/real_examples_test.go:117:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:122:5:testifylint::formatter: use assert.NoErrorf
+require-error-skip-logic/real_examples_test.go:124:5:testifylint::formatter: use assert.Errorf
+require-error-skip-logic/real_examples_test.go:156:5:testifylint::formatter: use assert.Errorf
+require-error-skip-logic/real_examples_test.go:158:5:testifylint::formatter: use assert.NoErrorf
+require-error-skip-logic/real_examples_test.go:158:5:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:159:5:testifylint::formatter: use assert.Equalf
+require-error-skip-logic/real_examples_test.go:160:5:testifylint::formatter: use assert.NoErrorf
+require-error-skip-logic/real_examples_test.go:184:5:testifylint::formatter: use assert.NoErrorf
+require-error-skip-logic/real_examples_test.go:184:5:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:186:8:testifylint::formatter: use assert.Errorf
+require-error-skip-logic/real_examples_test.go:188:6:testifylint::formatter: use assert.Errorf
+require-error-skip-logic/real_examples_test.go:208:2:testifylint::formatter: use require.NoErrorf
+require-error-skip-logic/real_examples_test.go:212:3:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:215:3:testifylint::formatter: use assert.NoErrorf
+require-error-skip-logic/real_examples_test.go:279:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:281:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:326:5:testifylint::equal-values: use assert.Equal
+require-error-skip-logic/real_examples_test.go:349:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:350:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:385:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:388:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:395:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:399:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:420:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:435:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:441:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:444:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:503:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:506:4:testifylint::formatter: use assert.Equalf
+require-error-skip-logic/real_examples_test.go:530:6:testifylint::require-error: for error assertions use require
+require-error-skip-logic/real_examples_test.go:551:2:testifylint::require-error: for error assertions use require
+require-error-skip-logic/suite_test.go:26:2:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:27:2:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:32:2:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:39:2:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:52:5:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:53:3:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:54:3:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:61:3:testifylint::require-error: for error assertions use require
+require-error-skip-logic/suite_test.go:72:4:testifylint::suite-subtest-run: use s.Run to run subtest
+require-error-skip-logic/suite_test.go:73:5:testifylint::require-error: for error assertions use require
+require-error-skip-logic/suite_test.go:78:3:testifylint::suite-subtest-run: use s.Run to run subtest
+require-error-skip-logic/suite_test.go:79:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/suite_test.go:86:3:testifylint::require-error: for error assertions use require
+require-error-skip-logic/suite_test.go:95:3:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:96:3:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:99:4:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:100:4:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:109:3:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:110:3:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:113:4:testifylint::require-error: for error assertions use require
+require-error-skip-logic/suite_test.go:113:4:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:114:4:testifylint::suite-dont-use-pkg: use s.Error
+require-error-skip-logic/suite_test.go:124:2:testifylint::suite-dont-use-pkg: use s.NoError
+shapes/notdefault_test.go:26:2:testifylint::bool-compare: use assert.True
+shapes/notdefault_test.go:29:2:testifylint::bool-compare: use assert.False
+shapes/notdefault_test.go:30:2:testifylint::bool-compare: need to simplify the assertion
+shapes/notdefault_test.go:31:2:testifylint::bool-compare: use assert.True
+shapes/notdefault_test.go:33:2:testifylint::bool-compare: use assert.True
+shapes/notdefault_test.go:36:2:testifylint::bool-compare: use assert.False
+shapes/notdefault_test.go:37:2:testifylint::bool-compare: need to simplify the assertion
+shapes/notdefault_test.go:40:2:testifylint::bool-compare: use assert.True
+shapes/notdefault_test.go:41:2:testifylint::bool-compare: use assert.False
+shapes/notdefault_test.go:42:2:testifylint::bool-compare: use assert.True
+shapes/notdefault_test.go:43:2:testifylint::bool-compare: use assert.True
+shapes/notdefault_test.go:44:2:testifylint::bool-compare: use assert.True
+shapes/notdefault_test.go:54:3:testifylint::formatter: remove unnecessary fmt.Sprintf
+shapes/notdefault_test.go:55:3:testifylint::formatter: c.Errorf format %v reads arg #1, but call has 0 args
+shapes/notdefault_test.go:56:3:testifylint::formatter: empty message
+shapes/notdefault_test.go:61:3:testifylint::bool-compare: use assert.True
+shapes/notdefault_test.go:66:2:testifylint::formatter: tt.Errorf format %d reads arg #1, but call has 0 args
+shapes/notdefault_test.go:66:2:testifylint::require-error: for error assertions use require
+shapes/notdefault_test.go:67:2:testifylint::formatter: remove unnecessary fmt.Sprintf
+shapes/notdefault_test.go:67:2:testifylint::require-error: for error assertions use require
+shapes/notdefault_test.go:68:2:testifylint::formatter: empty message
+shapes/notdefault_test.go:68:2:testifylint::require-error: for error assertions use require
+shapes/notdefault_test.go:69:2:testifylint::error-is-as: invalid usage of tt.Error, use tt.ErrorIs instead
+shapes/notdefault_test.go:69:2:testifylint::require-error: for error assertions use require
+shapes/notdefault_test.go:71:2:testifylint::require-error: for error assertions use require
+shapes/notdefault_test.go:72:2:testifylint::require-error: for error assertions use require
+shapes/notdefault_test.go:75:2:testifylint::formatter: rt.Errorf format %d reads arg #1, but call has 0 args
+shapes/notdefault_test.go:76:2:testifylint::formatter: remove unnecessary fmt.Sprintf
+shapes/notdefault_test.go:79:2:testifylint::bool-compare: use (*assert.Assertions).True
+shapes/notdefault_test.go:80:2:testifylint::expected-actual: need to reverse actual and expected values
+shapes/notdefault_test.go:87:2:testifylint::formatter: remove unnecessary fmt.Sprintf and use assert.Equalf
+shapes/notdefault_test.go:88:2:testifylint::formatter: use assert.Equalf
+shapes/notdefault_test.go:89:2:testifylint::formatter: use assert.Equalf
+shapes/notdefault_test.go:90:2:testifylint::formatter: use assert.Equalf
+shapes/notdefault_test.go:91:2:testifylint::formatter: remove unnecessary fmt.Sprintf and use a.Equalf
+shapes/notdefault_test.go:92:2:testifylint::useless-assert: meaningless assertion
+shapes/notdefault_test.go:93:2:testifylint::useless-assert: meaningless assertion
+shapes/notdefault_test.go:95:2:testifylint::formatter: remove unnecessary fmt.Sprintf and use assert.FailNowf
+shapes/notdefault_test.go:99:2:testifylint::formatter: do not use non-string value as first element (msg) of msgAndArgs
+shapes/notdefault_test.go:100:2:testifylint::formatter: do not use non-string value as first element (msg) of msgAndArgs
+shapes/notdefault_test.go:101:2:testifylint::formatter: do not use non-string value as first element (msg) of msgAndArgs
+shapes/notdefault_test.go:103:2:testifylint::formatter: do not use non-string value as first element (msg) of msgAndArgs
+shapes/notdefault_test.go:104:2:testifylint::formatter: using msgAndArgs with non-string first element (msg) causes panic
+suite-extra-assert-call-issue176/main_test.go:4:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Equal
+suite-require-extra-assert-call/suite_require_extra_assert_call_test.go:24:2:testifylint::formatter: use suite.Truef
+suite-require-extra-assert-call/suite_require_extra_assert_call_test.go:25:2:testifylint::formatter: use suite.Truef
+suite-require-extra-assert-call/suite_require_extra_assert_call_test.go:26:2:testifylint::formatter: use suite.Truef
+suite-require-extra-assert-call/suite_require_extra_assert_call_test.go:51:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.True
+suite-require-extra-assert-call/suite_require_extra_assert_call_test.go:52:2:testifylint::suite-extra-assert-call: need to simplify the assertion to s.Truef

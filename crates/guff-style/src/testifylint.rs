@@ -27,7 +27,7 @@
 //! [`crate::testifylint_printf`].
 //!
 //! DEFERRED: formatter require-f-funcs object lookup parity, bool-compare custom-type casting in messages, compares time.Time
-//! helpers, error-is-as CollectT special-case / full ErrorAs pointer
+//! helpers, error-is-as full ErrorAs pointer
 //! diagnostics edge cases, require-error HTTP-handler / WaitGroup.Go context
 //! detection when `net/http` / `sync.WaitGroup.Go` are unavailable in the type
 //! graph (go-require covers these when stubs/types are present).
@@ -283,24 +283,6 @@ fn expr_string(pass: &Pass<'_>, expr: &Expr) -> String {
     guff_analysis::code::node_text(pass, expr).unwrap_or_default()
 }
 
-fn parse_testify_callee(name: &str) -> Option<(bool, bool, String)> {
-    // Returns (is_assert, is_pkg_level, fn_name).
-    let try_pkg = |pkg: &str, is_assert: bool| -> Option<(bool, bool, String)> {
-        let prefix = format!("{pkg}.");
-        if let Some(rest) = name.strip_prefix(&prefix) {
-            if !rest.contains('.') && !rest.contains(')') {
-                return Some((is_assert, true, rest.to_string()));
-            }
-        }
-        let method = format!("(*{pkg}.Assertions).");
-        if let Some(rest) = name.strip_prefix(&method) {
-            return Some((is_assert, false, rest.to_string()));
-        }
-        None
-    };
-    try_pkg(ASSERT_PKG, true).or_else(|| try_pkg(REQUIRE_PKG, false))
-}
-
 fn new_call_meta<'a>(pass: &Pass<'_>, call: &'a CallExpr) -> Option<CallMeta<'a>> {
     let info = pass.types_info()?;
     let Expr::SelectorExpr(sel) = &*call.fun else {
@@ -311,27 +293,26 @@ fn new_call_meta<'a>(pass: &Pass<'_>, call: &'a CallExpr) -> Option<CallMeta<'a>
     if !matches!(artifacts.objects.get(obj_id), ObjectData::Func(_)) {
         return None;
     }
-    // `parse_testify_callee` only accepts `assert.Fn` / `require.Fn` and the
-    // `(*assert.Assertions).Fn` / `(*require.Assertions).Fn` methods. Both
-    // renderings start with the path of the package that declares the object
-    // (a method's receiver type is declared in the method's own package), so an
-    // object from any other package can never match: skip rendering its name.
-    // That is nearly every call in a package (PERF_TASKS_V9 V9-27).
+    // `initiatorPkg`: the package of the selected object when `se` is a
+    // selection (any method or interface method — `(*assert.Assertions).Equal`,
+    // `(*assert.CollectT).Errorf`, `assert.TestingT.Errorf` alike), else the
+    // package `se.X` names. A method's object belongs to its receiver type's
+    // package, and a qualified function's to the package it is imported from,
+    // so in both cases this is the object's own package. An object from any
+    // other package can never match: nearly every call in a package
+    // (PERF_TASKS_V9 V9-27).
     let pkg_path = artifacts.packages.get(obj_id.pkg(&artifacts.objects)?).path();
-    if pkg_path != ASSERT_PKG && pkg_path != REQUIRE_PKG {
+    let is_assert = pkg_path == ASSERT_PKG;
+    if !is_assert && pkg_path != REQUIRE_PKG {
         return None;
     }
-    // Prefer type_func_name so methods become `(*pkg.Assertions).Fn`
-    // (call_name collapses them to `pkg.Fn` and mis-classifies as package calls).
-    let name = code::type_func_name(
-        &artifacts.types,
-        &artifacts.objects,
-        &artifacts.packages,
-        obj_id,
-    );
-    let (is_assert, is_pkg, fn_name) = parse_testify_callee(&name)?;
+    // `isPkgCall` is true only on the package-qualifier branch, i.e. when
+    // `se` is not in `TypesInfo.Selections`.
+    let is_pkg = !info.selections.contains_key(&sel.id);
+    let fn_name = sel.sel.name.to_string();
     let is_fmt = fn_name.ends_with('f');
-    let trimmed = fn_name.trim_end_matches('f').to_string();
+    // `strings.TrimSuffix`: one `f`, not every trailing one.
+    let trimmed = fn_name.strip_suffix('f').unwrap_or(&fn_name).to_string();
     // `trimTArg`: the first argument goes only if it implements `TestingT` —
     // for a method call too, and not for `assert.Equal(nil, a, b)`, whose
     // `nil` stays as `Args[0]`.
@@ -430,11 +411,18 @@ fn call_fn_string(call: &CallMeta<'_>) -> String {
     format!("{}.{}", call.selector_x, call.fn_name)
 }
 
+/// `hasBoolType`: `TypeOf(e).(*types.Basic)` with kind `Bool` — the recorded
+/// type itself, neither its underlying type nor through an alias. A named
+/// `type MyBool bool` (or an alias of `bool`) is a custom type: `Exactly`
+/// skips it and `bool-compare.ignore-custom-types` drops it.
 fn has_bool_type(pass: &Pass<'_>, expr: &Expr) -> bool {
-    matches!(
-        type_of(pass, expr).and_then(|t| underlying_basic(pass, t)),
-        Some(BasicKind::Bool)
-    )
+    let Some(typ) = type_of(pass, expr) else {
+        return false;
+    };
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    matches!(artifacts.types.get(typ), TypeData::Basic(b) if b.kind() == BasicKind::Bool)
 }
 
 fn is_bool_override(pass: &Pass<'_>, expr: &Expr) -> bool {
@@ -444,7 +432,7 @@ fn is_bool_override(pass: &Pass<'_>, expr: &Expr) -> bool {
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return false;
     };
-    let typ = unalias_readonly(&artifacts.types, typ);
+    // `TypeOf(e).(*types.Named)`: no unalias, as upstream.
     match artifacts.types.get(typ) {
         TypeData::Named(_) => named_obj(&artifacts.types, typ).name(&artifacts.objects) == "bool",
         _ => false,
@@ -2116,11 +2104,54 @@ fn check_regexp(pass: &Pass<'_>, call: &CallMeta<'_>, pending: &mut Vec<Finding>
     }
 }
 
+/// `isAssertCollectT`: `TypeOf(e)` is a `*types.Pointer` whose element is the
+/// `*types.Named` of `analysisutil.ObjectOf(pass.Pkg, AssertPkgPath,
+/// "CollectT")` — no unalias on either level, and the object is looked up in
+/// the package itself or a **direct** import only (`ObjectOf` returns nil
+/// otherwise, and then nothing is CollectT).
+fn is_assert_collect_t(pass: &Pass<'_>, e: &Expr) -> bool {
+    let Some(typ) = type_of(pass, e) else {
+        return false;
+    };
+    let (Some(artifacts), Some(pkg)) = (pass.pkg().type_artifacts.as_ref(), pass.type_pkg()) else {
+        return false;
+    };
+    let TypeData::Pointer(pt) = artifacts.types.get(typ) else {
+        return false;
+    };
+    let elem = pt.elem();
+    if !matches!(artifacts.types.get(elem), TypeData::Named(_)) {
+        return false;
+    }
+    let this = artifacts.packages.get(pkg);
+    // `trimVendor` strips only a leading `vendor/`.
+    let trim_vendor = |path: &str| path.strip_prefix("vendor/").unwrap_or(path).to_string();
+    let found = if this.path() == ASSERT_PKG {
+        Some(pkg)
+    } else {
+        this.imports()
+            .iter()
+            .copied()
+            .find(|&imp| trim_vendor(artifacts.packages.get(imp).path()) == ASSERT_PKG)
+    };
+    let Some(found) = found else {
+        return false;
+    };
+    let Some(collect_t) =
+        scope_lookup(&artifacts.scopes, artifacts.packages.get(found).scope(), "CollectT")
+    else {
+        return false;
+    };
+    named_obj(&artifacts.types, elem) == collect_t
+}
+
 fn check_error_is_as(pass: &Pass<'_>, call: &CallMeta<'_>, pending: &mut Vec<Finding>) {
     match call.fn_name_trimmed.as_str() {
         "Error" => {
-            if call.args.len() >= 2 && is_error(pass, &call.args[1]) {
-                // DEFERRED: skip when selector is *assert.CollectT.
+            if call.args.len() >= 2
+                && is_error(pass, &call.args[1])
+                && !is_assert_collect_t(pass, &call.selector.x)
+            {
                 report_msg_rename(
                     "error-is-as",
                     call,
@@ -2874,15 +2905,25 @@ fn check_formatter_not_fmt(
         }
     }
 
-    if is_fmt_sprintf_call(pass, msg_and_args).is_some() && is_single {
+    if let (Some(args), true) = (is_fmt_sprintf_call(pass, msg_and_args), is_single) {
         if opts.formatter_require_f_funcs {
-            report_msg(
-                "formatter",
-                call,
-                &format!("use {}.{}f", call.selector_x, call.fn_name),
-                pending,
-            );
-        } else if let Some(args) = is_fmt_sprintf_call(pass, msg_and_args) {
+            // `newRemoveFnAndUseDiagnostic(..., call.Fn.Name+"f", "fmt.Sprintf",
+            // msgAndArgs, args...)`: unwrap the Sprintf and rename in one go.
+            let refs: Vec<&Expr> = args.iter().collect();
+            let proposed = format!("{}f", call.fn_name);
+            pending.push(Finding::with_edits(
+                call.call.pos().0 as u32,
+                format!(
+                    "formatter: remove unnecessary fmt.Sprintf and use {}.{}",
+                    call.selector_x,
+                    proposed_fn_name(call, &proposed)
+                ),
+                vec![
+                    arg_edit(pass, msg_and_args.pos().0, msg_and_args.end().0, &refs),
+                    rename_edit(call, &proposed),
+                ],
+            ));
+        } else {
             report_remove_sprintf(pass, call, msg_and_args, &args, pending);
         }
         return;
@@ -2908,21 +2949,23 @@ fn check_formatter_not_fmt(
             }
         }
         if opts.formatter_require_f_funcs {
-            report_msg(
-                "formatter",
-                call,
-                &format!("use {}.{}f", call.selector_x, call.fn_name),
-                pending,
-            );
+            // `newUseFunctionDiagnostic(..., call.Fn.Name+"f")`, with its rename.
+            report_use_fix("formatter", call, &format!("{}f", call.fn_name), Vec::new(), pending);
         }
     } else if is_single {
         if opts.formatter_require_string_msg {
-            report_msg(
-                "formatter",
-                call,
-                "do not use non-string value as first element (msg) of msgAndArgs",
-                pending,
-            );
+            // Fix `Introduce "%+v" as the message`: the msg becomes
+            // `"%+v", <NodeString(msg)>` in place.
+            pending.push(Finding::with_edits(
+                call.call.pos().0 as u32,
+                "formatter: do not use non-string value as first element (msg) of msgAndArgs"
+                    .to_string(),
+                vec![TextEdit {
+                    pos: msg_and_args.pos().0 as u32,
+                    end: msg_and_args.end().0 as u32,
+                    new_text: format!("\"%+v\", {}", expr_string(pass, msg_and_args)),
+                }],
+            ));
         }
     } else {
         report_msg(
@@ -3857,8 +3900,9 @@ impl<'a> RequireError<'a> {
                 if !is_assert {
                     continue;
                 }
-                // Upstream skips CollectT (`Obj.Name() != "Assertions"`). Package
-                // and Assertions methods are accepted; CollectT is not modeled yet.
+                // v1.6.4 has no CollectT skip here: `c.Errorf` on a
+                // `*assert.CollectT` is a testify call whose trimmed name is
+                // "Error" (`NewCallMeta` accepts any assert/require method).
                 if !is_require_error_fn(trimmed) {
                     continue;
                 }
