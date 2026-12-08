@@ -502,13 +502,17 @@ mod tests {
     #[test]
     fn parse_position_takes_two_or_three_fields() {
         let base = Path::new("/m");
+        // `base.join` renders with the platform separator; compare slashed.
+        let slashed = |p: Option<(String, i64, i64)>| {
+            p.map(|(f, l, c)| (f.replace('\\', "/"), l, c))
+        };
         assert_eq!(
-            parse_position("ui/web.go:31:12", base),
+            slashed(parse_position("ui/web.go:31:12", base)),
             Some(("/m/ui/web.go".into(), 31, 12))
         );
         // A position with no column is upstream's `len(parts) == 2` case.
         assert_eq!(
-            parse_position("ui/web.go:31", base),
+            slashed(parse_position("ui/web.go:31", base)),
             Some(("/m/ui/web.go".into(), 31, 0))
         );
         // An absolute path is left alone.
@@ -648,8 +652,9 @@ mod tests {
         assert!(issues_from_package_errors(&[pkg(vec![], "")], base).is_empty());
         // A position that parses is left alone.
         let issues = issues_from_package_errors(&[pkg(vec!["/m/a/a.go"], "a/x.go:3:4")], base);
+        let filename = issues[0].filename.replace('\\', "/");
         assert_eq!(
-            (issues[0].filename.as_str(), issues[0].line, issues[0].column),
+            (filename.as_str(), issues[0].line, issues[0].column),
             ("/m/a/x.go", 3, 4)
         );
         assert!(!issues[0].text.starts_with(':'));
