@@ -1700,6 +1700,18 @@ fn short_path(path: &Path, base: &Path) -> String {
 
 /// `filepath.Rel` for two absolute paths, slash-separated.
 fn relative_to(path: &Path, base: &Path) -> Option<String> {
+    // A canonicalized Windows path carries the `\\?\` verbatim prefix
+    // while a working directory does not; the prefixes compare unequal as
+    // components and the walk below would never find a common prefix.
+    let strip_verbatim = |p: &Path| -> PathBuf {
+        let s = p.to_string_lossy();
+        match s.strip_prefix(r"\\?\") {
+            Some(rest) => PathBuf::from(rest),
+            None => p.to_path_buf(),
+        }
+    };
+    let path = strip_verbatim(path);
+    let base = strip_verbatim(base);
     let mut p = path.components().peekable();
     let mut b = base.components().peekable();
     while let (Some(x), Some(y)) = (p.peek(), b.peek()) {
