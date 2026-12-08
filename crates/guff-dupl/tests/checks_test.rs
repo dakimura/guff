@@ -17,7 +17,12 @@ use guff_runner::{run_on_packages, RunnerOptions};
 #[test]
 fn dupl_flags_duplicate_functions() {
     let pkg = support::typecheck_fixture("dupl", "example.com/dupl", "bad.go");
-    let messages = run_dupl_with_threshold(&pkg, 30);
+    // The path in the message uses the platform separator; compare with
+    // forward slashes on every platform.
+    let messages: Vec<String> = run_dupl_with_threshold(&pkg, 30)
+        .iter()
+        .map(|m| m.replace(std::path::MAIN_SEPARATOR, "/"))
+        .collect();
     assert!(
         messages.iter().any(|m| {
             m.contains("3-34 lines are duplicate of `tests/testdata/dupl/bad.go:36-67`")
