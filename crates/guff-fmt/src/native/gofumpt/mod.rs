@@ -147,6 +147,8 @@ mod join_lone_decls_tests {
     fn join_lone_decls_moves_each_decl_once() {
         let src = include_bytes!("../../../tests/testdata/gofumpt_join_lone_decls.input.go");
         let want = include_str!("../../../tests/testdata/gofumpt_join_lone_decls.golden.go");
+        // Windows checkouts may rewrite the golden to CRLF; output is LF.
+        let want = want.replace("\r\n", "\n");
         let out = format(src, &NativeOptions::default()).expect("gofumpt");
         assert_eq!(String::from_utf8(out).unwrap(), want);
     }
