@@ -53,3 +53,6 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
   通れば続行し、3 ポイント増えるごとに確かめ直す。落ちたら一時停止して 6 時間ごとに再確認する。
   `AUTOPILOT_HARD_WIRED_PCT`（80%）を超えたら確かめずに停止。gate.sh は各段の前後の wired を
   `~/.guff-autopilot/wired.tsv` に記録し、`run.sh wired` がその増分を種類ごとに集計する（どの作業が漏らしているかの調査用）。
+- **pyenv の shim を通さない**。macOS 26.2 では shim 経由の python3 起動 1 回ごとにカーネルの zone
+  `data_shared.kalloc.1024` が約 17 個漏れ、再起動まで戻らない（2026-12-08 `sudo zprint` で特定。10 日で 15.6 GiB）。
+  run.sh と gate.sh は起動時に本物のインタプリタのディレクトリを PATH の先頭に置く（golden 1 回の漏れ 28k → 3.6k）。

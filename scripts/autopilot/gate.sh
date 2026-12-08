@@ -26,6 +26,18 @@
 # committed, or the tree no longer matches.
 set -uo pipefail
 
+# Call the real python3, not a version manager's shim. On macOS 26.2 every launch
+# through pyenv's shim (a bash script running `pyenv exec`) leaves ~17 kernel
+# allocations in zone data_shared.kalloc.1024 that are never freed: a golden run
+# (3 python3 calls per case) leaked 28k of them, and ~10 days of autopilot left
+# 15.6 GiB wired until the timing gates failed and only a reboot helped
+# (2026-12-08, `sudo zprint`). The same golden run with the real interpreter
+# first on PATH leaked 3.6k. Everything started from here inherits this PATH.
+if _py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)" && [[ -x "$_py" ]]; then
+  PATH="$(dirname "$_py"):$PATH"; export PATH
+fi
+unset _py
+
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT" || exit 2
 STATE="${AUTOPILOT_STATE:-$HOME/.guff-autopilot}"
