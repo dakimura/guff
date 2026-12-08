@@ -1,0 +1,20 @@
+# Golden case: testifylint v1.6.4's TestTestifyLint_NotDefaultCases testdata with
+# golangci-lint's default checker set (no settings).
+# See sources.txt for the tree.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - testifylint
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
