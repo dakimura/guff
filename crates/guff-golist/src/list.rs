@@ -1167,7 +1167,7 @@ fn pattern_supported(pattern: &str) -> bool {
     if pattern.is_empty() || pattern == "." || pattern == "./..." || pattern == "..." {
         return true;
     }
-    if pattern.starts_with("./") || Path::new(pattern).is_absolute() {
+    if pattern.starts_with("./") || Path::new(verbatim_stripped(pattern)).is_absolute() {
         return true;
     }
     // Main-module import paths are checked later once go.mod is known; here we
@@ -1415,12 +1415,25 @@ fn expand_patterns(
     Ok((dirs, named))
 }
 
+/// A canonicalized Windows path carries the `\\?\` verbatim prefix
+/// (slash form after separator normalization: `//?/`). Neither Rust's
+/// `is_absolute` nor Go's pattern handling treats the slash form as
+/// absolute, so strip the prefix before either sees the pattern.
+fn verbatim_stripped(pattern: &str) -> &str {
+    pattern
+        .strip_prefix(r"\\?\")
+        .or_else(|| pattern.strip_prefix("//?/"))
+        .or_else(|| pattern.strip_prefix("/?/"))
+        .unwrap_or(pattern)
+}
+
 fn resolve_pattern_dir(
     src_dir: &Path,
     module_root: &Path,
     mod_file: &ModFile,
     pattern: &str,
 ) -> Result<PathBuf, Bail> {
+    let pattern = verbatim_stripped(pattern);
     if pattern == "." || pattern.is_empty() {
         return Ok(src_dir.to_path_buf());
     }
@@ -1700,6 +1713,18 @@ fn short_path(path: &Path, base: &Path) -> String {
 
 /// `filepath.Rel` for two absolute paths, slash-separated.
 fn relative_to(path: &Path, base: &Path) -> Option<String> {
+    // A canonicalized Windows path carries the `\\?\` verbatim prefix
+    // while a working directory does not; the prefixes compare unequal as
+    // components and the walk below would never find a common prefix.
+    let strip_verbatim = |p: &Path| -> PathBuf {
+        let s = p.to_string_lossy();
+        match s.strip_prefix(r"\\?\") {
+            Some(rest) => PathBuf::from(rest),
+            None => p.to_path_buf(),
+        }
+    };
+    let path = strip_verbatim(path);
+    let base = strip_verbatim(base);
     let mut p = path.components().peekable();
     let mut b = base.components().peekable();
     while let (Some(x), Some(y)) = (p.peek(), b.peek()) {

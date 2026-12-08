@@ -233,6 +233,35 @@ jobs:
       - name: Workspace tests (`#[ignore]`d — these want `go` on PATH)
         run: cargo test --workspace --locked --tests -- --ignored
 
+  # The release workflow gates Windows on this same suite, but it only runs
+  # at tag time — four v0.11.0 attempts each surfaced one more Windows-only
+  # failure (CRLF fixtures, path separators) because cargo stops at the
+  # first failing binary. Run it here, with --no-fail-fast so every failure
+  # is reported in one pass, and Windows regressions surface on the PR that
+  # introduces them instead of on release day.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: .go-version
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: guff-workspace-windows
+          cache-targets: true
+
+      - name: Workspace tests
+        run: cargo test --workspace --locked --no-fail-fast
+
   # Thorough gate: every curated linter alone vs golangci-lint (114 targets).
   # Catches parity holes that multi-linter OSS configs hide.
   isolate:

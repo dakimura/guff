@@ -11,6 +11,20 @@ fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_guff")
 }
 
+/// Paths in guff's output use the platform separator; the expectations in
+/// this file are written with `/`. Compare slashed on every platform.
+fn slash(s: &str) -> String {
+    // In logrus-quoted output a path separator is an escaped backslash
+    // pair, while a lone backslash starts an escape (\\n, \\\"); in plain
+    // output a separator is a lone backslash. Handle both.
+    let s = s.replace("\\\\", "/");
+    if s.contains("msg=\"") {
+        s
+    } else {
+        s.replace('\\', "/")
+    }
+}
+
 #[test]
 fn version_banner_contains_crate_version() {
     let banner = version_banner();
@@ -1446,7 +1460,7 @@ go.mod:5: usage: godebug key=value\\n\"\n"),
             .output()
             .expect("spawn guff run");
         let stdout = String::from_utf8_lossy(&out.stdout);
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = slash(&String::from_utf8_lossy(&out.stderr));
         assert_eq!(
             out.status.code(),
             Some(guff_lint::EXIT_RUN_FAILURE),
@@ -1597,7 +1611,13 @@ example.com/m/a]) (typecheck)\nimport _ \"example.com/m/a\"\n         ^\n".to_st
     for (name, files, patterns, want) in &cases {
         let module = write_module(name, files);
         let out = lint(&module, config, patterns);
-        let stdout = String::from_utf8_lossy(&out.stdout);
+        let module_prefix = slash(&module.to_string_lossy());
+        let module_prefix = module_prefix
+            .strip_prefix("//?/")
+            .or_else(|| module_prefix.strip_prefix("/?/"))
+            .unwrap_or(&module_prefix);
+        let stdout = slash(&String::from_utf8_lossy(&out.stdout))
+            .replace(&format!("{module_prefix}/"), "");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{name}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         // `output.show-stats` (default true) follows the report.
@@ -2142,10 +2162,21 @@ fn cli_run_builds_args_and_logs_missing_paths() {
     )
     .unwrap();
     let cache_dir = tmp.path().join("guff-cache");
-    let m = module.to_string_lossy().into_owned();
+    let m = slash(&module.to_string_lossy());
     let stat = |rel: &str| {
         format!("level=error msg=\"[linters_context] typechecking error: stat {m}/{rel}: directory not found\"\n")
     };
+    // Go's stat error wording is the OS's: `lstat ...: no such file or
+    // directory` on Unix, `GetFileAttributesEx ...: The system cannot find
+    // the file specified.` on Windows.
+    #[cfg(windows)]
+    let lstat = |dir: &str| {
+        format!(
+            "level=error msg=\"[linters_context] typechecking error: pattern ./{dir}/...: \
+GetFileAttributesEx ./{dir}/: The system cannot find the file specified.\"\n"
+        )
+    };
+    #[cfg(not(windows))]
     let lstat = |dir: &str| {
         format!(
             "level=error msg=\"[linters_context] typechecking error: pattern ./{dir}/...: lstat ./{dir}/: \
@@ -2154,6 +2185,19 @@ no such file or directory\"\n"
     };
     let typecheck =
         |msg: &str| format!("level=error msg=\"[linters_context] typechecking error: {msg}\"\n");
+    // Go's stat wording is the OS's: `stat ...: no such file or directory`
+    // on Unix; on Windows the call is GetFileAttributesEx and a missing
+    // path component differs from a missing file.
+    let stat_x_missing = if cfg!(windows) {
+        "GetFileAttributesEx ./x/missing.go: The system cannot find the path specified."
+    } else {
+        "stat ./x/missing.go: no such file or directory"
+    };
+    let stat_p_missing = if cfg!(windows) {
+        "GetFileAttributesEx ./p/missing.go: The system cannot find the file specified."
+    } else {
+        "stat ./p/missing.go: no such file or directory"
+    };
     let finding = |dir: &str| format!("{dir}/{dir}.go:5:13: Error return value is not checked (errcheck)");
     // (args, exit code, stderr, packages whose finding is printed)
     let cases: Vec<(Vec<&str>, i32, String, Vec<&str>)> = vec![
@@ -2170,9 +2214,9 @@ no such file or directory\"\n"
         (vec!["q", "./nodir"], 1, stat("nodir"), vec!["q"]),
         // `go list` itself fails on these; go/packages' `invokeGo` turns its
         // stderr into one `command-line-arguments` entry.
-        (vec!["./p/p.go", "./x/missing.go"], 7, typecheck("stat ./x/missing.go: no such file or directory"), vec![]),
-        (vec!["./x/missing.go", "./p/p.go"], 7, typecheck("stat ./x/missing.go: no such file or directory"), vec![]),
-        (vec!["./p/p.go", "./p/missing.go"], 7, typecheck("stat ./p/missing.go: no such file or directory"), vec![]),
+        (vec!["./p/p.go", "./x/missing.go"], 7, typecheck(stat_x_missing), vec![]),
+        (vec!["./x/missing.go", "./p/p.go"], 7, typecheck(stat_x_missing), vec![]),
+        (vec!["./p/p.go", "./p/missing.go"], 7, typecheck(stat_p_missing), vec![]),
         (
             vec!["./p/p.go", "./q/q.go"],
             7,
@@ -2190,7 +2234,7 @@ no such file or directory\"\n"
             .output()
             .expect("spawn guff run");
         let stdout = String::from_utf8_lossy(&out.stdout);
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = slash(&String::from_utf8_lossy(&out.stderr));
         assert_eq!(out.status.code(), Some(*code), "{args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         assert_eq!(&stderr, stderr_want, "{args:?}");
         for dir in ["p", "q"] {
@@ -2223,7 +2267,7 @@ no such file or directory\"\n"
         .env("GUFF_CACHE", &cache_dir)
         .output()
         .expect("spawn guff run");
-    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stderr = slash(&String::from_utf8_lossy(&out.stderr));
     assert_eq!(out.status.code(), Some(guff_lint::EXIT_ERROR_WAS_LOGGED), "{stderr}");
     let mut lines: Vec<&str> = stderr.lines().collect();
     lines.sort_unstable();
@@ -2274,7 +2318,7 @@ fn cli_run_with_no_go_files_exits_5() {
     std::fs::write(bare.join(".golangci.yml"), config).unwrap();
 
     let cache_dir = tmp.path().join("guff-cache");
-    let m = module.to_string_lossy().into_owned();
+    let m = slash(&module.to_string_lossy());
     let no_go_files = |path: &str| {
         format!(
             "level=error msg=\"Running error: context loading failed: failed to load packages: \
@@ -2321,7 +2365,7 @@ running `go mod tidy` may solve the problem\"\n"
             .output()
             .expect("spawn guff run");
         let stdout = String::from_utf8_lossy(&out.stdout);
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = slash(&String::from_utf8_lossy(&out.stderr));
         assert_eq!(out.status.code(), Some(*code), "{args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         assert_eq!(&stderr, stderr_want, "{args:?}");
         assert_eq!(stdout.contains(finding), *want, "{args:?}\nstdout:\n{stdout}");
@@ -2367,8 +2411,8 @@ fn cli_run_absolute_path_arg_is_named_by_package_path() {
     std::fs::write(vendored.join("revive.yml"), revive).unwrap();
 
     let cache_dir = tmp.path().join("guff-cache");
-    let m = module.to_string_lossy().into_owned();
-    let v = vendored.to_string_lossy().into_owned();
+    let m = slash(&module.to_string_lossy());
+    let v = slash(&vendored.to_string_lossy());
     let no_go_files = |path: &str| {
         format!(
             "level=error msg=\"Running error: context loading failed: failed to load packages: \
@@ -2397,7 +2441,14 @@ failed to load packages: package {path}: no go files to analyze\"\n"
     // Containment is lexical: through a symlink (macOS `/var` → `/private/var`)
     // the directory is outside every module root and keeps its path.
     let canonical = std::fs::canonicalize(&module).unwrap();
-    let c = canonical.to_string_lossy().into_owned();
+    // canonicalize yields the `\\?\` verbatim form on Windows; the
+    // slashed spelling keeps a `//?/` prefix no path parser accepts.
+    let c = slash(&canonical.to_string_lossy());
+    let c = c
+        .strip_prefix("//?/")
+        .or_else(|| c.strip_prefix("/?/"))
+        .unwrap_or(&c)
+        .to_string();
     if c != m {
         cases.push((&module, vec![format!("{c}/emptydir")], no_go_files(&format!("{c}/emptydir"))));
     }
@@ -2411,7 +2462,7 @@ failed to load packages: package {path}: no go files to analyze\"\n"
             .output()
             .expect("spawn guff run");
         let stdout = String::from_utf8_lossy(&out.stdout);
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = slash(&String::from_utf8_lossy(&out.stderr));
         assert_eq!(out.status.code(), Some(5), "{args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         assert_eq!(&stderr, stderr_want, "{args:?}");
         assert!(stdout.is_empty(), "{args:?}: nothing is printed\nstdout:\n{stdout}");
