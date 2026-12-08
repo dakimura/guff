@@ -36,8 +36,14 @@ fn upstream_gofmt_s_testdata() {
 
     for input in &pairs {
         let golden = input.with_extension("golden");
-        let src = std::fs::read_to_string(input).expect("read input");
-        let want = std::fs::read_to_string(&golden).expect("read golden");
+        // Windows checkouts may rewrite the fixtures to CRLF; the
+        // comparison is about formatting, not line endings.
+        let src = std::fs::read_to_string(input)
+            .expect("read input")
+            .replace("\r\n", "\n");
+        let want = std::fs::read_to_string(&golden)
+            .expect("read golden")
+            .replace("\r\n", "\n");
         let got = simplified(&src);
         assert_eq!(
             got,
