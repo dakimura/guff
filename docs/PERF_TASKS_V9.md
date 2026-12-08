@@ -116,6 +116,7 @@
 | fatcontext がファイルごとに必ず歩いていた前計算の走査 2 本（run-once の関数リテラル、`*testing.T` 系の引数）を、本体の走査が候補の代入を見つけたときだけ遅延で作る（V9-47。仕事量） | — | — | 0（`fatcontext.rs` の `run` と `is_empty_context`） | instructions は fatcontext だけの run（cold）で prometheus −0.07〜−0.15%・buildkit −0.3%・dapr −0.1%（全 8 ペア同符号）、フル config で −0.06〜−0.07%（warm の 2 ペア。cold の 1 ペア目は −1.2% の外れ値）。RSS 中立 |
 | debug 用の環境変数（`GUFF_DEBUG_CACHE`・`GUFF_DEBUG_ILL_TYPED`・`GUFF_DBG_CALLFUNC`）を action ごと・SSA の selector 呼び出しごとに `getenv` していたのを、`LazyLock` で 1 回だけ読む（V9-48。仕事量） | — | — | 0（`action.rs` の 3 箇所、`guff-ssa` の `call.rs` の 2 箇所） | instructions はフル config で prometheus −0.22〜−0.34%（全 5 ペア同符号）、buildkit −0.58〜−0.69%・cluster-api −0.56〜−0.66%（全 3 ペア同符号）。cycles −0.5〜−1.0%。RSS 中立 |
 | SA4009 で名前付き param ごとに全関数の param を線形探索していたのを、`ObjectId → (FuncId, ParamId)` の索引を 1 回だけ作って引く（V9-49。仕事量） | — | — | 0（`sa4009.rs` の探索 1 箇所） | instructions はフル config で prometheus −0.08〜−0.22%（全 4 ペア同符号）、buildkit −0.32〜−0.76%（全 3 ペア同符号）、cluster-api は誤差内（−0.47%／+0.04%／−0.06%） |
+| gocritic のコメント検査で、コメントのグループしか読まない check（commentFormatting・todoCommentWithoutDetail・whyNoLint）はスキャナだけでグループを作り、宣言の doc と import しか読まない check（codegenComment・deprecatedComment・commentedOutImport）は関数本体を省いてパースする（V9-50。仕事量） | — | — | 0（`gocritic.rs` の `run_comment_checks` と `scan_comment_groups`） | instructions は gocritic だけの run（prometheus と同じ有効 check）で −0.41〜−1.04%（全 5 ペア同符号）、フル config で prometheus 平均 −0.31%（5 ペア中 4 ペア減少、1 ペア ±0）、cluster-api は誤差内（3 ペア中 2 ペア減少）。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2134,6 +2135,41 @@ V9-48 の「次の候補」です。`guff_staticcheck::sa4009::run::{{closure}}`
 cluster-api では効果が誤差と見分けられませんでした（理由は測っていません。探索のコストはパッケージ内の関数数に比例するので、小さいパッケージが多いと効きません）。悪化はしていません。
 
 **次の候補**: V9-48 の profile の linter 別包含（revive 5.5%・gocritic 4.7%・unused 2.3%・sa1019 1.8%・misspell 1.8%・callcheck 1.6%）。closure の self が大きい箇所は、今回のように inline された線形探索のことがあります。
+
+### V9-50 — gocritic のコメント検査で、要らない部分をパースしない（**完了 / 2026-12-08。instructions gocritic 単体 −0.41〜−1.04%、フル config prometheus 平均 −0.31%**）
+
+scout の案は「revive と gocritic の本体の走査」でした。prometheus のフル config（cold、CPU 合計 9.93s）で profile を取ると、包含は gocritic 4.18%・revive 3.79% でした。gocritic の約半分（2.06%）は `run_comment_checks` で、その中身はファイルごとのコメント付き再パース（`Scanner::scan` 28%、parser・`Expr` の drop・malloc）です。revive の上位は共有走査（`shared_walk::run_shared` 2.26%）で、self が 0.5% を超える rule 関数はありませんでした（`comment_spacings` 0.66%・`scan_comments` 0.66% は既にスキャナだけ）。
+
+8 つの comment check のうち、関数本体の AST まで読むのは commentedOutCode と docStub だけです。残りの 6 つは、読むものが 2 種類に分かれます。
+- commentFormatting・todoCommentWithoutDetail・whyNoLint: コメントのグループ（`File.comments`）だけを読む。
+- codegenComment・deprecatedComment・commentedOutImport: file doc・トップレベル宣言の doc・import ブロックだけを読む（`declaration_docs` は本体に入らない）。
+
+golangci の既定（codegen・commentFormatting・deprecatedComment）も prometheus の config も、commentedOutCode と docStub を無効にしています。
+
+**直し方**:
+- **フルパース**: commentedOutCode か docStub が有効なときだけ、今までどおりの再パースを使います。
+- **宣言の doc と import**: 2 つとも無効なら、`SKIP_FUNC_BODIES` でパースします。godot の `DECL_SCOPE_MODE`（V9-25）と同じです。
+- **コメントのグループ**: `scan_comment_groups` で作ります。これはパーサと同じスキャナでトークンを読み、`Parser::next`／`consume_comment_group` と同じ規則でグループを切るだけです。前のトークンの行で開いたグループは同じ行のコメントだけを取り、それ以外は 1 行差まで取ります。前のトークンの行は、二分探索を避けるため、グループを開くときだけ引きます。
+- **位置**: 本体を省いたパースは本体をバイト単位で飛ばすので、本体の中の `//line` 指令を登録しません。`remap_reparsed_pos` は指令を通した行を読むので、位置は常にスキャンの FileSet で写します。どちらも新しい 1 ファイルの FileSet に `add_file(name, -1, len)` で作るので、base は同じです。self-review で見つかりました。`comment_scan_tests` に回帰テストがあります。
+
+**同一性**:
+- 一時テストで、corpus/cache と golden の .go 299,569 本（パースできたもの）を比べました。スキャンのグループはフル再パースの `File.comments` と、本体を省いたパースの `declaration_docs`・file doc・commentedOutImport の結果はフル再パースのものと、全件一致しました。
+- 出力は、フル config（prometheus 174 行・buildkit 22 行・cluster-api 1,929 行）と gocritic だけの 2 config（2,231 行・2,189 行）で、sort 後に全 run 一致しました。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| gocritic だけ（`enable-all` から commentedOutCode・docStub だけ無効。prometheus と同じ comment 経路、5 ラウンド） | 55.31〜56.27G | 55.03〜55.69G | **−0.41〜−1.04%**（全 5 ペア同符号） |
+| prometheus フル config（5 ラウンド） | 101.52〜102.05G | 101.36〜101.63G | −0.60%・−0.12%・−0.46%・−0.37%・±0.00%（平均 −0.31%） |
+| cluster-api フル config（3 ラウンド） | 124.81〜125.53G | 124.95〜125.19G | −0.27%・−0.27%・+0.20%（誤差内） |
+| gocritic `enable-all`（commentedOutCode・docStub 有効＝フルパースの経路、3 ラウンド） | 55.66〜55.76G | 55.61〜55.83G | 中立（経路が変わらないので期待どおり） |
+
+profile では `run_comment_checks` の包含が 0.20s から約 0.15s に減りました。残りの大半はトークンのスキャン（本体を省いたパースとスキャンの 2 回）です。
+
+**次の候補**:
+- godot の `DECL_SCOPE_MODE` も `SKIP_FUNC_BODIES` で、本体の中の `//line` 指令を登録しません。godot が位置をその FileSet で写しているなら、同じずれが潜在しています（未確認）。
+- revive は rule 関数の self が分散していて、0.5% を超えるものはありません。共有走査（2.26%）の内訳を callee 別に見るのが次です。
 
 ## 4. 次のセッションへの引き継ぎ
 
