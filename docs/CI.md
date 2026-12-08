@@ -27,6 +27,35 @@ jobs:
 Caching is on by default, so this is already the fast configuration. The rest of
 this page explains what that buys, and the two settings worth touching.
 
+## Windows runners
+
+The same workflow runs on Windows: the Action installs the Windows release
+asset with `install.ps1` (checksum-verified) and everything else — cache,
+annotations, exit codes — behaves identically. Linting on more than one OS
+is a matrix away:
+
+```yaml
+jobs:
+  guff:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - uses: dakimura/guff@v0.10.0
+        with:
+          args: run --out-format=github-actions ./...
+```
+
+Issue paths print with forward slashes on every OS, so annotations and
+finding comparisons line up across the matrix.
+
 ## What the cache changes
 
 guff keeps its analysis results in `$GUFF_CACHE`, keyed by content: the `go list`

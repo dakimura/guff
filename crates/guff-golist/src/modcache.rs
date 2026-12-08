@@ -48,8 +48,19 @@ pub fn default_gomodcache() -> PathBuf {
             return PathBuf::from(p).join("pkg").join("mod");
         }
     }
-    env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join("go").join("pkg").join("mod"))
+    // Go's own default is `$HOME/go/pkg/mod`, with the home directory read
+    // from `%USERPROFILE%` on Windows (where `$HOME` is usually unset).
+    let home = env::var_os("HOME").filter(|h| !h.is_empty()).or_else(|| {
+        #[cfg(windows)]
+        {
+            env::var_os("USERPROFILE").filter(|h| !h.is_empty())
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    });
+    home.map(|h| PathBuf::from(h).join("go").join("pkg").join("mod"))
         .unwrap_or_else(|| PathBuf::from("go/pkg/mod"))
 }
 

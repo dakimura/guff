@@ -1085,6 +1085,13 @@ fn rel_from_base(base: &Path, target: &str) -> Option<String> {
     if base_c.starts_with('/') != targ_c.starts_with('/') {
         return None;
     }
+    // `filepath.Rel` errors across Windows volumes (different drives, or a
+    // drive vs a UNC share); without this check the segment walk below
+    // happily emits `../../D:/x` for a `C:` base — a path that names
+    // nothing, where Go keeps the absolute target.
+    if volume_of(&base_c) != volume_of(&targ_c) {
+        return None;
+    }
     let split = |p: &str| -> Vec<String> {
         p.trim_start_matches('/')
             .split('/')
@@ -1094,7 +1101,7 @@ fn rel_from_base(base: &Path, target: &str) -> Option<String> {
     };
     let (b, t) = (split(&base_c), split(&targ_c));
     let mut i = 0;
-    while i < b.len() && i < t.len() && b[i] == t[i] {
+    while i < b.len() && i < t.len() && seg_eq(&b[i], &t[i]) {
         i += 1;
     }
     if b[i..].iter().any(|s| s == "..") {
@@ -1108,22 +1115,66 @@ fn rel_from_base(base: &Path, target: &str) -> Option<String> {
     Some(out.join("/"))
 }
 
+/// The Windows volume of a slash-normalized path, lowercased for
+/// comparison: `c:` for `C:/x`, `//server/share` for a UNC path, `None`
+/// for anything else (POSIX absolute or relative paths).
+fn volume_of(p: &str) -> Option<String> {
+    let b = p.as_bytes();
+    if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+        return Some(p[..2].to_ascii_lowercase());
+    }
+    if let Some(rest) = p.strip_prefix("//") {
+        let mut parts = rest.splitn(3, '/');
+        if let (Some(server), Some(share)) = (parts.next(), parts.next()) {
+            if !server.is_empty() && !share.is_empty() {
+                return Some(format!(
+                    "//{}/{}",
+                    server.to_ascii_lowercase(),
+                    share.to_ascii_lowercase()
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// Path segment equality: exact on POSIX, ASCII case-insensitive on
+/// Windows, whose filesystem folds case (`C:\Repo` from the shell and
+/// `c:\repo` from `go list` name the same directory).
+fn seg_eq(a: &str, b: &str) -> bool {
+    if cfg!(windows) {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
 /// `path.Clean` for slash-separated paths: collapse `//`, drop `.`, resolve
 /// `..` where a real element precedes it.
 fn clean_slash(p: &str) -> String {
     let rooted = p.starts_with('/');
+    // Segments `..` may not pop: a Windows drive letter (`C:`) or the
+    // server+share of a UNC path anchor the path the way the root does —
+    // `filepath.Clean("C:/../x")` is `C:/x`, not `x`.
+    let anchor_len = match volume_of(p) {
+        Some(v) if v.starts_with("//") => 2,
+        Some(_) => 1,
+        None => 0,
+    };
     let mut out: Vec<&str> = Vec::new();
     for seg in p.split('/') {
         match seg {
             "" | "." => {}
             ".." => {
-                if let Some(last) = out.last() {
-                    if *last != ".." {
-                        out.pop();
-                        continue;
+                if out.len() > anchor_len {
+                    if let Some(last) = out.last() {
+                        if *last != ".." {
+                            out.pop();
+                            continue;
+                        }
                     }
                 }
-                if rooted {
+                if rooted || anchor_len > 0 {
                     continue;
                 }
                 out.push("..");
@@ -1132,7 +1183,10 @@ fn clean_slash(p: &str) -> String {
         }
     }
     let joined = out.join("/");
-    if rooted {
+    if p.starts_with("//") {
+        // Keep the UNC marker: `//server/share/x`, not `/server/share/x`.
+        format!("//{joined}")
+    } else if rooted {
         format!("/{joined}")
     } else if joined.is_empty() {
         ".".to_string()
@@ -1148,10 +1202,23 @@ fn strip_base_prefix(norm: &str, base: &Path) -> Option<String> {
         return None;
     }
     let prefix = format!("{base_slash}/");
-    if let Some(rel) = norm.strip_prefix(&prefix) {
-        return Some(rel.to_string());
+    // Windows paths compare case-insensitively (see `seg_eq`): the base
+    // may come from the shell's spelling while `norm` carries `go list`'s.
+    let prefix_match = if cfg!(windows) {
+        norm.get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(&prefix))
+    } else {
+        norm.starts_with(&prefix)
+    };
+    if prefix_match {
+        return Some(norm[prefix.len()..].to_string());
     }
-    if norm == base_slash {
+    let same = if cfg!(windows) {
+        norm.eq_ignore_ascii_case(base_slash)
+    } else {
+        norm == base_slash
+    };
+    if same {
         return Some(String::new());
     }
     None
@@ -1950,6 +2017,19 @@ linters:
         assert_eq!(rel("a/b", "/c/d"), None);
         // …and when the base itself climbs out of the tree.
         assert_eq!(rel("../a", "b"), None);
+        // Windows volumes: same drive relativizes, different drives or a
+        // drive vs a UNC share error like Go. (Drive-letter case folding
+        // in the segment walk itself is Windows-only; see `seg_eq`.)
+        assert_eq!(rel("C:/a/b", "C:/a/b/c"), Some("c".into()));
+        assert_eq!(rel("C:/a/b", "C:/a/d"), Some("../d".into()));
+        assert_eq!(rel("C:/a/b", "D:/a/b/c"), None);
+        assert_eq!(rel("C:/a", "//srv/share/a/b"), None);
+        assert_eq!(rel("//srv/share/a", "//srv/share/a/b"), Some("b".into()));
+        assert_eq!(rel("//srv/share/a", "//srv/other/a/b"), None);
+        // `..` stops at the drive/share anchor, as in `filepath.Clean`.
+        assert_eq!(clean_slash("C:/a/../b"), "C:/b");
+        assert_eq!(clean_slash("C:/../x"), "C:/x");
+        assert_eq!(clean_slash("//srv/sh/a/../../b"), "//srv/sh/b");
     }
 
     #[test]

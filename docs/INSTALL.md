@@ -1,6 +1,6 @@
 # Install & uninstall
 
-guff ships prebuilt binaries for macOS and Linux (amd64 / arm64). A Go toolchain on `PATH` is required at runtime for package resolution.
+guff ships prebuilt binaries for macOS, Linux, and Windows (amd64 / arm64). A Go toolchain on `PATH` is required at runtime for package resolution.
 
 ## Quick install (recommended)
 
@@ -20,6 +20,37 @@ Pin a version:
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh \
   | sh -s -- -b ~/.local/bin v0.10.0
+```
+
+## Windows
+
+In PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.ps1 | iex
+```
+
+The installer downloads the release zip for your architecture, verifies its
+SHA-256 checksum against the published `.sha256` asset (aborting without
+installing anything on mismatch), and installs `guff.exe` to
+`$HOME\.local\bin`. It prints the exact command to add that directory to
+your `PATH` if it is not there yet.
+
+Pin a version or choose the directory:
+
+```powershell
+.\install.ps1 -Version v0.10.0 -InstallDir C:\tools\guff
+```
+
+If your execution policy blocks the downloaded script, run it once with
+`powershell -ExecutionPolicy Bypass -File .\install.ps1`, or use the manual
+zip download below.
+
+Then:
+
+```powershell
+guff version
+guff run ./...
 ```
 
 ## Homebrew
@@ -115,6 +146,16 @@ tar -xzf guff.tgz
 install -m 755 guff ~/.local/bin/guff
 ```
 
+Windows assets are zips (`guff_<version>_windows_amd64.zip` /
+`guff_<version>_windows_arm64.zip`, each with a `.sha256`):
+
+```powershell
+Invoke-WebRequest https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_windows_amd64.zip -OutFile guff.zip
+Invoke-WebRequest https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_windows_amd64.zip.sha256 -OutFile guff.zip.sha256
+(Get-FileHash guff.zip -Algorithm SHA256).Hash.ToLowerInvariant() # compare with guff.zip.sha256
+Expand-Archive guff.zip -DestinationPath $HOME\.local\bin
+```
+
 ## Uninstall / rollback
 
 ### Binary from `install.sh`
@@ -131,6 +172,7 @@ curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/uninstal
 | Homebrew | `brew uninstall guff` |
 | aqua | `aqua rm guff` / remove from `aqua.yaml` |
 | cargo | `cargo uninstall guff-lint` |
+| `install.ps1` / manual zip | delete `guff.exe` from the install directory |
 | Docker / Action | stop using the image / remove the workflow step |
 
 ### Project files

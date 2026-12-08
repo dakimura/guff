@@ -58,3 +58,9 @@ notify-debouncer-mini = "0.5"
 tempfile = "3"
 guff-types = { path = "../guff-types" }
 guff-plugin-example = { path = "../guff-plugin-example" }
+
+# Windows application manifest (longPathAware + UTF-8 code page); see build.rs.
+# Unconditional: the crate no-ops on non-Windows targets, and build scripts
+# cannot cfg-gate on the target OS directly.
+[build-dependencies]
+embed-manifest = "1"

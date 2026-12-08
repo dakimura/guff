@@ -15,12 +15,14 @@ on:
     paths:
       - action.yml
       - scripts/install.sh
+      - scripts/install.ps1
       - .github/workflows/action-selftest.yml
   push:
     branches: [main]
     paths:
       - action.yml
       - scripts/install.sh
+      - scripts/install.ps1
       - .github/workflows/action-selftest.yml
   workflow_dispatch:
 
@@ -64,6 +66,53 @@ jobs:
           esac
 
       - name: Cache directory is wired up and seed-free
+        run: |
+          set -euo pipefail
+          test -n "${GUFF_CACHE:-}" || { echo "::error::GUFF_CACHE was not exported"; exit 1; }
+          test -d "${GUFF_CACHE}/issues" || { echo "::error::no issues cache under ${GUFF_CACHE}"; exit 1; }
+          test "${GUFF_SEED_PERSIST:-}" = "0" || { echo "::error::seed persistence was not disabled"; exit 1; }
+          if [ -d "${GUFF_CACHE}/seed" ]; then
+            echo "::error::seed overlays were written despite GUFF_SEED_PERSIST=0"
+            exit 1
+          fi
+          du -sh "${GUFF_CACHE}"
+
+  # The Windows leg of `defaults`: install.ps1 + guff.exe + the bash cache
+  # steps on a windows runner. The check steps pin `shell: bash` (Git Bash)
+  # so they can share the POSIX assertions above.
+  windows:
+    # Temporary: this leg installs the latest release's Windows asset, which
+    # does not exist until the first release after Windows support lands.
+    # Remove continue-on-error once a release ships Windows assets.
+    continue-on-error: true
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - uses: ./
+        id: guff
+        with:
+          working-directory: ${{ env.FIXTURE }}
+          args: ${{ env.ARGS }}
+
+      - name: Key carries the invalidation bucket
+        shell: bash
+        env:
+          KEY: ${{ steps.guff.outputs.cache-key }}
+        run: |
+          set -euo pipefail
+          echo "key: ${KEY}"
+          case "${KEY}" in
+            *-i[0-9]*-*) ;;
+            *) echo "::error::key has no invalidation bucket: ${KEY}"; exit 1 ;;
+          esac
+
+      - name: Cache directory is wired up and seed-free
+        shell: bash
         run: |
           set -euo pipefail
           test -n "${GUFF_CACHE:-}" || { echo "::error::GUFF_CACHE was not exported"; exit 1; }

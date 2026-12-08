@@ -191,7 +191,7 @@ fn discover_goroot() -> String {
 fn goroot_from_path() -> Option<PathBuf> {
     let path = env::var_os("PATH")?;
     for dir in env::split_paths(&path) {
-        let candidate = dir.join("go");
+        let candidate = dir.join(crate::wd::go_binary_name());
         if !candidate.is_file() {
             continue;
         }
@@ -212,6 +212,16 @@ fn well_known_goroot_candidates() -> Vec<PathBuf> {
         PathBuf::from("/opt/homebrew/opt/go/libexec"),
         PathBuf::from("/usr/local/opt/go/libexec"),
     ];
+    // The official Windows installer puts the toolchain in
+    // `%ProgramFiles%\Go`; `C:\Go` is the pre-1.4-style manual layout that
+    // still shows up in the wild.
+    #[cfg(windows)]
+    {
+        if let Some(pf) = env::var_os("ProgramFiles") {
+            out.push(PathBuf::from(pf).join("Go"));
+        }
+        out.push(PathBuf::from(r"C:\Go"));
+    }
     // Homebrew Cellar: /opt/homebrew/Cellar/go/<ver>/libexec
     for cellar in ["/opt/homebrew/Cellar/go", "/usr/local/Cellar/go"] {
         let Ok(entries) = std::fs::read_dir(cellar) else {

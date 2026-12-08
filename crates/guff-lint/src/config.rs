@@ -982,13 +982,29 @@ pub fn discover_config_for_args(first_arg: Option<&str>) -> Option<PathBuf> {
         .find_map(|dir| config_in_dir(dir))
 }
 
-/// `homedir.Dir` on unix: `$HOME` when set and non-empty.
+/// `homedir.Dir`: `$HOME` when set and non-empty. On Windows go-homedir
+/// reads `%USERPROFILE%` instead (falling back to `%HOMEDRIVE%%HOMEPATH%`);
+/// `$HOME` is usually unset there, so without this the home config search
+/// and `~` expansion would silently never fire.
 // DEFERRED: with `$HOME` empty, go-homedir falls back to `dscl` (darwin) or
 // `getent passwd` / `sh -c "cd && pwd"`; guff then has no home directory.
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
+    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        return Some(PathBuf::from(home));
+    }
+    #[cfg(windows)]
+    {
+        if let Some(profile) = std::env::var_os("USERPROFILE").filter(|h| !h.is_empty()) {
+            return Some(PathBuf::from(profile));
+        }
+        if let (Some(drive), Some(path)) = (
+            std::env::var_os("HOMEDRIVE").filter(|h| !h.is_empty()),
+            std::env::var_os("HOMEPATH").filter(|h| !h.is_empty()),
+        ) {
+            return Some(PathBuf::from(drive).join(path));
+        }
+    }
+    None
 }
 
 /// `homedir.Expand` as golangci-lint applies it to `-c`: a leading `~` or `~/`
