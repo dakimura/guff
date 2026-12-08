@@ -135,11 +135,21 @@ use crate::exclude::Issue;
 /// result is joined onto `base` to match every other issue, which is absolute
 /// at this point in the pipeline.
 fn parse_position(pos: &str, base: &Path) -> Option<(String, i64, i64)> {
-    let parts: Vec<&str> = pos.split(':').collect();
+    // A Windows drive prefix (`C:\...`) carries a colon of its own; keep it
+    // with the filename so the field split below sees the position fields.
+    // Without this, `parts[1]` is the path tail, the line never parses, and
+    // every list error of a Windows package is dropped.
+    let (drive, rest) = match pos.as_bytes() {
+        [d, b':', sep, ..] if d.is_ascii_alphabetic() && (*sep == b'\\' || *sep == b'/') => {
+            (&pos[..2], &pos[2..])
+        }
+        _ => ("", pos),
+    };
+    let parts: Vec<&str> = rest.split(':').collect();
     if parts.len() == 1 {
         return None; // "no colons"
     }
-    let file = parts[0];
+    let file = format!("{drive}{}", parts[0]);
     let line: i64 = parts[1].parse().ok()?;
     // Upstream reads a column only when there are exactly three fields; with
     // four or more it keeps the line and leaves the column at 0.
@@ -148,9 +158,9 @@ fn parse_position(pos: &str, base: &Path) -> Option<(String, i64, i64)> {
     } else {
         0
     };
-    let path = Path::new(file);
+    let path = Path::new(&file);
     let filename = if path.is_absolute() {
-        file.to_string()
+        file
     } else {
         base.join(path).to_string_lossy().into_owned()
     };
@@ -530,6 +540,10 @@ mod tests {
             slashed(parse_position("ui/web.go:1:2:3", base)),
             Some(("/m/ui/web.go".into(), 1, 0))
         );
+        // A Windows drive prefix keeps its colon with the filename.
+        let parsed = parse_position("C:\\m\\a.go:1:2", base).expect("drive position parses");
+        assert_eq!((parsed.1, parsed.2), (1, 2));
+        assert!(parsed.0.ends_with("a.go"), "{}", parsed.0);
     }
 
     #[test]
