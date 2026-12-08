@@ -1,6 +1,9 @@
 # Golden case: wsl v5.9.0's own testdata, with_config/disable_all, under upstream's
 # TestWithConfig/TestDefaultConfig config `Checks = NoChecks()`.
 # See sources.txt for the tree and its edits.
+# golden-may-be-empty: with every check off upstream's disable.go carries no
+# `// want` at all. The same file builds and fires 26 times in wsl-v5-upstream
+# and 32 in wsl-v5-upstream-all, so zero here is not a failed build.
 version: "2"
 
 linters:
