@@ -51,5 +51,5 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
 - **wired memory**（カーネルが固定し再起動でしか戻らないメモリ）が `AUTOPILOT_MAX_WIRED_PCT`（50%）を超えたら、
   ワーカーを起動する前に origin/main で build・regress・regress-full を回して（トークン不要）通るか確かめる。
   通れば続行し、3 ポイント増えるごとに確かめ直す。落ちたら一時停止して 6 時間ごとに再確認する。
-  `AUTOPILOT_HARD_WIRED_PCT`（70%）を超えたら確かめずに停止。gate.sh は各段の前後の wired を
+  `AUTOPILOT_HARD_WIRED_PCT`（80%）を超えたら確かめずに停止。gate.sh は各段の前後の wired を
   `~/.guff-autopilot/wired.tsv` に記録し、`run.sh wired` がその増分を種類ごとに集計する（どの作業が漏らしているかの調査用）。
