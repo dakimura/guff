@@ -81,6 +81,10 @@ jobs:
   # steps on a windows runner. The check steps pin `shell: bash` (Git Bash)
   # so they can share the POSIX assertions above.
   windows:
+    # Temporary: this leg installs the latest release's Windows asset, which
+    # does not exist until the first release after Windows support lands.
+    # Remove continue-on-error once a release ships Windows assets.
+    continue-on-error: true
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
