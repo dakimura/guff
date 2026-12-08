@@ -552,10 +552,11 @@ SPIN_MAX="${AUTOPILOT_SPIN_MAX:-4}"            # this many short ones without a 
 DAILY_USD="${AUTOPILOT_DAILY_USD:-150}"        # all sessions (worker+review+scout) per day
 # Wired memory: above MAX_WIRED_PCT the driver first *proves* the timing gates still
 # pass on origin/main (wired_probe, no tokens) and only pauses when they do not; above
-# HARD_WIRED_PCT it pauses without asking. A fixed 50% paused the loop for 12h at 53%
-# while main's regress passed (2026-12-03).
+# HARD_WIRED_PCT it pauses without asking. Probes 12-05..12-07 passed build, regress
+# and regress-full at 57/60/63/66/69%, so wired alone does not break the gates; the
+# 11-28 failure (72%) came with a full swap. 80% keeps a margin below that state.
 MAX_WIRED_PCT="${AUTOPILOT_MAX_WIRED_PCT:-50}"   # above this, probe before spending tokens
-HARD_WIRED_PCT="${AUTOPILOT_HARD_WIRED_PCT:-70}" # above this, pause (the 11-28 failure was 72%)
+HARD_WIRED_PCT="${AUTOPILOT_HARD_WIRED_PCT:-80}" # above this, pause without probing
 WIRED_PROBE_STEP="${AUTOPILOT_WIRED_PROBE_STEP:-3}" # re-probe after this many more points
 WIRED_RETRY_SECS=$(( 6 * 3600 ))                 # a failed probe is retried this often
 
