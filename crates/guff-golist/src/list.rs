@@ -1423,6 +1423,7 @@ fn verbatim_stripped(pattern: &str) -> &str {
     pattern
         .strip_prefix(r"\\?\")
         .or_else(|| pattern.strip_prefix("//?/"))
+        .or_else(|| pattern.strip_prefix("/?/"))
         .unwrap_or(pattern)
 }
 
