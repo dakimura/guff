@@ -4,3 +4,4 @@ crates/guff-ast/tests/testdata/doc_comment/*.txt text eol=lf
 # Same for the gofmt -s golden pairs, compared against formatter output.
 crates/guff-ast/tests/testdata/gofmt_simplify/*.input text eol=lf
 crates/guff-ast/tests/testdata/gofmt_simplify/*.golden text eol=lf
+crates/guff-fmt/tests/testdata/gofumpt_join_lone_decls.* text eol=lf
