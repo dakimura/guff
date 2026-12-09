@@ -1,0 +1,282 @@
+{
+  "_why": "Upstream drift that has been looked at. Its only job is to keep the weekly job from re-reporting the same change forever; it suppresses nothing else, and it is scoped to one (pin, candidate) pair because reviewing 2.13.0 says nothing about 2.14.0.",
+  "pin": "2.15.0",
+  "candidate": "2.16.0",
+  "reviewed_at": "2026-12-09",
+  "cases": {
+    "errorlint": {
+      "signature": {
+        "added": [],
+        "removed": [
+          "crossfile/a.go:39:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error",
+          "crossfile/a.go:45:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error",
+          "crossfile/a.go:53:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error",
+          "crossfile/a.go:61:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error",
+          "crossfile/a.go:81:2:errorlint::switch on an error will fail on wrapped errors. Use errors.Is to check for specific errors",
+          "crossfile/b.go:20:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
+        ]
+      },
+      "why": "go-errorlint v1.9.1 resolves the compared operand through *types.Var instead of the parser's Ident.Obj, so package variables declared in another file are now followed to their sentinel assignment and the 6 crossfile findings go away. guff follows: docs/PHASE10-LEDGER.md linters-c errorlint #2 (drop has_parser_obj)."
+    },
+    "exhaustive-upstream-typeswitch": {
+      "signature": {
+        "added": [
+          "check/typeswitch/general/file.go:153:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type any in earlier case)",
+          "check/typeswitch/general/file.go:154:7:exhaustive::order of cases makes it impossible to match type e in the case (due to type any in earlier case)",
+          "check/typeswitch/general/file.go:155:7:exhaustive::order of cases makes it impossible to match type j in the case (due to type any in earlier case)",
+          "check/typeswitch/general/file.go:156:7:exhaustive::order of cases makes it impossible to match type interface{e()} in the case (due to type any in earlier case)",
+          "check/typeswitch/general/file.go:157:7:exhaustive::order of cases makes it impossible to match type nil in the case (due to type any in earlier case)"
+        ],
+        "removed": [
+          "check/typeswitch/general/file.go:149:2:exhaustive::missing cases in type switch: t, *u"
+        ]
+      },
+      "why": "exhaustive v0.18 rebuilt type switches: interface-typed cases now remove every implementing type from the missing set (the 'missing cases: t, *u' line goes), and a new diagnostic 'order of cases makes it impossible to match type X ... (due to type Y in earlier case)' is reported at each unreachable case. guff follows: PHASE10-LEDGER linters-a exhaustive #8-#13."
+    },
+    "gosec": {
+      "signature": {
+        "added": [
+          "bad/bad.go:61:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command",
+          "bad/bad.go:62:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command",
+          "bad/bad.go:121:21:gosec:high:G703: Path traversal via taint analysis: os.OpenFile",
+          "bad/bad.go:161:21:gosec:high:G703: Path traversal via taint analysis: os.WriteFile",
+          "bad/bad.go:179:21:gosec:high:G703: Path traversal via taint analysis: os.WriteFile",
+          "g402/g402.go:73:30:gosec:high:G402: TLS Bad Cipher Suite: TLS_RSA_WITH_AES_128_CBC_SHA",
+          "g710v/g710_variadic.go:95:64:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect",
+          "g710v/g710_variadic.go:97:64:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect",
+          "g710v/g710_variadic.go:103:64:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect",
+          "g7xx/g7xx.go:41:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command",
+          "g7xx/g7xx.go:46:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command",
+          "g7xx/g7xx.go:54:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command",
+          "g7xx/g7xx.go:59:18:gosec:high:G702: Command injection via taint analysis: syscall.Exec",
+          "g7xx/g7xx.go:66:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command",
+          "g7xx/g7xx.go:122:21:gosec:high:G702: Command injection via taint analysis: syscall.Exec",
+          "g7xx/g7xx.go:129:17:gosec:high:G703: Path traversal via taint analysis: os.Open",
+          "g7xx/g7xx.go:135:17:gosec:high:G703: Path traversal via taint analysis: os.Open",
+          "g7xx/g7xx.go:148:17:gosec:high:G703: Path traversal via taint analysis: os.Open",
+          "g7xx/g7xx.go:154:16:gosec:high:G703: Path traversal via taint analysis: net/http.ServeFile",
+          "g7xx/g7xx.go:166:17:gosec:high:G703: Path traversal via taint analysis: os.Open",
+          "g7xx/g7xx.go:178:21:gosec:high:G703: Path traversal via taint analysis: os.WriteFile",
+          "g7xx/g7xx.go:193:13:gosec:low:G706: Log injection via taint analysis: log.Println",
+          "g7xx/g7xx.go:209:11:gosec:low:G706: Log injection via taint analysis: log/slog.Warn",
+          "g7xx/g7xx.go:220:12:gosec:low:G706: Log injection via taint analysis: log.Printf",
+          "g7xx/g7xx.go:225:13:gosec:low:G706: Log injection via taint analysis: log.Println",
+          "g7xx/g7xx.go:257:12:gosec:low:G706: Log injection via taint analysis: log.Printf",
+          "g7xx/g7xx.go:270:15:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect",
+          "g7xx/g7xx.go:286:15:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect",
+          "g7xx/g7xx.go:303:9:gosec:medium:G705: XSS via taint analysis: (net/http.ResponseWriter).Write",
+          "g7xx/g7xx.go:308:13:gosec:medium:G705: XSS via taint analysis: fmt.Fprintf",
+          "g7xx/g7xx.go:313:12:gosec:medium:G705: XSS via taint analysis: fmt.Fprint",
+          "g7xx/g7xx.go:314:14:gosec:medium:G705: XSS via taint analysis: fmt.Fprintln",
+          "g7xx/g7xx.go:320:16:gosec:medium:G705: XSS via taint analysis: io.WriteString",
+          "g7xx/g7xx.go:329:13:gosec:medium:G705: XSS via taint analysis: fmt.Fprintf",
+          "g7xx/g7xx.go:334:9:gosec:medium:G705: XSS via taint analysis: (net/http.ResponseWriter).Write",
+          "g7xx/g7xx.go:393:13:gosec:medium:G705: XSS via taint analysis: fmt.Fprintf",
+          "g7xx/g7xx.go:462:15:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect",
+          "g7xx/g7xx.go:524:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion: (*net/http.Request).ParseMultipartForm",
+          "g7xx/g7xx.go:552:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion: (*net/http.Request).ParseMultipartForm",
+          "g7xx/g7xx.go:564:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion: (*net/http.Request).ParseMultipartForm",
+          "g7xx/g7xx.go:581:23:gosec:high:G704: SSRF via taint analysis: net/http.Get",
+          "g7xx/g7xx.go:591:29:gosec:high:G704: SSRF via taint analysis: net/http.NewRequest",
+          "g7xx/g7xx.go:596:19:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Do",
+          "g7xx/g7xx.go:616:19:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Do",
+          "g7xx/g7xx.go:639:18:gosec:high:G704: SSRF via taint analysis: net/http.Post",
+          "g7xx/g7xx.go:640:18:gosec:high:G704: SSRF via taint analysis: net/http.Head",
+          "g7xx/g7xx.go:641:22:gosec:high:G704: SSRF via taint analysis: net/http.PostForm",
+          "g7xx/g7xx.go:646:35:gosec:high:G704: SSRF via taint analysis: net/http.NewRequestWithContext",
+          "g7xx/g7xx.go:653:14:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Get",
+          "g7xx/g7xx.go:654:15:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Post",
+          "g7xx/g7xx.go:655:15:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Head",
+          "g7xx/g7xx.go:661:14:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Get",
+          "g7xx/g7xx.go:668:17:gosec:high:G704: SSRF via taint analysis: net.Dial",
+          "g7xx/g7xx.go:669:24:gosec:high:G704: SSRF via taint analysis: net.DialTimeout",
+          "g7xx/g7xx.go:670:23:gosec:high:G704: SSRF via taint analysis: net.LookupHost",
+          "g7xx/g7xx.go:679:43:gosec:high:G704: SSRF via taint analysis: net/http/httputil.NewSingleHostReverseProxy",
+          "g7xx/g7xx.go:684:17:gosec:high:G704: SSRF via taint analysis: net/http.Get",
+          "g7xx/g7xx.go:685:17:gosec:high:G704: SSRF via taint analysis: net/http.Get",
+          "g7xx/g7xx.go:699:17:gosec:high:G704: SSRF via taint analysis: net/http.Get",
+          "g7xx/g7xx.go:713:24:gosec:high:G704: SSRF via taint analysis: net/http.Get",
+          "ok/ok.go:137:27:gosec:high:G402: TLS InsecureSkipVerify may be set to true."
+        ],
+        "removed": [
+          "bad/bad.go:61:18:gosec:high:G702: Command injection via taint analysis",
+          "bad/bad.go:62:18:gosec:high:G702: Command injection via taint analysis",
+          "bad/bad.go:121:21:gosec:high:G703: Path traversal via taint analysis",
+          "bad/bad.go:161:21:gosec:high:G703: Path traversal via taint analysis",
+          "bad/bad.go:179:21:gosec:high:G703: Path traversal via taint analysis",
+          "g710v/g710_variadic.go:95:64:gosec:medium:G710: Open redirect via taint analysis",
+          "g710v/g710_variadic.go:97:64:gosec:medium:G710: Open redirect via taint analysis",
+          "g710v/g710_variadic.go:103:64:gosec:medium:G710: Open redirect via taint analysis",
+          "g7xx/g7xx.go:41:18:gosec:high:G702: Command injection via taint analysis",
+          "g7xx/g7xx.go:46:18:gosec:high:G702: Command injection via taint analysis",
+          "g7xx/g7xx.go:54:18:gosec:high:G702: Command injection via taint analysis",
+          "g7xx/g7xx.go:59:18:gosec:high:G702: Command injection via taint analysis",
+          "g7xx/g7xx.go:66:18:gosec:high:G702: Command injection via taint analysis",
+          "g7xx/g7xx.go:122:21:gosec:high:G702: Command injection via taint analysis",
+          "g7xx/g7xx.go:129:17:gosec:high:G703: Path traversal via taint analysis",
+          "g7xx/g7xx.go:135:17:gosec:high:G703: Path traversal via taint analysis",
+          "g7xx/g7xx.go:148:17:gosec:high:G703: Path traversal via taint analysis",
+          "g7xx/g7xx.go:154:16:gosec:high:G703: Path traversal via taint analysis",
+          "g7xx/g7xx.go:166:17:gosec:high:G703: Path traversal via taint analysis",
+          "g7xx/g7xx.go:178:21:gosec:high:G703: Path traversal via taint analysis",
+          "g7xx/g7xx.go:193:13:gosec:low:G706: Log injection via taint analysis",
+          "g7xx/g7xx.go:209:11:gosec:low:G706: Log injection via taint analysis",
+          "g7xx/g7xx.go:220:12:gosec:low:G706: Log injection via taint analysis",
+          "g7xx/g7xx.go:225:13:gosec:low:G706: Log injection via taint analysis",
+          "g7xx/g7xx.go:257:12:gosec:low:G706: Log injection via taint analysis",
+          "g7xx/g7xx.go:270:15:gosec:medium:G710: Open redirect via taint analysis",
+          "g7xx/g7xx.go:286:15:gosec:medium:G710: Open redirect via taint analysis",
+          "g7xx/g7xx.go:303:9:gosec:medium:G705: XSS via taint analysis",
+          "g7xx/g7xx.go:308:13:gosec:medium:G705: XSS via taint analysis",
+          "g7xx/g7xx.go:313:12:gosec:medium:G705: XSS via taint analysis",
+          "g7xx/g7xx.go:314:14:gosec:medium:G705: XSS via taint analysis",
+          "g7xx/g7xx.go:320:16:gosec:medium:G705: XSS via taint analysis",
+          "g7xx/g7xx.go:329:13:gosec:medium:G705: XSS via taint analysis",
+          "g7xx/g7xx.go:334:9:gosec:medium:G705: XSS via taint analysis",
+          "g7xx/g7xx.go:393:13:gosec:medium:G705: XSS via taint analysis",
+          "g7xx/g7xx.go:462:15:gosec:medium:G710: Open redirect via taint analysis",
+          "g7xx/g7xx.go:524:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion",
+          "g7xx/g7xx.go:552:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion",
+          "g7xx/g7xx.go:564:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion",
+          "g7xx/g7xx.go:581:23:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:591:29:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:596:19:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:616:19:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:639:18:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:640:18:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:641:22:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:646:35:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:653:14:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:654:15:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:655:15:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:661:14:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:668:17:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:669:24:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:670:23:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:679:43:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:684:17:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:685:17:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:699:17:gosec:high:G704: SSRF via taint analysis",
+          "g7xx/g7xx.go:713:24:gosec:high:G704: SSRF via taint analysis",
+          "ok/ok.go:202:2:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)"
+        ]
+      },
+      "why": "gosec v2.30 appends ': <sink>' to every taint-analysis message (G702/G703/G705/G706/G710, 59 lines change wording only) and resolves cipher-suite constants through go/types, adding one G402 at g402.go:73. guff follows: PHASE10-LEDGER linters-b gosec #2 and #19."
+    },
+    "govet": {
+      "signature": {
+        "added": [
+          "nilness/bad/bad.go:218:6:govet::nilness: nil dereference in dynamic method call"
+        ],
+        "removed": []
+      },
+      "why": "x/tools v0.53 nilness now consults the type set of type parameters and reports a nil dereference through a dynamic method call on a zero interface (bad.go:218). guff follows: PHASE10-LEDGER xtools #3/#4."
+    },
+    "govet-inline-ioutil-version": {
+      "signature": {
+        "added": [
+          "bad.go:13:23:govet::inline: cannot inline call to ioutil.TempDir (declared using go1.27.4) into a file using go1.24",
+          "bad.go:14:24:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:15:22:govet::inline: cannot inline call to ioutil.WriteFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:16:23:govet::inline: cannot inline call to ioutil.ReadAll (declared using go1.27.4) into a file using go1.24",
+          "bad.go:17:22:govet::inline: cannot inline call to ioutil.NopCloser (declared using go1.27.4) into a file using go1.24",
+          "bad.go:18:24:govet::inline: cannot inline call to ioutil.TempFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:24:18:govet::inline: cannot inline call to ioutil.WriteFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:28:24:govet::inline: cannot inline call to ioutil.WriteFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:32:21:govet::inline: cannot inline call to ioutil.WriteFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:37:25:govet::inline: cannot inline call to ioutil.NopCloser (declared using go1.27.4) into a file using go1.24",
+          "bad.go:42:26:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:46:56:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:50:41:govet::inline: cannot inline call to ioutil.NopCloser (declared using go1.27.4) into a file using go1.24",
+          "bad.go:56:21:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:61:17:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.4) into a file using go1.24",
+          "bad.go:69:24:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.4) into a file using go1.24"
+        ],
+        "removed": [
+          "bad.go:13:23:govet::inline: cannot inline call to ioutil.TempDir (declared using go1.27.0) into a file using go1.24",
+          "bad.go:14:24:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:15:22:govet::inline: cannot inline call to ioutil.WriteFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:16:23:govet::inline: cannot inline call to ioutil.ReadAll (declared using go1.27.0) into a file using go1.24",
+          "bad.go:17:22:govet::inline: cannot inline call to ioutil.NopCloser (declared using go1.27.0) into a file using go1.24",
+          "bad.go:18:24:govet::inline: cannot inline call to ioutil.TempFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:24:18:govet::inline: cannot inline call to ioutil.WriteFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:28:24:govet::inline: cannot inline call to ioutil.WriteFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:32:21:govet::inline: cannot inline call to ioutil.WriteFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:37:25:govet::inline: cannot inline call to ioutil.NopCloser (declared using go1.27.0) into a file using go1.24",
+          "bad.go:42:26:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:46:56:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:50:41:govet::inline: cannot inline call to ioutil.NopCloser (declared using go1.27.0) into a file using go1.24",
+          "bad.go:56:21:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:61:17:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.0) into a file using go1.24",
+          "bad.go:69:24:govet::inline: cannot inline call to ioutil.ReadFile (declared using go1.27.0) into a file using go1.24"
+        ]
+      },
+      "why": "Not a linter change: the inline message quotes the Go that built golangci-lint ('declared using go1.27.N'), and 2.16.0 is built with go1.27.4 instead of go1.27.0. guff follows by raising UPSTREAM_BUILD_GO in the same PR that bumps the pin (PHASE10-LEDGER core #14)."
+    },
+    "modernize-upstream": {
+      "signature": {
+        "added": [],
+        "removed": [
+          "minmax/minmax.go:135:5:modernize::minmax: if statement can be modernized using max"
+        ]
+      },
+      "why": "x/tools v0.53 minmax no longer reports 'x := a; if x < b { x = b }' when x has no use after the if (the rewrite would leave x unused); minmax.go:135 fix72727 is that shape. guff follows: PHASE10-LEDGER xtools #8."
+    },
+    "predeclared-declare": {
+      "signature": {
+        "added": [
+          "foo/file.go:9:2:predeclared::comparable: shadows predeclared identifier",
+          "foo/file.go:12:2:predeclared::clear: shadows predeclared identifier",
+          "foo/file.go:15:6:predeclared::copy: shadows predeclared identifier",
+          "foo/file.go:18:2:predeclared::complex: shadows predeclared identifier",
+          "foo/file.go:19:2:predeclared::nil: shadows predeclared identifier",
+          "foo/file.go:23:8:predeclared::rune: shadows predeclared identifier",
+          "foo/file.go:25:3:predeclared::int64: shadows predeclared identifier",
+          "foo/file.go:26:3:predeclared::max: shadows predeclared identifier",
+          "foo/file.go:29:3:predeclared::len: shadows predeclared identifier",
+          "foo/file.go:29:8:predeclared::cap: shadows predeclared identifier",
+          "foo/file.go:30:3:predeclared::print: shadows predeclared identifier",
+          "foo/file.go:30:19:predeclared::any: shadows predeclared identifier",
+          "foo/file.go:50:9:predeclared::complex64: shadows predeclared identifier",
+          "foo/file.go:69:9:predeclared::iota: shadows predeclared identifier",
+          "foo/file.go:71:8:predeclared::iota: shadows predeclared identifier",
+          "foo/file.go:81:3:predeclared::new: shadows predeclared identifier",
+          "foo/file.go:84:2:predeclared::new: shadows predeclared identifier",
+          "foo/file.go:96:23:predeclared::make: shadows predeclared identifier",
+          "foo/file.go:97:9:predeclared::error: shadows predeclared identifier",
+          "foo/file.go:98:12:predeclared::true: shadows predeclared identifier",
+          "foo/file.go:105:9:predeclared::imag: shadows predeclared identifier",
+          "foo/file.go:125:7:predeclared::iota: shadows predeclared identifier",
+          "foo/file.go:126:7:predeclared::int32: shadows predeclared identifier",
+          "foo/file.go:127:7:predeclared::byte: shadows predeclared identifier",
+          "foo/file.go:132:7:predeclared::byte: shadows predeclared identifier"
+        ],
+        "removed": []
+      },
+      "why": "predeclared v0.4.0 made -mode a flag.Value whose Set appends to the default {shadow}, so 'mode: [declare]' now yields declare+shadow and 25 'shadows predeclared identifier' findings appear; shadow can no longer be turned off. This is upstream's code, not golangci's wrapper. guff follows: PHASE10-LEDGER linters-a predeclared #1."
+    },
+    "protogetter-settings-scalar": {
+      "signature": {
+        "config_rejected_by_candidate": true
+      },
+      "why": "gobwas/glob v1.0.0 rejects an unclosed '{'. golangci splits the scalar skip-files on ',' into '{brace' and 'curly}s.go', so 2.16.0 now fails the run with 'invalid glob pattern: glob: syntax error at ...: unclosed {'. guff follows: PHASE10-LEDGER core glob #1/#2; the golden case will need a config the candidate accepts (or to record the error) when the pin moves."
+    },
+    "unparam": {
+      "signature": {
+        "added": [],
+        "removed": [
+          "literal/literal.go:219:19:unparam::litCapturedFreeVar$1 - result 0 (error) is always nil"
+        ]
+      },
+      "why": "unparam 394cd0a tracks closure variables differently: litCapturedFreeVar$1's always-nil error result is no longer reported. guff follows: PHASE10-LEDGER xtools unparam U1/U2."
+    }
+  },
+  "inventory": {
+    "signature": {
+      "added": [],
+      "removed": [],
+      "changed": []
+    },
+    "why": "No linter or formatter was added, removed, renamed or moved between groups in 2.16.0."
+  }
+}
