@@ -1,0 +1,36 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh sqlclosecheck-shapes
+# Produced by running golangci-lint on compat/golden/cases/sqlclosecheck-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+shapes.go:37:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:49:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:56:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:62:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:68:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:83:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:90:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:97:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:128:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:152:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:161:13:sqlclosecheck::Close should use defer
+shapes.go:173:23:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:187:15:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:204:17:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:220:13:sqlclosecheck::Close should use defer
+shapes.go:228:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:241:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:248:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:288:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:298:12:sqlclosecheck::Close should use defer
+shapes.go:344:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:373:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:431:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:450:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:468:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:475:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:481:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+shapes.go:493:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed

@@ -141,9 +141,77 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     });
 
     // Referrers still list lifted-away Stores/Loads; rebuild so analyzers
-    // (e.g. SA4006 has_use) see post-lift use-def only.
+    // (e.g. SA4006 has_use) see post-lift use-def only — but keep the order
+    // rename appended them in, which is go/ssa's (see `keep_rename_order`).
+    let renamed = f.referrers.take();
     f.compute_referrers();
+    if let Some(renamed) = renamed {
+        keep_rename_order(f, &renamed);
+    }
     true
+}
+
+/// Reorders each rebuilt referrer list to follow `renamed`, the lists as
+/// `rename` left them, without changing what they hold.
+///
+/// go/ssa never rebuilds: lift's `replaceAll` appends a load's users to the
+/// stored value's referrers as the dominator-tree walk reaches the load, and a
+/// φ when its edge is filled at the end of the predecessor block. Analyzers
+/// that decide on the *last* referrer see that order (sqlclosecheck settles a
+/// value whose last referrer is a call it is passed to): `for rows.Next() {
+/// scan(rows) }` ends with `scan` there, while a rebuild in block-id order
+/// ends with `Next`, the loop body being created before its header.
+///
+/// The rebuilt list is the truth for membership; entries `renamed` has for
+/// deleted instructions are skipped, and anything it lacks keeps its rebuilt
+/// position after the ones it has.
+fn keep_rename_order(f: &mut Function, renamed: &HashMap<Value, Vec<InstrId>>) {
+    let Some(rebuilt) = f.referrers.as_mut() else {
+        return;
+    };
+    for (v, list) in rebuilt.iter_mut() {
+        let Some(order) = renamed.get(v) else {
+            continue;
+        };
+        if list.len() < 2 || order.as_slice() == list.as_slice() {
+            continue;
+        }
+        let mut out = Vec::with_capacity(list.len());
+        if list.len() <= 32 {
+            // The common case: a few uses. Match by scanning, no hashing.
+            let mut used = [false; 32];
+            for &i in order {
+                if let Some(j) = (0..list.len()).find(|&j| !used[j] && list[j] == i) {
+                    used[j] = true;
+                    out.push(i);
+                }
+            }
+            out.extend((0..list.len()).filter(|&j| !used[j]).map(|j| list[j]));
+            *list = out;
+            continue;
+        }
+        let mut left: HashMap<InstrId, usize> = HashMap::default();
+        for &i in list.iter() {
+            *left.entry(i).or_default() += 1;
+        }
+        for &i in order {
+            if let Some(n) = left.get_mut(&i) {
+                if *n > 0 {
+                    *n -= 1;
+                    out.push(i);
+                }
+            }
+        }
+        for &i in list.iter() {
+            if let Some(n) = left.get_mut(&i) {
+                if *n > 0 {
+                    *n -= 1;
+                    out.push(i);
+                }
+            }
+        }
+        *list = out;
+    }
 }
 
 struct NewPhi {

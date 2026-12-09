@@ -1,0 +1,17 @@
+# Golden case: ryanrolds/sqlclosecheck v0.6.0's own testdata (the version
+# golangci-lint 2.15.0 pins), packages sqlx_examples and pgx_examples, vendored
+# verbatim (MIT, LICENSE next to them), with stub modules for their imports.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - sqlclosecheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

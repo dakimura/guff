@@ -1,0 +1,5 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+# One function per referrer shape of defer_only.go (Store to FieldAddr / slice /
+# map / global, phi, MakeInterface, closures, variadic tail, deferred helpers).
+shapes.go  crates/guff-context/tests/testdata/sqlclosecheck/shapes/shapes.go
