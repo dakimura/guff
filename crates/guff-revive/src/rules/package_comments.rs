@@ -16,7 +16,7 @@ use guff_analysis::Pass;
 
 use crate::failure::Failure;
 use crate::util::Reparsed;
-use crate::util::{first_comment_line, has_prefix_insensitive, is_test_package, reparse_with_comments};
+use crate::util::{first_comment_line, has_prefix_insensitive, is_test_package, reparse_decls_with_comments};
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     if is_test_package(&pass.pkg().name) {
@@ -35,7 +35,9 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
         let Some(path) = paths.get(i) else {
             continue;
         };
-        match reparse_with_comments(path, pass.pkg().source_bytes(i)) {
+        // Only `File.doc` and the comments before the package clause are read,
+        // so the reparse may skip function bodies (PERF_TASKS_V9 §V9-51).
+        match reparse_decls_with_comments(path, pass.pkg().source_bytes(i)) {
             Some(rp) => files.push((i, rp)),
             // Fall back to the type-checked AST (docs likely missing).
             None => files.push((

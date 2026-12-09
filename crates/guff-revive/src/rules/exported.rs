@@ -20,7 +20,7 @@ use guff_analysis::Pass;
 use crate::failure::Failure;
 use crate::util::{
     first_comment_line, has_prefix_insensitive, is_importable_package, receiver_type_key,
-    reparse_with_comments, Reparsed,
+    reparse_decls_with_comments, Reparsed,
 };
 
 /// `disabledChecks` plus `isRepetitiveMsg` — upstream's whole configuration
@@ -176,7 +176,8 @@ impl<'a> Checker<'a> {
             return;
         }
         if let Some(path) = self.pass.pkg().compiled_go_files.get(fi) {
-            self.comments = reparse_with_comments(path, self.pass.pkg().source_bytes(fi));
+            // Only declaration docs are read (`check_file` never enters a body).
+            self.comments = reparse_decls_with_comments(path, self.pass.pkg().source_bytes(fi));
         }
     }
 
@@ -804,5 +805,51 @@ const (
         let Decl::GenDecl(g) = &file.decls[0] else { panic!("not gen") };
         assert!(g.doc.is_some(), "GenDecl.doc missing with PARSE_COMMENTS");
         assert!(!first_comment_line(g.doc.as_ref()).is_empty());
+    }
+
+    /// The decl-only reparse (§V9-51) must give `check_file` the same docs at
+    /// the same lines as the full one — including after a `//line` directive
+    /// inside a body, which the body skipper would not register.
+    #[test]
+    fn decl_reparse_matches_full_reparse() {
+        use crate::util::{clear_reparse_cache, reparse_decls_with_comments, reparse_with_comments};
+        let plain: &[u8] = b"package p\n\nfunc A() {\n\t// in body\n\t_ = 1\n}\n\n// B is documented.\nfunc B() {}\n\nfunc C() {}\n";
+        let directive: &[u8] = b"package p\n\nfunc A() {\n//line other.go:100\n\t_ = 1\n}\n\n// B is documented.\nfunc B() {}\n\nfunc C() {}\n";
+        for (name, src) in [("plain.go", plain), ("directive.go", directive)] {
+            let path = std::path::Path::new(name);
+            clear_reparse_cache();
+            let light = reparse_decls_with_comments(path, Some(src)).unwrap();
+            clear_reparse_cache();
+            let full = reparse_with_comments(path, Some(src)).unwrap();
+            let shape = |rp: &Reparsed| -> Vec<(String, i64, String)> {
+                rp.file
+                    .decls
+                    .iter()
+                    .filter_map(|d| match d {
+                        Decl::FuncDecl(f) => Some((
+                            f.name.name.clone(),
+                            rp.fset.position(f.name.pos()).line,
+                            first_comment_line(f.doc.as_ref()).to_string(),
+                        )),
+                        _ => None,
+                    })
+                    .collect()
+            };
+            assert_eq!(shape(&light), shape(&full), "{name}");
+            assert_eq!(shape(&full)[1].2, "B is documented.", "{name}");
+        }
+        // The directive moves later lines, so the guard must have taken the
+        // full reparse: C is reported on the directive's line numbering.
+        clear_reparse_cache();
+        let rp = reparse_decls_with_comments(std::path::Path::new("directive.go"), Some(directive)).unwrap();
+        let c = rp.file.decls.iter().find_map(|d| match d {
+            Decl::FuncDecl(f) if f.name.name == "C" => Some(f.name.pos()),
+            _ => None,
+        });
+        assert!(rp.fset.position(c.unwrap()).line > 100);
+        // Body comments are not kept by the decl-only reparse.
+        clear_reparse_cache();
+        let rp = reparse_decls_with_comments(std::path::Path::new("plain.go"), Some(plain)).unwrap();
+        assert!(rp.file.comments.iter().all(|g| !g.list[0].text.contains("in body")));
     }
 }

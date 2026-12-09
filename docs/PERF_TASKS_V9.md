@@ -117,6 +117,7 @@
 | debug 用の環境変数（`GUFF_DEBUG_CACHE`・`GUFF_DEBUG_ILL_TYPED`・`GUFF_DBG_CALLFUNC`）を action ごと・SSA の selector 呼び出しごとに `getenv` していたのを、`LazyLock` で 1 回だけ読む（V9-48。仕事量） | — | — | 0（`action.rs` の 3 箇所、`guff-ssa` の `call.rs` の 2 箇所） | instructions はフル config で prometheus −0.22〜−0.34%（全 5 ペア同符号）、buildkit −0.58〜−0.69%・cluster-api −0.56〜−0.66%（全 3 ペア同符号）。cycles −0.5〜−1.0%。RSS 中立 |
 | SA4009 で名前付き param ごとに全関数の param を線形探索していたのを、`ObjectId → (FuncId, ParamId)` の索引を 1 回だけ作って引く（V9-49。仕事量） | — | — | 0（`sa4009.rs` の探索 1 箇所） | instructions はフル config で prometheus −0.08〜−0.22%（全 4 ペア同符号）、buildkit −0.32〜−0.76%（全 3 ペア同符号）、cluster-api は誤差内（−0.47%／+0.04%／−0.06%） |
 | gocritic のコメント検査で、コメントのグループしか読まない check（commentFormatting・todoCommentWithoutDetail・whyNoLint）はスキャナだけでグループを作り、宣言の doc と import しか読まない check（codegenComment・deprecatedComment・commentedOutImport）は関数本体を省いてパースする（V9-50。仕事量） | — | — | 0（`gocritic.rs` の `run_comment_checks` と `scan_comment_groups`） | instructions は gocritic だけの run（prometheus と同じ有効 check）で −0.41〜−1.04%（全 5 ペア同符号）、フル config で prometheus 平均 −0.31%（5 ペア中 4 ペア減少、1 ペア ±0）、cluster-api は誤差内（3 ペア中 2 ペア減少）。RSS 中立 |
+| revive の exported・package-comments は関数本体を省いて再パースし（`//line`・`/*line` を含むファイルと、empty-lines か comments-density が有効な run はフル）、blank-imports は blank import の無いファイルを再パースしない（V9-51。仕事量） | — | — | 0（`util.rs` の `reparse_decls_with_comments`） | instructions は revive だけの run（既定ルール＋exported・blank-imports・var-naming、prometheus）で −0.29〜−0.62%（全 5 ペア同符号）、フル config prometheus 平均 −0.35%（5 ペア中 4 ペア減少）。enable-all-rules は中立（経路が変わらない）。RSS 未測定 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2170,6 +2171,37 @@ profile では `run_comment_checks` の包含が 0.20s から約 0.15s に減り
 **次の候補**:
 - godot の `DECL_SCOPE_MODE` も `SKIP_FUNC_BODIES` で、本体の中の `//line` 指令を登録しません。godot が位置をその FileSet で写しているなら、同じずれが潜在しています（未確認）。
 - revive は rule 関数の self が分散していて、0.5% を超えるものはありません。共有走査（2.26%）の内訳を callee 別に見るのが次です。
+
+### V9-51 — revive の exported・package-comments は関数本体を省いて再パースする（**完了 / 2026-12-09。instructions revive 単体 −0.29〜−0.62%、フル config prometheus 平均 −0.35%**）
+
+V9-50 の「次の候補」2 つを測りました。
+
+- **godot の `//line`**: 既に手当て済みでした。`bodies_are_invisible` が `//line `・`/*line ` を含むファイルをフル再パースに回しています（V9-25 の時点で）。NO-GO（仕事なし）。
+- **revive の共有走査**: prometheus フル config（cold、CPU 合計 9.79s）で revive の包含は 3.50%。subtree の上位は `inspect::rec` 18.5%・`Scanner::scan` 15%。callee 別に見ると、0.5% を超えるのは `exported::Checker::on_file` の再パース（0.58%。中身はほぼ `parse_file` で、関数本体まで全部）、`unused_parameter::check_func` 0.54%（本体の識別子走査＝本来の仕事）、`comment_spacings::apply` 0.51%（既にスキャナだけ）でした。
+
+exported が読むのはトップレベル宣言・spec・フィールドの doc だけ（`check_file` は本体に入らない）で、package-comments は `File.doc` と package 節より前のコメントだけです。どちらも godot の `DECL_SCOPE_MODE`・gocritic の `DECL_REPARSE_MODE` と同じく `SKIP_FUNC_BODIES` で足ります。
+
+**直し方**:
+- `util::reparse_decls_with_comments` を足しました。本体を省いたパースを、フル再パースとは別のキャッシュに置きます。フル再パースが既にキャッシュにあればそれを返します。
+- `//line `・`/*line ` を含むファイルはフル再パースにします。本体を飛ばすと本体の中の指令が登録されず、後ろの行がずれるからです（V9-50 と同じ罠）。
+- **2 重パースの回避**: 最初は revive 単体 config で +0.5〜1.3% と悪化しました。exported だけ軽くしても、package-comments がフル再パースを要求するので、パースが 2 回になっていました。package-comments も decl 版に寄せました。さらに、empty-lines か comments-density（全ファイルの本体コメントを読む）が有効な run では、最初からフルを使うようにしました（`set_full_reparse_wanted`）。
+- blank-imports は `//go:embed` を全コメントから探すので、フル再パースのままです。ただし報告するのは blank import だけなので、それが無いファイルでは再パースしません。
+
+**同一性**（sort 後のバイト比較）:
+- フル config（prometheus・cluster-api・buildkit・cobra・caddy）。
+- revive `enable-all-rules`（同じ 5 repo、計 369k 行）。
+- 既定ルール＋exported・blank-imports・var-naming（prometheus・cluster-api・buildkit・caddy・cobra・argo-cd・cilium。exported 9,074 件・package-comments 1,154 件・blank-imports 9 件を含む）。
+- すべて一致しました。`exported.rs` の `decl_reparse_matches_full_reparse` が、本体に `//line` があるファイルで行がずれないことを固定しています。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、毎回新しい `GUFF_CACHE`、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、5 ラウンド。go1.27.1）:
+
+| | main | after | |
+|---|---:|---:|---|
+| revive 単体（既定ルール＋exported・blank-imports・var-naming） | 53.69〜54.12G | 53.44〜53.88G | −0.34%・−0.62%・−0.29%・−0.45%・−0.47% |
+| フル config | 100.93〜101.87G | 100.70〜101.11G | −1.08%・+0.06%・−0.23%・−0.27%・−0.19%（平均 −0.35%） |
+| revive `enable-all-rules` | 71.27〜71.50G | 71.26〜71.70G | +0.17%・−0.17%・+0.31%・+0.61%・−0.08%（中立。フル再パースの経路のまま） |
+
+**次の候補**: revive で 0.5% を超える callee は、もう本来の仕事（unused-parameter の本体走査）とスキャナだけ（comment-spacings）です。revive の perf はここで打ち止めとします。
 
 ## 4. 次のセッションへの引き継ぎ
 
