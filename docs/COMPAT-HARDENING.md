@@ -40026,3 +40026,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **protogetter-settings-scalar**: gobwas/glob v1.0.0 は閉じていない `{` を拒否するので、2.16.0 は `"…,{brace,curly}s.go"` の config で run ごと失敗する。分割そのものを測り続けるために `"skip_*.go,braces.go"` に変えた。`{` の拒否は core glob #1 を移植するときに reject case にする。
 - **OSS allowlist（Phase 8 と同じ扱い）**: oss-pr tier の 2.16.0 由来の差のうち、移植が L／M のものは台帳の行を書いて allowlist に置いた（承認した不一致ではなく、移植したら消す行）。gosec G602 の作り直し（linters-b gosec #10、L）で gin 1・caddy 2、slicesbackward が本体で代入される slice を外す（xtools #16＋#18、M）で helm 1。
 - **据え置き**: `.go-version`（go1.27.1）と golines の pin（v0.16.0。v0.16.1 は go.mod だけの差）。
+
+### 2026-12-10 — exhaustive: `case-nil-required` を `-casenil` に配線、enforce の empty interface（Phase 10 core #8・linters-a exhaustive #1・#10）
+
+- **casenil**: guff の settings はキーを黙って捨て、exhaustive.rs は `report_missing_nil = false` に固定していた。判定と `nil` の描画は v0.15 移植済みで v0.18 も同じ分岐なので、settings → `ExhaustiveOptions::case_nil_required` → 初期値の配線だけ。キー名は mapstructure の `case-nil-required`（reference yml・jsonschema の `nil-case-required` は golangci が読まない。unit test で両方を確認）。
+- **#10**: v0.18 は `//exhaustive:enforce` 付きでも empty interface の type switch を検査せず、`enforce directive present and type switch not checked: unsupported switch expression type: empty interface` を出す。guff は v0.15 どおり全型の missing cases を出していた。
+- **golden**: `exhaustive-casenil`（typeswitch＋casenil、15 keys）、`-def`（＋default-signifies-exhaustive・switch も、14 keys）、`-switchonly`（typeswitch を check に入れない＝キーは効かない、1 key）。上流 casenil testdata に、default／multi-expr の `nil`／alias／empty・error interface／ignore・enforce／入れ子の形を足した。2.16.0 と完全一致。exhaustive の ratchet（typeparam-case 31/14、upstream-typeswitch 5/1）は不変。

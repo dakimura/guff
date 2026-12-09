@@ -723,7 +723,7 @@ pub struct ExhaustructV5Settings {
 }
 
 /// `linters.settings.exhaustive` / `linters-settings.exhaustive`
-/// (golangci-lint 2.15.0 `ExhaustiveSettings`).
+/// (golangci-lint 2.16.0 `ExhaustiveSettings`).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct ExhaustiveSettings {
     /// Syntax elements to check: `switch`, `mapliteral`, `typeswitch` (and the
@@ -742,6 +742,11 @@ pub struct ExhaustiveSettings {
     pub default_signifies_exhaustive: Option<bool>,
     #[serde(default, rename = "default-case-required")]
     pub default_case_required: Option<bool>,
+    /// `-casenil` (golangci 2.16.0). The reference yml and jsonschema spell it
+    /// `nil-case-required`, but the mapstructure tag — what golangci actually
+    /// reads — is `case-nil-required`.
+    #[serde(default, rename = "case-nil-required")]
+    pub case_nil_required: Option<bool>,
     #[serde(default, rename = "package-scope-only")]
     pub package_scope_only: Option<bool>,
     /// Deprecated: `ignore-constants`.
@@ -4204,6 +4209,9 @@ impl ExhaustiveSettings {
             default_case_required: self
                 .default_case_required
                 .unwrap_or(defaults.default_case_required),
+            case_nil_required: self
+                .case_nil_required
+                .unwrap_or(defaults.case_nil_required),
             explicit_exhaustive: self.explicit_exhaustive.unwrap_or(false)
                 || explicit_switch
                 || explicit_map,
@@ -5204,6 +5212,22 @@ exhaustive:
             .to_guff_exhaustive();
         assert!(o.check_switch && !o.check_map && !o.check_type_switch);
         assert!(!o.explicit_exhaustive);
+        assert!(!o.case_nil_required);
+
+        // golangci 2.16.0 reads `case-nil-required` (its mapstructure tag); the
+        // reference yml's `nil-case-required` spelling is not a key it knows.
+        let o = LinterSettings::from_yaml(
+            &serde_yaml::from_str("exhaustive: {case-nil-required: true}").unwrap(),
+        )
+        .exhaustive
+        .to_guff_exhaustive();
+        assert!(o.case_nil_required);
+        let o = LinterSettings::from_yaml(
+            &serde_yaml::from_str("exhaustive: {nil-case-required: true}").unwrap(),
+        )
+        .exhaustive
+        .to_guff_exhaustive();
+        assert!(!o.case_nil_required);
     }
 
     #[test]

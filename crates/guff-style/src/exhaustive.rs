@@ -15,7 +15,7 @@
 //! the candidates are every package-level type name in the import closure.
 //!
 //! DEFERRED: `invalid value for flag -check` and uncompilable patterns, which
-//! fail the analyzer upstream; `-casenil`, which golangci never sets.
+//! fail the analyzer upstream.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -872,10 +872,23 @@ impl Checker<'_, '_> {
                     return;
                 }
             }
-            // The empty interface and the predeclared `error` are not checked.
-            if empty {
-                return;
+        }
+        // exhaustive v0.18 `checkMissingCases`: the empty interface is never
+        // checked for missing cases — not even under `//exhaustive:enforce`,
+        // which reports that it was skipped instead (v0.15 checked it).
+        if empty {
+            if directives.enforce {
+                self.reports.push((
+                    pos,
+                    "enforce directive present and type switch not checked: unsupported switch expression type: empty interface"
+                        .to_string(),
+                ));
             }
+            return;
+        }
+        if !directives.enforce {
+            // The predeclared `error` is not checked unless enforced.
+            let tn = type_name_of(pass, sw_type);
             if tn.is_some_and(|tn| {
                 tn.name(&artifacts.objects) == "error" && tn.pkg(&artifacts.objects).is_none()
             }) {
@@ -885,8 +898,8 @@ impl Checker<'_, '_> {
 
         let need = self.need_types(iface);
         let mut need: HashMap<Tp, Vec<Tp>> = need;
-        // `-casenil` is never set by golangci.
-        let mut report_missing_nil = false;
+        // `-casenil` (golangci 2.16.0 `case-nil-required`).
+        let mut report_missing_nil = self.options.case_nil_required;
         for stmt in &sw.body.list {
             let Stmt::CaseClause(cc) = stmt else {
                 continue;

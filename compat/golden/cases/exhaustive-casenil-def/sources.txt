@@ -1,0 +1,5 @@
+# exhaustive's check/typeswitch/casenil testdata (MIT, LICENSE in
+# crates/guff-style/tests/testdata/exhaustive/upstream-v0.15.0; v0.18.0 runs the
+# same package with -casenil), plus guff's own shapes around the flag.
+casenil/file.go  crates/guff-style/tests/testdata/exhaustive/typeswitch-golden/casenil/file.go
+shapes/file.go  crates/guff-style/tests/testdata/exhaustive/typeswitch-golden/casenil-shapes/file.go
