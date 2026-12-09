@@ -1,0 +1,17 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh sqlclosecheck-upstream
+# Produced by running golangci-lint on compat/golden/cases/sqlclosecheck-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+pgx_examples/missing_close.go:8:26:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+pgx_examples/missing_close.go:17:28:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+pgx_examples/missing_close.go:26:28:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+sqlx_examples/failure_generics.go:6:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+sqlx_examples/failure_generics.go:13:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+sqlx_examples/missing_close.go:10:24:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+sqlx_examples/missing_close_in_other_func.go:17:26:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+sqlx_examples/missing_close_named_stmt.go:8:30:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
+sqlx_examples/non_defer_close.go:30:12:sqlclosecheck::Close should use defer

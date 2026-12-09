@@ -1,43 +1,54 @@
 //! Port of [`github.com/ryanrolds/sqlclosecheck`](https://github.com/ryanrolds/sqlclosecheck)
-//! (golangci-lint uses the `defer-only` analyzer).
+//! v0.6.0 as golangci-lint 2.15.0 runs it: `analyzer.NewDeferOnlyAnalyzer()`
+//! (`pkg/analyzer/defer_only.go`; golangci exposes no settings).
 //!
-//! Checks that `sql.Rows` / `sql.Stmt` / `sqlx.NamedStmt` / pgx Rows are closed,
-//! and that `Close` uses `defer`.
+//! Checks that `sql.Rows` / `sql.Stmt` / `sqlx.NamedStmt` / pgx `Rows` are
+//! closed, and that `Close` uses `defer`.
 //!
-//! Upstream uses `buildssa`. This port is an **AST / intra-procedural
-//! approximation**: track named target assignments in a function body and
-//! require a subsequent `.Close()` (including in deferred no-arg closures).
-//! Non-deferred `Close` reports `"Close should use defer"`. Functions that
-//! return a target type are skipped. Passing the value as a call argument
-//! counts as handled (upstream `actionPassed` when last use).
+//! Upstream walks `buildssa`'s `SrcFuncs` and follows SSA referrers from every
+//! call with a target result. This port does the same over the shared
+//! `buildir` program, function for function (`getTargetTypesValues`,
+//! `checkClosed`, `getAction`, `checkDeferred`), so it inherits upstream's
+//! shape rules and quirks: passing the value to any call that is not a method
+//! of a target type settles it when that call is its *last* referrer, a φ or an
+//! interface conversion settles it the same way, a store into a struct field
+//! settles it while a store into a slice, map or global does not, and a
+//! deferred function settles it when *any* of its blocks closes *anything* of
+//! a target type.
 //!
-//! Built-in packages: `database/sql`, `github.com/jmoiron/sqlx`,
-//! `github.com/jackc/pgx/v5`, `github.com/jackc/pgx/v5/pgxpool`.
+//! Differences between the two SSA forms that this code accounts for:
+//! - buildir is built in debug mode and buildssa is not: every referrer list
+//!   and block walk skips `DebugRef` ([`refs`], [`instrs`]).
+//! - guff passes a variadic tail unpacked where go/ssa packs it into one slice:
+//!   a value in the tail is referred to by a `Store` into the varargs array
+//!   there, not by the call ([`go_refs`], [`Ref::PackedStore`]). That
+//!   includes `append`'s tail.
+//! - A φ that only a `DebugRef` keeps alive is dead in buildssa
+//!   ([`phi_live_without_debug`]).
+//! - Referrer order is go/ssa's: guff-ssa's lift keeps the order its rename
+//!   walk appends in (`keep_rename_order`), which `checkClosed`'s "last
+//!   referrer" depends on.
+//! - Recursion into a function body is cut on a cycle: upstream overflows the
+//!   stack on a deferred helper that defers itself.
 //!
-//! A target stored into a **struct field** is settled: upstream's
-//! `*ssa.Store` arm answers `actionReturned` for an `*ssa.FieldAddr`
-//! destination, with the comment "A Row/Stmt is stored in a struct, which may
-//! be closed later by a different flow". A slice element, a map entry, a
-//! pointer indirection and another local are all *not* `FieldAddr`, and stay
-//! findings.
-//!
-//! DEFERRED: full SSA referrer / Phi / closure-capture /
-//! MakeInterface parity.
+//! A package that does not **directly** import a checked package is not
+//! checked for it — see [`target_types`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use guff::ast::{AssignStmt, BlockStmt, CallExpr, Expr, FieldList, FuncType, ValueSpec};
-use guff::walk::{inspect, preorder, NodeRef};
-use guff_analysis::passes::inspect as inspect_pass;
+use guff_analysis::passes::buildir::{self, BuildIrResult};
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use guff_ssa::emit::static_callee;
+use guff_ssa::function::Function;
+use guff_ssa::ids::{FuncId, InstrId};
+use guff_ssa::instr::{CallCommon, InstrData};
+use guff_ssa::program::{value_type_of, Program};
+use guff_ssa::value::Value;
 use guff_types::alias::unalias_readonly;
-use guff_types::arena::TypeData;
-use guff_types::named::named_obj;
-use guff_types::pointer::pointer_elem;
+use guff_types::arena::{ObjectData, TypeData, TypeId};
+use guff_types::signature::{signature_params, signature_recv, signature_variadic};
 use guff_types::tuple::{tuple_at, tuple_len};
-use guff_types::SelectionKind;
-use guff_types::TypeId;
 
 const SQL_PACKAGES: &[&str] = &[
     "database/sql",
@@ -46,7 +57,9 @@ const SQL_PACKAGES: &[&str] = &[
     "github.com/jackc/pgx/v5/pgxpool",
 ];
 
-const TARGET_TYPE_NAMES: &[&str] = &["Rows", "Stmt", "NamedStmt"];
+const ROWS_NAME: &str = "Rows";
+const STMT_NAME: &str = "Stmt";
+const NAMED_STMT_NAME: &str = "NamedStmt";
 const CLOSE_METHOD: &str = "Close";
 const MSG_NOT_CLOSED: &str = "Rows/Stmt/NamedStmt was not closed";
 const MSG_USE_DEFER: &str = "Close should use defer";
@@ -61,730 +74,573 @@ fn cut_vendor(path: &str) -> &str {
     }
 }
 
-/// Whether the package being analysed lists a SQL package among its **own**
-/// imports.
-///
-/// `getTargetTypes` asks the SSA program for each package by name:
-///
-/// ```go
-/// pkg := pssa.Pkg.Prog.ImportedPackage(sqlPkg)
-/// if pkg == nil {
-///     // the SQL package being checked isn't imported
-///     continue
-/// }
-/// ```
-///
-/// and `buildssa` only creates SSA packages for `pass.Pkg.Imports()` — the
-/// **direct** imports. With no target types the analyzer returns before it
-/// looks at a single instruction, so a package that reaches `*sql.Rows` only
-/// through a dependency is skipped whole. vitess's `test/client/client.go`
-/// opens its database through `vitessdriver` and never names `database/sql`;
-/// upstream is silent there and guff reported both of its unclosed `rows`.
-///
-/// The same gate as `bodyclose`'s `imports_net_http`, which arrived for the
-/// same reason.
-fn imports_sql_package(pass: &Pass<'_>) -> bool {
-    pass.files().iter().any(|file| {
-        file.imports.iter().any(|spec| {
-            // Decoded as the resolved import path (see bodyclose's gate).
-            guff_types::resolver::validated_import_path(&spec.path.value)
-                .is_ok_and(|path| SQL_PACKAGES.contains(&cut_vendor(&path)))
+/// `action`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Action {
+    Unhandled,
+    Handled,
+    Returned,
+    Passed,
+    Closed,
+    UnvaluedDefer,
+    NoOp,
+}
+
+/// One entry of a go/ssa referrer list or block.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Ref {
+    Instr(InstrId),
+    /// The `Store` go/ssa emits to put a variadic-tail argument into the
+    /// varargs array. Its address is an `IndexAddr` whose only referrer is
+    /// that store, so every arm that looks at it falls through.
+    PackedStore,
+}
+
+/// `*v.Referrers()` as buildssa leaves them: no `DebugRef`s, and no φ that
+/// only a `DebugRef` kept alive ([`phi_live_without_debug`]).
+fn refs(f: &Function, v: Value) -> Vec<InstrId> {
+    guff_analysis::referrers(f, v)
+        .iter()
+        .copied()
+        .filter(|&iid| match f.instrs.get(iid) {
+            InstrData::DebugRef(_) => false,
+            InstrData::Phi(_) => phi_live_without_debug(f, iid),
+            _ => true,
         })
-    })
+        .collect()
 }
 
-fn type_of(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
-    let info = pass.types_info()?;
-    Some(info.types.get(&expr.id())?.typ)
-}
-
-fn is_target_type(pass: &Pass<'_>, typ: TypeId) -> bool {
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let typ = unalias_readonly(&artifacts.types, typ);
-    let named_typ = match artifacts.types.get(typ) {
-        TypeData::Pointer(_) => {
-            let elem = pointer_elem(&artifacts.types, typ);
-            unalias_readonly(&artifacts.types, elem)
-        }
-        _ => typ,
-    };
-    let TypeData::Named(_) = artifacts.types.get(named_typ) else {
-        return false;
-    };
-    let obj = named_obj(&artifacts.types, named_typ);
-    let name = obj.name(&artifacts.objects);
-    if !TARGET_TYPE_NAMES.contains(&name) {
-        return false;
-    }
-    let Some(pkg_id) = obj.pkg(&artifacts.objects) else {
-        return false;
-    };
-    let path = cut_vendor(artifacts.packages.get(pkg_id).path());
-    SQL_PACKAGES.contains(&path)
-}
-
-fn expr_is_target(pass: &Pass<'_>, expr: &Expr) -> bool {
-    type_of(pass, expr).is_some_and(|t| is_target_type(pass, t))
-}
-
-/// Whether a call's result — a lone value or any element of its tuple — is one
-/// of the target types.
-fn call_result_is_target(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let Some(typ) = type_of(pass, expr) else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let typ = unalias_readonly(&artifacts.types, typ);
-    if matches!(artifacts.types.get(typ), TypeData::Tuple(_)) {
-        return (0..tuple_len(&artifacts.types, Some(typ))).any(|i| {
-            tuple_at(&artifacts.types, typ, i)
-                .typ(&artifacts.objects)
-                .is_some_and(|t| is_target_type(pass, t))
-        });
-    }
-    is_target_type(pass, typ)
-}
-
-fn rhs_result_is_target(pass: &Pass<'_>, assign: &AssignStmt, lhs_index: usize) -> bool {
-    if assign.rhs.len() == 1 {
-        let Some(typ) = type_of(pass, &assign.rhs[0]) else {
-            return false;
-        };
-        let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-            return false;
-        };
-        let typ = unalias_readonly(&artifacts.types, typ);
-        if matches!(artifacts.types.get(typ), TypeData::Tuple(_)) {
-            if lhs_index >= tuple_len(&artifacts.types, Some(typ)) {
-                return false;
-            }
-            let elem = tuple_at(&artifacts.types, typ, lhs_index);
-            let Some(elem_typ) = elem.typ(&artifacts.objects) else {
-                return false;
-            };
-            return is_target_type(pass, elem_typ);
-        }
-        return lhs_index == 0 && is_target_type(pass, typ);
-    }
-    assign
-        .rhs
-        .get(lhs_index)
-        .is_some_and(|e| expr_is_target(pass, e))
-}
-
-/// The right-hand side feeding `lhs_index`: the single multi-value call, or
-/// the expression in the same position.
-fn rhs_for_index(assign: &AssignStmt, lhs_index: usize) -> Option<&Expr> {
-    if assign.rhs.len() == 1 {
-        assign.rhs.first()
-    } else {
-        assign.rhs.get(lhs_index)
-    }
-}
-
-/// A call whose result upstream would start tracking — not a conversion and
-/// not `make`/`new`, which `getTargetTypesValues` never sees as an `ssa.Call`
-/// producing a target.
-fn is_tracking_call(expr: &Expr) -> bool {
-    let Expr::CallExpr(call) = expr else {
-        return false;
-    };
-    !matches!(call.fun.as_ref(), Expr::Ident(id) if id.name == "make" || id.name == "new")
-}
-
-/// `x.f` where `f` is a struct field — upstream's `*ssa.FieldAddr` store
-/// destination. A package-qualified name (`pkg.Var`) is an `*ssa.Global` and
-/// has no `Selections` entry, so it is not one.
-fn is_struct_field(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let Expr::SelectorExpr(sel) = expr else {
-        return false;
-    };
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    info.selections
-        .get(&sel.id)
-        .is_some_and(|s| s.kind() == SelectionKind::FieldVal)
-}
-
-/// A **struct** composite literal hands whatever it is given to whoever owns
-/// the struct, exactly as `x.f = rows` does:
+/// Whether go/ssa's lift would keep the φ `phi` when it builds without debug
+/// info, as buildssa does.
 ///
-/// ```go
-/// case *ssa.Store:
-///     // A Row/Stmt is stored in a struct, which may be closed later
-///     // by a different flow.
-///     if _, ok := instr.Addr.(*ssa.FieldAddr); ok {
-///         return actionReturned
-///     }
-/// ```
-///
-/// `&T{rows: rows}`, `T{rows: rows}` and the positional `T{rows}` all build the
-/// field through a `FieldAddr`. A slice or map literal does not, and stays a
-/// finding — measured on all five.
-fn composite_lit_is_struct(pass: &Pass<'_>, lit_id: u32) -> bool {
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    let Some(typ) = info.types.get(&lit_id).map(|tv| tv.typ) else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let typ = unalias_readonly(&artifacts.types, typ);
-    let under = typ.underlying(&artifacts.types);
-    matches!(artifacts.types.get(under), TypeData::Struct(_))
-}
-
-fn ident_name(expr: &Expr) -> Option<&str> {
-    match expr {
-        Expr::Ident(id) => Some(id.name.as_str()),
-        _ => None,
-    }
-}
-
-fn type_expr_looks_like_target(expr: &Expr) -> bool {
-    match expr {
-        Expr::StarExpr(s) => type_expr_looks_like_target(&s.x),
-        Expr::ParenExpr(p) => type_expr_looks_like_target(&p.x),
-        Expr::SelectorExpr(sel) => TARGET_TYPE_NAMES.contains(&sel.sel.name.as_str()),
-        Expr::Ident(id) => TARGET_TYPE_NAMES.contains(&id.name.as_str()),
-        _ => false,
-    }
-}
-
-fn field_list_has_target(fields: Option<&FieldList>) -> bool {
-    let Some(fl) = fields else {
-        return false;
-    };
-    for field in &fl.list {
-        let Some(ty) = &field.ty else {
+/// `removeDeadPhis` keeps a lifted φ only if something other than a φ reads
+/// it, directly or through other φs. buildir is built in debug mode, where a
+/// `DebugRef` counts as such a reader, so `var rows *sql.Rows` assigned in
+/// both arms of an `if` and then never read keeps a φ here that buildssa
+/// drops — and a φ referrer settles the rows (`actionPassed`).
+/// The `&&`/`||` φs go/ssa always keeps are read by their `If`.
+fn phi_live_without_debug(f: &Function, phi: InstrId) -> bool {
+    let mut seen = HashSet::new();
+    let mut stack = vec![phi];
+    while let Some(p) = stack.pop() {
+        if !seen.insert(p) {
             continue;
-        };
-        if type_expr_looks_like_target(ty) {
-            return true;
+        }
+        for &r in guff_analysis::referrers(f, Value::Instr(p)) {
+            match f.instrs.get(r) {
+                InstrData::DebugRef(_) => {}
+                InstrData::Phi(_) => stack.push(r),
+                _ => return true,
+            }
         }
     }
     false
 }
 
-fn func_returns_target(ty: &FuncType) -> bool {
-    field_list_has_target(ty.results.as_ref())
+/// `b.Instrs` without `DebugRef`s.
+fn instrs(f: &Function, blk: &[InstrId]) -> Vec<Ref> {
+    blk.iter()
+        .copied()
+        .filter(|&iid| !matches!(f.instrs.get(iid), InstrData::DebugRef(_)))
+        .map(Ref::Instr)
+        .collect()
 }
 
-struct SqlUsage {
-    pos: u32,
-    /// Further assignments to the same name that no assignment *after* them
-    /// can reach — the arms of an `if`/`switch`. Upstream sees one φ and one
-    /// close settling every edge into it; here they are extra positions the
-    /// same close settles, and the same absence reports.
-    also: Vec<u32>,
-    /// The statement list the assignment sits in, so a *sequential* reassign
-    /// (same list) can still orphan what came before it.
-    block: u32,
-    closed: bool,
-    deferred: bool,
-    passed: bool,
-    close_pos: Option<u32>,
-}
-
-impl SqlUsage {
-    fn report(self, pending: &mut Vec<(u32, String)>) {
-        if self.passed {
-            return;
-        }
-        if self.closed {
-            if !self.deferred {
-                let pos = self.close_pos.unwrap_or(self.pos);
-                pending.push((pos, MSG_USE_DEFER.to_string()));
-            }
-            return;
-        }
-        pending.push((self.pos, MSG_NOT_CLOSED.to_string()));
-        for pos in self.also {
-            pending.push((pos, MSG_NOT_CLOSED.to_string()));
-        }
+/// `v.Referrers() == nil`: go/ssa keeps no referrers for constants, globals,
+/// builtins and package-level functions.
+fn has_nil_referrers(prog: &Program, v: Value) -> bool {
+    match v {
+        Value::Const(_) | Value::Global(_) | Value::Builtin(_) => true,
+        Value::Function(fid) => prog.functions.get(fid).parent.is_none(),
+        Value::Instr(_) | Value::Param(_) | Value::FreeVar(_) => false,
     }
 }
 
-    // Upstream reports an **SSA instruction's** position, not an AST node's:
-    // `pass.Reportf(instr.Pos(), …)`. go/ssa sets a call's position to the
-    // *left parenthesis* — `c.pos = e.Lparen` in `builder.go`, returned by
-    // `(*Call).Pos()` — so `db.Query("…")` is reported at the `(`, eight
-    // columns right of where the expression starts. Reconstructing the
-    // instruction from the AST means reconstructing that convention too.
-fn assign_report_pos(assign: &AssignStmt, lhs_index: usize) -> u32 {
-    if assign.rhs.len() == 1 {
-        if let Expr::CallExpr(call) = &assign.rhs[0] {
-            return call.lparen.0 as u32;
-        }
-        return assign.rhs[0].pos().0 as u32;
+/// `v.Name()`.
+fn value_name<'p>(prog: &'p Program, f: &'p Function, v: Value) -> &'p str {
+    match v {
+        Value::Function(fid) => &prog.functions.get(fid).name,
+        Value::Param(p) => &f.params.get(p).name,
+        Value::FreeVar(fv) => &f.freevars.get(fv).name,
+        Value::Global(g) => &prog.globals.get(g).name,
+        Value::Builtin(b) => &prog.builtins.get(b).name,
+        // `tN` and constant literals: never `Close`.
+        Value::Instr(_) | Value::Const(_) => "",
     }
-    if let Some(rhs) = assign.rhs.get(lhs_index) {
-        if let Expr::CallExpr(call) = rhs {
-            return call.lparen.0 as u32;
-        }
-        return rhs.pos().0 as u32;
-    }
-    assign
-        .lhs
-        .get(lhs_index)
-        .map(|e| e.pos().0 as u32)
-        .unwrap_or(assign.tok_pos.0 as u32)
 }
 
-/// `x.Close()` → Some("x")
-fn close_var(call: &CallExpr) -> Option<&str> {
-    let Expr::SelectorExpr(sel) = call.fun.as_ref() else {
-        return None;
-    };
-    if sel.sel.name != CLOSE_METHOD {
+/// The common call part of a `Call`, `Defer` or `Go`.
+fn call_common(d: &InstrData) -> Option<&CallCommon> {
+    match d {
+        InstrData::Call(c) => Some(&c.call),
+        InstrData::Defer(c) => Some(&c.call),
+        InstrData::Go(c) => Some(&c.call),
+        _ => None,
+    }
+}
+
+/// The index of the first argument go/ssa packs into the variadic slice, when
+/// it packs one.
+///
+/// guff passes a variadic tail unpacked; go/ssa allocates a `[N]T` array,
+/// stores each tail argument into it and passes `t[:]` (`nil:[]T` for an empty
+/// tail).
+fn packed_from(prog: &Program, f: &Function, common: &CallCommon) -> Option<usize> {
+    if common.ellipsis {
         return None;
     }
-    ident_name(&sel.x)
+    if let Value::Builtin(b) = common.value {
+        // go/ssa's `builtin` handles the others itself; `append` falls through
+        // to `setCall` with go/types' variadic signature and is packed like
+        // any call: `append(out, rows)` stores `rows` into a `[1]T`.
+        return (prog.builtins.get(b).name == "append").then_some(1);
+    }
+    let sig = match common.method {
+        Some(m) => m.typ(&prog.object_arena),
+        None => Some(value_type_of(prog, f, common.value)),
+    }?;
+    let types = &prog.type_arena;
+    let sig = sig.underlying(types);
+    if !matches!(types.get(sig), TypeData::Signature(_)) || !signature_variadic(types, sig) {
+        return None;
+    }
+    // A static call of a method function passes the receiver first.
+    let recv = usize::from(common.method.is_none() && signature_recv(types, sig).is_some());
+    Some(tuple_len(types, signature_params(types, sig)).saturating_sub(1) + recv)
 }
 
-fn mark_close(call: &CallExpr, deferred: bool, usages: &mut HashMap<String, SqlUsage>) {
-    if let Some(var) = close_var(call) {
-        if let Some(u) = usages.get_mut(var) {
-            u.closed = true;
-            if deferred {
-                u.deferred = true;
-            }
-            // `pass.Reportf(instr.Pos(), "Close should use defer")` — the same
-            // go/ssa convention as `assign_report_pos`: a call's position is
-            // its `(`, not where the expression starts.
-            u.close_pos = Some(call.lparen.0 as u32);
-        }
-    }
-}
-
-fn mark_passed_args(call: &CallExpr, usages: &mut HashMap<String, SqlUsage>) {
-    // Skip Close itself — handled by mark_close.
-    if close_var(call).is_some() {
-        return;
-    }
-    for arg in &call.args {
-        if let Some(name) = ident_name(arg) {
-            if let Some(u) = usages.get_mut(name) {
-                u.passed = true;
-            }
-        }
-    }
-}
-
-fn handle_defer_close(call: &CallExpr, usages: &mut HashMap<String, SqlUsage>) {
-    match call.fun.as_ref() {
-        Expr::SelectorExpr(_) => mark_close(call, true, usages),
-        Expr::FuncLit(fun) => {
-            if fun.ty.params.as_ref().is_some_and(|p| !p.list.is_empty()) {
-                return;
-            }
-            inspect(NodeRef::BlockStmt(&fun.body), |n| {
-                let Some(n) = n else {
-                    return true;
-                };
-                if matches!(n, NodeRef::FuncLit(_)) {
-                    return false;
-                }
-                if let NodeRef::CallExpr(c) = n {
-                    mark_close(c, true, usages);
-                }
-                true
-            });
-        }
-        _ => {}
-    }
-}
-
-/// The statement list each assignment sits directly in, keyed by the
-/// assignment's node id and valued by the block's `{` position.
+/// `*v.Referrers()` as go/ssa lists them.
 ///
-/// `0` means "not a direct statement of any block" (an `if` initialiser, say),
-/// which keeps the old sequential reading for shapes this cannot place.
-fn assign_block_ids(body: &BlockStmt) -> HashMap<u32, u32> {
-    let mut out = HashMap::new();
-    preorder(NodeRef::BlockStmt(body), |n| {
-        if let NodeRef::BlockStmt(b) = n {
-            for stmt in &b.list {
-                if let guff::ast::Stmt::AssignStmt(a) = stmt {
-                    out.insert(a.tok_pos.0 as u32, b.lbrace.0 as u32);
-                }
+/// guff's lift keeps go/ssa's order (users in the order the dominator-tree
+/// walk reaches their loads; `checkClosed` decides on the *last* one). What
+/// differs is the variadic tail: go/ssa refers to a value there through the
+/// `Store` that puts it into the varargs array, so each such operand becomes a
+/// [`Ref::PackedStore`] in its place. A call appears once per operand, in
+/// operand order (value, then arguments), and the n-th time it appears stands
+/// for the n-th of those operands that is `v`.
+fn go_refs(prog: &Program, f: &Function, v: Value) -> Vec<Ref> {
+    let raw = refs(f, v);
+    let mut seen: HashMap<InstrId, usize> = HashMap::new();
+    raw.into_iter()
+        .map(|iid| {
+            let Some(c) = call_common(f.instrs.get(iid)) else {
+                return Ref::Instr(iid);
+            };
+            let Some(k) = packed_from(prog, f, c) else {
+                return Ref::Instr(iid);
+            };
+            let n = seen.entry(iid).or_default();
+            let occ = *n;
+            *n += 1;
+            // Operand positions holding `v`: 0 is the callee value, i + 1 is
+            // argument i.
+            let pos = std::iter::once(c.value)
+                .chain(c.args.iter().copied())
+                .enumerate()
+                .filter(|&(_, a)| a == v)
+                .map(|(p, _)| p)
+                .nth(occ);
+            match pos {
+                Some(p) if p > k => Ref::PackedStore,
+                _ => Ref::Instr(iid),
             }
-        }
-        true
-    });
-    out
+        })
+        .collect()
 }
 
-/// Marks every tracked target the literal closes, at any depth.
-///
-/// The close counts as deferred: upstream's `defer-only` analyzer asks whether
-/// the `Close` is reached through a `*ssa.Defer`, and inside the literal it is.
-fn mark_closed_in_closure(lit: &guff::ast::FuncLit, usages: &mut HashMap<String, SqlUsage>) {
-    if usages.is_empty() {
-        return;
+/// go/ssa's `call.Args[0]`, when there is one that is not the packed varargs
+/// slice.
+fn go_first_arg(prog: &Program, f: &Function, common: &CallCommon) -> Option<Value> {
+    if packed_from(prog, f, common) == Some(0) {
+        return None;
     }
-    let mut closed: Vec<String> = Vec::new();
-    preorder(NodeRef::FuncLit(lit), |n| {
-        if let NodeRef::CallExpr(c) = n {
-            if let Some(name) = close_var(c) {
-                closed.push(name.to_string());
-            }
-        }
-        true
-    });
-    for name in closed {
-        if let Some(u) = usages.get_mut(&name) {
-            u.closed = true;
-            u.deferred = true;
-        }
+    common.args.first().copied()
+}
+
+struct Runner<'a> {
+    prog: &'a Program,
+    /// `*types.Named` targets: each package's `Rows`.
+    named: Vec<TypeId>,
+    /// `*types.Pointer` targets, by element: `*Rows`, `*Stmt`, `*NamedStmt`.
+    ptr_elems: Vec<TypeId>,
+    /// Functions whose blocks `checkClosed` / `checkDeferred` is walking.
+    walking: HashSet<FuncId>,
+    pending: Vec<(u32, &'static str)>,
+}
+
+impl Runner<'_> {
+    /// [`go_refs`] of `v` in function `fid`.
+    fn refs_of(&mut self, fid: FuncId, v: Value) -> Vec<Ref> {
+        let prog = self.prog;
+        go_refs(prog, prog.functions.get(fid), v)
     }
-}
 
-/// Whether the function's **own** body defers anything (a literal nested inside
-/// it does not count).
-///
-/// With a `defer` in the function, go/ssa stops handing the call's tuple
-/// straight to `return` and materialises the results, so the value's referrer
-/// is a store rather than an `*ssa.Return` and `getAction` never reaches
-///
-/// ```go
-/// case *ssa.Return:
-///     … return actionReturned
-/// ```
-///
-/// Measured as the rule, not inferred: `return db.Query(…)` is silent, and the
-/// same function with a `defer fmt.Println("x")` anywhere in it — including
-/// inside an `if` — is a finding, while a `defer` that only appears in a nested
-/// literal leaves it silent again. vitess's `VTGateProxy.ShowTablets` hands the
-/// rows to its caller and carries `defer span.Finish()`, which is why it needs
-/// the `//nolint:sqlclosecheck` that guff called unused.
-fn body_has_own_defer(body: &BlockStmt) -> bool {
-    let mut found = false;
-    preorder(NodeRef::BlockStmt(body), |n| {
-        if found {
-            return false;
-        }
-        match n {
-            NodeRef::FuncLit(_) => return false,
-            NodeRef::DeferStmt(_) => {
-                found = true;
-                return false;
-            }
-            _ => {}
-        }
-        true
-    });
-    found
-}
-
-fn check_body(pass: &Pass<'_>, body: &BlockStmt, pending: &mut Vec<(u32, String)>) {
-    let has_defer = body_has_own_defer(body);
-    let mut usages: HashMap<String, SqlUsage> = HashMap::new();
-    let assign_blocks = assign_block_ids(body);
-
-    inspect(NodeRef::BlockStmt(body), |n| {
-        let Some(n) = n else {
+    /// `isTargetType`: `types.Identical` against one of the targets.
+    fn is_target(&self, t: TypeId) -> bool {
+        let types = &self.prog.type_arena;
+        let t = unalias_readonly(types, t);
+        if self.named.contains(&t) {
             return true;
+        }
+        match types.get(t) {
+            TypeData::Pointer(p) => self.ptr_elems.contains(&unalias_readonly(types, p.elem())),
+            _ => false,
+        }
+    }
+
+    /// `getTargetTypesValues`. One entry per (result, target, referrer) match,
+    /// as upstream.
+    fn target_values(&mut self, fid: FuncId, iid: InstrId) -> Vec<Value> {
+        let prog = self.prog;
+        let f = prog.functions.get(fid);
+        let InstrData::Call(call) = f.instrs.get(iid) else {
+            return Vec::new();
         };
-        if let NodeRef::FuncLit(lit) = n {
-            // A target closed inside a func literal is closed, wherever that
-            // literal goes. Only `defer func(){ … }()` at the site was
-            // recognised, so syncthing's `PrefixKV` — which hands back
-            // `func(yield …) { defer rows.Close(); … }` — read as a leak, and
-            // twice over, once for each branch of the `if` that assigns `rows`.
-            //
-            // A capture on its own settles nothing here: a literal that only
-            // ranges over the rows is still a finding, which is the difference
-            // from bodyclose's `MakeClosure` branch.
-            mark_closed_in_closure(lit, &mut usages);
-            return false;
-        }
-
-        match n {
-            NodeRef::AssignStmt(assign) => {
-                let block = assign_blocks.get(&(assign.tok_pos.0 as u32)).copied().unwrap_or(0);
-                handle_assign(pass, assign, block, &mut usages, pending);
-            }
-            NodeRef::ValueSpec(spec) => {
-                handle_value_spec(pass, spec, &mut usages, pending);
-            }
-            NodeRef::CallExpr(call) => {
-                mark_close(call, false, &mut usages);
-                mark_passed_args(call, &mut usages);
-            }
-            NodeRef::CompositeLit(lit) => {
-                if composite_lit_is_struct(pass, lit.id) {
-                    for elt in &lit.elts {
-                        let value = match elt {
-                            Expr::KeyValueExpr(kv) => kv.value.as_ref(),
-                            other => other,
-                        };
-                        if let Some(name) = ident_name(value) {
-                            if let Some(u) = usages.get_mut(name) {
-                                u.passed = true;
-                            }
-                        }
-                    }
-                }
-            }
-            NodeRef::DeferStmt(d) => {
-                handle_defer_close(&d.call, &mut usages);
-            }
-            NodeRef::ReturnStmt(ret) => {
-                if has_defer {
-                    // Nothing is transferred: with the results in memory the
-                    // value's referrer is a store, and a call written straight
-                    // into the `return` is a finding of its own — nothing
-                    // names it, so it is reported here rather than tracked.
-                    for result in &ret.results {
-                        if let Expr::CallExpr(call) = result {
-                            if is_tracking_call(result) && call_result_is_target(pass, result) {
-                                pending.push((call.lparen.0 as u32, MSG_NOT_CLOSED.to_string()));
-                            }
-                        }
-                    }
-                    return true;
-                }
-                // Returning a tracked value clears it (ownership transferred).
-                for result in &ret.results {
-                    if let Some(name) = ident_name(result) {
-                        usages.remove(name);
-                    }
-                }
-            }
-            _ => {}
-        }
-        true
-    });
-
-    for (_, u) in usages {
-        u.report(pending);
-    }
-}
-
-fn handle_assign(
-    pass: &Pass<'_>,
-    assign: &AssignStmt,
-    block: u32,
-    usages: &mut HashMap<String, SqlUsage>,
-    pending: &mut Vec<(u32, String)>,
-) {
-    for (i, lhs) in assign.lhs.iter().enumerate() {
-        let Some(name) = ident_name(lhs) else {
-            // Not a plain name. Storing into a **struct field** hands the
-            // value to whoever owns the struct:
-            //
-            //     case *ssa.Store:
-            //         // A Row/Stmt is stored in a struct, which may be closed
-            //         // later by a different flow.
-            //         if _, ok := instr.Addr.(*ssa.FieldAddr); ok {
-            //             return actionReturned
-            //         }
-            //
-            // telegraf's `plugins/inputs/sql/sql.go:327` keeps its prepared
-            // statements in `s.Queries[i].statement` and closes them from
-            // `Stop`. A slice element, a map entry and a pointer
-            // indirection are not `FieldAddr` and are still findings.
-            if is_struct_field(pass, lhs) {
-                if let Some(name) = rhs_for_index(assign, i).and_then(ident_name) {
-                    if let Some(u) = usages.get_mut(name) {
-                        u.passed = true;
-                    }
-                }
-            }
-            continue;
+        let types = &prog.type_arena;
+        let results: Vec<TypeId> = match types.get(call.typ) {
+            TypeData::Tuple(_) => (0..tuple_len(types, Some(call.typ)))
+                .filter_map(|i| tuple_at(types, call.typ, i).typ(&prog.object_arena))
+                .collect(),
+            _ => vec![call.typ],
         };
-        if name == "_" {
-            // `_, err := db.Query(…)`. The extract still exists — it is the
-            // call's referrer that `getTargetTypesValues` picks up — and
-            // nothing refers to *it*, so `checkClosed` walks an empty list and
-            // reports. Nothing can close it later either, there being no name,
-            // so the finding is emitted here rather than tracked.
-            //
-            // A bare `db.Query(…)` statement is the opposite case and must stay
-            // silent: no destination means no extract, so the call has no
-            // referrer of a target type and upstream never starts.
-            if rhs_for_index(assign, i).is_some_and(is_tracking_call)
-                && rhs_result_is_target(pass, assign, i)
-            {
-                pending.push((assign_report_pos(assign, i), MSG_NOT_CLOSED.to_string()));
-            }
-            continue;
-        }
-
-        // `getTargetTypesValues` starts from an `*ssa.Call` and nothing else:
-        //
-        //     instr := b.Instrs[i]
-        //     call, ok := instr.(*ssa.Call)
-        //     if !ok { return targetValues }
-        //
-        // so `y = stmt` never becomes a value of its own — the rows it names
-        // are the *call's*, already tracked. guff asked only what the type
-        // was, and reported the plain copy a second time.
-        let from_call = rhs_for_index(assign, i).is_some_and(is_tracking_call);
-        let is_tgt =
-            from_call && (expr_is_target(pass, lhs) || rhs_result_is_target(pass, assign, i));
-        let pos = assign_report_pos(assign, i);
-
-        // Two assignments in the *same* statement list run one after the other,
-        // so the first really does lose its rows — upstream reports it even
-        // when a close follows the second. Two in different lists are the arms
-        // of a branch: upstream sees one φ, and one close settles every edge
-        // into it. Orphaning the first there reported syncthing's `PrefixKV`
-        // twice, once per arm of the `if` that assigns `rows`.
-        if let Some(prev) = usages.get_mut(name) {
-            if is_tgt && prev.block != block && !prev.closed && !prev.passed {
-                prev.also.push(pos);
+        let mut out = Vec::new();
+        for rt in results {
+            // Targets are distinct types, so at most one of them is identical
+            // to `rt`; the per-target loop collapses to this test.
+            if !self.is_target(rt) {
                 continue;
             }
-            if let Some(prev) = usages.remove(name) {
-                prev.report(pending);
-            }
-        }
-
-        if is_tgt {
-            usages.insert(
-                name.to_string(),
-                SqlUsage {
-                    pos,
-                    also: Vec::new(),
-                    block,
-                    closed: false,
-                    deferred: false,
-                    passed: false,
-                    close_pos: None,
-                },
-            );
-        }
-    }
-}
-
-fn handle_value_spec(
-    pass: &Pass<'_>,
-    spec: &ValueSpec,
-    usages: &mut HashMap<String, SqlUsage>,
-    pending: &mut Vec<(u32, String)>,
-) {
-    if spec.values.is_empty() {
-        return;
-    }
-    for (i, name_id) in spec.names.iter().enumerate() {
-        let name = name_id.name.as_str();
-        if name == "_" {
-            continue;
-        }
-
-        let is_tgt = if spec.values.len() == 1 {
-            let Some(typ) = type_of(pass, &spec.values[0]) else {
-                continue;
-            };
-            let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-                continue;
-            };
-            let typ = unalias_readonly(&artifacts.types, typ);
-            if matches!(artifacts.types.get(typ), TypeData::Tuple(_)) {
-                if i >= tuple_len(&artifacts.types, Some(typ)) {
-                    continue;
-                }
-                let elem = tuple_at(&artifacts.types, typ, i);
-                let Some(elem_typ) = elem.typ(&artifacts.objects) else {
+            let rt = unalias_readonly(types, rt);
+            let list = self.refs_of(fid, Value::Instr(iid));
+            let same = |t: TypeId| unalias_readonly(types, t) == rt || self.same_target(t, rt);
+            for r in list {
+                let Ref::Instr(c_ref) = r else {
                     continue;
                 };
-                is_target_type(pass, elem_typ)
-            } else {
-                i == 0 && is_target_type(pass, typ)
-            }
-        } else {
-            spec.values
-                .get(i)
-                .is_some_and(|e| expr_is_target(pass, e))
-        };
-
-        if let Some(prev) = usages.remove(name) {
-            prev.report(pending);
-        }
-
-        if is_tgt {
-            let pos = if spec.values.len() == 1 {
-                if let Expr::CallExpr(call) = &spec.values[0] {
-                    call.pos().0 as u32
-                } else {
-                    spec.values[0].pos().0 as u32
-                }
-            } else {
-                spec.values
-                    .get(i)
-                    .map(|e| e.pos().0 as u32)
-                    .unwrap_or(name_id.pos().0 as u32)
-            };
-            usages.insert(
-                name.to_string(),
-                SqlUsage {
-                    pos,
-                    also: Vec::new(),
-                    block: 0,
-                    closed: false,
-                    deferred: false,
-                    passed: false,
-                    close_pos: None,
-                },
-            );
-        }
-    }
-}
-
-fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
-    let _ = pass
-        .result_of::<inspect_pass::InspectResult>(inspect_pass::analyzer())
-        .ok_or_else(|| "sqlclosecheck requires inspect analyzer".to_string())?;
-
-    if !imports_sql_package(pass) {
-        return Ok(None);
-    }
-
-    let mut pending: Vec<(u32, String)> = Vec::new();
-    for file in pass.files() {
-        // Rooted at each `FuncDecl`, not at the file: `buildssa` builds
-        // `SrcFuncs` from those alone, so a literal in a package-level `var`
-        // initializer — every Ginkgo suite — is invisible upstream.
-        // See [`code::src_func_decls`].
-        for top in guff_analysis::code::src_func_decls(file) {
-            preorder(NodeRef::FuncDecl(top), |n| {
-            match n {
-                NodeRef::FuncDecl(fd) => {
-                    if let Some(body) = &fd.body {
-                        // The "it returns rows, someone else closes them" skip
-                        // only holds while `getAction` can reach its
-                        // `*ssa.Return` arm; a `defer` in the body puts the
-                        // results in memory and it cannot.
-                        if func_returns_target(&fd.ty) && !body_has_own_defer(body) {
-                            return true;
+                let d = f.instrs.get(c_ref);
+                match d {
+                    InstrData::Call(c) => {
+                        if let Some(a0) = go_first_arg(prog, f, &c.call) {
+                            if same(value_type_of(prog, f, a0)) {
+                                out.push(a0);
+                            }
                         }
-                        check_body(pass, body, &mut pending);
+                    }
+                    _ if d.is_value() => {
+                        if d.result_type().is_some_and(same) {
+                            out.push(Value::Instr(c_ref));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    /// `types.Identical(t, tt)` for a target `tt`: pointers are interned per
+    /// arena entry, so compare their elements.
+    fn same_target(&self, t: TypeId, tt: TypeId) -> bool {
+        let types = &self.prog.type_arena;
+        let t = unalias_readonly(types, t);
+        match (types.get(t), types.get(tt)) {
+            (TypeData::Pointer(a), TypeData::Pointer(b)) => {
+                unalias_readonly(types, a.elem()) == unalias_readonly(types, b.elem())
+            }
+            _ => false,
+        }
+    }
+
+    /// `checkClosed`.
+    fn check_closed(&mut self, fid: FuncId, list: &[Ref]) -> bool {
+        let n = list.len();
+        for (idx, &r) in list.iter().enumerate() {
+            match self.action(fid, r) {
+                Action::Closed | Action::Returned | Action::Handled => return true,
+                // Passed and not used after.
+                Action::Passed if n == idx + 1 => return true,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// `checkClosed` over every block of `g` (the `for _, b := range f.Blocks`
+    /// loops of `getAction`).
+    fn any_block_closes(&mut self, g: FuncId) -> bool {
+        if !self.walking.insert(g) {
+            return false;
+        }
+        let prog = self.prog;
+        let gf = prog.functions.get(g);
+        let mut hit = false;
+        for (_, b) in gf.live_blocks() {
+            if self.check_closed(g, &instrs(gf, &b.instrs)) {
+                hit = true;
+                break;
+            }
+        }
+        self.walking.remove(&g);
+        hit
+    }
+
+    /// `getAction`.
+    fn action(&mut self, fid: FuncId, r: Ref) -> Action {
+        let Ref::Instr(iid) = r else {
+            return Action::Unhandled;
+        };
+        let prog = self.prog;
+        let f = prog.functions.get(fid);
+        match f.instrs.get(iid) {
+            InstrData::Defer(d) => {
+                if value_name(prog, f, d.call.value) == CLOSE_METHOD {
+                    return Action::Closed;
+                }
+                if let Some(m) = d.call.method {
+                    if m.name(&prog.object_arena) == CLOSE_METHOD {
+                        return Action::Closed;
+                    }
+                } else if let Value::Function(g) = d.call.value {
+                    // If it is a deferred function, go further down the call
+                    // chain.
+                    if self.any_block_closes(g) {
+                        return Action::Handled;
                     }
                 }
-                NodeRef::FuncLit(fl) => {
-                    if func_returns_target(&fl.ty) && !body_has_own_defer(&fl.body) {
-                        return true;
+                Action::UnvaluedDefer
+            }
+            InstrData::Call(c) => {
+                let is_target = static_callee(prog, f, &c.call).is_some_and(|callee| {
+                    let sig = prog.functions.get(callee).signature;
+                    sig.and_then(|s| signature_recv(&prog.type_arena, s))
+                        .and_then(|recv| recv.typ(&prog.object_arena))
+                        .is_some_and(|t| self.is_target(t))
+                });
+                if !is_target {
+                    return Action::Passed;
+                }
+                if value_name(prog, f, c.call.value) == CLOSE_METHOD {
+                    return Action::Closed;
+                }
+                Action::Unhandled
+            }
+            InstrData::Phi(_) | InstrData::MakeInterface(_) => Action::Passed,
+            InstrData::Store(st) => {
+                // A Row/Stmt is stored in a struct, which may be closed later
+                // by a different flow.
+                if let Value::Instr(a) = st.addr {
+                    if matches!(f.instrs.get(a), InstrData::FieldAddr(_)) {
+                        return Action::Returned;
                     }
-                    check_body(pass, &fl.body, &mut pending);
+                }
+                if has_nil_referrers(prog, st.addr) {
+                    return Action::NoOp;
+                }
+                let arefs = refs(f, st.addr);
+                if arefs.is_empty() {
+                    return Action::NoOp;
+                }
+                for aref in arefs {
+                    if let InstrData::MakeClosure(mc) = f.instrs.get(aref) {
+                        if self.any_block_closes(mc.fn_) {
+                            return Action::Handled;
+                        }
+                    }
+                }
+                Action::Unhandled
+            }
+            InstrData::UnOp(u) => {
+                if self.is_target(u.typ) {
+                    let list = self.refs_of(fid, Value::Instr(iid));
+                    if self.check_closed(fid, &list) {
+                        return Action::Handled;
+                    }
+                }
+                Action::Unhandled
+            }
+            InstrData::FieldAddr(_) => {
+                let list = self.refs_of(fid, Value::Instr(iid));
+                if self.check_closed(fid, &list) {
+                    return Action::Handled;
+                }
+                Action::Unhandled
+            }
+            InstrData::Return(ret) => {
+                let hit = ret
+                    .results
+                    .iter()
+                    .any(|&v| self.is_target(value_type_of(prog, f, v)));
+                if hit {
+                    Action::Returned
+                } else {
+                    Action::Unhandled
+                }
+            }
+            _ => Action::Unhandled,
+        }
+    }
+
+    /// `checkDeferred`.
+    fn check_deferred(&mut self, fid: FuncId, list: &[Ref], in_defer: bool) {
+        let prog = self.prog;
+        let f = prog.functions.get(fid);
+        for &r in list {
+            let Ref::Instr(iid) = r else {
+                continue;
+            };
+            match f.instrs.get(iid) {
+                InstrData::Defer(d) => {
+                    if value_name(prog, f, d.call.value) == CLOSE_METHOD {
+                        return;
+                    }
+                    if d.call.method.is_some_and(|m| m.name(&prog.object_arena) == CLOSE_METHOD) {
+                        return;
+                    }
+                }
+                InstrData::Call(c) => {
+                    if value_name(prog, f, c.call.value) == CLOSE_METHOD {
+                        if !in_defer {
+                            let pos = f.pos(iid);
+                            if pos.is_valid() {
+                                self.pending.push((pos.0 as u32, MSG_USE_DEFER));
+                            }
+                        }
+                        return;
+                    }
+                }
+                InstrData::Store(st) => {
+                    if has_nil_referrers(prog, st.addr) {
+                        return;
+                    }
+                    let arefs = refs(f, st.addr);
+                    if arefs.is_empty() {
+                        return;
+                    }
+                    for aref in arefs {
+                        if let InstrData::MakeClosure(mc) = f.instrs.get(aref) {
+                            let g = mc.fn_;
+                            if !self.walking.insert(g) {
+                                continue;
+                            }
+                            let gf = prog.functions.get(g);
+                            for (_, b) in gf.live_blocks() {
+                                self.check_deferred(g, &instrs(gf, &b.instrs), true);
+                            }
+                            self.walking.remove(&g);
+                        }
+                    }
+                }
+                InstrData::UnOp(u) => {
+                    if self.is_target(u.typ) {
+                        let list = self.refs_of(fid, Value::Instr(iid));
+                        self.check_deferred(fid, &list, in_defer);
+                    }
+                }
+                InstrData::FieldAddr(_) => {
+                    let list = self.refs_of(fid, Value::Instr(iid));
+                    self.check_deferred(fid, &list, in_defer);
                 }
                 _ => {}
             }
-            true
-            });
         }
     }
+}
 
+/// `getTargetTypes`: `Rows`, `*Rows`, `*Stmt` and `*NamedStmt` of each SQL
+/// package among the package's **direct** imports, as `(named, pointer
+/// elements)`.
+///
+/// Upstream asks `pssa.Pkg.Prog.ImportedPackage(sqlPkg)`, and golangci-lint's
+/// buildssa program only holds what the package being analysed imports
+/// itself: a package that reaches `*sql.Rows` through a dependency is skipped
+/// whole (vitess's `test/client/client.go`; the golden case
+/// `sqlclosecheck-imports`). `obj.Type().(*types.Named)` drops an alias.
+fn target_types(pass: &Pass<'_>) -> (Vec<TypeId>, Vec<TypeId>) {
+    let mut named = Vec::new();
+    let mut ptr_elems = Vec::new();
+    let Some(a) = pass.pkg().type_artifacts.as_ref() else {
+        return (named, ptr_elems);
+    };
+    let me = a.packages.get(a.type_pkg);
+    for &path in SQL_PACKAGES {
+        let Some(pid) = me
+            .imports()
+            .iter()
+            .copied()
+            .find(|&p| cut_vendor(a.packages.get(p).path()) == path)
+        else {
+            continue;
+        };
+        let lookup = |name: &str| -> Option<TypeId> {
+            let obj = guff_types::scope::lookup(&a.scopes, a.packages.get(pid).scope(), name)?;
+            if !matches!(a.objects.get(obj), ObjectData::TypeName(_)) {
+                return None;
+            }
+            let t = obj.typ(&a.objects)?;
+            matches!(a.types.get(t), TypeData::Named(_)).then_some(t)
+        };
+        if let Some(rows) = lookup(ROWS_NAME) {
+            ptr_elems.push(rows);
+            named.push(rows);
+        }
+        for name in [STMT_NAME, NAMED_STMT_NAME] {
+            if let Some(t) = lookup(name) {
+                ptr_elems.push(t);
+            }
+        }
+    }
+    (named, ptr_elems)
+}
+
+fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
+    let (named, ptr_elems) = target_types(pass);
+    // If none of the types are found, skip.
+    if named.is_empty() && ptr_elems.is_empty() {
+        return Ok(None);
+    }
+
+    let pending = {
+        let pass_ref: &Pass<'_> = pass;
+        let ir = pass_ref
+            .result_of::<BuildIrResult>(buildir::analyzer())
+            .ok_or_else(|| "sqlclosecheck requires the buildir analyzer".to_string())?;
+        let prog: &Program = &ir.prog;
+        let mut r = Runner {
+            prog,
+            named,
+            ptr_elems,
+            walking: HashSet::new(),
+            pending: Vec::new(),
+        };
+        for &fid in ir.src_funcs_with_methods() {
+            let f = prog.functions.get(fid);
+            for (_, b) in f.live_blocks() {
+                for &iid in &b.instrs {
+                    // Check if instruction is call that returns a target
+                    // pointer type.
+                    for value in r.target_values(fid, iid) {
+                        // For each found target check if they are closed and
+                        // deferred. A constant argument has no referrers
+                        // (upstream would dereference nil here).
+                        if has_nil_referrers(prog, value) {
+                            continue;
+                        }
+                        let list = r.refs_of(fid, value);
+                        if !r.check_closed(fid, &list) {
+                            let pos = f.pos(iid);
+                            if pos.is_valid() {
+                                r.pending.push((pos.0 as u32, MSG_NOT_CLOSED));
+                            }
+                        }
+                        r.check_deferred(fid, &list, false);
+                    }
+                }
+            }
+        }
+        r.pending
+    };
     for (pos, msg) in pending {
-        pass.reportf(pos, &msg);
+        pass.reportf(pos, msg);
     }
     Ok(None)
 }
@@ -797,7 +653,7 @@ pub fn analyzer() -> &'static Analyzer {
         url: "https://github.com/ryanrolds/sqlclosecheck",
         run: run as RunFn,
         run_despite_errors: false,
-        requires: vec![inspect_pass::analyzer()],
+        requires: vec![buildir::analyzer()],
         fact_types: vec![],
     })
 }

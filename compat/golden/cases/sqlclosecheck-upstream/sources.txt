@@ -1,0 +1,29 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+# ryanrolds/sqlclosecheck v0.6.0 testdata/{sqlx,pgx}_examples (the packages its
+# Makefile runs as a vet tool and diffs against expected_results.txt), verbatim.
+sqlx_examples/close_in_other_func.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/close_in_other_func.go
+sqlx_examples/common.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/common.go
+sqlx_examples/correct_defer.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/correct_defer.go
+sqlx_examples/correct_generics.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/correct_generics.go
+sqlx_examples/failure_generics.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/failure_generics.go
+sqlx_examples/missing_close_in_other_func.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/missing_close_in_other_func.go
+sqlx_examples/missing_close_named_stmt.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/missing_close_named_stmt.go
+sqlx_examples/missing_close.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/missing_close.go
+sqlx_examples/non_defer_close.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/non_defer_close.go
+sqlx_examples/return_rows.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/sqlx_examples/return_rows.go
+pgx_examples/common.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/pgx_examples/common.go
+pgx_examples/correct_defer_block.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/pgx_examples/correct_defer_block.go
+pgx_examples/correct_defer.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/pgx_examples/correct_defer.go
+pgx_examples/missing_close.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/pgx_examples/missing_close.go
+pgx_examples/return_stmt.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/pgx_examples/return_stmt.go
+
+# Stub modules for sqlx / pgx / the mysql driver, replaced in so `./...` never
+# lints them.
+stub/mysql/go.mod  compat/golden/cases/sqlclosecheck-upstream/mysql.go.mod
+stub/mysql/mysql.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/stub/mysql/mysql.go
+stub/pgx/go.mod  compat/golden/cases/sqlclosecheck-upstream/pgx.go.mod
+stub/pgx/pgx.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/stub/pgx/pgx.go
+stub/pgx/pgxpool/pgxpool.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/stub/pgx/pgxpool/pgxpool.go
+stub/sqlx/go.mod  compat/golden/cases/sqlclosecheck-upstream/sqlx.go.mod
+stub/sqlx/sqlx.go  crates/guff-context/tests/testdata/sqlclosecheck/upstream-v0.6.0/stub/sqlx/sqlx.go
