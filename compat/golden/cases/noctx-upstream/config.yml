@@ -1,0 +1,19 @@
+# Golden case: sonatard/noctx v0.5.1's own testdata (the version golangci-lint
+# 2.15.0 pins), one package per upstream analysistest package. See sources.txt.
+# The `noctx` case keeps the isolate fixture; this one pins the rows of
+# upstream's ngFuncMessages table its testdata reaches, plus SSA call shapes.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - noctx
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

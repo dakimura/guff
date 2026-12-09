@@ -156,7 +156,7 @@ golangci-lint / staticcheck が土台にしている `go/analysis` 相当:
 | `guff-unused` | ✅（単一パッケージ; 型・定数・メソッド・const グループ） | whole-program 版は未 |
 | `guff-gostaticanalysis` | ✅ **6**（forcetypeassert / nilnil / makezero / mirror / nilnesserr / nilerr） | |
 | `guff-error` | ✅ **7**（errname / err113 / durationcheck / errorlint / wrapcheck / errchkjson / rowserrcheck） | 各 settings 配線済み。rowserrcheck は AST 近似（SSA 完全パリティは DEFERRED） |
-| `guff-context` | ✅ **5**（noctx / fatcontext / bodyclose / sqlclosecheck / contextcheck） | bodyclose / sqlclosecheck は AST 近似。contextcheck は SSA + パッケージ内 facts（cross-pkg DEFERRED） |
+| `guff-context` | ✅ **5**（noctx / fatcontext / bodyclose / sqlclosecheck / contextcheck） | noctx は buildir SSA（上流どおり）。bodyclose / sqlclosecheck は AST 近似。contextcheck は SSA + パッケージ内 facts（cross-pkg DEFERRED） |
 | `guff-style` | ✅ **75**（copyloopvar / usetesting / usestdlibvars / perfsprint / goconst / gosec / gocritic / modernize / exptostd / testifylint / sloglint / loggercheck / exhaustive / exhaustruct / musttag / revive 系複雑度（funlen / gocyclo / gocognit / cyclop / nestif / lll / maintidx）ほか多数。全一覧はレジストリ `crates/guff-lint/src/registry.rs` 参照） | 主要 `linters.settings` キーを各 analyzer に配線済み。DEFERRED: 各 SuggestedFix 完全パリティ、コメントディレクティブ、wsl(v4) 完全パリティ、perfsprint fiximports 等 |
 | `guff-comment` | ✅ **4**（godot / godox / dupword / godoclint） | settings 配線済み。SuggestedFix・godoclint strict/extra rules 等は DEFERRED |
 | `guff-import` | ✅ **4**（depguard / gomoddirectives / gomodguard / importas） | settings 配線済み。allowed modules/domains・version constraints・path placeholders・use-site SuggestedFix 等は DEFERRED |

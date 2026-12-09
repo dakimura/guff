@@ -1,0 +1,18 @@
+# sonatard/noctx v0.5.1's own testdata (testdata/src/<pkg>/*.go), verbatim; under
+# upstream/ here because `./...` skips testdata/ directories. One package per
+# upstream analysistest package.
+upstream/crypto_tls/tls.go  crates/guff-context/tests/testdata/noctx/upstream-v0.5.1/crypto_tls/tls.go
+upstream/exec_cmd/exec.go  crates/guff-context/tests/testdata/noctx/upstream-v0.5.1/exec_cmd/exec.go
+upstream/http_client/http_client.go  crates/guff-context/tests/testdata/noctx/upstream-v0.5.1/http_client/http_client.go
+upstream/http_request/http_request.go  crates/guff-context/tests/testdata/noctx/upstream-v0.5.1/http_request/http_request.go
+upstream/httptest_request/httptest_request.go  crates/guff-context/tests/testdata/noctx/upstream-v0.5.1/httptest_request/httptest_request.go
+upstream/network/net.go  crates/guff-context/tests/testdata/noctx/upstream-v0.5.1/network/net.go
+upstream/sql/sql.go  crates/guff-context/tests/testdata/noctx/upstream-v0.5.1/sql/sql.go
+# Call shapes where buildssa's StaticCallee differs from the call expression
+# (see the comments in each file).
+shapes/p/p.go                crates/guff-context/tests/testdata/noctx/shapes/p/p.go
+shapes/net/net.go            crates/guff-context/tests/testdata/noctx/shapes/net/net.go
+shapes/helper/helper.go      crates/guff-context/tests/testdata/noctx/shapes/helper/helper.go
+shapes/noimport/noimport.go  crates/guff-context/tests/testdata/noctx/shapes/noimport/noimport.go
+shapes/die/die.go            crates/guff-context/tests/testdata/noctx/shapes/die/die.go
+shapes/afterdie/afterdie.go  crates/guff-context/tests/testdata/noctx/shapes/afterdie/afterdie.go

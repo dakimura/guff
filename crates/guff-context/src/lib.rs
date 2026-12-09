@@ -1,6 +1,6 @@
 //! guff-context — ports of context-related go/analysis linters.
 //!
-//! - [`noctx`] — AST-based (upstream uses buildssa; we match call names)
+//! - [`noctx`] — buildir SSA static callees, as upstream's buildssa walk
 //! - [`fatcontext`] — nested context reassignment in loops / func lits
 //! - [`contextcheck`] — SSA + package facts (intra-package; cross-pkg DEFERRED)
 //! - [`sqlclosecheck`] — AST approximation (upstream uses buildssa; defer-only)

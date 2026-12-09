@@ -1,0 +1,94 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh noctx-upstream
+# Produced by running golangci-lint on compat/golden/cases/noctx-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+shapes/afterdie/afterdie.go:17:10:noctx::net/http.Get must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/net/net.go:11:8:noctx::example.com/noctxup/shapes/net.Listen 
+shapes/net/net.go:12:10:noctx::example.com/noctxup/shapes/net.Dial 
+shapes/p/p.go:17:2:noctx::net/http.Get must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:18:2:noctx::net/http.Get must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:19:2:noctx::os/exec.Command must not be called. use os/exec.CommandContext
+shapes/p/p.go:33:3:noctx::net/http.Head must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:58:20:noctx::(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:60:3:noctx::(*net/http.Client).Head must not be called. use (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:62:8:noctx::(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:87:12:noctx::net/http.Get must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:88:15:noctx::net/http.Head must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:92:27:noctx::net/http.Get must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:114:7:noctx::(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:115:9:noctx::(*net/http.Client).Head must not be called. use (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:117:3:noctx::(*net/http.Client).Post must not be called. use (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:127:10:noctx::net/http.Get must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:129:12:noctx::net/http.Head must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:134:46:noctx::net/http.Get must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+shapes/p/p.go:135:12:noctx::net/http.Head must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+upstream/crypto_tls/tls.go:17:10:noctx::crypto/tls.Dial must not be called. use (*crypto/tls.Dialer).DialContext
+upstream/crypto_tls/tls.go:18:20:noctx::crypto/tls.DialWithDialer must not be called. use (*crypto/tls.Dialer).DialContext with NetDialer
+upstream/crypto_tls/tls.go:28:19:noctx::(*crypto/tls.Conn).Handshake must not be called. use (*crypto/tls.Conn).HandshakeContext
+upstream/exec_cmd/exec.go:11:14:noctx::os/exec.Command must not be called. use os/exec.CommandContext
+upstream/http_client/http_client.go:11:10:noctx::net/http.Get must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+upstream/http_client/http_client.go:14:3:noctx::net/http.Get must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+upstream/http_client/http_client.go:16:11:noctx::net/http.Head must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+upstream/http_client/http_client.go:17:11:noctx::net/http.Post must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+upstream/http_client/http_client.go:18:15:noctx::net/http.PostForm must not be called. use net/http.NewRequestWithContext and (*net/http.Client).Do(*http.Request)
+upstream/http_client/http_client.go:20:9:noctx::(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)
+upstream/http_client/http_client.go:23:3:noctx::(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)
+upstream/http_client/http_client.go:25:10:noctx::(*net/http.Client).Head must not be called. use (*net/http.Client).Do(*http.Request)
+upstream/http_client/http_client.go:26:10:noctx::(*net/http.Client).Post must not be called. use (*net/http.Client).Do(*http.Request)
+upstream/http_client/http_client.go:27:14:noctx::(*net/http.Client).PostForm must not be called. use (*net/http.Client).Do(*http.Request)
+upstream/http_request/http_request.go:17:27:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:23:28:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:30:28:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:33:29:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:38:23:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:41:24:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:52:28:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:55:29:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:63:28:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:67:29:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:73:25:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:78:30:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:87:28:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:90:29:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:94:29:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:95:29:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:98:30:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:99:30:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:104:30:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:105:30:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:110:30:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:111:30:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/http_request/http_request.go:117:30:noctx::net/http.NewRequest must not be called. use net/http.NewRequestWithContext
+upstream/httptest_request/httptest_request.go:16:28:noctx::net/http/httptest.NewRequest must not be called. use net/http/httptest.NewRequestWithContext
+upstream/httptest_request/httptest_request.go:23:20:noctx::net/http/httptest.NewRequest must not be called. use net/http/httptest.NewRequestWithContext
+upstream/network/net.go:17:12:noctx::net.Listen must not be called. use (*net.ListenConfig).Listen
+upstream/network/net.go:20:18:noctx::net.ListenPacket must not be called. use (*net.ListenConfig).ListenPacket
+upstream/network/net.go:24:10:noctx::net.Dial must not be called. use (*net.Dialer).DialContext
+upstream/network/net.go:25:17:noctx::net.DialTimeout must not be called. use (*net.Dialer).DialContext with (*net.Dialer).Timeout
+upstream/network/net.go:34:17:noctx::net.LookupCNAME must not be called. use (*net.Resolver).LookupCNAME with a context
+upstream/network/net.go:35:16:noctx::net.LookupHost must not be called. use (*net.Resolver).LookupHost with a context
+upstream/network/net.go:36:14:noctx::net.LookupIP must not be called. use (*net.Resolver).LookupIPAddr with a context
+upstream/network/net.go:37:16:noctx::net.LookupPort must not be called. use (*net.Resolver).LookupPort with a context
+upstream/network/net.go:38:15:noctx::net.LookupSRV must not be called. use (*net.Resolver).LookupSRV with a context
+upstream/network/net.go:39:14:noctx::net.LookupMX must not be called. use (*net.Resolver).LookupMX with a context
+upstream/network/net.go:40:14:noctx::net.LookupNS must not be called. use (*net.Resolver).LookupNS with a context
+upstream/network/net.go:41:15:noctx::net.LookupTXT must not be called. use (*net.Resolver).LookupTXT with a context
+upstream/network/net.go:42:16:noctx::net.LookupAddr must not be called. use (*net.Resolver).LookupAddr with a context
+upstream/sql/sql.go:15:10:noctx::(*database/sql.DB).Begin must not be called. use (*database/sql.DB).BeginTx
+upstream/sql/sql.go:18:9:noctx::(*database/sql.DB).Exec must not be called. use (*database/sql.DB).ExecContext
+upstream/sql/sql.go:21:9:noctx::(*database/sql.DB).Ping must not be called. use (*database/sql.DB).PingContext
+upstream/sql/sql.go:24:12:noctx::(*database/sql.DB).Prepare must not be called. use (*database/sql.DB).PrepareContext
+upstream/sql/sql.go:27:10:noctx::(*database/sql.DB).Query must not be called. use (*database/sql.DB).QueryContext
+upstream/sql/sql.go:30:13:noctx::(*database/sql.DB).QueryRow must not be called. use (*database/sql.DB).QueryRowContext
+upstream/sql/sql.go:36:12:noctx::(*database/sql.Stmt).Query must not be called. use (*database/sql.Conn).QueryContext
+upstream/sql/sql.go:39:15:noctx::(*database/sql.Stmt).QueryRow must not be called. use (*database/sql.Conn).QueryRowContext
+upstream/sql/sql.go:42:11:noctx::(*database/sql.Stmt).Exec must not be called. use (*database/sql.Conn).ExecContext
+upstream/sql/sql.go:47:9:noctx::(*database/sql.Tx).Exec must not be called. use (*database/sql.Tx).ExecContext
+upstream/sql/sql.go:50:12:noctx::(*database/sql.Tx).Prepare must not be called. use (*database/sql.Tx).PrepareContext
+upstream/sql/sql.go:53:10:noctx::(*database/sql.Tx).Query must not be called. use (*database/sql.Tx).QueryContext
+upstream/sql/sql.go:56:13:noctx::(*database/sql.Tx).QueryRow must not be called. use (*database/sql.Tx).QueryRowContext
+upstream/sql/sql.go:59:9:noctx::(*database/sql.Tx).Stmt must not be called. use (*database/sql.Tx).StmtContext

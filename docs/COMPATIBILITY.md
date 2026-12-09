@@ -63,7 +63,7 @@
 | gochecknoglobals | ✅ | |
 | gochecknoinits | ✅ | |
 | gochecksumtype | ✅ | |
-| gocognit | 🟡 | 計測・閾値は対応。`gocognit:ignore` コメント除外は DEFERRED |
+| gocognit | ✅ | 計測・閾値・`//gocognit:ignore`（FuncDecl doc の完全一致、上流 v1.3.0 どおり）に対応。上流 testdata を golden 化（`gocognit-upstream`） |
 | goconst | ✅ | |
 | gocritic | ✅ | |
 | gocyclo | ✅ | 計測・閾値・`//gocyclo:ignore`（FuncDecl と GenDecl の doc）に対応。上流 v0.6.0 testdata を golden 化（`gocyclo-upstream-min-*`） |
@@ -102,7 +102,7 @@
 | nilnesserr | ✅ | SSA nilness 事実走査。variadic は flat Call args でメッセージ分類（go/ssa Alloc+Slice 完全一致は DEFERRED） |
 | nilnil | ✅ | |
 | nlreturn | ✅ | |
-| noctx | ✅ | |
+| noctx | ✅ | 上流どおり buildir SSA の静的呼び出し先で判定（関数値のローカル経由・defer/go のキーワード位置・到達不能コード・直接 import のゲート）。上流 v0.5.1 testdata を golden 化（`noctx-upstream`） |
 | noinlineerr | ✅ | |
 | nolintlint | ✅ | `--enable nolintlint`。5 種の診断すべて（先頭空白 / 不正形式 / `require-specific` / `require-explanation` + `allow-no-explanation` / unused）|
 | nonamedreturns | ✅ | |
