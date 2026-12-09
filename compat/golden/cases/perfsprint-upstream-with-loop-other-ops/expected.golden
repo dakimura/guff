@@ -1,0 +1,26 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh perfsprint-upstream-with-loop-other-ops
+# Produced by running golangci-lint on compat/golden/cases/perfsprint-upstream-with-loop-other-ops/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+with-concat-loop/p.go:11:3:perfsprint::concat-loop: string concatenation in a loop
+with-concat-loop/p.go:14:3:perfsprint::concat-loop: string concatenation in a loop
+with-concat-loop/p.go:17:3:perfsprint::concat-loop: string concatenation in a loop
+with-concat-loop/p.go:21:4:perfsprint::concat-loop: string concatenation in a loop
+with-concat-loop/p.go:29:4:perfsprint::concat-loop: string concatenation in a loop
+with-concat-loop/p.go:34:4:perfsprint::concat-loop: string concatenation in a loop
+with-concat-loop/p.go:44:4:perfsprint::concat-loop: string concatenation in a loop
+with-concat-loop/p.go:48:3:perfsprint::concat-loop: string concatenation in a loop
+with-concat-loop/p.go:57:4:perfsprint::concat-loop: string concatenation in a loop
+with-fiximports/a.go:7:3:perfsprint::concat-loop: string concatenation in a loop
+with-fiximports/b.go:11:3:perfsprint::concat-loop: string concatenation in a loop
+with-fiximports/c.go:11:3:perfsprint::concat-loop: string concatenation in a loop
+with-fiximports/c.go:13:27:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+with-fiximports/d.go:12:3:perfsprint::concat-loop: string concatenation in a loop
+with-fiximports/d.go:14:42:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+with-fiximports/e.go:9:27:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+with-fiximports/f.go:9:30:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+with-fiximports/g.go:9:30:perfsprint::integer-format: fmt.Sprintf can be replaced with faster strconv.Itoa

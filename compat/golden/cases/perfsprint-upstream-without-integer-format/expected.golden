@@ -1,0 +1,38 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh perfsprint-upstream-without-integer-format
+# Produced by running golangci-lint on compat/golden/cases/perfsprint-upstream-without-integer-format/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+without-integer-format/p.go:17:2:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+without-integer-format/p.go:18:2:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+without-integer-format/p.go:19:2:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+without-integer-format/p.go:20:2:perfsprint::string-format: fmt.Sprint can be replaced with just using the string
+without-integer-format/p.go:21:2:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+without-integer-format/p.go:22:2:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+without-integer-format/p.go:23:2:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+without-integer-format/p.go:24:2:perfsprint::string-format: fmt.Sprint can be replaced with just using the string
+without-integer-format/p.go:25:2:perfsprint::error-format: fmt.Errorf can be replaced with errors.New
+without-integer-format/p.go:27:2:perfsprint::string-format: fmt.Sprintf can be replaced with string concatenation
+without-integer-format/p.go:28:2:perfsprint::string-format: fmt.Sprintf can be replaced with string concatenation
+without-integer-format/p.go:29:2:perfsprint::string-format: fmt.Sprintf can be replaced with string concatenation
+without-integer-format/p.go:43:2:perfsprint::bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:44:2:perfsprint::bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:45:2:perfsprint::bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:46:2:perfsprint::bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:47:2:perfsprint::bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:48:2:perfsprint::bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:49:2:perfsprint::bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:50:2:perfsprint::bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:51:2:perfsprint::bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:55:2:perfsprint::hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString
+without-integer-format/p.go:56:2:perfsprint::hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString
+without-integer-format/p.go:57:2:perfsprint::hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString
+without-integer-format/p.go:58:2:perfsprint::hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString
+without-integer-format/p.go:138:11:perfsprint::string-format: fmt.Sprint can be replaced with just using the string
+without-integer-format/p.go:140:10:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+without-integer-format/p.go:149:11:perfsprint::bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:151:11:perfsprint::bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool
+without-integer-format/p.go:163:27:perfsprint::hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString

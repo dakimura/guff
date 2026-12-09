@@ -1,0 +1,26 @@
+# catenacyber/perfsprint v0.10.1's analysistest tree (analyzer/testdata/src,
+# the version golangci-lint 2.15.0 pins), `.go` files verbatim (the
+# `.go.golden` fix outputs are left out). Each directory is its own package.
+# without-sprint1 is not run by upstream's TestAnalyzer (no `sprint1` flag);
+# it is kept because it is a near copy of without-sprintf1.
+
+default/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/default/p.go
+with-concat-loop/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/with-concat-loop/p.go
+with-err-error/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/with-err-error/p.go
+with-fiximports/a.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/with-fiximports/a.go
+with-fiximports/b.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/with-fiximports/b.go
+with-fiximports/c.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/with-fiximports/c.go
+with-fiximports/d.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/with-fiximports/d.go
+with-fiximports/e.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/with-fiximports/e.go
+with-fiximports/f.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/with-fiximports/f.go
+with-fiximports/g.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/with-fiximports/g.go
+without-bool-format/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-bool-format/p.go
+without-error-format/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-error-format/p.go
+without-errorf/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-errorf/p.go
+without-hex-format/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-hex-format/p.go
+without-int-conversion/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-int-conversion/p.go
+without-integer-format/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-integer-format/p.go
+without-sprint1/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-sprint1/p.go
+without-sprintf1/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-sprintf1/p.go
+without-strconcat/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-strconcat/p.go
+without-string-format/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-string-format/p.go

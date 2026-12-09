@@ -8,7 +8,9 @@
 //! `errorf` / `string-format` / `sprintf1` / `strconcat` / `bool-format` /
 //! `hex-format` / `concat-loop` / `loop-other-ops`.
 //!
-//! DEFERRED: fiximports.
+//! `fiximports` is not ported: golangci-lint's wrapper
+//! (`pkg/golinters/perfsprint`) always passes `fiximports: false` and exposes no
+//! setting for it, so upstream never adds the imports its fixes need.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;

@@ -1,0 +1,8 @@
+# catenacyber/perfsprint v0.10.1's analysistest tree (analyzer/testdata/src,
+# the version golangci-lint 2.15.0 pins), `.go` files verbatim (the
+# `.go.golden` fix outputs are left out). Each directory is its own package.
+# without-sprint1 is not run by upstream's TestAnalyzer (no `sprint1` flag);
+# it is kept because it is a near copy of without-sprintf1.
+# Only without-string-format: upstream's TestAnalyzer runs it with `string-format` = false.
+
+without-string-format/p.go  crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/without-string-format/p.go

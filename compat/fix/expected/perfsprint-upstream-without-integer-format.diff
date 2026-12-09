@@ -1,0 +1,113 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh perfsprint-upstream-without-integer-format
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/perfsprint-upstream-without-integer-format/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/without-integer-format/p.go
++++ b/without-integer-format/p.go
+@@ -14,19 +14,19 @@
+ 
+ func positive() {
+ 	var s string
+-	fmt.Sprintf("%s", "hello") // want "string-format: fmt.Sprintf can be replaced with just using the string"
+-	fmt.Sprintf("%v", "hello") // want "string-format: fmt.Sprintf can be replaced with just using the string"
+-	fmt.Sprintf("hello")       // want "string-format: fmt.Sprintf can be replaced with just using the string"
+-	fmt.Sprint("hello")        // want "string-format: fmt.Sprint can be replaced with just using the string"
+-	fmt.Sprintf("%s", s)       // want "string-format: fmt.Sprintf can be replaced with just using the string"
+-	fmt.Sprintf("%[1]s", s)    // want "string-format: fmt.Sprintf can be replaced with just using the string"
+-	fmt.Sprintf("%v", s)       // want "string-format: fmt.Sprintf can be replaced with just using the string"
+-	fmt.Sprint(s)              // want "string-format: fmt.Sprint can be replaced with just using the string"
+-	fmt.Errorf("hello")        // want "error-format: fmt.Errorf can be replaced with errors.New"
++	"hello"             // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	"hello"             // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	"hello"             // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	"hello"             // want "string-format: fmt.Sprint can be replaced with just using the string"
++	s                   // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	s                   // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	s                   // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	s                   // want "string-format: fmt.Sprint can be replaced with just using the string"
++	errors.New("hello") // want "error-format: fmt.Errorf can be replaced with errors.New"
+ 
+-	fmt.Sprintf("Hello %s", s)         // want "string-format: fmt.Sprintf can be replaced with string concatenation"
+-	fmt.Sprintf("%s says Hello", s)    // want "string-format: fmt.Sprintf can be replaced with string concatenation"
+-	fmt.Sprintf("Hello says %[1]s", s) // want "string-format: fmt.Sprintf can be replaced with string concatenation"
++	"Hello " + s      // want "string-format: fmt.Sprintf can be replaced with string concatenation"
++	s + " says Hello" // want "string-format: fmt.Sprintf can be replaced with string concatenation"
++	"Hello says " + s // want "string-format: fmt.Sprintf can be replaced with string concatenation"
+ 
+ 	var err error
+ 	fmt.Sprintf("%s", errSentinel)
+@@ -40,22 +40,22 @@
+ 	fmt.Sprint(err)
+ 
+ 	var b bool
+-	fmt.Sprintf("%t", true)  // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
+-	fmt.Sprintf("%v", true)  // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
+-	fmt.Sprint(true)         // want "bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool"
+-	fmt.Sprintf("%t", false) // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
+-	fmt.Sprintf("%v", false) // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
+-	fmt.Sprint(false)        // want "bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool"
+-	fmt.Sprintf("%t", b)     // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
+-	fmt.Sprintf("%v", b)     // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
+-	fmt.Sprint(b)            // want "bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool"
++	strconv.FormatBool(true)  // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
++	strconv.FormatBool(true)  // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
++	strconv.FormatBool(true)  // want "bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool"
++	strconv.FormatBool(false) // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
++	strconv.FormatBool(false) // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
++	strconv.FormatBool(false) // want "bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool"
++	strconv.FormatBool(b)     // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
++	strconv.FormatBool(b)     // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
++	strconv.FormatBool(b)     // want "bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool"
+ 
+ 	var bs []byte
+ 	var ba [3]byte
+-	fmt.Sprintf("%x", []byte{'a'})  // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
+-	fmt.Sprintf("%x", []uint8{'b'}) // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
+-	fmt.Sprintf("%x", bs)           // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
+-	fmt.Sprintf("%x", ba)           // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
++	hex.EncodeToString([]byte{'a'})  // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
++	hex.EncodeToString([]uint8{'b'}) // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
++	hex.EncodeToString(bs)           // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
++	hex.EncodeToString(ba[:])        // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
+ 
+ 	var i int
+ 	var i8 int8
+@@ -135,9 +135,9 @@
+ func suggestedFixesTest() {
+ 	_ = func() string {
+ 		if false {
+-			return fmt.Sprint("replace me") // want "string-format: fmt.Sprint can be replaced with just using the string"
++			return "replace me" // want "string-format: fmt.Sprint can be replaced with just using the string"
+ 		}
+-		return fmt.Sprintf("%s", "replace me") // want "string-format: fmt.Sprintf can be replaced with just using the string"
++		return "replace me" // want "string-format: fmt.Sprintf can be replaced with just using the string"
+ 	}
+ 
+ 	fmt.Println(fmt.Sprint(errSentinel))
+@@ -146,9 +146,9 @@
+ 	_ = func() string {
+ 		switch 42 {
+ 		case 1:
+-			return fmt.Sprint(false) // want "bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool"
++			return strconv.FormatBool(false) // want "bool-format: fmt.Sprint can be replaced with faster strconv.FormatBool"
+ 		case 2:
+-			return fmt.Sprintf("%t", true) // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
++			return strconv.FormatBool(true) // want "bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool"
+ 		}
+ 		return ""
+ 	}
+@@ -160,7 +160,7 @@
+ 
+ 	var pubKey []byte
+ 	if verifyPubKey := true; verifyPubKey {
+-		log.Println("pubkey=" + fmt.Sprintf("%x", pubKey)) // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
++		log.Println("pubkey=" + hex.EncodeToString(pubKey)) // want "hex-format: fmt.Sprintf can be replaced with faster hex.EncodeToString"
+ 	}
+ 
+ 	var metaHash [16]byte

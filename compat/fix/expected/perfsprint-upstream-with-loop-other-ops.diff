@@ -1,0 +1,188 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh perfsprint-upstream-with-loop-other-ops
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/perfsprint-upstream-with-loop-other-ops/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/with-concat-loop/p.go
++++ b/with-concat-loop/p.go
+@@ -7,56 +7,78 @@
+ func positive() {
+ 	var s string
+ 	words := []string{"one", "two", "three"}
++	var sSb10 strings.Builder
+ 	for w := range words {
+-		s += words[w] // want "concat-loop: string concatenation in a loop"
++		sSb10.WriteString(words[w]) // want "concat-loop: string concatenation in a loop"
+ 	}
++	s += sSb10.String()
++	var sSb13 strings.Builder
+ 	for w := range words {
+-		s = s + words[w] // want "concat-loop: string concatenation in a loop"
++		sSb13.WriteString(words[w]) // want "concat-loop: string concatenation in a loop"
+ 	}
++	s += sSb13.String()
++	var sSb16 strings.Builder
+ 	for w := 0; w < 10; w++ {
+-		s = s + "y" // want "concat-loop: string concatenation in a loop"
++		sSb16.WriteString("y") // want "concat-loop: string concatenation in a loop"
+ 	}
++	s += sSb16.String()
++	var sSb19 strings.Builder
+ 	for w := 0; w < 10; w++ {
+ 		if w%2 == 1 {
+-			s = s + "y" // want "concat-loop: string concatenation in a loop"
++			sSb19.WriteString("y") // want "concat-loop: string concatenation in a loop"
+ 		}
+ 	}
++	s += sSb19.String()
+ 	nb := 0
++	var sSb25 strings.Builder
+ 	for w := 0; w < 10; w++ {
+ 		if w%2 == 1 {
+ 			nb += 1
+ 		} else {
+-			s = s + "y" // want "concat-loop: string concatenation in a loop"
++			sSb25.WriteString("y") // want "concat-loop: string concatenation in a loop"
+ 		}
+ 	}
++	s += sSb25.String()
++	var sSb32 strings.Builder
+ 	for w := 0; w < 10; w++ {
+ 		if w%2 == 1 {
+-			s = s + "x" // want "concat-loop: string concatenation in a loop"
++			sSb32.WriteString("x") // want "concat-loop: string concatenation in a loop"
+ 		} else {
+-			s = s + "y"
++			sSb32.WriteString("y")
+ 		}
+ 	}
++	s += sSb32.String()
+ 	s2 := "prefix"
++	var sSb40 strings.Builder
++	var s2Sb40 strings.Builder
+ 	for w := 0; w < 10; w++ {
+ 		if w%2 == 1 {
+-			s2 = s2 + "x"
++			s2Sb40.WriteString("x")
+ 		} else {
+-			s = s + "y" // want "concat-loop: string concatenation in a loop"
++			sSb40.WriteString("y") // want "concat-loop: string concatenation in a loop"
+ 		}
+ 	}
++	s += sSb40.String()
++	s2 += s2Sb40.String()
++	// FIXME check usages of string identifier s (and mayber others) in loop
++	var sSb47 strings.Builder
+ 	for w := 0; w < 10; w++ {
+-		s = s + "y" // want "concat-loop: string concatenation in a loop"
++		sSb47.WriteString("y") // want "concat-loop: string concatenation in a loop"
+ 		if len(s)%3 == 1 {
+-			s = s + ","
++			sSb47.WriteString(",")
+ 		}
+ 	}
++	s += sSb47.String()
+ 
++	// FIXME check usages of string identifier s (and mayber others) in loop
++	var sSb54 strings.Builder
+ 	for w := 0; w < 10; w++ {
+ 		s = fmt.Sprintf("%s+%s", s, "y")
+ 		if w%2 == 1 {
+-			s = s + "," // want "concat-loop: string concatenation in a loop"
++			sSb54.WriteString(",") // want "concat-loop: string concatenation in a loop"
+ 		}
+ 	}
++	s += sSb54.String()
+ }
+ 
+ func negative() {
+--- a/with-fiximports/a.go
++++ b/with-fiximports/a.go
+@@ -3,8 +3,10 @@
+ func loopconcat() { // want "fiximports: Fix imports"
+ 	// no imports, adding strings
+ 	s := ""
++	var sSb6 strings.Builder
+ 	for i := 0; i < 10; i++ {
+-		s += "toto" // want "concat-loop: string concatenation in a loop"
++		sSb6.WriteString("toto") // want "concat-loop: string concatenation in a loop"
+ 	}
++	s += sSb6.String()
+ 	println("Hello, World!", s)
+ }
+--- a/with-fiximports/b.go
++++ b/with-fiximports/b.go
+@@ -7,8 +7,10 @@
+ func loopconcat2() {
+ 	// already strings
+ 	s := ""
++	var sSb10 strings.Builder
+ 	for i := 0; i < 10; i++ {
+-		s += "toto" // want "concat-loop: string concatenation in a loop"
++		sSb10.WriteString("toto") // want "concat-loop: string concatenation in a loop"
+ 	}
++	s += sSb10.String()
+ 	println("Hello, World!", strings.Fields(s))
+ }
+--- a/with-fiximports/c.go
++++ b/with-fiximports/c.go
+@@ -7,8 +7,10 @@
+ func loopconcat3() {
+ 	// only fmt removed, but strings added
+ 	s := ""
++	var sSb10 strings.Builder
+ 	for i := 0; i < 10; i++ {
+-		s += "toto" // want "concat-loop: string concatenation in a loop"
++		sSb10.WriteString("toto") // want "concat-loop: string concatenation in a loop"
+ 	}
+-	println("Hello, World!", fmt.Sprintf("%s", s)) // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	s += sSb10.String()
++	println("Hello, World!", s) // want "string-format: fmt.Sprintf can be replaced with just using the string"
+ }
+--- a/with-fiximports/d.go
++++ b/with-fiximports/d.go
+@@ -8,8 +8,10 @@
+ func loopconcat4() {
+ 	// only fmt removed
+ 	s := ""
++	var sSb11 strings.Builder
+ 	for i := 0; i < 10; i++ {
+-		s += "toto" // want "concat-loop: string concatenation in a loop"
++		sSb11.WriteString("toto") // want "concat-loop: string concatenation in a loop"
+ 	}
+-	println("Hello, World!", strings.Fields(fmt.Sprintf("%s", s))) // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	s += sSb11.String()
++	println("Hello, World!", strings.Fields(s)) // want "string-format: fmt.Sprintf can be replaced with just using the string"
+ }
+--- a/with-fiximports/e.go
++++ b/with-fiximports/e.go
+@@ -6,5 +6,5 @@
+ 
+ func fmte() {
+ 	// fmt removed as only import
+-	println("Hello, World!", fmt.Sprintf("%s", "toto")) // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	println("Hello, World!", "toto") // want "string-format: fmt.Sprintf can be replaced with just using the string"
+ }
+--- a/with-fiximports/f.go
++++ b/with-fiximports/f.go
+@@ -6,5 +6,5 @@
+ 
+ func fmtf() {
+ 	// fmt still used after removal
+-	fmt.Printf("Hello, World!", fmt.Sprintf("%s", "toto")) // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	fmt.Printf("Hello, World!", "toto") // want "string-format: fmt.Sprintf can be replaced with just using the string"
+ }
+--- a/with-fiximports/g.go
++++ b/with-fiximports/g.go
+@@ -6,5 +6,5 @@
+ 
+ func fmtg() {
+ 	// fmt still used after removal, but new strconv
+-	fmt.Printf("Hello, World!", fmt.Sprintf("%d", 123)) // want "integer-format: fmt.Sprintf can be replaced with faster strconv.Itoa"
++	fmt.Printf("Hello, World!", strconv.Itoa(123)) // want "integer-format: fmt.Sprintf can be replaced with faster strconv.Itoa"
+ }

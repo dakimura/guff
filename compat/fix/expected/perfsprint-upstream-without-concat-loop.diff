@@ -1,0 +1,55 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh perfsprint-upstream-without-concat-loop
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/perfsprint-upstream-without-concat-loop/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/with-fiximports/c.go
++++ b/with-fiximports/c.go
+@@ -10,5 +10,5 @@
+ 	for i := 0; i < 10; i++ {
+ 		s += "toto" // want "concat-loop: string concatenation in a loop"
+ 	}
+-	println("Hello, World!", fmt.Sprintf("%s", s)) // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	println("Hello, World!", s) // want "string-format: fmt.Sprintf can be replaced with just using the string"
+ }
+--- a/with-fiximports/d.go
++++ b/with-fiximports/d.go
+@@ -11,5 +11,5 @@
+ 	for i := 0; i < 10; i++ {
+ 		s += "toto" // want "concat-loop: string concatenation in a loop"
+ 	}
+-	println("Hello, World!", strings.Fields(fmt.Sprintf("%s", s))) // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	println("Hello, World!", strings.Fields(s)) // want "string-format: fmt.Sprintf can be replaced with just using the string"
+ }
+--- a/with-fiximports/e.go
++++ b/with-fiximports/e.go
+@@ -6,5 +6,5 @@
+ 
+ func fmte() {
+ 	// fmt removed as only import
+-	println("Hello, World!", fmt.Sprintf("%s", "toto")) // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	println("Hello, World!", "toto") // want "string-format: fmt.Sprintf can be replaced with just using the string"
+ }
+--- a/with-fiximports/f.go
++++ b/with-fiximports/f.go
+@@ -6,5 +6,5 @@
+ 
+ func fmtf() {
+ 	// fmt still used after removal
+-	fmt.Printf("Hello, World!", fmt.Sprintf("%s", "toto")) // want "string-format: fmt.Sprintf can be replaced with just using the string"
++	fmt.Printf("Hello, World!", "toto") // want "string-format: fmt.Sprintf can be replaced with just using the string"
+ }
+--- a/with-fiximports/g.go
++++ b/with-fiximports/g.go
+@@ -6,5 +6,5 @@
+ 
+ func fmtg() {
+ 	// fmt still used after removal, but new strconv
+-	fmt.Printf("Hello, World!", fmt.Sprintf("%d", 123)) // want "integer-format: fmt.Sprintf can be replaced with faster strconv.Itoa"
++	fmt.Printf("Hello, World!", strconv.Itoa(123)) // want "integer-format: fmt.Sprintf can be replaced with faster strconv.Itoa"
+ }
