@@ -2651,6 +2651,16 @@
       "linter": "revive"
     },
     {
+      "declared_in": "guff-revive/src/directives.rs",
+      "id": "revive/specify-disable-reason",
+      "linter": "revive"
+    },
+    {
+      "declared_in": "guff-revive/src/directives.rs",
+      "id": "revive/specify-disable-rule",
+      "linter": "revive"
+    },
+    {
       "declared_in": "guff-revive/src/rules/string_format.rs",
       "id": "revive/string-format",
       "linter": "revive"
@@ -2861,6 +2871,11 @@
       "linter": "tparallel"
     },
     {
+      "declared_in": "pseudo-linter",
+      "id": "typecheck",
+      "linter": "typecheck"
+    },
+    {
       "declared_in": "guff linters",
       "id": "unconvert",
       "linter": "unconvert"
@@ -3022,7 +3037,7 @@
       "protogetter": 1,
       "reassign": 1,
       "recvcheck": 1,
-      "revive": 105,
+      "revive": 107,
       "rowserrcheck": 1,
       "sloglint": 1,
       "spancheck": 1,
@@ -3036,6 +3051,7 @@
       "testpackage": 1,
       "thelper": 1,
       "tparallel": 1,
+      "typecheck": 1,
       "unconvert": 1,
       "unparam": 1,
       "unqueryvet": 1,
@@ -3050,7 +3066,7 @@
       "wsl_v5": 1,
       "zerologlint": 1
     },
-    "total": 585
+    "total": 588
   },
   "linters": [
     "arangolint",
