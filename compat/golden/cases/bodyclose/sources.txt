@@ -29,3 +29,6 @@ freevar/freevar.go   crates/guff-context/tests/testdata/bodyclose/freevar.go
 # same basic block, whatever response that body belongs to — and a `h.F = call`
 # with no close was dropped entirely. 34 shapes, both halves.
 fieldblock/fieldblock.go   crates/guff-context/tests/testdata/bodyclose/fieldblock.go
+# The httptest exemption is on the static callee's own name: a method value
+# (`Result$bound`) and a method expression (`Result$thunk`) still report.
+boundresult/boundresult.go   crates/guff-context/tests/testdata/bodyclose/boundresult.go

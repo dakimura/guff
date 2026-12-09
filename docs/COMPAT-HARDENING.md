@@ -39886,3 +39886,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **fixture**: 上流 7 package を `upstream/` に無修正で＋`shapes/`（p: 上の 5 点を含む 20 形、net、helper＋noimport、他 package の no-return `die.Die()` の後）。golden `noctx-upstream` 86 keys が全件一致。lint 対象外 package の no-return helper の後は guff だけが報告する（ctrlflow の既知 DEFERRED。セルフレビューで指摘、`./r/` 単独で再現）。既存 `noctx` case も一致。
 - **コスト**: noctx が buildir を要求するようになった。caddy で noctx 単独 config は wall 0.30s（asciicheck 単独 0.28s）、peak RSS +約 70MB。staticcheck と併用なら buildir は共有で増分なし（0.39s 同士）。
 - **次**: bodyclose（17。AST 近似・直接 import で skip の罠。上流の pin は checkout と同じか未確認）。sqlclosecheck・rowserrcheck も AST 近似で、同じく SSA の到達不能コード・ローカル経由の差がありうる。
+
+### 2026-12-09 — bodyclose: AST 近似を上流の SSA referrer 走査の移植に置き換え、上流 testdata を golden に
+
+- **見つけ方**: 前 iter の「次」（scout）。timakin/bodyclose 857993a（2.15.0 の pin。ローカル checkout 73d1f95 は別物で `bodyclose:handled` が無い。`go mod download` で pin を取った）の testdata `a`（16 ファイル）を golangci と突き合わせたら 12 件中 guff 過剰 4・欠け 1（`body := resp.Body; body.Close()`、`func(res *http.Response){…}(res)`、package 変数への代入、呼ばれない closure の中の Close）。`consumption`（check-consumption）は 7 件一致。
+- **実装**: 2,504 行の AST 近似を捨て、上流 `bodyclose.go` の `isopen`／`calledInFunc`／`isCloseCall`／`isBodyProperlyHandled`／`hasConsumptionForBody` を共有 `buildir` の `src_funcs_with_methods` 上でそのまま移植（約 600 行）。差は 2 点だけ: buildir は debug 構築で `DebugRef` を持つので referrer と命令走査から除く（`calledInFunc` は**最初の非 UnOp 命令**で答えを決めるので、除かないと結果が変わる）／上流は callee への再帰に循環の guard が無い（スタック溢れ）ので `descending` で切る。`bodyObj.Type()` は文字列 `io.ReadCloser` ではなく `Response.Body` の型から取る（unit test の stub は `http.Body`）。
+- **fixture**: 上流 `a`＋`handledresponse` を `bodyclose-upstream`（12 keys）、`consumption` を `bodyclose-upstream-consumption`（7 keys、`check-consumption: true`）。既存 `bodyclose`（83 keys・34 形の fieldblock など）・`bodyclose-handled`・unit test 13 本は書き換え前と同じ答え。
+- **セルフレビューで 1 件**: httptest の `Result` 免除を callee の *object* 名で見ていたので、method value（`Result$bound`）と method expression（`Result$thunk`）まで免除していた。上流は 2 形とも報告する（実測）。callee 関数の名前で見るよう直し、`boundresult.go` を `bodyclose` case に足した（85 keys）。guff-ssa は依存 package の関数の `pkg` を空にする（go/ssa は全依存の Package を作る）ので、上流の `callee.Pkg != nil` は移植していない。
+- **既知の差（旧実装から引き継ぎ、DEFERRED）**: `//bodyclose:handled` は依存側の宣言を名前で探す（`handled_decls`）。第 1 要素に `.` の無い module path の別 package の callee は見ない。キャッシュは import path をキーにしたプロセス全体のもので、test 版の package にだけある宣言は見落としうる。
+- **コスト**: bodyclose が buildir を要求するようになった。caddy で bodyclose 単独の config は wall 0.67s（asciicheck 単独は 0.65s）、peak RSS は約 +65MB。93 件が golangci と完全一致。staticcheck 系と併用するなら buildir は共有される。
+- **次**: sqlclosecheck・rowserrcheck も AST 近似のまま。上流は同じ gostaticanalysis 系の SSA referrer 走査なので、同じ手順（上流 testdata を golangci で測り、差があれば SSA で移植する）で進められる。

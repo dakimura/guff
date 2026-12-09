@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh bodyclose-upstream
+# Produced by running golangci-lint on compat/golden/cases/bodyclose-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+a/a.go:47:23:bodyclose::response body must be closed
+a/a.go:53:22:bodyclose::response body must be closed
+a/a.go:59:22:bodyclose::response body must be closed
+a/a.go:68:20:bodyclose::response body must be closed
+a/a.go:75:10:bodyclose::response body must be closed
+a/a.go:87:20:bodyclose::response body must be closed
+a/closebycall.go:9:22:bodyclose::response body must be closed
+a/defer_crash.go:9:21:bodyclose::response body must be closed
+a/handledresponse.go:21:21:bodyclose::response body must be closed
+a/issue4.go:9:21:bodyclose::response body must be closed
+a/issue4.go:17:21:bodyclose::response body must be closed
+a/no_import.go:4:30:bodyclose::response body must be closed

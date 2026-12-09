@@ -31,6 +31,8 @@ bad/bad.go:254:36:bodyclose::response body must be closed
 bad/bad.go:271:36:bodyclose::response body must be closed
 bad/bad.go:288:23:bodyclose::response body must be closed
 bad/bad.go:304:23:bodyclose::response body must be closed
+boundresult/boundresult.go:13:11:bodyclose::response body must be closed
+boundresult/boundresult.go:27:45:bodyclose::response body must be closed
 closerarg/closerarg.go:62:19:bodyclose::response body must be closed
 closerarg/closerarg.go:72:19:bodyclose::response body must be closed
 closerarg/closerarg.go:82:19:bodyclose::response body must be closed
