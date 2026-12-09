@@ -1,0 +1,31 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh exhaustive-typeparam-case
+# Produced by running golangci-lint on compat/golden/cases/exhaustive-typeparam-case/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+impossible/file.go:27:2:exhaustive::missing cases in type switch: t, *t, *u
+impossible/file.go:36:2:exhaustive::missing cases in type switch: t, *t, *u
+impossible/file.go:40:2:exhaustive::missing cases in type switch: t, *u
+impossible/file.go:45:2:exhaustive::missing cases in type switch: t, *u
+impossible/file.go:84:2:exhaustive::missing cases in type switch: t
+impossible/file.go:89:2:exhaustive::missing cases in type switch: t
+impossible/file.go:101:2:exhaustive::missing cases in type switch: t, *u
+impossible/file.go:106:2:exhaustive::missing cases in type switch: t, *t, *u
+impossible/file.go:111:2:exhaustive::missing cases in type switch: t, *t, *u
+impossible/file.go:126:2:exhaustive::missing cases in type switch: t, *t
+impossible/file.go:132:2:exhaustive::missing cases in type switch: t, *u
+impossible/file.go:138:2:exhaustive::missing cases in type switch: t, *u
+impossible/file.go:148:2:exhaustive::missing cases in type switch: t, *u
+impossible/file.go:210:2:exhaustive::missing cases in type switch: t1, *t1, t2, *t2
+impossible/file.go:241:2:exhaustive::missing cases in type switch: t1, *t1, t2, *t2
+typeparamcase/file.go:20:2:exhaustive::missing cases in type switch: *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
+typeparamcase/file.go:26:2:exhaustive::missing cases in type switch: A, *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
+typeparamcase/file.go:32:2:exhaustive::missing cases in type switch: A, *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
+typeparamcase/file.go:38:2:exhaustive::missing cases in type switch: *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
+typeparamcase/file.go:44:2:exhaustive::missing cases in type switch: A, *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
+typeparamcase/file.go:51:2:exhaustive::missing cases in type switch: A, *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
+typeparamcase/file.go:57:2:exhaustive::missing cases in type switch: A, *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
+typeparamcase/file.go:69:2:exhaustive::missing cases in type switch: A, *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
