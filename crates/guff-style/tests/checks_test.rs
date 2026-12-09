@@ -1794,6 +1794,46 @@ fn recvcheck_allows_consistent_and_builtin_marshal() {
     );
 }
 
+/// recvcheck v0.3.2 (golangci-lint 2.16.0) excludes `*.UnmarshalJSONFrom`
+/// but not `MarshalJSONTo`; `disable-builtin` reports it again. Same sets as
+/// the `recvcheck-jsonfrom{,-disable}` golden cases.
+#[test]
+fn recvcheck_excludes_unmarshal_json_from() {
+    use guff_style::RecvcheckOptions;
+
+    let pkg = support::typecheck_fixture(
+        "recvcheck",
+        "example.com/recvcheck/jsonfrom",
+        "jsonfrom/jsonfrom.go",
+    );
+    let mut messages = support::run_analyzer(recvcheck(), &pkg);
+    messages.sort();
+    let mix = |t: &str| format!("the methods of \"{t}\" use pointer receiver and non-pointer receiver.");
+    assert_eq!(messages, vec![mix("Mixed"), mix("PtrTo")]);
+
+    let mut bag = SettingsBag::new();
+    bag.insert(
+        "recvcheck",
+        RecvcheckOptions {
+            disable_builtin: true,
+            exclusions: Vec::new(),
+        },
+    );
+    let mut messages = support::run_analyzer_with_settings(
+        recvcheck(),
+        &pkg,
+        &RunnerOptions {
+            settings: Arc::new(bag),
+            ..RunnerOptions::default()
+        },
+    );
+    messages.sort();
+    assert_eq!(
+        messages,
+        vec![mix("Mixed"), mix("PtrTo"), mix("V2"), mix("ValFrom")]
+    );
+}
+
 #[test]
 fn recvcheck_respects_disable_builtin_and_exclusions() {
     use guff_style::RecvcheckOptions;
@@ -9930,6 +9970,34 @@ fn funcorder_flags_default_violations() {
             == "constructor \"NewThird\" for struct \"Third\" should be placed before struct method \"Do\""),
         "{messages:?}"
     );
+}
+
+/// funcorder v0.6.1 (golangci-lint 2.16.0): bare `New`/`Must` are
+/// constructors (`>=` on the name length). Same set as the
+/// `funcorder-bare-ctor` golden case.
+#[test]
+fn funcorder_bare_new_and_must_are_constructors() {
+    let pkg =
+        support::typecheck_fixture("funcorder", "example.com/funcorder/bare", "bare/bare.go");
+    let mut messages = support::run_analyzer(funcorder(), &pkg);
+    messages.sort();
+    assert_eq!(
+        messages,
+        vec![
+            "constructor \"Must\" for struct \"Bar\" should be placed after the struct declaration",
+            "constructor \"Mustard\" for struct \"Bar\" should be placed after the struct declaration",
+            "constructor \"New\" for struct \"Foo\" should be placed after the struct declaration",
+            "constructor \"NewBaz\" for struct \"Baz\" should be placed before struct method \"Do\"",
+            "constructor \"NewFoo\" for struct \"Foo\" should be placed after the struct declaration",
+        ],
+    );
+    // Bare `New`/`Must` returning a non-struct (`int`, `[]Foo`): nothing.
+    let pkg = support::typecheck_fixture(
+        "funcorder",
+        "example.com/funcorder/barenonstruct",
+        "barenonstruct/nonstruct.go",
+    );
+    assert_eq!(support::run_analyzer(funcorder(), &pkg), Vec::<String>::new());
 }
 
 #[test]

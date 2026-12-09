@@ -1,0 +1,16 @@
+# Golden case: funcorder's bare `New`/`Must` constructors (v0.6.1).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - funcorder
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

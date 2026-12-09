@@ -1,0 +1,16 @@
+# Golden case: recvcheck's `*.UnmarshalJSONFrom` built-in exclusion (v0.3.2).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - recvcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

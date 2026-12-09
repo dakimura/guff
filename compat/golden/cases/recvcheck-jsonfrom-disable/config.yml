@@ -1,0 +1,20 @@
+# Golden case: recvcheck with `disable-builtin: true` — UnmarshalJSONFrom is
+# a mix again (v0.3.2).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - recvcheck
+  settings:
+    recvcheck:
+      disable-builtin: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

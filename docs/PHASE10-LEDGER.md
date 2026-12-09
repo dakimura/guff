@@ -376,13 +376,13 @@ passes/bodyclose/bodyclose.go の差分を読み、PR #213 の SSA 逐語移植�
 
 | # | upstream_path | kind | 要約 | guff の場所 | status | effort | upstream testdata |
 |---|---|---|---|---|---|---|---|
-| 12 | internal/struct_constructor.go NewStructConstructor | behavior | constructor 判定の長さ条件を `len(name) > len(prefix)` から `>=` に変更。**`New()`・`Must()` という名前だけの関数も constructor になる**（struct 宣言より前にあれば報告）。2.15.0 2 件 / 2.16.0 4 件 / guff 2 件 | guff-style/src/funcorder.rs:61-63（`fd.name.name.len() > p.len()`） | needs-port | S | analyzer/testdata/src/constructor-check/different-constructors-reported.go |
+| 12 | internal/struct_constructor.go NewStructConstructor | behavior | constructor 判定の長さ条件を `len(name) > len(prefix)` から `>=` に変更。**`New()`・`Must()` という名前だけの関数も constructor になる**（struct 宣言より前にあれば報告）。2.15.0 2 件 / 2.16.0 4 件 / guff 2 件 | guff-style/src/funcorder.rs:61-63（`fd.name.name.len() > p.len()`） | done（P10-funcorder-recvcheck。`>=` に。golden funcorder-bare-ctor（5 keys）は 2.16.0 と完全一致） | S | analyzer/testdata/src/constructor-check/different-constructors-reported.go |
 
 ###### github.com/raeperd/recvcheck（0.3.1 → 0.3.2）
 
 | # | upstream_path | kind | 要約 | guff の場所 | status | effort | upstream testdata |
 |---|---|---|---|---|---|---|---|
-| 13 | analyzer.go NewAnalyzer（built-in の除外） | behavior | 既定の除外に `*.UnmarshalJSONFrom`（encoding/json/v2）を追加（`MarshalJSONTo` は足されていない）。値レシーバの `MarshalJSONTo` とポインタレシーバの `UnmarshalJSONFrom` だけを持つ型は報告しなくなる。2.15.0 1 件 / 2.16.0 0 件 / guff 1 件。`disable-builtin: true` のときは引き続き報告する | guff-style/src/recvcheck.rs:25-32（BUILTIN_EXCLUSIONS。上の doc comment も更新する） | needs-port | S | testdata/src/builtinmethods/json.go、testdata/src/disablebuiltin/json.go |
+| 13 | analyzer.go NewAnalyzer（built-in の除外） | behavior | 既定の除外に `*.UnmarshalJSONFrom`（encoding/json/v2）を追加（`MarshalJSONTo` は足されていない）。値レシーバの `MarshalJSONTo` とポインタレシーバの `UnmarshalJSONFrom` だけを持つ型は報告しなくなる。2.15.0 1 件 / 2.16.0 0 件 / guff 1 件。`disable-builtin: true` のときは引き続き報告する | guff-style/src/recvcheck.rs:25-32（BUILTIN_EXCLUSIONS。上の doc comment も更新する） | done（P10-funcorder-recvcheck。golden recvcheck-jsonfrom（2 keys）／-disable（4 keys）は 2.16.0 と完全一致） | S | testdata/src/builtinmethods/json.go、testdata/src/disablebuiltin/json.go |
 
 ###### github.com/ldez/usetesting（0.5.0 → 0.5.1）
 

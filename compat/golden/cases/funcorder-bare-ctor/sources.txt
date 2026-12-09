@@ -1,0 +1,4 @@
+# guff's own shapes around funcorder v0.6.1's bare `New`/`Must` constructors
+# (golangci-lint 2.16.0, Phase 10 ledger linters-c #12).
+bare/bare.go  crates/guff-style/tests/testdata/funcorder/bare/bare.go
+barenonstruct/nonstruct.go  crates/guff-style/tests/testdata/funcorder/barenonstruct/nonstruct.go
