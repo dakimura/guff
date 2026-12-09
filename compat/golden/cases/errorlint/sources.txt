@@ -16,3 +16,7 @@ crossfile/b.go    crates/guff-error/tests/testdata/errorlint/crossfile/b.go
 # assignment's right-hand side counts (its `Rhs[0]`), a parenthesized callee
 # is not a selector.
 assignrhs/a.go    crates/guff-error/tests/testdata/errorlint/assignrhs/a.go
+# go-errorlint v1.9.1: the errors.Is argument order (isPackageLevelVar — the
+# fix tier sees it) and the `Is` method exemption read from the signature.
+v191/compare.go   crates/guff-error/tests/testdata/errorlint/v191/compare.go
+v191/is.go        crates/guff-error/tests/testdata/errorlint/v191/is.go

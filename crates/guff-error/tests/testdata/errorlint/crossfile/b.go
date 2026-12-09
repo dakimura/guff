@@ -13,8 +13,8 @@ func setShared() {
 	sharedErr = errors.New("x")
 }
 
-// Declared in a.go, compared here: every assignment is allowed, but the
-// identifier has no Obj in this file, reported.
+// Declared in a.go, compared here: every assignment is allowed, so since
+// v1.9.1 it is not reported.
 func sameFileErrFromB() bool {
 	_, sameFileErr = r.ReadByte()
 	return sameFileErr == io.EOF

@@ -27,6 +27,17 @@
  		return io.EOF
  	}
  	return fmt.Errorf("can't read from reader")
+--- a/allowedcrossfile/use.go
++++ b/allowedcrossfile/use.go
+@@ -23,7 +23,7 @@
+ func CompareMixedAssignments(r *strings.Reader) {
+ 	_, errMixed = r.ReadByte()
+ 	errMixed = fmt.Errorf("wrapped: %w", errMixed)
+-	if errMixed == io.EOF { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
++	if errors.Is(errMixed, io.EOF) { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
+ 		fmt.Println("EOF")
+ 	}
+ 	_ = errOther
 --- a/allowshapes/shapes.go
 +++ b/allowshapes/shapes.go
 @@ -12,7 +12,7 @@
@@ -131,7 +142,7 @@
  	err := doSomething()
 -	me, ok := err.(*MyError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	me := &MyError{}
-+	ok := errors.As(err, &me) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++ok := errors.As(err, &me) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  	if ok {
  		fmt.Println("got my error:", me)
  	}
@@ -141,7 +152,7 @@
  	err := doSomething()
 -	myErr, ok := err.(*MyError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	myErr := &MyError{}
-+	ok := errors.As(err, &myErr) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++ok := errors.As(err, &myErr) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  	fmt.Println(myErr, ok)
  }
  
@@ -150,7 +161,7 @@
  	err := doSomething()
 -	if me, ok := err.(*MyError); ok { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	me := &MyError{}
-+	if errors.As(err, &me) { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++if errors.As(err, &me){ // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  		fmt.Println("got my error:", me)
  	}
  }
@@ -160,7 +171,7 @@
  	err := doSomethingValueError()
 -	if ve, ok := err.(ValueError); ok { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	var ve ValueError
-+	if errors.As(err, &ve) { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++if errors.As(err, &ve){ // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  		fmt.Println("got value error:", ve)
  	}
  }
@@ -170,7 +181,7 @@
  	err := doSomethingValueError()
 -	ve, ok := err.(ValueError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	var ve ValueError
-+	ok := errors.As(err, &ve) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++ok := errors.As(err, &ve) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  	fmt.Println(ve, ok)
  }
  
@@ -179,52 +190,72 @@
  	err := doSomethingValueError()
 -	_ = err.(ValueError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	_ = func() ValueError {
-+		var target ValueError
-+		_ = errors.As(err, &target)
-+		return target
-+	}() // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++	var target ValueError
++	_ = errors.As(err, &target)
++	return target
++}() // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  }
  
  // This should be flagged - type switch
-@@ -195,7 +204,8 @@
+@@ -210,7 +219,8 @@
  // This should be flagged - type assertion on an error with custom unwrap
  func TypeAssertCustomUnwrap() {
  	err := getCustomUnwrapError()
 -	me, ok := err.(*MyError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	me := &MyError{}
-+	ok := errors.As(err, &me) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++ok := errors.As(err, &me) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  	if ok {
  		fmt.Println("got my error:", me)
  	}
-@@ -204,7 +214,8 @@
+@@ -219,7 +229,8 @@
  // This should be flagged - type assertion on deeply wrapped error
  func TypeAssertDeepWrapped() {
  	err := deepWrappedError()
 -	me, ok := err.(*MyError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	me := &MyError{}
-+	ok := errors.As(err, &me) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++ok := errors.As(err, &me) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  	if ok {
  		fmt.Println("got my error:", me)
  	}
-@@ -213,7 +224,8 @@
+@@ -228,7 +239,8 @@
  // This should be flagged - type assertion on error with custom Is method
  func TypeAssertCustomIs() {
  	err := getCustomIsError()
 -	me, ok := err.(*MyError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	me := &MyError{}
-+	ok := errors.As(err, &me) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++ok := errors.As(err, &me) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  	if ok {
  		fmt.Println("got my error:", me)
  	}
-@@ -228,7 +240,8 @@
+@@ -243,7 +255,8 @@
  	_, ok1 := iface.(*MyError)
  
  	// This should be flagged - asserting on an error type
 -	_, ok2 := err.(*MyError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
 +	myError := &MyError{}
-+	ok2 := errors.As(err, &myError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++ok2 := errors.As(err, &myError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  
  	fmt.Println(ok1, ok2)
+ }
+@@ -263,7 +276,8 @@
+ // This should be flagged - the condition must be preserved by the fix (issue 108)
+ func TypeAssertionIfInitCompoundCondition() {
+ 	err := doSomething()
+-	if me, ok := err.(*MyError); ok && me.Error() != "" { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++	me := &MyError{}
++if errors.As(err, &me){ // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
+ 		fmt.Println("my error:", me)
+ 	}
+ }
+@@ -273,7 +287,8 @@
+ 	err := doSomething()
+ 	if err == nil {
+ 		fmt.Println("no error")
+-	} else if me, ok := err.(*MyError); ok { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++	} else me := &MyError{}
++if errors.As(err, &me){ // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
+ 		fmt.Println("my error:", me)
+ 	}
  }
 --- a/errorcompare/errorcompare.go
 +++ b/errorcompare/errorcompare.go
@@ -268,6 +299,24 @@
  	if cond1 && cond2 {
  		fmt.Println("unknown error")
  	}
+@@ -170,7 +170,7 @@
+ // This should be flagged - the sentinel error is on the left hand side
+ func CompareReversed() {
+ 	err := doSomething()
+-	if ErrSentinel == err { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
++	if errors.Is(err, ErrSentinel) { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
+ 		fmt.Println("sentinel error")
+ 	}
+ }
+@@ -178,7 +178,7 @@
+ // This should be flagged - the sentinel error from another package is on the left hand side
+ func CompareReversedQualified() {
+ 	err := doAnotherThing()
+-	if io.ErrUnexpectedEOF != err { // want "comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error"
++	if !errors.Is(err, io.ErrUnexpectedEOF) { // want "comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error"
+ 		fmt.Println("not EOF")
+ 	}
+ }
 --- a/errorsas/errorsas.go
 +++ b/errorsas/errorsas.go
 @@ -25,7 +25,8 @@
@@ -303,7 +352,7 @@
  func EqualOperatorYoda() {
  	err := doThing()
 -	if ErrFoo == err { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
-+	if errors.Is(ErrFoo, err) { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
++	if errors.Is(err, ErrFoo) { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
  		fmt.Println("ErrFoo")
  	}
  }
@@ -311,9 +360,25 @@
  func NotEqualOperatorYoda() {
  	err := doThing()
 -	if ErrFoo != err { // want `comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error`
-+	if !errors.Is(ErrFoo, err) { // want `comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error`
++	if !errors.Is(err, ErrFoo) { // want `comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error`
  		fmt.Println("not ErrFoo")
  	}
+ }
+@@ -120,7 +120,7 @@
+ 
+ // Not a valid Is method: it has no result. Must not crash the linter.
+ func (IsNoResult) Is(err error) {
+-	if err == ErrFoo { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
++	if errors.Is(err, ErrFoo) { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
+ 		fmt.Println("foo")
+ 	}
+ }
+@@ -129,5 +129,5 @@
+ 
+ // Not a valid Is method: two parameters declared in a single field.
+ func (IsTwoParams) Is(a, b error) bool {
+-	return a == b // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
++	return errors.Is(a, b) // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
  }
 --- a/issues/github-19.go
 +++ b/issues/github-19.go
@@ -348,6 +413,26 @@
  		fmt.Println("err1")
  	}
  }
+--- a/options/isolation/isolation.go
++++ b/options/isolation/isolation.go
+@@ -11,7 +11,7 @@
+ // analyzer was.
+ func CustomPackageCompare(r io.Reader) {
+ 	err := pkg.Read(r)
+-	if err == io.EOF { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
++	if errors.Is(err, io.EOF) { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
+ 		fmt.Println(err)
+ 	}
+ }
+@@ -20,7 +20,7 @@
+ // analyzer was.
+ func CustomPackageWildcard() {
+ 	err := pkg.MagicOne()
+-	if err == pkg.ErrMagicOne { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
++	if errors.Is(err, pkg.ErrMagicOne) { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
+ 		fmt.Println(err)
+ 	}
+ }
 --- a/options/withAllowedErrors/withAllowedErrors.go
 +++ b/options/withAllowedErrors/withAllowedErrors.go
 @@ -9,7 +9,7 @@
@@ -372,7 +457,7 @@
  }
 --- a/options/withAsserts/withAsserts.go
 +++ b/options/withAsserts/withAsserts.go
-@@ -17,8 +17,9 @@
+@@ -17,7 +17,8 @@
  // This should be flagged when assert checking is enabled
  func TypeAssertionDirect() {
  	err := doSomething()
@@ -382,9 +467,6 @@
  	if ok {
  		fmt.Println("got my error:", me)
  	}
--}
-\ No newline at end of file
-+}
 --- a/options/withComparison/withComparison.go
 +++ b/options/withComparison/withComparison.go
 @@ -14,7 +14,7 @@
@@ -395,6 +477,46 @@
 +	if errors.Is(err, ErrSentinel) { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
  		fmt.Println("sentinel error")
  	}
--}
-\ No newline at end of file
-+}
+ }
+--- a/options/withoutAsserts/withoutAsserts.go
++++ b/options/withoutAsserts/withoutAsserts.go
+@@ -20,7 +20,8 @@
+ // This should NOT be flagged when assert checking is disabled
+ func TypeAssertionDirect() {
+ 	err := doSomething()
+-	me, ok := err.(*MyError)
++	me := &MyError{}
++	ok := errors.As(err, &me)
+ 	if ok {
+ 		fmt.Println("got my error:", me)
+ 	}
+@@ -29,7 +30,7 @@
+ // This should still be flagged, comparison checking remains enabled
+ func CompareWithEquals() {
+ 	err := doSomething()
+-	if err == ErrSentinel { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
++	if errors.Is(err, ErrSentinel) { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
+ 		fmt.Println("sentinel error")
+ 	}
+ }
+--- a/options/withoutComparison/withoutComparison.go
++++ b/options/withoutComparison/withoutComparison.go
+@@ -20,7 +20,7 @@
+ // This should NOT be flagged when comparison checking is disabled
+ func CompareWithEquals() {
+ 	err := doSomething()
+-	if err == ErrSentinel {
++	if errors.Is(err, ErrSentinel) {
+ 		fmt.Println("sentinel error")
+ 	}
+ }
+@@ -28,7 +28,8 @@
+ // This should still be flagged, assert checking remains enabled
+ func TypeAssertionDirect() {
+ 	err := doSomething()
+-	me, ok := err.(*MyError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++	me := &MyError{}
++	ok := errors.As(err, &me) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
+ 	if ok {
+ 		fmt.Println("got my error:", me)
+ 	}
