@@ -119,6 +119,7 @@
 | gocritic のコメント検査で、コメントのグループしか読まない check（commentFormatting・todoCommentWithoutDetail・whyNoLint）はスキャナだけでグループを作り、宣言の doc と import しか読まない check（codegenComment・deprecatedComment・commentedOutImport）は関数本体を省いてパースする（V9-50。仕事量） | — | — | 0（`gocritic.rs` の `run_comment_checks` と `scan_comment_groups`） | instructions は gocritic だけの run（prometheus と同じ有効 check）で −0.41〜−1.04%（全 5 ペア同符号）、フル config で prometheus 平均 −0.31%（5 ペア中 4 ペア減少、1 ペア ±0）、cluster-api は誤差内（3 ペア中 2 ペア減少）。RSS 中立 |
 | revive の exported・package-comments は関数本体を省いて再パースし（`//line`・`/*line` を含むファイルと、empty-lines か comments-density が有効な run はフル）、blank-imports は blank import の無いファイルを再パースしない（V9-51。仕事量） | — | — | 0（`util.rs` の `reparse_decls_with_comments`） | instructions は revive だけの run（既定ルール＋exported・blank-imports・var-naming、prometheus）で −0.29〜−0.62%（全 5 ペア同符号）、フル config prometheus 平均 −0.35%（5 ペア中 4 ペア減少）。enable-all-rules は中立（経路が変わらない）。RSS 未測定 |
 | govet `inline` の `package_has_go_fix_inline` は、`compiled_go_files` と重複する `go_files` を読み直さない（V9-52。仕事量） | — | — | 0（`inline.rs` の `package_has_go_fix_inline`） | instructions はフル config で prometheus −0.18〜−0.25%（全 4 ペア同符号。1 ペア目 −1.1%）、buildkit・cluster-api も全ペア減少（予備測定）。inline の包含 0.19s → 0.10s。RSS 中立 |
+| ineffassign は package 全体の `Info.defs`／`Info.uses` を絞り込んだ写しを作り、さらにファイルごとに clone していたのを、借用して引くたびに絞り込む（V9-53。仕事量） | — | — | 0（`guff-ineffassign` の `cfg::Objs`） | instructions は ineffassign だけの run で prometheus −0.53〜−1.32%・buildkit −0.48〜−1.74%・cluster-api −0.30〜−2.18%（全 9 ペア同符号）、フル config で prometheus −0.12〜−0.33%・buildkit −0.13〜−0.42%・cluster-api −0.05〜−0.16%（全 9 ペア同符号）。ineffassign の包含 0.133s → 0.092s |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2229,6 +2230,38 @@ V9-48 の linter 別包含の続きです。prometheus のフル config（cold�
 | max RSS（prometheus） | 1.36〜1.40G | 1.37〜1.39G | 中立 |
 
 **次の候補**（同じ profile の linter 別包含）: misspell 1.36%（`Replacer::diffs_in_line` の self 1.04%。V9-26 で一度手が入っています）、sa1019 1.32%、unused 1.27%、ineffassign 1.07%、nilness 1.06% です。self の上位では `__rename` が 1.24% ありました。呼び出し元は `std::sys::fs::rename` からスレッドの起点までしか見えていません（キャッシュの書き出しと思われますが、未確認です）。
+
+
+### V9-53 — ineffassign は defs／uses の写しをファイルごとに作らない（**完了 / 2026-12-09。instructions ineffassign 単体 −0.3〜−2.2%、フル config −0.05〜−0.42%**）
+
+V9-52 の「次の候補」から ineffassign を取りました。prometheus のフル config（cold、CPU 合計 10.0s）で ineffassign の包含は 1.32%（0.133s）です。subtree の self は、`resolve_obj` 22%、`hash_one`＋SipHash 20%、`run` 自身 15% でした。CFG の構築と検査そのものは半分もありません。
+
+原因は 2 段の写しです。
+1. `run` は `Info.defs`／`Info.uses`（package の全識別子）を、「自 package のオブジェクトだけ」に絞った `std` の `HashMap`（SipHash）に写していました。
+2. `CfgBuilder::build_file` は、その 2 つを**ファイルごとに `clone`** していました。仕事量は「ファイル数 × package の識別子数」です。
+
+**直し方**: 写しをやめて、`Info` の map（Fx hash）を借用する `cfg::Objs` を渡します。絞り込みは引くたびに行います。答えは写しと同じです。
+- 他 package のオブジェクトへの use は「無い」扱いで、def に進みます。
+- 他 package のオブジェクトの def は `None` です。
+
+引く回数は、走査した識別子の数だけです。package の全識別子よりずっと少なくなります。
+
+**出力の同一性**: A/B の全 18 run で、main とこのブランチの出力を sort して比べました。差分は 0 です（フル config は prometheus 174 行・buildkit 22 行・cluster-api 1,929 行）。さらに corpus の全 repo で、ineffassign だけの config を `check-escaping-errors` の false／true の両方で走らせ、sort 後の差分が 0 なのを確かめました。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、3 ラウンド。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus ineffassign のみ | 54.35〜54.76G | 54.04〜54.06G | −1.32%・−0.53%・−0.60% |
+| buildkit ineffassign のみ | 31.82〜32.16G | 31.60〜31.70G | −1.74%・−0.58%・−0.48% |
+| cluster-api ineffassign のみ | 45.97〜46.79G | 45.77〜45.83G | −2.18%・−0.45%・−0.30% |
+| prometheus フル config | 100.93〜101.26G | 100.71〜100.92G | −0.12%・−0.33%・−0.22% |
+| buildkit フル config | 78.49〜78.61G | 78.17〜78.47G | −0.42%・−0.35%・−0.13% |
+| cluster-api フル config | 124.33〜124.58G | 124.27〜124.39G | −0.05%・−0.14%・−0.16% |
+
+（どの表でも 1 ペア目が大きく出ています。V9-52 と同じ傾向です。）
+
+**次の候補**（同じ profile の linter 別包含）: revive 2.92%・gocritic 2.18%（V9-50/51 で打ち止め）、sa1019 1.77%、govet inline 1.62%、unused 1.43%、misspell 1.20%、modernize 0.99%、sa4006 0.96%、nilness 0.96% です。sa1019・unused・misspell には、すでに手が入っています。「package 全体の map を写す」型は、`.defs.iter()`／`.uses.iter()` を grep した限り（tests を除く）、もう残っていません。次は「ファイルごと・関数ごとに package 全体の何かを作り直す」型を、subtree の self に `hash_one`・`clone`・`memmove` が多い linter から探してください。
 
 ## 4. 次のセッションへの引き継ぎ
 

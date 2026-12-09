@@ -2,7 +2,6 @@
 
 mod cfg;
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use guff_analysis::code::is_generated_at;
@@ -34,37 +33,20 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // reported an assignment to another package's variable as an ineffectual
     // assignment to a local (velero's `ReportData`, reached through
     // `. "github.com/vmware-tanzu/velero/test"`).
-    let own_pkg = pass.type_pkg();
-    let objects = pass
-        .pkg()
-        .type_artifacts
-        .as_ref()
-        .map(|a| &a.objects);
-    let mine = |obj: guff_types::arena::ObjectId| -> bool {
-        match (own_pkg, objects) {
-            (Some(own), Some(arena)) => obj.pkg(arena) == Some(own),
-            // Without the arena there is nothing to filter on; keeping every
-            // object is what guff did before and stays the safer default.
-            _ => true,
-        }
-    };
-
-    let defs_map: HashMap<u32, Option<guff_types::arena::ObjectId>> = info
-        .defs
-        .iter()
-        .map(|(k, v)| (*k, v.filter(|o| mine(*o))))
-        .collect();
-    let uses_map: HashMap<u32, guff_types::arena::ObjectId> = info
-        .uses
-        .iter()
-        .filter(|(_, v)| mine(**v))
-        .map(|(k, v)| (*k, *v))
-        .collect();
+    let own = pass.type_pkg().zip(
+        pass.pkg()
+            .type_artifacts
+            .as_ref()
+            .map(|a| &a.objects),
+    );
+    // Without the arena there is nothing to filter on; keeping every object
+    // is what guff did before and stays the safer default.
+    let objs = cfg::Objs::new(info, own);
 
     // Package-level vars are declared in one file and assigned/read in others
     // (e.g. gin `codec/json` `var API` + `init` in build-tagged files). Mark
     // them as escaping once for the whole package before per-file CFGs.
-    let package_escape_objs = cfg::package_level_var_objs(pass.files(), &defs_map, &uses_map);
+    let package_escape_objs = cfg::package_level_var_objs(pass.files(), objs);
 
     let mut pending = Vec::new();
     for file in pass.files() {
@@ -73,8 +55,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
         pending.extend(cfg::analyze_file(
             &file.decls,
-            &defs_map,
-            &uses_map,
+            objs,
             &package_escape_objs,
             check_escaping_errors,
         ));
