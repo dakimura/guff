@@ -121,6 +121,7 @@
 | govet `inline` の `package_has_go_fix_inline` は、`compiled_go_files` と重複する `go_files` を読み直さない（V9-52。仕事量） | — | — | 0（`inline.rs` の `package_has_go_fix_inline`） | instructions はフル config で prometheus −0.18〜−0.25%（全 4 ペア同符号。1 ペア目 −1.1%）、buildkit・cluster-api も全ペア減少（予備測定）。inline の包含 0.19s → 0.10s。RSS 中立 |
 | ineffassign は package 全体の `Info.defs`／`Info.uses` を絞り込んだ写しを作り、さらにファイルごとに clone していたのを、借用して引くたびに絞り込む（V9-53。仕事量） | — | — | 0（`guff-ineffassign` の `cfg::Objs`） | instructions は ineffassign だけの run で prometheus −0.53〜−1.32%・buildkit −0.48〜−1.74%・cluster-api −0.30〜−2.18%（全 9 ペア同符号）、フル config で prometheus −0.12〜−0.33%・buildkit −0.13〜−0.42%・cluster-api −0.05〜−0.16%（全 9 ペア同符号）。ineffassign の包含 0.133s → 0.092s |
 | SA4006 の `branch_redef_is_unconditional` は問いごとに package の全ファイルを歩いていたのを、`redef_pos` を含むファイル・関数宣言・`if` の連鎖だけに絞る。`ExprValueIndex::build` の 24 バイト要素の stable sort を、`(expr id << 32) | 走査順` の u64 キーの unstable sort に替える（V9-54。仕事量） | — | — | 0（`sa4006.rs` の走査 1 箇所、`guff-ssa` `source.rs` の sort 1 箇所） | instructions は SA4006 だけの run で prometheus −0.33〜−0.47%・buildkit −0.08〜−0.89%・cluster-api −0.02〜−1.42%、フル config で prometheus −0.07〜−0.31%・buildkit −0.02〜−0.43%・cluster-api −0.14〜−0.23%（全 18 ペア同符号） |
+| sa4032 と `facts::deprecated` は、型検査が保持した `source_files` があり、`file` の名前が従来読んでいたパスと一致すればそれを使い、ディスクから読み直さない（V9-55。仕事量） | — | — | 0（`sa4032.rs` の `file_build_tags`、`deprecated.rs` の `deprecated_docs_by_offset`） | instructions はフル config で prometheus −0.21〜−1.10%・buildkit −0.37〜−0.66%・cluster-api −0.32〜−0.91%（全 12 ペア同符号）。包含は sa4032 0.058s → 0.022s、deprecated 0.050s → 0.017s |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2292,6 +2293,31 @@ scout の当たりは `value_is_live` でした。これは、代入ごとに関
 | cluster-api フル config | 124.34〜124.43G | 124.09〜124.21G | −0.14%・−0.20%・−0.23% |
 
 **次の候補**: V9-53 の一覧の残り（govet inline 1.62%、modernize 0.99%、nilness 0.96%）。SA4006 の残りは、本体の `inspect` 走査と `IdentIndex::build`（package ごとに 1 回）です。どちらも仕事そのものなので、ここで打ち止めとします。
+
+### V9-55 — sa4032 と deprecated fact は、型検査が保持したソースを読み直さない（**完了 / 2026-12-10。instructions フル config −0.21〜−0.66%**）
+
+prometheus のフル config（cold、CPU 合計 9.84s）で profile を取り直しました。`__open` の self が 6.1% あり、その呼び出し元のうち analyzer は次の 2 つでした。どちらも、型検査が既に読んで `source_files`（`syntax` と同じ並び）に保持しているファイルを、ディスクから開き直していました。
+
+- `sa4032::run`（包含 0.058s）。analysis AST はコメント無しでパースされるので、`file_build_tags_from_ast` は常に空になります。つまり**全ファイル**で `read_to_string` に落ちていました。
+- `facts::deprecated::run`（包含 0.050s）。`Deprecated:` の前置フィルタのために、全ファイルを `fs::read` していました。
+
+V9-23 では、この 2 つと `package_has_go_fix_inline` を合わせて「上限 1% 未満」として NO-GO にしていました。その後 V9-52〜54 で同じ規模（0.2〜0.4%）の変更を出荷しているので、基準をそろえて作りました（inline の側は V9-52 で済んでいます）。
+
+**直し方**: `pass.files()` の添字 `i` で `pkg().source_bytes(i)` を使います。ただし `file` の `FileSet` 上の名前が、従来読んでいたパス（sa4032 は `compiled_go_files[i]`、deprecated は basename で見つけたパス）と完全に一致するときだけです。一致しないとき（前段の読み込み失敗で添字がずれた、bytes が保持されていない、basename が重なる）は、従来どおりディスクから読みます。sa4032 で UTF-8 として不正なファイルは、`read_to_string` の失敗と同じく「タグ無し」になります。
+
+修正後の profile（同じ条件）では、`sa4032::run` は 0.058s → 0.022s、`deprecated::run` は 0.050s → 0.017s になりました。どちらも `__open` の呼び出し元から消えています。
+
+**出力の同一性**: A/B の全 24 run で、main とこのブランチの出力を sort して比べました。差分は 0 です（prometheus 174 行・buildkit 22 行・cluster-api 1,929 行）。golden の `staticcheck-sa`（SA4032 を含む）と SA1019 系 case は bytes を保持する経路を通ります。`guff-staticcheck` の単体テスト（`testdata/sa4032`）はディスクに落ちる経路を通ります。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、4 ラウンド。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus フル config | 100.63〜101.54G | 100.35〜100.48G | −1.10%・−0.28%・−0.21%・−0.32%（1 ペア目は大きく出る） |
+| buildkit フル config | 78.32〜78.65G | 77.80〜78.23G | −0.53%・−0.40%・−0.37%・−0.66% |
+| cluster-api フル config | 124.27〜125.20G | 123.80〜124.06G | −0.91%・−0.38%・−0.32%・−0.32% |
+
+**次の候補**: `__open` の残りは `guff_build::load_package_files`（3.3%。go list 代替の lister がファイル頭を読む）と、キャッシュ書き出しスレッド（`__open` 1.0%・`__rename` 1.3%）です。lister は仕事そのものですが、`open` 1 回あたりの CPU が大きいので、`O_CLOEXEC` 以外のフラグや、同じファイルを 2 回開いていないかを数える価値があります。scout が挙げた govet inline の `DepDecls::get`（self 0.048s）は未着手です。
 
 ## 4. 次のセッションへの引き継ぎ
 

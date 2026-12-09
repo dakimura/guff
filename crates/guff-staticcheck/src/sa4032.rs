@@ -31,8 +31,29 @@ fn file_build_tags(pass: &Pass<'_>, file_idx: usize, file: &guff::ast::File) -> 
     let Some(path) = pass.pkg().compiled_go_files.get(file_idx) else {
         return tags;
     };
-    let Ok(src) = std::fs::read_to_string(path) else {
-        return tags;
+    // The analysis AST is parsed without comments, so this runs for every
+    // file. Type-checking already read it and kept the bytes (`source_files`,
+    // parallel to `syntax`); reuse them when `file` was parsed from this very
+    // path (V9-55: the second `open`+`read` was 0.3% of prometheus CPU). A
+    // file that failed to read earlier shifts the indices — then the name
+    // check fails and the disk read below gives the old answer.
+    let held = pass
+        .pkg()
+        .source_bytes(file_idx)
+        .filter(|_| pass.fset().file(file.pos()).is_some_and(|f| Some(f.name()) == path.to_str()));
+    let owned;
+    let src: &str = match held {
+        Some(bytes) => match std::str::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(_) => return tags,
+        },
+        None => {
+            let Ok(read) = std::fs::read_to_string(path) else {
+                return tags;
+            };
+            owned = read;
+            &owned
+        }
     };
     for line in src.lines() {
         let text = line.trim();
