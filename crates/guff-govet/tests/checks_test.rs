@@ -67,6 +67,54 @@ fn fieldalignment_reports_size_and_pointer_bytes_at_the_struct_keyword() {
     );
 }
 
+/// The same fixture for a 32-bit target. Upstream reads `pass.TypesSizes`
+/// (`types.SizesFor("gc", GOARCH)`), so `GOARCH=386` (and `arm`, which
+/// golangci-lint 2.15.0 answers identically) halves every pointer and lets an
+/// `int64` sit on a 4-byte boundary: all sixteen rows change. guff used to
+/// compute with amd64's sizes whatever the target. Rows measured with
+/// golangci-lint 2.15.0, `GOOS=linux GOARCH=386`, cache cleaned.
+#[test]
+fn fieldalignment_uses_the_target_arch_sizes() {
+    let dir = support::testdata("fieldalignment");
+    let mut pkg = support::typecheck_pkg("example.com/govet/fieldalignment", &dir.join("bad.go"));
+    std::sync::Arc::make_mut(&mut pkg).types_sizes = guff_types::sizes_for("gc", "386");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, i64, String)> = support::run_analyzer_diagnostics(
+        fieldalignment_analyzer(),
+        &pkg,
+    )
+    .into_iter()
+    .map(|d| {
+        let p = fset.position(guff::position::Pos(d.pos as i64));
+        (p.line, p.column, d.message)
+    })
+    .collect();
+    got.sort();
+    let row = |line: i64, col: i64, msg: &str| (line, col, msg.to_string());
+    assert_eq!(
+        got,
+        vec![
+            row(16, 24, "sizeBoolInt64Bool has size 16 but the optimal size is 12 (allocator size class 16)"),
+            row(23, 20, "sizeWithArray has size 32 but the optimal size is 28 (allocator size class 32)"),
+            row(30, 19, "sizeWithTags has size 16 but the optimal size is 12 (allocator size class 16)"),
+            row(36, 22, "sizeWithComplex has size 24 but the optimal size is 20 (allocator size class 24)"),
+            row(45, 4, "struct has size 16 but the optimal size is 12 (allocator size class 16)"),
+            row(55, 23, "ptrsUint32String has 8 leading bytes of pointer data but optimal value is 4"),
+            row(61, 20, "ptrsStringPtr has 12 leading bytes of pointer data but optimal value is 8"),
+            row(66, 21, "ptrsArrayOfPtr has 12 leading bytes of pointer data but optimal value is 8"),
+            row(74, 20, "ptrsInterface has size 16 but the optimal size is 12 (allocator size class 16)"),
+            row(80, 14, "ptrsAny has 12 leading bytes of pointer data but optimal value is 8"),
+            row(85, 16, "ptrsSlice has 8 leading bytes of pointer data but optimal value is 4"),
+            row(90, 22, "ptrsMapChanFunc has 16 leading bytes of pointer data but optimal value is 12"),
+            row(97, 17, "ptrsString has 8 leading bytes of pointer data but optimal value is 4"),
+            row(105, 25, "ptrsGeneric has 12 leading bytes of pointer data but optimal value is 8"),
+            row(193, 20, "sameSizeClass has size 56 (allocator size class 64) but the optimal size is 52 (allocator size class 64)"),
+            row(200, 25, "pastSmallAllocator has size 40016 (uses global allocator) but the optimal size is 40012 leading to a waste of 4 bytes (0%)"),
+        ],
+        "fieldalignment findings on 386"
+    );
+}
+
 #[test]
 fn copylocks_flags_value_param() {
     let dir = support::testdata("copylocks");

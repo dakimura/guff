@@ -409,8 +409,10 @@ fn check_struct(pass: &Pass<'_>, node: &StructType, name: &str) -> Option<Diagno
     }
     let struct_ty = typ.underlying(arena);
 
-    // `pass.TypesSizes.Sizeof(unsafe.Pointer)` / `.Alignof(unsafe.Pointer)`.
-    let sizes = guff_types::default_sizes();
+    // `pass.TypesSizes.Sizeof(unsafe.Pointer)` / `.Alignof(unsafe.Pointer)`:
+    // the target's `GOARCH` (`types.SizesFor("gc", GOARCH)`), not amd64 — on
+    // 386 `struct{a bool; b int64; c bool}` is 16 bytes, optimal 12.
+    let sizes = pass.types_sizes();
     let s = GcSizes {
         word_size: sizes.word_size,
         max_align: sizes.max_align,

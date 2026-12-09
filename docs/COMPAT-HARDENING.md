@@ -39995,3 +39995,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **症状**: `func f[R t1](i I) { switch i.(type) { case R: } }` のように、interface でない制約（`t1`、`*t1`、alias、`[]int`）を持つ型パラメータを type switch の case や `x.(R)` に書くと、guff-types が `impossible type switch case: R … (missing method m)` を出し、パッケージ全体が ill-typed になっていた。exhaustive などの型を使う linter が黙って 0 件になる（v0.18 testdata の impossible/file.go で 2.15.0 は 15 件、guff は 0 件）。
 - **原因**: go/types の `assertableTo` は `IsInterface(T)` を見るが、型パラメータの `under(T)` は `tpar.iface()` で、常に interface になる（裸の制約は暗黙の `interface{ t1 }` に包まれる）。guff はこの包みを遅延で作るので、`underlying` が型パラメータ自身を返していた。`implements` は既に `type_param_iface` を先に呼んでいた。`assertable_to` も同じ形にした。
 - **fixture**: `compat/golden/cases/exhaustive-typeparam-case`（上流 v0.18.0 の impossible/file.go に本体を足したもの＋制約の形 8 通り、23 キー）は 2.15.0 と完全一致した。guff-types の単体テストでは go1.27.1 の `go vet` と文言を突き合わせた（本物の impossible case は残る）。
+
+### 2026-12-10 — cache salt に GOOS/GOARCH/CGO_ENABLED、fieldalignment を target の sizes に（Phase 10 core #2）
+
+- **症状**: 同じ cache で `GOARCH=amd64` の後に `GOARCH=386` を走らせると、ファイル集合が GOARCH で変わらない package では guff が amd64 の結果を返した（golangci-lint 2.16.0 の `computeGoEnvSalt` が直した挙動。2.15.0 も古い結果を返す）。加えて fieldalignment は cache と関係なく常に amd64 の sizes（`default_sizes()`）で計算していた。
+- **修正**: `GoEnvProbe` が `go env -json GOOS GOARCH CGO_ENABLED` を go list と並行に起動し、その値を salt に入れる（`go env` が失敗したら上流同様に salt から外すだけ）。fieldalignment は `pass.types_sizes()`（typecheck が GOARCH から作る `sizes_for("gc", arch)`）を使う。
+- **測定**: 上流 2.15.0 で fixture（`guff-govet/tests/testdata/fieldalignment`）を `GOOS=linux GOARCH=386`／`arm` で走らせると 16 行すべてが amd64 と違う（386 と arm は同じ答え）。その 16 行を単体テストに固定した。e2e は同じ `GUFF_CACHE` で amd64→386→amd64 の順に走らせ、各回が cache なしの答えと一致することを確かめた（PR 本文）。
+- **残り**: typecheck の arch は `GOARCH` の環境変数しか見ない（`go env -w GOARCH=…` は見ない。既定は amd64 で、arm64 と sizes が同じなので普段は差が出ない）。
+

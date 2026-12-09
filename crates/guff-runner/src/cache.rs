@@ -310,23 +310,92 @@ fn walkdir(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// Stable fingerprint for cache salt (analyzers + config + tool/Go versions).
+/// Stable fingerprint for cache salt (analyzers + config + tool/Go versions +
+/// target platform).
+///
+/// `go_env` is [`GoEnvProbe::finish`]'s text (golangci-lint 2.16.0's
+/// `computeGoEnvSalt`): without it a package whose file set does not change
+/// with `GOARCH` (no `_386.go` files) hands back the previous platform's
+/// results — fieldalignment's sizes, a `GOOS`-gated `//go:build` in a
+/// dependency's facts.
 pub fn build_salt(
     guff_version: &str,
     analyzer_names: &[&str],
     build_tags: &[String],
     settings_fingerprint: &str,
     go_version: &str,
+    go_env: &str,
 ) -> String {
     let mut names: Vec<&str> = analyzer_names.to_vec();
     names.sort_unstable();
     let mut tags = build_tags.to_vec();
     tags.sort();
     format!(
-        "guff={guff_version}\ngo={go_version}\nanalyzers={}\ntags={}\nsettings={settings_fingerprint}\n",
+        "guff={guff_version}\ngo={go_version}\nanalyzers={}\ntags={}\nsettings={settings_fingerprint}\n{go_env}",
         names.join(","),
         tags.join(",")
     )
+}
+
+/// The `go env` keys golangci-lint 2.16.0's `computeGoEnvSalt` mixes into the
+/// cache salt, in its order.
+pub const GO_ENV_SALT_KEYS: [&str; 3] = ["GOOS", "GOARCH", "CGO_ENABLED"];
+
+/// `go env -json GOOS GOARCH CGO_ENABLED`, started early so it runs alongside
+/// `go list` (`goenv.Get` in upstream's `computeGoEnvSalt`).
+///
+/// The values come from `go env`, not the process environment: an unset
+/// `GOARCH` is the toolchain's default, and `go env -w` / `$GOROOT/go.env` /
+/// `CGO_ENABLED`'s C-compiler probe all count.
+pub struct GoEnvProbe(Option<std::process::Child>);
+
+impl GoEnvProbe {
+    /// Spawn the probe with `env` (`KEY=value`, the loader's resolved
+    /// environment). A missing `go` yields an empty salt, as upstream only
+    /// warns when `goenv.Get` fails.
+    pub fn start(env: &[String]) -> Self {
+        let mut cmd = std::process::Command::new("go");
+        cmd.arg("env").arg("-json").args(GO_ENV_SALT_KEYS);
+        cmd.env_clear();
+        for entry in env {
+            if let Some((k, v)) = entry.split_once('=') {
+                cmd.env(k, v);
+            }
+        }
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        Self(cmd.spawn().ok())
+    }
+
+    /// Wait for the probe; `KEY="value"` lines (upstream's `%s=%q`), or empty
+    /// when `go env` failed.
+    pub fn finish(self) -> String {
+        let Some(child) = self.0 else {
+            return String::new();
+        };
+        let Ok(out) = child.wait_with_output() else {
+            return String::new();
+        };
+        if !out.status.success() {
+            return String::new();
+        }
+        go_env_salt_text(&String::from_utf8_lossy(&out.stdout))
+    }
+}
+
+/// [`GoEnvProbe::finish`]'s formatting of `go env -json` output.
+pub fn go_env_salt_text(json: &str) -> String {
+    let Ok(values) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(json)
+    else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for key in GO_ENV_SALT_KEYS {
+        let value = values.get(key).map(String::as_str).unwrap_or("");
+        out.push_str(&format!("{key}={value:?}\n"));
+    }
+    out
 }
 
 /// Best-effort Go toolchain version (empty when unavailable).
@@ -1053,9 +1122,31 @@ pub fn save_to_cache(
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use guff::position::FileSet;
     use std::sync::Arc;
     use tempfile::TempDir;
+
+    #[test]
+    fn salt_changes_with_each_go_env_value() {
+        // golangci-lint 2.16.0's `computeGoEnvSalt`: GOOS, GOARCH and
+        // CGO_ENABLED each split the cache; the same values share it.
+        let env = |os: &str, arch: &str, cgo: &str| {
+            go_env_salt_text(&format!(
+                r#"{{"CGO_ENABLED": "{cgo}", "GOARCH": "{arch}", "GOOS": "{os}"}}"#
+            ))
+        };
+        let salt = |go_env: &str| build_salt("v", &["govet"], &[], "s", "go1.27.1", go_env);
+        let base = env("linux", "amd64", "1");
+        assert_eq!(base, "GOOS=\"linux\"\nGOARCH=\"amd64\"\nCGO_ENABLED=\"1\"\n");
+        assert_eq!(salt(&base), salt(&env("linux", "amd64", "1")));
+        assert_ne!(salt(&base), salt(&env("linux", "386", "1")));
+        assert_ne!(salt(&base), salt(&env("darwin", "amd64", "1")));
+        assert_ne!(salt(&base), salt(&env("linux", "amd64", "0")));
+        // A failed `go env` (upstream only warns) leaves the rest of the salt.
+        assert_eq!(go_env_salt_text("not json"), "");
+        assert_ne!(salt(&base), salt(""));
+    }
 
     #[test]
     fn hex_encode_matches_format() {
