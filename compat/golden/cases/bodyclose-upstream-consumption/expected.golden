@@ -1,0 +1,15 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh bodyclose-upstream-consumption
+# Produced by running golangci-lint on compat/golden/cases/bodyclose-upstream-consumption/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+consumption/consumption.go:105:23:bodyclose::response body must be closed and consumed
+consumption/consumption.go:117:23:bodyclose::response body must be closed and consumed
+consumption/consumption.go:143:23:bodyclose::response body must be closed and consumed
+consumption/consumption.go:152:23:bodyclose::response body must be closed and consumed
+consumption/consumption.go:166:23:bodyclose::response body must be closed and consumed
+consumption/consumption.go:180:21:bodyclose::response body must be closed and consumed
+consumption/consumption.go:189:21:bodyclose::response body must be closed and consumed

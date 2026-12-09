@@ -30,7 +30,7 @@
 | asasalint | ✅ | |
 | asciicheck | ✅ | |
 | bidichk | ✅ | |
-| bodyclose | 🟡 | AST 近似。SSA 完全パリティは DEFERRED（→ R13/R17） |
+| bodyclose | ✅ | 上流 `isopen`/`calledInFunc`/`isCloseCall` を buildir SSA の referrer 走査としてそのまま移植（DebugRef は除外）。上流 857993a testdata（`a`・`consumption`）を golden 化（`bodyclose-upstream`・`bodyclose-upstream-consumption`） |
 | canonicalheader | ✅ | |
 | clickhouselint | ✅ | |
 | containedctx | ✅ | |

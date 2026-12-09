@@ -1,0 +1,20 @@
+# Golden case: timakin/bodyclose 857993a2939c's `consumption` testdata, which
+# upstream's `consumption_test.go` runs with `check-consumption` set; vendored
+# verbatim (MIT, LICENSE next to it).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+  settings:
+    bodyclose:
+      check-consumption: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
