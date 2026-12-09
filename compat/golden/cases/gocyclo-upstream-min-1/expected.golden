@@ -1,0 +1,41 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gocyclo-upstream-min-1
+# Produced by running golangci-lint on compat/golden/cases/gocyclo-upstream-min-1/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+shapes/shapes.go:33:1:gocyclo::cyclomatic complexity 2 of func `notIgnoredExtraWords` is high (> 1)
+shapes/shapes.go:41:1:gocyclo::cyclomatic complexity 2 of func `notIgnoredUpperCase` is high (> 1)
+shapes/shapes.go:49:1:gocyclo::cyclomatic complexity 2 of func `notIgnoredBlockComment` is high (> 1)
+shapes/shapes.go:67:1:gocyclo::cyclomatic complexity 2 of func `notIgnoredDetachedComment` is high (> 1)
+shapes/shapes.go:74:1:gocyclo::cyclomatic complexity 2 of func `notIgnoredTrailingComment` is high (> 1)
+shapes/shapes.go:81:1:gocyclo::cyclomatic complexity 2 of func `notIgnoredDirectiveInBody` is high (> 1)
+shapes/shapes.go:99:1:gocyclo::cyclomatic complexity 3 of func `(*T).notIgnoredMethod` is high (> 1)
+shapes/shapes.go:116:1:gocyclo::cyclomatic complexity 2 of func `(*G).notIgnoredGenericMethod` is high (> 1)
+shapes/shapes.go:134:26:gocyclo::cyclomatic complexity 2 of func `notIgnoredGroupedSpec` is high (> 1)
+shapes/shapes.go:158:31:gocyclo::cyclomatic complexity 2 of func `pairA` is high (> 1)
+upstream/cases.go:6:1:gocyclo::cyclomatic complexity 2 of func `c2` is high (> 1)
+upstream/cases.go:12:1:gocyclo::cyclomatic complexity 2 of func `c2default` is high (> 1)
+upstream/cases.go:19:1:gocyclo::cyclomatic complexity 2 of func `c2multi` is high (> 1)
+upstream/cases.go:25:1:gocyclo::cyclomatic complexity 3 of func `c3` is high (> 1)
+upstream/cases.go:32:1:gocyclo::cyclomatic complexity 3 of func `c3default` is high (> 1)
+upstream/cases.go:40:1:gocyclo::cyclomatic complexity 3 of func `c3nested` is high (> 1)
+upstream/comms.go:5:1:gocyclo::cyclomatic complexity 2 of func `comm2` is high (> 1)
+upstream/comms.go:11:1:gocyclo::cyclomatic complexity 2 of func `comm2default` is high (> 1)
+upstream/comms.go:18:1:gocyclo::cyclomatic complexity 3 of func `comm3` is high (> 1)
+upstream/comms.go:25:1:gocyclo::cyclomatic complexity 3 of func `comm3default` is high (> 1)
+upstream/comms.go:33:1:gocyclo::cyclomatic complexity 3 of func `comm3nested` is high (> 1)
+upstream/ifs.go:6:1:gocyclo::cyclomatic complexity 2 of func `f2` is high (> 1)
+upstream/ifs.go:11:1:gocyclo::cyclomatic complexity 2 of func `f2else` is high (> 1)
+upstream/ifs.go:17:1:gocyclo::cyclomatic complexity 3 of func `f3` is high (> 1)
+upstream/ifs.go:24:1:gocyclo::cyclomatic complexity 3 of func `f3nested` is high (> 1)
+upstream/literals.go:8:12:gocyclo::cyclomatic complexity 2 of func `lit2` is high (> 1)
+upstream/literals.go:13:12:gocyclo::cyclomatic complexity 3 of func `lit3` is high (> 1)
+upstream/loops.go:3:1:gocyclo::cyclomatic complexity 2 of func `l2` is high (> 1)
+upstream/loops.go:8:1:gocyclo::cyclomatic complexity 3 of func `l3` is high (> 1)
+upstream/loops.go:15:1:gocyclo::cyclomatic complexity 2 of func `l2range` is high (> 1)
+upstream/loops.go:20:1:gocyclo::cyclomatic complexity 4 of func `l4` is high (> 1)
+upstream/methods.go:8:1:gocyclo::cyclomatic complexity 2 of func `(S).m2` is high (> 1)
+upstream/methods.go:16:1:gocyclo::cyclomatic complexity 2 of func `(*S).m2ptr` is high (> 1)

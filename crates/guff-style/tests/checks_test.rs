@@ -5163,6 +5163,64 @@ fn gocyclo_respects_min_complexity_setting() {
     );
 }
 
+fn gocyclo_names_at_min_0(file: &str) -> Vec<String> {
+    use std::sync::Arc;
+
+    use guff_analysis::SettingsBag;
+    use guff_runner::RunnerOptions;
+    use guff_style::GocycloOptions;
+
+    let pkg = support::typecheck_fixture("gocyclo", "example.com/gocyclo/shapes", file);
+    let mut bag = SettingsBag::new();
+    bag.insert("gocyclo", GocycloOptions { min_complexity: 0 });
+    let mut names: Vec<String> = support::run_analyzer_with_settings(
+        gocyclo(),
+        &pkg,
+        &RunnerOptions {
+            settings: Arc::new(bag),
+            ..RunnerOptions::default()
+        },
+    )
+    .iter()
+    .map(|m| {
+        let m = format!("{m:?}");
+        let start = m.find("of func `").expect("func name") + "of func `".len();
+        let end = start + m[start..].find('`').expect("closing backquote");
+        m[start..end].to_string()
+    })
+    .collect();
+    names.sort();
+    names
+}
+
+/// `//gocyclo:ignore` (fzipp/gocyclo v0.6.0 `directives.go`): FuncDecl doc and
+/// GenDecl doc only, exact `ignore` after `TrimSpace`. Every placement in the
+/// fixture is also a golden case (`gocyclo-upstream-min-0`).
+#[test]
+fn gocyclo_ignore_directive() {
+    assert_eq!(
+        gocyclo_names_at_min_0("upstream-v0.6.0/ignores.go"),
+        ["notIgnoredNotADirective", "notIgnoredUnknownDirective"]
+    );
+    assert_eq!(
+        gocyclo_names_at_min_0("shapes/shapes.go"),
+        [
+            "(*G).notIgnoredGenericMethod",
+            "(*T).notIgnoredMethod",
+            "notIgnoredBlockComment",
+            "notIgnoredDetachedComment",
+            "notIgnoredDirectiveInBody",
+            "notIgnoredExtraWords",
+            "notIgnoredGroupedPlain",
+            "notIgnoredGroupedSpec",
+            "notIgnoredTrailingComment",
+            "notIgnoredUpperCase",
+            "pairA",
+            "pairA",
+        ]
+    );
+}
+
 #[test]
 fn dogsled_respects_max_blank_identifiers_setting() {
     use std::sync::Arc;

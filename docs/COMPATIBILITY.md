@@ -66,7 +66,7 @@
 | gocognit | 🟡 | 計測・閾値は対応。`gocognit:ignore` コメント除外は DEFERRED |
 | goconst | ✅ | |
 | gocritic | ✅ | |
-| gocyclo | 🟡 | 計測・閾値は対応。`gocyclo:ignore` コメント除外は DEFERRED |
+| gocyclo | ✅ | 計測・閾値・`//gocyclo:ignore`（FuncDecl と GenDecl の doc）に対応。上流 v0.6.0 testdata を golden 化（`gocyclo-upstream-min-*`） |
 | godoclint | ✅ | strict / extra rules は一部 DEFERRED |
 | godot | ✅ | |
 | godox | ✅ | |

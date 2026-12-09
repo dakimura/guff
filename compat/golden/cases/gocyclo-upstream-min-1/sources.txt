@@ -1,0 +1,13 @@
+# fzipp/gocyclo v0.6.0's own testdata (testdata/*.go; under upstream/ here
+# because `./...` skips testdata/ directories; the directory/ and ignore/
+# trees only exercise path walking), verbatim, plus //gocyclo: directive
+# placements upstream's ignores.go does not reach.
+upstream/cases.go     crates/guff-style/tests/testdata/gocyclo/upstream-v0.6.0/cases.go
+upstream/comms.go     crates/guff-style/tests/testdata/gocyclo/upstream-v0.6.0/comms.go
+upstream/ifs.go       crates/guff-style/tests/testdata/gocyclo/upstream-v0.6.0/ifs.go
+upstream/ignores.go   crates/guff-style/tests/testdata/gocyclo/upstream-v0.6.0/ignores.go
+upstream/literals.go  crates/guff-style/tests/testdata/gocyclo/upstream-v0.6.0/literals.go
+upstream/loops.go     crates/guff-style/tests/testdata/gocyclo/upstream-v0.6.0/loops.go
+upstream/methods.go   crates/guff-style/tests/testdata/gocyclo/upstream-v0.6.0/methods.go
+testdata/operators.go  crates/guff-style/tests/testdata/gocyclo/upstream-v0.6.0/operators.go
+shapes/shapes.go       crates/guff-style/tests/testdata/gocyclo/shapes/shapes.go

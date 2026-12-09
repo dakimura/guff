@@ -454,7 +454,7 @@ A〜G に分解し、各タスク（R番号）に「目的 / なぜ必要 / ど�
 
 #### R14. スタンドアロン linter 🟡 部分完了
 - **目的**: `guff-revive`（独自ルールエンジン）/ `guff-misspell` / `guff-dupl` / `guff-style` バンドル / `guff-comment` / `guff-import`。実装済みは §3.3。
-- **残**: revive の未実装 rule、`gocyclo:ignore` / `gocognit:ignore` 等のコメント除外、tagalign StrictStyle、wsl(v4) 完全パリティ、各種 SuggestedFix。
+- **残**: revive の未実装 rule、`gocognit:ignore` 等のコメント除外（gocyclo は対応済み）、tagalign StrictStyle、wsl(v4) 完全パリティ、各種 SuggestedFix。
 
 #### R15. formatter（`guff-fmt` + `guff fmt` サブコマンド）✅ 完了 (2026-07-17)
 - gofmt / gofumpt / goimports / gci / golines / **swaggo**（`swag fmt` 経由）をシステムバイナリで実装。enable 順チェーン、`formatters.enable` / `settings` / `exclusions.paths` / `exclusions.generated`（`lax` 既定 / `strict` / `disable`）配線。フラグ: `-E/--enable` / `-d/--diff`（TTY で ANSI 色付け・`--no-color`）/ `--stdin` / `-c` / `--no-config`。enable 空 → gofmt フォールバック。
