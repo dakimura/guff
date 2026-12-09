@@ -888,19 +888,6 @@ fn minmax_symbol_is_builtin(pass: &Pass<'_>, sym: &str, pos: u32) -> bool {
     }
 }
 
-fn is_float_expr(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let Some(tav) = info.types.get(&expr.id()) else {
-        return false;
-    };
-    is_float(&artifacts.types, tav.typ.underlying(&artifacts.types))
-}
-
 fn field_type_is_struct(pass: &Pass<'_>, field: &Field) -> bool {
     let Some(ty) = field.ty.as_ref() else {
         return false;
@@ -1303,7 +1290,7 @@ fn check_minmax_block(pass: &Pass<'_>, file: &File, list: &[Stmt], pending: &mut
         }
         // `maybeNaN(tLHS)` — upstream asks the *assigned* variable's type, once,
         // before either pattern runs.
-        if is_float_expr(pass, lhs) {
+        if !minmax_lhs_not_nan(pass, lhs) {
             continue;
         }
         // `lhs0` was allowed to stand in for `rhs0` in the matching above, but
@@ -1432,22 +1419,81 @@ fn doc_comment_start(file: &File, src: Option<&[u8]>, decl_pos: u32) -> u32 {
     u32::try_from(base + line_start as i64).unwrap_or(decl_pos)
 }
 
-/// `maybeNaN`, conservatively.
+/// `maybeNaN` (x/tools v0.52.0 `modernize/minmax.go:285`): whether `typ` is,
+/// or may be, a floating-point type. Upstream takes the *core type* and fails
+/// safe (true) when there is none, so `T ~int | ~int64` counts as possibly-NaN
+/// in v0.52.0 (v0.53.0 switches to the type set; see PHASE10-LEDGER xtools #9),
+/// while `T ~int` and `T int` do not. An interface type (`any`,
+/// `fmt.Stringer`) has no core type either.
 ///
-/// Upstream takes the *core type* and fails safe when there is none, so a type
-/// parameter whose terms disagree is treated as possibly-NaN. This treats every
-/// type parameter that way, which can only make guff report less: a generic
-/// `min[T constraints.Integer]` is the one shape it declines and upstream does
-/// not, and no corpus target writes one.
+/// Used by both minmax `if` patterns (on the assigned variable's type, once,
+/// as upstream does before calling `check`) and by the user-defined min/max
+/// removal (on each parameter's type).
 fn minmax_maybe_nan(pass: &Pass<'_>, typ: TypeId) -> bool {
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return true;
     };
-    let resolved = unalias_readonly(&artifacts.types, typ);
-    if matches!(artifacts.types.get(resolved), TypeData::TypeParam(_)) {
-        return true;
+    let ta = &artifacts.types;
+    minmax_core_type(ta, typ).map_or(true, |core| is_float(ta, core))
+}
+
+/// `typeparams.CoreType(t)`, read-only, for [`minmax_maybe_nan`] only.
+///
+/// guff-types builds a type parameter's implicit constraint interface lazily
+/// (`type_param_iface` needs `&mut`), so `underlying(T)` may still be `T`
+/// itself: the bound is read directly instead. A bound that is not an
+/// interface (`[T MyInt]`) is the single-term type set `{MyInt}`. A type set
+/// that was never computed counts as "no core type" (fail safe).
+fn minmax_core_type(ta: &guff_types::arena::TypeArena, typ: TypeId) -> Option<TypeId> {
+    let t = unalias_readonly(ta, typ);
+    let iface = match ta.get(t) {
+        TypeData::TypeParam(tp) => {
+            let bound = unalias_readonly(ta, tp.constraint()?);
+            let bu = bound.underlying(ta);
+            if !matches!(ta.get(bu), TypeData::Interface(_)) {
+                return Some(bu);
+            }
+            bu
+        }
+        _ => {
+            let u = t.underlying(ta);
+            if !matches!(ta.get(u), TypeData::Interface(_)) {
+                return Some(u);
+            }
+            u
+        }
+    };
+    let TypeData::Interface(i) = ta.get(iface) else {
+        return None;
+    };
+    // `NormalTerms`: no terms (the set of all types, or an empty set) means no
+    // core type.
+    let terms = i.cached_typeset()?.term_types()?;
+    // `types.Identical` on the terms' underlying types. `byte` and `rune` are
+    // Basic values of their own in guff-types (`init_alias_basics`), so Basic
+    // terms compare by kind: `[T R | int32]` with `type R rune` has core type
+    // int32. Other types compare by id, which can only fail safe.
+    let same = |a: TypeId, b: TypeId| match (ta.get(a), ta.get(b)) {
+        (TypeData::Basic(x), TypeData::Basic(y)) => x.kind() == y.kind(),
+        _ => a == b,
+    };
+    let mut core: Option<TypeId> = None;
+    for term in terms {
+        let tu = unalias_readonly(ta, term).underlying(ta);
+        match core {
+            None => core = Some(tu),
+            Some(c) if same(c, tu) => {}
+            Some(_) => return None,
+        }
     }
-    is_float(&artifacts.types, resolved.underlying(&artifacts.types))
+    core
+}
+
+/// `info.TypeOf(lhs)` for minmax's `if a < b { lhs = rhs }`, then
+/// `!maybeNaN(tLHS)`. A blank `_` has no type, and upstream then skips the
+/// statement altogether (`tLHS != nil && ...`).
+fn minmax_lhs_not_nan(pass: &Pass<'_>, lhs: &Expr) -> bool {
+    type_of(pass, lhs).is_some_and(|t| !minmax_maybe_nan(pass, t))
 }
 
 /// `checkMinMaxPattern`: an `if cmp { return t }` whose "false" result is `f`,
@@ -1742,8 +1788,10 @@ fn check_minmax(pass: &Pass<'_>, file: &File, if_stmt: &IfStmt, pending: &mut Ve
     } else {
         return;
     }
-    // Skip floats (NaN concerns).
-    if is_float_expr(pass, a) || is_float_expr(pass, b) {
+    // `maybeNaN(tLHS)` on the assigned variable's type (x/tools v0.52.0
+    // `modernize/minmax.go:237`), not on the operands: `var x any` declines
+    // even when `a` and `b` are ints.
+    if !minmax_lhs_not_nan(pass, &tassign.lhs[0]) {
         return;
     }
     let sym = if sign < 0 { "min" } else { "max" };

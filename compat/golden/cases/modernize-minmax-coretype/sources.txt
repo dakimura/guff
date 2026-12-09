@@ -1,0 +1,10 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+p/p.go  crates/guff-style/tests/testdata/modernize/minmax-coretype/p/p.go
+u1/u1.go  crates/guff-style/tests/testdata/modernize/minmax-coretype/u1/u1.go
+u2/u2.go  crates/guff-style/tests/testdata/modernize/minmax-coretype/u2/u2.go
+u3/u3.go  crates/guff-style/tests/testdata/modernize/minmax-coretype/u3/u3.go
+u4/u4.go  crates/guff-style/tests/testdata/modernize/minmax-coretype/u4/u4.go
+u5/u5.go  crates/guff-style/tests/testdata/modernize/minmax-coretype/u5/u5.go
+u7/u7.go  crates/guff-style/tests/testdata/modernize/minmax-coretype/u7/u7.go
+u8/u8.go  crates/guff-style/tests/testdata/modernize/minmax-coretype/u8/u8.go
