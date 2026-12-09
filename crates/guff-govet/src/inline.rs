@@ -270,19 +270,31 @@ fn package_has_go_fix_inline(pass: &Pass<'_>) -> bool {
     // compiled list does not cover) are read. `source_files` is parallel to
     // `syntax`, which holds only the files that parsed — so an index into
     // `compiled_go_files` addresses it correctly only when nothing was dropped.
-    let aligned = pass.pkg().source_files.len() == pass.pkg().compiled_go_files.len();
-    for (i, path) in pass
-        .pkg()
-        .compiled_go_files
+    //
+    // `go_files` almost always repeats `compiled_go_files` (they differ only
+    // for cgo); a repeated path was already probed above, from the retained
+    // bytes or from disk, and probing it again cannot change the answer. On
+    // prometheus `./...` every one of the 1,188 reads this loop made was such
+    // a repeat.
+    let compiled = &pass.pkg().compiled_go_files;
+    let aligned = pass.pkg().source_files.len() == compiled.len();
+    let probed: rustc_hash::FxHashSet<&std::path::Path> =
+        compiled.iter().map(|p| p.as_path()).collect();
+    for (i, path) in compiled
         .iter()
-        .chain(pass.pkg().go_files.iter())
+        .chain(
+            pass.pkg()
+                .go_files
+                .iter()
+                .filter(|p| !probed.contains(p.as_path())),
+        )
         .enumerate()
     {
         let owned;
         let src: &[u8] = match pass
             .pkg()
             .source_bytes(i)
-            .filter(|_| aligned && i < pass.pkg().compiled_go_files.len())
+            .filter(|_| aligned && i < compiled.len())
         {
             Some(bytes) => bytes,
             None => match fs::read(path) {
