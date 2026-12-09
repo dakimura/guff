@@ -1,4 +1,4 @@
 # Source files materialized into the case work dir before each run.
 # Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
-# bodyclose 857993a2939c passes/bodyclose/testdata/src/consumption.
-consumption/consumption.go  crates/guff-context/tests/testdata/bodyclose/upstream-857993a2939c/consumption/consumption.go
+# bodyclose 8bb60b19bea4 passes/bodyclose/testdata/src/consumption.
+consumption/consumption.go  crates/guff-context/tests/testdata/bodyclose/upstream-8bb60b19bea4/consumption/consumption.go

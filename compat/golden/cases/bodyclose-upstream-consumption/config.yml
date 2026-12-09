@@ -1,4 +1,4 @@
-# Golden case: timakin/bodyclose 857993a2939c's `consumption` testdata, which
+# Golden case: timakin/bodyclose 8bb60b19bea4's `consumption` testdata, which
 # upstream's `consumption_test.go` runs with `check-consumption` set; vendored
 # verbatim (MIT, LICENSE next to it).
 version: "2"

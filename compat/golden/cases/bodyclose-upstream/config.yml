@@ -1,5 +1,5 @@
-# Golden case: timakin/bodyclose 857993a2939c's own testdata (the version
-# golangci-lint 2.15.0 pins), package `a` whole — the one `bodyclose_test.go`
+# Golden case: timakin/bodyclose 8bb60b19bea4's own testdata (the version
+# golangci-lint 2.16.0 pins), package `a` whole — the one `bodyclose_test.go`
 # runs — vendored verbatim (MIT, LICENSE next to it) except the GOPATH-style
 # import of `handledresponse`, rewritten to example.com/… . The
 # `bodyclose-handled` case keeps the directive-only subset.

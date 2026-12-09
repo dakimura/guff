@@ -32,3 +32,6 @@ fieldblock/fieldblock.go   crates/guff-context/tests/testdata/bodyclose/fieldblo
 # The httptest exemption is on the static callee's own name: a method value
 # (`Result$bound`) and a method expression (`Result$thunk`) still report.
 boundresult/boundresult.go   crates/guff-context/tests/testdata/bodyclose/boundresult.go
+# isHeadCall: which HEAD calls are exempt (the static callee is net/http's
+# Head) and which still report (method value/expression wrappers, other Heads).
+head/head.go   crates/guff-context/tests/testdata/bodyclose/head.go

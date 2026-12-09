@@ -40039,3 +40039,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **recvcheck v0.3.2**: 既定の除外に `*.UnmarshalJSONFrom` を足した（`MarshalJSONTo` は足していない）。`disable-builtin: true` なら引き続き報告する。
 - **golden**: `funcorder-bare-ctor`（値・ポインタの戻り値、`Mustard`／`NewFoo`、小文字、struct method の後ろ、非 struct の戻り値 `int`／`[]Foo`、5 keys）、`recvcheck-jsonfrom`（2 keys）、`recvcheck-jsonfrom-disable`（4 keys）。どれも 2.16.0 と完全一致。2.15.0 では funcorder 3 keys・recvcheck 4 keys になり、差が台帳どおりであることも確かめた。
 - **regen の注意**: PATH の `golangci-lint` は 2.15.0 のまま。regen には `GOLANGCI_LINT_BIN=compat/.tools/golangci-lint-2.16.0/golangci-lint` を渡す（expected.golden のヘッダの版を必ず見る）。
+
+### 2026-12-10 — bodyclose の `isHeadCall` と `gzip.NewReader`（Phase 10 linters-c #9・#10）
+
+- **#9 isHeadCall**: static callee が `net/http.Head`、または受け手（Pointer を外す）が `*types.Named` の `net/http.Client` の `Head` なら response の生成元にしない。上流は `isopen` と `getReqCall` の 2 箇所で呼ぶが、`getReqCall` の呼び出し元は `isopen` だけなので guff は `req_call` の 1 箇所に入れた。guff-ssa は依存関数の `pkg` を空にするので、package は callee の object で見て、`$bound`／`$thunk` は関数名（`Head$bound` ≠ `Head`）で外す（httptest 例外と同じ）。
+- **#10**: `compress/gzip.NewReader` を消費関数に追加。
+- **testdata**: `crates/guff-context/tests/testdata/bodyclose/upstream-857993a2939c` を `upstream-8bb60b19bea4` に改名し、issue78.go を追加・consumption.go を差し替えた（他のファイルは両版で同一）。
+- **golden**: bodyclose-upstream（＋issue78 の Get 2 件）、bodyclose-upstream-consumption（gzip の関数が増えても 7 keys）、bodyclose（＋head.go 5 keys: method value・method expression・非 Client の `Head`・自前の `Head`・Head の後の Get。`h := http.Head` の関数値と値埋め込み `struct{ http.Client }` は外れる）。どれも 2.16.0 と完全一致。
+

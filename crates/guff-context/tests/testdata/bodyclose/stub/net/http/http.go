@@ -35,6 +35,10 @@ func (c *Client) Do(req *Request) (*Response, error) {
 	return nil, nil
 }
 
+func (c *Client) Head(url string) (*Response, error) {
+	return nil, nil
+}
+
 func NewRequest(method, url string, body any) (*Request, error) {
 	return nil, nil
 }
