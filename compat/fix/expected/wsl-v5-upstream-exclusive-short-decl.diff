@@ -1,0 +1,23 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-exclusive-short-decl
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-exclusive-short-decl/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/exclusive_short_decl/exclusive_short_decl.go
++++ b/exclusive_short_decl/exclusive_short_decl.go
+@@ -10,7 +10,9 @@
+ 	c = 1
+ 
+ 	d := 1
+-	a = 3  // want `missing whitespace above this line \(invalid statement above assign\)`
++
++	a = 3 // want `missing whitespace above this line \(invalid statement above assign\)`
++
+ 	e := 4 // want `missing whitespace above this line \(invalid statement above assign\)`
+ 
+ 	_, _, _, _, _ = a, b, c, d, e

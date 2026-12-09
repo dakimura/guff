@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-cuddle-group
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-cuddle-group/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+cuddle_group/cuddle_group.go:17:2:wsl_v5::missing whitespace above this line (too many statements above if)
+cuddle_group/cuddle_group.go:28:1:wsl_v5::unnecessary whitespace (err)
+cuddle_group/cuddle_group.go:60:2:wsl_v5::missing whitespace above this line (too many statements above if)
+cuddle_group/cuddle_group.go:71:2:wsl_v5::missing whitespace above this line (too many statements above if)
+cuddle_group/cuddle_group.go:81:2:wsl_v5::missing whitespace above this line (too many statements above if)
+cuddle_group/cuddle_group.go:93:2:wsl_v5::missing whitespace above this line (no shared variables above if)
+cuddle_group/cuddle_group.go:104:2:wsl_v5::missing whitespace above this line (too many statements above for)
+cuddle_group/cuddle_group.go:112:2:wsl_v5::missing whitespace above this line (too many statements above switch)
+cuddle_group/cuddle_group.go:123:2:wsl_v5::missing whitespace above this line (too many statements above go)
+cuddle_group/cuddle_group.go:129:2:wsl_v5::missing whitespace above this line (too many statements above defer)
+cuddle_group/cuddle_group.go:137:2:wsl_v5::missing whitespace above this line (too many statements above if)
+cuddle_group/cuddle_group.go:151:3:wsl_v5::missing whitespace above this line (too many statements above if)

@@ -1,0 +1,23 @@
+# Golden case: wsl v5.9.0's own testdata, with_config/append_only, under upstream's
+# TestWithConfig/TestDefaultConfig config `NoChecks() + CheckAppend`.
+# See sources.txt for the tree and its edits.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wsl_v5
+  settings:
+    wsl_v5:
+      default: none
+      enable: [append]
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -1,0 +1,23 @@
+# Golden case: wsl v5.9.0's own testdata, with_config/after_stmts, under upstream's
+# TestWithConfig/TestDefaultConfig config `NoChecks() + CheckAfterDecl/Defer/Expr/Go`.
+# See sources.txt for the tree and its edits.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wsl_v5
+  settings:
+    wsl_v5:
+      default: none
+      enable: [after-decl, after-defer, after-expr, after-go]
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

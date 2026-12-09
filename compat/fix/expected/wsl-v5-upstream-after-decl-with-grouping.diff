@@ -1,0 +1,49 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-after-decl-with-grouping
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-after-decl-with-grouping/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/after_decl_with_grouping/after_decl_with_grouping.go
++++ b/after_decl_with_grouping/after_decl_with_grouping.go
+@@ -4,8 +4,11 @@
+ 
+ func twoVarsMissing() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)` `missing whitespace below this line \(after-decl\)`
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
++
+ 	fmt.Println(a, b)
+ }
+ 
+@@ -21,9 +24,12 @@
+ func threeVarsMissing() {
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)` `missing whitespace below this line \(after-decl\)`
+-	var a = 1
+-	var b = 2
+-	var c = 3
++	var (
++		a = 1
++		b = 2
++		c = 3
++	)
++
+ 	fmt.Println(a, b, c)
+ }
+ 
+@@ -42,5 +48,6 @@
+ 		a = 1
+ 		b = 2
+ 	) // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(a, b)
+ }

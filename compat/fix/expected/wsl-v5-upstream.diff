@@ -1,0 +1,2625 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/default_config/assign/assign.go
++++ b/default_config/assign/assign.go
+@@ -29,6 +29,7 @@
+ 	x := "c"
+ 	s = append(s, x)
+ 	y := "e"
++
+ 	s = append(s, "d") // want `missing whitespace above this line \(no shared variables above append\)`
+ 	s = append(s, y)
+ }
+@@ -67,11 +68,13 @@
+ 	if x > 0 {
+ 		return
+ 	}
++
+ 	x = 2 // want `missing whitespace above this line \(invalid statement above assign\)`
+ }
+ 
+ func decl() {
+ 	var x string
++
+ 	y := "" // want `missing whitespace above this line \(invalid statement above assign\)`
+ 
+ 	_, _ = x, y
+--- a/default_config/branch/branch.go
++++ b/default_config/branch/branch.go
+@@ -71,6 +71,7 @@
+ 				fmt.Println("")
+ 				fmt.Println("")
+ 				fmt.Println("")
++
+ 				break // want `missing whitespace above this line \(too many lines above branch\)`
+ 			}
+ 
+@@ -78,6 +79,7 @@
+ 				fmt.Println("")
+ 				fmt.Println("")
+ 				fmt.Println("")
++
+ 				continue // want `missing whitespace above this line \(too many lines above branch\)`
+ 			}
+ 
+@@ -85,6 +87,7 @@
+ 				fmt.Println("")
+ 				fmt.Println("")
+ 				fmt.Println("")
++
+ 				goto START // want `missing whitespace above this line \(too many lines above branch\)`
+ 			}
+ 		}
+@@ -92,6 +95,7 @@
+ 		fmt.Println("")
+ 		fmt.Println("")
+ 		fmt.Println("")
++
+ 		fallthrough // want `missing whitespace above this line \(too many lines above branch\)`
+ 	case 2:
+ 	}
+--- a/default_config/decl/decl.go
++++ b/default_config/decl/decl.go
+@@ -2,29 +2,36 @@
+ 
+ func fn1() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
+ 
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+-	const c = 3
+-	const d = 4
++	const (
++		c = 3
++		d = 4
++	)
+ 
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +3 `missing whitespace above this line \(invalid statement above assign\)`
+ 	e := 5
++
+ 	var f = 6
++
+ 	g := 7
+ 
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+-	var h = 1
+-	var i = a
++	var (
++		h = 1
++		i = a
++	)
+ 
+ 	_, _, _, _, _, _, _, _, _ = a, b, c, d, e, f, g, h, i
+ }
+ 
+ func fn2() {
+ 	var x = func() int { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		return 1
+ 	}()
+ 
+@@ -35,10 +42,12 @@
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
+-	var c = 3
+-	var d = 4
++	var (
++		a = 1
++		b = 2
++		c = 3
++		d = 4
++	)
+ 
+ 	_, _, _, _ = a, b, c, d
+ }
+@@ -48,8 +57,6 @@
+ 	var (
+ 		a = 1
+ 		b = 2
+-	)
+-	var (
+ 		c = 3
+ 		d = 4
+ 	)
+@@ -64,12 +71,10 @@
+ 	var (
+ 		a = 1
+ 		b = 2
+-	)
+-	var x int
+-	var z = func() int {
+-		return 1
+-	}
+-	var (
++		x int
++		z = func() int {
++			return 1
++		}
+ 		c = 3
+ 		d = 4
+ 	)
+@@ -82,25 +87,35 @@
+ 	// want +5 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +5 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +5 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
++
+ 	var c = 3 // test
+-	var d = 4
+-	var e = 5
++
++	var (
++		d = 4
++		e = 5
++	)
+ 
+ 	_, _, _, _, _ = a, b, c, d, e
+ }
+ 
+ func fn7() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
+ 
+ 	var c = 3
+ 
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+-	var d = 4
+-	var e = 5
++	var (
++		d = 4
++		e = 5
++	)
+ 
+ 	_, _, _, _, _ = a, b, c, d, e
+ }
+@@ -108,8 +123,10 @@
+ func fn8() {
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	// Comment above
+-	var g = 7
+-	var h = 8
++	var (
++		g = 7
++		h = 8
++	)
+ 	// Comment after
+ 
+ 	_, _ = g, h
+@@ -119,6 +136,7 @@
+ 	type S1 struct {
+ 		N int
+ 	}
++
+ 	type S2 struct { // want `missing whitespace above this line \(never cuddle decl\)`
+ 		N int
+ 	}
+@@ -130,9 +148,13 @@
+ 	// want +5 `missing whitespace above this line \(never cuddle decl\)`
+ 	a := 1
+ 	b := 2
+-	var c int
+-	var d = "string"
+-	var e string = "string"
++
++	var (
++		c int
++		d        = "string"
++		e string = "string"
++	)
++
+ 	f := 3 // want `missing whitespace above this line \(invalid statement above assign\)`
+ 
+ 	_, _, _, _, _, _ = a, b, c, d, e, f
+@@ -140,8 +162,10 @@
+ 
+ func fn11() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+-	var a int
+-	var b int
++	var (
++		a int
++		b int
++	)
+ 	if b > 0 {
+ 		_ = 1
+ 	}
+@@ -152,6 +176,7 @@
+ func fn12() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+ 	var a int
++
+ 	var b int // Not grouped due to this comment
+ 	if b > 0 {
+ 		_ = 1
+@@ -182,9 +207,13 @@
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	var a = 1
++
+ 	b := 2 // want `missing whitespace above this line \(invalid statement above assign\)`
+-	var c = 3
+-	var d = 4
++
++	var (
++		c = 3
++		d = 4
++	)
+ 	if a+b > c+d {
+ 		_ = 1
+ 	}
+@@ -194,8 +223,11 @@
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	var a = 1
++
+ 	b := 2 // want `missing whitespace above this line \(invalid statement above assign\)`
++
+ 	var c = 3
++
+ 	var d = 4 // Ungroupable
+ 	if a+b > c+d {
+ 		_ = 1
+@@ -204,8 +236,11 @@
+ 
+ func fn17() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
++
+ 	if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		_ = 1
+ 	}
+@@ -215,26 +250,28 @@
+ 
+ func fn18() {
+ 	// want +5 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = map[uint8]string{
+-		1: "foo",
+-		2: "bar",
+-	}
+-	var b = []struct {
+-		a string
+-		b int
+-		c bool
+-	}{
+-		{
+-			a: "string",
+-			b: 12345,
+-			c: true,
+-		},
+-		{
+-			a: "string",
+-			b: 12345,
+-			c: true,
+-		},
+-	}
++	var (
++		a = map[uint8]string{
++			1: "foo",
++			2: "bar",
++		}
++		b = []struct {
++			a string
++			b int
++			c bool
++		}{
++			{
++				a: "string",
++				b: 12345,
++				c: true,
++			},
++			{
++				a: "string",
++				b: 12345,
++				c: true,
++			},
++		}
++	)
+ 
+ 	_, _ = a, b
+ }
+--- a/default_config/defer/defer.go
++++ b/default_config/defer/defer.go
+@@ -29,11 +29,13 @@
+ 
+ 	a = Fn()
+ 	defer a.Close()
++
+ 	b = Fn() // want `missing whitespace above this line \(invalid statement above assign\)`
+ 	defer b.Close()
+ 
+ 	a = Fn()
+ 	b = Fn()
++
+ 	defer a.Close() // want `missing whitespace above this line \(no shared variables above defer\)`
+ 	defer b.Close()
+ 
+@@ -43,6 +45,7 @@
+ 	defer m.Unlock()
+ 
+ 	c := true
++
+ 	defer func(b bool) { // want `missing whitespace above this line \(no shared variables above defer\)`
+ 		fmt.Printf("%v", b)
+ 	}(false)
+@@ -52,6 +55,7 @@
+ 
+ func fn2() {
+ 	a := 1
++
+ 	b := Fn() // want `missing whitespace above this line \(too many statements above defer\)`
+ 	defer b.Close()
+ 
+@@ -75,6 +79,7 @@
+ 
+ 	// Cuddling not allowed: variable is not used inside the anonymous function body.
+ 	notShared := "world"
++
+ 	defer func() { // want `missing whitespace above this line \(no shared variables above defer\)`
+ 		fmt.Println("not using notShared")
+ 	}()
+@@ -96,5 +101,6 @@
+ 	a := Fn()
+ 
+ 	fmt.Println("unrelated")
++
+ 	defer a.Close() // want `missing whitespace above this line \(no shared variables above defer\)`
+ }
+--- a/default_config/err/err.go
++++ b/default_config/err/err.go
+@@ -7,13 +7,11 @@
+ 
+ func errFoundForAnyName() {
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+ 
+ 	err2 := errors.New("y") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err2 == nil {
+ 		panic(err)
+ 	}
+@@ -38,8 +36,8 @@
+ 
+ func multiAssignSplit() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -49,6 +47,7 @@
+ 
+ func alreadyCuddledErrReportsOther() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -156,7 +155,6 @@
+ 	withContext := func(err error) error {
+ 		return fmt.Errorf("some error, %w", err)
+ 	}(nil) // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if withContext != nil {
+ 		return withContext
+ 	}
+--- a/default_config/expr/expr.go
++++ b/default_config/expr/expr.go
+@@ -15,8 +15,10 @@
+ func fn2() {
+ 	a := 1
+ 	b := 2
++
+ 	fmt.Println("") // want `missing whitespace above this line \(no shared variables above expr\)`
+-	c := 3          // want `missing whitespace above this line \(invalid statement above assign\)`
++
++	c := 3 // want `missing whitespace above this line \(invalid statement above assign\)`
+ 	d := 4
+ 
+ 	_, _, _, _ = a, b, c, d
+@@ -26,6 +28,7 @@
+ 	a := 1
+ 	b := 2
+ 	fmt.Println(b)
++
+ 	c := 3 // want `missing whitespace above this line \(invalid statement above assign\)`
+ 	d := 4
+ 
+@@ -34,6 +37,7 @@
+ 
+ func fn4(ch chan struct{}) {
+ 	b := 2
++
+ 	<-ch // want `missing whitespace above this line \(no shared variables above expr\)`
+ 
+ 	_, _ = b, ch
+@@ -42,7 +46,6 @@
+ func fn5() {
+ 	s := []string{
+ 		func() string { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 			return "a"
+ 		}(),
+ 		"b",
+@@ -58,15 +61,18 @@
+ 	for i := 0; i < 4; i++ {
+ 		fmt.Println()
+ 	}
++
+ 	Up(true) // want `missing whitespace above this line \(invalid statement above expr\)`
+ 
+ 	if autoheight != 3 {
+ 		fmt.Printf("height should be 3 but is %d", autoheight)
+ 	}
++
+ 	Down(3) // want `missing whitespace above this line \(invalid statement above expr\)`
+ 
+ 	if b {
+ 		fmt.Println()
+ 	}
++
+ 	Up(b) // want `missing whitespace above this line \(invalid statement above expr\)`
+ }
+--- a/default_config/for/for.go
++++ b/default_config/for/for.go
+@@ -2,6 +2,7 @@
+ 
+ func keepCuddledVar() {
+ 	a := 1
++
+ 	b := 2 // want `missing whitespace above this line \(too many statements above for\)`
+ 	for i := 0; i < b; i++ {
+ 		panic(1)
+@@ -13,6 +14,7 @@
+ func keepNone() {
+ 	b := 2
+ 	a := 1
++
+ 	for i := 0; i < b; i++ { // want `missing whitespace above this line \(no shared variables above for\)`
+ 		panic(1)
+ 	}
+@@ -24,6 +26,7 @@
+ 	for i := 0; i < 1; i++ {
+ 		panic("")
+ 	}
++
+ 	for i := 0; i < 1; i++ { // want `missing whitespace above this line \(invalid statement above for\)`
+ 		panic("")
+ 	}
+--- a/default_config/go/go.go
++++ b/default_config/go/go.go
+@@ -21,6 +21,7 @@
+ 	go fooFunc()
+ 
+ 	barFunc := func() {}
++
+ 	go fooFunc() // want `missing whitespace above this line \(no shared variables above go\)`
+ 
+ 	_ = barFunc
+@@ -30,6 +31,7 @@
+ 	}()
+ 
+ 	cuddled := true
++
+ 	go func() { // want `missing whitespace above this line \(no shared variables above go\)`
+ 		fmt.Println("hey")
+ 	}()
+@@ -40,6 +42,7 @@
+ 	go Fn(argToGo)
+ 
+ 	notArgToGo := 1
++
+ 	go Fn(argToGo) // want `missing whitespace above this line \(no shared variables above go\)`
+ 
+ 	_ = notArgToGo
+@@ -53,10 +56,12 @@
+ 	go t3()
+ 
+ 	multiCuddle1 := NewT()
++
+ 	multiCuddle2 := NewT() // want `missing whitespace above this line \(too many statements above go\)`
+ 	go multiCuddle2()
+ 
+ 	t4 := NewT()
++
+ 	t5 := NewT() // want `missing whitespace above this line \(too many statements above go\)`
+ 	go t5()
+ 	go t4()
+@@ -73,6 +78,7 @@
+ 
+ 	// Cuddling not allowed: variable is not used inside the anonymous function body.
+ 	notShared := 1
++
+ 	go func() { // want `missing whitespace above this line \(no shared variables above go\)`
+ 		fmt.Println("not using notShared")
+ 	}()
+@@ -102,6 +108,7 @@
+ 	var wg sync.WaitGroup
+ 
+ 	fmt.Println("unrelated")
++
+ 	go func() { // want `missing whitespace above this line \(no shared variables above go\)`
+ 		defer wg.Done()
+ 	}()
+--- a/default_config/if/if.go
++++ b/default_config/if/if.go
+@@ -4,6 +4,7 @@
+ 
+ func fn1() {
+ 	a := 1
++
+ 	b := 2 // want `missing whitespace above this line \(too many statements above if\)`
+ 	if b == 2 {
+ 		panic(1)
+@@ -15,6 +16,7 @@
+ func fn2() {
+ 	b := 2
+ 	a := 1
++
+ 	if b == 2 { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		panic(1)
+ 	}
+@@ -24,7 +26,6 @@
+ 
+ func fn3() {
+ 	err := errors.New("error") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -34,6 +35,7 @@
+ 	if a := 1; a != 2 {
+ 		panic(a)
+ 	}
++
+ 	if a := 2; a != 2 { // want `missing whitespace above this line \(invalid statement above if\)`
+ 		panic(a)
+ 	}
+@@ -52,14 +54,17 @@
+ 	if true {
+ 		_ = 1
+ 		_ = 2
++
+ 		return // want `missing whitespace above this line \(too many lines above return\)`
+ 	} else if false {
+ 		_ = 1
+ 		_ = 2
++
+ 		return // want `missing whitespace above this line \(too many lines above return\)`
+ 	} else {
+ 		_ = 1
+ 		_ = 2
++
+ 		return // want `missing whitespace above this line \(too many lines above return\)`
+ 	}
+ }
+@@ -79,8 +84,10 @@
+ func reportsForLabeledStatementWhenTwoStmtsAboveIf() {
+ 	for {
+ 		x := 1
++
+ 	LABEL: // want `missing whitespace above this line \(never cuddle label\)`
+ 		y := 2
++
+ 		if x > y { // want `missing whitespace above this line \(too many statements above if\)`
+ 			goto LABEL
+ 		}
+--- a/default_config/label/label.go
++++ b/default_config/label/label.go
+@@ -10,6 +10,7 @@
+ 			fmt.Println("")
+ 			fmt.Println("")
+ 			fmt.Println("")
++
+ 			break // want `missing whitespace above this line \(too many lines above branch\)`
+ 		}
+ 	}
+@@ -43,12 +44,14 @@
+ 	if true {
+ 		_ = 1
+ 	}
++
+ L2: // want `missing whitespace above this line \(never cuddle label\)`
+ 	if true {
+ 		_ = 1
+ 	}
+ 
+ 	_ = 1
++
+ L3: // want `missing whitespace above this line \(never cuddle label\)`
+ 	_ = 1
+ 
+@@ -61,7 +64,6 @@
+ 
+ func fn4(err error) {
+ 	if true { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 	LABEL:
+ 		panic(err)
+ 
+@@ -71,6 +73,7 @@
+ 
+ func fn5() {
+ 	a := 1
++
+ LABEL: // want `missing whitespace above this line \(never cuddle label\)`
+ 	if true {
+ 	}
+@@ -83,8 +86,10 @@
+ func fn6() {
+ 	i := 0
+ 	i++
++
+ ADD: // want `missing whitespace above this line \(never cuddle label\)`
+ 	i++
++
+ SUB: // want `missing whitespace above this line \(never cuddle label\)`
+ 	i--
+ 
+--- a/default_config/lock_unlock/lock_unlock.go
++++ b/default_config/lock_unlock/lock_unlock.go
+@@ -36,7 +36,9 @@
+ 
+ func nonLockExpr(mu log.Logger) {
+ 	mu.Print("before")
+-	x := 1            // want `missing whitespace above this line \(invalid statement above assign\)`
++
++	x := 1 // want `missing whitespace above this line \(invalid statement above assign\)`
++
+ 	mu.Print("after") // want `missing whitespace above this line \(no shared variables above expr\)`
+ 
+ 	_ = x
+@@ -44,11 +46,13 @@
+ 
+ func otherAssignments(mu sync.Mutex, items []int) {
+ 	foo := 1
++
+ 	mu.Lock() // want `missing whitespace above this line \(no shared variables above expr\)`
+ 	for _, i := range items {
+ 		_ = i
+ 	}
+ 	mu.Unlock()
++
+ 	bar := 1 // want `missing whitespace above this line \(invalid statement above assign\)`
+ 
+ 	_, _ = foo, bar
+@@ -58,9 +62,11 @@
+ 	func() {
+ 		mu.Lock()
+ 	}()
++
+ 	for _, i := range items { // want `missing whitespace above this line \(invalid statement above range\)`
+ 		_ = i
+ 	}
++
+ 	func() { // want `missing whitespace above this line \(invalid statement above expr\)`
+ 		mu.Unlock()
+ 	}()
+@@ -69,6 +75,7 @@
+ func withDefer(mu sync.Mutex, items []int) {
+ 	mu.Lock()
+ 	defer mu.Unlock()
++
+ 	for _, i := range items { // want `missing whitespace above this line \(invalid statement above range\)`
+ 		_ = i
+ 	}
+--- a/default_config/range/range.go
++++ b/default_config/range/range.go
+@@ -2,6 +2,7 @@
+ 
+ func fn1() {
+ 	a := []int{}
++
+ 	b := []int{} // want `missing whitespace above this line \(too many statements above range\)`
+ 	for range b {
+ 		panic(1)
+@@ -13,6 +14,7 @@
+ func fn2() {
+ 	b := []int{}
+ 	a := []int{}
++
+ 	for range b { // want `missing whitespace above this line \(no shared variables above range\)`
+ 		panic(1)
+ 	}
+@@ -24,6 +26,7 @@
+ 	for range make([]int, 0) {
+ 		panic("")
+ 	}
++
+ 	for range make([]int, 0) { // want `missing whitespace above this line \(invalid statement above range\)`
+ 		panic("")
+ 	}
+--- a/default_config/return/return.go
++++ b/default_config/return/return.go
+@@ -12,6 +12,7 @@
+ func fn3() int {
+ 	_ = 1
+ 	_ = 2
++
+ 	return 1 // want `missing whitespace above this line \(too many lines above return\)`
+ }
+ 
+@@ -19,6 +20,7 @@
+ 	if true {
+ 		_ = 1
+ 	}
++
+ 	return 1 // want `missing whitespace above this line \(too many lines above return\)`
+ }
+ 
+@@ -26,14 +28,17 @@
+ 	if true {
+ 		_ = 1
+ 		_ = 2
++
+ 		return 1 // want `missing whitespace above this line \(too many lines above return\)`
+ 	}
++
+ 	return 1 // want `missing whitespace above this line \(too many lines above return\)`
+ }
+ 
+ func fn6() func() {
+ 	_ = 1
+ 	_ = 2
++
+ 	return func() { // want `missing whitespace above this line \(too many lines above return\)`
+ 		_ = 1
+ 	}
+--- a/default_config/select/select.go
++++ b/default_config/select/select.go
+@@ -19,6 +19,7 @@
+ 
+ func cuddledNotUsed(ctx context.Context, ch1 chan struct{}) {
+ 	x := 1
++
+ 	select { // want `missing whitespace above this line \(no shared variables above select\)`
+ 	case <-ctx.Done():
+ 		_ = 1
+@@ -49,6 +50,7 @@
+ 	}
+ 
+ 	ch2 := make(chan struct{})
++
+ 	ch3 := make(chan struct{}) // want `missing whitespace above this line \(too many statements above select\)`
+ 	select {
+ 	case <-ch1:
+--- a/default_config/send/send.go
++++ b/default_config/send/send.go
+@@ -12,9 +12,11 @@
+ 	ch <- someFn(b)
+ 
+ 	c := 1
++
+ 	ch <- 1 // want `missing whitespace above this line \(no shared variables above send\)`
+ 
+ 	d := 2
++
+ 	ch <- func() int { // want `missing whitespace above this line \(no shared variables above send\)`
+ 		return c
+ 	}()
+--- a/default_config/switch/switch.go
++++ b/default_config/switch/switch.go
+@@ -11,6 +11,7 @@
+ 
+ func fn1() {
+ 	a := 1
++
+ 	b := 2 // want `missing whitespace above this line \(too many statements above switch\)`
+ 	switch b {
+ 	case 1:
+@@ -23,6 +24,7 @@
+ func fn2() {
+ 	b := 2
+ 	a := 1
++
+ 	switch b { // want `missing whitespace above this line \(no shared variables above switch\)`
+ 	case 1:
+ 	case 2:
+@@ -36,6 +38,7 @@
+ 	case true:
+ 	case false:
+ 	}
++
+ 	switch true { // want `missing whitespace above this line \(invalid statement above switch\)`
+ 	case true:
+ 	case false:
+@@ -63,6 +66,7 @@
+ 	}
+ 
+ 	timeout2 := 20
++
+ 	timeout3 := 30 // want `missing whitespace above this line \(too many statements above switch\)`
+ 	switch {
+ 	case timeout2 > 5:
+@@ -74,6 +78,7 @@
+ 
+ func fn6(a, b int) {
+ 	n := 1
++
+ 	switch { // want `missing whitespace above this line \(no shared variables above switch\)`
+ 	case a > b:
+ 		_ = n
+--- a/default_config/type_names/type_names.go
++++ b/default_config/type_names/type_names.go
+@@ -4,21 +4,25 @@
+ 
+ func dontMatchTypeNames() {
+ 	var z string
++
+ 	defer func(x string) { // want `missing whitespace above this line \(no shared variables above defer\)`
+ 		fmt.Printf("%v", x)
+ 	}("")
+ 
+ 	var a any = nil
++
+ 	defer func(x any) { // want `missing whitespace above this line \(no shared variables above defer\)`
+ 		fmt.Printf("%v", x)
+ 	}(nil)
+ 
+ 	b := true
++
+ 	defer func(x any) { // want `missing whitespace above this line \(no shared variables above defer\)`
+ 		fmt.Printf("%v", x)
+ 	}(true)
+ 
+ 	c := false
++
+ 	defer func(x any) { // want `missing whitespace above this line \(no shared variables above defer\)`
+ 		fmt.Printf("%v", x)
+ 	}(false)
+--- a/default_config/type_switch/type_switch.go
++++ b/default_config/type_switch/type_switch.go
+@@ -18,6 +18,7 @@
+ 	var a any = 1
+ 
+ 	b := 1
++
+ 	switch a.(type) { // want `missing whitespace above this line \(no shared variables above type-switch\)`
+ 	case int:
+ 	case string:
+@@ -41,6 +42,7 @@
+ 
+ func fn4(in any) {
+ 	a := Fn()
++
+ 	b := Fn() // want `missing whitespace above this line \(too many statements above type-switch\)`
+ 	switch b.(type) {
+ 	case string:
+--- a/default_config/whitespace/leading_whitespace.go
++++ b/default_config/whitespace/leading_whitespace.go
+@@ -9,39 +9,32 @@
+ func oneliner() { fmt.Println("Hello, World") }
+ 
+ func leadingWhitespace() { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 	fmt.Println("Hello, World")
+ }
+ 
+ func leadingWhitespaceThenComment() { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 	// Space before comment.
+ 	fmt.Println("Hello, World")
+ }
+ 
+ func commentThenLeadingWhitespace() { // want +2 `unnecessary whitespace \(leading-whitespace\)`
+ 	// Space after comment
+-
+ 	fmt.Println("Hello, World")
+ }
+ 
+ // want +3 `unnecessary whitespace \(leading-whitespace\)`
+ // want +4 `unnecessary whitespace \(leading-whitespace\)`
+ func whitespaceBeforeAndAfterComment() {
+-
+ 	// Whitespace before and after comment
+-
+ 	fmt.Println("Hello, World")
+ }
+ 
+ // want +3 `unnecessary whitespace \(leading-whitespace\)`
+ // want +6 `unnecessary whitespace \(leading-whitespace\)`
+ func whitespaceBeforeAndAfterMultpleComment() {
+-
+ 	// Whitespace before and after comment
+ 
+ 	// Some more comments
+-
+ 	fmt.Println("Hello, World")
+ }
+ 
+@@ -63,7 +56,6 @@
+ 
+ func leadingIf() {
+ 	if true { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 	}
+ }
+@@ -72,56 +64,44 @@
+ 	if true {
+ 		_ = 1
+ 	} else if true { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 	} else { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 	}
+ }
+ 
+ func leadingFnAndIfChain(a string, b any, s []string) { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 	if true { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 	} else if true { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 	}
+ 
+ 	for i := 0; i < 1; i++ { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 	}
+ 
+ 	for n := range []int{} { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = n
+ 	}
+ 
+ 	for range s { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 	}
+ 
+ 	switch a { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 	case "a":
+ 	}
+ 
+ 	switch b.(type) { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 	case int:
+ 	}
+ 
+ 	f := func() { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 	}
+ 
+ 	f2 := CallLeading(func() { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 	})
+ 
+@@ -132,16 +112,13 @@
+ func leadingSwitch() {
+ 	switch 1 {
+ 	case 1: // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 1
+ 
+ 	case 2: // want +2 `unnecessary whitespace \(leading-whitespace\)`
+ 		// This is a comment
+-
+ 		_ = 2
+ 
+ 	default: // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		_ = 3
+ 
+ 	}
+@@ -157,11 +134,9 @@
+ 		fmt.Println("ok")
+ 	case true,
+ 		false: // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		fmt.Println("nok")
+ 	case true ||
+ 		false: // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		fmt.Println("nok")
+ 	case true,
+ 		false:
+@@ -188,11 +163,9 @@
+ 
+ 	t := T{
+ 		B: aBool(func() bool { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 			return true
+ 		}),
+ 		Fn: func() { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 			fmt.Println("nok")
+ 		},
+ 	}
+@@ -206,25 +179,21 @@
+ 
+ 	// parenthesized expression
+ 	_ = (func() bool { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		return true
+ 	})
+ 
+ 	// binary op
+ 	_ = 1 + func() int { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		return 123
+ 	}()
+ 
+ 	// type assertion expression
+ 	_ = func() interface{} { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		return 2
+ 	}().(int)
+ 
+ 	// test for proper FuncType traversal in type assertion below
+ 	var f any = func() { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		panic("TODO")
+ 	}
+ 
+@@ -234,7 +203,6 @@
+ 
+ 	// slice expression
+ 	_ = arr[func() int { // want +1 `unnecessary whitespace \(leading-whitespace\)`
+-
+ 		return 5
+ 	}()]
+ }
+--- a/default_config/whitespace/trailing_whitespace.go
++++ b/default_config/whitespace/trailing_whitespace.go
+@@ -8,13 +8,11 @@
+ 
+ func trailingWhitespace() {
+ 	fmt.Println("Hello, World") // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ }
+ 
+ func trailingCommentThenWhitespace() {
+ 	fmt.Println("Hello, World") // want +2 `unnecessary whitespace \(trailing-whitespace\)`
+ 	// Comment with wihtespace
+-
+ }
+ 
+ func trailingCommentNoWhitespace() {
+@@ -32,45 +30,36 @@
+ func trailingIf() {
+ 	if true {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	}
+ }
+ 
+ func trailingIfElseChain() {
+ 	if true {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	} else if true {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	} else {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	}
+ }
+ 
+ func variousTrailingBlocks(a string, b any, s []string) {
+ 	if true {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	} else if true {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	}
+ 
+ 	for i := 0; i < 1; i++ {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	}
+ 
+ 	for n := range []int{} {
+ 		_ = n // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	}
+ 
+ 	for range s {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	}
+ 
+ 	switch a {
+@@ -85,12 +74,10 @@
+ 
+ 	f := func() {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	}
+ 
+ 	f2 := Call(func() {
+ 		_ = 1 // want +1 `unnecessary whitespace \(trailing-whitespace\)`
+-
+ 	})
+ 
+ 	_ = f
+--- a/with_config/after_block/blockstatements/blockstatements.go
++++ b/with_config/after_block/blockstatements/blockstatements.go
+@@ -7,6 +7,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("next statement")
+ }
+ 
+@@ -66,6 +67,7 @@
+ 	} else {
+ 		fmt.Println("not positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("next statement")
+ }
+ 
+@@ -100,6 +102,7 @@
+ 	} else {
+ 		fmt.Println("zero")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("next statement")
+ }
+ 
+@@ -107,6 +110,7 @@
+ 	for i := 0; i < 5; i++ {
+ 		fmt.Println(i)
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after loop")
+ }
+ 
+@@ -129,6 +133,7 @@
+ 	for _, item := range items {
+ 		fmt.Println(item)
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after loop")
+ }
+ 
+@@ -151,6 +156,7 @@
+ 	default:
+ 		fmt.Println("other")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after switch")
+ }
+ 
+@@ -178,6 +184,7 @@
+ 	default:
+ 		fmt.Println("default")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after select")
+ }
+ 
+@@ -200,6 +207,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	for i := 0; i < x; i++ {
+ 		fmt.Println(i)
+ 	}
+@@ -212,18 +220,22 @@
+ 
+ func nestedIfWithoutNewline() {
+ 	x := 5
++
+ 	y := 10
+ 	if x > 0 {
+ 		if y > 0 {
+ 			fmt.Println("both positive")
+ 		} // want `missing whitespace below this line \(after-block\)`
++
+ 		fmt.Println("x positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after outer if")
+ }
+ 
+ func nestedIfWithNewline() {
+ 	x := 5
++
+ 	y := 10
+ 	if x > 0 {
+ 		if y > 0 {
+@@ -241,8 +253,10 @@
+ 		for j := 0; j < 3; j++ {
+ 			fmt.Println(i, j)
+ 		} // want `missing whitespace below this line \(after-block\)`
++
+ 		fmt.Println("inner loop done")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after outer loop")
+ }
+ 
+@@ -261,22 +275,26 @@
+ func nestedSwitchWithoutNewline() {
+ 	x := 1
+ 	y := 2
++
+ 	switch x {
+ 	case 1:
+ 		switch y {
+ 		case 2:
+ 			fmt.Println("x=1, y=2")
+ 		} // want `missing whitespace below this line \(after-block\)`
++
+ 		fmt.Println("x=1") // want `missing whitespace below this line \(case-trailing-newline\)`
+ 	case 2:
+ 		fmt.Println("x=2")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after outer switch")
+ }
+ 
+ func nestedSwitchWithNewline() {
+ 	x := 1
+ 	y := 2
++
+ 	switch x {
+ 	case 1:
+ 		switch y {
+@@ -302,6 +320,7 @@
+ 			case 2:
+ 				fmt.Println("two")
+ 			} // want `missing whitespace below this line \(after-block\)`
++
+ 			fmt.Println("even")
+ 		}
+ 
+@@ -321,6 +340,7 @@
+ 	default:
+ 		fmt.Println("unknown type")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("after type switch")
+ }
+ 
+--- a/with_config/after_block/caseclauses/caseclauses.go
++++ b/with_config/after_block/caseclauses/caseclauses.go
+@@ -76,6 +76,7 @@
+ // Select statements - violations
+ func selectWithoutNewlineBetweenCases() {
+ 	ch1 := make(chan int)
++
+ 	ch2 := make(chan int)
+ 	select {
+ 	case v := <-ch1:
+@@ -90,6 +91,7 @@
+ // Select statements - correct
+ func selectWithNewlineBetweenCases() {
+ 	ch1 := make(chan int)
++
+ 	ch2 := make(chan int)
+ 	select {
+ 	case v := <-ch1:
+@@ -135,6 +137,7 @@
+ func nestedSwitchWithoutNewlines() {
+ 	x := 1
+ 	y := 2
++
+ 	switch x {
+ 	case 1:
+ 		switch y {
+@@ -152,6 +155,7 @@
+ func nestedSwitchWithNewlines() {
+ 	x := 1
+ 	y := 2
++
+ 	switch x {
+ 	case 1:
+ 		switch y {
+--- a/with_config/after_block/comments/comments.go
++++ b/with_config/after_block/comments/comments.go
+@@ -285,6 +285,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("next statement")
+ 	// This comment is after a statement, not directly after a block - OK
+ }
+--- a/with_config/after_block/newline_after_block/newline_after_block.go
++++ b/with_config/after_block/newline_after_block/newline_after_block.go
+@@ -4,6 +4,7 @@
+ 	if true {
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	if false {
+ 		_ = 1
+ 	}
+@@ -29,6 +30,7 @@
+ 
+ 	case 3:
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	switch n {
+ 	case 1:
+ 		_ = 1 // want `missing whitespace below this line \(case-trailing-newline\)`
+--- a/with_config/after_block/structliterals/structliterals.go
++++ b/with_config/after_block/structliterals/structliterals.go
+@@ -73,6 +73,7 @@
+ 		Name    string
+ 		Address Address
+ 	}
++
+ 	fmt.Println(Company{})
+ }
+ 
+@@ -81,6 +82,7 @@
+ 	if x > 0 {
+ 		fmt.Println("positive")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	p := Person{
+ 		Name: "John",
+ 		Age:  30,
+@@ -96,6 +98,7 @@
+ 	if p.Age > 18 {
+ 		fmt.Println("adult")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println(p.Name)
+ }
+ 
+@@ -108,6 +111,7 @@
+ 	if len(arr) > 0 {
+ 		fmt.Println("not empty")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println(arr)
+ }
+ 
+@@ -119,6 +123,7 @@
+ 	if len(m) > 0 {
+ 		fmt.Println("not empty")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println(m)
+ }
+ 
+@@ -130,5 +135,6 @@
+ 	if len(s) > 0 {
+ 		fmt.Println("not empty")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println(s)
+ }
+--- a/with_config/after_decl_with_grouping/after_decl_with_grouping.go
++++ b/with_config/after_decl_with_grouping/after_decl_with_grouping.go
+@@ -4,8 +4,10 @@
+ 
+ func twoVarsMissing() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)` `missing whitespace below this line \(after-decl\)`
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
+ 	fmt.Println(a, b)
+ }
+ 
+@@ -21,9 +23,11 @@
+ func threeVarsMissing() {
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)` `missing whitespace below this line \(after-decl\)`
+-	var a = 1
+-	var b = 2
+-	var c = 3
++	var (
++		a = 1
++		b = 2
++		c = 3
++	)
+ 	fmt.Println(a, b, c)
+ }
+ 
+--- a/with_config/after_stmts/after_stmts.go
++++ b/with_config/after_stmts/after_stmts.go
+@@ -10,6 +10,7 @@
+ 
+ func simpleDeferMissing() {
+ 	defer fmt.Println("cleanup") // want `missing whitespace below this line \(after-defer\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -26,6 +27,7 @@
+ func multipleDefersMissing() {
+ 	defer fmt.Println("a")
+ 	defer fmt.Println("b") // want `missing whitespace below this line \(after-defer\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -46,6 +48,7 @@
+ 		_ = err
+ 	}
+ 	defer f.Close() // want `missing whitespace below this line \(after-defer\)`
++
+ 	data := []byte("test")
+ 	_ = f
+ 	_ = data
+@@ -74,6 +77,7 @@
+ 
+ func simpleGoMissing() {
+ 	go fmt.Println("work") // want `missing whitespace below this line \(after-go\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -90,6 +94,7 @@
+ func multipleGoMissing() {
+ 	go fmt.Println("a")
+ 	go fmt.Println("b") // want `missing whitespace below this line \(after-go\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -108,6 +113,7 @@
+ 	go func() {
+ 		fmt.Println("work")
+ 	}() // want `missing whitespace below this line \(after-go\)`
++
+ 	fmt.Println("next")
+ }
+ 
+@@ -126,6 +132,7 @@
+ 
+ func simpleVarMissing() {
+ 	var x int // want `missing whitespace below this line \(after-decl\)`
++
+ 	x = 1
+ 
+ 	fmt.Println(x)
+@@ -141,13 +148,16 @@
+ 
+ func cuddledVarsMissing() {
+ 	var a int
++
+ 	var b int // want `missing whitespace below this line \(after-decl\)`
+ 	fmt.Println(a, b)
+ }
+ 
+ func cuddledVarsOK() {
+-	var a int
+-	var b int
++	var (
++		a int
++		b int
++	)
+ 
+ 	fmt.Println(a, b)
+ }
+@@ -195,6 +205,7 @@
+ 
+ func simpleExprMissing() {
+ 	fmt.Println("hello") // want `missing whitespace below this line \(after-expr\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -211,6 +222,7 @@
+ func multipleExprsMissing() {
+ 	fmt.Println("a")
+ 	fmt.Println("b") // want `missing whitespace below this line \(after-expr\)`
++
+ 	x := 5
+ 
+ 	fmt.Println(x)
+@@ -240,7 +252,9 @@
+ 
+ func deferFollowedByExpr() {
+ 	defer fmt.Println("cleanup") // want `missing whitespace below this line \(after-defer\)`
+-	fmt.Println("next")          // want `missing whitespace below this line \(after-expr\)`
++
++	fmt.Println("next") // want `missing whitespace below this line \(after-expr\)`
++
+ 	x := 1
+ 	_ = x
+ }
+@@ -248,6 +262,7 @@
+ func goFollowedByDefer() {
+ 	go fmt.Println("work")       // want `missing whitespace below this line \(after-go\)`
+ 	defer fmt.Println("cleanup") // want `missing whitespace below this line \(after-defer\)`
++
+ 	x := 1
+ 	_ = x
+ }
+@@ -277,10 +292,13 @@
+ 
+ func mixedDeclKindsMissing() {
+ 	var a = 1 // want `missing whitespace below this line \(after-decl\)`
++
+ 	type B struct {
+ 		B string
+ 	} // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(a) // want `missing whitespace below this line \(after-expr\)`
++
+ 	_ = B{}
+ }
+ 
+@@ -300,9 +318,11 @@
+ 	type A struct {
+ 		A string
+ 	}
++
+ 	type B struct {
+ 		B string
+ 	} // want `missing whitespace below this line \(after-decl\)`
++
+ 	fmt.Println(A{}, B{})
+ }
+ 
+@@ -310,6 +330,7 @@
+ 	type A struct {
+ 		A string
+ 	}
++
+ 	type B struct {
+ 		B string
+ 	}
+@@ -319,6 +340,7 @@
+ 
+ func varThenConstMissing() {
+ 	var a = 1 // want `missing whitespace below this line \(after-decl\)`
++
+ 	const b = 2 // want `missing whitespace below this line \(after-decl\)`
+ 	fmt.Println(a, b)
+ }
+@@ -333,16 +355,21 @@
+ 
+ func constThenVarMissing() {
+ 	const a = 1 // want `missing whitespace below this line \(after-decl\)`
++
+ 	var b = 2 // want `missing whitespace below this line \(after-decl\)`
+ 	fmt.Println(a, b)
+ }
+ 
+ func sameKindCuddlesOK() {
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
+ 
+-	const c = 3
+-	const d = 4
++	const (
++		c = 3
++		d = 4
++	)
+ 
+ 	fmt.Println(a, b, c, d)
+ }
+--- a/with_config/all_enabled/all_enabled.go
++++ b/with_config/all_enabled/all_enabled.go
+@@ -11,6 +11,7 @@
+ 	if x > 0 {
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	if y > 0 { // want `missing whitespace above this line \(invalid statement above if\)`
+ 		_ = 1
+ 	}
+@@ -21,6 +22,7 @@
+ 	if x > 0 {
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	for i := 0; i < y; i++ { // want `missing whitespace above this line \(invalid statement above for\)`
+ 		_ = i
+ 	}
+@@ -31,6 +33,7 @@
+ 	if x > 0 {
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	switch y { // want `missing whitespace above this line \(invalid statement above switch\)`
+ 	case 1:
+ 		_ = 1
+@@ -41,12 +44,15 @@
+ 	if true {
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	if false { // want `missing whitespace above this line \(invalid statement above if\)`
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	for i := 0; i < 1; i++ { // want `missing whitespace above this line \(invalid statement above for\)`
+ 		_ = i
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	switch 1 { // want `missing whitespace above this line \(invalid statement above switch\)`
+ 	case 1:
+ 		_ = 1
+@@ -60,24 +66,27 @@
+ 	case 2:
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("") // want `missing whitespace above this line \(invalid statement above expr\)`
+ }
+ 
+ func errCheckAndAfterBlock() {
+ 	b, err := e() // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		fmt.Println("")
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println(b) // want `missing whitespace above this line \(invalid statement above expr\)`
+ }
+ 
+ func multipleOnSameStatement() {
+ 	a := 1
++
+ 	b := 2
+ 	if a > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		_ = b
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	c := 3 // want `missing whitespace above this line \(invalid statement above assign\)`
+ 
+ 	_ = c
+@@ -88,25 +97,32 @@
+ 		if true {
+ 			_ = 1
+ 		} // want `missing whitespace below this line \(after-block\)`
++
+ 		if false { // want `missing whitespace above this line \(invalid statement above if\)`
+ 			_ = 1
+ 		}
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	_ = 1 // want `missing whitespace above this line \(invalid statement above assign\)`
+ }
+ 
+ func chainedInteractions() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)` `missing whitespace below this line \(after-decl\)`
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
+ 	if a+b > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	var c = 3 // want `missing whitespace above this line \(never cuddle decl\)` `missing whitespace below this line \(after-decl\)`
+ 	switch c {
+ 	case 1:
+ 		_ = 1
+ 	} // want `missing whitespace below this line \(after-block\)`
++
+ 	fmt.Println("a") // want `missing whitespace above this line \(invalid statement above expr\)` `missing whitespace below this line \(after-expr\)`
++
+ 	return // want `missing whitespace above this line \(too many lines above return\)`
+ }
+--- a/with_config/append_only/append_only.go
++++ b/with_config/append_only/append_only.go
+@@ -5,6 +5,7 @@
+ 	s = append(s, a)
+ 
+ 	x := 1
++
+ 	s = append(s, "s") // want `missing whitespace above this line \(no shared variables above append\)`
+ 
+ 	_ = x
+--- a/with_config/branch_max_lines/branch.go
++++ b/with_config/branch_max_lines/branch.go
+@@ -5,6 +5,7 @@
+ 	_ = 2
+ 	_ = 3
+ 	_ = 4
++
+ 	return 1
+ }
+ 
+@@ -14,5 +15,6 @@
+ 	_ = 3
+ 	_ = 4
+ 	_ = 5
++
+ 	return 1 // want `missing whitespace above this line \(too many lines above return\)`
+ }
+--- a/with_config/cuddle_group/cuddle_group.go
++++ b/with_config/cuddle_group/cuddle_group.go
+@@ -14,6 +14,7 @@
+ 
+ func errPairWithExtraAboveFiresAboveErr() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -24,8 +25,8 @@
+ 
+ func errPairUncuddledWithExtraGroup() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -56,6 +57,7 @@
+ // separate it from the trigger.
+ func ifBothShareSeparate() {
+ 	x := 1
++
+ 	y := 2
+ 	if x > y { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+@@ -67,6 +69,7 @@
+ 	a := 1
+ 	b := 2
+ 	c := 3
++
+ 	d := 4
+ 	if a+b+c+d > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+@@ -77,6 +80,7 @@
+ // the trigger — the cuddled chain is treated as a unit.
+ func ifNonSharingAbove() {
+ 	notUsed := 1
++
+ 	y := 2
+ 	if y > 1 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+@@ -90,6 +94,7 @@
+ func ifNoSharingAtAll() {
+ 	x := 1
+ 	y := 2
++
+ 	if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -100,6 +105,7 @@
+ // Other triggers behave the same.
+ func forBothShareSeparate() {
+ 	a := 1
++
+ 	b := 2
+ 	for i := a; i < b; i++ { // want `missing whitespace above this line \(too many statements above for\)`
+ 		fmt.Println(i)
+@@ -108,6 +114,7 @@
+ 
+ func switchBothShareSeparate() {
+ 	a := 1
++
+ 	b := 2
+ 	switch { // want `missing whitespace above this line \(too many statements above switch\)`
+ 	case a > b:
+@@ -119,12 +126,14 @@
+ 
+ func goBothShareSeparate() {
+ 	a := 1
++
+ 	b := 2
+ 	go fmt.Println(a, b) // want `missing whitespace above this line \(too many statements above go\)`
+ }
+ 
+ func deferBothShareSeparate() {
+ 	a := 1
++
+ 	b := 2
+ 	defer fmt.Println(a, b) // want `missing whitespace above this line \(too many statements above defer\)`
+ }
+@@ -133,6 +142,7 @@
+ // are used in the first block statement.
+ func ifAllUsedInFirstBlock() {
+ 	a := 1
++
+ 	b := 2
+ 	if true { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println(a, b)
+@@ -147,6 +157,7 @@
+ 		isUpper := c >= 'A' && c <= 'Z'
+ 		isLower := c >= 'a' && c <= 'z'
+ 		isDigit := c >= '0' && c <= '9'
++
+ 		isSpecial := c == '-' || c == '_'
+ 		if !isUpper && !isLower && !isDigit && !isSpecial { // want `missing whitespace above this line \(too many statements above if\)`
+ 			return false
+--- a/with_config/cuddle_group_max_2/cuddle_group_max_2.go
++++ b/with_config/cuddle_group_max_2/cuddle_group_max_2.go
+@@ -14,6 +14,7 @@
+ 
+ func errPairOverridesGroupMax2WithExtra() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -24,8 +25,8 @@
+ 
+ func errPairUncuddledWithExtraGroupMax2() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -36,6 +37,7 @@
+ // Two sharing cuddled stmts is allowed (within max=2).
+ func ifTwoShareWithinLimit() {
+ 	x := 1
++
+ 	y := 2
+ 	if x > y {
+ 		fmt.Println("ok")
+@@ -47,6 +49,7 @@
+ func ifThreeShareSeparate() {
+ 	a := 1
+ 	b := 2
++
+ 	c := 3
+ 	if a+b+c > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+@@ -58,6 +61,7 @@
+ func ifNonSharingAbove() {
+ 	notUsed := 1
+ 	a := 2
++
+ 	b := 3
+ 	if a+b > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+--- a/with_config/cuddle_max_statements_2/cuddle_max_statements_2.go
++++ b/with_config/cuddle_max_statements_2/cuddle_max_statements_2.go
+@@ -16,6 +16,7 @@
+ 
+ func errPairOverridesMax2WithExtra() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -26,8 +27,8 @@
+ 
+ func errPairUncuddledWithExtraMax2() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -37,6 +38,7 @@
+ 
+ func ifBothUsed() {
+ 	a := 1
++
+ 	b := 2
+ 	if a < b {
+ 		fmt.Println("ok")
+@@ -46,6 +48,7 @@
+ func ifThreeExceedsLimit() {
+ 	a := 1
+ 	b := 2 // want `missing whitespace above this line \(too many statements above if\)`
++
+ 	c := 3
+ 	if a+b+c > 0 {
+ 		fmt.Println("ok")
+@@ -54,6 +57,7 @@
+ 
+ func ifPrevNotUsed() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with if\)`
+ 	if b > 0 {
+ 		fmt.Println("ok")
+@@ -71,6 +75,7 @@
+ 
+ func ifSingleNoIntersection() {
+ 	a := 1
++
+ 	if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -80,6 +85,7 @@
+ 
+ func forBothUsed() {
+ 	a := 1
++
+ 	b := 2
+ 	for i := a; i < b; i++ {
+ 		fmt.Println(i)
+@@ -88,6 +94,7 @@
+ 
+ func forPrevNotUsed() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with for\)`
+ 	for i := 0; i < b; i++ {
+ 		fmt.Println(i)
+@@ -98,6 +105,7 @@
+ 
+ func rangeBothUsed() {
+ 	items := []int{1}
++
+ 	sum := 0
+ 	for _, v := range items {
+ 		sum += v
+@@ -108,6 +116,7 @@
+ 
+ func switchBothUsed() {
+ 	a := 1
++
+ 	b := 2
+ 	switch {
+ 	case a > b:
+@@ -119,6 +128,7 @@
+ 
+ func switchPrevNotUsed() {
+ 	notUsed := 1
++
+ 	a := 2 // want `missing whitespace above this line \(variable not shared with switch\)`
+ 	switch {
+ 	case a > 0:
+@@ -130,6 +140,7 @@
+ 
+ func goDirectCall() {
+ 	a := 1
++
+ 	b := 2
+ 	go fmt.Println(a, b)
+ }
+@@ -138,8 +149,12 @@
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	limitsStr := strings.Split(intervalStr, "-")
+-	var inter int
+-	var err error
++
++	var (
++		inter int
++		err   error
++	)
++
+ 	inter, err = strconv.Atoi(limitsStr[0]) // want `missing whitespace above this line \(invalid statement above assign\)`
+ 	if err != nil || inter == 0 {
+ 		return
+@@ -148,8 +163,10 @@
+ 
+ func twoVars() {
+ 	// want +2 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
+ 	if a > b {
+ 		fmt.Println("a")
+ 	}
+@@ -158,15 +175,18 @@
+ func threeVars() {
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +3 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
+-	var c = 3
++	var (
++		a = 1
++		b = 2
++		c = 3
++	)
+ 	if a > b+c {
+ 		fmt.Println("a")
+ 	}
+ 
+ 	x := 1
+ 	y := 2 // want `missing whitespace above this line \(too many statements above if\)`
++
+ 	z := 3
+ 	if x > y+z {
+ 		fmt.Println("x")
+@@ -175,9 +195,9 @@
+ 
+ func threeVarsGrouped() {
+ 	var (
+-	    a = 1
+-	    b = 2
+-	    c = 3
++		a = 1
++		b = 2
++		c = 3
+ 	)
+ 	if a > b+c {
+ 		fmt.Println("a")
+--- a/with_config/cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go
++++ b/with_config/cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go
+@@ -14,6 +14,7 @@
+ 
+ func errPairOverridesUnlimitedWithExtra() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -24,8 +25,8 @@
+ 
+ func errPairUncuddledWithExtraUnlimited() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -37,6 +38,7 @@
+ 	a := 1
+ 	b := 2
+ 	c := 3
++
+ 	d := 4
+ 	if a+b+c+d > 0 {
+ 		fmt.Println("ok")
+@@ -47,6 +49,7 @@
+ 	notUsed := 1
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with if\)`
+ 	c := 3
++
+ 	d := 4
+ 	if b+c+d > 0 {
+ 		fmt.Println("ok")
+@@ -58,6 +61,7 @@
+ func ifMiddleNotUsed() {
+ 	a := 1
+ 	notUsed := 2
++
+ 	c := 3 // want `missing whitespace above this line \(variable not shared with if\)`
+ 	if a+c > 0 {
+ 		fmt.Println("ok")
+@@ -69,6 +73,7 @@
+ func forManyAllUsed() {
+ 	a := 1
+ 	b := 2
++
+ 	c := 3
+ 	for i := a; i < b+c; i++ {
+ 		fmt.Println(i)
+@@ -78,6 +83,7 @@
+ func forEarlyNotUsed() {
+ 	notUsed := 1
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with for\)`
++
+ 	c := 3
+ 	for i := b; i < c; i++ {
+ 		fmt.Println(i)
+@@ -89,6 +95,7 @@
+ func switchManyAllUsed() {
+ 	a := 1
+ 	b := 2
++
+ 	c := 3
+ 	switch {
+ 	case a > b:
+@@ -101,6 +108,7 @@
+ func goManyAllUsed() {
+ 	a := 1
+ 	b := 2
++
+ 	c := 3
+ 	go fmt.Println(a, b, c)
+ }
+@@ -108,6 +116,7 @@
+ func goEarlyNotUsed() {
+ 	notUsed := 1
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with go\)`
++
+ 	c := 3
+ 	go fmt.Println(b, c)
+ 
+@@ -117,6 +126,7 @@
+ func deferManyAllUsed() {
+ 	a := 1
+ 	b := 2
++
+ 	c := 3
+ 	defer fmt.Println(a, b, c)
+ }
+@@ -124,6 +134,7 @@
+ func deferEarlyNotUsed() {
+ 	notUsed := 1
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with defer\)`
++
+ 	c := 3
+ 	defer fmt.Println(b, c)
+ 
+@@ -133,6 +144,7 @@
+ func ifManyAllUsedInFirstBlock() {
+ 	a := 1
+ 	b := 2
++
+ 	c := 3
+ 	if true {
+ 		fmt.Println(a, b, c)
+@@ -142,6 +154,7 @@
+ func ifEarlyNotUsedInFirstBlock() {
+ 	notUsed := 1
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with if\)`
++
+ 	c := 3
+ 	if true {
+ 		fmt.Println(b, c)
+@@ -159,6 +172,7 @@
+ 
+ func noIntersectionStillErrors() {
+ 	a := 1
++
+ 	if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -170,10 +184,12 @@
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+ 	// want +4 `missing whitespace above this line \(never cuddle decl\)`
+-	var a = 1
+-	var b = 2
+-	var c = 3
+-	var d = 4
++	var (
++		a = 1
++		b = 2
++		c = 3
++		d = 4
++	)
+ 	if a+b+c > d {
+ 		fmt.Println("ok")
+ 	}
+--- a/with_config/cuddle_max_statements_whole_block/cuddle_max_statements_whole_block.go
++++ b/with_config/cuddle_max_statements_whole_block/cuddle_max_statements_whole_block.go
+@@ -4,6 +4,7 @@
+ 
+ func ifVarsUsedInBody() {
+ 	a := 1
++
+ 	b := 2
+ 	if true {
+ 		fmt.Println(a, b)
+@@ -12,6 +13,7 @@
+ 
+ func ifOneVarNotUsedAnywhere() {
+ 	notUsed := 1
++
+ 	b := 2 // want `missing whitespace above this line \(variable not shared with if\)`
+ 	if true {
+ 		fmt.Println(b)
+@@ -24,6 +26,7 @@
+ 	a := 1
+ 	b := 2
+ 	c := 3
++
+ 	switch {
+ 	case true:
+ 		fmt.Println(a, b, c)
+--- a/with_config/cuddle_max_statements_zero/cuddle_max_statements_zero.go
++++ b/with_config/cuddle_max_statements_zero/cuddle_max_statements_zero.go
+@@ -14,6 +14,7 @@
+ 
+ func errPairOverridesMaxZeroWithExtra() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -24,8 +25,8 @@
+ 
+ func errPairUncuddledWithExtraMaxZero() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -45,6 +46,7 @@
+ func ifManySharing() {
+ 	a := 1
+ 	b := 2
++
+ 	c := 3
+ 	if a+b+c > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+@@ -55,6 +57,7 @@
+ // share at all is reported as "no shared variables".
+ func ifNoSharing() {
+ 	a := 1
++
+ 	if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -66,6 +69,7 @@
+ // The chain stays cuddled together and the blank line goes above the if.
+ func ifMidChainNotShared() {
+ 	notUsed := 1
++
+ 	b := 2
+ 	if b > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+--- a/with_config/disable_all/disable.go
++++ b/with_config/disable_all/disable.go
+@@ -5,10 +5,11 @@
+ 	"fmt"
+ )
+ 
+-func Fn(func ()) {}
++func Fn(func()) {}
+ 
+ func assign() {
+ 	var a = 1
++
+ 	b := 1
+ 
+ 	_ = a
+@@ -20,6 +21,7 @@
+ 		_ = 1
+ 		_ = 1
+ 		_ = 1
++
+ 		continue
+ 	}
+ 
+@@ -27,14 +29,17 @@
+ 		_ = 1
+ 		_ = 1
+ 		_ = 1
++
+ 		break
+ 	}
+ }
+ 
+ func decl() {
+-	var a = 1
+-	var b = 1
+-	var c = b
++	var (
++		a = 1
++		b = 1
++		c = b
++	)
+ 
+ 	_ = a
+ 	_ = b
+@@ -43,6 +48,7 @@
+ 
+ func deferFunc() {
+ 	d := 1
++
+ 	defer func() {}()
+ 
+ 	_ = d
+@@ -51,7 +57,9 @@
+ func expr() {
+ 	a := 1
+ 	b := 2
++
+ 	fmt.Println("")
++
+ 	c := 3
+ 	d := 4
+ 
+@@ -60,6 +68,7 @@
+ 
+ func forLoop() {
+ 	a := 1
++
+ 	b := 2
+ 	for i := 0; i < b; i++ {
+ 		panic(1)
+@@ -68,6 +77,7 @@
+ 	for i := 0; i < 1; i++ {
+ 		panic("")
+ 	}
++
+ 	for i := 0; i < 1; i++ {
+ 		panic("")
+ 	}
+@@ -80,9 +90,11 @@
+ 	f1 := func() {}
+ 
+ 	f2 := func() {}
++
+ 	go f1()
+ 
+ 	f3 := func() {}
++
+ 	go Fn(f1)
+ 
+ 	_, _, _ = f1, f2, f3
+@@ -90,6 +102,7 @@
+ 
+ func ifStmt() {
+ 	a := 1
++
+ 	b := 2
+ 	if b == 2 {
+ 		panic(1)
+@@ -97,6 +110,7 @@
+ 
+ 	b = 2
+ 	a = 1
++
+ 	if b == 2 {
+ 		panic(1)
+ 	}
+@@ -110,6 +124,7 @@
+ 	if true {
+ 		_ = 1
+ 	}
++
+ L2:
+ 	if true {
+ 		_ = 1
+@@ -122,6 +137,7 @@
+ 
+ func rangeLoop() {
+ 	a := []int{}
++
+ 	b := []int{}
+ 	for range b {
+ 		panic(1)
+@@ -135,13 +151,16 @@
+ 	if true {
+ 		_ = 1
+ 		_ = 2
++
+ 		return 1
+ 	}
++
+ 	return 1
+ }
+ 
+ func selectStmt(ctx context.Context, ch1 chan struct{}) {
+ 	x := 1
++
+ 	select {
+ 	case <-ctx.Done():
+ 		_ = 1
+@@ -154,6 +173,7 @@
+ 
+ func send(ch chan int) {
+ 	a := 1
++
+ 	ch <- 1
+ 
+ 	_ = a
+@@ -161,6 +181,7 @@
+ 
+ func switchStmt() {
+ 	a := 1
++
+ 	b := 2
+ 	switch b {
+ 	case 1:
+@@ -174,6 +195,7 @@
+ 	var a any = 1
+ 
+ 	b := 1
++
+ 	switch a.(type) {
+ 	case int:
+ 	case string:
+@@ -183,11 +205,7 @@
+ }
+ 
+ func whitespace() {
+-
+ 	if true {
+-
+ 		_ = 1
+-
+ 	}
+-
+ }
+--- a/with_config/err_only/err_only.go
++++ b/with_config/err_only/err_only.go
+@@ -4,7 +4,6 @@
+ 
+ func fn1() {
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		_ = 1
+ 	}
+--- a/with_config/first_in_block_n1/block.go
++++ b/with_config/first_in_block_n1/block.go
+@@ -13,6 +13,7 @@
+ 	}
+ 
+ 	b := 1
++
+ 	if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 		Fn(one)
+ 
+--- a/with_config/no_check_decl/no_check_decl.go
++++ b/with_config/no_check_decl/no_check_decl.go
+@@ -1,13 +1,20 @@
+ package testpkg
+ 
+ func fn1() {
+-	var a = 1
+-	var b = 2
+-	const c = 3
+-	const d = 4
++	var (
++		a = 1
++		b = 2
++	)
++
++	const (
++		c = 3
++		d = 4
++	)
+ 
+ 	e := 5
++
+ 	var f = 6
++
+ 	g := 7
+ 
+ 	_, _, _, _, _, _, _ = a, b, c, d, e, f, g
+--- a/with_config/whole_block/block.go
++++ b/with_config/whole_block/block.go
+@@ -4,10 +4,12 @@
+ 
+ func fn1() {
+ 	x := 1
++
+ 	if true {
+ 		y, z := 1, 2
+ 		if false {
+ 			z++
++
+ 			if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 				y++
+ 				x++
+@@ -31,6 +33,7 @@
+ 	}
+ 
+ 	b = 1
++
+ 	if true {
+ 		a++
+ 	} else if false {
+@@ -40,6 +43,7 @@
+ 	}
+ 
+ 	c = 1
++
+ 	if true {
+ 		a++
+ 	} else if false {
+@@ -51,6 +55,7 @@
+ 
+ func fn3(a, b, c int) {
+ 	a = 1
++
+ 	for range make([]int, 10) {
+ 		if true {
+ 			c++
+@@ -60,6 +65,7 @@
+ 	}
+ 
+ 	b = 1
++
+ 	for range make([]int, 10) { // want `missing whitespace above this line \(no shared variables above range\)`
+ 		if true {
+ 			c++
+@@ -69,6 +75,7 @@
+ 	}
+ 
+ 	a = 1
++
+ 	for i := 0; i < 3; i++ {
+ 		if true {
+ 			c++
+@@ -78,6 +85,7 @@
+ 	}
+ 
+ 	b = 1
++
+ 	for i := 0; i < 3; i++ { // want `missing whitespace above this line \(no shared variables above for\)`
+ 		if true {
+ 			c++
+@@ -89,6 +97,7 @@
+ 
+ func fn4(a, b, c int) {
+ 	a = 1
++
+ 	switch {
+ 	case true:
+ 		c++
+@@ -99,6 +108,7 @@
+ 	}
+ 
+ 	b = 1
++
+ 	switch { // want `missing whitespace above this line \(no shared variables above switch\)`
+ 	case true:
+ 		c++
+@@ -111,12 +121,14 @@
+ 
+ func fn5(a, b, c int) {
+ 	a = 1
++
+ 	go func() {
+ 		c++
+ 		a++
+ 	}()
+ 
+ 	b = 1
++
+ 	go func() { // want `missing whitespace above this line \(no shared variables above go\)`
+ 		c++
+ 		a++
+@@ -125,6 +137,7 @@
+ 
+ func fn6(a, b, c int) {
+ 	a = 1
++
+ 	defer func() {
+ 		if true {
+ 			c++
+@@ -133,6 +146,7 @@
+ 	}()
+ 
+ 	b = 1
++
+ 	defer func() { // want `missing whitespace above this line \(no shared variables above defer\)`
+ 		c++
+ 		a++

@@ -1,0 +1,38 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-after-stmts
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-after-stmts/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+after_stmts/after_stmts.go:12:30:wsl_v5::missing whitespace below this line (after-defer)
+after_stmts/after_stmts.go:28:24:wsl_v5::missing whitespace below this line (after-defer)
+after_stmts/after_stmts.go:48:17:wsl_v5::missing whitespace below this line (after-defer)
+after_stmts/after_stmts.go:63:30:wsl_v5::missing whitespace below this line (after-defer)
+after_stmts/after_stmts.go:76:24:wsl_v5::missing whitespace below this line (after-go)
+after_stmts/after_stmts.go:92:21:wsl_v5::missing whitespace below this line (after-go)
+after_stmts/after_stmts.go:110:5:wsl_v5::missing whitespace below this line (after-go)
+after_stmts/after_stmts.go:115:24:wsl_v5::missing whitespace below this line (after-go)
+after_stmts/after_stmts.go:128:11:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:144:11:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:159:3:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:173:13:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:182:11:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:197:22:wsl_v5::missing whitespace below this line (after-expr)
+after_stmts/after_stmts.go:213:18:wsl_v5::missing whitespace below this line (after-expr)
+after_stmts/after_stmts.go:229:22:wsl_v5::missing whitespace below this line (after-expr)
+after_stmts/after_stmts.go:242:30:wsl_v5::missing whitespace below this line (after-defer)
+after_stmts/after_stmts.go:243:21:wsl_v5::missing whitespace below this line (after-expr)
+after_stmts/after_stmts.go:249:24:wsl_v5::missing whitespace below this line (after-go)
+after_stmts/after_stmts.go:250:30:wsl_v5::missing whitespace below this line (after-defer)
+after_stmts/after_stmts.go:267:11:wsl_v5::missing whitespace below this line (after-expr)
+after_stmts/after_stmts.go:274:11:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:279:11:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:282:3:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:283:16:wsl_v5::missing whitespace below this line (after-expr)
+after_stmts/after_stmts.go:305:3:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:321:11:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:322:13:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:335:13:wsl_v5::missing whitespace below this line (after-decl)
+after_stmts/after_stmts.go:336:11:wsl_v5::missing whitespace below this line (after-decl)

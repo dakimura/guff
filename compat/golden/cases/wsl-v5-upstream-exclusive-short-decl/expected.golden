@@ -1,0 +1,10 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-exclusive-short-decl
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-exclusive-short-decl/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+exclusive_short_decl/exclusive_short_decl.go:13:2:wsl_v5::missing whitespace above this line (invalid statement above assign)
+exclusive_short_decl/exclusive_short_decl.go:14:2:wsl_v5::missing whitespace above this line (invalid statement above assign)

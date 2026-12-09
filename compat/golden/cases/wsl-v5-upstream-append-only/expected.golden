@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-append-only
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-append-only/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+append_only/append_only.go:8:2:wsl_v5::missing whitespace above this line (no shared variables above append)

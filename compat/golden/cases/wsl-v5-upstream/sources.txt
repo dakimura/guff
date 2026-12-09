@@ -1,0 +1,59 @@
+# wsl v5.9.0's analysistest tree (testdata/src, the version golangci-lint
+# 2.15.0 pins), `.go` files only (the `.go.golden` fix outputs are left out).
+# Four line-preserving edits make every package type-check, because a
+# typecheck error makes golangci-lint report nothing else:
+#   default_config/decl/decl.go          b: "int" -> b: 12345 (struct field is int)
+#   default_config/lock_unlock           S.mu is rwMutex (new rwmutex.go gives it
+#                                        the RWLock/RWUnlock the file calls)
+#   with_config/after_block/defer_after_err_check.go
+#                                        fn returns func() so `defer f()` is a call
+#   with_config/cuddle_max_statements_2  `|| inter == 0` uses the unused var
+# with_config/after_block's files redeclare each other's functions, so each
+# one is its own package here.
+
+default_config/assign/assign.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/assign/assign.go
+default_config/branch/branch.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/branch/branch.go
+default_config/decl/decl.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/decl/decl.go
+default_config/defer/defer.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/defer/defer.go
+default_config/err/err.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/err/err.go
+default_config/expr/expr.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/expr/expr.go
+default_config/for/for.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/for/for.go
+default_config/go/go.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/go/go.go
+default_config/if/if.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/if/if.go
+default_config/label/label.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/label/label.go
+default_config/lock_unlock/lock_unlock.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/lock_unlock/lock_unlock.go
+default_config/lock_unlock/rwmutex.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/lock_unlock/rwmutex.go
+default_config/range/range.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/range/range.go
+default_config/return/return.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/return/return.go
+default_config/select/select.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/select/select.go
+default_config/send/send.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/send/send.go
+default_config/switch/switch.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/switch/switch.go
+default_config/type_names/type_names.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/type_names/type_names.go
+default_config/type_switch/type_switch.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/type_switch/type_switch.go
+default_config/whitespace/leading_whitespace.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/whitespace/leading_whitespace.go
+default_config/whitespace/trailing_whitespace.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/default_config/whitespace/trailing_whitespace.go
+with_config/after_block/blockstatements/blockstatements.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/after_block/blockstatements.go
+with_config/after_block/caseclauses/caseclauses.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/after_block/caseclauses.go
+with_config/after_block/comments/comments.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/after_block/comments.go
+with_config/after_block/defer_after_err_check/defer_after_err_check.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/after_block/defer_after_err_check.go
+with_config/after_block/newline_after_block/newline_after_block.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/after_block/newline_after_block.go
+with_config/after_block/structliterals/structliterals.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/after_block/structliterals.go
+with_config/after_decl_with_grouping/after_decl_with_grouping.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/after_decl_with_grouping/after_decl_with_grouping.go
+with_config/after_stmts/after_stmts.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/after_stmts/after_stmts.go
+with_config/all_enabled/all_enabled.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/all_enabled/all_enabled.go
+with_config/append_only/append_only.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/append_only/append_only.go
+with_config/assign_expr/assign_expr.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/assign_expr/assign_expr.go
+with_config/branch_max_lines/branch.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/branch_max_lines/branch.go
+with_config/case_max_lines/case.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/case_max_lines/case.go
+with_config/cuddle_group/cuddle_group.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/cuddle_group/cuddle_group.go
+with_config/cuddle_group_max_2/cuddle_group_max_2.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/cuddle_group_max_2/cuddle_group_max_2.go
+with_config/cuddle_max_statements_2/cuddle_max_statements_2.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/cuddle_max_statements_2/cuddle_max_statements_2.go
+with_config/cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/cuddle_max_statements_unlimited/cuddle_max_statements_unlimited.go
+with_config/cuddle_max_statements_whole_block/cuddle_max_statements_whole_block.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/cuddle_max_statements_whole_block/cuddle_max_statements_whole_block.go
+with_config/cuddle_max_statements_zero/cuddle_max_statements_zero.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/cuddle_max_statements_zero/cuddle_max_statements_zero.go
+with_config/disable_all/disable.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/disable_all/disable.go
+with_config/err_only/err_only.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/err_only/err_only.go
+with_config/exclusive_short_decl/exclusive_short_decl.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/exclusive_short_decl/exclusive_short_decl.go
+with_config/first_in_block_n1/block.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/first_in_block_n1/block.go
+with_config/no_check_decl/no_check_decl.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/no_check_decl/no_check_decl.go
+with_config/whole_block/block.go  crates/guff-style/tests/testdata/wsl_v5/upstream-v5.9.0/with_config/whole_block/block.go

@@ -1,0 +1,102 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-case-max-lines
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-case-max-lines/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/case_max_lines/case.go
++++ b/case_max_lines/case.go
+@@ -13,6 +13,7 @@
+ 		n++
+ 		n++
+ 		n++ // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	default:
+ 		n++
+ 		n++
+@@ -27,6 +28,7 @@
+ 		_ = 1
+ 		_ = 1
+ 		_ = 1 // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	case <-ch1:
+ 		_ = 1
+ 	default:
+@@ -41,19 +43,23 @@
+ 		n++
+ 		n++
+ 		n++ // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	// Leading comment (left-aligned)
+ 	case 2:
+ 		n++
+ 		n++
+ 		n++ // want +1 `missing whitespace below this line \(case-trailing-newline\)`
+ 		// Trailing comment (indented)
++
+ 	case 3:
+ 		n++ // want +3 `missing whitespace below this line \(case-trailing-newline\)`
+ 		// Comment 1
+ 		// Comment 2
+ 		// Comment 3
++
+ 	case 4:
+ 		n++ // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	// Comment 1
+ 	// Comment 2
+ 	// Comment 3
+@@ -78,6 +84,7 @@
+ 		// First group
+ 
+ 		// Second group (both indented)
++
+ 	default:
+ 		n++
+ 	}
+@@ -90,6 +97,7 @@
+ 		n++
+ 		n++
+ 		n++ // want `missing whitespace below this line \(case-trailing-newline\)`
++
+ 	// First group
+ 
+ 	// Second group (both left-aligned)
+@@ -122,6 +130,7 @@
+ 		n++
+ 		n++ // want +1 `missing whitespace below this line \(case-trailing-newline\)`
+ 		// Indented group
++
+ 	// Left-aligned group
+ 	case 2:
+ 		n++
+@@ -130,6 +139,7 @@
+ 		// Indented group 1
+ 
+ 		// Indented group 2
++
+ 	// Left-aligned group 1
+ 
+ 	// Left-aligned group 2
+@@ -145,8 +155,8 @@
+ 		n++
+ 		n++ // want +1 `missing whitespace below this line \(case-trailing-newline\)`
+ 		n++ // want +2 `unnecessary whitespace \(case-trailing-newline\)`
++
+ 	// Left-aligned comment
+-
+ 	case 2:
+ 		n++
+ 		n++
+@@ -154,7 +164,6 @@
+ 		// Indented group
+ 
+ 	// Left-aligned group
+-
+ 	default:
+ 		n++
+ 	}

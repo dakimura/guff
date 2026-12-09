@@ -1,0 +1,20 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-assign-expr
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-assign-expr/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/assign_expr/assign_expr.go
++++ b/assign_expr/assign_expr.go
+@@ -8,6 +8,7 @@
+ 
+ func assignAndCall(t1 SomeT) {
+ 	t1.Fn()
++
+ 	x := t1.Fn() // want `missing whitespace above this line \(invalid statement above assign\)`
+ 	t1.Fn()
+ 

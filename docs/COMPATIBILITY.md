@@ -139,7 +139,7 @@
 | whitespace | ✅ | |
 | wrapcheck | ✅ | |
 | wsl | 🟡 | v2 で deprecated（`wsl_v5` の別名）。完全パリティは DEFERRED |
-| wsl_v5 | 🟡 | 完全パリティは DEFERRED |
+| wsl_v5 | ✅ | v5.9.0 の `wsl.go`／`cursor.go` を関数単位で移植。上流 testdata 全 45 ファイルを 20 config で golden＋`--fix` 照合 |
 | zerologlint | ✅ | SSA（buildir）。ネストしたヘルパ経由の dispatch 追跡は部分対応 |
 
 > **共通の DEFERRED**: 各 linter の `SuggestedFix`（`--fix` の完全網羅）と、`//<linter>:ignore` 系の

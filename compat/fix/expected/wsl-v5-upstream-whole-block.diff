@@ -1,0 +1,60 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-whole-block
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-whole-block/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/whole_block/block.go
++++ b/whole_block/block.go
+@@ -8,6 +8,7 @@
+ 		y, z := 1, 2
+ 		if false {
+ 			z++
++
+ 			if true { // want `missing whitespace above this line \(no shared variables above if\)`
+ 				y++
+ 				x++
+@@ -60,6 +61,7 @@
+ 	}
+ 
+ 	b = 1
++
+ 	for range make([]int, 10) { // want `missing whitespace above this line \(no shared variables above range\)`
+ 		if true {
+ 			c++
+@@ -78,6 +80,7 @@
+ 	}
+ 
+ 	b = 1
++
+ 	for i := 0; i < 3; i++ { // want `missing whitespace above this line \(no shared variables above for\)`
+ 		if true {
+ 			c++
+@@ -99,6 +102,7 @@
+ 	}
+ 
+ 	b = 1
++
+ 	switch { // want `missing whitespace above this line \(no shared variables above switch\)`
+ 	case true:
+ 		c++
+@@ -117,6 +121,7 @@
+ 	}()
+ 
+ 	b = 1
++
+ 	go func() { // want `missing whitespace above this line \(no shared variables above go\)`
+ 		c++
+ 		a++
+@@ -133,6 +138,7 @@
+ 	}()
+ 
+ 	b = 1
++
+ 	defer func() { // want `missing whitespace above this line \(no shared variables above defer\)`
+ 		c++
+ 		a++

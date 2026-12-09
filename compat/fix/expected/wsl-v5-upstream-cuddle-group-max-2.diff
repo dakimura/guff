@@ -1,0 +1,46 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-upstream-cuddle-group-max-2
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-upstream-cuddle-group-max-2/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/cuddle_group_max_2/cuddle_group_max_2.go
++++ b/cuddle_group_max_2/cuddle_group_max_2.go
+@@ -14,6 +14,7 @@
+ 
+ func errPairOverridesGroupMax2WithExtra() {
+ 	a := 1
++
+ 	err := errors.New("x") // want `missing whitespace above this line \(too many statements above if\)`
+ 	if err != nil {
+ 		panic(err)
+@@ -24,8 +25,8 @@
+ 
+ func errPairUncuddledWithExtraGroupMax2() {
+ 	a := 1
++
+ 	err := errors.New("x") // want +1 `unnecessary whitespace \(err\)`
+-
+ 	if err != nil {
+ 		panic(err)
+ 	}
+@@ -48,6 +49,7 @@
+ 	a := 1
+ 	b := 2
+ 	c := 3
++
+ 	if a+b+c > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+ 	}
+@@ -59,6 +61,7 @@
+ 	notUsed := 1
+ 	a := 2
+ 	b := 3
++
+ 	if a+b > 0 { // want `missing whitespace above this line \(too many statements above if\)`
+ 		fmt.Println("ok")
+ 	}

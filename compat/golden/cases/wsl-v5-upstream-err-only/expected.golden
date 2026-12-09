@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-v5-upstream-err-only
+# Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-err-only/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+err_only/err_only.go:7:1:wsl_v5::unnecessary whitespace (err)
