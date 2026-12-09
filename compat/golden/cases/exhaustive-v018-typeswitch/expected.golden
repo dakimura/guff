@@ -1,0 +1,32 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh exhaustive-v018-typeswitch
+# Produced by running golangci-lint on compat/golden/cases/exhaustive-v018-typeswitch/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+caseinterface/file.go:35:2:exhaustive::missing cases in type switch: t, *t, *u
+caseinterface/file.go:48:2:exhaustive::missing cases in type switch: t, *t
+caseinterface/file.go:52:2:exhaustive::missing cases in type switch: t, *t, *u
+caseinterface/file.go:92:2:exhaustive::missing cases in type switch: t, *t
+caseinterface/file.go:114:2:exhaustive::missing cases in type switch: t, *t, *u
+caseinterface/file.go:117:2:exhaustive::missing cases in type switch: t, *t, *u
+caseinterface/file.go:121:2:exhaustive::missing cases in type switch: t, *t, *u
+caseinterface/file.go:135:2:exhaustive::missing cases in type switch: t, *t, *u
+caseinterface/file.go:139:2:exhaustive::missing cases in type switch: *u
+caseinterface/file.go:145:2:exhaustive::missing cases in type switch: t, *t, *u
+caseinterface/file.go:151:2:exhaustive::missing cases in type switch: t, *t, *u
+caseinterface/file.go:154:2:exhaustive::missing cases in type switch: t, *t, *u
+generic/file.go:76:2:exhaustive::missing cases in type switch: *w or *a00 or *a01[…]
+shapes/file.go:38:2:exhaustive::missing cases in type switch: *A or *GA[…], B, *B or GP[…]
+shapes/file.go:41:2:exhaustive::missing cases in type switch: *A or *GA[…]
+shapes/file.go:50:2:exhaustive::missing cases in type switch: *A or *GA[…]
+shapes/file.go:58:2:exhaustive::missing cases in type switch: *A or *GA[…], B, *B or GP[…]
+shapes/file.go:62:2:exhaustive::missing cases in type switch: *A or *GA[…], B, *B or GP[…]
+shapes/file.go:66:2:exhaustive::missing cases in type switch: *A or *GA[…], B, *B or GP[…]
+shapes/file.go:71:2:exhaustive::missing cases in type switch: *A or *GA[…], B, *B or GP[…]
+shapes/file.go:76:2:exhaustive::missing cases in type switch: B
+shapes/file.go:85:2:exhaustive::missing cases in type switch: *A or *GA[…]
+shapes/file.go:111:2:exhaustive::missing cases in type switch: *reflectlite.ValueError, strconv.Error, *strconv.Error, *runtime.PanicNilError, *runtime.TypeAssertionError
+shapes/file.go:116:2:exhaustive::missing cases in type switch: *reflectlite.ValueError, strconv.Error, *strconv.Error, *runtime.PanicNilError, *runtime.TypeAssertionError

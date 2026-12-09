@@ -40047,3 +40047,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **testdata**: `crates/guff-context/tests/testdata/bodyclose/upstream-857993a2939c` を `upstream-8bb60b19bea4` に改名し、issue78.go を追加・consumption.go を差し替えた（他のファイルは両版で同一）。
 - **golden**: bodyclose-upstream（＋issue78 の Get 2 件）、bodyclose-upstream-consumption（gzip の関数が増えても 7 keys）、bodyclose（＋head.go 5 keys: method value・method expression・非 Client の `Head`・自前の `Head`・Head の後の Get。`h := http.Head` の関数値と値埋め込み `struct{ http.Client }` は外れる）。どれも 2.16.0 と完全一致。
 
+
+### 2026-12-10 — exhaustive v0.18 の type switch：interface の case・generic・`[…]`・alias の error（Phase 10 linters-a exhaustive #8・#11・#12・#13）
+
+- **#8**: case の型が interface（alias・interface リテラルも。`Unalias` → `Underlying` が interface）なら、need からそれを Implements する型を全部消す。型パラメータの case は何も消さない（`interfaceTypeOf` の typeParam 枝）。guff は Named／Pointer の case しか消していなかった。
+- **#11**: error の特例を `hasTypeName(types.Unalias(T))` で判定する。`type E = error`、alias の alias も検査しない。`type ME error` と enforce 付きは検査する。
+- **#12**: generic な defined type（instance も＝origin の TypeParams）を実装型の候補と identical の表から外す。case の `G[int]`・`*PG[int]`・それらの alias は何も消さない。
+- **#13**: 型パラメータを持つ alias の名前に `[…]` を付ける（`*A or *GA[…]`、`*B or GP[…]`）。
+- **golden**: 新 case `exhaustive-v018-typeswitch`（v0.18.0 testdata の caseinterface・generic に本体を足したもの＋自前の shapes、24 keys）は 2.16.0 と完全一致（2.15.0 とは 53 行の差）。v0.18 の typeswitch testdata 全体（119 件）でも、残る差は #9 の `order of cases makes it impossible …` 31 行だけ。ratchet は typeparam-case 31/14 → **30/0**、upstream-typeswitch 5/1 → **5/0**（どちらも残りは #9）。

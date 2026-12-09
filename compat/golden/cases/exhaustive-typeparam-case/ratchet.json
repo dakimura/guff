@@ -1,6 +1,6 @@
 {
-  "missing": 31,
-  "extra": 14,
-  "why": "golangci-lint 2.16.0 (exhaustive v0.18) rebuilt type switches: interface-typed cases remove every implementing type from the missing set, and 'order of cases makes it impossible to match type X in the case (due to type Y in earlier case)' is reported at each unreachable case. guff is still v0.15.",
-  "target": "0/0 — docs/PHASE10-LEDGER.md linters-a exhaustive #8-#13."
+  "missing": 30,
+  "extra": 0,
+  "why": "exhaustive v0.18's new 'order of cases makes it impossible to match type X in the case (due to type Y in earlier case)' diagnostic (checkTypeSwitchIneff) is not ported yet: 30 findings in impossible/file.go guff does not report. The missing-cases side matches since P10-ts-small.",
+  "target": "0/0 — docs/PHASE10-LEDGER.md linters-a exhaustive #9."
 }

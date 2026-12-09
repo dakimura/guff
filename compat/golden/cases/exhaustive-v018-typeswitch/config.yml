@@ -1,0 +1,19 @@
+# Golden case: exhaustive v0.18 type switches — interface-typed cases remove their implementers, generic defined types are never needed, generic aliases print `[…]`, an alias of `error` is the predeclared error.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+  settings:
+    exhaustive:
+      check: [switch, typeswitch]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
