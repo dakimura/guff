@@ -1,0 +1,10 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+a/a.go  crates/guff-govet/tests/testdata/upstream-x-tools-v0.52/lostcancel/a/a.go
+b/b.go  crates/guff-govet/tests/testdata/upstream-x-tools-v0.52/lostcancel/b/b.go
+typeparams/typeparams.go  crates/guff-govet/tests/testdata/upstream-x-tools-v0.52/lostcancel/typeparams/typeparams.go
+shapes/shapes.go  crates/guff-govet/tests/testdata/lostcancel/shapes/shapes.go
+noret/noret.go  crates/guff-govet/tests/testdata/lostcancel/noret/noret.go
+shapes/alias.go  crates/guff-govet/tests/testdata/lostcancel/shapes/alias.go
+mainpkg/main.go  crates/guff-govet/tests/testdata/lostcancel/mainpkg/main.go
+shapes/cycle.go  crates/guff-govet/tests/testdata/lostcancel/shapes/cycle.go

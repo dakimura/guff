@@ -39966,3 +39966,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **fixture**: `spancheck-upstream-{base,disableerrorchecks,enableall}`（14・4・38 keys）、`spancheck-shapes`（52 keys）。既存の `spancheck`（6）は書き換え前と同じ答え。
 - **実リポジトリ**（`checks: [end, record-error, set-status]`、config はリポジトリ外）: kratos の otel を使う 26 package で 1026 件、jaeger 全体で 44 件。どちらも golangci-lint 2.15.0 と完全一致した。wall は golangci 18.4s／38.1s に対して guff 1.3s／2.4s（cold cache）。
 - **次**: `lostcancel` も上流は go/cfg の DFS（`lostCancelPath`）。guff は構造的 walk なので、`guff_analysis::cfg` に載せ替えられるかを上流 testdata で測る。
+
+### 2026-12-09 — lostcancel: 構造的 walk を上流 `lostCancelPath` の逐語移植（go/cfg ＋ ctrlflow の no-return fact）に置き換え、上流 testdata を golden に
+
+- **見つけ方**: #221 の「次」。`lostcancel.rs` 冒頭の DEFERRED に既知のずれが 3 つあった（goto・labeled break/continue を辿らない／条件付き break 後の参照を「ループ後を覆う」と数える／「戻らない呼び出し」が名前リスト）。
+- **旧 guff の差**（x/tools v0.52.0 testdata a/b/typeparams ＋ shapes）: 欠け 14・過剰 2。
+  - 過剰 2 は**上流 testdata そのもの**（a.go:85）。`new(testing.T).FailNow()` を名前リストが知らず、switch の case 0 から閉じ括弧に抜ける経路を報告していた。
+  - 欠け 14 は goto・labeled break・labeled continue・条件付き break の後の return、if/switch/for の init での定義（旧実装は文リストしか歩かなかった）、`wrapped(context.WithCancel)`（上流は selector の親が CallExpr なら引数でも定義とみなす）。
+  - 移植後に足した形でさらに 3 つ: aliased import（`cx "context"`、旧実装は名前 `context` を要求）、`context` という名前のローカル変数（上流は PkgName でなければ名前で判定＝報告する）、main.main の中の `ctx, _ :=`（旧実装は main.main を丸ごと飛ばしていた。上流は捨てた cancel を報告し、経路探索だけ飛ばす）。
+- **実装**: `run`／`runFunc`／`isContextWithCancel`／`lostCancelPath`／`tupleContains` を逐語で。CFG は `guff_analysis::cfg::new`、`mayReturn` は `ctrlflow` の `call_may_return`（新設、下記。analyzer の `requires` に `ctrlflow` を足した）。定義文は CFG ノードと**同一性**で照合する（AssignStmt／ValueSpec）。合成 return（閉じ括弧）は Results が nil なので名前付き結果の use になる。`is_terminating_call`・`Scan`・`Tail` は削除。
+- **セルフレビューで見つかり、上流で実測して直した 2 つ**（どちらも ctrlflow 側。spancheck も同じ CFG を使うので同時に直る）:
+  - **呼び出し循環**。上流の lostcancel は、ctrlflow が `buildDecl` の途中で作った CFG を**そのまま再利用する**。`f` の構築中に `g` を構築すると、`g` の CFG では `f()` が「戻りうる」と焼き込まれる（循環を断つ答え）。`f` の最終的な fact が no-return でも変わらない。最終集合で CFG を作り直すと報告が消える。ctrlflow に「構築中の本体ごとに、循環で may-return と答えた callee」（`{` の位置がキー）を記録し、`CtrlFlowResult::call_may_return(info, body, call)` で引く。宣言順を逆にすると上流も報告しない（両形を fixture に入れた）。
+  - **`panic` の判定**。上流の `callMayReturn` は、`call.Fun` が unparen 無しの `*ast.Ident` で、かつ `Uses` が universe の `panic` のときだけ真になる。guff は ctrlflow 本体も含めて「unparen して名前が panic」で判定していた。`panic` という名前の引数と `(panic)("x")` で上流は報告し、guff は黙っていた。go/cfg 用の述語を `Types[fun].mode == Builtin` で書き直した。SSA 側の `call_never_returns` は go/ssa と同じく括弧を剥がすので、そのままにした。
+- **fixture**: `compat/golden/cases/govet-lostcancel`（上流 a/b/typeparams ＋ shapes/alias/cycle/noret/mainpkg、80 keys）。golangci-lint 2.15.0 と完全一致した。既存の `govet` case（paths.go 25 形）と unit test 4 件はそのまま緑。
+- **次**: ctrlflow の no-return 判定そのもの（`body_no_return`）は、まだ構造的 walk のまま（goto を含む関数は分類しない、という DEFERRED がある）。`guff_analysis::cfg` で `cfg.New(...).NoReturn()` に置き換えられるかを測る。

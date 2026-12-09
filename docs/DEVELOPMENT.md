@@ -449,7 +449,7 @@ A〜G に分解し、各タスク（R番号）に「目的 / なぜ必要 / ど�
 #### R13. go/analysis 系 linter（`guff-gostaticanalysis` ほか）🟡 部分完了
 - **目的**: gostaticanalysis / error / context 系ほか go/analysis ベースの linter を揃える。実装済みは §3.3。
 - **完了条件**: 各 linter に bad/ok testdata、golangci 相当の指摘、レジストリ登録。
-- **残（パリティ）**: contextcheck cross-pkg facts / HTTP handler 端、~~spancheck ctrlflow 完全パリティ~~（2026-12-09 go/cfg 移植で解消）、errorlint の errorf 既定オフ / allowed マップ、gosec の未実装ルール、AST 近似 linter の SSA 完全パリティ、各 linter の SuggestedFix / コメントディレクティブ。
+- **残（パリティ）**: contextcheck cross-pkg facts / HTTP handler 端、~~spancheck ctrlflow 完全パリティ~~（2026-12-09 go/cfg 移植で解消）、~~lostcancel の CFG 近似~~（2026-12-09 解消）、errorlint の errorf 既定オフ / allowed マップ、gosec の未実装ルール、AST 近似 linter の SSA 完全パリティ、各 linter の SuggestedFix / コメントディレクティブ。
 - ~~**残（SSA / ctrlflow 依存）**: nilerr / contextcheck / wastedassign / spancheck / zerologlint~~ ✅ 2026-07-24 実装（spancheck/contextcheck は 🟡）。
 
 #### R14. スタンドアロン linter 🟡 部分完了

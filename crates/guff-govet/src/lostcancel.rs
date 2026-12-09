@@ -1,6 +1,7 @@
 //! `lostcancel` — check for missing calls to context cancel functions.
 //!
-//! Port of [`lostcancel`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/lostcancel).
+//! Port of [`lostcancel`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/lostcancel)
+//! (x/tools v0.52.0, the version golangci-lint 2.15.0 pins).
 //!
 //! Two reports, both matching upstream's positions:
 //!
@@ -8,664 +9,365 @@
 //!   on sight, at the `_` (upstream's `ReportRangef(id, …)`).
 //! - a `return` is reachable from the `context.With*` call without any
 //!   reference to the cancel variable in between. Reported twice: at the
-//!   defining `AssignStmt` / `ValueSpec`, and at the return statement.
+//!   defining `AssignStmt` / `ValueSpec`, and at the return statement (the
+//!   closing brace for the return `go/cfg` synthesizes there).
 //!
 //! **Any** reference to the variable counts as a use, even inside a nested
 //! function literal — upstream searches for a path with no reference at all,
 //! not for a call.
 //!
-//! Upstream walks a `ctrlflow` CFG depth-first, pruning blocks that reference
-//! the variable, and reports the first return block it reaches. guff has no
-//! CFG, so [`scan_seq`] runs the same search over the statement tree: it walks
-//! forward from the defining statement, descends into each branch before the
-//! code that follows it (upstream's DFS order), and stops on a reference that
-//! every path through that point must execute. `Scan::Blocked` is the
-//! statement-tree equivalent of upstream pruning a block.
+//! The search is upstream's `lostCancelPath`, line for line, over the
+//! [`guff_analysis::cfg`] graph (the `go/cfg` port) built with `ctrlflow`'s
+//! `callMayReturn` as `mayReturn` — so `goto`, labeled `break`/`continue`,
+//! `fallthrough` and calls that never return (`t.FailNow`, a local
+//! `func die() { panic(…) }`, another package's `Exit`) bound the search the
+//! way they do upstream, including upstream's cycle-breaking answer for a
+//! callee still being built (see `CtrlFlowResult::call_may_return`). An
+//! earlier statement-tree walk did not follow branch edges and knew "no
+//! return" only by name.
 //!
-//! DEFERRED — the first two lose reports, the third can go either way:
-//! - `goto` / labeled `break` / `continue` end the scan rather than following
-//!   the edge, so a return reachable only through one is missed.
-//! - a loop body that references the variable after a conditional `break`
-//!   counts as covering the code after the loop.
-//! - "this call does not return" is a name-based list ([`is_terminating_call`])
-//!   rather than upstream's whole-program `ctrlflow` noreturn facts. A
-//!   non-returning call the list does not know about lets the scan walk past it
-//!   and report a return upstream considers unreachable; a `log.Fatal` that is
-//!   really a method on a local variable named `log` does the opposite.
+//! DEFERRED: the no-return facts themselves come from `ctrlflow`'s structural
+//! walk, whose own DEFERRED list applies here — a no-return helper containing
+//! a `goto` is not classified, and standard-library aborts outside the
+//! intrinsic table rely on facts from packages guff did not analyze. Either
+//! can make guff report a return upstream considers unreachable.
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use guff::ast::{
-    BlockStmt, CaseClause, CommClause, Decl, Expr, FuncType, Ident, Spec, Stmt, ValueSpec,
-};
+use guff::ast::{AssignStmt, BlockStmt, CallExpr, Expr, FuncType, Ident, Stmt, ValueSpec};
 use guff::position::Pos;
 use guff::walk::{self, NodeRef};
+use guff_analysis::cfg::{self, Cfg, CfgNode, ReturnRef};
+use guff_analysis::passes::facts::ctrlflow::{self, CtrlFlowResult};
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
-use guff_types::ObjectId;
+use guff_types::arena::ObjectData;
+use guff_types::{Info, ObjectId};
 
 use crate::govet_util::imports_package;
 
-const WITH_FUNCS: &[&str] = &[
-    "WithCancel",
-    "WithCancelCause",
-    "WithTimeout",
-    "WithTimeoutCause",
-    "WithDeadline",
-    "WithDeadlineCause",
-];
+/// `isContextWithCancel`: the qualified identifiers `context.With*`. The
+/// package is checked by path when `X` resolves to a package name, and by the
+/// local name `context` otherwise (upstream's "import failed" heuristic — which
+/// also accepts a local variable named `context`).
+fn is_context_with_cancel(pass: &Pass<'_>, info: &Info, n: NodeRef<'_>) -> Option<String> {
+    let NodeRef::SelectorExpr(sel) = n else {
+        return None;
+    };
+    match sel.sel.name.as_str() {
+        "WithCancel" | "WithCancelCause" | "WithTimeout" | "WithTimeoutCause" | "WithDeadline"
+        | "WithDeadlineCause" => {}
+        _ => return None,
+    }
+    let Expr::Ident(x) = sel.x.as_ref() else {
+        return None;
+    };
+    if let (Some(obj), Some(artifacts)) = (info.uses.get(&x.id).copied(), pass.pkg().type_artifacts.as_ref()) {
+        if let ObjectData::PkgName(pn) = artifacts.objects.get(obj) {
+            return (artifacts.packages.get(pn.imported()).path() == "context")
+                .then(|| sel.sel.name.clone());
+        }
+    }
+    (x.name == "context").then(|| sel.sel.name.clone())
+}
 
-/// Calls that never return, so the statements after them are unreachable and
-/// the CFG block holding them has no successors.
-///
-/// Name-based stand-in for the `ctrlflow` noreturn facts (see module DEFERRED).
-fn is_terminating_call(expr: &Expr) -> bool {
-    let Expr::CallExpr(call) = expr else {
+/// The statement that defines a cancel variable — upstream's `stmt`, compared
+/// by identity against the nodes of the CFG.
+#[derive(Clone, Copy)]
+enum DefNode<'a> {
+    Assign(&'a AssignStmt),
+    Spec(&'a ValueSpec),
+}
+
+impl DefNode<'_> {
+    /// `stmt.Pos()`: the first LHS expression / the first name.
+    fn pos(self) -> Pos {
+        match self {
+            DefNode::Assign(a) => a.lhs.first().map_or(a.tok_pos, |e| e.pos()),
+            DefNode::Spec(v) => v.names.first().map_or(Pos(0), |n| n.pos()),
+        }
+    }
+
+    fn is(self, n: &CfgNode<'_>) -> bool {
+        match (self, n) {
+            (DefNode::Assign(a), CfgNode::Stmt(Stmt::AssignStmt(b))) => std::ptr::eq(a, b),
+            (DefNode::Spec(a), CfgNode::ValueSpec(b)) => std::ptr::eq(a, *b),
+            _ => false,
+        }
+    }
+}
+
+/// `funcScope.Contains(v.Pos())`: the function's scope spans its type and body.
+fn in_func_scope(pass: &Pass<'_>, ty: &FuncType, body: &BlockStmt, obj: ObjectId) -> bool {
+    let Some(a) = pass.pkg().type_artifacts.as_ref() else {
         return false;
     };
-    match &*call.fun {
-        Expr::Ident(id) => id.name == "panic",
-        Expr::SelectorExpr(sel) => {
-            let Expr::Ident(pkg) = sel.x.as_ref() else {
-                return false;
-            };
-            match (pkg.name.as_str(), sel.sel.name.as_str()) {
-                ("os", "Exit") => true,
-                ("runtime", "Goexit") => true,
-                ("log", m) => {
-                    m.starts_with("Fatal") || m.starts_with("Panic")
-                }
-                _ => false,
-            }
-        }
-        _ => false,
-    }
+    let pos = obj.pos(&a.objects) as i64;
+    let lo = ty.pos().0;
+    // Scope.Contains: pos <= p < end, where the end is past the closing brace.
+    lo <= pos && pos < body.rbrace.0 + 1
 }
 
-fn is_context_with_cancel(pass: &Pass<'_>, e: &Expr) -> Option<String> {
-    let Expr::SelectorExpr(sel) = e else {
-        return None;
-    };
-    if !WITH_FUNCS.contains(&sel.sel.name.as_str()) {
-        return None;
-    }
-    let Expr::Ident(pkg) = sel.x.as_ref() else {
-        return None;
-    };
-    if pkg.name != "context" {
-        return None;
-    }
-    // Import failed? Upstream falls back to the local package name.
-    if let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref()) {
-        if let Some(obj) = info.uses.get(&pkg.id).copied() {
-            if let guff_types::arena::ObjectData::PkgName(pn) = artifacts.objects.get(obj) {
-                if artifacts.packages.get(pn.imported()).path() != "context" {
-                    return None;
-                }
-            }
-        }
-    }
-    Some(sel.sel.name.clone())
-}
-
-/// A `cancel` variable defined by `ctx, cancel := context.With*(…)`.
-struct CancelDef {
-    /// The variable the second LHS ident resolves to. Uses are matched against
-    /// it, so the defining ident itself is never mistaken for a use.
-    obj: ObjectId,
-    name: String,
-    /// Upstream's `ReportRangef(stmt, …)`: the `AssignStmt` or the `ValueSpec`
-    /// (not the enclosing `DeclStmt` — `var ctx, cancel = …` reports at `ctx`).
-    stmt_pos: u32,
-    /// A naked `return` counts as a use when the variable is a named result.
-    is_named_result: bool,
-}
-
-enum Def {
-    /// `ctx, _ := context.WithCancel(…)`, with the position of the `_`.
-    Discarded { pos: u32, with_name: String },
-    Var(CancelDef),
-}
-
-/// The enclosing function: everything the search needs that is not per-variable.
-struct Ctx<'a, 'p> {
-    pass: &'a Pass<'p>,
+/// `runFunc` for one `FuncDecl` / `FuncLit`.
+fn run_func<'a>(
+    pass: &Pass<'_>,
+    info: &Info,
+    flow: Option<&CtrlFlowResult>,
     ty: &'a FuncType,
     body: &'a BlockStmt,
-    /// Objects of the function's named results.
-    named_results: Vec<ObjectId>,
-}
-
-impl<'a, 'p> Ctx<'a, 'p> {
-    fn new(pass: &'a Pass<'p>, ty: &'a FuncType, body: &'a BlockStmt) -> Self {
-        let mut named_results = Vec::new();
-        if let (Some(info), Some(results)) = (pass.types_info(), ty.results.as_ref()) {
-            for field in &results.list {
-                for name in &field.names {
-                    if let Some(Some(obj)) = info.defs.get(&name.id) {
-                        named_results.push(*obj);
-                    }
-                }
-            }
-        }
-        Self {
-            pass,
-            ty,
-            body,
-            named_results,
-        }
-    }
-
-    fn line(&self, pos: u32) -> i64 {
-        self.pass.fset().position(Pos(pos as i64)).line
-    }
-
-    /// Upstream's `funcScope.Contains(v.Pos())`: a variable declared outside the
-    /// function may be used by code this analysis cannot see, so it is skipped.
-    fn declares(&self, obj: ObjectId) -> bool {
-        let Some(info) = self.pass.types_info() else {
-            return false;
+    search_paths: bool,
+    out: &mut Vec<(u32, String)>,
+) {
+    // Find the set of cancel vars to analyze, in source order (upstream keys
+    // a map; the reports are sorted afterwards either way).
+    let mut cancelvars: Vec<(ObjectId, String, DefNode<'a>)> = Vec::new();
+    let mut stack: Vec<NodeRef<'a>> = Vec::new();
+    walk::inspect(NodeRef::BlockStmt(body), |n| {
+        let Some(n) = n else {
+            stack.pop();
+            return true;
         };
-        let mut found = false;
-        for root in [
-            NodeRef::FuncType(self.ty),
-            NodeRef::BlockStmt(self.body),
-        ] {
-            if found {
-                break;
-            }
-            walk::inspect(root, |n| {
-                if let Some(NodeRef::Ident(id)) = n {
-                    if info.defs.get(&id.id) == Some(&Some(obj)) {
-                        found = true;
-                        return false;
-                    }
-                }
-                !found
-            });
+        // Don't stray into nested functions.
+        if matches!(n, NodeRef::FuncLit(_)) {
+            return false;
         }
-        found
+        visit(pass, info, ty, body, n, &stack, &mut cancelvars, out);
+        stack.push(n);
+        true
+    });
+    if cancelvars.is_empty() || !search_paths {
+        return;
+    }
+
+    let mut may_return = |call: &'a CallExpr| flow.is_none_or(|f| f.call_may_return(info, body, call));
+    let g = cfg::new(body, &mut may_return);
+
+    let named_results = named_results(info, ty);
+    for (v, name, stmt) in cancelvars {
+        let is_named_result = named_results.contains(&v);
+        if let Some(ret) = lost_cancel_path(info, &g, v, stmt, is_named_result) {
+            let def_pos = stmt.pos();
+            let lineno = pass.fset().position(def_pos).line;
+            out.push((
+                def_pos.0 as u32,
+                format!("the {name} function is not used on all paths (possible context leak)"),
+            ));
+            out.push((
+                ret.pos.0 as u32,
+                format!(
+                    "this return statement may be reached without using the {name} var defined on line {lineno}"
+                ),
+            ));
+        }
     }
 }
 
-/// Labels do not affect the flow through a statement; the search looks past them.
-fn unlabel(stmt: &Stmt) -> &Stmt {
-    let mut cur = stmt;
-    while let Stmt::LabeledStmt(l) = cur {
-        cur = &l.stmt;
+/// One node of `runFunc`'s `ast.PreorderStack`: `n` is a `context.With*`
+/// selector beneath `[{AssignStmt,ValueSpec} CallExpr]`.
+#[allow(clippy::too_many_arguments)]
+fn visit<'a>(
+    pass: &Pass<'_>,
+    info: &Info,
+    ty: &FuncType,
+    body: &BlockStmt,
+    n: NodeRef<'a>,
+    stack: &[NodeRef<'a>],
+    cancelvars: &mut Vec<(ObjectId, String, DefNode<'a>)>,
+    out: &mut Vec<(u32, String)>,
+) {
+    let Some(with_name) = is_context_with_cancel(pass, info, n) else {
+        return;
+    };
+    let [.., parent, NodeRef::CallExpr(_)] = stack else {
+        return;
+    };
+    let (id, stmt): (&Ident, DefNode<'a>) = match *parent {
+        NodeRef::ValueSpec(vs) if vs.names.len() > 1 => (&vs.names[1], DefNode::Spec(vs)),
+        NodeRef::AssignStmt(a) if a.lhs.len() > 1 => match &a.lhs[1] {
+            Expr::Ident(id) => (id, DefNode::Assign(a)),
+            _ => return,
+        },
+        _ => return,
+    };
+    if id.name == "_" {
+        out.push((
+            id.pos().0 as u32,
+            format!(
+                "the cancel function returned by context.{with_name} should be called, not discarded, to avoid a context leak"
+            ),
+        ));
+        return;
     }
-    cur
+    let Some(a) = pass.pkg().type_artifacts.as_ref() else {
+        return;
+    };
+    let is_var = |obj: ObjectId| matches!(a.objects.get(obj), ObjectData::Var(_));
+    let v = if let Some(obj) = info.uses.get(&id.id).copied().filter(|&o| is_var(o)) {
+        // If the cancel variable is defined outside function scope, do not
+        // analyze it.
+        if !in_func_scope(pass, ty, body, obj) {
+            return;
+        }
+        obj
+    } else if let Some(Some(obj)) = info.defs.get(&id.id).copied() {
+        if !is_var(obj) {
+            return;
+        }
+        obj
+    } else {
+        return;
+    };
+    // `cancelvars[v] = stmt`: the last definition wins.
+    if let Some(e) = cancelvars.iter_mut().find(|e| e.0 == v) {
+        e.2 = stmt;
+    } else {
+        cancelvars.push((v, id.name.clone(), stmt));
+    }
 }
 
-/// `context.With*` calls directly under `stmt`, paired with the cancel variable
-/// they assign — upstream's `[{AssignStmt,ValueSpec} CallExpr SelectorExpr]`
-/// stack shape.
-fn defs_from_stmt(ctx: &Ctx<'_, '_>, stmt: &Stmt) -> Vec<Def> {
+/// `tupleContains(sig.Results(), v)`.
+fn named_results(info: &Info, ty: &FuncType) -> Vec<ObjectId> {
     let mut out = Vec::new();
-    match unlabel(stmt) {
-        Stmt::AssignStmt(a) if a.lhs.len() > 1 => {
-            if let Some(with_name) = a.rhs.iter().find_map(|r| call_to_with(ctx.pass, r)) {
-                if let Expr::Ident(id) = &a.lhs[1] {
-                    push_def(ctx, id, with_name, stmt.pos().0 as u32, &mut out);
+    if let Some(results) = ty.results.as_ref() {
+        for field in &results.list {
+            for name in &field.names {
+                if let Some(Some(obj)) = info.defs.get(&name.id) {
+                    out.push(*obj);
                 }
             }
         }
-        Stmt::DeclStmt(ds) => {
-            let Decl::GenDecl(gd) = &ds.decl else {
-                return out;
-            };
-            for (k, spec) in gd.specs.iter().enumerate() {
-                let Spec::ValueSpec(ValueSpec { names, values, .. }) = spec else {
-                    continue;
-                };
-                if names.len() < 2 {
-                    continue;
-                }
-                if let Some(with_name) = values.iter().find_map(|v| call_to_with(ctx.pass, v)) {
-                    // The ValueSpec, not the DeclStmt: `var ctx, cancel = …`
-                    // reports at `ctx`, past the `var` keyword.
-                    let spec_pos = names[0].pos().0 as u32;
-                    let before = out.len();
-                    push_def(ctx, &names[1], with_name, spec_pos, &mut out);
-                    // go/cfg adds **one node per `ValueSpec`**, not one per
-                    // `DeclStmt` ("Treat each var ValueSpec as a separate
-                    // statement"), so upstream's remainder-of-the-block scan
-                    // sees the later specs of the same `var (…)` group. The
-                    // search here walks the statement list, where the whole
-                    // group is one element, and starts *after* it — so a
-                    // cancel handed to a sibling spec looked unused. flipt's
-                    // `NewStore` writes exactly that:
-                    //
-                    //     var (
-                    //         ctx, cancel = context.WithCancel(…)
-                    //         store       = &Store{shutdown: cancel}
-                    //     )
-                    if let Some(Def::Var(def)) = out.get(before) {
-                        if gd.specs[k + 1..].iter().any(|later| match later {
-                            Spec::ValueSpec(vs) => {
-                                vs.values.iter().any(|v| uses_expr(ctx, def, v))
-                            }
-                            _ => false,
-                        }) {
-                            out.truncate(before);
-                        }
-                    }
-                }
-            }
-        }
-        _ => {}
     }
     out
 }
 
-fn call_to_with(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
-    let Expr::CallExpr(call) = expr else {
+/// `lostCancelPath`: a path through the CFG, from `stmt` (which defines the
+/// cancel variable `v`) to a return statement, that doesn't "use" `v`.
+fn lost_cancel_path<'a>(
+    info: &Info,
+    g: &Cfg<'a>,
+    v: ObjectId,
+    stmt: DefNode<'_>,
+    v_is_named_result: bool,
+) -> Option<ReturnRef<'a>> {
+    // uses reports whether stmts contain a "use" of variable v.
+    let uses = |stmts: &[CfgNode<'_>]| -> bool {
+        stmts.iter().any(|n| match n.node_ref() {
+            Some(root) => node_uses(info, v, v_is_named_result, root),
+            // The synthesized `&ast.ReturnStmt{Return: …}` has nil Results:
+            // a naked return, so a use of a named result.
+            None => v_is_named_result,
+        })
+    };
+
+    // Find the var's defining block in the CFG, plus the rest of the
+    // statements of that block.
+    let (defblock, rest) = g.blocks.iter().find_map(|b| {
+        b.nodes
+            .iter()
+            .position(|n| stmt.is(n))
+            .map(|i| (b, &b.nodes[i + 1..]))
+    })?;
+
+    // Is v "used" in the remainder of its defining block?
+    if uses(rest) {
         return None;
-    };
-    is_context_with_cancel(pass, &call.fun)
-}
-
-fn push_def(
-    ctx: &Ctx<'_, '_>,
-    id: &Ident,
-    with_name: String,
-    stmt_pos: u32,
-    out: &mut Vec<Def>,
-) {
-    if id.name == "_" {
-        out.push(Def::Discarded {
-            pos: id.pos().0 as u32,
-            with_name,
-        });
-        return;
     }
-    let Some(info) = ctx.pass.types_info() else {
-        return;
-    };
-    // `ctx, cancel := …` defines the variable; `ctx, cancel = …` uses one that
-    // must belong to this function for the search to see all of its references.
-    let obj = match info.defs.get(&id.id) {
-        Some(Some(obj)) => *obj,
-        _ => match info.uses.get(&id.id).copied() {
-            Some(obj) if ctx.declares(obj) => obj,
-            _ => return,
-        },
-    };
-    out.push(Def::Var(CancelDef {
-        obj,
-        name: id.name.clone(),
-        stmt_pos,
-        is_named_result: ctx.named_results.contains(&obj),
-    }));
+
+    // Does the defining block return without using v?
+    if let Some(ret) = defblock.return_stmt() {
+        return Some(ret);
+    }
+
+    // Search the CFG depth-first for a path, from defblock to a return block,
+    // in which v is never "used". Upstream's recursive `search`, with an
+    // explicit stack so a long chain of blocks cannot overflow a worker's
+    // stack: each frame is a successor list and the next index into it, and
+    // the visiting order is the recursion's.
+    let mut memo: HashMap<usize, bool> = HashMap::new();
+    let mut seen = vec![false; g.blocks.len()];
+    let mut frames: Vec<(&[usize], usize)> = vec![(&defblock.succs, 0)];
+    while let Some((blocks, i)) = frames.last_mut() {
+        let Some(&bi) = blocks.get(*i) else {
+            frames.pop();
+            continue;
+        };
+        *i += 1;
+        if seen[bi] {
+            continue;
+        }
+        seen[bi] = true;
+        let b = &g.blocks[bi];
+
+        // Prune the search if the block uses v.
+        if *memo.entry(bi).or_insert_with(|| uses(&b.nodes)) {
+            continue;
+        }
+
+        // Found path to return statement?
+        if let Some(ret) = b.return_stmt() {
+            return Some(ret);
+        }
+
+        // Recur
+        frames.push((&b.succs, 0));
+    }
+    None
 }
 
-/// How far the cancel variable's reference reaches over a statement sequence.
-enum Scan {
-    /// A return statement is reachable without a reference (its position).
-    Bad(u32),
-    /// Every path onward references the variable, or leaves the function:
-    /// whatever follows is unreachable without a reference. Upstream prunes.
-    Blocked,
-    /// Control reaches the next statement with the variable still unreferenced.
-    Fell,
-}
-
-/// Does any ident in `node` resolve to the cancel variable?
-fn uses_node(ctx: &Ctx<'_, '_>, def: &CancelDef, node: NodeRef<'_>) -> bool {
-    let Some(info) = ctx.pass.types_info() else {
-        return false;
-    };
+/// `ast.Inspect` of one CFG node: an ident resolving to `v`, or a naked
+/// return when `v` is a named result.
+fn node_uses(info: &Info, v: ObjectId, v_is_named_result: bool, root: NodeRef<'_>) -> bool {
     let mut found = false;
-    walk::inspect(node, |n| {
+    walk::inspect(root, |n| {
         if found {
             return false;
         }
         match n {
             Some(NodeRef::Ident(id)) => {
-                if info.uses.get(&id.id) == Some(&def.obj) {
+                if info.uses.get(&id.id) == Some(&v) {
                     found = true;
-                    return false;
                 }
             }
-            // Upstream: a naked return counts as a use of the named results.
-            Some(NodeRef::ReturnStmt(r)) if def.is_named_result && r.results.is_empty() => {
-                found = true;
-                return false;
+            Some(NodeRef::ReturnStmt(r)) => {
+                if r.results.is_empty() && v_is_named_result {
+                    found = true;
+                }
             }
             _ => {}
         }
-        true
+        !found
     });
     found
 }
 
-fn uses_stmt(ctx: &Ctx<'_, '_>, def: &CancelDef, stmt: &Stmt) -> bool {
-    uses_node(ctx, def, walk::stmt_ref(stmt))
-}
-
-fn uses_expr(ctx: &Ctx<'_, '_>, def: &CancelDef, expr: &Expr) -> bool {
-    uses_node(ctx, def, walk::expr_ref(expr))
-}
-
-fn uses_opt_stmt(ctx: &Ctx<'_, '_>, def: &CancelDef, stmt: &Option<Box<Stmt>>) -> bool {
-    stmt.as_ref().is_some_and(|s| uses_stmt(ctx, def, s))
-}
-
-/// References that every path through `stmt` must execute: the whole subtree of
-/// a simple statement, or only the header of a compound one (its branches are
-/// visited separately, since a path may skip them).
-fn unavoidable_use(ctx: &Ctx<'_, '_>, def: &CancelDef, stmt: &Stmt) -> bool {
-    match stmt {
-        Stmt::IfStmt(s) => uses_opt_stmt(ctx, def, &s.init) || uses_expr(ctx, def, &s.cond),
-        Stmt::ForStmt(s) => {
-            uses_opt_stmt(ctx, def, &s.init)
-                || s.cond.as_ref().is_some_and(|c| uses_expr(ctx, def, c))
-                || uses_opt_stmt(ctx, def, &s.post)
-        }
-        Stmt::RangeStmt(s) => {
-            s.key.as_ref().is_some_and(|k| uses_expr(ctx, def, k))
-                || s.value.as_ref().is_some_and(|v| uses_expr(ctx, def, v))
-                || uses_expr(ctx, def, &s.x)
-        }
-        Stmt::SwitchStmt(s) => {
-            uses_opt_stmt(ctx, def, &s.init)
-                || s.tag.as_ref().is_some_and(|t| uses_expr(ctx, def, t))
-        }
-        Stmt::TypeSwitchStmt(s) => {
-            uses_opt_stmt(ctx, def, &s.init) || uses_stmt(ctx, def, &s.assign)
-        }
-        Stmt::SelectStmt(_) | Stmt::BlockStmt(_) => false,
-        other => uses_stmt(ctx, def, other),
-    }
-}
-
-fn scan_seq(ctx: &Ctx<'_, '_>, def: &CancelDef, stmts: &[Stmt]) -> Scan {
-    for raw in stmts {
-        let stmt = unlabel(raw);
-        if unavoidable_use(ctx, def, stmt) {
-            return Scan::Blocked;
-        }
-        match stmt {
-            Stmt::ReturnStmt(r) => return Scan::Bad(r.return_.0 as u32),
-            // break / continue / goto / fallthrough: the edge is not followed.
-            Stmt::BranchStmt(_) => return Scan::Blocked,
-            Stmt::ExprStmt(e) if is_terminating_call(&e.x) => return Scan::Blocked,
-            Stmt::BlockStmt(b) => match scan_seq(ctx, def, &b.list) {
-                Scan::Bad(p) => return Scan::Bad(p),
-                Scan::Blocked => return Scan::Blocked,
-                Scan::Fell => {}
-            },
-            Stmt::IfStmt(s) => {
-                let then = match scan_seq(ctx, def, &s.body.list) {
-                    Scan::Bad(p) => return Scan::Bad(p),
-                    other => other,
-                };
-                let Some(else_) = &s.else_ else {
-                    // No else: the code after the `if` is always reachable.
-                    continue;
-                };
-                let else_scan = match scan_seq(ctx, def, std::slice::from_ref(else_.as_ref())) {
-                    Scan::Bad(p) => return Scan::Bad(p),
-                    other => other,
-                };
-                if matches!(then, Scan::Blocked) && matches!(else_scan, Scan::Blocked) {
-                    return Scan::Blocked;
-                }
-            }
-            Stmt::ForStmt(s) => match scan_seq(ctx, def, &s.body.list) {
-                Scan::Bad(p) => return Scan::Bad(p),
-                // `for {}` is left only by a `break` or a `return`, and the scan
-                // does not follow `break` edges, so what comes after it does not
-                // count as reachable. A condition can skip the body entirely.
-                _ if s.cond.is_none() => return Scan::Blocked,
-                _ => {}
-            },
-            Stmt::RangeStmt(s) => {
-                if let Scan::Bad(p) = scan_seq(ctx, def, &s.body.list) {
-                    return Scan::Bad(p);
-                }
-            }
-            Stmt::SwitchStmt(s) => match scan_cases(ctx, def, &s.body.list) {
-                Scan::Bad(p) => return Scan::Bad(p),
-                Scan::Blocked => return Scan::Blocked,
-                Scan::Fell => {}
-            },
-            Stmt::TypeSwitchStmt(s) => match scan_cases(ctx, def, &s.body.list) {
-                Scan::Bad(p) => return Scan::Bad(p),
-                Scan::Blocked => return Scan::Blocked,
-                Scan::Fell => {}
-            },
-            Stmt::SelectStmt(s) => match scan_comms(ctx, def, &s.body.list) {
-                Scan::Bad(p) => return Scan::Bad(p),
-                Scan::Blocked => return Scan::Blocked,
-                Scan::Fell => {}
-            },
-            _ => {}
-        }
-    }
-    Scan::Fell
-}
-
-/// `switch` clauses. Without a `default` the whole statement can be skipped, so
-/// the code after it stays reachable however the clauses behave.
-fn scan_cases(ctx: &Ctx<'_, '_>, def: &CancelDef, clauses: &[Stmt]) -> Scan {
-    let mut has_default = false;
-    let mut any_fell = false;
-    for clause in clauses {
-        let Stmt::CaseClause(CaseClause { list, body, .. }) = clause else {
-            continue;
-        };
-        if list.is_empty() {
-            has_default = true;
-        }
-        match scan_seq(ctx, def, body) {
-            Scan::Bad(p) => return Scan::Bad(p),
-            Scan::Fell => any_fell = true,
-            Scan::Blocked => {}
-        }
-    }
-    if !has_default || any_fell {
-        Scan::Fell
-    } else {
-        Scan::Blocked
-    }
-}
-
-/// `select` clauses. Exactly one clause runs, so the code after the statement is
-/// reachable only through a clause that does not reference the variable.
-fn scan_comms(ctx: &Ctx<'_, '_>, def: &CancelDef, clauses: &[Stmt]) -> Scan {
-    let mut any_fell = false;
-    for clause in clauses {
-        let Stmt::CommClause(CommClause { comm, body, .. }) = clause else {
-            continue;
-        };
-        if comm.as_ref().is_some_and(|c| uses_stmt(ctx, def, c)) {
-            continue;
-        }
-        match scan_seq(ctx, def, body) {
-            Scan::Bad(p) => return Scan::Bad(p),
-            Scan::Fell => any_fell = true,
-            Scan::Blocked => {}
-        }
-    }
-    if any_fell {
-        Scan::Fell
-    } else {
-        Scan::Blocked
-    }
-}
-
-/// What runs after the statement currently being walked, as a chain of
-/// enclosing statement sequences.
-///
-/// A stack-allocated list rather than a `Vec`: the walk visits every statement of
-/// every function in a package that imports `context`, and only the rare
-/// statement that defines a cancel variable ever reads the chain.
-struct Tail<'s, 'p> {
-    stmts: &'s [Stmt],
-    /// The sequence that runs once `stmts` finishes, or `None` at the end of the
-    /// function body — or at the edge of a loop that is never left.
-    outer: Option<&'p Tail<'s, 'p>>,
-    /// Whether reaching the end of this chain leaves the function.
-    exits: bool,
-}
-
-/// Upstream's `lostCancelPath`: the first return statement reachable from the
-/// defining statement without a reference to the cancel variable.
-fn lost_cancel_path(ctx: &Ctx<'_, '_>, def: &CancelDef, tail: &Tail<'_, '_>) -> Option<u32> {
-    let mut cur = Some(tail);
-    let mut exits = tail.exits;
-    while let Some(t) = cur {
-        match scan_seq(ctx, def, t.stmts) {
-            Scan::Bad(pos) => return Some(pos),
-            Scan::Blocked => return None,
-            Scan::Fell => {}
-        }
-        exits = t.exits;
-        cur = t.outer;
-    }
-    if !exits {
-        // The statement is inside a loop that is never left, so the end of the
-        // function is not reachable from here and neither is its return.
-        return None;
-    }
-    // Falling off the end of the function reaches the synthetic return that
-    // upstream's CFG puts there; it is reported at the closing brace.
-    Some(ctx.body.rbrace.0 as u32)
-}
-
-/// Walks the function's statement tree, reporting each cancel variable it finds.
-fn walk_defs<'s>(
-    ctx: &Ctx<'_, '_>,
-    stmts: &'s [Stmt],
-    outer: Option<&Tail<'s, '_>>,
-    exits: bool,
-    out: &mut Vec<(u32, String)>,
-) {
-    for (i, stmt) in stmts.iter().enumerate() {
-        let tail = Tail {
-            stmts: &stmts[i + 1..],
-            outer,
-            exits,
-        };
-
-        for def in defs_from_stmt(ctx, stmt) {
-            match def {
-                Def::Discarded { pos, with_name } => out.push((
-                    pos,
-                    format!(
-                        "the cancel function returned by context.{with_name} should be called, not discarded, to avoid a context leak"
-                    ),
-                )),
-                Def::Var(def) => {
-                    if let Some(ret_pos) = lost_cancel_path(ctx, &def, &tail) {
-                        let line = ctx.line(def.stmt_pos);
-                        out.push((
-                            def.stmt_pos,
-                            format!(
-                                "the {} function is not used on all paths (possible context leak)",
-                                def.name
-                            ),
-                        ));
-                        out.push((
-                            ret_pos,
-                            format!(
-                                "this return statement may be reached without using the {} var defined on line {}",
-                                def.name, line
-                            ),
-                        ));
-                    }
-                }
-            }
-        }
-
-        walk_children(ctx, stmt, &tail, out);
-    }
-}
-
-/// Descends into the statement sequences nested inside `stmt`, each of which the
-/// search enters as its own path.
-///
-/// `for {}` without a condition is only left by a `break` or a `return`, and the
-/// scan does not follow `break` edges, so nothing after such a loop counts as
-/// reachable from inside it — including the end of the function.
-fn walk_children<'s>(
-    ctx: &Ctx<'_, '_>,
-    stmt: &'s Stmt,
-    tail: &Tail<'s, '_>,
-    out: &mut Vec<(u32, String)>,
-) {
-    match unlabel(stmt) {
-        Stmt::BlockStmt(b) => walk_defs(ctx, &b.list, Some(tail), tail.exits, out),
-        Stmt::IfStmt(s) => {
-            walk_defs(ctx, &s.body.list, Some(tail), tail.exits, out);
-            if let Some(else_) = &s.else_ {
-                let one = std::slice::from_ref(else_.as_ref());
-                walk_defs(ctx, one, Some(tail), tail.exits, out);
-            }
-        }
-        Stmt::RangeStmt(s) => walk_defs(ctx, &s.body.list, Some(tail), tail.exits, out),
-        Stmt::SwitchStmt(s) => walk_clauses(ctx, &s.body.list, tail, out),
-        Stmt::TypeSwitchStmt(s) => walk_clauses(ctx, &s.body.list, tail, out),
-        Stmt::SelectStmt(s) => walk_clauses(ctx, &s.body.list, tail, out),
-        Stmt::ForStmt(s) => {
-            if s.cond.is_some() {
-                walk_defs(ctx, &s.body.list, Some(tail), tail.exits, out);
-            } else {
-                // Nothing after the loop is reachable from inside it.
-                walk_defs(ctx, &s.body.list, None, false, out);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn walk_clauses<'s>(
-    ctx: &Ctx<'_, '_>,
-    clauses: &'s [Stmt],
-    tail: &Tail<'s, '_>,
-    out: &mut Vec<(u32, String)>,
-) {
-    for clause in clauses {
-        let body = match clause {
-            Stmt::CaseClause(cc) => &cc.body[..],
-            Stmt::CommClause(cc) => &cc.body[..],
-            _ => continue,
-        };
-        walk_defs(ctx, body, Some(tail), tail.exits, out);
-    }
-}
-
-fn check_func(pass: &Pass<'_>, ty: &FuncType, body: &BlockStmt, out: &mut Vec<(u32, String)>) {
-    let ctx = Ctx::new(pass, ty, body);
-    walk_defs(&ctx, &body.list, None, true, out);
-}
-
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
+    // Fast path: bypass check if file doesn't use context.WithCancel.
     if !imports_package(pass, "context") {
         return Ok(None);
     }
+    let Some(info) = pass.types_info() else {
+        return Ok(None);
+    };
+    let flow = pass.result_of::<CtrlFlowResult>(ctrlflow::analyzer());
     let in_main = pass.pkg().name == "main";
     let mut pending: Vec<(u32, String)> = Vec::new();
     for file in pass.files() {
-        for decl in &file.decls {
-            let Decl::FuncDecl(f) = decl else {
-                continue;
-            };
-            let Some(body) = &f.body else {
-                continue;
-            };
-            // Returning from main.main terminates the process, so there is no
-            // need to cancel contexts.
-            if in_main && f.recv.is_none() && f.name.name == "main" {
-                continue;
-            }
-            check_func(pass, &f.ty, body, &mut pending);
-        }
-        // Function literals are analyzed as functions of their own, including
-        // the ones inside main.main.
+        // Call runFunc for each Func{Decl,Lit}, in preorder.
         walk::inspect(NodeRef::File(file), |n| {
-            if let Some(NodeRef::FuncLit(lit)) = n {
-                check_func(pass, &lit.ty, &lit.body, &mut pending);
+            match n {
+                Some(NodeRef::FuncDecl(f)) => {
+                    if let Some(body) = &f.body {
+                        // Returning from main.main terminates the process, so
+                        // there's no need to cancel contexts. (Discarded cancel
+                        // funcs are still reported there.)
+                        let is_main = in_main && f.recv.is_none() && f.name.name == "main";
+                        run_func(pass, info, flow, &f.ty, body, !is_main, &mut pending);
+                    }
+                }
+                Some(NodeRef::FuncLit(lit)) => {
+                    run_func(pass, info, flow, &lit.ty, &lit.body, true, &mut pending);
+                }
+                _ => {}
             }
             true
         });
@@ -684,7 +386,7 @@ pub fn analyzer() -> &'static Analyzer {
         url: "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/lostcancel",
         run: run as RunFn,
         run_despite_errors: false,
-        requires: vec![],
+        requires: vec![ctrlflow::analyzer()],
         fact_types: vec![],
     })
 }
