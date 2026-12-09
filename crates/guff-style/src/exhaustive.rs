@@ -31,6 +31,7 @@ use guff_analysis::{AnalysisResult, Analyzer, Fact, FactTypeId, Pass, RunError, 
 use guff_types::alias::unalias_readonly;
 use guff_types::api_predicates::api_implements;
 use guff_types::arena::{ObjectData, ObjectId, PackageId, TypeArena, TypeData};
+use guff_types::named::named_origin;
 use guff_types::basic::{IS_COMPLEX, IS_FLOAT, IS_INTEGER, IS_STRING};
 use guff_types::object::is_exported;
 use guff_types::pointer::new_pointer;
@@ -887,8 +888,10 @@ impl Checker<'_, '_> {
             return;
         }
         if !directives.enforce {
-            // The predeclared `error` is not checked unless enforced.
-            let tn = type_name_of(pass, sw_type);
+            // The predeclared `error` is not checked unless enforced. v0.18
+            // asks `hasTypeName(types.Unalias(T))`, so `type E = error`
+            // is the predeclared `error` too (v0.15 compared the alias's name).
+            let tn = type_name_of(pass, unalias_readonly(&artifacts.types, sw_type));
             if tn.is_some_and(|tn| {
                 tn.name(&artifacts.objects) == "error" && tn.pkg(&artifacts.objects).is_none()
             }) {
@@ -913,18 +916,46 @@ impl Checker<'_, '_> {
                 let Some(t) = type_of_expr(pass, expr) else {
                     continue;
                 };
+                if is_untyped_nil(pass, t) {
+                    report_missing_nil = false;
+                }
                 let t = unalias_readonly(&artifacts.types, t);
+                // v0.18 `interfaceTypeOf`: an interface-typed case removes
+                // every needed type that implements it; a type parameter
+                // case removes nothing.
                 match artifacts.types.get(t) {
-                    TypeData::Named(n) => {
+                    TypeData::TypeParam(_) => continue,
+                    _ if underlying_is_interface(&artifacts.types, t) => {
+                        let scratch = self
+                            .type_switches
+                            .scratch
+                            .get_or_insert_with(|| artifacts.types.clone());
+                        let case_iface = t.underlying(scratch);
+                        need.retain(|k, _| {
+                            let Some(kt) = k.obj.typ(&artifacts.objects) else {
+                                return true;
+                            };
+                            let kt = if k.pointer { new_pointer(scratch, kt) } else { kt };
+                            !api_implements(scratch, &artifacts.objects, &artifacts.packages, kt, case_iface)
+                        });
+                        continue;
+                    }
+                    _ => {}
+                }
+                // Generic types are never needed (`computeImplements`), so
+                // an instantiated case (`G[int]`) removes nothing.
+                match artifacts.types.get(t) {
+                    TypeData::Named(n) if !is_generic_named(&artifacts.types, t) => {
                         need.remove(&Tp { obj: n.obj(), pointer: false });
                     }
                     TypeData::Pointer(p) => {
                         let elem = unalias_readonly(&artifacts.types, p.elem());
                         if let TypeData::Named(n) = artifacts.types.get(elem) {
-                            need.remove(&Tp { obj: n.obj(), pointer: true });
+                            if !is_generic_named(&artifacts.types, elem) {
+                                need.remove(&Tp { obj: n.obj(), pointer: true });
+                            }
                         }
                     }
-                    TypeData::Basic(_) if is_untyped_nil(pass, t) => report_missing_nil = false,
                     _ => {}
                 }
             }
@@ -962,7 +993,9 @@ impl Checker<'_, '_> {
                 match scratch.get(t) {
                     TypeData::Named(n) => {
                         let obj = n.obj();
-                        if underlying_is_interface(scratch, t) {
+                        // `maybeAdd`: interfaces and generic types are never
+                        // implementers.
+                        if underlying_is_interface(scratch, t) || is_generic_named(scratch, t) {
                             continue;
                         }
                         let ptr = new_pointer(scratch, t);
@@ -979,7 +1012,7 @@ impl Checker<'_, '_> {
                             continue;
                         };
                         let obj = n.obj();
-                        if underlying_is_interface(scratch, elem) {
+                        if underlying_is_interface(scratch, elem) || is_generic_named(scratch, elem) {
                             continue;
                         }
                         let ptr = new_pointer(scratch, elem);
@@ -1007,7 +1040,11 @@ impl Checker<'_, '_> {
                 match artifacts.types.get(t) {
                     TypeData::Alias(_) => {
                         let u = unalias_readonly(&artifacts.types, t);
+                        // `computeTypeRelations` skips aliases of generic
+                        // defined types (`aliasDenotesDefinedType` + the
+                        // `TypeParams() != nil` test).
                         match artifacts.types.get(u) {
+                            TypeData::Named(_) if is_generic_named(&artifacts.types, u) => {}
                             TypeData::Named(n) => {
                                 add(Tp { obj: n.obj(), pointer: false }, Tp { obj: tn, pointer: false });
                                 add(Tp { obj: n.obj(), pointer: true }, Tp { obj: tn, pointer: true });
@@ -1015,12 +1052,15 @@ impl Checker<'_, '_> {
                             TypeData::Pointer(p) => {
                                 let elem = unalias_readonly(&artifacts.types, p.elem());
                                 if let TypeData::Named(n) = artifacts.types.get(elem) {
-                                    add(Tp { obj: n.obj(), pointer: true }, Tp { obj: tn, pointer: false });
+                                    if !is_generic_named(&artifacts.types, elem) {
+                                        add(Tp { obj: n.obj(), pointer: true }, Tp { obj: tn, pointer: false });
+                                    }
                                 }
                             }
                             _ => {}
                         }
                     }
+                    TypeData::Named(_) if is_generic_named(&artifacts.types, t) => {}
                     TypeData::Named(n) => {
                         add(Tp { obj: n.obj(), pointer: false }, Tp { obj: tn, pointer: false });
                         add(Tp { obj: n.obj(), pointer: true }, Tp { obj: tn, pointer: true });
@@ -1073,6 +1113,15 @@ fn interface_type_set(pass: &Pass<'_>, scratch: &mut TypeArena, iface: TypeId) -
     };
     let ts = i.cached_typeset()?;
     Some((ts.is_method_set(), ts.is_all()))
+}
+
+/// `(*types.Named).TypeParams() != nil` — true for a generic type and for
+/// each of its instances (go/types answers with the origin's parameters).
+fn is_generic_named(types: &TypeArena, t: TypeId) -> bool {
+    match types.get(named_origin(types, t)) {
+        TypeData::Named(n) => n.type_params().is_some_and(|l| !l.is_empty()),
+        _ => false,
+    }
 }
 
 fn underlying_is_interface(types: &TypeArena, t: TypeId) -> bool {
@@ -1175,6 +1224,13 @@ fn format_missing_types(pass: &Pass<'_>, missing: HashMap<Tp, Vec<Tp>>, missing_
             Some(p) if Some(p) != current => format!("{}.{name}", artifacts.packages.get(p).name()),
             _ => name.to_string(),
         };
+        // `formatType`: a generic alias (whose type arguments cannot
+        // matter — it denotes a non-generic defined type) gets `[…]`.
+        let generic_alias = matches!(
+            t.obj.typ(objects).map(|ty| artifacts.types.get(ty)),
+            Some(TypeData::Alias(a)) if a.type_params().is_some_and(|l| !l.is_empty())
+        );
+        let base = if generic_alias { format!("{base}[…]") } else { base };
         if t.pointer {
             format!("*{base}")
         } else {

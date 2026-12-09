@@ -1,6 +1,6 @@
 {
   "missing": 5,
-  "extra": 1,
-  "why": "Same exhaustive v0.18 type-switch rebuild as exhaustive-typeparam-case: 5 'order of cases makes it impossible' findings guff does not report, and one 'missing cases: t, *u' that v0.18 no longer reports.",
-  "target": "0/0 — docs/PHASE10-LEDGER.md linters-a exhaustive #8-#13."
+  "extra": 0,
+  "why": "exhaustive v0.18's new 'order of cases makes it impossible to match type X in the case (due to type Y in earlier case)' diagnostic (checkTypeSwitchIneff) is not ported yet: 5 findings guff does not report. The missing-cases side matches since P10-ts-small.",
+  "target": "0/0 — docs/PHASE10-LEDGER.md linters-a exhaustive #9."
 }
