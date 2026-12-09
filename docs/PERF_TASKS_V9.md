@@ -122,6 +122,7 @@
 | ineffassign は package 全体の `Info.defs`／`Info.uses` を絞り込んだ写しを作り、さらにファイルごとに clone していたのを、借用して引くたびに絞り込む（V9-53。仕事量） | — | — | 0（`guff-ineffassign` の `cfg::Objs`） | instructions は ineffassign だけの run で prometheus −0.53〜−1.32%・buildkit −0.48〜−1.74%・cluster-api −0.30〜−2.18%（全 9 ペア同符号）、フル config で prometheus −0.12〜−0.33%・buildkit −0.13〜−0.42%・cluster-api −0.05〜−0.16%（全 9 ペア同符号）。ineffassign の包含 0.133s → 0.092s |
 | SA4006 の `branch_redef_is_unconditional` は問いごとに package の全ファイルを歩いていたのを、`redef_pos` を含むファイル・関数宣言・`if` の連鎖だけに絞る。`ExprValueIndex::build` の 24 バイト要素の stable sort を、`(expr id << 32) | 走査順` の u64 キーの unstable sort に替える（V9-54。仕事量） | — | — | 0（`sa4006.rs` の走査 1 箇所、`guff-ssa` `source.rs` の sort 1 箇所） | instructions は SA4006 だけの run で prometheus −0.33〜−0.47%・buildkit −0.08〜−0.89%・cluster-api −0.02〜−1.42%、フル config で prometheus −0.07〜−0.31%・buildkit −0.02〜−0.43%・cluster-api −0.14〜−0.23%（全 18 ペア同符号） |
 | sa4032 と `facts::deprecated` は、型検査が保持した `source_files` があり、`file` の名前が従来読んでいたパスと一致すればそれを使い、ディスクから読み直さない（V9-55。仕事量） | — | — | 0（`sa4032.rs` の `file_build_tags`、`deprecated.rs` の `deprecated_docs_by_offset`） | instructions はフル config で prometheus −0.21〜−1.10%・buildkit −0.37〜−0.66%・cluster-api −0.32〜−0.91%（全 12 ペア同符号）。包含は sa4032 0.058s → 0.022s、deprecated 0.050s → 0.017s |
+| govet `inline` の依存 package 探索（`DepDecls::get`）は、process キャッシュに無い依存ごとに import グラフを root から DFS し直していたのを、pass ごとに 1 本の DFS を途中から再開する形にする（V9-56。仕事量） | — | — | 0（`inline.rs` の `ImportWalk`） | instructions はフル config で prometheus −0.08〜−1.06%・cluster-api −0.08〜−0.70%（全 8 ペア同符号）、buildkit −0.84〜+0.08%（中立）。inline の包含 0.142s → 0.110s |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2318,6 +2319,28 @@ V9-23 では、この 2 つと `package_has_go_fix_inline` を合わせて「上
 | cluster-api フル config | 124.27〜125.20G | 123.80〜124.06G | −0.91%・−0.38%・−0.32%・−0.32% |
 
 **次の候補**: `__open` の残りは `guff_build::load_package_files`（3.3%。go list 代替の lister がファイル頭を読む）と、キャッシュ書き出しスレッド（`__open` 1.0%・`__rename` 1.3%）です。lister は仕事そのものですが、`open` 1 回あたりの CPU が大きいので、`O_CLOEXEC` 以外のフラグや、同じファイルを 2 回開いていないかを数える価値があります。scout が挙げた govet inline の `DepDecls::get`（self 0.048s）は未着手です。
+
+### V9-56 — govet inline の依存探索は、import グラフの DFS を依存ごとにやり直さない（**完了 / 2026-12-10。instructions フル config prometheus −0.08〜−0.28%（1 ペア目 −1.06%）**）
+
+V9-55 の「次の候補」にあった `DepDecls::get` です。prometheus のフル config（cold、CPU 合計 9.57s）で profile を取り直すと、`DepDecls::get` の包含は 0.071s、そのうち self が 0.050s（70%）でした。self の正体はインライン化された `dependency_inline_decls` の DFS です。process 全体のキャッシュ（path → aliases/consts）に無い依存に当たるたびに、`pass.pkg()` から import グラフを新しい `seen` 集合で深さ優先にたどり直していました。依存が見つからない path では、グラフ全体を歩きます。
+
+**直し方**: pass ごとに `ImportWalk`（queue・`seen`・path ごとに最初に訪れた package）を持ちます。各 lookup は、前回止まったところから同じ DFS を再開します。一致した package でも imports を push してから返すので、訪問順は「止まらずに全部歩いた DFS」と同じです。従来の「path P ごとにやり直す DFS」は、P に依らないこの全走査列の、最初に `pkg_path == P` となる位置までの前置部分です。そのため、どの lookup 列でも返る package は従来と同じになります（test variant のように同じ `pkg_path` を持つ package が複数あるときも、先に訪れた方を返します）。root を `seen` に入れない点も従来と同じにしてあります。process キャッシュの確認は従来どおり walk より先に行います。
+
+修正後の profile（同じ条件）では `DepDecls::get` が消え、`inline::run` の包含は 0.142s → 0.110s になりました。
+
+**出力の同一性**: A/B の全 24 run で、main とこのブランチの出力を sort して比べました。差分は 0 です（prometheus 174 行・buildkit 22 行・cluster-api 1,929 行）。golden の govet inline case が alias・const の依存経路を通ります。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、4 ラウンド。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus フル config | 100.20〜101.32G | 100.12〜100.25G | −1.06%・−0.16%・−0.28%・−0.08% |
+| buildkit フル config | 77.26〜77.86G | 77.21〜77.49G | −0.84%・+0.07%・+0.08%・−0.04%（中立） |
+| cluster-api フル config | 123.72〜124.45G | 123.55〜123.61G | −0.70%・−0.15%・−0.08%・−0.13% |
+
+（1 ペア目が大きく出るのは V9-52〜55 と同じ傾向です。2 ペア目以降で見ると −0.1〜−0.2% 程度です。）
+
+**次の候補**: `__open` の残りの `guff_build::load_package_files`（包含 5.9%）で、同じファイルを 2 回開いていないかを数えること。キャッシュ書き出しスレッドの `__open`／`__rename` も残っています。
 
 ## 4. 次のセッションへの引き継ぎ
 

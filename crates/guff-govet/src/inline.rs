@@ -851,7 +851,7 @@ fn dependency_const_target(
     pass: &Pass<'_>,
     obj: ObjectId,
     qualifier: &Expr,
-    deps: &mut DepDecls,
+    deps: &mut DepDecls<'_>,
 ) -> Option<String> {
     let a = pass.pkg().type_artifacts.as_ref()?;
     if !matches!(a.objects.get(obj), ObjectData::Const(_)) {
@@ -884,13 +884,21 @@ type Decls = (
 /// the worker threads), a `path.to_string()` and a SipHash of the path on each
 /// of those uses; on prometheus `./...` the lock wait alone was 0.3% of CPU.
 /// The memo asks the shared cache once per dependency per pass.
-#[derive(Default)]
-struct DepDecls {
+struct DepDecls<'p> {
     by_pkg: HashMap<guff_types::PackageId, Decls>,
+    walk: ImportWalk<'p>,
 }
 
-impl DepDecls {
+impl<'p> DepDecls<'p> {
+    fn new(root: &'p guff_analysis::Package) -> Self {
+        DepDecls {
+            by_pkg: HashMap::new(),
+            walk: ImportWalk::new(root),
+        }
+    }
+
     fn get(&mut self, pass: &Pass<'_>, pkg: guff_types::PackageId) -> &Decls {
+        let walk = &mut self.walk;
         self.by_pkg.entry(pkg).or_insert_with(|| {
             let path = pass
                 .pkg()
@@ -898,41 +906,70 @@ impl DepDecls {
                 .as_ref()
                 .map(|a| a.packages.get(pkg).path().to_string())
                 .unwrap_or_default();
-            dependency_inline_decls(pass, &path)
+            dependency_inline_decls(walk, &path)
         })
+    }
+}
+
+/// The depth-first walk of the import graph that finds a dependency's
+/// `Package` by import path, resumable across lookups.
+///
+/// Each cache miss used to restart the walk from the root (with a fresh `seen`
+/// set), so a pass that missed on N dependencies walked the graph up to N
+/// times; on prometheus `./...` that was 0.5% of CPU. The walk visits packages
+/// in exactly the order the restarted walks did — a fresh walk for path P stops
+/// at the first visited package whose `pkg_path` is P, and the visit order does
+/// not depend on P — so remembering the first package visited per path, and
+/// continuing from where the last lookup stopped, returns the same package.
+struct ImportWalk<'p> {
+    queue: Vec<&'p guff_analysis::Package>,
+    seen: HashSet<&'p str>,
+    first: HashMap<&'p str, &'p guff_analysis::Package>,
+}
+
+impl<'p> ImportWalk<'p> {
+    fn new(root: &'p guff_analysis::Package) -> Self {
+        ImportWalk {
+            queue: vec![root],
+            seen: HashSet::new(),
+            first: HashMap::new(),
+        }
+    }
+
+    fn find(&mut self, path: &str) -> Option<&'p guff_analysis::Package> {
+        if let Some(&pkg) = self.first.get(path) {
+            return Some(pkg);
+        }
+        while let Some(pkg) = self.queue.pop() {
+            // The root is never in `seen` (as before): only imports are.
+            for imp in pkg.imports.values() {
+                if self.seen.insert(imp.id.as_str()) {
+                    self.queue.push(imp);
+                }
+            }
+            let first = *self.first.entry(pkg.pkg_path.as_str()).or_insert(pkg);
+            if pkg.pkg_path == path {
+                return Some(first);
+            }
+        }
+        None
     }
 }
 
 /// The `//go:fix inline` aliases declared by the package at `path`, read from
 /// its source files (cached per path for the run).
-fn dependency_inline_decls(pass: &Pass<'_>, path: &str) -> Decls {
+fn dependency_inline_decls(walk: &mut ImportWalk<'_>, path: &str) -> Decls {
     use std::sync::{Arc, Mutex};
     static CACHE: OnceLock<Mutex<HashMap<String, Decls>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(hit) = cache.lock().unwrap().get(path) {
         return hit.clone();
     }
-    // Depth-first over the import graph, in the same order as before; `seen`
-    // borrows the ids rather than cloning each one (the clone and its hash
-    // were most of this function's CPU on a miss).
-    let mut files: &[std::path::PathBuf] = &[];
-    let mut seen: HashSet<&str> = HashSet::new();
-    let mut queue: Vec<&guff_analysis::Package> = vec![pass.pkg()];
-    while let Some(pkg) = queue.pop() {
-        if pkg.pkg_path == path {
-            files = if pkg.compiled_go_files.is_empty() {
-                &pkg.go_files
-            } else {
-                &pkg.compiled_go_files
-            };
-            break;
-        }
-        for imp in pkg.imports.values() {
-            if seen.insert(imp.id.as_str()) {
-                queue.push(imp);
-            }
-        }
-    }
+    let files: &[std::path::PathBuf] = match walk.find(path) {
+        Some(pkg) if pkg.compiled_go_files.is_empty() => &pkg.go_files,
+        Some(pkg) => &pkg.compiled_go_files,
+        None => &[],
+    };
     let mut out = HashSet::new();
     let mut consts = HashMap::new();
     for file in files {
@@ -1057,7 +1094,7 @@ fn inlinable_alias(
     pass: &Pass<'_>,
     obj: ObjectId,
     local: &mut Option<HashSet<ObjectId>>,
-    deps: &mut DepDecls,
+    deps: &mut DepDecls<'_>,
 ) -> bool {
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return false;
@@ -1457,7 +1494,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // non-stdlib candidate appears (prometheus typically only hits reflect.Ptr).
     let mut local: Option<HashMap<ObjectId, String>> = None;
     let mut local_aliases: Option<HashSet<ObjectId>> = None;
-    let mut deps = DepDecls::default();
+    let mut deps = DepDecls::new(pass.pkg());
     let mut pending: Pending = Vec::new();
     // Only visit CallExpr when a known call-site diagnostic can fire.
     let visit_exp = package_imports_exp_gofix(pass);
