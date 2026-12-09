@@ -9,6 +9,7 @@
 
 mod analyzer;
 pub mod callcheck;
+pub mod cfg;
 pub mod code;
 pub mod comments;
 pub mod golinters;

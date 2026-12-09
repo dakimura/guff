@@ -1,0 +1,21 @@
+# Golden case: control-flow shapes beyond jjti/go-spancheck v0.6.5's own
+# testdata (see sources.txt), with every check on and two ignore signatures.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - spancheck
+  settings:
+    spancheck:
+      checks: [end, record-error, set-status]
+      ignore-check-signatures: [shapes.cleanup, "spancheckshapes.recordVar"]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

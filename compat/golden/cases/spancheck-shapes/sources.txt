@@ -1,0 +1,11 @@
+# Control-flow shapes beyond jjti/go-spancheck v0.6.5's testdata, one per
+# go/cfg block kind the search enters or stops at (see the comments in shapes.go).
+shapes.go  crates/guff-style/tests/testdata/spancheck/shapes/shapes.go
+# Stubs of otel v1.21.0 / opencensus v0.24.0 at their real import paths, as
+# nested modules replaced in so `./...` never lints them and no network is used.
+stub/otel/go.mod            crates/guff-style/tests/testdata/spancheck/upstream-v0.6.5/stub/otel/go.mod.txt
+stub/otel/otel.go           crates/guff-style/tests/testdata/spancheck/upstream-v0.6.5/stub/otel/otel.go
+stub/otel/codes/codes.go    crates/guff-style/tests/testdata/spancheck/upstream-v0.6.5/stub/otel/codes/codes.go
+stub/otel/trace/trace.go    crates/guff-style/tests/testdata/spancheck/upstream-v0.6.5/stub/otel/trace/trace.go
+stub/opencensus/go.mod      crates/guff-style/tests/testdata/spancheck/upstream-v0.6.5/stub/opencensus/go.mod.txt
+stub/opencensus/trace/trace.go  crates/guff-style/tests/testdata/spancheck/upstream-v0.6.5/stub/opencensus/trace/trace.go

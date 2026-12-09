@@ -37,6 +37,7 @@ pub struct LinterSettings {
     pub tagalign: TagalignSettings,
     pub wsl: WslSettings,
     pub perfsprint: PerfsprintSettings,
+    pub spancheck: SpancheckSettings,
     pub goconst: GoconstSettings,
     pub copyloopvar: CopyloopvarSettings,
     pub usetesting: UsetestingSettings,
@@ -572,6 +573,31 @@ pub struct WslSettings {
     pub allow_cuddle_with_calls: Vec<String>,
     #[serde(default, rename = "allow-cuddle-with-rhs", deserialize_with = "string_or_seq")]
     pub allow_cuddle_with_rhs: Vec<String>,
+}
+
+/// `linters.settings.spancheck` (golangci `config.SpancheckSettings`). A
+/// scalar is split on `,` first, as golangci's `StringToSliceHookFunc(",")`.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+pub struct SpancheckSettings {
+    #[serde(default, deserialize_with = "comma_string_or_seq")]
+    pub checks: Vec<String>,
+    #[serde(default, rename = "ignore-check-signatures", deserialize_with = "comma_string_or_seq")]
+    pub ignore_check_signatures: Vec<String>,
+    #[serde(default, rename = "extra-start-span-signatures", deserialize_with = "comma_string_or_seq")]
+    pub extra_start_span_signatures: Vec<String>,
+}
+
+impl SpancheckSettings {
+    /// `pkg/golinters/spancheck.New`: each slice replaces (checks, ignore)
+    /// or extends (start signatures) the default config only when non-empty,
+    /// which is what an empty `Vec` means to `guff_style::SpancheckOptions`.
+    pub fn to_guff_spancheck(&self) -> guff_style::SpancheckOptions {
+        guff_style::SpancheckOptions {
+            checks: self.checks.clone(),
+            ignore_check_signatures: self.ignore_check_signatures.clone(),
+            extra_start_span_signatures: self.extra_start_span_signatures.clone(),
+        }
+    }
 }
 
 /// `linters.settings.perfsprint` / `linters-settings.perfsprint`.
@@ -2853,6 +2879,11 @@ impl LinterSettings {
                 out.wsl = s;
             }
         }
+        if let Some(v) = map.get(serde_yaml::Value::String("spancheck".into())) {
+            if let Some(s) = parse_settings::<SpancheckSettings>("spancheck", v) {
+                out.spancheck = s;
+            }
+        }
         if let Some(v) = map.get(serde_yaml::Value::String("perfsprint".into())) {
             if let Some(s) = parse_settings::<PerfsprintSettings>("perfsprint", v) {
                 out.perfsprint = s;
@@ -3252,6 +3283,7 @@ impl LinterSettings {
         bag.insert("tagalign", self.tagalign.to_guff_tagalign());
         bag.insert("wsl", self.wsl.to_guff_wsl());
         bag.insert("perfsprint", self.perfsprint.to_guff_perfsprint());
+        bag.insert("spancheck", self.spancheck.to_guff_spancheck());
         bag.insert("goconst", self.goconst.to_guff_goconst());
         bag.insert("copyloopvar", self.copyloopvar.to_guff_copyloopvar());
         bag.insert("usetesting", self.usetesting.to_guff_usetesting());

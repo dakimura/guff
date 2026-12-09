@@ -1,0 +1,22 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh spancheck-upstream-base
+# Produced by running golangci-lint on compat/golden/cases/spancheck-upstream-base/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+base.go:22:2:spancheck::span is unassigned, probable memory leak
+base.go:23:7:spancheck::span is unassigned, probable memory leak
+base.go:28:2:spancheck::span.End is not called on all paths, possible memory leak
+base.go:30:1:spancheck::return can be reached without calling span.End
+base.go:33:6:spancheck::span.End is not called on all paths, possible memory leak
+base.go:35:1:spancheck::return can be reached without calling span.End
+base.go:38:2:spancheck::span.End is not called on all paths, possible memory leak
+base.go:42:1:spancheck::return can be reached without calling span.End
+base.go:45:2:spancheck::span.End is not called on all paths, possible memory leak
+base.go:47:1:spancheck::return can be reached without calling span.End
+base.go:50:2:spancheck::span.End is not called on all paths, possible memory leak
+base.go:52:1:spancheck::return can be reached without calling span.End
+base.go:147:2:spancheck::span.End is not called on all paths, possible memory leak
+base.go:153:1:spancheck::return can be reached without calling span.End

@@ -1,0 +1,46 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh spancheck-upstream-enableall
+# Produced by running golangci-lint on compat/golden/cases/spancheck-upstream-enableall/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+enable_all.go:24:2:spancheck::span is unassigned, probable memory leak
+enable_all.go:25:7:spancheck::span is unassigned, probable memory leak
+enable_all.go:30:2:spancheck::span.End is not called on all paths, possible memory leak
+enable_all.go:32:1:spancheck::return can be reached without calling span.End
+enable_all.go:35:6:spancheck::span.End is not called on all paths, possible memory leak
+enable_all.go:37:1:spancheck::return can be reached without calling span.End
+enable_all.go:40:2:spancheck::span.End is not called on all paths, possible memory leak
+enable_all.go:44:1:spancheck::return can be reached without calling span.End
+enable_all.go:47:2:spancheck::span.SetStatus is not called on all paths
+enable_all.go:53:3:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:60:2:spancheck::span.SetStatus is not called on all paths
+enable_all.go:65:3:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:72:2:spancheck::span.SetStatus is not called on all paths
+enable_all.go:77:3:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:84:2:spancheck::span.RecordError is not called on all paths
+enable_all.go:89:3:spancheck::return can be reached without calling span.RecordError
+enable_all.go:96:2:spancheck::span.SetStatus is not called on all paths
+enable_all.go:101:3:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:108:2:spancheck::span.SetStatus is not called on all paths
+enable_all.go:113:3:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:121:3:spancheck::span.SetStatus is not called on all paths
+enable_all.go:126:4:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:135:2:spancheck::span.SetStatus is not called on all paths
+enable_all.go:141:4:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:149:2:spancheck::span.SetStatus is not called on all paths
+enable_all.go:154:3:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:161:2:spancheck::span.End is not called on all paths, possible memory leak
+enable_all.go:163:1:spancheck::return can be reached without calling span.End
+enable_all.go:230:3:spancheck::span.SetStatus is not called on all paths
+enable_all.go:235:4:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:270:2:spancheck::span.End is not called on all paths, possible memory leak
+enable_all.go:270:2:spancheck::span.SetStatus is not called on all paths
+enable_all.go:278:2:spancheck::return can be reached without calling span.End
+enable_all.go:278:2:spancheck::return can be reached without calling span.SetStatus
+enable_all.go:293:2:spancheck::span.End is not called on all paths, possible memory leak
+enable_all.go:302:2:spancheck::return can be reached without calling span.End
+enable_all.go:306:2:spancheck::span.End is not called on all paths, possible memory leak
+enable_all.go:312:2:spancheck::return can be reached without calling span.End

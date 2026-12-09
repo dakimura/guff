@@ -1,0 +1,23 @@
+# Golden case: jjti/go-spancheck v0.6.5's own testdata/disableerrorchecks, under the config
+# spancheck_test.go gives that directory, written as golangci's
+# linters.settings.spancheck (pkg/golinters/spancheck: checks ->
+# EnabledChecks, ignore-check-signatures -> IgnoreChecksSignaturesSlice,
+# extra-start-span-signatures appended to the defaults). See sources.txt.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - spancheck
+  settings:
+    spancheck:
+      checks: [end, record-error, set-status]
+      ignore-check-signatures: [telemetry.Record, recordErr]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
