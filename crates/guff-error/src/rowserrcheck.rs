@@ -119,9 +119,14 @@ fn value_name<'p>(prog: &'p Program, f: &'p Function, v: Value) -> &'p str {
 /// tail is not an argument of the go/ssa call at all: its referrer there is a
 /// `Store` into an `IndexAddr`.
 fn packed_from(prog: &Program, f: &Function, common: &CallCommon) -> Option<usize> {
-    // Builtins (`append`'s tail aside) take their operands as written, and a
-    // builtin is never the `*ssa.Function` callee or the single-argument call
-    // this port asks about.
+    // Builtins take their operands as written — except `append`, whose tail
+    // go/ssa packs too (sqlclosecheck's `packed_from` returns `Some(1)`).
+    // Treating it as unpacked is harmless here: go/ssa's referrer, the
+    // `Store` into the varargs array, never finds an Err call (the array's
+    // address has no other referrer), and neither does the guff `append`
+    // call (not named Err, no body); and the single argument of guff's
+    // `append(s)` is a slice, which is never a `Rows`.
+    // The golden case `rowserrcheck-shapes` (`appendtail.go`) pins this.
     if common.ellipsis || matches!(common.value, Value::Builtin(_)) {
         return None;
     }
