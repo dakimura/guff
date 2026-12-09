@@ -1,0 +1,88 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-lostcancel
+# Produced by running golangci-lint on compat/golden/cases/govet-lostcancel/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+a/a.go:20:6:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a/a.go:24:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 20
+a/a.go:27:2:govet::lostcancel: the cancel2 function is not used on all paths (possible context leak)
+a/a.go:31:1:govet::lostcancel: this return statement may be reached without using the cancel2 var defined on line 27
+a/a.go:35:2:govet::lostcancel: the cancel3 function is not used on all paths (possible context leak)
+a/a.go:39:1:govet::lostcancel: this return statement may be reached without using the cancel3 var defined on line 35
+a/a.go:42:7:govet::lostcancel: the cancel function returned by context.WithCancel should be called, not discarded, to avoid a context leak
+a/a.go:43:7:govet::lostcancel: the cancel function returned by context.WithTimeout should be called, not discarded, to avoid a context leak
+a/a.go:44:7:govet::lostcancel: the cancel function returned by context.WithDeadline should be called, not discarded, to avoid a context leak
+a/a.go:54:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a/a.go:58:2:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 54
+a/a.go:74:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a/a.go:82:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 74
+a/a.go:103:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a/a.go:116:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 103
+a/a.go:119:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a/a.go:130:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 119
+a/a.go:146:3:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a/a.go:151:2:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 146
+b/b.go:19:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+b/b.go:24:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 19
+mainpkg/main.go:11:7:govet::lostcancel: the cancel function returned by context.WithCancel should be called, not discarded, to avoid a context leak
+mainpkg/main.go:19:3:govet::lostcancel: the cancel3 function is not used on all paths (possible context leak)
+mainpkg/main.go:22:4:govet::lostcancel: this return statement may be reached without using the cancel3 var defined on line 19
+mainpkg/main.go:32:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+mainpkg/main.go:36:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 32
+shapes/alias.go:9:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/alias.go:12:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 9
+shapes/alias.go:15:5:govet::lostcancel: the cancel function returned by context.WithTimeout should be called, not discarded, to avoid a context leak
+shapes/alias.go:25:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/alias.go:28:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 25
+shapes/alias.go:35:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/alias.go:38:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 35
+shapes/cycle.go:11:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/cycle.go:15:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 11
+shapes/cycle.go:36:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/cycle.go:40:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 36
+shapes/cycle.go:47:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/cycle.go:51:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 47
+shapes/cycle.go:60:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/cycle.go:64:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 60
+shapes/shapes.go:22:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:30:2:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 22
+shapes/shapes.go:47:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:60:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 47
+shapes/shapes.go:64:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:75:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 64
+shapes/shapes.go:80:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:89:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 80
+shapes/shapes.go:133:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:137:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 133
+shapes/shapes.go:182:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:190:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 182
+shapes/shapes.go:210:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:217:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 210
+shapes/shapes.go:221:5:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:225:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 221
+shapes/shapes.go:229:9:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:236:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 229
+shapes/shapes.go:240:6:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:244:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 240
+shapes/shapes.go:257:3:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:260:4:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 257
+shapes/shapes.go:278:6:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:281:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 278
+shapes/shapes.go:289:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:294:2:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 289
+shapes/shapes.go:326:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:329:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 326
+shapes/shapes.go:336:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:339:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 336
+shapes/shapes.go:342:8:govet::lostcancel: the cancel function returned by context.WithDeadlineCause should be called, not discarded, to avoid a context leak
+shapes/shapes.go:356:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+shapes/shapes.go:361:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 356
+typeparams/typeparams.go:22:6:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+typeparams/typeparams.go:26:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 22
+typeparams/typeparams.go:42:7:govet::lostcancel: the cancel function returned by context.WithCancel should be called, not discarded, to avoid a context leak
+typeparams/typeparams.go:43:7:govet::lostcancel: the cancel function returned by context.WithTimeout should be called, not discarded, to avoid a context leak
+typeparams/typeparams.go:70:3:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+typeparams/typeparams.go:75:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 70

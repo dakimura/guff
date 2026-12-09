@@ -358,7 +358,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
         }
         let info = self.info;
         let flow = self.flow;
-        let mut may_return = |call: &'a CallExpr| !flow.is_some_and(|f| f.call_never_returns(info, call));
+        let mut may_return = |call: &'a CallExpr| flow.is_none_or(|f| f.call_may_return(info, body, call));
         let g = Rc::new(cfg::new(body, &mut may_return));
         self.cfgs.borrow_mut().insert(key, g.clone());
         g

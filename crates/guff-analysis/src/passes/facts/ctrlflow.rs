@@ -29,9 +29,10 @@
 //! still carries its DEFERRED note). The one consumer today is `unparam`, which
 //! reads it to stop counting uses, call sites and returns that upstream's IR
 //! never reaches. Wiring it into `Program` is the general form and belongs with
-//! its own measurement — the SA5011 and `lostcancel` name-based abort lists
-//! exist because the cut is missing, and both have to be re-measured when it
-//! arrives.
+//! its own measurement — the SA5011 name-based abort list exists because the
+//! cut is missing, and has to be re-measured when it arrives. (`lostcancel`
+//! and `spancheck` read this pass through [`CtrlFlowResult::call_may_return`]
+//! as the `mayReturn` of their [`crate::cfg`] graphs.)
 //!
 //! # Where the induction stops
 //!
@@ -123,6 +124,13 @@ pub(crate) fn register_ctrlflow_fact_decoder() {
 #[derive(Clone, Default)]
 pub struct CtrlFlowResult {
     no_return: HashSet<ObjectId>,
+    /// Per declared function body (keyed by its `{`), the callees that were
+    /// still being built when upstream built this body's CFG — `buildDecl`
+    /// breaks the cycle by answering "may return" for them, and that answer
+    /// is baked into the cached CFG that `ctrlflow.CFGs.FuncDecl` hands to
+    /// `lostcancel` and `spancheck`, even when the callee's final fact is
+    /// no-return.
+    cycle_may_return: HashMap<Pos, HashSet<ObjectId>>,
 }
 
 impl CtrlFlowResult {
@@ -147,6 +155,47 @@ impl CtrlFlowResult {
             Some(obj) => self.no_return.contains(&obj),
             None => false,
         }
+    }
+
+    /// `ctrlflow.callMayReturn` exactly, for the `mayReturn` argument of
+    /// [`crate::cfg::new`]: `panic` counts only as a bare identifier that
+    /// resolves to the builtin (`(panic)(x)` and a parameter named `panic`
+    /// may return), and a static callee by its no-return fact.
+    ///
+    /// [`Self::call_never_returns`] keeps the SSA reading (parentheses are
+    /// looked through, as `go/ssa` and honnef's IR do) for its SSA-shaped
+    /// callers; go/cfg consumers (`lostcancel`, `spancheck`) want this one.
+    ///
+    /// `body` is the function whose CFG is being built: for a declared
+    /// function, callees that were mid-build when upstream built it answer
+    /// "may return" (see `cycle_may_return`).
+    pub fn call_may_return(&self, info: &Info, body: &BlockStmt, call: &CallExpr) -> bool {
+        if is_panic_builtin_ident(info, &call.fun) {
+            return false;
+        }
+        match callee_object(info, call) {
+            Some(obj) => {
+                !self.no_return.contains(&obj)
+                    || self
+                        .cycle_may_return
+                        .get(&body.lbrace)
+                        .is_some_and(|set| set.contains(&obj))
+            }
+            None => true,
+        }
+    }
+}
+
+/// `call.Fun.(*ast.Ident)` with `Uses[id] == panicBuiltin` — no unparen. The
+/// only builtin named `panic` is the universe one, so a builtin-mode
+/// identifier of that name is it.
+fn is_panic_builtin_ident(info: &Info, fun: &Expr) -> bool {
+    match fun {
+        Expr::Ident(id) if id.name == "panic" => info
+            .types
+            .get(&fun.id())
+            .is_some_and(|tv| tv.mode == guff_types::OperandMode::Builtin),
+        _ => false,
     }
 }
 
@@ -237,6 +286,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             started: HashSet::new(),
             memo: HashMap::new(),
             local: Vec::new(),
+            building: Vec::new(),
+            cycle_may_return: HashMap::new(),
         };
         ctx.collect_decls(pass.files());
         ctx.build_all(pass.files());
@@ -245,7 +296,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             .iter()
             .filter_map(|(obj, &nr)| nr.then_some(*obj))
             .collect();
-        (CtrlFlowResult { no_return }, ctx.local)
+        (
+            CtrlFlowResult {
+                no_return,
+                cycle_may_return: std::mem::take(&mut ctx.cycle_may_return),
+            },
+            ctx.local,
+        )
     };
     for obj in to_export {
         pass.export_object_fact(obj, Box::new(NoReturn));
@@ -267,6 +324,10 @@ struct Ctx<'a, 'p> {
     memo: HashMap<ObjectId, bool>,
     /// Objects declared here that are no-return: the facts to export.
     local: Vec<ObjectId>,
+    /// Bodies whose build is in progress, innermost last.
+    building: Vec<Pos>,
+    /// See [`CtrlFlowResult::call_may_return`].
+    cycle_may_return: HashMap<Pos, HashSet<ObjectId>>,
 }
 
 impl<'a, 'p> Ctx<'a, 'p> {
@@ -329,13 +390,23 @@ impl<'a, 'p> Ctx<'a, 'p> {
         }
         if !self.started.insert(obj) {
             // Cycle: upstream breaks it arbitrarily but deterministically by
-            // treating the in-progress function as one that may return.
+            // treating the in-progress function as one that may return —
+            // in the CFG of the body asking, which lostcancel and spancheck
+            // reuse, so record it.
+            if let Some(&asking) = self.building.last() {
+                self.cycle_may_return.entry(asking).or_default().insert(obj);
+            }
             return false;
         }
         let no_return = match known_intrinsic(self.func_full_name(obj).as_deref()) {
             Some(known) => known,
             None => match self.decls.get(&obj).copied() {
-                Some(body) => self.body_no_return(body),
+                Some(body) => {
+                    self.building.push(body.lbrace);
+                    let nr = self.body_no_return(body);
+                    self.building.pop();
+                    nr
+                }
                 None => false,
             },
         };
@@ -348,7 +419,7 @@ impl<'a, 'p> Ctx<'a, 'p> {
 
     /// (Go: `callMayReturn`.)
     fn call_may_return(&mut self, call: &CallExpr) -> bool {
-        if is_panic_builtin_call(call) {
+        if is_panic_builtin_ident(self.info, &call.fun) {
             return false;
         }
         let Some(obj) = callee_object(self.info, call) else {

@@ -1,0 +1,30 @@
+# Golden case: govet lostcancel on golang.org/x/tools v0.52.0's own testdata
+# (vendored verbatim, BSD, LICENSE next to them) plus guff's shapes.
+#
+# Upstream searches the go/cfg graph ctrlflow builds, with ctrlflow's
+# no-return facts deciding which calls end a block. guff used to walk the
+# statement tree instead, which did not follow goto / labeled break /
+# continue edges and knew "no return" only by name (panic, os.Exit,
+# log.Fatal*). shapes/ measures those edges, no-return functions of the same
+# package, of another package (noret/) and of the standard library, a local
+# variable named log, definitions in if/switch/for inits and var specs, and
+# named results reached by the implicit return.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - lostcancel
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
