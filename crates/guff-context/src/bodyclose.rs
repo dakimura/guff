@@ -128,12 +128,64 @@ impl<'a> Runner<'a> {
 
     /// `getReqCall`: a call whose type string mentions `*net/http.Response`
     /// (a tuple, a slice, a func result …) and not `ResponseController`.
+    ///
+    /// Upstream calls `isHeadCall` both here and at the top of `isopen`, right
+    /// after this; `isopen` is `getReqCall`'s only caller, so checking it once
+    /// here covers both.
     fn req_call(&mut self, f: &Function, iid: InstrId) -> bool {
         let InstrData::Call(call) = f.instrs.get(iid) else {
             return false;
         };
         let s = self.ts(call.typ);
-        s.contains(RES_TYP) && !s.contains("net/http.ResponseController")
+        if !s.contains(RES_TYP) || s.contains("net/http.ResponseController") {
+            return false;
+        }
+        !self.is_head_call(f, &call.call)
+    }
+
+    /// `isHeadCall` (bodyclose 8bb60b19bea4): the static callee is
+    /// `net/http.Head` or the `Head` method of `net/http.Client` (through a
+    /// pointer or not) — a HEAD response has no body to close.
+    fn is_head_call(&self, f: &Function, common: &CallCommon) -> bool {
+        let Some(callee) = static_callee(self.prog, f, common) else {
+            return false;
+        };
+        // `callee.Name()` of the *function*: a method value's `Head$bound` and
+        // a method expression's `Head$thunk` wrappers have a nil `Pkg`
+        // upstream and stay reported. guff-ssa leaves `pkg` empty for every
+        // function of a dependency, so the package is read from the object
+        // and the name tells the wrappers apart.
+        let cf = self.prog.functions.get(callee);
+        if cf.name != "Head" {
+            return false;
+        }
+        let Some(obj) = cf.object else {
+            return false;
+        };
+        if self.obj_pkg_path(obj) != Some(HTTP_PKG) {
+            return false;
+        }
+        let objects = &self.prog.object_arena;
+        let types = &self.prog.type_arena;
+        let Some(sig) = obj.typ(objects) else {
+            return false;
+        };
+        let Some(recv) = signature_recv(types, sig) else {
+            return true;
+        };
+        let Some(mut rt) = recv.typ(objects) else {
+            return false;
+        };
+        if let TypeData::Pointer(p) = types.get(rt) {
+            rt = p.elem();
+        }
+        // `isNamedType`: a `*types.Named` (not unaliased) whose object is
+        // net/http.Client.
+        if !matches!(types.get(rt), TypeData::Named(_)) {
+            return false;
+        }
+        let o = named_obj(types, rt);
+        o.name(objects) == "Client" && self.obj_pkg_path(o) == Some(HTTP_PKG)
     }
 
     /// `getResVal`.
@@ -302,6 +354,7 @@ impl<'a> Runner<'a> {
                 | (Some("io/ioutil"), "ReadAll")
                 | (Some("encoding/json"), "NewDecoder")
                 | (Some("bufio"), "NewScanner" | "NewReader")
+                | (Some("compress/gzip"), "NewReader")
         )
     }
 

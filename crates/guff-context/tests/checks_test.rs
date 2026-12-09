@@ -372,6 +372,35 @@ fn bodyclose_settles_a_body_deferred_to_an_io_closer() {
     );
 }
 
+/// `isHeadCall` (bodyclose 8bb60b19bea4, golangci-lint 2.16.0): a call whose
+/// static callee is `net/http.Head` or `(*net/http.Client).Head` is not a
+/// response source. The callee's *function* name decides, so the method
+/// value (`Head$bound`) and method expression (`Head$thunk`) wrappers still
+/// report, as do a non-Client `Head` and this package's own `Head` — all
+/// measured against 2.16.0, which reports exactly these lines.
+#[test]
+fn bodyclose_exempts_only_net_http_head_callees() {
+    let dir = support::testdata("bodyclose");
+    let pkg = support::typecheck_pkg("example.com/bodyclose/head", &dir.join("head.go"));
+    assert!(!pkg.ill_typed, "{:?}", pkg.errors);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<i64> = support::run_analyzer_diagnostics(bodyclose(), &pkg)
+        .into_iter()
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            23, // method value `c.Head` (`Head$bound`)
+            32, // method expression `(*http.Client).Head` (`Head$thunk`)
+            49, // `Head` of a type that is not http.Client
+            57, // this package's own `Head`
+            75, // the `http.Get` after an exempt `http.Head`
+        ]
+    );
+}
+
 #[test]
 fn bodyclose_skips_packages_without_a_direct_net_http_import() {
     // Upstream's first act is

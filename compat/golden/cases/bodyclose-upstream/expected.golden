@@ -17,4 +17,6 @@ a/defer_crash.go:9:21:bodyclose::response body must be closed
 a/handledresponse.go:21:21:bodyclose::response body must be closed
 a/issue4.go:9:21:bodyclose::response body must be closed
 a/issue4.go:17:21:bodyclose::response body must be closed
+a/issue78.go:108:23:bodyclose::response body must be closed
+a/issue78.go:117:25:bodyclose::response body must be closed
 a/no_import.go:4:30:bodyclose::response body must be closed
