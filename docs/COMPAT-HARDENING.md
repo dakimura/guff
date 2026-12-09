@@ -39948,3 +39948,21 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 
 - **原因**: `revive/specify-disable-reason`・`specify-disable-rule` は rule モジュールではなく `guff-revive/src/directives.rs` の定数で、`coverage.py` の `rules/` 走査に入らない。`typecheck` は `guff linters` に出ない pseudo-linter。3 件とも golden で発火していた（2208・736・3243 件）。scout の言う SA9010 の漏れは #219 の再生成で既に解消済みだった。
 - **変更**: `coverage.py inventory` が `directives.rs` の `pub const SPECIFY_*` と `typecheck` を拾う（定数が見つからなければ止まる）。再生成で 585 → 588 checks、インベントリ外 0。`never` は `govet/framepointer`（asm 専用）のみ。
+
+### 2026-12-09 — spancheck: go/cfg を移植し、AST 近似を上流の CFG 探索の逐語移植に置き換え、上流 testdata を golden に
+
+- **見つけ方**: scout 案（golden の無い上流 testdata を測る）。jjti/go-spancheck v0.6.5（2.15.0 の pin）の testdata `base`・`disableerrorchecks`・`enableall` は module proxy の zip に入っていない（nested module）ので、spancheck.go/config.go が zip と同一の checkout から写した。本物の otel v1.21.0／opencensus v0.24.0 を import するので、同じ import path・同じシグネチャの stub module を `replace` で入れた。golangci の出力は上流の `// want` と件数が完全一致（14・4・38）＝stub は忠実。
+- **旧 guff の差**: base で欠け 5・過剰 2、disableerrorchecks で 4 件全部欠け、enableall で欠け 24・過剰 4。原因は 2 つ。
+  - (a) **`linters.settings.spancheck` を一切読んでいなかった**（`checks`・`ignore-check-signatures`・`extra-start-span-signatures`）。`SpancheckOptions` は定義だけで settings bag に入っておらず、常に既定（`end` のみ）で走っていた。memory「guff の settings は未知キーを黙って捨てる」と同じ形。
+  - (b) 経路解析が AST 近似（「CFG は DEFERRED」）。上流の答えは go/cfg の**ブロック種別**に依存する: `getMissingSpanCalls` の DFS は `nestedBlockTypes` に無い種別（`IfDone`・`ForDone`・`SwitchDone`・`ForPost` など）に入らず、止まるのは**結果に error を含む return だけ**（`End` の検査でも）。だから「span の後に `if` があると void 関数では何も出ない」。
+- **実装**:
+  - `guff_analysis::cfg` に `golang.org/x/tools/go/cfg`（v0.52.0）の `builder.go`／`cfg.go` を逐語移植した（ブロック種別・label/break/continue/fallthrough・暗黙の return＝閉じ括弧）。`mayReturn` は `ctrlflow` の `call_never_returns`。guff に go/cfg の移植は無かった（`ctrlflow` は no-return の述語だけの構造的 walk）。
+  - spancheck は `runFunc`／`getMissingSpanCalls`／`usesCall`／`getErrorReturn`／`errorsByArg`／`Config.finalize` を逐語で書き直した。`ast.Inspect` の stack の癖（ネストした FuncLit で `usesCall` が true のとき push せずに降りる）もそのまま。
+  - 上流は `ident.Obj.Decl`（go/parser の解決）で span 変数を同定する。guff の lint 入力には Obj が無いので、型検査の object から「同じファイルの宣言文」を引いて代用した（`decl_key`）。`ctx, span :=` の `ctx` は span と同じ Decl になる、という上流の性質も保たれる。
+  - `types.Object.String()` は関数・メソッドについて正確に描画する（start/ignore signature はこれに対する regex）。
+  - golangci の `SpancheckSettings` を `settings.rs` に足した。
+- **shapes で測って分かったこと**: 関数 scope は**引数を含む**。引数の span に `Start` を代入し直すと解析対象になる（`funcScope.Contains`）。最初は本体だけを範囲にしていて 2 件欠けた。
+  - 測った形: switch（fallthrough・複数 case）、type switch、select、for post、range、goto/label、labeled break、panic、os.Exit、分岐内の End、closure・二重 closure、名前付き結果、`return pair()`、`*myErr`、別変数経由の End、field への代入、引数に直接渡す、var ブロック、`defer cleanup(span)`＋ignore signature、ループ内の continue、package-level／ローカルの関数変数を ignore signature に（上流の `ObjectString` は package-level だけ path で修飾する。セルフレビューの指摘で直した）。
+- **fixture**: `spancheck-upstream-{base,disableerrorchecks,enableall}`（14・4・38 keys）、`spancheck-shapes`（52 keys）。既存の `spancheck`（6）は書き換え前と同じ答え。
+- **実リポジトリ**（`checks: [end, record-error, set-status]`、config はリポジトリ外）: kratos の otel を使う 26 package で 1026 件、jaeger 全体で 44 件。どちらも golangci-lint 2.15.0 と完全一致した。wall は golangci 18.4s／38.1s に対して guff 1.3s／2.4s（cold cache）。
+- **次**: `lostcancel` も上流は go/cfg の DFS（`lostCancelPath`）。guff は構造的 walk なので、`guff_analysis::cfg` に載せ替えられるかを上流 testdata で測る。

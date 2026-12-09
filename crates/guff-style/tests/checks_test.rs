@@ -2776,7 +2776,7 @@ fn containedctx_allows_non_context_fields() {
 #[test]
 fn spancheck_flags_unassigned_and_missing_end() {
     let pkg = support::typecheck_fixture("spancheck", "example.com/spancheck", "bad.go");
-    let messages = support::run_analyzer(spancheck(), &pkg);
+    let messages = spancheck_with_harness_starter(&pkg);
     assert!(
         messages
             .iter()
@@ -2794,11 +2794,33 @@ fn spancheck_flags_unassigned_and_missing_end() {
 #[test]
 fn spancheck_allows_end_calls() {
     let pkg = support::typecheck_fixture("spancheck", "example.com/spancheck/ok", "ok.go");
-    assert!(
-        support::run_analyzer(spancheck(), &pkg).is_empty(),
-        "{:?}",
-        support::run_analyzer(spancheck(), &pkg)
+    let messages = spancheck_with_harness_starter(&pkg);
+    assert!(messages.is_empty(), "{messages:?}");
+}
+
+/// This harness type-checks a stub dependency under its package *name*, so
+/// the stub's `Start` renders as `(trace.Tracer).Start` rather than
+/// `(go.opentelemetry.io/otel/trace.Tracer).Start`, and upstream's default
+/// start signature (matched verbatim, as upstream does) never fires. Add the
+/// harness's rendering as an extra signature; the real import paths are pinned
+/// by the golden cases `spancheck*`.
+fn spancheck_with_harness_starter(pkg: &Arc<guff_packages::Package>) -> Vec<String> {
+    let mut bag = SettingsBag::new();
+    bag.insert(
+        "spancheck",
+        guff_style::SpancheckOptions {
+            extra_start_span_signatures: vec![r"\(trace.Tracer\).Start:opentelemetry".into()],
+            ..Default::default()
+        },
     );
+    support::run_analyzer_with_settings(
+        spancheck(),
+        pkg,
+        &RunnerOptions {
+            settings: Arc::new(bag),
+            ..RunnerOptions::default()
+        },
+    )
 }
 
 #[test]

@@ -1,0 +1,60 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh spancheck-shapes
+# Produced by running golangci-lint on compat/golden/cases/spancheck-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+shapes.go:18:2:spancheck::span.RecordError is not called on all paths
+shapes.go:18:2:spancheck::span.SetStatus is not called on all paths
+shapes.go:22:3:spancheck::return can be reached without calling span.RecordError
+shapes.go:22:3:spancheck::return can be reached without calling span.SetStatus
+shapes.go:34:2:spancheck::span.RecordError is not called on all paths
+shapes.go:34:2:spancheck::span.SetStatus is not called on all paths
+shapes.go:38:3:spancheck::return can be reached without calling span.RecordError
+shapes.go:38:3:spancheck::return can be reached without calling span.SetStatus
+shapes.go:44:2:spancheck::span.RecordError is not called on all paths
+shapes.go:44:2:spancheck::span.SetStatus is not called on all paths
+shapes.go:48:3:spancheck::return can be reached without calling span.RecordError
+shapes.go:48:3:spancheck::return can be reached without calling span.SetStatus
+shapes.go:57:2:spancheck::span.RecordError is not called on all paths
+shapes.go:57:2:spancheck::span.SetStatus is not called on all paths
+shapes.go:61:4:spancheck::return can be reached without calling span.RecordError
+shapes.go:61:4:spancheck::return can be reached without calling span.SetStatus
+shapes.go:68:2:spancheck::span.RecordError is not called on all paths
+shapes.go:68:2:spancheck::span.SetStatus is not called on all paths
+shapes.go:71:3:spancheck::return can be reached without calling span.RecordError
+shapes.go:71:3:spancheck::return can be reached without calling span.SetStatus
+shapes.go:77:2:spancheck::span.RecordError is not called on all paths
+shapes.go:77:2:spancheck::span.SetStatus is not called on all paths
+shapes.go:81:2:spancheck::return can be reached without calling span.RecordError
+shapes.go:81:2:spancheck::return can be reached without calling span.SetStatus
+shapes.go:126:2:spancheck::span.End is not called on all paths, possible memory leak
+shapes.go:132:1:spancheck::return can be reached without calling span.End
+shapes.go:144:2:spancheck::span.RecordError is not called on all paths
+shapes.go:144:2:spancheck::span.SetStatus is not called on all paths
+shapes.go:146:2:spancheck::return can be reached without calling span.RecordError
+shapes.go:146:2:spancheck::return can be reached without calling span.SetStatus
+shapes.go:152:2:spancheck::span.RecordError is not called on all paths
+shapes.go:152:2:spancheck::span.SetStatus is not called on all paths
+shapes.go:154:2:spancheck::return can be reached without calling span.RecordError
+shapes.go:154:2:spancheck::return can be reached without calling span.SetStatus
+shapes.go:162:2:spancheck::span.End is not called on all paths, possible memory leak
+shapes.go:166:1:spancheck::return can be reached without calling span.End
+shapes.go:169:2:spancheck::span.End is not called on all paths, possible memory leak
+shapes.go:170:1:spancheck::return can be reached without calling span.End
+shapes.go:173:14:spancheck::span is unassigned, probable memory leak
+shapes.go:179:10:spancheck::span is unassigned, probable memory leak
+shapes.go:186:3:spancheck::span.End is not called on all paths, possible memory leak
+shapes.go:186:3:spancheck::span.RecordError is not called on all paths
+shapes.go:186:3:spancheck::span.SetStatus is not called on all paths
+shapes.go:190:3:spancheck::return can be reached without calling span.End
+shapes.go:190:3:spancheck::return can be reached without calling span.RecordError
+shapes.go:190:3:spancheck::return can be reached without calling span.SetStatus
+shapes.go:197:2:spancheck::span.End is not called on all paths, possible memory leak
+shapes.go:199:2:spancheck::return can be reached without calling span.End
+shapes.go:230:2:spancheck::span.RecordError is not called on all paths
+shapes.go:230:2:spancheck::span.SetStatus is not called on all paths
+shapes.go:233:2:spancheck::return can be reached without calling span.RecordError
+shapes.go:233:2:spancheck::return can be reached without calling span.SetStatus
