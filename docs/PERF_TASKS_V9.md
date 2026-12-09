@@ -120,6 +120,7 @@
 | revive の exported・package-comments は関数本体を省いて再パースし（`//line`・`/*line` を含むファイルと、empty-lines か comments-density が有効な run はフル）、blank-imports は blank import の無いファイルを再パースしない（V9-51。仕事量） | — | — | 0（`util.rs` の `reparse_decls_with_comments`） | instructions は revive だけの run（既定ルール＋exported・blank-imports・var-naming、prometheus）で −0.29〜−0.62%（全 5 ペア同符号）、フル config prometheus 平均 −0.35%（5 ペア中 4 ペア減少）。enable-all-rules は中立（経路が変わらない）。RSS 未測定 |
 | govet `inline` の `package_has_go_fix_inline` は、`compiled_go_files` と重複する `go_files` を読み直さない（V9-52。仕事量） | — | — | 0（`inline.rs` の `package_has_go_fix_inline`） | instructions はフル config で prometheus −0.18〜−0.25%（全 4 ペア同符号。1 ペア目 −1.1%）、buildkit・cluster-api も全ペア減少（予備測定）。inline の包含 0.19s → 0.10s。RSS 中立 |
 | ineffassign は package 全体の `Info.defs`／`Info.uses` を絞り込んだ写しを作り、さらにファイルごとに clone していたのを、借用して引くたびに絞り込む（V9-53。仕事量） | — | — | 0（`guff-ineffassign` の `cfg::Objs`） | instructions は ineffassign だけの run で prometheus −0.53〜−1.32%・buildkit −0.48〜−1.74%・cluster-api −0.30〜−2.18%（全 9 ペア同符号）、フル config で prometheus −0.12〜−0.33%・buildkit −0.13〜−0.42%・cluster-api −0.05〜−0.16%（全 9 ペア同符号）。ineffassign の包含 0.133s → 0.092s |
+| SA4006 の `branch_redef_is_unconditional` は問いごとに package の全ファイルを歩いていたのを、`redef_pos` を含むファイル・関数宣言・`if` の連鎖だけに絞る。`ExprValueIndex::build` の 24 バイト要素の stable sort を、`(expr id << 32) | 走査順` の u64 キーの unstable sort に替える（V9-54。仕事量） | — | — | 0（`sa4006.rs` の走査 1 箇所、`guff-ssa` `source.rs` の sort 1 箇所） | instructions は SA4006 だけの run で prometheus −0.33〜−0.47%・buildkit −0.08〜−0.89%・cluster-api −0.02〜−1.42%、フル config で prometheus −0.07〜−0.31%・buildkit −0.02〜−0.43%・cluster-api −0.14〜−0.23%（全 18 ペア同符号） |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2262,6 +2263,35 @@ V9-52 の「次の候補」から ineffassign を取りました。prometheus �
 （どの表でも 1 ペア目が大きく出ています。V9-52 と同じ傾向です。）
 
 **次の候補**（同じ profile の linter 別包含）: revive 2.92%・gocritic 2.18%（V9-50/51 で打ち止め）、sa1019 1.77%、govet inline 1.62%、unused 1.43%、misspell 1.20%、modernize 0.99%、sa4006 0.96%、nilness 0.96% です。sa1019・unused・misspell には、すでに手が入っています。「package 全体の map を写す」型は、`.defs.iter()`／`.uses.iter()` を grep した限り（tests を除く）、もう残っていません。次は「ファイルごと・関数ごとに package 全体の何かを作り直す」型を、subtree の self に `hash_one`・`clone`・`memmove` が多い linter から探してください。
+
+### V9-54 — SA4006 の補助走査と式→値索引の sort を軽くする（**完了 / 2026-12-09。instructions SA4006 単体 −0.02〜−1.42%、フル config −0.02〜−0.43%**）
+
+scout の当たりは `value_is_live` でした。これは、代入ごとに関数の全命令を線形に走査します。ただし、prometheus を SA4006 だけの config で profile すると、`sa4006::run` 0.073s（CPU 合計 4.68s）のうち、`value_is_live` が入る closure の self は 2.7% でした。**この案は NO-GO です。** 代わりに、subtree の self の上位 2 つを削りました。
+
+1. **`ExprValueIndex::build` の sort**（包含 0.031s。うち `driftsort` が大半）。要素は 24 バイトの `(u32, ExprValue)` で、「同じ expr id は走査順で最初のものを残す」ために stable sort していました。これを `(expr id << 32) | 走査順` の u64 キーで unstable sort し、id ごとに最初の 1 件を集める形に替えました。走査順がキーに入っているので、残る 1 件は前と同じです。SA4031 も同じ索引（methods 抜き）を作るので、フル config では 2 回分効きます。
+2. **`branch_redef_is_unconditional`**（`preorder_prune::rec` 0.018s）。この関数は問いのたびに package の**全ファイル**を歩いて、`redef_pos` を覆う `if` の連鎖を探していました。次の 3 つは、`redef_pos` を含まなければ子孫も含みません。そこで、それらに当たったら刈るようにしました。
+   - ファイル（`file_start..file_end`）
+   - 関数宣言（`ty.pos()..body.end()`）
+   - `if` の連鎖（`if_..` 最後の腕の `}`）
+
+   前は、覆わない `if` でも中へ降りていました。
+
+修正後の profile（同じ条件）では、`ExprValueIndex::build` は 0.031s → 0.017s、`preorder_prune::rec` は 0.018s → 0.003s になりました。
+
+**出力の同一性**: A/B の全 18 run で、main とこのブランチの出力を sort して比べました。差分は 0 です（フル config は prometheus 174 行・buildkit 22 行・cluster-api 1,929 行）。さらに corpus の全 repo を、SA4006＋SA4031 だけの config で比べました。127 repo すべてで sort 後に一致しました（main 側の合計 2,014 行、うち 29 repo が 1 件以上）。索引の「最初の保持者が勝つ」性質は、`source_test.rs` の単体テストで固定しました（同じ関数を `src_funcs` に 3 回並べると、`order` 0 が返る）。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、3 ラウンド。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus SA4006 のみ | 55.33〜55.44G | 55.15〜55.18G | −0.42%・−0.47%・−0.33% |
+| buildkit SA4006 のみ | 32.77〜33.10G | 32.71〜32.81G | −0.89%・−0.24%・−0.08% |
+| cluster-api SA4006 のみ | 46.75〜47.47G | 46.74〜46.81G | −1.42%・−0.02%・−0.12% |
+| prometheus フル config | 100.74〜100.84G | 100.42〜100.77G | −0.18%・−0.07%・−0.31% |
+| buildkit フル config | 78.05〜78.34G | 77.92〜78.16G | −0.02%・−0.23%・−0.43% |
+| cluster-api フル config | 124.34〜124.43G | 124.09〜124.21G | −0.14%・−0.20%・−0.23% |
+
+**次の候補**: V9-53 の一覧の残り（govet inline 1.62%、modernize 0.99%、nilness 0.96%）。SA4006 の残りは、本体の `inspect` 走査と `IdentIndex::build`（package ごとに 1 回）です。どちらも仕事そのものなので、ここで打ち止めとします。
 
 ## 4. 次のセッションへの引き継ぎ
 

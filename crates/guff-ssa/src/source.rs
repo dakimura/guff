@@ -329,7 +329,13 @@ pub struct ExprValueIndex {
 
 impl ExprValueIndex {
     pub fn build(prog: &Program, src_funcs: &[FuncId]) -> Self {
-        let mut entries: Vec<(u32, ExprValue)> = Vec::new();
+        // `(expr id << 32) | scan index` keys, sorted unstably: the scan index
+        // breaks ties, so the first entry for each id is still the first in
+        // (`src_funcs` order, block order, instruction order). Sorting 8-byte
+        // keys is cheaper than a stable sort of the 24-byte entries, which
+        // was most of this function's cost (PERF_TASKS_V9 §V9-54).
+        let mut keys: Vec<u64> = Vec::new();
+        let mut values: Vec<ExprValue> = Vec::new();
         for (order, &fid) in src_funcs.iter().enumerate() {
             let f = prog.functions.get(fid);
             for (_, block) in f.blocks.iter() {
@@ -340,21 +346,25 @@ impl ExprValueIndex {
                     if dr.expr_id == 0 {
                         continue;
                     }
-                    entries.push((
-                        dr.expr_id,
-                        ExprValue {
-                            func: fid,
-                            order: order as u32,
-                            value: dr.x,
-                            is_addr: dr.is_addr,
-                        },
-                    ));
+                    keys.push((u64::from(dr.expr_id) << 32) | values.len() as u64);
+                    values.push(ExprValue {
+                        func: fid,
+                        order: order as u32,
+                        value: dr.x,
+                        is_addr: dr.is_addr,
+                    });
                 }
             }
         }
-        // Stable sort keeps scan order within an id, so dedup retains the first.
-        entries.sort_by_key(|(id, _)| *id);
-        entries.dedup_by_key(|(id, _)| *id);
+        keys.sort_unstable();
+        let mut entries: Vec<(u32, ExprValue)> = Vec::with_capacity(keys.len());
+        for k in keys {
+            let id = (k >> 32) as u32;
+            if entries.last().is_some_and(|(last, _)| *last == id) {
+                continue;
+            }
+            entries.push((id, values[k as u32 as usize]));
+        }
         entries.shrink_to_fit();
         Self { entries }
     }
