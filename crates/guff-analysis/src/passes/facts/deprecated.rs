@@ -142,7 +142,7 @@ fn offset_of(pass: &Pass<'_>, pos: guff::position::Pos) -> Option<i64> {
 /// Offsets, not node identity: both parses read the same bytes, so a name's
 /// offset is the same in either tree, and no position mapping is needed beyond
 /// asking each `FileSet` for it.
-fn deprecated_docs_by_offset(pass: &Pass<'_>, file: &File) -> HashMap<i64, String> {
+fn deprecated_docs_by_offset(pass: &Pass<'_>, file_idx: usize, file: &File) -> HashMap<i64, String> {
     let mut out = HashMap::new();
     let Some(fname) = pass.fset().file(file.pos()).map(|f| f.name().to_string()) else {
         return out;
@@ -160,6 +160,18 @@ fn deprecated_docs_by_offset(pass: &Pass<'_>, file: &File) -> HashMap<i64, Strin
     else {
         return out;
     };
+    // Type-checking already read `file` and kept its bytes (`source_files`,
+    // parallel to `syntax`). When `file` was parsed from the very path found
+    // above, those are the bytes a read would return (`file_idx` indexes
+    // `syntax`, which `source_files` parallels). Otherwise (a basename shared
+    // by two compiled files, a non-UTF-8 path, bytes not retained) read the
+    // path as before. V9-55: the second `open`+`read` of every file was 0.4%
+    // of prometheus CPU.
+    if path.to_str() == Some(fname.as_str()) {
+        if let Some(src) = pass.pkg().source_bytes(file_idx) {
+            return docs_by_offset_from_source(&base, src);
+        }
+    }
     let Ok(src) = std::fs::read(path) else {
         return out;
     };
@@ -292,8 +304,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // `files()` borrows for the pass's lifetime, so no copy is needed to call
     // `&mut pass` methods inside the walk.
     let files = pass.files();
-    for file in files {
-        walk_file(pass, file);
+    for (i, file) in files.iter().enumerate() {
+        walk_file(pass, i, file);
     }
 
     for fact in pass.all_object_facts() {
@@ -310,8 +322,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     Ok(Some(Box::new(result)))
 }
 
-fn walk_file(pass: &mut Pass<'_>, file: &File) {
-    let docs_by_offset = deprecated_docs_by_offset(pass, file);
+fn walk_file(pass: &mut Pass<'_>, file_idx: usize, file: &File) {
+    let docs_by_offset = deprecated_docs_by_offset(pass, file_idx, file);
     preorder_prune(NodeRef::File(file), |node| {
         match node {
             NodeRef::GenDecl(decl) => walk_gen_decl(pass, &docs_by_offset, decl),
