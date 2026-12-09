@@ -8,10 +8,10 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 
 | 状態 | 意味 | 件数 | 割合 |
 |------|------|-----:|-----:|
-| `fired` | golden / isolate / OSS / regress の実行で発火した | 584 | 99.8% |
+| `fired` | golden / isolate / OSS / regress の実行で発火した | 587 | 99.8% |
 | `unit-only` | Rust 単体テストが ID に言及するのみ（静的スキャン。golangci-lint との突合なし） | 0 | 0.0% |
 | `never` | **どこでも発火していない** | 1 | 0.2% |
-| — | **合計** | **585** | 100.0% |
+| — | **合計** | **588** | 100.0% |
 
 ## linter 別
 
@@ -111,7 +111,7 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 | protogetter | 1 | 1 | 0 | 0 |
 | reassign | 1 | 1 | 0 | 0 |
 | recvcheck | 1 | 1 | 0 | 0 |
-| revive | 105 | 105 | 0 | 0 |
+| revive | 107 | 107 | 0 | 0 |
 | rowserrcheck | 1 | 1 | 0 | 0 |
 | sloglint | 1 | 1 | 0 | 0 |
 | spancheck | 1 | 1 | 0 | 0 |
@@ -125,6 +125,7 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 | testpackage | 1 | 1 | 0 | 0 |
 | thelper | 1 | 1 | 0 | 0 |
 | tparallel | 1 | 1 | 0 | 0 |
+| typecheck | 1 | 1 | 0 | 0 |
 | unconvert | 1 | 1 | 0 | 0 |
 | unparam | 1 | 1 | 0 | 0 |
 | unqueryvet | 1 | 1 | 0 | 0 |
@@ -152,16 +153,9 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 |-------|------|--------------------------|
 | `govet/tests` | fired | crates/guff-packages/tests/cgo_test_variant_files.rs:40 — requires go (and a C toolchain) on PATH; run with cargo test -p guff-packages -- --ignored<br>crates/guff-packages/tests/embed_multiroot.rs:11 — requires go on PATH; run with cargo test -p guff-packages -- --ignored |
 
-## インベントリ外の check ID（3 件）
-
-実行結果には出たが、インベントリ抽出が拾えていない ID。抽出器のバグか、
-guff が宣言していない名前を描画している。
-
-`revive/specify-disable-reason`, `revive/specify-disable-rule`, `typecheck`
-
 ## 集計の元データ
 
-- 走査した実行アーティファクト: `{'golden': 156600, 'isolate': 103245, 'oss': 3953, 'regress': 1230}`
-- インベントリ: 585 checks / 115 linters
+- 走査した実行アーティファクト: `{'golden': 157113, 'isolate': 103713, 'oss': 3971, 'regress': 1234}`
+- インベントリ: 588 checks / 115 linters
 - `unit` は Rust テストソースの静的スキャン（下限値）。ID に言及していることの証明であって、
   golangci-lint と突き合わせている証明ではない。

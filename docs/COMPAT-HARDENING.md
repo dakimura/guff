@@ -39943,3 +39943,8 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - 結果は**上流 22 件＝guff 22 件で完全一致**し、コードの変更は無い。上流の positive testdata は golangci 経由だと 0 件になる（directive がすべて bare か `:gocritic`）。golden はこの事実も固定する。
 - **fixture**: `crates/guff-style/tests/testdata/gocritic/whynolint/` と golden case `gocritic-whynolint`（22 keys）。`COVERAGE.md` を再生成した（11-26 以来）。`never` は `govet/framepointer`（asm 専用）だけになった。
 - **次**: `COVERAGE.md` のインベントリ外 ID（`revive/specify-disable-reason` など）は、抽出器の取りこぼしか確認する。
+
+### 2026-12-09 — COVERAGE: インベントリ外 ID 3 件は抽出器の取りこぼし（コード変更なし）
+
+- **原因**: `revive/specify-disable-reason`・`specify-disable-rule` は rule モジュールではなく `guff-revive/src/directives.rs` の定数で、`coverage.py` の `rules/` 走査に入らない。`typecheck` は `guff linters` に出ない pseudo-linter。3 件とも golden で発火していた（2208・736・3243 件）。scout の言う SA9010 の漏れは #219 の再生成で既に解消済みだった。
+- **変更**: `coverage.py inventory` が `directives.rs` の `pub const SPECIFY_*` と `typecheck` を拾う（定数が見つからなければ止まる）。再生成で 585 → 588 checks、インベントリ外 0。`never` は `govet/framepointer`（asm 専用）のみ。

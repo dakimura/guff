@@ -124,6 +124,19 @@ def build_inventory() -> dict:
         if f'"{rule}"' in rv_src:
             add(f"revive/{rule}", "revive", f"guff-revive/src/rules/{fn}")
 
+    # revive's directive checks are not rule modules: the comment-directive
+    # parser reports them itself (`specify-disable-reason` / `-rule`, both
+    # gated by `revive.directives`), so the rules/ walk above cannot see them.
+    rv_dir_src = os.path.join(ROOT, "crates", "guff-revive", "src", "directives.rs")
+    rv_directives = re.findall(
+        r'pub const SPECIFY_\w+:\s*&str\s*=\s*"([a-z-]+)";',
+        open(rv_dir_src, encoding="utf-8").read(),
+    )
+    if not rv_directives:
+        raise SystemExit("coverage: cannot find revive's SPECIFY_* directive names (directives.rs changed?)")
+    for rule in rv_directives:
+        add(f"revive/{rule}", "revive", "guff-revive/src/directives.rs")
+
     # --- gosec: G-codes appearing as message prefixes -----------------------
     # Cut the `#[cfg(test)]` module first: its fixtures invent codes (`G999`).
     gs = os.path.join(ROOT, "crates", "guff-style", "src", "gosec.rs")
@@ -160,6 +173,10 @@ def build_inventory() -> dict:
     for name in linters:
         if name not in MULTI_CHECK:
             add(name, name, "guff linters")
+
+    # --- typecheck: not in `guff linters`, but every run reports type and
+    # load errors under this name (golangci's pseudo-linter, COMPATIBILITY §1).
+    add("typecheck", "typecheck", "pseudo-linter")
 
     # --- formatters: `guff run` reports them alongside linters --------------
     for name in FORMATTERS:
