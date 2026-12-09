@@ -39877,3 +39877,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **fixture**: 上流 `testdata/*.go` 8 本を無修正で vendor（`./...` は testdata/ を読まないので case では `upstream/` に置く）＋ directive の置き場所 20 形の `shapes/shapes.go`（2 行目・末尾空白・`//gocyclo: ignore`・余計な語・大文字・block comment・離れたコメント・行末・本体内・method・generic receiver・grouped spec・grouped GenDecl・`var a, b = func…`・`const`）。`min-complexity` 0 と 1 の 2 case（既定 30 では 0 件）。
 - **測定**: 新 case 2（42＋33 keys）が上流と全件一致。unit test で ignores.go の 2 件（上流 analyze_test の期待どおり）と shapes の 12 件を名前で固定。doc を analysis AST から直接読む初版は、コメントが無いので ignore 付き関数を全部報告した（unit test で検出）。
 - **次**: bodyclose（17。直接 import で skip の罠）、noctx（7）が上流 golden 未入り。COMPATIBILITY.md の gocognit 行の「ignore は DEFERRED」は実装済み（`gocognit.rs` `ignored_funcs`）で腐っている可能性が高い。上流と照合してから直す。
+
+### 2026-12-09 — noctx: 上流 testdata を golden に（AST 照合を buildssa 相当の SSA 走査に置き換えた）
+
+- **見つけ方**: 前 iter の「次」（scout）。sonatard/noctx v0.5.1（2.15.0 の pin）の `testdata/src/` 7 package を vendor したら 66 件中 5 件が欠けた。全部「関数値をローカルに入れて呼ぶ」形（`f := http.Get; f(url)`、`m := cli.Get; m(url)`、`newRequest := http.NewRequest`）。
+- **上流の規則**: `typeFuncs` が各キーを `analysisutil.ObjectOf`/`TypeOf`+`MethodOf` で `*types.Func` に解決し（**直接 import のみ**）、`buildssa` の SrcFuncs の全命令について `StaticCallee().Object() == f` なら `instr.Pos()` で報告。AST 照合とは 5 点ずれる: (1) lift 後に静的になるローカル経由の呼び出し（`$bound`/`$thunk` の object はメソッド）、φ・closure の自由変数・package 変数経由は出ない、(2) `defer`/`go` はキーワードの位置、(3) 到達不能コード（`return`・`panic`・`for {}`・`log.Fatal` の後）は SSA に無い、(4) 直接 import していない package のキーは解決されない（helper から得た `*http.Client` の `Get` は出ない）、(5) `ObjectOf` は `pass.Pkg.Name()` がキーの package と同じなら自 package の scope を引く＝`net` という名前で `net` を import しない package は自分の `Listen`/`Dial` を `<path>.Listen ` （空メッセージ、末尾空白）で報告される。
+- **実装**: unusedwrite と同じく共有 `buildir` の `src_funcs_with_methods` を走査し `guff_ssa::emit::static_callee`（MakeClosure 込み＝go/ssa の StaticCallee）の object 名を表で引く。buildir は ctrlflow の NoReturn を入れているので (3) も一致。
+- **fixture**: 上流 7 package を `upstream/` に無修正で＋`shapes/`（p: 上の 5 点を含む 20 形、net、helper＋noimport、他 package の no-return `die.Die()` の後）。golden `noctx-upstream` 86 keys が全件一致。lint 対象外 package の no-return helper の後は guff だけが報告する（ctrlflow の既知 DEFERRED。セルフレビューで指摘、`./r/` 単独で再現）。既存 `noctx` case も一致。
+- **コスト**: noctx が buildir を要求するようになった。caddy で noctx 単独 config は wall 0.30s（asciicheck 単独 0.28s）、peak RSS +約 70MB。staticcheck と併用なら buildir は共有で増分なし（0.39s 同士）。
+- **次**: bodyclose（17。AST 近似・直接 import で skip の罠。上流の pin は checkout と同じか未確認）。sqlclosecheck・rowserrcheck も AST 近似で、同じく SSA の到達不能コード・ローカル経由の差がありうる。
