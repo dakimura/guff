@@ -1,0 +1,24 @@
+# Golden case: modernize minmax `maybeNaN` (x/tools v0.52.0, golangci-lint
+# 2.15.0; PHASE10-LEDGER xtools #9). v0.52.0 asks the *core type* of the
+# assigned variable (both `if` patterns) and of each parameter (user-defined
+# min/max removal): a type parameter whose terms disagree (`~int | ~int64`,
+# `cmp.Ordered`) or an interface-typed variable (`any`, `fmt.Stringer`) has
+# none and is treated as possibly-NaN; `T ~int`, `T int`, `T MyInt` and a
+# named single-term constraint are not. A blank `_` has no type at all and the
+# statement is skipped. `type R rune; [T R | int32]` has core type int32
+# (types.Identical treats rune and int32 as the same type). The fix tier replays this case with --fix.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
