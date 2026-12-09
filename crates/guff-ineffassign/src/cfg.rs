@@ -10,18 +10,60 @@ use guff::ast::{
 };
 use guff::token::Token;
 use guff_types::arena::ObjectId;
+use guff_types::{Info, ObjectArena, PackageId};
+
+/// The package's `Info.defs`/`Info.uses`, seen through upstream's filter:
+/// only objects of the package under analysis resolve (see `lib.rs`).
+///
+/// Borrowed rather than copied: the maps cover every identifier of the
+/// package, and building filtered copies — then cloning them into every
+/// file's builder — cost more than the analysis itself (V9-53). The filter
+/// is applied per lookup instead, which answers exactly what the copies did:
+/// a use of a foreign object is absent (so the def is consulted next), and a
+/// def of one is `None`.
+#[derive(Clone, Copy, Default)]
+pub struct Objs<'a> {
+    info: Option<&'a Info>,
+    /// `(own package, arena)`; `None` keeps every object.
+    own: Option<(PackageId, &'a ObjectArena)>,
+}
+
+impl<'a> Objs<'a> {
+    pub fn new(info: &'a Info, own: Option<(PackageId, &'a ObjectArena)>) -> Self {
+        Self { info: Some(info), own }
+    }
+
+    fn mine(&self, obj: ObjectId) -> bool {
+        match self.own {
+            Some((own, arena)) => obj.pkg(arena) == Some(own),
+            None => true,
+        }
+    }
+
+    /// `Info.defs[id]`, `None` for a foreign object.
+    fn def(&self, id: u32) -> Option<ObjectId> {
+        let obj = (*self.info?.defs.get(&id)?)?;
+        self.mine(obj).then_some(obj)
+    }
+
+    fn resolve(&self, id: &Ident) -> Option<ObjectId> {
+        let info = self.info?;
+        match info.uses.get(&id.id) {
+            Some(&obj) if self.mine(obj) => Some(obj),
+            _ => self.def(id.id),
+        }
+    }
+}
 
 pub fn analyze_file(
     decls: &[Decl],
-    defs: &HashMap<u32, Option<ObjectId>>,
-    uses: &HashMap<u32, ObjectId>,
+    objs: Objs<'_>,
     package_escape_objs: &HashSet<ObjectId>,
     check_escaping_errors: bool,
 ) -> Vec<(u32, String)> {
     let (roots, blocks, vars) = CfgBuilder::build_file(
         decls,
-        defs,
-        uses,
+        objs,
         package_escape_objs,
         check_escaping_errors,
     );
@@ -35,8 +77,7 @@ pub fn analyze_file(
 /// sibling files (gin `codec/json.API`).
 pub fn package_level_var_objs(
     files: &[File],
-    defs: &HashMap<u32, Option<ObjectId>>,
-    uses: &HashMap<u32, ObjectId>,
+    objs: Objs<'_>,
 ) -> HashSet<ObjectId> {
     let mut out = HashSet::new();
     for file in files {
@@ -54,7 +95,7 @@ pub fn package_level_var_objs(
                     continue;
                 };
                 for name in names {
-                    if let Some(obj) = resolve_obj_maps(defs, uses, name) {
+                    if let Some(obj) = objs.resolve(name) {
                         out.insert(obj);
                     }
                 }
@@ -86,18 +127,8 @@ fn decl_ident_id(obj: &guff::scope::Object) -> Option<u32> {
     }
 }
 
-fn resolve_obj_maps(
-    defs: &HashMap<u32, Option<ObjectId>>,
-    uses: &HashMap<u32, ObjectId>,
-    id: &Ident,
-) -> Option<ObjectId> {
-    uses.get(&id.id)
-        .copied()
-        .or_else(|| defs.get(&id.id).and_then(|o| *o))
-}
-
 #[derive(Default)]
-pub struct CfgBuilder {
+pub struct CfgBuilder<'a> {
     pub roots: Vec<BlockId>,
     block: Option<BlockId>,
     blocks: Vec<CfgBlock>,
@@ -114,8 +145,7 @@ pub struct CfgBuilder {
     /// Label of the statement currently being walked, by name. Labels are not
     /// in `defs`/`uses`, so the name is the only key available.
     label_stmt: Option<String>,
-    defs: HashMap<u32, Option<ObjectId>>,
-    uses: HashMap<u32, ObjectId>,
+    objs: Objs<'a>,
     /// Upstream's `check-escaping-errors` flag.
     check_escaping_errors: bool,
     /// Variables this file declares in a `var` spec whose type is the bare
@@ -156,17 +186,15 @@ struct Branch {
     dst: Option<BlockId>,
 }
 
-impl CfgBuilder {
+impl<'a> CfgBuilder<'a> {
     pub fn build_file(
         decls: &[Decl],
-        defs: &HashMap<u32, Option<ObjectId>>,
-        uses: &HashMap<u32, ObjectId>,
+        objs: Objs<'a>,
         package_escape_objs: &HashSet<ObjectId>,
         check_escaping_errors: bool,
     ) -> (Vec<BlockId>, Vec<CfgBlock>, HashMap<ObjectId, VarInfo>) {
         let mut b = Self::default();
-        b.defs = defs.clone();
-        b.uses = uses.clone();
+        b.objs = objs;
         b.check_escaping_errors = check_escaping_errors;
         // Package-level variables escape across functions (e.g. assigned in
         // init, read elsewhere). Upstream ineffassign never flags them as
@@ -766,7 +794,7 @@ impl CfgBuilder {
     fn scope_resolved_obj(&self, id: &Ident) -> Option<ObjectId> {
         let obj = id.obj.lock().ok()?.clone()?;
         let decl_id = decl_ident_id(&obj)?;
-        self.defs.get(&decl_id).and_then(|o| *o)
+        self.objs.def(decl_id)
     }
 
     fn walk_field_list(&mut self, fl: &guff::ast::FieldList) {
@@ -811,7 +839,7 @@ impl CfgBuilder {
             return;
         }
         for name in &vs.names {
-            if let Some(obj) = self.defs.get(&name.id).and_then(|o| *o) {
+            if let Some(obj) = self.objs.def(name.id) {
                 self.error_typed_vars.insert(obj);
             }
         }
@@ -847,10 +875,7 @@ impl CfgBuilder {
     }
 
     fn resolve_obj(&self, id: &Ident) -> Option<ObjectId> {
-        self.uses
-            .get(&id.id)
-            .copied()
-            .or_else(|| self.defs.get(&id.id).and_then(|o| *o))
+        self.objs.resolve(id)
     }
 
     fn new_op(&mut self, id: &Ident, assign: bool) {
