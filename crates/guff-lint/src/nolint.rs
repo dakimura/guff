@@ -467,10 +467,16 @@ impl NolintIndex {
                 // removed". Two or more names and the finding is reported with
                 // no fix at all; attaching one anyway deletes a directive
                 // upstream leaves alone.
+                //
+                // golangci-lint 2.16.0: a directive at column 1 is not
+                // preceded by code, so the edit also takes the newline after
+                // it (`effectiveEnd = end.Offset + 1`) and the line goes. At
+                // EOF with no trailing newline that end is past the file and
+                // upstream's applier drops the fix; `edit` returns `None` for
+                // the same end.
+                let end = d.offset + d.text.len() as i64 + i64::from(d.col == 1);
                 let remove = (d.linters.len() <= 1)
-                    .then(|| {
-                        self.edit(filename, d.offset, d.offset + d.text.len() as i64, "")
-                    })
+                    .then(|| self.edit(filename, d.offset, end, ""))
                     .flatten();
                 if d.linters.is_empty() {
                     if !self.unused_is_cancelled(filename, d.line, None) {

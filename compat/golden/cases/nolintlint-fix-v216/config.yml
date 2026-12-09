@@ -1,0 +1,28 @@
+# Golden case: nolintlint's unused-directive fix, golangci-lint 2.16.0.
+#
+# upstream/ is golangci-lint's own pkg/golinters/nolintlint/testdata/fix/in
+# (its integration test runs `-Enolintlint -Elll` with the defaults). 2.16.0
+# made the fix take the newline after a directive at column 1, so the whole
+# line goes; an indented directive or one after code loses only the comment.
+# colone/ adds the shapes around that rule. The fix tier records what --fix
+# writes; this golden pins the findings.
+#
+# Not here: a column-1 directive at EOF with no trailing newline. Its end is
+# past the file, and 2.16.0 then warns "Failed to fix issues: ... diff has
+# out-of-bounds edits" and leaves the file alone (guff builds no edit and
+# stays silent), which the fix tier cannot record (PHASE10-LEDGER core #1).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - lll
+    - nolintlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

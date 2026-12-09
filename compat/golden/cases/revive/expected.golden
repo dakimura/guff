@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/revive/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 bad/revivetest/bad.go:1:1:revive:warning:comments-density: the file has a comment density of  0% (0 comment lines for 42 code lines) but expected a minimum of 10%
 bad/revivetest/bad.go:1:1:revive:warning:file-header: the file doesn't have an appropriate header

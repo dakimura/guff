@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/iface-edges/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 methods.go:9:2:iface::unusedmethod: method 'Unused()' is declared on interface 'base' but not used within the package
 methods.go:25:2:iface::unusedmethod: method 'Put()' is declared on interface 'getter' but not used within the package

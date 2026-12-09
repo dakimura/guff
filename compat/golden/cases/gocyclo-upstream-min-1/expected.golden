@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/gocyclo-upstream-min-1/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 shapes/shapes.go:33:1:gocyclo::cyclomatic complexity 2 of func `notIgnoredExtraWords` is high (> 1)
 shapes/shapes.go:41:1:gocyclo::cyclomatic complexity 2 of func `notIgnoredUpperCase` is high (> 1)

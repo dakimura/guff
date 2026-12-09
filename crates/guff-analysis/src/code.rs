@@ -1079,9 +1079,10 @@ pub fn effective_file_go_version(pass: &Pass<'_>, pos: u32) -> String {
 }
 
 /// The Go that built the pinned golangci-lint binary (`go version -m
-/// $(which golangci-lint)`): **go1.27.0** for golangci-lint 2.14.0. Bump it
-/// with `compat/pins.json` and `GOLANGCI_LINT_COMPAT`.
-pub const UPSTREAM_BUILD_GO: &str = "go1.27.0";
+/// $(which golangci-lint)`): **go1.27.4** for golangci-lint 2.16.0 (2.14.0 and
+/// 2.15.0 were go1.27.0). Bump it with `compat/pins.json` and
+/// `GOLANGCI_LINT_COMPAT`.
+pub const UPSTREAM_BUILD_GO: &str = "go1.27.4";
 
 /// The callee-side version `inline` compares a caller file against for the
 /// standard library: upstream's `runtime.Version()`, i.e. the Go that built

@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/govet-httpmux/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 a/a.go:10:18:govet::httpmux: possible enhanced ServeMux pattern used with Go version before 1.22 (update go.mod file?)
 a/a.go:11:18:govet::httpmux: possible enhanced ServeMux pattern used with Go version before 1.22 (update go.mod file?)

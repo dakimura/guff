@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/predeclared-modes/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 custom/predeclared_custom.go:6:6:predeclared::real: same name as predeclared identifier
 custom/predeclared_custom.go:6:6:predeclared::real: shadows predeclared identifier

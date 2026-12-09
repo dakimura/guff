@@ -6,7 +6,7 @@
 #
 # An absent file for a case means upstream's --fix changes nothing there, and
 # guff must change nothing either.
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 --- a/gap/gap.go
 +++ b/gap/gap.go
@@ -47,12 +47,11 @@
  }
 --- a/preceding/preceding.go
 +++ b/preceding/preceding.go
-@@ -23,12 +23,11 @@
+@@ -23,12 +23,10 @@
  }
  
  func ColumnMismatch() {
 -//nolint:errcheck
-+
  	mkerr()
  }
  

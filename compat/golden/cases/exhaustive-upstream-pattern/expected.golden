@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/exhaustive-upstream-pattern/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 check/swtch/pattern/file.go:49:2:exhaustive::missing cases in expression switch: x0, x3
 check/swtch/pattern/file.go:53:2:exhaustive::missing cases in expression switch: Y0

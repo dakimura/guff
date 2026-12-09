@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-case-max-lines/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 case_max_lines/case.go:15:6:wsl_v5::missing whitespace below this line (case-trailing-newline)
 case_max_lines/case.go:29:8:wsl_v5::missing whitespace below this line (case-trailing-newline)

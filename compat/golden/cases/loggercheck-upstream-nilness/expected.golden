@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/loggercheck-upstream-nilness/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 nilness/adversarial.go:32:55:loggercheck::logging value may panic when nil because its element type implements fmt.Stringer
 nilness/adversarial.go:47:41:loggercheck::logging value may panic when nil because its element type implements fmt.Stringer

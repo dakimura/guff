@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/gosec/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 bad/bad.go:5:2:gosec:medium:G502: Blocklisted import crypto/des: weak cryptographic primitive
 bad/bad.go:6:2:gosec:medium:G501: Blocklisted import crypto/md5: weak cryptographic primitive
@@ -27,9 +27,9 @@ bad/bad.go:52:6:gosec:medium:G114: Use of net/http serve function that has no su
 bad/bad.go:53:9:gosec:medium:G102: Binds to all network interfaces
 bad/bad.go:54:9:gosec:medium:G102: Binds to all network interfaces
 bad/bad.go:61:6:gosec:medium:G204: Subprocess launched with variable
-bad/bad.go:61:18:gosec:high:G702: Command injection via taint analysis
+bad/bad.go:61:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 bad/bad.go:62:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
-bad/bad.go:62:18:gosec:high:G702: Command injection via taint analysis
+bad/bad.go:62:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 bad/bad.go:64:2:gosec:high:G101: Potential hardcoded credentials
 bad/bad.go:66:2:gosec:high:G101: Potential hardcoded credentials: AWS API Key
 bad/bad.go:69:2:gosec:low:G104: Errors unhandled
@@ -57,15 +57,15 @@ bad/bad.go:99:19:gosec:high:G122: Filesystem operation in filepath.Walk/WalkDir 
 bad/bad.go:108:20:gosec:high:G122: Filesystem operation in filepath.Walk/WalkDir callback uses race-prone path; consider root-scoped APIs (e.g. os.Root) to prevent symlink TOCTOU traversal
 bad/bad.go:117:19:gosec:high:G122: Filesystem operation in filepath.Walk/WalkDir callback uses race-prone path; consider root-scoped APIs (e.g. os.Root) to prevent symlink TOCTOU traversal
 bad/bad.go:121:10:gosec:medium:G304: Potential file inclusion via variable
-bad/bad.go:121:21:gosec:high:G703: Path traversal via taint analysis
+bad/bad.go:121:21:gosec:high:G703: Path traversal via taint analysis: os.OpenFile
 bad/bad.go:131:20:gosec:medium:G202: SQL string concatenation
 bad/bad.go:137:2:gosec:low:G104: Errors unhandled
 bad/bad.go:137:10:gosec:medium:G202: SQL string concatenation
 bad/bad.go:145:22:gosec:medium:G202: SQL string concatenation
 bad/bad.go:156:14:gosec:medium:G304: Potential file inclusion via variable
-bad/bad.go:161:21:gosec:high:G703: Path traversal via taint analysis
+bad/bad.go:161:21:gosec:high:G703: Path traversal via taint analysis: os.WriteFile
 bad/bad.go:172:15:gosec:medium:G304: Potential file inclusion via variable
-bad/bad.go:179:21:gosec:high:G703: Path traversal via taint analysis
+bad/bad.go:179:21:gosec:high:G703: Path traversal via taint analysis: os.WriteFile
 directiveonly/directive_only.go:21:2:gosec:high:G101: Potential hardcoded credentials
 directiveonly/directive_only.go:38:2:gosec:high:G101: Potential hardcoded credentials
 dotio/dotimport_io.go:26:14:gosec:high:G115: integer overflow conversion int -> int32
@@ -242,6 +242,7 @@ g305/g305.go:54:9:gosec:medium:G305: File traversal when extracting zip/tar arch
 g402/g402.go:19:4:gosec:high:G402: TLS Bad Cipher Suite: TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA
 g402/g402.go:40:23:gosec:high:G402: TLS InsecureSkipVerify set to true.
 g402/g402.go:52:4:gosec:high:G402: TLS Bad Cipher Suite: TLS_RSA_WITH_AES_128_CBC_SHA
+g402/g402.go:73:30:gosec:high:G402: TLS Bad Cipher Suite: TLS_RSA_WITH_AES_128_CBC_SHA
 g602/g602.go:10:8:gosec:low:G602: slice bounds out of range
 g602/g602.go:16:10:gosec:low:G602: slice index out of range
 g602/g602.go:22:10:gosec:low:G602: slice index out of range
@@ -260,82 +261,82 @@ g602v/g602_variadic.go:155:15:gosec:low:G602: slice index out of range
 g602v/g602_variadic.go:166:65:gosec:low:G602: slice index out of range
 g602v/g602_variadic.go:171:59:gosec:low:G602: slice index out of range
 g602v/g602_variadic.go:180:13:gosec:low:G602: slice index out of range
-g710v/g710_variadic.go:95:64:gosec:medium:G710: Open redirect via taint analysis
-g710v/g710_variadic.go:97:64:gosec:medium:G710: Open redirect via taint analysis
-g710v/g710_variadic.go:103:64:gosec:medium:G710: Open redirect via taint analysis
+g710v/g710_variadic.go:95:64:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect
+g710v/g710_variadic.go:97:64:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect
+g710v/g710_variadic.go:103:64:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect
 g7xx/g7xx.go:41:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
-g7xx/g7xx.go:41:18:gosec:high:G702: Command injection via taint analysis
+g7xx/g7xx.go:41:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 g7xx/g7xx.go:46:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
-g7xx/g7xx.go:46:18:gosec:high:G702: Command injection via taint analysis
+g7xx/g7xx.go:46:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 g7xx/g7xx.go:54:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
-g7xx/g7xx.go:54:18:gosec:high:G702: Command injection via taint analysis
+g7xx/g7xx.go:54:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 g7xx/g7xx.go:59:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
-g7xx/g7xx.go:59:18:gosec:high:G702: Command injection via taint analysis
+g7xx/g7xx.go:59:18:gosec:high:G702: Command injection via taint analysis: syscall.Exec
 g7xx/g7xx.go:66:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
-g7xx/g7xx.go:66:18:gosec:high:G702: Command injection via taint analysis
+g7xx/g7xx.go:66:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 g7xx/g7xx.go:73:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
 g7xx/g7xx.go:84:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
 g7xx/g7xx.go:97:6:gosec:medium:G204: Subprocess launched with variable
 g7xx/g7xx.go:106:6:gosec:medium:G204: Subprocess launched with variable
 g7xx/g7xx.go:122:9:gosec:medium:G204: Subprocess launched with variable
-g7xx/g7xx.go:122:21:gosec:high:G702: Command injection via taint analysis
-g7xx/g7xx.go:129:17:gosec:high:G703: Path traversal via taint analysis
-g7xx/g7xx.go:135:17:gosec:high:G703: Path traversal via taint analysis
+g7xx/g7xx.go:122:21:gosec:high:G702: Command injection via taint analysis: syscall.Exec
+g7xx/g7xx.go:129:17:gosec:high:G703: Path traversal via taint analysis: os.Open
+g7xx/g7xx.go:135:17:gosec:high:G703: Path traversal via taint analysis: os.Open
 g7xx/g7xx.go:148:10:gosec:medium:G304: Potential file inclusion via variable
-g7xx/g7xx.go:148:17:gosec:high:G703: Path traversal via taint analysis
-g7xx/g7xx.go:154:16:gosec:high:G703: Path traversal via taint analysis
-g7xx/g7xx.go:166:17:gosec:high:G703: Path traversal via taint analysis
+g7xx/g7xx.go:148:17:gosec:high:G703: Path traversal via taint analysis: os.Open
+g7xx/g7xx.go:154:16:gosec:high:G703: Path traversal via taint analysis: net/http.ServeFile
+g7xx/g7xx.go:166:17:gosec:high:G703: Path traversal via taint analysis: os.Open
 g7xx/g7xx.go:174:14:gosec:medium:G304: Potential file inclusion via variable
-g7xx/g7xx.go:178:21:gosec:high:G703: Path traversal via taint analysis
-g7xx/g7xx.go:193:13:gosec:low:G706: Log injection via taint analysis
-g7xx/g7xx.go:209:11:gosec:low:G706: Log injection via taint analysis
-g7xx/g7xx.go:220:12:gosec:low:G706: Log injection via taint analysis
-g7xx/g7xx.go:225:13:gosec:low:G706: Log injection via taint analysis
-g7xx/g7xx.go:257:12:gosec:low:G706: Log injection via taint analysis
-g7xx/g7xx.go:270:15:gosec:medium:G710: Open redirect via taint analysis
-g7xx/g7xx.go:286:15:gosec:medium:G710: Open redirect via taint analysis
+g7xx/g7xx.go:178:21:gosec:high:G703: Path traversal via taint analysis: os.WriteFile
+g7xx/g7xx.go:193:13:gosec:low:G706: Log injection via taint analysis: log.Println
+g7xx/g7xx.go:209:11:gosec:low:G706: Log injection via taint analysis: log/slog.Warn
+g7xx/g7xx.go:220:12:gosec:low:G706: Log injection via taint analysis: log.Printf
+g7xx/g7xx.go:225:13:gosec:low:G706: Log injection via taint analysis: log.Println
+g7xx/g7xx.go:257:12:gosec:low:G706: Log injection via taint analysis: log.Printf
+g7xx/g7xx.go:270:15:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect
+g7xx/g7xx.go:286:15:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect
 g7xx/g7xx.go:303:2:gosec:low:G104: Errors unhandled
-g7xx/g7xx.go:303:9:gosec:medium:G705: XSS via taint analysis
-g7xx/g7xx.go:308:13:gosec:medium:G705: XSS via taint analysis
-g7xx/g7xx.go:313:12:gosec:medium:G705: XSS via taint analysis
-g7xx/g7xx.go:314:14:gosec:medium:G705: XSS via taint analysis
+g7xx/g7xx.go:303:9:gosec:medium:G705: XSS via taint analysis: (net/http.ResponseWriter).Write
+g7xx/g7xx.go:308:13:gosec:medium:G705: XSS via taint analysis: fmt.Fprintf
+g7xx/g7xx.go:313:12:gosec:medium:G705: XSS via taint analysis: fmt.Fprint
+g7xx/g7xx.go:314:14:gosec:medium:G705: XSS via taint analysis: fmt.Fprintln
 g7xx/g7xx.go:320:2:gosec:low:G104: Errors unhandled
-g7xx/g7xx.go:320:16:gosec:medium:G705: XSS via taint analysis
-g7xx/g7xx.go:329:13:gosec:medium:G705: XSS via taint analysis
+g7xx/g7xx.go:320:16:gosec:medium:G705: XSS via taint analysis: io.WriteString
+g7xx/g7xx.go:329:13:gosec:medium:G705: XSS via taint analysis: fmt.Fprintf
 g7xx/g7xx.go:334:2:gosec:low:G104: Errors unhandled
-g7xx/g7xx.go:334:9:gosec:medium:G705: XSS via taint analysis
+g7xx/g7xx.go:334:9:gosec:medium:G705: XSS via taint analysis: (net/http.ResponseWriter).Write
 g7xx/g7xx.go:351:2:gosec:low:G104: Errors unhandled
 g7xx/g7xx.go:368:2:gosec:low:G104: Errors unhandled
 g7xx/g7xx.go:373:2:gosec:low:G104: Errors unhandled
-g7xx/g7xx.go:393:13:gosec:medium:G705: XSS via taint analysis
+g7xx/g7xx.go:393:13:gosec:medium:G705: XSS via taint analysis: fmt.Fprintf
 g7xx/g7xx.go:404:9:gosec:medium:G203: The used method does not auto-escape HTML. This can potentially lead to 'Cross-site Scripting' vulnerabilities, in case the attacker controls the input.
-g7xx/g7xx.go:462:15:gosec:medium:G710: Open redirect via taint analysis
-g7xx/g7xx.go:524:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion
-g7xx/g7xx.go:552:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion
-g7xx/g7xx.go:564:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion
-g7xx/g7xx.go:581:23:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:591:29:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:596:19:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:616:19:gosec:high:G704: SSRF via taint analysis
+g7xx/g7xx.go:462:15:gosec:medium:G710: Open redirect via taint analysis: net/http.Redirect
+g7xx/g7xx.go:524:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion: (*net/http.Request).ParseMultipartForm
+g7xx/g7xx.go:552:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion: (*net/http.Request).ParseMultipartForm
+g7xx/g7xx.go:564:26:gosec:medium:G120: Unbounded form parsing in HTTP handlers can cause memory exhaustion: (*net/http.Request).ParseMultipartForm
+g7xx/g7xx.go:581:23:gosec:high:G704: SSRF via taint analysis: net/http.Get
+g7xx/g7xx.go:591:29:gosec:high:G704: SSRF via taint analysis: net/http.NewRequest
+g7xx/g7xx.go:596:19:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Do
+g7xx/g7xx.go:616:19:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Do
 g7xx/g7xx.go:639:9:gosec:medium:G107: Potential HTTP request made with variable url
-g7xx/g7xx.go:639:18:gosec:high:G704: SSRF via taint analysis
+g7xx/g7xx.go:639:18:gosec:high:G704: SSRF via taint analysis: net/http.Post
 g7xx/g7xx.go:640:9:gosec:medium:G107: Potential HTTP request made with variable url
-g7xx/g7xx.go:640:18:gosec:high:G704: SSRF via taint analysis
+g7xx/g7xx.go:640:18:gosec:high:G704: SSRF via taint analysis: net/http.Head
 g7xx/g7xx.go:641:9:gosec:medium:G107: Potential HTTP request made with variable url
-g7xx/g7xx.go:641:22:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:646:35:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:653:14:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:654:15:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:655:15:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:661:14:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:668:17:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:669:24:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:670:23:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:679:43:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:684:17:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:685:17:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:699:17:gosec:high:G704: SSRF via taint analysis
-g7xx/g7xx.go:713:24:gosec:high:G704: SSRF via taint analysis
+g7xx/g7xx.go:641:22:gosec:high:G704: SSRF via taint analysis: net/http.PostForm
+g7xx/g7xx.go:646:35:gosec:high:G704: SSRF via taint analysis: net/http.NewRequestWithContext
+g7xx/g7xx.go:653:14:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Get
+g7xx/g7xx.go:654:15:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Post
+g7xx/g7xx.go:655:15:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Head
+g7xx/g7xx.go:661:14:gosec:high:G704: SSRF via taint analysis: (*net/http.Client).Get
+g7xx/g7xx.go:668:17:gosec:high:G704: SSRF via taint analysis: net.Dial
+g7xx/g7xx.go:669:24:gosec:high:G704: SSRF via taint analysis: net.DialTimeout
+g7xx/g7xx.go:670:23:gosec:high:G704: SSRF via taint analysis: net.LookupHost
+g7xx/g7xx.go:679:43:gosec:high:G704: SSRF via taint analysis: net/http/httputil.NewSingleHostReverseProxy
+g7xx/g7xx.go:684:17:gosec:high:G704: SSRF via taint analysis: net/http.Get
+g7xx/g7xx.go:685:17:gosec:high:G704: SSRF via taint analysis: net/http.Get
+g7xx/g7xx.go:699:17:gosec:high:G704: SSRF via taint analysis: net/http.Get
+g7xx/g7xx.go:713:24:gosec:high:G704: SSRF via taint analysis: net/http.Get
 nosec/nosec.go:27:7:gosec:high:G101: Potential hardcoded credentials
 nosec/nosec.go:31:5:gosec:high:G101: Potential hardcoded credentials
 nosec/nosec.go:36:7:gosec:high:G101: Potential hardcoded credentials
@@ -345,9 +346,9 @@ nosec/nosec.go:79:10:gosec:high:G101: Potential hardcoded credentials
 nosec/nosec.go:86:10:gosec:high:G101: Potential hardcoded credentials
 nosec/nosec.go:113:10:gosec:high:G101: Potential hardcoded credentials
 nosec/nosec.go:128:9:gosec:high:G101: Potential hardcoded credentials
+ok/ok.go:137:27:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
 ok/ok.go:170:11:gosec:medium:G304: Potential file inclusion via variable
 ok/ok.go:199:35:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)
-ok/ok.go:202:2:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)
 ok/ok.go:287:16:gosec:medium:G304: Potential file inclusion via variable
 ok/ok.go:315:15:gosec:medium:G304: Potential file inclusion via variable
 scores/scores.go:3:8:gosec:medium:G501: Blocklisted import crypto/md5: weak cryptographic primitive

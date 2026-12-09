@@ -6,7 +6,7 @@
 #
 # An absent file for a case means upstream's --fix changes nothing there, and
 # guff must change nothing either.
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 --- a/assignrhs/a.go
 +++ b/assignrhs/a.go
@@ -79,7 +79,7 @@
  	if !ok {
  		return ""
  	}
-@@ -30,19 +31,22 @@
+@@ -30,19 +31,21 @@
  }
  
  func AssignBlank(err error) bool {
@@ -91,8 +91,7 @@
  
  func IfInit(err error) string {
 -	if target, ok := err.(*myErr); ok {
-+	target := &myErr{}
-+	if errors.As(err, &target) {
++	if target, ok := errors.AsType[*myErr](err); ok {
  		return target.msg
  	}
  	return ""
@@ -105,7 +104,7 @@
  	if !ok {
  		return ""
  	}
-@@ -50,5 +54,9 @@
+@@ -50,5 +53,9 @@
  }
  
  func Standalone(err error) string {
@@ -118,41 +117,7 @@
  }
 --- a/crossfile/a.go
 +++ b/crossfile/a.go
-@@ -36,13 +36,13 @@
- // Declared in b.go: no Obj, reported.
- func otherFile() bool {
- 	_, otherFileErr = r.ReadByte()
--	return otherFileErr == io.EOF
-+	return errors.Is(otherFileErr, io.EOF)
- }
- 
- // Sentinel on the left: same answer.
- func otherFileReversed() bool {
- 	_, otherFileErr = r.ReadByte()
--	return io.EOF == otherFileErr
-+	return errors.Is(io.EOF, otherFileErr)
- }
- 
- // A local copied from the other-file variable: the recursion into the
-@@ -50,7 +50,7 @@
- func copiedFromOtherFile() bool {
- 	_, otherFileErr = r.ReadByte()
- 	e := otherFileErr
--	return e == io.EOF
-+	return errors.Is(e, io.EOF)
- }
- 
- // The other-file variable assigned from a local that is traced: the subject
-@@ -58,7 +58,7 @@
- func otherFileFromLocal() bool {
- 	_, e := r.ReadByte()
- 	otherFileErr = e
--	return otherFileErr == io.EOF
-+	return errors.Is(otherFileErr, io.EOF)
- }
- 
- // A local copied from the same-file variable: traced, allowed.
-@@ -71,14 +71,14 @@
+@@ -71,7 +71,7 @@
  // Declared in this file and assigned in b.go, once from a call that is not on
  // the allowlist: every assignment in the package counts, reported.
  func sameFileAssignedElsewhere() bool {
@@ -161,26 +126,6 @@
  }
  
  // A switch on the other-file variable goes through the same check.
- func otherFileSwitch() int {
- 	_, otherFileErr = r.ReadByte()
--	switch otherFileErr {
--	case io.EOF:
-+	switch {
-+	case errors.Is(otherFileErr, io.EOF):
- 		return 1
- 	}
- 	return 0
---- a/crossfile/b.go
-+++ b/crossfile/b.go
-@@ -17,7 +17,7 @@
- // identifier has no Obj in this file, reported.
- func sameFileErrFromB() bool {
- 	_, sameFileErr = r.ReadByte()
--	return sameFileErr == io.EOF
-+	return errors.Is(sameFileErr, io.EOF)
- }
- 
- // Declared and compared in b.go: traced, allowed.
 --- a/errorf/errorf.go
 +++ b/errorf/errorf.go
 @@ -26,19 +26,19 @@

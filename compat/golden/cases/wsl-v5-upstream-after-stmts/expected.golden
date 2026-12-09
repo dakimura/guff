@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-after-stmts/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 after_stmts/after_stmts.go:12:30:wsl_v5::missing whitespace below this line (after-defer)
 after_stmts/after_stmts.go:28:24:wsl_v5::missing whitespace below this line (after-defer)

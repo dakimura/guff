@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/exhaustive-upstream-typeswitch-def/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 check/typeswitch/def/file.go:25:2:exhaustive::missing cases in type switch: t, *t, *u
 check/typeswitch/def/file.go:32:2:exhaustive::missing cases in type switch: *t, *u

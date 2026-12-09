@@ -529,13 +529,16 @@ fn gosec_g402_names_the_first_cipher_off_the_list() {
         .map(|m| m.as_str())
         .collect();
     g402.sort_unstable();
-    // Counted and spelled out: eight `tls.Config` literals, three findings.
-    // `BothBad` and `BothBadReversed` set two bad fields each and report one
-    // apiece — whichever comes first — because `Match` returns on the first.
+    // Counted and spelled out: eight `tls.Config` literals, three findings,
+    // plus `AssignCipher`'s assignment through a `*tls.Config` (gosec v2.30.0
+    // takes the pointer's elem). `BothBad` and `BothBadReversed` set two bad
+    // fields each and report one apiece — whichever comes first — because
+    // `Match` returns on the first.
     assert_eq!(
         g402,
         vec![
             "G402: TLS Bad Cipher Suite: TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA",
+            "G402: TLS Bad Cipher Suite: TLS_RSA_WITH_AES_128_CBC_SHA",
             "G402: TLS Bad Cipher Suite: TLS_RSA_WITH_AES_128_CBC_SHA",
             "G402: TLS InsecureSkipVerify set to true.",
         ],
@@ -1048,9 +1051,11 @@ fn gosec_taint_loses_a_flow_through_a_packed_variadic_tail() {
 fn gosec_allows_strong_crypto() {
     let pkg = support::typecheck_fixture("gosec", "example.com/gosec/ok", "ok.go");
     let messages = support::run_analyzer(gosec(), &pkg);
-    // Three G304 and two G404, and they are correct: golangci-lint reports
-    // the same five, and the golden records them (the G404 are `rand.Perm`
-    // and `rand.Shuffle`, on gosec's list since v2.29.0). `ok.go` is silent for the rules its shapes
+    // Three G304, one G404 and one G402, and they are correct: golangci-lint
+    // 2.16.0 reports the same five, and the golden records them (the G404 is
+    // `rand.Perm`, on gosec's list since v2.29.0 — `rand.Shuffle` left it in
+    // v2.30.0 — and the G402 is `cfg.InsecureSkipVerify = skip` through a
+    // `*tls.Config`, matched since v2.30.0). `ok.go` is silent for the rules its shapes
     // are *about*, and three of those shapes need a non-constant path to exist
     // at all — a `filepath.Walk` callback's `path` (G122), a config file name
     // reaching a helper (G703), a `filepath.Join(dir, …)` fed to a callback
@@ -1059,8 +1064,10 @@ fn gosec_allows_strong_crypto() {
         messages.iter().partition(|m| m.starts_with("G304: "));
     let (g404, other): (Vec<&String>, Vec<&String>) =
         other.into_iter().partition(|m| m.starts_with("G404: "));
+    let (g402, other): (Vec<&String>, Vec<&String>) =
+        other.into_iter().partition(|m| m.starts_with("G402: "));
     assert!(other.is_empty(), "{other:?}");
-    assert_eq!((g304.len(), g404.len()), (3, 2), "{messages:?}");
+    assert_eq!((g304.len(), g404.len(), g402.len()), (3, 1, 1), "{messages:?}");
 }
 
 /// G404 matches by syntax, not by the callee's declaring package.
@@ -1070,16 +1077,17 @@ fn gosec_allows_strong_crypto() {
 /// the receiver's type string `"*math/rand.Rand"`, which matches no rule.
 /// coredns wraps `math/rand` in exactly that shape, and resolving the callee's
 /// package instead made every method on the wrapper a finding. Package-level
-/// `rand.Perm` and `rand.Shuffle` are on the list since gosec v2.29.0, so
-/// ok.go's two G404 are exactly those two and no wrapper method.
+/// `rand.Perm` is on the list since gosec v2.29.0 (`rand.Shuffle` was from
+/// v2.29.0 until v2.30.0), so ok.go's one G404 is exactly that and no wrapper
+/// method.
 #[test]
 fn gosec_g404_matches_only_package_qualified_calls() {
     let ok = support::typecheck_fixture("gosec", "example.com/gosec/ok", "ok.go");
     let messages = support::run_analyzer(gosec(), &ok);
     assert_eq!(
         messages.iter().filter(|m| m.starts_with("G404:")).count(),
-        2,
-        "only rand.Perm and rand.Shuffle; methods on *rand.Rand are not G404: {messages:?}"
+        1,
+        "only rand.Perm; methods on *rand.Rand are not G404: {messages:?}"
     );
 
     let bad = support::typecheck_fixture("gosec", "example.com/gosec/bad", "bad.go");

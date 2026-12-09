@@ -1,0 +1,214 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-minmax-v053
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-minmax-v053/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/minmax/minmax.go
++++ b/minmax/minmax.go
+@@ -1,52 +1,52 @@
+ package minmax
+ 
+ func ifmin(a, b int) {
+-	x := a // A
+-	// B
+-	if a < b { // want "if statement can be modernized using max"
++	x := max(
++		// A
++		// B
++		a,
++		// want "if statement can be modernized using max"
+ 		// C
+-		x = b // D
++		// D
+ 		// E
+-	}
++		b)
+ 	print(x)
+ }
+ 
+ func ifmax(a, b int) {
+-	x := a
+-	if a > b { // want "if statement can be modernized using min"
+-		x = b
+-	}
++	x := min(a,
++		// want "if statement can be modernized using min"
++		b)
+ 	print(x)
+ }
+ 
+ func ifminvariant(a, b int) {
+-	x := a
+-	if x > b { // want "if statement can be modernized using min"
+-		x = b
+-	}
++	x := min(a,
++		// want "if statement can be modernized using min"
++		b)
+ 	print(x)
+ }
+ 
+ func ifmaxvariant(a, b int) {
+-	x := b
+-	if a < x { // want "if statement can be modernized using min"
+-		x = a
+-	}
++	x := min(a,
++		// want "if statement can be modernized using min"
++		b)
+ 	print(x)
+ }
+ 
+ func ifelsemin(a, b int) {
+ 	var x int // A
+ 	// B
+-	if a <= b { // want "if/else statement can be modernized using min"
++	x = min(
++		// want "if/else statement can be modernized using min"
+ 		// C
+-		x = a // D
++		// D
+ 		// E
+-	} else {
++		a,
+ 		// F
+-		x = b // G
++		// G
+ 		// H
+-	}
++		b)
+ 	print(x)
+ }
+ 
+@@ -54,14 +54,14 @@
+ 	// A
+ 	var x int // B
+ 	// C
+-	if a >= b { // want "if/else statement can be modernized using max"
++	x = max(
++		// want "if/else statement can be modernized using max"
+ 		// D
+-		x = a // E
++		// E
+ 		// F
+-	} else {
++		a,
+ 		// G
+-		x = b
+-	}
++		b)
+ 	print(x)
+ }
+ 
+@@ -88,10 +88,9 @@
+ // Regression test for a bug: fix was "y := max(x, y)".
+ func oops() {
+ 	x := 1
+-	y := 2
+-	if x > y { // want "if statement can be modernized using max"
+-		y = x
+-	}
++	y := max(x,
++		// want "if statement can be modernized using max"
++		2)
+ 	print(y)
+ }
+ 
+@@ -130,11 +129,11 @@
+ }
+ 
+ func fix72727(a, b int) {
+-	o := a - 42
+-	// some important comment. DO NOT REMOVE.
+-	if o < b { // want "if statement can be modernized using max"
+-		o = b
+-	}
++	o := max(
++		// some important comment. DO NOT REMOVE.
++		a-42,
++		// want "if statement can be modernized using max"
++		b)
+ 	print(o)
+ }
+ 
+@@ -192,10 +191,9 @@
+ // A type parameter whose type set contains only integer types
+ // is not subject to NaN, even without a core type.
+ func mixedInts[T ~int | ~int64](a, b T) T {
+-	x := a
+-	if b < x { // want "if statement can be modernized using min"
+-		x = b
+-	}
++	x := min(b,
++		// want "if statement can be modernized using min"
++		a)
+ 	return x
+ }
+ 
+--- a/minmax/nonstrict/nonstrict.go
++++ b/minmax/nonstrict/nonstrict.go
+@@ -1,18 +1 @@
+ package nonstrict
+-
+-// min with <= operator - should be detected and removed
+-func min(a, b int) int { // want "user-defined min function is equivalent to built-in min and can be removed"
+-	if a <= b {
+-		return a
+-	} else {
+-		return b
+-	}
+-}
+-
+-// max with >= operator - should be detected and removed
+-func max(a, b int) int { // want "user-defined max function is equivalent to built-in max and can be removed"
+-	if a >= b {
+-		return a
+-	}
+-	return b
+-}
+--- a/minmax/parametersideeffect/parametersideeffect.go
++++ b/minmax/parametersideeffect/parametersideeffect.go
+@@ -23,9 +23,8 @@
+ func onlyFirstAssignmentHasSideEffect() int {
+ 	n := 0
+ 	f := func() int { n++; return n }
+-	x := f()
+-	if x < n { // want "if statement can be modernized using max"
+-		x = n
+-	}
++	x := max(f(),
++		// want "if statement can be modernized using max"
++		n)
+ 	return x
+ }
+--- a/minmax/userdefined/userdefined.go
++++ b/minmax/userdefined/userdefined.go
+@@ -20,23 +20,6 @@
+ 	}
+ }
+ 
+-// min returns the smaller of two values.
+-func min(a, b int) int { // want "user-defined min function is equivalent to built-in min and can be removed"
+-	if a < b {
+-		return a
+-	} else {
+-		return b
+-	}
+-}
+-
+-// max returns the larger of two values.
+-func max(a, b int) int { // want "user-defined max function is equivalent to built-in max and can be removed"
+-	if a > b {
+-		return a
+-	}
+-	return b
+-}
+-
+ // Ordinary and parenthesized calls remain valid after removing the functions.
+ func calls() (int, int) { return min(3, 2), (max)(3, 2) }
+ 

@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/exhaustive-ignore-decl/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 decl/declignore.go:126:2:exhaustive::missing cases in expression switch: LocalA, LocalB, LocalC
 decl/declignore.go:135:2:exhaustive::missing cases in expression switch: KindA, KindB, BadConstA, BadConstB, IgnoredConst, SpecIgnored, KindC

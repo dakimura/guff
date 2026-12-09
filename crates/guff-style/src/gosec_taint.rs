@@ -213,8 +213,25 @@ pub(crate) struct TaintRule {
 }
 
 impl TaintRule {
-    fn message(&self) -> String {
-        format!("{}: {}", self.id, self.what)
+    /// `pass.Reportf(pos, "%s: %s", rule.ID, what)` with gosec v2.30.0's
+    /// `issueText`: the description, then `: ` and the matched sink's
+    /// `formatSinkKey`, "so that two findings of one rule at different sinks
+    /// do not share a message".
+    fn message(&self, sink: &Sink) -> String {
+        format!("{}: {}: {}", self.id, self.what, sink.key())
+    }
+}
+
+impl Sink {
+    /// gosec v2.30.0 `formatSinkKey`: `pkg.Method` for a function,
+    /// `(pkg.Recv).Method` for a method, `(*pkg.Recv).Method` when the sink is
+    /// declared on the pointer.
+    fn key(&self) -> String {
+        if self.receiver.is_empty() {
+            return format!("{}.{}", self.pkg, self.method);
+        }
+        let star = if self.pointer { "*" } else { "" };
+        format!("({star}{}.{}).{}", self.pkg, self.receiver, self.method)
     }
 }
 
@@ -781,7 +798,7 @@ impl Taint<'_> {
                 candidates.push((iid, sink, call.call.args.clone()));
             }
         }
-        let mut hits: Vec<InstrId> = Vec::new();
+        let mut hits: Vec<(InstrId, &'static Sink)> = Vec::new();
         for (iid, sink, all_args) in candidates {
             // `guardsSatisfied` runs before the argument selection, not after:
             // a guarded sink whose writer is `os.Stderr` is not a sink at all,
@@ -801,17 +818,16 @@ impl Taint<'_> {
                 .into_iter()
                 .any(|arg| self.is_tainted(arg, fid, &mut HashSet::new(), 0))
             {
-                hits.push(iid);
+                hits.push((iid, sink));
             }
         }
-        let msg = self.rule.message();
         let func = self.func(fid);
-        for iid in hits {
+        for (iid, sink) in hits {
             // `SinkPos: call.Pos()` on an `*ssa.Call`, which go/ssa sets to the
             // CallExpr's Lparen — not to the callee.
             let pos = func.pos(iid);
             if pos.is_valid() {
-                pending.push((pos.0 as u32, pos.0 as u32, msg.clone()));
+                pending.push((pos.0 as u32, pos.0 as u32, self.rule.message(sink)));
             }
         }
     }

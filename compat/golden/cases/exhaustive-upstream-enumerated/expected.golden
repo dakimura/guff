@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/exhaustive-upstream-enumerated/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 enum/typ/switches.go:10:2:exhaustive::missing cases in expression switch: bit0|mask1, mask0, bit1, bit3, mask3
 enum/typ/switches.go:15:2:exhaustive::missing cases in expression switch: x1, x2, x7, x8|x08|x008, x9, x10, x11, x12, x13, x14, x15, x16

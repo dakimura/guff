@@ -6,11 +6,23 @@
 #
 # An absent file for a case means upstream's --fix changes nothing there, and
 # guff must change nothing either.
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 --- a/p/p.go
 +++ b/p/p.go
-@@ -36,18 +36,12 @@
+@@ -20,10 +20,7 @@
+ type MyInt int
+ 
+ func mixedInts[T ~int | ~int64](a, b T) T {
+-	x := a
+-	if b < x {
+-		x = b
+-	}
++	x := min(b, a)
+ 	return x
+ }
+ 
+@@ -36,18 +33,12 @@
  }
  
  func single[T ~int](a, b T) T {
@@ -31,7 +43,7 @@
  	return x
  }
  
-@@ -60,10 +54,7 @@
+@@ -60,18 +51,12 @@
  }
  
  func namedSingle[T OnlyInt](a, b T) T {
@@ -43,7 +55,16 @@
  	return x
  }
  
-@@ -92,10 +83,7 @@
+ func nested[T Nested](a, b T) T {
+-	x := a
+-	if b < x {
+-		x = b
+-	}
++	x := min(b, a)
+ 	return x
+ }
+ 
+@@ -92,30 +77,19 @@
  }
  
  func myint[T MyInt](a, b T) T {
@@ -55,7 +76,16 @@
  	return x
  }
  
-@@ -111,11 +99,7 @@
+ func ifelseMixed[T ~int | ~int64](a, b T) T {
+ 	var x T
+-	if a < b {
+-		x = a
+-	} else {
+-		x = b
+-	}
++	x = min(a, b)
+ 	return x
+ }
  
  func ifelseSingle[T ~int](a, b T) T {
  	var x T
@@ -68,7 +98,7 @@
  	return x
  }
  
-@@ -155,11 +139,7 @@
+@@ -155,11 +129,7 @@
  
  func ifelseInt(a, b int) int {
  	var x int
@@ -81,7 +111,7 @@
  	return x
  }
  
-@@ -200,11 +180,7 @@
+@@ -200,11 +170,7 @@
  }
  
  func sliceElem(s []int, a, b int) {
@@ -94,7 +124,7 @@
  }
  
  func ptrDeref(p *float64, a, b float64) {
-@@ -220,19 +196,12 @@
+@@ -220,19 +186,12 @@
  type B byte
  
  func runeTerms[T R | int32](a, b T) T {
@@ -124,6 +154,21 @@
  type MyInt int
 -
 -func min[T ~int](a, b T) T {
+-	if a < b {
+-		return a
+-	}
+-	return b
+-}
+-
+-
+--- a/u2/u2.go
++++ b/u2/u2.go
+@@ -3,12 +3,3 @@
+ type OnlyInt interface{ ~int }
+ 
+ type MyInt int
+-
+-func min[T ~int|~int64](a, b T) T {
 -	if a < b {
 -		return a
 -	}

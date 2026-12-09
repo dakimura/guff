@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/perfsprint-upstream-without-string-format/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 without-string-format/p.go:25:2:perfsprint::error-format: fmt.Errorf can be replaced with errors.New
 without-string-format/p.go:43:2:perfsprint::bool-format: fmt.Sprintf can be replaced with faster strconv.FormatBool

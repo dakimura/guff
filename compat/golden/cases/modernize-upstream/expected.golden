@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/modernize-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 atomictypes/atomic.go:9:2:modernize::atomictypes: var x int32 may be simplified using atomic.Int32
 atomictypes/atomic.go:30:2:modernize::atomictypes: var y int64 may be simplified using atomic.Int64
@@ -18,7 +18,6 @@ minmax/minmax.go:32:5:modernize::minmax: if statement can be modernized using mi
 minmax/minmax.go:41:5:modernize::minmax: if/else statement can be modernized using min
 minmax/minmax.go:57:5:modernize::minmax: if/else statement can be modernized using max
 minmax/minmax.go:92:5:modernize::minmax: if statement can be modernized using max
-minmax/minmax.go:135:5:modernize::minmax: if statement can be modernized using max
 minmax/nonstrict/nonstrict.go:4:1:modernize::minmax: user-defined min function is equivalent to built-in min and can be removed
 minmax/nonstrict/nonstrict.go:13:1:modernize::minmax: user-defined max function is equivalent to built-in max and can be removed
 minmax/parametersideeffect/parametersideeffect.go:27:5:modernize::minmax: if statement can be modernized using max

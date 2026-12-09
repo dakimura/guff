@@ -133,7 +133,7 @@ func okPerms() error {
 
 func okTLSAssignFromField(skip bool) *tls.Config {
 	cfg := new(tls.Config)
-	// Upstream G402 does not match *tls.Config assignments.
+	// G402 since gosec v2.30.0: the assign branch takes the pointer's elem.
 	cfg.InsecureSkipVerify = skip
 	return cfg
 }
@@ -195,7 +195,7 @@ func (s *safeRand) Int() int { return s.r.Int() }
 
 func (s *safeRand) Perm(n int) []int { return s.r.Perm(n) }
 
-// Package-qualified `Perm` and `Shuffle` are G404 since gosec v2.29.0.
+// `Perm` is G404 since gosec v2.29.0; `Shuffle` was too, until v2.30.0.
 func okPerm(n int) []int { return rand.Perm(n) }
 
 func okShuffle(xs []int) {

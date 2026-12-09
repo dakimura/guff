@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/canonicalheader/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 bad.go:6:12:canonicalheader::use "Content-Type" instead of "content-type"
 bad.go:13:8:canonicalheader::use "X-Request-ID" instead of "x-request-id"

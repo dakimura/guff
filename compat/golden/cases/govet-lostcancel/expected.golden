@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/govet-lostcancel/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 a/a.go:20:6:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
 a/a.go:24:1:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 20

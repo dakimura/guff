@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/wrapcheck-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 catch_fmt_sscanf/main.go:14:10:wrapcheck::error returned from external package is unwrapped: sig: func fmt.Scanf(format string, a ...any) (n int, err error)
 custom_error_interface/main.go:11:9:wrapcheck::error returned from external package is unwrapped: sig: func example.com/wc/ext.Foo() example.com/wc/ext.CustomErr

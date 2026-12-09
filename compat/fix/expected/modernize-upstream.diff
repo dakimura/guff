@@ -6,7 +6,7 @@
 #
 # An absent file for a case means upstream's --fix changes nothing there, and
 # guff must change nothing either.
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 --- a/atomictypes/atomic.go
 +++ b/atomictypes/atomic.go
@@ -183,23 +183,6 @@
  	print(y)
  }
  
-@@ -130,11 +129,11 @@
- }
- 
- func fix72727(a, b int) {
--	o := a - 42
--	// some important comment. DO NOT REMOVE.
--	if o < b { // want "if statement can be modernized using max"
--		o = b
--	}
-+	o := max(
-+		// some important comment. DO NOT REMOVE.
-+		a-42,
-+		// want "if statement can be modernized using max"
-+		b)
- }
- 
- type myfloat float64
 --- a/minmax/nonstrict/nonstrict.go
 +++ b/minmax/nonstrict/nonstrict.go
 @@ -1,18 +1 @@

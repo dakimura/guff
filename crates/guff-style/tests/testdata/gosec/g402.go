@@ -67,8 +67,8 @@ func VarCiphers() *tls.Config {
 	return &tls.Config{CipherSuites: suites}
 }
 
-// silent — an assignment through a `*tls.Config`. `Match`'s assign branch wants
-// the receiver's type to be `crypto/tls.Config` exactly, and a pointer is not.
+// reported since gosec v2.30.0 — an assignment through a `*tls.Config`: the
+// assign branch now takes the pointer's elem before comparing the type.
 func AssignCipher(cfg *tls.Config) {
 	cfg.CipherSuites = []uint16{tls.TLS_RSA_WITH_AES_128_CBC_SHA}
 }

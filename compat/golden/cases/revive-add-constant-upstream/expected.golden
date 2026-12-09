@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/revive-add-constant-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 default/add_constant_default.go:9:6:revive:warning:add-constant: string literal "match" appears, at least, 3 times, create a named constant for it
 default/add_constant_default.go:11:6:revive:warning:add-constant: avoid magic numbers like '5', create a named constant for it

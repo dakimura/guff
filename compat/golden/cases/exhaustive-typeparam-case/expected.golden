@@ -4,23 +4,40 @@
 # Produced by running golangci-lint on compat/golden/cases/exhaustive-typeparam-case/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 impossible/file.go:27:2:exhaustive::missing cases in type switch: t, *t, *u
-impossible/file.go:36:2:exhaustive::missing cases in type switch: t, *t, *u
-impossible/file.go:40:2:exhaustive::missing cases in type switch: t, *u
-impossible/file.go:45:2:exhaustive::missing cases in type switch: t, *u
-impossible/file.go:84:2:exhaustive::missing cases in type switch: t
-impossible/file.go:89:2:exhaustive::missing cases in type switch: t
-impossible/file.go:101:2:exhaustive::missing cases in type switch: t, *u
-impossible/file.go:106:2:exhaustive::missing cases in type switch: t, *t, *u
-impossible/file.go:111:2:exhaustive::missing cases in type switch: t, *t, *u
-impossible/file.go:126:2:exhaustive::missing cases in type switch: t, *t
-impossible/file.go:132:2:exhaustive::missing cases in type switch: t, *u
-impossible/file.go:138:2:exhaustive::missing cases in type switch: t, *u
-impossible/file.go:148:2:exhaustive::missing cases in type switch: t, *u
-impossible/file.go:210:2:exhaustive::missing cases in type switch: t1, *t1, t2, *t2
-impossible/file.go:241:2:exhaustive::missing cases in type switch: t1, *t1, t2, *t2
+impossible/file.go:42:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type m in earlier case)
+impossible/file.go:49:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type interface{m()} in earlier case)
+impossible/file.go:54:7:exhaustive::order of cases makes it impossible to match type t in the case (due to type m in earlier case)
+impossible/file.go:55:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type m in earlier case)
+impossible/file.go:56:7:exhaustive::order of cases makes it impossible to match type *u in the case (due to type m in earlier case)
+impossible/file.go:62:7:exhaustive::order of cases makes it impossible to match type t in the case (due to type m in earlier case)
+impossible/file.go:63:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type m in earlier case)
+impossible/file.go:64:7:exhaustive::order of cases makes it impossible to match type *u in the case (due to type m in earlier case)
+impossible/file.go:71:7:exhaustive::order of cases makes it impossible to match type t in the case (due to type m in earlier case)
+impossible/file.go:73:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type m in earlier case)
+impossible/file.go:74:7:exhaustive::order of cases makes it impossible to match type *u in the case (due to type m in earlier case)
+impossible/file.go:96:7:exhaustive::order of cases makes it impossible to match type t in the case (due to type n in earlier case)
+impossible/file.go:97:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type n in earlier case)
+impossible/file.go:101:2:exhaustive::missing cases in type switch: *u
+impossible/file.go:103:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type mn in earlier case)
+impossible/file.go:108:7:exhaustive::order of cases makes it impossible to match type mn in the case (due to type m in earlier case)
+impossible/file.go:119:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type m in earlier case)
+impossible/file.go:119:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type n in earlier case)
+impossible/file.go:119:11:exhaustive::order of cases makes it impossible to match type *u in the case (due to type m in earlier case)
+impossible/file.go:134:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type any in earlier case)
+impossible/file.go:135:7:exhaustive::order of cases makes it impossible to match type mn in the case (due to type any in earlier case)
+impossible/file.go:150:7:exhaustive::order of cases makes it impossible to match type mn in the case (due to type m in earlier case)
+impossible/file.go:152:7:exhaustive::order of cases makes it impossible to match type mn2 in the case (due to type m in earlier case)
+impossible/file.go:152:7:exhaustive::order of cases makes it impossible to match type mn2 in the case (due to type n in earlier case)
+impossible/file.go:153:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type m in earlier case)
+impossible/file.go:153:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type n in earlier case)
+impossible/file.go:175:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type m in earlier case)
+impossible/file.go:244:7:exhaustive::order of cases makes it impossible to match type Q in the case (due to type o in earlier case)
+impossible/file.go:246:7:exhaustive::order of cases makes it impossible to match type R2 in the case (due to type o in earlier case)
+impossible/file.go:249:7:exhaustive::order of cases makes it impossible to match type R9 in the case (due to type o in earlier case)
+impossible/file.go:250:7:exhaustive::order of cases makes it impossible to match type R10 in the case (due to type o in earlier case)
 typeparamcase/file.go:20:2:exhaustive::missing cases in type switch: *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
 typeparamcase/file.go:26:2:exhaustive::missing cases in type switch: A, *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2
 typeparamcase/file.go:32:2:exhaustive::missing cases in type switch: A, *A, B, *B, t1 or t3, *t1 or *t3, t2, *t2

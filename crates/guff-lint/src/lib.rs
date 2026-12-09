@@ -71,7 +71,7 @@ pub use settings::{
 /// golangci-lint version this release targets for config / finding-set parity.
 ///
 /// guff uses its own SemVer; bump this when the compatibility pin moves.
-pub const GOLANGCI_LINT_COMPAT: &str = "2.15.0";
+pub const GOLANGCI_LINT_COMPAT: &str = "2.16.0";
 
 /// Version string of a binary built by `guff custom`, set by its generated
 /// `main` before [`cli::main`] runs (see [`set_custom_gcl_hash`]).

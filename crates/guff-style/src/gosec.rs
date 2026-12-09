@@ -156,8 +156,9 @@ const RULES: &[RuleDef] = &[
     },
     RuleDef {
         id: "G404",
-        // gosec v2.29.0 `rules/rand.go`, verbatim (v2.29.0 added `ExpFloat64`,
-        // `Perm`, `Shuffle` and v2's `Uint`).
+        // gosec v2.30.0 `rules/rand.go`, verbatim (v2.29.0 added `ExpFloat64`,
+        // `Perm`, `Shuffle` and v2's `Uint`; v2.30.0 took `Shuffle` out again
+        // in both packages).
         calls: &[
             ("math/rand", "New"),
             ("math/rand", "Read"),
@@ -172,7 +173,6 @@ const RULES: &[RuleDef] = &[
             ("math/rand", "Intn"),
             ("math/rand", "NormFloat64"),
             ("math/rand", "Perm"),
-            ("math/rand", "Shuffle"),
             ("math/rand", "Uint32"),
             ("math/rand", "Uint64"),
             ("math/rand/v2", "New"),
@@ -188,7 +188,6 @@ const RULES: &[RuleDef] = &[
             ("math/rand/v2", "N"),
             ("math/rand/v2", "NormFloat64"),
             ("math/rand/v2", "Perm"),
-            ("math/rand/v2", "Shuffle"),
             ("math/rand/v2", "Uint"),
             ("math/rand/v2", "Uint32"),
             ("math/rand/v2", "Uint32N"),
@@ -2101,11 +2100,17 @@ fn is_tls_config_type_name(name: &str) -> bool {
     bare == "crypto/tls.Config"
 }
 
-/// Upstream G402 `requiredType` is exactly `crypto/tls.Config` (no pointer).
-/// Assignments through `*tls.Config` (the common `cfg := new(tls.Config)` case)
-/// are intentionally not matched by gosec v2.26 / golangci 2.12.
+/// Upstream G402 `requiredType` is exactly `crypto/tls.Config`. gosec v2.30.0
+/// (golangci-lint 2.16.0) takes the pointer's element first
+/// (`if ptr, ok := actualType.(*types.Pointer); ok { actualType = ptr.Elem() }`),
+/// so assignments through `*tls.Config` — the common `cfg := new(tls.Config)`
+/// and `cfg := &tls.Config{}` cases — are matched too. One level only.
+///
+/// DEFERRED: v2.30.0 also runs `checkVersion` on such an assignment ("TLS
+/// MinVersion too low."); guff's G402 has no MinVersion/MaxVersion check at
+/// all yet (module doc), composite literal or assignment.
 fn is_tls_config_assign_type_name(name: &str) -> bool {
-    name == "crypto/tls.Config"
+    name.strip_prefix('*').unwrap_or(name) == "crypto/tls.Config"
 }
 
 fn is_http_server_type_name(name: &str) -> bool {

@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/importescape/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 escape.go:18:7:modernize::stringscut: strings.Index can be simplified using strings.Cut
 escape.go:26:7:modernize::stringscut: strings.Index can be simplified using strings.Cut

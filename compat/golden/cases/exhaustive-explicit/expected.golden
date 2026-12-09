@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/exhaustive-explicit/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 directives.go:43:2:exhaustive::missing cases in expression switch: Blue
 directives.go:104:2:exhaustive::error parsing comment directives: conflicting directives

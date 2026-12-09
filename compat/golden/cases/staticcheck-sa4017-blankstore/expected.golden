@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/staticcheck-sa4017-blankstore/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 blankstore/blankstore.go:90:2:staticcheck::SA4017: base doesn't have side effects and its return value is ignored
 blankstore/blankstore.go:97:2:staticcheck::SA4017: assign doesn't have side effects and its return value is ignored

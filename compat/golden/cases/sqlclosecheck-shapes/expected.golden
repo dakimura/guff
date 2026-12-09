@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/sqlclosecheck-shapes/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 shapes.go:37:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed
 shapes.go:49:21:sqlclosecheck::Rows/Stmt/NamedStmt was not closed

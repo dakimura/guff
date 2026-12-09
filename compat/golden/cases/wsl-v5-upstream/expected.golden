@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 default_config/assign/assign.go:32:2:wsl_v5::missing whitespace above this line (no shared variables above append)
 default_config/assign/assign.go:70:2:wsl_v5::missing whitespace above this line (invalid statement above assign)
