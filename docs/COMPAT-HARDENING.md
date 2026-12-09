@@ -597,6 +597,7 @@ SA1019 キー枝が黙り、直すと grafana の差分が **115 行**消えた 
 | 7 | 上流ドリフト検知 | 小 | **完了** — `compat/drift.py` が 81 ゴールデンケースで `golangci@pin` 対 `golangci@candidate`（guff 非依存）と `guff` 対 `candidate`（ピンを上げた日のゲート）を測り、linter インベントリと config 受理も別に見る。`compat/pins.json` にピンを一元化。週次 workflow（`upstream-drift.yml`）。**2.11.4 で検証**: gosec G124 / govet `inline` / revive enable-all の 5 rule / clickhouselint・gomodguard_v2 の追加と gomodguard の deprecated 化 —— 全部 `since: v2.12.0` と一致。今日は pin == 最新なので 0 件で exit 0。**15 本目が `--update` の経路を初めて通した**: ledger の `why` を `--update` が書く placeholder のままにしておくと**週次ジョブが黙る**（＝ §1 が言っている「見ていないから通っているゲート」の一段上）ことが分かり、placeholder を「レビュー済み」と認めないようにした | 2026-08-13 |
 | 8 | golangci-lint 2.14.0 への追従 | 大 | **PR 1〜5 完了** — [`PHASE8-LEDGER.md`](PHASE8-LEDGER.md)（266 行 / 15 PR）。pin = 2.14.0、golden 27+1 case を ratchet に記録（modernize 2/0・staticcheck-s 1/0 まで即縮小）、config 層（exhaustruct_v5 受理・deprecation 警告・dupword / gomoddirectives の新 option）。x/tools の当て木 3 つを撤去（wastedassign 0/0、gosec 3/7）。SA5011 削除・SA4006・unused Unify、for 文の `continue` が post を飛ばす guff-ssa の欠陥を修正。SA1019 42/42 → 0/0、staticcheck-sa 0/1。残りは台帳 §6 の PR 4b, 6〜15 | 2026-10-05 |
 | 9 | golangci-lint 2.15.0 ＋ Go 1.27 への追従 | 大 | **台帳完成** — [`PHASE9-LEDGER.md`](PHASE9-LEDGER.md)（212 行、needs-port 111）。Go 1.27 の generic method を含むファイルを guff が黙って捨てる・export data V5 を読めない、の 2 つが最優先。drift は golden 366 case 中 10 case | 2026-11-02 |
+| 10 | golangci-lint 2.16.0 への追従 | 中〜大 | **台帳完成** — [`PHASE10-LEDGER.md`](PHASE10-LEDGER.md)（152 行、needs-port 84）。drift は golden 530 case 中 9 case（inventory 変化なし）。`compat/drift-ledger.json` に 9 case の理由を記録。pin・`.go-version` は未変更 | 2026-12-09 |
 
 **現在の指標**（`docs/COVERAGE.md` / 2026-08-13、16 本目で再生成）: **551** checks 中
 `never` **3** / `unit-only` **1** / `fired` **547（99.3%）**
@@ -39980,3 +39981,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - **`panic` の判定**。上流の `callMayReturn` は、`call.Fun` が unparen 無しの `*ast.Ident` で、かつ `Uses` が universe の `panic` のときだけ真になる。guff は ctrlflow 本体も含めて「unparen して名前が panic」で判定していた。`panic` という名前の引数と `(panic)("x")` で上流は報告し、guff は黙っていた。go/cfg 用の述語を `Types[fun].mode == Builtin` で書き直した。SSA 側の `call_never_returns` は go/ssa と同じく括弧を剥がすので、そのままにした。
 - **fixture**: `compat/golden/cases/govet-lostcancel`（上流 a/b/typeparams ＋ shapes/alias/cycle/noret/mainpkg、80 keys）。golangci-lint 2.15.0 と完全一致した。既存の `govet` case（paths.go 25 形）と unit test 4 件はそのまま緑。
 - **次**: ctrlflow の no-return 判定そのもの（`body_no_return`）は、まだ構造的 walk のまま（goto を含む関数は分類しない、という DEFERRED がある）。`guff_analysis::cfg` で `cfg.New(...).NoReturn()` に置き換えられるかを測る。
+
+### 2026-12-09 — Phase 10 台帳：golangci-lint 2.16.0（autopilot）
+
+2.16.0 のリリース当日に台帳 [`PHASE10-LEDGER.md`](PHASE10-LEDGER.md) を作った。上流のコード差分（golangci 本体＋bump された 19 module）から 152 行を起こし、needs-port は 84 行。
+`compat/drift.py --candidate 2.16.0` で上流の出力が動いたのは 9 case で、全部が台帳の行に対応する。`compat/drift-ledger.json` に case ごとの理由を書いた（2.15.0→2.16.0 の組で reviewed）。
+2.16.0 のバイナリは go1.27.4 でビルドされている。inline の `declared using go1.27.N` が変わるので、pin を上げる PR で `UPSTREAM_BUILD_GO` も上げる。`.go-version` を上げられるかもその PR で測る。
+最優先は、pin を上げると golden が赤くなる小さい差分（predeclared の mode・gosec の taint 文言・errorlint・govet の小粒）。
+
