@@ -2246,7 +2246,7 @@ V9-52 の「次の候補」から ineffassign を取りました。prometheus �
 
 引く回数は、走査した識別子の数だけです。package の全識別子よりずっと少なくなります。
 
-**出力の同一性**: A/B の全 18 run で、main とこのブランチの出力を sort して比べました。差分は 0 です（フル config は prometheus 174 行・buildkit 22 行・cluster-api 1,929 行）。さらに corpus の全 repo で、ineffassign だけの config を `check-escaping-errors` の false／true の両方で走らせ、sort 後の差分が 0 なのを確かめました。
+**出力の同一性**: A/B の全 18 run で、main とこのブランチの出力を sort して比べました。差分は 0 です（フル config は prometheus 174 行・buildkit 22 行・cluster-api 1,929 行）。さらに corpus の全 124 repo で、ineffassign だけの config を `check-escaping-errors` の false／true の両方で走らせ、sort 後に比べました（248 組、main 側の合計 2,766 行）。246 組は一致しました。残る 2 組（grype・photoprism の false 側）は、4 並列で走らせたときに main 側だけが 0 行を返したものです。負荷による一過性の失敗で、単独で 2 回ずつ再実行すると両方一致しました（3 行・33 行）。
 
 実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、3 ラウンド。go1.27.1）。
 
