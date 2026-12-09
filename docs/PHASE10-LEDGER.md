@@ -39,7 +39,7 @@ Phase 8・9（`docs/PHASE8-LEDGER.md`、`docs/PHASE9-LEDGER.md`）と同じ作�
 ### 1.3 測定中に見つかった既存の差（2.16 の差分ではない）
 
 - **exhaustive**: 型パラメータの制約が interface でない（`func f[R t1]()`、`[R *t1]`）とき、その型パラメータを type switch の case（`case R:`）に書くと、guff はパッケージ全体で exhaustive を 0 件にする。2.15.0 は 15 件出す（linters-a exhaustive #20）。Phase 9 P9-4 と似た形。
-- **fieldalignment**: guff は GOARCH を無視して amd64 の sizes で計算する（`guff-govet/src/fieldalignment.rs:413`）。core #2 の cache salt を直すときに一緒に直す（core 付記）。
+- **fieldalignment**: guff は GOARCH を無視して amd64 の sizes で計算する（`guff-govet/src/fieldalignment.rs:413`）。core #2 の cache salt を直すときに一緒に直す（core 付記）。→ **done**（P10-cache-salt：`pass.types_sizes()` を使う。fixture 16 行を 2.15.0 の `GOARCH=386` と一致させる単体テスト）。
 - **errorlint**: 2.15.0 は type switch の fix が共有 AST を書き換えるので、同じパッケージで buildssa 系の linter が panic して全滅する（2.16.0 で解消。linters-c errorlint の付記）。
 - **canonicalheader**: `get := h.Get; get(...)` の形を guff が落とす（linters-c #20）。
 - **depguard**: `files` の glob は guff の近似マッチャで、2.15.0 とも合っていない形がある（linters-b depguard #4、core glob #4）。
@@ -87,7 +87,7 @@ Phase 8・9（`docs/PHASE8-LEDGER.md`、`docs/PHASE9-LEDGER.md`）と同じ作�
 | # | upstream_path | kind | 要約 | guff の場所 | status | effort | upstream testdata |
 |---|---|---|---|---|---|---|---|
 | 1 | pkg/golinters/nolintlint/internal/nolintlint.go（NeedsUnused の removeNolintCompletely） | behavior | unused directive を消す fix で、directive が **column 1** から始まる場合は `End` を `end.Offset+1` にして行末の改行まで消す（行ごと消える）。インデントあり・コードの後ろの場合は従来どおり。**実測**: `var X = 1\n//nolint:errcheck\nvar Y = 2` と const ブロック内の column 1 directive を `--fix` → 2.15.0 は空行が残る / 2.16.0 は行ごと消える / guff は空行が残る（2.15.0 と同じ）。前後がもともと空行のケースは gofmt が空行を畳むので 3 本とも同じ結果になる。端の挙動: 改行なしで EOF にある column 1 directive は `end+1 > size` になり、2.16.0 は fix を捨ててファイルを変えない（2.15.0 と guff は消す）。guff の `edit()` は `end > file.size()` のとき None を返すので、`+1` を足せばこの挙動も自動で揃う | guff-lint/src/nolint.rs:472（`d.offset + d.text.len()`。`d.col == 1` のとき +1 する分岐が無い） | needs-port | S | pkg/golinters/nolintlint/testdata/fix/{in,out}/nolintlint.go（struct フィールド・関数本体・doc comment 末尾・EOF の各形。"(bug)" と注記された空行が残る形も含む）、internal/nolintlint_test.go |
-| 2 | pkg/commands/run.go computeGoEnvSalt | substrate | cache salt に `GOOS`・`GOARCH`・`CGO_ENABLED`（`go env` の値）の sha256 を加える。**実測**（govet fieldalignment、`GOOS=linux`、同じ cache で amd64 の後に 386）: 2.15.0 は 386 でも `size 24 …` を返す（古いエントリ）/ 2.16.0 は 386 で `size 16 but the optimal size is 12 …` / guff は `size 24 …` を返す（古いエントリ）。ファイル集合が変わらない package では、GOARCH だけを変えると guff は古い結果を返す | guff-runner/src/cache.rs:314 `build_salt`（guff 版・go 版・analyzer・tags・settings だけ）、guff-lint/src/lib.rs:1019 | needs-port | S | internal/cache/cache_test.go（salt の単体は無い） |
+| 2 | pkg/commands/run.go computeGoEnvSalt | substrate | cache salt に `GOOS`・`GOARCH`・`CGO_ENABLED`（`go env` の値）の sha256 を加える。**実測**（govet fieldalignment、`GOOS=linux`、同じ cache で amd64 の後に 386）: 2.15.0 は 386 でも `size 24 …` を返す（古いエントリ）/ 2.16.0 は 386 で `size 16 but the optimal size is 12 …` / guff は `size 24 …` を返す（古いエントリ）。ファイル集合が変わらない package では、GOARCH だけを変えると guff は古い結果を返す | guff-runner/src/cache.rs `build_salt`＋`GoEnvProbe`（`go env -json GOOS GOARCH CGO_ENABLED` を go list と並行に起動）、guff-lint/src/lib.rs `prepare_linter_run` | done（P10-cache-salt：単体テスト＋同じ cache で amd64→386 を e2e 実測） | S | internal/cache/cache_test.go（salt の単体は無い） |
 | 3 | internal/cache/cache.go computeFilesHash | substrate | package hash を CompiledGoFiles と IgnoredFiles に分けて `CompiledGoFiles=<f> <h>` / `IgnoredFiles=<f> <h>` の形でラベル付けする（2.15.0 は両方を連結して `file <f> <h>` にしていたので、内容が同じファイルが 2 つの集合の間を移っても hash が変わらないことがあった） | guff-runner/src/cache.rs:543 `self_hash`（compiled_go_files だけを hash する。ファイルが集合の間を移ると compiled の一覧が変わり hash も変わる） | already-matches（結果上同じ。guff は ignored の内容変更では無効化しないが、解析結果は ignored に依存しない） | S | internal/cache/cache_test.go、testdata/world.go |
 | 4 | pkg/goanalysis/runner_facts.go（新規）、runner_checker.go、runner_action_cache.go、runner_loadingpackage.go | substrate | dependency の fact を各 action にコピー（inheritFacts）するのをやめ、参照時に引くようにした: 直接の依存は factDeps、間接の依存は runner 全体の factProducers 索引から。可視性はコピー時の `exportedFrom(obj, dep)` の連鎖を、参照時の `exportedFrom(obj, obj.Pkg())`（直接）/ `exportedFrom(obj, nil)`（間接）に置き換えた。上流のコメントどおり見える fact の集合は変わらない（Func・非 field の Var は間接では落ち、TypeName・Const・method・field は残る）。メモリと時間の二乗増加を解消するための変更 | guff-runner/src/action.rs:666 `inherit_facts`（objectpath で写し直してコピーする方式のまま） | not-applicable（結果は変わらないリファクタ。guff のメモリ改善の参考にはなる） | M | pkg/goanalysis/runner_facts_test.go |
 | 5 | pkg/goanalysis/runner*.go（debug ログの `isFactsDebug`/`isFactsCacheDebug` ガード、`factsInheritDebugf`・`codeFact` の削除） | other | debug ログの遅延評価と死にコードの削除だけ | — | not-applicable | S | — |
@@ -153,7 +153,7 @@ v0.2.3 と v1.0.0 をそれぞれ使う小さな Go の main で、約 60 個の
 
 | status | 行数 |
 |---|---|
-| needs-port | 10（core #1, #2, #8, #9, #10, #14、glob #1, #2, #4, #5） |
+| needs-port | 9（core #1, #8, #9, #10, #14、glob #1, #2, #4, #5。core #2 は done） |
 | already-matches | 3（core #3, #12、glob #3） |
 | not-applicable | 10（core #4, #5, #6, #7, #11, #13、golines、x/mod、structtags、x/text） |
 | unsure | 0 |

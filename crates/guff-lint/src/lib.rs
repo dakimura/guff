@@ -160,7 +160,7 @@ use guff_packages::{
     TypecheckEnv, start_seed_speculation,
 };
 use guff_runner::{
-    build_salt, default_cache_dir, detect_go_version, run_on_packages, HashMode, IssueCache,
+    build_salt, default_cache_dir, detect_go_version, run_on_packages, GoEnvProbe, HashMode, IssueCache,
     RunnerError, RunnerOptions, RunResult,
 };
 
@@ -645,6 +645,10 @@ pub(crate) fn prepare_linter_run(opts: &LintOptions) -> Result<PreparedLint, Run
         None
     };
 
+    // The cache salt's `go env GOOS GOARCH CGO_ENABLED` runs alongside `go list`.
+    let go_env_probe = opts
+        .use_cache
+        .then(|| GoEnvProbe::start(&meta_cfg.resolved_env()));
     let (roots, all_packages) =
         load_graph(&meta_cfg, &opts.patterns).map_err(RunnerError::Load)?;
     if let Some(err) = crate::typecheck::package_loader_error(&roots) {
@@ -660,7 +664,8 @@ pub(crate) fn prepare_linter_run(opts: &LintOptions) -> Result<PreparedLint, Run
     }
 
     let cache = if opts.use_cache {
-        open_issue_cache(opts).map(|mut c| {
+        let go_env = go_env_probe.map(GoEnvProbe::finish).unwrap_or_default();
+        open_issue_cache(opts, &go_env).map(|mut c| {
             if let Err(err) = c.set_dep_hashes(&all_packages) {
                 eprintln!("guff: cache dep-hash registry failed ({err})");
             }
@@ -999,7 +1004,7 @@ fn expand_fact_typecheck_ids(
     out
 }
 
-fn open_issue_cache(opts: &LintOptions) -> Option<IssueCache> {
+fn open_issue_cache(opts: &LintOptions, go_env: &str) -> Option<IssueCache> {
     let dir = match &opts.cache_dir {
         Some(p) => p.clone(),
         None => match default_cache_dir() {
@@ -1022,6 +1027,7 @@ fn open_issue_cache(opts: &LintOptions) -> Option<IssueCache> {
         &opts.build_tags,
         &settings_fp,
         &detect_go_version(),
+        go_env,
     );
     match IssueCache::open(dir, salt) {
         Ok(c) => Some(c),
