@@ -39929,3 +39929,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**: golangci-lint 2.15.0 と release guff で 11 形を測った（append のみ・append 後/前に Err・2 引数・同じ rows を 2 回・`append(keep, q())`・spread・ローカル slice 経由の `rs[0].Err()`・closure 内・φ・interface `Rows`）。結果は**上流 10 件＝guff 10 件で完全一致**。理由: go/ssa の referrer は varargs 配列への `Store` で、その addr（`IndexAddr`）には他の referrer が無いので Err は見つからない。guff 側の referrer は `append` の Call で、Err という名前でも本体を持つ関数でもない。どちらの経路も「Err を呼んでいない」になる。`append(s)` の単一引数は slice なので `getRowsVal` にも当たらない。
 - **fixture**: `rowserrcheck-shapes` に `appendtail.go` を追加した（33 → 43 keys、追加のみ）。`packed_from` のコメントに「無害な理由」を書いた。挙動の変更は無い。
 - **次**: 非 lift 値の referrer 順序（block 順）は rowserrcheck では効かない（`any` で決まるので順序に依存しない）。効くのは「最後の referrer」で決まる sqlclosecheck だけ。
+
+### 2026-12-09 — gocritic/whyNoLint: COVERAGE の `never` を実測で解消（差 0）、22 形を golden に固定
+
+- **見つけ方**: `COVERAGE.md` の `never` 3 件のうち、移植済みなのに一度も発火していないのは whyNoLint だけだった。唯一の fixture（`extras.go`）は bare の `//nolint` を使っていた。golangci の nolint filter は directive 自身の行の指摘も抑制するので、両側とも 0 件になっていた（`//nolint:gocritic` も同様）。
+- **測定**: golangci-lint 2.15.0（go-critic v0.15.0）と release guff で比べた。測った形は次のとおり。
+  - `//nolint:<別 linter>` の各綴り（`// nolint:x`、`//   nolint:x`、`//nolint:x //`、`//nolint:x//reason`、`//nolint:x nonsense`、`//nolint: x`、`//Nolint:x`、タブ区切り）
+  - 複数行 group（警告は group 先頭）
+  - `/* */` を挟む group（go-critic の comment walker は `/*` で group を分割する）
+  - 行末コメント（式・var・struct field）
+  - 本体内の単独行
+  - 上流 `checkers/testdata/whyNoLint/{positive,negative}_tests.go`
+  - 結果は**上流 22 件＝guff 22 件で完全一致**し、コードの変更は無い。上流の positive testdata は golangci 経由だと 0 件になる（directive がすべて bare か `:gocritic`）。golden はこの事実も固定する。
+- **fixture**: `crates/guff-style/tests/testdata/gocritic/whynolint/` と golden case `gocritic-whynolint`（22 keys）。`COVERAGE.md` を再生成した（11-26 以来）。`never` は `govet/framepointer`（asm 専用）だけになった。
+- **次**: `COVERAGE.md` のインベントリ外 ID（`revive/specify-disable-reason` など）は、抽出器の取りこぼしか確認する。

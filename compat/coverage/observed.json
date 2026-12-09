@@ -1,552 +1,592 @@
 {
   "fire_counts": {
-    "G101": 1600,
-    "G102": 370,
-    "G103": 1333,
-    "G104": 4774,
-    "G106": 185,
-    "G107": 199,
-    "G108": 213,
-    "G109": 185,
-    "G110": 377,
-    "G111": 185,
-    "G112": 199,
-    "G114": 358,
-    "G115": 2677,
-    "G118": 346,
-    "G122": 543,
-    "G123": 166,
-    "G124": 365,
-    "G202": 214,
-    "G203": 185,
-    "G204": 1632,
-    "G301": 1518,
-    "G302": 370,
-    "G303": 555,
-    "G306": 412,
-    "G401": 1814,
-    "G402": 311,
-    "G403": 185,
-    "G404": 1386,
-    "G405": 370,
-    "G406": 370,
-    "G501": 972,
-    "G502": 185,
-    "G503": 185,
-    "G504": 185,
-    "G505": 185,
-    "G506": 185,
-    "G507": 185,
-    "G602": 940,
-    "G702": 109,
-    "G703": 692,
-    "G706": 113,
-    "G710": 33,
-    "QF1001": 330,
-    "QF1002": 495,
-    "QF1003": 8466,
-    "QF1004": 1511,
-    "QF1005": 990,
-    "QF1006": 831,
-    "QF1007": 330,
-    "QF1008": 1149,
-    "QF1009": 330,
-    "QF1010": 990,
-    "QF1011": 5538,
-    "QF1012": 17912,
-    "S1000": 846,
-    "S1001": 168,
-    "S1002": 834,
-    "S1003": 759,
-    "S1004": 168,
-    "S1005": 359,
-    "S1006": 336,
-    "S1007": 359,
-    "S1008": 2316,
-    "S1009": 765,
-    "S1010": 168,
-    "S1011": 168,
-    "S1012": 180,
-    "S1016": 168,
-    "S1017": 336,
-    "S1018": 168,
-    "S1019": 168,
-    "S1020": 168,
-    "S1021": 875,
-    "S1023": 504,
-    "S1024": 174,
-    "S1025": 168,
-    "S1028": 174,
-    "S1029": 527,
-    "S1030": 672,
-    "S1031": 199,
-    "S1032": 336,
-    "S1033": 168,
-    "S1034": 168,
-    "S1035": 168,
-    "S1036": 466,
-    "S1037": 336,
-    "S1038": 168,
-    "S1039": 678,
-    "S1040": 168,
-    "SA1000": 5539,
-    "SA1001": 2292,
-    "SA1002": 955,
-    "SA1003": 573,
-    "SA1004": 382,
-    "SA1005": 191,
-    "SA1006": 1007,
-    "SA1007": 1910,
-    "SA1008": 382,
-    "SA1010": 382,
-    "SA1011": 1146,
-    "SA1012": 209,
-    "SA1013": 191,
-    "SA1014": 573,
-    "SA1015": 191,
-    "SA1016": 382,
-    "SA1017": 188,
-    "SA1018": 547,
-    "SA1019": 1588,
-    "SA1020": 573,
-    "SA1021": 191,
-    "SA1023": 191,
-    "SA1024": 955,
-    "SA1025": 191,
-    "SA1026": 573,
-    "SA1027": 328,
-    "SA1028": 573,
-    "SA1029": 764,
-    "SA1030": 1146,
-    "SA1031": 1528,
-    "SA1032": 191,
-    "SA2000": 191,
-    "SA2001": 191,
-    "SA2002": 191,
-    "SA2003": 191,
-    "SA3000": 164,
-    "SA3001": 191,
-    "SA4000": 1337,
-    "SA4001": 382,
-    "SA4003": 382,
-    "SA4004": 191,
-    "SA4005": 191,
-    "SA4006": 1536,
-    "SA4008": 205,
-    "SA4009": 388,
-    "SA4010": 197,
-    "SA4011": 1339,
-    "SA4012": 191,
-    "SA4013": 191,
-    "SA4014": 191,
-    "SA4015": 646,
-    "SA4016": 245,
-    "SA4017": 9169,
-    "SA4018": 359,
-    "SA4019": 141,
-    "SA4020": 191,
-    "SA4021": 191,
-    "SA4022": 336,
-    "SA4023": 278,
-    "SA4024": 191,
-    "SA4025": 191,
-    "SA4026": 191,
-    "SA4027": 191,
-    "SA4028": 191,
-    "SA4029": 191,
-    "SA4030": 191,
-    "SA4031": 771,
-    "SA4032": 141,
-    "SA5000": 191,
-    "SA5001": 191,
-    "SA5002": 1031,
-    "SA5003": 191,
-    "SA5004": 191,
-    "SA5005": 191,
-    "SA5007": 191,
-    "SA5008": 542,
-    "SA5009": 191,
-    "SA5010": 202,
-    "SA5011": 526,
-    "SA5012": 191,
-    "SA6000": 191,
-    "SA6001": 306,
-    "SA6002": 219,
-    "SA6003": 527,
-    "SA6005": 191,
-    "SA6006": 191,
-    "SA9001": 191,
-    "SA9002": 191,
-    "SA9003": 7676,
-    "SA9004": 193,
-    "SA9005": 191,
-    "SA9006": 191,
-    "SA9007": 191,
-    "SA9008": 524,
-    "SA9009": 191,
-    "ST1000": 13901,
-    "ST1001": 165,
-    "ST1003": 1650,
-    "ST1005": 492,
-    "ST1006": 1008,
-    "ST1008": 330,
-    "ST1011": 1155,
-    "ST1012": 495,
-    "ST1013": 660,
-    "ST1015": 165,
-    "ST1016": 495,
-    "ST1017": 1128,
-    "ST1018": 825,
-    "ST1019": 507,
-    "ST1020": 828,
-    "ST1021": 1236,
-    "ST1022": 495,
-    "ST1023": 3346,
-    "arangolint": 85,
-    "asasalint": 85,
-    "asciicheck": 85,
-    "bidichk": 85,
-    "bodyclose": 1321,
-    "canonicalheader": 125,
-    "clickhouselint": 85,
-    "containedctx": 113,
-    "contextcheck": 1071,
-    "copyloopvar": 184,
-    "cyclop": 85,
-    "decorder": 255,
-    "depguard": 85,
-    "dogsled": 85,
-    "dupl": 392,
-    "dupword": 170,
-    "durationcheck": 85,
-    "embeddedstructfieldcheck": 85,
-    "err113": 85,
-    "errcheck": 28534,
-    "errchkjson": 138,
-    "errname": 226,
-    "errorlint": 425,
-    "exhaustive": 85,
-    "exhaustruct": 85,
-    "exptostd": 170,
-    "fatcontext": 94,
-    "forbidigo": 303,
-    "forcetypeassert": 716,
-    "funcorder": 85,
-    "funlen": 85,
-    "ginkgolinter": 510,
-    "gocheckcompilerdirectives": 170,
-    "gochecknoglobals": 85,
-    "gochecknoinits": 85,
-    "gochecksumtype": 85,
-    "gocognit": 85,
-    "goconst": 149531,
-    "gocritic/appendAssign": 1178,
-    "gocritic/appendCombine": 176,
-    "gocritic/argOrder": 176,
-    "gocritic/assignOp": 516,
-    "gocritic/badCall": 572,
-    "gocritic/badCond": 352,
-    "gocritic/badLock": 1056,
-    "gocritic/badRegexp": 528,
-    "gocritic/badSorting": 176,
-    "gocritic/badSyncOnceFunc": 352,
-    "gocritic/boolExprSimplify": 1936,
-    "gocritic/builtinShadow": 176,
-    "gocritic/builtinShadowDecl": 176,
-    "gocritic/captLocal": 366,
-    "gocritic/caseOrder": 176,
-    "gocritic/codegenComment": 176,
-    "gocritic/commentFormatting": 210,
-    "gocritic/commentedOutCode": 176,
-    "gocritic/commentedOutImport": 176,
-    "gocritic/defaultCaseOrder": 176,
-    "gocritic/deferInLoop": 176,
-    "gocritic/deferUnlambda": 176,
-    "gocritic/deprecatedComment": 176,
-    "gocritic/docStub": 176,
-    "gocritic/dupArg": 176,
-    "gocritic/dupBranchBody": 176,
-    "gocritic/dupCase": 176,
-    "gocritic/dupImport": 352,
-    "gocritic/dupOption": 176,
-    "gocritic/dupSubExpr": 176,
-    "gocritic/dynamicFmtString": 352,
-    "gocritic/elseif": 176,
-    "gocritic/emptyDecl": 528,
-    "gocritic/emptyFallthrough": 508,
-    "gocritic/emptyStringTest": 438,
-    "gocritic/equalFold": 556,
-    "gocritic/evalOrder": 176,
-    "gocritic/exitAfterDefer": 218,
-    "gocritic/exposedSyncMutex": 352,
-    "gocritic/externalErrorReassign": 176,
-    "gocritic/filepathJoin": 176,
-    "gocritic/flagDeref": 176,
-    "gocritic/flagName": 176,
-    "gocritic/hexLiteral": 352,
-    "gocritic/httpNoBody": 352,
-    "gocritic/hugeParam": 176,
-    "gocritic/ifElseChain": 367,
-    "gocritic/importShadow": 528,
-    "gocritic/indexAlloc": 176,
-    "gocritic/initClause": 176,
-    "gocritic/mapKey": 462,
-    "gocritic/methodExprCall": 176,
-    "gocritic/nestingReduce": 176,
-    "gocritic/newDeref": 752,
-    "gocritic/nilValReturn": 176,
-    "gocritic/octalLiteral": 176,
-    "gocritic/offBy1": 176,
-    "gocritic/paramTypeCombine": 508,
-    "gocritic/preferDecodeRune": 176,
-    "gocritic/preferFilepathJoin": 176,
-    "gocritic/preferFprint": 528,
-    "gocritic/preferStringWriter": 704,
-    "gocritic/preferWriteByte": 176,
-    "gocritic/ptrToRefParam": 451,
-    "gocritic/rangeAppendAll": 176,
-    "gocritic/rangeExprCopy": 352,
-    "gocritic/rangeValCopy": 1375,
-    "gocritic/redundantSprint": 704,
-    "gocritic/regexpMust": 176,
-    "gocritic/regexpPattern": 176,
-    "gocritic/regexpSimplify": 860,
-    "gocritic/returnAfterHttpError": 176,
-    "gocritic/singleCaseSwitch": 1110,
-    "gocritic/sliceClear": 176,
-    "gocritic/sloppyLen": 614,
-    "gocritic/sloppyReassign": 176,
-    "gocritic/sloppyTypeAssert": 176,
-    "gocritic/sortSlice": 176,
-    "gocritic/sprintfQuotedString": 176,
-    "gocritic/sqlQuery": 352,
-    "gocritic/stringConcatSimplify": 528,
-    "gocritic/stringXbytes": 798,
-    "gocritic/stringsCompare": 352,
-    "gocritic/switchTrue": 262,
-    "gocritic/syncMapLoadAndDelete": 176,
-    "gocritic/timeExprSimplify": 352,
-    "gocritic/todoCommentWithoutDetail": 176,
-    "gocritic/tooManyResultsChecker": 176,
-    "gocritic/truncateCmp": 176,
-    "gocritic/typeAssertChain": 176,
-    "gocritic/typeDefFirst": 176,
-    "gocritic/typeSwitchVar": 176,
-    "gocritic/typeUnparen": 176,
-    "gocritic/uncheckedInlineErr": 176,
-    "gocritic/underef": 219,
-    "gocritic/unlabelStmt": 352,
-    "gocritic/unlambda": 176,
-    "gocritic/unnamedResult": 528,
-    "gocritic/unnecessaryBlock": 176,
-    "gocritic/unnecessaryDefer": 176,
-    "gocritic/unslice": 176,
-    "gocritic/valSwap": 176,
-    "gocritic/weakCond": 176,
-    "gocritic/wrapperFunc": 176,
-    "gocritic/yodaStyleExpr": 352,
-    "gocritic/zeroByteRepeat": 176,
-    "gocyclo": 85,
-    "godoclint": 531,
-    "godot": 85,
-    "godox": 334,
-    "gofumpt": 106,
-    "goheader": 25870,
-    "goimports": 9,
-    "golines": 85,
-    "gomoddirectives": 85,
-    "gomodguard": 85,
-    "gomodguard_v2": 85,
-    "goprintffuncname": 85,
-    "gosmopolitan": 226,
-    "govet/appends": 161,
-    "govet/assign": 994,
-    "govet/atomic": 262,
-    "govet/bools": 348,
-    "govet/buildtag": 870,
-    "govet/composites": 360,
-    "govet/copylocks": 624,
-    "govet/defers": 174,
-    "govet/directive": 696,
-    "govet/errorsas": 349,
-    "govet/hostport": 318,
-    "govet/httpresponse": 567,
-    "govet/ifaceassert": 174,
-    "govet/inline": 3736,
-    "govet/loopclosure": 164,
-    "govet/lostcancel": 4704,
-    "govet/nilfunc": 174,
-    "govet/printf": 8130,
-    "govet/shift": 1486,
-    "govet/sigchanyzer": 174,
-    "govet/slog": 174,
-    "govet/stdmethods": 174,
-    "govet/stringintconv": 174,
-    "govet/structtag": 436,
-    "govet/testinggoroutine": 1247,
-    "govet/tests": 174,
-    "govet/timeformat": 174,
-    "govet/unmarshal": 174,
-    "govet/unreachable": 754,
-    "govet/unsafeptr": 1158,
-    "govet/unusedresult": 174,
-    "govet/waitgroup": 161,
-    "grouper": 340,
-    "importas": 85,
-    "inamedparam": 170,
-    "ineffassign": 4125,
-    "interfacebloat": 85,
-    "intrange": 1316,
-    "iotamixing": 85,
-    "ireturn": 85,
-    "lll": 413,
-    "loggercheck": 85,
-    "makezero": 85,
-    "misspell": 832,
-    "mnd": 255,
-    "modernize": 8588,
-    "nakedret": 99,
-    "nestif": 85,
-    "nilerr": 1089,
-    "nilnesserr": 85,
-    "nilnil": 194,
-    "nlreturn": 85,
-    "noctx": 552,
-    "noinlineerr": 85,
-    "nolintlint": 8513,
-    "nonamedreturns": 85,
-    "nosprintfhostport": 85,
-    "paralleltest": 85,
-    "perfsprint": 170,
-    "prealloc": 430,
-    "predeclared": 170,
-    "promlinter": 400,
-    "protogetter": 1018,
-    "reassign": 85,
-    "recvcheck": 125,
-    "revive/add-constant": 13820,
-    "revive/argument-limit": 171,
-    "revive/atomic": 171,
-    "revive/banned-characters": 171,
-    "revive/bare-return": 171,
-    "revive/blank-imports": 342,
-    "revive/bool-literal-in-expr": 171,
-    "revive/call-to-gc": 171,
-    "revive/cognitive-complexity": 494,
-    "revive/comment-spacings": 171,
-    "revive/comments-density": 684,
-    "revive/confusing-naming": 342,
-    "revive/confusing-results": 342,
-    "revive/constant-logical-expr": 171,
-    "revive/context-as-argument": 687,
-    "revive/context-keys-type": 171,
-    "revive/cyclomatic": 171,
-    "revive/datarace": 171,
-    "revive/deep-exit": 171,
-    "revive/defer": 342,
-    "revive/dot-imports": 171,
-    "revive/duplicated-imports": 171,
-    "revive/early-return": 171,
-    "revive/empty-block": 256,
-    "revive/empty-lines": 342,
-    "revive/enforce-map-style": 171,
-    "revive/enforce-repeated-arg-type-style": 171,
-    "revive/enforce-slice-style": 171,
-    "revive/enforce-switch-style": 619,
-    "revive/epoch-naming": 202,
-    "revive/error-naming": 1654,
-    "revive/error-return": 171,
-    "revive/error-strings": 171,
-    "revive/errorf": 1811,
-    "revive/exported": 5651,
-    "revive/file-header": 3778,
-    "revive/file-length-limit": 171,
-    "revive/filename-format": 171,
-    "revive/flag-parameter": 513,
-    "revive/forbidden-call-in-wg-go": 328,
-    "revive/function-length": 171,
-    "revive/function-result-limit": 171,
-    "revive/get-return": 171,
-    "revive/identical-branches": 555,
-    "revive/identical-ifelseif-branches": 256,
-    "revive/identical-ifelseif-conditions": 256,
-    "revive/identical-switch-branches": 260,
-    "revive/identical-switch-conditions": 255,
-    "revive/if-return": 178,
-    "revive/import-alias-naming": 171,
-    "revive/import-shadowing": 171,
-    "revive/imports-blocklist": 1119,
-    "revive/increment-decrement": 1404,
-    "revive/indent-error-flow": 684,
-    "revive/inefficient-map-lookup": 171,
-    "revive/line-length-limit": 855,
-    "revive/max-control-nesting": 430,
-    "revive/modifies-value-receiver": 171,
-    "revive/nested-structs": 171,
-    "revive/package-comments": 3585,
-    "revive/package-directory-mismatch": 171,
-    "revive/package-naming": 342,
-    "revive/range": 171,
-    "revive/range-val-address": 328,
-    "revive/range-val-in-closure": 164,
-    "revive/receiver-naming": 171,
-    "revive/redefines-builtin-id": 171,
-    "revive/redundant-import-alias": 171,
-    "revive/redundant-test-main-exit": 264,
-    "revive/string-format": 171,
-    "revive/string-of-int": 171,
-    "revive/struct-tag": 513,
-    "revive/superfluous-else": 171,
-    "revive/time-date": 1026,
-    "revive/time-equal": 171,
-    "revive/time-naming": 202,
-    "revive/unchecked-type-assertion": 342,
-    "revive/unconditional-recursion": 171,
-    "revive/unexported-naming": 171,
-    "revive/unexported-return": 336,
-    "revive/unhandled-error": 171,
-    "revive/unnecessary-format": 684,
-    "revive/unnecessary-if": 171,
-    "revive/unnecessary-stmt": 519,
-    "revive/unreachable-code": 171,
-    "revive/unsecure-url-scheme": 284,
-    "revive/unused-parameter": 3066,
-    "revive/unused-receiver": 1985,
-    "revive/use-any": 171,
-    "revive/use-errors-new": 513,
-    "revive/use-fmt-print": 684,
-    "revive/use-slices-sort": 171,
-    "revive/useless-break": 171,
-    "revive/useless-fallthrough": 171,
-    "revive/var-declaration": 508,
-    "revive/var-naming": 1966,
-    "revive/waitgroup-by-value": 171,
-    "rowserrcheck": 85,
-    "sloglint": 425,
-    "spancheck": 400,
-    "sqlclosecheck": 113,
-    "swaggo": 85,
-    "tagalign": 255,
-    "tagliatelle": 85,
-    "testableexamples": 85,
-    "testifylint": 5747,
-    "testpackage": 85,
-    "thelper": 148,
-    "tparallel": 85,
-    "unconvert": 85,
-    "unparam": 364,
-    "unqueryvet": 85,
-    "unused": 2409,
-    "usetesting": 204,
-    "wastedassign": 242,
-    "whitespace": 170,
-    "wrapcheck": 85,
-    "wsl": 255,
-    "wsl_v5": 737,
-    "zerologlint": 85
+    "G101": 8118,
+    "G102": 2952,
+    "G103": 3313,
+    "G104": 15520,
+    "G106": 369,
+    "G107": 1476,
+    "G108": 369,
+    "G109": 738,
+    "G110": 1107,
+    "G111": 369,
+    "G112": 369,
+    "G114": 811,
+    "G115": 15940,
+    "G117": 5166,
+    "G118": 2952,
+    "G119": 3690,
+    "G120": 1107,
+    "G122": 2701,
+    "G123": 1845,
+    "G124": 9367,
+    "G201": 3321,
+    "G202": 5904,
+    "G203": 738,
+    "G204": 7741,
+    "G301": 4051,
+    "G302": 1107,
+    "G303": 1476,
+    "G304": 11439,
+    "G305": 2214,
+    "G306": 1107,
+    "G401": 4132,
+    "G402": 1476,
+    "G403": 369,
+    "G404": 16309,
+    "G405": 738,
+    "G406": 738,
+    "G407": 17343,
+    "G501": 2287,
+    "G502": 369,
+    "G503": 369,
+    "G504": 369,
+    "G505": 369,
+    "G506": 369,
+    "G507": 369,
+    "G601": 8117,
+    "G602": 10304,
+    "G702": 2952,
+    "G703": 5507,
+    "G704": 7380,
+    "G705": 2952,
+    "G706": 1845,
+    "G710": 2214,
+    "QF1001": 732,
+    "QF1002": 1098,
+    "QF1003": 35348,
+    "QF1004": 3298,
+    "QF1005": 12078,
+    "QF1006": 1830,
+    "QF1007": 732,
+    "QF1008": 3374,
+    "QF1009": 732,
+    "QF1010": 2196,
+    "QF1011": 32086,
+    "QF1012": 2196,
+    "S1000": 4420,
+    "S1001": 4758,
+    "S1002": 6954,
+    "S1003": 1906,
+    "S1004": 1098,
+    "S1005": 3298,
+    "S1006": 732,
+    "S1007": 736,
+    "S1008": 5124,
+    "S1009": 9958,
+    "S1010": 366,
+    "S1011": 2562,
+    "S1012": 366,
+    "S1016": 366,
+    "S1017": 732,
+    "S1018": 366,
+    "S1019": 732,
+    "S1020": 1830,
+    "S1021": 4201,
+    "S1023": 1468,
+    "S1024": 366,
+    "S1025": 3660,
+    "S1028": 366,
+    "S1029": 1102,
+    "S1030": 1464,
+    "S1031": 366,
+    "S1032": 732,
+    "S1033": 366,
+    "S1034": 366,
+    "S1035": 2196,
+    "S1036": 1098,
+    "S1037": 732,
+    "S1038": 10248,
+    "S1039": 1982,
+    "S1040": 2196,
+    "SA1000": 11315,
+    "SA1001": 4734,
+    "SA1002": 1850,
+    "SA1003": 1110,
+    "SA1004": 740,
+    "SA1005": 370,
+    "SA1006": 8116,
+    "SA1007": 5428,
+    "SA1008": 1480,
+    "SA1010": 740,
+    "SA1011": 2220,
+    "SA1012": 370,
+    "SA1013": 370,
+    "SA1014": 1110,
+    "SA1015": 370,
+    "SA1016": 740,
+    "SA1017": 370,
+    "SA1018": 1106,
+    "SA1019": 24258,
+    "SA1020": 1110,
+    "SA1021": 1480,
+    "SA1023": 370,
+    "SA1024": 1850,
+    "SA1025": 370,
+    "SA1026": 22330,
+    "SA1027": 732,
+    "SA1028": 1110,
+    "SA1029": 4070,
+    "SA1030": 14995,
+    "SA1031": 2960,
+    "SA1032": 370,
+    "SA2000": 3330,
+    "SA2001": 370,
+    "SA2002": 370,
+    "SA2003": 370,
+    "SA3000": 366,
+    "SA3001": 370,
+    "SA4000": 3677,
+    "SA4001": 740,
+    "SA4003": 2590,
+    "SA4004": 1850,
+    "SA4005": 370,
+    "SA4006": 17036,
+    "SA4008": 370,
+    "SA4009": 1110,
+    "SA4010": 370,
+    "SA4011": 4054,
+    "SA4012": 370,
+    "SA4013": 370,
+    "SA4014": 370,
+    "SA4015": 1480,
+    "SA4016": 2590,
+    "SA4017": 23786,
+    "SA4018": 736,
+    "SA4019": 2590,
+    "SA4020": 1110,
+    "SA4021": 370,
+    "SA4022": 740,
+    "SA4023": 13345,
+    "SA4024": 740,
+    "SA4025": 370,
+    "SA4026": 370,
+    "SA4027": 370,
+    "SA4028": 740,
+    "SA4029": 370,
+    "SA4030": 370,
+    "SA4031": 2215,
+    "SA4032": 370,
+    "SA5000": 370,
+    "SA5001": 370,
+    "SA5002": 2200,
+    "SA5003": 3700,
+    "SA5004": 370,
+    "SA5005": 370,
+    "SA5007": 1830,
+    "SA5008": 11770,
+    "SA5009": 370,
+    "SA5010": 1110,
+    "SA5012": 370,
+    "SA6000": 370,
+    "SA6001": 1235,
+    "SA6002": 2220,
+    "SA6003": 1102,
+    "SA6005": 740,
+    "SA6006": 370,
+    "SA9001": 370,
+    "SA9002": 370,
+    "SA9003": 16488,
+    "SA9004": 370,
+    "SA9005": 3330,
+    "SA9006": 370,
+    "SA9007": 370,
+    "SA9008": 1105,
+    "SA9009": 1110,
+    "SA9010": 5475,
+    "ST1000": 41455,
+    "ST1001": 427,
+    "ST1003": 3650,
+    "ST1005": 730,
+    "ST1006": 2555,
+    "ST1008": 730,
+    "ST1011": 2555,
+    "ST1012": 1095,
+    "ST1013": 1460,
+    "ST1015": 365,
+    "ST1016": 3650,
+    "ST1017": 2563,
+    "ST1018": 1825,
+    "ST1019": 1153,
+    "ST1020": 13268,
+    "ST1021": 5382,
+    "ST1022": 1095,
+    "ST1023": 18362,
+    "arangolint": 1628,
+    "asasalint": 1078,
+    "asciicheck": 3256,
+    "bidichk": 7326,
+    "bodyclose": 33118,
+    "canonicalheader": 17790,
+    "clickhouselint": 1626,
+    "containedctx": 2439,
+    "contextcheck": 11714,
+    "copyloopvar": 3252,
+    "cyclop": 2439,
+    "decorder": 2439,
+    "depguard": 2497,
+    "dogsled": 2771,
+    "dupl": 3110,
+    "dupword": 11114,
+    "durationcheck": 3606,
+    "embeddedstructfieldcheck": 3252,
+    "err113": 4878,
+    "errcheck": 153646,
+    "errchkjson": 4065,
+    "errname": 3252,
+    "errorlint": 24745,
+    "exhaustive": 138255,
+    "exhaustruct": 3244,
+    "exhaustruct_v5": 69814,
+    "exptostd": 3244,
+    "fatcontext": 21840,
+    "forbidigo": 6346,
+    "forcetypeassert": 3394,
+    "funcorder": 4866,
+    "funlen": 1622,
+    "ginkgolinter": 2749265,
+    "gocheckcompilerdirectives": 1622,
+    "gochecknoglobals": 3244,
+    "gochecknoinits": 1954,
+    "gochecksumtype": 17123,
+    "gocognit": 34832,
+    "goconst": 334231,
+    "gocritic/appendAssign": 2583,
+    "gocritic/appendCombine": 369,
+    "gocritic/argOrder": 738,
+    "gocritic/assignOp": 1549,
+    "gocritic/badCall": 1107,
+    "gocritic/badCond": 1476,
+    "gocritic/badLock": 2214,
+    "gocritic/badRegexp": 6273,
+    "gocritic/badSorting": 369,
+    "gocritic/badSyncOnceFunc": 738,
+    "gocritic/boolExprSimplify": 4059,
+    "gocritic/builtinShadow": 369,
+    "gocritic/builtinShadowDecl": 369,
+    "gocritic/captLocal": 5535,
+    "gocritic/caseOrder": 369,
+    "gocritic/codegenComment": 369,
+    "gocritic/commentFormatting": 369,
+    "gocritic/commentedOutCode": 2952,
+    "gocritic/commentedOutImport": 369,
+    "gocritic/defaultCaseOrder": 369,
+    "gocritic/deferInLoop": 369,
+    "gocritic/deferUnlambda": 369,
+    "gocritic/deprecatedComment": 7749,
+    "gocritic/docStub": 369,
+    "gocritic/dupArg": 12177,
+    "gocritic/dupBranchBody": 738,
+    "gocritic/dupCase": 369,
+    "gocritic/dupImport": 978,
+    "gocritic/dupOption": 1225,
+    "gocritic/dupSubExpr": 4428,
+    "gocritic/dynamicFmtString": 738,
+    "gocritic/elseif": 1476,
+    "gocritic/emptyDecl": 1107,
+    "gocritic/emptyFallthrough": 1107,
+    "gocritic/emptyStringTest": 1180,
+    "gocritic/equalFold": 1476,
+    "gocritic/evalOrder": 369,
+    "gocritic/exitAfterDefer": 2583,
+    "gocritic/exposedSyncMutex": 738,
+    "gocritic/externalErrorReassign": 369,
+    "gocritic/filepathJoin": 369,
+    "gocritic/flagDeref": 369,
+    "gocritic/flagName": 369,
+    "gocritic/hexLiteral": 738,
+    "gocritic/httpNoBody": 738,
+    "gocritic/hugeParam": 7011,
+    "gocritic/ifElseChain": 738,
+    "gocritic/importShadow": 1479,
+    "gocritic/indexAlloc": 369,
+    "gocritic/initClause": 369,
+    "gocritic/mapKey": 1476,
+    "gocritic/methodExprCall": 369,
+    "gocritic/nestingReduce": 1476,
+    "gocritic/newDeref": 1918,
+    "gocritic/nilValReturn": 369,
+    "gocritic/octalLiteral": 369,
+    "gocritic/offBy1": 1107,
+    "gocritic/paramTypeCombine": 1476,
+    "gocritic/preferDecodeRune": 369,
+    "gocritic/preferFilepathJoin": 369,
+    "gocritic/preferFprint": 1476,
+    "gocritic/preferStringWriter": 2214,
+    "gocritic/preferWriteByte": 369,
+    "gocritic/ptrToRefParam": 2952,
+    "gocritic/rangeAppendAll": 369,
+    "gocritic/rangeExprCopy": 2952,
+    "gocritic/rangeValCopy": 6642,
+    "gocritic/redundantSprint": 1845,
+    "gocritic/regexpMust": 369,
+    "gocritic/regexpPattern": 369,
+    "gocritic/regexpSimplify": 8856,
+    "gocritic/returnAfterHttpError": 369,
+    "gocritic/singleCaseSwitch": 2656,
+    "gocritic/sliceClear": 369,
+    "gocritic/sloppyLen": 1549,
+    "gocritic/sloppyReassign": 369,
+    "gocritic/sloppyTypeAssert": 369,
+    "gocritic/sortSlice": 369,
+    "gocritic/sprintfQuotedString": 738,
+    "gocritic/sqlQuery": 738,
+    "gocritic/stringConcatSimplify": 1107,
+    "gocritic/stringXbytes": 2214,
+    "gocritic/stringsCompare": 738,
+    "gocritic/switchTrue": 811,
+    "gocritic/syncMapLoadAndDelete": 369,
+    "gocritic/timeExprSimplify": 738,
+    "gocritic/todoCommentWithoutDetail": 369,
+    "gocritic/tooManyResultsChecker": 369,
+    "gocritic/truncateCmp": 1476,
+    "gocritic/typeAssertChain": 369,
+    "gocritic/typeDefFirst": 369,
+    "gocritic/typeSwitchVar": 369,
+    "gocritic/typeUnparen": 369,
+    "gocritic/uncheckedInlineErr": 369,
+    "gocritic/underef": 1476,
+    "gocritic/unlabelStmt": 1107,
+    "gocritic/unlambda": 841,
+    "gocritic/unnamedResult": 4797,
+    "gocritic/unnecessaryBlock": 369,
+    "gocritic/unnecessaryDefer": 1107,
+    "gocritic/unslice": 369,
+    "gocritic/valSwap": 369,
+    "gocritic/weakCond": 369,
+    "gocritic/whyNoLint": 22,
+    "gocritic/wrapperFunc": 369,
+    "gocritic/yodaStyleExpr": 738,
+    "gocritic/zeroByteRepeat": 369,
+    "gocyclo": 2747,
+    "godoclint": 55054,
+    "godot": 11816,
+    "godox": 1250,
+    "gofmt": 1978,
+    "gofumpt": 15934,
+    "goheader": 61901,
+    "goimports": 6534,
+    "golines": 811,
+    "gomoddirectives": 8779,
+    "gomodguard": 811,
+    "gomodguard_v2": 3467,
+    "goprintffuncname": 1622,
+    "gosmopolitan": 3244,
+    "govet/appends": 372,
+    "govet/assign": 2213,
+    "govet/atomic": 814,
+    "govet/bools": 744,
+    "govet/buildtag": 1860,
+    "govet/cgocall": 2223,
+    "govet/composites": 740,
+    "govet/copylocks": 4468,
+    "govet/deepequalerrors": 6023,
+    "govet/defers": 372,
+    "govet/directive": 1488,
+    "govet/errorsas": 744,
+    "govet/fieldalignment": 5904,
+    "govet/findcall": 3665,
+    "govet/hostport": 744,
+    "govet/httpmux": 5903,
+    "govet/httpresponse": 2232,
+    "govet/ifaceassert": 1116,
+    "govet/inline": 20407,
+    "govet/loopclosure": 11094,
+    "govet/lostcancel": 10044,
+    "govet/nilfunc": 372,
+    "govet/nilness": 12184,
+    "govet/printf": 155668,
+    "govet/reflectvaluecompare": 10656,
+    "govet/shadow": 18894,
+    "govet/shift": 3317,
+    "govet/sigchanyzer": 372,
+    "govet/slog": 372,
+    "govet/sortslice": 16200,
+    "govet/stdmethods": 372,
+    "govet/stdversion": 5888,
+    "govet/stringintconv": 13692,
+    "govet/structtag": 6696,
+    "govet/testinggoroutine": 2976,
+    "govet/tests": 18780,
+    "govet/timeformat": 372,
+    "govet/unmarshal": 372,
+    "govet/unreachable": 1921,
+    "govet/unsafeptr": 2948,
+    "govet/unusedresult": 19215,
+    "govet/unusedwrite": 40209,
+    "govet/waitgroup": 372,
+    "grouper": 3682,
+    "iface": 42692,
+    "importas": 1806,
+    "inamedparam": 4050,
+    "ineffassign": 23716,
+    "interfacebloat": 1620,
+    "intrange": 10760,
+    "iotamixing": 2430,
+    "ireturn": 3902,
+    "lll": 1174,
+    "loggercheck": 39820,
+    "maintidx": 1620,
+    "makezero": 2430,
+    "mirror": 810,
+    "misspell": 3568,
+    "mnd": 2763,
+    "modernize": 220110,
+    "musttag": 2427,
+    "nakedret": 7692,
+    "nestif": 2427,
+    "nilerr": 3640,
+    "nilnesserr": 4045,
+    "nilnil": 23262,
+    "nlreturn": 4232,
+    "noctx": 4655,
+    "noinlineerr": 6539,
+    "nolintlint": 17660,
+    "nonamedreturns": 12776,
+    "nosprintfhostport": 1616,
+    "paralleltest": 31963,
+    "perfsprint": 53902,
+    "prealloc": 20652,
+    "predeclared": 53022,
+    "promlinter": 11312,
+    "protogetter": 7530,
+    "reassign": 1616,
+    "recvcheck": 2424,
+    "revive/add-constant": 70236,
+    "revive/argument-limit": 2570,
+    "revive/atomic": 3552,
+    "revive/banned-characters": 368,
+    "revive/bare-return": 2944,
+    "revive/blank-imports": 736,
+    "revive/bool-literal-in-expr": 1102,
+    "revive/call-to-gc": 368,
+    "revive/cognitive-complexity": 4041,
+    "revive/comment-spacings": 1469,
+    "revive/comments-density": 2208,
+    "revive/confusing-naming": 736,
+    "revive/confusing-results": 736,
+    "revive/constant-logical-expr": 368,
+    "revive/context-as-argument": 1472,
+    "revive/context-keys-type": 937,
+    "revive/cyclomatic": 2203,
+    "revive/datarace": 1472,
+    "revive/deep-exit": 5506,
+    "revive/defer": 5874,
+    "revive/dot-imports": 1103,
+    "revive/duplicated-imports": 736,
+    "revive/early-return": 3312,
+    "revive/empty-block": 4776,
+    "revive/empty-lines": 736,
+    "revive/enforce-map-style": 736,
+    "revive/enforce-repeated-arg-type-style": 2576,
+    "revive/enforce-slice-style": 14681,
+    "revive/enforce-switch-style": 2576,
+    "revive/epoch-naming": 371,
+    "revive/error-naming": 3672,
+    "revive/error-return": 368,
+    "revive/error-strings": 368,
+    "revive/errorf": 4037,
+    "revive/exported": 29268,
+    "revive/file-header": 15088,
+    "revive/file-length-limit": 368,
+    "revive/filename-format": 368,
+    "revive/flag-parameter": 3312,
+    "revive/forbidden-call-in-wg-go": 734,
+    "revive/function-length": 5140,
+    "revive/function-result-limit": 1469,
+    "revive/get-return": 368,
+    "revive/identical-branches": 1836,
+    "revive/identical-ifelseif-branches": 1103,
+    "revive/identical-ifelseif-conditions": 1103,
+    "revive/identical-switch-branches": 2937,
+    "revive/identical-switch-conditions": 735,
+    "revive/if-return": 368,
+    "revive/import-alias-naming": 2937,
+    "revive/import-shadowing": 368,
+    "revive/imports-blocklist": 2576,
+    "revive/increment-decrement": 6323,
+    "revive/indent-error-flow": 5152,
+    "revive/inefficient-map-lookup": 370,
+    "revive/line-length-limit": 22760,
+    "revive/marshal-receiver": 2202,
+    "revive/max-control-nesting": 2205,
+    "revive/max-public-structs": 734,
+    "revive/modifies-value-receiver": 368,
+    "revive/multiline-if-init": 1101,
+    "revive/nested-structs": 368,
+    "revive/package-comments": 10006,
+    "revive/package-directory-mismatch": 736,
+    "revive/package-naming": 736,
+    "revive/range": 368,
+    "revive/range-val-address": 732,
+    "revive/range-val-in-closure": 734,
+    "revive/receiver-naming": 368,
+    "revive/redefines-builtin-id": 8075,
+    "revive/redundant-build-tag": 1101,
+    "revive/redundant-import-alias": 368,
+    "revive/redundant-test-main-exit": 4039,
+    "revive/specify-disable-reason": 2202,
+    "revive/specify-disable-rule": 734,
+    "revive/string-format": 368,
+    "revive/string-of-int": 1687,
+    "revive/struct-tag": 55476,
+    "revive/superfluous-else": 1472,
+    "revive/time-date": 2208,
+    "revive/time-equal": 768,
+    "revive/time-naming": 1497,
+    "revive/unchecked-type-assertion": 736,
+    "revive/unconditional-recursion": 1104,
+    "revive/unexported-naming": 368,
+    "revive/unexported-return": 4254,
+    "revive/unhandled-error": 12881,
+    "revive/unnecessary-format": 13216,
+    "revive/unnecessary-if": 11014,
+    "revive/unnecessary-stmt": 3676,
+    "revive/unreachable-code": 368,
+    "revive/unsecure-url-scheme": 736,
+    "revive/unused-parameter": 12141,
+    "revive/unused-receiver": 8093,
+    "revive/use-any": 4038,
+    "revive/use-errors-new": 2205,
+    "revive/use-fmt-print": 1472,
+    "revive/use-slices-concat": 2202,
+    "revive/use-slices-sort": 368,
+    "revive/use-waitgroup-go": 1835,
+    "revive/useless-break": 368,
+    "revive/useless-fallthrough": 368,
+    "revive/var-declaration": 9201,
+    "revive/var-naming": 5958,
+    "revive/waitgroup-by-value": 368,
+    "rowserrcheck": 2326,
+    "sloglint": 41386,
+    "spancheck": 4848,
+    "sqlclosecheck": 13910,
+    "swaggo": 807,
+    "tagalign": 4976,
+    "tagliatelle": 25382,
+    "testableexamples": 4035,
+    "testifylint": 467305,
+    "testpackage": 807,
+    "thelper": 4842,
+    "tparallel": 2421,
+    "typecheck": 3230,
+    "unconvert": 3228,
+    "unparam": 35865,
+    "unqueryvet": 3228,
+    "unused": 47232,
+    "usestdlibvars": 4035,
+    "usetesting": 5649,
+    "varnamelen": 4842,
+    "wastedassign": 26732,
+    "whitespace": 8878,
+    "wrapcheck": 15658,
+    "wsl": 8320,
+    "wsl_v5": 36772,
+    "zerologlint": 1614
   },
   "ignored_tests": {
     "govet/tests": [
+      "crates/guff-packages/tests/cgo_test_variant_files.rs:40 \u2014 requires go (and a C toolchain) on PATH; run with cargo test -p guff-packages -- --ignored",
       "crates/guff-packages/tests/embed_multiroot.rs:11 \u2014 requires go on PATH; run with cargo test -p guff-packages -- --ignored"
     ]
   },
@@ -615,9 +655,21 @@
       "oss",
       "unit"
     ],
+    "G117": [
+      "golden",
+      "unit"
+    ],
     "G118": [
       "golden",
       "oss",
+      "unit"
+    ],
+    "G119": [
+      "golden",
+      "unit"
+    ],
+    "G120": [
+      "golden",
       "unit"
     ],
     "G122": [
@@ -635,9 +687,14 @@
       "oss",
       "unit"
     ],
+    "G201": [
+      "golden",
+      "unit"
+    ],
     "G202": [
       "golden",
-      "oss"
+      "oss",
+      "unit"
     ],
     "G203": [
       "golden",
@@ -657,6 +714,14 @@
       "unit"
     ],
     "G303": [
+      "golden",
+      "unit"
+    ],
+    "G304": [
+      "golden",
+      "unit"
+    ],
+    "G305": [
       "golden",
       "unit"
     ],
@@ -693,6 +758,9 @@
       "golden",
       "unit"
     ],
+    "G407": [
+      "golden"
+    ],
     "G501": [
       "golden",
       "isolate",
@@ -723,6 +791,10 @@
       "golden",
       "unit"
     ],
+    "G601": [
+      "golden",
+      "unit"
+    ],
     "G602": [
       "golden",
       "isolate",
@@ -739,6 +811,14 @@
       "oss",
       "unit"
     ],
+    "G704": [
+      "golden",
+      "unit"
+    ],
+    "G705": [
+      "golden",
+      "unit"
+    ],
     "G706": [
       "golden",
       "oss",
@@ -746,7 +826,8 @@
     ],
     "G710": [
       "golden",
-      "oss"
+      "oss",
+      "unit"
     ],
     "QF1001": [
       "golden",
@@ -931,7 +1012,8 @@
       "golden"
     ],
     "SA1004": [
-      "golden"
+      "golden",
+      "unit"
     ],
     "SA1005": [
       "golden"
@@ -975,7 +1057,8 @@
     ],
     "SA1019": [
       "golden",
-      "oss"
+      "oss",
+      "regress"
     ],
     "SA1020": [
       "golden"
@@ -1303,15 +1386,19 @@
       "regress"
     ],
     "arangolint": [
+      "golden",
       "isolate"
     ],
     "asasalint": [
+      "golden",
       "isolate"
     ],
     "asciicheck": [
+      "golden",
       "isolate"
     ],
     "bidichk": [
+      "golden",
       "isolate"
     ],
     "bodyclose": [
@@ -1320,13 +1407,16 @@
       "oss"
     ],
     "canonicalheader": [
+      "golden",
       "isolate",
       "oss"
     ],
     "clickhouselint": [
+      "golden",
       "isolate"
     ],
     "containedctx": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -1336,21 +1426,26 @@
       "oss"
     ],
     "copyloopvar": [
+      "golden",
       "isolate",
       "oss"
     ],
     "cyclop": [
+      "golden",
       "isolate",
       "oss"
     ],
     "decorder": [
+      "golden",
       "isolate"
     ],
     "depguard": [
+      "golden",
       "isolate",
       "oss"
     ],
     "dogsled": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -1361,17 +1456,21 @@
       "unit"
     ],
     "dupword": [
+      "golden",
       "isolate",
       "oss"
     ],
     "durationcheck": [
+      "golden",
       "isolate"
     ],
     "embeddedstructfieldcheck": [
+      "golden",
       "isolate",
       "oss"
     ],
     "err113": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -1383,10 +1482,12 @@
       "unit"
     ],
     "errchkjson": [
+      "golden",
       "isolate",
       "oss"
     ],
     "errname": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -1397,17 +1498,27 @@
       "regress"
     ],
     "exhaustive": [
+      "golden",
       "isolate",
       "unit"
     ],
     "exhaustruct": [
+      "golden",
       "isolate",
-      "oss"
+      "oss",
+      "unit"
+    ],
+    "exhaustruct_v5": [
+      "golden",
+      "isolate",
+      "unit"
     ],
     "exptostd": [
+      "golden",
       "isolate"
     ],
     "fatcontext": [
+      "golden",
       "isolate",
       "oss",
       "regress"
@@ -1423,10 +1534,12 @@
       "oss"
     ],
     "funcorder": [
+      "golden",
       "isolate",
       "oss"
     ],
     "funlen": [
+      "golden",
       "isolate",
       "oss",
       "unit"
@@ -1436,27 +1549,35 @@
       "unit"
     ],
     "ginkgolinter": [
+      "golden",
       "isolate"
     ],
     "gocheckcompilerdirectives": [
+      "golden",
       "isolate"
     ],
     "gochecknoglobals": [
+      "golden",
       "isolate",
       "oss"
     ],
     "gochecknoinits": [
+      "golden",
       "isolate",
       "oss"
     ],
     "gochecksumtype": [
-      "isolate"
+      "golden",
+      "isolate",
+      "unit"
     ],
     "gocognit": [
+      "golden",
       "isolate",
       "oss"
     ],
     "goconst": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -1469,7 +1590,8 @@
     ],
     "gocritic/argOrder": [
       "golden",
-      "oss"
+      "oss",
+      "unit"
     ],
     "gocritic/assignOp": [
       "golden",
@@ -1482,7 +1604,8 @@
       "oss"
     ],
     "gocritic/badCond": [
-      "golden"
+      "golden",
+      "unit"
     ],
     "gocritic/badLock": [
       "golden"
@@ -1536,7 +1659,8 @@
     ],
     "gocritic/deprecatedComment": [
       "golden",
-      "oss"
+      "oss",
+      "unit"
     ],
     "gocritic/docStub": [
       "golden"
@@ -1546,7 +1670,8 @@
       "unit"
     ],
     "gocritic/dupBranchBody": [
-      "golden"
+      "golden",
+      "unit"
     ],
     "gocritic/dupCase": [
       "golden"
@@ -1555,10 +1680,12 @@
       "golden"
     ],
     "gocritic/dupOption": [
-      "golden"
+      "golden",
+      "unit"
     ],
     "gocritic/dupSubExpr": [
-      "golden"
+      "golden",
+      "unit"
     ],
     "gocritic/dynamicFmtString": [
       "golden"
@@ -1615,7 +1742,8 @@
     ],
     "gocritic/ifElseChain": [
       "golden",
-      "oss"
+      "oss",
+      "unit"
     ],
     "gocritic/importShadow": [
       "golden",
@@ -1649,7 +1777,8 @@
       "golden"
     ],
     "gocritic/offBy1": [
-      "golden"
+      "golden",
+      "unit"
     ],
     "gocritic/paramTypeCombine": [
       "golden"
@@ -1678,14 +1807,16 @@
       "golden"
     ],
     "gocritic/rangeExprCopy": [
-      "golden"
+      "golden",
+      "unit"
     ],
     "gocritic/rangeValCopy": [
       "golden",
       "oss"
     ],
     "gocritic/redundantSprint": [
-      "golden"
+      "golden",
+      "unit"
     ],
     "gocritic/regexpMust": [
       "golden"
@@ -1804,6 +1935,9 @@
     "gocritic/weakCond": [
       "golden"
     ],
+    "gocritic/whyNoLint": [
+      "golden"
+    ],
     "gocritic/wrapperFunc": [
       "golden",
       "unit"
@@ -1815,14 +1949,18 @@
       "golden"
     ],
     "gocyclo": [
+      "golden",
       "isolate",
-      "oss"
+      "oss",
+      "unit"
     ],
     "godoclint": [
+      "golden",
       "isolate",
       "oss"
     ],
     "godot": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -1832,6 +1970,7 @@
       "oss"
     ],
     "gofmt": [
+      "golden",
       "oss",
       "unit"
     ],
@@ -1847,26 +1986,33 @@
       "oss"
     ],
     "goimports": [
+      "golden",
       "oss",
       "unit"
     ],
     "golines": [
+      "golden",
       "isolate",
       "unit"
     ],
     "gomoddirectives": [
+      "golden",
       "isolate"
     ],
     "gomodguard": [
+      "golden",
       "isolate"
     ],
     "gomodguard_v2": [
+      "golden",
       "isolate"
     ],
     "goprintffuncname": [
+      "golden",
       "isolate"
     ],
     "gosmopolitan": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -1889,6 +2035,9 @@
     "govet/buildtag": [
       "golden"
     ],
+    "govet/cgocall": [
+      "golden"
+    ],
     "govet/composites": [
       "golden",
       "oss"
@@ -1896,6 +2045,9 @@
     "govet/copylocks": [
       "golden",
       "oss"
+    ],
+    "govet/deepequalerrors": [
+      "golden"
     ],
     "govet/defers": [
       "golden"
@@ -1909,7 +2061,16 @@
       "isolate",
       "oss"
     ],
+    "govet/fieldalignment": [
+      "golden"
+    ],
+    "govet/findcall": [
+      "golden"
+    ],
     "govet/hostport": [
+      "golden"
+    ],
+    "govet/httpmux": [
       "golden"
     ],
     "govet/httpresponse": [
@@ -1936,10 +2097,22 @@
     "govet/nilfunc": [
       "golden"
     ],
+    "govet/nilness": [
+      "golden",
+      "unit"
+    ],
     "govet/printf": [
       "golden",
       "isolate",
-      "oss"
+      "oss",
+      "unit"
+    ],
+    "govet/reflectvaluecompare": [
+      "golden"
+    ],
+    "govet/shadow": [
+      "golden",
+      "unit"
     ],
     "govet/shift": [
       "golden"
@@ -1951,9 +2124,15 @@
       "golden",
       "unit"
     ],
+    "govet/sortslice": [
+      "golden"
+    ],
     "govet/stdmethods": [
       "golden",
       "oss"
+    ],
+    "govet/stdversion": [
+      "golden"
     ],
     "govet/stringintconv": [
       "golden"
@@ -1977,7 +2156,8 @@
     ],
     "govet/unreachable": [
       "golden",
-      "isolate"
+      "isolate",
+      "unit"
     ],
     "govet/unsafeptr": [
       "golden"
@@ -1985,19 +2165,26 @@
     "govet/unusedresult": [
       "golden"
     ],
+    "govet/unusedwrite": [
+      "golden"
+    ],
     "govet/waitgroup": [
       "golden"
     ],
     "grouper": [
+      "golden",
       "isolate"
     ],
     "iface": [
+      "golden",
       "isolate"
     ],
     "importas": [
+      "golden",
       "isolate"
     ],
     "inamedparam": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2009,6 +2196,7 @@
       "unit"
     ],
     "interfacebloat": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2018,9 +2206,11 @@
       "oss"
     ],
     "iotamixing": [
+      "golden",
       "isolate"
     ],
     "ireturn": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2030,16 +2220,20 @@
       "oss"
     ],
     "loggercheck": [
+      "golden",
       "isolate"
     ],
     "maintidx": [
+      "golden",
       "isolate",
       "oss"
     ],
     "makezero": [
+      "golden",
       "isolate"
     ],
     "mirror": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2050,6 +2244,7 @@
       "unit"
     ],
     "mnd": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2060,13 +2255,16 @@
       "regress"
     ],
     "musttag": [
+      "golden",
       "isolate"
     ],
     "nakedret": [
+      "golden",
       "isolate",
       "oss"
     ],
     "nestif": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2076,22 +2274,27 @@
       "oss"
     ],
     "nilnesserr": [
+      "golden",
       "isolate"
     ],
     "nilnil": [
       "golden",
       "isolate",
-      "oss"
+      "oss",
+      "unit"
     ],
     "nlreturn": [
+      "golden",
       "isolate",
       "oss"
     ],
     "noctx": [
+      "golden",
       "isolate",
       "oss"
     ],
     "noinlineerr": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2102,41 +2305,51 @@
       "unit"
     ],
     "nonamedreturns": [
+      "golden",
       "isolate",
       "oss"
     ],
     "nosprintfhostport": [
+      "golden",
       "isolate"
     ],
     "paralleltest": [
+      "golden",
       "isolate",
       "oss"
     ],
     "perfsprint": [
+      "golden",
       "isolate",
       "oss"
     ],
     "prealloc": [
+      "golden",
       "isolate",
       "oss"
     ],
     "predeclared": [
+      "golden",
       "isolate",
       "oss"
     ],
     "promlinter": [
+      "golden",
       "isolate",
       "oss"
     ],
     "protogetter": [
       "golden",
       "isolate",
-      "oss"
+      "oss",
+      "unit"
     ],
     "reassign": [
+      "golden",
       "isolate"
     ],
     "recvcheck": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2381,10 +2594,16 @@
       "golden",
       "unit"
     ],
+    "revive/marshal-receiver": [
+      "golden"
+    ],
     "revive/max-control-nesting": [
       "golden",
       "oss",
       "unit"
+    ],
+    "revive/max-public-structs": [
+      "golden"
     ],
     "revive/modifies-parameter": [
       "golden",
@@ -2395,6 +2614,7 @@
       "unit"
     ],
     "revive/multiline-if-init": [
+      "golden",
       "unit"
     ],
     "revive/nested-structs": [
@@ -2442,6 +2662,9 @@
       "oss",
       "unit"
     ],
+    "revive/redundant-build-tag": [
+      "golden"
+    ],
     "revive/redundant-import-alias": [
       "golden",
       "unit"
@@ -2449,6 +2672,12 @@
     "revive/redundant-test-main-exit": [
       "golden",
       "unit"
+    ],
+    "revive/specify-disable-reason": [
+      "golden"
+    ],
+    "revive/specify-disable-rule": [
+      "golden"
     ],
     "revive/string-format": [
       "golden",
@@ -2544,9 +2773,15 @@
       "golden",
       "unit"
     ],
+    "revive/use-slices-concat": [
+      "golden"
+    ],
     "revive/use-slices-sort": [
       "golden",
       "unit"
+    ],
+    "revive/use-waitgroup-go": [
+      "golden"
     ],
     "revive/useless-break": [
       "golden",
@@ -2573,32 +2808,40 @@
       "unit"
     ],
     "rowserrcheck": [
+      "golden",
       "isolate"
     ],
     "sloglint": [
+      "golden",
       "isolate",
       "oss"
     ],
     "spancheck": [
+      "golden",
       "isolate",
       "oss"
     ],
     "sqlclosecheck": [
+      "golden",
       "isolate",
       "oss"
     ],
     "swaggo": [
+      "golden",
       "isolate"
     ],
     "tagalign": [
+      "golden",
       "isolate",
       "oss"
     ],
     "tagliatelle": [
+      "golden",
       "isolate",
       "oss"
     ],
     "testableexamples": [
+      "golden",
       "isolate"
     ],
     "testifylint": [
@@ -2608,19 +2851,26 @@
       "regress"
     ],
     "testpackage": [
+      "golden",
       "isolate",
       "oss"
     ],
     "thelper": [
+      "golden",
       "isolate",
       "oss",
       "unit"
     ],
     "tparallel": [
+      "golden",
       "isolate",
       "oss"
     ],
+    "typecheck": [
+      "golden"
+    ],
     "unconvert": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2630,6 +2880,7 @@
       "oss"
     ],
     "unqueryvet": [
+      "golden",
       "isolate"
     ],
     "unused": [
@@ -2640,31 +2891,38 @@
       "unit"
     ],
     "usestdlibvars": [
+      "golden",
       "isolate",
       "oss"
     ],
     "usetesting": [
+      "golden",
       "isolate"
     ],
     "varnamelen": [
+      "golden",
       "isolate",
       "oss"
     ],
     "wastedassign": [
+      "golden",
       "isolate",
       "oss"
     ],
     "whitespace": [
+      "golden",
       "isolate",
       "oss",
       "regress",
       "unit"
     ],
     "wrapcheck": [
+      "golden",
       "isolate",
       "oss"
     ],
     "wsl": [
+      "golden",
       "isolate",
       "oss"
     ],
@@ -2674,13 +2932,14 @@
       "oss"
     ],
     "zerologlint": [
+      "golden",
       "isolate"
     ]
   },
   "scanned_artifacts": {
-    "golden": 14987,
-    "isolate": 9329,
-    "oss": 1081,
-    "regress": 209
+    "golden": 156600,
+    "isolate": 103245,
+    "oss": 3953,
+    "regress": 1230
   }
 }

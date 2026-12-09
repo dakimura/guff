@@ -8,10 +8,10 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 
 | 状態 | 意味 | 件数 | 割合 |
 |------|------|-----:|-----:|
-| `fired` | golden / isolate / OSS / regress の実行で発火した | 554 | 99.3% |
-| `unit-only` | Rust 単体テストが ID に言及するのみ（静的スキャン。golangci-lint との突合なし） | 1 | 0.2% |
-| `never` | **どこでも発火していない** | 3 | 0.5% |
-| — | **合計** | **558** | 100.0% |
+| `fired` | golden / isolate / OSS / regress の実行で発火した | 584 | 99.8% |
+| `unit-only` | Rust 単体テストが ID に言及するのみ（静的スキャン。golangci-lint との突合なし） | 0 | 0.0% |
+| `never` | **どこでも発火していない** | 1 | 0.2% |
+| — | **合計** | **585** | 100.0% |
 
 ## linter 別
 
@@ -42,6 +42,7 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 | errorlint | 1 | 1 | 0 | 0 |
 | exhaustive | 1 | 1 | 0 | 0 |
 | exhaustruct | 1 | 1 | 0 | 0 |
+| exhaustruct_v5 | 1 | 1 | 0 | 0 |
 | exptostd | 1 | 1 | 0 | 0 |
 | fatcontext | 1 | 1 | 0 | 0 |
 | forbidigo | 1 | 1 | 0 | 0 |
@@ -56,7 +57,7 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 | gochecksumtype | 1 | 1 | 0 | 0 |
 | gocognit | 1 | 1 | 0 | 0 |
 | goconst | 1 | 1 | 0 | 0 |
-| gocritic | 107 | 106 | 0 | 1 |
+| gocritic | 107 | 107 | 0 | 0 |
 | gocyclo | 1 | 1 | 0 | 0 |
 | godoclint | 1 | 1 | 0 | 0 |
 | godot | 1 | 1 | 0 | 0 |
@@ -70,9 +71,9 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 | gomodguard | 1 | 1 | 0 | 0 |
 | gomodguard_v2 | 1 | 1 | 0 | 0 |
 | goprintffuncname | 1 | 1 | 0 | 0 |
-| gosec | 42 | 42 | 0 | 0 |
+| gosec | 52 | 52 | 0 | 0 |
 | gosmopolitan | 1 | 1 | 0 | 0 |
-| govet | 34 | 32 | 0 | 2 |
+| govet | 44 | 43 | 0 | 1 |
 | grouper | 1 | 1 | 0 | 0 |
 | iface | 1 | 1 | 0 | 0 |
 | importas | 1 | 1 | 0 | 0 |
@@ -110,12 +111,12 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 | protogetter | 1 | 1 | 0 | 0 |
 | reassign | 1 | 1 | 0 | 0 |
 | recvcheck | 1 | 1 | 0 | 0 |
-| revive | 100 | 99 | 1 | 0 |
+| revive | 105 | 105 | 0 | 0 |
 | rowserrcheck | 1 | 1 | 0 | 0 |
 | sloglint | 1 | 1 | 0 | 0 |
 | spancheck | 1 | 1 | 0 | 0 |
 | sqlclosecheck | 1 | 1 | 0 | 0 |
-| staticcheck | 160 | 160 | 0 | 0 |
+| staticcheck | 161 | 161 | 0 | 0 |
 | swaggo | 1 | 1 | 0 | 0 |
 | tagalign | 1 | 1 | 0 | 0 |
 | tagliatelle | 1 | 1 | 0 | 0 |
@@ -138,10 +139,9 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 | wsl_v5 | 1 | 1 | 0 | 0 |
 | zerologlint | 1 | 1 | 0 | 0 |
 
-## 一度も発火していない check（3 件）
+## 一度も発火していない check（1 件）
 
-- **gocritic** (1): `gocritic/whyNoLint`
-- **govet** (2): `govet/cgocall`, `govet/framepointer`
+- **govet** (1): `govet/framepointer`
 
 ## `#[ignore]` されたテストが言及する check（1 件）
 
@@ -150,18 +150,18 @@ recall バグがあっても既存のどのゲートにも現れない。ここ�
 
 | check | 状態 | `#[ignore]` されたテスト |
 |-------|------|--------------------------|
-| `govet/tests` | fired | crates/guff-packages/tests/embed_multiroot.rs:11 — requires go on PATH; run with cargo test -p guff-packages -- --ignored |
+| `govet/tests` | fired | crates/guff-packages/tests/cgo_test_variant_files.rs:40 — requires go (and a C toolchain) on PATH; run with cargo test -p guff-packages -- --ignored<br>crates/guff-packages/tests/embed_multiroot.rs:11 — requires go on PATH; run with cargo test -p guff-packages -- --ignored |
 
-## インベントリ外の check ID（1 件）
+## インベントリ外の check ID（3 件）
 
 実行結果には出たが、インベントリ抽出が拾えていない ID。抽出器のバグか、
 guff が宣言していない名前を描画している。
 
-`SA9010`
+`revive/specify-disable-reason`, `revive/specify-disable-rule`, `typecheck`
 
 ## 集計の元データ
 
-- 走査した実行アーティファクト: `{'golden': 14987, 'isolate': 9329, 'oss': 1081, 'regress': 209}`
-- インベントリ: 558 checks / 114 linters
+- 走査した実行アーティファクト: `{'golden': 156600, 'isolate': 103245, 'oss': 3953, 'regress': 1230}`
+- インベントリ: 585 checks / 115 linters
 - `unit` は Rust テストソースの静的スキャン（下限値）。ID に言及していることの証明であって、
   golangci-lint と突き合わせている証明ではない。
