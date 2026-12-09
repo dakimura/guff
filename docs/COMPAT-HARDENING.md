@@ -39869,3 +39869,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **config**: `TestAnalyzer` はフラグを 1 つずつ反転してそのディレクトリを読む。golangci の settings に写して、whole tree を既定設定で読む `perfsprint-upstream`＋反転 1 つにつき 1 case（without-{integer-format,int-conversion,error-format,errorf,string-format,sprintf1,strconcat,bool-format,hex-format}、with-err-error、loop-other-ops: true、concat-loop: false）の計 13 case。golangci の既定は上流 `New()` と違い concat-loop も on。`fiximports` は golangci の wrapper が常に `false` を渡し設定も無いので、with-fiximports は concat-loop 系 case と whole tree で読むだけ（`// want "Fix imports"` は出ない）。`without-sprint1` は上流の test が読まない（`sprint1` フラグは無い）残骸だが whole tree と sprintf1 case に入れた。
 - **測定**: 13 case（計 2,154 keys。whole tree 1,193）が main のまま全件一致、fix の expected 13 も一致。各反転 case の件数は上流の `// want`（Fix imports を除く）と一致（例: err-error 109、integer-format 30、int-conversion 51）＝ golangci・guff・上流の三者が同じ。COMPATIBILITY.md の「fiximports は DEFERRED」は golangci では到達しない機能なので対象外に改めた。
 - **次**: bodyclose（17。直接 import で package ごと skip する罠に注意）、gocyclo（14）、noctx（7）が上流 golden 未入り。
+
+### 2026-12-09 — gocyclo: `//gocyclo:ignore` を移植、上流 testdata を golden に
+
+- **見つけ方**: `gocyclo.rs` 冒頭の `DEFERRED: gocyclo:ignore`（scout）。fzipp/gocyclo v0.6.0（2.15.0 の pin）の `directives.go` は v0.2.0 からあり、golangci の wrapper が呼ぶ `AnalyzeASTFile` でも効く＝本物の取りこぼし。`//gocyclo:ignore` を付けた関数を guff だけが報告していた。
+- **上流の規則**: 接頭辞 `//gocyclo:`（空白なし）の後ろを `TrimSpace` して `ignore` と完全一致。FuncDecl は `decl.Doc`、`var f = func(){}` は **spec ではなく GenDecl の doc**（グループ内の spec doc は効かず、GenDecl の doc はグループ内の全リテラルを外す）。analysis AST はコメントなしでパースされるので、gocognit と同じく `//gocyclo:` を含むファイルだけ `reparse_with_comments` して位置で照合する。
+- **fixture**: 上流 `testdata/*.go` 8 本を無修正で vendor（`./...` は testdata/ を読まないので case では `upstream/` に置く）＋ directive の置き場所 20 形の `shapes/shapes.go`（2 行目・末尾空白・`//gocyclo: ignore`・余計な語・大文字・block comment・離れたコメント・行末・本体内・method・generic receiver・grouped spec・grouped GenDecl・`var a, b = func…`・`const`）。`min-complexity` 0 と 1 の 2 case（既定 30 では 0 件）。
+- **測定**: 新 case 2（42＋33 keys）が上流と全件一致。unit test で ignores.go の 2 件（上流 analyze_test の期待どおり）と shapes の 12 件を名前で固定。doc を analysis AST から直接読む初版は、コメントが無いので ignore 付き関数を全部報告した（unit test で検出）。
+- **次**: bodyclose（17。直接 import で skip の罠）、noctx（7）が上流 golden 未入り。COMPATIBILITY.md の gocognit 行の「ignore は DEFERRED」は実装済み（`gocognit.rs` `ignored_funcs`）で腐っている可能性が高い。上流と照合してから直す。

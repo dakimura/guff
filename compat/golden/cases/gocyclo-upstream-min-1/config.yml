@@ -1,0 +1,21 @@
+# Golden case: fzipp/gocyclo v0.6.0's own testdata with min-complexity: 1
+# (upstream keeps complexity > min, so 1 reports everything with a branch).
+# The default (30) reports nothing on this tree. See sources.txt.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocyclo
+  settings:
+    gocyclo:
+      min-complexity: 1
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

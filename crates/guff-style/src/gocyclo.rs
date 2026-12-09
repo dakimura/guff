@@ -3,11 +3,14 @@
 //!
 //! Default matches golangci-lint: `min-complexity=30`.
 //!
-//! DEFERRED: `gocyclo:ignore` directive support.
+//! `//gocyclo:ignore` in a declaration's doc comment drops the function from
+//! the stats (upstream `directives.go`).
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use guff::ast::{Decl, Expr, FuncDecl, Spec};
+use guff::ast::{CommentGroup, Decl, Expr, File, FuncDecl, Spec};
+use guff_analysis::comments::{file_source_contains, reparse_with_comments};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::passes::inspect;
@@ -34,6 +37,47 @@ fn func_name(fn_: &FuncDecl) -> String {
         }
     }
     fn_.name.name.clone()
+}
+
+/// Upstream `parseDirectives(doc).HasIgnore()`: a comment whose text starts
+/// with `//gocyclo:` (no space) and whose remainder, `strings.TrimSpace`d, is
+/// exactly `ignore`.
+fn has_ignore_directive(doc: Option<&CommentGroup>) -> bool {
+    doc.is_some_and(|doc| {
+        doc.list.iter().any(|c| {
+            c.text
+                .strip_prefix("//gocyclo:")
+                .is_some_and(|rest| rest.trim() == "ignore")
+        })
+    })
+}
+
+/// Declarations whose doc carries the directive, keyed by the analysis
+/// position of the FuncDecl's `func` keyword / the GenDecl's token. The
+/// analysis AST has no comments, so a file that mentions `//gocyclo:` at all
+/// is reparsed with them (as `gocognit` does).
+///
+/// The raw-byte guard misses a `\r` inside the prefix (`//gocy\rclo:ignore`),
+/// which Go's scanner strips from `//` comments; gocognit shares the hole.
+fn ignored_decls(pass: &Pass<'_>, file: &File) -> HashSet<i64> {
+    let mut out = HashSet::new();
+    if !file_source_contains(pass, file, b"//gocyclo:") {
+        return out;
+    }
+    let Some(r) = reparse_with_comments(pass, file) else {
+        return out;
+    };
+    for decl in &r.file.decls {
+        let (doc, pos) = match decl {
+            Decl::FuncDecl(f) => (f.doc.as_ref(), f.ty.pos()),
+            Decl::GenDecl(g) => (g.doc.as_ref(), g.tok_pos),
+            _ => continue,
+        };
+        if has_ignore_directive(doc) {
+            out.insert(r.rebase(pos).0);
+        }
+    }
+    out
 }
 
 fn complexity(root: NodeRef<'_>) -> usize {
@@ -94,9 +138,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let mut pending = Vec::new();
     for file in pass.files() {
+        let ignored = ignored_decls(pass, file);
         for decl in &file.decls {
             match decl {
                 Decl::FuncDecl(f) => {
+                    if ignored.contains(&f.ty.pos().0) {
+                        continue;
+                    }
                     report_if_high(
                         &func_name(f),
                         // `addStatIfNotIgnored(decl, …)` records `node.Pos()`.
@@ -107,6 +155,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     );
                 }
                 Decl::GenDecl(g) => {
+                    // Upstream passes `decl.Doc` — the GenDecl's, never the
+                    // spec's — for every literal in the declaration, so a
+                    // directive on a spec inside `var ( … )` does nothing.
+                    if ignored.contains(&g.tok_pos.0) {
+                        continue;
+                    }
                     for spec in &g.specs {
                         let Spec::ValueSpec(vs) = spec else {
                             continue;
