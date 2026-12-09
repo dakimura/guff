@@ -39862,3 +39862,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **guff 固有の 2 点**: (1) universe 定数（true/false/iota）の判定。上流は `o.Parent() == types.Universe` だが guff の universe オブジェクトは parent を持つので、旧実装の `parent().is_none()` は常に偽で `b := true` と `defer func(x any){}(true)` が「共有」になっていた。package の有無で判定する。(2) **guff の parser は非グループ宣言の spec に GenDecl の doc を写す**（go/parser は `f(nil, keyword, 0)`）。`asGenDeclWithValueSpecs` が `// want` コメント付きの `var a = 1` をグルーピング不可と判断し、fix tier だけが 5 case 落ちた。parser は他の linter が依存しうるので触らず、wsl 側で「括弧の中の spec だけ Doc を見る」。
 - **測定**: 新しい golden case 20（計 1,192 keys、既定 352・all 657）が全件一致、fix の expected 18 も一致。既存の `wsl-v5`・`wsl` は不変。
 - **次**: perfsprint（上流 testdata 20 ファイル）、bodyclose（17）、gocyclo（14）、noctx（7）が上流 golden 未入り。
+
+### 2026-12-09 — perfsprint: 上流 testdata を golden に（差なし）
+
+- **見つけ方**: 上流 testdata が未 golden の linter の筆頭（scout）。perfsprint の golden は isolate 由来の `perfsprint`／`perfsprint-sprintf1` だけで、v0.10.1（2.15.0 の pin。`go mod download github.com/catenacyber/perfsprint@v0.10.1`）の `analyzer/testdata/src` 14 ディレクトリ 20 ファイルは未計測だった。`crates/guff-style/tests/testdata/perfsprint/upstream-v0.10.1/` に無修正で vendor（標準ライブラリしか import しないので stub 不要、全 package が型検査を通る）。
+- **config**: `TestAnalyzer` はフラグを 1 つずつ反転してそのディレクトリを読む。golangci の settings に写して、whole tree を既定設定で読む `perfsprint-upstream`＋反転 1 つにつき 1 case（without-{integer-format,int-conversion,error-format,errorf,string-format,sprintf1,strconcat,bool-format,hex-format}、with-err-error、loop-other-ops: true、concat-loop: false）の計 13 case。golangci の既定は上流 `New()` と違い concat-loop も on。`fiximports` は golangci の wrapper が常に `false` を渡し設定も無いので、with-fiximports は concat-loop 系 case と whole tree で読むだけ（`// want "Fix imports"` は出ない）。`without-sprint1` は上流の test が読まない（`sprint1` フラグは無い）残骸だが whole tree と sprintf1 case に入れた。
+- **測定**: 13 case（計 2,154 keys。whole tree 1,193）が main のまま全件一致、fix の expected 13 も一致。各反転 case の件数は上流の `// want`（Fix imports を除く）と一致（例: err-error 109、integer-format 30、int-conversion 51）＝ golangci・guff・上流の三者が同じ。COMPATIBILITY.md の「fiximports は DEFERRED」は golangci では到達しない機能なので対象外に改めた。
+- **次**: bodyclose（17。直接 import で package ごと skip する罠に注意）、gocyclo（14）、noctx（7）が上流 golden 未入り。

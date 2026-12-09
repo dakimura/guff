@@ -1,0 +1,18 @@
+# Golden case: perfsprint v0.10.1's own testdata, whole tree, golangci-lint's
+# default perfsprint settings (DefaultPerfSprint in pkg/config: everything on
+# except err-error and loop-other-ops; golangci forces fiximports off).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - perfsprint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

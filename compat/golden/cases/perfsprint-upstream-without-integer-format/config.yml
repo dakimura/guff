@@ -1,0 +1,21 @@
+# Golden case: perfsprint v0.10.1's own testdata with `integer-format: false`, the
+# directory upstream's TestAnalyzer runs with that flag flipped. Other settings
+# are golangci-lint's defaults. See perfsprint-upstream for the tree.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - perfsprint
+  settings:
+    perfsprint:
+      integer-format: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

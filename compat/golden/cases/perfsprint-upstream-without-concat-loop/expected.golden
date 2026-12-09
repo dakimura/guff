@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh perfsprint-upstream-without-concat-loop
+# Produced by running golangci-lint on compat/golden/cases/perfsprint-upstream-without-concat-loop/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+with-fiximports/c.go:13:27:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+with-fiximports/d.go:14:42:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+with-fiximports/e.go:9:27:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+with-fiximports/f.go:9:30:perfsprint::string-format: fmt.Sprintf can be replaced with just using the string
+with-fiximports/g.go:9:30:perfsprint::integer-format: fmt.Sprintf can be replaced with faster strconv.Itoa

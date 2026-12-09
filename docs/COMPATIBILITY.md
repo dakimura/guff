@@ -108,7 +108,7 @@
 | nonamedreturns | ✅ | |
 | nosprintfhostport | ✅ | |
 | paralleltest | ✅ | |
-| perfsprint | ✅ | fiximports は DEFERRED |
+| perfsprint | ✅ | fiximports は golangci が常に false を渡す（設定なし）ので対象外 |
 | prealloc | ✅ | |
 | predeclared | ✅ | |
 | promlinter | ✅ | |
