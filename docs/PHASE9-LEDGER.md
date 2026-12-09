@@ -707,7 +707,7 @@ golangci 側の wrapper（`pkg/golinters/<name>/`、`pkg/goformatters/golines/`�
 
 | # | upstream_path | kind | 要約 | guff の場所 | status | effort | upstream testdata |
 |---|---------------|------|------|-------------|--------|--------|-------------------|
-| X1 | passes/rowserr/rowserr.go `isErrCalledVisited` | behavior | phi の循環で無限再帰していた（2.14.0 は `fatal error: stack overflow` で落ちる、実測）。visited 集合で止めて両方の Query を報告。guff は AST 近似で再帰しないので同じ 2 件を出す | guff-error/src/rowserrcheck.rs:250-281 `handle_assign` | already-matches | S | testdata/src/a/phi_cycle.go（実測 9:30, 11:30 が一致） |
+| X1 | passes/rowserr/rowserr.go `isErrCalledVisited` | behavior | phi の循環で無限再帰していた（2.14.0 は `fatal error: stack overflow` で落ちる、実測）。visited 集合で止めて両方の Query を報告。guff は AST 近似で再帰しないので同じ 2 件を出す（2026-12-09 に SSA 移植へ置き換え、visited 集合も移植済み） | guff-error/src/rowserrcheck.rs `is_err_called_visited` | already-matches | S | testdata/src/a/phi_cycle.go（実測 9:30, 11:30 が一致） |
 | X2 | rowserr.go Doc 文言・`isErrInstruction` 抽出・sqlPkgs の初期化位置 | other | リファクタのみ | — | not-applicable | S | — |
 
 ###### canonicalheader（golangci fork a25c71c → e18e5c5）

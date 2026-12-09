@@ -1,0 +1,17 @@
+# Golden case: golangci/rowserrcheck e0740d52dee8's own testdata (the version
+# golangci-lint 2.15.0 pins), packages `a` (the one `rowserr_test.go` runs)
+# and `b`, vendored verbatim (MIT, LICENSE next to them).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - rowserrcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

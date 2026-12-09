@@ -116,7 +116,7 @@
 | reassign | ✅ | |
 | recvcheck | ✅ | |
 | revive | 🟡 | golint-default 23 + extended 76 = **99 rules**（`multiline-if-init` は上流 v1.15.0 に無いため `enable-all-rules` の集合外）。未実装 rule あり。99 rule を `compat/golden/cases/revive/` で有効化し、うち 91 が実際に発火して位置・メッセージまで突合済み |
-| rowserrcheck | 🟡 | AST 近似。SSA 完全パリティは DEFERRED |
+| rowserrcheck | ✅ | 上流 `errCallMissing`/`isErrCalledVisited`/`calledInFunc` を buildir SSA の referrer 走査としてそのまま移植（DebugRef は除外、可変長の末尾は go/ssa どおり詰めた扱い）。上流 e0740d5 testdata（`a`・`b`）を golden 化（`rowserrcheck-upstream`）＋形 33 件（`rowserrcheck-shapes`、interface の `Rows` を含む） |
 | sloglint | ✅ | |
 | spancheck | 🟡 | AST 近似（`defer End` / 関数内 `End`）。x/tools ctrlflow 完全パリティは DEFERRED |
 | sqlclosecheck | 🟡 | AST 近似。SSA 完全パリティは DEFERRED |

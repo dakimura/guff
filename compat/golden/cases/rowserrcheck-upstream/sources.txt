@@ -1,0 +1,12 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+# golangci/rowserrcheck e0740d52dee8 passes/rowserr/testdata/src/{a,b}.
+a/a.go  crates/guff-error/tests/testdata/rowserrcheck/upstream-e0740d52dee8/a/a.go
+a/db.go  crates/guff-error/tests/testdata/rowserrcheck/upstream-e0740d52dee8/a/db.go
+a/defer_crash.go  crates/guff-error/tests/testdata/rowserrcheck/upstream-e0740d52dee8/a/defer_crash.go
+a/issue1.go  crates/guff-error/tests/testdata/rowserrcheck/upstream-e0740d52dee8/a/issue1.go
+a/issue16.go  crates/guff-error/tests/testdata/rowserrcheck/upstream-e0740d52dee8/a/issue16.go
+a/issue3.go  crates/guff-error/tests/testdata/rowserrcheck/upstream-e0740d52dee8/a/issue3.go
+a/issue943.go  crates/guff-error/tests/testdata/rowserrcheck/upstream-e0740d52dee8/a/issue943.go
+a/phi_cycle.go  crates/guff-error/tests/testdata/rowserrcheck/upstream-e0740d52dee8/a/phi_cycle.go
+b/b.go  crates/guff-error/tests/testdata/rowserrcheck/upstream-e0740d52dee8/b/b.go

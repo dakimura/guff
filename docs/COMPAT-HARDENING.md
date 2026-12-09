@@ -39896,3 +39896,15 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **既知の差（旧実装から引き継ぎ、DEFERRED）**: `//bodyclose:handled` は依存側の宣言を名前で探す（`handled_decls`）。第 1 要素に `.` の無い module path の別 package の callee は見ない。キャッシュは import path をキーにしたプロセス全体のもので、test 版の package にだけある宣言は見落としうる。
 - **コスト**: bodyclose が buildir を要求するようになった。caddy で bodyclose 単独の config は wall 0.67s（asciicheck 単独は 0.65s）、peak RSS は約 +65MB。93 件が golangci と完全一致。staticcheck 系と併用するなら buildir は共有される。
 - **次**: sqlclosecheck・rowserrcheck も AST 近似のまま。上流は同じ gostaticanalysis 系の SSA referrer 走査なので、同じ手順（上流 testdata を golangci で測り、差があれば SSA で移植する）で進められる。
+
+### 2026-12-09 — rowserrcheck: AST 近似を上流の SSA referrer 走査の移植に置き換え、上流 testdata を golden に
+
+- **見つけ方**: 前 iter の「次」（scout）。golangci/rowserrcheck e0740d5（2.15.0 の pin。`go mod download` で取得）の testdata `a`・`b` を golangci と突き合わせたら、12 件中 guff 過剰 5・欠け 2。過剰はコピー経由の `rowsS := rows; rowsS.Err()`、呼ばれる closure の中の `Err`、本体のある関数に rows を渡す形、φ で合流してから `Err` する形。欠けは `_, err := db.Query(…)` と、結果を捨てる `db.Query(…)`。上流はこの 2 つを常に報告する。unit test の `ok.go` にあった `blankRows` も上流は報告していた（実測）ので、`bad.go` へ移した。
+- **実装**: 491 行の AST 近似を捨て、上流 `rowserr.go` の `errCallMissing`／`getCallReturnsRow`／`getRowsVal`／`isErrCalledVisited`／`calledInFunc`／`isRefFunc` を、共有 `buildir` の `src_funcs_with_methods` 上でそのまま移植した。bodyclose と同じく DebugRef を除き、callee への再帰は循環で切る。go/ssa との差で効いたものは 2 つある。
+  - (a) guff は可変長の末尾を展開して渡す。go/ssa は `[N]T` に Store して slice で渡すので、末尾に置いた rows の referrer は Call ではなく Store になる。上流は `variadicSink(rows)` を報告する。`packed_from` で、末尾にしか現れない値の Call を「referrer でない」として扱う。
+  - (b) interface の `Rows`（pgx 形）は `types.Implements` で判定する。guff の `Checker.implements` 相当は invalid な型（結果の無い呼び出し）を「実装する」と答えるので、API 版の `api_implements` を使う（取り違えると void 呼び出しがすべて報告される。shapes で 10 件）。
+  - 直接 import のゲート（isolate `rowserrcheck/indirect`）は解決済みの `imports()` で引く。
+- **fixture**: 上流 `a`・`b` を `rowserrcheck-upstream`（12 keys）に置いた。上流 testdata に無い形は `rowserrcheck-shapes`（33 keys）に置いた。中身はメソッド値・メソッド式・struct field・defer/go/呼ばれない closure・本体の無い callee・可変長（末尾・固定・spread）・invoke・φ・loop・package var の初期化子・interface `Rows` の `packages`。既存の `rowserrcheck` と `importescapegates` も一致した。実リポジトリでは clickhouse-go 28 件が完全一致し、goose・authelia・lnd は両側 0 件だった。
+- **セルフレビューで 1 件**: go/ssa は末尾が空でも可変長の slice（`nil:[]T`）を渡すので、`useOpts(q())`（`func useOpts(*sql.Rows, ...int)`）の引数は 2 つになり、`getRowsVal` は値を返さない。上流は報告する（実測、method 版も同じ）。guff は空の末尾を出さないので、可変長の呼び出しは引数が 1 つでも rows を返さないようにした（4 形を shapes に追加）。
+- **コスト**: rowserrcheck が buildir を要求するようになった。clickhouse-go で rowserrcheck 単独の config を測ると、peak RSS は約 +75MB、wall は +0.03〜0.13s だった（asciicheck 単独との交互 2 回）。staticcheck 系と併用するなら buildir は共有される。
+- **次**: sqlclosecheck（`crates/guff-context/src/sqlclosecheck.rs`、AST 近似、`src_func_decls` の最後の利用者）。上流 ryanrolds/sqlclosecheck v0.6.0 の testdata を同じ手順で測る。

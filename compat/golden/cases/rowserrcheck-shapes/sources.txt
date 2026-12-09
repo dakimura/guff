@@ -1,0 +1,5 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+rowsif/rowsif.go  crates/guff-error/tests/testdata/rowserrcheck/shapes/rowsif/rowsif.go
+shapes/more.go  crates/guff-error/tests/testdata/rowserrcheck/shapes/shapes/more.go
+shapes/shapes.go  crates/guff-error/tests/testdata/rowserrcheck/shapes/shapes/shapes.go

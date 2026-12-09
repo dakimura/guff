@@ -487,8 +487,8 @@ fn rowserrcheck_flags_missing_err() {
             .iter()
             .filter(|m| m.contains("rows.Err must be checked"))
             .count()
-            >= 2,
-        "expected ≥2 diagnostics (missing + reassign): {messages:?}"
+            == 3,
+        "expected 3 diagnostics (missing + reassign + blank): {messages:?}"
     );
 }
 

@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh rowserrcheck-upstream
+# Produced by running golangci-lint on compat/golden/cases/rowserrcheck-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+a/a.go:9:21:rowserrcheck::rows.Err must be checked
+a/a.go:41:23:rowserrcheck::rows.Err must be checked
+a/a.go:47:22:rowserrcheck::rows.Err must be checked
+a/a.go:53:22:rowserrcheck::rows.Err must be checked
+a/a.go:62:20:rowserrcheck::rows.Err must be checked
+a/a.go:69:10:rowserrcheck::rows.Err must be checked
+a/a.go:81:21:rowserrcheck::rows.Err must be checked
+a/issue943.go:45:23:rowserrcheck::rows.Err must be checked
+a/issue943.go:47:23:rowserrcheck::rows.Err must be checked
+a/issue943.go:80:21:rowserrcheck::rows.Err must be checked
+a/phi_cycle.go:9:30:rowserrcheck::rows.Err must be checked
+a/phi_cycle.go:11:30:rowserrcheck::rows.Err must be checked
