@@ -9,7 +9,7 @@ use std::sync::Arc;
 use guff::ast::{
     BasicLit, BinaryExpr, CallExpr, Expr, File, Ident, IndexExpr, SelectorExpr, StarExpr, UnaryExpr,
 };
-use guff::parser::{parse_file, COMMENTS_ONLY};
+use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::position::FileSet;
 use guff::scanner::{Scanner, SCAN_COMMENTS};
 use guff::token::Token;
@@ -369,6 +369,76 @@ thread_local! {
     /// Reparses for the package currently being linted, keyed by path.
     static REPARSE_CACHE: RefCell<HashMap<PathBuf, Option<Arc<Reparsed>>>> =
         RefCell::new(HashMap::new());
+    /// [`reparse_decls_with_comments`] results, keyed by path. Kept apart from
+    /// `REPARSE_CACHE` so a rule that reads body comments never gets one.
+    static DECL_REPARSE_CACHE: RefCell<HashMap<PathBuf, Option<Arc<Reparsed>>>> =
+        RefCell::new(HashMap::new());
+    /// Set by `revive::run` when an enabled rule reparses every file in full
+    /// anyway (empty-lines, comments-density): a decl-only reparse would then
+    /// be a second parse of the same file, not a cheaper first one.
+    static FULL_REPARSE_WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// See `FULL_REPARSE_WANTED`. Set once per package, before any rule runs.
+pub fn set_full_reparse_wanted(wanted: bool) {
+    FULL_REPARSE_WANTED.with(|c| c.set(wanted));
+}
+
+/// The mode of [`reparse_decls_with_comments`]: comments, but function bodies
+/// skipped byte by byte (PERF_TASKS_V9 §V9-51, as godot's `DECL_SCOPE_MODE`
+/// and gocritic's `DECL_REPARSE_MODE`). Docs of top-level declarations, their
+/// specs and fields come out the same, and the next declaration's doc group is
+/// still formed after the body's `}` token. Comments *inside* a body are not
+/// in `File.comments`, and no node id is stamped.
+const DECL_REPARSE_MODE: Mode =
+    Mode(COMMENTS_ONLY.0 | SKIP_FUNC_BODIES.0 | SKIP_STAMP_NODE_IDS.0);
+
+/// Like [`reparse_with_comments`], for a rule that reads only declaration-level
+/// comments (docs of top-level declarations, specs and fields) and never a
+/// node id: the reparse skips function bodies.
+///
+/// The body skipper does not register a `//line` or `/*line` directive inside
+/// a body, so a position after one would land on another line; such a file
+/// takes the full reparse. A full reparse already in the cache is reused (it
+/// is a superset), and so is one when a rule of this run will make it anyway
+/// ([`set_full_reparse_wanted`]).
+pub fn reparse_decls_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<Arc<Reparsed>> {
+    if FULL_REPARSE_WANTED.with(std::cell::Cell::get) {
+        return reparse_with_comments(path, cached);
+    }
+    if let Some(hit) = REPARSE_CACHE.with(|c| c.borrow().get(path).cloned()) {
+        return hit;
+    }
+    if let Some(hit) = DECL_REPARSE_CACHE.with(|c| c.borrow().get(path).cloned()) {
+        return hit;
+    }
+    let owned;
+    let src: &[u8] = if let Some(b) = cached {
+        b
+    } else {
+        match fs::read(path) {
+            Ok(b) => {
+                owned = b;
+                &owned
+            }
+            Err(_) => return reparse_with_comments(path, None),
+        }
+    };
+    if has_line_directive(src) {
+        return reparse_with_comments(path, Some(src));
+    }
+    let parsed = parse_with_mode(path, Some(src), DECL_REPARSE_MODE).map(Arc::new);
+    DECL_REPARSE_CACHE.with(|c| {
+        c.borrow_mut().insert(path.to_path_buf(), parsed.clone());
+    });
+    parsed
+}
+
+/// Whether `src` may hold a `//line` or `/*line` directive (godot's
+/// `bodies_are_invisible` test: a byte search, so a match in a string literal
+/// only costs the full reparse).
+fn has_line_directive(src: &[u8]) -> bool {
+    src.windows(7).any(|w| w == b"//line " || w == b"/*line ")
 }
 
 /// Re-parse `path` with `PARSE_COMMENTS`, reusing the result within a package.
@@ -395,6 +465,10 @@ pub fn reparse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<Arc<R
 }
 
 fn parse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<Reparsed> {
+    parse_with_mode(path, cached, COMMENTS_ONLY)
+}
+
+fn parse_with_mode(path: &Path, cached: Option<&[u8]>, mode: Mode) -> Option<Reparsed> {
     let owned;
     let src: &[u8] = if let Some(b) = cached {
         b
@@ -404,7 +478,7 @@ fn parse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<Reparsed> {
     };
     let name = path.file_name()?.to_str()?;
     let fset = FileSet::new();
-    let file = parse_file(&fset, name, src, COMMENTS_ONLY).ok()?;
+    let file = parse_file(&fset, name, src, mode).ok()?;
     Some(Reparsed { fset, file })
 }
 
@@ -412,6 +486,7 @@ fn parse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<Reparsed> {
 /// finished package do not outlive it.
 pub fn clear_reparse_cache() {
     REPARSE_CACHE.with(|c| c.borrow_mut().clear());
+    DECL_REPARSE_CACHE.with(|c| c.borrow_mut().clear());
 }
 
 /// One comment, with its position already in `pass.fset()`.

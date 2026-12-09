@@ -30,6 +30,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // Rules that read comments share one PARSE_COMMENTS reparse per file; the
     // cache is scoped to this package so its ASTs are dropped with it.
     crate::util::clear_reparse_cache();
+    crate::util::set_full_reparse_wanted(
+        config::rule_enabled(pass, "empty-lines") || config::rule_enabled(pass, "comments-density"),
+    );
     let mut failures = rules::run_enabled_rules(pass);
     // What a typed rule reported from guff's own types, it reports only if
     // revive's own type check agrees (see `revive_types`). That check can

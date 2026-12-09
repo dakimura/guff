@@ -39,6 +39,15 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
         // always report positions from the package's shared FileSet (`file`) —
         // a private FileSet would assign unrelated offsets and diagnostics would
         // map onto the wrong source files after JSON formatting.
+        // Only a blank import can be reported (`check_file` skips every other
+        // spec, on either path), so a file without one needs no reparse
+        // (PERF_TASKS_V9 §V9-51).
+        if !import_specs(file)
+            .iter()
+            .any(|s| s.name.as_ref().is_some_and(is_blank))
+        {
+            continue;
+        }
         if let Some(path) = paths.get(i) {
             if let Some(rp) = reparse_with_comments(path, pass.pkg().source_bytes(i)) {
                 check_file(file, &rp.file, &rp.fset, pass.fset(), &mut failures);
