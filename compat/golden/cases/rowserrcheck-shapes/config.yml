@@ -1,0 +1,24 @@
+# Golden case: rowserrcheck shapes upstream's testdata does not cover, each
+# measured against golangci-lint 2.15.0 — copies, method values and
+# expressions, struct fields, captured rows (called, deferred, go, uncalled
+# closures), callees with and without bodies, variadic tails (which go/ssa
+# packs into a slice), invoke calls, phis, loops, package-var initializers,
+# and a `packages` entry whose `Rows` is an interface (rowsif), as pgx's is.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - rowserrcheck
+  settings:
+    rowserrcheck:
+      packages:
+        - example.com/shapes/rowsif
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

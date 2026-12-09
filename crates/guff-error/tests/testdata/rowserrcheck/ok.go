@@ -35,10 +35,3 @@ func returnsRowsNamed() (*sql.Rows, error) {
 	}
 	return rows, nil
 }
-
-func blankRows() {
-	_, err := db.Query("select 1")
-	if err != nil {
-		return
-	}
-}

@@ -1,0 +1,41 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh rowserrcheck-shapes
+# Produced by running golangci-lint on compat/golden/cases/rowserrcheck-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+shapes/more.go:24:21:rowserrcheck::rows.Err must be checked
+shapes/more.go:29:21:rowserrcheck::rows.Err must be checked
+shapes/more.go:34:21:rowserrcheck::rows.Err must be checked
+shapes/more.go:44:21:rowserrcheck::rows.Err must be checked
+shapes/more.go:49:21:rowserrcheck::rows.Err must be checked
+shapes/more.go:83:21:rowserrcheck::rows.Err must be checked
+shapes/more.go:95:27:rowserrcheck::rows.Err must be checked
+shapes/more.go:105:21:rowserrcheck::rows.Err must be checked
+shapes/more.go:120:11:rowserrcheck::rows.Err must be checked
+shapes/more.go:124:11:rowserrcheck::rows.Err must be checked
+shapes/more.go:128:16:rowserrcheck::rows.Err must be checked
+shapes/more.go:132:11:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:23:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:33:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:38:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:49:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:55:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:62:26:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:73:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:80:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:85:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:99:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:105:22:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:134:20:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:147:20:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:158:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:164:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:171:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:176:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:181:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:186:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:193:21:rowserrcheck::rows.Err must be checked
+shapes/shapes.go:209:21:rowserrcheck::rows.Err must be checked
