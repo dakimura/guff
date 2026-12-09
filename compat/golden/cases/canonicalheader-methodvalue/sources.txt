@@ -1,0 +1,4 @@
+# guff's own shapes, written against lasiar/canonicalheader v1.1.3 analyzer.go.
+a.go  crates/guff-style/tests/testdata/canonicalheader/methodvalue/a.go
+b.go  crates/guff-style/tests/testdata/canonicalheader/methodvalue/b.go
+c.go  crates/guff-style/tests/testdata/canonicalheader/methodvalue/c.go

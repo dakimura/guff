@@ -7,13 +7,15 @@
 //! (ETag, WWW-Authenticate, X-Request-ID, …) and any configured `exclusions`
 //! are the canonical spelling. SuggestedFix for string literals only.
 //!
-//! DEFERRED (see DEVELOPMENT.md R13): method-value calls (`f := h.Get`),
-//! nested type-cast unwrapping of the key arg.
+//! Method values called through a local (`get := h.Get; get("x")`) are
+//! reported the way upstream's `*types.Var` branch finds them: through
+//! go/parser's per-file `Ident.Obj.Decl` (see [`assigned_header_method`]).
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use guff::ast::{BasicLit, CallExpr, Expr};
+use guff::ast::{AssignStmt, BasicLit, CallExpr, Expr, File, Ident};
 use guff::token::Token;
 use guff::walk::{preorder, NodeRef};
 use guff_analysis::code::{expr_to_string, type_func_name};
@@ -21,7 +23,10 @@ use guff_analysis::passes::inspect;
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
-use guff_types::ObjectData;
+use guff_types::alias::unalias_readonly;
+use guff_types::arena::TypeData;
+use guff_types::arena::ObjectId;
+use guff_types::{ObjectData, TypeId};
 
 use crate::options::CanonicalheaderOptions;
 
@@ -181,6 +186,8 @@ fn canonical_header_key(s: &str, exclusions: &HashMap<String, String>) -> String
     }
 }
 
+/// The direct-call branch (`typeutil.Callee` is a `*types.Func`): a method
+/// whose receiver is `net/http.Header`, named by `call.Fun`'s selector.
 fn is_header_method(pass: &Pass<'_>, call: &CallExpr) -> bool {
     let Some(info) = pass.types_info() else {
         return false;
@@ -243,42 +250,41 @@ impl KeyArg {
     }
 }
 
-fn peel_string_casts<'a>(pass: &Pass<'_>, mut expr: &'a Expr) -> &'a Expr {
-    // DEFERRED: full nested cast peel like upstream; stop at non-ident CallExpr.
+/// The cast peel: `Get(string(string(myString)))` reaches `myString`.
+/// Upstream stops — and drops the call, `None` here — when the inner call has
+/// no arguments or its callee's *recorded* type is a `*types.Signature` (a
+/// func or a plain func-typed variable). The assertion neither unaliases nor
+/// takes the underlying type, so a variable of a named or aliased func type
+/// and a builtin (`Typ[Invalid]`) are peeled like a conversion. A callee that
+/// is not an identifier ends the peel on the call itself, which no key matches.
+fn peel_string_casts<'a>(pass: &Pass<'_>, mut expr: &'a Expr) -> Option<&'a Expr> {
     loop {
         let Expr::CallExpr(c) = expr else {
             break;
         };
         if c.args.is_empty() {
-            break;
+            return None;
         }
         let Expr::Ident(fun) = c.fun.as_ref() else {
             break;
         };
-        let Some(info) = pass.types_info() else {
+        let Some(obj_id) = object_of(pass, fun) else {
             break;
         };
-        let Some(obj_id) = info
-            .uses
-            .get(&fun.id)
-            .copied()
-            .or_else(|| info.defs.get(&fun.id).copied().flatten())
-        else {
-            break;
-        };
-        let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-            break;
-        };
-        if matches!(artifacts.objects.get(obj_id), ObjectData::Func(_)) {
-            break;
+        let artifacts = pass.pkg().type_artifacts.as_ref()?;
+        if obj_id
+            .typ(&artifacts.objects)
+            .is_some_and(|t| matches!(artifacts.types.get(t), TypeData::Signature(_)))
+        {
+            return None;
         }
         expr = &c.args[0];
     }
-    expr
+    Some(expr)
 }
 
 fn key_arg(pass: &Pass<'_>, expr: &Expr) -> Option<KeyArg> {
-    let expr = peel_string_casts(pass, expr);
+    let expr = peel_string_casts(pass, expr)?;
     match expr {
         Expr::BasicLit(BasicLit {
             kind: Some(Token::STRING),
@@ -317,13 +323,126 @@ struct Pending {
     diag: Diagnostic,
 }
 
+fn object_of(pass: &Pass<'_>, ident: &Ident) -> Option<ObjectId> {
+    let info = pass.types_info()?;
+    info.uses
+        .get(&ident.id)
+        .copied()
+        .or_else(|| info.defs.get(&ident.id).copied().flatten())
+}
+
+/// `isHTTPHeader`: the type, unaliased (but not its underlying), is the named
+/// `net/http.Header`. A `*http.Header` is not.
+fn is_http_header(pass: &Pass<'_>, t: TypeId) -> bool {
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    let TypeData::Named(n) = artifacts.types.get(unalias_readonly(&artifacts.types, t)) else {
+        return false;
+    };
+    let obj = n.obj();
+    obj.name(&artifacts.objects) == "Header"
+        && obj
+            .pkg(&artifacts.objects)
+            .is_some_and(|p| artifacts.packages.get(p).path() == "net/http")
+}
+
+/// Every `:=` of one file, keyed by the position of each identifier it
+/// declares — the position go/types gives the declared `*types.Var`.
+/// Built on the first call through a variable in the file.
+struct DefineIndex<'a> {
+    file: &'a File,
+    cell: OnceCell<HashMap<i64, &'a AssignStmt>>,
+}
+
+impl<'a> DefineIndex<'a> {
+    fn get(&self) -> &HashMap<i64, &'a AssignStmt> {
+        self.cell.get_or_init(|| {
+            let mut out = HashMap::new();
+            preorder(NodeRef::File(self.file), |n| {
+                if let NodeRef::AssignStmt(a) = n {
+                    if a.tok == Some(Token::DEFINE) {
+                        for lhs in &a.lhs {
+                            if let Expr::Ident(id) = lhs {
+                                out.entry(id.name_pos.0).or_insert(a);
+                            }
+                        }
+                    }
+                }
+                true
+            });
+            out
+        })
+    }
+}
+
+/// Upstream's `*types.Var` branch: `get := h.Get; get("x")`. It reads
+/// `ident.Obj.Decl`, go/parser's per-file resolution — guff parses lint
+/// inputs with `SKIP_OBJECT_RESOLUTION`, so the parser's answer is rebuilt
+/// from the type checker's object:
+///
+/// * `Obj` is set only for a declaration in the same file; a package-level
+///   variable is never declared by `:=`, so "the object is declared by a `:=`
+///   of this file" covers it.
+/// * `Obj.Decl` is the `:=` that first declared the name — a redeclaring
+///   `get, err := …` keeps both the parser's `Obj` and go/types' object on the
+///   first one, so the object's position finds the same statement.
+/// * A `var` spec, a parameter, a named result and a `range` variable have a
+///   `Decl` that is not an `*ast.AssignStmt`: no `:=` is indexed at their
+///   position.
+///
+/// The rest is upstream's: the *last* LHS with the callee's name picks the
+/// RHS (none when the RHS is shorter, as in `a, b := f()`), which must be a
+/// bare selector whose `X` is an identifier of (an alias of) `http.Header`.
+/// The method name is the selector's, checked against the five methods later.
+fn assigned_header_method<'a>(
+    pass: &Pass<'_>,
+    call: &CallExpr,
+    defines: &DefineIndex<'a>,
+) -> Option<&'a str> {
+    let Expr::Ident(fun) = call.fun.as_ref() else {
+        return None;
+    };
+    let info = pass.types_info()?;
+    let obj = info.uses.get(&fun.id).copied()?;
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    if !matches!(artifacts.objects.get(obj), ObjectData::Var(_)) {
+        return None;
+    }
+    let decl = i64::from(obj.pos(&artifacts.objects));
+    if !(defines.file.file_start.0 <= decl && decl <= defines.file.file_end.0) {
+        return None;
+    }
+    let assign = *defines.get().get(&decl)?;
+    let idx = assign
+        .lhs
+        .iter()
+        .rposition(|lhs| matches!(lhs, Expr::Ident(id) if id.name == fun.name))?;
+    let Expr::SelectorExpr(sel) = assign.rhs.get(idx)? else {
+        return None;
+    };
+    let Expr::Ident(x) = sel.x.as_ref() else {
+        return None;
+    };
+    let x_obj = object_of(pass, x)?;
+    let t = x_obj.typ(&artifacts.objects)?;
+    if !is_http_header(pass, t) {
+        return None;
+    }
+    Some(sel.sel.name.as_str())
+}
+
 fn check_call(
     pass: &Pass<'_>,
     call: &CallExpr,
+    defines: &DefineIndex<'_>,
     exclusions: &HashMap<String, String>,
     pending: &mut Vec<Pending>,
 ) {
-    if !is_header_method(pass, call) || call.args.is_empty() {
+    let header_call = is_header_method(pass, call)
+        || assigned_header_method(pass, call, defines)
+            .is_some_and(|method| METHODS.contains(&method));
+    if !header_call || call.args.is_empty() {
         return;
     }
     let Some(arg) = key_arg(pass, &call.args[0]) else {
@@ -373,9 +492,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let exclusions = build_exclusions(&opts);
     let mut pending = Vec::new();
     for file in pass.files() {
+        let defines = DefineIndex {
+            file,
+            cell: OnceCell::new(),
+        };
         preorder(NodeRef::File(file), |n| {
             if let NodeRef::CallExpr(call) = n {
-                check_call(pass, call, &exclusions, &mut pending);
+                check_call(pass, call, &defines, &exclusions, &mut pending);
             }
             true
         });

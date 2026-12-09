@@ -1,0 +1,163 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh canonicalheader-methodvalue
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/canonicalheader-methodvalue/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.15.0
+
+--- a/a.go
++++ b/a.go
+@@ -18,16 +18,16 @@
+ 
+ func basic(h http.Header) {
+ 	get := h.Get
+-	get("x-basic") // reported, with a fix
++	get("X-Basic") // reported, with a fix
+ 
+ 	set := h.Set
+-	set("x-set", "v")
++	set("X-Set", "v")
+ 	add := h.Add
+-	add("x-add", "v")
++	add("X-Add", "v")
+ 	del := h.Del
+-	del("x-del")
++	del("X-Del")
+ 	values := h.Values
+-	values("x-values")
++	values("X-Values")
+ 
+ 	get("X-Basic") // canonical
+ 	get(key)       // constant: reported, no fix
+@@ -36,15 +36,15 @@
+ func indexed(h http.Header) {
+ 	i, v := 0, h.Get
+ 	_ = i
+-	v("x-indexed")
++	v("X-Indexed")
+ 
+ 	a, b := h.Get, h.Set
+-	a("x-first")
+-	b("x-second", "v")
++	a("X-First")
++	b("X-Second", "v")
+ 
+ 	c, d := h.Get, 1 // multi
+ 	_ = d
+-	c("x-multi")
++	c("X-Multi")
+ }
+ 
+ func varSpec(h http.Header) {
+@@ -60,7 +60,7 @@
+ func reassigned(h, other http.Header) {
+ 	get := h.Get
+ 	get = other.Get
+-	get("x-reassigned")
++	get("X-Reassigned")
+ }
+ 
+ func redeclared(h http.Header, n notHeader) {
+@@ -82,13 +82,13 @@
+ 
+ func alias(h H) {
+ 	get := h.Get
+-	get("x-alias")
++	get("X-Alias")
+ }
+ 
+ func pointer(h *http.Header) {
+ 	get := h.Get // *http.Header is not Named
+ 	get("x-pointer")
+-	h.Get("x-pointer-direct")
++	h.Get("X-Pointer-Direct")
+ }
+ 
+ func other(n notHeader) {
+@@ -98,22 +98,22 @@
+ 
+ func casts(h http.Header, f func(string) string) {
+ 	get := h.Get
+-	get(string(myString("x-cast")))
+-	h.Get(string(myString("x-cast-direct")))
++	get(string(myString("X-Cast")))
++	h.Get(string(myString("X-Cast-Direct")))
+ 	h.Get(f("x-func-var"))
+ 	h.Get(string(f("x-func-var-cast")))
+ }
+ 
+ func ifInit(h http.Header) {
+ 	if get := h.Get; true {
+-		get("x-ifinit")
++		get("X-Ifinit")
+ 	}
+ }
+ 
+ func closure(h http.Header) {
+ 	get := h.Get
+ 	func() {
+-		get("x-closure")
++		get("X-Closure")
+ 	}()
+ }
+ 
+@@ -123,7 +123,7 @@
+ 		get := n.Get
+ 		get("x-shadow-inner")
+ 	}
+-	get("x-shadow-outer")
++	get("X-Shadow-Outer")
+ }
+ 
+ func paren(h http.Header) {
+@@ -148,13 +148,13 @@
+ // *types.Signature: a named or aliased func type is peeled like a conversion,
+ // and so is a builtin.
+ func peel(h http.Header, nf namedFunc, af aliasFunc, f func(string) string) {
+-	h.Get(nf("x-named-func"))
+-	h.Get(af("x-alias-func"))
++	h.Get(nf("X-Named-Func"))
++	h.Get(af("X-Alias-Func"))
+ 	h.Get(f("x-plain-func"))
+-	h.Get(min("x-min", "y"))
++	h.Get(min("X-Min", "y"))
+ 	h.Get(strFn("x-strfn"))
+ 	get := h.Get
+-	get(nf("x-named-func-value"))
++	get(nf("X-Named-Func-Value"))
+ }
+ 
+ func strFn(s string) string { return s }
+--- a/c.go
++++ b/c.go
+@@ -25,23 +25,23 @@
+ }
+ 
+ func typeParam[F func(string) string](h http.Header, f F) {
+-	h.Get(f("x-typeparam"))
++	h.Get(f("X-Typeparam"))
+ }
+ 
+ func generic[T ~string](h http.Header, v T) {
+ 	get := h.Get
+ 	get(string(v))
+-	h.Get(string(T("x-generic")))
++	h.Get(string(T("X-Generic")))
+ }
+ 
+ func labeled(h http.Header) {
+ L:
+ 	get := h.Get
+-	get("x-labeled")
++	get("X-Labeled")
+ 	goto L
+ }
+ 
+ func blank(h http.Header) {
+ 	_, get := h.Get, h.Get
+-	get("x-blank")
++	get("X-Blank")
+ }

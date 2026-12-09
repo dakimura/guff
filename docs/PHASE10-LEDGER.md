@@ -41,7 +41,7 @@ Phase 8・9（`docs/PHASE8-LEDGER.md`、`docs/PHASE9-LEDGER.md`）と同じ作�
 - **exhaustive**: 型パラメータの制約が interface でない（`func f[R t1]()`、`[R *t1]`）とき、その型パラメータを type switch の case（`case R:`）に書くと、guff はパッケージ全体で exhaustive を 0 件にする。2.15.0 は 15 件出す（linters-a exhaustive #20）。Phase 9 P9-4 と似た形。
 - **fieldalignment**: guff は GOARCH を無視して amd64 の sizes で計算する（`guff-govet/src/fieldalignment.rs:413`）。core #2 の cache salt を直すときに一緒に直す（core 付記）。→ **done**（P10-cache-salt：`pass.types_sizes()` を使う。fixture 16 行を 2.15.0 の `GOARCH=386` と一致させる単体テスト）。
 - **errorlint**: 2.15.0 は type switch の fix が共有 AST を書き換えるので、同じパッケージで buildssa 系の linter が panic して全滅する（2.16.0 で解消。linters-c errorlint の付記）。
-- **canonicalheader**: `get := h.Get; get(...)` の形を guff が落とす（linters-c #20）。
+- **canonicalheader**: `get := h.Get; get(...)` の形を guff が落とす（linters-c #20）。 → **done**（P10-canonicalheader-methodvalue：go/parser の `Obj.Decl` を「その object を宣言した同じファイルの `:=`」で再現。key の cast peel も上流の `obj.Type().(*types.Signature)` に揃え、func 変数の過剰報告を直した。golden `canonicalheader-methodvalue` 26 keys）。
 - **depguard**: `files` の glob は guff の近似マッチャで、2.15.0 とも合っていない形がある（linters-b depguard #4、core glob #4）。
 - **modernize minmax**: `nopeMixedFloat`（testdata 205 行）は 2.15.0 の時点から guff だけが報告している過剰報告（xtools #9）。
 - drift.py の guff 半分と `compat/golden/run.sh` の結果が 5 case で食い違う（§1.1 の 2 行目）。ハーネス側の差。
@@ -392,7 +392,7 @@ passes/bodyclose/bodyclose.go の差分を読み、PR #213 の SSA 逐語移植�
 | # | upstream_path | kind | 要約 | guff の場所 | status | effort | upstream testdata |
 |---|---|---|---|---|---|---|---|
 | 19 | module path の変更（golangci-lint pkg/golinters/canonicalheader の import も） | other | fork から本家に戻した。**analyzer.go・configure.go などのコードは fork と同じ**（diff 無し）。差分は test・testdata・go.mod・cmd の import だけ | guff-style/src/canonicalheader.rs | not-applicable | S | — |
-| 20 | analyzer.go run の `*types.Var` の枝（版の差ではない。新しい testdata で見つかった既存の差） | behavior | `get := h.Get; get("X-HEADER")` の形：`ident.Obj.Decl` の AssignStmt から同じ名前の LHS に対応する RHS の SelectorExpr を探し、`sel.X` の Ident の型が http.Header なら報告する。**guff は `call.fun` が SelectorExpr の形しか見ず、この形を落とす**。generic.go：2.15.0 4 / 2.16.0 4 / guff 3（38 行 `headerGet(...)`）。responsewriter.go：7 / 7 / 6（17 行 `get(...)`）。`ident.Obj` は go/parser のファイル単位の解決なので、`var get = h.Get`（ValueSpec）や別ファイルの宣言は対象外。errorlint の `has_parser_obj` と同じ再現が要る | guff-style/src/canonicalheader.rs:184-210（is_header_method） | needs-port | S | testdata/src/generic/generic.go、testdata/src/responsewriter/responsewriter.go、analyzer_test.go TestAnalyzerMissingAssignedSelector |
+| 20 | analyzer.go run の `*types.Var` の枝（版の差ではない。新しい testdata で見つかった既存の差） | behavior | `get := h.Get; get("X-HEADER")` の形：`ident.Obj.Decl` の AssignStmt から同じ名前の LHS に対応する RHS の SelectorExpr を探し、`sel.X` の Ident の型が http.Header なら報告する。**guff は `call.fun` が SelectorExpr の形しか見ず、この形を落とす**。generic.go：2.15.0 4 / 2.16.0 4 / guff 3（38 行 `headerGet(...)`）。responsewriter.go：7 / 7 / 6（17 行 `get(...)`）。`ident.Obj` は go/parser のファイル単位の解決なので、`var get = h.Get`（ValueSpec）や別ファイルの宣言は対象外。errorlint の `has_parser_obj` と同じ再現が要る | guff-style/src/canonicalheader.rs（assigned_header_method） | done | S | testdata/src/generic/generic.go、testdata/src/responsewriter/responsewriter.go、analyzer_test.go TestAnalyzerMissingAssignedSelector |
 
 ###### グループ共通
 
