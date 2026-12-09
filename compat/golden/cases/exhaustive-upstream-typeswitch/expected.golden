@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/exhaustive-upstream-typeswitch/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 check/typeswitch/alias/file.go:34:2:exhaustive::missing cases in type switch: t or a, *u or *c or cc
 check/typeswitch/alias/file.go:38:2:exhaustive::missing cases in type switch: t or a, *u or *c or cc
@@ -33,7 +33,11 @@ check/typeswitch/general/file.go:117:2:exhaustive::missing cases in type switch:
 check/typeswitch/general/file.go:120:2:exhaustive::missing cases in type switch: *v or *av, *dpkg.T or dpkg.A
 check/typeswitch/general/file.go:124:2:exhaustive::missing cases in type switch: *v or *av, dpkg.T
 check/typeswitch/general/file.go:128:2:exhaustive::missing cases in type switch: *dpkg.T or dpkg.A
-check/typeswitch/general/file.go:149:2:exhaustive::missing cases in type switch: t, *u
+check/typeswitch/general/file.go:153:7:exhaustive::order of cases makes it impossible to match type *t in the case (due to type any in earlier case)
+check/typeswitch/general/file.go:154:7:exhaustive::order of cases makes it impossible to match type e in the case (due to type any in earlier case)
+check/typeswitch/general/file.go:155:7:exhaustive::order of cases makes it impossible to match type j in the case (due to type any in earlier case)
+check/typeswitch/general/file.go:156:7:exhaustive::order of cases makes it impossible to match type interface{e()} in the case (due to type any in earlier case)
+check/typeswitch/general/file.go:157:7:exhaustive::order of cases makes it impossible to match type nil in the case (due to type any in earlier case)
 check/typeswitch/general/file.go:170:2:exhaustive::missing cases in type switch: *k
 check/typeswitch/general/file.go:177:2:exhaustive::missing cases in type switch: *sub.K
 check/typeswitch/general/file.go:192:2:exhaustive::missing cases in type switch: *t, *u

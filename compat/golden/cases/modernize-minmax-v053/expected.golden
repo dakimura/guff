@@ -1,0 +1,22 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-minmax-v053
+# Produced by running golangci-lint on compat/golden/cases/modernize-minmax-v053/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+minmax/minmax.go:6:5:modernize::minmax: if statement can be modernized using max
+minmax/minmax.go:16:5:modernize::minmax: if statement can be modernized using min
+minmax/minmax.go:24:5:modernize::minmax: if statement can be modernized using min
+minmax/minmax.go:32:5:modernize::minmax: if statement can be modernized using min
+minmax/minmax.go:41:5:modernize::minmax: if/else statement can be modernized using min
+minmax/minmax.go:57:5:modernize::minmax: if/else statement can be modernized using max
+minmax/minmax.go:92:5:modernize::minmax: if statement can be modernized using max
+minmax/minmax.go:135:5:modernize::minmax: if statement can be modernized using max
+minmax/minmax.go:196:5:modernize::minmax: if statement can be modernized using min
+minmax/nonstrict/nonstrict.go:4:1:modernize::minmax: user-defined min function is equivalent to built-in min and can be removed
+minmax/nonstrict/nonstrict.go:13:1:modernize::minmax: user-defined max function is equivalent to built-in max and can be removed
+minmax/parametersideeffect/parametersideeffect.go:27:5:modernize::minmax: if statement can be modernized using max
+minmax/userdefined/userdefined.go:24:1:modernize::minmax: user-defined min function is equivalent to built-in min and can be removed
+minmax/userdefined/userdefined.go:33:1:modernize::minmax: user-defined max function is equivalent to built-in max and can be removed

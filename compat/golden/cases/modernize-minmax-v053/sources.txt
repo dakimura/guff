@@ -1,0 +1,20 @@
+# x/tools v0.53.0 go/analysis/passes/modernize/testdata/src/minmax, every .go file.
+# Format: <dest-name>  <repo-relative-source-path>
+minmax/go120/minmax_go120.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/go120/minmax_go120.go
+minmax/go120/minmax.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/go120/minmax.go
+minmax/minmax.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/minmax.go
+minmax/nonstrict/nonstrict.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/nonstrict/nonstrict.go
+minmax/parametersideeffect/parametersideeffect.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/parametersideeffect/parametersideeffect.go
+minmax/userdefined/deferstmt/deferstmt.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/deferstmt/deferstmt.go
+minmax/userdefined/differentlogic/differentlogic.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/differentlogic/differentlogic.go
+minmax/userdefined/exprstmt/exprstmt.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/exprstmt/exprstmt.go
+minmax/userdefined/funcslice/funcslice.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/funcslice/funcslice.go
+minmax/userdefined/funcvalues/funcvalues.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/funcvalues/funcvalues.go
+minmax/userdefined/generic/generic.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/generic/generic.go
+minmax/userdefined/gostmt/gostmt.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/gostmt/gostmt.go
+minmax/userdefined/nanhandling/nanhandling.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/nanhandling/nanhandling.go
+minmax/userdefined/notuserparams/notuserparams.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/notuserparams/notuserparams.go
+minmax/userdefined/userdefined.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/userdefined.go
+minmax/userdefined/wrongsignature/wrongsignature.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/userdefined/wrongsignature/wrongsignature.go
+minmax/wrongoperators/wrongoperators.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/wrongoperators/wrongoperators.go
+minmax/wrongreturn/wrongreturn.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/minmax/wrongreturn/wrongreturn.go

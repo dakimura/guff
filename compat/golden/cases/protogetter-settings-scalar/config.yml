@@ -1,8 +1,14 @@
 # Golden case: protogetter-settings-scalar.
 #
 # A scalar list value is split on ',' by golangci-lint's decode hook before
-# protogetter sees it, braces or not: "{brace,curly}s.go" becomes "{brace" and
-# "curly}s.go" (both valid globs that match nothing here).
+# protogetter sees it, braces or not. Both halves below are applied.
+#
+# Until 2.15.0 this case wrote "{brace,curly}s.go": the split made "{brace" and
+# "curly}s.go", two globs gobwas/glob v0.2.3 accepted and that matched nothing.
+# 2.16.0 links gobwas/glob v1.0.0, which rejects the unclosed '{', so the run
+# fails ("invalid glob pattern: glob: syntax error at ...") — a config error
+# guff does not raise yet (docs/PHASE10-LEDGER.md core glob #1/#2; it belongs
+# in compat/reject once ported).
 #
 # golangci's own generated-file exclusion is off so that protogetter's file
 # skipping is what is measured.
@@ -17,7 +23,7 @@ linters:
   settings:
     protogetter:
       skip-generated-by: "mygen"
-      skip-files: "skip_*.go,{brace,curly}s.go"
+      skip-files: "skip_*.go,braces.go"
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

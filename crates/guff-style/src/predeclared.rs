@@ -78,15 +78,15 @@ fn message_prefix(mode: char) -> &'static str {
     }
 }
 
-/// `parseMode`: the distinct `d`/`s` letters, sorted. golangci only ever
-/// passes those two letters and never an empty string.
+/// predeclared v0.4.0 `modeSet.Set`: the distinct `d`/`s` letters, sorted.
+/// The flag's default `{shadow}` is never cleared — `Set` adds to it — so `s`
+/// is always on and `mode: [declare]` (golangci passes `"d"`) runs `{d, s}`.
+/// golangci only ever passes those two letters.
 fn parse_mode(s: &str) -> Vec<char> {
     let mut modes: Vec<char> = s.chars().filter(|c| matches!(c, 'd' | 's')).collect();
+    modes.push('s');
     modes.sort_unstable();
     modes.dedup();
-    if modes.is_empty() {
-        modes.push('s');
-    }
     modes
 }
 

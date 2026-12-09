@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/govet-stringintconv-v052/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 a/a.go:34:6:govet::stringintconv: conversion from int to string yields a string of one rune, not a string of digits
 a/a.go:37:6:govet::stringintconv: conversion from untyped int to string yields a string of one rune, not a string of digits

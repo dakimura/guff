@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/paralleltest-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 t/chdir_test.go:17:1:paralleltest::Function TestFunctionWithChdirLookalike missing the call to method parallel\n
 t/chdir_test.go:30:2:paralleltest::Function TestFunctionChdirChildrenCanBeParallel missing the call to method parallel in the test run\n

@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/govet/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 appends/bad/bad.go:4:9:govet::appends: append with no values
 assign/bad/bad.go:5:2:govet::assign: self-assignment of x
@@ -99,6 +99,7 @@ nilness/bad/bad.go:177:3:govet::nilness: nil dereference in dynamic function cal
 nilness/bad/bad.go:178:3:govet::nilness: nil dereference in dynamic function call
 nilness/bad/bad.go:195:7:govet::nilness: panic with nil value
 nilness/bad/bad.go:209:12:govet::nilness: nil dereference in field selection
+nilness/bad/bad.go:218:6:govet::nilness: nil dereference in dynamic method call
 nilness/bad/bad.go:232:6:govet::nilness: nil dereference in dynamic method call
 nilness/bad/bad.go:278:7:govet::nilness: impossible condition: non-nil == nil
 nilness/noreturn/noreturn.go:22:9:govet::nilness: impossible condition: nil != nil

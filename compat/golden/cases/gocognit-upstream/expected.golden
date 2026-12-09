@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/gocognit-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 a/a.go:15:1:gocognit::cognitive complexity 1 of func `SimpleCond` is high (> 0)
 a/a.go:23:1:gocognit::cognitive complexity 4 of func `IfElseNested` is high (> 0)

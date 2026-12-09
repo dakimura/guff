@@ -1,0 +1,113 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh nolintlint-fix-v216
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/nolintlint-fix-v216/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/colone/colone.go
++++ b/colone/colone.go
+@@ -1,26 +1,20 @@
+ package colone
+ 
+ var X = 1
+-//nolint:lll // column 1 between two declarations: the whole line goes
+ var Y = 2
+ 
+ const (
+ 	A = 1
+-//nolint:lll // column 1 inside a const block
+ 	B = 2
+ )
+ 
+ func f() int {
+-//nolint:lll // column 1 inside a function body
+ 	return X
+ }
+ 
+-	//nolint:lll // indented at top level: only the comment goes
++var Z = 3
+ 
+-var Z = 3 //nolint:lll // after code: only the comment goes
++/*nolint:lll*/
++var W = 4
+ 
+-/*nolint:lll*/ var W = 4
+-
+-//nolint:lll // two in a row, both at column 1
+-//nolint:lll // second of the pair
+ var V = 5
+--- a/upstream/nolintlint.go
++++ b/upstream/nolintlint.go
+@@ -2,41 +2,37 @@
+ //golangcitest:expected_linter nolintlint
+ package p
+ 
+-//nolint:lll // nolint should be dropped
+-
+ import "fmt"
+ 
+ type FooStruct struct {
+-	//nolint:all // nolint should be dropped
+ 	Name string
+ 
+-	Value string //nolint:all // nolint should be dropped
++	Value string
+ 
+ 	// ID is an identifier.
+-	//nolint:all // nolint should be dropped (bug)
++
+ 	ID string
+ }
+ 
+ func _() {
+-	fmt.Println() // nolint:bob // leading space should be dropped
+-	fmt.Println() //  nolint:bob // leading spaces should be dropped
++	fmt.Println() //nolint:bob // leading space should be dropped
++	fmt.Println() //nolint:bob // leading spaces should be dropped
+ 
+-	fmt.Println() //nolint:all // nolint should be dropped
+-	fmt.Println() //nolint:lll // nolint should be dropped
++	fmt.Println()
++	fmt.Println()
+ 
+ 	fmt.Println() //nolint:alice,lll // we don't drop individual linters from lists
+ }
+ 
+ func _() {
+-	// nolint:bob // leading space should be dropped
++	//nolint:bob // leading space should be dropped
+ 	fmt.Println()
+-	//  nolint:bob // leading spaces should be dropped
++	//nolint:bob // leading spaces should be dropped
+ 	fmt.Println()
+ 
+-	//nolint:all // nolint should be dropped
+ 	fmt.Println()
+ 	// This is a comment.
+-	//nolint:lll // nolint should be dropped (bug)
++
+ 	fmt.Println()
+ 
+ 	//nolint:alice,lll // we don't drop individual linters from lists
+@@ -44,17 +40,11 @@
+ }
+ 
+ // Foo is foo.
+-//nolint:lll // nolint should be dropped
+ func Foo() {}
+ 
+ // Bar is bar.
+ //
+ // text text text.
+-//
+-//nolint:lll // nolint should be dropped
+ func Bar() {}
+ 
+-//nolint:lll // nolint should be dropped
+ func _() {}
+-
+-//nolint:lll // nolint should be dropped

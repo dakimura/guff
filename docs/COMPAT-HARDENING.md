@@ -40016,3 +40016,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: `minmax_maybe_nan` を上流の `maybeNaN`（`typeparams.CoreType` → 無ければ true、あれば float か）にした。CoreType は読み取り専用の `minmax_core_type`（型パラメータは bound を直接読む。guff の underlying は遅延で型パラメータ自身を返すため）。if 2 形はともに上流どおり `info.TypeOf(lhs)` で判定し、型が無い `_` は飛ばす。`is_float_expr` は呼び出し元が無くなったので消した。
 - **測定**: 2.15.0 で 30 形ほど（`guff-style/tests/testdata/modernize/minmax-coretype/`）を測り、golden `modernize-minmax-coretype`（14 keys）と fix baseline に固定。両方とも完全一致（修正前の guff は 12 行過剰・user-defined 5 行欠け）。term の比較は guff-types の `byte`/`rune` が別 Basic なので Basic 同士は kind で比べる（`type R rune; [T R | int32]` は core type int32。subagent レビューで判明し 3 形を追加）。
 - **残り**: 2.16.0（x/tools v0.53.0）は type set 版で `~int | ~int64` を報告する。pin を上げるときに台帳 xtools #9 として差し替える。
+
+### 2026-12-10 — pin を golangci-lint 2.16.0 に（Phase 10 P10-pin）
+
+- **順序**: 台帳 §2 では最後（順 12）だったが、Phase 8 と同じく先頭に繰り上げた。2.16.0 の挙動を移植する PR が 2.15.0 の golden を赤くしないようにするため。以降の PR は ratchet の a/b → c/d で進捗を書く。
+- **regen**: golden 534 case、fix、fmt、reject を 2.16.0（go1.27.4 ビルド）で取り直し、キー集合で差分を取った。golden で上流の出力が動いたのは drift の 9 case と、drift の後に足した 2 case（exhaustive-typeparam-case、modernize-minmax-coretype）。fmt は `//gofumpt:diagnose` の `(go1.27.4)` だけ、reject は変化なし。
+- **同じ PR で移植**: `UPSTREAM_BUILD_GO` と gofumpt の diagnose を go1.27.4 に（core #14）、predeclared の mode に常に shadow（linters-a predeclared #1）、nolintlint の unused fix で column 1 の directive は改行ごと消す（core #1、golden／fix `nolintlint-fix-v216`）、modernize minmax の v0.53.0 の 3 点（xtools #8–#10。golden／fix `modernize-minmax-v053` は v0.53.0 の minmax testdata 全体）。xtools #8 は guff が上流より多く書き換える形なので pending にできず、ここで移植が要った。gosec は taint 文言の `: <sink>`（#2）、G404 から Shuffle を外す（#18）、G402 の代入で `*tls.Config` の elem を見る（#19 の一部）も移植し、golden gosec は 350/350 一致。isolate の gosec と OSS caddy の G402 2 件がこれで落ちていたので、allowlist ではなく移植で直した。
+- **ratchet に記録**: errorlint 0/6、exhaustive-typeparam-case 31/14、exhaustive-upstream-typeswitch 5/1、govet 1/0、unparam 0/1（台帳 §1.4）。
+- **protogetter-settings-scalar**: gobwas/glob v1.0.0 は閉じていない `{` を拒否するので、2.16.0 は `"…,{brace,curly}s.go"` の config で run ごと失敗する。分割そのものを測り続けるために `"skip_*.go,braces.go"` に変えた。`{` の拒否は core glob #1 を移植するときに reject case にする。
+- **OSS allowlist（Phase 8 と同じ扱い）**: oss-pr tier の 2.16.0 由来の差のうち、移植が L／M のものは台帳の行を書いて allowlist に置いた（承認した不一致ではなく、移植したら消す行）。gosec G602 の作り直し（linters-b gosec #10、L）で gin 1・caddy 2、slicesbackward が本体で代入される slice を外す（xtools #16＋#18、M）で helm 1。
+- **据え置き**: `.go-version`（go1.27.1）と golines の pin（v0.16.0。v0.16.1 は go.mod だけの差）。

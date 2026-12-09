@@ -4,6 +4,6 @@
 # Produced by running golangci-lint on compat/golden/cases/godebug-testonly/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 main.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/godebug-testonly [github.com/dakimura/guff/compat/golden/cases/godebug-testonly.test]\n./main_test.go:1:1: invalid //go:debug: unknown //go:debug setting "foo"

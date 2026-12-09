@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/spancheck-shapes/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 shapes.go:18:2:spancheck::span.RecordError is not called on all paths
 shapes.go:18:2:spancheck::span.SetStatus is not called on all paths

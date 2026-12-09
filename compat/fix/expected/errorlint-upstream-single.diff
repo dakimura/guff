@@ -6,7 +6,7 @@
 #
 # An absent file for a case means upstream's --fix changes nothing there, and
 # guff must change nothing either.
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 --- a/allowed/allowed.go
 +++ b/allowed/allowed.go
@@ -157,7 +157,7 @@
  	if ok {
  		fmt.Println("got my error:", me)
  	}
-@@ -81,14 +82,16 @@
+@@ -81,14 +82,15 @@
  // This should be flagged - type assertion in a simple assignment
  func TypeAssertionAssignment() {
  	err := doSomething()
@@ -171,22 +171,20 @@
  func TypeAssertionInIf() {
  	err := doSomething()
 -	if me, ok := err.(*MyError); ok { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
-+	me := &MyError{}
-+	if errors.As(err, &me) { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++	if me, ok := errors.AsType[*MyError](err); ok { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  		fmt.Println("got my error:", me)
  	}
  }
-@@ -96,7 +99,8 @@
+@@ -96,7 +98,7 @@
  // This should be flagged - value type assertion in if statement
  func ValueTypeAssertionInIf() {
  	err := doSomethingValueError()
 -	if ve, ok := err.(ValueError); ok { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
-+	var ve ValueError
-+	if errors.As(err, &ve) { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
++	if ve, ok := errors.AsType[ValueError](err); ok { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
  		fmt.Println("got value error:", ve)
  	}
  }
-@@ -104,54 +108,71 @@
+@@ -104,54 +106,71 @@
  // This should be flagged - value type assertion in assignment
  func ValueTypeAssertionAssignment() {
  	err := doSomethingValueError()
@@ -283,7 +281,7 @@
  	}
  }
  
-@@ -195,7 +216,8 @@
+@@ -195,7 +214,8 @@
  // This should be flagged - type assertion on an error with custom unwrap
  func TypeAssertCustomUnwrap() {
  	err := getCustomUnwrapError()
@@ -293,7 +291,7 @@
  	if ok {
  		fmt.Println("got my error:", me)
  	}
-@@ -204,7 +226,8 @@
+@@ -204,7 +224,8 @@
  // This should be flagged - type assertion on deeply wrapped error
  func TypeAssertDeepWrapped() {
  	err := deepWrappedError()
@@ -303,7 +301,7 @@
  	if ok {
  		fmt.Println("got my error:", me)
  	}
-@@ -213,7 +236,8 @@
+@@ -213,7 +234,8 @@
  // This should be flagged - type assertion on error with custom Is method
  func TypeAssertCustomIs() {
  	err := getCustomIsError()
@@ -313,7 +311,7 @@
  	if ok {
  		fmt.Println("got my error:", me)
  	}
-@@ -228,7 +252,8 @@
+@@ -228,7 +250,8 @@
  	_, ok1 := iface.(*MyError)
  
  	// This should be flagged - asserting on an error type
@@ -483,7 +481,7 @@
  func EqualOperatorYoda() {
  	err := doThing()
 -	if ErrFoo == err { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
-+	if errors.Is(ErrFoo, err) { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
++	if errors.Is(err, ErrFoo) { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
  		fmt.Println("ErrFoo")
  	}
  }
@@ -491,7 +489,7 @@
  func NotEqualOperatorYoda() {
  	err := doThing()
 -	if ErrFoo != err { // want `comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error`
-+	if !errors.Is(ErrFoo, err) { // want `comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error`
++	if !errors.Is(err, ErrFoo) { // want `comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error`
  		fmt.Println("not ErrFoo")
  	}
  }

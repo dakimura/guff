@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/govet-cgocall-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 a/cgo.go:16:6:govet::cgocall: possibly passing Go type with embedded pointer to C
 a/cgo.go:17:6:govet::cgocall: possibly passing Go type with embedded pointer to C

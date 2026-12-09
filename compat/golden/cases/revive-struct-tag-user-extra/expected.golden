@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/revive-struct-tag-user-extra/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 st/extra_user.go:7:11:revive:warning:struct-tag: unknown option "other" in asn1 tag
 st/extra_user.go:12:11:revive:warning:struct-tag: unknown option "nope" in validate tag

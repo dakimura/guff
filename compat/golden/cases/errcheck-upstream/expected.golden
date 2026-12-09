@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/errcheck-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 a/main.go:32:10:errcheck::Error return value is not checked
 a/main.go:35:15:errcheck::Error return value is not checked

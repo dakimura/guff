@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/perfsprint-upstream-with-loop-other-ops/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 with-concat-loop/p.go:11:3:perfsprint::concat-loop: string concatenation in a loop
 with-concat-loop/p.go:14:3:perfsprint::concat-loop: string concatenation in a loop

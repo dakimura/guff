@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/govet-shadow/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 a.go:20:6:govet::shadow: declaration of "err" shadows declaration at line 13
 a.go:28:3:govet::shadow: declaration of "x" shadows declaration at line 14

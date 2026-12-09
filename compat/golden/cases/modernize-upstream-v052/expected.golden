@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/modernize-upstream-v052/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 newexpr/newexpr.go:6:6:modernize::newexpr: intVar can be an inlinable wrapper around new(expr)
 newexpr/newexpr.go:8:6:modernize::newexpr: int64Var can be an inlinable wrapper around new(expr)

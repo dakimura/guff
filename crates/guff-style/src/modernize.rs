@@ -1304,6 +1304,16 @@ fn check_minmax_block(pass: &Pass<'_>, file: &File, list: &[Stmt], pending: &mut
         if !minmax_symbol_is_builtin(pass, sym, if_stmt.if_.0 as u32) {
             continue; // min/max function is shadowed
         }
+        // x/tools v0.53.0: "If lhs0 is newly defined (x := a), ensure x is
+        // still used outside ifStmt so replacing "x := a; if x < b { x = b }"
+        // with "x := max(a, b)" does not leave x unused" —
+        // `moreiters.Every(index.Uses(info.Defs[lhs0]), curIfStmt.Contains)`.
+        // `x`'s scope starts after `list[i - 1]`, so a use outside the `if` can
+        // only be in a later statement of the same list. No object (`Every`
+        // over nothing) skips too.
+        if fassign.tok == Some(Token::DEFINE) && !minmax_defined_var_used_after(pass, lhs0, &list[i + 1..]) {
+            continue;
+        }
         let (Some(lhs_text), Some(a_text), Some(b_text)) = (
             expr_text_src(pass, lhs),
             expr_text_src(pass, a),
@@ -1419,12 +1429,45 @@ fn doc_comment_start(file: &File, src: Option<&[u8]>, decl_pos: u32) -> u32 {
     u32::try_from(base + line_start as i64).unwrap_or(decl_pos)
 }
 
-/// `maybeNaN` (x/tools v0.52.0 `modernize/minmax.go:285`): whether `typ` is,
-/// or may be, a floating-point type. Upstream takes the *core type* and fails
-/// safe (true) when there is none, so `T ~int | ~int64` counts as possibly-NaN
-/// in v0.52.0 (v0.53.0 switches to the type set; see PHASE10-LEDGER xtools #9),
-/// while `T ~int` and `T int` do not. An interface type (`any`,
-/// `fmt.Stringer`) has no core type either.
+/// Whether the variable `lhs` defines (`info.Defs[lhs]`) has a use in `rest`.
+/// `false` when `lhs` is not an identifier or defines nothing.
+fn minmax_defined_var_used_after(pass: &Pass<'_>, lhs: &Expr, rest: &[Stmt]) -> bool {
+    let Expr::Ident(id) = lhs else {
+        return false;
+    };
+    let Some(info) = pass.types_info() else {
+        return false;
+    };
+    let Some(obj) = info.defs.get(&id.id).copied().flatten() else {
+        return false;
+    };
+    let mut used = false;
+    for stmt in rest {
+        walk::inspect(walk::stmt_ref(stmt), |n| {
+            if used {
+                return false;
+            }
+            if let Some(NodeRef::Ident(u)) = n {
+                if info.uses.get(&u.id).copied() == Some(obj) {
+                    used = true;
+                    return false;
+                }
+            }
+            true
+        });
+        if used {
+            break;
+        }
+    }
+    used
+}
+
+/// `maybeNaN` (x/tools v0.53.0 `modernize/minmax.go`): whether `typ` is, or
+/// may be, a floating-point type. Upstream takes `typeparams.TypeSetOf(t)`:
+/// an unrestricted set (no type terms: `any`, `comparable`, `fmt.Stringer`, an
+/// ill-formed constraint) fails safe (true); otherwise it is NaN-capable when
+/// **any** term's underlying type is a float. So `T ~int | ~int64` is not
+/// (v0.52.0's core-type version said it was), `T ~int | ~float64` is.
 ///
 /// Used by both minmax `if` patterns (on the assigned variable's type, once,
 /// as upstream does before calling `check`) and by the user-defined min/max
@@ -1434,59 +1477,45 @@ fn minmax_maybe_nan(pass: &Pass<'_>, typ: TypeId) -> bool {
         return true;
     };
     let ta = &artifacts.types;
-    minmax_core_type(ta, typ).map_or(true, |core| is_float(ta, core))
+    match minmax_type_set(ta, typ) {
+        None => true,
+        Some(terms) => terms
+            .into_iter()
+            .any(|term| is_float(ta, unalias_readonly(ta, term).underlying(ta))),
+    }
 }
 
-/// `typeparams.CoreType(t)`, read-only, for [`minmax_maybe_nan`] only.
+/// `typeparams.TypeSetOf(t)`, read-only, for [`minmax_maybe_nan`] only: the
+/// term types, or `None` when the set is unrestricted.
 ///
-/// guff-types builds a type parameter's implicit constraint interface lazily
-/// (`type_param_iface` needs `&mut`), so `underlying(T)` may still be `T`
-/// itself: the bound is read directly instead. A bound that is not an
-/// interface (`[T MyInt]`) is the single-term type set `{MyInt}`. A type set
-/// that was never computed counts as "no core type" (fail safe).
-fn minmax_core_type(ta: &guff_types::arena::TypeArena, typ: TypeId) -> Option<TypeId> {
-    let t = unalias_readonly(ta, typ);
+/// A named type stands for its underlying type; a type parameter for its
+/// constraint; an interface for its normalized terms; anything else is the
+/// single term `{t}`. guff-types builds a type parameter's implicit constraint
+/// interface lazily (`type_param_iface` needs `&mut`), so the bound is read
+/// directly: a bound that is not an interface (`[T MyInt]`) is the single-term
+/// set `{MyInt}`, which is what go/types' implicit `interface{ MyInt }` holds.
+/// A type set that was never computed counts as unrestricted (fail safe).
+fn minmax_type_set(ta: &guff_types::arena::TypeArena, typ: TypeId) -> Option<Vec<TypeId>> {
+    let mut t = unalias_readonly(ta, typ);
+    if let TypeData::Named(_) = ta.get(t) {
+        t = t.underlying(ta);
+    }
     let iface = match ta.get(t) {
         TypeData::TypeParam(tp) => {
             let bound = unalias_readonly(ta, tp.constraint()?);
             let bu = bound.underlying(ta);
             if !matches!(ta.get(bu), TypeData::Interface(_)) {
-                return Some(bu);
+                return Some(vec![bound]);
             }
             bu
         }
-        _ => {
-            let u = t.underlying(ta);
-            if !matches!(ta.get(u), TypeData::Interface(_)) {
-                return Some(u);
-            }
-            u
-        }
+        TypeData::Interface(_) => t,
+        _ => return Some(vec![t]),
     };
     let TypeData::Interface(i) = ta.get(iface) else {
         return None;
     };
-    // `NormalTerms`: no terms (the set of all types, or an empty set) means no
-    // core type.
-    let terms = i.cached_typeset()?.term_types()?;
-    // `types.Identical` on the terms' underlying types. `byte` and `rune` are
-    // Basic values of their own in guff-types (`init_alias_basics`), so Basic
-    // terms compare by kind: `[T R | int32]` with `type R rune` has core type
-    // int32. Other types compare by id, which can only fail safe.
-    let same = |a: TypeId, b: TypeId| match (ta.get(a), ta.get(b)) {
-        (TypeData::Basic(x), TypeData::Basic(y)) => x.kind() == y.kind(),
-        _ => a == b,
-    };
-    let mut core: Option<TypeId> = None;
-    for term in terms {
-        let tu = unalias_readonly(ta, term).underlying(ta);
-        match core {
-            None => core = Some(tu),
-            Some(c) if same(c, tu) => {}
-            Some(_) => return None,
-        }
-    }
-    core
+    i.cached_typeset()?.term_types()
 }
 
 /// `info.TypeOf(lhs)` for minmax's `if a < b { lhs = rhs }`, then
@@ -1603,6 +1632,9 @@ fn check_user_defined_minmax(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
             let Some(obj) = code::object_of(pass, &fd.name) else {
                 continue;
             };
+            if !minmax_user_func_only_called_directly(pass, obj) {
+                continue;
+            }
             let Some(sig) = obj.typ(&artifacts.objects) else {
                 continue;
             };
@@ -1675,6 +1707,43 @@ fn check_user_defined_minmax(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
             });
         }
     }
+}
+
+/// x/tools v0.53.0 `checkUserDefinedMinMax`: "Built-ins cannot be used as
+/// function values or explicitly instantiated. Require every reference to be
+/// a direct call, allowing parentheses around the callee", and "Built-in
+/// min/max calls cannot discard their results" — a call that is an
+/// `ExprStmt` (parenthesized or not), a `defer` or a `go` disqualifies the
+/// function. Every use of `func` in the package is checked (`index.Uses`).
+fn minmax_user_func_only_called_directly(pass: &Pass<'_>, func: ObjectId) -> bool {
+    let Some(info) = pass.types_info() else {
+        return false;
+    };
+    let is_func = |e: &Expr| match unparen_expr(e) {
+        Expr::Ident(id) => info.uses.get(&id.id).copied() == Some(func),
+        _ => false,
+    };
+    let called_by = |e: &Expr| match unparen_expr(e) {
+        Expr::CallExpr(c) => is_func(&c.fun),
+        _ => false,
+    };
+    let mut uses = 0usize;
+    let mut direct = 0usize;
+    let mut discarded = false;
+    for file in pass.files() {
+        walk::inspect(NodeRef::File(file), |n| {
+            match n {
+                Some(NodeRef::Ident(id)) if info.uses.get(&id.id).copied() == Some(func) => uses += 1,
+                Some(NodeRef::CallExpr(c)) if is_func(&c.fun) => direct += 1,
+                Some(NodeRef::ExprStmt(es)) if called_by(&es.x) => discarded = true,
+                Some(NodeRef::GoStmt(g)) if is_func(&g.call.fun) => discarded = true,
+                Some(NodeRef::DeferStmt(d)) if is_func(&d.call.fun) => discarded = true,
+                _ => {}
+            }
+            true
+        });
+    }
+    !discarded && uses == direct
 }
 
 /// Every `if` that is the `else` branch of another `if`, by address.

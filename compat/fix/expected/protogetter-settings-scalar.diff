@@ -6,7 +6,7 @@
 #
 # An absent file for a case means upstream's --fix changes nothing there, and
 # guff must change nothing either.
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 --- a/settings/after_package_gen.go
 +++ b/settings/after_package_gen.go
@@ -36,15 +36,6 @@
 -	_ = append((u.Names), "y")
 +	_ = append(ptrs, u.GetNickname())
 +	_ = append((u.GetNames()), "y")
- }
---- a/settings/braces.go
-+++ b/settings/braces.go
-@@ -4,5 +4,5 @@
- 
- // skip-files: ["{brace,curly}s.go"] matches this base name.
- func braces(u *pb.User) string {
--	return u.Name
-+	return u.GetName()
  }
 --- a/settings/globdir/glob.go
 +++ b/settings/globdir/glob.go

@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/prealloc-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 shapes/operators.go:7:6:prealloc::Consider preallocating s with capacity 2 * (n | m)
 shapes/operators.go:15:6:prealloc::Consider preallocating s with capacity 2 * (n % m)

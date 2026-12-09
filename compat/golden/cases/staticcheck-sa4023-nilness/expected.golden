@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/staticcheck-sa4023-nilness/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 sa4023/extra/extra.go:79:6:staticcheck::SA4023: this comparison is never true
 sa4023/extra/extra.go:80:6:staticcheck::SA4023: this comparison is always true

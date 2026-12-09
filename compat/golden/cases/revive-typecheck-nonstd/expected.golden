@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/revive-typecheck-nonstd/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 aliasp/alias.go:12:5:revive:warning:time-naming: var barSecs is of type time.Duration; don't use unit-specific suffix "Secs"
 ckt/ckt.go:17:6:revive:warning:context-keys-type: should not use basic type int as key in context.WithValue

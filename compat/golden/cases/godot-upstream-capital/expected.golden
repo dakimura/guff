@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/godot-upstream-capital/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 check/main.go:157:1:godot::Sentence should start with a capital letter
 shapes/linedir.go:4:1:godot::Sentence should start with a capital letter

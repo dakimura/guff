@@ -4,6 +4,6 @@
 # Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-branch-max-lines/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 branch_max_lines/branch.go:17:2:wsl_v5::missing whitespace above this line (too many lines above return)

@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/revive-add-constant-upstream-kebab/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 args/add_constant.go:27:17:revive:warning:add-constant: avoid magic numbers like '12', create a named constant for it
 args/add_constant.go:28:10:revive:warning:add-constant: avoid magic numbers like '12.50', create a named constant for it

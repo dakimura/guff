@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/nilnil-upstream-opposite-chan-map/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 examples/negative_opposite.go:45:2:nilnil::return both a non-nil error and a valid value: use separate returns instead
 examples/positive.go:44:2:nilnil::return both a `nil` error and an invalid value: use a sentinel error instead

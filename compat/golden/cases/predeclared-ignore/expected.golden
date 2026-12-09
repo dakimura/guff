@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/predeclared-ignore/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 ign/file.go:3:6:predeclared::copy: same name as predeclared identifier
 ign/file.go:3:6:predeclared::copy: shadows predeclared identifier

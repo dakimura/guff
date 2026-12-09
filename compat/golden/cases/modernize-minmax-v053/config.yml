@@ -1,0 +1,23 @@
+# Golden case: x/tools v0.53.0's whole minmax testdata (golangci-lint 2.16.0).
+#
+# v0.53.0 changed three things in minmax (PHASE10-LEDGER xtools #8-#10):
+# `x := a; if x < b { x = b }` is skipped when x has no use after the if,
+# maybeNaN reads the type set instead of the core type, and a user-defined
+# min/max is only reported when every reference is a direct call whose result
+# is used (userdefined/{deferstmt,exprstmt,funcslice,funcvalues,generic,gostmt}).
+# modernize-upstream still carries the v0.50.0 copy of the same files.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

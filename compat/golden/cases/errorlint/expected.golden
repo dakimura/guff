@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/errorlint/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 assignrhs/a.go:33:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
 assignrhs/a.go:68:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
@@ -18,13 +18,7 @@ bad/bad.go:33:11:errorlint::type assertion on error will fail on wrapped errors.
 bad/bad.go:38:19:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
 bad/bad.go:45:16:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
 bad/bad.go:53:9:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
-crossfile/a.go:39:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
-crossfile/a.go:45:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
-crossfile/a.go:53:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
-crossfile/a.go:61:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
 crossfile/a.go:74:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
-crossfile/a.go:81:2:errorlint::switch on an error will fail on wrapped errors. Use errors.Is to check for specific errors
-crossfile/b.go:20:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
 errorf/errorf.go:29:80:errorlint::non-wrapping format verb for fmt.Errorf. Use `%w` to format errors
 errorf/errorf.go:31:56:errorlint::non-wrapping format verb for fmt.Errorf. Use `%w` to format errors
 errorf/errorf.go:36:56:errorlint::non-wrapping format verb for fmt.Errorf. Use `%w` to format errors

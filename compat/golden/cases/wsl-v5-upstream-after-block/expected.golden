@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/wsl-v5-upstream-after-block/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 after_block/blockstatements/blockstatements.go:9:2:wsl_v5::missing whitespace below this line (after-block)
 after_block/blockstatements/blockstatements.go:68:2:wsl_v5::missing whitespace below this line (after-block)

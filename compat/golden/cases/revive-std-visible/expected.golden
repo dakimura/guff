@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/revive-std-visible/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 main.go:18:2:revive:warning:unhandled-error: Unhandled error in call to function fmt.Printf
 main.go:19:2:revive:warning:unhandled-error: Unhandled error in call to function errors.New

@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/staticcheck-sa4017-slicetoarray/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 slicetoarray/slicetoarray.go:41:2:staticcheck::SA4017: pureArr doesn't have side effects and its return value is ignored
 slicetoarray/slicetoarray.go:42:2:staticcheck::SA4017: pureNamedArr doesn't have side effects and its return value is ignored

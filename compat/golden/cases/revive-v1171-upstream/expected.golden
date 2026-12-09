@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/revive-v1171-upstream/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 shapes_format/shapes_format.go:14:6:revive:warning:unnecessary-format: unnecessary use of formatting function "fmt.Errorf", you can replace it with "errors.New"
 shapes_format/shapes_format.go:20:2:revive:warning:unnecessary-format: unnecessary use of formatting function "logger.Printf", you can replace it with "logger.Print"

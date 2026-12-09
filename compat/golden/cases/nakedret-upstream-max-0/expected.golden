@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/nakedret-upstream-max-0/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 shapes/linedir.go:11:0:nakedret::naked return in func `lineJumpsBack` with -192 lines of code
 shapes/linedir.go:201:0:nakedret::naked return in func `lineJumpsForward` with 195 lines of code

@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/govet-sortslice/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 a/a.go:16:2:govet::sortslice: sort.Slice's argument must be a slice; is called with int
 a/a.go:17:2:govet::sortslice: sort.SliceStable's argument must be a slice; is called with int

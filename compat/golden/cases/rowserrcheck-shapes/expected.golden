@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/rowserrcheck-shapes/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 shapes/appendtail.go:18:21:rowserrcheck::rows.Err must be checked
 shapes/appendtail.go:35:18:rowserrcheck::rows.Err must be checked

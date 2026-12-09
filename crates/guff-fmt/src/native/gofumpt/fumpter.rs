@@ -356,9 +356,10 @@ impl Fumpter {
                     let mut parts = vec![
                         "//gofumpt:diagnose".to_string(),
                         "version:".into(),
-                        // What golangci-lint 2.14.0 prints: gofumpt v0.12.0,
-                        // built by the go1.27.0 that built the binary.
-                        "v0.12.0 (go1.27.0)".into(),
+                        // What golangci-lint 2.16.0 prints: gofumpt v0.12.0,
+                        // built by the go1.27.4 that built the binary
+                        // (`UPSTREAM_BUILD_GO`; 2.14.0/2.15.0 were go1.27.0).
+                        "v0.12.0 (go1.27.4)".into(),
                         "flags:".into(),
                         format!("-lang={}", self.opts.lang_version),
                         format!("-modpath={}", self.opts.module_path),

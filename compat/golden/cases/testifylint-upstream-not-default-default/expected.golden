@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/testifylint-upstream-not-default-default/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 base-test/base_test_test.go:16:2:testifylint::bool-compare: use assert.True
 base-test/base_test_test.go:17:2:testifylint::bool-compare: use assert.True

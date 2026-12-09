@@ -4,7 +4,7 @@
 # Produced by running golangci-lint on compat/golden/cases/prealloc-upstream-no-range-loops/.
 # key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
 
-# golangci-lint: 2.15.0
+# golangci-lint: 2.16.0
 
 test/append.go:144:6:prealloc::Consider preallocating x with capacity 4
 test/append.go:149:6:prealloc::Consider preallocating x with capacity 6
