@@ -6,6 +6,16 @@
 
 # golangci-lint: 2.15.0
 
+shapes/appendtail.go:18:21:rowserrcheck::rows.Err must be checked
+shapes/appendtail.go:35:18:rowserrcheck::rows.Err must be checked
+shapes/appendtail.go:42:21:rowserrcheck::rows.Err must be checked
+shapes/appendtail.go:47:23:rowserrcheck::rows.Err must be checked
+shapes/appendtail.go:51:21:rowserrcheck::rows.Err must be checked
+shapes/appendtail.go:56:21:rowserrcheck::rows.Err must be checked
+shapes/appendtail.go:62:21:rowserrcheck::rows.Err must be checked
+shapes/appendtail.go:75:19:rowserrcheck::rows.Err must be checked
+shapes/appendtail.go:76:19:rowserrcheck::rows.Err must be checked
+shapes/appendtail.go:87:20:rowserrcheck::rows.Err must be checked
 shapes/more.go:24:21:rowserrcheck::rows.Err must be checked
 shapes/more.go:29:21:rowserrcheck::rows.Err must be checked
 shapes/more.go:34:21:rowserrcheck::rows.Err must be checked

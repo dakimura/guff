@@ -39922,3 +39922,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **コスト**: sqlclosecheck が buildir を要求するようになった。clickhouse-go で sqlclosecheck 単独 config は asciicheck 単独比 peak RSS +約 65〜80MB、wall +0.03〜0.08s（交互 2 回）。staticcheck 系と併用なら buildir は共有。
 - `guff_analysis::code::src_func_decls` は最後の利用者が消えたので削除した（noctx・bodyclose・rowserrcheck・sqlclosecheck の 4 つとも buildir の SrcFuncs 相当を歩く）。
 - **次**: rowserrcheck の `append` 末尾（(c)）を上流で測る。同系の AST 近似で上流 golden が未入りの buildssa linter が残っていないか `COVERAGE.md` で確認する。lift 前の referrer（非 lift 値）はまだ block 順で、go/ssa の emission 順とはループで違いうる。
+
+### 2026-12-09 — rowserrcheck: `append` の末尾 pack を上流で実測（差 0）、11 形を golden に固定
+
+- **見つけ方**: 前 iter の「次」。sqlclosecheck は `append` の末尾を go/ssa と同じく pack 扱い（`Ref::PackedStore`）にしたが、rowserrcheck の `packed_from` は builtin を一律 `None` にしていて未測定だった。
+- **測定**: golangci-lint 2.15.0 と release guff で 11 形を測った（append のみ・append 後/前に Err・2 引数・同じ rows を 2 回・`append(keep, q())`・spread・ローカル slice 経由の `rs[0].Err()`・closure 内・φ・interface `Rows`）。結果は**上流 10 件＝guff 10 件で完全一致**。理由: go/ssa の referrer は varargs 配列への `Store` で、その addr（`IndexAddr`）には他の referrer が無いので Err は見つからない。guff 側の referrer は `append` の Call で、Err という名前でも本体を持つ関数でもない。どちらの経路も「Err を呼んでいない」になる。`append(s)` の単一引数は slice なので `getRowsVal` にも当たらない。
+- **fixture**: `rowserrcheck-shapes` に `appendtail.go` を追加した（33 → 43 keys、追加のみ）。`packed_from` のコメントに「無害な理由」を書いた。挙動の変更は無い。
+- **次**: 非 lift 値の referrer 順序（block 順）は rowserrcheck では効かない（`any` で決まるので順序に依存しない）。効くのは「最後の referrer」で決まる sqlclosecheck だけ。
