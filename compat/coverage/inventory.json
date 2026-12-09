@@ -67,7 +67,22 @@
     },
     {
       "declared_in": "guff-style/src/gosec.rs",
+      "id": "G117",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
       "id": "G118",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
+      "id": "G119",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
+      "id": "G120",
       "linter": "gosec"
     },
     {
@@ -83,6 +98,11 @@
     {
       "declared_in": "guff-style/src/gosec.rs",
       "id": "G124",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
+      "id": "G201",
       "linter": "gosec"
     },
     {
@@ -113,6 +133,16 @@
     {
       "declared_in": "guff-style/src/gosec.rs",
       "id": "G303",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
+      "id": "G304",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
+      "id": "G305",
       "linter": "gosec"
     },
     {
@@ -152,6 +182,11 @@
     },
     {
       "declared_in": "guff-style/src/gosec.rs",
+      "id": "G407",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
       "id": "G501",
       "linter": "gosec"
     },
@@ -187,6 +222,11 @@
     },
     {
       "declared_in": "guff-style/src/gosec.rs",
+      "id": "G601",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
       "id": "G602",
       "linter": "gosec"
     },
@@ -198,6 +238,16 @@
     {
       "declared_in": "guff-style/src/gosec.rs",
       "id": "G703",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
+      "id": "G704",
+      "linter": "gosec"
+    },
+    {
+      "declared_in": "guff-style/src/gosec.rs",
+      "id": "G705",
       "linter": "gosec"
     },
     {
@@ -921,6 +971,11 @@
       "linter": "staticcheck"
     },
     {
+      "declared_in": "guff-staticcheck/src/sa9010.rs",
+      "id": "SA9010",
+      "linter": "staticcheck"
+    },
+    {
       "declared_in": "guff-staticcheck/src/st1000.rs",
       "id": "ST1000",
       "linter": "staticcheck"
@@ -1134,6 +1189,11 @@
       "declared_in": "guff linters",
       "id": "exhaustruct",
       "linter": "exhaustruct"
+    },
+    {
+      "declared_in": "guff linters",
+      "id": "exhaustruct_v5",
+      "linter": "exhaustruct_v5"
     },
     {
       "declared_in": "guff linters",
@@ -1851,6 +1911,11 @@
       "linter": "govet"
     },
     {
+      "declared_in": "guff-govet/src/deepequalerrors.rs",
+      "id": "govet/deepequalerrors",
+      "linter": "govet"
+    },
+    {
       "declared_in": "guff-govet/src/defers.rs",
       "id": "govet/defers",
       "linter": "govet"
@@ -1866,6 +1931,16 @@
       "linter": "govet"
     },
     {
+      "declared_in": "guff-govet/src/fieldalignment.rs",
+      "id": "govet/fieldalignment",
+      "linter": "govet"
+    },
+    {
+      "declared_in": "guff-govet/src/findcall.rs",
+      "id": "govet/findcall",
+      "linter": "govet"
+    },
+    {
       "declared_in": "guff-govet/src/framepointer.rs",
       "id": "govet/framepointer",
       "linter": "govet"
@@ -1873,6 +1948,11 @@
     {
       "declared_in": "guff-govet/src/hostport.rs",
       "id": "govet/hostport",
+      "linter": "govet"
+    },
+    {
+      "declared_in": "guff-govet/src/httpmux.rs",
+      "id": "govet/httpmux",
       "linter": "govet"
     },
     {
@@ -1906,8 +1986,23 @@
       "linter": "govet"
     },
     {
+      "declared_in": "guff-govet/src/nilness.rs",
+      "id": "govet/nilness",
+      "linter": "govet"
+    },
+    {
       "declared_in": "guff-govet/src/printf.rs",
       "id": "govet/printf",
+      "linter": "govet"
+    },
+    {
+      "declared_in": "guff-govet/src/reflectvaluecompare.rs",
+      "id": "govet/reflectvaluecompare",
+      "linter": "govet"
+    },
+    {
+      "declared_in": "guff-govet/src/shadow.rs",
+      "id": "govet/shadow",
       "linter": "govet"
     },
     {
@@ -1926,8 +2021,18 @@
       "linter": "govet"
     },
     {
+      "declared_in": "guff-govet/src/sortslice.rs",
+      "id": "govet/sortslice",
+      "linter": "govet"
+    },
+    {
       "declared_in": "guff-govet/src/stdmethods.rs",
       "id": "govet/stdmethods",
+      "linter": "govet"
+    },
+    {
+      "declared_in": "guff-govet/src/stdversion.rs",
+      "id": "govet/stdversion",
       "linter": "govet"
     },
     {
@@ -1973,6 +2078,11 @@
     {
       "declared_in": "guff-govet/src/unusedresult.rs",
       "id": "govet/unusedresult",
+      "linter": "govet"
+    },
+    {
+      "declared_in": "guff-govet/src/unusedwrite.rs",
+      "id": "govet/unusedwrite",
       "linter": "govet"
     },
     {
@@ -2446,8 +2556,18 @@
       "linter": "revive"
     },
     {
+      "declared_in": "guff-revive/src/rules/marshal_receiver.rs",
+      "id": "revive/marshal-receiver",
+      "linter": "revive"
+    },
+    {
       "declared_in": "guff-revive/src/rules/max_control_nesting.rs",
       "id": "revive/max-control-nesting",
+      "linter": "revive"
+    },
+    {
+      "declared_in": "guff-revive/src/rules/max_public_structs.rs",
+      "id": "revive/max-public-structs",
       "linter": "revive"
     },
     {
@@ -2513,6 +2633,11 @@
     {
       "declared_in": "guff-revive/src/rules/redefines_builtin_id.rs",
       "id": "revive/redefines-builtin-id",
+      "linter": "revive"
+    },
+    {
+      "declared_in": "guff-revive/src/rules/redundant_build_tag.rs",
+      "id": "revive/redundant-build-tag",
       "linter": "revive"
     },
     {
@@ -2636,8 +2761,18 @@
       "linter": "revive"
     },
     {
+      "declared_in": "guff-revive/src/rules/use_slices_concat.rs",
+      "id": "revive/use-slices-concat",
+      "linter": "revive"
+    },
+    {
       "declared_in": "guff-revive/src/rules/use_slices_sort.rs",
       "id": "revive/use-slices-sort",
+      "linter": "revive"
+    },
+    {
+      "declared_in": "guff-revive/src/rules/use_waitgroup_go.rs",
+      "id": "revive/use-waitgroup-go",
       "linter": "revive"
     },
     {
@@ -2818,6 +2953,7 @@
       "errorlint": 1,
       "exhaustive": 1,
       "exhaustruct": 1,
+      "exhaustruct_v5": 1,
       "exptostd": 1,
       "fatcontext": 1,
       "forbidigo": 1,
@@ -2846,9 +2982,9 @@
       "gomodguard": 1,
       "gomodguard_v2": 1,
       "goprintffuncname": 1,
-      "gosec": 42,
+      "gosec": 52,
       "gosmopolitan": 1,
-      "govet": 34,
+      "govet": 44,
       "grouper": 1,
       "iface": 1,
       "importas": 1,
@@ -2886,12 +3022,12 @@
       "protogetter": 1,
       "reassign": 1,
       "recvcheck": 1,
-      "revive": 100,
+      "revive": 105,
       "rowserrcheck": 1,
       "sloglint": 1,
       "spancheck": 1,
       "sqlclosecheck": 1,
-      "staticcheck": 160,
+      "staticcheck": 161,
       "swaggo": 1,
       "tagalign": 1,
       "tagliatelle": 1,
@@ -2914,7 +3050,7 @@
       "wsl_v5": 1,
       "zerologlint": 1
     },
-    "total": 558
+    "total": 585
   },
   "linters": [
     "arangolint",
@@ -2942,6 +3078,7 @@
     "errorlint",
     "exhaustive",
     "exhaustruct",
+    "exhaustruct_v5",
     "exptostd",
     "fatcontext",
     "forbidigo",

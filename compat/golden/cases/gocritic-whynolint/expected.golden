@@ -1,0 +1,30 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gocritic-whynolint
+# Produced by running golangci-lint on compat/golden/cases/gocritic-whynolint/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+groups.go:8:1:gocritic::whyNoLint: include an explanation for nolint directive
+groups.go:12:1:gocritic::whyNoLint: include an explanation for nolint directive
+groups.go:16:13:gocritic::whyNoLint: include an explanation for nolint directive
+groups.go:19:1:gocritic::whyNoLint: include an explanation for nolint directive
+groups.go:23:2:gocritic::whyNoLint: include an explanation for nolint directive
+groups.go:40:1:gocritic::whyNoLint: include an explanation for nolint directive
+groups.go:43:1:gocritic::whyNoLint: include an explanation for nolint directive
+groups.go:54:1:gocritic::whyNoLint: include an explanation for nolint directive
+groups.go:59:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:4:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:7:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:10:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:13:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:19:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:22:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:27:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:37:9:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:43:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:49:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:52:11:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:54:1:gocritic::whyNoLint: include an explanation for nolint directive
+shapes.go:56:8:gocritic::whyNoLint: include an explanation for nolint directive

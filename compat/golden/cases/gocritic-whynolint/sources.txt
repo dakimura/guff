@@ -1,0 +1,15 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# gocritic/whyNoLint was the only portable check COVERAGE.md listed as never
+# fired: its one fixture (extras.go) used a bare `//nolint`, which golangci's
+# nolint filter suppresses on its own line, so both sides reported 0.
+# shapes.go/groups.go use `//nolint:<other linter>` so the finding survives.
+# upstream_*.go are go-critic v0.15.0's checkers/testdata/whyNoLint, package
+# renamed: positive_tests.go yields 0 findings through golangci (every directive
+# there is bare or `:gocritic`, so it suppresses itself), which the golden pins.
+
+shapes.go             crates/guff-style/tests/testdata/gocritic/whynolint/shapes.go
+groups.go             crates/guff-style/tests/testdata/gocritic/whynolint/groups.go
+upstream_positive.go  crates/guff-style/tests/testdata/gocritic/whynolint/upstream_positive.go
+upstream_negative.go  crates/guff-style/tests/testdata/gocritic/whynolint/upstream_negative.go

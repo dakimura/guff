@@ -1,0 +1,26 @@
+# Golden case: gocritic/whyNoLint, measured against golangci-lint 2.15.0
+# (go-critic v0.15.0). Shapes: every `//nolint:<x>` spelling the go-critic
+# regexp and golangci's nolint filter disagree on, multi-line groups (the
+# warning is placed at the group start), `/* */` comments (go-critic's comment
+# walker splits groups at them), trailing line comments, and upstream testdata.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocritic
+  settings:
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - whyNoLint
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
