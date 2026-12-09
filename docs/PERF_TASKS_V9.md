@@ -118,6 +118,7 @@
 | SA4009 で名前付き param ごとに全関数の param を線形探索していたのを、`ObjectId → (FuncId, ParamId)` の索引を 1 回だけ作って引く（V9-49。仕事量） | — | — | 0（`sa4009.rs` の探索 1 箇所） | instructions はフル config で prometheus −0.08〜−0.22%（全 4 ペア同符号）、buildkit −0.32〜−0.76%（全 3 ペア同符号）、cluster-api は誤差内（−0.47%／+0.04%／−0.06%） |
 | gocritic のコメント検査で、コメントのグループしか読まない check（commentFormatting・todoCommentWithoutDetail・whyNoLint）はスキャナだけでグループを作り、宣言の doc と import しか読まない check（codegenComment・deprecatedComment・commentedOutImport）は関数本体を省いてパースする（V9-50。仕事量） | — | — | 0（`gocritic.rs` の `run_comment_checks` と `scan_comment_groups`） | instructions は gocritic だけの run（prometheus と同じ有効 check）で −0.41〜−1.04%（全 5 ペア同符号）、フル config で prometheus 平均 −0.31%（5 ペア中 4 ペア減少、1 ペア ±0）、cluster-api は誤差内（3 ペア中 2 ペア減少）。RSS 中立 |
 | revive の exported・package-comments は関数本体を省いて再パースし（`//line`・`/*line` を含むファイルと、empty-lines か comments-density が有効な run はフル）、blank-imports は blank import の無いファイルを再パースしない（V9-51。仕事量） | — | — | 0（`util.rs` の `reparse_decls_with_comments`） | instructions は revive だけの run（既定ルール＋exported・blank-imports・var-naming、prometheus）で −0.29〜−0.62%（全 5 ペア同符号）、フル config prometheus 平均 −0.35%（5 ペア中 4 ペア減少）。enable-all-rules は中立（経路が変わらない）。RSS 未測定 |
+| govet `inline` の `package_has_go_fix_inline` は、`compiled_go_files` と重複する `go_files` を読み直さない（V9-52。仕事量） | — | — | 0（`inline.rs` の `package_has_go_fix_inline`） | instructions はフル config で prometheus −0.18〜−0.25%（全 4 ペア同符号。1 ペア目 −1.1%）、buildkit・cluster-api も全ペア減少（予備測定）。inline の包含 0.19s → 0.10s。RSS 中立 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2202,6 +2203,32 @@ exported が読むのはトップレベル宣言・spec・フィールドの doc
 | revive `enable-all-rules` | 71.27〜71.50G | 71.26〜71.70G | +0.17%・−0.17%・+0.31%・+0.61%・−0.08%（中立。フル再パースの経路のまま） |
 
 **次の候補**: revive で 0.5% を超える callee は、もう本来の仕事（unused-parameter の本体走査）とスキャナだけ（comment-spacings）です。revive の perf はここで打ち止めとします。
+
+### V9-52 — govet inline が、もう調べたファイルをディスクから読み直さない（**完了 / 2026-12-09。instructions フル config prometheus −0.18〜−0.25%**）
+
+V9-48 の linter 別包含の続きです。prometheus のフル config（cold、CPU 合計 9.91s）で profile を取り直しました。上位は revive 3.25%・gocritic 3.06% で、どちらも V9-50/51 で打ち止めにしています。その次が **govet `inline` の 1.89%（0.187s）** でした。inline の subtree の self は、`__open` 25%・`read` 13% です。呼び出し元は `package_has_go_fix_inline` でした。
+
+この関数は、パッケージのどこかに `go:fix` があるかを調べます。`compiled_go_files` を保持中のバイトで調べたあと、`.chain(go_files)` で `go_files` も調べていました。`go_files` の index は `compiled_go_files.len()` 以上なので、`source_bytes(i)` が当たらず、毎回 `fs::read` に落ちます。ところが `go_files` は、cgo を除けば `compiled_go_files` と同じパスの並びです。一時的な計測では、prometheus の読み込み 1,188 回が**すべて**、`compiled_go_files` に既にあるパスの読み直しでした（`aligned`＝true、source hint もあり）。
+
+**直し方**: `go_files` のうち、`compiled_go_files` に同じパスがあるものは飛ばします。そのパスは前半で、保持中のバイトかディスクから既に調べています。もう一度調べても答え（`may_carry_fix_inline` の OR）は変わりません。cgo の元ファイルのように `compiled_go_files` に無いパスは、今までどおり読みます。
+
+**測って捨てたもの**:
+- `DepDecls::get` は修正後も self 0.048s が残っています。一時計測では、呼び出しは 42,513 回でした。import graph の DFS は 297 回で、訪問は合計 12.3 万回しかありません。self の正体は特定できていません。
+- `by_pkg`・`seen` を Fx hash にしてみましたが、`get` の self は減りませんでした（0.042s → 0.048s）。出荷していません。
+
+**出力の同一性**: フル config で、main とこのブランチを比べました。sort 後の差分は 0 です（prometheus 174 行・buildkit 22 行・cluster-api 1,929 行。全ラウンド一致）。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus フル config（出荷形、4 ラウンド） | 101.18〜102.10G | 100.92〜101.03G | **−0.18〜−0.25%**（全 4 ペア同符号。1 ペア目は −1.1%） |
+| prometheus フル config（Fx 案込み、5 ラウンド） | 101.16〜102.07G | 100.80〜100.94G | −0.33〜−0.37%（1 ペア目は −1.1%） |
+| buildkit フル config（Fx 案込み、3 ラウンド） | 78.22〜79.06G | 78.15〜78.22G | −1.1%・−0.28%・−0.09% |
+| cluster-api フル config（Fx 案込み、3 ラウンド） | 124.66〜125.32G | 124.16〜124.34G | −0.93%・−0.34%・−0.26% |
+| max RSS（prometheus） | 1.36〜1.40G | 1.37〜1.39G | 中立 |
+
+**次の候補**（同じ profile の linter 別包含）: misspell 1.36%（`Replacer::diffs_in_line` の self 1.04%。V9-26 で一度手が入っています）、sa1019 1.32%、unused 1.27%、ineffassign 1.07%、nilness 1.06% です。self の上位では `__rename` が 1.24% ありました。呼び出し元は `std::sys::fs::rename` からスレッドの起点までしか見えていません（キャッシュの書き出しと思われますが、未確認です）。
 
 ## 4. 次のセッションへの引き継ぎ
 
