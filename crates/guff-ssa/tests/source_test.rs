@@ -135,6 +135,30 @@ fn test_value_for_expr_none_without_debug() {
     assert!(f.value_for_expr(&ret_ident).is_none());
 }
 
+/// `ExprValueIndex` answers what `find_map` over `src_funcs` +
+/// `value_for_expr` would: for an expression recorded more than once, the
+/// first holder in `src_funcs` order wins (here the same body listed twice,
+/// which is the "doubly-built body" case `value_in` falls back for).
+#[test]
+fn test_expr_value_index_keeps_first_holder() {
+    use guff_ssa::source::ExprValueIndex;
+    let (prog, fn_id, _, file) = build(BuilderMode::GLOBAL_DEBUG);
+    let (binexpr, ret_ident) = body_exprs(&file);
+    let f = prog.functions.get(fn_id);
+    let idx = ExprValueIndex::build(&prog, &[fn_id, fn_id, fn_id]);
+    for e in [&binexpr, &ret_ident] {
+        let ev = idx.get(e).expect("indexed");
+        assert_eq!(ev.order, 0, "the first src_funcs entry must win");
+        assert_eq!(ev.func, fn_id);
+        let (v, is_addr) = f.value_for_expr(e).expect("scan finds it");
+        assert_eq!((ev.value, ev.is_addr), (v, is_addr));
+    }
+    // Without DebugRefs there is nothing to index.
+    let (prog0, fn0, _, file0) = build(BuilderMode::default());
+    let (b0, _) = body_exprs(&file0);
+    assert!(ExprValueIndex::build(&prog0, &[fn0]).get(&b0).is_none());
+}
+
 // --- package-level named-entity lookups (D08) ---
 
 const PKG_SRC: &str = "\

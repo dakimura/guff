@@ -448,14 +448,28 @@ fn branch_redef_is_unconditional(
         return false;
     };
     let mut answer = false;
+    // Only the `if` chains *covering* `redef_pos` matter, and a covering node
+    // can only sit inside another covering node: skip the files, function
+    // declarations and `if` chains whose span does not contain it. Walking
+    // every file of the package per question was the largest share of this
+    // check's own AST walking (PERF_TASKS_V9 §V9-54).
     for file in pass.files() {
+        if redef_pos < file.file_start.0 as u32 || redef_pos > file.file_end.0 as u32 {
+            continue;
+        }
         let mut judged = false;
         guff::walk::preorder_prune(NodeRef::File(file), |n| {
             if judged {
                 return false;
             }
-            let NodeRef::IfStmt(ifs) = n else {
-                return true;
+            let ifs = match n {
+                NodeRef::IfStmt(ifs) => ifs,
+                NodeRef::FuncDecl(d) => {
+                    let lo = d.ty.pos().0 as u32;
+                    let hi = d.body.as_ref().map_or(d.ty.end(), |b| b.end()).0 as u32;
+                    return lo <= redef_pos && redef_pos <= hi;
+                }
+                _ => return true,
             };
             let start = ifs.if_.0 as u32;
             // The end of the whole chain: the last arm's closing brace.
@@ -477,7 +491,7 @@ fn branch_redef_is_unconditional(
                 }
             }
             if redef_pos < start || redef_pos > end {
-                return true;
+                return false;
             }
             // The outermost `if` covering it is the one that decides; whatever
             // it says, stop looking.
