@@ -1,0 +1,19 @@
+# Golden case: canonicalheader method values called through a local
+# (`get := h.Get; get("x")`, lasiar/canonicalheader's `*types.Var` branch), the
+# shapes go/parser's per-file Obj.Decl leaves out, and the key's cast peel.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - canonicalheader
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Full finding-set compare (avoid SA#### vs S#### order winning uniq-by-line).
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

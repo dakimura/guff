@@ -1,0 +1,34 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh canonicalheader-methodvalue
+# Produced by running golangci-lint on compat/golden/cases/canonicalheader-methodvalue/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.15.0
+
+a.go:21:6:canonicalheader::use "X-Basic" instead of "x-basic"
+a.go:24:6:canonicalheader::use "X-Set" instead of "x-set"
+a.go:26:6:canonicalheader::use "X-Add" instead of "x-add"
+a.go:28:6:canonicalheader::use "X-Del" instead of "x-del"
+a.go:30:9:canonicalheader::use "X-Values" instead of "x-values"
+a.go:33:6:canonicalheader::use "X-Const" instead of "x-const"
+a.go:39:4:canonicalheader::use "X-Indexed" instead of "x-indexed"
+a.go:42:4:canonicalheader::use "X-First" instead of "x-first"
+a.go:43:4:canonicalheader::use "X-Second" instead of "x-second"
+a.go:47:4:canonicalheader::use "X-Multi" instead of "x-multi"
+a.go:63:6:canonicalheader::use "X-Reassigned" instead of "x-reassigned"
+a.go:85:6:canonicalheader::use "X-Alias" instead of "x-alias"
+a.go:91:8:canonicalheader::use "X-Pointer-Direct" instead of "x-pointer-direct"
+a.go:101:22:canonicalheader::use "X-Cast" instead of "x-cast"
+a.go:102:24:canonicalheader::use "X-Cast-Direct" instead of "x-cast-direct"
+a.go:109:7:canonicalheader::use "X-Ifinit" instead of "x-ifinit"
+a.go:116:7:canonicalheader::use "X-Closure" instead of "x-closure"
+a.go:126:6:canonicalheader::use "X-Shadow-Outer" instead of "x-shadow-outer"
+a.go:151:11:canonicalheader::use "X-Named-Func" instead of "x-named-func"
+a.go:152:11:canonicalheader::use "X-Alias-Func" instead of "x-alias-func"
+a.go:154:12:canonicalheader::use "X-Min" instead of "x-min"
+a.go:157:9:canonicalheader::use "X-Named-Func-Value" instead of "x-named-func-value"
+c.go:28:10:canonicalheader::use "X-Typeparam" instead of "x-typeparam"
+c.go:34:17:canonicalheader::use "X-Generic" instead of "x-generic"
+c.go:40:6:canonicalheader::use "X-Labeled" instead of "x-labeled"
+c.go:46:6:canonicalheader::use "X-Blank" instead of "x-blank"

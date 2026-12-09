@@ -40003,3 +40003,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**: 上流 2.15.0 で fixture（`guff-govet/tests/testdata/fieldalignment`）を `GOOS=linux GOARCH=386`／`arm` で走らせると 16 行すべてが amd64 と違う（386 と arm は同じ答え）。その 16 行を単体テストに固定した。e2e は同じ `GUFF_CACHE` で amd64→386→amd64 の順に走らせ、各回が cache なしの答えと一致することを確かめた（PR 本文）。
 - **残り**: typecheck の arch は `GOARCH` の環境変数しか見ない（`go env -w GOARCH=…` は見ない。既定は amd64 で、arm64 と sizes が同じなので普段は差が出ない）。
 
+
+### 2026-12-10 — canonicalheader: `get := h.Get; get("x")` を報告する（Phase 10 linters-c #20）
+
+- **症状**: 上流の `*types.Var` の枝（method value を `:=` で受けたローカル経由の呼び出し）を guff は見ておらず、`call.Fun` が selector の形だけを報告していた。加えて key の cast peel は「callee が Func オブジェクトなら止める」で、上流の「callee の**記録された型**が `*types.Signature` なら呼び出しごと捨てる」と違い、`h.Get(f("x"))`（f は func 型の変数）を guff だけが報告していた。
+- **修正**: `assigned_header_method` を追加。上流は go/parser のファイル単位の `ident.Obj.Decl` を読むが、guff の lint 入力は `SKIP_OBJECT_RESOLUTION` なので、「callee の Var の宣言位置が同じファイル内の `:=` の LHS ident と一致する」で再現する（再宣言の `get, err :=` は parser も go/types も最初の `:=` を指す。`var` spec・引数・named result・range 変数は `:=` に当たらない）。LHS は名前で**最後に**一致したもの、RHS は括弧なしの selector で `X` が ident、その型を unalias して named の `net/http.Header`（ポインタは不可）。peel は記録型が Signature のとき None（名前付き・alias の func 型の変数と builtin `min` は peel が続く）。
+- **測定**: 2.15.0 で 40 形ほどを測り（`guff-style/tests/testdata/canonicalheader/methodvalue/`、別ファイルの package 変数・同じファイルの `var`・range・type switch・select・型パラメータの func 型を含む）、golden `canonicalheader-methodvalue`（26 keys）と fix baseline に固定。両方とも完全一致。
