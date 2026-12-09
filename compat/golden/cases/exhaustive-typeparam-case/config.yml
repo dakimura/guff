@@ -1,0 +1,19 @@
+# Golden case: type parameters with a non-interface constraint used as type switch cases (guff-types used to reject `case R:` and drop the package).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+  settings:
+    exhaustive:
+      check: [switch, typeswitch]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

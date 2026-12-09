@@ -863,6 +863,17 @@ impl Checker {
     /// interface, no static check is required (the dynamic type is what is
     /// asserted). Otherwise `t` must have all of `v`'s methods.
     pub fn assertable_to(&mut self, v: TypeId, t: TypeId) -> Result<(), String> {
+        // Go's `IsInterface(T)` reads `under(T)`, which for a type parameter is
+        // `tpar.iface()` — always an interface. A constraint written as a bare
+        // type (`func f[R t1]()`, `[R *t1]`) is only wrapped in its implicit
+        // `interface{ t1 }` lazily here, so build the wrapper first: without
+        // it `underlying` hands back the type parameter itself, `case R:` in
+        // a type switch was reported as "impossible type switch case", and
+        // the whole package went ill-typed (exhaustive then reported nothing).
+        if crate::predicates::is_type_param(&self.types, t) {
+            let tp = crate::alias::unalias_readonly(&self.types, t);
+            crate::typeparam::type_param_iface(&mut self.types, &self.objects, &self.packages, tp);
+        }
         // No static check required if T is an interface.
         if is_interface(&self.types, t) {
             return Ok(());

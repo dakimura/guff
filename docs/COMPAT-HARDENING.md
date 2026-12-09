@@ -39989,3 +39989,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 2.16.0 のバイナリは go1.27.4 でビルドされている。inline の `declared using go1.27.N` が変わるので、pin を上げる PR で `UPSTREAM_BUILD_GO` も上げる。`.go-version` を上げられるかもその PR で測る。
 最優先は、pin を上げると golden が赤くなる小さい差分（predeclared の mode・gosec の taint 文言・errorlint・govet の小粒）。
 
+
+### 2026-12-09 — guff-types: 型パラメータを type switch の case に書くとパッケージが ill-typed になる（Phase 10 exhaustive #20）
+
+- **症状**: `func f[R t1](i I) { switch i.(type) { case R: } }` のように、interface でない制約（`t1`、`*t1`、alias、`[]int`）を持つ型パラメータを type switch の case や `x.(R)` に書くと、guff-types が `impossible type switch case: R … (missing method m)` を出し、パッケージ全体が ill-typed になっていた。exhaustive などの型を使う linter が黙って 0 件になる（v0.18 testdata の impossible/file.go で 2.15.0 は 15 件、guff は 0 件）。
+- **原因**: go/types の `assertableTo` は `IsInterface(T)` を見るが、型パラメータの `under(T)` は `tpar.iface()` で、常に interface になる（裸の制約は暗黙の `interface{ t1 }` に包まれる）。guff はこの包みを遅延で作るので、`underlying` が型パラメータ自身を返していた。`implements` は既に `type_param_iface` を先に呼んでいた。`assertable_to` も同じ形にした。
+- **fixture**: `compat/golden/cases/exhaustive-typeparam-case`（上流 v0.18.0 の impossible/file.go に本体を足したもの＋制約の形 8 通り、23 キー）は 2.15.0 と完全一致した。guff-types の単体テストでは go1.27.1 の `go vet` と文言を突き合わせた（本物の impossible case は残る）。

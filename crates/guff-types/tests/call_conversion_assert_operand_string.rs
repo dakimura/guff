@@ -297,3 +297,64 @@ fn missing_method_causes_use_the_checker_qualifier() {
     ];
     assert_eq!(got, want);
 }
+
+/// A type parameter is always an interface to `assertableTo` (`under(R)` is
+/// `tpar.iface()`), even when its constraint is a bare type: `case R:` and
+/// `x.(R)` are never impossible. guff used to see the type parameter itself
+/// for a non-interface constraint and reported every such case, making the
+/// package ill-typed. Measured with go1.27.1 (`go vet`): only the T1 case.
+const TPARAM_SRC: &str = r#"package p
+
+type t1 struct{}
+type t2 int
+type t3 = t1
+
+type I interface{ m() }
+
+func f1[R t1](i I) {
+	switch i.(type) {
+	case R:
+	}
+	_ = i.(R)
+}
+
+func f2[R *t1](i I) {
+	switch i.(type) {
+	case R:
+	}
+}
+
+func f3[R t2](i I) { _ = i.(R) }
+
+func f4[R t3](i I) {
+	switch i.(type) {
+	case R:
+	}
+}
+
+func f5[R []int](i any) { _, _ = i.(R) }
+
+type G[R t2] struct{}
+
+func (G[R]) g(i I) {
+	switch i.(type) {
+	case R:
+	}
+}
+
+type T1 struct{}
+
+func f6[R t1](i I) {
+	switch i.(type) {
+	case R, T1:
+	}
+}
+"#;
+
+#[test]
+fn type_parameter_with_non_interface_constraint_is_assertable() {
+    assert_eq!(
+        check(TPARAM_SRC),
+        vec!["44:10: impossible type switch case: T1\n\ti (variable of interface type I) cannot have dynamic type T1 (missing method m)".to_string()]
+    );
+}

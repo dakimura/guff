@@ -1,0 +1,5 @@
+# exhaustive v0.18.0's typeswitch/general/impossible testdata (MIT, LICENSE in
+# crates/guff-style/tests/testdata/exhaustive/upstream-v0.15.0), with bodies added where golangci needs them,
+# plus guff's own shapes for every constraint form (`[R t1]`, `[R *t1]`, alias, union, any, generic receiver, `x.(R)`).
+impossible/file.go  crates/guff-style/tests/testdata/exhaustive/typeswitch-golden/impossible/file.go
+typeparamcase/file.go  crates/guff-style/tests/testdata/exhaustive/typeswitch-golden/typeparamcase/file.go
