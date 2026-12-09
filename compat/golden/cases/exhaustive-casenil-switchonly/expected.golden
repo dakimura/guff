@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh exhaustive-casenil-switchonly
+# Produced by running golangci-lint on compat/golden/cases/exhaustive-casenil-switchonly/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+shapes/file.go:139:2:exhaustive::missing cases in expression switch: South

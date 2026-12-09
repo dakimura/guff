@@ -504,7 +504,7 @@ impl Default for UnconvertOptions {
 }
 
 /// `linters.settings.exhaustive` / `linters-settings.exhaustive`, as the
-/// golangci-lint 2.15.0 wrapper hands it to exhaustive v0.15.0's flags.
+/// golangci-lint 2.16.0 wrapper hands it to exhaustive's flags.
 #[derive(Debug, Clone)]
 pub struct ExhaustiveOptions {
     /// `-check` holds `switch` (the default).
@@ -517,6 +517,9 @@ pub struct ExhaustiveOptions {
     pub default_signifies_exhaustive: bool,
     /// `-defrequire`: every checked expression switch needs a `default` case.
     pub default_case_required: bool,
+    /// `-casenil` (golangci 2.16.0 `case-nil-required`): a checked type
+    /// switch without a `nil` case reports `nil` among its missing cases.
+    pub case_nil_required: bool,
     /// `-e`: check only what carries `//exhaustive:enforce` (golangci ORs
     /// `explicit-exhaustive` with the two deprecated per-kind keys).
     pub explicit_exhaustive: bool,
@@ -539,6 +542,7 @@ impl Default for ExhaustiveOptions {
             check_type_switch: false,
             default_signifies_exhaustive: false,
             default_case_required: false,
+            case_nil_required: false,
             explicit_exhaustive: false,
             package_scope_only: false,
             only_types: Vec::new(),

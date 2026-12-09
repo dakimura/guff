@@ -1,0 +1,21 @@
+# Golden case: exhaustive -casenil (golangci 2.16.0 `case-nil-required`) with `default-signifies-exhaustive` (both switch kinds checked).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+  settings:
+    exhaustive:
+      check: [switch, typeswitch]
+      case-nil-required: true
+      default-signifies-exhaustive: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

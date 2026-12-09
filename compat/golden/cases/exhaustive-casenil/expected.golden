@@ -1,0 +1,23 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh exhaustive-casenil
+# Produced by running golangci-lint on compat/golden/cases/exhaustive-casenil/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+casenil/file.go:12:2:exhaustive::missing cases in type switch: nil
+casenil/file.go:18:2:exhaustive::missing cases in type switch: nil, t, *t, *u
+casenil/file.go:21:2:exhaustive::missing cases in type switch: nil, *t, *u
+casenil/file.go:36:2:exhaustive::missing cases in type switch: t, *t, *u
+casenil/file.go:40:2:exhaustive::missing cases in type switch: *t, *u
+shapes/file.go:21:2:exhaustive::missing cases in type switch: nil, *A, *B
+shapes/file.go:30:2:exhaustive::missing cases in type switch: nil, A, *A, *B
+shapes/file.go:37:2:exhaustive::missing cases in type switch: *A
+shapes/file.go:47:2:exhaustive::missing cases in type switch: nil, *A
+shapes/file.go:55:2:exhaustive::missing cases in type switch: *A, *B
+shapes/file.go:66:2:exhaustive::missing cases in type switch: nil, *A
+shapes/file.go:100:2:exhaustive::missing cases in type switch: nil, *A
+shapes/file.go:109:2:exhaustive::enforce directive present and type switch not checked: unsupported switch expression type: empty interface
+shapes/file.go:117:2:exhaustive::missing cases in type switch: *A
+shapes/file.go:119:3:exhaustive::missing cases in type switch: nil, *A, *B

@@ -1,0 +1,20 @@
+# Golden case: exhaustive -casenil (golangci 2.16.0 `case-nil-required`) is ignored when `check` leaves typeswitch out.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+  settings:
+    exhaustive:
+      check: [switch]
+      case-nil-required: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
