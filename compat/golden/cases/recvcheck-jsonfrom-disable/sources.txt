@@ -1,0 +1,3 @@
+# guff's own shapes around recvcheck v0.3.2's `*.UnmarshalJSONFrom` built-in
+# exclusion (golangci-lint 2.16.0, Phase 10 ledger linters-c #13).
+jsonfrom/jsonfrom.go  crates/guff-style/tests/testdata/recvcheck/jsonfrom/jsonfrom.go

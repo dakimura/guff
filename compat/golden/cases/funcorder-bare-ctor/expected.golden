@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh funcorder-bare-ctor
+# Produced by running golangci-lint on compat/golden/cases/funcorder-bare-ctor/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+bare/bare.go:7:1:funcorder::constructor "New" for struct "Foo" should be placed after the struct declaration
+bare/bare.go:12:1:funcorder::constructor "Must" for struct "Bar" should be placed after the struct declaration
+bare/bare.go:17:1:funcorder::constructor "NewFoo" for struct "Foo" should be placed after the struct declaration
+bare/bare.go:21:1:funcorder::constructor "Mustard" for struct "Bar" should be placed after the struct declaration
+bare/bare.go:41:1:funcorder::constructor "NewBaz" for struct "Baz" should be placed before struct method "Do"

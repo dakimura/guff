@@ -51,6 +51,11 @@ fn get_ident(expr: &Expr) -> Option<&Ident> {
 
 /// Go's `funcCanBeConstructor` + `NewStructConstructor`: returns the name of the
 /// struct type this function constructs, if it qualifies.
+///
+/// Since funcorder v0.6.1 (golangci-lint 2.16.0) the length test is
+/// `len(name) >= len(prefix)`, so the bare names `New` and `Must` are
+/// constructors too (v0.6.0 had `>`). After a matching prefix the test always
+/// holds; it is kept to mirror upstream.
 fn constructor_return_type(fd: &FuncDecl) -> Option<String> {
     if !fd.name.is_exported() || fd.recv.is_some() {
         return None;
@@ -60,7 +65,7 @@ fn constructor_return_type(fd: &FuncDecl) -> Option<String> {
     let lower = fd.name.name.to_lowercase();
     let is_ctor = ["new", "must"]
         .iter()
-        .any(|p| lower.starts_with(p) && fd.name.name.len() > p.len());
+        .any(|p| lower.starts_with(p) && fd.name.name.len() >= p.len());
     if !is_ctor {
         return None;
     }

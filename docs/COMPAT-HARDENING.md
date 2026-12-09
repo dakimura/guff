@@ -40032,3 +40032,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **casenil**: guff の settings はキーを黙って捨て、exhaustive.rs は `report_missing_nil = false` に固定していた。判定と `nil` の描画は v0.15 移植済みで v0.18 も同じ分岐なので、settings → `ExhaustiveOptions::case_nil_required` → 初期値の配線だけ。キー名は mapstructure の `case-nil-required`（reference yml・jsonschema の `nil-case-required` は golangci が読まない。unit test で両方を確認）。
 - **#10**: v0.18 は `//exhaustive:enforce` 付きでも empty interface の type switch を検査せず、`enforce directive present and type switch not checked: unsupported switch expression type: empty interface` を出す。guff は v0.15 どおり全型の missing cases を出していた。
 - **golden**: `exhaustive-casenil`（typeswitch＋casenil、15 keys）、`-def`（＋default-signifies-exhaustive・switch も、14 keys）、`-switchonly`（typeswitch を check に入れない＝キーは効かない、1 key）。上流 casenil testdata に、default／multi-expr の `nil`／alias／empty・error interface／ignore・enforce／入れ子の形を足した。2.16.0 と完全一致。exhaustive の ratchet（typeparam-case 31/14、upstream-typeswitch 5/1）は不変。
+
+### 2026-12-10 — funcorder の裸の `New`/`Must`、recvcheck の `*.UnmarshalJSONFrom`（Phase 10 linters-c #12・#13）
+
+- **funcorder v0.6.1**: constructor の名前の長さ条件が `>` から `>=` に変わり、`New`・`Must` という名前だけの関数も constructor になる（struct 宣言より前なら報告）。guff は 1 文字の比較を合わせた。
+- **recvcheck v0.3.2**: 既定の除外に `*.UnmarshalJSONFrom` を足した（`MarshalJSONTo` は足していない）。`disable-builtin: true` なら引き続き報告する。
+- **golden**: `funcorder-bare-ctor`（値・ポインタの戻り値、`Mustard`／`NewFoo`、小文字、struct method の後ろ、非 struct の戻り値 `int`／`[]Foo`、5 keys）、`recvcheck-jsonfrom`（2 keys）、`recvcheck-jsonfrom-disable`（4 keys）。どれも 2.16.0 と完全一致。2.15.0 では funcorder 3 keys・recvcheck 4 keys になり、差が台帳どおりであることも確かめた。
+- **regen の注意**: PATH の `golangci-lint` は 2.15.0 のまま。regen には `GOLANGCI_LINT_BIN=compat/.tools/golangci-lint-2.16.0/golangci-lint` を渡す（expected.golden のヘッダの版を必ず見る）。

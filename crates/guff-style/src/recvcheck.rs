@@ -22,9 +22,14 @@ use crate::options::RecvcheckOptions;
 /// answer for every type that implements one half of an encoding interface:
 /// dapr's `ReminderPeriod` has value methods plus a pointer `UnmarshalJSON`,
 /// which was a finding under 2.12.2 and is silent now.
+///
+/// **UnmarshalJSONFrom** (encoding/json/v2), since golangci-lint 2.16.0
+/// (recvcheck v0.3.2). Its encoding twin `MarshalJSONTo` was not added, so a
+/// pointer `MarshalJSONTo` beside a value method is still a mix.
 const BUILTIN_EXCLUSIONS: &[&str] = &[
     "*.UnmarshalText",
     "*.UnmarshalJSON",
+    "*.UnmarshalJSONFrom",
     "*.UnmarshalYAML",
     "*.UnmarshalXML",
     "*.UnmarshalBinary",

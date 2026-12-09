@@ -1,0 +1,12 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh recvcheck-jsonfrom-disable
+# Produced by running golangci-lint on compat/golden/cases/recvcheck-jsonfrom-disable/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+jsonfrom/jsonfrom.go:13:6:recvcheck::the methods of "V2" use pointer receiver and non-pointer receiver.
+jsonfrom/jsonfrom.go:21:6:recvcheck::the methods of "ValFrom" use pointer receiver and non-pointer receiver.
+jsonfrom/jsonfrom.go:29:6:recvcheck::the methods of "PtrTo" use pointer receiver and non-pointer receiver.
+jsonfrom/jsonfrom.go:36:6:recvcheck::the methods of "Mixed" use pointer receiver and non-pointer receiver.
