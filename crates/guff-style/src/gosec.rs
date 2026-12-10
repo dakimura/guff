@@ -77,7 +77,7 @@ use guff_analysis::code;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn};
 use guff_types::arena::{ObjectData, ObjectId, TypeData};
-use guff_types::check_lookup::implements;
+use guff_types::check_lookup::implements_ok;
 use guff_types::new_pointer;
 use guff_types::scope::lookup;
 use guff_types::typestring::type_string;
@@ -4129,7 +4129,7 @@ fn recv_implements_named_iface(
     } else {
         typ
     };
-    implements(
+    implements_ok(
         &mut types,
         &artifacts.objects,
         &artifacts.packages,
@@ -4137,7 +4137,6 @@ fn recv_implements_named_iface(
         iface,
         false,
     )
-    .is_ok()
 }
 
 fn g104_whitelisted(pass: &Pass<'_>, call: &CallExpr) -> bool {

@@ -68,7 +68,7 @@ fn implements_fmt_stringer(pass: &Pass<'_>, typ: TypeId) -> bool {
         return false;
     };
     let mut types = artifacts.types.clone();
-    guff_types::check_lookup::implements(
+    guff_types::check_lookup::implements_ok(
         &mut types,
         &artifacts.objects,
         &artifacts.packages,
@@ -76,7 +76,6 @@ fn implements_fmt_stringer(pass: &Pass<'_>, typ: TypeId) -> bool {
         iface,
         false,
     )
-    .is_ok()
 }
 
 /// Upstream's `isFormatter`: the type's method set holds a `Format` taking two

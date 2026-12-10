@@ -124,6 +124,7 @@
 | sa4032 と `facts::deprecated` は、型検査が保持した `source_files` があり、`file` の名前が従来読んでいたパスと一致すればそれを使い、ディスクから読み直さない（V9-55。仕事量） | — | — | 0（`sa4032.rs` の `file_build_tags`、`deprecated.rs` の `deprecated_docs_by_offset`） | instructions はフル config で prometheus −0.21〜−1.10%・buildkit −0.37〜−0.66%・cluster-api −0.32〜−0.91%（全 12 ペア同符号）。包含は sa4032 0.058s → 0.022s、deprecated 0.050s → 0.017s |
 | govet `inline` の依存 package 探索（`DepDecls::get`）は、process キャッシュに無い依存ごとに import グラフを root から DFS し直していたのを、pass ごとに 1 本の DFS を途中から再開する形にする（V9-56。仕事量） | — | — | 0（`inline.rs` の `ImportWalk`） | instructions はフル config で prometheus −0.08〜−1.06%・cluster-api −0.08〜−0.70%（全 8 ペア同符号）、buildkit −0.84〜+0.08%（中立）。inline の包含 0.142s → 0.110s |
 | directive の前置フィルタ（共有の `comments::file_source_contains` と、unused・bodyclose・revive・gosec・exhaustruct・gochecksumtype の 6 か所）の部分文字列検索を、`windows().any()` の 1 バイトずつの memcmp から `memchr::memmem` に替える。govet `nilness` の支配木の走査は、事実スタックを子ごとに複製せず `&mut Vec` に push して戻ったら truncate する。ブロックの命令列・dominee 列も複製せず借用し、`block_of`・`extracts` の索引は使うときだけ作る（V9-58。仕事量） | — | — | 0（前置フィルタ 8 行、`nilness.rs` の `Ctx`） | instructions はフル config で prometheus −0.78〜−2.33%・buildkit −1.29〜−1.95%・cluster-api −1.43〜−1.83%（全 12 ペア同符号）。出力は全 24 run と corpus 125 repo（nilness のみ）で一致 |
+| 結果を bool でしか読まない `Implements`／`Satisfies` の呼び出し（`api_implements`・`api_satisfies`・API 版 `AssignableTo`／`ConvertibleTo` の閉包・`Checker::implements_bool`・staticcheck／gosec／unused の `.is_ok()`）は、失敗の理由（型の文字列）を組み立てない。上流が `check.implements(V, T, constraint, nil)` と cause を nil で呼ぶのと同じ（V9-59。仕事量） | — | — | 0（`check_lookup.rs` の `implements_ok`／`missing_method_impl`、呼び出し元 9 か所） | instructions はフル config で prometheus −0.02〜−0.18%・buildkit −0.15〜−1.23%・cluster-api −0.07〜−0.57%（全 12 ペア同符号）。出力は全 24 run で一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2407,6 +2408,37 @@ scout の案は govet `nilness` の `visit` でした。支配木を再帰する
 nilness と `file_source_contains` だけを替えた段階でも測りました（同じ条件の 4 ラウンド）。prometheus は −0.17〜−1.73%、buildkit は −0.34〜−0.95%、cluster-api は −0.52〜−1.10% でした。残りの 6 か所（とくに unused の `//lint:`）で、さらに約 0.5〜0.9% 減っています。profile の CPU 秒からの見積りより instructions の減りが大きいのは、1 バイトごとの memcmp 呼び出しが安い命令を大量に実行していたためです。そのため CPU 時間より instructions に強く出ます。
 
 **次の候補**: キャッシュ書き出しスレッド（V9-57）と `nilnesserr`（包含 0.70%、うち `is_err_type` 0.40%）が残っています。部分文字列を `windows(n).any(|w| w == needle)` で探すコードを新しく書かないでください（`rg 'windows\(.*\)\.any\(\|w\| w == '` で探せます）。
+
+### V9-59 — bool しか要らない `Implements` で失敗理由の文字列を作らない（**完了 / 2026-12-10。instructions フル config −0.02〜−1.23%（全 12 ペア同符号）**）
+
+V9-58 の「次の候補」は `nilnesserr` でした。scout の見立ては「`ErrTypeCache::new` が package ごとに `TypeArena` を丸ごと複製している」でした。prometheus のフル config（cold、CPU 合計 9.67s、go1.27.1）で profile を取ると、複製は見えませんでした（`TypeArena` は `Layered` で、clone は Arc の複製だけです）。本体は別のところにありました。
+
+- `nilnesserr::run` の包含は 0.051s、そのうち `api_implements` が 0.029s です。`api_implements` 全体（errcheck の `is_error_type` 0.010s、testifylint 0.003s を含む）の subtree は、**`core::fmt::write` 38%＋`TypeWriter::type_name` 27%** でした。
+- `api_implements` は `implements(..).is_ok()` でした。`implements`／`missing_method` は、失敗すると必ず `"T does not implement error (missing method Error)"` を `format!` していました。答えが false になるたびに型を文字列にして、すぐ捨てていたわけです。nilnesserr は SSA の比較 `x == nil` のたびに両辺の型を問います。`error` を実装しない型（int・string・struct）は false になるので、型ごとに 1 回ずつ文言が作られていました。
+- 上流（`api_predicates.go`）の `Implements` は `(*Checker)(nil).implements(V, T, false, nil)` で、cause が nil なら文言を作りません（`missingMethod` も `if cause != nil` の中で整形します）。
+
+**直し方**: `implements_qf` の本体を `implements_impl(.., want_cause)` に移しました。`Err` はすべて `fail!(..)` マクロを通します。`want_cause` が false なら空文字列を返し、`format!` の引数は評価しません。文言のためだけの計算も省きます。具体的には次の 3 つです。
+- 型集合で `~` の付け忘れを探す `alt`
+- `mentions`
+- `missing_method` の大文字小文字を無視した再検索。WrongName／Unexported を選ぶだけで、どちらも `wrong_type == false` なので答えは変わりません。
+
+`missing_method` も同じ形にして `missing_method_impl(.., want_cause)` を足しました。`method` と `wrong_type` は両方の経路で同じで、`cause` だけが空になります。bool しか読まない呼び出し元 9 か所を新しい `implements_ok` に替えました（`api_implements`・`api_satisfies`、API 版の assignable／convertible に渡す閉包、`api_predicates` の `has_all_methods` 相当、`Checker::implements_bool`、staticcheck の qf1010・qf1012・s1025・sa4020、gosec、unused の `lenient_implements`）。文言を出す型検査の経路（`check_assign.rs`・`typexpr.rs`・`Checker::implements`）は従来のままです。
+
+**同一性**: `guff-types/tests/check_lookup.rs` の `implements_ok_matches_implements_is_ok` で確かめました。23 個の型と 12 個の interface／制約を総当たりし、constraint の有無で 552 組です。失敗の形は missing・wrong-name（大文字小文字を無視した再検索）・wrong sig・pointer receiver・field・interface 同士・`~` の付け忘れ・comparable・空の型集合・非 interface の target を含みます（unexported は別 package が要るので含みません。どちらにしても `wrong_type` は false です）。`implements_ok` を先に呼ぶので、文言の経路だけが埋める遅延状態に頼っていても見つかります。全組で `implements_ok` と `implements(..).is_ok()` が一致しました。A/B の全 24 run（フル config）と 16 run（nilnesserr＋nilerr＋errcheck だけの config）でも、main とこのブランチの出力を sort して比べ、差分は 0 でした。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、4 ラウンド。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus フル config | 99.14〜99.23G | 98.96〜99.22G | −0.02%・−0.07%・−0.10%・−0.18% |
+| buildkit フル config | 76.39〜77.30G | 76.20〜76.61G | −1.23%・−0.25%・−0.16%・−0.15% |
+| cluster-api フル config | 121.81〜122.62G | 121.67〜121.92G | −0.57%・−0.11%・−0.25%・−0.07% |
+| prometheus（nilnesserr＋nilerr＋errcheck） | 55.58〜55.77G | 55.57〜55.70G | −0.11%・−0.12%・−0.01%・−0.35% |
+| cluster-api（同） | 46.92〜47.06G | 46.84〜47.08G | −0.23%・+0.34%・−0.20%・−0.32% |
+
+効果は小さく、profile から出した上限（`api_implements` の 0.043s の約 7 割＝約 0.3%）より下です。それでもフル config の全 12 ペアが同符号なので GO としました。scout が挙げた `ErrTypeCache` の複製と `universe_error` の走査は、profile に出ないので触っていません。
+
+**次の候補**: キャッシュ書き出しスレッド（V9-57）。結果を捨てる `format!` は、ほかにもあるかもしれません。`.is_ok()`／`.is_err()` で `Result<_, String>` を捨てている呼び出し元を `rg '\)\s*\.is_(ok|err)\(\)'` で洗い、呼び出し先が文言を作るかを読むと見つかります。
 
 ## 4. 次のセッションへの引き継ぎ
 

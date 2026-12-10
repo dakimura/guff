@@ -117,6 +117,24 @@ pub fn missing_method(
     static_: bool,
     qf: Qualifier<'_>,
 ) -> Option<MissingMethod> {
+    missing_method_impl(types, oarena, parena, v, t, static_, qf, true)
+}
+
+/// [`missing_method`] with go/types' optional `cause`: with `want_cause`
+/// false the returned [`MissingMethod::cause`] is empty and the
+/// case-insensitive retry (which only picks the wording) is skipped.
+/// `method` and `wrong_type` are the same either way.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn missing_method_impl(
+    types: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    v: TypeId,
+    t: TypeId,
+    static_: bool,
+    qf: Qualifier<'_>,
+    want_cause: bool,
+) -> Option<MissingMethod> {
     let tu = t.underlying(types);
     let methods = match types.get(tu) {
         TypeData::Interface(_) => {
@@ -179,10 +197,16 @@ pub fn missing_method(
                 LookupResult::NotFound => {
                     state = State::NotFound;
                     // Retry case-insensitively for a wrong-name / unexported
-                    // candidate (better error message).
-                    let fold = lookup_field_or_method_fold(
-                        types, oarena, parena, v, false, pkg, &name, true,
-                    );
+                    // candidate (better error message). The states it picks
+                    // all map to `wrong_type == false`, so without a cause the
+                    // retry cannot change the result.
+                    let fold = if want_cause {
+                        lookup_field_or_method_fold(
+                            types, oarena, parena, v, false, pkg, &name, true,
+                        )
+                    } else {
+                        LookupResult::NotFound
+                    };
                     if let LookupResult::Found { obj, .. } = fold {
                         if let Some(f) = as_func(oarena, obj) {
                             cur_f = Some(f);
@@ -220,6 +244,13 @@ pub fn missing_method(
     }
 
     let m = cur_m.expect("non-ok state must have a current method");
+    if !want_cause {
+        return Some(MissingMethod {
+            method: m,
+            wrong_type: matches!(state, State::WrongSig | State::PtrRecv),
+            cause: String::new(),
+        });
+    }
     let m_name = m.name(oarena).to_string();
     // `check.funcString(f, false)`: the method name and its signature
     // without parameter names (`M(int)`).
@@ -298,6 +329,46 @@ pub fn implements_qf(
     constraint: bool,
     qf: Qualifier<'_>,
 ) -> Result<(), String> {
+    implements_impl(types, oarena, parena, v, t, constraint, qf, true)
+}
+
+/// [`implements`] for callers that only need the answer — go/types'
+/// `Implements`/`Satisfies` call `check.implements(V, T, constraint, nil)`
+/// with a nil cause, so no type is ever rendered. Same result as
+/// `implements(..).is_ok()` without formatting the failure cause (V9-59:
+/// rendering was ~70% of `api_implements` for nilnesserr / errcheck).
+pub fn implements_ok(
+    types: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    v: TypeId,
+    t: TypeId,
+    constraint: bool,
+) -> bool {
+    implements_impl(types, oarena, parena, v, t, constraint, None, false).is_ok()
+}
+
+/// Shared body of [`implements_qf`] / [`implements_ok`]. With `want_cause`
+/// false every `Err` carries an empty string and nothing that exists only for
+/// the message (type strings, `mentions`, the missing-`~` hint) is computed —
+/// upstream's `if cause != nil` guards.
+#[allow(clippy::too_many_arguments)]
+fn implements_impl(
+    types: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    v: TypeId,
+    t: TypeId,
+    constraint: bool,
+    qf: Qualifier<'_>,
+    want_cause: bool,
+) -> Result<(), String> {
+    // `fail!(…)` builds the cause only when the caller asked for one.
+    macro_rules! fail {
+        ($e:expr) => {
+            return Err(if want_cause { $e } else { String::new() })
+        };
+    }
     let ts = |types: &TypeArena, x: TypeId| type_string(types, oarena, parena, x, qf);
 
     // Go's `under(V)` on a type parameter is `tpar.iface()` — a constraint is
@@ -334,18 +405,14 @@ pub fn implements_qf(
 
     // T's underlying must be an interface.
     if !matches!(types.get(tu), TypeData::Interface(_)) {
-        let detail = if is_interface_ptr(types, tu) {
-            interface_ptr_error(types, t, &ts(types, t))
-        } else {
-            format!("{} is not an interface", ts(types, t))
-        };
-        return Err(format!(
-            "{} does not {} {} ({})",
-            ts(types, v),
-            verb,
-            ts(types, t),
-            detail
-        ));
+        fail!({
+            let detail = if is_interface_ptr(types, tu) {
+                interface_ptr_error(types, t, &ts(types, t))
+            } else {
+                format!("{} is not an interface", ts(types, t))
+            };
+            format!("{} does not {} {} ({})", ts(types, v), verb, ts(types, t), detail)
+        });
     }
 
     let tts = interface_typeset(types, oarena, parena, tu);
@@ -369,18 +436,12 @@ pub fn implements_qf(
 
     // No type with a non-empty type set satisfies the empty type set.
     if tts.is_empty() {
-        return Err(format!("cannot {} {} (empty type set)", verb, ts(types, t)));
+        fail!(format!("cannot {} {} (empty type set)", verb, ts(types, t)));
     }
 
     // V must implement T's methods.
-    if let Some(mm) = missing_method(types, oarena, parena, v, t, true, qf) {
-        return Err(format!(
-            "{} does not {} {} {}",
-            ts(types, v),
-            verb,
-            ts(types, t),
-            mm.cause
-        ));
+    if let Some(mm) = missing_method_impl(types, oarena, parena, v, t, true, qf, want_cause) {
+        fail!(format!("{} does not {} {} {}", ts(types, v), verb, ts(types, t), mm.cause));
     }
 
     // Comparability: if T is comparable, V must be comparable.
@@ -403,11 +464,11 @@ pub fn implements_qf(
                 return Ok(());
             }
         }
-        Err(format!(
+        fail!(format!(
             "{} does not {} comparable",
             type_string(types, oarena, parena, v, qf),
             verb
-        ))
+        ));
     };
 
     // V must also be in T's type set, if T restricts it.
@@ -418,12 +479,7 @@ pub fn implements_qf(
     if let Some(vts) = &vts {
         // V is an interface: its type set must be a subset of T's.
         if !termlist::subset_of(types, oarena, parena, &vts.terms, &tts.terms) {
-            return Err(format!(
-                "{} does not {} {}",
-                ts(types, v),
-                verb,
-                ts(types, t)
-            ));
+            fail!(format!("{} does not {} {}", ts(types, v), verb, ts(types, t)));
         }
         return check_comparability(types);
     }
@@ -438,7 +494,8 @@ pub fn implements_qf(
             included = true;
             break;
         }
-        if alt.is_none() {
+        // `alt` only feeds the message.
+        if want_cause && alt.is_none() {
             if let Some(crate::typeterm::Term { tilde: false, typ: Some(tt) }) = term {
                 let ttu = tt.underlying(types);
                 if identical(types, oarena, parena, tt, ttu)
@@ -456,33 +513,29 @@ pub fn implements_qf(
         }
     }
     if !included {
-        let detail = if let Some(alt) = alt {
-            format!("possibly missing ~ for {} in {}", ts(types, alt), ts(types, t))
-        } else if mentions(types, oarena, parena, tu, v) {
-            format!(
-                "{} mentions {}, but {} is not in the type set of {}",
-                ts(types, t),
-                ts(types, v),
-                ts(types, v),
-                ts(types, t)
-            )
-        } else {
-            // `check.sprintf` has no case for a termlist, so it falls back to
-            // `termlist.String`, which prints each type with a nil qualifier —
-            // imported types by their full import path (`example.com/q.T`).
-            format!(
-                "{} missing in {}",
-                ts(types, v),
-                termlist_string(types, oarena, parena, &tts.terms)
-            )
-        };
-        return Err(format!(
-            "{} does not {} {} ({})",
-            ts(types, v),
-            verb,
-            ts(types, t),
-            detail
-        ));
+        fail!({
+            let detail = if let Some(alt) = alt {
+                format!("possibly missing ~ for {} in {}", ts(types, alt), ts(types, t))
+            } else if mentions(types, oarena, parena, tu, v) {
+                format!(
+                    "{} mentions {}, but {} is not in the type set of {}",
+                    ts(types, t),
+                    ts(types, v),
+                    ts(types, v),
+                    ts(types, t)
+                )
+            } else {
+                // `check.sprintf` has no case for a termlist, so it falls back to
+                // `termlist.String`, which prints each type with a nil qualifier —
+                // imported types by their full import path (`example.com/q.T`).
+                format!(
+                    "{} missing in {}",
+                    ts(types, v),
+                    termlist_string(types, oarena, parena, &tts.terms)
+                )
+            };
+            format!("{} does not {} {} ({})", ts(types, v), verb, ts(types, t), detail)
+        });
     }
     check_comparability(types)
 }
@@ -675,7 +728,8 @@ impl Checker {
 
     /// Boolean wrapper: does `v` implement interface `t` (non-constraint)?
     pub fn implements_bool(&mut self, v: TypeId, t: TypeId) -> bool {
-        self.implements(v, t, false).is_ok()
+        self.prepare_method_set(v);
+        implements_ok(&mut self.types, &self.objects, &self.packages, v, t, false)
     }
 
     /// Reports whether every method of `t` is present on `v`. Used to avoid

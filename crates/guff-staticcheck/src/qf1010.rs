@@ -15,7 +15,7 @@ use guff_analysis::{
 use guff_types::alias::unalias_readonly;
 use guff_types::arena::TypeData;
 use guff_types::basic::BasicKind;
-use guff_types::check_lookup::implements;
+use guff_types::check_lookup::implements_ok;
 use guff_types::scope::lookup;
 use guff_types::TypeId;
 
@@ -89,7 +89,7 @@ fn implements_fmt_stringer(pass: &Pass<'_>, typ: TypeId) -> bool {
         return false;
     };
     let mut types = artifacts.types.clone();
-    implements(
+    implements_ok(
         &mut types,
         &artifacts.objects,
         &artifacts.packages,
@@ -97,7 +97,6 @@ fn implements_fmt_stringer(pass: &Pass<'_>, typ: TypeId) -> bool {
         iface,
         false,
     )
-    .is_ok()
 }
 
 fn is_byte_slice_type(pass: &Pass<'_>, typ: TypeId) -> bool {
