@@ -112,8 +112,9 @@ use guff_types::TypeId;
 /// `maxTaintDepth`.
 const MAX_TAINT_DEPTH: u32 = 50;
 /// `maxCallerEdges`: CHA fans an interface call out to every implementation, so
-/// upstream stops looking after 32 incoming edges.
-const MAX_CALLER_EDGES: usize = 32;
+/// upstream stops looking after 1024 incoming edges (gosec v2.30.0; 32 before).
+/// Only edges whose call has the argument count toward the cap.
+const MAX_CALLER_EDGES: usize = 1024;
 
 /// A type whose *parameters* carry attacker-controlled data.
 struct TypeSource {
@@ -668,6 +669,62 @@ impl CallGraph {
     fn has_node(&self, fid: FuncId) -> bool {
         self.nodes.contains(&fid)
     }
+}
+
+/// `(*ssa.Function).String()` — `RelString(nil)`: every package and type is
+/// qualified by its import path. The sort key `isParameterTainted` uses once a
+/// function has more than `maxCallerEdges` callers.
+fn func_string(prog: &Program, fid: FuncId) -> String {
+    let fun = prog.functions.get(fid);
+    // Anonymous: `parent$N`.
+    if let Some(parent) = fun.parent {
+        let p = func_string(prog, parent);
+        if let Some(i) = prog.functions.get(parent).anon_funcs.iter().position(|&a| a == fid) {
+            return format!("{}${}", p, i + 1);
+        }
+        return fun.name.clone();
+    }
+    let parena = &prog.package_arena;
+    let qf = |pid: guff_types::PackageId, pa: &guff_types::PackageArena| -> String {
+        pa.get(pid).path().to_string()
+    };
+    let rel_method = |recv: TypeId| {
+        let t = guff_types::typestring::type_string(
+            &prog.type_arena,
+            &prog.object_arena,
+            parena,
+            recv,
+            Some(&qf),
+        );
+        format!("({}).{}", t, fun.name)
+    };
+    // Method (declared or wrapper)?
+    if let Some(sig) = fun.signature {
+        if let Some(recv) = guff_types::signature::signature_recv(&prog.type_arena, sig) {
+            if let Some(rt) = recv.typ(&prog.object_arena) {
+                return rel_method(rt);
+            }
+        }
+    }
+    // Thunk?
+    if let Some(m) = &fun.method {
+        return rel_method(m.recv);
+    }
+    // Bound?
+    if fun.freevars.len() == 1 && fun.name.ends_with("$bound") {
+        if let Some((_, fv)) = fun.freevars.iter().next() {
+            return rel_method(fv.typ);
+        }
+    }
+    // Package-level function: always qualified (`from` is nil).
+    let pkg = fun
+        .pkg
+        .or_else(|| fun.top_level_origin.and_then(|o| prog.functions.get(o).pkg));
+    if let Some(p) = pkg {
+        let tp = prog.packages.get(p).pkg;
+        return format!("{}.{}", parena.get(tp).path(), fun.name);
+    }
+    fun.name.clone()
 }
 
 /// The `CallCommon` of any instruction that performs a call.
@@ -1413,9 +1470,24 @@ impl Taint<'_> {
             return false;
         }
         let Some(idx) = param_idx else { return false };
-        let sites: Vec<(FuncId, InstrId)> =
-            callers.iter().take(MAX_CALLER_EDGES).copied().collect();
-        for (caller, iid) in sites {
+        let mut sites: std::borrow::Cow<'_, [(FuncId, InstrId)]> = callers.into();
+        if sites.len() > MAX_CALLER_EDGES {
+            // gosec v2.30.0 sorts the incoming edges before capping — by the
+            // caller's `Func.String()`, then by `Site.Pos()`, stably — so the
+            // truncation does not depend on CHA's construction order. Only
+            // then: ordinary functions keep the graph's own order.
+            let prog = self.prog;
+            sites.to_mut().sort_by_cached_key(|&(caller, iid)| {
+                (func_string(prog, caller), prog.functions.get(caller).pos(iid).0)
+            });
+        }
+        // `edgesChecked` counts only the edges whose call has the argument,
+        // so a call that cannot supply it does not use up the budget.
+        let mut edges_checked = 0;
+        for &(caller, iid) in sites.iter() {
+            if edges_checked >= MAX_CALLER_EDGES {
+                break;
+            }
             let arg = {
                 let f = self.func(caller);
                 let Some(common) = call_common(f.instrs.get(iid)) else {
@@ -1424,6 +1496,7 @@ impl Taint<'_> {
                 common.args.get(idx).copied()
             };
             let Some(arg) = arg else { continue };
+            edges_checked += 1;
             if self.is_tainted(arg, caller, visited, depth + 1) {
                 self.param_cache.insert((fid, idx));
                 return true;

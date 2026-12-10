@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-g118-send-callers
+# Produced by running golangci-lint on compat/golden/cases/gosec-g118-send-callers/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+g118/g118.go:21:35:gosec:medium:G118: context cancellation function returned by WithCancel/WithTimeout/WithDeadline is not called
+g118/g118.go:36:35:gosec:medium:G118: context cancellation function returned by WithCancel/WithTimeout/WithDeadline is not called
+g118/g118.go:67:35:gosec:medium:G118: context cancellation function returned by WithCancel/WithTimeout/WithDeadline is not called
+g118/g118.go:88:35:gosec:medium:G118: context cancellation function returned by WithCancel/WithTimeout/WithDeadline is not called
+wide1030m/wide1030m.go:12:41:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+wide40/wide40.go:12:41:gosec:high:G702: Command injection via taint analysis: os/exec.Command

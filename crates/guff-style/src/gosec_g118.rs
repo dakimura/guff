@@ -847,6 +847,10 @@ fn is_cancel_called(ctx: &Ctx<'_>, start_fn: FuncId, start: Value) -> bool {
                 }
                 // gosec v2.29.0: stored as a map value (`cleanups[k] = cancel`).
                 InstrData::MapUpdate(mu) if mu.value == current => return true,
+                // gosec v2.30.0: sent on a channel (`cancels <- cancel`) —
+                // the receiver takes over the cancel. The sent value only,
+                // not the channel operand.
+                InstrData::Send(sd) if sd.x == current => return true,
                 InstrData::UnOp(u) if u.op == Token::MUL && u.x == current => {
                     queue.push_back((fid, Value::Instr(rid)));
                 }

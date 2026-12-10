@@ -1,0 +1,23 @@
+# Golden case: gosec v2.30.0 G118 cancel sent on a channel and the taint
+# caller-edge cap (PHASE10-LEDGER linters-b gosec #7 and #3). A `ch <- cancel`
+# send hands the cancel to the receiver; isParameterTainted looks at up to 1024
+# callers (32 before), sorted by Func.String() only past 1024.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G118
+        - G702
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

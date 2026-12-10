@@ -40143,3 +40143,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **rangeint #11（go.dev/issue/82954）**: limit の変換（`T(10)`）を書く必要があり、かつ T が `_Ctype_*`／`_Cfunc_*` を含むなら報告しない。`has_cgo_type` は上流の hasCgoType を逐語で移した（named／alias は自分の名前と型引数だけを見る＝`type cAlias = _Ctype_long` は `cAlias(10)` で報告する）。errorsastype・reflecttypefor への適用は別 PR。
 - 新 golden／fix `modernize-rangeint-v053`（v0.53.0 testdata 全体＋自前 29 形）56 keys 一致。移植前の guff は上流 testdata で余剰 6 件（410/417/425/432 は台帳の実測、451/455 は #14 だけ入れた時点で実測）。単体テスト `modernize_rangeint_v053_aliasing_and_cgo_shapes` が `// want` 行の集合を固定する。
 
+### 2026-12-11 — gosec v2.30.0 の G118 channel 送信と taint の caller 上限（Phase 10 linters-b gosec #7・#3）
+
+- **G118 #7**: `cancels <- cancel`（`*ssa.Send` の X が cancel）を受け手への引き渡しとして扱う。見るのは送る値だけ。`select` の send case は `*ssa.Select` なので上流でも報告される（実測）。`chan func()`・`chan any` への送信は ChangeType／MakeInterface を辿って Send に着くので報告しない。struct に包んで送ると報告される。
+- **taint #3**: `maxCallerEdges` を 32→1024 に。1024 を超えるときだけ caller の `Func.String()` → 呼び出し位置で安定ソートしてから切る。`func_string` は `(*ssa.Function).String()` の移植（unusedwrite の `func_rel_string` と同じ形で from=nil）。`edgesChecked` は上流どおり引数を持つ edge だけ数える。
+- **golden**: 新 case `gosec-g118-send-callers`（自前 4 ファイル、うち 2 つは 1030 本の caller を生成したもの）。2.15.0 は G118 10 件・G702 1 件。2.16.0 は G118 4 件・G702 2 件。wide1030m は tainted なメソッドが `(*example.com/wide1030m.T).Zz` でソートの先頭に来るので報告され、wide1030z は `zTainted` が 1025 番目で切られるので報告されない。wide1030m の filler は `F0000`… なので、素の名前順なら `Zz` は最後に来て切られる（ソートが効いていることを見る形）。旧 guff は上限 32 なので wide1030m と wide40 を落とす。
+- **見つけた別の差（未修正・次の PR）**: guff-ssa の `compute_method_set` は `lookup_field_or_method(…, pkg=None, name)` で引くので、**unexported メソッドが method set に入らない**（go/types の `NewMethodSet` は入れる）。そのため `ssautil::all_functions` の exportedTypeHack が exported 型の unexported メソッド（`func (*T) zz`）を拾わず、CHA の node にならない＝そのメソッドからの呼び出し edge が無い。実測: `func (*T) zz(r *http.Request) { run(r.FormValue(..)) }` は 2.15.0／2.16.0 とも G702 を出し、guff は出さない（`func (T) zv` も同じ。exported メソッドと unexported 型のメソッドは一致）。method_set は guff-ssa の全利用者に効くので別 PR で直す。
+
