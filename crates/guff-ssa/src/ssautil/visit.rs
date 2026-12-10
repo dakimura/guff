@@ -119,6 +119,12 @@ fn methods_of(prog: &mut Program, t: TypeId, seen: &mut HashSet<FuncId>) {
             }
         }
         if let Some(callee) = prog.method_value(&sel) {
+            // `MethodValue` builds the wrapper it creates before returning
+            // (`b.iterate()`); guff's only queues it. Visited unbuilt, a
+            // promotion wrapper has no blocks, so the walk never reaches the
+            // embedded type's method it forwards to — an unexported type's
+            // methods are reachable through nothing else.
+            prog.drain_build_queue();
             visit_fn(prog, callee, seen);
         }
     }

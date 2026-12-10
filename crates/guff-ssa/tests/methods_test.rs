@@ -108,3 +108,98 @@ fn test_method_set_contains_declared_method() {
         "method set should contain M"
     );
 }
+
+// go/types `NewMethodSet` lists unexported methods too (keyed by `Id()`, so the
+// package matters) — including ones promoted through an embedded field and
+// through an embedded interface — and sorts them by `Id()`.
+const UNEXPORTED_METHODS_SRC: &str = "\
+package p
+
+type I interface{ ifm() }
+
+type base struct{}
+
+func (*base) zz() {}
+func (base) yy()  {}
+
+type T struct{}
+
+func (*T) aa() {}
+func (T) Bb()  {}
+
+type Outer struct {
+	base
+	I
+}
+
+func (Outer) Cc() {}
+";
+
+fn method_names(prog: &mut Program, pkg_id: guff_ssa::ids::PackageId, ty: &str, ptr: bool) -> Vec<String> {
+    let t_typ = match prog.packages.get(pkg_id).members.get(ty) {
+        Some(MemberData::Type(t)) => *t,
+        other => panic!("expected type {ty}, got {other:?}"),
+    };
+    let t = if ptr {
+        guff_types::pointer::new_pointer(&mut prog.type_arena, t_typ)
+    } else {
+        t_typ
+    };
+    let mset: Vec<_> = prog.method_set(t).to_vec();
+    mset.iter()
+        .map(|s| s.obj().name(&prog.object_arena).to_string())
+        .collect()
+}
+
+#[test]
+fn test_method_set_includes_unexported_and_promoted_methods() {
+    let (mut prog, pkg_id) = build_prog(UNEXPORTED_METHODS_SRC);
+    // Id order: exported names sort as themselves, unexported as "p.name".
+    assert_eq!(method_names(&mut prog, pkg_id, "T", true), ["Bb", "aa"]);
+    assert_eq!(method_names(&mut prog, pkg_id, "T", false), ["Bb"]);
+    assert_eq!(method_names(&mut prog, pkg_id, "Outer", true), ["Cc", "ifm", "yy", "zz"]);
+    // zz has a pointer receiver on the embedded value field: not in Outer's set.
+    assert_eq!(method_names(&mut prog, pkg_id, "Outer", false), ["Cc", "ifm", "yy"]);
+}
+
+const PROMOTION_WRAPPER_SRC: &str = "\
+package p
+
+type base struct{}
+
+func (*base) zz(a int, b string) {}
+
+type Outer struct{ base }
+";
+
+// `buildWrapper` passes the selected receiver and then `fn.Params[1:]`: the
+// wrapper's own receiver parameter is not an argument of the forwarded call.
+#[test]
+fn test_promotion_wrapper_forwards_params_once() {
+    let (mut prog, pkg_id) = build_prog(PROMOTION_WRAPPER_SRC);
+    let outer = match prog.packages.get(pkg_id).members.get("Outer") {
+        Some(MemberData::Type(t)) => *t,
+        other => panic!("expected type Outer, got {other:?}"),
+    };
+    let ptr = guff_types::pointer::new_pointer(&mut prog.type_arena, outer);
+    let mset = prog.method_set(ptr).to_vec();
+    let sel = mset
+        .iter()
+        .find(|s| s.obj().name(&prog.object_arena) == "zz")
+        .cloned()
+        .expect("(*Outer).zz in the method set");
+    let fid = prog.method_value(&sel).expect("wrapper");
+    prog.drain_build_queue();
+    let f = prog.functions.get(fid);
+    assert_eq!(f.params.len(), 3, "receiver + a + b");
+    let calls: Vec<usize> = f
+        .blocks
+        .iter()
+        .flat_map(|(_, b)| b.instrs.iter())
+        .filter_map(|&iid| match f.instrs.get(iid) {
+            guff_ssa::instr::InstrData::Call(c) => Some(c.call.args.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls, [3], "(*base).zz(&recv.base, a, b)");
+}

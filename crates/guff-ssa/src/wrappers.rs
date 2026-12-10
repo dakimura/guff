@@ -182,7 +182,12 @@ pub fn build_wrapper(prog: &mut Program, fid: FuncId) {
         call.value = emit_load(prog.functions.get_mut(fid), entry, v, vt);
     }
 
-    for (pid, _) in prog.functions.get(fid).params.iter().skip(param_start) {
+    // `fn.Params[1:]`: params[0] is the receiver (a wrapper) or the thunk's
+    // first parameter, and it went into the call as `v` above. `param_start`
+    // already decided which signature params were created; skipping by it
+    // here passed a MethodVal wrapper's receiver twice, shifting every real
+    // argument one slot right.
+    for (pid, _) in prog.functions.get(fid).params.iter().skip(1) {
         call.args.push(Value::Param(pid));
     }
 

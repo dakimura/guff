@@ -7,7 +7,7 @@
 use crate::hash::{HashMap, HashSet};
 
 use guff_types::{
-    alias::unalias_readonly, is_interface, is_pointer, lookup_field_or_method,
+    alias::unalias_readonly, func_has_ptr_recv, is_interface, is_pointer, lookup_field_or_method,
     named_method, named_num_methods, named_underlying, selection_type, struct_field,
     struct_num_fields, LookupResult, ObjectData, ObjectId, PackageId as TypePackageId,
     Selection, SelectionKind, TypeArena, TypeData, TypeId, ObjectArena,
@@ -299,8 +299,16 @@ fn method_pkg(obj: ObjectId, oarena: &guff_types::ObjectArena) -> Option<TypePac
   obj.pkg(oarena)
 }
 
-/// Enumerates the methods of `t` by collecting candidate names from embedded
-/// named types / struct fields and resolving each with `lookup_field_or_method`.
+/// Enumerates the methods of `t` by collecting candidate `(name, package)`
+/// identities from embedded named types, struct fields and embedded interfaces,
+/// and resolving each with `lookup_field_or_method`. (Go: `types.NewMethodSet`.)
+///
+/// The package matters for unexported names: `lookup_field_or_method` matches by
+/// `Object.Id()`, so looking up `zz` with no package never finds `func (*T) zz`
+/// and every unexported method silently fell out of the set — out of
+/// `ssautil.AllFunctions`, and with it out of the CHA call graph gosec's taint
+/// engine walks. Upstream lists unexported methods too, including ones promoted
+/// from another package's embedded type, and sorts by `Id()` (`byUniqueName`).
 fn compute_method_set(prog: &mut Program, t: TypeId) -> Vec<Selection> {
   if is_interface(&prog.type_arena, t) {
     return Vec::new();
@@ -312,20 +320,30 @@ fn compute_method_set(prog: &mut Program, t: TypeId) -> Vec<Selection> {
 
   let mut sels = Vec::new();
   let mut seen_objs = HashSet::default();
-  let mut name_list: Vec<String> = names.into_iter().collect();
-  name_list.sort();
-  for name in name_list {
+  let mut name_list: Vec<(String, Option<TypePackageId>)> = names.into_iter().collect();
+  name_list.sort_by(|a, b| {
+    let ida = guff_types::object_id(&prog.package_arena, a.1, &a.0);
+    let idb = guff_types::object_id(&prog.package_arena, b.1, &b.0);
+    ida.cmp(&idb)
+  });
+  for (name, pkg) in name_list {
     let result = lookup_field_or_method(
       &mut prog.type_arena,
       &prog.object_arena,
       &prog.package_arena,
       t,
       true,
-      None,
+      pkg,
       &name,
     );
     if let LookupResult::Found { obj, index, indirect } = result {
-      if matches!(prog.object_arena.get(obj), ObjectData::Func(_)) && seen_objs.insert(obj) {
+      // `methodSet.addOne`: a pointer-receiver method belongs to the set only
+      // when reached through a pointer (`*T`, or an embedded `*E` on the path);
+      // the value type `T` does not have it.
+      if matches!(prog.object_arena.get(obj), ObjectData::Func(_))
+        && (indirect || !func_has_ptr_recv(&prog.type_arena, &prog.object_arena, obj))
+        && seen_objs.insert(obj)
+      {
         sels.push(Selection::new(
           SelectionKind::MethodVal,
           t,
@@ -338,16 +356,28 @@ fn compute_method_set(prog: &mut Program, t: TypeId) -> Vec<Selection> {
   }
   sels.sort_by(|a, b| {
     a.obj()
-      .name(&prog.object_arena)
-      .cmp(b.obj().name(&prog.object_arena))
+      .id(&prog.object_arena, &prog.package_arena)
+      .cmp(&b.obj().id(&prog.object_arena, &prog.package_arena))
   });
   sels
 }
 
+/// The lookup key for method `m`: its name, plus its package when unexported
+/// (exported names match regardless of package, as in `Object.sameId`).
+fn method_key(prog: &Program, m: ObjectId) -> (String, Option<TypePackageId>) {
+  let name = m.name(&prog.object_arena).to_string();
+  let pkg = if guff_types::is_exported(&name) {
+    None
+  } else {
+    method_pkg(m, &prog.object_arena)
+  };
+  (name, pkg)
+}
+
 fn collect_method_names(
-  prog: &Program,
+  prog: &mut Program,
   t: TypeId,
-  names: &mut HashSet<String>,
+  names: &mut HashSet<(String, Option<TypePackageId>)>,
   seen: &mut HashSet<TypeId>,
 ) {
   let u = unalias_readonly(&prog.type_arena, t);
@@ -355,12 +385,16 @@ fn collect_method_names(
     return;
   }
   match prog.type_arena.get(u) {
-    TypeData::Pointer(p) => collect_method_names(prog, p.elem(), names, seen),
+    TypeData::Pointer(p) => {
+      let elem = p.elem();
+      collect_method_names(prog, elem, names, seen)
+    }
     TypeData::Named(_) => {
       let n = named_num_methods(&prog.type_arena, u);
       for i in 0..n {
         let m = named_method(&prog.type_arena, u, i);
-        names.insert(m.name(&prog.object_arena).to_string());
+        let key = method_key(prog, m);
+        names.insert(key);
       }
       if let Some(under) = named_underlying(&prog.type_arena, u) {
         collect_method_names(prog, under, names, seen);
@@ -373,6 +407,28 @@ fn collect_method_names(
         if let Some(ft) = field.typ(&prog.object_arena) {
           collect_method_names(prog, ft, names, seen);
         }
+      }
+    }
+    // Methods of an embedded interface are promoted into the enclosing
+    // struct's method set (only reachable through a struct field: `t` itself
+    // is never an interface here).
+    TypeData::Interface(_) => {
+      let n = guff_types::interface_num_methods(
+        &mut prog.type_arena,
+        &prog.object_arena,
+        &prog.package_arena,
+        u,
+      );
+      for i in 0..n {
+        let m = guff_types::interface_method(
+          &mut prog.type_arena,
+          &prog.object_arena,
+          &prog.package_arena,
+          u,
+          i,
+        );
+        let key = method_key(prog, m);
+        names.insert(key);
       }
     }
     _ => {}
