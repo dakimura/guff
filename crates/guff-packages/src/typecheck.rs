@@ -1076,7 +1076,7 @@ fn build_source_seed_inner(
         .flatten();
 
     // Background overlay writer: encode is cheap and stays on the wave workers,
-    // but the disk syscalls (create + write + rename, ×N deps) are handed to a
+    // but the disk syscalls (create + write, ×N deps) are handed to a
     // dedicated thread so neither the wave merge nor the target type-check waits
     // on them. On an all-miss run (e.g. a fresh cache, as the regress harness
     // uses) this keeps persistence off the critical path entirely; writes drain
