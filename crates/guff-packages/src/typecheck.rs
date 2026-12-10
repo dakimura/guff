@@ -1161,10 +1161,14 @@ fn build_source_seed_inner(
         widest = widest.max(wave.len());
         let base_fp = running_fp.clone();
 
-        // Resolve each path to (path, overlay, from_cache, self_hash). `path` and
-        // `self_hash` are returned so `merged` bookkeeping stays aligned with
-        // merge order after filter_map drops failures.
-        let resolve_one = |path: &str| -> Option<(String, WorkerOverlays, bool, Option<String>, f64)> {
+        // Resolve each path to (path, overlay, from_cache, self_hash, secs,
+        // pending write). `path` and `self_hash` are returned so `merged`
+        // bookkeeping stays aligned with merge order after filter_map drops
+        // failures. The sealed overlay bytes of a miss are returned rather than
+        // sent from the worker so the whole wave reaches the writer thread as
+        // one message (PERF_TASKS_V9 §V9-61).
+        type Resolved = (String, WorkerOverlays, bool, Option<String>, f64, Option<(PathBuf, Vec<u8>)>);
+        let resolve_one = |path: &str| -> Option<Resolved> {
             let t_dep = acct.then(std::time::Instant::now);
             let dep_secs = |t: Option<std::time::Instant>| {
                 t.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0)
@@ -1194,36 +1198,40 @@ fn build_source_seed_inner(
                 (persist.as_ref(), base_fp.as_ref(), self_hash.as_ref())
             {
                 if let Some(o) = crate::seed_cache::load_overlay(dir, path, h, fp) {
-                    return Some((path.to_string(), o, true, self_hash, dep_secs(t_dep)));
+                    return Some((path.to_string(), o, true, self_hash, dep_secs(t_dep), None));
                 }
             }
 
             // Miss: parse the bytes we already read, then type-check.
             let files = parse_dep_sources(&sources, fset);
             let mut o = check_sources(path, files, &seed)?;
+            let mut pending = None;
             if persist.is_some() {
                 // Match the on-disk form so cold (all miss) and hot (all hit)
                 // seeds are identical: FileSet-absolute positions do not survive
                 // across runs.
                 o.clear_source_positions();
-                if let (Some(w), Some(dir), Some(fp), Some(h)) = (
+                if let (Some(_), Some(dir), Some(fp), Some(h)) = (
                     writer.as_ref(),
                     persist.as_ref(),
                     base_fp.as_ref(),
                     self_hash.as_ref(),
                 ) {
-                    // Encode on the worker (cheap, parallel); the write itself
-                    // runs on the background writer thread.
+                    // Encode and seal on the worker (cheap, parallel); the
+                    // write itself runs on the background writer thread.
                     if let Ok(bytes) = o.encode() {
-                        w.submit(crate::seed_cache::overlay_path(dir, path, h, fp), bytes);
+                        pending = Some((
+                            crate::seed_cache::overlay_path(dir, path, h, fp),
+                            crate::seed_cache::seal(bytes),
+                        ));
                     }
                 }
             }
-            Some((path.to_string(), o, false, self_hash, dep_secs(t_dep)))
+            Some((path.to_string(), o, false, self_hash, dep_secs(t_dep), pending))
         };
 
         let t_wave = acct.then(std::time::Instant::now);
-        let resolved: Vec<(String, WorkerOverlays, bool, Option<String>, f64)> = if parallel {
+        let resolved: Vec<Resolved> = if parallel {
             wave.par_iter().filter_map(|p| resolve_one(p)).collect()
         } else {
             wave.iter().filter_map(|p| resolve_one(p)).collect()
@@ -1233,7 +1241,9 @@ fn build_source_seed_inner(
         }
 
         let mut overlays = Vec::with_capacity(resolved.len());
-        for (path, overlay, from_cache, self_hash, secs) in resolved {
+        let mut writes = Vec::new();
+        for (path, overlay, from_cache, self_hash, secs, pending) in resolved {
+            writes.extend(pending);
             if acct {
                 dep_secs_by_path.insert(path.clone(), secs);
             }
@@ -1249,6 +1259,9 @@ fn build_source_seed_inner(
                 merged.push((path, h));
             }
             overlays.push(overlay);
+        }
+        if let Some(w) = writer.as_ref() {
+            w.submit(writes);
         }
 
         let m = std::time::Instant::now();

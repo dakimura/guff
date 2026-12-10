@@ -175,7 +175,7 @@ pub fn base_fingerprint_extend(prev: &str, path: &str, self_hash: &str) -> Strin
 /// wave `base_fp`; without `path` they would clobber one file and cache hits
 /// would load the wrong overlay (silent findings loss).
 ///
-/// The `.sealed` infix names the file format of [`write_overlay_bytes`]
+/// The `.sealed` infix names the file format of [`write_sealed`]
 /// (payload + [`seal_footer`]). Files from a binary that wrote the unsealed
 /// form under `….v{N}.bin` are never opened, rather than opened and deleted as
 /// corrupt.
@@ -263,12 +263,27 @@ pub fn save_overlay(
     let Ok(bytes) = overlay.encode() else {
         return;
     };
-    write_overlay_bytes(&overlay_path(seed_dir, path, self_hash, base_fp), &bytes);
+    write_sealed(&overlay_path(seed_dir, path, self_hash, base_fp), &seal(bytes));
+}
+
+/// Append [`seal_footer`] to an encoded overlay payload, producing the exact
+/// bytes [`write_sealed`] puts on disk. Done on the encoding worker so the
+/// writer thread issues one `write` per file instead of two (payload, then
+/// footer).
+pub fn seal(mut payload: Vec<u8>) -> Vec<u8> {
+    let footer = seal_footer(payload.len());
+    payload.extend_from_slice(&footer);
+    payload
 }
 
 /// Write pre-encoded overlay bytes to `file`, followed by [`seal_footer`].
-/// Best-effort: any I/O error removes what was written and is otherwise
-/// ignored.
+/// Best-effort: see [`write_sealed`].
+pub fn write_overlay_bytes(file: &Path, bytes: &[u8]) {
+    write_sealed(file, &seal(bytes.to_vec()));
+}
+
+/// Write an already [`seal`]ed overlay to `file`. Best-effort: any I/O error
+/// removes what was written and is otherwise ignored.
 ///
 /// The file is created in place with `O_EXCL` instead of written to a temp
 /// file and renamed over `file`. On APFS the rename was the most expensive of
@@ -279,7 +294,7 @@ pub fn save_overlay(
 /// writes into one file; the one that loses the race skips. The parent
 /// directory is created only when the create fails with `NotFound`, not
 /// before every file.
-pub fn write_overlay_bytes(file: &Path, bytes: &[u8]) {
+pub fn write_sealed(file: &Path, sealed: &[u8]) {
     let open = || fs::OpenOptions::new().write(true).create_new(true).open(file);
     let opened = match open() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => match file.parent() {
@@ -293,24 +308,27 @@ pub fn write_overlay_bytes(file: &Path, bytes: &[u8]) {
         // the file. Anything else: the cache directory is unusable.
         return;
     };
-    if f.write_all(bytes)
-        .and_then(|()| f.write_all(&seal_footer(bytes.len())))
-        .is_err()
-    {
+    if f.write_all(sealed).is_err() {
         drop(f);
         let _ = fs::remove_file(file);
     }
 }
 
 /// Background thread that performs overlay disk writes off the type-check
-/// critical path. Workers encode overlays (cheap, parallel) and [`submit`] the
-/// resulting bytes; the writer drains them while later waves compute. Call
-/// [`finish`] once to flush the tail before relying on the cache.
+/// critical path. Workers encode and [`seal`] overlays (cheap, parallel); the
+/// seed build hands each wave's files over in one [`submit`] and the writer
+/// drains them while later waves compute. Call [`finish`] once to flush the
+/// tail before relying on the cache.
+///
+/// One message per wave rather than per file: a cold prometheus seed writes
+/// about 1,600 overlays, and when the writer outpaces the workers every file
+/// cost the writer a blocking `recv` and a wake-up (0.09s of CPU in
+/// `semaphore_wait_trap`, PERF_TASKS_V9 §V9-61).
 ///
 /// [`submit`]: OverlayWriter::submit
 /// [`finish`]: OverlayWriter::finish
 pub struct OverlayWriter {
-    tx: Option<std::sync::mpsc::Sender<(PathBuf, Vec<u8>)>>,
+    tx: Option<std::sync::mpsc::Sender<Vec<(PathBuf, Vec<u8>)>>>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -320,12 +338,14 @@ impl OverlayWriter {
     ///
     /// [`submit`]: OverlayWriter::submit
     pub fn spawn() -> Self {
-        let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, Vec<u8>)>();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<(PathBuf, Vec<u8>)>>();
         let handle = std::thread::Builder::new()
             .name("guff-seed-writer".into())
             .spawn(move || {
-                for (file, bytes) in rx {
-                    write_overlay_bytes(&file, &bytes);
+                for batch in rx {
+                    for (file, sealed) in batch {
+                        write_sealed(&file, &sealed);
+                    }
                 }
             })
             .ok();
@@ -335,11 +355,14 @@ impl OverlayWriter {
         Self { tx, handle }
     }
 
-    /// Queue one overlay for writing. Non-blocking; drops the bytes if the
-    /// writer thread is gone.
-    pub fn submit(&self, file: PathBuf, bytes: Vec<u8>) {
+    /// Queue a batch of [`seal`]ed overlays for writing. Non-blocking; drops
+    /// the bytes if the writer thread is gone. An empty batch is not sent.
+    pub fn submit(&self, batch: Vec<(PathBuf, Vec<u8>)>) {
+        if batch.is_empty() {
+            return;
+        }
         if let Some(tx) = &self.tx {
-            let _ = tx.send((file, bytes));
+            let _ = tx.send(batch);
         }
     }
 
@@ -543,6 +566,37 @@ mod tests {
         save_overlay(&dir, KEY.0, KEY.1, KEY.2, &sample_overlay());
         assert_eq!(fs::read(&path).unwrap(), b"someone else's");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The writer thread lands every file of every batch it was handed
+    /// (including the tail drained by `finish`), each loadable, and the sealed
+    /// bytes on disk are exactly `seal(payload)` — the same file the
+    /// two-`write` form produced.
+    #[test]
+    fn writer_lands_every_file_of_every_batch() {
+        let dir = scratch_dir("writer").join("seed");
+        let payload = sample_overlay().encode().unwrap();
+        let keys: Vec<String> = (0..5).map(|i| format!("example.com/p{i}")).collect();
+        let w = OverlayWriter::spawn();
+        w.submit(Vec::new());
+        for chunk in keys.chunks(2) {
+            let batch = chunk
+                .iter()
+                .map(|k| (overlay_path(&dir, k, KEY.1, KEY.2), seal(payload.clone())))
+                .collect();
+            w.submit(batch);
+        }
+        w.finish();
+        for k in &keys {
+            let path = overlay_path(&dir, k, KEY.1, KEY.2);
+            let on_disk = fs::read(&path).unwrap();
+            assert_eq!(unseal(&on_disk), Some(&payload[..]), "{k}");
+            let mut two_writes = payload.clone();
+            two_writes.extend_from_slice(&seal_footer(payload.len()));
+            assert_eq!(on_disk, two_writes, "{k}");
+            assert!(load_overlay(&dir, k, KEY.1, KEY.2).is_some(), "{k}");
+        }
+        let _ = fs::remove_dir_all(dir.parent().unwrap());
     }
 
     #[test]
