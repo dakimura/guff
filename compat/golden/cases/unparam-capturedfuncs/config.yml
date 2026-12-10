@@ -1,0 +1,20 @@
+# Golden case: unparam 394cd0a56cd5 (golangci-lint 2.16.0) — capturedFuncs,
+# the Store sign-required rewrite, and paramArgs. closure/ and usedas/ are
+# extracted verbatim from the upstream .txtar scripts; capturedfuncs/ holds
+# guff's own shapes (nested t.Run-style callers, escaping addresses, two
+# funcs, nil, copies, *p = fn, bound method values, constant arguments).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unparam
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

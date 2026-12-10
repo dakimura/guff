@@ -1,0 +1,122 @@
+package foo
+
+func ClosureUse() {
+	var enclosed int
+	setValue := func(v *int) {
+		enclosed = 2
+	}
+	var newValue int = 4
+	println(enclosed)
+	setValue(&newValue)
+	println(enclosed)
+}
+
+type T struct{ n int }
+
+func run(f func()) { f() }
+
+// The second result is only used by a call within a nested closure.
+func NestedClosureCall() {
+	get := func() (*T, string) { return &T{n: 1}, "foo" }
+	run(func() {
+		n, _ := get()
+		println(n)
+	})
+	run(func() {
+		n, _ := get()
+		println(n)
+	})
+	run(func() {
+		run(func() {
+			n, s := get()
+			println(n, s)
+		})
+	})
+}
+
+// The second result is never used, by direct or nested calls.
+func NestedClosureIgnored() {
+	get := func() (*T, string) { return &T{n: 1}, "foo" }
+	n, _ := get()
+	println(n)
+	run(func() {
+		run(func() {
+			run(func() {
+				n, _ := get()
+				println(n)
+			})
+		})
+	})
+}
+
+// The second result is only used by a direct call.
+func NestedClosureDirectUse() {
+	get := func() (*T, string) { return &T{n: 1}, "foo" }
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+	n, s := get()
+	println(n, s)
+}
+
+var Sink func() (*T, string)
+
+// The signature is required by the global.
+func NestedClosureEscapes() {
+	get := func() (*T, string) { return &T{n: 1}, "foo" }
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+	Sink = get
+}
+
+// A nested closure assigns another func.
+func NestedClosureAssign() {
+	get := func() (*T, string) { return &T{n: 1}, "foo" }
+	run(func() { run(func() { get = func() (*T, string) { return &T{n: 2}, "bar" } }) })
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+}
+
+// The second result is never used, and the func captures a variable.
+func NestedClosureCapturing(x string) {
+	get := func() (*T, string) { return &T{n: 1}, x }
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+}
+
+// The second result is only used by a call within a nested closure, and the
+// func captures a variable.
+func NestedClosureCapturingUse(x string) {
+	get := func() (*T, string) { return &T{n: 1}, x }
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+	run(func() { run(func() { n, _ := get(); println(n) }) })
+	run(func() { run(func() { n, s := get(); println(n, s) }) })
+}
+
+// The second result is only used by a call through a copy.
+func NestedClosureCopied() {
+	get := func() (*T, string) { return &T{n: 1}, "foo" }
+	get2 := get
+	run(func() { n, _ := get(); println(n) })
+	run(func() { n, _ := get(); println(n) })
+	run(func() { n, s := get2(); println(n, s) })
+	run(func() { get2 = nil })
+}
+
+// The second result is never used, by calls through the var or its copy.
+func NestedClosureCopiedIgnored() {
+	get := func() (*T, string) { return &T{n: 1}, "foo" }
+	get2 := get
+	run(func() { n, _ := get(); println(n) })
+	run(func() { n, _ := get2(); println(n) })
+	run(func() { get2 = nil })
+}
+
+// Both funcs share the variable's signature, so neither can change on its own.
+func NestedClosureTwoFuncs(b bool) {
+	get := func(x int) { println("foo") }
+	if b {
+		get = func(x int) { println("bar") }
+	}
+	run(func() { get(1) })
+	run(func() { get(2) })
+}

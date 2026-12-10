@@ -10365,7 +10365,7 @@ fn unparam_reads_variadic_parameters_and_func_literals() {
     // one, so a literal held in a variable was never checked at all.
     let pkg = support::typecheck_fixture("unparam", "example.com/unparam/literal", "literal.go");
     let messages = support::run_analyzer(unparam(), &pkg);
-    assert_eq!(messages.len(), 15, "{messages:?}");
+    assert_eq!(messages.len(), 14, "{messages:?}");
 
     // Four variadic parameters that no caller ever fills, one of them reached
     // through `nil...` and one of them a method (whose SSA argument list
@@ -10385,9 +10385,11 @@ fn unparam_reads_variadic_parameters_and_func_literals() {
             "{quiet}: {messages:?}"
         );
     }
-    // Three of the literals are checkable: the capturing one held in a cell
-    // another closure captures, the plain immediately-invoked one, and its
-    // twin `litDeadIIFE` in a statement nothing reaches. unparam 2fa3d841b0c8
+    // Two of the literals are checkable: the plain immediately-invoked one,
+    // and its twin `litDeadIIFE` in a statement nothing reaches. (The
+    // capturing one held in a cell another closure captures was a third until
+    // unparam 394cd0a56cd5 / golangci-lint 2.16.0, whose capturedFuncs follows
+    // the cell to the literal, so `register(h)` pins its signature.) unparam 2fa3d841b0c8
     // (golangci-lint 2.14.0) reaches that one through `AnonFuncs`; 2.12.2's
     // did not. Only `unused` is reported for it: `used` is used in the
     // literal's own body, which is live from the literal's entry.
@@ -10396,7 +10398,6 @@ fn unparam_reads_variadic_parameters_and_func_literals() {
     assert_eq!(
         lits,
         vec![
-            "litCapturedFreeVar$1 - result 0 (error) is always nil",
             "litDeadIIFE$1 - unused is unused",
             "litLiveIIFE$1 - unused is unused",
         ],

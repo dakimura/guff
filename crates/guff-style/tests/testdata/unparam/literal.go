@@ -210,10 +210,10 @@ func litLocalThenInvoke() {
 	_ = h(2)
 }
 
-// litCapturedFreeVar is fiber's shape. The literal captures a local, so the
-// value stored into the cell is a closure rather than a bare function, and the
-// cell is itself captured — upstream's free-variable map cannot resolve either
-// hop, so the literal stays checkable and its always-nil result is reported.
+// litCapturedFreeVar is fiber's shape: a capturing literal in a captured cell.
+// unparam 2fa3d841 resolved neither hop and reported the always-nil result;
+// 394cd0a5 (golangci-lint 2.16.0) capturedFuncs follows both, so `register(h)`
+// pins the signature and nothing is reported.
 func litCapturedFreeVar(n int) int {
 	hits := 0
 	h := func(c int) error {

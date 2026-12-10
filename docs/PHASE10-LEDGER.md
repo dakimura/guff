@@ -58,7 +58,7 @@ golden 534 case・fix・fmt・reject を 2.16.0 で regen し、キー集合で�
 | exhaustive-typeparam-case | 31/14 → 30/0（P10-ts-small） | linters-a exhaustive #9 |
 | exhaustive-upstream-typeswitch | 5/1 → 5/0（P10-ts-small） | linters-a exhaustive #9 |
 | govet | 1/0 | xtools #3 #4 |
-| unparam | 0/1 | xtools unparam U1 U2 |
+| unparam | 0/1 → **0/0**（P10-unparam-capturedfuncs。ratchet.json を削除） | xtools unparam U1 U2 |
 
 oss-pr tier では G602（linters-b gosec #10）で gin 1・caddy 2、slicesbackward（xtools #16）で helm 1 が 2.16.0 と食い違うので、`compat/allowlists/{gin,caddy,helm}.txt` に台帳の行つきで置いた。移植したら消す。**helm の 1 行は P10-slicesbackward（xtools #16–#18）で消した**（regress-full の prometheus 2 件も同じ原因）。**gin・caddy の G602 3 行は P10-gosec-g602 で消した**。
 fix tier の errorlint 4 case は既存の pending（guff の出力は不変）のまま（P10-errorlint-cmp で testdata を v1.9.1 にして撮り直した。v1.9.1 の errorassert.go の複合条件・else-if では guff の if-init fix が構文を壊し、そのファイルだけ gofmt が掛からない＝#7 で直る）。`.go-version` は go1.27.1 のまま（go1.27.4／1.27.5 での revive の測定は未実施）。golines の pin も v0.16.0 のまま（v0.16.1 は go.mod だけの差）。
@@ -79,7 +79,7 @@ fix tier の errorlint 4 case は既存の pending（guff の出力は不変）�
 | 6 | **modernize v0.53** | xtools #8–#21（minmax・rangeint・slicesbackward・stringsbuilder・newexpr・unsafefuncs・cgo）。**#16–#18 slicesbackward は done：P10-slicesbackward**（helm の allowlist 1 行を削除） | M×3 |
 | 7 | **gosec の定数解決と新ルール** | linters-b gosec 2 本目（TryResolve 系、G125、G402、G112、G124）、G407・G602 | M×3 |
 | 8 | **depguard 2.3 と gobwas/glob v1.0.0** | linters-b depguard #1–#4、core glob #1–#5 | M×2 |
-| 9 | **bodyclose・unparam・canonicalheader** | linters-c #9 #10 #20、xtools unparam U1 U2 | M×2 |
+| 9 | **bodyclose・unparam・canonicalheader** | linters-c #9 #10 #20、xtools unparam U1 U2（**U1 U2 は done：P10-unparam-capturedfuncs**） | M×2 |
 | 10 | **errchkjson v0.5** | linters-b errchkjson（走査 → 型判定・再帰 → struct tag・json/v2） | L（3 PR） |
 | 11 | **cache salt と core の残り** | core #2（GOOS/GOARCH/CGO_ENABLED）＋ fieldalignment の sizes | S〜M |
 | 12 | **pin を 2.16.0 へ**（**done：P10-pin。順序を先頭に繰り上げた**。以降の行は golden の ratchet で進捗を書く。§1.4） | golden / fix / reject の regen、`UPSTREAM_BUILD_GO`（core #14）、`.go-version` の測定（§1.1） | S〜M |
@@ -489,8 +489,8 @@ check/check.go の差分を読み、testdata/script の closure・extractparams�
 
 | # | upstream_path | kind | 要約 | guff の場所 | status | effort | upstream testdata |
 |---|---|---|---|---|---|---|---|
-| U1 | check/check.go capturedFuncs・findFunction | behavior | closure に捕捉された func 変数を、Alloc と各 FreeVar（入れ子の closure も辿る）をキーにして関数に解決する。アドレスが逃げず、同じ関数（別の変数のコピーも可）しか代入されないときに限る。closure.txtar: 2.15.0 5 件（5/20/97/116/118）/ 2.16.0 4 件（5/39/81/107＝golden どおり）/ guff 3 件（5/116/118）。guff は 2.15 時点でも 20/97 を出しておらず、2.16 とは 39/81/107 の 3 件が足りず、116/118 の 2 件が余る（116/118 は U2） | guff-style/src/unparam.rs:1503 find_function、:1539-1600 collect_required の free_vars（MakeClosure の Alloc→Store 1 段だけ） | needs-port | M | testdata/script/closure.txtar |
-| U2 | check/check.go Store の sign-required | behavior | 関数を Store したら、closure が辿る変数への代入以外はすべて「signature を固定する」とみなす: `*p = fn` は "pointer"、escape した局所変数（Alloc/FreeVar）は "local variable"。旧版は Global/FieldAddr/IndexAddr だけ。usedas.txtar:297 usedAsPointer は 2.15.0 1 件 / 2.16.0 0 件 / guff 0 件。closure.txtar:116/118 NestedClosureTwoFuncs は 2.15.0 2 件 / 2.16.0 0 件 / guff 2 件 | guff-style/src/unparam.rs:1663-1680（Global/FieldAddr/IndexAddr だけ。"a store into a plain local does not pin anything"） | needs-port | S | testdata/script/usedas.txtar:297-310、closure.txtar:114-122 |
+| U1 | check/check.go capturedFuncs・findFunction | behavior | closure に捕捉された func 変数を、Alloc と各 FreeVar（入れ子の closure も辿る）をキーにして関数に解決する。アドレスが逃げず、同じ関数（別の変数のコピーも可）しか代入されないときに限る。closure.txtar: 2.15.0 5 件（5/20/97/116/118）/ 2.16.0 4 件（5/39/81/107＝golden どおり）/ guff 3 件（5/116/118）。guff は 2.15 時点でも 20/97 を出しておらず、2.16 とは 39/81/107 の 3 件が足りず、116/118 の 2 件が余る（116/118 は U2） | guff-style/src/unparam.rs `captured_funcs`・`find_function`・`CallSites::build` | **done**（P10-unparam-capturedfuncs：capturedFuncs を逐語移植し、`(関数, Alloc/FreeVar)` をキーにした。localCallSites も findFunction で callee を解く。golden `unparam-capturedfuncs` 20 keys が 2.16.0 と一致、`unparam` の ratchet 0/1 を削除） | M | testdata/script/closure.txtar |
+| U2 | check/check.go Store の sign-required | behavior | 関数を Store したら、closure が辿る変数への代入以外はすべて「signature を固定する」とみなす: `*p = fn` は "pointer"、escape した局所変数（Alloc/FreeVar）は "local variable"。旧版は Global/FieldAddr/IndexAddr だけ。usedas.txtar:297 usedAsPointer は 2.15.0 1 件 / 2.16.0 0 件 / guff 0 件。closure.txtar:116/118 NestedClosureTwoFuncs は 2.15.0 2 件 / 2.16.0 0 件 / guff 2 件 | guff-style/src/unparam.rs collect_required の Store | **done**（P10-unparam-capturedfuncs：関数の Store は、同じ関数に解決済みの captured 変数への代入以外すべて pin。closure 116/118 の余剰が消えた） | S | testdata/script/usedas.txtar:297-310、closure.txtar:114-122 |
 | U3 | check/check.go paramArgs（receiver の扱い） | behavior | bound method value（`f := x.M; f(a, b)`）の呼び出しには receiver 引数が無いので、引数の位置ずれ（`pos--` と `args[1:]`）を `paramArgs` にまとめた。anyConst と receivesExtractedArgs の両方で使う。extractparams.txtar:75 は 2.15.0 1 件 / 2.16.0 0 件 / guff 0 件。**別件（2.15 時点からの差）**: guff は同じ fixture の 9:28 funcResultAsParams と 14:42 methodResultAsParams を余分に出す（`Sink = f(generateResults())` の extract を認識しない） | guff-style/src/unparam.rs:1627（call_extract） | already-matches（:75 について。9/14 は既存差として別に扱う） | S | testdata/script/extractparams.txtar:75-83 |
 | U4 | go.mod、testdata | other | 依存の更新と testdata だけ | — | not-applicable | — | — |
 
