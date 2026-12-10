@@ -23,6 +23,7 @@
 //! as go/ssa's does.
 
 use std::collections::{HashMap, HashSet};
+use std::cell::OnceCell;
 use std::sync::OnceLock;
 
 use guff::token::Token;
@@ -217,12 +218,12 @@ pub(crate) fn collect_nilness(
             prog,
             fid,
             facts: precompute_type_facts(prog, ta, fid),
-            extracts: extracts_by_tuple(prog, fid),
-            block_of: block_of_instr(prog, fid),
+            extracts: OnceCell::new(),
+            block_of: OnceCell::new(),
             out: Vec::new(),
             seen: vec![false; max_index as usize + 1],
         };
-        ctx.visit(entry, Vec::with_capacity(20));
+        ctx.visit(entry, &mut Vec::with_capacity(20));
         out.append(&mut ctx.out);
     }
 }
@@ -233,18 +234,23 @@ struct Ctx<'a> {
     facts: TypeFacts,
     /// `Extract`s keyed by the tuple they destructure, in instruction order —
     /// go/ssa's `Referrers()` filtered to what the comma-ok pattern needs.
-    extracts: HashMap<Value, Vec<InstrId>>,
-    block_of: HashMap<InstrId, BlockId>,
+    /// Built on first use: only a comma-ok assertion to a nillable type asks.
+    extracts: OnceCell<HashMap<Value, Vec<InstrId>>>,
+    /// Built on first use: only an `IndexAddr` on a slice asks (`isRangeIndex`).
+    block_of: OnceCell<HashMap<InstrId, BlockId>>,
     out: Vec<(u32, String)>,
     seen: Vec<bool>,
 }
 
-impl Ctx<'_> {
-    fn func(&self) -> &guff_ssa::function::Function {
+impl<'a> Ctx<'a> {
+    // Both borrow from the shared program (`'a`), not from `self`, so the
+    // walk can iterate a block's instructions and dominees while it mutates
+    // `self.out`/`self.seen` without copying them first.
+    fn func(&self) -> &'a guff_ssa::function::Function {
         self.prog.functions.get(self.fid)
     }
 
-    fn block(&self, b: BlockId) -> &guff_ssa::block::BasicBlock {
+    fn block(&self, b: BlockId) -> &'a guff_ssa::block::BasicBlock {
         self.func().blocks.get(b)
     }
 
@@ -264,7 +270,11 @@ impl Ctx<'_> {
         }
     }
 
-    fn visit(&mut self, b: BlockId, stack: Vec<Fact>) {
+    /// `stack` is shared down the walk: whatever a caller pushes for a dominee
+    /// it truncates away again after that dominee returns, so each `visit`
+    /// sees exactly the facts of its own dominator path (the same stack a
+    /// per-call copy would hand it).
+    fn visit(&mut self, b: BlockId, stack: &mut Vec<Fact>) {
         let idx = self.block(b).index as usize;
         if idx < self.seen.len() {
             if self.seen[idx] {
@@ -273,24 +283,24 @@ impl Ctx<'_> {
             self.seen[idx] = true;
         }
 
-        self.report_dereferences(b, &stack);
-        self.report_panics(b, &stack);
+        self.report_dereferences(b, stack);
+        self.report_panics(b, stack);
 
-        if self.visit_nil_comparison(b, &stack) {
+        if self.visit_nil_comparison(b, stack) {
             return;
         }
         // Upstream does not return after the comma-ok pattern; it falls
         // through to the plain dominee walk below, which `seen` makes a no-op
         // for the successor already visited.
-        self.visit_comma_ok_type_assert(b, &stack);
+        self.visit_comma_ok_type_assert(b, stack);
 
-        for d in self.block(b).dominees().to_vec() {
-            self.visit(d, stack.clone());
+        for &d in self.block(b).dominees() {
+            self.visit(d, stack);
         }
     }
 
     fn report_dereferences(&mut self, b: BlockId, stack: &[Fact]) {
-        for iid in self.block(b).instrs.clone() {
+        for &iid in &self.block(b).instrs {
             let instr = self.func().instrs.get(iid);
             match instr {
                 InstrData::Call(_) | InstrData::Go(_) | InstrData::Defer(_) => {
@@ -373,7 +383,7 @@ impl Ctx<'_> {
     }
 
     fn report_panics(&mut self, b: BlockId, stack: &[Fact]) {
-        for iid in self.block(b).instrs.clone() {
+        for &iid in &self.block(b).instrs {
             if let InstrData::Panic(p) = self.func().instrs.get(iid) {
                 let x = p.x;
                 if self.nilness_of(stack, x) == Nilness::IsNil {
@@ -398,7 +408,7 @@ impl Ctx<'_> {
     /// For nil-comparison blocks, report a degenerate condition and push a
     /// nilness fact when visiting the true and false successors. Returns true
     /// when it took over the dominee walk (upstream `return`s in both arms).
-    fn visit_nil_comparison(&mut self, b: BlockId, stack: &[Fact]) -> bool {
+    fn visit_nil_comparison(&mut self, b: BlockId, stack: &mut Vec<Fact>) -> bool {
         let Some((binop_iid, op, x, y, tsucc, fsucc)) = self.eq(b) else {
             return false;
         };
@@ -428,11 +438,11 @@ impl Ctx<'_> {
             // Whichever successor's sole incoming edge is impossible is
             // unreachable: prune it and everything it dominates.
             let skip = if xnil == ynil { fsucc } else { tsucc };
-            for d in self.block(b).dominees().to_vec() {
+            for &d in self.block(b).dominees() {
                 if d == skip && self.block(d).preds.len() == 1 {
                     continue;
                 }
-                self.visit(d, stack.to_vec());
+                self.visit(d, stack);
             }
             return true;
         }
@@ -445,17 +455,18 @@ impl Ctx<'_> {
                 nilness: Nilness::IsNil,
             });
 
-            for d in self.block(b).dominees().to_vec() {
+            for &d in self.block(b).dominees() {
                 // Successors learn a fact only at non-critical edges.
-                let mut s = stack.to_vec();
+                let depth = stack.len();
                 if self.block(d).preds.len() == 1 {
                     if d == tsucc {
-                        s.extend(new_facts.iter().copied());
+                        stack.extend(new_facts.iter().copied());
                     } else if d == fsucc {
-                        s.extend(new_facts.iter().map(|f| f.negate()));
+                        stack.extend(new_facts.iter().map(|f| f.negate()));
                     }
                 }
-                self.visit(d, s);
+                self.visit(d, stack);
+                stack.truncate(depth);
             }
             return true;
         }
@@ -466,14 +477,14 @@ impl Ctx<'_> {
     /// if ptr, ok := x.(*T); ok { ... } else { fsucc }
     /// ```
     /// `fsucc` learns that `ptr == nil`, since that is its zero value.
-    fn visit_comma_ok_type_assert(&mut self, b: BlockId, stack: &[Fact]) {
+    fn visit_comma_ok_type_assert(&mut self, b: BlockId, stack: &mut Vec<Fact>) {
         let Some(&last) = self.block(b).instrs.last() else {
             return;
         };
         let InstrData::If(iff) = self.func().instrs.get(last) else {
             return;
         };
-        let succs = self.block(b).succs.clone();
+        let succs = &self.block(b).succs;
         if succs.len() != 2 {
             return;
         }
@@ -509,7 +520,13 @@ impl Ctx<'_> {
             return;
         }
 
-        let Some(candidates) = self.extracts.get(&tuple).cloned() else {
+        let (prog, fid) = (self.prog, self.fid);
+        let Some(candidates) = self
+            .extracts
+            .get_or_init(|| extracts_by_tuple(prog, fid))
+            .get(&tuple)
+            .cloned()
+        else {
             return;
         };
         for eid in candidates {
@@ -519,14 +536,15 @@ impl Ctx<'_> {
             if e0.index != 0 {
                 continue;
             }
-            for d in self.block(b).dominees().to_vec() {
+            for &d in self.block(b).dominees() {
                 if self.block(d).preds.len() == 1 && d == fsucc {
-                    let mut s = stack.to_vec();
-                    s.push(Fact {
+                    let depth = stack.len();
+                    stack.push(Fact {
                         value: Value::Instr(eid),
                         nilness: Nilness::IsNil,
                     });
-                    self.visit(d, s);
+                    self.visit(d, stack);
+                    stack.truncate(depth);
                 }
             }
         }
@@ -755,7 +773,12 @@ impl Ctx<'_> {
         if incr.op != Token::ADD {
             return false;
         }
-        let Some(&bid) = self.block_of.get(&incr_id) else {
+        let (prog, fid) = (self.prog, self.fid);
+        let Some(&bid) = self
+            .block_of
+            .get_or_init(|| block_of_instr(prog, fid))
+            .get(&incr_id)
+        else {
             return false;
         };
         if self.block(bid).comment != "rangeindex.loop" {

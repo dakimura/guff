@@ -19,5 +19,6 @@ guff-types = { path = "../guff-types" }
 guff-ssa = { path = "../guff-ssa" }
 guff-pattern = { path = "../guff-pattern" }
 guff-gostd = { path = "../guff-gostd" }
+memchr = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

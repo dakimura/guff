@@ -123,6 +123,7 @@
 | SA4006 の `branch_redef_is_unconditional` は問いごとに package の全ファイルを歩いていたのを、`redef_pos` を含むファイル・関数宣言・`if` の連鎖だけに絞る。`ExprValueIndex::build` の 24 バイト要素の stable sort を、`(expr id << 32) | 走査順` の u64 キーの unstable sort に替える（V9-54。仕事量） | — | — | 0（`sa4006.rs` の走査 1 箇所、`guff-ssa` `source.rs` の sort 1 箇所） | instructions は SA4006 だけの run で prometheus −0.33〜−0.47%・buildkit −0.08〜−0.89%・cluster-api −0.02〜−1.42%、フル config で prometheus −0.07〜−0.31%・buildkit −0.02〜−0.43%・cluster-api −0.14〜−0.23%（全 18 ペア同符号） |
 | sa4032 と `facts::deprecated` は、型検査が保持した `source_files` があり、`file` の名前が従来読んでいたパスと一致すればそれを使い、ディスクから読み直さない（V9-55。仕事量） | — | — | 0（`sa4032.rs` の `file_build_tags`、`deprecated.rs` の `deprecated_docs_by_offset`） | instructions はフル config で prometheus −0.21〜−1.10%・buildkit −0.37〜−0.66%・cluster-api −0.32〜−0.91%（全 12 ペア同符号）。包含は sa4032 0.058s → 0.022s、deprecated 0.050s → 0.017s |
 | govet `inline` の依存 package 探索（`DepDecls::get`）は、process キャッシュに無い依存ごとに import グラフを root から DFS し直していたのを、pass ごとに 1 本の DFS を途中から再開する形にする（V9-56。仕事量） | — | — | 0（`inline.rs` の `ImportWalk`） | instructions はフル config で prometheus −0.08〜−1.06%・cluster-api −0.08〜−0.70%（全 8 ペア同符号）、buildkit −0.84〜+0.08%（中立）。inline の包含 0.142s → 0.110s |
+| directive の前置フィルタ（共有の `comments::file_source_contains` と、unused・bodyclose・revive・gosec・exhaustruct・gochecksumtype の 6 か所）の部分文字列検索を、`windows().any()` の 1 バイトずつの memcmp から `memchr::memmem` に替える。govet `nilness` の支配木の走査は、事実スタックを子ごとに複製せず `&mut Vec` に push して戻ったら truncate する。ブロックの命令列・dominee 列も複製せず借用し、`block_of`・`extracts` の索引は使うときだけ作る（V9-58。仕事量） | — | — | 0（前置フィルタ 8 行、`nilness.rs` の `Ctx`） | instructions はフル config で prometheus −0.78〜−2.33%・buildkit −1.29〜−1.95%・cluster-api −1.43〜−1.83%（全 12 ペア同符号）。出力は全 24 run と corpus 125 repo（nilness のみ）で一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2375,6 +2376,37 @@ V9-56 の「次の候補」です。prometheus のフル config（cold、CPU 合
 見積りの上限は、約 400 回の開き直し × 約 20µs ≒ 8ms で、CPU の約 0.08% です。V9-33 の基準（上限 0.2% 未満は NO-GO）に照らして出荷しません。64 KiB 以上の 247 本を lister で丸ごと読む案も、規模が同じなので作りません。
 
 **次の候補**: `__open` の残りで最大なのはキャッシュ書き出しスレッドです（`__open` 1.1%、`__rename` は self 1.26%）。ただしこれは別スレッドで走ります。wall に効くかどうかは、書き出しを止めた run と比べて先に上限を測ってください。
+
+### V9-58 — directive の前置フィルタを memmem に、nilness の走査で複製しない（**完了 / 2026-12-10。instructions フル config −0.78〜−2.33%（全 12 ペア同符号）**）
+
+scout の案は govet `nilness` の `visit` でした。支配木を再帰するたびに事実スタックと dominee 列を複製していました。prometheus のフル config（cold、CPU 合計 9.53s、go1.27.1）で profile を取ると、`guff_govet::nilness::run` の包含は 0.091s（0.96%）、`Ctx::visit` は 0.027s でした。visit の複製だけなら上限 0.2% 未満で NO-GO の水準です。ただし run の subtree の内訳に、別の 2 つがありました。
+
+- `comments::file_source_contains` 0.019s（＋その下の `_platform_memcmp` 0.010s）。`//go:cgo_unsafe_args` を探す前置フィルタが、`src.windows(n).any(|w| w == needle)` で**ファイルの 1 バイトごとに memcmp を呼んで**いました。この関数は共有で、gocyclo・gocognit・exhaustive・iface・gochecksumtype・unparam・ginkgolinter も使います（cluster-api は unparam と ginkgolinter で通ります）。
+- `hash_one`／`reserve_rehash` 0.014s。関数ごとに全命令の `block_of`（InstrId → BlockId）と `extracts` を HashMap に積んでいました。使うのは `isRangeIndex`（slice の IndexAddr）と comma-ok の型 assertion の 2 か所だけです。
+
+**直し方**:
+1. `file_source_contains` は `memchr::memmem::find`。呼び出し元の needle は全部空でないリテラルなので、結果は同じです（空の needle では `windows(0)` が panic するので、旧実装で空は渡せません）。同じ形の前置フィルタが他に 6 か所あったので、同じ PR で替えました。
+   - `guff-unused` の `//lint:`（**全ファイル**。prometheus は unused を有効にしている）
+   - bodyclose の `bodyclose:handled`、revive の `//line `／`/*line `（godot の可視性判定）
+   - gosec の `contains_bytes`（nosec タグと `gosec:disable`）。`nosec-tag: "#"` のように trim 後に空になるタグは、旧実装では `windows(0)` で panic していました。memmem は上流の `bytes.Contains` と同じく true を返します。
+   - exhaustruct v5 の `exhaustruct:`（2 か所）、gochecksumtype の `//sumtype:decl`
+2. `Ctx::func`／`block` が `&'a`（共有の `Program`）を返すようにして、命令列・dominee 列・succs を複製せずに回します。
+3. 事実スタックは `&mut Vec<Fact>` で共有します。事実を足す枝（nil 比較の非退化枝、comma-ok）は、子の `visit` の前に長さを覚えて、戻ったら truncate します。`visit` 自身は push しないので、どの dominee も旧実装の複製と同じスタックを見ます。
+4. `block_of`・`extracts` は `OnceCell` で初回の問い合わせ時に作ります。
+
+**出力の同一性**: A/B の全 24 run で、main とこのブランチの出力を sort して比べました。差分は 0 です（prometheus 174 行・buildkit 18 行・cluster-api 1,929 行）。corpus の全 repo を govet nilness だけの config（cold、逐次）でも比べました。125 repo すべてで sort 後に一致しました（main 側の合計 326 件、うち 56 repo が 1 件以上）。golden は nilness の全文言（tautological／impossible、各種 nil dereference、range／index of nil slice、panic with nil value、slice→array 変換）を含みます。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、4 ラウンド。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus フル config | 100.03〜101.64G | 99.16〜99.27G | −2.33%・−0.97%・−0.90%・−0.78% |
+| buildkit フル config | 77.54〜78.05G | 76.44〜76.67G | −1.95%・−1.29%・−1.45%・−1.34% |
+| cluster-api フル config | 123.61〜124.20G | 121.81〜121.93G | −1.83%・−1.51%・−1.45%・−1.43% |
+
+nilness と `file_source_contains` だけを替えた段階でも測りました（同じ条件の 4 ラウンド）。prometheus は −0.17〜−1.73%、buildkit は −0.34〜−0.95%、cluster-api は −0.52〜−1.10% でした。残りの 6 か所（とくに unused の `//lint:`）で、さらに約 0.5〜0.9% 減っています。profile の CPU 秒からの見積りより instructions の減りが大きいのは、1 バイトごとの memcmp 呼び出しが安い命令を大量に実行していたためです。そのため CPU 時間より instructions に強く出ます。
+
+**次の候補**: キャッシュ書き出しスレッド（V9-57）と `nilnesserr`（包含 0.70%、うち `is_err_type` 0.40%）が残っています。部分文字列を `windows(n).any(|w| w == needle)` で探すコードを新しく書かないでください（`rg 'windows\(.*\)\.any\(\|w\| w == '` で探せます）。
 
 ## 4. 次のセッションへの引き継ぎ
 

@@ -492,7 +492,7 @@ fn load_file_decls(filename: &str) -> Arc<FileDecls> {
     }
     let mut out = FileDecls::default();
     if let Ok(src) = std::fs::read(filename) {
-        if src.windows(DIRECTIVE.len()).any(|w| w == DIRECTIVE) {
+        if memchr::memmem::find(&src, DIRECTIVE).is_some() {
             let fset = FileSet::new();
             if let Ok(file) = parse_file(&fset, filename, &src, PARSE_COMMENTS) {
                 preorder_prune(NodeRef::File(&file), |n| {

@@ -438,7 +438,7 @@ pub fn reparse_decls_with_comments(path: &Path, cached: Option<&[u8]>) -> Option
 /// `bodies_are_invisible` test: a byte search, so a match in a string literal
 /// only costs the full reparse).
 fn has_line_directive(src: &[u8]) -> bool {
-    src.windows(7).any(|w| w == b"//line " || w == b"/*line ")
+    memchr::memmem::find(src, b"//line ").is_some() || memchr::memmem::find(src, b"/*line ").is_some()
 }
 
 /// Re-parse `path` with `PARSE_COMMENTS`, reusing the result within a package.

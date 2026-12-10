@@ -463,7 +463,7 @@ fn load_file(filename: &str) -> (Arc<LineDirectives>, Arc<TypeDecls>) {
             // A file without a directive answers nothing either index is
             // asked for: its types are wanted only for the lines to look
             // directives up at.
-            if !src.windows(DIRECTIVE_PREFIX.len()).any(|w| w == DIRECTIVE_PREFIX.as_bytes()) {
+            if memchr::memmem::find(&src, DIRECTIVE_PREFIX.as_bytes()).is_none() {
                 return None;
             }
             let fset = FileSet::new();
@@ -505,7 +505,7 @@ impl Scanner {
             };
             // Every directive spells this, and most files hold none: they are
             // not worth a second parse.
-            if !src.windows(DIRECTIVE_PREFIX.len()).any(|w| w == DIRECTIVE_PREFIX.as_bytes()) {
+            if memchr::memmem::find(&src, DIRECTIVE_PREFIX.as_bytes()).is_none() {
                 files.insert(name, Arc::new(LineDirectives::new()));
                 continue;
             }
