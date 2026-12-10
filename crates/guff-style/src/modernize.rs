@@ -5018,6 +5018,26 @@ fn check_reflecttypefor_elem(
     if !code::is_call_to(pass, typeof_call, "reflect.TypeOf") || typeof_call.args.len() != 1 {
         return;
     }
+    let Some(arg_ty) = type_of(pass, &typeof_call.args[0]) else {
+        return;
+    };
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return;
+    };
+    // Upstream takes this branch only when the operand's type itself has an
+    // `Elem()` method — `t.(interface{ Elem() types.Type })` — which the
+    // structural types do and *types.Named, *types.Alias and *types.TypeParam
+    // do not. So `reflect.TypeOf(P(nil)).Elem()` with `type P *T` (or
+    // `type P = *T`) is not this branch: it is the plain one, rewritten to
+    // `reflect.TypeFor[P]().Elem()`. No unaliasing, no underlying.
+    let elem = match artifacts.types.get(arg_ty) {
+        TypeData::Pointer(p) => p.elem(),
+        TypeData::Slice(s) => s.elem(),
+        TypeData::Array(a) => a.elem(),
+        TypeData::Chan(c) => c.elem(),
+        TypeData::Map(m) => m.elem(),
+        _ => return,
+    };
     // Claimed whether or not this arm ends up reporting: upstream decides both
     // answers in one pass over the same call, so when the `.Elem()` branch
     // declines (an interface element, a type too long to spell) the plain arm
@@ -5033,21 +5053,6 @@ fn check_reflecttypefor_elem(
     if uses_non_type_symbol(pass, &typeof_call.args[0]) {
         return;
     }
-    let Some(arg_ty) = type_of(pass, &typeof_call.args[0]) else {
-        return;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return;
-    };
-    let under = unalias_readonly(&artifacts.types, arg_ty).underlying(&artifacts.types);
-    let elem = match artifacts.types.get(under) {
-        TypeData::Pointer(p) => p.elem(),
-        TypeData::Slice(s) => s.elem(),
-        TypeData::Array(a) => a.elem(),
-        TypeData::Chan(c) => c.elem(),
-        TypeData::Map(m) => m.elem(),
-        _ => return,
-    };
     // The `.Elem()` branch checks the element type (upstream's `t` after the
     // Elem special case).
     if has_cgo_type(&artifacts.types, &artifacts.objects, elem) {
@@ -5067,7 +5072,8 @@ fn check_reflecttypefor_elem(
     };
     pending.push(Diagnostic {
         pos,
-        end: call.end().0 as u32,
+        // Upstream's range is `call.Fun` of the TypeOf call in both branches.
+        end: typeof_call.fun.end().0 as u32,
         category: String::new(),
         message: "reflect.TypeOf call can be simplified using TypeFor".into(),
         suggested_fixes: vec![SuggestedFix {

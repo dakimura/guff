@@ -40178,3 +40178,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 
 - exhaustive v0.18 の `checkExprSwitch` は `missing cases in expression switch` を報告した**後で** `checkHasDefaultCase` を呼ぶ（v0.15 は default が先）。位置はどちらも `sw.Pos()` なので、既定の `uniq-by-line: true` では残る方が入れ替わる。guff の push 順を v0.18 に合わせた。type switch には default の検査が無いので対象外。
 - 既存の exhaustive golden は全部 `uniq-by-line: false` なので順序が見えなかった。新 case `exhaustive-defrequire-uniq`（v0.15 の defrequire testdata＋自前 shapes 8 形、15 keys）と `-def`（同じ shapes に default-signifies-exhaustive、8 keys）は既定の uniq-by-line で、2.16.0 と完全一致。他の exhaustive golden 23 case は無変化。
+
+### 2026-12-11 — reflecttypefor の `.Elem()` 腕は構造型の operand だけ（Phase 10 xtools 系の残り）
+
+- x/tools v0.53.0 の reflecttypefor は、`reflect.TypeOf(x).Elem()` の `.Elem()` を消して要素型を書く特別扱いを、**operand の型そのものが `Elem()` メソッドを持つとき**（`t.(interface{ Elem() types.Type })`：pointer／slice／array／chan／map）に限る。Named・Alias・TypeParam は持たないので、`type P *T`（`type P = *T` も）の `reflect.TypeOf(P(nil)).Elem()` は通常腕になり、fix は `reflect.TypeFor[P]().Elem()` になる。guff は `unalias().underlying()` まで剥がしてから要素型を取っていたため、17 形で `.Elem()` を消して `TypeFor[T]()` と書いていた。報告位置は両腕で同じなので golden のキーには出ず、fix だけがずれていた。
+- 判定は上流と同じく構文的で、`(reflect.TypeOf(x)).Elem()` や `(reflect.TypeOf(x).Elem)()` のように括弧が挟まると特別扱いにならない（guff は元から一致）。あわせて `.Elem()` 腕の Diagnostic の end を、上流と同じ TypeOf の `call.Fun` の終端にした。
+- 新 golden／fix `modernize-reflecttypefor-elem-named`（自前 1 ファイル、Named／Alias／alias of Named／generic instance／他パッケージの Named／型パラメータ／括弧／値 operand の 37 形）は 31 keys で、`--fix` の diff も 2.16.0 とバイト一致する。単体テスト `modernize_reflecttypefor_elem_needs_a_structural_operand` は、fix の edit 数（3 なら `.Elem()` を消す）で腕を判定する。変更前のコードでは落ちることを確かめた。
