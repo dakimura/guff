@@ -1,0 +1,32 @@
+# Golden case: gosec v2.30.0 resolves constants through go/types
+# (PHASE10-LEDGER linters-b gosec #12 #14 #17). `fileModeValue` reads
+# `Info.Types[expr].Value` as an Int for G301/G302/G306, `TryResolve` treats any
+# expression with a constant value as resolved (G107/G202/G204/G304), and G203
+# accepts any constant argument instead of only `*ast.BasicLit`. The fixture
+# covers named, typed, parenthesized, converted and other-package constants,
+# constant expressions, and non-constant look-alikes, per rule arm.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G107
+        - G202
+        - G203
+        - G204
+        - G301
+        - G302
+        - G304
+        - G306
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
