@@ -1,0 +1,17 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-stringsbuilder-v053
+# Produced by running golangci-lint on compat/golden/cases/modernize-stringsbuilder-v053/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+extra/stringsbuilder_v053_extra.go:31:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+extra/stringsbuilder_v053_extra.go:52:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+extra/stringsbuilder_v053_extra.go:63:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+extra/stringsbuilder_v053_extra.go:77:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+extra/stringsbuilder_v053_extra.go:99:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+stringsbuilder/initializer.go:74:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+stringsbuilder/initializer.go:85:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+stringsbuilder/initializer.go:97:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+stringsbuilder/initializer.go:108:4:modernize::stringsbuilder: using string += string in a loop is inefficient

@@ -1,0 +1,6 @@
+# x/tools v0.53.0 go/analysis/passes/modernize/testdata/src/unsafefuncs, every .go file.
+# Format: <dest-name>  <repo-relative-source-path>
+unsafefuncs/unsafefuncs.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/unsafefuncs/unsafefuncs.go
+extra/unsafefuncs_v053_extra.go  crates/guff-style/tests/testdata/modernize/unsafefuncs_v053_extra.go
+aliaspkg/aliaspkg.go  crates/guff-style/tests/testdata/modernize/unsafefuncs_v053_alias/aliaspkg/aliaspkg.go
+aliasuser/aliasuser.go  crates/guff-style/tests/testdata/modernize/unsafefuncs_v053_alias/aliasuser/aliasuser.go
