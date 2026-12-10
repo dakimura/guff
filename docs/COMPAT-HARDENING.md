@@ -40174,3 +40174,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - golden `errorlint` に `v191/assert.go`（8 形）を足した。8 形は複合条件、else-if 連鎖、値型、`_` の変数名、`fs.PathError` のような修飾型、`*GenErr[int]`、`x, _ :=`、`=` の代入、括弧つきで複数行の X、複数行の assertion。2.16.0 と 64 keys が一致し、fix の expected は再記録した。
 - fix tier の errorlint 4 case では、if-init の形が上流とバイト一致になった。残る差は type switch（#8）と値 switch だけ。pending 4 本を撮り直した。旧 fix は else-if を構文エラーにしていたので gofmt が走らず、同じファイルの `ok := errors.As(...)` の行頭インデントも崩れていた。この PR で直っている。
 
+### 2026-12-11 — exhaustive v0.18 の `missing default case` の報告順（Phase 10 linters-a exhaustive #5）
+
+- exhaustive v0.18 の `checkExprSwitch` は `missing cases in expression switch` を報告した**後で** `checkHasDefaultCase` を呼ぶ（v0.15 は default が先）。位置はどちらも `sw.Pos()` なので、既定の `uniq-by-line: true` では残る方が入れ替わる。guff の push 順を v0.18 に合わせた。type switch には default の検査が無いので対象外。
+- 既存の exhaustive golden は全部 `uniq-by-line: false` なので順序が見えなかった。新 case `exhaustive-defrequire-uniq`（v0.15 の defrequire testdata＋自前 shapes 8 形、15 keys）と `-def`（同じ shapes に default-signifies-exhaustive、8 keys）は既定の uniq-by-line で、2.16.0 と完全一致。他の exhaustive golden 23 case は無変化。

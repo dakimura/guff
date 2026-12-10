@@ -1,0 +1,4 @@
+# exhaustive v0.15.0's own testdata (passes/exhaustive/testdata/test, MIT,
+# LICENSE next to it); the defrequire package is unchanged in v0.18.0.
+check/swtch/defrequire/file.go  crates/guff-style/tests/testdata/exhaustive/upstream-v0.15.0/check/swtch/defrequire/file.go
+shapes/file.go  crates/guff-style/tests/testdata/exhaustive/defrequire-golden/shapes/file.go

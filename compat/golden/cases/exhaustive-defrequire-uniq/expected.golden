@@ -1,0 +1,23 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh exhaustive-defrequire-uniq
+# Produced by running golangci-lint on compat/golden/cases/exhaustive-defrequire-uniq/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+check/swtch/defrequire/file.go:13:2:exhaustive::missing cases in expression switch: x1
+check/swtch/defrequire/file.go:17:2:exhaustive::missing default case
+check/swtch/defrequire/file.go:45:2:exhaustive::missing default case
+check/swtch/defrequire/file.go:51:2:exhaustive::missing default case
+check/swtch/defrequire/file.go:62:2:exhaustive::error parsing comment directives: conflicting directives
+check/swtch/defrequire/file.go:69:2:exhaustive::error parsing comment directives: conflicting directives
+shapes/file.go:13:2:exhaustive::missing cases in expression switch: B, C
+shapes/file.go:20:2:exhaustive::missing default case
+shapes/file.go:27:2:exhaustive::missing cases in expression switch: B, C
+shapes/file.go:35:2:exhaustive::missing cases in expression switch: A, B, C
+shapes/file.go:42:2:exhaustive::missing cases in expression switch: A, C
+shapes/file.go:50:2:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:57:2:exhaustive::missing cases in expression switch: B, C
+shapes/file.go:62:2:exhaustive::missing cases in expression switch: B, C
+shapes/file.go:64:3:exhaustive::missing cases in expression switch: A, C
