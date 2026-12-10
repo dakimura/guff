@@ -1,0 +1,33 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-const-resolve
+# Produced by running golangci-lint on compat/golden/cases/gosec-const-resolve/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+p/cmds.go:32:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
+p/cmds.go:33:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
+p/cmds.go:41:9:gosec:medium:G304: Potential file inclusion via variable
+p/cmds.go:44:9:gosec:medium:G107: Potential HTTP request made with variable url
+p/cmds.go:50:18:gosec:medium:G202: SQL string concatenation
+p/cmds.go:56:6:gosec:medium:G203: The used method does not auto-escape HTML. This can potentially lead to 'Cross-site Scripting' vulnerabilities, in case the attacker controls the input.
+p/cmds.go:58:6:gosec:medium:G203: The used method does not auto-escape HTML. This can potentially lead to 'Cross-site Scripting' vulnerabilities, in case the attacker controls the input.
+p/perms.go:19:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:21:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:22:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:24:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:25:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:26:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:29:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:30:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:31:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:32:6:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:33:10:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:35:10:gosec:medium:G302: Expect file permissions to be 0600 or less
+p/perms.go:39:6:gosec:medium:G301: Expect directory permissions to be 0750 or less
+p/perms.go:41:6:gosec:medium:G301: Expect directory permissions to be 0750 or less
+p/perms.go:43:6:gosec:medium:G301: Expect directory permissions to be 0750 or less
+p/perms.go:46:6:gosec:medium:G306: Expect WriteFile permissions to be 0600 or less
+p/perms.go:48:6:gosec:medium:G306: Expect WriteFile permissions to be 0600 or less
+p/perms.go:50:6:gosec:medium:G306: Expect WriteFile permissions to be 0600 or less

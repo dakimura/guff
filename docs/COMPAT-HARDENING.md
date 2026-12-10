@@ -40074,3 +40074,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden/fix**: 新 case `modernize-slicesbackward-v053`（v0.53.0 testdata 全体＋自前 17 形、55 keys）が 2.16.0 と完全一致（修正前は過剰 8）。fix も一致。helm の allowlist 1 行（index.go:374）を削除。regress-full の prometheus 2 件（slicesbackward）も同じ原因。
 - **共有ヘルパ**: `equal_with` は composite literal も構造で比べる（上流どおり。他の `equal_syntax` 呼び出し元は golden 全体で不変）。`operand_is_array` は `info.TypeOf` と同じく ident なら object の型に落ちる。#18 は rangeint・stringscut の `IsAssignedOrAddressTaken` にも効く（v0.53.0 の上流も同じ helper）。
 - **regress-full**: 2.16.0 の golangci は prometheus で 56 件（slicesbackward 2 件減）。guff も 56/56 になったが baseline の compat ブロックが 2.15.0 の 58 のままで `both 56 < floor 58` になるので、compat ブロックだけ 56 に記録し直した（wall/RSS は不変。regress/README の履歴に理由）。
+
+### 2026-12-10 — gosec v2.30.0 の定数解決を go/types で（Phase 10 linters-b gosec #12・#14・#17）
+
+- **#14**: G301/G302/G306 の mode を `fileModeValue` どおりに解く（`Info.Types[expr].Value` が Int で `Int64Val` が exact ならその値、そうでなければ `GetInt`）。名前付き・型付き定数、`0o600|0o066`・`1<<9-1`・`fs.ModeDir|0o600` などの定数式、`os.FileMode(c)`、括弧、他 package の定数（`fs.ModePerm`）が新たに報告される。G307 は guff に rule 自体が無い（既存の DEFERRED）。
+- **#12**: `try_resolve`（G204/G304/G107）と `g202_try_resolve`（G202）の先頭で、定数値を持つ式なら解決済みにする。再帰の各段で効く（`"GOOS="+runtime.GOOS` の右辺など）。G107 は上流も Ident の Var しか見ないので件数は変わらない。
+- **#17**: G203 は全引数に `tv.Value` があれば安全（名前付き定数・定数式・括弧・型付き定数の変換）。
+- **golden**: 新 case `gosec-const-resolve`（自前 2 ファイル、G30x 27 形・G204 9 形・G202 4 形・G304 4 形・G107 3 形・G203 6 形）。2.15.0 20 件 → 2.16.0 25 件（G30x +17、G204 −5、G202 −3、G203 −4。G107 の 3 行は ResolveVar が bare な変数 ident しか見ないので対照）で、guff は 25/25 一致。既存の gosec 18 case も不変。OSS allowlist に該当行は無かった。

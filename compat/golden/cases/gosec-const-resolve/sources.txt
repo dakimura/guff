@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+p/perms.go  crates/guff-style/tests/testdata/gosec/const-resolve/perms.go
+p/cmds.go  crates/guff-style/tests/testdata/gosec/const-resolve/cmds.go

@@ -1025,6 +1025,11 @@ fn binary_expr_operands<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
 /// and therefore does not resolve. That is what makes `"… "+tableName` a
 /// finding when `tableName` is a parameter.
 fn g202_try_resolve(pass: &Pass<'_>, file: &File, e: &Expr) -> bool {
+    // gosec v2.30.0: a constant expression is resolved (`os.DevNull`,
+    // `string(typedConst)`, `(c)`), at every level of the recursion.
+    if const_value(pass, e).is_some() {
+        return true;
+    }
     match e {
         Expr::BasicLit(_) => true,
         Expr::BinaryExpr(b) => {
@@ -2017,6 +2022,25 @@ fn is_resolvable_literal(expr: &Expr) -> bool {
                 Some(Token::STRING | Token::CHAR | Token::INT | Token::FLOAT | Token::IMAG)
             )
     )
+}
+
+/// `Info.Types[expr].Value`: the constant value go/types recorded for `expr`
+/// (named, typed, parenthesized, converted and other-package constants, and
+/// constant expressions), or `None` for a non-constant or an unrecorded one.
+fn const_value<'p>(pass: &'p Pass<'_>, expr: &Expr) -> Option<&'p guff_constant::Value> {
+    pass.types_info()?.types.get(&expr.id())?.val.as_ref()
+}
+
+/// gosec v2.30.0 `fileModeValue`: an integer constant from go/types first
+/// (`constant.Int64Val`, so an inexact value is not a mode), then `GetInt`.
+fn file_mode_value(pass: &Pass<'_>, expr: &Expr) -> Option<i64> {
+    if let Some(val) = const_value(pass, expr) {
+        if val.kind() == guff_constant::Kind::Int {
+            let (n, exact) = guff_constant::int64_val(val);
+            return exact.then_some(n);
+        }
+    }
+    get_int(expr)
 }
 
 /// Upstream `gosec.GetInt`: parse `ast.BasicLit` INT with base 0 (`0o755`, `0755`, `493`).
@@ -3135,12 +3159,20 @@ impl<'a> FileDecls<'a> {
 /// Port of gosec's `TryResolve` (`resolve.go`): can this expression be reduced
 /// to a compile-time constant by walking declarations?
 ///
-/// The node kinds absent from upstream's switch — `SelectorExpr`, `ParenExpr`,
-/// `UnaryExpr`, … — fall through to `false`, so the list here is exhaustive on
-/// purpose and `_ => false` is the upstream default, not a gap.
+/// Since v2.30.0 any expression go/types recorded a constant value for is
+/// resolved first. Past that, the node kinds absent from upstream's switch —
+/// `SelectorExpr`, `ParenExpr`, `UnaryExpr`, … — fall through to `false`, so
+/// the list here is exhaustive on purpose and `_ => false` is the upstream
+/// default, not a gap.
 fn try_resolve(pass: &Pass<'_>, decls: &FileDecls<'_>, expr: &Expr, depth: u32) -> bool {
     if depth > 32 {
         return false;
+    }
+    // gosec v2.30.0: the type checker already knows the value of a constant
+    // expression — another package's constant (`os.DevNull`), a typed
+    // constant conversion, a parenthesized constant.
+    if const_value(pass, expr).is_some() {
+        return true;
     }
     match expr {
         Expr::BasicLit(_) => true,
@@ -4222,7 +4254,7 @@ fn check_call(
     if enabled.contains("G301") && G301_CALLS.iter().any(|(p, n)| *p == pkg && *n == name) {
         if let Some(mode_arg) = call.args.last() {
             let bad = is_os_mode_perm(mode_arg)
-                || get_int(mode_arg).is_some_and(|m| !mode_is_subset(m, perms.g301));
+                || file_mode_value(pass, mode_arg).is_some_and(|m| !mode_is_subset(m, perms.g301));
             if bad {
                 pending.push((
                     call.pos().0 as u32,
@@ -4239,7 +4271,7 @@ fn check_call(
     if enabled.contains("G302") && G302_CALLS.iter().any(|(p, n)| *p == pkg && *n == name) {
         if let Some(mode_arg) = call.args.last() {
             let bad = is_os_mode_perm(mode_arg)
-                || get_int(mode_arg).is_some_and(|m| !mode_is_subset(m, perms.g302));
+                || file_mode_value(pass, mode_arg).is_some_and(|m| !mode_is_subset(m, perms.g302));
             if bad {
                 pending.push((
                     call.pos().0 as u32,
@@ -4256,7 +4288,7 @@ fn check_call(
     if enabled.contains("G306") && G306_CALLS.iter().any(|(p, n)| *p == pkg && *n == name) {
         if let Some(mode_arg) = call.args.last() {
             let bad = is_os_mode_perm(mode_arg)
-                || get_int(mode_arg).is_some_and(|m| !mode_is_subset(m, perms.g306));
+                || file_mode_value(pass, mode_arg).is_some_and(|m| !mode_is_subset(m, perms.g306));
             if bad {
                 pending.push((
                     call.pos().0 as u32,
@@ -4303,7 +4335,9 @@ fn check_call(
     }
 
     if enabled.contains("G203") && G203_CALLS.iter().any(|(p, n)| *p == pkg && *n == name) {
-        let has_non_lit = call.args.iter().any(|a| !matches!(a, Expr::BasicLit(_)));
+        // gosec v2.30.0: an argument is safe when go/types knows its constant
+        // value (`tv.Value != nil`), not only when it is an `*ast.BasicLit`.
+        let has_non_lit = call.args.iter().any(|a| const_value(pass, a).is_none());
         if has_non_lit {
             pending.push((call.pos().0 as u32, call.end().0 as u32, format!("G203: {G203_WHAT}")));
         }
