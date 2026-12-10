@@ -1,0 +1,26 @@
+# Golden case: gosec v2.30.0 resolves G102/G403/G303 arguments through go/types
+# (PHASE10-LEDGER linters-b gosec #13 #15 #16). G102 reads the address with
+# `listenAddressValues` (string constant, ident, paren, leading operand of `+`)
+# and a regex that escapes the dots and adds `[::]`; G403 reads the bits as an
+# Int constant (`rsaKeyBits`); G303 reads the path as a string constant
+# (`tempPathValue`) before falling back to the leftmost operand of `+`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G102
+        - G303
+        - G403
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

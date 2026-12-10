@@ -40081,3 +40081,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **#12**: `try_resolve`（G204/G304/G107）と `g202_try_resolve`（G202）の先頭で、定数値を持つ式なら解決済みにする。再帰の各段で効く（`"GOOS="+runtime.GOOS` の右辺など）。G107 は上流も Ident の Var しか見ないので件数は変わらない。
 - **#17**: G203 は全引数に `tv.Value` があれば安全（名前付き定数・定数式・括弧・型付き定数の変換）。
 - **golden**: 新 case `gosec-const-resolve`（自前 2 ファイル、G30x 27 形・G204 9 形・G202 4 形・G304 4 形・G107 3 形・G203 6 形）。2.15.0 20 件 → 2.16.0 25 件（G30x +17、G204 −5、G202 −3、G203 −4。G107 の 3 行は ResolveVar が bare な変数 ident しか見ないので対照）で、guff は 25/25 一致。既存の gosec 18 case も不変。OSS allowlist に該当行は無かった。
+
+### 2026-12-10 — gosec v2.30.0 の G102・G403・G303 を定数で解く（Phase 10 linters-b gosec #13・#15・#16）
+
+- **#13 G102**: regex を `^(0\.0\.0\.0|\[::\]|:).*$` に（`"0a0b0c0:1"` は出なくなり `[::]` が出る）。第 2 引数は `listenAddressValues` どおり String 定数→ident の literal（`GetIdentStringValues`）→括弧→`+` の左オペランド（`":"+port`、`prefix+":3"`）。
+- **#15 G403**: bits を `rsaKeyBits`（Int 定数の `Int64Val`、無ければ `GetInt`）で。`file_mode_value` をそのまま使う。
+- **#16 G303**: `tempPathValue`（String 定数→`GetString`）。`+` の fallback は上流の `GetBinaryExprOperands(be)[0]` で**最左の葉**まで降りる。旧実装は `be.x` を 1 段ずつ再帰していたので、定数解決を足すと内側の和（`"/tm"+"p/"`）を丸ごと解いて過剰報告になる（fixture に入れた）。
+- **golden**: 新 case `gosec-const-resolve2`（自前 3 ファイル、G102 23 形・G403 15 形・G303 21 形）。2.15.0 15 件 → 2.16.0 39 件で、guff は 39/39 一致。既存 `gosec`（350）・`gosec-const-resolve`（25）も不変。上流 `--fix` は何も書き換えない。
+

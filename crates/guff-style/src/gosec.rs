@@ -1675,9 +1675,9 @@ fn resolve_pkg_call(pass: &Pass<'_>, call: &CallExpr) -> Option<(String, String)
 }
 
 fn bind_all_pattern() -> &'static Regex {
-    // Match upstream gosec: `^(0.0.0.0|:).*$` (dots are wildcards in Go regexp).
+    // gosec v2.30.0: `^(0\.0\.0\.0|\[::\]|:).*$` (escaped dots, plus `[::]`).
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^(0.0.0.0|:).*$").expect("G102 pattern"))
+    RE.get_or_init(|| Regex::new(r"^(0\.0\.0\.0|\[::\]|:).*$").expect("G102 pattern"))
 }
 
 fn g303_tmp_pattern() -> &'static Regex {
@@ -2041,6 +2041,13 @@ fn file_mode_value(pass: &Pass<'_>, expr: &Expr) -> Option<i64> {
         }
     }
     get_int(expr)
+}
+
+/// `Info.Types[expr].Value` when it is a String constant (gosec v2.30.0
+/// `listenAddressValues` / `tempPathValue`).
+fn const_string_value(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
+    let val = const_value(pass, expr)?;
+    (val.kind() == guff_constant::Kind::String).then(|| guff_constant::string_val_lossy(val))
 }
 
 /// Upstream `gosec.GetInt`: parse `ast.BasicLit` INT with base 0 (`0o755`, `0755`, `493`).
@@ -2936,7 +2943,9 @@ fn check_g112_composite(
 
 /// Upstream `findTempDirArgs`: string `/tmp` path, `os.TempDir()`, or nested Join/concat.
 fn find_temp_dir_args(pass: &Pass<'_>, suspect: &Expr) -> bool {
-    if let Some(s) = string_lit_from_expr(suspect) {
+    // gosec v2.30.0 `tempPathValue`: a string constant (named, `"/tmp/"+"x"`,
+    // parenthesized, converted) first, then `GetString`.
+    if let Some(s) = const_string_value(pass, suspect).or_else(|| string_lit_from_expr(suspect)) {
         return g303_tmp_pattern().is_match(&s);
     }
     if let Expr::CallExpr(call) = suspect {
@@ -2952,9 +2961,14 @@ fn find_temp_dir_args(pass: &Pass<'_>, suspect: &Expr) -> bool {
         }
     }
     if let Expr::BinaryExpr(be) = suspect {
-        if be.op == Token::ADD {
-            return find_temp_dir_args(pass, be.x.as_ref());
+        // `GetBinaryExprOperands(be)[0]`: the leftmost operand that is not
+        // itself a BinaryExpr. The inner sums are never resolved as a whole,
+        // so `"/tm" + "p/" + name` does not match.
+        let mut leftmost = be.x.as_ref();
+        while let Expr::BinaryExpr(inner) = leftmost {
+            leftmost = inner.x.as_ref();
         }
+        return find_temp_dir_args(pass, leftmost);
     }
     false
 }
@@ -3650,20 +3664,32 @@ fn check_g102_call(
     if call.args.len() < 2 {
         return;
     }
-    let matched = match &call.args[1] {
-        Expr::BasicLit(_) => string_lit_from_expr(&call.args[1])
-            .is_some_and(|addr| bind_all_pattern().is_match(&addr)),
-        Expr::Ident(id) => g102_ident_string_values(pass, decls, id)
-            .iter()
-            .any(|v| bind_all_pattern().is_match(v)),
-        _ => false,
-    };
+    let matched = g102_listen_address_values(pass, decls, &call.args[1])
+        .iter()
+        .any(|v| bind_all_pattern().is_match(v));
     if matched {
         pending.push((
             call.pos().0 as u32,
             call.end().0 as u32,
             "G102: Binds to all network interfaces".to_string(),
         ));
+    }
+}
+
+/// gosec v2.30.0 `listenAddressValues`: a string constant, an identifier's
+/// literal values, a parenthesized address, or the leading operand of `+`
+/// (the host part of `":" + port`).
+fn g102_listen_address_values(pass: &Pass<'_>, decls: &FileDecls<'_>, expr: &Expr) -> Vec<String> {
+    if let Some(s) = const_string_value(pass, expr) {
+        return vec![s];
+    }
+    match expr {
+        Expr::Ident(id) => g102_ident_string_values(pass, decls, id),
+        Expr::ParenExpr(p) => g102_listen_address_values(pass, decls, &p.x),
+        Expr::BinaryExpr(be) if be.op == Token::ADD => {
+            g102_listen_address_values(pass, decls, &be.x)
+        }
+        _ => Vec::new(),
     }
 }
 
@@ -4304,7 +4330,9 @@ fn check_call(
     if enabled.contains("G403") && G403_CALLS.iter().any(|(p, n)| *p == pkg && *n == name) {
         // crypto/rsa.GenerateKey(random, bits)
         if call.args.len() >= 2 {
-            if let Some(bits) = get_int(&call.args[1]) {
+            // gosec v2.30.0 `rsaKeyBits`: an Int constant (`const bits =
+            // 1024`, `1<<10`) via `Int64Val` — same shape as `fileModeValue`.
+            if let Some(bits) = file_mode_value(pass, &call.args[1]) {
                 if bits < G403_MIN_BITS {
                     pending.push((
                         call.pos().0 as u32,
