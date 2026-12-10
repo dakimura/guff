@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+upstream/d/d.go  crates/guff-govet/tests/testdata/upstream-x-tools-v0.53/nilness/d/d.go
+shapes/typeset.go  crates/guff-govet/tests/testdata/nilness/typeset.go

@@ -1,0 +1,26 @@
+# Golden case: govet nilness on golang.org/x/tools v0.53.0's nilness
+# testdata d.go (vendored verbatim, BSD, LICENSE next to it) plus guff's
+# shapes. v0.53 replaced CoreType with the type set (TypeSetOf) in the
+# IndexAddr switch — new message "nil dereference in index operation" for
+# *array|slice mixes — and in isNillable, which now treats the zero value of
+# an interface, and of a type parameter whose terms are all nillable, as nil
+# after a failed comma-ok assertion. docs/PHASE10-LEDGER.md xtools #3 #4.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - nilness
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

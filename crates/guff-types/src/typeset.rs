@@ -449,6 +449,119 @@ pub(crate) fn intersect_term_lists(
     (terms, comp)
 }
 
+/// x/tools `internal/typeparams.TypeSetOf(t)` term list — **not** the go/types
+/// type set: `computeTermSetInternal` (normalize.go) intersects the term
+/// lists of an interface's embedded types and unions their terms, ignoring
+/// methods *and the comparable bit*, so `interface{ comparable; *int | S }`
+/// keeps the non-comparable `S` that go/types' [`intersect_term_lists`]
+/// drops.
+///
+/// A type parameter stands for its constraint, a named type for its
+/// underlying type, an interface or union for its term set, and anything
+/// else is the single non-tilde term `t`. Returns `None` where `TypeSetOf`
+/// is unrestricted (all types, an ill-formed set, or more than
+/// [`MAX_TERM_COUNT`] terms); `Some(vec![])` for the empty set. Terms are
+/// `(tilde, type)`.
+pub fn typeparams_type_set_of(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    t: TypeId,
+) -> Option<Vec<(bool, TypeId)>> {
+    let mut typ = crate::alias::unalias(arena, t);
+    if matches!(arena.get(typ), TypeData::Named(_)) {
+        typ = typ.underlying(arena);
+    }
+    let set_of = match arena.get(typ) {
+        TypeData::TypeParam(_) => crate::type_param_iface(arena, oarena, parena, typ),
+        TypeData::Interface(_) | TypeData::Union(_) => typ,
+        _ => return Some(vec![(false, t)]),
+    };
+    let mut seen = HashSet::default();
+    let terms = typeparams_term_set(arena, oarena, parena, set_of, &mut seen, 0)?;
+    if termlist::is_all(&terms) {
+        return None;
+    }
+    Some(
+        terms
+            .into_iter()
+            .flatten()
+            .filter_map(|term| Some((term.tilde, term.typ?)))
+            .collect(),
+    )
+}
+
+/// `computeTermSetInternal` (x/tools internal/typeparams/normalize.go).
+/// `None` is its error result, which a type already being computed (a cycle,
+/// only in ill-typed code) also yields.
+fn typeparams_term_set(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    t: TypeId,
+    seen: &mut HashSet<TypeId>,
+    depth: usize,
+) -> Option<TermList> {
+    if depth > 100 || !seen.insert(t) {
+        // Upstream: depth > maxTermCount is an error; a revisited type whose
+        // set is still incomplete is a cycle error.
+        return None;
+    }
+    let u = t.underlying(arena);
+    let out = match arena.get(u) {
+        TypeData::Interface(i) => {
+            let embeddeds: Vec<TypeId> = (0..i.num_embeddeds()).map(|k| i.embedded_type(k)).collect();
+            let mut terms = termlist::all_termlist();
+            for e in embeddeds {
+                if matches!(arena.get(e.underlying(arena)), TypeData::TypeParam(_)) {
+                    return None;
+                }
+                let t2 = typeparams_term_set(arena, oarena, parena, e, seen, depth + 1)?;
+                terms = termlist::intersect(arena, oarena, parena, &terms, &t2);
+            }
+            terms
+        }
+        TypeData::Union(un) => {
+            let uterms: Vec<Term> = (0..un.len())
+                .map(|k| {
+                    let ut = un.term(k);
+                    Term { tilde: ut.tilde(), typ: Some(ut.typ()) }
+                })
+                .collect();
+            let mut terms: TermList = Vec::new();
+            for term in uterms {
+                let Some(tt) = term.typ else { continue };
+                let t2: TermList = match arena.get(tt.underlying(arena)) {
+                    TypeData::Interface(_) => {
+                        typeparams_term_set(arena, oarena, parena, tt, seen, depth + 1)?
+                    }
+                    TypeData::TypeParam(_) | TypeData::Union(_) => return None,
+                    _ => {
+                        if !is_valid_type(arena, tt) {
+                            continue;
+                        }
+                        vec![Some(term)]
+                    }
+                };
+                terms = termlist::union(arena, oarena, parena, &terms, &t2);
+                if terms.len() > MAX_TERM_COUNT {
+                    return None;
+                }
+            }
+            terms
+        }
+        _ => {
+            if is_valid_type(arena, u) {
+                vec![Some(Term::single(t))]
+            } else {
+                Vec::new()
+            }
+        }
+    };
+    seen.remove(&t);
+    Some(out)
+}
+
 // ----------------------------------------------------------------------------
 // Helpers used by the type-set machinery.
 

@@ -1,0 +1,24 @@
+# Golden case: govet tests on golang.org/x/tools v0.53.0's go118_test.go
+# (vendored verbatim, BSD, LICENSE in the parent testdata dir) plus guff's
+# shapes. v0.53 counts a fuzz target literal's parameters with
+# astutil.Fields, so an unaccepted unnamed parameter is reported at its type
+# rather than at the FuncLit. docs/PHASE10-LEDGER.md xtools #6.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - tests
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
