@@ -18,6 +18,7 @@ use guff::walk::{preorder, NodeRef};
 use guff_analysis::{Diagnostic, SuggestedFix, TextEdit};
 use guff_packages::Package;
 use memchr::memmem::Finder;
+use rayon::prelude::*;
 use regex::Regex;
 
 use crate::config::normalize_linter_name;
@@ -141,6 +142,17 @@ impl NolintIndex {
         // already in it. A file that is not — excluded by build tags, say —
         // produced no issue to fix either, so emitting nothing there is right.
         index.fset = packages.iter().find_map(|p| p.fset.clone());
+
+        // Each file is read and comment-parsed independently, so that part
+        // runs in parallel; this pass is on the critical path of every run,
+        // warm ones included, where it used to be one thread re-reading every
+        // file. A package and its test variant share most files, so each
+        // distinct path is scanned once. The merge below still walks the files
+        // in the original order, every occurrence included, because the
+        // unknown-linter set is order-dependent (`//nolint:x,all` clears it).
+        let mut occurrences: Vec<usize> = Vec::new();
+        let mut unique: Vec<&Path> = Vec::new();
+        let mut slot_of: HashMap<&Path, usize> = HashMap::new();
         for pkg in packages {
             for path in &pkg.compiled_go_files {
                 if let Some(needed) = only {
@@ -152,7 +164,40 @@ impl NolintIndex {
                     let path_str = path.to_string_lossy().replace('\\', "/");
                     index.ill_typed_files.insert(path_str);
                 }
-                index.add_file(path);
+                let slot = *slot_of.entry(path.as_path()).or_insert_with(|| {
+                    unique.push(path.as_path());
+                    unique.len() - 1
+                });
+                occurrences.push(slot);
+            }
+        }
+        let with_directives = index.style.is_some();
+        let mut scans: Vec<Option<FileScan>> = unique
+            .par_iter()
+            .map(|path| scan_file(path, with_directives))
+            .collect();
+        let unknown_ops: Vec<Vec<UnknownOp>> = scans
+            .iter_mut()
+            .map(|s| s.as_mut().map(|s| std::mem::take(&mut s.unknown)).unwrap_or_default())
+            .collect();
+        for slot in occurrences {
+            for op in &unknown_ops[slot] {
+                match op {
+                    UnknownOp::Insert(name) => {
+                        index.unknown_linters.insert(name.clone());
+                    }
+                    UnknownOp::Clear => index.unknown_linters.clear(),
+                }
+            }
+            // A repeated path parses to the same values, which the original
+            // per-occurrence insert overwrote in place; the first one stands.
+            if let Some(scan) = scans[slot].take() {
+                if let Some(directives) = scan.directives {
+                    index.directives.insert(scan.path.clone(), directives);
+                }
+                if let Some(ranges) = scan.ranges {
+                    index.files.insert(scan.path, ranges);
+                }
             }
         }
         if !index.unknown_linters.is_empty() {
@@ -185,69 +230,6 @@ impl NolintIndex {
         if !self.enabled_linters.is_empty() {
             self.enabled_linters.insert(TYPECHECK_NAME.to_string());
         }
-    }
-
-    fn add_file(&mut self, path: &Path) {
-        let src = match std::fs::read(path) {
-            Ok(b) => b,
-            Err(_) => return,
-        };
-        // Cheap reject: real `//nolint` / `/*nolint` directives always contain
-        // this literal. Skipping the full comment-aware parse for the common
-        // no-directive case is the bulk of `issues+filter` time on large trees.
-        // Precomputed `Finder` is SIMD-accelerated vs naive `windows(6)`.
-        static NOLINT_FINDER: OnceLock<Finder<'static>> = OnceLock::new();
-        let finder = NOLINT_FINDER.get_or_init(|| Finder::new(b"nolint"));
-        if finder.find(&src).is_none() {
-            return;
-        }
-        let path_str = path.to_string_lossy().replace('\\', "/");
-        let fset = FileSet::new();
-        let file = match parse_file(&fset, &path_str, &src, COMMENTS_ONLY) {
-            Ok(f) => f,
-            Err(_) => return,
-        };
-
-        // Only when nolintlint is enabled: this is a second parse of the same
-        // comments, and every finding it feeds — the directive-shape ones and
-        // the unused candidates alike — belongs to that linter.
-        if self.style.is_some() {
-            let directives = extract_directives(&fset, &file.comments);
-            if !directives.is_empty() {
-                self.directives.insert(path_str.clone(), directives);
-            }
-        }
-
-        let inline = self.extract_inline_ranges(&fset, &file.comments);
-        if inline.is_empty() {
-            return;
-        }
-        let expanded = expand_ranges(&fset, &file, &inline);
-        let mut all = inline;
-        all.extend(expanded);
-
-        self.files.insert(path_str, all);
-        // Basename is resolved in lookup_mut — do not store a second clone,
-        // or suppress() via basename would mark a duplicate while
-        // collect_unused() still sees the absolute entry as unused
-        // (formatters often hit basename fallback).
-    }
-
-    fn extract_inline_ranges(
-        &mut self,
-        fset: &FileSet,
-        comments: &[guff::ast::CommentGroup],
-    ) -> Vec<IgnoredRange> {
-        let pattern = nolint_pattern();
-        let mut out = Vec::new();
-        for g in comments {
-            for c in &g.list {
-                if let Some(ir) = extract_range(c, g, fset, pattern, &mut self.unknown_linters) {
-                    out.push(ir);
-                }
-            }
-        }
-        out
     }
 
     /// Record which directives would suppress `issues` without dropping them.
@@ -660,6 +642,72 @@ fn issue_path_keys(issues: &[Issue]) -> HashSet<String> {
     keys
 }
 
+/// What one file contributes to a [`NolintIndex`].
+struct FileScan {
+    /// Absolute path, normalized with `/`.
+    path: String,
+    /// nolintlint's view of the directives, when it is enabled and there are any.
+    directives: Option<Vec<Directive>>,
+    /// Inline ranges plus their expansions, when there are any.
+    ranges: Option<Vec<IgnoredRange>>,
+    /// Edits to the run-wide unknown-linter set, in source order.
+    unknown: Vec<UnknownOp>,
+}
+
+enum UnknownOp {
+    Insert(String),
+    Clear,
+}
+
+/// Read and comment-parse one file. `None` when it cannot be read, has no
+/// `nolint` substring, or does not parse.
+fn scan_file(path: &Path, with_directives: bool) -> Option<FileScan> {
+    let src = std::fs::read(path).ok()?;
+    // Cheap reject: real `//nolint` / `/*nolint` directives always contain
+    // this literal. Skipping the full comment-aware parse for the common
+    // no-directive case is the bulk of `issues+filter` time on large trees.
+    // Precomputed `Finder` is SIMD-accelerated vs naive `windows(6)`.
+    static NOLINT_FINDER: OnceLock<Finder<'static>> = OnceLock::new();
+    let finder = NOLINT_FINDER.get_or_init(|| Finder::new(b"nolint"));
+    finder.find(&src)?;
+    let path_str = path.to_string_lossy().replace('\\', "/");
+    let fset = FileSet::new();
+    let file = parse_file(&fset, &path_str, &src, COMMENTS_ONLY).ok()?;
+
+    // Only when nolintlint is enabled: this is a second parse of the same
+    // comments, and every finding it feeds — the directive-shape ones and
+    // the unused candidates alike — belongs to that linter.
+    let directives = if with_directives {
+        Some(extract_directives(&fset, &file.comments)).filter(|d| !d.is_empty())
+    } else {
+        None
+    };
+
+    let pattern = nolint_pattern();
+    let mut unknown = Vec::new();
+    let mut inline = Vec::new();
+    for g in &file.comments {
+        for c in &g.list {
+            if let Some(ir) = extract_range(c, g, &fset, pattern, &mut unknown) {
+                inline.push(ir);
+            }
+        }
+    }
+    let ranges = if inline.is_empty() {
+        None
+    } else {
+        let expanded = expand_ranges(&fset, &file, &inline);
+        let mut all = inline;
+        all.extend(expanded);
+        // Basename is resolved in lookup_mut — do not store a second clone,
+        // or suppress() via basename would mark a duplicate while
+        // collect_unused() still sees the absolute entry as unused
+        // (formatters often hit basename fallback).
+        Some(all)
+    };
+    Some(FileScan { path: path_str, directives, ranges, unknown })
+}
+
 fn path_is_needed(path: &Path, needed: &HashSet<String>) -> bool {
     let path_str = path.to_string_lossy().replace('\\', "/");
     if needed.contains(path_str.as_str()) {
@@ -694,7 +742,7 @@ fn extract_range(
     group: &guff::ast::CommentGroup,
     fset: &FileSet,
     pattern: &Regex,
-    unknown: &mut HashSet<String>,
+    unknown: &mut Vec<UnknownOp>,
 ) -> Option<IgnoredRange> {
     // `strings.TrimLeft(text, "/ ")`: any run of slashes and *spaces*, in any
     // order. Not `trim_start()` — a tab after `//` is not trimmed upstream, so
@@ -737,12 +785,12 @@ fn extract_range(
             continue;
         }
         if name == "all" {
-            unknown.clear();
+            unknown.push(UnknownOp::Clear);
             return Some(build(Vec::new()));
         }
         let canonical = normalize_linter_name(&name).to_string();
         if !is_known_nolint_target(&canonical) {
-            unknown.insert(canonical.clone());
+            unknown.push(UnknownOp::Insert(canonical.clone()));
         }
         linters.push(canonical);
     }
@@ -864,6 +912,51 @@ mod tests {
         let issues = vec![issue("gosec", path.to_str().unwrap(), 7, "G104")];
         let kept = index.filter_issues(issues, false);
         assert!(kept.is_empty(), "{kept:?}");
+    }
+
+    /// The index is built from files scanned in parallel, but the
+    /// unknown-linter set it reports still follows file order: `nolint:x,all`
+    /// clears every name collected so far, so only the names *after* it in
+    /// package order survive. A file listed again (a package and its test
+    /// variant) replays its names at its second position too, and its ranges
+    /// still suppress.
+    #[test]
+    fn parallel_scan_keeps_file_order_for_unknown_linters() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.go");
+        let b = dir.path().join("b.go");
+        let c = dir.path().join("c.go");
+        std::fs::write(&a, "package p\n\nvar x = 1 //nolint:errcheck,bogusa\n").unwrap();
+        std::fs::write(&b, "package p\n\nvar y = 1 //nolint:bogusb,all\n").unwrap();
+        std::fs::write(&c, "package p\n\nvar z = 1\n").unwrap();
+        let unknown_of = |files: &[&std::path::PathBuf]| -> Vec<String> {
+            let pkg = Package {
+                compiled_go_files: files.iter().map(|p| (*p).clone()).collect(),
+                ..Package::default()
+            };
+            let index = NolintIndex::from_packages(&[Arc::new(pkg)]);
+            let mut names: Vec<String> = index.unknown_linters.iter().cloned().collect();
+            names.sort();
+            names
+        };
+        assert_eq!(unknown_of(&[&a, &b]), Vec::<String>::new());
+        assert_eq!(unknown_of(&[&b, &a]), vec!["bogusa".to_string()]);
+        assert_eq!(unknown_of(&[&a, &b, &c, &a]), vec!["bogusa".to_string()]);
+
+        // Same file in two packages: one entry, still suppressing.
+        let pkgs = [
+            Arc::new(Package { compiled_go_files: vec![a.clone(), c.clone()], ..Package::default() }),
+            Arc::new(Package { compiled_go_files: vec![c.clone(), a.clone()], ..Package::default() }),
+        ];
+        let mut index = NolintIndex::from_packages(&pkgs);
+        assert_eq!(index.files.len(), 1);
+        let issues = vec![
+            issue("errcheck", a.to_str().unwrap(), 3, "x"),
+            issue("errcheck", c.to_str().unwrap(), 3, "z"),
+        ];
+        let kept = index.filter_issues(issues, false);
+        let files: Vec<&str> = kept.iter().map(|i| i.filename.as_str()).collect();
+        assert_eq!(files, vec![c.to_str().unwrap()], "kept: {files:?}");
     }
 
     /// A `//nolint` must not reach a same-numbered line in a *different* file.
