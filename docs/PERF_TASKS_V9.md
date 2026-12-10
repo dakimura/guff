@@ -126,6 +126,7 @@
 | directive の前置フィルタ（共有の `comments::file_source_contains` と、unused・bodyclose・revive・gosec・exhaustruct・gochecksumtype の 6 か所）の部分文字列検索を、`windows().any()` の 1 バイトずつの memcmp から `memchr::memmem` に替える。govet `nilness` の支配木の走査は、事実スタックを子ごとに複製せず `&mut Vec` に push して戻ったら truncate する。ブロックの命令列・dominee 列も複製せず借用し、`block_of`・`extracts` の索引は使うときだけ作る（V9-58。仕事量） | — | — | 0（前置フィルタ 8 行、`nilness.rs` の `Ctx`） | instructions はフル config で prometheus −0.78〜−2.33%・buildkit −1.29〜−1.95%・cluster-api −1.43〜−1.83%（全 12 ペア同符号）。出力は全 24 run と corpus 125 repo（nilness のみ）で一致 |
 | 結果を bool でしか読まない `Implements`／`Satisfies` の呼び出し（`api_implements`・`api_satisfies`・API 版 `AssignableTo`／`ConvertibleTo` の閉包・`Checker::implements_bool`・staticcheck／gosec／unused の `.is_ok()`）は、失敗の理由（型の文字列）を組み立てない。上流が `check.implements(V, T, constraint, nil)` と cause を nil で呼ぶのと同じ（V9-59。仕事量） | — | — | 0（`check_lookup.rs` の `implements_ok`／`missing_method_impl`、呼び出し元 9 か所） | instructions はフル config で prometheus −0.02〜−0.18%・buildkit −0.15〜−1.23%・cluster-api −0.07〜−0.57%（全 12 ペア同符号）。出力は全 24 run で一致 |
 | seed キャッシュの overlay ファイルを一時ファイル＋rename で書かず、最終名に `O_EXCL` で直接書いて末尾に長さとマジックのフッタを付ける。読み手はフッタが合わないファイルを miss として消す。ディレクトリ作成はファイルごとではなく `NotFound` のときだけ（V9-60。仕事量・syscall） | — | — | 0（`seed_cache.rs` の書き込みと読み込み。ファイル名は `.sealed.bin`） | instructions は cold のフル config で prometheus −1.84〜−1.95%・buildkit −2.00〜−2.89%・cluster-api −1.49〜−2.23%（全 12 ペア同符号）、sys 約 −0.1s。wall はほぼ中立（書き出しは別スレッド）。出力は全 24 run と warm（1,603/1,603 hit）で一致 |
+| seed キャッシュの書き出しスレッドに overlay を 1 ファイルずつではなく wave ごとにまとめて渡し（起床 1,603 回 → 47 回）、フッタは worker 側で本体に付けて `write` を 1 ファイル 1 回にする（V9-61。syscall・起床） | — | — | 0（`seed_cache.rs` の `OverlayWriter`・`seal`・`write_sealed`、`typecheck.rs` の wave ループ。ディスク上のバイト列は同じ） | 書き出しスレッドの CPU は cold prometheus の profile で 0.226／0.228s → 0.175／0.181s（`semaphore_wait_trap` 0.09s → 0.02s）、sys は 3 repo × 4 ラウンドの 12 ペア中 10 ペアで減少（約 −0.05〜−0.1s）。instructions は ±0.3% のノイズ内（符号がそろわない）。出力は全 24 run・warm（1,603/1,603 hit）・main↔new のキャッシュ相互読みで一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2478,6 +2479,34 @@ scout の第 1 案は `comparable_type` の失敗文言でした（V9-59 と同�
 sys は 3 repo とも約 −0.1s です。wall は 1 ラウンド目の main 側が遅い組（初回実行）を除くとほぼ同じでした。書き出しは別スレッドで、もともと待たれていないためです。効くのは CPU の合計で、CI のような 2 vCPU の runner ではこれが wall に出ます。warm（同じ `GUFF_CACHE` で 2 回目）は main・after とも 1,603/1,603 hit、instructions 67.53G で同じでした。出力は全 24 run と warm で一致しました。
 
 **次の候補**: 永続化の残り（`GUFF_SEED_PERSIST=0` との差のうち、まだ残っている約 3.5%）。`__open` 0.099s（`O_EXCL` の create はまだ 1 ファイル 1 回）と、blake3 の self-hash（0.065s）、cold で必ず ENOENT になる `load_overlay` の open（0.039s）です。ファイル数そのものを減らすには、run ごとに 1 本の pack にまとめる形式変更が要ります。
+
+### V9-61 — seed キャッシュの書き出しスレッドを wave ごとに起こす（**完了 / 2026-12-11。書き出しスレッドの CPU −0.05s（cold prometheus）、instructions は中立**）
+
+V9-60 の「次の候補」（永続化の残り約 3.5%）を測りました。prometheus のフル config（cold、CPU 合計 9.47s、PATH の `go` は go1.26.5）の profile です。
+
+- `guff-seed-writer` スレッドは 0.232s。内訳は `semaphore_wait_trap` 0.089s・`__open` 0.072s・`write` 0.056s・`close` 0.013s です。`semaphore_wait_trap` は `mpsc::Receiver::recv` の待ちです。書き手が worker より速いので、1,603 ファイルのほぼ毎回チャネルが空になり、そのたびに眠って起こされていました。
+- blake3 の self-hash（`pkg_self_hash_from_sources`）は包含 0.063s（0.67%）で、ほぼ全部が `blake3_hash_many_neon`（ソースのバイト列そのものの hash）です。hex 化と `format!` は profile に出ません。減らすには、より速いハッシュ（xxh3 など。新しい依存が要る）に替えるか、hash する対象を減らすしかありません。今回は触っていません。
+- cold で必ず ENOENT になる `load_overlay` の open は `build_source_seed_inner` 経由の `fs::read` で 0.020〜0.026s（ソースの read と合算）。V9-57 の基準（上限 0.2% 未満は NO-GO）で見送り。
+
+**直し方**:
+1. `OverlayWriter` のチャネルを `Vec<(PathBuf, Vec<u8>)>` にし、`resolve_one` は miss の書き出しを送らずに返します。wave の集計ループが 1 wave 分をまとめて 1 回 `submit` します。prometheus は 47 wave なので、起床は最大 47 回です。書き出しは wave の resolve が終わってから始まりますが、もともと次の wave の計算と並行して走っていたので、クリティカルパスには乗りません。最後の wave の書き出しは丸ごと `finish()` の待ちに入りますが、`GUFF_DEBUG_CACHE=1` の `seed dep check` は cold prometheus で main 0.70〜0.72s・after 0.69〜0.72s（交互に 3 回ずつ）で、差は出ていません。
+2. フッタ（`seal_footer`）は worker 側で `seal(payload)` として本体の末尾に付け、書き手は `write_sealed` で 1 回の `write_all` にします。ディスク上のバイト列は従来の「本体、続けてフッタ」の 2 回書きと同じです（`writer_lands_every_file_of_every_batch` がバイト比較します）。main が書いたキャッシュを new が、new が書いたキャッシュを main が読んで、どちらも 1,603/1,603 hit でした。
+
+実測（`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、4 ラウンド。PATH の `go` は go1.26.5 で、両側とも同じ）。
+
+| | main | after | |
+|---|---:|---:|---|
+| `guff-seed-writer` の CPU（samply、prometheus、2 組） | 0.226・0.228s | 0.175・0.181s | `semaphore_wait_trap` 0.091・0.084s → 0.020・0.023s |
+| sys（`/usr/bin/time -l`、prometheus） | 1.30・1.46・1.41・1.49s | 1.37・1.34・1.31・1.38s | 4 ペア中 3 ペアで減少 |
+| sys（buildkit） | 1.19・1.24・1.32・1.33s | 1.13・1.26・1.28・1.32s | 4 ペア中 3 ペア |
+| sys（cluster-api） | 1.27・1.31・1.35・1.37s | 1.24・1.23・1.30・1.32s | 4 ペア中 4 ペア |
+| instructions（prometheus フル config） | 96.60〜97.75G | 96.49〜96.72G | −1.06%・+0.00%・−0.11%・−0.56% |
+| instructions（buildkit） | 74.29〜74.87G | 74.03〜74.51G | −1.12%・+0.31%・−0.26%・+0.08% |
+| instructions（cluster-api） | 119.37〜120.23G | 119.24〜119.43G | −0.74%・+0.05%・−0.22%・−0.19% |
+
+instructions は 1 ラウンド目（main 側が初回実行）を除くと符号がそろいません。今回減らしたのはカーネルの待ちと起床なので、instructions にはほとんど出ないはずで、その予想どおりでした。効果はスレッド別 CPU と sys に出ています。書き出しの `write` は 2 回→1 回にしても 0.043〜0.052s で変わりませんでした（コストはバイト数側）。書き出しスレッドの `__open` は 0.073〜0.075s → 0.091〜0.095s と少し増えて見えますが、同じ profile の `load_package_files`（変更前に走る段）の `__open` も 0.45〜0.48s と揺れているので、区別できません。
+
+**次の候補**: 永続化の残りは、書き出しの `__open`（1 ファイル 1 回の `O_EXCL` create、約 0.07〜0.09s）と self-hash の blake3（0.063s）です。前者は run ごとに 1 本の pack にまとめる形式変更、後者は hash の差し替え（依存の追加）が要ります。どちらも別スレッド／並列なので、wall には出ず CPU の合計にだけ効きます。
 
 ## 4. 次のセッションへの引き継ぎ
 
