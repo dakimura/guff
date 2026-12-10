@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-printf-errorf-v053
+# Produced by running golangci-lint on compat/golden/cases/govet-printf-errorf-v053/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+shapes/shapes.go:56:11:govet::printf: example.com/govetprintf/shapes.logf does not support error-wrapping directive %w
+shapes/shapes.go:57:24:govet::printf: example.com/govetprintf/shapes.ErrThenPrintf format %d has arg "s" of wrong type string
+shapes/shapes.go:59:16:govet::printf: example.com/govetprintf/shapes.Outer format %d has arg "s" of wrong type string
+upstream/issue77638/issue77638.go:35:17:govet::printf: example.com/govetprintf/upstream/issue77638.Errorf format %d has arg "s" of wrong type string
+upstream/issue77638/issue77638.go:36:18:govet::printf: example.com/govetprintf/upstream/issue77638.Errorf2 format %d has arg "s" of wrong type string
+upstream/issue77638/issue77638.go:37:15:govet::printf: example.com/govetprintf/upstream/issue77638.Wrap format %d has arg "s" of wrong type string

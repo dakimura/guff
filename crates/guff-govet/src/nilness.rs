@@ -1,7 +1,9 @@
 //! `nilness` — report degenerate nil comparisons and definite nil dereferences.
 //!
 //! Port of `golang.org/x/tools/go/analysis/passes/nilness` at x/tools v0.44.0,
-//! the revision golangci-lint 2.12.2 pins.
+//! the revision golangci-lint 2.12.2 pins, brought up to v0.53.0
+//! (golangci-lint 2.16.0): the `IndexAddr` switch and `isNillable` read the
+//! type set (`typeparams.TypeSetOf`) instead of the core type.
 //!
 //! The analysis walks each source function's **dominator tree** carrying a
 //! stack of facts of the form "this value is nil" / "is not nil". Walking the
@@ -80,21 +82,14 @@ impl Fact {
     }
 }
 
-/// What a value's core type is, reduced to the cases the pass switches on.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CoreClass {
-    Pointer,
-    Slice,
-    /// Map, Signature, Chan, Interface, or `unsafe.Pointer` — the remaining
-    /// `isNillable` cases, none of which the `IndexAddr` switch distinguishes.
-    OtherNillable,
-    NotNillable,
-}
-
-impl CoreClass {
-    fn is_nillable(self) -> bool {
-        self != CoreClass::NotNillable
-    }
+/// Which underlying types occur in the type set of an `IndexAddr` operand
+/// (x/tools v0.53 `TypeSetOf(instr.X.Type()).UnderlyingTypes()`): a pointer
+/// (to an array), a slice, or — for a type parameter such as
+/// `*[4]int | []int` — both.
+#[derive(Clone, Copy, Default)]
+struct IndexKinds {
+    ptrs: bool,
+    slices: bool,
 }
 
 /// Type questions answered up front, while the type arena can still be
@@ -102,8 +97,8 @@ impl CoreClass {
 /// mutating, and the walk itself holds the program immutably).
 #[derive(Default)]
 struct TypeFacts {
-    /// `IndexAddr` → the core class of the indexed operand.
-    index_core: HashMap<InstrId, CoreClass>,
+    /// `IndexAddr` → the underlying kinds in the indexed operand's type set.
+    index_kinds: HashMap<InstrId, IndexKinds>,
     /// `Slice` instructions whose operand's underlying type is a pointer,
     /// i.e. the only slice expressions that nil-check.
     slice_of_array_ptr: HashSet<InstrId>,
@@ -318,22 +313,21 @@ impl<'a> Ctx<'a> {
                 }
                 InstrData::IndexAddr(ia) => {
                     let x = ia.x;
-                    match self.facts.index_core.get(&iid).copied() {
-                        Some(CoreClass::Pointer) => {
-                            // *array
-                            self.not_nil(stack, iid, x, "nil dereference in array index operation");
-                        }
-                        Some(CoreClass::Slice) => {
-                            // Not necessarily a runtime error, because it is
-                            // usually dominated by a bounds check.
-                            let descr = if self.is_range_index(iid) {
-                                "range of nil slice"
-                            } else {
-                                "index of nil slice"
-                            };
-                            self.not_nil(stack, iid, x, descr);
-                        }
-                        _ => {}
+                    let k = self.facts.index_kinds.get(&iid).copied().unwrap_or_default();
+                    if k.ptrs && k.slices {
+                        self.not_nil(stack, iid, x, "nil dereference in index operation");
+                    } else if k.ptrs {
+                        // *array
+                        self.not_nil(stack, iid, x, "nil dereference in array index operation");
+                    } else if k.slices {
+                        // Not necessarily a runtime error, because it is
+                        // usually dominated by a bounds check.
+                        let descr = if self.is_range_index(iid) {
+                            "range of nil slice"
+                        } else {
+                            "index of nil slice"
+                        };
+                        self.not_nil(stack, iid, x, descr);
                     }
                 }
                 InstrData::MapUpdate(m) => {
@@ -901,7 +895,15 @@ fn precompute_type_facts(prog: &Program, ta: &mut TypeArena, fid: FuncId) -> Typ
     for q in qs {
         match q {
             Q::Index(iid, t) => {
-                facts.index_core.insert(iid, core_class(ta, oa, pa, t));
+                let mut k = IndexKinds::default();
+                for u in type_set_underlyings(ta, oa, pa, t).unwrap_or_default() {
+                    match ta.get(u) {
+                        TypeData::Pointer(_) => k.ptrs = true,
+                        TypeData::Slice(_) => k.slices = true,
+                        _ => {}
+                    }
+                }
+                facts.index_kinds.insert(iid, k);
             }
             Q::SliceOp(iid, t) => {
                 // `is[*types.Pointer](instr.X.Type().Underlying())` — plain
@@ -919,7 +921,7 @@ fn precompute_type_facts(prog: &Program, ta: &mut TypeArena, fid: FuncId) -> Typ
                 }
             }
             Q::Assert(iid, t) => {
-                if core_class(ta, oa, pa, t).is_nillable() {
+                if is_nillable(ta, oa, pa, t) {
                     facts.assert_nillable.insert(iid);
                 }
             }
@@ -951,69 +953,51 @@ fn type_param_has_terms(
     pairs.iter().any(|(t, _)| t.is_some())
 }
 
-/// `typeparams.CoreType`, classified. Returns [`CoreClass::NotNillable`] where
-/// upstream's `CoreType` returns nil, which is what both call sites want:
-/// `isNillable` falls through to `false`, and the `IndexAddr` switch matches
-/// neither arm.
-fn core_class(ta: &mut TypeArena, oa: &ObjectArena, pa: &PackageArena, t: TypeId) -> CoreClass {
-    let u = t.underlying(ta);
-    if !matches!(ta.get(u), TypeData::Interface(_)) {
-        return classify(ta, u);
+/// `typeparams.TypeSetOf(t).UnderlyingTypes()` (x/tools v0.53), or `None`
+/// where the set has no terms — an unrestricted type parameter or interface,
+/// or an empty type set (`TypeSet.Len() == 0`).
+///
+/// This is x/tools' term set, not go/types' type set, nor go/ssa's `typeset`
+/// ([`guff_ssa::typeset::typeset_pairs`]): it looks through a named type to
+/// an interface underlying it, and ignores an embedded `comparable`, so
+/// `interface{ comparable; *[4]int | []int }` still has its slice term.
+fn type_set_underlyings(
+    ta: &mut TypeArena,
+    oa: &ObjectArena,
+    pa: &PackageArena,
+    t: TypeId,
+) -> Option<Vec<TypeId>> {
+    let terms = guff_types::typeset::typeparams_type_set_of(ta, oa, pa, t)?;
+    if terms.is_empty() {
+        return None;
     }
-    // Interface underlying: the core type is the single common underlying of
-    // the normal terms, or a channel meet.
-    let pairs = guff_ssa::typeset::typeset_pairs(ta, oa, pa, u);
-    let terms: Vec<TypeId> = pairs.iter().filter_map(|(_, u)| *u).collect();
-    if terms.len() != pairs.len() || terms.is_empty() {
-        return CoreClass::NotNillable;
-    }
-    let first = terms[0].underlying(ta);
-    if terms.len() == 1 {
-        return classify(ta, first);
-    }
-    // Beyond a single term the spec defines a core type only for channels;
-    // every such core type is a channel, so the class is the same for all the
-    // direction/element cases upstream distinguishes.
-    if terms
-        .iter()
-        .all(|&x| matches!(ta.get(x.underlying(ta)), TypeData::Chan(_)))
-    {
-        // Upstream additionally requires identical element types and
-        // compatible directions; both refinements still yield a channel, and
-        // failing them yields nil — which is `NotNillable` either way only if
-        // the elements differ. Check the elements so a mixed-element union is
-        // not misclassified as nillable.
-        let elems: Vec<TypeId> = terms
-            .iter()
-            .filter_map(|&x| match ta.get(x.underlying(ta)) {
-                TypeData::Chan(c) => Some(c.elem()),
-                _ => None,
-            })
-            .collect();
-        let mut all_same = true;
-        for w in elems.windows(2) {
-            if !guff_types::predicates::identical(ta, oa, pa, w[0], w[1]) {
-                all_same = false;
-                break;
-            }
-        }
-        if all_same {
-            return CoreClass::OtherNillable;
-        }
-    }
-    CoreClass::NotNillable
+    Some(terms.into_iter().map(|(_, ty)| ty.underlying(ta)).collect())
 }
 
-fn classify(ta: &TypeArena, u: TypeId) -> CoreClass {
-    match ta.get(u) {
-        TypeData::Pointer(_) => CoreClass::Pointer,
-        TypeData::Slice(_) => CoreClass::Slice,
-        TypeData::Map(_) | TypeData::Signature(_) | TypeData::Chan(_) | TypeData::Interface(_) => {
-            CoreClass::OtherNillable
-        }
-        TypeData::Basic(b) if b.kind() == BasicKind::UnsafePointer => CoreClass::OtherNillable,
-        _ => CoreClass::NotNillable,
+/// x/tools v0.53 `isNillable`: whether the zero value of `t` is nil. The zero
+/// value of an interface is nil; a type parameter's is nil when every term of
+/// its (restricted) type set is nillable.
+fn is_nillable(ta: &mut TypeArena, oa: &ObjectArena, pa: &PackageArena, t: TypeId) -> bool {
+    // `types.IsInterface(t) && !typeparams.IsTypeParam(t)`. Ask about the type
+    // parameter first: its underlying is computed lazily (and is its
+    // constraint interface).
+    if !guff_types::predicates::is_type_param(ta, t)
+        && matches!(ta.get(t.underlying(ta)), TypeData::Interface(_))
+    {
+        return true;
     }
+    let Some(us) = type_set_underlyings(ta, oa, pa, t) else {
+        return false; // unrestricted type parameter
+    };
+    us.into_iter().all(|u| match ta.get(u) {
+        TypeData::Pointer(_)
+        | TypeData::Map(_)
+        | TypeData::Signature(_)
+        | TypeData::Chan(_)
+        | TypeData::Slice(_) => true,
+        TypeData::Basic(b) => b.kind() == BasicKind::UnsafePointer,
+        _ => false,
+    })
 }
 
 /// go/ssa's `nillable`: whether `*new(T) == nil` is legal. Note this is

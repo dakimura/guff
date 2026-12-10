@@ -1,0 +1,25 @@
+# Golden case: govet printf on golang.org/x/tools v0.53.0's issue77638
+# testdata (vendored verbatim, BSD, LICENSE in upstream-x-tools-v0.53/) plus
+# guff's shapes. v0.53's propagate makes a wrapper that forwards to both a
+# Printf-like and an Errorf-like function Errorf-like regardless of call
+# order; v0.52 kept whichever kind it saw last. docs/PHASE10-LEDGER.md
+# xtools #2.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - printf
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

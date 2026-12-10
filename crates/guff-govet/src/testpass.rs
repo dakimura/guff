@@ -243,12 +243,13 @@ impl Ctx<'_, '_> {
                 continue;
             }
             if let Some(l) = flit {
-                // The field holding parameter i, counted by names; a field
-                // with no names counts none, as upstream's loop does.
+                // The field holding parameter i, counted the way
+                // `astutil.Fields` yields them (x/tools v0.53): once per name,
+                // and once for a field with no names.
                 let mut curr = 0;
                 if let Some(fl) = l.ty.params.as_ref() {
                     for field in &fl.list {
-                        curr += field.names.len();
+                        curr += field.names.len().max(1);
                         if i < curr {
                             if let Some(t) = field.ty.as_ref() {
                                 range = t.pos().0 as u32;

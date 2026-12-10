@@ -1,6 +1,0 @@
-{
-  "missing": 1,
-  "extra": 0,
-  "why": "golangci-lint 2.16.0 (x/tools v0.53) nilness consults the type set of type parameters and reports a nil dereference through a dynamic method call on a zero interface (bad.go:218).",
-  "target": "0/0 — docs/PHASE10-LEDGER.md xtools #3 #4."
-}

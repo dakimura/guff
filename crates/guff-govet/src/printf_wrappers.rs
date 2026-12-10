@@ -726,6 +726,13 @@ fn propagate<'a>(
         }
     }
     let obj = wrappers[wi].obj;
+    // x/tools v0.53: a wrapper that forwards to both Printf and Errorf is
+    // Errorf-like, regardless of the order of the calls (Errorf-like
+    // functions additionally accept %w).
+    let mut kind = kind;
+    if kind == Kind::Printf && state.kinds.get(&obj).copied() == Some(Kind::Errorf) {
+        kind = Kind::Errorf;
+    }
     if state.kinds.get(&obj).copied().unwrap_or(Kind::None) == kind {
         return;
     }

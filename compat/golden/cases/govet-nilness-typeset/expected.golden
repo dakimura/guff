@@ -1,0 +1,28 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-nilness-typeset
+# Produced by running golangci-lint on compat/golden/cases/govet-nilness-typeset/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+shapes/typeset.go:19:11:govet::nilness: index of nil slice
+shapes/typeset.go:26:11:govet::nilness: nil dereference in array index operation
+shapes/typeset.go:33:11:govet::nilness: nil dereference in index operation
+shapes/typeset.go:44:8:govet::nilness: impossible condition: nil != nil
+shapes/typeset.go:52:9:govet::nilness: nil dereference in dynamic method call
+shapes/typeset.go:64:8:govet::nilness: tautological condition: nil == nil
+shapes/typeset.go:72:8:govet::nilness: impossible condition: nil != nil
+shapes/typeset.go:92:8:govet::nilness: impossible condition: nil != nil
+shapes/typeset.go:114:11:govet::nilness: nil dereference in index operation
+shapes/typeset.go:135:8:govet::nilness: impossible condition: nil != nil
+shapes/typeset.go:148:11:govet::nilness: nil dereference in array index operation
+shapes/typeset.go:155:11:govet::nilness: nil dereference in index operation
+shapes/typeset.go:165:8:govet::nilness: impossible condition: nil != nil
+upstream/d/d.go:7:13:govet::nilness: nil dereference in dynamic method call
+upstream/d/d.go:40:7:govet::nilness: impossible condition: nil != nil
+upstream/d/d.go:54:3:govet::nilness: nil dereference in dynamic function call
+upstream/d/d.go:61:11:govet::nilness: nil dereference in index operation
+upstream/d/d.go:68:11:govet::nilness: nil dereference in array index operation
+upstream/d/d.go:79:8:govet::nilness: impossible condition: nil != nil
+upstream/d/d.go:87:8:govet::nilness: impossible condition: nil != nil

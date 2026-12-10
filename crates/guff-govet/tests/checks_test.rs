@@ -1352,13 +1352,13 @@ fn nilfunc_allows_pointer_nil_comparison() {
 /// operator, and `rangeIndexed` — before that they were reported at the wrong
 /// place, or (position 0) not at all.
 ///
-/// The fixture also holds ten shapes that must stay silent — a static method
+/// The fixture also holds nine shapes that must stay silent — a static method
 /// call on a nil receiver, `len` and index reads of a nil map/slice/chan, a
-/// zero-valued struct passed to `panic`, a comma-ok assertion to a bare
-/// interface, a reloaded struct field, the pruned arm of a tautology, and a
-/// `MakeInterface` of an unconstrained type parameter. Measured against
+/// zero-valued struct passed to `panic`, a reloaded struct field, the pruned
+/// arm of a tautology, and a `MakeInterface` of an unconstrained type parameter. Measured against
 /// golangci-lint 2.12.2 with `govet.enable: [nilness]`: 28 findings, and this
-/// list is that output.
+/// list is that output — plus 218, a comma-ok assertion to an interface,
+/// which x/tools v0.53's isNillable (golangci-lint 2.16.0) treats as nil.
 #[test]
 fn nilness_reports_every_category_at_upstreams_position() {
     let dir = support::testdata("nilness");
@@ -1404,6 +1404,7 @@ fn nilness_reports_every_category_at_upstreams_position() {
             at(178, 3, "nil dereference in dynamic function call"),
             at(195, 7, "panic with nil value"),
             at(209, 12, "nil dereference in field selection"),
+            at(218, 6, "nil dereference in dynamic method call"),
             at(232, 6, "nil dereference in dynamic method call"),
             at(278, 7, "impossible condition: non-nil == nil"),
         ],

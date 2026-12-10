@@ -211,8 +211,8 @@ func commaOkPointer(x any) int {
 	return 0
 }
 
-// The asserted type is a bare interface, whose core type is nil, so
-// `isNillable` is false and the else branch learns nothing.
+// The asserted type is an interface, whose zero value is nil (x/tools v0.53
+// isNillable), so the else branch learns v is nil and v.M() dereferences it.
 func commaOkInterface(x any) {
 	if v, ok := x.(I); !ok {
 		v.M()
