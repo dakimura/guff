@@ -1,0 +1,23 @@
+# Golden case: x/tools v0.53.0's whole rangeint testdata (golangci-lint 2.16.0).
+#
+# v0.53.0 rejects `for i = 0; …` over a pre-existing i when any use of i
+# comes after the loop (in any block), assigns or takes the address of i
+# outside the loop, or sits in a func literal starting after i's declaration
+# (go.dev/issue/77161; PHASE10-LEDGER xtools #14). The extra file pins each
+# of the three branches, their boundaries, and the := spelling they skip.
+# The fix tier replays this case with --fix.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
