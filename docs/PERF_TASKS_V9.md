@@ -125,6 +125,7 @@
 | govet `inline` の依存 package 探索（`DepDecls::get`）は、process キャッシュに無い依存ごとに import グラフを root から DFS し直していたのを、pass ごとに 1 本の DFS を途中から再開する形にする（V9-56。仕事量） | — | — | 0（`inline.rs` の `ImportWalk`） | instructions はフル config で prometheus −0.08〜−1.06%・cluster-api −0.08〜−0.70%（全 8 ペア同符号）、buildkit −0.84〜+0.08%（中立）。inline の包含 0.142s → 0.110s |
 | directive の前置フィルタ（共有の `comments::file_source_contains` と、unused・bodyclose・revive・gosec・exhaustruct・gochecksumtype の 6 か所）の部分文字列検索を、`windows().any()` の 1 バイトずつの memcmp から `memchr::memmem` に替える。govet `nilness` の支配木の走査は、事実スタックを子ごとに複製せず `&mut Vec` に push して戻ったら truncate する。ブロックの命令列・dominee 列も複製せず借用し、`block_of`・`extracts` の索引は使うときだけ作る（V9-58。仕事量） | — | — | 0（前置フィルタ 8 行、`nilness.rs` の `Ctx`） | instructions はフル config で prometheus −0.78〜−2.33%・buildkit −1.29〜−1.95%・cluster-api −1.43〜−1.83%（全 12 ペア同符号）。出力は全 24 run と corpus 125 repo（nilness のみ）で一致 |
 | 結果を bool でしか読まない `Implements`／`Satisfies` の呼び出し（`api_implements`・`api_satisfies`・API 版 `AssignableTo`／`ConvertibleTo` の閉包・`Checker::implements_bool`・staticcheck／gosec／unused の `.is_ok()`）は、失敗の理由（型の文字列）を組み立てない。上流が `check.implements(V, T, constraint, nil)` と cause を nil で呼ぶのと同じ（V9-59。仕事量） | — | — | 0（`check_lookup.rs` の `implements_ok`／`missing_method_impl`、呼び出し元 9 か所） | instructions はフル config で prometheus −0.02〜−0.18%・buildkit −0.15〜−1.23%・cluster-api −0.07〜−0.57%（全 12 ペア同符号）。出力は全 24 run で一致 |
+| seed キャッシュの overlay ファイルを一時ファイル＋rename で書かず、最終名に `O_EXCL` で直接書いて末尾に長さとマジックのフッタを付ける。読み手はフッタが合わないファイルを miss として消す。ディレクトリ作成はファイルごとではなく `NotFound` のときだけ（V9-60。仕事量・syscall） | — | — | 0（`seed_cache.rs` の書き込みと読み込み。ファイル名は `.sealed.bin`） | instructions は cold のフル config で prometheus −1.84〜−1.95%・buildkit −2.00〜−2.89%・cluster-api −1.49〜−2.23%（全 12 ペア同符号）、sys 約 −0.1s。wall はほぼ中立（書き出しは別スレッド）。出力は全 24 run と warm（1,603/1,603 hit）で一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2439,6 +2440,44 @@ V9-58 の「次の候補」は `nilnesserr` でした。scout の見立ては「
 効果は小さく、profile から出した上限（`api_implements` の 0.043s の約 7 割＝約 0.3%）より下です。それでもフル config の全 12 ペアが同符号なので GO としました。scout が挙げた `ErrTypeCache` の複製と `universe_error` の走査は、profile に出ないので触っていません。
 
 **次の候補**: キャッシュ書き出しスレッド（V9-57）。結果を捨てる `format!` は、ほかにもあるかもしれません。`.is_ok()`／`.is_err()` で `Result<_, String>` を捨てている呼び出し元を `rg '\)\s*\.is_(ok|err)\(\)'` で洗い、呼び出し先が文言を作るかを読むと見つかります。
+
+### V9-60 — seed キャッシュの書き出しで rename しない（**完了 / 2026-12-10。instructions cold フル config −1.5〜−2.9%（全 12 ペア同符号）**）
+
+scout の第 1 案は `comparable_type` の失敗文言でした（V9-59 と同じ形）。prometheus のフル config（cold、CPU 合計 9.48s）で profile を取ると、`comparable_type`・`typeset_is_comparable` は包含で 1 サンプルも出ませんでした。上限は 0 なので NO-GO です。型の文字列化（`TypeWriter::typ` 包含 1.17%）の呼び出し元も sa9002・sloglint・st1011 などに散っていて、最大でも 0.22% でした。
+
+第 2 案の V9-57「キャッシュ書き出しスレッド」を測りました。
+
+- `GUFF_SEED_PERSIST=0`（seed キャッシュを書かない）との差は、cold の prometheus で **instructions −5.5%**（98.4G → 93.0G）、sys −0.36s、wall −0.1s でした。永続化の費用は、seed 書き出しスレッド・blake3 の self-hash・encode・load の miss の合計です。
+- スレッド別に見ると `guff-seed-writer` だけで 0.341s（CPU の 3.6%）でした。内訳は `__rename` 0.125s・`__open` 0.099s・待ち 0.058s・`write` 0.035s・`close` 0.014s・`mkdir`＋`stat` 0.009s です。書いたファイルは 1,603 本・88MB で、APFS では rename 1 回が約 78µs かかっていました。
+- 最後の `finish()`（書き出しの合流待ち）は 3 回とも 0.000s でした。書き出しはクリティカルパスに乗っていません。
+- ファイルごとの `create_dir_all`（`mkdir` が EEXIST で失敗し、続けて `stat`）を 1 回にする案も試しました。instructions は −0.05% で、効きませんでした。
+- rename をやめた実験ビルドでは instructions −2.0%（4 ペア同符号）でした。
+
+**直し方**: overlay を一時ファイル（`….bin.tmp`）に書いて rename するのをやめました。最終名に `create_new`（`O_EXCL`）で直接書き、本体の後ろに 16 バイトのフッタ（本体の長さ u64 LE＋`guffseal`）を付けます。原子性は読み手側に移しました。`load_overlay` は、フッタが「自分の長さ」と一致するファイルだけを decode し、合わないもの・decode に失敗したものは miss として削除します。削除しないと、`O_EXCL` の書き手がその鍵に二度と書けなくなるからです。
+
+| 状況 | 振る舞い |
+|---|---|
+| 別プロセスが書いている途中を読んだ（任意の長さの前半） | フッタが合わず miss。ファイルを消す（書き手の entry は失われ、次の run で書き直される） |
+| クラッシュで途中まで残った | 次の run で 1 回 miss して消し、書き直す（prometheus で実測：hits 1602/misses 1 → 次は 1603/0） |
+| 長さは揃っているが末尾が 0 のまま（書き込みが disk に届かなかった） | マジックが合わず miss |
+| 2 プロセスが同じ鍵を同時に miss した | 後から create した方が `AlreadyExists` で書かずに終わる。旧実装は同じ `.bin.tmp` を 2 プロセスが `O_TRUNC` で開いて混ざりえた |
+| 旧形式（`….v7.bin`）のファイル | ファイル名に `.sealed` が入ったので開かない（消しもしない。schema を上げたときと同じく、古いファイルは `guff cache clean` まで残る） |
+| 読めないファイル（権限など） | 削除を試みて miss。残すと `O_EXCL` の書き手が毎回 skip する |
+| 長さとフッタは disk に届いたが、途中のページが 0 のまま（電源断） | **検出しない**。旧実装も fsync しない rename だったので同じ穴がある。payload の hash をフッタに入れれば塞げるが、warm run のたびに 88MB を hash し直すことになるので入れていない |
+
+`seed_cache.rs` の単体テストは、ファイルのすべての前半・末尾 0 埋め 4 形・2 倍長・フッタは正しいが decode できない本体が、いずれも miss になって消えることを確かめます。あわせて、既存ファイルを上書きしないこと、旧名のファイルを読まないこと、ディレクトリが無ければ作ることも確かめます。
+
+実測（`/usr/bin/time -l`、`./...`、`--no-cache`、毎回新しい `GUFF_CACHE`（cold）、profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、4 ラウンド。go1.27.1）。
+
+| | main | after | |
+|---|---:|---:|---|
+| prometheus フル config | 98.38〜98.68G | 96.52〜96.76G | −1.94%・−1.84%・−1.95%・−1.89% |
+| buildkit フル config | 75.73〜76.48G | 74.17〜74.39G | −2.89%・−2.02%・−2.00%・−2.31% |
+| cluster-api フル config | 121.09〜122.12G | 119.30〜119.39G | −2.23%・−1.59%・−1.49%・−1.56% |
+
+sys は 3 repo とも約 −0.1s です。wall は 1 ラウンド目の main 側が遅い組（初回実行）を除くとほぼ同じでした。書き出しは別スレッドで、もともと待たれていないためです。効くのは CPU の合計で、CI のような 2 vCPU の runner ではこれが wall に出ます。warm（同じ `GUFF_CACHE` で 2 回目）は main・after とも 1,603/1,603 hit、instructions 67.53G で同じでした。出力は全 24 run と warm で一致しました。
+
+**次の候補**: 永続化の残り（`GUFF_SEED_PERSIST=0` との差のうち、まだ残っている約 3.5%）。`__open` 0.099s（`O_EXCL` の create はまだ 1 ファイル 1 回）と、blake3 の self-hash（0.065s）、cold で必ず ENOENT になる `load_overlay` の open（0.039s）です。ファイル数そのものを減らすには、run ごとに 1 本の pack にまとめる形式変更が要ります。
 
 ## 4. 次のセッションへの引き継ぎ
 
