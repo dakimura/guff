@@ -426,6 +426,7 @@ dependencies = [
  "guff-pattern",
  "guff-ssa",
  "guff-types",
+ "memchr",
  "serde",
  "serde_json",
 ]
@@ -478,6 +479,7 @@ dependencies = [
  "guff-runner",
  "guff-ssa",
  "guff-types",
+ "memchr",
  "serde",
  "serde_json",
 ]
@@ -848,6 +850,7 @@ dependencies = [
  "guff-packages",
  "guff-runner",
  "guff-types",
+ "memchr",
  "rustc-hash",
 ]
 

@@ -1917,7 +1917,7 @@ fn collect_lint_ignores(pass: &Pass<'_>) -> LintIgnores {
             },
         };
         // Cheap reject before the reparse: most files have no directive.
-        if !src.windows(7).any(|w| w == b"//lint:") {
+        if memchr::memmem::find(&src, b"//lint:").is_none() {
             continue;
         }
         let rfset = FileSet::new();

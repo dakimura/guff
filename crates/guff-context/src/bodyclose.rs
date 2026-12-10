@@ -779,7 +779,7 @@ fn handled_decls(pass: &Pass<'_>, path: &str) -> std::sync::Arc<HashSet<(String,
         let Ok(src) = std::fs::read(&file) else {
             continue;
         };
-        if !src.windows(17).any(|w| w == b"bodyclose:handled") {
+        if memchr::memmem::find(&src, b"bodyclose:handled").is_none() {
             continue;
         }
         let fset = guff::position::FileSet::new();

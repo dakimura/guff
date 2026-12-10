@@ -2390,7 +2390,7 @@ fn directive_suppresses(args: &str, rule: &str) -> bool {
 
 /// `bytes.Contains`, for the directive screen above.
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.len() >= needle.len() && haystack.windows(needle.len()).any(|w| w == needle)
+    memchr::memmem::find(haystack, needle).is_some()
 }
 
 const GOSEC_DISABLE_PREFIX: &str = "//gosec:disable";

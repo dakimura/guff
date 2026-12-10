@@ -47,7 +47,7 @@ pub fn file_source_contains(pass: &Pass<'_>, file: &File, needle: &[u8]) -> bool
             Err(_) => return true,
         },
     };
-    src.windows(needle.len()).any(|w| w == needle)
+    memchr::memmem::find(src, needle).is_some()
 }
 
 /// `file` reparsed with comments, and the means to move a position of the
