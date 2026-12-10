@@ -1,0 +1,22 @@
+# Golden case: exhaustive v0.18 finds a node's directive comments with its own nodeComments rule (no
+# ast.CommentMap): a blank line or the parent's opening line cuts them off, and an assignment's line comment
+# no longer counts for a map literal. Every line comment is a directive with arguments, so the ones a node
+# picks up show as "args not allowed".
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+  settings:
+    exhaustive:
+      check: [switch, map, typeswitch]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

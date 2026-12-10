@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use guff::ast::{CommentGroup, CompositeLit, Expr, Spec, Stmt, SwitchStmt, TypeSwitchStmt};
-use guff::commentmap::{new_comment_map, CommentMap};
+use guff::commentmap::{node_end, node_pos};
 use guff::position::Pos;
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
@@ -562,85 +562,154 @@ fn parse_directives<'a>(texts: impl Iterator<Item = &'a str>) -> Result<Directiv
     Ok(d)
 }
 
-fn group_texts<'a>(groups: impl IntoIterator<Item = &'a CommentGroup>) -> Vec<&'a str> {
-    groups
-        .into_iter()
-        .flat_map(|g| g.list.iter().map(|c| c.text.as_str()))
-        .collect()
-}
-
-/// `Doc` / `Comment` groups of the declarations in one file, read from the
-/// comment-carrying reparse (the analysis AST has none) and keyed by the
-/// analysis position of the `GenDecl` keyword or the `ValueSpec`'s first name.
+/// The directive comments of every switch, type switch and composite literal
+/// in one file, found the v0.18 way (`comment.go`) on the comment-carrying
+/// reparse (the analysis AST has none) and keyed by analysis position: the
+/// `switch` keyword, or the literal's `{`.
 #[derive(Default)]
-struct DeclComments {
-    gen_decls: HashMap<Pos, Vec<String>>,
-    value_specs: HashMap<Pos, Vec<String>>,
+struct NodeDirectives {
+    switches: HashMap<Pos, Vec<String>>,
+    lits: HashMap<Pos, Vec<String>>,
 }
 
-impl DeclComments {
+/// One node on the way down, as `inspector.Cursor` sees it: the last child
+/// already left is the `PrevSibling` of the next child to enter.
+struct Frame<'a> {
+    node: NodeRef<'a>,
+    last_child: Option<NodeRef<'a>>,
+    /// `nodeComments` of the node, for the kinds `compositeLitComments`
+    /// reads it on.
+    comments: Option<std::ops::Range<usize>>,
+}
+
+/// `nodeComments`: the groups that start after `after_line`, end before
+/// `pos`, and end on the line before `pos` or on its line. `groups` are in
+/// lexical order.
+fn node_comments(
+    fset: &guff::position::FileSet,
+    groups: &[CommentGroup],
+    after_line: i64,
+    pos: Pos,
+) -> std::ops::Range<usize> {
+    let line = |p: Pos| fset.position(p).line;
+    let lo = groups.partition_point(|g| line(g.pos()) <= after_line);
+    let hi = lo + groups[lo..].partition_point(|g| g.end() <= pos);
+    let cline = line(pos);
+    let lo = lo + groups[lo..hi].partition_point(|g| line(g.end()) < cline - 1);
+    lo..hi
+}
+
+impl NodeDirectives {
     fn of(re: &guff_analysis::comments::Reparsed) -> Self {
+        let fset = &*re.fset;
+        let groups = &re.file.comments;
         let mut out = Self::default();
-        let texts = |groups: &[Option<&CommentGroup>]| -> Vec<String> {
-            groups
-                .iter()
-                .flatten()
+        let mut stack: Vec<Frame<'_>> = Vec::new();
+        let texts = |gs: &[&CommentGroup]| -> Vec<String> {
+            gs.iter()
                 .flat_map(|g| g.list.iter().map(|c| c.text.clone()))
                 .collect()
         };
         walk::inspect(NodeRef::File(&re.file), |n| {
-            match n {
-                Some(NodeRef::GenDecl(gen)) => {
-                    out.gen_decls
-                        .insert(re.rebase(gen.tok_pos), texts(&[gen.doc.as_ref()]));
+            let Some(node) = n else {
+                let done = stack.pop().expect("balanced walk");
+                if let Some(parent) = stack.last_mut() {
+                    parent.last_child = Some(done.node);
                 }
-                Some(NodeRef::ValueSpec(vs)) => {
-                    if let Some(first) = vs.names.first() {
-                        out.value_specs.insert(
-                            re.rebase(first.name_pos),
-                            texts(&[vs.doc.as_ref(), vs.comment.as_ref()]),
-                        );
-                    }
+                return true;
+            };
+            let comments = match node {
+                NodeRef::SwitchStmt(_)
+                | NodeRef::TypeSwitchStmt(_)
+                | NodeRef::AssignStmt(_)
+                | NodeRef::ValueSpec(_)
+                | NodeRef::GenDecl(_) => {
+                    // The previous sibling's last line, else the parent's
+                    // first line.
+                    let after_line = match stack.last() {
+                        Some(Frame {
+                            last_child: Some(prev),
+                            ..
+                        }) => fset.position(node_end(*prev)).line,
+                        Some(f) => fset.position(node_pos(f.node)).line,
+                        None => fset.position(node_pos(node)).line,
+                    };
+                    Some(node_comments(fset, groups, after_line, node_pos(node)))
+                }
+                _ => None,
+            };
+            match node {
+                NodeRef::SwitchStmt(sw) => {
+                    let gs: Vec<&CommentGroup> = groups[comments.clone().unwrap()].iter().collect();
+                    out.switches.insert(re.rebase(sw.switch), texts(&gs));
+                }
+                NodeRef::TypeSwitchStmt(sw) => {
+                    let gs: Vec<&CommentGroup> = groups[comments.clone().unwrap()].iter().collect();
+                    out.switches.insert(re.rebase(sw.switch), texts(&gs));
+                }
+                NodeRef::CompositeLit(lit) => {
+                    out.lits
+                        .insert(re.rebase(lit.lbrace), texts(&composite_lit_comments(groups, &stack)));
                 }
                 _ => {}
             }
+            stack.push(Frame {
+                node,
+                last_child: None,
+                comments,
+            });
             true
         });
         out
     }
 }
 
+fn texts_at(m: &HashMap<Pos, Vec<String>>, p: Pos) -> Vec<&str> {
+    m.get(&p).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default()
+}
+
 /// `compositeLitComments`: outwards from the literal, the comments of the
-/// first `AssignStmt`, or of every `ValueSpec` (doc, line comment, mapped)
-/// up to and including the first `GenDecl` (doc, mapped). Nothing else
-/// contributes, but the walk goes on through any other node to reach them.
-/// A group may be listed twice, which no directive outcome depends on.
-fn map_related_comments<'a>(
-    cm: &'a CommentMap<'a>,
-    decls: &'a DeclComments,
-    stack: &[NodeRef<'a>],
-) -> Vec<&'a str> {
-    let mut out: Vec<&str> = Vec::new();
-    let mapped = |out: &mut Vec<&'a str>, node: NodeRef<'a>| {
-        out.extend(group_texts(cm.get(node).unwrap_or(&[]).iter()));
+/// first `AssignStmt`, or of every `ValueSpec` (doc, line comment, node
+/// comments) up to and including the first `GenDecl` (doc, node comments).
+/// Each group once, in the order first met.
+fn composite_lit_comments<'a>(groups: &'a [CommentGroup], stack: &[Frame<'a>]) -> Vec<&'a CommentGroup> {
+    let mut out: Vec<&'a CommentGroup> = Vec::new();
+    let add = |out: &mut Vec<&'a CommentGroup>, g: Option<&'a CommentGroup>| {
+        if let Some(g) = g {
+            if !out.iter().any(|o| o.pos() == g.pos()) {
+                out.push(g);
+            }
+        }
     };
-    for node in stack.iter().rev() {
-        match node {
+    let node_groups = |f: &Frame<'a>| groups[f.comments.clone().unwrap_or(0..0)].iter();
+    for (i, f) in stack.iter().enumerate().rev() {
+        match f.node {
             NodeRef::AssignStmt(_) => {
-                mapped(&mut out, *node);
+                for g in node_groups(f) {
+                    add(&mut out, Some(g));
+                }
                 break;
             }
             NodeRef::ValueSpec(vs) => {
-                if let Some(t) = vs.names.first().and_then(|n| decls.value_specs.get(&n.name_pos)) {
-                    out.extend(t.iter().map(String::as_str));
+                // guff's parser copies an unparenthesized declaration's doc
+                // onto its spec; go/parser leaves the spec's Doc nil.
+                let grouped = match i.checked_sub(1).map(|p| stack[p].node) {
+                    Some(NodeRef::GenDecl(gen)) => gen.lparen.is_valid(),
+                    _ => true,
+                };
+                if grouped {
+                    add(&mut out, vs.doc.as_ref());
                 }
-                mapped(&mut out, *node);
+                add(&mut out, vs.comment.as_ref());
+                for g in node_groups(f) {
+                    add(&mut out, Some(g));
+                }
             }
             NodeRef::GenDecl(gen) => {
-                if let Some(t) = decls.gen_decls.get(&gen.tok_pos) {
-                    out.extend(t.iter().map(String::as_str));
+                add(&mut out, gen.doc.as_ref());
+                for g in node_groups(f) {
+                    add(&mut out, Some(g));
                 }
-                mapped(&mut out, *node);
                 break;
             }
             _ => {}
@@ -1298,32 +1367,21 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         reports: Vec::new(),
     };
     for file in checker.pass.files() {
-        // Ancestor stack, maintained the way `Cursor.Enclosing` sees it:
-        // `walk::inspect` calls back with `None` on the way out of a node.
-        let mut stack: Vec<NodeRef<'_>> = Vec::new();
         let mut switches: Vec<&SwitchStmt> = Vec::new();
         let mut type_switches: Vec<&TypeSwitchStmt> = Vec::new();
-        let mut maps: Vec<(Vec<NodeRef<'_>>, &CompositeLit, TypeId)> = Vec::new();
+        let mut maps: Vec<(&CompositeLit, TypeId)> = Vec::new();
         walk::inspect(NodeRef::File(file), |n| {
             match n {
-                Some(node) => {
-                    stack.push(node);
-                    match node {
-                        NodeRef::SwitchStmt(sw) if options.check_switch => switches.push(sw),
-                        NodeRef::TypeSwitchStmt(sw) if options.check_type_switch => {
-                            type_switches.push(sw)
-                        }
-                        NodeRef::CompositeLit(lit) if options.check_map => {
-                            if let Some(key) = map_literal_key(checker.pass, lit) {
-                                maps.push((stack.clone(), lit, key));
-                            }
-                        }
-                        _ => {}
+                Some(NodeRef::SwitchStmt(sw)) if options.check_switch => switches.push(sw),
+                Some(NodeRef::TypeSwitchStmt(sw)) if options.check_type_switch => {
+                    type_switches.push(sw)
+                }
+                Some(NodeRef::CompositeLit(lit)) if options.check_map => {
+                    if let Some(key) = map_literal_key(checker.pass, lit) {
+                        maps.push((lit, key));
                     }
                 }
-                None => {
-                    stack.pop();
-                }
+                _ => {}
             }
             true
         });
@@ -1343,23 +1401,18 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         } else {
             None
         };
-        let groups: Vec<CommentGroup> = reparsed
-            .as_ref()
-            .map(|re| re.file.comments.iter().map(|g| re.rebase_group(g)).collect())
-            .unwrap_or_default();
-        let decls = reparsed.as_ref().map(DeclComments::of).unwrap_or_default();
-        let cmap = new_comment_map(checker.pass.fset(), NodeRef::File(file), &groups);
+        let dirs = reparsed.as_ref().map(NodeDirectives::of).unwrap_or_default();
 
         for sw in switches {
-            let texts = group_texts(cmap.get(NodeRef::SwitchStmt(sw)).unwrap_or(&[]).iter());
+            let texts = texts_at(&dirs.switches, sw.switch);
             checker.check_switch(sw, &texts);
         }
-        for (stack, lit, key) in &maps {
-            let texts = map_related_comments(&cmap, &decls, stack);
+        for (lit, key) in &maps {
+            let texts = texts_at(&dirs.lits, lit.lbrace);
             checker.check_map_literal(lit, *key, &texts);
         }
         for sw in type_switches {
-            let texts = group_texts(cmap.get(NodeRef::TypeSwitchStmt(sw)).unwrap_or(&[]).iter());
+            let texts = texts_at(&dirs.switches, sw.switch);
             checker.check_type_switch(sw, &texts);
         }
     }

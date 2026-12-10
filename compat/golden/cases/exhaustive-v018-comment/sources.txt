@@ -1,0 +1,8 @@
+# exhaustive v0.18.0's passes/exhaustive/testdata/comment{1,2,3}.go (MIT, LICENSE in
+# crates/guff-style/tests/testdata/exhaustive/upstream-v0.15.0) at their original line numbers, with every
+# line comment turned into an //exhaustive:ignore directive with arguments, tagless switches given an enum
+# tag, and the enum / K / V / f declarations appended; plus guff's own shapes.
+comment1/file.go  crates/guff-style/tests/testdata/exhaustive/comment-golden/v018/comment1/file.go
+comment2/file.go  crates/guff-style/tests/testdata/exhaustive/comment-golden/v018/comment2/file.go
+comment3/file.go  crates/guff-style/tests/testdata/exhaustive/comment-golden/v018/comment3/file.go
+shapes/file.go  crates/guff-style/tests/testdata/exhaustive/comment-golden/v018/shapes/file.go
