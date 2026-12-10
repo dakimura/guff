@@ -40089,3 +40089,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **#16 G303**: `tempPathValue`（String 定数→`GetString`）。`+` の fallback は上流の `GetBinaryExprOperands(be)[0]` で**最左の葉**まで降りる。旧実装は `be.x` を 1 段ずつ再帰していたので、定数解決を足すと内側の和（`"/tm"+"p/"`）を丸ごと解いて過剰報告になる（fixture に入れた）。
 - **golden**: 新 case `gosec-const-resolve2`（自前 3 ファイル、G102 23 形・G403 15 形・G303 21 形）。2.15.0 15 件 → 2.16.0 39 件で、guff は 39/39 一致。既存 `gosec`（350）・`gosec-const-resolve`（25）も不変。上流 `--fix` は何も書き換えない。
 
+### 2026-12-10 — gosec v2.30.0 の新ルール G125（Phase 10 linters-b gosec #1）
+
+- `url.JoinPath(base, elem...)` は `Args[1:]`、`(*url.URL)/(url.URL).JoinPath` は全引数。安全なのは文字列リテラル・括弧・`url.PathEscape`・安全な両辺の `+`・`Info.Types` の定数。非 `+` の二項式と非文字列リテラルは定数でも即 false、`PathEscape` 以外の call は定数判定に落ちる（`string(rune(65))` は安全、`strings.ToLower("A")` は出る）。
+- レシーバ解決は上流 `GetCallInfo` の形そのもの（G202 の `g202_recv_type` を流用）: 同じファイルで宣言された変数・フィールド selector・`new(T)`・同じファイルの関数の戻り値。他ファイルの package 変数（parser の Obj が nil）・`us[0]`・`u.F().JoinPath`・`(u).JoinPath`・他ファイルの関数は上流も黙る。`url, _ := url.Parse(s)` のように package 名を変数で覆う形はメソッド形として出る。
+- パッケージ形の照合は上流の `ContainsPkgCallExpr`＝**名前**（file ごとの ImportTracker、`importName` はパス末尾で `v[0-9]+$` なら 1 つ前）。素の `f()` は selector が**自パッケージ名**になるので、`package url` で net/url を import するファイルの `JoinPath(b, v)` は出て、`url.JoinPath(b, PathEscape(v))`（自前の PathEscape）は出ない。他 rule が使う `resolve_pkg_qualified_call`（型で解く）は両方外すので G125 だけ `g125_pkg_call` にした（セルフレビューで発見、実測で確認）。他の ContainsPkgCallExpr rule にも同じ差がありうる。
+- **golden**: 新 case `gosec-g125`（約 60 形・2 package。2.15.0 はルール自体が無く 0 件、2.16.0 23 件、guff 23/23）。既存 `gosec`（350、includes に G125 を追加）・`gosec-default-rules` 不変。

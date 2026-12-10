@@ -25,6 +25,7 @@
 //! - **G123** — `tls.Config` sets `VerifyPeerCertificate` but leaves session
 //!   resumption able to skip it (SSA; see `gosec_g123`)
 //! - **G124** — `http.Cookie` missing Secure / HttpOnly / SameSite (AST approx of SSA rule)
+//! - **G125** — `url.JoinPath` / `(*url.URL).JoinPath` element not known to be escaped
 //! - **G201** — SQL string formatting
 //! - **G202** — SQL string concatenation
 //! - **G203** — `html/template` non-escaping helpers with non-literal args
@@ -295,7 +296,7 @@ const RULES: &[RuleDef] = &[
 /// Synthetic rule ids handled outside [`RULES`] (arg-sensitive / AST-pattern).
 const EXTRA_RULE_IDS: &[&str] = &[
     "G101", "G102", "G104", "G107", "G109", "G110", "G111", "G112", "G115", "G117", "G118", "G120",
-    "G122", "G124",
+    "G122", "G124", "G125",
     "G119", "G123", "G201", "G202",
     "G203",
     "G204", "G301", "G302", "G303", "G304", "G305", "G306", "G402", "G403", "G601", "G602",
@@ -573,6 +574,7 @@ const RULE_SCORES: &[(&str, Score, Score)] = &[
     ("G123", Score::High, Score::High),
     ("G122", Score::High, Score::Medium),
     ("G124", Score::Medium, Score::High),
+    ("G125", Score::Medium, Score::Medium),
     ("G201", Score::Medium, Score::High),
     ("G202", Score::Medium, Score::High),
     ("G203", Score::Medium, Score::Low),
@@ -3435,6 +3437,138 @@ fn g305_archive_base_type(pass: &Pass<'_>, file: &File, expr: &Expr) -> Option<S
     }
 }
 
+/// G125 — gosec v2.30.0 `rules/url_join.go`: a `url.JoinPath` element that
+/// is not known to be escaped.
+///
+/// Two call lists, two lookups, as upstream. `url.JoinPath(base, elem...)` is a
+/// `ContainsPkgCallExpr` match ([`g125_pkg_call`]: by *name* through this
+/// file's imports, so a dot import is silent and a bare `JoinPath` in a
+/// `package url` file is not) and only `Args[1:]` are path segments. The method
+/// form is `ContainsCallExpr` on the receiver's *type string* — `GetCallInfo`'s
+/// shapes, which is what [`g202_recv_type`] ports: a variable declared in
+/// another file, an index expression or a method call's result has no type
+/// string there, so upstream is silent on those too. One issue per call, at
+/// the call, however many elements are unsafe.
+fn check_g125_call(pass: &Pass<'_>, file: &File, call: &CallExpr, pending: &mut Vec<(u32, u32, String)>) {
+    let name = match &*call.fun {
+        Expr::SelectorExpr(sel) => &sel.sel.name,
+        Expr::Ident(id) => &id.name,
+        _ => return,
+    };
+    if name != "JoinPath" {
+        return;
+    }
+    let elems: &[Expr] = if g125_pkg_call(pass, file, call)
+        .is_some_and(|(pkg, _)| pkg == "net/url")
+    {
+        call.args.get(1..).unwrap_or(&[])
+    } else if matches!(&*call.fun, Expr::SelectorExpr(sel)
+        if g202_recv_type(pass, file, &sel.x).is_some_and(|t| t == "*net/url.URL" || t == "net/url.URL"))
+    {
+        &call.args
+    } else {
+        return;
+    };
+    if elems.iter().all(|e| g125_is_escaped(pass, file, e)) {
+        return;
+    }
+    pending.push((
+        call.pos().0 as u32,
+        call.end().0 as u32,
+        "G125: Potential path traversal via unescaped url.JoinPath element".to_string(),
+    ));
+}
+
+/// `ContainsPkgCallExpr` as gosec v2.30.0 answers it, name for name.
+///
+/// `getCallInfo` gives a bare `f(…)` the *current package's* name as its
+/// selector, and a `x.f(…)` whose `x` is not a variable declared in this file
+/// the identifier's own name; `GetImportPath` then looks that name up among
+/// this file's imports — the alias, or `importName` (the last path segment,
+/// the one before it for a `vN` suffix). So in a `package url` file that
+/// imports `net/url`, a local `JoinPath(b, v)` *is* `url.JoinPath` and a local
+/// `PathEscape(v)` *is* the escaper. [`resolve_pkg_qualified_call`] asks the
+/// type checker instead and answers neither; the other rules still use it.
+fn g125_pkg_call(pass: &Pass<'_>, file: &File, call: &CallExpr) -> Option<(String, String)> {
+    let (selector, name) = match &*call.fun {
+        Expr::Ident(id) => (file.name.name.as_str(), &id.name),
+        Expr::SelectorExpr(sel) => {
+            let Expr::Ident(x) = sel.x.as_ref() else {
+                return None;
+            };
+            if is_same_file_var(pass, file, x) {
+                // A type string: it contains a `.`, never a call-list key.
+                return None;
+            }
+            (x.name.as_str(), &sel.sel.name)
+        }
+        _ => return None,
+    };
+    let path = file.imports.iter().find_map(|imp| {
+        let path = unquote_import(&imp.path.value);
+        let imported = match &imp.name {
+            Some(n) if n.name == "_" => return None,
+            Some(n) => n.name.as_str(),
+            None => gosec_import_name(path),
+        };
+        (imported == selector).then_some(path)
+    })?;
+    Some((path.to_string(), name.clone()))
+}
+
+/// gosec's `importName`: the last path segment, or the one before it when the
+/// last matches `v[0-9]+$`.
+fn gosec_import_name(path: &str) -> &str {
+    let mut parts = path.rsplit('/');
+    let last = parts.next().unwrap_or(path);
+    // `v[0-9]+$` is unanchored at the start: `apiv2` counts as a version.
+    let digits = last.trim_end_matches(|c: char| c.is_ascii_digit());
+    let is_version = digits.len() < last.len() && digits.ends_with('v');
+    match parts.next() {
+        Some(prev) if is_version => prev,
+        _ => last,
+    }
+}
+
+/// `expr.Obj != nil && expr.Obj.Kind == ast.Var`: a variable the parser
+/// resolved *in this file*.
+fn is_same_file_var(pass: &Pass<'_>, file: &File, id: &Ident) -> bool {
+    let Some(obj) = code::object_of(pass, id) else {
+        return false;
+    };
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    if !matches!(artifacts.objects.get(obj), ObjectData::Var(_)) {
+        return false;
+    }
+    let pos = obj.pos(&artifacts.objects);
+    pos >= file.file_start.0 as u32 && pos <= file.file_end.0 as u32
+}
+
+/// gosec v2.30.0 `urlJoin.isEscaped`. A non-string literal and a non-`+`
+/// binary expression answer `false` outright; a call that is not
+/// `url.PathEscape` (and every other node) still gets the constant check, so
+/// `strings.ToUpper("a")` is unsafe but `string(rune(65))` is not.
+fn g125_is_escaped(pass: &Pass<'_>, file: &File, e: &Expr) -> bool {
+    match e {
+        Expr::BasicLit(lit) => return lit.kind == Some(Token::STRING),
+        Expr::ParenExpr(p) => return g125_is_escaped(pass, file, &p.x),
+        Expr::CallExpr(c) => {
+            if g125_pkg_call(pass, file, c)
+                .is_some_and(|(pkg, name)| pkg == "net/url" && name == "PathEscape")
+            {
+                return true;
+            }
+        }
+        Expr::BinaryExpr(b) => {
+            return b.op == Token::ADD && g125_is_escaped(pass, file, &b.x) && g125_is_escaped(pass, file, &b.y);
+        }
+        _ => {}
+    }
+    const_value(pass, e).is_some()
+}
+
 /// G305 — file traversal when extracting a zip or tar archive.
 ///
 /// `filepath.Join`/`path.Join` with an argument that came off a
@@ -4447,6 +4581,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     check_call(pass, call, &enabled, &opts.file_perms, &mut pending);
                     if enabled.contains("G305") {
                         check_g305_call(pass, file, call, &mut pending);
+                    }
+                    if enabled.contains("G125") {
+                        check_g125_call(pass, file, call, &mut pending);
                     }
                 }
                 NodeRef::CompositeLit(lit) => {

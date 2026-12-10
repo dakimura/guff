@@ -1,0 +1,31 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-g125
+# Produced by running golangci-lint on compat/golden/cases/gosec-g125/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+p/dot.go:8:6:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:25:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:28:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:29:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:32:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:38:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:39:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:40:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:42:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:43:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:44:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:47:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:48:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:53:6:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:58:6:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:59:6:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:60:6:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:61:6:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:62:6:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/join.go:75:6:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+p/types.go:11:6:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+url/selfname.go:7:63:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element
+url/selfname.go:12:9:gosec:medium:G125: Potential path traversal via unescaped url.JoinPath element

@@ -1,0 +1,25 @@
+# Golden case: gosec v2.30.0 G125 (PHASE10-LEDGER linters-b gosec #1).
+# `url.JoinPath(base, elem...)` checks Args[1:] (ContainsPkgCallExpr: the
+# receiver must be the package name, so a dot import is silent);
+# `(*url.URL)/(url.URL).JoinPath` checks every argument and resolves the
+# receiver through GetCallInfo's shapes (same-file var, field selector,
+# new(T), same-file func result). Safe elements: string literal, paren,
+# url.PathEscape call, `+` of safe operands, or any go/types constant.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G125
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
