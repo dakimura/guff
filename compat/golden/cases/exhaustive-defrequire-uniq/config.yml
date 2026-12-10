@@ -1,0 +1,22 @@
+# Golden case: default-case-required under the default uniq-by-line (true).
+# exhaustive v0.18 reports "missing cases ..." before "missing default case" at
+# the same position (v0.15 reported the default first), so uniq-by-line keeps
+# the missing-cases line. Every other exhaustive case sets uniq-by-line: false
+# and cannot see the order.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+  settings:
+    exhaustive:
+      default-case-required: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
+  tests: true

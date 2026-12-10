@@ -746,9 +746,10 @@ impl Checker<'_, '_> {
                 }
             }
         }
-        if report_missing_default {
-            self.reports.push((pos, "missing default case".to_string()));
-        }
+        // exhaustive v0.18 reports the missing cases first and then runs
+        // `checkHasDefaultCase` (v0.15 did it the other way round). Both share
+        // `sw.Pos()`, so under the default `uniq-by-line: true` the order
+        // decides which of the two survives.
         if !need.is_empty() {
             self.reports.push((
                 pos,
@@ -757,6 +758,9 @@ impl Checker<'_, '_> {
                     format_missing_names(&enum_info, &need)
                 ),
             ));
+        }
+        if report_missing_default {
+            self.reports.push((pos, "missing default case".to_string()));
         }
     }
 
