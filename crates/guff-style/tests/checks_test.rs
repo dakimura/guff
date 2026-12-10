@@ -8127,6 +8127,40 @@ fn modernize_rangeint_v053_aliasing_and_cgo_shapes() {
     assert_eq!(got, want, "rangeint lines differ from the // want marks");
 }
 
+/// x/tools v0.53 (go.dev/issue/82954): errorsastype and reflecttypefor skip a
+/// type whose `TypeString` would spell a `_Ctype_`/`_Cfunc_` name; a named or
+/// alias type over one prints its own name and is reported. The fixture also
+/// pins errorsastype on generic instances (`G[int]`, `G2[K, V]`), which the
+/// source-text type spelling used to give up on.
+#[test]
+fn modernize_errorsastype_reflecttypefor_v053_cgo_shapes() {
+    let file = "cgo_types_v053_extra.go";
+    let pkg = support::typecheck_fixture("modernize", "example.com/modernize/extra", file);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let src = std::fs::read_to_string(support::testdata("modernize").join(file)).expect("fixture source");
+    let marked = |mark: &str| -> Vec<i64> {
+        src.lines()
+            .enumerate()
+            .filter(|(_, l)| {
+                l.contains(mark) && (l.contains("errors.As(") || l.contains("reflect.TypeOf("))
+            })
+            .map(|(i, _)| i as i64 + 1)
+            .collect()
+    };
+    let want = marked("// want");
+    let nope = marked("// nope");
+    let mut got: Vec<i64> = support::run_analyzer_diagnostics(modernize(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.starts_with("errors.As can be") || d.message.starts_with("reflect.TypeOf call"))
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+        .collect();
+    got.sort();
+    got.dedup();
+    assert_eq!(want.len(), 21, "fixture marks changed");
+    assert_eq!(nope.len(), 23, "fixture marks changed");
+    assert_eq!(got, want, "errorsastype/reflecttypefor lines differ from the // want marks");
+}
+
 #[test]
 fn modernize_rangeint_drops_an_index_the_body_never_reads() {
     let pkg =

@@ -237,6 +237,12 @@ closed a formatter gap that no tier here could see: on GOROOT with the doc
 comments deliberately un-formatted first, guff diverged from gofmt on 3,341 of
 5,608 files while every gate stayed green (docs/COMPAT-HARDENING.md 続き 87).
 
+After errorsastype's `refactor.DeleteStmt` and `freshName` (2026-12-11, Phase 10
+xtools #11): `modernize` leaves `pending/` again. Its `errorsastype` fix left a
+blank line where the `var` declaration was and numbered a clashing `ok` from
+`ok1`; upstream deletes the whole line and numbers from `ok0`, and only when the
+`ok` visible at the call is used inside the `if`.
+
 ## Does it still build?
 
 A `--fix` that rewrites `fmt.Sprint(i)` to `strconv.Itoa(i)` and does not add

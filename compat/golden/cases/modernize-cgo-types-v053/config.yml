@@ -1,0 +1,24 @@
+# Golden case: x/tools v0.53.0's whole errorsastype and reflecttypefor
+# testdata (golangci-lint 2.16.0).
+#
+# v0.53.0 skips both when the type the fix would write mentions a
+# cgo-generated name (_Ctype_*, _Cfunc_*; go.dev/issue/82954,
+# PHASE10-LEDGER xtools #11). The extra file pins where TypeString would
+# print such a name (pointer, slice, array, map key/value, chan, signature,
+# type argument, Elem()) and where it would not (a named or alias type over
+# a cgo type prints its own name). The fix tier replays this case with --fix.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

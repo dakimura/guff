@@ -1,0 +1,8 @@
+# x/tools v0.53.0 go/analysis/passes/modernize/testdata/src/errorsastype and
+# reflecttypefor, every .go file, plus the cgo-name shapes upstream's testdata
+# does not spell out (pointers, composites, type arguments, aliases, Elem()).
+# Format: <dest-name>  <repo-relative-source-path>
+errorsastype/errorsastype.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/errorsastype/errorsastype.go
+errorsastype/dotimport/a.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/errorsastype/dotimport/a.go
+reflecttypefor/reflecttypefor.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/reflecttypefor/reflecttypefor.go
+extra/cgo_types_v053_extra.go  crates/guff-style/tests/testdata/modernize/cgo_types_v053_extra.go

@@ -70,7 +70,7 @@ use std::fs;
 use std::sync::OnceLock;
 
 use guff::ast::{
-    AssignStmt, BinaryExpr, BlockStmt, BranchStmt, CallExpr, CommentGroup, CompositeLit, Decl, Expr,
+    AssignStmt, BinaryExpr, BlockStmt, BranchStmt, CallExpr, ChanDir, CommentGroup, CompositeLit, Decl, Expr,
     Field, File, KeyValueExpr,
     ForStmt, FuncDecl, FuncLit, GenDecl, GoStmt, Ident, IfStmt, IncDecStmt, InterfaceType,
     RangeStmt, SliceExpr, Spec, Stmt, StructType, UnaryExpr, ValueSpec,
@@ -4954,6 +4954,11 @@ fn check_reflecttypefor(
         TypeData::Named(_) | TypeData::Alias(_) => return,
         _ => {}
     }
+    // x/tools v0.53 (go.dev/issue/82954): `TypeFor[T]` would spell a cgo
+    // name that exists only in the cooked file.
+    if has_cgo_type(&artifacts.types, &artifacts.objects, arg_ty) {
+        return;
+    }
     if is_complicated_type(pass, arg_ty) {
         return;
     }
@@ -5043,6 +5048,11 @@ fn check_reflecttypefor_elem(
         TypeData::Map(m) => m.elem(),
         _ => return,
     };
+    // The `.Elem()` branch checks the element type (upstream's `t` after the
+    // Elem special case).
+    if has_cgo_type(&artifacts.types, &artifacts.objects, elem) {
+        return;
+    }
     if is_complicated_type(pass, elem) {
         return;
     }
@@ -7445,6 +7455,67 @@ fn type_expr_text(expr: &Expr) -> Option<String> {
             Some(format!("*{x}"))
         }
         Expr::ParenExpr(p) => type_expr_text(&p.x),
+        // Instances, as `TypeString` prints them: `G[A, B]`. Without these
+        // arms `var e *G[int]` was never reported.
+        Expr::IndexExpr(ix) => {
+            let x = type_expr_text(&ix.x)?;
+            let a = type_expr_text(&ix.index)?;
+            Some(format!("{x}[{a}]"))
+        }
+        Expr::IndexListExpr(ix) => {
+            let x = type_expr_text(&ix.x)?;
+            let args = ix
+                .indices
+                .iter()
+                .map(type_expr_text)
+                .collect::<Option<Vec<_>>>()?;
+            Some(format!("{x}[{}]", args.join(", ")))
+        }
+        Expr::ArrayType(a) => {
+            let x = type_expr_text(&a.elt)?;
+            match a.len.as_deref() {
+                None => Some(format!("[]{x}")),
+                // `TypeString` prints the length's value; only a plain
+                // decimal literal spells it the same way.
+                Some(Expr::BasicLit(lit))
+                    if lit.kind == Some(Token::INT)
+                        && lit.value.bytes().all(|b| b.is_ascii_digit())
+                        && (lit.value == "0" || !lit.value.starts_with('0')) =>
+                {
+                    Some(format!("[{}]{x}", lit.value))
+                }
+                Some(_) => None,
+            }
+        }
+        Expr::MapType(m) => {
+            let k = type_expr_text(&m.key)?;
+            let v = type_expr_text(&m.value)?;
+            Some(format!("map[{k}]{v}"))
+        }
+        Expr::ChanType(c) => {
+            let v = type_expr_text(&c.value)?;
+            let mut inner = c.value.as_ref();
+            while let Expr::ParenExpr(p) = inner {
+                inner = &p.x;
+            }
+            if c.dir == ChanDir::SEND {
+                Some(format!("chan<- {v}"))
+            } else if c.dir == ChanDir::RECV {
+                Some(format!("<-chan {v}"))
+            } else if matches!(inner, Expr::ChanType(e) if e.dir == ChanDir::RECV) {
+                // go/types writes `chan (<-chan T)`, the only spelling that
+                // parses back to the same type.
+                Some(format!("chan ({v})"))
+            } else {
+                Some(format!("chan {v}"))
+            }
+        }
+        // DEFERRED: func, struct and interface types, and array lengths that
+        // are not plain decimal literals (`[N]T`, `[0x10]T`), give up — the
+        // check then stays silent where upstream reports (`*G[func()]`,
+        // `*G[[N]int]`). A file importing one path twice (`"p"` and
+        // `x "p"`) is spelled as written, where upstream's FileQualifier
+        // prefers the renamed import. PHASE10-LEDGER xtools #11.
         _ => None,
     }
 }
@@ -7581,54 +7652,6 @@ fn count_var_uses(pass: &Pass<'_>, file: &File, obj: ObjectId) -> usize {
     n
 }
 
-fn fresh_ok_name(pass: &Pass<'_>, if_stmt: &IfStmt, call_pos: u32) -> String {
-    let preferred = "ok";
-    let mut conflict = false;
-    walk::inspect(NodeRef::IfStmt(if_stmt), |n| {
-        let Some(n) = n else {
-            return true;
-        };
-        let NodeRef::Ident(id) = n else {
-            return true;
-        };
-        if id.name != preferred {
-            return true;
-        }
-        let Some(info) = pass.types_info() else {
-            return true;
-        };
-        if info.uses.get(&id.id).is_none() {
-            return true;
-        }
-        if (id.name_pos.0 as u32) >= call_pos {
-            conflict = true;
-        }
-        true
-    });
-    if !conflict {
-        return preferred.to_string();
-    }
-    for i in 1..100 {
-        let candidate = format!("ok{i}");
-        let mut used = false;
-        walk::inspect(NodeRef::IfStmt(if_stmt), |n| {
-            let Some(n) = n else {
-                return true;
-            };
-            if let NodeRef::Ident(id) = n {
-                if id.name == candidate {
-                    used = true;
-                }
-            }
-            true
-        });
-        if !used {
-            return candidate;
-        }
-    }
-    "ok99".into()
-}
-
 /// Port of modernize `errorsastype`: `var e T; if errors.As(err, &e)` → AsType.
 fn check_errorsastype(
     pass: &Pass<'_>,
@@ -7700,16 +7723,32 @@ fn check_errorsastype(
         _ => return,
     };
 
+    // x/tools v0.53 (go.dev/issue/82954): `AsType[T]` would spell a cgo name
+    // that exists only in the cooked file.
+    if has_cgo_type(&artifacts.types, &artifacts.objects, typ) {
+        return;
+    }
+
     let uses_v = count_var_uses(pass, file, obj) > 1;
     let lhs_name = if uses_v { var_name.as_str() } else { "_" };
-    let ok_name = fresh_ok_name(pass, if_stmt, call.pos().0 as u32);
+    // `freshName(info, index, ifScope, v.Pos(), curCall, curIfStmt, NoPos,
+    // "ok")`: a fresh name only when the `ok` visible at the call is used
+    // inside the if statement, and then numbered from `ok0` at v's
+    // declaration.
+    let if_pos = if_stmt.if_.0 as u32;
+    let ok_name = modernize_fresh_name(
+        pass,
+        call.pos().0 as u32,
+        (if_pos, if_stmt_end(if_stmt).0 as u32),
+        if_pos,
+        obj.pos(&artifacts.objects),
+        "ok",
+    );
 
-    let mut text_edits = vec![
-        TextEdit {
-            pos: decl_pos,
-            end: decl_end,
-            new_text: String::new(),
-        },
+    // `refactor.DeleteStmt`: the declaration goes with its line.
+    let mut text_edits =
+        refactor::delete_with_line(file, refactor::file_source(pass, file), decl_pos, decl_end);
+    text_edits.extend([
         TextEdit {
             pos: call.pos().0 as u32,
             end: call.pos().0 as u32,
@@ -7730,7 +7769,7 @@ fn check_errorsastype(
             end: call.end().0 as u32,
             new_text: format!("; {}{ok_name}", if negated { "!" } else { "" }),
         },
-    ];
+    ]);
     if negated {
         if let Expr::UnaryExpr(u) = &if_stmt.cond {
             text_edits.push(TextEdit {
