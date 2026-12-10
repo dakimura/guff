@@ -1,0 +1,101 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-reflecttypefor-elem-named
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-reflecttypefor-elem-named/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/elemnamed/reflecttypefor_elem_named.go
++++ b/elemnamed/reflecttypefor_elem_named.go
+@@ -38,30 +38,30 @@
+ type GS[X any] []X
+ 
+ func named() {
+-	_ = reflect.TypeOf(P(nil)).Elem()              // plain
+-	_ = reflect.TypeOf(S(nil)).Elem()              // plain
+-	_ = reflect.TypeOf(A{}).Elem()                 // plain
+-	_ = reflect.TypeOf(C(nil)).Elem()              // plain
+-	_ = reflect.TypeOf(M(nil)).Elem()              // plain
+-	_ = reflect.TypeOf(PI(nil)).Elem()             // plain
+-	_ = reflect.TypeOf(SI(nil)).Elem()             // plain
+-	_ = reflect.TypeOf(GS[int](nil)).Elem()        // plain
+-	_ = reflect.TypeOf(GS[I](nil)).Elem()          // plain
+-	_ = reflect.TypeOf(sort.IntSlice(nil)).Elem()  // plain, golden only (the unit test has no stdlib)
+-	_ = reflect.TypeOf(net.IP(nil)).Elem()         // plain, golden only
+-	_ = reflect.TypeOf([]GS[int](nil)).Elem()      // elem
+-	_ = reflect.TypeOf(map[string]P(nil)).Elem()   // elem
+-	_ = reflect.TypeOf((*PI)(nil)).Elem()          // elem
++	_ = reflect.TypeFor[P]().Elem()             // plain
++	_ = reflect.TypeFor[S]().Elem()             // plain
++	_ = reflect.TypeFor[A]().Elem()             // plain
++	_ = reflect.TypeFor[C]().Elem()             // plain
++	_ = reflect.TypeFor[M]().Elem()             // plain
++	_ = reflect.TypeFor[PI]().Elem()            // plain
++	_ = reflect.TypeFor[SI]().Elem()            // plain
++	_ = reflect.TypeFor[GS[int]]().Elem()       // plain
++	_ = reflect.TypeFor[GS[I]]().Elem()         // plain
++	_ = reflect.TypeFor[sort.IntSlice]().Elem() // plain, golden only (the unit test has no stdlib)
++	_ = reflect.TypeFor[net.IP]().Elem()        // plain, golden only
++	_ = reflect.TypeFor[GS[int]]()              // elem
++	_ = reflect.TypeFor[P]()                    // elem
++	_ = reflect.TypeFor[PI]()                   // elem
+ }
+ 
+ func aliases() {
+-	_ = reflect.TypeOf(PA(nil)).Elem()   // plain
+-	_ = reflect.TypeOf(SA(nil)).Elem()   // plain
+-	_ = reflect.TypeOf(PIA(nil)).Elem()  // plain
+-	_ = reflect.TypeOf(NA(nil)).Elem()   // plain
+-	_ = reflect.TypeOf(AA(nil)).Elem()   // plain
+-	_ = reflect.TypeOf((PA)(nil)).Elem() // plain
+-	_ = reflect.TypeOf((*PA)(nil)).Elem() // elem
++	_ = reflect.TypeFor[PA]().Elem()  // plain
++	_ = reflect.TypeFor[SA]().Elem()  // plain
++	_ = reflect.TypeFor[PIA]().Elem() // plain
++	_ = reflect.TypeFor[NA]().Elem()  // plain
++	_ = reflect.TypeFor[AA]().Elem()  // plain
++	_ = reflect.TypeFor[PA]().Elem()  // plain
++	_ = reflect.TypeFor[PA]()         // elem
+ }
+ 
+ func values() {
+@@ -73,23 +73,23 @@
+ }
+ 
+ func plain() {
+-	_ = reflect.TypeOf(P(nil))           // plain
+-	_ = reflect.TypeOf(PA(nil))          // plain
+-	_ = reflect.TypeOf((*T)(nil)).Elem() // elem
+-	_ = reflect.TypeOf((*I)(nil)).Elem() // elem
++	_ = reflect.TypeFor[P]()  // plain
++	_ = reflect.TypeFor[PA]() // plain
++	_ = reflect.TypeFor[T]()  // elem
++	_ = reflect.TypeFor[I]()  // elem
+ }
+ 
+ func parens() {
+-	_ = (reflect.TypeOf((*I)(nil))).Elem() // plain
+-	_ = (reflect.TypeOf((*T)(nil))).Elem() // plain
+-	_ = (reflect.TypeOf((*I)(nil)).Elem)() // plain
+-	_ = (reflect.TypeOf(P(nil)).Elem)()    // plain
++	_ = (reflect.TypeFor[*I]()).Elem() // plain
++	_ = (reflect.TypeFor[*T]()).Elem() // plain
++	_ = (reflect.TypeFor[*I]().Elem)() // plain
++	_ = (reflect.TypeFor[P]().Elem)()  // plain
+ }
+ 
+ func tparams[X any, PX *int, SX ~[]int]() {
+-	_ = reflect.TypeOf((*X)(nil)).Elem() // elem
+-	_ = reflect.TypeOf(PX(nil)).Elem()   // nope
+-	_ = reflect.TypeOf(SX(nil)).Elem()   // nope
+-	_ = reflect.TypeOf([]X(nil)).Elem()  // elem
+-	_ = reflect.TypeOf(PX(nil))          // nope
++	_ = reflect.TypeFor[X]()           // elem
++	_ = reflect.TypeOf(PX(nil)).Elem() // nope
++	_ = reflect.TypeOf(SX(nil)).Elem() // nope
++	_ = reflect.TypeFor[X]()           // elem
++	_ = reflect.TypeOf(PX(nil))        // nope
+ }

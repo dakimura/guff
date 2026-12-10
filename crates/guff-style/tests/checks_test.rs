@@ -8161,6 +8161,42 @@ fn modernize_errorsastype_reflecttypefor_v053_cgo_shapes() {
     assert_eq!(got, want, "errorsastype/reflecttypefor lines differ from the // want marks");
 }
 
+/// x/tools v0.53 reflecttypefor drops `.Elem()` only when the TypeOf
+/// operand's own type has an Elem method (pointer, slice, array, chan, map).
+/// A defined type, an alias or a type parameter over one goes down the plain
+/// arm: `reflect.TypeFor[P]().Elem()`. Both arms report at the same position,
+/// so the arm is read off the fix: three edits drop `.Elem()`, two keep it.
+#[test]
+fn modernize_reflecttypefor_elem_needs_a_structural_operand() {
+    let file = "reflecttypefor_elem_named.go";
+    let pkg = support::typecheck_fixture("modernize", "example.com/modernize/elemnamed", file);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let src = std::fs::read_to_string(support::testdata("modernize").join(file)).expect("fixture source");
+    let marked = |mark: &str| -> Vec<(i64, &'static str)> {
+        src.lines()
+            .enumerate()
+            .filter(|(_, l)| l.contains("reflect.TypeOf(") && l.trim_end().ends_with(&format!("// {mark}")))
+            .map(|(i, _)| (i as i64 + 1, if mark == "elem" { "elem" } else { "plain" }))
+            .collect()
+    };
+    let mut want = marked("elem");
+    want.extend(marked("plain"));
+    want.sort();
+    assert_eq!(want.len(), 29, "fixture marks changed"); // + 2 stdlib lines only the golden case sees
+    assert_eq!(marked("nope").len(), 6, "fixture marks changed");
+    let mut got: Vec<(i64, &'static str)> = support::run_analyzer_diagnostics(modernize(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.starts_with("reflect.TypeOf call"))
+        .map(|d| {
+            let edits = d.suggested_fixes[0].text_edits.len();
+            let arm = if edits == 3 { "elem" } else { "plain" };
+            (fset.position(guff::position::Pos(d.pos as i64)).line, arm)
+        })
+        .collect();
+    got.sort();
+    assert_eq!(got, want, "reflecttypefor arms differ from the fixture marks");
+}
+
 #[test]
 fn modernize_rangeint_drops_an_index_the_body_never_reads() {
     let pkg =

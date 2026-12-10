@@ -1,0 +1,39 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-reflecttypefor-elem-named
+# Produced by running golangci-lint on compat/golden/cases/modernize-reflecttypefor-elem-named/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+elemnamed/reflecttypefor_elem_named.go:41:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:42:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:43:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:44:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:45:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:46:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:47:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:48:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:49:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:50:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:51:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:52:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:53:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:54:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:58:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:59:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:60:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:61:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:62:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:63:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:64:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:76:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:77:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:78:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:79:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:83:7:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:84:7:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:85:7:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:86:7:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:90:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+elemnamed/reflecttypefor_elem_named.go:93:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor

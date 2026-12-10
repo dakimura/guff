@@ -1,0 +1,5 @@
+# reflecttypefor's `.Elem()` branch over defined, alias and type-parameter
+# operands (x/tools v0.53.0 reflect.go: the branch needs the operand's own
+# type to have an Elem method), plus the parenthesized forms that turn it off.
+# Format: <dest-name>  <repo-relative-source-path>
+elemnamed/reflecttypefor_elem_named.go  crates/guff-style/tests/testdata/modernize/reflecttypefor_elem_named.go

@@ -1,0 +1,23 @@
+# Golden case: reflecttypefor's `.Elem()` special case (golangci-lint 2.16.0,
+# x/tools v0.53.0 go/analysis/passes/modernize/reflect.go).
+#
+# Upstream drops `.Elem()` only when the TypeOf operand's own type is a
+# pointer, slice, array, chan or map. A defined type, an alias or a type
+# parameter over one is rewritten to `reflect.TypeFor[P]().Elem()` instead.
+# Both arms report at the same position, so the keys cannot tell them apart:
+# the fix tier replays this case with --fix and pins which arm ran.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
