@@ -18,7 +18,7 @@ use guff_analysis::{
 };
 use guff_types::alias::unalias_readonly;
 use guff_types::arena::TypeData;
-use guff_types::check_lookup::implements;
+use guff_types::check_lookup::implements_ok;
 use guff_types::new_pointer;
 use guff_types::scope::lookup;
 use guff_types::TypeId;
@@ -125,7 +125,7 @@ fn implements_iface(
             } else {
                 typ
             };
-            if implements(
+            if implements_ok(
                 &mut types,
                 &artifacts.objects,
                 &artifacts.packages,
@@ -133,7 +133,6 @@ fn implements_iface(
                 iface,
                 false,
             )
-            .is_ok()
             {
                 return true;
             }

@@ -19,7 +19,7 @@
 //! mismatch: the names are identical. That is why this file exists.
 
 use guff_types::arena::{ObjectArena, PackageArena, TypeArena, TypeData, TypeId};
-use guff_types::check_lookup::implements as strict_implements;
+use guff_types::check_lookup::implements_ok as strict_implements;
 use guff_types::lookup::lookup_field_or_method;
 use guff_types::ObjectId;
 
@@ -80,7 +80,7 @@ pub fn lenient_implements(
             _ => None,
         };
         if let Some(c) = constraint {
-            if strict_implements(types, objects, packages, targ, c, true).is_err() {
+            if !strict_implements(types, objects, packages, targ, c, true) {
                 return None;
             }
         }

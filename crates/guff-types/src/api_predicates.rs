@@ -21,7 +21,7 @@
 use crate::arena::{ObjectArena, PackageArena, TypeArena, TypeData, TypeId};
 use crate::assignments::assignable_to as assignable_to_operand;
 use crate::check_expr_const::representable_const;
-use crate::check_lookup::{implements as implements_fn, missing_method};
+use crate::check_lookup::{implements_ok, missing_method_impl};
 use crate::conversions::convertible_to as convertible_to_operand;
 use crate::interface::interface_empty;
 use crate::lookup::has_invalid_embedded_fields;
@@ -29,7 +29,8 @@ use crate::operand::{Operand, OperandMode};
 use crate::predicates::{identical, identical_with, is_interface, is_valid, IdenticalCfg};
 
 /// The `implements` closure injected into the operand-based predicates: does
-/// `v` implement interface `t` (non-constraint)? Mirrors `check_assign.rs`.
+/// `v` implement interface `t` (non-constraint)? Mirrors `check_assign.rs`,
+/// but every API predicate reads only `.ok`, so the cause is never rendered.
 fn implements_closure(
     a: &mut TypeArena,
     o: &ObjectArena,
@@ -37,7 +38,11 @@ fn implements_closure(
     v: TypeId,
     t: TypeId,
 ) -> Result<(), String> {
-    implements_fn(a, o, p, v, t, false)
+    if implements_ok(a, o, p, v, t, false) {
+        Ok(())
+    } else {
+        Err(String::new())
+    }
 }
 
 /// The `representable` closure: is constant operand `x` representable as `t`?
@@ -131,7 +136,7 @@ pub fn api_implements(
     if !is_valid(types, vu) {
         return false;
     }
-    implements_fn(types, oarena, parena, v, t, false).is_ok()
+    implements_ok(types, oarena, parena, v, t, false)
 }
 
 /// `Satisfies` reports whether type `v` satisfies the constraint `t`.
@@ -145,7 +150,7 @@ pub fn api_satisfies(
     v: TypeId,
     t: TypeId,
 ) -> bool {
-    implements_fn(types, oarena, parena, v, t, true).is_ok()
+    implements_ok(types, oarena, parena, v, t, true)
 }
 
 /// `AssertableTo` reports whether a value of interface type `v` can be asserted
@@ -240,7 +245,7 @@ fn has_all_methods(
     if !is_valid(types, v) {
         return true;
     }
-    match missing_method(types, oarena, parena, v, t, false, None) {
+    match missing_method_impl(types, oarena, parena, v, t, false, None, false) {
         None => true,
         // An invalid embedded field could hide the method — assume present.
         Some(_) => has_invalid_embedded_fields(types, oarena, v),
