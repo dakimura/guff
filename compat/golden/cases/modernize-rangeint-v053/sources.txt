@@ -1,0 +1,6 @@
+# x/tools v0.53.0 go/analysis/passes/modernize/testdata/src/rangeint, every .go file,
+# plus the go.dev/issue/77161 shapes upstream's testdata does not spell out.
+# Format: <dest-name>  <repo-relative-source-path>
+rangeint.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/rangeint/rangeint.go
+a/a.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/rangeint/a/a.go
+extra/rangeint_v053_extra.go  crates/guff-style/tests/testdata/modernize/rangeint_v053_extra.go

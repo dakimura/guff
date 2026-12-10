@@ -8096,6 +8096,37 @@ fn modernize_waitgroupgo_fix_removes_the_goroutine_call_parens() {
 /// not `for i := range n` — the latter is `declared and not used` and does not
 /// compile. Nothing in the finding says which one guff writes, so only the edit
 /// text can pin it (COMPAT-HARDENING, `compat/fix/`).
+/// x/tools v0.53 rangeint (go.dev/issue/77161, 82954): every loop in the
+/// fixture is marked `// want` or `// nope`, and the marks were checked against
+/// golangci-lint 2.16.0 by `compat/golden/cases/modernize-rangeint-v053`.
+/// Pins the reported line set exactly: each of upstream's three aliasing
+/// branches for `for i = 0` (a use after the loop, an assignment or `&i`
+/// outside it, a closure starting after `i`'s declaration), their
+/// boundaries, and the cgo conversion skip.
+#[test]
+fn modernize_rangeint_v053_aliasing_and_cgo_shapes() {
+    let file = "rangeint_v053_extra.go";
+    let pkg = support::typecheck_fixture("modernize", "example.com/modernize/extra", file);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let src = std::fs::read_to_string(support::testdata("modernize").join(file)).expect("fixture source");
+    let want: Vec<i64> = src
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.contains("for ") && l.contains("// want"))
+        .map(|(i, _)| i as i64 + 1)
+        .collect();
+    let nope = src.lines().filter(|l| l.contains("for ") && l.contains("// nope")).count();
+    let mut got: Vec<i64> = support::run_analyzer_diagnostics(modernize(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("range over int"))
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+        .collect();
+    got.sort();
+    assert_eq!(want.len(), 12, "fixture marks changed");
+    assert_eq!(nope, 17, "fixture marks changed");
+    assert_eq!(got, want, "rangeint lines differ from the // want marks");
+}
+
 #[test]
 fn modernize_rangeint_drops_an_index_the_body_never_reads() {
     let pkg =

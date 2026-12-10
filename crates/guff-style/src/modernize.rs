@@ -663,19 +663,31 @@ fn index_is_scalar_lvalue_in(
     found
 }
 
-/// Upstream's post-loop use check, for the `for i = 0; …` spelling only: a
-/// range loop leaves `i` holding `limit-1` rather than `limit`, so the rewrite
-/// is only offered when nothing reads `i` afterwards. With `i := 0` the
-/// variable is scoped to the loop and the question does not arise.
+/// Upstream's aliasing checks for the `for i = 0; …` spelling only
+/// (go.dev/issue/77161): a range loop leaves `i` holding `limit-1` rather
+/// than `limit`, and shares one variable across iterations, so the rewrite is
+/// only offered when neither the final value nor the variable itself can be
+/// observed. With `i := 0` the variable is scoped to the loop (and per
+/// iteration since Go 1.22) and the question does not arise.
 ///
-/// Keyed on the object rather than the name — upstream walks the loop's
-/// enclosing statement list and compares `info.Uses[id]` — so a different `i`
-/// in a later function is not mistaken for this one. dapr's
-/// `pkg/api/http/directmessaging.go` returns its `i` after the loop.
+/// x/tools v0.53 `rangeint.go` walks `typeindex.Uses(v)` — every use of the
+/// object, wherever it is — and skips the loop if any use
 ///
-/// DEFERRED: upstream also rejects a `defer` *above* the loop that reads `i`,
-/// since it runs after the loop body. Position alone cannot see that one.
-fn index_used_after_loop(pass: &Pass<'_>, for_stmt: &ForStmt, index: &Expr) -> bool {
+/// - (a) comes after the loop (`curId.Node().Pos() > loop.End()`), in any
+///   block, not just the loop's own statement list;
+/// - (b) lies outside the loop and assigns or takes the address of `i`
+///   (`p := &i` before the loop, `i = 5` anywhere outside it);
+/// - (c) sits inside a `func` literal that starts after `i`'s declaration —
+///   before the loop, in it, or after it; a deferred closure is one of these.
+///
+/// Keyed on the object, not the name. A local variable's uses are all in
+/// the file that declares it, so walking `file` sees every one.
+fn index_aliased_or_used_after_loop(
+    pass: &Pass<'_>,
+    file: &File,
+    for_stmt: &ForStmt,
+    index: &Expr,
+) -> bool {
     let Some(info) = pass.types_info() else {
         return false;
     };
@@ -688,51 +700,35 @@ fn index_used_after_loop(pass: &Pass<'_>, for_stmt: &ForStmt, index: &Expr) -> b
     let Some(obj) = info.uses.get(&id.id).copied() else {
         return false;
     };
-    let decl_pos = obj.pos(&artifacts.objects);
+    let decl_pos = obj.pos(&artifacts.objects) as i64;
+    let loop_pos = for_stmt.for_.0;
     let loop_end = for_stmt.body.end().0;
-    let me = NodeRef::ForStmt(for_stmt).erased_ptr();
-    // The loop's nearest ancestor that is not a label: a use of `i` after the
-    // loop, or inside a `defer` that comes after `i`'s declaration (it runs
-    // after the loop, wherever it is written — before the loop or in it,
-    // go.dev/issue/75289), keeps the 3-clause form.
-    let mut used = false;
-    for file in pass.files() {
-        let mut ancestor: Option<(u32, u32)> = None;
-        let mut stack = Vec::new();
-        walk::preorder_stack(NodeRef::File(file), &mut stack, |n, anc| {
-            if ancestor.is_some() {
-                return false;
-            }
-            if n.erased_ptr() == me {
-                let a = anc.iter().rev().find(|a| !matches!(a, NodeRef::LabeledStmt(_)));
-                ancestor = a.map(|a| (node_pos(*a).0 as u32, node_end(*a).0 as u32));
-                return false;
-            }
-            true
-        });
-        let Some((lo, hi)) = ancestor else { continue };
-        let mut stack = Vec::new();
-        walk::preorder_stack(NodeRef::File(file), &mut stack, |n, anc| {
-            if used {
-                return false;
-            }
-            if let NodeRef::Ident(ident) = n {
-                let p = ident.pos().0 as u32;
-                if p >= lo && p < hi && info.uses.get(&ident.id).copied() == Some(obj) {
-                    if ident.pos().0 > loop_end
-                        || anc.iter().any(|a| {
-                            matches!(a, NodeRef::DeferStmt(d) if d.defer_.0 as u32 > decl_pos)
-                        })
-                    {
-                        used = true;
-                    }
-                }
-            }
-            true
-        });
-        break;
-    }
-    used
+    let mut hit = false;
+    let mut stack = Vec::new();
+    walk::preorder_stack(NodeRef::File(file), &mut stack, |n, anc| {
+        if hit {
+            return false;
+        }
+        let NodeRef::Ident(ident) = n else {
+            return true;
+        };
+        if info.uses.get(&ident.id).copied() != Some(obj) {
+            return true;
+        }
+        let p = ident.pos().0;
+        let in_loop = p >= loop_pos && p < loop_end;
+        if p > loop_end
+            || (!in_loop
+                && guff_analysis::typesinternal::is_assigned_or_address_taken(pass, n, anc))
+            || anc
+                .iter()
+                .any(|a| matches!(a, NodeRef::FuncLit(f) if f.ty.pos().0 > decl_pos))
+        {
+            hit = true;
+        }
+        true
+    });
+    hit
 }
 
 /// `typeparams.NormalTerms(v.Type())` and the check after it: every term's
@@ -953,8 +949,11 @@ fn check_rangeint(pass: &Pass<'_>, file: &File, for_stmt: &ForStmt, pending: &mu
     if index_is_scalar_lvalue_in(pass, &for_stmt.body, &init.lhs[0]) {
         return;
     }
-    // Upstream: for `for i = 0; …` (ASSIGN), skip if `i` is used after the loop.
-    if init.tok == Some(Token::ASSIGN) && index_used_after_loop(pass, for_stmt, &init.lhs[0]) {
+    // Upstream: for `for i = 0; …` (ASSIGN), skip if `i` is used after the
+    // loop, assigned or address-taken outside it, or captured by a closure.
+    if init.tok == Some(Token::ASSIGN)
+        && index_aliased_or_used_after_loop(pass, file, for_stmt, &init.lhs[0])
+    {
         return;
     }
     // golang/go#78571: a type-parameter index ranges only if every term of
@@ -979,6 +978,14 @@ fn check_rangeint(pass: &Pass<'_>, file: &File, for_stmt: &ForStmt, pending: &mu
     // A constant limit may need converting to the index's type: `for i :=
     // int8(0); i < 10` ranges over `int8(10)`, and `i < 1e3` over `int(1e3)`.
     let (before_limit, after_limit) = rangeint_limit_conversion(pass, file, init, limit);
+    // x/tools v0.53 (go.dev/issue/82954): a conversion the fix would have to
+    // write as `_Ctype_int(10)` names a type the user's source cannot see.
+    if !before_limit.is_empty() {
+        let t_var = pass.types_info().and_then(|info| info.types.get(&init.rhs[0].id()).map(|tv| tv.typ));
+        if t_var.is_some_and(|t| has_cgo_type(&artifacts.types, &artifacts.objects, t)) {
+            return;
+        }
+    }
 
     let end = post.end().0 as u32;
     let lim_pos = limit.pos().0 as u32;
@@ -1080,6 +1087,47 @@ fn rangeint_limit_conversion(
         none
     } else {
         conv
+    }
+}
+
+/// x/tools v0.53 `hasCgoType`: does `TypeString(t)` mention a cgo-generated
+/// type (`_Ctype_*`, `_Cfunc_*`)? Those names exist only in the cooked files
+/// the analysis sees, so a fix that writes one out does not compile in the
+/// user's source. Named and alias types answer by their own name and type
+/// arguments, as `TypeString` formats them — never by what they stand for.
+fn has_cgo_type(
+    types: &guff_types::arena::TypeArena,
+    objects: &guff_types::arena::ObjectArena,
+    t: TypeId,
+) -> bool {
+    let rec = |t: TypeId| has_cgo_type(types, objects, t);
+    let named_or_alias = |obj: ObjectId, targs: Option<&guff_types::typelists::TypeList>| {
+        let name = obj.name(objects);
+        name.starts_with("_Ctype_")
+            || name.starts_with("_Cfunc_")
+            || targs.is_some_and(|l| (0..l.len()).any(|i| rec(l.at(i))))
+    };
+    match types.get(t) {
+        TypeData::Named(n) => named_or_alias(n.obj(), n.instance().map(|i| &i.targs)),
+        TypeData::Alias(a) => named_or_alias(a.obj(), a.type_args()),
+        TypeData::Pointer(p) => rec(p.elem()),
+        TypeData::Slice(x) => rec(x.elem()),
+        TypeData::Array(x) => rec(x.elem()),
+        TypeData::Chan(x) => rec(x.elem()),
+        TypeData::Map(m) => rec(m.key()) || rec(m.elem()),
+        TypeData::Struct(st) => (0..st.num_fields()).any(|i| st.field(i).typ(objects).is_some_and(rec)),
+        TypeData::Interface(it) => {
+            (0..it.num_explicit_methods()).any(|i| it.explicit_method(i).typ(objects).is_some_and(rec))
+                || (0..it.num_embeddeds()).any(|i| rec(it.embedded_type(i)))
+        }
+        // Recv is reached from Interface; value types are not generic signatures.
+        TypeData::Signature(sig) => {
+            sig.params().is_some_and(|p| rec(p)) || sig.results().is_some_and(|r| rec(r))
+        }
+        TypeData::Tuple(tu) => (0..tu.len()).any(|i| tu.at(i).typ(objects).is_some_and(rec)),
+        TypeData::Union(u) => (0..u.len()).any(|i| rec(u.term(i).typ())),
+        // TypeString formats Basic and TypeParam by their own Go name.
+        TypeData::Basic(_) | TypeData::TypeParam(_) => false,
     }
 }
 

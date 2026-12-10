@@ -1,0 +1,64 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-rangeint-v053
+# Produced by running golangci-lint on compat/golden/cases/modernize-rangeint-v053/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+extra/rangeint_v053_extra.go:68:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:105:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:129:7:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:141:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:149:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:160:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:168:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:197:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:206:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:222:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:234:6:modernize::rangeint: for loop can be modernized using range over int
+extra/rangeint_v053_extra.go:247:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:10:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:13:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:16:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:19:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:22:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:25:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:28:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:31:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:34:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:37:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:40:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:43:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:46:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:52:7:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:56:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:59:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:62:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:95:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:119:7:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:124:7:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:141:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:186:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:188:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:190:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:194:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:200:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:220:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:234:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:241:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:244:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:245:7:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:273:7:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:286:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:290:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:306:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:329:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:343:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:348:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:353:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:358:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:377:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:384:6:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:441:7:modernize::rangeint: for loop can be modernized using range over int
+rangeint.go:459:6:modernize::rangeint: for loop can be modernized using range over int

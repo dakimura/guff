@@ -1,0 +1,399 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-rangeint-v053
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-rangeint-v053/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/extra/rangeint_v053_extra.go
++++ b/extra/rangeint_v053_extra.go
+@@ -65,7 +65,7 @@
+ func readBefore() {
+ 	var i int
+ 	println(i)
+-	for i = 0; i < 10; i++ { // want: a plain read before the loop is fine
++	for i = range 10 { // want: a plain read before the loop is fine
+ 		println(i)
+ 	}
+ }
+@@ -102,7 +102,7 @@
+ }
+ 
+ func paramIndex(i int) {
+-	for i = 0; i < 10; i++ { // want: a parameter is an ordinary local
++	for i = range 10 { // want: a parameter is an ordinary local
+ 		println(i)
+ 	}
+ }
+@@ -126,7 +126,7 @@
+ func declaredInsideClosure() {
+ 	func() {
+ 		var i int
+-		for i = 0; i < 10; i++ { // want: the closure starts before i
++		for i = range 10 { // want: the closure starts before i
+ 			println(i)
+ 		}
+ 	}()
+@@ -138,7 +138,7 @@
+ 		println(i)
+ 	}
+ 	var i int
+-	for i = 0; i < 10; i++ { // want: the earlier closure's i is another variable
++	for i = range 10 { // want: the earlier closure's i is another variable
+ 		println(i)
+ 	}
+ 	f()
+@@ -146,7 +146,7 @@
+ 
+ func shadowAfter() {
+ 	var i int
+-	for i = 0; i < 10; i++ { // want: the i after the loop is another variable
++	for i = range 10 { // want: the i after the loop is another variable
+ 		println(i)
+ 	}
+ 	{
+@@ -157,7 +157,7 @@
+ 
+ func defineCaptured() func() int {
+ 	var f func() int
+-	for i := 0; i < 10; i++ { // want: := makes a per-iteration variable
++	for i := range 10 { // want: := makes a per-iteration variable
+ 		f = func() int { return i }
+ 	}
+ 	return f
+@@ -165,7 +165,7 @@
+ 
+ func defineCapturedUnused() {
+ 	var f func()
+-	for i := 0; i < 10; i++ { // want: := with a closure that ignores i
++	for range 10 { // want: := with a closure that ignores i
+ 		f = func() {}
+ 	}
+ 	f()
+@@ -194,7 +194,7 @@
+ func labeledClean() {
+ 	var i int
+ outer:
+-	for i = 0; i < 10; i++ { // want: labeled, nothing after it
++	for i = range 10 { // want: labeled, nothing after it
+ 		if i == 3 {
+ 			continue outer
+ 		}
+@@ -203,7 +203,7 @@
+ 
+ func usedInCondOnly(n int) {
+ 	var i int
+-	for i = 0; i < n; i++ { // want: i only in the loop header
++	for i = range n { // want: i only in the loop header
+ 	}
+ }
+ 
+@@ -219,7 +219,7 @@
+ const typedLimit _Ctype_long = 10
+ 
+ func cgoTypedConst() {
+-	for i := _Ctype_long(0); i < typedLimit; i++ { // want: same type, no conversion
++	for i := range typedLimit { // want: same type, no conversion
+ 		println(i)
+ 	}
+ }
+@@ -231,7 +231,7 @@
+ }
+ 
+ func cgoAlias() {
+-	for i := cAlias(0); i < 10; i++ { // want: TypeString names the alias, cAlias(10)
++	for i := range cAlias(10) { // want: TypeString names the alias, cAlias(10)
+ 		println(i)
+ 	}
+ }
+@@ -244,7 +244,7 @@
+ }
+ 
+ func cgoVarLimit(n _Ctype_long) {
+-	for i := _Ctype_long(0); i < n; i++ { // want: a variable limit needs no conversion
++	for i := range n { // want: a variable limit needs no conversion
+ 		println(i)
+ 	}
+ }
+--- a/rangeint.go
++++ b/rangeint.go
+@@ -7,59 +7,59 @@
+ )
+ 
+ func _(i int, s struct{ i int }, slice []int) {
+-	for i := 0; i < 10; i++ { // want "for loop can be modernized using range over int"
++	for i := range 10 { // want "for loop can be modernized using range over int"
+ 		println(i)
+ 	}
+-	for j := int(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range 10 { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := int8(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range int8(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := int16(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range int16(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := int32(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range int32(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := int64(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range int64(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := uint8(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range uint8(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := uint16(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range uint16(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := uint32(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range uint32(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := uint64(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range uint64(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := int8(0.); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range int8(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := int8(.0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range int8(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+-	for j := os.FileMode(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range os1.FileMode(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+ 
+ 	{
+ 		var i int
+-		for i = 0; i < 10; i++ { // want "for loop can be modernized using range over int"
++		for i = range 10 { // want "for loop can be modernized using range over int"
+ 		}
+ 		// NB: no uses of i after loop.
+ 	}
+-	for i := 0; i < 10; i++ { // want "for loop can be modernized using range over int"
++	for range 10 { // want "for loop can be modernized using range over int"
+ 		// i unused within loop
+ 	}
+-	for i := 0; i < len(slice); i++ { // want "for loop can be modernized using range over int"
++	for i := range slice { // want "for loop can be modernized using range over int"
+ 		println(slice[i])
+ 	}
+-	for i := 0; i < len(""); i++ { // want "for loop can be modernized using range over int"
++	for range len("") { // want "for loop can be modernized using range over int"
+ 		// NB: not simplified to range ""
+ 	}
+ 
+@@ -92,7 +92,7 @@
+ 		i = 8
+ 	}
+ 
+-	for i := 0; i < 10; i += 1 { // want "for loop can be modernized using range over int"
++	for i := range 10 { // want "for loop can be modernized using range over int"
+ 		println(i)
+ 	}
+ 	for i := 0; i < 10; s.i += 1 { // nope: modifies another variable
+@@ -116,12 +116,12 @@
+ 	}
+ 	{
+ 		const k = 10
+-		for i := 0; i < k; i++ { // want "for loop can be modernized using range over int"
++		for range k { // want "for loop can be modernized using range over int"
+ 		}
+ 	}
+ 	{
+ 		var limit = 10
+-		for i := 0; i < limit; i++ { // want "for loop can be modernized using range over int"
++		for range limit { // want "for loop can be modernized using range over int"
+ 		}
+ 	}
+ 	{
+@@ -138,7 +138,7 @@
+ 	}
+ 	for i := 0; i < Global; i++ { // nope: limit is an exported global var; may be updated elsewhere
+ 	}
+-	for i := 0; i < len(table); i++ { // want "for loop can be modernized using range over int"
++	for range table { // want "for loop can be modernized using range over int"
+ 	}
+ 	{
+ 		s := []string{}
+@@ -182,22 +182,22 @@
+ 
+ // Non-integer untyped constants need to be explicitly converted to int.
+ func issue71847d() {
+-	const limit = 1e3            // float
+-	for i := 0; i < limit; i++ { // want "for loop can be modernized using range over int"
++	const limit = 1e3      // float
++	for range int(limit) { // want "for loop can be modernized using range over int"
+ 	}
+-	for i := int(0); i < limit; i++ { // want "for loop can be modernized using range over int"
++	for range int(limit) { // want "for loop can be modernized using range over int"
+ 	}
+-	for i := uint(0); i < limit; i++ { // want "for loop can be modernized using range over int"
++	for range uint(limit) { // want "for loop can be modernized using range over int"
+ 	}
+ 
+-	const limit2 = 1 + 0i         // complex
+-	for i := 0; i < limit2; i++ { // want "for loop can be modernized using range over int"
++	const limit2 = 1 + 0i   // complex
++	for range int(limit2) { // want "for loop can be modernized using range over int"
+ 	}
+ }
+ 
+ func issue72726() {
+ 	var n, kd int
+-	for i := 0; i < n; i++ { // want "for loop can be modernized using range over int"
++	for i := range n { // want "for loop can be modernized using range over int"
+ 		// nope: j will be invisible once it's refactored to 'for j := range min(n-j, kd+1)'
+ 		for j := 0; j < min(n-j, kd+1); j++ { // nope
+ 			_, _ = i, j
+@@ -217,7 +217,7 @@
+ }
+ 
+ func todo() {
+-	for j := os1.FileMode(0); j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j := range os1.FileMode(10) { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+ }
+@@ -231,18 +231,18 @@
+ 
+ func issue73037() {
+ 	var q T
+-	for a := T(0); a < q; a++ { // want "for loop can be modernized using range over int"
++	for a := range q { // want "for loop can be modernized using range over int"
+ 		println(a)
+ 	}
+ 	for a := Fn(0); a < q; a++ {
+ 		println(a)
+ 	}
+ 	var qa TAlias
+-	for a := TAlias(0); a < qa; a++ { // want "for loop can be modernized using range over int"
++	for a := range qa { // want "for loop can be modernized using range over int"
+ 		println(a)
+ 	}
+-	for a := T(0); a < 10; a++ { // want "for loop can be modernized using range over int"
+-		for b := T(0); b < 10; b++ { // want "for loop can be modernized using range over int"
++	for a := range T(10) { // want "for loop can be modernized using range over int"
++		for b := range T(10) { // want "for loop can be modernized using range over int"
+ 			println(a, b)
+ 		}
+ 	}
+@@ -270,7 +270,7 @@
+ 	// This (outer) defer is irrelevant.
+ 	defer func() {
+ 		var i int
+-		for i = 0; i < 10; i++ { // want "for loop can be modernized using range over int"
++		for i = range 10 { // want "for loop can be modernized using range over int"
+ 		}
+ 	}()
+ }
+@@ -283,11 +283,11 @@
+ }
+ 
+ func issue74687() {
+-	for i := a.ID(0); i < 10; i++ { // want "for loop can be modernized using range over int"
++	for i := range a.ID(10) { // want "for loop can be modernized using range over int"
+ 		println(i)
+ 	}
+ 
+-	for i := a.ID(0); i < a.ID(13); i++ { // want "for loop can be modernized using range over int"
++	for i := range a.ID(13) { // want "for loop can be modernized using range over int"
+ 		println(i)
+ 	}
+ }
+@@ -303,7 +303,7 @@
+ 	}
+ 
+ NotUsedAfter:
+-	for j = 0; j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j = range 10 { // want "for loop can be modernized using range over int"
+ 		break NotUsedAfter
+ 	}
+ }
+@@ -324,9 +324,8 @@
+ 	}
+ }
+ 
+-
+ func issue77034_define_inner() {
+-	for i := 0; i < 5; i++ { // want "for loop can be modernized using range over int"
++	for range 5 { // want "for loop can be modernized using range over int"
+ 		for i := range 10 { // inner "i" doesn't modify outer "i"
+ 			println(i)
+ 		}
+@@ -340,22 +339,22 @@
+ func issue77891() {
+ 	const limit_float = 1e6
+ 	var i int
+-	for i = 0; i < limit_float; i++ { // want "for loop can be modernized using range over int"
++	for i = range int(limit_float) { // want "for loop can be modernized using range over int"
+ 		println(i)
+ 	}
+ 
+ 	var j int64
+-	for j = 0; j < 20; j++ { // want "for loop can be modernized using range over int"
++	for j = range 20 { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+ 
+ 	var c C
+-	for c = 0; c < 10; c++ { // want "for loop can be modernized using range over int"
++	for c = range 10 { // want "for loop can be modernized using range over int"
+ 		println(c)
+ 	}
+ 
+ 	var ptr uintptr
+-	for ptr = 0; ptr < 100; ptr++ { // want "for loop can be modernized using range over int"
++	for ptr = range 100 { // want "for loop can be modernized using range over int"
+ 		println(ptr)
+ 	}
+ }
+@@ -374,14 +373,14 @@
+ 
+ func issue78571_sameunderlying[T int | MyInt](limit T) {
+ 	var i T
+-	for i = 0; i < limit; i++ { // want "for loop can be modernized using range over int"
++	for i = range limit { // want "for loop can be modernized using range over int"
+ 		println(i)
+ 	}
+ }
+ 
+ func issue78571_single[T ~int](limit T) {
+ 	var i T
+-	for i = 0; i < limit; i++ { // want "for loop can be modernized using range over int"
++	for i = range limit { // want "for loop can be modernized using range over int"
+ 		println(i)
+ 	}
+ }
+@@ -438,7 +437,7 @@
+ 		// When i is defined by the loop (:=), capturing i in a closure is fine
+ 		// because Go 1.22 creates a new variable per iteration.
+ 		var f func() int
+-		for i := 0; i < 10; i++ { // want "for loop can be modernized using range over int"
++		for i := range 10 { // want "for loop can be modernized using range over int"
+ 			f = func() int { return i }
+ 		}
+ 		_ = f()
+@@ -456,7 +455,7 @@
+ 		println(i)
+ 	}
+ 	var j _Ctype_int
+-	for j = 0; j < 10; j++ { // want "for loop can be modernized using range over int"
++	for j = range 10 { // want "for loop can be modernized using range over int"
+ 		println(j)
+ 	}
+ }
