@@ -128,6 +128,7 @@
 | seed キャッシュの overlay ファイルを一時ファイル＋rename で書かず、最終名に `O_EXCL` で直接書いて末尾に長さとマジックのフッタを付ける。読み手はフッタが合わないファイルを miss として消す。ディレクトリ作成はファイルごとではなく `NotFound` のときだけ（V9-60。仕事量・syscall） | — | — | 0（`seed_cache.rs` の書き込みと読み込み。ファイル名は `.sealed.bin`） | instructions は cold のフル config で prometheus −1.84〜−1.95%・buildkit −2.00〜−2.89%・cluster-api −1.49〜−2.23%（全 12 ペア同符号）、sys 約 −0.1s。wall はほぼ中立（書き出しは別スレッド）。出力は全 24 run と warm（1,603/1,603 hit）で一致 |
 | seed キャッシュの書き出しスレッドに overlay を 1 ファイルずつではなく wave ごとにまとめて渡し（起床 1,603 回 → 47 回）、フッタは worker 側で本体に付けて `write` を 1 ファイル 1 回にする（V9-61。syscall・起床） | — | — | 0（`seed_cache.rs` の `OverlayWriter`・`seal`・`write_sealed`、`typecheck.rs` の wave ループ。ディスク上のバイト列は同じ） | 書き出しスレッドの CPU は cold prometheus の profile で 0.226／0.228s → 0.175／0.181s（`semaphore_wait_trap` 0.09s → 0.02s）、sys は 3 repo × 4 ラウンドの 12 ペア中 10 ペアで減少（約 −0.05〜−0.1s）。instructions は ±0.3% のノイズ内（符号がそろわない）。出力は全 24 run・warm（1,603/1,603 hit）・main↔new のキャッシュ相互読みで一致 |
 | issue キャッシュの dep-hash registry で、グラフ鍵（全 package の全ファイルの stat＋SHA-256）を package ごとに並列に digest し、registry miss のときの全 package の self-hash（全ファイルの読み込み＋blake3）も並列に回す（V9-62。直列区間の並列化） | — | — | 0（`guff-runner/src/cache.rs` の `graph_key_for_packages`・`package_graph_digest`・`set_dep_hashes`。registry の schema は v2→v3、中身は同一） | キャッシュの効いた run の wall が prometheus 0.16→0.11s・buildkit 0.14→0.11s・cluster-api 0.19→0.14s、1 ファイル編集直後の run が 1.64〜1.69→1.40〜1.43s・0.89〜0.93→0.79〜0.84s・1.06〜1.32→0.89〜1.13s（全ペア同符号）。user CPU と instructions は中立。出力は 3 repo の cold／warm で一致、registry の 1,731 entries も一致 |
+| `//nolint` の索引（`NolintIndex::build`）は全ファイルを 1 スレッドで読み直して comment パースしていたのを、ファイルごとの読み込み・パース・範囲抽出を rayon で並列にし、package と test variant で重複するパスは 1 回だけ読む。マージは元のファイル順で逐次に行い、unknown linter の集合（`nolint:x,all` で clear される順序依存）は出現ごとの操作列として再生する（V9-63。直列区間の並列化） | — | — | 0（`guff-lint/src/nolint.rs` の `build`・`scan_file`） | `issues+filter` 段が prometheus 0.03→0.02s・buildkit 0.03→0.01s・cluster-api 0.04→0.02s、キャッシュの効いた run の wall が 0.11→0.10s・0.11→0.09s・0.14→0.12s（3 repo × 5 ラウンドの全ペア同符号）。出力は 3 repo の cold／warm／`--no-cache` と stderr で一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2542,6 +2543,31 @@ user CPU（編集直後で 5.8s 前後）と instructions（warm で 3.6〜3.9G�
 - `load_graph_with_driver` の 0.048s（`Arc::make_mut` による `Package` の複製、native list cache の JSON 読み込み）。
 - `IssueFilter::apply_with_fixer` の 0.032s（`NolintIndex::build` がファイルを読み直す）。
 - sha2 0.10 は aarch64 で `asm` feature が無いとソフトウェア実装です（`sha256/aarch64.rs` は `feature = "asm"` の下）。ただし `asm` は `sha2-asm`（C のビルド）を引き込み、windows-msvc の release target もあるので、入れるなら target 限定にして CI 全 target で確かめてください。
+
+### V9-63 — `//nolint` の索引を並列に作る（**完了 / 2026-12-11。キャッシュの効いた run の wall −0.01〜−0.02s（`issues+filter` 段 −0.01〜−0.02s）**）
+
+V9-62 の「次の候補」を、同じ warm profile（prometheus のフル config、全 118 root が hit、wall 0.11s・CPU 合計 0.30s）で測り直しました。
+
+- `FormatCheckCache::get` の包含は 0.043s（14%）で一番大きく見えます。ただし中身は、ソースの読み直しではなく **キャッシュエントリの open** です（formatter 3 つ × ファイル数）。scout は「同じファイルの二重 open」と見積もっていましたが、読んでいるのは別のファイルでした。しかも `GUFF_DEBUG_CACHE=1` の `phase format_checks 0.03s (overlapped with analysis; 0.00s waited)` のとおり、解析と重なって走るので wall には出ません。今回は触っていません。
+- 直列で効いていたのは `phase issues+filter 0.03s` でした。その大半は `IssueFilter::apply_with_fixer` → `NolintIndex::build`（0.024s）です。nolintlint が有効な run（buildkit・cluster-api）、または finding のあるファイルについて、全 compiled file を 1 スレッドで読み、`nolint` を含むファイルを comment パースしていました。package と test variant は同じファイルを持つので、多くのファイルは 2 回読まれていました。
+
+**直し方**: ファイルごとの仕事（読み込み・memmem の前置フィルタ・`COMMENTS_ONLY` パース・nolintlint の directive 抽出・範囲の抽出と展開）を `scan_file` に切り出し、重複を除いたパスに対して `par_iter` で回します。マージは元の（package 順・ファイル順・重複込みの）出現順に逐次で行います。`unknown_linters` は `//nolint:x,all` が**それまでに集めた名前を全部消す**という順序依存の集合なので、ファイルごとに `Insert`／`Clear` の操作列として持ち、出現のたびに再生します。`files`／`directives` は、重複パスでも同じ値を上書きしていただけなので、最初の 1 回で入れれば足ります。`ill_typed_files` は従来どおり走査中に入れます。順序依存と重複パスは `parallel_scan_keeps_file_order_for_unknown_linters` で固定しました。
+
+**同一性**: 出力は 3 repo（prometheus 168 行・buildkit 18 行・cluster-api 1,933 行）の cold（cache 有り）・warm・`--no-cache` のいずれも main と sort 後に一致し、stderr も一致しました。
+
+実測（profiling ビルド 2 本を交互に 5 ラウンド。go1.27.1。各バイナリが自分の GUFF_CACHE を持つ）。
+
+| | main | after |
+|---|---:|---:|
+| prometheus warm（wall／`issues+filter`） | 0.11s／0.03s | 0.10s／0.02s |
+| buildkit warm | 0.11s／0.03s | 0.09s／0.01s |
+| cluster-api warm | 0.14s／0.04s | 0.12s／0.02s |
+
+**次の候補**（同じ warm profile）:
+- `load_graph_with_driver` 0.053s（`Arc::make_mut` による `Package` の複製、native list cache の JSON 読み込み）。直列区間なので wall に効きます。
+- `IssueCache::action_id` 0.033s（`self_hash` の読み込み・SHA-256）。rayon の中です。
+- `FormatCheckCache::get` は formatter ごとのエントリを 1 ファイル 1 レコードにまとめれば open が 1/3 になります。ただし wall には出ないので、CPU の合計にしか効きません。
+- `read_source_line`（`apply_with_fixer` の中、0.004s）はまだ直列です。
 
 ## 4. 次のセッションへの引き継ぎ
 
