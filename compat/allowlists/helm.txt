@@ -9,8 +9,3 @@
 # golangci-lint 2.12.2 -> 2.14.0 (Phase 8, 2026-10-04). Not accepted mismatches:
 # each is a ledger item still to port, and these lines go when it lands.
 # why: modernize suite additions guff has not ported (xtools-modernize) and SA1019 rendering (staticcheck-checks #1).
-
-# golangci-lint 2.15.0 -> 2.16.0 (Phase 10 pin, 2026-12-10). Not an accepted mismatch:
-# a ledger item still to port, and this line goes when it lands.
-# why: x/tools v0.53.0 slicesbackward skips a loop whose slice variable is assigned in the body (cvs = append(...)); docs/PHASE10-LEDGER.md xtools #16 (with #18).
-helm guff-only pkg/repo/v1/index.go:374:modernize:slicesbackward: backward loop over slice can be modernized using slices.Backward

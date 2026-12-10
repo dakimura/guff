@@ -1,0 +1,4 @@
+# x/tools v0.53.0 go/analysis/passes/modernize/testdata/src/slicesbackward, every .go file.
+# Format: <dest-name>  <repo-relative-source-path>
+slicesbackward/slicesbackward.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/slicesbackward/slicesbackward.go
+extra/slicesbackward_v053_extra.go  crates/guff-style/tests/testdata/modernize/slicesbackward_v053_extra.go

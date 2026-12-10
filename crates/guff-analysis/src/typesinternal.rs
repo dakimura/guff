@@ -16,10 +16,12 @@ fn is_expr(node: NodeRef<'_>, e: &Expr) -> bool {
     same(node, guff::walk::expr_ref(e))
 }
 
-/// `IsAssignedOrAddressTaken` (x/tools v0.50): whether the expression `node`
+/// `IsAssignedOrAddressTaken` (x/tools v0.53.0): whether the expression `node`
 /// denotes a variable in a context that assigns it or takes its address —
 /// `x = 1`, `x++`, `x[i] = 1` with `x` an array, `x.a[i] = 1`, `&x`, a method
-/// call with a pointer receiver on an addressable `x`. A declaration
+/// call with a pointer receiver on an addressable `x`, `x[i:j]` with `x` an
+/// array (the slice aliases `x`). Ill-typed operands and `(x) := 1` answer
+/// `true`. A declaration
 /// (`x := 1`, `var x int`) is not an assignment.
 ///
 /// `ancestors` are the enclosing nodes from the root down to `node`'s parent,
@@ -80,15 +82,15 @@ pub fn is_assigned_or_address_taken(
                     }
                 }
             }
-            NodeRef::IndexExpr(ix) if is_expr(cur, &ix.x) => {
-                if !is_array(pass, &ix.x) {
-                    return false;
-                }
-            }
+            // x[i] and x[i:j] refer to x's own memory only if x is an array.
+            NodeRef::IndexExpr(ix) if is_expr(cur, &ix.x) => match operand_is_array(pass, &ix.x) {
+                None => return true, // ill-typed: be conservative
+                Some(false) => return false,
+                Some(true) => {}
+            },
             NodeRef::SliceExpr(sl) if is_expr(cur, &sl.x) => {
-                if !is_array(pass, &sl.x) {
-                    return false;
-                }
+                // x/tools v0.53.0: x[i:j] on an array implicitly takes &x.
+                return operand_is_array(pass, &sl.x) != Some(false);
             }
             _ => break,
         }
@@ -103,8 +105,11 @@ pub fn is_assigned_or_address_taken(
             if a.tok != Some(Token::DEFINE) {
                 return true; // x = j or x += j
             }
-            // A re-assigned identifier of `x, y := 1, 2` is in Uses.
-            matches!(cur, NodeRef::Ident(id) if info.uses.contains_key(&id.id))
+            match cur {
+                // A re-assigned identifier of `x, y := 1, 2` is in Uses.
+                NodeRef::Ident(id) => info.uses.contains_key(&id.id),
+                _ => true, // ill-formed, e.g. (x) := 1; be conservative
+            }
         }
         NodeRef::RangeStmt(r)
             if [r.key.as_ref(), r.value.as_ref()]
@@ -120,14 +125,24 @@ pub fn is_assigned_or_address_taken(
     }
 }
 
-fn is_array(pass: &Pass<'_>, e: &Expr) -> bool {
-    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
-    else {
-        return false;
+/// Whether the operand of `x[i]` / `x[i:j]` has an array type; `None` when it
+/// has no type or `Typ[Invalid]` (upstream: "ill-typed code; be conservative").
+fn operand_is_array(pass: &Pass<'_>, e: &Expr) -> Option<bool> {
+    let info = pass.types_info()?;
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    // `info.TypeOf`: the recorded type, else an identifier's object's type.
+    let typ = match info.types.get(&e.id()) {
+        Some(tv) => tv.typ,
+        None => {
+            let Expr::Ident(id) = e else { return None };
+            let obj = info.uses.get(&id.id).copied().or_else(|| info.defs.get(&id.id).copied().flatten())?;
+            obj.typ(&artifacts.objects)?
+        }
     };
-    info.types.get(&e.id()).is_some_and(|tv| {
-        matches!(artifacts.types.get(tv.typ.underlying(&artifacts.types)), TypeData::Array(_))
-    })
+    if matches!(artifacts.types.get(typ), TypeData::Basic(b) if b.kind() == guff_types::BasicKind::Invalid) {
+        return None;
+    }
+    Some(matches!(artifacts.types.get(typ.underlying(&artifacts.types)), TypeData::Array(_)))
 }
 
 /// `FileQualifier(f, pkg)`: a type is written relative to `pkg`, and another

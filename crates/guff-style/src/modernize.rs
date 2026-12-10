@@ -4158,6 +4158,7 @@ fn check_slicesbackward(
     //   s'[i] for another s', or anything else  -> other use
     let mut bail = false;
     let mut first_assign: Option<&guff::ast::AssignStmt> = None;
+    let mut first_assign_site: (u32, u32) = (0, 0);
     let mut replace: Vec<(u32, u32)> = Vec::new();
     let mut slice_idxs = 0usize;
     let mut other_uses = 0usize;
@@ -4182,7 +4183,13 @@ fn check_slicesbackward(
                     bail = true;
                     return false;
                 }
-                if code::equal_syntax(&ix.x, slice_expr) {
+                // x/tools v0.53.0: compare by object, not just by name: a
+                // declaration in the body may shadow a variable of the slice
+                // expression, and then ix.x denotes a different slice.
+                let same_obj = |x: &guff::ast::Ident, y: &guff::ast::Ident| {
+                    x.name == y.name && ident_obj(pass, x) == ident_obj(pass, y)
+                };
+                if code::equal_with(&ix.x, slice_expr, &same_obj) {
                     slice_idxs += 1;
                     if first_assign.is_none() {
                         if let Some(NodeRef::AssignStmt(a)) = pa.last().copied() {
@@ -4201,6 +4208,7 @@ fn check_slicesbackward(
                             );
                             if in_rhs && a.lhs.len() == 1 && a.tok == Some(Token::DEFINE) && is_first_stmt {
                                 first_assign = Some(a);
+                                first_assign_site = (ix.x.pos().0 as u32, (ix.rbrack.0 + 1) as u32);
                                 return true;
                             }
                         }
@@ -4222,6 +4230,12 @@ fn check_slicesbackward(
     if slice_idxs > 0 && expr_has_effects(pass, slice_expr) {
         return;
     }
+    // x/tools v0.53.0: the iterator captures the slice once; if a variable of
+    // the slice expression is assigned or address-taken in the body, a later
+    // s[i] may index a different slice.
+    if slice_idxs > 0 && slicesbackward_slice_vars_mutated(pass, for_stmt, slice_expr) {
+        return;
+    }
     // x/tools v0.52: the body reads neither i nor s[i], so the direction is
     // not observable and there is nothing for slices.Backward to express.
     if other_uses == 0 && slice_idxs == 0 {
@@ -4235,7 +4249,14 @@ fn check_slicesbackward(
     else {
         return;
     };
-    let elem_name = slicesbackward_value_name(pass, for_stmt, index_obj, first_assign, &slice_text);
+    let elem_name = slicesbackward_value_name(
+        pass,
+        for_stmt,
+        &mut first_assign,
+        first_assign_site,
+        &mut replace,
+        &slice_text,
+    );
     for (ipos, iend) in &replace {
         text_edits.push(TextEdit {
             pos: *ipos,
@@ -4281,61 +4302,170 @@ fn check_slicesbackward(
     });
 }
 
-/// `chooseValueName` then `freshName(info, index, info.Scopes[loop],
-/// loop.Pos(), bodyCur, bodyCur, NoPos, name)`: the lhs of the first
-/// `name := s[i]`, else the slice's name less a plural `s`, else its first
-/// letter, else `v` — renamed only if that name is visible at the body's start
-/// and used inside the body.
+/// slicesbackward (x/tools v0.53.0): whether some `*types.Var` used in
+/// `slice_expr` has a use in the loop body that is assigned or address-taken.
+/// A field use is judged by its whole selector: `ptr.items = …` assigns the
+/// field, not `ptr`.
+fn slicesbackward_slice_vars_mutated(pass: &Pass<'_>, for_stmt: &ForStmt, slice_expr: &Expr) -> bool {
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return false;
+    };
+    let mut vars: Vec<ObjectId> = Vec::new();
+    walk::preorder(walk::expr_ref(slice_expr), |n| {
+        if let NodeRef::Ident(id) = n {
+            if let Some(&obj) = info.uses.get(&id.id) {
+                if matches!(artifacts.objects.get(obj), ObjectData::Var(_)) && !vars.contains(&obj) {
+                    vars.push(obj);
+                }
+            }
+        }
+        true
+    });
+    if vars.is_empty() {
+        return false;
+    }
+    let mut mutated = false;
+    let mut stack = Vec::new();
+    walk::preorder_stack(NodeRef::BlockStmt(&for_stmt.body), &mut stack, |n, anc| {
+        if mutated {
+            return false;
+        }
+        let NodeRef::Ident(id) = n else { return true };
+        if !info.uses.get(&id.id).is_some_and(|o| vars.contains(o)) {
+            return true;
+        }
+        let (cur, up) = match anc.last().copied() {
+            Some(sel @ NodeRef::SelectorExpr(se)) if std::ptr::eq(&se.sel, id) => {
+                (sel, &anc[..anc.len() - 1])
+            }
+            _ => (n, anc),
+        };
+        mutated = guff_analysis::typesinternal::is_assigned_or_address_taken(pass, cur, up);
+        !mutated
+    });
+    mutated
+}
+
+/// slicesbackward's choice of the value variable (x/tools v0.53.0
+/// slicesbackward.go:273-350).
+///
+/// The first `name := s[i]` lends its name unless `name` is shadowed at one of
+/// the s[i] sites to replace, or (with other sites to replace) `name` is
+/// assigned or address-taken — then the declaration stays, its s[i] joins
+/// `replace`, and `first_assign` is cleared. Otherwise the name comes from
+/// `chooseValueName`, numbered (`v0`, `v1`, …) until it is fresh: not a
+/// universe name, not an object visible at the body's start that the body
+/// uses outside the s[i] sites being replaced, and not shadowed at any site.
 fn slicesbackward_value_name(
     pass: &Pass<'_>,
     for_stmt: &ForStmt,
-    _index_obj: ObjectId,
-    first_assign: Option<&guff::ast::AssignStmt>,
+    first_assign: &mut Option<&guff::ast::AssignStmt>,
+    first_assign_site: (u32, u32),
+    replace: &mut Vec<(u32, u32)>,
     slice_text: &str,
 ) -> String {
-    let preferred = if let Some(Expr::Ident(id)) = first_assign.and_then(|a| a.lhs.first()) {
-        id.name.clone()
-    } else if is_go_identifier(slice_text) && slice_text.chars().count() > 1 {
-        match slice_text.strip_suffix('s') {
-            Some(single) if !is_go_keyword(single) => single.to_string(),
-            _ => slice_text[..1].to_string(),
-        }
-    } else {
-        "v".to_string()
+    let preferred = slicesbackward_choose_value_name(slice_text);
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return match first_assign {
+            Some(guff::ast::AssignStmt { lhs, .. }) => ident_name(&lhs[0]).unwrap_or("v").to_string(),
+            None => preferred,
+        };
     };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return preferred;
-    };
+    let (scopes, objects) = (&artifacts.scopes, &artifacts.objects);
     let pkg_scope = artifacts.packages.get(artifacts.type_pkg).scope();
-    let body_pos = for_stmt.body.lbrace.0 as u32;
-    let at = guff_types::scope::innermost(&artifacts.scopes, pkg_scope, body_pos).unwrap_or(pkg_scope);
-    let Some((_, obj)) = guff_types::scope::lookup_parent(
-        &artifacts.scopes,
-        &artifacts.objects,
-        at,
-        &preferred,
-        body_pos,
-    ) else {
-        return preferred;
+    // `lookup(info, cur, name)`: name resolved in the innermost scope at pos.
+    let lookup = |pos: u32, name: &str| -> Option<ObjectId> {
+        let at = guff_types::scope::innermost(scopes, pkg_scope, pos).unwrap_or(pkg_scope);
+        guff_types::scope::lookup_parent(scopes, objects, at, name, pos).map(|(_, o)| o)
     };
-    let mut used = false;
-    walk::inspect(NodeRef::BlockStmt(&for_stmt.body), |n| {
-        if let Some(NodeRef::Ident(id)) = n {
-            used |= ident_obj(pass, id) == Some(obj);
+    let shadowed = |replace: &[(u32, u32)], name: &str, want: Option<ObjectId>| {
+        replace.iter().any(|&(p, _)| lookup(p, name) != want)
+    };
+    // Uses (not declarations) of obj in the loop body, with their ancestors.
+    let body = NodeRef::BlockStmt(&for_stmt.body);
+
+    if let Some(a) = *first_assign {
+        if let Expr::Ident(ident) = &a.lhs[0] {
+            let obj = info.defs.get(&ident.id).copied().flatten();
+            let mutated = || {
+                let Some(obj) = obj else { return false };
+                let mut found = false;
+                let mut stack = Vec::new();
+                walk::preorder_stack(body, &mut stack, |n, anc| {
+                    if found {
+                        return false;
+                    }
+                    if let NodeRef::Ident(id) = n {
+                        if info.uses.get(&id.id) == Some(&obj)
+                            && guff_analysis::typesinternal::is_assigned_or_address_taken(pass, n, anc)
+                        {
+                            found = true;
+                            return false;
+                        }
+                    }
+                    true
+                });
+                found
+            };
+            if shadowed(replace, &ident.name, obj) || (!replace.is_empty() && mutated()) {
+                // Also replace s[i] in "name := s[i]", and pick another name.
+                replace.push(first_assign_site);
+                *first_assign = None;
+            } else {
+                return ident.name.clone();
+            }
         }
-        !used
-    });
-    if !used {
-        return preferred; // shadowing an unused name is fine
     }
-    let loop_pos = for_stmt.for_.0 as u32;
-    let loop_scope = guff_types::scope::innermost(
-        &artifacts.scopes,
-        pkg_scope,
-        for_stmt.init.as_deref().map(|s| s.pos().0 as u32).unwrap_or(loop_pos),
-    )
-    .unwrap_or(pkg_scope);
-    refactor::fresh_name(&artifacts.scopes, &artifacts.objects, loop_scope, loop_pos, &preferred)
+
+    let in_universe = crate::predeclared::is_predeclared;
+    let body_pos = for_stmt.body.lbrace.0 as u32;
+    let fresh = |name: &str| {
+        let outer = lookup(body_pos, name);
+        if let Some(outer) = outer {
+            let mut used = false;
+            walk::preorder(body, |n| {
+                if let NodeRef::Ident(id) = n {
+                    let p = id.pos().0 as u32;
+                    if info.uses.get(&id.id) == Some(&outer)
+                        && !replace.iter().any(|&(lo, hi)| p >= lo && p < hi)
+                    {
+                        used = true; // a use that survives the fix
+                    }
+                }
+                !used
+            });
+            if used {
+                return false;
+            }
+        }
+        !shadowed(replace, name, outer)
+    };
+    let mut elem_name = preferred.clone();
+    let mut n = 0u32;
+    while !fresh(&elem_name) || in_universe(&elem_name) {
+        elem_name = format!("{preferred}{n}");
+        n += 1;
+    }
+    elem_name
+}
+
+/// `chooseValueName`: the slice's name less a plural `s` (unless that is a
+/// keyword, a universe name or `_`), else its first letter unless that is `_`,
+/// else `v`.
+fn slicesbackward_choose_value_name(slice_text: &str) -> String {
+    if is_go_identifier(slice_text) && slice_text.len() > 1 {
+        if let Some(single) = slice_text.strip_suffix('s') {
+            if !is_go_keyword(single) && !crate::predeclared::is_predeclared(single) && single != "_" {
+                return single.to_string();
+            }
+        }
+        if !slice_text.starts_with('_') {
+            return slice_text.chars().next().unwrap().to_string();
+        }
+    }
+    "v".to_string()
 }
 
 /// modernize's `freshName(info, index, scope, pos, defCur, useCur,
