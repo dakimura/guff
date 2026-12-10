@@ -1,0 +1,578 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-slicesbackward-v053
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-slicesbackward-v053/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/extra/slicesbackward_v053_extra.go
++++ b/extra/slicesbackward_v053_extra.go
+@@ -2,6 +2,8 @@
+ 
+ // Shapes around x/tools v0.53.0 slicesbackward that its own testdata does not
+ // spell out (PHASE10-LEDGER xtools #16-#18).
++
++import "slices"
+ 
+ type holder struct{ items []int }
+ 
+@@ -23,15 +25,15 @@
+ // Same array, but the body only reads i: reported (no s[i] to replace).
+ func arraySlicedIndexOnly() {
+ 	var a [4]int
+-	for i := len(a[:]) - 1; i >= 0; i-- {
++	for i := range slices.Backward(a[:]) {
+ 		println(i)
+ 	}
+ }
+ 
+ // A function literal declares its own s: that s[i] is another slice.
+ func shadowInFuncLit(s, other []int) {
+-	for i := len(s) - 1; i >= 0; i-- {
+-		println(s[i])
++	for i, v := range slices.Backward(s) {
++		println(v)
+ 		func() {
+ 			s := other
+ 			println(s[i])
+@@ -90,45 +92,45 @@
+ 
+ // Value-receiver method: reported.
+ func valueMethod(s ints) {
+-	for i := len(s) - 1; i >= 0; i-- {
+-		println(s[i], s.sum())
++	for _, v := range slices.Backward(s) {
++		println(v, s.sum())
+ 	}
+ }
+ 
+ // Assigned before the loop only: reported.
+ func assignedOutside(s []int) {
+ 	s = append(s, 1)
+-	for i := len(s) - 1; i >= 0; i-- {
+-		println(s[i])
++	for _, v := range slices.Backward(s) {
++		println(v)
+ 	}
+ }
+ 
+ // Value-variable names (#17): plural of a universe name, a keyword, `_`.
+ func names(lens, trues, ranges, _s, _xs, nils []int) {
+-	for i := len(lens) - 1; i >= 0; i-- {
+-		println(lens[i])
++	for _, l := range slices.Backward(lens) {
++		println(l)
+ 	}
+-	for i := len(trues) - 1; i >= 0; i-- {
+-		println(trues[i])
++	for _, t := range slices.Backward(trues) {
++		println(t)
+ 	}
+-	for i := len(ranges) - 1; i >= 0; i-- {
+-		println(ranges[i])
++	for _, r := range slices.Backward(ranges) {
++		println(r)
+ 	}
+-	for i := len(_s) - 1; i >= 0; i-- {
+-		println(_s[i])
++	for _, v := range slices.Backward(_s) {
++		println(v)
+ 	}
+-	for i := len(_xs) - 1; i >= 0; i-- {
+-		println(_xs[i])
++	for _, _x := range slices.Backward(_xs) {
++		println(_x)
+ 	}
+-	for i := len(nils) - 1; i >= 0; i-- {
+-		println(nils[i])
++	for _, n := range slices.Backward(nils) {
++		println(n)
+ 	}
+ }
+ 
+ // The first `v := s[i]` lends its name; v is reassigned but no other s[i].
+ func adoptedMutatedAlone(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- {
+-		v := s[i]
++	for _, v := range slices.Backward(s) {
++
+ 		v++
+ 		println(v)
+ 	}
+@@ -136,38 +138,38 @@
+ 
+ // The adopted name's address is taken and s[i] is read again: not adopted.
+ func adoptedAddressTaken(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- {
+-		v := s[i]
++	for _, v0 := range slices.Backward(s) {
++		v := v0
+ 		p := &v
+-		println(*p, s[i])
++		println(*p, v0)
+ 	}
+ }
+ 
+ // The preferred name "x" is used in the body only inside a replaced s[i]:
+ // still fresh.
+ func freshUseInsideReplaced(xs []int, x int) {
+-	for i := len(xs) - 1; i >= 0; i-- {
++	for i := range slices.Backward(xs) {
+ 		println(xs[i+0*x-0*x])
+ 	}
+ }
+ 
+ // The preferred name "x" is used elsewhere in the body: renamed.
+ func freshUsedElsewhere(xs []int, x int) {
+-	for i := len(xs) - 1; i >= 0; i-- {
+-		println(xs[i], x)
++	for _, x0 := range slices.Backward(xs) {
++		println(x0, x)
+ 	}
+ }
+ 
+ // A composite literal is compared structurally: its s[i] is replaced.
+ func compositeLiteral() {
+-	for i := len([]int{1, 2, 3}) - 1; i >= 0; i-- {
+-		println([]int{1, 2, 3}[i])
++	for _, v := range slices.Backward([]int{1, 2, 3}) {
++		println(v)
+ 	}
+ }
+ 
+ // A different literal is another slice: i is kept.
+ func compositeLiteralOther() {
+-	for i := len([]int{1, 2, 3}) - 1; i >= 0; i-- {
++	for i := range slices.Backward([]int{1, 2, 3}) {
+ 		println([]int{1, 2, 4}[i])
+ 	}
+ }
+--- a/slicesbackward/slicesbackward.go
++++ b/slicesbackward/slicesbackward.go
+@@ -13,8 +13,8 @@
+ 
+ // Basic: only use of i is s[i] — should suggest "for _, v := range slices.Backward(s)"
+ func onlyIndexUse(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(s[i])
++	for _, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(v)
+ 	}
+ }
+ 
+@@ -22,18 +22,18 @@
+ 
+ // Should use "name" for the value variable, and should remove the declaration.
+ func firstUseName(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		name := s[i]
++	for _, name := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++
+ 		println(name)
+-		name2 := s[i]
++		name2 := name
+ 		println(name2)
+ 	}
+ }
+ 
+ func useName(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for i, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
+ 		println(i)
+-		name := s[i]
++		name := v
+ 		println(name)
+ 	}
+ }
+@@ -42,8 +42,8 @@
+ // form of "arr", so use the first letter ("a").
+ func firstLetter(arr []int) {
+ 	name := 2
+-	for i := len(arr) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		name = arr[i]
++	for _, a := range slices.Backward(arr) { // want "backward loop over slice can be modernized using slices.Backward"
++		name = a
+ 	}
+ 	println(name)
+ }
+@@ -51,48 +51,48 @@
+ // Slice expression is a selector and not a valid identifier.
+ // Should fallback to "v" instead of trying to use "s.item".
+ func indexUseSelector(s struct{ items []int }) {
+-	for i := len(s.items) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(s.items[i])
++	for _, v := range slices.Backward(s.items) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(v)
+ 	}
+ }
+ 
+ // Slice name singular form is a Go keyword ("var").
+ // Should fallback to first letter ("v").
+ func keywordSingular(vars []int) {
+-	for i := len(vars) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(vars[i])
++	for _, v := range slices.Backward(vars) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(v)
+ 	}
+ }
+ 
+ // Slice name singular form is the same as the index var ("i").
+ // freshName should return "i0" for the slice var name.
+ func indexNameSingular(is []int) {
+-	for i := len(is) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(i, is[i])
++	for i, i0 := range slices.Backward(is) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(i, i0)
+ 	}
+ }
+ 
+ // Slice name singular form is a predeclared identifier ("string").
+ // Should fall back to first letter ("s"), not "string" or "string0".
+ func universeSingular(strings []string) {
+-	for i := len(strings) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(strings[i])
++	for _, s := range slices.Backward(strings) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(s)
+ 	}
+ }
+ 
+ // Slice name singular form is the same as the index var ("i"), but the index
+ // var is dropped, so "i" can be used for the value var without renaming to "i0".
+ func indexNameSingularDropped(is []int) {
+-	for i := len(is) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(is[i])
++	for _, i := range slices.Backward(is) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(i)
+ 	}
+ }
+ 
+ // An inner declaration shadows the slice variable "s"; the second s[i]
+ // indexes the inner slice, so it must not be replaced and i must be kept.
+ func innerDeclShadowsSlice(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(s[i])
++	for i, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(v)
+ 		s := []string{"a", "b", "c"}
+ 		println(s[i])
+ 	}
+@@ -101,20 +101,20 @@
+ // The first statement "v := s[i]" cannot be adopted if "v" is modified
+ // and s[i] is evaluated again later in the body.
+ func firstAssignMutated(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		v := s[i]
++	for _, v0 := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		v := v0
+ 		v++
+-		println(v, s[i])
++		println(v, v0)
+ 	}
+ }
+ 
+ // The first statement "v := s[i]" cannot be adopted if the array "v" is
+ // modified through a slice and s[i] is evaluated again later in the body.
+ func firstAssignMutatedViaSlice(s [][1]int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		v := s[i]
++	for _, v0 := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		v := v0
+ 		v[:][0]++
+-		println(v[0], s[i][0])
++		println(v[0], v0[0])
+ 	}
+ }
+ 
+@@ -122,37 +122,37 @@
+ // declaration in the body block reassigns "v": lifting "v" to the range scope
+ // would turn the reassignment into a redeclaration of an unused inner "v".
+ func firstAssignRedeclaredInBody(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		v := s[i]
++	for _, v0 := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		v := v0
+ 		println(v)
+-		v, extra := s[i]+1, 2
++		v, extra := v0+1, 2
+ 		println(extra)
+ 	}
+ }
+ 
+ // Don't choose the blank identifier for the slice var name.
+ func indexNameBlank(_s []int) {
+-	for i := len(_s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(_s[i])
++	for _, v := range slices.Backward(_s) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(v)
+ 	}
+ }
+ 
+ // A declaration within the body shadows the preferred name ("v") at the
+ // second s[i], so a fresh name ("v0") must be chosen.
+ func innerDeclShadowsLater(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(s[i])
++	for _, v0 := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(v0)
+ 		v := "str"
+-		println(s[i], v)
++		println(v0, v)
+ 	}
+ }
+ 
+ // Same, but the shadowing declaration is in a nested block.
+ func innerDeclShadowsNested(s []int, cond bool) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for _, v0 := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
+ 		if cond {
+ 			v := "str"
+-			println(s[i], v)
++			println(v0, v)
+ 		}
+ 	}
+ }
+@@ -160,8 +160,8 @@
+ // A declaration within the body that does not shadow the preferred name at
+ // any s[i] is fine; the range variable may be shadowed after its last use.
+ func innerDeclAfterLastUse(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(s[i])
++	for _, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(v)
+ 		v := "str"
+ 		println(v)
+ 	}
+@@ -171,9 +171,9 @@
+ // itself declared within the body; must fall through to "v1".
+ func freshNameCollidesInner(s []int) {
+ 	v := 1
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for _, v1 := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
+ 		v0 := "str"
+-		println(s[i], v, v0)
++		println(v1, v, v0)
+ 	}
+ }
+ 
+@@ -181,8 +181,8 @@
+ // renamed, since the body refers to it. The range expression is evaluated
+ // before the range variables are in scope, so this is valid.
+ func firstAssignShadowsSlice(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		s := s[i]
++	for _, s := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++
+ 		println(s + 1)
+ 	}
+ }
+@@ -191,8 +191,8 @@
+ // renamed, since the body refers to it. The index is dropped, since the
+ // element variable shadows it for the rest of the body.
+ func firstAssignShadowsIndex(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		i := s[i]
++	for _, i := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++
+ 		println(i + 1)
+ 	}
+ }
+@@ -201,11 +201,11 @@
+ // s[i], so it cannot be adopted; keep the declaration and choose a fresh
+ // name ("v0") for the range variable.
+ func firstAssignShadowedLater(s []int, cond bool) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		v := s[i]
++	for _, v0 := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		v := v0
+ 		if cond {
+ 			v := "str"
+-			println(s[i], v)
++			println(v0, v)
+ 		}
+ 		println(v)
+ 	}
+@@ -213,14 +213,14 @@
+ 
+ // Index used for something other than s[i] — keep both i and v.
+ func indexUsedElsewhere(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(i, s[i])
++	for i, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(i, v)
+ 	}
+ }
+ 
+ // Index used only for non-slice purpose (no s[i] at all).
+ func indexNoSliceAccess(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for i := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
+ 		println(i)
+ 	}
+ }
+@@ -271,8 +271,8 @@
+ // Should work with a named slice variable.
+ func namedSlice() {
+ 	nums := []string{"a", "b", "c"}
+-	for i := len(nums) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(nums[i])
++	for _, num := range slices.Backward(nums) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(num)
+ 	}
+ }
+ 
+@@ -406,15 +406,15 @@
+ 
+ // SHOULD fire: method call with value receiver does not mutate element
+ func indexExprValueReceiver(s []stringer) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		_ = s[i].String()
++	for _, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		_ = v.String()
+ 	}
+ }
+ 
+ // SHOULD fire: method call with pointer receiver type and pointer receiver value does not mutate
+ func indexExprPtrValueReceiver(s []*stringer) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		_ = s[i].StringPtr()
++	for _, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		_ = v.StringPtr()
+ 	}
+ }
+ 
+@@ -428,15 +428,15 @@
+ 
+ // SHOULD fire: slice of slices is indirect reference
+ func indexExprSliceOfSlices(s [][]int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		s[i][0]++
++	for _, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		v[0]++
+ 	}
+ }
+ 
+ // SHOULD fire: slice of pointers is indirect reference
+ func indexExprPointerSlice(s []*item) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		s[i].n++
++	for _, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		v.n++
+ 	}
+ }
+ 
+@@ -457,8 +457,8 @@
+ 
+ // SHOULD fire: index expression used as index of another slice which is mutated
+ func indexExprUsedAsIndex(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		s[s[i]] = 5
++	for _, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		s[v] = 5
+ 	}
+ }
+ 
+@@ -467,9 +467,9 @@
+ // iteration, whereas the range variable is assigned once per outer
+ // iteration, so deleting it would make "v *= 2" accumulate.
+ func declInNestedLoop(items []int, n int) {
+-	for i := len(items) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		for j := 0; j < n; j++ {
+-			v := items[i]
++	for _, item := range slices.Backward(items) { // want "backward loop over slice can be modernized using slices.Backward"
++		for range n {
++			v := item
+ 			v *= 2
+ 			println(v)
+ 		}
+@@ -479,9 +479,9 @@
+ // Similarly for a declaration within a function literal, which may be
+ // called any number of times per iteration.
+ func declInFuncLit(items []int) {
+-	for i := len(items) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for _, item := range slices.Backward(items) { // want "backward loop over slice can be modernized using slices.Backward"
+ 		f := func() {
+-			v := items[i]
++			v := item
+ 			v *= 2
+ 			println(v)
+ 		}
+@@ -493,9 +493,9 @@
+ // A declaration in a nested block is not adopted either: it is executed at
+ // most once per iteration, and never when the branch is not taken.
+ func declInBlock(items []int, cond bool) {
+-	for i := len(items) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for _, item := range slices.Backward(items) { // want "backward loop over slice can be modernized using slices.Backward"
+ 		if cond {
+-			v := items[i]
++			v := item
+ 			println(v)
+ 		}
+ 	}
+@@ -504,10 +504,10 @@
+ // A backward goto may re-execute a declaration that is not the first
+ // statement of the body, so it is not adopted either.
+ func declAfterLabel(items []int, cond bool) {
+-	for i := len(items) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for _, item := range slices.Backward(items) { // want "backward loop over slice can be modernized using slices.Backward"
+ 	again:
+ 		println("x")
+-		v := items[i]
++		v := item
+ 		v *= 2
+ 		println(v)
+ 		if cond {
+@@ -519,9 +519,9 @@
+ // Nor is a labeled declaration, which is not a statement of the body but
+ // the body of a LabeledStmt.
+ func labeledDecl(items []int, cond bool) {
+-	for i := len(items) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for _, item := range slices.Backward(items) { // want "backward loop over slice can be modernized using slices.Backward"
+ 	again:
+-		v := items[i]
++		v := item
+ 		v *= 2
+ 		println(v)
+ 		if cond {
+@@ -548,7 +548,7 @@
+ // SHOULD fire: the slice expression has side effects, but the body
+ // does not index it, so it is still evaluated only once.
+ func sliceExprWithSideEffectsNotIndexed() {
+-	for i := len(next()) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for i := range slices.Backward(next()) { // want "backward loop over slice can be modernized using slices.Backward"
+ 		println(i)
+ 	}
+ }
+@@ -587,8 +587,8 @@
+ 
+ // SHOULD fire: reading a slice field through a pointer is safe.
+ func sliceFieldReadOnly(ptr *sliceHolder) {
+-	for i := len(ptr.items) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(ptr.items[i])
++	for _, v := range slices.Backward(ptr.items) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(v)
+ 	}
+ }
+ 
+@@ -629,7 +629,7 @@
+ // SHOULD fire: the body only reads i, so changing s does not affect
+ // the fixed iteration count established by len(s) in the original loop.
+ func sliceReassignedNotIndexed(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
++	for i := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
+ 		s = nil
+ 		println(i)
+ 	}
+@@ -638,8 +638,8 @@
+ // SHOULD fire: assignments to a shadowing variable do not change the
+ // slice used by the loop.
+ func shadowedSliceReassigned(s []int) {
+-	for i := len(s) - 1; i >= 0; i-- { // want "backward loop over slice can be modernized using slices.Backward"
+-		println(s[i])
++	for _, v := range slices.Backward(s) { // want "backward loop over slice can be modernized using slices.Backward"
++		println(v)
+ 		{
+ 			s := []int{10, 20}
+ 			s = nil

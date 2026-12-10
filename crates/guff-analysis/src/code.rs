@@ -671,17 +671,37 @@ fn call_refers_to(pass: &Pass<'_>, call: &guff::ast::CallExpr, obj: ObjectId) ->
 /// because a call is dynamic. Two syncthing files and three others in the corpus
 /// hang on exactly that.
 ///
-/// Composite and type-literal operands (`func(){}`, `struct{…}`, an interface
-/// literal) answer `false`: upstream compares them structurally, but no caller
-/// here needs it and a wrong `true` is the dangerous direction.
+/// Composite literals compare structurally, as upstream does
+/// (slicesbackward's `for i := len([]int{1, 2}) - 1 …{ []int{1, 2}[i] }`).
+/// Function literals and struct/interface/func type literals still answer
+/// `false`: upstream compares them structurally too, but no caller here needs
+/// it and a wrong `true` is the dangerous direction.
 pub fn equal_syntax(a: &Expr, b: &Expr) -> bool {
+    equal_with(a, b, &|x, y| x.name == y.name)
+}
+
+/// `astutil.Equal(x, y, identical)` (x/tools `internal/astutil/equal.go:22`):
+/// [`equal_syntax`]'s structural comparison, with every identifier pair —
+/// including a selector's `Sel` — decided by `identical`. modernize's
+/// slicesbackward (v0.53.0) passes "same name and same object" so that a slice
+/// shadowed in the loop body is not the loop's slice.
+pub fn equal_with(a: &Expr, b: &Expr, identical: &dyn Fn(&guff::ast::Ident, &guff::ast::Ident) -> bool) -> bool {
     use guff::ast::Expr as E;
+    let equal_syntax = |x: &Expr, y: &Expr| equal_with(x, y, identical);
+    let equal_syntax_opt = |x: Option<&Expr>, y: Option<&Expr>| match (x, y) {
+        (None, None) => true,
+        (Some(x), Some(y)) => equal_with(x, y, identical),
+        _ => false,
+    };
+    let equal_syntax_list = |x: &[Expr], y: &[Expr]| {
+        x.len() == y.len() && x.iter().zip(y.iter()).all(|(x, y)| equal_with(x, y, identical))
+    };
     match (a, b) {
-        (E::Ident(x), E::Ident(y)) => x.name == y.name,
+        (E::Ident(x), E::Ident(y)) => identical(x, y),
         (E::BasicLit(x), E::BasicLit(y)) => x.kind == y.kind && x.value == y.value,
         (E::ParenExpr(x), E::ParenExpr(y)) => equal_syntax(&x.x, &y.x),
         (E::SelectorExpr(x), E::SelectorExpr(y)) => {
-            x.sel.name == y.sel.name && equal_syntax(&x.x, &y.x)
+            identical(&x.sel, &y.sel) && equal_syntax(&x.x, &y.x)
         }
         (E::IndexExpr(x), E::IndexExpr(y)) => {
             equal_syntax(&x.x, &y.x) && equal_syntax(&x.index, &y.index)
@@ -723,20 +743,13 @@ pub fn equal_syntax(a: &Expr, b: &Expr) -> bool {
             equal_syntax(&x.key, &y.key) && equal_syntax(&x.value, &y.value)
         }
         (E::ChanType(x), E::ChanType(y)) => x.dir == y.dir && equal_syntax(&x.value, &y.value),
+        (E::CompositeLit(x), E::CompositeLit(y)) => {
+            x.incomplete == y.incomplete
+                && equal_syntax_opt(x.ty.as_deref(), y.ty.as_deref())
+                && equal_syntax_list(&x.elts, &y.elts)
+        }
         _ => false,
     }
-}
-
-fn equal_syntax_opt(a: Option<&Expr>, b: Option<&Expr>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(x), Some(y)) => equal_syntax(x, y),
-        _ => false,
-    }
-}
-
-fn equal_syntax_list(a: &[Expr], b: &[Expr]) -> bool {
-    a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| equal_syntax(x, y))
 }
 
 /// Reports whether two expressions denote the same non-dynamic value.

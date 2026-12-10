@@ -1,0 +1,63 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-slicesbackward-v053
+# Produced by running golangci-lint on compat/golden/cases/modernize-slicesbackward-v053/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+extra/slicesbackward_v053_extra.go:26:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:33:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:93:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:101:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:108:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:111:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:114:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:117:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:120:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:123:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:130:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:139:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:149:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:156:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:163:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+extra/slicesbackward_v053_extra.go:170:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:16:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:25:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:34:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:45:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:54:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:62:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:70:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:78:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:86:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:94:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:104:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:114:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:125:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:135:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:143:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:152:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:163:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:174:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:184:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:194:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:204:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:216:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:223:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:274:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:409:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:416:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:431:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:438:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:460:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:470:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:471:7:modernize::rangeint: for loop can be modernized using range over int
+slicesbackward/slicesbackward.go:482:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:496:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:507:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:522:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:551:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:590:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:632:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
+slicesbackward/slicesbackward.go:641:6:modernize::slicesbackward: backward loop over slice can be modernized using slices.Backward
