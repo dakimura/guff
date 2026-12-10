@@ -1,0 +1,45 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-taint-sinks2
+# Produced by running golangci-lint on compat/golden/cases/gosec-taint-sinks2/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+p/g702.go:22:25:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g702.go:23:25:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g702.go:28:25:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g702.go:29:25:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g702.go:31:25:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g702.go:36:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+p/g702.go:37:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+p/g702.go:42:25:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g702.go:52:25:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g702.go:53:25:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g702.go:54:25:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g702.go:65:7:gosec:high:G702: Command injection via taint analysis: os/exec.CommandContext
+p/g706.go:14:11:gosec:low:G706: Log injection via taint analysis: log/slog.Info
+p/g706.go:16:18:gosec:low:G706: Log injection via taint analysis: log/slog.InfoContext
+p/g706.go:17:18:gosec:low:G706: Log injection via taint analysis: log/slog.WarnContext
+p/g706.go:18:19:gosec:low:G706: Log injection via taint analysis: log/slog.ErrorContext
+p/g706.go:19:19:gosec:low:G706: Log injection via taint analysis: log/slog.DebugContext
+p/g706.go:21:10:gosec:low:G706: Log injection via taint analysis: log/slog.Log
+p/g706.go:23:15:gosec:low:G706: Log injection via taint analysis: log/slog.LogAttrs
+p/g706.go:46:8:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Info
+p/g706.go:47:8:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Warn
+p/g706.go:48:9:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Error
+p/g706.go:49:9:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Debug
+p/g706.go:51:15:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).InfoContext
+p/g706.go:52:15:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).WarnContext
+p/g706.go:53:16:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).ErrorContext
+p/g706.go:54:16:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).DebugContext
+p/g706.go:56:7:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Log
+p/g706.go:58:12:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).LogAttrs
+p/g706.go:65:8:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Info
+p/g706.go:70:21:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Warn
+p/g706.go:71:37:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Error
+p/g706.go:72:52:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Info
+p/g706.go:81:12:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Info
+p/g706.go:91:8:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Info
+p/g706.go:92:12:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).LogAttrs
+p/g706.go:121:8:gosec:low:G706: Log injection via taint analysis: (*log/slog.Logger).Info

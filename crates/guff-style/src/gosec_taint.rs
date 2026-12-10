@@ -10,7 +10,7 @@
 //! | G702 | Command injection | `os/exec.Command*`, `syscall.Exec` / `ForkExec` / `StartProcess`, `os.StartProcess` |
 //! | G703 | Path traversal | the `os` / `io/ioutil` / `path/filepath` file API, plus `http.ServeFile{,FS}` |
 //! | G704 | SSRF | `http.Get`/`Post`/`Head`/`PostForm`, `http.NewRequest{,WithContext}`, the `(*http.Client)` methods, `net.Dial{,Timeout}`, `net.LookupHost`, `httputil.NewSingleHostReverseProxy` |
-//! | G706 | Log injection | `log.*`, and `log/slog`'s four level functions — **message argument only** |
+//! | G706 | Log injection | `log.*`, and `log/slog`'s level functions (plus `*Context` / `Log` / `LogAttrs`) and `(*slog.Logger)` methods — **message argument only** |
 //! | G705 | XSS | `(http.ResponseWriter).Write`, the `fmt.Fprint*` / `io.WriteString` family **when the writer is an `http.ResponseWriter`**, and the `html/template` unsafe-string conversions |
 //! | G710 | Open redirect | `http.Redirect`, **URL argument only** |
 //!
@@ -89,16 +89,17 @@
 //! `*ssa.Slice`; guff passes them individually and records the spread in
 //! `CallCommon::ellipsis`. For an all-arguments sink the answer is the same
 //! either way — upstream reaches the elements through the array's `Alloc`
-//! referrers. It matters for `CheckArgs`, and there the indices still line up:
-//! every index any of these four rules names is a **fixed** parameter
-//! (`slog.Warn`'s `msg`, `http.Redirect`'s `url`), which precedes the variadic
-//! one.
+//! referrers. It matters for `CheckArgs`: an index of a **fixed** parameter
+//! (`slog.Warn`'s `msg`, `http.Redirect`'s `url`) lines up as is, but
+//! `exec.CommandContext`'s `CheckArgs: [1, 2]` names the variadic parameter
+//! itself, so [`Taint::analyze_function_sinks`] reads that index as "every
+//! argument from here on" for a non-spread call.
 
 use std::collections::{HashMap, HashSet};
 
 use guff_analysis::callcheck::{render_type, static_callee};
 use guff_analysis::referrers;
-use guff_ssa::function::Function;
+use guff_ssa::function::{BuildStrategy, Function};
 use guff_ssa::ids::{FuncId, InstrId};
 use guff_ssa::instr::{CallCommon, InstrData};
 use guff_ssa::program::{value_type_of, Program};
@@ -137,11 +138,9 @@ struct Sink {
     method: &'static str,
     /// The method sink is declared on `*T` rather than `T`. Only consulted for
     /// a static method call; upstream's invoke branch ignores it, because an
-    /// interface method has no pointer-ness to compare against — and G705's one
-    /// method sink is on an interface, so **nothing here sets it yet**. It is
-    /// carried because the static branch compares it, and dropping it would let
-    /// a `(T).M` sink match a `(*T).M` call. The rules that would set it are
-    /// upstream's SQL ones (`(*database/sql.DB).Query`), which are not ported.
+    /// interface method has no pointer-ness to compare against. G704's
+    /// `(*http.Client)` methods and G706's `(*slog.Logger)` methods set it; the
+    /// static branch compares it so a `(T).M` sink cannot match a `(*T).M` call.
     pointer: bool,
     /// Argument positions to check. Empty means every argument, which is what
     /// most of gosec's sinks say — `os.WriteFile(path, data, perm)` fires on
@@ -257,7 +256,9 @@ static G702: TaintRule = TaintRule {
     // is later `Run`, `Start`ed and `Wait`ed is one finding.
     sinks: &[
         Sink::func("os/exec", "Command", &[]),
-        Sink::func("os/exec", "CommandContext", &[]),
+        // gosec v2.30.0: `ctx` is arg 0 and is not a command, so only the name
+        // (arg 1) and the argv slice (arg 2) are checked.
+        Sink::func("os/exec", "CommandContext", &[1, 2]),
         Sink::func("os", "StartProcess", &[]),
         Sink::func("syscall", "Exec", &[]),
         Sink::func("syscall", "ForkExec", &[]),
@@ -353,6 +354,25 @@ static G706: TaintRule = TaintRule {
         Sink::func("log/slog", "Warn", &[0]),
         Sink::func("log/slog", "Error", &[0]),
         Sink::func("log/slog", "Debug", &[0]),
+        // gosec v2.30.0: the same `msg`, after `ctx` (and `level`).
+        Sink::func("log/slog", "InfoContext", &[1]),
+        Sink::func("log/slog", "WarnContext", &[1]),
+        Sink::func("log/slog", "ErrorContext", &[1]),
+        Sink::func("log/slog", "DebugContext", &[1]),
+        Sink::func("log/slog", "Log", &[2]),
+        Sink::func("log/slog", "LogAttrs", &[2]),
+        // The `(*slog.Logger)` methods, called statically, so the receiver is
+        // args[0] and every index above shifts by one.
+        Sink::ptr_method("log/slog", "Logger", "Info", &[1]),
+        Sink::ptr_method("log/slog", "Logger", "Warn", &[1]),
+        Sink::ptr_method("log/slog", "Logger", "Error", &[1]),
+        Sink::ptr_method("log/slog", "Logger", "Debug", &[1]),
+        Sink::ptr_method("log/slog", "Logger", "InfoContext", &[2]),
+        Sink::ptr_method("log/slog", "Logger", "WarnContext", &[2]),
+        Sink::ptr_method("log/slog", "Logger", "ErrorContext", &[2]),
+        Sink::ptr_method("log/slog", "Logger", "DebugContext", &[2]),
+        Sink::ptr_method("log/slog", "Logger", "Log", &[3]),
+        Sink::ptr_method("log/slog", "Logger", "LogAttrs", &[3]),
     ],
     sanitizers: &[
         Sanitizer { pkg: "strings", method: "ReplaceAll" },
@@ -784,7 +804,7 @@ impl Taint<'_> {
         }
         // Collected first: the instruction arena is borrowed from `self.prog`,
         // and judging an argument needs `&mut self` for the parameter cache.
-        let mut candidates: Vec<(InstrId, &'static Sink, Vec<Value>)> = Vec::new();
+        let mut candidates: Vec<(InstrId, &'static Sink, Vec<Value>, Option<usize>)> = Vec::new();
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
                 // `analyzeFunctionSinks` looks at `*ssa.Call` only: a `go` or
@@ -795,11 +815,12 @@ impl Taint<'_> {
                 let Some(sink) = self.sink_of(fid, &call.call) else {
                     continue;
                 };
-                candidates.push((iid, sink, call.call.args.clone()));
+                let tail = self.variadic_tail_start(fid, &call.call);
+                candidates.push((iid, sink, call.call.args.clone(), tail));
             }
         }
         let mut hits: Vec<(InstrId, &'static Sink)> = Vec::new();
-        for (iid, sink, all_args) in candidates {
+        for (iid, sink, all_args, tail) in candidates {
             // `guardsSatisfied` runs before the argument selection, not after:
             // a guarded sink whose writer is `os.Stderr` is not a sink at all,
             // however tainted the rest of the call is.
@@ -809,10 +830,20 @@ impl Taint<'_> {
             let args: Vec<Value> = if sink.check_args.is_empty() {
                 all_args
             } else {
-                sink.check_args
-                    .iter()
-                    .filter_map(|&i| all_args.get(i).copied())
-                    .collect()
+                // `CheckArgs` indexes go/ssa's operands, where a non-spread
+                // variadic tail is one packed slice. guff passes the tail
+                // through individually, so the variadic parameter's index
+                // (`exec.CommandContext`'s argv, arg 2) stands for every
+                // argument from there on, and an index past it for none.
+                let mut picked = Vec::new();
+                for &i in sink.check_args {
+                    match tail {
+                        Some(t) if i == t => picked.extend(all_args.iter().skip(t).copied()),
+                        Some(t) if i > t => {}
+                        _ => picked.extend(all_args.get(i).copied()),
+                    }
+                }
+                picked
             };
             if args
                 .into_iter()
@@ -834,10 +865,25 @@ impl Taint<'_> {
 
     // -- configuration lookups ---------------------------------------------
 
-    /// `(package path, name, has receiver)` of a call's static callee.
-    fn callee_of(&self, common: &CallCommon) -> Option<(String, String, bool)> {
+    /// The static callee, unless it is a synthetic wrapper. Upstream reads the
+    /// package from `callee.Pkg`, which go/ssa leaves nil on thunks
+    /// (`(*slog.Logger).InfoContext(l, ctx, msg)`), bound-method closures and
+    /// promotion wrappers, so none of them is ever a sink, sanitizer or source.
+    /// guff's wrappers carry the method's object, and a thunk's signature has
+    /// no receiver — matching it would hit the *package* function of the same
+    /// name (`slog.InfoContext`) with every argument shifted by one.
+    fn non_synthetic_callee(&self, common: &CallCommon) -> Option<&Function> {
         let fid = static_callee(common)?;
         let f = self.prog.functions.get(fid);
+        if matches!(f.build_strategy, BuildStrategy::Wrapper | BuildStrategy::Bound) {
+            return None;
+        }
+        Some(f)
+    }
+
+    /// `(package path, name, has receiver)` of a call's static callee.
+    fn callee_of(&self, common: &CallCommon) -> Option<(String, String, bool)> {
+        let f = self.non_synthetic_callee(common)?;
         let obj = f.object?;
         let pkg = obj.pkg(&self.prog.object_arena)?;
         Some((
@@ -1020,8 +1066,7 @@ impl Taint<'_> {
         &self,
         common: &CallCommon,
     ) -> Option<(String, String, Option<(String, bool)>)> {
-        let fid = static_callee(common)?;
-        let f = self.prog.functions.get(fid);
+        let f = self.non_synthetic_callee(common)?;
         let obj = f.object?;
         let pkg = obj.pkg(&self.prog.object_arena)?;
         let recv = func_recv_type(self.prog, f).and_then(|rt| {
@@ -1881,9 +1926,11 @@ impl Taint<'_> {
     /// guff records the spread in [`CallCommon::ellipsis`] and passes the tail
     /// through as ordinary arguments rather than building the array, so an
     /// analyzer that wants go/ssa's *view* of the operands has to subtract the
-    /// tail back out. Only [`Self::value_reachable_from_params`] wants that —
-    /// the main taint walk mirrors `isTainted`, which reaches varargs through
-    /// the `IndexAddr` stores and so needs the whole argument list.
+    /// tail back out. [`Self::value_reachable_from_params`] wants that, and so
+    /// does the `CheckArgs` selection in [`Self::analyze_function_sinks`],
+    /// whose indices are go/ssa operand positions — the taint walk itself
+    /// mirrors `isTainted`, which reaches varargs through the `IndexAddr`
+    /// stores and so needs the whole argument list.
     fn variadic_tail_start(&self, fid: FuncId, common: &CallCommon) -> Option<usize> {
         if common.ellipsis {
             return None;

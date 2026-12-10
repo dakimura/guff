@@ -1,0 +1,23 @@
+# Golden case: gosec v2.30.0 taint sink tables (PHASE10-LEDGER linters-b gosec
+# #5 and #6). G706 gains the slog *Context / Log / LogAttrs functions and the
+# (*slog.Logger) methods, each checking only the message argument; G702's
+# exec.CommandContext checks args 1 and 2 (name, argv) and no longer the ctx.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G702
+        - G706
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
