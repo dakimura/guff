@@ -12,9 +12,9 @@
     "peak_rss_bytes": 1991802880
   },
   "compat": {
-    "guff_issues": 58,
-    "golangci_issues": 58,
-    "both": 58,
+    "guff_issues": 56,
+    "golangci_issues": 56,
+    "both": 56,
     "guff_only": 0,
     "golangci_only": 0,
     "precision": 1.0,

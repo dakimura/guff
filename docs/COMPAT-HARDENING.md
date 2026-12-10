@@ -40073,3 +40073,4 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **#17**: fix の値変数名を逐語移植（first `name := s[i]` は shadowed でも mutated でもないときだけ採用。chooseValueName は universe 名・`_` を避け、先頭 `_` なら `v`。fresh は置換で消える use を数えない）。
 - **golden/fix**: 新 case `modernize-slicesbackward-v053`（v0.53.0 testdata 全体＋自前 17 形、55 keys）が 2.16.0 と完全一致（修正前は過剰 8）。fix も一致。helm の allowlist 1 行（index.go:374）を削除。regress-full の prometheus 2 件（slicesbackward）も同じ原因。
 - **共有ヘルパ**: `equal_with` は composite literal も構造で比べる（上流どおり。他の `equal_syntax` 呼び出し元は golden 全体で不変）。`operand_is_array` は `info.TypeOf` と同じく ident なら object の型に落ちる。#18 は rangeint・stringscut の `IsAssignedOrAddressTaken` にも効く（v0.53.0 の上流も同じ helper）。
+- **regress-full**: 2.16.0 の golangci は prometheus で 56 件（slicesbackward 2 件減）。guff も 56/56 になったが baseline の compat ブロックが 2.15.0 の 58 のままで `both 56 < floor 58` になるので、compat ブロックだけ 56 に記録し直した（wall/RSS は不変。regress/README の履歴に理由）。
