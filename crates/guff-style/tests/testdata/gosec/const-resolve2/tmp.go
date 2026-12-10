@@ -34,6 +34,9 @@ func temps(name string, data []byte) {
 	_ = os.WriteFile(tmpFile, data, 0o600)              // os.WriteFile
 	_ = ioutil.WriteFile(varTmpDir+"/f", data, 0o600)   // ioutil.WriteFile, constant +
 	_ = os.WriteFile(filepath.Join(homeFile, name), data, 0o600)
+	_, _ = os.Create(filepath.Join("/tmp", name) + ".x") // Join as the leftmost operand
+	_, _ = os.Create(os.TempDir() + "/x")                // os.TempDir as the leftmost operand
+	_, _ = os.Create(("/tmp/" + name) + "x")             // parens are not stripped
 
 	local := "/tmp/g"
 	_, _ = os.Create(local) // variable

@@ -17,8 +17,10 @@ p/bind.go:33:9:gosec:medium:G102: Binds to all network interfaces
 p/bind.go:34:9:gosec:medium:G102: Binds to all network interfaces
 p/bind.go:36:9:gosec:medium:G102: Binds to all network interfaces
 p/bind.go:37:9:gosec:medium:G102: Binds to all network interfaces
-p/bind.go:41:9:gosec:medium:G102: Binds to all network interfaces
-p/bind.go:44:9:gosec:medium:G102: Binds to all network interfaces
+p/bind.go:39:9:gosec:medium:G102: Binds to all network interfaces
+p/bind.go:40:9:gosec:medium:G102: Binds to all network interfaces
+p/bind.go:43:9:gosec:medium:G102: Binds to all network interfaces
+p/bind.go:46:9:gosec:medium:G102: Binds to all network interfaces
 p/rsa.go:17:9:gosec:medium:G403: RSA keys should be at least 2048 bits
 p/rsa.go:19:9:gosec:medium:G403: RSA keys should be at least 2048 bits
 p/rsa.go:21:9:gosec:medium:G403: RSA keys should be at least 2048 bits
@@ -26,6 +28,8 @@ p/rsa.go:23:9:gosec:medium:G403: RSA keys should be at least 2048 bits
 p/rsa.go:24:9:gosec:medium:G403: RSA keys should be at least 2048 bits
 p/rsa.go:25:9:gosec:medium:G403: RSA keys should be at least 2048 bits
 p/rsa.go:26:9:gosec:medium:G403: RSA keys should be at least 2048 bits
+p/rsa.go:29:9:gosec:medium:G403: RSA keys should be at least 2048 bits
+p/rsa.go:30:9:gosec:medium:G403: RSA keys should be at least 2048 bits
 p/tmp.go:20:9:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile
 p/tmp.go:21:9:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile
 p/tmp.go:23:9:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile
@@ -39,3 +43,5 @@ p/tmp.go:32:9:gosec:medium:G303: File creation in shared tmp directory without u
 p/tmp.go:33:9:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile
 p/tmp.go:34:6:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile
 p/tmp.go:35:6:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile
+p/tmp.go:37:9:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile
+p/tmp.go:38:9:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile

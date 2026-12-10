@@ -26,6 +26,8 @@ func keys(n int) {
 	_, _ = rsa.GenerateKey(rand.Reader, 1024.0)         // untyped float constant
 	_, _ = rsa.GenerateKey(rand.Reader, weakBits*2)     // 2048
 	_, _ = rsa.GenerateKey(rand.Reader, n)              // not a constant
+	_, _ = rsa.GenerateKey(rand.Reader, -1)             // negative constant
+	_, _ = rsa.GenerateKey(rand.Reader, 'a')            // rune constant
 
 	bits := 1024
 	_, _ = rsa.GenerateKey(rand.Reader, bits) // variable

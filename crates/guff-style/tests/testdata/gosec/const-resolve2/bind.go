@@ -36,6 +36,8 @@ func bind(port string, cfg *tls.Config) {
 	_, _ = net.Listen("tcp", pkgVarAddr)           // package var with a literal
 	_, _ = tls.Listen("tcp", "[::]:8443", cfg)     // crypto/tls
 	_, _ = tls.Listen("tcp", loopback, cfg)        // crypto/tls, not all interfaces
+	_, _ = net.Listen("tcp", anyAddr+port)         // leading operand is a named constant
+	_, _ = net.Listen("tcp", (":"+port)+"/x")      // parenthesized + inside +
 
 	local := "0.0.0.0:2"
 	_, _ = net.Listen("tcp", local) // local var with a literal

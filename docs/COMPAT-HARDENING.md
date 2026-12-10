@@ -40087,5 +40087,5 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **#13 G102**: regex を `^(0\.0\.0\.0|\[::\]|:).*$` に（`"0a0b0c0:1"` は出なくなり `[::]` が出る）。第 2 引数は `listenAddressValues` どおり String 定数→ident の literal（`GetIdentStringValues`）→括弧→`+` の左オペランド（`":"+port`、`prefix+":3"`）。
 - **#15 G403**: bits を `rsaKeyBits`（Int 定数の `Int64Val`、無ければ `GetInt`）で。`file_mode_value` をそのまま使う。
 - **#16 G303**: `tempPathValue`（String 定数→`GetString`）。`+` の fallback は上流の `GetBinaryExprOperands(be)[0]` で**最左の葉**まで降りる。旧実装は `be.x` を 1 段ずつ再帰していたので、定数解決を足すと内側の和（`"/tm"+"p/"`）を丸ごと解いて過剰報告になる（fixture に入れた）。
-- **golden**: 新 case `gosec-const-resolve2`（自前 3 ファイル、G102 21 形・G403 13 形・G303 18 形）。2.15.0 13 件 → 2.16.0 33 件で、guff は 33/33 一致。既存 `gosec`（350）・`gosec-const-resolve`（25）も不変。上流 `--fix` は何も書き換えない。
+- **golden**: 新 case `gosec-const-resolve2`（自前 3 ファイル、G102 23 形・G403 15 形・G303 21 形）。2.15.0 15 件 → 2.16.0 39 件で、guff は 39/39 一致。既存 `gosec`（350）・`gosec-const-resolve`（25）も不変。上流 `--fix` は何も書き換えない。
 
