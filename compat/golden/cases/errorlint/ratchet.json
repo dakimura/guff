@@ -1,6 +1,0 @@
-{
-  "missing": 0,
-  "extra": 6,
-  "why": "golangci-lint 2.16.0 (go-errorlint v1.9.1) resolves the compared operand through *types.Var instead of the parser's Ident.Obj, so package variables declared in another file are followed to their sentinel assignment and the 6 crossfile findings are gone upstream; guff still reports them.",
-  "target": "0/0 — docs/PHASE10-LEDGER.md linters-c errorlint #1 #2 #5 #6 (drop has_parser_obj)."
-}

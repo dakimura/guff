@@ -115,3 +115,19 @@ func CompareSwitchOnNothing() {
 		fmt.Println("foo")
 	}
 }
+
+type IsNoResult struct{}
+
+// Not a valid Is method: it has no result. Must not crash the linter.
+func (IsNoResult) Is(err error) {
+	if err == ErrFoo { // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
+		fmt.Println("foo")
+	}
+}
+
+type IsTwoParams struct{}
+
+// Not a valid Is method: two parameters declared in a single field.
+func (IsTwoParams) Is(a, b error) bool {
+	return a == b // want `comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error`
+}

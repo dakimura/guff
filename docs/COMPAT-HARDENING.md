@@ -40055,3 +40055,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **#12**: generic な defined type（instance も＝origin の TypeParams）を実装型の候補と identical の表から外す。case の `G[int]`・`*PG[int]`・それらの alias は何も消さない。
 - **#13**: 型パラメータを持つ alias の名前に `[…]` を付ける（`*A or *GA[…]`、`*B or GP[…]`）。
 - **golden**: 新 case `exhaustive-v018-typeswitch`（v0.18.0 testdata の caseinterface・generic に本体を足したもの＋自前の shapes、24 keys）は 2.16.0 と完全一致（2.15.0 とは 53 行の差）。v0.18 の typeswitch testdata 全体（119 件）でも、残る差は #9 の `order of cases makes it impossible …` 31 行だけ。ratchet は typeparam-case 31/14 → **30/0**、upstream-typeswitch 5/1 → **5/0**（どちらも残りは #9）。
+
+### 2026-12-10 — errorlint v1.9.1 の比較判定（Phase 10 linters-c errorlint #1・#2・#5・#6）
+
+- **#1**: 既定の allow-list に `io.EOF` ×3（`(*encoding/json/jsontext.Decoder).ReadToken`・`.ReadValue`・`encoding/json/v2.UnmarshalDecode`）。上流の表と guff の表を機械的に突き合わせ、差はこの 3 行だけだった。
+- **#2**: `assigningCallExprs` の入口を `ObjectOf(subject).(*types.Var)` に合わせ、`has_parser_obj`（go/parser のファイル単位解決の再現）を削除。別ファイルで宣言した package 変数も代入元を追う。crossfile fixture のコメントを v1.9.1 の挙動に書き直した。
+- **#5**: 両辺が error で左辺だけが package 変数（`isPackageLevelVar`：Uses が field でない Var で親が package scope。unparen・selector の Sel も見る）なら、fix を `errors.Is(err, Sentinel)` の順にする。診断は不変で fix tier だけが見る。
+- **#6**: `Is` メソッドの判定を Signature で：受信者あり・引数 1 個で `String()=="error"`・結果 1 個で `"bool"`。`String()` 比較なので **`type E = error` の引数や `type B = bool` の結果は Is メソッド扱いされず報告される**（2.16.0 で実測）。結果なし・`(a, b error)`・可変長・結果 2 個も報告。名前付き結果・ポインタ受信者・generic 受信者・内側の関数リテラルは免除。
+- **golden**: errorlint-upstream 系 3 case の testdata を `upstream-v1.9.1` に差し替え（allowedcrossfile・codeberg-117・options/{isolation,withoutAsserts,withoutComparison} を追加。codeberg-117 は go1.27.1 で json/v2 が素で build できる）。errorlint case に `v191/{compare,is}.go`（#5 の 11 形・#6 の 14 形）を追加。4 case とも 2.16.0 と完全一致し、ratchet 0/6 は 0/0 になったので ratchet.json を削除。
+- **fix**: 4 case の expected/pending を 2.16.0 で撮り直した。pending の残りは #7・#8（errors.AsType・type switch の fix）と、既存の value switch の fix（`switch err { case pkg.ErrShape: }`）。`errors.Is(` の引数順の差は 0。v1.9.1 の errorassert.go に増えた複合条件・else-if の形では guff の v1.9.0 形の if-init fix（#7）が構文を壊すので、そのファイルに gofmt が掛からず行頭インデントも崩れる（pending にそのまま記録。#7 で解消する）。

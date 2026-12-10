@@ -166,3 +166,19 @@ func UsingErrorsIsWithCustomIs() {
 		fmt.Println("is my error")
 	}
 }
+
+// This should be flagged - the sentinel error is on the left hand side
+func CompareReversed() {
+	err := doSomething()
+	if ErrSentinel == err { // want "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error"
+		fmt.Println("sentinel error")
+	}
+}
+
+// This should be flagged - the sentinel error from another package is on the left hand side
+func CompareReversedQualified() {
+	err := doAnotherThing()
+	if io.ErrUnexpectedEOF != err { // want "comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error"
+		fmt.Println("not EOF")
+	}
+}

@@ -54,14 +54,14 @@ golden 534 case・fix・fmt・reject を 2.16.0 で regen し、キー集合で�
 
 | case | ratchet（missing/extra） | 台帳の行 |
 |---|---|---|
-| errorlint | 0/6 | linters-c errorlint #1 #2 #5 #6 |
+| errorlint | 0/6 → **0/0**（P10-errorlint-cmp。ratchet.json を削除） | linters-c errorlint #1 #2 #5 #6 |
 | exhaustive-typeparam-case | 31/14 → 30/0（P10-ts-small） | linters-a exhaustive #9 |
 | exhaustive-upstream-typeswitch | 5/1 → 5/0（P10-ts-small） | linters-a exhaustive #9 |
 | govet | 1/0 | xtools #3 #4 |
 | unparam | 0/1 | xtools unparam U1 U2 |
 
 oss-pr tier では G602（linters-b gosec #10）で gin 1・caddy 2、slicesbackward（xtools #16）で helm 1 が 2.16.0 と食い違うので、`compat/allowlists/{gin,caddy,helm}.txt` に台帳の行つきで置いた。移植したら消す。
-fix tier の errorlint 4 case は既存の pending（guff の出力は不変）のまま。`.go-version` は go1.27.1 のまま（go1.27.4／1.27.5 での revive の測定は未実施）。golines の pin も v0.16.0 のまま（v0.16.1 は go.mod だけの差）。
+fix tier の errorlint 4 case は既存の pending（guff の出力は不変）のまま（P10-errorlint-cmp で testdata を v1.9.1 にして撮り直した。v1.9.1 の errorassert.go の複合条件・else-if では guff の if-init fix が構文を壊し、そのファイルだけ gofmt が掛からない＝#7 で直る）。`.go-version` は go1.27.1 のまま（go1.27.4／1.27.5 での revive の測定は未実施）。golines の pin も v0.16.0 のまま（v0.16.1 は go.mod だけの差）。
 
 ---
 
@@ -74,7 +74,7 @@ fix tier の errorlint 4 case は既存の pending（guff の出力は不変）�
 | 1 | **小さい設定・文言** | predeclared #1（mode に常に shadow）、exhaustive #1（`case-nil-required`）、nolintlint column 1（core #1）、funcorder・recvcheck（linters-c #12 #13）、protogetter の config 拒否（linters-c） | S×5 |
 | 2 | **gosec の文言と軽い差分**（taint・G404・G402 の pointer は P10-pin で済み） | linters-b gosec の 1 本目（taint の `: <sink>` で golden 59 行、G706 slog、CommandContext、G404、G118） | M |
 | 3 | **govet の小粒** | xtools #2 printf の Errorf 昇格・#3 #4 nilness の type set・#6 tests fuzz の位置 | M |
-| 4 | **errorlint 1.9.1** | linters-c #1 #2 #5 #6（比較の判定）→ #7 #8（fix） | M×2 |
+| 4 | **errorlint 1.9.1** | linters-c #1 #2 #5 #6（比較の判定。**done：P10-errorlint-cmp**）→ #7 #8（fix） | M×2 |
 | 5 | **exhaustive v0.18** | expression switch とコメント（#5–#7）、type switch（#8–#13）、enumerated の -i/-B（#2–#4） | M×2＋L |
 | 6 | **modernize v0.53** | xtools #8–#21（minmax・rangeint・slicesbackward・stringsbuilder・newexpr・unsafefuncs・cgo） | M×3 |
 | 7 | **gosec の定数解決と新ルール** | linters-b gosec 2 本目（TryResolve 系、G125、G402、G112、G124）、G407・G602 | M×3 |
@@ -353,12 +353,12 @@ errorlint/{allowed,analysis,options,lint,astclone}.go の差分を読み、guff-
 
 | # | upstream_path | kind | 要約 | guff の場所 | status | effort | upstream testdata |
 |---|---|---|---|---|---|---|---|
-| 1 | errorlint/allowed.go defaultAllowedErrors | behavior | 既定の allow-list に `io.EOF` ×3 を追加：`(*encoding/json/jsontext.Decoder).ReadToken`・`.ReadValue`・`encoding/json/v2.UnmarshalDecode`。これらの戻り値との `err == io.EOF` は報告しなくなる。2.15.0 3 件 / 2.16.0 0 件 / guff 3 件（testdata の `// reported` コメントは古い。コードを信じた） | guff-error/src/errorlint.rs:87-88（json v1 の 2 行で止まっている） | needs-port | S | errorlint/testdata/src/issues/codeberg-117.go |
-| 2 | errorlint/allowed.go assigningCallExprs | behavior | 入口の `subject.Obj == nil` で打ち切る判定を `TypesInfo.ObjectOf(subject).(*types.Var)` に変更。**同じパッケージの別ファイルで宣言された package 変数も代入元を追うようになる**。allow-list の関数からしか代入されていなければ報告しない。2.15.0 2 件 / 2.16.0 1 件 / guff 2 件（use.go:15 が余分） | guff-error/src/errorlint.rs:225-260（`has_parser_obj` が go/parser のファイル単位の解決を再現している＝v1.9.0 の挙動。これを消して「Var のときだけ」に置き換える。Var 以外は追わない点も合わせる） | needs-port | S | errorlint/testdata/src/allowedcrossfile/{decl,use}.go |
+| 1 | errorlint/allowed.go defaultAllowedErrors | behavior | 既定の allow-list に `io.EOF` ×3 を追加：`(*encoding/json/jsontext.Decoder).ReadToken`・`.ReadValue`・`encoding/json/v2.UnmarshalDecode`。これらの戻り値との `err == io.EOF` は報告しなくなる。2.15.0 3 件 / 2.16.0 0 件 / guff 3 件（testdata の `// reported` コメントは古い。コードを信じた） | guff-error/src/errorlint.rs:87-88（json v1 の 2 行で止まっている） | done | S | errorlint/testdata/src/issues/codeberg-117.go |
+| 2 | errorlint/allowed.go assigningCallExprs | behavior | 入口の `subject.Obj == nil` で打ち切る判定を `TypesInfo.ObjectOf(subject).(*types.Var)` に変更。**同じパッケージの別ファイルで宣言された package 変数も代入元を追うようになる**。allow-list の関数からしか代入されていなければ報告しない。2.15.0 2 件 / 2.16.0 1 件 / guff 2 件（use.go:15 が余分） | guff-error/src/errorlint.rs:225-260（`has_parser_obj` が go/parser のファイル単位の解決を再現している＝v1.9.0 の挙動。これを消して「Var のときだけ」に置き換える。Var 以外は追わない点も合わせる） | done | S | errorlint/testdata/src/allowedcrossfile/{decl,use}.go |
 | 3 | errorlint/allowed.go assigningCallExprs（RHS が Ident の枝） | behavior | `assignT.Obj == subject.Obj` を `ObjectOf(assignT) == sobj` に変更（オブジェクトで比べる） | guff-error/src/errorlint.rs:272（既に `object_of(pass, next) != Some(obj)`） | already-matches | S | — |
 | 4 | errorlint/{analysis,options,allowed}.go config 化 | config | グローバル変数を analyzer ごとの `config` と `allowList` に移した。flag 登録を option 適用の前にした（v1.9.0 は flag 登録で option の値が既定値に戻っていた）。golangci は 4 つの bool を `WithConfig` で flag として渡し、allow-list は option で渡すので、v1.9.0 の上書きは golangci からは見えなかった。settings キーにも変更なし | guff-lint/src/settings.rs（errorlint の 4 bool と allowed-errors / allowed-errors-wildcard） | not-applicable | S | errorlint/testdata/src/options/isolation/isolation.go（analyzer 間の分離。golangci は analyzer を 1 つしか作らない） |
-| 5 | errorlint/lint.go LintErrorComparisons ＋ isPackageLevelVar | behavior | 両辺が error のとき、**左辺だけが package 変数**（`io.EOF == err`・`ErrSentinel == err`）なら fix を `errors.Is(err, io.EOF)` の順にする。診断の位置と文言は同じで、fix だけが変わる。`--fix` の差は 2 箇所（2.16.0 は `errors.Is(err, ErrSentinel)`、guff と 2.15.0 は `errors.Is(ErrSentinel, err)`） | guff-error/src/errorlint.rs:494（`is_error_type` で振り分けるだけ） | needs-port | S | errorlint/testdata/src/errorcompare/errorcompare.go{,.golden}（CompareReversed / CompareReversedQualified） |
-| 6 | errorlint/lint.go isErrorsIsMethod | behavior | `Is` メソッドかどうかを AST の FieldList ではなく `types.Signature` で判定する。(a) 結果が無い `func (T) Is(err error)` は v1.9.0 では `Results.List` の nil 参照で **panic** し、errorlint がそのパッケージで全滅していた。(b) `Is(a, b error) bool` は field 1 個・名前 2 個なので v1.9.0 は Is メソッド扱いで黙っていたが、v1.9.1 は引数 2 個として報告する。2.15.0 は panic で 0 件 / 2.16.0 2 件 / guff 1 件（(a) は一致。(b) の is.go:21 を落とす） | guff-error/src/errorlint.rs:393-420（`params.list.len() != 1` は field の数。名前の数ではない。results も同じ） | needs-port | S | errorlint/testdata/src/errorsis/errorsis.go（IsNoResult / IsTwoParams） |
+| 5 | errorlint/lint.go LintErrorComparisons ＋ isPackageLevelVar | behavior | 両辺が error のとき、**左辺だけが package 変数**（`io.EOF == err`・`ErrSentinel == err`）なら fix を `errors.Is(err, io.EOF)` の順にする。診断の位置と文言は同じで、fix だけが変わる。`--fix` の差は 2 箇所（2.16.0 は `errors.Is(err, ErrSentinel)`、guff と 2.15.0 は `errors.Is(ErrSentinel, err)`） | guff-error/src/errorlint.rs:494（`is_error_type` で振り分けるだけ） | done | S | errorlint/testdata/src/errorcompare/errorcompare.go{,.golden}（CompareReversed / CompareReversedQualified） |
+| 6 | errorlint/lint.go isErrorsIsMethod | behavior | `Is` メソッドかどうかを AST の FieldList ではなく `types.Signature` で判定する。(a) 結果が無い `func (T) Is(err error)` は v1.9.0 では `Results.List` の nil 参照で **panic** し、errorlint がそのパッケージで全滅していた。(b) `Is(a, b error) bool` は field 1 個・名前 2 個なので v1.9.0 は Is メソッド扱いで黙っていたが、v1.9.1 は引数 2 個として報告する。2.15.0 は panic で 0 件 / 2.16.0 2 件 / guff 1 件（(a) は一致。(b) の is.go:21 を落とす） | guff-error/src/errorlint.rs:393-420（`params.list.len() != 1` は field の数。名前の数ではない。results も同じ） | done | S | errorlint/testdata/src/errorsis/errorsis.go（IsNoResult / IsTwoParams） |
 | 7 | errorlint/lint.go LintErrorTypeAssertions（if-init の fix） | behavior | `if x, ok := err.(*T); <cond> {` の fix を、if の頭全体の書き換え（`x := &T{}\nif errors.As(err, &x)`。複合条件と else-if を壊していた）から、**型 assertion だけを `errors.AsType[*T](err)` に置き換える形**に変更。fix の message も `Use errors.AsType() for type assertions on errors` に変わった。Go バージョンでの gate は無い。`--fix` 後の差は 2 箇所（ok && 条件付き・else if） | guff-error/src/errorlint.rs:617-640（v1.9.0 の形のまま。`if_stmt.if_..body.lbrace` を置き換える） | needs-port | S | errorlint/testdata/src/errorassert/errorassert.go{,.golden}（TypeAssertionIfInitCompoundCondition / TypeAssertionElseIf） |
 | 8 | errorlint/lint.go LintErrorTypeAssertions（type switch の fix）＋ astclone.go | behavior | type switch の fix で case 本体の変数名を変えるとき、v1.9.0 は**共有 AST の Ident.Name を書き換えていた**（名前で照合したので `errHolder{e: e}` のフィールド名や `h.e` も変わる）。v1.9.1 は `Info.Implicits[clause]` のオブジェクトで照合し、`cloneStmts` で作ったコピーの上で変える。実測：2.15.0 では同じパッケージの **buildssa が panic し、bodyclose など SSA 系 linter がそのパッケージで全滅**（rc=1）。fix は `errHolder{e1: e1}`/`h.e1` に壊れる。2.16.0 は `errHolder{e: e1}`/`h.e`。**guff は type switch に fix を出していない**（診断 5 件は 3 者で一致。`--fix` で guff だけ switch が残る） | guff-error/src/errorlint.rs:697-733（`check_type_switch` が message だけを積む。fix の移植はこれまで無い） | needs-port | M（v1.9.1 の fix 生成を移植。`{ var e *T; var e1 *U; switch { case errors.As(...) } }` を printer で書く） | errorlint/testdata/src/errorassert/errorassert.go{,.golden}（TypeSwitchWithAssignmentFieldName） |
 
@@ -428,7 +428,7 @@ passes/bodyclose/bodyclose.go の差分を読み、PR #213 の SSA 逐語移植�
 
 ###### needs-port の推奨 PR 順
 
-1. errorlint の比較判定：#1（allow-list 3 行）＋#2（`has_parser_obj` を外して `*types.Var` で判定）＋#6（Is メソッドを Signature で判定）＋#5（fix の引数順）。errorcompare・errorsis・allowedcrossfile・codeberg-117 を golden case に入れる。
+1. **done（P10-errorlint-cmp）** errorlint の比較判定：#1（allow-list 3 行）＋#2（`has_parser_obj` を外して `*types.Var` で判定）＋#6（Is メソッドを Signature で判定）＋#5（fix の引数順）。errorcompare・errorsis・allowedcrossfile・codeberg-117 を golden case に入れる。
 2. bodyclose：#9（isHeadCall。method value の `$bound` は外さない）＋#10（gzip）。issue78.go と consumption.go を golden case に入れる。
 3. funcorder #12 ＋ recvcheck #13（どちらも 1 行の修正と testdata）。
 4. errorlint の fix：#7（errors.AsType）＋#8（type switch の fix を新しく移植。Implicits で照合し、元の AST は変えない）。fix のベースラインも撮り直す。

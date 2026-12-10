@@ -1,8 +1,11 @@
 package testdata
 
 import (
+	"errors"
 	"fmt"
 )
+
+var ErrSentinel = errors.New("sentinel error")
 
 type MyError struct{}
 
@@ -11,10 +14,18 @@ func (*MyError) Error() string {
 }
 
 func doSomething() error {
-	return &MyError{}
+	return ErrSentinel
 }
 
-// This should be flagged when assert checking is enabled
+// This should NOT be flagged when comparison checking is disabled
+func CompareWithEquals() {
+	err := doSomething()
+	if err == ErrSentinel {
+		fmt.Println("sentinel error")
+	}
+}
+
+// This should still be flagged, assert checking remains enabled
 func TypeAssertionDirect() {
 	err := doSomething()
 	me, ok := err.(*MyError) // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"

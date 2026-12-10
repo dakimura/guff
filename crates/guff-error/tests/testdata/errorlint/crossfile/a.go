@@ -1,14 +1,12 @@
-// Package crossfile pins the one place where errorlint's allowlist depends on
-// which file a variable is declared in.
+// Package crossfile pins where errorlint's allowlist trace starts.
 //
-// Upstream's assigningCallExprs starts with `if subject.Obj == nil { return
-// nil }`. ast.Ident.Obj is go/parser's per-file resolution: a local, or a
-// package-level variable declared in the same file, has one; a package-level
-// variable declared in another file of the package does not. So an error
-// variable declared in b.go and compared here has no assigning calls, and the
-// comparison is reported even when the call that set it is on the allowlist
-// ((*bytes.Reader).ReadByte with io.EOF). The same comparison on a variable
-// declared in this file is allowed.
+// go-errorlint v1.9.0 started assigningCallExprs with `if subject.Obj == nil
+// { return nil }` — go/parser's per-file resolution, so a package-level
+// variable declared in another file of the package was never traced and its
+// comparisons were reported. v1.9.1 (golangci-lint 2.16.0) resolves the
+// subject with `TypesInfo.ObjectOf(subject).(*types.Var)` instead: which file
+// declares the variable no longer matters, and every assignment in the
+// package is followed.
 package crossfile
 
 import (
@@ -33,7 +31,7 @@ func sameFile() bool {
 	return sameFileErr == io.EOF
 }
 
-// Declared in b.go: no Obj, reported.
+// Declared in b.go: traced since v1.9.1, allowed.
 func otherFile() bool {
 	_, otherFileErr = r.ReadByte()
 	return otherFileErr == io.EOF
@@ -45,16 +43,15 @@ func otherFileReversed() bool {
 	return io.EOF == otherFileErr
 }
 
-// A local copied from the other-file variable: the recursion into the
-// right-hand identifier stops at its missing Obj, so no call is found.
+// A local copied from the other-file variable: the recursion follows it to
+// ReadByte, allowed.
 func copiedFromOtherFile() bool {
 	_, otherFileErr = r.ReadByte()
 	e := otherFileErr
 	return e == io.EOF
 }
 
-// The other-file variable assigned from a local that is traced: the subject
-// itself has no Obj, so the local is never reached.
+// The other-file variable assigned from a local that is traced: allowed.
 func otherFileFromLocal() bool {
 	_, e := r.ReadByte()
 	otherFileErr = e

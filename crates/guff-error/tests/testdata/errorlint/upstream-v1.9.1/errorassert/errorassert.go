@@ -166,6 +166,21 @@ func TypeSwitchWithAssignmentReuse() {
 	}
 }
 
+// This should be flagged - only references to the type switch variable are renamed, not fields
+// or other identifiers that happen to share its name.
+type errHolder struct{ e error }
+
+func TypeSwitchWithAssignmentFieldName() {
+	err := doSomething()
+	switch e := err.(type) { // want "type switch on error will fail on wrapped errors. Use errors.As to check for specific errors"
+	case *MyError:
+		fmt.Println("my error:", e)
+	case *AnotherError:
+		h := errHolder{e: e}
+		fmt.Println("another error:", h.e)
+	}
+}
+
 // This should NOT be flagged - using errors.As
 func UsingErrorsAs() {
 	err := doSomethingWrapped()
@@ -242,5 +257,23 @@ func UsingErrorsAsWithPointerToPointer() {
 		fmt.Println(me)
 	} else {
 		fmt.Println("-")
+	}
+}
+
+// This should be flagged - the condition must be preserved by the fix (issue 108)
+func TypeAssertionIfInitCompoundCondition() {
+	err := doSomething()
+	if me, ok := err.(*MyError); ok && me.Error() != "" { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
+		fmt.Println("my error:", me)
+	}
+}
+
+// This should be flagged - the fix works in else branches
+func TypeAssertionElseIf() {
+	err := doSomething()
+	if err == nil {
+		fmt.Println("no error")
+	} else if me, ok := err.(*MyError); ok { // want "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors"
+		fmt.Println("my error:", me)
 	}
 }

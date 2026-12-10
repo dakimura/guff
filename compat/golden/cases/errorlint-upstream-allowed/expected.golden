@@ -8,6 +8,7 @@
 
 allowed/allowed.go:31:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
 allowed/allowed.go:63:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+allowedcrossfile/use.go:26:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
 allowshapes/shapes.go:31:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
 allowshapes/shapes.go:57:2:errorlint::switch on an error will fail on wrapped errors. Use errors.Is to check for specific errors
 allowshapes/shapes.go:66:5:errorlint::comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error
@@ -23,10 +24,13 @@ errorassert/errorassert.go:120:9:errorlint::type switch on error will fail on wr
 errorassert/errorassert.go:135:9:errorlint::type switch on error will fail on wrapped errors. Use errors.As to check for specific errors
 errorassert/errorassert.go:148:14:errorlint::type switch on error will fail on wrapped errors. Use errors.As to check for specific errors
 errorassert/errorassert.go:161:16:errorlint::type switch on error will fail on wrapped errors. Use errors.As to check for specific errors
-errorassert/errorassert.go:198:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
-errorassert/errorassert.go:207:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
-errorassert/errorassert.go:216:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+errorassert/errorassert.go:175:14:errorlint::type switch on error will fail on wrapped errors. Use errors.As to check for specific errors
+errorassert/errorassert.go:213:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+errorassert/errorassert.go:222:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
 errorassert/errorassert.go:231:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+errorassert/errorassert.go:246:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+errorassert/errorassert.go:266:15:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+errorassert/errorassert.go:276:22:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
 errorcompare/errorcompare.go:53:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
 errorcompare/errorcompare.go:61:5:errorlint::comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error
 errorcompare/errorcompare.go:69:11:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
@@ -35,6 +39,8 @@ errorcompare/errorcompare.go:79:11:errorlint::comparing with != will fail on wra
 errorcompare/errorcompare.go:80:11:errorlint::comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error
 errorcompare/errorcompare.go:114:2:errorlint::switch on an error will fail on wrapped errors. Use errors.Is to check for specific errors
 errorcompare/errorcompare.go:127:2:errorlint::switch on an error will fail on wrapped errors. Use errors.Is to check for specific errors
+errorcompare/errorcompare.go:173:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+errorcompare/errorcompare.go:181:5:errorlint::comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error
 errorsas/errorsas.go:28:11:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
 errorsas/errorsas.go:36:9:errorlint::type switch on error will fail on wrapped errors. Use errors.As to check for specific errors
 errorsas/errorsas.go:43:9:errorlint::type switch on error will fail on wrapped errors. Use errors.As to check for specific errors
@@ -46,6 +52,8 @@ errorsis/errorsis.go:65:5:errorlint::comparing with == will fail on wrapped erro
 errorsis/errorsis.go:72:5:errorlint::comparing with != will fail on wrapped errors. Use errors.Is to check for a specific error
 errorsis/errorsis.go:82:2:errorlint::switch on an error will fail on wrapped errors. Use errors.Is to check for specific errors
 errorsis/errorsis.go:99:2:errorlint::switch on an error will fail on wrapped errors. Use errors.Is to check for specific errors
+errorsis/errorsis.go:123:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+errorsis/errorsis.go:132:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
 fmterrorf-go1.19/github-36.go:12:40:errorlint::non-wrapping format verb for fmt.Errorf. Use `%w` to format errors
 fmterrorf/fmterrorf.go:15:33:errorlint::non-wrapping format verb for fmt.Errorf. Use `%w` to format errors
 fmterrorf/fmterrorf.go:25:29:errorlint::non-wrapping format verb for fmt.Errorf. Use `%w` to format errors
@@ -57,3 +65,7 @@ issues/github-42.go:20:5:errorlint::comparing with == will fail on wrapped error
 issues/github-57.go:17:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
 options/withAsserts/withAsserts.go:20:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
 options/withComparison/withComparison.go:17:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+options/withoutAsserts/withoutAsserts.go:23:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+options/withoutAsserts/withoutAsserts.go:32:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+options/withoutComparison/withoutComparison.go:23:5:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+options/withoutComparison/withoutComparison.go:31:12:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors

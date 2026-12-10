@@ -21,6 +21,8 @@ use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 
+use guff_types::signature::{signature_params, signature_recv, signature_results};
+use guff_types::tuple::{tuple_at, tuple_len};
 use crate::util::{expr_string, is_pure_error, type_of, unparen, implements_error};
 
 /// Upstream's `setDefaultAllowedErrors` table, verbatim: a sentinel is only
@@ -86,6 +88,10 @@ static ALLOWED_ERRORS: &[(&str, &str)] = &[
     ("context.Canceled", "(context.Context).Err"),
     ("io.EOF", "(*encoding/json.Decoder).Decode"),
     ("io.EOF", "(*encoding/json.Decoder).Token"),
+    // pkg/encoding/jsontext and encoding/json/v2 (go-errorlint v1.9.1).
+    ("io.EOF", "(*encoding/json/jsontext.Decoder).ReadToken"),
+    ("io.EOF", "(*encoding/json/jsontext.Decoder).ReadValue"),
+    ("io.EOF", "encoding/json/v2.UnmarshalDecode"),
     ("io.EOF", "(*encoding/csv.Reader).Read"),
     ("io.EOF", "(*mime/multipart.Reader).NextPart"),
     ("io.EOF", "(*mime/multipart.Reader).NextRawPart"),
@@ -216,22 +222,15 @@ fn object_of(pass: &Pass<'_>, ident: &Ident) -> Option<ObjectId> {
         .or_else(|| info.defs.get(&ident.id).copied().flatten())
 }
 
-/// Whether go/parser would have set `subject.Obj`: the resolver only sees the
-/// one file, so it resolves an identifier to a declaration in that file — a
-/// local, a parameter, or a package-level name declared there — and leaves
-/// everything else (package-level names from the package's other files,
-/// dot-imported and universe objects) at nil. Objects from other packages and
-/// the universe carry position 0, which no file's range contains.
-fn has_parser_obj(pass: &Pass<'_>, subject: &Ident, obj: ObjectId) -> bool {
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let decl = guff::Pos(i64::from(obj.pos(&artifacts.objects)));
-    let at = subject.pos();
-    pass.files()
-        .iter()
-        .find(|f| f.file_start <= at && at <= f.file_end)
-        .is_some_and(|f| f.file_start <= decl && decl <= f.file_end)
+/// Whether `obj` is a `*types.Var`: upstream's `assigningCallExprs` opens with
+/// `sobj, ok := pass.TypesInfo.ObjectOf(subject).(*types.Var)` ("only
+/// variables can be assigned to") and traces nothing else — a constant, a
+/// function or a type name compared against an allowed sentinel is reported.
+fn is_var_object(pass: &Pass<'_>, obj: ObjectId) -> bool {
+    pass.pkg()
+        .type_artifacts
+        .as_ref()
+        .is_some_and(|a| matches!(a.objects.get(obj), guff_types::arena::ObjectData::Var(_)))
 }
 
 /// `assigningCallExprs`: every call whose result was assigned to `subject`,
@@ -246,16 +245,12 @@ fn assigning_call_exprs<'a>(
     let Some(obj) = object_of(pass, subject) else {
         return;
     };
-    // Upstream's first line is `if subject.Obj == nil { return nil }`, and
-    // `Obj` is go/parser's *per-file* resolution, not the type checker's: a
-    // package-level variable declared in another file of the package has none.
-    // Such a variable is never traced, so comparing it against an allowed
-    // sentinel is reported however it was assigned — and a local copied from
-    // it (`e := otherFileErr`) reaches this check through the recursion below
-    // and stops here the same way. guff parses lint inputs with
-    // `SKIP_OBJECT_RESOLUTION`, so `Ident.obj` is always empty here; the
-    // parser's answer is rebuilt from the object's declaring position.
-    if !has_parser_obj(pass, subject, obj) {
+    // go-errorlint v1.9.1 resolves the subject through the type checker
+    // (`ObjectOf(subject).(*types.Var)`). v1.9.0 stopped at go/parser's
+    // per-file `subject.Obj`, so a package-level variable declared in another
+    // file of the package was never traced; now it is followed to its
+    // assignments like any other variable.
+    if !is_var_object(pass, obj) {
         return;
     }
     if !visited.insert(obj) {
@@ -390,40 +385,91 @@ fn is_allowed_error_comparison<'a>(
     })
 }
 
+/// `isNodeInErrorIsFunc`: the innermost enclosing `FuncDecl` is a method
+/// `Is` whose signature is exactly `(error) bool`. go-errorlint v1.9.1 reads
+/// the signature from the type checker (`Defs[funcDecl.Name].(*types.Func)`),
+/// not the AST: a `FieldList` counts fields, not names, so `Is(a, b error)
+/// bool` (one field, two parameters) is *not* an `Is` method, and a method
+/// with no results is not one either (v1.9.0 dereferenced the nil result list
+/// there and panicked). Both types are compared by `Type().String()`, so an
+/// alias or a defined type spelled differently does not count.
 fn in_error_is_method(stack: &[NodeRef<'_>], pass: &Pass<'_>) -> bool {
-    for n in stack.iter().rev() {
-        let NodeRef::FuncDecl(FuncDecl { name, recv, ty, .. }) = n else {
-            continue;
-        };
-        if name.name != "Is" || recv.is_none() {
-            return false;
-        }
-        let Some(params) = ty.params.as_ref() else {
-            return false;
-        };
-        if params.list.len() != 1 {
-            return false;
-        }
-        let Some(pt) = params.list[0].ty.as_ref() else {
-            return false;
-        };
-        let param_ok = matches!(unparen(pt), Expr::Ident(Ident { name, .. }) if name == "error")
-            || is_pure_error(pass, pt);
-        if !param_ok {
-            return false;
-        }
-        let Some(results) = ty.results.as_ref() else {
-            return false;
-        };
-        if results.list.len() != 1 {
-            return false;
-        }
-        return matches!(
-            results.list[0].ty.as_ref().map(unparen),
-            Some(Expr::Ident(Ident { name, .. })) if name == "bool"
-        );
+    let Some(FuncDecl { name, .. }) = stack.iter().rev().find_map(|n| match n {
+        NodeRef::FuncDecl(fd) => Some(*fd),
+        _ => None,
+    }) else {
+        return false;
+    };
+    if name.name != "Is" {
+        return false;
     }
-    false
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref()) else {
+        return false;
+    };
+    let Some(Some(func)) = info.defs.get(&name.id).copied() else {
+        return false;
+    };
+    if !matches!(artifacts.objects.get(func), guff_types::arena::ObjectData::Func(_)) {
+        return false;
+    }
+    let Some(sig) = func.typ(&artifacts.objects) else {
+        return false;
+    };
+    let types = &artifacts.types;
+    if !matches!(types.get(sig), guff_types::arena::TypeData::Signature(_)) {
+        return false;
+    }
+    if signature_recv(types, sig).is_none() {
+        return false;
+    }
+    let only_type_is = |tuple: Option<guff_types::arena::TypeId>, want: &str| {
+        if tuple_len(types, tuple) != 1 {
+            return false;
+        }
+        let Some(tuple) = tuple else {
+            return false;
+        };
+        let var = tuple_at(types, tuple, 0);
+        let Some(t) = var.typ(&artifacts.objects) else {
+            return false;
+        };
+        guff_types::typestring::type_string(
+            types,
+            &artifacts.objects,
+            &artifacts.packages,
+            t,
+            None,
+        ) == want
+    };
+    only_type_is(signature_params(types, sig), "error")
+        && only_type_is(signature_results(types, sig), "bool")
+}
+
+/// `isPackageLevelVar`: `Uses[ident]` (of an `Ident`, or of a selector's
+/// `Sel`, after unparen) is a non-field `*types.Var` declared in its package's
+/// scope — `io.EOF`, `ErrSentinel`.
+fn is_package_level_var(pass: &Pass<'_>, e: &Expr) -> bool {
+    let ident = match unparen(e) {
+        Expr::Ident(id) => id,
+        Expr::SelectorExpr(sel) => &sel.sel,
+        _ => return false,
+    };
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref()) else {
+        return false;
+    };
+    let Some(&obj) = info.uses.get(&ident.id) else {
+        return false;
+    };
+    let guff_types::arena::ObjectData::Var(v) = artifacts.objects.get(obj) else {
+        return false;
+    };
+    if v.is_field() {
+        return false;
+    }
+    let (Some(pkg), Some(parent)) = (obj.pkg(&artifacts.objects), obj.parent(&artifacts.objects)) else {
+        return false;
+    };
+    parent == artifacts.packages.get(pkg).scope()
 }
 
 /// Pass-time options from `linters.settings.errorlint`.
@@ -492,6 +538,10 @@ fn check_comparison<'a>(
     }
 
     let (err_var, target) = if is_error_type(pass, &be.y) && !is_error_type(pass, &be.x) {
+        (&be.y, &be.x)
+    } else if is_package_level_var(pass, &be.x) && !is_package_level_var(pass, &be.y) {
+        // Both are errors but X is the sentinel (`io.EOF == err`): v1.9.1
+        // puts the error variable first. Only the fix changes.
         (&be.y, &be.x)
     } else {
         (&be.x, &be.y)

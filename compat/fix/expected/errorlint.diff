@@ -117,7 +117,7 @@
  }
 --- a/crossfile/a.go
 +++ b/crossfile/a.go
-@@ -71,7 +71,7 @@
+@@ -68,7 +68,7 @@
  // Declared in this file and assigned in b.go, once from a call that is not on
  // the allowlist: every assignment in the package counts, reported.
  func sameFileAssignedElsewhere() bool {
@@ -282,4 +282,147 @@
 +		}
  	}
  	return 0
+ }
+--- a/v191/compare.go
++++ b/v191/compare.go
+@@ -24,64 +24,64 @@
+ // Left is a package variable, right a local: the fix puts err first.
+ func leftPkgVar() bool {
+ 	err := get()
+-	return ErrS == err
++	return errors.Is(err, ErrS)
+ }
+ 
+ // Same, negated, with a package variable from another package.
+ func leftQualified() bool {
+ 	err := get()
+-	return io.EOF != err
++	return !errors.Is(err, io.EOF)
+ }
+ 
+ // Unparen on the left: still a package variable.
+ func leftParen() bool {
+ 	err := get()
+-	return (ErrS) == err
++	return errors.Is(err, (ErrS))
+ }
+ 
+ // Usual order: unchanged.
+ func rightPkgVar() bool {
+ 	err := get()
+-	return err == ErrS
++	return errors.Is(err, ErrS)
+ }
+ 
+ // Both package variables: unchanged.
+ func bothPkgVars() bool {
+-	return ErrS == ErrT
++	return errors.Is(ErrS, ErrT)
+ }
+ 
+ // A field is not a package variable: unchanged.
+ func leftField(h holder) bool {
+ 	err := get()
+-	return h.Err == err
++	return errors.Is(h.Err, err)
+ }
+ 
+ // A call is not a package variable: unchanged.
+ func leftCall() bool {
+ 	err := get()
+-	return get() == err
++	return errors.Is(get(), err)
+ }
+ 
+ // Two locals: unchanged.
+ func twoLocals() bool {
+ 	a, b := get(), get()
+-	return a == b
++	return errors.Is(a, b)
+ }
+ 
+ // Right is not an error at all: the first branch already swaps.
+ func rightConcrete(p *MyErr) bool {
+-	return p == ErrS
++	return errors.Is(ErrS, p)
+ }
+ 
+ // Left is an error package variable, right a concrete pointer: the package
+ // variable branch swaps them.
+ func leftPkgVarRightConcrete() bool {
+ 	var p *MyErr
+-	return ErrS == p
++	return errors.Is(p, ErrS)
+ }
+ 
+ // A package-level variable declared in the other file, on the left.
+ func leftOtherFileVar() bool {
+ 	err := get()
+-	return otherErr == err
++	return errors.Is(err, otherErr)
+ }
+--- a/v191/is.go
++++ b/v191/is.go
+@@ -19,14 +19,14 @@
+ 
+ // No result: not an Is method, reported.
+ func (NoResult) Is(err error) {
+-	_ = err == ErrS
++	_ = errors.Is(err, ErrS)
+ }
+ 
+ type TwoNames struct{}
+ 
+ // One field, two parameters: reported.
+ func (TwoNames) Is(a, b error) bool {
+-	return a == b
++	return errors.Is(a, b)
+ }
+ 
+ type NamedResult struct{}
+@@ -41,14 +41,14 @@
+ 
+ // The parameter is compared by its type's String(): an alias of error.
+ func (AliasParam) Is(err ErrAlias) bool {
+-	return err == ErrS
++	return errors.Is(ErrS, err)
+ }
+ 
+ type AliasResult struct{}
+ 
+ // The result through an alias of bool.
+ func (AliasResult) Is(err error) BoolAlias {
+-	return err == ErrS
++	return errors.Is(err, ErrS)
+ }
+ 
+ type PtrRecv struct{}
+@@ -77,24 +77,24 @@
+ 
+ // Not named Is: reported.
+ func (Other) Equal(err error) bool {
+-	return err == ErrS
++	return errors.Is(err, ErrS)
+ }
+ 
+ // A plain function named Is: reported.
+ func Is(err error) bool {
+-	return err == ErrS
++	return errors.Is(err, ErrS)
+ }
+ 
+ type Variadic struct{}
+ 
+ // A variadic error parameter is []error: reported.
+ func (Variadic) Is(errs ...error) bool {
+-	return errs[0] == ErrS
++	return errors.Is(errs[0], ErrS)
+ }
+ 
+ type TwoResults struct{}
+ 
+ // Two results: reported.
+ func (TwoResults) Is(err error) (bool, bool) {
+-	return err == ErrS, true
++	return errors.Is(err, ErrS), true
  }
