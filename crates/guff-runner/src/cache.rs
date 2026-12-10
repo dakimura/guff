@@ -510,8 +510,22 @@ impl IssueCache {
         }
 
         let t_hash = std::time::Instant::now();
-        for pkg in packages {
-            let h = self.self_hash(pkg)?;
+        // A registry miss — the first run after any edit, since the graph key
+        // folds in every file's mtime — hashes every file of every package in
+        // the graph (1,639 packages on prometheus, 0.30s on one thread). The
+        // packages are independent and `self_hash` only shares the
+        // mutex-guarded `file_hashes`, so they hash in parallel. The inserts
+        // stay sequential and in `packages` order: a package and its test
+        // variant share `pkg_path`, and the later one must keep winning.
+        let hashes: Vec<String> = {
+            use rayon::prelude::*;
+            let this = &*self;
+            packages
+                .par_iter()
+                .map(|pkg| this.self_hash(pkg))
+                .collect::<Result<_, _>>()?
+        };
+        for (pkg, h) in packages.iter().zip(hashes) {
             if !pkg.pkg_path.is_empty() {
                 self.dep_self_hashes.insert(pkg.pkg_path.clone(), h.clone());
             }
@@ -939,7 +953,9 @@ impl IssueCache {
 
 /// Schema version for the on-disk dep-hash registry. Bump when the fingerprint
 /// inputs or the serialized map format change.
-const DEP_HASH_REGISTRY_SCHEMA: u32 = 2;
+///
+/// v3: the graph key folds per-package digests instead of one stream.
+const DEP_HASH_REGISTRY_SCHEMA: u32 = 3;
 
 /// Deterministic fingerprint of the loaded package graph + source file identity.
 ///
@@ -947,42 +963,62 @@ const DEP_HASH_REGISTRY_SCHEMA: u32 = 2;
 /// path/len/mtime so a content edit invalidates the cached registry even when
 /// the import graph is unchanged. Uses metadata rather than content hashes so
 /// building the key stays cheap relative to `self_hash`.
+///
+/// This runs on every cached run, before anything else can start, and stats
+/// every compiled file of every package in the graph (all of the standard
+/// library and the module's dependencies too). Done as one SHA-256 stream on
+/// one thread it was 0.05s of a 0.16s fully cached prometheus run, so each
+/// package is digested on its own in parallel and the key hashes the digests
+/// in sorted package order.
 fn graph_key_for_packages(packages: &[Arc<Package>]) -> Result<String, CacheError> {
+    use rayon::prelude::*;
     let mut pkgs: Vec<&Package> = packages.iter().map(|p| p.as_ref()).collect();
     pkgs.sort_by(|a, b| a.id.cmp(&b.id).then_with(|| a.pkg_path.cmp(&b.pkg_path)));
 
+    let digests: Vec<[u8; 32]> = pkgs
+        .par_iter()
+        .map(|pkg| package_graph_digest(pkg))
+        .collect::<Result<_, CacheError>>()?;
     let mut h = Sha256::new();
     h.update(format!("dep-hash-registry v{DEP_HASH_REGISTRY_SCHEMA}\n").as_bytes());
-    for pkg in pkgs {
-        h.update(format!("pkg {} {}\n", pkg.id, pkg.pkg_path).as_bytes());
-        let mut deps = pkg.deps.clone();
-        deps.sort();
-        deps.dedup();
-        for dep in &deps {
-            h.update(format!("dep {dep}\n").as_bytes());
-        }
-        let mut files = pkg.compiled_go_files.clone();
-        files.sort();
-        for f in &files {
-            let meta = fs::metadata(f)?;
-            let mtime_nanos = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
-            h.update(
-                format!(
-                    "file {} {} {}\n",
-                    f.to_string_lossy(),
-                    meta.len(),
-                    mtime_nanos
-                )
-                .as_bytes(),
-            );
-        }
+    for d in &digests {
+        h.update(d);
     }
     Ok(hex_encode(&h.finalize()))
+}
+
+/// One package's share of [`graph_key_for_packages`]: its id/path, sorted
+/// deduplicated deps, and each compiled file's path/len/mtime.
+fn package_graph_digest(pkg: &Package) -> Result<[u8; 32], CacheError> {
+    let mut h = Sha256::new();
+    h.update(format!("pkg {} {}\n", pkg.id, pkg.pkg_path).as_bytes());
+    let mut deps: Vec<&String> = pkg.deps.iter().collect();
+    deps.sort();
+    deps.dedup();
+    for dep in deps {
+        h.update(format!("dep {dep}\n").as_bytes());
+    }
+    let mut files: Vec<&PathBuf> = pkg.compiled_go_files.iter().collect();
+    files.sort();
+    for f in files {
+        let meta = fs::metadata(f)?;
+        let mtime_nanos = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        h.update(
+            format!(
+                "file {} {} {}\n",
+                f.to_string_lossy(),
+                meta.len(),
+                mtime_nanos
+            )
+            .as_bytes(),
+        );
+    }
+    Ok(h.finalize().into())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1332,5 +1368,86 @@ mod tests {
         let before = env.clone();
         ensure_go_cache_env(&mut env);
         assert_eq!(env, before, "second call must be idempotent");
+    }
+
+    fn pkg_with_files(dir: &Path, id: &str, pkg_path: &str, files: &[(&str, &str)]) -> Arc<Package> {
+        let mut paths = Vec::new();
+        for (name, body) in files {
+            let path = dir.join(name);
+            fs::write(&path, body).unwrap();
+            paths.push(path);
+        }
+        Arc::new(Package {
+            id: id.into(),
+            pkg_path: pkg_path.into(),
+            dir: dir.to_path_buf(),
+            compiled_go_files: paths,
+            ..Package::default()
+        })
+    }
+
+    #[test]
+    fn graph_key_ignores_package_order_and_tracks_file_identity() {
+        let tmp = TempDir::new().unwrap();
+        let a_dir = tmp.path().join("a");
+        let b_dir = tmp.path().join("b");
+        fs::create_dir_all(&a_dir).unwrap();
+        fs::create_dir_all(&b_dir).unwrap();
+        let a = pkg_with_files(&a_dir, "example.com/a", "example.com/a", &[("x.go", "package a\n"), ("y.go", "package a\n")]);
+        let b = pkg_with_files(&b_dir, "example.com/b", "example.com/b", &[("z.go", "package b\n")]);
+        let key = graph_key_for_packages(&[a.clone(), b.clone()]).unwrap();
+        assert_eq!(key, graph_key_for_packages(&[b.clone(), a.clone()]).unwrap());
+
+        // Same files under a different package boundary is a different graph.
+        let mut moved = (*b).clone();
+        moved.id = "example.com/c".into();
+        assert_ne!(key, graph_key_for_packages(&[a.clone(), Arc::new(moved)]).unwrap());
+
+        // A dependency edge changes the key.
+        let mut with_dep = (*b).clone();
+        with_dep.deps = vec!["example.com/a".into()];
+        assert_ne!(key, graph_key_for_packages(&[a.clone(), Arc::new(with_dep)]).unwrap());
+
+        // A size change in any one file changes the key.
+        fs::write(b_dir.join("z.go"), "package b\n// longer\n").unwrap();
+        assert_ne!(key, graph_key_for_packages(&[a.clone(), b.clone()]).unwrap());
+
+        // A missing file is an error, not a silently different key.
+        let mut gone = (*a).clone();
+        gone.compiled_go_files.push(a_dir.join("missing.go"));
+        assert!(graph_key_for_packages(&[Arc::new(gone), b]).is_err());
+    }
+
+    #[test]
+    fn dep_hash_registry_keeps_the_last_package_for_a_shared_pkg_path() {
+        // A package and its test variant share `pkg_path`; the registry has
+        // always kept the later one in `packages` order. The hashing runs in
+        // parallel, so pin the order of the inserts.
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().join("p");
+        fs::create_dir_all(&dir).unwrap();
+        let p = pkg_with_files(&dir, "example.com/p", "example.com/p", &[("a.go", "package p\n")]);
+        let pt = pkg_with_files(
+            &dir,
+            "example.com/p [example.com/p.test]",
+            "example.com/p",
+            &[("a.go", "package p\n"), ("a_test.go", "package p\n")],
+        );
+        for order in [[p.clone(), pt.clone()], [pt.clone(), p.clone()]] {
+            let ctmp = TempDir::new().unwrap();
+            let mut cache = IssueCache::open(ctmp.path().to_path_buf(), "salt-v1").unwrap();
+            cache.set_dep_hashes(&order).unwrap();
+            // `p.id` is the same string as the shared `pkg_path`, so that key
+            // also ends up holding the later package's hash.
+            let last = cache.self_hash(&order[1]).unwrap();
+            assert_ne!(last, cache.self_hash(&order[0]).unwrap());
+            assert_eq!(cache.dep_self_hashes.get("example.com/p"), Some(&last));
+            assert_eq!(cache.dep_self_hashes.get(&pt.id), Some(&cache.self_hash(&pt).unwrap()));
+
+            // The second run reads the registry it just stored back.
+            let mut again = IssueCache::open(ctmp.path().to_path_buf(), "salt-v1").unwrap();
+            again.set_dep_hashes(&order).unwrap();
+            assert_eq!(again.dep_self_hashes, cache.dep_self_hashes);
+        }
     }
 }

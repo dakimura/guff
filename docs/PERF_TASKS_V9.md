@@ -127,6 +127,7 @@
 | 結果を bool でしか読まない `Implements`／`Satisfies` の呼び出し（`api_implements`・`api_satisfies`・API 版 `AssignableTo`／`ConvertibleTo` の閉包・`Checker::implements_bool`・staticcheck／gosec／unused の `.is_ok()`）は、失敗の理由（型の文字列）を組み立てない。上流が `check.implements(V, T, constraint, nil)` と cause を nil で呼ぶのと同じ（V9-59。仕事量） | — | — | 0（`check_lookup.rs` の `implements_ok`／`missing_method_impl`、呼び出し元 9 か所） | instructions はフル config で prometheus −0.02〜−0.18%・buildkit −0.15〜−1.23%・cluster-api −0.07〜−0.57%（全 12 ペア同符号）。出力は全 24 run で一致 |
 | seed キャッシュの overlay ファイルを一時ファイル＋rename で書かず、最終名に `O_EXCL` で直接書いて末尾に長さとマジックのフッタを付ける。読み手はフッタが合わないファイルを miss として消す。ディレクトリ作成はファイルごとではなく `NotFound` のときだけ（V9-60。仕事量・syscall） | — | — | 0（`seed_cache.rs` の書き込みと読み込み。ファイル名は `.sealed.bin`） | instructions は cold のフル config で prometheus −1.84〜−1.95%・buildkit −2.00〜−2.89%・cluster-api −1.49〜−2.23%（全 12 ペア同符号）、sys 約 −0.1s。wall はほぼ中立（書き出しは別スレッド）。出力は全 24 run と warm（1,603/1,603 hit）で一致 |
 | seed キャッシュの書き出しスレッドに overlay を 1 ファイルずつではなく wave ごとにまとめて渡し（起床 1,603 回 → 47 回）、フッタは worker 側で本体に付けて `write` を 1 ファイル 1 回にする（V9-61。syscall・起床） | — | — | 0（`seed_cache.rs` の `OverlayWriter`・`seal`・`write_sealed`、`typecheck.rs` の wave ループ。ディスク上のバイト列は同じ） | 書き出しスレッドの CPU は cold prometheus の profile で 0.226／0.228s → 0.175／0.181s（`semaphore_wait_trap` 0.09s → 0.02s）、sys は 3 repo × 4 ラウンドの 12 ペア中 10 ペアで減少（約 −0.05〜−0.1s）。instructions は ±0.3% のノイズ内（符号がそろわない）。出力は全 24 run・warm（1,603/1,603 hit）・main↔new のキャッシュ相互読みで一致 |
+| issue キャッシュの dep-hash registry で、グラフ鍵（全 package の全ファイルの stat＋SHA-256）を package ごとに並列に digest し、registry miss のときの全 package の self-hash（全ファイルの読み込み＋blake3）も並列に回す（V9-62。直列区間の並列化） | — | — | 0（`guff-runner/src/cache.rs` の `graph_key_for_packages`・`package_graph_digest`・`set_dep_hashes`。registry の schema は v2→v3、中身は同一） | キャッシュの効いた run の wall が prometheus 0.16→0.11s・buildkit 0.14→0.11s・cluster-api 0.19→0.14s、1 ファイル編集直後の run が 1.64〜1.69→1.40〜1.43s・0.89〜0.93→0.79〜0.84s・1.06〜1.32→0.89〜1.13s（全ペア同符号）。user CPU と instructions は中立。出力は 3 repo の cold／warm で一致、registry の 1,731 entries も一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2507,6 +2508,40 @@ V9-60 の「次の候補」（永続化の残り約 3.5%）を測りました。
 instructions は 1 ラウンド目（main 側が初回実行）を除くと符号がそろいません。今回減らしたのはカーネルの待ちと起床なので、instructions にはほとんど出ないはずで、その予想どおりでした。効果はスレッド別 CPU と sys に出ています。書き出しの `write` は 2 回→1 回にしても 0.043〜0.052s で変わりませんでした（コストはバイト数側）。書き出しスレッドの `__open` は 0.073〜0.075s → 0.091〜0.095s と少し増えて見えますが、同じ profile の `load_package_files`（変更前に走る段）の `__open` も 0.45〜0.48s と揺れているので、区別できません。
 
 **次の候補**: 永続化の残りは、書き出しの `__open`（1 ファイル 1 回の `O_EXCL` create、約 0.07〜0.09s）と self-hash の blake3（0.063s）です。前者は run ごとに 1 本の pack にまとめる形式変更、後者は hash の差し替え（依存の追加）が要ります。どちらも別スレッド／並列なので、wall には出ず CPU の合計にだけ効きます。
+
+### V9-62 — dep-hash registry の鍵と self-hash を並列に作る（**完了 / 2026-12-11。キャッシュの効いた run の wall −0.03〜−0.05s、編集直後の run −0.1〜−0.25s**）
+
+signals の `focus: perf` で、V9-61 の「次の候補」は別スレッドの処理しか残っていませんでした。そこで、これまで測っていなかった **キャッシュの効いた run**（`--no-cache` なし。ユーザーが繰り返し叩く形）を profile しました。prometheus のフル config、全 118 root が hit、wall 0.16s・CPU 合計 0.27s です。
+
+- `IssueCache::set_dep_hashes` の包含が 0.060s（22%）でした。内訳は `stat` 0.023s・`sha2::sha256::compress256` 0.018s・`memmove` 0.011s です。registry は hit しているので、これは全部 `graph_key_for_packages` の費用です。グラフの全 1,639 package（標準ライブラリと依存 module を含む）の全 compiled file を `stat` し、1 本の SHA-256 に流していました。`prepare_linter_run` の中で、後続の段が始まる前に **1 スレッドで** 走ります。`GUFF_DEBUG_CACHE=1` の `dep-hash registry hit` は 0.05〜0.06s でした。
+- 鍵は全ファイルの mtime を含むので、1 ファイルでも編集すると（`git checkout` で mtime だけ変わっても）registry は miss します。miss のときは全 package の `self_hash`（全ファイルを読んで blake3）を、これも 1 スレッドで回していました。prometheus では `dep-hash registry miss+store (0.30s hash, 0.36s total)` で、編集直後の run の wall 1.66s の 2 割強です。
+
+**直し方**:
+1. `graph_key_for_packages` は、package ごとの digest（id・path・sort 済みの deps・各ファイルの path／len／mtime。入力は従来と同じ）を rayon で並列に作り、外側の SHA-256 は sort 済みの package 順に digest を連ねます。鍵の式が変わるので `DEP_HASH_REGISTRY_SCHEMA` を 2→3 にしました（古い registry は読まれず、初回だけ miss します）。
+2. registry miss のときの `self_hash` を `par_iter` にしました。`self_hash` は `&self` で、共有するのは Mutex 付きの `file_hashes` だけです。map への insert は従来どおり `packages` の順に逐次で行います。package とそのテスト variant は `pkg_path` が同じで、後の方が勝つ順序を変えないためです（`dep_hash_registry_keeps_the_last_package_for_a_shared_pkg_path` で固定）。
+
+**同一性**: self-hash の計算そのものは変えていないので、action id も同じです。main とこのブランチが書いた registry の entries を比べ、1,731 件すべて一致しました。出力は 3 repo とも、新しい GUFF_CACHE での 1 回目（cold、cache 有り）と 2 回目（warm）の両方で、main と sort 後に一致しました（prometheus 168 行・buildkit 18 行・cluster-api 1,933 行）。鍵の性質（package の並び順に依らない・package の境界・deps・ファイルサイズで変わる・ファイルが無ければ error）は `graph_key_ignores_package_order_and_tracks_file_identity` で固定しました。
+
+実測（profiling ビルド 2 本を交互に、順序はラウンドごとに入れ替え、4 ラウンド。go1.27.1。各バイナリが自分の GUFF_CACHE を持つ。「編集直後」は root の 1 ファイルの末尾にコメント行を足した直後の run で、計測後に `git checkout` で戻して warm に戻す）。
+
+| | main | after |
+|---|---:|---:|
+| prometheus warm（wall／`dep-hash registry hit`） | 0.16s／0.06s | 0.11s／0.02s |
+| prometheus 編集直後（wall／registry miss の total） | 1.64〜1.69s／0.34〜0.38s | 1.40〜1.43s／0.10s |
+| prometheus mtime だけ変わった run（wall） | 0.43s | 0.20〜0.22s |
+| buildkit warm | 0.14s／0.04s | 0.11s／0.01s |
+| buildkit 編集直後 | 0.89〜0.93s／0.15〜0.17s | 0.79〜0.84s／0.05s |
+| cluster-api warm | 0.19s／0.06s | 0.14s／0.02s |
+| cluster-api 編集直後 | 1.06〜1.32s／0.23〜0.26s | 0.89〜1.13s／0.07s |
+
+user CPU（編集直後で 5.8s 前後）と instructions（warm で 3.6〜3.9G）は中立です。仕事の量は変えず、直列だった区間を並列にしただけなので、予想どおりです。`--no-cache` の run は `set_dep_hashes` を通らないので影響しません。
+
+**次の候補**（同じ warm profile、CPU 合計 0.27s）:
+- `FormatCheckCache::get` が各ファイルを読んで hash しています（`__open` 0.032s）。formatter の check はその後 `check_file_multi` でまた同じファイルを開きます（`__open` 0.018s）。
+- `IssueCache::action_id`（SHA-256 と `format!`。0.012s＋rayon 内 0.015s）。
+- `load_graph_with_driver` の 0.048s（`Arc::make_mut` による `Package` の複製、native list cache の JSON 読み込み）。
+- `IssueFilter::apply_with_fixer` の 0.032s（`NolintIndex::build` がファイルを読み直す）。
+- sha2 0.10 は aarch64 で `asm` feature が無いとソフトウェア実装です（`sha256/aarch64.rs` は `feature = "asm"` の下）。ただし `asm` は `sha2-asm`（C のビルド）を引き込み、windows-msvc の release target もあるので、入れるなら target 限定にして CI 全 target で確かめてください。
 
 ## 4. 次のセッションへの引き継ぎ
 
