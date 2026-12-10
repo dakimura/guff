@@ -1,0 +1,28 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-capturedfuncs
+# Produced by running golangci-lint on compat/golden/cases/unparam-capturedfuncs/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+capturedfuncs/shapes.go:18:15:unparam::HelperIgnoredInSubtests$1 - t is unused
+capturedfuncs/shapes.go:18:37:unparam::HelperIgnoredInSubtests$1 - result 0 (*example.com/capturedfuncs.T) is never used
+capturedfuncs/shapes.go:32:15:unparam::HelperUsedInSubtest$1 - t is unused
+capturedfuncs/shapes.go:47:21:unparam::DirectAndNested$1 - result 1 (string) is never used
+capturedfuncs/shapes.go:75:21:unparam::NilAssigned$1 - result 1 (string) is never used
+capturedfuncs/shapes.go:85:14:unparam::StoredIntoOtherVar$1 - x is unused
+capturedfuncs/shapes.go:106:21:unparam::CopyOfCopy$1 - result 1 (string) is never used
+capturedfuncs/shapes.go:116:33:unparam::CapturingLiteral$1 - result 1 (error) is always nil
+capturedfuncs/shapes.go:189:21:unparam::DeadReassignLit$1 - result 1 (string) is never used
+capturedfuncs/shapes.go:200:21:unparam::DeadClosureBinds$1 - result 1 (string) is never used
+capturedfuncs/shapes.go:215:14:unparam::DeadFieldStore$1 - x is unused
+capturedfuncs/shapes.go:234:21:unparam::ExitReassignLit$1 - result 1 (string) is never used
+capturedfuncs/shapes.go:244:21:unparam::ExitClosureBinds$1 - result 1 (string) is never used
+capturedfuncs/shapes.go:256:14:unparam::ExitFieldStore$1 - x is unused
+capturedfuncs/shapes.go:262:14:unparam::ExitStoreIntoCaptured$1 - x is unused
+closure/foo.go:5:19:unparam::ClosureUse$1 - v is unused
+closure/foo.go:39:21:unparam::NestedClosureIgnored$1 - result 1 (string) is never used
+closure/foo.go:81:21:unparam::NestedClosureCapturing$1 - result 1 (string) is never used
+closure/foo.go:107:21:unparam::NestedClosureCopiedIgnored$1 - result 1 (string) is never used
+usedas/foo.go:9:19:unparam::oneUnused - b is unused

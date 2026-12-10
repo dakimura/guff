@@ -1204,9 +1204,12 @@ struct CallSites {
 }
 
 impl CallSites {
-    fn build(ir: &buildir::BuildIrResult, dead: Option<&DeadView<'_>>) -> Self {
+    fn build(
+        ir: &buildir::BuildIrResult,
+        captured: &CapturedFuncs,
+        dead: Option<&DeadView<'_>>,
+    ) -> Self {
         use guff_ssa::instr::InstrData;
-        use guff_ssa::value::Value;
 
         let mut sites: std::collections::HashMap<_, Vec<_>> = std::collections::HashMap::new();
         // Every function of this package, the way upstream's
@@ -1250,7 +1253,10 @@ impl CallSites {
                     if common.method.is_some() {
                         continue; // interface invoke: no static callee
                     }
-                    let Value::Function(callee) = common.value else {
+                    // `findFunction(freeVars, instr.Common().Value)`: a call
+                    // through a captured func variable is a call site too.
+                    let Some(callee) = find_function(&ir.prog, captured, caller, common.value)
+                    else {
                         continue;
                     };
                     // Upstream reaches call sites through
@@ -1493,16 +1499,13 @@ fn recv_prefix(recv: Option<&guff::ast::FieldList>) -> String {
 /// `resultsRequiredBy["return"]`, via `callExtract`.)
 /// `findFunction`: the function a value denotes, if it can be told.
 ///
-/// The `free_vars` map is upstream's, and its *failures* are what matter here.
-/// It is filled only from a `MakeClosure` binding that is an `Alloc` whose
-/// stored value is a **bare function** — so a literal that captures anything is
-/// a `MakeClosure`, not a bare function, and a load of the free variable
-/// holding it resolves to nothing. That is exactly why fiber's capturing
-/// `handler` stays checkable even though `app.Get(pattern, handler)` passes it
-/// to a call from inside another closure.
+/// A load (`*x`) resolves only through `captured` — upstream's `freeVars`,
+/// keyed since 394cd0a56cd5 by a captured variable's `Alloc` *and* every
+/// `FreeVar` that binds it, so a call through the variable resolves both in
+/// the declaring function and in any closure, however deeply nested.
 fn find_function(
     prog: &guff_ssa::program::Program,
-    free_vars: &std::collections::HashMap<(guff_ssa::ids::FuncId, guff_ssa::ids::FreeVarId), guff_ssa::ids::FuncId>,
+    captured: &CapturedFuncs,
     func: guff_ssa::ids::FuncId,
     value: guff_ssa::value::Value,
 ) -> Option<guff_ssa::ids::FuncId> {
@@ -1513,14 +1516,148 @@ fn find_function(
         Value::Function(fid) => Some(fid),
         Value::Instr(iid) => match prog.functions.get(func).instrs.get(iid) {
             InstrData::MakeClosure(mc) => Some(mc.fn_),
-            InstrData::UnOp(u) if u.op == guff::token::Token::MUL => match u.x {
-                Value::FreeVar(fv) => free_vars.get(&(func, fv)).copied(),
-                _ => None,
-            },
+            InstrData::UnOp(u) if u.op == guff::token::Token::MUL => {
+                captured.get(&(func, u.x)).copied()
+            }
             _ => None,
         },
         _ => None,
     }
+}
+
+/// A function-local value (`Alloc` or `FreeVar`) in the function it lives in,
+/// mapped to the function behind it.
+type CapturedFuncs = std::collections::HashMap<
+    (guff_ssa::ids::FuncId, guff_ssa::value::Value),
+    guff_ssa::ids::FuncId,
+>;
+
+/// `capturedFuncs` (unparam 394cd0a56cd5): the functions behind func
+/// variables captured by closures, keyed by each variable's `Alloc` and its
+/// `FreeVar` in every closure. A variable is resolved only if its address
+/// does not escape and it is only ever assigned the same function — possibly
+/// through a copy of another such variable — or `nil`.
+///
+/// Before that version upstream filled the map from a `MakeClosure` binding
+/// that was directly an `Alloc` holding a bare `*ssa.Function`, keyed by the
+/// `FreeVar` alone: a literal two closures down (`t.Run(…, func(t) {
+/// t.Run(…, func(t) { call(t) }) })`) or one capturing a variable resolved to
+/// nothing, so its calls were not call sites and its stores pinned nothing.
+fn captured_funcs(
+    prog: &guff_ssa::program::Program,
+    pkg_funcs: &[guff_ssa::ids::FuncId],
+) -> CapturedFuncs {
+    use guff_ssa::instr::InstrData;
+    use guff_ssa::value::Value;
+    use guff_types::TypeData;
+
+    let arena = &prog.type_arena;
+    // Nested closures bind a free var of the enclosing closure.
+    let mut bindings: std::collections::HashMap<
+        (guff_ssa::ids::FuncId, guff_ssa::ids::FreeVarId),
+        (guff_ssa::ids::FuncId, Value),
+    > = std::collections::HashMap::new();
+    let mut order = Vec::new();
+    for &fid in pkg_funcs {
+        let func = prog.functions.get(fid);
+        for (_, block) in func.live_blocks() {
+            for &iid in &block.instrs {
+                let InstrData::MakeClosure(mc) = func.instrs.get(iid) else {
+                    continue;
+                };
+                let inner = prog.functions.get(mc.fn_);
+                for (i, (fvid, fv)) in inner.freevars.iter().enumerate() {
+                    // `fv.Type().(*types.Pointer)` whose element's underlying
+                    // type is a signature.
+                    let TypeData::Pointer(ptr) = arena.get(fv.typ) else {
+                        continue;
+                    };
+                    let elem = ptr.elem().underlying(arena);
+                    if !matches!(arena.get(elem), TypeData::Signature(_)) {
+                        continue;
+                    }
+                    let Some(&binding) = mc.bindings.get(i) else {
+                        continue;
+                    };
+                    if bindings.insert((mc.fn_, fvid), (fid, binding)).is_none() {
+                        order.push((mc.fn_, fvid));
+                    }
+                }
+            }
+        }
+    }
+    // Alloc (in its function) -> the Alloc itself followed by every FreeVar
+    // that ends up binding it.
+    let mut groups: Vec<((guff_ssa::ids::FuncId, Value), Vec<(guff_ssa::ids::FuncId, Value)>)> =
+        Vec::new();
+    let mut group_of: std::collections::HashMap<(guff_ssa::ids::FuncId, Value), usize> =
+        std::collections::HashMap::new();
+    for &(cf, fvid) in &order {
+        let mut val = Some((cf, Value::FreeVar(fvid)));
+        while let Some((f, Value::FreeVar(outer))) = val {
+            val = bindings.get(&(f, outer)).copied();
+        }
+        let Some((owner, Value::Instr(alloc))) = val else {
+            continue;
+        };
+        if !matches!(prog.functions.get(owner).instrs.get(alloc), InstrData::Alloc(_)) {
+            continue;
+        }
+        let key = (owner, Value::Instr(alloc));
+        let idx = *group_of.entry(key).or_insert_with(|| {
+            groups.push((key, vec![key]));
+            groups.len() - 1
+        });
+        groups[idx].1.push((cf, Value::FreeVar(fvid)));
+    }
+
+    let mut funcs = CapturedFuncs::new();
+    // Repeat until nothing new is resolved, to follow copies of other vars.
+    loop {
+        let mut resolved = false;
+        'allocs: for (key, vals) in &groups {
+            if funcs.contains_key(key) {
+                continue;
+            }
+            let mut found: Option<guff_ssa::ids::FuncId> = None;
+            for &(vf, val) in vals {
+                let func = prog.functions.get(vf);
+                let refs = func.referrers.as_ref().and_then(|r| r.get(&val));
+                for &rid in refs.map(Vec::as_slice).unwrap_or(&[]) {
+                    match func.instrs.get(rid) {
+                        // loads, and bindings in nested closures
+                        InstrData::UnOp(_) | InstrData::MakeClosure(_) | InstrData::DebugRef(_) => {
+                            continue
+                        }
+                        InstrData::Store(st) if st.addr == val => {
+                            if matches!(st.val, Value::Const(_)) {
+                                continue; // nil
+                            }
+                            if let Some(f) = find_function(prog, &funcs, vf, st.val) {
+                                if found.is_none_or(|g| g == f) {
+                                    found = Some(f);
+                                    continue;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    // the address escapes, or another func is assigned
+                    continue 'allocs;
+                }
+            }
+            if let Some(f) = found {
+                for &v in vals {
+                    funcs.insert(v, f);
+                }
+                resolved = true;
+            }
+        }
+        if !resolved {
+            break;
+        }
+    }
+    funcs
 }
 
 /// `signRequiredBy`: functions whose signature is pinned by the way their value
@@ -1529,69 +1666,24 @@ fn find_function(
 /// guff had an AST approximation of this for func literals — "the literal
 /// appears in a call argument, a composite element, an assignment right-hand
 /// side, or a return" — and the assignment case is the one upstream does not
-/// have. Upstream pins a `*ssa.Store` only into a field, an element, or a
-/// global; a store into a plain local is nothing, and the value is followed
-/// from there only when it can be resolved back to a function. `handler :=
-/// func(c Ctx) error { … }` therefore stays checkable, and a fixture that never
-/// assigned a literal to a variable could not tell the two rules apart.
+/// have. A plain local is an SSA register, not a store: `handler := func(c
+/// Ctx) error { … }` stays checkable, and a fixture that never assigned a
+/// literal to a variable could not tell the two rules apart. Upstream pins
+/// every `*ssa.Store` of a function (since 394cd0a56cd5; before, only into a
+/// field, an element, or a global) except into a captured variable that
+/// [`captured_funcs`] follows to that same function.
 /// `signRequiredBy` and `resultsRequiredBy`, from the same walk upstream makes
 /// over every function of the package.
 fn collect_required(
     ir: &buildir::BuildIrResult,
+    pkg_funcs: &[guff_ssa::ids::FuncId],
+    captured: &CapturedFuncs,
 ) -> (HashSet<guff_ssa::ids::FuncId>, HashSet<guff_ssa::ids::FuncId>) {
     use guff_ssa::instr::InstrData;
-    use guff_ssa::value::Value;
-
-    let pkg_funcs: Vec<guff_ssa::ids::FuncId> = ir
-        .prog
-        .functions
-        .iter()
-        .filter(|(_, f)| f.pkg == Some(ir.pkg))
-        .map(|(fid, _)| fid)
-        .collect();
-
-    let mut free_vars: std::collections::HashMap<
-        (guff_ssa::ids::FuncId, guff_ssa::ids::FreeVarId),
-        guff_ssa::ids::FuncId,
-    > = std::collections::HashMap::new();
-    for &fid in &pkg_funcs {
-        let func = ir.prog.functions.get(fid);
-        for (_, block) in func.live_blocks() {
-            for &iid in &block.instrs {
-                let InstrData::MakeClosure(mc) = func.instrs.get(iid) else {
-                    continue;
-                };
-                let inner = ir.prog.functions.get(mc.fn_);
-                for (i, (fvid, _)) in inner.freevars.iter().enumerate() {
-                    let Some(&binding) = mc.bindings.get(i) else {
-                        continue;
-                    };
-                    let Value::Instr(alloc) = binding else {
-                        continue;
-                    };
-                    if !matches!(func.instrs.get(alloc), InstrData::Alloc(_)) {
-                        continue;
-                    }
-                    let Some(refs) = func.referrers.as_ref().and_then(|r| r.get(&binding)) else {
-                        continue;
-                    };
-                    for &rid in refs {
-                        let InstrData::Store(st) = func.instrs.get(rid) else {
-                            continue;
-                        };
-                        if let Value::Function(target) = st.val {
-                            free_vars.insert((mc.fn_, fvid), target);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     let mut out = HashSet::new();
     let mut results_required = HashSet::new();
-    for &fid in &pkg_funcs {
+    for &fid in pkg_funcs {
         let func = ir.prog.functions.get(fid);
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
@@ -1601,7 +1693,7 @@ fn collect_required(
                     | InstrData::Go(guff_ssa::instr::Go { call, .. })
                     | InstrData::Defer(guff_ssa::instr::Defer { call, .. }) => {
                         for &arg in &call.args {
-                            if let Some(t) = find_function(&ir.prog, &free_vars, fid, arg) {
+                            if let Some(t) = find_function(&ir.prog, captured, fid, arg) {
                                 out.insert(t);
                             }
                         }
@@ -1609,7 +1701,7 @@ fn collect_required(
                     // nonConstVar = fn
                     InstrData::Phi(phi) => {
                         for edge in phi.edges.iter().flatten() {
-                            if let Some(t) = find_function(&ir.prog, &free_vars, fid, *edge) {
+                            if let Some(t) = find_function(&ir.prog, captured, fid, *edge) {
                                 out.insert(t);
                             }
                         }
@@ -1620,14 +1712,14 @@ fn collect_required(
                     InstrData::Return(ret) => {
                         let results = return_values(func, &block.instrs, &ret.results);
                         for &val in &results {
-                            if let Some(t) = find_function(&ir.prog, &free_vars, fid, val) {
+                            if let Some(t) = find_function(&ir.prog, captured, fid, val) {
                                 out.insert(t);
                             }
                         }
                         if let Some(call_iid) = call_extract(func, iid, &results) {
                             if let InstrData::Call(c) = func.instrs.get(call_iid) {
                                 if let Some(t) =
-                                    find_function(&ir.prog, &free_vars, fid, c.call.value)
+                                    find_function(&ir.prog, captured, fid, c.call.value)
                                 {
                                     results_required.insert(t);
                                 }
@@ -1636,13 +1728,13 @@ fn collect_required(
                     }
                     // someMap[someKey] = fn
                     InstrData::MapUpdate(mu) => {
-                        if let Some(t) = find_function(&ir.prog, &free_vars, fid, mu.value) {
+                        if let Some(t) = find_function(&ir.prog, captured, fid, mu.value) {
                             out.insert(t);
                         }
                     }
                     // someChan <- fn
                     InstrData::Send(s) => {
-                        if let Some(t) = find_function(&ir.prog, &free_vars, fid, s.x) {
+                        if let Some(t) = find_function(&ir.prog, captured, fid, s.x) {
                             out.insert(t);
                         }
                     }
@@ -1654,32 +1746,26 @@ fn collect_required(
                             }
                             if let Some(t) = st
                                 .send
-                                .and_then(|v| find_function(&ir.prog, &free_vars, fid, v))
+                                .and_then(|v| find_function(&ir.prog, captured, fid, v))
                             {
                                 out.insert(t);
                             }
                         }
                     }
-                    // x.field = fn / x[i] = fn / someGlobal = fn — and nothing
-                    // else: a store into a plain local does not pin anything.
+                    // x.field = fn / x[i] = fn / someGlobal = fn / *p = fn /
+                    // someVar = fn — every store of a function pins it
+                    // (394cd0a56cd5), except into a captured variable whose
+                    // calls `captured` already follows to that same function.
                     InstrData::Store(st) => {
-                        let pinned = match st.addr {
-                            Value::Global(_) => true,
-                            Value::Instr(a) => matches!(
-                                func.instrs.get(a),
-                                InstrData::FieldAddr(_) | InstrData::IndexAddr(_)
-                            ),
-                            _ => false,
-                        };
-                        if pinned {
-                            if let Some(t) = find_function(&ir.prog, &free_vars, fid, st.val) {
+                        if let Some(t) = find_function(&ir.prog, captured, fid, st.val) {
+                            if captured.get(&(fid, st.addr)) != Some(&t) {
                                 out.insert(t);
                             }
                         }
                     }
                     // emptyIface = fn
                     InstrData::MakeInterface(mi) => {
-                        if let Some(t) = find_function(&ir.prog, &free_vars, fid, mi.x) {
+                        if let Some(t) = find_function(&ir.prog, captured, fid, mi.x) {
                             out.insert(t);
                         }
                     }
@@ -1691,12 +1777,12 @@ fn collect_required(
                     // of its instantiated parameters: gitea's
                     // `db.Iterate(ctx, nil, func(ctx, attach) error { … })`.
                     InstrData::ChangeType(ct) => {
-                        if let Some(t) = find_function(&ir.prog, &free_vars, fid, ct.x) {
+                        if let Some(t) = find_function(&ir.prog, captured, fid, ct.x) {
                             out.insert(t);
                         }
                     }
                     InstrData::Convert(cv) => {
-                        if let Some(t) = find_function(&ir.prog, &free_vars, fid, cv.x) {
+                        if let Some(t) = find_function(&ir.prog, captured, fid, cv.x) {
                             out.insert(t);
                         }
                     }
@@ -2109,11 +2195,19 @@ impl<'a> SsaFuncs<'a> {
                 lit_funcs.insert(f.decl_pos.0 as u32, fid);
             }
         }
-        let (sign_required, results_required) = collect_required(ir);
+        let pkg_funcs: Vec<guff_ssa::ids::FuncId> = ir
+            .prog
+            .functions
+            .iter()
+            .filter(|(_, f)| f.pkg == Some(ir.pkg))
+            .map(|(fid, _)| fid)
+            .collect();
+        let captured = captured_funcs(&ir.prog, &pkg_funcs);
+        let (sign_required, results_required) = collect_required(ir, &pkg_funcs, &captured);
         SsaFuncs {
             prog: &ir.prog,
             by_object,
-            sites: CallSites::build(ir, dead),
+            sites: CallSites::build(ir, &captured, dead),
             results_required,
             sign_required,
             call_by_pos,
