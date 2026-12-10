@@ -40105,3 +40105,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **合成関数は sink にならない**（セルフレビューで発見、実測で確認）: 上流は `callee.Pkg` で package を取るので、go/ssa が Pkg を nil にする thunk・bound・wrapper はどの sink・sanitizer・source にも当たらない。guff の wrapper はメソッドの object を持ち、thunk のシグネチャにはレシーバが無いので、`(*slog.Logger).InfoContext(l, r.Context(), "static")` が**同名のパッケージ関数** `slog.InfoContext` に当たっていた（引数が 1 つずれて ctx を msg として見る）。`non_synthetic_callee` で Wrapper/Bound を外した。関数値（`f := exec.CommandContext`）はそのまま出る。
 - **golden**: 新 case `gosec-taint-sinks2`（自前 2 ファイル）。2.16.0 37 件、guff 37/37。既存 `gosec`（350）も不変。
 
+
+### 2026-12-10 — gosec v2.30.0 の G602 作り直し（Phase 10 linters-b gosec #10）
+
+- main の nightly（Compat R21）は 2.16.0 pin 以降ずっと赤で、grafana の G602 5 件が gcl-only だった（gin 1・caddy 2 は oss-pr の allowlist に置いていた）。どれも「`len(s) > 0` などの guard の下の index」。v2.29.0 は guard の successor にある issue を**無条件に**消していたが、v2.30.0 は guard した slice と同一・successor が支配・最小長が定数 index を覆うときだけ消す。
+- 逐語で移植したもの: (a) nil slice 定数への index を関数末尾まで保留し、同じ定数への `len(c) == N` guard が 1 本だけで then が支配していれば消す。(b) `append` の静的な長さ（`staticAppendCallLen`／`staticAppendGrowth`／`staticSliceLen`）。(c) 不等式 guard の支配・同一性・`minimumLenForBranch`。(d) 等式 guard は then の successor だけ（`assertedLen` で offset を戻す）。
+- **guff-ssa の読み替え**: append の可変長は詰めないので、非 spread は「引数の数 − 1」、spread で定数を渡す形（`n...` の nil、`"bc"...` の文字列）は上流の `args[1].(*ssa.Const)` と同じく 0。`make([]T, n, M)` は MakeSlice なので、go/ssa の `new([M]T)[:n]` として長さを出す（n が定数でなければ M）。上流の issue 走査は run 全体だが、`Dominates` は関数ごとの番号で、同一性の判定は guard の関数の中でしか成り立たないので、その関数の issue だけを見る。
+- **隠れていた既存の穴**: `extractIntValueIndexAddr` の fallback（queue search: index の base から `+C`／`-C` を幅優先で辿り、φ でない値の定数比較を見る）と φ の `canNormalizeToBase` が未移植だった。旧 guard の無条件削除で見えなかったが、v2.30.0 では gin の `if length := len(a); length > 0 { return a[length-1] }`（テストの `errorMsgs{}.Last()` から到達）がこれでしか出ない。上流 testutils の s039（`for i := range 3 { s[i+2] }`）も 2.15.0 時代から落ちていたのがこれで一致した。
+- **golden**: 新 case `gosec-g602`＝上流 `testutils/g602_samples.go` の 123 本（68 件。2.15.0 は 63 件、移植前の guff は 62 件）＋guff 固有の 33 形（MakeSlice の cap・len、spread の nil・文字列、`append` の入れ子、nil 定数 2 変数・guard 2 本・else・offset、`>=`・`!=`・`<` 逆向き・早期 return・等式の else、`make([]T, 2, 4)` の index・re-slice・append 後の slice 式）。計 99 件が 2.16.0 と一致（桁も）。セルフレビューは「`make([]T, n, m)` は上流だと容量 n から追うのに guff は m」と指摘したが、実測では 9 形とも一致したので fixture に足して pin した。
+- **OSS**: gin・caddy の allowlist の G602 3 行を削除して両方 OK。grafana は nightly を手元で回さず、該当 3 package だけ両側で測って 7 件一致（nightly の 5 行は uniq-by-line で畳まれた数）。
+- 測定中に見つけた別件: `-c /tmp/x.yml`（macOS の /tmp は /private/tmp へのリンク）で出力パスの基準が上流は実体（`../../../Users/…`）、guff は論理（`../../Users/…`）になった。未調査（logical-vs-physical-paths の追記候補）。
