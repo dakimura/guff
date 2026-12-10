@@ -1,0 +1,8 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+p/join.go  crates/guff-style/tests/testdata/gosec/g125/join.go
+p/other.go  crates/guff-style/tests/testdata/gosec/g125/other.go
+p/dot.go  crates/guff-style/tests/testdata/gosec/g125/dot.go
+p/types.go  crates/guff-style/tests/testdata/gosec/g125/types.go
+url/selfname.go  crates/guff-style/tests/testdata/gosec/g125/selfname.go
+url/selfname_noimport.go  crates/guff-style/tests/testdata/gosec/g125/selfname_noimport.go
