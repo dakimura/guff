@@ -40064,3 +40064,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **#6**: `Is` メソッドの判定を Signature で：受信者あり・引数 1 個で `String()=="error"`・結果 1 個で `"bool"`。`String()` 比較なので **`type E = error` の引数や `type B = bool` の結果は Is メソッド扱いされず報告される**（2.16.0 で実測）。結果なし・`(a, b error)`・可変長・結果 2 個も報告。名前付き結果・ポインタ受信者・generic 受信者・内側の関数リテラルは免除。
 - **golden**: errorlint-upstream 系 3 case の testdata を `upstream-v1.9.1` に差し替え（allowedcrossfile・codeberg-117・options/{isolation,withoutAsserts,withoutComparison} を追加。codeberg-117 は go1.27.1 で json/v2 が素で build できる）。errorlint case に `v191/{compare,is}.go`（#5 の 11 形・#6 の 14 形）を追加。4 case とも 2.16.0 と完全一致し、ratchet 0/6 は 0/0 になったので ratchet.json を削除。
 - **fix**: 4 case の expected/pending を 2.16.0 で撮り直した。pending の残りは #7・#8（errors.AsType・type switch の fix）と、既存の value switch の fix（`switch err { case pkg.ErrShape: }`）。`errors.Is(` の引数順の差は 0。v1.9.1 の errorassert.go に増えた複合条件・else-if の形では guff の v1.9.0 形の if-init fix（#7）が構文を壊すので、そのファイルに gofmt が掛からず行頭インデントも崩れる（pending にそのまま記録。#7 で解消する）。
+
+### 2026-12-10 — modernize slicesbackward を x/tools v0.53.0 に（Phase 10 xtools #16・#17・#18）
+
+- **#16(a)**: `s[i]` の照合を `astutil.Equal(idx.X, sliceExpr, sameObj)` に（名前と object が同じ）。`code::equal_with` を足し、`equal_syntax` はその名前比較版にした（selector の `Sel` も identical で比べる）。body 内の `s := …` の後の `s[i]` は other use になる。
+- **#16(b)**: s[i] があるとき、slice 式の中の `*types.Var`（Uses）の body 内の use が代入・アドレス取得されていれば報告しない。field の use は selector 全体で判定（`ptr.items = …`、`g.items = nil` は同じ field object なので別の holder でも止まる）。
+- **#18**: `IsAssignedOrAddressTaken` は配列の `x[i:j]` で true（旧版は外へ昇っていた）、型が無い／`Typ[Invalid]` と `(x) := 1` も true。`for i := len(a[:])-1 …{ a[:][i] }` は 2.16.0 で報告されない。
+- **#17**: fix の値変数名を逐語移植（first `name := s[i]` は shadowed でも mutated でもないときだけ採用。chooseValueName は universe 名・`_` を避け、先頭 `_` なら `v`。fresh は置換で消える use を数えない）。
+- **golden/fix**: 新 case `modernize-slicesbackward-v053`（v0.53.0 testdata 全体＋自前 17 形、55 keys）が 2.16.0 と完全一致（修正前は過剰 8）。fix も一致。helm の allowlist 1 行（index.go:374）を削除。regress-full の prometheus 2 件（slicesbackward）も同じ原因。
+- **共有ヘルパ**: `equal_with` は composite literal も構造で比べる（上流どおり。他の `equal_syntax` 呼び出し元は golden 全体で不変）。`operand_is_array` は `info.TypeOf` と同じく ident なら object の型に落ちる。#18 は rangeint・stringscut の `IsAssignedOrAddressTaken` にも効く（v0.53.0 の上流も同じ helper）。
+- **regress-full**: 2.16.0 の golangci は prometheus で 56 件（slicesbackward 2 件減）。guff も 56/56 になったが baseline の compat ブロックが 2.15.0 の 58 のままで `both 56 < floor 58` になるので、compat ブロックだけ 56 に記録し直した（wall/RSS は不変。regress/README の履歴に理由）。

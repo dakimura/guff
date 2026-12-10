@@ -17,8 +17,8 @@ use guff_types::arena::{ObjectArena, ObjectData, ObjectId, ScopeArena, ScopeId};
 
 use crate::options::PredeclaredOptions;
 
-/// Go `doc.IsPredeclared` identifier set.
-fn is_predeclared(name: &str) -> bool {
+/// Go `doc.IsPredeclared` identifier set — the names of `types.Universe`.
+pub(crate) fn is_predeclared(name: &str) -> bool {
     matches!(
         name,
         // types

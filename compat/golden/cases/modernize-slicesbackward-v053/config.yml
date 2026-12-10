@@ -1,0 +1,24 @@
+# Golden case: x/tools v0.53.0's whole slicesbackward testdata (golangci-lint 2.16.0).
+#
+# v0.53.0 changed slicesbackward in three ways (PHASE10-LEDGER xtools #16-#18):
+# s[i] is matched by object, not syntax (a body-local `s :=` is another slice);
+# no report when a variable of the slice expression is assigned or
+# address-taken in the body (`s = append(...)`, `&s`, `p.items = ...`, `j++`);
+# and IsAssignedOrAddressTaken treats `x[i:j]` on an array as taking &x. The
+# fix tier replays this case with --fix, so the value-variable naming (#17) is
+# gated too. modernize-upstream-v052 still carries the v0.52.0 copy.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
