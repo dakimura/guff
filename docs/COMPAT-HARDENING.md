@@ -40095,3 +40095,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - レシーバ解決は上流 `GetCallInfo` の形そのもの（G202 の `g202_recv_type` を流用）: 同じファイルで宣言された変数・フィールド selector・`new(T)`・同じファイルの関数の戻り値。他ファイルの package 変数（parser の Obj が nil）・`us[0]`・`u.F().JoinPath`・`(u).JoinPath`・他ファイルの関数は上流も黙る。`url, _ := url.Parse(s)` のように package 名を変数で覆う形はメソッド形として出る。
 - パッケージ形の照合は上流の `ContainsPkgCallExpr`＝**名前**（file ごとの ImportTracker、`importName` はパス末尾で `v[0-9]+$` なら 1 つ前）。素の `f()` は selector が**自パッケージ名**になるので、`package url` で net/url を import するファイルの `JoinPath(b, v)` は出て、`url.JoinPath(b, PathEscape(v))`（自前の PathEscape）は出ない。他 rule が使う `resolve_pkg_qualified_call`（型で解く）は両方外すので G125 だけ `g125_pkg_call` にした（セルフレビューで発見、実測で確認）。他の ContainsPkgCallExpr rule にも同じ差がありうる。
 - **golden**: 新 case `gosec-g125`（約 60 形・2 package。2.15.0 はルール自体が無く 0 件、2.16.0 23 件、guff 23/23）。既存 `gosec`（350、includes に G125 を追加）・`gosec-default-rules` 不変。
+
+### 2026-12-10 — gosec v2.30.0 の taint sink 表（Phase 10 linters-b gosec #5 #6）
+
+- **G706**: `log/slog` の `{Info,Warn,Error,Debug}Context`（arg1）・`Log`/`LogAttrs`（arg2）と `(*slog.Logger)` の同名メソッド（静的呼び出しでは receiver が args[0] なので 1 ずつずれる）を sink に足した。見るのは message だけで、attribute（`"k", v`・`slog.String`）・ctx・level の taint は出ない。
+- 上流でも出ない形: method value（`f := l.Info; f(v)`、bound wrapper）、method expression（`(*slog.Logger).Warn` を変数経由で呼ぶ thunk）、Info を持つ自前 interface 経由の invoke。`slog.Logger` の値・`slog.Default()`・`With()`・フィールド・埋め込み `*slog.Logger` の昇格メソッドは出る。
+- **G702**: `exec.CommandContext` は `CheckArgs: [1, 2]`。ctx（`r.Context()`、`context.WithValue(…, r.FormValue(..))`）だけの taint は出ない。
+- **可変長の index**: `CheckArgs` は go/ssa の operand 位置で、可変長の残りは詰めたスライス 1 個。guff は残りを個別に渡すので、index 2 が argv の**先頭要素だけ**を指し、`CommandContext(ctx, "ls", "-l", os.Getenv(..))` を落としていた（最初の測定で 1 件 missing）。可変長パラメータの index は「そこから後ろ全部」、それより後ろの index は「無し」と読む（`variadic_tail_start` を流用）。可変長パラメータそのものを CheckArgs に挙げる sink はこれが初めて。
+- **合成関数は sink にならない**（セルフレビューで発見、実測で確認）: 上流は `callee.Pkg` で package を取るので、go/ssa が Pkg を nil にする thunk・bound・wrapper はどの sink・sanitizer・source にも当たらない。guff の wrapper はメソッドの object を持ち、thunk のシグネチャにはレシーバが無いので、`(*slog.Logger).InfoContext(l, r.Context(), "static")` が**同名のパッケージ関数** `slog.InfoContext` に当たっていた（引数が 1 つずれて ctx を msg として見る）。`non_synthetic_callee` で Wrapper/Bound を外した。関数値（`f := exec.CommandContext`）はそのまま出る。
+- **golden**: 新 case `gosec-taint-sinks2`（自前 2 ファイル）。2.16.0 37 件、guff 37/37。既存 `gosec`（350）も不変。
+

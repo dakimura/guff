@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+p/g706.go  crates/guff-style/tests/testdata/gosec/taint-sinks2/g706.go
+p/g702.go  crates/guff-style/tests/testdata/gosec/taint-sinks2/g702.go
