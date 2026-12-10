@@ -1,0 +1,62 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-cgo-types-v053
+# Produced by running golangci-lint on compat/golden/cases/modernize-cgo-types-v053/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+errorsastype/dotimport/a.go:10:5:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
+errorsastype/errorsastype.go:17:6:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
+errorsastype/errorsastype.go:24:6:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
+errorsastype/errorsastype.go:31:6:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
+errorsastype/errorsastype.go:54:6:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
+errorsastype/errorsastype.go:60:6:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
+errorsastype/errorsastype.go:67:7:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
+errorsastype/errorsastype.go:74:6:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
+errorsastype/errorsastype.go:76:14:modernize::errorsastype: errors.As can be simplified using AsType[*os.LinkError]
+errorsastype/errorsastype.go:82:7:modernize::errorsastype: errors.As can be simplified using AsType[*os.PathError]
+errorsastype/errorsastype.go:109:6:modernize::errorsastype: errors.As can be simplified using AsType[FooError]
+extra/cgo_types_v053_extra.go:64:6:modernize::errorsastype: errors.As can be simplified using AsType[*plainErr]
+extra/cgo_types_v053_extra.go:70:6:modernize::errorsastype: errors.As can be simplified using AsType[*wrapsCErr]
+extra/cgo_types_v053_extra.go:76:6:modernize::errorsastype: errors.As can be simplified using AsType[*aliasOfCErr]
+extra/cgo_types_v053_extra.go:112:6:modernize::errorsastype: errors.As can be simplified using AsType[*G[chan int]]
+extra/cgo_types_v053_extra.go:118:6:modernize::errorsastype: errors.As can be simplified using AsType[*G[chan<- int]]
+extra/cgo_types_v053_extra.go:124:6:modernize::errorsastype: errors.As can be simplified using AsType[*G[<-chan int]]
+extra/cgo_types_v053_extra.go:130:6:modernize::errorsastype: errors.As can be simplified using AsType[*G[chan (<-chan int)]]
+extra/cgo_types_v053_extra.go:136:7:modernize::errorsastype: errors.As can be simplified using AsType[*G[int]]
+extra/cgo_types_v053_extra.go:142:6:modernize::errorsastype: errors.As can be simplified using AsType[*G[myInt]]
+extra/cgo_types_v053_extra.go:148:6:modernize::errorsastype: errors.As can be simplified using AsType[G2[string, []int]]
+extra/cgo_types_v053_extra.go:160:6:modernize::errorsastype: errors.As can be simplified using AsType[*G[map[string][]error]]
+extra/cgo_types_v053_extra.go:166:6:modernize::errorsastype: errors.As can be simplified using AsType[*G[[2]int]]
+extra/cgo_types_v053_extra.go:174:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+extra/cgo_types_v053_extra.go:175:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+extra/cgo_types_v053_extra.go:177:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+extra/cgo_types_v053_extra.go:179:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+extra/cgo_types_v053_extra.go:183:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+extra/cgo_types_v053_extra.go:186:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+extra/cgo_types_v053_extra.go:192:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+extra/cgo_types_v053_extra.go:194:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+extra/cgo_types_v053_extra.go:196:6:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:33:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:35:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:37:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:40:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:41:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:42:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:43:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:46:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:48:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:49:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:50:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:51:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:60:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:61:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:62:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:63:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:64:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:65:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:66:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:67:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:68:10:modernize::reflecttypefor: reflect.TypeOf call can be simplified using TypeFor
+reflecttypefor/reflecttypefor.go:109:4:modernize::any: interface{} can be replaced by any
