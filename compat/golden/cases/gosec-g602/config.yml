@@ -1,0 +1,24 @@
+# Golden case: G602 (slice index / bounds out of range) as rebuilt in gosec
+# v2.30.0 (golangci-lint 2.16.0; PHASE10-LEDGER linters-b gosec #10). The 123
+# programs are gosec's own `testutils/g602_samples.go`, one package each,
+# verbatim (Apache-2.0, LICENSE next to them); upstream expects 68 findings.
+# `shapes/` adds the shapes where guff-ssa lowers differently from go/ssa
+# (unpacked variadic `append`, `make` as MakeSlice, per-variable nil consts).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G602
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -1,9 +1,19 @@
 //! Gosec **G602** — slice index / bounds out of range (SSA).
 //!
-//! Port of securego/gosec v2.26.1 `analyzers/slice_bounds.go` (+
+//! Port of securego/gosec v2.30.0 `analyzers/slice_bounds.go` (+
 //! `GetSliceBounds` / `ComputeSliceNewCap` from `util.go`), including the
 //! `ifs` map collected via `extractSliceIfLenCondition` and the post-pass
 //! that deletes issues in if-successor blocks.
+//!
+//! v2.30.0 (golangci-lint 2.16.0) rebuilt the guards: an inequality guard
+//! (`len(s) > N`, `!= 0`, …) deletes an issue only on the guarded slice, in
+//! the region its successor dominates, when the proven minimum length covers
+//! a constant index; an equality guard trusts only its then successor; an
+//! index into a `nil` slice constant survives unless the one `len(c) == N`
+//! guard on that constant proves it; and `append` with a static length is
+//! tracked. With the old unconditional deletion gone, issues found only by
+//! `extractIntValueIndexAddr`'s fallback queue search became visible, so that
+//! search (present upstream since before v2.29.0) is ported too.
 //!
 //! guff lowers `make([]T, n)` as [`MakeSlice`] (go/ssa often uses Alloc of
 //! `[n]T` + Slice); the MakeSlice entry covers isolate fixtures.
@@ -120,6 +130,13 @@ fn collect_reports(
 
     for &fid in src_funcs {
         let func = prog.functions.get(fid);
+        // v2.30.0: indexes into a nil slice constant are deferred until the
+        // whole function has been scanned, together with the `len(c) == N`
+        // guards on the same constant (see [`resolve_nil_slice_accesses`]).
+        // Keyed by the constant's value id: guff, like go/ssa, emits one
+        // constant per variable, so two `var a []int` never share one.
+        let mut nil_accesses: Vec<(Value, InstrId)> = Vec::new();
+        let mut nil_guards: HashMap<Value, Vec<(InstrId, InstrId, i32)>> = HashMap::new();
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
                 match func.instrs.get(iid) {
@@ -138,7 +155,7 @@ fn collect_reports(
                                 if !is_three_index_slice_inside_bounds(l, h, max_idx, slice_cap) {
                                     violations.push((fid, ref_id, true));
                                 }
-                            } else if !is_slice_inside_bounds(0, slice_cap, l, h) {
+                            } else if !is_slice_inside_bounds(slice_cap, l, h) {
                                 violations.push((fid, ref_id, true));
                             }
                             let new_cap = compute_slice_new_cap(l, h, max_idx, slice_cap);
@@ -206,6 +223,21 @@ fn collect_reports(
                     // call site instead and the callee's parameter is entered
                     // directly. See [`variadic_call_cap`].
                     InstrData::Call(c) => {
+                        // v2.30.0 `nilSliceLenArg`: record `len(nilConst) == N`.
+                        if let Some(nil_const) = nil_slice_len_arg(prog, func, iid) {
+                            if let Some((if_id, binop_id)) =
+                                extract_slice_if_len_condition(prog, func, iid)
+                            {
+                                if let Some((BoundKind::Bounded, v)) =
+                                    extract_bin_op_bound(prog, func, binop_id)
+                                {
+                                    nil_guards
+                                        .entry(nil_const)
+                                        .or_default()
+                                        .push((if_id, binop_id, v));
+                                }
+                            }
+                        }
                         let Some((callee, pid, slice_cap)) = variadic_call_cap(prog, &c.call)
                         else {
                             continue;
@@ -225,14 +257,25 @@ fn collect_reports(
                         }
                     }
                     InstrData::IndexAddr(ia) => {
-                        // Nil slice constant index (go/ssa Const nil).
-                        if let Value::Const(cid) = ia.x {
-                            let c = prog.constants.get(cid);
-                            if c.val.is_none() {
-                                let ty = value_type_of(prog, func, ia.x);
-                                let u = ty.underlying(&prog.type_arena);
-                                if matches!(prog.type_arena.get(u), TypeData::Slice(_)) {
-                                    reports.insert((fid, iid), MSG_INDEX);
+                        // Nil slice constant index (go/ssa Const nil):
+                        // deferred, see `nil_accesses`.
+                        if is_nil_slice_const(prog, func, ia.x) {
+                            nil_accesses.push((ia.x, iid));
+                        }
+                        // v2.30.0: an index into the result of `append` whose
+                        // length is statically known.
+                        if let Value::Instr(xid) = ia.x {
+                            if func.pos(iid).is_valid() {
+                                if let Some(slice_len) = static_append_call_len(prog, func, xid, 0) {
+                                    let const_out = extract_const_int(prog, func, SsaValue::new(ia.index))
+                                        .is_some_and(|n| !is_slice_index_inside_bounds(slice_len, n as i32));
+                                    let out = const_out
+                                        || extract_int_value_index_addr(prog, fid, iid, slice_len)
+                                            .is_some_and(|n| !is_slice_index_inside_bounds(slice_len, n));
+                                    if out {
+                                        reports.insert((fid, iid), MSG_INDEX);
+                                    }
+                                    collect_slice_len_guards(prog, fid, func, Value::Instr(xid), &mut ifs);
                                 }
                             }
                         }
@@ -256,9 +299,373 @@ fn collect_reports(
                 }
             }
         }
+        resolve_nil_slice_accesses(prog, fid, &nil_accesses, &nil_guards, reports);
     }
 
     suppress_via_ifs(prog, &ifs, reports);
+}
+
+/// gosec v2.30.0 `resolveNilSliceAccesses`: an index into a nil slice constant
+/// is safe only when exactly one `len(c) == N` guard was recorded for that
+/// very constant, the index is a constant inside `N`, and the guard's then
+/// successor dominates the access. Everything else is reported, as before.
+fn resolve_nil_slice_accesses(
+    prog: &Program,
+    fid: FuncId,
+    accesses: &[(Value, InstrId)],
+    guards: &HashMap<Value, Vec<(InstrId, InstrId, i32)>>,
+    reports: &mut HashMap<(FuncId, InstrId), &'static str>,
+) {
+    let func = prog.functions.get(fid);
+    for &(c, access) in accesses {
+        let mut then_block: Option<BlockId> = None;
+        let mut asserted = 0i32;
+        if let Some(gs) = guards.get(&c) {
+            if gs.len() == 1 {
+                let (if_id, binop_id, value) = gs[0];
+                if let Some(if_block) = instr_block(func, if_id) {
+                    if let Some(&succ) = func.blocks.get(if_block).succs.first() {
+                        then_block = Some(succ);
+                        asserted = asserted_len(prog, func, binop_id, value);
+                    }
+                }
+            }
+        }
+        if let Some(tb) = then_block {
+            if let InstrData::IndexAddr(ia) = func.instrs.get(access) {
+                if let Some(idx) = extract_const_int(prog, func, SsaValue::new(ia.index)) {
+                    if is_slice_index_inside_bounds(asserted, idx as i32)
+                        && instr_block(func, access)
+                            .is_some_and(|ab| func.blocks.get(tb).dominates(func.blocks.get(ab)))
+                    {
+                        continue;
+                    }
+                }
+            }
+        }
+        reports.insert((fid, access), MSG_INDEX);
+    }
+}
+
+fn builtin_name<'p>(prog: &'p Program, v: Value) -> Option<&'p str> {
+    match v {
+        Value::Builtin(bid) => Some(prog.builtins.get(bid).name.as_str()),
+        _ => None,
+    }
+}
+
+/// A `nil` constant of slice type (go/ssa `*ssa.Const` with a nil `Value`).
+fn is_nil_slice_const(prog: &Program, func: &Function, v: Value) -> bool {
+    let Value::Const(cid) = v else {
+        return false;
+    };
+    if prog.constants.get(cid).val.is_some() {
+        return false;
+    }
+    let u = value_type_of(prog, func, v).underlying(&prog.type_arena);
+    matches!(prog.type_arena.get(u), TypeData::Slice(_))
+}
+
+/// gosec `nilSliceLenArg`: `call` is `len(c)` with `c` a nil slice constant.
+fn nil_slice_len_arg(prog: &Program, func: &Function, call_id: InstrId) -> Option<Value> {
+    let InstrData::Call(c) = func.instrs.get(call_id) else {
+        return None;
+    };
+    if builtin_name(prog, c.call.value) != Some("len") || c.call.args.len() != 1 {
+        return None;
+    }
+    let arg = c.call.args[0];
+    is_nil_slice_const(prog, func, arg).then_some(arg)
+}
+
+/// gosec `appendGrowthDepth`: the number of elements `append` adds, when it is
+/// static.
+///
+/// go/ssa packs the variadic tail into `Alloc [n]T` + `Slice`, so upstream
+/// always sees two arguments and reads the count off that array (or a `nil`
+/// constant for `append(s)`). guff passes the tail through unpacked
+/// ([`CallCommon::ellipsis`]), so a non-spread call's count is simply the
+/// number of arguments after the first. A spread `append(s, xs...)` is the
+/// one shape where go/ssa forwards `xs` itself: any constant there (a `nil`
+/// slice, but also the string of `append(b, "ab"...)`) counts as 0, exactly
+/// like upstream's `args[1].(*ssa.Const)` test; otherwise `xs` must have a
+/// static length.
+fn append_growth(prog: &Program, func: &Function, call: &CallCommon, depth: u32) -> Option<i32> {
+    if depth >= MAX_DEPTH || builtin_name(prog, call.value) != Some("append") || call.args.is_empty() {
+        return None;
+    }
+    if !call.ellipsis {
+        return Some((call.args.len() - 1) as i32);
+    }
+    if call.args.len() != 2 {
+        return None;
+    }
+    if matches!(call.args[1], Value::Const(_)) {
+        return Some(0);
+    }
+    static_slice_len(prog, func, call.args[1], depth + 1)
+}
+
+/// gosec `staticAppendCallLenDepth`: the length of `append(base, …)` when the
+/// base and the growth are both static.
+fn static_append_call_len(prog: &Program, func: &Function, call_id: InstrId, depth: u32) -> Option<i32> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
+    let InstrData::Call(c) = func.instrs.get(call_id) else {
+        return None;
+    };
+    if builtin_name(prog, c.call.value) != Some("append") || c.call.args.is_empty() {
+        return None;
+    }
+    let base = static_slice_len(prog, func, c.call.args[0], depth + 1)?;
+    let growth = append_growth(prog, func, &c.call, depth + 1)?;
+    if base < 0 || growth < 0 {
+        return None;
+    }
+    base.checked_add(growth)
+}
+
+/// gosec `staticSliceLenDepth`: `v`'s guaranteed length.
+///
+/// `MakeSlice` stands in for go/ssa's `make([]T, n, constM)` →
+/// `new([M]T)[:n]` lowering (see the module doc): upstream only has an
+/// `Alloc` to read when the capacity (or, without one, the length) is
+/// constant, and then the length is `n` when constant and the whole array
+/// otherwise.
+fn static_slice_len(prog: &Program, func: &Function, v: Value, depth: u32) -> Option<i32> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
+    if is_nil_slice_const(prog, func, v) {
+        return Some(0);
+    }
+    let Value::Instr(iid) = v else {
+        return None;
+    };
+    match func.instrs.get(iid) {
+        InstrData::Call(_) => static_append_call_len(prog, func, iid, depth + 1),
+        InstrData::Convert(cv) => {
+            let Value::Const(cid) = cv.x else {
+                return None;
+            };
+            let val = prog.constants.get(cid).val.as_ref()?;
+            (val.kind() == guff_constant::Kind::String)
+                .then(|| guff_constant::string_val(val).len() as i32)
+        }
+        InstrData::Slice(sl) => {
+            let Value::Instr(xid) = sl.x else {
+                return None;
+            };
+            if !matches!(func.instrs.get(xid), InstrData::Alloc(_)) {
+                return None;
+            }
+            let arr_len = extract_array_len(prog, value_type_of(prog, func, sl.x))? as i64;
+            let low = sl
+                .low
+                .and_then(|l| extract_const_int(prog, func, SsaValue::new(l)))
+                .unwrap_or(0);
+            let mut high = sl
+                .high
+                .and_then(|h| extract_const_int(prog, func, SsaValue::new(h)))
+                .unwrap_or(-1);
+            if high == -1 {
+                high = arr_len;
+            }
+            if low < 0 || high < low || high > arr_len {
+                return None;
+            }
+            if let Some(m) = sl.max {
+                if let Some(max_val) = extract_const_int(prog, func, SsaValue::new(m)) {
+                    if max_val < high || max_val > arr_len {
+                        return None;
+                    }
+                }
+            }
+            Some((high - low) as i32)
+        }
+        InstrData::MakeSlice(ms) => {
+            let arr_v = ms.cap.or(ms.len)?;
+            let arr_len = extract_const_int(prog, func, SsaValue::new(arr_v))?;
+            let high = match (ms.cap, ms.len) {
+                (Some(_), Some(l)) => extract_const_int(prog, func, SsaValue::new(l)).unwrap_or(-1),
+                _ => -1,
+            };
+            let high = if high == -1 { arr_len } else { high };
+            if high < 0 || high > arr_len {
+                return None;
+            }
+            Some(high as i32)
+        }
+        _ => None,
+    }
+}
+
+/// gosec `staticAppendGrowth`: `call` is `append(slice, …)` with a static
+/// growth.
+fn static_append_growth(prog: &Program, func: &Function, call: &CallCommon, slice: Value) -> Option<i32> {
+    if call.args.first() != Some(&slice) {
+        return None;
+    }
+    append_growth(prog, func, call, 0)
+}
+
+/// gosec `collectSliceLenGuards`: every `len(v)` guard over `v`.
+fn collect_slice_len_guards(
+    prog: &Program,
+    fid: FuncId,
+    func: &Function,
+    v: Value,
+    ifs: &mut HashMap<(FuncId, InstrId), InstrId>,
+) {
+    for &rid in referrers(func, v) {
+        if matches!(func.instrs.get(rid), InstrData::Call(_)) {
+            if let Some((if_id, binop_id)) = extract_slice_if_len_condition(prog, func, rid) {
+                ifs.insert((fid, if_id), binop_id);
+            }
+        }
+    }
+}
+
+/// gosec `lenConditionSlice`: the slice whose `len` is compared in `binop`.
+fn len_condition_slice(prog: &Program, func: &Function, binop_id: InstrId) -> Option<Value> {
+    let InstrData::BinOp(b) = func.instrs.get(binop_id) else {
+        return None;
+    };
+    for operand in [b.x, b.y] {
+        if matches!(operand, Value::Const(_)) {
+            continue;
+        }
+        let (base, _) = decompose_index(prog, func, operand);
+        let Value::Instr(cid) = base else {
+            continue;
+        };
+        let InstrData::Call(c) = func.instrs.get(cid) else {
+            continue;
+        };
+        if builtin_name(prog, c.call.value) != Some("len") || c.call.args.len() != 1 {
+            continue;
+        }
+        return Some(c.call.args[0]);
+    }
+    None
+}
+
+/// gosec `minimumLenForBranch`: the minimum length a constant comparison on
+/// `len(s)` proves in successor `succ` (0 = then, 1 = else).
+fn minimum_len_for_branch(prog: &Program, func: &Function, binop_id: InstrId, succ: usize) -> Option<i32> {
+    let InstrData::BinOp(b) = func.instrs.get(binop_id) else {
+        return None;
+    };
+    if succ > 1 {
+        return None;
+    }
+    let mut op = b.op;
+    let (length_expr, mut threshold) =
+        if let Some(v) = extract_const_int(prog, func, SsaValue::new(b.y)) {
+            (b.x, v)
+        } else if let Some(v) = extract_const_int(prog, func, SsaValue::new(b.x)) {
+            op = reverse_comparison(op);
+            (b.y, v)
+        } else {
+            return None;
+        };
+    let (base, offset) = decompose_index(prog, func, length_expr);
+    let Value::Instr(cid) = base else {
+        return None;
+    };
+    let InstrData::Call(c) = func.instrs.get(cid) else {
+        return None;
+    };
+    if builtin_name(prog, c.call.value) != Some("len") || c.call.args.len() != 1 {
+        return None;
+    }
+    threshold -= offset as i64;
+    if succ == 1 {
+        op = invert_comparison(op);
+    }
+    let min_len = match op {
+        Token::GTR => threshold.checked_add(1)?,
+        Token::GEQ => threshold,
+        Token::EQL => {
+            if threshold < 0 {
+                return None;
+            }
+            threshold
+        }
+        // Only `!= 0` proves a positive lower bound.
+        Token::NEQ => {
+            if threshold != 0 {
+                return None;
+            }
+            1
+        }
+        _ => return None,
+    };
+    let min_len = min_len.max(0);
+    i32::try_from(min_len).ok()
+}
+
+fn reverse_comparison(op: Token) -> Token {
+    match op {
+        Token::LSS => Token::GTR,
+        Token::LEQ => Token::GEQ,
+        Token::GTR => Token::LSS,
+        Token::GEQ => Token::LEQ,
+        other => other,
+    }
+}
+
+fn invert_comparison(op: Token) -> Token {
+    match op {
+        Token::LSS => Token::GEQ,
+        Token::LEQ => Token::GTR,
+        Token::GTR => Token::LEQ,
+        Token::GEQ => Token::LSS,
+        Token::EQL => Token::NEQ,
+        Token::NEQ => Token::EQL,
+        other => other,
+    }
+}
+
+/// gosec `assertedLen`: the length an equality asserts, undoing a constant
+/// offset on the `len` side (`len(s) - 1 == 1` asserts 2).
+fn asserted_len(prog: &Program, func: &Function, binop_id: InstrId, value: i32) -> i32 {
+    let InstrData::BinOp(b) = func.instrs.get(binop_id) else {
+        return value;
+    };
+    for operand in [b.x, b.y] {
+        if matches!(operand, Value::Const(_)) {
+            continue;
+        }
+        let (_, offset) = decompose_index(prog, func, operand);
+        if offset != 0 {
+            return value - offset;
+        }
+    }
+    value
+}
+
+/// gosec `sliceWithinAssertedLen`: every explicit bound is a constant within
+/// `length`.
+fn slice_within_asserted_len(prog: &Program, func: &Function, slice_id: InstrId, length: i32) -> bool {
+    let InstrData::Slice(sl) = func.instrs.get(slice_id) else {
+        return false;
+    };
+    let mut bounds = [0i32, length, length];
+    for (i, v) in [sl.low, sl.high, sl.max].into_iter().enumerate() {
+        let Some(v) = v else {
+            continue;
+        };
+        let Some(b) = extract_const_int(prog, func, SsaValue::new(v)) else {
+            return false;
+        };
+        if b < 0 || b > length as i64 {
+            return false;
+        }
+        bounds[i] = b as i32;
+    }
+    is_three_index_slice_inside_bounds(bounds[0], bounds[1], bounds[2], length)
 }
 
 fn track_slice_bounds(
@@ -350,6 +757,20 @@ fn track_slice_bounds(
                 }
             }
             InstrData::Call(c) => {
+                // v2.30.0: `append(slice, …)` with a static growth carries the
+                // grown capacity on to the result.
+                if let Some(added) = static_append_growth(prog, func, &c.call, val) {
+                    track_slice_bounds(
+                        prog,
+                        depth + 1,
+                        slice_cap + added,
+                        Node::Instr(fid, ref_id),
+                        &mut local.violations,
+                        &mut local.ifs,
+                        cache,
+                    );
+                    continue;
+                }
                 // Always try len→If collection (including when tracking a Param).
                 if let Some((if_id, binop_id)) = extract_slice_if_len_condition(prog, func, ref_id) {
                     local.ifs.insert((fid, if_id), binop_id);
@@ -432,7 +853,7 @@ fn check_all_slices_bounds(
         if !is_three_index_slice_inside_bounds(low, high, max_idx, slice_cap) {
             violations.push((fid, slice_id, true));
         }
-    } else if !is_slice_inside_bounds(0, slice_cap, low, high) {
+    } else if !is_slice_inside_bounds(slice_cap, low, high) {
         violations.push((fid, slice_id, true));
     }
     match slice_x_kind(prog, func, slice_id) {
@@ -564,21 +985,67 @@ fn suppress_via_ifs(
             continue;
         }
 
+        let asserted = asserted_len(prog, func, binop_id, value);
         for (i, &succ) in succs.iter().enumerate() {
-            let mut branch_bound = bound;
             if i == 1 {
-                branch_bound = inv_bound(branch_bound);
+                bound = inv_bound(bound);
             }
+
+            // v2.30.0: an inequality guard deletes only the issues on the
+            // guarded slice itself, in the region this successor dominates,
+            // and only when the proven minimum length covers the access.
+            // (Upstream ranges over every issue of the run; `Dominates`
+            // compares per-function numbering, and the slice-identity test
+            // can only hold inside the guard's own function, so only that
+            // function's issues are looked at here.)
+            if matches!(bound, BoundKind::UpperUnbounded | BoundKind::Unbounded) {
+                let guarded = len_condition_slice(prog, func, binop_id);
+                let min_len = minimum_len_for_branch(prog, func, binop_id, i);
+                if let (Some(guarded), Some(min_len)) = (guarded, min_len) {
+                    let succ_block = func.blocks.get(succ);
+                    let candidates: Vec<InstrId> = reports
+                        .keys()
+                        .filter(|(f, _)| *f == fid)
+                        .map(|&(_, iid)| iid)
+                        .collect();
+                    for iid in candidates {
+                        let Some(ib) = instr_block(func, iid) else {
+                            continue;
+                        };
+                        if !succ_block.dominates(func.blocks.get(ib)) {
+                            continue;
+                        }
+                        let delete = match func.instrs.get(iid) {
+                            InstrData::Slice(sl) => {
+                                sl.x == guarded
+                                    && slice_within_asserted_len(prog, func, iid, min_len)
+                            }
+                            InstrData::IndexAddr(ia) => {
+                                ia.x == guarded
+                                    && extract_const_int(prog, func, SsaValue::new(ia.index))
+                                        .is_some_and(|n| is_slice_index_inside_bounds(min_len, n as i32))
+                            }
+                            _ => false,
+                        };
+                        if delete {
+                            reports.remove(&(fid, iid));
+                        }
+                    }
+                }
+            }
+
             process_suppress_block(
                 prog,
                 fid,
                 succ,
                 0,
-                branch_bound,
+                bound,
                 value,
                 loop_var,
                 len_offset,
                 is_len_bound,
+                i == 0,
+                asserted,
                 reports,
             );
         }
@@ -595,6 +1062,8 @@ fn process_suppress_block(
     loop_var: Option<Value>,
     len_offset: i32,
     is_len_bound: bool,
+    is_then: bool,
+    asserted: i32,
     reports: &mut HashMap<(FuncId, InstrId), &'static str>,
 ) {
     if depth >= MAX_DEPTH {
@@ -606,14 +1075,14 @@ fn process_suppress_block(
         if reports.contains_key(&(fid, iid)) {
             match bound {
                 BoundKind::LowerUnbounded => {}
-                BoundKind::UpperUnbounded | BoundKind::Unbounded => {
-                    reports.remove(&(fid, iid));
-                }
+                // v2.30.0: handled in `suppress_via_ifs` with dominance,
+                // slice identity and a proven minimum length.
+                BoundKind::UpperUnbounded | BoundKind::Unbounded => {}
                 BoundKind::UpperBounded => match func.instrs.get(iid) {
                     InstrData::Slice(_) => {
                         if !is_len_bound {
                             let (_, _, m) = get_slice_bounds(prog, func, iid);
-                            if is_slice_inside_bounds(0, value, m, value) {
+                            if is_slice_inside_bounds(value, m, value) {
                                 reports.remove(&(fid, iid));
                             }
                         }
@@ -638,10 +1107,12 @@ fn process_suppress_block(
                     }
                     _ => {}
                 },
+                // v2.30.0: an equality establishes a length in the then
+                // successor only (`inv_bound` maps Bounded to itself, so the
+                // else successor is walked with the same bound).
                 BoundKind::Bounded => match func.instrs.get(iid) {
                     InstrData::Slice(_) => {
-                        let (_, _, m) = get_slice_bounds(prog, func, iid);
-                        if is_slice_inside_bounds(value, value, m, value) {
+                        if is_then && slice_within_asserted_len(prog, func, iid, asserted) {
                             reports.remove(&(fid, iid));
                         }
                     }
@@ -649,7 +1120,7 @@ fn process_suppress_block(
                         if let Some(index_value) =
                             extract_const_int(prog, func, SsaValue::new(ia.index)).map(|n| n as i32)
                         {
-                            if index_value == value {
+                            if is_then && is_slice_index_inside_bounds(asserted, index_value) {
                                 reports.remove(&(fid, iid));
                             }
                         }
@@ -671,6 +1142,8 @@ fn process_suppress_block(
                         loop_var,
                         len_offset,
                         is_len_bound,
+                        is_then,
+                        asserted,
                         reports,
                     );
                 }
@@ -855,8 +1328,9 @@ fn compute_slice_new_cap(l: i32, h: i32, max_idx: i32, old_cap: i32) -> i32 {
     h - l
 }
 
-fn is_slice_inside_bounds(l: i32, h: i32, cl: i32, ch: i32) -> bool {
-    (l <= cl && h >= ch) && (l <= ch && h >= cl)
+/// The parent's lower bound is always 0 (v2.30.0 dropped the parameter).
+fn is_slice_inside_bounds(h: i32, cl: i32, ch: i32) -> bool {
+    (0 <= cl && h >= ch) && (0 <= ch && h >= cl)
 }
 
 fn is_three_index_slice_inside_bounds(l: i32, h: i32, max_idx: i32, old_cap: i32) -> bool {
@@ -918,7 +1392,7 @@ fn extract_bin_op_bound(prog: &Program, func: &Function, iid: InstrId) -> Option
     None
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum BoundKind {
     LowerUnbounded,
     UpperUnbounded,
@@ -1015,6 +1489,22 @@ fn extract_int_value_index_addr(
         return None;
     }
 
+    if let Some(found) = phi_loop_bound(prog, func, index_addr_id, base, offset, slice_cap) {
+        return Some(found);
+    }
+    queue_search(prog, func, base, offset, slice_cap)
+}
+
+/// gosec `extractIntValueIndexAddr` case 2: the index is a loop counter φ.
+/// `None` falls through to [`queue_search`], as upstream does.
+fn phi_loop_bound(
+    prog: &Program,
+    func: &Function,
+    index_addr_id: InstrId,
+    base: Value,
+    offset: i32,
+    slice_cap: i32,
+) -> Option<i32> {
     let Value::Instr(phi_id) = base else {
         return None;
     };
@@ -1041,10 +1531,9 @@ fn extract_int_value_index_addr(
         }
     }
 
-    if !(has_start && next.is_some()) {
+    let (true, Some(next)) = (has_start, next) else {
         return None;
-    }
-    let next = next.unwrap();
+    };
     let (n_base, n_offset) = decompose_index(prog, func, next);
 
     let mut search = vec![Value::Instr(phi_id), n_base];
@@ -1061,7 +1550,7 @@ fn extract_int_value_index_addr(
                 let incr = if bin.op == Token::LSS { -1 } else { 0 };
                 let max_v = limit + incr;
                 let mut bound_adjust = 0;
-                if (v == next && base != next)
+                if (v == next && base != next && can_normalize_to_base(func, rid, index_addr_id))
                     || (v == n_base && n_base != Value::Instr(phi_id) && base != n_base)
                 {
                     bound_adjust = -n_offset;
@@ -1077,7 +1566,7 @@ fn extract_int_value_index_addr(
                 let limit = slice_cap;
                 let max_v = limit + off - 1; // LSS
                 let mut bound_adjust = 0;
-                if (v == next && base != next)
+                if (v == next && base != next && can_normalize_to_base(func, rid, index_addr_id))
                     || (v == n_base && n_base != Value::Instr(phi_id) && base != n_base)
                 {
                     bound_adjust = -n_offset;
@@ -1090,5 +1579,82 @@ fn extract_int_value_index_addr(
         }
     }
 
+    None
+}
+
+/// gosec `canNormalizeToBase`: the comparison `bin` runs before the index —
+/// in another block, or earlier in the same one.
+fn can_normalize_to_base(func: &Function, bin: InstrId, index_addr: InstrId) -> bool {
+    let (Some(bb), Some(ib)) = (instr_block(func, bin), instr_block(func, index_addr)) else {
+        return false;
+    };
+    if bb != ib {
+        return true;
+    }
+    let instrs = &func.blocks.get(bb).instrs;
+    let bp = instrs.iter().position(|&i| i == bin);
+    let ip = instrs.iter().position(|&i| i == index_addr);
+    matches!((bp, ip), (Some(b), Some(i)) if b < i)
+}
+
+/// gosec `extractIntValueIndexAddr`'s fallback "queue search": a breadth-first
+/// walk from the index's base over `+ C` / `- C` referrers, returning the
+/// first constant comparison on a non-φ value whose bound (adjusted by the
+/// walked offset, and by -1 for `<`) lies outside the capacity. The value
+/// returned is `bound + offset` *without* the `<` adjustment, exactly as
+/// upstream does; the caller checks it against the capacity again.
+///
+/// guff had stopped at the φ case. While v2.29.0's guards deleted every issue
+/// under a `len(s) > N` unconditionally that was invisible; v2.30.0 keeps the
+/// issue unless the guard proves the index, and gin's
+/// `if length := len(a); length > 0 { return a[length-1] }` (reached from
+/// `errorMsgs{}.Last()` in a test) is found only here.
+fn queue_search(prog: &Program, func: &Function, base: Value, offset: i32, slice_cap: i32) -> Option<i32> {
+    let mut queue: Vec<(Value, i32)> = vec![(base, offset)];
+    let mut visited: std::collections::HashSet<Value> = std::collections::HashSet::new();
+    let mut head = 0usize;
+    let mut depth = 0u32;
+    while head < queue.len() && depth < MAX_DEPTH {
+        let level = queue.len() - head;
+        for _ in 0..level {
+            let (val, item_off) = queue[head];
+            head += 1;
+            if !visited.insert(val) {
+                continue;
+            }
+            let is_phi = matches!(val, Value::Instr(i) if matches!(func.instrs.get(i), InstrData::Phi(_)));
+            for rid in in_build_order(func, referrers(func, val)) {
+                let InstrData::BinOp(bin) = func.instrs.get(rid) else {
+                    continue;
+                };
+                match bin.op {
+                    Token::ADD => {
+                        if let Some(n) = extract_const_int(prog, func, SsaValue::new(bin.y)) {
+                            queue.push((Value::Instr(rid), item_off - n as i32));
+                        }
+                    }
+                    Token::SUB => {
+                        if let Some(n) = extract_const_int(prog, func, SsaValue::new(bin.y)) {
+                            queue.push((Value::Instr(rid), item_off + n as i32));
+                        }
+                    }
+                    Token::LSS | Token::LEQ | Token::GTR | Token::GEQ => {
+                        if is_phi {
+                            continue;
+                        }
+                        let Some((_, index)) = extract_bin_op_bound(prog, func, rid) else {
+                            continue;
+                        };
+                        let incr = if bin.op == Token::LSS { -1 } else { 0 };
+                        if !is_slice_index_inside_bounds(slice_cap, index + incr + item_off) {
+                            return Some(index + item_off);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        depth += 1;
+    }
     None
 }
