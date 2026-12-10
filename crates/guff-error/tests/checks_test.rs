@@ -750,7 +750,7 @@ fn errorlint_settings_switch_each_half() {
 
 #[test]
 fn errorlint_suggests_errors_as_for_type_assertions() {
-    // errorlint's `errors.As` rewrite, `lint.go` ~470-608. Four shapes, and the
+    // errorlint's `errors.As` rewrite, v1.9.1 `lint.go` ~510-630. Four shapes, and the
     // replacement text is built with errorlint's own `exprToString` walker
     // rather than go/printer.
     //
@@ -775,8 +775,9 @@ fn errorlint_suggests_errors_as_for_type_assertions() {
         "e := &myErr{}\nwasFound := errors.As(err, &e)",
         // `_` is replaced by a name derived from the type, first letter lowered.
         "myErr := &myErr{}\nok := errors.As(err, &myErr)",
-        // As an if-initializer, the head of the if is rewritten too.
-        "target := &myErr{}\nif errors.As(err, &target)",
+        // As an if-initializer, v1.9.1 replaces only the assertion and leaves
+        // the condition, the variables' scope and any else branch alone.
+        "errors.AsType[*myErr](err)",
         // A non-pointer target is declared, not composed.
         "var target valErr\nok := errors.As(err, &target)",
         // Standalone becomes an immediately-called function literal.

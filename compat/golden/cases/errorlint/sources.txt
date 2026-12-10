@@ -20,3 +20,7 @@ assignrhs/a.go    crates/guff-error/tests/testdata/errorlint/assignrhs/a.go
 # fix tier sees it) and the `Is` method exemption read from the signature.
 v191/compare.go   crates/guff-error/tests/testdata/errorlint/v191/compare.go
 v191/is.go        crates/guff-error/tests/testdata/errorlint/v191/is.go
+# go-errorlint v1.9.1: an if-initializer's type assertion is rewritten to
+# errors.AsType[T](err) in place (the fix tier sees it) — compound conditions,
+# else-if chains, `_` names, `=` assignment, and assertions split across lines.
+v191/assert.go    crates/guff-error/tests/testdata/errorlint/v191/assert.go

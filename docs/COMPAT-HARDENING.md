@@ -40167,3 +40167,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   2. `all_functions` の `methods_of`: `method_value` の直後に `drain_build_queue`。上流の `MethodValue` は作った wrapper をその場で `b.iterate()` で構築する。guff は queue に積むだけだった。そのため訪問時の昇格 wrapper は空で、埋め込まれた unexported 型のメソッド（`Outer{base}` の `base.zz`）に辿り着けなかった。
   3. `build_wrapper`: 転送する引数は `fn.Params[1:]`。guff は `skip(param_start)` としていて、MethodVal の wrapper（param_start=0）では receiver を 2 回渡していた。実引数が 1 つずつ右にずれていた。2 を入れると wrapper が CHA の caller になるので、このずれで taint が切れて既存の G702 まで消えた（22 件中 18 件）。
 - **golden**: 新 case `ssa-unexported-methodset`（自前 4 ファイル）は 10 keys で、2.16.0 と一致。exported 型の unexported pointer/value receiver、unexported 型の埋め込みによる昇格、別パッケージの `*a.Inner` と同名の unexported メソッド（Id が別なので曖昧にならない）、埋め込み interface を含む。unexported 型 `u` のメソッドは上流でも seed されないので 0 件。単体テスト `methods_test.rs` に method set の中身と順序、wrapper の引数の数を追加した。
+
+### 2026-12-11 — errorlint の if-init 型 assertion を `errors.AsType` に（Phase 10 linters-c errorlint #7）
+
+- go-errorlint v1.9.1 の `LintErrorTypeAssertions` は、`if x, ok := err.(*T); <cond> {` の fix で if の頭全体（`x := &T{}\nif errors.As(err, &x)`）を書き換えるのをやめ、**型 assertion の範囲だけ**を `errors.AsType[*T](err)` に置き換える。message は `Use errors.AsType() for type assertions on errors` に変わり、Go の版での gate は無い。guff の `type_assert_fix` をこれに合わせた。旧形は複合条件（`ok && x != nil`）と else-if を壊していた。
+- golden `errorlint` に `v191/assert.go`（8 形）を足した。8 形は複合条件、else-if 連鎖、値型、`_` の変数名、`fs.PathError` のような修飾型、`*GenErr[int]`、`x, _ :=`、`=` の代入、括弧つきで複数行の X、複数行の assertion。2.16.0 と 64 keys が一致し、fix の expected は再記録した。
+- fix tier の errorlint 4 case では、if-init の形が上流とバイト一致になった。残る差は type switch（#8）と値 switch だけ。pending 4 本を撮り直した。旧 fix は else-if を構文エラーにしていたので gofmt が走らず、同じファイルの `ok := errors.As(...)` の行頭インデントも崩れていた。この PR で直っている。
+

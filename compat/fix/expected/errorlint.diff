@@ -283,6 +283,55 @@
  	}
  	return 0
  }
+--- a/v191/assert.go
++++ b/v191/assert.go
+@@ -23,38 +23,36 @@
+ type wrap struct{ inner error }
+ 
+ func assertShapes(err error, errs []error, w wrap) int {
+-	if pe, ok := err.(*PtrErr); ok && pe != nil {
++	if pe, ok := errors.AsType[*PtrErr](err); ok && pe != nil {
+ 		return 1
+-	} else if ve, ok := err.(ValErr); ok {
++	} else if ve, ok := errors.AsType[ValErr](err); ok {
+ 		_ = ve
+ 		return 2
+-	} else if _, ok := err.(*fs.PathError); !ok {
++	} else if _, ok := errors.AsType[*fs.PathError](err); !ok {
+ 		return 3
+ 	}
+ 
+-	if _, isGen := err.(*GenErr[int]); isGen {
++	if _, isGen := errors.AsType[*GenErr[int]](err); isGen {
+ 		return 4
+ 	}
+ 
+-	if pe, _ := w.inner.(*PtrErr); pe != nil {
++	if pe, _ := errors.AsType[*PtrErr](w.inner); pe != nil {
+ 		return 5
+ 	}
+ 
+ 	var pe *PtrErr
+ 	var ok bool
+-	if pe, ok = errs[0].(*PtrErr); ok {
++	if pe, ok = errors.AsType[*PtrErr](errs[0]); ok {
+ 		_ = pe
+ 		return 6
+ 	}
+ 
+-	if le, ok := (errs[len(errs)-
+-		1]).(*os.LinkError); ok {
++	if le, ok := errors.AsType[*os.LinkError]((errs[len(errs)-1])); ok {
+ 		_ = le
+ 		return 7
+ 	}
+ 
+-	if ve, ok := err.(
+-		ValErr); ok {
++	if ve, ok := errors.AsType[ValErr](err); ok {
+ 		_ = ve
+ 		return 8
+ 	}
 --- a/v191/compare.go
 +++ b/v191/compare.go
 @@ -24,64 +24,64 @@

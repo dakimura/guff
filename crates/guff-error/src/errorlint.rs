@@ -629,7 +629,7 @@ fn generate_error_var_name(original: &str, type_name: &str) -> String {
 
 /// errorlint's `errors.As` rewrite for a type assertion on an error.
 ///
-/// Four shapes, in upstream's order (`lint.go` ~470-608). All of them render
+/// Four shapes, in upstream's order (v1.9.1 `lint.go` ~510-630). All of them render
 /// the type and the asserted expression with [`expr_string`] — errorlint's own
 /// walker, *not* `go/printer` — so the spelling of the replacement follows
 /// that walker's arms.
@@ -662,8 +662,10 @@ fn type_assert_fix(
             if let Expr::Ident(id) = &assign.lhs[0] {
                 let var = generate_error_var_name(&id.name, &base_type);
 
-                // `if targetErr, ok := err.(*SomeError); ok {` replaces the
-                // whole head of the if statement, up to the opening brace.
+                // `if targetErr, ok := err.(*SomeError); <cond> {` — v1.9.1
+                // replaces only the type assertion with `errors.AsType[T](err)`,
+                // which keeps the condition, the variables' scope and any else
+                // branch intact. Upstream does not gate this on the Go version.
                 if let Some(NodeRef::IfStmt(if_stmt)) = stack.get(stack.len().wrapping_sub(2)) {
                     // Upstream's condition is `ifParent.Init == assign`, i.e.
                     // this very statement is the if's initializer — not merely
@@ -674,14 +676,12 @@ fn type_assert_fix(
                     );
                     if is_init {
                         return Some(SuggestedFix {
-                            message: FIX_MESSAGE.into(),
+                            message: "Use errors.AsType() for type assertions on errors".into(),
                             text_edits: vec![TextEdit {
-                                pos: if_stmt.if_.0 as u32,
-                                end: if_stmt.body.lbrace.0 as u32,
-                                new_text: format!(
-                                    "{}\nif errors.As({err_expr}, &{var})",
-                                    decl(&var)
-                                ),
+                                // `TypeAssertExpr.Pos()` is `X.Pos()`, `End()` is `Rparen + 1`.
+                                pos: ta.x.pos().0 as u32,
+                                end: (ta.rparen.0 + 1) as u32,
+                                new_text: format!("errors.AsType[{target_type}]({err_expr})"),
                             }],
                         });
                     }
