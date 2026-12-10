@@ -1,0 +1,23 @@
+# Golden case: guff-ssa method sets (go/types NewMethodSet) seen through gosec's
+# CHA taint graph. Unexported methods, methods promoted from an unexported
+# embedded type and across packages reach ssautil.AllFunctions only through the
+# method set and the promotion wrapper MethodValue builds; G702 reports the sink
+# they feed. (guff used to drop all of these.)
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G702
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

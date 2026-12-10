@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh ssa-unexported-methodset
+# Produced by running golangci-lint on compat/golden/cases/ssa-unexported-methodset/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+crosspkg/b/b.go:17:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+crosspkg/b/b.go:18:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+crosspkg/b/b.go:19:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+crosspkg/b/b.go:20:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+direct/direct.go:15:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+direct/direct.go:16:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+direct/direct.go:17:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+promoted/promoted.go:14:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+promoted/promoted.go:15:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+promoted/promoted.go:16:42:gosec:high:G702: Command injection via taint analysis: os/exec.Command
