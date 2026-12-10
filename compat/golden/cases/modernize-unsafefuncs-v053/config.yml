@@ -1,0 +1,25 @@
+# Golden case: x/tools v0.53.0's whole unsafefuncs testdata (golangci-lint 2.16.0).
+#
+# v0.53.0 changed unsafefuncs in two ways (PHASE10-LEDGER xtools #20-#21): a
+# constant offset above math.MaxInt32 is not reported (unsafe.Add's operand
+# must fit a 32-bit int), and the fix drops the offset's conversion when the
+# converted operand's type set is all integers (a type parameter counts). The
+# extra files pin the constant bound, the type-set shapes, deleteConv's
+# precedence rule, and a package that names unsafe.Pointer only through
+# another package's alias (skipped: it does not import unsafe). The fix tier
+# replays this case with --fix.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

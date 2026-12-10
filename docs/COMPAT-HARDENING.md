@@ -40129,3 +40129,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **tests #6**: fuzz target literal の引数位置を `astutil.Fields` と同じく無名フィールドを 1 個と数える。旧版の数え方では、無名の 2 個目以降が FuncLit の位置か、直前の報告位置（first parameter の報告位置を引き継ぐ）に出ていた。新 golden `govet-tests-fuzz-v053`（v0.53 の go118_test.go＋自前 7 形）29 keys 一致（移植前は欠落 6・余剰 4）。
 - **printf #2**: propagate で `kind == Printf` かつ既存の kind が Errorf なら Errorf に昇格（呼び出し順に依らず `%w` を受ける）。Print は昇格しない。新 golden `govet-printf-errorf-v053`（issue77638＋自前 5 形）6 keys 一致（移植前は `%w` の余剰 5）。`govet-printf-upstream` 328・`govet-printf-go127` 21・`govet` 213 は不変。
 
+
+### 2026-12-10 — modernize unsafefuncs・stringsbuilder の x/tools v0.53（Phase 10 xtools #19・#20・#21）
+
+- **unsafefuncs #20**: `uintptr(p) + C` の定数 C が `math.MaxInt32` を超えるなら報告しない（`constant.Compare(v, GTR, MaxInt32)`。`0x80000000`・`^uintptr(0)`・`uintptr(^uint(0))`・`1<<40`・`MaxInt32+1`・`1<<31` の名前付き定数は skip、`MaxInt32` ちょうどは報告）。
+- **unsafefuncs #21**: offset の `T(n)` を外す条件を、n の `typeparams.TypeSetOf` が空でなく全 term の underlying が整数であること、に変えた（`typeparams_type_set_of`。`~int|~int64`・`~int`・`[T int]`・named 制約・`comparable` 埋め込みは外す、`~int|~float64`・`~float32|~float64`・`float32` は残す）。fix は全体置換をやめて上流の edit 列（`deleteConv` を含む）を逐語にした。`uintptr(n*m)`→`(n * m)`、`unsafe.Pointer(uintptr(p)+8) == q`→`(unsafe.Add(p, 8)) == q`、`uintptr(p) /* off */ +` のコメントは消える、が 2.16.0 と同じになる。あわせて `typesinternal.Imports(pass.Pkg, "unsafe")` の早期 return を移植した（別パッケージの `type P = unsafe.Pointer` を使うだけのパッケージは上流 0 件、旧 guff は報告していた）。新 golden／fix `modernize-unsafefuncs-v053`（v0.53.0 testdata 全体＋自前 28 形＋alias の 2 パッケージ）28 keys 一致。
+- **stringsbuilder #19**: `s := expr` / `var s = expr` の初期化式が、宣言位置で `s` という名前が指していた外側の object（引数・パッケージ変数・import 名・universe の `len`）を参照するなら報告しない。空文字列の初期化（`""`・空の名前付き定数）は従来どおり報告。新 golden／fix `modernize-stringsbuilder-v053`（v0.53.0 の initializer.go＋自前 10 形）9 keys 一致。

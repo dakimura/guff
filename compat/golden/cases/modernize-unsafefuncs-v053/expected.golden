@@ -1,0 +1,36 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-unsafefuncs-v053
+# Produced by running golangci-lint on compat/golden/cases/modernize-unsafefuncs-v053/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+aliaspkg/aliaspkg.go:9:11:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:11:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:23:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:37:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:45:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:49:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:62:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:66:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:70:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:74:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:78:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:85:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:89:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:93:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:99:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:100:18:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:101:18:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:107:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:111:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:115:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+extra/unsafefuncs_v053_extra.go:119:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+unsafefuncs/unsafefuncs.go:6:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+unsafefuncs/unsafefuncs.go:12:12:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+unsafefuncs/unsafefuncs.go:16:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+unsafefuncs/unsafefuncs.go:20:32:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+unsafefuncs/unsafefuncs.go:32:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+unsafefuncs/unsafefuncs.go:36:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add
+unsafefuncs/unsafefuncs.go:40:24:modernize::unsafefuncs: pointer + integer can be simplified using unsafe.Add

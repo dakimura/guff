@@ -1,0 +1,5 @@
+# x/tools v0.53.0 go/analysis/passes/modernize/testdata/src/stringsbuilder/initializer.go
+# (the file v0.53.0 added) plus guff's own shapes.
+# Format: <dest-name>  <repo-relative-source-path>
+stringsbuilder/initializer.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/stringsbuilder/initializer.go
+extra/stringsbuilder_v053_extra.go  crates/guff-style/tests/testdata/modernize/stringsbuilder_v053_extra.go

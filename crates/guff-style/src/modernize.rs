@@ -5637,6 +5637,12 @@ fn as_type_conversion<'a>(pass: &Pass<'_>, expr: &'a Expr) -> Option<(TypeId, &'
 }
 
 /// `unsafe.Pointer(uintptr(ptr) + offset)` → `unsafe.Add(ptr, offset)` (Go 1.17+).
+///
+/// x/tools v0.53 `unsafefuncs`. Upstream starts from the sum and asks the
+/// cursor for its parent; here the walk reaches the conversion first.
+/// A parenthesised conversion operand (`(uintptr(p)) + 8`) makes upstream's
+/// `isConversion` call `ChildAt` on the ParenExpr and panic — an analysis
+/// error, not a diagnostic — so guff's answer there has nothing to match.
 fn check_unsafefuncs(
     pass: &Pass<'_>,
     file: &File,
@@ -5658,14 +5664,17 @@ fn check_unsafefuncs(
     if !is_basic_kind(pass, tav.typ, BasicKind::UnsafePointer) {
         return;
     }
-    let pos = call.pos().0 as u32;
-    if !go_at_least(pass, pos, "go1.17") {
-        return;
-    }
     let Expr::BinaryExpr(sum) = &call.args[0] else {
         return;
     };
     if sum.op != Token::ADD {
+        return;
+    }
+    // `typesinternal.Imports(pass.Pkg, "unsafe")`: a package that reaches
+    // unsafe.Pointer only through another package's alias is skipped.
+    if !pass.pkg().imports.contains_key("unsafe")
+        && !pass.files().iter().any(|f| file_imports_any(f, &["unsafe"]))
+    {
         return;
     }
     let Some(x_ty) = type_of(pass, &sum.x) else {
@@ -5683,60 +5692,165 @@ fn check_unsafefuncs(
     if !is_basic_kind(pass, ptr_ty, BasicKind::UnsafePointer) {
         return;
     }
-    let Some(ptr_text) = expr_text_src(pass, ptr_expr) else {
-        return;
-    };
-    // Drop uintptr(...) around the offset when the conversion target is uintptr.
-    let offset_expr = match as_type_conversion(pass, &sum.y) {
-        Some((t, inner)) if is_basic_kind(pass, t, BasicKind::Uintptr) => {
-            let artifacts = pass.pkg().type_artifacts.as_ref();
-            let ok = artifacts.is_some_and(|a| {
-                matches!(inner, Expr::BasicLit(_))
-                    || type_of(pass, inner).is_some_and(|it| {
-                        let under = unalias_readonly(&a.types, it).underlying(&a.types);
-                        is_integer(&a.types, under)
-                    })
-            });
-            if ok {
-                inner
-            } else {
-                sum.y.as_ref()
-            }
+    // A constant operand of unsafe.Add must be representable as an int,
+    // which is only 32 bits on some platforms.
+    if let Some(v) = info.types.get(&sum.y.id()).and_then(|t| t.val.as_ref()) {
+        if guff_constant::compare(
+            v.clone(),
+            Token::GTR,
+            guff_constant::make_int64(i64::from(i32::MAX)),
+        ) {
+            return;
         }
-        _ => sum.y.as_ref(),
-    };
-    let Some(offset_text) = expr_text_src(pass, offset_expr) else {
+    }
+    let pos = call.pos().0 as u32;
+    if !go_at_least(pass, pos, "go1.17") {
         return;
-    };
-    let pos = sum.x.pos().0 as u32;
-    let end = sum.y.end().0 as u32;
+    }
+    let sum_pos = sum.x.pos().0 as u32;
+    let sum_end = sum.y.end().0 as u32;
     let Some((unsafedot, import_edits)) =
         // `sum.Pos()`: a BinaryExpr starts at its left operand.
-        refactor::add_import(pass, file, "unsafe", "unsafe", "Add", pos)
+        refactor::add_import(pass, file, "unsafe", "unsafe", "Add", sum_pos)
     else {
         return;
     };
+    let mut edits = Vec::new();
+    // unsafe.Pointer(x + y)
+    // ---------------     -
+    let parent_uses_prec = unsafefuncs_parent_uses_prec(file, call);
+    edits.extend(unsafefuncs_delete_conv(call, parent_uses_prec));
+    // uintptr   (ptr) + offset
+    // -----------   ----      -
+    // unsafe.Add(ptr,   offset)
+    edits.push(TextEdit {
+        pos: sum_pos,
+        end: ptr_expr.pos().0 as u32,
+        new_text: format!("{unsafedot}Add("),
+    });
+    edits.push(TextEdit {
+        pos: ptr_expr.end().0 as u32,
+        end: sum.y.pos().0 as u32,
+        new_text: ", ".into(),
+    });
+    edits.push(TextEdit {
+        pos: sum_end,
+        end: sum_end,
+        new_text: ")".into(),
+    });
+    // Variant: the offset was converted from another integer type. Discard
+    // the conversion, as Add is generic over integers — a type parameter
+    // counts if its type set is all integers.
+    if let Some((_, inner)) = as_type_conversion(pass, &sum.y) {
+        if let Expr::CallExpr(conv_y) = sum.y.as_ref() {
+            if unsafefuncs_type_set_all_integer(pass, inner) {
+                // The parent of the offset is the sum: a binary expression.
+                edits.extend(unsafefuncs_delete_conv(conv_y, true));
+            }
+        }
+    }
     pending.push(Diagnostic {
-        pos,
-        end,
+        pos: sum_pos,
+        end: sum_end,
         category: String::new(),
         message: "pointer + integer can be simplified using unsafe.Add".into(),
         suggested_fixes: vec![SuggestedFix {
             message: "Simplify pointer addition using unsafe.Add".into(),
-            text_edits: with_imports(
-                &import_edits,
-                vec![TextEdit {
-                    pos: call.pos().0 as u32,
-                    end: call.end().0 as u32,
-                    new_text: format!("{unsafedot}Add({ptr_text}, {offset_text})"),
-                }],
-            ),
+            text_edits: with_imports(&import_edits, edits),
         }],
         related: Vec::new(),
         url: String::new(),
         severity: String::new(),
         ..Diagnostic::default()
     });
+}
+
+/// `typeparams.TypeSetOf(info.TypeOf(n))` is non-empty and every term's
+/// underlying type is an integer (x/tools v0.53 unsafefuncs).
+fn unsafefuncs_type_set_all_integer(pass: &Pass<'_>, n: &Expr) -> bool {
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    let Some(t) = type_of(pass, n) else {
+        return false;
+    };
+    // `!types.IsInterface(t)`: the type set is `{t}` — no need to clone the
+    // arena that `typeparams_type_set_of` borrows mutably.
+    let ta = &artifacts.types;
+    let mut u = unalias_readonly(ta, t);
+    if matches!(ta.get(u), TypeData::Named(_)) {
+        u = u.underlying(ta);
+    }
+    if !matches!(
+        ta.get(u),
+        TypeData::TypeParam(_) | TypeData::Interface(_) | TypeData::Union(_)
+    ) {
+        return is_integer(ta, u.underlying(ta));
+    }
+    let mut types = artifacts.types.clone();
+    let Some(terms) = guff_types::typeset::typeparams_type_set_of(
+        &mut types,
+        &artifacts.objects,
+        &artifacts.packages,
+        t,
+    ) else {
+        return false; // unrestricted: `TypeSet.Len() == 0`
+    };
+    !terms.is_empty()
+        && terms.iter().all(|&(_, ty)| {
+            let under = ty.underlying(&types);
+            is_integer(&types, under)
+        })
+}
+
+/// `usesPrec(cur.Parent().Node())` for the `unsafe.Pointer(…)` conversion:
+/// whether it sits directly under a binary or unary expression.
+fn unsafefuncs_parent_uses_prec(file: &File, call: &CallExpr) -> bool {
+    let target: *const CallExpr = call;
+    let mut found = false;
+    let mut stack = Vec::new();
+    walk::preorder_stack(NodeRef::File(file), &mut stack, |n, stack| {
+        if found {
+            return false;
+        }
+        if let NodeRef::CallExpr(c) = n {
+            if std::ptr::eq(c, target) {
+                found = matches!(
+                    stack.last(),
+                    Some(NodeRef::BinaryExpr(_) | NodeRef::UnaryExpr(_))
+                );
+                return false;
+            }
+        }
+        true
+    });
+    found
+}
+
+/// `deleteConv`: edits for changing `T(x)` to `x`, respecting precedence.
+/// Under a binary or unary parent, `T(x+y)` keeps its parentheses.
+fn unsafefuncs_delete_conv(conv: &CallExpr, parent_uses_prec: bool) -> Vec<TextEdit> {
+    let arg = &conv.args[0];
+    let arg_uses_prec = matches!(arg, Expr::BinaryExpr(_) | Expr::UnaryExpr(_));
+    if parent_uses_prec && arg_uses_prec {
+        return vec![TextEdit {
+            pos: conv.fun.pos().0 as u32,
+            end: conv.fun.end().0 as u32,
+            new_text: String::new(),
+        }];
+    }
+    vec![
+        TextEdit {
+            pos: conv.pos().0 as u32,
+            end: arg.pos().0 as u32,
+            new_text: String::new(),
+        },
+        TextEdit {
+            pos: arg.end().0 as u32,
+            end: conv.end().0 as u32,
+            new_text: String::new(),
+        },
+    ]
 }
 
 fn is_import_comment(text: &str) -> bool {
@@ -7683,6 +7797,53 @@ enum StringsBuilderDecl<'a> {
     },
 }
 
+/// `uses(index, rhsScope, lookup(info, def, v.Name()))` for a non-empty
+/// initializer: whether `s := expr` / `var s = expr` refers, within `expr`,
+/// to the object that `s` names just before its declaration.
+fn stringsbuilder_init_uses_outer(
+    pass: &Pass<'_>,
+    decl: &StringsBuilderDecl<'_>,
+    name: &str,
+    def_pos: u32,
+) -> bool {
+    let init = match decl {
+        StringsBuilderDecl::Short { assign, empty_init } => {
+            if *empty_init {
+                return false;
+            }
+            &assign.rhs[0]
+        }
+        StringsBuilderDecl::Var { spec, .. } => match spec.values.first() {
+            Some(v) if !is_empty_string_expr(pass, v) => v,
+            _ => return false,
+        },
+    };
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return false;
+    };
+    let pkg_scope = artifacts.packages.get(artifacts.type_pkg).scope();
+    let at = guff_types::scope::innermost(&artifacts.scopes, pkg_scope, def_pos).unwrap_or(pkg_scope);
+    let Some((_, outer)) =
+        guff_types::scope::lookup_parent(&artifacts.scopes, &artifacts.objects, at, name, def_pos)
+    else {
+        return false;
+    };
+    let mut used = false;
+    walk::preorder(expr_ref(init), |n| {
+        if used {
+            return false;
+        }
+        if let NodeRef::Ident(id) = n {
+            if info.uses.get(&id.id) == Some(&outer) {
+                used = true;
+            }
+        }
+        true
+    });
+    used
+}
+
 fn find_stringsbuilder_decl<'a>(
     pass: &Pass<'_>,
     file: &'a File,
@@ -8213,6 +8374,13 @@ fn check_stringsbuilder(
         let Some(decl) = find_stringsbuilder_decl(pass, file, obj) else {
             continue;
         };
+        // x/tools v0.53: declaring the Builder before the initializer would
+        // shadow any reference to the outer object of the same name. An
+        // empty string initializer is discarded, so its bindings do not
+        // matter.
+        if stringsbuilder_init_uses_outer(pass, &decl, &var_name, var_pos) {
+            continue;
+        }
 
         let mut uses = StringsBuilderUses {
             num_loop_assigns: 0,

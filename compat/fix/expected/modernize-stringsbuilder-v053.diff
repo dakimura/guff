@@ -1,0 +1,154 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-stringsbuilder-v053
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-stringsbuilder-v053/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/extra/stringsbuilder_v053_extra.go
++++ b/extra/stringsbuilder_v053_extra.go
+@@ -1,4 +1,6 @@
+ package extra
++
++import "strings"
+ 
+ import "fmt"
+ 
+@@ -26,11 +28,11 @@
+ func emptyWithOuter(s string) string {
+ 	_ = s
+ 	{
+-		s := ""
++		var s strings.Builder
+ 		for range 2 {
+-			s += "b"
++			s.WriteString("b")
+ 		}
+-		return s
++		return s.String()
+ 	}
+ }
+ 
+@@ -47,22 +49,23 @@
+ 
+ // Another name: nothing is shadowed.
+ func otherName(s string) string {
+-	t := s
++	var t strings.Builder
++	t.WriteString(s)
+ 	for range 2 {
+-		t += "b"
++		t.WriteString("b")
+ 	}
+-	return t
++	return t.String()
+ }
+ 
+ // No initializer at all.
+ func noInit(s string) string {
+ 	_ = s
+ 	{
+-		var s string
++		var s strings.Builder
+ 		for range 2 {
+-			s += "b"
++			s.WriteString("b")
+ 		}
+-		return s
++		return s.String()
+ 	}
+ }
+ 
+@@ -72,11 +75,11 @@
+ func emptyNamedConst(s string) string {
+ 	_ = s
+ 	{
+-		s := empty
++		var s strings.Builder
+ 		for range 2 {
+-			s += "b"
++			s.WriteString("b")
+ 		}
+-		return s
++		return s.String()
+ 	}
+ }
+ 
+@@ -94,9 +97,10 @@
+ 
+ // No outer object of that name at all.
+ func noOuter() string {
+-	u := fmt.Sprint(1)
++	var u strings.Builder
++	u.WriteString(fmt.Sprint(1))
+ 	for range 2 {
+-		u += "b"
++		u.WriteString("b")
+ 	}
+-	return u
++	return u.String()
+ }
+--- a/stringsbuilder/initializer.go
++++ b/stringsbuilder/initializer.go
+@@ -69,22 +69,24 @@
+ // A parameter of a nested function has its own binding, which is preserved.
+ func initializerLocalBinding(s string) string {
+ 	{
+-		s := func(s string) string { return s }("a")
++		var s strings.Builder
++		s.WriteString(func(s string) string { return s }("a"))
+ 		for range 2 {
+-			s += "b" // want "using string \\+= string in a loop is inefficient"
++			s.WriteString("b") // want "using string \\+= string in a loop is inefficient"
+ 		}
+-		return s
++		return s.String()
+ 	}
+ }
+ 
+ // A selector's field name does not refer to the outer variable.
+ func initializerFieldBinding(s string, value struct{ s string }) string {
+ 	{
+-		s := value.s
++		var s strings.Builder
++		s.WriteString(value.s)
+ 		for range 2 {
+-			s += "b" // want "using string \\+= string in a loop is inefficient"
++			s.WriteString("b") // want "using string \\+= string in a loop is inefficient"
+ 		}
+-		return s
++		return s.String()
+ 	}
+ }
+ 
+@@ -92,21 +94,21 @@
+ func initializerEmptyConstant() string {
+ 	const s = ""
+ 	{
+-		s := s
++		var s strings.Builder
+ 		for range 2 {
+-			s += "b" // want "using string \\+= string in a loop is inefficient"
++			s.WriteString("b") // want "using string \\+= string in a loop is inefficient"
+ 		}
+-		return s
++		return s.String()
+ 	}
+ }
+ 
+ func varDeclEmptyConstant() string {
+ 	const s = ""
+ 	{
+-		var s string = s
++		var s strings.Builder
+ 		for range 2 {
+-			s += "b" // want "using string \\+= string in a loop is inefficient"
++			s.WriteString("b") // want "using string \\+= string in a loop is inefficient"
+ 		}
+-		return s
++		return s.String()
+ 	}
+ }

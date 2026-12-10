@@ -1,0 +1,187 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-unsafefuncs-v053
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-unsafefuncs-v053/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/aliaspkg/aliaspkg.go
++++ b/aliaspkg/aliaspkg.go
+@@ -6,5 +6,5 @@
+ type P = unsafe.Pointer
+ 
+ func Add(p P) P {
+-	return P(uintptr(p) + 1)
++	return unsafe.Add(p, 1)
+ }
+--- a/extra/unsafefuncs_v053_extra.go
++++ b/extra/unsafefuncs_v053_extra.go
+@@ -8,7 +8,7 @@
+ // Constant offsets (x/tools v0.53 unsafefuncs: not above math.MaxInt32).
+ 
+ func _(p unsafe.Pointer) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + math.MaxInt32)
++	return unsafe.Add(p, math.MaxInt32)
+ }
+ 
+ func _(p unsafe.Pointer) unsafe.Pointer {
+@@ -20,7 +20,7 @@
+ }
+ 
+ func _(p unsafe.Pointer) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(8))
++	return unsafe.Add(p, 8)
+ }
+ 
+ func _(p unsafe.Pointer) unsafe.Pointer {
+@@ -34,7 +34,7 @@
+ const cf = 4.0
+ 
+ func _(p unsafe.Pointer) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + small)
++	return unsafe.Add(p, small)
+ }
+ 
+ func _(p unsafe.Pointer) unsafe.Pointer {
+@@ -42,11 +42,11 @@
+ }
+ 
+ func _(p unsafe.Pointer) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(cf))
++	return unsafe.Add(p, cf)
+ }
+ 
+ func _(p unsafe.Pointer) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + unsafe.Sizeof(p))
++	return unsafe.Add(p, unsafe.Sizeof(p))
+ }
+ 
+ // Offsets converted from a type parameter: the conversion goes when every
+@@ -59,62 +59,62 @@
+ type myInt int
+ 
+ func _[T ~int | ~int64](p unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n))
++	return unsafe.Add(p, n)
+ }
+ 
+ func _[T ~int | ~float64](p unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n))
++	return unsafe.Add(p, uintptr(n))
+ }
+ 
+ func _[T ~int](p unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n))
++	return unsafe.Add(p, n)
+ }
+ 
+ func _[T int](p unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n))
++	return unsafe.Add(p, n)
+ }
+ 
+ func _[T ints](p unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n))
++	return unsafe.Add(p, n)
+ }
+ 
+ func _[T interface {
+ 	comparable
+ 	~uint | ~uint16
+ }](p unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n))
++	return unsafe.Add(p, n)
+ }
+ 
+ func _[T myInt](p unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n))
++	return unsafe.Add(p, n)
+ }
+ 
+ func _[T ~float32 | ~float64](p unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n))
++	return unsafe.Add(p, uintptr(n))
+ }
+ 
+ // Offsets converted from other types.
+ 
+ func _(p unsafe.Pointer, n uint8, m myInt, f float32) (unsafe.Pointer, unsafe.Pointer, unsafe.Pointer) {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n)),
+-		unsafe.Pointer(uintptr(p) + uintptr(m)),
+-		unsafe.Pointer(uintptr(p) + uintptr(f))
++	return unsafe.Add(p, n),
++		unsafe.Add(p, m),
++		unsafe.Add(p, uintptr(f))
+ }
+ 
+ // deleteConv keeps the parentheses where precedence needs them.
+ 
+ func _(p unsafe.Pointer, n, m int) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(n*m))
++	return unsafe.Add(p, (n * m))
+ }
+ 
+ func _(p unsafe.Pointer, n int) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) + uintptr(-n))
++	return unsafe.Add(p, (-n))
+ }
+ 
+ func _(p, q unsafe.Pointer) bool {
+-	return unsafe.Pointer(uintptr(p)+8) == q
++	return (unsafe.Add(p, 8)) == q
+ }
+ 
+ func _(p unsafe.Pointer, n int) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(p) /* off */ + uintptr(n))
++	return unsafe.Add(p, n)
+ }
+--- a/unsafefuncs/unsafefuncs.go
++++ b/unsafefuncs/unsafefuncs.go
+@@ -3,21 +3,21 @@
+ import "unsafe"
+ 
+ func _(ptr unsafe.Pointer) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(ptr) + 1) // want `pointer \+ integer can be simplified using unsafe.Add`
++	return unsafe.Add(ptr, 1) // want `pointer \+ integer can be simplified using unsafe.Add`
+ }
+ 
+ type uP = unsafe.Pointer
+ 
+ func _(ptr uP) uP {
+-	return uP(uintptr(ptr) + 1) // want `pointer \+ integer can be simplified using unsafe.Add`
++	return unsafe.Add(ptr, 1) // want `pointer \+ integer can be simplified using unsafe.Add`
+ }
+ 
+ func _(ptr unsafe.Pointer, n int) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(ptr) + uintptr(n)) // want `pointer \+ integer can be simplified using unsafe.Add`
++	return unsafe.Add(ptr, n) // want `pointer \+ integer can be simplified using unsafe.Add`
+ }
+ 
+ func _(ptr *byte, len int) *byte {
+-	return (*byte)(unsafe.Pointer(uintptr(unsafe.Pointer(ptr)) + uintptr(len))) // want `pointer \+ integer can be simplified using unsafe.Add`
++	return (*byte)(unsafe.Add(unsafe.Pointer(ptr), len)) // want `pointer \+ integer can be simplified using unsafe.Add`
+ }
+ 
+ type namedUP unsafe.Pointer
+@@ -29,15 +29,15 @@
+ // Operands that unsafe.Add does not accept (golang/go#83050).
+ 
+ func _(ptr unsafe.Pointer, f float64) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(ptr) + uintptr(f)) // want `pointer \+ integer can be simplified using unsafe.Add`
++	return unsafe.Add(ptr, uintptr(f)) // want `pointer \+ integer can be simplified using unsafe.Add`
+ }
+ 
+ func _[T ~int | ~uint8](ptr unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(ptr) + uintptr(n)) // want `pointer \+ integer can be simplified using unsafe.Add`
++	return unsafe.Add(ptr, n) // want `pointer \+ integer can be simplified using unsafe.Add`
+ }
+ 
+ func _[T ~int | ~float64](ptr unsafe.Pointer, n T) unsafe.Pointer {
+-	return unsafe.Pointer(uintptr(ptr) + uintptr(n)) // want `pointer \+ integer can be simplified using unsafe.Add`
++	return unsafe.Add(ptr, uintptr(n)) // want `pointer \+ integer can be simplified using unsafe.Add`
+ }
+ 
+ func _(ptr unsafe.Pointer) unsafe.Pointer {

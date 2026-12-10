@@ -1,0 +1,24 @@
+# Golden case: x/tools v0.53.0's stringsbuilder initializer testdata
+# (golangci-lint 2.16.0).
+#
+# v0.53.0 stops reporting `s := expr` / `var s = expr` when expr refers to the
+# outer object named s (PHASE10-LEDGER xtools #19): declaring the Builder
+# first would rebind it. An empty initializer is still reported. The extra
+# file pins a package-level and a universe outer object, empty and non-empty
+# initializers, and initializers that do not mention the outer object. The fix
+# tier replays this case with --fix.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
