@@ -30,6 +30,7 @@ use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Fact, FactTypeId, Pass, RunError, RunFn};
 use guff_types::alias::unalias_readonly;
 use guff_types::api_predicates::api_implements;
+use guff_types::exprstring::expr_string;
 use guff_types::arena::{ObjectData, ObjectId, PackageId, TypeArena, TypeData};
 use guff_types::named::named_origin;
 use guff_types::basic::{IS_COMPLEX, IS_FLOAT, IS_INTEGER, IS_STRING};
@@ -950,7 +951,7 @@ impl Checker<'_, '_> {
         // exhaustive v0.18 `checkMissingCases`: the empty interface is never
         // checked for missing cases — not even under `//exhaustive:enforce`,
         // which reports that it was skipped instead (v0.15 checked it).
-        if empty {
+        let check_missing_cases = if empty {
             if directives.enforce {
                 self.reports.push((
                     pos,
@@ -958,20 +959,34 @@ impl Checker<'_, '_> {
                         .to_string(),
                 ));
             }
-            return;
-        }
-        if !directives.enforce {
+            false
+        } else if !directives.enforce {
             // The predeclared `error` is not checked unless enforced. v0.18
             // asks `hasTypeName(types.Unalias(T))`, so `type E = error`
             // is the predeclared `error` too (v0.15 compared the alias's name).
             let tn = type_name_of(pass, unalias_readonly(&artifacts.types, sw_type));
-            if tn.is_some_and(|tn| {
+            !tn.is_some_and(|tn| {
                 tn.name(&artifacts.objects) == "error" && tn.pkg(&artifacts.objects).is_none()
-            }) {
-                return;
-            }
+            })
+        } else {
+            true
+        };
+        if check_missing_cases {
+            self.check_type_switch_cases(sw, iface);
         }
+        // v0.18 runs `checkTypeSwitchIneff` on every switch that got past the
+        // directives and the include/exclude patterns, including the empty
+        // interface and `error`, which skip only the missing-cases check.
+        self.check_type_switch_ineff(sw);
+    }
 
+    /// exhaustive v0.18 `checkTypeSwitchCases`.
+    fn check_type_switch_cases(&mut self, sw: &TypeSwitchStmt, iface: TypeId) {
+        let pass = self.pass;
+        let pos = sw.switch.0 as u32;
+        let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+            return;
+        };
         let need = self.need_types(iface);
         let mut need: HashMap<Tp, Vec<Tp>> = need;
         // `-casenil` (golangci 2.16.0 `case-nil-required`).
@@ -1041,6 +1056,66 @@ impl Checker<'_, '_> {
                     format_missing_types(pass, need, report_missing_nil)
                 ),
             ));
+        }
+    }
+
+    /// exhaustive v0.18 `checkTypeSwitchIneff`: a case type that implements
+    /// an interface type listed in an earlier case can never match. Reported
+    /// at the case expression, once per earlier interface, unless that earlier
+    /// case expression is itself ineffectual. An earlier type-parameter case
+    /// never makes a later one ineffectual (`ineffectualOrder`).
+    fn check_type_switch_ineff(&mut self, sw: &TypeSwitchStmt) {
+        let pass = self.pass;
+        let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+            return;
+        };
+        // (interface, case expression) of the non-type-parameter interface
+        // types in earlier clauses; `currentIntfs` joins after its clause.
+        let mut earlier: Vec<(TypeId, &Expr)> = Vec::new();
+        let mut current: Vec<(TypeId, &Expr)> = Vec::new();
+        let mut ineffectual: HashSet<Pos> = HashSet::new();
+        for stmt in &sw.body.list {
+            let Stmt::CaseClause(cc) = stmt else {
+                continue;
+            };
+            current.clear();
+            for expr in &cc.list {
+                let Some(t) = type_of_expr(pass, expr) else {
+                    continue;
+                };
+                let scratch = self
+                    .type_switches
+                    .scratch
+                    .get_or_insert_with(|| artifacts.types.clone());
+                // `interfaceTypeOf`: a type parameter case is recorded with
+                // `typeParam` set, which `ineffectualOrder` always answers
+                // false for, so it is simply never recorded here.
+                let ut = unalias_readonly(scratch, t);
+                if !matches!(scratch.get(ut), TypeData::TypeParam(_)) {
+                    let u = ut.underlying(scratch);
+                    if matches!(scratch.get(u), TypeData::Interface(_)) {
+                        current.push((u, expr));
+                    }
+                }
+                for &(intf, earlier_expr) in &earlier {
+                    if !api_implements(scratch, &artifacts.objects, &artifacts.packages, t, intf) {
+                        continue;
+                    }
+                    ineffectual.insert(expr.pos());
+                    if ineffectual.contains(&earlier_expr.pos()) {
+                        continue;
+                    }
+                    self.reports.push((
+                        expr.pos().0 as u32,
+                        format!(
+                            "order of cases makes it impossible to match type {} in the case (due to type {} in earlier case)",
+                            expr_string(expr),
+                            expr_string(earlier_expr)
+                        ),
+                    ));
+                }
+            }
+            earlier.extend(current.iter().copied());
         }
     }
 

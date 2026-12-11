@@ -40191,3 +40191,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 兄弟には `Doc` の CommentGroup も入る。たとえば doc 付きの `var ( //x` では、GenDecl.Doc が最初の spec の兄弟になるので、`var (` の行のコメントが最初の spec に付く（doc が無ければ付かない）。guff の parser は括弧なし宣言の spec に GenDecl の doc を写すので、`ValueSpec.Doc` は括弧つきのときだけ数える。
 - 新 golden `exhaustive-v018-comment` を追加した。上流 `TestComment` の testdata comment{1,2,3}.go を、行番号を変えずにすべての行コメントを引数つきの `//exhaustive:ignore …` にしたもの。ノードに付いたコメントは `args not allowed` として見える。これに自前の shapes 27 形（type switch 5 形を含む）を足した。結果は 90 keys で 2.16.0 と完全一致する。type switch を足す前の 84 keys の時点で、2.15.0 とは 15 keys 違っていた。他の exhaustive golden 24 case は変化なし（typeparam-case・upstream-typeswitch の ratchet は #9 の分）。
 
+
+### 2026-12-11 — exhaustive v0.18 の ineffectual 診断（Phase 10 linters-a exhaustive #9）
+
+- exhaustive v0.18 の `checkTypeSwitchIneff` を移植した。前の case にある interface 型（型パラメータは除く）を後の case の型が `types.Implements` すれば、case 式の位置に `order of cases makes it impossible to match type X in the case (due to type Y in earlier case)` を出す（X・Y は `types.ExprString`）。同じ clause の型どうしは比べない。前の case 自体が ineffectual なら、それを理由にした報告は出さない。`nil` も後の case として比べる（`any` の後なら出る）。
+- この検査は directive（ignore・explicit）と include/exclude パターンを通った switch すべてで走る。**empty interface の switch と `error` の switch でも走る**（どちらも missing cases の検査だけを飛ばす）。そのため guff の `check_type_switch` は、missing cases の部分を `check_type_switch_cases` に分け、early return をやめた。
+- 新 golden `exhaustive-v018-ineffectual`：上流 typeswitch/general/impossible（既存の fixture を共有）と packagedoc/typeswitch/ineffectual に、自前の shapes 25 関数（nil、error と alias of error、empty interface＋enforce、ignore・exclude・不正 directive、括弧つき・修飾つき・interface リテラル、alias、generic instance、後の case の型パラメータ、前の case の型パラメータ、同じ clause、入れ子の switch、B→A・C→A・C→B の連鎖）を足した。65 keys で 2.16.0 と完全一致、2.15.0 は 30 keys。exhaustive-typeparam-case（30 missing）と exhaustive-upstream-typeswitch（5 missing）の ratchet を削除した。
