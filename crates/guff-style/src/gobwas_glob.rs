@@ -1,30 +1,29 @@
-//! Port of [`github.com/gobwas/glob`](https://github.com/gobwas/glob) v0.2.3's
+//! Port of [`github.com/gobwas/glob`](https://github.com/gobwas/glob) v1.0.0's
 //! `glob.Compile(pattern)` with **no separators** — the form protogetter's
 //! `skip-files` uses.
 //!
-//! The lexer and parser (`syntax/lexer`, `syntax/ast`) are ported token for
-//! token, because they decide which patterns are errors and what the error
-//! says (`invalid glob pattern: unexpected end of input` fails the whole run
-//! upstream). The quirks that come with them:
+//! The lexer (`syntax/lexer.go`) and the parsing half of `compile`
+//! (`parse.go`) are ported token for token, because they decide which
+//! patterns are errors and what the error says: a pattern that does not
+//! compile fails the whole run upstream with
+//! `invalid glob pattern: glob: syntax error at <offset>: <reason>`, the
+//! offset being the lexer's byte position when the error surfaced
+//! (`SyntaxError`). The quirks that come with them:
 //!
 //! * `[...]` negates with `!` only; `[^a]` is the set `{^, a}`.
-//! * an unclosed `{` is accepted (`{a,b` matches `a` and `b`); `,` and `}` are
-//!   plain text outside braces, and so is `]` outside a range.
-//! * a trailing `\` is dropped (`a\` matches `a`).
+//! * `,` and `}` are plain text outside braces, and so is `]` outside a range.
+//! * an unclosed `{` (`{a,b`, `a{`) fails with ``unclosed `{` `` and a trailing
+//!   `\` with `trailing backslash` (v0.2.3 accepted both).
 //! * `[]`, `[!]` and a range mixing a span with other characters fail with
-//!   `could not parse range`; `[z-a]` fails with the `hi character …` message.
+//!   `could not parse range`; `[z-a]` fails with
+//!   `range hi character is less than lo`.
 //!
 //! Matching is done here by translating the tree to a regular expression.
-//! Without separators `*` and `**` both match any string, `/` included.
-//!
-//! DEFERRED (see DEVELOPMENT.md R13): gobwas' compiler mis-optimises some
-//! alternatives whose branch ends in `*` followed by more text — `{a*,b}x`
-//! does not match `aaax` upstream (it matches `ax`), while `{x,a*}x` does.
-//! guff matches what the pattern says. The same goes for a brace group with
-//! an empty alternative: upstream's `{**/,}x.go` matches neither `x.go` nor
-//! `/a/x.go`, and `*{,_gen}.go` does not match `.go`; guff matches all three,
-//! so it skips files golangci-lint still reports. NUL and U+FFFD inside a pattern (the
-//! lexer's `eof` / `could not read rune`) are not reproduced either.
+//! Without separators `*` and `**` both match any string, `/` included. That
+//! matches v1.0.0's backtracking matcher, which (unlike v0.2.3) no longer
+//! mis-optimises `{a*,b}x`, `{**/,}x.go` or `*{,_gen}.go`. Invalid UTF-8
+//! (the lexer's `invalid UTF-8 sequence`) cannot reach here: settings are
+//! Rust strings.
 
 use regex::Regex;
 
@@ -49,6 +48,9 @@ enum Token {
 
 struct Lexer<'a> {
     data: &'a [char],
+    /// `offsets[i]` is the byte offset of `data[i]`, plus one entry for the
+    /// end of the pattern.
+    offsets: Vec<usize>,
     pos: usize,
     err: Option<String>,
     tokens: std::collections::VecDeque<Token>,
@@ -60,8 +62,16 @@ const IN_TERMS_BREAKERS: &[char] = &['?', '*', '[', '{', '}', ','];
 
 impl<'a> Lexer<'a> {
     fn new(data: &'a [char]) -> Self {
+        let mut offsets = Vec::with_capacity(data.len() + 1);
+        let mut off = 0;
+        for c in data {
+            offsets.push(off);
+            off += c.len_utf8();
+        }
+        offsets.push(off);
         Self {
             data,
+            offsets,
             pos: 0,
             err: None,
             tokens: std::collections::VecDeque::new(),
@@ -79,6 +89,11 @@ impl<'a> Lexer<'a> {
             }
             self.fetch_item();
         }
+    }
+
+    /// `Lexer.Offset`: the byte offset the lexer stopped at.
+    fn offset(&self) -> usize {
+        self.offsets[self.pos]
     }
 
     fn read(&mut self) -> Option<char> {
@@ -177,7 +192,15 @@ impl<'a> Lexer<'a> {
     fn fetch_text(&mut self, breakers: &[char]) {
         let mut data = String::new();
         let mut escaped = false;
-        while let Some(r) = self.read() {
+        loop {
+            let Some(r) = self.read() else {
+                if escaped {
+                    // A later error of the enclosing range overwrites this
+                    // one (`[a\` is `unexpected end of input`), as upstream.
+                    self.err = Some("trailing backslash".into());
+                }
+                break;
+            };
             if !escaped {
                 if r == '\\' {
                     escaped = true;
@@ -211,8 +234,14 @@ enum Node {
     Range { lo: char, hi: char, not: bool },
 }
 
-/// `ast.Parse`. The tree is built with a path of child indices standing in for
-/// upstream's parent pointers.
+/// `SyntaxError.Error`.
+fn syntax_error(lex: &Lexer<'_>, reason: impl std::fmt::Display) -> String {
+    format!("glob: syntax error at {}: {reason}", lex.offset())
+}
+
+/// The parsing half of upstream's `compile`. Upstream builds the tree with an
+/// operand stack and `{`/`,` operators; here a path of child indices stands
+/// in for it. Both reject a `{` still open at the end of the pattern.
 fn parse(pattern: &str) -> Result<Node, String> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut lex = Lexer::new(&chars);
@@ -237,8 +266,13 @@ fn parse(pattern: &str) -> Result<Node, String> {
 
     loop {
         match lex.next() {
-            Token::Eof => return Ok(root),
-            Token::Error(e) => return Err(e),
+            Token::Eof => {
+                if !path.is_empty() {
+                    return Err(syntax_error(&lex, "unclosed `{`"));
+                }
+                return Ok(root);
+            }
+            Token::Error(e) => return Err(syntax_error(&lex, e)),
             Token::Text(t) => current(&mut root, &path).push(Node::Text(t)),
             Token::Any => current(&mut root, &path).push(Node::Any),
             Token::Super => current(&mut root, &path).push(Node::Super),
@@ -265,12 +299,12 @@ fn parse(pattern: &str) -> Result<Node, String> {
                 path.pop();
                 path.pop();
             }
-            other => return Err(format!("unexpected token: {other:?}")),
+            other => return Err(syntax_error(&lex, format!("unexpected token {other:?}"))),
         }
     }
 }
 
-/// `parserRange`.
+/// `parseRange`.
 fn parse_range(lex: &mut Lexer<'_>) -> Result<Node, String> {
     let mut not = false;
     let mut lo: Option<char> = None;
@@ -278,27 +312,25 @@ fn parse_range(lex: &mut Lexer<'_>) -> Result<Node, String> {
     let mut chars = String::new();
     loop {
         match lex.next() {
-            Token::Eof => return Err("unexpected end".into()),
-            Token::Error(e) => return Err(e),
+            Token::Eof => return Err(syntax_error(lex, "unclosed `[`")),
+            Token::Error(e) => return Err(syntax_error(lex, e)),
             Token::Not => not = true,
             Token::RangeLo(r) => lo = Some(r),
             Token::RangeBetween => {}
             Token::RangeHi(r) => {
                 hi = Some(r);
-                let l = lo.unwrap_or('\0');
-                if r < l {
-                    return Err(format!(
-                        "hi character '{r}' should be greater than lo '{l}'"
-                    ));
+                // `hi < lo`, with an unset lo being -1.
+                if lo.is_some_and(|l| r < l) {
+                    return Err(syntax_error(lex, "range hi character is less than lo"));
                 }
             }
             Token::Text(t) => chars = t,
             Token::RangeClose => {
-                // `lo != 0 && hi != 0`.
-                let is_range = matches!((lo, hi), (Some(l), Some(h)) if l != '\0' && h != '\0');
+                // `lo >= 0 && hi >= 0`: U+0000 is a valid bound in v1.0.0.
+                let is_range = lo.is_some() && hi.is_some();
                 let is_chars = !chars.is_empty();
                 if is_chars == is_range {
-                    return Err("could not parse range".into());
+                    return Err(syntax_error(lex, "could not parse range"));
                 }
                 return Ok(if is_range {
                     Node::Range {
@@ -396,7 +428,7 @@ mod tests {
     const INPUTS: &[&str] = &[
         "x.pb.go", "/tmp/d/x.pb.go", "abc", "ax", "dx", "bx", "foo.go", "a*b", "axb", "a", "b",
         "ab", "ace", "ade", "a-", "/a/gen/b.go", "aaax", "y", "xy", "a/b", "a/zb", "]", "}",
-        "a\\", "-", "c", "ab}c", "abc}", "^x",
+        "a\\", "-", "c", "ab}c", "abc}", "^x", "x.go", "/a/x.go", ".go", "\0", "\0x",
     ];
 
     fn matches(pattern: &str) -> Result<Vec<&'static str>, String> {
@@ -404,7 +436,8 @@ mod tests {
         Ok(INPUTS.iter().copied().filter(|s| g.is_match(s)).collect())
     }
 
-    /// Each expectation was measured with gobwas/glob v0.2.3 `glob.Compile`.
+    /// Each expectation was measured with gobwas/glob v1.0.0 `glob.Compile`
+    /// and `Pattern.Match`.
     #[test]
     fn matches_upstream() {
         let cases: &[(&str, &[&str])] = &[
@@ -412,12 +445,10 @@ mod tests {
             ("**/*.pb.go", &["/tmp/d/x.pb.go"]),
             ("a?c", &["abc"]),
             ("[abc]x", &["ax", "bx"]),
-            ("[!abc]x", &["dx", "^x"]),
+            ("[!abc]x", &["dx", "^x", "\0x"]),
             ("[a-c]x", &["ax", "bx"]),
             ("{foo,bar}.go", &["foo.go"]),
             ("a\\*b", &["a*b"]),
-            ("{a,b", &["a", "b"]),
-            ("a\\", &["a"]),
             ("}", &["}"]),
             ("]", &["]"]),
             ("a{b,{c,d}}e", &["ace", "ade"]),
@@ -429,24 +460,67 @@ mod tests {
             ("[a\\-c]", &["a", "-", "c"]),
             ("a{b}}c", &["ab}c"]),
             ("{x,a*}x", &["ax", "aaax"]),
+            // v0.2.3 mis-optimised these three (`{a*,b}x` did not match
+            // `aaax`, the empty alternatives matched nothing); v1.0.0 does not.
+            ("{a*,b}x", &["ax", "bx", "aaax"]),
+            ("{**/,}x.go", &["x.go", "/a/x.go"]),
+            (
+                "*{,_gen}.go",
+                &["x.pb.go", "/tmp/d/x.pb.go", "foo.go", "/a/gen/b.go", "x.go", "/a/x.go", ".go"],
+            ),
+            ("{a,}", &["a"]),
+            // U+0000 is a range bound like any other in v1.0.0.
+            ("[\0-a]", &["a", "]", "-", "\0"]),
         ];
         for (pattern, want) in cases {
             assert_eq!(matches(pattern).as_deref(), Ok(*want), "pattern {pattern:?}");
         }
     }
 
+    /// `err.Error()` of v1.0.0 `glob.Compile` for each pattern. The offset is
+    /// in bytes (`é` is two), taken where the error surfaced: after the
+    /// whole `[...]` for a bad range, at the end for an unclosed `{`.
     #[test]
     fn errors_match_upstream() {
         let cases: &[(&str, &str)] = &[
-            ("[abc", "unexpected end of input"),
-            ("[]", "could not parse range"),
-            ("[!]", "could not parse range"),
-            ("[a-]", "unexpected end of input"),
-            ("[a-cd]", "expected close range character"),
-            ("[z-a]", "hi character 'a' should be greater than lo 'z'"),
+            ("{a,b", "glob: syntax error at 4: unclosed `{`"),
+            ("a{", "glob: syntax error at 2: unclosed `{`"),
+            ("{{a,b}", "glob: syntax error at 6: unclosed `{`"),
+            ("{a,{b", "glob: syntax error at 5: unclosed `{`"),
+            ("{", "glob: syntax error at 1: unclosed `{`"),
+            ("é{", "glob: syntax error at 3: unclosed `{`"),
+            ("a\0{", "glob: syntax error at 3: unclosed `{`"),
+            ("\u{fffd}{", "glob: syntax error at 4: unclosed `{`"),
+            ("a\\", "glob: syntax error at 2: trailing backslash"),
+            ("{a\\", "glob: syntax error at 3: trailing backslash"),
+            ("aé\\", "glob: syntax error at 4: trailing backslash"),
+            ("\\", "glob: syntax error at 1: trailing backslash"),
+            // inside a range the end-of-input error overwrites it
+            ("[a\\", "glob: syntax error at 3: unexpected end of input"),
+            ("[\\", "glob: syntax error at 2: unexpected end of input"),
+            ("[abc", "glob: syntax error at 4: unexpected end of input"),
+            ("[", "glob: syntax error at 1: unexpected end of input"),
+            ("[a-", "glob: syntax error at 3: unexpected end of input"),
+            ("[a-]", "glob: syntax error at 4: unexpected end of input"),
+            ("[]", "glob: syntax error at 2: could not parse range"),
+            ("[!]", "glob: syntax error at 3: could not parse range"),
+            ("[a-cd]", "glob: syntax error at 5: expected close range character"),
+            ("[z-a]", "glob: syntax error at 5: range hi character is less than lo"),
+            ("[!z-a]", "glob: syntax error at 6: range hi character is less than lo"),
+            ("[é-a]", "glob: syntax error at 6: range hi character is less than lo"),
+            ("x[z-a]y", "glob: syntax error at 6: range hi character is less than lo"),
+            ("{a,[z-a]}", "glob: syntax error at 8: range hi character is less than lo"),
         ];
         for (pattern, want) in cases {
             assert_eq!(compile(pattern).err().as_deref(), Some(*want), "pattern {pattern:?}");
+        }
+    }
+
+    /// Patterns v1.0.0 compiles (measured alongside the errors above).
+    #[test]
+    fn accepted_like_upstream() {
+        for pattern in ["}", "]", "a,b", "{a}}", "[\\]]", "{,}", "{}", "[!a-c]", "[a-a]", "[!!]"] {
+            assert!(compile(pattern).is_ok(), "pattern {pattern:?}");
         }
     }
 }

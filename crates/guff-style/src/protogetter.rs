@@ -796,7 +796,7 @@ mod tests {
         };
         assert_eq!(
             skip_file_globs(&bad).err().as_deref(),
-            Some("invalid glob pattern: unexpected end of input")
+            Some("invalid glob pattern: glob: syntax error at 4: unexpected end of input")
         );
     }
 

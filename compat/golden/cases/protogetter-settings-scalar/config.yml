@@ -6,9 +6,10 @@
 # Until 2.15.0 this case wrote "{brace,curly}s.go": the split made "{brace" and
 # "curly}s.go", two globs gobwas/glob v0.2.3 accepted and that matched nothing.
 # 2.16.0 links gobwas/glob v1.0.0, which rejects the unclosed '{', so the run
-# fails ("invalid glob pattern: glob: syntax error at ...") — a config error
-# guff does not raise yet (docs/PHASE10-LEDGER.md core glob #1/#2; it belongs
-# in compat/reject once ported).
+# fails ("invalid glob pattern: glob: syntax error at 6: unclosed `{`"); guff
+# fails the same way (docs/PHASE10-LEDGER.md core glob #1/#2), asserted byte
+# for byte in crates/guff-lint/tests/cli_test.rs
+# (cli_run_fails_on_protogetter_invalid_skip_files_glob).
 #
 # golangci's own generated-file exclusion is off so that protogetter's file
 # skipping is what is measured.
