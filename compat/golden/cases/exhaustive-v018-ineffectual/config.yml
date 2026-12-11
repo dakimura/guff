@@ -1,0 +1,20 @@
+# Golden case: exhaustive v0.18's checkTypeSwitchIneff — "order of cases makes it impossible to match type X in the case (due to type Y in earlier case)", also on switches of the empty interface and of error.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+  settings:
+    exhaustive:
+      check: [switch, typeswitch]
+      ignore-enum-types: "Excluded$"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
