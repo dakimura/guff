@@ -40223,3 +40223,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 上流 v2.13.0 の `compileGlobs` は `fmt.Errorf("unable to compile glob %q: %w", …)`（ローカル checkout の古い版は `%s` に nil の glob を渡す別文言なので、pin 版はモジュールキャッシュの `wrapcheck/v2@v2.13.0` で読む）。最初の失敗で止まり、各 pass の冒頭で返すので run が exit 3 で落ちる。2.16.0 で `{a,b`・`a\`・`[z-a]`・`["ok","{a"]`・`["[a","{a"]` を実測し、cli_test で同じ cache に 2 回走らせてバイト一致。
 - 新 golden `wrapcheck-glob`（4 keys、2.16.0 と一致）。旧 guff は ext/sub（`{sub,zz}`）・cls/a（`[ab]`）・neg/b（`[!a]`）を余分に 3 件出していた。
 - 残り: 不正な `ignore-sig-regexps`／`ignore-interface-regexps` でも上流は run が失敗する（`unable to compile regexp …`）が、Go regexp のエラー文言が無いので guff は黙って捨てる（DEFERRED を明記）。
+
+
+### 2026-12-11 — depguard の `files` を gobwas/glob v1.0.0（区切り文字 `/`）に（Phase 10 depguard #4 ＋ core glob #4）
+
+- `gobwas_glob::compile_with_separators` を足した。区切り文字ありでは `*`（starMatcher{Sep}）と `?`（charMatcher{Sep}）が `/` を越えず、`**` と `[...]` は越える（v1.0.0 の range matcher は Sep を持たないので `[!a]` は `/` に当たる）。v1.0.0 の `Compile(p, '/')` で 30 形×21 入力を実測し単体テストに。
+- depguard の近似（`*` で分割して部分文字列で探す、entry 間は AND）を消し、v2.3.0 `List.compile` の files 処理を逐語移植: `!` を剥がす → `$all`/`$test` を `**/*.go`/`**/*_test.go` に展開 → `glob.Compile(exp, '/')`、失敗は `<exp> could not be compiled: <err>` を list mode の後・allow の前に積む。照合は `fileMatch`（files の OR、空なら全件、negFiles に当たれば除外）。既定ルールの files も上流どおり `$all`。
+- ファイル名は絶対パスなので `*.go`・`x.go`・`use` は何にも当たらない（旧 guff は当てていた）。guff-import の単体テストハーネスは素のファイル名で型検査していて `$all` に当たらなくなったので、実 run と同じ絶対パスで登録するようにした。
+- 新 golden `depguard-v230-files`（17 rule・71 keys、2.16.0 と一致。旧 guff は 11 rule で集合が違った）。cli_test に files のコンパイルエラー 2 形（2.16.0 で実測、stderr バイト一致）。
+- 残り: golangci の `${base-path}`/`${config-path}` を files に置換する処理（`config.NewPlaceholderReplacer`）は未移植（DEFERRED）。

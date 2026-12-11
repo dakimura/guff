@@ -12,10 +12,12 @@
 //! unknown list mode, no list at all) fails the run the way golangci's
 //! context setter does — see [`compile_error`].
 //!
-//! DEFERRED: path placeholders `${base-path}` / `${config-path}`, and `files`
-//! patterns are still approximated rather than compiled with gobwas/glob
-//! v1.0.0 (PHASE10-LEDGER linters-b depguard #4 / core glob #4), so a `files`
-//! pattern that does not compile is not reported either.
+//! `files` entries are compiled with gobwas/glob v1.0.0 and `/` as the
+//! separator ([`guff_style::gobwas_glob::compile_with_separators`]) after
+//! `$all` / `$test` expand to `**/*.go` / `**/*_test.go`.
+//!
+//! DEFERRED: golangci's path placeholders `${base-path}` / `${config-path}`
+//! (`config.NewPlaceholderReplacer`) are not substituted into `files`.
 
 use std::path::Path;
 use std::process::Command;
@@ -23,6 +25,7 @@ use std::sync::OnceLock;
 
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use guff_style::gobwas_glob::{self, Glob};
 
 use crate::options::{DepguardOptions, DepguardRule, ListMode};
 
@@ -307,7 +310,8 @@ impl PrefixTree {
 struct CompiledList {
     name: String,
     list_mode: ListMode,
-    files: Vec<String>,
+    files: Vec<Glob>,
+    neg_files: Vec<Glob>,
     tree: PrefixTree,
     suggestions: Vec<String>,
     /// Only for backwards-compatible original lists.
@@ -336,6 +340,28 @@ fn compile_list(rule: &DepguardRule, gostd: GostdSource) -> Result<CompiledList,
         }
         m => m.clone(),
     };
+
+    // Compile Files: a leading `!` negates, `$all` / `$test` expand
+    // (`utils.PathExpandable`, which cannot fail), then each expansion is
+    // `glob.Compile(exp, '/')`.
+    let mut files = Vec::new();
+    let mut neg_files = Vec::new();
+    for f in &rule.files {
+        let (negate, f) = match f.strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, f.as_str()),
+        };
+        let exp = match f {
+            "$all" => "**/*.go",
+            "$test" => "**/*_test.go",
+            other => other,
+        };
+        match gobwas_glob::compile_with_separators(exp, &['/']) {
+            Ok(g) if negate => neg_files.push(g),
+            Ok(g) => files.push(g),
+            Err(e) => errs.push(format!("{exp} could not be compiled: {e}")),
+        }
+    }
 
     let mut tree = PrefixTree::new();
     let mut any_allows = false;
@@ -419,7 +445,8 @@ fn compile_list(rule: &DepguardRule, gostd: GostdSource) -> Result<CompiledList,
     Ok(CompiledList {
         name: rule.name.clone(),
         list_mode,
-        files: rule.files.clone(),
+        files,
+        neg_files,
         tree,
         suggestions,
         any_allows,
@@ -484,77 +511,13 @@ impl CompiledList {
         };
         (allowed, sugg)
     }
-}
 
-/// Whether `filename` matches the rule's `files` list (AND of patterns).
-///
-/// Supports `$all`, `$test`, `!` negation, and simple suffix / substring globs
-/// (`*_test.go`, `**/foo/*.go`). Full glob-library parity is DEFERRED.
-fn file_matches(filename: &str, files: &[String]) -> bool {
-    if files.is_empty() {
-        return true;
+    /// `list.fileMatch`: any `files` glob (or none given), and no negated
+    /// one.
+    fn file_match(&self, filename: &str) -> bool {
+        (self.files.is_empty() || self.files.iter().any(|g| g.is_match(filename)))
+            && !self.neg_files.iter().any(|g| g.is_match(filename))
     }
-    let normalized = filename.replace('\\', "/");
-    let base = normalized.rsplit('/').next().unwrap_or(&normalized);
-    let is_test = base.ends_with("_test.go");
-
-    for pat in files {
-        let (neg, body) = match pat.strip_prefix('!') {
-            Some(rest) => (true, rest),
-            None => (false, pat.as_str()),
-        };
-        let matches = match body {
-            "$all" => true,
-            "$test" => is_test,
-            other => path_glob_match(other, &normalized, base),
-        };
-        if neg {
-            if matches {
-                return false;
-            }
-        } else if !matches {
-            return false;
-        }
-    }
-    true
-}
-
-fn path_glob_match(pattern: &str, full: &str, base: &str) -> bool {
-    if pattern == full || pattern == base {
-        return true;
-    }
-    // `*_test.go` / `**.go` style: strip `**/` prefix and treat remaining `*` as wildcard.
-    let pat = pattern.trim_start_matches("**/");
-    if !pat.contains('*') {
-        return full.ends_with(pat) || base == pat || full.contains(pat);
-    }
-    let parts: Vec<&str> = pat.split('*').collect();
-    if parts.len() == 2 {
-        let (pre, suf) = (parts[0], parts[1]);
-        return (full.starts_with(pre) || base.starts_with(pre) || full.contains(pre))
-            && (full.ends_with(suf) || base.ends_with(suf));
-    }
-    // Fallback: all literal segments appear in order.
-    let mut rest = full;
-    for (i, part) in parts.iter().enumerate() {
-        if part.is_empty() {
-            continue;
-        }
-        if let Some(idx) = rest.find(part) {
-            if i == 0 && !pat.starts_with('*') && idx != 0 && !base.starts_with(part) {
-                // Prefer matching from start when pattern has no leading *.
-                if !base.contains(part) && !full.contains(part) {
-                    return false;
-                }
-            }
-            rest = &rest[idx + part.len()..];
-        } else if base.contains(part) {
-            continue;
-        } else {
-            return false;
-        }
-    }
-    true
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -572,8 +535,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut pending = Vec::new();
 
     for file in pass.files() {
-        let filename = pass.fset().position(file.pos()).filename;
-        let filename = filename.replace('\\', "/");
+        // `filepath.ToSlash`: a no-op off Windows.
+        let mut filename = pass.fset().position(file.pos()).filename;
+        if cfg!(windows) {
+            filename = filename.replace('\\', "/");
+        }
         if !filename.ends_with(".go") && !filename.is_empty() {
             continue;
         }
@@ -581,7 +547,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // `whichLists`, then imports outer and lists inner, as upstream
         // reports them.
         let matched: Vec<&CompiledList> =
-            lists.iter().filter(|l| file_matches(&filename, &l.files)).collect();
+            lists.iter().filter(|l| l.file_match(&filename)).collect();
         for imp in &file.imports {
             let path = unquote_import(&imp.path.value);
             for list in &matched {
@@ -883,12 +849,54 @@ mod tests {
         assert_eq!(t.search("\u{e0}"), (-1, -1, -1));
     }
 
+    fn files_rule(files: &[&str]) -> CompiledList {
+        let mut r = rule(ListMode::Original, &["os"], &[]);
+        r.files = files.iter().map(|s| s.to_string()).collect();
+        compile_list(&r, fake_std).expect("compiles")
+    }
+
+    /// `list.fileMatch` on absolute (`filepath.ToSlash`) file names: OR of
+    /// the globs, minus the negated ones; `$all` / `$test` are globs too.
     #[test]
-    fn file_matches_test_negation() {
-        assert!(file_matches("a.go", &[]));
-        assert!(file_matches("a.go", &["$all".into(), "!$test".into()]));
-        assert!(!file_matches("a_test.go", &["$all".into(), "!$test".into()]));
-        assert!(file_matches("a_test.go", &["$test".into()]));
+    fn file_match_like_upstream() {
+        let m = |files: &[&str], f: &str| files_rule(files).file_match(f);
+        assert!(m(&[], "/r/a.go"));
+        assert!(m(&["$all", "!$test"], "/r/a.go"));
+        assert!(!m(&["$all", "!$test"], "/r/a_test.go"));
+        assert!(m(&["$test"], "/r/a_test.go"));
+        assert!(!m(&["$test"], "/r/a.go"));
+        // only a negation: every other file is in
+        assert!(m(&["!$test"], "/r/a.go"));
+        // OR, not AND
+        assert!(m(&["**/a.go", "**/b.go"], "/r/b.go"));
+        // `*` stops at `/`, `**` does not
+        assert!(!m(&["*.go"], "/r/a.go"));
+        assert!(m(&["**/r/*.go"], "/r/a.go"));
+        assert!(!m(&["**/r/*.go"], "/r/s/a.go"));
+        assert!(m(&["**/u?e/*.go"], "/r/use/a.go"));
+        assert!(m(&["{,**/}use/*.go"], "/r/use/a.go"));
+        assert!(m(&["**/{a*,b}x.go"], "/r/aaax.go"));
+        // `$all` needs a `/`: a bare file name is in no list
+        assert!(!m(&["$all"], "a.go"));
+    }
+
+    /// `"<exp> could not be compiled: <err>"`, after the list-mode error and
+    /// before the allow/deny ones; the expansion (not the `!`) is quoted.
+    #[test]
+    fn files_compile_errors() {
+        let mut r = rule(ListMode::Unknown("bogus".into()), &[""], &[]);
+        r.files = vec!["$all".into(), "!{a,b".into(), "[z-a]".into(), "a\\".into()];
+        assert_eq!(
+            compile_list(&r, fake_std).err().map(|e| e.join("\n")).as_deref(),
+            Some(
+                "bogus is not a known list mode\n\
+                 {a,b could not be compiled: glob: syntax error at 4: unclosed `{`\n\
+                 [z-a] could not be compiled: glob: syntax error at 5: range hi character is less than lo\n\
+                 a\\ could not be compiled: glob: syntax error at 2: trailing backslash\n\
+                 allow contains an empty package\n\
+                 must have an Allow and/or Deny package list"
+            )
+        );
     }
 
     #[test]
