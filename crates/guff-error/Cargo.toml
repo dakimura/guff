@@ -17,6 +17,9 @@ guff-analysis = { path = "../guff-analysis" }
 guff-ssa = { path = "../guff-ssa" }
 guff-types = { path = "../guff-types" }
 guff-constant = { path = "../guff-constant" }
+# `ignore-package-globs`: gobwas/glob v1.0.0 and `%q` in its compile error.
+guff-gostd = { path = "../guff-gostd" }
+guff-style = { path = "../guff-style" }
 regex = "1"
 
 [dev-dependencies]

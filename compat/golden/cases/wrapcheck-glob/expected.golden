@@ -1,0 +1,12 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wrapcheck-glob
+# Produced by running golangci-lint on compat/golden/cases/wrapcheck-glob/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:19:28:wrapcheck::error returned from external package is unwrapped: sig: func example.com/wrapcheckglob/ext/su.F() error
+a.go:21:28:wrapcheck::error returned from external package is unwrapped: sig: func example.com/wrapcheckglob/cls/c.F() error
+a.go:23:28:wrapcheck::error returned from external package is unwrapped: sig: func example.com/wrapcheckglob/q/xy.F() error
+a.go:24:28:wrapcheck::error returned from external package is unwrapped: sig: func example.com/wrapcheckglob/neg/a.F() error

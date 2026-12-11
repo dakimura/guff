@@ -1,0 +1,28 @@
+# Golden case: wrapcheck `ignore-package-globs` (Phase 10 core glob #5).
+#
+# wrapcheck v2.13.0 compiles each entry with gobwas/glob v1.0.0's
+# `glob.Compile(s)` (no separator, so `*` crosses `/`). guff used to turn `*`
+# into `.*` and `?` into `.` and read `{}` and `[]` literally, so it reported
+# ext/sub, cls/a and neg/b, which 2.16.0 skips. One package of each pair is
+# skipped; the other is reported.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wrapcheck
+  settings:
+    wrapcheck:
+      ignore-package-globs:
+        - "*/ext/{sub,zz}"
+        - "*/cls/[ab]"
+        - "*/q/?"
+        - "*/neg/[!a]"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
