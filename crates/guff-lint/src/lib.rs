@@ -1319,6 +1319,26 @@ fn fmt_thread_count(concurrency: Option<usize>, sequential: bool) -> usize {
 
 /// The error golangci-lint's `goanalysis.Linter.preRun` returns for the
 /// enabled linters' settings, worded as `MetaLinter.Run` wraps it.
+/// Errors golangci's linter context setters log (`lintCtx.Log.Errorf`) and
+/// carry on past: depguard's `create analyzer: …` when its settings do not
+/// compile. The metalinter's pre-run calls the setters before any analyzer
+/// runs, so the line comes first; depguard's `Run` then fails on the same
+/// error, which fails the run.
+fn log_context_setter_errors(opts: &LintOptions) {
+    if !opts.analyzers.iter().any(|a| a.name == "depguard") {
+        return;
+    }
+    let Some(dg) = opts.settings.get::<guff_import::DepguardOptions>("depguard") else {
+        return;
+    };
+    if let Some(err) = guff_import::depguard_compile_error(dg) {
+        eprintln!(
+            "level=error msg={}",
+            guff_gostd::strconv::quote(&format!("[linters_context] create analyzer: {err}"))
+        );
+    }
+}
+
 fn pre_run_failure(opts: &LintOptions) -> Option<String> {
     if !opts.analyzers.iter().any(|a| a.name == "nilnil") {
         return None;
@@ -1376,6 +1396,7 @@ fn run_and_write_inner(
         });
 
     let result = run_linters(opts)?;
+    log_context_setter_errors(opts);
     // `BuildIssuesFromIllTypedError` logs these while it collects the
     // runner's errors — before an analyzer failure is returned, and before
     // any issue is printed. logrus quotes the whole message (`%q`).

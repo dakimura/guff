@@ -4482,9 +4482,7 @@ impl DepguardSettings {
         for (name, rule) in &self.rules {
             rules.push(guff_import::DepguardRule {
                 name: name.clone(),
-                list_mode: guff_import::ListMode::parse(
-                    rule.list_mode.as_deref().unwrap_or("original"),
-                ),
+                list_mode: guff_import::ListMode::parse(rule.list_mode.as_deref().unwrap_or("")),
                 files: rule.files.clone(),
                 allow: rule.allow.clone(),
                 deny: rule

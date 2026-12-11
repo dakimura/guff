@@ -1,0 +1,60 @@
+# Golden case: depguard v2.3.0's compressed prefix tree (golangci-lint 2.16.0).
+#
+# v2.2.1 sorted each list and looked only at the entry sorted just before the
+# import, so a longer deny entry hid a shorter one (`x/b/c` hid `x` from `x/y`
+# and `xy`), and an entry without `.` or `/` never matched an import with a
+# `.`. v2.3.0 takes the longest allow and deny match on raw bytes; a `$` entry
+# is exact and beats a prefix of the same length. `list-mode` is
+# case-insensitive (`Strict`). Every rule applies to every file, and one file
+# can be reported by several lists: upstream walks imports outer, lists inner.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        deny-only:
+          list-mode: lax
+          deny:
+            - pkg: netx/x
+              desc: "  no x  "
+            - pkg: netx/x/b/c
+              desc: no xbc
+            - pkg: netx/sub$
+              desc: exact sub
+            - pkg: netx/netx
+              desc: first desc
+            - pkg: netx/netx
+              desc: last desc wins
+        strict:
+          list-mode: Strict
+          allow:
+            - netx/ex
+            - net
+            - fmt
+            - os
+            - netx/x/b$
+            - netx/x
+          deny:
+            - pkg: netx/x/b
+              desc: no xb
+            - pkg: os$
+              desc: exact os
+        original:
+          allow:
+            - $gostd
+            - netx/x/
+            - netx/e
+          deny:
+            - pkg: netx/x/b
+              desc: original deny
+            - pkg: net/http$
+              desc: no http
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

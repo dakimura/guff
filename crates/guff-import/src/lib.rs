@@ -23,6 +23,7 @@ mod importas;
 mod options;
 
 pub use depguard::analyzer as depguard;
+pub use depguard::compile_error as depguard_compile_error;
 pub use gomoddirectives::analyzer as gomoddirectives;
 pub use gomodguard::analyzer as gomodguard;
 pub use gomodguard::analyzer_block_logrus;

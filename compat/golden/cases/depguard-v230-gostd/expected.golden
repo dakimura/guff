@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh depguard-v230-gostd
+# Produced by running golangci-lint on compat/golden/cases/depguard-v230-gostd/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:11:2:depguard::import 'netx/sub' is not allowed from list 'Main'
+a.go:12:2:depguard::import 'netx/x/y' is not allowed from list 'Main'
+a.go:13:2:depguard::import 'netx/x/b/c' is not allowed from list 'Main'
+a.go:14:2:depguard::import 'netx/xy' is not allowed from list 'Main'
+a.go:15:2:depguard::import 'netx/netxx' is not allowed from list 'Main'
+a.go:16:2:depguard::import 'netx/example.com/a' is not allowed from list 'Main'

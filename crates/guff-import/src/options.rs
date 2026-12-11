@@ -35,20 +35,27 @@ impl Default for DepguardRule {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ListMode {
     #[default]
     Original,
     Strict,
     Lax,
+    /// A value depguard v2.3.0's `List.compile` rejects (`<value> is not a
+    /// known list mode`), kept as written so the error can quote it.
+    Unknown(String),
 }
 
 impl ListMode {
+    /// `switch strings.ToLower(l.ListMode)` in depguard v2.3.0's
+    /// `List.compile`: case-insensitive, and an absent key (`""`) is
+    /// `original`.
     pub fn parse(s: &str) -> Self {
-        match s {
+        match s.to_lowercase().as_str() {
+            "" | "original" => Self::Original,
             "strict" => Self::Strict,
             "lax" => Self::Lax,
-            _ => Self::Original,
+            _ => Self::Unknown(s.to_string()),
         }
     }
 }

@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh depguard-v230-prefix-tree
+# Produced by running golangci-lint on compat/golden/cases/depguard-v230-prefix-tree/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:9:2:depguard::import 'net/http' is not allowed from list 'original': no http
+a.go:10:2:depguard::import 'os' is not allowed from list 'strict': exact os
+a.go:11:2:depguard::import 'netx/sub' is not allowed from list 'deny-only': exact sub
+a.go:11:2:depguard::import 'netx/sub' is not allowed from list 'original'
+a.go:12:2:depguard::import 'netx/x/y' is not allowed from list 'deny-only': no x
+a.go:13:2:depguard::import 'netx/x/b/c' is not allowed from list 'deny-only': no xbc
+a.go:13:2:depguard::import 'netx/x/b/c' is not allowed from list 'original': original deny
+a.go:13:2:depguard::import 'netx/x/b/c' is not allowed from list 'strict': no xb
+a.go:14:2:depguard::import 'netx/xy' is not allowed from list 'deny-only': no x
+a.go:14:2:depguard::import 'netx/xy' is not allowed from list 'original'
+a.go:15:2:depguard::import 'netx/netxx' is not allowed from list 'deny-only': last desc wins
+a.go:15:2:depguard::import 'netx/netxx' is not allowed from list 'original'
