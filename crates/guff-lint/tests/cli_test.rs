@@ -1256,6 +1256,110 @@ failed to configure analyzers: failed to configure analyzer nilnil: failed to se
     }
 }
 
+/// An exhaustive `check` value v0.18.0's `syntaxElementsFlag.Set` rejects
+/// fails golangci-lint 2.16.0's metalinter in the linter's pre-run: exit 3, no
+/// issue of any linter (nilnil's finding is not printed), and the pre-run of
+/// `exhaustive` wins over a failing `nilnil` one — `MetaLinter.Run` pre-runs
+/// the linters in name order, whatever order `enable` lists them in. A
+/// linter that is not enabled is not pre-run.
+#[test]
+fn cli_run_fails_on_unknown_exhaustive_check_element() {
+    const ERR: &str = "failed to pre-run exhaustive: failed to configure analyzers: failed to \
+configure analyzer exhaustive: failed to set analyzer setting \\\"check\\\" with value \
+[\\\"mapliteral\\\" \\\"bogus\\\"]: unknown element \\\"bogus\\\"";
+    let map_warning = "level=warning msg=\"[linter] exhaustive: the value 'map' has been replaced by 'mapliteral'.\"\n";
+    let want_stderr = format!(
+        "{map_warning}level=warning msg=\"[runner] Can't run linter goanalysis_metalinter: {ERR}\"\n\
+         level=error msg=\"Running error: can't run linter goanalysis_metalinter\\n{ERR}\"\n"
+    );
+    let src = "package m\n\ntype D int\n\nconst (\n\tA D = iota\n\tB\n)\n\n\
+               func f(d D) int {\n\tswitch d {\n\tcase A:\n\t\treturn 1\n\t}\n\treturn 0\n}\n\n\
+               func g() (*int, error) { return nil, nil }\n";
+    let run = |enable: &str, settings: &str| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let module = tmp.path().join("m");
+        std::fs::create_dir_all(&module).unwrap();
+        std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+        std::fs::write(module.join("a.go"), src).unwrap();
+        let cfg = module.join(".golangci.yml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "version: \"2\"\nlinters:\n  default: none\n  enable: [{enable}]\n  \
+                 settings:\n{settings}"
+            ),
+        )
+        .unwrap();
+        let out = Command::new(bin())
+            .args(["run", "-c"])
+            .arg(&cfg)
+            .arg("./...")
+            .current_dir(&module)
+            .env("GUFF_CACHE", tmp.path().join("guff-cache"))
+            .output()
+            .expect("spawn guff run");
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let bad = "    nilnil:\n      checked-types: [bogus]\n    exhaustive:\n      check: [map, bogus]\n";
+    for enable in ["exhaustive, nilnil", "nilnil, exhaustive"] {
+        let (code, stdout, stderr) = run(enable, bad);
+        assert_eq!(code, Some(guff_lint::EXIT_RUN_FAILURE), "{enable}\n{stdout}\n{stderr}");
+        assert!(stdout.is_empty(), "{enable}: a failed run prints no issue:\n{stdout}");
+        assert_eq!(stderr, want_stderr, "{enable}");
+    }
+    // exhaustive not enabled: its settings are not looked at.
+    let (code, stdout, stderr) = run("nilnil", "    exhaustive:\n      check: [bogus]\n");
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    assert!(stdout.contains("(nilnil)"), "{stdout}");
+    assert!(stderr.is_empty(), "{stderr}");
+
+    // A missing root (`./nodir`) is logged as `[linters_context]
+    // typechecking error` from `runAnalyzers`, which a failed pre-run never
+    // reaches: only the two pre-run lines are printed (measured, 2.16.0).
+    let tmp = tempfile::TempDir::new().unwrap();
+    let module = tmp.path().join("m");
+    std::fs::create_dir_all(module.join("p")).unwrap();
+    std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    std::fs::write(
+        module.join("p/p.go"),
+        "package p\n\nfunc F() error { return nil }\n\nfunc G() { F() }\n",
+    )
+    .unwrap();
+    let cfg = module.join(".golangci.yml");
+    std::fs::write(
+        &cfg,
+        "version: \"2\"\nlinters:\n  default: none\n  enable: [exhaustive, errcheck]\n  \
+         settings:\n    exhaustive:\n      check: [bogus]\n",
+    )
+    .unwrap();
+    let out = Command::new(bin())
+        .args(["run", "-c"])
+        .arg(&cfg)
+        .args(["./p", "./nodir"])
+        .current_dir(&module)
+        .env("GUFF_CACHE", tmp.path().join("guff-cache"))
+        .output()
+        .expect("spawn guff run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(guff_lint::EXIT_RUN_FAILURE), "{stdout}\n{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    let err = "failed to pre-run exhaustive: failed to configure analyzers: failed to configure \
+analyzer exhaustive: failed to set analyzer setting \\\"check\\\" with value [\\\"bogus\\\"]: \
+unknown element \\\"bogus\\\"";
+    assert_eq!(
+        stderr,
+        format!(
+            "level=warning msg=\"[runner] Can't run linter goanalysis_metalinter: {err}\"\n\
+             level=error msg=\"Running error: can't run linter goanalysis_metalinter\\n{err}\"\n"
+        )
+    );
+}
+
 /// protogetter compiles `skip-files` with gobwas/glob at the top of `Run`, and
 /// a pattern that does not compile is returned as the analyzer's error, which
 /// fails the whole `goanalysis_metalinter` (exit 3, no issue printed). Any

@@ -40232,3 +40232,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - ファイル名は絶対パスなので `*.go`・`x.go`・`use` は何にも当たらない（旧 guff は当てていた）。guff-import の単体テストハーネスは素のファイル名で型検査していて `$all` に当たらなくなったので、実 run と同じ絶対パスで登録するようにした。
 - 新 golden `depguard-v230-files`（17 rule・71 keys、2.16.0 と一致。旧 guff は 11 rule で集合が違った）。cli_test に files のコンパイルエラー 2 形（2.16.0 で実測、stderr バイト一致）。
 - 残り: golangci の `${base-path}`/`${config-path}` を files に置換する処理（`config.NewPlaceholderReplacer`）は未移植（DEFERRED）。
+
+
+### 2026-12-11 — exhaustive の不正な `check` 値を pre-run 失敗に（Phase 10 linters-a exhaustive #16）
+
+- 上流（2.16.0＋exhaustive v0.18.0）: golangci は `check` を `map`→`mapliteral` に読み替えた後 `,` で join して `syntaxElementsFlag.Set` に渡す。`parseSyntaxElements` は空文字なら `empty string`、未知の要素なら最初の 1 つで `unknown element %q`。golangci の `configureAnalyzer` が `failed to set analyzer setting "check" with value %q`（[]string の `%q`）で包み、pre-run の失敗として exit 3。`MetaLinter.Run` は linter を名前順に pre-run するので、nilnil の不正値と同時なら enable の順によらず exhaustive が出る。
+- 実測した decode の癖: scalar は `,` で分割（`"switch, typeswitch"` は `" typeswitch"` が未知）。list の要素内の `,` は join 後に分割されるので `["switch,typeswitch"]` は有効。list の null は mapstructure が既定 `[switch]` の上に decode するので、index 0 は `switch`、それ以降は `""`（`[~]` は有効、`[switch, ~]` と `[~, ~]` は `unknown element ""`）。大小文字・空白は区別する。
+- guff は未知の要素を黙って捨てて検査していた。settings.rs で同じ判定をし、`ExhaustiveOptions::config_error` を `pre_run_failure` に渡す（analyzer の run も同じ config failure を返す）。21 形を単体テストに、cli_test で stderr バイト一致・exit 3・未有効なら無視、を確認。
+- ついでに直した既存差（nilnil の pre-run 失敗にも効く）: pre-run が失敗すると `runAnalyzers` に届かないので、上流は `[linters_context] typechecking error`（`./p ./nodir` の stat エラーなど）を出さない。guff は pre-run 失敗の前にこれを出していた。2.16.0 で実測し cli_test に。
+- 残り: 不正な `only-types`/`ignore-types`/`ignore-constants` の正規表現も上流は flag Set で失敗するが、Go regexp のエラー文言が無いので guff は捨てる（DEFERRED）。
