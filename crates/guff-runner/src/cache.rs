@@ -1202,6 +1202,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn sha256_keys_are_standard_sha256() {
+        // Every on-disk cache key is a SHA-256 hex digest. sha2 picks its
+        // compression backend at runtime (the ARMv8 / SHA-NI instructions when
+        // the CPU has them, software otherwise; 0.10 had no hardware path on
+        // aarch64 without the C `asm` feature — PERF V9-65), so pin the FIPS
+        // 180-2 vectors: a backend or crate bump that changed a digest would
+        // silently miss every existing cache entry. The 1,000,000-byte input
+        // runs many blocks through one `compress` call, the multi-block path.
+        let digest = |data: &[u8]| {
+            let mut h = Sha256::new();
+            h.update(data);
+            hex_encode(h.finalize())
+        };
+        assert_eq!(
+            digest(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            digest(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+        assert_eq!(
+            digest(&vec![b'a'; 1_000_000]),
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+        );
+    }
+
     fn pkg_with_file(dir: &Path, name: &str, body: &str) -> Arc<Package> {
         let path = dir.join(name);
         fs::write(&path, body).unwrap();
