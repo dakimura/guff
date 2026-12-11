@@ -1,0 +1,98 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh exhaustive-v018-comment
+# Produced by running golangci-lint on compat/golden/cases/exhaustive-v018-comment/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+comment1/file.go:6:2:exhaustive::missing cases in expression switch: A, B
+comment1/file.go:16:2:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:20:2:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:30:2:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:34:2:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:39:3:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:45:2:exhaustive::missing cases in expression switch: B
+comment1/file.go:48:3:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:59:2:exhaustive::missing cases in expression switch: A, B
+comment1/file.go:63:2:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:71:2:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:76:11:exhaustive::missing cases in expression switch: A, B
+comment1/file.go:82:22:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:86:13:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:90:2:exhaustive::missing cases in expression switch: A, B
+comment1/file.go:96:2:exhaustive::missing cases in expression switch: A, B
+comment1/file.go:103:2:exhaustive::missing cases in expression switch: A, B
+comment1/file.go:112:2:exhaustive::error parsing comment directives: args not allowed
+comment1/file.go:112:15:exhaustive::missing cases in expression switch: A, B
+comment2/file.go:17:7:exhaustive::missing keys in map literal: x1
+comment2/file.go:18:7:exhaustive::missing keys in map literal: x0
+comment2/file.go:23:7:exhaustive::error parsing comment directives: args not allowed
+comment2/file.go:24:7:exhaustive::error parsing comment directives: args not allowed
+comment2/file.go:27:10:exhaustive::missing keys in map literal: x1
+comment2/file.go:30:10:exhaustive::error parsing comment directives: args not allowed
+comment2/file.go:35:7:exhaustive::missing keys in map literal: x1
+comment2/file.go:36:7:exhaustive::missing keys in map literal: x0
+comment2/file.go:40:7:exhaustive::error parsing comment directives: args not allowed
+comment2/file.go:41:7:exhaustive::missing keys in map literal: x0
+comment2/file.go:46:6:exhaustive::missing keys in map literal: x1
+comment2/file.go:49:6:exhaustive::error parsing comment directives: args not allowed
+comment2/file.go:53:10:exhaustive::missing keys in map literal: x1
+comment2/file.go:56:10:exhaustive::error parsing comment directives: args not allowed
+comment2/file.go:65:6:exhaustive::error parsing comment directives: args not allowed
+comment2/file.go:68:7:exhaustive::error parsing comment directives: args not allowed
+comment2/file.go:71:23:exhaustive::error parsing comment directives: args not allowed
+comment2/file.go:76:19:exhaustive::missing keys in map literal: x1
+comment2/file.go:82:10:exhaustive::missing keys in map literal: x1
+comment3/file.go:6:6:exhaustive::missing keys in map literal: K0, K1
+comment3/file.go:14:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:16:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:21:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:25:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:28:5:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:38:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:41:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:50:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:53:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:58:8:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:64:6:exhaustive::missing keys in map literal: K1
+comment3/file.go:67:8:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:78:6:exhaustive::missing keys in map literal: K0, K1
+comment3/file.go:81:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:88:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:92:15:exhaustive::missing keys in map literal: K0, K1
+comment3/file.go:97:26:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:100:17:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:103:6:exhaustive::missing keys in map literal: K0, K1
+comment3/file.go:108:6:exhaustive::missing keys in map literal: K0, K1
+comment3/file.go:114:6:exhaustive::missing keys in map literal: K0, K1
+comment3/file.go:122:6:exhaustive::error parsing comment directives: args not allowed
+comment3/file.go:122:21:exhaustive::missing keys in map literal: K0, K1
+shapes/file.go:15:7:exhaustive::error parsing comment directives: args not allowed
+shapes/file.go:16:7:exhaustive::missing keys in map literal: B
+shapes/file.go:20:7:exhaustive::missing keys in map literal: B
+shapes/file.go:24:10:exhaustive::error parsing comment directives: args not allowed
+shapes/file.go:26:10:exhaustive::error parsing comment directives: args not allowed
+shapes/file.go:28:18:exhaustive::missing keys in map literal: B
+shapes/file.go:32:10:exhaustive::missing keys in map literal: B
+shapes/file.go:36:11:exhaustive::error parsing comment directives: args not allowed
+shapes/file.go:38:8:exhaustive::missing keys in map literal: B
+shapes/file.go:42:8:exhaustive::missing keys in map literal: B
+shapes/file.go:47:2:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:52:2:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:57:3:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:61:3:exhaustive::error parsing comment directives: args not allowed
+shapes/file.go:64:3:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:69:3:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:74:2:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:79:2:exhaustive::error parsing comment directives: args not allowed
+shapes/file.go:87:2:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:92:2:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:94:2:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:96:2:exhaustive::missing cases in expression switch: A, B
+shapes/file.go:112:2:exhaustive::error parsing comment directives: args not allowed
+shapes/file.go:117:2:exhaustive::missing cases in type switch: T1, *T1, T2, *T2
+shapes/file.go:120:2:exhaustive::missing cases in type switch: T1, *T1, T2, *T2
+shapes/file.go:124:2:exhaustive::missing cases in type switch: T1, *T1, T2, *T2
+shapes/file.go:127:2:exhaustive::missing cases in type switch: *T1, T2, *T2
+shapes/file.go:129:3:exhaustive::missing cases in type switch: T1, *T1, T2, *T2

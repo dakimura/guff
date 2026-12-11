@@ -40184,3 +40184,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - x/tools v0.53.0 の reflecttypefor は、`reflect.TypeOf(x).Elem()` の `.Elem()` を消して要素型を書く特別扱いを、**operand の型そのものが `Elem()` メソッドを持つとき**（`t.(interface{ Elem() types.Type })`：pointer／slice／array／chan／map）に限る。Named・Alias・TypeParam は持たないので、`type P *T`（`type P = *T` も）の `reflect.TypeOf(P(nil)).Elem()` は通常腕になり、fix は `reflect.TypeFor[P]().Elem()` になる。guff は `unalias().underlying()` まで剥がしてから要素型を取っていたため、17 形で `.Elem()` を消して `TypeFor[T]()` と書いていた。報告位置は両腕で同じなので golden のキーには出ず、fix だけがずれていた。
 - 判定は上流と同じく構文的で、`(reflect.TypeOf(x)).Elem()` や `(reflect.TypeOf(x).Elem)()` のように括弧が挟まると特別扱いにならない（guff は元から一致）。あわせて `.Elem()` 腕の Diagnostic の end を、上流と同じ TypeOf の `call.Fun` の終端にした。
 - 新 golden／fix `modernize-reflecttypefor-elem-named`（自前 1 ファイル、Named／Alias／alias of Named／generic instance／他パッケージの Named／型パラメータ／括弧／値 operand の 37 形）は 31 keys で、`--fix` の diff も 2.16.0 とバイト一致する。単体テスト `modernize_reflecttypefor_elem_needs_a_structural_operand` は、fix の edit 数（3 なら `.Elem()` を消す）で腕を判定する。変更前のコードでは落ちることを確かめた。
+
+### 2026-12-11 — exhaustive v0.18 の directive コメント探索（Phase 10 linters-a exhaustive #6/#7）
+
+- exhaustive v0.18 は `ast.NewCommentMap` をやめ、`comment.go` の `nodeComments` で switch・type switch・map リテラルの directive を探す。対象は、直前の兄弟ノードの終わりの行（兄弟が無ければ親の開始行）より後で始まり、ノードの Pos より前で終わり、かつノードの直前の行か同じ行で終わるコメント。map リテラルはこれを AssignStmt / ValueSpec / GenDecl に外向きに当てる（`compositeLitComments`）。guff は reparse した AST 上で `inspector.Cursor` と同じ兄弟・親を追って移植した（`NodeDirectives::of`）。CommentMap はもう使わない。
+- 兄弟には `Doc` の CommentGroup も入る。たとえば doc 付きの `var ( //x` では、GenDecl.Doc が最初の spec の兄弟になるので、`var (` の行のコメントが最初の spec に付く（doc が無ければ付かない）。guff の parser は括弧なし宣言の spec に GenDecl の doc を写すので、`ValueSpec.Doc` は括弧つきのときだけ数える。
+- 新 golden `exhaustive-v018-comment` を追加した。上流 `TestComment` の testdata comment{1,2,3}.go を、行番号を変えずにすべての行コメントを引数つきの `//exhaustive:ignore …` にしたもの。ノードに付いたコメントは `args not allowed` として見える。これに自前の shapes 27 形（type switch 5 形を含む）を足した。結果は 90 keys で 2.16.0 と完全一致する。type switch を足す前の 84 keys の時点で、2.15.0 とは 15 keys 違っていた。他の exhaustive golden 24 case は変化なし（typeparam-case・upstream-typeswitch の ratchet は #9 の分）。
+
