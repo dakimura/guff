@@ -1,6 +1,8 @@
 //! Port of [`github.com/gobwas/glob`](https://github.com/gobwas/glob) v1.0.0's
-//! `glob.Compile(pattern)` with **no separators** — the form protogetter's
-//! `skip-files` uses.
+//! `glob.Compile(pattern, separators...)`: [`compile`] is the form without
+//! separators (protogetter's `skip-files`, wrapcheck's
+//! `ignore-package-globs`), [`compile_with_separators`] the one depguard's
+//! `files` uses (`glob.Compile(exp, '/')`).
 //!
 //! The lexer (`syntax/lexer.go`) and the parsing half of `compile`
 //! (`parse.go`) are ported token for token, because they decide which
@@ -19,8 +21,11 @@
 //!   `range hi character is less than lo`.
 //!
 //! Matching is done here by translating the tree to a regular expression.
-//! Without separators `*` and `**` both match any string, `/` included. That
-//! matches v1.0.0's backtracking matcher, which (unlike v0.2.3) no longer
+//! Without separators `*` and `**` both match any string, `/` included. With
+//! separators `*` (`starMatcher{Sep}`) and `?` (`charMatcher{Sep}`) stop at
+//! them while `**` still does not, and `[...]` ignores them (`[!a]` matches
+//! a separator: v1.0.0's range matchers carry no `Sep`). That matches
+//! v1.0.0's backtracking matcher, which (unlike v0.2.3) no longer
 //! mis-optimises `{a*,b}x`, `{**/,}x.go` or `*{,_gen}.go`. Invalid UTF-8
 //! (the lexer's `invalid UTF-8 sequence`) cannot reach here: settings are
 //! Rust strings.
@@ -355,12 +360,25 @@ fn class_char(out: &mut String, c: char) {
     out.push(c);
 }
 
-fn to_regex(node: &Node, out: &mut String) {
+/// `[^<separators>]`, or `None` without separators (any character).
+fn non_separator_class(separators: &[char]) -> Option<String> {
+    if separators.is_empty() {
+        return None;
+    }
+    let mut class = String::from("[^");
+    for &c in separators {
+        class_char(&mut class, c);
+    }
+    class.push(']');
+    Some(class)
+}
+
+fn to_regex(node: &Node, sep: Option<&str>, out: &mut String) {
     match node {
         Node::Pattern(v) => {
             out.push_str("(?:");
             for n in v {
-                to_regex(n, out);
+                to_regex(n, sep, out);
             }
             out.push(')');
         }
@@ -370,13 +388,20 @@ fn to_regex(node: &Node, out: &mut String) {
                 if i > 0 {
                     out.push('|');
                 }
-                to_regex(n, out);
+                to_regex(n, sep, out);
             }
             out.push(')');
         }
         Node::Text(t) => out.push_str(&regex::escape(t)),
-        Node::Any | Node::Super => out.push_str("(?s:.*)"),
-        Node::Single => out.push_str("(?s:.)"),
+        Node::Super => out.push_str("(?s:.*)"),
+        Node::Any => match sep {
+            Some(class) => {
+                out.push_str(class);
+                out.push('*');
+            }
+            None => out.push_str("(?s:.*)"),
+        },
+        Node::Single => out.push_str(sep.unwrap_or("(?s:.)")),
         Node::List { chars, not } => {
             out.push('[');
             if *not {
@@ -412,9 +437,16 @@ impl Glob {
 
 /// `glob.Compile(pattern)`.
 pub fn compile(pattern: &str) -> Result<Glob, String> {
+    compile_with_separators(pattern, &[])
+}
+
+/// `glob.Compile(pattern, separators...)`. The separators only change
+/// matching; which patterns fail, and how, does not depend on them.
+pub fn compile_with_separators(pattern: &str, separators: &[char]) -> Result<Glob, String> {
     let tree = parse(pattern)?;
+    let sep = non_separator_class(separators);
     let mut re = String::from(r"\A");
-    to_regex(&tree, &mut re);
+    to_regex(&tree, sep.as_deref(), &mut re);
     re.push_str(r"\z");
     Regex::new(&re)
         .map(Glob)
@@ -475,6 +507,75 @@ mod tests {
         for (pattern, want) in cases {
             assert_eq!(matches(pattern).as_deref(), Ok(*want), "pattern {pattern:?}");
         }
+    }
+
+    const PATH_INPUTS: &[&str] = &[
+        "x.go", "/a/x.go", "a/x.go", "/a/b/x.go", "/r/use/use.go", "/r/use/x_test.go", "/r/x/x.go",
+        "/r/ue/ue.go", "/r/aaax.go", "/r/bx.go", "/r/u/e.go", "a/b", "a/zb", "ab", "/", "//", "a//b",
+        "/a/", "é/x", "éx", "/r/use/a.pb.go",
+    ];
+
+    /// Each expectation was measured with gobwas/glob v1.0.0
+    /// `glob.Compile(pattern, '/')` and `Pattern.Match` (depguard's `files`).
+    #[test]
+    fn matches_upstream_with_slash_separator() {
+        const ALL: &[&str] = &[
+            "/a/x.go", "a/x.go", "/a/b/x.go", "/r/use/use.go", "/r/use/x_test.go", "/r/x/x.go",
+            "/r/ue/ue.go", "/r/aaax.go", "/r/bx.go", "/r/u/e.go", "/r/use/a.pb.go",
+        ];
+        let cases: &[(&str, &[&str])] = &[
+            ("*.go", &["x.go"]),
+            ("**/*.go", ALL),
+            ("**/*_test.go", &["/r/use/x_test.go"]),
+            ("**/u?e/*.go", &["/r/use/use.go", "/r/use/x_test.go", "/r/use/a.pb.go"]),
+            ("**/use/u[s]e.go", &["/r/use/use.go"]),
+            ("{,**/}use/*.go", &["/r/use/use.go", "/r/use/x_test.go", "/r/use/a.pb.go"]),
+            (
+                "**/{use,x}/*.go",
+                &["/r/use/use.go", "/r/use/x_test.go", "/r/x/x.go", "/r/use/a.pb.go"],
+            ),
+            ("**/{a*,b}x.go", &["/r/aaax.go", "/r/bx.go"]),
+            ("**/{**/,}x.go", &["/a/x.go", "a/x.go", "/a/b/x.go", "/r/x/x.go"]),
+            ("a?b", &[]),
+            ("a*b", &["ab"]),
+            ("a**b", &["a/b", "a/zb", "ab", "a//b"]),
+            // ranges carry no separators
+            ("a[!z]b", &["a/b"]),
+            ("a[!a]b", &["a/b"]),
+            ("?", &[]),
+            ("*", &["x.go", "ab", "éx"]),
+            ("/*/", &["//", "/a/"]),
+            ("*/x", &["é/x"]),
+            ("?x", &["éx"]),
+            ("**/use/*", &["/r/use/use.go", "/r/use/x_test.go", "/r/use/a.pb.go"]),
+            ("**/use/**", &["/r/use/use.go", "/r/use/x_test.go", "/r/use/a.pb.go"]),
+            ("{*,**}/x.go", &["/a/x.go", "a/x.go", "/a/b/x.go", "/r/x/x.go"]),
+            ("**/*{,_test}.go", ALL),
+            ("a/*", &["a/x.go", "a/b", "a/zb"]),
+            ("a*/b", &["a/b"]),
+            ("[/]", &["/"]),
+            ("[!b]", &["/"]),
+            ("*/*/*.go", &["/a/x.go", "/r/aaax.go", "/r/bx.go"]),
+            (
+                "**/r/*/*.go",
+                &["/r/use/use.go", "/r/use/x_test.go", "/r/x/x.go", "/r/ue/ue.go", "/r/u/e.go", "/r/use/a.pb.go"],
+            ),
+            ("{a,b}/**", &["a/x.go", "a/b", "a/zb", "a//b"]),
+        ];
+        for (pattern, want) in cases {
+            let g = compile_with_separators(pattern, &['/']).unwrap();
+            let got: Vec<&str> = PATH_INPUTS.iter().copied().filter(|s| g.is_match(s)).collect();
+            assert_eq!(&got, want, "pattern {pattern:?}");
+        }
+        let g = compile_with_separators("**", &['/']).unwrap();
+        assert!(PATH_INPUTS.iter().all(|s| g.is_match(s)));
+        let g = compile_with_separators("/**", &['/']).unwrap();
+        assert!(PATH_INPUTS.iter().all(|s| g.is_match(s) == s.starts_with('/')));
+        // the separators do not change which patterns fail
+        assert_eq!(
+            compile_with_separators("[z-a]", &['/']).err().as_deref(),
+            Some("glob: syntax error at 5: range hi character is less than lo")
+        );
     }
 
     /// `err.Error()` of v1.0.0 `glob.Compile` for each pattern. The offset is

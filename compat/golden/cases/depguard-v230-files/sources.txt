@@ -1,0 +1,13 @@
+# depguard v2.3.0 files on gobwas/glob v1.0.0 (crates/guff-import/tests/testdata/depguard/files).
+x.go  crates/guff-import/tests/testdata/depguard/files/x.go
+aaax.go  crates/guff-import/tests/testdata/depguard/files/aaax.go
+bx.go  crates/guff-import/tests/testdata/depguard/files/bx.go
+a_test.go  crates/guff-import/tests/testdata/depguard/files/a_test.go
+use/use.go  crates/guff-import/tests/testdata/depguard/files/use/use.go
+use/x_test.go  crates/guff-import/tests/testdata/depguard/files/use/x_test.go
+use/a.pb.go  crates/guff-import/tests/testdata/depguard/files/use/a.pb.go
+x/x.go  crates/guff-import/tests/testdata/depguard/files/x/x.go
+ue/ue.go  crates/guff-import/tests/testdata/depguard/files/ue/ue.go
+u/e.go  crates/guff-import/tests/testdata/depguard/files/u/e.go
+deep/use/x.go  crates/guff-import/tests/testdata/depguard/files/deep/use/x.go
+usex/x.go  crates/guff-import/tests/testdata/depguard/files/usex/x.go

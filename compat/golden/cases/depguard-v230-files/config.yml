@@ -1,0 +1,40 @@
+# Golden case: depguard v2.3.0 `files` (golangci-lint 2.16.0).
+#
+# Each entry loses a leading `!` (negation), expands `$all` / `$test` to
+# `**/*.go` / `**/*_test.go`, and is compiled with gobwas/glob v1.0.0 and `/`
+# as the separator: `*` and `?` stop at `/`, `**` does not, `[!a]` ignores
+# separators, `{...}` alternatives may be empty or hold `**/`. A file is in a
+# list when any glob matches (or none is given) and no negated one does. The
+# file names are absolute, so `*.go`, `x.go` and `use` match nothing.
+# guff used to approximate these with substring tests (AND of entries).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        r01-star-go: {files: ["*.go"], deny: [{pkg: errors, desc: r01}]}
+        r02-all: {files: ["$all"], deny: [{pkg: errors, desc: r02}]}
+        r03-test: {files: ["$test"], deny: [{pkg: errors, desc: r03}]}
+        r04-not-test: {files: ["!$test"], deny: [{pkg: errors, desc: r04}]}
+        r05-all-not-test: {files: ["$all", "!$test"], deny: [{pkg: errors, desc: r05}]}
+        r06-single: {files: ["**/u?e/*.go"], deny: [{pkg: errors, desc: r06}]}
+        r07-class: {files: ["**/use/u[s]e.go"], deny: [{pkg: errors, desc: r07}]}
+        r08-empty-alt: {files: ["{,**/}use/*.go"], deny: [{pkg: errors, desc: r08}]}
+        r09-alt: {files: ["**/{use,x}/*.go"], deny: [{pkg: errors, desc: r09}]}
+        r10-alt-star: {files: ["**/{a*,b}x.go"], deny: [{pkg: errors, desc: r10}]}
+        r11-alt-super: {files: ["**/{**/,}x.go"], deny: [{pkg: errors, desc: r11}]}
+        r12-or: {files: ["**/bx.go", "**/u/*.go"], deny: [{pkg: errors, desc: r12}]}
+        r13-neg-class: {files: ["**/[!a]*.go", "!**/*/*/*.go"], deny: [{pkg: errors, desc: r13}]}
+        r14-two-stars: {files: ["**/*/*.go", "!**/*.pb.go"], deny: [{pkg: errors, desc: r14}]}
+        r15-use-super: {files: ["**/use/**"], deny: [{pkg: errors, desc: r15}]}
+        r16-literal: {files: ["x.go"], deny: [{pkg: errors, desc: r16}]}
+        r17-substr: {files: ["use"], deny: [{pkg: errors, desc: r17}]}
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

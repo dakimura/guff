@@ -1422,6 +1422,27 @@ fn cli_run_fails_on_depguard_rules_that_do_not_compile() {
              alpha: {}\n        beta:\n",
             "zed: bogus is not a known list mode",
         ),
+        // `files` entries are `glob.Compile(exp, '/')` (gobwas/glob v1.0.0):
+        // each failure is `<exp> could not be compiled: <err>`, the `!` off
+        // and `$all` expanded, after the list-mode error and before the
+        // allow/deny ones.
+        (
+            "        main:\n          files: [\"$all\", \"!{a,b\", \"[z-a]\", \"a\\\\\"]\n          \
+             allow: [os]\n",
+            "main: {a,b could not be compiled: glob: syntax error at 4: unclosed `{`\\n\
+             [z-a] could not be compiled: glob: syntax error at 5: range hi character is less than lo\\n\
+             a\\\\ could not be compiled: glob: syntax error at 2: trailing backslash",
+        ),
+        (
+            "        zed:\n          list-mode: bogus\n          files: [\"[é-a]\"]\n          \
+             allow: [\"\"]\n        alpha:\n          files: [\"{\"]\n          deny:\n            \
+             - pkg: os\n              desc: d\n",
+            "alpha: { could not be compiled: glob: syntax error at 1: unclosed `{`\\n\
+             zed: bogus is not a known list mode\\n\
+             [é-a] could not be compiled: glob: syntax error at 6: range hi character is less than lo\\n\
+             allow contains an empty package\\n\
+             must have an Allow and/or Deny package list",
+        ),
     ];
     for (rules, err) in cases {
         let tmp = tempfile::TempDir::new().unwrap();

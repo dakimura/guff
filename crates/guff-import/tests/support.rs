@@ -59,10 +59,9 @@ pub fn typecheck_with_deps(
 ) -> Arc<Package> {
     let fset = FileSet::new();
     let main_src = fs::read(main_path).expect("read main source");
-    let main_name = main_path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .expect("main file name");
+    // The absolute path, as `go list` gives it: depguard's `files` globs
+    // (`$all` is `**/*.go`) need the directories.
+    let main_name = main_path.to_str().expect("main file name");
     let main_file = parse_file(&fset, main_name, &main_src, Mode::NONE).expect("parse main");
 
     let mut check = Checker::new(Config::default());

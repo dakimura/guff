@@ -4,8 +4,7 @@
 ///
 /// Empty `rules` → golangci default: one `Main` rule allowing only `$gostd`.
 ///
-/// DEFERRED: path placeholders `${base-path}` / `${config-path}`; full glob
-/// library parity for exotic `files` patterns.
+/// DEFERRED: path placeholders `${base-path}` / `${config-path}`.
 #[derive(Debug, Clone, Default)]
 pub struct DepguardOptions {
     pub rules: Vec<DepguardRule>,
@@ -17,7 +16,8 @@ pub struct DepguardRule {
     pub name: String,
     /// `original` (default) / `strict` / `lax`.
     pub list_mode: ListMode,
-    /// File matchers (`$all`, `$test`, `!$test`, globs). Empty → `$all`.
+    /// File matchers (`$all`, `$test`, `!$test`, gobwas globs). Empty →
+    /// every file.
     pub files: Vec<String>,
     pub allow: Vec<String>,
     pub deny: Vec<DenyEntry>,
@@ -28,7 +28,7 @@ impl Default for DepguardRule {
         Self {
             name: "Main".into(),
             list_mode: ListMode::Original,
-            files: Vec::new(),
+            files: vec!["$all".into()],
             allow: vec!["$gostd".into()],
             deny: Vec::new(),
         }
