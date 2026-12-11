@@ -40215,3 +40215,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 既存の差も 1 つ直した。上流は import ごとに一致した list を回して報告するが、guff は rule ごとに import を回していた。同じ位置に複数 list の報告がある場合の順序が違っていた。golden のキーはソートされるので、`.work` で生出力を 2.16.0 と diff して一致を確かめた。
 - 設定の読み方も上流（viper）に合わせた。ルール名を小文字にする（`MyRule` は list `myrule` として報告され、その名前でソートされる）。値が null か `{}` のルールは捨てる（上流は「must have …」のエラーにしない）。`files: []` のようにキーが 1 つでもあるルールは残る。どちらも 2.15.0 から既にあった差。
 - 新 golden `depguard-v230-prefix-tree`（13 keys）と `depguard-v230-gostd`（6 keys）は 2.16.0 と完全一致。cli_test `cli_run_fails_on_depguard_rules_that_do_not_compile` は stderr をバイト一致で比べ、同じ cache で 2 回走らせる。files の glob（#4／core glob #4）は未着手。
+
+
+### 2026-12-11 — wrapcheck の `ignore-package-globs` を gobwas/glob v1.0.0 に（Phase 10 core glob #5）
+
+- `wrapcheck.rs` の自前変換（`*`→`.*`、`?`→`.`、`{}`・`[]` はリテラル）を消し、protogetter と同じ `guff_style::gobwas_glob`（区切り文字なし）で照合する。guff-error は guff-style と guff-gostd（`strconv.Quote`）に依存するようになった。
+- 上流 v2.13.0 の `compileGlobs` は `fmt.Errorf("unable to compile glob %q: %w", …)`（ローカル checkout の古い版は `%s` に nil の glob を渡す別文言なので、pin 版はモジュールキャッシュの `wrapcheck/v2@v2.13.0` で読む）。最初の失敗で止まり、各 pass の冒頭で返すので run が exit 3 で落ちる。2.16.0 で `{a,b`・`a\`・`[z-a]`・`["ok","{a"]`・`["[a","{a"]` を実測し、cli_test で同じ cache に 2 回走らせてバイト一致。
+- 新 golden `wrapcheck-glob`（4 keys、2.16.0 と一致）。旧 guff は ext/sub（`{sub,zz}`）・cls/a（`[ab]`）・neg/b（`[!a]`）を余分に 3 件出していた。
+- 残り: 不正な `ignore-sig-regexps`／`ignore-interface-regexps` でも上流は run が失敗する（`unable to compile regexp …`）が、Go regexp のエラー文言が無いので guff は黙って捨てる（DEFERRED を明記）。

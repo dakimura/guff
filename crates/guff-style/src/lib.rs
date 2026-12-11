@@ -127,7 +127,7 @@ mod interfacebloat;
 mod noinlineerr;
 mod nonamedreturns;
 mod paralleltest;
-mod gobwas_glob;
+pub mod gobwas_glob;
 mod protogetter;
 mod testableexamples;
 mod testpackage;

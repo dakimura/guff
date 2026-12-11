@@ -1320,6 +1320,78 @@ fn cli_run_fails_on_protogetter_invalid_skip_files_glob() {
     }
 }
 
+/// wrapcheck v2.13.0 compiles `ignore-package-globs` with gobwas/glob v1.0.0
+/// before its first pass (`compileGlobs`), stops at the first pattern that
+/// does not compile, and every pass returns that error, which fails the run
+/// (exit 3, no issue). The pattern is quoted with `%q`, and logrus escapes the
+/// message once more. Measured with golangci-lint v2.16.0 for each value
+/// below; 2.15.0 (gobwas/glob v0.2.3) accepted `{a,b` and `a\`.
+#[test]
+fn cli_run_fails_on_wrapcheck_globs_that_do_not_compile() {
+    let cases = [
+        (r#"["{a,b"]"#, r#"unable to compile glob "{a,b": glob: syntax error at 4: unclosed `{`"#),
+        (r#"["a\\"]"#, r#"unable to compile glob "a\\": glob: syntax error at 2: trailing backslash"#),
+        (
+            r#"["[z-a]"]"#,
+            r#"unable to compile glob "[z-a]": glob: syntax error at 5: range hi character is less than lo"#,
+        ),
+        (r#"["ok", "{a"]"#, r#"unable to compile glob "{a": glob: syntax error at 2: unclosed `{`"#),
+        (
+            r#"["[a", "{a"]"#,
+            r#"unable to compile glob "[a": glob: syntax error at 2: unexpected end of input"#,
+        ),
+    ];
+    for (value, err) in cases {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let module = tmp.path().join("m");
+        std::fs::create_dir_all(module.join("ext")).unwrap();
+        std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+        std::fs::write(
+            module.join("ext/e.go"),
+            "package ext\n\nimport \"errors\"\n\nfunc F() error { return errors.New(\"x\") }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            module.join("a.go"),
+            "package m\n\nimport \"example.com/m/ext\"\n\nfunc A() error { return ext.F() }\n",
+        )
+        .unwrap();
+        let cfg = module.join(".golangci.yml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "version: \"2\"\nlinters:\n  default: none\n  enable: [wrapcheck]\n  \
+                 settings:\n    wrapcheck:\n      ignore-package-globs: {value}\n"
+            ),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let out = Command::new(bin())
+                .args(["run", "-c"])
+                .arg(&cfg)
+                .arg("./...")
+                .current_dir(&module)
+                .env("GUFF_CACHE", tmp.path().join("guff-cache"))
+                .output()
+                .expect("spawn guff run");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(
+                out.status.code(),
+                Some(guff_lint::EXIT_RUN_FAILURE),
+                "{value}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+            );
+            assert!(stdout.is_empty(), "{value}: a failed run prints no issue:\n{stdout}");
+            let msg = format!("wrapcheck: {err}").replace('\\', "\\\\").replace('"', "\\\"");
+            let want = format!(
+                "level=warning msg=\"[runner] Can't run linter goanalysis_metalinter: {msg}\"\n\
+                 level=error msg=\"Running error: can't run linter goanalysis_metalinter\\n{msg}\"\n"
+            );
+            assert_eq!(stderr, want, "{value}");
+        }
+    }
+}
+
 /// depguard v2.3.0 (golangci-lint 2.16.0) compiles its rules in the linter's
 /// context setter: an empty allow/deny entry, an unknown `list-mode` or a rule
 /// with neither list is logged as `[linters_context] create analyzer: …`, and

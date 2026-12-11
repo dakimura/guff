@@ -18,6 +18,7 @@ use guff_types::arena::{ObjectId, TypeData};
 use guff_types::TypeId;
 use guff_types::predicates::is_interface;
 use guff_types::typestring::{signature_string, type_string};
+use guff_style::gobwas_glob::{self, Glob};
 use regex::Regex;
 
 use crate::util::{type_of, universe_error, unparen};
@@ -68,13 +69,21 @@ struct CompiledOptions {
     ignore_sigs: Vec<String>,
     extra_ignore_sigs: Vec<String>,
     ignore_sig_regexps: Vec<Regex>,
-    ignore_package_globs: Vec<String>,
+    ignore_package_globs: Vec<Glob>,
     ignore_interface_regexps: Vec<Regex>,
     report_internal_errors: bool,
 }
 
 impl CompiledOptions {
-    fn from_options(opts: &WrapcheckOptions) -> Self {
+    /// `run(cfg)`'s precompilation. An `ignore-package-globs` entry that
+    /// gobwas/glob v1.0.0 rejects is v2.13.0's `compileGlobs` error, which
+    /// every pass then returns, failing the run.
+    // DEFERRED: v2.13.0 compiles `ignore-sig-regexps` and
+    // `ignore-interface-regexps` with Go's regexp first and fails the run on
+    // an invalid one (`unable to compile regexp <re>: <err>\n`); guff drops
+    // the patterns Rust's regex rejects, since Go's parse errors are not
+    // ported.
+    fn from_options(opts: &WrapcheckOptions) -> Result<Self, String> {
         let ignore_sigs = match &opts.ignore_sigs {
             Some(sigs) => sigs.clone(),
             None => DEFAULT_IGNORE_SIGS
@@ -82,14 +91,14 @@ impl CompiledOptions {
                 .map(|s| (*s).to_string())
                 .collect(),
         };
-        Self {
+        Ok(Self {
             ignore_sigs,
             extra_ignore_sigs: opts.extra_ignore_sigs.clone(),
             ignore_sig_regexps: compile_regexps(&opts.ignore_sig_regexps),
-            ignore_package_globs: opts.ignore_package_globs.clone(),
+            ignore_package_globs: compile_globs(&opts.ignore_package_globs)?,
             ignore_interface_regexps: compile_regexps(&opts.ignore_interface_regexps),
             report_internal_errors: opts.report_internal_errors,
-        }
+        })
     }
 
     fn ignored_sig(&self, sig: &str) -> bool {
@@ -104,7 +113,7 @@ impl CompiledOptions {
     fn ignored_package(&self, pkg_path: &str) -> bool {
         self.ignore_package_globs
             .iter()
-            .any(|g| package_glob_match(g, pkg_path))
+            .any(|g| g.is_match(pkg_path))
     }
 
     fn ignored_interface(&self, name: &str) -> bool {
@@ -121,28 +130,17 @@ fn compile_regexps(patterns: &[String]) -> Vec<Regex> {
         .collect()
 }
 
-/// gobwas/glob-style match for package paths (`encoding/*`, `github.com/pkg/**`).
-fn package_glob_match(pattern: &str, path: &str) -> bool {
-    if pattern == path {
-        return true;
-    }
-    if !pattern.contains('*') && !pattern.contains('?') {
-        return false;
-    }
-    let mut regex = String::from("^");
-    for ch in pattern.chars() {
-        match ch {
-            '*' => regex.push_str(".*"),
-            '?' => regex.push('.'),
-            '.' | '+' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '^' | '$' | '\\' => {
-                regex.push('\\');
-                regex.push(ch);
-            }
-            c => regex.push(c),
-        }
-    }
-    regex.push('$');
-    Regex::new(&regex).is_ok_and(|re| re.is_match(path))
+/// v2.13.0 `compileGlobs`: `glob.Compile(s)` with no separators, so `*`
+/// crosses `/`; the first pattern that does not compile is the error.
+fn compile_globs(globs: &[String]) -> Result<Vec<Glob>, String> {
+    globs
+        .iter()
+        .map(|g| {
+            gobwas_glob::compile(g).map_err(|e| {
+                format!("unable to compile glob {}: {e}", guff_gostd::strconv::quote(g))
+            })
+        })
+        .collect()
 }
 
 /// v2.13.0's two type questions, `isError` (`types.Implements(t, error)`)
@@ -565,7 +563,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .settings::<WrapcheckOptions>("wrapcheck")
         .cloned()
         .unwrap_or_default();
-    let opts = CompiledOptions::from_options(&options);
+    let opts = CompiledOptions::from_options(&options).map_err(guff_analysis::run_failure)?;
 
     let et = ErrTypes::new(pass);
     let mut pending = Vec::new();
@@ -601,16 +599,63 @@ pub fn analyzer() -> &'static Analyzer {
 mod tests {
     use super::*;
 
+    fn ignored(globs: &[&str], path: &str) -> bool {
+        let opts = WrapcheckOptions {
+            ignore_package_globs: globs.iter().map(|g| (*g).to_string()).collect(),
+            ..WrapcheckOptions::default()
+        };
+        CompiledOptions::from_options(&opts).unwrap().ignored_package(path)
+    }
+
+    fn compile_error(globs: &[&str]) -> String {
+        let opts = WrapcheckOptions {
+            ignore_package_globs: globs.iter().map(|g| (*g).to_string()).collect(),
+            ..WrapcheckOptions::default()
+        };
+        CompiledOptions::from_options(&opts).err().unwrap()
+    }
+
+    /// Measured with golangci-lint v2.16.0 (wrapcheck v2.13.0, gobwas/glob
+    /// v1.0.0) on `example.com/m/ext/sub` and `example.com/m/ext/xa`.
     #[test]
-    fn package_glob_encoding_star() {
-        assert!(package_glob_match("encoding/*", "encoding/json"));
-        assert!(package_glob_match("encoding/*", "encoding/xml"));
-        assert!(!package_glob_match("encoding/*", "fmt"));
+    fn package_globs_are_gobwas_v1() {
+        assert!(ignored(&["encoding/*"], "encoding/json"));
+        assert!(!ignored(&["encoding/*"], "fmt"));
+        assert!(ignored(&["example.com/*"], "example.com/m/ext/sub"));
+        assert!(ignored(&["example.com/m/ext/{sub,zz}"], "example.com/m/ext/sub"));
+        assert!(!ignored(&["example.com/m/ext/{sub,zz}"], "example.com/m/ext/xa"));
+        assert!(ignored(&["example.com/m/ext/[sx]*"], "example.com/m/ext/xa"));
+        assert!(ignored(&["example.com/m/ext/x?"], "example.com/m/ext/xa"));
+        assert!(!ignored(&["example.com/m/ext/x?"], "example.com/m/ext/sub"));
+        assert!(!ignored(&["example.com/m/ext/[!s]*"], "example.com/m/ext/sub"));
+        assert!(ignored(&["example.com/m/ext/{,x}{a,sub}"], "example.com/m/ext/sub"));
+        assert!(ignored(&["example.com/m/ext/{,x}{a,sub}"], "example.com/m/ext/xa"));
+        assert!(!ignored(&[], "example.com/m/ext/xa"));
+    }
+
+    #[test]
+    fn package_glob_compile_errors() {
+        assert_eq!(
+            compile_error(&["{a,b"]),
+            "unable to compile glob \"{a,b\": glob: syntax error at 4: unclosed `{`"
+        );
+        assert_eq!(
+            compile_error(&["a\\"]),
+            "unable to compile glob \"a\\\\\": glob: syntax error at 2: trailing backslash"
+        );
+        assert_eq!(
+            compile_error(&["[z-a]"]),
+            "unable to compile glob \"[z-a]\": glob: syntax error at 5: range hi character is less than lo"
+        );
+        assert_eq!(
+            compile_error(&["ok", "[a", "{a"]),
+            "unable to compile glob \"[a\": glob: syntax error at 2: unexpected end of input"
+        );
     }
 
     #[test]
     fn default_options_use_builtin_sigs() {
-        let c = CompiledOptions::from_options(&WrapcheckOptions::default());
+        let c = CompiledOptions::from_options(&WrapcheckOptions::default()).unwrap();
         assert!(c.ignored_sig("fmt.Errorf("));
         assert!(c.ignored_sig("errors.New("));
         assert!(!c.ignored_sig("encoding/json.Marshal("));
@@ -622,7 +667,7 @@ mod tests {
             extra_ignore_sigs: vec!["encoding/json.Marshal(".into()],
             ..WrapcheckOptions::default()
         };
-        let c = CompiledOptions::from_options(&opts);
+        let c = CompiledOptions::from_options(&opts).unwrap();
         assert!(c.ignored_sig("encoding/json.Marshal("));
         assert!(c.ignored_sig("fmt.Errorf("));
     }

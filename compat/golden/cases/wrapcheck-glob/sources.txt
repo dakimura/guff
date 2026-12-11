@@ -1,0 +1,10 @@
+# wrapcheck ignore-package-globs on gobwas/glob v1.0.0 (crates/guff-error/tests/testdata/wrapcheck-glob).
+a.go  crates/guff-error/tests/testdata/wrapcheck-glob/a.go
+ext/sub/p.go  crates/guff-error/tests/testdata/wrapcheck-glob/ext/sub/p.go
+ext/su/p.go  crates/guff-error/tests/testdata/wrapcheck-glob/ext/su/p.go
+cls/a/p.go  crates/guff-error/tests/testdata/wrapcheck-glob/cls/a/p.go
+cls/c/p.go  crates/guff-error/tests/testdata/wrapcheck-glob/cls/c/p.go
+q/x/p.go  crates/guff-error/tests/testdata/wrapcheck-glob/q/x/p.go
+q/xy/p.go  crates/guff-error/tests/testdata/wrapcheck-glob/q/xy/p.go
+neg/a/p.go  crates/guff-error/tests/testdata/wrapcheck-glob/neg/a/p.go
+neg/b/p.go  crates/guff-error/tests/testdata/wrapcheck-glob/neg/b/p.go
