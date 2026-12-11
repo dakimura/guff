@@ -318,26 +318,44 @@ fn connect_order(by_id: &HashMap<String, Arc<Package>>) -> Vec<String> {
 
 fn connect_imports(by_id: &mut HashMap<String, Arc<Package>>) {
     for id in connect_order(by_id) {
-        let Some(pkg) = by_id.get(&id).cloned() else {
+        let Some(pkg) = by_id.get(&id) else {
             continue;
         };
-        let import_paths: Vec<String> = pkg.imports.keys().cloned().collect();
-        for path in import_paths {
-            let stub_id = pkg.imports.get(&path).map(|p| p.id.clone());
-            let Some(stub_id) = stub_id else { continue };
-            let resolved = resolved_import_id(by_id, &stub_id, &path)
-                .and_then(|id| by_id.get(&id).cloned());
-            if let Some(resolved) = resolved {
-                Arc::make_mut(by_id.get_mut(&id).expect("pkg"))
-                    .imports
-                    .insert(path, resolved);
-            }
+        // Resolve every edge before touching the package. Holding a second
+        // `Arc` to it across `Arc::make_mut` (as this loop once did, through a
+        // `.cloned()`) makes the map's copy shared, so `make_mut` deep-copied
+        // every `Package` — its `deps` list included — once per load (PERF
+        // V9-64). Only this package's own entry changes below, and Go has no
+        // self-imports, so resolving up front reads the same map state.
+        let resolved: Vec<(String, Arc<Package>)> = pkg
+            .imports
+            .iter()
+            .filter_map(|(path, stub)| {
+                resolved_import_id(by_id, &stub.id, path)
+                    .and_then(|rid| by_id.get(&rid).cloned())
+                    .map(|dep| (path.clone(), dep))
+            })
+            .collect();
+        if resolved.is_empty() {
+            continue;
+        }
+        let pkg = Arc::make_mut(by_id.get_mut(&id).expect("pkg"));
+        for (path, dep) in resolved {
+            pkg.imports.insert(path, dep);
         }
     }
 }
 
 fn clear_unrequested_fields(by_id: &mut HashMap<String, Arc<Package>>, mode: LoadMode) {
     for pkg in by_id.values_mut() {
+        // After `connect_imports` every imported package is shared with its
+        // importers, so `make_mut` would deep-copy it even when there is
+        // nothing to clear (PERF V9-64). Skip only when the copy would be
+        // indistinguishable from the original: `Package::clone` drops
+        // `type_artifacts`, so a package holding some still goes through.
+        if pkg.type_artifacts.is_none() && !has_unrequested_fields(pkg, mode) {
+            continue;
+        }
         let pkg = Arc::make_mut(pkg);
         if !mode.contains(LoadMode::NEED_NAME) {
             pkg.name.clear();
@@ -393,6 +411,32 @@ fn clear_unrequested_fields(by_id: &mut HashMap<String, Arc<Package>>, mode: Loa
             pkg.for_test.clear();
         }
     }
+}
+
+/// Whether [`clear_unrequested_fields`] would change anything in `pkg`: some
+/// field `mode` does not request still holds a value. Mirrors that function
+/// field for field — keep the two in step.
+fn has_unrequested_fields(pkg: &Package, mode: LoadMode) -> bool {
+    let lacks = |m: LoadMode| !mode.contains(m);
+    (lacks(LoadMode::NEED_NAME) && (!pkg.name.is_empty() || !pkg.pkg_path.is_empty()))
+        || (lacks(LoadMode::NEED_FILES)
+            && (!pkg.go_files.is_empty() || !pkg.other_files.is_empty() || !pkg.ignored_files.is_empty()))
+        || (lacks(LoadMode::NEED_EMBED_FILES) && !pkg.embed_files.is_empty())
+        || (lacks(LoadMode::NEED_EMBED_PATTERNS) && !pkg.embed_patterns.is_empty())
+        || (lacks(LoadMode::NEED_COMPILED_GO_FILES) && !pkg.compiled_go_files.is_empty())
+        || (lacks(LoadMode::NEED_IMPORTS) && !pkg.imports.is_empty())
+        || (lacks(LoadMode::NEED_EXPORT_FILE) && !pkg.export_file.as_os_str().is_empty())
+        || (lacks(LoadMode::NEED_TYPES) && (pkg.types.is_some() || pkg.ill_typed))
+        || (lacks(LoadMode::NEED_SYNTAX) && !pkg.syntax.is_empty())
+        || (lacks(LoadMode::NEED_SYNTAX)
+            && lacks(LoadMode::NEED_TYPES)
+            && lacks(LoadMode::NEED_TYPES_INFO)
+            && pkg.fset.is_some())
+        || (lacks(LoadMode::NEED_TYPES_INFO) && pkg.types_info.is_some())
+        || (lacks(LoadMode::NEED_TYPES_SIZES) && pkg.types_sizes.is_some())
+        || (lacks(LoadMode::NEED_MODULE) && pkg.module.is_some())
+        || (lacks(LoadMode::NEED_TARGET) && !pkg.target.as_os_str().is_empty())
+        || (lacks(LoadMode::NEED_FOR_TEST) && !pkg.for_test.is_empty())
 }
 
 #[cfg(test)]

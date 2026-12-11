@@ -7,6 +7,7 @@
 //! Reads are allowed under `--no-cache` (C-7 golist peek pattern); writes stay
 //! gated by [`cache_enabled`].
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -91,7 +92,13 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // `./ign` with only `//go:build ignore` files) bails to `go list`, which
 // lists it with its `no Go files` / `build constraints exclude` error. A v7
 // graph had silently dropped that root under the same key.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v8";
+//
+// v9: `deps` are indices into a graph-wide `dep_names` table, and
+// `compiled_go_files` is left out when it equals `go_files` (PERF V9-64). Same
+// graph, smaller file: prometheus `./...` holds 368k `deps` entries naming only
+// 1,718 distinct ids, and those strings were two thirds of a 15.7 MB file the
+// warm path parses on every run.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v9";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -99,6 +106,9 @@ struct CachedGraph {
     compiler: String,
     arch: String,
     roots: Vec<String>,
+    /// Every distinct id any package's `deps` names; `CachedPackage::deps`
+    /// indexes into it.
+    dep_names: Vec<String>,
     packages: Vec<CachedPackage>,
 }
 
@@ -109,11 +119,13 @@ struct CachedPackage {
     pkg_path: String,
     dir: PathBuf,
     go_files: Vec<PathBuf>,
-    compiled_go_files: Vec<PathBuf>,
+    /// `None` when it equals `go_files` (always, unless cgo rewrote it).
+    compiled_go_files: Option<Vec<PathBuf>>,
     ignored_files: Vec<PathBuf>,
     /// (source import path, resolved package id)
     imports: Vec<(String, String)>,
-    deps: Vec<String>,
+    /// Indices into [`CachedGraph::dep_names`], in `Package::deps` order.
+    deps: Vec<u32>,
     module: Option<CachedModule>,
     for_test: String,
     #[serde(default)]
@@ -166,6 +178,16 @@ pub(crate) fn try_load(cfg: &Config, patterns: &[String]) -> Option<DriverRespon
     let bytes = std::fs::read(&path).ok()?;
     let cached: CachedGraph = serde_json::from_slice(&bytes).ok()?;
     if cached.version != NATIVE_LIST_CACHE_VERSION {
+        return None;
+    }
+    // A file that parses but names a dep outside its table is not ours to
+    // trust (and `into_package` indexes the table directly).
+    let names = cached.dep_names.len();
+    if cached
+        .packages
+        .iter()
+        .any(|p| p.deps.iter().any(|&i| i as usize >= names))
+    {
         return None;
     }
     // Invalidation is the cache key (go.mod / .go name set / env). No per-file
@@ -421,7 +443,15 @@ fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if path.is_dir() {
+        // `read_dir` already knows the entry's type; only a symlink needs the
+        // `stat` that `Path::is_dir` does (it follows the link, and so must
+        // this walk to keep the key unchanged). Saves one syscall per entry on
+        // every warm run (PERF V9-64).
+        let is_dir = match entry.file_type() {
+            Ok(ft) if !ft.is_symlink() => ft.is_dir(),
+            _ => path.is_dir(),
+        };
+        if is_dir {
             if !recursive {
                 continue;
             }
@@ -453,21 +483,41 @@ fn hex_encode(bytes: &[u8]) -> String {
 
 impl CachedGraph {
     fn from_driver_response(response: &DriverResponse) -> Self {
+        let mut dep_names: Vec<String> = Vec::new();
+        let mut dep_index: HashMap<&str, u32> = HashMap::new();
+        let deps: Vec<Vec<u32>> = response
+            .packages
+            .iter()
+            .map(|p| {
+                p.deps
+                    .iter()
+                    .map(|d| {
+                        *dep_index.entry(d.as_str()).or_insert_with(|| {
+                            dep_names.push(d.clone());
+                            (dep_names.len() - 1) as u32
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
         Self {
             version: NATIVE_LIST_CACHE_VERSION.to_string(),
             compiler: response.compiler.clone(),
             arch: response.arch.clone(),
             roots: response.roots.clone(),
+            dep_names,
             packages: response
                 .packages
                 .iter()
-                .map(|p| CachedPackage {
+                .zip(deps)
+                .map(|(p, deps)| CachedPackage {
                     id: p.id.clone(),
                     name: p.name.clone(),
                     pkg_path: p.pkg_path.clone(),
                     dir: p.dir.clone(),
                     go_files: p.go_files.clone(),
-                    compiled_go_files: p.compiled_go_files.clone(),
+                    compiled_go_files: (p.compiled_go_files != p.go_files)
+                        .then(|| p.compiled_go_files.clone()),
                     ignored_files: p.ignored_files.clone(),
                     imports: {
                         let mut v: Vec<_> = p
@@ -478,7 +528,7 @@ impl CachedGraph {
                         v.sort_by(|a, b| a.0.cmp(&b.0));
                         v
                     },
-                    deps: p.deps.clone(),
+                    deps,
                     module: p.module.as_ref().map(|m| CachedModule {
                         path: m.path.clone(),
                         version: m.version.clone(),
@@ -513,7 +563,7 @@ impl CachedGraph {
             packages: self
                 .packages
                 .into_iter()
-                .map(|p| Arc::new(p.into_package()))
+                .map(|p| Arc::new(p.into_package(&self.dep_names)))
                 .collect(),
             ..DriverResponse::default()
         }
@@ -521,8 +571,8 @@ impl CachedGraph {
 }
 
 impl CachedPackage {
-    fn into_package(self) -> Package {
-        let mut imports = std::collections::HashMap::new();
+    fn into_package(self, dep_names: &[String]) -> Package {
+        let mut imports = HashMap::new();
         for (src, id) in &self.imports {
             imports.insert(
                 src.clone(),
@@ -538,11 +588,17 @@ impl CachedPackage {
             name: self.name,
             pkg_path: self.pkg_path,
             dir: self.dir,
+            compiled_go_files: self
+                .compiled_go_files
+                .unwrap_or_else(|| self.go_files.clone()),
             go_files: self.go_files,
-            compiled_go_files: self.compiled_go_files,
             ignored_files: self.ignored_files,
             imports,
-            deps: self.deps,
+            deps: self
+                .deps
+                .iter()
+                .map(|&i| dep_names[i as usize].clone())
+                .collect(),
             module: self.module.map(|m| Module {
                 path: m.path,
                 version: m.version,
@@ -557,6 +613,75 @@ impl CachedPackage {
             for_test: self.for_test,
             has_cgo: self.has_cgo,
             ..Package::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pkg(id: &str, go: &[&str], compiled: &[&str], deps: &[&str]) -> Package {
+        let mut imports = HashMap::new();
+        if let Some(first) = deps.first() {
+            imports.insert(
+                first.to_string(),
+                Arc::new(Package {
+                    id: first.to_string(),
+                    pkg_path: first.to_string(),
+                    ..Package::default()
+                }),
+            );
+        }
+        Package {
+            id: id.into(),
+            name: "p".into(),
+            pkg_path: id.into(),
+            dir: PathBuf::from("/m"),
+            go_files: go.iter().map(PathBuf::from).collect(),
+            compiled_go_files: compiled.iter().map(PathBuf::from).collect(),
+            deps: deps.iter().map(|d| d.to_string()).collect(),
+            imports,
+            ..Package::default()
+        }
+    }
+
+    /// The v9 file (interned deps, compiled files elided when equal) restores
+    /// exactly what was stored: dep order and duplicates across packages, and
+    /// a cgo-style `compiled_go_files` that differs from `go_files`.
+    #[test]
+    fn graph_round_trips_through_interned_deps() {
+        let response = DriverResponse {
+            compiler: "gc".into(),
+            arch: "arm64".into(),
+            roots: vec!["m/a".into()],
+            packages: vec![
+                Arc::new(pkg("m/a", &["/m/a/a.go"], &["/m/a/a.go"], &["fmt", "io", "m/b"])),
+                Arc::new(pkg("m/b", &["/m/b/b.go"], &["/cache/b.cgo1.go"], &["io", "fmt"])),
+                Arc::new(pkg("m/c", &[], &[], &[])),
+            ],
+            ..DriverResponse::default()
+        };
+        let cached = CachedGraph::from_driver_response(&response);
+        assert_eq!(cached.dep_names, vec!["fmt", "io", "m/b"]);
+        assert!(cached.packages[0].compiled_go_files.is_none());
+        assert!(cached.packages[1].compiled_go_files.is_some());
+
+        let bytes = serde_json::to_vec(&cached).unwrap();
+        let back: CachedGraph = serde_json::from_slice(&bytes).unwrap();
+        let back = back.into_driver_response(&Config::default());
+        assert_eq!(back.roots, response.roots);
+        assert_eq!(back.packages.len(), response.packages.len());
+        for (got, want) in back.packages.iter().zip(&response.packages) {
+            assert_eq!(got.id, want.id);
+            assert_eq!(got.go_files, want.go_files);
+            assert_eq!(got.compiled_go_files, want.compiled_go_files);
+            assert_eq!(got.deps, want.deps);
+            let mut gi: Vec<_> = got.imports.iter().map(|(k, v)| (k.clone(), v.id.clone())).collect();
+            let mut wi: Vec<_> = want.imports.iter().map(|(k, v)| (k.clone(), v.id.clone())).collect();
+            gi.sort();
+            wi.sort();
+            assert_eq!(gi, wi);
         }
     }
 }

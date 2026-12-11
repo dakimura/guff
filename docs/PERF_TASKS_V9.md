@@ -129,6 +129,7 @@
 | seed キャッシュの書き出しスレッドに overlay を 1 ファイルずつではなく wave ごとにまとめて渡し（起床 1,603 回 → 47 回）、フッタは worker 側で本体に付けて `write` を 1 ファイル 1 回にする（V9-61。syscall・起床） | — | — | 0（`seed_cache.rs` の `OverlayWriter`・`seal`・`write_sealed`、`typecheck.rs` の wave ループ。ディスク上のバイト列は同じ） | 書き出しスレッドの CPU は cold prometheus の profile で 0.226／0.228s → 0.175／0.181s（`semaphore_wait_trap` 0.09s → 0.02s）、sys は 3 repo × 4 ラウンドの 12 ペア中 10 ペアで減少（約 −0.05〜−0.1s）。instructions は ±0.3% のノイズ内（符号がそろわない）。出力は全 24 run・warm（1,603/1,603 hit）・main↔new のキャッシュ相互読みで一致 |
 | issue キャッシュの dep-hash registry で、グラフ鍵（全 package の全ファイルの stat＋SHA-256）を package ごとに並列に digest し、registry miss のときの全 package の self-hash（全ファイルの読み込み＋blake3）も並列に回す（V9-62。直列区間の並列化） | — | — | 0（`guff-runner/src/cache.rs` の `graph_key_for_packages`・`package_graph_digest`・`set_dep_hashes`。registry の schema は v2→v3、中身は同一） | キャッシュの効いた run の wall が prometheus 0.16→0.11s・buildkit 0.14→0.11s・cluster-api 0.19→0.14s、1 ファイル編集直後の run が 1.64〜1.69→1.40〜1.43s・0.89〜0.93→0.79〜0.84s・1.06〜1.32→0.89〜1.13s（全ペア同符号）。user CPU と instructions は中立。出力は 3 repo の cold／warm で一致、registry の 1,731 entries も一致 |
 | `//nolint` の索引（`NolintIndex::build`）は全ファイルを 1 スレッドで読み直して comment パースしていたのを、ファイルごとの読み込み・パース・範囲抽出を rayon で並列にし、package と test variant で重複するパスは 1 回だけ読む。マージは元のファイル順で逐次に行い、unknown linter の集合（`nolint:x,all` で clear される順序依存）は出現ごとの操作列として再生する（V9-63。直列区間の並列化） | — | — | 0（`guff-lint/src/nolint.rs` の `build`・`scan_file`） | `issues+filter` 段が prometheus 0.03→0.02s・buildkit 0.03→0.01s・cluster-api 0.04→0.02s、キャッシュの効いた run の wall が 0.11→0.10s・0.11→0.09s・0.14→0.12s（3 repo × 5 ラウンドの全ペア同符号）。出力は 3 repo の cold／warm／`--no-cache` と stderr で一致 |
+| キャッシュの効いた run の `load_graph` 段で、(a) `connect_imports` が一時的に握る `Arc` のせいで `make_mut` が全 `Package` を複製していたのをやめ、(b) 消すものが無い package では `clear_unrequested_fields` が `make_mut` を呼ばないようにし、(c) native list キャッシュの `deps` を graph 全体の文字列表＋添字にし、`go_files` と等しい `compiled_go_files` を省き（v8→v9。prometheus 15.7→5.4 MB）、(d) キー計算の走査で symlink 以外の stat を省く（V9-64。直列区間の仕事量） | — | — | 0（`guff-packages/src/load.rs` の `connect_imports`・`clear_unrequested_fields`・`has_unrequested_fields`、`native_cache.rs`） | キャッシュの効いた run の wall が prometheus 0.10→0.08s・buildkit 0.09→0.08s・cluster-api 0.12→0.09s、`load_graph` 段 0.04〜0.06→0.03s、instructions −4〜−7%（3 repo × 5 ラウンドの全ペア同符号）。出力は 3 repo の warm／`--no-cache` で一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2568,6 +2569,36 @@ V9-62 の「次の候補」を、同じ warm profile（prometheus のフル conf
 - `IssueCache::action_id` 0.033s（`self_hash` の読み込み・SHA-256）。rayon の中です。
 - `FormatCheckCache::get` は formatter ごとのエントリを 1 ファイル 1 レコードにまとめれば open が 1/3 になります。ただし wall には出ないので、CPU の合計にしか効きません。
 - `read_source_line`（`apply_with_fixer` の中、0.004s）はまだ直列です。
+
+
+### V9-64 — `load_graph` の複製と native list キャッシュの JSON を減らす（**完了 / 2026-12-11。キャッシュの効いた run の wall −0.01〜−0.03s、instructions −4〜−7%**）
+
+V9-63 の「次の候補」の筆頭です。warm profile（prometheus のフル config、全 118 root が hit、CPU 合計 0.29s）で、`load_graph_with_driver` の包含は 0.045〜0.052s（8 回の profile）でした。中身は次の 3 つです。
+
+- `native_cache::try_load` 0.03s。そのうちキー計算（`walk_go_names` の read_dir＋エントリごとの stat）が 0.01s、残りは 15.7 MB の JSON のパースです。`deps` が 10.4 MB を占めていました。各 package の推移的依存の id が並んでいるだけで、36.8 万件のうち異なる値は 1,718 件です。`compiled_go_files` は全 1,815 package で `go_files` と同じでした（1.7 MB）。
+- `Arc::make_mut` → `Package::clone` 0.009s。1 つ目は `connect_imports` です。`by_id.get(&id).cloned()` で 2 本目の `Arc` を握ったまま `make_mut` していたので、全 package が 1 回ずつ深く複製されていました。2 つ目は `clear_unrequested_fields` です。`connect_imports` の後は imported な package が importer と共有されているので、metadata モードで消すものが何も無くても、ほぼ全 package が複製されていました。複製のほとんどは `deps` の `Vec<String>` です。
+- 残りは `refine`（`connect_order`・`surviving_ids` など）です。
+
+**直し方**:
+- (a) `connect_imports` は、辺を全部先に解決してから `make_mut` します。書き換えるのは自分の entry だけで、Go に self-import は無いので、読む map の状態は同じです。
+- (b) `has_unrequested_fields` が false で、かつ `type_artifacts` が無い package は `make_mut` を飛ばします。`Package::clone` は `type_artifacts` を落とすので、それを持つ package は従来どおり複製します。変わるのはポインタの同一性だけです。`Arc::ptr_eq`／`as_ptr` を読むのは action graph（typed な package しか載らない）と `GUFF_DEBUG_RSS` の probe だけです。
+- (c) キャッシュ形式を v9 にしました。`dep_names` 表に添字で参照し、等しい `compiled_go_files` は `None` にします。`try_load` は添字の範囲を検査します。round trip は `graph_round_trips_through_interned_deps` で固定しました。
+- (d) `walk_go_names` は `DirEntry::file_type` を使います。symlink（とエラー）のときだけ従来の `Path::is_dir` に落とすので、キーは変わりません。
+
+**同一性**: 出力は 3 repo（prometheus 168 行・buildkit 18 行・cluster-api 1,933 行）の warm と `--no-cache` で main と sort 後に一致しました。
+
+実測（profiling ビルド 2 本を交互に 5 ラウンド。go1.27.1。各バイナリが自分の GUFF_CACHE を持つ）。
+
+| | main | after |
+|---|---:|---:|
+| prometheus warm（wall／`load_graph`／instructions） | 0.10s／0.04〜0.05s／3.53G | 0.08s／0.03s／3.31G |
+| buildkit warm | 0.09〜0.10s／0.04s／3.34G | 0.08s／0.03s／3.17G |
+| cluster-api warm | 0.12s／0.06s／4.75G | 0.09s／0.03s／4.44G |
+
+**次の候補**（同じ warm profile）:
+- `IssueCache::action_id` 0.033s（`self_hash` の読み込みと SHA-256）。rayon の中で走るので、効くのは CPU だけです。
+- native list キャッシュの JSON は、まだ 5.4 MB あります（`go_files` 1.7 MB・`imports` 0.9 MB・`module` 0.5 MB）。`module` は package ごとに同じものを繰り返しているので、表にすれば縮みます。
+- `Package.deps` の 36.8 万本の `String` 確保は、`Arc<str>` にしない限り残ります。ただし crate をまたぐ変更になります。
 
 ## 4. 次のセッションへの引き継ぎ
 
