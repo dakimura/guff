@@ -1320,6 +1320,85 @@ fn cli_run_fails_on_protogetter_invalid_skip_files_glob() {
     }
 }
 
+/// depguard v2.3.0 (golangci-lint 2.16.0) compiles its rules in the linter's
+/// context setter: an empty allow/deny entry, an unknown `list-mode` or a rule
+/// with neither list is logged as `[linters_context] create analyzer: …`, and
+/// the analyzer's `Run` then fails on the same error, which fails the run
+/// (exit 3, no issue). Rules compile in name order; each failing rule's errors
+/// are joined by newlines behind `<name>: `. 2.15.0 panicked on the empty entry
+/// and ran clean on the others. Measured with golangci-lint v2.16.0 for each
+/// config below, and run twice on one cache.
+#[test]
+fn cli_run_fails_on_depguard_rules_that_do_not_compile() {
+    let cases = [
+        (
+            "        main:\n          allow: [\"\", \"os\"]\n",
+            "main: allow contains an empty package",
+        ),
+        (
+            "        zed:\n          list-mode: bogus\n          allow: [\"\", \"os\"]\n          \
+             deny:\n            - pkg: \"\"\n              desc: d\n        \
+             alpha:\n          list-mode: lax\n        mid:\n          allow: [os]\n",
+            "alpha: must have an Allow and/or Deny package list\\n\
+             zed: bogus is not a known list mode\\nallow contains an empty package\\n\
+             deny contains an empty package",
+        ),
+        // Rule names are lowercased (and sorted as such) by viper; a rule
+        // that is null or `{}` is dropped rather than rejected.
+        (
+            "        Zed:\n          list-mode: bogus\n          allow: [os]\n        \
+             alpha: {}\n        beta:\n",
+            "zed: bogus is not a known list mode",
+        ),
+    ];
+    for (rules, err) in cases {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let module = tmp.path().join("m");
+        std::fs::create_dir_all(&module).unwrap();
+        std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+        std::fs::write(
+            module.join("a.go"),
+            "package m\n\nimport _ \"github.com/x/y\"\n",
+        )
+        .unwrap();
+        let cfg = module.join(".golangci.yml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "version: \"2\"\nlinters:\n  default: none\n  enable: [depguard]\n  \
+                 settings:\n    depguard:\n      rules:\n{rules}"
+            ),
+        )
+        .unwrap();
+        for attempt in 0..2 {
+            let out = Command::new(bin())
+                .args(["run", "-c"])
+                .arg(&cfg)
+                .arg("./...")
+                .current_dir(&module)
+                .env("GUFF_CACHE", tmp.path().join("guff-cache"))
+                .output()
+                .expect("spawn guff run");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(
+                out.status.code(),
+                Some(guff_lint::EXIT_RUN_FAILURE),
+                "{rules} (run {attempt})\nstdout:\n{stdout}\nstderr:\n{stderr}"
+            );
+            assert!(stdout.is_empty(), "{rules}: a failed run prints no issue:\n{stdout}");
+            let want = format!(
+                "level=error msg=\"[linters_context] create analyzer: {err}\"\n\
+                 level=warning msg=\"[runner] Can't run linter goanalysis_metalinter: \
+                 depguard: {err}\"\n\
+                 level=error msg=\"Running error: can't run linter goanalysis_metalinter\\n\
+                 depguard: {err}\"\n"
+            );
+            assert_eq!(stderr, want, "{rules} (run {attempt})");
+        }
+    }
+}
+
 /// golangci-lint 2.14.0's gochecksumtype returns `notFoundError` from `run`
 /// when a `//sumtype:decl` documents a declaration with no `TypeSpec`, and an
 /// analyzer error fails the whole `goanalysis_metalinter`: no issue of any

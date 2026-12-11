@@ -35,20 +35,32 @@ impl Default for DepguardRule {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ListMode {
     #[default]
     Original,
     Strict,
     Lax,
+    /// A value depguard v2.3.0's `List.compile` rejects (`<value> is not a
+    /// known list mode`), kept as written so the error can quote it.
+    Unknown(String),
 }
 
 impl ListMode {
+    /// `switch strings.ToLower(l.ListMode)` in depguard v2.3.0's
+    /// `List.compile`: case-insensitive, and an absent key (`""`) is
+    /// `original`.
     pub fn parse(s: &str) -> Self {
-        match s {
+        // Go maps U+0130 (`İ`) to a plain `i`; Rust adds a combining dot.
+        let lower: String = s
+            .chars()
+            .flat_map(|c| if c == '\u{130}' { 'i'.to_lowercase() } else { c.to_lowercase() })
+            .collect();
+        match lower.as_str() {
+            "" | "original" => Self::Original,
             "strict" => Self::Strict,
             "lax" => Self::Lax,
-            _ => Self::Original,
+            _ => Self::Unknown(s.to_string()),
         }
     }
 }

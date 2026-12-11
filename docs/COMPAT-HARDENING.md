@@ -40205,3 +40205,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 上流の癖: range 内の末尾 `\`（`[a\`）は lexer が `trailing backslash` を立てた直後に `unexpected end of input` で上書きする。U+0000 は v1.0.0 では範囲の下限になれる（v0.2.3 の `lo != 0` は「未設定」と読んでいた）。
 - 測り方: v1.0.0 を使う小さな Go main で 26 形のエラー・10 形の受理・照合 24 形を出し、`gobwas_glob.rs` の単体テストに写した。protogetter 経由の run 失敗（exit 3、stderr 2 行）は 2.16.0 で 7 形（スカラー値の `,` 分割で `{x` になる形を含む）を実測し、`cli_run_fails_on_protogetter_invalid_skip_files_glob` でバイト一致させた。reject tier には入れていない。この tier は `guff:` で始まる起動拒否の理由だけを比べるので、`Running error` の形の失敗は扱えない。
 - 照合側の DEFERRED 注記（v0.2.3 の誤最適化 3 形）は、v1.0.0 では上流が字義どおりに照合するので消した。depguard・wrapcheck を gobwas_glob に載せ替える作業（core glob #4・#5）は別 PR で行う。
+
+
+### 2026-12-11 — depguard v2.3.0 の prefix tree・`$gostd`・compile エラー（Phase 10 linters-b depguard #1–#3）
+
+- `depguard.rs` の照合を v2.2.1 の `strInPrefixList`（ソートして直前の 1 要素だけを見る）から v2.3.0 の圧縮 prefix tree（最長一致、`$` は完全一致で +1）に置き換えた。deny `[x, x/b/c]` で `x/y`・`xy` を取りこぼす形が直り、strict の allow `example` が `example.com/...` に当たるようになる。上流 prefix_tree_test.go の 63 scenario を単体テストに転記した。
+- `$gostd` は GOROOT/src 直下の dir 名（prefix）から std の各パッケージの完全一致に変わった。`GOROOT` 未設定なら `go list -e -find std`、設定済みなら `$GOROOT/src` を歩く（build tag を見ないので集合が違う）。ドットの無い module `netx` の `netx/sub` が既定ルールで報告されるようになった（2.15.0 は 1 件、2.16.0 は 5 件）。
+- compile エラー（空文字の allow/deny、不明な list-mode、どちらのリストも無い rule）は `[linters_context] create analyzer: …` を出し、analyzer の `Run` が同じエラーで失敗して exit 3 になる。`list-mode` は大文字小文字を区別しない。guff はこれまで不明値を黙って original にしていた。
+- 既存の差も 1 つ直した。上流は import ごとに一致した list を回して報告するが、guff は rule ごとに import を回していた。同じ位置に複数 list の報告がある場合の順序が違っていた。golden のキーはソートされるので、`.work` で生出力を 2.16.0 と diff して一致を確かめた。
+- 設定の読み方も上流（viper）に合わせた。ルール名を小文字にする（`MyRule` は list `myrule` として報告され、その名前でソートされる）。値が null か `{}` のルールは捨てる（上流は「must have …」のエラーにしない）。`files: []` のようにキーが 1 つでもあるルールは残る。どちらも 2.15.0 から既にあった差。
+- 新 golden `depguard-v230-prefix-tree`（13 keys）と `depguard-v230-gostd`（6 keys）は 2.16.0 と完全一致。cli_test `cli_run_fails_on_depguard_rules_that_do_not_compile` は stderr をバイト一致で比べ、同じ cache で 2 回走らせる。files の glob（#4／core glob #4）は未着手。

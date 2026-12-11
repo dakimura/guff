@@ -1,0 +1,18 @@
+# Golden case: depguard's default rule (no `rules`: allow `$gostd` in every file).
+#
+# depguard v2.3.0 (golangci-lint 2.16.0) expands `$gostd` to each standard
+# library package as an exact entry (`net$`, `net/http$`, …). v2.2.1 used the
+# GOROOT/src directory names as prefixes, so in a dotless module named `netx`
+# every `netx/...` import passed on the `net` prefix (2.15.0: 1 finding,
+# 2.16.0: 5).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

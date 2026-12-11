@@ -1,0 +1,8 @@
+# depguard v2.3.0 fixture: a dotless module `netx` (crates/guff-import/tests/testdata/depguard/v230).
+a.go  crates/guff-import/tests/testdata/depguard/v230/a.go
+sub/p.go  crates/guff-import/tests/testdata/depguard/v230/sub/p.go
+x/y/p.go  crates/guff-import/tests/testdata/depguard/v230/x/y/p.go
+x/b/c/p.go  crates/guff-import/tests/testdata/depguard/v230/x/b/c/p.go
+xy/p.go  crates/guff-import/tests/testdata/depguard/v230/xy/p.go
+netxx/p.go  crates/guff-import/tests/testdata/depguard/v230/netxx/p.go
+example.com/a/p.go  crates/guff-import/tests/testdata/depguard/v230/example.com/a/p.go
