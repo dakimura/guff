@@ -532,6 +532,11 @@ pub struct ExhaustiveOptions {
     pub ignore_types: Vec<String>,
     /// `-constignore` (repeated): `pkgpath.Const` patterns not required.
     pub ignore_constants: Vec<String>,
+    /// The error golangci's `configureAnalyzer` returns when `check` holds a
+    /// value exhaustive v0.18's `syntaxElementsFlag.Set` rejects, without the
+    /// `failed to pre-run`/`failed to configure analyzers` wrapping. The
+    /// linter's pre-run fails with it before any analyzer runs.
+    pub config_error: Option<String>,
 }
 
 impl Default for ExhaustiveOptions {
@@ -548,6 +553,7 @@ impl Default for ExhaustiveOptions {
             only_types: Vec::new(),
             ignore_types: Vec::new(),
             ignore_constants: Vec::new(),
+            config_error: None,
         }
     }
 }

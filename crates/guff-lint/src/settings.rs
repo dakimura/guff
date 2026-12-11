@@ -728,7 +728,7 @@ pub struct ExhaustructV5Settings {
 pub struct ExhaustiveSettings {
     /// Syntax elements to check: `switch`, `mapliteral`, `typeswitch` (and the
     /// deprecated `map`). Default `[switch]`.
-    #[serde(default, deserialize_with = "string_or_seq")]
+    #[serde(default, deserialize_with = "exhaustive_check_seq")]
     pub check: Vec<String>,
     #[serde(default, rename = "explicit-exhaustive")]
     pub explicit_exhaustive: Option<bool>,
@@ -4177,12 +4177,71 @@ impl ExhaustructV5Settings {
     }
 }
 
+/// `linters.settings.exhaustive.check` as golangci-lint 2.16.0 decodes it.
+/// A scalar is split at `,` (viper). A list is decoded by mapstructure *into*
+/// the default `[switch]` without zeroing it first, so a `null` entry keeps
+/// whatever the default holds at that index: `switch` at index 0, `""` after
+/// it. That makes `[~]` and `[~, switch]` valid, and `[switch, ~]` an
+/// `unknown element ""`.
+fn exhaustive_check_seq<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<Option<String>>),
+    }
+    Ok(match Option::<OneOrMany>::deserialize(deserializer)? {
+        None => Vec::new(),
+        Some(OneOrMany::One(s)) if s.is_empty() => Vec::new(),
+        Some(OneOrMany::One(s)) => s.split(',').map(str::to_owned).collect(),
+        Some(OneOrMany::Many(v)) => v
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| match s {
+                Some(s) => s,
+                None if i == 0 => "switch".to_owned(),
+                None => String::new(),
+            })
+            .collect(),
+    })
+}
+
+/// exhaustive v0.18.0 `parseSyntaxElements`: the `-check` flag value as
+/// `syntaxElementsFlag.Set` receives it (golangci joins the list with `,`).
+fn exhaustive_parse_syntax_elements(arg: &str) -> Result<Vec<&str>, String> {
+    if arg.is_empty() {
+        return Err("empty string".to_owned());
+    }
+    let mut ret = Vec::new();
+    for v in arg.split(',') {
+        match v {
+            "switch" | "mapliteral" | "typeswitch" => {
+                if !ret.contains(&v) {
+                    ret.push(v);
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "unknown element {}",
+                    guff_gostd::strconv::quote(v)
+                ))
+            }
+        }
+    }
+    Ok(ret)
+}
+
 impl ExhaustiveSettings {
-    /// golangci-lint 2.15.0 `exhaustive.New`: the deprecated keys are warned
+    /// golangci-lint 2.16.0 `exhaustive.New`: the deprecated keys are warned
     /// about and folded into their replacements, `map` in `check` is read as
     /// `mapliteral`, and a deprecated pattern string is passed on only when
-    /// non-empty (an empty regexp would match every name). A pattern that
-    /// does not compile is upstream's flag error; guff drops that pattern.
+    /// non-empty (an empty regexp would match every name). A `check` value
+    /// the flag rejects becomes `config_error` (the linter's pre-run
+    /// failure). A pattern that does not compile is upstream's flag error;
+    /// guff drops that pattern.
     pub fn to_guff_exhaustive(&self) -> guff_style::ExhaustiveOptions {
         fn warn(msg: &str) {
             eprintln!("level=warning msg=\"[linter] exhaustive: {msg}\"");
@@ -4201,20 +4260,37 @@ impl ExhaustiveSettings {
             defaults.check_map,
             defaults.check_type_switch,
         );
+        let mut config_error = None;
         if !self.check.is_empty() {
-            (check_switch, check_map, check_type_switch) = (false, false, false);
-            for c in &self.check {
-                match c.as_str() {
-                    "switch" => check_switch = true,
-                    "mapliteral" => check_map = true,
-                    "map" => {
+            let checks: Vec<&str> = self
+                .check
+                .iter()
+                .map(|c| {
+                    if c == "map" {
                         warn("the value 'map' has been replaced by 'mapliteral'.");
-                        check_map = true;
+                        "mapliteral"
+                    } else {
+                        c.as_str()
                     }
-                    "typeswitch" => check_type_switch = true,
-                    // Upstream fails the analyzer (`invalid value for flag
-                    // -check: unknown element`); guff keeps the known ones.
-                    _ => {}
+                })
+                .collect();
+            match exhaustive_parse_syntax_elements(&checks.join(",")) {
+                Ok(elements) => {
+                    check_switch = elements.contains(&"switch");
+                    check_map = elements.contains(&"mapliteral");
+                    check_type_switch = elements.contains(&"typeswitch");
+                }
+                Err(e) => {
+                    // `configureAnalyzer` prints the value with `%q`.
+                    let value = checks
+                        .iter()
+                        .map(|s| guff_gostd::strconv::quote(s))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    config_error = Some(format!(
+                        "failed to configure analyzer exhaustive: failed to set analyzer \
+                         setting \"check\" with value [{value}]: {e}"
+                    ));
                 }
             }
         }
@@ -4252,6 +4328,7 @@ impl ExhaustiveSettings {
             only_types: self.only_types.clone(),
             ignore_types,
             ignore_constants,
+            config_error,
         }
     }
 }
@@ -5209,6 +5286,58 @@ revive:
             matches!(map.get("allowRegex"), Some(guff_revive::RuleArgument::String(s)) if s == "^_"),
             "{map:?}"
         );
+    }
+
+    /// golangci-lint 2.16.0 + exhaustive v0.18.0: a `check` value
+    /// `syntaxElementsFlag.Set` rejects is the linter's pre-run error, with
+    /// the value as golangci passes it (`map` already read as `mapliteral`)
+    /// printed with `%q`. Every row measured against 2.16.0.
+    #[test]
+    fn exhaustive_check_values_measured_against_golangci_2_16_0() {
+        const PRE: &str = "failed to configure analyzer exhaustive: failed to set analyzer setting \"check\" with value ";
+        let cases: &[(&str, Result<(bool, bool, bool), &str>)] = &[
+            ("[switch, bogus]", Err(r#"["switch" "bogus"]: unknown element "bogus""#)),
+            ("[bogus]", Err(r#"["bogus"]: unknown element "bogus""#)),
+            ("[bogus, nope]", Err(r#"["bogus" "nope"]: unknown element "bogus""#)),
+            ("[\"\"]", Err(r#"[""]: empty string"#)),
+            ("[switch, \"\"]", Err(r#"["switch" ""]: unknown element """#)),
+            ("[Switch]", Err(r#"["Switch"]: unknown element "Switch""#)),
+            ("[map, bogus]", Err(r#"["mapliteral" "bogus"]: unknown element "bogus""#)),
+            ("[\"switch,bogus\"]", Err(r#"["switch,bogus"]: unknown element "bogus""#)),
+            ("switch,bogus", Err(r#"["switch" "bogus"]: unknown element "bogus""#)),
+            ("\"switch, typeswitch\"", Err(r#"["switch" " typeswitch"]: unknown element " typeswitch""#)),
+            ("[switch, ~]", Err(r#"["switch" ""]: unknown element """#)),
+            ("[~, ~]", Err(r#"["switch" ""]: unknown element """#)),
+            ("[\"switch,typeswitch\"]", Ok((true, false, true))),
+            ("[switch, switch]", Ok((true, false, false))),
+            ("[map]", Ok((false, true, false))),
+            ("[switch, typeswitch, mapliteral]", Ok((true, true, true))),
+            ("switch", Ok((true, false, false))),
+            ("\"\"", Ok((true, false, false))),
+            ("[~]", Ok((true, false, false))),
+            ("[~, typeswitch]", Ok((true, false, true))),
+            ("[]", Ok((true, false, false))),
+        ];
+        for (value, want) in cases {
+            let yaml: serde_yaml::Value =
+                serde_yaml::from_str(&format!("exhaustive:\n  check: {value}\n")).unwrap();
+            let o = LinterSettings::from_yaml(&yaml).exhaustive.to_guff_exhaustive();
+            match want {
+                Err(msg) => assert_eq!(
+                    o.config_error.as_deref(),
+                    Some(format!("{PRE}{msg}").as_str()),
+                    "{value}"
+                ),
+                Ok((sw, map, ts)) => {
+                    assert_eq!(o.config_error, None, "{value}");
+                    assert_eq!(
+                        (o.check_switch, o.check_map, o.check_type_switch),
+                        (*sw, *map, *ts),
+                        "{value}"
+                    );
+                }
+            }
+        }
     }
 
     /// golangci-lint 2.15.0 `exhaustive.New`: `map` reads as `mapliteral`,

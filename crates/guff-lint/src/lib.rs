@@ -1339,18 +1339,33 @@ fn log_context_setter_errors(opts: &LintOptions) {
 
 /// The error golangci-lint's `goanalysis.Linter.preRun` returns for the
 /// enabled linters' settings, worded as `MetaLinter.Run` wraps it.
+///
+/// `MetaLinter.Run` pre-runs the linters in name order and stops at the
+/// first failure, so `exhaustive` wins over `nilnil`.
 fn pre_run_failure(opts: &LintOptions) -> Option<String> {
-    if !opts.analyzers.iter().any(|a| a.name == "nilnil") {
-        return None;
+    let enabled = |name: &str| opts.analyzers.iter().any(|a| a.name == name);
+    let failure = |name: &str, err: &str| {
+        format!("failed to pre-run {name}: failed to configure analyzers: {err}")
+    };
+    if enabled("exhaustive") {
+        if let Some(err) = opts
+            .settings
+            .get::<guff_style::ExhaustiveOptions>("exhaustive")
+            .and_then(|o| o.config_error.as_ref())
+        {
+            return Some(failure("exhaustive", err));
+        }
     }
-    let err = opts
-        .settings
-        .get::<guff_gostaticanalysis::NilnilOptions>("nilnil")?
-        .config_error
-        .as_ref()?;
-    Some(format!(
-        "failed to pre-run nilnil: failed to configure analyzers: {err}"
-    ))
+    if enabled("nilnil") {
+        if let Some(err) = opts
+            .settings
+            .get::<guff_gostaticanalysis::NilnilOptions>("nilnil")
+            .and_then(|o| o.config_error.as_ref())
+        {
+            return Some(failure("nilnil", err));
+        }
+    }
+    None
 }
 
 fn run_and_write_inner(
@@ -1400,7 +1415,10 @@ fn run_and_write_inner(
     // `BuildIssuesFromIllTypedError` logs these while it collects the
     // runner's errors — before an analyzer failure is returned, and before
     // any issue is printed. logrus quotes the whole message (`%q`).
-    let logged = result.log_errors();
+    // A pre-run failure returns from `MetaLinter.Run` before `runAnalyzers`,
+    // which is where those are logged: none of them is printed then.
+    let pre_run = pre_run_failure(opts);
+    let logged = pre_run.is_none() && result.log_errors();
     // An analyzer error fails golangci's `goanalysis_metalinter`, and with it
     // the run: `Runner.Run` logs the warning, `run` returns the joined error,
     // no issue is printed and the exit code is `exitcodes.Failure`.
@@ -1408,7 +1426,7 @@ fn run_and_write_inner(
     // before any analyzer runs, so it wins over a run failure and does not
     // depend on whether the analyzer got to run on any package (an
     // ill-typed package skips it).
-    let failure = pre_run_failure(opts).or_else(|| result.run.graph.run_failures().into_iter().next());
+    let failure = pre_run.or_else(|| result.run.graph.run_failures().into_iter().next());
     if let Some(failure) = &failure {
         // logrus prints a message with spaces through `%q`.
         eprintln!(

@@ -14,8 +14,11 @@
 //! `TypeName` fact from every dependency (`exportedFrom` keeps them all), so
 //! the candidates are every package-level type name in the import closure.
 //!
-//! DEFERRED: `invalid value for flag -check` and uncompilable patterns, which
-//! fail the analyzer upstream.
+//! A `check` value the `-check` flag rejects fails the linter's pre-run
+//! (`ExhaustiveOptions::config_error`, set by guff-lint's settings).
+//!
+//! DEFERRED: uncompilable `-typeonly`/`-typeignore`/`-constignore` patterns,
+//! which fail the flag `Set` upstream (needs Go regexp's error wording).
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -1428,6 +1431,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .settings::<ExhaustiveOptions>("exhaustive")
         .cloned()
         .unwrap_or_default();
+    if let Some(err) = &options.config_error {
+        return Err(guff_analysis::config_failure(err.clone()));
+    }
     let patterns = Patterns::new(&options);
 
     let enums = find_enums(pass, options.package_scope_only);
