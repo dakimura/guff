@@ -40197,3 +40197,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - exhaustive v0.18 の `checkTypeSwitchIneff` を移植した。前の case にある interface 型（型パラメータは除く）を後の case の型が `types.Implements` すれば、case 式の位置に `order of cases makes it impossible to match type X in the case (due to type Y in earlier case)` を出す（X・Y は `types.ExprString`）。同じ clause の型どうしは比べない。前の case 自体が ineffectual なら、それを理由にした報告は出さない。`nil` も後の case として比べる（`any` の後なら出る）。
 - この検査は directive（ignore・explicit）と include/exclude パターンを通った switch すべてで走る。**empty interface の switch と `error` の switch でも走る**（どちらも missing cases の検査だけを飛ばす）。そのため guff の `check_type_switch` は、missing cases の部分を `check_type_switch_cases` に分け、early return をやめた。
 - 新 golden `exhaustive-v018-ineffectual`：上流 typeswitch/general/impossible（既存の fixture を共有）と packagedoc/typeswitch/ineffectual に、自前の shapes 25 関数（nil、error と alias of error、empty interface＋enforce、ignore・exclude・不正 directive、括弧つき・修飾つき・interface リテラル、alias、generic instance、後の case の型パラメータ、前の case の型パラメータ、同じ clause、入れ子の switch、B→A・C→A・C→B の連鎖）を足した。65 keys で 2.16.0 と完全一致、2.15.0 は 30 keys。exhaustive-typeparam-case（30 missing）と exhaustive-upstream-typeswitch（5 missing）の ratchet を削除した。
+
+
+### 2026-12-11 — gobwas/glob v1.0.0 の構文エラーと offset（Phase 10 core glob #1/#2）
+
+- protogetter の `skip-files` が使う `gobwas_glob.rs` を v0.2.3 から v1.0.0 の lexer（`syntax/lexer.go`）と parser（`parse.go` の `compile` 前半）に合わせた。閉じていない `{`（`{a,b`・`a{`・`{{a,b}`）は ``unclosed `{` ``、末尾の `\` は `trailing backslash` で run が失敗する（2.15.0 は黙って受理していた）。エラーは `glob: syntax error at <byte offset>: <reason>`。offset はエラーを返した時点の `Lexer.Offset()` で、lexer は 1 回の fetch で `[...]` を丸ごと読むので、range の誤りは `]` の後になる。`[z-a]` の reason は `range hi character is less than lo` に変わった。
+- 上流の癖: range 内の末尾 `\`（`[a\`）は lexer が `trailing backslash` を立てた直後に `unexpected end of input` で上書きする。U+0000 は v1.0.0 では範囲の下限になれる（v0.2.3 の `lo != 0` は「未設定」と読んでいた）。
+- 測り方: v1.0.0 を使う小さな Go main で 26 形のエラー・10 形の受理・照合 24 形を出し、`gobwas_glob.rs` の単体テストに写した。protogetter 経由の run 失敗（exit 3、stderr 2 行）は 2.16.0 で 7 形（スカラー値の `,` 分割で `{x` になる形を含む）を実測し、`cli_run_fails_on_protogetter_invalid_skip_files_glob` でバイト一致させた。reject tier には入れていない。この tier は `guff:` で始まる起動拒否の理由だけを比べるので、`Running error` の形の失敗は扱えない。
+- 照合側の DEFERRED 注記（v0.2.3 の誤最適化 3 形）は、v1.0.0 では上流が字義どおりに照合するので消した。depguard・wrapcheck を gobwas_glob に載せ替える作業（core glob #4・#5）は別 PR で行う。

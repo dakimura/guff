@@ -1260,13 +1260,20 @@ failed to configure analyzers: failed to configure analyzer nilnil: failed to se
 /// a pattern that does not compile is returned as the analyzer's error, which
 /// fails the whole `goanalysis_metalinter` (exit 3, no issue printed). Any
 /// well-typed package triggers it: the patterns are compiled before a file is
-/// looked at. Measured with golangci-lint v2.15.0 for each pattern below.
+/// looked at. Measured with golangci-lint v2.16.0 (gobwas/glob v1.0.0, whose
+/// errors carry a byte offset) for each pattern below. The unclosed `{` and
+/// the trailing `\` were accepted by v0.2.3 (2.15.0 ran clean); a scalar
+/// value is split on ',' first, so `skip_*.go,{x` fails on `{x`.
 #[test]
 fn cli_run_fails_on_protogetter_invalid_skip_files_glob() {
     let cases = [
-        ("[\"[abc\"]", "unexpected end of input"),
-        ("[\"ok_*.go\", \"[]\"]", "could not parse range"),
-        ("\"[z-a]\"", "hi character 'a' should be greater than lo 'z'"),
+        ("[\"[abc\"]", "glob: syntax error at 4: unexpected end of input"),
+        ("[\"ok_*.go\", \"[]\"]", "glob: syntax error at 2: could not parse range"),
+        ("\"[z-a]\"", "glob: syntax error at 5: range hi character is less than lo"),
+        ("[\"{a,b\"]", "glob: syntax error at 4: unclosed `{`"),
+        ("[\"a\\\\\"]", "glob: syntax error at 2: trailing backslash"),
+        ("[\"é{\"]", "glob: syntax error at 3: unclosed `{`"),
+        ("\"skip_*.go,{x\"", "glob: syntax error at 2: unclosed `{`"),
     ];
     for (value, err) in cases {
         let tmp = tempfile::TempDir::new().unwrap();
