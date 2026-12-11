@@ -50,7 +50,7 @@ guff-fmt = { path = "../guff-fmt" }
 guff-gostd = { path = "../guff-gostd" }
 guff-plugin = { path = "../guff-plugin" }
 # `guff custom` version hash (golangci createVersion / dirhash Hash1).
-sha2 = "0.10"
+sha2 = "0.11"
 rayon = "1"
 notify-debouncer-mini = "0.5"
 

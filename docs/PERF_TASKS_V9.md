@@ -130,6 +130,7 @@
 | issue キャッシュの dep-hash registry で、グラフ鍵（全 package の全ファイルの stat＋SHA-256）を package ごとに並列に digest し、registry miss のときの全 package の self-hash（全ファイルの読み込み＋blake3）も並列に回す（V9-62。直列区間の並列化） | — | — | 0（`guff-runner/src/cache.rs` の `graph_key_for_packages`・`package_graph_digest`・`set_dep_hashes`。registry の schema は v2→v3、中身は同一） | キャッシュの効いた run の wall が prometheus 0.16→0.11s・buildkit 0.14→0.11s・cluster-api 0.19→0.14s、1 ファイル編集直後の run が 1.64〜1.69→1.40〜1.43s・0.89〜0.93→0.79〜0.84s・1.06〜1.32→0.89〜1.13s（全ペア同符号）。user CPU と instructions は中立。出力は 3 repo の cold／warm で一致、registry の 1,731 entries も一致 |
 | `//nolint` の索引（`NolintIndex::build`）は全ファイルを 1 スレッドで読み直して comment パースしていたのを、ファイルごとの読み込み・パース・範囲抽出を rayon で並列にし、package と test variant で重複するパスは 1 回だけ読む。マージは元のファイル順で逐次に行い、unknown linter の集合（`nolint:x,all` で clear される順序依存）は出現ごとの操作列として再生する（V9-63。直列区間の並列化） | — | — | 0（`guff-lint/src/nolint.rs` の `build`・`scan_file`） | `issues+filter` 段が prometheus 0.03→0.02s・buildkit 0.03→0.01s・cluster-api 0.04→0.02s、キャッシュの効いた run の wall が 0.11→0.10s・0.11→0.09s・0.14→0.12s（3 repo × 5 ラウンドの全ペア同符号）。出力は 3 repo の cold／warm／`--no-cache` と stderr で一致 |
 | キャッシュの効いた run の `load_graph` 段で、(a) `connect_imports` が一時的に握る `Arc` のせいで `make_mut` が全 `Package` を複製していたのをやめ、(b) 消すものが無い package では `clear_unrequested_fields` が `make_mut` を呼ばないようにし、(c) native list キャッシュの `deps` を graph 全体の文字列表＋添字にし、`go_files` と等しい `compiled_go_files` を省き（v8→v9。prometheus 15.7→5.4 MB）、(d) キー計算の走査で symlink 以外の stat を省く（V9-64。直列区間の仕事量） | — | — | 0（`guff-packages/src/load.rs` の `connect_imports`・`clear_unrequested_fields`・`has_unrequested_fields`、`native_cache.rs`） | キャッシュの効いた run の wall が prometheus 0.10→0.08s・buildkit 0.09→0.08s・cluster-api 0.12→0.09s、`load_graph` 段 0.04〜0.06→0.03s、instructions −4〜−7%（3 repo × 5 ラウンドの全ペア同符号）。出力は 3 repo の warm／`--no-cache` で一致 |
+| SHA-256 を sha2 0.10→0.11（SHA-1 も sha1 0.10→0.11）にして、aarch64 で ARMv8 の SHA 命令を使う。0.10 は aarch64 で C の `asm` feature が無いとソフトウェア実装で、キャッシュの効いた run の CPU の 16% が `compress256` だった。0.11 は実行時検出（`cpufeatures`）で純 Rust の intrinsics を使い、Windows や SHA 拡張の無い CPU では従来どおりソフトウェアに落ちる（V9-65。依存の更新だけ） | — | — | 0（`Cargo.toml` 6 本と `Cargo.lock`。digest 0.10 系の重複依存も消えた。コード変更なし） | キャッシュの効いた run の instructions が prometheus 3.30〜3.67→2.51〜2.53G（−24%）・buildkit 3.22〜3.55→2.54〜2.56G（−21%）・cluster-api 4.43〜4.93→3.27〜3.31G（−26%）、user CPU 0.14→0.10s・0.13→0.09s・0.18〜0.20→0.12s、wall 0.08→0.07s・0.08→0.07s・0.09〜0.10→0.08s（全ペア同符号）。編集直後の run −2.5〜−5%、`--no-cache` −0.4〜−0.8%（instructions）。出力は 3 repo の warm／編集直後／`--no-cache` で一致、キャッシュのファイル名（SHA-256 の鍵）も main と同一 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2599,6 +2600,30 @@ V9-63 の「次の候補」の筆頭です。warm profile（prometheus のフル
 - `IssueCache::action_id` 0.033s（`self_hash` の読み込みと SHA-256）。rayon の中で走るので、効くのは CPU だけです。
 - native list キャッシュの JSON は、まだ 5.4 MB あります（`go_files` 1.7 MB・`imports` 0.9 MB・`module` 0.5 MB）。`module` は package ごとに同じものを繰り返しているので、表にすれば縮みます。
 - `Package.deps` の 36.8 万本の `String` 確保は、`Arc<str>` にしない限り残ります。ただし crate をまたぐ変更になります。
+
+### V9-65 — SHA-256 をハードウェア命令で計算する（**完了 / 2026-12-11。キャッシュの効いた run の instructions −21〜−26%、user CPU −30%**）
+
+V9-64 の「次の候補」（`IssueCache::action_id`）を測り直すために、同じ warm profile（prometheus のフル config、全 118 root が hit、CPU 合計 0.27s）を取りました。self の 2 位が `sha2::sha256::compress256` の 0.044s（16%）でした。呼び出し元は `graph_key_for_packages`（rayon 内、0.035s）と `action_id`（0.009s）です。V9-62 の注記どおり、sha2 0.10 の aarch64 backend は `feature = "asm"` の下にしかありません。この feature は C をビルドする `sha2-asm` を引き込み、windows-msvc の release target もあるので入れていませんでした。そのため、Apple Silicon では常にソフトウェア実装で動いていました。
+
+**直し方**: sha2 0.11.3 は aarch64 の SHA2 命令を純 Rust の intrinsics で持っています。`cpufeatures` 0.3 で実行時に検出し、Apple と Linux 以外（Windows）や SHA 拡張の無い CPU ではソフトウェアに落ちるので、feature も C も要りません。x86_64 は 0.10 でも SHA-NI を実行時検出していたので変わりません。API は `Digest::new／update／finalize` のまま、出力は `AsRef<[u8]>` と `Deref<[u8]>` を満たすので、コードの変更は不要でした。dupl の sha1 も 0.11 に上げ、digest／generic-array 0.10 系の重複依存を消しました。将来の backend やクレートの更新で digest が変わると、既存のキャッシュが黙って全部 miss します。それを防ぐため、FIPS 180-2 の 3 ベクトル（100 万バイトの複数ブロック経路を含む）を `sha256_keys_are_standard_sha256` で固定しました。
+
+**同一性**: 3 repo の warm／編集直後／`--no-cache` の出力を main と sort して比べ、すべて一致しました。GUFF_CACHE の中のファイル名（issues・fmt_check・native_list・dep-hash registry の鍵は SHA-256 の hex）も、main とこのブランチで同一でした。
+
+実測（profiling ビルド 2 本を交互に回し、順序はラウンドごとに入れ替え。go1.27.1。各バイナリが自分の GUFF_CACHE を持つ）。
+
+| | main | after |
+|---|---:|---:|
+| prometheus warm（wall／user／instructions、5 ラウンド） | 0.08s／0.14〜0.15s／3.30〜3.67G | 0.07s／0.10s／2.51〜2.53G |
+| buildkit warm | 0.08s／0.13s／3.22〜3.55G | 0.07s／0.09s／2.54〜2.56G |
+| cluster-api warm | 0.09〜0.10s／0.18〜0.20s／4.43〜4.93G | 0.08s／0.12s／3.27〜3.31G |
+| 編集直後（root の 1 ファイルにコメント行、1 ラウンド。prometheus／buildkit／cluster-api の instructions） | 34.3G／44.1G／60.8G | 32.5G／43.0G／59.2G |
+| mtime だけ変わった run（registry miss・issues hit。wall、3 ラウンド） | 0.17s／0.11s／0.15s | 0.16s／0.11s／0.13s |
+| `--no-cache`（instructions、2 ラウンド） | 66.4G／65.8〜66.2G／99.6〜99.8G | 65.9G／65.7〜65.8G／99.0G |
+
+**次の候補**（同じ warm profile、after）:
+- `FormatCheckCache::get` 0.037s（各ファイルの `__open`＋読み込み。formatter の check は overlapped なので wall には効かない）。
+- `native_cache::try_load` 0.023s（JSON 5.4 MB。`module` の表化で 0.5 MB）。
+- `generated::is_generated` の `String::from_utf8_lossy`（`Utf8Chunks` が self 3.8%）。バイト列のまま探せば消える。
 
 ## 4. 次のセッションへの引き継ぎ
 
