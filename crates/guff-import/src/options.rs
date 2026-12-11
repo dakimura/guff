@@ -51,7 +51,12 @@ impl ListMode {
     /// `List.compile`: case-insensitive, and an absent key (`""`) is
     /// `original`.
     pub fn parse(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
+        // Go maps U+0130 (`İ`) to a plain `i`; Rust adds a combining dot.
+        let lower: String = s
+            .chars()
+            .flat_map(|c| if c == '\u{130}' { 'i'.to_lowercase() } else { c.to_lowercase() })
+            .collect();
+        match lower.as_str() {
             "" | "original" => Self::Original,
             "strict" => Self::Strict,
             "lax" => Self::Lax,

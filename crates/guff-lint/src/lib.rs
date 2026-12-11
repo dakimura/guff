@@ -1317,8 +1317,6 @@ fn fmt_thread_count(concurrency: Option<usize>, sequential: bool) -> usize {
     (ncpu / 3).clamp(2, 4)
 }
 
-/// The error golangci-lint's `goanalysis.Linter.preRun` returns for the
-/// enabled linters' settings, worded as `MetaLinter.Run` wraps it.
 /// Errors golangci's linter context setters log (`lintCtx.Log.Errorf`) and
 /// carry on past: depguard's `create analyzer: …` when its settings do not
 /// compile. The metalinter's pre-run calls the setters before any analyzer
@@ -1339,6 +1337,8 @@ fn log_context_setter_errors(opts: &LintOptions) {
     }
 }
 
+/// The error golangci-lint's `goanalysis.Linter.preRun` returns for the
+/// enabled linters' settings, worded as `MetaLinter.Run` wraps it.
 fn pre_run_failure(opts: &LintOptions) -> Option<String> {
     if !opts.analyzers.iter().any(|a| a.name == "nilnil") {
         return None;

@@ -158,7 +158,8 @@ struct PrefixTree {
 
 #[derive(Debug, Clone)]
 struct TreeNode {
-    prefix: String,
+    /// Raw bytes: a split can fall inside a multibyte character.
+    prefix: Vec<u8>,
     flags: u8,
     prefix_sug: isize,
     exact_sug: isize,
@@ -166,9 +167,9 @@ struct TreeNode {
 }
 
 impl TreeNode {
-    fn new(prefix: &str, flags: u8, sug: isize) -> Self {
+    fn new(prefix: &[u8], flags: u8, sug: isize) -> Self {
         let mut n = TreeNode {
-            prefix: prefix.to_string(),
+            prefix: prefix.to_vec(),
             flags: 0,
             prefix_sug: -1,
             exact_sug: -1,
@@ -198,7 +199,7 @@ fn common_prefix_len(a: &[u8], b: &[u8]) -> usize {
 impl PrefixTree {
     fn new() -> Self {
         PrefixTree {
-            nodes: vec![TreeNode::new("", 0, -1)],
+            nodes: vec![TreeNode::new(b"", 0, -1)],
         }
     }
 
@@ -225,7 +226,7 @@ impl PrefixTree {
             .children
             .iter()
             .copied()
-            .find(|&c| self.nodes[c].prefix.as_bytes()[0] == key)
+            .find(|&c| self.nodes[c].prefix[0] == key)
     }
 
     /// `insert`. An entry that is a strict prefix of an existing node splits
@@ -238,21 +239,21 @@ impl PrefixTree {
         while i < bytes.len() {
             let Some(child) = self.child(node, bytes[i]) else {
                 let id = self.nodes.len();
-                self.nodes.push(TreeNode::new(&s[i..], flags, sug));
+                self.nodes.push(TreeNode::new(&bytes[i..], flags, sug));
                 self.nodes[node].children.push(id);
                 break;
             };
             node = child;
-            let plen = common_prefix_len(&bytes[i..], self.nodes[node].prefix.as_bytes());
+            let plen = common_prefix_len(&bytes[i..], &self.nodes[node].prefix);
             i += plen;
             if plen < self.nodes[node].prefix.len() {
                 // Split: the old node's tail moves to a new child, and the
                 // node itself keeps only the shared head, with no flags.
                 let mut tail = self.nodes[node].clone();
-                tail.prefix = tail.prefix[plen..].to_string();
+                tail.prefix = tail.prefix[plen..].to_vec();
                 let tail_id = self.nodes.len();
                 self.nodes.push(tail);
-                let head = self.nodes[node].prefix[..plen].to_string();
+                let head = self.nodes[node].prefix[..plen].to_vec();
                 self.nodes[node] = TreeNode::new(&head, 0, -1);
                 self.nodes[node].children.push(tail_id);
             }
@@ -276,7 +277,7 @@ impl PrefixTree {
             };
             node = child;
             let n = &self.nodes[node];
-            let plen = common_prefix_len(&bytes[i..], n.prefix.as_bytes());
+            let plen = common_prefix_len(&bytes[i..], &n.prefix);
             i += plen;
             if plen < n.prefix.len() {
                 return (allow, deny, sug);
@@ -834,6 +835,7 @@ mod tests {
         assert_eq!(ListMode::parse(""), ListMode::Original);
         assert_eq!(ListMode::parse("Strict"), ListMode::Strict);
         assert_eq!(ListMode::parse("LAX"), ListMode::Lax);
+        assert_eq!(ListMode::parse("STR\u{130}CT"), ListMode::Strict);
         assert_eq!(ListMode::parse("bogus"), ListMode::Unknown("bogus".into()));
     }
 
@@ -870,6 +872,15 @@ mod tests {
         // `$gostd` alone is a list; the stand-in never fails.
         assert!(compile_error(&opts(vec![rule(ListMode::Original, &["$gostd"], &[])])).is_none());
         assert!(compile_error(&DepguardOptions::default()).is_none());
+    }
+
+    #[test]
+    fn split_inside_a_multibyte_character() {
+        // `é` and `è` share their first byte; upstream splits on bytes.
+        let t = build(&[("é", None), ("è", Some(0))]);
+        assert_eq!(t.search("é/x"), (2, -1, -1));
+        assert_eq!(t.search("è"), (-1, 2, 0));
+        assert_eq!(t.search("\u{e0}"), (-1, -1, -1));
     }
 
     #[test]

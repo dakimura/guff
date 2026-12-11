@@ -16,5 +16,6 @@ a.go:13:2:depguard::import 'netx/x/b/c' is not allowed from list 'original': ori
 a.go:13:2:depguard::import 'netx/x/b/c' is not allowed from list 'strict': no xb
 a.go:14:2:depguard::import 'netx/xy' is not allowed from list 'deny-only': no x
 a.go:14:2:depguard::import 'netx/xy' is not allowed from list 'original'
+a.go:14:2:depguard::import 'netx/xy' is not allowed from list 'zz-upper': upper-case rule name
 a.go:15:2:depguard::import 'netx/netxx' is not allowed from list 'deny-only': last desc wins
 a.go:15:2:depguard::import 'netx/netxx' is not allowed from list 'original'

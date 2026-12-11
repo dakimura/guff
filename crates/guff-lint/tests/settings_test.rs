@@ -938,7 +938,7 @@ fn parse_v2_import_settings() {
     let settings = LinterSettings::from_yaml(cfg.linter_settings_raw());
 
     assert_eq!(settings.depguard.rules.len(), 1);
-    let main = settings.depguard.rules.get("Main").expect("Main rule");
+    let main = settings.depguard.rules.get("main").expect("Main rule, lowercased as viper does");
     assert_eq!(main.list_mode.as_deref(), Some("lax"));
     assert_eq!(main.files, vec!["$all".to_string(), "!$test".to_string()]);
     assert_eq!(main.allow, vec!["$gostd".to_string()]);

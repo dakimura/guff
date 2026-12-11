@@ -1343,6 +1343,13 @@ fn cli_run_fails_on_depguard_rules_that_do_not_compile() {
              zed: bogus is not a known list mode\\nallow contains an empty package\\n\
              deny contains an empty package",
         ),
+        // Rule names are lowercased (and sorted as such) by viper; a rule
+        // that is null or `{}` is dropped rather than rejected.
+        (
+            "        Zed:\n          list-mode: bogus\n          allow: [os]\n        \
+             alpha: {}\n        beta:\n",
+            "zed: bogus is not a known list mode",
+        ),
     ];
     for (rules, err) in cases {
         let tmp = tempfile::TempDir::new().unwrap();

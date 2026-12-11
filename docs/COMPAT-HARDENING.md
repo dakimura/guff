@@ -40213,4 +40213,5 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - `$gostd` は GOROOT/src 直下の dir 名（prefix）から std の各パッケージの完全一致に変わった。`GOROOT` 未設定なら `go list -e -find std`、設定済みなら `$GOROOT/src` を歩く（build tag を見ないので集合が違う）。ドットの無い module `netx` の `netx/sub` が既定ルールで報告されるようになった（2.15.0 は 1 件、2.16.0 は 5 件）。
 - compile エラー（空文字の allow/deny、不明な list-mode、どちらのリストも無い rule）は `[linters_context] create analyzer: …` を出し、analyzer の `Run` が同じエラーで失敗して exit 3 になる。`list-mode` は大文字小文字を区別しない。guff はこれまで不明値を黙って original にしていた。
 - 既存の差も 1 つ直した。上流は import ごとに一致した list を回して報告するが、guff は rule ごとに import を回していた。同じ位置に複数 list の報告がある場合の順序が違っていた。golden のキーはソートされるので、`.work` で生出力を 2.16.0 と diff して一致を確かめた。
-- 新 golden `depguard-v230-prefix-tree`（12 keys）と `depguard-v230-gostd`（6 keys）は 2.16.0 と完全一致。cli_test `cli_run_fails_on_depguard_rules_that_do_not_compile` は stderr をバイト一致で比べ、同じ cache で 2 回走らせる。files の glob（#4／core glob #4）は未着手。
+- 設定の読み方も上流（viper）に合わせた。ルール名を小文字にする（`MyRule` は list `myrule` として報告され、その名前でソートされる）。値が null か `{}` のルールは捨てる（上流は「must have …」のエラーにしない）。`files: []` のようにキーが 1 つでもあるルールは残る。どちらも 2.15.0 から既にあった差。
+- 新 golden `depguard-v230-prefix-tree`（13 keys）と `depguard-v230-gostd`（6 keys）は 2.16.0 と完全一致。cli_test `cli_run_fails_on_depguard_rules_that_do_not_compile` は stderr をバイト一致で比べ、同じ cache で 2 回走らせる。files の glob（#4／core glob #4）は未着手。

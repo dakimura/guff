@@ -2576,8 +2576,39 @@ pub struct BidichkSettings {
 /// Empty `rules` → analyzer default (`Main` / `$gostd` only).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct DepguardSettings {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "depguard_rules")]
     pub rules: std::collections::BTreeMap<String, DepguardRuleSetting>,
+}
+
+/// `rules` as golangci reads it through viper: map keys are lowercased (a
+/// rule `MyRule` reports as list `myrule`, and sorts as such), and a rule
+/// whose value is null or an empty mapping is dropped — viper forgets empty
+/// maps — instead of failing with "must have an Allow and/or Deny package
+/// list". A rule with any key, even `files: []`, stays. Measured with
+/// golangci-lint 2.16.0.
+fn depguard_rules<'de, D>(
+    deserializer: D,
+) -> Result<std::collections::BTreeMap<String, DepguardRuleSetting>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error;
+    let raw: Option<std::collections::BTreeMap<String, serde_yaml::Value>> =
+        Option::deserialize(deserializer)?;
+    let mut out = std::collections::BTreeMap::new();
+    for (name, value) in raw.unwrap_or_default() {
+        let empty = match &value {
+            serde_yaml::Value::Null => true,
+            serde_yaml::Value::Mapping(m) => m.is_empty(),
+            _ => false,
+        };
+        if empty {
+            continue;
+        }
+        let rule: DepguardRuleSetting = serde_yaml::from_value(value).map_err(D::Error::custom)?;
+        out.insert(name.to_lowercase(), rule);
+    }
+    Ok(out)
 }
 
 /// One depguard rule entry (YAML value under `rules.<name>`).
