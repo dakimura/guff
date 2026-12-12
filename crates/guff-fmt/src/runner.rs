@@ -561,8 +561,9 @@ impl Runner {
 /// `formatters` order (same attribution as the old per-formatter `check_files`
 /// loop). Does not touch `--fix` chaining.
 ///
-/// When `opts.format_cache` is set, content is hashed once per file and each
-/// formatter probes/puts under its own cache key.
+/// When `opts.format_cache` is set, content is hashed once per file. A single
+/// formatter probes/puts under its own cache key; two or more share one
+/// combined record per file (see `check_file_multi`).
 pub fn check_files_multi(
     formatters: &[Box<dyn Formatter>],
     files: &[PathBuf],
@@ -668,6 +669,31 @@ fn check_file_multi(
     };
 
     let ch = cache.map(|_| content_hash(&src));
+    // With several formatters, one combined record answers all of them: a
+    // warm run opens one cache file per source file instead of one per
+    // formatter (PERF V9-67). The per-formatter records are then neither read
+    // nor written for this set: a miss formats every formatter and writes one
+    // record, so a cold run creates one cache file per source file too.
+    // Changing one formatter's settings re-checks the others once.
+    let multi = formatters.len() >= 2;
+    let (multi_cache, cache) = if multi { (cache, None) } else { (None, cache) };
+    if let Some(cache) = multi_cache {
+        if let Some(ch) = ch.as_ref() {
+            if let Some(vals) = cache.get_multi(fingerprints, ch) {
+                if timing::enabled() {
+                    timing::add_cache(true);
+                }
+                return Ok(vals
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, v)| match v {
+                        CachedCheck::Clean => (i, Vec::new()),
+                        CachedCheck::Lines(lines) => (i, lines),
+                    })
+                    .collect());
+            }
+        }
+    }
     let mut out = Vec::with_capacity(formatters.len());
     if timing::enabled() {
         // "Was this file free?" — every formatter served from the warm cache
@@ -725,6 +751,22 @@ fn check_file_multi(
             cache.put(name, opts_fp, ch, &entry);
         }
         out.push((i, lines));
+    }
+    if let Some(cache) = multi_cache {
+        if let Some(ch) = ch.as_ref() {
+            debug_assert!(out.iter().enumerate().all(|(k, (i, _))| k == *i));
+            let vals: Vec<CachedCheck> = out
+                .iter()
+                .map(|(_, lines)| {
+                    if lines.is_empty() {
+                        CachedCheck::Clean
+                    } else {
+                        CachedCheck::Lines(lines.clone())
+                    }
+                })
+                .collect();
+            cache.put_multi(fingerprints, ch, &vals);
+        }
     }
     Ok(out)
 }
@@ -1104,6 +1146,101 @@ mod tests {
             crate::golines::GolinesOptions::default(),
         )
         .unwrap()
+    }
+
+    /// Counts `format` calls; `rewrite` turns `x  :=` into `x :=` (a finding on
+    /// every line that has it), otherwise the source comes back unchanged.
+    struct CountingFormatter {
+        name: &'static str,
+        fp: &'static str,
+        rewrite: bool,
+        calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Formatter for CountingFormatter {
+        fn name(&self) -> &str {
+            self.name
+        }
+        fn format(&self, _filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if !self.rewrite {
+                return Ok(src.to_vec());
+            }
+            Ok(String::from_utf8_lossy(src).replace("x  :=", "x :=").into_bytes())
+        }
+        fn options_fingerprint(&self) -> String {
+            self.fp.to_string()
+        }
+    }
+
+    #[test]
+    fn multi_check_warm_run_serves_every_formatter_from_one_record() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.go");
+        let b = dir.path().join("b.go");
+        fs::write(&a, "package p\n\nfunc f() {\n\tx  := 1\n\t_ = x\n}\n").unwrap();
+        fs::write(&b, "package p\n").unwrap();
+        let files = vec![a.clone(), b.clone()];
+        let cache_dir = dir.path().join("cache");
+        let opts = RunnerOptions {
+            format_cache: Some(crate::FormatCheckCache::open(&cache_dir).unwrap()),
+            ..RunnerOptions::default()
+        };
+        let calls: Vec<Arc<AtomicUsize>> = (0..3).map(|_| Arc::new(AtomicUsize::new(0))).collect();
+        let set = |fp1: &'static str| -> Vec<Box<dyn Formatter>> {
+            vec![
+                Box::new(CountingFormatter { name: "f0", fp: "p0", rewrite: false, calls: calls[0].clone() }),
+                Box::new(CountingFormatter { name: "f1", fp: fp1, rewrite: true, calls: calls[1].clone() }),
+                Box::new(CountingFormatter { name: "f2", fp: "p2", rewrite: true, calls: calls[2].clone() }),
+            ]
+        };
+        let take = || -> Vec<usize> { calls.iter().map(|c| c.swap(0, Ordering::SeqCst)).collect() };
+        let render = |v: Vec<AttributedFinding>| -> Vec<String> {
+            v.into_iter()
+                .map(|f| format!("{} {} {}", f.formatter, Path::new(&f.file).file_name().unwrap().to_string_lossy(), f.line))
+                .collect()
+        };
+        let want = vec!["f1 a.go 4".to_string(), "f2 a.go 4".to_string()];
+
+        let cold = render(check_files_multi(&set("p1"), &files, &opts).unwrap());
+        assert_eq!(cold, want);
+        assert_eq!(take(), vec![2, 2, 2]);
+
+        // Warm: nothing is formatted, the findings are the same, and each
+        // file's answer came from one combined record.
+        let warm = render(check_files_multi(&set("p1"), &files, &opts).unwrap());
+        assert_eq!(warm, want);
+        assert_eq!(take(), vec![0, 0, 0]);
+        let warm_set = set("p1");
+        let fps: Vec<(&str, String)> =
+            warm_set.iter().map(|f| (f.name(), f.options_fingerprint())).collect();
+        let ch = crate::content_hash(&fs::read(&a).unwrap());
+        assert_eq!(
+            opts.format_cache.as_ref().unwrap().get_multi(&fps, &ch),
+            Some(vec![
+                crate::CachedCheck::Clean,
+                crate::CachedCheck::Lines(vec![4]),
+                crate::CachedCheck::Lines(vec![4]),
+            ])
+        );
+
+        // Changing one formatter's options misses the combined record, and
+        // the set is checked again as a whole (no per-formatter records).
+        let changed = render(check_files_multi(&set("p1-changed"), &files, &opts).unwrap());
+        assert_eq!(changed, want);
+        assert_eq!(take(), vec![2, 2, 2]);
+        assert!(opts.format_cache.as_ref().unwrap().get("f0", "p0", &ch).is_none());
+        let again = render(check_files_multi(&set("p1-changed"), &files, &opts).unwrap());
+        assert_eq!(again, want);
+        assert_eq!(take(), vec![0, 0, 0]);
+
+        // Editing a file misses only that file.
+        fs::write(&b, "package p\n\nvar x  := 2\n").unwrap();
+        let edited = render(check_files_multi(&set("p1-changed"), &files, &opts).unwrap());
+        assert_eq!(edited, vec!["f1 a.go 4", "f1 b.go 3", "f2 a.go 4", "f2 b.go 3"]);
+        assert_eq!(take(), vec![1, 1, 1]);
     }
 
     #[test]

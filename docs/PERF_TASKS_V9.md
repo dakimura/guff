@@ -132,6 +132,7 @@
 | キャッシュの効いた run の `load_graph` 段で、(a) `connect_imports` が一時的に握る `Arc` のせいで `make_mut` が全 `Package` を複製していたのをやめ、(b) 消すものが無い package では `clear_unrequested_fields` が `make_mut` を呼ばないようにし、(c) native list キャッシュの `deps` を graph 全体の文字列表＋添字にし、`go_files` と等しい `compiled_go_files` を省き（v8→v9。prometheus 15.7→5.4 MB）、(d) キー計算の走査で symlink 以外の stat を省く（V9-64。直列区間の仕事量） | — | — | 0（`guff-packages/src/load.rs` の `connect_imports`・`clear_unrequested_fields`・`has_unrequested_fields`、`native_cache.rs`） | キャッシュの効いた run の wall が prometheus 0.10→0.08s・buildkit 0.09→0.08s・cluster-api 0.12→0.09s、`load_graph` 段 0.04〜0.06→0.03s、instructions −4〜−7%（3 repo × 5 ラウンドの全ペア同符号）。出力は 3 repo の warm／`--no-cache` で一致 |
 | SHA-256 を sha2 0.10→0.11（SHA-1 も sha1 0.10→0.11）にして、aarch64 で ARMv8 の SHA 命令を使う。0.10 は aarch64 で C の `asm` feature が無いとソフトウェア実装で、キャッシュの効いた run の CPU の 16% が `compress256` だった。0.11 は実行時検出（`cpufeatures`）で純 Rust の intrinsics を使い、Windows や SHA 拡張の無い CPU では従来どおりソフトウェアに落ちる（V9-65。依存の更新だけ） | — | — | 0（`Cargo.toml` 6 本と `Cargo.lock`。digest 0.10 系の重複依存も消えた。コード変更なし） | キャッシュの効いた run の instructions が prometheus 3.30〜3.67→2.51〜2.53G（−24%）・buildkit 3.22〜3.55→2.54〜2.56G（−21%）・cluster-api 4.43〜4.93→3.27〜3.31G（−26%）、user CPU 0.14→0.10s・0.13→0.09s・0.18〜0.20→0.12s、wall 0.08→0.07s・0.08→0.07s・0.09〜0.10→0.08s（全ペア同符号）。編集直後の run −2.5〜−5%、`--no-cache` −0.4〜−0.8%（instructions）。出力は 3 repo の warm／編集直後／`--no-cache` で一致、キャッシュのファイル名（SHA-256 の鍵）も main と同一 |
 | 生成ファイル判定（`generated::is_generated`。formatter と `exclusions.generated` の両方が呼ぶ）が、ファイル全体を `String::from_utf8_lossy` で検証してから行に分けていたのを、`\n` で分けて 1 行ずつ lossy にする。走査は package 句の数行先で止まるので、残りの検証が丸ごと無駄だった（V9-66。仕事量） | — | — | 0（`generated.rs` の `lossy_lines` と呼び出し 2 箇所） | キャッシュの効いた run の instructions が prometheus 2.50〜2.52→2.43〜2.45G（−2.5%）・buildkit 2.53〜2.55→2.48〜2.50G（−1.8%）・cluster-api 3.25〜3.29→3.17〜3.21G（−2.2%）（全 15 ペア同符号）。wall は 0.07〜0.08s で中立。出力は 3 repo の warm と cold で一致 |
+| 複数 formatter の check キャッシュを、formatter ごとのレコード（1 ファイルにつき formatter 数だけ open／create）から、formatter の組とソースを鍵にした 1 本の合成レコードにまとめる（V9-67。仕事量） | — | — | 0（`fmt_cache.rs` の `get_multi`／`put_multi`、`check_file_multi`） | キャッシュの効いた run の instructions が prometheus 2.40〜2.77→2.12〜2.13G（−12%）・buildkit 2.42〜2.75→2.22〜2.23G（−8%）・cluster-api 3.13〜3.61→2.73〜2.75G（−13%）（全 15 ペア同符号）。cache 有りの cold も 102.9〜103.1→101.6〜101.8G（−1.3%、作るファイル 1,992→664）。wall は中立。出力は 3 repo の warm と cold で一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2647,6 +2648,34 @@ V9-65 の「次の候補」の 3 つ目です。warm profile では `Utf8Chunks`
 | cluster-api warm | 0.08s／3.25〜3.29G | 0.08s／3.17〜3.21G |
 
 **次の候補**: V9-65 の残り（`FormatCheckCache::get`、`native_cache::try_load` の `module` の表化）。
+
+### V9-67 — 複数 formatter の check キャッシュを 1 ファイル 1 レコードにする（**完了 / 2026-12-12。キャッシュの効いた run の instructions −8〜−13%、cache 有りの cold −1.3%**）
+
+V9-66 の「次の候補」を、warm profile（prometheus のフル config、全 118 root が hit、CPU 合計 0.19s。profiling ビルド、go1.27.1）で測り直しました。
+
+- `FormatCheckCache::get` の包含が 0.032s（17%）で 1 位でした。うち `open` が 0.027s です。prometheus の config は formatter が 3 つ（gci・gofumpt・goimports）で、`check_file_multi` はソースファイルごとに formatter の数だけキャッシュエントリを開いていました（timing が有効なら all_hit 判定でさらに 1 巡）。entry の鍵の SHA-256 も 3 回作ります。
+- `native_cache::try_load` は包含 0.018s で、うち serde は約 0.009s でした。`module` は JSON 5.4 MB のうち 0.5 MB なので、表にしても上限は約 0.001s（CPU の 1% 未満）です。**見送り**（scout の基準「上限 0.5% 未満なら NO-GO」の境目で、format 側の 1/10 以下）。
+- そのほか: `graph_key_for_packages` の `stat` 0.023s（鍵の入力そのもの）と、同じ関数の `format!` による確保（`format_inner` 約 0.013s。rayon 内）。後者は鍵のバイト列を変えずに hasher へ直接書けば消えます。
+
+**直し方**: formatter が 2 つ以上のとき、`check_file_multi` は (formatter 名・options fingerprint の並び、content hash) を鍵にした合成レコードを 1 本だけ読み書きします（`get_multi`／`put_multi`）。miss のときは全 formatter を format し、合成レコードを 1 本書きます。このとき、formatter ごとのレコードは読みも書きもしません。そのため cold でも、作るキャッシュファイルが formatter の数分の 1 になります。代わりに、1 つの formatter の設定を変えると、ほかの formatter もいったん check し直します（設定の変更は稀で、formatter の check は解析と重なって走ります）。formatter が 1 つのときと `Runner::check_with_cache`（`guff fmt` 側）は従来どおりです。
+- 鍵の入力は先頭が NUL なので、formatter ごとの鍵（先頭は空でない formatter 名）とは重なりません。並び・options・数のどれが変わっても miss します。
+- レコードは `MULTI <n>`・formatter ごとの 1 行・`END` です。`fs::write` は原子的でなく、並行に書いている途中のレコードを読むことがありえます。その場合も「行が少ない答え」にはならず、miss になるようにしました（全 prefix で検証）。
+- テスト: `multi_roundtrip_and_key_isolation`・`multi_record_rejects_torn_and_foreign_bytes`（fmt_cache）、`multi_check_warm_run_serves_every_formatter_from_one_record`（runner。format の呼び出し回数を数えるフェイク formatter で、cold・warm・設定変更・1 ファイル編集を固定）。
+
+**同一性**: 3 repo（prometheus 168 行・buildkit 18 行・cluster-api 1,958 行）で、新しい GUFF_CACHE での 1 回目（cold）と 2 回目（warm）の出力を main と sort して比べ、一致しました。
+
+実測（profiling ビルド 2 本を交互に 5 ラウンド、順序はラウンドごとに入れ替え。go1.27.1。各バイナリが自分の GUFF_CACHE を持つ）。
+
+| | main | after |
+|---|---:|---:|
+| prometheus warm（wall／instructions） | 0.07s／2.40〜2.77G | 0.07s／2.12〜2.13G |
+| buildkit warm | 0.07s／2.42〜2.75G | 0.07s／2.22〜2.23G |
+| cluster-api warm | 0.08s／3.13〜3.61G | 0.08s／2.73〜2.75G |
+| prometheus cold（空の GUFF_CACHE、3 ラウンド。instructions／fmt_check のファイル数） | 102.9〜103.1G／1,992 | 101.6〜101.8G／664 |
+
+open が減った割に instructions の減りが大きいのは、`/usr/bin/time -l` の instructions retired にカーネル側（APFS の lookup・create）が含まれるためと見られます。
+
+**次の候補**: `graph_key_for_packages` の `format!`（鍵を変えずに hasher へ直接書く。CPU 約 7%、rayon 内）。`IssueCache::action_id` 0.026s（`self_hash` の open と読み込み）。
 
 ## 4. 次のセッションへの引き継ぎ
 
