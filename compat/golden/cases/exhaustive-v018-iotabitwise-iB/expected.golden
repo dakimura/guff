@@ -8,6 +8,8 @@
 
 dep/dep_test.go:13:2:exhaustive::missing cases in expression switch: D1, D9
 dep/dep_test.go:19:2:exhaustive::missing cases in expression switch: G1
+dep/x_test.go:8:2:exhaustive::missing cases in expression switch: dep.D9
+dep/x_test.go:14:2:exhaustive::missing cases in expression switch: dep.G1
 shapes/shapes.go:15:2:exhaustive::missing cases in expression switch: K1
 shapes/shapes.go:34:2:exhaustive::missing cases in expression switch: L0, L2, L6
 shapes/shapes.go:114:2:exhaustive::missing cases in expression switch: C1, C2

@@ -52,6 +52,11 @@ struct EnumMembersFact {
     names: Vec<String>,
     /// name → constant.ExactString()
     name_to_value: HashMap<String, String>,
+    /// Members declared in a `_test.go` file. The fact comes from
+    /// `P [P.test]` when that variant replaced plain `P`; only an importer
+    /// whose `import "P"` resolves to `P [P.test]` (the external test
+    /// package) sees them, as upstream's importers do.
+    test_names: Vec<String>,
 }
 
 impl Fact for EnumMembersFact {
@@ -75,6 +80,7 @@ impl Fact for EnumMembersFact {
         serde_json::json!({
             "names": self.names,
             "name_to_value": self.name_to_value,
+            "test_names": self.test_names,
         })
     }
 }
@@ -90,9 +96,16 @@ fn decode_enum_members_fact(payload: serde_json::Value) -> Option<Box<dyn Fact>>
     for (k, v) in payload.get("name_to_value")?.as_object()? {
         name_to_value.insert(k.clone(), v.as_str()?.to_string());
     }
+    let test_names = payload
+        .get("test_names")?
+        .as_array()?
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
     Some(Box::new(EnumMembersFact {
         names,
         name_to_value,
+        test_names,
     }))
 }
 
@@ -249,12 +262,11 @@ struct FoundEnums {
     /// `constantValueFact` of every package-level constant (only when `-i`
     /// or `-B` is set).
     const_facts: Vec<(ObjectId, ConstValueFact)>,
-    /// Package-level constants declared in a `_test.go` file. An importer
-    /// sees the package without them (upstream's facts come from plain `P`),
-    /// while guff hands it the facts of `P [P.test]` when that variant
-    /// replaced `P`.
+    /// Package-level constants declared in a `_test.go` file. A plain
+    /// importer sees the package without them (upstream's facts come from
+    /// plain `P`), while guff hands it the facts of `P [P.test]` when that
+    /// variant replaced `P`; the external test package does see them.
     test_file_consts: HashSet<String>,
-    test_file_const_objs: HashSet<ObjectId>,
 }
 
 /// enumerated v0.18 `bitwiseOps` (`^` both binary and unary).
@@ -364,7 +376,6 @@ fn find_enums(
             .and_then(|info| info.defs.get(&ident.id).copied().flatten())
     };
     let mut test_file_consts: HashSet<String> = HashSet::new();
-    let mut test_file_const_objs: HashSet<ObjectId> = HashSet::new();
     for (i, file) in pass.files().iter().enumerate() {
         let in_test_file = match pass.pkg().compiled_go_files.get(i) {
             Some(p) => p.to_string_lossy().ends_with("_test.go"),
@@ -397,7 +408,6 @@ fn find_enums(
                         pkg_consts.push(obj);
                         if in_test_file {
                             test_file_consts.insert(ident.name.to_string());
-                            test_file_const_objs.insert(obj);
                         }
                     }
                     let Some((type_name, member)) = permitted_enum_constant(pass, obj) else {
@@ -420,7 +430,6 @@ fn find_enums(
     }
     let mut found = FoundEnums {
         test_file_consts,
-        test_file_const_objs,
         ..FoundEnums::default()
     };
     if require_iota || reject_bitwise {
@@ -490,10 +499,10 @@ fn find_enums(
 }
 
 fn export_enum_facts(pass: &mut Pass<'_>, found: &FoundEnums) {
+    // A constant of a `_test.go` file can only be named by a package that
+    // sees the test variant, so its fact never misleads a plain importer.
     for (obj, f) in &found.const_facts {
-        if !found.test_file_const_objs.contains(obj) {
-            pass.export_object_fact(*obj, Box::new(f.clone()));
-        }
+        pass.export_object_fact(*obj, Box::new(f.clone()));
     }
     for type_name in &found.emptied {
         pass.export_object_fact(*type_name, Box::new(EnumMembersFact::default()));
@@ -503,12 +512,13 @@ fn export_enum_facts(pass: &mut Pass<'_>, found: &FoundEnums) {
         if !info.members.iter().all(|m| m.pkg_level) {
             continue;
         }
-        // An empty fact (every member in a `_test.go` file): not an enum to
-        // an importer, as with `-i`/`-B` emptying it.
         let mut fact = EnumMembersFact::default();
-        for m in info.members.iter().filter(|m| !found.test_file_consts.contains(&m.name)) {
+        for m in &info.members {
             fact.names.push(m.name.clone());
             fact.name_to_value.insert(m.name.clone(), m.value.clone());
+            if found.test_file_consts.contains(&m.name) {
+                fact.test_names.push(m.name.clone());
+            }
         }
         pass.export_object_fact(*type_name, Box::new(fact));
     }
@@ -516,10 +526,35 @@ fn export_enum_facts(pass: &mut Pass<'_>, found: &FoundEnums) {
 
 fn import_enum_members(pass: &Pass<'_>, type_name: ObjectId) -> Option<EnumMembersFact> {
     let mut fact = EnumMembersFact::default();
-    if pass.import_object_fact(type_name, &mut fact) {
-        return Some(fact);
+    if !pass.import_object_fact(type_name, &mut fact) {
+        return None;
     }
-    None
+    if !fact.test_names.is_empty() && !imports_test_variant(pass, type_name) {
+        // Upstream's plain importer reads the fact of plain `P`: no
+        // `_test.go` members. Left empty, the type is not an enum to it.
+        let test_names: HashSet<String> =
+            std::mem::take(&mut fact.test_names).into_iter().collect();
+        fact.names.retain(|n| !test_names.contains(n));
+        fact.name_to_value.retain(|n, _| !test_names.contains(n));
+    }
+    Some(fact)
+}
+
+/// Whether this package's `import "P"` (P declaring `type_name`) resolves to
+/// `P [P.test]` — go/packages' external test package `P_test [P.test]` —
+/// rather than to plain `P`.
+fn imports_test_variant(pass: &Pass<'_>, type_name: ObjectId) -> bool {
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    let Some(pid) = type_name.pkg(&artifacts.objects) else {
+        return false;
+    };
+    let dep_path = artifacts.packages.get(pid).path();
+    match pass.pkg().imports.get(dep_path) {
+        Some(p) => p.id == format!("{dep_path} [{dep_path}.test]"),
+        None => pass.pkg().pkg_path == format!("{dep_path}_test"),
+    }
 }
 
 /// Enum members read straight out of the declaring package's scope, for a type
