@@ -324,6 +324,62 @@ fn gosec_g124_stays_quiet_for_secure_cookie_literals() {
     }
 }
 
+/// gosec v2.30.0 `cookieBoolValue` (PHASE10-LEDGER linters-b gosec #8): the
+/// Secure / HttpOnly value is what go/ssa stores after lifting — a go/types
+/// constant (`T`, `!F`), a `!` chain over one, or a local whose reaching
+/// definition is one (`f := false; c.Secure = !f`). A `Phi` (a write on one
+/// branch, a loop back edge), a parameter, a global, a conversion, and a
+/// variable whose address escapes (`&t`, a closure) stay unknown, and an
+/// unknown store keeps the previous verdict, while a known later store
+/// overrides the literal either way. A branch that ends in `return` or the
+/// builtin `panic` merges nothing, and `bool(t)` is `t`. A `*http.Cookie`
+/// parameter is reported only once one of its fields is stored. Positions are
+/// the 24 that golangci-lint 2.16.0 reports for the fixture (2.15.0 reports 41).
+#[test]
+fn gosec_g124_resolves_locals_like_lifted_ssa() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/g124locals", "g124_locals.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, i64)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G124:"))
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column)
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (23, 19),   // !t, t := true
+            (61, 19),   // global var
+            (68, 19),   // !param
+            (88, 19),   // write on one branch (Phi)
+            (116, 21),  // &t
+            (124, 21),  // captured by a closure
+            (176, 21),  // bool(B(t)): ChangeType of the Const
+            (185, 21),  // t && t: control flow
+            (199, 21),  // written in the loop
+            (209, 9),   // parameter with a field store
+            (274, 20),  // loop write after the use
+            (292, 21),  // captured by a deferred closure
+            (346, 19),  // for-post write
+            (360, 18),  // named result in a deferring function
+            (373, 21),  // t, _ := ok()
+            (399, 22),  // select comm receives into t
+            (445, 21),  // write in a nested if of a preceding block
+            (469, 19),  // written after the use inside the loop
+            (477, 19),  // range key
+            (500, 19),  // the write before panic never reaches: t is false
+            (535, 21),  // the write leaves the branch by break
+            (542, 15),  // bool(B(t)) beside an identity bool(t)
+            (565, 21),  // a local func named panic does not end the block
+            (570, 19),  // later store makes a secure literal insecure
+        ],
+        "G124 report positions"
+    );
+}
+
 /// G115 is the other SSA analyzer (gosec `conversion_overflow.go` +
 /// `range_analyzer.go`). The fixture marks every conversion `// FINDING` or
 /// `// silent`, and those marks are gated against golangci-lint 2.14.0 by
