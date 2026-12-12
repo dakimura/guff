@@ -133,6 +133,7 @@
 | SHA-256 を sha2 0.10→0.11（SHA-1 も sha1 0.10→0.11）にして、aarch64 で ARMv8 の SHA 命令を使う。0.10 は aarch64 で C の `asm` feature が無いとソフトウェア実装で、キャッシュの効いた run の CPU の 16% が `compress256` だった。0.11 は実行時検出（`cpufeatures`）で純 Rust の intrinsics を使い、Windows や SHA 拡張の無い CPU では従来どおりソフトウェアに落ちる（V9-65。依存の更新だけ） | — | — | 0（`Cargo.toml` 6 本と `Cargo.lock`。digest 0.10 系の重複依存も消えた。コード変更なし） | キャッシュの効いた run の instructions が prometheus 3.30〜3.67→2.51〜2.53G（−24%）・buildkit 3.22〜3.55→2.54〜2.56G（−21%）・cluster-api 4.43〜4.93→3.27〜3.31G（−26%）、user CPU 0.14→0.10s・0.13→0.09s・0.18〜0.20→0.12s、wall 0.08→0.07s・0.08→0.07s・0.09〜0.10→0.08s（全ペア同符号）。編集直後の run −2.5〜−5%、`--no-cache` −0.4〜−0.8%（instructions）。出力は 3 repo の warm／編集直後／`--no-cache` で一致、キャッシュのファイル名（SHA-256 の鍵）も main と同一 |
 | 生成ファイル判定（`generated::is_generated`。formatter と `exclusions.generated` の両方が呼ぶ）が、ファイル全体を `String::from_utf8_lossy` で検証してから行に分けていたのを、`\n` で分けて 1 行ずつ lossy にする。走査は package 句の数行先で止まるので、残りの検証が丸ごと無駄だった（V9-66。仕事量） | — | — | 0（`generated.rs` の `lossy_lines` と呼び出し 2 箇所） | キャッシュの効いた run の instructions が prometheus 2.50〜2.52→2.43〜2.45G（−2.5%）・buildkit 2.53〜2.55→2.48〜2.50G（−1.8%）・cluster-api 3.25〜3.29→3.17〜3.21G（−2.2%）（全 15 ペア同符号）。wall は 0.07〜0.08s で中立。出力は 3 repo の warm と cold で一致 |
 | 複数 formatter の check キャッシュを、formatter ごとのレコード（1 ファイルにつき formatter 数だけ open／create）から、formatter の組とソースを鍵にした 1 本の合成レコードにまとめる（V9-67。仕事量） | — | — | 0（`fmt_cache.rs` の `get_multi`／`put_multi`、`check_file_multi`） | キャッシュの効いた run の instructions が prometheus 2.40〜2.77→2.12〜2.13G（−12%）・buildkit 2.42〜2.75→2.22〜2.23G（−8%）・cluster-api 3.13〜3.61→2.73〜2.75G（−13%）（全 15 ペア同符号）。cache 有りの cold も 102.9〜103.1→101.6〜101.8G（−1.3%、作るファイル 1,992→664）。wall は中立。出力は 3 repo の warm と cold で一致 |
+| issue キャッシュの鍵（グラフ鍵の package digest・self-hash・action id・direct/all の依存 hash）を、行ごとの `format!` で String を作ってから hasher に渡していたのを、同じバイト列を断片のまま渡す（整数は stack 上で 10 進化）。`deps` と `compiled_go_files` の複製、依存 hash の `String` 複製もやめる（V9-68。仕事量） | — | — | 0（`guff-runner/src/cache.rs` の `sha_line`・`decimal`） | キャッシュの効いた run の instructions が prometheus 2.12〜2.13→1.89〜1.90G（−11%）・buildkit 2.32〜2.33→2.08〜2.09G（−10%）・cluster-api 2.80→2.40〜2.41G（−14%）（r2〜r6 の全 15 ペア同符号）。wall は中立。出力と、キャッシュディレクトリのファイル名集合（＝鍵）は 3 repo で main と一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2676,6 +2677,27 @@ V9-66 の「次の候補」を、warm profile（prometheus のフル config、�
 open が減った割に instructions の減りが大きいのは、`/usr/bin/time -l` の instructions retired にカーネル側（APFS の lookup・create）が含まれるためと見られます。
 
 **次の候補**: `graph_key_for_packages` の `format!`（鍵を変えずに hasher へ直接書く。CPU 約 7%、rayon 内）。`IssueCache::action_id` 0.026s（`self_hash` の open と読み込み）。
+
+### V9-68 — issue キャッシュの鍵を `format!` 無しで hasher に流す（**完了 / 2026-12-12。キャッシュの効いた run の instructions −10〜−14%**）
+
+V9-67 の「次の候補」の 1 つ目です。`graph_key_for_packages` は、キャッシュの効いた run でグラフの全 package（prometheus で 1,600 余り）について、`package_graph_digest` を呼びます。この関数は、依存 1 本ごと・ファイル 1 本ごとに `format!` で 1 行の `String` を作っていました。ファイルの行には `u128` の mtime（ns）も入ります。同じ形は `self_hash`・`action_id`・`compute_pkg_hashes` にもありました。後者は `pkg.deps` を丸ごと `clone` し、依存ごとに registry の hash を `String` で複製していました。
+
+**直し方**: 行の断片（定数・`&str`・`to_string_lossy` の `Cow`・10 進数字）を順に `update` して、最後に `\n` を渡します（`sha_line`）。整数は stack のバッファに 10 進で書きます（`decimal`。u64 に収まる値は 128 bit の除算を避ける）。並べ替えは参照の Vec で行い、順序は値の Vec と同じです。**鍵のバイト列は変えていません**。変えると、全ユーザーのキャッシュが黙って cold になるからです。`DEP_HASH_REGISTRY_SCHEMA` も上げていません。
+- テスト: `piecewise_keys_match_the_format_built_keys` は、変更前の `format!` 実装をテスト内に逐語で残し、4 つの関数の出力が一致することを確かめます。入力は、並びの崩れた複数ファイル・空ファイル・重複して並びの崩れた deps・`unsafe`・registry に有る依存と無い依存・非 UTF-8 のファイル名・空 package です。`decimal_matches_format` は、0・u64 の境界の前後・`u128::MAX` を `to_string` と照合します。
+
+**同一性**: 3 repo（prometheus 168 行・buildkit 18 行・cluster-api 1,958 行）で、warm の出力を main と sort して比べ、一致しました。各バイナリの `GUFF_CACHE` に作られたファイルの名前集合（3,342／3,875／3,655 本。名前が鍵そのもの）も一致しました。
+
+実測（release ビルド 2 本を交互に 6 ラウンド、順序はラウンドごとに入れ替え。go1.27.1。各バイナリが自分の GUFF_CACHE を持ち、事前に 2 回ずつ走らせて温めた。r1 は main 側が膨らむ既知の外れなので、範囲は r2〜r6）。
+
+| | main | after |
+|---|---:|---:|
+| prometheus warm（wall／instructions） | 0.07s／2.12〜2.13G | 0.07s／1.89〜1.90G |
+| buildkit warm | 0.07s／2.32〜2.33G | 0.07s／2.08〜2.09G |
+| cluster-api warm | 0.08s／2.80G | 0.07〜0.08s／2.40〜2.41G |
+
+profile の `format_inner` 約 0.013s（CPU 約 7%）から見積もった以上に減りました。`u128` の `Display` が 128 bit 除算を桁ごとに呼ぶ分が、profile では `format_inner` の外に出ていたと見られます。wall は 0.07s の解像度では動きません（digest は rayon 内）。
+
+**次の候補**: `IssueCache::action_id` 0.026s（`self_hash` の open と読み込み）。`graph_key_for_packages` の `stat`（鍵の入力そのもの。減らすには鍵の設計を変える必要がある）。
 
 ## 4. 次のセッションへの引き継ぎ
 
