@@ -24,3 +24,8 @@ v191/is.go        crates/guff-error/tests/testdata/errorlint/v191/is.go
 # errors.AsType[T](err) in place (the fix tier sees it) — compound conditions,
 # else-if chains, `_` names, `=` assignment, and assertions split across lines.
 v191/assert.go    crates/guff-error/tests/testdata/errorlint/v191/assert.go
+# go-errorlint v1.9.1: the type-switch and value-switch fixes (printed with an
+# empty FileSet; the binding renamed by object on a copy) — several types per
+# clause, nil cases, shadowing, nested switches, init statements, multi-line bodies.
+v191/switch.go    crates/guff-error/tests/testdata/errorlint/v191/switch.go
+v191/switchnested.go  crates/guff-error/tests/testdata/errorlint/v191/switchnested.go

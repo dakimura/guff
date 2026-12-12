@@ -40250,3 +40250,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 依存の `_test.go` にあるメンバ: guff は `filter_duplicate_packages` で `P` を `P [P.test]` に置き換え、importer の fact もそちらから引く。そのため test ファイルの定数が importer 側のメンバに混ざっていた（`-i`/`-B` で exhaustive が typed import をたどるようになって表に出た。contextcheck 有効時は既存差）。上流の plain importer は plain `P` の fact を見るが、外部テスト（`P_test [P.test]`）は `P [P.test]` の fact を見て test のメンバも数える。`EnumMembersFact` に `_test.go` のメンバ名（`test_names`）を持たせ、importer の `import "P"` が `P [P.test]` に解決されるときだけ残す（それ以外は外す。メンバが test にしか無い型は空＝enum でない）。reviewer subagent と PR レビューの指摘。golden に `dep/x_test.go` を足し、既定設定＋contextcheck でも 2.16.0 と 17 件一致を実測。
 - 新 golden `exhaustive-v018-iotabitwise-{i,B,iB}`（14／17／11 keys、自前 shapes・dep パッケージ（`dep_test.go` 付き）・v0.18 testdata の enum/iotavalue/filemode.go）は 2.16.0 と完全一致。
 - 残り（#4）: module 外（std を含む）の定数は fact が無く、どちらも使わない扱いになる。`Y(fs.ModeDir)` や `Y(time.Saturday)+3` で上流と違う（台帳に実測）。依存のソースから fact を作る経路が要る（L、DEFERRED）。
+
+### 2026-12-12 — errorlint の type switch／値 switch の fix（Phase 10 linters-c errorlint #8）
+
+- go-errorlint v1.9.1 は type switch を `{ var e *T; var e1 *U; switch { case errors.As(err, &e): … } }` に、値 switch を `switch init; { case errors.Is(err, X): … }` に書き換える fix を出す。どちらも新しく組んだ AST に元の case 型・本体・switch 対象を入れ、`printer.Fprint(&buf, token.NewFileSet(), node)` で文字列にする。空の FileSet なので元の位置はどれも行 0 になり、本体の改行・空行・コメントは残らない。guff はこれまで両方とも fix を出していなかった。`errorlint_switch_fix.rs` で同じ AST を組み、guff の printer 移植に空の `FileSet` を渡して描画する。
+- 改名は v1.9.1 と同じくオブジェクトで照合する。`Info.Implicits[clause]` を `Uses` する ident だけを、case 本体のコピーの上で改名する。そのため `nameHolder{e: e}` のキーや `h.e`、内側で shadow した `e` は残る。上流の癖もそのまま移した: clause の改名先は最初の型の変数、`case nil` が先頭の clause では `""` に改名されて `use()` になる、type switch の init 文は落ちる（値 switch は残る）、`switch err := err.(type)` は fix なし。
+- golden `errorlint` に `v191/switch.go`（13 形、14 keys）と `v191/switchnested.go` を足した。switchnested.go は入れ子の type switch で、2 つの fix が重なり、golangci はそのファイルの errorlint の edit を全部捨てる（同じファイルの値 switch も）。79 keys で 2.16.0 と一致する。fix tier では errorlint 4 case がすべて 2.16.0 とバイト一致になり、pending 4 本を削除した（fix 後に木がビルドできないのは、上流も `errors` の import を足さないため）。
+
