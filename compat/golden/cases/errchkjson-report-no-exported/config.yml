@@ -1,0 +1,18 @@
+# Golden case: errchkjson with report-no-exported. An unchecked call on a
+# struct without exported fields gets two findings at one position ("does not
+# contain any exported field" and "is not checked: struct does not export any
+# field"); uniq-by-line is off so both are compared.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errchkjson
+  settings:
+    errchkjson:
+      report-no-exported: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

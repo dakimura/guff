@@ -1,2 +1,7 @@
 # The isolate fixture, so the two tiers cannot drift.
 bad.go  compat/isolate/fixtures/errchkjson/bad.go
+# Where upstream v0.5.0 looks for JSON calls (statements, assignments, var
+# declarations, multi-value assignments, other positions, return statements,
+# conversions, method expressions). Shared with the Rust unit test and with
+# the errchkjson-* setting cases.
+traversal/traversal.go  crates/guff-error/tests/testdata/errchkjson/traversal.go

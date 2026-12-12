@@ -1,0 +1,48 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh errchkjson-report-no-exported
+# Produced by running golangci-lint on compat/golden/cases/errchkjson-report-no-exported/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+traversal/traversal.go:35:12:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+traversal/traversal.go:37:18:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+traversal/traversal.go:41:2:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+traversal/traversal.go:42:2:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+traversal/traversal.go:43:8:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+traversal/traversal.go:44:5:errchkjson::Error return value of `encoding/json.MarshalIndent` is not checked: unsafe type `float64` found
+traversal/traversal.go:45:8:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+traversal/traversal.go:46:5:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `float64` found
+traversal/traversal.go:51:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+traversal/traversal.go:57:6:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+traversal/traversal.go:58:6:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `float64` found
+traversal/traversal.go:65:13:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+traversal/traversal.go:66:12:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `float64` found
+traversal/traversal.go:74:13:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+traversal/traversal.go:75:13:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+traversal/traversal.go:77:10:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `float64` found
+traversal/traversal.go:85:10:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+traversal/traversal.go:96:33:errchkjson::`(*encoding/json.Encoder).Encode` for unsupported type `chan int` found
+traversal/traversal.go:114:13:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+traversal/traversal.go:119:3:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+traversal/traversal.go:120:10:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+traversal/traversal.go:126:3:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+traversal/traversal.go:133:12:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+traversal/traversal.go:134:14:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `float64` found
+traversal/traversal.go:142:2:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+traversal/traversal.go:143:6:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `float64` found
+traversal/traversal.go:146:13:errchkjson::`(*encoding/json.Encoder).Encode` for unsupported type `chan int` found
+traversal/traversal.go:151:2:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+traversal/traversal.go:151:2:errchkjson::Error return value of `encoding/json.Marshal` is not checked: struct does not export any field
+traversal/traversal.go:152:9:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+traversal/traversal.go:152:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: struct does not export any field
+traversal/traversal.go:153:12:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+traversal/traversal.go:155:10:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+traversal/traversal.go:156:2:errchkjson::Error argument passed to `(*encoding/json.Encoder).Encode` does not contain any exported field
+traversal/traversal.go:156:2:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: struct does not export any field
+traversal/traversal.go:157:2:errchkjson::Error argument passed to `(*encoding/json.Encoder).Encode` does not contain any exported field
+traversal/traversal.go:157:2:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: struct does not export any field
+traversal/traversal.go:162:2:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `error` found
+traversal/traversal.go:162:17:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+traversal/traversal.go:163:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked

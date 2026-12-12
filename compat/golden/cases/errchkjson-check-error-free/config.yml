@@ -1,0 +1,17 @@
+# Golden case: errchkjson with check-error-free-encoding (golangci maps it to
+# the analyzer's omit-safe=false), so a checked error on a safe argument is
+# reported — which is where the traversal's checked / used distinction shows.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errchkjson
+  settings:
+    errchkjson:
+      check-error-free-encoding: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

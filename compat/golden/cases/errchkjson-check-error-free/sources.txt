@@ -1,0 +1,2 @@
+# Same files as the errchkjson case; only the setting differs.
+traversal/traversal.go  crates/guff-error/tests/testdata/errchkjson/traversal.go
