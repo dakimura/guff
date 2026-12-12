@@ -5,3 +5,10 @@ bad.go  compat/isolate/fixtures/errchkjson/bad.go
 # conversions, method expressions). Shared with the Rust unit test and with
 # the errchkjson-* setting cases.
 traversal/traversal.go  crates/guff-error/tests/testdata/errchkjson/traversal.go
+# Type verdicts (jsonSafeArg / jsonSafe / jsonSafeStruct / jsonSafeMapKey):
+# aliases of pointer types, method signatures, map keys, recursion.
+types/types.go  crates/guff-error/tests/testdata/errchkjson/types.go
+# Upstream v0.5.0 testdata run with the analyzer's default omit-safe=false
+# there; under golangci's default (omit-safe) it measures the verdicts.
+upstream/nosafe/a.go  crates/guff-error/tests/testdata/errchkjson/upstream/nosafe/a.go
+upstream/nosafe/v1.go  crates/guff-error/tests/testdata/errchkjson/upstream/nosafe/v1.go

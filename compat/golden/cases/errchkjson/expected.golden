@@ -45,3 +45,159 @@ traversal/traversal.go:157:2:errchkjson::Error return value of `(*encoding/json.
 traversal/traversal.go:162:2:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `error` found
 traversal/traversal.go:162:17:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
 traversal/traversal.go:163:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:97:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:99:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.PR` found
+types/types.go:101:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:102:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.AR` found
+types/types.go:103:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.PR` found
+types/types.go:104:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.PR` found
+types/types.go:106:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+types/types.go:110:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+types/types.go:111:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:112:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:113:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:114:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:115:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+types/types.go:122:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.textKey` as map key found
+types/types.go:123:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:124:9:errchkjson::`encoding/json.Marshal` for unsupported type `bool` as map key found
+types/types.go:125:9:errchkjson::`encoding/json.Marshal` for unsupported type `[2]int` as map key found
+types/types.go:126:9:errchkjson::`encoding/json.Marshal` for unsupported type `*int` as map key found
+types/types.go:127:9:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+types/types.go:128:9:errchkjson::`encoding/json.Marshal` for unsupported type `bool` as map key found
+types/types.go:129:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.appender` as map key found
+types/types.go:133:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:134:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.appender` found
+types/types.go:135:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.marshalerIface` found
+types/types.go:136:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:137:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:138:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:139:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.prj` found
+types/types.go:140:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:144:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.node` found
+types/types.go:145:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.tree` found
+types/types.go:146:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.list` found
+types/types.go:148:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.ptrSelf` found
+types/types.go:149:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.a` found
+types/types.go:150:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/types.node` found
+types/types.go:155:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `error` found
+types/types.go:156:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:157:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+types/types.go:158:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+types/types.go:159:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` found
+upstream/nosafe/a.go:32:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:33:2:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:38:9:errchkjson::Error return value of `encoding/json.MarshalIndent` is not checked
+upstream/nosafe/a.go:39:2:errchkjson::Error return value of `encoding/json.MarshalIndent` is not checked
+upstream/nosafe/a.go:44:6:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+upstream/nosafe/a.go:45:2:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+upstream/nosafe/a.go:50:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:55:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:60:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:65:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:70:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:75:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:80:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:85:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:90:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:95:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:100:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:105:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:110:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:115:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:120:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:125:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:130:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:135:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:140:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:159:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:178:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:183:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:188:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:193:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:198:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:203:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:208:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:256:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:356:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:398:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/a.go:409:2:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float32` found
+upstream/nosafe/a.go:410:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float32` found
+upstream/nosafe/a.go:416:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+upstream/nosafe/a.go:421:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float32` found
+upstream/nosafe/a.go:426:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+upstream/nosafe/a.go:431:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float32` found
+upstream/nosafe/a.go:436:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+upstream/nosafe/a.go:443:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float32` found
+upstream/nosafe/a.go:450:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+upstream/nosafe/a.go:455:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float32` found
+upstream/nosafe/a.go:460:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+upstream/nosafe/a.go:465:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `interface{}` as map key found
+upstream/nosafe/a.go:470:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `fmt.Stringer` as map key found
+upstream/nosafe/a.go:475:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `encoding/json.Number` found
+upstream/nosafe/a.go:480:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `encoding/json.Number` found
+upstream/nosafe/a.go:485:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `encoding/json.Number` as map key found
+upstream/nosafe/a.go:490:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `encoding/json.Number` found
+upstream/nosafe/a.go:495:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `interface{}` found
+upstream/nosafe/a.go:500:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `interface{}` found
+upstream/nosafe/a.go:505:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `fmt.Stringer` found
+upstream/nosafe/a.go:512:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `interface{}` found
+upstream/nosafe/a.go:517:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/upstream/nosafe.marshalText` found
+upstream/nosafe/a.go:522:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/upstream/nosafe.marshalText` as map key found
+upstream/nosafe/a.go:527:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/upstream/nosafe.marshalJSON` found
+upstream/nosafe/a.go:532:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/upstream/nosafe.marshalJSON` as map key found
+upstream/nosafe/a.go:544:2:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:545:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:546:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:548:12:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:551:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` found
+upstream/nosafe/a.go:552:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` found
+upstream/nosafe/a.go:561:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:562:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:566:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` found
+upstream/nosafe/a.go:567:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` found
+upstream/nosafe/a.go:571:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:572:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:576:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` found
+upstream/nosafe/a.go:577:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` found
+upstream/nosafe/a.go:583:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:584:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` found
+upstream/nosafe/a.go:590:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` found
+upstream/nosafe/a.go:591:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` found
+upstream/nosafe/a.go:595:9:errchkjson::`encoding/json.Marshal` for unsupported type `bool` as map key found
+upstream/nosafe/a.go:596:11:errchkjson::`encoding/json.Marshal` for unsupported type `bool` as map key found
+upstream/nosafe/a.go:600:9:errchkjson::`encoding/json.Marshal` for unsupported type `float32` as map key found
+upstream/nosafe/a.go:601:11:errchkjson::`encoding/json.Marshal` for unsupported type `float32` as map key found
+upstream/nosafe/a.go:605:9:errchkjson::`encoding/json.Marshal` for unsupported type `float64` as map key found
+upstream/nosafe/a.go:606:11:errchkjson::`encoding/json.Marshal` for unsupported type `float64` as map key found
+upstream/nosafe/a.go:610:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` as map key found
+upstream/nosafe/a.go:611:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex64` as map key found
+upstream/nosafe/a.go:615:9:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` as map key found
+upstream/nosafe/a.go:616:11:errchkjson::`encoding/json.Marshal` for unsupported type `complex128` as map key found
+upstream/nosafe/a.go:620:9:errchkjson::`encoding/json.Marshal` for unsupported type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/upstream/nosafe.structKey` as map key found
+upstream/nosafe/a.go:621:11:errchkjson::`encoding/json.Marshal` for unsupported type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/upstream/nosafe.structKey` as map key found
+upstream/nosafe/a.go:625:9:errchkjson::`encoding/json.Marshal` for unsupported type `func()` found
+upstream/nosafe/a.go:626:11:errchkjson::`encoding/json.Marshal` for unsupported type `func()` found
+upstream/nosafe/a.go:630:9:errchkjson::`encoding/json.Marshal` for unsupported type `chan struct{}` found
+upstream/nosafe/a.go:631:11:errchkjson::`encoding/json.Marshal` for unsupported type `chan struct{}` found
+upstream/nosafe/a.go:635:9:errchkjson::`encoding/json.Marshal` for unsupported type `unsafe.Pointer` found
+upstream/nosafe/a.go:636:11:errchkjson::`encoding/json.Marshal` for unsupported type `unsafe.Pointer` found
+upstream/nosafe/v1.go:85:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsupported type `chan int` found
+upstream/nosafe/v1.go:87:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsupported type `chan int` found
+upstream/nosafe/v1.go:89:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsupported type `chan int` found
+upstream/nosafe/v1.go:91:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsupported type `chan int` found
+upstream/nosafe/v1.go:95:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/v1.go:98:11:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+upstream/nosafe/v1.go:131:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/v1.go:132:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/upstream/nosafe.pointerReceiver` found
+upstream/nosafe/v1.go:135:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `github.com/dakimura/guff/compat/isolate/fixtures/errchkjson/upstream/nosafe.recursive` found
+upstream/nosafe/v1.go:137:11:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+upstream/nosafe/v1.go:139:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+upstream/nosafe/v1.go:141:11:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+upstream/nosafe/v1.go:148:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/nosafe/v1.go:159:8:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+upstream/nosafe/v1.go:160:8:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `float64` found
+upstream/nosafe/v1.go:161:5:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+upstream/nosafe/v1.go:168:6:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked
+upstream/nosafe/v1.go:169:10:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+upstream/nosafe/v1.go:174:10:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found

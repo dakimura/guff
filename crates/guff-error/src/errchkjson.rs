@@ -5,25 +5,28 @@
 //! Settings: `linters.settings.errchkjson.check-error-free-encoding` /
 //! `report-no-exported`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use guff::ast::{AssignStmt, CallExpr, Expr, Ident};
+use guff::doc::comment::{is_digit, is_letter};
 use guff::walk::{self, NodeRef};
 use guff_analysis::code;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::alias::unalias_readonly;
-use guff_types::arena::{ObjectData, TypeArena, TypeData, TypeId};
-use guff_types::array::array_elem;
+use guff_types::arena::{ObjectArena, ObjectData, ObjectId, PackageArena, TypeArena, TypeData, TypeId};
+use guff_types::array::{array_elem, array_len};
 use guff_types::basic::{basic_info, basic_kind, BasicKind, IS_BOOLEAN, IS_COMPLEX, IS_INTEGER, IS_STRING};
 use guff_types::lookup::{lookup_field_or_method, LookupResult};
 use guff_types::map::{map_elem, map_key};
 use guff_types::pointer::pointer_elem;
+use guff_types::predicates::identical;
 use guff_types::r#struct::{struct_field, struct_num_fields, struct_tag};
 use guff_types::slice::slice_elem;
 use guff_types::operand::OperandMode;
 use guff_types::selection::SelectionKind;
+use guff_types::tuple::{tuple_at, tuple_len};
 use guff_types::typestring::type_string;
 
 use crate::util::{type_of, unparen};
@@ -59,244 +62,886 @@ enum ErrorTarget {
     ErrorUsed,
 }
 
+/// Upstream's error kinds (`unsupportedError`, `demotedError`,
+/// `noexportedError` and plain `fmt.Errorf` = unsafe). encoding/json/v2's
+/// `versionError` only arises from the v2 struct checks (ledger #3/#4).
+#[derive(Clone, Debug)]
 enum JsonErr {
-    Unsupported(String),
-    NoExported,
+    /// Encoding may fail.
     Unsafe(String),
+    /// Encoding always fails (`unsupportedError`).
+    Unsupported(String),
+    /// An unsupported error turned into an unsafe one (`demotedError`).
+    Demoted(String),
+    /// `noexportedError`: a struct without exported fields.
+    NoExported,
+}
+
+impl JsonErr {
+    fn is_unsupported(&self) -> bool {
+        matches!(self, JsonErr::Unsupported(_))
+    }
+
+    fn is_demoted(&self) -> bool {
+        matches!(self, JsonErr::Demoted(_))
+    }
 }
 
 impl std::fmt::Display for JsonErr {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            JsonErr::Unsupported(s) | JsonErr::Unsafe(s) => write!(f, "{s}"),
+            JsonErr::Unsupported(s) | JsonErr::Unsafe(s) | JsonErr::Demoted(s) => write!(f, "{s}"),
             JsonErr::NoExported => write!(f, "struct does not export any field"),
         }
     }
 }
 
-fn json_tag_name(tag: &str) -> Option<&str> {
-    // reflect.StructTag.Get("json") — tags are raw like `json:"name,omitempty" xml:"..."`.
-    for part in tag.split_whitespace() {
-        let Some((key, val)) = part.split_once(':') else {
-            continue;
-        };
-        if key != "json" {
-            continue;
+type SafeResult = Result<(), JsonErr>;
+
+fn is_unsupported(r: &SafeResult) -> bool {
+    matches!(r, Err(e) if e.is_unsupported())
+}
+
+fn is_demoted(r: &SafeResult) -> bool {
+    matches!(r, Err(e) if e.is_demoted())
+}
+
+/// Upstream `demoteUnsupported` (without the v2 `versionError` arm).
+fn demote_unsupported(r: SafeResult) -> SafeResult {
+    match r {
+        Err(JsonErr::Unsupported(s)) => Err(JsonErr::Demoted(s)),
+        r => r,
+    }
+}
+
+/// Upstream `combineErrors` for encoding/json: the first unsupported error,
+/// otherwise the first error.
+fn combine_errors(errs: [SafeResult; 2]) -> SafeResult {
+    let mut first = None;
+    for err in errs {
+        let Err(e) = err else { continue };
+        if e.is_unsupported() {
+            return Err(e);
         }
-        let val = val.trim_matches('"');
-        return Some(val.split(',').next().unwrap_or(val));
+        if first.is_none() {
+            first = Some(e);
+        }
+    }
+    first.map_or(Ok(()), Err)
+}
+
+/// Upstream `goVersions`: a set of versions of encoding/json.
+type GoVersions = u8;
+/// encoding/json/v2 of Go 1.26 (GOEXPERIMENT=jsonv2), or encoding/json based
+/// on it.
+const GO126: GoVersions = 1;
+/// encoding/json/v2 as of Go 1.27, or encoding/json based on it (the default
+/// as of Go 1.27).
+const GO127: GoVersions = 2;
+/// encoding/json not based on encoding/json/v2.
+const LEGACY_V1: GoVersions = 4;
+const ALL_VERSIONS_V1: GoVersions = LEGACY_V1 | GO126 | GO127;
+/// Upstream `versionsV1`.
+const VERSIONS_V1: [GoVersions; 3] = [LEGACY_V1, GO126, GO127];
+
+/// Go `reflect.StructTag.Get`.
+fn struct_tag_get(tag: &str, key: &str) -> String {
+    let b = tag.as_bytes();
+    let mut i = 0;
+    loop {
+        while i < b.len() && b[i] == b' ' {
+            i += 1;
+        }
+        if i >= b.len() {
+            return String::new();
+        }
+        let start = i;
+        while i < b.len() && b[i] > b' ' && b[i] != b':' && b[i] != b'"' && b[i] != 0x7f {
+            i += 1;
+        }
+        if i == start || i + 1 >= b.len() || b[i] != b':' || b[i + 1] != b'"' {
+            return String::new();
+        }
+        let name = &tag[start..i];
+        i += 1;
+        let qstart = i;
+        i += 1;
+        while i < b.len() && b[i] != b'"' {
+            if b[i] == b'\\' {
+                i += 1;
+            }
+            i += 1;
+        }
+        if i >= b.len() {
+            return String::new();
+        }
+        let qvalue = &tag[qstart..=i];
+        i += 1;
+        if name == key {
+            return guff_gostd::strconv::unquote(qvalue).unwrap_or_default();
+        }
+    }
+}
+
+/// Upstream `parseJSONTag`.
+fn parse_json_tag(tag: &str) -> (&str, Vec<&str>) {
+    match tag.split_once(',') {
+        None => (tag, Vec::new()),
+        Some((name, rest)) => (name, rest.split(',').collect()),
+    }
+}
+
+fn is_letter_or_digit(r: char) -> bool {
+    r == '_' || is_letter(r) || r.is_numeric()
+}
+
+/// Upstream `consumeTagOptionValue`.
+fn consume_tag_option_value(input: &str) -> (String, usize, bool) {
+    let i = input.find(',').unwrap_or(input.len());
+    let Some(r) = input.chars().next() else {
+        return (String::new(), i, false);
+    };
+    if r == '_' || is_letter(r) {
+        let n = input.len() - input.trim_start_matches(is_letter_or_digit).len();
+        return (input[..n].to_string(), n, true);
+    }
+    if r != '\'' {
+        return (String::new(), i, false);
+    }
+    let mut in_escape = false;
+    let mut b = String::from("\"");
+    let mut n = 1;
+    while input.len() > n {
+        let r = input[n..].chars().next().unwrap();
+        let rn = r.len_utf8();
+        if in_escape {
+            if r == '\'' {
+                b.pop();
+            }
+            in_escape = false;
+        } else if r == '\\' {
+            in_escape = true;
+        } else if r == '"' {
+            b.push('\\');
+        } else if r == '\'' {
+            b.push('"');
+            n += 1;
+            return match guff_gostd::strconv::unquote(&b) {
+                Ok(out) => (out, n, true),
+                Err(_) => (String::new(), i, false),
+            };
+        }
+        b.push_str(&input[n..n + rn]);
+        n += rn;
+    }
+    (String::new(), i, false)
+}
+
+/// Upstream `formatOptionWithValue`.
+fn format_option_with_value(tag: &str) -> Option<String> {
+    let mut rest = tag.split_once(',').map(|(_, r)| r);
+    while let Some(r) = rest {
+        let mut cur = r;
+        if let Some(value) = r.strip_prefix("format:") {
+            let (v, n, ok) = consume_tag_option_value(value);
+            if ok && !v.is_empty() {
+                return Some(format!("format:{}", &value[..n]));
+            }
+            cur = &value[n..];
+        }
+        rest = cur.split_once(',').map(|(_, r)| r);
     }
     None
 }
 
-fn has_marshaler_method(pass: &Pass<'_>, typ: TypeId, name: &str) -> bool {
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let mut types = artifacts.types.clone();
-    match lookup_field_or_method(
-        &mut types,
-        &artifacts.objects,
-        &artifacts.packages,
-        typ,
-        true,
-        None,
-        name,
-    ) {
-        LookupResult::Found { obj, .. } => matches!(artifacts.objects.get(obj), ObjectData::Func(_)),
-        _ => false,
+/// Upstream `isValidNameV1`.
+fn is_valid_name_v1(name: &str) -> bool {
+    name.chars().all(|r| {
+        "!#$%&()*+-./:;<=>?@[]^_{|}~ ".contains(r) || is_letter(r) || is_digit(r)
+    })
+}
+
+/// Upstream `parseJSONTagV1`: the JSON object name, whether the tag gives a
+/// valid one, and the options (only for the versions based on
+/// encoding/json/v2).
+fn parse_json_tag_v1(mut tag: &str, version: GoVersions) -> (String, bool, HashSet<String>) {
+    if version == LEGACY_V1 {
+        let (name, _) = parse_json_tag(tag);
+        return (name.to_string(), !name.is_empty() && is_valid_name_v1(name), HashSet::new());
     }
-}
-
-fn implements_text_or_json_marshaler(pass: &Pass<'_>, typ: TypeId) -> bool {
-    has_marshaler_method(pass, typ, "MarshalJSON")
-        || has_marshaler_method(pass, typ, "MarshalText")
-}
-
-fn type_name_string(pass: &Pass<'_>, typ: TypeId) -> String {
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return "<unknown>".into();
-    };
-    type_string(
-        &artifacts.types,
-        &artifacts.objects,
-        &artifacts.packages,
-        typ,
-        None,
-    )
-}
-
-fn json_safe_map_key(pass: &Pass<'_>, typ: TypeId) -> Result<(), JsonErr> {
-    if implements_text_or_json_marshaler(pass, typ) {
-        return Err(JsonErr::Unsafe(format!(
-            "unsafe type `{}` as map key found",
-            type_name_string(pass, typ)
-        )));
-    }
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return Err(JsonErr::Unsafe("unsafe type as map key found".into()));
-    };
-    let ut = typ.underlying(&artifacts.types);
-    match artifacts.types.get(ut) {
-        TypeData::Basic(_) => {
-            let info = basic_info(&artifacts.types, ut);
-            if info.contains(IS_STRING)
-                && type_name_string(pass, typ) == "encoding/json.Number"
-            {
-                return Err(JsonErr::Unsafe(format!(
-                    "unsafe type `{}` as map key found",
-                    type_name_string(pass, typ)
-                )));
-            }
-            if info.contains(IS_INTEGER) || info.contains(IS_STRING) {
-                return Ok(());
-            }
-            Err(JsonErr::Unsupported(format!(
-                "unsupported type `{}` as map key found",
-                type_name_string(pass, typ)
-            )))
+    // As of Go 1.27, only the value of the `format` option may be quoted.
+    let consume = |tag: &str, allow_quoted: bool| -> (String, usize, bool) {
+        if !allow_quoted && version != GO126 && tag.starts_with('\'') {
+            let n = tag.find(',').unwrap_or(tag.len());
+            return (String::new(), n, false);
         }
-        TypeData::Interface(_) => Err(JsonErr::Unsafe(format!(
-            "unsafe type `{}` as map key found",
-            type_name_string(pass, typ)
-        ))),
-        _ => Err(JsonErr::Unsupported(format!(
-            "unsupported type `{}` as map key found",
-            type_name_string(pass, typ)
-        ))),
+        consume_tag_option_value(tag)
+    };
+    let mut name = String::new();
+    let mut has_name = false;
+    if !tag.is_empty() && !tag.starts_with(',') {
+        let n = match tag.find([',', '\\', '\'', '"', '`']) {
+            None => {
+                name = tag.to_string();
+                has_name = true;
+                tag.len()
+            }
+            Some(n) if tag.as_bytes()[n] == b',' => {
+                name = tag[..n].to_string();
+                has_name = true;
+                n
+            }
+            Some(_) => {
+                let (v, n, ok) = consume(tag, false);
+                name = v;
+                has_name = ok;
+                n
+            }
+        };
+        tag = &tag[n..];
+    }
+    let mut options = HashSet::new();
+    while !tag.is_empty() {
+        tag = tag.strip_prefix(',').unwrap_or(tag);
+        let (option, n, _) = consume(tag, false);
+        tag = &tag[n..];
+        if let Some(value) = tag.strip_prefix(':') {
+            if option == "case" || option == "format" {
+                tag = value;
+                let (v, n, ok) = consume(value, option == "format");
+                if ok && (!v.is_empty() || version == GO126 || option == "case") {
+                    tag = &tag[n..];
+                }
+            }
+        }
+        options.insert(option);
+    }
+    (name, has_name, options)
+}
+
+/// Upstream `dominantFields`.
+fn dominant_fields(fields: &[FieldV1]) -> Vec<bool> {
+    let mut by_name: Vec<(&str, Vec<usize>)> = Vec::new();
+    for (i, f) in fields.iter().enumerate() {
+        match by_name.iter_mut().find(|(n, _)| *n == f.name) {
+            Some((_, v)) => v.push(i),
+            None => by_name.push((&f.name, vec![i])),
+        }
+    }
+    let key = |i: usize| (fields[i].path.len(), !fields[i].has_name);
+    let mut dominant = vec![false; fields.len()];
+    for (_, mut fs) in by_name {
+        fs.sort_by_key(|&i| key(i));
+        if fs.len() == 1 || key(fs[0]) != key(fs[1]) {
+            dominant[fs[0]] = true;
+        }
+    }
+    dominant
+}
+
+/// Upstream `fieldV1`.
+#[derive(Clone)]
+struct FieldV1 {
+    typ: TypeId,
+    path: Vec<usize>,
+    name: String,
+    has_name: bool,
+    via_ptr: bool,
+    unexported: bool,
+    embedded: bool,
+    fallback: bool,
+    encoded_by: GoVersions,
+    tag_err: Option<JsonErr>,
+}
+
+/// Type queries of one call's check (upstream's go/types calls).
+struct TypeCtx<'a> {
+    types: TypeArena,
+    objects: &'a ObjectArena,
+    packages: &'a PackageArena,
+    report_no_exported: bool,
+}
+
+/// The signature a JSON method must have (upstream builds the interfaces).
+#[derive(Clone, Copy)]
+enum MethodSig {
+    /// `func() ([]byte, error)`
+    MarshalBytes,
+    /// `func([]byte) ([]byte, error)`
+    AppendText,
+    /// `func([]byte) error`
+    UnmarshalBytes,
+    /// `func(*jsontext.<name>) error`
+    JsonText(&'static str),
+    /// `func() bool`
+    IsZero,
+}
+
+impl<'a> TypeCtx<'a> {
+    fn get(&self, t: TypeId) -> &TypeData {
+        self.types.get(t)
+    }
+
+    fn under(&self, t: TypeId) -> TypeId {
+        t.underlying(&self.types)
+    }
+
+    fn string(&self, t: TypeId) -> String {
+        type_string(&self.types, self.objects, self.packages, t, None)
+    }
+
+    /// `types.Unalias(t).(*types.Named)` — whether it is the type `name` of
+    /// the package `pkg_path`.
+    fn is_named_type(&self, t: TypeId, pkg_path: &str, name: &str) -> bool {
+        let t = unalias_readonly(&self.types, t);
+        let TypeData::Named(n) = self.get(t) else {
+            return false;
+        };
+        let obj = n.obj();
+        obj.name(self.objects) == name
+            && obj
+                .pkg(self.objects)
+                .is_some_and(|p| self.packages.get(p).path() == pkg_path)
+    }
+
+    fn is_byte_slice(&self, t: TypeId) -> bool {
+        let t = unalias_readonly(&self.types, t);
+        let TypeData::Slice(_) = self.get(t) else {
+            return false;
+        };
+        let elem = unalias_readonly(&self.types, slice_elem(&self.types, t));
+        matches!(self.get(elem), TypeData::Basic(b) if b.kind() == BasicKind::Uint8)
+    }
+
+    /// Identical to the predeclared `error`: the only named type called
+    /// `error` without a package.
+    fn is_error(&self, t: TypeId) -> bool {
+        let t = unalias_readonly(&self.types, t);
+        let TypeData::Named(n) = self.get(t) else {
+            return false;
+        };
+        let obj = n.obj();
+        obj.name(self.objects) == "error" && obj.pkg(self.objects).is_none()
+    }
+
+    fn tuple_types(&self, tuple: Option<TypeId>) -> Vec<Option<TypeId>> {
+        let n = tuple_len(&self.types, tuple);
+        (0..n)
+            .map(|i| tuple_at(&self.types, tuple.unwrap(), i).typ(self.objects))
+            .collect()
+    }
+
+    /// The method set of `t` (of `*t` when `ptr`) contains `name` with the
+    /// signature `sig` (go/types `Implements` against a one-method interface).
+    fn has_method(&mut self, t: TypeId, ptr: bool, name: &str, sig: MethodSig) -> bool {
+        if ptr {
+            // The method set of `*t` is empty for pointer and interface types.
+            if matches!(self.get(self.under(t)), TypeData::Pointer(_) | TypeData::Interface(_)) {
+                return false;
+            }
+        }
+        let obj = match lookup_field_or_method(&mut self.types, self.objects, self.packages, t, ptr, None, name) {
+            LookupResult::Found { obj, .. } => obj,
+            _ => return false,
+        };
+        let ObjectData::Func(f) = self.objects.get(obj) else {
+            return false;
+        };
+        let Some(sig_t) = f.typ() else {
+            return false;
+        };
+        let TypeData::Signature(s) = self.get(sig_t) else {
+            return false;
+        };
+        if s.variadic() {
+            return false;
+        }
+        let params = self.tuple_types(s.params());
+        let results = self.tuple_types(s.results());
+        let err_only = |c: &Self| results.len() == 1 && results[0].is_some_and(|r| c.is_error(r));
+        let bytes_err = |c: &Self| {
+            results.len() == 2
+                && results[0].is_some_and(|r| c.is_byte_slice(r))
+                && results[1].is_some_and(|r| c.is_error(r))
+        };
+        match sig {
+            MethodSig::MarshalBytes => params.is_empty() && bytes_err(self),
+            MethodSig::AppendText => {
+                params.len() == 1 && params[0].is_some_and(|p| self.is_byte_slice(p)) && bytes_err(self)
+            }
+            MethodSig::UnmarshalBytes => {
+                params.len() == 1 && params[0].is_some_and(|p| self.is_byte_slice(p)) && err_only(self)
+            }
+            MethodSig::IsZero => {
+                params.is_empty()
+                    && results.len() == 1
+                    && results[0].is_some_and(|r| {
+                        let r = unalias_readonly(&self.types, r);
+                        matches!(self.get(r), TypeData::Basic(b) if b.kind() == BasicKind::Bool)
+                    })
+            }
+            MethodSig::JsonText(type_name) => {
+                if params.len() != 1 || !err_only(self) {
+                    return false;
+                }
+                // `sig.Params().At(0).Type().(*types.Pointer)`: not unaliased.
+                let Some(p) = params[0] else { return false };
+                let TypeData::Pointer(_) = self.get(p) else {
+                    return false;
+                };
+                let elem = pointer_elem(&self.types, p);
+                self.is_named_type(elem, "encoding/json/jsontext", type_name)
+            }
+        }
+    }
+
+    /// Upstream `implementsMarshalerMethodSet` (of `t`, or of `*t` when `ptr`).
+    fn marshaler_method_set(&mut self, t: TypeId, ptr: bool) -> bool {
+        self.has_method(t, ptr, "MarshalText", MethodSig::MarshalBytes)
+            || self.has_method(t, ptr, "MarshalJSON", MethodSig::MarshalBytes)
+            || self.has_method(t, ptr, "AppendText", MethodSig::AppendText)
+            || self.has_method(t, ptr, "MarshalJSONTo", MethodSig::JsonText("Encoder"))
+    }
+
+    /// Upstream `implementsUnmarshalerMethodSet`.
+    fn unmarshaler_method_set(&mut self, t: TypeId, ptr: bool) -> bool {
+        self.has_method(t, ptr, "UnmarshalText", MethodSig::UnmarshalBytes)
+            || self.has_method(t, ptr, "UnmarshalJSON", MethodSig::UnmarshalBytes)
+            || self.has_method(t, ptr, "UnmarshalJSONFrom", MethodSig::JsonText("Decoder"))
+    }
+
+    /// Upstream `implementsMarshaler`.
+    fn implements_marshaler(&mut self, t: TypeId, ptr_methods: bool) -> bool {
+        self.marshaler_method_set(t, false) || (ptr_methods && self.marshaler_method_set(t, true))
+    }
+
+    /// Upstream `implementsJSONMethods`.
+    fn implements_json_methods(&mut self, t: TypeId) -> bool {
+        self.marshaler_method_set(t, false)
+            || self.unmarshaler_method_set(t, false)
+            || self.marshaler_method_set(t, true)
+            || self.unmarshaler_method_set(t, true)
+    }
+
+    /// Upstream `unexportedMethodsV2`.
+    fn unexported_methods_v2(&mut self, mut t: TypeId, omitzero: bool) -> bool {
+        let ut = self.under(t);
+        if let TypeData::Pointer(_) = self.get(ut) {
+            t = pointer_elem(&self.types, ut);
+        }
+        self.implements_json_methods(t)
+            || (omitzero && (self.has_method(t, false, "IsZero", MethodSig::IsZero)
+                || self.has_method(t, true, "IsZero", MethodSig::IsZero)))
+    }
+
+    /// Upstream `indirectType`.
+    fn indirect_type(&self, t: TypeId) -> TypeId {
+        let u = unalias_readonly(&self.types, t);
+        match self.get(u) {
+            TypeData::Pointer(_) => pointer_elem(&self.types, u),
+            _ => t,
+        }
+    }
+
+    /// Upstream `isStruct`.
+    fn is_struct(&self, mut t: TypeId) -> bool {
+        let ut = self.under(t);
+        if let TypeData::Pointer(_) = self.get(ut) {
+            t = pointer_elem(&self.types, ut);
+        }
+        matches!(self.get(self.under(t)), TypeData::Struct(_))
+    }
+
+    /// Upstream `isFallbackV1`.
+    fn is_fallback_v1(&mut self, t: TypeId) -> bool {
+        let t = self.indirect_type(t);
+        if self.is_named_type(t, "encoding/json/jsontext", "Value") {
+            return true;
+        }
+        let ut = self.under(t);
+        let TypeData::Map(_) = self.get(ut) else {
+            return false;
+        };
+        let key = map_key(&self.types, ut);
+        let ku = self.under(key);
+        let is_string = matches!(self.get(ku), TypeData::Basic(_))
+            && basic_info(&self.types, ku).contains(IS_STRING);
+        is_string && !self.implements_json_methods(key)
+    }
+
+    /// Upstream `formatOptionErrorV1`.
+    fn format_option_error_v1(&mut self, field: ObjectId, typ: TypeId, tag: &str) -> Option<JsonErr> {
+        let option = format_option_with_value(tag)?;
+        let (name, options) = parse_json_tag(tag);
+        if field_embedded(self.objects, field) && name.is_empty() && self.is_struct(typ) {
+            return None;
+        }
+        if !field.exported(self.objects) && self.unexported_methods_v2(typ, options.contains(&"omitzero")) {
+            return None;
+        }
+        Some(JsonErr::Unsafe(format!(
+            "unsafe struct tag option `{option}` on field `{}` found",
+            field.name(self.objects)
+        )))
+    }
+
+    /// Upstream `newFieldV1`.
+    fn new_field_v1(&mut self, ut: TypeId, i: usize, version: GoVersions) -> Option<FieldV1> {
+        let field = struct_field(&self.types, ut, i);
+        let typ = field.typ(self.objects)?;
+        let raw_tag = struct_tag(&self.types, ut, i).to_string();
+        let tag = struct_tag_get(&raw_tag, "json");
+        let exported = field.exported(self.objects);
+        let embedded_field = field_embedded(self.objects, field);
+        if tag == "-" || (!exported && (!embedded_field || !self.is_struct(typ))) {
+            return None;
+        }
+        let (mut name, has_name, options) = parse_json_tag_v1(&tag, version);
+        if !has_name {
+            name = field.name(self.objects).to_string();
+        }
+        let it = self.indirect_type(typ);
+        let can_embed = matches!(self.get(self.under(it)), TypeData::Struct(_));
+        let tag_err = self.format_option_error_v1(field, typ, &tag);
+        let mut f = FieldV1 {
+            typ,
+            path: Vec::new(),
+            name,
+            has_name,
+            via_ptr: false,
+            unexported: !exported && tag_err.is_none(),
+            embedded: embedded_field && !has_name && can_embed,
+            fallback: false,
+            encoded_by: 0,
+            tag_err,
+        };
+        let opt = |o: &str| options.contains(o);
+        if version == GO126 && (opt("inline") || opt("unknown")) {
+            f.embedded = can_embed;
+            f.fallback = self.is_fallback_v1(typ);
+            if f.has_name || (f.embedded && opt("unknown")) || (!f.embedded && !f.fallback) {
+                return None;
+            }
+        } else if version == GO127 && opt("embed") && !f.has_name {
+            f.embedded = can_embed;
+            f.fallback = self.is_fallback_v1(typ);
+        }
+        if version != LEGACY_V1 && !exported && !f.embedded && self.unexported_methods_v2(typ, opt("omitzero")) {
+            return None;
+        }
+        Some(f)
+    }
+
+    /// Upstream `collectVersionFieldsV1`.
+    fn collect_version_fields_v1(&mut self, t: TypeId, ut: TypeId, version: GoVersions) -> Vec<FieldV1> {
+        struct Embedded {
+            ut: TypeId,
+            path: Vec<usize>,
+            via_ptr: bool,
+            unexported: bool,
+            visit_children: bool,
+        }
+        let mut fields = Vec::new();
+        let mut fallbacks = Vec::new();
+        let mut queue = vec![Embedded {
+            ut,
+            path: Vec::new(),
+            via_ptr: false,
+            unexported: false,
+            visit_children: true,
+        }];
+        let mut seen: Vec<TypeId> = vec![t];
+        let mut qi = 0;
+        while qi < queue.len() {
+            let (qut, qpath, qvia, qunexp, qvisit) = {
+                let q = &queue[qi];
+                (q.ut, q.path.clone(), q.via_ptr, q.unexported, q.visit_children)
+            };
+            qi += 1;
+            for i in 0..struct_num_fields(&self.types, qut) {
+                let Some(mut f) = self.new_field_v1(qut, i, version) else {
+                    continue;
+                };
+                f.path = qpath.clone();
+                f.path.push(i);
+                f.via_ptr = qvia;
+                f.unexported = f.unexported || qunexp;
+                if f.embedded {
+                    let tf = self.indirect_type(f.typ);
+                    let seen_before = self.seen_contains(&seen, tf);
+                    if qvisit {
+                        queue.push(Embedded {
+                            ut: self.under(tf),
+                            path: f.path.clone(),
+                            via_ptr: f.via_ptr || tf != f.typ,
+                            unexported: f.unexported,
+                            visit_children: !seen_before,
+                        });
+                    }
+                    if !seen_before {
+                        seen.push(tf);
+                    }
+                } else if f.fallback {
+                    fallbacks.push(f);
+                } else {
+                    fields.push(f);
+                }
+            }
+        }
+        let dominant = dominant_fields(&fields);
+        for (f, d) in fields.iter_mut().zip(dominant) {
+            if d {
+                f.encoded_by = version;
+            }
+        }
+        let n = fallbacks.len();
+        if n == 1 || (n > 1 && fallbacks[0].path.len() != fallbacks[1].path.len()) {
+            fallbacks[0].encoded_by = version;
+        }
+        fields.extend(fallbacks);
+        fields
+    }
+
+    /// `typeutil.Map.At`: keyed by type identity.
+    fn seen_contains(&mut self, seen: &[TypeId], t: TypeId) -> bool {
+        seen.iter()
+            .any(|&s| s == t || identical(&mut self.types, self.objects, self.packages, s, t))
+    }
+
+    /// Upstream `collectFieldsV1`.
+    fn collect_fields_v1(&mut self, t: TypeId, ut: TypeId) -> Vec<FieldV1> {
+        let mut fields: Vec<FieldV1> = Vec::new();
+        for version in VERSIONS_V1 {
+            for f in self.collect_version_fields_v1(t, ut, version) {
+                match fields.binary_search_by(|g| g.path.cmp(&f.path)) {
+                    Ok(i) => fields[i].encoded_by |= f.encoded_by,
+                    Err(i) => fields.insert(i, f),
+                }
+            }
+        }
+        fields
+    }
+
+    /// Upstream `jsonSafeMapKey` for encoding/json.
+    fn json_safe_map_key(&mut self, t: TypeId) -> SafeResult {
+        if self.implements_marshaler(t, false) {
+            return Err(JsonErr::Unsafe(format!("unsafe type `{}` as map key found", self.string(t))));
+        }
+        let ts = || self.string(t);
+        let ut = self.under(t);
+        let unsupported = |s: String| Err(JsonErr::Unsupported(format!("unsupported type `{s}` as map key found")));
+        match self.get(ut) {
+            TypeData::Basic(_) => {
+                let info = basic_info(&self.types, ut);
+                if info.contains(IS_STRING) && ts() == "encoding/json.Number" {
+                    return Err(JsonErr::Unsafe(format!("unsafe type `{}` as map key found", ts())));
+                }
+                if info.contains(IS_INTEGER) || info.contains(IS_STRING) {
+                    return Ok(());
+                }
+                unsupported(ts())
+            }
+            TypeData::Interface(_) => Err(JsonErr::Unsafe(format!("unsafe type `{}` as map key found", ts()))),
+            _ => unsupported(ts()),
+        }
     }
 }
 
-fn json_safe(
-    pass: &Pass<'_>,
-    typ: TypeId,
-    level: usize,
-    seen: &mut HashSet<TypeId>,
-    report_no_exported: bool,
-) -> Result<(), JsonErr> {
-    if !seen.insert(typ) {
-        return Ok(());
+fn field_embedded(objects: &ObjectArena, field: ObjectId) -> bool {
+    matches!(objects.get(field), ObjectData::Var(v) if v.embedded())
+}
+
+/// Upstream `safeState` for encoding/json.
+struct SafeState {
+    /// The first pass of `jsonSafeArg` (see there).
+    compat: bool,
+    versions: GoVersions,
+    in_progress: HashSet<(TypeId, bool)>,
+    results: HashMap<(TypeId, GoVersions, bool), SafeResult>,
+}
+
+impl SafeState {
+    fn new(compat: bool) -> Self {
+        Self {
+            compat,
+            versions: ALL_VERSIONS_V1,
+            in_progress: HashSet::new(),
+            results: HashMap::new(),
+        }
     }
-    if implements_text_or_json_marshaler(pass, typ) {
-        return Err(JsonErr::Unsafe(format!(
-            "unsafe type `{}` found",
-            type_name_string(pass, typ)
-        )));
+}
+
+/// Upstream `jsonSafeArg` for encoding/json: the error, and whether the
+/// struct has no exported fields (report-no-exported).
+///
+/// The first pass (`compat`) skips what v0.4.1 did not report (recursive
+/// types, marshaler methods with a pointer receiver, embedded structs of
+/// unexported types and the fields promoted from them), so they do not hide
+/// later fields. The second pass reports them only if the first one found the
+/// type safe (or only demoted errors).
+fn json_safe_arg(cx: &mut TypeCtx<'_>, t: TypeId, addr: bool) -> (SafeResult, bool) {
+    let mut err = json_safe(cx, t, 0, addr, &mut SafeState::new(true));
+    let no_exported = matches!(err, Err(JsonErr::NoExported));
+    if err.is_ok() || no_exported || is_demoted(&err) {
+        let full = json_safe(cx, t, 0, addr, &mut SafeState::new(false));
+        if is_unsupported(&full) || (full.is_err() && !is_demoted(&err)) {
+            err = full;
+        }
     }
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return Err(JsonErr::Unsafe("unsafe type found".into()));
-    };
-    let ut = typ.underlying(&artifacts.types);
-    match artifacts.types.get(ut) {
+    (err, no_exported)
+}
+
+/// Upstream `jsonSafe` for encoding/json.
+fn json_safe(cx: &mut TypeCtx<'_>, t: TypeId, level: usize, addr: bool, st: &mut SafeState) -> SafeResult {
+    let progress_key = (t, addr && st.compat);
+    if st.in_progress.contains(&progress_key) {
+        // A recursive type: encoding fails for cyclic values.
+        if st.compat {
+            return Ok(());
+        }
+        return Err(JsonErr::Unsafe(format!("unsafe recursive type `{}` found", cx.string(t))));
+    }
+    let result_key = (t, st.versions, addr);
+    if let Some(res) = st.results.get(&result_key) {
+        return res.clone();
+    }
+    let is_named = matches!(cx.get(unalias_readonly(&cx.types, t)), TypeData::Named(_));
+    let is_struct = matches!(cx.get(cx.under(t)), TypeData::Struct(_));
+    if !(is_named || is_struct) {
+        return json_safe_inner(cx, t, level, addr, st);
+    }
+    st.in_progress.insert(progress_key);
+    let res = json_safe_inner(cx, t, level, addr, st);
+    st.in_progress.remove(&progress_key);
+    st.results.insert(result_key, res.clone());
+    res
+}
+
+fn json_safe_inner(cx: &mut TypeCtx<'_>, t: TypeId, level: usize, addr: bool, st: &mut SafeState) -> SafeResult {
+    if cx.implements_marshaler(t, false) {
+        return Err(JsonErr::Unsafe(format!("unsafe type `{}` found", cx.string(t))));
+    }
+    // encoding/json calls pointer receiver methods only for addressable
+    // values.
+    if addr && cx.implements_marshaler(t, true) {
+        if st.compat {
+            return Ok(());
+        }
+        return Err(JsonErr::Unsafe(format!("unsafe type `{}` found", cx.string(t))));
+    }
+    let ut = cx.under(t);
+    match cx.get(ut) {
         TypeData::Basic(_) => {
-            let info = basic_info(&artifacts.types, ut);
+            let info = basic_info(&cx.types, ut);
             if info.contains(IS_BOOLEAN) || info.contains(IS_INTEGER) || info.contains(IS_STRING) {
-                if info.contains(IS_STRING)
-                    && type_name_string(pass, typ) == "encoding/json.Number"
-                {
-                    return Err(JsonErr::Unsafe(format!(
-                        "unsafe type `{}` found",
-                        type_name_string(pass, typ)
-                    )));
+                if info.contains(IS_STRING) && cx.string(t) == "encoding/json.Number" {
+                    return Err(JsonErr::Unsafe(format!("unsafe type `{}` found", cx.string(t))));
                 }
                 return Ok(());
             }
             if info.contains(IS_COMPLEX) {
-                return Err(JsonErr::Unsupported(format!(
-                    "unsupported type `{}` found",
-                    basic_kind(&artifacts.types, ut).name_like()
-                )));
+                return Err(JsonErr::Unsupported(format!("unsupported type `{}` found", cx.string(ut))));
             }
-            match basic_kind(&artifacts.types, ut) {
+            match basic_kind(&cx.types, ut) {
                 BasicKind::UntypedNil => Ok(()),
-                BasicKind::UnsafePointer => Err(JsonErr::Unsupported(format!(
-                    "unsupported type `{}` found",
-                    type_name_string(pass, ut)
-                ))),
-                _ => Err(JsonErr::Unsafe(format!(
-                    "unsafe type `{}` found",
-                    type_name_string(pass, ut)
-                ))),
+                BasicKind::UnsafePointer => {
+                    Err(JsonErr::Unsupported(format!("unsupported type `{}` found", cx.string(ut))))
+                }
+                // E.g. float32, float64.
+                _ => Err(JsonErr::Unsafe(format!("unsafe type `{}` found", cx.string(ut)))),
             }
         }
-        TypeData::Array(_) => json_safe(
-            pass,
-            array_elem(&artifacts.types, ut),
-            level + 1,
-            seen,
-            report_no_exported,
-        ),
-        TypeData::Slice(_) => json_safe(
-            pass,
-            slice_elem(&artifacts.types, ut),
-            level + 1,
-            seen,
-            report_no_exported,
-        ),
-        TypeData::Struct(_) => {
-            let n = struct_num_fields(&artifacts.types, ut);
-            let mut exported = 0usize;
-            for i in 0..n {
-                let field = struct_field(&artifacts.types, ut, i);
-                if !field.exported(&artifacts.objects) {
-                    continue;
-                }
-                let tag = struct_tag(&artifacts.types, ut, i);
-                if json_tag_name(tag) == Some("-") {
-                    continue;
-                }
-                let Some(ft) = field.typ(&artifacts.objects) else {
-                    continue;
-                };
-                json_safe(pass, ft, level + 1, seen, report_no_exported)?;
-                exported += 1;
+        TypeData::Array(_) => {
+            // Arrays of length 0 are encoded without considering the element.
+            if array_len(&cx.types, ut) == 0 {
+                return Ok(());
             }
-            if report_no_exported && level == 0 && exported == 0 {
-                return Err(JsonErr::NoExported);
-            }
-            Ok(())
+            let elem = array_elem(&cx.types, ut);
+            json_safe(cx, elem, level + 1, addr, st)
         }
-        TypeData::Pointer(_) => json_safe(
-            pass,
-            pointer_elem(&artifacts.types, ut),
-            level + 1,
-            seen,
-            report_no_exported,
-        ),
+        TypeData::Slice(_) => {
+            let elem = slice_elem(&cx.types, ut);
+            json_safe(cx, elem, level + 1, true, st)
+        }
+        TypeData::Struct(_) => json_safe_struct(cx, t, ut, level, addr, st),
+        TypeData::Pointer(_) => {
+            let elem = pointer_elem(&cx.types, ut);
+            json_safe(cx, elem, level + 1, true, st)
+        }
         TypeData::Map(_) => {
-            json_safe_map_key(pass, map_key(&artifacts.types, ut))?;
-            json_safe(
-                pass,
-                map_elem(&artifacts.types, ut),
-                level + 1,
-                seen,
-                report_no_exported,
-            )
+            let key = map_key(&cx.types, ut);
+            let elem = map_elem(&cx.types, ut);
+            let k = cx.json_safe_map_key(key);
+            let e = json_safe(cx, elem, level + 1, false, st);
+            combine_errors([k, e])
         }
-        TypeData::Chan(_) | TypeData::Signature(_) => Err(JsonErr::Unsupported(format!(
-            "unsupported type `{}` found",
-            type_name_string(pass, ut)
-        ))),
-        _ => Err(JsonErr::Unsafe(format!(
-            "unsafe type `{}` found",
-            type_name_string(pass, typ)
-        ))),
+        TypeData::Chan(_) | TypeData::Signature(_) => {
+            Err(JsonErr::Unsupported(format!("unsupported type `{}` found", cx.string(ut))))
+        }
+        // Interfaces and other types that are not completely safe.
+        _ => Err(JsonErr::Unsafe(format!("unsafe type `{}` found", cx.string(t)))),
     }
 }
 
-trait BasicKindName {
-    fn name_like(self) -> &'static str;
-}
-
-impl BasicKindName for BasicKind {
-    fn name_like(self) -> &'static str {
-        match self {
-            BasicKind::Complex64 => "complex64",
-            BasicKind::Complex128 => "complex128",
-            BasicKind::UnsafePointer => "unsafe.Pointer",
-            _ => "basic",
+/// Upstream `jsonSafeStruct`: stops at the first unsafe or unsupported field.
+/// A type unsupported by only some versions of encoding/json is unsafe and
+/// does not stop the check, a later field may still be unsupported for the
+/// others.
+fn json_safe_struct(
+    cx: &mut TypeCtx<'_>,
+    t: TypeId,
+    ut: TypeId,
+    level: usize,
+    addr: bool,
+    st: &mut SafeState,
+) -> SafeResult {
+    let mut partial: Option<JsonErr> = None;
+    let mut first_unsupported: Option<JsonErr> = None;
+    let mut rejected: GoVersions = 0;
+    for f in cx.collect_fields_v1(t, ut) {
+        if st.compat && f.unexported {
+            continue;
+        }
+        let mut err: SafeResult = Ok(());
+        let encoded_by = f.encoded_by & st.versions;
+        if encoded_by != 0 {
+            let outer = st.versions;
+            st.versions = encoded_by;
+            err = json_safe(cx, f.typ, level + 1, addr || f.via_ptr, st);
+            st.versions = outer;
+        }
+        if is_unsupported(&err) {
+            if first_unsupported.is_none() {
+                first_unsupported = err.clone().err();
+            }
+            rejected |= encoded_by;
+            if rejected == st.versions {
+                return Err(first_unsupported.unwrap());
+            }
+            err = demote_unsupported(err);
+        } else if let Some(tag_err) = &f.tag_err {
+            err = Err(tag_err.clone());
+        }
+        match err {
+            Ok(()) => {}
+            Err(_) if partial.is_some() => {}
+            Err(e) if e.is_demoted() => partial = Some(e),
+            Err(e) => return Err(e),
         }
     }
+    if let Some(p) = partial {
+        return Err(p);
+    }
+    if st.compat && cx.report_no_exported && level == 0 {
+        for i in 0..struct_num_fields(&cx.types, ut) {
+            let field = struct_field(&cx.types, ut, i);
+            if field.exported(cx.objects) && struct_tag_get(struct_tag(&cx.types, ut, i), "json") != "-" {
+                return Ok(());
+            }
+        }
+        return Err(JsonErr::NoExported);
+    }
+    Ok(())
 }
 
 /// Upstream `evaluateMarshalErrorTarget`: only a bare `_` (no parentheses)
@@ -313,14 +958,6 @@ fn ident_error_target(id: &Ident) -> ErrorTarget {
         ErrorTarget::BlankIdentifier
     } else {
         ErrorTarget::VariableAssignment
-    }
-}
-
-fn peel_pointer(types: &TypeArena, typ: TypeId) -> TypeId {
-    let typ = unalias_readonly(types, typ);
-    match types.get(typ) {
-        TypeData::Pointer(_) => pointer_elem(types, typ),
-        _ => typ,
     }
 }
 
@@ -443,16 +1080,24 @@ fn handle_json_marshal(
         }
         return;
     };
-    if let Some(artifacts) = pass.pkg().type_artifacts.as_ref() {
-        typ = peel_pointer(&artifacts.types, typ);
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return;
+    };
+    let mut cx = TypeCtx {
+        types: artifacts.types.clone(),
+        objects: &artifacts.objects,
+        packages: &artifacts.packages,
+        report_no_exported: options.report_no_exported,
+    };
+    // `t.(*types.Pointer)`: an alias of a pointer type is not peeled.
+    let mut is_ptr = false;
+    if let TypeData::Pointer(_) = cx.get(typ) {
+        typ = pointer_elem(&cx.types, typ);
+        is_ptr = true;
     }
+    let (err, no_exported) = json_safe_arg(&mut cx, typ, is_ptr);
 
-    let mut seen = HashSet::new();
-    let err = json_safe(pass, typ, 0, &mut seen, options.report_no_exported);
-    // Upstream `jsonSafeArg` returns the no-exported verdict next to the
-    // error, and the error stays set: an unchecked call is then also
-    // reported as "is not checked: struct does not export any field".
-    if matches!(err, Err(JsonErr::NoExported)) {
+    if no_exported {
         pending.push((
             pos,
             format!("Error argument passed to `{fn_name}` does not contain any exported field"),

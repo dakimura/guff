@@ -41,3 +41,15 @@ traversal/traversal.go:156:2:errchkjson::Error argument passed to `(*encoding/js
 traversal/traversal.go:157:2:errchkjson::Error argument passed to `(*encoding/json.Encoder).Encode` does not contain any exported field
 traversal/traversal.go:162:2:errchkjson::Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `error` found
 traversal/traversal.go:163:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+upstream/noexport/a.go:15:11:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:43:11:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:44:11:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:45:11:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:46:11:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:47:9:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:48:9:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:49:11:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:52:18:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:78:9:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:79:9:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
+upstream/noexport/a.go:80:11:errchkjson::Error argument passed to `encoding/json.Marshal` does not contain any exported field
