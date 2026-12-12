@@ -1,2 +1,5 @@
-# Same files as the errchkjson case; only the setting differs.
+# The errchkjson case's traversal file; only the setting differs.
 traversal/traversal.go  crates/guff-error/tests/testdata/errchkjson/traversal.go
+# Upstream v0.5.0 testdata for report-no-exported: the second pass of
+# jsonSafeArg replaces the error with what promoted fields hold.
+upstream/noexport/a.go  crates/guff-error/tests/testdata/errchkjson/upstream/noexport/a.go

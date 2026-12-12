@@ -1,2 +1,8 @@
-# Same files as the errchkjson case; only the setting differs.
+# The errchkjson case's traversal file; only the setting differs.
 traversal/traversal.go  crates/guff-error/tests/testdata/errchkjson/traversal.go
+# Upstream v0.5.0 testdata for omit-safe=false: struct fields of the three
+# versions of encoding/json (legacy, Go 1.26 jsonv2, Go 1.27), pointer
+# receiver marshalers, recursive types.
+upstream/standard/a.go  crates/guff-error/tests/testdata/errchkjson/upstream/standard/a.go
+upstream/standard/fields.go  crates/guff-error/tests/testdata/errchkjson/upstream/standard/fields.go
+upstream/loop/a.go  crates/guff-error/tests/testdata/errchkjson/upstream/loop/a.go

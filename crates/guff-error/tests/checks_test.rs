@@ -869,3 +869,48 @@ fn errchkjson_traversal_matches_upstream_counts() {
     ]);
     assert_eq!(run(true, true), expect(&noexp), "report-no-exported");
 }
+
+/// errchkjson v0.5.0's type verdicts (Phase 10 ledger errchkjson #2): the
+/// finding counts per message for types.go under golangci's defaults, measured
+/// with golangci-lint 2.16.0 (the golden case errchkjson holds the positions).
+/// An alias of a pointer type is not peeled (`P`, `PR`), methods must have
+/// the marshaler signature (`wrongSig`), `AppendText` counts, a pointer
+/// receiver marshaler counts only for addressable values (`[1]prj` is not,
+/// `[]prj` is), and recursive types are unsafe.
+#[test]
+fn errchkjson_type_verdicts_match_upstream_counts() {
+    use std::collections::BTreeMap;
+
+    let dir = support::testdata("errchkjson");
+    let pkg = support::typecheck_pkg("example.com/errchkjson/types", &dir.join("types.go"));
+    let mut got: BTreeMap<String, usize> = BTreeMap::new();
+    for m in support::run_analyzer(errchkjson(), &pkg) {
+        *got.entry(m).or_default() += 1;
+    }
+    // The test harness's package has no path, so type names print bare
+    // (golangci-lint prints `<module>/types.PR`).
+    let rows: &[(usize, &str)] = &[
+        (1, "`encoding/json.Marshal` for unsupported type `[2]int` as map key found"),
+        (1, "`encoding/json.Marshal` for unsupported type `*int` as map key found"),
+        (2, "`encoding/json.Marshal` for unsupported type `bool` as map key found"),
+        (1, "`encoding/json.Marshal` for unsupported type `chan int` found"),
+        (1, "`encoding/json.Marshal` for unsupported type `complex128` found"),
+        (14, "Error return value of `encoding/json.Marshal` is not checked"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `a` found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `list` found"),
+        (2, "Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `node` found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `ptrSelf` found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `tree` found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `error` found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `appender` as map key found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `appender` found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `AR` found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `marshalerIface` found"),
+        (3, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `PR` found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `prj` found"),
+        (1, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `textKey` as map key found"),
+        (4, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found"),
+    ];
+    let want: BTreeMap<String, usize> = rows.iter().map(|(n, m)| (m.to_string(), *n)).collect();
+    assert_eq!(got, want);
+}
