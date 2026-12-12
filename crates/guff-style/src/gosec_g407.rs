@@ -1,6 +1,6 @@
 //! G407 — use of a hardcoded IV/nonce for encryption.
 //!
-//! Port of gosec v2.29.0 `analyzers/hardcoded_nonce.go`, the SSA analyzer
+//! Port of gosec v2.30.0 `analyzers/hardcoded_nonce.go`, the SSA analyzer
 //! golangci-lint 2.14.0 runs by default (2.12.2 excluded it). The nonce
 //! argument of each tracked encryption call is traced back through slices,
 //! loads, conversions, locals, function results and — through every call site
@@ -352,7 +352,29 @@ impl<'a> State<'a> {
                         }
                         issues.push((at, desc));
                     }
+                    "complit" => {
+                        // An array literal stores its elements one by one.
+                        if self.analyze_usage(val) & STATUS_HARD != 0 {
+                            desc.push_str(" by passing hardcoded array literal");
+                            issues.push((at, desc));
+                        }
+                    }
                     _ => {
+                        // An array that is not assigned as a whole before the
+                        // use holds its zero value until something writes to
+                        // it, just like a buffer from make.
+                        if self.is_array_alloc(val) && !self.is_assigned_before(val, from) {
+                            if self.all_tainted_events_covered(val, from) {
+                                return Vec::new();
+                            }
+                            if self.analyze_usage(val) & STATUS_HARD != 0 {
+                                desc.push_str(" by passing an array modified with hardcoded values");
+                            } else {
+                                desc.push_str(" by passing a zeroed array");
+                            }
+                            issues.push((at, desc));
+                            return issues;
+                        }
                         // The Store that tainted this local.
                         for r in self.referrers(val) {
                             if let InstrData::Store(st) = self.func(r.0).instrs.get(r.1) {
@@ -626,13 +648,12 @@ impl<'a> State<'a> {
 
     fn all_tainted_events_covered(&mut self, val: V, usage: I) -> bool {
         let mut actions: Vec<RangeAction> = Vec::new();
+        // The walk back to the source can cycle: a named result is stored
+        // back into its own Alloc on return (`t1 = *t0; *t0 = t1`). Stop at
+        // the first value seen twice; it is the root allocation.
+        let mut visited: HashSet<V> = HashSet::new();
         let mut v = val;
-        let mut guard = 0;
-        loop {
-            guard += 1;
-            if guard > 64 {
-                break;
-            }
+        while visited.insert(v) {
             self.collect_tainted_events(v, usage, &mut actions, 0);
             self.collect_covered_ranges(v, usage, &mut actions, 0);
             let next = match self.instr(v) {
@@ -774,7 +795,9 @@ impl<'a> State<'a> {
             return;
         }
         for r in self.referrers(val) {
-            if self.is_full_dynamic_read(r, val) && self.precedes(r, usage) {
+            // The call that consumes the nonce cannot also be the read that
+            // fills it (`Precedes(usage, usage)` is true).
+            if r != usage && self.is_full_dynamic_read(r, val) && self.precedes(r, usage) {
                 if let Some(range) = self.resolve_byte_range(val) {
                     actions.push(RangeAction { instr: r, range, is_safe: true });
                 }
@@ -884,6 +907,39 @@ impl<'a> State<'a> {
             }
             if iid == b.1 {
                 return false;
+            }
+        }
+        false
+    }
+
+    /// `isArrayAlloc`: the Alloc allocates an array.
+    fn is_array_alloc(&self, v: V) -> bool {
+        let types = &self.prog.type_arena;
+        let t = value_type_of(self.prog, self.func(v.0), v.1).underlying(types);
+        let TypeData::Pointer(p) = types.get(t) else {
+            return false;
+        };
+        matches!(types.get(p.elem().underlying(types)), TypeData::Array(_))
+    }
+
+    /// `isAssignedBefore`: the whole value of the Alloc is stored before
+    /// `usage`. A store of a value loaded from the Alloc itself, as a named
+    /// result gets on return, does not count.
+    fn is_assigned_before(&mut self, alloc: V, usage: I) -> bool {
+        for r in self.referrers(alloc) {
+            let InstrData::Store(st) = self.func(r.0).instrs.get(r.1) else {
+                continue;
+            };
+            if (r.0, st.addr) != alloc {
+                continue;
+            }
+            if let Some(InstrData::UnOp(u)) = self.instr((r.0, st.val)) {
+                if u.op == Token::MUL && (r.0, u.x) == alloc {
+                    continue;
+                }
+            }
+            if self.precedes(r, usage) {
+                return true;
             }
         }
         false

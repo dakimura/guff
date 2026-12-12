@@ -53,3 +53,13 @@ g407/s66/f0.go:17:19:gosec:high:G407: Use of hardcoded IV/nonce for encryption b
 g407/s68/f0.go:13:27:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing converted string by passing hardcoded constant
 g407/s71/f0.go:11:34:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing converted string by passing hardcoded constant
 g407/s72/f0.go:11:34:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing converted string by passing hardcoded constant
+g407/s73/f0.go:12:17:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing a zeroed buffer from make
+g407/s74/f0.go:15:17:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing a buffer from make modified with hardcoded values
+g407/s75/f0.go:11:18:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing a zeroed buffer from make
+g407/s78/f0.go:11:19:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing a zeroed array
+g407/s79/f0.go:11:19:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing a zeroed array
+g407/s80/f0.go:13:19:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing a zeroed array
+g407/s81/f0.go:14:19:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing an array modified with hardcoded values
+g407/s82/f0.go:11:19:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing hardcoded array literal
+g407/s89/f0.go:9:18:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing converted string by passing hardcoded constant
+g407/s90/f0.go:9:18:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing a zeroed buffer from make

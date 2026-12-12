@@ -1,7 +1,8 @@
 # Golden case: G407 (hardcoded IV/nonce), which golangci-lint 2.14.0 runs by
-# default (gosec v2.29.0; 2.12.2 excluded it). The 73 programs are gosec's
-# own `testutils/g407_samples.go`, one package each, verbatim (Apache-2.0,
-# LICENSE next to them); upstream expects 47 of them to report.
+# default (2.12.2 excluded it). The 91 programs are gosec v2.30.0's own
+# `testutils/g407_samples.go`, one package each, verbatim (Apache-2.0,
+# LICENSE next to them); s73-s90 are the samples v2.30.0 added (golangci-lint
+# 2.16.0). Upstream expects 57 of them to report.
 version: "2"
 
 linters:
