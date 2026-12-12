@@ -1,0 +1,16 @@
+# Golden case: errchkjson-report-no-exported with the default uniq-by-line, so
+# the order of the two findings at one position (which one survives) is
+# compared too.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errchkjson
+  settings:
+    errchkjson:
+      report-no-exported: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

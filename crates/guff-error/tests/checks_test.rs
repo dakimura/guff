@@ -789,3 +789,83 @@ fn errorlint_suggests_errors_as_for_type_assertions() {
         );
     }
 }
+
+/// errchkjson v0.5.0's traversal (Phase 10 ledger errchkjson #1 / #5): the
+/// finding counts per message for traversal.go, measured with golangci-lint
+/// 2.16.0 under each setting (the golden cases errchkjson,
+/// errchkjson-check-error-free and errchkjson-report-no-exported hold the
+/// positions).
+#[test]
+fn errchkjson_traversal_matches_upstream_counts() {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use guff_analysis::SettingsBag;
+    use guff_error::ErrchkjsonOptions;
+    use guff_runner::RunnerOptions;
+
+    let dir = support::testdata("errchkjson");
+    let pkg = support::typecheck_pkg(
+        "example.com/errchkjson/traversal",
+        &dir.join("traversal.go"),
+    );
+    let run = |omit_safe: bool, report_no_exported: bool| {
+        let mut bag = SettingsBag::new();
+        bag.insert(
+            "errchkjson",
+            ErrchkjsonOptions {
+                omit_safe,
+                report_no_exported,
+            },
+        );
+        let messages = support::run_analyzer_with_settings(
+            errchkjson(),
+            &pkg,
+            &RunnerOptions {
+                settings: Arc::new(bag),
+                ..RunnerOptions::default()
+            },
+        );
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for m in messages {
+            *counts.entry(m).or_default() += 1;
+        }
+        counts
+    };
+    let expect = |rows: &[(usize, &str)]| -> BTreeMap<String, usize> {
+        rows.iter().map(|(n, m)| (m.to_string(), *n)).collect()
+    };
+    let common: &[(usize, &str)] = &[
+        (2, "`(*encoding/json.Encoder).Encode` for unsupported type `chan int` found"),
+        (4, "`encoding/json.Marshal` for unsupported type `chan int` found"),
+        (1, "Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `error` found"),
+        (6, "Error return value of `(*encoding/json.Encoder).Encode` is not checked: unsafe type `float64` found"),
+        (4, "Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found"),
+        (1, "Error return value of `encoding/json.MarshalIndent` is not checked: unsafe type `float64` found"),
+    ];
+
+    let mut default = common.to_vec();
+    default.extend([
+        (7, "Error return value of `(*encoding/json.Encoder).Encode` is not checked"),
+        (9, "Error return value of `encoding/json.Marshal` is not checked"),
+    ]);
+    assert_eq!(run(true, false), expect(&default), "default");
+
+    let mut safe = common.to_vec();
+    safe.extend([
+        (7, "Error return value of `(*encoding/json.Encoder).Encode` is not checked"),
+        (2, "Error return value of `encoding/json.Marshal` is checked but passed argument is safe"),
+    ]);
+    assert_eq!(run(false, false), expect(&safe), "check-error-free-encoding");
+
+    let mut noexp = common.to_vec();
+    noexp.extend([
+        (2, "Error argument passed to `(*encoding/json.Encoder).Encode` does not contain any exported field"),
+        (4, "Error argument passed to `encoding/json.Marshal` does not contain any exported field"),
+        (5, "Error return value of `(*encoding/json.Encoder).Encode` is not checked"),
+        (2, "Error return value of `(*encoding/json.Encoder).Encode` is not checked: struct does not export any field"),
+        (7, "Error return value of `encoding/json.Marshal` is not checked"),
+        (2, "Error return value of `encoding/json.Marshal` is not checked: struct does not export any field"),
+    ]);
+    assert_eq!(run(true, true), expect(&noexp), "report-no-exported");
+}
