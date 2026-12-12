@@ -1,0 +1,59 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-g124
+# Produced by running golangci-lint on compat/golden/cases/gosec-g124/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+g124/s00/f0.go:6:24:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+g124/s01/f0.go:6:24:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+g124/s02/f0.go:6:24:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+g124/s08/f0.go:7:24:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+g124/s09/f0.go:7:24:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+g124/s10/f0.go:7:24:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+g124/s11/f0.go:7:24:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:23:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:61:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:68:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:88:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:116:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:124:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:176:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:185:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:199:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:209:9:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:274:20:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:292:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:346:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:360:18:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:373:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:399:22:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:445:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:469:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:477:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:500:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:535:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:542:15:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:565:21:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+p/g124_locals.go:570:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:26:24:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:35:18:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:42:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:56:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:65:22:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:72:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:80:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:89:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:101:20:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:128:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:157:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:172:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:179:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:188:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:197:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:205:19:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:212:18:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:218:29:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:220:18:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute
+roots/g124_roots.go:226:26:gosec:medium:G124: http.Cookie missing or has insecure Secure, HttpOnly, or SameSite attribute

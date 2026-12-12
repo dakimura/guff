@@ -2651,11 +2651,19 @@ impl CookieSecurity {
 
     fn record_field(&mut self, pass: &Pass<'_>, field: &str, value: &Expr) {
         match field {
+            // gosec v2.30.0 `trackCookieFieldStore`: a value that
+            // `cookieBoolValue` cannot resolve marks the field as set but
+            // leaves the last known verdict in place, so `Secure: true`
+            // followed by `c.Secure = x` stays secure.
             "Secure" => {
-                self.secure_ok = resolve_bool_const(value) == Some(true);
+                if let Some(b) = g124_bool_value(pass, value, 0) {
+                    self.secure_ok = b;
+                }
             }
             "HttpOnly" => {
-                self.http_only_ok = resolve_bool_const(value) == Some(true);
+                if let Some(b) = g124_bool_value(pass, value, 0) {
+                    self.http_only_ok = b;
+                }
             }
             "SameSite" => {
                 // SSA G124 only upgrades to safe (Lax/Strict); an unsafe value
@@ -2748,23 +2756,38 @@ fn check_g124_composite(
 }
 
 /// Report `lit` unless its Secure / HttpOnly / SameSite fields are all safe.
+///
+/// gosec v2.30.0 keys a `cookieState` by the SSA value a field store's
+/// `FieldAddr` is rooted at (`cookieRoot` stops at the first
+/// `*http.Cookie`-typed value). The literal's own keyed fields are stores on
+/// its `Alloc (complit)`; a later `c.F = v` joins that state only when `c`
+/// is a lifted local whose definition reaching the store is this very
+/// `&http.Cookie{…}` (no `Phi`). Everything else roots elsewhere and does
+/// not touch the literal's verdict:
+///
+/// - a store inside a closure, or on a variable whose address is taken
+///   (`&c`, captured by a `func` literal): the variable stays in memory and
+///   every use is a fresh `UnOp` load;
+/// - a store after a merge (`if … { c = &http.Cookie{} }`): a `Phi`;
+/// - a value-typed binding (`c := http.Cookie{…}`): the literal is built in
+///   its own `Alloc` and copied into `c`'s;
+/// - a sibling-scope variable of the same name: another object.
+///
+/// Those other roots are reported by upstream at their own positions; guff
+/// does not model them (see `docs/PHASE10-LEDGER.md` gosec #8).
+///
+/// A literal with no fields stores nothing through a `FieldAddr` (go/ssa
+/// zeroes the whole struct), so upstream has no state for it unless a later
+/// store joins.
 fn report_g124_lit(
     pass: &Pass<'_>,
     lit: &CompositeLit,
     pending: &mut Vec<(u32, u32, String)>,
 ) {
     let mut sec = cookie_security_from_composite(pass, lit);
-    if !sec.is_secure() {
-        // Upstream SSA G124 folds later field stores on the same allocation
-        // (non-path-sensitive). Match that so `Secure: false` followed by
-        // `cookie.Secure = true` is not reported (caddy CookieHashSelection).
-        // Scope the binding search to the enclosing function body only —
-        // a whole-package preorder per cookie lit is far too expensive.
-        if let Some(body) = enclosing_func_body(pass, lit.lbrace.0 as u32) {
-            if let Some(name) = cookie_composite_binding_name(body, lit.lbrace.0 as u32) {
-                collect_cookie_param_stores(pass, body, &name, &mut sec);
-            }
-        }
+    let joined = g124_fold_lit_stores(pass, lit, &mut sec);
+    if lit.elts.is_empty() && !joined {
+        return;
     }
     if sec.is_secure() {
         return;
@@ -2772,28 +2795,107 @@ fn report_g124_lit(
     pending.push((lit.lbrace.0 as u32, lit.rbrace.0 as u32, format!("G124: {G124_WHAT}")));
 }
 
-/// If `lit` is the RHS of `name := &http.Cookie{…}` / `name = &http.Cookie{…}`
-/// inside `body`, return `name`.
-fn cookie_composite_binding_name(body: &guff::ast::BlockStmt, lit_pos: u32) -> Option<String> {
+/// Fold the field stores that land on `lit`'s allocation into `sec` (see
+/// [`report_g124_lit`]). Returns whether any did.
+fn g124_fold_lit_stores(pass: &Pass<'_>, lit: &CompositeLit, sec: &mut CookieSecurity) -> bool {
+    let lit_pos = lit.lbrace.0 as u32;
+    let Some(func) = g124_innermost_func(pass, lit_pos) else {
+        return false;
+    };
+    if g124_cookie_lit_binding(pass, func.body, lit_pos).is_none() {
+        return false;
+    }
+    let mut joined = false;
+    guff::walk::preorder_prune(NodeRef::BlockStmt(func.body), |n| {
+        match n {
+            // A store in a closure goes through a free variable's load; the
+            // literal cannot sit in a function nested below its innermost one.
+            NodeRef::FuncLit(_) => return false,
+            n => g124_for_each_field_store(n, |sel, rhs| {
+                let base = g124_store_base(&sel.x);
+                if g124_value_is_lit(pass, &func, base, base.pos().0 as u32, lit_pos, 0) {
+                    joined = true;
+                    if let Some(rhs) = rhs {
+                        sec.record_field(pass, &sel.sel.name, rhs);
+                    }
+                }
+            }),
+        }
+        true
+    });
+    joined
+}
+
+/// Whether `expr`, evaluated at `at` in `func`, is the SSA value of the
+/// `&http.Cookie{…}` at `lit_pos`: the literal itself, or a lifted local
+/// whose single reaching definition is (a copy of) it. go/ssa's `lift`
+/// renames `d := c` to the same value, so a store through `d` lands on the
+/// literal's allocation too.
+fn g124_value_is_lit(
+    pass: &Pass<'_>,
+    func: &G124Func<'_>,
+    expr: &Expr,
+    at: u32,
+    lit_pos: u32,
+    depth: usize,
+) -> bool {
+    if depth > G124_MAX_DEPTH {
+        return false;
+    }
+    if g124_is_addr_of_lit(expr, lit_pos) {
+        return true;
+    }
+    let Expr::Ident(id) = strip_parens(expr) else {
+        return false;
+    };
+    let Some(obj) = object_of(pass, id) else {
+        return false;
+    };
+    // `c.F = v` on a `*http.Cookie` local does not take `c`'s address, so
+    // selectors do not keep it in memory here.
+    if g124_var_kind_with(pass, func, obj, false).is_none() {
+        return false;
+    }
+    let w = G124Writes { pass, obj };
+    match w.in_list(&func.body.list, at) {
+        G124Search::Found(G124Def::Value(def)) => {
+            g124_value_is_lit(pass, func, def, def.pos().0 as u32, lit_pos, depth + 1)
+        }
+        _ => false,
+    }
+}
+
+/// The variable `lit` is bound to by `c := &http.Cookie{…}`,
+/// `c = &http.Cookie{…}` or `var c = &http.Cookie{…}` directly in `body`
+/// (not inside a nested function literal).
+fn g124_cookie_lit_binding(
+    pass: &Pass<'_>,
+    body: &guff::ast::BlockStmt,
+    lit_pos: u32,
+) -> Option<ObjectId> {
     let mut found = None;
-    preorder(NodeRef::BlockStmt(body), |n| {
+    guff::walk::preorder_prune(NodeRef::BlockStmt(body), |n| {
         if found.is_some() {
             return false;
         }
         match n {
-            NodeRef::AssignStmt(assign) => {
+            NodeRef::FuncLit(_) => return false,
+            NodeRef::AssignStmt(assign)
+                if matches!(assign.tok, Some(Token::ASSIGN | Token::DEFINE))
+                    && assign.lhs.len() == assign.rhs.len() =>
+            {
                 for (lhs, rhs) in assign.lhs.iter().zip(assign.rhs.iter()) {
-                    if cookie_lit_under(rhs, lit_pos) {
-                        if let Expr::Ident(id) = lhs {
-                            found = Some(id.name.clone());
+                    if g124_is_addr_of_lit(rhs, lit_pos) {
+                        if let Expr::Ident(id) = strip_parens(lhs) {
+                            found = object_of(pass, id);
                         }
                     }
                 }
             }
-            NodeRef::ValueSpec(spec) => {
+            NodeRef::ValueSpec(spec) if spec.names.len() == spec.values.len() => {
                 for (name, val) in spec.names.iter().zip(spec.values.iter()) {
-                    if cookie_lit_under(val, lit_pos) {
-                        found = Some(name.name.clone());
+                    if g124_is_addr_of_lit(val, lit_pos) {
+                        found = object_of(pass, name);
                     }
                 }
             }
@@ -2804,35 +2906,14 @@ fn cookie_composite_binding_name(body: &guff::ast::BlockStmt, lit_pos: u32) -> O
     found
 }
 
-fn cookie_lit_under(expr: &Expr, lit_pos: u32) -> bool {
-    match expr {
-        Expr::UnaryExpr(u) if u.op == Token::AND => cookie_lit_under(&u.x, lit_pos),
-        Expr::ParenExpr(p) => cookie_lit_under(&p.x, lit_pos),
-        Expr::CompositeLit(cl) => cl.lbrace.0 as u32 == lit_pos,
+/// `&http.Cookie{…}` (possibly parenthesized) whose `{` is at `lit_pos`.
+fn g124_is_addr_of_lit(expr: &Expr, lit_pos: u32) -> bool {
+    match strip_parens(expr) {
+        Expr::UnaryExpr(u) if u.op == Token::AND => {
+            matches!(strip_parens(&u.x), Expr::CompositeLit(cl) if cl.lbrace.0 as u32 == lit_pos)
+        }
         _ => false,
     }
-}
-
-fn enclosing_func_body<'a>(
-    pass: &'a Pass<'_>,
-    pos: u32,
-) -> Option<&'a guff::ast::BlockStmt> {
-    for file in pass.files() {
-        for decl in &file.decls {
-            let Decl::FuncDecl(func) = decl else {
-                continue;
-            };
-            let Some(body) = func.body.as_ref() else {
-                continue;
-            };
-            let start = body.lbrace.0 as u32;
-            let end = body.rbrace.0 as u32;
-            if pos >= start && pos <= end {
-                return Some(body);
-            }
-        }
-    }
-    None
 }
 
 /// Track `*http.Cookie` parameters: SSA G124 flags params whose Secure /
@@ -2872,9 +2953,12 @@ fn check_g124_cookie_params(
                     if name.name == "_" {
                         continue;
                     }
+                    let Some(obj) = object_of(pass, name) else {
+                        continue;
+                    };
                     let mut sec = CookieSecurity::default();
-                    collect_cookie_param_stores(pass, body, &name.name, &mut sec);
-                    if !sec.is_secure() {
+                    let stored = collect_cookie_param_stores(pass, &func.ty, body, obj, &mut sec);
+                    if stored && !sec.is_secure() {
                         pending.push((name.name_pos.0 as u32, name.end().0 as u32, format!("G124: {G124_WHAT}")));
                     }
                 }
@@ -2883,29 +2967,600 @@ fn check_g124_cookie_params(
     }
 }
 
+/// Fold `param.Field = v` stores in `body` into `sec`. Returns whether any
+/// field of `param` was stored at all: upstream creates a `cookieState` only
+/// on a `FieldAddr` store, so a cookie nobody writes to is never reported.
+///
+/// A store after `param = &http.Cookie{…}` lands on that literal (see
+/// [`report_g124_lit`]), not on the `Parameter`, so only stores the
+/// parameter's own value (or a merge with it, a `Phi` reported at the same
+/// position) reaches count. A parameter that stays in memory (captured, `&p`)
+/// keeps the plain object match.
 fn collect_cookie_param_stores(
     pass: &Pass<'_>,
+    ty: &guff::ast::FuncType,
     body: &guff::ast::BlockStmt,
-    param: &str,
+    param: ObjectId,
     sec: &mut CookieSecurity,
-) {
+) -> bool {
+    let func = G124Func { ty, body };
+    let lifted = g124_var_kind_with(pass, &func, param, false).is_some();
+    let w = G124Writes { pass, obj: param };
+    let mut stored = false;
     preorder(NodeRef::BlockStmt(body), |n| {
-        if let NodeRef::AssignStmt(assign) = n {
-            for (lhs, rhs) in assign.lhs.iter().zip(assign.rhs.iter()) {
-                let Expr::SelectorExpr(sel) = lhs else {
-                    continue;
-                };
-                let Expr::Ident(base) = sel.x.as_ref() else {
-                    continue;
-                };
-                if base.name != param {
-                    continue;
-                }
+        g124_for_each_field_store(n, |sel, rhs| {
+            let base = g124_store_base(&sel.x);
+            if !w.is_obj(base) {
+                return;
+            }
+            if lifted
+                && matches!(
+                    w.in_list(&body.list, base.pos().0 as u32),
+                    G124Search::Found(_)
+                )
+            {
+                return;
+            }
+            stored = true;
+            if let Some(rhs) = rhs {
                 sec.record_field(pass, &sel.sel.name, rhs);
             }
+        });
+        true
+    });
+    stored
+}
+
+/// Call `f` for every field store `x.F` the node performs, with the stored
+/// expression when there is one: `x.F = v` (and `op=`), the parts of a tuple
+/// assignment or a range clause (no single value), and `x.F++` / `x.F--`.
+/// Each is a go/ssa `Store` through a `FieldAddr`.
+fn g124_for_each_field_store<'n>(
+    n: NodeRef<'n>,
+    mut f: impl FnMut(&'n guff::ast::SelectorExpr, Option<&'n Expr>),
+) {
+    let mut lhs = |e: &'n Expr, rhs: Option<&'n Expr>| {
+        if let Expr::SelectorExpr(sel) = strip_parens(e) {
+            f(sel, rhs);
+        }
+    };
+    match n {
+        NodeRef::AssignStmt(assign) => {
+            let paired = assign.lhs.len() == assign.rhs.len();
+            for (i, l) in assign.lhs.iter().enumerate() {
+                lhs(l, if paired { Some(&assign.rhs[i]) } else { None });
+            }
+        }
+        NodeRef::IncDecStmt(st) => lhs(&st.x, None),
+        NodeRef::RangeStmt(st) if st.tok == Some(Token::ASSIGN) => {
+            if let Some(k) = &st.key {
+                lhs(k, None);
+            }
+            if let Some(v) = &st.value {
+                lhs(v, None);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The pointer a field store goes through: `c` in `c.F` and `(*c).F`.
+fn g124_store_base(x: &Expr) -> &Expr {
+    match strip_parens(x) {
+        Expr::StarExpr(star) => strip_parens(&star.x),
+        e => e,
+    }
+}
+
+/// gosec `MaxDepth`: bound on the `!` chain and on local-to-local copies.
+const G124_MAX_DEPTH: usize = 20;
+
+/// gosec v2.30.0 `cookieBoolValue` over the value a `Secure` / `HttpOnly`
+/// store holds once go/ssa has lifted the function's locals.
+///
+/// Upstream sees a `*ssa.Const` (go/types folded the expression — `true`,
+/// a named constant, `!F`, `bool(true)`), or an `UnOp NOT` chain ending in
+/// one. A local whose reaching definition is constant lifts to that `Const`,
+/// so `t := true; c.Secure = t` and `f := false; c.Secure = !f` resolve; a
+/// `Phi`, `Parameter`, global `Load`, conversion or call does not.
+fn g124_bool_value(pass: &Pass<'_>, expr: &Expr, depth: usize) -> Option<bool> {
+    if depth > G124_MAX_DEPTH {
+        return None;
+    }
+    if let Some(val) = const_value(pass, expr) {
+        return (val.kind() == guff_constant::Kind::Bool).then(|| guff_constant::bool_val(val));
+    }
+    match expr {
+        Expr::ParenExpr(p) => g124_bool_value(pass, &p.x, depth + 1),
+        Expr::UnaryExpr(u) if u.op == Token::NOT => {
+            g124_bool_value(pass, &u.x, depth + 1).map(|b| !b)
+        }
+        // go/ssa `emitConv` returns the operand itself when the types are
+        // identical (`bool(t)` for a `bool` t); any other conversion is a
+        // `ChangeType` / `Convert` that `cookieBoolValue` does not look through.
+        Expr::CallExpr(call) if call.args.len() == 1 && !call.ellipsis.is_valid() => {
+            let info = pass.types_info()?;
+            let fun = info.types.get(&call.fun.id())?;
+            if fun.mode != guff_types::operand::OperandMode::TypeExpr {
+                return None;
+            }
+            let arg = info.types.get(&call.args[0].id())?;
+            if arg.typ != fun.typ {
+                return None;
+            }
+            g124_bool_value(pass, &call.args[0], depth + 1)
+        }
+        Expr::Ident(id) => {
+            let obj = object_of(pass, id)?;
+            let pos = id.name_pos.0 as u32;
+            let func = g124_innermost_func(pass, pos)?;
+            g124_local_reaching_bool(pass, &func, obj, pos, depth + 1)
+        }
+        _ => None,
+    }
+}
+
+/// The innermost function (declaration or literal) whose body holds `pos`.
+struct G124Func<'a> {
+    ty: &'a guff::ast::FuncType,
+    body: &'a guff::ast::BlockStmt,
+}
+
+fn g124_innermost_func<'a>(pass: &'a Pass<'_>, pos: u32) -> Option<G124Func<'a>> {
+    let within = |b: &guff::ast::BlockStmt| b.lbrace.0 as u32 <= pos && pos <= b.rbrace.0 as u32;
+    for file in pass.files() {
+        for decl in &file.decls {
+            let Decl::FuncDecl(func) = decl else {
+                continue;
+            };
+            let Some(body) = func.body.as_ref() else {
+                continue;
+            };
+            if !within(body) {
+                continue;
+            }
+            let mut found = G124Func { ty: &func.ty, body };
+            guff::walk::preorder_prune(NodeRef::BlockStmt(body), |n| {
+                if let NodeRef::FuncLit(lit) = n {
+                    if !within(&lit.body) {
+                        return false;
+                    }
+                    found = G124Func { ty: &lit.ty, body: &lit.body };
+                }
+                true
+            });
+            return Some(found);
+        }
+    }
+    None
+}
+
+enum G124Search<'a> {
+    /// The definition that reaches the use on every path.
+    Found(G124Def<'a>),
+    /// Nothing before the use in this subtree writes the variable.
+    NotFound,
+    /// More than one definition can reach the use (an SSA `Phi`).
+    Unknown,
+}
+
+enum G124Def<'a> {
+    Value(&'a Expr),
+    /// `var t bool`: go/ssa stores the zero value.
+    Zero,
+    /// A write whose value has no single expression (`t, err = f()`,
+    /// `t = <-ch`, a range key).
+    Opaque,
+}
+
+#[derive(PartialEq)]
+enum G124VarKind {
+    Param,
+    NamedResult,
+    Local,
+}
+
+/// Whether `obj` is a variable of `func` that go/ssa lifts to SSA registers,
+/// and what it starts out as.
+///
+/// `lift` keeps an `Alloc` in memory when its address escapes: `&t`, a
+/// closure that refers to it (a free variable), or a pointer-receiver method
+/// call (approximated as any `t.x` selector). Named results stay in memory
+/// when the function defers. `goto` and `fallthrough` are refused because
+/// the reaching-definition walk below follows only structured control flow.
+fn g124_var_kind(pass: &Pass<'_>, func: &G124Func<'_>, obj: ObjectId) -> Option<G124VarKind> {
+    g124_var_kind_with(pass, func, obj, true)
+}
+
+/// [`g124_var_kind`], with the `t.x` selector rule optional: a pointer
+/// variable's selectors dereference it rather than take its address.
+fn g124_var_kind_with(
+    pass: &Pass<'_>,
+    func: &G124Func<'_>,
+    obj: ObjectId,
+    selector_escapes: bool,
+) -> Option<G124VarKind> {
+    let is_obj = |id: &Ident| object_of(pass, id) == Some(obj);
+    let mut kind = None;
+    if let Some(params) = &func.ty.params {
+        if params.list.iter().flat_map(|f| &f.names).any(|n| is_obj(n)) {
+            kind = Some(G124VarKind::Param);
+        }
+    }
+    if let Some(results) = &func.ty.results {
+        if results.list.iter().flat_map(|f| &f.names).any(|n| is_obj(n)) {
+            kind = Some(G124VarKind::NamedResult);
+        }
+    }
+    let mut escapes = false;
+    let mut has_defer = false;
+    guff::walk::preorder_prune(NodeRef::BlockStmt(func.body), |n| {
+        if escapes {
+            return false;
+        }
+        match n {
+            NodeRef::FuncLit(lit) => {
+                preorder(NodeRef::FuncLit(lit), |m| {
+                    if let NodeRef::Ident(id) = m {
+                        if is_obj(id) {
+                            escapes = true;
+                            return false;
+                        }
+                    }
+                    true
+                });
+                return false;
+            }
+            NodeRef::UnaryExpr(u) if u.op == Token::AND => {
+                if matches!(strip_parens(&u.x), Expr::Ident(id) if is_obj(id)) {
+                    escapes = true;
+                }
+            }
+            NodeRef::SelectorExpr(sel) if selector_escapes => {
+                if matches!(strip_parens(&sel.x), Expr::Ident(id) if is_obj(id)) {
+                    escapes = true;
+                }
+            }
+            NodeRef::BranchStmt(b) if matches!(b.tok, Token::GOTO | Token::FALLTHROUGH) => {
+                escapes = true;
+            }
+            NodeRef::DeferStmt(_) => has_defer = true,
+            NodeRef::Ident(id) if kind.is_none() => {
+                if pass
+                    .types_info()
+                    .and_then(|info| info.defs.get(&id.id).copied().flatten())
+                    == Some(obj)
+                {
+                    kind = Some(G124VarKind::Local);
+                }
+            }
+            _ => {}
         }
         true
     });
+    if escapes || (has_defer && kind == Some(G124VarKind::NamedResult)) {
+        return None;
+    }
+    kind
+}
+
+fn strip_parens(mut e: &Expr) -> &Expr {
+    while let Expr::ParenExpr(p) = e {
+        e = &p.x;
+    }
+    e
+}
+
+/// The constant the definition of `obj` reaching `use_pos` lifts to.
+fn g124_local_reaching_bool(
+    pass: &Pass<'_>,
+    func: &G124Func<'_>,
+    obj: ObjectId,
+    use_pos: u32,
+    depth: usize,
+) -> Option<bool> {
+    let kind = g124_var_kind(pass, func, obj)?;
+    let w = G124Writes { pass, obj };
+    match w.in_list(&func.body.list, use_pos) {
+        G124Search::Found(G124Def::Value(e)) => g124_bool_value(pass, e, depth),
+        G124Search::Found(G124Def::Zero) => Some(false),
+        G124Search::Found(G124Def::Opaque) | G124Search::Unknown => None,
+        // A parameter enters as its `*ssa.Parameter`; a named result is
+        // zeroed at entry.
+        G124Search::NotFound => (kind == G124VarKind::NamedResult).then_some(false),
+    }
+}
+
+/// Structured reaching-definition search for one variable.
+struct G124Writes<'p, 'a> {
+    pass: &'p Pass<'a>,
+    obj: ObjectId,
+}
+
+fn g124_contains(pos: u32, from: guff::Pos, to: guff::Pos) -> bool {
+    from.0 as u32 <= pos && pos < to.0 as u32
+}
+
+fn g124_stmt_contains(s: &guff::ast::Stmt, pos: u32) -> bool {
+    g124_contains(pos, s.pos(), s.end())
+}
+
+impl<'p, 'a> G124Writes<'p, 'a> {
+    fn is_obj(&self, e: &Expr) -> bool {
+        matches!(strip_parens(e), Expr::Ident(id) if object_of(self.pass, id) == Some(self.obj))
+    }
+
+    /// The use lies in `stmts`: search the statement holding it, then the
+    /// statements before it, last first.
+    fn in_list<'s>(&self, stmts: &'s [guff::ast::Stmt], pos: u32) -> G124Search<'s> {
+        let Some(i) = stmts.iter().position(|s| g124_stmt_contains(s, pos)) else {
+            return G124Search::Unknown;
+        };
+        match self.in_stmt(&stmts[i], pos) {
+            G124Search::NotFound => self.scan_back(&stmts[..i]),
+            r => r,
+        }
+    }
+
+    /// Straight-line predecessors: the last direct write wins; a nested
+    /// write (inside an `if`, a loop, a `switch`) means a `Phi`.
+    fn scan_back<'s>(&self, stmts: &'s [guff::ast::Stmt]) -> G124Search<'s> {
+        use guff::ast::Stmt;
+        for s in stmts.iter().rev() {
+            let mut s = s;
+            while let Stmt::LabeledStmt(l) = s {
+                s = &l.stmt;
+            }
+            if let Some(def) = self.direct_write(s) {
+                return G124Search::Found(def);
+            }
+            if let Stmt::BlockStmt(b) = s {
+                match self.scan_back(&b.list) {
+                    G124Search::NotFound => continue,
+                    r => return r,
+                }
+            }
+            if self.writes_in(guff::walk::stmt_ref(s)) {
+                return G124Search::Unknown;
+            }
+        }
+        G124Search::NotFound
+    }
+
+    /// Whether control can leave `stmts` other than by falling off its end
+    /// into the code after it: the list ends in `return` or `panic(…)` and
+    /// holds no `break` / `continue` (which could leave towards an enclosing
+    /// loop first). go/ssa merges no definition from such a block.
+    fn never_falls_through(&self, stmts: &[guff::ast::Stmt]) -> bool {
+        use guff::ast::Stmt;
+        let ends = match stmts.last() {
+            Some(Stmt::ReturnStmt(_)) => true,
+            Some(Stmt::ExprStmt(e)) => matches!(&e.x, Expr::CallExpr(c)
+                if code::call_name_is(self.pass, &c.fun, "panic")),
+            _ => false,
+        };
+        if !ends {
+            return false;
+        }
+        let mut branches = false;
+        for s in stmts {
+            guff::walk::preorder_prune(guff::walk::stmt_ref(s), |n| {
+                match n {
+                    NodeRef::FuncLit(_) => return false,
+                    NodeRef::BranchStmt(b) if matches!(b.tok, Token::BREAK | Token::CONTINUE) => {
+                        branches = true;
+                    }
+                    _ => {}
+                }
+                !branches
+            });
+        }
+        !branches
+    }
+
+    fn scan_back_opt<'s>(&self, s: Option<&'s guff::ast::Stmt>) -> G124Search<'s> {
+        match s {
+            Some(s) => self.scan_back(std::slice::from_ref(s)),
+            None => G124Search::NotFound,
+        }
+    }
+
+    fn direct_write<'s>(&self, s: &'s guff::ast::Stmt) -> Option<G124Def<'s>> {
+        use guff::ast::Stmt;
+        match s {
+            Stmt::AssignStmt(a) => {
+                let k = a.lhs.iter().position(|l| self.is_obj(l))?;
+                let plain = matches!(a.tok, Some(Token::ASSIGN | Token::DEFINE));
+                Some(if plain && a.lhs.len() == a.rhs.len() {
+                    G124Def::Value(&a.rhs[k])
+                } else {
+                    G124Def::Opaque
+                })
+            }
+            Stmt::DeclStmt(d) => {
+                let Decl::GenDecl(g) = &d.decl else {
+                    return None;
+                };
+                for spec in &g.specs {
+                    let Spec::ValueSpec(vs) = spec else {
+                        continue;
+                    };
+                    let Some(k) = vs.names.iter().position(|n| object_of(self.pass, n) == Some(self.obj))
+                    else {
+                        continue;
+                    };
+                    return Some(if vs.values.is_empty() {
+                        G124Def::Zero
+                    } else if vs.values.len() == vs.names.len() {
+                        G124Def::Value(&vs.values[k])
+                    } else {
+                        G124Def::Opaque
+                    });
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether anything under `node` assigns the variable on a path that can
+    /// fall out of `node` (blocks and clauses that end in `return` /
+    /// `panic` are skipped).
+    fn writes_in(&self, node: NodeRef<'_>) -> bool {
+        let mut found = false;
+        guff::walk::preorder_prune(node, |n| {
+            if found {
+                return false;
+            }
+            match n {
+                NodeRef::BlockStmt(b) if self.never_falls_through(&b.list) => return false,
+                NodeRef::CaseClause(c) if self.never_falls_through(&c.body) => return false,
+                NodeRef::CommClause(c) if self.never_falls_through(&c.body) => return false,
+                NodeRef::AssignStmt(a) => found |= a.lhs.iter().any(|l| self.is_obj(l)),
+                NodeRef::ValueSpec(vs) => {
+                    found |= vs.names.iter().any(|id| object_of(self.pass, id) == Some(self.obj))
+                }
+                NodeRef::RangeStmt(r) => {
+                    found |= r.key.as_ref().is_some_and(|k| self.is_obj(k))
+                        || r.value.as_ref().is_some_and(|v| self.is_obj(v))
+                }
+                NodeRef::IncDecStmt(s) => found |= self.is_obj(&s.x),
+                _ => {}
+            }
+            !found
+        });
+        found
+    }
+
+    fn in_stmt<'s>(&self, s: &'s guff::ast::Stmt, pos: u32) -> G124Search<'s> {
+        use guff::ast::Stmt;
+        let opt_contains = |o: &Option<Box<Stmt>>| o.as_deref().is_some_and(|s| g124_stmt_contains(s, pos));
+        match s {
+            Stmt::BlockStmt(b) => self.in_list(&b.list, pos),
+            Stmt::LabeledStmt(l) => self.in_stmt(&l.stmt, pos),
+            Stmt::IfStmt(st) => {
+                if opt_contains(&st.init) {
+                    return self.in_stmt(st.init.as_deref().unwrap(), pos);
+                }
+                let r = if g124_contains(pos, st.body.lbrace, st.body.rbrace) {
+                    self.in_list(&st.body.list, pos)
+                } else if opt_contains(&st.else_) {
+                    self.in_stmt(st.else_.as_deref().unwrap(), pos)
+                } else {
+                    G124Search::NotFound
+                };
+                match r {
+                    G124Search::NotFound => self.scan_back_opt(st.init.as_deref()),
+                    r => r,
+                }
+            }
+            Stmt::ForStmt(st) => {
+                if opt_contains(&st.init) {
+                    return self.in_stmt(st.init.as_deref().unwrap(), pos);
+                }
+                let r = if g124_contains(pos, st.body.lbrace, st.body.rbrace) {
+                    self.in_list(&st.body.list, pos)
+                } else if opt_contains(&st.post) {
+                    self.in_stmt(st.post.as_deref().unwrap(), pos)
+                } else {
+                    G124Search::NotFound
+                };
+                if !matches!(r, G124Search::NotFound) {
+                    return r;
+                }
+                // The loop header merges the entry with the back edge.
+                let in_loop = self.writes_in(NodeRef::BlockStmt(&st.body))
+                    || st.post.as_deref().is_some_and(|p| self.writes_in(guff::walk::stmt_ref(p)));
+                if in_loop {
+                    return G124Search::Unknown;
+                }
+                self.scan_back_opt(st.init.as_deref())
+            }
+            Stmt::RangeStmt(st) => {
+                if !g124_contains(pos, st.body.lbrace, st.body.rbrace) {
+                    // The range operand is evaluated once, before the loop.
+                    return G124Search::NotFound;
+                }
+                match self.in_list(&st.body.list, pos) {
+                    G124Search::NotFound => {}
+                    r => return r,
+                }
+                let key_or_value = st.key.as_ref().is_some_and(|k| self.is_obj(k))
+                    || st.value.as_ref().is_some_and(|v| self.is_obj(v));
+                if key_or_value || self.writes_in(NodeRef::BlockStmt(&st.body)) {
+                    return G124Search::Unknown;
+                }
+                G124Search::NotFound
+            }
+            Stmt::SwitchStmt(st) => {
+                if opt_contains(&st.init) {
+                    return self.in_stmt(st.init.as_deref().unwrap(), pos);
+                }
+                match self.in_clauses(&st.body.list, pos) {
+                    G124Search::NotFound => self.scan_back_opt(st.init.as_deref()),
+                    r => r,
+                }
+            }
+            Stmt::TypeSwitchStmt(st) => {
+                if opt_contains(&st.init) {
+                    return self.in_stmt(st.init.as_deref().unwrap(), pos);
+                }
+                if g124_stmt_contains(&st.assign, pos) {
+                    return match self.in_stmt(&st.assign, pos) {
+                        G124Search::NotFound => self.scan_back_opt(st.init.as_deref()),
+                        r => r,
+                    };
+                }
+                match self.in_clauses(&st.body.list, pos) {
+                    G124Search::NotFound => {}
+                    r => return r,
+                }
+                match self.scan_back(std::slice::from_ref(&*st.assign)) {
+                    G124Search::NotFound => self.scan_back_opt(st.init.as_deref()),
+                    r => r,
+                }
+            }
+            Stmt::SelectStmt(st) => self.in_clauses(&st.body.list, pos),
+            _ => G124Search::NotFound,
+        }
+    }
+
+    /// The use is in one `case` of a switch or select. Earlier clauses do
+    /// not reach it (`fallthrough` is refused up front).
+    fn in_clauses<'s>(&self, clauses: &'s [guff::ast::Stmt], pos: u32) -> G124Search<'s> {
+        use guff::ast::Stmt;
+        for c in clauses {
+            if !g124_stmt_contains(c, pos) {
+                continue;
+            }
+            match c {
+                Stmt::CaseClause(cc) => {
+                    if cc.body.iter().any(|s| g124_stmt_contains(s, pos)) {
+                        return self.in_list(&cc.body, pos);
+                    }
+                    return G124Search::NotFound;
+                }
+                Stmt::CommClause(cc) => {
+                    if let Some(comm) = cc.comm.as_deref() {
+                        if g124_stmt_contains(comm, pos) {
+                            return self.in_stmt(comm, pos);
+                        }
+                    }
+                    if cc.body.iter().any(|s| g124_stmt_contains(s, pos)) {
+                        return match self.in_list(&cc.body, pos) {
+                            G124Search::NotFound => self.scan_back_opt(cc.comm.as_deref()),
+                            r => r,
+                        };
+                    }
+                    return G124Search::NotFound;
+                }
+                _ => return G124Search::Unknown,
+            }
+        }
+        // The use is in the switch tag or a case expression: evaluated
+        // before any clause body runs.
+        G124Search::NotFound
+    }
 }
 
 fn check_g112_composite(

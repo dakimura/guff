@@ -1,0 +1,30 @@
+# Golden case: G124 (insecure http.Cookie), gosec v2.30.0 `cookieBoolValue`
+# (PHASE10-LEDGER linters-b gosec #8). The Secure / HttpOnly value is read as
+# go/ssa sees it after lifting: a go/types constant, a `!` chain, or a local
+# whose reaching definition is one. s00-s11 are gosec's own
+# `testutils/g124_samples.go`, one package each, verbatim (Apache-2.0, LICENSE
+# next to them); upstream expects 7 of them to report. `p/g124_locals.go`
+# covers locals, named constants, params, named results, loops, branches,
+# switch/select clauses and escaping variables (2.15.0 41 / 2.16.0 24).
+# `roots/g124_roots.go` covers which later `c.F = v` stores join a literal's
+# allocation (`cookieRoot`): scopes, reassignment, copies, branches, empty
+# literals, `(*c).F` / `++` / tuple / range stores, reassigned parameters
+# (2.16.0 20).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G124
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

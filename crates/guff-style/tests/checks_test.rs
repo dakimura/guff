@@ -324,6 +324,111 @@ fn gosec_g124_stays_quiet_for_secure_cookie_literals() {
     }
 }
 
+/// gosec v2.30.0 `cookieBoolValue` (PHASE10-LEDGER linters-b gosec #8): the
+/// Secure / HttpOnly value is what go/ssa stores after lifting — a go/types
+/// constant (`T`, `!F`), a `!` chain over one, or a local whose reaching
+/// definition is one (`f := false; c.Secure = !f`). A `Phi` (a write on one
+/// branch, a loop back edge), a parameter, a global, a conversion, and a
+/// variable whose address escapes (`&t`, a closure) stay unknown, and an
+/// unknown store keeps the previous verdict, while a known later store
+/// overrides the literal either way. A branch that ends in `return` or the
+/// builtin `panic` merges nothing, and `bool(t)` is `t`. A `*http.Cookie`
+/// parameter is reported only once one of its fields is stored. Positions are
+/// the 24 that golangci-lint 2.16.0 reports for the fixture (2.15.0 reports 41).
+#[test]
+fn gosec_g124_resolves_locals_like_lifted_ssa() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/g124locals", "g124_locals.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, i64)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G124:"))
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column)
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (23, 19),   // !t, t := true
+            (61, 19),   // global var
+            (68, 19),   // !param
+            (88, 19),   // write on one branch (Phi)
+            (116, 21),  // &t
+            (124, 21),  // captured by a closure
+            (176, 21),  // bool(B(t)): ChangeType of the Const
+            (185, 21),  // t && t: control flow
+            (199, 21),  // written in the loop
+            (209, 9),   // parameter with a field store
+            (274, 20),  // loop write after the use
+            (292, 21),  // captured by a deferred closure
+            (346, 19),  // for-post write
+            (360, 18),  // named result in a deferring function
+            (373, 21),  // t, _ := ok()
+            (399, 22),  // select comm receives into t
+            (445, 21),  // write in a nested if of a preceding block
+            (469, 19),  // written after the use inside the loop
+            (477, 19),  // range key
+            (500, 19),  // the write before panic never reaches: t is false
+            (535, 21),  // the write leaves the branch by break
+            (542, 15),  // bool(B(t)) beside an identity bool(t)
+            (565, 21),  // a local func named panic does not end the block
+            (570, 19),  // later store makes a secure literal insecure
+        ],
+        "G124 report positions"
+    );
+}
+
+/// A later `c.F = v` joins a literal's verdict only when `c` is, at that
+/// store, the literal's own SSA value (gosec v2.30.0 `cookieRoot`): a lifted
+/// local whose single reaching definition is the `&http.Cookie{…}` or a copy
+/// of it. Same-named variables in other scopes, a reassigned variable and a
+/// merge do not. A literal with no fields is reported only once a store joins
+/// it; `(*c).F`, `c.F++`, tuple and range stores join too. A `*http.Cookie`
+/// parameter counts only the stores its own value reaches. Positions are the
+/// 20 that golangci-lint 2.16.0 reports for the fixture.
+#[test]
+fn gosec_g124_folds_only_stores_on_the_literals_own_value() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/g124roots", "g124_roots.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, i64)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G124:"))
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column)
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (26, 24),  // sibling scope: the second literal only
+            (35, 18),  // reused variable: the second literal only
+            (42, 19),  // straight-line store
+            (56, 19),  // store on one branch, same allocation
+            (65, 22),  // var declaration
+            (72, 19),  // store through a copy
+            (80, 19),  // store in a loop that does not write c
+            (89, 19),  // copy taken before c is reassigned
+            (101, 20), // inner-block shadow: the inner literal only
+            (128, 19), // empty literal, one store
+            (157, 19), // the branch literal never completed
+            (172, 19), // (*c).Secure = false
+            (179, 19), // empty literal joined by c.F++
+            (188, 19), // empty literal joined by a tuple assignment
+            (197, 19), // empty literal joined by a range clause
+            (205, 19), // empty literal joined by op=
+            (212, 18), // reassigned parameter: the literal only
+            (218, 29), // parameter stored before its reassignment
+            (220, 18), // ... and the literal after it
+            (226, 26), // parameter merged with a literal (Phi)
+        ],
+        "G124 report positions"
+    );
+}
+
 /// G115 is the other SSA analyzer (gosec `conversion_overflow.go` +
 /// `range_analyzer.go`). The fixture marks every conversion `// FINDING` or
 /// `// silent`, and those marks are gated against golangci-lint 2.14.0 by
