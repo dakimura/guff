@@ -749,6 +749,12 @@ pub struct ExhaustiveSettings {
     pub case_nil_required: Option<bool>,
     #[serde(default, rename = "package-scope-only")]
     pub package_scope_only: Option<bool>,
+    /// `-i` (golangci 2.16.0).
+    #[serde(default, rename = "only-iota-constants")]
+    pub only_iota_constants: Option<bool>,
+    /// `-B` (golangci 2.16.0).
+    #[serde(default, rename = "disregard-constants-bitwise")]
+    pub disregard_constants_bitwise: Option<bool>,
     /// Deprecated: `ignore-constants`.
     #[serde(default, rename = "ignore-enum-members")]
     pub ignore_enum_members: Option<String>,
@@ -4325,6 +4331,12 @@ impl ExhaustiveSettings {
             package_scope_only: self
                 .package_scope_only
                 .unwrap_or(defaults.package_scope_only),
+            only_iota_constants: self
+                .only_iota_constants
+                .unwrap_or(defaults.only_iota_constants),
+            disregard_constants_bitwise: self
+                .disregard_constants_bitwise
+                .unwrap_or(defaults.disregard_constants_bitwise),
             only_types: self.only_types.clone(),
             ignore_types,
             ignore_constants,

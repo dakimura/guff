@@ -1,0 +1,7 @@
+# guff's own shapes for enumerated -i/-B, plus exhaustive v0.18.0's enum/iotavalue/filemode.go testdata
+# (MIT, LICENSE in crates/guff-style/tests/testdata/exhaustive/upstream-v0.15.0) with a switch added.
+shapes/shapes.go  crates/guff-style/tests/testdata/exhaustive/iotabitwise-golden/shapes/shapes.go
+dep/dep.go  crates/guff-style/tests/testdata/exhaustive/iotabitwise-golden/dep/dep.go
+filemode/filemode.go  crates/guff-style/tests/testdata/exhaustive/iotabitwise-golden/filemode/filemode.go
+dep/dep_test.go  crates/guff-style/tests/testdata/exhaustive/iotabitwise-golden/dep/dep_test.go
+dep/x_test.go  crates/guff-style/tests/testdata/exhaustive/iotabitwise-golden/dep/x_test.go

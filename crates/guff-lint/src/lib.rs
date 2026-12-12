@@ -787,7 +787,19 @@ pub(crate) fn run_linters_on_graph(
     // on prometheus without changing findings.
     let root_miss_ids = miss_ids.clone();
     let need_fact_pkgs = analyzers_need_same_module_fact_packages(&opts.analyzers);
-    let typecheck_ids = if need_fact_pkgs {
+    // exhaustive's `-i`/`-B` (enumerated v0.18) decide a dependency's enum
+    // members and constants over its own syntax, so a module package's
+    // facts must reach the packages importing it — also when that package
+    // is not a root, or is a root the cache already answered. Without either
+    // flag its facts change nothing the scope fallback does not already give.
+    // DEFERRED: a package outside the module (std included) gets no
+    // `constantValueFact` (Phase 10 exhaustive #4).
+    let exhaustive_facts = opts.analyzers.iter().any(|a| a.name == "exhaustive")
+        && opts
+            .settings
+            .get::<guff_style::ExhaustiveOptions>("exhaustive")
+            .is_some_and(|o| o.only_iota_constants || o.disregard_constants_bitwise);
+    let typecheck_ids = if need_fact_pkgs || exhaustive_facts {
         expand_fact_typecheck_ids(all_packages, &root_miss_ids)
     } else {
         root_miss_ids.clone()
@@ -834,6 +846,14 @@ pub(crate) fn run_linters_on_graph(
     };
     let typed_imports = if need_fact_pkgs {
         guff_runner::TypedImports::All
+    } else if exhaustive_facts {
+        guff_runner::TypedImports::Only(&[
+            "printf",
+            "fact_ctrlflow",
+            "fact_purity",
+            "fact_nilness",
+            "exhaustive",
+        ])
     } else {
         guff_runner::TypedImports::Only(&["printf", "fact_ctrlflow", "fact_purity", "fact_nilness"])
     };

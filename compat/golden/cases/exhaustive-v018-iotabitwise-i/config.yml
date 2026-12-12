@@ -1,0 +1,19 @@
+# Golden case: exhaustive v0.18 enumerated only-iota-constants (-i) — members are filtered by their value expressions, through same-package constants and (via facts) another package of the module; a type left without members is not an enum.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+  settings:
+    exhaustive:
+      check: [switch, mapliteral]
+      only-iota-constants: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
+  tests: true
