@@ -623,16 +623,23 @@ impl IssueCache {
     /// changes already invalidate via the cache salt. Full per-file
     /// incremental typecheck remains DEFERRED (Checker is whole-package).
     pub fn self_hash(&self, pkg: &Package) -> Result<String, CacheError> {
-        let mut files: Vec<PathBuf> = pkg.compiled_go_files.clone();
+        let mut files: Vec<&PathBuf> = pkg.compiled_go_files.iter().collect();
         files.sort();
 
+        // Fed piecewise: the same bytes as `format!("pkgpath {}\n", ..)` and
+        // `format!("file {} {}\n", ..)` without a String per line (V9-68).
         let mut h = Blake3::new();
         h.update(b"package hash\n");
-        h.update(format!("pkgpath {}\n", pkg.pkg_path).as_bytes());
-        for f in &files {
+        h.update(b"pkgpath ");
+        h.update(pkg.pkg_path.as_bytes());
+        h.update(b"\n");
+        for f in files {
             let fh = self.file_hash(f)?;
-            let display = f.to_string_lossy();
-            h.update(format!("file {display} {}\n", hex_encode(&fh)).as_bytes());
+            h.update(b"file ");
+            h.update(f.to_string_lossy().as_bytes());
+            h.update(b" ");
+            h.update(hex_encode(&fh).as_bytes());
+            h.update(b"\n");
         }
         Ok(hex_encode(h.finalize().as_bytes()))
     }
@@ -840,9 +847,9 @@ impl IssueCache {
         let pkg_hash = self.package_hash(pkg, mode)?;
         let mut h = Sha256::new();
         h.update(b"action ID\n");
-        h.update(format!("pkgpath {}\n", pkg.pkg_path).as_bytes());
-        h.update(format!("pkghash {pkg_hash}\n").as_bytes());
-        h.update(format!("salt {}\n", self.salt).as_bytes());
+        sha_line(&mut h, &[b"pkgpath ", pkg.pkg_path.as_bytes()]);
+        sha_line(&mut h, &[b"pkghash ", pkg_hash.as_bytes()]);
+        sha_line(&mut h, &[b"salt ", self.salt.as_bytes()]);
         Ok(hex_encode(&h.finalize()))
     }
 
@@ -885,9 +892,12 @@ impl IssueCache {
         }
         direct.sort();
         let mut h_direct = Sha256::new();
-        h_direct.update(format!("self {self_hash}\n").as_bytes());
+        sha_line(&mut h_direct, &[b"self ", self_hash.as_bytes()]);
         for (path, dep_hash) in &direct {
-            h_direct.update(format!("import {path} {dep_hash}\n").as_bytes());
+            sha_line(
+                &mut h_direct,
+                &[b"import ", path.as_bytes(), b" ", dep_hash.as_bytes()],
+            );
         }
         let direct_hash = hex_encode(&h_direct.finalize());
 
@@ -896,21 +906,23 @@ impl IssueCache {
         // deterministic — unlike walking `imports`, whose graph depth varies
         // run to run. Dependencies missing from the registry contribute their
         // path only (still deterministic).
-        let mut deps = pkg.deps.clone();
+        let mut deps: Vec<&String> = pkg.deps.iter().collect();
         deps.sort();
         deps.dedup();
         let mut h_all = Sha256::new();
-        h_all.update(format!("self {self_hash}\n").as_bytes());
-        for dep_path in &deps {
+        sha_line(&mut h_all, &[b"self ", self_hash.as_bytes()]);
+        for dep_path in deps {
             if dep_path == "unsafe" {
                 continue;
             }
             let dep_hash = self
                 .dep_self_hashes
                 .get(dep_path)
-                .cloned()
-                .unwrap_or_default();
-            h_all.update(format!("dep {dep_path} {dep_hash}\n").as_bytes());
+                .map_or("", |s| s.as_str());
+            sha_line(
+                &mut h_all,
+                &[b"dep ", dep_path.as_bytes(), b" ", dep_hash.as_bytes()],
+            );
         }
         let all_hash = hex_encode(&h_all.finalize());
 
@@ -991,12 +1003,16 @@ fn graph_key_for_packages(packages: &[Arc<Package>]) -> Result<String, CacheErro
 /// deduplicated deps, and each compiled file's path/len/mtime.
 fn package_graph_digest(pkg: &Package) -> Result<[u8; 32], CacheError> {
     let mut h = Sha256::new();
-    h.update(format!("pkg {} {}\n", pkg.id, pkg.pkg_path).as_bytes());
+    // Every line is fed piecewise: the same bytes the `format!` lines used to
+    // produce (the key must not change), without a String per dep and per
+    // file — this runs for every package of the graph on every cached run
+    // (V9-68).
+    sha_line(&mut h, &[b"pkg ", pkg.id.as_bytes(), b" ", pkg.pkg_path.as_bytes()]);
     let mut deps: Vec<&String> = pkg.deps.iter().collect();
     deps.sort();
     deps.dedup();
     for dep in deps {
-        h.update(format!("dep {dep}\n").as_bytes());
+        sha_line(&mut h, &[b"dep ", dep.as_bytes()]);
     }
     let mut files: Vec<&PathBuf> = pkg.compiled_go_files.iter().collect();
     files.sort();
@@ -1008,17 +1024,58 @@ fn package_graph_digest(pkg: &Package) -> Result<[u8; 32], CacheError> {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        h.update(
-            format!(
-                "file {} {} {}\n",
-                f.to_string_lossy(),
-                meta.len(),
-                mtime_nanos
-            )
-            .as_bytes(),
+        let mut len_buf = [0u8; DEC_BUF];
+        let mut mtime_buf = [0u8; DEC_BUF];
+        sha_line(
+            &mut h,
+            &[
+                b"file ",
+                f.to_string_lossy().as_bytes(),
+                b" ",
+                decimal(&mut len_buf, u128::from(meta.len())),
+                b" ",
+                decimal(&mut mtime_buf, mtime_nanos),
+            ],
         );
     }
     Ok(h.finalize().into())
+}
+
+/// Feed `parts` and a trailing `\n` to `h`: the bytes of
+/// `format!("{}{}...\n", parts...)` without building the String.
+fn sha_line(h: &mut Sha256, parts: &[&[u8]]) {
+    for p in parts {
+        h.update(p);
+    }
+    h.update(b"\n");
+}
+
+/// Enough digits for `u128::MAX` (39).
+const DEC_BUF: usize = 40;
+
+/// `n` in decimal, as `format!("{n}")` would write it, in `buf`.
+fn decimal(buf: &mut [u8; DEC_BUF], mut n: u128) -> &[u8] {
+    let mut i = DEC_BUF;
+    if let Ok(mut small) = u64::try_from(n) {
+        // Every real length and mtime: skip the 128-bit division libcall.
+        loop {
+            i -= 1;
+            buf[i] = b'0' + (small % 10) as u8;
+            small /= 10;
+            if small == 0 {
+                return &buf[i..];
+            }
+        }
+    }
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    &buf[i..]
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1412,6 +1469,180 @@ mod tests {
             compiled_go_files: paths,
             ..Package::default()
         })
+    }
+
+    /// The `format!` implementations the keys were built with before V9-68,
+    /// kept verbatim: every cache key on disk (dep-hash registry name, action
+    /// ids) was derived from these bytes, so the piecewise versions must
+    /// reproduce them exactly or every user's cache silently goes cold.
+    mod format_reference {
+        use super::super::*;
+
+        pub fn package_graph_digest(pkg: &Package) -> [u8; 32] {
+            let mut h = Sha256::new();
+            h.update(format!("pkg {} {}\n", pkg.id, pkg.pkg_path).as_bytes());
+            let mut deps: Vec<&String> = pkg.deps.iter().collect();
+            deps.sort();
+            deps.dedup();
+            for dep in deps {
+                h.update(format!("dep {dep}\n").as_bytes());
+            }
+            let mut files: Vec<&PathBuf> = pkg.compiled_go_files.iter().collect();
+            files.sort();
+            for f in files {
+                let meta = fs::metadata(f).unwrap();
+                let mtime_nanos = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                h.update(
+                    format!("file {} {} {}\n", f.to_string_lossy(), meta.len(), mtime_nanos)
+                        .as_bytes(),
+                );
+            }
+            h.finalize().into()
+        }
+
+        pub fn self_hash(cache: &IssueCache, pkg: &Package) -> String {
+            let mut files: Vec<PathBuf> = pkg.compiled_go_files.clone();
+            files.sort();
+            let mut h = Blake3::new();
+            h.update(b"package hash\n");
+            h.update(format!("pkgpath {}\n", pkg.pkg_path).as_bytes());
+            for f in &files {
+                let fh = cache.file_hash(f).unwrap();
+                let display = f.to_string_lossy();
+                h.update(format!("file {display} {}\n", hex_encode(&fh)).as_bytes());
+            }
+            hex_encode(h.finalize().as_bytes())
+        }
+
+        pub fn action_id(cache: &IssueCache, pkg: &Package, pkg_hash: &str) -> String {
+            let mut h = Sha256::new();
+            h.update(b"action ID\n");
+            h.update(format!("pkgpath {}\n", pkg.pkg_path).as_bytes());
+            h.update(format!("pkghash {pkg_hash}\n").as_bytes());
+            h.update(format!("salt {}\n", cache.salt).as_bytes());
+            hex_encode(&h.finalize())
+        }
+
+        /// (direct, all) of the old `compute_pkg_hashes`, given its
+        /// already-resolved `direct` pairs (resolution itself is unchanged).
+        pub fn dep_hashes(
+            cache: &IssueCache,
+            pkg: &Package,
+            self_hash: &str,
+            direct: &[(String, String)],
+        ) -> (String, String) {
+            let mut h_direct = Sha256::new();
+            h_direct.update(format!("self {self_hash}\n").as_bytes());
+            for (path, dep_hash) in direct {
+                h_direct.update(format!("import {path} {dep_hash}\n").as_bytes());
+            }
+            let mut deps = pkg.deps.clone();
+            deps.sort();
+            deps.dedup();
+            let mut h_all = Sha256::new();
+            h_all.update(format!("self {self_hash}\n").as_bytes());
+            for dep_path in &deps {
+                if dep_path == "unsafe" {
+                    continue;
+                }
+                let dep_hash = cache.dep_self_hashes.get(dep_path).cloned().unwrap_or_default();
+                h_all.update(format!("dep {dep_path} {dep_hash}\n").as_bytes());
+            }
+            (hex_encode(&h_direct.finalize()), hex_encode(&h_all.finalize()))
+        }
+    }
+
+    #[test]
+    fn decimal_matches_format() {
+        let cases: [u128; 9] = [
+            0,
+            7,
+            10,
+            1_234_567,
+            u64::MAX as u128 - 1,
+            u64::MAX as u128,
+            u64::MAX as u128 + 1,
+            1_765_000_000_123_456_789,
+            u128::MAX,
+        ];
+        for n in cases {
+            let mut buf = [0u8; DEC_BUF];
+            assert_eq!(decimal(&mut buf, n), n.to_string().as_bytes(), "{n}");
+        }
+    }
+
+    #[test]
+    fn piecewise_keys_match_the_format_built_keys() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().join("p");
+        fs::create_dir_all(&dir).unwrap();
+        // Several files (sorted out of order), an empty one, and a large one.
+        let mut pkg = (*pkg_with_files(
+            &dir,
+            "example.com/p [example.com/p.test]",
+            "example.com/p",
+            &[("z.go", "package p\n"), ("a.go", ""), ("m.go", &"// x\n".repeat(5000))],
+        ))
+        .clone();
+        // Duplicate, unsorted, `unsafe`, registered and unregistered deps.
+        pkg.deps = vec![
+            "fmt".into(),
+            "unsafe".into(),
+            "example.com/q".into(),
+            "fmt".into(),
+            "errors".into(),
+        ];
+        #[cfg(unix)]
+        {
+            // A non-UTF-8 file name: `to_string_lossy` substitutes U+FFFD.
+            use std::os::unix::ffi::OsStrExt;
+            let odd = dir.join(std::ffi::OsStr::from_bytes(b"b\xff.go"));
+            if fs::write(&odd, "package p\n").is_ok() {
+                pkg.compiled_go_files.push(odd);
+            }
+        }
+        let empty = Package { id: "e".into(), pkg_path: "e".into(), ..Package::default() };
+
+        for p in [&pkg, &empty] {
+            assert_eq!(package_graph_digest(p).unwrap(), format_reference::package_graph_digest(p));
+        }
+
+        let mut cache = IssueCache::open(tmp.path().join("cache"), "salt-v1").unwrap();
+        cache.dep_self_hashes.insert("fmt".into(), "f00d".into());
+        cache.dep_self_hashes.insert("errors".into(), "e44".into());
+        for p in [&pkg, &empty] {
+            let self_hash = cache.self_hash(p).unwrap();
+            assert_eq!(self_hash, format_reference::self_hash(&cache, p));
+            let direct = vec![
+                ("errors".to_string(), "e44".to_string()),
+                ("fmt".to_string(), "f00d".to_string()),
+            ];
+            let (want_direct, want_all) =
+                format_reference::dep_hashes(&cache, p, &self_hash, &direct);
+            let mut with_imports = p.clone();
+            for (path, _) in &direct {
+                with_imports.imports.insert(
+                    path.clone(),
+                    Arc::new(Package { id: path.clone(), pkg_path: path.clone(), ..Package::default() }),
+                );
+            }
+            let got = cache.compute_pkg_hashes(&with_imports).unwrap();
+            assert_eq!(got[&(HashMode::NeedOnlySelf as u8)], self_hash);
+            assert_eq!(got[&(HashMode::NeedDirectDeps as u8)], want_direct);
+            assert_eq!(got[&(HashMode::NeedAllDeps as u8)], want_all);
+            for mode in [HashMode::NeedOnlySelf, HashMode::NeedDirectDeps, HashMode::NeedAllDeps] {
+                let pkg_hash = got[&(mode as u8)].clone();
+                assert_eq!(
+                    cache.action_id(&with_imports, mode).unwrap(),
+                    format_reference::action_id(&cache, &with_imports, &pkg_hash),
+                );
+            }
+        }
     }
 
     #[test]
