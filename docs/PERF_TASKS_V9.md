@@ -131,6 +131,7 @@
 | `//nolint` の索引（`NolintIndex::build`）は全ファイルを 1 スレッドで読み直して comment パースしていたのを、ファイルごとの読み込み・パース・範囲抽出を rayon で並列にし、package と test variant で重複するパスは 1 回だけ読む。マージは元のファイル順で逐次に行い、unknown linter の集合（`nolint:x,all` で clear される順序依存）は出現ごとの操作列として再生する（V9-63。直列区間の並列化） | — | — | 0（`guff-lint/src/nolint.rs` の `build`・`scan_file`） | `issues+filter` 段が prometheus 0.03→0.02s・buildkit 0.03→0.01s・cluster-api 0.04→0.02s、キャッシュの効いた run の wall が 0.11→0.10s・0.11→0.09s・0.14→0.12s（3 repo × 5 ラウンドの全ペア同符号）。出力は 3 repo の cold／warm／`--no-cache` と stderr で一致 |
 | キャッシュの効いた run の `load_graph` 段で、(a) `connect_imports` が一時的に握る `Arc` のせいで `make_mut` が全 `Package` を複製していたのをやめ、(b) 消すものが無い package では `clear_unrequested_fields` が `make_mut` を呼ばないようにし、(c) native list キャッシュの `deps` を graph 全体の文字列表＋添字にし、`go_files` と等しい `compiled_go_files` を省き（v8→v9。prometheus 15.7→5.4 MB）、(d) キー計算の走査で symlink 以外の stat を省く（V9-64。直列区間の仕事量） | — | — | 0（`guff-packages/src/load.rs` の `connect_imports`・`clear_unrequested_fields`・`has_unrequested_fields`、`native_cache.rs`） | キャッシュの効いた run の wall が prometheus 0.10→0.08s・buildkit 0.09→0.08s・cluster-api 0.12→0.09s、`load_graph` 段 0.04〜0.06→0.03s、instructions −4〜−7%（3 repo × 5 ラウンドの全ペア同符号）。出力は 3 repo の warm／`--no-cache` で一致 |
 | SHA-256 を sha2 0.10→0.11（SHA-1 も sha1 0.10→0.11）にして、aarch64 で ARMv8 の SHA 命令を使う。0.10 は aarch64 で C の `asm` feature が無いとソフトウェア実装で、キャッシュの効いた run の CPU の 16% が `compress256` だった。0.11 は実行時検出（`cpufeatures`）で純 Rust の intrinsics を使い、Windows や SHA 拡張の無い CPU では従来どおりソフトウェアに落ちる（V9-65。依存の更新だけ） | — | — | 0（`Cargo.toml` 6 本と `Cargo.lock`。digest 0.10 系の重複依存も消えた。コード変更なし） | キャッシュの効いた run の instructions が prometheus 3.30〜3.67→2.51〜2.53G（−24%）・buildkit 3.22〜3.55→2.54〜2.56G（−21%）・cluster-api 4.43〜4.93→3.27〜3.31G（−26%）、user CPU 0.14→0.10s・0.13→0.09s・0.18〜0.20→0.12s、wall 0.08→0.07s・0.08→0.07s・0.09〜0.10→0.08s（全ペア同符号）。編集直後の run −2.5〜−5%、`--no-cache` −0.4〜−0.8%（instructions）。出力は 3 repo の warm／編集直後／`--no-cache` で一致、キャッシュのファイル名（SHA-256 の鍵）も main と同一 |
+| 生成ファイル判定（`generated::is_generated`。formatter と `exclusions.generated` の両方が呼ぶ）が、ファイル全体を `String::from_utf8_lossy` で検証してから行に分けていたのを、`\n` で分けて 1 行ずつ lossy にする。走査は package 句の数行先で止まるので、残りの検証が丸ごと無駄だった（V9-66。仕事量） | — | — | 0（`generated.rs` の `lossy_lines` と呼び出し 2 箇所） | キャッシュの効いた run の instructions が prometheus 2.50〜2.52→2.43〜2.45G（−2.5%）・buildkit 2.53〜2.55→2.48〜2.50G（−1.8%）・cluster-api 3.25〜3.29→3.17〜3.21G（−2.2%）（全 15 ペア同符号）。wall は 0.07〜0.08s で中立。出力は 3 repo の warm と cold で一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2624,6 +2625,28 @@ V9-64 の「次の候補」（`IssueCache::action_id`）を測り直すために
 - `FormatCheckCache::get` 0.037s（各ファイルの `__open`＋読み込み。formatter の check は overlapped なので wall には効かない）。
 - `native_cache::try_load` 0.023s（JSON 5.4 MB。`module` の表化で 0.5 MB）。
 - `generated::is_generated` の `String::from_utf8_lossy`（`Utf8Chunks` が self 3.8%）。バイト列のまま探せば消える。
+
+### V9-66 — 生成ファイル判定で全文を UTF-8 検証しない（**完了 / 2026-12-12。キャッシュの効いた run の instructions −1.8〜−2.5%**）
+
+V9-65 の「次の候補」の 3 つ目です。warm profile では `Utf8Chunks`（`String::from_utf8_lossy` の検証）が self 3.8% でした。`generated::is_generated` は、formatter（ファイルごと）と `exclusions.generated` のフィルタ（issue の出たファイルごと。先頭 16 KiB）の両方から呼ばれます。中の `is_generated_strict` と `leading_comment_doc` は、ファイル全体を `String::from_utf8_lossy` にしてから `lines()` で回していました。どちらの走査も package 句の数行先で `break` するので、残りの検証は丸ごと無駄でした。上流（golangci の `exclusion_generated_file_filter.go`）も `parser.ParseFile(PackageClauseOnly|ParseComments)` で、package 句の 1 トークン先までしか読みません。
+
+**直し方**: `lossy_lines` を追加し、バイト列を `\n` で分けてから 1 行ずつ `String::from_utf8_lossy` にします。有効な UTF-8 の行は借用で、コピーもしません。これが全文の lossy＋`lines()` と同じ行を返す理由は 2 つです。
+- `\n` は ASCII なので、多バイト列の途中に来ることはありません。lossy の置換範囲は、先に分けても後に分けても変わりません。
+- 違いは「末尾の `\n` の後の空要素」だけです。両方の走査は空行を `continue` します（ブロックコメントの途中なら、そこで入力が終わるだけです）。
+
+`lines()` が `\r\n` の `\r` を落とす分は、両方の走査が既に `trim_end_matches('\r')` しています。等価性は `lossy_lines_matches_whole_file_lossy_lines` で固定しました。このテストは、`\n`・`\r`・途中で切れた／孤立した UTF-8 のバイト・BOM からなるバイト列 2 万本で、旧形式と行ごとに比べます。分岐ごとの答え（本体の遥か後ろの無効バイト、マーカー行の無効バイト、CRLF、ブロックコメント内の無効バイト、BOM＋CRLF、package 句直下の doc、末尾の改行なし）は `invalid_bytes_and_crlf_do_not_change_the_answer` で固定しました。
+
+**同一性**: 3 repo（prometheus 168 行・buildkit 18 行・cluster-api 1,933 行）で、warm と cold（空の GUFF_CACHE）の出力を main と sort して比べ、一致しました。
+
+実測（release ビルド 2 本を交互に 5 ラウンド、順序はラウンドごとに入れ替え。go1.27.1。各バイナリが自分の GUFF_CACHE を持つ。r1 の main は 2.86G／2.87G／3.73G の外れ値なので、範囲は r2〜r5）。
+
+| | main | after |
+|---|---:|---:|
+| prometheus warm（wall／instructions） | 0.07s／2.50〜2.52G | 0.07s／2.43〜2.45G |
+| buildkit warm | 0.07s／2.53〜2.55G | 0.07s／2.48〜2.50G |
+| cluster-api warm | 0.08s／3.25〜3.29G | 0.08s／3.17〜3.21G |
+
+**次の候補**: V9-65 の残り（`FormatCheckCache::get`、`native_cache::try_load` の `module` の表化）。
 
 ## 4. 次のセッションへの引き継ぎ
 
