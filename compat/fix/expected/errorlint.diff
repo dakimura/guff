@@ -475,3 +475,239 @@
 -	return err == ErrS, true
 +	return errors.Is(err, ErrS), true
  }
+--- a/v191/switch.go
++++ b/v191/switch.go
+@@ -17,47 +17,65 @@
+ // Several types in one clause: the binding keeps the interface type there, and
+ // the clause is renamed after its *first* type.
+ func multiTypeClause(err error) {
+-	switch e := err.(type) {
+-	case *PtrErr, ValErr:
+-		use("ptr or val", e)
+-	case *MyErr:
+-		use("my", e)
+-	default:
+-		use("other", e)
++	{
++		var e *PtrErr
++		var e1 ValErr
++		var e2 *MyErr
++		switch {
++		case errors.As(err, &e), errors.As(err, &e1):
++			use("ptr or val", e)
++		case errors.As(err, &e2):
++			use("my", e2)
++		default:
++			use("other", e)
++		}
+ 	}
+ }
+ 
+ // Three types share the binding's name: e, e1, e2.
+ func threeTypes(err error) {
+-	switch e := err.(type) {
+-	case *PtrErr:
+-		use(e)
+-	case ValErr:
+-		use(e)
+-	case *MyErr:
+-		use(e)
++	{
++		var e *PtrErr
++		var e1 ValErr
++		var e2 *MyErr
++		switch {
++		case errors.As(err, &e):
++			use(e)
++		case errors.As(err, &e1):
++			use(e1)
++		case errors.As(err, &e2):
++			use(e2)
++		}
+ 	}
+ }
+ 
+ // `case nil` first: it has no variable of its own.
+ func bindingNilFirst(err error) {
+-	switch e := err.(type) {
+-	case nil:
+-		use(e)
+-	case *PtrErr:
+-		use(e)
++	{
++		var e *PtrErr
++		switch {
++		case err == nil:
++			use()
++		case errors.As(err, &e):
++			use(e)
++		}
+ 	}
+ }
+ 
+ // A nil case between two types does not take a number.
+ func noBindingNilBetween(err error) int {
+-	switch err.(type) {
+-	case *PtrErr:
+-		return 1
+-	case nil:
+-		return 2
+-	case ValErr, *MyErr:
+-		return 3
++	{
++		var errCase0 *PtrErr
++		var errCase1 ValErr
++		var errCase2 *MyErr
++		switch {
++		case errors.As(err, &errCase0):
++			return 1
++		case err == nil:
++			return 2
++		case errors.As(err, &errCase1), errors.As(err, &errCase2):
++			return 3
++		}
+ 	}
+ 	return 0
+ }
+@@ -65,38 +83,39 @@
+ // Field keys, selectors and a shadowing variable keep their names; only the
+ // uses of the binding are renamed.
+ func renameByObject(err error) {
+-	switch e := err.(type) {
+-	case *PtrErr:
+-		use(e)
+-	case ValErr:
+-		h := nameHolder{e: e}
+-		use(h.e)
+-		{
+-			e := 3
++	{
++		var e *PtrErr
++		var e1 ValErr
++		switch {
++		case errors.As(err, &e):
+ 			use(e)
++		case errors.As(err, &e1):
++			h := nameHolder{e: e1}
++			use(h.e)
++			{
++				e := 3
++				use(e)
++			}
++			func() {
++				use(e1)
++			}()
+ 		}
+-		func() {
+-			use(e)
+-		}()
+ 	}
+ }
+ 
+ // The body spans several lines, has comments and blank lines.
+ func multiLineBody(err error) string {
+-	switch e := err.(type) {
+-	case *PtrErr:
+-		// a comment that is not printed
+-		s := fmt.Sprintf("%v %v",
+-			e,
+-			1)
+-
+-		return s
+-	case ValErr:
+-		parts := []string{
+-			"a",
+-			fmt.Sprint(e),
++	{
++		var e *PtrErr
++		var e1 ValErr
++		switch {
++		case errors.As(err, &e):
++			s := fmt.Sprintf("%v %v", e, 1)
++			return s
++		case errors.As(err, &e1):
++			parts := []string{"a", fmt.Sprint(e1)}
++			return parts[0]
+ 		}
+-		return parts[0] // trailing comment
+ 	}
+ 	return ""
+ }
+@@ -111,36 +130,46 @@
+ 
+ // A selector as the switched expression.
+ func selectorSubject(w wrap) {
+-	switch inner := w.inner.(type) {
+-	case *PtrErr:
+-		use(inner)
+-	case ValErr:
+-		use(inner)
++	{
++		var inner *PtrErr
++		var inner1 ValErr
++		switch {
++		case errors.As(w.inner, &inner):
++			use(inner)
++		case errors.As(w.inner, &inner1):
++			use(inner1)
++		}
+ 	}
+ }
+ 
+ // A parenthesized switched expression.
+ func parenSubject(err error) {
+-	switch (err).(type) {
+-	case *PtrErr:
+-		use(1)
++	{
++		var errCase0 *PtrErr
++		switch {
++		case errors.As((err), &errCase0):
++			use(1)
++		}
+ 	}
+ }
+ 
+ // The init statement is dropped by the type-switch rewrite.
+ func typeSwitchInit(err error) {
+-	switch x := 1; err.(type) {
+-	case *PtrErr:
+-		use(x)
++	{
++		var errCase0 *PtrErr
++		switch {
++		case errors.As(err, &errCase0):
++			use(x)
++		}
+ 	}
+ }
+ 
+ // The value switch keeps its init statement; `nil` becomes `== nil`.
+ func valueSwitchInit() {
+-	switch e := get(); e {
+-	case nil, ErrS:
++	switch e := get(); {
++	case e == nil, errors.Is(e, ErrS):
+ 		use(1)
+-	case io.EOF:
++	case errors.Is(e, io.EOF):
+ 		use(2, e)
+ 	default:
+ 		use(3)
+@@ -149,13 +178,10 @@
+ 
+ // A value switch with a multi-line case list.
+ func valueSwitchMultiLine(err error) {
+-	switch err {
+-	case ErrS,
+-		ErrT:
++	switch {
++	case errors.Is(err, ErrS), errors.Is(err, ErrT):
+ 		use(1)
+-
+-	case io.ErrUnexpectedEOF:
+-		// comment
++	case errors.Is(err, io.ErrUnexpectedEOF):
+ 		use(2)
+ 	}
+ }

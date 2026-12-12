@@ -14,6 +14,7 @@ mod err113;
 mod errchkjson;
 mod errname;
 mod errorlint;
+mod errorlint_switch_fix;
 mod rowserrcheck;
 mod util;
 mod wrapcheck;

@@ -748,7 +748,7 @@ fn check_type_switch(
     pass: &Pass<'_>,
     ts: &TypeSwitchStmt,
     stack: &[NodeRef<'_>],
-    pending: &mut Vec<(u32, String)>,
+    pending: &mut Vec<Diagnostic>,
 ) {
     if in_error_is_method(stack, pass) {
         return;
@@ -772,13 +772,17 @@ fn check_type_switch(
     // switched value being an error is the whole condition. guff had one, and
     // it silenced two measured shapes — `case someNonErrorInterface:` and
     // `case nil:` — both of which upstream reports.
-    pending.push((
+    pending.push(Diagnostic {
         // `typeAssert.Pos()` again: the error being switched on. For
         // `switch e := err.(type)` that is `err`, not the `switch` keyword.
-        assert_x.pos().0 as u32,
-        "type switch on error will fail on wrapped errors. Use errors.As to check for specific errors"
+        pos: assert_x.pos().0 as u32,
+        message: "type switch on error will fail on wrapped errors. Use errors.As to check for specific errors"
             .into(),
-    ));
+        suggested_fixes: crate::errorlint_switch_fix::type_switch_fix(pass, ts, assert_x)
+            .into_iter()
+            .collect(),
+        ..Diagnostic::default()
+    });
 }
 
 /// `switchComparesNonNil`: a `default` clause (empty list) and `case nil` are
@@ -806,7 +810,7 @@ fn check_value_switch<'a>(
     idx: &LazyAllowIndex<'a>,
     sw: &'a SwitchStmt,
     stack: &[NodeRef<'_>],
-    pending: &mut Vec<(u32, String)>,
+    pending: &mut Vec<Diagnostic>,
 ) {
     let Some(tag) = sw.tag.as_ref() else {
         return;
@@ -843,11 +847,13 @@ fn check_value_switch<'a>(
     if !switch_compares_non_nil(sw) {
         return;
     }
-    pending.push((
-        case_pos,
-        "switch on an error will fail on wrapped errors. Use errors.Is to check for specific errors"
+    pending.push(Diagnostic {
+        pos: case_pos,
+        message: "switch on an error will fail on wrapped errors. Use errors.Is to check for specific errors"
             .into(),
-    ));
+        suggested_fixes: crate::errorlint_switch_fix::value_switch_fix(sw).into_iter().collect(),
+        ..Diagnostic::default()
+    });
 }
 
 /// One verb parsed out of a format string: the letter, its byte offset inside
@@ -1184,8 +1190,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     for d in diags {
         pass.report(d);
     }
-    for (pos, message) in msgs {
-        pass.reportf(pos, message);
+    // The switch findings went out after the others before they carried a
+    // fix; keep that order.
+    for d in msgs {
+        pass.report(d);
     }
     Ok(None)
 }
