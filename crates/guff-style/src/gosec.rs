@@ -2756,22 +2756,38 @@ fn check_g124_composite(
 }
 
 /// Report `lit` unless its Secure / HttpOnly / SameSite fields are all safe.
+///
+/// gosec v2.30.0 keys a `cookieState` by the SSA value a field store's
+/// `FieldAddr` is rooted at (`cookieRoot` stops at the first
+/// `*http.Cookie`-typed value). The literal's own keyed fields are stores on
+/// its `Alloc (complit)`; a later `c.F = v` joins that state only when `c`
+/// is a lifted local whose definition reaching the store is this very
+/// `&http.Cookie{…}` (no `Phi`). Everything else roots elsewhere and does
+/// not touch the literal's verdict:
+///
+/// - a store inside a closure, or on a variable whose address is taken
+///   (`&c`, captured by a `func` literal): the variable stays in memory and
+///   every use is a fresh `UnOp` load;
+/// - a store after a merge (`if … { c = &http.Cookie{} }`): a `Phi`;
+/// - a value-typed binding (`c := http.Cookie{…}`): the literal is built in
+///   its own `Alloc` and copied into `c`'s;
+/// - a sibling-scope variable of the same name: another object.
+///
+/// Those other roots are reported by upstream at their own positions; guff
+/// does not model them (see `docs/PHASE10-LEDGER.md` gosec #8).
+///
+/// A literal with no fields stores nothing through a `FieldAddr` (go/ssa
+/// zeroes the whole struct), so upstream has no state for it unless a later
+/// store joins.
 fn report_g124_lit(
     pass: &Pass<'_>,
     lit: &CompositeLit,
     pending: &mut Vec<(u32, u32, String)>,
 ) {
     let mut sec = cookie_security_from_composite(pass, lit);
-    // Upstream SSA G124 folds later field stores on the same allocation
-    // (non-path-sensitive), in both directions: `Secure: false` followed by
-    // `cookie.Secure = true` is not reported (caddy CookieHashSelection), and
-    // `Secure: true` followed by `cookie.Secure = false` is.
-    // Scope the binding search to the enclosing function body only —
-    // a whole-package preorder per cookie lit is far too expensive.
-    if let Some(body) = enclosing_func_body(pass, lit.lbrace.0 as u32) {
-        if let Some(name) = cookie_composite_binding_name(body, lit.lbrace.0 as u32) {
-            let _ = collect_cookie_param_stores(pass, body, &name, &mut sec);
-        }
+    let joined = g124_fold_lit_stores(pass, lit, &mut sec);
+    if lit.elts.is_empty() && !joined {
+        return;
     }
     if sec.is_secure() {
         return;
@@ -2779,28 +2795,107 @@ fn report_g124_lit(
     pending.push((lit.lbrace.0 as u32, lit.rbrace.0 as u32, format!("G124: {G124_WHAT}")));
 }
 
-/// If `lit` is the RHS of `name := &http.Cookie{…}` / `name = &http.Cookie{…}`
-/// inside `body`, return `name`.
-fn cookie_composite_binding_name(body: &guff::ast::BlockStmt, lit_pos: u32) -> Option<String> {
+/// Fold the field stores that land on `lit`'s allocation into `sec` (see
+/// [`report_g124_lit`]). Returns whether any did.
+fn g124_fold_lit_stores(pass: &Pass<'_>, lit: &CompositeLit, sec: &mut CookieSecurity) -> bool {
+    let lit_pos = lit.lbrace.0 as u32;
+    let Some(func) = g124_innermost_func(pass, lit_pos) else {
+        return false;
+    };
+    if g124_cookie_lit_binding(pass, func.body, lit_pos).is_none() {
+        return false;
+    }
+    let mut joined = false;
+    guff::walk::preorder_prune(NodeRef::BlockStmt(func.body), |n| {
+        match n {
+            // A store in a closure goes through a free variable's load; the
+            // literal cannot sit in a function nested below its innermost one.
+            NodeRef::FuncLit(_) => return false,
+            n => g124_for_each_field_store(n, |sel, rhs| {
+                let base = g124_store_base(&sel.x);
+                if g124_value_is_lit(pass, &func, base, base.pos().0 as u32, lit_pos, 0) {
+                    joined = true;
+                    if let Some(rhs) = rhs {
+                        sec.record_field(pass, &sel.sel.name, rhs);
+                    }
+                }
+            }),
+        }
+        true
+    });
+    joined
+}
+
+/// Whether `expr`, evaluated at `at` in `func`, is the SSA value of the
+/// `&http.Cookie{…}` at `lit_pos`: the literal itself, or a lifted local
+/// whose single reaching definition is (a copy of) it. go/ssa's `lift`
+/// renames `d := c` to the same value, so a store through `d` lands on the
+/// literal's allocation too.
+fn g124_value_is_lit(
+    pass: &Pass<'_>,
+    func: &G124Func<'_>,
+    expr: &Expr,
+    at: u32,
+    lit_pos: u32,
+    depth: usize,
+) -> bool {
+    if depth > G124_MAX_DEPTH {
+        return false;
+    }
+    if g124_is_addr_of_lit(expr, lit_pos) {
+        return true;
+    }
+    let Expr::Ident(id) = strip_parens(expr) else {
+        return false;
+    };
+    let Some(obj) = object_of(pass, id) else {
+        return false;
+    };
+    // `c.F = v` on a `*http.Cookie` local does not take `c`'s address, so
+    // selectors do not keep it in memory here.
+    if g124_var_kind_with(pass, func, obj, false).is_none() {
+        return false;
+    }
+    let w = G124Writes { pass, obj };
+    match w.in_list(&func.body.list, at) {
+        G124Search::Found(G124Def::Value(def)) => {
+            g124_value_is_lit(pass, func, def, def.pos().0 as u32, lit_pos, depth + 1)
+        }
+        _ => false,
+    }
+}
+
+/// The variable `lit` is bound to by `c := &http.Cookie{…}`,
+/// `c = &http.Cookie{…}` or `var c = &http.Cookie{…}` directly in `body`
+/// (not inside a nested function literal).
+fn g124_cookie_lit_binding(
+    pass: &Pass<'_>,
+    body: &guff::ast::BlockStmt,
+    lit_pos: u32,
+) -> Option<ObjectId> {
     let mut found = None;
-    preorder(NodeRef::BlockStmt(body), |n| {
+    guff::walk::preorder_prune(NodeRef::BlockStmt(body), |n| {
         if found.is_some() {
             return false;
         }
         match n {
-            NodeRef::AssignStmt(assign) => {
+            NodeRef::FuncLit(_) => return false,
+            NodeRef::AssignStmt(assign)
+                if matches!(assign.tok, Some(Token::ASSIGN | Token::DEFINE))
+                    && assign.lhs.len() == assign.rhs.len() =>
+            {
                 for (lhs, rhs) in assign.lhs.iter().zip(assign.rhs.iter()) {
-                    if cookie_lit_under(rhs, lit_pos) {
-                        if let Expr::Ident(id) = lhs {
-                            found = Some(id.name.clone());
+                    if g124_is_addr_of_lit(rhs, lit_pos) {
+                        if let Expr::Ident(id) = strip_parens(lhs) {
+                            found = object_of(pass, id);
                         }
                     }
                 }
             }
-            NodeRef::ValueSpec(spec) => {
+            NodeRef::ValueSpec(spec) if spec.names.len() == spec.values.len() => {
                 for (name, val) in spec.names.iter().zip(spec.values.iter()) {
-                    if cookie_lit_under(val, lit_pos) {
-                        found = Some(name.name.clone());
+                    if g124_is_addr_of_lit(val, lit_pos) {
+                        found = object_of(pass, name);
                     }
                 }
             }
@@ -2811,35 +2906,14 @@ fn cookie_composite_binding_name(body: &guff::ast::BlockStmt, lit_pos: u32) -> O
     found
 }
 
-fn cookie_lit_under(expr: &Expr, lit_pos: u32) -> bool {
-    match expr {
-        Expr::UnaryExpr(u) if u.op == Token::AND => cookie_lit_under(&u.x, lit_pos),
-        Expr::ParenExpr(p) => cookie_lit_under(&p.x, lit_pos),
-        Expr::CompositeLit(cl) => cl.lbrace.0 as u32 == lit_pos,
+/// `&http.Cookie{…}` (possibly parenthesized) whose `{` is at `lit_pos`.
+fn g124_is_addr_of_lit(expr: &Expr, lit_pos: u32) -> bool {
+    match strip_parens(expr) {
+        Expr::UnaryExpr(u) if u.op == Token::AND => {
+            matches!(strip_parens(&u.x), Expr::CompositeLit(cl) if cl.lbrace.0 as u32 == lit_pos)
+        }
         _ => false,
     }
-}
-
-fn enclosing_func_body<'a>(
-    pass: &'a Pass<'_>,
-    pos: u32,
-) -> Option<&'a guff::ast::BlockStmt> {
-    for file in pass.files() {
-        for decl in &file.decls {
-            let Decl::FuncDecl(func) = decl else {
-                continue;
-            };
-            let Some(body) = func.body.as_ref() else {
-                continue;
-            };
-            let start = body.lbrace.0 as u32;
-            let end = body.rbrace.0 as u32;
-            if pos >= start && pos <= end {
-                return Some(body);
-            }
-        }
-    }
-    None
 }
 
 /// Track `*http.Cookie` parameters: SSA G124 flags params whose Secure /
@@ -2879,8 +2953,11 @@ fn check_g124_cookie_params(
                     if name.name == "_" {
                         continue;
                     }
+                    let Some(obj) = object_of(pass, name) else {
+                        continue;
+                    };
                     let mut sec = CookieSecurity::default();
-                    let stored = collect_cookie_param_stores(pass, body, &name.name, &mut sec);
+                    let stored = collect_cookie_param_stores(pass, &func.ty, body, obj, &mut sec);
                     if stored && !sec.is_secure() {
                         pending.push((name.name_pos.0 as u32, name.end().0 as u32, format!("G124: {G124_WHAT}")));
                     }
@@ -2893,32 +2970,86 @@ fn check_g124_cookie_params(
 /// Fold `param.Field = v` stores in `body` into `sec`. Returns whether any
 /// field of `param` was stored at all: upstream creates a `cookieState` only
 /// on a `FieldAddr` store, so a cookie nobody writes to is never reported.
+///
+/// A store after `param = &http.Cookie{…}` lands on that literal (see
+/// [`report_g124_lit`]), not on the `Parameter`, so only stores the
+/// parameter's own value (or a merge with it, a `Phi` reported at the same
+/// position) reaches count. A parameter that stays in memory (captured, `&p`)
+/// keeps the plain object match.
 fn collect_cookie_param_stores(
     pass: &Pass<'_>,
+    ty: &guff::ast::FuncType,
     body: &guff::ast::BlockStmt,
-    param: &str,
+    param: ObjectId,
     sec: &mut CookieSecurity,
 ) -> bool {
+    let func = G124Func { ty, body };
+    let lifted = g124_var_kind_with(pass, &func, param, false).is_some();
+    let w = G124Writes { pass, obj: param };
     let mut stored = false;
     preorder(NodeRef::BlockStmt(body), |n| {
-        if let NodeRef::AssignStmt(assign) = n {
-            for (lhs, rhs) in assign.lhs.iter().zip(assign.rhs.iter()) {
-                let Expr::SelectorExpr(sel) = lhs else {
-                    continue;
-                };
-                let Expr::Ident(base) = sel.x.as_ref() else {
-                    continue;
-                };
-                if base.name != param {
-                    continue;
-                }
-                stored = true;
+        g124_for_each_field_store(n, |sel, rhs| {
+            let base = g124_store_base(&sel.x);
+            if !w.is_obj(base) {
+                return;
+            }
+            if lifted
+                && matches!(
+                    w.in_list(&body.list, base.pos().0 as u32),
+                    G124Search::Found(_)
+                )
+            {
+                return;
+            }
+            stored = true;
+            if let Some(rhs) = rhs {
                 sec.record_field(pass, &sel.sel.name, rhs);
             }
-        }
+        });
         true
     });
     stored
+}
+
+/// Call `f` for every field store `x.F` the node performs, with the stored
+/// expression when there is one: `x.F = v` (and `op=`), the parts of a tuple
+/// assignment or a range clause (no single value), and `x.F++` / `x.F--`.
+/// Each is a go/ssa `Store` through a `FieldAddr`.
+fn g124_for_each_field_store<'n>(
+    n: NodeRef<'n>,
+    mut f: impl FnMut(&'n guff::ast::SelectorExpr, Option<&'n Expr>),
+) {
+    let mut lhs = |e: &'n Expr, rhs: Option<&'n Expr>| {
+        if let Expr::SelectorExpr(sel) = strip_parens(e) {
+            f(sel, rhs);
+        }
+    };
+    match n {
+        NodeRef::AssignStmt(assign) => {
+            let paired = assign.lhs.len() == assign.rhs.len();
+            for (i, l) in assign.lhs.iter().enumerate() {
+                lhs(l, if paired { Some(&assign.rhs[i]) } else { None });
+            }
+        }
+        NodeRef::IncDecStmt(st) => lhs(&st.x, None),
+        NodeRef::RangeStmt(st) if st.tok == Some(Token::ASSIGN) => {
+            if let Some(k) = &st.key {
+                lhs(k, None);
+            }
+            if let Some(v) = &st.value {
+                lhs(v, None);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The pointer a field store goes through: `c` in `c.F` and `(*c).F`.
+fn g124_store_base(x: &Expr) -> &Expr {
+    match strip_parens(x) {
+        Expr::StarExpr(star) => strip_parens(&star.x),
+        e => e,
+    }
 }
 
 /// gosec `MaxDepth`: bound on the `!` chain and on local-to-local copies.
@@ -3038,6 +3169,17 @@ enum G124VarKind {
 /// when the function defers. `goto` and `fallthrough` are refused because
 /// the reaching-definition walk below follows only structured control flow.
 fn g124_var_kind(pass: &Pass<'_>, func: &G124Func<'_>, obj: ObjectId) -> Option<G124VarKind> {
+    g124_var_kind_with(pass, func, obj, true)
+}
+
+/// [`g124_var_kind`], with the `t.x` selector rule optional: a pointer
+/// variable's selectors dereference it rather than take its address.
+fn g124_var_kind_with(
+    pass: &Pass<'_>,
+    func: &G124Func<'_>,
+    obj: ObjectId,
+    selector_escapes: bool,
+) -> Option<G124VarKind> {
     let is_obj = |id: &Ident| object_of(pass, id) == Some(obj);
     let mut kind = None;
     if let Some(params) = &func.ty.params {
@@ -3074,7 +3216,7 @@ fn g124_var_kind(pass: &Pass<'_>, func: &G124Func<'_>, obj: ObjectId) -> Option<
                     escapes = true;
                 }
             }
-            NodeRef::SelectorExpr(sel) => {
+            NodeRef::SelectorExpr(sel) if selector_escapes => {
                 if matches!(strip_parens(&sel.x), Expr::Ident(id) if is_obj(id)) {
                     escapes = true;
                 }

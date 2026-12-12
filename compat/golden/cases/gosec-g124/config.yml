@@ -6,6 +6,10 @@
 # next to them); upstream expects 7 of them to report. `p/g124_locals.go`
 # covers locals, named constants, params, named results, loops, branches,
 # switch/select clauses and escaping variables (2.15.0 41 / 2.16.0 24).
+# `roots/g124_roots.go` covers which later `c.F = v` stores join a literal's
+# allocation (`cookieRoot`): scopes, reassignment, copies, branches, empty
+# literals, `(*c).F` / `++` / tuple / range stores, reassigned parameters
+# (2.16.0 20).
 version: "2"
 
 linters:

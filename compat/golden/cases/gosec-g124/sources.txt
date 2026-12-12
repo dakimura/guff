@@ -13,3 +13,4 @@ g124/s08/f0.go  crates/guff-style/tests/testdata/gosec/g124-upstream/s08/f0.go
 g124/s09/f0.go  crates/guff-style/tests/testdata/gosec/g124-upstream/s09/f0.go
 g124/s10/f0.go  crates/guff-style/tests/testdata/gosec/g124-upstream/s10/f0.go
 g124/s11/f0.go  crates/guff-style/tests/testdata/gosec/g124-upstream/s11/f0.go
+roots/g124_roots.go  crates/guff-style/tests/testdata/gosec/g124_roots.go
