@@ -101,7 +101,47 @@ fn ensure_enum_members_decoder() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         guff_analysis::register_fact_decoder("EnumMembersFact", decode_enum_members_fact);
+        guff_analysis::register_fact_decoder("ConstValueFact", decode_const_value_fact);
     });
+}
+
+/// enumerated v0.18 `constantValueFact`: whether a constant's value expression
+/// uses bitwise operators (`-B`) or `iota` (`-i`), through the constants of
+/// its own package it names. Exported only when either flag is set, as
+/// upstream does, and read for a constant of another package.
+#[derive(Clone, Debug, Default)]
+struct ConstValueFact {
+    bitwise: bool,
+    iota: bool,
+}
+
+impl Fact for ConstValueFact {
+    fn fact_type_id(&self) -> FactTypeId {
+        FactTypeId::of::<Self>()
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn clone_fact(&self) -> Box<dyn Fact> {
+        Box::new(self.clone())
+    }
+
+    fn type_name(&self) -> &'static str {
+        "ConstValueFact"
+    }
+
+    fn encode_payload(&self) -> serde_json::Value {
+        serde_json::json!({ "bitwise": self.bitwise, "iota": self.iota })
+    }
+}
+
+fn decode_const_value_fact(payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+    Some(Box::new(ConstValueFact {
+        bitwise: payload.get("bitwise")?.as_bool()?,
+        iota: payload.get("iota")?.as_bool()?,
+    }))
 }
 
 
@@ -198,19 +238,138 @@ fn full_name(pass: &Pass<'_>, obj: ObjectId) -> Option<String> {
     ))
 }
 
+/// What enumerated `find` decided for the package.
+#[derive(Default)]
+struct FoundEnums {
+    /// Enumerated types (each with at least one member).
+    enums: HashMap<ObjectId, EnumTypeInfo>,
+    /// Package-level types `-i`/`-B` left without members: not enumerated,
+    /// which a dependent must not mistake for "package not analysed".
+    emptied: Vec<ObjectId>,
+    /// `constantValueFact` of every package-level constant (only when `-i`
+    /// or `-B` is set).
+    const_facts: Vec<(ObjectId, ConstValueFact)>,
+    /// Package-level constants declared in a `_test.go` file. An importer
+    /// sees the package without them (upstream's facts come from plain `P`),
+    /// while guff hands it the facts of `P [P.test]` when that variant
+    /// replaced `P`.
+    test_file_consts: HashSet<String>,
+    test_file_const_objs: HashSet<ObjectId>,
+}
+
+/// enumerated v0.18 `bitwiseOps` (`^` both binary and unary).
+fn is_bitwise_op(op: Token) -> bool {
+    matches!(
+        op,
+        Token::AND | Token::OR | Token::XOR | Token::SHL | Token::SHR | Token::AndNot
+    )
+}
+
+/// enumerated v0.18 `constantExpressionUsesIota` (`iota == true`) and
+/// `constantExpressionUsesBitwise` (`iota == false`): the expression, or the
+/// expression of a constant of this package it names, uses `iota` / a
+/// bitwise operator. A constant of another package answers with its
+/// `constantValueFact`.
+///
+/// DEFERRED: a constant of a package this run does not analyse has no fact
+/// (upstream computes it over the dependency's syntax), so it counts as
+/// using neither (Phase 10 exhaustive #4).
+fn const_expr_uses(
+    pass: &Pass<'_>,
+    expr: &Expr,
+    exprs: &HashMap<ObjectId, &Expr>,
+    iota: bool,
+    memo: &mut HashMap<ObjectId, bool>,
+) -> bool {
+    let (Some(artifacts), Some(info)) = (pass.pkg().type_artifacts.as_ref(), pass.types_info())
+    else {
+        return false;
+    };
+    let mut idents: Vec<ObjectId> = Vec::new();
+    let mut found = false;
+    walk::inspect(walk::expr_ref(expr), |n| {
+        if found {
+            return false;
+        }
+        match n {
+            Some(NodeRef::BinaryExpr(b)) if !iota && is_bitwise_op(b.op) => found = true,
+            Some(NodeRef::UnaryExpr(u)) if !iota && is_bitwise_op(u.op) => found = true,
+            Some(NodeRef::Ident(id)) => {
+                if let Some(&obj) = info.uses.get(&id.id) {
+                    idents.push(obj);
+                }
+            }
+            _ => {}
+        }
+        !found
+    });
+    if found {
+        return true;
+    }
+    // Preorder order: the first identifier that answers true wins, and
+    // every check is side-effect free, so checking them after the walk
+    // gives the same answer.
+    for obj in idents {
+        let pkg = obj.pkg(&artifacts.objects);
+        let ObjectData::Const(c) = artifacts.objects.get(obj) else {
+            continue;
+        };
+        if iota && pkg.is_none() && c.name() == "iota" {
+            return true;
+        }
+        if pkg.is_some() && pkg == pass.type_pkg() {
+            if let Some(&v) = memo.get(&obj) {
+                if v {
+                    return true;
+                }
+                continue;
+            }
+            let v = match exprs.get(&obj) {
+                Some(e) => const_expr_uses(pass, e, exprs, iota, memo),
+                None => false,
+            };
+            memo.insert(obj, v);
+            if v {
+                return true;
+            }
+        } else {
+            let mut f = ConstValueFact::default();
+            if pass.import_object_fact(obj, &mut f) && if iota { f.iota } else { f.bitwise } {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// enumerated `find`: every `const` declaration of the package, nested ones
-/// included (`inspect.Preorder` visits function bodies too).
-fn find_enums(pass: &Pass<'_>, package_scope_only: bool) -> HashMap<ObjectId, EnumTypeInfo> {
+/// included (`inspect.Preorder` visits function bodies too). With `-i`
+/// (`require_iota`) a member's value must use `iota`; with `-B`
+/// (`reject_bitwise`) it must not use a bitwise operator.
+fn find_enums(
+    pass: &Pass<'_>,
+    package_scope_only: bool,
+    require_iota: bool,
+    reject_bitwise: bool,
+) -> FoundEnums {
     let mut order: Vec<ObjectId> = Vec::new();
-    let mut by_type: HashMap<ObjectId, Vec<Member>> = HashMap::new();
+    let mut by_type: HashMap<ObjectId, Vec<(ObjectId, Member)>> = HashMap::new();
+    let mut value_exprs: HashMap<ObjectId, &Expr> = HashMap::new();
+    let mut pkg_consts: Vec<ObjectId> = Vec::new();
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return HashMap::new();
+        return FoundEnums::default();
     };
     let defs = |ident: &guff::ast::Ident| {
         pass.types_info()
             .and_then(|info| info.defs.get(&ident.id).copied().flatten())
     };
-    for file in pass.files() {
+    let mut test_file_consts: HashSet<String> = HashSet::new();
+    let mut test_file_const_objs: HashSet<ObjectId> = HashSet::new();
+    for (i, file) in pass.files().iter().enumerate() {
+        let in_test_file = match pass.pkg().compiled_go_files.get(i) {
+            Some(p) => p.to_string_lossy().ends_with("_test.go"),
+            None => pass.fset().position(file.pos()).filename.ends_with("_test.go"),
+        };
         walk::inspect(NodeRef::File(file), |n| {
             let Some(NodeRef::GenDecl(gen)) = n else {
                 return true;
@@ -218,14 +377,29 @@ fn find_enums(pass: &Pass<'_>, package_scope_only: bool) -> HashMap<ObjectId, En
             if gen.tok != Some(Token::CONST) {
                 return true;
             }
+            // Go spec: an empty list repeats the first preceding non-empty one.
+            let mut last: &[Expr] = &[];
             for spec in &gen.specs {
                 let Spec::ValueSpec(vs) = spec else {
                     continue;
                 };
-                for ident in &vs.names {
+                if !vs.values.is_empty() {
+                    last = &vs.values;
+                }
+                for (i, ident) in vs.names.iter().enumerate() {
                     let Some(obj) = defs(ident) else {
                         continue;
                     };
+                    if let Some(e) = last.get(i) {
+                        value_exprs.insert(obj, e);
+                    }
+                    if is_pkg_level(pass, obj) {
+                        pkg_consts.push(obj);
+                        if in_test_file {
+                            test_file_consts.insert(ident.name.to_string());
+                            test_file_const_objs.insert(obj);
+                        }
+                    }
                     let Some((type_name, member)) = permitted_enum_constant(pass, obj) else {
                         continue;
                     };
@@ -238,15 +412,63 @@ fn find_enums(pass: &Pass<'_>, package_scope_only: bool) -> HashMap<ObjectId, En
                             order.push(type_name);
                             Vec::new()
                         })
-                        .push(member);
+                        .push((obj, member));
                 }
             }
             true
         });
     }
-    let mut out = HashMap::new();
+    let mut found = FoundEnums {
+        test_file_consts,
+        test_file_const_objs,
+        ..FoundEnums::default()
+    };
+    if require_iota || reject_bitwise {
+        let (mut iota_memo, mut bitwise_memo) = (HashMap::new(), HashMap::new());
+        let mut facts: HashMap<ObjectId, ConstValueFact> = HashMap::new();
+        let mut fact_of = |obj: ObjectId| -> ConstValueFact {
+            if let Some(f) = facts.get(&obj) {
+                return f.clone();
+            }
+            let f = match value_exprs.get(&obj) {
+                Some(e) => ConstValueFact {
+                    bitwise: const_expr_uses(pass, e, &value_exprs, false, &mut bitwise_memo),
+                    iota: const_expr_uses(pass, e, &value_exprs, true, &mut iota_memo),
+                },
+                None => ConstValueFact::default(),
+            };
+            facts.insert(obj, f.clone());
+            f
+        };
+        for &obj in &pkg_consts {
+            let f = fact_of(obj);
+            found.const_facts.push((obj, f));
+        }
+        for members in by_type.values_mut() {
+            members.retain(|(obj, _)| {
+                let f = fact_of(*obj);
+                !(require_iota && !f.iota) && !(reject_bitwise && f.bitwise)
+            });
+        }
+        for &type_name in &order {
+            if by_type.get(&type_name).is_some_and(Vec::is_empty)
+                && is_pkg_level(pass, type_name)
+            {
+                found.emptied.push(type_name);
+            }
+        }
+    }
+    let out = &mut found.enums;
     for type_name in order {
-        let members = by_type.remove(&type_name).unwrap_or_default();
+        let members: Vec<Member> = by_type
+            .remove(&type_name)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, m)| m)
+            .collect();
+        if members.is_empty() {
+            continue;
+        }
         let (pkg_name, pkg_path) = match type_name.pkg(&artifacts.objects) {
             Some(pid) => {
                 let p = artifacts.packages.get(pid);
@@ -264,17 +486,27 @@ fn find_enums(pass: &Pass<'_>, package_scope_only: bool) -> HashMap<ObjectId, En
             },
         );
     }
-    out
+    found
 }
 
-fn export_enum_facts(pass: &mut Pass<'_>, enums: &HashMap<ObjectId, EnumTypeInfo>) {
-    for (type_name, info) in enums {
+fn export_enum_facts(pass: &mut Pass<'_>, found: &FoundEnums) {
+    for (obj, f) in &found.const_facts {
+        if !found.test_file_const_objs.contains(obj) {
+            pass.export_object_fact(*obj, Box::new(f.clone()));
+        }
+    }
+    for type_name in &found.emptied {
+        pass.export_object_fact(*type_name, Box::new(EnumMembersFact::default()));
+    }
+    for (type_name, info) in &found.enums {
         // Only a package-level type can be named from another package.
         if !info.members.iter().all(|m| m.pkg_level) {
             continue;
         }
+        // An empty fact (every member in a `_test.go` file): not an enum to
+        // an importer, as with `-i`/`-B` emptying it.
         let mut fact = EnumMembersFact::default();
-        for m in &info.members {
+        for m in info.members.iter().filter(|m| !found.test_file_consts.contains(&m.name)) {
             fact.names.push(m.name.clone());
             fact.name_to_value.insert(m.name.clone(), m.value.clone());
         }
@@ -372,7 +604,12 @@ fn known_enum_type(
         return Some(info.clone());
     }
     let fact = match import_enum_members(pass, type_name) {
+        // An empty fact: `-i`/`-B` left the type without members.
+        Some(m) if m.names.is_empty() => return None,
         Some(m) => m,
+        // DEFERRED: `-i`/`-B` are not applied to a package this run does not
+        // analyse — its constants' value expressions are not at hand
+        // (Phase 10 exhaustive #4).
         None => enum_members_from_scope(pass, type_name)?,
     };
     let pid = type_name.pkg(&artifacts.objects)?;
@@ -1436,8 +1673,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     }
     let patterns = Patterns::new(&options);
 
-    let enums = find_enums(pass, options.package_scope_only);
-    export_enum_facts(pass, &enums);
+    let found = find_enums(
+        pass,
+        options.package_scope_only,
+        options.only_iota_constants,
+        options.disregard_constants_bitwise,
+    );
+    export_enum_facts(pass, &found);
+    let enums = found.enums;
 
     let mut checker = Checker {
         pass,
@@ -1516,7 +1759,10 @@ pub fn analyzer() -> &'static Analyzer {
             run: run as RunFn,
             run_despite_errors: false,
             requires: vec![inspect::analyzer()],
-            fact_types: vec![FactTypeId::of::<EnumMembersFact>()],
+            fact_types: vec![
+                FactTypeId::of::<EnumMembersFact>(),
+                FactTypeId::of::<ConstValueFact>(),
+            ],
         }
     })
 }

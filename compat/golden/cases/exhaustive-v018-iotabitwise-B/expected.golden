@@ -1,0 +1,23 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh exhaustive-v018-iotabitwise-B
+# Produced by running golangci-lint on compat/golden/cases/exhaustive-v018-iotabitwise-B/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+dep/dep_test.go:13:2:exhaustive::missing cases in expression switch: D1, D7, D9
+dep/dep_test.go:19:2:exhaustive::missing cases in expression switch: G1
+filemode/filemode.go:29:2:exhaustive::missing cases in expression switch: ModePerm
+shapes/shapes.go:15:2:exhaustive::missing cases in expression switch: K1, K9
+shapes/shapes.go:34:2:exhaustive::missing cases in expression switch: L0, L2, M0, L6
+shapes/shapes.go:48:2:exhaustive::missing cases in expression switch: Q2
+shapes/shapes.go:64:2:exhaustive::missing cases in expression switch: F4
+shapes/shapes.go:85:2:exhaustive::missing cases in expression switch: B7, B8
+shapes/shapes.go:114:2:exhaustive::missing cases in expression switch: C1, C2, C3, C5
+shapes/shapes.go:131:2:exhaustive::missing cases in expression switch: X1, X4
+shapes/shapes.go:138:2:exhaustive::missing cases in expression switch: dep.D1, dep.D7
+shapes/shapes.go:144:2:exhaustive::missing cases in expression switch: dep.E2
+shapes/shapes.go:165:2:exhaustive::missing cases in expression switch: s1, s5
+shapes/shapes.go:176:2:exhaustive::missing cases in expression switch: t1
+shapes/shapes.go:182:9:exhaustive::missing keys in map literal: K1, K9

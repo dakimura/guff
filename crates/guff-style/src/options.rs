@@ -525,6 +525,12 @@ pub struct ExhaustiveOptions {
     pub explicit_exhaustive: bool,
     /// enumerated `-p`: only package-scope enum types and constants.
     pub package_scope_only: bool,
+    /// enumerated `-i` (golangci 2.16.0 `only-iota-constants`): a constant is
+    /// an enum member only if its value expression uses `iota`.
+    pub only_iota_constants: bool,
+    /// enumerated `-B` (golangci 2.16.0 `disregard-constants-bitwise`): a
+    /// constant whose value expression uses a bitwise operator is not a member.
+    pub disregard_constants_bitwise: bool,
     /// `-typeonly` (repeated): `pkgpath.Type` patterns; when any is given only
     /// matching types are checked.
     pub only_types: Vec<String>,
@@ -550,6 +556,8 @@ impl Default for ExhaustiveOptions {
             case_nil_required: false,
             explicit_exhaustive: false,
             package_scope_only: false,
+            only_iota_constants: false,
+            disregard_constants_bitwise: false,
             only_types: Vec::new(),
             ignore_types: Vec::new(),
             ignore_constants: Vec::new(),

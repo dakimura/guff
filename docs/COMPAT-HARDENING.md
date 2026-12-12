@@ -40241,3 +40241,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - guff は未知の要素を黙って捨てて検査していた。settings.rs で同じ判定をし、`ExhaustiveOptions::config_error` を `pre_run_failure` に渡す（analyzer の run も同じ config failure を返す）。21 形を単体テストに、cli_test で stderr バイト一致・exit 3・未有効なら無視、を確認。
 - ついでに直した既存差（nilnil の pre-run 失敗にも効く）: pre-run が失敗すると `runAnalyzers` に届かないので、上流は `[linters_context] typechecking error`（`./p ./nodir` の stat エラーなど）を出さない。guff は pre-run 失敗の前にこれを出していた。2.16.0 で実測し cli_test に。
 - 残り: 不正な `only-types`/`ignore-types`/`ignore-constants` の正規表現も上流は flag Set で失敗するが、Go regexp のエラー文言が無いので guff は捨てる（DEFERRED）。
+
+
+### 2026-12-12 — exhaustive の `only-iota-constants`／`disregard-constants-bitwise`（Phase 10 linters-a exhaustive #2・#3、#4 の module 内分、core #9・#10）
+
+- 上流（2.16.0＋exhaustive v0.18.0 enumerated）: `-i` は値の式が `iota` を使う定数だけ、`-B` は `& | ^ &^ << >>`（単項 `^` も）を使わない定数だけを enum のメンバにする。式に出る同じパッケージの定数はその式までたどり、他パッケージの定数は依存が export した `constantValueFact{Bitwise, Iota}` で引く。メンバが無くなった型は enum ではない。式は暗黙の繰り返しを継承し、`iota` は Universe のものだけ（`const iota = 9999` で shadow すると数えない）。
+- guff は 2 キーを黙って捨てていた。settings.rs→`ExhaustiveOptions`→`find_enums` で同じ判定をし、`ConstValueFact` と空の `EnumMembersFact`（メンバが無くなった型）を export する。どちらかのキーがあるときは same-module の依存も型検査対象に広げ、exhaustive を facts 用に走らせる（ルートでない依存、cache hit の依存でも fact が届く。`run ./shapes/` で上流と一致を確認）。
+- 依存の `_test.go` にあるメンバ: guff は `filter_duplicate_packages` で `P` を `P [P.test]` に置き換え、importer の fact もそちらから引く。そのため test ファイルの定数が importer 側のメンバに混ざっていた（`-i`/`-B` で exhaustive が typed import をたどるようになって表に出た。contextcheck 有効時は既存差）。上流の importer は plain `P` の fact を見る。export する `EnumMembersFact`／`ConstValueFact` から `_test.go` の宣言を外した（メンバが test にしか無い型は空の fact＝enum でない）。reviewer subagent の指摘。
+- 新 golden `exhaustive-v018-iotabitwise-{i,B,iB}`（12／15／9 keys、自前 shapes・dep パッケージ（`dep_test.go` 付き）・v0.18 testdata の enum/iotavalue/filemode.go）は 2.16.0 と完全一致。
+- 残り（#4）: module 外（std を含む）の定数は fact が無く、どちらも使わない扱いになる。`Y(fs.ModeDir)` や `Y(time.Saturday)+3` で上流と違う（台帳に実測）。依存のソースから fact を作る経路が要る（L、DEFERRED）。
