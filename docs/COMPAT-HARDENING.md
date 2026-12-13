@@ -40320,5 +40320,5 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 ### 2026-12-14 — gcimporter: 輸入した signature の変数に VarKind を付ける（Phase 10 xtools #31）
 
 - x/tools v0.53.0 の `internal/gcimporter/ureader.go` は `param(kind)` で、輸入した signature の params に `ParamVar`、results に `ResultVar`、recv（named type のメソッド、generic メソッド）に `RecvVar` を付ける。v0.52.0 は interface method の recv 以外すべて `ParamVar` だった。guff-exportdata の `params`／`param` に kind を渡すようにした。subst（`clone_var_with_type`）は kind を引き継ぐので、instantiate した signature にも伝わる。
-- 測定: 自作の 9 形（関数、variadic、無名・blank、空 tuple、generic 関数、func 型の変数、pointer／value receiver、generic type のメソッド、interface method）を `go list -export` で export data にした。x/tools v0.52.0／v0.53.0 の `gcexportdata.Read` で読んだ Kind と比べ、v0.53 と全形一致した（`guff-types/tests/export_param_var_kind.rs`。修正前は results が Param で落ちる）。
+- 測定: 自作の 11 形（関数、variadic、無名・blank、空 tuple、generic 関数、func 型の変数、pointer／value receiver、generic メソッド（Go 1.27。`read_generic_method` の経路）、generic type のメソッド（通常・generic）、interface method）を `go list -export` で export data にした。x/tools v0.52.0／v0.53.0 の `gcexportdata.Read` で読んだ Kind と比べ、v0.53 と全形一致した（`guff-types/tests/export_param_var_kind.rs`。修正前は results が Param で落ちる。generic メソッドの recv だけを戻しても落ちる）。
 - guff で VarKind を読む箇所（modernize の rangeint・atomictypes、guff-types の代入検査・エラー文言）は、どれも検査中のパッケージのローカル object しか見ない。そのため診断に出る差は見つかっていない。golden case は作っていない。

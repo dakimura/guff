@@ -2,8 +2,10 @@
 //! variable of an imported signature carries its role — `ParamVar` for
 //! parameters, `ResultVar` for results and `RecvVar` for receivers (v0.52
 //! left them all `ParamVar`). Exercised over unified export data from
-//! `go list -export` so the method, generic-method and interface paths of
-//! the reader are all covered.
+//! `go list -export` so the method, generic-method (Go 1.27 methods with
+//! their own type parameters, `read_generic_method`) and interface paths of
+//! the reader are all covered. Expected kinds are x/tools v0.53.0
+//! `gcexportdata.Read` on the same source.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,11 +53,15 @@ func (b *Box[E]) Get(k int) (v E) { return b.v }
 
 func Gen[P any](p P) (q P) { return p }
 
+func (T) GM[P any](p P, n int) (q P) { return p }
+
+func (b *Box[E]) BM[P any](p P) (e E) { return b.v }
+
 var FV func(a int) (b int)
 "#;
 
 fn build_archive(dir: &Path) -> PathBuf {
-    fs::write(dir.join("go.mod"), "module example.com/kinds\n\ngo 1.22\n").unwrap();
+    fs::write(dir.join("go.mod"), "module example.com/kinds\n\ngo 1.27\n").unwrap();
     fs::write(dir.join("kinds.go"), SRC).unwrap();
     let out = Command::new("go")
         .args(["list", "-export", "-f", "{{.Export}}", "example.com/kinds"])
@@ -206,10 +212,21 @@ var _ kinds.Box[int]
         (Some(Recv), vec![], vec![])
     );
 
-    // Method of a generic type.
+    // Generic methods (own type parameters) take the
+    // `read_generic_method` path.
+    assert_eq!(
+        sig_kinds(&check, func_sig(&check, named_method(&check, t, "GM"))),
+        (Some(Recv), vec![Param, Param], vec![Result])
+    );
+
+    // Method of a generic type, plain and generic.
     let b = obj_type(&check, look("Box"));
     assert_eq!(
         sig_kinds(&check, func_sig(&check, named_method(&check, b, "Get"))),
+        (Some(Recv), vec![Param], vec![Result])
+    );
+    assert_eq!(
+        sig_kinds(&check, func_sig(&check, named_method(&check, b, "BM"))),
         (Some(Recv), vec![Param], vec![Result])
     );
 
