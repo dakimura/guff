@@ -1,0 +1,98 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh errchkjson-jsonv2-nosafe
+# Produced by running golangci-lint on compat/golden/cases/errchkjson-jsonv2-nosafe/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+calls/calls.go:57:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:59:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:61:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+calls/calls.go:63:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/calls.myString` found
+calls/calls.go:64:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` found
+calls/calls.go:66:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `complex128` found
+calls/calls.go:67:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `complex128` found
+calls/calls.go:68:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `any` found
+calls/calls.go:69:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:71:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+calls/calls.go:72:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:74:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `encoding/json.Number` found
+calls/calls.go:75:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `encoding/json/jsontext.Value` found
+calls/calls.go:90:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/calls.ptrMarshaler` found
+calls/calls.go:92:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+calls/calls.go:93:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/calls.ptrMarshaler` found
+calls/calls.go:94:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/calls.ptrMarshaler` found
+calls/calls.go:95:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/calls.valMarshaler` found
+calls/calls.go:98:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+calls/calls.go:99:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+calls/calls.go:100:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `example.com/errchkjson/jsonv2/calls.durAlias` found
+calls/calls.go:101:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+calls/calls.go:102:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+calls/calls.go:103:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
+calls/calls.go:113:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:115:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+calls/calls.go:117:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+calls/calls.go:120:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:123:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+calls/calls.go:125:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `encoding/json.Number` found
+calls/calls.go:126:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `complex128` found
+calls/calls.go:140:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+calls/calls.go:142:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+calls/calls.go:144:6:errchkjson::`encoding/json/v2.MarshalWrite` for unsupported type `complex128` found
+calls/calls.go:145:8:errchkjson::`encoding/json/v2.MarshalWrite` for unsupported type `complex128` found
+calls/calls.go:146:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+calls/calls.go:147:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+calls/calls.go:150:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked
+calls/calls.go:152:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsafe type `string` found
+calls/calls.go:153:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsupported type `complex128` found
+calls/calls.go:155:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsupported type `chan int` found
+calls/calls.go:156:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsupported type `time.Duration` found
+calls/calls.go:157:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsupported type `bool` as map key found
+calls/calls.go:158:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked
+calls/calls.go:167:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: options passed, safety of the encoding can not be determined
+calls/calls.go:169:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: options passed, safety of the encoding can not be determined
+calls/calls.go:170:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: options passed, safety of the encoding can not be determined
+calls/calls.go:172:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: options passed, safety of the encoding can not be determined
+calls/calls.go:174:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: options passed, safety of the encoding can not be determined
+calls/calls.go:175:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: options passed, safety of the encoding can not be determined
+calls/calls.go:181:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+calls/calls.go:183:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: options passed, safety of the encoding can not be determined
+calls/calls.go:184:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:203:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` as map key found
+calls/calls.go:204:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:206:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `[4]uint16` as map key found
+calls/calls.go:207:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `*int` as map key found
+calls/calls.go:208:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+calls/calls.go:209:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:211:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `time.Duration` as map key found
+calls/calls.go:212:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `bool` as map key found
+calls/calls.go:213:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/calls.valMarshaler` as map key found
+calls/calls.go:214:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/calls.ptrMarshaler` as map key found
+calls/calls.go:215:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `any` as map key found
+calls/calls.go:216:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `complex64` found
+calls/calls.go:217:9:errchkjson::`encoding/json.Marshal` for unsupported type `float64` as map key found
+calls/calls.go:218:9:errchkjson::`encoding/json.Marshal` for unsupported type `[4]byte` as map key found
+calls/calls.go:219:9:errchkjson::`encoding/json.Marshal` for unsupported type `*int` as map key found
+calls/calls.go:236:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `complex64` found
+calls/calls.go:237:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:239:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float32` found
+calls/calls.go:240:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float32` found
+calls/calls.go:241:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+calls/calls.go:242:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+calls/calls.go:243:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `func()` found
+calls/calls.go:244:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+calls/calls.go:245:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/calls.list` found
+calls/calls.go:247:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/calls.intList` found
+calls/calls.go:248:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+calls/calls.go:250:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/calls.list` found
+calls/calls.go:262:10:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+calls/calls.go:265:12:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+calls/calls.go:272:8:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+calls/calls.go:273:5:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+calls/calls.go:274:2:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+calls/calls.go:276:7:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+upstream/jsonv2nosafe/a.go:13:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+upstream/jsonv2nosafe/a.go:18:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2nosafe/a.go:23:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+upstream/jsonv2nosafe/a.go:28:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found

@@ -1,0 +1,23 @@
+# Golden case: errchkjson's encoding/json/v2 calls (v0.5.0 jsonFuncs:
+# Marshal, MarshalWrite, MarshalEncode) with check-error-free-encoding, so a
+# checked error on a safe argument is reported too. The module is go 1.27
+# (encoding/json/v2 is in the standard library). Struct arguments are left
+# out: their v2 checks are Phase 10 ledger errchkjson #3/#4, not ported.
+# Needs a go1.27 toolchain (`.go-version`).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errchkjson
+  settings:
+    errchkjson:
+      check-error-free-encoding: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

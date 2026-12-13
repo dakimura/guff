@@ -1,0 +1,2 @@
+# Calls, options, constants and the v2 verdicts for non-struct types.
+calls/calls.go  crates/guff-error/tests/testdata/errchkjson/jsonv2/calls.go

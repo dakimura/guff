@@ -17,7 +17,7 @@ use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::alias::unalias_readonly;
 use guff_types::arena::{ObjectArena, ObjectData, ObjectId, PackageArena, TypeArena, TypeData, TypeId};
 use guff_types::array::{array_elem, array_len};
-use guff_types::basic::{basic_info, basic_kind, BasicKind, IS_BOOLEAN, IS_COMPLEX, IS_INTEGER, IS_STRING};
+use guff_types::basic::{basic_info, basic_kind, BasicKind, IS_BOOLEAN, IS_COMPLEX, IS_FLOAT, IS_INTEGER, IS_STRING};
 use guff_types::lookup::{lookup_field_or_method, LookupResult};
 use guff_types::map::{map_elem, map_key};
 use guff_types::pointer::pointer_elem;
@@ -140,7 +140,9 @@ const GO126: GoVersions = 1;
 const GO127: GoVersions = 2;
 /// encoding/json not based on encoding/json/v2.
 const LEGACY_V1: GoVersions = 4;
-const ALL_VERSIONS_V1: GoVersions = LEGACY_V1 | GO126 | GO127;
+/// Upstream `allVersions`: the versions of encoding/json/v2.
+const ALL_VERSIONS: GoVersions = GO126 | GO127;
+const ALL_VERSIONS_V1: GoVersions = LEGACY_V1 | ALL_VERSIONS;
 /// Upstream `versionsV1`.
 const VERSIONS_V1: [GoVersions; 3] = [LEGACY_V1, GO126, GO127];
 
@@ -722,10 +724,11 @@ impl<'a> TypeCtx<'a> {
         fields
     }
 
-    /// Upstream `jsonSafeMapKey` for encoding/json.
-    fn json_safe_map_key(&mut self, t: TypeId) -> SafeResult {
-        if self.implements_marshaler(t, false) {
-            return Err(JsonErr::Unsafe(format!("unsafe type `{}` as map key found", self.string(t))));
+    /// Upstream `jsonSafeMapKey`.
+    fn json_safe_map_key(&mut self, t: TypeId, v2: bool) -> SafeResult {
+        let unsafe_key = |c: &Self| Err(JsonErr::Unsafe(format!("unsafe type `{}` as map key found", c.string(t))));
+        if self.implements_marshaler(t, v2) || (v2 && self.is_time_duration(t)) {
+            return unsafe_key(self);
         }
         let ts = || self.string(t);
         let ut = self.under(t);
@@ -733,17 +736,38 @@ impl<'a> TypeCtx<'a> {
         match self.get(ut) {
             TypeData::Basic(_) => {
                 let info = basic_info(&self.types, ut);
-                if info.contains(IS_STRING) && ts() == "encoding/json.Number" {
-                    return Err(JsonErr::Unsafe(format!("unsafe type `{}` as map key found", ts())));
+                if info.contains(IS_STRING) && (v2 || ts() == "encoding/json.Number") {
+                    return unsafe_key(self);
                 }
                 if info.contains(IS_INTEGER) || info.contains(IS_STRING) {
                     return Ok(());
                 }
+                // encoding/json/v2 supports float map keys, but NaN and Inf
+                // values fail.
+                if v2 && info.contains(IS_FLOAT) {
+                    return unsafe_key(self);
+                }
                 unsupported(ts())
             }
-            TypeData::Interface(_) => Err(JsonErr::Unsafe(format!("unsafe type `{}` as map key found", ts()))),
+            TypeData::Interface(_) => unsafe_key(self),
+            // encoding/json/v2 encodes arrays of bytes as base64 strings.
+            TypeData::Array(_) if v2 && self.is_byte(array_elem(&self.types, ut)) => Ok(()),
+            // encoding/json/v2 encodes pointer map keys like the pointed to
+            // value, but fails for nil pointers.
+            TypeData::Pointer(_) if v2 => unsafe_key(self),
             _ => unsupported(ts()),
         }
+    }
+
+    /// Upstream `isTimeDuration`.
+    fn is_time_duration(&self, t: TypeId) -> bool {
+        self.is_named_type(t, "time", "Duration")
+    }
+
+    /// Upstream `isByte`: the predeclared byte (uint8), not a named one.
+    fn is_byte(&self, t: TypeId) -> bool {
+        let t = unalias_readonly(&self.types, t);
+        matches!(self.get(t), TypeData::Basic(b) if b.kind() == BasicKind::Uint8)
     }
 }
 
@@ -753,46 +777,62 @@ fn field_embedded(objects: &ObjectArena, field: ObjectId) -> bool {
 
 /// Upstream `safeState` for encoding/json.
 struct SafeState {
+    /// Apply the rules of encoding/json/v2.
+    v2: bool,
     /// The first pass of `jsonSafeArg` (see there).
     compat: bool,
+    /// DEFERRED(Phase 10 errchkjson #3/#4, the v2 struct checks): a struct
+    /// was reached under the rules of encoding/json/v2. Its verdict
+    /// (`jsonSafeStructV2`: `collectFieldsV2`, `checkJSONTagV2`, the
+    /// version errors) is not ported yet, so the call's verdict is unknown
+    /// and `handle_json_marshal` reports nothing for it.
+    v2_struct: bool,
     versions: GoVersions,
     in_progress: HashSet<(TypeId, bool)>,
     results: HashMap<(TypeId, GoVersions, bool), SafeResult>,
 }
 
 impl SafeState {
-    fn new(compat: bool) -> Self {
+    fn new(compat: bool, v2: bool) -> Self {
         Self {
+            v2,
             compat,
-            versions: ALL_VERSIONS_V1,
+            v2_struct: false,
+            versions: if v2 { ALL_VERSIONS } else { ALL_VERSIONS_V1 },
             in_progress: HashSet::new(),
             results: HashMap::new(),
         }
     }
 }
 
-/// Upstream `jsonSafeArg` for encoding/json: the error, and whether the
-/// struct has no exported fields (report-no-exported).
+/// Upstream `jsonSafeArg`: the error, and whether the struct has no exported
+/// fields (report-no-exported).
 ///
 /// The first pass (`compat`) skips what v0.4.1 did not report (recursive
 /// types, marshaler methods with a pointer receiver, embedded structs of
 /// unexported types and the fields promoted from them), so they do not hide
 /// later fields. The second pass reports them only if the first one found the
-/// type safe (or only demoted errors).
-fn json_safe_arg(cx: &mut TypeCtx<'_>, t: TypeId, addr: bool) -> (SafeResult, bool) {
-    let mut err = json_safe(cx, t, 0, addr, &mut SafeState::new(true));
+/// type safe (or only demoted errors). encoding/json/v2 has a single pass.
+///
+/// The third value is `SafeState::v2_struct`: the verdict is unknown.
+fn json_safe_arg(cx: &mut TypeCtx<'_>, t: TypeId, addr: bool, v2: bool) -> (SafeResult, bool, bool) {
+    let mut st = SafeState::new(!v2, v2);
+    let mut err = json_safe(cx, t, 0, addr, &mut st);
     let no_exported = matches!(err, Err(JsonErr::NoExported));
-    if err.is_ok() || no_exported || is_demoted(&err) {
-        let full = json_safe(cx, t, 0, addr, &mut SafeState::new(false));
+    if !v2 && (err.is_ok() || no_exported || is_demoted(&err)) {
+        let full = json_safe(cx, t, 0, addr, &mut SafeState::new(false, false));
         if is_unsupported(&full) || (full.is_err() && !is_demoted(&err)) {
             err = full;
         }
     }
-    (err, no_exported)
+    (err, no_exported, st.v2_struct)
 }
 
-/// Upstream `jsonSafe` for encoding/json.
+/// Upstream `jsonSafe`.
 fn json_safe(cx: &mut TypeCtx<'_>, t: TypeId, level: usize, addr: bool, st: &mut SafeState) -> SafeResult {
+    // encoding/json/v2 always calls marshaler methods with a pointer
+    // receiver, the addressability only matters for encoding/json.
+    let addr = addr && !st.v2;
     let progress_key = (t, addr && st.compat);
     if st.in_progress.contains(&progress_key) {
         // A recursive type: encoding fails for cyclic values.
@@ -818,7 +858,9 @@ fn json_safe(cx: &mut TypeCtx<'_>, t: TypeId, level: usize, addr: bool, st: &mut
 }
 
 fn json_safe_inner(cx: &mut TypeCtx<'_>, t: TypeId, level: usize, addr: bool, st: &mut SafeState) -> SafeResult {
-    if cx.implements_marshaler(t, false) {
+    // encoding/json/v2 calls pointer receiver methods even for values that
+    // are not addressable.
+    if cx.implements_marshaler(t, st.v2) {
         return Err(JsonErr::Unsafe(format!("unsafe type `{}` found", cx.string(t))));
     }
     // encoding/json calls pointer receiver methods only for addressable
@@ -829,12 +871,18 @@ fn json_safe_inner(cx: &mut TypeCtx<'_>, t: TypeId, level: usize, addr: bool, st
         }
         return Err(JsonErr::Unsafe(format!("unsafe type `{}` found", cx.string(t))));
     }
+    // In encoding/json/v2, time.Duration has no default representation and
+    // encoding it fails for all values.
+    if st.v2 && cx.is_time_duration(t) {
+        return Err(JsonErr::Unsupported(format!("unsupported type `{}` found", cx.string(t))));
+    }
     let ut = cx.under(t);
     match cx.get(ut) {
         TypeData::Basic(_) => {
             let info = basic_info(&cx.types, ut);
             if info.contains(IS_BOOLEAN) || info.contains(IS_INTEGER) || info.contains(IS_STRING) {
-                if info.contains(IS_STRING) && cx.string(t) == "encoding/json.Number" {
+                // encoding/json/v2 rejects strings containing invalid UTF-8.
+                if info.contains(IS_STRING) && (cx.string(t) == "encoding/json.Number" || st.v2) {
                     return Err(JsonErr::Unsafe(format!("unsafe type `{}` found", cx.string(t))));
                 }
                 return Ok(());
@@ -863,6 +911,11 @@ fn json_safe_inner(cx: &mut TypeCtx<'_>, t: TypeId, level: usize, addr: bool, st
             let elem = slice_elem(&cx.types, ut);
             json_safe(cx, elem, level + 1, true, st)
         }
+        TypeData::Struct(_) if st.v2 => {
+            // DEFERRED(Phase 10 errchkjson #3/#4): upstream `jsonSafeStructV2`.
+            st.v2_struct = true;
+            Ok(())
+        }
         TypeData::Struct(_) => json_safe_struct(cx, t, ut, level, addr, st),
         TypeData::Pointer(_) => {
             let elem = pointer_elem(&cx.types, ut);
@@ -871,7 +924,7 @@ fn json_safe_inner(cx: &mut TypeCtx<'_>, t: TypeId, level: usize, addr: bool, st
         TypeData::Map(_) => {
             let key = map_key(&cx.types, ut);
             let elem = map_elem(&cx.types, ut);
-            let k = cx.json_safe_map_key(key);
+            let k = cx.json_safe_map_key(key, st.v2);
             let e = json_safe(cx, elem, level + 1, false, st);
             combine_errors([k, e])
         }
@@ -962,9 +1015,6 @@ fn ident_error_target(id: &Ident) -> ErrorTarget {
 }
 
 /// Upstream `jsonFunc`: a JSON encoding function errchkjson checks.
-///
-/// Only the encoding/json (v1) functions are listed; encoding/json/v2 is
-/// Phase 10 ledger errchkjson #4.
 #[derive(Clone, Copy)]
 struct JsonFunc {
     /// Index of the argument that is encoded.
@@ -974,6 +1024,10 @@ struct JsonFunc {
     /// The function may fail for reasons unrelated to the encoded type (an
     /// `io.Writer`), so a checked error is never reported as unnecessary.
     always_omit_safe: bool,
+    /// The function is part of encoding/json/v2.
+    v2: bool,
+    /// The options of the passed `jsontext.Encoder` affect the encoding.
+    encoder_opts: bool,
     /// Called as a method expression: the receiver is the first argument.
     method_expr: bool,
 }
@@ -985,15 +1039,20 @@ struct JsonFunc {
 /// `(*encoding/json.Encoder).Encode` went unreported while the `Marshal`
 /// arms, being package functions, looked perfectly healthy.
 fn json_func(name: &str) -> Option<JsonFunc> {
-    let (arg_idx, err_idx, always_omit_safe) = match name {
-        "encoding/json.Marshal" | "encoding/json.MarshalIndent" => (0, 1, false),
-        "(*encoding/json.Encoder).Encode" => (0, 0, true),
+    let (arg_idx, err_idx, always_omit_safe, v2, encoder_opts) = match name {
+        "encoding/json.Marshal" | "encoding/json.MarshalIndent" => (0, 1, false, false, false),
+        "(*encoding/json.Encoder).Encode" => (0, 0, true, false, false),
+        "encoding/json/v2.Marshal" => (0, 1, false, true, false),
+        "encoding/json/v2.MarshalWrite" => (1, 0, true, true, false),
+        "encoding/json/v2.MarshalEncode" => (1, 0, true, true, true),
         _ => return None,
     };
     Some(JsonFunc {
         arg_idx,
         err_idx,
         always_omit_safe,
+        v2,
+        encoder_opts,
         method_expr: false,
     })
 }
@@ -1040,7 +1099,8 @@ fn json_func_call_from<'a>(
 }
 
 /// Upstream `callArgTypes`. For encoding/json a multi-value argument is only
-/// expanded for method expressions (`(*json.Encoder).Encode(f())`).
+/// expanded for method expressions (`(*json.Encoder).Encode(f())`), for
+/// encoding/json/v2 always (`json.MarshalWrite(f())`).
 fn call_arg_types(pass: &Pass<'_>, call: &CallExpr, expand_tuple: bool) -> Vec<Option<TypeId>> {
     if expand_tuple && call.args.len() == 1 {
         if let (Some(artifacts), Some(t)) = (pass.pkg().type_artifacts.as_ref(), type_of(pass, &call.args[0])) {
@@ -1063,11 +1123,42 @@ fn handle_json_marshal(
     options: ErrchkjsonOptions,
     pending: &mut Vec<(u32, String)>,
 ) {
-    let arg_types = call_arg_types(pass, call, jf.method_expr);
+    let arg_types = call_arg_types(pass, call, jf.v2 || jf.method_expr);
     if arg_types.len() <= jf.arg_idx {
         return;
     }
     let omit_safe = options.omit_safe || jf.always_omit_safe;
+    let (err, no_exported) = if jf.v2 && arg_types.len() > jf.arg_idx + 1 {
+        // Options (e.g. json.WithMarshalers) can change the encoding of any
+        // type, the safety of the encoding can not be determined.
+        (
+            Err(JsonErr::Unsafe(
+                "options passed, safety of the encoding can not be determined".to_string(),
+            )),
+            false,
+        )
+    } else {
+        match arg_verdict(pass, call, fn_name, jf, &arg_types, error_target, options, pending) {
+            Some(v) => v,
+            None => return,
+        }
+    };
+    report_verdict(call, fn_name, err, no_exported, error_target, omit_safe, pending);
+}
+
+/// The `else` arm of upstream `handleJSONMarshal`: the verdict for the type
+/// of the encoded argument. `None` when nothing is reported for the call.
+#[allow(clippy::too_many_arguments)]
+fn arg_verdict(
+    pass: &Pass<'_>,
+    call: &CallExpr,
+    fn_name: &str,
+    jf: JsonFunc,
+    arg_types: &[Option<TypeId>],
+    error_target: ErrorTarget,
+    options: ErrchkjsonOptions,
+    pending: &mut Vec<(u32, String)>,
+) -> Option<(SafeResult, bool)> {
     let pos = call.pos().0 as u32;
     let Some(mut typ) = arg_types[jf.arg_idx] else {
         if error_target == ErrorTarget::BlankIdentifier {
@@ -1078,11 +1169,9 @@ fn handle_json_marshal(
                 ),
             ));
         }
-        return;
+        return None;
     };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return;
-    };
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
     let mut cx = TypeCtx {
         types: artifacts.types.clone(),
         objects: &artifacts.objects,
@@ -1095,8 +1184,68 @@ fn handle_json_marshal(
         typ = pointer_elem(&cx.types, typ);
         is_ptr = true;
     }
-    let (err, no_exported) = json_safe_arg(&mut cx, typ, is_ptr);
+    let (mut err, no_exported, v2_struct) = json_safe_arg(&mut cx, typ, is_ptr, jf.v2);
+    if v2_struct {
+        // DEFERRED(Phase 10 errchkjson #3/#4): the v2 struct checks are not
+        // ported, the verdict is unknown.
+        return None;
+    }
+    if jf.v2 && err.is_err() && safe_constant_arg_v2(pass, call, jf, &mut cx, typ) {
+        err = Ok(());
+    }
+    if jf.encoder_opts {
+        // The options of the encoder (json.WithMarshalers passed to
+        // jsontext.NewEncoder) can change the encoding of any type, a type
+        // is never unsupported.
+        err = demote_unsupported(err);
+    }
+    Some((err, no_exported))
+}
 
+/// Upstream `safeConstantArgV2`: the encoded argument is a constant that
+/// encoding/json/v2 always encodes without error (a string constant with
+/// valid UTF-8, any float constant), although other values of its type may
+/// fail.
+fn safe_constant_arg_v2(pass: &Pass<'_>, call: &CallExpr, jf: JsonFunc, cx: &mut TypeCtx<'_>, t: TypeId) -> bool {
+    // A multi-value argument (`json.MarshalWrite(f())`).
+    let Some(arg) = call.args.get(jf.arg_idx) else {
+        return false;
+    };
+    let Some(val) = pass
+        .types_info()
+        .and_then(|info| info.types.get(&arg.id()))
+        .and_then(|tv| tv.val.as_ref())
+    else {
+        return false;
+    };
+    // The encoding of types with methods (or of encoding/json.Number) does
+    // not only depend on the value.
+    if cx.implements_marshaler(t, true) || cx.string(t) == "encoding/json.Number" {
+        return false;
+    }
+    let ut = cx.under(t);
+    let TypeData::Basic(_) = cx.get(ut) else {
+        return false;
+    };
+    let info = basic_info(&cx.types, ut);
+    if info.contains(IS_STRING) {
+        return matches!(val, guff_constant::Value::String(_))
+            && std::str::from_utf8(&guff_constant::string_val(val)).is_ok();
+    }
+    info.contains(IS_FLOAT)
+}
+
+/// The reporting tail of upstream `handleJSONMarshal`.
+fn report_verdict(
+    call: &CallExpr,
+    fn_name: &str,
+    err: SafeResult,
+    no_exported: bool,
+    error_target: ErrorTarget,
+    omit_safe: bool,
+    pending: &mut Vec<(u32, String)>,
+) {
+    let pos = call.pos().0 as u32;
     if no_exported {
         pending.push((
             pos,
@@ -1203,7 +1352,7 @@ impl<'p, 'q> Inspector<'p, 'q> {
             // For backwards compatibility, var declarations of
             // encoding/json.Marshal and encoding/json.MarshalIndent are not
             // reported when the error is checked but the argument is safe.
-            if value_spec && !jf.always_omit_safe && error_target == ErrorTarget::VariableAssignment {
+            if value_spec && !jf.v2 && !jf.always_omit_safe && error_target == ErrorTarget::VariableAssignment {
                 error_target = ErrorTarget::ErrorUsed;
             }
             self.handle(call, &name, jf, error_target);
