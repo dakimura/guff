@@ -40316,3 +40316,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - `jsonSafe` の v2 分岐: addr を無視して pointer receiver の marshaler を常に数える、`time.Duration` は unsupported、string は（invalid UTF-8 で落ちるので）unsafe、1 段だけで判定する（compat 段無し＝再帰型は常に unsafe）。`jsonSafeMapKey` の v2 分岐（string・float・pointer・Duration は unsafe、`[N]byte` は safe）。
 - **DEFERRED**: v2 で struct に届いた呼び出しは何も報告しない（`SafeState::v2_struct`）。`jsonSafeStructV2`・`collectFieldsV2`・`checkJSONTagV2` と version error の機構が未移植で、v1 規則で代用すると偽陽性になるため。旧 guff は v2 の呼び出しを丸ごと見ていなかったので、この PR で増えるのは一致する行だけ。
 - 測定: 自作 fixture `jsonv2/calls.go`（約 90 形）は check true で 88 行、既定で 86 行が 2.16.0 と位置・文言まで一致した（旧バイナリでは 5 行と 6 行）。上流 testdata（2.16.0 との差、gcl-only/guff-only）: jsonv2nosafe 4/0 → 0/0、jsonv2 389/0 → 252/0、jsonv2noexport 8/0 → 8/0。v2_struct の位置に一時的に印を出して測ると、残る 260 行はすべてその位置にあった（＝非 struct の判定は全部一致）。golden `errchkjson-jsonv2`・`errchkjson-jsonv2-nosafe` は旧バイナリで 2 つとも赤になる。
+
+### 2026-12-14 — gcimporter: 輸入した signature の変数に VarKind を付ける（Phase 10 xtools #31）
+
+- x/tools v0.53.0 の `internal/gcimporter/ureader.go` は `param(kind)` で、輸入した signature の params に `ParamVar`、results に `ResultVar`、recv（named type のメソッド、generic メソッド）に `RecvVar` を付ける。v0.52.0 は interface method の recv 以外すべて `ParamVar` だった。guff-exportdata の `params`／`param` に kind を渡すようにした。subst（`clone_var_with_type`）は kind を引き継ぐので、instantiate した signature にも伝わる。
+- 測定: 自作の 11 形（関数、variadic、無名・blank、空 tuple、generic 関数、func 型の変数、pointer／value receiver、generic メソッド（Go 1.27。`read_generic_method` の経路）、generic type のメソッド（通常・generic）、interface method）を `go list -export` で export data にした。x/tools v0.52.0／v0.53.0 の `gcexportdata.Read` で読んだ Kind と比べ、v0.53 と全形一致した（`guff-types/tests/export_param_var_kind.rs`。修正前は results が Param で落ちる。generic メソッドの recv だけを戻しても落ちる）。
+- guff で VarKind を読む箇所（modernize の rangeint・atomictypes、guff-types の代入検査・エラー文言）は、どれも検査中のパッケージのローカル object しか見ない。そのため診断に出る差は見つかっていない。golden case は作っていない。

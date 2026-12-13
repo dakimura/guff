@@ -589,7 +589,7 @@ fn read_generic_method(
     assert!(r.dec.bool(), "generic method");
     let (pkg, name) = r.selector(state);
     let rtparams = r.type_param_names(decoder, state, true);
-    let recv = r.param(decoder, state);
+    let recv = r.param(decoder, state, VarKind::Recv);
     let index = if r.dec.version().has(Field::PreserveMethodOrder) {
         r.dec.len() as i64
     } else {
@@ -828,8 +828,8 @@ impl<'dec> Reader<'dec> {
         tparams: &[TypeId],
     ) -> TypeId {
         self.dec.sync(SyncMarker::SIGNATURE);
-        let params = self.params(decoder, state);
-        let results = self.params(decoder, state);
+        let params = self.params(decoder, state, VarKind::Param);
+        let results = self.params(decoder, state, VarKind::Result);
         let variadic = self.dec.bool();
         let rparams = if rtparams.is_empty() {
             None
@@ -854,22 +854,36 @@ impl<'dec> Reader<'dec> {
         sig
     }
 
-    fn params(&mut self, decoder: &PkgDecoder, state: &mut PkgState<'_, '_, '_, '_>) -> Option<TypeId> {
+    fn params(
+        &mut self,
+        decoder: &PkgDecoder,
+        state: &mut PkgState<'_, '_, '_, '_>,
+        kind: VarKind,
+    ) -> Option<TypeId> {
         self.dec.sync(SyncMarker::PARAMS);
         let n = self.dec.len();
         let mut params = Vec::with_capacity(n);
         for _ in 0..n {
-            params.push(self.param(decoder, state));
+            params.push(self.param(decoder, state, kind));
         }
         new_tuple(state.ctx.types, &params)
     }
 
-    fn param(&mut self, decoder: &PkgDecoder, state: &mut PkgState<'_, '_, '_, '_>) -> ObjectId {
+    /// `param(kind)`: x/tools v0.53 tags every imported signature variable
+    /// with its role (`ParamVar`, `ResultVar` or `RecvVar`); v0.52 left them
+    /// all `ParamVar`.
+    fn param(
+        &mut self,
+        decoder: &PkgDecoder,
+        state: &mut PkgState<'_, '_, '_, '_>,
+        kind: VarKind,
+    ) -> ObjectId {
         self.dec.sync(SyncMarker::PARAM);
         let p = self.pos(decoder, state);
         let (pkg, name) = self.local_ident(state);
         let typ = self.read_typ(decoder, state);
         let par = new_param(state.ctx.objects, name, typ);
+        set_var_kind(state.ctx.objects, par, kind);
         state.set_obj_pos(par, p);
         if let Some(pkg) = pkg {
             par.set_pkg(state.ctx.objects, pkg);
@@ -952,7 +966,7 @@ impl<'dec> Reader<'dec> {
         let p = self.pos(decoder, state);
         let (pkg, name) = self.selector(state);
         let rparams = self.type_param_names(decoder, state, false);
-        let recv = self.param(decoder, state);
+        let recv = self.param(decoder, state, VarKind::Recv);
         let sig = self.signature(decoder, state, Some(recv), &rparams, &[]);
         let f = new_func(state.ctx.objects, name, Some(sig));
         state.set_obj_pos(f, p);
