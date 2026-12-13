@@ -6895,155 +6895,262 @@ fn call_callee_object(pass: &Pass<'_>, fun: &Expr) -> Option<ObjectId> {
     }
 }
 
-/// Conservative stand-in for upstream's `types.CheckExpr` on untyped constants:
-/// BasicLit defaults must match the pointer element type name, otherwise skip
-/// (avoids false positives like `int64Var(123)` where TypesInfo already shows
-/// the converted type).
-/// Whether every name in the constant expression `e` would resolve in the
-/// **package** scope.
+/// What upstream's re-type-check of a `newexpr` argument concludes.
 ///
-/// This is not a refinement of guff's own; it is upstream's evaluation
-/// environment. `newexpr` re-checks a constant argument with
-/// `types.CheckExpr(fset, pass.Pkg, token.NoPos, arg, info2)` and `continue`s
-/// on any error, and an invalid position means go/types resolves against the
-/// package scope alone (go/types/eval.go). So a **local** constant never
-/// resolves, and neither does a qualified one — import names live in *file*
-/// scope, not package scope. Upstream is silent for all of them, however
-/// obviously correct the rewrite would be:
+/// x/tools v0.53.0 `newexpr.go` runs
+/// `types.CheckExpr(pass.Fset, pass.Pkg, call.Pos(), arg, info2)` on **every**
+/// argument and judges the call on `types.Default(info2.Types[arg].Type)`: the
+/// type the argument has *on its own*, in the lexical scope of the call. It
+/// cannot use `Info.Types`, because the checker records the *converted* type
+/// for an untyped operand in argument position — `int64Var(1)` records `int64`
+/// for the `1`, which is exactly the case where `new(1)` (a `*int`) is wrong.
+/// The same holds for untyped **non-constant** expressions, `1<<n` and `n>0`,
+/// which take their type from the parameter (go.dev/issue/83039).
 ///
-/// ```go
-/// const k = 1
-/// _ = intOf(k)            // silent: k is local
-/// _ = intOf(math.MaxInt8) // silent: math is a file-scope name
-/// _ = intOf(len("abc"))   // reported: len is in the universe
-/// ```
+/// guff has no `CheckExpr`, so this reads the shape instead. Three answers:
 ///
-/// Measured against golangci-lint 2.12.2 on 2026-09-20. Without this gate the
-/// shape-reading below reports five findings upstream does not have — it is
-/// strictly more capable than upstream here, which is the wrong kind of
-/// correct for a compatibility target.
-fn const_resolves_in_package_scope(pass: &Pass<'_>, e: &Expr) -> bool {
-    match e {
-        Expr::BasicLit(_) => true,
-        Expr::ParenExpr(p) => const_resolves_in_package_scope(pass, &p.x),
-        Expr::UnaryExpr(u) => const_resolves_in_package_scope(pass, &u.x),
-        Expr::BinaryExpr(b) => {
-            const_resolves_in_package_scope(pass, &b.x)
-                && const_resolves_in_package_scope(pass, &b.y)
-        }
-        // Conversions and `len(…)`: the callee is a name too, and the
-        // arguments are walked for the same reason — `intOf(int(k))` is as
-        // unresolvable as `intOf(k)`.
-        Expr::CallExpr(c) => {
-            const_resolves_in_package_scope(pass, &c.fun)
-                && c.args
-                    .iter()
-                    .all(|a| const_resolves_in_package_scope(pass, a))
-        }
-        Expr::Ident(id) => {
-            let Some(info) = pass.types_info() else {
-                return false;
-            };
-            let Some(obj) = info.uses.get(&id.id).copied() else {
-                return false;
-            };
-            let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-                return false;
-            };
-            match obj.pkg(&artifacts.objects) {
-                // No package means the universe scope: `true`, `int`, `len`.
-                None => true,
-                // Anything else has to be declared at package level *in this
-                // package*; a dot-imported name is file-scoped like a
-                // qualified one.
-                Some(obj_pkg) => {
-                    obj_pkg == artifacts.type_pkg && is_package_level_obj(pass, obj)
-                }
+/// * `Untyped(k)` — the expression is untyped on its own and defaults to `k`.
+/// * `Typed` — the expression is typed on its own, so the recorded type is
+///   already the one `new(x)` would give it.
+/// * `Invalid` — the standalone type can never be the element type: untyped
+///   `nil` (whose default is itself), a generic function whose type arguments
+///   are inferred from the parameter (`fnOf(gen)`, `convOf(conv[int])` —
+///   `CheckExpr` allows the generic signature, which is not identical to the
+///   instantiated one), and a composite literal without a type (go1.28's
+///   `{1, 2}`; upstream skips it explicitly).
+///
+/// Before v0.53.0 the check ran at `token.NoPos`, i.e. in the package scope,
+/// and only for constants, so local and imported constants never resolved;
+/// that gate is gone with the position argument. All shapes are measured
+/// against golangci-lint 2.16.0 (`newexpr_untyped.go`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum NewExprArg {
+    Untyped(BasicKind),
+    Typed,
+    Invalid,
+}
+
+fn newexpr_standalone(pass: &Pass<'_>, arg: &Expr) -> NewExprArg {
+    use NewExprArg::{Invalid, Typed, Untyped};
+    match arg {
+        Expr::BasicLit(lit) => match lit.kind {
+            Some(Token::INT) => Untyped(BasicKind::Int),
+            Some(Token::FLOAT) => Untyped(BasicKind::Float64),
+            Some(Token::IMAG) => Untyped(BasicKind::Complex128),
+            // An untyped rune constant defaults to `rune`, which *is* `int32`.
+            Some(Token::CHAR) => Untyped(BasicKind::Int32),
+            Some(Token::STRING) => Untyped(BasicKind::String),
+            _ => Typed,
+        },
+        Expr::ParenExpr(p) => newexpr_standalone(pass, &p.x),
+        // `true`, `false`, `nil` and named constants are `Ident`s — which is
+        // why every `boolPtr(true)` in the corpus once went unreported.
+        Expr::Ident(id) => newexpr_standalone_name(pass, id),
+        // A qualified identifier (`math.MaxInt8`, `time.Second`). Any other
+        // selector — a field, a method value — is typed.
+        Expr::SelectorExpr(sel) => {
+            if is_pkg_qualifier(pass, &sel.x) {
+                newexpr_standalone_name(pass, &sel.sel)
+            } else {
+                Typed
             }
         }
-        // A qualified identifier (`math.Pi`) needs the file scope.
-        _ => false,
+        Expr::UnaryExpr(u) => match u.op {
+            // `!x` is untyped exactly when `x` is: `!f` with `f flag` is a flag.
+            Token::NOT => match newexpr_standalone(pass, &u.x) {
+                Untyped(_) => Untyped(BasicKind::Bool),
+                other => other,
+            },
+            Token::ADD | Token::SUB | Token::XOR => newexpr_standalone(pass, &u.x),
+            _ => Typed,
+        },
+        Expr::BinaryExpr(b) => match b.op {
+            // A comparison is an untyped bool whatever its operands are,
+            // constant or not: `flagOf(n > 0)` is silent upstream.
+            Token::EQL | Token::NEQ | Token::LSS | Token::LEQ | Token::GTR | Token::GEQ => {
+                Untyped(BasicKind::Bool)
+            }
+            // `&&`/`||` follow their operands: a typed operand makes the
+            // result typed (`typedFlag && typedFlag` is a flag).
+            Token::LAND | Token::LOR => {
+                match (newexpr_standalone(pass, &b.x), newexpr_standalone(pass, &b.y)) {
+                    (Invalid, _) | (_, Invalid) => Invalid,
+                    (Untyped(_), Untyped(_)) => Untyped(BasicKind::Bool),
+                    _ => Typed,
+                }
+            }
+            // A shift takes the kind of its left operand: `'a' << 1` is a
+            // `*rune`, `1 << n` a `*int`. A *constant* shift of an untyped
+            // float is an integer operation (`1.0 << 2` is an untyped int).
+            Token::SHL | Token::SHR => match newexpr_standalone(pass, &b.x) {
+                Untyped(BasicKind::Float64 | BasicKind::Complex128)
+                    if is_constant_expr(pass, &b.x) && is_constant_expr(pass, &b.y) =>
+                {
+                    Untyped(BasicKind::Int)
+                }
+                // A non-constant shift keeps the untyped float on its own
+                // (`intOf(1.0 << n)` is legal Go and silent upstream).
+                other => other,
+            },
+            _ => match (newexpr_standalone(pass, &b.x), newexpr_standalone(pass, &b.y)) {
+                (Invalid, _) | (_, Invalid) => Invalid,
+                (Untyped(x), Untyped(y)) => wider_untyped_kind(x, y).map_or(Typed, Untyped),
+                _ => Typed,
+            },
+        },
+        Expr::CallExpr(c) => newexpr_standalone_builtin(pass, c).unwrap_or(Typed),
+        // A generic function given fewer type arguments than it has type
+        // parameters: the rest are inferred from the parameter.
+        Expr::IndexExpr(ix) => match generic_func_tparams(pass, &ix.x) {
+            Some(n) if n > 1 => Invalid,
+            _ => Typed,
+        },
+        Expr::IndexListExpr(ix) => match generic_func_tparams(pass, &ix.x) {
+            Some(n) if n > ix.indices.len() => Invalid,
+            _ => Typed,
+        },
+        Expr::CompositeLit(lit) if lit.ty.is_none() => Invalid,
+        _ => Typed,
     }
 }
 
-/// The [`BasicKind`] an *untyped* constant expression takes when nothing
-/// converts it — the type `new(expr)` would give it.
-///
-/// `None` means "not untyped as written", which includes every form this does
-/// not model (conversions, calls, selectors); the caller then compares the
-/// recorded type, which for those is already the right one.
-///
-/// This exists because `Info.Types` cannot answer the question. The type
-/// checker records the *converted* type for an untyped constant in an argument
-/// position, so `ptr64(1)` records `int64` for the `1` — which is exactly the
-/// case where the rewrite is wrong, because `new(1)` is a `*int`. Upstream
-/// works around it by re-running `types.CheckExpr` on the argument alone
-/// (go.dev/issue/70638); guff reads the shape instead.
-fn untyped_const_kind(pass: &Pass<'_>, arg: &Expr) -> Option<BasicKind> {
-    match arg {
-        Expr::BasicLit(lit) => match lit.kind {
-            Some(Token::INT) => Some(BasicKind::Int),
-            Some(Token::FLOAT) => Some(BasicKind::Float64),
-            Some(Token::IMAG) => Some(BasicKind::Complex128),
-            // An untyped rune constant defaults to `rune`, which *is* `int32`.
-            Some(Token::CHAR) => Some(BasicKind::Int32),
-            Some(Token::STRING) => Some(BasicKind::String),
-            _ => None,
-        },
-        Expr::ParenExpr(p) => untyped_const_kind(pass, &p.x),
-        // `true` and `false` are untyped bool constants in the universe scope,
-        // and they are `Ident`s, not literals — which is why every
-        // `boolPtr(true)` in the corpus went unreported.
-        Expr::Ident(id) => {
-            let info = pass.types_info()?;
-            let obj = info.uses.get(&id.id).copied()?;
-            let artifacts = pass.pkg().type_artifacts.as_ref()?;
-            let typ = obj.typ(&artifacts.objects)?;
-            let typ = unalias_readonly(&artifacts.types, typ);
-            let TypeData::Basic(b) = artifacts.types.get(typ) else {
-                return None;
-            };
-            untyped_default_kind(b.kind())
-        }
-        Expr::UnaryExpr(u) => match u.op {
-            Token::NOT => Some(BasicKind::Bool),
-            Token::ADD | Token::SUB | Token::XOR => untyped_const_kind(pass, &u.x),
-            _ => None,
-        },
-        Expr::BinaryExpr(b) => {
-            match b.op {
-                // A constant comparison is an untyped bool whatever its
-                // operands were, and so is a logical operator.
-                Token::EQL
-                | Token::NEQ
-                | Token::LSS
-                | Token::LEQ
-                | Token::GTR
-                | Token::GEQ
-                | Token::LAND
-                | Token::LOR => Some(BasicKind::Bool),
-                // A shift takes the kind of its left operand: `'a' << 1` is
-                // a `*rune` and `1 << 2` a `*int`, both measured.
-                //
-                // Go also says a *constant* shift is an integer operation, so
-                // `1.0 << 2` is an untyped int and upstream reports it as
-                // `*int`. That is not modelled here because guff never gets
-                // this far for it: a shift with a float-literal or
-                // untyped-float-constant left operand arrives without a
-                // constant value, so the fall-through below compares an
-                // untyped float against `int` and declines. The miss is in the
-                // checker's constant folding, one level down, and writing the
-                // mapping here would be a rule with no way to reach it.
-                Token::SHL | Token::SHR => untyped_const_kind(pass, &b.x),
-                _ => {
-                    let x = untyped_const_kind(pass, &b.x)?;
-                    let y = untyped_const_kind(pass, &b.y)?;
-                    wider_untyped_kind(x, y)
-                }
-            }
-        }
-        _ => None,
+fn is_constant_expr(pass: &Pass<'_>, e: &Expr) -> bool {
+    pass.types_info()
+        .and_then(|info| info.types.get(&e.id()))
+        .is_some_and(|tav| tav.val.is_some())
+}
+
+/// The number of type parameters of the generic function `e` names (a plain
+/// or package-qualified identifier), or `None` if it names anything else.
+fn generic_func_tparams(pass: &Pass<'_>, e: &Expr) -> Option<usize> {
+    let id = match unparen_expr(e) {
+        Expr::Ident(id) => id,
+        Expr::SelectorExpr(sel) if is_pkg_qualifier(pass, &sel.x) => &sel.sel,
+        _ => return None,
+    };
+    let info = pass.types_info()?;
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    let obj = info.uses.get(&id.id).copied()?;
+    if !matches!(artifacts.objects.get(obj), ObjectData::Func(_)) {
+        return None;
     }
+    let typ = obj.typ(&artifacts.objects)?;
+    guff_types::signature::signature_type_params(&artifacts.types, typ)
+        .map(|l| l.len())
+        .filter(|&n| n > 0)
+}
+
+/// An identifier on its own: an untyped constant (or `true`/`false`) defaults,
+/// and `nil` and an uninstantiated generic function are `Invalid`.
+fn newexpr_standalone_name(pass: &Pass<'_>, id: &guff::ast::Ident) -> NewExprArg {
+    let Some(info) = pass.types_info() else {
+        return NewExprArg::Typed;
+    };
+    let Some(obj) = info.uses.get(&id.id).copied() else {
+        return NewExprArg::Typed;
+    };
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return NewExprArg::Typed;
+    };
+    match artifacts.objects.get(obj) {
+        ObjectData::Nil(_) => return NewExprArg::Invalid,
+        ObjectData::Func(_) => {
+            let generic = obj.typ(&artifacts.objects).is_some_and(|t| {
+                guff_types::signature::signature_type_params(&artifacts.types, t)
+                    .is_some_and(|l| !l.is_empty())
+            });
+            return if generic {
+                NewExprArg::Invalid
+            } else {
+                NewExprArg::Typed
+            };
+        }
+        _ => {}
+    }
+    let Some(typ) = obj.typ(&artifacts.objects) else {
+        return NewExprArg::Typed;
+    };
+    let typ = unalias_readonly(&artifacts.types, typ);
+    match artifacts.types.get(typ) {
+        TypeData::Basic(b) if b.kind() == BasicKind::UntypedNil => NewExprArg::Invalid,
+        TypeData::Basic(b) => {
+            untyped_default_kind(b.kind()).map_or(NewExprArg::Typed, NewExprArg::Untyped)
+        }
+        _ => NewExprArg::Typed,
+    }
+}
+
+/// Whether `x` (the left of a selector) names an imported package.
+fn is_pkg_qualifier(pass: &Pass<'_>, x: &Expr) -> bool {
+    let Expr::Ident(id) = x else {
+        return false;
+    };
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return false;
+    };
+    info.uses
+        .get(&id.id)
+        .is_some_and(|&o| matches!(artifacts.objects.get(o), ObjectData::PkgName(_)))
+}
+
+/// The builtins whose result is untyped when their operands are: `min`/`max`
+/// take the widest operand kind, `real`/`imag` give an untyped float and
+/// `complex` an untyped complex. `None` for any other call (conversions,
+/// `len`, user functions), which is typed.
+fn newexpr_standalone_builtin(pass: &Pass<'_>, c: &CallExpr) -> Option<NewExprArg> {
+    use NewExprArg::{Invalid, Typed, Untyped};
+    let Expr::Ident(fid) = unparen_expr(&c.fun) else {
+        return None;
+    };
+    let info = pass.types_info()?;
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    let obj = info.uses.get(&fid.id).copied()?;
+    let ObjectData::Builtin(b) = artifacts.objects.get(obj) else {
+        return None;
+    };
+    let args: Vec<NewExprArg> = c.args.iter().map(|a| newexpr_standalone(pass, a)).collect();
+    if args.contains(&Invalid) {
+        return Some(Invalid);
+    }
+    let kinds: Option<Vec<BasicKind>> = args
+        .iter()
+        .map(|a| match a {
+            Untyped(k) => Some(*k),
+            _ => None,
+        })
+        .collect();
+    let Some(kinds) = kinds.filter(|k| !k.is_empty()) else {
+        return Some(Typed);
+    };
+    Some(match b.name() {
+        "min" | "max" => kinds
+            .into_iter()
+            .try_fold(None::<BasicKind>, |acc, k| match acc {
+                None => Some(Some(k)),
+                Some(a) => wider_untyped_kind(a, k).map(Some),
+            })
+            .flatten()
+            .map_or(Typed, Untyped),
+        "real" | "imag" => Untyped(BasicKind::Float64),
+        "complex" => Untyped(BasicKind::Complex128),
+        _ => Typed,
+    })
+}
+
+/// `!moreiters.Empty(curArg.Preorder((*ast.FuncType)(nil)))` — upstream skips
+/// any argument with a func type inside (a literal, a conversion, a composite
+/// type, an interface method), because `CheckExpr` would add its scope to the
+/// package's scope tree (go.dev/issue/83063).
+fn contains_func_type(arg: &Expr) -> bool {
+    let mut found = false;
+    walk::preorder(walk::expr_ref(arg), |n| {
+        if matches!(n, NodeRef::FuncType(_)) {
+            found = true;
+        }
+        !found
+    });
+    found
 }
 
 /// The default kind of an untyped basic, or `None` for a typed one.
@@ -7092,17 +7199,16 @@ fn newexpr_arg_ok(pass: &Pass<'_>, arg: &Expr, call_typ: TypeId) -> bool {
     let Some(tav) = info.types.get(&arg.id()) else {
         return false;
     };
-    // A constant argument is judged on the type it would have *on its own*,
-    // not on the type the call converted it to — see `untyped_const_kind`.
-    if tav.val.is_some() {
-        if !const_resolves_in_package_scope(pass, arg) {
-            return false;
-        }
-        if let Some(kind) = untyped_const_kind(pass, arg) {
-            return is_basic_kind(pass, elem, kind);
-        }
+    if contains_func_type(arg) {
+        return false;
     }
-    types_identical(pass, tav.typ, elem)
+    // The argument is judged on the type it has on its own, not on the type
+    // the call converted it to — see `NewExprArg`.
+    match newexpr_standalone(pass, arg) {
+        NewExprArg::Invalid => false,
+        NewExprArg::Untyped(kind) => is_basic_kind(pass, elem, kind),
+        NewExprArg::Typed => types_identical(pass, tav.typ, elem),
+    }
 }
 
 struct NewExprDeclCand {

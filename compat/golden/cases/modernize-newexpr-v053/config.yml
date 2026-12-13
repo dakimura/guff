@@ -1,0 +1,25 @@
+# Golden case: x/tools v0.53.0's newexpr testdata (golangci-lint 2.16.0).
+#
+# v0.53.0 re-type-checks every argument of a new-like call on its own, at the
+# call position, and compares its default type with the element type
+# (PHASE10-LEDGER xtools #12): untyped non-constant arguments (`1<<n`, `n>0`)
+# are judged on their default type (go.dev/issue/83039), arguments containing
+# a func type are skipped (go.dev/issue/83063), and local and imported
+# constants now resolve. newexpr_untyped.go pins each shape; newexpr_shapes.go
+# holds the constant shapes measured before v0.53.0. The fix tier replays this
+# case with --fix.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

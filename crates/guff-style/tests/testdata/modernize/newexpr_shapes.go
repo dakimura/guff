@@ -98,13 +98,14 @@ var (
 	_ = int64Of(typedInt64)
 	_ = complexOf(1i)
 
-	// Reported: `len` and `int` are universe names, so the expression still
-	// resolves where upstream evaluates it.
+	// Reported: `len` and `int` are universe names. Before x/tools v0.53.0
+	// these were the only names that resolved where upstream evaluated the
+	// argument (the package scope alone).
 	_ = intOf(len("abc"))
 	_ = intOf(int(untypedInt))
 
-	// Silent: a *qualified* constant needs the file scope, and upstream
-	// evaluates the argument in the package scope alone.
+	// Reported since x/tools v0.53.0 (golangci-lint 2.16.0): the argument is
+	// re-checked at the call position, so a *qualified* constant resolves.
 	_ = intOf(math.MaxInt8)
 	_ = float64Of(math.Pi)
 )
@@ -112,8 +113,8 @@ var (
 func localConstants() []any {
 	const k = 1
 	const typedK int64 = 2
-	// All silent: a local constant does not resolve in the package scope
-	// either, so upstream declines however obvious the rewrite looks.
+	// All reported since x/tools v0.53.0: the argument is re-checked at the
+	// call position, where a local constant resolves (silent before).
 	return []any{
 		intOf(k),
 		int64Of(typedK),
