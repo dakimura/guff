@@ -64,7 +64,7 @@ fn augmented(
         pkg_path,
         files,
         deps,
-        Some(production_deps.iter().map(|d| d.to_string()).collect()),
+        Some(production_deps.iter().map(|&d| d.into()).collect()),
     )
 }
 
@@ -73,7 +73,7 @@ fn build(
     pkg_path: &str,
     files: &[&str],
     deps: &[&str],
-    production_deps: Option<Vec<String>>,
+    production_deps: Option<Vec<std::sync::Arc<str>>>,
 ) -> Arc<Package> {
     let files: Vec<PathBuf> = files.iter().map(|f| fixture(f)).collect();
     Arc::new(Package {
@@ -81,7 +81,7 @@ fn build(
         pkg_path: pkg_path.to_string(),
         dir: files[0].parent().expect("fixture dir").to_path_buf(),
         compiled_go_files: files,
-        deps: deps.iter().map(|d| d.to_string()).collect(),
+        deps: deps.iter().map(|&d| d.into()).collect(),
         production_deps,
         ..Package::default()
     })

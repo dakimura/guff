@@ -228,6 +228,7 @@ fn list_config_from(cfg: &Config) -> Result<ListConfig, Bail> {
 fn to_driver_response(cfg: &Config, resp: ListResponse) -> DriverResponse {
     let env = cfg.resolved_env();
     let arch = TypecheckEnv::from_env(&env, "gc").arch;
+    let mut interner = crate::package::DepInterner::default();
     DriverResponse {
         compiler: resp.compiler,
         arch,
@@ -235,13 +236,13 @@ fn to_driver_response(cfg: &Config, resp: ListResponse) -> DriverResponse {
         packages: resp
             .packages
             .into_iter()
-            .map(|p| Arc::new(to_package(p)))
+            .map(|p| Arc::new(to_package(p, &mut interner)))
             .collect(),
         ..DriverResponse::default()
     }
 }
 
-fn to_package(p: ListPackage) -> Package {
+fn to_package(p: ListPackage, interner: &mut crate::package::DepInterner) -> Package {
     let mut imports = std::collections::HashMap::new();
     for (src, id) in &p.imports {
         imports.insert(
@@ -268,7 +269,7 @@ fn to_package(p: ListPackage) -> Package {
         compiled_go_files: p.compiled_go_files,
         ignored_files: p.ignored_files,
         imports,
-        deps: p.deps,
+        deps: p.deps.iter().map(|d| interner.intern(d)).collect(),
         module: p.module.map(to_module),
         for_test: p.for_test,
         has_cgo: p.has_cgo,
@@ -530,8 +531,8 @@ fn norm_files(files: &[PathBuf]) -> Vec<String> {
     v
 }
 
-fn norm_deps(deps: &[String]) -> Vec<String> {
-    let mut v = deps.to_vec();
+fn norm_deps(deps: &[Arc<str>]) -> Vec<String> {
+    let mut v: Vec<String> = deps.iter().map(|d| d.to_string()).collect();
     v.sort();
     v.dedup();
     v

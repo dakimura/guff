@@ -135,6 +135,7 @@
 | 複数 formatter の check キャッシュを、formatter ごとのレコード（1 ファイルにつき formatter 数だけ open／create）から、formatter の組とソースを鍵にした 1 本の合成レコードにまとめる（V9-67。仕事量） | — | — | 0（`fmt_cache.rs` の `get_multi`／`put_multi`、`check_file_multi`） | キャッシュの効いた run の instructions が prometheus 2.40〜2.77→2.12〜2.13G（−12%）・buildkit 2.42〜2.75→2.22〜2.23G（−8%）・cluster-api 3.13〜3.61→2.73〜2.75G（−13%）（全 15 ペア同符号）。cache 有りの cold も 102.9〜103.1→101.6〜101.8G（−1.3%、作るファイル 1,992→664）。wall は中立。出力は 3 repo の warm と cold で一致 |
 | issue キャッシュの鍵（グラフ鍵の package digest・self-hash・action id・direct/all の依存 hash）を、行ごとの `format!` で String を作ってから hasher に渡していたのを、同じバイト列を断片のまま渡す（整数は stack 上で 10 進化）。`deps` と `compiled_go_files` の複製、依存 hash の `String` 複製もやめる（V9-68。仕事量） | — | — | 0（`guff-runner/src/cache.rs` の `sha_line`・`decimal`） | キャッシュの効いた run の instructions が prometheus 2.12〜2.13→1.89〜1.90G（−11%）・buildkit 2.32〜2.33→2.08〜2.09G（−10%）・cluster-api 2.80→2.40〜2.41G（−14%）（r2〜r6 の全 15 ペア同符号）。wall は中立。出力と、キャッシュディレクトリのファイル名集合（＝鍵）は 3 repo で main と一致 |
 | キャッシュ鍵（グラフ鍵の package digest と self-hash）でファイルを並べるとき、全ファイルが同じディレクトリの素の名前なら `Path` の component 比較ではなくバイト比較で並べる（順序は同じ。V9-69。仕事量） | — | — | 0（`guff-runner/src/cache.rs` の `sort_paths`） | キャッシュの効いた run の instructions が prometheus 1,917〜1,922→1,906〜1,910M（−0.55%）・buildkit 2,089〜2,095→2,081〜2,084M（−0.48%）・cluster-api 2,397〜2,399→2,391〜2,394M（−0.23%）（全 24 ペア同符号）。wall は中立。出力とキャッシュのファイル名集合（＝鍵）は 3 repo で main と一致。同じ回に `stat` を減らす 2 案（`statat`、`getattrlistbulk`）は NO-GO |
+| `Package.deps` を `Vec<String>` から `Vec<Arc<str>>` にし、native list キャッシュの復元（`into_driver_response`）と native lister の変換（`DepInterner`）で、同じ id を 1 つの `Arc` で共有する。キャッシュの効いた run は 36.8 万本の String 確保と memmove が消え、以降の `Package` 複製もポインタのコピーになる（V9-70。仕事量） | — | — | 0（`guff-packages` の `package.rs`・`native_cache.rs`・`native.rs`、読み手は `&str` で受ける） | キャッシュの効いた run の instructions が prometheus 1,894〜1,899→1,842〜1,849M（−2.7%）・buildkit 2,064〜2,068→2,016〜2,021M（−2.3%）・cluster-api 2,377〜2,381→2,283〜2,287M（−4.0%）（全 24 ペア同符号）。cold（空の GUFF_CACHE）は 101.7〜101.9G で中立。出力とキャッシュのファイル名集合（＝鍵）は 3 repo で main と一致 |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2728,6 +2729,32 @@ V9-68 の「次の候補」2 つを、prometheus warm の profile（CPU 合計 0
 wall は 0.07s で動きません。**測り方の注意**: 2 本を 1 回ずつ交互に走らせると、各ペアの先に走った側が +1〜1.5%（約 25M）高く出て、−0.5% の差は順序で符号が入れ替わりました（V9-66 の r1 の外れと同じ現象が毎ペアで起きる）。同じバイナリを続けて走らせ、2 回目以降だけを比べるとばらつきは ±2M（±0.1%）に収まります。
 
 **次の候補**: warm の CPU は、上の表の 3 つ（stat・root の内容 hash・formatter の read）が合わせて 1/3 です。どれも I/O そのものなので、減らすには「内容を読まずに済ませる条件」を決める必要があります（オーナー判断）。それ以外は `load_graph_with_driver` 15.8%（V9-64 の残り）、`filter_issues_fixing` 3%。
+
+### V9-70 — `Package.deps` を `Arc<str>` で共有する（**完了 / 2026-12-14。キャッシュの効いた run の instructions −2.3〜−4.0%**）
+
+V9-69 の「次の候補」の `load_graph_with_driver`（15.8%）を、prometheus warm の profile 4 本（CPU 合計 0.17〜0.19s、threadCPUDelta 重み）で測り直しました。包含は 0.024〜0.032s です。
+
+| 包含 | CPU | 中身 |
+|---|---:|---|
+| `native_cache::try_load` | 0.018〜0.024s | JSON のパース（`parse_integer`＝`deps` の添字 36.8 万個）と、その下の `into_driver_response` |
+| `CachedGraph::into_driver_response` | 0.007〜0.008s | `dep_names[i].clone()` で 36.8 万本の `String` を作り直す（subtree の self 1 位が `_platform_memmove` 16%、次いで mimalloc） |
+| `cache_key`（`walk_go_names`） | 0.004〜0.007s | read_dir＋stat。V9-64 で詰めた残り |
+| `connect_imports` | 0.004〜0.005s | 辺の解決 |
+
+V9-64 で JSON 側は添字にしましたが、復元のたびに id 1,718 種を 36.8 万回複製していました。`Package.deps` を `Vec<Arc<str>>` にし、復元時は `dep_names` を 1 回だけ `Arc<str>` にして添字で `Arc` を複製します。native lister の変換（`to_driver_response`）も `DepInterner`（`FxHashSet<Arc<str>>`）で同じ id を共有するので、cold の確保回数は増えません（go list JSON の経路と offline loader は 1 本ずつ `Arc::from`）。読み手は `&str` に deref して読むので、キャッシュ鍵（`deps` を sort して `dep <id>` 行にする）のバイト列は変わりません（`piecewise_keys_match_the_format_built_keys` が逐語の旧実装と比べる）。共有は `graph_round_trips_through_interned_deps` と `dep_interner_shares_one_arc_per_id` で固定しました。
+
+実測（profiling ビルド 2 本、go1.27.1。各バイナリが自分の GUFF_CACHE を持ち 2 回ずつ温めた。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てる。4 ラウンド）。
+
+| | main | after |
+|---|---:|---:|
+| prometheus warm（instructions） | 1,894〜1,899M | 1,842〜1,849M |
+| buildkit warm | 2,064〜2,068M | 2,016〜2,021M |
+| cluster-api warm | 2,377〜2,381M | 2,283〜2,287M |
+| prometheus cold（空の GUFF_CACHE、instructions） | 101.71〜101.93G | 101.76〜101.87G |
+
+cold の peak RSS は 1,366〜1,379MB → 1,347〜1,363MB で、下がる向きですが揺れの幅（memory: rss-needs-interleaved-repeats）を超えるとは言えません。
+
+**次の候補**: `try_load` に残る JSON のパース（`deps` の添字 36.8 万個の `parse_integer`）。package ごとの `deps` は推移閉包なので、`imports` から再構成できれば保存しなくて済みますが、test variant の id や native lister との一致を確かめる必要があります。`cache_key` の read_dir＋stat は V9-69 の stat と同じく I/O そのものです。
 
 ## 4. 次のセッションへの引き継ぎ
 

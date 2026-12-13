@@ -41,7 +41,7 @@ fn pkg(id: &str, pkg_path: &str, files: &[&str], deps: &[&str]) -> Arc<Package> 
         pkg_path: pkg_path.to_string(),
         dir: files[0].parent().expect("fixture dir").to_path_buf(),
         compiled_go_files: files,
-        deps: deps.iter().map(|d| d.to_string()).collect(),
+        deps: deps.iter().map(|&d| d.into()).collect(),
         ..Package::default()
     })
 }
@@ -175,7 +175,7 @@ fn augmented_paths_take_their_edges_from_the_test_variant() {
     // Give the two variants edges the plain packages do not have.
     for (id, extra) in [(P_VARIANT, "example.com/only/in/p/tests"), (R_VARIANT, "example.com/only/in/r/tests")] {
         let mut v = (*by_id[id]).clone();
-        v.deps.push(extra.to_string());
+        v.deps.push(extra.into());
         by_id.insert(id.to_string(), Arc::new(v));
     }
 

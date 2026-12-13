@@ -197,7 +197,7 @@ pub fn offline_driver(cfg: &Config, patterns: &[String]) -> Result<DriverRespons
             compiled_go_files: compiled,
             ignored_files: abs_join(&build_pkg.dir, &build_pkg.ignored_go_files),
             imports,
-            deps,
+            deps: deps.into_iter().map(Arc::from).collect(),
             module,
             ..Package::default()
         };

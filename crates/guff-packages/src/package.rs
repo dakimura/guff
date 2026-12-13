@@ -232,7 +232,12 @@ pub struct Package {
     /// Import path → imported package.
     pub imports: HashMap<String, Arc<Package>>,
     /// Transitive dependency import paths from `go list`.
-    pub deps: Vec<String>,
+    ///
+    /// `Arc<str>` rather than `String`: a graph names the same few thousand ids
+    /// hundreds of thousands of times (prometheus `./...`: 368k entries, 1,718
+    /// distinct), so loaders share one allocation per id ([`DepInterner`]) and
+    /// every `Package` clone copies pointers instead of strings.
+    pub deps: Vec<Arc<str>>,
     /// Module metadata when available.
     pub module: Option<Module>,
     /// Package under test, if any (`ForTest` in go list JSON).
@@ -246,7 +251,7 @@ pub struct Package {
     /// seed compiles production files for every path but the augmented ones, so
     /// it needs production edges to order them, and `P [P.test]`'s own `deps`
     /// carry whatever the tests import. See `dedup::seed_variant_rank`.
-    pub production_deps: Option<Vec<String>>,
+    pub production_deps: Option<Vec<Arc<str>>>,
     /// True when the package has cgo sources (`CgoFiles`). Used by C-3e to
     /// decide which packages need a `go list -compiled=true` attach.
     pub has_cgo: bool,
@@ -418,9 +423,34 @@ pub struct DriverResponse {
     pub go_version: u32,
 }
 
+/// Shares one `Arc<str>` per distinct [`Package::deps`] entry across a load.
+#[derive(Default)]
+pub(crate) struct DepInterner(crate::hash::HashSet<Arc<str>>);
+
+impl DepInterner {
+    pub(crate) fn intern(&mut self, id: &str) -> Arc<str> {
+        if let Some(shared) = self.0.get(id) {
+            return shared.clone();
+        }
+        let shared: Arc<str> = Arc::from(id);
+        self.0.insert(shared.clone());
+        shared
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dep_interner_shares_one_arc_per_id() {
+        let mut interner = DepInterner::default();
+        let a = interner.intern("fmt");
+        let b = interner.intern(&String::from("fmt"));
+        let c = interner.intern("io");
+        assert!(Arc::ptr_eq(&a, &b));
+        assert_eq!((&*a, &*c), ("fmt", "io"));
+    }
 
     #[test]
     fn package_default_is_empty() {
