@@ -429,6 +429,64 @@ fn gosec_g124_folds_only_stores_on_the_literals_own_value() {
     );
 }
 
+/// G112 (gosec v2.30.0 `rules/slowloris.go`): a constant integer timeout
+/// `<= 0` counts as none, and a literal bound to a variable or struct field
+/// (by object, so a field is shared by every instance) is not reported when a
+/// non-disabling `X.ReadHeaderTimeout`/`X.ReadTimeout` assignment to that
+/// object comes after the literal in the same file. Positions are the 31 that
+/// golangci-lint 2.16.0 reports for the fixture.
+#[test]
+fn gosec_g112_disabled_and_later_timeouts() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/g112forms", "g112_forms.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, i64)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G112:"))
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column)
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (14, 45),  // ReadHeaderTimeout: 0
+            (15, 45),  // -1
+            (16, 45),  // named negative Duration constant
+            (17, 45),  // named zero constant
+            (18, 45),  // time.Duration(0)
+            (19, 45),  // 0 * time.Second
+            (20, 45),  // (0)
+            (23, 45),  // untyped 0.0 converted to Duration
+            (25, 45),  // both fields disabled
+            (29, 44),  // WriteTimeout only
+            (44, 38),  // dot-imported Server (an alias type is not reported)
+            (45, 38),  // value literal
+            (97, 9),   // the assignment comes before the literal
+            (102, 10), // later assignment of a zero constant
+            (108, 10), // later assignment of -1 * time.Second
+            (120, 10), // tuple assignment of 0
+            (143, 10), // ReadTimeout += 0
+            (161, 10), // (*srv).ReadTimeout is not an object
+            (167, 10), // the assignment is to another variable
+            (180, 10), // WriteTimeout assigned later
+            (186, 11), // a, b := …: only b is assigned
+            (192, 28), // var a, b = …: only a is assigned
+            (197, 43), // returned, assigned through a tuple in the caller
+            (206, 7),  // _ = &http.Server{}
+            (212, 10), // same name in another function
+            (223, 10), // outer srv; the inner block declares another one
+            (263, 15), // a.srvs[0] has no object
+            (273, 21), // keyed field in a composite literal is not a binding
+            (284, 16), // global2 is assigned 0 here, a timeout only in another file
+            (291, 10), // assigned later only in another file
+            (315, 20), // bound to a *alias variable: not net/http.Server by type string
+        ],
+        "G112 report positions"
+    );
+}
+
 /// G115 is the other SSA analyzer (gosec `conversion_overflow.go` +
 /// `range_analyzer.go`). The fixture marks every conversion `// FINDING` or
 /// `// silent`, and those marks are gated against golangci-lint 2.14.0 by

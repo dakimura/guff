@@ -1,0 +1,30 @@
+# Golden case: G112 (Slowloris, http.Server without a read timeout), gosec
+# v2.30.0 `rules/slowloris.go` (PHASE10-LEDGER linters-b gosec #20). A
+# constant integer timeout <= 0 counts as none (`disablesTimeout`), and a
+# literal bound to a variable or struct field is not reported when that
+# object gets ReadHeaderTimeout/ReadTimeout assigned later in the same file
+# (`slowlorisFileState`). s00-s17 are gosec's own `testutils/g112_samples.go`,
+# one package each, verbatim (Apache-2.0, LICENSE next to them); upstream
+# expects 8 of them to report. `p/` covers constant timeouts, literal types
+# (alias, named, dot import, elided), bindings, tuple / op / paren / deref
+# assignments, shadowing, shared field objects (also of a generic struct),
+# alias-typed variables, package variables and an
+# assignment in another file (2.16.0 31).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G112
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
