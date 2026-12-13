@@ -1,0 +1,22 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+p/g112_forms.go  crates/guff-style/tests/testdata/gosec/g112_forms.go
+p/g112_otherfile.go  crates/guff-style/tests/testdata/gosec/g112_otherfile.go
+g112/s00/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s00/f0.go
+g112/s01/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s01/f0.go
+g112/s02/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s02/f0.go
+g112/s03/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s03/f0.go
+g112/s04/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s04/f0.go
+g112/s05/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s05/f0.go
+g112/s06/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s06/f0.go
+g112/s07/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s07/f0.go
+g112/s08/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s08/f0.go
+g112/s09/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s09/f0.go
+g112/s10/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s10/f0.go
+g112/s11/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s11/f0.go
+g112/s12/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s12/f0.go
+g112/s13/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s13/f0.go
+g112/s14/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s14/f0.go
+g112/s15/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s15/f0.go
+g112/s16/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s16/f0.go
+g112/s17/f0.go  crates/guff-style/tests/testdata/gosec/g112-upstream/s17/f0.go

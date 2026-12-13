@@ -2583,7 +2583,20 @@ fn check_g402_assign(
     }
 }
 
-fn composite_has_timeout_field(lit: &CompositeLit) -> bool {
+fn is_read_timeout_field(name: &str) -> bool {
+    name == "ReadHeaderTimeout" || name == "ReadTimeout"
+}
+
+/// gosec v2.30.0 `disablesTimeout`: `Info.Types[expr].Value` is an Int
+/// constant `<= 0`, which net/http treats as no timeout at all.
+fn g112_disables_timeout(pass: &Pass<'_>, expr: &Expr) -> bool {
+    const_value(pass, expr).is_some_and(|v| {
+        v.kind() == guff_constant::Kind::Int && guff_constant::sign(v) <= 0
+    })
+}
+
+/// gosec v2.30.0 `containsReadHeaderTimeout`.
+fn composite_has_timeout_field(pass: &Pass<'_>, lit: &CompositeLit) -> bool {
     for elt in &lit.elts {
         let Expr::KeyValueExpr(kv) = elt else {
             continue;
@@ -2591,11 +2604,120 @@ fn composite_has_timeout_field(lit: &CompositeLit) -> bool {
         let Expr::Ident(key) = kv.key.as_ref() else {
             continue;
         };
-        if key.name == "ReadHeaderTimeout" || key.name == "ReadTimeout" {
+        if is_read_timeout_field(&key.name) && !g112_disables_timeout(pass, &kv.value) {
             return true;
         }
     }
     false
+}
+
+/// gosec v2.30.0 `slowlorisFileState`, built once per file (`ctx.Root`).
+/// Literals are keyed by their `{`, unique within a file.
+#[derive(Default)]
+struct G112FileState {
+    /// `boundLits`: the variable or struct field a literal is assigned to.
+    bound_lits: HashMap<u32, ObjectId>,
+    /// `timeoutAssigns`: positions of `X.ReadHeaderTimeout = …` /
+    /// `X.ReadTimeout = …` for each http.Server variable or field.
+    timeout_assigns: HashMap<ObjectId, Vec<u32>>,
+}
+
+/// gosec v2.30.0 `serverLiteral`: through parentheses and a leading `&`.
+fn g112_server_literal(expr: &Expr) -> Option<&CompositeLit> {
+    let mut e = code::unparen(expr);
+    if let Expr::UnaryExpr(u) = e {
+        if u.op == Token::AND {
+            e = code::unparen(&u.x);
+        }
+    }
+    match e {
+        Expr::CompositeLit(lit) => Some(lit),
+        _ => None,
+    }
+}
+
+/// gosec v2.30.0 `serverObject`: `ObjectOf(ident)` or `ObjectOf(sel.Sel)`,
+/// so both `srv` and `a.srv` (the field object, shared by every `a`) are
+/// tracked.
+fn g112_server_object(pass: &Pass<'_>, expr: &Expr) -> Option<ObjectId> {
+    match code::unparen(expr) {
+        Expr::Ident(id) => object_of(pass, id),
+        Expr::SelectorExpr(sel) => object_of(pass, &sel.sel),
+        _ => None,
+    }
+}
+
+/// gosec v2.30.0 `isHTTPServerType`: `obj.Type()`, one pointer level taken
+/// off through the underlying type, is exactly `net/http.Server`.
+fn g112_is_http_server_obj(pass: &Pass<'_>, obj: ObjectId) -> bool {
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    let Some(mut typ) = obj.typ(&artifacts.objects) else {
+        return false;
+    };
+    if let TypeData::Pointer(p) = artifacts.types.get(typ.underlying(&artifacts.types)) {
+        typ = p.elem();
+    }
+    type_string(&artifacts.types, &artifacts.objects, &artifacts.packages, typ, None)
+        == "net/http.Server"
+}
+
+/// gosec v2.30.0 `newSlowlorisFileState`.
+fn g112_file_state(pass: &Pass<'_>, file: &File) -> G112FileState {
+    let mut state = G112FileState::default();
+    let bind = |state: &mut G112FileState, lhs: &Expr, rhs: &Expr| {
+        let Some(lit) = g112_server_literal(rhs) else {
+            return;
+        };
+        if let Some(obj) = g112_server_object(pass, lhs) {
+            state.bound_lits.insert(lit.lbrace.0 as u32, obj);
+        }
+    };
+    preorder(NodeRef::File(file), |n| {
+        match n {
+            NodeRef::AssignStmt(assign) => {
+                let same_len = assign.lhs.len() == assign.rhs.len();
+                if same_len {
+                    for (lhs, rhs) in assign.lhs.iter().zip(&assign.rhs) {
+                        bind(&mut state, lhs, rhs);
+                    }
+                }
+                for (i, lhs) in assign.lhs.iter().enumerate() {
+                    let Expr::SelectorExpr(sel) = code::unparen(lhs) else {
+                        continue;
+                    };
+                    if !is_read_timeout_field(&sel.sel.name) {
+                        continue;
+                    }
+                    if same_len && g112_disables_timeout(pass, &assign.rhs[i]) {
+                        continue;
+                    }
+                    let Some(obj) = g112_server_object(pass, &sel.x) else {
+                        continue;
+                    };
+                    if !g112_is_http_server_obj(pass, obj) {
+                        continue;
+                    }
+                    state.timeout_assigns.entry(obj).or_default().push(assign_pos(assign));
+                }
+            }
+            NodeRef::ValueSpec(spec) => {
+                if spec.names.len() == spec.values.len() {
+                    for (name, value) in spec.names.iter().zip(&spec.values) {
+                        if let Some(lit) = g112_server_literal(value) {
+                            if let Some(obj) = object_of(pass, name) {
+                                state.bound_lits.insert(lit.lbrace.0 as u32, obj);
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        true
+    });
+    state
 }
 
 fn is_http_cookie_type_name(name: &str) -> bool {
@@ -3565,6 +3687,8 @@ impl<'p, 'a> G124Writes<'p, 'a> {
 
 fn check_g112_composite(
     pass: &Pass<'_>,
+    file: &File,
+    state: &mut Option<G112FileState>,
     lit: &CompositeLit,
     enabled: &HashSet<&'static str>,
     pending: &mut Vec<(u32, u32, String)>,
@@ -3591,7 +3715,19 @@ fn check_g112_composite(
     if !is_server {
         return;
     }
-    if !composite_has_timeout_field(lit) {
+    if composite_has_timeout_field(pass, lit) {
+        return;
+    }
+    // `timeoutAssignedLater`: the variable or field the literal is bound to
+    // gets a read timeout assigned after the literal's End().
+    let state = state.get_or_insert_with(|| g112_file_state(pass, file));
+    let end = lit.rbrace.0 as u32 + 1;
+    let assigned_later = state
+        .bound_lits
+        .get(&(lit.lbrace.0 as u32))
+        .and_then(|obj| state.timeout_assigns.get(obj))
+        .is_some_and(|ps| ps.iter().any(|&p| p > end));
+    if !assigned_later {
         // `NewIssue(node, …)` on the CompositeLit: its Pos() is the type, not
         // the `{`.
         pending.push((composite_lit_pos(lit), lit.rbrace.0 as u32, format!("G112: {G112_WHAT}")));
@@ -5230,6 +5366,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let files = pass.files();
     for file in files {
+        let mut g112_state: Option<G112FileState> = None;
         preorder(NodeRef::File(file), |n| {
             match n {
                 NodeRef::CallExpr(call) => {
@@ -5243,7 +5380,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 }
                 NodeRef::CompositeLit(lit) => {
                     check_g402_composite(pass, lit, &enabled, &mut pending);
-                    check_g112_composite(pass, lit, &enabled, &mut pending);
+                    check_g112_composite(pass, file, &mut g112_state, lit, &enabled, &mut pending);
                     check_g124_composite(pass, lit, &enabled, &mut pending);
                 }
                 NodeRef::ExprStmt(stmt) => {
