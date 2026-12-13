@@ -1,2 +1,12 @@
 # Calls, options, constants and the v2 verdicts for non-struct types.
 calls/calls.go  crates/guff-error/tests/testdata/errchkjson/jsonv2/calls.go
+# Struct shapes the upstream testdata does not reach (version errors nested
+# in maps/slices, version-specific fallback and method checks, byte escapes).
+structs/structs.go  crates/guff-error/tests/testdata/errchkjson/jsonv2/structs.go
+# Upstream v0.5.0 testdata jsonv2 (analysistest runs it with omit-safe off).
+upstream/jsonv2/a.go   crates/guff-error/tests/testdata/errchkjson/upstream/jsonv2/a.go
+upstream/jsonv2/v1.go  crates/guff-error/tests/testdata/errchkjson/upstream/jsonv2/v1.go
+# The jsontext stub module upstream's testdata imports, replaced in so
+# `./...` never lints it.
+jsonexp/go.mod  compat/golden/cases/errchkjson-jsonv2/jsonexp.go.mod
+jsonexp/jsontext/jsontext.go  crates/guff-error/tests/testdata/errchkjson/upstream/github.com/go-json-experiment/json/jsontext/jsontext.go

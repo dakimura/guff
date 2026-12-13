@@ -1,0 +1,15 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh errchkjson-jsonv2-report-no-exported
+# Produced by running golangci-lint on compat/golden/cases/errchkjson-jsonv2-report-no-exported/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+upstream/jsonv2noexport/a.go:23:11:errchkjson::Error argument passed to `encoding/json/v2.Marshal` does not contain any exported field
+upstream/jsonv2noexport/a.go:32:11:errchkjson::Error argument passed to `encoding/json/v2.Marshal` does not contain any exported field
+upstream/jsonv2noexport/a.go:34:9:errchkjson::Error argument passed to `encoding/json/v2.Marshal` does not contain any exported field
+upstream/jsonv2noexport/a.go:34:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: struct does not export any field
+upstream/jsonv2noexport/a.go:44:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct `struct{privateField bool}` without exported fields found
+upstream/jsonv2noexport/a.go:46:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct `struct{privateField bool}` without exported fields found
+upstream/jsonv2noexport/a.go:54:11:errchkjson::Error argument passed to `encoding/json/v2.Marshal` does not contain any exported field
