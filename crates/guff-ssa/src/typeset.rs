@@ -440,9 +440,9 @@ pub fn array_len_of_core_type(
 /// type that is not a type parameter or interface, its underlying type.
 /// `None` for an unrestricted or empty type set, or terms whose underlying
 /// types differ. Channel terms that differ only in direction have no core
-/// type here (Go gives the restricted one); the only caller looks for
-/// pointers and arrays. (Go: `typeparams.CoreType`.)
-fn core_type(
+/// type here (Go gives the restricted one); the callers look for
+/// pointers, arrays and composite-literal types. (Go: `typeparams.CoreType`.)
+pub(crate) fn core_type(
     arena: &mut TypeArena,
     oarena: &ObjectArena,
     parena: &PackageArena,

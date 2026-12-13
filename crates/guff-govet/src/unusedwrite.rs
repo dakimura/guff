@@ -110,7 +110,7 @@ fn check_stores(prog: &Program, fid: FuncId, out: &mut Vec<(u32, String)>) {
                     // typeparams.CoreType(MustDeref(addr.X.Type())).(*types.Struct).Field(i)
                     let x_ty = value_type_of(prog, f, fa.x);
                     let elem = guff_types::pointer_elem(&prog.type_arena, x_ty);
-                    let st = elem.underlying(&prog.type_arena);
+                    let st = prog.core_type_of_built(elem);
                     let fld = guff_types::struct_field(&prog.type_arena, st, fa.field);
                     format!("unused write to field {}", fld.name(&prog.object_arena))
                 }
@@ -648,7 +648,7 @@ fn print_conv(
 
 /// `fieldOf(t, i).Name()`
 fn field_name(prog: &Program, struct_ty: TypeId, i: usize) -> String {
-    let u = struct_ty.underlying(&prog.type_arena);
+    let u = prog.core_type_of_built(struct_ty);
     if !matches!(prog.type_arena.get(u), TypeData::Struct(_)) {
         return "?".to_string();
     }

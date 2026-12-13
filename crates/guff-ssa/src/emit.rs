@@ -782,10 +782,10 @@ pub fn emit_tail_call(prog: &mut Program, fid: FuncId, block: BlockId, call: Cal
 }
 
 /// field_of returns the `index`th field (a `Var` object) of the struct that
-/// `typ`'s underlying type is. (Go: `fieldOf` — returns `None` for a non-struct,
+/// `typ`'s core type is. (Go: `fieldOf` — returns `None` for a non-struct,
 /// reached under incomplete hybrid type info rather than panicking.)
 pub(crate) fn field_of(prog: &Program, typ: TypeId, index: usize) -> Option<ObjectId> {
-    let u = typ.underlying(&prog.type_arena);
+    let u = prog.core_type_of_built(typ);
     if !matches!(prog.type_arena.get(u), TypeData::Struct(_)) {
         return None;
     }

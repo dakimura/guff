@@ -1,0 +1,30 @@
+# Golden case: composite literals of type-parameter type (`T{1, 2}` with
+# `T ~[]int`), PHASE10 xtools #28 follow-up. go/ssa's compLit switches on
+# CoreType(T); guff-ssa switched on the underlying type, which for a type
+# parameter is an interface, and emitted no stores — so gosec G602 never saw
+# the literal's length and govet nilness reported "index of nil slice" on the
+# never-filled T. 2.16.0 reports G602 here and no nilness.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+    - govet
+    - staticcheck
+    - ineffassign
+  settings:
+    gosec:
+      includes:
+        - G602
+    govet:
+      enable:
+        - nilness
+        - unusedwrite
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
