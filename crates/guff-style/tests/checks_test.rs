@@ -8946,33 +8946,67 @@ fn modernize_newexpr_uses_the_constants_default_type() {
     // anyOf: 2 typed operands + 11 untyped constants + 10 constant
     // expressions + 3 conversions. `anyOf[int64](1)` is not among them.
     assert_eq!(count("anyOf"), 26, "{calls:?}");
-    // intOf: the plain literal, `len("abc")` and `int(untypedInt)`. The four
-    // calls in `localConstants` are not here — see below.
-    assert_eq!(count("intOf"), 3, "{calls:?}");
+    // intOf: the plain literal, `len("abc")`, `int(untypedInt)`,
+    // `math.MaxInt8`, and three of the four calls in `localConstants`.
+    assert_eq!(count("intOf"), 7, "{calls:?}");
     assert_eq!(count("stringOf"), 1, "{calls:?}");
-    // int64Of: only the *typed* package-level int64 constant. `int64Of(1)` and
-    // `int64Of(untypedInt)` default to int, so `new(x)` would change the type.
-    assert_eq!(count("int64Of"), 1, "{calls:?}");
+    // int64Of: the typed package-level and the typed local int64 constant.
+    // `int64Of(1)` and `int64Of(untypedInt)` default to int, so `new(x)`
+    // would change the type.
+    assert_eq!(count("int64Of"), 2, "{calls:?}");
     // complexOf(1i): untyped imaginary defaults to complex128.
     assert_eq!(count("complexOf"), 1, "{calls:?}");
     // float32Of(1.5) and myIntOf(1) are silent for the same reason: float64
     // and int are not float32 and myInt.
     assert_eq!(count("float32Of"), 0, "{calls:?}");
     assert_eq!(count("myIntOf"), 0, "{calls:?}");
-    // math.MaxInt8 / math.Pi: a qualified name lives in the *file* scope, and
-    // upstream evaluates the argument in the package scope alone.
-    assert_eq!(count("float64Of"), 0, "{calls:?}");
+    // math.Pi: since x/tools v0.53.0 the argument is re-checked at the call
+    // position, so a qualified name resolves (it was silent before).
+    assert_eq!(count("float64Of"), 1, "{calls:?}");
 
-    // `localConstants` holds four calls whose argument is a local constant,
-    // directly or through an expression or a conversion. None of them is
-    // reported: the same package-scope rule. This is the assertion that keeps
-    // the shape-reading from being *more* capable than upstream.
-    assert!(
-        !calls.iter().any(|m| m.contains("localConstants")),
-        "{calls:?}"
+    assert_eq!(calls.len(), 38, "{calls:?}");
+}
+
+/// x/tools v0.53.0 `newexpr` re-type-checks *every* argument on its own at the
+/// call position (`types.CheckExpr(…, call.Pos(), arg, …)`) and judges it on
+/// its default type (PHASE10-LEDGER xtools #12): untyped non-constant
+/// arguments, typed `&&`/`!` over a typed constant, `nil`, func types, an
+/// inferred or partially instantiated generic function, local and imported
+/// constants, the builtins whose result is untyped, and constant versus
+/// non-constant shifts of an untyped float. The reported lines are golangci-lint 2.16.0's,
+/// and the fixture's `// report` comments must name exactly those lines.
+#[test]
+fn modernize_newexpr_judges_the_argument_on_its_own() {
+    let pkg = support::typecheck_fixture(
+        "modernize",
+        "example.com/modernize/newexpruntyped",
+        "newexpr_untyped.go",
     );
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<i64> = support::run_analyzer_diagnostics(modernize(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("can be simplified to new(x)"))
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+        .collect();
+    got.sort();
+    let want: Vec<i64> = vec![
+        54, 56, 59, 60, 61, 63, 65, 66, 67, 69, 74, 75, 92, 94, 102, 104, 105, 106, 107, 109, 111,
+        113, 114, 116, 119, 126, 128, 129, 131, 132, 133, 137, 138, 140, 147, 168, 169, 170, 172,
+    ];
+    assert_eq!(got, want);
 
-    assert_eq!(calls.len(), 32, "{calls:?}");
+    let src = std::fs::read_to_string(support::testdata("modernize").join("newexpr_untyped.go"))
+        .expect("read fixture");
+    let commented: Vec<i64> = src
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| {
+            let l = l.trim_start();
+            !l.starts_with("//") && l.contains("// report")
+        })
+        .map(|(i, _)| i as i64 + 1)
+        .collect();
+    assert_eq!(commented, want, "the fixture's `// report` comments drifted");
 }
 
 #[test]

@@ -23,6 +23,8 @@
 # gap, and putting the file here would trade a findings gate for a fix-tier
 # failure. The Rust test `modernize_newexpr_uses_the_constants_default_type`
 # counts the 40 instead.
+# Since golangci-lint 2.16.0 applies those fixes, newexpr_shapes.go is gated
+# by its own case, modernize-newexpr-v053, findings and --fix both.
 bad/bad.go                          crates/guff-style/tests/testdata/modernize/bad.go
 ok/ok.go                            crates/guff-style/tests/testdata/modernize/ok.go
 stringsseq/stringsseq.go            crates/guff-style/tests/testdata/modernize/stringsseq.go

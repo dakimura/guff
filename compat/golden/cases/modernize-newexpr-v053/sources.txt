@@ -1,0 +1,9 @@
+# x/tools v0.53.0 go/analysis/passes/modernize/testdata/src/newexpr (newexpr.go
+# and newexpr_go125.go; newexpr_go128.go is `//go:build go1.28` and compiles to
+# nothing under the pinned Go), plus the argument shapes upstream's testdata
+# does not spell out, and the older constant-argument shapes file.
+# Format: <dest-name>  <repo-relative-source-path>
+newexpr/newexpr.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/newexpr/newexpr.go
+newexpr/newexpr_go125.go  crates/guff-style/tests/testdata/modernize/upstream-v0.53.0/newexpr/newexpr_go125.go
+untyped/newexpr_untyped.go  crates/guff-style/tests/testdata/modernize/newexpr_untyped.go
+shapes/newexpr_shapes.go  crates/guff-style/tests/testdata/modernize/newexpr_shapes.go

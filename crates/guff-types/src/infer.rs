@@ -803,11 +803,22 @@ pub fn infer_explained(
     let mut inferred = u.inferred(tparams);
     kill_cycles(type_arena, object_arena, tparams, &mut inferred);
 
+    //
+    // As upstream, the loop runs until a round changes nothing. Each round
+    // resolves one more level of a chain (`B = []A`, `C = map[int]B` needs two
+    // rounds for `C`); it once stopped as soon as a round changed as many
+    // entries as the round before, which every chain does in its first round,
+    // and left `C = map[int][]A` parameterized — "cannot infer" for
+    // `chain[int]`. `kill_cycles` has removed the cycles, so a chain is at
+    // most `n` long; the cap only guards against a `subst` that returns a
+    // fresh id for an unchanged type.
     let mut dirty: Vec<usize> = (0..n)
         .filter(|&i| inferred[i].is_some() && targs_padded.get(i).copied().flatten().is_none())
         .collect();
 
-    while !dirty.is_empty() {
+    let mut rounds = 0;
+    while !dirty.is_empty() && rounds <= n {
+        rounds += 1;
         let smap = build_subst_map(tparams, &inferred);
         let mut still_dirty = Vec::new();
         for &index in &dirty {
@@ -818,13 +829,6 @@ pub fn infer_explained(
                 inferred[index] = Some(t1);
                 still_dirty.push(index);
             }
-        }
-        if still_dirty.len() == dirty.len() {
-            // No progress — stop to avoid infinite loop (additional safety
-            // beyond Go's because we don't track changes per substitution
-            // step).
-            let _ = smap;
-            break;
         }
         dirty = still_dirty;
     }
