@@ -691,7 +691,7 @@ mod tests {
                 pkg_path: id.into(),
                 compiled_go_files: files.clone(),
                 go_files: files,
-                deps: imports.iter().flat_map(|p| p.deps.iter().cloned().chain([p.id.clone()])).collect(),
+                deps: imports.iter().flat_map(|p| p.deps.iter().cloned().chain([p.id.as_str().into()])).collect(),
                 imports: imports.into_iter().map(|p| (p.id.clone(), p)).collect(),
                 errors: list_err
                     .map(|m| guff_packages::Error { pos: String::new(), msg: m.into(), kind: ErrorKind::List })

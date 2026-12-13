@@ -1717,7 +1717,7 @@ fn json_package_to_package(p: &JsonPackage, cfg: &Config) -> Result<Package, GoL
             &merge_slices(&p.ignored_go_files, &p.ignored_other_files),
         ),
         for_test: p.for_test.clone(),
-        deps: p.deps.clone(),
+        deps: p.deps.iter().map(|d| Arc::from(d.as_str())).collect(),
         module: p.module.as_ref().map(json_module_to_module),
         ..Package::default()
     };

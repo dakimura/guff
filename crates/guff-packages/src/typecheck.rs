@@ -1699,14 +1699,14 @@ fn parse_dep_sources(sources: &[(PathBuf, Vec<u8>)], fset: &Arc<FileSet>) -> Vec
 /// each node is visited once: O(V+E).
 fn preload_exports(
     check: &mut Checker,
-    deps: &[String],
+    deps: &[impl AsRef<str>],
     dep_graph: &HashMap<String, Vec<String>>,
     export_paths: &HashMap<String, PathBuf>,
     visiting: &mut Vec<String>,
     done: &mut HashSet<String>,
 ) {
     for dep in deps {
-        preload_export(check, dep, dep_graph, export_paths, visiting, done);
+        preload_export(check, dep.as_ref(), dep_graph, export_paths, visiting, done);
     }
 }
 
@@ -2157,7 +2157,7 @@ mod tests {
         let dir = testdata("withdep");
         let mut pkg = package_from_dir("example.com/withdep", &dir);
         let dep_id = "example.com/simple".to_string();
-        pkg.deps = vec![dep_id.clone()];
+        pkg.deps = vec![dep_id.as_str().into()];
         pkg.imports.insert(
             dep_id.clone(),
             Arc::new(Package {
@@ -2209,7 +2209,7 @@ mod tests {
         let mut pkg_a = package_from_dir("example.com/withdep_a", &dir);
         pkg_a.id = "example.com/withdep_a".into();
         pkg_a.pkg_path = "example.com/withdep_a".into();
-        pkg_a.deps = vec![dep_id.clone()];
+        pkg_a.deps = vec![dep_id.as_str().into()];
         by_id.insert(pkg_a.id.clone(), Arc::new(pkg_a));
 
         let fset = FileSet::new();
@@ -2242,7 +2242,7 @@ mod tests {
         assert!(!seeded.ill_typed, "seeded: {:?}", seeded.errors);
 
         let mut plain = package_from_dir("example.com/withdep_b", &dir);
-        plain.deps = vec![dep_id];
+        plain.deps = vec![dep_id.as_str().into()];
         typecheck_package(
             &mut plain,
             &fset,

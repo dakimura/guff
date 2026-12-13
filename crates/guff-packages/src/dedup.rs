@@ -162,7 +162,7 @@ pub fn package_for_import_path<'a>(
 /// narrowing the map to that set — afterwards the plain package is gone and its
 /// `deps` with it.
 pub fn carry_production_deps(by_id: &mut HashMap<String, Arc<Package>>, keep: &HashSet<String>) {
-    let carried: Vec<(String, Vec<String>)> = by_id
+    let carried: Vec<(String, Vec<Arc<str>>)> = by_id
         .values()
         .filter(|pkg| pkg.id == pkg.pkg_path && !keep.contains(&pkg.id))
         .filter_map(|pkg| {
@@ -182,7 +182,7 @@ pub fn carry_production_deps(by_id: &mut HashMap<String, Arc<Package>>, keep: &H
 /// [`Package::production_deps`] is the plain package's own `deps`, recorded
 /// before it was dropped; it is exactly right for a production-only build and
 /// exactly wrong for an augmented one, where the seed *does* compile the tests.
-fn seed_edges<'a>(pkg: &'a Package, path: &str, augmented: &HashSet<String>) -> &'a [String] {
+fn seed_edges<'a>(pkg: &'a Package, path: &str, augmented: &HashSet<String>) -> &'a [Arc<str>] {
     match pkg.production_deps.as_deref() {
         Some(prod) if !augmented.contains(path) => prod,
         _ => &pkg.deps,
@@ -557,7 +557,7 @@ mod tests {
         Arc::new(Package {
             id: id.to_string(),
             pkg_path: pkg_path.to_string(),
-            deps: deps.iter().map(|d| d.to_string()).collect(),
+            deps: deps.iter().map(|&d| d.into()).collect(),
             ..Package::default()
         })
     }

@@ -906,7 +906,7 @@ impl IssueCache {
         // deterministic — unlike walking `imports`, whose graph depth varies
         // run to run. Dependencies missing from the registry contribute their
         // path only (still deterministic).
-        let mut deps: Vec<&String> = pkg.deps.iter().collect();
+        let mut deps: Vec<&str> = pkg.deps.iter().map(|d| &**d).collect();
         deps.sort();
         deps.dedup();
         let mut h_all = Sha256::new();
@@ -1008,7 +1008,7 @@ fn package_graph_digest(pkg: &Package) -> Result<[u8; 32], CacheError> {
     // file — this runs for every package of the graph on every cached run
     // (V9-68).
     sha_line(&mut h, &[b"pkg ", pkg.id.as_bytes(), b" ", pkg.pkg_path.as_bytes()]);
-    let mut deps: Vec<&String> = pkg.deps.iter().collect();
+    let mut deps: Vec<&str> = pkg.deps.iter().map(|d| &**d).collect();
     deps.sort();
     deps.dedup();
     for dep in deps {
@@ -1532,7 +1532,7 @@ mod tests {
         pub fn package_graph_digest(pkg: &Package) -> [u8; 32] {
             let mut h = Sha256::new();
             h.update(format!("pkg {} {}\n", pkg.id, pkg.pkg_path).as_bytes());
-            let mut deps: Vec<&String> = pkg.deps.iter().collect();
+            let mut deps: Vec<&str> = pkg.deps.iter().map(|d| &**d).collect();
             deps.sort();
             deps.dedup();
             for dep in deps {
@@ -1598,10 +1598,10 @@ mod tests {
             let mut h_all = Sha256::new();
             h_all.update(format!("self {self_hash}\n").as_bytes());
             for dep_path in &deps {
-                if dep_path == "unsafe" {
+                if &**dep_path == "unsafe" {
                     continue;
                 }
-                let dep_hash = cache.dep_self_hashes.get(dep_path).cloned().unwrap_or_default();
+                let dep_hash = cache.dep_self_hashes.get(&**dep_path).cloned().unwrap_or_default();
                 h_all.update(format!("dep {dep_path} {dep_hash}\n").as_bytes());
             }
             (hex_encode(&h_direct.finalize()), hex_encode(&h_all.finalize()))

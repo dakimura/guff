@@ -91,7 +91,7 @@ fn needed_ids(
     let mut stack: Vec<String> = Vec::new();
     for id in targets {
         if let Some(pkg) = by_id.get(id) {
-            stack.extend(pkg.deps.iter().cloned());
+            stack.extend(pkg.deps.iter().map(|d| d.to_string()));
             stack.extend(pkg.imports.keys().cloned());
         }
     }
@@ -104,7 +104,7 @@ fn needed_ids(
         }
         needed.push(path.clone());
         if let Some(pkg) = by_id.get(&path) {
-            stack.extend(pkg.deps.iter().cloned());
+            stack.extend(pkg.deps.iter().map(|d| d.to_string()));
         }
     }
     needed.retain(|p| {

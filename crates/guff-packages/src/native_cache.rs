@@ -492,8 +492,8 @@ impl CachedGraph {
                 p.deps
                     .iter()
                     .map(|d| {
-                        *dep_index.entry(d.as_str()).or_insert_with(|| {
-                            dep_names.push(d.clone());
+                        *dep_index.entry(d).or_insert_with(|| {
+                            dep_names.push(d.to_string());
                             (dep_names.len() - 1) as u32
                         })
                     })
@@ -560,18 +560,21 @@ impl CachedGraph {
             },
             arch,
             roots: self.roots,
-            packages: self
-                .packages
-                .into_iter()
-                .map(|p| Arc::new(p.into_package(&self.dep_names)))
-                .collect(),
+            packages: {
+                let dep_names: Vec<Arc<str>> =
+                    self.dep_names.iter().map(|d| Arc::from(d.as_str())).collect();
+                self.packages
+                    .into_iter()
+                    .map(|p| Arc::new(p.into_package(&dep_names)))
+                    .collect()
+            },
             ..DriverResponse::default()
         }
     }
 }
 
 impl CachedPackage {
-    fn into_package(self, dep_names: &[String]) -> Package {
+    fn into_package(self, dep_names: &[Arc<str>]) -> Package {
         let mut imports = HashMap::new();
         for (src, id) in &self.imports {
             imports.insert(
@@ -640,7 +643,7 @@ mod tests {
             dir: PathBuf::from("/m"),
             go_files: go.iter().map(PathBuf::from).collect(),
             compiled_go_files: compiled.iter().map(PathBuf::from).collect(),
-            deps: deps.iter().map(|d| d.to_string()).collect(),
+            deps: deps.iter().map(|&d| d.into()).collect(),
             imports,
             ..Package::default()
         }
@@ -683,5 +686,11 @@ mod tests {
             wi.sort();
             assert_eq!(gi, wi);
         }
+        // One allocation per distinct id, shared by every package naming it
+        // (V9-70): `fmt` of m/a and m/b is the same `Arc`.
+        let fmt_a = &back.packages[0].deps[0];
+        let fmt_b = &back.packages[1].deps[1];
+        assert_eq!(&**fmt_a, "fmt");
+        assert!(Arc::ptr_eq(fmt_a, fmt_b), "deps are not interned");
     }
 }
