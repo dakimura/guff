@@ -624,7 +624,7 @@ impl IssueCache {
     /// incremental typecheck remains DEFERRED (Checker is whole-package).
     pub fn self_hash(&self, pkg: &Package) -> Result<String, CacheError> {
         let mut files: Vec<&PathBuf> = pkg.compiled_go_files.iter().collect();
-        files.sort();
+        sort_paths(&mut files);
 
         // Fed piecewise: the same bytes as `format!("pkgpath {}\n", ..)` and
         // `format!("file {} {}\n", ..)` without a String per line (V9-68).
@@ -1015,7 +1015,7 @@ fn package_graph_digest(pkg: &Package) -> Result<[u8; 32], CacheError> {
         sha_line(&mut h, &[b"dep ", dep.as_bytes()]);
     }
     let mut files: Vec<&PathBuf> = pkg.compiled_go_files.iter().collect();
-    files.sort();
+    sort_paths(&mut files);
     for f in files {
         let meta = fs::metadata(f)?;
         let mtime_nanos = meta
@@ -1039,6 +1039,57 @@ fn package_graph_digest(pkg: &Package) -> Result<[u8; 32], CacheError> {
         );
     }
     Ok(h.finalize().into())
+}
+
+/// Sort `files` into `Path` order (what `files.sort()` gives), comparing
+/// bytes when every path is `<same dir>/<plain name>`.
+///
+/// `Path`'s `Ord` compares parsed components, which is several times the cost
+/// of a `memcmp`, and both cache keys sort every package's files on every
+/// cached run (the graph key does it for all ~1,600 packages of prometheus,
+/// stdlib included: 2.4% of a warm run's CPU, V9-69). A package's files are
+/// almost always one directory's: when all paths share the same bytes up to
+/// their last `/`, their component lists agree up to the last component, so
+/// the order is that of the final names — byte order, as `OsStr` compares —
+/// unless a final name is not a plain component (`.`, `..`, or empty after a
+/// trailing `/`), which falls back to the component sort. Different
+/// directories (cgo output in the build cache) fall back too.
+fn sort_paths(files: &mut [&PathBuf]) {
+    if cfg!(unix) && same_dir_plain_names(files) {
+        files.sort_unstable_by(|a, b| {
+            a.as_os_str()
+                .as_encoded_bytes()
+                .cmp(b.as_os_str().as_encoded_bytes())
+        });
+    } else {
+        files.sort();
+    }
+}
+
+/// Whether every path is `<dir>/<name>` with the same `<dir>` bytes and a
+/// plain `<name>` (not empty, `.` or `..`). Unix separators only: callers use
+/// it under `cfg!(unix)`.
+fn same_dir_plain_names(files: &[&PathBuf]) -> bool {
+    // (length of the directory part including its `/`, whether the name is plain)
+    fn split(b: &[u8]) -> (usize, bool) {
+        let cut = b.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
+        let name = &b[cut..];
+        (cut, !name.is_empty() && name != b"." && name != b"..")
+    }
+    let Some(first) = files.first() else {
+        return true;
+    };
+    let first = first.as_os_str().as_encoded_bytes();
+    let (dir_len, plain) = split(first);
+    if !plain {
+        return false;
+    }
+    let dir = &first[..dir_len];
+    files[1..].iter().all(|p| {
+        let b = p.as_os_str().as_encoded_bytes();
+        let (len, plain) = split(b);
+        plain && len == dir_len && &b[..len] == dir
+    })
 }
 
 /// Feed `parts` and a trailing `\n` to `h`: the bytes of
@@ -1555,6 +1606,42 @@ mod tests {
             }
             (hex_encode(&h_direct.finalize()), hex_encode(&h_all.finalize()))
         }
+    }
+
+    #[test]
+    fn sort_paths_matches_path_order() {
+        // Byte order and component order disagree once the directory differs
+        // (`a/b` vs `a.b`: `/` sorts after `.` as a byte, but `a` < `a.b` as a
+        // component), and on `.`/`..`/trailing-`/` names; those must take the
+        // component sort. Same-directory plain names must give the same order.
+        let sets: &[&[&str]] = &[
+            &[],
+            &["/m/p/b.go"],
+            &["/m/p/z.go", "/m/p/a.go", "/m/p/a_test.go", "/m/p/A.go", "/m/p/a.go"],
+            &["/m/p/x.go", "/m/p.q/a.go", "/m/p/a.go"],
+            &["/m/a/b.go", "/m/a.b/c.go"],
+            &["/m/p/b.go", "/m/p/.", "/m/p/a.go"],
+            &["/m/p/b.go", "/m/p/..", "/m/p/a.go"],
+            &["/m/p/b.go", "/m/p/", "/m/p/a.go"],
+            &["/m/p/./b.go", "/m/p/a.go"],
+            &["/m//p/b.go", "/m/p/a.go", "/m//p/a.go"],
+            &["/m//p/b.go", "/m//p/a.go"],
+            &["b.go", "a.go", "c.go"],
+            &["b.go", "./a.go"],
+            &["/cache/x/_cgo_gotypes.go", "/m/p/a.go", "/cache/x/a.cgo1.go"],
+            &["/m/p/b\u{e9}.go", "/m/p/b.go", "/m/p/bz.go", "/m/p/b-.go"],
+        ];
+        for set in sets {
+            let owned: Vec<PathBuf> = set.iter().map(PathBuf::from).collect();
+            let mut want: Vec<&PathBuf> = owned.iter().collect();
+            want.sort();
+            let mut got: Vec<&PathBuf> = owned.iter().collect();
+            sort_paths(&mut got);
+            assert_eq!(got, want, "{set:?}");
+        }
+        assert!(same_dir_plain_names(&[&PathBuf::from("/m/p/a.go"), &PathBuf::from("/m/p/b.go")]));
+        assert!(!same_dir_plain_names(&[&PathBuf::from("/m/p/a.go"), &PathBuf::from("/m/q/b.go")]));
+        assert!(!same_dir_plain_names(&[&PathBuf::from("/m/p/a.go"), &PathBuf::from("/m/p/.")]));
     }
 
     #[test]
