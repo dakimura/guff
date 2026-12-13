@@ -101,9 +101,10 @@ impl<'a> Builder<'a> {
             Expr::IndexExpr(idx) => {
                 // comma-ok map lookup `v, ok := m[k]`. (Go: exprN IndexExpr.)
                 let x = self.expr(&idx.x);
-                let map_ty = crate::program::value_type_of(self.prog, self.func(), x)
-                    .underlying(&self.prog.type_arena);
-                let key_ty = guff_types::map_key(&self.prog.type_arena, map_ty);
+                let x_ty = crate::program::value_type_of(self.prog, self.func(), x);
+                // (Go: `typeparams.CoreType(fn.typeOf(e.X)).(*types.Map)` — a
+                // type-parameter operand takes its terms' key type.)
+                let key_ty = self.map_key_or_invalid(x_ty);
                 let index_raw = self.expr(&idx.index);
                 let fid = self.func_id;
                 let block = self.block.expect("no current block");
@@ -537,6 +538,36 @@ impl<'a> Builder<'a> {
         Value::Function(self.prog.instance(fid, &[], &targs))
     }
 
+    /// The element type and index mode of an index expression over `xt` —
+    /// go/ssa's `indexType`, or go/ir's under
+    /// [`BuilderMode::IR_INDEX_MEET_MAX`](crate::mode::BuilderMode::IR_INDEX_MEET_MAX).
+    pub(crate) fn index_type_of(
+        &mut self,
+        xt: guff_types::TypeId,
+    ) -> (Option<guff_types::TypeId>, crate::typeset::IndexMode) {
+        let f = if self.prog.mode.contains(crate::mode::BuilderMode::IR_INDEX_MEET_MAX) {
+            crate::typeset::index_type_meet_max
+        } else {
+            crate::typeset::index_type
+        };
+        f(&mut self.prog.type_arena, &self.prog.object_arena, &self.prog.package_arena, xt)
+    }
+
+    /// The key type of a map index operand of type `xt` — a map, or a type
+    /// parameter whose terms are maps (Go: `typeparams.CoreType(xt).(*types.Map).Key()`).
+    /// Invalid when `xt` is neither (incomplete type info).
+    pub(crate) fn map_key_or_invalid(&mut self, xt: guff_types::TypeId) -> guff_types::TypeId {
+        match crate::typeset::map_key_of(
+            &mut self.prog.type_arena,
+            &self.prog.object_arena,
+            &self.prog.package_arena,
+            xt,
+        ) {
+            Some(k) => k,
+            None => self.prog.basic_type(guff_types::BasicKind::Invalid),
+        }
+    }
+
     /// index_expr translates a non-addressable index expression `x[i]` used as
     /// an rvalue: an array held in a register (`Index`), a string (`Index`
     /// yielding a byte), or a map (`Lookup`). Addressable slices/arrays and map
@@ -547,14 +578,9 @@ impl<'a> Builder<'a> {
     /// DEFERRED vs go/ssa: the untyped-index → int conversion (a constant index
     /// retypes without emitting an instruction).
     fn index_expr(&mut self, e: &Expr, ie: &IndexExpr) -> Value {
-        use crate::typeset::{index_type, IndexMode};
+        use crate::typeset::IndexMode;
         let xt = self.type_of(ie.x.id());
-        let (elem, mode) = index_type(
-            &mut self.prog.type_arena,
-            &self.prog.object_arena,
-            &self.prog.package_arena,
-            xt,
-        );
+        let (elem, mode) = self.index_type_of(xt);
         let Some(elem) = elem else {
             // Incomplete hybrid info / mis-routed generic instantiation — prefer
             // a placeholder over aborting the SSA build for the whole package.
@@ -580,8 +606,7 @@ impl<'a> Builder<'a> {
             // Map read (single value): Lookup with the key converted to the
             // map's key type.
             IndexMode::Map => {
-                let u = xt.underlying(&self.prog.type_arena);
-                let key = guff_types::map_key(&self.prog.type_arena, u);
+                let key = self.map_key_or_invalid(xt);
                 let x = self.expr(&ie.x);
                 let k_raw = self.expr(&ie.index);
                 let fid = self.func_id;

@@ -216,7 +216,9 @@ fn is_byte_slice(arena: &TypeArena, t: TypeId) -> bool {
 /// The (addressing) mode of an index operand, derived from the set of
 /// underlying types of the indexed value.
 ///
-/// Meet semi-lattice (Hasse diagram):
+/// Meet semi-lattice (Hasse diagram; within the non-map chain, meet is min,
+/// which is why the discriminants are ordered `Invalid < Value < ArrVar <
+/// Var`):
 /// ```text
 ///   Var       Map
 ///    |         |
@@ -227,7 +229,7 @@ fn is_byte_slice(arena: &TypeArena, t: TypeId) -> bool {
 ///     Invalid
 /// ```
 /// (Go: `indexMode`.)
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum IndexMode {
     /// Index is invalid.
     Invalid,
@@ -241,21 +243,6 @@ pub enum IndexMode {
     Map,
 }
 
-impl IndexMode {
-    /// The address type constrained by both `self` and `y`. (Go: `meet`.)
-    pub fn meet(self, y: IndexMode) -> IndexMode {
-        if (self == IndexMode::Map || y == IndexMode::Map) && self != y {
-            return IndexMode::Invalid;
-        }
-        // Return the more-constrained (larger discriminant) of the two.
-        if (self as u8) < (y as u8) {
-            y
-        } else {
-            self
-        }
-    }
-}
-
 /// Returns the element type and index mode of an index expression over `typ`.
 /// Returns `(None, IndexMode::Invalid)` if `typ` is not indexable (which
 /// should never occur in a well-typed program). (Go: `indexType`.)
@@ -264,6 +251,39 @@ pub fn index_type(
     oarena: &ObjectArena,
     parena: &PackageArena,
     typ: TypeId,
+) -> (Option<TypeId>, IndexMode) {
+    index_type_impl(arena, oarena, parena, typ, false)
+}
+
+/// [`index_type`] as honnef go/ir v0.8.2 (staticcheck's IR) and x/tools
+/// v0.52.0 compute it: a type set's terms are folded with `meet`, which
+/// returns the **maximum** of the non-map modes despite its "return min"
+/// comment, so `~string | ~[]byte` and `~[N]T | ~[]T` are both ixVar. Used
+/// by builds under [`BuilderMode::IR_INDEX_MEET_MAX`](crate::mode::BuilderMode::IR_INDEX_MEET_MAX)
+/// (`buildir`).
+pub fn index_type_meet_max(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+) -> (Option<TypeId>, IndexMode) {
+    index_type_impl(arena, oarena, parena, typ, true)
+}
+
+/// go/ir v0.8.2 `indexMode.meet`.
+fn meet_max(x: IndexMode, y: IndexMode) -> IndexMode {
+    if (x == IndexMode::Map || y == IndexMode::Map) && x != y {
+        return IndexMode::Invalid;
+    }
+    x.max(y)
+}
+
+fn index_type_impl(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+    meet_max_mode: bool,
 ) -> (Option<TypeId>, IndexMode) {
     let u = typ.underlying(arena);
     match arena.get(u) {
@@ -281,27 +301,82 @@ pub fn index_type(
         TypeData::Map(_) => (Some(map_elem(arena, u)), IndexMode::Map),
         // Must be a string: element type is byte, index is a computed value.
         TypeData::Basic(_) => (lookup_basic(arena, BasicKind::Uint8), IndexMode::Value),
-        TypeData::Interface(_) => {
+        // A type parameter's underlying is its constraint interface in Go;
+        // guff's can still be the TypeParam itself until `type_param_iface`
+        // has run, so take both arms (the term-set helpers accept either).
+        TypeData::Interface(_) | TypeData::TypeParam(_) if meet_max_mode => {
+            // (go/ir v0.8.2: `typeset` over NormalTerms, folded with `meet`.)
             let mut elem: Option<TypeId> = None;
             let mut mode = IndexMode::Invalid;
             for (t, _) in typeset_pairs(arena, oarena, parena, typ) {
                 let Some(tt) = t else {
-                    // Empty type set.
-                    break;
+                    break; // empty set
                 };
-                let (e, m) = index_type(arena, oarena, parena, tt);
+                let (e, m) = index_type_impl(arena, oarena, parena, tt, true);
                 if elem.is_none() {
                     elem = e;
                     mode = m;
                 }
-                // Update the mode to the most constrained address type.
-                mode = mode.meet(m);
+                mode = meet_max(mode, m);
                 if mode == IndexMode::Invalid {
                     break;
                 }
             }
             (elem, mode)
         }
+        TypeData::Interface(_) | TypeData::TypeParam(_) => {
+            // In well-typed code the (non-interface) terms all have identical
+            // element types, and are all maps or all non-maps.
+            //
+            // x/tools v0.53.0 iterates `typeparams.TypeSetOf(typ).Terms()` and
+            // takes the minimum mode, starting from the top of the non-map
+            // chain. v0.52.0 folded with `meet`, which returned the *maximum*
+            // (so `~string | ~[]byte` was ixVar and `~[2]T | ~[]T` ixVar).
+            let terms =
+                guff_types::typeset::typeparams_type_set_of(arena, oarena, parena, typ)
+                    .unwrap_or_default();
+            let mut elem: Option<TypeId> = None;
+            let mut mode = IndexMode::Var; // top of the non-map chain
+            for (_, tt) in terms {
+                let (e, m) = index_type_impl(arena, oarena, parena, tt, false);
+                if m == IndexMode::Map {
+                    return (e, IndexMode::Map);
+                }
+                if elem.is_none() {
+                    elem = e;
+                }
+                // Update the mode to the most constrained address type.
+                mode = mode.min(m);
+            }
+            if elem.is_none() {
+                return (None, IndexMode::Invalid); // no specific terms
+            }
+            (elem, mode)
+        }
         _ => (None, IndexMode::Invalid),
+    }
+}
+
+/// The key type of the map that `typ` (a map, or a type parameter or
+/// interface whose type set is maps) denotes; `None` if it is not one. Stands
+/// for go/ssa's `typeparams.CoreType(xt).(*types.Map).Key()` at map index
+/// expressions: well-typed code guarantees the terms share a key type, so the
+/// first term's suffices.
+pub fn map_key_of(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+) -> Option<TypeId> {
+    let u = typ.underlying(arena);
+    match arena.get(u) {
+        TypeData::Map(_) => Some(guff_types::map_key(arena, u)),
+        TypeData::Interface(_) | TypeData::TypeParam(_) => {
+            let terms = guff_types::typeset::typeparams_type_set_of(arena, oarena, parena, typ)?;
+            let (_, t) = *terms.first()?;
+            let tu = t.underlying(arena);
+            matches!(arena.get(tu), TypeData::Map(_)).then(|| guff_types::map_key(arena, tu))
+        }
+        _ => None,
     }
 }
