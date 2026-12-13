@@ -146,3 +146,28 @@ func nonConstantShifts(n uint) {
 	_ = intOf(f << n)   // silent
 	_ = intOf(1 << n)   // report
 }
+
+func first[S ~[]E, E any](s S) E { return s[0] }
+
+func pair[A any, B interface{ []A }](a A) B { return nil }
+
+func mk[A any, S ~[]A](a A) S { return nil }
+
+func chain[A any, B interface{ []A }, C interface{ map[int]B }](a A) C { return nil }
+
+func firstOf(f func([]int) int) *func([]int) int { return &f }
+
+func pairOf(f func(int) []int) *func(int) []int { return &f }
+
+func chainOf(f func(int) map[int][]int) *func(int) map[int][]int { return &f }
+
+// Standalone, funcInst completes a partial instantiation from the
+// constraints' core types alone; only what is still missing needed the
+// parameter.
+func coreTypeInference() {
+	_ = firstOf(first[[]int])      // report: E from S's core type ~[]E
+	_ = pairOf(pair[int])          // report: B is the core type []A
+	_ = chainOf(chain[int])        // report: B then C, transitively
+	_ = pairOf(mk[int])            // silent: S's core type is ~[]A, not exact
+	_ = firstOf(first[[]int, int]) // report: fully instantiated
+}

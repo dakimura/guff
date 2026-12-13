@@ -6914,10 +6914,11 @@ fn call_callee_object(pass: &Pass<'_>, fun: &Expr) -> Option<ObjectId> {
 ///   already the one `new(x)` would give it.
 /// * `Invalid` — the standalone type can never be the element type: untyped
 ///   `nil` (whose default is itself), a generic function whose type arguments
-///   are inferred from the parameter (`fnOf(gen)`, `convOf(conv[int])` —
-///   `CheckExpr` allows the generic signature, which is not identical to the
-///   instantiated one), and a composite literal without a type (go1.28's
-///   `{1, 2}`; upstream skips it explicitly).
+///   are inferred from the parameter (`fnOf(gen)` — `CheckExpr` allows the
+///   generic signature, which is not identical to the instantiated one — and
+///   `convOf(conv[int])`, whose remaining type argument no constraint core
+///   type supplies, see [`newexpr_partial_inst`]), and a composite literal
+///   without a type (go1.28's `{1, 2}`; upstream skips it explicitly).
 ///
 /// Before v0.53.0 the check ran at `token.NoPos`, i.e. in the package scope,
 /// and only for constants, so local and imported constants never resolved;
@@ -7000,15 +7001,11 @@ fn newexpr_standalone(pass: &Pass<'_>, arg: &Expr) -> NewExprArg {
         },
         Expr::CallExpr(c) => newexpr_standalone_builtin(pass, c).unwrap_or(Typed),
         // A generic function given fewer type arguments than it has type
-        // parameters: the rest are inferred from the parameter.
-        Expr::IndexExpr(ix) => match generic_func_tparams(pass, &ix.x) {
-            Some(n) if n > 1 => Invalid,
-            _ => Typed,
-        },
-        Expr::IndexListExpr(ix) => match generic_func_tparams(pass, &ix.x) {
-            Some(n) if n > ix.indices.len() => Invalid,
-            _ => Typed,
-        },
+        // parameters: standalone, `funcInst` can only complete the list from
+        // the constraints' core types; whatever is left was inferred from the
+        // parameter (reverse inference), which `CheckExpr` has not got.
+        Expr::IndexExpr(ix) => newexpr_partial_inst(pass, &ix.x, std::slice::from_ref(&ix.index)),
+        Expr::IndexListExpr(ix) => newexpr_partial_inst(pass, &ix.x, &ix.indices),
         Expr::CompositeLit(lit) if lit.ty.is_none() => Invalid,
         _ => Typed,
     }
@@ -7020,24 +7017,75 @@ fn is_constant_expr(pass: &Pass<'_>, e: &Expr) -> bool {
         .is_some_and(|tav| tav.val.is_some())
 }
 
-/// The number of type parameters of the generic function `e` names (a plain
-/// or package-qualified identifier), or `None` if it names anything else.
-fn generic_func_tparams(pass: &Pass<'_>, e: &Expr) -> Option<usize> {
-    let id = match unparen_expr(e) {
+/// `base[targs...]` on its own, where `base` may name a generic function
+/// (a plain or package-qualified identifier).
+///
+/// Upstream's `CheckExpr` runs `funcInst` with no assignment target, so the
+/// missing type arguments come from `infer` with no arguments: only the
+/// constraints' core types can supply them (`first[[]int]` with
+/// `S ~[]E` gives `E = int`). When that completes the list, the expression
+/// has the fully instantiated signature, which is the recorded type —
+/// `Typed`. When it cannot (`conv[int]` whose `To` appears only in the
+/// signature), `CheckExpr` fails — `Invalid`. Anything that is not a partial
+/// instantiation of a generic function is `Typed`.
+fn newexpr_partial_inst(pass: &Pass<'_>, base: &Expr, index: &[Expr]) -> NewExprArg {
+    let id = match unparen_expr(base) {
         Expr::Ident(id) => id,
         Expr::SelectorExpr(sel) if is_pkg_qualifier(pass, &sel.x) => &sel.sel,
-        _ => return None,
+        _ => return NewExprArg::Typed,
     };
-    let info = pass.types_info()?;
-    let artifacts = pass.pkg().type_artifacts.as_ref()?;
-    let obj = info.uses.get(&id.id).copied()?;
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return NewExprArg::Typed;
+    };
+    let Some(obj) = info.uses.get(&id.id).copied() else {
+        return NewExprArg::Typed;
+    };
     if !matches!(artifacts.objects.get(obj), ObjectData::Func(_)) {
-        return None;
+        return NewExprArg::Typed;
     }
-    let typ = obj.typ(&artifacts.objects)?;
-    guff_types::signature::signature_type_params(&artifacts.types, typ)
-        .map(|l| l.len())
-        .filter(|&n| n > 0)
+    let Some(sig) = obj.typ(&artifacts.objects) else {
+        return NewExprArg::Typed;
+    };
+    let Some(tparams) = guff_types::signature::signature_type_params(&artifacts.types, sig)
+        .map(|l| l.list().to_vec())
+    else {
+        return NewExprArg::Typed;
+    };
+    if tparams.is_empty() || index.len() >= tparams.len() {
+        return NewExprArg::Typed;
+    }
+    let mut targs: Vec<Option<TypeId>> = Vec::with_capacity(index.len());
+    for e in index {
+        match info.types.get(&e.id()) {
+            Some(tv) if guff_types::predicates::is_valid(&artifacts.types, tv.typ) => {
+                targs.push(Some(tv.typ))
+            }
+            _ => return NewExprArg::Typed,
+        }
+    }
+    // `funcInst`'s reverse-inference path with no target: rename the type
+    // parameters and infer from nothing but the given type arguments.
+    let mut types = artifacts.types.clone();
+    let mut objects = artifacts.objects.clone();
+    let (tparams2, _) =
+        guff_types::infer::rename_tparams(&mut types, &mut objects, &tparams, sig);
+    targs.resize(tparams2.len(), None);
+    match guff_types::infer::infer(
+        &mut types,
+        &mut objects,
+        &artifacts.packages,
+        &tparams2,
+        &targs,
+        None,
+        &[],
+        &[],
+        &[],
+        true,
+    ) {
+        guff_types::infer::InferResult::Ok(_) => NewExprArg::Typed,
+        guff_types::infer::InferResult::Failed(_) => NewExprArg::Invalid,
+    }
 }
 
 /// An identifier on its own: an untyped constant (or `true`/`false`) defaults,
