@@ -1,0 +1,22 @@
+# Golden case: errchkjson's encoding/json/v2 struct checks with
+# report-no-exported (golangci's default omit-safe): a struct without exported
+# fields is reported even if encoding/json/v2 accepts it. uniq-by-line is off
+# so both findings at one position are compared.
+# Needs a go1.27 toolchain (`.go-version`).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errchkjson
+  settings:
+    errchkjson:
+      report-no-exported: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

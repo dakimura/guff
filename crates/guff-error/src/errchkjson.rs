@@ -63,8 +63,7 @@ enum ErrorTarget {
 }
 
 /// Upstream's error kinds (`unsupportedError`, `demotedError`,
-/// `noexportedError` and plain `fmt.Errorf` = unsafe). encoding/json/v2's
-/// `versionError` only arises from the v2 struct checks (ledger #3/#4).
+/// `noexportedError`, `versionError` and plain `fmt.Errorf` = unsafe).
 #[derive(Clone, Debug)]
 enum JsonErr {
     /// Encoding may fail.
@@ -75,6 +74,14 @@ enum JsonErr {
     Demoted(String),
     /// `noexportedError`: a struct without exported fields.
     NoExported,
+    /// Upstream `versionError`: a struct definition rejected by `versions`
+    /// of encoding/json/v2 (for all values). `other` is the (unsafe) error
+    /// for the other versions, `None` if they encode it safely.
+    Version {
+        err: Box<JsonErr>,
+        versions: GoVersions,
+        other: Option<Box<JsonErr>>,
+    },
 }
 
 impl JsonErr {
@@ -92,6 +99,7 @@ impl std::fmt::Display for JsonErr {
         match self {
             JsonErr::Unsupported(s) | JsonErr::Unsafe(s) | JsonErr::Demoted(s) => write!(f, "{s}"),
             JsonErr::NoExported => write!(f, "struct does not export any field"),
+            JsonErr::Version { err, .. } => write!(f, "{err}"),
         }
     }
 }
@@ -106,28 +114,80 @@ fn is_demoted(r: &SafeResult) -> bool {
     matches!(r, Err(e) if e.is_demoted())
 }
 
-/// Upstream `demoteUnsupported` (without the v2 `versionError` arm).
+/// Upstream `demoteUnsupported`: an unsupported error becomes unsafe, a
+/// version error loses its versions.
 fn demote_unsupported(r: SafeResult) -> SafeResult {
     match r {
         Err(JsonErr::Unsupported(s)) => Err(JsonErr::Demoted(s)),
+        Err(JsonErr::Version { err, .. }) => Err(*err),
         r => r,
     }
 }
 
-/// Upstream `combineErrors` for encoding/json: the first unsupported error,
-/// otherwise the first error.
-fn combine_errors(errs: [SafeResult; 2]) -> SafeResult {
-    let mut first = None;
+/// Upstream `newVersionError`.
+fn new_version_error(versions: GoVersions, err: JsonErr) -> JsonErr {
+    let err = match err {
+        JsonErr::Version { err, .. } => err,
+        e => Box::new(e),
+    };
+    JsonErr::Version { err, versions, other: None }
+}
+
+/// Upstream `newVersionsError`: unsupported if every version of
+/// encoding/json/v2 rejects the definition, unsafe for those versions
+/// otherwise. `msg` follows the `unsupported `/`unsafe ` prefix.
+fn new_versions_error(versions: GoVersions, msg: String) -> JsonErr {
+    if versions == ALL_VERSIONS {
+        return JsonErr::Unsupported(format!("unsupported {msg}"));
+    }
+    new_version_error(versions, JsonErr::Unsafe(format!("unsafe {msg}")))
+}
+
+/// Upstream `combineErrors`: the first unsupported error; otherwise, if the
+/// version errors together reject the struct definition for every version of
+/// encoding/json/v2, an unsupported error; otherwise the first error.
+fn combine_errors(errs: impl IntoIterator<Item = SafeResult>) -> SafeResult {
+    let mut first: Option<JsonErr> = None;
+    let mut other: Option<JsonErr> = None;
+    let mut versions: GoVersions = 0;
     for err in errs {
         let Err(e) = err else { continue };
         if e.is_unsupported() {
             return Err(e);
         }
         if first.is_none() {
-            first = Some(e);
+            first = Some(e.clone());
+        }
+        // The error for the versions, which do not reject the definition.
+        let o = match e {
+            JsonErr::Version { versions: v, other: o, .. } => {
+                versions |= v;
+                o.map(|b| *b)
+            }
+            e => Some(e),
+        };
+        if other.is_none() {
+            other = o;
         }
     }
-    first.map_or(Ok(()), Err)
+    let Some(first) = first else { return Ok(()) };
+    if versions == ALL_VERSIONS {
+        return Err(JsonErr::Unsupported(format!(
+            "unsupported struct definition (rejected by all versions of encoding/json/v2) found: {first}"
+        )));
+    }
+    if versions != 0 {
+        let err = match demote_unsupported(Err(first)) {
+            Err(e) => e,
+            Ok(()) => unreachable!(),
+        };
+        return Err(JsonErr::Version {
+            err: Box::new(err),
+            versions,
+            other: other.map(Box::new),
+        });
+    }
+    Err(first)
 }
 
 /// Upstream `goVersions`: a set of versions of encoding/json.
@@ -148,6 +208,13 @@ const VERSIONS_V1: [GoVersions; 3] = [LEGACY_V1, GO126, GO127];
 
 /// Go `reflect.StructTag.Get`.
 fn struct_tag_get(tag: &str, key: &str) -> String {
+    struct_tag_lookup(tag, key).unwrap_or_default()
+}
+
+/// Go `reflect.StructTag.Lookup`. The value is decoded byte-exactly: a byte
+/// that is not part of valid UTF-8 (only `\xNN` and octal escapes make one)
+/// is carried as `RAW_BYTE_BASE + byte` (see `has_invalid_utf8`).
+fn struct_tag_lookup(tag: &str, key: &str) -> Option<String> {
     let b = tag.as_bytes();
     let mut i = 0;
     loop {
@@ -155,14 +222,14 @@ fn struct_tag_get(tag: &str, key: &str) -> String {
             i += 1;
         }
         if i >= b.len() {
-            return String::new();
+            return None;
         }
         let start = i;
         while i < b.len() && b[i] > b' ' && b[i] != b':' && b[i] != b'"' && b[i] != 0x7f {
             i += 1;
         }
         if i == start || i + 1 >= b.len() || b[i] != b':' || b[i + 1] != b'"' {
-            return String::new();
+            return None;
         }
         let name = &tag[start..i];
         i += 1;
@@ -175,12 +242,72 @@ fn struct_tag_get(tag: &str, key: &str) -> String {
             i += 1;
         }
         if i >= b.len() {
-            return String::new();
+            return None;
         }
         let qvalue = &tag[qstart..=i];
         i += 1;
         if name == key {
-            return guff_gostd::strconv::unquote(qvalue).unwrap_or_default();
+            return unquote_tag_value(qvalue);
+        }
+    }
+}
+
+/// A decoded tag byte that is not part of valid UTF-8 is carried as this
+/// plus the byte (a plane-16 private-use char), so that Go's byte strings
+/// survive in a Rust `String`.
+const RAW_BYTE_BASE: u32 = 0x10_FF00;
+
+fn is_raw_byte(c: char) -> bool {
+    (RAW_BYTE_BASE + 0x80..=RAW_BYTE_BASE + 0xFF).contains(&(c as u32))
+}
+
+/// `!utf8.ValidString(s)` of a decoded tag string.
+fn has_invalid_utf8(s: &str) -> bool {
+    s.chars().any(is_raw_byte)
+}
+
+/// `strconv.Unquote` of a double-quoted tag value, byte-exact: `\x` and octal
+/// escapes yield single bytes (`guff_gostd::strconv::unquote` widens them to
+/// Latin-1 chars).
+fn unquote_tag_value(q: &str) -> Option<String> {
+    let inner = q.strip_prefix('"')?.strip_suffix('"')?;
+    let mut bytes: Vec<u8> = Vec::with_capacity(inner.len());
+    let mut rest = inner;
+    while !rest.is_empty() {
+        let b = rest.as_bytes();
+        if b[0] == b'\n' || b[0] == b'"' {
+            return None;
+        }
+        let (mut c, _, next) = guff_gostd::strconv::unquote_char(rest, b'"').ok()?;
+        // A stray byte of the input decodes to utf8.RuneError.
+        if is_raw_byte(c) {
+            c = '\u{FFFD}';
+        }
+        if b[0] == b'\\' && b.len() >= 2 && (b[1] == b'x' || (b'0'..=b'7').contains(&b[1])) {
+            bytes.push(c as u32 as u8);
+        } else {
+            let mut buf = [0; 4];
+            bytes.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        }
+        rest = next;
+    }
+    let mut out = String::with_capacity(bytes.len());
+    let mut b = &bytes[..];
+    loop {
+        match std::str::from_utf8(b) {
+            Ok(s) => {
+                out.push_str(s);
+                return Some(out);
+            }
+            Err(e) => {
+                let (ok, bad) = b.split_at(e.valid_up_to());
+                out.push_str(std::str::from_utf8(ok).unwrap_or_default());
+                let n = e.error_len().unwrap_or(bad.len());
+                for &x in &bad[..n] {
+                    out.push(char::from_u32(RAW_BYTE_BASE + u32::from(x)).unwrap_or('\u{FFFD}'));
+                }
+                b = &bad[n..];
+            }
         }
     }
 }
@@ -228,9 +355,10 @@ fn consume_tag_option_value(input: &str) -> (String, usize, bool) {
         } else if r == '\'' {
             b.push('"');
             n += 1;
-            return match guff_gostd::strconv::unquote(&b) {
-                Ok(out) => (out, n, true),
-                Err(_) => (String::new(), i, false),
+            // `strconv.Unquote`, byte-exact like the tag value itself.
+            return match unquote_tag_value(&b) {
+                Some(out) => (out, n, true),
+                None => (String::new(), i, false),
             };
         }
         b.push_str(&input[n..n + rn]);
@@ -300,6 +428,8 @@ fn parse_json_tag_v1(mut tag: &str, version: GoVersions) -> (String, bool, HashS
                 n
             }
         };
+        // `string([]rune(name))`: replace invalid UTF-8.
+        name = name.chars().map(|c| if is_raw_byte(c) { '\u{FFFD}' } else { c }).collect();
         tag = &tag[n..];
     }
     let mut options = HashSet::new();
@@ -321,16 +451,21 @@ fn parse_json_tag_v1(mut tag: &str, version: GoVersions) -> (String, bool, HashS
     (name, has_name, options)
 }
 
-/// Upstream `dominantFields`.
-fn dominant_fields(fields: &[FieldV1]) -> Vec<bool> {
+/// Upstream `dominantFields`: `info` gives a field's JSON object name, its
+/// depth and whether the name is given in the json struct tag.
+fn dominant_fields<F>(fields: &[F], info: impl Fn(&F) -> (&str, usize, bool)) -> Vec<bool> {
     let mut by_name: Vec<(&str, Vec<usize>)> = Vec::new();
     for (i, f) in fields.iter().enumerate() {
-        match by_name.iter_mut().find(|(n, _)| *n == f.name) {
+        let name = info(f).0;
+        match by_name.iter_mut().find(|(n, _)| *n == name) {
             Some((_, v)) => v.push(i),
-            None => by_name.push((&f.name, vec![i])),
+            None => by_name.push((name, vec![i])),
         }
     }
-    let key = |i: usize| (fields[i].path.len(), !fields[i].has_name);
+    let key = |i: usize| {
+        let (_, depth, has_name) = info(&fields[i]);
+        (depth, !has_name)
+    };
     let mut dominant = vec![false; fields.len()];
     for (_, mut fs) in by_name {
         fs.sort_by_key(|&i| key(i));
@@ -354,6 +489,226 @@ struct FieldV1 {
     fallback: bool,
     encoded_by: GoVersions,
     tag_err: Option<JsonErr>,
+}
+
+/// Upstream `jsonTagOptionsV2`: the json struct tag options known by
+/// encoding/json/v2 (`inline`/`unknown` only by Go 1.26, `embed` only as of
+/// Go 1.27).
+const JSON_TAG_OPTIONS_V2: [&str; 8] = ["case", "embed", "inline", "unknown", "omitzero", "omitempty", "string", "format"];
+
+/// Go `unicode.ToLower` (the simple case mapping: `İ` is `i`, not `i̇`).
+fn go_to_lower(c: char) -> char {
+    if c == '\u{130}' {
+        return 'i';
+    }
+    let mut l = c.to_lowercase();
+    match (l.next(), l.next()) {
+        (Some(x), None) => x,
+        _ => c,
+    }
+}
+
+/// Upstream `parseJSONTagV2`: like `parseJSONTag`, but a single-quoted name,
+/// option or `format` value may contain commas.
+fn parse_json_tag_v2(tag: &str) -> (&str, Vec<&str>) {
+    let mut n = tag.find(',').unwrap_or(tag.len());
+    if tag.starts_with('\'') {
+        let (_, quoted, ok) = consume_tag_option_value(tag);
+        if ok && (quoted == tag.len() || tag.as_bytes()[quoted] == b',') {
+            n = quoted;
+        }
+    }
+    let name = &tag[..n];
+    if n == tag.len() {
+        return (name, Vec::new());
+    }
+    let mut rest = &tag[n + 1..];
+    let mut options = Vec::new();
+    loop {
+        let n = tag_option_len_v2(rest);
+        options.push(&rest[..n]);
+        if n == rest.len() {
+            return (name, options);
+        }
+        rest = &rest[n + 1..];
+    }
+}
+
+/// Upstream `tagOptionLenV2`.
+fn tag_option_len_v2(input: &str) -> usize {
+    let Some(end) = input.find(',') else {
+        return input.len();
+    };
+    let quoted = input.strip_prefix("format:").unwrap_or(input);
+    if !quoted.starts_with('\'') {
+        return end;
+    }
+    let (_, n, ok) = consume_tag_option_value(quoted);
+    let n = n + (input.len() - quoted.len());
+    if ok && (n == input.len() || input.as_bytes()[n] == b',') {
+        return n;
+    }
+    end
+}
+
+/// Upstream `checkJSONTagOptionsV2`: the set of options and the error for
+/// options rejected by some (version error) or all (unsupported) versions of
+/// encoding/json/v2.
+fn check_json_tag_options_v2(field_name: &str, options: &[&str]) -> (HashSet<String>, SafeResult) {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut errs: Vec<SafeResult> = Vec::new();
+    let mut report = |option: &str, versions: GoVersions, reason: &str| {
+        if versions == ALL_VERSIONS {
+            errs.push(Err(JsonErr::Unsupported(format!(
+                "unsupported struct tag option `{option}` on field `{field_name}` found: {reason}"
+            ))));
+            return;
+        }
+        errs.push(Err(new_version_error(
+            versions,
+            JsonErr::Unsafe(format!("unsafe struct tag option `{option}` on field `{field_name}` found: {reason}")),
+        )));
+    };
+    let mut was_format = false;
+    let mut seen_quoted: HashSet<String> = HashSet::new();
+    for &option in options {
+        // encoding/json/v2 of Go 1.26 requires `format` to be the last
+        // option; as of Go 1.27, the option is rejected anyway.
+        if was_format {
+            report(option, ALL_VERSIONS, "the `format` option must be specified last");
+        }
+        let ident = match option.chars().next() {
+            Some(r) if r == '_' || is_letter(r) => {
+                &option[..option.len() - option.trim_start_matches(is_letter_or_digit).len()]
+            }
+            _ => "",
+        };
+        let rest = &option[ident.len()..];
+        match ident {
+            "" => {
+                // E.g. a trailing comma, an empty or a quoted option.
+                let (value, n, ok) = consume_tag_option_value(option);
+                if !ok || n != option.len() || value.trim_matches(is_letter_or_digit).is_empty() {
+                    report(option, ALL_VERSIONS, "malformed option");
+                } else if seen_quoted.contains(&value) {
+                    report(option, ALL_VERSIONS, "duplicate option");
+                } else {
+                    report(option, GO127, "malformed option");
+                }
+                seen_quoted.insert(value);
+                continue;
+            }
+            "case" => {
+                if rest != ":ignore" && rest != ":strict" {
+                    report(
+                        option,
+                        ALL_VERSIONS,
+                        "invalid value, only `case:ignore` and `case:strict` are supported",
+                    );
+                }
+            }
+            "format" => match rest.strip_prefix(':') {
+                None => report(option, ALL_VERSIONS, "missing value for `format`"),
+                Some(value) => {
+                    let (_, n, ok) = consume_tag_option_value(value);
+                    if !ok || n != value.len() {
+                        report(option, ALL_VERSIONS, "malformed value for `format`");
+                    } else {
+                        was_format = true;
+                    }
+                }
+            },
+            _ => {
+                if !rest.is_empty() {
+                    report(option, ALL_VERSIONS, "malformed option");
+                }
+                // Options resembling a known option (`omitEmpty`).
+                let normalized: String = ident.chars().filter(|&c| c != '_').map(go_to_lower).collect();
+                if normalized != ident && JSON_TAG_OPTIONS_V2.contains(&normalized.as_str()) {
+                    let versions = match normalized.as_str() {
+                        "embed" => GO127,
+                        "inline" | "unknown" => GO126,
+                        _ => ALL_VERSIONS,
+                    };
+                    report(option, versions, &format!("invalid spelling of `{normalized}`"));
+                }
+            }
+        }
+        if seen.contains(ident) {
+            report(option, ALL_VERSIONS, "duplicate option");
+        }
+        seen.insert(ident.to_string());
+    }
+    (seen, combine_errors(errs))
+}
+
+/// Upstream `fieldV2`: a field considered for encoding by encoding/json/v2.
+#[derive(Clone)]
+struct FieldV2 {
+    field: ObjectId,
+    typ: TypeId,
+    path: Vec<usize>,
+    name: String,
+    has_name: bool,
+    /// The versions encoding the field as a regular JSON object member.
+    regular: GoVersions,
+    /// The versions embedding the field.
+    embedded: GoVersions,
+    /// The `format` option with its value and the value, if valid.
+    format_option: String,
+    format: String,
+}
+
+/// Upstream `pathError`.
+#[derive(Clone)]
+struct PathError {
+    path: Vec<usize>,
+    err: JsonErr,
+    /// An error of the field's type (reported after the definition errors).
+    type_error: bool,
+}
+
+/// Upstream `structState`.
+#[derive(Default, Clone)]
+struct StructState {
+    has_any_json_tag: bool,
+    has_any_json_field: bool,
+    names: HashMap<String, GoVersions>,
+    fallbacks: GoVersions,
+}
+
+/// Upstream `structFieldsV2`.
+#[derive(Default)]
+struct StructFieldsV2 {
+    fields: Vec<FieldV2>,
+    fallbacks: Vec<FieldV2>,
+    errs: Vec<PathError>,
+    root: StructState,
+    exported: usize,
+}
+
+impl StructFieldsV2 {
+    /// Upstream `encodedFields`.
+    fn encoded_fields(&self) -> Vec<FieldV2> {
+        let dominant = dominant_fields(&self.fields, |f| (f.name.as_str(), f.path.len(), f.has_name));
+        let mut encoded: Vec<FieldV2> = self
+            .fields
+            .iter()
+            .zip(dominant)
+            .filter(|(_, d)| *d)
+            .map(|(f, _)| f.clone())
+            .collect();
+        let n = self.fallbacks.len();
+        if n == 1 || (n > 1 && self.fallbacks[0].path.len() != self.fallbacks[1].path.len()) {
+            encoded.push(self.fallbacks[0].clone());
+        }
+        encoded
+    }
+}
+
+/// Upstream `comparePath`.
+fn compare_path(a: &PathError, b: &PathError) -> std::cmp::Ordering {
+    a.path.cmp(&b.path).then(a.type_error.cmp(&b.type_error))
 }
 
 /// Type queries of one call's check (upstream's go/types calls).
@@ -690,7 +1045,7 @@ impl<'a> TypeCtx<'a> {
                 }
             }
         }
-        let dominant = dominant_fields(&fields);
+        let dominant = dominant_fields(&fields, |f| (f.name.as_str(), f.path.len(), f.has_name));
         for (f, d) in fields.iter_mut().zip(dominant) {
             if d {
                 f.encoded_by = version;
@@ -722,6 +1077,462 @@ impl<'a> TypeCtx<'a> {
             }
         }
         fields
+    }
+
+    /// Upstream `derefPointers`: `None` for a named pointer type referencing
+    /// itself.
+    fn deref_pointers(&self, mut t: TypeId) -> (TypeId, bool) {
+        let mut seen: Vec<TypeId> = Vec::new();
+        loop {
+            let ut = self.under(t);
+            let TypeData::Pointer(_) = self.get(ut) else {
+                return (t, true);
+            };
+            if seen.contains(&t) {
+                return (t, false);
+            }
+            seen.push(t);
+            t = pointer_elem(&self.types, ut);
+        }
+    }
+
+    /// Upstream `rejectsStringOptionV2`.
+    fn rejects_string_option_v2(&mut self, t: TypeId) -> bool {
+        // isNumeric
+        let (d, ok) = self.deref_pointers(t);
+        if !ok {
+            return false;
+        }
+        let du = self.under(d);
+        if matches!(self.get(du), TypeData::Basic(_)) {
+            let info = basic_info(&self.types, du);
+            if info.contains(IS_INTEGER) || info.contains(IS_FLOAT) {
+                return false;
+            }
+        }
+        if matches!(self.get(du), TypeData::Interface(_)) || self.is_named_type(d, "time", "Time") {
+            return true;
+        }
+        !self.implements_marshaler(d, true)
+    }
+
+    /// Upstream `formatSupportedGo126`.
+    fn format_supported_go126(&mut self, t: TypeId, format: &str) -> bool {
+        let (t, ok) = self.deref_pointers(t);
+        if !ok {
+            return true;
+        }
+        if self.is_named_type(t, "time", "Time") {
+            return matches!(
+                format,
+                "ANSIC" | "UnixDate" | "RubyDate" | "RFC822" | "RFC822Z" | "RFC850" | "RFC1123" | "RFC1123Z"
+                    | "RFC3339" | "RFC3339Nano" | "Kitchen" | "Stamp" | "StampMilli" | "StampMicro"
+                    | "StampNano" | "DateTime" | "DateOnly" | "TimeOnly" | "unix" | "unixmilli"
+                    | "unixmicro" | "unixnano"
+            ) || !format.trim_matches(is_letter_or_digit).is_empty();
+        }
+        if self.is_time_duration(t) {
+            return matches!(format, "units" | "sec" | "milli" | "micro" | "nano" | "iso8601");
+        }
+        let ut = self.under(t);
+        if matches!(self.get(ut), TypeData::Interface(_)) {
+            return false;
+        }
+        if self.implements_marshaler(t, true) {
+            return true;
+        }
+        let bytes_format = |c: &Self, elem: TypeId| {
+            c.is_byte(elem)
+                && matches!(format, "base64" | "base64url" | "base32" | "base32hex" | "base16" | "hex" | "array")
+        };
+        match self.get(ut) {
+            TypeData::Basic(_) => {
+                let info = basic_info(&self.types, ut);
+                if info.contains(IS_FLOAT) {
+                    return format == "nonfinite";
+                }
+                if info.contains(IS_BOOLEAN) || info.contains(IS_INTEGER) || info.contains(IS_STRING) {
+                    return false;
+                }
+                true
+            }
+            TypeData::Slice(_) => {
+                let elem = slice_elem(&self.types, ut);
+                if self.is_byte(elem) {
+                    return bytes_format(self, elem);
+                }
+                format == "emitnull" || format == "emitempty"
+            }
+            TypeData::Array(_) => bytes_format(self, array_elem(&self.types, ut)),
+            TypeData::Map(_) => format == "emitnull" || format == "emitempty",
+            TypeData::Struct(_) => false,
+            _ => true,
+        }
+    }
+
+    /// Upstream `checkJSONEmbedV2`.
+    fn check_json_embed_v2(
+        &mut self,
+        t: TypeId,
+        name: &str,
+        options: &HashSet<String>,
+        version: GoVersions,
+    ) -> Option<String> {
+        if !name.is_empty() {
+            return Some(format!("JSON object name `{name}` is not allowed"));
+        }
+        let opt = |o: &str| options.contains(o);
+        if version == GO126 && opt("inline") && opt("unknown") {
+            return Some("options `inline` and `unknown` can not be combined".to_string());
+        }
+        for option in JSON_TAG_OPTIONS_V2 {
+            if matches!(option, "embed" | "inline" | "unknown") {
+                continue;
+            }
+            if opt(option) {
+                return Some(format!("option `{option}` is not allowed, only `embed` is supported"));
+            }
+        }
+        let t = self.indirect_type(t);
+        if self.is_named_type(t, "encoding/json/jsontext", "Value") {
+            return None;
+        }
+        if self.implements_json_methods(t) {
+            return Some(format!("type `{}` must not implement marshal or unmarshal methods", self.string(t)));
+        }
+        let ut = self.under(t);
+        match self.get(ut) {
+            TypeData::Struct(_) => {
+                if version == GO126 && opt("unknown") {
+                    return Some(format!(
+                        "type `{}` must be a map with string key or jsontext.Value for option `unknown`",
+                        self.string(t)
+                    ));
+                }
+                return None;
+            }
+            TypeData::Map(_) => {
+                let key = map_key(&self.types, ut);
+                let ku = self.under(key);
+                if matches!(self.get(ku), TypeData::Basic(_)) && basic_info(&self.types, ku).contains(IS_STRING) {
+                    if self.implements_json_methods(key) {
+                        return Some(format!(
+                            "map key type `{}` must not implement marshal or unmarshal methods",
+                            self.string(key)
+                        ));
+                    }
+                    return None;
+                }
+            }
+            _ => {}
+        }
+        Some(format!(
+            "type `{}` must be a struct, a map with string key or jsontext.Value",
+            self.string(t)
+        ))
+    }
+
+    /// Upstream `checkFieldV2`.
+    fn check_field_v2(&mut self, ut: TypeId, i: usize, t: TypeId, s: &mut StructState) -> (Option<FieldV2>, SafeResult) {
+        let field = struct_field(&self.types, ut, i);
+        let lookup = struct_tag_lookup(struct_tag(&self.types, ut, i), "json");
+        let has_tag = lookup.is_some();
+        let tag = lookup.unwrap_or_default();
+        s.has_any_json_tag = s.has_any_json_tag || has_tag;
+        if tag == "-" {
+            return (None, Ok(()));
+        }
+        let Some(typ) = field.typ(self.objects) else {
+            return (None, Ok(()));
+        };
+        let exported = field.exported(self.objects);
+        if !exported && !field_embedded(self.objects, field) {
+            if has_tag {
+                return (
+                    None,
+                    Err(JsonErr::Unsupported(format!(
+                        "unsupported struct tag on unexported field `{}` found",
+                        field.name(self.objects)
+                    ))),
+                );
+            }
+            return (None, Ok(()));
+        }
+        s.has_any_json_field = true;
+        if !exported && !self.is_struct(typ) {
+            return (
+                None,
+                Err(JsonErr::Unsupported(format!(
+                    "unsupported embedded field `{}` of unexported non-struct type found",
+                    field.name(self.objects)
+                ))),
+            );
+        }
+        let (name, options) = parse_json_tag_v2(&tag);
+        let (f, err) = self.check_json_tag_v2(t, field, typ, name, &options, s);
+        (Some(f), err)
+    }
+
+    /// Upstream `checkJSONTagV2`.
+    fn check_json_tag_v2(
+        &mut self,
+        t: TypeId,
+        field: ObjectId,
+        typ: TypeId,
+        name: &str,
+        options: &[&str],
+        s: &mut StructState,
+    ) -> (FieldV2, SafeResult) {
+        let field_name = field.name(self.objects).to_string();
+        let embedded_field = field_embedded(self.objects, field);
+        let mut f = FieldV2 {
+            field,
+            typ,
+            path: Vec::new(),
+            name: if name.is_empty() { field_name.clone() } else { name.to_string() },
+            has_name: !name.is_empty(),
+            regular: 0,
+            embedded: 0,
+            format_option: String::new(),
+            format: String::new(),
+        };
+        let mut errs: Vec<SafeResult> = Vec::new();
+        let quoted_name = name.starts_with('\'');
+        if quoted_name {
+            // Single-quoted names are only supported by Go 1.26.
+            let (unquoted, n, ok) = consume_tag_option_value(name);
+            if !ok || n != name.len() {
+                errs.push(Err(JsonErr::Unsupported(format!(
+                    "unsupported JSON object name `{}` on field `{field_name}` found",
+                    go_str(name)
+                ))));
+            } else {
+                f.name = unquoted;
+                errs.push(Err(new_version_error(
+                    GO127,
+                    JsonErr::Unsafe(format!(
+                        "unsafe JSON object name `{}` on field `{field_name}` found",
+                        go_str(name)
+                    )),
+                )));
+            }
+        } else if name.contains(['\\', '\'', '"', '`']) {
+            errs.push(Err(JsonErr::Unsupported(format!(
+                "unsupported JSON object name `{}` on field `{field_name}` found",
+                go_str(name)
+            ))));
+        }
+        if has_invalid_utf8(name) {
+            errs.push(Err(JsonErr::Unsupported(format!(
+                "unsupported JSON object name with invalid UTF-8 on field `{field_name}` found"
+            ))));
+        }
+        // Go 1.26 rejects the JSON object name `-` (`json:"-,omitempty"`).
+        if name == "-" {
+            errs.push(Err(new_version_error(
+                GO126,
+                JsonErr::Unsafe(format!("unsafe JSON object name `-` on field `{field_name}` found")),
+            )));
+        }
+        // Embedded fields of non-struct types without a JSON name.
+        if embedded_field && name.is_empty() && !self.is_struct(typ) {
+            errs.push(Err(JsonErr::Unsupported(format!(
+                "unsupported embedded field `{field_name}` of non-struct type without JSON name found"
+            ))));
+        }
+        for &option in options {
+            // Since Go 1.27, the `format` option is rejected for all types.
+            if let Some(value) = option.strip_prefix("format:") {
+                errs.push(Err(new_version_error(
+                    GO127,
+                    JsonErr::Unsafe(format!(
+                        "unsafe struct tag option `{}` on field `{field_name}` found",
+                        go_str(option)
+                    )),
+                )));
+                let (format, n, ok) = consume_tag_option_value(value);
+                if ok && n == value.len() && !format.is_empty() {
+                    f.format_option = option.to_string();
+                    f.format = format;
+                }
+            }
+            // Go 1.27 rejects `string` on non-numeric types without methods.
+            if option == "string" && self.rejects_string_option_v2(typ) {
+                errs.push(Err(new_version_error(
+                    GO127,
+                    JsonErr::Unsafe(format!("unsafe struct tag option `{option}` on field `{field_name}` found")),
+                )));
+            }
+        }
+        let (seen_options, err) = check_json_tag_options_v2(&field_name, options);
+        errs.push(err);
+        let opt = |o: &str| seen_options.contains(o);
+
+        if embedded_field && name.is_empty() && self.is_struct(typ) {
+            f.embedded = ALL_VERSIONS;
+        }
+        if opt("inline") || opt("unknown") {
+            f.embedded |= GO126;
+        }
+        if opt("embed") {
+            f.embedded |= GO127;
+        }
+        f.regular = ALL_VERSIONS & !f.embedded;
+        if quoted_name {
+            f.regular &= !GO127;
+        }
+
+        let mut embed_errs: [Option<String>; 2] = [None, None];
+        for (i, version) in [GO126, GO127].into_iter().enumerate() {
+            if f.embedded & version != 0 {
+                embed_errs[i] = self.check_json_embed_v2(typ, name, &seen_options, version);
+            }
+        }
+        match &embed_errs {
+            [Some(a), Some(b)] if a == b => errs.push(Err(JsonErr::Unsupported(format!(
+                "unsupported embedded field `{field_name}` found: {a}"
+            )))),
+            _ => {
+                for (i, version) in [GO126, GO127].into_iter().enumerate() {
+                    if let Some(e) = &embed_errs[i] {
+                        errs.push(Err(new_version_error(
+                            version,
+                            JsonErr::Unsafe(format!("unsafe embedded field `{field_name}` found: {e}")),
+                        )));
+                    }
+                }
+            }
+        }
+
+        // Only one map or jsontext.Value can be embedded.
+        let it = self.indirect_type(typ);
+        let it_struct = matches!(self.get(self.under(it)), TypeData::Struct(_));
+        if !it_struct && f.embedded != 0 {
+            let conflict = s.fallbacks & f.embedded;
+            if conflict != 0 {
+                errs.push(Err(new_versions_error(
+                    conflict,
+                    format!(
+                        "embedded field `{field_name}` found: only one map or jsontext.Value can be embedded in struct `{}`",
+                        self.string(t)
+                    ),
+                )));
+            }
+            s.fallbacks |= f.embedded;
+        }
+
+        // Embedded struct of an unexported type encoded as regular field.
+        if !field.exported(self.objects) && f.regular != 0 && self.unexported_methods_v2(typ, opt("omitzero")) {
+            errs.push(Err(new_versions_error(
+                f.regular,
+                format!("field `{field_name}` of unexported type with methods for JSON encoding found"),
+            )));
+        }
+
+        // Two direct regular fields with the same JSON object name.
+        if f.regular != 0 {
+            let prev = s.names.get(&f.name).copied().unwrap_or(0);
+            let conflict = prev & f.regular;
+            if conflict != 0 {
+                errs.push(Err(new_versions_error(
+                    conflict,
+                    format!("duplicate JSON object name `{}` in struct `{}` found", go_str(&f.name), self.string(t)),
+                )));
+            }
+            s.names.insert(f.name.clone(), prev | f.regular);
+        }
+        (f, combine_errors(errs))
+    }
+
+    /// Upstream `collectFieldsV2`: breadth-first over the embedded structs,
+    /// each visited once (by type identity).
+    fn collect_fields_v2(&mut self, t: TypeId, ut: TypeId, version: GoVersions) -> StructFieldsV2 {
+        struct EmbeddedV2 {
+            t: TypeId,
+            ut: TypeId,
+            path: Vec<usize>,
+            visit_children: bool,
+        }
+        let mut c = StructFieldsV2::default();
+        let mut queue = vec![EmbeddedV2 {
+            t,
+            ut,
+            path: Vec::new(),
+            visit_children: true,
+        }];
+        let mut seen: Vec<TypeId> = vec![t];
+        let mut qi = 0;
+        while qi < queue.len() {
+            let (qt, qut, qpath, qvisit) = {
+                let q = &queue[qi];
+                (q.t, q.ut, q.path.clone(), q.visit_children)
+            };
+            let mut s = StructState::default();
+            let n = struct_num_fields(&self.types, qut);
+            for i in 0..n {
+                let mut path = qpath.clone();
+                path.push(i);
+                let (f, err) = self.check_field_v2(qut, i, qt, &mut s);
+                if let Err(err) = err {
+                    c.errs.push(PathError {
+                        path: path.clone(),
+                        err,
+                        type_error: false,
+                    });
+                }
+                let Some(mut f) = f else { continue };
+                if qi == 0 && f.field.exported(self.objects) {
+                    c.exported += 1;
+                }
+                f.path = path;
+                if f.embedded & version != 0 {
+                    let tf = self.indirect_type(f.typ);
+                    let tut = self.under(tf);
+                    if let TypeData::Struct(_) = self.get(tut) {
+                        let seen_before = self.seen_contains(&seen, tf);
+                        if qvisit {
+                            queue.push(EmbeddedV2 {
+                                t: tf,
+                                ut: tut,
+                                path: f.path.clone(),
+                                visit_children: !seen_before,
+                            });
+                        }
+                        if !seen_before {
+                            seen.push(tf);
+                        }
+                        continue;
+                    }
+                    // Other types than maps and jsontext.Value can not be
+                    // embedded (reported by check_field_v2).
+                    if matches!(self.get(tut), TypeData::Map(_))
+                        || self.is_named_type(tf, "encoding/json/jsontext", "Value")
+                    {
+                        c.fallbacks.push(f);
+                    }
+                } else if f.regular & version != 0 {
+                    c.fields.push(f);
+                }
+            }
+            if qi == 0 {
+                // The checked struct itself is handled by the caller (the
+                // report-no-exported flag takes precedence).
+                c.root = s;
+            } else if n > 0 && !s.has_any_json_field && !s.has_any_json_tag {
+                let mut path = qpath.clone();
+                path.push(usize::MAX);
+                c.errs.push(PathError {
+                    path,
+                    err: JsonErr::Unsupported(format!(
+                        "unsupported struct `{}` without exported fields found",
+                        self.string(qt)
+                    )),
+                    type_error: false,
+                });
+            }
+            qi += 1;
+        }
+        c
     }
 
     /// Upstream `jsonSafeMapKey`.
@@ -781,12 +1592,6 @@ struct SafeState {
     v2: bool,
     /// The first pass of `jsonSafeArg` (see there).
     compat: bool,
-    /// DEFERRED(Phase 10 errchkjson #3/#4, the v2 struct checks): a struct
-    /// was reached under the rules of encoding/json/v2. Its verdict
-    /// (`jsonSafeStructV2`: `collectFieldsV2`, `checkJSONTagV2`, the
-    /// version errors) is not ported yet, so the call's verdict is unknown
-    /// and `handle_json_marshal` reports nothing for it.
-    v2_struct: bool,
     versions: GoVersions,
     in_progress: HashSet<(TypeId, bool)>,
     results: HashMap<(TypeId, GoVersions, bool), SafeResult>,
@@ -797,7 +1602,6 @@ impl SafeState {
         Self {
             v2,
             compat,
-            v2_struct: false,
             versions: if v2 { ALL_VERSIONS } else { ALL_VERSIONS_V1 },
             in_progress: HashSet::new(),
             results: HashMap::new(),
@@ -813,9 +1617,7 @@ impl SafeState {
 /// unexported types and the fields promoted from them), so they do not hide
 /// later fields. The second pass reports them only if the first one found the
 /// type safe (or only demoted errors). encoding/json/v2 has a single pass.
-///
-/// The third value is `SafeState::v2_struct`: the verdict is unknown.
-fn json_safe_arg(cx: &mut TypeCtx<'_>, t: TypeId, addr: bool, v2: bool) -> (SafeResult, bool, bool) {
+fn json_safe_arg(cx: &mut TypeCtx<'_>, t: TypeId, addr: bool, v2: bool) -> (SafeResult, bool) {
     let mut st = SafeState::new(!v2, v2);
     let mut err = json_safe(cx, t, 0, addr, &mut st);
     let no_exported = matches!(err, Err(JsonErr::NoExported));
@@ -825,7 +1627,7 @@ fn json_safe_arg(cx: &mut TypeCtx<'_>, t: TypeId, addr: bool, v2: bool) -> (Safe
             err = full;
         }
     }
-    (err, no_exported, st.v2_struct)
+    (err, no_exported)
 }
 
 /// Upstream `jsonSafe`.
@@ -911,11 +1713,7 @@ fn json_safe_inner(cx: &mut TypeCtx<'_>, t: TypeId, level: usize, addr: bool, st
             let elem = slice_elem(&cx.types, ut);
             json_safe(cx, elem, level + 1, true, st)
         }
-        TypeData::Struct(_) if st.v2 => {
-            // DEFERRED(Phase 10 errchkjson #3/#4): upstream `jsonSafeStructV2`.
-            st.v2_struct = true;
-            Ok(())
-        }
+        TypeData::Struct(_) if st.v2 => json_safe_struct_v2(cx, t, ut, level, st),
         TypeData::Struct(_) => json_safe_struct(cx, t, ut, level, addr, st),
         TypeData::Pointer(_) => {
             let elem = pointer_elem(&cx.types, ut);
@@ -995,6 +1793,139 @@ fn json_safe_struct(
         return Err(JsonErr::NoExported);
     }
     Ok(())
+}
+
+/// Upstream `jsonSafeStructV2`: the fields are collected and checked for
+/// each version of encoding/json/v2 (they do not embed the same fields). The
+/// encoding always fails (unsupported) if it fails for every version.
+fn json_safe_struct_v2(cx: &mut TypeCtx<'_>, t: TypeId, ut: TypeId, level: usize, st: &mut SafeState) -> SafeResult {
+    let versions = [GO126, GO127];
+    let mut collected = Vec::with_capacity(2);
+    let mut encoded = Vec::with_capacity(2);
+    let mut encoded_by: HashMap<ObjectId, GoVersions> = HashMap::new();
+    for version in versions {
+        let c = cx.collect_fields_v2(t, ut, version);
+        let e = c.encoded_fields();
+        for f in &e {
+            *encoded_by.entry(f.field).or_insert(0) |= version;
+        }
+        collected.push(c);
+        encoded.push(e);
+    }
+
+    // The type of a field is checked once, only by the versions encoding it.
+    let mut type_errs: HashMap<ObjectId, SafeResult> = HashMap::new();
+    let mut errs: Vec<PathError> = Vec::new();
+    let mut version_errs: HashMap<GoVersions, Vec<PathError>> = HashMap::new();
+    let mut rejected: GoVersions = 0;
+    let mut root = StructState::default();
+    let mut exported = 0;
+    for (i, version) in versions.into_iter().enumerate() {
+        let c = &collected[i];
+        root = c.root.clone();
+        exported = c.exported;
+        let mut field_errs = c.errs.clone();
+        for f in &encoded[i] {
+            let mut err = match type_errs.get(&f.field) {
+                Some(e) => e.clone(),
+                None => {
+                    let outer = st.versions;
+                    st.versions &= encoded_by.get(&f.field).copied().unwrap_or(0);
+                    let e = json_safe(cx, f.typ, level + 1, false, st);
+                    st.versions = outer;
+                    type_errs.insert(f.field, e.clone());
+                    e
+                }
+            };
+            if version == GO126 && !f.format.is_empty() {
+                // `format` is only supported by Go 1.26, depending on the
+                // field's type; an unsupported value fails for all versions.
+                let (elem, _) = cx.deref_pointers(f.typ);
+                if !cx.format_supported_go126(f.typ, &f.format) {
+                    err = Err(JsonErr::Unsupported(format!(
+                        "unsupported struct tag option `{}` on field `{}` found: invalid value for type `{}`",
+                        go_str(&f.format_option),
+                        f.field.name(cx.objects),
+                        cx.string(f.typ)
+                    )));
+                } else if cx.is_time_duration(elem) {
+                    // time.Duration is only supported with `format`.
+                    err = Ok(());
+                }
+            }
+            if let Err(e) = err {
+                field_errs.push(PathError {
+                    path: f.path.clone(),
+                    err: e,
+                    type_error: true,
+                });
+            }
+        }
+        for mut pe in field_errs {
+            match &pe.err {
+                e if e.is_unsupported() => rejected |= version,
+                JsonErr::Version { versions: v, .. } if v & version != 0 => rejected |= version,
+                JsonErr::Version { other, .. } => {
+                    // Not rejected by this version, encoding can still fail.
+                    let Some(o) = other else { continue };
+                    pe.err = (**o).clone();
+                }
+                _ => {}
+            }
+            errs.push(pe.clone());
+            version_errs.entry(version).or_default().push(pe);
+        }
+    }
+
+    // The first error in field order; an unsupported one takes precedence.
+    errs.sort_by(compare_path);
+    if let Some(first) = errs.first() {
+        let first = first.err.clone();
+        return match rejected {
+            0 => Err(first),
+            ALL_VERSIONS => {
+                if let Some(pe) = errs.iter().find(|pe| pe.err.is_unsupported()) {
+                    return Err(pe.err.clone());
+                }
+                Err(JsonErr::Unsupported(format!(
+                    "unsupported struct definition (rejected by all versions of encoding/json/v2) found: {first}"
+                )))
+            }
+            _ => {
+                let err = match demote_unsupported(Err(first)) {
+                    Err(e) => e,
+                    Ok(()) => unreachable!(),
+                };
+                let other = version_errs
+                    .get(&(ALL_VERSIONS & !rejected))
+                    .and_then(|others| others.iter().min_by(|a, b| compare_path(a, b)))
+                    .map(|pe| Box::new(pe.err.clone()));
+                Err(JsonErr::Version {
+                    err: Box::new(err),
+                    versions: rejected,
+                    other,
+                })
+            }
+        };
+    }
+    if cx.report_no_exported && level == 0 && exported == 0 {
+        return Err(JsonErr::NoExported);
+    }
+    // encoding/json/v2 rejects structs with fields, but neither a field
+    // considered for encoding nor any json struct tag.
+    if struct_num_fields(&cx.types, ut) > 0 && !root.has_any_json_field && !root.has_any_json_tag {
+        return Err(JsonErr::Unsupported(format!(
+            "unsupported struct `{}` without exported fields found",
+            cx.string(t)
+        )));
+    }
+    Ok(())
+}
+
+/// `%s` of a decoded tag string: Go writes the raw bytes, a Rust message can
+/// only hold UTF-8, so stray bytes become U+FFFD.
+fn go_str(s: &str) -> String {
+    s.chars().map(|c| if is_raw_byte(c) { '\u{FFFD}' } else { c }).collect()
 }
 
 /// Upstream `evaluateMarshalErrorTarget`: only a bare `_` (no parentheses)
@@ -1184,12 +2115,7 @@ fn arg_verdict(
         typ = pointer_elem(&cx.types, typ);
         is_ptr = true;
     }
-    let (mut err, no_exported, v2_struct) = json_safe_arg(&mut cx, typ, is_ptr, jf.v2);
-    if v2_struct {
-        // DEFERRED(Phase 10 errchkjson #3/#4): the v2 struct checks are not
-        // ported, the verdict is unknown.
-        return None;
-    }
+    let (mut err, no_exported) = json_safe_arg(&mut cx, typ, is_ptr, jf.v2);
     if jf.v2 && err.is_err() && safe_constant_arg_v2(pass, call, jf, &mut cx, typ) {
         err = Ok(());
     }

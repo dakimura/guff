@@ -92,6 +92,51 @@ calls/calls.go:272:8:errchkjson::Error return value of `encoding/json/v2.Marshal
 calls/calls.go:273:5:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
 calls/calls.go:274:2:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
 calls/calls.go:276:7:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+structs/structs.go:166:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:167:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:168:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:169:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+structs/structs.go:170:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` as map key found
+structs/structs.go:171:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:172:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:173:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe type `time.Time` found
+structs/structs.go:177:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:181:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+structs/structs.go:182:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+structs/structs.go:183:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `N` found: only one map or jsontext.Value can be embedded in struct `example.com/errchkjson/jsonv2/structs.twoFallbacksBoth`
+structs/structs.go:184:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `encoding/json/jsontext.Value` found
+structs/structs.go:185:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `encoding/json/jsontext.Value` found
+structs/structs.go:186:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:187:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:188:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:189:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe type `time.Time` found
+structs/structs.go:194:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/structs.unexportedRegular126` found
+structs/structs.go:195:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/structs.unexportedRegular127` found
+structs/structs.go:196:9:errchkjson::`encoding/json/v2.Marshal` for unsupported field `isZeroOnly` of unexported type with methods for JSON encoding found
+structs/structs.go:197:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
+structs/structs.go:198:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:units` on field `D` found
+structs/structs.go:199:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:RFC3339` on field `D` found: invalid value for type `time.Duration`
+structs/structs.go:200:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:sec` on field `D` found
+structs/structs.go:201:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:base64` on field `P` found
+structs/structs.go:202:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/structs.selfPtr` found
+structs/structs.go:203:9:errchkjson::`encoding/json/v2.Marshal` for unsupported duplicate JSON object name `é` in struct `example.com/errchkjson/jsonv2/structs.escapedNames` found
+structs/structs.go:204:9:errchkjson::`encoding/json/v2.Marshal` for unsupported JSON object name with invalid UTF-8 on field `A` found
+structs/structs.go:205:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `'\\xff'` on field `A` found: malformed option
+structs/structs.go:206:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:'\\xff'` on field `T` found
+structs/structs.go:207:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'\\xff'` on field `A` found
+structs/structs.go:208:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `İnline` on field `A` found: invalid spelling of `inline`
+structs/structs.go:209:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'a,b'` on field `A` found
+structs/structs.go:210:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:'2006-01-02, 15:04'` on field `T` found
+structs/structs.go:211:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:212:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:213:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe type `time.Time` found
+structs/structs.go:215:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:216:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:217:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsupported embedded field `N` found: only one map or jsontext.Value can be embedded in struct `example.com/errchkjson/jsonv2/structs.twoFallbacksBoth`
+structs/structs.go:218:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsafe type `encoding/json/jsontext.Value` found
+structs/structs.go:219:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:240:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+structs/structs.go:241:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked
 upstream/jsonv2nosafe/a.go:13:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked
 upstream/jsonv2nosafe/a.go:18:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
 upstream/jsonv2nosafe/a.go:23:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked

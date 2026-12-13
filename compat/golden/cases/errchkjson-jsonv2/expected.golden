@@ -94,3 +94,435 @@ calls/calls.go:272:8:errchkjson::Error return value of `encoding/json/v2.Marshal
 calls/calls.go:273:5:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
 calls/calls.go:274:2:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
 calls/calls.go:276:7:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+structs/structs.go:166:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:167:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:168:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:169:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+structs/structs.go:170:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` as map key found
+structs/structs.go:171:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:172:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:173:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe type `time.Time` found
+structs/structs.go:177:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:181:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+structs/structs.go:182:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+structs/structs.go:183:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `N` found: only one map or jsontext.Value can be embedded in struct `example.com/errchkjson/jsonv2/structs.twoFallbacksBoth`
+structs/structs.go:184:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `encoding/json/jsontext.Value` found
+structs/structs.go:185:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `encoding/json/jsontext.Value` found
+structs/structs.go:186:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:187:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:188:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:189:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe type `time.Time` found
+structs/structs.go:194:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/structs.unexportedRegular126` found
+structs/structs.go:195:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/structs.unexportedRegular127` found
+structs/structs.go:196:9:errchkjson::`encoding/json/v2.Marshal` for unsupported field `isZeroOnly` of unexported type with methods for JSON encoding found
+structs/structs.go:198:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:units` on field `D` found
+structs/structs.go:199:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:RFC3339` on field `D` found: invalid value for type `time.Duration`
+structs/structs.go:200:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:sec` on field `D` found
+structs/structs.go:201:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:base64` on field `P` found
+structs/structs.go:202:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/structs.selfPtr` found
+structs/structs.go:203:9:errchkjson::`encoding/json/v2.Marshal` for unsupported duplicate JSON object name `é` in struct `example.com/errchkjson/jsonv2/structs.escapedNames` found
+structs/structs.go:204:9:errchkjson::`encoding/json/v2.Marshal` for unsupported JSON object name with invalid UTF-8 on field `A` found
+structs/structs.go:205:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `'\\xff'` on field `A` found: malformed option
+structs/structs.go:206:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:'\\xff'` on field `T` found
+structs/structs.go:207:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'\\xff'` on field `A` found
+structs/structs.go:208:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `İnline` on field `A` found: invalid spelling of `inline`
+structs/structs.go:209:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'a,b'` on field `A` found
+structs/structs.go:210:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:'2006-01-02, 15:04'` on field `T` found
+structs/structs.go:211:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:212:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:213:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe type `time.Time` found
+structs/structs.go:215:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:216:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsafe JSON object name `-` on field `A` found
+structs/structs.go:217:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsupported embedded field `N` found: only one map or jsontext.Value can be embedded in struct `example.com/errchkjson/jsonv2/structs.twoFallbacksBoth`
+structs/structs.go:218:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsafe type `encoding/json/jsontext.Value` found
+structs/structs.go:219:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe struct tag option `format:RFC3339` on field `T` found
+structs/structs.go:240:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:135:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:141:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:146:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:151:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:156:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:171:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:175:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:183:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:189:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:192:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:198:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:203:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:205:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:207:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:209:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:211:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:221:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+upstream/jsonv2/a.go:222:2:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+upstream/jsonv2/a.go:227:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked
+upstream/jsonv2/a.go:240:2:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:241:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:250:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:255:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+upstream/jsonv2/a.go:258:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.namedString` found
+upstream/jsonv2/a.go:261:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:264:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.namedString` as map key found
+upstream/jsonv2/a.go:267:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:270:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `example.com/errchkjson/jsonv2/upstream/jsonv2.aliasDuration` found
+upstream/jsonv2/a.go:272:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `example.com/errchkjson/jsonv2/upstream/jsonv2.aliasDuration` found
+upstream/jsonv2/a.go:274:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.aliasDuration` as map key found
+upstream/jsonv2/a.go:279:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `string` on field `S` found
+upstream/jsonv2/a.go:284:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `string` on field `I` found
+upstream/jsonv2/a.go:289:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `string` on field `B` found
+upstream/jsonv2/a.go:292:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` as map key found
+upstream/jsonv2/a.go:295:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:298:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `any` found
+upstream/jsonv2/a.go:301:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:302:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:313:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:314:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:315:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:316:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:317:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `time.Duration` as map key found
+upstream/jsonv2/a.go:318:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:319:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:326:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:RFC3339` on field `When` found
+upstream/jsonv2/a.go:331:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:nano` on field `D` found
+upstream/jsonv2/a.go:340:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'a,b'` on field `I` found
+upstream/jsonv2/a.go:347:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'a'` on field `I` found
+upstream/jsonv2/a.go:352:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:foo` on field `I` found: invalid value for type `int`
+upstream/jsonv2/a.go:358:9:errchkjson::`encoding/json/v2.Marshal` for unsupported JSON object name `a'b` on field `I` found
+upstream/jsonv2/a.go:363:9:errchkjson::`encoding/json/v2.Marshal` for unsupported JSON object name `a\\b` on field `I` found
+upstream/jsonv2/a.go:368:9:errchkjson::`encoding/json/v2.Marshal` for unsupported JSON object name `a"b` on field `I` found
+upstream/jsonv2/a.go:375:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:381:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `string` on field `B` found
+upstream/jsonv2/a.go:386:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `string` on field `S` found
+upstream/jsonv2/a.go:392:9:errchkjson::`encoding/json/v2.Marshal` for unsupported duplicate JSON object name `x` in struct `struct{A int "json:\\"x\\""; B int "json:\\"x\\""}` found
+upstream/jsonv2/a.go:398:9:errchkjson::`encoding/json/v2.Marshal` for unsupported duplicate JSON object name `X` in struct `struct{X int; Y int "json:\\"X\\""}` found
+upstream/jsonv2/a.go:401:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct `example.com/errchkjson/jsonv2/upstream/jsonv2.unexportedOnly` without exported fields found
+upstream/jsonv2/a.go:411:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag on unexported field `b` found
+upstream/jsonv2/a.go:412:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag on unexported field `b` found
+upstream/jsonv2/a.go:414:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:422:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag on unexported field `b` found
+upstream/jsonv2/a.go:429:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag on unexported field `b` found
+upstream/jsonv2/a.go:437:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:446:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:454:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:460:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:467:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct `struct{a int "xml:\\"a\\""}` without exported fields found
+upstream/jsonv2/a.go:475:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:481:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:488:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:494:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:499:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:505:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct `example.com/errchkjson/jsonv2/upstream/jsonv2.unexportedOnly` without exported fields found
+upstream/jsonv2/a.go:511:9:errchkjson::`encoding/json/v2.Marshal` for unsupported duplicate JSON object name `x` in struct `struct{example.com/errchkjson/jsonv2/upstream/jsonv2.inner "json:\\"x\\""; X int "json:\\"x\\""}` found
+upstream/jsonv2/a.go:517:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:524:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:532:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `EmbeddedInt` of non-struct type without JSON name found
+upstream/jsonv2/a.go:533:11:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `EmbeddedInt` of non-struct type without JSON name found
+upstream/jsonv2/a.go:535:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:541:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `EmbeddedInt` of non-struct type without JSON name found
+upstream/jsonv2/a.go:546:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `EmbeddedInt` of non-struct type without JSON name found
+upstream/jsonv2/a.go:551:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `EmbeddedSlice` of non-struct type without JSON name found
+upstream/jsonv2/a.go:556:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `EmbeddedIface` of non-struct type without JSON name found
+upstream/jsonv2/a.go:561:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:568:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `embeddedInt` of unexported non-struct type found
+upstream/jsonv2/a.go:569:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:575:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `embeddedInt` of unexported non-struct type found
+upstream/jsonv2/a.go:581:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:587:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `error` of unexported non-struct type found
+upstream/jsonv2/a.go:592:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct `example.com/errchkjson/jsonv2/upstream/jsonv2.unexportedOnly` without exported fields found
+upstream/jsonv2/a.go:595:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.marshalText` found
+upstream/jsonv2/a.go:598:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.marshalJSONTo` found
+upstream/jsonv2/a.go:599:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.marshalJSONTo` found
+upstream/jsonv2/a.go:602:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.marshalJSONTo` as map key found
+upstream/jsonv2/a.go:605:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.appendText` found
+upstream/jsonv2/a.go:610:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrMarshalJSON` found
+upstream/jsonv2/a.go:611:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrMarshalJSON` found
+upstream/jsonv2/a.go:613:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:617:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrMarshalText` found
+upstream/jsonv2/a.go:620:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrMarshalJSONTo` found
+upstream/jsonv2/a.go:623:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrAppendText` found
+upstream/jsonv2/a.go:626:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrMarshalJSON` found
+upstream/jsonv2/a.go:629:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrMarshalJSON` found
+upstream/jsonv2/a.go:634:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrMarshalJSONTo` found
+upstream/jsonv2/a.go:637:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrTextKey` as map key found
+upstream/jsonv2/a.go:638:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:642:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:647:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:657:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: options passed, safety of the encoding can not be determined
+upstream/jsonv2/a.go:662:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: options passed, safety of the encoding can not be determined
+upstream/jsonv2/a.go:671:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: options passed, safety of the encoding can not be determined
+upstream/jsonv2/a.go:680:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:681:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:686:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `complex128` found
+upstream/jsonv2/a.go:689:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `func()` found
+upstream/jsonv2/a.go:692:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `unsafe.Pointer` found
+upstream/jsonv2/a.go:698:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `bool` as map key found
+upstream/jsonv2/a.go:699:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `bool` as map key found
+upstream/jsonv2/a.go:703:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `example.com/errchkjson/jsonv2/upstream/jsonv2.structKey` as map key found
+upstream/jsonv2/a.go:704:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `example.com/errchkjson/jsonv2/upstream/jsonv2.structKey` as map key found
+upstream/jsonv2/a.go:708:6:errchkjson::`encoding/json/v2.MarshalWrite` for unsupported type `chan int` found
+upstream/jsonv2/a.go:713:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:735:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `` on field `A` found: malformed option
+upstream/jsonv2/a.go:739:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `` on field `A` found: malformed option
+upstream/jsonv2/a.go:743:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `'omitempty'` on field `A` found: malformed option
+upstream/jsonv2/a.go:747:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `omitempty:x` on field `A` found: malformed option
+upstream/jsonv2/a.go:751:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `omitEmpty` on field `A` found: invalid spelling of `omitempty`
+upstream/jsonv2/a.go:755:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `omit_empty` on field `A` found: invalid spelling of `omitempty`
+upstream/jsonv2/a.go:759:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `OMITZERO` on field `A` found: invalid spelling of `omitzero`
+upstream/jsonv2/a.go:763:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `omitempty` on field `A` found: duplicate option
+upstream/jsonv2/a.go:767:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `case:foo` on field `A` found: invalid value, only `case:ignore` and `case:strict` are supported
+upstream/jsonv2/a.go:771:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `case` on field `A` found: invalid value, only `case:ignore` and `case:strict` are supported
+upstream/jsonv2/a.go:775:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `case:strict` on field `A` found: duplicate option
+upstream/jsonv2/a.go:779:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format` on field `A` found: missing value for `format`
+upstream/jsonv2/a.go:783:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `A` found: type `int` must be a struct, a map with string key or jsontext.Value
+upstream/jsonv2/a.go:787:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `A` found: type `[]int` must be a struct, a map with string key or jsontext.Value
+upstream/jsonv2/a.go:791:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `F` found: option `omitzero` is not allowed, only `embed` is supported
+upstream/jsonv2/a.go:795:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `inner` found: JSON object name `x` is not allowed
+upstream/jsonv2/a.go:799:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `inner` found: option `omitempty` is not allowed, only `embed` is supported
+upstream/jsonv2/a.go:803:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `inner` found: option `case` is not allowed, only `embed` is supported
+upstream/jsonv2/a.go:804:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `` on field `A` found: malformed option
+upstream/jsonv2/a.go:806:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:808:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:810:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:817:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:822:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:827:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:832:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:837:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:845:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe duplicate JSON object name `F` in struct `struct{F example.com/errchkjson/jsonv2/upstream/jsonv2.inner "json:\\",embed\\""; G int "json:\\"F\\""}` found
+upstream/jsonv2/a.go:851:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:856:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:861:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:871:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `*int` as map key found
+upstream/jsonv2/a.go:876:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `*example.com/errchkjson/jsonv2/upstream/jsonv2.namedString` as map key found
+upstream/jsonv2/a.go:886:11:errchkjson::`encoding/json.Marshal` for unsupported type `*int` as map key found
+upstream/jsonv2/a.go:904:15:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:911:5:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:912:8:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:916:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: options passed, safety of the encoding can not be determined
+upstream/jsonv2/a.go:926:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+upstream/jsonv2/a.go:927:2:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+upstream/jsonv2/a.go:932:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:936:6:errchkjson::`encoding/json/v2.MarshalWrite` for unsupported type `chan int` found
+upstream/jsonv2/a.go:938:6:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked
+upstream/jsonv2/a.go:940:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: options passed, safety of the encoding can not be determined
+upstream/jsonv2/a.go:944:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: options passed, safety of the encoding can not be determined
+upstream/jsonv2/a.go:981:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `unmarshalJSONBase` found: type `example.com/errchkjson/jsonv2/upstream/jsonv2.unmarshalJSONBase` must not implement marshal or unmarshal methods
+upstream/jsonv2/a.go:982:11:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `unmarshalJSONBase` found: type `example.com/errchkjson/jsonv2/upstream/jsonv2.unmarshalJSONBase` must not implement marshal or unmarshal methods
+upstream/jsonv2/a.go:988:9:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `UnmarshalTextBase` found: type `example.com/errchkjson/jsonv2/upstream/jsonv2.UnmarshalTextBase` must not implement marshal or unmarshal methods
+upstream/jsonv2/a.go:993:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `F` found: type `example.com/errchkjson/jsonv2/upstream/jsonv2.UnmarshalJSONFromBase` must not implement marshal or unmarshal methods
+upstream/jsonv2/a.go:998:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `M` found: map key type `example.com/errchkjson/jsonv2/upstream/jsonv2.unmarshalTextKey` must not implement marshal or unmarshal methods
+upstream/jsonv2/a.go:1004:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `encoding/json/jsontext.Value` found
+upstream/jsonv2/a.go:1010:9:errchkjson::`encoding/json/v2.Marshal` for unsupported field `unmarshalJSONBase` of unexported type with methods for JSON encoding found
+upstream/jsonv2/a.go:1015:9:errchkjson::`encoding/json/v2.Marshal` for unsupported field `isZeroInner` of unexported type with methods for JSON encoding found
+upstream/jsonv2/a.go:1020:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1026:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1032:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1045:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `X` found: type `int` must be a struct, a map with string key or jsontext.Value
+upstream/jsonv2/a.go:1050:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `X` found: type `example.com/errchkjson/jsonv2/upstream/jsonv2.inner` must be a map with string key or jsontext.Value for option `unknown`
+upstream/jsonv2/a.go:1055:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `X` found: options `inline` and `unknown` can not be combined
+upstream/jsonv2/a.go:1060:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `X` found: JSON object name `x` is not allowed
+upstream/jsonv2/a.go:1065:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `Inline` on field `X` found: invalid spelling of `inline`
+upstream/jsonv2/a.go:1070:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1076:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `encoding/json/jsontext.Value` found
+upstream/jsonv2/a.go:1081:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1101:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `foo` on field `A` found: duplicate option
+upstream/jsonv2/a.go:1106:9:errchkjson::`encoding/json/v2.Marshal` for unsupported JSON object name with invalid UTF-8 on field `A` found
+upstream/jsonv2/a.go:1107:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1112:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1116:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1120:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `*[2]byte` as map key found
+upstream/jsonv2/a.go:1123:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `[2]example.com/errchkjson/jsonv2/upstream/jsonv2.namedByte` as map key found
+upstream/jsonv2/a.go:1127:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `[2]int` as map key found
+upstream/jsonv2/a.go:1130:11:errchkjson::`encoding/json.Marshal` for unsupported type `[2]byte` as map key found
+upstream/jsonv2/a.go:1135:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.recursiveMapV2` found
+upstream/jsonv2/a.go:1140:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.recursiveSliceV2` found
+upstream/jsonv2/a.go:1155:12:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:1157:41:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:1163:10:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:1165:19:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1171:13:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:1176:17:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1177:17:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1179:10:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:1186:18:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1201:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.selfPtrKey` as map key found
+upstream/jsonv2/a.go:1213:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.selfPtr` found
+upstream/jsonv2/a.go:1224:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+upstream/jsonv2/a.go:1229:11:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1241:12:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1248:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `func()` found
+upstream/jsonv2/a.go:1257:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1279:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1280:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1284:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1285:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1291:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1292:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1297:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1303:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `func()` found
+upstream/jsonv2/a.go:1304:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `func()` found
+upstream/jsonv2/a.go:1309:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1315:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `func()` found
+upstream/jsonv2/a.go:1319:11:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1375:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.node` found
+upstream/jsonv2/a.go:1379:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.node` found
+upstream/jsonv2/a.go:1382:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.node` found
+upstream/jsonv2/a.go:1385:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.treeNode` found
+upstream/jsonv2/a.go:1388:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.mutualA` found
+upstream/jsonv2/a.go:1391:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.genericList[int]` found
+upstream/jsonv2/a.go:1394:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.selfPtr` found
+upstream/jsonv2/a.go:1398:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1403:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1408:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.node` found
+upstream/jsonv2/a.go:1604:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1611:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1618:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1625:11:errchkjson::`encoding/json.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1631:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1635:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1639:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1645:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1649:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1655:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1659:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1663:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.embedSelfNamed` found
+upstream/jsonv2/a.go:1666:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe recursive type `example.com/errchkjson/jsonv2/upstream/jsonv2.embedRecursiveField` found
+upstream/jsonv2/a.go:1673:11:errchkjson::`encoding/json/v2.Marshal` for unsupported duplicate JSON object name `A` in struct `example.com/errchkjson/jsonv2/upstream/jsonv2.embeddedBroken` found
+upstream/jsonv2/a.go:1679:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1680:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1686:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1691:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1692:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1696:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1698:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1702:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:1709:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:1714:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:1725:9:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1726:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1733:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1743:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1750:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1761:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1768:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1777:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `X` found: type `chan int` must be a struct, a map with string key or jsontext.Value
+upstream/jsonv2/a.go:1782:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `X` found: type `chan int` must be a struct, a map with string key or jsontext.Value
+upstream/jsonv2/a.go:1787:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'X'` on field `X` found
+upstream/jsonv2/a.go:1792:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:1801:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1807:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1813:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1822:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe embedded field `X` found: type `chan int` must be a struct, a map with string key or jsontext.Value
+upstream/jsonv2/a.go:1829:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe embedded field `X` found: type `chan int` must be a struct, a map with string key or jsontext.Value
+upstream/jsonv2/a.go:1842:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:1850:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:1858:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:1869:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:1877:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'C'` on field `X` found
+upstream/jsonv2/a.go:1885:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:1893:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:1901:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:1911:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1922:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:1930:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1936:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1942:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:1954:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag on unexported field `a` found
+upstream/jsonv2/a.go:1963:11:errchkjson::`encoding/json/v2.Marshal` for unsupported duplicate JSON object name `x` in struct `struct{A int "json:\\"x\\""; B int "json:\\"x\\""}` found
+upstream/jsonv2/a.go:1973:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+upstream/jsonv2/a.go:1981:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+upstream/jsonv2/a.go:1989:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsupported type `chan int` found
+upstream/jsonv2/a.go:1996:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:2005:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` as map key found
+upstream/jsonv2/a.go:2013:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `chan int` found
+upstream/jsonv2/a.go:2020:11:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `B` found: only one map or jsontext.Value can be embedded in struct `struct{A map[string]int "json:\\",embed,inline\\""; B map[string]int "json:\\",embed,inline\\""}`
+upstream/jsonv2/a.go:2028:11:errchkjson::`encoding/json/v2.Marshal` for unsupported embedded field `inner` found: option `omitempty` is not allowed, only `embed` is supported
+upstream/jsonv2/a.go:2037:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `inner` found: JSON object name `x` is not allowed
+upstream/jsonv2/a.go:2053:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:units` on field `D` found
+upstream/jsonv2/a.go:2063:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe duplicate JSON object name `Inner` in struct `struct{Inner example.com/errchkjson/jsonv2/upstream/jsonv2.inner "json:\\",embed\\""; B int "json:\\"Inner\\""}` found
+upstream/jsonv2/a.go:2072:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `'x y'` on field `A` found: malformed option
+upstream/jsonv2/a.go:2080:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'a,b'` on field `A` found
+upstream/jsonv2/a.go:2089:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `Embed` on field `A` found: invalid spelling of `embed`
+upstream/jsonv2/a.go:2096:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `Inline` on field `B` found: invalid spelling of `inline`
+upstream/jsonv2/a.go:2106:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe struct tag option `Embed` on field `A` found: invalid spelling of `embed`
+upstream/jsonv2/a.go:2112:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe JSON object name `-` on field `A` found
+upstream/jsonv2/a.go:2121:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe struct tag option `Embed` on field `A` found: invalid spelling of `embed`
+upstream/jsonv2/a.go:2122:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe struct tag option `Embed` on field `A` found: invalid spelling of `embed`
+upstream/jsonv2/a.go:2130:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe embedded field `inner` found: type `example.com/errchkjson/jsonv2/upstream/jsonv2.inner` must be a map with string key or jsontext.Value for option `unknown`
+upstream/jsonv2/a.go:2139:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `` on field `A` found: malformed option
+upstream/jsonv2/a.go:2149:9:errchkjson::`encoding/json/v2.Marshal` for unsupported duplicate JSON object name `A` in struct `struct{A int; B int "json:\\"A\\""}` found
+upstream/jsonv2/a.go:2150:11:errchkjson::`encoding/json/v2.Marshal` for unsupported duplicate JSON object name `A` in struct `struct{A int; B int "json:\\"A\\""}` found
+upstream/jsonv2/a.go:2158:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:units` on field `D` found
+upstream/jsonv2/a.go:2165:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:units` on field `D` found
+upstream/jsonv2/a.go:2174:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `'x,y'` on field `A` found: malformed option
+upstream/jsonv2/a.go:2181:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:'2006-01-02, 15:04'` on field `T` found
+upstream/jsonv2/a.go:2190:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `'x` on field `A` found: malformed option
+upstream/jsonv2/a.go:2196:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:'a` on field `T` found: malformed value for `format`
+upstream/jsonv2/a.go:2204:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `'x` on field `A` found: malformed option
+upstream/jsonv2/a.go:2210:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `'x` on field `A` found: malformed option
+upstream/jsonv2/a.go:2216:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `'x-'y` on field `A` found: malformed option
+upstream/jsonv2/a.go:2222:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `'x\\qy'` on field `A` found: malformed option
+upstream/jsonv2/a.go:2228:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:'abc` on field `A` found: malformed value for `format`
+upstream/jsonv2/a.go:2234:11:errchkjson::`encoding/json/v2.Marshal` for unsupported JSON object name `'abc` on field `A` found
+upstream/jsonv2/a.go:2240:11:errchkjson::`encoding/json/v2.Marshal` for unsupported JSON object name `'a'b` on field `A` found
+upstream/jsonv2/a.go:2248:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `'x\\'y'` on field `A` found: malformed option
+upstream/jsonv2/a.go:2255:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:''` on field `A` found
+upstream/jsonv2/a.go:2264:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `'x-y'` on field `A` found: duplicate option
+upstream/jsonv2/a.go:2272:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:` on field `A` found: malformed value for `format`
+upstream/jsonv2/a.go:2278:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x-y` on field `A` found: malformed value for `format`
+upstream/jsonv2/a.go:2284:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `omitempty` on field `A` found: the `format` option must be specified last
+upstream/jsonv2/a.go:2293:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe JSON object name `'a'` on field `A` found
+upstream/jsonv2/a.go:2303:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.marshalText` found
+upstream/jsonv2/a.go:2310:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+upstream/jsonv2/a.go:2317:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+upstream/jsonv2/a.go:2324:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+upstream/jsonv2/a.go:2331:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+upstream/jsonv2/a.go:2338:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `-` on field `A` found
+upstream/jsonv2/a.go:2347:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe JSON object name `-` on field `A` found
+upstream/jsonv2/a.go:2353:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct definition (rejected by all versions of encoding/json/v2) found: unsafe JSON object name `-` on field `A` found
+upstream/jsonv2/a.go:2379:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:2381:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:2383:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:2385:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:2387:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:2389:6:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked
+upstream/jsonv2/a.go:2392:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.constString` found
+upstream/jsonv2/a.go:2393:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `string` found
+upstream/jsonv2/a.go:2396:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.constMarshalText` found
+upstream/jsonv2/a.go:2399:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:2403:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: options passed, safety of the encoding can not be determined
+upstream/jsonv2/a.go:2407:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:2427:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `int`
+upstream/jsonv2/a.go:2433:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:'a b'` on field `A` found: invalid value for type `string`
+upstream/jsonv2/a.go:2439:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `*int`
+upstream/jsonv2/a.go:2445:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `int`
+upstream/jsonv2/a.go:2451:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `example.com/errchkjson/jsonv2/upstream/jsonv2.inner`
+upstream/jsonv2/a.go:2457:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `encoding/json/v2.Marshaler`
+upstream/jsonv2/a.go:2463:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `float64`
+upstream/jsonv2/a.go:2469:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:emitnull` on field `A` found: invalid value for type `[]byte`
+upstream/jsonv2/a.go:2475:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:base64` on field `A` found: invalid value for type `[]example.com/errchkjson/jsonv2/upstream/jsonv2.formatNamedByte`
+upstream/jsonv2/a.go:2481:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:base64` on field `A` found: invalid value for type `[]int`
+upstream/jsonv2/a.go:2487:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:emitnull` on field `A` found: invalid value for type `[2]int`
+upstream/jsonv2/a.go:2493:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `map[int]int`
+upstream/jsonv2/a.go:2499:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `time.Time`
+upstream/jsonv2/a.go:2505:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `time.Duration`
+upstream/jsonv2/a.go:2512:11:errchkjson::`encoding/json/v2.Marshal` for unsupported type `time.Duration` found
+upstream/jsonv2/a.go:2519:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:nonfinite` on field `A` found
+upstream/jsonv2/a.go:2534:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:base64` on field `A` found
+upstream/jsonv2/a.go:2542:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:''` on field `A` found
+upstream/jsonv2/a.go:2551:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:x` on field `A` found
+upstream/jsonv2/a.go:2560:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe struct tag option `format:x` on field `A` found
+upstream/jsonv2/a.go:2567:11:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `int`
+upstream/jsonv2/a.go:2598:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:2609:11:errchkjson::Error return value of `encoding/json/v2.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:2620:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:2630:9:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe JSON object name `'a'` on field `A` found
+upstream/jsonv2/a.go:2656:9:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `*example.com/errchkjson/jsonv2/upstream/jsonv2.cycleVersionsA`
+upstream/jsonv2/a.go:2657:12:errchkjson::`encoding/json/v2.Marshal` for unsupported struct tag option `format:x` on field `A` found: invalid value for type `*example.com/errchkjson/jsonv2/upstream/jsonv2.cycleVersionsA`
+upstream/jsonv2/a.go:2670:10:errchkjson::Error return value of `encoding/json/v2.Marshal` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:2674:7:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:2679:7:errchkjson::Error return value of `encoding/json/v2.MarshalEncode` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:2704:2:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:2705:8:errchkjson::Error return value of `encoding/json/v2.MarshalWrite` is not checked: unsafe type `float64` found
+upstream/jsonv2/a.go:2713:12:errchkjson::Error return value of `encoding/json.Marshal` is checked but passed argument is safe
+upstream/jsonv2/a.go:2715:9:errchkjson::Error return value of `encoding/json.Marshal` is not checked: unsafe type `example.com/errchkjson/jsonv2/upstream/jsonv2.ptrMarshalJSONTo` found

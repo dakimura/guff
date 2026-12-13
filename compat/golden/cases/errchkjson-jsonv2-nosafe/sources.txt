@@ -1,4 +1,5 @@
-# The errchkjson-jsonv2 fixture; only the setting differs.
+# The errchkjson-jsonv2 fixtures; only the setting differs.
 calls/calls.go  crates/guff-error/tests/testdata/errchkjson/jsonv2/calls.go
+structs/structs.go  crates/guff-error/tests/testdata/errchkjson/jsonv2/structs.go
 # Upstream v0.5.0 testdata for omit-safe (vendored).
 upstream/jsonv2nosafe/a.go  crates/guff-error/tests/testdata/errchkjson/upstream/jsonv2nosafe/a.go
