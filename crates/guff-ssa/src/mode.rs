@@ -46,6 +46,16 @@ impl BuilderMode {
     /// whose in-place fill needs the buffer. Set by `buildir`. Has no letter
     /// in [`BuilderMode::set`].
     pub const IR_COMPLIT_STOREBUF: Self = Self(1 << 10);
+    /// guff-only, not in go/ssa: compute the index mode of a type-parameter
+    /// operand as honnef's IR (go/ir v0.8.2 `indexType`) does, folding the
+    /// terms' modes with a `meet` that returns the maximum
+    /// ([`index_type_meet_max`](crate::typeset::index_type_meet_max)).
+    /// x/tools v0.53's go/ssa takes the minimum: `x[i]` for `T ~string |
+    /// ~[]byte` is an `Index` there and an `IndexAddr` + load in go/ir, and
+    /// for `T ~[2]byte | ~[]byte` go/ssa copies `x` into a local first.
+    /// Builds for go/ssa-based linters leave this off. Set by `buildir`. Has
+    /// no letter in [`BuilderMode::set`].
+    pub const IR_INDEX_MEET_MAX: Self = Self(1 << 11);
 
     /// Returns `true` if `self` contains all of the flags in `other`.
     pub fn contains(&self, other: Self) -> bool {

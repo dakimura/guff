@@ -1,8 +1,8 @@
 //! Type-set utility tests (Milestone E, chunk E09).
 //!
 //! Exercises the go/ssa `typeset.go` port: `typeset`/`typeset_pairs`,
-//! `typeset_is_empty`, `under_is`, `is_bytestring`, and `index_type` +
-//! `IndexMode::meet`.
+//! `typeset_is_empty`, `under_is`, `is_bytestring`, and `index_type` with the
+//! `IndexMode` chain order its type-set fold takes the minimum of.
 
 use guff_ssa::typeset::{
     index_type, is_bytestring, typeset_is_empty, typeset_pairs, under_is, IndexMode,
@@ -226,17 +226,14 @@ fn test_index_type() {
     );
 }
 
-/// The `IndexMode` meet semi-lattice.
+/// The non-map chain of the `IndexMode` semi-lattice is ordered so that its
+/// meet is `min` (x/tools v0.53.0 `indexType`: `mode = min(mode, m)`).
 #[test]
-fn test_index_mode_meet() {
+fn test_index_mode_chain_order() {
     use IndexMode::*;
-    // Map is incompatible with anything but itself.
-    assert_eq!(Var.meet(Map), Invalid);
-    assert_eq!(Map.meet(Var), Invalid);
-    assert_eq!(Map.meet(Map), Map);
-    // Otherwise, the more-constrained (larger) mode wins.
-    assert_eq!(Value.meet(ArrVar), ArrVar);
-    assert_eq!(ArrVar.meet(Var), Var);
-    assert_eq!(Invalid.meet(Value), Value);
-    assert_eq!(Var.meet(Var), Var);
+    assert!(Invalid < Value);
+    assert!(Value < ArrVar);
+    assert!(ArrVar < Var);
+    assert_eq!(Var.min(ArrVar), ArrVar);
+    assert_eq!(ArrVar.min(Value), Value);
 }

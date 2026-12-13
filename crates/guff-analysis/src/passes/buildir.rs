@@ -290,6 +290,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // one store of its `CompositeValue`; x/tools v0.52's go/ssa interleaves
     // the element stores with their evaluation. This IR is staticcheck's.
     mode |= BuilderMode::IR_COMPLIT_STOREBUF;
+    // honnef's IR (go/ir v0.8.2 `indexType`) folds a type parameter's index
+    // modes with the max-returning `meet` that x/tools v0.53 replaced with
+    // `min`. The go/ssa linters reading this IR cannot tell: every shape
+    // that differs has a string or array term, so T is not nillable and
+    // nilness holds no nil fact for the operand, and the only Alloc the min
+    // form adds has a type-parameter element (not a struct or array, so
+    // unusedwrite skips it).
+    mode |= BuilderMode::IR_INDEX_MEET_MAX;
     // go/ssa drops the statements after a call that cannot return, and every
     // linter downstream of `buildssa` sees the IR that way. `ctrlflow` is what
     // knows which calls those are. (Go: `buildssa`'s

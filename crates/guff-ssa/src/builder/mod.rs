@@ -961,14 +961,9 @@ impl<'a> Builder<'a> {
         ie: &guff::ast::IndexExpr,
         escaping: bool,
     ) -> Box<dyn LValue> {
-        use crate::typeset::{index_type, IndexMode};
+        use crate::typeset::IndexMode;
         let xt = self.type_of(ie.x.id());
-        let (elem, mode) = index_type(
-            &mut self.prog.type_arena,
-            &self.prog.object_arena,
-            &self.prog.package_arena,
-            xt,
-        );
+        let (elem, mode) = self.index_type_of(xt);
         let Some(elem) = elem else {
             // Incomplete type info / non-indexable — placeholder address.
             let typ = self.prog.basic_type(BasicKind::Invalid);
@@ -983,8 +978,7 @@ impl<'a> Builder<'a> {
         let pos = ie.lbrack;
         match mode {
             IndexMode::Map => {
-                let u = xt.underlying(&self.prog.type_arena);
-                let key = guff_types::map_key(&self.prog.type_arena, u);
+                let key = self.map_key_or_invalid(xt);
                 let m = self.expr(&ie.x);
                 let k_raw = self.expr(&ie.index);
                 let fid = self.func_id;
