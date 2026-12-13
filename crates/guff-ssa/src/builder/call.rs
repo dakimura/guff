@@ -356,6 +356,21 @@ impl<'a> Builder<'a> {
             return self.emit_new_builtin(e);
         }
 
+        // len or cap of an array or *array is based on the type, not the
+        // value, which may be nil. The value is still evaluated for its
+        // effects. (If it had none, go/types folded the whole call to a
+        // constant and the builder never gets here.)
+        if self.is_builtin_named(c.value, "len") || self.is_builtin_named(c.value, "cap") {
+            if let Some(arg) = e.args.first() {
+                let t = self.type_of(arg.id());
+                if let Some(n) = self.array_len_of(t) {
+                    self.expr(arg); // for effects only
+                    return self.int_const(n);
+                }
+            }
+            // Otherwise treat as normal.
+        }
+
         self.emit_call_args(e, &mut c);
 
         let typ = match self.prog.info.types.get(&e.id) {

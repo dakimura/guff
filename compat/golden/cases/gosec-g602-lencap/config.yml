@@ -1,0 +1,23 @@
+# Golden case: G602 with indices from len/cap of arrays (PHASE10-LEDGER xtools
+# #28). go/ssa folds len/cap of an array or *array operand to the array length
+# when the operand has a call or receive in it (go/types leaves those
+# non-constant); x/tools v0.53 (`arrayLen`) also folds type parameters whose
+# terms are all arrays or *arrays of one length. guff-ssa folded neither, so
+# gosec saw a `len` call and never reported. 2.15.0 13 findings / 2.16.0 19.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G602
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m

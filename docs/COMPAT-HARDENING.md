@@ -40332,3 +40332,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - tag を解釈文字列で書いて生のバイトを置く形（`A int "json:\"\xff\""`、エスケープ 1 段）は、上流でも `strconv.Unquote` がそのバイトを U+FFFD にするので invalid UTF-8 にならない（2.16.0 で 0 件、guff も 0 件を確認）。
 - これで PHASE10 の errchkjson 行は全部 done。
 
+
+### 2026-12-14 — go/ssa: 配列の len/cap を定数に畳む（Phase 10 xtools #28）
+
+- go/ssa の `builder.builtin` は、`len(x)`／`cap(x)` の x が array か *array なら、x を副作用のためだけに評価して配列長の定数を返す（x に呼び出しや受信が無ければ go/types が式ごと定数にするので、ここに来るのは `len(f())`・`cap(<-c)`・型パラメータの x）。**guff-ssa はこの枝を持っておらず、非型パラメータの基本形も `len` 呼び出しのままだった**（既存差）。call.rs に移植した。
+- x/tools v0.53.0 は判定を `arrayLen` に替えた：TypeSetOf の全 term が、Unpointer して同じ長さの array なら畳む（`~[3]int | ~*[3]int`、`~[3]int | ~[3]int8`、`A | *A` も畳む）。v0.52.0 と honnef go/ir v0.8.2（staticcheck）は `CoreType(Deref(t))` が array のときだけ。guff-ssa に `array_len_of`（v0.53）と `array_len_of_core_type`（v0.52／go/ir）を置き、`buildir` は新フラグ `IR_LEN_CORE_TYPE` で go/ir 側に寄せた（`IR_INDEX_MEET_MAX` と同じ扱い）。
+- 既存差（セルフレビューで発見）: `builder.expr` が、builder 自身が定数に畳んだ値（`Value::Const`）に DebugRef を付けていなかった。go/ssa が DebugRef を省くのは go/types が畳んだ式（先頭の早期 return）と、nil・const・builtin の ident だけ。畳んだ `len(f())` の `; *ast.CallExpr … is 3`、`[]int(nil)`・`E(nil)`・`(func())(nil)` などの nil 変換の `is nil` が欠けていた。フィルタを Builtin だけにした（ident の除外は `emit_debug_ref` が持つ）。
+- 測定: 30 形を ssadump v0.53.0／v0.52.0 と突き合わせた（`guff-ssa/tests/len_cap_array_v053_test.rs`、命令列は通常と GLOBAL_DEBUG、DebugRef は -build=DF と新旧両モード、nil 変換など 12 形の DebugRef）。修正前は v0.53 側 14 形×2 モードが落ちる。lint に出るのは gosec G602（定数の添字・make の長さ）：自作 `g602-lencap/lencap.go` は 2.15.0 13 件 / 2.16.0 19 件 / 旧 guff **0 件** → 19 件で位置・文言とも一致。golden `gosec-g602-lencap` を新設。
