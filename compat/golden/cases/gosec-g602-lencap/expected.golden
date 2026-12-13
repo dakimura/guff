@@ -1,0 +1,27 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-g602-lencap
+# Produced by running golangci-lint on compat/golden/cases/gosec-g602-lencap/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+lencap/lencap.go:20:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:25:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:30:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:35:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:40:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:45:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:50:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:55:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:75:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:80:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:85:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:90:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:95:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:100:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:107:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:115:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:130:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:135:10:gosec:low:G602: slice index out of range
+lencap/lencap.go:140:10:gosec:low:G602: slice index out of range

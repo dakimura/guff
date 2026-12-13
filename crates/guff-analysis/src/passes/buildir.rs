@@ -298,6 +298,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // form adds has a type-parameter element (not a struct or array, so
     // unusedwrite skips it).
     mode |= BuilderMode::IR_INDEX_MEET_MAX;
+    // honnef's IR (go/ir v0.8.2 `builder.builtin`) folds `len`/`cap` to a
+    // constant only when the core type of the dereferenced operand is an
+    // array, as x/tools v0.52 did; v0.53's `arrayLen` also folds type sets
+    // such as `~[N]E | ~*[N]E` that have no core type.
+    mode |= BuilderMode::IR_LEN_CORE_TYPE;
     // go/ssa drops the statements after a call that cannot return, and every
     // linter downstream of `buildssa` sees the IR that way. `ctrlflow` is what
     // knows which calls those are. (Go: `buildssa`'s

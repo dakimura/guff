@@ -69,9 +69,12 @@ impl<'a> Builder<'a> {
         } else {
             self.expr0(e)
         };
-        // go/ssa returns early for constant expressions before emitting a
-        // DebugRef; constant and builtin results stand in for that here.
-        if !matches!(v, Value::Const(_) | Value::Builtin(_)) {
+        // go/ssa returned early above for expressions go/types folded. A
+        // Const reaching here is one the builder folded itself (`len(f())`
+        // of an array, a conversion of `nil`), and go/ssa records it like any
+        // other value. Nil, constant and builtin identifiers are skipped by
+        // `emit_debug_ref`; a Builtin value only comes from such an ident.
+        if !matches!(v, Value::Builtin(_)) {
             self.emit_debug_ref(e, v, false);
         }
         v
@@ -551,6 +554,18 @@ impl<'a> Builder<'a> {
             crate::typeset::index_type
         };
         f(&mut self.prog.type_arena, &self.prog.object_arena, &self.prog.package_arena, xt)
+    }
+
+    /// The constant length `len`/`cap` of a value of type `t` folds to — go/ssa's
+    /// `arrayLen`, or go/ir's core-type check under
+    /// [`BuilderMode::IR_LEN_CORE_TYPE`](crate::mode::BuilderMode::IR_LEN_CORE_TYPE).
+    pub(crate) fn array_len_of(&mut self, t: guff_types::TypeId) -> Option<i64> {
+        let f = if self.prog.mode.contains(crate::mode::BuilderMode::IR_LEN_CORE_TYPE) {
+            crate::typeset::array_len_of_core_type
+        } else {
+            crate::typeset::array_len_of
+        };
+        f(&mut self.prog.type_arena, &self.prog.object_arena, &self.prog.package_arena, t)
     }
 
     /// The key type of a map index operand of type `xt` — a map, or a type

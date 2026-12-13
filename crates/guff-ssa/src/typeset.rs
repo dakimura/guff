@@ -380,3 +380,83 @@ pub fn map_key_of(
         _ => None,
     }
 }
+
+/// The constant length of a value of type `typ` when every term of its type
+/// set, pointers stripped, is an array of one length: an array, a pointer to
+/// an array, or a type parameter such as `~[3]int | ~*[3]int` or
+/// `~[3]int | ~[3]int8`. `None` for anything else, including an unrestricted
+/// or empty type set. (Go: x/tools v0.53 `arrayLen`.)
+pub fn array_len_of(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+) -> Option<i64> {
+    let terms = guff_types::typeset::typeparams_type_set_of(arena, oarena, parena, typ)?;
+    let mut n: Option<i64> = None;
+    for (_, t) in terms {
+        // typesinternal.Unpointer(u).Underlying(), u = term.Type().Underlying().
+        let u = unalias(arena, t.underlying(arena));
+        let elem = match arena.get(u) {
+            TypeData::Pointer(_) => pointer_elem(arena, u),
+            _ => u,
+        };
+        let arr = elem.underlying(arena);
+        if !matches!(arena.get(arr), TypeData::Array(_)) {
+            return None;
+        }
+        let len = guff_types::array_len(arena, arr);
+        if n.is_some_and(|n| n != len) {
+            return None;
+        }
+        n = Some(len);
+    }
+    n
+}
+
+/// [`array_len_of`] as x/tools v0.52's go/ssa and honnef go/ir v0.8.2 decide
+/// it: the core type of `typ` dereferenced (through its core type when that
+/// is a pointer) must be an array. `~[3]int | ~*[3]int` and
+/// `~[3]int | ~[3]int8` have no core type, so they are not folded. Used by
+/// builds under [`BuilderMode::IR_LEN_CORE_TYPE`](crate::mode::BuilderMode::IR_LEN_CORE_TYPE)
+/// (`buildir`). (Go: `typeparams.CoreType(typeparams.Deref(t)).(*types.Array)`.)
+pub fn array_len_of_core_type(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+) -> Option<i64> {
+    let mut t = typ;
+    if let Some(c) = core_type(arena, oarena, parena, t) {
+        if matches!(arena.get(c), TypeData::Pointer(_)) {
+            t = pointer_elem(arena, c);
+        }
+    }
+    let c = core_type(arena, oarena, parena, t)?;
+    matches!(arena.get(c), TypeData::Array(_)).then(|| guff_types::array_len(arena, c))
+}
+
+/// The one underlying type every term of the type set of `typ` shares; for a
+/// type that is not a type parameter or interface, its underlying type.
+/// `None` for an unrestricted or empty type set, or terms whose underlying
+/// types differ. Channel terms that differ only in direction have no core
+/// type here (Go gives the restricted one); the only caller looks for
+/// pointers and arrays. (Go: `typeparams.CoreType`.)
+fn core_type(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+) -> Option<TypeId> {
+    let terms = guff_types::typeset::typeparams_type_set_of(arena, oarena, parena, typ)?;
+    let mut core: Option<TypeId> = None;
+    for (_, t) in terms {
+        let u = t.underlying(arena);
+        match core {
+            None => core = Some(u),
+            Some(c) if guff_types::identical(arena, oarena, parena, c, u) => {}
+            Some(_) => return None,
+        }
+    }
+    core
+}

@@ -56,6 +56,15 @@ impl BuilderMode {
     /// Builds for go/ssa-based linters leave this off. Set by `buildir`. Has
     /// no letter in [`BuilderMode::set`].
     pub const IR_INDEX_MEET_MAX: Self = Self(1 << 11);
+    /// guff-only, not in go/ssa: fold `len(x)`/`cap(x)` to a constant only
+    /// when the core type of `x`'s dereferenced type is an array, as honnef's
+    /// IR (go/ir v0.8.2 `builder.builtin`) and x/tools v0.52's go/ssa do.
+    /// x/tools v0.53's go/ssa (`arrayLen`) folds whenever every term of the
+    /// type set, pointers stripped, is an array of one length — also
+    /// `T ~[N]E | ~*[N]E` and `T ~[N]E | ~[N]F`, which have no core type.
+    /// Builds for go/ssa-based linters leave this off. Set by `buildir`. Has
+    /// no letter in [`BuilderMode::set`].
+    pub const IR_LEN_CORE_TYPE: Self = Self(1 << 12);
 
     /// Returns `true` if `self` contains all of the flags in `other`.
     pub fn contains(&self, other: Self) -> bool {
