@@ -1,0 +1,18 @@
+# Golden case: errchkjson's encoding/json/v2 calls under golangci's default
+# (omit-safe), where an unchecked error on a safe argument is reported. Same
+# fixture as errchkjson-jsonv2, plus upstream v0.5.0 testdata jsonv2nosafe.
+# Needs a go1.27 toolchain (`.go-version`).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errchkjson
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

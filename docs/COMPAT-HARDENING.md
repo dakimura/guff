@@ -40309,3 +40309,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 既存差: 型パラメータの map 添字（`m[k]`・`m[k] = v`・`v, ok := m[k]`）で key 型を underlying（interface）から引いて `changetype invalid type <- int` を出していた。上流の `CoreType(xt).(*types.Map).Key()` 相当（`map_key_of`）に直した。
 - 測定: 24 形を ssadump v0.53.0／v0.52.0 と突き合わせた（`guff-ssa/tests/index_type_typeparam_v053_test.rs`、通常と GLOBAL_DEBUG、新旧両モード）。同じ fixture を golangci-lint 2.15.0／2.16.0 の govet 全 analyzer・staticcheck・unparam・nilerr・nilnesserr・wastedassign・ineffassign・gosec にかけると両版とも 0 件。変わる形はどれも string か array の term を持つので値が nil にならず、コピー先の Alloc も配列型ではない（unusedwrite の対象外）。golden case は作っていない。
 - 次（同じ種類の既存差、未着手）: 型パラメータ型の composite literal（`T{1: 2}` で `T ~map[int]int`／`~[]int`）は `comp_lit` が underlying で分岐するので store が出ない（上流は `CoreType(typ)`）。
+
+### 2026-12-14 — errchkjson v0.5.0 の encoding/json/v2 呼び出し（Phase 10 linters-b errchkjson #4 の呼び出し分）
+
+- `jsonFuncs` に `encoding/json/v2.Marshal`・`MarshalWrite`（arg 1、常に omit-safe）・`MarshalEncode`（encoder の option があるので unsupported を demote）を足した。v2 の呼び出しは多値引数を展開し（`json.MarshalWrite(f())`）、encode する引数の後ろにさらに引数があれば型に関係なく「options passed, safety of the encoding can not be determined」を出す。`safeConstantArgV2`（valid UTF-8 の string 定数と float 定数は safe）と、ValueSpec の「checked but safe」抑止が v1 だけに効くことも移した。
+- `jsonSafe` の v2 分岐: addr を無視して pointer receiver の marshaler を常に数える、`time.Duration` は unsupported、string は（invalid UTF-8 で落ちるので）unsafe、1 段だけで判定する（compat 段無し＝再帰型は常に unsafe）。`jsonSafeMapKey` の v2 分岐（string・float・pointer・Duration は unsafe、`[N]byte` は safe）。
+- **DEFERRED**: v2 で struct に届いた呼び出しは何も報告しない（`SafeState::v2_struct`）。`jsonSafeStructV2`・`collectFieldsV2`・`checkJSONTagV2` と version error の機構が未移植で、v1 規則で代用すると偽陽性になるため。旧 guff は v2 の呼び出しを丸ごと見ていなかったので、この PR で増えるのは一致する行だけ。
+- 測定: 自作 fixture `jsonv2/calls.go`（約 90 形）は check true で 88 行、既定で 86 行が 2.16.0 と位置・文言まで一致した（旧バイナリでは 5 行と 6 行）。上流 testdata（2.16.0 との差、gcl-only/guff-only）: jsonv2nosafe 4/0 → 0/0、jsonv2 389/0 → 252/0、jsonv2noexport 8/0 → 8/0。v2_struct の位置に一時的に印を出して測ると、残る 260 行はすべてその位置にあった（＝非 struct の判定は全部一致）。golden `errchkjson-jsonv2`・`errchkjson-jsonv2-nosafe` は旧バイナリで 2 つとも赤になる。
