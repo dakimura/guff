@@ -134,6 +134,7 @@
 | 生成ファイル判定（`generated::is_generated`。formatter と `exclusions.generated` の両方が呼ぶ）が、ファイル全体を `String::from_utf8_lossy` で検証してから行に分けていたのを、`\n` で分けて 1 行ずつ lossy にする。走査は package 句の数行先で止まるので、残りの検証が丸ごと無駄だった（V9-66。仕事量） | — | — | 0（`generated.rs` の `lossy_lines` と呼び出し 2 箇所） | キャッシュの効いた run の instructions が prometheus 2.50〜2.52→2.43〜2.45G（−2.5%）・buildkit 2.53〜2.55→2.48〜2.50G（−1.8%）・cluster-api 3.25〜3.29→3.17〜3.21G（−2.2%）（全 15 ペア同符号）。wall は 0.07〜0.08s で中立。出力は 3 repo の warm と cold で一致 |
 | 複数 formatter の check キャッシュを、formatter ごとのレコード（1 ファイルにつき formatter 数だけ open／create）から、formatter の組とソースを鍵にした 1 本の合成レコードにまとめる（V9-67。仕事量） | — | — | 0（`fmt_cache.rs` の `get_multi`／`put_multi`、`check_file_multi`） | キャッシュの効いた run の instructions が prometheus 2.40〜2.77→2.12〜2.13G（−12%）・buildkit 2.42〜2.75→2.22〜2.23G（−8%）・cluster-api 3.13〜3.61→2.73〜2.75G（−13%）（全 15 ペア同符号）。cache 有りの cold も 102.9〜103.1→101.6〜101.8G（−1.3%、作るファイル 1,992→664）。wall は中立。出力は 3 repo の warm と cold で一致 |
 | issue キャッシュの鍵（グラフ鍵の package digest・self-hash・action id・direct/all の依存 hash）を、行ごとの `format!` で String を作ってから hasher に渡していたのを、同じバイト列を断片のまま渡す（整数は stack 上で 10 進化）。`deps` と `compiled_go_files` の複製、依存 hash の `String` 複製もやめる（V9-68。仕事量） | — | — | 0（`guff-runner/src/cache.rs` の `sha_line`・`decimal`） | キャッシュの効いた run の instructions が prometheus 2.12〜2.13→1.89〜1.90G（−11%）・buildkit 2.32〜2.33→2.08〜2.09G（−10%）・cluster-api 2.80→2.40〜2.41G（−14%）（r2〜r6 の全 15 ペア同符号）。wall は中立。出力と、キャッシュディレクトリのファイル名集合（＝鍵）は 3 repo で main と一致 |
+| キャッシュ鍵（グラフ鍵の package digest と self-hash）でファイルを並べるとき、全ファイルが同じディレクトリの素の名前なら `Path` の component 比較ではなくバイト比較で並べる（順序は同じ。V9-69。仕事量） | — | — | 0（`guff-runner/src/cache.rs` の `sort_paths`） | キャッシュの効いた run の instructions が prometheus 1,917〜1,922→1,906〜1,910M（−0.55%）・buildkit 2,089〜2,095→2,081〜2,084M（−0.48%）・cluster-api 2,397〜2,399→2,391〜2,394M（−0.23%）（全 24 ペア同符号）。wall は中立。出力とキャッシュのファイル名集合（＝鍵）は 3 repo で main と一致。同じ回に `stat` を減らす 2 案（`statat`、`getattrlistbulk`）は NO-GO |
 >
 > どれも「一番太いヴァリアント 1〜2 個が、全ヴァリアントの値段を決めていた」で、
 > 直し方も同じ（`Box` に入れる）、壊れる箇所も 1〜12 個と小さい。
@@ -2698,6 +2699,35 @@ V9-67 の「次の候補」の 1 つ目です。`graph_key_for_packages` は、�
 profile の `format_inner` 約 0.013s（CPU 約 7%）から見積もった以上に減りました。`u128` の `Display` が 128 bit 除算を桁ごとに呼ぶ分が、profile では `format_inner` の外に出ていたと見られます。wall は 0.07s の解像度では動きません（digest は rayon 内）。
 
 **次の候補**: `IssueCache::action_id` 0.026s（`self_hash` の open と読み込み）。`graph_key_for_packages` の `stat`（鍵の入力そのもの。減らすには鍵の設計を変える必要がある）。
+
+### V9-69 — warm run の残り：鍵のファイルソートをバイト比較に（**完了 / 2026-12-14。instructions −0.2〜−0.55%**）。`stat` と `self_hash` は NO-GO
+
+V9-68 の「次の候補」2 つを、prometheus warm の profile（CPU 合計 0.16s、threadCPUDelta 重み）で測り直しました。
+
+| 包含 | CPU | 中身 |
+|---|---:|---|
+| `stat`（`graph_key_for_packages` の `fs::metadata`） | 0.021s（13%） | グラフの全ファイル 13,820 本の stat。rayon 内 |
+| `IssueCache::action_id` → `self_hash` | 0.018s（11%） | root 118 package の全ファイルを開いて blake3。rayon 内（`cache setup+partition` 0.01s） |
+| `guff_fmt::runner::check_file_multi` の read | 0.015s（9%） | formatter キャッシュの鍵がソースの中身なので必須 |
+| `compare_components`＋`driftsort_main` | 0.004s（2.4%） | 上 2 つの鍵が package ごとにファイルを `Path` 順に並べる |
+
+**`stat` は NO-GO（実測）。** 同じ 13,820 本（`go list -deps -test` の GoFiles）を 10 周する scratch のベンチで、`fs::metadata`（stat）は 2.10G instructions・0.12s、package ごとにディレクトリを開いて `rustix::fs::statat` は 4.39G・0.27s（2.1 倍）、`getattrlistbulk` でディレクトリ単位に一括取得すると 6.77G・0.47s（3.2 倍）でした。macOS ではパス解決よりディレクトリを開いて読む費用のほうが大きく、標準ライブラリディレクトリには .go 以外の entry も多いためです。stat の回数を減らすには鍵の設計（mtime を信じる範囲）を変える必要があります。
+
+**`self_hash` の中身を registry から引く案（scout 案 (c)）は入れていません。** registry hit（＝全ファイルの len と mtime(ns) が一致）なら root の self-hash も registry に有りますが、それを使うと root の内容を読まずに鍵を作ることになります。同じ len のまま同じ mtime の tick の中で書き換えられた root ファイル（1 秒粒度のファイルシステム、mtime を保つ同期ツール）を、古い結果で返します。golangci は毎回内容を hash し、Go 自身も main module には mtime 前提の索引（modindex）を使いません。これは「速度のために無効化条件を緩める」意味論の変更なので、オーナーの判断なしには入れません。なお、registry の現在の map は `pkg_path` と `id` を同じ名前空間に入れていて、test variant が plain package の `pkg_path` 行を上書きします。`id` で引けば正しい値になるとは限らないので、やるなら id 専用の map が要ります（schema を上げる）。
+
+**入れたもの**: `sort_paths`。全ファイルが同じディレクトリのバイト列を持ち、最後の名前が素の component（空・`.`・`..` でない）なら、component 列は最後の名前まで一致するので、`Path` 順は名前の（`OsStr` の）バイト順になります。このとき全体をバイトで比べます。ディレクトリが違う（cgo 出力が build cache にある）、または名前が素でないときは従来の `files.sort()` に落ちます。Windows は区切りが違うので常に従来どおりです。鍵のバイト列は変えていません（`piecewise_keys_match_the_format_built_keys` が逐語の旧実装と一致を確かめます）。`sort_paths_matches_path_order` は、バイト順と component 順が食い違う形（`a/b` と `a.b`、`.`／`..`／末尾 `/`、`//`、相対パス、cgo の別ディレクトリ）で `sort()` と一致することを確かめます。
+
+実測（release 2 本、go1.27.1。各バイナリが自分の GUFF_CACHE を持ち 2 回ずつ温めた。ラウンドごとに順序を入れ替え、**各バイナリを 3 回続けて走らせて 1 回目を捨てる**）。
+
+| | main | after |
+|---|---:|---:|
+| prometheus warm（instructions） | 1,917〜1,922M | 1,906〜1,910M |
+| buildkit warm | 2,089〜2,095M | 2,081〜2,084M |
+| cluster-api warm | 2,397〜2,399M | 2,391〜2,394M |
+
+wall は 0.07s で動きません。**測り方の注意**: 2 本を 1 回ずつ交互に走らせると、各ペアの先に走った側が +1〜1.5%（約 25M）高く出て、−0.5% の差は順序で符号が入れ替わりました（V9-66 の r1 の外れと同じ現象が毎ペアで起きる）。同じバイナリを続けて走らせ、2 回目以降だけを比べるとばらつきは ±2M（±0.1%）に収まります。
+
+**次の候補**: warm の CPU は、上の表の 3 つ（stat・root の内容 hash・formatter の read）が合わせて 1/3 です。どれも I/O そのものなので、減らすには「内容を読まずに済ませる条件」を決める必要があります（オーナー判断）。それ以外は `load_graph_with_driver` 15.8%（V9-64 の残り）、`filter_issues_fixing` 3%。
 
 ## 4. 次のセッションへの引き継ぎ
 
