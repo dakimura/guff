@@ -142,6 +142,109 @@ struct IdentIndex {
     /// unconditional for the code after the `if` when the `if` itself is in the
     /// same statement list as the assignment being judged.
     if_lists: HashMap<u32, u32>,
+    /// Ident positions that read a variable only as the condition of an `if`
+    /// that both ways falls through to the same place — see
+    /// [`degenerate_if_cond`]. Upstream's IR has no instruction there to refer
+    /// to the value, so they are not reads.
+    phantom: HashSet<u32>,
+}
+
+/// Whether `e` is a constant expression. Upstream's `builder.expr` returns a
+/// `Const` for it before `emitDebugRef`, so it leaves no instruction behind —
+/// not even the `DebugRef` that keeps a block from being "just a jump".
+fn is_const_expr(info: &guff_types::api::Info, e: &Expr) -> bool {
+    info.types
+        .get(&unparen_expr(e).id())
+        .is_some_and(|tv| tv.val.is_some())
+}
+
+/// Whether a statement compiles to nothing but jumps that `optimizeBlocks`
+/// threads away: `;`, a block of such statements, a `const` / `type`
+/// declaration, `var _ T`, or an `if` whose condition is constant and whose
+/// arms are again nothing. `var x T` is not: its `Alloc` is only removed by
+/// `lift`, which runs after the blocks were optimized.
+fn stmt_emits_nothing(info: &guff_types::api::Info, s: &Stmt) -> bool {
+    match s {
+        Stmt::EmptyStmt(_) => true,
+        Stmt::BlockStmt(b) => b.list.iter().all(|s| stmt_emits_nothing(info, s)),
+        Stmt::DeclStmt(d) => match &d.decl {
+            guff::ast::Decl::GenDecl(g) => match g.tok {
+                Some(Token::CONST | Token::TYPE) => true,
+                Some(Token::VAR) => g.specs.iter().all(|spec| match spec {
+                    guff::ast::Spec::ValueSpec(v) => {
+                        v.values.is_empty() && v.names.iter().all(|n| n.name == "_")
+                    }
+                    _ => false,
+                }),
+                _ => false,
+            },
+            _ => false,
+        },
+        Stmt::IfStmt(ifs) => {
+            ifs.init.is_none()
+                && last_test(info, &ifs.cond) == Some(None)
+                && if_arms_emit_nothing(info, ifs)
+        }
+        _ => false,
+    }
+}
+
+fn if_arms_emit_nothing(info: &guff_types::api::Info, ifs: &guff::ast::IfStmt) -> bool {
+    ifs.body.list.iter().all(|s| stmt_emits_nothing(info, s))
+        && ifs
+            .else_
+            .as_deref()
+            .is_none_or(|s| stmt_emits_nothing(info, s))
+}
+
+/// The ident whose test `cond` emits last, following honnef `builder.cond`:
+/// `!x` swaps the targets and `&&` / `||` recurse into the right operand. A
+/// constant right operand leaves no instruction, so once its own `If`
+/// collapses its block is threaded and the left operand is last again.
+/// `Some(None)`: the whole condition is constant. `None`: the last test is
+/// something other than a bare variable (`n == 1`, a call), which leaves an
+/// instruction reading its operands whatever happens to the `If`.
+fn last_test(info: &guff_types::api::Info, e: &Expr) -> Option<Option<u32>> {
+    if is_const_expr(info, e) {
+        return Some(None);
+    }
+    match unparen_expr(e) {
+        Expr::Ident(id) => Some(Some(id.name_pos.0 as u32)),
+        Expr::UnaryExpr(u) if u.op == Token::NOT => last_test(info, &u.x),
+        Expr::BinaryExpr(b) if matches!(b.op, Token::LAND | Token::LOR) => {
+            match last_test(info, &b.y) {
+                Some(None) => last_test(info, &b.x),
+                other => other,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The ident whose `If` the IR's jump threading deletes, for an `if` whose
+/// arms compile to nothing.
+///
+/// `optimizeBlocks` (honnef `go/ir/blockopt.go`, same as go/ssa) threads an
+/// arm that is a lone `Jump` into its successor; when that leaves an `If`
+/// with both edges on one block, the `If` becomes a `Jump` and its condition
+/// loses the referrer. Only the **last** test `cond` emits is in such a block
+/// (see [`last_test`]): every earlier operand's `If` sits in a block that
+/// starts with the next operand's `DebugRef`, which `jumpThreading` does not
+/// treat as "just a jump".
+///
+/// Measured against golangci-lint 2.16.0: `if ok {}`, `if !ok {}`,
+/// `if (ok) {}`, `if ok {} else {}`, `if ok { {} }`, `if ok { ; }`,
+/// `if ok { const c = 1 }`, `if ok { type T int }`, `if ok { var _ int }`,
+/// `if ok { if debug {} }`, `if ok {} else if false {}`, `if ok && debug {}`
+/// (`debug` a constant) and the `ok2` of `if ok && ok2 {}` /
+/// `if ok || ok2 {}` are reported; the `ok` of `ok && ok2`,
+/// `if ok {} else if y {}`, `if ok { var x int; _ = x }`, a non-empty arm and
+/// `n == 1` are not.
+fn degenerate_if_cond(info: &guff_types::api::Info, ifs: &guff::ast::IfStmt) -> Option<u32> {
+    if !if_arms_emit_nothing(info, ifs) {
+        return None;
+    }
+    last_test(info, &ifs.cond).flatten()
 }
 
 impl IdentIndex {
@@ -170,6 +273,11 @@ impl IdentIndex {
                     NodeRef::RangeStmt(r) => {
                         idx.loops
                             .push((r.body.lbrace.0 as u32, r.body.rbrace.0 as u32));
+                    }
+                    NodeRef::IfStmt(ifs) => {
+                        if let Some(pos) = degenerate_if_cond(info, ifs) {
+                            idx.phantom.insert(pos);
+                        }
                     }
                     _ => {}
                 }
@@ -211,7 +319,10 @@ impl IdentIndex {
                 };
                 let pos = id.name_pos.0 as u32;
                 let target_block = idx.blocks.get(&pos).copied();
-                if info.uses.contains_key(&id.id) && target_block.is_none() {
+                if info.uses.contains_key(&id.id)
+                    && target_block.is_none()
+                    && !idx.phantom.contains(&pos)
+                {
                     idx.uses.entry(obj).or_default().push(pos);
                 }
                 // A redefinition takes effect at the end of its assignment, not
