@@ -2756,6 +2756,30 @@ cold の peak RSS は 1,366〜1,379MB → 1,347〜1,363MB で、下がる向き�
 
 **次の候補**: `try_load` に残る JSON のパース（`deps` の添字 36.8 万個の `parse_integer`）。package ごとの `deps` は推移閉包なので、`imports` から再構成できれば保存しなくて済みますが、test variant の id や native lister との一致を確かめる必要があります。`cache_key` の read_dir＋stat は V9-69 の stat と同じく I/O そのものです。
 
+### V9-71 — `run.go` の検出（`go env GOMOD GOVERSION`）を 1 プロセス 1 回にし、正規表現のコンパイルと重ねる（**完了 / 2026-12-14。キャッシュの効いた run の wall −6〜−7%**）
+
+warm profile（prometheus のフル config、全 root が hit、CPU 合計 0.17〜0.20s）を 4 本取り、I/O（V9-69 でオーナー判断待ち）以外を探しました。`load_run_config` の包含が 3〜11% あり、中身は `detect_run_go` の `posix_spawn` と、exclusion rule の `Regex::new`（aho-corasick の DFA 構築）でした。どちらも main thread の直列区間です。`go` を PATH の先頭でログを取るラッパーに差し替えて数えると、warm run 1 回で `go` を 3 回起動していました。
+
+| 起動 | 呼び出し元 | wall（1 回） |
+|---|---|---:|
+| `go env GOMOD GOVERSION` | `load_run_config`（`run.go` 未設定時の `detect_run_go`） | 約 4.5ms、直列 |
+| `go env GOMOD GOVERSION` | `build_formatter_run_config`（gofumpt の `-lang`、同じ `detect_run_go`） | 約 4.5ms、直列 |
+| `go env -json GOOS GOARCH CGO_ENABLED` | `GoEnvProbe`（cache salt） | 既に非同期 |
+
+上流の `handleGoVersion` は `run.go` を 1 回だけ埋め、linters と gofumpt はその同じ値を読みます。guff は同じ検出を 2 回走らせていました。`detect_run_go` を `OnceLock` でメモ化し、`run.go` が未設定と分かった時点（config を読んだ直後）で helper thread から先行起動します（`prefetch_run_go`）。後から呼んだ側は `get_or_init` で先行分の完了を待つので、`go env` は 1 回だけです。値は同じ環境・同じ cwd・同じ go.mod から作るので、変わりません。`--watch` も config を読むのはプロセス内で 1 回です。
+
+実測（profiling ビルド 2 本、go1.27.1。各バイナリが自分の GUFF_CACHE を持ち 2 回ずつ温めた。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てる。6 ラウンド＝各 18 本）。
+
+| warm | main | after |
+|---|---:|---:|
+| prometheus（wall 中央値） | 71.7ms（71.0〜72.7） | 67.2ms（67.0〜68.7） |
+| buildkit | 67.9ms（67.3〜68.8） | 63.3ms（62.7〜64.3） |
+| cluster-api（`run.go: "1.26"` を設定＝検出しない） | 73.1ms | 73.4ms |
+
+範囲が重ならないので有意です。instructions は −0.2〜−0.3%（子プロセスの分は数えられないので、命令数には効きが出ません）。出力（prometheus の 170 行）とキャッシュのファイル集合は、3 repo とも main と一致しました。
+
+**次の候補**: 残る直列区間は exclusion rule の `Regex::new`（prometheus の 7 本で 3〜5ms。初回コンパイルが 2 回目の約 4 倍かかる）と、`go env -json`（`GoEnvProbe`）の待ち合わせです。後者は loader の環境で走るので、`detect_run_go`（プロセスの環境）とは 1 本にまとめられません。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

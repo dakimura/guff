@@ -932,6 +932,12 @@ fn load_run_config(
         }
     };
 
+    // `run.go` unset means `detect_run_go` below; let its `go env` run while
+    // the exclusion regexes compile.
+    if run.go.as_deref().map(str::trim).is_none_or(str::is_empty) {
+        prefetch_run_go();
+    }
+
     // The generated-file mode the *linters* pipeline uses.
     let issues_generated: Option<String> = issues.generated.clone();
 
@@ -1309,7 +1315,35 @@ fn prettify_bytes(n: u64) -> String {
 /// `GOVERSION`; and `1.22` when all of that is empty. Toolchain names go
 /// through `parseGoVersion`, which drops the `go` prefix and a prerelease
 /// suffix (`go1.24rc1` → `1.24`); the `go` directive is returned as written.
+///
+/// The answer is computed once per process: `guff run` needs it for the
+/// linters' settings and again for gofumpt's `-lang`, and upstream's
+/// `handleGoVersion` likewise detects it once and hands the same `run.go` to
+/// both. Each `go env` is a ~5 ms process spawn on the critical path of a run
+/// that is otherwise served from the cache in ~70 ms (PERF V9-71).
 pub(crate) fn detect_run_go() -> String {
+    RUN_GO.get_or_init(detect_run_go_uncached).clone()
+}
+
+static RUN_GO: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Start [`detect_run_go`] on a helper thread so its `go env` overlaps the
+/// rest of config loading (compiling the exclusion regexes is the bulk of
+/// it). A later [`detect_run_go`] waits for this one rather than spawning a
+/// second `go env` (`OnceLock::get_or_init` blocks while another thread is
+/// initialising). Call it only when the run will need the value.
+fn prefetch_run_go() {
+    if RUN_GO.get().is_some() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("guff-run-go".into())
+        .spawn(|| {
+            detect_run_go();
+        });
+}
+
+fn detect_run_go_uncached() -> String {
     let out = std::process::Command::new("go")
         .args(["env", "GOMOD", "GOVERSION"])
         .output()
@@ -1367,6 +1401,17 @@ fn parse_toolchain_version(v: &str) -> String {
 #[cfg(test)]
 mod detect_run_go_tests {
     use super::*;
+
+    /// A prefetch racing the caller hands it the same answer the uncached
+    /// detection gives, and every later call reuses it.
+    #[test]
+    fn prefetched_run_go_matches_uncached_detection() {
+        prefetch_run_go();
+        let first = detect_run_go();
+        assert_eq!(first, detect_run_go_uncached());
+        assert_eq!(detect_run_go(), first);
+        assert!(!first.is_empty());
+    }
 
     #[test]
     fn toolchain_directive_wins_over_go() {
