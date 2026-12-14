@@ -2925,6 +2925,41 @@ V9-75 の「次の候補」（import マップの `String` key）に着手する
 
 **次の候補**: キャッシュ復元側の key の `String`（`into_package` の `dep_names[i].to_string()`、18k 件）は、`Package::imports` の key 型を変えない限り残ります。
 
+### V9-77 — `//nolint` の範囲展開で、ノードごとの `Position` 確保をやめる（**完了 / 2026-12-14。キャッシュの効いた run の instructions −4.7〜−8.6%**）
+
+V9-73 の「次の候補」に残っていた warm の `issues+filter` 段（約 20ms）を、µs 単位の一時計測で区切りました（prometheus warm、release）。
+
+| 区間 | 時間 |
+|---|---:|
+| `unfiltered_issues`＋formatter の join | 0.3ms |
+| 並べ替え・パス除外・text 除外（3,454 → 1,763 件） | 1.0ms |
+| `exclusions.rules`（→ 165 件） | 0.5ms |
+| **`NolintIndex::build`（117 ファイル、うち `nolint` を含む 29 ファイルをパース）** | **10〜12ms** |
+| `filter_issues`・generated 判定 | 0.7ms |
+| パス整形・sort（`filter_issues_fixing` の残り） | 3.5ms |
+
+`NolintIndex::build` の `scan_file` は rayon の worker で走るので、samply の `--inclusive apply_with_fixer` には現れません（呼び出し元のフレームが worker のスタックに無い。apply_with_fixer の包含は 1 run あたり 6ms に見えた）。逐次にして測った内訳は read 1.7ms、パース 10.6ms、`extract_range` 0.35ms、**`expand_ranges` 11.0ms** でした。`expand_ranges` は全ノードについて `fset.position` を start と end の 2 回呼んでおり、`Position` はファイル名の `String` を複製して返します。29 ファイルぶんのノード数 × 2 回の確保で、パースと同じだけかかっていました。
+
+変更は `expand_ranges` だけです。start の行と列は `with_position_hinted`（ファイル名を借用で渡す。preorder はほぼソース順なので、行検索に前回の位置をヒントとして渡す。ヒントは答えを変えない）で取り、end の行は start がディレクティブと一致したノードでだけ `line_for` で取ります。どちらも `adjusted=true` で、`//line` の扱いは前と同じです。単体テスト `expand_ranges_matches_position_reference` は、旧実装をそのまま参照として持ち、入れ子のノード、どのノードにも一致しないディレクティブ、行頭以外の列、後続の行をずらす `//line` を含むファイルで、結果が一致することを確かめています。
+
+実測（release ビルド 2 本、go1.27.1、load 3 前後。各バイナリが自分の GUFF_CACHE を持ち 2 回ずつ温めた。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てた。instructions は 4 ラウンドで各 8 本、wall は python の perf_counter で 6 ラウンド・各 12 本）。
+
+| warm | main | after |
+|---|---:|---:|
+| prometheus（instructions） | 1,743〜1,751M | 1,594〜1,597M（−8.6%） |
+| buildkit（instructions） | 1,935〜1,940M | 1,833〜1,837M（−5.3%） |
+| cluster-api（instructions） | 2,163〜2,166M | 2,058〜2,076M（−4.7%） |
+| prometheus（wall 中央値） | 54.39ms | 50.26ms（−7.6%） |
+| buildkit（wall 中央値） | 52.48ms | 51.23ms（−2.4%） |
+| cluster-api（wall 中央値） | 63.16ms | 62.47ms（−1.1%） |
+
+instructions は全 12 ペアが同じ符号です。`issues+filter` の phase 行は prometheus で 0.02s → 0.01s。cold（空の GUFF_CACHE、buildkit、2 ラウンド）は main 88.47／88.30G、after 88.31／88.19G で、中立からわずかに減です。出力は 3 repo の warm と buildkit の cold で、main とバイト一致しました（prometheus 7,271 B、buildkit 994 B、cluster-api 312,022 B）。
+
+**次の候補**:
+- `scan_file` のパース（29 ファイルで 10.6ms CPU、rayon で並列）。`expand_ranges` は AST を要るので、パースは省けません。ただし `COMMENTS_ONLY` が本体まで完全にパースしているかは未確認です。
+- `filter_issues_fixing` のパス整形と sort（prometheus で 3.5ms、直列）。中身は未測定です。
+- `exclusions.rules` の `source:` が `read_source_line` でファイル全体を行ごとの `String` に割っている（profile で 1 run あたり約 1.5ms CPU。prometheus は godot の `source: "^// ==="`）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
