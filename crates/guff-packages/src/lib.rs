@@ -37,7 +37,7 @@ pub use dedup::{
 };
 pub use driver::{default_driver, offline_only_driver, AutoDriver, Driver, GoListDriver};
 pub use golist::{
-    detect_go_version_string, go_available, go_list_driver, normalize_pattern,
+    detect_go_version_string, go_available, go_list_driver, go_root_from_path, normalize_pattern,
     stdlib_export_requested, stdlib_from_source_env, GoListError,
 };
 pub use load::{load, load_graph, load_graph_with_driver, load_with_driver, LoadError};

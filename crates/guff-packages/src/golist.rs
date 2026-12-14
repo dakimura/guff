@@ -500,7 +500,7 @@ fn env_goroot(cfg: &Config) -> Option<PathBuf> {
 /// packagings that do not resolve the symlink into it. A candidate only counts
 /// when it holds both `VERSION` and `src/`, so a wrong guess degrades to 0
 /// rather than to a wrong version.
-fn go_root_from_path() -> Option<PathBuf> {
+pub fn go_root_from_path() -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path) {
         let candidate = dir.join(guff_build::go_binary_name());

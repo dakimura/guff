@@ -1336,6 +1336,11 @@ fn prefetch_run_go() {
     if RUN_GO.get().is_some() {
         return;
     }
+    // Most runs never need the `go env`: the go.mod alone decides.
+    if let Some(v) = run_go_without_go_command() {
+        let _ = RUN_GO.set(v);
+        return;
+    }
     let _ = std::thread::Builder::new()
         .name("guff-run-go".into())
         .spawn(|| {
@@ -1344,7 +1349,16 @@ fn prefetch_run_go() {
 }
 
 fn detect_run_go_uncached() -> String {
-    let out = std::process::Command::new("go")
+    if let Some(v) = run_go_without_go_command() {
+        return v;
+    }
+    run_go_from_go_command(std::process::Command::new("go"))
+}
+
+/// The `go env GOMOD GOVERSION` half of [`detect_run_go`]; `go` is the
+/// command to run (tests point it at a directory and an environment).
+fn run_go_from_go_command(mut go: std::process::Command) -> String {
+    let out = go
         .args(["env", "GOMOD", "GOVERSION"])
         .output()
         .ok()
@@ -1366,6 +1380,135 @@ fn detect_run_go_uncached() -> String {
         "1.22".to_string()
     } else {
         detected
+    }
+}
+
+/// [`detect_run_go`] without starting `go`, for the case the files alone
+/// decide; `None` sends the caller to `go env GOMOD GOVERSION` as before.
+///
+/// `GOVERSION` is only read when there is no go.mod or it names neither a
+/// `go` nor a `toolchain` version, so a go.mod that does name one fixes the
+/// answer once `GOMOD` is known. `go env GOMOD` (`modload.Init` →
+/// `findModuleRoot(base.Cwd())`, go1.27.1) is the nearest `go.mod` that is not
+/// a directory, walking up from `os.Getwd()` — unless one of these moves it,
+/// and each of them sends us to `go` instead:
+///
+/// - `GO111MODULE=off` (no `GOMOD`) or `auto` (a `go.mod` in `$GOPATH` turns
+///   module mode off): only unset, empty and `on` stay;
+/// - `GOFLAGS` (`-modfile` replaces the path), in the environment, the
+///   `go env -w` file or `$GOROOT/go.env`; likewise `GO111MODULE`, and a
+///   `GOWORK` other than `off`/`auto` (a relative one is fatal). A `GOROOT`
+///   in the `go env -w` file, or one we cannot find, bails too: it picks
+///   which go.env `go` reads;
+/// - a module root that is the system temp dir, which `go` ignores.
+///
+/// A `go.work` does not move it: `ExtraEnvVars` calls `modload.Init` before
+/// `InitWorkfile`, so `go env GOMOD` inside a workspace is still the nearest
+/// go.mod, listed in `use` or not (prometheus has one at its root).
+///
+/// The value is then [`run_go_from_go_mod`] over that file, the same call the
+/// `go env` path makes. The one difference is a `go` that fails before it
+/// prints anything (not on PATH, a toolchain switch that fails, a go.work it
+/// cannot read): the old path fell back to `1.22`, this one keeps the go.mod's
+/// version. Such a run cannot load packages either.
+///
+/// `go env` costs about 5ms of wall and was on the critical path of every
+/// cached run: the config is read in under 1ms, so the prefetch thread was
+/// still waiting on it when the linter settings needed the value (V9-72).
+fn run_go_without_go_command() -> Option<String> {
+    let wd = guff_build::getwd().ok()?;
+    run_go_from_files(&wd, &|k| std::env::var_os(k))
+}
+
+fn run_go_from_files(
+    wd: &Path,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
+    match env("GO111MODULE") {
+        None => {}
+        Some(v) if v.is_empty() || v == "on" => {}
+        _ => return None,
+    }
+    let gowork_moves = env("GOWORK").is_some_and(|v| !(v.is_empty() || v == "off" || v == "auto"));
+    if env("GOFLAGS").is_some_and(|v| !v.is_empty()) || gowork_moves || go_env_file_moves_gomod(env)? {
+        return None;
+    }
+    let goroot = match env("GOROOT").filter(|v| !v.is_empty()) {
+        Some(v) => PathBuf::from(v),
+        None => guff_packages::go_root_from_path()?,
+    };
+    if env_file_sets(&goroot.join("go.env"), GOMOD_KEYS)? {
+        return None;
+    }
+    let wd = guff_build::clean_path(wd);
+    let not_dir = |p: &Path| std::fs::metadata(p).is_ok_and(|m| !m.is_dir());
+    let root = wd.ancestors().find(|d| not_dir(&d.join("go.mod")))?;
+    let tmp = env("TMPDIR")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
+    let tmp = guff_build::clean_path(&tmp);
+    if root == tmp
+        || matches!((root.canonicalize(), tmp.canonicalize()), (Ok(a), Ok(b)) if a == b)
+    {
+        return None;
+    }
+    let text = std::fs::read_to_string(root.join("go.mod")).ok()?;
+    let v = run_go_from_go_mod(&text)?;
+    // `detect_run_go_uncached`'s fallback for an empty answer.
+    Some(if v.is_empty() { "1.22".to_string() } else { v })
+}
+
+/// Whether the `go env -w` file (`cfg.EnvFile`: `$GOENV`, else
+/// `os.UserConfigDir()/go/env`) sets a key that moves `GOMOD`, or `GOROOT`
+/// (which picks the go.env). `None` when it cannot be read for a reason other
+/// than not existing.
+fn go_env_file_moves_gomod(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<bool> {
+    const KEYS: &[&str] = &["GO111MODULE", "GOFLAGS", "GOWORK", "GOROOT"];
+    let file = match env("GOENV") {
+        Some(v) if v == "off" => return Some(false),
+        Some(v) if !v.is_empty() => PathBuf::from(v),
+        _ => match go_user_config_dir(env) {
+            Some(dir) => dir.join("go").join("env"),
+            // `EnvFile` errors and `go` reads no file.
+            None => return Some(false),
+        },
+    };
+    env_file_sets(&file, KEYS)
+}
+
+/// The settings that move `GOMOD` when a go env file sets them.
+const GOMOD_KEYS: &[&str] = &["GO111MODULE", "GOFLAGS", "GOWORK"];
+
+/// Whether a go env file (`KEY=VALUE` lines) sets one of `keys`; `None` when
+/// it cannot be read for a reason other than not existing.
+fn env_file_sets(file: &Path, keys: &[&str]) -> Option<bool> {
+    let text = match std::fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(false),
+        Err(_) => return None,
+    };
+    let text = String::from_utf8_lossy(&text);
+    Some(text.lines().any(|line| {
+        let key = line.split('=').next().unwrap_or("").trim();
+        keys.contains(&key)
+    }))
+}
+
+/// `os.UserConfigDir` on the unix targets guff ships for.
+fn go_user_config_dir(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let home = || env("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
+    if cfg!(target_os = "macos") {
+        return Some(home()?.join("Library").join("Application Support"));
+    }
+    match env("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        Some(dir) => {
+            let dir = PathBuf::from(dir);
+            dir.is_absolute().then_some(dir)
+        }
+        None => Some(home()?.join(".config")),
     }
 }
 
@@ -1411,6 +1554,136 @@ mod detect_run_go_tests {
         assert_eq!(first, detect_run_go_uncached());
         assert_eq!(detect_run_go(), first);
         assert!(!first.is_empty());
+        // When the go.mod decided, `go env` would have said the same.
+        if run_go_without_go_command().is_some() {
+            assert_eq!(first, run_go_from_go_command(std::process::Command::new("go")));
+        }
+    }
+
+    /// `run_go_from_files` against `go env GOMOD GOVERSION` run in the same
+    /// directory with the same environment: where the files decide, both
+    /// answer the same; where they do not, the file path steps aside.
+    #[test]
+    #[cfg(unix)]
+    fn run_go_from_files_agrees_with_go_env() {
+        use std::ffi::OsString;
+        use std::fs;
+        // Each case: the run's environment on top of a neutral one (no
+        // GOFLAGS/GO111MODULE/GOWORK, `GOENV=off`, `GOTOOLCHAIN=local` so no
+        // go.mod below can make `go` download a toolchain).
+        fn both(wd: &Path, overrides: &[(&str, &str)]) -> (Option<String>, String) {
+            const NEUTRAL: [&str; 4] = ["GO111MODULE", "GOFLAGS", "GOWORK", "GOTOOLCHAIN"];
+            let env = |k: &str| -> Option<OsString> {
+                if let Some((_, v)) = overrides.iter().find(|(o, _)| *o == k) {
+                    return Some(OsString::from(v));
+                }
+                match k {
+                    "GOENV" => Some(OsString::from("off")),
+                    k if NEUTRAL.contains(&k) => None,
+                    k => std::env::var_os(k),
+                }
+            };
+            let files = run_go_from_files(wd, &env);
+            let mut go = std::process::Command::new("go");
+            go.current_dir(wd).env("PWD", wd);
+            for k in NEUTRAL {
+                go.env_remove(k);
+            }
+            go.env("GOENV", "off").env("GOTOOLCHAIN", "local");
+            for (k, v) in overrides {
+                go.env(k, v);
+            }
+            (files, run_go_from_go_command(go))
+        }
+        let agree = |wd: &Path, overrides: &[(&str, &str)], want: &str| {
+            let (files, go) = both(wd, overrides);
+            assert_eq!(files.as_deref(), Some(want), "{wd:?} {overrides:?}");
+            assert_eq!(go, want, "go env in {wd:?} {overrides:?}");
+        };
+        let steps_aside = |wd: &Path, overrides: &[(&str, &str)]| {
+            assert_eq!(both(wd, overrides).0, None, "{wd:?} {overrides:?}");
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let t = tmp.path();
+        let m = t.join("m");
+        fs::create_dir_all(m.join("a/b")).unwrap();
+        fs::write(m.join("go.mod"), "module m\n\ngo 1.21\n").unwrap();
+        agree(&m, &[], "1.21");
+        agree(&m.join("a/b"), &[], "1.21");
+        agree(&m, &[("GO111MODULE", "on")], "1.21");
+        agree(&m, &[("GO111MODULE", "")], "1.21");
+        agree(&m, &[("GOFLAGS", "")], "1.21");
+        steps_aside(&m, &[("GO111MODULE", "off")]);
+        steps_aside(&m, &[("GO111MODULE", "auto")]);
+        steps_aside(&m, &[("GOFLAGS", "-mod=mod")]);
+        agree(&m, &[("GOWORK", "off")], "1.21");
+        steps_aside(&m, &[("GOWORK", "rel/go.work")]);
+        // The module root is the temp dir `go` ignores.
+        steps_aside(&m, &[("TMPDIR", m.to_str().unwrap())]);
+
+        // `toolchain` wins; `toolchain default` names no version.
+        let tc = t.join("tc");
+        fs::create_dir_all(&tc).unwrap();
+        fs::write(tc.join("go.mod"), "module tc\ngo 1.21\ntoolchain go1.22.0\n").unwrap();
+        agree(&tc, &[], "1.22.0");
+        let nogo = t.join("nogo");
+        fs::create_dir_all(&nogo).unwrap();
+        fs::write(nogo.join("go.mod"), "module nogo\n").unwrap();
+        steps_aside(&nogo, &[]);
+
+        // A directory named go.mod is not a module root.
+        let dir_mod = m.join("d");
+        fs::create_dir_all(dir_mod.join("go.mod")).unwrap();
+        agree(&dir_mod, &[], "1.21");
+
+        // A go.work above leaves GOMOD at the nearest go.mod, whether `use`
+        // lists that module or not; with no go.mod `go` reads GOVERSION.
+        let ws = t.join("ws");
+        fs::create_dir_all(ws.join("inner/pkg")).unwrap();
+        fs::create_dir_all(ws.join("other")).unwrap();
+        fs::write(ws.join("go.work"), "go 1.21\n\nuse ./inner\n").unwrap();
+        fs::write(ws.join("inner/go.mod"), "module inner\ngo 1.20\n").unwrap();
+        fs::write(ws.join("other/go.mod"), "module other\ngo 1.19\n").unwrap();
+        agree(&ws.join("inner"), &[], "1.20");
+        agree(&ws.join("inner/pkg"), &[], "1.20");
+        agree(&ws.join("other"), &[], "1.19");
+        steps_aside(&ws.join("inner"), &[("GOWORK", ws.join("go.work").to_str().unwrap())]);
+        steps_aside(&ws, &[]);
+
+        // The `go env -w` file.
+        let env_file = t.join("goenv");
+        fs::write(&env_file, "GOPRIVATE=example.com\n").unwrap();
+        let env_path = env_file.to_str().unwrap();
+        agree(&m, &[("GOENV", env_path)], "1.21");
+        fs::write(&env_file, "GOFLAGS=-modfile=alt.mod\n").unwrap();
+        steps_aside(&m, &[("GOENV", env_path)]);
+        fs::write(&env_file, "GOROOT=/elsewhere\n").unwrap();
+        steps_aside(&m, &[("GOENV", env_path)]);
+
+        // `$GOROOT/go.env`: a GOROOT with a go.env that sets GOFLAGS (only the
+        // file path reads it; no `go` runs from this fake root).
+        let fake_root = t.join("goroot");
+        fs::create_dir_all(&fake_root).unwrap();
+        fs::write(fake_root.join("go.env"), "GOFLAGS=-mod=mod\n").unwrap();
+        let env = |k: &str| match k {
+            "GOROOT" => Some(OsString::from(fake_root.as_os_str())),
+            "GOENV" => Some(OsString::from("off")),
+            "GO111MODULE" | "GOFLAGS" | "GOWORK" => None,
+            k => std::env::var_os(k),
+        };
+        assert_eq!(run_go_from_files(&m, &env), None);
+        fs::write(fake_root.join("go.env"), "GOPROXY=off\n").unwrap();
+        assert_eq!(run_go_from_files(&m, &env).as_deref(), Some("1.21"));
+
+        // The walk is lexical over the path it is given (`getwd` hands it
+        // the logical $PWD, as `os.Getwd` does for `go`): through a link into
+        // another module, the link's own parents decide.
+        let outer = t.join("outer");
+        fs::create_dir_all(&outer).unwrap();
+        fs::write(outer.join("go.mod"), "module outer\ngo 1.20\n").unwrap();
+        std::os::unix::fs::symlink(m.join("a"), outer.join("link")).unwrap();
+        agree(&outer.join("link"), &[], "1.20");
     }
 
     #[test]
