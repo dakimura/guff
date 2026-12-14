@@ -1,0 +1,18 @@
+# Golden case: which `directive ... is unused` findings survive the default
+# `max-same-issues: 3`.
+#
+# Seven directives produce seven findings with one text; upstream keeps the
+# first three nolintlint emitted (a.go:8, b.go:3, b.go:5). guff used to walk
+# its directive index as a HashMap, so the three it kept changed from run to
+# run. uniq-by-line stays at its default; the order is what is under test.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - nolintlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 3

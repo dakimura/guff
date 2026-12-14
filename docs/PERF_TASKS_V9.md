@@ -3181,7 +3181,7 @@ syncthing だけは実行ごとに 2 通りの出力が出ました。main の�
 
 **次の候補**:
 
-- syncthing の nolintlint の順序（互換の欠陥。P3）。
+- syncthing の nolintlint の順序（互換の欠陥。P3）→ 2026-12-15 に修正（COMPAT-HARDENING 同日の項）。
 - nolintlint が無効のとき、索引が basename の一致で余分に読む 76 本（V9-80 の残り）。
 
 ## 4. 次のセッションへの引き継ぎ

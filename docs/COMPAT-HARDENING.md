@@ -40415,3 +40415,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - golden: 新 case `gosec-g402`。上流 `testutils/g402_samples.go` の 31 sample をそのまま入れ、加えて自前の 114 形（`p/`）を入れた。自前の形は、解決経路、別 file の定義、alias import、`VersionSSL30`、括弧や変換や `:=` の連鎖での未解決、early return、複数の finding の優先、代入の Lhs[0] だけ、などを含む。72 keys が 2.16.0 と一致し、他の gosec 28 case も全部一致した。
 - `isSafeDefault`（MinVersion が 0＝未解決のとき黙るのは Go 1.18 以上だけ）は、G601 と同じ `GOSECGOVERSION`＝`run.go`（未設定なら main の go.mod の toolchain 行、無ければ go 行）で判定する。セルフレビューの指摘で、golangci が `GOSECGOVERSION` を設定することを確かめた（`pkg/config/loader.go`）。golden case `gosec-g402-go117`（`go 1.17`、13 keys）を足した。同じ case に、backquote で書いた `crypto/tls` の import も入れた。gosec の import tracker は `"` しか剥がさないので、この import は tls として認識されない。
 - 残差: 型情報が欠けたときの `tls.Config{…}` の AST fallback は既存のもので、上流には無い（上流は何も出さない）。
+
+### 2026-12-15 — nolintlint の unused finding を上流の生成順で出す（`max-same-issues` で残る 3 件が実行ごとに変わっていた）
+
+- 症状: syncthing は同一バイナリでも実行ごとに 2 通りの出力を返していた（V9-81 で発見）。`directive //nolint:errcheck is unused` が多く、既定の `max-same-issues: 3` で残る 3 件が毎回違った。`NolintIndex` が directive の索引を `HashMap` のまま回しており、unused と style の finding の順序が実行ごとに変わっていた。`max-same-issues` は `sort_results` より前にあるので、生成順で残る finding が決まる。
+- 上流（golangci-lint 2.16.0）を測った。nolintlint は pass ごとに `resIssues` に追記するので、**パッケージをまたぐ順序は上流でも非決定的**（同じ 2 パッケージの scratch で 6 回中 3 通り）。1 パッケージの中では決まっていて、`pass.Files`（CompiledGoFiles）＝非 test ファイルを名前順に並べた後に `_test.go` を名前順、各ファイルはコメント順。`a_test.go` は path 順では `b.go` より前だが、上流は `a.go, b.go, b.go` を残す（6/6、`tests: false` でも同じ）。
+- 修正: `directives_in_upstream_order` で（ディレクトリ、test か、名前）の順に並べてから回す。パッケージ間はこの順で決定的にする（上流のどれか 1 通りに当たる）。
+- golden: 新 case `nolintlint-unused-order`（1 パッケージ、7 directive、`max-same-issues: 3`）。単体テスト `unused_findings_come_out_in_compiled_go_files_order` は、ソートを外すと落ちることを確かめた。修正前のバイナリは同じ形で 8 回中 7 通りを返した。
+- syncthing: 修正後は errcheck の 3 件が固定された。まだ残る 2 通りの出力は**cold と warm の差**で、乱数ではない（`--no-cache` の 3 回は同じ md5、warm の 3 回も同じ md5）。warm だけが `lib/api/api.go:412` の `//nolint:sloglint` を unused と報告する。`lib/api` は生成物（`auto.Assets`）が無いので ill-typed になり、cold では `ill_typed_files` がこの報告を抑える。warm では cache hit した root の ill_typed が false になるので抑えない（既知の未修正。PERF V9-79 の注記）。
