@@ -1,0 +1,25 @@
+# The skip-files glob fixtures (gobwas/glob v1.0.0 through protogetter's
+# skipFilesByGlob: full path OR base name), one file per pattern shape.
+skipglob/alt_aaax.go              crates/guff-style/tests/testdata/protogetter/skipglob/alt_aaax.go
+skipglob/alt_bx.go                crates/guff-style/tests/testdata/protogetter/skipglob/alt_bx.go
+skipglob/alt_cx.go                crates/guff-style/tests/testdata/protogetter/skipglob/alt_cx.go
+skipglob/cls_a.go                 crates/guff-style/tests/testdata/protogetter/skipglob/cls_a.go
+skipglob/cls_b.go                 crates/guff-style/tests/testdata/protogetter/skipglob/cls_b.go
+skipglob/gen_.go                  crates/guff-style/tests/testdata/protogetter/skipglob/gen_.go
+skipglob/gen_x_pb.go              crates/guff-style/tests/testdata/protogetter/skipglob/gen_x_pb.go
+skipglob/gen_x.go                 crates/guff-style/tests/testdata/protogetter/skipglob/gen_x.go
+skipglob/gen_x.pb.go.txt.go       crates/guff-style/tests/testdata/protogetter/skipglob/gen_x.pb.go.txt.go
+skipglob/kept.go                  crates/guff-style/tests/testdata/protogetter/skipglob/kept.go
+skipglob/opt.go                   crates/guff-style/tests/testdata/protogetter/skipglob/opt.go
+skipglob/q_one.go                 crates/guff-style/tests/testdata/protogetter/skipglob/q_one.go
+skipglob/rng_b.go                 crates/guff-style/tests/testdata/protogetter/skipglob/rng_b.go
+skipglob/rng_bz.go                crates/guff-style/tests/testdata/protogetter/skipglob/rng_bz.go
+skipglob/rng_dz.go                crates/guff-style/tests/testdata/protogetter/skipglob/rng_dz.go
+skipglob/star_one.go              crates/guff-style/tests/testdata/protogetter/skipglob/star_one.go
+skipglob/super_x.go               crates/guff-style/tests/testdata/protogetter/skipglob/super_x.go
+skipglob/Upper_x.go               crates/guff-style/tests/testdata/protogetter/skipglob/Upper_x.go
+skipglob/zopt.go                  crates/guff-style/tests/testdata/protogetter/skipglob/zopt.go
+
+# The stub proto package, as its own module so `./...` does not lint it.
+pb/go.mod    compat/golden/cases/protogetter/pb.go.mod
+pb/pb.go     crates/guff-style/tests/testdata/protogetter/stub/example.com/pb/pb.go

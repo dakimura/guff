@@ -1,0 +1,42 @@
+# Golden case: protogetter-skipfiles-glob.
+#
+# protogetter's skip-files is compiled with gobwas/glob (v1.0.0 since
+# golangci-lint 2.16.0, no separators) and matched against both the full path
+# and the base name (skipFilesByGlob). One fixture file per pattern shape;
+# the comment in each file says which pattern is meant to skip it or why it is
+# kept. The v0.2.3 -> v1.0.0 matcher rewrite changed three of these shapes
+# (alt_aaax.go, gen_.go and the `{x,}` empty branch; docs/PHASE10-LEDGER.md
+# linters-c #18, core glob #3).
+#
+# protogetter-settings-default lints the same kind of stub without skip-files;
+# here the kept files are the control: every fixture reports one finding
+# unless a pattern skips it.
+#
+# The list form keeps the braces intact (a scalar is split on ',').
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - protogetter
+  exclusions:
+    generated: disable
+  settings:
+    protogetter:
+      skip-files:
+        - "alt_{a*,b}x.go"
+        - "{zz/,}opt.go"
+        - "gen_*{,_pb}.go"
+        - "*/skipglob/star_*.go"
+        - "*skipglob?q_one.go"
+        - "cls_[!a].go"
+        - "rng_[a-c]?.go"
+        - "upper_*.go"
+        - "**super_x.go"
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

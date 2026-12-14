@@ -40369,3 +40369,8 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - セルフレビューで、`type F func()` で走査が止まる（以降の宣言を見落とす）、`var (x int)` の 1 行 group、`// go:linkname`（空白入り）を linkname と誤認、行末の `//go:` directive、同じ行の 2 件、参照による書き出し順の前倒し（複数ファイルで順序が上流と逆になる）を指摘された。全部直すか bail にし、上流で測って確かめた。
 - 速度: root ファイルごとに行頭 `func` の行だけ見る前段フィルタ（行末コメントを除き、折り返した signature は閉じる行まで追う）を通ったパッケージだけを字句走査する。kubernetes の 16,153 ファイルで通るのは 59 本（ほぼ vendor＝root でない）。prometheus warm の instructions は main と差 −0.2%（ノイズ内）、出力一致。
 - 残差: 型エラーも持つパッケージは上流が compiler の型エラー、guff はこの行（どちらも typecheck 1 件だけになる点は同じ）。
+
+### 2026-12-14 — protogetter `skip-files` × gobwas/glob v1.0.0 は一致（Phase 10 linters-c #18、unsure → already-matches）
+
+- 上流（protogetter v1.0.2 `skipFilesByGlob`）: 差分は型名 `glob.Glob` → `*glob.Pattern` だけで、照合は区切り文字なしの `glob.Compile` に対する full path OR base name のまま。結果が変わりうるのは gobwas/glob v1.0.0 の matcher 書き直し側（core glob #3）。
+- 測定: 自前 19 ファイル × 9 パターン（list 形式なので `{` は分割されない）。golden／fix case `protogetter-skipfiles-glob`。2.16.0 は 7 件、2.15.0 は `alt_aaax.go`（`{a*,b}x`）と `gen_.go`（`*{,_pb}.go` で `*` が空）を加えた 9 件で、v0.2.3 の誤最適化 2 形が protogetter 経由でも見える。`{zz/,}opt.go` の空の枝は両版一致。full path にだけ当たる形（`*`・`?` が `/` を越える）・文字クラス・範囲・大文字小文字・`**` も含め、guff は変更なしで 2.16.0 と 7/7 一致、fix tier も一致。

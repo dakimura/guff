@@ -30,9 +30,9 @@ Phase 8・9（`docs/PHASE8-LEDGER.md`、`docs/PHASE9-LEDGER.md`）と同じ作�
 | golangci-core（runner・nolintlint・cache・teamcity・wrapper のキー）＋ golines・x/mod・structtags・gobwas/glob・x/text | 10 | 3 | 10 | 0 | **23** |
 | linters-a（exhaustive v0.15→v0.18・predeclared v0.3→v0.4） | 16 | 8 | 4 | 0 | **28** |
 | linters-b（gosec v2.30・depguard v2.3・errchkjson v0.5） | 27 | 2 | 11 | 0 | **40** |
-| linters-c（errorlint・bodyclose・funcorder・recvcheck・usetesting・loggercheck・protogetter・canonicalheader） | 12 | 2 | 6 | 1 | **21** |
+| linters-c（errorlint・bodyclose・funcorder・recvcheck・usetesting・loggercheck・protogetter・canonicalheader） | 12 | 3 | 6 | 0 | **21** |
 | xtools（x/tools v0.52→v0.53・unparam） | 21 | 9 | 10 | 0 | **40** |
-| **合計** | **86** | 24 | 41 | 1 | **152** |
+| **合計** | **86** | 25 | 41 | 0 | **152** |
 
 （Phase 9 は needs-port 111 行。2.16.0 は 1 リリース分だが、errchkjson と exhaustive の作り直し、gosec の定数解決があるので小さくはない。）
 
@@ -402,7 +402,7 @@ passes/bodyclose/bodyclose.go の差分を読み、PR #213 の SSA 逐語移植�
 
 | # | upstream_path | kind | 要約 | guff の場所 | status | effort | upstream testdata |
 |---|---|---|---|---|---|---|---|
-| 18 | protogetter.go（skip-files）＋ go.mod の gobwas/glob v0.2.3 → v1.0.0 | substrate | コードの差は型名（`glob.Glob` → `*glob.Pattern`）だけ。`glob.Compile(s)` は区切り文字なしのまま。ただし gobwas/glob v1.0.0 は matcher を全面的に書き直している（diffs/github.com_gobwas_glob.diff、約 1 万行）ので、`skip-files` の照合結果は glob 側の差しだいで変わりうる。照合結果は実測していない（proto 生成型が要る）。ただし drift で、golden `protogetter-settings-scalar` の `skip-files: "…,{brace,curly}s.go"`（golangci が `,` で分けた `{brace`）を **2.16.0 は config ごと拒否する**ことが分かった（core glob #1 の閉じていない `{`）。gobwas/glob の担当グループの結論に従う | guff-style/src/protogetter.rs:91-105、guff-style/src/gobwas_glob.rs | unsure（P10-pin：golden `protogetter-settings-scalar` の config を `"skip_*.go,braces.go"` に変えた。分割そのものは測り続ける。`{` を含む scalar は 2.16.0 では config エラーなので、core glob #1 を移植したら reject case にする） | S（glob 側が直れば追加作業なし） | — |
+| 18 | protogetter.go（skip-files）＋ go.mod の gobwas/glob v0.2.3 → v1.0.0 | substrate | コードの差は型名（`glob.Glob` → `*glob.Pattern`）だけ。`glob.Compile(s)` は区切り文字なしのまま。ただし gobwas/glob v1.0.0 は matcher を全面的に書き直している（diffs/github.com_gobwas_glob.diff、約 1 万行）ので、`skip-files` の照合結果は glob 側の差しだいで変わりうる。照合結果は実測していない（proto 生成型が要る）。ただし drift で、golden `protogetter-settings-scalar` の `skip-files: "…,{brace,curly}s.go"`（golangci が `,` で分けた `{brace`）を **2.16.0 は config ごと拒否する**ことが分かった（core glob #1 の閉じていない `{`）。gobwas/glob の担当グループの結論に従う | guff-style/src/protogetter.rs:91-105、guff-style/src/gobwas_glob.rs | already-matches（P10-protogetter-skipfiles-glob）：golden／fix `protogetter-skipfiles-glob`（自前 19 ファイル・9 パターン：`alt_{a*,b}x.go`、`{zz/,}opt.go`（空の枝を base name で）、`gen_*{,_pb}.go`（`*` が空・`.` を越える）、full path だけに当たる `*/skipglob/star_*.go` と `*skipglob?q_one.go`（`*`・`?` が `/` を越える）、`cls_[!a].go`、`rng_[a-c]?.go`、大文字小文字、`**super_x.go`）で 2.16.0 と guff が 7 keys 一致。2.15.0 は `alt_aaax.go` と `gen_.go` も報告する（core glob #3 の v0.2.3 誤最適化 2 形。`{x,}` の空の枝は両版とも一致）。guff の変更なし。以下は経緯：P10-pin：golden `protogetter-settings-scalar` の config を `"skip_*.go,braces.go"` に変えた。分割そのものは測り続ける。`{` を含む scalar は 2.16.0 では config エラーなので、core glob #1 を移植したら reject case にする） | S（glob 側が直れば追加作業なし） | — |
 
 ###### canonicalheader（golangci/canonicalheader fork e18e5c5 → lasiar/canonicalheader v1.1.3）
 
@@ -422,9 +422,9 @@ passes/bodyclose/bodyclose.go の差分を読み、PR #213 の SSA 逐語移植�
 | status | 行数 |
 |---|---|
 | needs-port | 12（#1 #2 #5 #6 #7 #8 #9 #10 #12 #13 #16 #20） |
-| already-matches | 2（#3 #14） |
+| already-matches | 3（#3 #14 #18） |
 | not-applicable | 6（#4 #11 #15 #17 #19 #21） |
-| unsure | 1（#18） |
+| unsure | 0 |
 
 ###### needs-port の推奨 PR 順
 

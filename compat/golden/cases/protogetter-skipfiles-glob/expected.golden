@@ -1,0 +1,15 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh protogetter-skipfiles-glob
+# Produced by running golangci-lint on compat/golden/cases/protogetter-skipfiles-glob/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+skipglob/Upper_x.go:7:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+skipglob/alt_cx.go:7:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+skipglob/cls_a.go:7:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+skipglob/kept.go:7:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+skipglob/rng_b.go:7:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+skipglob/rng_dz.go:7:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+skipglob/zopt.go:7:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
