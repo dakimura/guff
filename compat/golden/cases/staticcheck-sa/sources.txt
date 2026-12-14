@@ -132,6 +132,10 @@ sa4006/complit_partial/complit_partial.go    crates/guff-staticcheck/tests/testd
 # Every kind of conversion instruction is a value SA4006 judges, and `(T)(x)`
 # is a conversion, not a call.
 sa4006/conversions/conversions.go            crates/guff-staticcheck/tests/testdata/sa4006/conversions.go
+# Empty `if` arms: jump threading deletes the `If`, so the last test of the
+# condition is not a read (`!x`, the right operand of `&&`/`||`, constants and
+# declarations that emit nothing included).
+sa4006/empty_if/empty_if.go                  crates/guff-staticcheck/tests/testdata/sa4006/empty_if.go
 sa4008/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa4008/bad.go
 sa4008/ok/ok.go                              crates/guff-staticcheck/tests/testdata/sa4008/ok.go
 sa4009/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa4009/bad.go

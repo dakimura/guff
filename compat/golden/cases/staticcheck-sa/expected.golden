@@ -318,6 +318,45 @@ sa4006/conversions/conversions.go:118:2:staticcheck::SA4006: this value of g is 
 sa4006/conversions/conversions.go:125:2:staticcheck::SA4006: this value of x is never used
 sa4006/conversions/conversions.go:136:1:staticcheck::ST1021: comment on exported type T should be of the form "T ..." (with optional leading article)
 sa4006/conversions/conversions.go:179:2:staticcheck::SA4006: this value of v is never used
+sa4006/empty_if/empty_if.go:13:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:13:5:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:19:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:20:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:26:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:27:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:33:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:34:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:35:9:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:41:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:42:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:49:2:staticcheck::SA4006: this value of ok2 is never used
+sa4006/empty_if/empty_if.go:50:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:56:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:65:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:84:9:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:90:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:91:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:100:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:108:3:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:109:3:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:117:2:staticcheck::SA4006: this value of ok2 is never used
+sa4006/empty_if/empty_if.go:118:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:127:9:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:134:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:134:5:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:135:9:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:142:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:154:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:155:2:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:160:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:162:9:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:167:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:169:3:staticcheck::SA9003: empty branch
+sa4006/empty_if/empty_if.go:175:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:182:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:189:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:196:2:staticcheck::SA4006: this value of ok is never used
+sa4006/empty_if/empty_if.go:197:2:staticcheck::SA9003: empty branch
 sa4006/generic_conv/generic_conv.go:58:2:staticcheck::SA4006: this value of p is never used
 sa4006/loops/loops.go:32:3:staticcheck::SA4006: this value of moreDiags is never used
 sa4006/loops/loops.go:43:2:staticcheck::SA4006: this value of moreDiags is never used

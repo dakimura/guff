@@ -40399,3 +40399,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - golden: 新 case `unparam-extractparams`。上流 txtar の foo.go（bound method value の `methodValue(generateResults())` を含む）と、guff 固有の形を入れた。固有の形は go/defer、3 パラメータ、可変長 2 形、method expression の直接呼び出し（receiver も同じ call から来るので index がずれて当たらない）、generic、型の違う 2 値、同じ関数への普通の呼び出しとの混在、closure の中の呼び出し、no-return の後の呼び出し、1 値を返す call 2 つ、先に代入した 2 値、ローカル変数の func literal、goto で後ろの call から 2 値を受ける 2 形（3 値中 2 つ／全部）。16 keys が 2.16.0 と一致した。
 - セルフレビュー: guff の `call_extract` には上流の「call の結果数 = 値の数」の検査が無かった（`return` の経路でも同じ）。位置の検査をすり抜けるのは goto だけだが、上流で測ると 3 値中 2 つの形は報告される（`partialLater`）ので移植した。bound method value は、guff の `find_function` が `$bound` を辿らない。そのため `m` ではなく wrapper が pin されるが、構文側の `collect_sign_required_methods` が m を丸ごと外すので、出力は変わらない。既存の `unparam`・`unparam-capturedfuncs`・`unparam-upstream` は不変。
 
+
+### 2026-12-14 — SA4006: 空の `if` の条件は読みではない（staticcheck-s ratchet 1/0 → 0/0）
+
+- 症状: `if _, ok := i.(int); ok {}` の `ok` を上流は SA4006 で報告するが、guff は報告しなかった。これが staticcheck-s の最後の missing。guff-ssa の block 最適化は上流と同じで、jump threading が退化した `If` を `Jump` にするので、SSA 上は referrer が無い。それでも SA4006 の AST 近似（`IdentIndex::uses`）が条件の ident を「読み」と数え、報告を打ち消していた。
+- 上流で測った（golangci-lint 2.16.0、26 形）。報告されるのは、両方の arm が命令を出さない `if` の、**条件が最後に出すテスト**の ident。命令を出さない文は `;`・空ブロック・`const`／`type` 宣言・`var _ T`・定数条件の `if` で、`var x T` は Alloc が lift 前に残るので該当しない。条件側は `!x` が分岐の入れ替え、`&&`／`||` が右 operand への再帰になる。定数（`tv.Value != nil`）は `builder.expr` が DebugRef を出す前に Const で返すので、透過する。そのため `ok && debug` は `ok` まで畳まれる。変数の左 operand の block は、右 operand の DebugRef が先頭に残るので threading されない。報告されないのは `if ok {} else if y {}`、arm が空でない形、`n == 1`。
+- 修正は 2 点。(1) `degenerate_if_cond`／`last_test` が該当する ident を `phantom` に入れ、AST の読みから外す（SSA が未使用と判定した後の抑制にしか効かないので、誤検出は増えない）。(2) guff-ssa の `cond` に `!x` の枝（targets の入れ替え）を足した。go/ssa と honnef の両方にある枝で、無いと `if !ok {}` に上流の IR に無い `UnOp` が残っていた。nilness／nilnesserr の `UnOp NOT` 分岐は入れ替え後も同じ後続を選ぶ（セルフレビューで確認）。
+- golden: `staticcheck-sa` に `sa4006/empty_if`（25 形、SA4006 19 件）を追加した。`staticcheck-s` は 222/222 で一致し、ratchet.json を削除した。
+- 残り（既存差、今回は触らない）: `v := ok; if v {}` では、上流は lift 後に v と ok が同じ値になり、両方を報告する。guff は `v := ok` の右辺を ok の読みと数えるので、`ok` を報告しない。

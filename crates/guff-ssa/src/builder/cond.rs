@@ -33,6 +33,14 @@ impl<'a> Builder<'a> {
                 self.cond(&p.x, t, f);
                 return;
             }
+            // `!x` swaps the targets instead of emitting a `UnOp` (go/ssa and
+            // honnef `go/ir` both do). Without this, `if !ok {}` kept an
+            // instruction referring to `ok` that upstream's IR never has, and
+            // SA4006 missed the dead value.
+            Expr::UnaryExpr(u) if u.op == Token::NOT => {
+                self.cond(&u.x, f, t);
+                return;
+            }
             _ => {}
         }
 
