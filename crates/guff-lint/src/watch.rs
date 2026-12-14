@@ -138,7 +138,7 @@ fn run_one_pass(
 ) -> Result<i32, RunError> {
     let timing = crate::debug::enabled();
     let cache = prepared.cache.as_ref().map(Arc::clone);
-    let result = run_linters_on_graph(opts, &prepared.graph, cache, speculate)
+    let mut result = run_linters_on_graph(opts, &prepared.graph, cache, speculate)
         .map_err(RunError::from)?;
     let logged = result.log_errors();
 
@@ -151,6 +151,9 @@ fn run_one_pass(
     if let Some(fmt_cfg) = &opts.formatters {
         let tfmt = Instant::now();
         let fmt_issues = if fmt_cfg.fix {
+            // The formatters rewrite files the issue cache hashed, so what it
+            // saw of them no longer tells the nolint index anything (V9-80).
+            result.filter.set_files_without_nolint(Default::default());
             run_format_checks(fmt_cfg, &opts.filter)?
         } else {
             run_format_checks_raw(fmt_cfg)?
