@@ -40374,3 +40374,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 
 - 上流（protogetter v1.0.2 `skipFilesByGlob`）: 差分は型名 `glob.Glob` → `*glob.Pattern` だけで、照合は区切り文字なしの `glob.Compile` に対する full path OR base name のまま。結果が変わりうるのは gobwas/glob v1.0.0 の matcher 書き直し側（core glob #3）。
 - 測定: 自前 19 ファイル × 9 パターン（list 形式なので `{` は分割されない）。golden／fix case `protogetter-skipfiles-glob`。2.16.0 は 7 件、2.15.0 は `alt_aaax.go`（`{a*,b}x`）と `gen_.go`（`*{,_pb}.go` で `*` が空）を加えた 9 件で、v0.2.3 の誤最適化 2 形が protogetter 経由でも見える。`{zz/,}opt.go` の空の枝は両版一致。full path にだけ当たる形（`*`・`?` が `/` を越える）・文字クラス・範囲・大文字小文字・`**` も含め、guff は変更なしで 2.16.0 と 7/7 一致、fix tier も一致。
+
+### 2026-12-14 — unparam `receivesExtractedArgs`（paramsRequiredBy "forwarded call"）を移植（Phase 10 xtools U3 付記の既存差）
+
+- 症状: 上流 testdata `extractparams.txtar`（394cd0a 版）で、guff は 2.15.0 の時点から `9:28 funcResultAsParams - b is unused` と `14:42 (FooType).methodResultAsParams - b is unused` を余分に出していた。原因は guff-ssa の call operand の差ではなかった。`fn(other())` の形で呼ばれた関数のパラメータを丸ごと検査から外す `paramsRequiredBy` が、そもそも移植されていなかった（ヘッダの DEFERRED に残っていた）。
+- 移植: `collect_required` の走査で Call／Go／Defer ごとに `receives_extracted_args` を呼ぶ。callee のパラメータが 2 つ未満なら対象外。静的なメソッド呼び出しでは、引数がパラメータより多いときだけ receiver を落とす（`paramArgs`）。結果の検査は残し、パラメータの検査だけを飛ばす（上流の順序どおり）。go/ssa は可変長の末尾を slice に詰めるので、上流は可変長の callee に一度も当たらない。guff は個別に渡すので、可変長の callee は callee の側で弾く。
+- golden: 新 case `unparam-extractparams`。上流 txtar の foo.go（bound method value の `methodValue(generateResults())` を含む）と、guff 固有の形を入れた。固有の形は go/defer、3 パラメータ、可変長 2 形、method expression の直接呼び出し（receiver も同じ call から来るので index がずれて当たらない）、generic、型の違う 2 値、同じ関数への普通の呼び出しとの混在、closure の中の呼び出し、no-return の後の呼び出し、1 値を返す call 2 つ、先に代入した 2 値、ローカル変数の func literal、goto で後ろの call から 2 値を受ける 2 形（3 値中 2 つ／全部）。16 keys が 2.16.0 と一致した。
+- セルフレビュー: guff の `call_extract` には上流の「call の結果数 = 値の数」の検査が無かった（`return` の経路でも同じ）。位置の検査をすり抜けるのは goto だけだが、上流で測ると 3 値中 2 つの形は報告される（`partialLater`）ので移植した。bound method value は、guff の `find_function` が `$bound` を辿らない。そのため `m` ではなく wrapper が pin されるが、構文側の `collect_sign_required_methods` が m を丸ごと外すので、出力は変わらない。既存の `unparam`・`unparam-capturedfuncs`・`unparam-upstream` は不変。
+

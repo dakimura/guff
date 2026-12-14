@@ -1,0 +1,24 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-extractparams
+# Produced by running golangci-lint on compat/golden/cases/unparam-extractparams/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+extractparams/foo.go:21:24:unparam::funcResultAsParam - a is unused
+extractparams/foo.go:25:38:unparam::(FooType).methodResultAsParam - a is unused
+extractparams/foo.go:32:29:unparam::funcResultsAsParams - b is unused
+extractparams/foo.go:37:31:unparam::funcResultNotAsParams - b is unused
+extractparams/foo.go:58:26:unparam::returnResultsOwn - result 0 (example.com/extractparams.FooType) is never used
+shapes/shapes.go:30:18:unparam::variadicTwo - a is unused
+shapes/shapes.go:30:23:unparam::variadicTwo - rest is unused
+shapes/shapes.go:35:25:unparam::variadicThree - b is unused
+shapes/shapes.go:35:30:unparam::variadicThree - rest is unused
+shapes/shapes.go:42:23:unparam::(T).methodExpr - a is unused
+shapes/shapes.go:42:26:unparam::(T).methodExpr - b is unused
+shapes/shapes.go:48:24:unparam::generic - b is unused
+shapes/shapes.go:74:23:unparam::afterNoReturn - b is unused
+shapes/shapes.go:80:18:unparam::twoCalls - b is unused
+shapes/shapes.go:86:18:unparam::assigned - b is unused
+shapes/shapes.go:126:22:unparam::partialLater - b is unused
