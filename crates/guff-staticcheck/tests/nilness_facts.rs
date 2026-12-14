@@ -119,11 +119,6 @@ const KNOWN_GAPS: &[(&str, &str)] = &[
     // lowers a type switch to comma-ok TypeAsserts and `x == nil`.
     ("ts1", "type switch: guff learns x != nil from the `case nil` test"),
     ("ts2", "type switch: guff misses x != nil inside a bound case"),
-    // guff-ssa building a different body, not the port.
-    // `func fn29[T []int]() T { return T{} }`: guff-ssa's comp_lit does not
-    // take the core type of a type parameter and returns the zero constant
-    // (nil); upstream allocates the empty slice → NeverNil.
-    ("fn29", "type-parameter composite literal is the zero constant"),
 ];
 
 fn check(dir: &str, file: &str) {

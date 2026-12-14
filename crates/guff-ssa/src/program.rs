@@ -53,6 +53,13 @@ pub struct Program {
     pub ctxt: guff_types::Context,
     /// Cache of type-checker method sets. (Go: `Program.MethodSets`.)
     pub method_set_cache: crate::methods::MethodSetCache,
+    /// The core type of each type-parameter type a composite literal was
+    /// built for (`T{a: 1}` with `T ~struct{a int}`), keyed by that type. The
+    /// literal's `FieldAddr`s select from a `*T`, whose field is found through
+    /// the core type; computing that needs `&mut TypeArena`, which readers of
+    /// the built SSA (printer, analyzers) do not have. See
+    /// [`Program::core_type_of_built`].
+    pub literal_core_types: HashMap<TypeId, TypeId>,
     /// Maps concrete receiver types to lazily-built SSA method implementations.
     /// (Go: `Program.methodSets`.)
     pub concrete_method_sets: HashMap<TypeId, crate::methods::ConcreteMethodSet>,
@@ -144,6 +151,7 @@ impl Program {
             canon: crate::canon::Canonizer::default(),
             ctxt: guff_types::Context::new(),
             method_set_cache: crate::methods::MethodSetCache::default(),
+            literal_core_types: HashMap::default(),
             concrete_method_sets: HashMap::default(),
             object_methods: HashMap::default(),
             pending_builds: Vec::new(),
@@ -163,6 +171,18 @@ impl Program {
     /// Whether the function object `obj` cannot return normally.
     pub fn is_no_return(&self, obj: ObjectId) -> bool {
         self.no_return.contains(&obj)
+    }
+
+    /// core_type_of_built is the core type of `t`, for a type that the built
+    /// SSA selects fields or elements from: its underlying type, or for a
+    /// type-parameter type a composite literal was built for, the core type
+    /// recorded then (`literal_core_types`). (Go: `typeparams.CoreType(t)`
+    /// as `fieldOf` and the analyzers reading `FieldAddr` use it.)
+    pub fn core_type_of_built(&self, t: TypeId) -> TypeId {
+        match self.literal_core_types.get(&t) {
+            Some(&c) => c,
+            None => t.underlying(&self.type_arena),
+        }
     }
 
     /// Reports whether any of `types` contains a free type parameter. (Go:

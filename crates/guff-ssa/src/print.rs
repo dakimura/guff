@@ -132,7 +132,7 @@ fn block_index(f: &Function, id: BlockId) -> i32 {
 /// `struct_ty`'s underlying type is, for rendering `Field`/`FieldAddr`.
 /// (Go: `fieldOf(t, i).Name()`.)
 fn struct_field_name(prog: &Program, struct_ty: TypeId, index: usize) -> String {
-    let u = struct_ty.underlying(&prog.type_arena);
+    let u = prog.core_type_of_built(struct_ty);
     let fld = guff_types::struct_field(&prog.type_arena, u, index);
     fld.name(&prog.object_arena).to_string()
 }

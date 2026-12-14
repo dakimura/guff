@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-g602-typeparam-complit
+# Produced by running golangci-lint on compat/golden/cases/gosec-g602-typeparam-complit/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+complit/complit.go:11:24:gosec:low:G602: slice index out of range
+complit/complit.go:16:17:gosec:low:G602: slice index out of range
+complit/complit.go:21:10:gosec:low:G602: slice index out of range
+complit/complit.go:26:17:gosec:low:G602: slice index out of range
+complit/complit.go:33:17:gosec:low:G602: slice index out of range
+complit/complit.go:53:2:ineffassign::ineffectual assignment to ar

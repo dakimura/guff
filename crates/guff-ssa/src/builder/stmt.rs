@@ -1745,7 +1745,7 @@ impl<'a> Builder<'a> {
         if let Expr::CompositeLit(cl) = inner {
             // A composite literal never evaluates to a pointer, so if the
             // location's type is a pointer, an `&`-operation is implied.
-            if !loc.is_blank() && guff_types::is_pointer(&self.prog.type_arena, loc.typ()) {
+            if !loc.is_blank() && self.pointer_core_elem(loc.typ()).is_some() {
                 let ptr = self.address(inner, true).address(self);
                 // x/tools v0.52 reaches the implied `&` through `expr`
                 // (`expr0`), which records the literal's value as well.
@@ -1808,8 +1808,11 @@ impl<'a> Builder<'a> {
     ///
     /// DEFERRED: a literal of type-parameter type (`t = T{g()}` or `ar =
     /// T{g()}` with `T ~[3]int`), which honnef fills in place through
-    /// `CoreType(T)` — guff's `comp_lit` does not take the core type of a
-    /// type parameter, so those still copy.
+    /// `CoreType(T)` (its `assign` exempts type parameters from the interface
+    /// check). `comp_lit` now builds such a literal through the core type,
+    /// but this check still reads the underlying types, so those copy. No
+    /// finding is known to differ: 2.16.0 and guff both report no SA4006 for
+    /// `ar := T{g()}; ar = T{1, 2, 3}` (golden `gosec-g602-typeparam-complit`).
     fn partial_array_in_place(
         &mut self,
         cl: &guff::ast::CompositeLit,
@@ -1855,12 +1858,34 @@ impl<'a> Builder<'a> {
         // implicit pointer of a nested literal (e.g. the `*T` element of
         // `[]*T{{}}`, where `addr` holds a `T`).
         let raw = self.type_of(cl.id);
-        let typ = if guff_types::is_pointer(&self.prog.type_arena, raw) {
-            guff_types::pointer_elem(&self.prog.type_arena, raw)
-        } else {
-            raw
-        };
+        let typ = self.pointer_core_elem(raw).unwrap_or(raw);
+        // Switch on the core type, so that a literal of type-parameter type
+        // (`T{1: 2}` with `T ~map[int]int`) is built like one of its terms;
+        // for any other type that is its underlying type. go/ssa v0.52/v0.53
+        // and honnef go/ir v0.8.2 all switch this way.
+        // (The underlying type of a type parameter is itself until its
+        // implicit interface is made, else that interface.)
         let u = typ.underlying(&self.prog.type_arena);
+        let u = if matches!(
+            self.prog.type_arena.get(u),
+            TypeData::TypeParam(_) | TypeData::Interface(_)
+        ) {
+            match crate::typeset::core_type(
+                &mut self.prog.type_arena,
+                &self.prog.object_arena,
+                &self.prog.package_arena,
+                typ,
+            ) {
+                Some(c) => {
+                    self.prog.literal_core_types.insert(typ, c);
+                    c
+                }
+                // No core type: the type checker rejects such a literal.
+                None => return,
+            }
+        } else {
+            u
+        };
         match self.prog.type_arena.get(u) {
             TypeData::Struct(_) => self.comp_lit_struct(addr, cl, typ, u, is_zero, sb),
             TypeData::Array(_) | TypeData::Slice(_) => {
@@ -1871,6 +1896,31 @@ impl<'a> Builder<'a> {
             // aborting SSA for the whole package (needed for contextcheck parity).
             _ => {}
         }
+    }
+
+    /// pointer_core_elem is the element type of `t` when `t`'s core type is a
+    /// pointer — a pointer type, or a type parameter whose terms are all one
+    /// pointer type (`P ~*S`) — and `None` otherwise. A composite literal of
+    /// such a type (the elided `{…}` of `[]P{{…}}` or `map[P]V{{…}: …}`)
+    /// implies an `&`-operation on a literal of the element type. (Go:
+    /// `isPointerCore` and `typeparams.Deref`.)
+    pub(crate) fn pointer_core_elem(&mut self, t: guff_types::TypeId) -> Option<guff_types::TypeId> {
+        use guff_types::TypeData;
+        if guff_types::is_pointer(&self.prog.type_arena, t) {
+            return Some(guff_types::pointer_elem(&self.prog.type_arena, t));
+        }
+        let u = t.underlying(&self.prog.type_arena);
+        if !matches!(self.prog.type_arena.get(u), TypeData::TypeParam(_) | TypeData::Interface(_)) {
+            return None;
+        }
+        let c = crate::typeset::core_type(
+            &mut self.prog.type_arena,
+            &self.prog.object_arena,
+            &self.prog.package_arena,
+            t,
+        )?;
+        matches!(self.prog.type_arena.get(c), TypeData::Pointer(_))
+            .then(|| guff_types::pointer_elem(&self.prog.type_arena, c))
     }
 
     /// complit_defers_stores reports whether [`comp_lit`](Builder::comp_lit)
@@ -2182,12 +2232,11 @@ impl<'a> Builder<'a> {
             };
 
             // A composite-literal key whose element (location) type is a pointer
-            // implies an `&`-operation, e.g. `map[*T]V{{}: …}`. (Go's
-            // `isPointerCore` is approximated by `is_pointer` on the underlying
-            // type, matching for all concrete key types.)
+            // implies an `&`-operation, e.g. `map[*T]V{{}: …}` or
+            // `map[P]V{{}: …}` with `P ~*T`. (Go: `isPointerCore`.)
             let inner = crate::builder::unparen(&kv.key);
             let want_addr = matches!(inner, Expr::CompositeLit(_))
-                && guff_types::is_pointer(&self.prog.type_arena, key_ty);
+                && self.pointer_core_elem(key_ty).is_some();
             let key = if want_addr {
                 let ptr = self.address(inner, true).address(self);
                 self.emit_implied_addr_debug_ref(inner, ptr);

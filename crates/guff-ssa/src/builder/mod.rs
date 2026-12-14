@@ -1043,11 +1043,7 @@ impl<'a> Builder<'a> {
     ) -> Box<dyn LValue> {
         let raw = self.type_of(cl.id);
         let raw = self.typ_type(raw);
-        let typ = if guff_types::is_pointer(&self.prog.type_arena, raw) {
-            guff_types::pointer_elem(&self.prog.type_arena, raw)
-        } else {
-            raw
-        };
+        let typ = self.pointer_core_elem(raw).unwrap_or(raw);
         let fid = self.func_id;
         let block = self.block.expect("no current block");
         let v = if escaping {
