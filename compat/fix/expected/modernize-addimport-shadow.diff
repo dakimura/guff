@@ -1,0 +1,156 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-addimport-shadow
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-addimport-shadow/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/a/a.go
++++ b/a/a.go
+@@ -2,8 +2,9 @@
+ 
+ import (
+ 	"slices"
++	sl "slices"
++	slices0 "slices"
+ 	"sort"
+-	sl "slices"
+ )
+ 
+ var _ = slices.Max[[]int]
+@@ -13,20 +14,20 @@
+ func localShadow(s []int) {
+ 	slices := 1
+ 	_ = slices
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	sl.Sort(s)
+ }
+ 
+ // existing import and slices0 both shadowed: slices1.
+ func twoShadows(s []int, slices0 int) {
+ 	slices := 1
+ 	_, _ = slices, slices0
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	sl.Sort(s)
+ }
+ 
+ // parameter shadows the import name.
+ func paramShadow(s []int, slices string) {
+ 	_ = slices
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	sl.Sort(s)
+ }
+ 
+ // shadowed in an enclosing block, not the innermost.
+@@ -35,14 +36,14 @@
+ 	_ = slices
+ 	if len(s) > 0 {
+ 		for range 1 {
+-			sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++			sl.Sort(s)
+ 		}
+ 	}
+ }
+ 
+ // shadowed after the fix site: the import is still visible.
+ func shadowAfter(s []int) {
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	slices.Sort(s)
+ 	slices := 0
+ 	_ = slices
+ }
+@@ -51,10 +52,10 @@
+ func bothShadowed(s []int) {
+ 	slices, sl := 0, 0
+ 	_, _ = slices, sl
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	slices0.Sort(s)
+ }
+ 
+ // plain: reuse the first matching import.
+ func plain(s []int) {
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	slices.Sort(s)
+ }
+--- a/b/b.go
++++ b/b/b.go
+@@ -1,6 +1,7 @@
+ package b
+ 
+ import (
++	"slices"
+ 	. "slices"
+ 	"sort"
+ )
+@@ -9,12 +10,12 @@
+ 
+ // dot import, member visible: empty prefix.
+ func dotVisible(s []int) {
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	Sort(s)
+ }
+ 
+ // dot import, member shadowed: a new import is added.
+ func dotShadowed(s []int) {
+ 	Sort := 1
+ 	_ = Sort
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	slices.Sort(s)
+ }
+--- a/c/c.go
++++ b/c/c.go
+@@ -1,4 +1,6 @@
+ package c
++
++import slices0 "slices"
+ 
+ import "sort"
+ 
+@@ -6,9 +8,9 @@
+ func noImport(s []int) {
+ 	slices := 1
+ 	_ = slices
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	slices0.Sort(s)
+ }
+ 
+ func noImport2(s []int) {
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	slices0.Sort(s)
+ }
+--- a/c/d.go
++++ b/c/d.go
+@@ -1,4 +1,6 @@
+ package c
++
++import slices0 "slices"
+ 
+ import "sort"
+ 
+@@ -6,5 +8,5 @@
+ 
+ // package-level object named slices: fresh name.
+ func pkgLevel(s []int) {
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	slices0.Sort(s)
+ }
+--- a/e/e.go
++++ b/e/e.go
+@@ -2,6 +2,7 @@
+ 
+ import (
+ 	"slices"
++	slices1 "slices"
+ 	"sort"
+ )
+ 
+@@ -11,5 +12,5 @@
+ func twoTaken(s []int, slices0 int) {
+ 	slices := 1
+ 	_, _ = slices, slices0
+-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
++	slices1.Sort(s)
+ }

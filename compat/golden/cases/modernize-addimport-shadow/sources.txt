@@ -1,0 +1,7 @@
+# guff's own shapes for refactor.AddImport (PHASE10-LEDGER xtools #24).
+# Format: <dest-name>  <repo-relative-source-path>
+a/a.go  crates/guff-style/tests/testdata/modernize/addimport-shadow/a/a.go
+b/b.go  crates/guff-style/tests/testdata/modernize/addimport-shadow/b/b.go
+c/c.go  crates/guff-style/tests/testdata/modernize/addimport-shadow/c/c.go
+c/d.go  crates/guff-style/tests/testdata/modernize/addimport-shadow/c/d.go
+e/e.go  crates/guff-style/tests/testdata/modernize/addimport-shadow/e/e.go

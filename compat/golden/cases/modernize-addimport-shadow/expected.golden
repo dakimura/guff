@@ -1,0 +1,21 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-addimport-shadow
+# Produced by running golangci-lint on compat/golden/cases/modernize-addimport-shadow/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a/a.go:16:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+a/a.go:23:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+a/a.go:29:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+a/a.go:38:4:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+a/a.go:45:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+a/a.go:54:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+a/a.go:59:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+b/b.go:12:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+b/b.go:19:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+c/c.go:9:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+c/c.go:13:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+c/d.go:9:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort
+e/e.go:14:2:modernize::slicessort: sort.Slice can be modernized using slices.Sort

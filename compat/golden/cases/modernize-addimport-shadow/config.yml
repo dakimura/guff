@@ -1,0 +1,27 @@
+# Golden case: the import prefix modernize's suggested fixes write
+# (golangci-lint 2.16.0, x/tools v0.53.0 refactor.AddImport).
+#
+# v0.53.0 rewrote AddImport to check several positions and to test an existing
+# import by "the name resolves to the file scope" (PHASE10-LEDGER xtools #24).
+# Every caller still passes one position, so the prefix is unchanged; this case
+# pins the shapes that decide it: an existing import shadowed by a local, a
+# parameter, an enclosing block, or only after the fix site; a renamed import
+# reused or itself shadowed; fresh names slices0 / slices1; a package-level
+# object of the same name; a dot import whose member is visible or shadowed;
+# and a file with no import at all. 2.15.0, 2.16.0 and guff write the same
+# bytes. The fix tier replays this case with --fix.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
