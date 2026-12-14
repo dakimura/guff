@@ -3128,6 +3128,62 @@ prometheus は nolintlint が無効で、元々 117 本しか読んでいなか�
 - generated の判定（0.59ms）。直列で、56 件のファイルの先頭 16KB を読みます。このファイルは直後の source line の読み込みでも読み直しています。
 - nolintlint が無効のとき、索引は basename の一致でも読むファイルを選びます（prometheus では 41 本で足りるところを 117 本）。理由はまだ調べていません。
 
+### V9-81 — exclusions.rules・generated 判定・表示用 source line を並列化し、行を O(1) で切り出す（**完了 / 2026-12-15。キャッシュの効いた run の wall は cluster-api −10.2%、prometheus −3.1%**）
+
+V9-80 の「次の候補」を µs で区切り直しました（release、warm、各 3 回の値はほぼ同じ）。
+
+| 区間 | prometheus | cluster-api | buildkit |
+|---|---:|---:|---:|
+| exclusions.rules（1 回目） | 1.2ms（1,763→165 件） | 2.6ms（1,848→821） | 0.57ms（4,545→123） |
+| うち `source:` のための読み込み | 0.85ms（87 回） | 0.68ms（206 回） | — |
+| generated の判定 | 0.65ms（56 件） | 1.2ms（731 件） | 0.06ms |
+| source line（先読み込み） | 0.79ms（56 件） | 3.6ms（650 件） | 0.07ms |
+| うち先読み後の切り出し | 0.47ms | 3.0ms | — |
+
+cluster-api の source line は、ファイルを読み終えた後の切り出しだけで 3ms かかっていました（1 件 4.6µs）。`nth_line` は毎回ファイル先頭から目的の行まで改行を数えます。そのため、長い test ファイルに finding が集まると重くなります。
+
+**変更**（すべて `crates/guff-lint/src/exclude.rs`）:
+
+- `source_cache` の値を `SourceText`（本文＋行頭オフセット表）にしました。表は読み込み時に 1 回だけ作り、行は O(1) で切り出します。`str::lines` と同じ規則です。末尾に改行の無い最終行は `\r` を残します。
+- `drop_excluded_by_rules`: issue ごとの判定は互いに独立なので、rayon で 2 段に分けました。
+  - 1 段目では、issue ごとに「`source:` 以外が一致する最初の rule」の位置を求めます。それより前の rule は一致しえません。
+  - その rule に `source:` があるなら、直列の `any` はそこでそのファイルを読みます。そこで、該当するファイルだけを並列に先読みします。
+  - 2 段目では、その rule から先を評価します。
+- generated の判定は、重複を除いたファイルの先頭 16KB を並列に読みます。どのファイルを unreadable として警告するかは、従来どおり issue の順で決めます。
+
+**読むファイルの集合は変えていません。** 先読みしたファイルは `source_cache` に入ります。表示用の source line は `--fix` がファイルを書き換えた後にこの cache から読むので、余計なファイルを先読みすると修正前の行が出てしまいます。この理由で次の 2 つを守っています。
+
+- `source:` 用の先読みは、直列のループが実際に読むファイルだけにしています。
+- generated の判定（fixer より前）は `source_cache` を使いません。
+
+単体テストは次の 2 つです。
+
+- `exclusion_rules_read_only_the_files_a_source_condition_reaches`: 前の rule が path で除外した issue のファイルや、linter が一致しない issue のファイルは cache に入りません。先読みを全 issue に広げると、このテストは落ちます（確認済み）。
+- `nth_line_matches_str_lines`: `SourceText::line` も `str::lines().nth` と突き合わせます。`"a\r"`・`"a\nb\r"` などの例を足しました。
+
+**実測**（release 2 本。各バイナリが自分の GUFF_CACHE を持ち、2 回ずつ温めました。ラウンドごとに順序を入れ替え、各バイナリを 4 回続けて走らせて 1 回目を捨てました。load 2.4〜4）:
+
+| warm | main | after |
+|---|---:|---:|
+| cluster-api（wall 中央値） | 57.10ms | 51.26ms（−10.2%） |
+| prometheus（wall 中央値） | 44.49ms | 43.13ms（−3.1%） |
+| buildkit（wall 中央値） | 46.75ms | 46.69ms（中立） |
+| instructions | — | +0.27%／+0.41%／+0.66% |
+
+並列化の変更なので、仕事量（instructions）は減りません。rayon の分配のぶん少し増えます。区間ごとの値は次のとおりです。
+
+- cluster-api: 7.4ms → 2.4ms（rules 1.0ms、generated 0.55ms、source line 0.85ms）
+- prometheus: 2.6ms → 1.25ms
+
+**出力の同一性**: warm の 7 repo（prometheus、cluster-api、buildkit、controller-runtime、fiber、nats-server、cobra）で、stdout と stderr がバイト一致しました。prometheus の cold も一致しました。
+
+syncthing だけは実行ごとに 2 通りの出力が出ました。main のバイナリも同じ 2 通りを返すので、既存の非決定性です。同じ文言の `directive //nolint:errcheck is unused` が多数あり、既定の `max-same-issues: 3` でどの 3 件が残るかが実行ごとに変わります。nolintlint の finding の順序が決まっていないのが原因と思われますが、まだ調べていません。
+
+**次の候補**:
+
+- syncthing の nolintlint の順序（互換の欠陥。P3）。
+- nolintlint が無効のとき、索引が basename の一致で余分に読む 76 本（V9-80 の残り）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
