@@ -2833,6 +2833,39 @@ GOOS/GOARCH/CGO_ENABLED を自分で解決して `go env` を省く案は採り�
 
 **次の候補**: warm で起動する子プロセスは、もうクリティカルパスに乗っていません。warm の phase は load_graph 約 20ms、cache setup+partition 約 10ms、issues+filter 約 20ms で、残りはプロセス起動と終了です。
 
+### V9-74 — native list キャッシュの `deps` を 1 本の文字列で持つ（**完了 / 2026-12-14。キャッシュの効いた run の wall −3〜−5%**）
+
+V9-70 の「次の候補」は、`try_load` に残る `deps` の整数パースでした。prometheus `./...` のキャッシュ（5.2MB、1,802 package、`deps` 35.6 万個、`dep_names` 1,705 種）を、guff と同じ struct・同じ serde_json 1.0.150 で単独にパースして上限を測りました（30 回の最小値）。
+
+| `deps` の形 | `from_slice`＋復号 |
+|---|---:|
+| 整数の配列（v9） | 6.52ms |
+| 固定幅 base-64 の文字列（v10） | 4.40ms |
+| 空（下限） | 3.80ms |
+
+整数の配列が 2.7ms を占めていました。`load_graph` は直列区間で、warm wall 約 62ms の 3〜4% にあたるので、GO としました。採らなかった案は次のとおりです。
+
+- 異なる `deps` 列の重複排除（scout 案 C）: 1,802 package に 1,266 種あり、ほとんど重複していないので効きません。
+- `imports` から推移閉包を再構成する案（案 A）: test variant の id を native lister と一致させる検証が重く、利得はこの案と同じ上限 2.7ms です。
+- `go_files` を `dir` からの名前だけにする案: `dir.join` の確保が増えて、かえって 0.45ms 遅くなりました。
+
+`deps` は、各 package につき 1 本の文字列にしました。添字を `dep_width` 桁（表の大きさから決まる最小の桁数で、prometheus では 2 桁）の base-64（`0-9A-Za-z-_`、JSON のエスケープが要らない文字）で並べます。復号は 256 要素の表を引き、桁が揃わないもの・表にない文字・`dep_names` の範囲外の添字があれば load を失敗させます（従来の範囲検査と同じ扱いです）。キャッシュの版は `native-list-v10` に上げました。v9 のファイルは `deps` が配列なので、パースの段階で落ちます。ファイルは 5.4MB から 4.8MB（prometheus）、4.0MB から 3.5MB（buildkit）に縮みました。
+
+実測（release ビルド 2 本、go1.27.1。各バイナリが自分の GUFF_CACHE を持ち 2 回ずつ温めた。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てる。6 ラウンド＝各 12 本）。
+
+| warm | main | after |
+|---|---:|---:|
+| prometheus（wall 中央値） | 63.41ms（63.0〜64.4） | 61.30ms（60.7〜61.6） |
+| buildkit | 59.18ms（58.8〜59.4） | 57.17ms（57.0〜57.6） |
+| cluster-api | 73.72ms（72.8〜74.5） | 70.00ms（69.5〜70.6） |
+| prometheus（instructions） | 1,809〜1,811M | 1,762〜1,772M |
+| buildkit（instructions） | 1,935〜1,939M | 1,898〜1,902M |
+| cluster-api（instructions） | 2,232〜2,238M | 2,153〜2,160M |
+
+cold（空の GUFF_CACHE、buildkit、3 ラウンド）は main 89.07〜89.48G、after 89.06〜89.49G で、中立でした。出力は 3 repo とも main とバイト一致しました（prometheus 7,271 B、buildkit 994 B、cluster-api 312,022 B）。キャッシュのファイル集合は、版を含む `native_list/` の鍵を除いて一致しました（3,353 件／3,875 件）。
+
+**次の候補**: 残りのパース 3.8ms の内訳は `go_files`（1.6MB）、`imports`（0.9MB）、`module`（0.5MB）で、どれも文字列の確保そのものです。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
