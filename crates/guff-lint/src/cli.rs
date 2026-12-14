@@ -1395,9 +1395,11 @@ fn run_go_from_go_command(mut go: std::process::Command) -> String {
 ///
 /// - `GO111MODULE=off` (no `GOMOD`) or `auto` (a `go.mod` in `$GOPATH` turns
 ///   module mode off): only unset, empty and `on` stay;
-/// - `GOFLAGS` (`-modfile` replaces the path), in the environment or the
-///   `go env -w` file; likewise `GO111MODULE`, and a `GOWORK` other than
-///   `off`/`auto` (a relative one is fatal);
+/// - `GOFLAGS` (`-modfile` replaces the path), in the environment, the
+///   `go env -w` file or `$GOROOT/go.env`; likewise `GO111MODULE`, and a
+///   `GOWORK` other than `off`/`auto` (a relative one is fatal). A `GOROOT`
+///   in the `go env -w` file, or one we cannot find, bails too: it picks
+///   which go.env `go` reads;
 /// - a module root that is the system temp dir, which `go` ignores.
 ///
 /// A `go.work` does not move it: `ExtraEnvVars` calls `modload.Init` before
@@ -1405,10 +1407,10 @@ fn run_go_from_go_command(mut go: std::process::Command) -> String {
 /// go.mod, listed in `use` or not (prometheus has one at its root).
 ///
 /// The value is then [`run_go_from_go_mod`] over that file, the same call the
-/// `go env` path makes. The one difference is a `go` that cannot run at all
-/// (not on PATH, a toolchain switch that fails): the old path fell back to
-/// `1.22`, this one keeps the go.mod's version. Such a run cannot load
-/// packages either.
+/// `go env` path makes. The one difference is a `go` that fails before it
+/// prints anything (not on PATH, a toolchain switch that fails, a go.work it
+/// cannot read): the old path fell back to `1.22`, this one keeps the go.mod's
+/// version. Such a run cannot load packages either.
 ///
 /// `go env` costs about 5ms of wall and was on the critical path of every
 /// cached run: the config is read in under 1ms, so the prefetch thread was
@@ -1434,6 +1436,13 @@ fn run_go_from_files(
     if env("GOFLAGS").is_some_and(|v| !v.is_empty()) || gowork_moves || go_env_file_moves_gomod(env)? {
         return None;
     }
+    let goroot = match env("GOROOT").filter(|v| !v.is_empty()) {
+        Some(v) => PathBuf::from(v),
+        None => guff_packages::go_root_from_path()?,
+    };
+    if env_file_sets(&goroot.join("go.env"), GOMOD_KEYS)? {
+        return None;
+    }
     let wd = guff_build::clean_path(wd);
     let not_dir = |p: &Path| std::fs::metadata(p).is_ok_and(|m| !m.is_dir());
     let root = wd.ancestors().find(|d| not_dir(&d.join("go.mod")))?;
@@ -1453,9 +1462,11 @@ fn run_go_from_files(
 }
 
 /// Whether the `go env -w` file (`cfg.EnvFile`: `$GOENV`, else
-/// `os.UserConfigDir()/go/env`) sets a key that moves `GOMOD`. `None` when
-/// it cannot be read for a reason other than not existing.
+/// `os.UserConfigDir()/go/env`) sets a key that moves `GOMOD`, or `GOROOT`
+/// (which picks the go.env). `None` when it cannot be read for a reason other
+/// than not existing.
 fn go_env_file_moves_gomod(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<bool> {
+    const KEYS: &[&str] = &["GO111MODULE", "GOFLAGS", "GOWORK", "GOROOT"];
     let file = match env("GOENV") {
         Some(v) if v == "off" => return Some(false),
         Some(v) if !v.is_empty() => PathBuf::from(v),
@@ -1465,7 +1476,16 @@ fn go_env_file_moves_gomod(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> 
             None => return Some(false),
         },
     };
-    let text = match std::fs::read(&file) {
+    env_file_sets(&file, KEYS)
+}
+
+/// The settings that move `GOMOD` when a go env file sets them.
+const GOMOD_KEYS: &[&str] = &["GO111MODULE", "GOFLAGS", "GOWORK"];
+
+/// Whether a go env file (`KEY=VALUE` lines) sets one of `keys`; `None` when
+/// it cannot be read for a reason other than not existing.
+fn env_file_sets(file: &Path, keys: &[&str]) -> Option<bool> {
+    let text = match std::fs::read(file) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(false),
         Err(_) => return None,
@@ -1473,7 +1493,7 @@ fn go_env_file_moves_gomod(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> 
     let text = String::from_utf8_lossy(&text);
     Some(text.lines().any(|line| {
         let key = line.split('=').next().unwrap_or("").trim();
-        matches!(key, "GO111MODULE" | "GOFLAGS" | "GOWORK")
+        keys.contains(&key)
     }))
 }
 
@@ -1534,6 +1554,10 @@ mod detect_run_go_tests {
         assert_eq!(first, detect_run_go_uncached());
         assert_eq!(detect_run_go(), first);
         assert!(!first.is_empty());
+        // When the go.mod decided, `go env` would have said the same.
+        if run_go_without_go_command().is_some() {
+            assert_eq!(first, run_go_from_go_command(std::process::Command::new("go")));
+        }
     }
 
     /// `run_go_from_files` against `go env GOMOD GOVERSION` run in the same
@@ -1634,9 +1658,27 @@ mod detect_run_go_tests {
         agree(&m, &[("GOENV", env_path)], "1.21");
         fs::write(&env_file, "GOFLAGS=-modfile=alt.mod\n").unwrap();
         steps_aside(&m, &[("GOENV", env_path)]);
+        fs::write(&env_file, "GOROOT=/elsewhere\n").unwrap();
+        steps_aside(&m, &[("GOENV", env_path)]);
 
-        // The walk starts at the logical $PWD, as `go` does: through a link
-        // into another module, the link's own parents decide.
+        // `$GOROOT/go.env`: a GOROOT with a go.env that sets GOFLAGS (only the
+        // file path reads it; no `go` runs from this fake root).
+        let fake_root = t.join("goroot");
+        fs::create_dir_all(&fake_root).unwrap();
+        fs::write(fake_root.join("go.env"), "GOFLAGS=-mod=mod\n").unwrap();
+        let env = |k: &str| match k {
+            "GOROOT" => Some(OsString::from(fake_root.as_os_str())),
+            "GOENV" => Some(OsString::from("off")),
+            "GO111MODULE" | "GOFLAGS" | "GOWORK" => None,
+            k => std::env::var_os(k),
+        };
+        assert_eq!(run_go_from_files(&m, &env), None);
+        fs::write(fake_root.join("go.env"), "GOPROXY=off\n").unwrap();
+        assert_eq!(run_go_from_files(&m, &env).as_deref(), Some("1.21"));
+
+        // The walk is lexical over the path it is given (`getwd` hands it
+        // the logical $PWD, as `os.Getwd` does for `go`): through a link into
+        // another module, the link's own parents decide.
         let outer = t.join("outer");
         fs::create_dir_all(&outer).unwrap();
         fs::write(outer.join("go.mod"), "module outer\ngo 1.20\n").unwrap();

@@ -2789,23 +2789,23 @@ V9-71 の「次の候補」は exclusion rule の `Regex::new` でしたが、`I
 `GOVERSION` を読むのは、go.mod が無いときと、go.mod が `go` 行も `toolchain` 行も持たないときだけです。go.mod がどちらかの行を持てば、答えは `GOMOD` が決まった時点で決まります。`go env GOMOD` は、`os.Getwd()`（論理パスの `$PWD`）から上へ辿って最初に見つかる、ディレクトリでない `go.mod` です（go1.27.1 の `ExtraEnvVars` → `modload.Init` → `findModuleRoot`）。`run_go_from_files` はこれを自分で辿り、`go env` の経路と同じ `run_go_from_go_mod` に渡します。次の場合は自分で辿らず、従来どおり `go env` を起動します。
 
 - `GO111MODULE` が unset・空・`on` 以外の場合。`auto` では、`$GOPATH` に go.mod があると module mode が切れます。
-- `GOFLAGS` が空でない場合（`-modfile` で go.mod のパスが変わります）。`GOWORK` が `off`・`auto` 以外の場合（相対パスは fatal です）。`go env -w` のファイル（`$GOENV`、未設定なら `os.UserConfigDir()/go/env`）にこれらのキーがある場合も含みます。
+- `GOFLAGS` が空でない場合（`-modfile` で go.mod のパスが変わります）。`GOWORK` が `off`・`auto` 以外の場合（相対パスは fatal です）。`go env -w` のファイル（`$GOENV`、未設定なら `os.UserConfigDir()/go/env`）や `$GOROOT/go.env` にこれらのキーがある場合も含みます。`go env -w` のファイルが `GOROOT` を設定している場合と、GOROOT が見つからない場合も避けます。どの go.env を読むかが GOROOT で決まるからです。
 - module root がシステムの temp dir そのものである場合。`go` はこの go.mod を無視します。
 - go.mod が無い場合、版を書いていない場合、読めない場合。
 - Windows。
 
 `go.work` があっても `GOMOD` は変わりません。`ExtraEnvVars` は `InitWorkfile` より前に `modload.Init` を呼ぶので、workspace の中でも、`use` に載っていない module でも、最寄りの go.mod が返ります（実測済み）。prometheus はリポジトリ直下に go.work を持つので、ここを避ける条件にすると prometheus では効きません。
 
-挙動の違いは 1 つだけです。`go` がそもそも動かない場合（PATH に無い、toolchain の切り替えに失敗する）、旧経路は `1.22` に落ち、新経路は go.mod の版を返します。どちらの場合も、その run はパッケージを読めずに失敗します。
+挙動の違いは 1 つだけです。`go` が何も出力せずに失敗する場合（PATH に無い、toolchain の切り替えに失敗する、go.work を読めない）、旧経路は `1.22` に落ち、新経路は go.mod の版を返します。どちらの場合も、その run はパッケージを読めずに失敗します。
 
-確かめ方は 2 つです。単体テスト `run_go_from_files_agrees_with_go_env` は、同じディレクトリ・同じ環境で `go env` を実際に起動し、近道を使う 13 形で一致すること、使わない 9 形で `None` を返すことを確かめます（入れ子・`toolchain` 行・ディレクトリの `go.mod`・symlink 越しの `$PWD`・go.work の内外・`GOENV` ファイル・TMPDIR 直下）。もう 1 つは corpus の 127 リポジトリでの比較で、125 で近道を使い、不一致は 0 でした。残りの 2 つ（docker-cli と pulumi は直下に go.mod が無い）は `go` に任せています。
+確かめ方は 2 つです。単体テスト `run_go_from_files_agrees_with_go_env` は、同じディレクトリ・同じ環境で `go env` を実際に起動し、近道を使う 13 形で一致すること、使わない 10 形で `None` を返すことを確かめます（入れ子・`toolchain` 行・ディレクトリの `go.mod`・symlink 越しの論理パス・go.work の内外・`GOENV` ファイル・TMPDIR 直下）。`$GOROOT/go.env` は偽の GOROOT で 2 形を見ます。もう 1 つは corpus の 127 リポジトリでの比較で、125 で近道を使い、不一致は 0 でした。残りの 2 つ（docker-cli と pulumi は直下に go.mod が無い）は `go` に任せています。
 
 実測（release ビルド 2 本、go1.27.1。各バイナリが自分の GUFF_CACHE を持ち 2 回ずつ温めた。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てる。6 ラウンド＝各 12 本）。
 
 | warm（wall 中央値） | main | after |
 |---|---:|---:|
-| prometheus | 67.9ms（67.4〜68.6） | 62.2ms（61.7〜63.3） |
-| buildkit | 63.6ms（63.2〜64.1） | 58.1ms（57.6〜58.5） |
+| prometheus | 68.2ms（67.1〜69.1） | 62.7ms（62.2〜63.5） |
+| buildkit | 63.7ms（63.3〜64.2） | 58.5ms（58.0〜59.0） |
 | cluster-api（`run.go: "1.26"` を設定＝検出しない） | 72.4ms | 72.2ms |
 
 範囲は重なりません。出力（prometheus 170 行、buildkit 18 行、cluster-api 1,958 行）は main とバイト一致しました。空の GUFF_CACHE から 2 回走らせたキャッシュのファイル集合も一致しました（buildkit、3,860 件）。
