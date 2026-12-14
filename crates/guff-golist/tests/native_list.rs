@@ -5,6 +5,21 @@ use std::path::PathBuf;
 
 use guff_golist::{list_packages, BailReason, ListConfig};
 
+/// Parallel tests share a process id, and the clock ticks in microseconds on
+/// macOS: two modules made in the same tick were one directory, and a test
+/// listed the other's files. The counter keeps every name apart.
+fn unique_suffix() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!(
+        "{}-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
 fn write(path: &PathBuf, body: &str) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).unwrap();
@@ -17,10 +32,7 @@ fn lists_module_from_fake_gomodcache() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
@@ -66,10 +78,7 @@ fn lists_local_replace() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-replace-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
@@ -104,10 +113,7 @@ fn bails_on_old_go_version() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-old-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     write(&tmp.join("go.mod"), "module example.com/old\n\ngo 1.16\n");
@@ -128,10 +134,7 @@ fn lists_test_variants_like_go_list() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-test-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
@@ -227,10 +230,7 @@ fn lists_fortest_dep_variants() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-fortest-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(tmp.join("a")).unwrap();
@@ -290,10 +290,7 @@ fn lists_from_vendor_modules_txt() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-vendor-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
@@ -354,10 +351,7 @@ fn bails_on_vendor_without_modules_txt() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-vendor-bail-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     write(&tmp.join("go.mod"), "module example.com/app\n\ngo 1.22\n");
@@ -391,10 +385,7 @@ fn test_variant_keeps_the_packages_ignored_files() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-ignored-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
@@ -474,10 +465,7 @@ fn wildcard_skips_underscore_dot_and_testdata_dirs() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-wildcard-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
@@ -524,10 +512,7 @@ fn bails_on_an_import_cycle() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-cycle-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     let module = |name: &str, files: &[(&str, &str)]| {
@@ -628,10 +613,7 @@ fn test_only_directories_are_listed_like_go_list() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-testonly-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
@@ -756,10 +738,7 @@ fn main_packages_list_the_linkers_implicit_deps() {
     let tmp = std::env::temp_dir().join(format!(
         "guff-golist-linkerdeps-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
