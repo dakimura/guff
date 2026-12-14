@@ -2780,6 +2780,38 @@ warm profile（prometheus のフル config、全 root が hit、CPU 合計 0.17�
 
 **次の候補**: 残る直列区間は exclusion rule の `Regex::new`（prometheus の 7 本で 3〜5ms。初回コンパイルが 2 回目の約 4 倍かかる）と、`go env -json`（`GoEnvProbe`）の待ち合わせです。後者は loader の環境で走るので、`detect_run_go`（プロセスの環境）とは 1 本にまとめられません。
 
+### V9-72 — `run.go` を go.mod から直接読み、`go env` を起動しない（**完了 / 2026-12-14。キャッシュの効いた run の wall −8%**）
+
+V9-71 の「次の候補」は exclusion rule の `Regex::new` でしたが、`Instant` で測ると `IssueFilter::from_config` 全体で 0.30〜0.40ms（prometheus）でした。warm wall 67ms の 0.5% で、並列化しても取れるのはその一部です。**NO-GO** としました。
+
+同じ計測で、V9-71 で先行起動した `go env GOMOD GOVERSION` がほとんど重なっていないことが分かりました。config の読み込みは prefetch から 0.4ms で終わり、メインスレッドは `detect_run_go` で 4.7〜5.8ms 待っていました。warm run のクリティカルパスに `go` の起動が丸ごと乗っていたことになります。
+
+`GOVERSION` を読むのは、go.mod が無いときと、go.mod が `go` 行も `toolchain` 行も持たないときだけです。go.mod がどちらかの行を持てば、答えは `GOMOD` が決まった時点で決まります。`go env GOMOD` は、`os.Getwd()`（論理パスの `$PWD`）から上へ辿って最初に見つかる、ディレクトリでない `go.mod` です（go1.27.1 の `ExtraEnvVars` → `modload.Init` → `findModuleRoot`）。`run_go_from_files` はこれを自分で辿り、`go env` の経路と同じ `run_go_from_go_mod` に渡します。次の場合は自分で辿らず、従来どおり `go env` を起動します。
+
+- `GO111MODULE` が unset・空・`on` 以外の場合。`auto` では、`$GOPATH` に go.mod があると module mode が切れます。
+- `GOFLAGS` が空でない場合（`-modfile` で go.mod のパスが変わります）。`GOWORK` が `off`・`auto` 以外の場合（相対パスは fatal です）。`go env -w` のファイル（`$GOENV`、未設定なら `os.UserConfigDir()/go/env`）にこれらのキーがある場合も含みます。
+- module root がシステムの temp dir そのものである場合。`go` はこの go.mod を無視します。
+- go.mod が無い場合、版を書いていない場合、読めない場合。
+- Windows。
+
+`go.work` があっても `GOMOD` は変わりません。`ExtraEnvVars` は `InitWorkfile` より前に `modload.Init` を呼ぶので、workspace の中でも、`use` に載っていない module でも、最寄りの go.mod が返ります（実測済み）。prometheus はリポジトリ直下に go.work を持つので、ここを避ける条件にすると prometheus では効きません。
+
+挙動の違いは 1 つだけです。`go` がそもそも動かない場合（PATH に無い、toolchain の切り替えに失敗する）、旧経路は `1.22` に落ち、新経路は go.mod の版を返します。どちらの場合も、その run はパッケージを読めずに失敗します。
+
+確かめ方は 2 つです。単体テスト `run_go_from_files_agrees_with_go_env` は、同じディレクトリ・同じ環境で `go env` を実際に起動し、近道を使う 13 形で一致すること、使わない 9 形で `None` を返すことを確かめます（入れ子・`toolchain` 行・ディレクトリの `go.mod`・symlink 越しの `$PWD`・go.work の内外・`GOENV` ファイル・TMPDIR 直下）。もう 1 つは corpus の 127 リポジトリでの比較で、125 で近道を使い、不一致は 0 でした。残りの 2 つ（docker-cli と pulumi は直下に go.mod が無い）は `go` に任せています。
+
+実測（release ビルド 2 本、go1.27.1。各バイナリが自分の GUFF_CACHE を持ち 2 回ずつ温めた。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てる。6 ラウンド＝各 12 本）。
+
+| warm（wall 中央値） | main | after |
+|---|---:|---:|
+| prometheus | 67.9ms（67.4〜68.6） | 62.2ms（61.7〜63.3） |
+| buildkit | 63.6ms（63.2〜64.1） | 58.1ms（57.6〜58.5） |
+| cluster-api（`run.go: "1.26"` を設定＝検出しない） | 72.4ms | 72.2ms |
+
+範囲は重なりません。出力（prometheus 170 行、buildkit 18 行、cluster-api 1,958 行）は main とバイト一致しました。空の GUFF_CACHE から 2 回走らせたキャッシュのファイル集合も一致しました（buildkit、3,860 件）。
+
+**次の候補**: warm run はまだ `go` を 2 回起動しています。`go env -json GOOS GOARCH CGO_ENABLED`（`GoEnvProbe`。cache salt 用で、load_graph と重なっています）と、`go list -e -json=ImportPath,Dir,CompiledGoFiles -compiled=true -test -- github.com/prometheus/client_golang/prometheus runtime/cgo` です。後者が何のためにあり、待たれているかは未調査です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
