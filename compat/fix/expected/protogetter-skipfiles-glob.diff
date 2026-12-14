@@ -1,0 +1,73 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh protogetter-skipfiles-glob
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/protogetter-skipfiles-glob/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/skipglob/Upper_x.go
++++ b/skipglob/Upper_x.go
+@@ -4,5 +4,5 @@
+ 
+ // Kept: `upper_*.go` is case-sensitive.
+ func f_Upper_x(u *pb.User) string {
+-	return u.Name
++	return u.GetName()
+ }
+--- a/skipglob/alt_cx.go
++++ b/skipglob/alt_cx.go
+@@ -4,5 +4,5 @@
+ 
+ // Kept: neither branch of `alt_{a*,b}x.go` starts with `c`.
+ func f_alt_cx(u *pb.User) string {
+-	return u.Name
++	return u.GetName()
+ }
+--- a/skipglob/cls_a.go
++++ b/skipglob/cls_a.go
+@@ -4,5 +4,5 @@
+ 
+ // Kept: `cls_[!a].go` excludes `a`.
+ func f_cls_a(u *pb.User) string {
+-	return u.Name
++	return u.GetName()
+ }
+--- a/skipglob/kept.go
++++ b/skipglob/kept.go
+@@ -4,5 +4,5 @@
+ 
+ // Kept: no pattern matches.
+ func f_kept(u *pb.User) string {
+-	return u.Name
++	return u.GetName()
+ }
+--- a/skipglob/rng_b.go
++++ b/skipglob/rng_b.go
+@@ -4,5 +4,5 @@
+ 
+ // Kept: `?` needs one character.
+ func f_rng_b(u *pb.User) string {
+-	return u.Name
++	return u.GetName()
+ }
+--- a/skipglob/rng_dz.go
++++ b/skipglob/rng_dz.go
+@@ -4,5 +4,5 @@
+ 
+ // Kept: `d` is outside `[a-c]`.
+ func f_rng_dz(u *pb.User) string {
+-	return u.Name
++	return u.GetName()
+ }
+--- a/skipglob/zopt.go
++++ b/skipglob/zopt.go
+@@ -4,5 +4,5 @@
+ 
+ // Kept: `{zz/,}opt.go` needs `opt.go` or `zz/opt.go`.
+ func f_zopt(u *pb.User) string {
+-	return u.Name
++	return u.GetName()
+ }
