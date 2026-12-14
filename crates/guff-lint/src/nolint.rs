@@ -835,21 +835,30 @@ fn expand_ranges(
     inline: &[IgnoredRange],
 ) -> Vec<IgnoredRange> {
     let mut expanded = Vec::new();
+    // Every node of the file is visited, and only the few that start right
+    // below a directive need their end. `FileSet::position` clones the file
+    // name into each `Position` it returns — two heap allocations per node,
+    // which made this walk as costly as parsing the file (V9-77) — so read
+    // the start line and column borrowed, and the end line only on a match.
+    // preorder visits nodes in roughly source order, which is what the
+    // hinted line search is for; any hint gives the same answer.
+    let hint = std::cell::Cell::new(0usize);
     preorder(NodeRef::File(file), |node| {
         let npos = node_pos(node);
         if npos.0 == 0 {
             return true;
         }
-        let start = fset.position(npos);
-        let end = fset.position(node_end(node));
+        let (line, column) =
+            fset.with_position_hinted(npos, true, &hint, |_, _, line, column| (line, column));
         for r in inline {
-            if r.to != start.line - 1 || r.col != start.column {
+            if r.to != line - 1 || r.col != column {
                 continue;
             }
+            let end_line = fset.line_for(node_end(node), true);
             let mut er = r.clone();
             er.is_expansion = true;
-            if er.to < end.line {
-                er.to = end.line;
+            if er.to < end_line {
+                er.to = end_line;
             }
             expanded.push(er);
             break;
@@ -1211,5 +1220,64 @@ mod tests {
             kept.is_empty(),
             "expected no unused for staticcheck on ill_typed, got {kept:?}"
         );
+    }
+
+    /// `expand_ranges` reads positions borrowed and the end line lazily
+    /// (V9-77). Same answer as the walk it replaced, which called
+    /// `FileSet::position` for each node's start and end — checked on nested
+    /// nodes, a directive matching no node, one in a non-first column, and a
+    /// `//line` directive that shifts the adjusted lines of what follows it.
+    #[test]
+    fn expand_ranges_matches_position_reference() {
+        fn reference(
+            fset: &FileSet,
+            file: &guff::ast::File,
+            inline: &[IgnoredRange],
+        ) -> Vec<(i64, i64, i64)> {
+            let mut out = Vec::new();
+            preorder(NodeRef::File(file), |node| {
+                let npos = node_pos(node);
+                if npos.0 == 0 {
+                    return true;
+                }
+                let start = fset.position(npos);
+                let end = fset.position(node_end(node));
+                for r in inline {
+                    if r.to != start.line - 1 || r.col != start.column {
+                        continue;
+                    }
+                    out.push((r.from, r.to.max(end.line), r.col));
+                    break;
+                }
+                true
+            });
+            out
+        }
+        let src = "//nolint:all\npackage p\n\n//nolint:errcheck\nfunc f() error {\n\t//nolint:gosec\n\tif true {\n\t\treturn nil\n\t}\n\t//nolint:unused\n\n\treturn nil\n}\n\n//line other.go:100\n//nolint:revive\nfunc g() {\n\tx := 1 //nolint:ineffassign\n\t_ = x\n}\n\nvar (\n\t//nolint:gochecknoglobals\n\ta = struct{\n\t\tb int\n\t}{}\n)\n";
+        let fset = FileSet::new();
+        let file = parse_file(&fset, "/x/f.go", src.as_bytes(), COMMENTS_ONLY).unwrap();
+        let pattern = nolint_pattern();
+        let mut unknown = Vec::new();
+        let mut inline = Vec::new();
+        for g in &file.comments {
+            for c in &g.list {
+                if let Some(ir) = extract_range(c, g, &fset, pattern, &mut unknown) {
+                    inline.push(ir);
+                }
+            }
+        }
+        assert!(inline.len() >= 7, "fixture lost directives: {inline:?}");
+        let got: Vec<_> = expand_ranges(&fset, &file, &inline)
+            .into_iter()
+            .map(|r| {
+                assert!(r.is_expansion);
+                (r.from, r.to, r.col)
+            })
+            .collect();
+        let want = reference(&fset, &file, &inline);
+        assert!(want.len() >= 5, "fixture expands too little: {want:?}");
+        // The `//line` directive must actually move the expanded range.
+        assert!(want.iter().any(|&(_, to, _)| to >= 100), "{want:?}");
+        assert_eq!(got, want);
     }
 }
