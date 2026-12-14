@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh funcbody-syntaxonly
+# Produced by running golangci-lint on compat/golden/cases/funcbody-syntaxonly/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a/a.go:5:4:misspell::`recieve` is a misspelling of `receive`

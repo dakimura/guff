@@ -29,6 +29,10 @@ pub struct ListConfig {
     /// `-mod=<mode>` (`run.modules-download-mode`). Only listed where it
     /// means what this lister already does — see [`check_mod_flag`].
     pub mod_flag: Option<String>,
+    /// golangci-lint's load asks for export data, so `go list -export`
+    /// compiles each root and its compile errors become package errors
+    /// (`missing function body`, see `funcbody`).
+    pub upstream_export_data: bool,
 }
 
 impl Default for ListConfig {
@@ -41,6 +45,7 @@ impl Default for ListConfig {
             gomodcache: None,
             goroot: None,
             mod_flag: None,
+            upstream_export_data: false,
         }
     }
 }
@@ -267,13 +272,24 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                         result = Ok(p);
                     }
                 }
-                (pkg_path.clone(), dir.clone(), module.clone(), *is_root, result)
+                // Only roots are compiled where it shows: a dependency's
+                // compile error is compiler text on the importer's
+                // `could not import`, which guff does not phrase.
+                let body_scan = if cfg.upstream_export_data && *is_root {
+                    result
+                        .as_ref()
+                        .ok()
+                        .and_then(|p| crate::funcbody::scan_package(&ctxt, p))
+                } else {
+                    None
+                };
+                (pkg_path.clone(), dir.clone(), module.clone(), *is_root, result, body_scan)
             })
             .collect();
         let scan_nanos = scan_start.map(|s| s.elapsed().as_nanos()).unwrap_or(0);
         let serial_start = bfs_debug.then(std::time::Instant::now);
 
-        for (pkg_path, dir, module, is_root, build_result) in scanned {
+        for (pkg_path, dir, module, is_root, build_result, body_scan) in scanned {
             let build_pkg = match build_result {
                 Ok(p) => p,
                 Err(e) => {
@@ -336,6 +352,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                 build_pkg,
                 &linker_deps,
                 &godebug,
+                body_scan.as_ref(),
             )?;
         }
         if bfs_debug {
@@ -499,7 +516,12 @@ fn process_listed_package(
     build_pkg: guff_build::Package,
     linker_deps: &Result<Vec<&'static str>, String>,
     godebug: &GodebugCheck<'_>,
+    body_scan: Option<&crate::funcbody::PackageScan>,
 ) -> Result<(), Bail> {
+        use crate::funcbody::Variant;
+        let body_error = |files: &[String], variant: Variant, desc: &str| {
+            body_scan?.error(files, variant, &short_path(&build_pkg.dir, src_dir), desc)
+        };
         let go_files = abs_join(&build_pkg.dir, &build_pkg.go_files);
         // Match go list's Package.GoFiles which merges CgoFiles into GoFiles.
         let mut go_files_with_cgo = go_files.clone();
@@ -636,7 +658,8 @@ fn process_listed_package(
                 src_dir,
                 &pkg_path,
             )
-        });
+        })
+        .or_else(|| body_error(&build_pkg.go_files, Variant::Internal, &pkg_path));
 
         packages.insert(
             pkg_path.clone(),
@@ -759,6 +782,11 @@ fn process_listed_package(
                                     dirs.extend(build_pkg.test_debug_directives.iter().cloned());
                                     godebug.error(true, &dirs, &build_pkg.dir, src_dir, &internal_id)
                                 })
+                                .or_else(|| {
+                                    let mut files = build_pkg.go_files.clone();
+                                    files.extend(build_pkg.test_go_files.iter().cloned());
+                                    body_error(&files, Variant::Internal, &internal_id)
+                                })
                                 .into_iter()
                                 .collect(),
                         },
@@ -838,6 +866,13 @@ fn process_listed_package(
                                         &build_pkg.xtest_debug_directives,
                                         &build_pkg.dir,
                                         src_dir,
+                                        &xtest_id,
+                                    )
+                                })
+                                .or_else(|| {
+                                    body_error(
+                                        &build_pkg.xtest_go_files,
+                                        Variant::External,
                                         &xtest_id,
                                     )
                                 })
