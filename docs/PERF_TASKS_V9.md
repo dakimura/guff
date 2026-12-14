@@ -3063,6 +3063,71 @@ V9-77 で `NolintIndex::build` の `scan_file` のパースが 29 ファイル�
 
 **次の候補**: `apply_with_fixer` の残りです。prometheus では `nolint` を含む 29〜32 ファイルの読み込み（約 1.7ms）と、並べ替え・除外（約 1.5ms）が残っています。どちらも、まだ µs 単位で区切り直していません。
 
+### V9-80 — nolint の索引は、cache key の計算で `nolint` が無いと分かったファイルを読み直さない（**完了 / 2026-12-15。nolintlint が有効な repo のキャッシュの効いた run の instructions −8.2〜−8.6%**）
+
+**最初の案は NO-GO でした。** scout の案は、キャッシュ復元の `into_package` で `Package::imports` の key の `String` 確保（prometheus の warm で 18k 件）をやめるものでした。型を変える前に上限を測りました。その箇所で `to_string()` をもう 1 回余分に走らせ（`black_box`）、増えた分を上限とみなしました。増えたのは prometheus +0.18%、cluster-api +0.3%（instructions）だけでした。確保と drop を全部消しても 0.5% に届かないので、`imports` の key 型（参照 246 箇所）は変えていません。
+
+代わりに `apply_with_fixer` を µs 単位で区切りました（prometheus の warm、約 7ms）。
+
+| 区間 | 時間 | 件数（後） |
+|---|---:|---:|
+| 名前順の sort | 0.25ms | 3,454 |
+| cgo（GOCACHE 下の除外） | 0.29ms | 3,454 |
+| paths ＋ exclude-text | 0.55ms | 1,763 |
+| exclusions.rules | 1.2ms | 165 |
+| nolint 索引の構築 | 2.8ms | 165 |
+| generated の判定 | 0.59ms | 56 |
+| source line | 0.79ms | 56 |
+
+索引が読むファイルを数えると、次のとおりでした（release、warm）。
+
+| repo | 読むファイル | うち `nolint` を含む | バイト数 | 読むだけの時間（並列） |
+|---|---:|---:|---:|---:|
+| prometheus（nolintlint 無効） | 117 | 29 | 4.0MB | 0.6ms |
+| cluster-api（nolintlint 有効） | 929 | 61 | 12.0MB | 4.7ms |
+| buildkit（nolintlint 有効） | 904 | 67 | 6.9MB | 4.5ms |
+
+nolintlint が有効なら、root の全ファイルを読む必要があります。nolintlint は、finding の無いファイルの directive についても報告するからです。ただし `scan_file` は、`nolint` を含まないファイルを読んだ直後に捨てます。一方で issue cache の `file_hash` は、cache key を計算するために、同じ run の中で root の全ファイルを既に読んでいます（HUMAN-DECISION #282 のとおり、root の内容は毎回読みます）。
+
+そこで `file_hash` は、hash と一緒に「そのバイト列に `nolint` があるか」を記録します（`file_hashes` の値を `([u8; 32], bool)` にしました）。memmem で探す needle は `scan_file` の前フィルタと同じリテラルです。`IssueCache::read_without_nolint` は、hash 済みで `nolint` を含まないファイルにだけ true を返します。lazy な partition では、`get_cached` の後に root の `compiled_go_files` をこれで分けます。そして `IssueFilter::set_files_without_nolint` で索引に渡します。索引は、渡されたファイルを `scan_file` に回しません。
+
+**同一性**:
+
+- 渡されたファイルについて、`scan_file` は元々 `finder.find(&src)?` で `None` を返していました。読むバイト列が同じなら結果は変わりません。
+- `source_stash` が持つのはディスクのバイト列そのものです（listing が読んだ先頭）。
+- `--watch` は、編集したファイルの `file_hashes` の項目を `invalidate_paths` で消します。その後は再び hash されるまで false です。
+- cache が無効のときは集合が空なので、従来どおり全部読みます。
+- `--watch` で formatter の fix が有効なとき、formatter は cache が hash した後のファイルを書き換えます。そのため、その pass では集合を捨てて全部読みます（`watch.rs`）。
+- 1 回きりの run で、実行中に root ファイルへ `nolint` を書き足した場合だけ、従来と結果が変わりえます。従来は索引の時点でディスクを読み直していました。今は listing の時点のバイト列で判断します。finding 自体もその時点のスナップショットから出ているので、むしろ揃います。
+- hash の後で `nolint` を書き足しても、そのファイルの cache key 自体が古くなっています。key と同じだけ古いので、新しい不整合はありません。
+
+**単体テスト**:
+
+- `read_without_nolint_reports_only_hashed_bytes_without_the_literal`（guff-runner）は 3 点を確かめます。
+  - リテラルを含むファイル（directive でも文字列でも）では false。
+  - hash していないファイルでは false。
+  - `invalidate_paths` の後でも false。
+- `files_without_nolint_are_not_read`（guff-lint）は、渡したファイルが読まれないことを確かめます。directive を含むファイルを渡すと、索引に現れません。渡さなければ現れます。nolintlint が有効でも無効でも同じです。skip を外すと、このテストは落ちます。
+
+実測は V9-79 と同じ手順です。release ビルド 2 本、load 2〜2.5 で測りました。各バイナリが自分の GUFF_CACHE を持ち、2 回ずつ温めました。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てました。instructions は 3 ラウンドで各 6 本、wall は python の perf_counter で 6 ラウンド・各 12 本です。
+
+| warm | main | after |
+|---|---:|---:|
+| cluster-api（instructions） | 1,890〜1,894M | 1,735〜1,739M（−8.2%） |
+| buildkit（instructions） | 1,686〜1,696M | 1,540〜1,542M（−8.6%） |
+| prometheus（instructions） | 1,389〜1,393M | 1,385〜1,387M（−0.3%） |
+| cluster-api（wall 中央値） | 59.45ms | 56.30ms（−5.3%） |
+| buildkit（wall 中央値） | 49.22ms | 45.45ms（−7.7%） |
+| prometheus（wall 中央値） | 43.82ms | 43.81ms（中立） |
+
+prometheus は nolintlint が無効で、元々 117 本しか読んでいなかったので、ほとんど変わりません。出力は 3 repo の warm でバイト一致しました（7,271 B／312,022 B／994 B）。buildkit と cobra の cold でも一致しました（994 B／8,423 B）。
+
+**次の候補**:
+
+- `exclusions.rules`（prometheus 1.2ms）。godot の `source:` ルールは finding ごとに source line を読みます。
+- generated の判定（0.59ms）。直列で、56 件のファイルの先頭 16KB を読みます。このファイルは直後の source line の読み込みでも読み直しています。
+- nolintlint が無効のとき、索引は basename の一致でも読むファイルを選びます（prometheus では 41 本で足りるところを 117 本）。理由はまだ調べていません。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

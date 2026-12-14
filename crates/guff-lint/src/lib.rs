@@ -737,6 +737,20 @@ pub(crate) fn run_linters_on_graph(
             .collect()
     };
 
+    // `get_cached` hashed every root file above, reading its bytes; what it
+    // saw there tells the nolint index which files it need not read again.
+    let files_without_nolint: HashSet<std::path::PathBuf> = cache
+        .as_ref()
+        .map(|c| {
+            roots
+                .iter()
+                .flat_map(|r| &r.compiled_go_files)
+                .filter(|p| c.read_without_nolint(p))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+
     for (root, part) in roots.iter().zip(parts) {
         match part {
             Part::Empty => {
@@ -930,6 +944,7 @@ pub(crate) fn run_linters_on_graph(
 
     let mut filter = opts.filter.clone();
     filter.set_packages_not_known_to_parse(hits_not_known_to_parse);
+    filter.set_files_without_nolint(files_without_nolint);
     Ok(LintResult {
         packages,
         run: result,

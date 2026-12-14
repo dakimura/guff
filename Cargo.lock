@@ -748,6 +748,7 @@ dependencies = [
  "guff-ast",
  "guff-packages",
  "guff-types",
+ "memchr",
  "rayon",
  "rustc-hash",
  "serde",

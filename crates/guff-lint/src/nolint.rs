@@ -8,7 +8,7 @@
 
 use guff_analysis::golinters::sharp_q;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use guff::commentmap::{node_end, node_pos};
@@ -111,7 +111,7 @@ pub struct NolintIndex {
 impl NolintIndex {
     /// Build an index by re-parsing each compiled Go file with comments.
     pub fn from_packages(packages: &[Arc<Package>]) -> Self {
-        Self::build(packages, &HashSet::new(), None, None)
+        Self::build(packages, &HashSet::new(), &HashSet::new(), None, None)
     }
 
     /// Like [`from_packages`], but when nolintlint is off only files
@@ -121,26 +121,32 @@ impl NolintIndex {
     /// `not_known_to_parse` holds the ids of packages whose `ill_typed` flag
     /// was never computed (issue-cache hits); their files are scanned as if
     /// they might not parse.
+    ///
+    /// `without_nolint` holds files whose bytes this run already read and
+    /// found without the literal `nolint` (the issue cache hashes every root
+    /// file); they hold no directive, so they are not read again.
     pub fn from_packages_for_issues(
         packages: &[Arc<Package>],
         not_known_to_parse: &HashSet<String>,
+        without_nolint: &HashSet<PathBuf>,
         issues: &[Issue],
         style: Option<&NolintlintStyle>,
     ) -> Self {
         if style.is_some() {
-            return Self::build(packages, not_known_to_parse, None, style);
+            return Self::build(packages, not_known_to_parse, without_nolint, None, style);
         }
         if issues.is_empty() {
             // Empty issues + nolintlint off → nothing to suppress.
             return Self::default();
         }
         let needed = issue_path_keys(issues);
-        Self::build(packages, not_known_to_parse, Some(&needed), None)
+        Self::build(packages, not_known_to_parse, without_nolint, Some(&needed), None)
     }
 
     fn build(
         packages: &[Arc<Package>],
         not_known_to_parse: &HashSet<String>,
+        without_nolint: &HashSet<PathBuf>,
         only: Option<&HashSet<String>>,
         style: Option<&NolintlintStyle>,
     ) -> Self {
@@ -185,10 +191,18 @@ impl NolintIndex {
             }
         }
         let with_directives = index.style.is_some();
+        // A file known to have no `nolint` is one `scan_file` would read only
+        // to reject (V9-80: on a warm cluster-api run, 868 of 929 root files,
+        // 4.5ms of reading).
         let mut scans: Vec<Option<FileScan>> = unique
             .par_iter()
             .zip(&unique_may_not_parse)
-            .map(|(path, &may_not_parse)| scan_file(path, with_directives, may_not_parse))
+            .map(|(path, &may_not_parse)| {
+                if without_nolint.contains(*path) {
+                    return None;
+                }
+                scan_file(path, with_directives, may_not_parse)
+            })
             .collect();
         let unknown_ops: Vec<Vec<UnknownOp>> = scans
             .iter_mut()
@@ -993,6 +1007,7 @@ mod tests {
         NolintIndex::from_packages_for_issues(
             packages,
             &HashSet::new(),
+            &HashSet::new(),
             &[],
             Some(&NolintlintStyle {
                 report_unused: true,
@@ -1491,12 +1506,46 @@ mod tests {
             ..NolintlintStyle::default()
         };
         let unknown: HashSet<String> = ["example.com/p".to_string()].into();
-        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &unknown, &[], Some(&style));
+        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &unknown, &HashSet::new(), &[], Some(&style));
         assert!(index.files.is_empty() && index.directives.is_empty());
         // The set is what decides: a package known to type check is trusted
         // to parse, so its cold body is skipped and the directive is read.
-        let index = NolintIndex::from_packages_for_issues(&[pkg], &HashSet::new(), &[], Some(&style));
+        let index = NolintIndex::from_packages_for_issues(&[pkg], &HashSet::new(), &HashSet::new(), &[], Some(&style));
         assert_eq!(index.directives.len(), 1);
+    }
+
+    /// A file the issue cache vouched for as free of `nolint` is not read:
+    /// here it does hold a directive, and the index does not see it. Without
+    /// the vouch the same file is read and the directive found.
+    #[test]
+    fn files_without_nolint_are_not_read() {
+        let src = "package p\n\nfunc f() {} //nolint:unused\n";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.go");
+        std::fs::write(&path, src).unwrap();
+        let pkg = Arc::new(Package {
+            id: "example.com/p".into(),
+            compiled_go_files: vec![path.clone()],
+            ..Package::default()
+        });
+        let style = NolintlintStyle {
+            report_unused: true,
+            ..NolintlintStyle::default()
+        };
+        let vouched: HashSet<PathBuf> = [path.clone()].into();
+        let none = HashSet::new();
+        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &none, &vouched, &[], Some(&style));
+        assert!(index.files.is_empty() && index.directives.is_empty());
+        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &none, &HashSet::new(), &[], Some(&style));
+        assert_eq!(index.directives.len(), 1);
+        assert_eq!(index.files.len(), 1);
+
+        // nolintlint off: the issue-driven path skips the same way.
+        let issue = nolintlint_issue(&path.to_string_lossy(), 3, 13, String::new(), None);
+        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &none, &vouched, std::slice::from_ref(&issue), None);
+        assert!(index.files.is_empty());
+        let index = NolintIndex::from_packages_for_issues(&[pkg], &none, &HashSet::new(), std::slice::from_ref(&issue), None);
+        assert_eq!(index.files.len(), 1);
     }
 
     /// A syntax error in a body the scan would skip: the whole-file parse

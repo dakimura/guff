@@ -470,7 +470,9 @@ pub struct CacheStats {
 pub struct IssueCache {
     dir: PathBuf,
     salt: String,
-    file_hashes: Mutex<HashMap<PathBuf, [u8; 32]>>,
+    /// Content digest of every file hashed so far, and whether those bytes
+    /// held the literal `nolint` ([`Self::read_without_nolint`]).
+    file_hashes: Mutex<HashMap<PathBuf, ([u8; 32], bool)>>,
     pkg_hashes: Mutex<HashMap<String, HashMap<u8, String>>>,
     /// `import path`/`id` → self-hash for every loaded package (roots + deps).
     ///
@@ -969,21 +971,47 @@ impl IssueCache {
     fn file_hash(&self, path: &Path) -> Result<[u8; 32], CacheError> {
         {
             let guard = self.file_hashes.lock().unwrap();
-            if let Some(h) = guard.get(path) {
+            if let Some((h, _)) = guard.get(path) {
                 return Ok(*h);
             }
         }
         // Hash the bytes the type checker will see (see `source_stash::peek`).
-        let dig = match guff_packages::source_stash::peek(path, |b| *blake3::hash(b).as_bytes()) {
-            Some(dig) => dig,
-            None => *blake3::hash(&fs::read(path)?).as_bytes(),
+        // While they are in hand, note whether they could hold a `//nolint`:
+        // the nolint index would otherwise read the file again only to find
+        // out (PERF V9-80).
+        let digest = |b: &[u8]| (*blake3::hash(b).as_bytes(), nolint_finder().find(b).is_some());
+        let entry = match guff_packages::source_stash::peek(path, digest) {
+            Some(entry) => entry,
+            None => digest(&fs::read(path)?),
         };
         self.file_hashes
             .lock()
             .unwrap()
-            .insert(path.to_path_buf(), dig);
-        Ok(dig)
+            .insert(path.to_path_buf(), entry);
+        Ok(entry.0)
     }
+
+    /// True when this cache hashed `path` and its bytes do not contain the
+    /// literal `nolint` — so neither does any `//nolint` directive in it, and
+    /// the nolint index has nothing to read there. False when the file was
+    /// never hashed (or was invalidated since), or does contain it.
+    ///
+    /// The bytes are the ones the cache key was computed from: a file edited
+    /// after that is as stale here as the key itself is.
+    pub fn read_without_nolint(&self, path: &Path) -> bool {
+        self.file_hashes
+            .lock()
+            .unwrap()
+            .get(path)
+            .is_some_and(|&(_, has_nolint)| !has_nolint)
+    }
+}
+
+/// The needle [`IssueCache::read_without_nolint`] records — the same literal
+/// the nolint index's `scan_file` rejects a file on.
+fn nolint_finder() -> &'static memchr::memmem::Finder<'static> {
+    static F: std::sync::OnceLock<memchr::memmem::Finder<'static>> = std::sync::OnceLock::new();
+    F.get_or_init(|| memchr::memmem::Finder::new(b"nolint"))
 }
 
 /// Schema version for the on-disk dep-hash registry. Bump when the fingerprint
@@ -1530,6 +1558,40 @@ mod tests {
             cache.get(&pkg, fset, HashMode::NeedAllDeps).is_err(),
             "content edit + invalidate_paths must miss"
         );
+    }
+
+    /// What `file_hash` saw decides `read_without_nolint`: hashed and free of
+    /// the literal, yes; holding it (even outside a comment), never hashed, or
+    /// invalidated since, no — the nolint index then reads the file itself.
+    #[test]
+    fn read_without_nolint_reports_only_hashed_bytes_without_the_literal() {
+        let tmp = TempDir::new().unwrap();
+        let mut cache = IssueCache::open(tmp.path().to_path_buf(), "salt-v1").unwrap();
+        let dir = tmp.path().join("src");
+        fs::create_dir_all(&dir).unwrap();
+        let plain = dir.join("plain.go");
+        let directive = dir.join("directive.go");
+        let literal = dir.join("literal.go");
+        let unhashed = dir.join("unhashed.go");
+        fs::write(&plain, "package p\n\nfunc f() {}\n").unwrap();
+        fs::write(&directive, "package p\n\nfunc g() {} //nolint:unused\n").unwrap();
+        fs::write(&literal, "package p\n\nconst s = \"nolint\"\n").unwrap();
+        fs::write(&unhashed, "package p\n").unwrap();
+        for f in [&plain, &directive, &literal] {
+            cache.file_hash(f).unwrap();
+        }
+        assert!(cache.read_without_nolint(&plain));
+        assert!(!cache.read_without_nolint(&directive));
+        assert!(!cache.read_without_nolint(&literal));
+        assert!(!cache.read_without_nolint(&unhashed));
+
+        // `--watch` drops an edited file's entry; until it is hashed again
+        // nothing is known about it.
+        fs::write(&plain, "package p\n\nfunc f() {} //nolint\n").unwrap();
+        cache.invalidate_paths(std::slice::from_ref(&plain), &[]).unwrap();
+        assert!(!cache.read_without_nolint(&plain));
+        cache.file_hash(&plain).unwrap();
+        assert!(!cache.read_without_nolint(&plain));
     }
 
     #[test]
