@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh exhaustive-v018-foreign-iB
+# Produced by running golangci-lint on compat/golden/cases/exhaustive-v018-foreign-iB/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a/a.go:26:2:exhaustive::missing cases in expression switch: Y3
+a/a.go:53:2:exhaustive::missing cases in expression switch: X0|X7, X2, X5
+a/a.go:59:2:exhaustive::missing cases in expression switch: time.Sunday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday
+a/a.go:71:2:exhaustive::missing cases in expression switch: ext.E0, ext.E1
+a/a.go:82:9:exhaustive::missing keys in map literal: ext.E0, ext.E1

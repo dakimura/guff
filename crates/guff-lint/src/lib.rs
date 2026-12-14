@@ -792,8 +792,9 @@ pub(crate) fn run_linters_on_graph(
     // facts must reach the packages importing it — also when that package
     // is not a root, or is a root the cache already answered. Without either
     // flag its facts change nothing the scope fallback does not already give.
-    // DEFERRED: a package outside the module (std included) gets no
-    // `constantValueFact` (Phase 10 exhaustive #4).
+    // A package outside the module (std included) is not type-checked for
+    // this: exhaustive reads its constants' value expressions straight from
+    // its files (`exhaustive/foreign.rs`).
     let exhaustive_facts = opts.analyzers.iter().any(|a| a.name == "exhaustive")
         && opts
             .settings

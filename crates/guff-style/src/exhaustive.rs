@@ -45,6 +45,8 @@ use regex::Regex;
 
 use crate::options::ExhaustiveOptions;
 
+mod foreign;
+
 /// Fact attached to an enum type's [`TypeName`] object listing its members.
 #[derive(Clone, Debug, Default)]
 struct EnumMembersFact {
@@ -281,17 +283,16 @@ fn is_bitwise_op(op: Token) -> bool {
 /// `constantExpressionUsesBitwise` (`iota == false`): the expression, or the
 /// expression of a constant of this package it names, uses `iota` / a
 /// bitwise operator. A constant of another package answers with its
-/// `constantValueFact`.
-///
-/// DEFERRED: a constant of a package this run does not analyse has no fact
-/// (upstream computes it over the dependency's syntax), so it counts as
-/// using neither (Phase 10 exhaustive #4).
+/// `constantValueFact` — exported by this run when it analysed that package,
+/// else computed over the package's files as upstream's dependency pass does
+/// ([`foreign`]).
 fn const_expr_uses(
     pass: &Pass<'_>,
     expr: &Expr,
     exprs: &HashMap<ObjectId, &Expr>,
     iota: bool,
     memo: &mut HashMap<ObjectId, bool>,
+    foreign: &mut foreign::Facts,
 ) -> bool {
     let (Some(artifacts), Some(info)) = (pass.pkg().type_artifacts.as_ref(), pass.types_info())
     else {
@@ -337,7 +338,7 @@ fn const_expr_uses(
                 continue;
             }
             let v = match exprs.get(&obj) {
-                Some(e) => const_expr_uses(pass, e, exprs, iota, memo),
+                Some(e) => const_expr_uses(pass, e, exprs, iota, memo, foreign),
                 None => false,
             };
             memo.insert(obj, v);
@@ -346,12 +347,36 @@ fn const_expr_uses(
             }
         } else {
             let mut f = ConstValueFact::default();
-            if pass.import_object_fact(obj, &mut f) && if iota { f.iota } else { f.bitwise } {
+            let known = pass.import_object_fact(obj, &mut f)
+                || match foreign_const_fact(pass, obj, foreign) {
+                    Some(g) => {
+                        f = g;
+                        true
+                    }
+                    None => false,
+                };
+            if known && if iota { f.iota } else { f.bitwise } {
                 return true;
             }
         }
     }
     false
+}
+
+/// The `constantValueFact` of a package-level constant of a package this run
+/// did not analyse, over that package's syntax.
+fn foreign_const_fact(
+    pass: &Pass<'_>,
+    obj: ObjectId,
+    foreign: &mut foreign::Facts,
+) -> Option<ConstValueFact> {
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    let ObjectData::Const(c) = artifacts.objects.get(obj) else {
+        return None;
+    };
+    let pid = obj.pkg(&artifacts.objects)?;
+    let dep = foreign.dep(pass.pkg(), artifacts.packages.get(pid).path())?;
+    foreign.fact(&dep, c.name())
 }
 
 /// enumerated `find`: every `const` declaration of the package, nested ones
@@ -434,6 +459,7 @@ fn find_enums(
     };
     if require_iota || reject_bitwise {
         let (mut iota_memo, mut bitwise_memo) = (HashMap::new(), HashMap::new());
+        let mut foreign_facts = foreign::Facts::default();
         let mut facts: HashMap<ObjectId, ConstValueFact> = HashMap::new();
         let mut fact_of = |obj: ObjectId| -> ConstValueFact {
             if let Some(f) = facts.get(&obj) {
@@ -441,8 +467,22 @@ fn find_enums(
             }
             let f = match value_exprs.get(&obj) {
                 Some(e) => ConstValueFact {
-                    bitwise: const_expr_uses(pass, e, &value_exprs, false, &mut bitwise_memo),
-                    iota: const_expr_uses(pass, e, &value_exprs, true, &mut iota_memo),
+                    bitwise: const_expr_uses(
+                        pass,
+                        e,
+                        &value_exprs,
+                        false,
+                        &mut bitwise_memo,
+                        &mut foreign_facts,
+                    ),
+                    iota: const_expr_uses(
+                        pass,
+                        e,
+                        &value_exprs,
+                        true,
+                        &mut iota_memo,
+                        &mut foreign_facts,
+                    ),
                 },
                 None => ConstValueFact::default(),
             };
@@ -605,6 +645,22 @@ fn enum_members_from_scope(pass: &Pass<'_>, type_name: ObjectId) -> Option<EnumM
             member.value,
         ));
     }
+    // `-i`/`-B` filter the dependency's members as its own pass would have:
+    // a type they leave without members is not an enum.
+    let options = pass.settings::<ExhaustiveOptions>("exhaustive");
+    let (require_iota, reject_bitwise) = options
+        .map(|o| (o.only_iota_constants, o.disregard_constants_bitwise))
+        .unwrap_or_default();
+    if require_iota || reject_bitwise {
+        let pid = type_name.pkg(&artifacts.objects)?;
+        let mut facts = foreign::Facts::default();
+        if let Some(dep) = facts.dep(pass.pkg(), artifacts.packages.get(pid).path()) {
+            found.retain(|(_, name, _)| match facts.fact(&dep, name) {
+                Some(f) => !(require_iota && !f.iota) && !(reject_bitwise && f.bitwise),
+                None => true,
+            });
+        }
+    }
     if found.is_empty() {
         return None;
     }
@@ -642,9 +698,6 @@ fn known_enum_type(
         // An empty fact: `-i`/`-B` left the type without members.
         Some(m) if m.names.is_empty() => return None,
         Some(m) => m,
-        // DEFERRED: `-i`/`-B` are not applied to a package this run does not
-        // analyse — its constants' value expressions are not at hand
-        // (Phase 10 exhaustive #4).
         None => enum_members_from_scope(pass, type_name)?,
     };
     let pid = type_name.pkg(&artifacts.objects)?;
