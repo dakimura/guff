@@ -25,7 +25,7 @@
 //! satisfaction, forwarded calls, and call-graph precision.
 //!
 //! DEFERRED: full SSA (`buildir`), unused/constant results, generated-file
-//! skips, recursive-only uses, `paramsRequiredBy`.
+//! skips, recursive-only uses.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -1172,6 +1172,9 @@ fn check_func_decl(
                     pending,
                 );
             }
+            if ssa.params_required.contains(&fid) {
+                return; // we can't change the params
+            }
             always_const = always_received_consts(ssa, fid, fd);
         }
     }
@@ -1672,21 +1675,34 @@ fn captured_funcs(
 /// every `*ssa.Store` of a function (since 394cd0a56cd5; before, only into a
 /// field, an element, or a global) except into a captured variable that
 /// [`captured_funcs`] follows to that same function.
-/// `signRequiredBy` and `resultsRequiredBy`, from the same walk upstream makes
-/// over every function of the package.
+/// `signRequiredBy`, `resultsRequiredBy` and `paramsRequiredBy`, from the
+/// same walk upstream makes over every function of the package.
 fn collect_required(
     ir: &buildir::BuildIrResult,
     pkg_funcs: &[guff_ssa::ids::FuncId],
     captured: &CapturedFuncs,
-) -> (HashSet<guff_ssa::ids::FuncId>, HashSet<guff_ssa::ids::FuncId>) {
+) -> Required {
     use guff_ssa::instr::InstrData;
 
     let mut out = HashSet::new();
     let mut results_required = HashSet::new();
+    let mut params_required = HashSet::new();
     for &fid in pkg_funcs {
         let func = ir.prog.functions.get(fid);
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
+                // fn(someFunc()) fixes params — a call, `go` or `defer`.
+                let call = match func.instrs.get(iid) {
+                    InstrData::Call(c) => Some(&c.call),
+                    InstrData::Go(g) => Some(&g.call),
+                    InstrData::Defer(d) => Some(&d.call),
+                    _ => None,
+                };
+                if let Some(call) = call {
+                    if let Some(t) = receives_extracted_args(&ir.prog, captured, fid, iid, call) {
+                        params_required.insert(t);
+                    }
+                }
                 match func.instrs.get(iid) {
                     // someFunc(fn), also via go or defer (2fa3d841b0c8)
                     InstrData::Call(guff_ssa::instr::Call { call, .. })
@@ -1716,7 +1732,7 @@ fn collect_required(
                                 out.insert(t);
                             }
                         }
-                        if let Some(call_iid) = call_extract(func, iid, &results) {
+                        if let Some(call_iid) = call_extract(&ir.prog.type_arena, func, iid, &results) {
                             if let InstrData::Call(c) = func.instrs.get(call_iid) {
                                 if let Some(t) =
                                     find_function(&ir.prog, captured, fid, c.call.value)
@@ -1791,7 +1807,62 @@ fn collect_required(
             }
         }
     }
-    (out, results_required)
+    Required { sign: out, results: results_required, params: params_required }
+}
+
+/// What [`collect_required`] finds: the functions whose signature, results,
+/// or parameters another function's use of them pins.
+struct Required {
+    sign: HashSet<guff_ssa::ids::FuncId>,
+    results: HashSet<guff_ssa::ids::FuncId>,
+    params: HashSet<guff_ssa::ids::FuncId>,
+}
+
+/// `receivesExtractedArgs` (unparam 394cd0a56cd5): the statically called
+/// function, if its two or more parameters all come straight out of one other
+/// call — `foo(bar())`. Its parameters then cannot be removed one by one, so
+/// upstream checks none of them (`paramsRequiredBy[fn] = "forwarded call"`).
+///
+/// `paramArgs` drops the receiver of a static method call (`x.m(bar())` has
+/// the receiver as `Args[0]`) only when there are more arguments than
+/// parameters.
+///
+/// Upstream's `findFunction` sees through `$bound` and `$thunk` to the method;
+/// guff's [`find_function`] does not, so `mv := x.m; mv(bar())` pins the
+/// `$bound` wrapper here rather than `m`. The output is the same today: the
+/// syntactic [`collect_sign_required_methods`] already skips a method used as
+/// a value. A method expression `T.m(bar())` matches upstream too — upstream
+/// drops the receiver and fails on `Extract` 1 ≠ 0, guff pins only the thunk.
+///
+/// go/ssa packs a variadic callee's trailing arguments into one slice, which is
+/// never an `Extract`, so upstream never matches a variadic callee. guff passes
+/// those arguments through one by one; it has to refuse the callee itself.
+fn receives_extracted_args(
+    prog: &guff_ssa::program::Program,
+    captured: &CapturedFuncs,
+    fid: guff_ssa::ids::FuncId,
+    parent: guff_ssa::ids::InstrId,
+    call: &guff_ssa::instr::CallCommon,
+) -> Option<guff_ssa::ids::FuncId> {
+    let callee = find_function(prog, captured, fid, call.value)?;
+    let sig = prog.functions.get(callee).signature?;
+    let arena = &prog.type_arena;
+    let n_params = guff_types::tuple::tuple_len(
+        arena,
+        guff_types::signature::signature_params(arena, sig),
+    );
+    if n_params < 2 {
+        // there aren't multiple parameters
+        return None;
+    }
+    if guff_types::signature::signature_variadic(arena, sig) {
+        return None;
+    }
+    let mut args = call.args.as_slice();
+    if guff_types::signature::signature_recv(arena, sig).is_some() && args.len() > n_params {
+        args = &args[1..];
+    }
+    call_extract(arena, prog.functions.get(fid), parent, args).map(|_| callee)
 }
 
 /// `returnValues`: a return's values, with a load of a local replaced by the
@@ -1844,6 +1915,7 @@ fn return_values(
 /// a, b := fn(); return a, b   // no: `prev.Pos() < parent.Pos()`
 /// ```
 fn call_extract(
+    arena: &guff_types::TypeArena,
     func: &guff_ssa::function::Function,
     parent: guff_ssa::ids::InstrId,
     values: &[guff_ssa::value::Value],
@@ -1883,6 +1955,17 @@ fn call_extract(
         }
     }
     let call = prev?;
+    // not extracting all the results
+    let n_results = match func.instrs.get(call) {
+        InstrData::Call(c) => match arena.get(c.typ) {
+            guff_types::TypeData::Tuple(t) => t.len(),
+            _ => 1,
+        },
+        _ => return None,
+    };
+    if n_results != values.len() {
+        return None;
+    }
     if func.pos(call).0 < parent_pos.0 {
         // `a, b := fn()` then `return a, b`: the call is not part of the
         // return, so the callee's results are not fixed by it.
@@ -2098,6 +2181,9 @@ struct SsaFuncs<'a> {
     by_object: std::collections::HashMap<guff_types::ObjectId, guff_ssa::ids::FuncId>,
     sites: CallSites,
     results_required: HashSet<guff_ssa::ids::FuncId>,
+    /// `paramsRequiredBy`: functions called as `fn(someFunc())`, whose
+    /// parameters are therefore not checked at all.
+    params_required: HashSet<guff_ssa::ids::FuncId>,
     /// `signRequiredBy`, read off the IR rather than guessed from the syntax.
     sign_required: HashSet<guff_ssa::ids::FuncId>,
     /// Rendered arguments of every call in the package, keyed by the position
@@ -2203,13 +2289,14 @@ impl<'a> SsaFuncs<'a> {
             .map(|(fid, _)| fid)
             .collect();
         let captured = captured_funcs(&ir.prog, &pkg_funcs);
-        let (sign_required, results_required) = collect_required(ir, &pkg_funcs, &captured);
+        let required = collect_required(ir, &pkg_funcs, &captured);
         SsaFuncs {
             prog: &ir.prog,
             by_object,
             sites: CallSites::build(ir, &captured, dead),
-            results_required,
-            sign_required,
+            results_required: required.results,
+            params_required: required.params,
+            sign_required: required.sign,
             call_by_pos,
             lit_names,
             lit_funcs,
@@ -2431,6 +2518,9 @@ fn check_func_lit(
             check_unused_results(
                 ssa.prog, &ssa.sites, fid, func, &name, &fields, &types, dead, pending,
             );
+        }
+        if ssa.params_required.contains(&fid) {
+            return; // we can't change the params
         }
     }
     check_params(

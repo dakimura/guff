@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+extractparams/foo.go  crates/guff-style/tests/testdata/unparam/upstream-394cd0a5/extractparams/foo.go
+shapes/shapes.go  crates/guff-style/tests/testdata/unparam/extractparams/shapes.go
