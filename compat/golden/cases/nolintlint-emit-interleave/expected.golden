@@ -1,0 +1,15 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh nolintlint-emit-interleave
+# Produced by running golangci-lint on compat/golden/cases/nolintlint-emit-interleave/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+p/p.go:11:2:nolintlint::directive `//nolint:errcheck` is unused for linter "errcheck"
+p/p.go:17:2:nolintlint::directive `//nolint:errcheck,govet` is unused for linter "errcheck"
+p/p.go:23:2:nolintlint::directive `//nolint` should mention specific linter such as `//nolint:my-linter`
+p/p.go:29:17:nolintlint::directive `//nolint:errcheck` should provide explanation such as `//nolint:errcheck // this is why`
+p/p.go:34:2:nolintlint::directive `// nolint:errcheck` should be written without leading space as `//nolint:errcheck`
+p/p.go:40:2:nolintlint::directive `//nolint:errcheck // not needed` is unused for linter "errcheck"
+p/p.go:46:2:nolintlint::directive `//nolint:govet` is unused for linter "govet"

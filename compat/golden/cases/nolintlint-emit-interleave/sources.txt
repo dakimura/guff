@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+
+p/p.go  crates/guff-lint/tests/testdata/nolintinterleave/p/p.go

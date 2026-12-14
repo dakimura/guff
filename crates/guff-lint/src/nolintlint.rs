@@ -177,6 +177,10 @@ pub struct Message {
     /// not-specific and no-explanation findings all carry `Pos` alone. `n` is
     /// upstream's `len(commentMark) + len(leadingSpace)`.
     pub strip_to: Option<usize>,
+    /// Upstream appends this finding **after** the directive's unused
+    /// candidates (true only for the no-explanation finding). See
+    /// `NolintIndex::filter_issues` for why the order is observable.
+    pub after_unused: bool,
 }
 
 impl Message {
@@ -184,12 +188,15 @@ impl Message {
         Self {
             text,
             strip_to: None,
+            after_unused: false,
         }
     }
 }
 
 /// The messages nolintlint produces for a directive on its own, in upstream's
-/// order. The unused candidates are not here — see [`crate::nolint`].
+/// order. The unused candidates are not here — see [`crate::nolint`]; upstream
+/// emits them between the not-specific and the no-explanation finding, which
+/// `Message::after_unused` marks.
 pub fn messages(directive: &Directive, style: &NolintlintStyle) -> Vec<Message> {
     let mut out = Vec::new();
     let space = leading_space(&directive.text);
@@ -210,6 +217,7 @@ pub fn messages(directive: &Directive, style: &NolintlintStyle) -> Vec<Message> 
             ),
             // `len("//") + len(leadingSpace)`.
             strip_to: Some(2 + space.len()),
+            after_unused: false,
         });
     }
 
@@ -236,10 +244,13 @@ pub fn messages(directive: &Directive, style: &NolintlintStyle) -> Vec<Message> 
                 .any(|l| !style.allow_no_explanation.iter().any(|e| e == l));
         if needs {
             let without = trailing_blank_explanation().replace_all(&directive.text, "");
-            out.push(Message::plain(format!(
-                "directive {} should provide explanation such as `{without} // this is why`",
-                sharp_q(&directive.text)
-            )));
+            out.push(Message {
+                after_unused: true,
+                ..Message::plain(format!(
+                    "directive {} should provide explanation such as `{without} // this is why`",
+                    sharp_q(&directive.text)
+                ))
+            });
         }
     }
 

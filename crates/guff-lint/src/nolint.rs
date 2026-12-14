@@ -321,22 +321,38 @@ impl NolintIndex {
             kept.push(issue);
         }
 
+        // Upstream's nolintlint walks the directives once and appends, per
+        // directive: leading space, malformed, not-specific, then the unused
+        // candidates (one per linter), then no-explanation. That order is
+        // observable: the default `uniq-by-line` keeps the first finding on a
+        // line, and all of a directive's findings share its line — so an
+        // unexplained, unused `//nolint:errcheck` must print as *unused*, not
+        // as *should provide explanation*. Gated by
+        // `compat/golden/cases/nolintlint-emit-interleave`.
+        //
+        // The two kinds are still produced in two passes because what is
+        // unused depends on what the style findings suppressed (a
+        // `//nolint:nolintlint` they hit is used); only the emitted order is
+        // interleaved, by (directive ordinal, phase), stably.
+        let mut ours: Vec<(usize, u8, Issue)> = Vec::new();
         if self.style.is_some() {
             // These are ordinary nolintlint findings, so a `//nolint` that
             // names nolintlint suppresses them like any other issue.
-            for issue in self.style_issues() {
+            for (ordinal, after_unused, issue) in self.style_issues() {
                 if !self.suppress(&issue) {
-                    kept.push(issue);
+                    ours.push((ordinal, if after_unused { 2 } else { 0 }, issue));
                 }
             }
         }
         if report_unused {
-            for issue in self.collect_unused() {
+            for (ordinal, issue) in self.collect_unused() {
                 if !self.suppress(&issue) {
-                    kept.push(issue);
+                    ours.push((ordinal, 1, issue));
                 }
             }
         }
+        ours.sort_by_key(|(ordinal, phase, _)| (*ordinal, *phase));
+        kept.extend(ours.into_iter().map(|(_, _, issue)| issue));
         kept
     }
 
@@ -440,19 +456,28 @@ impl NolintIndex {
     /// The `nolintlint` findings that do not depend on what was suppressed:
     /// a leading space, a malformed directive, and — under their settings —
     /// a missing linter list or a missing explanation.
-    fn style_issues(&self) -> Vec<Issue> {
+    ///
+    /// Each comes with its directive's ordinal in [`Self::directives_in_upstream_order`]
+    /// and whether upstream emits it after the unused candidates.
+    fn style_issues(&self) -> Vec<(usize, bool, Issue)> {
         let Some(style) = self.style.as_ref() else {
             return Vec::new();
         };
         let mut out = Vec::new();
+        let mut ordinal = 0;
         for (filename, directives) in self.directives_in_upstream_order() {
             for d in directives {
                 for msg in nolintlint::messages(d, style) {
                     let fix = msg.strip_to.and_then(|n| {
                         self.edit(filename, d.offset, d.offset + n as i64, "//")
                     });
-                    out.push(nolintlint_issue(filename, d.line, d.col, msg.text, fix));
+                    out.push((
+                        ordinal,
+                        msg.after_unused,
+                        nolintlint_issue(filename, d.line, d.col, msg.text, fix),
+                    ));
                 }
+                ordinal += 1;
             }
         }
         out
@@ -489,14 +514,21 @@ impl NolintIndex {
     /// test below case-sensitive upstream: `//nolint:ErrCheck` produces a
     /// candidate for a linter called `ErrCheck`, which is not enabled under
     /// that name, so it is dropped rather than reported.
-    fn collect_unused(&self) -> Vec<Issue> {
+    ///
+    /// Each comes with its directive's ordinal, counted exactly as
+    /// [`Self::style_issues`] counts it.
+    fn collect_unused(&self) -> Vec<(usize, Issue)> {
         let mut out = Vec::new();
+        let mut next_ordinal = 0;
         for (filename, directives) in self.directives_in_upstream_order() {
+            let first = next_ordinal;
+            next_ordinal += directives.len();
             // Absolute paths only (basename aliases are not stored).
             if !filename.contains('/') && !filename.contains('\\') {
                 continue;
             }
-            for d in directives {
+            for (i, d) in directives.iter().enumerate() {
+                let ordinal = first + i;
                 // A malformed directive is reported as malformed and nothing
                 // else: upstream `continue`s before the unused block.
                 if d.malformed {
@@ -522,13 +554,9 @@ impl NolintIndex {
                     .flatten();
                 if d.linters.is_empty() {
                     if !self.unused_is_cancelled(filename, d.line, None) {
-                        out.push(unused_issue(
-                            filename,
-                            d.line,
-                            d.col,
-                            &d.text,
-                            None,
-                            remove,
+                        out.push((
+                            ordinal,
+                            unused_issue(filename, d.line, d.col, &d.text, None, remove),
                         ));
                     }
                     continue;
@@ -561,13 +589,16 @@ impl NolintIndex {
                     {
                         continue;
                     }
-                    out.push(unused_issue(
-                        filename,
-                        d.line,
-                        d.col,
-                        &d.text,
-                        Some(lint),
-                        remove.clone(),
+                    out.push((
+                        ordinal,
+                        unused_issue(
+                            filename,
+                            d.line,
+                            d.col,
+                            &d.text,
+                            Some(lint),
+                            remove.clone(),
+                        ),
                     ));
                 }
             }
@@ -1339,6 +1370,66 @@ mod tests {
                 .collect();
             assert_eq!(got, want);
         }
+    }
+
+    #[test]
+    fn nolintlint_findings_interleave_per_directive() {
+        // Upstream appends, per directive: leading space, malformed,
+        // not-specific, the unused candidates, no-explanation — and only then
+        // moves to the next directive. uniq-by-line keeps the first finding on
+        // a line, so emitting every style finding before any unused one kept
+        // "should provide explanation" where upstream keeps "is unused".
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.go");
+        std::fs::write(
+            &path,
+            "package p\n\nvar x int //nolint:errcheck,govet\n\nvar y int //nolint\n",
+        )
+        .unwrap();
+        let pkg = Arc::new(Package {
+            compiled_go_files: vec![path],
+            ..Package::default()
+        });
+        let mut index = NolintIndex::from_packages_for_issues(
+            &[pkg],
+            &HashSet::new(),
+            &HashSet::new(),
+            &HashSet::new(),
+            &[],
+            Some(&NolintlintStyle {
+                require_explanation: true,
+                require_specific: true,
+                report_unused: true,
+                ..NolintlintStyle::default()
+            }),
+        );
+        let got: Vec<(i64, String)> = index
+            .filter_issues(Vec::new(), true)
+            .into_iter()
+            .map(|i| {
+                let kind = ["leading space", "specific", "unused", "explanation"]
+                    .into_iter()
+                    .find(|k| i.text.contains(k))
+                    .unwrap_or("?");
+                let linter = ["\"errcheck\"", "\"govet\""]
+                    .into_iter()
+                    .find(|l| i.text.contains(l))
+                    .unwrap_or("");
+                (i.line, format!("{kind}{linter}"))
+            })
+            .collect();
+        let want: Vec<(i64, String)> = [
+            (3, "unused\"errcheck\""),
+            (3, "unused\"govet\""),
+            (3, "explanation"),
+            (5, "specific"),
+            (5, "unused"),
+            (5, "explanation"),
+        ]
+        .into_iter()
+        .map(|(l, k)| (l, k.to_string()))
+        .collect();
+        assert_eq!(got, want);
     }
 
     #[test]

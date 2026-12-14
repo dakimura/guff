@@ -1,0 +1,27 @@
+# Golden case: which of a directive's nolintlint findings survives the default
+# `uniq-by-line`.
+#
+# All of a directive's findings sit on its line, so uniq-by-line keeps the one
+# nolintlint emitted first. Upstream walks each directive once: leading space,
+# malformed, not-specific, unused (per linter), then no-explanation. guff used
+# to emit every style finding before any unused one, so an unexplained, unused
+# `//nolint:errcheck` printed "should provide explanation" where upstream
+# prints "is unused". uniq-by-line stays at its default; the order is what is
+# under test.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - nolintlint
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-no-explanation: [govet]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
