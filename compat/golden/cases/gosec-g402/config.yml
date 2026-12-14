@@ -1,0 +1,27 @@
+# Golden case: G402 (bad TLS settings), gosec v2.30.0 `rules/tls.go`
+# (PHASE10-LEDGER linters-b gosec #19). g402/s00-s30 are gosec's own
+# `testutils/g402_samples.go`, one package each, verbatim (Apache-2.0, LICENSE
+# next to them). `p/` covers how MinVersion / MaxVersion resolve
+# (`resolveTLSVersion`: a literal, a `crypto/tls` selector, or an identifier
+# whose definition is one, also in another file), how the two booleans resolve
+# (`resolveBoolConst`: one `!` only, no parentheses), the version check's early
+# returns, which finding a literal reports when it has several, and the
+# assignment form (`cfg.MinVersion = …`).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G402
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

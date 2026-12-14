@@ -1,0 +1,80 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-g402
+# Produced by running golangci-lint on compat/golden/cases/gosec-g402/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+g402/s00/f0.go:12:52:gosec:high:G402: TLS InsecureSkipVerify set to true.
+g402/s01/f0.go:10:28:gosec:high:G402: TLS InsecureSkipVerify set to true.
+g402/s09/f0.go:14:5:gosec:high:G402: TLS Bad Cipher Suite: TLS_RSA_WITH_AES_128_GCM_SHA256
+g402/s14/f0.go:7:38:gosec:high:G402: TLS InsecureSkipVerify set to true.
+g402/s16/f0.go:9:38:gosec:high:G402: TLS InsecureSkipVerify set to true.
+g402/s17/f0.go:7:44:gosec:medium:G402: TLS PreferServerCipherSuites set to false.
+g402/s18/f0.go:7:44:gosec:medium:G402: TLS PreferServerCipherSuites set to false.
+g402/s20/f0.go:8:7:gosec:high:G402: TLS MaxVersion too low.
+g402/s21/f0.go:9:44:gosec:medium:G402: TLS PreferServerCipherSuites may be set to false.
+g402/s22/f0.go:7:7:gosec:high:G402: TLS MinVersion too low.
+g402/s24/f0.go:8:27:gosec:high:G402: TLS InsecureSkipVerify set to true.
+g402/s25/f0.go:11:42:gosec:high:G402: TLS InsecureSkipVerify set to true.
+g402/s27/f0.go:8:2:gosec:high:G402: TLS MinVersion too low.
+g402/s28/f0.go:8:2:gosec:high:G402: TLS MaxVersion too low.
+p/g402_versions.go:34:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:35:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:39:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:40:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:42:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:44:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:45:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:46:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:49:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:50:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:52:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:53:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:55:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:56:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:59:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:65:4:gosec:high:G402: TLS MaxVersion too low.
+p/g402_versions.go:68:4:gosec:high:G402: TLS MaxVersion too low.
+p/g402_versions.go:69:4:gosec:high:G402: TLS MaxVersion too low.
+p/g402_versions.go:73:4:gosec:high:G402: TLS MaxVersion too low.
+p/g402_versions.go:74:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:75:35:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/g402_versions.go:76:65:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/g402_versions.go:77:68:gosec:high:G402: TLS Bad Cipher Suite: TLS_RSA_WITH_RC4_128_SHA
+p/g402_versions.go:78:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:79:4:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:91:35:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/g402_versions.go:93:35:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/g402_versions.go:95:35:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+p/g402_versions.go:96:35:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+p/g402_versions.go:97:35:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+p/g402_versions.go:98:35:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+p/g402_versions.go:99:35:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/g402_versions.go:101:35:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/g402_versions.go:102:35:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/g402_versions.go:104:35:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+p/g402_versions.go:105:35:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/g402_versions.go:106:35:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+p/g402_versions.go:107:35:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+p/g402_versions.go:108:41:gosec:medium:G402: TLS PreferServerCipherSuites set to false.
+p/g402_versions.go:110:41:gosec:medium:G402: TLS PreferServerCipherSuites set to false.
+p/g402_versions.go:112:41:gosec:medium:G402: TLS PreferServerCipherSuites may be set to false.
+p/g402_versions.go:114:41:gosec:medium:G402: TLS PreferServerCipherSuites set to false.
+p/g402_versions.go:115:41:gosec:medium:G402: TLS PreferServerCipherSuites set to false.
+p/g402_versions.go:116:41:gosec:medium:G402: TLS PreferServerCipherSuites may be set to false.
+p/g402_versions.go:117:41:gosec:medium:G402: TLS PreferServerCipherSuites set to false.
+p/g402_versions.go:118:35:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/g402_versions.go:124:2:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:127:2:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:129:2:gosec:high:G402: TLS MaxVersion too low.
+p/g402_versions.go:132:2:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:133:2:gosec:high:G402: TLS MaxVersion too low.
+p/g402_versions.go:136:33:gosec:medium:G402: TLS PreferServerCipherSuites set to false.
+p/g402_versions.go:137:33:gosec:medium:G402: TLS PreferServerCipherSuites may be set to false.
+p/g402_versions.go:139:27:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+p/g402_versions.go:140:27:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+p/g402_versions.go:141:73:gosec:high:G402: TLS Bad Cipher Suite: TLS_RSA_WITH_AES_128_CBC_SHA
+p/g402_versions.go:143:2:gosec:high:G402: TLS MinVersion too low.
+p/g402_versions.go:144:2:gosec:high:G402: TLS MinVersion too low.

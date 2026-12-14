@@ -1,0 +1,37 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+p/g402_versions.go  crates/guff-style/tests/testdata/gosec/g402_versions.go
+p/g402_versions_defs.go  crates/guff-style/tests/testdata/gosec/g402_versions_defs.go
+g402/s00/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s00/f0.go
+g402/s01/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s01/f0.go
+g402/s02/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s02/f0.go
+g402/s03/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s03/f0.go
+g402/s04/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s04/f0.go
+g402/s05/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s05/f0.go
+g402/s06/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s06/f0.go
+g402/s07/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s07/f0.go
+g402/s08/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s08/f0.go
+g402/s09/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s09/f0.go
+g402/s10/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s10/f0.go
+g402/s11/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s11/f0.go
+g402/s11/f1.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s11/f1.go
+g402/s12/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s12/f0.go
+g402/s12/f1.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s12/f1.go
+g402/s13/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s13/f0.go
+g402/s14/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s14/f0.go
+g402/s15/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s15/f0.go
+g402/s16/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s16/f0.go
+g402/s17/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s17/f0.go
+g402/s18/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s18/f0.go
+g402/s19/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s19/f0.go
+g402/s20/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s20/f0.go
+g402/s21/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s21/f0.go
+g402/s22/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s22/f0.go
+g402/s23/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s23/f0.go
+g402/s24/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s24/f0.go
+g402/s25/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s25/f0.go
+g402/s26/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s26/f0.go
+g402/s27/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s27/f0.go
+g402/s28/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s28/f0.go
+g402/s29/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s29/f0.go
+g402/s30/f0.go  crates/guff-style/tests/testdata/gosec/g402-upstream/s30/f0.go

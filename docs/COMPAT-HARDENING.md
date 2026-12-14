@@ -40407,3 +40407,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 修正は 2 点。(1) `degenerate_if_cond`／`last_test` が該当する ident を `phantom` に入れ、AST の読みから外す（SSA が未使用と判定した後の抑制にしか効かないので、誤検出は増えない）。(2) guff-ssa の `cond` に `!x` の枝（targets の入れ替え）を足した。go/ssa と honnef の両方にある枝で、無いと `if !ok {}` に上流の IR に無い `UnOp` が残っていた。nilness／nilnesserr の `UnOp NOT` 分岐は入れ替え後も同じ後続を選ぶ（セルフレビューで確認）。
 - golden: `staticcheck-sa` に `sa4006/empty_if`（25 形、SA4006 19 件）を追加した。`staticcheck-s` は 222/222 で一致し、ratchet.json を削除した。
 - 残り（既存差、今回は触らない）: `v := ok; if v {}` では、上流は lift 後に v と ok が同じ値になり、両方を報告する。guff は `v := ok` の右辺を ok の読みと数えるので、`ok` を報告しない。
+
+### 2026-12-14 — gosec G402 の MinVersion/MaxVersion・PreferServerCipherSuites を移植（Phase 10 linters-b gosec #19 の残り）
+
+- 症状: guff の G402 は InsecureSkipVerify と CipherSuites しか見ておらず、`rules/tls.go` の `checkVersion`（"TLS MinVersion too low." / "TLS MaxVersion too low."）と PreferServerCipherSuites が丸ごと未移植だった（module doc の DEFERRED）。bool の解決も上流と違っていた。guff は `!` を何段でも畳んだが、上流は 1 段だけなので、`!!true` は "may be set to true" になる。また、識別子の初期化子を辿る `findDefinition` が無かった。
+- 移植: `G402Ctx` に `resolveTLSVersion`（整数 literal、current file の import を**名前で**引いた `crypto/tls` の `VersionTLSxx`、識別子なら定義した file の `ValueSpec`／代入の同じ index の初期化子）、`resolveBoolConst`、`processTLSConfVal`（最初の issue で止まり、version の検査は走らない）、`checkVersion`（min が 0＝未解決なら max を見ずに終わる）を書いた。代入の arm は token を問わないので、`cfg.MinVersion += 1` も報告される。PreferServerCipherSuites の severity／confidence は Medium/High、may は Medium/Low（`issue_scores`）。
+- golden: 新 case `gosec-g402`。上流 `testutils/g402_samples.go` の 31 sample をそのまま入れ、加えて自前の 114 形（`p/`）を入れた。自前の形は、解決経路、別 file の定義、alias import、`VersionSSL30`、括弧や変換や `:=` の連鎖での未解決、early return、複数の finding の優先、代入の Lhs[0] だけ、などを含む。72 keys が 2.16.0 と一致し、他の gosec 28 case も全部一致した。
+- `isSafeDefault`（MinVersion が 0＝未解決のとき黙るのは Go 1.18 以上だけ）は、G601 と同じ `GOSECGOVERSION`＝`run.go`（未設定なら main の go.mod の toolchain 行、無ければ go 行）で判定する。セルフレビューの指摘で、golangci が `GOSECGOVERSION` を設定することを確かめた（`pkg/config/loader.go`）。golden case `gosec-g402-go117`（`go 1.17`、13 keys）を足した。同じ case に、backquote で書いた `crypto/tls` の import も入れた。gosec の import tracker は `"` しか剥がさないので、この import は tls として認識されない。
+- 残差: 型情報が欠けたときの `tls.Config{…}` の AST fallback は既存のもので、上流には無い（上流は何も出さない）。
