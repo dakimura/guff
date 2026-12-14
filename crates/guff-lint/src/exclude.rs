@@ -624,12 +624,7 @@ impl IssueFilter {
         // `std-error-handling` preset's EXC0001 covering `defer f.Close()`,
         // upstream reports `directive … is unused` and guff said nothing.
         if self.nolintlint.is_some() && !packages.is_empty() {
-            issues.retain(|issue| {
-                !self
-                    .exclude_rules
-                    .iter()
-                    .any(|rule| rule.matches(issue, self.path_base.as_deref()))
-            });
+            self.drop_excluded_by_rules(&mut issues);
             let mut idx =
                 NolintIndex::from_packages_for_issues(
                 packages,
@@ -683,19 +678,9 @@ impl IssueFilter {
                     .iter()
                     .any(|re| re.is_match(&issue.text))
             });
-            issues.retain(|issue| {
-                !self
-                    .exclude_rules
-                    .iter()
-                    .any(|rule| rule.matches(issue, self.path_base.as_deref()))
-            });
+            self.drop_excluded_by_rules(&mut issues);
         } else {
-            issues.retain(|issue| {
-                !self
-                    .exclude_rules
-                    .iter()
-                    .any(|rule| rule.matches(issue, self.path_base.as_deref()))
-            });
+            self.drop_excluded_by_rules(&mut issues);
             if !packages.is_empty() {
                 let mut idx = NolintIndex::from_packages_for_issues(
                     packages,
@@ -717,29 +702,47 @@ impl IssueFilter {
         // generated at all.
         if let Some(mode) = self.generated {
             if mode != guff_fmt::GeneratedMode::Disable {
-                let mut cache: HashMap<String, Option<bool>> = HashMap::new();
-                let mut unreadable: Option<String> = None;
-                for issue in &issues {
-                    if issue.filename.is_empty()
-                        || Path::new(&issue.filename).file_name().is_some_and(|n| n == "go.mod")
-                    {
-                        continue;
-                    }
-                    let is_gen = *cache
-                        .entry(issue.filename.clone())
-                        .or_insert_with(|| file_is_generated(&issue.filename, mode));
-                    if is_gen.is_none() {
-                        unreadable = Some(issue.filename.clone());
-                        break;
-                    }
-                }
+                let checked = |issue: &&Issue| {
+                    !(issue.filename.is_empty()
+                        || Path::new(&issue.filename).file_name().is_some_and(|n| n == "go.mod"))
+                };
+                // Read the leading bytes of every file in parallel; they were
+                // read one by one (cluster-api: 1.2ms serial, PERF V9-81).
+                // Which file is reported unreadable is still decided in issue
+                // order. This does not go through `source_cache`: `--fix`
+                // rewrites files below, and the source lines printed after it
+                // must be read from what the fixer left.
+                let cache: HashMap<&str, Option<bool>> = {
+                    use rayon::prelude::*;
+                    let mut seen = HashSet::new();
+                    let files: Vec<&str> = issues
+                        .iter()
+                        .filter(checked)
+                        .map(|i| i.filename.as_str())
+                        .filter(|f| seen.insert(*f))
+                        .collect();
+                    files
+                        .into_par_iter()
+                        .map(|f| (f, file_is_generated(f, mode)))
+                        .collect()
+                };
+                let unreadable: Option<String> = issues
+                    .iter()
+                    .filter(checked)
+                    .find(|i| cache.get(i.filename.as_str()).copied().flatten().is_none())
+                    .map(|i| i.filename.clone());
                 match unreadable {
                     Some(file) => eprintln!(
                         "level=warning msg=\"[runner] Can't process results by generated_file_filter processor: failed to get doc of file {file}\""
                     ),
-                    None => issues.retain(|issue| {
-                        cache.get(&issue.filename).copied().flatten() != Some(true)
-                    }),
+                    None => {
+                        let generated: HashSet<String> = cache
+                            .into_iter()
+                            .filter(|&(_, g)| g == Some(true))
+                            .map(|(f, _)| f.to_string())
+                            .collect();
+                        issues.retain(|issue| !generated.contains(&issue.filename))
+                    }
                 }
             }
         }
@@ -839,6 +842,52 @@ impl IssueFilter {
         (issues, fixes_applied)
     }
 
+    /// `ExclusionRules`: drop every issue some `exclusions.rules` entry
+    /// matches.
+    ///
+    /// The issues are independent of each other, so this runs in parallel,
+    /// in two passes (PERF V9-81; serially it was 1.2ms on prometheus and
+    /// 2.6ms on cluster-api, warm). The first finds, per issue, the first rule
+    /// that matches it but for `source:` — the only condition that reads the
+    /// file. No rule before that one can match. If that rule has `source:`,
+    /// the serial loop would have read the file right there, so the second
+    /// pass reads exactly those files up front, in parallel, and then
+    /// finishes the walk from that rule on.
+    ///
+    /// Exactly those files and no others: a file read here lands in the
+    /// `source_cache` the printed source lines come from, and those are read
+    /// after `--fix` has rewritten the file.
+    fn drop_excluded_by_rules(&self, issues: &mut Vec<Issue>) {
+        use rayon::prelude::*;
+        if self.exclude_rules.is_empty() || issues.is_empty() {
+            return;
+        }
+        let rules = &self.exclude_rules;
+        let base = self.path_base.as_deref();
+        let first: Vec<Option<usize>> = issues
+            .par_iter()
+            .map(|issue| rules.iter().position(|r| r.matches_all_but_source(issue, base)))
+            .collect();
+        preload_source_files(
+            issues
+                .iter()
+                .zip(&first)
+                .filter(|(issue, k)| {
+                    k.is_some_and(|k| rules[k].source.is_some())
+                        && issue.source_line.is_none()
+                        && issue.line > 0
+                })
+                .map(|(issue, _)| issue.filename.as_str()),
+        );
+        let excluded: Vec<bool> = issues
+            .par_iter()
+            .zip(&first)
+            .map(|(issue, k)| k.is_some_and(|k| rules[k..].iter().any(|r| r.matches(issue, base))))
+            .collect();
+        let mut excluded = excluded.into_iter();
+        issues.retain(|_| !excluded.next().unwrap_or(false));
+    }
+
     fn is_excluded_by_path(&self, issue: &Issue) -> bool {
         let path = path_for_match(&issue.filename, self.path_base.as_deref());
         let parent = dirname_slash(path.as_ref());
@@ -884,6 +933,30 @@ impl IssueFilter {
 
 impl CompiledRule {
     fn matches(&self, issue: &Issue, path_base: Option<&Path>) -> bool {
+        if !self.matches_all_but_source(issue, path_base) {
+            return false;
+        }
+        if let Some(re) = &self.source {
+            // Prefer a pre-filled line; otherwise read just for this match so we
+            // don't force a full-tree source preload when only a few rules use
+            // `source:` (e.g. prometheus godot).
+            let owned;
+            let line = if let Some(ref l) = issue.source_line {
+                l.as_str()
+            } else {
+                owned = read_source_line(&issue.filename, issue.line).unwrap_or_default();
+                owned.as_str()
+            };
+            if !re.is_match(line) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Every condition of [`Self::matches`] but `source:` — the one that
+    /// reads the file.
+    fn matches_all_but_source(&self, issue: &Issue, path_base: Option<&Path>) -> bool {
         let empty = self.linters.is_empty()
             && self.path.is_none()
             && self.path_except.is_none()
@@ -921,21 +994,6 @@ impl CompiledRule {
                 if re.is_match(path.as_ref()) {
                     return false;
                 }
-            }
-        }
-        if let Some(re) = &self.source {
-            // Prefer a pre-filled line; otherwise read just for this match so we
-            // don't force a full-tree source preload when only a few rules use
-            // `source:` (e.g. prometheus godot).
-            let owned;
-            let line = if let Some(ref l) = issue.source_line {
-                l.as_str()
-            } else {
-                owned = read_source_line(&issue.filename, issue.line).unwrap_or_default();
-                owned.as_str()
-            };
-            if !re.is_match(line) {
-                return false;
             }
         }
         true
@@ -1293,18 +1351,62 @@ fn read_source_line(filename: &str, line: i64) -> Option<String> {
         let text = read_source_text(filename);
         guard.insert(filename.to_string(), text);
     }
-    nth_line(guard.get(filename)?.as_deref()?, idx).map(str::to_string)
+    guard.get(filename)?.as_ref()?.line(idx).map(str::to_string)
+}
+
+/// A whole source file and where each of its lines starts, so that a line is
+/// sliced out in O(1). Walking the newlines up to the line on every call cost
+/// ~4.6µs an issue on cluster-api's test files (650 printed issues, 3ms
+/// serial, PERF V9-81).
+struct SourceText {
+    text: String,
+    /// Byte offset of every line [`nth_line`] would return, in order.
+    starts: Vec<usize>,
+}
+
+impl SourceText {
+    fn new(text: String) -> Self {
+        let bytes = text.as_bytes();
+        let mut starts = Vec::new();
+        if !bytes.is_empty() {
+            starts.push(0);
+            starts.extend(
+                memchr::memchr_iter(b'\n', bytes)
+                    .map(|i| i + 1)
+                    .filter(|&s| s < bytes.len()),
+            );
+        }
+        SourceText { text, starts }
+    }
+
+    /// `self.text.lines().nth(idx)`, the same as [`nth_line`].
+    fn line(&self, idx: usize) -> Option<&str> {
+        let start = *self.starts.get(idx)?;
+        // The next line starts right after this one's `\n`; the last line
+        // runs to the end of the text, with or without a final `\n`. Only a
+        // `\r` right before a `\n` is part of the line ending: a last line
+        // with no `\n` keeps its trailing `\r`, as in `str::lines`.
+        let end = match self.starts.get(idx + 1) {
+            Some(&next) => next - 1,
+            None => match memchr::memchr(b'\n', &self.text.as_bytes()[start..]) {
+                Some(n) => start + n,
+                None => return Some(&self.text[start..]),
+            },
+        };
+        let l = &self.text[start..end];
+        Some(l.strip_suffix('\r').unwrap_or(l))
+    }
 }
 
 /// The whole-file cache behind [`read_source_line`]. `None` records a file
 /// that could not be read (missing, or not UTF-8), which has no lines.
-fn source_cache() -> &'static std::sync::Mutex<HashMap<String, Option<String>>> {
-    static CACHE: OnceLock<std::sync::Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+fn source_cache() -> &'static std::sync::Mutex<HashMap<String, Option<SourceText>>> {
+    static CACHE: OnceLock<std::sync::Mutex<HashMap<String, Option<SourceText>>>> = OnceLock::new();
     CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-fn read_source_text(filename: &str) -> Option<String> {
-    std::fs::read_to_string(filename).ok()
+fn read_source_text(filename: &str) -> Option<SourceText> {
+    std::fs::read_to_string(filename).ok().map(SourceText::new)
 }
 
 /// Fill [`source_cache`] for every file in `filenames` not in it yet, reading
@@ -1323,7 +1425,7 @@ fn preload_source_files<'a>(filenames: impl Iterator<Item = &'a str>) {
     if missing.is_empty() {
         return;
     }
-    let read: Vec<(&str, Option<String>)> = missing
+    let read: Vec<(&str, Option<SourceText>)> = missing
         .into_par_iter()
         .map(|f| (f, read_source_text(f)))
         .collect();
@@ -1334,6 +1436,7 @@ fn preload_source_files<'a>(filenames: impl Iterator<Item = &'a str>) {
     }
 }
 
+#[cfg(test)]
 /// `text.lines().nth(idx)` without walking the lines before it one by one:
 /// lines end at `\n`, a `\r` right before that `\n` is dropped, and the empty
 /// remainder after a final `\n` is not a line.
@@ -1491,11 +1594,17 @@ mod tests {
             "\r",
             "x\n\ny\n\n\nz",
             "é\r\n日本\n\r\r\nend",
+            "a\r",
+            "a\nb\r",
+            "\n\r",
+            "a\n\n",
         ];
         for text in texts {
             let reference: Vec<&str> = text.lines().collect();
+            let indexed = SourceText::new(text.to_string());
             for idx in 0..reference.len() + 3 {
                 assert_eq!(nth_line(text, idx), reference.get(idx).copied(), "{text:?} line {idx}");
+                assert_eq!(indexed.line(idx), reference.get(idx).copied(), "indexed {text:?} line {idx}");
             }
         }
     }
@@ -1594,6 +1703,66 @@ mod tests {
         assert_eq!(kept.len(), 2);
         assert!(kept.iter().any(|i| i.filename.ends_with("ok.go")));
         assert!(kept.iter().any(|i| i.from_linter == "govet"));
+    }
+
+    /// `drop_excluded_by_rules` reads a file for `source:` only where the
+    /// serial `any` over the rules would have: at the first rule matching an
+    /// issue but for `source:`. A file read lands in `source_cache`, and the
+    /// lines printed after `--fix` come from it, so reading more would show
+    /// lines from before the fix.
+    #[test]
+    fn exclusion_rules_read_only_the_files_a_source_condition_reaches() {
+        let dir = std::env::temp_dir().join(format!(
+            "guff-rulesrc-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, "package p\n// === banner\nvar v = 1\n").unwrap();
+            p.to_str().unwrap().to_string()
+        };
+        // An earlier rule without `source:` excludes it outright.
+        let by_path = path("by_path.go");
+        // No rule names its linter.
+        let other_linter = path("other_linter.go");
+        // Reaches the `source:` rule: matched and dropped.
+        let banner = path("banner.go");
+        // Reaches the `source:` rule, which does not match; kept.
+        let plain = path("plain.go");
+        let issues_cfg = IssuesConfig {
+            exclude_use_default: false,
+            max_issues_per_linter: 0,
+            max_same_issues: 0,
+            exclude_rules: vec![
+                ExcludeRule {
+                    path: Some(r"by_path\.go".into()),
+                    ..ExcludeRule::default()
+                },
+                ExcludeRule {
+                    linters: vec!["godot".into()],
+                    source: Some("^// ===".into()),
+                    ..ExcludeRule::default()
+                },
+            ],
+            ..IssuesConfig::default()
+        };
+        let filter = IssueFilter::from_config(&issues_cfg, &SeverityConfig::default());
+        let mut issues = vec![
+            issue_at("godot", &by_path, 2, "x"),
+            issue_at("govet", &other_linter, 2, "x"),
+            issue_at("godot", &banner, 2, "x"),
+            issue_at("godot", &plain, 3, "x"),
+        ];
+        filter.drop_excluded_by_rules(&mut issues);
+        let kept: Vec<&str> = issues.iter().map(|i| i.filename.as_str()).collect();
+        assert_eq!(kept, [other_linter.as_str(), plain.as_str()]);
+        let cache = source_cache().lock().unwrap();
+        assert!(!cache.contains_key(&by_path));
+        assert!(!cache.contains_key(&other_linter));
+        assert!(cache.contains_key(&banner));
+        assert!(cache.contains_key(&plain));
     }
 
     #[test]
