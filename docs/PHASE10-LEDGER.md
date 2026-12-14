@@ -31,8 +31,8 @@ Phase 8・9（`docs/PHASE8-LEDGER.md`、`docs/PHASE9-LEDGER.md`）と同じ作�
 | linters-a（exhaustive v0.15→v0.18・predeclared v0.3→v0.4） | 16 | 8 | 4 | 0 | **28** |
 | linters-b（gosec v2.30・depguard v2.3・errchkjson v0.5） | 27 | 2 | 11 | 0 | **40** |
 | linters-c（errorlint・bodyclose・funcorder・recvcheck・usetesting・loggercheck・protogetter・canonicalheader） | 11 | 2 | 6 | 2 | **21** |
-| xtools（x/tools v0.52→v0.53・unparam） | 21 | 8 | 10 | 1 | **40** |
-| **合計** | **85** | 23 | 41 | 3 | **152** |
+| xtools（x/tools v0.52→v0.53・unparam） | 21 | 9 | 10 | 0 | **40** |
+| **合計** | **85** | 24 | 41 | 2 | **152** |
 
 （Phase 9 は needs-port 111 行。2.16.0 は 1 リリース分だが、errchkjson と exhaustive の作り直し、gosec の定数解決があるので小さくはない。）
 
@@ -469,7 +469,7 @@ govet・modernize・unparam の settings キー、analyzer の flag、modernize.
 | 21 | modernize/unsafefuncs.go（offset の変換を外す fix） | behavior（fix のみ） | `uintptr(n)` を外す条件を「変換先が整数」から「被変換式の type set が全部整数」に変えた（`~int\|~float64` は残し、`~int\|~int64` は外す）。guff は非型パラメータについては新しい形だが、型パラメータは underlying が interface なので常に残す | guff-style/src/modernize.rs:5443-5459 | **done (P10-unsafefuncs)**：`unsafefuncs_type_set_all_integer`（`typeparams_type_set_of`。comparable 埋め込み・named 制約・単一 term・float 混在を fixture に）。fix tier で一致 | S | unsafefuncs/unsafefuncs.go.golden:38-40 |
 | 22 | modernize/fmtappendf.go・bloop.go | behavior | fmtappendf: `fmt.Sprint(42)` のように定数が文字列でないときの panic を修正。bloop: helper を移しただけ。どちらも modernize.Suite に入っていない（golangci も "removed from the modernize suite"）。実測 0/0/0 件 | — | not-applicable | S | fmtappendf/fmtappendf.go:78-79 |
 | 23 | modernize/{reflect,reflecttypeassert,stringsbuilder}.go、typesinternal/typeindex、go/ast/inspector/cursor.go | other | `cursorutil.UnparenEnclosing(c)` を新 API `Cursor.UnparenEnclosing()`／`Unparen()` に置き換えただけ。Enclosing の mask 計算を遅延させた | — | not-applicable | S | — |
-| 24 | internal/refactor/imports.go AddImport | behavior（fix のみ） | 複数の位置（poses）すべてで import 名が shadow されていないことを確かめる。既存の import も「ident が file scope に解決されること」で判定する。pos が EOF のとき FileEnd-1 で scope を引く（go.dev/issue/82678）。freshName も複数 scope に対応 | guff-analysis/src/refactor.rs:37 add_import、:198 fresh_name | unsure（fix の import 名が変わる形は未実測） | S | internal/refactor/imports_test.go |
+| 24 | internal/refactor/imports.go AddImport | behavior（fix のみ） | 複数の位置（poses）すべてで import 名が shadow されていないことを確かめる。既存の import も「ident が file scope に解決されること」で判定する。pos が EOF のとき FileEnd-1 で scope を引く（go.dev/issue/82678）。freshName も複数 scope に対応 | guff-analysis/src/refactor.rs:37 add_import、:198 fresh_name | already-matches（P10-addimport）：v0.53 でも AddImport の呼び出し元（modernize 13 本・inline・intconv）は全部 pos を 1 つだけ渡し、freshName も 1 scope なら旧 FreshName と同じ。「file scope に解決される」と旧「obj == pkgname」は well-typed なら同値（file scope の同名は redeclared エラー）。EOF の補正は呼び出し元が node の先頭位置しか渡さないので到達しない。golden／fix `modernize-addimport-shadow`（自前 14 形：局所変数・引数・外側 block・fix 後の shadow、別名 import の再利用と shadow、slices0／slices1、package レベルの同名、dot import の member 可視／shadow、import 無し）13 keys で 2.15.0・2.16.0・guff の --fix 結果がバイト一致 | S | internal/refactor/imports_test.go |
 | 25 | internal/refactor/delete.go DeleteVar | behavior | `+=` を消さない。`_ = f()` を `f()` に縮める、など。呼び出し元は gopls だけ（go/analysis/passes からは DeleteStmt しか使っていない） | — | not-applicable | S | internal/refactor/delete_test.go |
 | 26 | internal/refactor/inline（falcon.go の型パラメータ定数、escape.go の ill-typed で panic しない、inline.go の explicitType） | behavior | govet inline analyzer の関数 inliner の内部。guff の inline は const/alias と既知の generic の "cannot inline" だけを移植していて、関数の inliner を持たない | guff-govet/src/inline.rs:1-20（関数 inlining は省略と明記） | not-applicable（既存の欠落。この差分で新しい乖離は生じない） | — | internal/refactor/inline/testdata |
 | 27 | go/ssa/typeset.go indexType | substrate | type set の index mode を合成する関数が meet（実装は **max** を返していた）から `min` に変わった。`~string\|~[]byte` は旧 ixVar（IndexAddr＋Load）→新 ixValue（Index）、`~[N]T\|~[]T` は旧 ixVar → 新 ixArrVar。Map が混ざるものは Map | guff-ssa/src/typeset.rs:244-256（meet＝旧版の max）、:262-300 index_type | **done (P10-ssa-indextype)**：v0.53 の indexType（TypeSetOf の term を min で畳む。Map の term があれば即 ixMap、specific term が無ければ ixInvalid）を逐語移植。honnef go/ir v0.8.2 は旧 meet（max）のままなので、staticcheck と共有する `buildir` は新フラグ `IR_INDEX_MEET_MAX` で旧形を保つ（go/ssa だけの build＝gosec・wastedassign・loggercheck は新形）。あわせて型パラメータの map 添字で key 型が invalid になっていた既存差（`changetype invalid type <- int`）を CoreType 相当で直した。24 形 × rvalue/lvalue/&x[i]/呼び出し結果を ssadump v0.53.0／v0.52.0 と突き合わせ（`guff-ssa/tests/index_type_typeparam_v053_test.rs`）。診断は 2.15.0／2.16.0 とも govet 全 analyzer・staticcheck・unparam・nilerr・nilnesserr・wastedassign・ineffassign・gosec で 0 件同士（変わる形はどれも string か array の term を持つので nil にならず、Alloc も配列型にならない） | S | go/ssa/builder_generic_test.go |
@@ -499,9 +499,9 @@ check/check.go の差分を読み、testdata/script の closure・extractparams�
 | status | x/tools | unparam | 計 |
 |---|---|---|---|
 | needs-port | 18 | 2 | 20 |
-| already-matches | 7 | 1 | 8 |
+| already-matches | 8 | 1 | 9 |
 | not-applicable | 9 | 1 | 10 |
-| unsure | 2 | 0 | 2 |
+| unsure | 1 | 0 | 1 |
 
 推奨 PR 順（それぞれ 1 PR で閉じられる大きさ）:
 1. govet の小粒をまとめる: #2 printf の Errorf 昇格、#6 tests fuzz の位置、#3・#4 nilness の type set（3 本とも fixture は上流 testdata をそのまま使える）。
