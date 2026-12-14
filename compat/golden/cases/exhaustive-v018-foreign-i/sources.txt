@@ -1,0 +1,9 @@
+# guff's own shapes for enumerated -i/-B over constants of packages outside the module.
+a/a.go                crates/guff-style/tests/testdata/exhaustive/foreign-golden/a/a.go
+ext/go.mod            crates/guff-style/tests/testdata/exhaustive/foreign-golden/ext.go.mod
+ext/ext.go            crates/guff-style/tests/testdata/exhaustive/foreign-golden/ext/ext.go
+ext/ext_ignored.go    crates/guff-style/tests/testdata/exhaustive/foreign-golden/ext/ext_ignored.go
+ext/inner/inner.go    crates/guff-style/tests/testdata/exhaustive/foreign-golden/ext/inner/inner.go
+ext/deep/deep.go      crates/guff-style/tests/testdata/exhaustive/foreign-golden/ext/deep/deep.go
+other/go.mod          crates/guff-style/tests/testdata/exhaustive/foreign-golden/other.go.mod
+other/other.go        crates/guff-style/tests/testdata/exhaustive/foreign-golden/other/other.go

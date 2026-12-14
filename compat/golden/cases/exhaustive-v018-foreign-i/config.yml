@@ -1,0 +1,20 @@
+# Golden case: exhaustive v0.18 enumerated with only-iota-constants=true, disregard-constants-bitwise=false — enum constants that name constants of packages the run does not analyse (std; modules replaced in), and enums declared there, are filtered by those constants' own value expressions.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+  settings:
+    exhaustive:
+      check: [switch, map]
+      only-iota-constants: true
+      disregard-constants-bitwise: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
+  tests: true
