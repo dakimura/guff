@@ -6,14 +6,26 @@ use std::path::{Path, PathBuf};
 
 use guff_golist::{list_packages, ListConfig};
 
+/// Parallel tests share a process id, and the clock ticks in microseconds on
+/// macOS: two modules made in the same tick were one directory, and a test
+/// listed the other's files. The counter keeps every name apart.
+fn unique_suffix() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!(
+        "{}-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
 fn module(files: &[(&str, &str)]) -> PathBuf {
     let tmp = std::env::temp_dir().join(format!(
         "guff-funcbody-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        unique_suffix()
     ));
     fs::create_dir_all(&tmp).unwrap();
     fs::write(tmp.join("go.mod"), "module example.com/m\n\ngo 1.22\n").unwrap();

@@ -98,7 +98,13 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // graph, smaller file: prometheus `./...` holds 368k `deps` entries naming only
 // 1,718 distinct ids, and those strings were two thirds of a 15.7 MB file the
 // warm path parses on every run.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v9";
+//
+// v10: each package's `deps` is one string of fixed-width base-64 digits
+// ([`encode_deps`]) instead of a JSON array of integers (PERF V9-74). Parsing
+// 356k integers was 2.7ms of the 6.5ms prometheus `./...` spends in
+// `serde_json::from_slice`; scanning one string per package and decoding it
+// with a table is 0.6ms.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v10";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -109,6 +115,8 @@ struct CachedGraph {
     /// Every distinct id any package's `deps` names; `CachedPackage::deps`
     /// indexes into it.
     dep_names: Vec<String>,
+    /// Digits per index in every `CachedPackage::deps` string.
+    dep_width: u8,
     packages: Vec<CachedPackage>,
 }
 
@@ -124,8 +132,9 @@ struct CachedPackage {
     ignored_files: Vec<PathBuf>,
     /// (source import path, resolved package id)
     imports: Vec<(String, String)>,
-    /// Indices into [`CachedGraph::dep_names`], in `Package::deps` order.
-    deps: Vec<u32>,
+    /// Indices into [`CachedGraph::dep_names`], in `Package::deps` order,
+    /// written by [`encode_deps`] with [`CachedGraph::dep_width`] digits each.
+    deps: String,
     module: Option<CachedModule>,
     for_test: String,
     #[serde(default)]
@@ -180,19 +189,9 @@ pub(crate) fn try_load(cfg: &Config, patterns: &[String]) -> Option<DriverRespon
     if cached.version != NATIVE_LIST_CACHE_VERSION {
         return None;
     }
-    // A file that parses but names a dep outside its table is not ours to
-    // trust (and `into_package` indexes the table directly).
-    let names = cached.dep_names.len();
-    if cached
-        .packages
-        .iter()
-        .any(|p| p.deps.iter().any(|&i| i as usize >= names))
-    {
-        return None;
-    }
     // Invalidation is the cache key (go.mod / .go name set / env). No per-file
     // existence walk — that would dominate the warm hit path.
-    Some(cached.into_driver_response(cfg))
+    cached.into_driver_response(cfg)
 }
 
 pub(crate) fn store(cfg: &Config, patterns: &[String], response: &DriverResponse) {
@@ -477,6 +476,67 @@ fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<
     }
 }
 
+/// Digit alphabet of the `deps` strings: no character JSON escapes, so the
+/// string is scanned without unescaping.
+const DEP_DIGITS: &[u8; 64] =
+    b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+
+/// Fewest base-64 digits that write every index below `names` (at least one).
+fn dep_width(names: usize) -> u8 {
+    let mut width = 1u8;
+    let mut cap = 64usize;
+    while cap < names {
+        width += 1;
+        cap = cap.saturating_mul(64);
+    }
+    width
+}
+
+/// Writes each index as `width` base-64 digits, most significant first.
+fn encode_deps(indices: &[u32], width: u8) -> String {
+    let mut out = Vec::with_capacity(indices.len() * width as usize);
+    for &i in indices {
+        for shift in (0..width as u32).rev() {
+            out.push(DEP_DIGITS[((i as u64 >> (6 * shift)) & 63) as usize]);
+        }
+    }
+    String::from_utf8(out).expect("DEP_DIGITS is ASCII")
+}
+
+/// Inverse of [`encode_deps`], resolving each index in `dep_names`. `None`
+/// when the string is not whole digits of `width` or names an index outside
+/// the table: such a file is not ours to trust.
+fn decode_deps(s: &str, width: u8, dep_names: &[Arc<str>]) -> Option<Vec<Arc<str>>> {
+    const INVALID: u8 = 0xff;
+    const TABLE: [u8; 256] = {
+        let mut t = [INVALID; 256];
+        let mut i = 0;
+        while i < 64 {
+            t[DEP_DIGITS[i] as usize] = i as u8;
+            i += 1;
+        }
+        t
+    };
+    let width = width as usize;
+    let bytes = s.as_bytes();
+    if width == 0 || bytes.len() % width != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() / width);
+    for chunk in bytes.chunks_exact(width) {
+        let mut i = 0usize;
+        for &b in chunk {
+            let d = TABLE[b as usize];
+            if d == INVALID {
+                return None;
+            }
+            i = i.checked_mul(64)? | d as usize;
+        }
+        out.push(dep_names.get(i)?.clone());
+    }
+    Some(out)
+}
+
 fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -500,12 +560,14 @@ impl CachedGraph {
                     .collect()
             })
             .collect();
+        let width = dep_width(dep_names.len());
         Self {
             version: NATIVE_LIST_CACHE_VERSION.to_string(),
             compiler: response.compiler.clone(),
             arch: response.arch.clone(),
             roots: response.roots.clone(),
             dep_names,
+            dep_width: width,
             packages: response
                 .packages
                 .iter()
@@ -528,7 +590,7 @@ impl CachedGraph {
                         v.sort_by(|a, b| a.0.cmp(&b.0));
                         v
                     },
-                    deps,
+                    deps: encode_deps(&deps, width),
                     module: p.module.as_ref().map(|m| CachedModule {
                         path: m.path.clone(),
                         version: m.version.clone(),
@@ -545,14 +607,22 @@ impl CachedGraph {
         }
     }
 
-    fn into_driver_response(self, cfg: &Config) -> DriverResponse {
+    fn into_driver_response(self, cfg: &Config) -> Option<DriverResponse> {
+        let dep_names: Vec<Arc<str>> =
+            self.dep_names.iter().map(|d| Arc::from(d.as_str())).collect();
+        let width = self.dep_width;
+        let packages = self
+            .packages
+            .into_iter()
+            .map(|p| p.into_package(&dep_names, width).map(Arc::new))
+            .collect::<Option<Vec<_>>>()?;
         let env = cfg.resolved_env();
         let arch = if self.arch.is_empty() {
             TypecheckEnv::from_env(&env, "gc").arch
         } else {
             self.arch
         };
-        DriverResponse {
+        Some(DriverResponse {
             compiler: if self.compiler.is_empty() {
                 "gc".into()
             } else {
@@ -560,21 +630,15 @@ impl CachedGraph {
             },
             arch,
             roots: self.roots,
-            packages: {
-                let dep_names: Vec<Arc<str>> =
-                    self.dep_names.iter().map(|d| Arc::from(d.as_str())).collect();
-                self.packages
-                    .into_iter()
-                    .map(|p| Arc::new(p.into_package(&dep_names)))
-                    .collect()
-            },
+            packages,
             ..DriverResponse::default()
-        }
+        })
     }
 }
 
 impl CachedPackage {
-    fn into_package(self, dep_names: &[Arc<str>]) -> Package {
+    fn into_package(self, dep_names: &[Arc<str>], dep_width: u8) -> Option<Package> {
+        let deps = decode_deps(&self.deps, dep_width, dep_names)?;
         let mut imports = HashMap::new();
         for (src, id) in &self.imports {
             imports.insert(
@@ -586,7 +650,7 @@ impl CachedPackage {
                 }),
             );
         }
-        Package {
+        Some(Package {
             id: self.id,
             name: self.name,
             pkg_path: self.pkg_path,
@@ -597,11 +661,7 @@ impl CachedPackage {
             go_files: self.go_files,
             ignored_files: self.ignored_files,
             imports,
-            deps: self
-                .deps
-                .iter()
-                .map(|&i| dep_names[i as usize].clone())
-                .collect(),
+            deps,
             module: self.module.map(|m| Module {
                 path: m.path,
                 version: m.version,
@@ -616,7 +676,7 @@ impl CachedPackage {
             for_test: self.for_test,
             has_cgo: self.has_cgo,
             ..Package::default()
-        }
+        })
     }
 }
 
@@ -672,7 +732,7 @@ mod tests {
 
         let bytes = serde_json::to_vec(&cached).unwrap();
         let back: CachedGraph = serde_json::from_slice(&bytes).unwrap();
-        let back = back.into_driver_response(&Config::default());
+        let back = back.into_driver_response(&Config::default()).unwrap();
         assert_eq!(back.roots, response.roots);
         assert_eq!(back.packages.len(), response.packages.len());
         for (got, want) in back.packages.iter().zip(&response.packages) {
@@ -692,5 +752,57 @@ mod tests {
         let fmt_b = &back.packages[1].deps[1];
         assert_eq!(&**fmt_a, "fmt");
         assert!(Arc::ptr_eq(fmt_a, fmt_b), "deps are not interned");
+    }
+
+    /// Every index of tables at and around the width boundaries survives the
+    /// base-64 `deps` string (V9-74), in order and with repeats.
+    #[test]
+    fn deps_strings_round_trip_at_every_width() {
+        assert_eq!(dep_width(0), 1);
+        assert_eq!(dep_width(64), 1);
+        assert_eq!(dep_width(65), 2);
+        assert_eq!(dep_width(4096), 2);
+        assert_eq!(dep_width(4097), 3);
+        for names in [1usize, 2, 63, 64, 65, 1718, 4096, 4097, 300_000] {
+            let table: Vec<Arc<str>> = (0..names).map(|i| Arc::from(i.to_string())).collect();
+            let width = dep_width(names);
+            let last = (names - 1) as u32;
+            let indices = vec![last, 0, last / 2, 0, last];
+            let s = encode_deps(&indices, width);
+            assert_eq!(s.len(), indices.len() * width as usize);
+            assert!(s.bytes().all(|b| DEP_DIGITS.contains(&b)));
+            let back = decode_deps(&s, width, &table).unwrap();
+            let want: Vec<&str> = indices.iter().map(|&i| &*table[i as usize]).collect();
+            let got: Vec<&str> = back.iter().map(|d| &**d).collect();
+            assert_eq!(got, want, "{names} names");
+            assert_eq!(decode_deps("", width, &table), Some(vec![]));
+        }
+    }
+
+    /// A `deps` string that is cut short, holds a foreign character, or names
+    /// an id past the table fails the load instead of indexing out of bounds;
+    /// so does a v9 file (integer arrays).
+    #[test]
+    fn malformed_deps_strings_are_rejected() {
+        let table: Vec<Arc<str>> = (0..100).map(|i| Arc::from(i.to_string())).collect();
+        assert!(decode_deps("01", 2, &table).is_some());
+        assert!(decode_deps("012", 2, &table).is_none());
+        assert!(decode_deps("0+", 2, &table).is_none());
+        assert_eq!(&*decode_deps("1D", 2, &table).unwrap()[0], "77"); // 64 + 13
+        assert!(decode_deps("1d", 2, &table).is_none()); // 64 + 39 = 103
+        assert!(decode_deps("00", 0, &table).is_none());
+        assert!(decode_deps("__________________", 18, &table).is_none());
+
+        let response = DriverResponse {
+            packages: vec![Arc::new(pkg("m/a", &[], &[], &["fmt"]))],
+            ..DriverResponse::default()
+        };
+        let mut cached = CachedGraph::from_driver_response(&response);
+        assert_eq!(cached.packages[0].deps, "0");
+        cached.packages[0].deps = "1".into();
+        assert!(cached.into_driver_response(&Config::default()).is_none());
+
+        let v9 = br#"{"version":"native-list-v9","compiler":"gc","arch":"arm64","roots":[],"dep_names":["fmt"],"packages":[{"id":"m/a","name":"a","pkg_path":"m/a","dir":"/m","go_files":[],"compiled_go_files":null,"ignored_files":[],"imports":[],"deps":[0],"module":null,"for_test":""}]}"#;
+        assert!(serde_json::from_slice::<CachedGraph>(v9).is_err());
     }
 }
