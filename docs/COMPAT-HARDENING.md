@@ -40432,3 +40432,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 測定: syncthing では、修正前のバイナリが cold 12 件・warm 13 件（`api.go:412` が増える）だった。修正後は cold・warm×2 の 3 回とも同じ md5 になった。最小形（ill-typed なパッケージにある `//nolint:staticcheck`、および well-typed な対照パッケージ）でも、修正前は warm だけ ill-typed 側を報告した。
 - テスト: 単体 `cached_ill_typed_roots_count_as_ill_typed_files`（`Some(true)` で抑える。集合に無ければ報告する）。e2e `cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold`（cold→warm の 2 回実行。warm が hits=2 であることも assert する）。e2e は、受け渡しを外すと warm で落ちることを確かめた。golden は 1 回の cold 実行しか測れないので、case は足していない。
 - 残差（別件・既知）: この最小形では、上流は `undefined: undefinedThing (typecheck)` 1 件だけを出す。guff は型エラーを typecheck として出さない（`crates/guff-lint/src/typecheck.rs` の冒頭に意図が書いてある）。そのため cold でも上流とは一致しない。今回の修正は cold と warm を一致させるもの。
+
+### 2026-12-15 — nolintlint の finding を directive ごとに上流の順（style→unused→explanation）で出す
+
+- 症状: 説明が無く、何も抑えていない `//nolint:errcheck`（`require-explanation: true`）について、上流は `is unused for linter "errcheck"` を出すが、guff は `should provide explanation` を出していた。directive の finding はすべて同じ行にあるので、既定の `uniq-by-line` は最初に生成された 1 件だけを残す。guff は全 directive の style finding（leading space、malformed、specific、explanation）を出し終えてから unused を出していた。
+- 上流（`nolintlint.go` の `Run`）は directive を 1 回だけ回し、directive ごとに leading space → malformed → not-specific → unused（linter ごと）→ no-explanation の順で追記する。
+- 修正: 2 つのパスはそのまま残す（unused は、style finding が `//nolint:nolintlint` を消費したかどうかに依存するため）。出力だけを（directive の通し番号、phase）で安定ソートして interleave する。`Message::after_unused` で explanation を区別する。
+- golden: 新 case `nolintlint-emit-interleave`（1 パッケージ、7 directive。not-specific、複数 linter、used、leading space、説明あり、allow-no-explanation の各形）。2.16.0 と 7 keys が一致した。修正前の guff は 2 行（unused 2 件）で食い違っていた。上流の `--fix` はこの case で何も書き換えないので、fix の expected は無い。単体テスト `nolintlint_findings_interleave_per_directive` を足した。
