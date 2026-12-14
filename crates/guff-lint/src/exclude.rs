@@ -241,6 +241,10 @@ pub struct IssueFilter {
     /// from the issue cache by an entry that does not record it. The nolint
     /// index reads their files as if they might not parse.
     packages_not_known_to_parse: HashSet<String>,
+    /// The subset of [`Self::packages_not_known_to_parse`] whose cache entry
+    /// records that the package was ill-typed. The nolint index treats their
+    /// files as ill-typed, as the cold run did.
+    packages_cached_ill_typed: HashSet<String>,
     /// Root files whose bytes the issue cache hashed this run and found
     /// without the literal `nolint` ([`guff_runner::IssueCache::read_without_nolint`]).
     /// The nolint index does not read them again.
@@ -536,6 +540,10 @@ impl IssueFilter {
         self.packages_not_known_to_parse = ids;
     }
 
+    pub(crate) fn set_packages_cached_ill_typed(&mut self, ids: HashSet<String>) {
+        self.packages_cached_ill_typed = ids;
+    }
+
     pub(crate) fn set_files_without_nolint(&mut self, paths: HashSet<PathBuf>) {
         self.files_without_nolint = paths;
     }
@@ -629,6 +637,7 @@ impl IssueFilter {
                 NolintIndex::from_packages_for_issues(
                 packages,
                 &self.packages_not_known_to_parse,
+                &self.packages_cached_ill_typed,
                 &self.files_without_nolint,
                 &issues,
                 self.nolintlint.as_ref(),
@@ -685,6 +694,7 @@ impl IssueFilter {
                 let mut idx = NolintIndex::from_packages_for_issues(
                     packages,
                     &self.packages_not_known_to_parse,
+                    &self.packages_cached_ill_typed,
                     &self.files_without_nolint,
                     &issues,
                     None,

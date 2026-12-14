@@ -2901,3 +2901,61 @@ fn cli_unknown_linter_names_in_either_list_refuse_to_start() {
         }
     }
 }
+
+/// A warm run reports the same nolintlint findings as the cold run that
+/// filled the cache. Issue-cache hits are the listing's packages, never type
+/// checked this run, so their `ill_typed` is false whatever the source holds;
+/// the nolint index used to read it and call a `//nolint:staticcheck` in an
+/// ill-typed package unused on the warm run only — staticcheck is skipped on
+/// ill-typed packages, so nothing could have used the directive (syncthing
+/// `lib/api`, `//nolint:sloglint`). The cache entry records `ill_typed`; the
+/// well-typed control package keeps its unused directive on both runs.
+#[test]
+fn cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cache_dir = tmp.path().join("guff-cache");
+    let root = tmp.path().join("m");
+    std::fs::create_dir_all(root.join("bad")).unwrap();
+    std::fs::create_dir_all(root.join("good")).unwrap();
+    std::fs::write(root.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    std::fs::write(
+        root.join("bad/bad.go"),
+        "package bad\n\nfunc F() int {\n\tx := 1 //nolint:staticcheck\n\treturn x + undefinedThing\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("good/good.go"),
+        "package good\n\nfunc F() int {\n\tx := 1 //nolint:staticcheck\n\treturn x\n}\n",
+    )
+    .unwrap();
+    let cfg = "version: \"2\"\nlinters:\n  default: none\n  enable: [nolintlint, staticcheck]\nissues:\n  max-same-issues: 0\n";
+    std::fs::write(root.join(".golangci.yml"), cfg).unwrap();
+
+    let want = ["good/good.go:4:9: directive `//nolint:staticcheck` is unused for linter \"staticcheck\" (nolintlint)"];
+    for run in ["cold", "warm"] {
+        let out = Command::new(bin())
+            .args(["run", "./..."])
+            .current_dir(&root)
+            .env("PWD", &root)
+            .env("GUFF_CACHE", &cache_dir)
+            .env("GUFF_DEBUG_CACHE", "1")
+            .env_remove("GOWORK")
+            .env_remove("GOFLAGS")
+            .output()
+            .expect("spawn guff run");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let got: Vec<String> = stdout
+            .lines()
+            .filter(|l| l.ends_with("(nolintlint)"))
+            .map(|l| l.replace('\\', "/"))
+            .collect();
+        assert_eq!(got, want, "{run}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+        // The warm run must actually be served from the cache, or it proves nothing.
+        let want_hits = if run == "cold" { "hits=0 misses=2" } else { "hits=2 misses=0" };
+        assert!(
+            stderr.contains(&format!("cache {want_hits}")),
+            "{run}: want {want_hits}\nstderr:\n{stderr}"
+        );
+    }
+}
