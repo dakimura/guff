@@ -2866,6 +2866,42 @@ cold（空の GUFF_CACHE、buildkit、3 ラウンド）は main 89.07〜89.48G�
 
 **次の候補**: 残りのパース 3.8ms の内訳は `go_files`（1.6MB）、`imports`（0.9MB）、`module`（0.5MB）で、どれも文字列の確保そのものです。
 
+### V9-75 — native list キャッシュの `imports` も名前表の添字にし、スタブを共有する（**完了 / 2026-12-14。キャッシュの効いた run の wall −5〜−8%**）
+
+V9-74 の「次の候補」を、パースだけでなく `try_load` 全体（`from_slice`＋`into_driver_response`）で測り直しました。prometheus `./...` の v10 キャッシュ（4.6MB）から列を 1 つずつ空にして比べています（release、40 回の最小値）。
+
+| 形 | parse | 合計 |
+|---|---:|---:|
+| v10 そのまま | 3.21ms | 6.35ms |
+| `imports` を空 | 1.95ms | 2.94ms |
+| `module` を空 | 2.84ms | 6.00ms |
+| `go_files` を空 | 2.53ms | 5.51ms |
+| 3 列とも空（下限） | 0.94ms | 1.75ms |
+
+`imports` だけで 3.4ms ありました。内訳は、18,342 組の `[path, id]` 文字列のパースが 1.3ms、import ごとにスタブの `Arc<Package>`（id と pkg_path の 2 文字列）を作る変換が 2.1ms です。id の種類は 1,704 しかなく、source path と id が違う import は 50 件だけでした。`module`（244 種）と `go_files` は 0.35ms と 0.85ms で、どちらも `Package` 側の型が所有する文字列を要求するので、表にしても確保は減りません。今回は手を付けていません。
+
+変えたのは次の 2 点です。
+
+- `imports` を、`deps` と同じ base-64 の 1 本の文字列にしました。中身は解決後の id の添字で、source path の順に並びます。名前表（`dep_names`）には、`deps` に現れない import 先の id も足します。source path が id と違う import だけ、`import_paths` に `(位置, source path)` を持ちます。表への登録は source path でソートした後に行います（`imports` は `HashMap` なので、ソート前に登録すると表の順序が実行ごとに変わります）。
+- 読み込みでは、スタブを id ごとに 1 つ作って全 importer で共有します。`connect_imports` はスタブの `id` を読んで本物の package に差し替えるだけで、スタブを書き換える箇所はありません。
+
+位置が範囲外のもの、順序が崩れたもの、添字が範囲外のものは load を失敗させます。キャッシュの版は `native-list-v11` に上げました。v10 のファイルは `imports` が配列なので、パースの段階で落ちます。ファイルは 4.6MB から 3.7MB（prometheus）に縮み、単独測定の合計は 6.35ms から 3.88ms になりました。
+
+実測（release ビルド 2 本、go1.27.1、load 3 前後。各バイナリが自分の GUFF_CACHE を持ち 2 回ずつ温めた。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てる。6 ラウンド＝各 12 本。cluster-api の instructions は 10 ラウンド）。
+
+| warm | main | after |
+|---|---:|---:|
+| prometheus（wall 中央値） | 66.82ms（65.3〜68.1） | 61.55ms（60.2〜63.5） |
+| buildkit | 64.25ms（63.5〜65.4） | 61.27ms（60.4〜62.6） |
+| cluster-api | 76.45ms（75.8〜77.3） | 71.54ms（71.1〜72.1） |
+| prometheus（instructions） | 1,790〜1,795M | 1,750〜1,753M |
+| buildkit（instructions） | 1,970〜1,975M | 1,934〜1,938M |
+| cluster-api（instructions、平均） | 2,200.7M | 2,160.1M |
+
+wall の差（−3〜−5ms）は、単独測定の差（−2.5ms）より大きく出ています。理由は詰めていません。cluster-api の instructions には、どちらのバイナリにも時々 +0.3G の外れ値が出ます（同じ回で main 2.38G）。これはバイナリと無関係で、10 ラウンドの測り直しでは両側とも 0/20 でした。cold（空の GUFF_CACHE、buildkit、3 ラウンド）は main 88.55〜88.90G、after 88.68〜88.75G で中立です。出力は 3 repo とも main とバイト一致しました（prometheus 7,271 B、buildkit 994 B、cluster-api 312,022 B）。
+
+**次の候補**: 残りの合計 3.9ms のうち、import のマップ（source path の `String` を key にした 18k 件の `HashMap` の確保と挿入）が約 1ms です。これは `Package::imports` の型を変えないと縮みません。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
