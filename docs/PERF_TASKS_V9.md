@@ -3029,7 +3029,7 @@ V9-77 で `NolintIndex::build` の `scan_file` のパースが 29 ファイル�
 - パースできると分かっていないファイル。飛ばした本体の構文エラーは見えません。丸ごとパースなら失敗して、そのファイルは何も寄与しません。上流の `NolintFilter` も `parser.ParseFile` が失敗したファイルを読み飛ばします。その挙動を変えないためです。
   - 構文エラーがあればパッケージは ill-typed になるので、`ill_typed` が false と分かっているパッケージのファイルだけが速い経路に入ります。
   - issue cache から返した root は、この run で型検査していないので、listing の `ill_typed=false` のままです。そこで cache entry に `ill_typed` を記録し（`CachedEntry.ill_typed`、旧 entry では無し）、hit した root のうち entry が `false` と言っていないものの id を `IssueFilter` 経由で索引に渡します。そのファイルは丸ごとパースします。既存の cache は書き直されるまで丸ごとパースのままで、速くなりません。
-  - `ill_typed_files`（ill-typed のファイルで unused 報告を控える規則）は、これまでどおり `Package::ill_typed` だけを見ます。warm run の挙動は変えていません。
+  - `ill_typed_files`（ill-typed のファイルで unused 報告を控える規則）は、これまでどおり `Package::ill_typed` だけを見ます。warm run の挙動は変えていません。（**2026-12-15 に修正済み**: entry が `ill_typed: true` を記録している hit root のファイルも `ill_typed_files` に入れる。COMPAT-HARDENING の同日の項）
 
 **同一性**: corpus/cache の全 repo で `nolint` を含む .go ファイル 10,540 本（vendor を含む）について、nolintlint の有効・無効の両方で、`scan_file` の結果（範囲・展開・directive・unknown 操作）を旧実装（丸ごとパース）と比べました。差は 0 件です。同じ比較で、時間は 2.23s から 1.08s になりました（読み込みを含む、逐次）。
 

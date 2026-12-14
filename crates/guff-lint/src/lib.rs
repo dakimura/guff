@@ -710,6 +710,8 @@ pub(crate) fn run_linters_on_graph(
     // Hit roots are the listing's packages: never type checked this run, so
     // their `ill_typed` says nothing. The cache entry remembers it.
     let mut hits_not_known_to_parse: HashSet<String> = HashSet::new();
+    // Among those, the ones the entry records as ill-typed (`Some(true)`).
+    let mut hits_ill_typed: HashSet<String> = HashSet::new();
     let mut hits = 0usize;
 
     enum Part {
@@ -762,6 +764,9 @@ pub(crate) fn run_linters_on_graph(
                 hit_roots.push(std::sync::Arc::clone(root));
                 if cached.ill_typed != Some(false) {
                     hits_not_known_to_parse.insert(root.id.clone());
+                }
+                if cached.ill_typed == Some(true) {
+                    hits_ill_typed.insert(root.id.clone());
                 }
                 for d in cached.diagnostics {
                     let action_id = format!("{}@{}", d.analyzer, root.pkg_path);
@@ -944,6 +949,7 @@ pub(crate) fn run_linters_on_graph(
 
     let mut filter = opts.filter.clone();
     filter.set_packages_not_known_to_parse(hits_not_known_to_parse);
+    filter.set_packages_cached_ill_typed(hits_ill_typed);
     filter.set_files_without_nolint(files_without_nolint);
     Ok(LintResult {
         packages,

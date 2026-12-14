@@ -111,7 +111,7 @@ pub struct NolintIndex {
 impl NolintIndex {
     /// Build an index by re-parsing each compiled Go file with comments.
     pub fn from_packages(packages: &[Arc<Package>]) -> Self {
-        Self::build(packages, &HashSet::new(), &HashSet::new(), None, None)
+        Self::build(packages, &HashSet::new(), &HashSet::new(), &HashSet::new(), None, None)
     }
 
     /// Like [`from_packages`], but when nolintlint is off only files
@@ -120,7 +120,12 @@ impl NolintIndex {
     ///
     /// `not_known_to_parse` holds the ids of packages whose `ill_typed` flag
     /// was never computed (issue-cache hits); their files are scanned as if
-    /// they might not parse.
+    /// they might not parse. `cached_ill_typed` holds the ids among them whose
+    /// cache entry records that the package *was* ill-typed when it was linted:
+    /// their files count as ill-typed files, exactly as on the cold run that
+    /// wrote the entry. An entry that records nothing (`None`, written before
+    /// the flag existed) is not in it — guessing "ill-typed" there would hide
+    /// a directive that is really unused.
     ///
     /// `without_nolint` holds files whose bytes this run already read and
     /// found without the literal `nolint` (the issue cache hashes every root
@@ -128,24 +133,26 @@ impl NolintIndex {
     pub fn from_packages_for_issues(
         packages: &[Arc<Package>],
         not_known_to_parse: &HashSet<String>,
+        cached_ill_typed: &HashSet<String>,
         without_nolint: &HashSet<PathBuf>,
         issues: &[Issue],
         style: Option<&NolintlintStyle>,
     ) -> Self {
         if style.is_some() {
-            return Self::build(packages, not_known_to_parse, without_nolint, None, style);
+            return Self::build(packages, not_known_to_parse, cached_ill_typed, without_nolint, None, style);
         }
         if issues.is_empty() {
             // Empty issues + nolintlint off → nothing to suppress.
             return Self::default();
         }
         let needed = issue_path_keys(issues);
-        Self::build(packages, not_known_to_parse, without_nolint, Some(&needed), None)
+        Self::build(packages, not_known_to_parse, cached_ill_typed, without_nolint, Some(&needed), None)
     }
 
     fn build(
         packages: &[Arc<Package>],
         not_known_to_parse: &HashSet<String>,
+        cached_ill_typed: &HashSet<String>,
         without_nolint: &HashSet<PathBuf>,
         only: Option<&HashSet<String>>,
         style: Option<&NolintlintStyle>,
@@ -177,7 +184,9 @@ impl NolintIndex {
                         continue;
                     }
                 }
-                if pkg.ill_typed {
+                // A cache-hit root is the listing's package, whose `ill_typed`
+                // is always false; its entry says what the cold run saw.
+                if pkg.ill_typed || cached_ill_typed.contains(&pkg.id) {
                     let path_str = path.to_string_lossy().replace('\\', "/");
                     index.ill_typed_files.insert(path_str);
                 }
@@ -1044,6 +1053,7 @@ mod tests {
             packages,
             &HashSet::new(),
             &HashSet::new(),
+            &HashSet::new(),
             &[],
             Some(&NolintlintStyle {
                 report_unused: true,
@@ -1587,12 +1597,56 @@ mod tests {
             ..NolintlintStyle::default()
         };
         let unknown: HashSet<String> = ["example.com/p".to_string()].into();
-        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &unknown, &HashSet::new(), &[], Some(&style));
+        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &unknown, &HashSet::new(), &HashSet::new(), &[], Some(&style));
         assert!(index.files.is_empty() && index.directives.is_empty());
         // The set is what decides: a package known to type check is trusted
         // to parse, so its cold body is skipped and the directive is read.
-        let index = NolintIndex::from_packages_for_issues(&[pkg], &HashSet::new(), &HashSet::new(), &[], Some(&style));
+        let index = NolintIndex::from_packages_for_issues(&[pkg], &HashSet::new(), &HashSet::new(), &HashSet::new(), &[], Some(&style));
         assert_eq!(index.directives.len(), 1);
+    }
+
+    /// A cache-hit root is the listing's package, so `ill_typed` is false
+    /// even when the run that wrote its entry found it ill-typed. The entry's
+    /// `Some(true)` is what keeps a `//nolint:<linter skipped on ill-typed
+    /// packages>` from turning into "unused" on the warm run only (syncthing
+    /// `lib/api`, `//nolint:sloglint`). `Some(false)` and `None` entries do
+    /// not put the package in the set, so the directive is reported.
+    #[test]
+    fn cached_ill_typed_roots_count_as_ill_typed_files() {
+        let src = "package p\n\nfunc f() {\n\tx := 1 //nolint:ineffassign\n\t_ = x\n}\n";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.go");
+        std::fs::write(&path, src).unwrap();
+        let pkg = Arc::new(Package {
+            id: "example.com/p".into(),
+            compiled_go_files: vec![path],
+            ..Package::default()
+        });
+        let style = NolintlintStyle {
+            report_unused: true,
+            ..NolintlintStyle::default()
+        };
+        let id: HashSet<String> = ["example.com/p".to_string()].into();
+        let none = HashSet::new();
+        let unused = |cached_ill_typed: &HashSet<String>| {
+            let mut index = NolintIndex::from_packages_for_issues(
+                &[Arc::clone(&pkg)],
+                &id,
+                cached_ill_typed,
+                &HashSet::new(),
+                &[],
+                Some(&style),
+            );
+            index.set_enabled_linters(["nolintlint".into(), "ineffassign".into()]);
+            index.filter_issues(Vec::new(), true)
+        };
+        // Entry records ill-typed: same as the cold run, nothing reported.
+        let kept = unused(&id);
+        assert!(kept.is_empty(), "cached ill-typed root reported unused: {kept:?}");
+        // Entry records well-typed, or nothing at all: the directive is unused.
+        let kept = unused(&none);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(kept[0].text.contains("is unused"), "{kept:?}");
     }
 
     /// A file the issue cache vouched for as free of `nolint` is not read:
@@ -1615,17 +1669,17 @@ mod tests {
         };
         let vouched: HashSet<PathBuf> = [path.clone()].into();
         let none = HashSet::new();
-        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &none, &vouched, &[], Some(&style));
+        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &none, &none, &vouched, &[], Some(&style));
         assert!(index.files.is_empty() && index.directives.is_empty());
-        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &none, &HashSet::new(), &[], Some(&style));
+        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &none, &none, &HashSet::new(), &[], Some(&style));
         assert_eq!(index.directives.len(), 1);
         assert_eq!(index.files.len(), 1);
 
         // nolintlint off: the issue-driven path skips the same way.
         let issue = nolintlint_issue(&path.to_string_lossy(), 3, 13, String::new(), None);
-        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &none, &vouched, std::slice::from_ref(&issue), None);
+        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &none, &none, &vouched, std::slice::from_ref(&issue), None);
         assert!(index.files.is_empty());
-        let index = NolintIndex::from_packages_for_issues(&[pkg], &none, &HashSet::new(), std::slice::from_ref(&issue), None);
+        let index = NolintIndex::from_packages_for_issues(&[pkg], &none, &none, &HashSet::new(), std::slice::from_ref(&issue), None);
         assert_eq!(index.files.len(), 1);
     }
 

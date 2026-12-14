@@ -40423,3 +40423,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 修正: `directives_in_upstream_order` で（ディレクトリ、test か、名前）の順に並べてから回す。パッケージ間はこの順で決定的にする（上流のどれか 1 通りに当たる）。
 - golden: 新 case `nolintlint-unused-order`（1 パッケージ、7 directive、`max-same-issues: 3`）。単体テスト `unused_findings_come_out_in_compiled_go_files_order` は、ソートを外すと落ちることを確かめた。修正前のバイナリは同じ形で 8 回中 7 通りを返した。
 - syncthing: 修正後は errcheck の 3 件が固定された。まだ残る 2 通りの出力は**cold と warm の差**で、乱数ではない（`--no-cache` の 3 回は同じ md5、warm の 3 回も同じ md5）。warm だけが `lib/api/api.go:412` の `//nolint:sloglint` を unused と報告する。`lib/api` は生成物（`auto.Assets`）が無いので ill-typed になり、cold では `ill_typed_files` がこの報告を抑える。warm では cache hit した root の ill_typed が false になるので抑えない（既知の未修正。PERF V9-79 の注記）。
+
+### 2026-12-15 — warm run の nolintlint が、cache hit した ill-typed パッケージの directive を unused と報告していた
+
+- 症状: syncthing は cold と warm で出力が 1 行違った。warm だけ `lib/api/api.go:412` の `//nolint:sloglint` を unused と報告していた。`lib/api` は生成物（`auto.Assets`）が無いので ill-typed になる。上流は ill-typed なパッケージで sloglint を走らせないので、この directive を unused にしない。guff の cold も `ill_typed_files` で抑えていた。
+- 原因: issue cache に hit した root は、型検査されていない listing の `Package` のまま後処理に渡る。そのため `ill_typed` は常に false で、`NolintIndex::build` の `ill_typed_files` が空になっていた。V9-79 で `CachedEntry.ill_typed` を記録するようにしていたが、この規則にはまだ使っていなかった。
+- 修正: hit した root のうち、entry が `ill_typed: Some(true)` を記録しているものの id を `IssueFilter::packages_cached_ill_typed` に集め、`NolintIndex` に渡す。`build` はそのファイルも `ill_typed_files` に入れる。`None`（旧 entry）は入れない。入れると、本当に unused な directive を黙らせてしまう。旧 entry は、書き直されるまで従来どおりの挙動になる。
+- 測定: syncthing では、修正前のバイナリが cold 12 件・warm 13 件（`api.go:412` が増える）だった。修正後は cold・warm×2 の 3 回とも同じ md5 になった。最小形（ill-typed なパッケージにある `//nolint:staticcheck`、および well-typed な対照パッケージ）でも、修正前は warm だけ ill-typed 側を報告した。
+- テスト: 単体 `cached_ill_typed_roots_count_as_ill_typed_files`（`Some(true)` で抑える。集合に無ければ報告する）。e2e `cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold`（cold→warm の 2 回実行。warm が hits=2 であることも assert する）。e2e は、受け渡しを外すと warm で落ちることを確かめた。golden は 1 回の cold 実行しか測れないので、case は足していない。
+- 残差（別件・既知）: この最小形では、上流は `undefined: undefinedThing (typecheck)` 1 件だけを出す。guff は型エラーを typecheck として出さない（`crates/guff-lint/src/typecheck.rs` の冒頭に意図が書いてある）。そのため cold でも上流とは一致しない。今回の修正は cold と warm を一致させるもの。
