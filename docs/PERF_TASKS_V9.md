@@ -2960,6 +2960,42 @@ instructions は全 12 ペアが同じ符号です。`issues+filter` の phase �
 - `filter_issues_fixing` のパス整形と sort（prometheus で 3.5ms、直列）。中身は未測定です。
 - `exclusions.rules` の `source:` が `read_source_line` でファイル全体を行ごとの `String` に割っている（profile で 1 run あたり約 1.5ms CPU。prometheus は godot の `source: "^// ==="`）。
 
+### V9-78 — 表示用の source line を、ファイルを丸ごと行の `String` に割らずに切り出す（**完了 / 2026-12-15。prometheus のキャッシュの効いた run の instructions −1.1%**）
+
+V9-77 の表で「パス整形・sort（`filter_issues_fixing` の残り）3.5ms」とした区間を µs 単位で区切り直しました（prometheus warm、release、4 回）。
+
+| 区間 | 時間 |
+|---|---:|
+| `PathShortener`（text からの wd 除去） | 45〜60µs |
+| severity 付与 | 0µs |
+| **`read_source_line`（表示する 56 件）** | **3.3〜3.4ms** |
+| `filter_issues_fixing` のパス整形 | 50µs |
+| sort | 2〜4µs |
+
+3.5ms のほぼ全部は、パス整形でも sort でもなく、`apply_with_fixer` の最後にある source line の読み込みでした。旧実装は issue のあるファイル（prometheus では約 50 本、合計 2.4MB）を `str::lines` で全行の `Vec<String>` に割ってキャッシュしていました。必要な行は 56 行なのに、確保は約 7 万回です。
+
+変更点は 2 つです。
+
+- キャッシュには、ファイルの中身を `String` 1 本のまま持ちます。読めないファイルは `None` として持ちます。`nth_line` が、`memchr` で必要な行だけを切り出します。`text.lines().nth(idx)` と同じ分割規則に従います。つまり、`\n` の直前の `\r` 1 個だけを落とし、末尾の裸の `\r` は残し、最後の `\n` の後の空文字列は行に数えません。
+- 表示用のループの前に、まだキャッシュに無いファイルを rayon で並列に読みます。
+
+非 UTF-8 のファイルは、旧実装と同じく全行が `None` になります。`source:` の除外規則も同じ関数を通るので、同じ効果を受けます。
+
+単体テストは 2 本です。`nth_line_matches_str_lines` は、空文字列、CRLF、末尾の裸の `\r`、多バイト文字を含む 14 形で、範囲外の行まで `str::lines` と一致することを確かめます。`read_source_line_reads_files_like_str_lines` は、CRLF のファイル、非 UTF-8 のファイル、存在しないファイル、`line <= 0` を確かめます。
+
+区間の時間は 3.4ms から 0.75〜0.83ms に下がりました。実測は V9-77 と同じ手順です。release ビルド 2 本、go1.27.1、load 1.8 前後で測りました。各バイナリが自分の GUFF_CACHE を持ち、2 回ずつ温めました。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てました。4 ラウンドで各 8 本です。
+
+| warm | main | after |
+|---|---:|---:|
+| prometheus（instructions 中央値） | 1,554M | 1,537M（−1.1%） |
+| buildkit（instructions 中央値） | 1,730M | 1,734M（+0.25%） |
+| cluster-api（instructions 中央値） | 1,990M | 1,988M（−0.1%） |
+| prometheus（wall 中央値） | 52.09ms | 50.11ms（−3.8%） |
+
+buildkit の +0.25% は、この変更の仕事量では説明できません。buildkit の出力は 5 件で、ファイルは 4 本です。逐次で読む版でも +0.19% でした。memory の「Layered::get の分岐の形で instructions が動く」と同じ種類の、codegen の揺れと見ています。出力は 3 repo とも main とバイト一致しました（7,271 B／994 B／312,022 B）。
+
+**次の候補**: `NolintIndex::build` の `scan_file` のパース（V9-77 参照）。`apply_with_fixer` 全体の 10ms のうち、大半を占めます。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
