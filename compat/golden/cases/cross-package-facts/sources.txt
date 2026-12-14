@@ -3,3 +3,4 @@
 dep/dep.go  crates/guff-analysis/tests/testdata/cross_package_facts/dep/dep.go
 mid/mid.go  crates/guff-analysis/tests/testdata/cross_package_facts/mid/mid.go
 user/user.go  crates/guff-analysis/tests/testdata/cross_package_facts/user/user.go
+std/std.go  crates/guff-analysis/tests/testdata/cross_package_facts/std/std.go

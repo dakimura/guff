@@ -10283,6 +10283,13 @@ guff は 4 件を返した。**これを穴と呼ぶ前に**、同じソース�
 
 ---
 
+### 2026-12-14 — SA4017: stdlib の purity fact を転記（staticcheck-st／-qf の ratchet 9 → 0）
+
+- 上流（honnef v0.8.2 `analysis/facts/purity`）は依存の std も解析し、本体から純粋性を推論して `IsPure` fact を出す。guff は `pureStdlib` の 71 名を呼び出し側で引く近似だったので、`strings.ReplaceAll`（本体が `strings.Replace` を呼ぶ）と `net/http.StatusText` が撃てなかった（st1013 の 8 件と qf1004 の 1 件）。
+- 上流の analyzer を `singlechecker -debug=f -test=false std` で go1.27.1 の linux/amd64 と darwin/arm64 に走らせ、export された名前（internal・vendor・非公開名を除く）を `purity_std_{linux,darwin,windows}.txt` に転記した（windows/amd64 も）。生成器は `scripts/gen-purity-std.py`。表は guff が動く OS で選ぶ（nilness の std 表と同じく、`GOOS` を変えた lint では host の表になる）。セルフレビューの指摘: mac からの linux 生成は cgo 無効になり、`plugin.Open` が `plugin_stubs.go` の stub で pure に見える（cgo 有効の上流では pure でない）。darwin で cgo 有無を比べると差はこの 1 行だけなので、その差を linux 表から除く。windows では `(syscall.WaitStatus).Exited` などが定数を返す stub で pure にならない。両表とも `pureStdlib` を全部含むことを単体テストで確かめる。
+- golden: staticcheck-st 220/220、staticcheck-qf 189/189 で、両 case の ratchet.json を削除した。`cross-package-facts` に `std/std.go` を足した。推論で pure になる 13 形（`strings.HasPrefix`・`CutSuffix`・`bits.TrailingZeros8`・`(time.Duration).Hours`・`time.Second.Round`・`http.NotFoundHandler` など）、表にある 3 形、隣の非純粋 6 形（`strconv.Itoa`・`bits.TrailingZeros64`・`(time.Duration).String` など）、std を呼ぶ自パッケージのラッパー 3 形を入れた。26 keys が 2.16.0 と一致した。
+- 残差: stdlib 以外の、リント対象外の依存（別モジュール）で推論される純粋性。
+
 ## 5. 既知の「暗黙 allowlist」台帳
 
 `compat/normalize.py` が消している差分。Phase 3 の golden tier では正規化しないので、
@@ -10560,12 +10567,22 @@ guff は `guff-constant` の `Value::String(Arc<String>)` ＝ Rust の `String`�
 してしまう —— という診断そのものは正しかった。誤っていたのは「直す場所が無い」の側で、
 `Value::String` を `Arc<Vec<u8>>` にするだけで済んだ。
 
-### 依存パッケージを跨ぐ purity 推論（SA4017）`[同一モジュール内は解消 2026-10-13]`
+### 依存パッケージを跨ぐ purity 推論（SA4017）`[同一モジュール内は解消 2026-10-13 / stdlib は解消 2026-12-14]`
 
 **リント対象のパッケージ同士では解消した。** `fact_purity` を `TypedImports::Only` に足し、
 `check` が上流どおり先に `ImportObjectFact` を引くようにした（golden `cross-package-facts`）。
-残るのは**リント対象の外**（stdlib、別モジュール、パターンに含まれないパッケージ）で
-推論される純粋性だけで、下の表の `strings.ReplaceAll` / `net/http.StatusText` がそれ。
+
+**stdlib も解消した（2026-12-14）。** 上流の `analysis/facts/purity`（v0.8.2）を
+`singlechecker -debug=f -test=false std` で走らせ、`IsPure` の fact を
+`purity_std_{linux,darwin,windows}.txt`（336／335／328 行、`pureStdlib` の 71 行を含む）に転記した
+（`scripts/gen-purity-std.py`）。linux は mac から cgo 無効でしかクロス生成できないので、darwin の cgo 有無の差（`plugin.Open` の stub）を除く。呼び出し側（`PurityResult::is_pure`）と依存側の `check` は、
+`pureStdlib` の代わりにこの表を引く。`strings.ReplaceAll`・`net/http.StatusText`・
+`strings.HasPrefix`・`(time.Duration).Hours` などがこれで pure になり、
+staticcheck-st／-qf の ratchet（missing 8／1）は 0 になった。表は Go（.go-version）か
+staticcheck の pin が動いたときに作り直す。
+
+残るのは**リント対象の外で、かつ stdlib でもない**依存（別モジュール、パターンに含まれない
+パッケージ）で推論される純粋性だけ。
 
 RSS: 単純に辿らせると jaeger で +170MB（3 回とも）だった。原因は `fact_purity@P` が
 `buildir@P` と import 側の `fact_purity` の**両方**を待つことで、`buildir@P` は

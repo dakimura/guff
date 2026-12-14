@@ -6,6 +6,24 @@
 
 # golangci-lint: 2.16.0
 
+std/std.go:20:2:staticcheck::SA4017: ReplaceAll doesn't have side effects and its return value is ignored
+std/std.go:21:2:staticcheck::SA4017: HasPrefix doesn't have side effects and its return value is ignored
+std/std.go:22:2:staticcheck::SA4017: CutSuffix doesn't have side effects and its return value is ignored
+std/std.go:23:2:staticcheck::SA4017: StatusText doesn't have side effects and its return value is ignored
+std/std.go:24:2:staticcheck::SA4017: LeadingZeros64 doesn't have side effects and its return value is ignored
+std/std.go:25:2:staticcheck::SA4017: TrailingZeros8 doesn't have side effects and its return value is ignored
+std/std.go:26:2:staticcheck::SA4017: RuneLen doesn't have side effects and its return value is ignored
+std/std.go:27:2:staticcheck::SA4017: Base doesn't have side effects and its return value is ignored
+std/std.go:28:2:staticcheck::SA4017: EncodedLen doesn't have side effects and its return value is ignored
+std/std.go:29:2:staticcheck::SA4017: FormatBool doesn't have side effects and its return value is ignored
+std/std.go:30:2:staticcheck::SA4017: Hours doesn't have side effects and its return value is ignored
+std/std.go:31:2:staticcheck::SA4017: Round doesn't have side effects and its return value is ignored
+std/std.go:32:2:staticcheck::SA4017: NotFoundHandler doesn't have side effects and its return value is ignored
+std/std.go:37:2:staticcheck::SA4017: TrimSpace doesn't have side effects and its return value is ignored
+std/std.go:38:2:staticcheck::SA4017: Add doesn't have side effects and its return value is ignored
+std/std.go:39:2:staticcheck::SA4017: Unix doesn't have side effects and its return value is ignored
+std/std.go:61:2:staticcheck::SA4017: hasX doesn't have side effects and its return value is ignored
+std/std.go:62:2:staticcheck::SA4017: status doesn't have side effects and its return value is ignored
 user/user.go:10:15:unparam::afterDie - p is unused
 user/user.go:17:21:unparam::afterMethodDie - p is unused
 user/user.go:24:17:unparam::afterChain - p is unused
