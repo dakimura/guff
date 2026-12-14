@@ -2812,6 +2812,27 @@ V9-71 の「次の候補」は exclusion rule の `Regex::new` でしたが、`I
 
 **次の候補**: warm run はまだ `go` を 2 回起動しています。`go env -json GOOS GOARCH CGO_ENABLED`（`GoEnvProbe`。cache salt 用で、load_graph と重なっています）と、`go list -e -json=ImportPath,Dir,CompiledGoFiles -compiled=true -test -- github.com/prometheus/client_golang/prometheus runtime/cgo` です。後者が何のためにあり、待たれているかは未調査です。
 
+### V9-73 — `GoEnvProbe` の spawn をメインスレッドから外す（**完了 / 2026-12-14。warm wall −0.5〜−1.3%**）
+
+V9-72 の「次の候補」だった 2 本の `go` を、PATH の先頭に置いたログ付きラッパーで数え直しました。warm run（同じ GUFF_CACHE で 2 回目以降）が起動するのは `go env -json GOOS GOARCH CGO_ENABLED`（`GoEnvProbe`）の 1 本だけでした。`go list ... client_golang/prometheus runtime/cgo` は cold の 1 回目にしか出ません。
+
+`Instant` で測ると、`GoEnvProbe::finish` の待ちは 10〜25µs でした。`go env`（単独で 4.4〜5.4ms）は load_graph（warm 約 20ms）の裏で終わっています。ただし `GoEnvProbe::start` は、メインスレッドで約 1ms（0.89〜1.94ms）かかっていました。中身はほぼ `posix_spawn` で、`resolved_env` は安価です。そこで spawn と wait をヘルパースレッドに移しました。salt の中身（`go env` の値、失敗時は空文字列）は変わりません。
+
+GOOS/GOARCH/CGO_ENABLED を自分で解決して `go env` を省く案は採りませんでした。`go env` 自体が wall に乗っていないので、取れるのは同じ spawn の約 1ms だけです。一方で CGO_ENABLED の既定値は C コンパイラの probe に依存するので、外したときの危険が利得に見合いません。
+
+実測（release ビルド 2 本、go1.27.1。各バイナリが自分の GUFF_CACHE を持ち 2 回ずつ温めた。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てる。15 ラウンド＝各 30 本、2 セット）。
+
+| warm（wall 中央値） | main | after |
+|---|---:|---:|
+| prometheus（1 セット目） | 62.43ms | 61.63ms |
+| prometheus（2 セット目） | 62.45ms | 61.74ms |
+| buildkit（1 セット目） | 57.68ms | 57.40ms |
+| buildkit（2 セット目） | 57.64ms | 57.29ms |
+
+出力は main とバイト一致しました（prometheus 7,271 B、buildkit 994 B）。キャッシュのファイル集合も一致しました。
+
+**次の候補**: warm で起動する子プロセスは、もうクリティカルパスに乗っていません。warm の phase は load_graph 約 20ms、cache setup+partition 約 10ms、issues+filter 約 20ms で、残りはプロセス起動と終了です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

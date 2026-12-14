@@ -347,41 +347,46 @@ pub const GO_ENV_SALT_KEYS: [&str; 3] = ["GOOS", "GOARCH", "CGO_ENABLED"];
 /// The values come from `go env`, not the process environment: an unset
 /// `GOARCH` is the toolchain's default, and `go env -w` / `$GOROOT/go.env` /
 /// `CGO_ENABLED`'s C-compiler probe all count.
-pub struct GoEnvProbe(Option<std::process::Child>);
+///
+/// The child is spawned and awaited on a helper thread: `posix_spawn` alone
+/// costs the caller about 1ms, which on a warm cached run (~60ms) sits on the
+/// critical path while `go env` itself (~4.5ms) finishes inside `load_graph`.
+pub struct GoEnvProbe(std::thread::JoinHandle<String>);
 
 impl GoEnvProbe {
     /// Spawn the probe with `env` (`KEY=value`, the loader's resolved
     /// environment). A missing `go` yields an empty salt, as upstream only
     /// warns when `goenv.Get` fails.
-    pub fn start(env: &[String]) -> Self {
-        let mut cmd = std::process::Command::new("go");
-        cmd.arg("env").arg("-json").args(GO_ENV_SALT_KEYS);
-        cmd.env_clear();
-        for entry in env {
-            if let Some((k, v)) = entry.split_once('=') {
-                cmd.env(k, v);
-            }
-        }
-        cmd.stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null());
-        Self(cmd.spawn().ok())
+    pub fn start(env: Vec<String>) -> Self {
+        Self(std::thread::spawn(move || run_go_env_probe(&env)))
     }
 
     /// Wait for the probe; `KEY="value"` lines (upstream's `%s=%q`), or empty
     /// when `go env` failed.
     pub fn finish(self) -> String {
-        let Some(child) = self.0 else {
-            return String::new();
-        };
-        let Ok(out) = child.wait_with_output() else {
-            return String::new();
-        };
-        if !out.status.success() {
-            return String::new();
-        }
-        go_env_salt_text(&String::from_utf8_lossy(&out.stdout))
+        self.0.join().unwrap_or_default()
     }
+}
+
+fn run_go_env_probe(env: &[String]) -> String {
+    let mut cmd = std::process::Command::new("go");
+    cmd.arg("env").arg("-json").args(GO_ENV_SALT_KEYS);
+    cmd.env_clear();
+    for entry in env {
+        if let Some((k, v)) = entry.split_once('=') {
+            cmd.env(k, v);
+        }
+    }
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let Ok(out) = cmd.output() else {
+        return String::new();
+    };
+    if !out.status.success() {
+        return String::new();
+    }
+    go_env_salt_text(&String::from_utf8_lossy(&out.stdout))
 }
 
 /// [`GoEnvProbe::finish`]'s formatting of `go env -json` output.
@@ -1290,6 +1295,19 @@ mod tests {
         // A failed `go env` (upstream only warns) leaves the rest of the salt.
         assert_eq!(go_env_salt_text("not json"), "");
         assert_ne!(salt(&base), salt(""));
+    }
+
+    // Unix only: on Windows, std's program lookup falls back to the parent's
+    // PATH and the system directories when the child's PATH has no `go`, so
+    // an empty child PATH still finds the CI toolchain.
+    #[cfg(unix)]
+    #[test]
+    fn go_env_probe_without_go_yields_an_empty_salt() {
+        // The probe runs on a helper thread; a `go` that cannot be spawned
+        // still comes back as the empty salt rather than a panic or a hang.
+        let dir = TempDir::new().unwrap();
+        let env = vec![format!("PATH={}", dir.path().display())];
+        assert_eq!(GoEnvProbe::start(env).finish(), "");
     }
 
     #[test]
