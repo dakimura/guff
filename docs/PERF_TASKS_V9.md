@@ -3182,7 +3182,25 @@ syncthing だけは実行ごとに 2 通りの出力が出ました。main の�
 **次の候補**:
 
 - syncthing の nolintlint の順序（互換の欠陥。P3）→ 2026-12-15 に修正（COMPAT-HARDENING 同日の項）。
-- nolintlint が無効のとき、索引が basename の一致で余分に読む 76 本（V9-80 の残り）。
+- nolintlint が無効のとき、索引が basename の一致で余分に読む 76 本（V9-80 の残り）→ 2026-12-15 に測って NO-GO（V9-82）。
+
+### V9-82 — nolint 索引の basename 一致による余分な選択を絞る（**NO-GO / 2026-12-15。余分に選ばれたファイルは既に読まれていない**）
+
+nolintlint が無効なとき、索引は issue のパスのフルパスか basename に一致するファイルを選びます（`issue_path_keys`／`path_is_needed`）。prometheus では 41 本で足りるところを 117 本選んでいます。これを絞る前に、選ばれたファイルのうち実際に `scan_file` に回る本数を数えました。一時的な計測コードを入れた release で測りました。
+
+| repo | 選択 | 読む（`without_nolint` 以外） | うち basename 一致だけで選ばれたもの |
+|---|---:|---:|---:|
+| prometheus（warm／cold） | 117 | 29 | 0 |
+| cluster-api（warm） | 929 | 61 | 0 |
+| buildkit（warm） | 904 | 67 | 0 |
+| gin（warm／cold） | 92 | 7 | 0 |
+| cobra（warm） | 35 | 2 | 0 |
+| prometheus（`--no-cache`） | 117 | 117 | 42 |
+| gin（`--no-cache`） | 92 | 92 | 0 |
+
+余分な 76 本はどれも `nolint` を含まないファイルです。V9-80 以降、こうしたファイルは issue cache の hash（cold でも cache への書き込みのために計算されます）で分かるので、読まれません。残る仕事は、パスの hash 照合とスロットの登録だけです。実際に読まれるのは `--no-cache` のときだけで、prometheus で 42 本、約 1.4MB を並列に読みます（V9-80 の表から 0.2ms 程度）。秒単位の run に対して 0.01% 未満です。**作りません。** `resolve_key` の「一意なら basename」とずれる危険もなくなります。
+
+この項で、V9-80 と V9-81 の「次の候補」は尽きました。キャッシュの効いた run をさらに縮めるなら、`apply_with_fixer` の外側をプロファイルし直してください（DEVELOPMENT §9.4）。
 
 ## 4. 次のセッションへの引き継ぎ
 
