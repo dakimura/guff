@@ -707,11 +707,14 @@ pub(crate) fn run_linters_on_graph(
     let mut cached_issues: Vec<Issue> = Vec::new();
     let mut miss_ids: Vec<String> = Vec::new();
     let mut hit_roots: Vec<std::sync::Arc<guff_packages::Package>> = Vec::new();
+    // Hit roots are the listing's packages: never type checked this run, so
+    // their `ill_typed` says nothing. The cache entry remembers it.
+    let mut hits_not_known_to_parse: HashSet<String> = HashSet::new();
     let mut hits = 0usize;
 
     enum Part {
         Empty,
-        Hit(Vec<guff_runner::CachedDiagnostic>),
+        Hit(guff_runner::CachedResult),
         Miss,
     }
 
@@ -740,10 +743,13 @@ pub(crate) fn run_linters_on_graph(
                 hits += 1;
                 hit_roots.push(std::sync::Arc::clone(root));
             }
-            Part::Hit(diags) => {
+            Part::Hit(cached) => {
                 hits += 1;
                 hit_roots.push(std::sync::Arc::clone(root));
-                for d in diags {
+                if cached.ill_typed != Some(false) {
+                    hits_not_known_to_parse.insert(root.id.clone());
+                }
+                for d in cached.diagnostics {
                     let action_id = format!("{}@{}", d.analyzer, root.pkg_path);
                     cached_issues.push(issue_from_cached(
                         action_id.split('@').next().unwrap_or(&d.analyzer),
@@ -922,10 +928,12 @@ pub(crate) fn run_linters_on_graph(
         Vec::new()
     };
 
+    let mut filter = opts.filter.clone();
+    filter.set_packages_not_known_to_parse(hits_not_known_to_parse);
     Ok(LintResult {
         packages,
         run: result,
-        filter: opts.filter.clone(),
+        filter,
         cached_issues,
         import_failures,
         path_mode: opts.path_mode,

@@ -75,6 +75,19 @@ pub type ErrorHandler<'eh> = Box<dyn FnMut(Position, &str) + 'eh>;
 
 // -- Scanner -----------------------------------------------------------
 
+/// A [`Scanner`]'s position, from [`Scanner::save`].
+#[derive(Clone, Copy)]
+pub(crate) struct ScanState {
+    ch: i32,
+    offset: usize,
+    rd_offset: usize,
+    line_offset: usize,
+    insert_semi: bool,
+    nl_pos: Pos,
+    string_end: Pos,
+    error_count: usize,
+}
+
 pub struct Scanner<'eh> {
     // immutable state (set by init)
     file: Option<Arc<File>>,
@@ -170,6 +183,32 @@ impl<'eh> Scanner<'eh> {
     /// [`NO_POS`] if no string has been scanned yet.
     pub fn string_end(&self) -> Pos {
         self.string_end
+    }
+
+    /// The scanning state, for [`Scanner::restore`] to rewind to. Only the
+    /// line table outlives a rewind, and re-adding a line is a no-op.
+    pub(crate) fn save(&self) -> ScanState {
+        ScanState {
+            ch: self.ch,
+            offset: self.offset,
+            rd_offset: self.rd_offset,
+            line_offset: self.line_offset,
+            insert_semi: self.insert_semi,
+            nl_pos: self.nl_pos,
+            string_end: self.string_end,
+            error_count: self.error_count,
+        }
+    }
+
+    pub(crate) fn restore(&mut self, s: ScanState) {
+        self.ch = s.ch;
+        self.offset = s.offset;
+        self.rd_offset = s.rd_offset;
+        self.line_offset = s.line_offset;
+        self.insert_semi = s.insert_semi;
+        self.nl_pos = s.nl_pos;
+        self.string_end = s.string_end;
+        self.error_count = s.error_count;
     }
 
     /// Skip from the current character to the `}` that closes `depth` open

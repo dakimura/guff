@@ -436,6 +436,20 @@ pub struct CachedDiagnostic {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct CachedEntry {
     diagnostics: Vec<CachedDiagnostic>,
+    /// The package's `ill_typed` when it was analyzed; absent in entries
+    /// written before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ill_typed: Option<bool>,
+}
+
+/// What [`IssueCache::get_cached`] restores for a package.
+#[derive(Debug, Clone, Default)]
+pub struct CachedResult {
+    pub diagnostics: Vec<CachedDiagnostic>,
+    /// Whether the package was ill-typed when it was analyzed — which it is
+    /// whenever one of its files does not parse. `None` for an entry that
+    /// does not say.
+    pub ill_typed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -665,7 +679,7 @@ impl IssueCache {
         &self,
         pkg: &Package,
         mode: HashMode,
-    ) -> Result<Vec<CachedDiagnostic>, CacheError> {
+    ) -> Result<CachedResult, CacheError> {
         let key = self.action_id(pkg, mode)?;
         let path = self.entry_path(&key);
         let bytes = match fs::read(&path) {
@@ -677,7 +691,10 @@ impl IssueCache {
         };
         let entry: CachedEntry =
             serde_json::from_slice(&bytes).map_err(|e| CacheError::Message(e.to_string()))?;
-        Ok(entry.diagnostics)
+        Ok(CachedResult {
+            diagnostics: entry.diagnostics,
+            ill_typed: entry.ill_typed,
+        })
     }
 
     /// Load cached diagnostics for `pkg`, rematerializing positions into `fset`.
@@ -769,6 +786,7 @@ impl IssueCache {
         }
         let entry = CachedEntry {
             diagnostics: cached,
+            ill_typed: Some(pkg.ill_typed),
         };
         let bytes =
             serde_json::to_vec(&entry).map_err(|e| CacheError::Message(e.to_string()))?;
@@ -1423,6 +1441,37 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].1.message, "unchecked error");
         assert_eq!(loaded[0].0, "errcheck@example.com/p");
+    }
+
+    /// The entry remembers whether the package was ill-typed: a cache hit is
+    /// never type checked, and the nolint index needs to know whether its
+    /// files parse. An entry written before that was recorded says nothing.
+    #[test]
+    fn get_cached_returns_ill_typed() {
+        let tmp = TempDir::new().unwrap();
+        let cache = IssueCache::open(tmp.path().to_path_buf(), "salt-v1").unwrap();
+        let pkg_dir = tmp.path().join("src");
+        fs::create_dir_all(&pkg_dir).unwrap();
+        let healthy = pkg_with_file(&pkg_dir, "a.go", "package p\n");
+        let fset = healthy.fset.as_ref().unwrap();
+        cache.put(&healthy, fset, HashMode::NeedAllDeps, &[]).unwrap();
+        assert_eq!(cache.get_cached(&healthy, HashMode::NeedAllDeps).unwrap().ill_typed, Some(false));
+
+        let broken = Package {
+            id: healthy.id.clone(),
+            pkg_path: healthy.pkg_path.clone(),
+            dir: healthy.dir.clone(),
+            compiled_go_files: healthy.compiled_go_files.clone(),
+            fset: healthy.fset.clone(),
+            ill_typed: true,
+            ..Package::default()
+        };
+        cache.put(&broken, fset, HashMode::NeedAllDeps, &[]).unwrap();
+        assert_eq!(cache.get_cached(&broken, HashMode::NeedAllDeps).unwrap().ill_typed, Some(true));
+
+        let key = cache.action_id(&broken, HashMode::NeedAllDeps).unwrap();
+        fs::write(cache.entry_path(&key), br#"{"diagnostics":[]}"#).unwrap();
+        assert_eq!(cache.get_cached(&broken, HashMode::NeedAllDeps).unwrap().ill_typed, None);
     }
 
     #[test]

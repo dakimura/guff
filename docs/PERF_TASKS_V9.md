@@ -2996,6 +2996,73 @@ buildkit の +0.25% は、この変更の仕事量では説明できません。
 
 **次の候補**: `NolintIndex::build` の `scan_file` のパース（V9-77 参照）。`apply_with_fixer` 全体の 10ms のうち、大半を占めます。
 
+### V9-79 — `//nolint` の索引は、`nolint` を含む関数本体だけをパースする（**完了 / 2026-12-15。キャッシュの効いた run の instructions −5.0〜−9.5%**）
+
+V9-77 で `NolintIndex::build` の `scan_file` のパースが 29 ファイルで 10.6ms と分かっていました。`nolint` を含まないファイルを読み飛ばす前フィルタは既にあり、パースしているのは `nolint` を含むファイルだけです。それでも、そのファイルは丸ごとパースしていました。
+
+一時的なベンチ（prometheus の `nolint` を含む 32 ファイル、1.4MB、release）の内訳は次のとおりです。
+
+| 区間 | 時間 |
+|---|---:|
+| `COMMENTS_ONLY` のパース | 11.4〜12.6ms |
+| うち node id の付番（`stamp_node_ids`） | 約 0.8ms |
+| AST の drop | 2.9ms |
+| `SKIP_FUNC_BODIES` でのパース＋drop | 4.2ms |
+
+ただし、本体を丸ごと飛ばしてよいファイルは 32 本中 8 本だけでした。残りは本体の中に `nolint` があります。
+
+そこで parser に `parse_file_keeping_bodies` を足しました。`SKIP_FUNC_BODIES` と同じく関数本体を文字単位で飛ばしますが、渡されたファイル内オフセットを含む本体だけは、scanner を `{` の直後に巻き戻して普通にパースします。巻き戻すのは scanner の状態とエラー列だけです。parser の状態は `{` 以降まだ動いていないので、巻き戻しの必要がありません。line table への行の追加は冪等です。本体の中の関数リテラルにも同じ規則が再帰的に効きます。飛ばした本体の `{` と `}` の位置も返します。`if` や `for` のブロック文は関数本体の中にしか現れないので、常に普通にパースします。
+
+`scan_file` は、`nolint` が現れるすべてのオフセットを渡します。`extract_range` も nolintlint の `is_directive` も、コメントの本文にリテラル `nolint` を要求します。そのため、索引が読むコメントは全部パースされます。飛ばした本体のコメントには `nolint` が無いので、範囲にも unknown-linter の集合にも効きません。node id は誰も使わないので、`SKIP_STAMP_NODE_IDS` も付けます。
+
+残る差は `expand_ranges` だけです。これは「ディレクティブの次の行で、同じ列から始まるノード」に範囲を広げます。飛ばした本体の中のノードは、`{` より後ろで、`}` 以前から始まります。範囲の終わりの行を `to` とすると、そのノードに届きうるのは次の 2 つの場合だけです。
+
+- `to+1` が「`{` の行より後ろ」かつ「`}` の行以前」にある。
+- `to+1` が `{` の行で、範囲の列が `{` の列より右にある。
+
+どちらかに当たるときは、ファイルを丸ごとパースし直します。たとえば `g(nil) //nolint` の次の行に `g(func() {  y()` があり、`y` がコメントと同じ列にある形です。
+
+ほかに、丸ごとパースへ戻すファイルが 3 種類あります。
+
+- `//line ` か `/*line ` を含むファイル。飛ばした本体の `//line` は登録されず、後ろの位置が全部ずれます（memory の skip-func-bodies-drops-line-directives）。
+- 単独の `\r`（後ろが `\n` でないもの）を含むファイル。scanner はコメント本文から `\r` を全部落とすので、`//no\rlint` はソースに `nolint` の並びが無いまま directive になります。
+- パースできると分かっていないファイル。飛ばした本体の構文エラーは見えません。丸ごとパースなら失敗して、そのファイルは何も寄与しません。上流の `NolintFilter` も `parser.ParseFile` が失敗したファイルを読み飛ばします。その挙動を変えないためです。
+  - 構文エラーがあればパッケージは ill-typed になるので、`ill_typed` が false と分かっているパッケージのファイルだけが速い経路に入ります。
+  - issue cache から返した root は、この run で型検査していないので、listing の `ill_typed=false` のままです。そこで cache entry に `ill_typed` を記録し（`CachedEntry.ill_typed`、旧 entry では無し）、hit した root のうち entry が `false` と言っていないものの id を `IssueFilter` 経由で索引に渡します。そのファイルは丸ごとパースします。既存の cache は書き直されるまで丸ごとパースのままで、速くなりません。
+  - `ill_typed_files`（ill-typed のファイルで unused 報告を控える規則）は、これまでどおり `Package::ill_typed` だけを見ます。warm run の挙動は変えていません。
+
+**同一性**: corpus/cache の全 repo で `nolint` を含む .go ファイル 10,540 本（vendor を含む）について、nolintlint の有効・無効の両方で、`scan_file` の結果（範囲・展開・directive・unknown 操作）を旧実装（丸ごとパース）と比べました。差は 0 件です。同じ比較で、時間は 2.23s から 1.08s になりました（読み込みを含む、逐次）。
+
+**単体テスト**:
+
+- `scan_file_matches_full_parse` は、5 つの形を nolintlint の有効・無効の両方で旧実装と比べます。
+  - 本体・トップレベル・入れ子のリテラル・godoc グループのディレクティブ
+  - ディレクティブでない形（`// nolint`、`//\tnolint`、`/*nolint*/`、文字列の中）
+  - 飛ばしたリテラルのノードが次の行にある形
+  - 冷たい本体の中の `//line`
+  - 単独の `\r` で書いた directive
+  - `package` の上のディレクティブ
+- `scan_file_parses_ill_typed_files_in_full` は、ill-typed のファイルを丸ごとパースへ戻すことを確かめます。
+- `packages_not_known_to_parse_are_scanned_in_full` は、cache hit で健全性が不明なパッケージのファイルを丸ごとパースすることを確かめます。
+- `get_cached_returns_ill_typed`（guff-runner）は、entry に `ill_typed` が残ること、旧形式の entry では `None` になることを確かめます。
+- 4 つの guard（再パースの判定、`//line`、単独の `\r`、ill-typed）は、それぞれ外すとテストが落ちることを確かめてあります。
+- parser 側には 2 本あります。`keeping_bodies_parses_only_the_kept_ones` は、どの本体を残したか、飛ばした本体の位置、コメントの数、宣言の end 位置が丸ごとパースと一致することを確かめます。`keeping_bodies_does_not_repeat_errors_of_a_kept_body` は、巻き戻した本体の scanner エラーが二重に出ないことを確かめます。
+
+実測は V9-77 と同じ手順です。release ビルド 2 本、go1.27.1、load 2 前後で測りました。各バイナリが自分の GUFF_CACHE を持ち、2 回ずつ温めました。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てました。instructions は 4 ラウンドで各 8 本、wall は python の perf_counter で 6 ラウンド・各 12 本です。
+
+| warm | main | after |
+|---|---:|---:|
+| prometheus（instructions） | 1,524〜1,529M | 1,379〜1,382M（−9.5%） |
+| cluster-api（instructions） | 2,009〜2,012M | 1,904〜1,908M（−5.2%） |
+| buildkit（instructions） | 1,752〜1,755M | 1,663〜1,667M（−5.0%） |
+| prometheus（wall 中央値） | 47.94ms | 43.96ms（−8.3%） |
+| cluster-api（wall 中央値） | 62.26ms | 60.63ms（−2.6%） |
+| buildkit（wall 中央値） | 50.82ms | 49.88ms（−1.8%） |
+
+両者の範囲は重なりません。after 側は新しい GUFF_CACHE で温めました（entry に `ill_typed` がある状態）。出力は 3 repo とも main とバイト一致しました（7,271 B／312,022 B／994 B）。
+
+**次の候補**: `apply_with_fixer` の残りです。prometheus では `nolint` を含む 29〜32 ファイルの読み込み（約 1.7ms）と、並べ替え・除外（約 1.5ms）が残っています。どちらも、まだ µs 単位で区切り直していません。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
