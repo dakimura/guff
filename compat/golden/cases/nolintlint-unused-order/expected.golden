@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh nolintlint-unused-order
+# Produced by running golangci-lint on compat/golden/cases/nolintlint-unused-order/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+p/a.go:8:30:nolintlint::directive `//nolint:errcheck` is unused for linter "errcheck"
+p/b.go:3:30:nolintlint::directive `//nolint:errcheck` is unused for linter "errcheck"
+p/b.go:5:30:nolintlint::directive `//nolint:errcheck` is unused for linter "errcheck"

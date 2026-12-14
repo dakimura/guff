@@ -436,7 +436,7 @@ impl NolintIndex {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for (filename, directives) in &self.directives {
+        for (filename, directives) in self.directives_in_upstream_order() {
             for d in directives {
                 for msg in nolintlint::messages(d, style) {
                     let fix = msg.strip_to.and_then(|n| {
@@ -449,6 +449,29 @@ impl NolintIndex {
         out
     }
 
+    /// `directives` in the order upstream's nolintlint emits them.
+    ///
+    /// The order decides which findings survive `max-same-issues`: that
+    /// processor keeps the first N issues per text and runs *before*
+    /// `sort_results`, so with the default of 3 and four `//nolint:errcheck is
+    /// unused` findings, the one left out is the last one produced. Walking the
+    /// `HashMap` made that a different one on every run (syncthing printed two
+    /// different outputs from one binary).
+    ///
+    /// Upstream appends each package's issues as its pass finishes, so the
+    /// order *between* packages is whatever the goroutines make it — measured,
+    /// golangci-lint 2.16.0 returns different survivors run to run. Inside one
+    /// package it is fixed: `pass.Files` in `CompiledGoFiles` order, which is
+    /// the non-test files by name and then the `_test.go` files by name (the
+    /// test variant is the one holding both), and each file's comments in
+    /// source order. So: directory, then non-test before test, then name. The
+    /// per-file vectors are already in comment order.
+    fn directives_in_upstream_order(&self) -> Vec<(&String, &Vec<Directive>)> {
+        let mut files: Vec<_> = self.directives.iter().collect();
+        files.sort_by_cached_key(|(name, _)| compiled_go_files_key(name));
+        files
+    }
+
     /// The unused-directive candidates, settled against what each directive
     /// actually suppressed.
     ///
@@ -459,7 +482,7 @@ impl NolintIndex {
     /// that name, so it is dropped rather than reported.
     fn collect_unused(&self) -> Vec<Issue> {
         let mut out = Vec::new();
-        for (filename, directives) in &self.directives {
+        for (filename, directives) in self.directives_in_upstream_order() {
             // Absolute paths only (basename aliases are not stored).
             if !filename.contains('/') && !filename.contains('\\') {
                 continue;
@@ -586,6 +609,19 @@ impl NolintIndex {
             }
         })
     }
+}
+
+/// Sort key putting files in the order a package's test variant lists them in
+/// `CompiledGoFiles`: by directory, non-test files before `_test.go` files,
+/// then by name. See [`NolintIndex::directives_in_upstream_order`].
+fn compiled_go_files_key(name: &str) -> (String, bool, String) {
+    let norm = name.replace('\\', "/");
+    let (dir, base) = match norm.rfind('/') {
+        Some(i) => (norm[..i].to_string(), norm[i + 1..].to_string()),
+        None => (String::new(), norm.clone()),
+    };
+    let is_test = base.ends_with("_test.go");
+    (dir, is_test, base)
 }
 
 /// True when the runner may skip type-sensitive analyzers for `lint` on
@@ -1248,6 +1284,51 @@ mod tests {
             .collect();
         assert_eq!(unused.len(), 1, "{kept:?}");
         assert_eq!(unused[0].line, 5, "should report the directive line: {kept:?}");
+    }
+
+    #[test]
+    fn unused_findings_come_out_in_compiled_go_files_order() {
+        // `max-same-issues` keeps the first N findings of one text, so the
+        // order they are born in decides which are printed. Iterating the
+        // directive map gave a different order on every run; this asks for
+        // upstream's: non-test files by name, then `_test.go` files, each in
+        // comment order. Repeated so that a map-order walk cannot pass by luck.
+        let dir = tempfile::tempdir().unwrap();
+        let src = "package p\n\nvar x int //nolint:errcheck\n\nvar y int //nolint:errcheck\n";
+        let names = ["m.go", "a_test.go", "b.go", "a.go", "z_test.go", "c.go"];
+        let mut files = Vec::new();
+        for n in names {
+            let path = dir.path().join(n);
+            std::fs::write(&path, src).unwrap();
+            files.push(path);
+        }
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let sub_file = sub.join("a.go");
+        std::fs::write(&sub_file, src).unwrap();
+        let pkgs = [
+            Arc::new(Package { compiled_go_files: files, ..Package::default() }),
+            Arc::new(Package { compiled_go_files: vec![sub_file], ..Package::default() }),
+        ];
+        let want: Vec<(String, i64)> = ["a.go", "b.go", "c.go", "m.go", "a_test.go", "z_test.go"]
+            .iter()
+            .map(|n| dir.path().join(n))
+            .chain([sub.join("a.go")])
+            .flat_map(|p| {
+                // Directive paths are slash-normalized (see `build`).
+                let p = p.to_string_lossy().replace('\\', "/");
+                [(p.clone(), 3), (p, 5)]
+            })
+            .collect();
+        for _ in 0..8 {
+            let mut index = nolintlint_index(&pkgs);
+            let got: Vec<(String, i64)> = index
+                .filter_issues(Vec::new(), true)
+                .into_iter()
+                .map(|i| (i.filename, i.line))
+                .collect();
+            assert_eq!(got, want);
+        }
     }
 
     #[test]

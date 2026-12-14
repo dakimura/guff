@@ -1,0 +1,11 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# One package only: across packages golangci-lint appends each pass's issues as
+# it finishes, so which findings `max-same-issues` keeps is not stable upstream
+# (measured on 2.16.0). Inside a package it is, and that is what this pins.
+
+p/a.go       crates/guff-lint/tests/testdata/nolintorder/p/a.go
+p/b.go       crates/guff-lint/tests/testdata/nolintorder/p/b.go
+p/m.go       crates/guff-lint/tests/testdata/nolintorder/p/m.go
+p/a_test.go  crates/guff-lint/tests/testdata/nolintorder/p/a_test.go

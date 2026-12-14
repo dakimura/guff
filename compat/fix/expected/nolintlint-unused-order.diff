@@ -1,0 +1,49 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh nolintlint-unused-order
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/nolintlint-unused-order/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/p/a.go
++++ b/p/a.go
+@@ -5,4 +5,4 @@
+ // file's comments in source order.
+ package p
+ 
+-func aOne() int { return 1 } //nolint:errcheck
++func aOne() int { return 1 }
+--- a/p/a_test.go
++++ b/p/a_test.go
+@@ -2,6 +2,6 @@
+ 
+ // a_test.go sorts before b.go by path, but the test variant lists it after
+ // every non-test file, so neither of these is among the three survivors.
+-func aTestOne() int { return 1 } //nolint:errcheck
++func aTestOne() int { return 1 }
+ 
+-func aTestTwo() int { return 2 } //nolint:errcheck
++func aTestTwo() int { return 2 }
+--- a/p/b.go
++++ b/p/b.go
+@@ -1,5 +1,5 @@
+ package p
+ 
+-func bOne() int { return 1 } //nolint:errcheck
++func bOne() int { return 1 }
+ 
+-func bTwo() int { return 2 } //nolint:errcheck
++func bTwo() int { return 2 }
+--- a/p/m.go
++++ b/p/m.go
+@@ -1,5 +1,5 @@
+ package p
+ 
+-func mOne() int { return 1 } //nolint:errcheck
++func mOne() int { return 1 }
+ 
+-func mTwo() int { return 2 } //nolint:errcheck
++func mTwo() int { return 2 }
