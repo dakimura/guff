@@ -1,0 +1,23 @@
+# Golden case: G402 below Go 1.18 (gosec v2.30.0 `isSafeDefault`). golangci-lint
+# sets GOSECGOVERSION to `run.go`, which is unset here, so it comes from the
+# go.mod's `go 1.17`: a MinVersion that resolves to 0 is reported as too low.
+# `p/g402_backquote.go` is a backquoted `crypto/tls` import, which gosec's
+# import tracker never recognises (its versions resolve to 0).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G402
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

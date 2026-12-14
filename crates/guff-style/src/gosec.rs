@@ -37,7 +37,8 @@
 //! - **G303** — tempfile creation under predictable shared `/tmp` paths
 //! - **G306** — poor `WriteFile` permissions (default ≤ `0o600`)
 //! - **G401** — weak hash (`crypto/md5` / `crypto/sha1` `New`/`Sum`)
-//! - **G402** — `tls.Config` with `InsecureSkipVerify: true` (MinVersion / CipherSuites DEFERRED)
+//! - **G402** — bad `tls.Config` settings (InsecureSkipVerify, PreferServerCipherSuites,
+//!   MinVersion / MaxVersion, CipherSuites)
 //! - **G403** — weak RSA key (`crypto/rsa.GenerateKey` bits < 2048)
 //! - **G404** — weak RNG (`math/rand` / `math/rand/v2`)
 //! - **G405** — weak encryption (`crypto/des` / `crypto/rc4`)
@@ -53,7 +54,7 @@
 //! Message format matches golangci: `"Gxxx: <what>"`.
 //!
 //! DEFERRED: remaining rules (G113, G116–G117, G119–G121, G307
-//! config-gated, G402 MinVersion/CipherSuites, and the taint rules the
+//! config-gated, and the taint rules the
 //! engine has no table for — G701 SQL, G704 SSRF, G707–G709),
 //! full `gosec:disable` block directives / per-rule
 //! `config` map, G104 audit mode + config allowlist extensions, G107 local
@@ -617,12 +618,20 @@ const RULE_SCORES: &[(&str, Score, Score)] = &[
 /// Severity/confidence for one finding.
 ///
 /// Upstream attaches these per `NewIssue` call, not per rule, so the few rules
-/// that grade their own findings need the message to disambiguate. G402 is the
-/// only such rule guff implements: a definite `InsecureSkipVerify set to true`
-/// is High/High, while the `may be set to true` variant drops to High/Low.
+/// that grade their own findings need the message to disambiguate. G402:
+/// `InsecureSkipVerify set to true`, the version and cipher findings are
+/// High/High; `InsecureSkipVerify may be set to true` is High/Low;
+/// `PreferServerCipherSuites set to false` is Medium/High and its `may be`
+/// variant Medium/Low.
 fn issue_scores(rule: &str, msg: &str) -> (Score, Score) {
-    if rule == "G402" && msg.contains("may be set to true") {
-        return (Score::High, Score::Low);
+    if rule == "G402" {
+        let may = msg.contains(" may be set to ");
+        if msg.contains("PreferServerCipherSuites") {
+            return (Score::Medium, if may { Score::Low } else { Score::High });
+        }
+        if may {
+            return (Score::High, Score::Low);
+        }
     }
     if rule == "G119" && msg == crate::gosec_g119::MSG_SENSITIVE_REDIRECT_HEADER {
         // The store arm is High/High (the table's entry); re-adding a sensitive
@@ -2139,9 +2148,6 @@ fn is_tls_config_type_name(name: &str) -> bool {
 /// so assignments through `*tls.Config` — the common `cfg := new(tls.Config)`
 /// and `cfg := &tls.Config{}` cases — are matched too. One level only.
 ///
-/// DEFERRED: v2.30.0 also runs `checkVersion` on such an assignment ("TLS
-/// MinVersion too low."); guff's G402 has no MinVersion/MaxVersion check at
-/// all yet (module doc), composite literal or assignment.
 fn is_tls_config_assign_type_name(name: &str) -> bool {
     name.strip_prefix('*').unwrap_or(name) == "crypto/tls.Config"
 }
@@ -2151,14 +2157,6 @@ fn is_http_server_type_name(name: &str) -> bool {
     bare == "net/http.Server"
 }
 
-fn resolve_bool_const(expr: &Expr) -> Option<bool> {
-    match expr {
-        Expr::Ident(id) if id.name == "true" => Some(true),
-        Expr::Ident(id) if id.name == "false" => Some(false),
-        Expr::UnaryExpr(u) if u.op == Token::NOT => resolve_bool_const(&u.x).map(|v| !v),
-        _ => None,
-    }
-}
 
 /// `pkg.Func(...)` where `pkg` is an import name (PkgName), not a method recv.
 fn is_pkg_sel_call(pass: &Pass<'_>, call: &CallExpr) -> bool {
@@ -2447,55 +2445,244 @@ const G402_GOOD_CIPHERS: &[&str] = &[
     "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
 ];
 
-/// The finding one `tls.Config` field makes, or `None`.
-///
-/// An `Option` rather than a push: `Match` returns the **first** issue a
-/// composite literal produces and stops, so a config that sets both
-/// `InsecureSkipVerify` and a weak cipher is one finding, not two.
-fn check_g402_tls_field(field: &str, value: &Expr, report_pos: u32) -> Option<(u32, u32, String)> {
-    match field {
-        "InsecureSkipVerify" => match resolve_bool_const(value) {
-            Some(true) => Some((
-                report_pos,
-                report_pos,
-                "G402: TLS InsecureSkipVerify set to true.".to_string(),
-            )),
-            None => Some((
-                report_pos,
-                report_pos,
-                "G402: TLS InsecureSkipVerify may be set to true.".to_string(),
-            )),
-            Some(false) => None,
-        },
-        // `CipherSuites: []uint16{tls.X, …}` — the *name* of each selector, and
-        // the first one that is not on the list. Nothing resolves here: an
-        // element that is not a selector (a constant, a variable, a spread) is
-        // skipped rather than reported.
-        "CipherSuites" => {
-            let Expr::CompositeLit(ciphers) = value else {
-                return None;
-            };
-            for elt in &ciphers.elts {
-                let Expr::SelectorExpr(sel) = elt else {
-                    continue;
-                };
-                if !G402_GOOD_CIPHERS.contains(&sel.sel.name.as_str()) {
-                    let pos = sel.x.pos().0 as u32;
-                    return Some((
-                        pos,
-                        pos,
-                        format!("G402: TLS Bad Cipher Suite: {}", sel.sel.name),
-                    ));
-                }
-            }
-            None
-        }
-        _ => None,
+/// `MinVersion` / `MaxVersion` of `NewIntermediateTLSCheck` (`tls_config.go`):
+/// TLS 1.2 and TLS 1.3.
+const G402_MIN_VERSION: i64 = 0x0303;
+const G402_MAX_VERSION: i64 = 0x0304;
+
+/// gosec v2.30.0 `tlsVersionMap`. Any other `tls.` name (`VersionSSL30`)
+/// maps to 0, i.e. unresolved.
+fn g402_map_version(name: &str) -> i64 {
+    match name {
+        "VersionTLS10" => 0x0301,
+        "VersionTLS11" => 0x0302,
+        "VersionTLS12" => 0x0303,
+        "VersionTLS13" => 0x0304,
+        _ => 0,
     }
 }
 
+/// The per-`Match` state of upstream's `insecureConfigTLS`
+/// (`actualMinVersion`, `minVersionSet`, …), reset after every node.
+#[derive(Default)]
+struct G402Versions {
+    min: i64,
+    max: i64,
+    min_set: bool,
+    max_set: bool,
+}
+
+/// What the G402 helpers need besides the node: types, the package's files
+/// (`findDefinition` searches the file that holds the object), and the file
+/// being walked (`GetImportPath` reads *its* imports, by name).
+struct G402Ctx<'p, 'a> {
+    pass: &'p Pass<'a>,
+    files: &'a [File],
+    file: &'a File,
+    /// `isSafeDefault`: `gosec.GoVersion()` is Go 1.18 or later.
+    safe_default: bool,
+}
+
+impl G402Ctx<'_, '_> {
+    /// gosec `GetImportPath(x.Name, c) == "crypto/tls"`: the current file's
+    /// imports by name (an alias, or the path's last segment), not the
+    /// identifier's object.
+    fn is_tls_import_name(&self, name: &str) -> bool {
+        self.file.imports.iter().any(|imp| {
+            // `TrackImport` trims `"` only: a backquoted path keeps its
+            // quotes and never names `crypto/tls`.
+            let path = imp.path.value.trim_matches('"');
+            let imported = match &imp.name {
+                Some(n) if n.name == "_" => return false,
+                Some(n) => n.name.as_str(),
+                None => gosec_import_name(path),
+            };
+            imported == name && path == "crypto/tls"
+        })
+    }
+
+    /// `tls.VersionTLSxx` → its value; anything else → `None`.
+    fn tls_version_selector(&self, expr: &Expr) -> Option<i64> {
+        let Expr::SelectorExpr(se) = expr else {
+            return None;
+        };
+        let Expr::Ident(x) = se.x.as_ref() else {
+            return None;
+        };
+        self.is_tls_import_name(&x.name)
+            .then(|| g402_map_version(&se.sel.name))
+    }
+
+    /// gosec v2.30.0 `findDefinition`: walk the file holding `obj` and take
+    /// the first `ValueSpec` name or assignment left-hand identifier declared
+    /// at `obj.Pos()`, provided it has an initializer at the same index
+    /// (`a, b := f()` gives `b` none). Whatever the assignment's token is.
+    fn find_definition(&self, id: &Ident) -> Option<&Expr> {
+        let obj = object_of(self.pass, id)?;
+        let artifacts = self.pass.pkg().type_artifacts.as_ref()?;
+        let pos = obj.pos(&artifacts.objects);
+        if pos == 0 {
+            return None;
+        }
+        let file = g202_file_at(self.files, pos)?;
+        let mut init: Option<&Expr> = None;
+        preorder(NodeRef::File(file), |n| {
+            if init.is_some() {
+                return false;
+            }
+            match n {
+                NodeRef::ValueSpec(spec) => {
+                    for (i, name) in spec.names.iter().enumerate() {
+                        if name.pos().0 as u32 == pos && i < spec.values.len() {
+                            init = Some(&spec.values[i]);
+                            return false;
+                        }
+                    }
+                }
+                NodeRef::AssignStmt(a) => {
+                    for (i, lhs) in a.lhs.iter().enumerate() {
+                        if ident_pos_is(lhs, pos) && i < a.rhs.len() {
+                            init = Some(&a.rhs[i]);
+                            return false;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+        init
+    }
+
+    /// gosec v2.30.0 `resolveTLSVersion`: an integer literal, a
+    /// `tls.VersionTLSxx` selector, or an identifier whose initializer is one
+    /// of those two. 0 is "unresolved" (no parentheses, conversions, or
+    /// constant folding).
+    fn resolve_version(&self, expr: &Expr) -> i64 {
+        if let Some(v) = get_int(expr) {
+            return v;
+        }
+        if let Some(v) = self.tls_version_selector(expr) {
+            return v;
+        }
+        if let Expr::Ident(id) = expr {
+            if let Some(init) = self.find_definition(id) {
+                if let Some(v) = get_int(init) {
+                    return v;
+                }
+                if let Some(v) = self.tls_version_selector(init) {
+                    return v;
+                }
+            }
+        }
+        0
+    }
+
+    /// gosec v2.30.0 `resolveBoolConst`: `true` / `false` by name, one `!`
+    /// applied to either, or an identifier whose initializer is one of those.
+    /// No parentheses and no second `!` (`!!true` is unknown).
+    fn resolve_bool(&self, expr: &Expr) -> Option<bool> {
+        fn literal(expr: &Expr) -> Option<bool> {
+            match expr {
+                Expr::Ident(id) if id.name == "true" => Some(true),
+                Expr::Ident(id) if id.name == "false" => Some(false),
+                Expr::UnaryExpr(u) if u.op == Token::NOT => match u.x.as_ref() {
+                    Expr::Ident(op) if op.name == "true" => Some(false),
+                    Expr::Ident(op) if op.name == "false" => Some(true),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+        if let Some(v) = literal(expr) {
+            return Some(v);
+        }
+        let Expr::Ident(id) = expr else {
+            return None;
+        };
+        literal(self.find_definition(id)?)
+    }
+
+    /// gosec v2.30.0 `processTLSConfVal`: the finding one `tls.Config` field
+    /// makes, or `None`; MinVersion / MaxVersion only record into `versions`.
+    ///
+    /// An `Option` rather than a push: `Match` returns the **first** issue a
+    /// composite literal produces and stops, so a config that sets both
+    /// `InsecureSkipVerify` and a weak cipher is one finding, not two (and
+    /// the version check never runs).
+    fn field(&self, field: &str, value: &Expr, versions: &mut G402Versions) -> Option<(u32, u32, String)> {
+        let value_pos = value.pos().0 as u32;
+        let at_value = |msg: &str| Some((value_pos, value_pos, format!("G402: {msg}")));
+        match field {
+            "InsecureSkipVerify" => match self.resolve_bool(value) {
+                Some(true) => at_value("TLS InsecureSkipVerify set to true."),
+                None => at_value("TLS InsecureSkipVerify may be set to true."),
+                Some(false) => None,
+            },
+            "PreferServerCipherSuites" => match self.resolve_bool(value) {
+                Some(false) => at_value("TLS PreferServerCipherSuites set to false."),
+                None => at_value("TLS PreferServerCipherSuites may be set to false."),
+                Some(true) => None,
+            },
+            "MinVersion" => {
+                versions.min_set = true;
+                versions.min = self.resolve_version(value);
+                None
+            }
+            "MaxVersion" => {
+                versions.max_set = true;
+                versions.max = self.resolve_version(value);
+                None
+            }
+            // `CipherSuites: []uint16{tls.X, …}` — the *name* of each selector, and
+            // the first one that is not on the list. Nothing resolves here: an
+            // element that is not a selector (a constant, a variable, a spread) is
+            // skipped rather than reported.
+            "CipherSuites" => {
+                let Expr::CompositeLit(ciphers) = value else {
+                    return None;
+                };
+                for elt in &ciphers.elts {
+                    let Expr::SelectorExpr(sel) = elt else {
+                        continue;
+                    };
+                    if !G402_GOOD_CIPHERS.contains(&sel.sel.name.as_str()) {
+                        let pos = sel.x.pos().0 as u32;
+                        return Some((
+                            pos,
+                            pos,
+                            format!("G402: TLS Bad Cipher Suite: {}", sel.sel.name),
+                        ));
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+}
+
+/// gosec v2.30.0 `checkVersion`, reported at the literal or the assignment.
+///
+/// MinVersion 0 (also: unresolved) returns before MaxVersion is looked at
+/// when `isSafeDefault` holds: upstream reads it as Go 1.18+'s TLS 1.2
+/// default. Below Go 1.18 (`run.go`, else the main go.mod's toolchain / go
+/// line — see `gosec_g601`), 0 is "too low" like any other value.
+fn g402_check_version(v: &G402Versions, safe_default: bool, pos: u32) -> Option<(u32, u32, String)> {
+    if v.min_set && v.min < G402_MIN_VERSION {
+        if v.min == 0 && safe_default {
+            return None;
+        }
+        return Some((pos, pos, "G402: TLS MinVersion too low.".to_string()));
+    }
+    if v.max_set && v.max != 0 && v.max < G402_MAX_VERSION {
+        return Some((pos, pos, "G402: TLS MaxVersion too low.".to_string()));
+    }
+    None
+}
+
 fn check_g402_composite(
-    pass: &Pass<'_>,
+    ctx: &G402Ctx<'_, '_>,
     lit: &CompositeLit,
     enabled: &HashSet<&'static str>,
     pending: &mut Vec<(u32, u32, String)>,
@@ -2506,40 +2693,24 @@ fn check_g402_composite(
     let Some(ty) = lit.ty.as_ref() else {
         return;
     };
-    let Some(name) = type_name_of(pass, ty) else {
+    let is_tls_config = match type_name_of(ctx.pass, ty) {
+        Some(name) => is_tls_config_type_name(&name),
         // AST fallback: `tls.Config{…}` when types info is incomplete.
-        let is_tls_config = match ty.as_ref() {
+        None => match ty.as_ref() {
             Expr::SelectorExpr(sel) => {
                 sel.sel.name == "Config"
                     && matches!(
                         sel.x.as_ref(),
-                        Expr::Ident(id) if imported_pkg_path(pass, id).as_deref() == Some("crypto/tls")
+                        Expr::Ident(id) if imported_pkg_path(ctx.pass, id).as_deref() == Some("crypto/tls")
                     )
             }
             _ => false,
-        };
-        if !is_tls_config {
-            return;
-        }
-        for elt in &lit.elts {
-            let Expr::KeyValueExpr(kv) = elt else {
-                continue;
-            };
-            let Expr::Ident(key) = kv.key.as_ref() else {
-                continue;
-            };
-            if let Some(found) =
-                check_g402_tls_field(&key.name, kv.value.as_ref(), kv.value.pos().0 as u32)
-            {
-                pending.push(found);
-                break;
-            }
-        }
-        return;
+        },
     };
-    if !is_tls_config_type_name(&name) {
+    if !is_tls_config {
         return;
     }
+    let mut versions = G402Versions::default();
     for elt in &lit.elts {
         let Expr::KeyValueExpr(kv) = elt else {
             continue;
@@ -2547,17 +2718,19 @@ fn check_g402_composite(
         let Expr::Ident(key) = kv.key.as_ref() else {
             continue;
         };
-        if let Some(found) =
-            check_g402_tls_field(&key.name, kv.value.as_ref(), kv.value.pos().0 as u32)
-        {
+        if let Some(found) = ctx.field(&key.name, kv.value.as_ref(), &mut versions) {
             pending.push(found);
-            break;
+            return;
         }
     }
+    // `complit.Pos()` is its type's position (after any `&`).
+    pending.extend(g402_check_version(&versions, ctx.safe_default, ty.pos().0 as u32));
 }
 
+/// The assignment arm of `Match`: any token (`=`, `:=`, `+=`), only `Lhs[0]`
+/// and `Rhs[0]`.
 fn check_g402_assign(
-    pass: &Pass<'_>,
+    ctx: &G402Ctx<'_, '_>,
     assign: &AssignStmt,
     enabled: &HashSet<&'static str>,
     pending: &mut Vec<(u32, u32, String)>,
@@ -2568,19 +2741,18 @@ fn check_g402_assign(
     let Expr::SelectorExpr(sel) = &assign.lhs[0] else {
         return;
     };
-    let Some(name) = type_name_of(pass, &sel.x) else {
+    let Some(name) = type_name_of(ctx.pass, &sel.x) else {
         return;
     };
     if !is_tls_config_assign_type_name(&name) {
         return;
     }
-    if let Some(found) = check_g402_tls_field(
-        &sel.sel.name,
-        &assign.rhs[0],
-        assign.rhs[0].pos().0 as u32,
-    ) {
+    let mut versions = G402Versions::default();
+    if let Some(found) = ctx.field(&sel.sel.name, &assign.rhs[0], &mut versions) {
         pending.push(found);
+        return;
     }
+    pending.extend(g402_check_version(&versions, ctx.safe_default, assign.lhs[0].pos().0 as u32));
 }
 
 fn is_read_timeout_field(name: &str) -> bool {
@@ -5365,8 +5537,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     crate::gosec_ssa::check_ssa_analyzers(pass, &enabled, &mut pending);
 
     let files = pass.files();
+    let g402_safe_default = enabled.contains("G402") && {
+        let (major, minor) = crate::gosec_g601::parse_major_minor(
+            &crate::gosec_g601::gosec_go_version(pass, &opts),
+        );
+        major > 1 || (major == 1 && minor >= 18)
+    };
     for file in files {
         let mut g112_state: Option<G112FileState> = None;
+        let g402 = G402Ctx { pass, files, file, safe_default: g402_safe_default };
         preorder(NodeRef::File(file), |n| {
             match n {
                 NodeRef::CallExpr(call) => {
@@ -5379,7 +5558,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     }
                 }
                 NodeRef::CompositeLit(lit) => {
-                    check_g402_composite(pass, lit, &enabled, &mut pending);
+                    check_g402_composite(&g402, lit, &enabled, &mut pending);
                     check_g112_composite(pass, file, &mut g112_state, lit, &enabled, &mut pending);
                     check_g124_composite(pass, lit, &enabled, &mut pending);
                 }
@@ -5399,7 +5578,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 }
                 NodeRef::AssignStmt(stmt) => {
                     // G104 assign (`_ = f()`) is audit-mode only upstream; skip.
-                    check_g402_assign(pass, stmt, &enabled, &mut pending);
+                    check_g402_assign(&g402, stmt, &enabled, &mut pending);
                     // G202's node set is the same two statements, and it looks
                     // at the calls on an assignment's right-hand side.
                     if enabled.contains("G202") {

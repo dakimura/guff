@@ -61,11 +61,7 @@ pub(crate) fn check_g601(
     if !enabled.contains("G601") {
         return;
     }
-    let version = opts
-        .go
-        .clone()
-        .unwrap_or_else(|| guff_analysis::code::module_go_version(pass));
-    if at_least_go_1_22(&version) {
+    if at_least_go_1_22(&gosec_go_version(pass, opts)) {
         return;
     }
 
@@ -73,6 +69,14 @@ pub(crate) fn check_g601(
     for file in pass.files() {
         state.walk(pass, file, pending);
     }
+}
+
+/// `gosec.GoVersion()` as golangci-lint runs it: `GOSECGOVERSION`, which is
+/// `run.go` (see the module doc). Parse it with [`parse_major_minor`].
+pub(crate) fn gosec_go_version(pass: &Pass<'_>, opts: &GosecOptions) -> String {
+    opts.go
+        .clone()
+        .unwrap_or_else(|| guff_analysis::code::module_go_version(pass))
 }
 
 /// `gosec.GoVersion()`'s parse and the rule's `major == 1 && minor >= 22 ||
@@ -84,7 +88,7 @@ fn at_least_go_1_22(version: &str) -> bool {
     (major == 1 && minor >= 22) || major > 1
 }
 
-fn parse_major_minor(version: &str) -> (u64, u64) {
+pub(crate) fn parse_major_minor(version: &str) -> (u64, u64) {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| Regex::new(r"(\d+).(\d+)(?:.(\d+))?.*").expect("gosec version pattern"));
     let Some(c) = re.captures(version) else {
