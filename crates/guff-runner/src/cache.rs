@@ -1297,6 +1297,10 @@ mod tests {
         assert_ne!(salt(&base), salt(""));
     }
 
+    // Unix only: on Windows, std's program lookup falls back to the parent's
+    // PATH and the system directories when the child's PATH has no `go`, so
+    // an empty child PATH still finds the CI toolchain.
+    #[cfg(unix)]
     #[test]
     fn go_env_probe_without_go_yields_an_empty_salt() {
         // The probe runs on a helper thread; a `go` that cannot be spawned
