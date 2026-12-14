@@ -796,6 +796,12 @@ impl IssueFilter {
 
         // Source lines are only needed for printing / JSON SourceLines — load
         // after filtering so we don't read ~10k files that exclude-rules drop.
+        preload_source_files(
+            issues
+                .iter()
+                .filter(|i| i.source_line.is_none() && i.line > 0)
+                .map(|i| i.filename.as_str()),
+        );
         for issue in &mut issues {
             if issue.source_line.is_none() {
                 issue.source_line = read_source_line(&issue.filename, issue.line);
@@ -1242,20 +1248,84 @@ fn dirname_slash(path: &str) -> &str {
     }
 }
 
+/// Line `line` (1-based) of `filename` as `str::lines` splits it, or `None`
+/// when the file cannot be read as UTF-8 or has no such line.
+///
+/// Files are read once and kept whole; each call slices the one line it
+/// needs. Splitting every file into a `Vec<String>` cost ~70k allocations for
+/// 56 printed issues on prometheus (3.4ms serial, PERF V9-78).
 fn read_source_line(filename: &str, line: i64) -> Option<String> {
     if filename.is_empty() || line <= 0 {
         return None;
     }
-    static CACHE: OnceLock<std::sync::Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
-    let mut guard = cache.lock().ok()?;
-    let lines = guard.entry(filename.to_string()).or_insert_with(|| {
-        std::fs::read_to_string(filename)
-            .map(|s| s.lines().map(|l| l.to_string()).collect())
-            .unwrap_or_default()
-    });
     let idx = (line as usize).checked_sub(1)?;
-    lines.get(idx).cloned()
+    let cache = source_cache();
+    let mut guard = cache.lock().ok()?;
+    if !guard.contains_key(filename) {
+        let text = read_source_text(filename);
+        guard.insert(filename.to_string(), text);
+    }
+    nth_line(guard.get(filename)?.as_deref()?, idx).map(str::to_string)
+}
+
+/// The whole-file cache behind [`read_source_line`]. `None` records a file
+/// that could not be read (missing, or not UTF-8), which has no lines.
+fn source_cache() -> &'static std::sync::Mutex<HashMap<String, Option<String>>> {
+    static CACHE: OnceLock<std::sync::Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+fn read_source_text(filename: &str) -> Option<String> {
+    std::fs::read_to_string(filename).ok()
+}
+
+/// Fill [`source_cache`] for every file in `filenames` not in it yet, reading
+/// them in parallel. Only the order of insertion differs from reading them
+/// lazily one by one, and the map has no order.
+fn preload_source_files<'a>(filenames: impl Iterator<Item = &'a str>) {
+    use rayon::prelude::*;
+    let cache = source_cache();
+    let missing: Vec<&str> = {
+        let Ok(guard) = cache.lock() else { return };
+        let mut seen = std::collections::HashSet::new();
+        filenames
+            .filter(|f| !f.is_empty() && !guard.contains_key(*f) && seen.insert(*f))
+            .collect()
+    };
+    if missing.is_empty() {
+        return;
+    }
+    let read: Vec<(&str, Option<String>)> = missing
+        .into_par_iter()
+        .map(|f| (f, read_source_text(f)))
+        .collect();
+    if let Ok(mut guard) = cache.lock() {
+        for (f, text) in read {
+            guard.entry(f.to_string()).or_insert(text);
+        }
+    }
+}
+
+/// `text.lines().nth(idx)` without walking the lines before it one by one:
+/// lines end at `\n`, a `\r` right before that `\n` is dropped, and the empty
+/// remainder after a final `\n` is not a line.
+fn nth_line(text: &str, idx: usize) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let mut start = 0usize;
+    if idx > 0 {
+        let mut it = memchr::memchr_iter(b'\n', bytes);
+        start = it.nth(idx - 1)? + 1;
+    }
+    if start >= bytes.len() {
+        return None;
+    }
+    match memchr::memchr(b'\n', &bytes[start..]) {
+        Some(n) => {
+            let l = &text[start..start + n];
+            Some(l.strip_suffix('\r').unwrap_or(l))
+        }
+        None => Some(&text[start..]),
+    }
 }
 
 /// Leading-bytes generated-file check (avoids reading multi-MB sources fully).
@@ -1373,6 +1443,65 @@ fn shorten_paths_in_text(text: &mut String, wd: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`nth_line`] against what [`read_source_line`] used to do: split the
+    /// whole file with `str::lines` and index.
+    #[test]
+    fn nth_line_matches_str_lines() {
+        let texts = [
+            "",
+            "\n",
+            "\n\n",
+            "a",
+            "a\n",
+            "a\nb",
+            "a\nb\n",
+            "a\r\nb\r\n",
+            "a\r\nb\r",
+            "a\rb\nc",
+            "\r\n\r\n",
+            "\r",
+            "x\n\ny\n\n\nz",
+            "é\r\n日本\n\r\r\nend",
+        ];
+        for text in texts {
+            let reference: Vec<&str> = text.lines().collect();
+            for idx in 0..reference.len() + 3 {
+                assert_eq!(nth_line(text, idx), reference.get(idx).copied(), "{text:?} line {idx}");
+            }
+        }
+    }
+
+    #[test]
+    fn read_source_line_reads_files_like_str_lines() {
+        let dir = std::env::temp_dir().join(format!(
+            "guff-srcline-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let crlf = dir.join("crlf.go");
+        std::fs::write(&crlf, "package p\r\n\r\n// x\r\nvar v = 1").unwrap();
+        let bad = dir.join("latin1.go");
+        std::fs::write(&bad, b"package p\n// \xff\n").unwrap();
+        let crlf = crlf.to_str().unwrap();
+        let bad = bad.to_str().unwrap();
+        let gone = dir.join("missing.go");
+        let gone = gone.to_str().unwrap();
+
+        preload_source_files([crlf, bad, gone, crlf, ""].into_iter());
+        assert_eq!(read_source_line(crlf, 1).as_deref(), Some("package p"));
+        assert_eq!(read_source_line(crlf, 2).as_deref(), Some(""));
+        assert_eq!(read_source_line(crlf, 4).as_deref(), Some("var v = 1"));
+        assert_eq!(read_source_line(crlf, 5), None);
+        assert_eq!(read_source_line(crlf, 0), None);
+        assert_eq!(read_source_line(crlf, -1), None);
+        // Not UTF-8: `read_to_string` fails, so no line at all — not even
+        // the valid first one.
+        assert_eq!(read_source_line(bad, 1), None);
+        assert_eq!(read_source_line(gone, 1), None);
+        assert_eq!(read_source_line("", 1), None);
+    }
 
     #[test]
     fn path_shortener_cuts_the_working_directory_out_of_the_text() {
