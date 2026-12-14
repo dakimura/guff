@@ -222,6 +222,7 @@ fn list_config_from(cfg: &Config) -> Result<ListConfig, Bail> {
         gomodcache: None,
         goroot: None,
         mod_flag,
+        upstream_export_data: cfg.upstream_export_data,
     })
 }
 

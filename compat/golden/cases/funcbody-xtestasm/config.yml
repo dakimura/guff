@@ -1,0 +1,25 @@
+# Golden case: a function without a body, reported as `typecheck`.
+#
+# go/packages runs `go list -export` when a linter needs export data, which
+# compiles the package; cmd/compile says `missing function body` unless a
+# `//go:linkname` names the function or a non-Go file keeps `-complete` off.
+# golangci-lint renders the error at the first file, line 1, no column.
+#
+# A `.s` file keeps the package and `P [P.test]` incomplete; the external test package is built without it.
+#
+# The shapes are described in crates/guff-golist/tests/testdata/funcbody/README.md.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

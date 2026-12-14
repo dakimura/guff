@@ -9,6 +9,7 @@
 
 mod context;
 pub mod embed;
+pub mod func_bodies;
 pub mod go_source;
 mod import_dir;
 mod import_path;

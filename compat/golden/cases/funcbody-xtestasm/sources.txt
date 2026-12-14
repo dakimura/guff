@@ -1,0 +1,5 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+a/a.go  crates/guff-golist/tests/testdata/funcbody/xtestasm/a.go
+a/a.s  crates/guff-golist/tests/testdata/funcbody/xtestasm/a.s
+a/a_x_test.go  crates/guff-golist/tests/testdata/funcbody/xtestasm/a_x_test.go

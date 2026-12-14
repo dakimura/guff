@@ -30,9 +30,9 @@ Phase 8・9（`docs/PHASE8-LEDGER.md`、`docs/PHASE9-LEDGER.md`）と同じ作�
 | golangci-core（runner・nolintlint・cache・teamcity・wrapper のキー）＋ golines・x/mod・structtags・gobwas/glob・x/text | 10 | 3 | 10 | 0 | **23** |
 | linters-a（exhaustive v0.15→v0.18・predeclared v0.3→v0.4） | 16 | 8 | 4 | 0 | **28** |
 | linters-b（gosec v2.30・depguard v2.3・errchkjson v0.5） | 27 | 2 | 11 | 0 | **40** |
-| linters-c（errorlint・bodyclose・funcorder・recvcheck・usetesting・loggercheck・protogetter・canonicalheader） | 11 | 2 | 6 | 2 | **21** |
+| linters-c（errorlint・bodyclose・funcorder・recvcheck・usetesting・loggercheck・protogetter・canonicalheader） | 12 | 2 | 6 | 1 | **21** |
 | xtools（x/tools v0.52→v0.53・unparam） | 21 | 9 | 10 | 0 | **40** |
-| **合計** | **85** | 24 | 41 | 2 | **152** |
+| **合計** | **86** | 24 | 41 | 1 | **152** |
 
 （Phase 9 は needs-port 111 行。2.16.0 は 1 リリース分だが、errchkjson と exhaustive の作り直し、gosec の定数解決があるので小さくはない。）
 
@@ -390,7 +390,7 @@ passes/bodyclose/bodyclose.go の差分を読み、PR #213 の SSA 逐語移植�
 |---|---|---|---|---|---|---|---|
 | 14 | usetesting.go checkFunc | behavior | 本体の無い関数（`//go:linkname` で宣言した test 関数など）では `ast.Inspect(nil)` の前に戻る。v0.5.0 は nil 参照で **panic** し、usetesting がそのパッケージで全滅していた。linkname の testdata：2.15.0 panic（rc=3）0 件 / 2.16.0 1 件 / guff 1 件 | guff-style/src/usetesting.rs:255（`fd.body.as_ref()` が None なら飛ばす） | already-matches | S | testdata/src/bodyless/linkname/bodyless_test.go |
 | 15 | report.go | other | `[]byte(fmt.Sprintf(...))` を `fmt.Appendf` にしただけ | — | not-applicable | S | — |
-| 16 | （差分の外：testdata/src/bodyless/typecheck を当てて見つかった） | substrate | linkname 無しの bodyless 関数があると、両 golangci は compiler の `missing function body (typecheck)`（＋`# example.com/m/ut2 [..test]` 行）だけを出して linter を走らせない。guff は typecheck を出さず usetesting 1 件を出す。go/types はこのエラーを出さない（generic の場合だけ）。`//go:debug` と同じ「go list の compile error」系と思われる。2.15.0・2.16.0 で同じなので版の差ではない | guff の typecheck／go list の build error 経路（今回は特定していない） | unsure | M | testdata/src/bodyless/typecheck/bodyless_test.go |
+| 16 | （差分の外：testdata/src/bodyless/typecheck を当てて見つかった） | substrate | linkname 無しの bodyless 関数があると、両 golangci は compiler の `missing function body (typecheck)`（＋`# example.com/m/ut2 [..test]` 行）だけを出して linter を走らせない。guff は typecheck を出さず usetesting 1 件を出す。go/types はこのエラーを出さない（generic の場合だけ）。`//go:debug` と同じ「go list の compile error」系と思われる。2.15.0・2.16.0 で同じなので版の差ではない | guff-golist/src/funcbody.rs（native lister の root で走査し、godebug と同じ from_build の List エラーにする）、guff-build/src/func_bodies.rs（字句走査） | **done**（P10-funcbody：`go list -export` が root を compile したときの cmd/compile `noder/writer.go funcExt` の `missing function body`。`-complete`＝非 Go ファイル（.s/.c/.syso/cgo）が無いときだけ、linkname された関数・`func _()` は除外、xtest は .s があっても complete。順序は scope.Names() の名前順＝ファイルは最初のエラー順、10 件目で `too many errors`。export を使わない構成（fast 集合＋revive・formatter）では出さない。golden `funcbody-{testfile,order,toomany,xtestasm,linkname,syntaxonly}` が 2.16.0 と一致。**残差**：compiler が別の文言を出す形（generic・init の bodyless＝型エラー、拒否される linkname、`//line`）は何も出さない。型エラーも持つパッケージは上流が型エラー、guff はこの行。本体からの参照で object の書き出し順が変わる形の順序は未モデル） | M | testdata/src/bodyless/typecheck/bodyless_test.go |
 
 ###### github.com/timonwong/loggercheck（0.13.0 → 0.13.1）
 
@@ -421,10 +421,10 @@ passes/bodyclose/bodyclose.go の差分を読み、PR #213 の SSA 逐語移植�
 
 | status | 行数 |
 |---|---|
-| needs-port | 11（#1 #2 #5 #6 #7 #8 #9 #10 #12 #13 #20） |
+| needs-port | 12（#1 #2 #5 #6 #7 #8 #9 #10 #12 #13 #16 #20） |
 | already-matches | 2（#3 #14） |
 | not-applicable | 6（#4 #11 #15 #17 #19 #21） |
-| unsure | 2（#16 #18） |
+| unsure | 1（#18） |
 
 ###### needs-port の推奨 PR 順
 
@@ -433,6 +433,7 @@ passes/bodyclose/bodyclose.go の差分を読み、PR #213 の SSA 逐語移植�
 3. funcorder #12 ＋ recvcheck #13（どちらも 1 行の修正と testdata）。
 4. errorlint の fix：#7（errors.AsType）＋#8（type switch の fix を新しく移植。Implicits で照合し、元の AST は変えない）。fix のベースラインも撮り直す。
 5. canonicalheader #20（method value。parser の Obj の再現には、#2 で errorlint から外す `has_parser_obj` を共通ヘルパに移して使う）。
+6. **done（P10-funcbody）** #16 usetesting の bodyless typecheck（`missing function body`。unsure → needs-port → done）。
 
 
 ### 3.5 xtools

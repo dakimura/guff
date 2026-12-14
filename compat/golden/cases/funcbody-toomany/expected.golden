@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh funcbody-toomany
+# Produced by running golangci-lint on compat/golden/cases/funcbody-toomany/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a/a.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/funcbody-toomany/a\na/b.go:3:6: missing function body\na/b.go:4:6: missing function body\na/b.go:5:6: missing function body\na/b.go:6:6: missing function body\na/b.go:9:6: missing function body\na/a.go:3:6: missing function body\na/a.go:4:6: missing function body\na/a.go:5:6: missing function body\na/a.go:6:6: missing function body\na/a.go:7:6: missing function body\na/a.go:7:6: too many errors
