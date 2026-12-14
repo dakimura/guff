@@ -179,6 +179,12 @@ struct Parser {
 
     /// This parse's block of node ids (see [`crate::ast::NodeIds`]).
     ids: crate::ast::NodeIds,
+
+    /// [`parse_file_keeping_bodies`]: under [`SKIP_FUNC_BODIES`], a function
+    /// body containing one of these file offsets (sorted) is parsed after all.
+    keep_bodies: Option<Vec<usize>>,
+    /// The `{`/`}` of every body skipped while `keep_bodies` is set.
+    skipped_bodies: Vec<(Pos, Pos)>,
 }
 
 // SimpleStmt parsing modes
@@ -217,6 +223,8 @@ impl Parser {
             imports: Vec::new(),
             nest_lev: 0,
             ids: crate::ast::NodeIds::take(),
+            keep_bodies: None,
+            skipped_bodies: Vec::new(),
         };
         p.next();
         p
@@ -1475,6 +1483,10 @@ impl Parser {
         if self.mode.contains(SKIP_FUNC_BODIES) {
             return self.skip_body();
         }
+        self.parse_block()
+    }
+
+    fn parse_block(&mut self) -> BlockStmt {
         let lbrace = self.expect(Token::LBRACE);
         let list = self.parse_stmt_list();
         let rbrace = self.expect2(Token::RBRACE);
@@ -1516,6 +1528,10 @@ impl Parser {
                 id: 0,
             };
         }
+        let rewind = self
+            .keep_bodies
+            .is_some()
+            .then(|| (self.scanner.save(), self.errors.borrow().len()));
         let rbrace = match self.scanner.skip_to_closing_brace(1) {
             Some(pos) => pos,
             None => {
@@ -1530,6 +1546,19 @@ impl Parser {
                 };
             }
         };
+        if let (Some(keep), Some((state, errors))) = (&self.keep_bodies, rewind) {
+            // Nothing but the scanner has moved since `{`: rewind it and parse
+            // the body for real, exactly as without SKIP_FUNC_BODIES.
+            let lo = self.file.offset(lbrace) as usize;
+            let hi = self.file.offset(rbrace) as usize;
+            let i = keep.partition_point(|&o| o <= lo);
+            if keep.get(i).is_some_and(|&o| o < hi) {
+                self.scanner.restore(state);
+                self.errors.borrow_mut().truncate(errors);
+                return self.parse_block();
+            }
+            self.skipped_bodies.push((lbrace, rbrace));
+        }
         // Present as if we had just scanned `}` so `next()` mirrors `expect2`.
         self.pos = rbrace;
         self.tok = Token::RBRACE;
@@ -1544,7 +1573,10 @@ impl Parser {
     }
 
     fn parse_block_stmt(&mut self) -> BlockStmt {
-        self.parse_body()
+        // Only a function's own body is ever skipped. A block statement is
+        // inside one, so under SKIP_FUNC_BODIES it is reached only in a body
+        // [`parse_file_keeping_bodies`] chose to parse.
+        self.parse_block()
     }
 
     // ---- expressions ----------------------------------------------
@@ -3205,6 +3237,36 @@ pub fn parse_file(
     src: &[u8],
     mode: Mode,
 ) -> Result<File, ErrorList> {
+    parse_file_with(fset, filename, src, mode, None).map(|(file, _)| file)
+}
+
+/// [`parse_file`] under [`SKIP_FUNC_BODIES`], except that a function body
+/// (of a declaration or a literal) containing one of the file offsets in
+/// `keep` is parsed in full; inside it, the same rule applies again to nested
+/// function literals. Also returns the `{` and `}` of every body it skipped.
+///
+/// For a caller that needs the tree only around a few known places — the
+/// nolint index needs it below each `//nolint` comment. A skipped body
+/// carries none of its comments, `//line` directives or syntax errors, so
+/// the caller has to reason about what it could be missing there.
+pub fn parse_file_keeping_bodies(
+    fset: &Arc<FileSet>,
+    filename: &str,
+    src: &[u8],
+    mode: Mode,
+    keep: Vec<usize>,
+) -> Result<(File, Vec<(Pos, Pos)>), ErrorList> {
+    debug_assert!(keep.windows(2).all(|w| w[0] <= w[1]));
+    parse_file_with(fset, filename, src, mode | SKIP_FUNC_BODIES, Some(keep))
+}
+
+fn parse_file_with(
+    fset: &Arc<FileSet>,
+    filename: &str,
+    src: &[u8],
+    mode: Mode,
+    keep_bodies: Option<Vec<usize>>,
+) -> Result<(File, Vec<(Pos, Pos)>), ErrorList> {
     // `base = -1` lets the FileSet allocate the base atomically under its write
     // lock. Passing `fset.base()` here is a read-then-write race when multiple
     // files are parsed into a shared FileSet concurrently (guff-packages
@@ -3213,12 +3275,14 @@ pub fn parse_file(
     let file_start = pos_file.pos(0);
     let file_end = pos_file.end();
     let p = Rc::new(RefCell::new(Parser::new(Arc::clone(&pos_file), src, mode)));
+    p.borrow_mut().keep_bodies = keep_bodies;
     let errors_handle = Rc::clone(&p.borrow().errors);
 
     let result = catch_unwind(AssertUnwindSafe(|| {
         let mut p = p.borrow_mut();
         p.parse_file_inner()
     }));
+    let skipped = std::mem::take(&mut p.borrow_mut().skipped_bodies);
     let file_opt = match result {
         Ok(f) => f,
         Err(payload) => {
@@ -3247,7 +3311,7 @@ pub fn parse_file(
             crate::stamp::stamp_node_ids(&mut file);
         }
         if errs.is_empty() {
-            Ok(file)
+            Ok((file, skipped))
         } else {
             Err(errs)
         }
@@ -3520,6 +3584,52 @@ func describe(i Item) string {
             format!("{errs:?}").contains("must be function call"),
             "expected function-call error, got: {errs:?}"
         );
+    }
+
+    /// `parse_file_keeping_bodies` parses a body iff it contains a kept
+    /// offset, recursing into literals, and reports the bodies it skipped.
+    #[test]
+    fn keeping_bodies_parses_only_the_kept_ones() {
+        let src = "package p\n\nfunc a() {\n\tx := 1\n\t_ = x\n}\n\nfunc b() {\n\tgo func() {\n\t\tprintln() // KEEP\n\t}()\n\tdefer func() {\n\t\tprintln()\n\t}()\n\tif true {\n\t\tprintln()\n\t}\n}\n\nvar v = func() int {\n\treturn 1\n}\n";
+        let keep = vec![src.find("KEEP").unwrap()];
+        let fset = FileSet::new();
+        let (f, skipped) =
+            parse_file_keeping_bodies(&fset, "t.go", src.as_bytes(), PARSE_COMMENTS, keep).unwrap();
+        let body = |name: &str| {
+            f.decls
+                .iter()
+                .find_map(|d| match d {
+                    Decl::FuncDecl(fd) if fd.name.name == name => fd.body.clone(),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert!(body("a").list.is_empty(), "a holds no kept offset");
+        assert_eq!(body("b").list.len(), 3, "b is parsed, if-block included");
+        // a, the deferred literal inside b, and v's literal.
+        assert_eq!(skipped.len(), 3, "{skipped:?}");
+        let lines: Vec<_> = skipped.iter().map(|&(l, r)| (fset.position(l).line, fset.position(r).line)).collect();
+        assert_eq!(lines, vec![(3, 6), (12, 14), (20, 22)]);
+        // The kept literal's comment is collected; the skipped bodies have none.
+        assert_eq!(f.comments.len(), 1);
+        // Positions after skipped and kept bodies agree with the full parse.
+        let full_fset = FileSet::new();
+        let full = parse_file(&full_fset, "t.go", src.as_bytes(), PARSE_COMMENTS).unwrap();
+        let ends = |f: &File, fs: &FileSet| f.decls.iter().map(|d| fs.position(d.end()).line).collect::<Vec<_>>();
+        assert_eq!(ends(&f, &fset), ends(&full, &full_fset));
+    }
+
+    /// A kept body is scanned twice; its scanner errors must be reported once,
+    /// exactly as the full parse reports them.
+    #[test]
+    fn keeping_bodies_does_not_repeat_errors_of_a_kept_body() {
+        let src = "package p\n\nfunc a() {\n\ts := \"KEEP\n\t_ = s\n}\n";
+        let keep = vec![src.find("KEEP").unwrap()];
+        let fset = FileSet::new();
+        let kept = parse_file_keeping_bodies(&fset, "t.go", src.as_bytes(), Mode::NONE, keep)
+            .unwrap_err();
+        let full = parse_file(&FileSet::new(), "t.go", src.as_bytes(), Mode::NONE).unwrap_err();
+        assert_eq!(format!("{kept:?}"), format!("{full:?}"));
     }
 
     fn parse_skipping_bodies(src: &str) -> Result<File, ErrorList> {

@@ -56,6 +56,12 @@ impl ErrorList {
         });
     }
 
+    /// Drop every error after the first `len` (a parser rewinding over a
+    /// stretch it is about to scan again).
+    pub(crate) fn truncate(&mut self, len: usize) {
+        self.0.truncate(len);
+    }
+
     /// Drop all errors.
     pub fn reset(&mut self) {
         self.0.clear();

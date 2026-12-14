@@ -237,6 +237,10 @@ pub struct IssueFilter {
     paths_except_res: Vec<Regex>,
     exclude_text_res: Vec<Regex>,
     exclude_rules: Vec<CompiledRule>,
+    /// Ids of packages whose `ill_typed` this run does not know — roots served
+    /// from the issue cache by an entry that does not record it. The nolint
+    /// index reads their files as if they might not parse.
+    packages_not_known_to_parse: HashSet<String>,
     max_issues_per_linter: i32,
     max_same_issues: i32,
     uniq_by_line: bool,
@@ -524,6 +528,10 @@ impl IssueFilter {
     /// something, and it is where that showed: three `//nolint` directives
     /// upstream deletes, whose nolintlint findings all lose their line to
     /// revive, `unused` and errcheck (COMPAT-HARDENING 続き 78).
+    pub(crate) fn set_packages_not_known_to_parse(&mut self, ids: HashSet<String>) {
+        self.packages_not_known_to_parse = ids;
+    }
+
     pub fn apply(&self, issues: Vec<Issue>, packages: &[Arc<Package>]) -> Vec<Issue> {
         self.apply_with_fixer(issues, packages, None).0
     }
@@ -615,7 +623,12 @@ impl IssueFilter {
                     .any(|rule| rule.matches(issue, self.path_base.as_deref()))
             });
             let mut idx =
-                NolintIndex::from_packages_for_issues(packages, &issues, self.nolintlint.as_ref());
+                NolintIndex::from_packages_for_issues(
+                packages,
+                &self.packages_not_known_to_parse,
+                &issues,
+                self.nolintlint.as_ref(),
+            );
             idx.set_enabled_linters(self.enabled_linters.iter().cloned());
             idx.mark_matches(&issues);
             let report_unused = self
@@ -675,7 +688,12 @@ impl IssueFilter {
                     .any(|rule| rule.matches(issue, self.path_base.as_deref()))
             });
             if !packages.is_empty() {
-                let mut idx = NolintIndex::from_packages_for_issues(packages, &issues, None);
+                let mut idx = NolintIndex::from_packages_for_issues(
+                    packages,
+                    &self.packages_not_known_to_parse,
+                    &issues,
+                    None,
+                );
                 idx.set_enabled_linters(self.enabled_linters.iter().cloned());
                 issues = idx.filter_issues(issues, false);
             }

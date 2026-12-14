@@ -12,7 +12,9 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use guff::commentmap::{node_end, node_pos};
-use guff::parser::{parse_file, COMMENTS_ONLY};
+use guff::parser::{
+    parse_file, parse_file_keeping_bodies, Mode, COMMENTS_ONLY, SKIP_STAMP_NODE_IDS,
+};
 use guff::position::FileSet;
 use guff::walk::{preorder, NodeRef};
 use guff_analysis::{Diagnostic, SuggestedFix, TextEdit};
@@ -109,30 +111,36 @@ pub struct NolintIndex {
 impl NolintIndex {
     /// Build an index by re-parsing each compiled Go file with comments.
     pub fn from_packages(packages: &[Arc<Package>]) -> Self {
-        Self::build(packages, None, None)
+        Self::build(packages, &HashSet::new(), None, None)
     }
 
     /// Like [`from_packages`], but when nolintlint is off only files
     /// referenced by `issues` are considered. Reporting on the directives
     /// themselves needs every file, whether or not it produced a finding.
+    ///
+    /// `not_known_to_parse` holds the ids of packages whose `ill_typed` flag
+    /// was never computed (issue-cache hits); their files are scanned as if
+    /// they might not parse.
     pub fn from_packages_for_issues(
         packages: &[Arc<Package>],
+        not_known_to_parse: &HashSet<String>,
         issues: &[Issue],
         style: Option<&NolintlintStyle>,
     ) -> Self {
         if style.is_some() {
-            return Self::build(packages, None, style);
+            return Self::build(packages, not_known_to_parse, None, style);
         }
         if issues.is_empty() {
             // Empty issues + nolintlint off → nothing to suppress.
             return Self::default();
         }
         let needed = issue_path_keys(issues);
-        Self::build(packages, Some(&needed), None)
+        Self::build(packages, not_known_to_parse, Some(&needed), None)
     }
 
     fn build(
         packages: &[Arc<Package>],
+        not_known_to_parse: &HashSet<String>,
         only: Option<&HashSet<String>>,
         style: Option<&NolintlintStyle>,
     ) -> Self {
@@ -152,6 +160,9 @@ impl NolintIndex {
         // unknown-linter set is order-dependent (`//nolint:x,all` clears it).
         let mut occurrences: Vec<usize> = Vec::new();
         let mut unique: Vec<&Path> = Vec::new();
+        // Whether the file may fail to parse: a syntax error makes its package
+        // ill-typed, so a package known not to be is known to parse.
+        let mut unique_may_not_parse: Vec<bool> = Vec::new();
         let mut slot_of: HashMap<&Path, usize> = HashMap::new();
         for pkg in packages {
             for path in &pkg.compiled_go_files {
@@ -166,15 +177,18 @@ impl NolintIndex {
                 }
                 let slot = *slot_of.entry(path.as_path()).or_insert_with(|| {
                     unique.push(path.as_path());
+                    unique_may_not_parse.push(false);
                     unique.len() - 1
                 });
+                unique_may_not_parse[slot] |= pkg.ill_typed || not_known_to_parse.contains(&pkg.id);
                 occurrences.push(slot);
             }
         }
         let with_directives = index.style.is_some();
         let mut scans: Vec<Option<FileScan>> = unique
             .par_iter()
-            .map(|path| scan_file(path, with_directives))
+            .zip(&unique_may_not_parse)
+            .map(|(path, &may_not_parse)| scan_file(path, with_directives, may_not_parse))
             .collect();
         let unknown_ops: Vec<Vec<UnknownOp>> = scans
             .iter_mut()
@@ -643,6 +657,7 @@ fn issue_path_keys(issues: &[Issue]) -> HashSet<String> {
 }
 
 /// What one file contributes to a [`NolintIndex`].
+#[cfg_attr(test, derive(Debug))]
 struct FileScan {
     /// Absolute path, normalized with `/`.
     path: String,
@@ -654,6 +669,7 @@ struct FileScan {
     unknown: Vec<UnknownOp>,
 }
 
+#[cfg_attr(test, derive(Debug))]
 enum UnknownOp {
     Insert(String),
     Clear,
@@ -661,7 +677,11 @@ enum UnknownOp {
 
 /// Read and comment-parse one file. `None` when it cannot be read, has no
 /// `nolint` substring, or does not parse.
-fn scan_file(path: &Path, with_directives: bool) -> Option<FileScan> {
+///
+/// `may_not_parse` is false only when every package the file belongs to is
+/// known to have type checked — which a syntax error anywhere in it would
+/// have prevented.
+fn scan_file(path: &Path, with_directives: bool, may_not_parse: bool) -> Option<FileScan> {
     let src = std::fs::read(path).ok()?;
     // Cheap reject: real `//nolint` / `/*nolint` directives always contain
     // this literal. Skipping the full comment-aware parse for the common
@@ -671,14 +691,70 @@ fn scan_file(path: &Path, with_directives: bool) -> Option<FileScan> {
     let finder = NOLINT_FINDER.get_or_init(|| Finder::new(b"nolint"));
     finder.find(&src)?;
     let path_str = path.to_string_lossy().replace('\\', "/");
-    let fset = FileSet::new();
-    let file = parse_file(&fset, &path_str, &src, COMMENTS_ONLY).ok()?;
 
+    // Most of the tree is never looked at: only the comments that hold a
+    // directive, and the nodes on the line below each one. So parse just the
+    // function bodies that contain a `nolint` (V9-79) — every comment that can
+    // be a directive or feed nolintlint has one — and take the rest of the
+    // file only when a skipped body could hold an expansion's node.
+    //
+    // A skipped body drops its `//line` directives, which would move every
+    // position after it, and its syntax errors, which make the full parse
+    // fail and the file contribute nothing, as upstream's `parser.ParseFile`
+    // failing does. Neither file takes this path, and neither does one with a
+    // lone `\r`: the scanner drops every `\r` from a comment's text, so
+    // `//no\rlint` is a directive with no `nolint` in the source to keep.
+    if !may_not_parse && !has_line_directive(&src) && !has_lone_cr(&src) {
+        let keep: Vec<usize> = finder.find_iter(&src).collect();
+        let fset = FileSet::new();
+        if let Ok((file, skipped)) =
+            parse_file_keeping_bodies(&fset, &path_str, &src, SCAN_MODE, keep)
+        {
+            let scan = scan_parsed(&fset, &file, with_directives);
+            if !skipped_bodies_matter(&fset, &skipped, &scan.inline) {
+                return Some(scan.finish(&fset, &file, path_str));
+            }
+        }
+    }
+    let fset = FileSet::new();
+    let file = parse_file(&fset, &path_str, &src, SCAN_MODE).ok()?;
+    let scan = scan_parsed(&fset, &file, with_directives);
+    Some(scan.finish(&fset, &file, path_str))
+}
+
+/// The scan's parse: comments, and no node ids — nothing here type checks.
+const SCAN_MODE: Mode = Mode(COMMENTS_ONLY.0 | SKIP_STAMP_NODE_IDS.0);
+
+/// A `//line` or `/*line` directive anywhere in `src`, or something that
+/// might be one (it can sit in a string; then the file is parsed in full).
+fn has_line_directive(src: &[u8]) -> bool {
+    static LINE: OnceLock<[Finder<'static>; 2]> = OnceLock::new();
+    let [slash, star] = LINE.get_or_init(|| [Finder::new(b"//line "), Finder::new(b"/*line ")]);
+    slash.find(src).is_some() || star.find(src).is_some()
+}
+
+/// A `\r` not followed by `\n`.
+fn has_lone_cr(src: &[u8]) -> bool {
+    memchr::memchr_iter(b'\r', src).any(|i| src.get(i + 1) != Some(&b'\n'))
+}
+
+/// What [`scan_file`] reads off the comments before the ranges are expanded.
+struct CommentScan {
+    directives: Option<Vec<Directive>>,
+    inline: Vec<IgnoredRange>,
+    unknown: Vec<UnknownOp>,
+}
+
+fn scan_parsed(
+    fset: &FileSet,
+    file: &guff::ast::File,
+    with_directives: bool,
+) -> CommentScan {
     // Only when nolintlint is enabled: this is a second parse of the same
     // comments, and every finding it feeds — the directive-shape ones and
     // the unused candidates alike — belongs to that linter.
     let directives = if with_directives {
-        Some(extract_directives(&fset, &file.comments)).filter(|d| !d.is_empty())
+        Some(extract_directives(fset, &file.comments)).filter(|d| !d.is_empty())
     } else {
         None
     };
@@ -688,24 +764,62 @@ fn scan_file(path: &Path, with_directives: bool) -> Option<FileScan> {
     let mut inline = Vec::new();
     for g in &file.comments {
         for c in &g.list {
-            if let Some(ir) = extract_range(c, g, &fset, pattern, &mut unknown) {
+            if let Some(ir) = extract_range(c, g, fset, pattern, &mut unknown) {
                 inline.push(ir);
             }
         }
     }
-    let ranges = if inline.is_empty() {
-        None
-    } else {
-        let expanded = expand_ranges(&fset, &file, &inline);
-        let mut all = inline;
-        all.extend(expanded);
-        // Basename is resolved in lookup_mut — do not store a second clone,
-        // or suppress() via basename would mark a duplicate while
-        // collect_unused() still sees the absolute entry as unused
-        // (formatters often hit basename fallback).
-        Some(all)
-    };
-    Some(FileScan { path: path_str, directives, ranges, unknown })
+    CommentScan { directives, inline, unknown }
+}
+
+impl CommentScan {
+    fn finish(self, fset: &FileSet, file: &guff::ast::File, path: String) -> FileScan {
+        let CommentScan { directives, inline, unknown } = self;
+        let ranges = if inline.is_empty() {
+            None
+        } else {
+            let expanded = expand_ranges(fset, file, &inline);
+            let mut all = inline;
+            all.extend(expanded);
+            // Basename is resolved in lookup_mut — do not store a second clone,
+            // or suppress() via basename would mark a duplicate while
+            // collect_unused() still sees the absolute entry as unused
+            // (formatters often hit basename fallback).
+            Some(all)
+        };
+        FileScan { path, directives, ranges, unknown }
+    }
+}
+
+/// Whether a node inside one of the `skipped` bodies could be one that
+/// [`expand_ranges`] stretches a range over: one starting on the line right
+/// below the range, in its column.
+///
+/// Every node in a body starts after its `{` and no later than its `}`, so
+/// only a range ending on a line from the `{` line up to the line before the
+/// `}` can reach one — and on the `{` line itself only in a column after the
+/// brace. A directive is inside no skipped body (each holds no `nolint`), so
+/// this is a directive above a function literal or beside its `{`, such as
+/// `foo() //nolint` with `bar(func() {` below.
+fn skipped_bodies_matter(
+    fset: &FileSet,
+    skipped: &[(guff::position::Pos, guff::position::Pos)],
+    inline: &[IgnoredRange],
+) -> bool {
+    if inline.is_empty() {
+        return false;
+    }
+    skipped.iter().any(|&(lbrace, rbrace)| {
+        let open = fset.line_for(lbrace, true);
+        let close = fset.line_for(rbrace, true);
+        inline.iter().any(|r| {
+            let next = r.to + 1;
+            if next > open && next <= close {
+                return true;
+            }
+            next == open && r.col > fset.position(lbrace).column
+        })
+    })
 }
 
 fn path_is_needed(path: &Path, needed: &HashSet<String>) -> bool {
@@ -878,6 +992,7 @@ mod tests {
     fn nolintlint_index(packages: &[Arc<Package>]) -> NolintIndex {
         NolintIndex::from_packages_for_issues(
             packages,
+            &HashSet::new(),
             &[],
             Some(&NolintlintStyle {
                 report_unused: true,
@@ -1279,5 +1394,121 @@ mod tests {
         // The `//line` directive must actually move the expanded range.
         assert!(want.iter().any(|&(_, to, _)| to >= 100), "{want:?}");
         assert_eq!(got, want);
+    }
+
+    /// The whole-file parse `scan_file` used before V9-79, kept as the
+    /// reference the body-skipping parse has to agree with.
+    fn scan_file_full_parse(path: &Path, with_directives: bool) -> Option<FileScan> {
+        let src = std::fs::read(path).ok()?;
+        Finder::new(b"nolint").find(&src)?;
+        let path_str = path.to_string_lossy().replace('\\', "/");
+        let fset = FileSet::new();
+        let file = parse_file(&fset, &path_str, &src, COMMENTS_ONLY).ok()?;
+        let scan = scan_parsed(&fset, &file, with_directives);
+        Some(scan.finish(&fset, &file, path_str))
+    }
+
+    /// Whether the body-skipping parse of `src` alone (no whole-file retry)
+    /// misses something: a skipped body could hold an expansion's node.
+    fn skipped_bodies_matter_in(src: &str) -> bool {
+        let fset = FileSet::new();
+        let keep: Vec<usize> = Finder::new(b"nolint").find_iter(src.as_bytes()).collect();
+        let (file, skipped) =
+            parse_file_keeping_bodies(&fset, "/x/f.go", src.as_bytes(), SCAN_MODE, keep).unwrap();
+        let scan = scan_parsed(&fset, &file, false);
+        skipped_bodies_matter(&fset, &skipped, &scan.inline)
+    }
+
+    /// V9-79: `scan_file` parses only the function bodies holding a `nolint`.
+    /// Each shape below has to give exactly what the whole-file parse gives,
+    /// with nolintlint on and off.
+    #[test]
+    fn scan_file_matches_full_parse() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "directives in bodies, at top level, and in nested literals",
+                "//nolint:all\npackage p\n\nimport \"fmt\"\n\n// F does things.\n//\n//nolint:revive // doc group\nfunc F() error {\n\t//nolint:gosec\n\tif true {\n\t\treturn nil\n\t}\n\tgo func() {\n\t\tfmt.Println() //nolint:errcheck,unknownlinter\n\t}()\n\treturn nil\n}\n\nfunc cold() {\n\tdefer func() {\n\t\t_ = recover()\n\t}()\n\tif x := 1; x > 0 {\n\t\tfor {\n\t\t\tbreak\n\t\t}\n\t}\n}\n\n//nolint:unused\nfunc g() {\n\tx := 1\n\t_ = x\n}\n\nvar (\n\t//nolint:gochecknoglobals\n\ta = func() int {\n\t\treturn 1\n\t}()\n\tb = func() int {\n\t\treturn 2 //nolint:mnd\n\t}()\n)\n",
+            ),
+            (
+                "shapes that are not directives, and nolint outside comments",
+                "package p\n\nfunc f() string {\n\t// nolint\n\t//\tnolint:errcheck\n\t/*nolint*/\n\t// see nolint below\n\ts := \"//nolint:all\"\n\treturn s\n}\n\nfunc h() {\n\t//nolint:all\n\t//nolint:errcheck // because\n\t//nolint:a,b\n\tprintln()\n}\n\nfunc cold() int { return 1 }\n",
+            ),
+            (
+                // The directive is in f's body, which is parsed; the literal's
+                // body is skipped, yet `y()` starts on the next line in the
+                // directive's column, so the whole file has to be parsed.
+                "a skipped literal's node right below a directive",
+                "package p\n\nfunc g(func()) {}\nfunc y()      {}\n\nfunc f() {\n\tg(nil)              //nolint:errcheck\n\tg(func() {          y()\n\t})\n}\n",
+            ),
+            (
+                // Skipped bodies do not register `//line`.
+                "a //line directive in a cold body",
+                "package p\n\nfunc cold() {\n//line other.go:100\n\tprintln()\n}\n\n//nolint:unused\nfunc f() {\n}\n",
+            ),
+            (
+                // The scanner strips `\r` from comment text.
+                "a directive spelled with a lone carriage return",
+                "package p\n\n// see nolint below\nfunc f() {\n\tprintln() //no\rlint:errcheck\n}\n",
+            ),
+            (
+                "nothing but a directive above package",
+                "//nolint\npackage p\n\nfunc f() {\n\tprintln()\n}\n",
+            ),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        for (name, src) in cases {
+            let path = dir.path().join("f.go");
+            std::fs::write(&path, src).unwrap();
+            for with_directives in [false, true] {
+                let want = format!("{:?}", scan_file_full_parse(&path, with_directives));
+                let got = format!("{:?}", scan_file(&path, with_directives, false));
+                assert_eq!(got, want, "{name} (nolintlint: {with_directives})");
+                assert!(want.contains("ranges: Some"), "{name}: fixture has no ranges");
+            }
+        }
+        assert!(skipped_bodies_matter_in(cases[2].1), "fixture no longer needs the retry");
+        assert!(!skipped_bodies_matter_in(cases[0].1));
+    }
+
+    /// A package served from the issue cache was not type checked this run,
+    /// so its `ill_typed` is the listing's `false` whatever the source holds.
+    /// Unless the cache entry vouches for it, its files are read as if they
+    /// might not parse: here the whole-file parse fails, so the file
+    /// contributes nothing, cold or warm alike.
+    #[test]
+    fn packages_not_known_to_parse_are_scanned_in_full() {
+        let src = "package p\n\n//nolint:unused\nfunc f() {\n}\n\nfunc cold() {\n\tx := \n}\n";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.go");
+        std::fs::write(&path, src).unwrap();
+        let pkg = Arc::new(Package {
+            id: "example.com/p".into(),
+            compiled_go_files: vec![path],
+            ..Package::default()
+        });
+        let style = NolintlintStyle {
+            report_unused: true,
+            ..NolintlintStyle::default()
+        };
+        let unknown: HashSet<String> = ["example.com/p".to_string()].into();
+        let index = NolintIndex::from_packages_for_issues(&[Arc::clone(&pkg)], &unknown, &[], Some(&style));
+        assert!(index.files.is_empty() && index.directives.is_empty());
+        // The set is what decides: a package known to type check is trusted
+        // to parse, so its cold body is skipped and the directive is read.
+        let index = NolintIndex::from_packages_for_issues(&[pkg], &HashSet::new(), &[], Some(&style));
+        assert_eq!(index.directives.len(), 1);
+    }
+
+    /// A syntax error in a body the scan would skip: the whole-file parse
+    /// fails and the file contributes nothing. The package is ill-typed, which
+    /// is what tells `scan_file` not to skip.
+    #[test]
+    fn scan_file_parses_ill_typed_files_in_full() {
+        let src = "package p\n\n//nolint:unused\nfunc f() {\n}\n\nfunc cold() {\n\tx := \n}\n";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.go");
+        std::fs::write(&path, src).unwrap();
+        assert!(scan_file_full_parse(&path, false).is_none());
+        assert!(scan_file(&path, false, true).is_none());
     }
 }
