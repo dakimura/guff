@@ -226,19 +226,24 @@ pub(crate) fn peeked_graph_shape(
 
 /// Resolve one package's import edge to the id it should point at, the way
 /// [`connect_imports`] does. `None` when the response holds no such package.
-fn resolved_import_id(
-    by_id: &HashMap<String, Arc<Package>>,
+///
+/// Borrowed from the map: both walks over the graph ([`connect_order`] and
+/// [`connect_imports`]) resolve every edge, and an owned id per edge was two
+/// `String` allocations per import (PERF V9-76).
+fn resolved_import<'a>(
+    by_id: &'a HashMap<String, Arc<Package>>,
     stub_id: &str,
     path: &str,
-) -> Option<String> {
-    if by_id.contains_key(stub_id) {
-        return Some(stub_id.to_string());
+) -> Option<(&'a str, &'a Arc<Package>)> {
+    if let Some((id, pkg)) = by_id.get_key_value(stub_id) {
+        return Some((id.as_str(), pkg));
     }
     // After filter_duplicate_packages, plain `P` may be gone while
     // `P [P.test]` remains — resolve stub id / import path via pkg_path.
     crate::dedup::package_for_import_path(by_id, stub_id)
         .or_else(|| crate::dedup::package_for_import_path(by_id, path))
-        .map(|p| p.id.clone())
+        .and_then(|p| by_id.get_key_value(&p.id))
+        .map(|(id, pkg)| (id.as_str(), pkg))
 }
 
 /// Ids in dependency-first order: a package appears after everything it
@@ -297,10 +302,7 @@ fn connect_order(by_id: &HashMap<String, Arc<Package>>) -> Vec<String> {
             let mut deps: Vec<&str> = pkg
                 .imports
                 .iter()
-                .filter_map(|(path, stub)| {
-                    resolved_import_id(by_id, &stub.id, path)
-                        .and_then(|resolved| by_id.get_key_value(&resolved).map(|(k, _)| k.as_str()))
-                })
+                .filter_map(|(path, stub)| resolved_import(by_id, &stub.id, path).map(|(id, _)| id))
                 .collect();
             deps.sort_unstable();
             deps.dedup();
@@ -327,20 +329,40 @@ fn connect_imports(by_id: &mut HashMap<String, Arc<Package>>) {
         // every `Package` — its `deps` list included — once per load (PERF
         // V9-64). Only this package's own entry changes below, and Go has no
         // self-imports, so resolving up front reads the same map state.
-        let resolved: Vec<(String, Arc<Package>)> = pkg
+        //
+        // One slot per import in the map's iteration order, so the stubs can
+        // be swapped in place below: re-inserting by key cloned every import
+        // path and hashed it again (PERF V9-76).
+        let resolved: Vec<Option<Arc<Package>>> = pkg
             .imports
             .iter()
-            .filter_map(|(path, stub)| {
-                resolved_import_id(by_id, &stub.id, path)
-                    .and_then(|rid| by_id.get(&rid).cloned())
-                    .map(|dep| (path.clone(), dep))
-            })
+            .map(|(path, stub)| resolved_import(by_id, &stub.id, path).map(|(_, dep)| dep.clone()))
             .collect();
-        if resolved.is_empty() {
+        if resolved.iter().all(Option::is_none) {
             continue;
         }
-        let pkg = Arc::make_mut(by_id.get_mut(&id).expect("pkg"));
-        for (path, dep) in resolved {
+        let slot = by_id.get_mut(&id).expect("pkg");
+        if let Some(pkg) = Arc::get_mut(slot) {
+            // Sole owner: the map is the one iterated above, unchanged, so its
+            // values come back in the same order.
+            for (stub, dep) in pkg.imports.values_mut().zip(resolved) {
+                if let Some(dep) = dep {
+                    *stub = dep;
+                }
+            }
+            continue;
+        }
+        // Shared (not expected: a package is only handed to importers after
+        // its own turn here). `make_mut` copies the map, and a copy's order
+        // is not promised, so go by key.
+        let keyed: Vec<(String, Arc<Package>)> = slot
+            .imports
+            .keys()
+            .zip(resolved)
+            .filter_map(|(path, dep)| dep.map(|dep| (path.clone(), dep)))
+            .collect();
+        let pkg = Arc::make_mut(slot);
+        for (path, dep) in keyed {
             pkg.imports.insert(path, dep);
         }
     }
@@ -585,6 +607,77 @@ mod tests {
             inner.go_files.len(),
             1,
             "root's copy of dep still holds the id-only stub for inner",
+        );
+    }
+
+    /// `connect_imports` swaps each stub in place when it owns the package and
+    /// goes by key when something else still holds it (PERF V9-76). Both must
+    /// leave every import path — including one whose stub id differs from the
+    /// path (vendored), one whose plain package is gone so it resolves through
+    /// `pkg_path` to the test variant, and one that resolves to nothing —
+    /// pointing where the old insert-by-key loop did.
+    #[test]
+    fn connect_imports_owned_and_shared_agree() {
+        let build = || {
+            let mut by_id: crate::hash::HashMap<String, Arc<Package>> =
+                crate::hash::HashMap::default();
+            let mut root = (*pkg_with_imports("m/root", &["m/a", "m/b", "m/d", "missing"])).clone();
+            root.imports.insert(
+                "v/c".into(),
+                Arc::new(Package {
+                    id: "m/vendor/v/c".into(),
+                    ..Package::default()
+                }),
+            );
+            for p in [
+                Arc::new(root),
+                pkg_with_imports("m/a", &["m/b"]),
+                pkg_with_imports("m/b", &[]),
+                pkg_with_imports("m/vendor/v/c", &[]),
+                Arc::new(Package {
+                    id: "m/d [m/d.test]".into(),
+                    ..(*pkg_with_imports("m/d", &[])).clone()
+                }),
+            ] {
+                by_id.insert(p.id.clone(), p);
+            }
+            by_id
+        };
+        let check = |by_id: &crate::hash::HashMap<String, Arc<Package>>| {
+            let root = &by_id["m/root"];
+            let mut got: Vec<(&str, &str, usize)> = root
+                .imports
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.id.as_str(), v.go_files.len()))
+                .collect();
+            got.sort();
+            assert_eq!(
+                got,
+                vec![
+                    ("m/a", "m/a", 1),
+                    ("m/b", "m/b", 1),
+                    ("m/d", "m/d [m/d.test]", 1),
+                    ("missing", "missing", 0),
+                    ("v/c", "m/vendor/v/c", 1),
+                ]
+            );
+            assert!(Arc::ptr_eq(&root.imports["m/a"], &by_id["m/a"]));
+            assert!(Arc::ptr_eq(&root.imports["m/a"].imports["m/b"], &by_id["m/b"]));
+            assert!(Arc::ptr_eq(&root.imports["m/d"], &by_id["m/d [m/d.test]"]));
+        };
+
+        let mut owned = build();
+        connect_imports(&mut owned);
+        check(&owned);
+
+        let mut shared = build();
+        let held = Arc::clone(&shared["m/root"]);
+        connect_imports(&mut shared);
+        check(&shared);
+        assert!(!Arc::ptr_eq(&held, &shared["m/root"]), "shared root was copied");
+        assert!(
+            held.imports.values().all(|s| s.go_files.is_empty()),
+            "the other holder's copy still has its stubs",
         );
     }
 

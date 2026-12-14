@@ -2902,6 +2902,29 @@ wall の差（−3〜−5ms）は、単独測定の差（−2.5ms）より大き
 
 **次の候補**: 残りの合計 3.9ms のうち、import のマップ（source path の `String` を key にした 18k 件の `HashMap` の確保と挿入）が約 1ms です。これは `Package::imports` の型を変えないと縮みません。
 
+### V9-76 — `connect_imports` の辺ごとの `String` 確保と再 insert をやめる（**完了 / 2026-12-14。キャッシュの効いた run の instructions −0.7〜−1.2%**）
+
+V9-75 の「次の候補」（import マップの `String` key）に着手する前に、`refine` の中で同じ 18k 本の辺を何回なぞっているかを数えました。`connect_order` と `connect_imports` がどちらも辺ごとに `resolved_import_id` を呼び、これが解決後の id を `to_string()` で返していました（辺あたり 2 回の確保）。さらに `connect_imports` は解決結果を `(path.clone(), dep)` に積み、`imports.insert` で key を複製・再ハッシュしていました。つまり、キャッシュの復元が作った key と同じ文字列を、refine がもう一度作り直していたことになります。
+
+変えたのは次の 2 点です。
+
+- `resolved_import_id` を `resolved_import` に置き換え、map の key と値を借用で返すようにしました。
+- `connect_imports` は、解決結果を map の反復順に `Vec<Option<Arc<Package>>>` として集めます。package の `Arc` を単独で持っているとき（`Arc::get_mut`）は、`values_mut()` と zip してスタブをその場で差し替えます。同じ map を変更せずに 2 回反復するので順序は一致します。他にも持ち手がいるとき（想定外）は、`make_mut` の複製の反復順が保証されないため、従来どおり key で insert します。
+
+`package_for_import_path` の線形走査（id が無いときの `pkg_path` 照合）も疑いましたが、prometheus の warm では 0 回でした。手は付けていません。`Package::imports` の型（`HashMap<String, _>`）は変えていないので、読み手（約 170 箇所）には波及しません。
+
+実測（release ビルド 2 本、go1.27.1、load 2 前後。各バイナリが自分の GUFF_CACHE を持ち、2 回ずつ温めた。ラウンドごとに順序を入れ替え、各バイナリを 3 回続けて走らせて 1 回目を捨てた。4 ラウンドで各 8 本）。
+
+| warm instructions | main | after |
+|---|---:|---:|
+| prometheus | 1,769〜1,774M | 1,750〜1,754M（−1.1%） |
+| buildkit | 1,967〜1,970M | 1,944〜1,948M（−1.2%） |
+| cluster-api | 2,185〜2,188M | 2,169〜2,172M（−0.7%） |
+
+全 16 ペアが同じ符号です。wall は 50〜60ms で、`time` の 10ms 刻みでは差が出ません。cold（空の GUFF_CACHE、buildkit、2 ラウンド）は main 89.04／89.32G、after 89.45／89.29G で中立です。出力は 3 repo の warm と buildkit の cold で、main とバイト一致しました。単体テスト `connect_imports_owned_and_shared_agree` は、単独所有と共有の両方の経路で、vendor 形（stub の id が path と違う import）と解決できない import の行き先を確かめています。
+
+**次の候補**: キャッシュ復元側の key の `String`（`into_package` の `dep_names[i].to_string()`、18k 件）は、`Package::imports` の key 型を変えない限り残ります。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
