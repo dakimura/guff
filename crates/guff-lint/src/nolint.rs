@@ -1315,7 +1315,8 @@ mod tests {
             .map(|n| dir.path().join(n))
             .chain([sub.join("a.go")])
             .flat_map(|p| {
-                let p = p.to_string_lossy().into_owned();
+                // Directive paths are slash-normalized (see `build`).
+                let p = p.to_string_lossy().replace('\\', "/");
                 [(p.clone(), 3), (p, 5)]
             })
             .collect();
