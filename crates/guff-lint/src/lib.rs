@@ -648,7 +648,7 @@ pub(crate) fn prepare_linter_run(opts: &LintOptions) -> Result<PreparedLint, Run
     // The cache salt's `go env GOOS GOARCH CGO_ENABLED` runs alongside `go list`.
     let go_env_probe = opts
         .use_cache
-        .then(|| GoEnvProbe::start(&meta_cfg.resolved_env()));
+        .then(|| GoEnvProbe::start(meta_cfg.resolved_env()));
     let (roots, all_packages) =
         load_graph(&meta_cfg, &opts.patterns).map_err(RunnerError::Load)?;
     if let Some(err) = crate::typecheck::package_loader_error(&roots) {
