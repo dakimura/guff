@@ -112,10 +112,51 @@ fn what_the_compiler_words_otherwise_is_left_alone() {
         "package a\n\nimport _ \"unsafe\"\n\nfunc f() //go:linkname f runtime.f\n",
         // moved positions
         "package a\n\n//line x.go:10\nfunc f()\n",
+        // `misplaced compiler directive`
+        "package a\n\nfunc f()\n\nfunc g() {} //go:noinline\n",
+        // one error per line
+        "package a\n\nfunc f(); func g()\n",
     ] {
         let dir = module(&[("a/a.go", src)]);
         assert_eq!(errors(&dir, true), vec![], "{src}");
     }
+}
+
+#[test]
+fn declarations_around_the_function_do_not_hide_it() {
+    let dir = module(&[(
+        "a/a.go",
+        "package a\n\ntype F func(int)\n\nvar (x int)\n\n// go:linkname g runtime.g\nfunc g()\n",
+    )]);
+    assert_eq!(
+        errors(&dir, true),
+        vec![(
+            "example.com/m/a".to_string(),
+            "# example.com/m/a\na/a.go:8:6: missing function body".to_string()
+        )]
+    );
+}
+
+/// `var A t` makes the writer emit `t` (and `t.m`'s error) before `b`: the
+/// compiler prints `a.go` first, name order would print `b.go` first.
+#[test]
+fn a_referenced_name_leaves_a_multi_file_order_alone() {
+    let dir = module(&[
+        ("a/a.go", "package a\n\nfunc (t) m()\n"),
+        ("a/b.go", "package a\n\nfunc b()\n"),
+        ("a/c.go", "package a\n\ntype t int\n\nvar A t\n"),
+    ]);
+    assert_eq!(errors(&dir, true), vec![]);
+    // In one file the order is the line order whatever refers to what.
+    let dir = module(&[("a/a.go", "package a\n\nfunc z()\n\nfunc a() { z() }\n\nfunc y()\n")]);
+    assert_eq!(
+        errors(&dir, true),
+        vec![(
+            "example.com/m/a".to_string(),
+            "# example.com/m/a\na/a.go:3:6: missing function body\na/a.go:7:6: missing function body"
+                .to_string()
+        )]
+    );
 }
 
 #[test]

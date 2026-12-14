@@ -20,11 +20,13 @@
 //! Only the shape whose whole compiler output is these lines is reproduced.
 //! Anything that makes the compiler say something else — a type error
 //! (`generic function is missing function body`, `func init must have a
-//! body`), a `//go:linkname` it refuses, a `//line` directive that moves the
-//! positions — leaves the package alone, which is what guff did before. A package that is ill-typed for
-//! another reason gets the compiler's type errors upstream; guff, which does
-//! not print type errors (`guff_lint::typecheck`), prints this line instead —
-//! still a lone `typecheck` issue, with other text.
+//! body`), a `//go:linkname` it refuses, a `//go:` comment after code
+//! (`misplaced compiler directive`), a `//line` directive that moves the
+//! positions, two errors on one line — leaves the package alone, which is
+//! what guff did before. A package that is ill-typed for another reason gets
+//! the compiler's type errors upstream; guff, which does not print type
+//! errors (`guff_lint::typecheck`), prints this line instead — still a lone
+//! `typecheck` issue, with other text.
 //!
 //! # Order
 //!
@@ -33,9 +35,11 @@
 //! where a file's index is the order in which its first error was reported.
 //! So within a file the errors are in line order, and the files are in the
 //! order of their alphabetically first failing declaration; the tenth error
-//! in visit order is also where `too many errors` stops. (A body that refers
-//! to a later name writes that object first; that reordering is not
-//! modelled.)
+//! in visit order is also where `too many errors` stops. An object that
+//! something visited earlier refers to is written right then, out of name
+//! order. That is not modelled: when the order matters (errors in two files,
+//! or ten of them) and a failing name or receiver type is mentioned anywhere
+//! but its own declarations, or is an alias, the package is left alone.
 
 use std::path::Path;
 
@@ -135,6 +139,36 @@ fn has_ext_files(ctxt: &guff_build::Context, dir: &Path) -> bool {
     })
 }
 
+/// Whether every key in `errors` (a function's name, a method's receiver
+/// type) is visited at its own place in `scope.Names()`: it is no alias, and
+/// the identifier occurs only where it is declared (the function's name, the
+/// type's spec, its methods' receivers).
+fn visit_order_is_name_order(
+    scans: &[(&str, &FileFuncs)],
+    errors: &[(&str, usize, usize, usize)],
+) -> bool {
+    let mut uses: FxHashMap<&str, u32> = FxHashMap::default();
+    let mut decls: FxHashMap<&str, u32> = FxHashMap::default();
+    for (_, s) in scans {
+        if errors.iter().any(|e| s.aliases.iter().any(|a| a == e.0)) {
+            return false;
+        }
+        for (name, n) in &s.idents {
+            *uses.entry(name.as_str()).or_insert(0) += n;
+        }
+        for f in &s.funcs {
+            let key = if f.method { &f.recv_type } else { &f.name };
+            *decls.entry(key.as_str()).or_insert(0) += 1;
+        }
+        for t in &s.types {
+            *decls.entry(t.as_str()).or_insert(0) += 1;
+        }
+    }
+    errors
+        .iter()
+        .all(|e| uses.get(e.0).copied().unwrap_or(0) <= decls.get(e.0).copied().unwrap_or(0))
+}
+
 /// Which of the three packages `go list -test` builds from a directory.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Variant {
@@ -164,6 +198,9 @@ impl PackageScan {
         if !scans.iter().any(|(_, s)| s.has_bodyless()) {
             return None;
         }
+        if scans.iter().any(|(_, s)| s.misplaced_directive) {
+            return None;
+        }
 
         // `collectDecls`: a directive the compiler refuses is an error of its
         // own, so the package is left alone.
@@ -175,7 +212,10 @@ impl PackageScan {
         let mut linked: FxHashSet<&str> = FxHashSet::default();
         for (_, s) in &scans {
             for l in &s.linknames {
-                if !l.own_line || !(2..=3).contains(&l.fields.len()) || !s.imports_unsafe {
+                if !matches!(l.fields[0].as_str(), "go:linkname" | "go:linknamestd")
+                    || !(2..=3).contains(&l.fields.len())
+                    || !s.imports_unsafe
+                {
                     return None;
                 }
                 if l.fields
@@ -210,6 +250,19 @@ impl PackageScan {
             }
         }
         if errors.is_empty() {
+            return None;
+        }
+        // `base.ErrorfAt` drops an equal error on the line of the last one.
+        let mut lines: Vec<(usize, usize)> = errors.iter().map(|e| (e.1, e.2)).collect();
+        lines.sort_unstable();
+        if lines.windows(2).any(|w| w[0] == w[1]) {
+            return None;
+        }
+        // Which errors are printed, and how the files are ordered, follow the
+        // visit order. Name order is that order only for an object nothing
+        // else names: a reference writes it first.
+        let multi_file = errors.iter().any(|e| e.1 != errors[0].1);
+        if (multi_file || errors.len() >= MAX_ERRORS) && !visit_order_is_name_order(&scans, &errors) {
             return None;
         }
         // Visit order; the tenth error ends the compile (`base.ErrorfAt`).

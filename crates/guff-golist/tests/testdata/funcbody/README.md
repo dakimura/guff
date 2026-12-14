@@ -22,6 +22,10 @@ for the same reason as `../embed`.
 Shapes guff leaves alone because the compiler says something else (measured,
 not golden cases — guff prints nothing for them): a generic function without a
 body and a body-less `init` (type errors), a `//go:linkname` it refuses (no
-`import "unsafe"`, an undeclared or constant name, not on its own line), a
-`//line` directive. A package that is also ill-typed gets the compiler's type
-errors upstream and this text from guff.
+`import "unsafe"`, an undeclared or constant name, not on its own line), any
+`//go:` comment after code (`misplaced compiler directive`), a `//line`
+directive. Also left alone where the order is not known: two errors on one
+line (the compiler keeps one), and errors in two files (or ten of them) when a
+failing name is mentioned outside its declarations — the writer emits a
+referenced object early. A package that is also ill-typed gets the compiler's
+type errors upstream and this text from guff.

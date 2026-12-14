@@ -14,6 +14,9 @@ linters:
   default: none
   enable:
     - usetesting
+  settings:
+    usetesting:
+      os-temp-dir: true
 
 issues:
   max-issues-per-linter: 0
