@@ -3202,6 +3202,71 @@ nolintlint が無効なとき、索引は issue のパスのフルパスか base
 
 この項で、V9-80 と V9-81 の「次の候補」は尽きました。キャッシュの効いた run をさらに縮めるなら、`apply_with_fixer` の外側をプロファイルし直してください（DEVELOPMENT §9.4）。
 
+### V9-83 — format check が読んだバイト列を source stash に渡し、issue cache の鍵を再読み込みなしで作る（**完了 / 2026-12-15。formatter を有効にした repo のキャッシュの効いた run で wall −1.7〜−7.2%、instructions −2.6〜−9.4%**）
+
+V9-82 の続きとして、`apply_with_fixer` の外側をプロファイルし直しました。warm の prometheus を 40 回まとめて samply で記録し、threadCPUDelta で重み付けしました。CPU の自己時間の上位は `__open` 24% と `stat` 19% です。呼び出し元を辿ると、次のとおりでした。
+
+- `stat` の約 18% は graph key です。依存と標準ライブラリを含む 1,626 package の全ファイルを stat します。
+- open/read は次の 3 か所です。
+  - format check の読み込み（`check_file_multi`）：9%
+  - issue cache の `self_hash`：7%
+  - rayon worker 上の読み込み：7%
+
+stderr の行に到着時刻を付けて区間を並べました（python で stderr を読み、`perf_counter` で印を付けます。phase 行の `{:.2}s` は warm では 0.00〜0.01 にしかならないので、この方法で測ります）。
+
+| 時刻（ms） | 区間 |
+|---:|---|
+| 5.1 | startup |
+| 10〜20.8 | format check（711 ファイル、11.2MiB。load_graph と並行） |
+| 18.7 | load_graph 終了 |
+| 18.8〜29.0 | dep-hash registry の鍵（graph key の stat）：10ms |
+| 29.0〜36.2 | cache setup+partition：7ms。うち root の `self_hash` が 711 ファイルを読み直す |
+| 36.2〜41.6 | issues+filter |
+| 42.6 | 終了 |
+
+format check は、`self_hash` が読むのと同じ root のファイルを、10ms 以上前に読み終えています。cache が効いた run では listing も cache から復元されるので、source stash は空のままでした。
+
+**変更**:
+
+- `guff_fmt::RunnerOptions::on_read`（`fn(PathBuf, Vec<u8>)`）を足しました。`check_file_multi` は読み終えた各ファイルのバイト列をここに渡します。generated や build constraint で外したファイルも渡します。名前だけで外したファイル（exclude、`run.tests: false` の test）は読まないので、渡しません。
+- `guff run` は、これを `source_stash::offer` へ渡します。
+  - パスは論理 cwd（`guff_build::getwd`）に join し、clean します。format check は `./x/y.go` の形で、listing の `compiled_go_files` は go list 形式の絶対パスだからです。最初の試作はこの変換を忘れて、711 件すべてを外していました。
+  - `offer` は listing の `put` を上書きしません（listing が分類したバイト列が優先です）。
+  - `release` の後に来た offer は捨てます（`RELEASED`）。こうしないと analyze（peak RSS の区間）まで残ります。
+  - stash の scope は、format check のスレッドを起動する前に `run_and_write_inner` で入ります。
+- `IssueCache::file_hash` は `source_stash::peek_for_key` を使うようにしました。stash のバイト列があればそれを hash し、無ければ従来どおりディスクを読みます。最初の `peek_for_key` で stash は offer を締め切ります（次の `Scope::enter` まで。listing の `put` は締め切りません）。そのため、鍵が見た stash の中身は、型検査が `source_stash::read` で受け取るものと同じです。
+  - 締め切りが無いと、次の競合が起きます（セルフレビューの指摘）。①format check が V1 を読む。②ユーザーが V2 を保存する。③`file_hash` がディスクの V2 を hash する。④format check が V1 を offer する。⑤miss した root の型検査が V1 を受け取る。V1 の findings が V2 の鍵で保存され、以後 V2 の run のたびに古い findings が出ます。締め切った後は、鍵と型検査がそれぞれディスクを読みます。型検査は鍵と同じか新しいバイト列を見るので、ずれても次の run で miss して直ります（offer を入れる前と同じです）。
+  - 2 版目では、ディスクから読んだバイト列を `file_hash` が stash に入れていました。formatter の無い repo（kratos）で warm の instructions が +0.55% 増えたので、締め切り方式に替えました（+/−0.05% で中立）。
+- `..` を含むパスは offer しません。読み込みは `..` を物理的に、join は字句的に解くので、cwd が symlink の下だと別のファイルを指しうるためです。
+- `put` も `release` の後は受け付けないようにしました。外側の scope が `ACTIVE` を run の最後まで保つので、release 後の put が analyze まで残りうるからです。
+- **`peek` はクロージャをロックの外で呼ぶようにしました**（stash の中身は `Arc<Vec<u8>>`）。最初の版は wall が +6% 悪化しました。cache setup の並列 hash が、プロセス全体で 1 つの mutex の下で 11MB を blake3 にかけて直列化していたためです（7.3ms → 9.2ms）。`take` は `Arc::try_unwrap` で取り出し、同時に peek 中のときだけ複製します。
+
+**実測**（release 2 本。各バイナリが自分の GUFF_CACHE を持ち、3 回温めました。ラウンドごとに順序を入れ替え、各バイナリを 4 回続けて走らせて 1 回目を捨てました。load 2〜2.7）:
+
+| warm | main wall | after wall | Δwall | Δinstructions |
+|---|---:|---:|---:|---:|
+| prometheus | 44.75ms | 43.14ms | −3.6% | −7.4% |
+| cluster-api | 53.26ms | 49.90ms | −6.3% | −8.3% |
+| buildkit | 48.78ms | 45.27ms | −7.2% | −9.4% |
+| controller-runtime | 30.34ms | 29.34ms | −3.3% | −5.6% |
+| cobra | 16.43ms | 16.15ms | −1.7% | −2.6% |
+| kratos（formatter 無し） | 45.62ms | 45.85ms | +0.5%（揺れ） | −0.05% |
+
+- cold（prometheus `--no-cache`、交互に 3 回）は中立でした。wall は main 1.41〜1.42s／after 1.39〜1.42s、peak RSS は 1,214〜1,217MiB／1,202〜1,245MiB、instructions は 67.44〜67.57G／67.33〜67.48G です。
+- formatter を有効にしていない repo（kratos）では offer が無いので、中立でした。
+
+**出力の同一性**: 9 repo（prometheus、cluster-api、buildkit、controller-runtime、fiber、nats-server、cobra、syncthing、kratos）の cold・warm・warm2 で、stdout と stderr がバイト一致しました。syncthing は #312 以降、決定的になっています。prometheus で `tsdb/head.go` を 1 行編集した直後の run も一致しました。cache の鍵も変わっていません。同じ GUFF_CACHE を main→new→new→main の順で回すと、registry の鍵は同じで、どの run も 118 hits でした。
+
+単体テストは次の 2 つです。
+
+- `source_stash` のテスト: offer が listing の put を上書きしないこと、`peek_for_key` がそれ以前の put／offer を見て以後の offer だけを締め切ること、release 後の offer と put を捨てること、新しい scope でまた受け付けること、peek 中の take が詰まらないこと。
+- `multi_check_hands_every_read_file_to_on_read`: cold でも cache hit でも、generated・build tag で外したファイルを含めて渡し、名前で外した test は渡さないこと。
+
+**次の候補**:
+
+- dep-hash registry の鍵（graph key）の stat、10ms。依存の全ファイルの size+mtime を毎回 stat します。代替の syscall は V9-69 で NO-GO でした。module cache と GOROOT のファイルを不変とみなして stat を省く案は、キャッシュの意味論の変更です。#282（root の size+mtime）と同じく、オーナーの判断が要ります。
+- startup 前の約 4ms（`guff version` 単体で 3.7ms）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

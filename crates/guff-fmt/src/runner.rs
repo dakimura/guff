@@ -84,6 +84,11 @@ pub struct RunnerOptions {
     /// (golangci `run` format analyzers via package loader). `guff fmt` keeps
     /// this false so inactive-tag files are still rewritten.
     pub filter_build_constraints: bool,
+    /// Handed the bytes of every file [`check_files_multi`] read, once the
+    /// check is done with them. `guff run` passes them on to the package
+    /// load's source stash, so the issue cache does not read the root files
+    /// a second time to key them (PERF V9-83).
+    pub on_read: Option<fn(PathBuf, Vec<u8>)>,
 }
 
 impl Default for RunnerOptions {
@@ -98,6 +103,7 @@ impl Default for RunnerOptions {
             include_tests: true,
             build_tags: Vec::new(),
             filter_build_constraints: false,
+            on_read: None,
         }
     }
 }
@@ -627,13 +633,16 @@ fn check_file_multi(
     cache: Option<&crate::FormatCheckCache>,
 ) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
     use crate::timing::{self, Stage};
-    use crate::{content_hash, CachedCheck};
 
     // One `Read` measurement covers the whole "can this file be skipped, and
     // what are its bytes" step: the three pre-filters read the same bytes the
     // formatters do, and splitting them would time three things nobody can act
     // on separately.
-    let Some((path_str, src)) = timing::timed(Stage::Read, || -> Result<_, FormatError> {
+    //
+    // `checked` is false for a file that was read but is not checked
+    // (generated, or excluded by its build constraints): its bytes still go
+    // to `on_read`, since the package load may compile it all the same.
+    let Some((path_str, src, checked)) = timing::timed(Stage::Read, || -> Result<_, FormatError> {
         if is_excluded_path(path, &opts.exclude_paths) {
             return Ok(None);
         }
@@ -648,7 +657,7 @@ fn check_file_multi(
         })?;
         timing::add_bytes(src.len() as u64);
         if is_generated(&src, opts.generated) {
-            return Ok(None);
+            return Ok(Some((path_str, src, false)));
         }
         let name = path
             .file_name()
@@ -656,19 +665,40 @@ fn check_file_multi(
             .unwrap_or("file.go");
         if opts.filter_build_constraints {
             match opts.build_context().match_file(name, &src) {
-                Ok(false) => return Ok(None),
+                Ok(false) => return Ok(Some((path_str, src, false))),
                 Ok(true) => {}
                 // Malformed build lines: still format (golangci loads what it can).
                 Err(_) => {}
             }
         }
-        Ok(Some((path_str, src)))
+        Ok(Some((path_str, src, true)))
     })?
     else {
         return Ok(Vec::new());
     };
+    let out = if checked {
+        check_src_multi(&path_str, &src, formatters, fingerprints, cache)?
+    } else {
+        Vec::new()
+    };
+    if let Some(on_read) = opts.on_read {
+        on_read(path.to_path_buf(), src);
+    }
+    Ok(out)
+}
 
-    let ch = cache.map(|_| content_hash(&src));
+/// [`check_file_multi`] for a file that was read and is to be checked.
+fn check_src_multi(
+    path_str: &str,
+    src: &[u8],
+    formatters: &[Box<dyn Formatter>],
+    fingerprints: &[(&str, String)],
+    cache: Option<&crate::FormatCheckCache>,
+) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
+    use crate::timing::{self, Stage};
+    use crate::{content_hash, CachedCheck};
+
+    let ch = cache.map(|_| content_hash(src));
     // With several formatters, one combined record answers all of them: a
     // warm run opens one cache file per source file instead of one per
     // formatter (PERF V9-67). The per-formatter records are then neither read
@@ -712,7 +742,7 @@ fn check_file_multi(
     // stages time themselves from inside (`Stage::SharedParse` / `Gci` /
     // `Gofumpt`), so there is no wrapper timer here to nest with them.
     let shared =
-        try_shared_gci_gofumpt(formatters, fingerprints, &path_str, &src, ch.as_deref(), cache);
+        try_shared_gci_gofumpt(formatters, fingerprints, path_str, src, ch.as_deref(), cache);
 
     for (i, formatter) in formatters.iter().enumerate() {
         if let Some(lines) = shared.as_ref().and_then(|s| s[i].clone()) {
@@ -736,11 +766,11 @@ fn check_file_multi(
             }
         }
 
-        let formatted = timing::timed(Stage::Format, || formatter.format(&path_str, &src))?;
+        let formatted = timing::timed(Stage::Format, || formatter.format(path_str, src))?;
         let lines = if formatted == src {
             Vec::new()
         } else {
-            timing::timed(Stage::Diff, || first_changed_lines(&src, &formatted))
+            timing::timed(Stage::Diff, || first_changed_lines(src, &formatted))
         };
         if let (Some(cache), Some(ch)) = (cache, ch.as_ref()) {
             let entry = if lines.is_empty() {
@@ -1171,6 +1201,71 @@ mod tests {
         fn options_fingerprint(&self) -> String {
             self.fp.to_string()
         }
+    }
+
+    /// `on_read` gets the bytes of every file the check read — formatted,
+    /// served from the cache, generated, or excluded by build constraints —
+    /// and none of a file it skipped by name.
+    #[test]
+    fn multi_check_hands_every_read_file_to_on_read() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::{Arc, Mutex};
+        static SEEN: Mutex<Vec<(PathBuf, Vec<u8>)>> = Mutex::new(Vec::new());
+        fn record(path: PathBuf, bytes: Vec<u8>) {
+            SEEN.lock().unwrap().push((path, bytes));
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("a.go");
+        let generated = dir.path().join("gen.go");
+        let tagged = dir.path().join("tagged.go");
+        let test = dir.path().join("a_test.go");
+        let files: [(&PathBuf, &str); 4] = [
+            (&plain, "package p\n\nfunc f() {\n\tx  := 1\n\t_ = x\n}\n"),
+            (&generated, "// Code generated by hand. DO NOT EDIT.\n\npackage p\n"),
+            (&tagged, "//go:build never\n\npackage p\n"),
+            (&test, "package p\n"),
+        ];
+        for (path, src) in files {
+            fs::write(path, src).unwrap();
+        }
+        let opts = RunnerOptions {
+            format_cache: Some(crate::FormatCheckCache::open(dir.path().join("cache")).unwrap()),
+            include_tests: false,
+            filter_build_constraints: true,
+            on_read: Some(record),
+            ..RunnerOptions::default()
+        };
+        let calls = Arc::new(AtomicUsize::new(0));
+        let formatters: Vec<Box<dyn Formatter>> = vec![
+            Box::new(CountingFormatter { name: "f0", fp: "p0", rewrite: true, calls: calls.clone() }),
+            Box::new(CountingFormatter { name: "f1", fp: "p1", rewrite: false, calls: calls.clone() }),
+        ];
+        let all: Vec<PathBuf> = files.iter().map(|(p, _)| (*p).clone()).collect();
+        let seen = || {
+            let mut v = std::mem::take(&mut *SEEN.lock().unwrap());
+            v.sort();
+            v
+        };
+        let want: Vec<(PathBuf, Vec<u8>)> = {
+            let mut v: Vec<_> = files[..3]
+                .iter()
+                .map(|(p, src)| ((*p).clone(), src.as_bytes().to_vec()))
+                .collect();
+            v.sort();
+            v
+        };
+
+        // Cold: only the plain file is formatted ...
+        let cold = check_files_multi(&formatters, &all, &opts).unwrap();
+        assert_eq!(cold.len(), 1);
+        assert_eq!(calls.swap(0, std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(seen(), want);
+        // ... and warm it is served from the cache, the bytes handed on all the same.
+        let warm = check_files_multi(&formatters, &all, &opts).unwrap();
+        assert_eq!(warm.len(), 1);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(seen(), want);
     }
 
     #[test]

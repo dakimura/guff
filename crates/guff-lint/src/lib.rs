@@ -352,6 +352,11 @@ fn run_format_checks_inner(
         include_tests: cfg.include_tests,
         build_tags: cfg.build_tags.clone(),
         filter_build_constraints: true,
+        // The checks read every file of the linted directories, usually while
+        // the package graph loads; the issue cache keys the root packages by
+        // the same files' contents (PERF V9-83). A no-op outside the run's
+        // stash scope and once the type check has released it.
+        on_read: Some(offer_format_read),
         ..Default::default()
     };
     let t_fmt = std::time::Instant::now();
@@ -399,6 +404,33 @@ fn run_format_checks_inner(
         Some(f) => Ok(f.apply(issues, &[])),
         None => Ok(issues),
     }
+}
+
+/// `RunnerOptions::on_read` for the format checks: hand a file's bytes to the
+/// package load's source stash under the path the load knows it by.
+///
+/// The checks name files as their tree walk found them (`./x/y.go` for the
+/// default `./...`); the listing names them `go list`-style, the logical
+/// working directory joined and cleaned (`guff_build::wd`). Both are read
+/// relative to the same directory, so the joined path is the file the checks
+/// read — except across `..`: the read resolves it physically and the join
+/// lexically, so under a symlinked working directory the two can name
+/// different files. Such paths are not offered. The working directory is
+/// looked up once: `abs_path` would stat `$PWD` and `.` for every file.
+fn offer_format_read(path: std::path::PathBuf, bytes: Vec<u8>) {
+    static WD: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return;
+    }
+    let path = if path.is_absolute() {
+        guff_build::clean_path(&path)
+    } else {
+        match WD.get_or_init(|| guff_build::getwd().ok()) {
+            Some(wd) => guff_build::join_clean(wd, &path),
+            None => return,
+        }
+    };
+    guff_packages::source_stash::offer(path, bytes);
 }
 
 /// Hybrid cold path is on by default. `GUFF_DEP_SOURCE=0` / `false` / `off` opts
@@ -1431,6 +1463,9 @@ fn run_and_write_inner(
     // collect them below, so they cost wall time only if they outlast the
     // analysis. `--fix` stays sequential: it rewrites the very files the
     // analysis is reading, and it runs after the analysis' own fixes.
+    // Entered before the format checks start, so the bytes they read are
+    // kept for the issue cache and the type checker (see `run_linters`).
+    let _stash = guff_packages::source_stash::Scope::enter();
     let fmt_threads = fmt_thread_count(
         opts.concurrency,
         opts.sequential || opts.concurrency == Some(1),
