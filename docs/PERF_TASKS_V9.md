@@ -3262,6 +3262,8 @@ format check は、`self_hash` が読むのと同じ root のファイルを、1
 - `source_stash` のテスト: offer が listing の put を上書きしないこと、`peek_for_key` がそれ以前の put／offer を見て以後の offer だけを締め切ること、release 後の offer と put を捨てること、新しい scope でまた受け付けること、peek 中の take が詰まらないこと。
 - `multi_check_hands_every_read_file_to_on_read`: cold でも cache hit でも、generated・build tag で外したファイルを含めて渡し、名前で外した test は渡さないこと。
 
+事前レビューで、入れ子の `Scope::enter` が `RELEASED` と `OFFERS_CLOSED` を解除していたことが分かりました。同じプロセスで並列に走るテストや、鍵を作った後の別の load で scope に入ると、まだ走っている format スレッドが鍵より古いバイト列を offer できてしまいます。そこで、store を開け直すのは外側の scope（他に生きている scope が無いとき）だけにしました。入れ子の scope は disk を読みます。CLI の 1 回の run と watch の各 pass は外側の scope から始まるので、挙動は変わりません。
+
 **次の候補**:
 
 - dep-hash registry の鍵（graph key）の stat、10ms。依存の全ファイルの size+mtime を毎回 stat します。代替の syscall は V9-69 で NO-GO でした。module cache と GOROOT のファイルを不変とみなして stat を省く案は、キャッシュの意味論の変更です。#282（root の size+mtime）と同じく、オーナーの判断が要ります。

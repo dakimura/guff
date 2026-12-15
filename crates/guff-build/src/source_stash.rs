@@ -23,13 +23,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
-/// Set by [`release`], cleared by [`Scope::enter`]: once the type check has
-/// released the store, nothing [`offer`]ed can still find a reader, so it is
-/// not kept through analyze (where peak RSS is).
+/// Set by [`release`], cleared by the outermost [`Scope::enter`]: once the
+/// type check has released the store, nothing [`offer`]ed can still find a
+/// reader, so it is not kept through analyze (where peak RSS is).
 static RELEASED: AtomicBool = AtomicBool::new(false);
 
-/// Set by [`peek_for_key`], cleared by [`Scope::enter`]: no [`offer`] is
-/// kept once the issue cache has started keying files.
+/// Set by [`peek_for_key`], cleared by the outermost [`Scope::enter`]: no
+/// [`offer`] is kept once the issue cache has started keying files.
 static OFFERS_CLOSED: AtomicBool = AtomicBool::new(false);
 
 /// Entries are shared so [`peek`] can run its closure outside the lock: the
@@ -46,10 +46,20 @@ fn store() -> &'static Mutex<HashMap<PathBuf, Arc<Vec<u8>>>> {
 pub struct Scope(());
 
 impl Scope {
+    /// Only the outermost scope (no other one alive) reopens the store. A
+    /// nested or concurrent scope (another load inside the same run, or a
+    /// parallel test in the same process) entered after the cache keyed its
+    /// files must not let a still-running format thread offer older bytes
+    /// than the key saw, nor keep bytes past [`release`]; such a scope just
+    /// reads the disk.
     pub fn enter() -> Self {
-        ACTIVE.fetch_add(1, Ordering::SeqCst);
-        RELEASED.store(false, Ordering::SeqCst);
-        OFFERS_CLOSED.store(false, Ordering::SeqCst);
+        let mut store = store().lock().unwrap_or_else(|e| e.into_inner());
+        if ACTIVE.fetch_add(1, Ordering::SeqCst) == 0 {
+            RELEASED.store(false, Ordering::SeqCst);
+            OFFERS_CLOSED.store(false, Ordering::SeqCst);
+            // Left by a scope that ended while an offer was in flight.
+            store.clear();
+        }
         Scope(())
     }
 }
@@ -262,10 +272,25 @@ mod tests {
             assert_eq!(peek(&q, |b| b.len()), None);
             put(q.clone(), b"too late".to_vec());
             assert_eq!(peek(&q, |b| b.len()), None);
-            // A new load (watch mode) accepts offers again.
-            let _t = Scope::enter();
+            // A nested scope (another load in the same run, or a parallel
+            // test) does not reopen a released or keyed store ...
+            {
+                let _t = Scope::enter();
+                offer(q.clone(), b"nested".to_vec());
+                put(q.clone(), b"nested".to_vec());
+                assert_eq!(read(&q).unwrap(), b"package disk\n");
+            }
+        }
+        // ... a new outermost load (watch mode) accepts offers again.
+        {
+            let q = dir.join("b.go");
+            let _s = Scope::enter();
             offer(q.clone(), b"next load".to_vec());
             assert_eq!(read(&q).unwrap(), b"next load");
+            assert_eq!(peek_for_key(&q, |b| b.len()), None);
+            let _t = Scope::enter();
+            offer(q.clone(), b"after key".to_vec());
+            assert_eq!(read(&q).unwrap(), b"package disk\n");
             let _ = std::fs::remove_file(&q);
         }
         // A missing file still reports the read error.
