@@ -975,12 +975,13 @@ impl IssueCache {
                 return Ok(*h);
             }
         }
-        // Hash the bytes the type checker will see (see `source_stash::peek`).
-        // While they are in hand, note whether they could hold a `//nolint`:
-        // the nolint index would otherwise read the file again only to find
-        // out (PERF V9-80).
+        // Hash the bytes the type checker will see (see
+        // `source_stash::peek_for_key`): the listing's or the format checks'
+        // read when either is stashed (PERF V9-83). While they are in hand,
+        // note whether they could hold a `//nolint`: the nolint index would
+        // otherwise read the file again only to find out (PERF V9-80).
         let digest = |b: &[u8]| (*blake3::hash(b).as_bytes(), nolint_finder().find(b).is_some());
-        let entry = match guff_packages::source_stash::peek(path, digest) {
+        let entry = match guff_packages::source_stash::peek_for_key(path, digest) {
             Some(entry) => entry,
             None => digest(&fs::read(path)?),
         };
