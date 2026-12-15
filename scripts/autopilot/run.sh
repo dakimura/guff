@@ -226,6 +226,7 @@ run_claude() {
       break
     fi
     if [[ -f "$STATE/STOP-NOW" ]]; then kill -TERM "$pid" 2>/dev/null; break; fi
+    battery_watch
     sleep 15
   done
   wait "$pid" 2>/dev/null
@@ -571,6 +572,11 @@ MAX_WIRED_PCT="${AUTOPILOT_MAX_WIRED_PCT:-50}"   # above this, probe before spen
 HARD_WIRED_PCT="${AUTOPILOT_HARD_WIRED_PCT:-80}" # above this, pause without probing
 WIRED_PROBE_STEP="${AUTOPILOT_WIRED_PROBE_STEP:-3}" # re-probe after this many more points
 WIRED_RETRY_SECS=$(( 6 * 3600 ))                 # a failed probe is retried this often
+# Battery: `caffeinate -ims` does not hold a MacBook awake on battery once the lid is
+# closed or the charge runs low. 12-11 (lid closed, 5 h) and 12-12 (Low Power Sleep then
+# hibernate, 27 h) a worker was frozen mid-iteration that way. So on battery the driver
+# does not start an iteration, and tells the human as soon as the power goes. 1 = ignore.
+ALLOW_BATTERY="${AUTOPILOT_ALLOW_BATTERY:-0}"
 
 spent_today() {
   awk -F'\t' -v d="$(date +%F)" 'index($1, d) == 1 { c = $4; gsub(/\$/, "", c); t += c }
@@ -616,6 +622,36 @@ pause_wired() {  # $1 wired %, $2 why
     notify "wired memory $1%: reboot the Mac; autopilot is waiting"
   fi
   status "paused: wired memory $1% — $2 (reboot needed); rechecking every 30 min"
+}
+
+# "Battery Power" / "AC Power"; empty on a Mac without a battery (counts as AC).
+on_battery() { [[ "$ALLOW_BATTERY" != 1 ]] && pmset -g batt 2>/dev/null | head -1 | grep -q "'Battery Power'"; }
+battery_pct() { pmset -g batt 2>/dev/null | grep -Eo '[0-9]+%' | head -1; }
+
+# Notify once per unplugging (also called every 15 s while a session runs, so the
+# human hears of it while the Mac is still awake); note the return of AC power.
+battery_watch() {
+  if on_battery; then
+    [[ -f "$STATE/battery-noted" ]] && return 0
+    touch "$STATE/battery-noted"
+    note "on battery power ($(battery_pct)): plug in the Mac — on battery it sleeps with the lid closed or when low, and the loop freezes; no new iteration starts until AC is back"
+    notify "on battery ($(battery_pct)): plug in the Mac — autopilot pauses before the next iteration"
+  elif [[ -f "$STATE/battery-noted" ]]; then
+    rm -f "$STATE/battery-noted"
+    note "AC power back; resuming"
+  fi
+  return 0
+}
+
+# Wait (no tokens) until AC power is back. 0 = back (or 30 min passed), 1 = STOP.
+nap_for_ac() {
+  local end=$(( $(date +%s) + 1800 ))
+  while on_battery && (( $(date +%s) < end )); do
+    stopping && return 1
+    status "paused: on battery power ($(battery_pct)) — plug in the Mac; resumes on AC (no tokens spent)"
+    sleep 30
+  done
+  return 0
 }
 
 human_decisions() { local n; n="$(grep -c '^### HUMAN-DECISION' "$STATE/journal.md" 2>/dev/null)"; echo "${n:-0}"; }
@@ -683,6 +719,12 @@ preflight() {
     fi
     status "paused: daily budget \$$spent/\$$DAILY_USD — until $(date -r "$until" '+%F %T')"
     nap $(( until - $(date +%s) )) || return 2
+    return 1
+  fi
+  battery_watch
+  if on_battery; then
+    nap_for_ac || return 2
+    battery_watch
     return 1
   fi
   w="$(wired_pct)"
