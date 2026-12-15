@@ -3267,7 +3267,46 @@ format check は、`self_hash` が読むのと同じ root のファイルを、1
 **次の候補**:
 
 - dep-hash registry の鍵（graph key）の stat、10ms。依存の全ファイルの size+mtime を毎回 stat します。代替の syscall は V9-69 で NO-GO でした。module cache と GOROOT のファイルを不変とみなして stat を省く案は、キャッシュの意味論の変更です。#282（root の size+mtime）と同じく、オーナーの判断が要ります。
-- startup 前の約 4ms（`guff version` 単体で 3.7ms）。
+- startup 前の約 4ms（`guff version` 単体で 3.7ms）。→ 2026-12-16 に V9-84 で約 0.5〜1ms を回収。
+
+### V9-84 — `--watch` にしか使わない CoreFoundation／CoreServices を delay-init にする（**完了 / 2026-12-16。`guff version` の wall −9.6%、キャッシュの効いた run の wall −1.5〜−4.3%**）
+
+V9-83 の「次の候補」にあった startup の約 4ms を切り分けました。空の Rust バイナリ（`println!` だけ）と `guff version` を比べると、次のとおりでした。
+
+| バイナリ | wall の中央値 | instructions |
+|---|---:|---:|
+| 空の Rust バイナリ | 1.83ms | 14.8M |
+| 同じものに CoreFoundation＋CoreServices をリンク | 2.60ms | 26.4M |
+| 同じものに 2 つを `-delay_framework` でリンク | 2.14ms | 23.3M |
+| `guff version`（main） | 3.35ms | 37.9M |
+
+- exec とリンクを除いた差のうち 0.75ms・11.5M 命令は、2 つの framework の読み込みと初期化です。
+- `nm -um` で見ると、2 つから引いている 30 シンボルは、どれも fsevent-sys（notify の FSEvents backend）のものです。使うのは `--watch` だけです。
+- 残りの約 11M 命令は 27MB のバイナリの bind・rebase と std の初期化です。今回は触りません。
+
+**変更**: `crates/guff-lint/build.rs` は、macOS で `cc` による試しのリンクが `-Wl,-delay_framework,…` を受け付けたときだけ、bin に 2 つの `-delay_framework` を渡します。
+
+- dyld は、framework に最初に呼び出しが入ったときに初期化子を走らせます。load command は残るので、`--watch` の動作は変わりません。
+- 古い Apple の ld はこのフラグを知りません。そこで probe に失敗したら何も足さず、従来のリンクにします。
+- `LC_LOAD_DYLIB` の delay-init は、timestamp 欄の marker と flags で表されます。この flag を知らない古い dyld は、名前の offset を読んで、従来どおり即座に読み込むはずです（macOS 26 以前の実機では未確認です）。
+- `otool -l target/release/guff` で、2 つに `options delay-init` が付いていることを確認しました。
+
+**実測**（release 2 本。各バイナリが自分の GUFF_CACHE を持ち、3 回温めました。8 ラウンドで順序を入れ替え、各バイナリを 4 回続けて走らせて 1 回目を捨てました。load 1.9〜3.7）:
+
+| | main wall | after wall | Δwall | Δinstructions |
+|---|---:|---:|---:|---:|
+| `guff version` | 5.41ms | 4.90ms | −9.6% | −7.6% |
+| cobra（warm） | 16.16ms | 15.47ms | −4.3% | −1.8% |
+| controller-runtime（warm） | 29.13ms | 28.29ms | −2.9% | −0.4% |
+| prometheus（warm） | 42.70ms | 41.72ms | −2.3% | −0.03% |
+| cluster-api（warm） | 49.48ms | 48.74ms | −1.5% | −0.3% |
+
+- 削れる命令は 1 run あたり約 3M です。wall では 0.5〜1ms で、初期化子の命令数以上に効きます（framework の page fault と、objc・CF の runtime の起動が消えるためです）。
+- 出力の同一性: cobra、prometheus、kratos の cold→warm の stdout と stderr（秒数を除く）がバイト一致しました。
+- `--watch` は、ファイルを書き換えると pass #2 が走ることを確認しました（FSEvents の呼び出しで framework が初期化されます）。
+- そのとき、表示される source 行が古い内容のまま（`a = 1` を `b = 2` に替えても `a = 1`）でした。main のバイナリでも同じなので、この変更とは別の既存の欠陥です（未修正）。
+
+**次の候補**: 残る startup の約 1ms（空の Rust バイナリとの差の残り約 11M 命令）は、バイナリの大きさに比例する bind・rebase が主な候補です。測ってから判断してください。
 
 ## 4. 次のセッションへの引き継ぎ
 
