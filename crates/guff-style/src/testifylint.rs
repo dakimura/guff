@@ -194,7 +194,7 @@ fn enabled_checkers(opts: &TestifylintOptions) -> HashSet<String> {
 struct Finding {
     pos: u32,
     message: String,
-    edits: Vec<TextEdit>,
+    fixes: Vec<SuggestedFix>,
 }
 
 impl Finding {
@@ -202,15 +202,35 @@ impl Finding {
         Self {
             pos,
             message,
-            edits: Vec::new(),
+            fixes: Vec::new(),
         }
     }
 
-    fn with_edits(pos: u32, message: String, edits: Vec<TextEdit>) -> Self {
+    /// One `analysis.SuggestedFix` worded `fix_message` (upstream words every
+    /// fix; the json printer shows it). No edits means no fix at all — upstream
+    /// leaves `SuggestedFixes` nil rather than attach an empty one.
+    fn with_edits(pos: u32, message: String, fix_message: String, edits: Vec<TextEdit>) -> Self {
+        let fixes = if edits.is_empty() {
+            Vec::new()
+        } else {
+            vec![SuggestedFix {
+                message: fix_message,
+                text_edits: edits,
+            }]
+        };
         Self {
             pos,
             message,
-            edits,
+            fixes,
+        }
+    }
+
+    /// Several fixes on one diagnostic (`newRemoveFnAndUseDiagnostic`).
+    fn with_fixes(pos: u32, message: String, fixes: Vec<SuggestedFix>) -> Self {
+        Self {
+            pos,
+            message,
+            fixes,
         }
     }
 }
@@ -1349,8 +1369,19 @@ fn report_use_fix(
     pending.push(Finding::with_edits(
         call.call.pos().0 as u32,
         msg,
+        replace_fix_message(call, proposed),
         edits,
     ));
+}
+
+/// `newSuggestedFuncReplacement`'s message: ``Replace `<Fn.Name>` with `<proposed>` ``,
+/// the proposed name taking an `f` when the assertion is a formatted one.
+fn replace_fix_message(call: &CallMeta<'_>, proposed: &str) -> String {
+    format!(
+        "Replace `{}` with `{}`",
+        call.fn_name,
+        proposed_fn_name(call, proposed)
+    )
 }
 
 fn report_use(checker: &str, call: &CallMeta<'_>, proposed: &str, pending: &mut Vec<Finding>) {
@@ -1377,6 +1408,7 @@ fn report_msg_rename(
     pending.push(Finding::with_edits(
         call.call.pos().0 as u32,
         format!("{checker}: {body}"),
+        replace_fix_message(call, proposed),
         vec![rename_edit(call, proposed)],
     ));
 }
@@ -1542,6 +1574,7 @@ fn check_bool_compare(
                     pending.push(Finding::with_edits(
                         call.call.pos().0 as u32,
                         "bool-compare: need to simplify the assertion".to_string(),
+                        "Simplify the assertion".to_string(),
                         vec![one_arg_edit(expr, surviving)],
                     ));
                     return;
@@ -1571,6 +1604,7 @@ fn check_bool_compare(
                     pending.push(Finding::with_edits(
                         call.call.pos().0 as u32,
                         "bool-compare: need to simplify the assertion".to_string(),
+                        "Simplify the assertion".to_string(),
                         vec![one_arg_edit(expr, surviving)],
                     ));
                     return;
@@ -1606,6 +1640,7 @@ fn report_remove_sprintf(
     pending.push(Finding::with_edits(
         call.call.pos().0 as u32,
         "formatter: remove unnecessary fmt.Sprintf".to_string(),
+        "Remove `fmt.Sprintf`".to_string(),
         vec![edit],
     ));
 }
@@ -1623,6 +1658,7 @@ fn report_remove_len(
     pending.push(Finding::with_edits(
         call.call.pos().0 as u32,
         format!("{checker}: remove unnecessary len"),
+        "Remove `len`".to_string(),
         vec![edit],
     ));
 }
@@ -2099,6 +2135,7 @@ fn check_regexp(pass: &Pass<'_>, call: &CallMeta<'_>, pending: &mut Vec<Finding>
         pending.push(Finding::with_edits(
             call.call.pos().0 as u32,
             "regexp: remove unnecessary regexp.MustCompile".to_string(),
+            "Remove `regexp.MustCompile`".to_string(),
             vec![edit],
         ));
     }
@@ -2379,6 +2416,7 @@ fn check_expected_actual(
         pending.push(Finding::with_edits(
             call.call.pos().0 as u32,
             "expected-actual: need to reverse actual and expected values".to_string(),
+            "Reverse actual and expected values".to_string(),
             vec![edit],
         ));
     }
@@ -2911,7 +2949,9 @@ fn check_formatter_not_fmt(
             // msgAndArgs, args...)`: unwrap the Sprintf and rename in one go.
             let refs: Vec<&Expr> = args.iter().collect();
             let proposed = format!("{}f", call.fn_name);
-            pending.push(Finding::with_edits(
+            // Two fixes, as upstream: `newSuggestedFuncRemoving` then
+            // `newSuggestedFuncReplacement`.
+            pending.push(Finding::with_fixes(
                 call.call.pos().0 as u32,
                 format!(
                     "formatter: remove unnecessary fmt.Sprintf and use {}.{}",
@@ -2919,8 +2959,19 @@ fn check_formatter_not_fmt(
                     proposed_fn_name(call, &proposed)
                 ),
                 vec![
-                    arg_edit(pass, msg_and_args.pos().0, msg_and_args.end().0, &refs),
-                    rename_edit(call, &proposed),
+                    SuggestedFix {
+                        message: "Remove `fmt.Sprintf`".to_string(),
+                        text_edits: vec![arg_edit(
+                            pass,
+                            msg_and_args.pos().0,
+                            msg_and_args.end().0,
+                            &refs,
+                        )],
+                    },
+                    SuggestedFix {
+                        message: replace_fix_message(call, &proposed),
+                        text_edits: vec![rename_edit(call, &proposed)],
+                    },
                 ],
             ));
         } else {
@@ -2943,6 +2994,7 @@ fn check_formatter_not_fmt(
                 pending.push(Finding::with_edits(
                     call.call.pos().0 as u32,
                     "formatter: empty message".into(),
+                    "Remove empty message".to_string(),
                     edits,
                 ));
                 return;
@@ -2960,6 +3012,7 @@ fn check_formatter_not_fmt(
                 call.call.pos().0 as u32,
                 "formatter: do not use non-string value as first element (msg) of msgAndArgs"
                     .to_string(),
+                "Introduce \"%+v\" as the message".to_string(),
                 vec![TextEdit {
                     pos: msg_and_args.pos().0 as u32,
                     end: msg_and_args.end().0 as u32,
@@ -3026,6 +3079,7 @@ fn check_formatter_fmt(
         pending.push(Finding::with_edits(
             call.call.pos().0 as u32,
             "formatter: empty message".into(),
+            format!("Remove empty message and use `{}`", call.fn_name_trimmed),
             edits,
         ));
         return;
@@ -3223,6 +3277,7 @@ fn check_suite_dont_use_pkg(
     pending.push(Finding::with_edits(
         call.call.pos().0 as u32,
         format!("suite-dont-use-pkg: use {new_selector}.{}", call.fn_name),
+        format!("Replace `{}` with `{new_selector}`", call.selector_x),
         edits,
     ));
 }
@@ -3252,6 +3307,7 @@ fn check_suite_extra_assert_call(
                     "suite-extra-assert-call: use an explicit {}.Assert().{}",
                     x.name, call.fn_name
                 ),
+                "Add `Assert()` call".to_string(),
                 vec![TextEdit {
                     pos: at,
                     end: at,
@@ -3286,6 +3342,7 @@ fn check_suite_extra_assert_call(
                     expr_string(pass, &se.x),
                     call.fn_name
                 ),
+                "Remove `Assert()` call".to_string(),
                 vec![edit],
             ));
         }
@@ -3458,6 +3515,10 @@ fn check_suite_broken_parallel(
                     Some(edit) => pending.push(Finding::with_edits(
                         call.pos().0 as u32,
                         msg,
+                        format!(
+                            "Remove `{}` call",
+                            expr_string(pass, &Expr::CallExpr(call.clone()))
+                        ),
                         vec![edit],
                     )),
                     None => pending.push(Finding::new(call.pos().0 as u32, msg)),
@@ -3551,6 +3612,7 @@ fn check_suite_thelper(pass: &Pass<'_>, fd: &FuncDecl, pending: &mut Vec<Finding
     pending.push(Finding::with_edits(
         fd.ty.func.0 as u32,
         format!("suite-thelper: suite helper method must start with {helper_call}"),
+        format!("Insert `{helper_call}`"),
         vec![TextEdit {
             pos: at,
             end: at,
@@ -4804,19 +4866,16 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Finding {
             pos,
             message,
-            edits,
+            fixes,
         } = finding;
-        if edits.is_empty() {
+        if fixes.is_empty() {
             pass.reportf(pos, &message);
             continue;
         }
         pass.report(Diagnostic {
             pos,
             message,
-            suggested_fixes: vec![SuggestedFix {
-                message: String::new(),
-                text_edits: edits,
-            }],
+            suggested_fixes: fixes,
             ..Diagnostic::default()
         });
     }
