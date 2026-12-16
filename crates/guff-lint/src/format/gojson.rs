@@ -1,7 +1,8 @@
 //! JSON bytes as Go's `json.NewEncoder(w).Encode(v)` writes them.
 //!
 //! golangci's json, sarif and code-climate printers all use a default
-//! `json.Encoder`, which (unlike `serde_json`) has `EscapeHTML` on: `<`, `>`
+//! `json.Encoder`, and the html printer's `html/template` calls
+//! `json.Marshal`. Both (unlike `serde_json`) have `EscapeHTML` on: `<`, `>`
 //! and `&` inside strings become `\u003c`, `\u003e` and `\u0026`. It also
 //! always escapes U+2028 and U+2029, and ends the value with one newline.
 //! Everything else serde_json already writes the way Go does (`\n` `\r` `\t`
@@ -14,11 +15,18 @@ use serde::Serialize;
 
 /// Serialize `value` and write it, plus the trailing newline, Go-style.
 pub(crate) fn encode<T: Serialize + ?Sized>(w: &mut dyn Write, value: &T) -> io::Result<()> {
+    let mut out = marshal(value)?;
+    out.push(b'\n');
+    w.write_all(&out)
+}
+
+/// The bytes of Go's `json.Marshal(v)`: the same escaping as [`encode`],
+/// without the trailing newline.
+pub(crate) fn marshal<T: Serialize + ?Sized>(value: &T) -> io::Result<Vec<u8>> {
     let raw = serde_json::to_vec(value).map_err(io::Error::other)?;
     let mut out = Vec::with_capacity(raw.len() + 1);
     escape_html_into(&raw, &mut out);
-    out.push(b'\n');
-    w.write_all(&out)
+    Ok(out)
 }
 
 /// Rewrite serde_json output so it matches Go's `EscapeHTML` encoding.
