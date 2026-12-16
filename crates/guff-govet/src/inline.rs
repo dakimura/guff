@@ -17,7 +17,7 @@
 //! Package load uses `Mode::NONE`, which drops lead comments after the package
 //! clause, so local `//go:fix` discovery re-parses with `PARSE_COMMENTS`.
 
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 /// A finding, and the edits that inline it when there are any. The two
 /// `cannot inline` arms below carry an empty list: upstream reports those
@@ -209,7 +209,7 @@ fn go_fix_const_names(file: &guff::ast::File) -> Vec<(String, String)> {
 }
 
 fn collect_inlinable_consts(pass: &Pass<'_>) -> HashMap<ObjectId, String> {
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return out;
     };
@@ -337,7 +337,7 @@ fn inline_target(
     }
     let set = local.get_or_insert_with(|| {
         if !package_has_go_fix_inline(pass) {
-            return HashMap::new();
+            return HashMap::default();
         }
         collect_inlinable_consts(pass)
     });
@@ -432,7 +432,7 @@ fn dir_gofix_inline_funcs(dir: &std::path::Path) -> std::sync::Arc<HashSet<Strin
         }
     }
 
-    let mut names: HashSet<String> = HashSet::new();
+    let mut names: HashSet<String> = HashSet::default();
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -892,7 +892,7 @@ struct DepDecls<'p> {
 impl<'p> DepDecls<'p> {
     fn new(root: &'p guff_analysis::Package) -> Self {
         DepDecls {
-            by_pkg: HashMap::new(),
+            by_pkg: HashMap::default(),
             walk: ImportWalk::new(root),
         }
     }
@@ -931,8 +931,8 @@ impl<'p> ImportWalk<'p> {
     fn new(root: &'p guff_analysis::Package) -> Self {
         ImportWalk {
             queue: vec![root],
-            seen: HashSet::new(),
-            first: HashMap::new(),
+            seen: HashSet::default(),
+            first: HashMap::default(),
         }
     }
 
@@ -961,7 +961,7 @@ impl<'p> ImportWalk<'p> {
 fn dependency_inline_decls(walk: &mut ImportWalk<'_>, path: &str) -> Decls {
     use std::sync::{Arc, Mutex};
     static CACHE: OnceLock<Mutex<HashMap<String, Decls>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::default()));
     if let Some(hit) = cache.lock().unwrap().get(path) {
         return hit.clone();
     }
@@ -970,8 +970,8 @@ fn dependency_inline_decls(walk: &mut ImportWalk<'_>, path: &str) -> Decls {
         Some(pkg) => &pkg.compiled_go_files,
         None => &[],
     };
-    let mut out = HashSet::new();
-    let mut consts = HashMap::new();
+    let mut out = HashSet::default();
+    let mut consts = HashMap::default();
     for file in files {
         // The seed already read most dependency files; its hint is the same
         // `go:fix` probe as below, so a file it rules out need not be opened.
@@ -1028,7 +1028,7 @@ fn go_fix_alias_names(file: &guff::ast::File) -> Vec<String> {
 /// The alias `TypeName`s in the package under analysis that carry the
 /// directive.
 fn collect_inlinable_aliases(pass: &Pass<'_>) -> HashSet<ObjectId> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return out;
     };
@@ -1122,7 +1122,7 @@ fn inlinable_alias(
     }
     let set = local.get_or_insert_with(|| {
         if !package_has_go_fix_inline(pass) {
-            return HashSet::new();
+            return HashSet::default();
         }
         collect_inlinable_aliases(pass)
     });
@@ -1157,7 +1157,7 @@ fn can_import(from: &str, to: &str) -> bool {
 /// (including `t` itself). The same name may appear more than once.
 /// (Go: `typenames`.)
 fn typenames(arena: &guff_types::TypeArena, t: TypeId, out: &mut Vec<ObjectId>) {
-    typenames_seen(arena, t, out, &mut HashSet::new());
+    typenames_seen(arena, t, out, &mut HashSet::default());
 }
 
 fn typenames_seen(
@@ -1369,7 +1369,7 @@ fn report_alias_inline(
     let mut tns = Vec::new();
     typenames(arena, rhs, &mut tns);
 
-    let mut prefixes: HashMap<guff_types::PackageId, String> = HashMap::new();
+    let mut prefixes: HashMap<guff_types::PackageId, String> = HashMap::default();
     let mut import_edits: Vec<TextEdit> = Vec::new();
     for tn in tns {
         if type_param_objs.contains(&tn) {
@@ -1462,7 +1462,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .clone();
 
     // Idents that appear as SelectorExpr.Sel are reported via the selector.
-    let mut selector_sels = HashSet::new();
+    let mut selector_sels = HashSet::default();
     inspect.preorder_typed(node_mask!(SelectorExpr), pass.files(), |n| {
         if let NodeRef::SelectorExpr(sel) = n {
             selector_sels.insert(sel.sel.id);
@@ -1472,7 +1472,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // `A[int]` / `A[K, V]`: the use expression upstream spans and types is the
     // index expression, not the `A` inside it. Key them by the id of their
     // operand so the Ident/SelectorExpr arms can widen.
-    let mut indexed: HashMap<u32, (u32, Expr)> = HashMap::new();
+    let mut indexed: HashMap<u32, (u32, Expr)> = HashMap::default();
     inspect.preorder_typed(
         node_mask!(IndexExpr, IndexListExpr),
         pass.files(),
