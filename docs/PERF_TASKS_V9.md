@@ -3288,6 +3288,7 @@ V9-83 の「次の候補」にあった startup の約 4ms を切り分けまし
 
 - dyld は、framework に最初に呼び出しが入ったときに初期化子を走らせます。load command は残るので、`--watch` の動作は変わりません。
 - 古い Apple の ld はこのフラグを知りません。そこで probe に失敗したら何も足さず、従来のリンクにします。
+- probe は既定の `cc` で試します。`RUSTC_LINKER`（lld や zig のラッパーなど）が設定されているときは、実際に走る linker を試せないので付けません。`RUSTC_LINKER`・`CC`・`DEVELOPER_DIR`・`SDKROOT` が変わったら build script を走らせ直し、古い probe 結果が残らないようにしています。
 - `LC_LOAD_DYLIB` の delay-init は、timestamp 欄の marker と flags で表されます。この flag を知らない古い dyld は、名前の offset を読んで、従来どおり即座に読み込むはずです（macOS 26 以前の実機では未確認です）。
 - `otool -l target/release/guff` で、2 つに `options delay-init` が付いていることを確認しました。
 

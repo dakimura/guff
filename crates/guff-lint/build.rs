@@ -45,8 +45,18 @@ fn main() {
 /// dyld that does not know the flag loads them eagerly as before.
 ///
 /// Older Apple linkers do not accept the flag, so it is added only when a
-/// probe link with it succeeds.
+/// probe link with it succeeds. The probe runs the default `cc`; when a
+/// custom linker is configured (`RUSTC_LINKER`, e.g. lld or a zig wrapper)
+/// it would not test the linker that actually runs, so the flag is left
+/// off. The env vars that pick the toolchain re-run the probe when they
+/// change, so a cached result never outlives a linker switch.
 fn delay_init_watch_frameworks() {
+    for var in ["RUSTC_LINKER", "CC", "DEVELOPER_DIR", "SDKROOT"] {
+        println!("cargo:rerun-if-env-changed={var}");
+    }
+    if std::env::var_os("RUSTC_LINKER").is_some() {
+        return;
+    }
     let Some(out) = std::env::var_os("OUT_DIR") else {
         return;
     };
