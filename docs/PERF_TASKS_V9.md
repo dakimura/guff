@@ -3433,6 +3433,51 @@ V9-86 の「次の候補」の 3 つ目です。warm run は root package ごと
 
 **次の候補**: entry の JSON parse（cluster-api で 1MB）は残っています。診断の多い repo でしか効きません。critical path の残り（dep-hash の graph key の stat 約 9ms、native list の JSON parse 2.3ms）は V9-86 に書いたとおりです。
 
+### V9-88 — native list cache の parse と復元を package ごとに並列にする（**NO-GO / 2026-12-17。try_load は −2.8ms だが wall は ±1%、instructions +1.0〜1.6%**）
+
+V9-86 の「次の候補」にあった、native list cache（cluster-api で 3.7MB）の parse です。
+
+**上限**（V9-80 の「仕事を倍にする」）: `try_load` の `from_slice` と `into_driver_response` を `black_box` で 2 回走らせました。結果は次のとおりで、GO と判断して着手しました。
+
+| | Δwall | Δinstructions |
+|---|---:|---:|
+| cluster-api | +8.2%（44.05 → 47.65ms） | +6.0% |
+| prometheus | +11%（38.25 → 42.44ms） | +6.6% |
+| cobra | ±0 | ±0 |
+
+**試したこと**:
+
+外側の文書は `packages` を `&RawValue` のまま読み、各 package の parse と `into_package` を rayon に載せました。
+
+1. **stub を `OnceLock` で共有し、package ごとに `par_iter` する。** 区間は 5.2ms → 3.8ms でしたが、タスクの CPU 合計は 12〜17ms（逐次の 3 倍）でした。deps の `Arc<str>` clone（約 37 万回）が、共有された約 1.7k 個の参照カウントを 4 スレッドで取り合っています（memory: contention-invisible-to-instructions-retired）。
+2. **parse だけを並列にし、`into_package` は逐次にする。** parse は 0.65ms に縮みましたが、変換が逐次 3.0ms で残りました。warm の復元の大半は parse ではなく、この Arc clone と HashMap の構築です。
+3. **連続したチャンク（スレッド数 × 1〜3）ごとに `dep_names` の Arc 表と stub を別に持たせる。** 競合が消え、`try_load` 全体は 6.3ms → 3.3〜3.6ms になりました（外側の RawValue の走査に 1.1ms が残ります）。
+
+**end-to-end**（release 2 本。各バイナリが自分の GUFF_CACHE を持ちます。交互 5〜6 ラウンド、各 3 連続で 1 回目を捨てた中央値です）:
+
+| | Δwall | Δinstructions |
+|---|---:|---:|
+| cluster-api | −0.7%（44.04 → 43.71ms） | +1.4% |
+| prometheus | −0.3% | +1.6% |
+| buildkit | −0.9% | +1.0% |
+
+**なぜ効かないか**（stderr の到着時刻。cluster-api、5 回の中央値）:
+
+- load_graph の終了は 19.2ms → 18.3ms で、約 1ms 早まりました。
+- 次の dep-hash registry の鍵（graph key の stat）の終了は 27.5ms → 27.2ms で、ほとんど変わりません。stat の区間が 8.3ms → 8.9ms に延びています。
+- format check の read+filter の CPU 合計は 20ms → 29ms に増えました。load_graph が早く終わった分だけ、graph key の stat と format check の読み込みが重なっています。
+
+V9-86 の「I/O の総量を減らさない限り、区間を詰めても後ろで相殺される」と同じ形です。仕事を足すと全体が遅れますが、CPU の区間を詰めても、後ろの I/O 区間が format check の I/O と重なるだけで、終了時刻は変わりません。warm の critical path は CPU ではなく、`open`／`stat` の本数で決まっています。
+
+**次の候補（上限を測りました。オーナーの判断待ちです）**: graph key の stat のうち、`$GOMODCACHE` と GOROOT のファイルを stat しない案です。試作では、パスがこの 2 つの prefix で始まるファイルを stat せず、パスだけを hash しました（パスには module の `@version` が入ります。GOROOT の版は、実装するなら toolchain の hash で鍵に入れます）。
+
+| | Δwall | Δinstructions |
+|---|---:|---:|
+| cluster-api | −7.5%（44.07 → 40.76ms） | −7.4% |
+| prometheus | −14.6%（38.11 → 32.56ms） | −16.2% |
+
+cluster-api の graph に載るファイルは 13.7k 本で、内訳は module cache 11.3k、GOROOT 1.3k、repo 1.0k です。これはキャッシュの意味論の変更です。module cache を手で書き換えると、検出されなくなります。V9-4 と V9-86 の付記、#282 と同じ扱いにし、オーナーへの質問（needs-human）にしました。コードはこの PR に入れていません。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
