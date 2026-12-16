@@ -37,7 +37,7 @@ body:
     attributes:
       label: Versions
       description: guff, golangci-lint, Go, operating system, and architecture.
-      placeholder: guff 0.10.0, golangci-lint v2.x, go1.27.1, Linux amd64
+      placeholder: guff 0.10.0, golangci-lint v2.x, go1.27.5, Linux amd64
     validations:
       required: true
 

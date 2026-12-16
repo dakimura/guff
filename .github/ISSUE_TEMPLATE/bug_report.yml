@@ -32,7 +32,7 @@ body:
     attributes:
       label: Environment
       description: Operating system, architecture, and Go version.
-      placeholder: macOS 15 arm64, go1.27.1
+      placeholder: macOS 15 arm64, go1.27.5
     validations:
       required: true
 
