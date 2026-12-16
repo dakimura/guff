@@ -15,7 +15,8 @@
 //! `--watch` (notify's FSEvents backend). Loading and initializing the two
 //! frameworks costs about 0.75ms on every launch, so they are marked
 //! delay-initialized when the linker supports it (see
-//! `delay_init_watch_frameworks`). Other targets: no-op.
+//! `delay_init_watch_frameworks`). On Apple silicon the binary is also
+//! linked with chained fixups (see `chained_fixups`). Other targets: no-op.
 
 use embed_manifest::manifest::{ActiveCodePage, Setting};
 use embed_manifest::{embed_manifest, new_manifest};
@@ -31,8 +32,66 @@ fn main() {
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         delay_init_watch_frameworks();
+        if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("aarch64") {
+            chained_fixups();
+        }
     }
     println!("cargo:rerun-if-changed=build.rs");
+}
+
+/// Links the arm64 macOS binary with chained fixups (PERF V9-85).
+///
+/// rustc's aarch64-apple-darwin target sets the minimum OS to 11.0, and
+/// Apple's linker only switches to chained fixups by default from 12.0, so
+/// the binary otherwise carries classic rebase/bind opcodes
+/// (`LC_DYLD_INFO_ONLY`). dyld then walks every pointer in the 670KB of
+/// `__DATA_CONST` before `main` and dirties each page it touches. With
+/// `LC_DYLD_CHAINED_FIXUPS` the fixups are applied per page as pages are
+/// first used: about 3.5M fewer instructions, 84 fewer pages and 0.12ms
+/// less wall on every launch.
+///
+/// Only aarch64: every arm64 Mac runs macOS 11 or later, whose dyld reads
+/// chained fixups. The x86_64 target's minimum OS is 10.12, whose dyld does
+/// not, and the linker accepts `-fixup_chains` there without complaint, so
+/// it would produce a binary that cannot launch on those systems.
+///
+/// The probe is the same as `delay_init_watch_frameworks`: link a trivial
+/// program with the flag using the default `cc`, and leave the flag off when
+/// it fails (an old linker) or a custom linker is configured.
+fn chained_fixups() {
+    if std::env::var_os("RUSTC_LINKER").is_some() {
+        return;
+    }
+    let ok = probe_link(
+        "fixup_probe",
+        &["-arch", "arm64", "-mmacosx-version-min=11.0", "-Wl,-fixup_chains"],
+    );
+    if ok {
+        println!("cargo:rustc-link-arg-bins=-Wl,-fixup_chains");
+    }
+}
+
+/// Links `int main(void) { return 0; }` with the default `cc` and `args`;
+/// true when the link succeeds. `name` keeps the probes' files apart in
+/// `OUT_DIR`.
+fn probe_link(name: &str, args: &[&str]) -> bool {
+    let Some(out) = std::env::var_os("OUT_DIR") else {
+        return false;
+    };
+    let out = std::path::PathBuf::from(out);
+    let src = out.join(format!("{name}.c"));
+    if std::fs::write(&src, "int main(void) { return 0; }\n").is_err() {
+        return false;
+    }
+    std::process::Command::new("cc")
+        .arg(&src)
+        .arg("-o")
+        .arg(out.join(name))
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// Marks CoreFoundation and CoreServices delay-initialized (PERF V9-84).
@@ -57,27 +116,17 @@ fn delay_init_watch_frameworks() {
     if std::env::var_os("RUSTC_LINKER").is_some() {
         return;
     }
-    let Some(out) = std::env::var_os("OUT_DIR") else {
-        return;
-    };
-    let out = std::path::PathBuf::from(out);
-    let src = out.join("delay_probe.c");
-    if std::fs::write(&src, "int main(void) { return 0; }\n").is_err() {
-        return;
-    }
-    let ok = std::process::Command::new("cc")
-        .arg(&src)
-        .arg("-o")
-        .arg(out.join("delay_probe"))
-        .args(["-framework", "CoreFoundation", "-framework", "CoreServices"])
-        .args([
+    let ok = probe_link(
+        "delay_probe",
+        &[
+            "-framework",
+            "CoreFoundation",
+            "-framework",
+            "CoreServices",
             "-Wl,-delay_framework,CoreFoundation",
             "-Wl,-delay_framework,CoreServices",
-        ])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
+        ],
+    );
     if ok {
         println!("cargo:rustc-link-arg-bins=-Wl,-delay_framework,CoreFoundation");
         println!("cargo:rustc-link-arg-bins=-Wl,-delay_framework,CoreServices");

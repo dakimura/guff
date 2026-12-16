@@ -3307,7 +3307,51 @@ V9-83 の「次の候補」にあった startup の約 4ms を切り分けまし
 - `--watch` は、ファイルを書き換えると pass #2 が走ることを確認しました（FSEvents の呼び出しで framework が初期化されます）。
 - そのとき、表示される source 行が古い内容のまま（`a = 1` を `b = 2` に替えても `a = 1`）でした。main のバイナリでも同じなので、この変更とは別の既存の欠陥です（未修正）。
 
-**次の候補**: 残る startup の約 1ms（空の Rust バイナリとの差の残り約 11M 命令）は、バイナリの大きさに比例する bind・rebase が主な候補です。測ってから判断してください。
+**次の候補**: 残る startup の約 1ms（空の Rust バイナリとの差の残り約 11M 命令）は、バイナリの大きさに比例する bind・rebase が主な候補です。測ってから判断してください。→ 2026-12-16 に V9-85 で切り分け、rebase 分を回収。
+
+### V9-85 — arm64 の macOS バイナリを chained fixups でリンクする（**完了 / 2026-12-16。`guff version` の instructions −10%・wall −0.12ms、キャッシュの効いた run の instructions −0.4〜−1.7%**）
+
+V9-84 の「次の候補」（startup に残る約 1ms）を、`main` の手前に早期 return を差した一時ビルドで段階ごとに測りました（instructions は 10 回の中央値。1 回目は捨てています）。
+
+| 段階 | instructions | 空の Rust との差 |
+|---|---:|---:|
+| 空の Rust バイナリ（`println!` だけ） | 14.9M | — |
+| guff：`main` に入った直後に return | 32.3M | +17.4M |
+| ＋ rayon の global pool（4 スレッド）を作る | 33.3M | +18.4M |
+| ＋ clap の parse | 34.1M | +19.2M |
+| `guff version` | 33.9M | +19.0M |
+
+`main` より前の 17.4M を、次のように分けました。
+
+- **CoreFoundation／CoreServices の読み込み（約 8.3M、0.28ms）**: C の空プログラムに 2 つを delay-init でリンクすると 10.9M → 19.3M になります。`DYLD_PRINT_LIBRARIES` で数えると、読み込まれる image は空の Rust の 83 個に対して guff は 1014 個でした。delay-init で止まるのは初期化子だけで、依存の image（Foundation、libicucore など約 930 個）の読み込みと bind は残ります。
+- **rebase（約 3.5M、0.12ms）**: rustc の aarch64-apple-darwin は最小 OS を 11.0 にします。Apple の ld が chained fixups を既定にするのは 12.0 からなので、guff は旧式の rebase/bind（`LC_DYLD_INFO_ONLY`）でリンクされていました。dyld は `main` の前に `__DATA_CONST`（670KB）のポインタを全部書き換え、触ったページをすべて dirty にします。
+- 残りの約 5.6M は、27MB のバイナリの page fault、libiconv、Rust std の初期化です。初期化子は guff 自身の 2 個だけでした（`DYLD_PRINT_INITIALIZERS`）。
+
+**変更**: `crates/guff-lint/build.rs` は、aarch64 の macOS で `cc` による試しのリンク（`-arch arm64 -mmacosx-version-min=11.0 -Wl,-fixup_chains`）が通ったときだけ、bin に `-Wl,-fixup_chains` を渡します。
+
+- chained fixups を読む dyld は macOS 11 からです（[bitcoin/bitcoin#27676](https://github.com/bitcoin/bitcoin/pull/27676) は、このフラグのために最小 OS を 11.0 に上げています）。arm64 の Mac はすべて 11 以降なので、配布物が起動しなくなる OS はありません。
+- x86_64 には付けません。最小 OS は 10.12 で、そこの dyld は chained fixups を読めません。しかも ld は `-mmacosx-version-min=10.12 -Wl,-fixup_chains` を警告なしで受け付けるので、黙って起動しないバイナリができます（手元で確認しました）。
+- probe と `RUSTC_LINKER` の扱いは V9-84 と同じです（古い ld やカスタム linker のときは付けません）。2 つの probe は `probe_link` にまとめました。
+- `otool -l target/release/guff` で `LC_DYLD_CHAINED_FIXUPS` が出ること、CoreFoundation／CoreServices の `options delay-init` が残っていることを確認しました。
+
+**実測**（release 2 本。違いはこのフラグだけ。各バイナリが自分の GUFF_CACHE を持ち、3 回温めました。8 ラウンドで順序を入れ替え、各バイナリを 4 回続けて走らせて 1 回目を捨てました。load 2.5〜4.5）:
+
+| | before | after | Δwall | Δinstructions |
+|---|---:|---:|---:|---:|
+| `guff version` | 2.89ms | 2.77ms | −4.1% | −8.5%（33.8M → 31.0M） |
+| `main` 直後に return | 2.85ms | 2.71ms | −5.0% | −10.9%（32.3M → 28.8M） |
+| cobra（warm） | 16.64ms | 16.38ms | −1.5% | −1.7%（−2.7M） |
+| controller-runtime（warm） | 29.58ms | 29.59ms | ±0% | −0.4%（−3.4M） |
+| cluster-api（warm） | 51.37ms | 51.20ms | −0.3% | −0.5%（−7.3M） |
+
+- page reclaims は 407 → 323 です。
+- warm の run で wall が動かないのは、run が後から `__DATA_CONST` の多くのページに触れるからです（そのときにページ単位で fixup されます）。instructions は一貫して減ります。
+- 出力の同一性: cobra、controller-runtime、cluster-api の warm で、stdout、stderr（秒数を除く）、終了コードがバイト一致しました。
+
+**次の候補**:
+
+- startup で最も大きいのは CoreFoundation／CoreServices の image 読み込み（約 8.3M、0.28ms）です。load command から外すには、`--watch` の FSEvents を `dlopen` で引く自前の watcher（notify の `Watcher` trait を実装し、`notify-debouncer-mini` の `new_debouncer_opt` に渡す）が要ります。notify の kqueue backend は CoreServices を外せますが、ファイルごとに fd を取るので大きな repo では既定の ulimit（256）にかかります。なお `default-features = false` は効きません。notify-debouncer-mini が notify を既定 feature 付きで引くので、fsevent-sys が残ります。
+- rayon の global pool を `run` の前に作る分（約 1M、0.09ms）は `guff version` にしか効かないので、手を付けていません。
 
 ## 4. 次のセッションへの引き継ぎ
 
