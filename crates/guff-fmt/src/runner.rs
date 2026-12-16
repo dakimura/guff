@@ -585,11 +585,18 @@ pub fn check_files_multi(
         .map(|f| (f.name(), f.options_fingerprint()))
         .collect();
 
+    // One read answers every file a previous run in this directory checked
+    // (PERF V9-86); the per-file records stay the fallback.
+    let pack = cache.map(|c| c.pack(&fingerprints));
+
     // Per-file results: Vec of (formatter_index, lines). Empty lines = clean.
     let per_file: Vec<Result<Vec<(usize, Vec<i64>)>, FormatError>> = files
         .par_iter()
-        .map(|path| check_file_multi(path, formatters, &fingerprints, opts, cache))
+        .map(|path| check_file_multi(path, formatters, &fingerprints, opts, cache, pack.as_ref()))
         .collect();
+    if let Some(pack) = pack {
+        pack.finish();
+    }
 
     // Preserve legacy issue order: all findings for formatter[0] (sorted by
     // file, line), then formatter[1], …
@@ -631,6 +638,7 @@ fn check_file_multi(
     fingerprints: &[(&str, String)],
     opts: &RunnerOptions,
     cache: Option<&crate::FormatCheckCache>,
+    pack: Option<&crate::fmt_cache::FormatCheckPack>,
 ) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
     use crate::timing::{self, Stage};
 
@@ -677,7 +685,7 @@ fn check_file_multi(
         return Ok(Vec::new());
     };
     let out = if checked {
-        check_src_multi(&path_str, &src, formatters, fingerprints, cache)?
+        check_src_packed(&path_str, &src, formatters, fingerprints, cache, pack)?
     } else {
         Vec::new()
     };
@@ -687,18 +695,67 @@ fn check_file_multi(
     Ok(out)
 }
 
+/// [`check_src_multi`] answered from the pack when it holds this source, and
+/// noting the results in it otherwise.
+fn check_src_packed(
+    path_str: &str,
+    src: &[u8],
+    formatters: &[Box<dyn Formatter>],
+    fingerprints: &[(&str, String)],
+    cache: Option<&crate::FormatCheckCache>,
+    pack: Option<&crate::fmt_cache::FormatCheckPack>,
+) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
+    use crate::{content_hash, timing, CachedCheck};
+
+    let (Some(cache), Some(pack)) = (cache, pack) else {
+        return check_src_multi(path_str, src, formatters, fingerprints, cache, None);
+    };
+    let ch = content_hash(src);
+    if let Some(vals) = pack.get(&ch) {
+        if timing::enabled() {
+            timing::add_cache(true);
+        }
+        return Ok(vals
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| match v {
+                CachedCheck::Clean => (i, Vec::new()),
+                CachedCheck::Lines(lines) => (i, lines),
+            })
+            .collect());
+    }
+    let out = check_src_multi(path_str, src, formatters, fingerprints, Some(cache), Some(ch.clone()))?;
+    debug_assert!(out.iter().enumerate().all(|(k, (i, _))| k == *i));
+    pack.add(
+        &ch,
+        out.iter()
+            .map(|(_, lines)| {
+                if lines.is_empty() {
+                    CachedCheck::Clean
+                } else {
+                    CachedCheck::Lines(lines.clone())
+                }
+            })
+            .collect(),
+    );
+    Ok(out)
+}
+
 /// [`check_file_multi`] for a file that was read and is to be checked.
+/// `known_hash` is `src`'s [`content_hash`](crate::content_hash) when the
+/// caller already has it.
 fn check_src_multi(
     path_str: &str,
     src: &[u8],
     formatters: &[Box<dyn Formatter>],
     fingerprints: &[(&str, String)],
     cache: Option<&crate::FormatCheckCache>,
+    known_hash: Option<String>,
 ) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
     use crate::timing::{self, Stage};
     use crate::{content_hash, CachedCheck};
 
-    let ch = cache.map(|_| content_hash(src));
+    let ch = cache.map(|_| known_hash.unwrap_or_else(|| content_hash(src)));
     // With several formatters, one combined record answers all of them: a
     // warm run opens one cache file per source file instead of one per
     // formatter (PERF V9-67). The per-formatter records are then neither read
@@ -1336,6 +1393,18 @@ mod tests {
         let edited = render(check_files_multi(&set("p1-changed"), &files, &opts).unwrap());
         assert_eq!(edited, vec!["f1 a.go 4", "f1 b.go 3", "f2 a.go 4", "f2 b.go 3"]);
         assert_eq!(take(), vec![1, 1, 1]);
+
+        // The pack answers a warm run by itself: with every per-file record
+        // gone, nothing is formatted and the findings are the same.
+        for entry in fs::read_dir(cache_dir.join("fmt_check").join(crate::FMT_CHECK_SCHEMA)).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_name() != "pack" {
+                fs::remove_dir_all(entry.path()).unwrap();
+            }
+        }
+        let packed = render(check_files_multi(&set("p1-changed"), &files, &opts).unwrap());
+        assert_eq!(packed, vec!["f1 a.go 4", "f1 b.go 3", "f2 a.go 4", "f2 b.go 3"]);
+        assert_eq!(take(), vec![0, 0, 0]);
     }
 
     #[test]
