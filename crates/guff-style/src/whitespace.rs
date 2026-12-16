@@ -402,12 +402,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         );
     }
 
+    // Upstream's `analysis.SuggestedFix` literals (whitespace.go:118, 203,
+    // 225 in v0.2.0) set no `Message`: the fix's message is `""`, not the
+    // diagnostic's — it shows in `--out-format json`'s `SuggestedFixes`.
     for (pos, message, edit) in pending {
         pass.report(Diagnostic {
             pos,
-            message: message.clone(),
+            message,
             suggested_fixes: vec![SuggestedFix {
-                message,
+                message: String::new(),
                 text_edits: vec![edit],
             }],
             ..Diagnostic::default()
