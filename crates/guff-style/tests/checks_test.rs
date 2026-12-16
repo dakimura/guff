@@ -12108,3 +12108,116 @@ fn tagalign_strict_aligns_by_key() {
          key-aligned; only UnpaddedStrict is a finding: {found:?}"
     );
 }
+
+/// `(diagnostic, [fix messages])` for testifylint over `fix_messages.go`, in
+/// report order, for the diagnostics that carry a fix.
+fn testifylint_fixes(options: guff_style::TestifylintOptions) -> Vec<(String, Vec<String>)> {
+    let pkg = support::typecheck_fixture(
+        "testifylint",
+        "example.com/testifylint/fixmessages",
+        "fix_messages.go",
+    );
+    let mut bag = SettingsBag::new();
+    bag.insert("testifylint", options);
+    let mut diags = support::run_analyzer_diagnostics_with_settings(
+        testifylint(),
+        &pkg,
+        &RunnerOptions {
+            settings: Arc::new(bag),
+            ..RunnerOptions::default()
+        },
+    );
+    diags.sort_by_key(|d| d.pos);
+    diags
+        .into_iter()
+        .filter(|d| !d.suggested_fixes.is_empty())
+        .map(|d| {
+            let fixes = d.suggested_fixes.iter().map(|f| f.message.clone()).collect();
+            (d.message, fixes)
+        })
+        .collect()
+}
+
+/// testifylint v1.6.4 words every suggested fix (`helpers_diagnostic.go`'s
+/// ``Remove `%s` `` / ``Replace `%s` with `%s` ``, and the checkers' own), and
+/// `newRemoveFnAndUseDiagnostic` attaches *two* fixes. Only the json printer
+/// shows either, so no compat key does; measured against golangci-lint 2.16.0's
+/// json on the seven testifylint golden cases.
+#[test]
+fn testifylint_fix_messages_match_upstream() {
+    use guff_style::{SuiteExtraAssertCallMode, TestifylintOptions};
+
+    let base = TestifylintOptions {
+        enable_all: true,
+        formatter_check_format_string: true,
+        formatter_require_string_msg: true,
+        ..TestifylintOptions::default()
+    };
+    let got = testifylint_fixes(base.clone());
+    let want: Vec<(&str, Vec<&str>)> = vec![
+        ("bool-compare: need to simplify the assertion", vec!["Simplify the assertion"]),
+        ("empty: use assert.Empty", vec!["Replace `Equal` with `Empty`"]),
+        ("empty: use assert.Emptyf", vec!["Replace `Equalf` with `Emptyf`"]),
+        ("empty: remove unnecessary len", vec!["Remove `len`"]),
+        ("regexp: remove unnecessary regexp.MustCompile", vec!["Remove `regexp.MustCompile`"]),
+        (
+            "expected-actual: need to reverse actual and expected values",
+            vec!["Reverse actual and expected values"],
+        ),
+        (
+            "error-is-as: invalid usage of assert.Error, use assert.ErrorIs instead",
+            vec!["Replace `Error` with `ErrorIs`"],
+        ),
+        ("formatter: remove unnecessary fmt.Sprintf", vec!["Remove `fmt.Sprintf`"]),
+        ("formatter: empty message", vec!["Remove empty message"]),
+        ("formatter: empty message", vec!["Remove empty message and use `Equal`"]),
+        (
+            "formatter: do not use non-string value as first element (msg) of msgAndArgs",
+            vec!["Introduce \"%+v\" as the message"],
+        ),
+        (
+            "suite-broken-parallel: testify v1 does not support suite's parallel tests and subtests",
+            vec!["Remove `s.T().Parallel()` call"],
+        ),
+        (
+            "suite-extra-assert-call: need to simplify the assertion to s.Equal",
+            vec!["Remove `Assert()` call"],
+        ),
+        ("suite-dont-use-pkg: use s.Equal", vec!["Replace `assert` with `s`"]),
+        (
+            "suite-thelper: suite helper method must start with s.T().Helper()",
+            vec!["Insert `s.T().Helper()`"],
+        ),
+    ];
+    let want: Vec<(String, Vec<String>)> = want
+        .into_iter()
+        .map(|(m, f)| (m.to_string(), f.into_iter().map(String::from).collect()))
+        .collect();
+    assert_eq!(got, want);
+
+    // `require-f-funcs`: the Sprintf unwrap and the rename are two fixes.
+    let got = testifylint_fixes(TestifylintOptions {
+        formatter_require_f_funcs: true,
+        suite_extra_assert_call_mode: SuiteExtraAssertCallMode::Require,
+        ..base
+    });
+    let pick = |prefix: &str| -> Vec<Vec<String>> {
+        got.iter()
+            .filter(|(m, _)| m.starts_with(prefix))
+            .map(|(_, f)| f.clone())
+            .collect()
+    };
+    assert_eq!(
+        pick("formatter: remove unnecessary fmt.Sprintf and use assert.Equalf"),
+        vec![vec![
+            "Remove `fmt.Sprintf`".to_string(),
+            "Replace `Equal` with `Equalf`".to_string(),
+        ]],
+        "{got:?}"
+    );
+    assert_eq!(
+        pick("suite-extra-assert-call: use an explicit s.Assert()"),
+        vec![vec!["Add `Assert()` call".to_string()]],
+        "{got:?}"
+    );
+}
