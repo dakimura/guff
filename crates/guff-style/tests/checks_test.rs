@@ -5240,6 +5240,57 @@ fn whitespace_flags_leading_and_trailing() {
 }
 
 #[test]
+fn whitespace_fixes_carry_no_message_like_upstream() {
+    use std::sync::Arc;
+
+    use guff_analysis::SettingsBag;
+    use guff_runner::RunnerOptions;
+    use guff_style::WhitespaceOptions;
+
+    // Upstream's three `SuggestedFix` literals (leading, trailing, and the
+    // multi-line `multi-if` insert) leave `Message` empty.
+    let pkg = support::typecheck_fixture("whitespace", "example.com/whitespace", "bad.go");
+    let mut diags = support::run_analyzer_diagnostics(whitespace(), &pkg);
+    let pkg = support::typecheck_fixture(
+        "whitespace",
+        "example.com/whitespace/multiif",
+        "multi_if_bad.go",
+    );
+    let mut bag = SettingsBag::new();
+    bag.insert(
+        "whitespace",
+        WhitespaceOptions {
+            multi_if: true,
+            ..WhitespaceOptions::default()
+        },
+    );
+    diags.extend(support::run_analyzer_diagnostics_with_settings(
+        whitespace(),
+        &pkg,
+        &RunnerOptions {
+            settings: Arc::new(bag),
+            ..RunnerOptions::default()
+        },
+    ));
+    for want in [
+        "unnecessary leading newline",
+        "unnecessary trailing newline",
+        "multi-line statement should be followed by a newline",
+    ] {
+        assert!(
+            diags.iter().any(|d| d.message == want),
+            "missing {want:?}: {:?}",
+            diags.iter().map(|d| &d.message).collect::<Vec<_>>()
+        );
+    }
+    for d in &diags {
+        assert_eq!(d.suggested_fixes.len(), 1, "{}", d.message);
+        assert_eq!(d.suggested_fixes[0].message, "", "{}", d.message);
+        assert_eq!(d.suggested_fixes[0].text_edits.len(), 1, "{}", d.message);
+    }
+}
+
+#[test]
 fn whitespace_allows_tight_blocks() {
     let pkg = support::typecheck_fixture("whitespace", "example.com/whitespace/ok", "ok.go");
     assert!(support::run_analyzer(whitespace(), &pkg).is_empty());
