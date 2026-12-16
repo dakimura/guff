@@ -927,6 +927,7 @@ pub(crate) fn run_linters_on_graph(
     guff_packages::report_packages("post typecheck_roots", &miss_roots);
     crate::debug::report_rss_after_collect("post typecheck_roots");
     let t3 = std::time::Instant::now();
+    let pack_cache = cache.clone();
 
     let result = run_on_packages(
         &opts.analyzers,
@@ -946,6 +947,11 @@ pub(crate) fn run_linters_on_graph(
         },
     )
     .map_err(RunnerError::Validate)?;
+    // The analyzed roots' entries are written by now; one file then answers
+    // every root of the next warm run (PERF V9-87).
+    if let Some(c) = &pack_cache {
+        c.finish_pack();
+    }
     if timing {
         eprintln!(
             "guff: phase analyze (run_on_packages) {:.2}s",
