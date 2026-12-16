@@ -33,6 +33,7 @@ fn sample_issue() -> Issue {
         line: 3,
         column: 1,
         source_line: None,
+        fixes: Vec::new(),
         diagnostic: Diagnostic {
             message: "Error return value is not checked".into(),
             ..Diagnostic::default()

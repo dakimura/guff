@@ -225,6 +225,11 @@ pub struct Issue {
     pub column: i64,
     pub source_line: Option<String>,
     pub diagnostic: Diagnostic,
+    /// `Issue.SuggestedFixes`: the diagnostic's fixes resolved to byte
+    /// offsets in a file, as `goanalysis.buildIssues` leaves them. This, not
+    /// `diagnostic.suggested_fixes`, is what `--fix` applies and the json
+    /// printer shows — it is also the only form a cache hit can restore.
+    pub fixes: Vec<guff_runner::ResolvedFix>,
 }
 
 /// Compiled issue filter built from `issues` + `severity` config.
@@ -290,11 +295,10 @@ struct CompiledRule {
     source: Option<Regex>,
 }
 
-/// What `apply_with_fixer` needs to write a fix: the run's shared `FileSet`
-/// (edits are resolved through it) and the meta formatter golangci runs over
-/// every file it touched.
+/// What `apply_with_fixer` needs to write a fix: the meta formatter golangci
+/// runs over every file it touched. (The edits themselves are file offsets on
+/// each issue — [`Issue::fixes`].)
 pub struct FixerCtx<'a> {
-    pub fset: &'a FileSet,
     pub formatter: Option<&'a guff_fmt::MetaFormatter>,
 }
 
@@ -461,6 +465,7 @@ impl IssueFilter {
                 line,
                 column,
                 source_line,
+                fixes: guff_runner::resolve_fixes(fset, diag),
                 diagnostic: diag.clone(),
             });
             // `analysis.Diagnostic.Related` becomes one **extra issue** per
@@ -503,6 +508,7 @@ impl IssueFilter {
                     // FromLinter/Text/Pos/Pkg. Cloning the primary's
                     // `suggested_fixes` here would hand `--fix` the same edits
                     // a second time.
+                    fixes: Vec::new(),
                     diagnostic: Diagnostic {
                         pos: info.pos,
                         end: info.end,
@@ -777,7 +783,7 @@ impl IssueFilter {
         // the *unfixed* remainder, as upstream's do.
         let mut fixes_applied = 0;
         if let Some(ctx) = fixer {
-            match crate::fix::apply_fixes(ctx.fset, &issues, ctx.formatter) {
+            match crate::fix::apply_fixes(&issues, ctx.formatter) {
                 Ok((remaining, n)) => {
                     issues = remaining;
                     fixes_applied = n;
@@ -1524,6 +1530,7 @@ pub fn issue_from_cached(
         line,
         column,
         source_line: None,
+        fixes: Vec::new(),
         diagnostic: Diagnostic {
             message: message.to_string(),
             category: category.to_string(),
@@ -1531,6 +1538,50 @@ pub fn issue_from_cached(
             severity: severity.to_string(),
             ..Diagnostic::default()
         },
+    }
+}
+
+/// The issues [`IssueFilter::collect_issues`] builds from one diagnostic,
+/// rebuilt from its cache entry: the issue with its fixes, then one
+/// `(related information)` issue per related entry. golangci caches issues
+/// after `buildIssues`, so both survive a warm run there.
+pub fn issues_from_cached_diagnostic(d: guff_runner::CachedDiagnostic, out: &mut Vec<Issue>) {
+    let mut issue = issue_from_cached(
+        &d.analyzer,
+        &d.filename,
+        d.line,
+        d.column,
+        &d.message,
+        &d.category,
+        &d.url,
+        &d.severity,
+    );
+    issue.fixes = d.fixes;
+    let primary = issue.clone();
+    out.push(issue);
+    for info in d.related {
+        // Same rule as `collect_issues`: a related node in another file is
+        // reported at the primary's position.
+        let (filename, line, column) = if info.filename == primary.filename {
+            (info.filename, info.line, info.column)
+        } else {
+            (primary.filename.clone(), primary.line, primary.column)
+        };
+        out.push(Issue {
+            from_linter: primary.from_linter.clone(),
+            analyzer: primary.analyzer.clone(),
+            text: format!("{}(related information): {}", primary.analyzer, info.message),
+            severity: primary.severity.clone(),
+            filename,
+            line,
+            column,
+            source_line: None,
+            fixes: Vec::new(),
+            diagnostic: Diagnostic {
+                message: info.message,
+                ..primary.diagnostic.clone()
+            },
+        });
     }
 }
 
@@ -1744,6 +1795,7 @@ mod tests {
             line: 1,
             column: 1,
             source_line: None,
+            fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),
                 ..Diagnostic::default()

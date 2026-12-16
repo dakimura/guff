@@ -103,6 +103,7 @@ mod tests {
             line,
             column,
             source_line: source.map(Into::into),
+            fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),
                 ..Diagnostic::default()

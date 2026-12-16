@@ -212,7 +212,7 @@ exhaustivestruct / exportloopref / ifshort / nosnakecase / tenv / execinquery）
 |--------------|:----:|------|
 | text | ✅ | `line-number`。既定でソース行 + `^`（`print-issued-lines`） |
 | colored-line-number | ✅ | `colored`。TTY 時の暗黙デフォルト（golangci 互換） |
-| json | ✅ | golangci-lint スキーマ準拠（`{"Issues":[...],"Report":...}`）。Go の encoder と同じく `<>&` を `\u003c` などにエスケープ。`SuggestedFixes` は未出力 |
+| json | ✅ | golangci-lint スキーマ準拠（`{"Issues":[...],"Report":...}`）。Go の encoder と同じく `<>&` を `\u003c` などにエスケープ。`SuggestedFixes` は `buildIssues` 後の形（ファイル内バイトオフセット、`NewText` は base64）で出力。linter ごとの `Message` や edit の分け方の差は COMPAT-HARDENING 2026-12-17 の項を参照 |
 | checkstyle | ✅ | Checkstyle XML |
 | sarif | ✅ | SARIF 2.1.0 |
 | tab | ✅ | |
@@ -225,7 +225,7 @@ exhaustivestruct / exportloopref / ifshort / nosnakecase / tenv / execinquery）
 
 - `format:path` / config の `path`（例 `json:report.json`）でファイル書き出し。`stdout` / `stderr` も可。
 - 複数フォーマットの同時出力に対応（例: text を stdout、json をファイル）。
-- **DEFERRED**: JSON `Report` への warnings 埋め込み・`SuggestedFixes` の JSON 化。
+- **DEFERRED**: JSON `Report` への warnings 埋め込み。
 
 ---
 

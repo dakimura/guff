@@ -310,6 +310,14 @@ fn walkdir(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// Bumped whenever [`CachedDiagnostic`] starts recording something it used to
+/// drop. The version string alone does not separate two dev builds of one
+/// release, and an entry written before the field existed deserializes to an
+/// empty one — a silently wrong answer rather than a miss.
+///
+/// 2: suggested fixes and related information.
+const ISSUE_ENTRY_SCHEMA: u32 = 2;
+
 /// Stable fingerprint for cache salt (analyzers + config + tool/Go versions +
 /// target platform).
 ///
@@ -331,7 +339,7 @@ pub fn build_salt(
     let mut tags = build_tags.to_vec();
     tags.sort();
     format!(
-        "guff={guff_version}\ngo={go_version}\nanalyzers={}\ntags={}\nsettings={settings_fingerprint}\n{go_env}",
+        "guff={guff_version}\nentry={ISSUE_ENTRY_SCHEMA}\ngo={go_version}\nanalyzers={}\ntags={}\nsettings={settings_fingerprint}\n{go_env}",
         names.join(","),
         tags.join(",")
     )
@@ -431,6 +439,110 @@ pub struct CachedDiagnostic {
     /// rather than letting the offset win a second time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column_override: Option<u32>,
+    /// The diagnostic's suggested fixes, resolved to byte offsets in a file
+    /// ([`resolve_fixes`]). golangci's issue cache keeps `SuggestedFixes`, so a
+    /// warm `--fix` applies them and the json printer shows them; guff's used
+    /// to drop them, and `--fix` on a warm cache fixed nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fixes: Vec<ResolvedFix>,
+    /// `analysis.Diagnostic.Related`. Each entry becomes an extra
+    /// `(related information)` issue; upstream caches those issues, so a warm
+    /// run has to be able to rebuild them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<CachedRelated>,
+}
+
+/// One `analysis.RelatedInformation`, stored like [`CachedDiagnostic`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CachedRelated {
+    pub filename: String,
+    pub offset: i64,
+    pub end_offset: i64,
+    pub line: i64,
+    pub column: i64,
+    pub message: String,
+}
+
+/// An `analysis.SuggestedFix` whose edits are byte offsets into a file rather
+/// than `FileSet` positions — golangci's `buildIssues` rewrites every edit to
+/// `token.Pos(diag.File.Offset(edit.Pos))` before the issue leaves the
+/// analysis runner, and that is the form the fixer, the issue cache and the
+/// json printer (`SuggestedFixes`) all see.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ResolvedFix {
+    pub message: String,
+    /// `None` when every edit was dropped (json `"TextEdits":null`).
+    #[serde(default)]
+    pub edits: Option<Vec<ResolvedEdit>>,
+}
+
+/// One text edit of a [`ResolvedFix`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ResolvedEdit {
+    /// The file the bytes belong to: the diagnostic's own file, by its real
+    /// name (no `//line` adjustment — an edit rewrites bytes on disk).
+    pub filename: String,
+    pub start: i64,
+    pub end: i64,
+    pub new_text: String,
+}
+
+impl ResolvedFix {
+    /// The fix's edits (empty when it has none).
+    pub fn edits(&self) -> &[ResolvedEdit] {
+        self.edits.as_deref().unwrap_or(&[])
+    }
+}
+
+/// Port of the `SuggestedFixes` half of golangci-lint 2.16.0
+/// `goanalysis.buildIssues`:
+///
+/// * no fixes at all when the diagnostic's file does not end in `.go` (cgo);
+/// * an edit is dropped when its `Pos`, or its `End` if valid, lies outside the
+///   diagnostic's file (`isOutsideFile`) — so an edit can never land in another
+///   file, whatever `FileSet` its position was built against;
+/// * an invalid `End` means `End = Pos`;
+/// * a fix whose every edit was dropped is kept, with no edits.
+pub fn resolve_fixes(fset: &FileSet, diag: &Diagnostic) -> Vec<ResolvedFix> {
+    if diag.suggested_fixes.is_empty() || diag.pos == 0 {
+        return Vec::new();
+    }
+    let Some(file) = fset.file(guff::Pos(i64::from(diag.pos))) else {
+        return Vec::new();
+    };
+    if !file.name().ends_with(".go") {
+        return Vec::new();
+    }
+    let (base, size) = (file.base(), file.size());
+    let outside = |p: i64| p < base || p > base + size;
+    diag.suggested_fixes
+        .iter()
+        .map(|sf| {
+            let mut edits: Vec<ResolvedEdit> = Vec::new();
+            for edit in &sf.text_edits {
+                let pos = i64::from(edit.pos);
+                // `token.NoPos` is outside every file.
+                if pos == 0 || outside(pos) {
+                    continue;
+                }
+                let end = i64::from(edit.end);
+                if end != 0 && outside(end) {
+                    continue;
+                }
+                let end = if end == 0 { pos } else { end };
+                edits.push(ResolvedEdit {
+                    filename: file.name().to_string(),
+                    start: pos - base,
+                    end: end - base,
+                    new_text: edit.new_text.clone(),
+                });
+            }
+            ResolvedFix {
+                message: sf.message.clone(),
+                edits: (!edits.is_empty()).then_some(edits),
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -915,8 +1027,37 @@ impl IssueCache {
                     message: cd.message,
                     severity: cd.severity,
                     url: cd.url,
-                    suggested_fixes: Vec::new(),
-                    related: Vec::new(),
+                    suggested_fixes: cd
+                        .fixes
+                        .iter()
+                        .map(|f| guff_analysis::SuggestedFix {
+                            message: f.message.clone(),
+                            text_edits: f
+                                .edits()
+                                .iter()
+                                .filter_map(|e| {
+                                    Some(guff_analysis::TextEdit {
+                                        pos: remap_pos(fset, &e.filename, e.start)?,
+                                        end: remap_pos(fset, &e.filename, e.end)?,
+                                        new_text: e.new_text.clone(),
+                                    })
+                                })
+                                .collect(),
+                        })
+                        .collect(),
+                    related: cd
+                        .related
+                        .iter()
+                        .map(|r| guff_analysis::RelatedInformation {
+                            pos: remap_pos(fset, &r.filename, r.offset).unwrap_or(0),
+                            end: if r.end_offset > 0 {
+                                remap_pos(fset, &r.filename, r.end_offset).unwrap_or(0)
+                            } else {
+                                0
+                            },
+                            message: r.message.clone(),
+                        })
+                        .collect(),
                     column: cd.column_override,
                 },
             ));
@@ -964,6 +1105,32 @@ impl IssueCache {
                 url: diag.url.clone(),
                 severity: diag.severity.clone(),
                 column_override: diag.column,
+                fixes: resolve_fixes(fset, diag),
+                related: diag
+                    .related
+                    .iter()
+                    .map(|info| {
+                        let (filename, offset, line, column) = if info.pos != 0 {
+                            let pos = fset.position(guff::Pos(i64::from(info.pos)));
+                            (pos.filename, pos.offset, pos.line, pos.column)
+                        } else {
+                            (String::new(), 0, 0, 0)
+                        };
+                        let end_offset = if info.end != 0 {
+                            fset.position(guff::Pos(i64::from(info.end))).offset
+                        } else {
+                            0
+                        };
+                        CachedRelated {
+                            filename,
+                            offset,
+                            end_offset,
+                            line,
+                            column,
+                            message: info.message.clone(),
+                        }
+                    })
+                    .collect(),
             });
         }
         let entry = CachedEntry {
@@ -1651,6 +1818,76 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].1.message, "unchecked error");
         assert_eq!(loaded[0].0, "errcheck@example.com/p");
+    }
+
+    /// A warm run must see the same fixes and related information a cold one
+    /// does: golangci caches both (they are on its issues). guff's entries
+    /// used to drop them, so a warm `--fix` changed nothing and ST1019's
+    /// `(related information)` issue vanished.
+    #[test]
+    fn fixes_and_related_survive_the_cache() {
+        use guff_analysis::{RelatedInformation, SuggestedFix, TextEdit};
+        let tmp = TempDir::new().unwrap();
+        let cache = IssueCache::open(tmp.path().to_path_buf(), "salt-v1").unwrap();
+        let pkg_dir = tmp.path().join("src");
+        fs::create_dir_all(&pkg_dir).unwrap();
+        let body = "package p\n\n// recieved\n";
+        let pkg = pkg_with_file(&pkg_dir, "a.go", body);
+        let fset = pkg.fset.as_ref().unwrap();
+        let file = &fset.files()[0];
+        let at = |off: i64| file.pos(off).0 as u32;
+        let diags = vec![(
+            "misspell@example.com/p".into(),
+            Diagnostic {
+                pos: at(14),
+                end: at(22),
+                message: "m".into(),
+                suggested_fixes: vec![
+                    SuggestedFix {
+                        message: String::new(),
+                        text_edits: vec![
+                            TextEdit { pos: at(14), end: at(22), new_text: "received".into() },
+                            // Ends past the file: dropped, as `isOutsideFile` does.
+                            TextEdit { pos: at(14), end: at(0) + body.len() as u32 + 1, new_text: "x".into() },
+                            // No end: `End = Pos`.
+                            TextEdit { pos: at(11), end: 0, new_text: "y".into() },
+                        ],
+                    },
+                    SuggestedFix { message: "message only".into(), text_edits: Vec::new() },
+                ],
+                related: vec![RelatedInformation { pos: at(0), end: 0, message: "rel".into() }],
+                ..Diagnostic::default()
+            },
+        )];
+        cache.put(&pkg, fset, HashMode::NeedAllDeps, &diags).unwrap();
+
+        let name = file.name().to_string();
+        let hit = cache.get_cached(&pkg, HashMode::NeedAllDeps).unwrap();
+        let d = &hit.diagnostics[0];
+        assert_eq!(
+            d.fixes,
+            vec![
+                ResolvedFix {
+                    message: String::new(),
+                    edits: Some(vec![
+                        ResolvedEdit { filename: name.clone(), start: 14, end: 22, new_text: "received".into() },
+                        ResolvedEdit { filename: name.clone(), start: 11, end: 11, new_text: "y".into() },
+                    ]),
+                },
+                ResolvedFix { message: "message only".into(), edits: None },
+            ]
+        );
+        assert_eq!(d.related.len(), 1);
+        assert_eq!((d.related[0].line, d.related[0].column), (1, 1));
+        assert_eq!(d.related[0].message, "rel");
+
+        // The `FileSet` path rebuilds the same diagnostic.
+        let loaded = cache.get(&pkg, fset, HashMode::NeedAllDeps).unwrap();
+        let fixes = &loaded[0].1.suggested_fixes;
+        assert_eq!(fixes.len(), 2);
+        assert_eq!(fixes[0].text_edits[0].pos, at(14));
+        assert_eq!(fixes[0].text_edits[0].end, at(22));
+        assert_eq!(loaded[0].1.related[0].pos, at(0));
     }
 
     /// The entry remembers whether the package was ill-typed: a cache hit is

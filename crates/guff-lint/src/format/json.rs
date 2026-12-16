@@ -85,6 +85,9 @@ struct JsonIssue {
     pos: JsonPos,
     #[serde(rename = "LineRange", skip_serializing_if = "Option::is_none")]
     line_range: Option<JsonLineRange>,
+    /// `SuggestedFixes []analysis.SuggestedFix` with `json:",omitempty"`.
+    #[serde(rename = "SuggestedFixes", skip_serializing_if = "Vec::is_empty")]
+    suggested_fixes: Vec<JsonSuggestedFix>,
     #[serde(rename = "ExpectNoLint")]
     expect_no_lint: bool,
     #[serde(rename = "ExpectedNoLintLinter")]
@@ -101,6 +104,70 @@ struct JsonPos {
     line: i64,
     #[serde(rename = "Column")]
     column: i64,
+}
+
+/// `analysis.SuggestedFix`.
+#[derive(Debug, Serialize)]
+struct JsonSuggestedFix {
+    #[serde(rename = "Message")]
+    message: String,
+    /// A nil slice (`null`) when every edit was dropped.
+    #[serde(rename = "TextEdits")]
+    text_edits: Option<Vec<JsonTextEdit>>,
+}
+
+/// `analysis.TextEdit` after `goanalysis.buildIssues`: `Pos` and `End` are
+/// byte offsets into the file, and `NewText` is a `[]byte` — base64.
+#[derive(Debug, Serialize)]
+struct JsonTextEdit {
+    #[serde(rename = "Pos")]
+    pos: i64,
+    #[serde(rename = "End")]
+    end: i64,
+    /// `null` for an empty replacement. Upstream's deletions — nolintlint's
+    /// `removeNolintCompletely`, the formatters' diff hunks — leave `NewText`
+    /// nil; an edit built from `[]byte("")` would print `""`, a difference
+    /// guff's `String` cannot carry.
+    #[serde(rename = "NewText")]
+    new_text: Option<String>,
+}
+
+impl From<&guff_runner::ResolvedFix> for JsonSuggestedFix {
+    fn from(fix: &guff_runner::ResolvedFix) -> Self {
+        Self {
+            message: fix.message.clone(),
+            text_edits: fix.edits.as_ref().map(|edits| {
+                edits
+                    .iter()
+                    .map(|e| JsonTextEdit {
+                        pos: e.start,
+                        end: e.end,
+                        new_text: (!e.new_text.is_empty())
+                            .then(|| base64_std(e.new_text.as_bytes())),
+                    })
+                    .collect()
+            }),
+        }
+    }
+}
+
+/// `encoding/base64.StdEncoding` — how `encoding/json` writes a `[]byte`.
+fn base64_std(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[((n >> (18 - 6 * i)) & 0x3f) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 #[derive(Debug, Serialize)]
@@ -133,6 +200,7 @@ impl From<&Issue> for JsonIssue {
                 column: issue.column,
             },
             line_range: None,
+            suggested_fixes: issue.fixes.iter().map(JsonSuggestedFix::from).collect(),
             // nolintlint ExpectNoLint plumbing is unused for ordinary issues.
             expect_no_lint: false,
             expected_no_lint_linter: String::new(),
@@ -155,12 +223,64 @@ mod tests {
             line,
             column: col,
             source_line: None,
+            fixes: Vec::new(),
             diagnostic: Diagnostic {
                 pos: offset,
                 message: text.into(),
                 ..Diagnostic::default()
             },
         }
+    }
+
+    #[test]
+    fn base64_matches_go_std_encoding() {
+        // `base64.StdEncoding.EncodeToString`, measured with go1.27.5.
+        assert_eq!(base64_std(b""), "");
+        assert_eq!(base64_std(b"f"), "Zg==");
+        assert_eq!(base64_std(b"fo"), "Zm8=");
+        assert_eq!(base64_std(b"foo"), "Zm9v");
+        assert_eq!(base64_std(b"received"), "cmVjZWl2ZWQ=");
+        assert_eq!(base64_std("héllo\n".as_bytes()), "aMOpbGxvCg==");
+        assert_eq!(base64_std(&[0xfb, 0xff, 0xfe]), "+//+");
+    }
+
+    #[test]
+    fn suggested_fixes_print_like_buildissues_left_them() {
+        use guff_runner::{ResolvedEdit, ResolvedFix};
+        let edit = |start, end, text: &str| ResolvedEdit {
+            filename: "a.go".into(),
+            start,
+            end,
+            new_text: text.into(),
+        };
+        let mut issue = sample("misspell", "t", "a.go", 3, 12, 99);
+        issue.fixes = vec![
+            ResolvedFix {
+                message: String::new(),
+                edits: Some(vec![edit(22, 30, "received"), edit(40, 45, "")]),
+            },
+            ResolvedFix {
+                message: "only a message".into(),
+                edits: None,
+            },
+        ];
+        let plain = sample("misspell", "t", "a.go", 4, 1, 1);
+        let mut buf = Vec::new();
+        JsonFormatter::new().print(&[issue, plain], &mut buf).unwrap();
+        let s = String::from_utf8(buf).unwrap();
+        assert!(
+            s.contains(concat!(
+                r#""Pos":{"Filename":"a.go","Offset":99,"Line":3,"Column":12},"#,
+                r#""SuggestedFixes":[{"Message":"","TextEdits":["#,
+                r#"{"Pos":22,"End":30,"NewText":"cmVjZWl2ZWQ="},"#,
+                r#"{"Pos":40,"End":45,"NewText":null}]},"#,
+                r#"{"Message":"only a message","TextEdits":null}],"#,
+                r#""ExpectNoLint":false"#,
+            )),
+            "{s}"
+        );
+        // omitempty: an issue without fixes has no key at all.
+        assert_eq!(s.matches("SuggestedFixes").count(), 1, "{s}");
     }
 
     #[test]

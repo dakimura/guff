@@ -418,7 +418,7 @@ A〜G に分解し、各タスク（R番号）に「目的 / なぜ必要 / ど�
 > ゴール: CI が期待するフォーマットで出せる。
 
 - **R6** ✅ `Formatter` 抽象 + text / colored-line-number、`format:path` 書き出し。
-- **R7** ✅ JSON 出力（golangci-lint スキーマ準拠）。**残**: `Report` への warnings 埋め込み、`SuggestedFixes` の JSON 化。
+- **R7** ✅ JSON 出力（golangci-lint スキーマ準拠）。**残**: `Report` への warnings 埋め込み（`SuggestedFixes` は 2026-12-17 に出力）。
 - **R8** ✅ checkstyle / sarif / tab / colored-tab / github-actions。
 
 ---

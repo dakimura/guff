@@ -19,7 +19,8 @@ pub use cache::{
     build_salt, go_env_salt_text, cache_dir_size, clean_cache, default_cache_dir, default_go_cache_dir,
     detect_go_version, ensure_go_cache_env, is_guff_cache_off, is_under_go_cache, load_from_cache,
     require_cache_dir, save_to_cache,
-    CacheError, CacheStats, CachedDiagnostic, CachedResult, GoEnvProbe, HashMode, IssueCache, ENV_GOCACHE,
+    CacheError, CacheStats, CachedDiagnostic, CachedRelated, CachedResult, ResolvedEdit, ResolvedFix,
+    resolve_fixes, GoEnvProbe, HashMode, IssueCache, ENV_GOCACHE,
     ENV_GOLANGCI_LINT_CACHE, ENV_GUFF_CACHE,
 };
 pub use load_mode::{

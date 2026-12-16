@@ -1,4 +1,4 @@
-//! Apply analyzer [`SuggestedFix`] / [`TextEdit`] to source files on disk.
+//! Apply issues' suggested fixes ([`Issue::fixes`]) to source files on disk.
 //!
 //! Port of golangci-lint `pkg/result/processors/fixer.go` and go/analysis fix
 //! application (offset-descending, overlap rejection).
@@ -8,9 +8,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use guff::position::FileSet;
-use guff::Pos;
-use guff_analysis::TextEdit;
+use guff_runner::ResolvedFix;
 
 use crate::exclude::Issue;
 
@@ -56,8 +54,8 @@ struct ResolvedEdit {
 
 /// `skipNoTextEdit`: an issue is unfixable only when *every* one of its fixes
 /// is message-only. One fix with edits is enough to make it fixable.
-fn skip_no_text_edit(fixes: &[guff_analysis::SuggestedFix]) -> bool {
-    fixes.iter().all(|f| f.text_edits.is_empty())
+fn skip_no_text_edit(fixes: &[ResolvedFix]) -> bool {
+    fixes.iter().all(|f| f.edits().is_empty())
 }
 
 /// `validateEdits`: sort by (start, end), drop *equivalent* duplicates, and
@@ -130,7 +128,6 @@ fn validate_edits(mut edits: Vec<ResolvedEdit>) -> (Vec<ResolvedEdit>, bool) {
 ///
 /// Returns `(remaining_issues, fixes_applied)`.
 pub fn apply_fixes(
-    fset: &FileSet,
     issues: &[Issue],
     formatter: Option<&guff_fmt::MetaFormatter>,
 ) -> Result<(Vec<Issue>, usize), FixError> {
@@ -139,22 +136,38 @@ pub fn apply_fixes(
     let mut by_file: BTreeMap<String, BTreeMap<String, Vec<ResolvedEdit>>> = BTreeMap::new();
 
     for (issue_idx, issue) in issues.iter().enumerate() {
-        let fixes = &issue.diagnostic.suggested_fixes;
+        let fixes = &issue.fixes;
         if fixes.is_empty() || skip_no_text_edit(fixes) {
             continue;
         }
+        // The edits are byte offsets into the diagnostic's own file already
+        // (`guff_runner::resolve_fixes`, golangci's `buildIssues`), which also
+        // dropped any that strayed outside it.
         for fix in fixes {
-            for edit in &fix.text_edits {
-                if let Some(r) =
-                    resolve_edit(fset, edit, issue_idx, &issue.from_linter, &issue.filename)
-                {
-                    by_file
-                        .entry(r.filename.clone())
-                        .or_default()
-                        .entry(r.linter.clone())
-                        .or_default()
-                        .push(r);
+            for edit in fix.edits() {
+                // Upstream fails the whole run on `pos > end`; drop the edit.
+                if edit.start < 0 || edit.start > edit.end {
+                    continue;
                 }
+                let r = ResolvedEdit {
+                    // One key per file. The type checker names files with
+                    // `path.to_str()` and nolintlint with `/` separators,
+                    // which differ on Windows; two keys for one file would
+                    // skip the conflict pass between them and apply the
+                    // second group's offsets to the first group's output.
+                    filename: edit.filename.replace('\\', "/"),
+                    start: edit.start as usize,
+                    end: edit.end as usize,
+                    new_text: edit.new_text.clone(),
+                    issue_idxs: vec![issue_idx],
+                    linter: issue.from_linter.clone(),
+                };
+                by_file
+                    .entry(r.filename.clone())
+                    .or_default()
+                    .entry(r.linter.clone())
+                    .or_default()
+                    .push(r);
             }
         }
     }
@@ -242,93 +255,11 @@ pub fn apply_fixes(
     Ok((remaining, applied_issues.len()))
 }
 
-/// Two paths naming the same file, allowing for `./` prefixes and for one side
-/// being relative to the other's directory.
-///
-/// The issue's filename and the one the `FileSet` resolves are produced by
-/// different parts of the run, so they can differ in shape while meaning the
-/// same file. They cannot differ in *which* file — see [`resolve_edit`].
-pub(crate) fn same_file(a: &str, b: &str) -> bool {
-    let norm = |p: &str| {
-        let p = p.replace('\\', "/");
-        let mut r = p.as_str();
-        while let Some(t) = r.strip_prefix("./") {
-            r = t;
-        }
-        r.to_string()
-    };
-    let (a, b) = (norm(a), norm(b));
-    if a == b {
-        return true;
-    }
-    a.ends_with(&format!("/{b}")) || b.ends_with(&format!("/{a}"))
-}
-
-fn resolve_edit(
-    fset: &FileSet,
-    edit: &TextEdit,
-    issue_idx: usize,
-    linter: &str,
-    issue_filename: &str,
-) -> Option<ResolvedEdit> {
-    if edit.pos == 0 {
-        return None;
-    }
-    let start_pos = Pos(edit.pos as i64);
-    let end_pos = if edit.end != 0 {
-        Pos(edit.end as i64)
-    } else {
-        start_pos
-    };
-    // The file on disk, not the one a `//line` directive names: an edit
-    // rewrites bytes, and upstream takes their offsets from `Fset.File(pos)`,
-    // which no line directive renames. The adjusted name used to drop every
-    // edit in a file carrying one (exhaustruct_v5's `lined_tags` testdata).
-    let filename = fset.position_for(start_pos, false).filename;
-    if filename.is_empty() {
-        return None;
-    }
-    // The edit must land in the file its issue is about. Upstream never asks
-    // this question because it cannot arise there: golangci groups edits by
-    // `issue.FilePath()` and computes their offsets against that same file.
-    //
-    // guff resolves an edit through the `FileSet`, which spans every file the
-    // run parsed — including GOROOT. A position built against some *other*
-    // `FileSet` is still a number, and `fset.file()` will happily find whatever
-    // file occupies that range. On 2026-08-27 that wrote a linter's fixture
-    // text into `internal/goarch/goarch.go` in the Go installation. Nothing
-    // downstream could have caught it: the offsets were in range, the file was
-    // writable, and the bytes were a valid edit of the wrong file.
-    if !issue_filename.is_empty() && !same_file(&filename, issue_filename) {
-        return None;
-    }
-    let file = fset.file(start_pos)?;
-    // `isOutsideFile` (golangci-lint 2.14): an edit whose end lies past the
-    // file it starts in is dropped, not clamped — `File.Offset` would panic
-    // upstream, and here it would read another file's range as an offset.
-    let (base, size) = (file.base() as i64, file.size() as i64);
-    if end_pos.0 < base || end_pos.0 > base + size {
-        return None;
-    }
-    let start = file.offset(start_pos) as usize;
-    let end = file.offset(end_pos) as usize;
-    if start > end {
-        return None;
-    }
-    Some(ResolvedEdit {
-        filename,
-        start,
-        end,
-        new_text: edit.new_text.clone(),
-        issue_idxs: vec![issue_idx],
-        linter: linter.to_string(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use guff_analysis::{Diagnostic, SuggestedFix};
+    use guff::position::FileSet;
+    use guff_analysis::{Diagnostic, SuggestedFix, TextEdit};
     use std::io::Write;
     use tempfile::TempDir;
 
@@ -344,6 +275,7 @@ mod tests {
             line: 1,
             column: 1,
             source_line: None,
+            fixes: Vec::new(),
             diagnostic: Diagnostic {
                 suggested_fixes: fixes
                     .into_iter()
@@ -355,6 +287,30 @@ mod tests {
                 ..Diagnostic::default()
             },
         }
+    }
+
+    /// The issues as `collect_issues` leaves them: fixes resolved against
+    /// `fset`. A diagnostic with no position of its own is placed at its
+    /// first edit, which is where the tests' issues are about.
+    fn resolved(fset: &FileSet, issues: &[Issue]) -> Vec<Issue> {
+        issues
+            .iter()
+            .cloned()
+            .map(|mut issue| {
+                let mut diag = issue.diagnostic.clone();
+                if diag.pos == 0 {
+                    diag.pos = diag
+                        .suggested_fixes
+                        .iter()
+                        .flat_map(|f| &f.text_edits)
+                        .map(|e| e.pos)
+                        .next()
+                        .unwrap_or(0);
+                }
+                issue.fixes = guff_runner::resolve_fixes(fset, &diag);
+                issue
+            })
+            .collect()
     }
 
     /// Writes `src` to a temp file and returns (dir, path, fset, base).
@@ -389,6 +345,7 @@ mod tests {
             line: 1,
             column: 1,
             source_line: None,
+            fixes: Vec::new(),
             diagnostic: Diagnostic {
                 suggested_fixes: vec![SuggestedFix {
                     message: "fix".into(),
@@ -420,7 +377,7 @@ mod tests {
             }],
         )];
 
-        let (remaining, n) = apply_fixes(&fset, &issues, None).unwrap();
+        let (remaining, n) = apply_fixes(&resolved(&fset, &issues), None).unwrap();
         assert_eq!(n, 1);
         assert!(remaining.is_empty());
         let content = fs::read_to_string(&path).unwrap();
@@ -441,7 +398,7 @@ mod tests {
                 edit(base, 11, src.len() + 1, "2"),
             ],
         )];
-        apply_fixes(&fset, &issues, None).unwrap();
+        apply_fixes(&resolved(&fset, &issues), None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "TIME.Sleep(1)");
     }
 
@@ -475,7 +432,7 @@ mod tests {
             ),
         ];
 
-        let (remaining, n) = apply_fixes(&fset, &issues, None).unwrap();
+        let (remaining, n) = apply_fixes(&resolved(&fset, &issues), None).unwrap();
         // This used to assert `n == 1` and `"0123B789"` — go/analysis's rule,
         // where the higher start offset wins and the overlapping edit is
         // skipped. golangci-lint drops *every* edit the linter contributed to
@@ -507,7 +464,7 @@ mod tests {
             issue_from(p, "errorlint", vec![vec![edit(base, 2, 6, "Y")]]),
             issue_from(p, "errorlint", vec![vec![edit(base, 8, 12, "Z")]]),
         ];
-        let (remaining, n) = apply_fixes(&fset, &issues, None).unwrap();
+        let (remaining, n) = apply_fixes(&resolved(&fset, &issues), None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "aaaabbbbcccc");
         assert_eq!(n, 0, "no edit from a self-conflicting linter may be applied");
         assert_eq!(remaining.len(), 3, "guff keeps reporting what it did not fix");
@@ -542,7 +499,7 @@ mod tests {
 
         let mut fset = FileSet::new();
         let vfile = fset.add_file(victim.to_str().unwrap(), -1, 15);
-        let _ofile = fset.add_file(offender.to_str().unwrap(), -1, 17);
+        let ofile = fset.add_file(offender.to_str().unwrap(), -1, 17);
 
         // The issue is about offender.go; the edit points into victim.go.
         let stray = TextEdit {
@@ -550,12 +507,13 @@ mod tests {
             end: (vfile.base() + 14) as u32,
             new_text: "WRECKED".into(),
         };
-        let issues = vec![issue_with_edits(
+        let mut issues = vec![issue_with_edits(
             offender.to_str().unwrap(),
             vec![stray],
         )];
+        issues[0].diagnostic.pos = (ofile.base() + 1) as u32;
 
-        let (_remaining, n) = apply_fixes(&fset, &issues, None).unwrap();
+        let (_remaining, n) = apply_fixes(&resolved(&fset, &issues), None).unwrap();
         assert_eq!(n, 0, "an edit outside its issue's file must not apply");
         assert_eq!(
             fs::read_to_string(&victim).unwrap(),
@@ -582,7 +540,7 @@ mod tests {
             issue_from(p, "staticcheck", vec![vec![edit(base, outer, src.len() - 1, "fmt.Errorf(\"x\")")]]),
             issue_from(p, "staticcheck", vec![vec![edit(base, inner, src.len() - 2, "\"x\"")]]),
         ];
-        let (_remaining, n) = apply_fixes(&fset, &issues, Some(&meta_gofmt())).unwrap();
+        let (_remaining, n) = apply_fixes(&resolved(&fset, &issues), Some(&meta_gofmt())).unwrap();
         assert_eq!(n, 0, "conflicting edits from one linter all lose");
         let after = fs::read_to_string(&path).unwrap();
         assert!(
@@ -604,7 +562,7 @@ mod tests {
             issue_from(p, "errorlint", vec![vec![edit(base, 0, 6, "X")]]),
             issue_from(p, "zerologlint", vec![vec![edit(base, 4, 8, "Y")]]),
         ];
-        let (_remaining, n) = apply_fixes(&fset, &issues, None).unwrap();
+        let (_remaining, n) = apply_fixes(&resolved(&fset, &issues), None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "aaaaYcccc");
         assert_eq!(n, 1);
     }
@@ -620,7 +578,7 @@ mod tests {
             issue_from(p, "errorlint", vec![vec![edit(base, 0, 4, "X")]]),
             issue_from(p, "errorlint", vec![vec![edit(base, 0, 4, "X")]]),
         ];
-        let (_remaining, n) = apply_fixes(&fset, &issues, None).unwrap();
+        let (_remaining, n) = apply_fixes(&resolved(&fset, &issues), None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "Xbbbb");
         assert_eq!(n, 2, "both issues count as fixed by the one surviving edit");
     }
@@ -636,7 +594,7 @@ mod tests {
             "errorlint",
             vec![vec![edit(base, 0, 4, "X")], vec![edit(base, 4, 8, "Y")]],
         )];
-        let (_remaining, n) = apply_fixes(&fset, &issues, None).unwrap();
+        let (_remaining, n) = apply_fixes(&resolved(&fset, &issues), None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "XY");
         assert_eq!(n, 1);
     }
@@ -647,10 +605,41 @@ mod tests {
         let (_d, path, fset, _base) = scratch("aaaabbbb");
         let p = path.to_str().unwrap();
         let issues = vec![issue_from(p, "errorlint", vec![vec![], vec![]])];
-        let (remaining, n) = apply_fixes(&fset, &issues, None).unwrap();
+        let (remaining, n) = apply_fixes(&resolved(&fset, &issues), None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "aaaabbbb");
         assert_eq!(n, 0);
         assert_eq!(remaining.len(), 1);
+    }
+
+    /// nolintlint names its edits' file with `/` separators and the type
+    /// checker with `path.to_str()`; on Windows the two differ. They must
+    /// still be one file to the conflict pass, as upstream's single
+    /// `issue.FilePath()` key is.
+    #[test]
+    fn edits_naming_one_file_with_either_separator_are_one_file() {
+        let (_d, path, _fset, _base) = scratch("aaaabbbbcccc");
+        let slash = path.to_str().unwrap().to_string();
+        let backslash = slash.replace('/', "\\");
+        let with_fix = |file: &str, linter: &str, start, end, text: &str| {
+            let mut issue = issue_from(&slash, linter, Vec::new());
+            issue.fixes = vec![ResolvedFix {
+                message: String::new(),
+                edits: Some(vec![guff_runner::ResolvedEdit {
+                    filename: file.to_string(),
+                    start,
+                    end,
+                    new_text: text.into(),
+                }]),
+            }];
+            issue
+        };
+        let issues = vec![
+            with_fix(&slash, "errorlint", 0, 4, "X"),
+            with_fix(&backslash, "zerologlint", 2, 6, "Y"),
+        ];
+        let (_remaining, n) = apply_fixes(&issues, None).unwrap();
+        assert_eq!(n, 1, "the two edits conflict; the smaller name loses");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "aaYbbcccc");
     }
 
     #[test]
@@ -661,7 +650,7 @@ mod tests {
             issue_from(p, "errorlint", vec![vec![edit(base, 0, 4, "X")]]),
             issue_from(p, "errorlint", vec![vec![edit(base, 8, 12, "Z")]]),
         ];
-        let (remaining, n) = apply_fixes(&fset, &issues, None).unwrap();
+        let (remaining, n) = apply_fixes(&resolved(&fset, &issues), None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "XbbbbZ");
         assert_eq!(n, 2);
         assert!(remaining.is_empty());
