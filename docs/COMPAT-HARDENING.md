@@ -40475,3 +40475,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 測定: scratch（6 linter。severity の rules で `minor`・`info`・`blocker`・`warning`、既定値に `Major` を指定。`&&` を含む文言、2 ディレクトリ）で比べた。`--out-format code-climate`（2.16.0 では `--output.code-climate.path=stdout`）の stdout は、件数要約込みで 2.16.0 とバイト一致した。config で code-climate・json・sarif を同時にファイルへ出した場合も比べた。code-climate はバイト一致した。sarif は driver 名（`guff`、意図した差）を除いて一致した。json は `Offset`（既知）と下記 (b) を除いて一致した。
 - 残差: (a) fingerprint は先頭のソース行しか使わないので、複数行の `SourceLines` の残差（teamcity・junit-xml の項を参照）には影響されない。(b) json の `SuggestedFixes` を guff は出さない（misspell などの fix を持つ issue で、上流は `{"Message":"","TextEdits":[{"Pos":…,"End":…,"NewText":<base64>}]}` を出す）。この PR とは関係ない既存の差。(c) UTF-8 でないファイルでは `read_source_line` が `None` を返すので、fingerprint は空の先頭行で計算される（上流は生バイトの行で計算する）。json の `SourceLines` と同じく既存の差。
 - 残り: html。
+
+### 2026-12-17 — 出力フォーマット html を実装（v2 の 9 形式がそろった）
+
+- `pkg/printers/html.go`（v2.16.0）を `format/html.rs` に移植した。ページ本体は上流の `templateContent` を `{{ . }}` の前後で 2 つに切り、`format/html_head.html`・`html_tail.html` としてバイトのまま埋め込んだ（末尾に改行は無い）。動的な部分は `<script>` 内の `const data = {{ . }};` だけ。`html/template` はここを `jsValEscaper` で描く。中身は `json.Marshal`（`<>&` と U+2028/2029 をエスケープ）で、値の先頭か末尾が識別子文字のときだけ空白を足すが、object なので足さない。そのため `format/gojson.rs` に改行無しの `marshal` を足して使った。0 件は `{"Issues":null}`（上流は nil slice）。`Title` は TrimSpace、`Pos` は `file:line`（column が 0 でなければ `:col`）。
+- 測定: scratch（errcheck・staticcheck・gocritic・godot・misspell の 6 件。2 ディレクトリ、`&&`、非 ASCII、U+2028、`<script></script>` を含むコメント行）で比べた。config の `output.formats.html.path` によるファイル出力、`--out-format html`（2.16.0 は `--output.html.path=stdout`）の stdout（件数要約込み）、0 件のモジュールの 3 通りとも 2.16.0 とバイト一致した。
+- 残差: revive を足すと `empty-block` の `Code` だけが違う。上流は `SourceLines` の 2 行を `\n` で繋ぐが、guff は 1 行しか持たない（teamcity・junit-xml の項の (a) と同じ既存の差）。

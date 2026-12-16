@@ -514,3 +514,16 @@ fn cli_out_format_code_climate_writes_json_array() {
     assert!(stdout.contains(r#""location":{"path":"bad.go","lines":{"begin":"#), "{stdout}");
     assert!(stdout.ends_with("}]\n"), "{stdout}");
 }
+
+#[test]
+fn cli_out_format_html_embeds_issue_data() {
+    let stdout = run_out_format("html");
+    assert!(stdout.starts_with("<!doctype html>\n"), "{stdout}");
+    assert!(
+        stdout.contains(r#"const data = {"Issues":[{"Title":"Error return value "#),
+        "{stdout}"
+    );
+    assert!(stdout.contains(r#""Pos":"bad.go:"#), "{stdout}");
+    assert!(stdout.contains(r#""Linter":"errcheck","Code":"#), "{stdout}");
+    assert!(stdout.ends_with("</body>\n</html>"), "{stdout}");
+}

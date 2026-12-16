@@ -1,7 +1,7 @@
 //! Issue output formatters (golangci `pkg/printers` equivalent).
 //!
 //! R6: [`Formatter`] + text. R7: JSON. R8: colored / checkstyle / sarif / tab /
-//! github-actions; teamcity / junit-xml / code-climate. `format:path` / config `path` write to files (golangci
+//! github-actions; teamcity / junit-xml / code-climate / html. `format:path` / config `path` write to files (golangci
 //! `createWriter`).
 
 mod checkstyle;
@@ -9,6 +9,7 @@ mod codeclimate;
 mod color;
 mod github;
 mod gojson;
+mod html;
 mod json;
 mod junitxml;
 mod sarif;
@@ -26,6 +27,7 @@ use crate::exclude::Issue;
 pub use checkstyle::CheckstyleFormatter;
 pub use codeclimate::CodeClimateFormatter;
 pub use github::GithubActionsFormatter;
+pub use html::HtmlFormatter;
 pub use json::{JsonFormatter, JsonReport, JsonWarning};
 pub use junitxml::JunitXmlFormatter;
 pub use sarif::SarifFormatter;
@@ -94,6 +96,8 @@ pub enum OutputFormatKind {
     JunitXml,
     /// Code Climate JSON (GitLab Code Quality).
     CodeClimate,
+    /// Standalone HTML page (React, from cdnjs).
+    Html,
 }
 
 /// One output destination: a format plus optional path.
@@ -165,10 +169,11 @@ impl OutputFormatKind {
             "teamcity" => Ok(Self::TeamCity),
             "junit-xml" => Ok(Self::JunitXml),
             "code-climate" => Ok(Self::CodeClimate),
+            "html" => Ok(Self::Html),
             other => Err(format!(
                 "unknown output format {other:?}; supported: text, line-number, \
                  colored-line-number, json, checkstyle, sarif, tab, colored-tab, \
-                 github-actions, teamcity, junit-xml, code-climate"
+                 github-actions, teamcity, junit-xml, code-climate, html"
             )),
         }
     }
@@ -186,6 +191,7 @@ impl OutputFormatKind {
             Self::TeamCity => "teamcity",
             Self::JunitXml => "junit-xml",
             Self::CodeClimate => "code-climate",
+            Self::Html => "html",
         }
     }
 
@@ -207,6 +213,7 @@ impl OutputFormatKind {
             Self::TeamCity => Box::new(TeamCityFormatter::new()),
             Self::JunitXml => Box::new(JunitXmlFormatter::new(false)),
             Self::CodeClimate => Box::new(CodeClimateFormatter::new()),
+            Self::Html => Box::new(HtmlFormatter::new()),
         }
     }
 }

@@ -221,7 +221,7 @@ exhaustivestruct / exportloopref / ifshort / nosnakecase / tenv / execinquery）
 | teamcity | ✅ | TeamCity service messages（`##teamcity[inspection …]`）。エスケープ・長さ制限・severity の大文字化まで上流と同じ |
 | junit-xml | ✅ | JUnit XML。config の `output.formats.junit-xml.extended` で `file`/`line` 属性を足す |
 | code-climate | ✅ | GitLab Code Quality 向けの Code Climate JSON。`fingerprint`（MD5）・severity の既定 `critical`・`<>&` のエスケープまで上流と同じ |
-| html | ❌ | 未実装（`unknown output format` と警告して無視） |
+| html | ✅ | 上流と同じ静的ページ（React・highlight.js を cdnjs から読む）。`const data = …` は `html/template` と同じ JSON（`<>&`・U+2028/2029 をエスケープ、0 件は `null`） |
 
 - `format:path` / config の `path`（例 `json:report.json`）でファイル書き出し。`stdout` / `stderr` も可。
 - 複数フォーマットの同時出力に対応（例: text を stdout、json をファイル）。

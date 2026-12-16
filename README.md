@@ -436,6 +436,7 @@ Supported formats:
 - teamcity
 - junit-xml
 - code-climate
+- html
 
 Example:
 
