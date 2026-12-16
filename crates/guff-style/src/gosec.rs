@@ -3102,9 +3102,11 @@ fn g124_fold_lit_stores(pass: &Pass<'_>, lit: &CompositeLit, sec: &mut CookieSec
     let mut joined = false;
     guff::walk::preorder_prune(NodeRef::BlockStmt(func.body), |n| {
         match n {
-            // A store in a closure goes through a free variable's load; the
-            // literal cannot sit in a function nested below its innermost one.
+            // A store in a closure (or a range-over-func body) goes through a
+            // free variable's load; the literal cannot sit in a function
+            // nested below its innermost one.
             NodeRef::FuncLit(_) => return false,
+            NodeRef::RangeStmt(st) if g124_is_range_func(pass, st) => return false,
             n => g124_for_each_field_store(n, |sel, rhs| {
                 let base = g124_store_base(&sel.x);
                 if g124_value_is_lit(pass, &func, base, base.pos().0 as u32, lit_pos, 0) {
@@ -3174,6 +3176,7 @@ fn g124_cookie_lit_binding(
         }
         match n {
             NodeRef::FuncLit(_) => return false,
+            NodeRef::RangeStmt(st) if g124_is_range_func(pass, st) => return false,
             NodeRef::AssignStmt(assign)
                 if matches!(assign.tok, Some(Token::ASSIGN | Token::DEFINE))
                     && assign.lhs.len() == assign.rhs.len() =>
@@ -3342,7 +3345,7 @@ fn g124_var_home(pass: &Pass<'_>, func: &G124Func<'_>, obj: ObjectId) -> Option<
         return Some(G124VarHome::Global);
     }
     let pos = obj.pos(&artifacts.objects);
-    if func.ty.pos().0 as u32 <= pos && pos <= func.body.rbrace.0 as u32 {
+    if func.start() <= pos && pos <= func.body.rbrace.0 as u32 {
         Some(G124VarHome::Local)
     } else {
         Some(G124VarHome::Captured)
@@ -3355,7 +3358,13 @@ fn g124_has_def(pass: &Pass<'_>, func: &G124Func<'_>, obj: ObjectId) -> bool {
         return false;
     };
     let mut found = false;
-    for root in [NodeRef::FuncType(func.ty), NodeRef::BlockStmt(func.body)] {
+    let roots = func
+        .ty
+        .map(NodeRef::FuncType)
+        .into_iter()
+        .chain(func.range_vars().map(|e| guff::walk::expr_ref(e)))
+        .chain([NodeRef::BlockStmt(func.body)]);
+    for root in roots {
         preorder(root, |n| {
             if let NodeRef::Ident(id) = n {
                 if info.defs.get(&id.id).copied().flatten() == Some(obj) {
@@ -3385,10 +3394,95 @@ fn g124_escapes(pass: &Pass<'_>, func: &G124Func<'_>, obj: ObjectId) -> bool {
                 return false;
             }
             NodeRef::UnaryExpr(u) if u.op == Token::AND && is_obj(&u.x) => found = true,
+            NodeRef::RangeStmt(st) if g124_range_func_captures(pass, st, obj) => found = true,
             _ => {}
         }
         !found
     });
+    found
+}
+
+/// Whether `st` ranges over a function (`for … range seq` with an
+/// `iter.Seq`): go/ssa builds its body as a synthesized yield function.
+fn g124_is_range_func(pass: &Pass<'_>, st: &guff::ast::RangeStmt) -> bool {
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return false;
+    };
+    let ta = &artifacts.types;
+    let Some(typ) = info.types.get(&st.x.id()).map(|tav| tav.typ) else {
+        return false;
+    };
+    // go/ssa switches on `typeparams.CoreType`: a type parameter ranges over
+    // a function when every term of its constraint's type set does.
+    let u = typ.underlying(ta).underlying(ta);
+    let core = if matches!(ta.get(typ), TypeData::TypeParam(_)) {
+        let TypeData::Interface(i) = ta.get(u) else {
+            return false;
+        };
+        let Some(terms) = i.cached_typeset().and_then(|ts| ts.term_types()) else {
+            return false;
+        };
+        let mut core = None;
+        for term in terms {
+            let tu = term.underlying(ta);
+            match core {
+                None => core = Some(tu),
+                Some(c) if c == tu => {}
+                Some(_) => return false,
+            }
+        }
+        match core {
+            Some(c) => c,
+            None => return false,
+        }
+    } else {
+        u
+    };
+    matches!(ta.get(core), TypeData::Signature(_))
+}
+
+/// Whether the body of the range-over-func `st` returns values (outside
+/// nested function literals). go/ssa's yield function stores a `return`'s
+/// operands through the enclosing function's result variables, so every
+/// named result becomes one of its free variables. A bare `return` stores
+/// nothing and captures none.
+fn g124_range_func_returns(st: &guff::ast::RangeStmt) -> bool {
+    let mut found = false;
+    guff::walk::preorder_prune(NodeRef::BlockStmt(&st.body), |n| {
+        match n {
+            NodeRef::FuncLit(_) => return false,
+            NodeRef::ReturnStmt(r) if !r.results.is_empty() => found = true,
+            _ => {}
+        }
+        !found
+    });
+    found
+}
+
+/// Whether the yield function go/ssa synthesizes for a range-over-func
+/// `st` refers to `obj` of the enclosing function: from its body, or as a
+/// key / value it assigns (`for c = range seq`). Such a variable is a free
+/// variable of the yield function, so the enclosing function keeps it in
+/// memory.
+fn g124_range_func_captures(pass: &Pass<'_>, st: &guff::ast::RangeStmt, obj: ObjectId) -> bool {
+    if !g124_is_range_func(pass, st) {
+        return false;
+    }
+    let assigned = (st.tok == Some(Token::ASSIGN))
+        .then(|| st.key.iter().chain(st.value.iter()))
+        .into_iter()
+        .flatten()
+        .map(|e| guff::walk::expr_ref(e));
+    let mut found = false;
+    for root in assigned.chain([NodeRef::BlockStmt(&st.body)]) {
+        preorder(root, |n| {
+            if let NodeRef::Ident(id) = n {
+                found |= object_of(pass, id) == Some(obj);
+            }
+            !found
+        });
+    }
     found
 }
 
@@ -3669,10 +3763,36 @@ fn g124_bool_value(pass: &Pass<'_>, expr: &Expr, depth: usize) -> Option<bool> {
     }
 }
 
-/// The innermost function (declaration or literal) whose body holds `pos`.
+/// The innermost function whose body holds `pos`: a declaration, a literal,
+/// or the yield function go/ssa synthesizes for the body of a range over a
+/// function (`for … range seq`).
 struct G124Func<'a> {
-    ty: &'a guff::ast::FuncType,
+    /// `None` for a range-over-func body.
+    ty: Option<&'a guff::ast::FuncType>,
+    /// The range-over-func statement whose body this is.
+    range: Option<&'a guff::ast::RangeStmt>,
     body: &'a guff::ast::BlockStmt,
+}
+
+impl<'a> G124Func<'a> {
+    /// Where the variables this function declares can start: its signature,
+    /// or the `for` of a range-over-func (`for c := range seq`).
+    fn start(&self) -> u32 {
+        match (self.ty, self.range) {
+            (Some(ty), _) => ty.pos().0 as u32,
+            (None, Some(st)) => st.for_.0 as u32,
+            (None, None) => self.body.lbrace.0 as u32,
+        }
+    }
+
+    /// The key and value a range-over-func declares (`for k, v := range seq`):
+    /// locals of the yield function, stored from its parameters.
+    fn range_vars(&self) -> impl Iterator<Item = &'a Expr> {
+        self.range
+            .filter(|st| st.tok == Some(Token::DEFINE))
+            .into_iter()
+            .flat_map(|st| st.key.iter().chain(st.value.iter()))
+    }
 }
 
 fn g124_innermost_func<'a>(pass: &'a Pass<'_>, pos: u32) -> Option<G124Func<'a>> {
@@ -3688,13 +3808,19 @@ fn g124_innermost_func<'a>(pass: &'a Pass<'_>, pos: u32) -> Option<G124Func<'a>>
             if !within(body) {
                 continue;
             }
-            let mut found = G124Func { ty: &func.ty, body };
+            let mut found = G124Func { ty: Some(&func.ty), range: None, body };
             guff::walk::preorder_prune(NodeRef::BlockStmt(body), |n| {
-                if let NodeRef::FuncLit(lit) = n {
-                    if !within(&lit.body) {
-                        return false;
+                match n {
+                    NodeRef::FuncLit(lit) => {
+                        if !within(&lit.body) {
+                            return false;
+                        }
+                        found = G124Func { ty: Some(&lit.ty), range: None, body: &lit.body };
                     }
-                    found = G124Func { ty: &lit.ty, body: &lit.body };
+                    NodeRef::RangeStmt(st) if within(&st.body) && g124_is_range_func(pass, st) => {
+                        found = G124Func { ty: None, range: Some(st), body: &st.body };
+                    }
+                    _ => {}
                 }
                 true
             });
@@ -3751,15 +3877,21 @@ fn g124_var_kind_with(
 ) -> Option<G124VarKind> {
     let is_obj = |id: &Ident| object_of(pass, id) == Some(obj);
     let mut kind = None;
-    if let Some(params) = &func.ty.params {
+    if let Some(params) = func.ty.and_then(|ty| ty.params.as_ref()) {
         if params.list.iter().flat_map(|f| &f.names).any(|n| is_obj(n)) {
             kind = Some(G124VarKind::Param);
         }
     }
-    if let Some(results) = &func.ty.results {
+    if let Some(results) = func.ty.and_then(|ty| ty.results.as_ref()) {
         if results.list.iter().flat_map(|f| &f.names).any(|n| is_obj(n)) {
             kind = Some(G124VarKind::NamedResult);
         }
+    }
+    // A range-over-func key / value: its definition reaching the body's
+    // start is the yield function's `Parameter`, whose position is not in
+    // the range statement (it comes from the iterator's signature).
+    if func.range_vars().any(|e| matches!(strip_parens(e), Expr::Ident(id) if is_obj(id))) {
+        kind = Some(G124VarKind::Local);
     }
     let mut escapes = false;
     let mut has_defer = false;
@@ -3784,6 +3916,14 @@ fn g124_var_kind_with(
                 if matches!(strip_parens(&u.x), Expr::Ident(id) if is_obj(id)) {
                     escapes = true;
                 }
+            }
+            NodeRef::RangeStmt(st)
+                if g124_range_func_captures(pass, st, obj)
+                    || (kind == Some(G124VarKind::NamedResult)
+                        && g124_is_range_func(pass, st)
+                        && g124_range_func_returns(st)) =>
+            {
+                escapes = true;
             }
             NodeRef::SelectorExpr(sel) if selector_escapes => {
                 if matches!(strip_parens(&sel.x), Expr::Ident(id) if is_obj(id)) {

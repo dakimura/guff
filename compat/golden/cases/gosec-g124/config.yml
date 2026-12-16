@@ -12,6 +12,8 @@
 # (2.16.0 20). `others/g124_other_roots.go` covers the roots that are not a
 # literal — `Phi`, parameter, call, loads, fields, elements, value-typed
 # variables — and where each is reported (2.16.0 58).
+# `rangefunc/g124_range_func.go` covers stores in the body of a range over
+# a function, which go/ssa builds as a synthesized yield function (2.16.0 39).
 version: "2"
 
 linters:

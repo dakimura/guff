@@ -516,6 +516,73 @@ fn gosec_g124_reports_non_literal_roots() {
     );
 }
 
+/// G124 in the body of a range over a function: go/ssa builds it as a
+/// synthesized yield function, so an enclosing function's variable used there
+/// is a free variable (a load per store, also after the loop), and the body's
+/// own variables and declared key are the yield function's locals; a `return`
+/// with values in the body captures the named results. A type parameter
+/// counts by its core type. Positions are the 39 that golangci-lint 2.16.0 reports for the
+/// fixture.
+#[test]
+fn gosec_g124_range_over_func_body_is_its_own_function() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/rangefunc", "g124_range_func.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, i64)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G124:"))
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column)
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (32, 3),   // R1: captured local, load at the store (not the call)
+            (40, 3),   // R2: one load per store in the body
+            (41, 3),   // ...
+            (42, 3),   // ...
+            (44, 2),   // ... and after the loop
+            (50, 19),  // R3: literal outside does not see the body's store
+            (52, 3),   // ... which is a load of its own
+            (59, 10),  // R4: body local bound to a call
+            (67, 3),   // R6: enclosing parameter
+            (74, 7),   // R7: Phi of a body local (declaration)
+            (86, 6),   // R8: value-typed variable (declaration, once)
+            (98, 4),   // R9: closure in the body
+            (108, 4),  // R10: range-over-func in a closure
+            (116, 20), // R11: literal in the body
+            (128, 3),  // R12: key assigned to an enclosing variable
+            (137, 3),  // R13: enclosing variable reassigned in the body
+            (139, 2),  // ...
+            (147, 4),  // R14: nested range-over-func
+            (149, 3),  // ...
+            (155, 6),  // R15: Phi of the declared key (declaration)
+            (167, 20), // R16: bool from the enclosing function is not constant
+            (176, 3),  // R17: range over a function literal
+            (182, 9),  // R18: range over an int is an ordinary loop
+            (195, 2),  // R19: a return in the body captures the named result
+            (205, 2),  // R20: ...
+            (211, 18), // R21: literal bound to a captured named result
+            (215, 2),  // ... and one load per later store
+            (216, 2),  // ...
+            (217, 2),  // ...
+            (223, 9),  // R22: unnamed results are not captured (Call)
+            (235, 3),  // R23: type parameter with a func core type
+            (237, 2),  // ...
+            (242, 19), // R24: type parameter constrained by iter.Seq
+            (244, 3),  // ...
+            (251, 9),  // R25: slice core type is an ordinary loop
+            (260, 8),  // R26: a bare return captures nothing (Call)
+            (270, 8),  // R27: ... also from a nested body
+            (290, 2),  // R28: a return with values from a nested body captures
+            (296, 8),  // R29: a closure's return is its own
+        ],
+        "G124 report positions"
+    );
+}
+
 /// G112 (gosec v2.30.0 `rules/slowloris.go`): a constant integer timeout
 /// `<= 0` counts as none, and a literal bound to a variable or struct field
 /// (by object, so a field is shared by every instance) is not reported when a
