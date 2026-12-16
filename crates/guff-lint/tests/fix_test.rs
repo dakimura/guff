@@ -223,17 +223,12 @@ fn sa1004_offers_two_conflicting_fixes_so_nothing_is_written() {
         path_prefix: None,
     };
 
-    let fset = result
-        .packages
-        .first()
-        .and_then(|p| p.fset.as_ref())
-        .expect("fset");
     let issues = result.issues();
     assert_eq!(issues.len(), 2, "{issues:?}");
 
     let bad = dir.path().join("bad.go");
     let before = fs::read_to_string(&bad).unwrap();
-    let (remaining, n) = apply_fixes(fset, &issues, None).unwrap();
+    let (remaining, n) = apply_fixes(&issues, None).unwrap();
     assert_eq!(n, 0, "both fixes lose the conflict");
     assert_eq!(
         remaining.len(),

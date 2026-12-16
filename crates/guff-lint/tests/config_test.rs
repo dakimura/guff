@@ -295,6 +295,7 @@ fn exclude_rules_filter_errcheck_on_bad_go() {
         line: 8,
         column: 2,
         source_line: None,
+        fixes: Vec::new(),
         diagnostic: guff_analysis::Diagnostic {
             message: "unchecked error".into(),
             ..Default::default()

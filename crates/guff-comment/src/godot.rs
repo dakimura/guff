@@ -705,7 +705,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 suggested_fixes: edit
                     .map(|e| {
                         vec![SuggestedFix {
-                            message: iss.message.to_string(),
+                            message: String::new(),
                             text_edits: vec![e],
                         }]
                     })

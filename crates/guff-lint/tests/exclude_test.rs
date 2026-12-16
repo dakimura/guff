@@ -193,6 +193,7 @@ fn v2_linters_exclusions_paths_and_rules() {
         line: 8,
         column: 2,
         source_line: None,
+        fixes: Vec::new(),
         diagnostic: guff_analysis::Diagnostic {
             message: text.into(),
             ..Default::default()

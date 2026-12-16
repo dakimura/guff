@@ -17,7 +17,8 @@ use guff::parser::{
 };
 use guff::position::FileSet;
 use guff::walk::{preorder, NodeRef};
-use guff_analysis::{Diagnostic, SuggestedFix, TextEdit};
+use guff_analysis::Diagnostic;
+use guff_runner::{ResolvedEdit, ResolvedFix};
 use guff_packages::Package;
 use memchr::memmem::Finder;
 use rayon::prelude::*;
@@ -95,13 +96,9 @@ pub struct NolintIndex {
     /// is absent (golangci `nolint_filter` skips disabled linters).
     /// Empty = do not apply this filter (tests / callers that omit the set).
     enabled_linters: HashSet<String>,
-    /// The run's shared `FileSet` — the one `fix::apply_fixes` resolves edits
-    /// through. `add_file` parses with a throwaway `FileSet` on purpose (there
-    /// is a SIMD prefilter above it because that parse is most of this pass's
-    /// time on large trees), so a directive's position is a byte offset and
-    /// nothing more. Converting it to a FileSet-wide `Pos` needs the file's
-    /// entry in *this* set, looked up by name.
-    fset: Option<Arc<FileSet>>,
+    /// Byte size of each file in [`Self::directives`]: an edit ending past it
+    /// is dropped (see [`Self::edit`]).
+    sizes: HashMap<String, i64>,
     /// Absolute paths belonging to packages guff marked `ill_typed`. Analyzers
     /// with `run_despite_errors: false` are skipped there, so their `//nolint`
     /// directives cannot be consumed — do not report them as unused.
@@ -159,11 +156,6 @@ impl NolintIndex {
     ) -> Self {
         let mut index = Self::default();
         index.style = style.cloned();
-        // Every analyzer parsed into this one, so any file with a directive is
-        // already in it. A file that is not — excluded by build tags, say —
-        // produced no issue to fix either, so emitting nothing there is right.
-        index.fset = packages.iter().find_map(|p| p.fset.clone());
-
         // Each file is read and comment-parsed independently, so that part
         // runs in parallel; this pass is on the critical path of every run,
         // warm ones included, where it used to be one thread re-reading every
@@ -230,6 +222,7 @@ impl NolintIndex {
             // per-occurrence insert overwrote in place; the first one stands.
             if let Some(scan) = scans[slot].take() {
                 if let Some(directives) = scan.directives {
+                    index.sizes.insert(scan.path.clone(), scan.size);
                     index.directives.insert(scan.path.clone(), directives);
                 }
                 if let Some(ranges) = scan.ranges {
@@ -356,33 +349,26 @@ impl NolintIndex {
         kept
     }
 
-    /// Turn a file-local byte range into a `TextEdit` the applier can resolve.
+    /// A fix replacing a file-local byte range: nolintlint builds its
+    /// `TextEdit`s from `token.Position.Offset`, so they are offsets already
+    /// and need no `FileSet` — which is what lets a warm run, whose cache hits
+    /// parse nothing, still attach them.
     ///
-    /// `fix::resolve_edit` reads `TextEdit.pos` as a position in the run's
-    /// shared `FileSet`, looks the filename up from it, and refuses the edit
-    /// unless that filename is the issue's own — the guard added after an edit
-    /// once landed in `internal/goarch/goarch.go`. So the offsets recorded here
-    /// have to be rebased onto that set, and the file is found **by name**:
-    /// `add_file` normalizes `\` to `/` while the type checker registers
-    /// `path.to_str()` verbatim, which agrees on POSIX and does not on Windows.
-    /// `same_file` in `fix` already owns that comparison, basename fallback
-    /// included, so this reuses it rather than comparing strings.
-    ///
-    /// `None` when the file is not in the shared set. That is not a failure:
-    /// nothing parsed it, so nothing reported an issue in it either.
-    fn edit(&self, filename: &str, start: i64, end: i64, new_text: &str) -> Option<TextEdit> {
-        let fset = self.fset.as_ref()?;
-        let file = fset
-            .files()
-            .into_iter()
-            .find(|f| crate::fix::same_file(f.name(), filename))?;
-        if start < 0 || end < start || end > file.size() {
+    /// `None` when the range does not fit the file (an end past EOF; see the
+    /// caller in [`Self::collect_unused`]).
+    fn edit(&self, filename: &str, start: i64, end: i64, new_text: &str) -> Option<ResolvedFix> {
+        let size = *self.sizes.get(filename)?;
+        if start < 0 || end < start || end > size {
             return None;
         }
-        Some(TextEdit {
-            pos: file.pos(start).0 as u32,
-            end: file.pos(end).0 as u32,
-            new_text: new_text.to_string(),
+        Some(ResolvedFix {
+            message: String::new(),
+            edits: Some(vec![ResolvedEdit {
+                filename: filename.to_string(),
+                start,
+                end,
+                new_text: new_text.to_string(),
+            }]),
         })
     }
 
@@ -690,7 +676,7 @@ fn unused_issue(
     column: i64,
     comment: &str,
     specific: Option<&str>,
-    fix: Option<TextEdit>,
+    fix: Option<ResolvedFix>,
 ) -> Issue {
     let text = match specific {
         Some(l) => format!("directive {} is unused for linter {l:?}", sharp_q(comment)),
@@ -704,16 +690,8 @@ fn nolintlint_issue(
     line: i64,
     column: i64,
     text: String,
-    fix: Option<TextEdit>,
+    fix: Option<ResolvedFix>,
 ) -> Issue {
-    let suggested_fixes = fix
-        .map(|edit| {
-            vec![SuggestedFix {
-                message: String::new(),
-                text_edits: vec![edit],
-            }]
-        })
-        .unwrap_or_default();
     Issue {
         from_linter: NOLINTLINT_NAME.into(),
         analyzer: NOLINTLINT_NAME.into(),
@@ -723,9 +701,9 @@ fn nolintlint_issue(
         line,
         column,
         source_line: None,
+        fixes: fix.into_iter().collect(),
         diagnostic: Diagnostic {
             message: text,
-            suggested_fixes,
             ..Diagnostic::default()
         },
     }
@@ -757,6 +735,8 @@ struct FileScan {
     ranges: Option<Vec<IgnoredRange>>,
     /// Edits to the run-wide unknown-linter set, in source order.
     unknown: Vec<UnknownOp>,
+    /// The file's length in bytes.
+    size: i64,
 }
 
 #[cfg_attr(test, derive(Debug))]
@@ -877,7 +857,8 @@ impl CommentScan {
             // (formatters often hit basename fallback).
             Some(all)
         };
-        FileScan { path, directives, ranges, unknown }
+        let size = fset.files().first().map_or(0, |f| f.size());
+        FileScan { path, directives, ranges, unknown, size }
     }
 }
 
@@ -1103,6 +1084,7 @@ mod tests {
             line,
             column: 1,
             source_line: None,
+            fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),
                 ..Diagnostic::default()

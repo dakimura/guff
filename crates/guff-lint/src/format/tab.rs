@@ -131,6 +131,7 @@ mod tests {
             line,
             column: col,
             source_line: None,
+            fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),
                 ..Diagnostic::default()

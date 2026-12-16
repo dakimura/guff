@@ -39,7 +39,7 @@ pub use custom::{
 
 pub use duration::parse_go_duration;
 pub use exclude::{
-    default_exclude_patterns, issue_from_cached, process_diagnostics, DefaultExcludePattern, Issue,
+    default_exclude_patterns, issue_from_cached, issues_from_cached_diagnostic, process_diagnostics, DefaultExcludePattern, Issue,
     IssueFilter, DEFAULT_EXCLUDE_DIRS,
 };
 pub use format::{
@@ -801,17 +801,7 @@ pub(crate) fn run_linters_on_graph(
                     hits_ill_typed.insert(root.id.clone());
                 }
                 for d in cached.diagnostics {
-                    let action_id = format!("{}@{}", d.analyzer, root.pkg_path);
-                    cached_issues.push(issue_from_cached(
-                        action_id.split('@').next().unwrap_or(&d.analyzer),
-                        &d.filename,
-                        d.line,
-                        d.column,
-                        &d.message,
-                        &d.category,
-                        &d.url,
-                        &d.severity,
-                    ));
+                    issues_from_cached_diagnostic(d, &mut cached_issues);
                 }
             }
             Part::Miss => {
@@ -1289,9 +1279,6 @@ impl LintResult {
         if !apply_fix {
             return Ok((issues, 0));
         }
-        let Some(fset) = self.packages.iter().find_map(|p| p.fset.as_ref()) else {
-            return Ok((issues, 0));
-        };
         // No formatter config reaches this API, so use the default meta —
         // which is upstream's `format.Source` fallback.
         let meta = guff_fmt::MetaFormatter::new(
@@ -1303,7 +1290,7 @@ impl LintResult {
             Default::default(),
         )
         .ok();
-        apply_fixes(fset, &issues, meta.as_ref())
+        apply_fixes(&issues, meta.as_ref())
     }
 }
 
@@ -1563,14 +1550,11 @@ fn run_and_write_inner(
         } else {
             None
         };
-        let fset = result.packages.iter().find_map(|p| p.fset.as_ref());
-        let fixer = match (opts.fix, fset) {
-            (true, Some(fset)) => Some(crate::exclude::FixerCtx {
-                fset,
-                formatter: meta.as_ref(),
-            }),
-            _ => None,
-        };
+        // No `FileSet` needed: every issue's fixes are file offsets already,
+        // including a cache hit's, whose package nothing parsed this run.
+        let fixer = opts.fix.then(|| crate::exclude::FixerCtx {
+            formatter: meta.as_ref(),
+        });
         result.filter_issues_fixing(issues, fixer)
     };
     if timing {

@@ -460,6 +460,7 @@ mod tests {
             line: 5,
             column: 2,
             source_line: None,
+            fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: "unchecked error".into(),
                 ..Diagnostic::default()
