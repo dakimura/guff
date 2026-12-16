@@ -5,3 +5,6 @@ crates/guff-ast/tests/testdata/doc_comment/*.txt text eol=lf
 crates/guff-ast/tests/testdata/gofmt_simplify/*.input text eol=lf
 crates/guff-ast/tests/testdata/gofmt_simplify/*.golden text eol=lf
 crates/guff-fmt/tests/testdata/gofumpt_join_lone_decls.* text eol=lf
+# The html output template is embedded with include_str! and must match
+# golangci-lint's //go:embed bytes (LF) on every platform.
+crates/guff-lint/src/format/html_*.html text eol=lf
