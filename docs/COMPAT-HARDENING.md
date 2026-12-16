@@ -40497,3 +40497,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - キャッシュの既存の差（今回の範囲外）: エントリの filename は `//line` で調整した名前で、cold の `unadjusted_position` とは違うことがある。`//line` を持つファイルでは、cache hit の issue と related issue の位置が cold と違いうる。
   - このうち revive（`parens`）・noinlineerr・staticcheck（`staticcheck-qf`）は、`--fix` の結果も違い、fix tier の `pending/` に既に記録されている。それ以外の差は json の中身だけで、書き換えた結果は一致する。json の利用者に見える差なので、linter ごとに直す（件数の多い testifylint・whitespace・wsl_v5 から）。
 
+
+### 2026-12-17 — testifylint の fix の `Message` と、fix の分け方を上流に揃える
+
+- **差**: testifylint v1.6.4 は、fix ごとに `Message` を付ける。`helpers_diagnostic.go` の ``Remove `<fn>` `` と ``Replace `<Fn.Name>` with `<proposed>` ``（formatted なら `f` 付き）、checker 固有の `Simplify the assertion`・`Reverse actual and expected values`・`Remove empty message`・``Remove empty message and use `<NameFTrimmed>` ``・`Introduce "%+v" as the message`・``Remove `<NodeString(ce)>` call``・``Replace `<SelectorXStr>` with `<newSelector>` ``・``Add/Remove `Assert()` call``・``Insert `<rcv>.T().Helper()` `` がある。guff は fix を 1 つだけ付け、`Message` を空にしていた。また `newRemoveFnAndUseDiagnostic`（formatter の `require-f-funcs`）は fix を 2 つ（Sprintf の除去、名前の置き換え）付けるが、guff は 1 つにまとめていた。どちらも json の `SuggestedFixes` にしか出ず、`--fix` の結果は同じ（fixer は全 fix の edit を平らにして当てる）。
+- **修正**: `Finding` が `Vec<SuggestedFix>` を持つようにし、各呼び出し元で上流の文言を付けた。edit が無い場合は fix を付けない（上流の `fixes` が nil のときと同じ）。
+- **測定**: testifylint の golden 7 case を 2.16.0 と json で突き合わせた。両方に出る 14,548 issue のうち、fix が違うものは 10,089 件（#328 の監査）から 573 件に減った。残りは全部 `NewText` の `null` か `""` かの差である（suite-dont-use-pkg 307、suite-extra-assert-call 237、suite-broken-parallel 21、formatter 8）。上流は `[]byte("")` で `""`、guff の `TextEdit.new_text: String` はこの区別を持てない。`TextEdit` の struct literal は 294 箇所あり、linter 横断の変更になるので別 PR にする（wsl_v5・modernize・exhaustruct_v5・iface も同じ差）。cold と warm の json は一致した。単体テスト `testifylint_fix_messages_match_upstream` が、15 形の文言と、`require-f-funcs` での 2 fix を固定する。
