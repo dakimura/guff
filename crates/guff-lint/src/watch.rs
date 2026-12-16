@@ -109,7 +109,13 @@ pub fn run_watch(opts: &LintOptions) -> Result<i32, RunError> {
 
         // Drain events until we have a actionable batch.
         let changes = wait_for_changes(&rx)?;
-        match classify_changes(&changes, &prepared.graph) {
+        let class = classify_changes(&changes, &prepared.graph);
+        if !matches!(class, ChangeClass::Ignore) {
+            // The source lines printed under issues are read once per file
+            // and kept; the next pass must read the edited files again.
+            crate::exclude::clear_source_cache();
+        }
+        match class {
             ChangeClass::Ignore => continue,
             ChangeClass::Content(paths) => {
                 if crate::debug::enabled() {

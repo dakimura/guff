@@ -1415,6 +1415,23 @@ fn source_cache() -> &'static std::sync::Mutex<HashMap<String, Option<SourceText
     CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
+/// Forget every file [`read_source_line`] has read. A `guff run --watch`
+/// process prints issues once a pass, and the files change between passes:
+/// lines kept from an earlier pass would print an old line, or one that has
+/// since moved, under an issue found on the new bytes. Everything is dropped
+/// rather than the changed paths alone, since the watcher names files by
+/// their real path and the cache by the issue's filename.
+pub(crate) fn clear_source_cache() {
+    if let Ok(mut guard) = source_cache().lock() {
+        guard.clear();
+    }
+}
+
+/// Serializes the tests that look into [`source_cache`] against the one that
+/// clears it; reads alone refill whatever a clear drops.
+#[cfg(test)]
+static SOURCE_CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn read_source_text(filename: &str) -> Option<SourceText> {
     std::fs::read_to_string(filename).ok().map(SourceText::new)
 }
@@ -1619,6 +1636,52 @@ mod tests {
         }
     }
 
+    /// `guff run --watch` clears the cache between passes; after that a
+    /// file is read again, so an edit that moved, changed or removed a line,
+    /// or removed the file, shows in the next pass.
+    #[test]
+    fn clear_source_cache_rereads_edited_files() {
+        let _serial = SOURCE_CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!(
+            "guff-srcclear-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let moved = dir.join("moved.go");
+        std::fs::write(&moved, "package p\n\nfunc f() {\n\tx := 1\n}\n").unwrap();
+        let shrunk = dir.join("shrunk.go");
+        std::fs::write(&shrunk, "package p\n\nvar a = 1\nvar b = 2\n").unwrap();
+        let removed = dir.join("removed.go");
+        std::fs::write(&removed, "package p\n").unwrap();
+        let appeared = dir.join("appeared.go");
+        let _ = std::fs::remove_file(&appeared);
+        let [moved_s, shrunk_s, removed_s, appeared_s] =
+            [&moved, &shrunk, &removed, &appeared].map(|p| p.to_str().unwrap().to_string());
+
+        assert_eq!(read_source_line(&moved_s, 4).as_deref(), Some("\tx := 1"));
+        assert_eq!(read_source_line(&shrunk_s, 4).as_deref(), Some("var b = 2"));
+        assert_eq!(read_source_line(&removed_s, 1).as_deref(), Some("package p"));
+        assert_eq!(read_source_line(&appeared_s, 1), None);
+
+        std::fs::write(&moved, "package p\n\n// doc\n// more\nfunc f() {\n\tx := 1\n}\n").unwrap();
+        std::fs::write(&shrunk, "package p\n\nvar a = 1\n").unwrap();
+        std::fs::remove_file(&removed).unwrap();
+        std::fs::write(&appeared, "package p\n").unwrap();
+
+        // Without a clear the first read is what the next pass would print.
+        assert_eq!(read_source_line(&moved_s, 6), None);
+        assert_eq!(read_source_line(&moved_s, 4).as_deref(), Some("\tx := 1"));
+
+        clear_source_cache();
+        assert_eq!(read_source_line(&moved_s, 6).as_deref(), Some("\tx := 1"));
+        assert_eq!(read_source_line(&moved_s, 4).as_deref(), Some("// more"));
+        assert_eq!(read_source_line(&shrunk_s, 4), None);
+        assert_eq!(read_source_line(&shrunk_s, 3).as_deref(), Some("var a = 1"));
+        assert_eq!(read_source_line(&removed_s, 1), None);
+        assert_eq!(read_source_line(&appeared_s, 1).as_deref(), Some("package p"));
+    }
+
     #[test]
     fn read_source_line_reads_files_like_str_lines() {
         let dir = std::env::temp_dir().join(format!(
@@ -1722,6 +1785,7 @@ mod tests {
     /// lines from before the fix.
     #[test]
     fn exclusion_rules_read_only_the_files_a_source_condition_reaches() {
+        let _serial = SOURCE_CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!(
             "guff-rulesrc-{}-{:?}",
             std::process::id(),
