@@ -57,6 +57,8 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
   スリープを止められず、回の途中で凍る（12-11 は蓋閉じで 5 時間、12-12 は Low Power Sleep→休止で 27 時間）。
   ドライバは AC が抜けた時点で 1 回通知し（回の途中でも 15 秒以内）、AC に戻るまでワーカーを起動せずに待つ（トークン不要）。
   `AUTOPILOT_ALLOW_BATTERY=1` で無効。
+- ドライバの git は ssh の keepalive 付き（`GIT_SSH_COMMAND`）。スリープをまたいだ `git fetch` が
+  返らずドライバごと 10 時間止まった（12-16）ため。切れた接続は約 1 分で失敗し、次の回でやり直す。
 - **pyenv の shim を通さない**。macOS 26.2 では shim 経由の python3 起動 1 回ごとにカーネルの zone
   `data_shared.kalloc.1024` が約 17 個漏れ、再起動まで戻らない（2026-12-08 `sudo zprint` で特定。10 日で 15.6 GiB）。
   run.sh と gate.sh は起動時に本物のインタプリタのディレクトリを PATH の先頭に置く（golden 1 回の漏れ 28k → 3.6k）。

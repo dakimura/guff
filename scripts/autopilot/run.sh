@@ -69,6 +69,10 @@ else
 fi
 WT="${AUTOPILOT_WORKTREE:-$(dirname "$MAIN")/guff-autopilot}"
 REPO="$(git -C "$MAIN" remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
+# A git fetch over ssh that was open when the Mac slept never returns: 12-16 one in
+# release.sh hung for 10 h after a wake, the driver with it (and 12-15 "worktree reset
+# failed"). Keepalives make a dead connection fail in about a minute; callers retry.
+export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=30"
 MEMORY_DIR="${AUTOPILOT_MEMORY_DIR:-$HOME/.claude-personal/projects/$(echo "$MAIN" | sed 's#[/.]#-#g')/memory}"
 MAX_ITERS="${AUTOPILOT_MAX_ITERS:-10000}"
 ITER_SECS=$(( ${AUTOPILOT_ITER_HOURS:-5} * 3600 ))
