@@ -429,6 +429,160 @@ fn gosec_g124_folds_only_stores_on_the_literals_own_value() {
     );
 }
 
+/// The cookies gosec v2.30.0 roots somewhere other than a `&http.Cookie{…}`
+/// literal (`cookieRoot` keys a state by the SSA value a store goes through):
+/// a `Phi`, a parameter, a call, a load of a variable kept in memory (one per
+/// use), a field / element / receive / type assertion, and a value-typed
+/// variable, parameter or global. A root with no position (nil, a tuple
+/// element, a range value, a type switch variable, a receive in a `select`
+/// that is not a lone case) is not reported. Positions are the 58 that
+/// golangci-lint 2.16.0 reports for the fixture.
+#[test]
+fn gosec_g124_reports_non_literal_roots() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/g124others", "g124_other_roots.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, i64)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G124:"))
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column)
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (31, 5),   // value global, stored in a8 (Global: declaration)
+            (40, 6),   // Phi after if/else (declaration)
+            (52, 19),  // literal
+            (54, 19),  // literal
+            (64, 2),   // Phi, partial stores
+            (64, 19),  // literal
+            (66, 19),  // literal
+            (74, 9),   // c := mk() (Call: the `(`)
+            (81, 4),   // mk().Secure
+            (93, 2),   // pointer global (load at the store)
+            (103, 2),  // value local (Alloc: declaration)
+            (110, 6),  // var c http.Cookie, one store
+            (128, 3),  // store inside a closure (FreeVar load)
+            (137, 2),  // address-taken local (load at the store)
+            (143, 3),  // (*pp) (load at the `*`)
+            (148, 4),  // h.c (field load at the selector)
+            (153, 4),  // h.cv (FieldAddr at the selector)
+            (158, 4),  // cs[0] (at the `[`)
+            (163, 3),  // m["a"] (Lookup at the `[`)
+            (175, 4),  // x.(*http.Cookie) (TypeAssert at the `(`)
+            (179, 10), // value parameter (spilled Alloc)
+            (186, 2),  // loop Phi
+            (186, 19), // literal
+            (189, 19), // literal
+            (196, 6),  // value local stored in a closure (FreeVar)
+            (205, 2),  // Phi of a call and a literal
+            (207, 19), // literal
+            (216, 2),  // Phi, unsafe store
+            (216, 19), // literal
+            (218, 19), // literal
+            (227, 19), // literal completed only in a closure
+            (229, 3),  // closure store: one load per use
+            (230, 3),  // ...
+            (231, 3),  // ...
+            (239, 2),  // pointer global: one load per use
+            (240, 2),  // ...
+            (241, 2),  // ...
+            (246, 10), // new(http.Cookie) (at the `(`)
+            (253, 6),  // c := &cv: the Alloc of cv
+            (261, 8),  // named result assigned a call
+            (289, 9),  // parameter stored through a copy
+            (296, 6),  // value local split between function and closure
+            (318, 9),  // identity conversion: the parameter
+            (324, 3),  // (<-ch) (at the `<-`)
+            (329, 5),  // arr[0] (IndexAddr at the `[`)
+            (333, 10), // p := &c of a value parameter
+            (341, 6),  // for-loop header Phi
+            (376, 2),  // deferring function's named result (load per use)
+            (377, 2),  // ...
+            (384, 4),  // h.cv of a local struct
+            (385, 4),  // h.c of a local struct
+            (392, 12), // receive in a one-case select (at the `<-`)
+            (420, 9),  // type switch variable reassigned to a call
+            (431, 3),  // captured type switch variable: a load at the store
+            (438, 9),  // if/else that both return: no merge
+            (451, 9),  // for {}: no merge
+            (461, 9),  // switch with default, every clause terminating: no merge
+            (475, 2),  // switch without default: a real Phi
+        ],
+        "G124 report positions"
+    );
+}
+
+/// G124 in the body of a range over a function: go/ssa builds it as a
+/// synthesized yield function, so an enclosing function's variable used there
+/// is a free variable (a load per store, also after the loop), and the body's
+/// own variables and declared key are the yield function's locals; a `return`
+/// with values in the body captures the named results. A type parameter
+/// counts by its core type. Positions are the 39 that golangci-lint 2.16.0 reports for the
+/// fixture.
+#[test]
+fn gosec_g124_range_over_func_body_is_its_own_function() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/rangefunc", "g124_range_func.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, i64)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G124:"))
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column)
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (32, 3),   // R1: captured local, load at the store (not the call)
+            (40, 3),   // R2: one load per store in the body
+            (41, 3),   // ...
+            (42, 3),   // ...
+            (44, 2),   // ... and after the loop
+            (50, 19),  // R3: literal outside does not see the body's store
+            (52, 3),   // ... which is a load of its own
+            (59, 10),  // R4: body local bound to a call
+            (67, 3),   // R6: enclosing parameter
+            (74, 7),   // R7: Phi of a body local (declaration)
+            (86, 6),   // R8: value-typed variable (declaration, once)
+            (98, 4),   // R9: closure in the body
+            (108, 4),  // R10: range-over-func in a closure
+            (116, 20), // R11: literal in the body
+            (128, 3),  // R12: key assigned to an enclosing variable
+            (137, 3),  // R13: enclosing variable reassigned in the body
+            (139, 2),  // ...
+            (147, 4),  // R14: nested range-over-func
+            (149, 3),  // ...
+            (155, 6),  // R15: Phi of the declared key (declaration)
+            (167, 20), // R16: bool from the enclosing function is not constant
+            (176, 3),  // R17: range over a function literal
+            (182, 9),  // R18: range over an int is an ordinary loop
+            (195, 2),  // R19: a return in the body captures the named result
+            (205, 2),  // R20: ...
+            (211, 18), // R21: literal bound to a captured named result
+            (215, 2),  // ... and one load per later store
+            (216, 2),  // ...
+            (217, 2),  // ...
+            (223, 9),  // R22: unnamed results are not captured (Call)
+            (235, 3),  // R23: type parameter with a func core type
+            (237, 2),  // ...
+            (242, 19), // R24: type parameter constrained by iter.Seq
+            (244, 3),  // ...
+            (251, 9),  // R25: slice core type is an ordinary loop
+            (260, 8),  // R26: a bare return captures nothing (Call)
+            (270, 8),  // R27: ... also from a nested body
+            (290, 2),  // R28: a return with values from a nested body captures
+            (296, 8),  // R29: a closure's return is its own
+        ],
+        "G124 report positions"
+    );
+}
+
 /// G112 (gosec v2.30.0 `rules/slowloris.go`): a constant integer timeout
 /// `<= 0` counts as none, and a literal bound to a variable or struct field
 /// (by object, so a field is shared by every instance) is not reported when a

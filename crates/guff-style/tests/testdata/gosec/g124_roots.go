@@ -4,8 +4,8 @@
 // local whose single reaching definition is the literal or a copy of it.
 // Same-named variables in sibling or inner scopes, a reassigned variable, a
 // merge after a branch, a closure and an address-taken variable all root
-// elsewhere (those roots — a `Phi`, a load — are reported by upstream at the
-// variable or the store, which guff does not model yet: PHASE10-LEDGER). A literal with no fields stores nothing and is not reported
+// elsewhere (those roots — a `Phi`, a load — are reported at the variable or
+// the store: g124_other_roots.go). A literal with no fields stores nothing and is not reported
 // unless a store joins it. Each literal below is reported or not exactly as
 // golangci-lint 2.16.0 reports it (compat/golden/cases/gosec-g124).
 package roots

@@ -3067,8 +3067,8 @@ fn check_g124_composite(
 ///   its own `Alloc` and copied into `c`'s;
 /// - a sibling-scope variable of the same name: another object.
 ///
-/// Those other roots are reported by upstream at their own positions; guff
-/// does not model them (see `docs/PHASE10-LEDGER.md` gosec #8).
+/// Those other roots are reported at their own positions by
+/// [`check_g124_store_roots`].
 ///
 /// A literal with no fields stores nothing through a `FieldAddr` (go/ssa
 /// zeroes the whole struct), so upstream has no state for it unless a later
@@ -3102,9 +3102,11 @@ fn g124_fold_lit_stores(pass: &Pass<'_>, lit: &CompositeLit, sec: &mut CookieSec
     let mut joined = false;
     guff::walk::preorder_prune(NodeRef::BlockStmt(func.body), |n| {
         match n {
-            // A store in a closure goes through a free variable's load; the
-            // literal cannot sit in a function nested below its innermost one.
+            // A store in a closure (or a range-over-func body) goes through a
+            // free variable's load; the literal cannot sit in a function
+            // nested below its innermost one.
             NodeRef::FuncLit(_) => return false,
+            NodeRef::RangeStmt(st) if g124_is_range_func(pass, st) => return false,
             n => g124_for_each_field_store(n, |sel, rhs| {
                 let base = g124_store_base(&sel.x);
                 if g124_value_is_lit(pass, &func, base, base.pos().0 as u32, lit_pos, 0) {
@@ -3174,6 +3176,7 @@ fn g124_cookie_lit_binding(
         }
         match n {
             NodeRef::FuncLit(_) => return false,
+            NodeRef::RangeStmt(st) if g124_is_range_func(pass, st) => return false,
             NodeRef::AssignStmt(assign)
                 if matches!(assign.tok, Some(Token::ASSIGN | Token::DEFINE))
                     && assign.lhs.len() == assign.rhs.len() =>
@@ -3210,10 +3213,34 @@ fn g124_is_addr_of_lit(expr: &Expr, lit_pos: u32) -> bool {
     }
 }
 
-/// Track `*http.Cookie` parameters: SSA G124 flags params whose Secure /
-/// HttpOnly / SameSite are never set to safe values before use (gin
-/// `SetCookieData`).
-fn check_g124_cookie_params(
+/// gosec v2.30.0 `cookieRoot` for the cookies that are *not* a
+/// `&http.Cookie{…}` literal (those fold their later stores in
+/// [`report_g124_lit`]).
+///
+/// Upstream keys a `cookieState` by the SSA value a field store's `FieldAddr`
+/// goes through and reports it at that value's `Pos()` (dropping
+/// `token.NoPos`). Measured on golangci-lint 2.16.0, the value and its
+/// position are:
+///
+/// | store base | SSA value | reported at |
+/// |---|---|---|
+/// | lifted `*http.Cookie` local after a merge | `Phi` | the variable's declaration |
+/// | lifted `*http.Cookie` parameter | `Parameter` | the parameter's name |
+/// | variable kept in memory (`&c`, captured, global, deferred named result) | `UnOp` load, **one per use** | the identifier at the store |
+/// | `f()`, `new(T)`, `x.(*http.Cookie)` | `Call` / `Alloc` / `TypeAssert` | the `(` |
+/// | `*pp` | `UnOp` load | the `*` |
+/// | `h.c`, `pkg.G` | load / `Field` | the selector |
+/// | `cs[i]`, `m[k]` | load / `Lookup` | the `[` |
+/// | `<-ch` | `UnOp` recv | the `<-` |
+/// | value-typed variable, parameter or global (`var c http.Cookie`) | `Alloc` / `FreeVar` / `Global` | its declaration |
+/// | value-typed field / element (`h.cv`, `arr[i]`) | `FieldAddr` / `IndexAddr` | the selector / the `[` |
+///
+/// A definition with no position — the zero value, a tuple element
+/// (`c, err := f()`), a range value — creates no report. Each closure sees a
+/// captured variable through its own `FreeVar`, so states are kept per
+/// innermost function; a package-level value variable is one `Global` for
+/// the whole package.
+fn check_g124_store_roots(
     pass: &Pass<'_>,
     enabled: &HashSet<&'static str>,
     pending: &mut Vec<(u32, u32, String)>,
@@ -3221,88 +3248,430 @@ fn check_g124_cookie_params(
     if !enabled.contains("G124") {
         return;
     }
+    // Insertion order keeps the output deterministic.
+    let mut states: Vec<(G124Key, u32, u32, CookieSecurity)> = Vec::new();
     for file in pass.files() {
-        for decl in &file.decls {
-            let Decl::FuncDecl(func) = decl else {
-                continue;
-            };
-            let Some(body) = func.body.as_ref() else {
-                continue;
-            };
-            let Some(params) = func.ty.params.as_ref() else {
-                continue;
-            };
-            for field in &params.list {
-                let Some(ty) = field.ty.as_ref() else {
-                    continue;
-                };
-                // Prefer `*http.Cookie` (pointer receivers of the cookie value).
-                let Expr::StarExpr(star) = ty else {
-                    continue;
-                };
-                if !is_http_cookie_type_expr(pass, &star.x) {
-                    continue;
-                }
-                for name in &field.names {
-                    if name.name == "_" {
-                        continue;
+        preorder(NodeRef::File(file), |n| {
+            g124_for_each_field_store(n, |sel, rhs| {
+                let root = match type_name_of(pass, &sel.x).as_deref() {
+                    Some("*net/http.Cookie") | Some("net/http.Cookie") => {
+                        let Some(func) = g124_innermost_func(pass, sel.sel.name_pos.0 as u32) else {
+                            return;
+                        };
+                        let ptr = type_name_of(pass, &sel.x).as_deref() == Some("*net/http.Cookie");
+                        if ptr {
+                            g124_ptr_root(pass, &func, &sel.x, sel.sel.name_pos.0 as u32, 0)
+                        } else {
+                            g124_addr_root(pass, &func, &sel.x, sel.sel.name_pos.0 as u32)
+                        }
                     }
-                    let Some(obj) = object_of(pass, name) else {
-                        continue;
-                    };
-                    let mut sec = CookieSecurity::default();
-                    let stored = collect_cookie_param_stores(pass, &func.ty, body, obj, &mut sec);
-                    if stored && !sec.is_secure() {
-                        pending.push((name.name_pos.0 as u32, name.end().0 as u32, format!("G124: {G124_WHAT}")));
+                    _ => return,
+                };
+                let Some(G124Root::Value { key, start, end }) = root else {
+                    return;
+                };
+                let i = match states.iter().position(|s| s.0 == key) {
+                    Some(i) => i,
+                    None => {
+                        states.push((key, start, end, CookieSecurity::default()));
+                        states.len() - 1
                     }
+                };
+                if let Some(rhs) = rhs {
+                    states[i].3.record_field(pass, &sel.sel.name, rhs);
                 }
-            }
+            });
+            true
+        });
+    }
+    let mut seen = HashSet::new();
+    for (_, start, end, sec) in states {
+        if !sec.is_secure() && seen.insert(start) {
+            pending.push((start, end, format!("G124: {G124_WHAT}")));
         }
     }
 }
 
-/// Fold `param.Field = v` stores in `body` into `sec`. Returns whether any
-/// field of `param` was stored at all: upstream creates a `cookieState` only
-/// on a `FieldAddr` store, so a cookie nobody writes to is never reported.
-///
-/// A store after `param = &http.Cookie{…}` lands on that literal (see
-/// [`report_g124_lit`]), not on the `Parameter`, so only stores the
-/// parameter's own value (or a merge with it, a `Phi` reported at the same
-/// position) reaches count. A parameter that stays in memory (captured, `&p`)
-/// keeps the plain object match.
-fn collect_cookie_param_stores(
-    pass: &Pass<'_>,
-    ty: &guff::ast::FuncType,
-    body: &guff::ast::BlockStmt,
-    param: ObjectId,
-    sec: &mut CookieSecurity,
-) -> bool {
-    let func = G124Func { ty, body };
-    let lifted = g124_var_kind_with(pass, &func, param, false).is_some();
-    let w = G124Writes { pass, obj: param };
-    let mut stored = false;
-    preorder(NodeRef::BlockStmt(body), |n| {
-        g124_for_each_field_store(n, |sel, rhs| {
-            let base = g124_store_base(&sel.x);
-            if !w.is_obj(base) {
-                return;
+/// Identity of an SSA value a cookie store is rooted at (see
+/// [`check_g124_store_roots`]).
+#[derive(PartialEq)]
+enum G124Key {
+    /// A value made by one instruction: a load, call, lookup, …
+    At(u32),
+    /// The `Parameter`, `Alloc` or `FreeVar` of a variable in the function
+    /// whose body opens at the first field.
+    Var(u32, ObjectId),
+    /// A lifted variable's `Phi`. go/ssa places one per merge point; guff
+    /// does not tell them apart.
+    Phi(u32, ObjectId),
+    /// A package-level variable's `Global`.
+    Global(ObjectId),
+}
+
+enum G124Root {
+    /// `&http.Cookie{…}`: reported by [`report_g124_lit`].
+    Lit,
+    Value { key: G124Key, start: u32, end: u32 },
+}
+
+fn g124_at(start: u32, end: u32) -> Option<G124Root> {
+    Some(G124Root::Value { key: G124Key::At(start), start, end })
+}
+
+/// The declaration of a variable, as a `(start, end)` report span.
+fn g124_decl_span(pass: &Pass<'_>, obj: ObjectId) -> Option<(u32, u32)> {
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    let pos = obj.pos(&artifacts.objects);
+    (pos != 0).then(|| (pos, pos + obj.name(&artifacts.objects).len() as u32))
+}
+
+/// Where a variable referenced from `func` lives.
+enum G124VarHome {
+    /// Package level.
+    Global,
+    /// Declared in `func` itself (a parameter, result or local).
+    Local,
+    /// Declared in an enclosing function: a `FreeVar`.
+    Captured,
+}
+
+fn g124_var_home(pass: &Pass<'_>, func: &G124Func<'_>, obj: ObjectId) -> Option<G124VarHome> {
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    if !matches!(artifacts.objects.get(obj), ObjectData::Var(_)) {
+        return None;
+    }
+    let pkg = obj.pkg(&artifacts.objects)?;
+    if obj.parent(&artifacts.objects) == Some(artifacts.packages.get(pkg).scope()) {
+        return Some(G124VarHome::Global);
+    }
+    let pos = obj.pos(&artifacts.objects);
+    if func.start() <= pos && pos <= func.body.rbrace.0 as u32 {
+        Some(G124VarHome::Local)
+    } else {
+        Some(G124VarHome::Captured)
+    }
+}
+
+/// Whether an identifier in `func` (its signature or body) declares `obj`.
+fn g124_has_def(pass: &Pass<'_>, func: &G124Func<'_>, obj: ObjectId) -> bool {
+    let Some(info) = pass.types_info() else {
+        return false;
+    };
+    let mut found = false;
+    let roots = func
+        .ty
+        .map(NodeRef::FuncType)
+        .into_iter()
+        .chain(func.range_vars().map(|e| guff::walk::expr_ref(e)))
+        .chain([NodeRef::BlockStmt(func.body)]);
+    for root in roots {
+        preorder(root, |n| {
+            if let NodeRef::Ident(id) = n {
+                if info.defs.get(&id.id).copied().flatten() == Some(obj) {
+                    found = true;
+                }
             }
-            if lifted
-                && matches!(
-                    w.in_list(&body.list, base.pos().0 as u32),
-                    G124Search::Found(_)
-                )
-            {
-                return;
-            }
-            stored = true;
-            if let Some(rhs) = rhs {
-                sec.record_field(pass, &sel.sel.name, rhs);
-            }
+            !found
         });
+    }
+    found
+}
+
+/// Whether a closure in `func` refers to `obj` or `&obj` is taken: `lift`
+/// keeps it in memory.
+fn g124_escapes(pass: &Pass<'_>, func: &G124Func<'_>, obj: ObjectId) -> bool {
+    let is_obj = |e: &Expr| matches!(strip_parens(e), Expr::Ident(id) if object_of(pass, id) == Some(obj));
+    let mut found = false;
+    guff::walk::preorder_prune(NodeRef::BlockStmt(func.body), |n| {
+        match n {
+            NodeRef::FuncLit(lit) => {
+                preorder(NodeRef::FuncLit(lit), |m| {
+                    if let NodeRef::Ident(id) = m {
+                        found |= object_of(pass, id) == Some(obj);
+                    }
+                    !found
+                });
+                return false;
+            }
+            NodeRef::UnaryExpr(u) if u.op == Token::AND && is_obj(&u.x) => found = true,
+            NodeRef::RangeStmt(st) if g124_range_func_captures(pass, st, obj) => found = true,
+            _ => {}
+        }
+        !found
+    });
+    found
+}
+
+/// Whether `st` ranges over a function (`for … range seq` with an
+/// `iter.Seq`): go/ssa builds its body as a synthesized yield function.
+fn g124_is_range_func(pass: &Pass<'_>, st: &guff::ast::RangeStmt) -> bool {
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return false;
+    };
+    let ta = &artifacts.types;
+    let Some(typ) = info.types.get(&st.x.id()).map(|tav| tav.typ) else {
+        return false;
+    };
+    // go/ssa switches on `typeparams.CoreType`: a type parameter ranges over
+    // a function when every term of its constraint's type set does.
+    let u = typ.underlying(ta).underlying(ta);
+    let core = if matches!(ta.get(typ), TypeData::TypeParam(_)) {
+        let TypeData::Interface(i) = ta.get(u) else {
+            return false;
+        };
+        let Some(terms) = i.cached_typeset().and_then(|ts| ts.term_types()) else {
+            return false;
+        };
+        let mut core = None;
+        for term in terms {
+            let tu = term.underlying(ta);
+            match core {
+                None => core = Some(tu),
+                Some(c) if c == tu => {}
+                Some(_) => return false,
+            }
+        }
+        match core {
+            Some(c) => c,
+            None => return false,
+        }
+    } else {
+        u
+    };
+    matches!(ta.get(core), TypeData::Signature(_))
+}
+
+/// Whether the body of the range-over-func `st` returns values (outside
+/// nested function literals). go/ssa's yield function stores a `return`'s
+/// operands through the enclosing function's result variables, so every
+/// named result becomes one of its free variables. A bare `return` stores
+/// nothing and captures none.
+fn g124_range_func_returns(st: &guff::ast::RangeStmt) -> bool {
+    let mut found = false;
+    guff::walk::preorder_prune(NodeRef::BlockStmt(&st.body), |n| {
+        match n {
+            NodeRef::FuncLit(_) => return false,
+            NodeRef::ReturnStmt(r) if !r.results.is_empty() => found = true,
+            _ => {}
+        }
+        !found
+    });
+    found
+}
+
+/// Whether the yield function go/ssa synthesizes for a range-over-func
+/// `st` refers to `obj` of the enclosing function: from its body, or as a
+/// key / value it assigns (`for c = range seq`). Such a variable is a free
+/// variable of the yield function, so the enclosing function keeps it in
+/// memory.
+fn g124_range_func_captures(pass: &Pass<'_>, st: &guff::ast::RangeStmt, obj: ObjectId) -> bool {
+    if !g124_is_range_func(pass, st) {
+        return false;
+    }
+    let assigned = (st.tok == Some(Token::ASSIGN))
+        .then(|| st.key.iter().chain(st.value.iter()))
+        .into_iter()
+        .flatten()
+        .map(|e| guff::walk::expr_ref(e));
+    let mut found = false;
+    for root in assigned.chain([NodeRef::BlockStmt(&st.body)]) {
+        preorder(root, |n| {
+            if let NodeRef::Ident(id) = n {
+                found |= object_of(pass, id) == Some(obj);
+            }
+            !found
+        });
+    }
+    found
+}
+
+/// Whether `func` (not its closures) has a `break`, `continue` or `select`.
+fn g124_has_jumps(func: &G124Func<'_>) -> bool {
+    let mut found = false;
+    guff::walk::preorder_prune(NodeRef::BlockStmt(func.body), |n| {
+        match n {
+            NodeRef::FuncLit(_) => return false,
+            NodeRef::BranchStmt(b) if matches!(b.tok, Token::BREAK | Token::CONTINUE) => {
+                found = true;
+            }
+            NodeRef::SelectStmt(_) => found = true,
+            _ => {}
+        }
+        !found
+    });
+    found
+}
+
+/// Whether the receive at `op_pos` is the comm of a `select` that go/ssa
+/// does not lower to a plain receive (more than one clause, or a `default`).
+fn g124_recv_in_select(func: &G124Func<'_>, op_pos: u32) -> bool {
+    let mut found = false;
+    guff::walk::preorder_prune(NodeRef::BlockStmt(func.body), |n| {
+        if let NodeRef::SelectStmt(sel) = n {
+            let in_comm = sel.body.list.iter().any(|c| match c {
+                guff::ast::Stmt::CommClause(cc) => cc
+                    .comm
+                    .as_deref()
+                    .is_some_and(|comm| g124_stmt_contains(comm, op_pos)),
+                _ => false,
+            });
+            if in_comm {
+                let lone = sel.body.list.len() == 1
+                    && matches!(&sel.body.list[0], guff::ast::Stmt::CommClause(cc) if cc.comm.is_some());
+                found = !lone;
+                return false;
+            }
+        }
         true
     });
-    stored
+    found
+}
+
+fn g124_has_goto(func: &G124Func<'_>) -> bool {
+    let mut found = false;
+    guff::walk::preorder_prune(NodeRef::BlockStmt(func.body), |n| {
+        match n {
+            NodeRef::FuncLit(_) => return false,
+            NodeRef::BranchStmt(b) if matches!(b.tok, Token::GOTO | Token::FALLTHROUGH) => {
+                found = true;
+            }
+            _ => {}
+        }
+        !found
+    });
+    found
+}
+
+/// The SSA value a `*http.Cookie` expression `e`, evaluated at `at` in
+/// `func`, is (`cookieRoot` stops at the first `*http.Cookie`-typed value).
+fn g124_ptr_root(
+    pass: &Pass<'_>,
+    func: &G124Func<'_>,
+    e: &Expr,
+    at: u32,
+    depth: usize,
+) -> Option<G124Root> {
+    if depth > G124_MAX_DEPTH {
+        return None;
+    }
+    match strip_parens(e) {
+        Expr::UnaryExpr(u) if u.op == Token::AND => match strip_parens(&u.x) {
+            Expr::CompositeLit(_) => Some(G124Root::Lit),
+            x => g124_addr_root(pass, func, x, at),
+        },
+        // go/ssa lowers only a `select` with one case and no `default` to a
+        // plain receive; any other `select` yields a `Select` and an
+        // `Extract`, neither of which has a position.
+        Expr::UnaryExpr(u) if u.op == Token::ARROW => {
+            if g124_recv_in_select(func, u.op_pos.0 as u32) {
+                return None;
+            }
+            g124_at(u.op_pos.0 as u32, u.op_pos.0 as u32 + 2)
+        }
+        Expr::Ident(id) => {
+            let obj = object_of(pass, id)?;
+            let load = || g124_at(id.name_pos.0 as u32, id.end().0 as u32);
+            match g124_var_home(pass, func, obj)? {
+                G124VarHome::Global | G124VarHome::Captured => return load(),
+                G124VarHome::Local => {}
+            }
+            // `c.F = v` dereferences a pointer local; it does not take its
+            // address.
+            let kind = match g124_var_kind_with(pass, func, obj, false) {
+                Some(kind) => kind,
+                // A type switch's clause variable has no defining identifier.
+                // go/ssa binds it to a comma-ok `Extract` (no position) unless
+                // the clause reassigns it.
+                None if !g124_has_def(pass, func, obj) && !g124_escapes(pass, func, obj) => {
+                    G124VarKind::Local
+                }
+                // Kept in memory (`&c`, captured, a deferring function's
+                // named result): every use is a fresh load. `goto` is only
+                // outside what the structured search below can follow.
+                None => return if g124_has_goto(func) { None } else { load() },
+            };
+            let w = G124Writes { pass, obj };
+            match w.in_list(&func.body.list, at) {
+                G124Search::Found(G124Def::Value(def)) => {
+                    g124_ptr_root(pass, func, def, def.pos().0 as u32, depth + 1)
+                }
+                // The zero value (`nil`) and a tuple element have no position.
+                G124Search::Found(G124Def::Zero | G124Def::Opaque) => None,
+                // `lift` gives the `Phi` the `Alloc`'s position, which go/ssa
+                // takes from the declaration (the parameter for a parameter:
+                // every parameter is spilled first).
+                // `G124Writes` follows structured merges only: a branch that
+                // leaves by `break` / `continue`, and a one-case `select`
+                // (straight-line code in go/ssa), read as merges there.
+                // Rather than report a `Phi` that is not one, report nothing.
+                G124Search::Unknown if g124_has_jumps(func) => None,
+                G124Search::Unknown => {
+                    let (start, end) = g124_decl_span(pass, obj)?;
+                    let key = G124Key::Phi(func.body.lbrace.0 as u32, obj);
+                    Some(G124Root::Value { key, start, end })
+                }
+                G124Search::NotFound if kind == G124VarKind::Param => {
+                    let (start, end) = g124_decl_span(pass, obj)?;
+                    let key = G124Key::Var(func.body.lbrace.0 as u32, obj);
+                    Some(G124Root::Value { key, start, end })
+                }
+                G124Search::NotFound => None,
+            }
+        }
+        Expr::CallExpr(call) => {
+            let info = pass.types_info()?;
+            let is_conv = info
+                .types
+                .get(&call.fun.id())
+                .is_some_and(|t| t.mode == guff_types::operand::OperandMode::TypeExpr);
+            // go/ssa `emitConv` returns the operand of an identity
+            // conversion itself.
+            if is_conv
+                && call.args.len() == 1
+                && type_name_of(pass, &call.args[0]).as_deref() == Some("*net/http.Cookie")
+            {
+                return g124_ptr_root(pass, func, &call.args[0], at, depth + 1);
+            }
+            g124_at(call.lparen.0 as u32, call.lparen.0 as u32 + 1)
+        }
+        Expr::StarExpr(star) => g124_at(star.star.0 as u32, star.star.0 as u32 + 1),
+        Expr::SelectorExpr(sel) => g124_at(sel.sel.name_pos.0 as u32, sel.sel.end().0 as u32),
+        Expr::IndexExpr(ix) => g124_at(ix.lbrack.0 as u32, ix.lbrack.0 as u32 + 1),
+        Expr::TypeAssertExpr(ta) if ta.ty.is_some() => {
+            g124_at(ta.lparen.0 as u32, ta.lparen.0 as u32 + 1)
+        }
+        _ => None,
+    }
+}
+
+/// The SSA address of an addressable `http.Cookie` value `x` in `func` (the
+/// `FieldAddr` of `x.F` goes through it).
+fn g124_addr_root(pass: &Pass<'_>, func: &G124Func<'_>, x: &Expr, at: u32) -> Option<G124Root> {
+    match strip_parens(x) {
+        Expr::Ident(id) => {
+            let obj = object_of(pass, id)?;
+            let key = match g124_var_home(pass, func, obj)? {
+                G124VarHome::Global => G124Key::Global(obj),
+                G124VarHome::Local | G124VarHome::Captured => {
+                    G124Key::Var(func.body.lbrace.0 as u32, obj)
+                }
+            };
+            let (start, end) = g124_decl_span(pass, obj)?;
+            Some(G124Root::Value { key, start, end })
+        }
+        Expr::StarExpr(star) => g124_ptr_root(pass, func, &star.x, at, 0),
+        // A qualified identifier names another package's global, whose
+        // declaration is not in this package.
+        Expr::SelectorExpr(sel)
+            if matches!(strip_parens(&sel.x), Expr::Ident(id) if imported_pkg_path(pass, id).is_some()) =>
+        {
+            None
+        }
+        Expr::SelectorExpr(sel) => g124_at(sel.sel.name_pos.0 as u32, sel.sel.end().0 as u32),
+        Expr::IndexExpr(ix) => g124_at(ix.lbrack.0 as u32, ix.lbrack.0 as u32 + 1),
+        _ => None,
+    }
 }
 
 /// Call `f` for every field store `x.F` the node performs, with the stored
@@ -3394,10 +3763,36 @@ fn g124_bool_value(pass: &Pass<'_>, expr: &Expr, depth: usize) -> Option<bool> {
     }
 }
 
-/// The innermost function (declaration or literal) whose body holds `pos`.
+/// The innermost function whose body holds `pos`: a declaration, a literal,
+/// or the yield function go/ssa synthesizes for the body of a range over a
+/// function (`for … range seq`).
 struct G124Func<'a> {
-    ty: &'a guff::ast::FuncType,
+    /// `None` for a range-over-func body.
+    ty: Option<&'a guff::ast::FuncType>,
+    /// The range-over-func statement whose body this is.
+    range: Option<&'a guff::ast::RangeStmt>,
     body: &'a guff::ast::BlockStmt,
+}
+
+impl<'a> G124Func<'a> {
+    /// Where the variables this function declares can start: its signature,
+    /// or the `for` of a range-over-func (`for c := range seq`).
+    fn start(&self) -> u32 {
+        match (self.ty, self.range) {
+            (Some(ty), _) => ty.pos().0 as u32,
+            (None, Some(st)) => st.for_.0 as u32,
+            (None, None) => self.body.lbrace.0 as u32,
+        }
+    }
+
+    /// The key and value a range-over-func declares (`for k, v := range seq`):
+    /// locals of the yield function, stored from its parameters.
+    fn range_vars(&self) -> impl Iterator<Item = &'a Expr> {
+        self.range
+            .filter(|st| st.tok == Some(Token::DEFINE))
+            .into_iter()
+            .flat_map(|st| st.key.iter().chain(st.value.iter()))
+    }
 }
 
 fn g124_innermost_func<'a>(pass: &'a Pass<'_>, pos: u32) -> Option<G124Func<'a>> {
@@ -3413,13 +3808,19 @@ fn g124_innermost_func<'a>(pass: &'a Pass<'_>, pos: u32) -> Option<G124Func<'a>>
             if !within(body) {
                 continue;
             }
-            let mut found = G124Func { ty: &func.ty, body };
+            let mut found = G124Func { ty: Some(&func.ty), range: None, body };
             guff::walk::preorder_prune(NodeRef::BlockStmt(body), |n| {
-                if let NodeRef::FuncLit(lit) = n {
-                    if !within(&lit.body) {
-                        return false;
+                match n {
+                    NodeRef::FuncLit(lit) => {
+                        if !within(&lit.body) {
+                            return false;
+                        }
+                        found = G124Func { ty: Some(&lit.ty), range: None, body: &lit.body };
                     }
-                    found = G124Func { ty: &lit.ty, body: &lit.body };
+                    NodeRef::RangeStmt(st) if within(&st.body) && g124_is_range_func(pass, st) => {
+                        found = G124Func { ty: None, range: Some(st), body: &st.body };
+                    }
+                    _ => {}
                 }
                 true
             });
@@ -3476,15 +3877,21 @@ fn g124_var_kind_with(
 ) -> Option<G124VarKind> {
     let is_obj = |id: &Ident| object_of(pass, id) == Some(obj);
     let mut kind = None;
-    if let Some(params) = &func.ty.params {
+    if let Some(params) = func.ty.and_then(|ty| ty.params.as_ref()) {
         if params.list.iter().flat_map(|f| &f.names).any(|n| is_obj(n)) {
             kind = Some(G124VarKind::Param);
         }
     }
-    if let Some(results) = &func.ty.results {
+    if let Some(results) = func.ty.and_then(|ty| ty.results.as_ref()) {
         if results.list.iter().flat_map(|f| &f.names).any(|n| is_obj(n)) {
             kind = Some(G124VarKind::NamedResult);
         }
+    }
+    // A range-over-func key / value: its definition reaching the body's
+    // start is the yield function's `Parameter`, whose position is not in
+    // the range statement (it comes from the iterator's signature).
+    if func.range_vars().any(|e| matches!(strip_parens(e), Expr::Ident(id) if is_obj(id))) {
+        kind = Some(G124VarKind::Local);
     }
     let mut escapes = false;
     let mut has_defer = false;
@@ -3509,6 +3916,14 @@ fn g124_var_kind_with(
                 if matches!(strip_parens(&u.x), Expr::Ident(id) if is_obj(id)) {
                     escapes = true;
                 }
+            }
+            NodeRef::RangeStmt(st)
+                if g124_range_func_captures(pass, st, obj)
+                    || (kind == Some(G124VarKind::NamedResult)
+                        && g124_is_range_func(pass, st)
+                        && g124_range_func_returns(st)) =>
+            {
+                escapes = true;
             }
             NodeRef::SelectorExpr(sel) if selector_escapes => {
                 if matches!(strip_parens(&sel.x), Expr::Ident(id) if is_obj(id)) {
@@ -3622,18 +4037,14 @@ impl<'p, 'a> G124Writes<'p, 'a> {
     }
 
     /// Whether control can leave `stmts` other than by falling off its end
-    /// into the code after it: the list ends in `return` or `panic(…)` and
+    /// into the code after it: the list ends in a terminating statement (Go
+    /// spec: `return`, `panic(…)`, an `if`/`else`, `switch` with `default` or
+    /// `select` whose branches all terminate, a `for` with no condition) and
     /// holds no `break` / `continue` (which could leave towards an enclosing
-    /// loop first). go/ssa merges no definition from such a block.
+    /// loop first, or out of that `for` / `switch`). go/ssa merges no
+    /// definition from such a block.
     fn never_falls_through(&self, stmts: &[guff::ast::Stmt]) -> bool {
-        use guff::ast::Stmt;
-        let ends = match stmts.last() {
-            Some(Stmt::ReturnStmt(_)) => true,
-            Some(Stmt::ExprStmt(e)) => matches!(&e.x, Expr::CallExpr(c)
-                if code::call_name_is(self.pass, &c.fun, "panic")),
-            _ => false,
-        };
-        if !ends {
+        if !stmts.last().is_some_and(|s| self.is_terminating(s)) {
             return false;
         }
         let mut branches = false;
@@ -3650,6 +4061,50 @@ impl<'p, 'a> G124Writes<'p, 'a> {
             });
         }
         !branches
+    }
+
+    /// Go spec "terminating statements", without the `break` condition (the
+    /// caller refuses any `break` / `continue` in the list).
+    fn is_terminating(&self, s: &guff::ast::Stmt) -> bool {
+        use guff::ast::Stmt;
+        let list_ends = |l: &[Stmt]| l.last().is_some_and(|s| self.is_terminating(s));
+        match s {
+            Stmt::ReturnStmt(_) => true,
+            Stmt::ExprStmt(e) => matches!(&e.x, Expr::CallExpr(c)
+                if code::call_name_is(self.pass, &c.fun, "panic")),
+            Stmt::BlockStmt(b) => list_ends(&b.list),
+            Stmt::LabeledStmt(l) => self.is_terminating(&l.stmt),
+            Stmt::IfStmt(st) => {
+                list_ends(&st.body.list)
+                    && st.else_.as_deref().is_some_and(|e| self.is_terminating(e))
+            }
+            Stmt::ForStmt(st) => st.cond.is_none(),
+            Stmt::SwitchStmt(st) => {
+                let mut default = false;
+                st.body.list.iter().all(|c| match c {
+                    Stmt::CaseClause(cc) => {
+                        default |= cc.list.is_empty();
+                        list_ends(&cc.body)
+                    }
+                    _ => false,
+                }) && default
+            }
+            Stmt::TypeSwitchStmt(st) => {
+                let mut default = false;
+                st.body.list.iter().all(|c| match c {
+                    Stmt::CaseClause(cc) => {
+                        default |= cc.list.is_empty();
+                        list_ends(&cc.body)
+                    }
+                    _ => false,
+                }) && default
+            }
+            Stmt::SelectStmt(st) => st.body.list.iter().all(|c| match c {
+                Stmt::CommClause(cc) => list_ends(&cc.body),
+                _ => false,
+            }),
+            _ => false,
+        }
     }
 
     fn scan_back_opt<'s>(&self, s: Option<&'s guff::ast::Stmt>) -> G124Search<'s> {
@@ -3781,7 +4236,12 @@ impl<'p, 'a> G124Writes<'p, 'a> {
                 }
                 let key_or_value = st.key.as_ref().is_some_and(|k| self.is_obj(k))
                     || st.value.as_ref().is_some_and(|v| self.is_obj(v));
-                if key_or_value || self.writes_in(NodeRef::BlockStmt(&st.body)) {
+                // Each iteration assigns the key / value afresh (a load with
+                // no position), so that, not a merge, reaches the body.
+                if key_or_value {
+                    return G124Search::Found(G124Def::Opaque);
+                }
+                if self.writes_in(NodeRef::BlockStmt(&st.body)) {
                     return G124Search::Unknown;
                 }
                 G124Search::NotFound
@@ -5528,7 +5988,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     crate::gosec_g117::check_g117(pass, &enabled, &opts, &mut pending);
     check_g109(pass, &enabled, &mut pending);
     check_g110(pass, &enabled, &mut pending);
-    check_g124_cookie_params(pass, &enabled, &mut pending);
+    check_g124_store_roots(pass, &enabled, &mut pending);
     check_g204(pass, &enabled, &mut pending);
     check_g102(pass, &enabled, &mut pending);
     check_g122(pass, &enabled, &mut pending);
