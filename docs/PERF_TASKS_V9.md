@@ -3353,6 +3353,53 @@ V9-84 の「次の候補」（startup に残る約 1ms）を、`main` の手前�
 - startup で最も大きいのは CoreFoundation／CoreServices の image 読み込み（約 8.3M、0.28ms）です。load command から外すには、`--watch` の FSEvents を `dlopen` で引く自前の watcher（notify の `Watcher` trait を実装し、`notify-debouncer-mini` の `new_debouncer_opt` に渡す）が要ります。notify の kqueue backend は CoreServices を外せますが、ファイルごとに fd を取るので大きな repo では既定の ulimit（256）にかかります。なお `default-features = false` は効きません。notify-debouncer-mini が notify を既定 feature 付きで引くので、fsevent-sys が残ります。
 - rayon の global pool を `run` の前に作る分（約 1M、0.09ms）は `guff version` にしか効かないので、手を付けていません。
 
+### V9-86 — format check の結果を 1 ファイルの pack から引き、native list の鍵の walk を並列にする（**完了 / 2026-12-17。formatter を有効にした大きい repo のキャッシュの効いた run で wall −9%、instructions −10〜−13%**）
+
+warm の cluster-api を 40 回まとめて samply で記録し、threadCPUDelta で重み付けしました。CPU の自己時間の上位は `__open` 23%、`stat` 14% です。`open` の呼び出し元は次の 2 つでした。
+
+- format check のソースの読み込み（`check_file_multi`）。
+- rayon worker 上のインライン化された `fs::read`。
+
+後者は呼び出し元が見えません（V9-77）。そこで「仕事を倍にする」（V9-80）で測りました。`check_src_multi` の `get_multi` を `black_box` で 2 回呼ぶと、cluster-api で wall +9.2%、instructions +12.1% でした（prometheus は +6.6%／+10.2%）。V9-67 で formatter ごとの record を 1 ソースにつき 1 つにまとめましたが、warm run は今もソースファイル 1 本につきキャッシュファイルを 1 本 open しています（cluster-api で 904 本）。macOS の warm run は、ほぼ `open` の数で決まります。
+
+stderr の到着時刻で区間を並べると、native list の鍵（`walk_go_names`）が main スレッドで逐次に 7.6ms かかっていました。listing はこの鍵を待ちます。ただし、これだけを並列にしても end-to-end は −1.2ms にしかなりません（buildkit は ±0、instructions +3.3%）。listing が早く終わると issue cache の鍵が format check の読み込みより先に走り、stash（V9-83）に無いファイルを自分で読み直すからです。I/O の総量を減らさない限り、区間を詰めても後ろで相殺されます。
+
+**変更**:
+
+- `FormatCheckPack`（`crates/guff-fmt/src/fmt_cache.rs`）を足しました。formatter の組（名前・options・順序）と cwd ごとに 1 ファイルで、`fmt_check/v2/pack/<sha256>` に置きます。中身は、各ソースの content hash と各 formatter の結果（per-file record と同じ `OK`／`LINES`）です。
+  - `check_files_multi` は、run の最初に pack を 1 回読みます。pack に無いソースは、これまでどおり per-file record を引くか、format します。
+  - pack に無いソースがあった run だけが、最後に pack を書き直します（tmp + rename）。
+  - pack は per-file record の索引で、置き換えではありません。per-file record は今までどおり書きます。
+  - 使わなかった entry は、pack の大半を占めるまでは残します。同じ cwd で別の部分集合を lint する run が、互いの entry を消し合わないためです。大半を占めたら、使った entry だけに切り詰めます。上限は「使った数の 2 倍 + 64」です。
+  - 同じ cwd で小さな部分集合（`./pkg/a/...`）と `./...` を交互に走らせると、部分集合の run が pack を刈り込みます。直後の `./...` は per-file record に落ちて pack を書き直すので、速くならないのはその 1 回だけです。結果は変わりません。
+  - 鍵に cwd を入れたのは、同じ `GUFF_CACHE` と同じ formatter 設定を持つ別の repo が、互いの entry を刈り合わないためです。結果は従来の record と同じく、パスに依らず content hash で引きます。
+- `walk_go_names`（`crates/guff-packages/src/native_cache.rs`）は、サブディレクトリを rayon で並列に辿ります。呼び出し元が名前を sort・dedup するので、鍵は変わりません。main が書いた native list cache に新しいバイナリが hit することで確かめました。
+
+**実測**（release 2 本。各バイナリが自分の GUFF_CACHE を持ち、3 回温めました。8 ラウンドで順序を入れ替え、各バイナリを 4 回続けて走らせて 1 回目を捨てました。中央値です。load 1.8〜3.2）:
+
+| | main | after | Δwall | Δinstructions |
+|---|---:|---:|---:|---:|
+| cluster-api（gci+gofmt+goimports） | 49.43ms | 44.97ms | −9.0% | −11.6%（1594M → 1409M） |
+| prometheus（gofumpt+goimports） | 42.27ms | 38.47ms | −9.0% | −10.3% |
+| buildkit（gofmt+goimports） | 44.37ms | 40.32ms | −9.1% | −12.8% |
+| controller-runtime | 28.69ms | 27.98ms | −2.5% | −7.5% |
+| cobra | 14.95ms | 14.76ms | −1.3% | −4.0% |
+
+2 つの変更を分けて測りました（pack だけ → pack + 並列 walk）。並列 walk の上乗せは、cluster-api で wall −3.2%、prometheus で −6.0%、buildkit で −1.3% でした。instructions は +0.2〜0.5% です。pack が format check の open を減らしたので、listing を早めても読み直しで相殺されなくなりました。kubernetes（formatter 無し、wall 633ms）は、並列 walk だけで ±0% でした。
+cold（空の GUFF_CACHE、buildkit、1 回ずつ）は main 89.75G、after 89.36G で中立でした（pack の書き出しは 1 回だけです）。
+
+**出力の同一性**: 上の 5 repo の warm で、stdout（312,022 B／7,271 B／994 B／60,490 B／8,423 B）、秒数を除いた stderr、終了コードが main とバイト一致しました。単体テスト `pack_roundtrip_rewrite_and_prune` は、組・順序・options ごとの分離、hit だけの run が書き直さないこと、刈り込み、壊れた pack を空として読むことを固定します。`multi_check_warm_run_serves_every_formatter_from_one_record` は、per-file record を全部消しても pack だけで warm run が答えることを固定します。
+
+**次の候補**:
+
+- warm の cluster-api の critical path は、まだ次のとおりです（stderr の到着時刻、main）。
+  - load_graph 終了（約 19ms。pack 後はさらに前倒し）
+  - dep-hash registry の鍵、1,701 package の全ファイルの stat（約 9ms）
+  - cache setup+partition（約 6ms）
+  - issues+filter（約 7ms）
+- native list cache の JSON（3.7MB）の parse は 2.3ms で、main スレッドで逐次に走ります。
+- issue cache の entry も root package ごとに 1 本 open します（cluster-api で 174 本）。pack と同じ手が使えますが、件数は format check の 1/5 です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

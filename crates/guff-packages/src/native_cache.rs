@@ -453,6 +453,7 @@ fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
+    let mut subdirs = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name();
@@ -476,10 +477,7 @@ fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<
             {
                 continue;
             }
-            if path != module_root && path.join("go.mod").is_file() {
-                continue;
-            }
-            walk_go_names(&path, module_root, true, out);
+            subdirs.push(path);
         } else if name.ends_with(".go") {
             let rel = path
                 .strip_prefix(module_root)
@@ -487,6 +485,27 @@ fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<
                 .to_string_lossy()
                 .replace('\\', "/");
             out.push(rel);
+        }
+    }
+    // The walk is on the warm run's critical path (the listing waits for this
+    // key), and nearly all of it is `opendir`/`getdirentries` latency, so the
+    // subdirectories are walked in parallel (PERF V9-86). The caller sorts
+    // the names, so the order they arrive in does not matter.
+    let walk_sub = |path: PathBuf| -> Vec<String> {
+        let mut names = Vec::new();
+        if path != module_root && path.join("go.mod").is_file() {
+            return names;
+        }
+        walk_go_names(&path, module_root, true, &mut names);
+        names
+    };
+    match subdirs.len() {
+        0 => {}
+        1 => out.extend(walk_sub(subdirs.pop().expect("one subdirectory"))),
+        _ => {
+            use rayon::prelude::*;
+            let nested: Vec<Vec<String>> = subdirs.into_par_iter().map(walk_sub).collect();
+            out.extend(nested.into_iter().flatten());
         }
     }
 }

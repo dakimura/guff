@@ -145,6 +145,183 @@ impl FormatCheckCache {
     }
 }
 
+/// Every file's result for one formatter set and one working directory, in a
+/// single file (PERF V9-86).
+///
+/// A warm run with a combined record per source file opens one cache file per
+/// source file, and `open` is what the warm run is made of on macOS: on
+/// cluster-api, doing the 904 lookups twice cost +9% wall. The pack answers
+/// all of them with one read. It is an index over the per-file records, not a
+/// replacement: a source the pack lacks is looked up (or checked) as before,
+/// and [`finish`](Self::finish) then rewrites the pack with what this run used.
+#[derive(Debug)]
+pub struct FormatCheckPack {
+    path: PathBuf,
+    width: usize,
+    loaded: std::collections::HashMap<String, Vec<CachedCheck>>,
+    used: std::sync::Mutex<Vec<(String, Vec<CachedCheck>)>>,
+    missed: std::sync::atomic::AtomicBool,
+}
+
+impl FormatCheckCache {
+    /// The pack for this formatter set (names, options and order) and the
+    /// current working directory, read once. A missing, torn or unreadable
+    /// pack is empty.
+    pub fn pack(&self, fingerprints: &[(&str, String)]) -> FormatCheckPack {
+        let mut h = Sha256::new();
+        h.update(b"\0pack\0");
+        h.update((fingerprints.len() as u64).to_le_bytes());
+        for (name, fp) in fingerprints {
+            h.update(name.as_bytes());
+            h.update([0]);
+            h.update(fp.as_bytes());
+            h.update([0]);
+        }
+        // Keyed by the directory the run starts in, so repos sharing one
+        // `GUFF_CACHE` and one formatter config do not prune each other's
+        // entries on every rewrite.
+        if let Ok(cwd) = std::env::current_dir() {
+            h.update(cwd.as_os_str().as_encoded_bytes());
+        }
+        let path = self.root.join("pack").join(hex_encode(h.finalize()));
+        let loaded = fs::read(&path)
+            .ok()
+            .and_then(|b| parse_pack(&b, fingerprints.len()))
+            .unwrap_or_default();
+        FormatCheckPack {
+            path,
+            width: fingerprints.len(),
+            loaded,
+            used: Default::default(),
+            missed: Default::default(),
+        }
+    }
+}
+
+impl FormatCheckPack {
+    /// The results stored for a source with this content hash, noting them
+    /// as used by this run.
+    pub fn get(&self, content_hash: &str) -> Option<Vec<CachedCheck>> {
+        let vals = self.loaded.get(content_hash)?.clone();
+        self.used
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((content_hash.to_string(), vals.clone()));
+        Some(vals)
+    }
+
+    /// Note the results this run found elsewhere (a per-file record or the
+    /// formatters themselves) for a source the pack lacked.
+    pub fn add(&self, content_hash: &str, vals: Vec<CachedCheck>) {
+        debug_assert_eq!(vals.len(), self.width);
+        self.missed.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.used
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((content_hash.to_string(), vals));
+    }
+
+    /// Rewrite the pack when this run needed a source it lacked. Entries
+    /// this run did not use are kept while they are not the bulk of the pack
+    /// (another run in the same directory may lint a different subset), and
+    /// dropped otherwise. Best-effort, like every write of this cache; the
+    /// rename keeps a concurrent reader from seeing half a pack.
+    pub fn finish(self) {
+        if !self.missed.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let used = self.used.into_inner().unwrap_or_else(|e| e.into_inner());
+        let mut entries: std::collections::BTreeMap<String, Vec<CachedCheck>> =
+            used.into_iter().collect();
+        let keep_old = self.loaded.len() <= 2 * entries.len() + 64;
+        if keep_old {
+            for (k, v) in self.loaded {
+                entries.entry(k).or_insert(v);
+            }
+        }
+        let Some(dir) = self.path.parent() else {
+            return;
+        };
+        let _ = fs::create_dir_all(dir);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let tmp = self
+            .path
+            .with_extension(format!("tmp.{}.{nanos}", std::process::id()));
+        // A failed write (a full disk) or rename leaves no temp file behind:
+        // nothing else cleans up this directory.
+        if fs::write(&tmp, encode_pack(&entries, self.width)).is_err()
+            || fs::rename(&tmp, &self.path).is_err()
+        {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+}
+
+/// `PACK <n>`, then one line per source: its content hash and, tab-separated,
+/// each formatter's result (`OK`, or `LINES` and the line numbers), then
+/// `END`.
+fn encode_pack(entries: &std::collections::BTreeMap<String, Vec<CachedCheck>>, width: usize) -> Vec<u8> {
+    let mut out = format!("PACK {width}\n").into_bytes();
+    for (hash, vals) in entries {
+        out.extend_from_slice(hash.as_bytes());
+        for v in vals {
+            out.push(b'\t');
+            match v {
+                CachedCheck::Clean => out.extend_from_slice(b"OK"),
+                CachedCheck::Lines(lines) => {
+                    out.extend_from_slice(b"LINES");
+                    for line in lines {
+                        out.push(b' ');
+                        out.extend_from_slice(line.to_string().as_bytes());
+                    }
+                }
+            }
+        }
+        out.push(b'\n');
+    }
+    out.extend_from_slice(b"END\n");
+    out
+}
+
+fn parse_pack(
+    bytes: &[u8],
+    want: usize,
+) -> Option<std::collections::HashMap<String, Vec<CachedCheck>>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let body = text.strip_suffix("END\n")?;
+    let mut lines = body.split_terminator('\n');
+    let n: usize = lines.next()?.strip_prefix("PACK ")?.parse().ok()?;
+    if n != want {
+        return None;
+    }
+    let mut out = std::collections::HashMap::new();
+    for line in lines {
+        let mut fields = line.split('\t');
+        let hash = fields.next()?;
+        let mut vals = Vec::with_capacity(n);
+        for field in fields {
+            if field == "OK" {
+                vals.push(CachedCheck::Clean);
+            } else if let Some(rest) = field.strip_prefix("LINES") {
+                let mut v = Vec::new();
+                for tok in rest.split(' ').filter(|t| !t.is_empty()) {
+                    v.push(tok.parse().ok()?);
+                }
+                vals.push(CachedCheck::Lines(v));
+            } else {
+                return None;
+            }
+        }
+        if vals.len() != n {
+            return None;
+        }
+        out.insert(hash.to_string(), vals);
+    }
+    Some(out)
+}
+
 /// SHA-256 hex of raw file bytes (cache content key).
 pub fn content_hash(src: &[u8]) -> String {
     let mut h = Sha256::new();
@@ -331,6 +508,70 @@ mod tests {
         cache.put_multi(&one, &ch, &[CachedCheck::Clean]);
         assert_eq!(cache.get_multi(&one, &ch), Some(vec![CachedCheck::Clean]));
         assert_eq!(cache.get("gci", "a", &ch), Some(CachedCheck::Lines(vec![9])));
+    }
+
+    #[test]
+    fn pack_roundtrip_rewrite_and_prune() {
+        let tmp = tempdir().unwrap();
+        let cache = FormatCheckCache::open(tmp.path()).unwrap();
+        let set = fps(&[("gci", "a"), ("gofumpt", "b")]);
+        let h = |i: usize| content_hash(format!("package p{i}\n").as_bytes());
+        let vals = |i: usize| vec![CachedCheck::Clean, CachedCheck::Lines(vec![i as i64, 9])];
+
+        // Empty at first; what a run adds is there for the next one.
+        let pack = cache.pack(&set);
+        assert!(pack.get(&h(1)).is_none());
+        pack.add(&h(1), vals(1));
+        pack.add(&h(2), vec![CachedCheck::Lines(vec![]), CachedCheck::Clean]);
+        pack.finish();
+        let pack = cache.pack(&set);
+        assert_eq!(pack.get(&h(1)), Some(vals(1)));
+        assert_eq!(pack.get(&h(2)), Some(vec![CachedCheck::Lines(vec![]), CachedCheck::Clean]));
+        let path = pack.path.clone();
+        let written = fs::read(&path).unwrap();
+        // A run that only hit does not rewrite it.
+        pack.finish();
+        assert_eq!(fs::read(&path).unwrap(), written);
+
+        // Another formatter set (or order, or options) has its own pack.
+        let other = fps(&[("gofumpt", "b"), ("gci", "a")]);
+        assert!(cache.pack(&other).get(&h(1)).is_none());
+        let fewer = fps(&[("gci", "a")]);
+        assert!(cache.pack(&fewer).get(&h(1)).is_none());
+
+        // An unused entry survives a rewrite while the pack is small ...
+        let pack = cache.pack(&set);
+        assert!(pack.get(&h(3)).is_none());
+        pack.add(&h(3), vals(3));
+        pack.finish();
+        let pack = cache.pack(&set);
+        assert_eq!(pack.get(&h(1)), Some(vals(1)));
+        assert_eq!(pack.get(&h(3)), Some(vals(3)));
+
+        // ... and is dropped once unused entries are the bulk of it.
+        let pack = cache.pack(&set);
+        for i in 10..200 {
+            pack.add(&h(i), vals(i));
+        }
+        pack.finish();
+        let pack = cache.pack(&set);
+        assert!(pack.get(&h(4)).is_none());
+        pack.add(&h(4), vals(4));
+        pack.finish();
+        let pack = cache.pack(&set);
+        assert_eq!(pack.get(&h(4)), Some(vals(4)));
+        assert!(pack.get(&h(1)).is_none());
+        assert!(pack.get(&h(10)).is_none());
+
+        // A torn or foreign pack reads as empty.
+        let mut torn = fs::read(&path).unwrap();
+        torn.truncate(torn.len() - 2);
+        fs::write(&path, &torn).unwrap();
+        assert!(cache.pack(&set).get(&h(4)).is_none());
+        fs::write(&path, b"PACK 3\nEND\n").unwrap();
+        assert!(cache.pack(&set).loaded.is_empty());
+        fs::write(&path, format!("PACK 2\n{}\tOK\nEND\n", h(4))).unwrap();
+        assert!(cache.pack(&set).loaded.is_empty());
     }
 
     #[test]
