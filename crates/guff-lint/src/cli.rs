@@ -145,7 +145,8 @@ struct RunArgs {
     /// Output format (repeatable). Default: `colored-line-number` on a TTY,
     /// `text` otherwise (golangci-compatible).
     /// Supported: `text`, `line-number`, `colored-line-number`, `json`,
-    /// `checkstyle`, `sarif`, `tab`, `colored-tab`, `github-actions`.
+    /// `checkstyle`, `sarif`, `tab`, `colored-tab`, `github-actions`,
+    /// `teamcity`, `junit-xml`.
     #[arg(long = "out-format", value_name = "FORMAT")]
     out_format: Vec<String>,
 

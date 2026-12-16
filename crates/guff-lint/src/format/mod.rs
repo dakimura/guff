@@ -1,16 +1,18 @@
 //! Issue output formatters (golangci `pkg/printers` equivalent).
 //!
 //! R6: [`Formatter`] + text. R7: JSON. R8: colored / checkstyle / sarif / tab /
-//! github-actions. `format:path` / config `path` write to files (golangci
+//! github-actions; teamcity / junit-xml. `format:path` / config `path` write to files (golangci
 //! `createWriter`).
 
 mod checkstyle;
 mod color;
 mod github;
 mod json;
+mod junitxml;
 mod sarif;
 mod severity;
 mod tab;
+mod teamcity;
 mod text;
 
 use std::fs;
@@ -22,8 +24,10 @@ use crate::exclude::Issue;
 pub use checkstyle::CheckstyleFormatter;
 pub use github::GithubActionsFormatter;
 pub use json::{JsonFormatter, JsonReport, JsonWarning};
+pub use junitxml::JunitXmlFormatter;
 pub use sarif::SarifFormatter;
 pub use tab::TabFormatter;
+pub use teamcity::TeamCityFormatter;
 pub use text::{format_diagnostic_text, format_issue_text, TextFormatter};
 
 /// Prints a slice of issues to a writer.
@@ -81,6 +85,10 @@ pub enum OutputFormatKind {
     ColoredTab,
     /// GitHub Actions workflow commands (`::error file=…`).
     GithubActions,
+    /// TeamCity service messages (`##teamcity[inspection …]`).
+    TeamCity,
+    /// JUnit XML (`<testsuites>`, one suite per file).
+    JunitXml,
 }
 
 /// One output destination: a format plus optional path.
@@ -93,11 +101,18 @@ pub enum OutputFormatKind {
 pub struct OutputSpec {
     pub kind: OutputFormatKind,
     pub path: Option<String>,
+    /// `output.formats.junit-xml.extended`: add `file` / `line` attributes to
+    /// each test case. Ignored by every other format.
+    pub extended: bool,
 }
 
 impl OutputSpec {
     pub fn new(kind: OutputFormatKind) -> Self {
-        Self { kind, path: None }
+        Self {
+            kind,
+            path: None,
+            extended: false,
+        }
     }
 
     pub fn with_path(kind: OutputFormatKind, path: impl Into<String>) -> Self {
@@ -106,7 +121,11 @@ impl OutputSpec {
             "" | "stdout" => None,
             other => Some(other.to_string()),
         };
-        Self { kind, path }
+        Self {
+            kind,
+            path,
+            extended: false,
+        }
     }
 
     /// Parse `name` or `name:path` (first `:` separates format from path).
@@ -138,10 +157,12 @@ impl OutputFormatKind {
             "tab" => Ok(Self::Tab),
             "colored-tab" => Ok(Self::ColoredTab),
             "github-actions" | "github" => Ok(Self::GithubActions),
+            "teamcity" => Ok(Self::TeamCity),
+            "junit-xml" => Ok(Self::JunitXml),
             other => Err(format!(
                 "unknown output format {other:?}; supported: text, line-number, \
                  colored-line-number, json, checkstyle, sarif, tab, colored-tab, \
-                 github-actions"
+                 github-actions, teamcity, junit-xml"
             )),
         }
     }
@@ -156,6 +177,8 @@ impl OutputFormatKind {
             Self::Tab => "tab",
             Self::ColoredTab => "colored-tab",
             Self::GithubActions => "github-actions",
+            Self::TeamCity => "teamcity",
+            Self::JunitXml => "junit-xml",
         }
     }
 
@@ -174,6 +197,8 @@ impl OutputFormatKind {
             Self::Tab => Box::new(TabFormatter::new().with_printer_options(opts)),
             Self::ColoredTab => Box::new(TabFormatter::colored().with_printer_options(opts)),
             Self::GithubActions => Box::new(GithubActionsFormatter::new()),
+            Self::TeamCity => Box::new(TeamCityFormatter::new()),
+            Self::JunitXml => Box::new(JunitXmlFormatter::new(false)),
         }
     }
 }
@@ -245,7 +270,10 @@ fn write_spec(
     issues: &[Issue],
     default_out: &mut dyn Write,
 ) -> io::Result<()> {
-    let formatter = spec.kind.formatter_with(opts);
+    let formatter: Box<dyn Formatter> = match spec.kind {
+        OutputFormatKind::JunitXml => Box::new(JunitXmlFormatter::new(spec.extended)),
+        kind => kind.formatter_with(opts),
+    };
     match spec.path.as_deref() {
         None | Some("stdout") => formatter.print(issues, default_out),
         Some("stderr") => {
@@ -298,13 +326,17 @@ pub fn formats_from_output_config(
         }
     };
 
-    let push_kind_path = |specs: &mut Vec<OutputSpec>, name: &str, path: Option<&str>| {
+    let push_kind_path = |specs: &mut Vec<OutputSpec>,
+                          name: &str,
+                          path: Option<&str>,
+                          extended: bool| {
         match OutputFormatKind::parse(name) {
             Ok(kind) => {
-                let spec = match path {
+                let mut spec = match path {
                     Some(p) => OutputSpec::with_path(kind, p),
                     None => OutputSpec::new(kind),
                 };
+                spec.extended = extended;
                 if !specs.iter().any(|s| s.kind == spec.kind && s.path == spec.path) {
                     specs.push(spec);
                 }
@@ -342,7 +374,7 @@ pub fn formats_from_output_config(
                             .get(serde_yaml::Value::String("path".into()))
                             .and_then(|v| v.as_str());
                         if let Some(f) = format {
-                            push_kind_path(&mut specs, f, path);
+                            push_kind_path(&mut specs, f, path, false);
                         }
                     }
                     _ => {}
@@ -362,7 +394,14 @@ pub fn formats_from_output_config(
                     serde_yaml::Value::Null => None,
                     _ => None,
                 };
-                push_kind_path(&mut specs, name, path);
+                // golangci v2 `output.formats.junit-xml.extended`.
+                let extended = match v {
+                    serde_yaml::Value::Mapping(inner) => inner
+                        .get(serde_yaml::Value::String("extended".into()))
+                        .is_some_and(weak_bool),
+                    _ => false,
+                };
+                push_kind_path(&mut specs, name, path, extended);
             }
         }
         _ => {}
@@ -373,6 +412,19 @@ pub fn formats_from_output_config(
         Vec::new()
     } else {
         specs
+    }
+}
+
+/// A bool read the way golangci's viper/mapstructure decode does
+/// (`WeaklyTypedInput`): a non-zero number is true and a string goes through
+/// Go `strconv.ParseBool` (`1`/`t`/`T`/`TRUE`/`true`/`True`). Upstream refuses
+/// to load a string `ParseBool` rejects; guff reads it as false.
+fn weak_bool(v: &serde_yaml::Value) -> bool {
+    match v {
+        serde_yaml::Value::Bool(b) => *b,
+        serde_yaml::Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        serde_yaml::Value::String(s) => matches!(s.as_str(), "1" | "t" | "T" | "TRUE" | "true" | "True"),
+        _ => false,
     }
 }
 
@@ -621,6 +673,45 @@ text:
         assert!(specs
             .iter()
             .any(|s| s.kind == OutputFormatKind::Text && s.path.is_none()));
+    }
+
+    /// golangci v2 `output.formats.junit-xml.extended`; `teamcity` and
+    /// `junit-xml` were accepted by the v2 config filter but fell back to
+    /// `unknown output format` before they had printers.
+    #[test]
+    fn formats_from_config_v2_map_reads_teamcity_and_junit_extended() {
+        let yaml: serde_yaml::Value = serde_yaml::from_str(
+            r#"
+teamcity:
+  path: stdout
+junit-xml:
+  path: junit.xml
+  extended: true
+"#,
+        )
+        .unwrap();
+        let specs = formats_from_output_config(&yaml, None);
+        assert_eq!(specs.len(), 2);
+        assert_eq!(specs[0].kind, OutputFormatKind::TeamCity);
+        assert!(specs[0].path.is_none());
+        assert!(!specs[0].extended);
+        assert_eq!(specs[1].kind, OutputFormatKind::JunitXml);
+        assert_eq!(specs[1].path.as_deref(), Some("junit.xml"));
+        assert!(specs[1].extended);
+
+        let extended_of = |src: &str| {
+            let yaml: serde_yaml::Value = serde_yaml::from_str(src).unwrap();
+            formats_from_output_config(&yaml, None)[0].extended
+        };
+        assert!(!extended_of("junit-xml:\n  path: stdout\n"));
+        // mapstructure's weak decode, measured against 2.16.0: a quoted
+        // "true" and a 1 both turn the attributes on.
+        assert!(extended_of("junit-xml:\n  path: stdout\n  extended: \"true\"\n"));
+        assert!(extended_of("junit-xml:\n  path: stdout\n  extended: 1\n"));
+        assert!(!extended_of("junit-xml:\n  path: stdout\n  extended: \"false\"\n"));
+        assert!(!extended_of("junit-xml:\n  path: stdout\n  extended: 0\n"));
+        assert_eq!(OutputFormatKind::parse("teamcity").unwrap().as_str(), "teamcity");
+        assert_eq!(OutputFormatKind::parse("junit-xml").unwrap().as_str(), "junit-xml");
     }
 
     #[test]

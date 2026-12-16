@@ -433,6 +433,8 @@ Supported formats:
 - tab
 - colored-tab
 - github-actions
+- teamcity
+- junit-xml
 
 Example:
 
