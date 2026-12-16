@@ -1,4 +1,4 @@
-//! Severity sanitizer used by checkstyle / SARIF (golangci `severitySanitizer`).
+//! Severity sanitizer used by checkstyle / SARIF / TeamCity (golangci `severitySanitizer`).
 
 /// Maps unsupported severity strings onto a format-specific default.
 #[derive(Debug, Clone)]
@@ -30,6 +30,13 @@ pub(crate) const CHECKSTYLE: SeveritySanitizer = SeveritySanitizer::new(
 /// SARIF allowed levels + default (`error`).
 pub(crate) const SARIF: SeveritySanitizer =
     SeveritySanitizer::new(&["none", "note", "warning", "error"], "error");
+
+/// TeamCity inspection severities + default (`ERROR`). The caller upper-cases
+/// first, as upstream does.
+pub(crate) const TEAMCITY: SeveritySanitizer = SeveritySanitizer::new(
+    &["INFO", "ERROR", "WARNING", "WEAK WARNING"],
+    "ERROR",
+);
 
 #[cfg(test)]
 mod tests {

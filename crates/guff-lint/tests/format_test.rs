@@ -456,3 +456,52 @@ fn cli_out_format_path_writes_json_file_not_stdout() {
     assert!(!v["Issues"].as_array().unwrap().is_empty());
     assert_eq!(v["Issues"][0]["FromLinter"], "errcheck");
 }
+
+fn run_out_format(format: &str) -> String {
+    let dir = fixture_dir();
+    let out = Command::new(bin())
+        .args([
+            "run",
+            "--no-config",
+            "--enable",
+            "errcheck",
+            "--sequential",
+            "--timeout",
+            "0",
+            "--issues-exit-code",
+            "0",
+            "--show-stats=false",
+            "--out-format",
+            format,
+            ".",
+        ])
+        .current_dir(&dir)
+        .output()
+        .unwrap_or_else(|e| panic!("spawn --out-format {format}: {e}"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr={stderr}");
+    assert!(!stderr.contains("unknown output format"), "stderr={stderr}");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn cli_out_format_teamcity_writes_service_messages() {
+    let stdout = run_out_format("teamcity");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert!(lines.len() >= 2, "{stdout}");
+    assert_eq!(
+        lines[0],
+        "##teamcity[inspectionType id='errcheck' name='errcheck' description='errcheck' category='Golangci-lint reports']"
+    );
+    assert!(lines[1..].iter().all(|l| l.starts_with("##teamcity[inspection typeId='errcheck' ")
+        && l.contains(" file='bad.go' ")
+        && l.ends_with(" SEVERITY='ERROR']")), "{stdout}");
+}
+
+#[test]
+fn cli_out_format_junit_xml_writes_testsuites() {
+    let stdout = run_out_format("junit-xml");
+    assert!(stdout.starts_with("<testsuites>\n  <testsuite name=\"bad.go\" "), "{stdout}");
+    assert!(stdout.contains(r#"<testcase name="errcheck" classname="bad.go:"#), "{stdout}");
+    assert!(stdout.ends_with("</testsuites>"), "{stdout}");
+}

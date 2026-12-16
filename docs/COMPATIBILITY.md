@@ -218,6 +218,10 @@ exhaustivestruct / exportloopref / ifshort / nosnakecase / tenv / execinquery）
 | tab | ✅ | |
 | colored-tab | ✅ | |
 | github-actions | ✅ | `github`（`::error file=…`） |
+| teamcity | ✅ | TeamCity service messages（`##teamcity[inspection …]`）。エスケープ・長さ制限・severity の大文字化まで上流と同じ |
+| junit-xml | ✅ | JUnit XML。config の `output.formats.junit-xml.extended` で `file`/`line` 属性を足す |
+| code-climate | ❌ | 未実装（`unknown output format` と警告して無視） |
+| html | ❌ | 未実装（同上） |
 
 - `format:path` / config の `path`（例 `json:report.json`）でファイル書き出し。`stdout` / `stderr` も可。
 - 複数フォーマットの同時出力に対応（例: text を stdout、json をファイル）。
