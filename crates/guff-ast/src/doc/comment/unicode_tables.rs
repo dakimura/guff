@@ -2,7 +2,7 @@
 //
 // Exact range tables for the four `unicode` predicates that Go's
 // `go/doc/comment` parser consults: IsLetter (category L), IsUpper (Lu),
-// IsDigit (Nd) and IsPunct (P). Source: go1.27.1 `unicode` tables, walked
+// IsDigit (Nd) and IsPunct (P). Source: go1.27.5 `unicode` tables, walked
 // scalar value by scalar value.
 //
 // Rust's `char::is_alphabetic` / `is_uppercase` / `is_numeric` are the

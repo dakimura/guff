@@ -511,5 +511,7 @@ check/check.go の差分を読み、testdata/script の closure・extractparams�
 4. #16・#17 slicesbackward（M）。#12 newexpr（CheckExpr 相当が要る M）は単独の PR にする。**#12 は P10-newexpr で done**。
 5. unparam U1・U2（同じ collect_required を触るので 1 本で）。基盤の #27 ssa indexType・#31 VarKind は、見える fixture を作ってから入れる。
 
+付記（2026-12-16）: `.go-version` は go1.27.5 に上げた（2.16.0 の importer は go1.27.4／1.27.5 の export data を読み、revive の型依存規則が黙らないことを実測。golden・fix・fmt・reject の撮り直しは差分 0。COMPAT-HARDENING §4 の 12-16 の項）。
+
 付記（他グループ向け）: 2.16.0 のバイナリは **go1.27.4** でビルドされている（2.15.0 は go1.27.0）。guff-analysis/src/code.rs:1084 の `UPSTREAM_BUILD_GO = "go1.27.0"` は inline の stdlib 側の版比較に使われるが、`version_compare` は major.minor しか見ないので、この差は今は見えない。
 

@@ -597,7 +597,7 @@ SA1019 キー枝が黙り、直すと grafana の差分が **115 行**消えた 
 | 7 | 上流ドリフト検知 | 小 | **完了** — `compat/drift.py` が 81 ゴールデンケースで `golangci@pin` 対 `golangci@candidate`（guff 非依存）と `guff` 対 `candidate`（ピンを上げた日のゲート）を測り、linter インベントリと config 受理も別に見る。`compat/pins.json` にピンを一元化。週次 workflow（`upstream-drift.yml`）。**2.11.4 で検証**: gosec G124 / govet `inline` / revive enable-all の 5 rule / clickhouselint・gomodguard_v2 の追加と gomodguard の deprecated 化 —— 全部 `since: v2.12.0` と一致。今日は pin == 最新なので 0 件で exit 0。**15 本目が `--update` の経路を初めて通した**: ledger の `why` を `--update` が書く placeholder のままにしておくと**週次ジョブが黙る**（＝ §1 が言っている「見ていないから通っているゲート」の一段上）ことが分かり、placeholder を「レビュー済み」と認めないようにした | 2026-08-13 |
 | 8 | golangci-lint 2.14.0 への追従 | 大 | **PR 1〜5 完了** — [`PHASE8-LEDGER.md`](PHASE8-LEDGER.md)（266 行 / 15 PR）。pin = 2.14.0、golden 27+1 case を ratchet に記録（modernize 2/0・staticcheck-s 1/0 まで即縮小）、config 層（exhaustruct_v5 受理・deprecation 警告・dupword / gomoddirectives の新 option）。x/tools の当て木 3 つを撤去（wastedassign 0/0、gosec 3/7）。SA5011 削除・SA4006・unused Unify、for 文の `continue` が post を飛ばす guff-ssa の欠陥を修正。SA1019 42/42 → 0/0、staticcheck-sa 0/1。残りは台帳 §6 の PR 4b, 6〜15 | 2026-10-05 |
 | 9 | golangci-lint 2.15.0 ＋ Go 1.27 への追従 | 大 | **台帳完成** — [`PHASE9-LEDGER.md`](PHASE9-LEDGER.md)（212 行、needs-port 111）。Go 1.27 の generic method を含むファイルを guff が黙って捨てる・export data V5 を読めない、の 2 つが最優先。drift は golden 366 case 中 10 case | 2026-11-02 |
-| 10 | golangci-lint 2.16.0 への追従 | 中〜大 | **台帳完成** — [`PHASE10-LEDGER.md`](PHASE10-LEDGER.md)（152 行、needs-port 84）。drift は golden 530 case 中 9 case（inventory 変化なし）。`compat/drift-ledger.json` に 9 case の理由を記録。pin・`.go-version` は未変更 | 2026-12-09 |
+| 10 | golangci-lint 2.16.0 への追従 | 中〜大 | **台帳完成** — [`PHASE10-LEDGER.md`](PHASE10-LEDGER.md)（152 行、needs-port 84）。drift は golden 530 case 中 9 case（inventory 変化なし）。`compat/drift-ledger.json` に 9 case の理由を記録。pin は 2.16.0、`.go-version` は go1.27.5（12-16、golden/fix/fmt/reject の撮り直しで差分 0） | 2026-12-16 |
 
 **現在の指標**（`docs/COVERAGE.md` / 2026-08-13、16 本目で再生成）: **551** checks 中
 `never` **3** / `unit-only` **1** / `fired` **547（99.3%）**
@@ -40439,3 +40439,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - 上流（`nolintlint.go` の `Run`）は directive を 1 回だけ回し、directive ごとに leading space → malformed → not-specific → unused（linter ごと）→ no-explanation の順で追記する。
 - 修正: 2 つのパスはそのまま残す（unused は、style finding が `//nolint:nolintlint` を消費したかどうかに依存するため）。出力だけを（directive の通し番号、phase）で安定ソートして interleave する。`Message::after_unused` で explanation を区別する。
 - golden: 新 case `nolintlint-emit-interleave`（1 パッケージ、7 directive。not-specific、複数 linter、used、leading space、説明あり、allow-no-explanation の各形）。2.16.0 と 7 keys が一致した。修正前の guff は 2 行（unused 2 件）で食い違っていた。上流の `--fix` はこの case で何も書き換えないので、fix の expected は無い。単体テスト `nolintlint_findings_interleave_per_directive` を足した。
+
+### 2026-12-16 — CI の Go を go1.27.1 → **go1.27.5** に（pin 2.16.0 が go1.27.4 ビルドで上限が外れた）
+
+- 背景: 11-26 に `.go-version` を go1.27.1 で止めたのは、2.15.0（go1.27.0 ビルド）の importer が go1.27.2+ の export data（pkgbits V5）を読めず、revive の型依存規則が上流だけ黙るから（上の 11-26 の項）。2.16.0 は `go version -m` で **go1.27.4** ビルド。
+- 判定の再現（scratch module、`unexported-return`・`time-naming` を 1 件ずつ含む 1 ファイル、revive だけ有効、毎回 `cache clean`）: 2.15.0 は go1.27.1 で 4 件、**go1.27.4 で 2 件**（型依存の 2 件が消える＝再現が判定できる）。2.16.0 は go1.27.1 / go1.27.4 / **go1.27.5** のいずれも 4 件。よって go.dev の最新 stable の go1.27.5 まで上げた。
+- 上流から全部撮り直した（go1.27.5 を PATH 先頭、`GOTOOLCHAIN=local`、2.16.0）: golden 597 case・fix 597 case・fmt 53 case・reject 19 case は **差分 0**。
+- 生成物も go1.27.5 で再生成した。doc-comment の Unicode 表・std 一覧と `compat/oracles` の表 10 本は見出しの版文字列だけが変わった（Unicode 17 のまま）。nilness facts は linux/darwin とも 2 行増えた（`encoding/json.textMarshalerString` の `AppendText`/`MarshalText`。go1.27.5 の std に足された型）。purity facts は見出しだけ。
+- `.github/workflows/compat.yml` の上限コメントを書き直した（次に上げる前に、pin のビルド Go を `go version -m` で見て、同じ再現を当てる）。
