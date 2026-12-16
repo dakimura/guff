@@ -429,6 +429,93 @@ fn gosec_g124_folds_only_stores_on_the_literals_own_value() {
     );
 }
 
+/// The cookies gosec v2.30.0 roots somewhere other than a `&http.Cookie{…}`
+/// literal (`cookieRoot` keys a state by the SSA value a store goes through):
+/// a `Phi`, a parameter, a call, a load of a variable kept in memory (one per
+/// use), a field / element / receive / type assertion, and a value-typed
+/// variable, parameter or global. A root with no position (nil, a tuple
+/// element, a range value, a type switch variable, a receive in a `select`
+/// that is not a lone case) is not reported. Positions are the 58 that
+/// golangci-lint 2.16.0 reports for the fixture.
+#[test]
+fn gosec_g124_reports_non_literal_roots() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/g124others", "g124_other_roots.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, i64)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G124:"))
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column)
+        })
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (31, 5),   // value global, stored in a8 (Global: declaration)
+            (40, 6),   // Phi after if/else (declaration)
+            (52, 19),  // literal
+            (54, 19),  // literal
+            (64, 2),   // Phi, partial stores
+            (64, 19),  // literal
+            (66, 19),  // literal
+            (74, 9),   // c := mk() (Call: the `(`)
+            (81, 4),   // mk().Secure
+            (93, 2),   // pointer global (load at the store)
+            (103, 2),  // value local (Alloc: declaration)
+            (110, 6),  // var c http.Cookie, one store
+            (128, 3),  // store inside a closure (FreeVar load)
+            (137, 2),  // address-taken local (load at the store)
+            (143, 3),  // (*pp) (load at the `*`)
+            (148, 4),  // h.c (field load at the selector)
+            (153, 4),  // h.cv (FieldAddr at the selector)
+            (158, 4),  // cs[0] (at the `[`)
+            (163, 3),  // m["a"] (Lookup at the `[`)
+            (175, 4),  // x.(*http.Cookie) (TypeAssert at the `(`)
+            (179, 10), // value parameter (spilled Alloc)
+            (186, 2),  // loop Phi
+            (186, 19), // literal
+            (189, 19), // literal
+            (196, 6),  // value local stored in a closure (FreeVar)
+            (205, 2),  // Phi of a call and a literal
+            (207, 19), // literal
+            (216, 2),  // Phi, unsafe store
+            (216, 19), // literal
+            (218, 19), // literal
+            (227, 19), // literal completed only in a closure
+            (229, 3),  // closure store: one load per use
+            (230, 3),  // ...
+            (231, 3),  // ...
+            (239, 2),  // pointer global: one load per use
+            (240, 2),  // ...
+            (241, 2),  // ...
+            (246, 10), // new(http.Cookie) (at the `(`)
+            (253, 6),  // c := &cv: the Alloc of cv
+            (261, 8),  // named result assigned a call
+            (289, 9),  // parameter stored through a copy
+            (296, 6),  // value local split between function and closure
+            (318, 9),  // identity conversion: the parameter
+            (324, 3),  // (<-ch) (at the `<-`)
+            (329, 5),  // arr[0] (IndexAddr at the `[`)
+            (333, 10), // p := &c of a value parameter
+            (341, 6),  // for-loop header Phi
+            (376, 2),  // deferring function's named result (load per use)
+            (377, 2),  // ...
+            (384, 4),  // h.cv of a local struct
+            (385, 4),  // h.c of a local struct
+            (392, 12), // receive in a one-case select (at the `<-`)
+            (420, 9),  // type switch variable reassigned to a call
+            (431, 3),  // captured type switch variable: a load at the store
+            (438, 9),  // if/else that both return: no merge
+            (451, 9),  // for {}: no merge
+            (461, 9),  // switch with default, every clause terminating: no merge
+            (475, 2),  // switch without default: a real Phi
+        ],
+        "G124 report positions"
+    );
+}
+
 /// G112 (gosec v2.30.0 `rules/slowloris.go`): a constant integer timeout
 /// `<= 0` counts as none, and a literal bound to a variable or struct field
 /// (by object, so a field is shared by every instance) is not reported when a
