@@ -3478,6 +3478,26 @@ V9-86 の「I/O の総量を減らさない限り、区間を詰めても後ろ�
 
 cluster-api の graph に載るファイルは 13.7k 本で、内訳は module cache 11.3k、GOROOT 1.3k、repo 1.0k です。これはキャッシュの意味論の変更です。module cache を手で書き換えると、検出されなくなります。V9-4 と V9-86 の付記、#282 と同じ扱いにし、オーナーへの質問（needs-human）にしました。コードはこの PR に入れていません。
 
+### V9-89 — ineffassign の CFG の表を SipHash から FxHash にする（**完了 / 2026-12-17。ineffassign だけの config の instructions −0.55〜−0.75%、フル config −0.2%**）
+
+warm の残りは #323（graph key の stat の省略）の回答待ちなので、cold のフル config（prometheus、CPU 合計 9.44s）で profile を取り直しました。linter 別の包含は revive 3.0%・gocritic 2.7%・sa1019 1.8%・unused 1.5%・**ineffassign 1.3%** の順です。SipHash（`sip::Hasher::write`／`hash_one`）を、hash と walk の frame を除いた最初の呼び出し元で集計すると、1 位は `ineffassign::cfg::CfgBuilder::new_op_for`（0.025s）でした。ineffassign の subtree の 21% が `hash_one`、2.3% が `sip::Hasher::write` です。
+
+`guff-ineffassign/src/cfg.rs` の表は、std の `HashMap`／`HashSet`（RandomState＝SipHash）でした。対象は、変数ごとの `vars`、block ごとの `ops`、`gotos`、検査時の `seen`、op ごとの `seen_blocks`、package 変数の集合です。これらを `rustc_hash::FxHashMap`／`FxHashSet` に替えました。鍵は `ObjectId`、`BlockId`、label 名です。
+
+**反復順**: 出力に効く反復は `check_block` の `block.ops` だけです。これは既に (pos, name) でソートしています。ほかの反復（`vars.values_mut()` と `package_escape_objs`）は、値を書き換えるだけで順序に依存しません。
+
+**測定**: release 相当の profiling ビルド 2 本で測りました。各バイナリは自分の GUFF_CACHE を持ちます。`--no-cache` で交互に 3 ラウンド回し、各 3 連続のうち 1 回目を捨てました。
+
+| | main | この変更 | Δinstructions |
+|---|---:|---:|---:|
+| prometheus（ineffassign だけ） | 22.41〜22.44G | 22.25〜22.26G | **−0.75%** |
+| cluster-api（ineffassign だけ） | 20.94〜20.95G | 20.83〜20.85G | **−0.55%** |
+| prometheus（フル config） | 67.22〜67.29G | 67.10〜67.16G | **−0.2%** |
+
+wall は ±ノイズの範囲です。出力は、フル config の 168 行が sort 後に一致しました。ineffassign 系の golden 4 case（`ineffassign`・`ineffassign-upstream`・`ineffassign-upstream-escaping-errors`・`exhaustive-v018-ineffectual`）も一致しています。corpus の実リポジトリ（prometheus・cluster-api・kubernetes・lnd ほか）は、ineffassign の finding が 0 件なので、同一性の根拠は golden です。
+
+**次の候補**: 変更後の ineffassign の subtree（kubernetes）は、CFG の走査そのもの（`walk_expr`・`walk_func`・`walk_stmt`）が約 40%、`new_op_for` が 13% です。残る確保は、op ごとの `name: String` の clone と、op ごとの `seen_blocks` です。SipHash は、ほかに `govet::inline::run` の closure（0.027s）にもあります。ただし inline は `HashMap` の反復が多いので、順序の確認から始めてください。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

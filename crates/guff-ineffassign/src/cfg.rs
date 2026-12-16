@@ -2,7 +2,7 @@
 //!
 //! Port of `github.com/gordonklaus/ineffassign/pkg/ineffassign` control-flow graph.
 
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use guff::ast::{
     AssignStmt, BlockStmt, BranchStmt, Decl, Expr, File, ForStmt, FuncType, GenDecl, Ident, IfStmt,
@@ -79,7 +79,7 @@ pub fn package_level_var_objs(
     files: &[File],
     objs: Objs<'_>,
 ) -> HashSet<ObjectId> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for file in files {
         for decl in &file.decls {
             let Decl::GenDecl(GenDecl {
@@ -1003,7 +1003,7 @@ pub struct CfgChecker {
 impl CfgChecker {
     pub fn check(roots: &[BlockId], blocks: &[CfgBlock], vars: &HashMap<ObjectId, VarInfo>) -> Vec<(u32, String)> {
         let mut chk = Self {
-            seen: HashMap::new(),
+            seen: HashMap::default(),
             ineff: Vec::new(),
         };
         for root in roots {
@@ -1042,7 +1042,7 @@ impl CfgChecker {
                     }
                     continue;
                 }
-                let mut seen_blocks = HashMap::new();
+                let mut seen_blocks = HashMap::default();
                 for child in &block.children {
                     if used(*obj, *child, blocks, &mut seen_blocks) {
                         continue 'ops;

@@ -615,6 +615,7 @@ dependencies = [
  "guff-packages",
  "guff-runner",
  "guff-types",
+ "rustc-hash",
 ]
 
 [[package]]
