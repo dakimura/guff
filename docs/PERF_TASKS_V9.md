@@ -3400,6 +3400,39 @@ cold（空の GUFF_CACHE、buildkit、1 回ずつ）は main 89.75G、after 89.3
 - native list cache の JSON（3.7MB）の parse は 2.3ms で、main スレッドで逐次に走ります。
 - issue cache の entry も root package ごとに 1 本 open します（cluster-api で 174 本）。pack と同じ手が使えますが、件数は format check の 1/5 です。
 
+### V9-87 — issue cache の entry を root ごとの 1 ファイルではなく pack 1 本から引く（**完了 / 2026-12-17。キャッシュの効いた run で instructions −1.8〜−3.6%、wall −0.1〜−1.9%**）
+
+V9-86 の「次の候補」の 3 つ目です。warm run は root package ごとに issue cache の entry（`issues/<xx>/<action id>.json`）を 1 本 open します（cluster-api で 174 本）。
+
+**上限**（V9-80 の「仕事を倍にする」）: `get_cached` の read と JSON parse を `black_box` で 2 回にしたところ、instructions は cluster-api +3.1%、prometheus +3.5%。wall（python の perf_counter、交互 8 ラウンド、各 4 連続で 1 回目を捨てる）は +2.1%／+1.8%、buildkit +4.7% でした。1% を超えたので GO にしました。
+
+**変更**（`crates/guff-runner/src/cache.rs`）:
+
+- `IssuePack` を足しました。salt と cwd ごとに 1 ファイルで、`issues/pack/<sha256>` に置きます。中身は action id ごとの entry の JSON バイト列そのものです（`IPACK 1`、`<id> <len>` の行と本体、最後に `END`）。hit は per-file entry と同じバイト列を parse するので、`ill_typed` を含めて復元内容は変わりません。
+- `get_cached` は、最初の呼び出しで pack を 1 回読みます。pack に無い entry だけ、従来どおり per-file entry を読みます。
+- `put` は従来どおり per-file entry を書き、run が使った entry として記録します。
+- `run_linters_on_graph` は analyze の後に `finish_pack` を呼びます。pack に無い entry を使った run だけが pack を書き直します（tmp + rename）。刈り込みは V9-86 と同じで、使わなかった entry が「使った数の 2 倍 + 64」を超えたら、使った entry だけに切り詰めます。
+- pack は索引で、置き換えではありません。per-file entry が消えても pack だけで答えられます。逆に pack が壊れていれば空として読み、per-file entry に落ちます。
+- `IssueCache::get`（fset で位置を引き直す runner 側の経路）は pack を見ません。そこを通るのは lazy partition で miss した root だけだからです。
+
+**実測**（release 2 本、各バイナリが自分の GUFF_CACHE を持つ。V9-86 と同じ手順）:
+
+| | Δwall（交互 8 ラウンド） | Δinstructions（交互 4 ラウンド） |
+|---|---:|---:|
+| cluster-api | −1.2%（42.78 → 42.28ms） | −2.3%（1440M → 1406M） |
+| prometheus | −0.1% | −1.8% |
+| buildkit | −1.9% | −3.6% |
+| controller-runtime | −1.4% | −2.4% |
+| cobra | −0.3% | — |
+
+上限（+2〜5%）より効果が小さいのは、entry の JSON parse が残るからです。cluster-api の pack は 1.0MB で、174 本の per-file entry の合計（1,008,438 B）とほぼ同じです。cold（buildkit、空の GUFF_CACHE、交互 2 回ずつ）は 87.7G／88.3G 対 88.6G／88.4G で、ノイズ（±0.5%）の範囲でした。
+
+**出力の同一性**: cluster-api／prometheus／buildkit／controller-runtime／cobra の warm で、stdout、秒数を除いた stderr、終了コードが main とバイト一致しました。hit だけの run は pack を書き直しません（mtime で確認）。単体テスト `issue_pack_answers_rewrites_and_prunes` は、次の 6 点を固定します。per-file entry を消しても pack だけで答えること（`ill_typed` を含む）、hit だけの run は書き直さないこと、欠けた entry は file から読んで pack に足すこと、刈り込み、pack の中の parse できない entry は file から読んで差し替えること、壊れた pack（途中で切れたもの・長さが合わないもの・`END` の後ろにバイトがあるもの）を空として読むこと。
+
+**測るときの注意**: corpus/cache は symlink です。シェルで `cd` した run（`$PWD` が論理パス）と、python の `subprocess.run(cwd=…)` の run（`$PWD` を引き継がないので物理パス）では、package のファイルパスが違います。そのため action id も別になり、片方で温めたキャッシュにもう片方は全 root で miss します（listing も `go list` に落ちます）。A/B の warm は、同じ起動方法で温めてから測ります。pack の鍵は物理の cwd なので、両方の entry が 1 つの pack に入ります（刈り込みの上限の内側に収まります）。
+
+**次の候補**: entry の JSON parse（cluster-api で 1MB）は残っています。診断の多い repo でしか効きません。critical path の残り（dep-hash の graph key の stat 約 9ms、native list の JSON parse 2.3ms）は V9-86 に書いたとおりです。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

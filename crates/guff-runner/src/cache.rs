@@ -483,6 +483,78 @@ pub struct IssueCache {
     /// at inconsistent resolution depth during loading, which flipped every
     /// package between cache hit and miss run to run).
     dep_self_hashes: HashMap<String, String>,
+    /// Every root's entry for this salt and working directory in one file,
+    /// read on the first [`Self::get_cached`] (PERF V9-87).
+    pack: std::sync::OnceLock<IssuePack>,
+    /// Entries this run served or wrote, by action id: `None` when the pack
+    /// had it, the entry's bytes otherwise.
+    pack_used: Mutex<HashMap<String, Option<Vec<u8>>>>,
+    /// Whether this run needed an entry the pack lacked.
+    pack_missed: std::sync::atomic::AtomicBool,
+}
+
+/// The issue cache's entries for one salt and one working directory, in a
+/// single file (PERF V9-87).
+///
+/// A warm run reads one entry per root package, and `open` is what the warm
+/// run is made of on macOS (V9-86): on cluster-api (174 roots), doing those
+/// reads twice cost +2% wall. The pack is an index over the per-entry files,
+/// not a replacement: an entry it lacks is read from its file as before, every
+/// entry is still written to its file, and [`IssueCache::finish_pack`]
+/// rewrites the pack with what the run used. Entries are kept as the stored
+/// JSON bytes, so a hit restores exactly what the file would have.
+#[derive(Debug, Default)]
+struct IssuePack {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    /// Action id → byte range of its entry in `bytes`.
+    index: HashMap<String, (usize, usize)>,
+}
+
+impl IssuePack {
+    fn entry(&self, key: &str) -> Option<&[u8]> {
+        let &(start, end) = self.index.get(key)?;
+        self.bytes.get(start..end)
+    }
+}
+
+/// `IPACK 1`, then per entry a line with its action id and byte length and
+/// the entry's bytes followed by a newline, then `END`.
+fn encode_issue_pack<'a>(entries: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Vec<u8> {
+    let mut out = b"IPACK 1\n".to_vec();
+    for (key, bytes) in entries {
+        out.extend_from_slice(key.as_bytes());
+        out.push(b' ');
+        out.extend_from_slice(bytes.len().to_string().as_bytes());
+        out.push(b'\n');
+        out.extend_from_slice(bytes);
+        out.push(b'\n');
+    }
+    out.extend_from_slice(b"END\n");
+    out
+}
+
+/// The index of an [`encode_issue_pack`] file; `None` when it is torn or not
+/// a pack.
+fn parse_issue_pack(bytes: &[u8]) -> Option<HashMap<String, (usize, usize)>> {
+    let mut rest = bytes.strip_prefix(b"IPACK 1\n")?;
+    let mut index = HashMap::default();
+    loop {
+        if rest == b"END\n" {
+            return Some(index);
+        }
+        let nl = rest.iter().position(|&b| b == b'\n')?;
+        let head = std::str::from_utf8(&rest[..nl]).ok()?;
+        let (key, len) = head.split_once(' ')?;
+        let len: usize = len.parse().ok()?;
+        let start = bytes.len() - rest.len() + nl + 1;
+        let end = start.checked_add(len)?;
+        if bytes.get(end) != Some(&b'\n') {
+            return None;
+        }
+        index.insert(key.to_string(), (start, end));
+        rest = &bytes[end + 1..];
+    }
 }
 
 impl IssueCache {
@@ -501,7 +573,102 @@ impl IssueCache {
             file_hashes: Mutex::new(HashMap::default()),
             pkg_hashes: Mutex::new(HashMap::default()),
             dep_self_hashes: HashMap::default(),
+            pack: std::sync::OnceLock::new(),
+            pack_used: Mutex::new(HashMap::default()),
+            pack_missed: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    /// This salt's pack for the current working directory, read once.
+    /// Keyed by the directory too, so repos sharing one `GUFF_CACHE` and one
+    /// config do not prune each other's entries on every rewrite. A missing,
+    /// torn or unreadable pack is empty.
+    fn pack(&self) -> &IssuePack {
+        self.pack.get_or_init(|| {
+            let mut h = Sha256::new();
+            h.update(b"issue pack\n");
+            sha_line(&mut h, &[b"salt ", self.salt.as_bytes()]);
+            if let Ok(cwd) = env::current_dir() {
+                sha_line(&mut h, &[b"cwd ", cwd.as_os_str().as_encoded_bytes()]);
+            }
+            let path = self
+                .dir
+                .join("issues")
+                .join("pack")
+                .join(hex_encode(&h.finalize()));
+            let bytes = fs::read(&path).unwrap_or_default();
+            match parse_issue_pack(&bytes) {
+                Some(index) => IssuePack { path, bytes, index },
+                None => IssuePack {
+                    path,
+                    ..IssuePack::default()
+                },
+            }
+        })
+    }
+
+    fn note_pack_entry(&self, key: &str, bytes: Option<Vec<u8>>) {
+        if bytes.is_some() {
+            self.pack_missed
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.pack_used
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.to_string(), bytes);
+    }
+
+    /// Rewrite the pack when this run needed an entry it lacked (a root read
+    /// from its own file, or analyzed and stored). Entries this run did not
+    /// use are kept while they are not the bulk of the pack — another run in
+    /// the same directory may lint a different subset — and dropped
+    /// otherwise. Best-effort, like every write of this cache; the rename
+    /// keeps a concurrent reader from seeing half a pack.
+    pub fn finish_pack(&self) {
+        // Cleared either way: `--watch` calls this once per pass on one cache.
+        let used = std::mem::take(&mut *self.pack_used.lock().unwrap_or_else(|e| e.into_inner()));
+        if !self
+            .pack_missed
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        let pack = self.pack();
+        let mut entries: std::collections::BTreeMap<&str, &[u8]> = std::collections::BTreeMap::new();
+        for (key, bytes) in &used {
+            let bytes = match bytes {
+                Some(b) => b.as_slice(),
+                None => match pack.entry(key) {
+                    Some(b) => b,
+                    None => continue,
+                },
+            };
+            entries.insert(key.as_str(), bytes);
+        }
+        if pack.index.len() <= 2 * entries.len() + 64 {
+            for key in pack.index.keys() {
+                if let Some(b) = pack.entry(key) {
+                    entries.entry(key.as_str()).or_insert(b);
+                }
+            }
+        }
+        let Some(dir) = pack.path.parent() else {
+            return;
+        };
+        let _ = fs::create_dir_all(dir);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let tmp = pack
+            .path
+            .with_extension(format!("tmp.{}.{nanos}", std::process::id()));
+        // A failed write (a full disk) or rename leaves no temp file behind:
+        // nothing else cleans up this directory.
+        if fs::write(&tmp, encode_issue_pack(entries)).is_err()
+            || fs::rename(&tmp, &pack.path).is_err()
+        {
+            let _ = fs::remove_file(&tmp);
+        }
     }
 
     /// Register the self-hash of every loaded package (roots and transitive
@@ -683,16 +850,29 @@ impl IssueCache {
         mode: HashMode,
     ) -> Result<CachedResult, CacheError> {
         let key = self.action_id(pkg, mode)?;
-        let path = self.entry_path(&key);
-        let bytes = match fs::read(&path) {
-            Ok(b) => b,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Err(CacheError::Message("missing".into()));
-            }
-            Err(e) => return Err(e.into()),
+        // An entry the pack holds but cannot parse is read from its file, so
+        // the rewrite replaces it instead of keeping it for good.
+        let packed = self
+            .pack()
+            .entry(&key)
+            .and_then(|bytes| serde_json::from_slice::<CachedEntry>(bytes).ok());
+        let entry: CachedEntry = if let Some(entry) = packed {
+            self.note_pack_entry(&key, None);
+            entry
+        } else {
+            let path = self.entry_path(&key);
+            let bytes = match fs::read(&path) {
+                Ok(b) => b,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    return Err(CacheError::Message("missing".into()));
+                }
+                Err(e) => return Err(e.into()),
+            };
+            let entry =
+                serde_json::from_slice(&bytes).map_err(|e| CacheError::Message(e.to_string()))?;
+            self.note_pack_entry(&key, Some(bytes));
+            entry
         };
-        let entry: CachedEntry =
-            serde_json::from_slice(&bytes).map_err(|e| CacheError::Message(e.to_string()))?;
         Ok(CachedResult {
             diagnostics: entry.diagnostics,
             ill_typed: entry.ill_typed,
@@ -797,8 +977,9 @@ impl IssueCache {
             fs::create_dir_all(parent)?;
         }
         let tmp = path.with_extension("tmp");
-        fs::write(&tmp, bytes)?;
+        fs::write(&tmp, &bytes)?;
         fs::rename(&tmp, &path)?;
+        self.note_pack_entry(&key, Some(bytes));
         Ok(())
     }
 
@@ -1501,6 +1682,133 @@ mod tests {
         let key = cache.action_id(&broken, HashMode::NeedAllDeps).unwrap();
         fs::write(cache.entry_path(&key), br#"{"diagnostics":[]}"#).unwrap();
         assert_eq!(cache.get_cached(&broken, HashMode::NeedAllDeps).unwrap().ill_typed, None);
+    }
+
+    /// PERF V9-87: the run's entries land in one pack file; the next run
+    /// answers from it alone, rewrites it only when it needed an entry the
+    /// pack lacked, keeps what it restores (`ill_typed` included) byte for
+    /// byte, prunes unused entries once they are the bulk, and reads a torn
+    /// pack as empty.
+    #[test]
+    fn issue_pack_answers_rewrites_and_prunes() {
+        let tmp = TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let pkg = |i: usize| {
+            let dir = src.join(format!("p{i}"));
+            fs::create_dir_all(&dir).unwrap();
+            let p = format!("example.com/p{i}");
+            let pkg = pkg_with_files(&dir, &p, &p, &[("a.go", &format!("package p{i}\n"))]);
+            if i % 2 == 0 {
+                return pkg;
+            }
+            Arc::new(Package {
+                ill_typed: true,
+                ..(*pkg).clone()
+            })
+        };
+        let open = || IssueCache::open(tmp.path().join("cache"), "salt-v1").unwrap();
+        let fset = FileSet::new();
+        let put = |c: &IssueCache, i: usize| c.put(&pkg(i), &fset, HashMode::NeedAllDeps, &[]).unwrap();
+        let get = |c: &IssueCache, i: usize| c.get_cached(&pkg(i), HashMode::NeedAllDeps).map(|r| r.ill_typed);
+        let entry_files = || -> Vec<PathBuf> {
+            let mut out = Vec::new();
+            for d in fs::read_dir(tmp.path().join("cache/issues")).unwrap() {
+                let d = d.unwrap().path();
+                if d.file_name().unwrap() == "pack" {
+                    continue;
+                }
+                for f in fs::read_dir(&d).unwrap() {
+                    out.push(f.unwrap().path());
+                }
+            }
+            out
+        };
+
+        // A cold run stores entries and writes the pack.
+        let c = open();
+        assert!(get(&c, 0).is_err());
+        put(&c, 0);
+        put(&c, 1);
+        c.finish_pack();
+        let pack_path = c.pack().path.clone();
+        assert!(pack_path.exists());
+
+        // The pack alone answers the next run, `ill_typed` included.
+        for f in entry_files() {
+            fs::remove_file(f).unwrap();
+        }
+        let c = open();
+        assert_eq!(get(&c, 0).unwrap(), Some(false));
+        assert_eq!(get(&c, 1).unwrap(), Some(true));
+        // A run the pack fully answered does not rewrite it.
+        fs::write(&pack_path, fs::read(&pack_path).unwrap()).unwrap();
+        let before = fs::metadata(&pack_path).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        c.finish_pack();
+        assert_eq!(fs::metadata(&pack_path).unwrap().modified().unwrap(), before);
+
+        // An entry the pack lacks is read from its file, and the rewrite
+        // keeps the unused old entries while they are few.
+        let c = open();
+        put(&c, 2);
+        let c = open();
+        assert_eq!(get(&c, 2).unwrap(), Some(false));
+        c.finish_pack();
+        for f in entry_files() {
+            fs::remove_file(f).unwrap();
+        }
+        let c = open();
+        for i in 0..3 {
+            assert!(get(&c, i).is_ok(), "p{i}");
+        }
+
+        // Unused entries go once they are the bulk of the pack.
+        let c = open();
+        for i in 10..80 {
+            put(&c, i);
+        }
+        c.finish_pack();
+        let c = open();
+        put(&c, 3);
+        c.finish_pack();
+        for f in entry_files() {
+            fs::remove_file(f).unwrap();
+        }
+        let c = open();
+        assert!(get(&c, 3).is_ok());
+        assert!(get(&c, 0).is_err());
+        assert!(get(&c, 10).is_err());
+
+        // An entry the pack cannot parse is read from its file and replaced.
+        let c = open();
+        put(&c, 4);
+        let key4 = c.action_id(&pkg(4), HashMode::NeedAllDeps).unwrap();
+        c.finish_pack();
+        let bytes = fs::read(&pack_path).unwrap();
+        let entry4 = fs::read(c.entry_path(&key4)).unwrap();
+        let mut bad = entry4.clone();
+        bad[0] = b'x';
+        let at = bytes.windows(entry4.len()).position(|w| w == entry4.as_slice()).unwrap();
+        let mut torn = bytes.clone();
+        torn[at..at + bad.len()].copy_from_slice(&bad);
+        fs::write(&pack_path, &torn).unwrap();
+        let c = open();
+        assert_eq!(get(&c, 4).unwrap(), Some(false));
+        c.finish_pack();
+        assert_eq!(fs::read(&pack_path).unwrap(), bytes);
+
+        // Another salt has its own pack; a torn pack reads as empty.
+        let other = IssueCache::open(tmp.path().join("cache"), "salt-v2").unwrap();
+        assert_ne!(other.pack().path, pack_path);
+        let bytes = fs::read(&pack_path).unwrap();
+        fs::write(&pack_path, &bytes[..bytes.len() - 2]).unwrap();
+        assert!(open().pack().index.is_empty());
+        fs::write(&pack_path, b"IPACK 1\nkey 99\n{}\nEND\n").unwrap();
+        assert!(open().pack().index.is_empty());
+        fs::write(&pack_path, b"IPACK 1\nkey 2\n{}\nEND\nmore").unwrap();
+        assert!(open().pack().index.is_empty());
+        fs::write(&pack_path, b"IPACK 1\nkey 2\n{}\nEND\n").unwrap();
+        assert_eq!(open().pack().index.len(), 1);
     }
 
     #[test]
