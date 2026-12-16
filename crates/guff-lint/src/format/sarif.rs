@@ -74,9 +74,8 @@ impl Formatter for SarifFormatter {
             runs: vec![run],
         };
 
-        serde_json::to_writer(&mut *w, &output).map_err(io::Error::other)?;
-        writeln!(w)?;
-        Ok(())
+        // `json.NewEncoder(w).Encode`: HTML-escaped, trailing newline.
+        super::gojson::encode(w, &output)
     }
 }
 

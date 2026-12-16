@@ -35,10 +35,9 @@ impl Formatter for JsonFormatter {
             issues: issues.iter().map(JsonIssue::from).collect(),
             report: self.report.clone(),
         };
-        serde_json::to_writer(&mut *w, &result).map_err(io::Error::other)?;
-        // golangci's `json.NewEncoder(...).Encode` always appends a trailing newline.
-        writeln!(w)?;
-        Ok(())
+        // golangci's `json.NewEncoder(...).Encode`: HTML-escaped (`<` →
+        // `\u003c`), and always a trailing newline.
+        super::gojson::encode(w, &result)
     }
 }
 
@@ -220,5 +219,16 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&buf).unwrap();
         assert_eq!(v["Issues"], serde_json::json!([]));
         assert!(v["Report"].is_null());
+    }
+
+    /// Go's encoder escapes `<`, `>` and `&` (measured against 2.16.0 with a
+    /// gocritic `dupSubExpr` on `&&`); serde_json alone would not.
+    #[test]
+    fn html_characters_are_escaped_like_go() {
+        let issue = sample("gocritic", "for `&&` and <x>", "a.go", 1, 1, 0);
+        let mut buf = Vec::new();
+        JsonFormatter::new().print(&[issue], &mut buf).unwrap();
+        let out = String::from_utf8(buf).unwrap();
+        assert!(out.contains(r#""Text":"for `\u0026\u0026` and \u003cx\u003e""#), "{out}");
     }
 }

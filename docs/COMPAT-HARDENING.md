@@ -40467,3 +40467,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - `extended` は mapstructure の弱い型変換に合わせ、`"true"`・`1` も真と読む（事前レビューが 2.16.0 で実測）。`ParseBool` が拒む文字列（`yes` など）で上流は config の読み込みに失敗するが、guff は偽として続ける。
 - 残差（事前レビューが実測。どれも既存の形式にも共通で、この PR の新規ではない）: (a) junit の `Details:` は上流では `LineRange` の全行（dupl・revive の `empty-block`・gosec が複数行）を `\n` で繋ぐが、guff の `Issue` は 1 行の `source_line` しか持たない（json の `SourceLines` も同じく 1 行）。(b) 複数の format の出力順は上流が固定順（text→json→tab→html→checkstyle→code-climate→junit-xml→teamcity→sarif）、guff は config の順。(c) 上流は `path` が空の format を出さない（全部空なら text）が、guff は stdout に出す。
 - 残り: code-climate（`Fingerprint` に md5 が要る）と html（テンプレート埋め込み）。
+
+### 2026-12-17 — 出力フォーマット code-climate を実装、json・sarif の HTML エスケープを修正
+
+- `pkg/printers/codeclimate.go`（v2.16.0）を `format/codeclimate.rs` に移植した。`description` は `linter: text`。severity は `info`／`minor`／`major`／`critical`／`blocker` 以外（大文字混じりの `Major`、`warning`、空を含む）を `critical` にする。`fingerprint` は filename＋text＋先頭のソース行の MD5 を大文字 hex にしたもの（依存に RustCrypto の `md-5` 0.11 を足した。digest は sha2 と共有）。0 件なら `[]`。上流の `TestCodeClimate_Print` を単体テストに転記した。
+- 上流の json・sarif・code-climate の printer は、どれも既定の `json.NewEncoder` で書く。既定では `EscapeHTML` が有効なので、文字列中の `<`・`>`・`&` は `\u003c`・`\u003e`・`\u0026` に、U+2028・U+2029 も `\u2028`・`\u2029` になる。guff は serde_json の素の出力を使っていたので、json と sarif がこの点で上流と違っていた（gocritic の ``suspicious identical LHS and RHS for `&&` `` で実測）。3 つの printer は共通の `format/gojson.rs` を通して書くようにした。
+- 測定: scratch（6 linter。severity の rules で `minor`・`info`・`blocker`・`warning`、既定値に `Major` を指定。`&&` を含む文言、2 ディレクトリ）で比べた。`--out-format code-climate`（2.16.0 では `--output.code-climate.path=stdout`）の stdout は、件数要約込みで 2.16.0 とバイト一致した。config で code-climate・json・sarif を同時にファイルへ出した場合も比べた。code-climate はバイト一致した。sarif は driver 名（`guff`、意図した差）を除いて一致した。json は `Offset`（既知）と下記 (b) を除いて一致した。
+- 残差: (a) fingerprint は先頭のソース行しか使わないので、複数行の `SourceLines` の残差（teamcity・junit-xml の項を参照）には影響されない。(b) json の `SuggestedFixes` を guff は出さない（misspell などの fix を持つ issue で、上流は `{"Message":"","TextEdits":[{"Pos":…,"End":…,"NewText":<base64>}]}` を出す）。この PR とは関係ない既存の差。(c) UTF-8 でないファイルでは `read_source_line` が `None` を返すので、fingerprint は空の先頭行で計算される（上流は生バイトの行で計算する）。json の `SourceLines` と同じく既存の差。
+- 残り: html。

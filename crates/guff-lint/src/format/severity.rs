@@ -1,4 +1,4 @@
-//! Severity sanitizer used by checkstyle / SARIF / TeamCity (golangci `severitySanitizer`).
+//! Severity sanitizer used by checkstyle / SARIF / TeamCity / Code Climate (golangci `severitySanitizer`).
 
 /// Maps unsupported severity strings onto a format-specific default.
 #[derive(Debug, Clone)]
@@ -36,6 +36,12 @@ pub(crate) const SARIF: SeveritySanitizer =
 pub(crate) const TEAMCITY: SeveritySanitizer = SeveritySanitizer::new(
     &["INFO", "ERROR", "WARNING", "WEAK WARNING"],
     "ERROR",
+);
+
+/// Code Climate severities + default (`critical`).
+pub(crate) const CODE_CLIMATE: SeveritySanitizer = SeveritySanitizer::new(
+    &["info", "minor", "major", "critical", "blocker"],
+    "critical",
 );
 
 #[cfg(test)]

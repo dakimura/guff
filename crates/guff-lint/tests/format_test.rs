@@ -505,3 +505,12 @@ fn cli_out_format_junit_xml_writes_testsuites() {
     assert!(stdout.contains(r#"<testcase name="errcheck" classname="bad.go:"#), "{stdout}");
     assert!(stdout.ends_with("</testsuites>"), "{stdout}");
 }
+
+#[test]
+fn cli_out_format_code_climate_writes_json_array() {
+    let stdout = run_out_format("code-climate");
+    assert!(stdout.starts_with("[{\"description\":\"errcheck: Error return value "), "{stdout}");
+    assert!(stdout.contains(r#""check_name":"errcheck","severity":"critical","fingerprint":""#), "{stdout}");
+    assert!(stdout.contains(r#""location":{"path":"bad.go","lines":{"begin":"#), "{stdout}");
+    assert!(stdout.ends_with("}]\n"), "{stdout}");
+}

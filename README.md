@@ -435,6 +435,7 @@ Supported formats:
 - github-actions
 - teamcity
 - junit-xml
+- code-climate
 
 Example:
 

@@ -212,7 +212,7 @@ exhaustivestruct / exportloopref / ifshort / nosnakecase / tenv / execinquery）
 |--------------|:----:|------|
 | text | ✅ | `line-number`。既定でソース行 + `^`（`print-issued-lines`） |
 | colored-line-number | ✅ | `colored`。TTY 時の暗黙デフォルト（golangci 互換） |
-| json | ✅ | golangci-lint スキーマ準拠（`{"Issues":[...],"Report":...}`） |
+| json | ✅ | golangci-lint スキーマ準拠（`{"Issues":[...],"Report":...}`）。Go の encoder と同じく `<>&` を `\u003c` などにエスケープ。`SuggestedFixes` は未出力 |
 | checkstyle | ✅ | Checkstyle XML |
 | sarif | ✅ | SARIF 2.1.0 |
 | tab | ✅ | |
@@ -220,8 +220,8 @@ exhaustivestruct / exportloopref / ifshort / nosnakecase / tenv / execinquery）
 | github-actions | ✅ | `github`（`::error file=…`） |
 | teamcity | ✅ | TeamCity service messages（`##teamcity[inspection …]`）。エスケープ・長さ制限・severity の大文字化まで上流と同じ |
 | junit-xml | ✅ | JUnit XML。config の `output.formats.junit-xml.extended` で `file`/`line` 属性を足す |
-| code-climate | ❌ | 未実装（`unknown output format` と警告して無視） |
-| html | ❌ | 未実装（同上） |
+| code-climate | ✅ | GitLab Code Quality 向けの Code Climate JSON。`fingerprint`（MD5）・severity の既定 `critical`・`<>&` のエスケープまで上流と同じ |
+| html | ❌ | 未実装（`unknown output format` と警告して無視） |
 
 - `format:path` / config の `path`（例 `json:report.json`）でファイル書き出し。`stdout` / `stderr` も可。
 - 複数フォーマットの同時出力に対応（例: text を stdout、json をファイル）。
