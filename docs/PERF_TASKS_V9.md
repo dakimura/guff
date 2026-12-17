@@ -3498,6 +3498,26 @@ wall は ±ノイズの範囲です。出力は、フル config の 168 行が s
 
 **次の候補**: 変更後の ineffassign の subtree（kubernetes）は、CFG の走査そのもの（`walk_expr`・`walk_func`・`walk_stmt`）が約 40%、`new_op_for` が 13% です。残る確保は、op ごとの `name: String` の clone と、op ごとの `seen_blocks` です。SipHash は、ほかに `govet::inline::run` の closure（0.027s）にもあります。ただし inline は `HashMap` の反復が多いので、順序の確認から始めてください。
 
+### V9-90 — govet `inline` の表を SipHash から FxHash にする（**完了 / 2026-12-17。inline だけの config の instructions −0.67〜−0.9%、フル config −0.2%**）
+
+V9-89 の「次の候補」です。prometheus で govet の `inline` だけを有効にした config を profile すると、`guff_govet::inline::run` の包含は CPU 0.09s でした。その内訳は、`sip::Hasher::write` 8.9%、`hash_one` 4.8%、`HashMap::insert` 6.1% です。さらに `DepDecls::get` の下に `reserve_rehash` が 0.008s ありました（`ImportWalk` の `&str` 鍵の `seen`／`first` が inline 化されて見えている）。
+
+`crates/guff-govet/src/inline.rs` の std の `HashMap`／`HashSet` を、`rustc_hash::FxHashMap`／`FxHashSet` に替えました（`use` の別名だけを替え、`::new()` を `::default()` にした）。対象は `selector_sels`・`indexed`・`local`・`local_aliases`・`DepDecls::by_pkg`・`ImportWalk` の `seen`／`first`・`collect_*` の戻り値・`Decls` の中身・プロセス全体の cache（`dependency_inline_decls`）です。`dependency_dir` の静的 cache（鍵が `(PathBuf, String)`）は std のまま残しました。
+
+**反復順**: このファイルの map／set はどれも `get`／`contains`／`insert`／`entry` だけで使われ、反復していません（`for … in` の対象は `pkg.imports.values()`・`decls`・`Vec` だけ）。`pending` は AST の preorder 順に積まれ、hash の順序は入りません。
+
+**測定**: profiling ビルド 2 本（main と変更後）。各バイナリは自分の GUFF_CACHE を持ち、`--no-cache` で交互に 3 ラウンド回して、各 3 連続のうち 1 回目を捨てました。
+
+| | main | この変更 | Δinstructions |
+|---|---:|---:|---:|
+| prometheus（inline だけ） | 20.26〜20.27G | 20.12〜20.13G | **−0.67%** |
+| cluster-api（inline だけ） | 19.15〜19.16G | 18.96〜19.02G | **−0.9%** |
+| prometheus（フル config） | 67.04〜67.09G | 66.84〜66.93G | **−0.2%** |
+
+出力は sort 後に一致しました（prometheus の inline だけ 14 行、cluster-api 1 行、フル config 168 行）。govet inline の golden case はゲートの golden 段で一致を確かめています。
+
+**次の候補**: inline の残りは closure の本体（`info.uses` の引き、`inline_target`・`inlinable_alias` の分岐）で、hash 以外の大きな塊はありません。`indexed` は IndexExpr ごとに `Expr` を clone していますが、`preorder_typed` の callback の `NodeRef<'_>` が `files` の lifetime に結ばれていないので、借用で持つには inspect の API を変える必要があります（効果は未測定）。ineffassign の op ごとの `name: String` の clone と `seen_blocks`（V9-89 の残り）は未着手です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
