@@ -12505,3 +12505,112 @@ fn wsl_v5_empty_edits_are_non_nil() {
     assert!(edits.iter().any(|e| e.new_text.is_empty()), "no removal to measure: {edits:?}");
     assert!(edits.iter().all(|e| e.empty_non_nil), "{edits:?}");
 }
+
+/// Every edit of the first fix of each `modernize` diagnostic whose message
+/// contains `prefix`, in emitted order, as `old text => new text`.
+///
+/// golangci-lint's json prints a fix's edits in the order the analyzer built
+/// them and does not merge adjacent ones, so the split and the order are
+/// output — and no gate looks at them: the golden key has no fix, and
+/// `compat/fix/` compares only the rewritten tree.
+fn modernize_fix_edits(file: &str, pkg_id: &str, prefix: &str) -> Vec<Vec<String>> {
+    let src = std::fs::read_to_string(support::testdata("modernize").join(file))
+        .expect("fixture source");
+    // The loader attaches the file bytes; the fixture helper does not, and
+    // without them `DeleteStmt`'s whole-line deletion falls back to the span.
+    // `try_unwrap`, not a clone: on a cloned Package six of bad.go's eight
+    // modernize findings disappear.
+    let mut loaded = std::sync::Arc::try_unwrap(support::typecheck_fixture("modernize", pkg_id, file))
+        .unwrap_or_else(|_| panic!("fixture package is shared"));
+    loaded.source_files = vec![std::sync::Arc::from(src.as_bytes())];
+    let pkg = std::sync::Arc::new(loaded);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut diags = support::run_analyzer_diagnostics(modernize(), &pkg);
+    diags.sort_by_key(|d| d.pos);
+    diags
+        .iter()
+        .filter(|d| d.message.contains(prefix))
+        .map(|d| {
+            let base = fset.file(guff::position::Pos(d.pos as i64)).expect("file").base() as u32;
+            d.suggested_fixes[0]
+                .text_edits
+                .iter()
+                .map(|e| {
+                    let old = &src[(e.pos - base) as usize..(e.end - base) as usize];
+                    format!("{old:?} => {:?}", e.new_text)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// x/tools v0.53 builds these fixes from several small edits; guff had merged
+/// them, reordered them, or spanned a different range. `--fix` wrote the same
+/// tree either way, but golangci-lint 2.16.0's json did not match. Each
+/// expectation below is the 2.16.0 json's edit list, read back as text.
+#[test]
+fn modernize_fix_edits_are_split_and_ordered_like_upstream() {
+    let bad = |p| modernize_fix_edits("bad.go", "example.com/modernize", p);
+    // sortslice: rename the callee, delete `, func…` up to the `)`.
+    assert_eq!(
+        bad("sort.Slice can be modernized"),
+        vec![vec![
+            r#""" => "\"slices\"\n\t""#.to_string(),
+            r#""sort.Slice" => "slices.Sort""#.to_string(),
+            r#"", func(i, j int) bool { return s[i] < s[j] }" => """#.to_string(),
+        ]]
+    );
+    // forvar: `refactor.DeleteStmt` takes the line.
+    assert_eq!(
+        bad("copying variable is unneeded"),
+        vec![vec![r#""\t\tv := v\n" => """#.to_string()]]
+    );
+    // stringscutprefix: four edits, the arguments left in place.
+    assert_eq!(
+        bad("HasPrefix + TrimPrefix"),
+        vec![vec![
+            r#""" => "after, ok :=""#.to_string(),
+            r#""strings.HasPrefix" => "strings.CutPrefix""#.to_string(),
+            r#""" => "; ok ""#.to_string(),
+            r#""strings.TrimPrefix(s, pre)" => "after""#.to_string(),
+        ]]
+    );
+    // slicescontains: `return true`/`return false` is two edits, and the
+    // import comes last (`append(edits, importEdits...)`).
+    let contains = bad("Loop can be simplified using slices.Contains");
+    assert_eq!(contains.len(), 1, "{contains:?}");
+    assert_eq!(contains[0].len(), 3, "{contains:?}");
+    assert!(contains[0][0].starts_with("\"for _, v := range s {"), "{contains:?}");
+    assert!(contains[0][0].ends_with("\" => \"\""), "{contains:?}");
+    assert_eq!(contains[0][1], r#""return false" => "return slices.Contains(s, needle)""#);
+    assert_eq!(contains[0][2], r#""" => "\"slices\"\n\t""#);
+
+    // minmax: `{pos, decl.End()}` — the newline after `}` stays.
+    for edits in
+        modernize_fix_edits("minmaxuser.go", "example.com/modernize/minmaxuser", "user-defined")
+    {
+        assert_eq!(edits.len(), 1, "{edits:?}");
+        assert!(edits[0].contains("}\" => \"\""), "{edits:?}");
+        assert!(!edits[0].contains("}\\n\" => "), "{edits:?}");
+    }
+
+    // waitgroupgo: `slices.Concat(DeleteStmt(add), DeleteStmt(done), …)`.
+    let wg = modernize_fix_edits("waitgroupgo.go", "example.com/modernize/waitgroupgo", "Goroutine");
+    assert!(!wg.is_empty());
+    for edits in &wg {
+        assert!(edits[0].contains("Add(1)"), "{edits:?}");
+        assert!(edits[1].contains("Done()"), "{edits:?}");
+        assert!(edits[2].starts_with("\"go \" => "), "{edits:?}");
+    }
+
+    // stringsbuilder: `var s string` still gets the `{init, spec.End()}`
+    // deletion — an empty edit at the end of the type.
+    let sb = modernize_fix_edits(
+        "stringsbuilder.go",
+        "example.com/modernize/stringsbuilder",
+        "using string += string",
+    );
+    // (Edit 0 is the `import "strings"`.)
+    assert_eq!(sb[0][1], r#"" string" => " strings.Builder""#, "{sb:?}");
+    assert_eq!(sb[0][2], r#""" => """#, "{sb:?}");
+}
