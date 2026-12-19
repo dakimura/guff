@@ -251,9 +251,22 @@ fn harmless_expr(e: &Expr) -> bool {
     }
 }
 
-fn intentional_keep(body: &guff::ast::BlockStmt, param: &str) -> bool {
+/// `_ = param`, the developer's way to keep a parameter (upstream reads it off
+/// the AST, since SSA drops the statement). Upstream compares objects
+/// (`TypesInfo.Uses[right].Pos() == par.Pos()`), so a closure's own `x` does
+/// not keep the outer `x`; without type information this falls back to the
+/// name.
+fn intentional_keep(
+    body: &guff::ast::BlockStmt,
+    param: &guff::ast::Ident,
+    param_obj: Option<guff_types::ObjectId>,
+    obj_of: &dyn Fn(&guff::ast::Ident) -> Option<guff_types::ObjectId>,
+) -> bool {
     let mut kept = false;
     walk::inspect(NodeRef::BlockStmt(body), |n| {
+        if kept {
+            return false;
+        }
         let Some(NodeRef::AssignStmt(asgn)) = n else {
             return true;
         };
@@ -263,12 +276,190 @@ fn intentional_keep(body: &guff::ast::BlockStmt, param: &str) -> bool {
         let (Expr::Ident(blank), Expr::Ident(rhs)) = (&asgn.lhs[0], &asgn.rhs[0]) else {
             return true;
         };
-        if blank.name == "_" && rhs.name == param {
+        if blank.name == "_" && refers_to_param(rhs, param, param_obj, obj_of) {
             kept = true;
         }
         true
     });
     kept
+}
+
+/// Whether `id` spells the parameter: by object when the pass has types
+/// (upstream resolves every use to its `types.Var`), by name otherwise.
+fn refers_to_param(
+    id: &guff::ast::Ident,
+    param: &guff::ast::Ident,
+    param_obj: Option<guff_types::ObjectId>,
+    obj_of: &dyn Fn(&guff::ast::Ident) -> Option<guff_types::ObjectId>,
+) -> bool {
+    if id.name != param.name {
+        return false;
+    }
+    // An identifier the type information did not resolve is matched by name,
+    // as before: a gap in `uses` may cost a report, never invent one.
+    match (param_obj, obj_of(id)) {
+        (Some(obj), Some(o)) => o == obj,
+        _ => true,
+    }
+}
+
+/// The function's IR, for reading a parameter's referrers the way upstream's
+/// `anyRealUse` does.
+struct ParamIr<'a> {
+    prog: &'a guff_ssa::program::Program,
+    func: &'a guff_ssa::function::Function,
+    fid: guff_ssa::ids::FuncId,
+    flow: Option<&'a CtrlFlowResult>,
+    /// [`reachable_instrs`], computed on first use.
+    live: std::cell::OnceCell<HashSet<guff_ssa::ids::InstrId>>,
+}
+
+impl<'a> ParamIr<'a> {
+    fn new(
+        prog: &'a guff_ssa::program::Program,
+        func: &'a guff_ssa::function::Function,
+        fid: guff_ssa::ids::FuncId,
+        flow: Option<&'a CtrlFlowResult>,
+    ) -> Self {
+        ParamIr { prog, func, fid, flow, live: std::cell::OnceCell::new() }
+    }
+}
+
+/// The instructions upstream's IR keeps. `buildssa` hands go/ssa the
+/// `ctrlflow` no-return predicate, so `emitCall` puts a `Panic` behind
+/// `log.Fatal(…)` and `deleteUnreachableBlocks` drops what only that path
+/// reached. guff's IR keeps them (`guff_ssa::emit::emit_call`), so walk the
+/// blocks from every root and stop each at such a call.
+fn reachable_instrs(ir: &ParamIr<'_>) -> HashSet<guff_ssa::ids::InstrId> {
+    use guff_ssa::instr::InstrData;
+
+    let func = ir.func;
+    let mut live = HashSet::new();
+    let mut seen = HashSet::new();
+    // The entry block, and the recover block, which no edge reaches.
+    let mut stack: Vec<_> = func
+        .live_blocks()
+        .filter(|(_, b)| b.preds.is_empty())
+        .map(|(id, _)| id)
+        .collect();
+    while let Some(bid) = stack.pop() {
+        if !seen.insert(bid) {
+            continue;
+        }
+        let block = func.blocks.get(bid);
+        let mut falls_through = true;
+        for &iid in &block.instrs {
+            live.insert(iid);
+            if let InstrData::Call(c) = func.instrs.get(iid) {
+                if callee_never_returns(ir.prog, &c.call, ir.flow) {
+                    falls_through = false;
+                    break;
+                }
+            }
+        }
+        if falls_through {
+            stack.extend(block.succs.iter().copied());
+        }
+    }
+    live
+}
+
+/// What a parameter's SSA referrers say, before the dead-code view is applied.
+enum IrUse {
+    /// No referrers at all: only `_ = par` keeps it.
+    None,
+    /// Referrers, but every one is a recursive pass-through or a store go/ssa
+    /// inserted itself.
+    Ignored,
+    /// A real use.
+    Real,
+}
+
+/// Whether go/ssa's lift, built without debug info, keeps the phi `phi`: some
+/// chain of phis from it reaches an instruction that is neither a phi nor a
+/// `DebugRef` (`markLiveNodes`). guff lifts with debug info, so a phi read
+/// only by `DebugRef`s (`var _ = x`) survives in its IR.
+fn phi_feeds_real_use(
+    func: &guff_ssa::function::Function,
+    phi: guff_ssa::ids::InstrId,
+    live: &HashSet<guff_ssa::ids::InstrId>,
+) -> bool {
+    use guff_ssa::instr::InstrData;
+    use guff_ssa::value::Value;
+
+    let mut seen = HashSet::new();
+    let mut stack = vec![phi];
+    while let Some(p) = stack.pop() {
+        if !seen.insert(p) {
+            continue;
+        }
+        for &r in guff_analysis::referrers(func, Value::Instr(p)) {
+            if !live.contains(&r) {
+                continue;
+            }
+            match func.instrs.get(r) {
+                InstrData::DebugRef(_) => {}
+                InstrData::Phi(_) => stack.push(r),
+                _ => return true,
+            }
+        }
+    }
+    false
+}
+
+/// unparam `anyRealUse`, minus its `len(refs) == 0` branch (the caller asks
+/// [`intentional_keep`] then). `None` when the IR has no parameter for this
+/// object.
+fn ir_param_use(ir: &ParamIr<'_>, param_obj: guff_types::ObjectId) -> Option<IrUse> {
+    use guff_ssa::instr::InstrData;
+    use guff_ssa::value::Value;
+
+    let func = ir.func;
+    let (pos, (pid, _)) = func
+        .params
+        .iter()
+        .enumerate()
+        .find(|(_, (_, p))| p.object == Some(param_obj))?;
+    let par = Value::Param(pid);
+    let mut any = false;
+    for iid in guff_analysis::referrers(func, par) {
+        let iid = *iid;
+        let data = func.instrs.get(iid);
+        // `buildssa` builds without debug info.
+        if matches!(data, InstrData::DebugRef(_)) {
+            continue;
+        }
+        let live = ir.live.get_or_init(|| reachable_instrs(ir));
+        if !live.contains(&iid) {
+            continue; // upstream's IR does not have it
+        }
+        if matches!(data, InstrData::Phi(_)) && !phi_feeds_real_use(func, iid, live) {
+            continue; // upstream's lift removed it
+        }
+        match data {
+            InstrData::Call(call) => {
+                any = true;
+                let common = &call.call;
+                // `x.Call.Value != par.Parent()`: not a recursive call.
+                if common.method.is_some() || common.value != Value::Function(ir.fid) {
+                    return Some(IrUse::Real);
+                }
+                // Reused directly in a recursive call at its own position —
+                // even if it is passed elsewhere in the same call as well.
+                if common.args.get(pos) != Some(&par) {
+                    return Some(IrUse::Real);
+                }
+            }
+            InstrData::Store(_) => {
+                any = true;
+                if !inserted_store(func, iid) {
+                    return Some(IrUse::Real);
+                }
+            }
+            _ => return Some(IrUse::Real),
+        }
+    }
+    Some(if any { IrUse::Ignored } else { IrUse::None })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -282,6 +473,8 @@ fn check_params(
     // not ask `is_stub_body` as well — see its doc.
     ir_decided_stub: bool,
     zero_size: &dyn Fn(&guff::ast::Ident) -> bool,
+    obj_of: &dyn Fn(&guff::ast::Ident) -> Option<guff_types::ObjectId>,
+    ir: Option<&ParamIr<'_>>,
     pending: &mut Vec<(u32, String)>,
 ) {
     if !ir_decided_stub && is_stub_body(body, dead) {
@@ -314,14 +507,31 @@ fn check_params(
             slots.push((name, slot));
         }
     }
-    // A parameter is "used" when a live identifier in the body spells its
-    // name. Match each identifier against the few candidate names instead of
-    // cloning every identifier of the body into a set (V9-96), and stop
-    // descending once every candidate has been seen.
-    let mut left = slots
+    let objs: Vec<Option<guff_types::ObjectId>> =
+        slots.iter().map(|(name, _)| obj_of(name)).collect();
+    // With the IR, the referrers decide as upstream's `anyRealUse` does: an
+    // assignment `x = v` or a read after one is not a use of the parameter,
+    // nor is passing it to itself in a recursive call.
+    let ir_uses: Vec<Option<IrUse>> = slots
         .iter()
-        .filter(|(_, s)| matches!(s, Slot::Unused))
-        .count();
+        .zip(&objs)
+        .map(|((_, slot), obj)| match slot {
+            Slot::Unused => ir.zip(*obj).and_then(|(ir, obj)| ir_param_use(ir, obj)),
+            _ => None,
+        })
+        .collect();
+    // Without it, a parameter is "used" when a live identifier in the body
+    // refers to it — the same object, not just the same name: a closure's own
+    // `x`, a field `s.x`, a key `S{x: 1}` or a label `x:` is not the
+    // parameter `x`. Match each identifier against the few candidates instead
+    // of collecting the body's names into a set (V9-96), and stop descending
+    // once every candidate has been seen.
+    let mut live_use: Vec<bool> = slots
+        .iter()
+        .zip(&ir_uses)
+        .map(|((_, slot), u)| !matches!(slot, Slot::Unused) || u.is_some())
+        .collect();
+    let mut left = live_use.iter().filter(|used| !**used).count();
     if left > 0 {
         walk::inspect(NodeRef::BlockStmt(body), |n| {
             if left == 0 {
@@ -329,12 +539,14 @@ fn check_params(
             }
             if let Some(NodeRef::Ident(id)) = n {
                 let mut live = None;
-                for (name, slot) in slots.iter_mut() {
-                    if matches!(slot, Slot::Unused) && name.name == id.name {
+                for (i, (name, _)) in slots.iter().enumerate() {
+                    if !live_use[i]
+                        && refers_to_param(id, name, objs[i], obj_of)
+                    {
                         if !*live.get_or_insert_with(|| !dead_pos(dead, id.pos())) {
                             break;
                         }
-                        *slot = Slot::Skip;
+                        live_use[i] = true;
                         left -= 1;
                     }
                 }
@@ -342,7 +554,7 @@ fn check_params(
             true
         });
     }
-    for (name, slot) in slots {
+    for (i, ((name, slot), ir_use)) in slots.into_iter().zip(ir_uses).enumerate() {
         let pname = &name.name;
         match slot {
             Slot::Skip => {}
@@ -353,7 +565,16 @@ fn check_params(
                 format!("{func_name} - {pname} always receives {cnst}"),
             )),
             Slot::Unused => {
-                if intentional_keep(body, pname) {
+                let used = match ir_use {
+                    Some(IrUse::None | IrUse::Ignored) => false,
+                    Some(IrUse::Real) => true,
+                    None => live_use[i],
+                };
+                if used {
+                    continue;
+                }
+                let keep_checked = !matches!(ir_use, Some(IrUse::Ignored));
+                if keep_checked && intentional_keep(body, name, objs[i], obj_of) {
                     continue;
                 }
                 pending.push((
@@ -1175,8 +1396,10 @@ fn check_func_decl(
     // sites.
     let mut always_const: Vec<Option<String>> = Vec::new();
     let mut ir_decided_stub = false;
+    let mut param_ir = None;
     if let Some(ssa) = ssa {
         if let Some((fid, func)) = ssa.func_for(pass, fd) {
+            param_ir = Some(ParamIr::new(ssa.prog, func, fid, dead.map(|d| d.flow)));
             if dummy_impl(ssa.prog, func, dead.map(|d| d.flow)) {
                 return;
             }
@@ -1218,6 +1441,8 @@ fn check_func_decl(
         dead,
         ir_decided_stub,
         &|id| zero_size_param(pass, id),
+        &|id| code::object_of(pass, id),
+        param_ir.as_ref(),
         pending,
     );
 }
@@ -2533,8 +2758,10 @@ fn check_func_lit(
     // only ever ran the parameter family here, so `result 0 (error) is always
     // nil` could not be reported for a func literal at all.
     let mut ir_decided_stub = false;
+    let mut param_ir = None;
     if let (Some(ssa), Some(fid)) = (ssa, lit_fid) {
         let func = ssa.prog.functions.get(fid);
+        param_ir = Some(ParamIr::new(ssa.prog, func, fid, dead.map(|d| d.flow)));
         if dummy_impl(ssa.prog, func, dead.map(|d| d.flow)) {
             return;
         }
@@ -2559,6 +2786,8 @@ fn check_func_lit(
         dead,
         ir_decided_stub,
         &|id| zero_size_param(pass, id),
+        &|id| code::object_of(pass, id),
+        param_ir.as_ref(),
         pending,
     );
 }

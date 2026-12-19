@@ -40629,3 +40629,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - DEFERRED: revive の既定外ルールで Node が複数行になるもの（function-length、cognitive-complexity、cyclomatic、max-control-nesting など）は、`Failure.end` をまだ入れていない。`LineRange` は 1 行のまま。
   - 行の読み方は既存の 1 行読みと同じ近似のまま。上流の `GetLine(0)` は 1 行目を返し、`bytes.Split` で末尾の改行の後ろに空行を数え、UTF-8 でない行も生バイトで返す。
   - 別件（既存）: 同じ行に revive の issue が 2 つあると、uniq-by-line で残る方が上流と違う。`func (this T) M() {}` の receiver-naming と exported、`func Exp() t` の unexported-return と exported で、上流は前者を残し、guff は exported を残す。
+
+### 2026-12-20 — unparam の「引数を使っている」を SSA の referrers とオブジェクトで判定する
+
+- **差**: guff は「本体に同じ名前の識別子が（生きた位置に）1 つでもあれば使用」と判定していた。上流の `anyRealUse` は引数の SSA referrers を読む。そのため次の形を guff は報告していなかった（scratch 2 ファイル・27 件中 guff 4 件）。名前が同じでも別物のもの（closure の同名引数、`s.x`、`S{x: 1}`、ラベル `x:`、メソッド `x()`、type switch／range／ブロックの `x :=`）。代入だけのもの（`x = v`、代入の後の読み）。再帰呼び出しで同じ位置に渡すだけのもの（`f(x, n-1)`、`f(x, x)` も同じ位置があるので無視）。no-return 呼び出しの後の使用。
+- **修正**: `check_params` は IR があれば `ir_param_use`（`anyRealUse` の逐語移植。DebugRef と自前の spill store は除く）で決める。guff の IR は no-return 呼び出しの後ろを残しているので、`reachable_instrs` で根（preds の無いブロック）からたどり、`callee_never_returns` の呼び出しでブロックを打ち切る。生きていない referrer は数えない。guff は debug 情報付きで lift するため、DebugRef だけが読む phi（`var _ = x`）が残る。phi の連鎖が phi でも DebugRef でもない命令に届くときだけ使用とみなす（`markLiveNodes`）。IR が無いときは従来の AST 走査を使うが、照合は名前ではなくオブジェクトにした（型の無い識別子は名前で照合）。`_ = x` の判定もオブジェクトで行い、上流どおり referrers が 0 件のときだけ見る。
+- **測定**: golden 新 case `unparam-objectuses` は 27 keys で 2.16.0 と一致した。既存の `unparam`（63）・`capturedfuncs`（20）・`extractparams`（16）・`upstream`（34）は不変。セルフレビューで出た 2 つの取りこぼし（死んだ referrer と生きた識別子の組み合わせ、DebugRef だけの phi）も fixture に入れた。corpus 9 repo（gin・echo・cobra・caddy・coredns・act・cert-manager・argo-workflows・cli）で unparam だけの出力を 2.16.0 と突き合わせると、差は caddy の 1 件だけだった（`newAdminHandler$2 - handlerLabel always receives …`）。これは func literal に `always_const` を渡していない既存の差で、今回の経路外。
+- **残差**: func literal の「always receives」（上の caddy）。別件: revive の同じ行の 2 件で uniq-by-line に残る方は、上流でも実行ごとに変わる（rule 順が `config.Rules` の map 反復。cache を空にして 6 回走らせ 4 通り）。揃える対象は無い。
