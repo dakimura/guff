@@ -481,35 +481,38 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 .first()
                 .map(|e| e.pos().0 as u32)
                 .unwrap_or(assign.tok_pos.0 as u32);
-            let start = assign.tok_pos.0 as u32;
             let end = assign
                 .rhs
                 .last()
                 .map(|e| e.end().0 as u32)
-                .unwrap_or(start);
-            // Suggested fix: replace `=` with `:=` (tok span).
-            //
-            // KNOWN DIFFERENCE: upstream's edit spans the *whole* statement
-            // (`assignStmt.Pos()`..`End()`) and substitutes a re-rendered copy
-            // with `Tok: token.DEFINE`. The visible result is the same text for
-            // every shape we have, and no tier compares replacements — §1 of
-            // docs/COMPAT-HARDENING.md lists SuggestedFix as uncompared — so
-            // this is recorded rather than ported blind.
-            let tok_end = start + 1; // "="
-            // `getSuggestedFixes` returns nil for these two: rewriting `=` to
-            // `:=` would not be correct for a field, and there is nothing to
-            // suggest for a shape upstream does not recognise.
+                .unwrap_or(assign.tok_pos.0 as u32);
+            // `getSuggestedFixes`: the edit spans the whole statement
+            // (`assignStmt.Pos()`..`End()`) and its text is a copy with
+            // `Tok: token.DEFINE` printed by `go/printer` with the pass's
+            // FileSet — so multi-line operands keep their line breaks (with
+            // the printer's own indentation) and comments inside the
+            // statement are dropped. Returns nil for the two categories where
+            // `:=` would not be right, and when rendering fails.
             let fixes = if matches!(category, CATEGORY_IN_STRUCT_POINTER | CATEGORY_UNSUPPORTED) {
                 Vec::new()
             } else {
-                vec![SuggestedFix {
-                    message: "replace `=` with `:=`".into(),
-                    text_edits: vec![TextEdit {
-                        pos: start,
-                        end: tok_end,
-                        new_text: ":=".into(),
-                    }],
-                }]
+                let suggested = Stmt::AssignStmt(AssignStmt {
+                    lhs: assign.lhs.clone(),
+                    tok_pos: assign.tok_pos,
+                    tok: Some(Token::DEFINE),
+                    rhs: assign.rhs.clone(),
+                });
+                code::stmt_text(pass, &suggested)
+                    .map(|text| SuggestedFix {
+                        message: "replace `=` with `:=`".into(),
+                        text_edits: vec![TextEdit {
+                            pos: report_pos,
+                            end,
+                            new_text: text,
+                        }],
+                    })
+                    .into_iter()
+                    .collect()
             };
             pending.push(Diagnostic {
                 pos: report_pos,

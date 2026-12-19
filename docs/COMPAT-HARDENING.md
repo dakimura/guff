@@ -40492,7 +40492,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - Message だけが違うもの: testifylint 9,502（上流は fix ごとに ``Remove `fmt.Sprintf` `` などを付ける。guff は空）、whitespace 114、protogetter 77、modernize 47、gocritic 40、staticcheck 36、govet 23、tagalign 10、usestdlibvars 5、copyloopvar 4、exptostd 1。
   - Message と、`NewText` の `null` か `""` かの両方が違うもの: testifylint 573。
   - `NewText` の `null` か `""` かだけが違うもの: wsl_v5 142、modernize 83、exhaustruct_v5 23、iface 1。
-  - edit の分け方や範囲が違うもの: modernize 102、fatcontext 49（上流は代入文全体を置き換え、guff は `=` だけを置き換える）、testifylint 14（上流は fix を 2 つに分ける）、staticcheck 14（QF1004 の削除範囲）、revive 10（`errorf` の fix を上流の json は持たない）。
+  - edit の分け方や範囲が違うもの: modernize 102、fatcontext 49（上流は代入文全体を置き換え、guff は `=` だけを置き換える）（2026-12-19 に解消。下の項）、testifylint 14（上流は fix を 2 つに分ける）、staticcheck 14（QF1004 の削除範囲）、revive 10（`errorf` の fix を上流の json は持たない）。
   - formatter の issue（gofmt・gofumpt・goimports・golines・swaggo）には fix が無い。上流は diff の hunk から作る（`goformatters/internal/diff.go`）。gocritic・noinlineerr・depguard にも、上流にあって guff に無い fix が 1 件ずつある。
   - キャッシュの既存の差（今回の範囲外）: エントリの filename は `//line` で調整した名前で、cold の `unadjusted_position` とは違うことがある。`//line` を持つファイルでは、cache hit の issue と related issue の位置が cold と違いうる。
   - このうち revive（`parens`）・noinlineerr・staticcheck（`staticcheck-qf`）は、`--fix` の結果も違い、fix tier の `pending/` に既に記録されている。それ以外の差は json の中身だけで、書き換えた結果は一致する。json の利用者に見える差なので、linter ごとに直す（件数の多い testifylint・whitespace・wsl_v5 から）。
@@ -40572,3 +40572,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **上流が黙る形**（guff も黙る）: generic 関数 `f[context.Context](nil)`（`Uses` は generic な `f` 自身を記録するので第 1 引数は `T`）、`B[*int]{}.M(nil)`、メソッド式（`nil` は第 1 引数の位置にない）、メソッド値を入れた変数 `g(nil)`（`*types.Func` でない）。
 - **修正**: `code::used_object`（`info.Uses[UsedIdent(fun)]`）を公開し、SA1012 だけがそれを使う。`call_target_object` は `typeutil.Callee` の移植なので変えていない。上流で `Symbol` の束縛から署名を読むのは SA1012 だけだった（S1038・S1039・QF1012 は `Name()` だけを見るので、instance でも origin でも同じ結果になる）。
 - **測定**: `sa1012/generic.go` を足した。golden は +7 key（2.16.0 で撮り直し、純追加）。fix のベースラインは変わらない（1 診断に 2 本の fix があり、上流はそのファイルの edit を全部捨てる）。単体テスト `sa1012_flags_methods_of_instantiated_types` で報告する行の集合を assert している。
+
+### 2026-12-19 — fatcontext の fix を代入文全体の印字し直しにする
+
+- **差**: 上流 fatcontext v0.10.1 の `getSuggestedFixes` は、`Tok: token.DEFINE` にした `AssignStmt` のコピーを `printer.Fprint(pass.Fset, …)` で描き、`assignStmt.Pos()`〜`End()` を置き換える。guff は `=` の 1 バイトを `:=` に置き換えていた。json の `TextEdits` が 49 件違っていた。さらに、`--fix` の結果も文の中にコメントがある形では違う。上流はノードだけを印字するのでコメントが消える（`ctx /* c */` → `ctx`、複数行の引数の行末 `// first` も消える）。guff はコメントを残していた。文の後ろの行末コメントは範囲外なので残る。
+- **修正**: 同じコピーを `code::stmt_text`（pass の FileSet で `printer::fprint`）で描き、edit を文全体（診断の `pos`〜`end` と同じ）にした。描画に失敗したら fix を付けない（上流の `err == nil`）。
+- **測定**: `crates/guff-context/tests/testdata/fatcontext/fix_render.go` に 6 形（複数行の右辺・文中のコメント・行コメント付きの複数行引数・括弧・struct 型の引数・関数リテラル内）を置いた。2.16.0 の json で、6 件とも `SuggestedFixes` が Message・`Pos`/`End`・`NewText` まで一致し、`--fix` 後のファイルも一致した。golden case `fatcontext` に足した（+6 key、純追加）。fix のベースラインも純追加（コメントが消える 3 hunk を含む。main の guff はここで赤になる）。単体テスト `fatcontext_fix_reprints_the_whole_statement` で `NewText` を上流の値どおりに assert している。

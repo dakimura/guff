@@ -3,3 +3,7 @@ bad.go  compat/isolate/fixtures/fatcontext/bad.go
 # Which node the report is attributed to, and so which declarations count as
 # "inside" it: twelve shapes around `isWithinLoop`.
 scope.go  compat/isolate/fixtures/fatcontext/scope.go
+# The suggested fix reprints the whole statement with go/printer: multi-line
+# operands and comments inside the statement (dropped upstream). Measured by
+# the fix tier; the edit texts are asserted in checks_test.rs.
+fix_render.go  crates/guff-context/tests/testdata/fatcontext/fix_render.go
