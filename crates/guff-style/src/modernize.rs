@@ -365,7 +365,12 @@ fn is_loop_var_redecl(assign: &AssignStmt, loop_vars: &HashSet<&str>) -> bool {
     true
 }
 
-fn check_forvar(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<Diagnostic>) {
+fn check_forvar(
+    pass: &Pass<'_>,
+    file: &File,
+    range_stmt: &RangeStmt,
+    pending: &mut Vec<Diagnostic>,
+) {
     if range_stmt.tok != Some(Token::DEFINE) {
         return;
     }
@@ -411,12 +416,14 @@ fn check_forvar(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<Diagn
             message: "copying variable is unneeded".into(),
             suggested_fixes: vec![SuggestedFix {
                 message: "Remove unneeded redeclaration".into(),
-                text_edits: vec![TextEdit {
+                // `refactor.DeleteStmt`: a redeclaration on a line of its own
+                // takes the line with it.
+                text_edits: refactor::delete_with_line(
+                    file,
+                    refactor::file_source(pass, file),
                     pos,
                     end,
-                    new_text: String::new(),
-                    empty_non_nil: false,
-                }],
+                ),
             }],
             related: Vec::new(),
             url: String::new(),
@@ -1740,7 +1747,14 @@ fn check_user_defined_minmax(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
             let decl_end = fd.body.as_ref().map_or(pos, |b| b.rbrace.0 as u32 + 1);
             let src = refactor::file_source(pass, file);
             let doc_pos = doc_comment_start(file, src, pos);
-            let edits = refactor::delete_with_line(file, src, doc_pos, decl_end);
+            // A plain `{pos, decl.End()}` edit, not `DeleteStmt`: upstream
+            // leaves the newline after the closing brace in place.
+            let edits = vec![TextEdit {
+                pos: doc_pos,
+                end: decl_end,
+                new_text: String::new(),
+                empty_non_nil: false,
+            }];
             pending.push(Diagnostic {
                 // `Pos: decl.Pos()` — the `func` keyword, *not* the doc comment
                 // the fix starts at.
@@ -2548,10 +2562,6 @@ fn check_slicessort(
     if !is_natural_less(pass, lit, &call.args[0]) {
         return;
     }
-    let Some(slice_text) = expr_text_src(pass, &call.args[0]) else {
-        return;
-    };
-    let end = call.end().0 as u32;
     // Upstream keys the import on the whole call, not on `sort.Slice`; the two
     // are in the same scope, so this only matters for staying literal.
     let Some((prefix, import_edits)) =
@@ -2568,12 +2578,22 @@ fn check_slicessort(
             message: "Replace sort.Slice call by slices.Sort".into(),
             text_edits: with_imports(
                 &import_edits,
-                vec![TextEdit {
-                    pos,
-                    end,
-                    new_text: format!("{prefix}Sort({slice_text})"),
-                    empty_non_nil: false,
-                }],
+                // Upstream renames the callee and deletes `, func(i, j int)
+                // bool {…}` up to the `)`; the slice operand is not rewritten.
+                vec![
+                    TextEdit {
+                        pos,
+                        end: call.fun.end().0 as u32,
+                        new_text: format!("{prefix}Sort"),
+                        empty_non_nil: false,
+                    },
+                    TextEdit {
+                        pos: call.args[0].end().0 as u32,
+                        end: call.rparen.0 as u32,
+                        new_text: String::new(),
+                        empty_non_nil: false,
+                    },
+                ],
             ),
         }],
         related: Vec::new(),
@@ -2782,13 +2802,10 @@ fn check_stringscutprefix(
                     });
                     if let Some(trim_call) = found {
                         {
-                            // The source text when the renderer cannot spell the
-                            // argument: upstream edits by position and renders
-                            // nothing, so `HasSuffix(s, suffix())` reports too.
-                            if let (Some(s_text), Some(affix_text)) = (
-                                expr_text_src(pass, &has_call.args[0]),
-                                expr_text_src(pass, &has_call.args[1]),
-                            ) {
+                            // Upstream edits by position and renders neither
+                            // argument, so any argument reports and is left
+                            // byte-for-byte in place.
+                            {
                                 // `refactor.FreshName(info.Scopes[ifStmt], ifStmt.Pos(), …)`
                                 // for both names: a parameter already called `ok`
                                 // makes the second name `ok0`.
@@ -2822,13 +2839,28 @@ fn check_stringscutprefix(
                                         message: fix_message.into(),
                                         text_edits: with_imports(
                                             &import_edits,
+                                            // Upstream's four edits: insert
+                                            // `after, ok :=`, rename the
+                                            // function, append `; ok ` after
+                                            // the call, and replace the Trim.
+                                            // The arguments are left in place.
                                             vec![
                                                 TextEdit {
                                                     pos,
+                                                    end: pos,
+                                                    new_text: format!("{var_name}, {ok_name} :="),
+                                                    empty_non_nil: false,
+                                                },
+                                                TextEdit {
+                                                    pos,
+                                                    end: has_call.fun.end().0 as u32,
+                                                    new_text: format!("{prefix}{cut_name}"),
+                                                    empty_non_nil: false,
+                                                },
+                                                TextEdit {
+                                                    pos: end,
                                                     end,
-                                                    new_text: format!(
-                                                        "{var_name}, {ok_name} := {prefix}{cut_name}({s_text}, {affix_text}); {ok_name}"
-                                                    ),
+                                                    new_text: format!("; {ok_name} "),
                                                     empty_non_nil: false,
                                                 },
                                                 TextEdit {
@@ -3234,6 +3266,14 @@ fn with_imports(import_edits: &[TextEdit], rest: Vec<TextEdit>) -> Vec<TextEdit>
     edits
 }
 
+/// slicescontains' `report` is `append(edits, importEdits...)`: the import
+/// comes *last*, where every other analyzer puts it first. The order is what
+/// golangci-lint's json prints.
+fn with_imports_after(import_edits: &[TextEdit], mut rest: Vec<TextEdit>) -> Vec<TextEdit> {
+    rest.extend_from_slice(import_edits);
+    rest
+}
+
 fn check_slicescontains(
     pass: &Pass<'_>,
     file: &File,
@@ -3325,14 +3365,25 @@ fn check_slicescontains(
                                 message: msg.clone(),
                                 suggested_fixes: vec![SuggestedFix {
                                     message: format!("Replace loop by call to slices.{func_name}"),
-                                    text_edits: with_imports(
+                                    text_edits: with_imports_after(
                                         &import_edits,
-                                        vec![TextEdit {
-                                            pos,
-                                            end,
-                                            new_text: format!("return {neg}{contains}"),
-                                            empty_non_nil: false,
-                                        }],
+                                        // Two edits, as upstream: delete the
+                                        // loop up to the next statement, then
+                                        // rewrite that `return`.
+                                        vec![
+                                            TextEdit {
+                                                pos,
+                                                end: after.return_.0 as u32,
+                                                new_text: String::new(),
+                                                empty_non_nil: false,
+                                            },
+                                            TextEdit {
+                                                pos: after.return_.0 as u32,
+                                                end,
+                                                new_text: format!("return {neg}{contains}"),
+                                                empty_non_nil: false,
+                                            },
+                                        ],
                                     ),
                                 }],
                                 related: Vec::new(),
@@ -3354,7 +3405,7 @@ fn check_slicescontains(
                 message: msg,
                 suggested_fixes: vec![SuggestedFix {
                     message: format!("Replace loop by call to slices.{func_name}"),
-                    text_edits: with_imports(
+                    text_edits: with_imports_after(
                         &import_edits,
                         vec![
                             TextEdit {
@@ -3433,7 +3484,7 @@ fn check_slicescontains(
                                                     message: format!(
                                                         "Replace loop by call to slices.{func_name}"
                                                     ),
-                                                    text_edits: with_imports(
+                                                    text_edits: with_imports_after(
                                                         &import_edits,
                                                         vec![
                                                             TextEdit {
@@ -3482,7 +3533,7 @@ fn check_slicescontains(
             message: msg,
             suggested_fixes: vec![SuggestedFix {
                 message: format!("Replace loop by call to slices.{func_name}"),
-                text_edits: with_imports(
+                text_edits: with_imports_after(
                     &import_edits,
                     vec![
                         TextEdit {
@@ -4014,13 +4065,16 @@ fn check_waitgroupgo(
                         add_stmt.x.pos().0 as u32,
                         add_stmt.x.end().0 as u32,
                     );
+                    // `slices.Concat(DeleteStmt(add), DeleteStmt(done), …)`:
+                    // the `wg.Done()` deletion comes before the `go` rewrite
+                    // in the json, though it lies after it in the file.
+                    edits.extend(refactor::delete_with_line(file, src, done_pos, done_end));
                     edits.push(TextEdit {
                         pos,
                         end: go_call.pos().0 as u32,
                         new_text: format!("{recv_text}.Go("),
                         empty_non_nil: false,
                     });
-                    edits.extend(refactor::delete_with_line(file, src, done_pos, done_end));
                     // ... }()
                     //      -
                     // ... } )
@@ -8617,11 +8671,14 @@ fn build_stringsbuilder_decl_edits(
                     new_text: ")".into(),
                     empty_non_nil: false,
                 });
-            } else if !spec.values.is_empty() {
-                // delete "= expr" (empty string)
+            } else {
+                // delete "= expr" — `{init, spec.End()}`, which upstream emits
+                // even when there is no `= expr`: `var s string` gets an empty
+                // edit at the end of the type, and golangci-lint's json shows
+                // it.
                 edits.push(TextEdit {
                     pos: init,
-                    end: spec.values[0].end().0 as u32,
+                    end: spec.values.last().map_or(init, |v| v.end().0 as u32),
                     new_text: String::new(),
                     empty_non_nil: false,
                 });
@@ -10418,7 +10475,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 NodeRef::RangeStmt(s) => {
                     if enabled(&options, "forvar") {
                         let _before = pending.len();
-                        check_forvar(pass, s, &mut pending);
+                        check_forvar(pass, file, s, &mut pending);
                         stamp_category(&mut pending, _before, "forvar");
                     }
                     if enabled(&options, "stringsseq") {
