@@ -206,3 +206,62 @@ fn slice_of_typeparam_is_valid() {
     assert_eq!(slice_of_p.kind(&t_arena), TypeKind::Slice);
     assert_eq!(guff_types::slice_elem(&t_arena, slice_of_p), p);
 }
+
+#[test]
+fn underlying_covers_every_branch() {
+    // `TypeId::underlying` has a fast path (literal type; complete Named one
+    // hop from a literal type) in front of the general walk. Pin every shape
+    // so both paths keep returning the same answers.
+    let (mut t_arena, table) = init_universe();
+    let int = table[BasicKind::Int as usize];
+    let mut o_arena = ObjectArena::new();
+
+    // Literal type: itself.
+    let s = new_struct(&mut t_arena, vec![], vec![]);
+    assert_eq!(s.underlying(&t_arena), s);
+    assert_eq!(int.underlying(&t_arena), int);
+
+    // Complete Named over a literal type: one hop.
+    let tn_n = new_type_name(&mut o_arena, "N", None);
+    let named_n = new_named(&mut t_arena, &mut o_arena, tn_n, Some(s), vec![]);
+    assert_eq!(named_n.underlying(&t_arena), s);
+
+    // Incomplete Named: itself.
+    let tn_inc = new_type_name(&mut o_arena, "Inc", None);
+    let named_inc = new_named(&mut t_arena, &mut o_arena, tn_inc, None, vec![]);
+    assert_eq!(named_inc.underlying(&t_arena), named_inc);
+
+    // Named over an alias (not a literal type): the general walk.
+    let tn_a = new_type_name(&mut o_arena, "A", None);
+    let alias_a = new_alias(&mut t_arena, &mut o_arena, tn_a, Some(int));
+    let tn_m = new_type_name(&mut o_arena, "M", None);
+    let named_m = new_named(&mut t_arena, &mut o_arena, tn_m, Some(alias_a), vec![]);
+    assert_eq!(named_m.underlying(&t_arena), int);
+
+    // Alias chain ending at a Named: the Named's underlying.
+    let tn_b = new_type_name(&mut o_arena, "B", None);
+    let alias_b = new_alias(&mut t_arena, &mut o_arena, tn_b, Some(named_n));
+    let tn_c = new_type_name(&mut o_arena, "C", None);
+    let alias_c = new_alias(&mut t_arena, &mut o_arena, tn_c, Some(alias_b));
+    assert_eq!(alias_c.underlying(&t_arena), s);
+
+    // Incomplete alias: itself.
+    let tn_d = new_type_name(&mut o_arena, "D", None);
+    let alias_d = new_alias(&mut t_arena, &mut o_arena, tn_d, None);
+    assert_eq!(alias_d.underlying(&t_arena), alias_d);
+
+    // TypeParam: the constraint's underlying when it is an interface, else
+    // the TypeParam itself; no constraint is itself too.
+    let iface = guff_types::new_interface_type(&mut t_arena, vec![], vec![]);
+    let tn_i = new_type_name(&mut o_arena, "I", None);
+    let named_i = new_named(&mut t_arena, &mut o_arena, tn_i, Some(iface), vec![]);
+    let tn_p = new_type_name(&mut o_arena, "P", None);
+    let tp_iface = new_type_param(&mut t_arena, tn_p, Some(named_i));
+    assert_eq!(tp_iface.underlying(&t_arena), iface);
+    let tn_q = new_type_name(&mut o_arena, "Q", None);
+    let tp_int = new_type_param(&mut t_arena, tn_q, Some(int));
+    assert_eq!(tp_int.underlying(&t_arena), tp_int);
+    let tn_r = new_type_name(&mut o_arena, "R", None);
+    let tp_none = new_type_param(&mut t_arena, tn_r, None);
+    assert_eq!(tp_none.underlying(&t_arena), tp_none);
+}
