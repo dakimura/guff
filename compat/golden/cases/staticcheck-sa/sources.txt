@@ -46,6 +46,8 @@ sa1015/bad/bad.go                            crates/guff-staticcheck/tests/testd
 sa1015/ok/ok.go                              crates/guff-staticcheck/tests/testdata/sa1015/ok.go
 sa1016/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa1016/bad.go
 sa1016/ok/ok.go                              crates/guff-staticcheck/tests/testdata/sa1016/ok.go
+sa1016/conflict/conflict.go                  crates/guff-staticcheck/tests/testdata/sa1016/conflict.go
+sa1016/applied/applied.go                    crates/guff-staticcheck/tests/testdata/sa1016/applied.go
 sa1017/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa1017/bad.go
 sa1017/ok/ok.go                              crates/guff-staticcheck/tests/testdata/sa1017/ok.go
 sa1018/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa1018/bad.go

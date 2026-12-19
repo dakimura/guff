@@ -40543,3 +40543,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **残差**:
   - **QF1001 の `bns`**: 上流の `SimplifyParentheses` は、式の中の ParenExpr を**すべて**外す。そのうえで同じ演算子の右結合を左に回し、括弧は go/printer が優先順位から付け直す。guff の近似は、再帰しない形（`!((a) && b)` → `!(a) || !b`）の括弧を外さない。このため上流にある `Apply De Morgan's law & simplify` が出ない（scratch で `!((a) && b)` と `!(a || (b))` を測った）。直すには、否定を AST で組み立てて printer で描き直す移植が要る。
   - SA1012（`Use context.TODO`／`Use context.Background`）と SA1016（`Use syscall.SIGTERM instead of %s`／`Remove %s from list of arguments`）の fix が無い。
+
+### 2026-12-19 — SA1012・SA1016 に fix を付け、SA1016 の文言と `os.Signal(…)` を上流に揃える
+
+- **差**: 前項の残差。SA1012 と SA1016 は fix を 1 本も付けていなかった（上流 v0.8.2 は 2 本ずつ）。fixture を足して測ると、SA1016 にはさらに 2 つの差があった。1 つ目は文言。上流は `(did you mean syscall.SIGTERM?)` を常に付けるが、guff は呼び出しに SIGTERM があると外していた。2 つ目は `signal.Ignore(os.Signal(syscall.SIGKILL))` を報告しないこと。上流は `conv.Fun` の SelectorName が `os.Signal` かどうかで判定する。guff は `is_call_to` で関数オブジェクトを引いていたので、型変換に当たらなかった。
+- **修正**:
+  - SA1012: 第 1 引数を `context.TODO()` に、または `context.Background()` に置き換える。この順で 2 本。
+  - SA1016: 呼び出しを `ncall := *call` と同じ形で複製する。引数を差し替えるか除くかして、`render_node`（pass の FileSet）で全体を印字し直す。SIGTERM が無い場合だけ `Use syscall.SIGTERM instead of %s` を先に付ける。`Remove %s from list of arguments` は常に付ける。`%s` は `report.Render`（`sc.SIGKILL` のように書かれたとおり）。SIGSTOP は固定文。
+- **測定**: staticcheck-sa の sa1012／sa1016 を展開した。2.16.0 の json と比べ、18 診断すべてで `(file, line, col, Text)` と `SuggestedFixes[].Message`／`NewText` が一致した。fix tier では、上流が「1 診断に 2 本の fix」も重なる edit とみなすことが分かった（`-v` で `conflicting edits from staticcheck and staticcheck`）。そのファイルの staticcheck の edit はすべて捨てられる。そこで単一 fix の形（SIGTERM 併用・SIGSTOP・複数行の呼び出し）を `sa1016/applied.go` に分けた。複数行の印字（改行を保ち、コメントを落とす）も fix tier でバイト一致する。重なりを測る `conflict.go`（別名 import を含む）も足した。golden（+3 key／+11 key、SA1012／SA1016）と fix のベースラインを撮り直した。単体テスト `sa1012_offers_todo_then_background`／`sa1016_fixes_reprint_the_call` では Message と NewText を行ごとに assert している。
+- **残差**: QF1001 の `bns`（前項）。

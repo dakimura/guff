@@ -6,6 +6,8 @@ func fn1(ctx context.Context) {}
 
 func fn2(x string, ctx context.Context) {}
 
+func fn3(ctx context.Context, x string) {}
+
 type T struct{}
 
 func (*T) Foo() {}
@@ -17,4 +19,10 @@ func main() {
 
 	_ = (func(context.Context))(nil)
 	(*T).Foo(nil)
+
+	fn3(nil, "x")
+	fn3(
+		nil, // a comment
+		"x",
+	)
 }
