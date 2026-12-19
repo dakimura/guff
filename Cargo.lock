@@ -748,6 +748,7 @@ dependencies = [
  "blake3",
  "guff-analysis",
  "guff-ast",
+ "guff-golist",
  "guff-packages",
  "guff-types",
  "memchr",

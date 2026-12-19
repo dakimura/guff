@@ -1367,7 +1367,9 @@ fn nolint_finder() -> &'static memchr::memmem::Finder<'static> {
 /// inputs or the serialized map format change.
 ///
 /// v3: the graph key folds per-package digests instead of one stream.
-const DEP_HASH_REGISTRY_SCHEMA: u32 = 3;
+// v4: files of module-cache modules and of a released GOROOT are keyed by
+// path (plus the GOROOT's VERSION) instead of size+mtime (PERF V9-91).
+const DEP_HASH_REGISTRY_SCHEMA: u32 = 4;
 
 /// Deterministic fingerprint of the loaded package graph + source file identity.
 ///
@@ -1382,26 +1384,147 @@ const DEP_HASH_REGISTRY_SCHEMA: u32 = 3;
 /// one thread it was 0.05s of a 0.16s fully cached prometheus run, so each
 /// package is digested on its own in parallel and the key hashes the digests
 /// in sorted package order.
+///
+/// Files that cannot change under a fixed path are not stat'ed at all
+/// ([`ImmutableRoots`]): on a mid-size repo 12.6k of the graph's 13.7k files
+/// sit in the module cache or GOROOT, and their stat pass was the main serial
+/// segment left in a warm run (issue #323, decided by the owner: option 2).
 fn graph_key_for_packages(packages: &[Arc<Package>]) -> Result<String, CacheError> {
     use rayon::prelude::*;
     let mut pkgs: Vec<&Package> = packages.iter().map(|p| p.as_ref()).collect();
     pkgs.sort_by(|a, b| a.id.cmp(&b.id).then_with(|| a.pkg_path.cmp(&b.pkg_path)));
+    let goroot = released_goroot(&pkgs);
 
     let digests: Vec<[u8; 32]> = pkgs
         .par_iter()
-        .map(|pkg| package_graph_digest(pkg))
+        .map(|pkg| package_graph_digest(pkg, goroot.as_ref()))
         .collect::<Result<_, CacheError>>()?;
     let mut h = Sha256::new();
     h.update(format!("dep-hash-registry v{DEP_HASH_REGISTRY_SCHEMA}\n").as_bytes());
+    if let Some(g) = &goroot {
+        // The toolchain identity stands in for the stat of every GOROOT file.
+        sha_line(
+            &mut h,
+            &[b"goroot ", g.src.to_string_lossy().as_bytes(), b" ", g.identity.as_bytes()],
+        );
+    }
     for d in &digests {
         h.update(d);
     }
     Ok(hex_encode(&h.finalize()))
 }
 
+/// The GOROOT the graph's standard library was listed from, when it is a
+/// released toolchain (has a `VERSION` file).
+///
+/// Its `src/` files are keyed by path and [`Self::identity`] instead of
+/// size+mtime: a toolchain's sources only change when it is reinstalled. A
+/// GOROOT without `VERSION` is a source build (`gotip`, a Go contributor's
+/// master checkout) whose files are edited in place, and keeps the stat. A
+/// release-branch checkout does carry `VERSION`, so editing its `src/` in place
+/// goes unnoticed until `guff cache clean` — the trade the owner accepted for
+/// GOROOT in #323.
+struct ReleasedGoroot {
+    /// `$GOROOT/src`.
+    src: PathBuf,
+    /// `$GOROOT/VERSION` verbatim, then the size and mtime of `VERSION` and of
+    /// `bin/go`. The text alone misses a distro package that backports a fix
+    /// into the same directory under the same `VERSION` (Debian's
+    /// `golang-1.NN`); a package update rewrites both files.
+    identity: String,
+}
+
+/// Find [`ReleasedGoroot`] from the graph itself — `runtime` is listed by
+/// every Go program and sits at `$GOROOT/src/runtime` — so the key follows
+/// whatever toolchain `go list` used rather than guff's own environment.
+///
+/// Standard-library packages have no `Module` unless the main module *is*
+/// `std` (linting inside `$GOROOT/src`), and then nothing is treated as
+/// immutable: those are the files being edited.
+fn released_goroot(pkgs: &[&Package]) -> Option<ReleasedGoroot> {
+    let runtime = pkgs
+        .iter()
+        .find(|p| p.pkg_path == "runtime" && p.module.is_none() && p.for_test.is_empty())?;
+    if runtime.dir.file_name()? != "runtime" {
+        return None;
+    }
+    let src = runtime.dir.parent()?;
+    if src.file_name()? != "src" {
+        return None;
+    }
+    let root = src.parent()?;
+    let version_file = root.join("VERSION");
+    let mut identity = fs::read_to_string(&version_file).ok()?;
+    if identity.trim().is_empty() {
+        return None;
+    }
+    let go_bin = root.join("bin").join(if cfg!(windows) { "go.exe" } else { "go" });
+    for f in [&version_file, &go_bin] {
+        // A missing `bin/go` (a GOROOT handed over without its binary) is
+        // part of the identity too, not a reason to fall back.
+        let (len, mtime) = fs::metadata(f).map_or((0, 0), |m| {
+            let mtime = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            (u128::from(m.len()), mtime)
+        });
+        identity.push_str(&format!("\n{len} {mtime}"));
+    }
+    Some(ReleasedGoroot {
+        src: src.to_path_buf(),
+        identity,
+    })
+}
+
+/// The directory under which `pkg`'s files never change for a fixed path, if
+/// any: a non-main module extracted to the module cache
+/// (`.../<escaped path>@<version>`, read-only and checked against `go.sum`),
+/// or `$GOROOT/src` of a [`ReleasedGoroot`] for a standard-library package.
+///
+/// A module replaced by a local directory, a vendored one, and the main
+/// module all fail the `<path>@<version>` test and keep their stat, and so does
+/// a module-cache package whose directory is writable (`-modcacherw`). Files
+/// outside the directory (cgo's generated files in the build cache) do too.
+fn immutable_dir<'a>(pkg: &'a Package, goroot: Option<&'a ReleasedGoroot>) -> Option<&'a Path> {
+    match &pkg.module {
+        Some(m) => {
+            if m.main || m.version.is_empty() || m.replace.is_some() {
+                return None;
+            }
+            // `module.EscapeVersion` is the same escaping as the path's
+            // (`v1.0.0-RC1` is extracted to `@v1.0.0-!r!c1`).
+            let want = format!(
+                "{}@{}",
+                guff_golist::escape_path(&m.path)?,
+                guff_golist::escape_path(&m.version)?
+            );
+            if !m.dir.ends_with(Path::new(&want)) {
+                return None;
+            }
+            // Go extracts modules read-only (dirs 0555, files 0444). A
+            // writable package directory means `-modcacherw` (or a manual
+            // chmod): the user may be editing a dependency in place to debug
+            // it, so its files keep the stat. One stat per package instead of
+            // one per file.
+            let writable = fs::metadata(&pkg.dir).map_or(true, |md| !md.permissions().readonly());
+            (!writable).then_some(m.dir.as_path())
+        }
+        None => {
+            let g = goroot?;
+            pkg.dir.starts_with(&g.src).then_some(g.src.as_path())
+        }
+    }
+}
+
 /// One package's share of [`graph_key_for_packages`]: its id/path, sorted
-/// deduplicated deps, and each compiled file's path/len/mtime.
-fn package_graph_digest(pkg: &Package) -> Result<[u8; 32], CacheError> {
+/// deduplicated deps, and each compiled file's path/len/mtime — or, for a
+/// file under [`immutable_dir`], its path alone.
+fn package_graph_digest(
+    pkg: &Package,
+    goroot: Option<&ReleasedGoroot>,
+) -> Result<[u8; 32], CacheError> {
     let mut h = Sha256::new();
     // Every line is fed piecewise: the same bytes the `format!` lines used to
     // produce (the key must not change), without a String per dep and per
@@ -1414,9 +1537,14 @@ fn package_graph_digest(pkg: &Package) -> Result<[u8; 32], CacheError> {
     for dep in deps {
         sha_line(&mut h, &[b"dep ", dep.as_bytes()]);
     }
+    let immutable = immutable_dir(pkg, goroot);
     let mut files: Vec<&PathBuf> = pkg.compiled_go_files.iter().collect();
     sort_paths(&mut files);
     for f in files {
+        if immutable.is_some_and(|dir| f.starts_with(dir)) {
+            sha_line(&mut h, &[b"immutable ", f.to_string_lossy().as_bytes()]);
+            continue;
+        }
         let meta = fs::metadata(f)?;
         let mtime_nanos = meta
             .modified()
@@ -2371,7 +2499,7 @@ mod tests {
         let empty = Package { id: "e".into(), pkg_path: "e".into(), ..Package::default() };
 
         for p in [&pkg, &empty] {
-            assert_eq!(package_graph_digest(p).unwrap(), format_reference::package_graph_digest(p));
+            assert_eq!(package_graph_digest(p, None).unwrap(), format_reference::package_graph_digest(p));
         }
 
         let mut cache = IssueCache::open(tmp.path().join("cache"), "salt-v1").unwrap();
@@ -2437,6 +2565,163 @@ mod tests {
         let mut gone = (*a).clone();
         gone.compiled_go_files.push(a_dir.join("missing.go"));
         assert!(graph_key_for_packages(&[Arc::new(gone), b]).is_err());
+    }
+
+    #[test]
+    fn graph_key_does_not_stat_module_cache_or_released_goroot_files() {
+        use guff_packages::Module;
+        let tmp = TempDir::new().unwrap();
+        let modcache = tmp.path().join("gomodcache");
+        let mod_dir = modcache.join("example.com/!foo/bar@v1.2.3");
+        fs::create_dir_all(&mod_dir).unwrap();
+        let goroot = tmp.path().join("goroot");
+        let rt_dir = goroot.join("src").join("runtime");
+        fs::create_dir_all(&rt_dir).unwrap();
+        fs::write(goroot.join("VERSION"), "go1.27.5\ntime 2026-12-01\n").unwrap();
+        let main_dir = tmp.path().join("main");
+        fs::create_dir_all(&main_dir).unwrap();
+
+        let module = |path: &str, version: &str, dir: &Path, main: bool| Module {
+            path: path.into(),
+            version: version.into(),
+            dir: dir.to_path_buf(),
+            main,
+            ..Module::default()
+        };
+        let with_module = |pkg: Arc<Package>, m: Module| {
+            let mut p = (*pkg).clone();
+            p.module = Some(m);
+            Arc::new(p)
+        };
+        let dep = with_module(
+            pkg_with_files(&mod_dir, "example.com/Foo/bar", "example.com/Foo/bar", &[("bar.go", "package bar\n")]),
+            module("example.com/Foo/bar", "v1.2.3", &mod_dir, false),
+        );
+        let runtime = pkg_with_files(&rt_dir, "runtime", "runtime", &[("rt.go", "package runtime\n")]);
+        let root = with_module(
+            pkg_with_files(&main_dir, "example.com/main", "example.com/main", &[("m.go", "package main\n")]),
+            module("example.com/main", "", &main_dir, true),
+        );
+        // Go extracts modules read-only; a writable directory is `-modcacherw`.
+        let set_readonly = |dir: &Path, ro: bool| {
+            let mut perm = fs::metadata(dir).unwrap().permissions();
+            perm.set_readonly(ro);
+            fs::set_permissions(dir, perm).unwrap();
+        };
+        set_readonly(&mod_dir, true);
+        let graph = || vec![dep.clone(), runtime.clone(), root.clone()];
+        let key = graph_key_for_packages(&graph()).unwrap();
+
+        // Module-cache and GOROOT files are keyed by path: a size change (an
+        // edit no Go tool makes) leaves the key alone, and so does a missing
+        // file.
+        fs::write(mod_dir.join("bar.go"), "package bar\n// edited\n").unwrap();
+        fs::write(rt_dir.join("rt.go"), "package runtime\n// edited\n").unwrap();
+        assert_eq!(key, graph_key_for_packages(&graph()).unwrap());
+        set_readonly(&mod_dir, false);
+        fs::remove_file(mod_dir.join("bar.go")).unwrap();
+        set_readonly(&mod_dir, true);
+        assert_eq!(key, graph_key_for_packages(&graph()).unwrap());
+
+        // A toolchain update in place changes VERSION, and the key.
+        fs::write(goroot.join("VERSION"), "go1.27.6\ntime 2027-01-01\n").unwrap();
+        let key2 = graph_key_for_packages(&graph()).unwrap();
+        assert_ne!(key, key2);
+        // So does a reinstall that keeps VERSION's text (a distro backport):
+        // `bin/go` is rewritten.
+        fs::create_dir_all(goroot.join("bin")).unwrap();
+        fs::write(goroot.join("bin").join(if cfg!(windows) { "go.exe" } else { "go" }), "go").unwrap();
+        let key2b = graph_key_for_packages(&graph()).unwrap();
+        assert_ne!(key2, key2b);
+        let key2 = key2b;
+
+        // The main module is still stat'ed.
+        fs::write(main_dir.join("m.go"), "package main\n// edited\n").unwrap();
+        assert_ne!(key2, graph_key_for_packages(&graph()).unwrap());
+
+        // A GOROOT without VERSION (a source build) is stat'ed.
+        fs::remove_file(goroot.join("VERSION")).unwrap();
+        let key3 = graph_key_for_packages(&graph()).unwrap();
+        fs::write(rt_dir.join("rt.go"), "package runtime\n// edited again\n").unwrap();
+        assert_ne!(key3, graph_key_for_packages(&graph()).unwrap());
+        // ...and so is `std` when it is the main module (linting GOROOT/src).
+        fs::write(goroot.join("VERSION"), "go1.27.6\n").unwrap();
+        let std_main = with_module(runtime.clone(), module("std", "", &goroot.join("src"), true));
+        let key4 = graph_key_for_packages(&[std_main.clone()]).unwrap();
+        fs::write(rt_dir.join("rt.go"), "package runtime\n// and again\n").unwrap();
+        assert_ne!(key4, graph_key_for_packages(&[std_main]).unwrap());
+
+        // A module replaced by a local directory, and one whose directory is
+        // not `<escaped path>@<version>`, are stat'ed.
+        let local = tmp.path().join("local");
+        fs::create_dir_all(&local).unwrap();
+        let mut replaced_mod = module("example.com/r", "v0.1.0", &local, false);
+        replaced_mod.replace = Some(Box::new(module("../local", "", &local, false)));
+        let replaced = with_module(
+            pkg_with_files(&local, "example.com/r", "example.com/r", &[("r.go", "package r\n")]),
+            replaced_mod,
+        );
+        let unescaped_dir = modcache.join("example.com/Foo/bar@v1.2.3");
+        fs::create_dir_all(&unescaped_dir).unwrap();
+        let unescaped = with_module(
+            pkg_with_files(&unescaped_dir, "example.com/Foo/bar", "example.com/Foo/bar", &[("bar.go", "package bar\n")]),
+            module("example.com/Foo/bar", "v1.2.3", &unescaped_dir, false),
+        );
+        // The native lister's shapes: a local replace has no `replace` but an
+        // empty version; a vendored module has an empty `Dir`.
+        let native_local = with_module(
+            pkg_with_files(&local, "example.com/n", "example.com/n", &[("n.go", "package n\n")]),
+            module("example.com/n", "", &local, false),
+        );
+        let vendor_dir = main_dir.join("vendor").join("example.com").join("v");
+        fs::create_dir_all(&vendor_dir).unwrap();
+        let vendored = with_module(
+            pkg_with_files(&vendor_dir, "example.com/v", "example.com/v", &[("v.go", "package v\n")]),
+            module("example.com/v", "v1.0.0", Path::new(""), false),
+        );
+        // A module-cache cgo package's generated files live outside its
+        // directory (in the build cache).
+        let gen_dir = tmp.path().join("gocache");
+        fs::create_dir_all(&gen_dir).unwrap();
+        fs::write(gen_dir.join("_cgo_gotypes.go"), "package bar\n").unwrap();
+        let mut cgo = (*dep).clone();
+        cgo.compiled_go_files = vec![gen_dir.join("_cgo_gotypes.go")];
+        let cgo = Arc::new(cgo);
+        // An upper-case version is escaped in the directory name too.
+        let rc_dir = modcache.join("example.com/rc@v1.0.0-!r!c1");
+        fs::create_dir_all(&rc_dir).unwrap();
+        let rc = with_module(
+            pkg_with_files(&rc_dir, "example.com/rc", "example.com/rc", &[("rc.go", "package rc\n")]),
+            module("example.com/rc", "v1.0.0-RC1", &rc_dir, false),
+        );
+        set_readonly(&rc_dir, true);
+        let rc_key = graph_key_for_packages(&[rc.clone()]).unwrap();
+        fs::write(rc_dir.join("rc.go"), "package rc\n// edited\n").unwrap();
+        assert_eq!(rc_key, graph_key_for_packages(&[rc]).unwrap());
+        // A module-cache directory left writable (`-modcacherw`, a user
+        // debugging a dependency in place) keeps the stat.
+        let rw_dir = modcache.join("example.com/rw@v1.0.0");
+        fs::create_dir_all(&rw_dir).unwrap();
+        let rw = with_module(
+            pkg_with_files(&rw_dir, "example.com/rw", "example.com/rw", &[("rw.go", "package rw\n")]),
+            module("example.com/rw", "v1.0.0", &rw_dir, false),
+        );
+
+        for (pkg, file) in [
+            (replaced, local.join("r.go")),
+            (unescaped, unescaped_dir.join("bar.go")),
+            (native_local, local.join("n.go")),
+            (vendored, vendor_dir.join("v.go")),
+            (cgo, gen_dir.join("_cgo_gotypes.go")),
+            (rw, rw_dir.join("rw.go")),
+        ] {
+            let before = graph_key_for_packages(&[pkg.clone()]).unwrap();
+            fs::write(&file, "package x\n// edited\n").unwrap();
+            assert_ne!(before, graph_key_for_packages(&[pkg]).unwrap());
+        }
+        // Let TempDir remove them.
+        set_readonly(&mod_dir, false);
+        set_readonly(&rc_dir, false);
     }
 
     #[test]
