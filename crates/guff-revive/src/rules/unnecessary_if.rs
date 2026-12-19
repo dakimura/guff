@@ -59,6 +59,7 @@ fn check_file(file: &File, failures: &mut Vec<Failure>) {
             failures.push(Failure {
                 rule: "unnecessary-if",
                 pos: if_stmt.if_.0 as u32,
+                end: crate::failure::node_end(NodeRef::IfStmt(if_stmt)),
                 message: msg,
                 ..Failure::default()
             });

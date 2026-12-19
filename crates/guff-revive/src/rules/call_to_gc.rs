@@ -24,6 +24,7 @@ impl Checker {
                         self.failures.push(Failure {
                             rule: "call-to-gc",
                             pos: call.fun.pos().0 as u32,
+                            end: crate::failure::node_end(NodeRef::CallExpr(call)),
                             message: "explicit call to the garbage collector".into(),
                             ..Failure::default()
                         });

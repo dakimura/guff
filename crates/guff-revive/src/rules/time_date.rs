@@ -6,7 +6,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{is_ident, is_pkg_dot_name, unparen};
+use crate::util::{is_ident, is_pkg_dot_name};
 
 const TIME_DATE_ARITY: usize = 8;
 
@@ -78,6 +78,7 @@ fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
         failures.push(Failure {
             rule: "time-date",
             pos: tz.pos().0 as u32,
+            end: Some(tz.end().0 as u32),
             message: "time.Date timezone argument cannot be nil, it would panic on runtime".into(),
             ..Failure::default()
         });
@@ -109,6 +110,7 @@ fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
                     failures.push(Failure {
                         rule: "time-date",
                         pos: arg.pos().0 as u32,
+                        end: Some(arg.end().0 as u32),
                         message: "time.Date month argument should not be zero".into(),
                         ..Failure::default()
                     });
@@ -116,6 +118,7 @@ fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
                     failures.push(Failure {
                         rule: "time-date",
                         pos: arg.pos().0 as u32,
+                        end: Some(arg.end().0 as u32),
                         message: format!(
                             "time.Date month argument should be between 1 and 12: {}",
                             gofmt_arg(arg)
@@ -129,6 +132,7 @@ fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
                     failures.push(Failure {
                         rule: "time-date",
                         pos: arg.pos().0 as u32,
+                        end: Some(arg.end().0 as u32),
                         message: "time.Date day argument should not be zero".into(),
                         ..Failure::default()
                     });
@@ -138,6 +142,7 @@ fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
                         failures.push(Failure {
                             rule: "time-date",
                             pos: arg.pos().0 as u32,
+                            end: Some(arg.end().0 as u32),
                             message: format!(
                                 "time.Date day argument {parsed} exceeds days in month ({max})"
                             ),
@@ -167,6 +172,7 @@ fn check_bounds(
         failures.push(Failure {
             rule: "time-date",
             pos: arg.pos().0 as u32,
+            end: Some(arg.end().0 as u32),
             // Upstream ends with `: %s` filled by `astutils.GoFmt(arg)` — the
             // argument as written, not the parsed value — so a literal spelled
             // `0x19` prints as `0x19`.
@@ -216,7 +222,8 @@ fn check_arg_sign<'a>(
     let Expr::UnaryExpr(unary) = arg else {
         return None;
     };
-    let Expr::BasicLit(bl) = unparen(&unary.x) else {
+    // `node.X.(*ast.BasicLit)`: `-(1)` is not a signed literal upstream.
+    let Expr::BasicLit(bl) = &*unary.x else {
         return None;
     };
     if field == TimeDateArg::Year && unary.op == Token::SUB {
@@ -226,18 +233,22 @@ fn check_arg_sign<'a>(
         Token::SUB => failures.push(Failure {
             rule: "time-date",
             pos: arg.pos().0 as u32,
+            end: Some(arg.end().0 as u32),
             message: format!(
-                "time.Date {} argument is negative",
-                field_name(field)
+                "time.Date {} argument is negative: {}",
+                field_name(field),
+                crate::astfmt::expr_fmt(arg)
             ),
             ..Failure::default()
         }),
         Token::ADD => failures.push(Failure {
             rule: "time-date",
             pos: arg.pos().0 as u32,
+            end: Some(arg.end().0 as u32),
             message: format!(
-                "time.Date {} argument contains a useless plus sign",
-                field_name(field)
+                "time.Date {} argument contains a useless plus sign: {}",
+                field_name(field),
+                crate::astfmt::expr_fmt(arg)
             ),
             ..Failure::default()
         }),

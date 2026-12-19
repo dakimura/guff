@@ -134,6 +134,7 @@ fn check_modifying_call(
         failures.push(Failure {
             rule: "modifies-parameter",
             pos: call.fun.pos().0 as u32,
+            end: crate::failure::node_end(guff::walk::NodeRef::CallExpr(call)),
             message: format!(
                 "parameter '{}' seems to be modified by '{}'",
                 id.name, func_name

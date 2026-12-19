@@ -61,6 +61,8 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
             failures.push(Failure {
                 rule: "comment-spacings",
                 pos: comment.pos,
+                // `Comment.End()`: a `/*` comment can run onto later lines.
+                end: Some(comment.pos + comment.text.len() as u32),
                 message: "no space between comment delimiter and comment text".into(),
                 ..Failure::default()
             });

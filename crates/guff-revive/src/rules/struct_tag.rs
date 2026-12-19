@@ -237,10 +237,13 @@ fn atoi(s: &str) -> Option<i64> {
     strconv::parse_int(s, 10, 64).ok()
 }
 
-fn push(failures: &mut Vec<Failure>, pos: i64, message: String) {
+/// `end` is the end of upstream's `Node`: the tag literal, which a raw string
+/// can carry onto later lines, or the whole field.
+fn push(failures: &mut Vec<Failure>, pos: i64, end: i64, message: String) {
     failures.push(Failure {
         rule: "struct-tag",
         pos: pos as u32,
+        end: Some(end as u32),
         message,
         ..Failure::default()
     });
@@ -252,11 +255,12 @@ fn check_tagged_field(ctx: &mut CheckContext<'_>, field: &Field, failures: &mut 
         return;
     };
     let tag_pos = tag_lit.value_pos.0;
+    let tag_end = tag_lit.end().0;
     // `structtag.Parse(strings.Trim(field.Tag.Value, "`"))`: the literal's
     // source text, so an interpreted string literal keeps its `"` and fails.
     let raw = tag_lit.value.trim_matches('`');
     let Some(tags) = parse_struct_tags(raw) else {
-        push(failures, tag_pos, "malformed tag".into());
+        push(failures, tag_pos, tag_end, "malformed tag".into());
         return;
     };
 
@@ -266,10 +270,10 @@ fn check_tagged_field(ctx: &mut CheckContext<'_>, field: &Field, failures: &mut 
             continue;
         }
         if let Some(msg) = check_tag_name_if_need(ctx, tag) {
-            push(failures, tag_pos, format!("{msg} in {} tag", tag.key));
+            push(failures, tag_pos, tag_end, format!("{msg} in {} tag", tag.key));
         }
         if let Some(msg) = check_options_on_ignored_field(tag) {
-            push(failures, tag_pos, format!("{msg} in {} tag", tag.key));
+            push(failures, tag_pos, tag_end, format!("{msg} in {} tag", tag.key));
         }
         let result = match tag.key.as_str() {
             "asn1" => check_asn1_tag(ctx, tag, field),
@@ -299,7 +303,7 @@ fn check_tagged_field(ctx: &mut CheckContext<'_>, field: &Field, failures: &mut 
             _ => continue, // no checker for the tag
         };
         if let Err(msg) = result {
-            push(failures, tag_pos, format!("{msg} in {} tag", tag.key));
+            push(failures, tag_pos, tag_end, format!("{msg} in {} tag", tag.key));
         }
         analyzed.insert(tag.key.as_str());
     }
@@ -308,6 +312,8 @@ fn check_tagged_field(ctx: &mut CheckContext<'_>, field: &Field, failures: &mut 
         push(
             failures,
             field.pos().0,
+            // `Field.End()` is its tag's end here: the field has one.
+            tag_end,
             format!("tag on not-exported field {}", field.names[0].name),
         );
     }

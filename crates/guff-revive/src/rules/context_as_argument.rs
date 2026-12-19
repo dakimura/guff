@@ -108,6 +108,8 @@ fn check_func(
             failures.push(Failure {
                 rule: "context-as-argument",
                 pos: field.pos().0 as u32,
+                // `Field.End()`: a parameter has no tag, so its type's end.
+                end: field.ty.as_ref().map(|t| t.end().0 as u32),
                 message: "context.Context should be the first parameter of a function".into(),
                 ..Failure::default()
             });

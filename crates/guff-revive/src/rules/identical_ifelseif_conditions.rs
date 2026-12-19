@@ -59,6 +59,7 @@ fn check_chain(pass: &Pass<'_>, start: &IfStmt, failures: &mut Vec<Failure>) {
                 failures.push(Failure {
                     rule: "identical-ifelseif-conditions",
                     pos: if_stmt.if_.0 as u32,
+                    end: crate::failure::node_end(NodeRef::IfStmt(if_stmt)),
                     message: format!(
                         "\"if...else if\" chain with identical conditions (lines {prev} and {line})"
                     ),

@@ -33,6 +33,7 @@ impl Checker {
                     self.failures.push(Failure {
                         rule: "use-any",
                         pos: it.interface_.0 as u32,
+                        end: crate::failure::node_end(NodeRef::InterfaceType(it)),
                         message: "since Go 1.18 'interface{}' can be replaced by 'any'".into(),
                         ..Failure::default()
                     });

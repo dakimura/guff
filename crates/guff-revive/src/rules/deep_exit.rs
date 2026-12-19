@@ -65,6 +65,7 @@ impl Checker {
                 self.failures.push(Failure {
                     rule: "deep-exit",
                     pos: call.fun.pos().0 as u32,
+                    end: crate::failure::node_end(NodeRef::CallExpr(call)),
                     message: msg,
                     ..Failure::default()
                 });

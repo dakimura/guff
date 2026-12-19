@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-branch-and-type-shapes
+# Produced by running golangci-lint on compat/golden/cases/revive-branch-and-type-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+shapes2/shapes2.go:13:14:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 13 and 15)
+shapes2/shapes2.go:26:14:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 26 and 28)
+shapes2/shapes2.go:34:16:revive:warning:enforce-repeated-arg-type-style: repeated argument type "func(x int)" can be omitted
+shapes2/shapes2.go:36:21:revive:warning:enforce-repeated-arg-type-style: repeated argument type "map[string]int" can be omitted
+shapes2/shapes2.go:41:19:revive:warning:enforce-repeated-arg-type-style: repeated return type "func(x int)" can be omitted

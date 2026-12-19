@@ -109,6 +109,7 @@ impl<'a> Checker<'a> {
                             .as_ref()
                             .map(|t| t.pos().0)
                             .unwrap_or(lit.lbrace.0) as u32,
+                        end: crate::failure::node_end(NodeRef::CompositeLit(lit)),
                         message,
                         ..Failure::default()
                     });
@@ -146,6 +147,7 @@ impl<'a> Checker<'a> {
                 self.failures.push(Failure {
                     rule: "enforce-slice-style",
                     pos: call.args[0].pos().0 as u32,
+                    end: Some(call.args[0].end().0 as u32),
                     message,
                     ..Failure::default()
                 });

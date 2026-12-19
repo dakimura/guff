@@ -1,0 +1,21 @@
+# Golden case: time-date on signed arguments. `confidence: 0.1` keeps the
+# negative-argument findings, which upstream reports at confidence 0.5.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      confidence: 0.1
+      rules:
+        - name: time-date
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

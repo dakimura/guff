@@ -93,6 +93,7 @@ fn check_call(
     failures.push(Failure {
         rule: "use-fmt-print",
         pos: call.fun.pos().0 as u32,
+        end: crate::failure::node_end(guff::walk::NodeRef::CallExpr(call)),
         message: format!(
             "avoid using built-in function \"{builtin}\", replace it by \"fmt.F{builtin}(os.Stderr, {args})\""
         ),

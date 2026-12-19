@@ -60,6 +60,7 @@ fn check_binary(pass: &Pass<'_>, expr: &BinaryExpr, failures: &mut Vec<Failure>)
     failures.push(Failure {
         rule: "time-equal",
         pos: expr.x.pos().0 as u32,
+        end: crate::failure::node_end(guff::walk::NodeRef::BinaryExpr(expr)),
         message: format!(
             // `%q` on a `token.Token` quotes its `String()`, so this is
             // `"=="` / `"!="` — not the token's Go identifier.

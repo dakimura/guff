@@ -86,6 +86,7 @@ fn analyze_block(pass: &Pass<'_>, block: &BlockStmt, failures: &mut Vec<Failure>
             failures.push(Failure {
                 rule: "inefficient-map-lookup",
                 pos: range.for_.0 as u32,
+                end: crate::failure::node_end(guff::walk::NodeRef::RangeStmt(range)),
                 message: "inefficient lookup of map key".into(),
                 ..Failure::default()
             });

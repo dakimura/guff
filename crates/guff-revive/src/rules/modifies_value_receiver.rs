@@ -62,6 +62,7 @@ impl<'a> Checker<'a> {
                         self.failures.push(Failure {
                             rule: "modifies-value-receiver",
                             pos: assign.lhs.first().map(|e| e.pos().0).unwrap_or(0) as u32,
+                            end: crate::failure::node_end(NodeRef::AssignStmt(assign)),
                             message: "suspicious assignment to a by-value method receiver".into(),
                             ..Failure::default()
                         });
@@ -72,6 +73,7 @@ impl<'a> Checker<'a> {
                         self.failures.push(Failure {
                             rule: "modifies-value-receiver",
                             pos: inc.x.pos().0 as u32,
+                            end: crate::failure::node_end(NodeRef::IncDecStmt(inc)),
                             message: "suspicious assignment to a by-value method receiver".into(),
                             ..Failure::default()
                         });

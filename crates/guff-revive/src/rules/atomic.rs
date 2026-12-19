@@ -92,6 +92,7 @@ impl<'a> Checker<'a> {
                 self.failures.push(Failure {
                     rule: "atomic",
                     pos: assign.lhs[0].pos().0 as u32,
+                    end: crate::failure::node_end(guff::walk::NodeRef::AssignStmt(assign)),
                     message: "direct assignment to atomic value".into(),
                     ..Failure::default()
                 });

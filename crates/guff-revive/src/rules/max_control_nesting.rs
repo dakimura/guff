@@ -28,6 +28,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
                 max,
                 nesting: 0,
                 last_ctrl_pos: 0,
+                last_ctrl_end: 0,
                 failures: &mut failures,
             };
             walker.visit_block(body);
@@ -40,6 +41,8 @@ struct Walker<'a> {
     max: i64,
     nesting: usize,
     last_ctrl_pos: i64,
+    /// `lastCtrlStmt.End()`, the end of the failure's node.
+    last_ctrl_end: i64,
     failures: &'a mut Vec<Failure>,
 }
 
@@ -55,6 +58,7 @@ impl Walker<'_> {
             self.failures.push(Failure {
                 rule: "max-control-nesting",
                 pos: self.last_ctrl_pos as u32,
+                end: (self.last_ctrl_end > 0).then_some(self.last_ctrl_end as u32),
                 message: format!("control flow nesting exceeds {}", self.max),
                 ..Failure::default()
             });
@@ -64,6 +68,7 @@ impl Walker<'_> {
         match stmt {
             Stmt::IfStmt(i) => {
                 self.last_ctrl_pos = i.if_.0;
+                self.last_ctrl_end = stmt.end().0;
                 self.nesting += 1;
                 self.visit_block(&i.body);
                 if let Some(else_branch) = &i.else_ {
@@ -73,6 +78,7 @@ impl Walker<'_> {
             }
             Stmt::ForStmt(f) => {
                 self.last_ctrl_pos = f.for_.0;
+                self.last_ctrl_end = stmt.end().0;
                 self.nesting += 1;
                 self.visit_block(&f.body);
                 self.nesting -= 1;
@@ -87,6 +93,7 @@ impl Walker<'_> {
             Stmt::RangeStmt(r) => self.visit_block(&r.body),
             Stmt::CaseClause(CaseClause { body, case, .. }) => {
                 self.last_ctrl_pos = case.0;
+                self.last_ctrl_end = stmt.end().0;
                 self.nesting += 1;
                 for s in body {
                     self.visit_stmt(s);
@@ -95,6 +102,7 @@ impl Walker<'_> {
             }
             Stmt::CommClause(CommClause { body, case, .. }) => {
                 self.last_ctrl_pos = case.0;
+                self.last_ctrl_end = stmt.end().0;
                 self.nesting += 1;
                 for s in body {
                     self.visit_stmt(s);
@@ -142,6 +150,7 @@ impl Walker<'_> {
                 max: self.max,
                 nesting: 0,
                 last_ctrl_pos: 0,
+                last_ctrl_end: 0,
                 failures: self.failures,
             };
             inner.visit_block(body);

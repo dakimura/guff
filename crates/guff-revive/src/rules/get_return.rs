@@ -34,6 +34,7 @@ impl Checker {
         self.failures.push(Failure {
             rule: "get-return",
             pos: f.ty.func.0 as u32,
+            end: crate::failure::node_end(NodeRef::FuncDecl(f)),
             message: format!(
                 "function '{}' seems to be a getter but it does not return any result",
                 f.name.name

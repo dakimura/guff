@@ -81,6 +81,7 @@ impl Checker {
             self.failures.push(Failure {
                 rule: "redundant-test-main-exit",
                 pos: call.pos().0 as u32,
+                end: Some(call.end().0 as u32),
                 message: format!(
                     "redundant call to {pkg}.Exit in TestMain function, the test runner will handle it automatically as of Go 1.15"
                 ),

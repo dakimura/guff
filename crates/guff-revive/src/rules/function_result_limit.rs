@@ -48,6 +48,7 @@ impl Checker {
             self.failures.push(Failure {
                 rule: "function-result-limit",
                 pos: f.ty.func.0 as u32,
+                end: crate::failure::node_end(NodeRef::FuncType(&f.ty)),
                 message: format!(
                     "maximum number of return results per function exceeded; max {} but got {num}",
                     self.max

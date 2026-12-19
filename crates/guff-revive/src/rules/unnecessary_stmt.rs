@@ -72,6 +72,7 @@ fn check_func(f: &FuncDecl, failures: &mut Vec<Failure>) {
         failures.push(Failure {
             rule: "unnecessary-stmt",
             pos: ret.return_.0 as u32,
+            end: crate::failure::node_end(guff::walk::NodeRef::ReturnStmt(ret)),
             message: "omit unnecessary return statement".into(),
             ..Failure::default()
         });
@@ -94,6 +95,7 @@ fn check_switch_body(body: &BlockStmt, failures: &mut Vec<Failure>) {
     failures.push(Failure {
         rule: "unnecessary-stmt",
         pos: body.lbrace.0 as u32,
+        end: crate::failure::node_end(guff::walk::NodeRef::BlockStmt(body)),
         message: "switch with only one case can be replaced by an if-then".into(),
         ..Failure::default()
     });
@@ -113,6 +115,7 @@ fn check_case_clause(c: &CaseClause, failures: &mut Vec<Failure>) {
         failures.push(Failure {
             rule: "unnecessary-stmt",
             pos: branch.tok_pos.0 as u32,
+            end: crate::failure::node_end(guff::walk::NodeRef::BranchStmt(branch)),
             message: "omit unnecessary break at the end of case clause".into(),
             ..Failure::default()
         });

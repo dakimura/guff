@@ -1,0 +1,23 @@
+# Golden case: nested-structs field-type shapes, function-length over select.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: nested-structs
+        - name: function-length
+          arguments:
+            - 5
+            - 0
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

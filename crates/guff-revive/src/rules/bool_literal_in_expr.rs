@@ -75,6 +75,7 @@ fn check_binary(expr: &BinaryExpr, failures: &mut Vec<Failure>) {
     failures.push(Failure {
         rule: "bool-literal-in-expr",
         pos: expr.x.pos().0 as u32,
+        end: crate::failure::node_end(guff::walk::NodeRef::BinaryExpr(expr)),
         message,
         ..Failure::default()
     });

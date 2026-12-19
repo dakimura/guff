@@ -42,6 +42,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
             failures.push(Failure {
                 rule: "comments-density",
                 pos: file.package.0 as u32,
+                end: crate::failure::node_end(guff::walk::NodeRef::File(file)),
                 // Upstream's format verb is `%2.f%%`: width 2, no decimals, so a
                 // single-digit density is padded ("density of  0%").
                 message: format!(

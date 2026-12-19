@@ -81,6 +81,7 @@ fn add_failure(pass: &Pass<'_>, e: &TypeAssertExpr, why: &str, failures: &mut Ve
     failures.push(Failure {
         rule: "unchecked-type-assertion",
         pos: e.x.pos().0 as u32,
+        end: crate::failure::node_end(guff::walk::NodeRef::TypeAssertExpr(e)),
         // Upstream prints the assertion itself: "…unchecked in v.(int) - …".
         message: format!(
             "type cast result is unchecked in {} - {why}",

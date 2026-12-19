@@ -41,6 +41,7 @@ impl Checker {
                     self.failures.push(Failure {
                         rule: "optimize-operands-order",
                         pos: bin.x.pos().0 as u32,
+                        end: crate::failure::node_end(NodeRef::BinaryExpr(bin)),
                         message: format!(
                             "for better performance '{}' might be rewritten as '{}'",
                             expr_fmt(&Expr::BinaryExpr(bin.clone())),

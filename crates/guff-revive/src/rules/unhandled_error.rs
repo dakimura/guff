@@ -41,6 +41,7 @@ impl<'a> Checker<'a> {
             self.failures.push(Failure {
                 rule: "unhandled-error",
                 pos: call.fun.pos().0 as u32,
+                end: crate::failure::node_end(NodeRef::CallExpr(call)),
                 message: format!("Unhandled error in call to function {name}"),
                 ..Failure::default()
             });

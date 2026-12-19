@@ -136,6 +136,8 @@ fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
     failures.push(Failure {
         rule: "unnecessary-format",
         pos: call.fun.pos().0 as u32,
+        // The node is `ce.Fun`, not the call.
+        end: Some(call.fun.end().0 as u32),
         message: format!(
             "unnecessary use of formatting function \"{func_name}\", you can replace it with {}",
             alternative

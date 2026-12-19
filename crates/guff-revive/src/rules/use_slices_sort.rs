@@ -24,6 +24,7 @@ impl Checker {
                         self.failures.push(Failure {
                             rule: "use-slices-sort",
                             pos: call.fun.pos().0 as u32,
+                            end: crate::failure::node_end(NodeRef::CallExpr(call)),
                             message: format!("replace sort.{sort_method} by slices.{slices_method}"),
                             ..Failure::default()
                         });

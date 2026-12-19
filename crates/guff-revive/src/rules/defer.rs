@@ -77,13 +77,15 @@ struct Ctx {
 }
 
 impl Ctx {
-    fn report(&mut self, msg: &str, pos: u32, subcase: &str) {
+    /// `end` is the end of upstream's failure `Node`.
+    fn report(&mut self, msg: &str, pos: u32, end: Option<u32>, subcase: &str) {
         if !self.allow.contains(subcase) {
             return;
         }
         self.failures.push(Failure {
             rule: "defer",
             pos,
+            end,
             message: msg.into(),
             ..Failure::default()
         });
@@ -163,6 +165,7 @@ fn walk(node: NodeRef<'_>, st: State, ctx: &mut Ctx) {
                 ctx.report(
                     "return in a defer function has no effect",
                     r.return_.0 as u32,
+                    crate::failure::node_end(NodeRef::ReturnStmt(r)),
                     "return",
                 );
             }
@@ -176,6 +179,7 @@ fn walk(node: NodeRef<'_>, st: State, ctx: &mut Ctx) {
                 ctx.report(
                     "recover must be called inside a deferred function",
                     c.fun.pos().0 as u32,
+                    crate::failure::node_end(NodeRef::CallExpr(c)),
                     "recover",
                 );
             } else if is_recover && st.in_defer && st.in_func_lit == 0 {
@@ -183,6 +187,7 @@ fn walk(node: NodeRef<'_>, st: State, ctx: &mut Ctx) {
                 ctx.report(
                     "recover must be called inside a deferred function, this is executing recover immediately",
                     c.fun.pos().0 as u32,
+                    crate::failure::node_end(NodeRef::CallExpr(c)),
                     "immediaterecover",
                 );
             }
@@ -218,6 +223,7 @@ fn visit_defer(d: &guff::ast::DeferStmt, st: State, ctx: &mut Ctx) {
         ctx.report(
             "recover must be called inside a deferred function, this is executing recover immediately",
             d.defer_.0 as u32,
+            crate::failure::node_end(NodeRef::DeferStmt(d)),
             "immediaterecover",
         );
     }
@@ -231,7 +237,12 @@ fn visit_defer(d: &guff::ast::DeferStmt, st: State, ctx: &mut Ctx) {
     }
 
     if st.in_loop {
-        ctx.report("prefer not to defer inside loops", d.defer_.0 as u32, "loop");
+        ctx.report(
+            "prefer not to defer inside loops",
+            d.defer_.0 as u32,
+            crate::failure::node_end(NodeRef::DeferStmt(d)),
+            "loop",
+        );
     }
 
     // These two report on the *callee*, not on the `defer` keyword: upstream
@@ -240,6 +251,7 @@ fn visit_defer(d: &guff::ast::DeferStmt, st: State, ctx: &mut Ctx) {
         Expr::CallExpr(inner) => ctx.report(
             "prefer not to defer chains of function calls",
             inner.pos().0 as u32,
+            crate::failure::node_end(NodeRef::CallExpr(inner)),
             "callchain",
         ),
         Expr::SelectorExpr(sel) => {
@@ -254,6 +266,7 @@ fn visit_defer(d: &guff::ast::DeferStmt, st: State, ctx: &mut Ctx) {
                     ctx.report(
                         "be careful when deferring calls to methods without pointer receiver",
                         sel.x.pos().0 as u32,
+                        crate::failure::node_end(NodeRef::SelectorExpr(sel)),
                         "methodcall",
                     );
                 }

@@ -1,11 +1,10 @@
 //! `nested-structs` — warn on struct types nested inside other structs.
 
-use guff::ast::{ArrayType, Expr, StructType, TypeSpec};
+use guff::ast::Expr;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::unparen;
 
 pub struct Checker {
     failures: Vec<Failure>,
@@ -46,26 +45,36 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
 }
 
 
+/// Upstream's `lintStruct` walk over a struct's fields: a struct type
+/// anywhere in a field's type — behind a pointer, in a func signature, as a
+/// type argument — is reported, except under a `chan` or `map`, and an array
+/// is reported (at its `[`) only when its element is a struct type as written,
+/// parentheses included. The walk does not descend into what it reports.
 fn check_field_type(ty: &Expr, failures: &mut Vec<Failure>) {
-    match unparen(ty) {
-        Expr::StructType(st) => {
+    walk::inspect(walk::expr_ref(ty), |n| match n {
+        Some(NodeRef::StructType(st)) => {
             failures.push(Failure {
                 rule: "nested-structs",
                 pos: st.struct_.0 as u32,
+                end: crate::failure::node_end(NodeRef::StructType(st)),
                 message: "no nested structs are allowed".into(),
                 ..Failure::default()
             });
+            false
         }
-        Expr::ArrayType(ArrayType { elt, .. }) => {
-            if matches!(unparen(elt), Expr::StructType(_)) {
+        Some(NodeRef::ArrayType(at)) => {
+            if matches!(&*at.elt, Expr::StructType(_)) {
                 failures.push(Failure {
                     rule: "nested-structs",
-                    pos: elt.pos().0 as u32,
+                    pos: at.lbrack.0 as u32,
+                    end: crate::failure::node_end(NodeRef::ArrayType(at)),
                     message: "no nested structs are allowed".into(),
                     ..Failure::default()
                 });
             }
+            false
         }
-        _ => {}
-    }
+        Some(NodeRef::ChanType(_) | NodeRef::MapType(_)) => false,
+        _ => true,
+    });
 }
