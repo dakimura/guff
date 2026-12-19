@@ -44,8 +44,8 @@ fn sa1012_flags_nil_context_first_arg() {
     );
     assert!(pkg.types_info.is_some(), "missing types info");
     let messages = support::run_analyzer(sa1012::analyzer(), &pkg);
-    assert_eq!(messages.len(), 1, "{messages:?}");
-    assert!(messages[0].contains("nil Context"));
+    assert_eq!(messages.len(), 3, "{messages:?}");
+    assert!(messages.iter().all(|m| m.contains("nil Context")));
 }
 
 #[test]
@@ -852,7 +852,7 @@ fn sa1016_flags_untrappable_signals() {
     );
     support::assert_well_typed(&pkg);
     let messages = support::run_analyzer(sa1016::analyzer(), &pkg);
-    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert_eq!(messages.len(), 4, "{messages:?}");
     assert!(messages.iter().all(|m| m.contains("cannot be trapped")));
 }
 
@@ -5268,5 +5268,156 @@ fn st1018_fix_message_quotes_the_rune() {
     assert!(
         got.contains(&(9, vec!["replace format character U+200B with '\\u200b'".to_string(), "delete format character U+200B".to_string()])),
         "{got:?}"
+    );
+}
+
+/// `(line, [(Message, NewText)…])` for every diagnostic, so a test pins both
+/// which fixes are offered and what each one writes.
+fn fixes_by_line(
+    pkg: &std::sync::Arc<guff_packages::Package>,
+    diags: Vec<guff_analysis::Diagnostic>,
+) -> Vec<(i64, String, Vec<(String, String)>)> {
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<_> = diags
+        .into_iter()
+        .map(|d| {
+            (
+                fset.position(guff::position::Pos(d.pos as i64)).line,
+                d.message,
+                d.suggested_fixes
+                    .into_iter()
+                    .map(|f| {
+                        assert_eq!(f.text_edits.len(), 1, "{}", f.message);
+                        (f.message, f.text_edits[0].new_text.clone())
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    got.sort();
+    got
+}
+
+fn sa1016_pkg(file: &str) -> std::sync::Arc<guff_packages::Package> {
+    let dir = support::testdata("sa1016");
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/sa1016",
+        &dir.join(file),
+        &[
+            ("os", &dir.join("stub/os/os.go")),
+            ("os/signal", &dir.join("stub/os/signal/signal.go")),
+            ("syscall", &dir.join("stub/syscall/syscall.go")),
+        ],
+    );
+    support::assert_well_typed(&pkg);
+    pkg
+}
+
+fn fx(m: &str, t: &str) -> (String, String) {
+    (m.to_string(), t.to_string())
+}
+
+/// staticcheck v0.8.2 `sa1012.go`: two fixes, TODO first, each replacing only
+/// the nil argument with `context.<Fun>()`. Checked against golangci-lint
+/// 2.16.0's json (`SuggestedFixes`).
+#[test]
+fn sa1012_offers_todo_then_background() {
+    let dir = support::testdata("sa1012");
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/sa1012",
+        &dir.join("bad.go"),
+        &[("context", &dir.join("stub/context/context.go"))],
+    );
+    let got = fixes_by_line(&pkg, support::run_analyzer_diagnostics(sa1012::analyzer(), &pkg));
+    let msg = "do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use";
+    let both = vec![
+        fx("Use context.TODO", "context.TODO()"),
+        fx("Use context.Background", "context.Background()"),
+    ];
+    assert_eq!(
+        got,
+        vec![
+            (16, msg.to_string(), both.clone()),
+            (23, msg.to_string(), both.clone()),
+            (25, msg.to_string(), both),
+        ]
+    );
+}
+
+/// staticcheck v0.8.2 `sa1016.go`: the hint is unconditional; the SIGTERM
+/// substitution is offered only when the call lists no SIGTERM; both fixes
+/// reprint the whole call; the argument renders as written (`sc.SIGKILL`) and
+/// an `os.Signal(…)` conversion is unwrapped for the name but replaced whole.
+#[test]
+fn sa1016_fixes_reprint_the_call() {
+    let pkg = sa1016_pkg("bad.go");
+    let got = fixes_by_line(&pkg, support::run_analyzer_diagnostics(sa1016::analyzer(), &pkg));
+    let hint = |a: &str| format!("{a} cannot be trapped (did you mean syscall.SIGTERM?)");
+    assert_eq!(
+        got,
+        vec![
+            (11, hint("os.Kill"), vec![
+                fx("Use syscall.SIGTERM instead of os.Kill", "signal.Notify(c, syscall.SIGTERM)"),
+                fx("Remove os.Kill from list of arguments", "signal.Notify(c)"),
+            ]),
+            (12, hint("syscall.SIGKILL"), vec![
+                fx("Use syscall.SIGTERM instead of syscall.SIGKILL", "signal.Ignore(syscall.SIGTERM)"),
+                fx("Remove syscall.SIGKILL from list of arguments", "signal.Ignore()"),
+            ]),
+            (13, hint("syscall.SIGKILL"), vec![
+                fx("Use syscall.SIGTERM instead of syscall.SIGKILL", "signal.Ignore(syscall.SIGTERM)"),
+                fx("Remove syscall.SIGKILL from list of arguments", "signal.Ignore()"),
+            ]),
+            (14, hint("syscall.SIGKILL"), vec![
+                fx(
+                    "Use syscall.SIGTERM instead of syscall.SIGKILL",
+                    "signal.Notify(c, os.Interrupt, syscall.SIGTERM, os.Interrupt)",
+                ),
+                fx("Remove syscall.SIGKILL from list of arguments", "signal.Notify(c, os.Interrupt, os.Interrupt)"),
+            ]),
+        ]
+    );
+
+    let pkg = sa1016_pkg("applied.go");
+    let got = fixes_by_line(&pkg, support::run_analyzer_diagnostics(sa1016::analyzer(), &pkg));
+    assert_eq!(
+        got,
+        vec![
+            (15, hint("os.Kill"), vec![
+                fx("Remove os.Kill from list of arguments", "signal.Notify(c, syscall.SIGTERM)"),
+            ]),
+            (16, "syscall.SIGSTOP cannot be trapped".to_string(), vec![
+                fx("Remove syscall.SIGSTOP from list of arguments", "signal.Notify(c)"),
+            ]),
+            // go/printer keeps the source line breaks of the surviving
+            // arguments and drops the comment.
+            (19, hint("os.Kill"), vec![
+                fx("Remove os.Kill from list of arguments", "signal.Notify(c,\n\tsyscall.SIGTERM,\n)"),
+            ]),
+            (22, "syscall.SIGSTOP cannot be trapped".to_string(), vec![
+                fx(
+                    "Remove syscall.SIGSTOP from list of arguments",
+                    "signal.Reset(\n\tos.Interrupt,\n\n\tsyscall.SIGTERM,\n)",
+                ),
+            ]),
+        ]
+    );
+
+    let pkg = sa1016_pkg("conflict.go");
+    let got = fixes_by_line(&pkg, support::run_analyzer_diagnostics(sa1016::analyzer(), &pkg));
+    assert_eq!(
+        got,
+        vec![
+            (12, hint("os.Kill"), vec![
+                fx("Remove os.Kill from list of arguments", "signal.Notify(c, sc.SIGSTOP, sc.SIGTERM)"),
+            ]),
+            (12, "syscall.SIGSTOP cannot be trapped".to_string(), vec![
+                fx("Remove syscall.SIGSTOP from list of arguments", "signal.Notify(c, sc.SIGTERM, os.Kill)"),
+            ]),
+            (13, hint("sc.SIGKILL"), vec![
+                fx("Use syscall.SIGTERM instead of sc.SIGKILL", "signal.Ignore(syscall.SIGTERM)"),
+                fx("Remove sc.SIGKILL from list of arguments", "signal.Ignore()"),
+            ]),
+        ]
     );
 }

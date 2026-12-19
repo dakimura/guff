@@ -126,15 +126,26 @@ sa1011/bad/bad.go:18:28:staticcheck::SA1024: cutset contains duplicate character
 sa1011/ok/ok.go:6:2:staticcheck::SA4017: Trim doesn't have side effects and its return value is ignored
 sa1011/ok/ok.go:11:2:staticcheck::SA4017: TrimLeft doesn't have side effects and its return value is ignored
 sa1011/ok/ok.go:12:2:staticcheck::SA4017: TrimRight doesn't have side effects and its return value is ignored
-sa1012/bad/bad.go:14:6:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/bad/bad.go:16:6:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/bad/bad.go:23:6:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/bad/bad.go:25:3:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
 sa1013/bad/bad.go:7:2:staticcheck::SA1013: the first argument of io.Seeker is the offset, but an io.Seek* constant is being used instead
 sa1014/bad/bad.go:13:23:staticcheck::SA1014: json.Unmarshal expects to unmarshal into a pointer, but the provided value is not a pointer
 sa1014/bad/bad.go:14:23:staticcheck::SA1014: json.Unmarshal expects to unmarshal into a pointer, but the provided value is not a pointer
 sa1014/bad/bad.go:15:28:staticcheck::SA1014: Decode expects to unmarshal into a pointer, but the provided value is not a pointer
 sa1015/bad/bad.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
 sa1015/bad/bad.go:6:12:staticcheck::SA1015: using time.Tick leaks the underlying ticker, consider using it only in endless functions, tests and the main package, and use time.NewTicker here
+sa1016/applied/applied.go:15:19:staticcheck::SA1016: os.Kill cannot be trapped (did you mean syscall.SIGTERM?)
+sa1016/applied/applied.go:16:19:staticcheck::SA1016: syscall.SIGSTOP cannot be trapped
+sa1016/applied/applied.go:19:3:staticcheck::SA1016: os.Kill cannot be trapped (did you mean syscall.SIGTERM?)
+sa1016/applied/applied.go:22:3:staticcheck::SA1016: syscall.SIGSTOP cannot be trapped
 sa1016/bad/bad.go:11:19:staticcheck::SA1016: os.Kill cannot be trapped (did you mean syscall.SIGTERM?)
 sa1016/bad/bad.go:12:16:staticcheck::SA1016: syscall.SIGKILL cannot be trapped (did you mean syscall.SIGTERM?)
+sa1016/bad/bad.go:13:26:staticcheck::SA1016: syscall.SIGKILL cannot be trapped (did you mean syscall.SIGTERM?)
+sa1016/bad/bad.go:14:33:staticcheck::SA1016: syscall.SIGKILL cannot be trapped (did you mean syscall.SIGTERM?)
+sa1016/conflict/conflict.go:12:19:staticcheck::SA1016: syscall.SIGSTOP cannot be trapped
+sa1016/conflict/conflict.go:12:43:staticcheck::SA1016: os.Kill cannot be trapped (did you mean syscall.SIGTERM?)
+sa1016/conflict/conflict.go:13:16:staticcheck::SA1016: sc.SIGKILL cannot be trapped (did you mean syscall.SIGTERM?)
 sa1017/bad/bad.go:10:16:staticcheck::SA1017: the channel used with signal.Notify should be buffered
 sa1018/bad/bad.go:6:2:staticcheck::SA4017: Replace doesn't have side effects and its return value is ignored
 sa1018/bad/bad.go:6:35:staticcheck::SA1018: calling strings.Replace with n == 0 will return no results, did you mean -1?

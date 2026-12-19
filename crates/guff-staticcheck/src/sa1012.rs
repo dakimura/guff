@@ -9,12 +9,12 @@ use guff::node_mask;
 use guff::walk::NodeRef;
 use guff_analysis::code::{call_target_object, first_param_type, is_nil, type_with_name};
 use guff_analysis::passes::inspect;
-use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
+use guff_analysis::{AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit};
 use guff_types::arena::ObjectData;
 
 const MSG: &str = "do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use";
 
-fn check_call(pass: &Pass<'_>, call: &CallExpr) -> Option<u32> {
+fn check_call(pass: &Pass<'_>, call: &CallExpr) -> Option<Diagnostic> {
     let first = call.args.first()?;
     if !is_nil(pass, first) {
         return None;
@@ -28,7 +28,29 @@ fn check_call(pass: &Pass<'_>, call: &CallExpr) -> Option<u32> {
     if !type_with_name(pass, param_typ, "context.Context") {
         return None;
     }
-    Some(first.pos().0 as u32)
+    let pos = first.pos().0 as u32;
+    let end = first.end().0 as u32;
+    // `edit.Fix("Use context.TODO", edit.ReplaceWithNode(pass.Fset,
+    // call.Args[0], todo))`, then the same for `Background`. The replacement is
+    // `edit.Selector("context", …)` — the package name is fixed, not the name
+    // `context` is imported under in this file.
+    let fix = |message: &str, fun: &str| SuggestedFix {
+        message: message.to_string(),
+        text_edits: vec![TextEdit {
+            pos,
+            end,
+            new_text: format!("context.{fun}()"),
+        }],
+    };
+    Some(Diagnostic {
+        pos,
+        message: MSG.to_string(),
+        suggested_fixes: vec![
+            fix("Use context.TODO", "TODO"),
+            fix("Use context.Background", "Background"),
+        ],
+        ..Diagnostic::default()
+    })
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -37,17 +59,17 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .ok_or_else(|| "SA1012 requires inspect analyzer".to_string())?
         .clone();
 
-    let mut pending: Vec<u32> = Vec::new();
+    let mut pending: Vec<Diagnostic> = Vec::new();
     inspect.preorder_typed(node_mask!(CallExpr), pass.files(), |n| {
         let NodeRef::CallExpr(call) = n else {
             return;
         };
-        if let Some(pos) = check_call(pass, call) {
-            pending.push(pos);
+        if let Some(diag) = check_call(pass, call) {
+            pending.push(diag);
         }
     });
-    for pos in pending {
-        pass.reportf(pos, MSG);
+    for diag in pending {
+        pass.report(diag);
     }
     Ok(None)
 }
