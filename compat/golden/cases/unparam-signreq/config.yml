@@ -1,0 +1,16 @@
+# Golden case: unparam (golangci-lint 2.16.0) — sign-required (signRequiredBy) for declared functions and methods, and `$bound`/`$thunk` wrappers.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unparam
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

@@ -1,0 +1,36 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-signreq
+# Produced by running golangci-lint on compat/golden/cases/unparam-signreq/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+signreq/signreq.go:7:17:unparam::plainLocal - a always receives 8
+signreq/signreq.go:14:25:unparam::unusedLocal - u is unused
+signreq/signreq.go:29:27:unparam::(free).handle - u is unused
+signreq/signreq.go:52:17:unparam::(direct).m - a always receives 1
+signreq/signreq.go:62:23:unparam::(bound).m - u is unused
+signreq/signreq.go:91:28:unparam::(thunkLocal).m - u is unused
+signreq/signreq.go:189:22:unparam::captured - u is unused
+signreq/signreq.go:211:22:unparam::compared - u is unused
+signreq/signreq.go:220:24:unparam::directOnly - u is unused
+signreq/signreq.go:226:22:unparam::gen - u is unused
+signreq/signreq.go:236:24:unparam::(*inner).m - u is unused
+signreq/signreq.go:260:26:unparam::(deferred).m - u is unused
+signreq/signreq.go:358:30:unparam::(genRecv[T]).m - u is unused
+signreq/signreq.go:371:28:unparam::(ptrThunk).m - u is unused
+signreq/signreq.go:382:28:unparam::(capBound).m - u is unused
+signreq/signreq.go:394:29:unparam::(deadBound).m - u is unused
+signreq/signreq.go:430:38:unparam::seqUnused - u is unused
+signreq/signreq.go:475:24:unparam::(base).m - u is unused
+signreq/signreq.go:505:19:unparam::loopA - u is unused
+signreq/signreq.go:518:15:unparam::cmpConst - a always receives 3
+signreq/signreq.go:600:24:unparam::(ru2).m - result 0 (int) is never used
+signreq/signreq.go:600:29:unparam::(ru2).m - result 1 (*int) is never used
+signreq/signreq.go:617:40:unparam::inMod - result 1 (error) is always nil
+signreq/signreq.go:640:15:unparam::(dw).m - a always receives 1
+signreq/signreq.go:651:15:unparam::(dt).m - a always receives 1
+signreq/signreq.go:662:15:unparam::(dl).m - a always receives 1
+signreq/signreq.go:695:21:unparam::plainNR - u is unused
+signreq/signreq.go:704:22:unparam::(nr).m - u is unused
