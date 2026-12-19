@@ -9,6 +9,8 @@
 # directory would merge them into one package and redeclare their identifiers.
 qf1001/bad/bad.go          crates/guff-staticcheck/tests/testdata/qf1001/bad.go
 qf1001/ok/ok.go            crates/guff-staticcheck/tests/testdata/qf1001/ok.go
+qf1001/simplify/simplify.go  crates/guff-staticcheck/tests/testdata/qf1001/simplify.go
+qf1001/applied/applied.go  crates/guff-staticcheck/tests/testdata/qf1001/applied.go
 qf1002/bad/bad.go          crates/guff-staticcheck/tests/testdata/qf1002/bad.go
 qf1002/ok/ok.go            crates/guff-staticcheck/tests/testdata/qf1002/ok.go
 qf1003/bad/bad.go          crates/guff-staticcheck/tests/testdata/qf1003/bad.go

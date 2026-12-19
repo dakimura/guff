@@ -4,9 +4,9 @@
 # Hand-written. Nothing in regen.sh creates a file here. Unlike the other two
 # entries, guff does not touch a single line upstream leaves alone: it removes
 # exactly what upstream removes and puts something else back. One hunk of the
-# 503, everything else is byte-identical.
+# 541, everything else is byte-identical.
 #
-# upstream-writes: 503 line(s), sha256:be06e779bb532ba7
+# upstream-writes: 541 line(s), sha256:a4ae87e615b4fb4e
 #
 # why: golangci-lint's QF1004 rewrites a renamed import's call to the package's
 # real name and adds no import, so the replacement names a package that is not
@@ -31,6 +31,44 @@
 # Fails if guff's bytes move, and fails if upstream's own output moves — if
 # QF1004 ever learns to add the import, the digest above stops matching and
 # this file has to be read again rather than quietly kept.
+--- a/qf1001/applied/applied.go
++++ b/qf1001/applied/applied.go
+@@ -8,10 +8,10 @@
+ 
+ 	// A single fix each, so `--fix` applies them: go/printer's spacing, not
+ 	// the source's.
+-	_ = !(e+f > g && a)
+-	_ = !(e + f > g*2 || id(a))
+-	_ = id(!(e+f > g && a))
+-	if !(a && e*f == g) {
++	_ = e+f <= g || !a
++	_ = e+f <= g*2 && !id(a)
++	_ = id(e+f <= g || !a)
++	if !a || e*f != g {
+ 	}
+-	_ = !(a && b)
++	_ = !a || !b
+ }
+--- a/qf1001/simplify/simplify.go
++++ b/qf1001/simplify/simplify.go
+@@ -9,7 +9,7 @@
+ 	// Parentheses the non-recursive form keeps and "& simplify" drops.
+ 	_ = !((a) && b)
+ 	_ = !(a || (b))
+-	_ = !(((a)) && (b))
++	_ = !((a) && (b))
+ 	_ = !(id((a)) && b)
+ 	_ = !((e < f) && c)
+ 	_ = !(a && (b || c))
+@@ -32,7 +32,7 @@
+ 	}
+ 	_ = c && !((a) && b)
+ 	_ = !((a) && b) == c
+-	if (!((a) && b)) {
++	if !((a) && b) {
+ 	}
+ 	_ = id(!((a) && b))
+ 
 --- a/qf1002/bad/bad.go
 +++ b/qf1002/bad/bad.go
 @@ -4,18 +4,18 @@

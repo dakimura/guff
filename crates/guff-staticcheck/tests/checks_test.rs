@@ -5317,6 +5317,63 @@ fn fx(m: &str, t: &str) -> (String, String) {
     (m.to_string(), t.to_string())
 }
 
+/// `(line, [(Message, NewText), …])` of QF1001 on one fixture file.
+fn qf1001_fixes(file: &str) -> Vec<(i64, Vec<(String, String)>)> {
+    let dir = support::testdata("qf1001");
+    let pkg = support::typecheck_file(&dir, file, "example.com/staticcheck/qf1001");
+    support::assert_well_typed(&pkg);
+    fixes_by_line(&pkg, support::run_analyzer_diagnostics(qf1001::analyzer(), &pkg))
+        .into_iter()
+        .map(|(line, _, fixes)| (line, fixes))
+        .collect()
+}
+
+/// The negations are built as trees and printed by go/printer, and "&
+/// simplify" is `astutil.SimplifyParentheses`: every ParenExpr dropped and
+/// same-operator right operands rotated left (`e-(f-g)` becomes `e-f-g`),
+/// with the printer restoring the parentheses precedence needs. The outer
+/// parentheses follow the `!`'s direct parent, and an operand holding a
+/// function literal (`astutil.CopyExpr` fails) gets no diagnostic. Every
+/// Message and NewText below is golangci-lint 2.16.0's json for the fixture.
+#[test]
+fn qf1001_simplify_drops_every_parenthesis_and_rotates() {
+    assert_eq!(
+        qf1001_fixes("simplify.go"),
+        vec![
+            (10, vec![fx("Apply De Morgan's law", "!(a) || !b"), fx("Apply De Morgan's law & simplify", "!a || !b"), fx("Apply De Morgan's law recursively", "(!a) || !b"), fx("Apply De Morgan's law recursively & simplify", "!a || !b")]),
+            (11, vec![fx("Apply De Morgan's law", "!a && !(b)"), fx("Apply De Morgan's law & simplify", "!a && !b"), fx("Apply De Morgan's law recursively", "!a && (!b)"), fx("Apply De Morgan's law recursively & simplify", "!a && !b")]),
+            (12, vec![fx("Apply De Morgan's law", "!(a) || !(b)"), fx("Apply De Morgan's law & simplify", "!a || !b"), fx("Apply De Morgan's law recursively", "(!a) || (!b)"), fx("Apply De Morgan's law recursively & simplify", "!a || !b")]),
+            (13, vec![fx("Apply De Morgan's law", "!id((a)) || !b"), fx("Apply De Morgan's law & simplify", "!id(a) || !b")]),
+            (14, vec![fx("Apply De Morgan's law", "!(e < f) || !c"), fx("Apply De Morgan's law recursively", "(e >= f) || !c"), fx("Apply De Morgan's law recursively & simplify", "e >= f || !c")]),
+            (15, vec![fx("Apply De Morgan's law", "!a || !(b || c)"), fx("Apply De Morgan's law recursively", "!a || (!b && !c)"), fx("Apply De Morgan's law recursively & simplify", "!a || !b && !c")]),
+            (16, vec![fx("Apply De Morgan's law", "!(a && b) && !(c && d)"), fx("Apply De Morgan's law recursively", "(!a || !b) && (!c || !d)")]),
+            (20, vec![fx("Apply De Morgan's law", "!a || !(b && c)"), fx("Apply De Morgan's law recursively", "!a || (!b || !c)"), fx("Apply De Morgan's law recursively & simplify", "!a || !b || !c")]),
+            (21, vec![fx("Apply De Morgan's law", "!a || !(b && (c && d))"), fx("Apply De Morgan's law & simplify", "!a || !(b && c && d)"), fx("Apply De Morgan's law recursively", "!a || (!b || (!c || !d))"), fx("Apply De Morgan's law recursively & simplify", "!a || !b || !c || !d")]),
+            (22, vec![fx("Apply De Morgan's law", "!a && !(b || c) && !d"), fx("Apply De Morgan's law recursively", "!a && (!b && !c) && !d"), fx("Apply De Morgan's law recursively & simplify", "!a && !b && !c && !d")]),
+            (23, vec![fx("Apply De Morgan's law", "e-(f-g) <= 0 || !a"), fx("Apply De Morgan's law & simplify", "e-f-g <= 0 || !a")]),
+            (27, vec![fx("Apply De Morgan's law", "(!(a) || !b)"), fx("Apply De Morgan's law & simplify", "(!a || !b)"), fx("Apply De Morgan's law recursively", "((!a) || !b)"), fx("Apply De Morgan's law recursively & simplify", "(!a || !b)")]),
+            (29, vec![fx("Apply De Morgan's law", "(!a && !(b))"), fx("Apply De Morgan's law & simplify", "(!a && !b)"), fx("Apply De Morgan's law recursively", "(!a && (!b))"), fx("Apply De Morgan's law recursively & simplify", "(!a && !b)")]),
+            (31, vec![fx("Apply De Morgan's law", "(!(a) || !b)"), fx("Apply De Morgan's law & simplify", "(!a || !b)"), fx("Apply De Morgan's law recursively", "((!a) || !b)"), fx("Apply De Morgan's law recursively & simplify", "(!a || !b)")]),
+            (33, vec![fx("Apply De Morgan's law", "(!(a) || !b)"), fx("Apply De Morgan's law & simplify", "(!a || !b)"), fx("Apply De Morgan's law recursively", "((!a) || !b)"), fx("Apply De Morgan's law recursively & simplify", "(!a || !b)")]),
+            (34, vec![fx("Apply De Morgan's law", "(!(a) || !b)"), fx("Apply De Morgan's law & simplify", "(!a || !b)"), fx("Apply De Morgan's law recursively", "((!a) || !b)"), fx("Apply De Morgan's law recursively & simplify", "(!a || !b)")]),
+            (35, vec![fx("Apply De Morgan's law", "!(a) || !b"), fx("Apply De Morgan's law & simplify", "!a || !b"), fx("Apply De Morgan's law recursively", "(!a) || !b"), fx("Apply De Morgan's law recursively & simplify", "!a || !b")]),
+            (37, vec![fx("Apply De Morgan's law", "!(a) || !b"), fx("Apply De Morgan's law & simplify", "!a || !b"), fx("Apply De Morgan's law recursively", "(!a) || !b"), fx("Apply De Morgan's law recursively & simplify", "!a || !b")]),
+            (40, vec![fx("Apply De Morgan's law", "!a || !(b || c)"), fx("Apply De Morgan's law recursively", "!a || (!b && !c)"), fx("Apply De Morgan's law recursively & simplify", "!a || !b && !c")]),
+            (45, vec![fx("Apply De Morgan's law", "!id(a) || !b")]),
+        ]
+    );
+    assert_eq!(
+        qf1001_fixes("applied.go"),
+        vec![
+            (11, vec![fx("Apply De Morgan's law", "e+f <= g || !a")]),
+            (12, vec![fx("Apply De Morgan's law", "e+f <= g*2 && !id(a)")]),
+            (13, vec![fx("Apply De Morgan's law", "e+f <= g || !a")]),
+            (14, vec![fx("Apply De Morgan's law", "(!a || e*f != g)")]),
+            (16, vec![fx("Apply De Morgan's law", "!a || !b")]),
+        ]
+    );
+}
+
 /// staticcheck v0.8.2 `sa1012.go`: two fixes, TODO first, each replacing only
 /// the nil argument with `context.<Fun>()`. Checked against golangci-lint
 /// 2.16.0's json (`SuggestedFixes`).

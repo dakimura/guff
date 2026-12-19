@@ -40552,3 +40552,16 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - SA1016: 呼び出しを `ncall := *call` と同じ形で複製する。引数を差し替えるか除くかして、`render_node`（pass の FileSet）で全体を印字し直す。SIGTERM が無い場合だけ `Use syscall.SIGTERM instead of %s` を先に付ける。`Remove %s from list of arguments` は常に付ける。`%s` は `report.Render`（`sc.SIGKILL` のように書かれたとおり）。SIGSTOP は固定文。
 - **測定**: staticcheck-sa の sa1012／sa1016 を展開した。2.16.0 の json と比べ、18 診断すべてで `(file, line, col, Text)` と `SuggestedFixes[].Message`／`NewText` が一致した。fix tier では、上流が「1 診断に 2 本の fix」も重なる edit とみなすことが分かった（`-v` で `conflicting edits from staticcheck and staticcheck`）。そのファイルの staticcheck の edit はすべて捨てられる。そこで単一 fix の形（SIGTERM 併用・SIGSTOP・複数行の呼び出し）を `sa1016/applied.go` に分けた。複数行の印字（改行を保ち、コメントを落とす）も fix tier でバイト一致する。重なりを測る `conflict.go`（別名 import を含む）も足した。golden（+3 key／+11 key、SA1012／SA1016）と fix のベースラインを撮り直した。単体テスト `sa1012_offers_todo_then_background`／`sa1016_fixes_reprint_the_call` では Message と NewText を行ごとに assert している。
 - **残差**: QF1001 の `bns`（前項）。
+
+### 2026-12-19 — QF1001 の否定を AST で組み、`SimplifyParentheses` を移植する
+
+- **差**: 前々項の残差。guff は否定を文字列で組み立てる近似で、`& simplify` が上流の `astutil.SimplifyParentheses` と違っていた。fixture を足して 2.16.0 の json と比べると、差は 4 種類あった。
+  - `!((a) && b)`・`!(a || (b))`・`!(id((a)) && b)` で `& simplify` が出ない。上流は ParenExpr を**全部**外す（呼び出しの引数の中も）。
+  - 同じ演算子の右結合の回転が無い。上流は結合的かどうかを見ずに回す（`!(e-(f-g) > 0 && a)` の simplify は `e-f-g <= 0 || !a`）。
+  - 空白が go/printer と違う。手書きの `render_expr` は `!(e+f > g && a)` を `e + f <= g || !a` と描くが、上流は `e+f <= g || !a`。
+  - 外側の括弧を、`if`／`for`／`switch` の条件に「含まれる」かで決めていた。上流は `!` の**直接の親**で決める。`if (!(…))` や `id(!(…))` では括弧を付けない。
+  - さらに、関数リテラルを含む式に診断を出していた。上流は `astutil.CopyExpr` が FuncLit／FuncType で失敗するので、診断ごと出さない。
+- **修正**: `NegateDeMorgan` を移植し、葉は元のノード（位置つき）、合成ノードは位置なしで組む。`SimplifyParentheses` は、ボトムアップの 1 パス（ParenExpr を外し、`x op (y op z)` を回す）を変化が無くなるまで繰り返す。描画は `render_node`（pass の FileSet で go/printer）。括弧は printer が優先順位から付け直す。直接の親は、BinaryExpr の x／y と、if・for の cond、switch の tag に立つ `!` の op_pos を先に集めて判定する。
+- **測定**: `qf1001/simplify.go`（22 形）と `qf1001/applied.go`（単一 fix の 5 形）を足した。2.16.0 の json と比べ、QF1001 の 25 診断すべてで `(file, line, col, Text)`・`SuggestedFixes[].Message`・`NewText` が一致した。単体テスト `qf1001_simplify_drops_every_parenthesis_and_rotates` で、行ごとに (Message, NewText) の列を assert している。golden（+32 key）と fix のベースライン（applied.go の書き換え）を撮り直し、純追加であることを確かめた。
+- **測定（続き）**: `compat/fix/divergent/staticcheck-qf.diff`（QF1004 の意図的な差）の本文にも同じ純追加を入れ、`# upstream-writes:` を 541 行の digest に更新した。
+- **残差**: 上流が元の AST をその場で書き換えてしまう 2 形は移植していない。`CopyExpr` は IndexListExpr の `Indices` と struct／interface 型を浅くコピーするので、`SimplifyParentheses` が元のソースの括弧まで外す。その結果 `!(g[(int), string]() == 0 && a)` で上流は fix 1 本（4 形とも括弧なし）、guff は 2 本になる。struct 型のフィールドの `(int)` も同じ。否定される bool 式の中に出る形はまず無い。
