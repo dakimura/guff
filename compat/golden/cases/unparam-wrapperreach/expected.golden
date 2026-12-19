@@ -1,0 +1,16 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-wrapperreach
+# Produced by running golangci-lint on compat/golden/cases/unparam-wrapperreach/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+wrapperreach/wrapperreach.go:16:13:unparam::(t1).m - a always receives 1
+wrapperreach/wrapperreach.go:116:13:unparam::(t8).m - a always receives 1
+wrapperreach/wrapperreach.go:128:13:unparam::(t9).m - a always receives 1
+wrapperreach/wrapperreach.go:150:14:unparam::(t11).m - a always receives 1
+wrapperreach/wrapperreach.go:180:14:unparam::(t13).m - a always receives 1
+wrapperreach/wrapperreach.go:202:14:unparam::(t15).m - a always receives 1
+wrapperreach/wrapperreach.go:276:21:unparam::(t20).f - result 0 (error) is always nil
+wrapperreach/wrapperreach.go:333:14:unparam::(t23).m - a always receives 1
