@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-compile-syntaxonly
+# Produced by running golangci-lint on compat/golden/cases/typecheck-compile-syntaxonly/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+main.go:3:14:whitespace::unnecessary leading newline

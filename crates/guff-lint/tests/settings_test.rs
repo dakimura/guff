@@ -65,6 +65,7 @@ fn run_errcheck(pkg: Arc<Package>, settings: &LinterSettings) -> LintResult {
         filter: IssueFilter::default(),
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
+        withdrawn_build_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     }

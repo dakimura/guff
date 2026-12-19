@@ -1,0 +1,19 @@
+# Golden case: A type error with `fast` linters only: golangci-lint never compiles or
+# type-checks, so the type error is not reported and whitespace's finding stays.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - whitespace
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

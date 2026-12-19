@@ -1,0 +1,19 @@
+# Golden case: A type error in a _test.go file (issue #332, second report): only
+# `P [P.test]` fails to compile; the issue is anchored at its first file.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

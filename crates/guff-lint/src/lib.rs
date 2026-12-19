@@ -671,6 +671,7 @@ pub(crate) fn prepare_linter_run(opts: &LintOptions) -> Result<PreparedLint, Run
     speculate_env.skip_object_resolution = !analyzers_need_ast_object_resolution(&opts.analyzers)
         && !revive_needs_ast_object_resolution(opts);
     speculate_env.syntax_only_run = analyzers_are_syntax_only(&opts.analyzers);
+    speculate_env.compile_errors = upstream_load_uses_export_data(&opts.analyzers);
     let speculate_job = if !opts.use_cache && dep_source {
         start_seed_speculation(&meta_cfg, &opts.patterns, &speculate_env)
     } else {
@@ -752,6 +753,7 @@ pub(crate) fn run_linters_on_graph(
         Miss,
     }
 
+    let compile_errors = upstream_load_uses_export_data(&opts.analyzers);
     let parts: Vec<Part> = {
         use rayon::prelude::*;
         roots
@@ -764,6 +766,13 @@ pub(crate) fn run_linters_on_graph(
                     .as_ref()
                     .and_then(|c| c.get_cached(root, HashMode::NeedAllDeps).ok())
                 {
+                    // An ill-typed root's `typecheck` issue is rebuilt from the
+                    // type checker's errors every run and is not in the entry
+                    // (`unfiltered_issues`), so a hit would drop it and print
+                    // the other linters' findings instead (issue #332). Such a
+                    // root is checked again; a package that does not compile
+                    // is a passing state.
+                    Some(diags) if diags.ill_typed == Some(true) && compile_errors => Part::Miss,
                     Some(diags) => Part::Hit(diags),
                     None => Part::Miss,
                 }
@@ -858,6 +867,7 @@ pub(crate) fn run_linters_on_graph(
     env.skip_object_resolution = !analyzers_need_ast_object_resolution(&opts.analyzers)
         && !revive_needs_ast_object_resolution(opts);
     env.syntax_only_run = analyzers_are_syntax_only(&opts.analyzers);
+    env.compile_errors = upstream_load_uses_export_data(&opts.analyzers);
     let prebuilt = speculate_job.and_then(|job| {
         job.finish_if_matches(all_packages, &typecheck_ids)
             .map(|s| (s.seed, s.fset))
@@ -979,12 +989,14 @@ pub(crate) fn run_linters_on_graph(
     filter.set_packages_not_known_to_parse(hits_not_known_to_parse);
     filter.set_packages_cached_ill_typed(hits_ill_typed);
     filter.set_files_without_nolint(files_without_nolint);
+    let withdrawn_build_errors = crate::typecheck::withdrawn_build_errors(&packages, all_packages);
     Ok(LintResult {
         packages,
         run: result,
         filter,
         cached_issues,
         import_failures,
+        withdrawn_build_errors,
         path_mode: opts.path_mode,
         path_prefix: opts.path_prefix.clone(),
     })
@@ -1131,6 +1143,9 @@ pub struct LintResult {
     /// `typecheck` issues for roots whose dependencies failed to list
     /// (`could not import P (…)`); positions resolved, paths absolute.
     pub import_failures: Vec<Issue>,
+    /// Roots whose build-action errors upstream never sees, because a
+    /// dependency failed (`typecheck::withdrawn_build_errors`).
+    pub withdrawn_build_errors: HashSet<String>,
     pub path_mode: PathMode,
     pub path_prefix: Option<String>,
 }
@@ -1168,6 +1183,7 @@ impl LintResult {
         issues.extend(crate::typecheck::issues_from_package_errors(
             &self.packages,
             &base,
+            &self.withdrawn_build_errors,
         ));
         issues
     }

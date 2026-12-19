@@ -631,8 +631,9 @@ impl Checker {
             _ => false,
         };
         if has_results && !crate::return_check::is_terminating_list(&body.list, "") {
+            // `atPos(body.Rbrace)`: the `}` itself, not the position after it.
             self.error(
-                body.end().0 as u32,
+                body.rbrace.0 as u32,
                 Code::MissingReturn,
                 "missing return".to_string(),
             );
