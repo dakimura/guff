@@ -236,7 +236,7 @@
 +func main() { _ = math.Copysign(0, -1) }
 --- a/sa4029/bad/bad.go
 +++ b/sa4029/bad/bad.go
-@@ -1,6 +1,8 @@
+@@ -1,11 +1,13 @@
  package main
 +
  import "sort"
@@ -244,8 +244,18 @@
  func main() {
 -    x := []string{"b", "a"}
 -    x = sort.StringSlice(x)
+-    // One fix Message per alternative: sort.Ints, sort.Float64s.
+-    y := []int{2, 1}
+-    y = sort.IntSlice(y)
+-    z := []float64{2, 1}
+-    z = sort.Float64Slice(z)
 +	x := []string{"b", "a"}
 +	sort.Strings(x)
++	// One fix Message per alternative: sort.Ints, sort.Float64s.
++	y := []int{2, 1}
++	sort.Ints(y)
++	z := []float64{2, 1}
++	sort.Float64s(z)
  }
 --- a/sa4032/ok/ok.go
 +++ b/sa4032/ok/ok.go

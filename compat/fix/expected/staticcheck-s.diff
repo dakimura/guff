@@ -178,7 +178,7 @@
  }
 --- a/s1003/bad/bad.go
 +++ b/s1003/bad/bad.go
-@@ -6,12 +6,12 @@
+@@ -6,20 +6,20 @@
  )
  
  func f(s string, b []byte) {
@@ -193,6 +193,17 @@
  	}
 -	if bytes.Index(b, []byte("x")) >= 0 {
 +	if bytes.Contains(b, []byte("x")) {
+ 	}
+ 	// The fix Message renders the callee as written: strings.IndexAny,
+ 	// bytes.IndexRune, bytes.IndexAny.
+-	if strings.IndexAny(s, "xy") != -1 {
++	if strings.ContainsAny(s, "xy") {
+ 	}
+-	if bytes.IndexRune(b, 'x') == -1 {
++	if !bytes.ContainsRune(b, 'x') {
+ 	}
+-	if bytes.IndexAny(b, "x") >= 0 {
++	if bytes.ContainsAny(b, "x") {
  	}
  }
 --- a/s1004/bad/bad.go

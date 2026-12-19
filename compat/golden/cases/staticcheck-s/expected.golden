@@ -54,6 +54,12 @@ s1003/bad/bad.go:13:2:staticcheck::SA9003: empty branch
 s1003/bad/bad.go:13:5:staticcheck::S1003: should use strings.ContainsRune(s, 'x') instead
 s1003/bad/bad.go:15:2:staticcheck::SA9003: empty branch
 s1003/bad/bad.go:15:5:staticcheck::S1003: should use bytes.Contains(b, []byte("x")) instead
+s1003/bad/bad.go:19:2:staticcheck::SA9003: empty branch
+s1003/bad/bad.go:19:5:staticcheck::S1003: should use strings.ContainsAny(s, "xy") instead
+s1003/bad/bad.go:21:2:staticcheck::SA9003: empty branch
+s1003/bad/bad.go:21:5:staticcheck::S1003: should use !bytes.ContainsRune(b, 'x') instead
+s1003/bad/bad.go:23:2:staticcheck::SA9003: empty branch
+s1003/bad/bad.go:23:5:staticcheck::S1003: should use bytes.ContainsAny(b, "x") instead
 s1003/ok/ok.go:6:2:staticcheck::SA9003: empty branch
 s1003/ok/ok.go:8:2:staticcheck::SA9003: empty branch
 s1004/bad/bad.go:6:9:staticcheck::S1004: should use bytes.Equal(a, b) instead

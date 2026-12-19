@@ -79,7 +79,7 @@ fn is_splatted_tuple(pass: &Pass<'_>, expr: &Expr) -> bool {
 fn check_printf_call(
     pass: &Pass<'_>,
     call: &CallExpr,
-    pending: &mut Vec<(u32, String, Option<TextEdit>)>,
+    pending: &mut Vec<(u32, String, Option<SuggestedFix>)>,
 ) {
     // `(Symbol "…")` resolves the callee *object*, so the eight method rows in
     // the list above are spelled the way `typeutil.FuncName` spells them.
@@ -119,16 +119,24 @@ fn check_printf_call(
             Some(t)
         })
     };
-    let edit = alt.map(|new_text| TextEdit {
-        pos: call.fun.pos().0 as u32,
-        end: call.fun.end().0 as u32,
-        new_text,
+    // `edit.Fix(fmt.Sprintf("Use %s instead of %s", alt, name), …)`: `name`
+    // is the matched symbol's full name (`(*testing.common).Errorf` for
+    // `t.Errorf`), not the callee as written; `fmt.Fprintf` comes from
+    // `query2`, which binds no `name`, and upstream fills it in by hand.
+    let name = name.unwrap_or("fmt.Fprintf");
+    let fix = alt.map(|new_text| SuggestedFix {
+        message: format!("Use {new_text} instead of {name}"),
+        text_edits: vec![TextEdit {
+            pos: call.fun.pos().0 as u32,
+            end: call.fun.end().0 as u32,
+            new_text,
+        }],
     });
     pending.push((
         call.fun.pos().0 as u32,
         "printf-style function with dynamic format string and no further arguments should use print-style function instead"
             .into(),
-        edit,
+        fix,
     ));
 }
 
@@ -138,7 +146,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .ok_or_else(|| "SA1006 requires inspect analyzer".to_string())?
         .clone();
 
-    let mut pending: Vec<(u32, String, Option<TextEdit>)> = Vec::new();
+    let mut pending: Vec<(u32, String, Option<SuggestedFix>)> = Vec::new();
     inspect.preorder_typed(node_mask!(CallExpr), pass.files(), |node| {
         let NodeRef::CallExpr(call) = node else {
             return;
@@ -146,18 +154,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         check_printf_call(pass, call, &mut pending);
     });
 
-    for (pos, message, edit) in pending {
-        let Some(edit) = edit else {
+    for (pos, message, fix) in pending {
+        let Some(fix) = fix else {
             pass.reportf(pos, message);
             continue;
         };
         pass.report(Diagnostic {
             pos,
             message,
-            suggested_fixes: vec![SuggestedFix {
-                message: "Use print-style function".into(),
-                text_edits: vec![edit],
-            }],
+            suggested_fixes: vec![fix],
             ..Diagnostic::default()
         });
     }

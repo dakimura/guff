@@ -4768,7 +4768,7 @@ fn qf1001_flags_demorgan() {
     let pkg = support::typecheck_file(&dir, "bad.go", "example.com/staticcheck/qf1001");
     support::assert_well_typed(&pkg);
     let messages = support::run_analyzer(qf1001::analyzer(), &pkg);
-    assert_eq!(messages.len(), 2);
+    assert_eq!(messages.len(), 4, "{messages:?}");
     assert!(messages[0].contains("De Morgan"));
 }
 
@@ -5058,5 +5058,215 @@ fn sa4020_ignores_type_parameter_cases() {
             "unreachable case clause: io.Reader will always match before io.ReadCloser",
         ],
         "silent: both type-parameter shapes and the nil clause"
+    );
+}
+
+/// `(line, [fix Message, …])` for every diagnostic, in report order per line.
+fn fix_messages_by_line(
+    pkg: &std::sync::Arc<guff_packages::Package>,
+    diags: Vec<guff_analysis::Diagnostic>,
+) -> Vec<(i64, Vec<String>)> {
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, Vec<String>)> = diags
+        .into_iter()
+        .map(|d| {
+            (
+                fset.position(guff::position::Pos(d.pos as i64)).line,
+                d.suggested_fixes.into_iter().map(|f| f.message).collect(),
+            )
+        })
+        .collect();
+    got.sort();
+    got
+}
+
+fn owned(v: &[(i64, &[&str])]) -> Vec<(i64, Vec<String>)> {
+    v.iter()
+        .map(|(l, ms)| (*l, ms.iter().map(|m| m.to_string()).collect()))
+        .collect()
+}
+
+/// The fix `Message`s below are the literals in staticcheck v0.8.2's
+/// `edit.Fix(…)` calls, checked against golangci-lint 2.16.0's json output
+/// for the golden fixtures (`SuggestedFixes[].Message`).
+#[test]
+fn sa1006_fix_message_names_the_alternative_and_the_symbol() {
+    let dir = support::testdata("sa1006");
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/sa1006",
+        &dir.join("bad.go"),
+        &[
+            ("fmt", &dir.join("stub/fmt/fmt.go")),
+            ("log", &dir.join("stub/log/log.go")),
+            ("os", &dir.join("stub/os/os.go")),
+            ("testing", &dir.join("stub/testing/testing.go")),
+        ],
+    );
+    support::assert_well_typed(&pkg);
+    let got = fix_messages_by_line(&pkg, support::run_analyzer_diagnostics(sa1006::analyzer(), &pkg));
+    // `name` is the matched symbol's full name, not the callee as written;
+    // `alt` is the callee as written minus its final `f`.
+    assert_eq!(
+        got,
+        owned(&[
+            (11, &["Use fmt.Print instead of fmt.Printf"]),
+            (25, &["Use fmt.Print instead of fmt.Printf"]),
+            (26, &["Use fmt.Sprint instead of fmt.Sprintf"]),
+            (27, &["Use errors.New instead of fmt.Errorf"]),
+            (28, &["Use log.Print instead of log.Printf"]),
+            (29, &["Use log.Fatal instead of log.Fatalf"]),
+            (30, &["Use log.Panic instead of log.Panicf"]),
+            (31, &["Use fmt.Fprint instead of fmt.Fprintf"]),
+            (35, &["Use l.Print instead of (*log.Logger).Printf"]),
+            (36, &["Use t.Error instead of (*testing.common).Errorf"]),
+            (37, &["Use t.Fatal instead of (*testing.common).Fatalf"]),
+            (38, &["Use t.Log instead of (*testing.common).Logf"]),
+            (39, &["Use t.Skip instead of (*testing.common).Skipf"]),
+            (40, &["Use tb.Error instead of (testing.TB).Errorf"]),
+            (41, &["Use tb.Log instead of (testing.TB).Logf"]),
+            (42, &["Use sv.logger.Print instead of (*log.Logger).Printf"]),
+        ]),
+    );
+}
+
+#[test]
+fn sa1008_fix_message_depends_on_the_key_shape() {
+    let dir = support::testdata("sa1008");
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/sa1008",
+        &dir.join("bad.go"),
+        &[("net/http", &dir.join("stub/net/http/http.go"))],
+    );
+    support::assert_well_typed(&pkg);
+    let got = fix_messages_by_line(&pkg, support::run_analyzer_diagnostics(sa1008::analyzer(), &pkg));
+    assert_eq!(
+        got,
+        owned(&[
+            (10, &["Wrap in http.CanonicalHeaderKey"]),
+            (19, &["Wrap in http.CanonicalHeaderKey"]),
+            (25, &["Canonicalize header key"]),
+            (27, &["Canonicalize header key"]),
+        ]),
+    );
+}
+
+#[test]
+fn sa4029_fix_message_names_the_sort_function() {
+    let pkg = typecheck_rule("sa4029", "bad.go");
+    support::assert_well_typed(&pkg);
+    let got = fix_messages_by_line(&pkg, support::run_analyzer_diagnostics(sa4029::analyzer(), &pkg));
+    assert_eq!(
+        got,
+        owned(&[
+            (5, &["Replace with call to sort.Strings"]),
+            (8, &["Replace with call to sort.Ints"]),
+            (10, &["Replace with call to sort.Float64s"]),
+        ]),
+    );
+}
+
+#[test]
+fn s1003_fix_message_renders_the_callee() {
+    let dir = support::testdata("s1003");
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/s1003",
+        &dir.join("bad.go"),
+        &[
+            ("strings", &dir.join("stub/strings/strings.go")),
+            ("bytes", &dir.join("stub/bytes/bytes.go")),
+        ],
+    );
+    support::assert_well_typed(&pkg);
+    let got = fix_messages_by_line(&pkg, support::run_analyzer_diagnostics(s1003::analyzer(), &pkg));
+    assert_eq!(
+        got,
+        owned(&[
+            (9, &["Simplify use of strings.Index"]),
+            (11, &["Simplify use of strings.Index"]),
+            (13, &["Simplify use of strings.IndexRune"]),
+            (15, &["Simplify use of bytes.Index"]),
+            (19, &["Simplify use of strings.IndexAny"]),
+            (21, &["Simplify use of bytes.IndexRune"]),
+            (23, &["Simplify use of bytes.IndexAny"]),
+        ]),
+    );
+}
+
+#[test]
+fn qf1001_fix_list_follows_upstream_order_and_conditions() {
+    let dir = support::testdata("qf1001");
+    let pkg = support::typecheck_file(&dir, "bad.go", "example.com/staticcheck/qf1001");
+    support::assert_well_typed(&pkg);
+    let got = fix_messages_by_line(&pkg, support::run_analyzer_diagnostics(qf1001::analyzer(), &pkg));
+    let all: &[&str] = &[
+        "Apply De Morgan's law",
+        "Apply De Morgan's law recursively",
+        "Apply De Morgan's law recursively & simplify",
+    ];
+    assert_eq!(
+        got,
+        owned(&[
+            (8, all),
+            (9, all),
+            (14, &["Apply De Morgan's law"]),
+            (15, &["Apply De Morgan's law", "Apply De Morgan's law recursively"]),
+        ]),
+    );
+}
+
+#[test]
+fn qf1004_fix_message_names_the_canonical_function() {
+    let dir = support::testdata("qf1004");
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/qf1004/renamed",
+        &dir.join("renamed.go"),
+        &[
+            ("strings", &dir.join("stub/strings/strings.go")),
+            ("bytes", &dir.join("stub/bytes/bytes.go")),
+        ],
+    );
+    support::assert_well_typed(&pkg);
+    let got = fix_messages_by_line(&pkg, support::run_analyzer_diagnostics(qf1004::analyzer(), &pkg));
+    // The edit keeps the file's alias (`s.ReplaceAll`); the Message does not.
+    assert_eq!(
+        got,
+        owned(&[
+            (9, &["Use strings.ReplaceAll instead"]),
+            (10, &["Use bytes.ReplaceAll instead"]),
+        ]),
+    );
+}
+
+#[test]
+fn st1013_fix_message_names_the_literal_value() {
+    let dir = support::testdata("st1013");
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/st1013",
+        &dir.join("bad.go"),
+        &[("net/http", &dir.join("stub/net/http/http.go"))],
+    );
+    support::assert_well_typed(&pkg);
+    let diags = support::run_analyzer_diagnostics(st1013::analyzer(), &pkg);
+    assert_eq!(diags.len(), 4, "{diags:?}");
+    for d in diags {
+        let ms: Vec<_> = d.suggested_fixes.iter().map(|f| f.message.as_str()).collect();
+        assert_eq!(ms, ["Use http.StatusVariantAlsoNegotiates instead of 506"]);
+    }
+}
+
+#[test]
+fn st1018_fix_message_quotes_the_rune() {
+    let dir = support::testdata("st1018");
+    let pkg = support::typecheck_file(&dir, "bad.go", "example.com/staticcheck/st1018");
+    support::assert_well_typed(&pkg);
+    let got = fix_messages_by_line(&pkg, support::run_analyzer_diagnostics(st1018::analyzer(), &pkg));
+    // `%q` of a rune: single quotes, `'\a'`, `'\u200b'`.
+    assert!(
+        got.contains(&(4, vec!["replace control character U+0007 with '\\a'".to_string(), "delete control character U+0007".to_string()])),
+        "{got:?}"
+    );
+    assert!(
+        got.contains(&(9, vec!["replace format character U+200B with '\\u200b'".to_string(), "delete format character U+200B".to_string()])),
+        "{got:?}"
     );
 }

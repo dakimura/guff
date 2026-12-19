@@ -58,7 +58,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         return Ok(None);
     };
 
-    let mut pending: Vec<(u32, u32, u32, u32, String, String)> = Vec::new();
+    let mut pending: Vec<(u32, u32, u32, u32, String, String, String)> = Vec::new();
     for &(from, to) in FNS {
         let Some((path, name)) = from.rsplit_once('.') else {
             continue;
@@ -86,22 +86,27 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 prev_end,
                 last.end().0 as u32,
                 replacement.clone(),
-                // The message names the canonical function; only the fix uses
-                // the file's own import alias. Verified against
+                // The message names the canonical function; only the fix's
+                // edit uses the file's own import alias. Verified against
                 // golangci-lint 2.12.2 with `import s "strings"`.
                 format!("could use {to} instead"),
+                // `edit.Fix(fmt.Sprintf("Use %s instead", fn.replacement), …)`:
+                // the fix's Message is canonical too. Upstream's edit writes
+                // the canonical name as well (its FIXME about renamed imports);
+                // guff keeps the alias there on purpose — compat/fix/divergent.
+                format!("Use {to} instead"),
             ));
             true
         });
     }
 
-    for (fun_pos, fun_end, del_pos, del_end, replacement, message) in pending {
+    for (fun_pos, fun_end, del_pos, del_end, replacement, message, fix_message) in pending {
         pass.report(Diagnostic {
             pos: fun_pos,
             end: fun_end,
             message,
             suggested_fixes: vec![SuggestedFix {
-                message: format!("Use {replacement} instead"),
+                message: fix_message,
                 text_edits: vec![
                     TextEdit {
                         pos: fun_pos,

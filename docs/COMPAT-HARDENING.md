@@ -40526,3 +40526,20 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - tagalign のエラー経路（tag の parse 失敗など）: 上流は `w.report(…, field.Tag.Value)` を通るので、tag を自分自身で置き換える fix（Message は診断と同じ）が付く。guff は fix を付けない。`process_single` の parse 失敗の文言も固定文（上流は `err.Error()`）。
   - exptostd の `clear` の fix: 上流は呼び出し全体を印字し直して置き換える。guff は `fun` だけを `clear` に置き換える。`--fix` の結果はふつう同じだが、json の edit が違う。
   - **staticcheck の Message 差（次の PR 候補）**: SA1006・S1038 は `Use print-style function` 固定（上流は `Use fmt.Print instead of fmt.Printf`、`Use t.Error instead of (*testing.common).Errorf` など。式の表記と callee の FullName が要る）。SA1008 は `Canonicalize header key`（上流 `Wrap in http.CanonicalHeaderKey`）。SA4029 は `sort`（上流 `sort.Strings`）。ST1013 は `the numeric literal`（上流はリテラルそのもの `506`）。ST1018 は `"\a"`（上流 `'\a'`）。QF1001 は `… and simplify parentheses`（上流 `… & simplify`）。QF1004 は受け手の名前（上流はパッケージ名 `strings.ReplaceAll`）。S1003 は関数名（上流 `strings.IndexRune`・`bytes.Index`）。**SA1012 と SA1016 は fix 自体が無い**（上流は 2 つずつ）。
+
+### 2026-12-19 — staticcheck の fix `Message` を上流の literal に揃える
+
+- **差**: 前項の残差のうち staticcheck v0.8.2 の `edit.Fix(…)` の Message。golden 4 case（staticcheck-sa／-s／-qf／-st）を 2.16.0 の json と `(file, line, col, Text)` ごとに比べ、37 件あった。
+- **修正**:
+  - SA1006: `Use %s instead of %s`。前の `%s` は callee の表記から末尾の `f` を落としたもの（`fmt.Errorf` だけは `errors.New`）。後ろの `%s` はマッチした symbol の FullName（`(*testing.common).Errorf`）。query2 の `fmt.Fprintf` は名前を束縛しないので、手で補う。
+  - SA1008: リテラルのキーは `Canonicalize header key`、識別子のキーは `Wrap in http.CanonicalHeaderKey`。
+  - SA4029: `Replace with call to sort.%s`。
+  - S1003: `Simplify use of %s`。`%s` は `report.Render(call.Fun)`（`strings.IndexRune`、`bytes.Index` など）。
+  - ST1013: `Use http.%s instead of %d`。
+  - ST1018: `%q` に rune を渡すので、`'\a'` のように単引用符で囲む。
+  - QF1004: `Use <正規名> instead`。edit は意図的に別名 import のまま（compat/fix/divergent）。
+  - QF1001: `… & simplify`。fix の並びと条件も上流に揃えた（`bn != bns` なら simplify、`bn != bnr` なら recursive、その中で `bnr != bnrs` なら recursive & simplify）。以前は「既に入れた fix と文字列が全部違えば追加」で、順序も違っていた。
+- **測定**: 上の 4 case で Message の差は 37 件から 3 件になった。残りは SA1012・SA1016 の fix 欠落。fixture に分岐を足した（SA4029 の Ints／Float64s、S1003 の IndexAny／bytes.IndexRune／bytes.IndexAny、QF1001 の fix 1 本・2 本の形）。golden と fix のベースラインは 2.16.0 で撮り直し、純追加であることを確かめた。単体テストを 8 本足し、行ごとに Message の列を assert している。
+- **残差**:
+  - **QF1001 の `bns`**: 上流の `SimplifyParentheses` は、式の中の ParenExpr を**すべて**外す。そのうえで同じ演算子の右結合を左に回し、括弧は go/printer が優先順位から付け直す。guff の近似は、再帰しない形（`!((a) && b)` → `!(a) || !b`）の括弧を外さない。このため上流にある `Apply De Morgan's law & simplify` が出ない（scratch で `!((a) && b)` と `!(a || (b))` を測った）。直すには、否定を AST で組み立てて printer で描き直す移植が要る。
+  - SA1012（`Use context.TODO`／`Use context.Background`）と SA1016（`Use syscall.SIGTERM instead of %s`／`Remove %s from list of arguments`）の fix が無い。

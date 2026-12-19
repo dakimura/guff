@@ -286,17 +286,19 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let bnr = if wrap { format!("({bnr})") } else { bnr };
         let bns = if wrap { format!("({bns})") } else { bns };
         let bnrs = if wrap { format!("({bnrs})") } else { bnrs };
+        // Upstream's fix list, literally: the plain form always, the
+        // simplified one when simplifying changes the text, and the recursive
+        // pair only when recursion changes it — compared against `bn` /
+        // `bnr`, not against every fix already kept, and in this order.
         let mut fixes = vec![("Apply De Morgan's law".to_string(), bn.clone())];
-        for (message, text) in [
-            ("Apply De Morgan's law recursively", bnr),
-            ("Apply De Morgan's law and simplify parentheses", bns),
-            (
-                "Apply De Morgan's law recursively and simplify parentheses",
-                bnrs,
-            ),
-        ] {
-            if fixes.iter().all(|(_, existing)| existing != &text) {
-                fixes.push((message.to_string(), text));
+        if bn != bns {
+            fixes.push(("Apply De Morgan's law & simplify".to_string(), bns));
+        }
+        if bn != bnr {
+            let simplify = bnr != bnrs;
+            fixes.push(("Apply De Morgan's law recursively".to_string(), bnr));
+            if simplify {
+                fixes.push(("Apply De Morgan's law recursively & simplify".to_string(), bnrs));
             }
         }
         pending.push((
