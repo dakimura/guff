@@ -1,0 +1,29 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-literals
+# Produced by running golangci-lint on compat/golden/cases/unparam-literals/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+literals/lits.go:11:12:unparam::fourSame$1 - a always receives 1
+literals/lits.go:39:12:unparam::spelledTwoWays$1 - a always receives 1
+literals/lits.go:48:12:unparam::spelledOneWay$1 - a always receives one (1)
+literals/lits.go:57:19:unparam::variadicNil$1 - rest always receives nil
+literals/lits.go:85:12:unparam::deferAndGo$1 - a always receives 7
+literals/lits.go:95:12:unparam::closure$1 - a always receives 3
+literals/lits.go:106:11:unparam::captured$1 - a always receives 9
+literals/lits.go:125:13:unparam::shadow - a is unused
+literals/lits.go:126:12:unparam::shadow$1 - a always receives 5
+literals/lits.go:156:12:unparam::(T).run$1 - a always receives 1
+literals/lits.go:165:12:unparam::unusedConst$1 - a always receives 1
+literals/lits.go:174:12:unparam::otherConsts$1 - s always receives "x"
+literals/lits.go:174:22:unparam::otherConsts$1 - p always receives nil
+literals/lits.go:174:30:unparam::otherConsts$1 - v always receives 1
+literals/lits.go:183:12:unparam::init$1$1 - a always receives 1
+literals/lits.go:190:13:unparam::nested$1$1 - a always receives 2
+literals/lits.go:201:12:unparam::withResult$1 - a always receives 1
+literals/lits.go:201:22:unparam::withResult$1 - result 0 (error) is always nil
+literals/lits.go:228:13:unparam::deadLit$1$1 - a always receives 4
+literals/lits.go:237:17:unparam::deadHelper - a always receives 6
+literals/lits.go:252:23:unparam::deadVariedCaller - x is unused

@@ -10865,6 +10865,86 @@ fn unparam_counts_call_sites_in_a_package_var_initialiser() {
     );
 }
 
+/// `always receives` on func literals: upstream's `checkFunc` runs
+/// `alwaysReceivedConst` over a literal just as over a declared function,
+/// with the literal's call sites found through `findFunction` (a local, a
+/// closure, a captured variable, `defer`/`go`). guff passed no constants for
+/// a literal, so every one of these was silent (caddy's
+/// `newAdminHandler$2`).
+///
+/// The controls stay silent upstream too: three calls, one differing
+/// constant, a filled variadic tail, an escaping literal, immediately called
+/// literals (one site each), a reassigned variable, and a literal inside an
+/// exported function or method (`Exported$1`, `Run$1` — `ast.IsExported` of
+/// go/ssa's name).
+///
+/// A literal written after a call that never returns is still built upstream
+/// (`AnonFuncs`), and the calls in its body are call sites: `deadLit$1$1` and
+/// `deadHelper` are reported, and `deadVaried`'s one non-constant call there
+/// keeps it silent. Pinned against golangci-lint 2.16.0 by
+/// `compat/golden/cases/unparam-literals`.
+#[test]
+fn unparam_reports_constants_always_passed_to_func_literals() {
+    let pkg =
+        support::typecheck_fixture("unparam", "example.com/unparam/literals", "literals/lits.go");
+    let messages = support::run_analyzer(unparam(), &pkg);
+    let mut got: Vec<&str> = messages.iter().map(|m| m.as_str()).collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        vec![
+            "(T).run$1 - a always receives 1",
+            "captured$1 - a always receives 9",
+            "closure$1 - a always receives 3",
+            "deadHelper - a always receives 6",
+            "deadLit$1$1 - a always receives 4",
+            "deadVariedCaller - x is unused",
+            "deferAndGo$1 - a always receives 7",
+            "fourSame$1 - a always receives 1",
+            "init$1$1 - a always receives 1",
+            "nested$1$1 - a always receives 2",
+            "otherConsts$1 - p always receives nil",
+            "otherConsts$1 - s always receives \"x\"",
+            "otherConsts$1 - v always receives 1",
+            "shadow - a is unused",
+            "shadow$1 - a always receives 5",
+            "spelledOneWay$1 - a always receives one (1)",
+            "spelledTwoWays$1 - a always receives 1",
+            "unusedConst$1 - a always receives 1",
+            "variadicNil$1 - rest always receives nil",
+            "withResult$1 - a always receives 1",
+            "withResult$1 - result 0 (error) is always nil",
+        ],
+        "{messages:?}"
+    );
+}
+
+/// Upstream returns its issues sorted by position, and golangci-lint's
+/// uniq-by-line keeps the first one on a line. guff emitted the result
+/// families before the parameters, so a line with both kept the result.
+#[test]
+fn unparam_reports_in_position_order() {
+    let pkg = support::typecheck_fixture(
+        "unparam",
+        "example.com/unparam/reportorder",
+        "reportorder/order.go",
+    );
+    let messages = support::run_analyzer(unparam(), &pkg);
+    assert_eq!(
+        messages,
+        vec![
+            "newCond - b is unused",
+            "newCond - result 0 (cond) is never used",
+            "alwaysNil - b is unused",
+            "alwaysNil - result 0 (error) is always nil",
+            "lit$1 - b is unused",
+            "lit$1 - result 0 (cond) is never used",
+            "split - b is unused",
+            "split - result 0 (cond) is never used",
+        ],
+    );
+}
+
 /// "always receives" compares constant *values*, not their printed form.
 ///
 /// `constant.Value.String()` is "a short, quoted (human-readable) form … for
