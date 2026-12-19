@@ -18,8 +18,11 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use guff::ast::{
-    BasicLit, BinaryExpr, CallExpr, Expr, FuncDecl, SelectorExpr, TypeSpec, UnaryExpr,
+    new_ident, ArrayType, BasicLit, BinaryExpr, CallExpr, Expr, FuncDecl, SelectorExpr, TypeSpec, UnaryExpr,
 };
+use guff::position::{FileSet, Pos};
+use guff::printer::{fprint, PrintNode};
+use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::code;
 use guff_analysis::passes::inspect;
@@ -245,35 +248,74 @@ fn is_exp_pkg(pass: &Pass<'_>, ident: &guff::ast::Ident, import_path: &str) -> b
     pkg_path_of_ident(pass, ident).as_deref() == Some(import_path)
 }
 
-/// Structural text for the pieces the `AppendSeq` fix reassembles.
-///
-/// Upstream prints its rebuilt call with `printer.Fprint(buf,
-/// token.NewFileSet(), s)` — a *fresh* FileSet — so the output is structural
-/// rather than a slice of the original source. Only the shapes that reach this
-/// fix are handled; anything else yields `None`, and the finding is reported
-/// without a fix rather than with a guess.
-///
-/// Local on purpose: `expr_text` exists elsewhere in this crate with different
-/// jobs, and folding them together swaps a faithful port for an approximation
-/// of a different one (続き 62).
-fn expr_text(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Ident(id) => Some(id.name.clone()),
-        Expr::BasicLit(lit) => Some(lit.value.clone()),
-        Expr::SelectorExpr(sel) => Some(format!("{}.{}", expr_text(&sel.x)?, sel.sel.name)),
-        _ => None,
-    }
+/// `printer.Fprint(buf, token.NewFileSet(), s)`: upstream prints every
+/// rebuilt call with a *fresh* FileSet (exptostd.go:342-404), so the original
+/// argument nodes carry positions the printer cannot resolve. The output is
+/// structural — any argument expression is printed, comments inside the call
+/// are dropped, and a multi-line argument list collapses onto one line.
+fn print_detached(expr: &Expr) -> Option<String> {
+    let fset = FileSet::new();
+    let mut buf = Vec::new();
+    fprint(&mut buf, &fset, PrintNode::Expr(expr)).ok()?;
+    String::from_utf8(buf).ok()
 }
 
-/// The call's arguments, comma-joined — what upstream feeds to `len(...)`.
-fn call_args_text(call: &CallExpr) -> Option<String> {
-    let parts: Option<Vec<String>> = call.args.iter().map(expr_text).collect();
-    Some(parts?.join(", "))
+/// A hand-built call, as upstream's `&ast.CallExpr{Fun: …, Args: …}` literals
+/// (no parens, no ellipsis unless given).
+fn synthetic_call(fun: Expr, args: Vec<Expr>, ellipsis: Pos) -> Expr {
+    Expr::CallExpr(CallExpr {
+        fun: Box::new(fun),
+        lparen: Pos::default(),
+        args,
+        ellipsis,
+        rparen: Pos::default(),
+        id: 0,
+    })
 }
 
-/// The whole call, as `slices.AppendSeq`'s second argument.
-fn call_text(call: &CallExpr) -> Option<String> {
-    Some(format!("{}({})", expr_text(&call.fun)?, call_args_text(call)?))
+/// `suggestedFixForClear`: `clear(<args>)` replaces the whole call.
+fn clear_fix_text(call: &CallExpr) -> Option<String> {
+    print_detached(&synthetic_call(
+        Expr::Ident(new_ident("clear")),
+        call.args.clone(),
+        call.ellipsis,
+    ))
+}
+
+/// `suggestedFixForKeysOrValues`: `len()` takes the original call's
+/// arguments, and the original call node itself becomes the second argument
+/// of `slices.AppendSeq`.
+fn append_seq_fix_text(call: &CallExpr) -> Option<String> {
+    let make = synthetic_call(
+        Expr::Ident(new_ident("make")),
+        vec![
+            Expr::ArrayType(ArrayType {
+                lbrack: Pos::default(),
+                len: None,
+                elt: Box::new(Expr::Ident(new_ident("FIXME"))),
+                id: 0,
+            }),
+            Expr::BasicLit(BasicLit {
+                value_pos: Pos::default(),
+                value_end: Pos::default(),
+                kind: Some(Token::INT),
+                value: "0".into(),
+                id: 0,
+            }),
+            synthetic_call(Expr::Ident(new_ident("len")), call.args.clone(), Pos::default()),
+        ],
+        Pos::default(),
+    );
+    let fun = Expr::SelectorExpr(SelectorExpr {
+        x: Box::new(Expr::Ident(new_ident("slices"))),
+        sel: new_ident("AppendSeq"),
+        id: 0,
+    });
+    print_detached(&synthetic_call(
+        fun,
+        vec![make, Expr::CallExpr(call.clone())],
+        Pos::default(),
+    ))
 }
 
 fn call_diagnostic(
@@ -282,35 +324,22 @@ fn call_diagnostic(
     sel_name: &str,
     rp: &CallReplacement,
 ) -> Pending {
-    let mut fixes = Vec::new();
-    if rp.kind == CallFixKind::AppendSeq {
-        // Upstream rebuilds the call and prints it with a fresh FileSet
-        // (exptostd.go:364), so the shape is structural: `len()` takes the
-        // original call's arguments, and the whole call becomes the second
-        // argument of `slices.AppendSeq`.
-        if let (Some(args), Some(whole)) = (call_args_text(call), call_text(call)) {
-            fixes.push(SuggestedFix {
-                message: String::new(),
-                text_edits: vec![TextEdit {
-                    pos: call.pos().0 as u32,
-                    end: call.end().0 as u32,
-                    new_text: format!(
-                        "slices.AppendSeq(make([]FIXME, 0, len({args})), {whole})"
-                    ),
-                }],
-            });
-        }
-    }
-    if rp.kind == CallFixKind::Clear {
-        fixes.push(SuggestedFix {
+    let new_text = match rp.kind {
+        CallFixKind::AppendSeq => append_seq_fix_text(call),
+        CallFixKind::Clear => clear_fix_text(call),
+        _ => None,
+    };
+    let fixes = new_text
+        .map(|new_text| SuggestedFix {
             message: String::new(),
             text_edits: vec![TextEdit {
-                pos: call.fun.pos().0 as u32,
-                end: call.fun.end().0 as u32,
-                new_text: "clear".into(),
+                pos: call.pos().0 as u32,
+                end: call.end().0 as u32,
+                new_text,
             }],
-        });
-    }
+        })
+        .into_iter()
+        .collect();
     Pending {
         pos: call.pos().0 as u32,
         end: call.end().0 as u32,
