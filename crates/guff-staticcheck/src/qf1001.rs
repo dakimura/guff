@@ -2,9 +2,10 @@
 //!
 //! Port of `honnef.co/go/tools/quickfix/qf1001`.
 //!
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use guff::ast::Expr;
+use guff::ast::{BinaryExpr, Expr, Ident, ParenExpr, UnaryExpr};
 use guff::node_mask;
 use guff::token::Token;
 use guff::walk::{NodeMask, NodeRef, expr_ref, preorder};
@@ -15,7 +16,7 @@ use guff_analysis::{
 use guff_types::alias::unalias_readonly;
 use guff_types::predicates::is_float;
 
-use crate::render::render_expr;
+use crate::render::render_node;
 
 fn unparen(expr: &Expr) -> &Expr {
     match expr {
@@ -66,193 +67,241 @@ fn has_floats(pass: &Pass<'_>, expr: &Expr) -> bool {
     found
 }
 
-struct RenderedNegation {
-    text: String,
-    top_op: Option<Token>,
-}
-
-/// Render De Morgan negation of `expr` as source text.
-///
-/// When `recursive` is false, parenthesized subexpressions are left as `!(...)`
-/// rather than being rewritten inside. When `simplify_parentheses` is true,
-/// parentheses that are redundant after the recursive rewrite are omitted.
-fn negate_de_morgan(expr: &Expr, recursive: bool, simplify_parentheses: bool) -> String {
-    negate_de_morgan_inner(expr, recursive, simplify_parentheses, None).text
-}
-
-fn negate_de_morgan_inner(
-    expr: &Expr,
-    recursive: bool,
-    simplify_parentheses: bool,
-    parent_op: Option<Token>,
-) -> RenderedNegation {
+/// `astutil.NegateDeMorgan`: the negation as a new tree whose leaves are the
+/// original nodes, positions and all. Synthetic nodes carry no position, as
+/// upstream's `&ast.BinaryExpr{}` / `&ast.UnaryExpr{}` do, so go/printer lays
+/// them out from the leaves.
+fn negate_de_morgan(expr: &Expr, recursive: bool) -> Expr {
     match expr {
         Expr::BinaryExpr(b) => {
-            let (op, rendered_op, nx, ny) = match b.op {
-                Token::EQL => (Token::NEQ, "!=", render_expr(&b.x), render_expr(&b.y)),
-                Token::NEQ => (Token::EQL, "==", render_expr(&b.x), render_expr(&b.y)),
-                Token::LSS => (Token::GEQ, ">=", render_expr(&b.x), render_expr(&b.y)),
-                Token::GTR => (Token::LEQ, "<=", render_expr(&b.x), render_expr(&b.y)),
-                Token::LEQ => (Token::GTR, ">", render_expr(&b.x), render_expr(&b.y)),
-                Token::GEQ => (Token::LSS, "<", render_expr(&b.x), render_expr(&b.y)),
-                Token::LAND => {
-                    let x = negate_de_morgan_inner(
-                        &b.x,
-                        recursive,
-                        simplify_parentheses,
-                        Some(Token::LOR),
-                    );
-                    let y = negate_de_morgan_inner(
-                        &b.y,
-                        recursive,
-                        simplify_parentheses,
-                        Some(Token::LOR),
-                    );
-                    (Token::LOR, "||", x.text, y.text)
-                }
-                Token::LOR => {
-                    let x = negate_de_morgan_inner(
-                        &b.x,
-                        recursive,
-                        simplify_parentheses,
-                        Some(Token::LAND),
-                    );
-                    let y = negate_de_morgan_inner(
-                        &b.y,
-                        recursive,
-                        simplify_parentheses,
-                        Some(Token::LAND),
-                    );
-                    (Token::LAND, "&&", x.text, y.text)
-                }
-                _ => {
-                    return RenderedNegation {
-                        text: format!("!{}", wrap_if_needed(expr)),
-                        top_op: None,
-                    }
-                }
+            let (op, x, y) = match b.op {
+                Token::EQL => (Token::NEQ, (*b.x).clone(), (*b.y).clone()),
+                Token::LSS => (Token::GEQ, (*b.x).clone(), (*b.y).clone()),
+                Token::GTR => (Token::LEQ, (*b.x).clone(), (*b.y).clone()),
+                Token::NEQ => (Token::EQL, (*b.x).clone(), (*b.y).clone()),
+                Token::LEQ => (Token::GTR, (*b.x).clone(), (*b.y).clone()),
+                Token::GEQ => (Token::LSS, (*b.x).clone(), (*b.y).clone()),
+                Token::LAND => (
+                    Token::LOR,
+                    negate_de_morgan(&b.x, recursive),
+                    negate_de_morgan(&b.y, recursive),
+                ),
+                Token::LOR => (
+                    Token::LAND,
+                    negate_de_morgan(&b.x, recursive),
+                    negate_de_morgan(&b.y, recursive),
+                ),
+                // Upstream leaves `out` zero-valued here; a boolean binary
+                // expression under `!` has no other operator.
+                _ => return not(expr.clone()),
             };
-            RenderedNegation {
-                text: format!("{nx} {rendered_op} {ny}"),
-                top_op: Some(op),
-            }
+            Expr::BinaryExpr(BinaryExpr {
+                x: Box::new(x),
+                op_pos: Default::default(),
+                op,
+                y: Box::new(y),
+                id: 0,
+            })
         }
         Expr::ParenExpr(p) => {
             if recursive {
-                let inner = negate_de_morgan_inner(&p.x, true, simplify_parentheses, parent_op);
-                if simplify_parentheses && !needs_parentheses(inner.top_op, parent_op) {
-                    inner
-                } else {
-                    RenderedNegation {
-                        text: format!("({})", inner.text),
-                        top_op: None,
-                    }
-                }
+                paren(negate_de_morgan(&p.x, recursive))
             } else {
-                RenderedNegation {
-                    text: format!("!{}", render_expr(expr)),
-                    top_op: None,
-                }
+                not(expr.clone())
             }
         }
-        Expr::UnaryExpr(u) if u.op == Token::NOT => RenderedNegation {
-            text: render_expr(&u.x),
-            top_op: None,
-        },
-        Expr::UnaryExpr(_) => RenderedNegation {
-            text: format!("!{}", wrap_if_needed(expr)),
-            top_op: None,
-        },
-        _ => RenderedNegation {
-            text: format!("!{}", wrap_if_needed(expr)),
-            top_op: None,
-        },
+        Expr::UnaryExpr(u) if u.op == Token::NOT => (*u.x).clone(),
+        _ => not(expr.clone()),
     }
 }
 
-fn needs_parentheses(child_op: Option<Token>, parent_op: Option<Token>) -> bool {
-    let Some(child_op) = child_op else {
-        return false;
-    };
-    let Some(parent_op) = parent_op else {
-        return false;
-    };
-    precedence(child_op) < precedence(parent_op)
+fn not(x: Expr) -> Expr {
+    Expr::UnaryExpr(UnaryExpr {
+        op_pos: Default::default(),
+        op: Token::NOT,
+        x: Box::new(x),
+        id: 0,
+    })
 }
 
-fn precedence(op: Token) -> u8 {
-    match op {
-        Token::LOR => 1,
-        Token::LAND => 2,
-        Token::EQL | Token::NEQ | Token::LSS | Token::LEQ | Token::GTR | Token::GEQ => 3,
-        _ => 4,
-    }
+fn paren(x: Expr) -> Expr {
+    Expr::ParenExpr(ParenExpr {
+        lparen: Default::default(),
+        x: Box::new(x),
+        rparen: Default::default(),
+        id: 0,
+    })
 }
 
-fn wrap_if_needed(expr: &Expr) -> String {
-    match expr {
-        Expr::Ident(_)
-        | Expr::BasicLit(_)
-        | Expr::SelectorExpr(_)
-        | Expr::CallExpr(_)
-        | Expr::IndexExpr(_)
-        | Expr::ParenExpr(_) => render_expr(expr),
-        _ => format!("({})", render_expr(expr)),
-    }
-}
-
-fn needs_outer_parens(pass: &Pass<'_>, unary_pos: u32) -> bool {
-    // Heuristic: if the `!` sits in an if/for/switch condition or as a binary
-    // operand, keep parentheses so precedence stays correct after rewrite.
-    // Walk files looking for BinaryExpr/IfStmt/ForStmt/SwitchStmt that contain
-    // this unary as a direct child (via position containment of cond/operands).
-    let mut needed = false;
-    let inspect = pass
-        .result_of::<inspect::InspectResult>(inspect::analyzer())
-        .cloned();
-    let Some(inspect) = inspect else {
-        return false;
-    };
-    const WANTED: NodeMask = node_mask!(
-        BinaryExpr,
-        ForStmt,
-        IfStmt,
-        SwitchStmt,
-    );
-    inspect.preorder_typed(WANTED, pass.files(), |node| {
-        if needed {
-            return;
+/// `astutil.CopyExpr` fails on a `*ast.FuncLit` or `*ast.FuncType` anywhere it
+/// descends — everywhere but inside struct and interface types, which it
+/// copies shallowly — and the check then reports nothing at all.
+fn copyable(expr: &Expr) -> bool {
+    let mut ok = true;
+    preorder(expr_ref(expr), |node| {
+        if !ok {
+            return false;
         }
         match node {
-            NodeRef::IfStmt(i) if contains_pos(&i.cond, unary_pos) => needed = true,
-            NodeRef::ForStmt(f) if f.cond.as_ref().is_some_and(|c| contains_pos(c, unary_pos)) => {
-                needed = true;
+            NodeRef::FuncLit(_) | NodeRef::FuncType(_) => {
+                ok = false;
+                false
             }
-            NodeRef::SwitchStmt(s)
-                if s.tag.as_ref().is_some_and(|t| contains_pos(t, unary_pos)) =>
-            {
-                needed = true;
-            }
-            NodeRef::BinaryExpr(b)
-                if contains_pos(&b.x, unary_pos) || contains_pos(&b.y, unary_pos) =>
-            {
-                // Only force parens when this unary is a *direct* operand of another binary.
-                if is_unary_not_at(&b.x, unary_pos) || is_unary_not_at(&b.y, unary_pos) {
-                    needed = true;
-                }
-            }
-            _ => {}
+            NodeRef::StructType(_) | NodeRef::InterfaceType(_) => false,
+            _ => true,
         }
     });
-    needed
+    ok
 }
 
-fn contains_pos(expr: &Expr, pos: u32) -> bool {
-    expr.pos().0 as u32 <= pos && pos < expr.end().0 as u32
+/// Every expression directly below `e`, in the places `astutil.Apply` visits.
+///
+/// Struct and interface types are not entered: their field types are not
+/// rewritten here. Upstream strips parentheses there too, and — because
+/// `CopyExpr` copies those types and an IndexListExpr's `Indices` shallowly —
+/// does so in the original tree, so even its unsimplified renders lose them.
+/// That side effect is not reproduced.
+fn for_each_child_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
+    match e {
+        Expr::CompositeLit(c) => {
+            if let Some(t) = c.ty.as_deref_mut() {
+                f(t);
+            }
+            c.elts.iter_mut().for_each(|x| f(x));
+        }
+        Expr::ParenExpr(p) => f(&mut p.x),
+        Expr::SelectorExpr(s) => f(&mut s.x),
+        Expr::IndexExpr(i) => {
+            f(&mut i.x);
+            f(&mut i.index);
+        }
+        Expr::IndexListExpr(i) => {
+            f(&mut i.x);
+            i.indices.iter_mut().for_each(|x| f(x));
+        }
+        Expr::SliceExpr(s) => {
+            f(&mut s.x);
+            for x in [&mut s.low, &mut s.high, &mut s.max].into_iter().flatten() {
+                f(x);
+            }
+        }
+        Expr::TypeAssertExpr(t) => {
+            f(&mut t.x);
+            if let Some(ty) = t.ty.as_deref_mut() {
+                f(ty);
+            }
+        }
+        Expr::CallExpr(c) => {
+            f(&mut c.fun);
+            c.args.iter_mut().for_each(|x| f(x));
+        }
+        Expr::StarExpr(s) => f(&mut s.x),
+        Expr::UnaryExpr(u) => f(&mut u.x),
+        Expr::BinaryExpr(b) => {
+            f(&mut b.x);
+            f(&mut b.y);
+        }
+        Expr::KeyValueExpr(kv) => {
+            f(&mut kv.key);
+            f(&mut kv.value);
+        }
+        Expr::ArrayType(a) => {
+            if let Some(l) = a.len.as_deref_mut() {
+                f(l);
+            }
+            f(&mut a.elt);
+        }
+        Expr::MapType(m) => {
+            f(&mut m.key);
+            f(&mut m.value);
+        }
+        Expr::ChanType(c) => f(&mut c.value),
+        Expr::Ellipsis(el) => {
+            if let Some(x) = el.elt.as_deref_mut() {
+                f(x);
+            }
+        }
+        Expr::BadExpr(_)
+        | Expr::Ident(_)
+        | Expr::BasicLit(_)
+        | Expr::FuncLit(_)
+        | Expr::StructType(_)
+        | Expr::FuncType(_)
+        | Expr::InterfaceType(_) => {}
+    }
 }
 
-fn is_unary_not_at(expr: &Expr, pos: u32) -> bool {
-    matches!(expr, Expr::UnaryExpr(u) if u.op == Token::NOT && u.op_pos.0 as u32 == pos)
+fn placeholder() -> Expr {
+    Expr::Ident(Ident::new_ident("_"))
+}
+
+/// One `astutil.Apply` pass of `SimplifyParentheses`'s `post`: bottom-up, drop
+/// every `ParenExpr`, and turn `x op (y op z)` into `(x op y) op z` — for any
+/// operator, associative or not, as upstream does. Returns whether anything
+/// changed.
+fn simplify_pass(e: &mut Expr) -> bool {
+    let mut changed = false;
+    for_each_child_mut(e, &mut |c| changed |= simplify_pass(c));
+    if let Expr::ParenExpr(p) = e {
+        let x = std::mem::replace(&mut *p.x, placeholder());
+        *e = x;
+        changed = true;
+    }
+    let rotate = matches!(e, Expr::BinaryExpr(b) if matches!(&*b.y, Expr::BinaryExpr(r) if r.op == b.op));
+    if rotate {
+        let Expr::BinaryExpr(mut root) = std::mem::replace(e, placeholder()) else {
+            unreachable!()
+        };
+        let Expr::BinaryExpr(mut pivot) = std::mem::replace(&mut *root.y, placeholder()) else {
+            unreachable!()
+        };
+        root.y = std::mem::replace(&mut pivot.x, Box::new(placeholder()));
+        pivot.x = Box::new(Expr::BinaryExpr(root));
+        *e = Expr::BinaryExpr(pivot);
+        changed = true;
+    }
+    changed
+}
+
+/// `astutil.SimplifyParentheses`. go/printer puts back the parentheses the
+/// operator precedences need.
+fn simplify_parentheses(mut e: Expr) -> Expr {
+    while simplify_pass(&mut e) {}
+    e
+}
+
+/// The `!` expressions whose parent is a binary expression or the condition /
+/// tag of an `if`, `for` or `switch` — `c.Parent().Node()` in upstream, so a
+/// `!` under a `ParenExpr` or a call does not count.
+fn wrapped_nots(inspect: &inspect::InspectResult, pass: &Pass<'_>) -> HashSet<i64> {
+    let mut out = HashSet::new();
+    let mut add = |e: &Expr| {
+        if let Expr::UnaryExpr(u) = e {
+            if u.op == Token::NOT {
+                out.insert(u.op_pos.0);
+            }
+        }
+    };
+    const WANTED: NodeMask = node_mask!(BinaryExpr, ForStmt, IfStmt, SwitchStmt);
+    inspect.preorder_typed(WANTED, pass.files(), |node| match node {
+        NodeRef::IfStmt(i) => add(&i.cond),
+        NodeRef::ForStmt(f) => {
+            if let Some(c) = &f.cond {
+                add(c);
+            }
+        }
+        NodeRef::SwitchStmt(s) => {
+            if let Some(t) = &s.tag {
+                add(t);
+            }
+        }
+        NodeRef::BinaryExpr(b) => {
+            add(&b.x);
+            add(&b.y);
+        }
+        _ => {}
+    });
+    out
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -261,6 +310,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .ok_or_else(|| "QF1001 requires inspect analyzer".to_string())?
         .clone();
 
+    let wrapped = wrapped_nots(&inspect, pass);
     let mut pending: Vec<(u32, u32, Vec<(String, String)>)> = Vec::new();
     inspect.preorder_typed(node_mask!(UnaryExpr), pass.files(), |node| {
         let NodeRef::UnaryExpr(u) = node else {
@@ -277,15 +327,23 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if has_floats(pass, inner) {
             return;
         }
-        let bn = negate_de_morgan(inner, false, false);
-        let bnr = negate_de_morgan(inner, true, false);
-        let bns = negate_de_morgan(inner, false, true);
-        let bnrs = negate_de_morgan(inner, true, true);
-        let wrap = needs_outer_parens(pass, u.op_pos.0 as u32);
-        let bn = if wrap { format!("({bn})") } else { bn };
-        let bnr = if wrap { format!("({bnr})") } else { bnr };
-        let bns = if wrap { format!("({bns})") } else { bns };
-        let bnrs = if wrap { format!("({bnrs})") } else { bnrs };
+        if !copyable(inner) {
+            return;
+        }
+        let n = negate_de_morgan(inner, false);
+        let nr = negate_de_morgan(inner, true);
+        let ns = simplify_parentheses(n.clone());
+        let nrs = simplify_parentheses(nr.clone());
+        // Always parenthesise under a binary expression or an if/for/switch
+        // header; go/printer strips the redundant ones when the file is
+        // formatted.
+        let wrap = wrapped.contains(&u.op_pos.0);
+        let render = |e: Expr| render_node(pass, &if wrap { paren(e) } else { e });
+        let (Some(bn), Some(bnr), Some(bns), Some(bnrs)) =
+            (render(n), render(nr), render(ns), render(nrs))
+        else {
+            return;
+        };
         // Upstream's fix list, literally: the plain form always, the
         // simplified one when simplifying changes the text, and the recursive
         // pair only when recursion changes it — compared against `bn` /
@@ -348,32 +406,10 @@ pub fn analyzer() -> &'static Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use guff::parser_interface::parse_expr;
     use guff_analysis::validate;
 
     #[test]
     fn qf1001_validates() {
         assert!(validate(&[analyzer()]).is_ok());
-    }
-
-    #[test]
-    fn recursive_fix_can_simplify_redundant_parentheses() {
-        let expr = parse_expr("!(a && (b || c))").unwrap();
-        let Expr::UnaryExpr(u) = expr else {
-            panic!("expected unary expression");
-        };
-        let inner = unparen(&u.x);
-        assert_eq!(negate_de_morgan(inner, true, false), "!a || (!b && !c)");
-        assert_eq!(negate_de_morgan(inner, true, true), "!a || !b && !c");
-    }
-
-    #[test]
-    fn simplified_parentheses_preserve_precedence() {
-        let expr = parse_expr("!(a || (b && c))").unwrap();
-        let Expr::UnaryExpr(u) = expr else {
-            panic!("expected unary expression");
-        };
-        let inner = unparen(&u.x);
-        assert_eq!(negate_de_morgan(inner, true, true), "!a && (!b || !c)");
     }
 }

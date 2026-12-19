@@ -8,6 +8,44 @@
 # guff must change nothing either.
 # golangci-lint: 2.16.0
 
+--- a/qf1001/applied/applied.go
++++ b/qf1001/applied/applied.go
+@@ -8,10 +8,10 @@
+ 
+ 	// A single fix each, so `--fix` applies them: go/printer's spacing, not
+ 	// the source's.
+-	_ = !(e+f > g && a)
+-	_ = !(e + f > g*2 || id(a))
+-	_ = id(!(e+f > g && a))
+-	if !(a && e*f == g) {
++	_ = e+f <= g || !a
++	_ = e+f <= g*2 && !id(a)
++	_ = id(e+f <= g || !a)
++	if !a || e*f != g {
+ 	}
+-	_ = !(a && b)
++	_ = !a || !b
+ }
+--- a/qf1001/simplify/simplify.go
++++ b/qf1001/simplify/simplify.go
+@@ -9,7 +9,7 @@
+ 	// Parentheses the non-recursive form keeps and "& simplify" drops.
+ 	_ = !((a) && b)
+ 	_ = !(a || (b))
+-	_ = !(((a)) && (b))
++	_ = !((a) && (b))
+ 	_ = !(id((a)) && b)
+ 	_ = !((e < f) && c)
+ 	_ = !(a && (b || c))
+@@ -32,7 +32,7 @@
+ 	}
+ 	_ = c && !((a) && b)
+ 	_ = !((a) && b) == c
+-	if (!((a) && b)) {
++	if !((a) && b) {
+ 	}
+ 	_ = id(!((a) && b))
+ 
 --- a/qf1002/bad/bad.go
 +++ b/qf1002/bad/bad.go
 @@ -4,18 +4,18 @@
