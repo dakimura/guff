@@ -65,7 +65,7 @@ struct HtmlIssue<'a> {
     #[serde(rename = "Linter")]
     linter: &'a str,
     #[serde(rename = "Code")]
-    code: &'a str,
+    code: String,
 }
 
 impl<'a> HtmlIssue<'a> {
@@ -80,9 +80,8 @@ impl<'a> HtmlIssue<'a> {
             title: issue.text.trim(),
             pos,
             linter: &issue.from_linter,
-            // `strings.Join(SourceLines, "\n")`. guff keeps one source line
-            // (see the multi-line `SourceLines` residual in COMPAT-HARDENING).
-            code: issue.source_line.as_deref().unwrap_or(""),
+            // `strings.Join(SourceLines, "\n")`.
+            code: issue.source_lines.as_deref().map(|l| l.join("\n")).unwrap_or_default(),
         }
     }
 }
@@ -102,7 +101,8 @@ mod tests {
             filename: "path/to/filea.go".into(),
             line,
             column,
-            source_line: source.map(Into::into),
+            source_lines: source.map(|s| vec![s.into()]),
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

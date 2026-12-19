@@ -73,6 +73,7 @@ fn check_gen_decl(g: &GenDecl, failures: &mut Vec<Failure>) {
     // `compat/fuzz.py`'s `littype` mutation writes the second form from the
     // first, which is how this surfaced (COMPAT-HARDENING §4, 2026-08-13).
     let pos = g.tok_pos.0 as u32;
+    let end = guff::commentmap::node_end(NodeRef::GenDecl(g)).0 as u32;
     match tok {
         Token::TYPE => {
             // Upstream looks at `n.Specs[0]` only and stops descending.
@@ -82,6 +83,7 @@ fn check_gen_decl(g: &GenDecl, failures: &mut Vec<Failure>) {
             if let Some(kind) = builtin_kind(&name.name) {
                 add_failure(
                     pos,
+                    end,
                     failures,
                     format!("redefinition of the built-in {} {}", kind, name.name),
                 );
@@ -96,6 +98,7 @@ fn check_gen_decl(g: &GenDecl, failures: &mut Vec<Failure>) {
                     if let Some(kind) = builtin_kind(&name.name) {
                         add_failure(
                             pos,
+                            end,
                             failures,
                             format!("redefinition of the built-in {} {}", kind, name.name),
                         );
@@ -116,6 +119,7 @@ fn check_func_decl(f: &FuncDecl, failures: &mut Vec<Failure>) {
         // `Pos()` is `Type.Pos()`, the `func` keyword, not the name.
         add_failure(
             f.ty.pos().0 as u32,
+            guff::commentmap::node_end(NodeRef::FuncDecl(f)).0 as u32,
             failures,
             format!(
                 "redefinition of the built-in {} {}",
@@ -141,6 +145,7 @@ fn check_func_type(ft: &FuncType, failures: &mut Vec<Failure>) {
             if let Some(kind) = builtin_kind(&name.name) {
                 add_failure(
                     name.name_pos.0 as u32,
+                    name.end().0 as u32,
                     failures,
                     format!(
                         "redefinition of the built-in {} {}",
@@ -170,14 +175,17 @@ fn check_assign(assign: &AssignStmt, failures: &mut Vec<Failure>) {
             }
             _ => format!("redefinition of the built-in {kind} {name}"),
         };
-        add_failure(name_pos.0 as u32, failures, msg);
+        // Upstream's node is the whole AssignStmt.
+        let end = guff::commentmap::node_end(NodeRef::AssignStmt(assign)).0 as u32;
+        add_failure(name_pos.0 as u32, end, failures, msg);
     }
 }
 
-fn add_failure(pos: u32, failures: &mut Vec<Failure>, message: String) {
+fn add_failure(pos: u32, end: u32, failures: &mut Vec<Failure>, message: String) {
     failures.push(Failure {
         rule: "redefines-builtin-id",
         pos,
+        end: Some(end),
         message,
         ..Failure::default()
     });

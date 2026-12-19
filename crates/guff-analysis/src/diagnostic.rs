@@ -26,12 +26,38 @@ pub struct Diagnostic {
     /// revive's `line-length-limit` and `file-length-limit` are the instances —
     /// both set `Column: 0`, which no offset resolves to (offsets are 1-based).
     pub column: Option<u32>,
+    /// `result.Issue.LineRange`: the first and last line of the code the
+    /// issue is about, which golangci's `SourceCode` processor reads into
+    /// `SourceLines` and the json printer shows.
+    ///
+    /// Not part of `analysis.Diagnostic`, for the same reason as
+    /// [`Self::column`]: only the golangci wrappers that build a
+    /// `result.Issue` by hand set `LineRange`, and nothing derives it from
+    /// `End`. They are revive (always: `Start.Line..End.Line`, but
+    /// `Start.Line..Start.Line` for `exported`), dupl (always, the fragment's
+    /// lines) and gosec (only when gosec's `Line` is `"N-M"`, i.e. its node
+    /// spans lines). `None` everywhere else: `SourceLines` is then the issue's
+    /// own line, and the json printer omits `LineRange`.
+    ///
+    /// Lines, not positions, because each wrapper counts them its own way and
+    /// golangci's `FilenameUnadjuster` maps back `Pos` but never `LineRange`:
+    /// revive's are `//line`-adjusted (`fset.Position`), dupl's and gosec's
+    /// are the physical file's (dupl reads the file itself, gosec calls
+    /// `token.File.Line`).
+    pub line_range: Option<LineRange>,
     /// Optional link to additional documentation.
     pub url: String,
     /// Optional quick fixes for the diagnostic.
     pub suggested_fixes: Vec<SuggestedFix>,
     /// Optional secondary locations.
     pub related: Vec<RelatedInformation>,
+}
+
+/// `result.Range`: an inclusive span of 1-based lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LineRange {
+    pub from: i64,
+    pub to: i64,
 }
 
 /// A suggested code change for a diagnostic.

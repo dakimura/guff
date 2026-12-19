@@ -213,7 +213,8 @@ pub fn issues_from_package_errors(packages: &[Arc<Package>], base: &Path) -> Vec
                 filename,
                 line,
                 column,
-                source_line: None,
+                source_lines: None,
+                line_range: None,
                 fixes: Vec::new(),
                 diagnostic: guff_analysis::Diagnostic::default(),
             });
@@ -376,7 +377,8 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
                 filename: spec.file,
                 line: spec.line,
                 column: spec.column,
-                source_line: None,
+                source_lines: None,
+                line_range: None,
                 fixes: Vec::new(),
                 diagnostic: guff_analysis::Diagnostic::default(),
             });
@@ -749,7 +751,8 @@ mod tests {
             filename: "a.go".into(),
             line: 1,
             column: 1,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: guff_analysis::Diagnostic::default(),
         };

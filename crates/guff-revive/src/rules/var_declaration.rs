@@ -63,15 +63,18 @@ fn check_value_spec(pass: &Pass<'_>, vs: &ValueSpec, failures: &mut Vec<Failure>
     let ty = vs.ty.as_ref().expect("checked");
     let rhs = &vs.values[0];
     if is_zero_rhs(pass, rhs, ty) {
-        failures.push(Failure::new(
+        failures.push(Failure {
+            end: Some(rhs.end().0 as u32),
+            ..Failure::new(
             "var-declaration",
             rhs.pos().0 as u32,
             format!(
                 "should drop = {} from declaration of var {}; it is the zero value",
                 expr_lit(rhs),
                 name.name
-            ),
-        ));
+            )
+            )
+        });
         return;
     }
     if is_interface_type_expr(ty) {
@@ -153,15 +156,18 @@ fn check_value_spec(pass: &Pass<'_>, vs: &ValueSpec, failures: &mut Vec<Failure>
             return;
         }
     }
-    failures.push(Failure::new(
+    failures.push(Failure {
+        end: Some(ty.end().0 as u32),
+        ..Failure::new(
         "var-declaration",
         ty.pos().0 as u32,
         format!(
             "should omit type {} from declaration of var {}; it will be inferred from the right-hand side",
             crate::util::render_node(pass, ty),
             name.name
-        ),
-    ));
+        )
+        )
+    });
 }
 
 /// Reports whether any identifier in `expr` resolves to something declared in

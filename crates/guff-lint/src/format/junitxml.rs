@@ -82,7 +82,8 @@ impl Formatter for JunitXmlFormatter {
                     issue.from_linter,
                     issue.filename,
                     issue.line,
-                    issue.source_line.as_deref().unwrap_or(""),
+                    // `strings.Join(issue.SourceLines, "\n")`.
+                    issue.source_lines.as_deref().map(|l| l.join("\n")).unwrap_or_default(),
                 );
                 emit_cdata(&mut out, &details);
                 out.push_str("</failure>\n    </testcase>");
@@ -169,7 +170,8 @@ mod tests {
             filename: file.into(),
             line,
             column: col,
-            source_line: source.map(Into::into),
+            source_lines: source.map(|s| vec![s.into()]),
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

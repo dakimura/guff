@@ -223,13 +223,41 @@ pub struct Issue {
     pub filename: String,
     pub line: i64,
     pub column: i64,
-    pub source_line: Option<String>,
+    /// `SourceLines`: the lines of [`Self::line_range`] (or the issue's own
+    /// line without one), read once the issues are filtered. `None` until
+    /// then, and when a line cannot be read — golangci's `SourceCode` keeps
+    /// the issue without any lines if one of the range fails.
+    pub source_lines: Option<Vec<String>>,
+    /// `LineRange` ([`Diagnostic::line_range`]). Its own field, not read
+    /// from [`Self::diagnostic`], because a cache hit rebuilds the issue
+    /// without a whole diagnostic.
+    pub line_range: Option<guff_analysis::LineRange>,
     pub diagnostic: Diagnostic,
     /// `Issue.SuggestedFixes`: the diagnostic's fixes resolved to byte
     /// offsets in a file, as `goanalysis.buildIssues` leaves them. This, not
     /// `diagnostic.suggested_fixes`, is what `--fix` applies and the json
     /// printer shows — it is also the only form a cache hit can restore.
     pub fixes: Vec<guff_runner::ResolvedFix>,
+}
+
+impl Issue {
+    /// `result.Issue.GetLineRange`: [`Self::line_range`], or the issue's own
+    /// line when it has none or its `From` is 0.
+    pub fn get_line_range(&self) -> guff_analysis::LineRange {
+        match self.line_range {
+            Some(r) if r.from != 0 => r,
+            _ => guff_analysis::LineRange { from: self.line, to: self.line },
+        }
+    }
+
+    /// The source line at [`Self::line`], when [`Self::source_lines`] already
+    /// holds it — the first of them, unless the range starts elsewhere.
+    pub fn source_line_at_pos(&self) -> Option<&str> {
+        if self.get_line_range().from != self.line {
+            return None;
+        }
+        self.source_lines.as_ref()?.first().map(String::as_str)
+    }
 }
 
 /// Compiled issue filter built from `issues` + `severity` config.
@@ -452,7 +480,6 @@ impl IssueFilter {
                 (String::new(), 0, 0)
             };
             let column = diag.column.map_or(column, i64::from);
-            let source_line = None; // filled lazily in apply / for printing
             // Match golangci: when the pass/check name differs from the linter
             // name, prefix Text (`inline: …`, `SA1004: …`, category for suites).
             let text = format_issue_text(&from_linter, &analyzer, &diag.category, &diag.message);
@@ -464,7 +491,8 @@ impl IssueFilter {
                 filename: filename.clone(),
                 line,
                 column,
-                source_line,
+                source_lines: None, // filled lazily in apply / for printing
+                line_range: diag.line_range,
                 fixes: guff_runner::resolve_fixes(fset, diag),
                 diagnostic: diag.clone(),
             });
@@ -503,7 +531,8 @@ impl IssueFilter {
                     filename: rel_file,
                     line: rel_line,
                     column: rel_col,
-                    source_line: None,
+                    source_lines: None,
+                    line_range: None,
                     // No fixes: upstream builds this issue with only
                     // FromLinter/Text/Pos/Pkg. Cloning the primary's
                     // `suggested_fixes` here would hand `--fix` the same edits
@@ -846,12 +875,12 @@ impl IssueFilter {
         preload_source_files(
             issues
                 .iter()
-                .filter(|i| i.source_line.is_none() && i.line > 0)
+                .filter(|i| i.source_lines.is_none() && i.line > 0)
                 .map(|i| i.filename.as_str()),
         );
         for issue in &mut issues {
-            if issue.source_line.is_none() {
-                issue.source_line = read_source_line(&issue.filename, issue.line);
+            if issue.source_lines.is_none() {
+                issue.source_lines = read_source_lines(&issue.filename, issue.get_line_range());
             }
         }
 
@@ -890,7 +919,7 @@ impl IssueFilter {
                 .zip(&first)
                 .filter(|(issue, k)| {
                     k.is_some_and(|k| rules[k].source.is_some())
-                        && issue.source_line.is_none()
+                        && issue.source_line_at_pos().is_none()
                         && issue.line > 0
                 })
                 .map(|(issue, _)| issue.filename.as_str()),
@@ -957,8 +986,8 @@ impl CompiledRule {
             // don't force a full-tree source preload when only a few rules use
             // `source:` (e.g. prometheus godot).
             let owned;
-            let line = if let Some(ref l) = issue.source_line {
-                l.as_str()
+            let line = if let Some(l) = issue.source_line_at_pos() {
+                l
             } else {
                 owned = read_source_line(&issue.filename, issue.line).unwrap_or_default();
                 owned.as_str()
@@ -1370,6 +1399,30 @@ fn read_source_line(filename: &str, line: i64) -> Option<String> {
     guard.get(filename)?.as_ref()?.line(idx).map(str::to_string)
 }
 
+/// `SourceCode.transform`: lines `range.from..=range.to` of `filename`, or
+/// `None` as soon as one of them cannot be read (upstream logs a warning and
+/// keeps the issue without `SourceLines`).
+fn read_source_lines(filename: &str, range: guff_analysis::LineRange) -> Option<Vec<String>> {
+    if filename.is_empty() || range.from <= 0 {
+        return None;
+    }
+    // An empty range (`To < From`) reads nothing: upstream's loop does not
+    // run and `SourceLines` stays nil.
+    if range.to < range.from {
+        return None;
+    }
+    let cache = source_cache();
+    let mut guard = cache.lock().ok()?;
+    if !guard.contains_key(filename) {
+        let text = read_source_text(filename);
+        guard.insert(filename.to_string(), text);
+    }
+    let text = guard.get(filename)?.as_ref()?;
+    (range.from..=range.to)
+        .map(|line| text.line(line as usize - 1).map(str::to_string))
+        .collect()
+}
+
 /// A whole source file and where each of its lines starts, so that a line is
 /// sliced out in O(1). Walking the newlines up to the line on every call cost
 /// ~4.6µs an issue on cluster-api's test files (650 printed issues, 3ms
@@ -1529,7 +1582,8 @@ pub fn issue_from_cached(
         filename: filename.to_string(),
         line,
         column,
-        source_line: None,
+        source_lines: None,
+        line_range: None,
         fixes: Vec::new(),
         diagnostic: Diagnostic {
             message: message.to_string(),
@@ -1557,6 +1611,7 @@ pub fn issues_from_cached_diagnostic(d: guff_runner::CachedDiagnostic, out: &mut
         &d.severity,
     );
     issue.fixes = d.fixes;
+    issue.line_range = d.line_range.map(|(from, to)| guff_analysis::LineRange { from, to });
     let primary = issue.clone();
     out.push(issue);
     for info in d.related {
@@ -1575,7 +1630,8 @@ pub fn issues_from_cached_diagnostic(d: guff_runner::CachedDiagnostic, out: &mut
             filename,
             line,
             column,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: info.message,
@@ -1734,6 +1790,48 @@ mod tests {
     }
 
     #[test]
+    fn read_source_lines_reads_the_whole_range_or_nothing() {
+        let dir = std::env::temp_dir().join(format!(
+            "guff-srclines-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let crlf = dir.join("crlf.go");
+        std::fs::write(&crlf, "package p\r\n\r\nfunc f() {\r\n}\r\n").unwrap();
+        let crlf = crlf.to_str().unwrap();
+        let r = |from, to| guff_analysis::LineRange { from, to };
+        assert_eq!(
+            read_source_lines(crlf, r(3, 4)),
+            Some(vec!["func f() {".to_string(), "}".to_string()])
+        );
+        assert_eq!(read_source_lines(crlf, r(1, 1)), Some(vec!["package p".to_string()]));
+        // `SourceCode.transform` keeps the issue without lines as soon as one
+        // line of the range is missing.
+        assert_eq!(read_source_lines(crlf, r(3, 9)), None);
+        assert_eq!(read_source_lines(crlf, r(0, 1)), None);
+        assert_eq!(read_source_lines(crlf, r(4, 3)), None);
+    }
+
+    #[test]
+    fn get_line_range_falls_back_to_the_issue_line() {
+        let mut issue = issue("revive", "a.go", "t");
+        issue.line = 7;
+        let r = |from, to| guff_analysis::LineRange { from, to };
+        assert_eq!(issue.get_line_range(), r(7, 7));
+        issue.line_range = Some(r(0, 9));
+        assert_eq!(issue.get_line_range(), r(7, 7));
+        issue.line_range = Some(r(7, 9));
+        assert_eq!(issue.get_line_range(), r(7, 9));
+        issue.source_lines = Some(vec!["a".into(), "b".into(), "c".into()]);
+        assert_eq!(issue.source_line_at_pos(), Some("a"));
+        // gosec's range can start on another line than `Pos` (a `//line`
+        // file): the line at `Pos` is then not the first of them.
+        issue.line_range = Some(r(5, 7));
+        assert_eq!(issue.source_line_at_pos(), None);
+    }
+
+    #[test]
     fn read_source_line_reads_files_like_str_lines() {
         let dir = std::env::temp_dir().join(format!(
             "guff-srcline-{}-{:?}",
@@ -1794,7 +1892,8 @@ mod tests {
             filename: file.into(),
             line: 1,
             column: 1,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

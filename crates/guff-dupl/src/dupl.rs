@@ -72,6 +72,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             // gives 1, which is a difference the finding-set diff does not key
             // on and the check-level golden does.
             column: Some(0),
+            // `LineRange: &result.Range{From: LineStart, To: LineEnd}`: the
+            // whole fragment becomes the issue's `SourceLines`.
+            line_range: Some(guff_analysis::LineRange {
+                from: issue.from.line_start as i64,
+                to: issue.from.line_end as i64,
+            }),
             message: msg,
             ..Diagnostic::default()
         });

@@ -99,6 +99,7 @@ fn check_func(pass: &Pass<'_>, f: &FuncDecl, failures: &mut Vec<Failure>) {
         failures.push(Failure {
             rule: "unexported-return",
             pos: ty_expr.pos().0 as u32,
+            end: Some(ty_expr.end().0 as u32),
             message: format!(
                 "exported {thing} {} returns unexported type {}, which can be annoying to use",
                 f.name.name,

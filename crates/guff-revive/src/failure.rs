@@ -33,6 +33,17 @@ pub struct Failure {
     /// Defaults to `pos` — `ReplacementLine` is one line, but the node it
     /// replaces need not be.
     pub replacement_end: Option<u32>,
+    /// `Position.End` — the end of the failure's `Node` — where it is on a
+    /// later line than `pos`. golangci's revive wrapper reports
+    /// `LineRange{Start.Line, End.Line}`, which becomes the issue's
+    /// `SourceLines`. `None` means the node ends on `pos`'s line.
+    ///
+    /// DEFERRED: only the default rules (revive's `defaultRules`) whose node
+    /// can span lines set it, plus early-return, which shares the ifelse
+    /// framework; a non-default rule reporting a multi-line node
+    /// (function-length, cognitive-complexity, …) still gets a one-line
+    /// range. See COMPAT-HARDENING 2026-12-19.
+    pub end: Option<u32>,
 }
 
 impl Failure {
@@ -46,6 +57,7 @@ impl Failure {
             column: None,
             replacement_line: None,
             replacement_end: None,
+            end: None,
         }
     }
 
@@ -64,6 +76,7 @@ impl Failure {
             column: Some(column),
             replacement_line: None,
             replacement_end: None,
+            end: None,
         }
     }
 
@@ -82,6 +95,7 @@ impl Failure {
             column: None,
             replacement_line: None,
             replacement_end: None,
+            end: None,
         }
     }
 

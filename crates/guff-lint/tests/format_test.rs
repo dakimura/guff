@@ -32,7 +32,8 @@ fn sample_issue() -> Issue {
         filename: "/tmp/bad.go".into(),
         line: 3,
         column: 1,
-        source_line: None,
+        source_lines: None,
+        line_range: None,
         fixes: Vec::new(),
         diagnostic: Diagnostic {
             message: "Error return value is not checked".into(),

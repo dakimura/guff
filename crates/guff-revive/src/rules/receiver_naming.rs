@@ -69,11 +69,13 @@ fn check_method(
     // Upstream's failures carry the FuncDecl, so every receiver-naming report
     // lands on the `func` keyword rather than on the receiver name.
     let pos = f.ty.func.0 as u32;
+    let end = Some(guff::commentmap::node_end(NodeRef::FuncDecl(f)).0 as u32);
 
     if is_blank(name) {
         failures.push(Failure {
             rule: "receiver-naming",
             pos,
+            end,
             message: "receiver name should not be an underscore, omit the name if it is unused"
                 .into(),
                 ..Failure::default()
@@ -85,6 +87,7 @@ fn check_method(
         failures.push(Failure {
             rule: "receiver-naming",
             pos,
+            end,
             message: "receiver name should be a reflection of its identity; don't use generic names such as \"this\" or \"self\"".into(),
             ..Failure::default()
         });
@@ -100,6 +103,7 @@ fn check_method(
             failures.push(Failure {
                 rule: "receiver-naming",
                 pos,
+                end,
                 message: format!(
                     "receiver name {} should be consistent with previous receiver name {} for {}",
                     name.name, prev, recv_type

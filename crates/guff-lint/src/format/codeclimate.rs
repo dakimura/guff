@@ -58,7 +58,7 @@ fn fingerprint(issue: &Issue) -> String {
     let mut h = Md5::new();
     h.update(issue.filename.as_bytes());
     h.update(issue.text.as_bytes());
-    if let Some(line) = &issue.source_line {
+    if let Some(line) = issue.source_lines.as_ref().and_then(|l| l.first()) {
         h.update(line.as_bytes());
     }
     let mut hex = String::with_capacity(32);
@@ -102,7 +102,8 @@ mod tests {
             filename: file.into(),
             line,
             column: 1,
-            source_line: src.map(Into::into),
+            source_lines: src.map(|s| vec![s.into()]),
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

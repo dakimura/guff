@@ -40465,7 +40465,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - junit-xml: Go の `encoding/xml`（`Indent("", "  ")`）の出力を手で書いた。属性値は `EscapeString`（`"`→`&#34;`、`'`→`&#39;`、tab・改行は数値参照、範囲外の文字は U+FFFD）。details は CDATA で、`]]>` は分割する。suite はパスのバイト順。`classname` は `token.Position.String`（列 0 なら `file:line`）。**ルートの後に改行が無い**ので、件数要約は `</testsuites>` の直後に続く（上流と同じ）。0 件なら `<testsuites></testsuites>`。`extended` は config の `output.formats.junit-xml.extended` から読む（`OutputSpec.extended`）。
 - 測定: scratch（3 linter、`[`・`'`・`"`・`|`・`<&>` を含むファイル名・文言、`severity` の rules で `Info`／`warning`／未知の値）で、`--out-format teamcity`・`--out-format junit-xml`・config の `junit-xml: {path: out/junit.xml, extended: true}` の 3 通りとも、2.16.0 の stdout（件数要約込み）と出力ファイルがバイト一致した。上流の `TestTeamCity_Print`・`TestTeamCity_cutVal` を単体テストに転記し、CLI の e2e を `tests/format_test.rs` に足した。
 - `extended` は mapstructure の弱い型変換に合わせ、`"true"`・`1` も真と読む（事前レビューが 2.16.0 で実測）。`ParseBool` が拒む文字列（`yes` など）で上流は config の読み込みに失敗するが、guff は偽として続ける。
-- 残差（事前レビューが実測。どれも既存の形式にも共通で、この PR の新規ではない）: (a) junit の `Details:` は上流では `LineRange` の全行（dupl・revive の `empty-block`・gosec が複数行）を `\n` で繋ぐが、guff の `Issue` は 1 行の `source_line` しか持たない（json の `SourceLines` も同じく 1 行）。(b) 複数の format の出力順は上流が固定順（text→json→tab→html→checkstyle→code-climate→junit-xml→teamcity→sarif）、guff は config の順。(c) 上流は `path` が空の format を出さない（全部空なら text）が、guff は stdout に出す。
+- 残差（事前レビューが実測。どれも既存の形式にも共通で、この PR の新規ではない）: (a) junit の `Details:` は上流では `LineRange` の全行（dupl・revive の `empty-block`・gosec が複数行）を `\n` で繋ぐが、guff の `Issue` は 1 行の `source_line` しか持たない（json の `SourceLines` も同じく 1 行）。（2026-12-19 に解消。`LineRange` の項）(b) 複数の format の出力順は上流が固定順（text→json→tab→html→checkstyle→code-climate→junit-xml→teamcity→sarif）、guff は config の順。(c) 上流は `path` が空の format を出さない（全部空なら text）が、guff は stdout に出す。
 - 残り: code-climate（`Fingerprint` に md5 が要る）と html（テンプレート埋め込み）。
 
 ### 2026-12-17 — 出力フォーマット code-climate を実装、json・sarif の HTML エスケープを修正
@@ -40480,7 +40480,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 
 - `pkg/printers/html.go`（v2.16.0）を `format/html.rs` に移植した。ページ本体は上流の `templateContent` を `{{ . }}` の前後で 2 つに切り、`format/html_head.html`・`html_tail.html` としてバイトのまま埋め込んだ（末尾に改行は無い）。動的な部分は `<script>` 内の `const data = {{ . }};` だけ。`html/template` はここを `jsValEscaper` で描く。中身は `json.Marshal`（`<>&` と U+2028/2029 をエスケープ）で、値の先頭か末尾が識別子文字のときだけ空白を足すが、object なので足さない。そのため `format/gojson.rs` に改行無しの `marshal` を足して使った。0 件は `{"Issues":null}`（上流は nil slice）。`Title` は TrimSpace、`Pos` は `file:line`（column が 0 でなければ `:col`）。
 - 測定: scratch（errcheck・staticcheck・gocritic・godot・misspell の 6 件。2 ディレクトリ、`&&`、非 ASCII、U+2028、`<script></script>` を含むコメント行）で比べた。config の `output.formats.html.path` によるファイル出力、`--out-format html`（2.16.0 は `--output.html.path=stdout`）の stdout（件数要約込み）、0 件のモジュールの 3 通りとも 2.16.0 とバイト一致した。
-- 残差: revive を足すと `empty-block` の `Code` だけが違う。上流は `SourceLines` の 2 行を `\n` で繋ぐが、guff は 1 行しか持たない（teamcity・junit-xml の項の (a) と同じ既存の差）。
+- 残差: revive を足すと `empty-block` の `Code` だけが違う。上流は `SourceLines` の 2 行を `\n` で繋ぐが、guff は 1 行しか持たない（teamcity・junit-xml の項の (a) と同じ既存の差）。（2026-12-19 に解消）
 
 ### 2026-12-17 — issue cache が fix と related information を捨てていた。json に `SuggestedFixes` を出す
 
@@ -40615,3 +40615,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**: modernize の golden 17 case を展開し、2.16.0 の json（`GOLANGCI_LINT_CACHE` は毎回空。warm だと `""` が `null` に戻る）と guff の json を `(file, line, col, linter, Text)` ごとに `SuggestedFixes` の `(Message, [(Pos, End, NewText)])` で比べた。fix の差は 16 case で 0 件になった（修正前は modernize-upstream 42、modernize 36）。`modernize-embedlit` だけは、比較スクリプトの PATH の Go が 1.26 で上流の件数が違ったため測れていない（この case は go 1.27 の module）。golden と fix の tier は変わらず緑。単体テスト `modernize_fix_edits_are_split_and_ordered_like_upstream` は、bad.go／minmaxuser.go／waitgroupgo.go／stringsbuilder.go で 7 系統の edit の並びを文字列で固定する。fixture の Package にはソースの bytes を載せる。`Arc::try_unwrap` を使い、clone はしない（clone した Package では bad.go の 8 件中 6 件が出なくなった。原因は調べていない）。
 
 - **残差**: forvar と waitgroupgo の行削除は `refactor::delete_with_line`（`DeleteStmt` の近似。DEFERRED 付き）を使う。同じ行に別の文や `/* */` コメントがある形（`v := v; use(v)`、`v := v /* c */`）では、上流と edit の範囲が違う。`--fix` の結果はどちらも正しい Go になる。slicescontains の return 特殊形の診断 End は、上流（`rng.End()`）と違い `return` の終わりのまま。json には出ない。
+
+### 2026-12-19 — `LineRange` と複数行の `SourceLines` を移植する
+
+- **差**: golangci-lint の revive・dupl・gosec の wrapper は `result.Issue` を自分で組み、`LineRange` を付ける。`SourceCode` processor はその全行を `SourceLines` に読み、json・text・junit-xml・html がそれを出す。guff の `Issue` は 1 行の `source_line` だけを持ち、json の `LineRange` は常に無かった。上流が `LineRange` を付けるのは次の 3 つだけ（`goanalysis` は `diag.End` から作らない）。
+  - revive: 常に付ける。`Start.Line..End.Line`（Node の範囲、`//line` 調整後の行）。`exported` だけは `Start.Line..Start.Line`。
+  - dupl: 常に付ける。断片の行。
+  - gosec: AST ルールの `issue.New` が `GetLine(node)` で `"N-M"` を書いたとき（ノードが複数行）だけ付ける。SSA／taint の analyzer（G113・G115・G118〜G124・G407・G408・G602・G7xx）の `newIssue` は常に 1 行。
+  - `FilenameUnadjuster` は `Pos` だけを戻し、`LineRange` は触らない。
+- **修正**: `Diagnostic` に `line_range: Option<LineRange>`（行番号。`column` と同じく analysis.Diagnostic に無い欄）を足した。`Issue` は `source_lines: Option<Vec<String>>` と `line_range` を持つ。`read_source_lines` は範囲の 1 行でも読めなければ `None` を返す（上流は警告を出して `SourceLines` 無しにする）。text は全行を出し、行が 1 行でないときは caret を出さない（`printUnderLinePointer`）。junit・html は `\n` で繋ぎ、codeclimate の fingerprint は先頭行。exclusion の `source:` は従来どおり `Pos` の行で照合する。`CachedDiagnostic` に `line_range` を足し、`ISSUE_ENTRY_SCHEMA` を 3 に上げた。revive の `Failure` には `end` を足した。上流の Node が複数行になりうる既定ルールで `end` を入れている。対象は empty-block、indent-error-flow・superfluous-else・early-return（else ブロックか if 文全体）、errorf と context-keys-type（呼び出し）、redefines-builtin-id（GenDecl／FuncDecl／AssignStmt）、receiver-naming と error-return（FuncDecl 全体）、unreachable-code（文）、var-declaration（右辺か型）、unexported-return（戻り値の型）、error-strings（raw string）。file-length-limit は位置を手で組み `End` を持たないので、`To: 0` で `SourceLines` は無い。gosec の G402（`checkVersion`）は node が literal／代入の全体なので、`end` を広げた。上流の `#nosec` も issue の `Line` で範囲を照合するので、抑制の範囲も同じになる。
+- **測定**: scratch の module 2 つ（revive の既定ルールを複数行の形で踏む 22 件と、dupl・gosec・revive の 9 件）を 2.16.0 で json に出した（`GOLANGCI_LINT_CACHE` は毎回空）。guff の json と `(linter, line, col, Text)` ごとに `(LineRange, SourceLines)` で突き合わせると、修正前は後者の 9 件中 7 件が違い、修正後はどちらも 0 件（前者の 2 件は下の別件で、キー自体が違う）。セルフレビューの指摘（receiver-naming などの範囲、G402、file-length-limit）は 3 つ目の module（9 件）で測り、これも 0 件。warm（同じ `GUFF_CACHE` で 2 回目）でも 0 件。text 出力は上流と diff 0。e2e `tests/line_range_test.rs` の 2 本（cold／warm 一致、上流の値、text の描画）と単体テスト 4 本を足した。
+- **残差**:
+  - DEFERRED: revive の既定外ルールで Node が複数行になるもの（function-length、cognitive-complexity、cyclomatic、max-control-nesting など）は、`Failure.end` をまだ入れていない。`LineRange` は 1 行のまま。
+  - 行の読み方は既存の 1 行読みと同じ近似のまま。上流の `GetLine(0)` は 1 行目を返し、`bytes.Split` で末尾の改行の後ろに空行を数え、UTF-8 でない行も生バイトで返す。
+  - 別件（既存）: 同じ行に revive の issue が 2 つあると、uniq-by-line で残る方が上流と違う。`func (this T) M() {}` の receiver-naming と exported、`func Exp() t` の unexported-return と exported で、上流は前者を残し、guff は exported を残す。

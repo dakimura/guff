@@ -350,7 +350,8 @@ mod tests {
             filename: file.into(),
             line,
             column: 1,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic::default(),
         }

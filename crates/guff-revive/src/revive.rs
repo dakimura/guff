@@ -106,6 +106,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             continue;
         }
         let message = failure.format();
+        let line_range = line_range(pass, &failure);
         pass.report(Diagnostic {
             pos: failure.pos,
             suggested_fixes: replacement_fix(pass, &failure, &message),
@@ -120,10 +121,33 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 _ => config::rule_severity(pass, failure.rule),
             },
             column: failure.column,
+            line_range,
             ..Diagnostic::default()
         });
     }
     Ok(None)
+}
+
+/// golangci's `toIssue`: `LineRange{From: Start.Line, To: End.Line}`, with
+/// `To: Start.Line` for `exported` (whose node is a whole declaration).
+/// `End` is the failure's [`crate::failure::Failure::end`], or `pos` where the
+/// rule's node ends on its first line. The
+/// lines are `fset.Position`'s, `//line`-adjusted, and golangci never maps
+/// them back.
+fn line_range(pass: &Pass<'_>, failure: &crate::failure::Failure) -> Option<guff_analysis::LineRange> {
+    let fset = pass.fset();
+    let from = fset.position(guff::position::Pos(i64::from(failure.pos))).line;
+    let to = match failure.end {
+        // `file-length-limit` builds its position by hand with only `Start`,
+        // so `End.Line` is 0: json shows `"To":0` and `SourceCode` reads no
+        // line at all.
+        _ if failure.rule == "file-length-limit" => 0,
+        Some(end) if failure.rule != "exported" => {
+            fset.position(guff::position::Pos(i64::from(end))).line
+        }
+        _ => from,
+    };
+    Some(guff_analysis::LineRange { from, to })
 }
 
 /// A revive `ReplacementLine` as golangci-lint applies it: one edit covering

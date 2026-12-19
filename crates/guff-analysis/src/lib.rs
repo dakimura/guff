@@ -46,7 +46,7 @@ pub use analyzer::{
     as_run_failure, config_failure, config_failure_message, run_failure, AnalysisResult, Analyzer,
     RunError, RunFn,
 };
-pub use diagnostic::{Diagnostic, RelatedInformation, SuggestedFix, TextEdit};
+pub use diagnostic::{Diagnostic, LineRange, RelatedInformation, SuggestedFix, TextEdit};
 pub use passes::facts::generated::{GeneratedResult, Generator};
 pub use fact_codec::{
     decode_fact, decode_facts_into, encode_fact_store, register_fact_decoder, remap_facts,
