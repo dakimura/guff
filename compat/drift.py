@@ -96,7 +96,16 @@ def pinned_version() -> str:
 
 
 def latest_version(timeout: int = 20) -> str:
-    with urllib.request.urlopen(RELEASES, timeout=timeout) as fh:
+    # Anonymous API calls are limited to 60/hour per IP, and a hosted runner's
+    # IP is shared with everyone else's jobs: the 2026-12-17 scheduled run died
+    # here with `403 rate limit exceeded` before measuring anything. With a
+    # token the limit is per token. Locally `GH_TOKEN` is usually unset and the
+    # anonymous budget is plenty.
+    req = urllib.request.Request(RELEASES, headers={"Accept": "application/vnd.github+json"})
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(req, timeout=timeout) as fh:
         return str(json.load(fh)["tag_name"]).lstrip("v")
 
 
