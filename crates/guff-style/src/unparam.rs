@@ -2581,8 +2581,8 @@ fn rel_string(prog: &guff_ssa::program::Program, fid: guff_ssa::ids::FuncId) -> 
     format!("({ty}).{}", f.name)
 }
 
-/// Every function of this package, the way upstream's `ssautil.AllFunctions`
-/// does — plus the `$bound` / `$thunk` wrappers its live code takes. go/ssa
+/// Every function of this package — upstream's `addSrcFunc` adds them all —
+/// plus the `$bound` / `$thunk` wrappers `ssautil.AllFunctions` reaches. go/ssa
 /// gives those wrappers no package, and neither does guff.
 ///
 /// A wrapper's body calls the wrapped method with the wrapper's own
@@ -2592,20 +2592,17 @@ fn rel_string(prog: &guff_ssa::program::Program, fid: guff_ssa::ids::FuncId) -> 
 /// `m`'s result. Promotion wrappers ("wrapper for func …") upstream skips;
 /// their names do not match.
 ///
-/// Only a wrapper some live instruction refers to counts. `AllFunctions`
-/// reaches a wrapper through the operands of the functions it visits, and a
-/// `t.m` written after `panic` sits in a block go/ssa deletes — so upstream
-/// never sees that wrapper's body, and `(dw).m - a always receives 1` stands.
-/// guff creates the wrapper all the same, so it is found here by reference,
-/// not by name. `DebugRef` is not a reference: upstream builds without debug
-/// info, and `f := T.m` alone leaves nothing else behind.
+/// Only a wrapper `AllFunctions` reaches counts, and that is narrower than
+/// "referred to by some function of the package": unparam 394cd0a adds every
+/// source function to `allFuncs` itself, but follows no operand of the ones it
+/// adds. So a `T.m` taken only in a method of an unexported type that is never
+/// called nor boxed, or only in a literal written after `panic` (the block is
+/// deleted, so no `MakeClosure` reaches it), leaves the wrapper's body unseen,
+/// and `(da).m - a always receives 1` stands. See [`all_functions_reach`].
 fn package_funcs(
     ir: &buildir::BuildIrResult,
     dead: Option<&DeadView<'_>>,
 ) -> Vec<guff_ssa::ids::FuncId> {
-    use guff_ssa::instr::InstrData;
-    use guff_ssa::value::Value;
-
     let prog = &ir.prog;
     let mut out: Vec<guff_ssa::ids::FuncId> = prog
         .functions
@@ -2613,21 +2610,241 @@ fn package_funcs(
         .filter(|(_, f)| f.pkg == Some(ir.pkg))
         .map(|(fid, _)| fid)
         .collect();
+    let mut wrappers: Vec<_> = all_functions_reach(ir, dead)
+        .into_iter()
+        .filter(|&w| {
+            let wf = prog.functions.get(w);
+            wf.pkg.is_none() && is_method_wrapper(&wf.name) && !wf.blocks.is_empty()
+        })
+        .collect();
+    wrappers.sort_unstable_by_key(|&w| guff_ssa::arena::ArenaId::index(w));
+    out.extend(wrappers);
+    out
+}
+
+/// What `ssautil.AllFunctions` reaches of this package, read off the built IR
+/// without the `&mut Program` that [`guff_ssa::ssautil::all_functions`] needs
+/// (`MethodValue` and `RuntimeTypes` intern types and wrappers). Only the
+/// functions matter here, not the wrappers `MethodValue` would create for a
+/// root: a promotion wrapper's body is a static call of the embedded method,
+/// so the embedded method is taken as a root directly.
+///
+/// The roots, as upstream: every package member function (`init` included);
+/// every method of `T` and `*T` for an exported, non-generic named type of the
+/// package (the "exported type hack"); every method of every named type in
+/// the reflective closure of the types boxed into an interface
+/// (`RuntimeTypes`). From there, every function an operand of a live
+/// instruction names — static callees, function values, closures, wrappers.
+///
+/// A statement after a call that cannot return is not live: go/ssa deletes the
+/// block, so nothing written there reaches anything. guff keeps the block, so
+/// the dead view is applied as in [`CallSites::build`].
+fn all_functions_reach(
+    ir: &buildir::BuildIrResult,
+    dead: Option<&DeadView<'_>>,
+) -> HashSet<guff_ssa::ids::FuncId> {
+    use guff_ssa::instr::InstrData;
+    use guff_ssa::member::MemberData;
+    use guff_ssa::value::Value;
+    use guff_types::arena::TypeData;
+
+    let prog = &ir.prog;
+    let ta = &prog.type_arena;
+    let oa = &prog.object_arena;
+    // This package's methods, by their `Func` object. A method of another
+    // package has no body in this program, so it reaches nothing.
+    let mut method_fn: HashMap<guff_types::ObjectId, guff_ssa::ids::FuncId> = HashMap::new();
+    for (fid, f) in prog.functions.iter() {
+        if f.pkg == Some(ir.pkg) && f.parent.is_none() {
+            if let Some(obj) = f.object {
+                method_fn.entry(obj).or_insert(fid);
+            }
+        }
+    }
+
+    let mut roots: Vec<guff_ssa::ids::FuncId> = Vec::new();
+    // Named types whose whole method set (of `T` and `*T`) is a root, with
+    // whether the methods promoted through embedded fields are to be added
+    // too. A runtime type's embedded fields are runtime types of their own,
+    // so only the exported type hack needs the promotion walk.
+    let mut method_types: Vec<(guff_types::TypeId, bool)> = Vec::new();
+    for mem in prog.packages.get(ir.pkg).members.values() {
+        match *mem {
+            MemberData::Function(fid) => roots.push(fid),
+            MemberData::Type(t) => {
+                let TypeData::Named(n) = ta.get(t) else {
+                    continue; // aliases are ignored upstream
+                };
+                if n.type_params().is_some_and(|p| !p.list().is_empty()) {
+                    continue;
+                }
+                let exported = n.obj().name(oa).chars().next().is_some_and(char::is_uppercase);
+                if exported && !guff_types::is_interface(ta, t) {
+                    method_types.push((t, true));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // `RuntimeTypes`: `typesinternal.ForEachElement` from every boxed type.
+    // `skip` marks the underlying of a named type, whose own method set is
+    // empty and which is not itself a runtime type. Unlike
+    // `Program::runtime_types`, the signatures of each type's methods are
+    // walked too, as `ForEachElement` does — a boxed `T` whose method returns
+    // `*inner` makes `inner` a runtime type.
+    {
+        let mut visited: HashMap<guff_types::TypeId, bool> = HashMap::new();
+        let mut stack: Vec<(guff_types::TypeId, bool)> =
+            prog.make_interface_types().map(|t| (t, false)).collect();
+        stack.sort_by_cached_key(|(t, _)| format!("{t:?}"));
+        const MAX_RUNTIME_TYPES: usize = 100_000;
+        let push_sig = |stack: &mut Vec<(guff_types::TypeId, bool)>, m: guff_types::ObjectId| {
+            if let Some(sig) = m.typ(oa) {
+                if guff_types::signature_type_params(ta, sig).is_some_and(|p| !p.list().is_empty()) {
+                    return;
+                }
+                for tup in [
+                    guff_types::signature::signature_params(ta, sig),
+                    guff_types::signature::signature_results(ta, sig),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    stack.push((tup, false));
+                }
+            }
+        };
+        while let Some((t, skip)) = stack.pop() {
+            if visited.len() > MAX_RUNTIME_TYPES {
+                break;
+            }
+            match visited.get(&t) {
+                Some(&prev) if !prev || skip => continue,
+                _ => {}
+            }
+            visited.insert(t, skip);
+            let resolved = guff_types::alias::unalias_readonly(ta, t);
+            if resolved != t {
+                stack.push((resolved, skip));
+                continue;
+            }
+            match ta.get(t) {
+                TypeData::Named(_) => {
+                    if !skip {
+                        method_types.push((t, false));
+                    }
+                    let origin = guff_types::named::named_origin(ta, t);
+                    for i in 0..guff_types::named::named_num_methods(ta, origin) {
+                        push_sig(&mut stack, guff_types::named::named_method(ta, origin, i));
+                    }
+                    // An instance's method signatures and fields are the
+                    // origin's with the type arguments substituted, and only
+                    // the origin's are at hand (an instance's underlying may
+                    // not even be expanded). Walking the arguments as well
+                    // reaches what the substitution would: `Box[inner]` with
+                    // `Get() T` makes `inner` a runtime type upstream.
+                    if let Some(args) = guff_types::named::named_type_args(ta, t) {
+                        for i in 0..args.len() {
+                            stack.push((args.at(i), false));
+                        }
+                    }
+                    stack.push((t.underlying(ta), true));
+                }
+                TypeData::Interface(it) => {
+                    for i in 0..it.num_explicit_methods() {
+                        push_sig(&mut stack, it.explicit_method(i));
+                    }
+                    for i in 0..it.num_embeddeds() {
+                        stack.push((it.embedded_type(i), false));
+                    }
+                }
+                TypeData::Pointer(p) => stack.push((p.elem(), false)),
+                TypeData::Slice(sl) => stack.push((sl.elem(), false)),
+                TypeData::Array(a) => stack.push((a.elem(), false)),
+                TypeData::Chan(c) => stack.push((c.elem(), false)),
+                TypeData::Map(m) => {
+                    stack.push((m.key(), false));
+                    stack.push((m.elem(), false));
+                }
+                TypeData::Struct(st) => {
+                    for i in 0..st.num_fields() {
+                        if let Some(ft) = st.field(i).typ(oa) {
+                            stack.push((ft, false));
+                        }
+                    }
+                }
+                TypeData::Tuple(tp) => {
+                    for i in 0..tp.len() {
+                        if let Some(vt) = tp.at(i).typ(oa) {
+                            stack.push((vt, false));
+                        }
+                    }
+                }
+                TypeData::Signature(sig) => {
+                    for tup in [sig.params(), sig.results()].into_iter().flatten() {
+                        stack.push((tup, false));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // Every method of each such type, the promoted ones through the methods
+    // they forward to.
+    let mut seen_types: HashSet<guff_types::TypeId> = HashSet::new();
+    while let Some((t, promote)) = method_types.pop() {
+        let t = guff_types::alias::unalias_readonly(ta, t);
+        let t = match ta.get(t) {
+            TypeData::Pointer(p) => guff_types::alias::unalias_readonly(ta, p.elem()),
+            _ => t,
+        };
+        if !matches!(ta.get(t), TypeData::Named(_)) || !seen_types.insert(t) {
+            continue;
+        }
+        let origin = guff_types::named::named_origin(ta, t);
+        for i in 0..guff_types::named::named_num_methods(ta, origin) {
+            if let Some(&fid) = method_fn.get(&guff_types::named::named_method(ta, origin, i)) {
+                roots.push(fid);
+            }
+        }
+        if !promote {
+            continue;
+        }
+        if let TypeData::Struct(st) = ta.get(t.underlying(ta)) {
+            for i in 0..st.num_fields() {
+                let f = st.field(i);
+                let embedded = matches!(oa.get(f), guff_types::ObjectData::Var(v) if v.embedded());
+                if let (true, Some(ft)) = (embedded, f.typ(oa)) {
+                    if !guff_types::is_interface(ta, ft) {
+                        method_types.push((ft, true));
+                    }
+                }
+            }
+        }
+    }
+
     let mut seen: HashSet<guff_ssa::ids::FuncId> = HashSet::new();
-    let mut stack = out.clone();
+    roots.sort_unstable_by_key(|&r| guff_ssa::arena::ArenaId::index(r));
+    let mut stack = roots;
     while let Some(fid) = stack.pop() {
+        if !seen.insert(fid) {
+            continue;
+        }
         let func = prog.functions.get(fid);
         // The same dead view `CallSites::build` uses: none for a literal
         // written in dead code (its body is a live function of its own) and
-        // none for a wrapper (nothing in it is written anywhere).
+        // none for a wrapper or anything else not written in this package.
         let caller_dead = func.parent.is_some()
             && func.decl_pos != guff::NO_POS
             && dead_pos(dead, func.decl_pos);
-        let dead = if caller_dead || func.pkg.is_none() { None } else { dead };
-        let mut refs = Vec::new();
+        let dead = if caller_dead || func.pkg != Some(ir.pkg) { None } else { dead };
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
                 let instr = func.instrs.get(iid);
+                // Upstream builds without debug info, and `f := T.m` alone
+                // leaves nothing else behind.
                 if matches!(instr, InstrData::DebugRef(_)) {
                     continue;
                 }
@@ -2635,28 +2852,17 @@ fn package_funcs(
                     continue;
                 }
                 if let InstrData::MakeClosure(mc) = instr {
-                    refs.push(mc.fn_);
+                    stack.push(mc.fn_);
                 }
                 instr.for_each_operand(|v| {
                     if let Value::Function(w) = v {
-                        refs.push(*w);
+                        stack.push(*w);
                     }
                 });
             }
         }
-        for w in refs {
-            let wf = prog.functions.get(w);
-            if wf.pkg.is_none()
-                && is_method_wrapper(&wf.name)
-                && !wf.blocks.is_empty()
-                && seen.insert(w)
-            {
-                out.push(w);
-                stack.push(w);
-            }
-        }
     }
-    out
+    seen
 }
 
 impl<'a> SsaFuncs<'a> {

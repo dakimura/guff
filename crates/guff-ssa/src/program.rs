@@ -252,6 +252,14 @@ impl Program {
         self.make_interface_types.insert(t);
     }
 
+    /// The types boxed into an interface anywhere in this program — the seeds
+    /// [`Self::runtime_types`] starts from (Go: `makeInterfaceTypes`). For a
+    /// caller that holds the program behind a shared reference and so cannot
+    /// run `runtime_types`, which interns `*T` for every named `T` it reaches.
+    pub fn make_interface_types(&self) -> impl Iterator<Item = TypeId> + '_ {
+        self.make_interface_types.iter().copied()
+    }
+
     /// Returns types for which a runtime type descriptor may be required.
     /// (Go: `(*Program).RuntimeTypes`, whose contents `needMethodsOf` builds.)
     ///

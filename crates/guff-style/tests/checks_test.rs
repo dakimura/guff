@@ -11053,6 +11053,42 @@ fn unparam_decides_sign_required_from_the_ir() {
     );
 }
 
+/// A `$thunk` / `$bound` wrapper's body is a call site only when
+/// `ssautil.AllFunctions` reaches the function that takes it: unparam adds
+/// every source function itself but follows no operand of the ones only it
+/// adds. A method of an unexported type nothing calls or boxes, a literal in
+/// one, what only it calls, a method of a generic type, and a literal after
+/// `panic` leave the wrapper's non-constant call unseen, so `(t1).m - a always
+/// receives 1` stands. Boxing (directly, as a field, as a method result, as a
+/// generic instance's type argument), exporting, promotion, `init` and a var
+/// initializer reach it. Pinned against golangci-lint 2.16.0 by
+/// `compat/golden/cases/unparam-wrapperreach`.
+#[test]
+fn unparam_walks_only_the_wrappers_all_functions_reaches() {
+    let pkg = support::typecheck_fixture(
+        "unparam",
+        "example.com/unparam/wrapperreach",
+        "wrapperreach/wrapperreach.go",
+    );
+    let messages = support::run_analyzer(unparam(), &pkg);
+    let mut got: Vec<&str> = messages.iter().map(|m| m.as_str()).collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        vec![
+            "(t1).m - a always receives 1",
+            "(t11).m - a always receives 1",
+            "(t13).m - a always receives 1",
+            "(t15).m - a always receives 1",
+            "(t20).f - result 0 (error) is always nil",
+            "(t23).m - a always receives 1",
+            "(t8).m - a always receives 1",
+            "(t9).m - a always receives 1",
+        ],
+        "{messages:?}"
+    );
+}
+
 /// "always receives" compares constant *values*, not their printed form.
 ///
 /// `constant.Value.String()` is "a short, quoted (human-readable) form … for
