@@ -794,8 +794,8 @@ fn check_src_multi(
         timing::add_cache(all_hit);
     }
 
-    // Prefer a shared skip-object parse when native gci + gofumpt are both in
-    // the set (B-10 parse share). Other formatters still run on `src`. Its
+    // Prefer a shared skip-object parse when two or more of native gci,
+    // gofumpt and goimports are in the set (B-10 parse share, V9-94). Other formatters still run on `src`. Its
     // stages time themselves from inside (`Stage::SharedParse` / `Gci` /
     // `Gofumpt`), so there is no wrapper timer here to nest with them.
     let shared =
@@ -858,10 +858,12 @@ fn check_src_multi(
     Ok(out)
 }
 
-/// When both native `gci` and `gofumpt` are present, parse once and format both.
-/// Returns `Some(per_formatter)` where `per_formatter[i] = Some(lines)` if that
-/// index was handled, `None` if the caller should format normally. `None` for
-/// the whole result means shared path was not applicable.
+/// When two or more of native `gci`, `gofumpt` and `goimports` are present,
+/// parse once and format all of them (B-10; goimports since PERF_TASKS_V9
+/// §V9-94). Returns `Some(per_formatter)` where `per_formatter[i] =
+/// Some(lines)` if that index was handled, `None` if the caller should format
+/// it normally. `None` for the whole result means the shared path was not
+/// applicable.
 fn try_shared_gci_gofumpt(
     formatters: &[Box<dyn Formatter>],
     fingerprints: &[(&str, String)],
@@ -870,77 +872,82 @@ fn try_shared_gci_gofumpt(
     content_hash: Option<&str>,
     cache: Option<&crate::FormatCheckCache>,
 ) -> Option<Vec<Option<Vec<i64>>>> {
+    use crate::native::SharedSkipObject;
     use crate::CachedCheck;
 
     if std::env::var_os("GUFF_NATIVE_FMT").is_some_and(|v| v == "0") {
         return None;
     }
-    let gci_i = formatters.iter().position(|f| f.name() == "gci")?;
-    let gofumpt_i = formatters.iter().position(|f| f.name() == "gofumpt")?;
-
-    // If both are cache hits, skip the shared parse entirely.
-    if let (Some(cache), Some(ch)) = (cache, content_hash) {
-        let gci_hit = cache.get(fingerprints[gci_i].0, &fingerprints[gci_i].1, ch);
-        let fumpt_hit = cache.get(fingerprints[gofumpt_i].0, &fingerprints[gofumpt_i].1, ch);
-        if gci_hit.is_some() && fumpt_hit.is_some() {
-            let mut slots = vec![None; formatters.len()];
-            slots[gci_i] = Some(match gci_hit.unwrap() {
-                CachedCheck::Clean => Vec::new(),
-                CachedCheck::Lines(l) => l,
-            });
-            slots[gofumpt_i] = Some(match fumpt_hit.unwrap() {
-                CachedCheck::Clean => Vec::new(),
-                CachedCheck::Lines(l) => l,
-            });
-            return Some(slots);
-        }
-        // One hit: still fall through to shared parse for the miss; the hit
-        // will be overwritten with the same result (or we could skip — but
-        // re-format is rare on warm partial hits).
-    }
-
-    let gci_fmt = formatters[gci_i].as_ref();
-    let fumpt_fmt = formatters[gofumpt_i].as_ref();
-    // Build native opts via format() only if both expose the shared helper.
-    // Concrete types: call through Formatter::format is the fallback; shared
-    // path lives on native module and needs NativeOptions from the wrappers.
-    let (gci_out, fumpt_out) =
-        crate::native::format_gci_gofumpt_shared(src, path_str, gci_fmt, fumpt_fmt)?;
-
-    let lines_of = |out: &Vec<u8>| -> Vec<i64> {
-        if out.as_slice() == src {
-            Vec::new()
-        } else {
-            first_changed_lines(src, out)
-        }
-    };
-
-    let gci_lines = match gci_out {
-        Ok(ref o) => lines_of(o),
-        Err(_) => return None, // fall back to per-formatter format()
-    };
-    let fumpt_lines = match fumpt_out {
-        Ok(ref o) => lines_of(o),
-        Err(_) => return None,
-    };
-
-    if let (Some(cache), Some(ch)) = (cache, content_hash) {
-        let put = |idx: usize, lines: &[i64]| {
-            let entry = if lines.is_empty() {
-                CachedCheck::Clean
-            } else {
-                CachedCheck::Lines(lines.to_vec())
-            };
-            cache.put(fingerprints[idx].0, &fingerprints[idx].1, ch, &entry);
+    let mut slots: Vec<Option<Vec<i64>>> = vec![None; formatters.len()];
+    // (index, options) per role, for the participants the cache cannot answer.
+    let (mut gci, mut gofumpt, mut goimports) = (None, None, None);
+    let mut participants = 0usize;
+    for (i, f) in formatters.iter().enumerate() {
+        let role = match f.native_shared_skip_object(path_str) {
+            Some(r) => r,
+            None => continue,
         };
-        put(gci_i, &gci_lines);
-        put(gofumpt_i, &fumpt_lines);
+        let taken = match &role {
+            SharedSkipObject::Gci(_) => gci.is_some(),
+            SharedSkipObject::Gofumpt(_) => gofumpt.is_some(),
+            SharedSkipObject::Goimports(_) => goimports.is_some(),
+        };
+        if taken {
+            continue;
+        }
+        participants += 1;
+        if let (Some(cache), Some(ch)) = (cache, content_hash) {
+            if let Some(hit) = cache.get(fingerprints[i].0, &fingerprints[i].1, ch) {
+                slots[i] = Some(match hit {
+                    CachedCheck::Clean => Vec::new(),
+                    CachedCheck::Lines(l) => l,
+                });
+                continue;
+            }
+        }
+        match role {
+            SharedSkipObject::Gci(o) => gci = Some((i, o)),
+            SharedSkipObject::Gofumpt(o) => gofumpt = Some((i, o)),
+            SharedSkipObject::Goimports(o) => goimports = Some((i, o)),
+        }
     }
-
-    let mut slots = vec![None; formatters.len()];
-    slots[gci_i] = Some(gci_lines);
-    slots[gofumpt_i] = Some(fumpt_lines);
-    let _ = (gci_out, fumpt_out);
+    if participants < 2 {
+        return None;
+    }
+    let misses = [gci.is_some(), gofumpt.is_some(), goimports.is_some()]
+        .iter()
+        .filter(|&&m| m)
+        .count();
+    // One miss alone gains nothing from a shared parse: the caller formats it
+    // on its own and the cached slots stand.
+    if misses >= 2 {
+        let out = crate::native::format_shared(
+            src,
+            path_str,
+            gci.as_ref().map(|(_, o)| o),
+            gofumpt.as_ref().map(|(_, o)| o),
+            goimports.as_ref().map(|(_, o)| o),
+        )?;
+        for (role, bytes) in [(&gci, out.gci), (&gofumpt, out.gofumpt), (&goimports, out.goimports)] {
+            let (Some((i, _)), Some(bytes)) = (role, bytes) else {
+                continue;
+            };
+            let lines = if bytes.as_slice() == src {
+                Vec::new()
+            } else {
+                first_changed_lines(src, &bytes)
+            };
+            if let (Some(cache), Some(ch)) = (cache, content_hash) {
+                let entry = if lines.is_empty() {
+                    CachedCheck::Clean
+                } else {
+                    CachedCheck::Lines(lines.clone())
+                };
+                cache.put(fingerprints[*i].0, &fingerprints[*i].1, ch, &entry);
+            }
+            slots[*i] = Some(lines);
+        }
+    }
     Some(slots)
 }
 
@@ -1222,6 +1229,99 @@ mod tests {
     use crate::meta::MetaFormatter;
     use std::io::Cursor;
     use std::process::Command;
+
+    /// The shared parse (B-10, V9-94) answers every participant exactly as
+    /// that formatter does on its own — for each set of two or more of gci,
+    /// gofumpt and goimports, across the branches each one takes: clean,
+    /// body-only, unsorted, ungrouped, duplicate, multiple decls, a missing
+    /// stdlib or sibling import, an unused import, a gci-only reorder, no
+    /// imports at all. And goimports is really on the shared path for them.
+    #[test]
+    fn shared_parse_matches_each_formatter_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+        fs::create_dir_all(dir.path().join("q")).unwrap();
+        fs::write(dir.path().join("q/q.go"), "package q\n\nvar Q = 1\n").unwrap();
+        fs::create_dir_all(dir.path().join("p")).unwrap();
+        let shapes: &[(&str, &str)] = &[
+            ("clean.go", "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\n\t\"example.com/m/q\"\n)\n\nfunc A() { fmt.Println(os.Args, q.Q) }\n"),
+            ("body.go", "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\ntype T struct {\n\tA int // a\n\tLongName string // b\n}\n\nfunc B() { fmt.Println(os.Args)\n}\n"),
+            ("unsorted.go", "package p\n\nimport (\n\t\"strings\"\n\t\"fmt\"\n)\n\nfunc C() { fmt.Println(strings.ToUpper(\"x\")) }\n"),
+            ("grouping.go", "package p\n\nimport (\n\t\"fmt\"\n\t\"example.com/m/q\"\n\t\"os\"\n)\n\nfunc D() { fmt.Println(q.Q, os.Args) }\n"),
+            ("dup.go", "package p\n\nimport (\n\t\"fmt\"\n\t\"fmt\"\n)\n\nfunc E() { fmt.Println() }\n"),
+            ("multi.go", "package p\n\nimport \"fmt\"\nimport \"os\"\n\nfunc F() { fmt.Println(os.Args) }\n"),
+            ("missing.go", "package p\n\nfunc G() { fmt.Println(\"x\") }\n"),
+            ("sibling.go", "package p\n\nfunc H() { _ = q.Q }\n"),
+            ("unused.go", "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc I() { fmt.Println() }\n"),
+            ("gcionly.go", "package p\n\nimport (\n\t\"example.com/m/q\"\n\t\"fmt\"\n)\n\nfunc J() { fmt.Println(q.Q) }\n"),
+            ("single.go", "package p\n\nimport \"fmt\"\n\nfunc K()  { fmt.Println( 1 ) }\n"),
+            ("noimports.go", "package p\n\nfunc L()   {\n  var x  = 1\n  _ = x\n}\n"),
+            ("fumpt.go", "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc M() {\n\n\tvar (\n\t\ta = 1\n\t)\n\tfmt.Println(a)\n}\n"),
+        ];
+        let gci = || -> Box<dyn Formatter> {
+            Box::new(crate::gci::Gci::new(crate::gci::GciOptions {
+                sections: vec!["standard".into(), "default".into(), "prefix(example.com/m)".into()],
+                ..Default::default()
+            }))
+        };
+        let gofumpt = || -> Box<dyn Formatter> { Box::new(crate::gofumpt::Gofumpt::new(GofumptOptions::default())) };
+        let goimports = || -> Box<dyn Formatter> {
+            Box::new(crate::goimports::Goimports::new(crate::goimports::GoimportsOptions {
+                local_prefixes: vec!["example.com/m".into()],
+            }))
+        };
+        let sets: Vec<Vec<Box<dyn Formatter>>> = vec![
+            vec![gci(), gofumpt(), goimports()],
+            vec![goimports(), gci()],
+            vec![gofumpt(), goimports()],
+            vec![gci(), gofumpt()],
+        ];
+        for (name, src) in shapes {
+            let path = dir.path().join("p").join(name);
+            fs::write(&path, src).unwrap();
+            let path_str = path.to_str().unwrap();
+            for set in &sets {
+                let fps: Vec<(&str, String)> =
+                    set.iter().map(|f| (f.name(), f.options_fingerprint())).collect();
+                let got = check_src_multi(path_str, src.as_bytes(), set, &fps, None, None).unwrap();
+                for (i, f) in set.iter().enumerate() {
+                    let alone = f.format(path_str, src.as_bytes()).unwrap();
+                    let want = if alone == src.as_bytes() {
+                        Vec::new()
+                    } else {
+                        first_changed_lines(src.as_bytes(), &alone)
+                    };
+                    assert_eq!(got[i], (i, want), "{name}: {} in {:?}", f.name(), fps);
+                }
+            }
+            let out = crate::native::format_shared(
+                src.as_bytes(),
+                path_str,
+                None,
+                None,
+                Some(&crate::native::NativeOptions {
+                    local_prefixes: vec!["example.com/m".into()],
+                    filename: path_str.to_string(),
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+            assert!(out.goimports.is_some(), "{name}: goimports left the shared path");
+        }
+    }
+
+    /// Files the standalone goimports defers to the system binary (cgo) come
+    /// back from the shared path as `None`, so the caller runs that fallback.
+    #[test]
+    fn shared_parse_hands_cgo_back_to_goimports() {
+        let src = b"package p\n\n// #include <stdio.h>\nimport \"C\"\n\nimport \"fmt\"\n\nfunc A() { fmt.Println() }\n";
+        let opts = crate::native::NativeOptions::default();
+        let out = crate::native::format_shared(src, "c.go", Some(&opts), Some(&opts), Some(&opts)).unwrap();
+        assert!(out.goimports.is_none());
+        assert!(out.gci.is_some() && out.gofumpt.is_some());
+        // And a file that does not parse is no shared result at all.
+        assert!(crate::native::format_shared(b"package p\nfunc (", "b.go", Some(&opts), None, Some(&opts)).is_none());
+    }
 
     fn meta_gofmt() -> MetaFormatter {
         MetaFormatter::new(

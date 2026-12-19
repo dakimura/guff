@@ -65,7 +65,7 @@ pub trait Formatter: Send + Sync {
     }
 
     /// Native options for B-10 shared skip-object parse, when this formatter
-    /// participates as gci or gofumpt. Default: not participating.
+    /// participates as gci, gofumpt or goimports. Default: not participating.
     fn native_shared_skip_object(
         &self,
         _filename: &str,

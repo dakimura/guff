@@ -26,7 +26,7 @@ use std::time::Instant;
 pub(crate) enum Stage {
     /// `fs::read` plus the exclude / generated / build-tag pre-filters.
     Read = 0,
-    /// The one parse native gci and gofumpt share (B-10).
+    /// The one parse native gci, gofumpt and goimports share (B-10, V9-94).
     SharedParse = 1,
     /// gci's own work on top of that parse: assign sections, reconstruct the
     /// import block, and gofmt the result.
@@ -34,8 +34,8 @@ pub(crate) enum Stage {
     /// gofumpt's rules and printer, running on the shared AST.
     Gofumpt = 3,
     /// A formatter's own `format` call — everything not on the shared path.
-    /// On the default `.golangci.yml` set that is goimports, which parses
-    /// independently because it needs a different parser mode.
+    /// Since V9-94 that is gofmt, a lone shared-capable formatter, and the
+    /// rare file the shared path hands back (cgo, unresolved imports, errors).
     Format = 4,
     /// The anchored diff + `first_changed_lines`, only for files that
     /// actually changed.
@@ -46,10 +46,13 @@ pub(crate) enum Stage {
     /// tree it is dead weight either way: the output equals the source, so no
     /// diff runs.
     Diff = 5,
+    /// goimports' own work on the shared parse (PERF_TASKS_V9 §V9-94): fix
+    /// collection, import layout, and the gofmt of a rewritten block.
+    Goimports = 6,
 }
 
 impl Stage {
-    const COUNT: usize = 6;
+    const COUNT: usize = 7;
 
     /// No stage is timed inside another, so these sum to the phase's CPU.
     const NAMES: [&'static str; Self::COUNT] = [
@@ -59,6 +62,7 @@ impl Stage {
         "gofumpt",
         "format (own parse)",
         "diff",
+        "goimports (shared)",
     ];
 }
 

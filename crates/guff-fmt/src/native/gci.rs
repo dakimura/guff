@@ -71,95 +71,47 @@ fn format_inner(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, AstFormatEr
     format_from_parsed_imports(src, &parsed, &sections)
 }
 
-/// B-10: share one skip-object parse with gofumpt. Returns `(gci_out, gofumpt_out)`.
-pub(crate) fn format_shared_with_gofumpt(
-    src: &[u8],
-    gci_opts: &NativeOptions,
-    fumpt_opts: &NativeOptions,
-) -> (Result<Vec<u8>, FormatError>, Result<Vec<u8>, FormatError>) {
-    let map_err = |e: AstFormatError, which: &str| -> FormatError {
-        match e {
-            AstFormatError::Parse(e) => FormatError::Message {
-                formatter: which.into(),
-                path: path_label(gci_opts),
-                message: e.to_string(),
-            },
-            AstFormatError::Io(e) => FormatError::Io {
-                formatter: which.into(),
-                path: path_label(gci_opts),
-                source: e,
-            },
-        }
-    };
-
-    let sections = match resolve_sections(gci_opts) {
-        Ok(s) => s,
-        Err(e) => {
-            let err = map_err(e, "native-gci");
-            return (Err(err), Err(FormatError::Message {
-                formatter: "native-gofumpt".into(),
-                path: path_label(fumpt_opts),
-                message: "shared parse aborted after gci section resolve".into(),
-            }));
-        }
-    };
-
-    let fset = Arc::new(FileSet::new());
-    // gofumpt inserts a dummy base file; keep gci's parse filename for positions.
-    let _ = fset.add_file("gofumpt_base.go", 1, 10);
-    let name = if gci_opts.filename.is_empty() {
-        "gci.go"
-    } else {
-        gci_opts.filename.as_str()
-    };
-    let parsed = crate::timing::timed(crate::timing::Stage::SharedParse, || {
-        parser_interface::parse_file(&fset, name, Some(src), PARSER_MODE)
-    });
-    let mut file = match parsed {
-        Ok(f) => f,
-        Err(e) => {
-            let gci_err = map_err(AstFormatError::Parse(e), "native-gci");
-            let fumpt_err = FormatError::Message {
-                formatter: "native-gofumpt".into(),
-                path: path_label(fumpt_opts),
-                message: gci_err.to_string(),
-            };
-            return (Err(gci_err), Err(fumpt_err));
-        }
-    };
-
-    let gci_out = crate::timing::timed(crate::timing::Stage::Gci, || {
-        let parsed = match extract_imports(src, &fset, &file) {
-            Ok(None) => return Ok(src.to_vec()),
-            Ok(Some(p)) => p,
-            Err(e) => return Err(map_err(e, "native-gci")),
-        };
-        // Same steps as `format_from_parsed_imports`, with one shortcut the
-        // standalone path cannot take: when the reconstructed block is
-        // byte-identical to the source, gci's answer is `gofmt(src)` — and the
-        // parse `gofmt` would do is the parse we are already holding.
-        //
-        // That is the overwhelmingly common case (an already-gci-clean file
-        // reconstructs to itself), and it was costing a second full parse of
-        // every file with two or more imports.
-        let Some(dist) = reconstructed(src, &parsed, &sections).map_err(|e| map_err(e, "native-gci"))?
-        else {
-            return Ok(src.to_vec());
-        };
-        crate::timing::add_gci_parse(dist == src);
-        if dist == src {
-            go_format::source_parsed(&fset, &mut file).map_err(|e| map_err(e, "native-gci"))
-        } else {
-            go_format::source(&dist).map_err(|e| map_err(e, "native-gci"))
-        }
-    });
-
-    let fumpt_out = crate::timing::timed(crate::timing::Stage::Gofumpt, || {
-        super::gofumpt::format_parsed(&fset, &mut file, fumpt_opts)
-    });
-
-    (gci_out, fumpt_out)
+/// What gci does to a file, decided from a parse shared with gofumpt and
+/// goimports (B-10, PERF_TASKS_V9 §V9-94). Reads `file` against `src` without
+/// rewriting it.
+pub(crate) enum SharedPlan {
+    /// gci leaves the bytes alone (`≤1` non-C import, or no imports).
+    Unchanged,
+    /// The reconstructed import block is byte-identical to the source, so
+    /// gci's answer is `gofmt(src)` — [`go_format::source_parsed`] of the
+    /// parse already held. That is the overwhelmingly common case (an
+    /// already-gci-clean file reconstructs to itself), and it used to cost a
+    /// second full parse of every file with two or more imports.
+    Gofmt,
+    /// The rewritten source, still to be gofmt'd ([`go_format::source`]).
+    Rewritten(Vec<u8>),
 }
+
+/// The gci half of [`super::format_shared`]: same steps as
+/// [`format_from_parsed_imports`], minus the closing gofmt.
+pub(crate) fn plan_shared(
+    src: &[u8],
+    fset: &FileSet,
+    file: &guff::ast::File,
+    opts: &NativeOptions,
+) -> Result<SharedPlan, AstFormatError> {
+    let sections = resolve_sections(opts)?;
+    let Some(parsed) = extract_imports(src, fset, file)? else {
+        return Ok(SharedPlan::Unchanged);
+    };
+    let Some(dist) = reconstructed(src, &parsed, &sections)? else {
+        return Ok(SharedPlan::Unchanged);
+    };
+    crate::timing::add_gci_parse(dist == src);
+    Ok(if dist == src {
+        SharedPlan::Gofmt
+    } else {
+        SharedPlan::Rewritten(dist)
+    })
+}
+
+/// Parser mode of the shared parse ([`PARSER_MODE`]).
+pub(crate) const SHARED_PARSER_MODE: ParserMode = PARSER_MODE;
 
 /// gci's rewritten source, before the closing gofmt — or `None` when gci leaves
 /// the file alone (`≤1` non-C import).
@@ -743,10 +695,10 @@ func f( a int ) {
         };
         let gci_alone = format(src, &gci_opts).unwrap();
         let fumpt_alone = super::super::gofumpt::format(src, &fumpt_opts).unwrap();
-        let (gci_shared, fumpt_shared) =
-            format_shared_with_gofumpt(src, &gci_opts, &fumpt_opts);
-        assert_eq!(gci_shared.unwrap(), gci_alone);
-        assert_eq!(fumpt_shared.unwrap(), fumpt_alone);
+        let shared = super::super::format_shared(src, "p.go", Some(&gci_opts), Some(&fumpt_opts), None)
+            .unwrap();
+        assert_eq!(shared.gci.unwrap(), gci_alone);
+        assert_eq!(shared.gofumpt.unwrap(), fumpt_alone);
         // Sanity: at least one formatter rewrites this fixture.
         assert!(gci_alone != src || fumpt_alone != src);
     }

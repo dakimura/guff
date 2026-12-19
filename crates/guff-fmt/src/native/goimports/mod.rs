@@ -198,7 +198,6 @@ fn format_only_inner(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, AstFor
 }
 
 fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, AstFormatError> {
-    let local = opts.local_prefixes.join(",");
     let filename = if opts.filename.is_empty() {
         "goimports.go"
     } else {
@@ -213,30 +212,69 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
             return format_only_inner(src, opts).map(FormatOutcome::Formatted);
         }
     };
+    Ok(match analyze_parsed(&fset, &file, src, opts)? {
+        ParsedOutcome::NeedsResolver => FormatOutcome::NeedsResolver,
+        ParsedOutcome::Gofmt => FormatOutcome::Formatted(gofmt_parsed(&fset, &mut file)?),
+        ParsedOutcome::Rewritten(dist) => FormatOutcome::Formatted(go_format::source(&dist)?),
+    })
+}
+
+/// What goimports does to a file, decided from its parse without mutating it.
+pub(crate) enum ParsedOutcome {
+    /// Defer to the system binary (see [`FormatOutcome::NeedsResolver`]).
+    NeedsResolver,
+    /// The import block stays as written: goimports' answer is `gofmt(src)`,
+    /// which is [`go_format::source_parsed`] of the same parse.
+    Gofmt,
+    /// The rewritten source, still to be gofmt'd ([`go_format::source`]).
+    Rewritten(Vec<u8>),
+}
+
+/// The part of [`format_inner_impl`] after the parse. Reads `file` against
+/// `src` but does not rewrite it, so it can run on an AST shared with gci and
+/// gofumpt (PERF_TASKS_V9 §V9-94) — provided it runs before anything
+/// import-sorts that AST in place, since the import layout is read through
+/// `file`'s positions.
+///
+/// `file` may come from a parse without `ALL_ERRORS` and with a different
+/// file name or `FileSet` base: neither changes the tree of a file that parsed
+/// cleanly, and every position here is looked up through `fset.file(..)`.
+fn analyze_parsed(
+    fset: &Arc<FileSet>,
+    file: &guff::ast::File,
+    src: &[u8],
+    opts: &NativeOptions,
+) -> Result<ParsedOutcome, AstFormatError> {
+    let local = opts.local_prefixes.join(",");
+    let filename = if opts.filename.is_empty() {
+        "goimports.go"
+    } else {
+        opts.filename.as_str()
+    };
     // Cheap names-only resolve: sets Ident.obj for locals without ObjDecl AST clones.
-    parser_resolver::resolve_file_names_only(&file);
+    parser_resolver::resolve_file_names_only(file);
 
     // cgo files (`import "C"`) carry a preamble comment bound to the C import
     // that goimports lays out specially; our textual reconstruction does not
     // reproduce it byte-for-byte. They are rare, so defer to the real binary
     // rather than risk a spurious "needs formatting" finding.
     if file.imports.iter().any(|i| i.path.value == C_IMPORT) {
-        return Ok(FormatOutcome::NeedsResolver);
+        return Ok(ParsedOutcome::NeedsResolver);
     }
 
-    let fixes = match fix::get_fixes(&fset, &file, filename, src)? {
+    let fixes = match fix::get_fixes(fset, file, filename, src)? {
         fix::FixesResult::Fixes(f) => f,
         // Third-party resolution not ported — signal Formatter to subprocess.
-        fix::FixesResult::NeedsResolver => return Ok(FormatOutcome::NeedsResolver),
+        fix::FixesResult::NeedsResolver => return Ok(ParsedOutcome::NeedsResolver),
     };
 
-    let region = import_region(&fset, &file, src)?;
-    let imps = arrange(collect_imps(&fset, &file, src)?, &fixes);
+    let region = import_region(fset, file, src)?;
+    let imps = arrange(collect_imps(fset, file, src)?, &fixes);
 
     if imps.is_empty() && !region.saw_import && region.c_chunks.is_empty() {
         // No imports to arrange — but goimports still *formats*, so the body
         // has to go through gofmt before we can call the file clean.
-        return Ok(FormatOutcome::Formatted(gofmt_parsed(&fset, &mut file)?));
+        return Ok(ParsedOutcome::Gofmt);
     }
 
     // No add/delete/rename: only rewrite when in-run sort order actually
@@ -246,9 +284,9 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
     if fixes.is_empty()
         && !import_runs_need_sort(&imps, &local)
         && !import_runs_need_group_blanks(&imps, &local)
-        && !needs_import_decl_merge(&file)
+        && !needs_import_decl_merge(file)
     {
-        return Ok(FormatOutcome::Formatted(gofmt_parsed(&fset, &mut file)?));
+        return Ok(ParsedOutcome::Gofmt);
     }
 
     let dist = reconstruct(src, &region, &imps, &local);
@@ -268,7 +306,27 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
     // The exits were a real saving (print/Source was about half of native
     // goimports CPU on prometheus), so the cost is measured in the PR rather
     // than assumed away.
-    Ok(FormatOutcome::Formatted(go_format::source(&dist)?))
+    Ok(ParsedOutcome::Rewritten(dist))
+}
+
+/// [`analyze_parsed`] for the shared-parse path: `None` whenever the
+/// standalone [`format_outcome`] would take a path other than a clean
+/// analysis — an error, a parser bailout, or deferring to the system binary —
+/// so the caller can run the standalone formatter and get exactly its answer.
+pub(crate) fn analyze_shared(
+    fset: &Arc<FileSet>,
+    file: &guff::ast::File,
+    src: &[u8],
+    opts: &NativeOptions,
+) -> Option<ParsedOutcome> {
+    install_bailout_silencer();
+    let _silence = BailoutSilence::new();
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        analyze_parsed(fset, file, src, opts)
+    })) {
+        Ok(Ok(ParsedOutcome::NeedsResolver)) | Ok(Err(_)) | Err(_) => None,
+        Ok(Ok(o)) => Some(o),
+    }
 }
 
 /// `go_format::source(src)` for the `src` that `file` was parsed from, without

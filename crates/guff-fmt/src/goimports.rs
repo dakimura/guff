@@ -157,6 +157,13 @@ impl Formatter for Goimports {
         self.format_subprocess(filename, src)
     }
 
+    fn native_shared_skip_object(&self, filename: &str) -> Option<native::SharedSkipObject> {
+        if !self.use_native() {
+            return None;
+        }
+        Some(native::SharedSkipObject::Goimports(self.native_opts(filename)))
+    }
+
     fn list_unformatted(&self, files: &[&Path]) -> Option<Vec<PathBuf>> {
         // Native: skip list pre-pass — runner `check_file` formats once per file.
         if self.use_native() {
