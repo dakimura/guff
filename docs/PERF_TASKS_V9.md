@@ -3573,6 +3573,30 @@ V9-89 の「次の候補」の残りです。`crates/guff-ineffassign/src/cfg.rs
 
 **次の候補**: ineffassign の残りは CFG の走査そのもの（`walk_expr`・`walk_func`・`walk_stmt`）です。確保の塊はもう残っていません。govet `inline` の `indexed` の `Expr` clone（V9-90 の付記）は、inspect の API 変更が要るので未着手です。
 
+### V9-93 — govet `inline` の `indexed` が IndexExpr ごとに `Expr` を clone するのをやめる（**NO-GO / 2026-12-19。消したい仕事を倍にしても instructions +0.1% 以下**）
+
+V9-90 と V9-92 の「次の候補」です。`crates/guff-govet/src/inline.rs` の `run` は、`IndexExpr`／`IndexListExpr` ごとに `Expr::IndexExpr(ie.clone())` を作って `indexed` に入れます。`ie` は中身ごとの深い clone です。対象は generic の別名の使用（`A[int]`）だけではありません。`a[i]`・`m[k]` のような添字式もすべて含みます。読む側が `Expr` を要るのは、alias inline を報告するとき（まれ）だけです。
+
+変える前に効果の上限を測りました（V9-80 と同じく「仕事を倍にして測る」手順）。2 本の腕の先頭に `std::hint::black_box(Expr::IndexExpr(ie.clone()))` を 1 行ずつ足し、clone の仕事を倍にした release を作りました。この release を main と比べています。config は inline だけを有効にしたもので、`default: none`、govet は `disable-all` ＋ `enable: [inline]` です。各バイナリについて `--no-cache` で 3 回続けて走らせ、1 回目は捨てました。これを交互に繰り返しています。
+
+| repo | ラウンド | main | 倍化 | Δ |
+|---|---:|---:|---:|---:|
+| prometheus | 3 | 20.186〜20.196G | 20.207〜20.260G | 約 +20M（**+0.1%**） |
+| kubernetes | 2 | 66.139〜66.228G | 66.191〜66.231G | 範囲が重なる（**+0.05% 以下**） |
+
+clone を全部消しても、得られるのはこの差と同程度です。inline だけの config で約 0.1%、フル config ではその数分の 1 です。1% の閾値にはまったく届きません。V9-90 の付記にあった「`indexed` の寄与が 0.1% 未満なら NO-GO」に当たります。**作りません。** 案 B（inspect の `NodeRef` の lifetime を `files` に結ぶ）は API 変更なので、なおさら割に合いません。
+
+同じ回に、prometheus のリポジトリ config で cold run（`--no-cache`）の profile も取りました（profiling build、threadCPUDelta 重み、CPU 合計 9.29s）。今後の候補探しの起点として残します。
+
+- self の上位は `Checker::check_files` 8.0%、`memmove` 6.0%、`read` 5.2%、`Scanner::scan` 3.6%、`__open` 2.8% です。`memmove` の呼び出し元は Vec の再確保（`grow_one` 0.7%、`reserve` 0.3%）と、その他の数十箇所に散っています。
+- 包含で大きいのは、型検査 18.5%、パース 12.4%（seed 5.5%、target 2.3%）、formatter（gci＋gofumpt 8.0%、goimports 5.6%）、buildir 5.6% です。
+- linter 単体で 1% を超えるのは revive 3.0%、gocritic 2.7%、SA1019 2.1%、unused 1.6%、misspell 1.1%、godot 1.1%、modernize 1.0% です。
+- 再パースは godot 0.78%（コメント付きの reparse。V1-4 で「共有すると RSS +0.94 GiB」と NO-GO 済み）と、SA1019 の `dep_facts` 0.77%（依存の doc を読み直すもの。global store で memo 済み）です。
+- `call_name_object`／`call_target_object` の self は各 0.7% あります。中身は `info.uses`（すでに FxHash）の引きで、確保はありません。
+- SipHash はほぼ残っていません（`sip::Hasher::write` 0.59%。呼び出し元は fact の decode などに散っています）。
+
+**次の候補**: 単独で 1% を超える「確保の塊」は profile に見当たりません。cold をさらに縮めるなら、塊を消すのではなく、仕事の構造を変える必要があります。具体的には、パース（seed と target の二度読みの有無）か、formatter の 2 系統（gci＋gofumpt と goimports）の重複です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
