@@ -38,6 +38,54 @@ fn fatcontext_flags_nested_context_in_loop() {
     assert_eq!(messages, vec!["nested context in loop"], "{messages:?}");
 }
 
+/// fatcontext v0.10.1's `getSuggestedFixes`: one edit over the whole
+/// statement (`assignStmt.Pos()`..`End()`), its text a `go/printer` copy with
+/// `Tok: token.DEFINE`. The texts are golangci-lint 2.16.0's json
+/// `SuggestedFixes[].TextEdits[].NewText`, byte for byte; the edit range is
+/// asserted against the statement's own source span.
+#[test]
+fn fatcontext_fix_reprints_the_whole_statement() {
+    let dir = support::testdata("fatcontext");
+    let path = dir.join("fix_render.go");
+    let pkg = support::typecheck_pkg("example.com/fatcontext/fix", &path);
+    let src = std::fs::read_to_string(&path).unwrap();
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, String, String, String)> = support::run_analyzer_diagnostics(fatcontext(), &pkg)
+        .into_iter()
+        .map(|d| {
+            assert_eq!(d.suggested_fixes.len(), 1, "{d:?}");
+            let fix = &d.suggested_fixes[0];
+            assert_eq!(fix.text_edits.len(), 1, "{d:?}");
+            let e = &fix.text_edits[0];
+            assert_eq!((e.pos, e.end), (d.pos, d.end), "edit spans the statement");
+            let base = fset.file(guff::position::Pos(d.pos as i64)).expect("file").base() as u32;
+            let replaced = src[(e.pos - base) as usize..(e.end - base) as usize].to_string();
+            (
+                fset.position(guff::position::Pos(d.pos as i64)).line,
+                fix.message.clone(),
+                e.new_text.clone(),
+                replaced,
+            )
+        })
+        .collect();
+    got.sort();
+    let lines: Vec<(i64, &str, &str)> = got.iter().map(|(l, m, t, _)| (*l, m.as_str(), t.as_str())).collect();
+    let m = "replace `=` with `:=`";
+    assert_eq!(
+        lines,
+        vec![
+            (13, m, "ctx := context.WithValue(ctx,\n\tfixKey{}, i)"),
+            (20, m, "ctx := context.WithValue(ctx, fixKey{}, i)"),
+            (26, m, "ctx := context.WithValue(\n\tctx,\n\tfixKey{},\n\ti,\n)"),
+            (36, m, "ctx := (context.WithValue(ctx, fixKey{}, i))"),
+            (42, m, "ctx := context.WithValue(ctx, fixKey{}, struct {\n\tA int\n}{i})"),
+            (50, m, "ctx := context.WithValue(ctx,\n\tfixKey{}, 1)"),
+        ],
+    );
+    // The replaced range is the statement itself, trailing comment excluded.
+    assert_eq!(got[1].3, "ctx = context.WithValue(ctx /* c */, fixKey{}, i)");
+}
+
 #[test]
 fn fatcontext_asks_whether_the_variable_was_declared_inside_the_node() {
     // `isWithinLoop` — the badly named predicate behind every category — is

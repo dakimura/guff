@@ -28,6 +28,59 @@
  		_ = ctx
  	}
  }
+--- a/fix_render.go
++++ b/fix_render.go
+@@ -10,21 +10,21 @@
+ 
+ func fixMultiLine(ctx context.Context) {
+ 	for i := 0; i < 3; i++ {
+-		ctx = context.WithValue(ctx,
++		ctx := context.WithValue(ctx,
+ 			fixKey{}, i)
+ 	}
+ }
+ 
+ func fixInlineComment(ctx context.Context) {
+ 	for i := 0; i < 3; i++ {
+-		ctx = context.WithValue(ctx /* c */, fixKey{}, i) // trailing
++		ctx := context.WithValue(ctx, fixKey{}, i) // trailing
+ 	}
+ }
+ 
+ func fixLineComment(ctx context.Context) {
+ 	for i := 0; i < 3; i++ {
+-		ctx = context.WithValue(
+-			ctx, // first
++		ctx := context.WithValue(
++			ctx,
+ 			fixKey{},
+ 			i,
+ 		)
+@@ -33,13 +33,13 @@
+ 
+ func fixParen(ctx context.Context) {
+ 	for i := 0; i < 3; i++ {
+-		ctx = (context.WithValue(ctx, fixKey{}, i))
++		ctx := (context.WithValue(ctx, fixKey{}, i))
+ 	}
+ }
+ 
+ func fixCompositeArg(ctx context.Context) {
+ 	for i := 0; i < 3; i++ {
+-		ctx = context.WithValue(ctx, fixKey{}, struct {
++		ctx := context.WithValue(ctx, fixKey{}, struct {
+ 			A int
+ 		}{i})
+ 	}
+@@ -47,7 +47,7 @@
+ 
+ func fixFuncLit(ctx context.Context) {
+ 	go func() {
+-		ctx = context.WithValue(ctx, // in a literal
++		ctx := context.WithValue(ctx,
+ 			fixKey{}, 1)
+ 	}()
+ }
 --- a/scope.go
 +++ b/scope.go
 @@ -56,7 +56,7 @@
