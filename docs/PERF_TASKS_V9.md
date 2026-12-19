@@ -3553,6 +3553,26 @@ schema は 3 から 4 に上げました。
 
 buildkit は依存を vendor/ に置いているので、stat が残ります（設計どおりです）。出力は、cold と warm のどちらでも 3 repo で一致しました（Filename, Line, Column, linter, Text, SuggestedFixes のタプル）。どの repo でも registry は hit しています。
 
+### V9-92 — ineffassign の op ごとの `name` clone と `seen_blocks` をやめる（**完了 / 2026-12-19。ineffassign だけの config の instructions −0.1〜−0.2%**）
+
+V9-89 の「次の候補」の残りです。`crates/guff-ineffassign/src/cfg.rs` で次の 3 点を変えました。
+
+- `Operation.name: String`（`new_op_for` で op ごとに clone）を外しました。名前は `VarInfo.name` に変数ごと 1 回だけ持ちます。1 つの object に解決される識別子は、どれもその object の名前を持っています。報告文と、`check_block` の (pos, name) ソートは `vars` から名前を引きます。
+- `used()` の op ごとの `seen_blocks`（op ごとに新しい `FxHashMap<BlockId, ()>`）を、block ごとの世代スタンプ `Vec<u32>` に替えました。op ごとに世代を 1 つ進めるので、確保もクリアも要りません。
+- `check_block` の `seen` を `Vec<bool>` にしました。
+
+**測定**: release 2 本（main と変更後）。各バイナリは自分の GUFF_CACHE を持ちます。`--no-cache` で交互に 3 ラウンド回し、各 3 連続のうち 1 回目を捨てました。
+
+| | main | この変更 | Δinstructions |
+|---|---:|---:|---:|
+| prometheus（ineffassign だけ） | 22.32〜22.34G | 22.28〜22.29G | **−0.2%** |
+| cluster-api（ineffassign だけ） | 20.92〜20.95G | 20.91〜20.94G | **−0.1%** |
+| kubernetes（ineffassign だけ） | 74.99〜75.02G | 74.73〜74.90G | **−0.17%** |
+
+3 repo とも、変更後の値はすべて main の最小値より下でした（範囲が重なっていません）。効果が小さいのは、ineffassign だけの config でも、run の大半が load とパースだからです。ineffassign の finding は 3 repo とも 0 件なので、出力の同一性の根拠は golden です。ineffassign 系の 4 case（`ineffassign`・`ineffassign-upstream`・`ineffassign-upstream-escaping-errors`・`exhaustive-v018-ineffectual`）が上流と一致します。上流 testdata には loop・goto・shadowing・escape の形が入っています。
+
+**次の候補**: ineffassign の残りは CFG の走査そのもの（`walk_expr`・`walk_func`・`walk_stmt`）です。確保の塊はもう残っていません。govet `inline` の `indexed` の `Expr` clone（V9-90 の付記）は、inspect の API 変更が要るので未着手です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
