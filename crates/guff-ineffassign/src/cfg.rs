@@ -165,7 +165,6 @@ struct CfgBlock {
 #[derive(Clone)]
 struct Operation {
     pos: u32,
-    name: String,
     assign: bool,
 }
 
@@ -173,6 +172,10 @@ struct Operation {
 struct VarInfo {
     fundept: i32,
     escapes: bool,
+    /// The variable's name, for the report and the (pos, name) sort. Kept
+    /// once per object rather than cloned into every op (V9-92): every
+    /// identifier that resolves to one object carries that object's name.
+    name: String,
 }
 
 #[derive(Default)]
@@ -893,13 +896,15 @@ impl<'a> CfgBuilder<'a> {
         v.escapes = v.escapes || v.fundept > 0 || self.block.is_none();
         if let Some(b) = self.block {
             if !v.escapes {
+                if v.name.is_empty() {
+                    v.name.clone_from(&id.name);
+                }
                 self.blocks[b.0]
                     .ops
                     .entry(obj)
                     .or_default()
                     .push(Operation {
                         pos: id.name_pos.0 as u32,
-                        name: id.name.clone(),
                         assign,
                     });
             }
@@ -996,14 +1001,20 @@ impl BranchStack {
 }
 
 pub struct CfgChecker {
-    seen: HashMap<BlockId, ()>,
+    seen: Vec<bool>,
+    /// `used`'s per-op visited set, as a generation stamp per block: an op
+    /// bumps `generation` instead of allocating a fresh set (V9-92).
+    used_seen: Vec<u32>,
+    generation: u32,
     ineff: Vec<(u32, String)>,
 }
 
 impl CfgChecker {
     pub fn check(roots: &[BlockId], blocks: &[CfgBlock], vars: &HashMap<ObjectId, VarInfo>) -> Vec<(u32, String)> {
         let mut chk = Self {
-            seen: HashMap::default(),
+            seen: vec![false; blocks.len()],
+            used_seen: vec![0; blocks.len()],
+            generation: 0,
             ineff: Vec::new(),
         };
         for root in roots {
@@ -1013,43 +1024,43 @@ impl CfgChecker {
     }
 
     fn check_block(&mut self, b: BlockId, blocks: &[CfgBlock], vars: &HashMap<ObjectId, VarInfo>) {
-        if self.seen.contains_key(&b) {
+        if std::mem::replace(&mut self.seen[b.0], true) {
             return;
         }
-        self.seen.insert(b, ());
 
         let block = &blocks[b.0];
         // Sort by (pos, name) so multi-var assignment sites report in a stable order
         // (HashMap iteration order previously flipped names across -j / RAYON modes).
         let mut ops_by_obj: Vec<_> = block.ops.iter().collect();
-        ops_by_obj.sort_by(|(_, a), (_, b)| {
+        ops_by_obj.sort_by(|(a_obj, a), (b_obj, b)| {
             let a_pos = a.first().map(|o| o.pos).unwrap_or(0);
             let b_pos = b.first().map(|o| o.pos).unwrap_or(0);
             a_pos.cmp(&b_pos).then_with(|| {
-                let a_name = a.first().map(|o| o.name.as_str()).unwrap_or("");
-                let b_name = b.first().map(|o| o.name.as_str()).unwrap_or("");
+                let a_name = vars.get(a_obj).map_or("", |v| v.name.as_str());
+                let b_name = vars.get(b_obj).map_or("", |v| v.name.as_str());
                 a_name.cmp(b_name)
             })
         });
         for (obj, ops) in ops_by_obj {
+            let name = vars.get(obj).map_or("", |v| v.name.as_str());
             'ops: for (i, op) in ops.iter().enumerate() {
                 if !op.assign {
                     continue;
                 }
                 if i + 1 < ops.len() {
                     if ops[i + 1].assign {
-                        self.ineff.push((op.pos, format!("ineffectual assignment to {}", op.name)));
+                        self.ineff.push((op.pos, format!("ineffectual assignment to {name}")));
                     }
                     continue;
                 }
-                let mut seen_blocks = HashMap::default();
+                self.generation += 1;
                 for child in &block.children {
-                    if used(*obj, *child, blocks, &mut seen_blocks) {
+                    if used(*obj, *child, blocks, &mut self.used_seen, self.generation) {
                         continue 'ops;
                     }
                 }
                 if !vars.get(obj).is_some_and(|v| v.escapes) {
-                    self.ineff.push((op.pos, format!("ineffectual assignment to {}", op.name)));
+                    self.ineff.push((op.pos, format!("ineffectual assignment to {name}")));
                 }
             }
         }
@@ -1059,11 +1070,11 @@ impl CfgChecker {
     }
 }
 
-fn used(obj: ObjectId, b: BlockId, blocks: &[CfgBlock], seen: &mut HashMap<BlockId, ()>) -> bool {
-    if seen.contains_key(&b) {
+fn used(obj: ObjectId, b: BlockId, blocks: &[CfgBlock], seen: &mut [u32], generation: u32) -> bool {
+    if seen[b.0] == generation {
         return false;
     }
-    seen.insert(b, ());
+    seen[b.0] = generation;
     let block = &blocks[b.0];
     if let Some(ops) = block.ops.get(&obj) {
         if let Some(first) = ops.first() {
@@ -1071,7 +1082,7 @@ fn used(obj: ObjectId, b: BlockId, blocks: &[CfgBlock], seen: &mut HashMap<Block
         }
     }
     for child in &block.children {
-        if used(obj, *child, blocks, seen) {
+        if used(obj, *child, blocks, seen, generation) {
             return true;
         }
     }
