@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-reportorder
+# Produced by running golangci-lint on compat/golden/cases/unparam-reportorder/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+reportorder/order.go:12:21:unparam::newCond - b is unused
+reportorder/order.go:23:23:unparam::alwaysNil - b is unused
+reportorder/order.go:35:19:unparam::lit$1 - b is unused
+reportorder/order.go:42:19:unparam::split - b is unused
+reportorder/order.go:43:2:unparam::split - result 0 (example.com/reportorder.cond) is never used

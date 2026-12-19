@@ -1426,7 +1426,7 @@ fn check_func_decl(
             if ssa.params_required.contains(&fid) {
                 return; // we can't change the params
             }
-            always_const = always_received_consts(ssa, fid, fd);
+            always_const = always_received_consts(ssa, fid, &fd.ty, fd.recv.is_some());
         }
     }
 
@@ -1498,6 +1498,15 @@ impl CallSites {
         callers.sort_by(|a, b| a.0.cmp(&b.0));
         for (_, caller) in callers {
             let func = ir.prog.functions.get(caller);
+            // A literal written in a statement nothing reaches is still built
+            // upstream (`addSrcFunc` walks `AnonFuncs`), and its body is a live
+            // function of its own: the calls in it are call sites. The dead
+            // view covers that whole body (it is the enclosing function's), so
+            // it is not applied — as in `check_func_lit`.
+            let caller_dead = func.parent.is_some()
+                && func.decl_pos != guff::NO_POS
+                && dead_pos(dead, func.decl_pos);
+            let dead = if caller_dead { None } else { dead };
             for (_, block) in func.live_blocks() {
                 for &iid in &block.instrs {
                     let (common, has_value) = match func.instrs.get(iid) {
@@ -1515,10 +1524,8 @@ impl CallSites {
                     else {
                         continue;
                     };
-                    // Upstream reaches call sites through
-                    // `ssautil.AllFunctions`, which cannot see a call in a
-                    // block `deleteUnreachableBlocks` removed — nor a `func`
-                    // literal written there, since nothing makes its closure.
+                    // Upstream cannot see a call in a block
+                    // `deleteUnreachableBlocks` removed.
                     if dead_pos(dead, func.pos(iid)) {
                         continue;
                     }
@@ -1640,13 +1647,17 @@ fn real_referrers<'a>(
 /// `alwaysReceivedConst`, one entry per declared parameter (receiver excluded,
 /// as in the AST): the constant every call site passes, described as upstream
 /// describes it.
+///
+/// Upstream runs it from `checkFunc`, so it covers func literals as well as
+/// declared functions: `ty` is the literal's or the declaration's signature,
+/// and `has_recv` whether go/ssa's arguments start with a receiver.
 fn always_received_consts(
     ssa: &SsaFuncs<'_>,
     fid: guff_ssa::ids::FuncId,
-    fd: &FuncDecl,
+    ty: &guff::ast::FuncType,
+    has_recv: bool,
 ) -> Vec<Option<String>> {
-    let params: Vec<&guff::ast::Field> = fd
-        .ty
+    let params: Vec<&guff::ast::Field> = ty
         .params
         .as_ref()
         .map(|p| p.list.iter().collect())
@@ -1659,14 +1670,16 @@ fn always_received_consts(
         // Too few calls to be sure; upstream would rather miss than guess.
         return out;
     }
-    if fd.name.is_exported() {
-        // We might not have every call site of an exported func.
+    // `ast.IsExported(fn.Name())`: we might not have every call site of an
+    // exported func. go/ssa names a literal after its enclosing function
+    // without the receiver (`Run$1` inside `(*T).Run`), so a literal written
+    // in an exported function or method counts as exported too.
+    if guff::token::is_exported(&ssa.prog.functions.get(fid).name) {
         return out;
     }
     // go/ast's `CallExpr.Args` does not include the receiver, go/ssa's does.
-    let recv_offset = usize::from(fd.recv.is_some());
-    let variadic = fd
-        .ty
+    let recv_offset = usize::from(has_recv);
+    let variadic = ty
         .params
         .as_ref()
         .and_then(|p| p.list.last())
@@ -2759,6 +2772,7 @@ fn check_func_lit(
     // nil` could not be reported for a func literal at all.
     let mut ir_decided_stub = false;
     let mut param_ir = None;
+    let mut always_const: Vec<Option<String>> = Vec::new();
     if let (Some(ssa), Some(fid)) = (ssa, lit_fid) {
         let func = ssa.prog.functions.get(fid);
         param_ir = Some(ParamIr::new(ssa.prog, func, fid, dead.map(|d| d.flow)));
@@ -2777,12 +2791,13 @@ fn check_func_lit(
         if ssa.params_required.contains(&fid) {
             return; // we can't change the params
         }
+        always_const = always_received_consts(ssa, fid, &lit.ty, false);
     }
     check_params(
         &name,
         &params.list,
         &lit.body,
-        &[],
+        &always_const,
         dead,
         ir_decided_stub,
         &|id| zero_size_param(pass, id),
@@ -2886,6 +2901,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         });
     }
 
+    // Upstream returns `c.issues` sorted by position, and golangci-lint's
+    // uniq-by-line keeps the first issue reported on a line. Emitted in check
+    // order instead (result families before parameters), a line carrying both
+    // `result 0 … is never used` and `x is unused` kept the result finding
+    // where upstream keeps the parameter one (argo-rollouts
+    // `newInvalidSpecCondition`). Within one file the position is the offset,
+    // which is all uniq-by-line compares.
+    pending.sort_by_key(|&(pos, _)| pos);
     for (pos, message) in pending {
         pass.reportf(pos, message);
     }

@@ -1,0 +1,17 @@
+# Golden case: unparam (golangci-lint 2.16.0) — report order. Upstream sorts
+# its issues by position, so under the default uniq-by-line the leftmost
+# finding on a line (a parameter) survives over a result finding.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unparam
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
+  tests: true
