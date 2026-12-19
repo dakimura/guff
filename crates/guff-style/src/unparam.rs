@@ -1177,7 +1177,10 @@ fn result_desc(
 fn const_repr(prog: &guff_ssa::program::Program, c: &guff_ssa::const_val::Const) -> (bool, String) {
     use guff_types::arena::TypeData;
     if let Some(v) = &c.val {
-        return (false, v.to_string());
+        // `constant.Value.String()`: a float or fraction printed with `%.6g`
+        // (`0.2`, `1.5`). `Display` prints a fraction exactly (`3/2`, and
+        // `3602879701896397/18014398509481984` for a `float64` 0.2).
+        return (false, v.go_string());
     }
     let under = c.typ.underlying(&prog.type_arena);
     match prog.type_arena.get(under) {
@@ -2481,18 +2484,22 @@ fn call_target_name(
     }
 }
 
-/// `nodeStr` for the expressions that appear as constant arguments.
+/// `nodeStr`: `printer.Fprint` into a fresh `token.FileSet`. With no file
+/// registered every position resolves to line 0, so the argument is laid out
+/// canonically — `k*2 + 1` by precedence, a call's arguments joined by `, `,
+/// and an expression wrapped over several source lines on one line.
+///
+/// This used to be a hand-written renderer for identifiers, literals,
+/// selectors, unary operators and one-argument calls; anything else (`k + 1`,
+/// `2 * time.Second`, `max(1, 2)`) rendered empty, and an empty spelling makes
+/// the message the bare value.
 fn arg_text(expr: &Expr) -> String {
-    match expr {
-        Expr::Ident(id) => id.name.clone(),
-        Expr::BasicLit(lit) => lit.value.clone(),
-        Expr::SelectorExpr(sel) => format!("{}.{}", arg_text(&sel.x), sel.sel.name),
-        Expr::ParenExpr(p) => format!("({})", arg_text(&p.x)),
-        Expr::UnaryExpr(u) => format!("{}{}", u.op, arg_text(&u.x)),
-        Expr::CallExpr(c) if c.args.len() == 1 => {
-            format!("{}({})", arg_text(&c.fun), arg_text(&c.args[0]))
-        }
-        _ => String::new(),
+    let fset = std::sync::Arc::new(guff::position::FileSet::new());
+    let mut buf = Vec::new();
+    match guff::printer::fprint(&mut buf, &fset, guff::printer::PrintNode::Expr(expr)) {
+        Ok(()) => String::from_utf8_lossy(&buf).into_owned(),
+        // Upstream panics; an empty spelling falls back to the bare value.
+        Err(_) => String::new(),
     }
 }
 
@@ -2520,9 +2527,12 @@ struct SsaFuncs<'a> {
     params_required: HashSet<guff_ssa::ids::FuncId>,
     /// `signRequiredBy`, read off the IR rather than guessed from the syntax.
     sign_required: HashSet<guff_ssa::ids::FuncId>,
-    /// Rendered arguments of every call in the package, keyed by the position
-    /// go/ssa gives the call — its `(`. (Go: `callByPos`.)
-    call_by_pos: std::collections::HashMap<u32, Vec<String>>,
+    /// Every call in the package, keyed by the position go/ssa gives the call
+    /// — its `(`. (Go: `callByPos`.) A `defer`/`go` call is also keyed by its
+    /// keyword: guff's `Defer`/`Go` instruction carries the keyword's position,
+    /// where go/ssa's `CallCommon.Pos()` is the `(` of the call either way.
+    /// The arguments are rendered only for the few calls a message needs.
+    call_by_pos: std::collections::HashMap<u32, &'a guff::ast::CallExpr>,
     /// go/ssa's name for each function literal, keyed by the `func` keyword's
     /// position. Upstream reports a literal by that name — `l1$1`, `l4$1$1`,
     /// `init$1$1` for one in a package-level `var` initializer — because it
@@ -2652,7 +2662,7 @@ fn package_funcs(
 impl<'a> SsaFuncs<'a> {
     fn build(
         ir: &'a buildir::BuildIrResult,
-        files: &[guff::ast::File],
+        files: &'a [guff::ast::File],
         dead: Option<&DeadView<'_>>,
     ) -> Self {
         let mut by_object = std::collections::HashMap::new();
@@ -2664,11 +2674,17 @@ impl<'a> SsaFuncs<'a> {
         let mut call_by_pos = std::collections::HashMap::new();
         for file in files {
             walk::inspect(NodeRef::File(file), |n| {
-                if let Some(NodeRef::CallExpr(call)) = n {
-                    call_by_pos.insert(
-                        call.lparen.0 as u32,
-                        call.args.iter().map(arg_text).collect::<Vec<_>>(),
-                    );
+                match n {
+                    Some(NodeRef::CallExpr(call)) => {
+                        call_by_pos.insert(call.lparen.0 as u32, call);
+                    }
+                    Some(NodeRef::DeferStmt(d)) => {
+                        call_by_pos.insert(d.defer_.0 as u32, &d.call);
+                    }
+                    Some(NodeRef::GoStmt(g)) => {
+                        call_by_pos.insert(g.go_.0 as u32, &g.call);
+                    }
+                    _ => {}
                 }
                 true
             });
@@ -2815,8 +2831,8 @@ impl<'a> SsaFuncs<'a> {
             let orig = self
                 .call_by_pos
                 .get(&(caller_fn.pos(iid).0 as u32))
-                .and_then(|args| args.get(ast_pos))
-                .cloned()
+                .and_then(|call| call.args.get(ast_pos))
+                .map(arg_text)
                 .unwrap_or_default();
             if first {
                 seen = Some(cnst);

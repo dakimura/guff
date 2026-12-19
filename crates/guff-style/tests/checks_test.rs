@@ -10919,6 +10919,51 @@ fn unparam_reports_constants_always_passed_to_func_literals() {
     );
 }
 
+/// The source spelling beside an `always receives` value is go/printer's
+/// rendering of the argument (`nodeStr`), looked up by the call's `(`. guff
+/// rendered only identifiers, literals, selectors, unary operators and
+/// one-argument calls, so a binary expression, a two-argument call or a
+/// multi-line argument printed the bare value; and a `defer`/`go` call was
+/// looked up by its keyword, which no call is keyed by. The value is
+/// `constant.Value.String()`, which prints a float with `%.6g`; guff printed
+/// the exact fraction (`3602879701896397/18014398509481984` for 0.2). Pinned against
+/// golangci-lint 2.16.0 by `compat/golden/cases/unparam-argtext`.
+#[test]
+fn unparam_spells_always_received_arguments_like_go_printer() {
+    let pkg =
+        support::typecheck_fixture("unparam", "example.com/unparam/argtext", "argtext/argtext.go");
+    let messages = support::run_analyzer(unparam(), &pkg);
+    assert_eq!(
+        messages,
+        vec![
+            "bin - a always receives k + 1 (4)",
+            "shift - a always receives 1 << 3 (8)",
+            "mul - a always receives k*2 + 1 (7)",
+            "mixed - a always receives k*(2+1) - 1 (8)",
+            "cat - s always receives name + \"x\" (\"nx\")",
+            "dur - d always receives 2 * time.Second (2000000000)",
+            "two - a always receives max(1, 2) (2)",
+            "size - a always receives unsafe.Sizeof(x) (8)",
+            "ln - a always receives len(\"abc\") (3)",
+            "cmplx - c always receives complex(1, 2) ((1 + 2i))",
+            "neg - a always receives -k (-3)",
+            "xor - a always receives ^0 (-1)",
+            "deferred - a always receives k (3)",
+            "spawned - a always receives k + 1 (4)",
+            "both - a always receives k (3)",
+            "(U).meth - a always receives k (3)",
+            "twoWays - a always receives 4",
+            "multi - a always receives k + 1 (4)",
+            "ewma - f always receives weight (0.2)",
+            "half - f always receives 1.5",
+            "third - f always receives 1.0 / 3 (0.333333)",
+            "huge - f always receives 1e30 (1e+30)",
+            "cplx - c always receives 0.1 + 2.5i ((0.1 + 2.5i))",
+            "ratio - result 0 (float64) is always 0.1",
+        ],
+    );
+}
+
 /// Upstream returns its issues sorted by position, and golangci-lint's
 /// uniq-by-line keeps the first one on a line. guff emitted the result
 /// families before the parameters, so a line with both kept the result.
