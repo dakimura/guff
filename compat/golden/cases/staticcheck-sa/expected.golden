@@ -449,6 +449,8 @@ sa4026/bad/bad.go:2:19:staticcheck::SA4026: in Go, the floating-point literal '-
 sa4027/bad/bad.go:7:2:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
 sa4028/bad/bad.go:2:19:staticcheck::SA4028: x % 1 is always zero
 sa4029/bad/bad.go:5:5:staticcheck::SA4029: sort.StringSlice is a type, not a function, and sort.StringSlice(x) doesn't sort your values; consider using sort.Strings instead
+sa4029/bad/bad.go:8:5:staticcheck::SA4029: sort.IntSlice is a type, not a function, and sort.IntSlice(y) doesn't sort your values; consider using sort.Ints instead
+sa4029/bad/bad.go:10:5:staticcheck::SA4029: sort.Float64Slice is a type, not a function, and sort.Float64Slice(z) doesn't sort your values; consider using sort.Float64s instead
 sa4030/bad/bad.go:3:15:staticcheck::SA4030: math/rand.Intn(n) generates a random value 0 <= x < n; that is, the generated values don't include n; rand.Intn(1) therefore always returns 0
 sa4031/bad/bad.go:11:5:staticcheck::SA4031: this nil check is never true
 sa4031/bad/bad.go:15:5:staticcheck::SA4031: this nil check is never true

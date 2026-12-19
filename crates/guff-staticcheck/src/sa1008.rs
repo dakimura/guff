@@ -85,7 +85,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         });
     });
 
-    let mut pending: Vec<(u32, String, Option<TextEdit>)> = Vec::new();
+    let mut pending: Vec<(u32, String, Option<SuggestedFix>)> = Vec::new();
     inspect.preorder_typed(node_mask!(IndexExpr), pass.files(), |node| {
         let NodeRef::IndexExpr(ix) = node else {
             return;
@@ -105,16 +105,22 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // `gostd::strconv` rather than formatting the string itself. A named
         // key cannot be rewritten, so it is wrapped instead. Anything else (an
         // arbitrary expression) is reported without a fix, as upstream does.
-        let edit = match ix.index.as_ref() {
-            Expr::BasicLit(_) => Some(TextEdit {
-                pos: ix.index.pos().0 as u32,
-                end: ix.index.end().0 as u32,
-                new_text: crate::gostd::strconv::quote(&canonical),
+        let fix = match ix.index.as_ref() {
+            Expr::BasicLit(_) => Some(SuggestedFix {
+                message: "Canonicalize header key".into(),
+                text_edits: vec![TextEdit {
+                    pos: ix.index.pos().0 as u32,
+                    end: ix.index.end().0 as u32,
+                    new_text: crate::gostd::strconv::quote(&canonical),
+                }],
             }),
-            Expr::Ident(id) => Some(TextEdit {
-                pos: ix.index.pos().0 as u32,
-                end: ix.index.end().0 as u32,
-                new_text: format!("http.CanonicalHeaderKey({})", id.name),
+            Expr::Ident(id) => Some(SuggestedFix {
+                message: "Wrap in http.CanonicalHeaderKey".into(),
+                text_edits: vec![TextEdit {
+                    pos: ix.index.pos().0 as u32,
+                    end: ix.index.end().0 as u32,
+                    new_text: format!("http.CanonicalHeaderKey({})", id.name),
+                }],
             }),
             _ => None,
         };
@@ -123,22 +129,19 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             format!(
                 "keys in http.Header are canonicalized, {key:?} is not canonical; fix the constant or use http.CanonicalHeaderKey"
             ),
-            edit,
+            fix,
         ));
     });
 
-    for (pos, message, edit) in pending {
-        let Some(edit) = edit else {
+    for (pos, message, fix) in pending {
+        let Some(fix) = fix else {
             pass.reportf(pos, message);
             continue;
         };
         pass.report(Diagnostic {
             pos,
             message,
-            suggested_fixes: vec![SuggestedFix {
-                message: "Canonicalize header key".into(),
-                text_edits: vec![edit],
-            }],
+            suggested_fixes: vec![fix],
             ..Diagnostic::default()
         });
     }

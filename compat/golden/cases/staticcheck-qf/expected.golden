@@ -9,6 +9,8 @@
 qf1001/bad/bad.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
 qf1001/bad/bad.go:8:6:staticcheck::QF1001: could apply De Morgan's law
 qf1001/bad/bad.go:9:6:staticcheck::QF1001: could apply De Morgan's law
+qf1001/bad/bad.go:14:6:staticcheck::QF1001: could apply De Morgan's law
+qf1001/bad/bad.go:15:6:staticcheck::QF1001: could apply De Morgan's law
 qf1001/ok/ok.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
 qf1002/bad/bad.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
 qf1002/bad/bad.go:7:2:staticcheck::QF1002: could use tagged switch on x

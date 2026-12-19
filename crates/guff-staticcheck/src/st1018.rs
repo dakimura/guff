@@ -169,8 +169,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         message: msg,
                         suggested_fixes: vec![
                             SuggestedFix {
+                                // `%q` of a rune is `strconv.QuoteRune`:
+                                // single quotes around the escape.
                                 message: format!(
-                                    "replace {kind} character U+{:04X} with \"{esc}\"",
+                                    "replace {kind} character U+{:04X} with '{esc}'",
                                     inv.r as u32
                                 ),
                                 text_edits: vec![TextEdit {

@@ -43,7 +43,7 @@ fn index_replacement(pkg: &str, fun: &str) -> Option<&'static str> {
     }
 }
 
-fn check_binary(pass: &Pass<'_>, expr: &BinaryExpr) -> Option<(u32, String, TextEdit)> {
+fn check_binary(pass: &Pass<'_>, expr: &BinaryExpr) -> Option<(u32, String, SuggestedFix)> {
     let value = expr_to_int(pass, &expr.y)?;
     let positive = allowed_negation(value, expr.op)?;
 
@@ -95,10 +95,19 @@ fn check_binary(pass: &Pass<'_>, expr: &BinaryExpr) -> Option<(u32, String, Text
             "should use {} instead",
             render_expr(&replacement_expr)
         ),
-        TextEdit {
-            pos: expr.x.pos().0 as u32,
-            end: expr.y.end().0 as u32,
-            new_text: replacement,
+        // `edit.Fix(fmt.Sprintf("Simplify use of %s", report.Render(pass,
+        // call.Fun)), …)`: the callee as written — `strings.IndexRune`,
+        // `bytes.Index` — not a fixed name.
+        SuggestedFix {
+            message: format!(
+                "Simplify use of {}",
+                render_node(pass, &call.fun).unwrap_or_else(|| render_expr(&call.fun))
+            ),
+            text_edits: vec![TextEdit {
+                pos: expr.x.pos().0 as u32,
+                end: expr.y.end().0 as u32,
+                new_text: replacement,
+            }],
         },
     ))
 }
@@ -109,26 +118,23 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .ok_or_else(|| "S1003 requires inspect analyzer".to_string())?
         .clone();
 
-    let mut pending: Vec<(u32, String, TextEdit)> = Vec::new();
+    let mut pending: Vec<(u32, String, SuggestedFix)> = Vec::new();
     inspect.preorder_typed(node_mask!(BinaryExpr), pass.files(), |n| {
         let NodeRef::BinaryExpr(expr) = n else {
             return;
         };
-        if let Some((pos, msg, edit)) = check_binary(pass, expr) {
-            pending.push((pos, msg, edit));
+        if let Some((pos, msg, fix)) = check_binary(pass, expr) {
+            pending.push((pos, msg, fix));
         }
     });
-    for (pos, message, edit) in pending {
+    for (pos, message, fix) in pending {
         if code::is_generated_file_at(pass, pos) {
             continue;
         }
         pass.report(Diagnostic {
             pos,
             message,
-            suggested_fixes: vec![SuggestedFix {
-                message: "Simplify use of strings.Index".into(),
-                text_edits: vec![edit],
-            }],
+            suggested_fixes: vec![fix],
             ..Diagnostic::default()
         });
     }

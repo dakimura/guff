@@ -56,7 +56,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "SA4029 requires inspect analyzer".to_string())?
         .clone();
-    let mut pending: Vec<(u32, String, Option<TextEdit>)> = Vec::new();
+    let mut pending: Vec<(u32, String, Option<SuggestedFix>)> = Vec::new();
     matches(pass, &inspect, pat(), |node, m| {
         let NodeRef::AssignStmt(assign) = node else { return true };
         let Some(target) = m.state.get("target").and_then(|v| v.as_ident()) else { return true };
@@ -78,33 +78,33 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // `edit.ReplaceWithNode(fset, node, sort.<Alt>(target))`: the whole
         // assignment becomes the call, so `x = sort.StringSlice(x)` turns into
         // `sort.Strings(x)` — the assignment itself goes with it.
-        let edit = render_node(pass, &guff::ast::Expr::Ident(target.clone())).map(|t| TextEdit {
-            pos: assign_pos(assign),
-            end: assign_end(assign),
-            new_text: format!("sort.{alt}({t})"),
+        let fix = render_node(pass, &guff::ast::Expr::Ident(target.clone())).map(|t| SuggestedFix {
+            message: format!("Replace with call to sort.{alt}"),
+            text_edits: vec![TextEdit {
+                pos: assign_pos(assign),
+                end: assign_end(assign),
+                new_text: format!("sort.{alt}({t})"),
+            }],
         });
         pending.push((
             match_pos(node),
             format!("{typ} is a type, not a function, and {rhs} doesn't sort your values; consider using sort.{alt} instead"),
-            edit,
+            fix,
         ));
         true
     });
     // Upstream is the pattern and nothing else — see the note in sa4022 about
     // the duplicate hand-rolled walk this used to carry (reported again at
     // `tok_pos`, hidden by `issues.uniq-by-line`).
-    for (pos, message, edit) in pending {
-        let Some(edit) = edit else {
+    for (pos, message, fix) in pending {
+        let Some(fix) = fix else {
             pass.reportf(pos, message);
             continue;
         };
         pass.report(Diagnostic {
             pos,
             message,
-            suggested_fixes: vec![SuggestedFix {
-                message: "Replace with call to sort".into(),
-                text_edits: vec![edit],
-            }],
+            suggested_fixes: vec![fix],
             ..Diagnostic::default()
         });
     }

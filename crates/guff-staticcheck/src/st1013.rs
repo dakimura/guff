@@ -106,7 +106,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .cloned()
         .unwrap_or_default();
 
-    let mut pending: Vec<(u32, u32, String, String)> = Vec::new();
+    let mut pending: Vec<(u32, u32, String, String, String)> = Vec::new();
     {
         let files = pass.files();
         inspect.preorder_typed(node_mask!(CallExpr), files, |n| {
@@ -142,12 +142,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 lit.value_pos.0 as u32,
                 lit.end().0 as u32,
                 format!("should use constant {replacement} instead of numeric literal {n}"),
+                // `fmt.Sprintf("Use http.%s instead of %d", s, n)`: the
+                // literal's value, in decimal whatever base it was written in.
+                format!("Use {replacement} instead of {n}"),
                 replacement,
             ));
         });
     }
 
-    for (pos, end, message, replacement) in pending {
+    for (pos, end, message, fix_message, replacement) in pending {
         // `report.FilterGenerated()`.
         if guff_analysis::code::is_generated_file_at(pass, pos) {
             continue;
@@ -157,7 +160,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             end,
             message: message.clone(),
             suggested_fixes: vec![SuggestedFix {
-                message: format!("Use {replacement} instead of the numeric literal"),
+                message: fix_message,
                 text_edits: vec![TextEdit {
                     pos,
                     end,
