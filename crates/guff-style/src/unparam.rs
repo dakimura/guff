@@ -763,6 +763,9 @@ fn collect_call_sites(files: &[guff::ast::File]) -> (HashSet<u32>, HashSet<u32>)
 }
 
 /// Package-level (non-method) funcs referenced as values — signature required.
+///
+/// The syntactic fallback for a package without IR only; with IR,
+/// [`collect_required`] answers `signRequiredBy` (see `check_func_decl`).
 fn collect_sign_required_funcs(
     pass: &Pass<'_>,
     files: &[guff::ast::File],
@@ -1072,6 +1075,9 @@ fn collect_interface_methods(files: &[guff::ast::File]) -> HashSet<String> {
 
 /// Methods used as values (assigned / passed / returned), not only called.
 /// Upstream unparam skips these via SSA `signRequiredBy`.
+///
+/// The syntactic fallback for a package without IR only — it matches by bare
+/// method name, so it is far stricter than upstream.
 fn collect_sign_required_methods(
     files: &[guff::ast::File],
     call_fun_ids: &HashSet<u32>,
@@ -1359,11 +1365,32 @@ fn check_func_decl(
     if !should_check_exported(pass, fd, check_exported) {
         return;
     }
-    if fd.recv.is_none() && sign_required.contains(&fd.name.name) {
-        return;
-    }
-    if fd.recv.is_some() && sign_required_methods.contains(&fd.name.name) {
-        return;
+    // `signRequiredBy[fn]`: with the IR, read off how the function's value is
+    // used — a call argument, a phi, a result, a store, a map value, a send,
+    // an interface, a conversion — the walk [`collect_required`] makes.
+    //
+    // The syntactic sets are the fallback for a package without IR, and they
+    // are far stricter than upstream: any mention of a function that is not
+    // the callee of a call pinned it (`p := plain; p(8)` is static after lift,
+    // so upstream reports `plain - a always receives 8`; `f := t.m; f(…)` and
+    // `x != nil` pin nothing upstream), and methods were matched by bare name,
+    // so taking one type's `handle` as a value silenced every `handle` in the
+    // package.
+    let ir_func = ssa.and_then(|s| s.func_for(pass, fd));
+    match (ssa, ir_func) {
+        (Some(ssa), Some((fid, _))) => {
+            if ssa.sign_required.contains(&fid) {
+                return;
+            }
+        }
+        _ => {
+            if fd.recv.is_none() && sign_required.contains(&fd.name.name) {
+                return;
+            }
+            if fd.recv.is_some() && sign_required_methods.contains(&fd.name.name) {
+                return;
+            }
+        }
     }
     // No `interface_methods` skip here. guff used to also silence a method
     // whose name and signature matched *any* interface declared in the package,
@@ -1398,7 +1425,7 @@ fn check_func_decl(
     let mut ir_decided_stub = false;
     let mut param_ir = None;
     if let Some(ssa) = ssa {
-        if let Some((fid, func)) = ssa.func_for(pass, fd) {
+        if let Some((fid, func)) = ir_func {
             param_ir = Some(ParamIr::new(ssa.prog, func, fid, dead.map(|d| d.flow)));
             if dummy_impl(ssa.prog, func, dead.map(|d| d.flow)) {
                 return;
@@ -1462,6 +1489,7 @@ struct CallSites {
 impl CallSites {
     fn build(
         ir: &buildir::BuildIrResult,
+        pkg_funcs: &[guff_ssa::ids::FuncId],
         captured: &CapturedFuncs,
         dead: Option<&DeadView<'_>>,
     ) -> Self {
@@ -1488,12 +1516,11 @@ impl CallSites {
         //
         // Sorted by name so the site order is stable across runs; `sites` is
         // keyed by callee and read in order by the always-receives check.
-        let mut callers: Vec<_> = ir
-            .prog
-            .functions
+        let mut callers: Vec<_> = pkg_funcs
             .iter()
-            .filter(|(_, f)| f.pkg == Some(ir.pkg) && !f.blocks.is_empty())
-            .map(|(fid, f)| (f.name.clone(), fid))
+            .map(|&fid| (ir.prog.functions.get(fid), fid))
+            .filter(|(f, _)| !f.blocks.is_empty())
+            .map(|(f, fid)| (f.name.clone(), fid))
             .collect();
         callers.sort_by(|a, b| a.0.cmp(&b.0));
         for (_, caller) in callers {
@@ -1506,7 +1533,9 @@ impl CallSites {
             let caller_dead = func.parent.is_some()
                 && func.decl_pos != guff::NO_POS
                 && dead_pos(dead, func.decl_pos);
-            let dead = if caller_dead { None } else { dead };
+            // A method wrapper's body is synthesized: nothing in it is
+            // written anywhere, so no source range can make it dead.
+            let dead = if caller_dead || func.pkg.is_none() { None } else { dead };
             for (_, block) in func.live_blocks() {
                 for &iid in &block.instrs {
                     let (common, has_value) = match func.instrs.get(iid) {
@@ -1782,9 +1811,11 @@ fn find_function(
     use guff_ssa::value::Value;
 
     match value {
-        Value::Function(fid) => Some(fid),
+        Value::Function(fid) => unwrap_method_wrapper(prog, fid),
         Value::Instr(iid) => match prog.functions.get(func).instrs.get(iid) {
-            InstrData::MakeClosure(mc) => Some(mc.fn_),
+            // closure of a func — a bound method value is `MakeClosure` of
+            // its `$bound` wrapper
+            InstrData::MakeClosure(mc) => unwrap_method_wrapper(prog, mc.fn_),
             InstrData::UnOp(u) if u.op == guff::token::Token::MUL => {
                 captured.get(&(func, u.x)).copied()
             }
@@ -1792,6 +1823,45 @@ fn find_function(
         },
         _ => None,
     }
+}
+
+/// The `$thunk` / `$bound` half of `findFunction`: a method wrapper stands for
+/// the method it wraps — the static callee of the first `Call` in its first
+/// block — and for nothing at all when that call has none (an interface
+/// method's wrapper invokes it). Any other function stands for itself.
+///
+/// Without this, `use(t.m)` and `use(T.m)` pinned only the wrapper, and
+/// `t.m(1)` ×4 plus one `T.m(t, 1)` read as four constant call sites of `m`
+/// where upstream also counts the thunk's own `m(t, a)`.
+fn unwrap_method_wrapper(
+    prog: &guff_ssa::program::Program,
+    fid: guff_ssa::ids::FuncId,
+) -> Option<guff_ssa::ids::FuncId> {
+    use guff_ssa::instr::InstrData;
+
+    let f = prog.functions.get(fid);
+    if !is_method_wrapper(&f.name) {
+        return Some(fid);
+    }
+    let (_, entry) = f.blocks.iter().next()?;
+    for &iid in &entry.instrs {
+        let InstrData::Call(c) = f.instrs.get(iid) else {
+            continue;
+        };
+        if c.call.method.is_some() {
+            continue; // invoke: no static callee
+        }
+        if let Some(callee) = guff_ssa::emit::static_callee(prog, f, &c.call) {
+            return Some(callee);
+        }
+    }
+    None
+}
+
+/// go/ssa's method-expression thunks and bound-method closures, by name —
+/// upstream's own test (`strings.HasSuffix(name, "$thunk")`, …).
+fn is_method_wrapper(name: &str) -> bool {
+    name.ends_with("$thunk") || name.ends_with("$bound")
 }
 
 /// A function-local value (`Alloc` or `FreeVar`) in the function it lives in,
@@ -2093,12 +2163,10 @@ struct Required {
 /// the receiver as `Args[0]`) only when there are more arguments than
 /// parameters.
 ///
-/// Upstream's `findFunction` sees through `$bound` and `$thunk` to the method;
-/// guff's [`find_function`] does not, so `mv := x.m; mv(bar())` pins the
-/// `$bound` wrapper here rather than `m`. The output is the same today: the
-/// syntactic [`collect_sign_required_methods`] already skips a method used as
-/// a value. A method expression `T.m(bar())` matches upstream too — upstream
-/// drops the receiver and fails on `Extract` 1 ≠ 0, guff pins only the thunk.
+/// [`find_function`] sees through `$bound` and `$thunk` to the method, as
+/// upstream's `findFunction` does, so `mv := x.m; mv(bar())` pins `m`. A
+/// method expression `T.m(bar())` resolves to `m` too, and fails on `Extract`
+/// 1 ≠ 0 once the receiver is dropped, as upstream.
 ///
 /// go/ssa packs a variadic callee's trailing arguments into one slice, which is
 /// never an `Extract`, so upstream never matches a variadic callee. guff passes
@@ -2503,6 +2571,84 @@ fn rel_string(prog: &guff_ssa::program::Program, fid: guff_ssa::ids::FuncId) -> 
     format!("({ty}).{}", f.name)
 }
 
+/// Every function of this package, the way upstream's `ssautil.AllFunctions`
+/// does — plus the `$bound` / `$thunk` wrappers its live code takes. go/ssa
+/// gives those wrappers no package, and neither does guff.
+///
+/// A wrapper's body calls the wrapped method with the wrapper's own
+/// parameters, and upstream walks it like any other function: `t.m(1)` ×4
+/// next to one `T.m(t, 1)` is five call sites of `m`, one of them not
+/// constant, and a single-result `t.m` value is a `return m(…)` that fixes
+/// `m`'s result. Promotion wrappers ("wrapper for func …") upstream skips;
+/// their names do not match.
+///
+/// Only a wrapper some live instruction refers to counts. `AllFunctions`
+/// reaches a wrapper through the operands of the functions it visits, and a
+/// `t.m` written after `panic` sits in a block go/ssa deletes — so upstream
+/// never sees that wrapper's body, and `(dw).m - a always receives 1` stands.
+/// guff creates the wrapper all the same, so it is found here by reference,
+/// not by name. `DebugRef` is not a reference: upstream builds without debug
+/// info, and `f := T.m` alone leaves nothing else behind.
+fn package_funcs(
+    ir: &buildir::BuildIrResult,
+    dead: Option<&DeadView<'_>>,
+) -> Vec<guff_ssa::ids::FuncId> {
+    use guff_ssa::instr::InstrData;
+    use guff_ssa::value::Value;
+
+    let prog = &ir.prog;
+    let mut out: Vec<guff_ssa::ids::FuncId> = prog
+        .functions
+        .iter()
+        .filter(|(_, f)| f.pkg == Some(ir.pkg))
+        .map(|(fid, _)| fid)
+        .collect();
+    let mut seen: HashSet<guff_ssa::ids::FuncId> = HashSet::new();
+    let mut stack = out.clone();
+    while let Some(fid) = stack.pop() {
+        let func = prog.functions.get(fid);
+        // The same dead view `CallSites::build` uses: none for a literal
+        // written in dead code (its body is a live function of its own) and
+        // none for a wrapper (nothing in it is written anywhere).
+        let caller_dead = func.parent.is_some()
+            && func.decl_pos != guff::NO_POS
+            && dead_pos(dead, func.decl_pos);
+        let dead = if caller_dead || func.pkg.is_none() { None } else { dead };
+        let mut refs = Vec::new();
+        for (_, block) in func.live_blocks() {
+            for &iid in &block.instrs {
+                let instr = func.instrs.get(iid);
+                if matches!(instr, InstrData::DebugRef(_)) {
+                    continue;
+                }
+                if dead_pos(dead, func.pos(iid)) {
+                    continue;
+                }
+                if let InstrData::MakeClosure(mc) = instr {
+                    refs.push(mc.fn_);
+                }
+                instr.for_each_operand(|v| {
+                    if let Value::Function(w) = v {
+                        refs.push(*w);
+                    }
+                });
+            }
+        }
+        for w in refs {
+            let wf = prog.functions.get(w);
+            if wf.pkg.is_none()
+                && is_method_wrapper(&wf.name)
+                && !wf.blocks.is_empty()
+                && seen.insert(w)
+            {
+                out.push(w);
+                stack.push(w);
+            }
+        }
+    }
+    out
+}
+
 impl<'a> SsaFuncs<'a> {
     fn build(
         ir: &'a buildir::BuildIrResult,
@@ -2547,19 +2693,13 @@ impl<'a> SsaFuncs<'a> {
                 lit_funcs.insert(f.decl_pos.0 as u32, fid);
             }
         }
-        let pkg_funcs: Vec<guff_ssa::ids::FuncId> = ir
-            .prog
-            .functions
-            .iter()
-            .filter(|(_, f)| f.pkg == Some(ir.pkg))
-            .map(|(fid, _)| fid)
-            .collect();
+        let pkg_funcs = package_funcs(ir, dead);
         let captured = captured_funcs(&ir.prog, &pkg_funcs);
         let required = collect_required(ir, &pkg_funcs, &captured);
         SsaFuncs {
             prog: &ir.prog,
             by_object,
-            sites: CallSites::build(ir, &captured, dead),
+            sites: CallSites::build(ir, &pkg_funcs, &captured, dead),
             results_required: required.results,
             params_required: required.params,
             sign_required: required.sign,

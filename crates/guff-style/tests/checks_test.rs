@@ -10945,6 +10945,69 @@ fn unparam_reports_in_position_order() {
     );
 }
 
+/// `signRequiredBy` for declared functions and methods is read off the IR, the
+/// way upstream does: only a call argument, a phi, a result, a store, a map
+/// value, a send, an interface or a conversion of the function's value pins
+/// it. guff used a syntactic guess — any mention that was not a callee, and
+/// methods by bare name — so `p := plain; p(8)` (static after lift), `f :=
+/// t.m; f(…)`, `f != nil`, a captured variable only called, and another
+/// type's same-named method all went silent.
+///
+/// `$bound` / `$thunk` wrappers stand for the method they wrap, and their
+/// bodies are call sites: `t.m(1)` ×4 plus one `thunked.m(t, 1)` is silent
+/// upstream (the thunk passes its own parameter), as is `mixed.m`, whose
+/// bound value is called once. A single-result `$bound` body is `return
+/// m(…)`, which fixes `m`'s results (`ru` is silent, `ru2` is not). A generic
+/// function's instance (`gen[int]`) is pinned, not the generic function.
+///
+/// Only a wrapper some live instruction takes is walked: `t.m` or `T.m`
+/// written after `panic` or `log.Fatal` sits in a block go/ssa deletes, so
+/// `(dw).m`, `(dt).m` and `(dl).m` keep their four constant call sites.
+/// Pinned against golangci-lint 2.16.0 by
+/// `compat/golden/cases/unparam-signreq`.
+#[test]
+fn unparam_decides_sign_required_from_the_ir() {
+    let pkg =
+        support::typecheck_fixture("unparam", "example.com/unparam/signreq", "signreq/signreq.go");
+    let messages = support::run_analyzer(unparam(), &pkg);
+    let mut got: Vec<&str> = messages.iter().map(|m| m.as_str()).collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        vec![
+            "(*inner).m - u is unused",
+            "(base).m - u is unused",
+            "(bound).m - u is unused",
+            "(capBound).m - u is unused",
+            "(deadBound).m - u is unused",
+            "(deferred).m - u is unused",
+            "(direct).m - a always receives 1",
+            "(dl).m - a always receives 1",
+            "(dt).m - a always receives 1",
+            "(dw).m - a always receives 1",
+            "(free).handle - u is unused",
+            "(genRecv[T]).m - u is unused",
+            "(nr).m - u is unused",
+            "(ptrThunk).m - u is unused",
+            "(ru2).m - result 0 (int) is never used",
+            "(ru2).m - result 1 (*int) is never used",
+            "(thunkLocal).m - u is unused",
+            "captured - u is unused",
+            "cmpConst - a always receives 3",
+            "compared - u is unused",
+            "directOnly - u is unused",
+            "gen - u is unused",
+            "inMod - result 1 (error) is always nil",
+            "loopA - u is unused",
+            "plainLocal - a always receives 8",
+            "plainNR - u is unused",
+            "seqUnused - u is unused",
+            "unusedLocal - u is unused",
+        ],
+        "{messages:?}"
+    );
+}
+
 /// "always receives" compares constant *values*, not their printed form.
 ///
 /// `constant.Value.String()` is "a short, quoted (human-readable) form … for
