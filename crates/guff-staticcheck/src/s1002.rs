@@ -107,6 +107,7 @@ fn check_binary(pass: &Pass<'_>, expr: &BinaryExpr) -> Option<(u32, String, Text
         pos: expr.x.pos().0 as u32,
         end: expr.y.end().0 as u32,
         new_text: simplified.clone(),
+        empty_non_nil: false,
     };
     Some((
         expr.x.pos().0 as u32,

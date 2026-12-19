@@ -224,6 +224,7 @@ fn replace_call_prefix(call: &CallExpr, value: &Expr, new_prefix: &str) -> Sugge
             pos: call.pos().0 as u32,
             end: value.pos().0 as u32,
             new_text: format!("{new_prefix}("),
+            empty_non_nil: false,
         }],
     }
 }
@@ -235,6 +236,7 @@ fn replace_whole_call(call: &CallExpr, message: &str, new_text: String) -> Sugge
             pos: call.pos().0 as u32,
             end: call.end().0 as u32,
             new_text,
+            empty_non_nil: false,
         }],
     }
 }
@@ -369,12 +371,14 @@ fn check_call(
                 pos: call.pos().0 as u32,
                 end: value.pos().0 as u32,
                 new_text: "hex.EncodeToString(".into(),
+                empty_non_nil: false,
             }];
             if seq == ByteSeq::Array {
                 edits.push(TextEdit {
                     pos: value.end().0 as u32,
                     end: value.end().0 as u32,
                     new_text: "[:]".into(),
+                    empty_non_nil: false,
                 });
             }
             report(
@@ -408,11 +412,13 @@ fn check_call(
                         pos: call.pos().0 as u32,
                         end: value.pos().0 as u32,
                         new_text: "strconv.Itoa(int(".into(),
+                        empty_non_nil: false,
                     },
                     TextEdit {
                         pos: value.end().0 as u32,
                         end: value.end().0 as u32,
                         new_text: ")".into(),
+                        empty_non_nil: false,
                     },
                 ],
             }],
@@ -440,11 +446,13 @@ fn check_call(
                         pos: call.pos().0 as u32,
                         end: value.pos().0 as u32,
                         new_text: "strconv.FormatInt(".into(),
+                        empty_non_nil: false,
                     },
                     TextEdit {
                         pos: value.end().0 as u32,
                         end: value.end().0 as u32,
                         new_text: ", 10".into(),
+                        empty_non_nil: false,
                     },
                 ],
             }],
@@ -477,11 +485,13 @@ fn check_call(
                         pos: call.pos().0 as u32,
                         end: value.pos().0 as u32,
                         new_text: "strconv.FormatUint(uint64(".into(),
+                        empty_non_nil: false,
                     },
                     TextEdit {
                         pos: value.end().0 as u32,
                         end: value.end().0 as u32,
                         new_text: format!("), {base}"),
+                        empty_non_nil: false,
                     },
                 ],
             }],
@@ -503,11 +513,13 @@ fn check_call(
                         pos: call.pos().0 as u32,
                         end: value.pos().0 as u32,
                         new_text: "strconv.FormatUint(".into(),
+                        empty_non_nil: false,
                     },
                     TextEdit {
                         pos: value.end().0 as u32,
                         end: value.end().0 as u32,
                         new_text: format!(", {base}"),
+                        empty_non_nil: false,
                     },
                 ],
             }],
@@ -758,6 +770,7 @@ fn report_concat_loop(
         pos: loop_pos,
         end: loop_pos,
         new_text: prefix,
+        empty_non_nil: false,
     }];
     for (k, stmts) in adds {
         for st in stmts {
@@ -765,11 +778,13 @@ fn report_concat_loop(
                 pos: st.stmt_pos,
                 end: st.added_pos,
                 new_text: format!("{k}Sb{loop_start_line}.WriteString("),
+                empty_non_nil: false,
             });
             te.push(TextEdit {
                 pos: st.added_end,
                 end: st.added_end,
                 new_text: ")".into(),
+                empty_non_nil: false,
             });
         }
     }
@@ -777,6 +792,7 @@ fn report_concat_loop(
         pos: loop_end,
         end: loop_end,
         new_text: suffix,
+        empty_non_nil: false,
     });
 
     let first = adds.values().next().and_then(|v| v.first()).unwrap();

@@ -149,6 +149,7 @@ fn check_if_chain(ifstmt: &IfStmt, pending: &mut Vec<(u32, u32, String, Vec<Text
         pos: ifstmt.if_.0 as u32,
         end: ifstmt.if_.0 as u32,
         new_text: format!("switch {x_render} {{\n"),
+        empty_non_nil: false,
     }];
 
     let mut item = Some(ifstmt);
@@ -168,11 +169,13 @@ fn check_if_chain(ifstmt: &IfStmt, pending: &mut Vec<(u32, u32, String, Vec<Text
             pos: cur.if_.0 as u32,
             end: cur.body.lbrace.0 as u32 + 1,
             new_text: format!("case {sconds}:"),
+            empty_non_nil: false,
         });
         edits.push(TextEdit {
             pos: cur.body.rbrace.0 as u32,
             end,
             new_text: String::new(),
+            empty_non_nil: false,
         });
 
         item = match cur.else_.as_deref() {
@@ -182,6 +185,7 @@ fn check_if_chain(ifstmt: &IfStmt, pending: &mut Vec<(u32, u32, String, Vec<Text
                     pos: els.lbrace.0 as u32,
                     end: els.lbrace.0 as u32 + 1,
                     new_text: "default:".into(),
+                    empty_non_nil: false,
                 });
                 None
             }

@@ -301,6 +301,7 @@ fn check_any(pass: &Pass<'_>, iface: &InterfaceType, pending: &mut Vec<Diagnosti
                 pos,
                 end,
                 new_text: "any".into(),
+                empty_non_nil: false,
             }],
         }],
         related: Vec::new(),
@@ -329,6 +330,7 @@ fn check_plusbuild(file: &File, pending: &mut Vec<Diagnostic>) {
                             pos,
                             end,
                             new_text: String::new(),
+                            empty_non_nil: false,
                         }],
                     }],
                     related: Vec::new(),
@@ -413,6 +415,7 @@ fn check_forvar(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<Diagn
                     pos,
                     end,
                     new_text: String::new(),
+                    empty_non_nil: false,
                 }],
             }],
             related: Vec::new(),
@@ -997,6 +1000,7 @@ fn check_rangeint(pass: &Pass<'_>, file: &File, for_stmt: &ForStmt, pending: &mu
             pos: init.lhs[0].pos().0 as u32,
             end: init.rhs[0].pos().0 as u32,
             new_text: String::new(),
+            empty_non_nil: false,
         });
     }
     // for i := 0; i < limit; i++ {}
@@ -1007,10 +1011,11 @@ fn check_rangeint(pass: &Pass<'_>, file: &File, for_stmt: &ForStmt, pending: &mu
         pos: init.rhs[0].pos().0 as u32,
         end: lim_pos,
         new_text: "range ".into(),
+        empty_non_nil: false,
     });
-    text_edits.push(TextEdit { pos: lim_pos, end: lim_pos, new_text: before_limit });
-    text_edits.push(TextEdit { pos: lim_end, end, new_text: String::new() });
-    text_edits.push(TextEdit { pos: lim_end, end: lim_end, new_text: after_limit });
+    text_edits.push(TextEdit::bytes(lim_pos, lim_pos, before_limit));
+    text_edits.push(TextEdit { pos: lim_end, end, new_text: String::new(), empty_non_nil: false });
+    text_edits.push(TextEdit::bytes(lim_end, lim_end, after_limit));
 
     // Upstream reports the *init statement*, not the `for` keyword
     // (`Pos: init.Pos()`, `End: loop.Post.End()`) — the range of text the fix
@@ -1396,6 +1401,7 @@ fn check_minmax_block(pass: &Pass<'_>, file: &File, list: &[Stmt], pending: &mut
                         minmax_call_arg(pass, file, &a_text, false, fix_pos, if_stmt.if_.0 as u32),
                         minmax_call_arg(pass, file, &b_text, true, if_stmt.if_.0 as u32, fix_end),
                     ),
+                    empty_non_nil: false,
                 }],
             }],
             related: Vec::new(),
@@ -1947,6 +1953,7 @@ fn check_minmax(pass: &Pass<'_>, file: &File, if_stmt: &IfStmt, pending: &mut Ve
                     minmax_call_arg(pass, file, &a_text, false, pos, fblock.lbrace.0 as u32),
                     minmax_call_arg(pass, file, &b_text, true, fblock.lbrace.0 as u32, end),
                 ),
+                empty_non_nil: false,
             }],
         }],
         related: Vec::new(),
@@ -2163,6 +2170,7 @@ fn check_fmtappendf(pass: &Pass<'_>, call: &CallExpr, pending: &mut Vec<Diagnost
                 pos,
                 end,
                 new_text: format!("fmt.{append_name}(nil, {args_joined})"),
+                empty_non_nil: false,
             }],
         }],
         related: Vec::new(),
@@ -2476,6 +2484,7 @@ fn check_omitzero(pass: &Pass<'_>, field: &Field, pending: &mut Vec<Diagnostic>)
                     pos: remove.0,
                     end: remove.1,
                     new_text: String::new(),
+                    empty_non_nil: false,
                 }],
             },
             SuggestedFix {
@@ -2484,6 +2493,7 @@ fn check_omitzero(pass: &Pass<'_>, field: &Field, pending: &mut Vec<Diagnostic>)
                     pos: oe_pos,
                     end: oe_end,
                     new_text: ",omitzero".into(),
+                    empty_non_nil: false,
                 }],
             },
         ],
@@ -2562,6 +2572,7 @@ fn check_slicessort(
                     pos,
                     end,
                     new_text: format!("{prefix}Sort({slice_text})"),
+                    empty_non_nil: false,
                 }],
             ),
         }],
@@ -2676,6 +2687,7 @@ fn check_slicesdelete(
                     pos,
                     end,
                     new_text: format!("{prefix}Delete({x_text}, {high_text}, {low_text})"),
+                    empty_non_nil: false,
                 }],
             ),
         }],
@@ -2817,11 +2829,13 @@ fn check_stringscutprefix(
                                                     new_text: format!(
                                                         "{var_name}, {ok_name} := {prefix}{cut_name}({s_text}, {affix_text}); {ok_name}"
                                                     ),
+                                                    empty_non_nil: false,
                                                 },
                                                 TextEdit {
                                                     pos: trim_call.pos().0 as u32,
                                                     end: trim_call.end().0 as u32,
                                                     new_text: var_name.clone(),
+                                                    empty_non_nil: false,
                                                 },
                                             ],
                                         ),
@@ -2924,6 +2938,7 @@ fn check_stringscutprefix(
                         pos: init.lhs[0].end().0 as u32,
                         end: init.lhs[0].end().0 as u32,
                         new_text: format!(", {ok_name}"),
+                        empty_non_nil: false,
                     },
                     // Upstream replaces the whole `pkg.TrimPrefix` selector,
                     // not just the `TrimPrefix` half, so the prefix it computed
@@ -2932,11 +2947,13 @@ fn check_stringscutprefix(
                         pos: trim_call.fun.pos().0 as u32,
                         end: trim_call.fun.end().0 as u32,
                         new_text: format!("{prefix}{cut_name}"),
+                        empty_non_nil: false,
                     },
                     TextEdit {
                         pos: if_stmt.cond.pos().0 as u32,
                         end: if_stmt.cond.end().0 as u32,
                         new_text: ok_name.clone(),
+                        empty_non_nil: false,
                     },
                     ];
                     // An `after` nothing else in the package uses becomes `_`.
@@ -2945,6 +2962,7 @@ fn check_stringscutprefix(
                             pos: init.lhs[0].pos().0 as u32,
                             end: init.lhs[0].end().0 as u32,
                             new_text: "_".into(),
+                            empty_non_nil: false,
                         });
                     }
                     edits
@@ -3313,6 +3331,7 @@ fn check_slicescontains(
                                             pos,
                                             end,
                                             new_text: format!("return {neg}{contains}"),
+                                            empty_non_nil: false,
                                         }],
                                     ),
                                 }],
@@ -3342,11 +3361,13 @@ fn check_slicescontains(
                                 pos,
                                 end: if_stmt.body.pos().0 as u32,
                                 new_text: format!("if {contains} "),
+                                empty_non_nil: false,
                             },
                             TextEdit {
                                 pos: if_stmt.body.end().0 as u32,
                                 end,
                                 new_text: String::new(),
+                                empty_non_nil: false,
                             },
                         ],
                     ),
@@ -3421,6 +3442,7 @@ fn check_slicescontains(
                                                                 new_text: format!(
                                                                     "{neg}{contains}"
                                                                 ),
+                                                                empty_non_nil: false,
                                                             },
                                                             // Delete the loop
                                                             // and the space
@@ -3429,6 +3451,7 @@ fn check_slicescontains(
                                                                 pos: rhs_end,
                                                                 end,
                                                                 new_text: String::new(),
+                                                                empty_non_nil: false,
                                                             },
                                                         ],
                                                     ),
@@ -3466,16 +3489,19 @@ fn check_slicescontains(
                             pos,
                             end: if_stmt.body.pos().0 as u32,
                             new_text: format!("if {contains} "),
+                            empty_non_nil: false,
                         },
                         TextEdit {
                             pos: before_break_end,
                             end: last.end().0 as u32,
                             new_text: String::new(),
+                            empty_non_nil: false,
                         },
                         TextEdit {
                             pos: if_stmt.body.end().0 as u32,
                             end,
                             new_text: String::new(),
+                            empty_non_nil: false,
                         },
                     ],
                 ),
@@ -3587,6 +3613,7 @@ fn check_mapsloop(
         pos,
         end,
         new_text: format!("{prefix}Copy({m_text}, {x_text})"),
+        empty_non_nil: false,
     });
     pending.push(Diagnostic {
         pos: report_pos,
@@ -3680,12 +3707,14 @@ fn report_stringsseq(
             pos: key.pos().0 as u32,
             end: end.0 as u32,
             new_text: String::new(),
+            empty_non_nil: false,
         });
     }
     text_edits.push(TextEdit {
         pos: sel.sel.pos().0 as u32,
         end: sel.sel.end().0 as u32,
         new_text: seq_name.to_string(),
+        empty_non_nil: false,
     });
     pending.push(Diagnostic {
         pos: call.fun.pos().0 as u32,
@@ -3989,6 +4018,7 @@ fn check_waitgroupgo(
                         pos,
                         end: go_call.pos().0 as u32,
                         new_text: format!("{recv_text}.Go("),
+                        empty_non_nil: false,
                     });
                     edits.extend(refactor::delete_with_line(file, src, done_pos, done_end));
                     // ... }()
@@ -4005,6 +4035,7 @@ fn check_waitgroupgo(
                         pos: go_call.lparen.0 as u32,
                         end: go_call.rparen.0 as u32,
                         new_text: String::new(),
+                        empty_non_nil: false,
                     });
                     edits
                 },
@@ -4114,6 +4145,7 @@ fn check_slicesclip(pass: &Pass<'_>, file: &File, slice: &SliceExpr, pending: &m
         pos,
         end,
         new_text: format!("{prefix}Clip({sx})"),
+        empty_non_nil: false,
     });
     pending.push(Diagnostic {
         pos,
@@ -4310,6 +4342,7 @@ fn check_slicesbackward(
             pos: *ipos,
             end: *iend,
             new_text: elem_name.clone(),
+            empty_non_nil: false,
         });
     }
     if let Some(a) = first_assign {
@@ -4317,6 +4350,7 @@ fn check_slicesbackward(
             pos: node_pos(NodeRef::AssignStmt(a)).0 as u32,
             end: node_end(NodeRef::AssignStmt(a)).0 as u32,
             new_text: String::new(),
+            empty_non_nil: false,
         });
     }
     let vars = if other_uses == 0 {
@@ -4330,6 +4364,7 @@ fn check_slicesbackward(
         pos: header_pos,
         end,
         new_text: format!("{vars} := range {prefix}Backward({slice_text})"),
+        empty_non_nil: false,
     });
     pending.push(Diagnostic {
         pos: header_pos,
@@ -4825,11 +4860,13 @@ fn check_reflecttypeassert(
                         pos,
                         end: sel.x.pos().0 as u32,
                         new_text: format!("{prefix}TypeAssert[{tstr}]("),
+                        empty_non_nil: false,
                     },
                     TextEdit {
                         pos: sel.x.end().0 as u32,
                         end,
                         new_text: ")".into(),
+                        empty_non_nil: false,
                     },
                 ],
             ),
@@ -4984,11 +5021,13 @@ fn check_reflecttypefor(
                     pos: sel.sel.pos().0 as u32,
                     end: sel.sel.end().0 as u32,
                     new_text: format!("TypeFor[{tstr}]"),
+                    empty_non_nil: false,
                 },
                 TextEdit {
                     pos: (call.lparen.0 + 1) as u32,
                     end: call.rparen.0 as u32,
                     new_text: String::new(),
+                    empty_non_nil: false,
                 },
             ],
         }],
@@ -5083,17 +5122,20 @@ fn check_reflecttypefor_elem(
                     pos: typeof_sel.sel.pos().0 as u32,
                     end: typeof_sel.sel.end().0 as u32,
                     new_text: format!("TypeFor[{tstr}]"),
+                    empty_non_nil: false,
                 },
                 TextEdit {
                     pos: (typeof_call.lparen.0 + 1) as u32,
                     end: typeof_call.rparen.0 as u32,
                     new_text: String::new(),
+                    empty_non_nil: false,
                 },
                 // delete `.Elem()`
                 TextEdit {
                     pos: typeof_call.end().0 as u32,
                     end: call.end().0 as u32,
                     new_text: String::new(),
+                    empty_non_nil: false,
                 },
             ],
         }],
@@ -5365,6 +5407,7 @@ fn check_testingcontext_list(
                         pos: assign.lhs[0].pos().0 as u32,
                         end: with_cancel.end().0 as u32,
                         new_text: format!("{ctx_name} := {test_name}.Context()"),
+                        empty_non_nil: false,
                     }];
                     let src = refactor::file_source(pass, file);
                     edits.extend(refactor::delete_with_line(
@@ -5532,6 +5575,7 @@ fn bloop_timer_edits(pass: &Pass<'_>, body: &BlockStmt, before: u32) -> Vec<Text
                             pos,
                             end: es.x.end().0 as u32,
                             new_text: String::new(),
+                            empty_non_nil: false,
                         });
                     }
                 }
@@ -5609,6 +5653,7 @@ fn check_bloop_for(
         pos: del_pos,
         end: del_end,
         new_text: format!("{b_text}.Loop()"),
+        empty_non_nil: false,
     });
 
     pending.push(Diagnostic {
@@ -5655,6 +5700,7 @@ fn check_bloop_range(
         pos: del_pos,
         end: del_end,
         new_text: format!("{b_text}.Loop()"),
+        empty_non_nil: false,
     });
 
     pending.push(Diagnostic {
@@ -5791,16 +5837,19 @@ fn check_unsafefuncs(
         pos: sum_pos,
         end: ptr_expr.pos().0 as u32,
         new_text: format!("{unsafedot}Add("),
+        empty_non_nil: false,
     });
     edits.push(TextEdit {
         pos: ptr_expr.end().0 as u32,
         end: sum.y.pos().0 as u32,
         new_text: ", ".into(),
+        empty_non_nil: false,
     });
     edits.push(TextEdit {
         pos: sum_end,
         end: sum_end,
         new_text: ")".into(),
+        empty_non_nil: false,
     });
     // Variant: the offset was converted from another integer type. Discard
     // the conversion, as Add is generic over integers — a type parameter
@@ -5901,6 +5950,7 @@ fn unsafefuncs_delete_conv(conv: &CallExpr, parent_uses_prec: bool) -> Vec<TextE
             pos: conv.fun.pos().0 as u32,
             end: conv.fun.end().0 as u32,
             new_text: String::new(),
+            empty_non_nil: false,
         }];
     }
     vec![
@@ -5908,11 +5958,13 @@ fn unsafefuncs_delete_conv(conv: &CallExpr, parent_uses_prec: bool) -> Vec<TextE
             pos: conv.pos().0 as u32,
             end: arg.pos().0 as u32,
             new_text: String::new(),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: arg.end().0 as u32,
             end: conv.end().0 as u32,
             new_text: String::new(),
+            empty_non_nil: false,
         },
     ]
 }
@@ -6028,6 +6080,7 @@ fn check_importcomment(
                     pos: file.name.end().0 as u32,
                     end: mapped_end,
                     new_text: String::new(),
+                    empty_non_nil: false,
                 }],
             }],
             related: Vec::new(),
@@ -6443,11 +6496,13 @@ fn check_stringsplit_cut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
                     pos: lhs.end().0 as u32,
                     end: lhs.end().0 as u32,
                     new_text: ", _, _".into(),
+                    empty_non_nil: false,
                 },
                 TextEdit {
                     pos: sel.sel.pos().0 as u32,
                     end: sel.sel.end().0 as u32,
                     new_text: "Cut".into(),
+                    empty_non_nil: false,
                 },
             ];
             if want_args == 3 {
@@ -6455,12 +6510,14 @@ fn check_stringsplit_cut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
                     pos: call.args[1].end().0 as u32,
                     end: call.rparen.0 as u32,
                     new_text: String::new(),
+                    empty_non_nil: false,
                 });
             }
             edits.push(TextEdit {
                 pos: ix.lbrack.0 as u32,
                 end: ix.rbrack.0 as u32 + 1,
                 new_text: String::new(),
+                empty_non_nil: false,
             });
             let before = pending.len();
             pending.push(Diagnostic {
@@ -6712,12 +6769,12 @@ fn check_stringscut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
         // before it; the formatter removes the extra space.
         if let Some(NodeRef::ValueSpec(vs)) = c.stack.last() {
             if let Some(ty) = &vs.ty {
-                edits.push(TextEdit { pos: ty.pos().0 as u32, end: ty.end().0 as u32, new_text: String::new() });
+                edits.push(TextEdit { pos: ty.pos().0 as u32, end: ty.end().0 as u32, new_text: String::new(), empty_non_nil: false });
             }
         }
         let mut replace = |spans: &[(u32, u32)], text: &str| {
             for &(pos, end) in spans {
-                edits.push(TextEdit { pos, end, new_text: text.to_string() });
+                edits.push(TextEdit { pos, end, new_text: text.to_string(), empty_non_nil: false });
             }
         };
         // `typesinternal.UsedIdent(info, call.Fun)`: `Index` in `strings.Index`,
@@ -6730,16 +6787,16 @@ fn check_stringscut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
         let replaced = if is_contains {
             replace(&found.negative, &format!("!{found_name}"));
             replace(&found.nonnegative, &found_name);
-            edits.push(TextEdit { pos: i_span.0, end: i_span.1, new_text: found_name.clone() });
-            edits.push(TextEdit { pos: call_id.0, end: call_id.1, new_text: "Contains".into() });
+            edits.push(TextEdit { pos: i_span.0, end: i_span.1, new_text: found_name.clone(), empty_non_nil: false });
+            edits.push(TextEdit { pos: call_id.0, end: call_id.1, new_text: "Contains".into(), empty_non_nil: false });
             "Contains"
         } else {
             replace(&found.negative, &format!("!{ok_name}"));
             replace(&found.nonnegative, &ok_name);
             replace(&found.before, &before_name);
             replace(&found.after, &after_name);
-            edits.push(TextEdit { pos: i_span.0, end: i_span.1, new_text: format!("{before_name}, {after_name}, {ok_name}") });
-            edits.push(TextEdit { pos: call_id.0, end: call_id.1, new_text: cut_name.into() });
+            edits.push(TextEdit { pos: i_span.0, end: i_span.1, new_text: format!("{before_name}, {after_name}, {ok_name}"), empty_non_nil: false });
+            edits.push(TextEdit { pos: call_id.0, end: call_id.1, new_text: cut_name.into(), empty_non_nil: false });
             cut_name
         };
         // `IndexByte` takes a byte; `Cut` and `Contains` take a string or a
@@ -6752,18 +6809,19 @@ fn check_stringscut(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
                     // `string([]byte{b})`, not `string(b)`, which would
                     // UTF-8 encode a byte >= 0x80 as two bytes.
                     None => {
-                        edits.push(TextEdit { pos: sp, end: sp, new_text: "string([]byte{".into() });
-                        edits.push(TextEdit { pos: se, end: se, new_text: "})".into() });
+                        edits.push(TextEdit { pos: sp, end: sp, new_text: "string([]byte{".into(), empty_non_nil: false });
+                        edits.push(TextEdit { pos: se, end: se, new_text: "})".into(), empty_non_nil: false });
                     }
                     Some(v) => edits.push(TextEdit {
                         pos: sp,
                         end: se,
                         new_text: guff_gostd::strconv::quote_bytes(&[v as u8]),
+                        empty_non_nil: false,
                     }),
                 }
             } else {
-                edits.push(TextEdit { pos: sp, end: sp, new_text: "[]byte{".into() });
-                edits.push(TextEdit { pos: se, end: se, new_text: "}".into() });
+                edits.push(TextEdit { pos: sp, end: sp, new_text: "[]byte{".into(), empty_non_nil: false });
+                edits.push(TextEdit { pos: se, end: se, new_text: "}".into(), empty_non_nil: false });
             }
         }
         *scope_fix_count.entry(scope).or_insert(0) += 1;
@@ -7370,11 +7428,13 @@ fn export_newexpr_decls(
                 pos: c.amp_pos,
                 end: c.amp_pos + 1,
                 new_text: "new(".into(),
+                empty_non_nil: false,
             },
             TextEdit {
                 pos: c.x_end,
                 end: c.x_end,
                 new_text: ")".into(),
+                empty_non_nil: false,
             },
         ];
         if c.need_inline_comment {
@@ -7382,6 +7442,7 @@ fn export_newexpr_decls(
                 pos: c.decl_pos,
                 end: c.decl_pos,
                 new_text: "//go:fix inline\n".into(),
+                empty_non_nil: false,
             });
         }
         pending.push(Diagnostic {
@@ -7596,6 +7657,7 @@ fn check_newexpr_call(pass: &Pass<'_>, call: &CallExpr, pending: &mut Vec<Diagno
                 pos: call.fun.pos().0 as u32,
                 end: call.fun.end().0 as u32,
                 new_text: "new".into(),
+                empty_non_nil: false,
             }],
         }],
         related: Vec::new(),
@@ -7915,21 +7977,25 @@ fn check_errorsastype(
             pos: call.pos().0 as u32,
             end: call.pos().0 as u32,
             new_text: format!("{lhs_name}, {ok_name} := "),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: as_ident.name_pos.0 as u32,
             end: as_ident.end().0 as u32,
             new_text: format!("AsType[{type_text}]"),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: call.args[0].end().0 as u32,
             end: call.args[1].end().0 as u32,
             new_text: String::new(),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: call.end().0 as u32,
             end: call.end().0 as u32,
             new_text: format!("; {}{ok_name}", if negated { "!" } else { "" }),
+            empty_non_nil: false,
         },
     ]);
     if negated {
@@ -7938,6 +8004,7 @@ fn check_errorsastype(
                 pos: u.op_pos.0 as u32,
                 end: u.x.pos().0 as u32,
                 new_text: String::new(),
+                empty_non_nil: false,
             });
         }
     }
@@ -8169,6 +8236,7 @@ fn record_rvalue_use(expr: &Expr, uses: &mut StringsBuilderUses) {
         pos: end,
         end,
         new_text: ".String()".into(),
+        empty_non_nil: false,
     });
 }
 
@@ -8302,6 +8370,7 @@ fn walk_stmt_for_var_uses(
                         pos: assign.lhs[0].end().0 as u32,
                         end: assign.rhs[0].pos().0 as u32,
                         new_text: ".WriteString(".into(),
+                        empty_non_nil: false,
                     });
                     let assign_end = assign
                         .rhs
@@ -8312,6 +8381,7 @@ fn walk_stmt_for_var_uses(
                         pos: assign_end,
                         end: assign_end,
                         new_text: ")".into(),
+                        empty_non_nil: false,
                     });
                     if assign.rhs.len() == 1 {
                         walk_expr_for_var_uses(pass, &assign.rhs[0], obj, var_pos, in_loop, uses);
@@ -8481,6 +8551,7 @@ fn build_stringsbuilder_decl_edits(
                     pos: assign_pos,
                     end: assign_end,
                     new_text: format!("var {var_name} {prefix}Builder"),
+                    empty_non_nil: false,
                 }]
             } else {
                 vec![
@@ -8490,11 +8561,13 @@ fn build_stringsbuilder_decl_edits(
                         new_text: format!(
                             "var {var_name} {prefix}Builder; {var_name}.WriteString("
                         ),
+                        empty_non_nil: false,
                     },
                     TextEdit {
                         pos: assign_end,
                         end: assign_end,
                         new_text: ")".into(),
+                        empty_non_nil: false,
                     },
                 ]
             }
@@ -8510,6 +8583,7 @@ fn build_stringsbuilder_decl_edits(
                 pos: spec.names[0].end().0 as u32,
                 end: init,
                 new_text: format!(" {prefix}Builder"),
+                empty_non_nil: false,
             });
             if !spec.values.is_empty() && !is_empty_string_expr(pass, &spec.values[0]) {
                 let gd_end = if gd.rparen.is_valid() {
@@ -8522,22 +8596,26 @@ fn build_stringsbuilder_decl_edits(
                         pos: init,
                         end: init,
                         new_text: ")".into(),
+                        empty_non_nil: false,
                     });
                     edits.push(TextEdit {
                         pos: spec.values[0].end().0 as u32,
                         end: gd_end,
                         new_text: String::new(),
+                        empty_non_nil: false,
                     });
                 }
                 edits.push(TextEdit {
                     pos: init,
                     end: spec.values[0].pos().0 as u32,
                     new_text: format!("; {var_name}.WriteString("),
+                    empty_non_nil: false,
                 });
                 edits.push(TextEdit {
                     pos: spec.values[0].end().0 as u32,
                     end: spec.values[0].end().0 as u32,
                     new_text: ")".into(),
+                    empty_non_nil: false,
                 });
             } else if !spec.values.is_empty() {
                 // delete "= expr" (empty string)
@@ -8545,6 +8623,7 @@ fn build_stringsbuilder_decl_edits(
                     pos: init,
                     end: spec.values[0].end().0 as u32,
                     new_text: String::new(),
+                    empty_non_nil: false,
                 });
             }
             edits
@@ -8967,6 +9046,7 @@ fn stditerators_at_edits(
                                     pos: call.fun.pos().0 as u32,
                                     end: call.rparen.0 as u32 + 1,
                                     new_text: elem.to_string(),
+                                    empty_non_nil: false,
                                 });
                             }
                         }
@@ -9144,21 +9224,25 @@ fn check_stditerators_for(pass: &Pass<'_>, for_stmt: &ForStmt, pending: &mut Vec
             pos: init.lhs[0].pos().0 as u32,
             end: init.lhs[0].end().0 as u32,
             new_text: format!("{elem_prefix}{elem}"),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: init.rhs[0].pos().0 as u32,
             end: cmp.y.pos().0 as u32,
             new_text: "range ".into(),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: len_sel.sel.pos().0 as u32,
             end: len_sel.sel.end().0 as u32,
             new_text: row.itermethod.into(),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: len_call.rparen.0 as u32 + 1,
             end: post.end().0 as u32,
             new_text: String::new(),
+            empty_non_nil: false,
         },
     ];
     edits.append(&mut at_edits);
@@ -9240,11 +9324,13 @@ fn check_stditerators_range(
             pos: key.pos().0 as u32,
             end: key.end().0 as u32,
             new_text: format!("{elem_prefix}{elem}"),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: len_sel.sel.pos().0 as u32,
             end: len_sel.sel.end().0 as u32,
             new_text: row.itermethod.into(),
+            empty_non_nil: false,
         },
     ];
     edits.append(&mut at_edits);
@@ -9719,6 +9805,7 @@ fn check_atomictypes(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
             pos: ty_expr.pos().0 as u32,
             end: ty_expr.end().0 as u32,
             new_text: format!("{prefix}{new_type}"),
+            empty_non_nil: false,
         }];
 
         for (call, vexpr) in &cand.sites {
@@ -9739,11 +9826,13 @@ fn check_atomictypes(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
                 pos: call.pos().0 as u32,
                 end: vexpr.pos().0 as u32,
                 new_text: String::new(),
+                empty_non_nil: false,
             });
             edits.push(TextEdit {
                 pos: vexpr.end().0 as u32,
                 end: after,
                 new_text: format!(".{verb}("),
+                empty_non_nil: false,
             });
         }
         if edits.len() <= 1 {
@@ -9957,11 +10046,13 @@ impl<'p, 'a> Embedlit<'p, 'a> {
                             pos: start.0 as u32,
                             end: end.0 as u32,
                             new_text: String::new(),
+                            empty_non_nil: false,
                         },
                         TextEdit {
                             pos: closing.0 as u32,
                             end: after_rbrace.0 as u32,
                             new_text: String::new(),
+                            empty_non_nil: false,
                         },
                     ],
                 }],
@@ -10136,6 +10227,7 @@ impl<'p, 'a> Embedlit<'p, 'a> {
             } else {
                 String::new()
             },
+            empty_non_nil: false,
         }];
         for (k, stmt) in assigns.iter().enumerate() {
             let Stmt::AssignStmt(a) = stmt else {
@@ -10148,11 +10240,13 @@ impl<'p, 'a> Embedlit<'p, 'a> {
                 pos: stmt.pos().0 as u32,
                 end: sel.sel.pos().0 as u32,
                 new_text: String::new(),
+                empty_non_nil: false,
             });
             edits.push(TextEdit {
                 pos: a.lhs[0].end().0 as u32,
                 end: (a.tok_pos.0 + 1) as u32,
                 new_text: ":".into(),
+                empty_non_nil: false,
             });
             if k > 0 {
                 let prev_end = assigns[k - 1].end().0 as u32;
@@ -10160,6 +10254,7 @@ impl<'p, 'a> Embedlit<'p, 'a> {
                     pos: prev_end,
                     end: prev_end,
                     new_text: ",".into(),
+                    empty_non_nil: false,
                 });
             }
             if k == taken - 1 {
@@ -10168,6 +10263,7 @@ impl<'p, 'a> Embedlit<'p, 'a> {
                     pos: end,
                     end,
                     new_text: "}".into(),
+                    empty_non_nil: false,
                 });
             }
         }

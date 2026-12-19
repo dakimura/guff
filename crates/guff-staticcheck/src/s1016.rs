@@ -153,6 +153,7 @@ fn check_composite_lit(
         pos: ty_expr.pos().0 as u32,
         end: (lit.rbrace.0 + 1) as u32,
         new_text: format!("{ty_text}({ident_name})"),
+        empty_non_nil: false,
     });
     Some((
         format!(

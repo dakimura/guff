@@ -56,6 +56,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos,
                     end,
                     new_text: "math.Copysign(0, -1)".into(),
+                    empty_non_nil: false,
                 }],
             }],
             ..Diagnostic::default()

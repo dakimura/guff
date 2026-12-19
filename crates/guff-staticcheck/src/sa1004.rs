@@ -74,6 +74,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 pos,
                 end,
                 new_text: format!("{duration} * time.{unit}"),
+                empty_non_nil: false,
             }],
         };
         pass.report(Diagnostic {

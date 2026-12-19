@@ -90,6 +90,7 @@ fn clause_offenders(
                 // closing paren of `.(T)`.
                 end: (rparen.0 + 1) as u32,
                 new_text: id.name.clone(),
+                empty_non_nil: false,
             });
             true
         });
@@ -164,6 +165,7 @@ fn check_type_switch(
                 pos,
                 end: guard.end().0 as u32,
                 new_text: format!("{} := {g}", ident.name),
+                empty_non_nil: false,
             }];
             edits.extend(offenders);
             edits

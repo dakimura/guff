@@ -128,6 +128,7 @@ fn check_switch(_pass: &Pass<'_>, swtch: &SwitchStmt, pending: &mut Vec<(u32, u3
             pos: list[0].pos().0 as u32,
             end: colon.0 as u32,
             new_text: values.join(", "),
+            empty_non_nil: false,
         });
     }
     // Insert tag after `{` of the switch body.
@@ -136,6 +137,7 @@ fn check_switch(_pass: &Pass<'_>, swtch: &SwitchStmt, pending: &mut Vec<(u32, u3
         pos: lbrace,
         end: lbrace,
         new_text: format!(" {x_render}"),
+        empty_non_nil: false,
     });
 
     pending.push((

@@ -12410,3 +12410,98 @@ fn testifylint_fix_messages_match_upstream() {
         "{got:?}"
     );
 }
+
+/// testifylint v1.6.4 never leaves `NewText` nil: its deletions are
+/// `[]byte("")` (suite-broken-parallel, suite-dont-use-pkg,
+/// suite-extra-assert-call) or `formatAsCallArgs` of no arguments, so
+/// golangci-lint 2.16.0's json shows `""` where an omitted `NewText` would
+/// show `null`. Measured on the seven testifylint golden cases.
+#[test]
+fn testifylint_empty_edits_are_non_nil() {
+    use guff_style::{SuiteExtraAssertCallMode, TestifylintOptions};
+
+    let pkg = support::typecheck_fixture(
+        "testifylint",
+        "example.com/testifylint/fixmessages",
+        "fix_messages.go",
+    );
+    let mut empties: Vec<(String, bool)> = Vec::new();
+    for mode in [SuiteExtraAssertCallMode::Remove, SuiteExtraAssertCallMode::Require] {
+        let mut bag = SettingsBag::new();
+        bag.insert(
+            "testifylint",
+            TestifylintOptions {
+                enable_all: true,
+                formatter_check_format_string: true,
+                formatter_require_string_msg: true,
+                suite_extra_assert_call_mode: mode,
+                ..TestifylintOptions::default()
+            },
+        );
+        let mut diags = support::run_analyzer_diagnostics_with_settings(
+            testifylint(),
+            &pkg,
+            &RunnerOptions {
+                settings: Arc::new(bag),
+                ..RunnerOptions::default()
+            },
+        );
+        diags.sort_by_key(|d| d.pos);
+        for d in diags {
+            for f in &d.suggested_fixes {
+                for e in f.text_edits.iter().filter(|e| e.new_text.is_empty()) {
+                    empties.push((d.message.clone(), e.empty_non_nil));
+                }
+            }
+        }
+    }
+    empties.sort();
+    empties.dedup();
+    let want: Vec<(String, bool)> = [
+        "suite-broken-parallel: testify v1 does not support suite's parallel tests and subtests",
+        "suite-dont-use-pkg: use s.Equal",
+        "suite-extra-assert-call: need to simplify the assertion to s.Equal",
+    ]
+    .iter()
+    .map(|m| (m.to_string(), true))
+    .collect();
+    assert_eq!(empties, want);
+}
+
+/// x/tools v0.53 rangeint writes its `int(` / `)` insertions as
+/// `[]byte(beforeLimit)` / `[]byte(afterLimit)` and leaves the `i++` deletion
+/// with no `NewText`: golangci-lint 2.16.0's json shows `""`, `null`, `""`
+/// for the three empty edits of a loop whose limit needs no conversion.
+#[test]
+fn modernize_rangeint_empty_edits_keep_upstream_nilness() {
+    let pkg =
+        support::typecheck_fixture("modernize", "example.com/modernize/rangeint", "rangeint.go");
+    let diags = support::run_analyzer_diagnostics(modernize(), &pkg);
+    let mut seen = 0;
+    for d in diags.iter().filter(|d| d.message.contains("for loop can be modernized using range")) {
+        let edits = &d.suggested_fixes[0].text_edits;
+        let n = edits.len();
+        assert!(n >= 4, "{edits:?}");
+        // The last three: `int(`-or-nothing, the `i++` deletion, `)`-or-nothing.
+        let tail: Vec<(bool, bool)> =
+            edits[n - 3..].iter().map(|e| (e.new_text.is_empty(), e.empty_non_nil)).collect();
+        assert_eq!(tail, vec![(true, true), (true, false), (true, true)], "{edits:?}");
+        seen += 1;
+    }
+    assert!(seen >= 9, "{seen}");
+}
+
+/// wsl v5 builds every fix from a slice (`[]byte{}` for a removed blank line,
+/// `[]byte("\n")` for an added one): an empty edit is `""`, never `null`.
+#[test]
+fn wsl_v5_empty_edits_are_non_nil() {
+    let pkg = support::typecheck_fixture("wsl_v5", "example.com/wsl_v5", "bad.go");
+    let diags = support::run_analyzer_diagnostics(wsl_v5(), &pkg);
+    let edits: Vec<_> = diags
+        .iter()
+        .flat_map(|d| d.suggested_fixes.iter())
+        .flat_map(|f| f.text_edits.iter())
+        .collect();
+    assert!(edits.iter().any(|e| e.new_text.is_empty()), "no removal to measure: {edits:?}");
+    assert!(edits.iter().all(|e| e.empty_non_nil), "{edits:?}");
+}

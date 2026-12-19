@@ -174,6 +174,7 @@ fn replacement_fix(
             pos,
             end,
             new_text: format!("{line_text}\n"),
+            empty_non_nil: false,
         }],
     }]
 }

@@ -82,6 +82,7 @@ impl Builder {
                     pos: self.pos,
                     end: self.end,
                     new_text: self.fix_offer.clone(),
+                    empty_non_nil: false,
                 }],
             }]
         } else {

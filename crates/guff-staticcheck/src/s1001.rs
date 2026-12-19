@@ -357,6 +357,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             pos: span.0,
             end: span.1,
             new_text,
+            empty_non_nil: false,
         });
         pending.push((match_pos(node), found.message, edit));
     });

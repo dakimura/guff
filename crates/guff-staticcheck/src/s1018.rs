@@ -68,6 +68,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     limit = limit.name,
                     offset = offset.name,
                 ),
+                empty_non_nil: false,
             })
         })();
         pending.push((

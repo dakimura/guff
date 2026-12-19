@@ -224,12 +224,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                             pos: if_stmt.if_.0 as u32,
                             end: if_stmt.if_.0 as u32,
                             new_text: format!("{assign_text}\n"),
+                            empty_non_nil: false,
                         },
                         TextEdit {
                             pos: init.pos().0 as u32,
                             // +1 for the `;` that separates init from cond.
                             end: (init.end().0 + 1) as u32,
                             new_text: String::new(),
+                            empty_non_nil: false,
                         },
                     ],
                 ));

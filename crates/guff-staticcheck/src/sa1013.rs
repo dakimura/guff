@@ -62,11 +62,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos: a.pos().0 as u32,
                     end: a.end().0 as u32,
                     new_text: bt,
+                    empty_non_nil: false,
                 },
                 TextEdit {
                     pos: b.pos().0 as u32,
                     end: b.end().0 as u32,
                     new_text: at,
+                    empty_non_nil: false,
                 },
             ],
             _ => Vec::new(),

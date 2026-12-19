@@ -362,6 +362,7 @@ pub(crate) fn report(pass: &mut Pass<'_>, pending: Vec<(u32, u32, String)>) {
                     pos,
                     end,
                     new_text: String::new(),
+                    empty_non_nil: false,
                 }],
             }],
             ..Diagnostic::default()

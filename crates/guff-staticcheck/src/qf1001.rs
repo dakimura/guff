@@ -372,7 +372,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             .into_iter()
             .map(|(message, new_text)| SuggestedFix {
                 message,
-                text_edits: vec![TextEdit { pos, end, new_text }],
+                text_edits: vec![TextEdit { pos, end, new_text, empty_non_nil: false }],
             })
             .collect();
         pass.report(Diagnostic {

@@ -708,6 +708,7 @@ fn remap_edit(
         pos: pos.0 as u32,
         end: end.0 as u32,
         new_text: e.new_text,
+        empty_non_nil: false,
     })
 }
 
@@ -742,6 +743,7 @@ fn report_fix(
             pos: from,
             end: to,
             new_text: replacement.into(),
+            empty_non_nil: false,
         }),
     ));
 }

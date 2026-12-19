@@ -179,6 +179,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                                     pos,
                                     end,
                                     new_text: esc,
+                                    empty_non_nil: false,
                                 }],
                             },
                             SuggestedFix {
@@ -190,6 +191,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                                     pos,
                                     end,
                                     new_text: String::new(),
+                                    empty_non_nil: false,
                                 }],
                             },
                         ],
@@ -211,11 +213,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         pos,
                         end,
                         new_text: quote_rune_escape(inv.r),
+                        empty_non_nil: false,
                     });
                     deletions.push(TextEdit {
                         pos,
                         end,
                         new_text: String::new(),
+                        empty_non_nil: false,
                     });
                 }
                 pending.push((

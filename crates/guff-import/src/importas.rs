@@ -167,7 +167,7 @@ fn use_site_edits(pass: &Pass<'_>, imp_pos: u32, replacement: &str) -> Vec<TextE
                 new_text.clear();
                 end += 1;
             }
-            edits.push(TextEdit { pos, end, new_text });
+            edits.push(TextEdit { pos, end, new_text, empty_non_nil: false });
             true
         });
     }
@@ -221,6 +221,7 @@ fn visit_import(
                             pos,
                             end,
                             new_text: import_line_text(path, &required),
+                            empty_non_nil: false,
                         }];
                         edits.extend(use_site_edits(
                             pass,
@@ -245,6 +246,7 @@ fn visit_import(
                         pos,
                         end,
                         new_text: import_line_text(path, ""),
+                        empty_non_nil: false,
                     }];
                     edits.extend(use_site_edits(pass, pos, package_replacement(path, "", alias)));
                     edits

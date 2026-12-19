@@ -2092,6 +2092,8 @@ fn build_tag_diagnostic(field: &AstField, placement: &TagPlacement, tag_value: &
             pos: start.0 as u32,
             end: tag.end().0 as u32,
             new_text: new_tag.clone(),
+            // `[]byte(newTag)`: `""` rather than `null` when the tag goes.
+            empty_non_nil: true,
         }];
         if tag_value == OPTIONAL_TAG_VALUE {
             if placement.can_append {
@@ -2111,6 +2113,7 @@ fn build_tag_diagnostic(field: &AstField, placement: &TagPlacement, tag_value: &
                         pos: a.pos,
                         end: a.pos,
                         new_text: line,
+                        empty_non_nil: true,
                     });
                 }
             }

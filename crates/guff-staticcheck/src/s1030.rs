@@ -116,6 +116,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             pos: call.pos().0 as u32,
             end: call.end().0 as u32,
             new_text: format!("{recv_text}.{method}()"),
+            empty_non_nil: false,
         });
         pending.push((
             call.id,

@@ -158,6 +158,7 @@ fn keying_edits(
             pos: at,
             end: at,
             new_text: format!("{name}: "),
+            empty_non_nil: false,
         });
     }
     Some(edits)

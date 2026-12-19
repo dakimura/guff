@@ -39,6 +39,7 @@ fn errorf_edit(pass: &Pass<'_>, node: NodeRef<'_>) -> Option<TextEdit> {
         pos: outer.pos().0 as u32,
         end: outer.end().0 as u32,
         new_text: format!("fmt.Errorf({})", args.join(", ")),
+        empty_non_nil: false,
     })
 }
 

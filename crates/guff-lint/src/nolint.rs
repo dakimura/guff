@@ -368,6 +368,8 @@ impl NolintIndex {
                 start,
                 end,
                 new_text: new_text.to_string(),
+                // `[]byte(commentMark)` or nil: never a non-nil empty slice.
+                empty_non_nil: false,
             }]),
         })
     }

@@ -449,6 +449,7 @@ fn check_struct(pass: &Pass<'_>, node: &StructType, name: &str) -> Option<Diagno
                 pos,
                 end: node.fields.end().0 as u32,
                 new_text: text,
+                empty_non_nil: false,
             }],
         }];
     }

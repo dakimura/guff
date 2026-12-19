@@ -501,6 +501,7 @@ fn push_diag(
                         pos,
                         end,
                         new_text,
+                        empty_non_nil: false,
                     }],
                 }];
             }

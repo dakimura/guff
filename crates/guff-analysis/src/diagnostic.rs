@@ -51,6 +51,20 @@ pub struct TextEdit {
     pub pos: u32,
     pub end: u32,
     pub new_text: String,
+    /// Upstream's `NewText` is a non-nil empty slice (`[]byte("")`, a
+    /// `[]byte(s)` of an empty `s`, `buf.Bytes()` of an empty buffer) rather
+    /// than nil. Only observable when `new_text` is empty: the json printer
+    /// writes `"NewText":""` instead of `null`. False — nil, the zero value of
+    /// an omitted `NewText` — for every edit that does not say otherwise.
+    pub empty_non_nil: bool,
+}
+
+impl TextEdit {
+    /// An edit whose `NewText` upstream builds as `[]byte(text)`: non-nil
+    /// even when `text` is empty.
+    pub fn bytes(pos: u32, end: u32, new_text: impl Into<String>) -> Self {
+        Self { pos, end, new_text: new_text.into(), empty_non_nil: true }
+    }
 }
 
 /// Secondary position and message related to a primary diagnostic.

@@ -1316,6 +1316,7 @@ fn rename_edit(call: &CallMeta<'_>, proposed: &str) -> TextEdit {
         pos: sel.name_pos.0 as u32,
         end: (sel.name_pos.0 + sel.name.len() as i64) as u32,
         new_text: proposed_fn_name(call, proposed),
+        empty_non_nil: false,
     }
 }
 
@@ -1337,6 +1338,9 @@ fn remove_last_arg_edit(pass: &Pass<'_>, args: &[Expr]) -> TextEdit {
         pos: args[0].pos().0 as u32,
         end: args[args.len() - 1].end().0 as u32,
         new_text: format_as_call_args(pass, &keep),
+        // `formatAsCallArgs` of no arguments is `[]byte("")`, and of some a
+        // `bytes.Buffer` that has been written to: never nil.
+        empty_non_nil: true,
     }
 }
 
@@ -1347,6 +1351,8 @@ fn arg_edit(pass: &Pass<'_>, start: i64, end: i64, with: &[&Expr]) -> TextEdit {
         pos: start as u32,
         end: end as u32,
         new_text: format_as_call_args(pass, with),
+        // Non-nil even when `with` is empty; see `remove_last_arg_edit`.
+        empty_non_nil: true,
     }
 }
 
@@ -1488,11 +1494,13 @@ fn check_bool_compare(
         pos: a.pos().0 as u32,
         end: b.end().0 as u32,
         new_text: surviving_text(surviving),
+        empty_non_nil: false,
     };
     let one_arg_edit = |expr: &Expr, surviving: &Expr| TextEdit {
         pos: expr.pos().0 as u32,
         end: expr.end().0 as u32,
         new_text: surviving_text(surviving),
+        empty_non_nil: false,
     };
 
     match call.fn_name_trimmed.as_str() {
@@ -2365,11 +2373,13 @@ fn check_encoded_compare(pass: &Pass<'_>, call: &CallMeta<'_>, pending: &mut Vec
             pos: lhs.pos().0 as u32,
             end: lhs.end().0 as u32,
             new_text: format_with_string_cast_for_bytes(pass, a),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: rhs.pos().0 as u32,
             end: rhs.end().0 as u32,
             new_text: format_with_string_cast_for_bytes(pass, b),
+            empty_non_nil: false,
         },
     ];
     report_use_fix("encoded-compare", call, proposed, edits, pending);
@@ -3017,6 +3027,7 @@ fn check_formatter_not_fmt(
                     pos: msg_and_args.pos().0 as u32,
                     end: msg_and_args.end().0 as u32,
                     new_text: format!("\"%+v\", {}", expr_string(pass, msg_and_args)),
+                    empty_non_nil: false,
                 }],
             ));
         }
@@ -3069,6 +3080,7 @@ fn check_formatter_fmt(
                         pos: sel.name_pos.0 as u32,
                         end: (sel.name_pos.0 + sel.name.len() as i64) as u32,
                         new_text: call.fn_name_trimmed.clone(),
+                        empty_non_nil: false,
                     }
                 },
                 remove_last_arg_edit(pass, call.args),
@@ -3267,11 +3279,14 @@ fn check_suite_dont_use_pkg(
             pos: call.selector.x.pos().0 as u32,
             end: call.selector.x.end().0 as u32,
             new_text: new_selector.clone(),
+            empty_non_nil: false,
         },
         TextEdit {
             pos: t.pos().0 as u32,
             end: call.call.args[1].pos().0 as u32,
             new_text: String::new(),
+            // `NewText: []byte("")`.
+            empty_non_nil: true,
         },
     ];
     pending.push(Finding::with_edits(
@@ -3312,6 +3327,7 @@ fn check_suite_extra_assert_call(
                     pos: at,
                     end: at,
                     new_text: ".Assert()".to_string(),
+                    empty_non_nil: false,
                 }],
             ));
         }
@@ -3334,6 +3350,8 @@ fn check_suite_extra_assert_call(
                 pos: se.sel.name_pos.0 as u32,
                 end: (call.selector.x.end().0 + 1) as u32,
                 new_text: String::new(),
+                // `NewText: []byte("")`.
+                empty_non_nil: true,
             };
             pending.push(Finding::with_edits(
                 call.call.pos().0 as u32,
@@ -3496,6 +3514,8 @@ fn check_suite_broken_parallel(
             pos: call.pos().0 as u32,
             end: ft.line_start(line + 1).0 as u32,
             new_text: String::new(),
+            // `NewText: []byte("")`.
+            empty_non_nil: true,
         })
     };
     let Expr::SelectorExpr(se) = &*call.fun else {
@@ -3617,6 +3637,7 @@ fn check_suite_thelper(pass: &Pass<'_>, fd: &FuncDecl, pending: &mut Vec<Finding
             pos: at,
             end: at,
             new_text: format!("{helper_call}\n\n"),
+            empty_non_nil: false,
         }],
     ));
 }

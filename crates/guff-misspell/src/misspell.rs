@@ -37,6 +37,7 @@ fn report_diff(pass: &mut Pass<'_>, file_pos: Pos, diff: &Diff) {
                 pos: start,
                 end,
                 new_text: diff.corrected.clone(),
+                empty_non_nil: false,
             }],
         }],
         ..Diagnostic::default()

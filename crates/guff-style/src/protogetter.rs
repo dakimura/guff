@@ -674,6 +674,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                             pos: node_pos as u32,
                             end: node_end as u32,
                             new_text: rw.to.clone(),
+                            empty_non_nil: false,
                         },
                     ));
                 }
@@ -716,6 +717,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                             pos: node_pos as u32,
                             end: node_end as u32,
                             new_text: rw.to.clone(),
+                            empty_non_nil: false,
                         },
                     ));
                 }

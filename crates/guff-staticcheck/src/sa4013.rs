@@ -74,6 +74,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         pos: span.0,
                         end: span.1,
                         new_text: text,
+                        empty_non_nil: false,
                     }],
                 })
             })
