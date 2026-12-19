@@ -79,6 +79,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 pos: sel.select_.0 as u32,
                 end: sel.body.end().0 as u32,
                 new_text: format!("time.Sleep({arg})"),
+                empty_non_nil: false,
             })
         } else {
             None

@@ -332,6 +332,7 @@ mod tests {
             pos: (base + start as i64) as u32,
             end: (base + end as i64) as u32,
             new_text: text.into(),
+            empty_non_nil: false,
         }
     }
 
@@ -374,6 +375,7 @@ mod tests {
                 pos: (base + 11) as u32,
                 end: (base + 12) as u32,
                 new_text: "42 * time.Nanosecond".into(),
+                empty_non_nil: false,
             }],
         )];
 
@@ -420,6 +422,7 @@ mod tests {
                     pos: (base + 2) as u32,
                     end: (base + 5) as u32,
                     new_text: "A".into(),
+                    empty_non_nil: false,
                 }],
             ),
             issue_with_edits(
@@ -428,6 +431,7 @@ mod tests {
                     pos: (base + 4) as u32,
                     end: (base + 7) as u32,
                     new_text: "B".into(),
+                    empty_non_nil: false,
                 }],
             ),
         ];
@@ -506,6 +510,7 @@ mod tests {
             pos: (vfile.base() + 8) as u32,
             end: (vfile.base() + 14) as u32,
             new_text: "WRECKED".into(),
+            empty_non_nil: false,
         };
         let mut issues = vec![issue_with_edits(
             offender.to_str().unwrap(),
@@ -629,6 +634,7 @@ mod tests {
                     start,
                     end,
                     new_text: text.into(),
+                    empty_non_nil: false,
                 }]),
             }];
             issue

@@ -704,6 +704,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         pos: from,
                         end: to,
                         new_text: "\n".into(),
+                        empty_non_nil: false,
                     })
                     .collect(),
             }],

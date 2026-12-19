@@ -130,6 +130,7 @@ fn newline_edit(pos: Pos, end: Pos) -> TextEdit {
         pos: pos.0 as u32,
         end: end.0 as u32,
         new_text: "\n".into(),
+        empty_non_nil: false,
     }
 }
 
@@ -179,6 +180,7 @@ fn check_block(v: &mut WhitespaceVisitor<'_>, stmt: &BlockStmt) {
                     pos: at.0 as u32,
                     end: at.0 as u32,
                     new_text: "\n".into(),
+                    empty_non_nil: false,
                 },
             ));
         } else if !want_newline {

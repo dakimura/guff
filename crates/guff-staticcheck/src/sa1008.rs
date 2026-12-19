@@ -112,6 +112,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos: ix.index.pos().0 as u32,
                     end: ix.index.end().0 as u32,
                     new_text: crate::gostd::strconv::quote(&canonical),
+                    empty_non_nil: false,
                 }],
             }),
             Expr::Ident(id) => Some(SuggestedFix {
@@ -120,6 +121,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos: ix.index.pos().0 as u32,
                     end: ix.index.end().0 as u32,
                     new_text: format!("http.CanonicalHeaderKey({})", id.name),
+                    empty_non_nil: false,
                 }],
             }),
             _ => None,

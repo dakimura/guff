@@ -110,6 +110,7 @@ pub(crate) fn value_switch_fix(sw: &SwitchStmt) -> Option<SuggestedFix> {
             pos: sw.switch.0 as u32,
             end: (sw.body.rbrace.0 + 1) as u32,
             new_text: text,
+            empty_non_nil: false,
         }],
     })
 }
@@ -272,6 +273,7 @@ pub(crate) fn type_switch_fix(
             pos: ts.switch.0 as u32,
             end: (ts.body.rbrace.0 + 1) as u32,
             new_text: text,
+            empty_non_nil: false,
         }],
     })
 }

@@ -102,6 +102,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos,
                     end: pos,
                     new_text: "\n".to_string(),
+                    empty_non_nil: false,
                 }],
             }],
             ..Diagnostic::default()

@@ -509,6 +509,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                             pos: report_pos,
                             end,
                             new_text: text,
+                            empty_non_nil: false,
                         }],
                     })
                     .into_iter()

@@ -250,6 +250,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 pos: rs.for_.0 as u32,
                 end: rs.body.end().0 as u32,
                 new_text: format!("{d} = append({d}, {s}...)"),
+                empty_non_nil: false,
             });
         pending.push((
             match_pos(node),

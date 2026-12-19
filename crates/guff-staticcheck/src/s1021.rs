@@ -116,6 +116,7 @@ fn check_block(pass: &Pass<'_>, block: &BlockStmt) -> Vec<(u32, String, Option<T
                     pos: tok_pos.0 as u32,
                     end: block.list[i + 1].end().0 as u32,
                     new_text: format!("var {names_text} {ty_text} = {rhs_text}"),
+                    empty_non_nil: false,
                 }
             });
         out.push((

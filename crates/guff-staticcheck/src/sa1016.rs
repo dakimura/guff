@@ -169,6 +169,7 @@ fn replace_call(pass: &Pass<'_>, call: &CallExpr, message: String, ncall: CallEx
             pos: call.pos().0 as u32,
             end: call.end().0 as u32,
             new_text,
+            empty_non_nil: false,
         }],
     })
 }

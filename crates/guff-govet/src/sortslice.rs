@@ -117,6 +117,7 @@ fn suggested_fix(
             pos: arg.pos().0 as u32,
             end: arg.end().0 as u32,
             new_text: print(pass, &node),
+            empty_non_nil: false,
         }],
     })
 }

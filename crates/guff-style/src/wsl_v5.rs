@@ -1713,6 +1713,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         pos: s.0 as u32,
                         end: e.0 as u32,
                         new_text: t,
+                        // Every fix is a slice: `[]byte{}` (a removal),
+                        // `[]byte("\n")` or a written buffer — never nil.
+                        empty_non_nil: true,
                     })
                     .collect(),
             }],

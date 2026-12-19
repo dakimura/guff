@@ -61,6 +61,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 pos: expr.x.pos().0 as u32,
                 end: expr.y.end().0 as u32,
                 new_text: format!("{bang}strings.EqualFold({at}, {bt})"),
+                empty_non_nil: false,
             })
         })();
         let method = if expr.op == Token::NEQ {

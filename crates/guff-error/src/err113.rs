@@ -143,6 +143,7 @@ fn check_comparison(
                 pos: start,
                 end,
                 new_text: new,
+                empty_non_nil: false,
             }],
         }],
         ..Diagnostic::default()

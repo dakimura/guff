@@ -83,6 +83,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos: assign_pos(assign).0 as u32,
                     end: assign_end(assign).0 as u32,
                     new_text: text,
+                    empty_non_nil: false,
                 })
             }
             _ => None,
@@ -114,6 +115,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 pos: assign_pos(assign).0 as u32,
                 end: assign_end(assign).0 as u32,
                 new_text: text,
+                empty_non_nil: false,
             })
         });
         pending.push((
@@ -204,6 +206,7 @@ fn check_range_blank(
         pos: k.pos().0 as u32,
         end: (rs.tok_pos.0 + 1) as u32,
         new_text: String::new(),
+        empty_non_nil: false,
     };
 
     if rs.value.is_none() && key_blank {
@@ -224,6 +227,7 @@ fn check_range_blank(
                 pos: k.end().0 as u32,
                 end: v.end().0 as u32,
                 new_text: String::new(),
+                empty_non_nil: false,
             }),
         ));
     }

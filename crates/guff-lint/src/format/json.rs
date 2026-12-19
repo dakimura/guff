@@ -124,10 +124,10 @@ struct JsonTextEdit {
     pos: i64,
     #[serde(rename = "End")]
     end: i64,
-    /// `null` for an empty replacement. Upstream's deletions — nolintlint's
-    /// `removeNolintCompletely`, the formatters' diff hunks — leave `NewText`
-    /// nil; an edit built from `[]byte("")` would print `""`, a difference
-    /// guff's `String` cannot carry.
+    /// `null` for an empty replacement, unless the edit says upstream built a
+    /// non-nil empty slice (`[]byte("")`), which prints `""`. Upstream's
+    /// deletions — nolintlint's `removeNolintCompletely`, the formatters' diff
+    /// hunks — leave `NewText` nil.
     #[serde(rename = "NewText")]
     new_text: Option<String>,
 }
@@ -142,7 +142,7 @@ impl From<&guff_runner::ResolvedFix> for JsonSuggestedFix {
                     .map(|e| JsonTextEdit {
                         pos: e.start,
                         end: e.end,
-                        new_text: (!e.new_text.is_empty())
+                        new_text: (!e.new_text.is_empty() || e.empty_non_nil)
                             .then(|| base64_std(e.new_text.as_bytes())),
                     })
                     .collect()
@@ -252,12 +252,18 @@ mod tests {
             start,
             end,
             new_text: text.into(),
+            empty_non_nil: false,
         };
+        let bytes_edit = |start, end| ResolvedEdit { empty_non_nil: true, ..edit(start, end, "") };
         let mut issue = sample("misspell", "t", "a.go", 3, 12, 99);
         issue.fixes = vec![
             ResolvedFix {
                 message: String::new(),
-                edits: Some(vec![edit(22, 30, "received"), edit(40, 45, "")]),
+                edits: Some(vec![
+                    edit(22, 30, "received"),
+                    edit(40, 45, ""),
+                    bytes_edit(50, 52),
+                ]),
             },
             ResolvedFix {
                 message: "only a message".into(),
@@ -273,7 +279,8 @@ mod tests {
                 r#""Pos":{"Filename":"a.go","Offset":99,"Line":3,"Column":12},"#,
                 r#""SuggestedFixes":[{"Message":"","TextEdits":["#,
                 r#"{"Pos":22,"End":30,"NewText":"cmVjZWl2ZWQ="},"#,
-                r#"{"Pos":40,"End":45,"NewText":null}]},"#,
+                r#"{"Pos":40,"End":45,"NewText":null},"#,
+                r#"{"Pos":50,"End":52,"NewText":""}]},"#,
                 r#"{"Message":"only a message","TextEdits":null}],"#,
                 r#""ExpectNoLint":false"#,
             )),

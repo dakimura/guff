@@ -485,6 +485,11 @@ pub struct ResolvedEdit {
     pub start: i64,
     pub end: i64,
     pub new_text: String,
+    /// [`guff_analysis::TextEdit::empty_non_nil`]: json `"NewText":""` rather
+    /// than `null` when `new_text` is empty. Never set in a cache entry: see
+    /// [`gob_round_trip`].
+    #[serde(default)]
+    pub empty_non_nil: bool,
 }
 
 impl ResolvedFix {
@@ -492,6 +497,19 @@ impl ResolvedFix {
     pub fn edits(&self) -> &[ResolvedEdit] {
         self.edits.as_deref().unwrap_or(&[])
     }
+}
+
+/// What golangci-lint 2.16.0's issue cache does to `SuggestedFixes`: it gob
+/// encodes them (`runners_cache.go`), and gob does not send an empty `[]byte`
+/// struct field (`encUint8Array`: `len(b) > 0 || state.sendZero`), so a
+/// non-nil empty `NewText` comes back nil. Upstream's json shows `""` on a
+/// cold run and `null` on a warm one for the same edit (measured: testifylint
+/// 58 edits, wsl v5 66); guff's warm run shows the same `null`.
+fn gob_round_trip(mut fixes: Vec<ResolvedFix>) -> Vec<ResolvedFix> {
+    for e in fixes.iter_mut().flat_map(|f| f.edits.iter_mut().flatten()) {
+        e.empty_non_nil = false;
+    }
+    fixes
 }
 
 /// Port of the `SuggestedFixes` half of golangci-lint 2.16.0
@@ -535,6 +553,7 @@ pub fn resolve_fixes(fset: &FileSet, diag: &Diagnostic) -> Vec<ResolvedFix> {
                     start: pos - base,
                     end: end - base,
                     new_text: edit.new_text.clone(),
+                    empty_non_nil: edit.empty_non_nil,
                 });
             }
             ResolvedFix {
@@ -1040,6 +1059,7 @@ impl IssueCache {
                                         pos: remap_pos(fset, &e.filename, e.start)?,
                                         end: remap_pos(fset, &e.filename, e.end)?,
                                         new_text: e.new_text.clone(),
+                                        empty_non_nil: e.empty_non_nil,
                                     })
                                 })
                                 .collect(),
@@ -1105,7 +1125,7 @@ impl IssueCache {
                 url: diag.url.clone(),
                 severity: diag.severity.clone(),
                 column_override: diag.column,
-                fixes: resolve_fixes(fset, diag),
+                fixes: gob_round_trip(resolve_fixes(fset, diag)),
                 related: diag
                     .related
                     .iter()
@@ -1974,11 +1994,14 @@ mod tests {
                     SuggestedFix {
                         message: String::new(),
                         text_edits: vec![
-                            TextEdit { pos: at(14), end: at(22), new_text: "received".into() },
+                            TextEdit { pos: at(14), end: at(22), new_text: "received".into(), empty_non_nil: false },
                             // Ends past the file: dropped, as `isOutsideFile` does.
-                            TextEdit { pos: at(14), end: at(0) + body.len() as u32 + 1, new_text: "x".into() },
+                            TextEdit { pos: at(14), end: at(0) + body.len() as u32 + 1, new_text: "x".into(), empty_non_nil: false },
                             // No end: `End = Pos`.
-                            TextEdit { pos: at(11), end: 0, new_text: "y".into() },
+                            TextEdit { pos: at(11), end: 0, new_text: "y".into(), empty_non_nil: false },
+                            // `[]byte("")`: json `""` cold, but gob drops the
+                            // empty slice, so upstream's warm run says `null`.
+                            TextEdit::bytes(at(22), at(23), ""),
                         ],
                     },
                     SuggestedFix { message: "message only".into(), text_edits: Vec::new() },
@@ -1998,8 +2021,9 @@ mod tests {
                 ResolvedFix {
                     message: String::new(),
                     edits: Some(vec![
-                        ResolvedEdit { filename: name.clone(), start: 14, end: 22, new_text: "received".into() },
-                        ResolvedEdit { filename: name.clone(), start: 11, end: 11, new_text: "y".into() },
+                        ResolvedEdit { filename: name.clone(), start: 14, end: 22, new_text: "received".into(), empty_non_nil: false },
+                        ResolvedEdit { filename: name.clone(), start: 11, end: 11, new_text: "y".into(), empty_non_nil: false },
+                        ResolvedEdit { filename: name.clone(), start: 22, end: 23, new_text: String::new(), empty_non_nil: false },
                     ]),
                 },
                 ResolvedFix { message: "message only".into(), edits: None },
@@ -2015,6 +2039,8 @@ mod tests {
         assert_eq!(fixes.len(), 2);
         assert_eq!(fixes[0].text_edits[0].pos, at(14));
         assert_eq!(fixes[0].text_edits[0].end, at(22));
+        assert!(!fixes[0].text_edits[0].empty_non_nil);
+        assert!(!fixes[0].text_edits[2].empty_non_nil);
         assert_eq!(loaded[0].1.related[0].pos, at(0));
     }
 

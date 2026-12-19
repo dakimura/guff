@@ -130,6 +130,7 @@ fn check_printf_call(
             pos: call.fun.pos().0 as u32,
             end: call.fun.end().0 as u32,
             new_text,
+            empty_non_nil: false,
         }],
     });
     pending.push((

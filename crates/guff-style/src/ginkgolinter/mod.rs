@@ -191,6 +191,7 @@ impl GinkgoHandler {
                             pos,
                             end: pos + id.name.len() as u32,
                             new_text: new_name.to_string(),
+                            empty_non_nil: false,
                         }],
                     }],
                     ..Diagnostic::default()

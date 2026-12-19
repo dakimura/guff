@@ -310,11 +310,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 pos: start,
                 end: arg_pos,
                 new_text: format!("{prefix}Sprintf(\"%{verb}\", "),
+                empty_non_nil: false,
             });
             edits.push(TextEdit {
                 pos: arg_end,
                 end,
                 new_text: ")".into(),
+                empty_non_nil: false,
             });
             Some(edits)
         };
@@ -332,11 +334,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         pos: arg_pos,
                         end: arg_pos,
                         new_text: "rune(".into(),
+                        empty_non_nil: false,
                     },
                     TextEdit {
                         pos: arg_end,
                         end: arg_end,
                         new_text: ")".into(),
+                        empty_non_nil: false,
                     },
                 ],
             ));

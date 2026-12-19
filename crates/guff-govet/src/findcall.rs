@@ -89,6 +89,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos: lparen,
                     end: lparen,
                     new_text: "_TEST_".into(),
+                    empty_non_nil: false,
                 }],
             }],
             ..Diagnostic::default()

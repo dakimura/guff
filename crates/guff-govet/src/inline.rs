@@ -1447,6 +1447,7 @@ fn report_alias_inline(
         pos: span.0,
         end: span.1,
         new_text,
+        empty_non_nil: false,
     });
     pending.push((
         span.0,
@@ -1558,6 +1559,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         pos: sel.x.pos().0 as u32,
                         end: sel.sel.end().0 as u32,
                         new_text: target,
+                        empty_non_nil: false,
                     }],
                 ));
             }
@@ -1599,6 +1601,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         pos: id.pos().0 as u32,
                         end: id.end().0 as u32,
                         new_text: target,
+                        empty_non_nil: false,
                     }],
                 ));
             }

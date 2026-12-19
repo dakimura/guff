@@ -101,6 +101,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             // statement ends at the closing brace of the body.
             end: ifs.body.end().0 as u32,
             new_text: text,
+            empty_non_nil: false,
         });
         pending.push((
             match_pos(node),

@@ -464,6 +464,7 @@ fn check_call(
                     pos: arg.pos(),
                     end: arg.end(),
                     new_text,
+                    empty_non_nil: false,
                 }],
             }]
         }

@@ -106,6 +106,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos: inner.pos().0 as u32,
                     end: inner.end().0 as u32,
                     new_text: text,
+                    empty_non_nil: false,
                 })
             }
             _ => None,

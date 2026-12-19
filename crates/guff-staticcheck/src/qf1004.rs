@@ -112,11 +112,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         pos: fun_pos,
                         end: fun_end,
                         new_text: replacement,
+                        empty_non_nil: false,
                     },
                     TextEdit {
                         pos: del_pos,
                         end: del_end,
                         new_text: String::new(),
+                        empty_non_nil: false,
                     },
                 ],
             }],

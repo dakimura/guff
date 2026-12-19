@@ -696,7 +696,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 // not offered as a fix.
                 String::from_utf8(iss.replacement)
                     .ok()
-                    .map(|new_text| TextEdit { pos, end, new_text })
+                    .map(|new_text| TextEdit { pos, end, new_text, empty_non_nil: false })
             });
             diags.push(Diagnostic {
                 pos,

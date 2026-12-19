@@ -85,12 +85,14 @@ fn join_host_port_edits(call: &CallExpr, numeric_port: bool) -> Vec<TextEdit> {
             pos: call.fun.pos().0 as u32,
             end: call.fun.end().0 as u32,
             new_text: "net.JoinHostPort".into(),
+            empty_non_nil: false,
         },
         // Drop the format string, and the comma and space after it.
         TextEdit {
             pos: call.args[0].pos().0 as u32,
             end: call.args[1].pos().0 as u32,
             new_text: String::new(),
+            empty_non_nil: false,
         },
     ];
     if !numeric_port {
@@ -106,6 +108,7 @@ fn join_host_port_edits(call: &CallExpr, numeric_port: bool) -> Vec<TextEdit> {
             pos: port.pos().0 as u32,
             end: port.end().0 as u32,
             new_text: format!("\"{k}\""),
+            empty_non_nil: false,
         }),
         None => {
             let (a, b) = (port.pos().0 as u32, port.end().0 as u32);
@@ -113,11 +116,13 @@ fn join_host_port_edits(call: &CallExpr, numeric_port: bool) -> Vec<TextEdit> {
                 pos: a,
                 end: a,
                 new_text: "fmt.Sprintf(\"%d\", ".into(),
+                empty_non_nil: false,
             });
             edits.push(TextEdit {
                 pos: b,
                 end: b,
                 new_text: ")".into(),
+                empty_non_nil: false,
             });
         }
     }

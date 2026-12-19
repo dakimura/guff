@@ -903,6 +903,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos: start as u32,
                     end: end as u32,
                     new_text: text,
+                    empty_non_nil: false,
                 })
             });
         pending.push((offset as u32, issue.message, edit));

@@ -84,6 +84,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 pos: assign_pos(assign),
                 end: assign_end(assign),
                 new_text: format!("sort.{alt}({t})"),
+                empty_non_nil: false,
             }],
         });
         pending.push((

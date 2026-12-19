@@ -188,6 +188,7 @@ pub fn add_import_edits(
         pos,
         end: pos,
         new_text,
+        empty_non_nil: false,
     }]
 }
 
@@ -282,6 +283,7 @@ pub fn delete_with_line(file: &File, src: Option<&[u8]>, pos: u32, end: u32) -> 
             pos,
             end,
             new_text: String::new(),
+            empty_non_nil: false,
         }]
     };
     let Some(src) = src else {
@@ -330,6 +332,7 @@ pub fn delete_with_line(file: &File, src: Option<&[u8]>, pos: u32, end: u32) -> 
         pos: u32::try_from(line_start as i64 + base).unwrap_or(pos),
         end: u32::try_from(line_end as i64 + base).unwrap_or(end),
         new_text: String::new(),
+        empty_non_nil: false,
     }]
 }
 

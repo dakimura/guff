@@ -569,6 +569,7 @@ fn check_comparison<'a>(
                 pos: start,
                 end,
                 new_text: replacement,
+                empty_non_nil: false,
             }],
         }],
         ..Diagnostic::default()
@@ -682,6 +683,7 @@ fn type_assert_fix(
                                 pos: ta.x.pos().0 as u32,
                                 end: (ta.rparen.0 + 1) as u32,
                                 new_text: format!("errors.AsType[{target_type}]({err_expr})"),
+                                empty_non_nil: false,
                             }],
                         });
                     }
@@ -707,6 +709,7 @@ fn type_assert_fix(
                             "{}\n{ok_name} := errors.As({err_expr}, &{var})",
                             decl(&var)
                         ),
+                        empty_non_nil: false,
                     }],
                 });
             }
@@ -724,6 +727,7 @@ fn type_assert_fix(
                 pos: ta.x.pos().0 as u32,
                 end: (ta.rparen.0 + 1) as u32,
                 new_text: format!("{}\nif errors.As({err_expr}, &{var})", decl(&var)),
+                empty_non_nil: false,
             }],
         });
     }
@@ -740,6 +744,7 @@ fn type_assert_fix(
                 "func() {target_type} {{\n\t{}\n\t_ = errors.As({err_expr}, &{var})\n\treturn {var}\n}}()",
                 decl(&var)
             ),
+            empty_non_nil: false,
         }],
     })
 }
@@ -1133,6 +1138,7 @@ fn check_errorf(
                 pos: str_start + verb.format_offset as u32 + 1,
                 end: str_start + verb.format_offset as u32 + 2,
                 new_text: "w".into(),
+                empty_non_nil: false,
             }],
         });
     }

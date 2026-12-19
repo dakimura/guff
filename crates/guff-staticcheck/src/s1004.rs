@@ -78,6 +78,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     pos: expr.x.pos().0 as u32,
                     end: expr.y.end().0 as u32,
                     new_text: replacement,
+                    empty_non_nil: false,
                 },
             ));
         }

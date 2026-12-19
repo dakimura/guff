@@ -336,6 +336,7 @@ fn call_diagnostic(
                 pos: call.pos().0 as u32,
                 end: call.end().0 as u32,
                 new_text,
+                empty_non_nil: false,
             }],
         })
         .into_iter()
@@ -399,6 +400,7 @@ fn constraint_diagnostic(sel: &SelectorExpr, rp: &ConstraintReplacement) -> Pend
                 pos,
                 end,
                 new_text: rp.text.into(),
+                empty_non_nil: false,
             }],
         }],
     }
@@ -465,6 +467,7 @@ fn suggest_replace_import(
                 pos,
                 end,
                 new_text,
+                empty_non_nil: false,
             }],
         }],
     });

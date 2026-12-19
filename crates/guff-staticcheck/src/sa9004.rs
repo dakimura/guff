@@ -131,6 +131,7 @@ fn check_const_decl(pass: &Pass<'_>, decl: &GenDecl, pending: &mut Vec<(u32, Vec
                                 name.name,
                                 render_node(pass, value)?
                             ),
+                            empty_non_nil: false,
                         })
                     })
                     .collect(),

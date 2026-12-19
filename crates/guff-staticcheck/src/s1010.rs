@@ -43,6 +43,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 pos: h.pos().0 as u32,
                 end: h.end().0 as u32,
                 new_text: String::new(),
+                empty_non_nil: false,
             });
             pending.push((
                 pos,

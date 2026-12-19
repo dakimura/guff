@@ -505,6 +505,7 @@ fn check_for_stmt(pass: &Pass<'_>, for_stmt: &ForStmt, pending: &mut Vec<Pending
                     pos: init.lhs[0].pos().0 as u32,
                     end,
                     new_text: replacement,
+                    empty_non_nil: false,
                 }],
             }],
             ..Diagnostic::default()
@@ -586,6 +587,7 @@ fn check_range_stmt(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<P
                         pos: x.pos().0 as u32,
                         end: x_end,
                         new_text: arg.name.clone(),
+                        empty_non_nil: false,
                     }],
                 }],
                 ..Diagnostic::default()
@@ -605,6 +607,7 @@ fn check_range_stmt(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<P
                     pos: start_pos,
                     end: x_end,
                     new_text: format!("range {}", arg.name),
+                    empty_non_nil: false,
                 }],
             }],
             ..Diagnostic::default()

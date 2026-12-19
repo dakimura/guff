@@ -184,6 +184,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             pos: ifs.if_.0 as u32,
             end: end.0 as u32,
             new_text: text,
+            empty_non_nil: false,
         });
         pending.push((
             match_pos(node),

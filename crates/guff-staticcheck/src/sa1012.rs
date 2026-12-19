@@ -46,6 +46,7 @@ fn check_call(pass: &Pass<'_>, call: &CallExpr) -> Option<Diagnostic> {
             pos,
             end,
             new_text: format!("context.{fun}()"),
+            empty_non_nil: false,
         }],
     };
     Some(Diagnostic {

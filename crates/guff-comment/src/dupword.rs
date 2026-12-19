@@ -266,6 +266,7 @@ fn check_string_lit(
             pos,
             end,
             new_text: update,
+            empty_non_nil: false,
         }),
     ));
 }
@@ -323,6 +324,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                                         pos,
                                         end,
                                         new_text: update,
+                                        empty_non_nil: false,
                                     }),
                                 ));
                             }

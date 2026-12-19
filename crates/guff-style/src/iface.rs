@@ -275,6 +275,8 @@ fn remove_fix(message: &str, start: Pos, end: Pos) -> SuggestedFix {
             pos: start.0 as u32,
             end: end.0 as u32,
             new_text: String::new(),
+            // `NewText: []byte{}` (unused and unusedmethod alike).
+            empty_non_nil: true,
         }],
     }
 }
@@ -1287,6 +1289,7 @@ fn check_opaque_func(
                 pos: res_ty.pos().0 as u32,
                 end: res_ty.end().0 as u32,
                 new_text: stmt_typ_name,
+                empty_non_nil: false,
             }],
         }];
         out.push(d);
