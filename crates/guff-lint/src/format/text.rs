@@ -129,12 +129,16 @@ impl TextFormatter {
     }
 
     fn print_source_and_caret(&self, issue: &Issue, w: &mut dyn Write) -> io::Result<()> {
-        let Some(line) = issue.source_line.as_deref() else {
+        let lines = issue.source_lines.as_deref().unwrap_or_default();
+        for line in lines {
+            writeln!(w, "{line}")?;
+        }
+
+        // `printUnderLinePointer`: caret only when there is exactly one source
+        // line and a known column.
+        let [line] = lines else {
             return Ok(());
         };
-        writeln!(w, "{line}")?;
-
-        // Caret only when we have exactly one source line and a known column.
         if issue.column == 0 {
             return Ok(());
         }
@@ -169,7 +173,8 @@ mod tests {
             filename: file.into(),
             line,
             column: col,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),
@@ -181,7 +186,7 @@ mod tests {
     #[test]
     fn plain_text_prints_source_and_caret_by_default() {
         let mut issue = sample("errcheck", "unchecked error", "bad.go", 5, 2);
-        issue.source_line = Some("\tx".into());
+        issue.source_lines = Some(vec!["\tx".into()]);
         let mut buf = Vec::new();
         TextFormatter::new().print(&[issue], &mut buf).unwrap();
         assert_eq!(
@@ -193,7 +198,7 @@ mod tests {
     #[test]
     fn printer_options_can_disable_issued_line_and_linter_name() {
         let mut issue = sample("errcheck", "unchecked error", "bad.go", 5, 2);
-        issue.source_line = Some("\tx".into());
+        issue.source_lines = Some(vec!["\tx".into()]);
         let opts = crate::format::PrinterOptions {
             print_issued_lines: false,
             print_linter_name: false,
@@ -224,7 +229,7 @@ mod tests {
     #[test]
     fn colored_with_source_and_caret() {
         let mut issue = sample("linter-a", "some issue", "path/to/filea.go", 10, 4);
-        issue.source_line = Some("abcXdef".into());
+        issue.source_lines = Some(vec!["abcXdef".into()]);
         let mut buf = Vec::new();
         TextFormatter::colored()
             .print(&[issue], &mut buf)
@@ -238,30 +243,26 @@ mod tests {
     }
 
     #[test]
-    fn colored_matches_golangci_enable_all_without_source() {
-        // golangci test "enable all options" when no source lines for first issue,
-        // and multi-line source for second (we only store one SourceLines entry).
+    fn colored_matches_golangci_enable_all() {
+        // golangci's text_test "enable all options": the second issue has three
+        // `SourceLines`, so all three print and no caret follows.
         let issues = vec![
             sample("linter-a", "some issue", "path/to/filea.go", 10, 4),
             {
                 let mut i = sample("linter-b", "another issue", "path/to/fileb.go", 300, 9);
-                // Multi-line SourceLines in golangci — when printIssuedLine, all lines
-                // print but caret only for len==1. With one captured line:
-                i.source_line = Some("func foo() {\n\tfmt.Println(\"bar\")\n}".into());
+                i.source_lines = Some(vec![
+                    "func foo() {".into(),
+                    "\tfmt.Println(\"bar\")".into(),
+                    "}".into(),
+                ]);
                 i
             },
         ];
-        // Use colors + linter name but print_issued_line false to match golangci
-        // "enable all" for the issue lines themselves (their fixture's second issue has
-        // multi-line source printed without caret because len != 1).
-        let mut fmt = TextFormatter::colored();
-        fmt.print_issued_line = false;
         let mut buf = Vec::new();
-        fmt.print(&issues[..1], &mut buf).unwrap();
-        // First line alone:
+        TextFormatter::colored().print(&issues, &mut buf).unwrap();
         assert_eq!(
             String::from_utf8(buf).unwrap(),
-            "\x1b[1mpath/to/filea.go:10\x1b[22m:4: \x1b[31msome issue\x1b[0m (linter-a)\n"
+            "\x1b[1mpath/to/filea.go:10\x1b[22m:4: \x1b[31msome issue\x1b[0m (linter-a)\n\x1b[1mpath/to/fileb.go:300\x1b[22m:9: \x1b[31manother issue\x1b[0m (linter-b)\nfunc foo() {\n\tfmt.Println(\"bar\")\n}\n"
         );
     }
 }

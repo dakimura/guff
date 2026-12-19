@@ -59,6 +59,8 @@ fn check_func(f: &FuncDecl, failures: &mut Vec<Failure>) {
             failures.push(Failure {
                 rule: "error-return",
                 pos: f.ty.func.0 as u32,
+                // The node is the whole FuncDecl.
+                end: Some(guff::commentmap::node_end(guff::walk::NodeRef::FuncDecl(f)).0 as u32),
                 message: "error should be the last type when returning multiple items".into(),
                 ..Failure::default()
             });

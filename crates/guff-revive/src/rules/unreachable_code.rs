@@ -56,15 +56,15 @@ fn check_block(block: &BlockStmt, failures: &mut Vec<Failure>) {
         }
         match stmt {
             Stmt::ReturnStmt(r) => {
-                failures.push(failure_at(r.return_.0));
+                failures.push(failure_at(r.return_.0, stmt));
                 return;
             }
             Stmt::BranchStmt(b) if b.tok != Token::FALLTHROUGH => {
-                failures.push(failure_at(b.tok_pos.0));
+                failures.push(failure_at(b.tok_pos.0, stmt));
                 return;
             }
             Stmt::ExprStmt(e) if is_branching_call(&e.x) && !matches!(next, Stmt::ReturnStmt(_)) => {
-                failures.push(failure_at(e.x.pos().0));
+                failures.push(failure_at(e.x.pos().0, stmt));
                 return;
             }
             _ => {}
@@ -93,6 +93,11 @@ fn is_branching_call(expr: &Expr) -> bool {
     }
 }
 
-fn failure_at(pos: i64) -> Failure {
-    Failure::new("unreachable-code", pos as u32, MESSAGE)
+fn failure_at(pos: i64, stmt: &Stmt) -> Failure {
+    // The node is the statement itself (`return` with a multi-line value,
+    // `os.Exit(` split over lines).
+    Failure {
+        end: Some(stmt.end().0 as u32),
+        ..Failure::new("unreachable-code", pos as u32, MESSAGE)
+    }
 }

@@ -111,7 +111,8 @@ mod tests {
             filename: file.into(),
             line,
             column: col,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

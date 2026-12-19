@@ -180,10 +180,7 @@ struct JsonLineRange {
 
 impl From<&Issue> for JsonIssue {
     fn from(issue: &Issue) -> Self {
-        let source_lines = issue
-            .source_line
-            .as_ref()
-            .map(|line| vec![line.clone()]);
+        let source_lines = issue.source_lines.clone();
         // `Diagnostic.pos` is a guff token position (byte offset into the file set).
         // golangci's `token.Position.Offset` is the file-local byte offset; we reuse
         // the diagnostic pos when available (0 if unknown).
@@ -199,7 +196,9 @@ impl From<&Issue> for JsonIssue {
                 line: issue.line,
                 column: issue.column,
             },
-            line_range: None,
+            line_range: issue
+                .line_range
+                .map(|r| JsonLineRange { from: r.from, to: r.to }),
             suggested_fixes: issue.fixes.iter().map(JsonSuggestedFix::from).collect(),
             // nolintlint ExpectNoLint plumbing is unused for ordinary issues.
             expect_no_lint: false,
@@ -222,7 +221,8 @@ mod tests {
             filename: file.into(),
             line,
             column: col,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 pos: offset,
@@ -304,7 +304,7 @@ mod tests {
                     5,
                 );
                 i.severity = "error".into();
-                i.source_line = Some("func foo() {".into());
+                i.source_lines = Some(vec!["func foo() {".into()]);
                 i
             },
         ];
@@ -337,6 +337,22 @@ mod tests {
         assert_eq!(second["SourceLines"], serde_json::json!(["func foo() {"]));
         assert_eq!(second["Pos"]["Line"], 300);
         assert_eq!(second["Severity"], "error");
+    }
+
+    #[test]
+    fn line_range_and_every_source_line_are_printed() {
+        // golangci's `"LineRange":{"From":..,"To":..}` sits between `Pos` and
+        // `SuggestedFixes` and is omitted when nil.
+        let mut issue = sample("dupl", "t", "a.go", 3, 0, 0);
+        issue.line_range = Some(guff_analysis::LineRange { from: 3, to: 4 });
+        issue.source_lines = Some(vec!["func f() {".into(), "}".into()]);
+        let mut buf = Vec::new();
+        JsonFormatter::new().print(&[issue], &mut buf).unwrap();
+        let s = String::from_utf8(buf).unwrap();
+        assert!(
+            s.contains(r#""SourceLines":["func f() {","}"],"Pos":{"Filename":"a.go","Offset":0,"Line":3,"Column":0},"LineRange":{"From":3,"To":4},"ExpectNoLint""#),
+            "{s}"
+        );
     }
 
     #[test]

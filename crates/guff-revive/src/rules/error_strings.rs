@@ -91,12 +91,11 @@ fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
     if clean {
         return;
     }
-    failures.push(Failure::with_confidence(
-        "error-strings",
-        lit.pos().0 as u32,
-        MESSAGE,
-        conf,
-    ));
+    failures.push(Failure {
+        // A raw string literal can span lines.
+        end: Some(lit.end().0 as u32),
+        ..Failure::with_confidence("error-strings", lit.pos().0 as u32, MESSAGE, conf)
+    });
 }
 
 fn lint_error_string(s: &str) -> (bool, f64) {

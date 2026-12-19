@@ -274,7 +274,8 @@ mod tests {
             filename: filename.into(),
             line: 1,
             column: 1,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 suggested_fixes: fixes
@@ -345,7 +346,8 @@ mod tests {
             filename: filename.into(),
             line: 1,
             column: 1,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 suggested_fixes: vec![SuggestedFix {

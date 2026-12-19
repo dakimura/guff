@@ -316,7 +316,8 @@ fn walkdir(dir: &Path) -> io::Result<Vec<PathBuf>> {
 /// empty one — a silently wrong answer rather than a miss.
 ///
 /// 2: suggested fixes and related information.
-const ISSUE_ENTRY_SCHEMA: u32 = 2;
+/// 3: the line range (`result.Issue.LineRange`).
+const ISSUE_ENTRY_SCHEMA: u32 = 3;
 
 /// Stable fingerprint for cache salt (analyzers + config + tool/Go versions +
 /// target platform).
@@ -450,6 +451,11 @@ pub struct CachedDiagnostic {
     /// run has to be able to rebuild them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<CachedRelated>,
+    /// [`Diagnostic::line_range`] as `(From, To)`. golangci's cache keeps
+    /// `LineRange`; without it a warm run prints one source line where the
+    /// cold one printed the range, and json loses `LineRange`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_range: Option<(i64, i64)>,
 }
 
 /// One `analysis.RelatedInformation`, stored like [`CachedDiagnostic`].
@@ -1079,6 +1085,9 @@ impl IssueCache {
                         })
                         .collect(),
                     column: cd.column_override,
+                    line_range: cd
+                        .line_range
+                        .map(|(from, to)| guff_analysis::LineRange { from, to }),
                 },
             ));
         }
@@ -1151,6 +1160,7 @@ impl IssueCache {
                         }
                     })
                     .collect(),
+                line_range: diag.line_range.map(|r| (r.from, r.to)),
             });
         }
         let entry = CachedEntry {

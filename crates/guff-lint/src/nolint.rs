@@ -702,7 +702,8 @@ fn nolintlint_issue(
         filename: filename.into(),
         line,
         column,
-        source_line: None,
+        source_lines: None,
+        line_range: None,
         fixes: fix.into_iter().collect(),
         diagnostic: Diagnostic {
             message: text,
@@ -1085,7 +1086,8 @@ mod tests {
             filename: file.into(),
             line,
             column: 1,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

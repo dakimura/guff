@@ -459,7 +459,8 @@ mod tests {
             filename: "bad.go".into(),
             line: 5,
             column: 2,
-            source_line: None,
+            source_lines: None,
+            line_range: None,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: "unchecked error".into(),
@@ -528,7 +529,7 @@ mod tests {
     #[test]
     fn print_issues_with_respects_printer_options() {
         let mut issue = sample_issue();
-        issue.source_line = Some("ab".into());
+        issue.source_lines = Some(vec!["ab".into()]);
         issue.column = 2;
         let opts = PrinterOptions {
             print_issued_lines: true,

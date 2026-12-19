@@ -342,10 +342,17 @@ impl Visitor<'_> {
             Some(b) if target_else(self.rule) => b.lbrace.0 as u32,
             _ => if_stmt.if_.0 as u32,
         };
+        // `target.node(ifStmt)` is the whole else block or the whole if
+        // statement, so the failure's range runs to its `}`.
+        let end = match else_block {
+            Some(b) if target_else(self.rule) => b.end(),
+            _ => guff::commentmap::node_end(guff::walk::NodeRef::IfStmt(if_stmt)),
+        };
         self.failures.push(Failure {
             rule: self.rule,
             pos,
             message,
+            end: Some(end.0 as u32),
             ..Failure::default()
         });
     }

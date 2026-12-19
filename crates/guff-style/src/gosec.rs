@@ -2668,15 +2668,22 @@ impl G402Ctx<'_, '_> {
 /// when `isSafeDefault` holds: upstream reads it as Go 1.18+'s TLS 1.2
 /// default. Below Go 1.18 (`run.go`, else the main go.mod's toolchain / go
 /// line — see `gosec_g601`), 0 is "too low" like any other value.
-fn g402_check_version(v: &G402Versions, safe_default: bool, pos: u32) -> Option<(u32, u32, String)> {
+/// `checkVersion` reports on `n`, the whole composite literal or assignment,
+/// so the issue's `Line` (`#nosec` range, `LineRange`) is the node's span.
+fn g402_check_version(
+    v: &G402Versions,
+    safe_default: bool,
+    pos: u32,
+    end: u32,
+) -> Option<(u32, u32, String)> {
     if v.min_set && v.min < G402_MIN_VERSION {
         if v.min == 0 && safe_default {
             return None;
         }
-        return Some((pos, pos, "G402: TLS MinVersion too low.".to_string()));
+        return Some((pos, end, "G402: TLS MinVersion too low.".to_string()));
     }
     if v.max_set && v.max != 0 && v.max < G402_MAX_VERSION {
-        return Some((pos, pos, "G402: TLS MaxVersion too low.".to_string()));
+        return Some((pos, end, "G402: TLS MaxVersion too low.".to_string()));
     }
     None
 }
@@ -2724,7 +2731,12 @@ fn check_g402_composite(
         }
     }
     // `complit.Pos()` is its type's position (after any `&`).
-    pending.extend(g402_check_version(&versions, ctx.safe_default, ty.pos().0 as u32));
+    pending.extend(g402_check_version(
+        &versions,
+        ctx.safe_default,
+        ty.pos().0 as u32,
+        lit.rbrace.0 as u32 + 1,
+    ));
 }
 
 /// The assignment arm of `Match`: any token (`=`, `:=`, `+=`), only `Lhs[0]`
@@ -2752,7 +2764,12 @@ fn check_g402_assign(
         pending.push(found);
         return;
     }
-    pending.extend(g402_check_version(&versions, ctx.safe_default, assign.lhs[0].pos().0 as u32));
+    pending.extend(g402_check_version(
+        &versions,
+        ctx.safe_default,
+        assign.lhs[0].pos().0 as u32,
+        guff::commentmap::node_end(guff::walk::NodeRef::AssignStmt(assign)).0 as u32,
+    ));
 }
 
 fn is_read_timeout_field(name: &str) -> bool {
@@ -6106,14 +6123,40 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         {
             continue;
         }
+        // golangci reads gosec's `Line` back: `"N"` leaves `LineRange` nil,
+        // `"N-M"` becomes `LineRange{N, M}` and so `SourceLines` N..=M. An AST
+        // rule's `issue.New` writes `"N-M"` when its node spans lines
+        // (`GetLine`, physical lines via `token.File.Line`); the SSA and taint
+        // analyzers' `newIssue` always write the one line of their `pos`, even
+        // where guff keeps a wider node for `#nosec` (G124's literal).
+        let raw_start_line = pass.fset().position_for(guff::position::Pos(pos as i64), false).line;
+        let raw_end_line = pass
+            .fset()
+            .position_for(guff::position::Pos(end.max(pos) as i64), false)
+            .line;
+        let line_range = (raw_end_line != raw_start_line && !reported_by_analyzer(rule)).then_some(
+            guff_analysis::LineRange { from: raw_start_line, to: raw_end_line },
+        );
         pass.report(Diagnostic {
             pos,
             message: msg,
             severity: severity.as_str().to_string(),
+            line_range,
             ..Diagnostic::default()
         });
     }
     Ok(None)
+}
+
+/// Rules gosec reports from an `analysis.Analyzer` (`analyzers/` and
+/// `taint/`, gosec v2.30.0's `analyzerslist.go`) rather than an AST rule.
+/// Their `newIssue` takes a `token.Pos`, so `Line` is always a single line.
+fn reported_by_analyzer(rule: &str) -> bool {
+    matches!(
+        rule,
+        "G113" | "G115" | "G118" | "G119" | "G120" | "G121" | "G122" | "G123" | "G124"
+            | "G407" | "G408" | "G602"
+    ) || rule.starts_with("G7")
 }
 
 /// gosec names an issue by the **physical** file — `fobj.Name()` in

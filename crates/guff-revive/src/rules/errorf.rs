@@ -128,6 +128,7 @@ fn check_call(pass: &Pass<'_>, call: &CallExpr, failures: &mut Vec<Failure>) {
         ),
         replacement_line,
         replacement_end: Some(call.end().0 as u32),
+        end: Some(call.end().0 as u32),
         ..Failure::default()
     });
 }
