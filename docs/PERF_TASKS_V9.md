@@ -3476,7 +3476,7 @@ V9-86 の「I/O の総量を減らさない限り、区間を詰めても後ろ�
 | cluster-api | −7.5%（44.07 → 40.76ms） | −7.4% |
 | prometheus | −14.6%（38.11 → 32.56ms） | −16.2% |
 
-cluster-api の graph に載るファイルは 13.7k 本で、内訳は module cache 11.3k、GOROOT 1.3k、repo 1.0k です。これはキャッシュの意味論の変更です。module cache を手で書き換えると、検出されなくなります。V9-4 と V9-86 の付記、#282 と同じ扱いにし、オーナーへの質問（needs-human）にしました。コードはこの PR に入れていません。
+cluster-api の graph に載るファイルは 13.7k 本で、内訳は module cache 11.3k、GOROOT 1.3k、repo 1.0k です。これはキャッシュの意味論の変更です。module cache を手で書き換えると、検出されなくなります。V9-4 と V9-86 の付記、#282 と同じ扱いにし、オーナーへの質問（needs-human）にしました。コードはこの PR に入れていません。→ option 2 に決まり、V9-91 で実装しました。
 
 ### V9-89 — ineffassign の CFG の表を SipHash から FxHash にする（**完了 / 2026-12-17。ineffassign だけの config の instructions −0.55〜−0.75%、フル config −0.2%**）
 
@@ -3517,6 +3517,41 @@ V9-89 の「次の候補」です。prometheus で govet の `inline` だけを�
 出力は sort 後に一致しました（prometheus の inline だけ 14 行、cluster-api 1 行、フル config 168 行）。govet inline の golden case はゲートの golden 段で一致を確かめています。
 
 **次の候補**: inline の残りは closure の本体（`info.uses` の引き、`inline_target`・`inlinable_alias` の分岐）で、hash 以外の大きな塊はありません。`indexed` は IndexExpr ごとに `Expr` を clone していますが、`preorder_typed` の callback の `NodeRef<'_>` が `files` の lifetime に結ばれていないので、借用で持つには inspect の API を変える必要があります（効果は未測定）。ineffassign の op ごとの `name: String` の clone と `seen_blocks`（V9-89 の残り）は未着手です。
+
+### V9-91 — graph key で module cache と GOROOT のファイルを stat しない（**完了 / 2026-12-19。warm の wall は prometheus −14%、cluster-api −7.5%**）
+
+V9-88 の「次の候補」です。オーナーが issue #323 で option 2（module cache と GOROOT を不変として扱う）を選びました。
+
+`graph_key_for_packages`（`crates/guff-runner/src/cache.rs`）では、次のファイルを stat せず、`immutable <path>` の行だけを hash します。
+
+- **module cache**: main ではなく、`replace` も無い module の `Dir` が `<escape(path)>@<version>` で終わるとき、その下のファイルが対象です。パスに版が入っています。
+- **module cache の版**: 版も path と同じく escape します（`v1.0.0-RC1` は `@v1.0.0-!r!c1`）。
+- **GOROOT**: graph 自身の `runtime`（Module 無し）の `Dir` が `<GOROOT>/src/runtime` で、`<GOROOT>/VERSION` が読めるとき、`<GOROOT>/src` の下のファイルが対象です。鍵には `goroot <src> <VERSION の中身＋VERSION と bin/go の size・mtime>` を 1 行足します。
+  - 同じパスで toolchain を上書きしても、鍵が変わります。
+  - VERSION の文言を変えない distro の backport（Debian の `golang-1.NN`）も、bin/go の stat で検出します。事前レビューの指摘で足しました。
+  - release-branch を自分でビルドした GOROOT にも VERSION があります。その `src/` をその場で編集しても検出しません（#323 で受け入れた範囲）。
+  - VERSION が無い GOROOT（gotip などのソースビルド）は従来どおり stat します。
+  - `std` が main module のとき（`$GOROOT/src` の中で lint するとき）は Module が付くので、GOROOT の扱いになりません。
+
+次のものは従来どおり stat します。
+
+- main module と go.work の module（`main` が真）
+- local replace（`Dir` が `path@version` で終わらない）
+- vendor
+- `Dir` の外にあるファイル（cgo が build cache に生成するファイル）
+- package の dir が書き込み可能な module cache の package（`-modcacherw` で依存をその場で編集してデバッグする場合）。Go は module を読み取り専用（dir 0555）で展開するので、通常は当たりません。判定は package ごとに stat 1 回です。事前レビューの指摘で足しました。
+
+schema は 3 から 4 に上げました。
+
+**測定**: release 2 本（main と変更後）。各バイナリは自分の GUFF_CACHE を持ちます。warm で交互に 6〜8 ラウンド回し、各 3 連続のうち 1 回目を捨てた中央値です。
+
+| | main | この変更 | Δwall |
+|---|---:|---:|---:|
+| prometheus | 36.4ms | 31.2ms | **−14.3%** |
+| cluster-api | 42.9ms | 39.7ms | **−7.5%** |
+| buildkit（vendor/ あり） | 38.7ms | 38.0ms | −1.8% |
+
+buildkit は依存を vendor/ に置いているので、stat が残ります（設計どおりです）。出力は、cold と warm のどちらでも 3 repo で一致しました（Filename, Line, Column, linter, Text, SuggestedFixes のタプル）。どの repo でも registry は hit しています。
 
 ## 4. 次のセッションへの引き継ぎ
 
