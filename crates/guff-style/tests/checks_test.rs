@@ -12536,7 +12536,10 @@ fn modernize_fix_edits(file: &str, pkg_id: &str, prefix: &str) -> Vec<Vec<String
                 .text_edits
                 .iter()
                 .map(|e| {
-                    let old = &src[(e.pos - base) as usize..(e.end - base) as usize];
+                    // A Windows checkout gives the fixture CRLF endings, and
+                    // DeleteStmt's line deletion then takes the `\r` too (as
+                    // upstream's would); compare in LF.
+                    let old = src[(e.pos - base) as usize..(e.end - base) as usize].replace("\r\n", "\n");
                     format!("{old:?} => {:?}", e.new_text)
                 })
                 .collect()
