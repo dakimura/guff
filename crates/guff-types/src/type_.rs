@@ -61,8 +61,30 @@ impl TypeId {
     /// typeset.go).
     ///
     /// Equivalent to `Type.Underlying`.
+    #[inline]
     pub fn underlying(self, arena: &TypeArena) -> TypeId {
-        self.underlying_depth(arena, 0)
+        // Fast path for the two shapes nearly every call sees: a literal type
+        // (its own underlying) and a complete Named whose underlying is a
+        // literal type (one hop). Both return exactly what `underlying_depth`
+        // returns for them; everything else takes the general walk.
+        match arena.get(self) {
+            TypeData::Named(n) => match n.underlying() {
+                Some(u) if !Self::needs_walk(arena.get(u)) => u,
+                _ => self.underlying_depth(arena, 0),
+            },
+            d if Self::needs_walk(d) => self.underlying_depth(arena, 0),
+            _ => self,
+        }
+    }
+
+    /// Whether `underlying` of a type with this data is something other than
+    /// the type itself.
+    #[inline]
+    fn needs_walk(d: &TypeData) -> bool {
+        matches!(
+            d,
+            TypeData::Named(_) | TypeData::Alias(_) | TypeData::TypeParam(_)
+        )
     }
 
     fn underlying_depth(self, arena: &TypeArena, depth: u32) -> TypeId {

@@ -3653,7 +3653,7 @@ scout は V9-40 の「次の候補」（`modernize::run` の AST 走査）を推
 **次の候補**（同じ profile。CPU 合計 6.54s）:
 - seed の `fs::read` の `open` 4.3%。依存のソースを読んで self-hash とパースに使っている仕事そのものです。seed overlay が hit する run でも鍵のために全ファイルを読みます。V9-91 と同じく module cache を不変とみなせば、hit 時は読まずに済むかもしれません。ただし、キャッシュの意味論の変更なので未測定です。
 - revive の `SharedFileRules::enter` 2.75%（self 0.53%）。
-- `underlying_depth` の self 1.56%。呼び出し元は SSA の builder・ctrlflow・testifylint などに散っています。
+- `underlying_depth` の self 1.56%。呼び出し元は SSA の builder・ctrlflow・testifylint などに散っています。→ V9-97 で対応しました。
 - `unparam` の `used.insert(id.name.clone())`（`crates/guff-style/src/unparam.rs:282`）も同じ形です。ただし prometheus の config では無効なので、測るなら unparam を有効にした repo で測ってください。→ V9-96 で対応しました。
 
 ### V9-96 — unparam の `check_params` が関数本体の識別子を全部 `String` で set に入れるのをやめる（**完了 / 2026-12-20。unparam だけの config の instructions −0.3〜−0.5%**）
@@ -3689,6 +3689,39 @@ V9-95 の「次の候補」の 4 つ目です。`check_params` は、関数ご�
 | cluster-api / repo のフル config（unparam 有効） | 95.335〜95.433G | 95.296〜95.341G | −0.05%（ノイズ幅） |
 
 unparam の時間の大半は SSA の構築と call graph です。本体の走査は小さいので、効果は revive（V9-95）より小さくなりました。フル config では測定のノイズに埋もれます。unparam だけの config では 3 repo とも 0.3% を超えて縮み、範囲も重ならないので採用しました。
+
+### V9-97 — `TypeId::underlying` に、リテラル型と「リテラル型を指す Named」の fast path を足す（**完了 / 2026-12-20。フル config の instructions −0.2〜−0.3%**）
+
+V9-95 の「次の候補」の 3 つ目です。`underlying()` は、どの型でも out-of-line の再帰関数 `underlying_depth` を呼んでいました。この関数は深さを持ち回し、`match` で 4 方向に分かれます。ところが、呼び出しのほとんどは次の 2 形です。
+
+- リテラル型（Basic・Struct・Pointer など）。答えはその型自身です。
+- 完成した Named で、underlying がリテラル型のもの。答えは 1 hop 先です。
+
+**上限**: 先に「仕事を倍にして測る」手順で上限を測りました（V9-80）。`underlying()` の中で `underlying_depth` を `black_box` 付きでもう 1 回呼ぶ profiling ビルドを作り、main と比べています。prometheus のフル config で +1.2%（60.76〜60.80G → 61.47〜61.52G）でした。`underlying` の仕事は全体の約 1.2% で、全部は消せません。
+
+**直し方**: `underlying()` を `#[inline]` にし、上の 2 形だけはその場で答えを返すようにしました。Named の underlying が Named・Alias・TypeParam のとき、Alias、TypeParam は、従来どおり `underlying_depth` に回します。fast path が返す値は、`underlying_depth` がその 2 形に返す値そのものです（リテラル型は `_ => self`、Named は `u.underlying_depth(…)` が `_ => u`）。
+
+**fixture**: 出力を変えない変更なので、golden case は足していません。`crates/guff-types/tests/recursive_types.rs` に `underlying_covers_every_branch` を足しました。分岐ごとに 1 つずつ、次の形を見ます。
+- リテラル型
+- 完成した Named（fast path）
+- 未完成の Named
+- 別名を指す Named（一般の walk）
+- Named で終わる別名の chain
+- 未完成の別名
+- TypeParam：制約が interface の Named のとき、制約が interface でないとき、制約が無いとき
+
+**同一性**: repo の config（`--no-cache`）で、corpus の 12 repo（cluster-api・lnd・go-ethereum・syncthing・tailscale・helm・argo-cd・cert-manager・caddy・gitea・traefik・prometheus）の出力を main と比べました。sort 後の md5 は全 repo で一致しています。出力のある 9 repo で計約 4 万行です（traefik 39,007、cluster-api 1,958、syncthing 1,124 など）。残りの 3 repo は比較になっていません。lnd は repo の config が custom plugin（`ll`）を使うので、両側とも linter が走りません。argo-cd は repo の config の timeout で両側とも打ち切られます。go-ethereum は両側とも 0 件です。
+
+実測（`/usr/bin/time -l` の instructions retired、repo のフル config、`./...`、`--no-cache`、profiling ビルド 2 本。各バイナリを 3 回続けて走らせて 1 回目を捨て、順序を入れ替えて 2 ラウンド）。
+
+| repo | main | after | Δ |
+|---|---:|---:|---:|
+| prometheus | 60.758〜60.823G | 60.629〜60.665G | **−0.2〜−0.3%** |
+| cluster-api | 94.613〜94.656G | 94.412〜94.482G | **−0.2%** |
+
+範囲は重ならず、全 8 ペアで同じ符号です。V9-52〜55 と同じ規模なので採用しました（基準は V9-55 の本文を参照）。
+
+**次の候補**: 呼び出し元の多くは、`underlying()` の直後に `arena.get(u)` で同じ型をもう一度引いています。`&TypeData` を直接返す版を作れば、その 1 回も省けます。ただし、呼び出し元は guff-types と guff-ssa だけで数百箇所あります。上限は今回の倍化の差（+1.2%）より小さいので、先に該当する呼び出し元を数えてください。
 
 ## 4. 次のセッションへの引き継ぎ
 
