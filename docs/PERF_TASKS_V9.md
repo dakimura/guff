@@ -3631,6 +3631,31 @@ V9-93 の「次の候補」です。B-10 は gci と gofumpt の両方が有効�
 
 減り幅はパースの上限（+3.3%）より大きくなりました。gci と goimports の `gofmt(src)` 印字が 1 回になった分が上乗せされています。warm は V9-86 の pack で引くので、パース自体が走らず、影響はありません。
 
+### V9-95 — revive `unused-parameter` が関数本体の識別子を全部 `String` で set に入れるのをやめる（**完了 / 2026-12-19。revive だけの config の instructions −1.5%、フル config −0.5〜−0.7%**）
+
+scout は V9-40 の「次の候補」（`modernize::run` の AST 走査）を推していました。しかし、#343 の後の main で prometheus のフル config の cold profile を取り直すと、`modernize::run` は包含でも 1.33% でした。走査だけを全部消しても 1% に届かないので、着手していません。同じ profile で linter 別の包含を並べると、revive 5.3%、gocritic 4.3%、sa1019 2.4%、unused 2.3% の順でした。revive の中では `unused_parameter::check_func` が 1.37% あり、その半分は SipHash と `HashMap::insert` でした。
+
+**原因**: `check_func` は、名前付きの引数を持つ関数ごとに本体を `inspect` で歩き、全 `Ident` の名前を `String` に clone して `std::collections::HashSet` に入れていました。その後で、引数名が set にあるかを見ています。ネストした `FuncLit` は外側の走査でも内側の `check_func` でも歩かれるので、深い closure ほど同じ識別子を何度も clone します。
+
+**直し方**: 本体の各 `Ident` を、数個しかない引数名と直接比べるようにしました。全部の引数名が見つかったら、`inspect` の callback が `false` を返して以降の子を剪定します。「本体のどこかに同じ名前の識別子がある」という判定は変わりません。重複した引数名（`func f(a, a int)`）は、どちらの枠も同じ識別子で埋まるので、set のときと同じ結果になります。
+
+**同一性**: `unused-parameter` だけを有効にした config（`max-same-issues: 0`）で、corpus の 12 repo（cluster-api・lnd・go-ethereum・syncthing・tailscale・helm・argo-cd・cert-manager・caddy・gitea・traefik・prometheus）の出力を main と比べました。sort 後の md5 は全 repo で一致しています。finding があるのは 8 repo で、計 4,362 件です（lnd 824、go-ethereum 1026、tailscale 781、gitea 614、traefik 478、cert-manager 412、caddy 153、syncthing 74）。prometheus は、revive だけの config とフル config の全ラウンドで出力の md5 が一致しました。
+
+実測（`/usr/bin/time -l`、prometheus `./...`、`--no-cache`、profiling ビルド 2 本。各バイナリを 3 回続けて走らせて 1 回目を捨て、順序を入れ替えて 2 ラウンド）。
+
+| config | main | after | Δ |
+|---|---:|---:|---:|
+| revive だけ（repo の revive 設定） | 23.106〜23.125G | 22.767〜22.785G | **−1.5%** |
+| フル config | 61.457〜61.504G | 61.062〜61.146G | **−0.5〜−0.7%** |
+
+**付記（測り方の事故）**: 最初の profile では、`corpus/cache/prometheus` から `../../../target/profiling/guff` をコピーしました。`corpus/cache` は本体の checkout への symlink なので、このパスは本体側にある 9 月の古いバイナリを指します。その profile では sa1019 の `dep_facts` の `open` が 4% に見えましたが、現行コードでは source hint が効いています。読み出しは 1 run あたり約 414 本（どれも `Deprecated:` を含むファイル）だけでした。worktree でバイナリを指すときは、絶対パスを使ってください。
+
+**次の候補**（同じ profile。CPU 合計 6.54s）:
+- seed の `fs::read` の `open` 4.3%。依存のソースを読んで self-hash とパースに使っている仕事そのものです。seed overlay が hit する run でも鍵のために全ファイルを読みます。V9-91 と同じく module cache を不変とみなせば、hit 時は読まずに済むかもしれません。ただし、キャッシュの意味論の変更なので未測定です。
+- revive の `SharedFileRules::enter` 2.75%（self 0.53%）。
+- `underlying_depth` の self 1.56%。呼び出し元は SSA の builder・ctrlflow・testifylint などに散っています。
+- `unparam` の `used.insert(id.name.clone())`（`crates/guff-style/src/unparam.rs:282`）も同じ形です。ただし prometheus の config では無効なので、測るなら unparam を有効にした repo で測ってください。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
