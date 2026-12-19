@@ -1,0 +1,20 @@
+# Golden case: Errors in two files. cmd/compile sorts by file in the order each file's
+# first error was reported, then by line: b.go's package-level error comes
+# before a.go's body errors.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

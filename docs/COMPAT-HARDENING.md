@@ -40601,3 +40601,31 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **残差（別件）**:
   - modernize の edit の切り方の差は残っている。sort.Slice → slices.Sort は、上流が名前と引数を 2 edit に分ける。minmax の関数削除は、End が上流より 1 大きい。不要な再宣言の削除範囲も違う。stringsbuilder では、上流にある空の nil edit が guff には無い。合計は modernize-upstream で 42 件、modernize で 36 件。
   - exhaustruct-v5-default では、`//line` で `generated.tmpl` を指す 10 件に差がある。warm にだけ fix が付き、cold と上流には付かない。12-08 のバイナリでも同じなので既存の差。
+
+### 2026-12-19 — コンパイルできない root を typecheck として報告する（issue #332）
+
+- **きっかけ**: 外部の利用者から issue #332。`var s string = 5` の 1 ファイルで、golangci-lint は `typecheck` 1 件・exit 1、guff は `0 issues.`・exit 0 だった。`_test.go` の引数の数の誤り（リファクタ後に古いシグネチャで呼んでいた integration test）でも同じで、実リポジトリで踏まれていた。errcheck の指摘だけが残る形もあった（上流は typecheck で全部消す）。
+- **原因**: 続き 150/151/162/276 で決めた「型エラーは typecheck に出さない」という意図的な境界。理由は 2 つあった。文言が上流（コンパイラ）と一致しない恐れがあること。壊れたパッケージが 2 つ以上だと上流の集合自体が毎回変わること。どちらも互換性の議論で、「コンパイルできないコードで CI が通る」という代償を数えていなかった。ユーザー判断で境界を外した。
+- **上流の形**: linter のどれかが export data を要る（`WithLoadForGoAnalysis`）と、go/packages は `go list -export` で root をコンパイルする。コンパイラの失敗はその root の `go list` エラーになり、`cmdError.Error()` で `# <ID>⏎<コンパイラの行>` という形になる。golangci はこれを最初のファイルの 1 行目・桁 0 に `: # …` として出す。go/types のエラーは出力に出ない。fast だけの構成ではコンパイルも型検査もせず、何も出ない。構文エラーは別で、`loadFromSource` の go/parser のエラーが位置付きで 1 件ずつ出る（fast だけの構成でも出る）。
+- **移植**: `guff-packages` の `compile_error`。root の型エラーを報告順に受け取り、cmd/compile と同じように整形する。
+  - 報告 10 件目で打ち切り、その位置に `too many errors` を付ける（`base.ErrorfAt`）。
+  - `FlushErrors` と同じく、ファイルは最初のエラーが報告された順、ファイル内は行・桁の順に並べ、同じ行は畳む。
+  - パスは `reportCmd` の `replacePrefix` と `base.ShortPath` で、パッケージのディレクトリとその親を書き換える。
+  - go/types が別エラーとして出す `\t…` の続き部分は、types2 と同じく直前のエラーに `⏎\t<pos>: …` として繋ぐ。
+  - これを `ErrorKind::List` として足すので、既存の `issues_from_package_errors`（先頭ファイルへの anchor）と `keep_only_typecheck` がそのまま効く。
+  - 構文エラーは go/packages の `convertError` と同じく、位置と文言を分けて `ErrorKind::Parse` で持ち、1 件ずつ出す。
+  - export を使う構成では、ill-typed と記録された issue cache の root を miss にする。typecheck issue は cache に入らないので、warm で消えて errcheck だけが残っていた。
+  - ついでに guff-types の `missing return` の位置を `body.Rbrace` に直した（`}` の 1 つ後ろだった）。
+- **測定**: golangci-lint 2.15.0／go1.27.1 で、報告者の 2 例を含む 22 形を JSON で全文比較した。一致したのは 17 形。exit code は 21 形で一致した。golden 6 case を 2.16.0／go1.27.5 で regen し、guff と一致した。修正前の main は `typecheck-compile-assign` で missing=1 extra=1。
+  - golden: `typecheck-compile-{assign,testfile,order,toomany,syntaxonly}`、`typecheck-parse-syntaxonly`。
+  - fixture: `crates/guff-packages/tests/testdata/compile_errors/`。
+  - health baseline に、意図的に壊した 4 case の ill-typed 1 を理由付きで入れた。
+  - warm（同じ `GUFF_CACHE` で 3 回）でも typecheck は残る。直したあとは再び cache から返る。
+- **残差（fixture の README にも記載）**: 以下の 4 つは文言違いか 1 件少ないだけで、exit 1 にはなる。
+  - コンパイラの構文エラー行（`syntax error: unexpected }, expected expression`）。guff は go/parser の 1 件だけを出す。
+  - 分岐エラー。コンパイラは `syntax.CheckBranches` の文言（`label L defined and not used`、`break is not in a loop, switch, or select`）で、型検査の前に止まる。guff は go/types の文言。
+  - 再宣言の `other declaration of f` 行。guff-types に `addAltDecl` が無い。
+
+  次の 2 つは今も exit 0 のまま。
+  - go.mod の `go` 行が古いときの版エラー（`requires go1.22 or later (-lang was set to go1.20; check go.mod)`）。guff は型検査に toolchain の版を渡していて、モジュールの版を渡していない。
+  - 依存だけが壊れていて root でない場合（`could not import …`）。依存は `ignore_func_bodies` で検査しているので、本体のエラーがそもそも見えない。

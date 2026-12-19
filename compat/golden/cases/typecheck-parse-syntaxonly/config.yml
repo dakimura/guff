@@ -1,0 +1,19 @@
+# Golden case: A syntax error with `fast` linters only: the root is parsed
+# (loadFromSource), and go/parser's error is the one typecheck issue.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - whitespace
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

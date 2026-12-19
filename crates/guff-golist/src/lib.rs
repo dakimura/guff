@@ -19,7 +19,7 @@ mod workspace;
 pub use bail::{Bail, BailReason};
 pub use embed::{resolve_embed, EmbedError};
 pub use escape::escape_path;
-pub use list::{list_packages, ListConfig, ListModule, ListPackage, ListResponse};
+pub use list::{list_packages, short_path, ListConfig, ListModule, ListPackage, ListResponse};
 pub use modcache::{default_gomodcache, module_dir, ModCache};
 pub use resolve::ResolvedModule;
 pub use vendor::{load_vendor_index, parse_modules_txt, VendorIndex, VendorModule};

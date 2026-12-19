@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+tag.go  crates/guff-packages/tests/testdata/compile_errors/testfile/tag.go
+plain_test.go  crates/guff-packages/tests/testdata/compile_errors/testfile/plain_test.go

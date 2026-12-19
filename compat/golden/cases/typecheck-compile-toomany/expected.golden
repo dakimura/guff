@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-compile-toomany
+# Produced by running golangci-lint on compat/golden/cases/typecheck-compile-toomany/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+main.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-compile-toomany\n./main.go:4:18: cannot use 1 (untyped int constant) as string value in variable declaration\n./main.go:6:18: cannot use 2 (untyped int constant) as string value in variable declaration\n./main.go:8:18: cannot use 3 (untyped int constant) as string value in variable declaration\n./main.go:10:18: cannot use 4 (untyped int constant) as string value in variable declaration\n./main.go:12:18: cannot use 5 (untyped int constant) as string value in variable declaration\n./main.go:14:18: cannot use 6 (untyped int constant) as string value in variable declaration\n./main.go:16:18: cannot use 7 (untyped int constant) as string value in variable declaration\n./main.go:18:18: cannot use 8 (untyped int constant) as string value in variable declaration\n./main.go:20:18: cannot use 9 (untyped int constant) as string value in variable declaration\n./main.go:22:19: cannot use 10 (untyped int constant) as string value in variable declaration\n./main.go:22:19: too many errors

@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-compile-testfile
+# Produced by running golangci-lint on compat/golden/cases/typecheck-compile-testfile/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+tag.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-compile-testfile [github.com/dakimura/guff/compat/golden/cases/typecheck-compile-testfile.test]\n./plain_test.go:6:16: too many arguments in call to Create\n	have (number, number)\n	want (int)

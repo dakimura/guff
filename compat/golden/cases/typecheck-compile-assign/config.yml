@@ -1,0 +1,22 @@
+# Golden case: A root with a type error (issue #332). With a linter that needs export data,
+# go/packages compiles the root and the compiler's report becomes its `go list`
+# error: one typecheck issue at the first file, line 1, and the errcheck
+# finding of the same run is dropped.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false
