@@ -303,7 +303,7 @@ fn call_diagnostic(
     }
     if rp.kind == CallFixKind::Clear {
         fixes.push(SuggestedFix {
-            message: "Replace with clear(...)".into(),
+            message: String::new(),
             text_edits: vec![TextEdit {
                 pos: call.fun.pos().0 as u32,
                 end: call.fun.end().0 as u32,
@@ -365,7 +365,7 @@ fn constraint_diagnostic(sel: &SelectorExpr, rp: &ConstraintReplacement) -> Pend
             sel.sel.name, rp.text
         ),
         fixes: vec![SuggestedFix {
-            message: format!("Replace with {}", rp.text),
+            message: String::new(),
             text_edits: vec![TextEdit {
                 pos,
                 end,
@@ -431,7 +431,7 @@ fn suggest_replace_import(
         end,
         message: format!("Import statement '{import_path}' may be replaced by '{std_package}'"),
         fixes: vec![SuggestedFix {
-            message: format!("Replace import with {std_package}"),
+            message: String::new(),
             text_edits: vec![TextEdit {
                 pos,
                 end,

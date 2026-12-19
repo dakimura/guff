@@ -11165,6 +11165,20 @@ fn protogetter_flags_direct_proto_field_reads() {
 }
 
 #[test]
+fn protogetter_fix_message_is_the_diagnostic_text_like_upstream() {
+    // protogetter v1.0.2 `Report.ToDiagReport` uses the same `msg` for the
+    // diagnostic and for its one `SuggestedFix.Message`.
+    let pkg = support::typecheck_fixture("protogetter", "example.com/protogetter", "bad.go");
+    let diags = support::run_analyzer_diagnostics(protogetter(), &pkg);
+    assert!(diags.len() >= 3, "{}", diags.len());
+    for d in &diags {
+        assert_eq!(d.suggested_fixes.len(), 1, "{}", d.message);
+        assert_eq!(d.suggested_fixes[0].message, d.message);
+        assert_eq!(d.suggested_fixes[0].text_edits.len(), 1, "{}", d.message);
+    }
+}
+
+#[test]
 fn protogetter_ignores_getters_writes_and_non_proto() {
     let pkg = support::typecheck_fixture("protogetter", "example.com/protogetter/ok", "ok.go");
     let messages = support::run_analyzer(protogetter(), &pkg);

@@ -1613,15 +1613,31 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
         pass.report(Diagnostic {
             pos,
-            message,
             suggested_fixes: vec![SuggestedFix {
-                message: String::new(),
+                message: fix_message(&message),
                 text_edits,
             }],
+            message,
             ..Diagnostic::default()
         });
     }
     Ok(None)
+}
+
+/// The fix's Message for a diagnostic text. Upstream pairs each report with
+/// its own fix literal (inline.go:244/247 `Call of %v should be inlined` /
+/// `Inline call of %v`, :584/586 `%s %s should be inlined` with the
+/// capitalised kind / `Inline %s %s` with the plain one), so the fix text is
+/// the report's with the kind lowered and the verb moved to the front.
+fn fix_message(message: &str) -> String {
+    let Some(subject) = message.strip_suffix(" should be inlined") else {
+        return String::new();
+    };
+    let mut chars = subject.chars();
+    match chars.next() {
+        Some(c) => format!("Inline {}{}", c.to_ascii_lowercase(), chars.as_str()),
+        None => String::new(),
+    }
 }
 
 pub fn analyzer() -> &'static Analyzer {
@@ -1639,3 +1655,20 @@ pub fn analyzer() -> &'static Analyzer {
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::fix_message;
+
+    #[test]
+    fn fix_message_matches_upstream_literals() {
+        assert_eq!(fix_message("Constant a.K should be inlined"), "Inline constant a.K");
+        assert_eq!(
+            fix_message("Type alias dep.A should be inlined"),
+            "Inline type alias dep.A"
+        );
+        assert_eq!(
+            fix_message("Call of ioutil.ReadAll should be inlined"),
+            "Inline call of ioutil.ReadAll"
+        );
+    }
+}

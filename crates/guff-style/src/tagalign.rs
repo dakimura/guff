@@ -402,11 +402,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             pass.reportf(pos, message);
             continue;
         };
+        // `Helper.report` (v1.4.4) uses the diagnostic's text as the fix's
+        // Message too.
         pass.report(Diagnostic {
             pos,
-            message,
+            message: message.clone(),
             suggested_fixes: vec![SuggestedFix {
-                message: String::new(),
+                message,
                 text_edits: vec![TextEdit {
                     pos,
                     end,
