@@ -63,35 +63,47 @@ fn check_func(
     allow: &AllowRegex,
     failures: &mut Vec<Failure>,
 ) {
-    let mut unused: Vec<(String, i64)> = Vec::new();
+    let mut unused: Vec<(&str, i64)> = Vec::new();
     for field in params {
         for name in &field.names {
             if is_blank(name) {
                 continue;
             }
-            unused.push((name.name.clone(), name.name_pos.0));
+            unused.push((name.name.as_str(), name.name_pos.0));
         }
     }
     if unused.is_empty() {
         return;
     }
-    let mut used = std::collections::HashSet::new();
+    // A parameter is "used" when any identifier in the body spells its name.
+    // Match each identifier against the handful of parameter names instead of
+    // cloning every identifier of the body into a set: on prometheus `./...`
+    // that set (a `String` per identifier, SipHash on every insert, rebuilt for
+    // each nested `FuncLit`) was half of this rule's CPU. The walk stops
+    // descending once every name has been seen, which cannot change the answer.
+    let mut used = vec![false; unused.len()];
+    let mut left = unused.len();
     walk::inspect(NodeRef::BlockStmt(body), |n| {
-        let Some(n) = n else {
-            return true;
-        };
-        if let NodeRef::Ident(id) = n {
-            used.insert(id.name.clone());
+        if left == 0 {
+            return false;
+        }
+        if let Some(NodeRef::Ident(id)) = n {
+            for (seen, (name, _)) in used.iter_mut().zip(&unused) {
+                if !*seen && *name == id.name {
+                    *seen = true;
+                    left -= 1;
+                }
+            }
         }
         true
     });
-    for (name, pos) in unused {
+    for ((name, pos), used) in unused.into_iter().zip(used) {
         // Upstream skips the allowed names before it ever looks at whether the
         // parameter is used, so a name the regex accepts is never a finding.
-        if allow.allows(&name) {
+        if allow.allows(name) {
             continue;
         }
-        if !used.contains(&name) {
+        if !used {
             let message = match &allow.configured {
                 Some(pattern) => format!(
                     "parameter '{name}' seems to be unused, consider removing or renaming it to match {pattern}"
