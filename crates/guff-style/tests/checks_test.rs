@@ -7783,6 +7783,58 @@ fn exptostd_flags_exp_maps() {
     );
 }
 
+/// Upstream rebuilds the `clear` / `slices.AppendSeq` call as a fresh node and
+/// prints it with `token.NewFileSet()` (exptostd.go:342-404), replacing the
+/// *whole* call: any argument expression is printed, comments inside the call
+/// are dropped, and a multi-line argument list collapses. Measured against
+/// golangci-lint 2.16.0's json (`SuggestedFixes[].TextEdits`); no gate compares
+/// NewText, so this test does.
+#[test]
+fn exptostd_fixes_reprint_the_whole_call() {
+    let mut pkg = support::typecheck_fixture("exptostd", "example.com/exptostd", "fix_shapes.go");
+    // `maps.Keys` / `maps.Values` need go1.23 (the golden case's go.mod).
+    std::sync::Arc::make_mut(&mut pkg).module = Some(guff_packages::Module {
+        go_version: "1.23.0".into(),
+        ..Default::default()
+    });
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let line_of = |p: u32| fset.position(guff::position::Pos(p as i64)).line;
+    let mut got = Vec::new();
+    for d in support::run_analyzer_diagnostics(exptostd(), &pkg) {
+        if d.message.starts_with("Import statement") {
+            continue;
+        }
+        assert_eq!(d.suggested_fixes.len(), 1, "{}", d.message);
+        let edits = &d.suggested_fixes[0].text_edits;
+        assert_eq!(edits.len(), 1);
+        // The edit spans the whole call, which is where the finding starts.
+        assert_eq!(edits[0].pos, d.pos, "{}", d.message);
+        got.push((line_of(edits[0].pos), edits[0].new_text.clone()));
+    }
+    got.sort();
+    let want: Vec<(i64, String)> = [
+        (21, "clear(m)"),
+        (22, "clear(h.m)"),
+        (23, "clear(get())"),
+        (24, "clear(ms[0])"),
+        (25, "clear((m))"),
+        (26, "clear(m)"),
+        (27, "clear(m)"),
+        (30, "clear(map[string]string{\"a\": \"b\"})"),
+        (33, "clear(m)"),
+        (38, "slices.AppendSeq(make([]FIXME, 0, len(m)), maps.Keys(m))"),
+        (39, "slices.AppendSeq(make([]FIXME, 0, len(h.m)), maps.Keys(h.m))"),
+        (40, "slices.AppendSeq(make([]FIXME, 0, len(get())), maps.Keys(get()))"),
+        (41, "slices.AppendSeq(make([]FIXME, 0, len((m))), maps.Values((m)))"),
+        (42, "slices.AppendSeq(make([]FIXME, 0, len(m)), maps.Values(m))"),
+        (43, "slices.AppendSeq(make([]FIXME, 0, len(m)), maps.Values(m))"),
+    ]
+    .into_iter()
+    .map(|(l, t)| (l, t.to_string()))
+    .collect();
+    assert_eq!(got, want);
+}
+
 #[test]
 fn exptostd_flags_exp_slices_import_only_when_fully_replaceable() {
     let pkg = support::typecheck_fixture("exptostd", "example.com/exptostd", "bad_slices.go");

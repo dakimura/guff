@@ -40524,7 +40524,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - gocritic `extras.go:452`: 上流には edit の無い fix が 1 つあるが、guff には fix が無い。
   - govet inline の `Call of … should be inlined`（ioutil）: guff は edit を作らないので fix を付けない。上流は inliner の edit を付け、Message は `Inline call of %v`（`fix_message` はこの形も作るが、今は通らない）。
   - tagalign のエラー経路（tag の parse 失敗など）: 上流は `w.report(…, field.Tag.Value)` を通るので、tag を自分自身で置き換える fix（Message は診断と同じ）が付く。guff は fix を付けない。`process_single` の parse 失敗の文言も固定文（上流は `err.Error()`）。
-  - exptostd の `clear` の fix: 上流は呼び出し全体を印字し直して置き換える。guff は `fun` だけを `clear` に置き換える。`--fix` の結果はふつう同じだが、json の edit が違う。
+  - exptostd の `clear` の fix: 上流は呼び出し全体を印字し直して置き換える。guff は `fun` だけを `clear` に置き換える。`--fix` の結果はふつう同じだが、json の edit が違う。（→ 下の「exptostd の fix を呼び出し全体の印字し直しにする」で解消）
   - **staticcheck の Message 差（次の PR 候補）**: SA1006・S1038 は `Use print-style function` 固定（上流は `Use fmt.Print instead of fmt.Printf`、`Use t.Error instead of (*testing.common).Errorf` など。式の表記と callee の FullName が要る）。SA1008 は `Canonicalize header key`（上流 `Wrap in http.CanonicalHeaderKey`）。SA4029 は `sort`（上流 `sort.Strings`）。ST1013 は `the numeric literal`（上流はリテラルそのもの `506`）。ST1018 は `"\a"`（上流 `'\a'`）。QF1001 は `… and simplify parentheses`（上流 `… & simplify`）。QF1004 は受け手の名前（上流はパッケージ名 `strings.ReplaceAll`）。S1003 は関数名（上流 `strings.IndexRune`・`bytes.Index`）。**SA1012 と SA1016 は fix 自体が無い**（上流は 2 つずつ）。
 
 ### 2026-12-19 — staticcheck の fix `Message` を上流の literal に揃える
@@ -40578,3 +40578,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **差**: 上流 fatcontext v0.10.1 の `getSuggestedFixes` は、`Tok: token.DEFINE` にした `AssignStmt` のコピーを `printer.Fprint(pass.Fset, …)` で描き、`assignStmt.Pos()`〜`End()` を置き換える。guff は `=` の 1 バイトを `:=` に置き換えていた。json の `TextEdits` が 49 件違っていた。さらに、`--fix` の結果も文の中にコメントがある形では違う。上流はノードだけを印字するのでコメントが消える（`ctx /* c */` → `ctx`、複数行の引数の行末 `// first` も消える）。guff はコメントを残していた。文の後ろの行末コメントは範囲外なので残る。
 - **修正**: 同じコピーを `code::stmt_text`（pass の FileSet で `printer::fprint`）で描き、edit を文全体（診断の `pos`〜`end` と同じ）にした。描画に失敗したら fix を付けない（上流の `err == nil`）。
 - **測定**: `crates/guff-context/tests/testdata/fatcontext/fix_render.go` に 6 形（複数行の右辺・文中のコメント・行コメント付きの複数行引数・括弧・struct 型の引数・関数リテラル内）を置いた。2.16.0 の json で、6 件とも `SuggestedFixes` が Message・`Pos`/`End`・`NewText` まで一致し、`--fix` 後のファイルも一致した。golden case `fatcontext` に足した（+6 key、純追加）。fix のベースラインも純追加（コメントが消える 3 hunk を含む。main の guff はここで赤になる）。単体テスト `fatcontext_fix_reprints_the_whole_statement` で `NewText` を上流の値どおりに assert している。
+
+### 2026-12-19 — exptostd の fix を呼び出し全体の印字し直しにする
+
+- **差**: 上流 exptostd v0.4.5 の `suggestedFixForClear` と `suggestedFixForKeysOrValues` は、新しい `ast.CallExpr` を組み、`printer.Fprint(buf, token.NewFileSet(), s)` で描き、`callExpr.Pos()`〜`End()` を置き換える。空の FileSet なので元の引数の位置は解決されず、文中のコメントは消え、複数行の引数は 1 行になる。guff には差が 2 つあった。(1) `maps.Clear` は `fun` だけを `clear` に置き換えていたので、json の edit が違い、`maps.Clear(m /* c */)` や複数行の引数では `--fix` の結果も違った。(2) `maps.Keys`／`maps.Values` は、引数が識別子・リテラル・セレクタのときだけ fix を付けていたので、`maps.Keys(get())` や `maps.Values((m))` では fix が無かった。
+- **修正**: 上流と同じ形の `CallExpr` を組み（`clear(<args>)`、`slices.AppendSeq(make([]FIXME, 0, len(<args>)), <元の呼び出し>)`）、`FileSet::new()` で `printer::fprint` する。edit は呼び出し全体。印字に失敗したら fix を付けない。
+- **測定**: `crates/guff-style/tests/testdata/exptostd/fix_shapes.go` に 15 形を置いた（`clear` 9 形: 識別子・セレクタ・呼び出し・index・括弧・文中コメント・行コメント付き複数行・複合リテラル・関数リテラル内。Keys／Values 6 形）。golden case `exptostd` に足した。2.16.0 の json と比べ、20 件すべてで `(file, line, col, Text)` と `SuggestedFixes` の Message・`Pos`/`End`・`NewText` が一致した。別名 import（`xmaps.Clear`）は上流も guff も報告しない。golden は +16 key、fix のベースラインは純追加。単体テスト `exptostd_fixes_reprint_the_whole_call` で行ごとに `NewText` を assert している。

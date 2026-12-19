@@ -6,3 +6,6 @@ exp/go.mod                      compat/golden/cases/exptostd/exp.go.mod
 exp/maps/maps.go                crates/guff-style/tests/testdata/exptostd/stub/golang.org/x/exp/maps/maps.go
 exp/slices/slices.go            crates/guff-style/tests/testdata/exptostd/stub/golang.org/x/exp/slices/slices.go
 exp/constraints/constraints.go  crates/guff-style/tests/testdata/exptostd/stub/golang.org/x/exp/constraints/constraints.go
+
+# Every shape that reaches the Clear / Keys / Values fixes (NewText is compared by json, not by this tier).
+fix/fix_shapes.go               crates/guff-style/tests/testdata/exptostd/fix_shapes.go

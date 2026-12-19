@@ -30,3 +30,61 @@
 -	_ = maps.Values(m)
 +	_ = slices.AppendSeq(make([]FIXME, 0, len(m)), maps.Values(m))
  }
+--- a/fix/fix_shapes.go
++++ b/fix/fix_shapes.go
+@@ -1,8 +1,8 @@
+ package exptostd
+ 
+ import (
+-	"golang.org/x/exp/maps"
+ 	xmaps "golang.org/x/exp/maps"
++	"maps"
+ )
+ 
+ // Every shape below reaches exptostd's suggested fix. Upstream rebuilds the
+@@ -18,30 +18,26 @@
+ func get() map[string]string { return nil }
+ 
+ func clearShapes(m map[string]string, h *holder, ms []map[string]string) {
+-	maps.Clear(m)
+-	maps.Clear(h.m)
+-	maps.Clear(get())
+-	maps.Clear(ms[0])
+-	maps.Clear((m))
+-	maps.Clear(m /* inline */)
+-	maps.Clear(
+-		m, // trailing
+-	)
+-	maps.Clear(map[string]string{"a": "b"})
++	clear(m)
++	clear(h.m)
++	clear(get())
++	clear(ms[0])
++	clear((m))
++	clear(m)
++	clear(m)
++	clear(map[string]string{"a": "b"})
+ 	xmaps.Clear(m)
+ 	func() {
+-		maps.Clear(m)
++		clear(m)
+ 	}()
+ }
+ 
+ func keysShapes(m map[string]string, h *holder) {
+-	_ = maps.Keys(m)
+-	_ = maps.Keys(h.m)
+-	_ = maps.Keys(get())
+-	_ = maps.Values((m))
+-	_ = maps.Values(m /* inline */)
+-	_ = maps.Values(
+-		m, // trailing
+-	)
++	_ = slices.AppendSeq(make([]FIXME, 0, len(m)), maps.Keys(m))
++	_ = slices.AppendSeq(make([]FIXME, 0, len(h.m)), maps.Keys(h.m))
++	_ = slices.AppendSeq(make([]FIXME, 0, len(get())), maps.Keys(get()))
++	_ = slices.AppendSeq(make([]FIXME, 0, len((m))), maps.Values((m)))
++	_ = slices.AppendSeq(make([]FIXME, 0, len(m)), maps.Values(m))
++	_ = slices.AppendSeq(make([]FIXME, 0, len(m)), maps.Values(m))
+ 	_ = xmaps.Keys(m)
+ }
