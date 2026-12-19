@@ -708,7 +708,7 @@ fn remap_edit(
         pos: pos.0 as u32,
         end: end.0 as u32,
         new_text: e.new_text,
-        empty_non_nil: false,
+        empty_non_nil: e.empty_non_nil,
     })
 }
 

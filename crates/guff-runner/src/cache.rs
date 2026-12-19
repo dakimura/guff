@@ -316,8 +316,7 @@ fn walkdir(dir: &Path) -> io::Result<Vec<PathBuf>> {
 /// empty one — a silently wrong answer rather than a miss.
 ///
 /// 2: suggested fixes and related information.
-/// 3: an edit's non-nil empty `NewText` ([`ResolvedEdit::empty_non_nil`]).
-const ISSUE_ENTRY_SCHEMA: u32 = 3;
+const ISSUE_ENTRY_SCHEMA: u32 = 2;
 
 /// Stable fingerprint for cache salt (analyzers + config + tool/Go versions +
 /// target platform).
@@ -487,7 +486,8 @@ pub struct ResolvedEdit {
     pub end: i64,
     pub new_text: String,
     /// [`guff_analysis::TextEdit::empty_non_nil`]: json `"NewText":""` rather
-    /// than `null` when `new_text` is empty.
+    /// than `null` when `new_text` is empty. Never set in a cache entry: see
+    /// [`gob_round_trip`].
     #[serde(default)]
     pub empty_non_nil: bool,
 }
@@ -497,6 +497,19 @@ impl ResolvedFix {
     pub fn edits(&self) -> &[ResolvedEdit] {
         self.edits.as_deref().unwrap_or(&[])
     }
+}
+
+/// What golangci-lint 2.16.0's issue cache does to `SuggestedFixes`: it gob
+/// encodes them (`runners_cache.go`), and gob does not send an empty `[]byte`
+/// struct field (`encUint8Array`: `len(b) > 0 || state.sendZero`), so a
+/// non-nil empty `NewText` comes back nil. Upstream's json shows `""` on a
+/// cold run and `null` on a warm one for the same edit (measured: testifylint
+/// 58 edits, wsl v5 66); guff's warm run shows the same `null`.
+fn gob_round_trip(mut fixes: Vec<ResolvedFix>) -> Vec<ResolvedFix> {
+    for e in fixes.iter_mut().flat_map(|f| f.edits.iter_mut().flatten()) {
+        e.empty_non_nil = false;
+    }
+    fixes
 }
 
 /// Port of the `SuggestedFixes` half of golangci-lint 2.16.0
@@ -1112,7 +1125,7 @@ impl IssueCache {
                 url: diag.url.clone(),
                 severity: diag.severity.clone(),
                 column_override: diag.column,
-                fixes: resolve_fixes(fset, diag),
+                fixes: gob_round_trip(resolve_fixes(fset, diag)),
                 related: diag
                     .related
                     .iter()
@@ -1986,7 +1999,8 @@ mod tests {
                             TextEdit { pos: at(14), end: at(0) + body.len() as u32 + 1, new_text: "x".into(), empty_non_nil: false },
                             // No end: `End = Pos`.
                             TextEdit { pos: at(11), end: 0, new_text: "y".into(), empty_non_nil: false },
-                            // `[]byte("")`: json `""`, not `null`, warm or cold.
+                            // `[]byte("")`: json `""` cold, but gob drops the
+                            // empty slice, so upstream's warm run says `null`.
                             TextEdit::bytes(at(22), at(23), ""),
                         ],
                     },
@@ -2009,7 +2023,7 @@ mod tests {
                     edits: Some(vec![
                         ResolvedEdit { filename: name.clone(), start: 14, end: 22, new_text: "received".into(), empty_non_nil: false },
                         ResolvedEdit { filename: name.clone(), start: 11, end: 11, new_text: "y".into(), empty_non_nil: false },
-                        ResolvedEdit { filename: name.clone(), start: 22, end: 23, new_text: String::new(), empty_non_nil: true },
+                        ResolvedEdit { filename: name.clone(), start: 22, end: 23, new_text: String::new(), empty_non_nil: false },
                     ]),
                 },
                 ResolvedFix { message: "message only".into(), edits: None },
@@ -2026,7 +2040,7 @@ mod tests {
         assert_eq!(fixes[0].text_edits[0].pos, at(14));
         assert_eq!(fixes[0].text_edits[0].end, at(22));
         assert!(!fixes[0].text_edits[0].empty_non_nil);
-        assert!(fixes[0].text_edits[2].empty_non_nil);
+        assert!(!fixes[0].text_edits[2].empty_non_nil);
         assert_eq!(loaded[0].1.related[0].pos, at(0));
     }
 
