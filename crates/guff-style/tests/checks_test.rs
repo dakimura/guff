@@ -5522,6 +5522,78 @@ fn tagalign_flags_misaligned_tags() {
     );
 }
 
+/// `errors.go` against golangci-lint 2.16.0's JSON, row for row: the
+/// malformed tags carry `structtag.Parse`'s own error (pair / key / value) and
+/// a fix that replaces the tag literal by itself, with the diagnostic's text
+/// as its Message; well-formed values are printed back with `%q`. Neither the
+/// fix nor its Message is in any compat key, so this is where they are pinned.
+#[test]
+fn tagalign_malformed_tags_match_upstream() {
+    let pkg = support::typecheck_fixture("tagalign", "example.com/tagalign", "errors.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, String, Vec<(String, Vec<String>)>)> =
+        support::run_analyzer_diagnostics(tagalign(), &pkg)
+            .into_iter()
+            .map(|d| {
+                (
+                    fset.position(guff::position::Pos(d.pos as i64)).line,
+                    d.message,
+                    d.suggested_fixes
+                        .into_iter()
+                        .map(|f| {
+                            (
+                                f.message,
+                                f.text_edits.into_iter().map(|e| e.new_text).collect(),
+                            )
+                        })
+                        .collect(),
+                )
+            })
+            .collect();
+    got.sort();
+    // (line, message, new text); the fix's Message is the message.
+    let want: &[(i64, &str, &str)] = &[
+        (6, "bad syntax for struct tag value", r#"`json:"a`"#),
+        (8, "bad syntax for struct tag pair", r#"`json:`"#),
+        (10, "bad syntax for struct tag key", r#"`:"c"`"#),
+        (12, "bad syntax for struct tag pair", r#"`json "d"`"#),
+        (14, "bad syntax for struct tag value", r#"`json:d`"#),
+        (16, "bad syntax for struct tag value", r#"`json:"a\q"`"#),
+        (19, "bad syntax for struct tag key", "`json:\"h\"\txml:\"h\"`"),
+        (22, r#"tag is not aligned , should be: json:"A" yaml:"i""#, r#"`json:"A" yaml:"i"`"#),
+        (24, r#"tag is not aligned , should be: json:"é" yaml:"j""#, r#"`json:"é" yaml:"j"`"#),
+        (28, r#"tag is not aligned , should be: json:"A\xff""#, r#"`json:"A\xff"`"#),
+        (33, r#"tag is not aligned, should be: json:"a"   yaml:"a""#, r#"`json:"a"   yaml:"a"`"#),
+        (34, "bad syntax for struct tag value", r#"`json:"bb`"#),
+        (36, r#"tag is not aligned, should be: json:"A"   xml:"e""#, r#"`json:"A"   xml:"e"`"#),
+        (41, "bad syntax for struct tag value", r#"`json:x`"#),
+        (47, "bad syntax for struct tag key", r#"`json:"x" "`"#),
+        (48, "bad syntax for struct tag key", r#"`yaml:"y" :`"#),
+        (49, "bad syntax for struct tag pair", r#"`json`"#),
+        (54, r#"tag is not aligned, should be: json:"a" yaml:"a""#, r#"`json:"a" yaml:"a"`"#),
+        (55, r#"tag is not aligned, should be: json:"b""#, r#"`json:"b"`"#),
+        (56, r#"tag is not aligned, should be: json:"A" xml:"c""#, r#"`json:"A" xml:"c"`"#),
+        // `\xff` decoded twice: U+FFFD, three bytes wide in the alignment.
+        (62, "tag is not aligned , should be: json:\"\u{fffd}\"", "`json:\"\u{fffd}\"`"),
+        (
+            64,
+            "tag is not aligned , should be: json:\"\u{fffd}x\" yaml:\"b\"",
+            "`json:\"\u{fffd}x\" yaml:\"b\"`",
+        ),
+        (
+            68,
+            "tag is not aligned, should be: json:\"\u{fffd}a\"   yaml:\"a\"",
+            "`json:\"\u{fffd}a\"   yaml:\"a\"`",
+        ),
+        (70, r#"tag is not aligned, should be: json:"c"    yaml:"c""#, r#"`json:"c"    yaml:"c"`"#),
+    ];
+    let want: Vec<(i64, String, Vec<(String, Vec<String>)>)> = want
+        .iter()
+        .map(|(l, m, t)| (*l, m.to_string(), vec![(m.to_string(), vec![t.to_string()])]))
+        .collect();
+    assert_eq!(got, want);
+}
+
 #[test]
 fn tagalign_allows_aligned_sorted_tags() {
     let pkg = support::typecheck_fixture("tagalign", "example.com/tagalign/ok", "ok.go");

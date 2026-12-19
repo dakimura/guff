@@ -8,6 +8,66 @@
 # guff must change nothing either.
 # golangci-lint: 2.16.0
 
+--- a/tagalign/errors.go
++++ b/tagalign/errors.go
+@@ -19,21 +19,21 @@
+ 	H int `json:"h"	xml:"h"`
+ 
+ 	// Values are unquoted and printed back with %q.
+-	I int `json:"\x41" yaml:"i"`
++	I int `json:"A" yaml:"i"`
+ 
+-	J int `yaml:"j" json:"é"`
++	J int `json:"é" yaml:"j"`
+ 
+ 	K int `json:"\xff" yaml:"k"`
+ 
+-	L int `json:"\101\377"`
++	L int `json:"A\xff"`
+ }
+ 
+ // A malformed tag inside a group is reported and left out of the alignment.
+ type ErrGroup struct {
+-	A int    `json:"a" yaml:"a"`
+-	Bb int   `json:"bb`
+-	Ccc int  `json:"ccc" yaml:"c"`
+-	E string `xml:"e" json:"\x41"`
++	A   int    `json:"a"           yaml:"a"`
++	Bb  int    `json:"bb`
++	Ccc int    `json:"ccc"         yaml:"c"`
++	E   string `json:"A"   xml:"e"`
+ }
+ 
+ // Only one well-formed field is left; it still aligns as a group of one.
+@@ -51,21 +51,21 @@
+ 
+ // Double-quoted tags.
+ type DoubleQuoted struct {
+-	A int    "json:\"a\" yaml:\"a\""
+-	Bbbb int "json:\"b\""
+-	C int    "json:\"\\x41\" xml:\"c\""
++	A    int `json:"a"         yaml:"a"`
++	Bbbb int `json:"b"`
++	C    int `json:"A" xml:"c"`
+ }
+ 
+ // In a double-quoted tag, `\xff` is a lone byte after the first unquote;
+ // structtag's second unquote decodes it as U+FFFD (3 bytes wide).
+ type DoubleQuotedBytes struct {
+-	A int "json:\"\xff\""
++	A int `json:"�"`
+ 
+-	B int "json:\"\377x\" yaml:\"b\""
++	B int `json:"�x" yaml:"b"`
+ }
+ 
+ type DoubleQuotedBytesGroup struct {
+-	A int "json:\"\xffa\" yaml:\"a\""
++	A int `json:"�a"   yaml:"a"`
+ 	B int `json:"bbbb" yaml:"b"`
+-	C int `json:"c" yaml:"c"`
++	C int `json:"c"    yaml:"c"`
+ }
 --- a/tagalign/strict.go
 +++ b/tagalign/strict.go
 @@ -26,9 +26,9 @@

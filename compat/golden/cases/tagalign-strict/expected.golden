@@ -6,5 +6,30 @@
 
 # golangci-lint: 2.16.0
 
+tagalign/errors.go:6:8:tagalign::bad syntax for struct tag value
+tagalign/errors.go:8:8:tagalign::bad syntax for struct tag pair
+tagalign/errors.go:10:8:tagalign::bad syntax for struct tag key
+tagalign/errors.go:12:8:tagalign::bad syntax for struct tag pair
+tagalign/errors.go:14:8:tagalign::bad syntax for struct tag value
+tagalign/errors.go:16:8:tagalign::bad syntax for struct tag value
+tagalign/errors.go:19:8:tagalign::bad syntax for struct tag key
+tagalign/errors.go:22:8:tagalign::tag is not aligned , should be: json:"A" yaml:"i"
+tagalign/errors.go:24:8:tagalign::tag is not aligned , should be: json:"é" yaml:"j"
+tagalign/errors.go:28:8:tagalign::tag is not aligned , should be: json:"A\\xff"
+tagalign/errors.go:33:11:tagalign::tag is not aligned, should be: json:"a"           yaml:"a"
+tagalign/errors.go:34:11:tagalign::bad syntax for struct tag value
+tagalign/errors.go:35:11:tagalign::tag is not aligned, should be: json:"ccc"         yaml:"c"
+tagalign/errors.go:36:11:tagalign::tag is not aligned, should be: json:"A"   xml:"e"
+tagalign/errors.go:41:8:tagalign::bad syntax for struct tag value
+tagalign/errors.go:47:8:tagalign::bad syntax for struct tag key
+tagalign/errors.go:48:8:tagalign::bad syntax for struct tag key
+tagalign/errors.go:49:8:tagalign::bad syntax for struct tag pair
+tagalign/errors.go:54:11:tagalign::tag is not aligned, should be: json:"a"         yaml:"a"
+tagalign/errors.go:55:11:tagalign::tag is not aligned, should be: json:"b"
+tagalign/errors.go:56:11:tagalign::tag is not aligned, should be: json:"A" xml:"c"
+tagalign/errors.go:62:8:tagalign::tag is not aligned , should be: json:"�"
+tagalign/errors.go:64:8:tagalign::tag is not aligned , should be: json:"�x" yaml:"b"
+tagalign/errors.go:68:8:tagalign::tag is not aligned, should be: json:"�a"   yaml:"a"
+tagalign/errors.go:70:8:tagalign::tag is not aligned, should be: json:"c"    yaml:"c"
 tagalign/strict.go:29:20:tagalign::tag is not aligned, should be: tag1:"true" tag2:"true"
 tagalign/strict.go:31:20:tagalign::tag is not aligned, should be:             tag2:"true"
