@@ -15,20 +15,22 @@
 //! `validatorMetadata` is exactly that shape — a `v1:"true"` tag padded out to
 //! the width of the `v0:"true"` column above it.
 //!
-//! DEFERRED: the no-op fix upstream emits on a malformed tag (`replaceStr` is
-//! `field.Tag.Value`, the tag replaced by itself, which still makes upstream
-//! rewrite and gofmt the file — the `extras.go` mechanism of 続き 71). No
-//! fixture reaches it.
+//! A malformed tag is reported with `structtag.Parse`'s own error and a fix
+//! that replaces the tag by itself (`replaceStr` is `field.Tag.Value`), which
+//! still makes upstream rewrite and gofmt the file — the `extras.go`
+//! mechanism of 続き 71. `crates/guff-style/tests/testdata/tagalign/errors.go`
+//! holds each error shape.
 
 use std::sync::OnceLock;
 
 /// A finding, and the tag literal's replacement when there is one.
 type Pending = Vec<(u32, String, Option<(u32, String)>)>;
 
-use guff::ast::{Field, StructType};
+use guff::ast::{BasicLit, Field, StructType};
 use guff::position::FileSet;
 use guff::walk::{self, NodeRef};
 use guff_analysis::passes::inspect;
+use guff_gostd::strconv::quote_bytes;
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
@@ -42,65 +44,196 @@ struct Tag {
     raw: String,
 }
 
-fn unquote_tag_lit(value: &str) -> Option<String> {
-    let s = value.trim();
+/// `strconv.Unquote` over bytes: a `\xNN` or octal escape of 0x80 and up is a
+/// raw byte, not a rune, and `Tag.String`'s `%q` prints it back as `\xNN`.
+/// `guff_gostd::strconv::unquote` returns a `String`, which cannot hold it.
+/// An unescaped byte of a double-quoted string is decoded as a rune instead,
+/// invalid ones as U+FFFD.
+///
+/// Not ported: a key is kept as bytes upstream, so an escaped non-UTF-8 key
+/// byte in a double-quoted tag (`"\xff:\"a\""`) is printed raw there and as
+/// U+FFFD here; a `String` message cannot hold it.
+fn go_unquote_bytes(s: &[u8]) -> Option<Vec<u8>> {
     if s.len() < 2 {
         return None;
     }
-    let bytes = s.as_bytes();
-    if bytes[0] == b'`' && bytes[s.len() - 1] == b'`' {
-        return Some(s[1..s.len() - 1].to_string());
+    let quote = s[0];
+    if quote == b'`' {
+        if s[s.len() - 1] != b'`' || s[1..s.len() - 1].contains(&b'`') {
+            return None;
+        }
+        // Carriage returns are dropped from a raw string's value.
+        return Some(s[1..s.len() - 1].iter().copied().filter(|&c| c != b'\r').collect());
     }
-    if bytes[0] == b'"' && bytes[s.len() - 1] == b'"' {
-        // Best-effort for uncommon double-quoted tags.
-        return Some(s[1..s.len() - 1].replace("\\\"", "\""));
+    if quote != b'"' || s[s.len() - 1] != b'"' {
+        return None;
     }
-    None
+    let body = &s[1..s.len() - 1];
+    let mut out = Vec::with_capacity(body.len());
+    let mut i = 0;
+    while i < body.len() {
+        let c = body[i];
+        if c == b'"' || c == b'\n' {
+            return None;
+        }
+        if c >= 0x80 {
+            // `UnquoteChar`'s `c >= utf8.RuneSelf` arm: `DecodeRuneInString`,
+            // so a byte that starts no valid sequence becomes U+FFFD. Source
+            // is UTF-8, but structtag unquotes each value a second time, and
+            // there a `"\xff"` the outer unquote decoded is a lone byte.
+            let chunk = &body[i..(i + 4).min(body.len())];
+            let valid = match std::str::from_utf8(chunk) {
+                Ok(_) => chunk.len(),
+                Err(e) => e.valid_up_to(),
+            };
+            match std::str::from_utf8(&chunk[..valid]).ok().and_then(|s| s.chars().next()) {
+                Some(r) => {
+                    out.extend_from_slice(&chunk[..r.len_utf8()]);
+                    i += r.len_utf8();
+                }
+                None => {
+                    out.extend_from_slice("\u{fffd}".as_bytes());
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if c != b'\\' {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        let e = *body.get(i + 1)?;
+        i += 2;
+        let hex = |d: u8| (d as char).to_digit(16);
+        match e {
+            b'a' => out.push(7),
+            b'b' => out.push(8),
+            b'f' => out.push(0x0c),
+            b'n' => out.push(b'\n'),
+            b'r' => out.push(b'\r'),
+            b't' => out.push(b'\t'),
+            b'v' => out.push(0x0b),
+            b'\\' => out.push(b'\\'),
+            b'"' => out.push(b'"'),
+            b'x' => {
+                let hi = hex(*body.get(i)?)?;
+                let lo = hex(*body.get(i + 1)?)?;
+                out.push((hi << 4 | lo) as u8);
+                i += 2;
+            }
+            b'u' | b'U' => {
+                let n = if e == b'u' { 4 } else { 8 };
+                let digits = body.get(i..i + n)?;
+                let mut v: u32 = 0;
+                for &d in digits {
+                    v = v << 4 | hex(d)?;
+                }
+                // utf8.ValidRune: surrogates and out-of-range values fail.
+                let r = char::from_u32(v)?;
+                let mut buf = [0u8; 4];
+                out.extend_from_slice(r.encode_utf8(&mut buf).as_bytes());
+                i += n;
+            }
+            b'0'..=b'7' => {
+                let digits = body.get(i..i + 2)?;
+                let mut v = u32::from(e - b'0');
+                for &d in digits {
+                    if !(b'0'..=b'7').contains(&d) {
+                        return None;
+                    }
+                    v = v << 3 | u32::from(d - b'0');
+                }
+                if v > 255 {
+                    return None;
+                }
+                out.push(v as u8);
+                i += 2;
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
 }
 
-/// Parse Go struct tag content (already unquoted) into key/value pairs.
-fn parse_struct_tags(content: &str) -> Result<Vec<Tag>, String> {
+/// `structtag.Parse` (alfatraining/structtag v1.0.0, which tagalign v1.4.4
+/// imports): the tag's content, already unquoted, into key/value pairs.
+///
+/// Its three errors are distinct and upstream reports `err.Error()` as is.
+/// Only a plain space separates pairs — a tab is a key byte that fails the
+/// scan (`tag[i] > ' '`), which is the "key" error, not a separator. The
+/// value is `strconv.Unquote`d and printed back with `%q` (`Tag.String`), so
+/// `json:"\x41"` aligns as `json:"A"`, at that width.
+///
+/// `Ok(None)` is upstream's `hasTag && len(tags) == 0` → `nil, nil` (a tag of
+/// spaces only): the caller then calls a method on the nil `*Tags` and the
+/// analyzer panics, which fails the whole golangci run. guff reports nothing
+/// for that field instead.
+fn parse_struct_tags(content: &[u8]) -> Result<Option<Vec<Tag>>, &'static str> {
+    const PAIR: &str = "bad syntax for struct tag pair";
+    const KEY: &str = "bad syntax for struct tag key";
+    const VALUE: &str = "bad syntax for struct tag value";
+    let has_tag = !content.is_empty();
     let mut tags = Vec::new();
-    let bytes = content.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+    let mut tag = content;
+    while !tag.is_empty() {
+        let mut i = 0;
+        while i < tag.len() && tag[i] == b' ' {
             i += 1;
         }
-        if i >= bytes.len() {
+        tag = &tag[i..];
+        if tag.is_empty() {
             break;
         }
-        let key_start = i;
-        while i < bytes.len() && bytes[i] != b':' && !bytes[i].is_ascii_whitespace() {
+        i = 0;
+        while i < tag.len() && tag[i] > b' ' && tag[i] != b':' && tag[i] != b'"' && tag[i] != 0x7f {
             i += 1;
         }
-        if i == key_start || i >= bytes.len() || bytes[i] != b':' {
-            return Err("bad syntax for struct tag value".into());
+        if i == 0 {
+            return Err(KEY);
         }
-        let key = String::from_utf8_lossy(&bytes[key_start..i]).into_owned();
-        i += 1; // ':'
-        if i >= bytes.len() || bytes[i] != b'"' {
-            return Err("bad syntax for struct tag value".into());
+        if i + 1 >= tag.len() || tag[i] != b':' {
+            return Err(PAIR);
         }
-        i += 1; // opening '"'
-        let val_start = i;
-        while i < bytes.len() && bytes[i] != b'"' {
-            if bytes[i] == b'\\' {
+        if tag[i + 1] != b'"' {
+            return Err(VALUE);
+        }
+        let key = String::from_utf8_lossy(&tag[..i]).into_owned();
+        tag = &tag[i + 1..];
+        i = 1;
+        while i < tag.len() && tag[i] != b'"' {
+            if tag[i] == b'\\' {
                 i += 1;
             }
             i += 1;
         }
-        if i >= bytes.len() {
-            return Err("bad syntax for struct tag value".into());
+        if i >= tag.len() {
+            return Err(VALUE);
         }
-        let value = String::from_utf8_lossy(&bytes[val_start..i]).into_owned();
-        i += 1; // closing '"'
+        let Some(value) = go_unquote_bytes(&tag[..i + 1]) else {
+            return Err(VALUE);
+        };
+        tag = &tag[i + 1..];
         tags.push(Tag {
-            raw: format!("{key}:\"{value}\""),
+            raw: format!("{key}:{}", quote_bytes(&value)),
             key,
         });
     }
-    Ok(tags)
+    if has_tag && tags.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(tags))
+}
+
+/// What `Helper.Process` does with one field's literal before aligning it:
+/// `strconv.Unquote`, then `structtag.Parse`. `Err` is the message upstream
+/// reports, with the tag replaced by itself as the fix; `Ok(None)` is the
+/// field upstream panics on (see [`parse_struct_tags`]).
+fn field_tags(value: &str) -> Result<Option<Vec<Tag>>, &'static str> {
+    let Some(content) = go_unquote_bytes(value.as_bytes()) else {
+        return Err("bad syntax for struct tag value");
+    };
+    parse_struct_tags(&content)
 }
 
 fn sort_tags(tags: &mut [Tag], order: &[String]) {
@@ -185,6 +318,18 @@ fn find_consecutive_groups<'a>(
     (single, groups)
 }
 
+/// A malformed tag's finding. `Helper.report` always attaches a fix, and on
+/// this path its `replaceStr` is `field.Tag.Value` — the literal replaced by
+/// itself. It still counts as an edit: golangci rewrites (and gofmts) the
+/// file, and the edit conflicts with any other on the same range.
+fn self_replacing(tag_lit: &BasicLit, msg: &str) -> (u32, String, Option<(u32, String)>) {
+    (
+        tag_lit.pos().0 as u32,
+        msg.to_string(),
+        Some((tag_lit.end().0 as u32, tag_lit.value.clone())),
+    )
+}
+
 fn process_group(fields: &[&Field], options: &TagalignOptions, pending: &mut Pending) {
     let mut tags_group: Vec<Vec<Tag>> = Vec::new();
     let mut not_sorted_group: Vec<Vec<Tag>> = Vec::new();
@@ -192,16 +337,8 @@ fn process_group(fields: &[&Field], options: &TagalignOptions, pending: &mut Pen
 
     for field in fields {
         let tag_lit = field.tag.as_ref().unwrap();
-        let Some(content) = unquote_tag_lit(&tag_lit.value) else {
-            pending.push((
-                tag_lit.pos().0 as u32,
-                "bad syntax for struct tag value".into(),
-                None,
-            ));
-            continue;
-        };
-        match parse_struct_tags(&content) {
-            Ok(mut tags) => {
+        match field_tags(&tag_lit.value) {
+            Ok(Some(mut tags)) => {
                 not_sorted_group.push(tags.clone());
                 if options.sort {
                     sort_tags(&mut tags, &options.order);
@@ -209,9 +346,10 @@ fn process_group(fields: &[&Field], options: &TagalignOptions, pending: &mut Pen
                 tags_group.push(tags);
                 kept.push(field);
             }
-            Err(e) => {
-                pending.push((tag_lit.pos().0 as u32, e, None));
-            }
+            Ok(None) => {}
+            // `w.report(pass, field, err.Error(), field.Tag.Value)` and
+            // `removeField`: reported, then left out of the alignment.
+            Err(msg) => pending.push(self_replacing(tag_lit, msg)),
         }
     }
 
@@ -306,21 +444,13 @@ fn process_group(fields: &[&Field], options: &TagalignOptions, pending: &mut Pen
 
 fn process_single(field: &Field, options: &TagalignOptions, pending: &mut Pending) {
     let tag_lit = field.tag.as_ref().unwrap();
-    let Some(content) = unquote_tag_lit(&tag_lit.value) else {
-        pending.push((
-            tag_lit.pos().0 as u32,
-            "bad syntax for struct tag value".into(),
-            None,
-        ));
-        return;
-    };
-    let Ok(mut tags) = parse_struct_tags(&content) else {
-        pending.push((
-            tag_lit.pos().0 as u32,
-            "bad syntax for struct tag value".into(),
-            None,
-        ));
-        return;
+    let mut tags = match field_tags(&tag_lit.value) {
+        Ok(Some(tags)) => tags,
+        Ok(None) => return,
+        Err(msg) => {
+            pending.push(self_replacing(tag_lit, msg));
+            return;
+        }
     };
     let original: Vec<_> = tags.iter().map(|t| t.raw.clone()).collect();
     if options.sort {
