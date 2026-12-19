@@ -10309,11 +10309,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             pass.reportf(pos, message);
             continue;
         };
+        // golangci's gocritic wrapper (runOnFile) builds the fix without a
+        // Message.
         pass.report(Diagnostic {
             pos,
-            message: message.clone(),
+            message,
             suggested_fixes: vec![SuggestedFix {
-                message,
+                message: String::new(),
                 text_edits: vec![edit],
             }],
             ..Diagnostic::default()

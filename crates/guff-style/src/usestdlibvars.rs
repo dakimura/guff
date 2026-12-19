@@ -642,7 +642,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             end,
             message,
             suggested_fixes: vec![SuggestedFix {
-                message: format!("Use {replacement}"),
+                // analyzer.go:544 builds the fix without a Message.
+                message: String::new(),
                 text_edits: vec![TextEdit {
                     pos,
                     end,

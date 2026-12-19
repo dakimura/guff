@@ -408,7 +408,7 @@ fn check_forvar(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<Diagn
             category: String::new(),
             message: "copying variable is unneeded".into(),
             suggested_fixes: vec![SuggestedFix {
-                message: "Remove redundant re-declaration".into(),
+                message: "Remove unneeded redeclaration".into(),
                 text_edits: vec![TextEdit {
                     pos,
                     end,
@@ -7390,7 +7390,9 @@ fn export_newexpr_decls(
             category: "newexpr".into(),
             message: format!("{} can be an inlinable wrapper around new(expr)", c.name),
             suggested_fixes: vec![SuggestedFix {
-                message: format!("Make {} an inlinable wrapper around new(expr)", c.name),
+                // newexpr.go:114 passes the format string as a plain literal
+                // (no Sprintf), so upstream's Message keeps the `%s`.
+                message: "Make %s an inlinable wrapper around new(expr)".into(),
                 text_edits,
             }],
             related: Vec::new(),

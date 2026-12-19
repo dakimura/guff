@@ -168,7 +168,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     for (pos, end, message, can_delete) in pending {
         let suggested_fixes = if can_delete {
             vec![SuggestedFix {
-                message: "Delete the redundant copy".into(),
+                message: String::new(),
                 text_edits: vec![TextEdit {
                     pos,
                     end,

@@ -726,13 +726,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     }
 
     for (pos, message, edit) in pending {
+        // `Report.ToDiagReport` (v1.0.2) gives the fix the diagnostic's own
+        // text as its Message; json's `SuggestedFixes[].Message` shows it.
         pass.report(Diagnostic {
             pos,
-            message,
             suggested_fixes: vec![SuggestedFix {
-                message: String::new(),
+                message: message.clone(),
                 text_edits: vec![edit],
             }],
+            message,
             ..Diagnostic::default()
         });
     }

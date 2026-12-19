@@ -40510,3 +40510,19 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: `whitespace.rs` で fix の `message` を空にした。診断の文言は変えていない。
 - **測定**: golden 3 case（`whitespace` 15、`whitespace-upstream` 47、`whitespace-upstream-multiline` 51）を 2.16.0 の json と比べた。`(Filename, Line, Column, Text, SuggestedFixes)` で 113 件すべてが一致した。単体テスト `whitespace_fixes_carry_no_message_like_upstream` で、3 分岐の fix がどれも `Message` が空で edit を 1 つ持つことを確かめている。
 - **次**: protogetter 77・modernize 47・gocritic 40・staticcheck 36・govet 23 の `Message` の差は、原因が同じとは限らない。上流の fix の literal を linter ごとに読んでから直す。
+
+### 2026-12-19 — fix の `Message` を 9 linter で上流の literal に揃える
+
+- **差**: #328 の監査で残っていた、json の `SuggestedFixes[].Message` の差。上流の fix literal を linter ごとに読むと、原因は 3 通りだった。
+  - 上流は診断と同じ文言を入れるが、guff は空: protogetter v1.0.2（`Report.ToDiagReport`）、tagalign v1.4.4（`Helper.report`）。
+  - 上流は Message を持たないが、guff は文言を入れていた: copyloopvar v1.2.2、exptostd v0.4.5（3 つの fix すべて）、usestdlibvars v1.29.0（`analyzer.go:544`）、gocritic（golangci の wrapper `runOnFile` が `TextEdits` しか入れない）。
+  - 文言が違う: govet inline（x/tools v0.53 は `Inline constant %s`・`Inline type alias %s`・`Inline call of %v`。guff は空）、modernize forvar（上流 `Remove unneeded redeclaration`）、modernize newexpr（上流は `Sprintf` を通さない literal なので、Message は **`%s` のまま** `Make %s an inlinable wrapper around new(expr)`）。
+- **修正**: 上の 9 linter の fix の `message` を上流の literal に合わせた。診断の文言と `--fix` の結果は変わらない。govet inline は診断の文言から `fix_message` で組み立てる（上流は同じ `name` を両方に使う）。
+- **測定**: golden 15 case（protogetter 2、copyloopvar、exptostd、gocritic、govet 4、modernize 3、tagalign 2、usestdlibvars）を 2.16.0 の json と、`(FromLinter, file, line, column, Text)` ごとの `SuggestedFixes` で比べた。Message の差は 0 件になった（修正前は protogetter 26・gocritic 41・govet 23・modernize 30・tagalign 10・usestdlibvars 5・copyloopvar 4・exptostd 1）。単体テストを 2 本足した: `protogetter_fix_message_is_the_diagnostic_text_like_upstream` と inline の `fix_message_matches_upstream_literals`。
+- **残差**:
+  - edit の差: modernize の NewText の null/"" の区別（既知。`TextEdit.new_text: String`）。
+  - gocritic `extras.go:452`: 上流には edit の無い fix が 1 つあるが、guff には fix が無い。
+  - govet inline の `Call of … should be inlined`（ioutil）: guff は edit を作らないので fix を付けない。上流は inliner の edit を付け、Message は `Inline call of %v`（`fix_message` はこの形も作るが、今は通らない）。
+  - tagalign のエラー経路（tag の parse 失敗など）: 上流は `w.report(…, field.Tag.Value)` を通るので、tag を自分自身で置き換える fix（Message は診断と同じ）が付く。guff は fix を付けない。`process_single` の parse 失敗の文言も固定文（上流は `err.Error()`）。
+  - exptostd の `clear` の fix: 上流は呼び出し全体を印字し直して置き換える。guff は `fun` だけを `clear` に置き換える。`--fix` の結果はふつう同じだが、json の edit が違う。
+  - **staticcheck の Message 差（次の PR 候補）**: SA1006・S1038 は `Use print-style function` 固定（上流は `Use fmt.Print instead of fmt.Printf`、`Use t.Error instead of (*testing.common).Errorf` など。式の表記と callee の FullName が要る）。SA1008 は `Canonicalize header key`（上流 `Wrap in http.CanonicalHeaderKey`）。SA4029 は `sort`（上流 `sort.Strings`）。ST1013 は `the numeric literal`（上流はリテラルそのもの `506`）。ST1018 は `"\a"`（上流 `'\a'`）。QF1001 は `… and simplify parentheses`（上流 `… & simplify`）。QF1004 は受け手の名前（上流はパッケージ名 `strings.ReplaceAll`）。S1003 は関数名（上流 `strings.IndexRune`・`bytes.Index`）。**SA1012 と SA1016 は fix 自体が無い**（上流は 2 つずつ）。
