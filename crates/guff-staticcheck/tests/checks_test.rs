@@ -49,6 +49,30 @@ fn sa1012_flags_nil_context_first_arg() {
 }
 
 #[test]
+fn sa1012_flags_methods_of_instantiated_types() {
+    // staticcheck's `pattern.Symbol` binds `ObjectOf(sel)` — the instance, not
+    // its `Origin()` — so `B[context.Context].M(x T)` takes a Context. A
+    // generic function `f[context.Context]` is recorded as the generic `f`
+    // (parameter `T`) and is not flagged. Lines measured with golangci-lint
+    // 2.16.0.
+    let dir = support::testdata("sa1012");
+    let ctx_stub = dir.join("stub/context/context.go");
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/sa1012/generic",
+        &dir.join("generic.go"),
+        &[("context", &ctx_stub)],
+    );
+    support::assert_well_typed(&pkg);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut lines: Vec<i64> = support::run_analyzer_diagnostics(sa1012::analyzer(), &pkg)
+        .iter()
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+        .collect();
+    lines.sort_unstable();
+    assert_eq!(lines, vec![24, 27, 28, 34, 35, 36, 37]);
+}
+
+#[test]
 fn sa1012_allows_todo_or_non_context_nil() {
     let dir = support::testdata("sa1012");
     let ctx_stub = dir.join("stub/context/context.go");
