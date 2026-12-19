@@ -1,0 +1,20 @@
+# Golden case: unparam (golangci-lint 2.16.0) — what counts as a use of a
+# parameter. Upstream reads the parameter's SSA referrers (anyRealUse): a
+# closure's own x, a field s.x, a key S{x: 1}, a label x:, a method x(), a
+# type-switch or range x is not the parameter; neither is `x = v`, a read after
+# one, or passing x to itself in a recursive call at its own position.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unparam
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

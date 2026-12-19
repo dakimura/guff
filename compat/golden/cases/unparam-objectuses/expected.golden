@@ -1,0 +1,35 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-objectuses
+# Produced by running golangci-lint on compat/golden/cases/unparam-objectuses/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+objectuses/names.go:7:16:unparam::shadowLit - x is unused
+objectuses/names.go:12:18:unparam::shadowBlock - x is unused
+objectuses/names.go:19:19:unparam::selectorName - x is unused
+objectuses/names.go:23:14:unparam::keyName - x is unused
+objectuses/names.go:23:21:unparam::keyName - result 0 (example.com/objectuses.S) is never used
+objectuses/names.go:27:17:unparam::assignOnly - x is unused
+objectuses/names.go:37:22:unparam::addrOnly - result 0 (*int) is never used
+objectuses/names.go:42:17:unparam::keepShadow - x is unused
+objectuses/names.go:48:16:unparam::labelName - x is unused
+objectuses/names.go:56:24:unparam::closureUse - result 0 (func() int) is never used
+objectuses/names.go:61:17:unparam::methodName - x is unused
+objectuses/names.go:70:23:unparam::typeSwitchShadow - x is unused
+objectuses/names.go:78:18:unparam::rangeShadow - x is unused
+objectuses/names.go:86:14:unparam::deadUse - x is unused
+objectuses/referrers.go:8:14:unparam::recSame - x is unused
+objectuses/referrers.go:22:14:unparam::recBoth - x is unused
+objectuses/referrers.go:41:20:unparam::overwriteRead - x is unused
+objectuses/referrers.go:46:17:unparam::afterFatal - x is unused
+objectuses/referrers.go:57:23:unparam::(*R).recMethod - x is unused
+objectuses/referrers.go:64:27:unparam::genericShadow - x is unused
+objectuses/referrers.go:64:32:unparam::genericShadow - y is unused
+objectuses/referrers.go:70:12:unparam::litParams$1 - a is unused
+objectuses/referrers.go:70:15:unparam::litParams$1 - b is unused
+objectuses/referrers.go:95:14:unparam::recDead - x is unused
+objectuses/referrers.go:103:19:unparam::reassignDead - x is unused
+objectuses/referrers.go:112:19:unparam::fatalThenUse - x is unused
+objectuses/referrers.go:120:17:unparam::phiOnlyVar - x is unused
