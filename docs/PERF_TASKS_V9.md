@@ -3654,7 +3654,41 @@ scout は V9-40 の「次の候補」（`modernize::run` の AST 走査）を推
 - seed の `fs::read` の `open` 4.3%。依存のソースを読んで self-hash とパースに使っている仕事そのものです。seed overlay が hit する run でも鍵のために全ファイルを読みます。V9-91 と同じく module cache を不変とみなせば、hit 時は読まずに済むかもしれません。ただし、キャッシュの意味論の変更なので未測定です。
 - revive の `SharedFileRules::enter` 2.75%（self 0.53%）。
 - `underlying_depth` の self 1.56%。呼び出し元は SSA の builder・ctrlflow・testifylint などに散っています。
-- `unparam` の `used.insert(id.name.clone())`（`crates/guff-style/src/unparam.rs:282`）も同じ形です。ただし prometheus の config では無効なので、測るなら unparam を有効にした repo で測ってください。
+- `unparam` の `used.insert(id.name.clone())`（`crates/guff-style/src/unparam.rs:282`）も同じ形です。ただし prometheus の config では無効なので、測るなら unparam を有効にした repo で測ってください。→ V9-96 で対応しました。
+
+### V9-96 — unparam の `check_params` が関数本体の識別子を全部 `String` で set に入れるのをやめる（**完了 / 2026-12-20。unparam だけの config の instructions −0.3〜−0.5%**）
+
+V9-95 の「次の候補」の 4 つ目です。`check_params` は、関数ごとに `collect_used_idents` で本体を歩いていました。dead でない `Ident` の名前を全部 `String` に clone して `HashSet` に入れ、その後で引数名を引いています。呼び出し元は FuncDecl と FuncLit の 2 箇所です。ネストした FuncLit は、外側の走査と内側の `check_params` の両方で歩かれます。
+
+**直し方**: 先に引数ごとの扱いを決めます。blank と zero-size は飛ばし、always-const は本体を見ずに報告します。残りだけを「使われているか」の候補にします。そのうえで、本体の各 `Ident` を候補名と直接比べます。`dead_pos` を引くのは、名前が一致したときだけです。全候補が見つかったら、走査を剪定します。候補が 1 つも無い関数は、本体を歩きません。報告の順序は引数順のままです（always-const と unused が混ざっても同じ）。`intentional_keep` は、従来どおり未使用の引数にだけ呼びます。
+
+**fixture**: golden case `unparam` に `usedidents/usedidents.go` を足しました。中身は次のとおりです。
+- 一部だけ使われる形（2 件の報告の順序を見ます）
+- 全部使われる形（剪定を見ます）
+- 全部 blank の形
+- return の後ろにだけ書かれた引数（dead）
+- dead と live の両方に書かれた引数（live が先の形と、dead が先の形）
+- 最初の文で全引数が見つかる形（剪定の後ろは結果に影響しないこと）
+- ネストした FuncLit だけが使う形
+- 複合リテラルの中で使う形
+- 1 つの引数だけを多数回使う形
+
+期待値は 2.16.0 で撮っています。
+
+**既存の互換の穴（今回は直していません）**: 判定は「本体に同じ名前の識別子がある」です。そのため、`func f(w int) { g := func(w int) {...} }` のように FuncLit の引数が外側と同じ名前だと、外側の `w` を「使われている」と見て報告しません。上流は SSA の referrer で見るので、`f - w is unused` を報告します（2.16.0 で確認済み）。直すにはオブジェクトで照合する必要があり、挙動の変更になるので別 PR にします。また、引数への代入だけ（`w = 1`）も、上流の SSA では referrer になりません。こちらは未測定です。
+
+**同一性**: unparam だけを有効にした config（`max-same-issues: 0`）で、corpus の 12 repo（cluster-api・lnd・go-ethereum・syncthing・tailscale・helm・argo-cd・cert-manager・caddy・gitea・traefik・prometheus）の出力を main と比べました。sort 後の md5 は、12 repo すべてで一致しています。finding は計 436 件です。
+
+実測（`/usr/bin/time -l` の instructions retired、`./...`、`--no-cache`、profiling ビルド 2 本。各バイナリを 3 回続けて走らせて 1 回目を捨て、順序を入れ替えて 2 ラウンド）。
+
+| repo / config | main | after | Δ |
+|---|---:|---:|---:|
+| go-ethereum / unparam だけ | 25.679〜25.694G | 25.540〜25.557G | **−0.5%** |
+| lnd / unparam だけ | 30.720〜30.747G | 30.554〜30.589G | **−0.5%** |
+| tailscale / unparam だけ | 42.849〜42.954G | 42.687〜42.801G | **−0.3〜−0.4%** |
+| cluster-api / repo のフル config（unparam 有効） | 95.335〜95.433G | 95.296〜95.341G | −0.05%（ノイズ幅） |
+
+unparam の時間の大半は SSA の構築と call graph です。本体の走査は小さいので、効果は revive（V9-95）より小さくなりました。フル config では測定のノイズに埋もれます。unparam だけの config では 3 repo とも 0.3% を超えて縮み、範囲も重ならないので採用しました。
 
 ## 4. 次のセッションへの引き継ぎ
 

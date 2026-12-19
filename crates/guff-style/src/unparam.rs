@@ -271,22 +271,6 @@ fn intentional_keep(body: &guff::ast::BlockStmt, param: &str) -> bool {
     kept
 }
 
-fn collect_used_idents(
-    body: &guff::ast::BlockStmt,
-    dead: Option<&DeadView<'_>>,
-) -> HashSet<String> {
-    let mut used = HashSet::new();
-    walk::inspect(NodeRef::BlockStmt(body), |n| {
-        if let Some(NodeRef::Ident(id)) = n {
-            if !dead_pos(dead, id.pos()) {
-                used.insert(id.name.clone());
-            }
-        }
-        true
-    });
-    used
-}
-
 #[allow(clippy::too_many_arguments)]
 fn check_params(
     func_name: &str,
@@ -303,36 +287,80 @@ fn check_params(
     if !ir_decided_stub && is_stub_body(body, dead) {
         return;
     }
-    let used = collect_used_idents(body, dead);
+    // What each parameter is, decided before looking at the body: blank and
+    // zero-size names are skipped, an always-constant one is reported whether
+    // or not the body uses it, and only the rest ask "is it used".
+    enum Slot<'a> {
+        Skip,
+        Const(&'a str),
+        Unused,
+    }
+    let mut slots: Vec<(&guff::ast::Ident, Slot<'_>)> = Vec::new();
     let mut index = 0usize;
     for field in params {
         for name in &field.names {
             let i = index;
             index += 1;
-            let pname = &name.name;
-            if is_blank_param(pname) {
-                continue;
+            let slot = if is_blank_param(&name.name) {
+                Slot::Skip
+            } else if zero_size(name) {
+                // "skip - zero size": nothing is saved by removing it.
+                Slot::Skip
+            } else if let Some(cnst) = always_const.get(i).and_then(|c| c.as_deref()) {
+                Slot::Const(cnst)
+            } else {
+                Slot::Unused
+            };
+            slots.push((name, slot));
+        }
+    }
+    // A parameter is "used" when a live identifier in the body spells its
+    // name. Match each identifier against the few candidate names instead of
+    // cloning every identifier of the body into a set (V9-96), and stop
+    // descending once every candidate has been seen.
+    let mut left = slots
+        .iter()
+        .filter(|(_, s)| matches!(s, Slot::Unused))
+        .count();
+    if left > 0 {
+        walk::inspect(NodeRef::BlockStmt(body), |n| {
+            if left == 0 {
+                return false;
             }
-            // "skip - zero size": nothing is saved by removing it.
-            if zero_size(name) {
-                continue;
+            if let Some(NodeRef::Ident(id)) = n {
+                let mut live = None;
+                for (name, slot) in slots.iter_mut() {
+                    if matches!(slot, Slot::Unused) && name.name == id.name {
+                        if !*live.get_or_insert_with(|| !dead_pos(dead, id.pos())) {
+                            break;
+                        }
+                        *slot = Slot::Skip;
+                        left -= 1;
+                    }
+                }
             }
+            true
+        });
+    }
+    for (name, slot) in slots {
+        let pname = &name.name;
+        match slot {
+            Slot::Skip => {}
             // `reason` is "is unused" unless every call site passes the same
             // constant, which upstream reports whether or not the body uses it.
-            if let Some(cnst) = always_const.get(i).and_then(|c| c.as_deref()) {
+            Slot::Const(cnst) => pending.push((
+                name.name_pos.0 as u32,
+                format!("{func_name} - {pname} always receives {cnst}"),
+            )),
+            Slot::Unused => {
+                if intentional_keep(body, pname) {
+                    continue;
+                }
                 pending.push((
                     name.name_pos.0 as u32,
-                    format!("{func_name} - {pname} always receives {cnst}"),
+                    format!("{func_name} - {pname} is unused"),
                 ));
-                continue;
             }
-            if used.contains(pname) || intentional_keep(body, pname) {
-                continue;
-            }
-            pending.push((
-                name.name_pos.0 as u32,
-                format!("{func_name} - {pname} is unused"),
-            ));
         }
     }
 }

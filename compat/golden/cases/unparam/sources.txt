@@ -15,3 +15,7 @@ ifacename/ifacename.go   crates/guff-style/tests/testdata/unparam/ifacename.go
 # The conversion that records an implementation can happen at a call to a
 # generic function, whose callee has no `Info.Types` entry.
 genericiface/genericiface.go   crates/guff-style/tests/testdata/unparam/genericiface.go
+
+# Which identifiers of a body count as a use: dead code, nested literals,
+# blank parameters, and the order of several reports (V9-96).
+usedidents/usedidents.go   crates/guff-style/tests/testdata/unparam/usedidents.go
