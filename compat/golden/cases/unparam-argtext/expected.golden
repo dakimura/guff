@@ -1,0 +1,32 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-argtext
+# Produced by running golangci-lint on compat/golden/cases/unparam-argtext/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+argtext/argtext.go:29:10:unparam::bin - a always receives k + 1 (4)
+argtext/argtext.go:30:12:unparam::shift - a always receives 1 << 3 (8)
+argtext/argtext.go:31:10:unparam::mul - a always receives k*2 + 1 (7)
+argtext/argtext.go:32:12:unparam::mixed - a always receives k*(2+1) - 1 (8)
+argtext/argtext.go:54:10:unparam::cat - s always receives name + "x" ("nx")
+argtext/argtext.go:55:10:unparam::dur - d always receives 2 * time.Second (2000000000)
+argtext/argtext.go:70:10:unparam::two - a always receives max(1, 2) (2)
+argtext/argtext.go:71:11:unparam::size - a always receives unsafe.Sizeof(x) (8)
+argtext/argtext.go:74:9:unparam::ln - a always receives len("abc") (3)
+argtext/argtext.go:75:12:unparam::cmplx - c always receives complex(1, 2) ((1 + 2i))
+argtext/argtext.go:106:10:unparam::neg - a always receives -k (-3)
+argtext/argtext.go:107:10:unparam::xor - a always receives ^0 (-1)
+argtext/argtext.go:122:15:unparam::deferred - a always receives k (3)
+argtext/argtext.go:123:14:unparam::spawned - a always receives k + 1 (4)
+argtext/argtext.go:124:11:unparam::both - a always receives k (3)
+argtext/argtext.go:144:15:unparam::(U).meth - a always receives k (3)
+argtext/argtext.go:154:14:unparam::twoWays - a always receives 4
+argtext/argtext.go:165:12:unparam::multi - a always receives k + 1 (4)
+argtext/argtext.go:184:11:unparam::ewma - f always receives weight (0.2)
+argtext/argtext.go:185:11:unparam::half - f always receives 1.5
+argtext/argtext.go:186:12:unparam::third - f always receives 1.0 / 3 (0.333333)
+argtext/argtext.go:187:11:unparam::huge - f always receives 1e30 (1e+30)
+argtext/argtext.go:188:11:unparam::cplx - c always receives 0.1 + 2.5i ((0.1 + 2.5i))
+argtext/argtext.go:214:20:unparam::ratio - result 0 (float64) is always 0.1
