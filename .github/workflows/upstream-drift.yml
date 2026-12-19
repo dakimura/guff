@@ -62,6 +62,10 @@ jobs:
       # PATH for this job.
       - name: Compare the pin against upstream
         id: drift
+        # Authenticates drift.py's "latest release" lookup; anonymous calls
+        # share the runner IP's 60/hour budget and fail with 403.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 compat/drift.py \
             ${{ inputs.candidate && format('--candidate {0}', inputs.candidate) || '' }} \
