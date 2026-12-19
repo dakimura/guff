@@ -1,0 +1,8 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# identical-ifelseif-branches reports at `w.branches[0]`, which skips an `if`
+# with an init; enforce-repeated-arg-type-style compares and quotes types as
+# `astutils.GoFmt` prints them (empty FileSet: one line, gofmt spacing).
+
+shapes2/shapes2.go   crates/guff-revive/tests/testdata/revive/branch_and_type_shapes.go

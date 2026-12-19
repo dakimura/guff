@@ -49,11 +49,18 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
 
 fn check_chain(pass: &Pass<'_>, start: &IfStmt, failures: &mut Vec<Failure>) {
     let mut branches: Vec<(String, usize)> = Vec::new();
+    // `(Pos(), End())` of `w.branches[0]`, the failure's node: the first
+    // branch added, which skips an `if` with an init statement.
+    let mut first: Option<(u32, u32)> = None;
     let mut has_complex_condition = false;
     let mut current = Some(start);
 
     while let Some(if_stmt) = current {
         if if_stmt.init.is_none() {
+            first.get_or_insert((
+                if_stmt.body.lbrace.0 as u32,
+                guff::commentmap::node_end(NodeRef::BlockStmt(&if_stmt.body)).0 as u32,
+            ));
             branches.push((
                 block_fmt(&if_stmt.body),
                 line_of(pass, if_stmt.body.lbrace.0),
@@ -65,6 +72,7 @@ fn check_chain(pass: &Pass<'_>, start: &IfStmt, failures: &mut Vec<Failure>) {
         match if_stmt.else_.as_deref() {
             Some(Stmt::IfStmt(next)) => current = Some(next),
             Some(other) => {
+                first.get_or_insert((other.pos().0 as u32, other.end().0 as u32));
                 branches.push((stmt_fmt(other), line_of(pass, other.pos().0)));
                 current = None;
             }
@@ -72,13 +80,17 @@ fn check_chain(pass: &Pass<'_>, start: &IfStmt, failures: &mut Vec<Failure>) {
         }
     }
 
+    let Some((pos, end)) = first else {
+        return;
+    };
     for (a, b) in identical_branch_pairs(&branches) {
         let _ = has_complex_condition;
         failures.push(Failure {
             rule: "identical-ifelseif-branches",
-            // Upstream's node is the *branch*, i.e. the if statement's block,
-            // whose Pos() is its opening brace.
-            pos: start.body.lbrace.0 as u32,
+            // Upstream's node is the *branch*, i.e. a block, whose Pos() is
+            // its opening brace.
+            pos,
+            end: Some(end),
             message: format!(
                 "\"if...else if\" chain with identical branches (lines {a} and {b})"
             ),

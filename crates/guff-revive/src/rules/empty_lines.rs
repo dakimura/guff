@@ -109,6 +109,7 @@ fn check_block(
         failures.push(Failure {
             rule: "empty-lines",
             pos: block.lbrace.0 as u32,
+            end: crate::failure::node_end(guff::walk::NodeRef::BlockStmt(block)),
             message: "extra empty line at the start of a block".into(),
             ..Failure::default()
         });
@@ -125,6 +126,7 @@ fn check_block(
             // Upstream's failure node is the block for both checks, so even the
             // end-of-block finding is reported at the opening brace.
             pos: block.lbrace.0 as u32,
+            end: crate::failure::node_end(guff::walk::NodeRef::BlockStmt(block)),
             message: "extra empty line at the end of a block".into(),
             ..Failure::default()
         });

@@ -1,0 +1,22 @@
+# Golden case: the branch a chain reports at, and types compared as printed.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: identical-ifelseif-branches
+        - name: enforce-repeated-arg-type-style
+          arguments:
+            - short
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

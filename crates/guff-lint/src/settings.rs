@@ -3746,11 +3746,19 @@ impl ReviveSettings {
     fn is_zero_like(&self) -> bool {
         self.severity.is_none()
             && self.rules.is_none()
-            && self.confidence.is_none()
+            && self.confidence().is_none()
             && !self.ignore_generated_header
             && !self.enable_default_rules
             && !self.enable_all_rules
             && self.directives.is_empty()
+    }
+
+    /// `confidence`, with an explicit `0` read as unset: golangci-lint compares
+    /// the settings with their zero value (`reflect.DeepEqual`) and then fills
+    /// the threshold with `cmp.Or(cfg.Confidence, 0.8)`, so `confidence: 0` is
+    /// the default all over again — not "report everything".
+    fn confidence(&self) -> Option<f64> {
+        self.confidence.filter(|c| *c != 0.0)
     }
 
     pub fn to_guff_revive(&self) -> guff_revive::Settings {
@@ -3785,7 +3793,7 @@ impl ReviveSettings {
         guff_revive::Settings {
             severity: self.severity.clone(),
             rules,
-            confidence: self.confidence,
+            confidence: self.confidence(),
             ignore_generated_header: self.ignore_generated_header,
             enable_default_rules: self.enable_default_rules,
             enable_all_rules: self.enable_all_rules,

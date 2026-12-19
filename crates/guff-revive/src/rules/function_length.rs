@@ -88,6 +88,7 @@ fn check_func(pass: &Pass<'_>, f: &FuncDecl, limits: (i64, i64), failures: &mut 
         failures.push(Failure {
             rule: "function-length",
             pos: f.ty.func.0 as u32,
+            end: crate::failure::node_end(NodeRef::FuncDecl(f)),
             message: format!(
                 "maximum number of statements per function exceeded; max {max_stmts} but got {stmt_count}"
             ),
@@ -99,6 +100,7 @@ fn check_func(pass: &Pass<'_>, f: &FuncDecl, limits: (i64, i64), failures: &mut 
         failures.push(Failure {
             rule: "function-length",
             pos: f.ty.func.0 as u32,
+            end: crate::failure::node_end(NodeRef::FuncDecl(f)),
             message: format!(
                 "maximum number of lines per function exceeded; max {max_lines} but got {line_count}"
             ),
@@ -142,9 +144,8 @@ fn count_stmts(stmts: &[Stmt]) -> usize {
             Stmt::CaseClause(c) => {
                 count += count_stmts(&c.body);
             }
-            Stmt::CommClause(c) => {
-                count += count_stmts(&c.body);
-            }
+            // A select's `CommClause` has no case of its own upstream: it is
+            // the default `count++`, and its body is not counted.
             Stmt::AssignStmt(a) => {
                 count += 1;
                 if let Some(rhs) = a.rhs.first() {

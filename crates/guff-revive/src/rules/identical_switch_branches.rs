@@ -93,6 +93,7 @@ fn check_switch(
             failures.push(Failure {
                 rule: "identical-switch-branches",
                 pos: sw.switch.0 as u32,
+                end: crate::failure::node_end(NodeRef::SwitchStmt(sw)),
                 message: format!(
                     "\"switch\" with identical branches (lines {prev} and {line})"
                 ),

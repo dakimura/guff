@@ -62,6 +62,7 @@ fn check_switch(pass: &Pass<'_>, sw: &SwitchStmt, failures: &mut Vec<Failure>) {
                 failures.push(Failure {
                     rule: "identical-switch-conditions",
                     pos: case.case.0 as u32,
+                    end: crate::failure::node_end(guff::walk::NodeRef::CaseClause(case)),
                     message: format!("case clause at line {prev} has the same condition"),
                     ..Failure::default()
                 });

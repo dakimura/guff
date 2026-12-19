@@ -1,0 +1,7 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# time-date's sign checks: the message ends with the argument as gofmt prints
+# it, and a sign over a parenthesised literal is not checked at all.
+
+tdsign/tdsign.go   crates/guff-revive/tests/testdata/revive/time_date_sign.go

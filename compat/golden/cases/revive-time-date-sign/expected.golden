@@ -1,0 +1,12 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-time-date-sign
+# Produced by running golangci-lint on compat/golden/cases/revive-time-date-sign/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+tdsign/tdsign.go:9:19:revive:warning:time-date: time.Date month argument is negative: -1
+tdsign/tdsign.go:10:34:revive:warning:time-date: time.Date nanosecond argument contains a useless plus sign: +1
+tdsign/tdsign.go:11:22:revive:warning:time-date: time.Date day argument contains a useless plus sign: +1
+tdsign/tdsign.go:16:25:revive:warning:time-date: time.Date hour argument is negative: -0x1

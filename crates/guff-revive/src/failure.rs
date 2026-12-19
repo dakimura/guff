@@ -38,12 +38,15 @@ pub struct Failure {
     /// `LineRange{Start.Line, End.Line}`, which becomes the issue's
     /// `SourceLines`. `None` means the node ends on `pos`'s line.
     ///
-    /// DEFERRED: only the default rules (revive's `defaultRules`) whose node
-    /// can span lines set it, plus early-return, which shares the ifelse
-    /// framework; a non-default rule reporting a multi-line node
-    /// (function-length, cognitive-complexity, …) still gets a one-line
-    /// range. See COMPAT-HARDENING 2026-12-19.
+    /// Every rule whose upstream `Node` can span lines sets it (measured
+    /// against golangci-lint 2.16.0's json with `enable-all-rules`; see
+    /// COMPAT-HARDENING 2026-12-20). [`node_end`] is the usual way to fill it.
     pub end: Option<u32>,
+}
+
+/// `Some(node.End())`, for [`Failure::end`].
+pub fn node_end(n: guff::walk::NodeRef<'_>) -> Option<u32> {
+    Some(guff::commentmap::node_end(n).0 as u32)
 }
 
 impl Failure {

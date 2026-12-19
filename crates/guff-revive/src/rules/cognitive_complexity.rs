@@ -31,6 +31,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
                 failures.push(Failure {
                     rule: "cognitive-complexity",
                     pos: f.ty.func.0 as u32,
+                    end: crate::failure::node_end(guff::walk::NodeRef::FuncDecl(f)),
                     message: format!(
                         "function {} has cognitive complexity {} (> max enabled {})",
                         func_name(f),

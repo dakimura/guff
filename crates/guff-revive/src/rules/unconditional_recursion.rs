@@ -147,6 +147,7 @@ fn walk_call(call: &CallExpr, status: &mut FuncStatus, in_go: bool, failures: &m
         failures.push(Failure {
             rule: "unconditional-recursion",
             pos: call.fun.pos().0 as u32,
+            end: crate::failure::node_end(guff::walk::NodeRef::CallExpr(call)),
             message: "unconditional recursive call".into(),
             ..Failure::default()
         });

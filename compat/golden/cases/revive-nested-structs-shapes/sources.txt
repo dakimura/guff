@@ -1,0 +1,8 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# nested-structs walks a field's whole type (pointer, func, ellipsis, type
+# argument) and reports an array at its `[` only for a bare struct element;
+# function-length counts a select's comm clause as one statement.
+
+shapes/shapes.go   crates/guff-revive/tests/testdata/revive/nested_structs_shapes.go

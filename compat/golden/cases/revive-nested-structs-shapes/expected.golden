@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-nested-structs-shapes
+# Produced by running golangci-lint on compat/golden/cases/revive-nested-structs-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+shapes/shapes.go:10:5:revive:warning:nested-structs: no nested structs are allowed
+shapes/shapes.go:11:9:revive:warning:nested-structs: no nested structs are allowed
+shapes/shapes.go:11:26:revive:warning:nested-structs: no nested structs are allowed
+shapes/shapes.go:14:12:revive:warning:nested-structs: no nested structs are allowed
+shapes/shapes.go:15:4:revive:warning:nested-structs: no nested structs are allowed
+shapes/shapes.go:16:6:revive:warning:nested-structs: no nested structs are allowed
+shapes/shapes.go:19:5:revive:warning:nested-structs: no nested structs are allowed
+shapes/shapes.go:22:5:revive:warning:nested-structs: no nested structs are allowed
+shapes/shapes.go:37:12:revive:warning:nested-structs: no nested structs are allowed
+shapes/shapes.go:42:1:revive:warning:function-length: maximum number of statements per function exceeded; max 5 but got 6

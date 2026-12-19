@@ -61,6 +61,7 @@ impl Checker {
                     self.failures.push(Failure {
                         rule: "string-format",
                         pos: lit.value_pos.0 as u32,
+                        end: Some(lit.end().0 as u32),
                         message: rule.message.clone(),
                         ..Failure::default()
                     });

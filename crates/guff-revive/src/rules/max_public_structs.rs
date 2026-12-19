@@ -49,6 +49,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
             failures.push(Failure {
                 rule: RULE,
                 pos: file.package.0 as u32,
+                end: crate::failure::node_end(guff::walk::NodeRef::File(file)),
                 message: format!(
                     "you have exceeded the maximum number ({max}) of public struct declarations"
                 ),

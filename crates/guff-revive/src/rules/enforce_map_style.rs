@@ -46,6 +46,7 @@ impl Checker {
                             .as_ref()
                             .map(|t| t.pos().0)
                             .unwrap_or(lit.lbrace.0) as u32,
+                        end: crate::failure::node_end(NodeRef::CompositeLit(lit)),
                         message: "use make(map[type]type) instead of map[type]type{}".into(),
                         ..Failure::default()
                     });
@@ -59,6 +60,7 @@ impl Checker {
                     self.failures.push(Failure {
                         rule: "enforce-map-style",
                         pos: call.args[0].pos().0 as u32,
+                        end: Some(call.args[0].end().0 as u32),
                         message: "use map[type]type{} instead of make(map[type]type)".into(),
                         ..Failure::default()
                     });

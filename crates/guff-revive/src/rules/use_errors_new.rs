@@ -34,6 +34,7 @@ impl Checker {
                         self.failures.push(Failure {
                             rule: "use-errors-new",
                             pos: call.fun.pos().0 as u32,
+                            end: crate::failure::node_end(NodeRef::CallExpr(call)),
                             message: "replace fmt.Errorf by errors.New".into(),
                             ..Failure::default()
                         });

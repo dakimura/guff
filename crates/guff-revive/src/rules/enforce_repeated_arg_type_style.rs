@@ -7,7 +7,7 @@ use guff_analysis::Pass;
 use crate::config;
 use crate::failure::Failure;
 use crate::settings::RuleArgument;
-use crate::util::render_node;
+use crate::astfmt::expr_gofmt;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RepeatedTypeStyle {
@@ -16,15 +16,14 @@ enum RepeatedTypeStyle {
     Full,
 }
 
-pub struct Checker<'a> {
-    pass: &'a Pass<'a>,
+pub struct Checker {
     arg_style: RepeatedTypeStyle,
     ret_style: RepeatedTypeStyle,
     failures: Vec<Failure>,
 }
 
-impl<'a> Checker<'a> {
-    pub fn try_new(pass: &'a Pass<'a>) -> Option<Self> {
+impl Checker {
+    pub fn try_new(pass: &Pass<'_>) -> Option<Self> {
         let args = config::rule_arguments(pass, "enforce-repeated-arg-type-style");
         if args.is_empty() {
             return None;
@@ -48,7 +47,6 @@ impl<'a> Checker<'a> {
             _ => return None,
         };
         Some(Self {
-            pass,
             arg_style,
             ret_style,
             failures: Vec::new(),
@@ -59,7 +57,7 @@ impl<'a> Checker<'a> {
         let NodeRef::FuncDecl(f) = n else {
             return;
         };
-        check_func(self.pass, f, self.arg_style, self.ret_style, &mut self.failures);
+        check_func(f, self.arg_style, self.ret_style, &mut self.failures);
     }
 
     pub fn into_failures(self) -> Vec<Failure> {
@@ -83,25 +81,23 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
 }
 
 fn check_func(
-    pass: &Pass<'_>,
     f: &FuncDecl,
     arg_style: RepeatedTypeStyle,
     ret_style: RepeatedTypeStyle,
     failures: &mut Vec<Failure>,
 ) {
     if let Some(params) = &f.ty.params {
-        check_fields(pass, &params.list, arg_style, "argument", false, failures);
+        check_fields(&params.list, arg_style, "argument", false, failures);
     }
     if let Some(results) = &f.ty.results {
         // Upstream's results branch carries an extra `field.Names != nil`
         // guard that its params branch does not: `func f() (int, int)` cannot
         // drop a type, since there is no name to attach the shared one to.
-        check_fields(pass, &results.list, ret_style, "return", true, failures);
+        check_fields(&results.list, ret_style, "return", true, failures);
     }
 }
 
 fn check_fields(
-    pass: &Pass<'_>,
     fields: &[guff::ast::Field],
     style: RepeatedTypeStyle,
     kind: &str,
@@ -116,6 +112,8 @@ fn check_fields(
                     failures.push(Failure {
                         rule: "enforce-repeated-arg-type-style",
                         pos: field.pos().0 as u32,
+                        // `Field.End()`: a parameter or result has no tag.
+                        end: field.ty.as_ref().map(|t| t.end().0 as u32),
                         message: format!("{kind} types should not be omitted"),
                         ..Failure::default()
                     });
@@ -126,19 +124,22 @@ fn check_fields(
             // Upstream's failure node is `prevType` — the type expression of
             // the *preceding* field, which is the one that would be dropped —
             // not the field that repeats it.
-            let mut prev: Option<(String, u32)> = None;
+            // Types are compared and quoted as `astutils.GoFmt` prints them
+            // (an empty FileSet, so on one line), not as written.
+            let mut prev: Option<(String, u32, u32)> = None;
             for field in fields {
                 let current = field
                     .ty
                     .as_ref()
-                    .map(|ty| (render_node(pass, ty), ty.pos().0 as u32));
-                if let (Some((prev_ty, prev_pos)), Some((cur_ty, _))) =
+                    .map(|ty| (expr_gofmt(ty), ty.pos().0 as u32, ty.end().0 as u32));
+                if let (Some((prev_ty, prev_pos, prev_end)), Some((cur_ty, _, _))) =
                     (prev.as_ref(), current.as_ref())
                 {
                     if prev_ty == cur_ty && !(require_names && field.names.is_empty()) {
                         failures.push(Failure {
                             rule: "enforce-repeated-arg-type-style",
                             pos: *prev_pos,
+                            end: Some(*prev_end),
                             message: format!("repeated {kind} type \"{prev_ty}\" can be omitted"),
                             ..Failure::default()
                         });

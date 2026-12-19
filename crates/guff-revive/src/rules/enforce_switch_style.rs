@@ -29,6 +29,7 @@ impl Checker {
             NodeRef::TypeSwitchStmt(s) => (&s.body, s.switch.0 as u32),
             _ => return,
         };
+        let end = crate::failure::node_end(n);
         let (default_clause, is_last) = seek_default_case(body);
         let has_default = default_clause.is_some();
 
@@ -39,6 +40,7 @@ impl Checker {
             self.failures.push(Failure {
                 rule: "enforce-switch-style",
                 pos,
+                end,
                 message: "switch must have a default case clause".into(),
                 ..Failure::default()
             });
@@ -48,6 +50,7 @@ impl Checker {
             self.failures.push(Failure {
                 rule: "enforce-switch-style",
                 pos: default_clause.unwrap().case.0 as u32,
+                end: crate::failure::node_end(NodeRef::CaseClause(default_clause.unwrap())),
                 message: "default case clause must be the last one".into(),
                 ..Failure::default()
             });

@@ -1,0 +1,23 @@
+# Golden case: `revive.confidence: 0` and nothing else.
+#
+# golangci-lint compares the settings with their zero value
+# (`reflect.DeepEqual`) before deciding whether to build a rule set, and a
+# confidence of 0 *is* the zero value: this is revive's default rule set at
+# the default 0.8, not an empty rule set.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      confidence: 0
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

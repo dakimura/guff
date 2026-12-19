@@ -33,6 +33,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
                 rule: "marshal-receiver",
                 // `Node: decl`: a FuncDecl's Pos() is its `func` keyword.
                 pos: f.ty.pos().0 as u32,
+                end: crate::failure::node_end(guff::walk::NodeRef::FuncDecl(f)),
                 // `typeparams.ReceiverType(fn) + "." + name`.
                 message: format!("{}.{name} {msg}", receiver_type_key(recv_ty)),
                 ..Failure::default()

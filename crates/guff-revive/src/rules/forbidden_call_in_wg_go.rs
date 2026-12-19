@@ -40,6 +40,7 @@ impl Checker {
                 self.failures.push(Failure {
                     rule: "forbidden-call-in-wg-go",
                     pos: inner_call.pos().0 as u32,
+                    end: Some(inner_call.end().0 as u32),
                     message: format!("do not call {callee} inside wg.Go"),
                     ..Failure::default()
                 });

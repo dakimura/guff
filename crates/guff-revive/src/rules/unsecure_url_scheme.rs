@@ -61,6 +61,7 @@ impl Checker {
         self.failures.push(Failure {
             rule: "unsecure-url-scheme",
             pos: lit.value_pos.0 as u32,
+            end: Some(lit.end().0 as u32),
             // `lit.value` is the literal *source*, quotes included, so `{:?}`
             // quoted it a second time and escaped the inner quotes.
             message: format!(

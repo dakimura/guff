@@ -53,6 +53,7 @@ fn check_if(if_stmt: &IfStmt, failures: &mut Vec<Failure>) {
         failures.push(Failure {
             rule: "identical-branches",
             pos: if_stmt.if_.0 as u32,
+            end: crate::failure::node_end(NodeRef::IfStmt(if_stmt)),
             message: "both branches of the if are identical".into(),
             ..Failure::default()
         });

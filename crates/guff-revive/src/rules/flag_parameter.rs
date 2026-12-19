@@ -28,6 +28,7 @@ impl Checker {
             return;
         };
         let params_pos = f.ty.params.as_ref().map(|p| p.opening.0 as u32);
+        let params_end = f.ty.params.as_ref().map(|p| p.end().0 as u32);
         let bool_params = collect_bool_params(f);
         if bool_params.is_empty() {
             return;
@@ -44,6 +45,7 @@ impl Checker {
                 self.failures.push(Failure {
                     rule: "flag-parameter",
                     pos,
+                    end: params_end,
                     message: format!(
                         "parameter '{name}' seems to be a control flag, avoid control coupling"
                     ),

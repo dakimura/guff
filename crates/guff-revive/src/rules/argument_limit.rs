@@ -37,6 +37,7 @@ impl Checker {
             self.failures.push(Failure {
                 rule: "argument-limit",
                 pos: f.ty.func.0 as u32,
+                end: crate::failure::node_end(NodeRef::FuncType(&f.ty)),
                 message: format!(
                     "maximum number of arguments per function exceeded; max {} but got {num_params}",
                     self.max

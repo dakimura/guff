@@ -1,0 +1,22 @@
+# Golden case: `revive-time-date-sign` with `confidence: 0`, which golangci-lint
+# reads as unset (`cmp.Or`): the 0.5 negative-argument findings are dropped
+# again, as at the 0.8 default.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      confidence: 0
+      rules:
+        - name: time-date
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

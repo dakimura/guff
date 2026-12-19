@@ -57,7 +57,7 @@ struct SharedFileRules<'a> {
     duplicated_imports: Option<duplicated_imports::Checker>,
     empty_lines: Option<empty_lines::Checker<'a>>,
     enforce_map_style: Option<enforce_map_style::Checker>,
-    enforce_repeated_arg_type_style: Option<enforce_repeated_arg_type_style::Checker<'a>>,
+    enforce_repeated_arg_type_style: Option<enforce_repeated_arg_type_style::Checker>,
     enforce_slice_style: Option<enforce_slice_style::Checker<'a>>,
     enforce_switch_style: Option<enforce_switch_style::Checker>,
     epoch_naming: Option<epoch_naming::Checker<'a>>,

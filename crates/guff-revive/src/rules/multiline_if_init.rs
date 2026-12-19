@@ -54,6 +54,7 @@ fn check_if_init(pass: &Pass<'_>, if_stmt: &IfStmt, failures: &mut Vec<Failure>)
         failures.push(Failure {
             rule: "multiline-if-init",
             pos: if_stmt.if_.0 as u32,
+            end: crate::failure::node_end(guff::walk::NodeRef::IfStmt(if_stmt)),
             message: "if-init statement should not span multiple lines".into(),
             ..Failure::default()
         });

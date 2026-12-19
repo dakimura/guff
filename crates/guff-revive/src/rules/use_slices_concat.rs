@@ -34,6 +34,7 @@ fn visit(n: NodeRef<'_>, failures: &mut Vec<Failure>) {
                 if appended.len() > 1 && appended[1..].iter().all(|e| is_side_effect_free(e)) {
                     failures.push(failure(
                         call.pos().0 as u32,
+                        crate::failure::node_end(NodeRef::CallExpr(call)),
                         "replace nested appends by a call to slices.Concat",
                     ));
                     // Only the appended slices, so the nested appends are not
@@ -50,8 +51,11 @@ fn visit(n: NodeRef<'_>, failures: &mut Vec<Failure>) {
     });
 }
 
-fn failure(pos: u32, msg: &str) -> Failure {
-    Failure::with_confidence("use-slices-concat", pos, msg, 0.8)
+fn failure(pos: u32, end: Option<u32>, msg: &str) -> Failure {
+    Failure {
+        end,
+        ..Failure::with_confidence("use-slices-concat", pos, msg, 0.8)
+    }
 }
 
 /// `checkConsecutiveAppends`.
@@ -63,6 +67,7 @@ fn check_consecutive_appends(stmts: &[Stmt], failures: &mut Vec<Failure>) {
         if appends_to_target(&pair[1], name) {
             failures.push(failure(
                 pair[0].pos().0 as u32,
+                Some(pair[0].end().0 as u32),
                 "replace consecutive appends by a call to slices.Concat",
             ));
         }

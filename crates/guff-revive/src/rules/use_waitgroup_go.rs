@@ -48,6 +48,7 @@ fn analyze_block(b: &BlockStmt, failures: &mut Vec<Failure>) {
                 failures.push(Failure {
                     rule: "use-waitgroup-go",
                     pos: call.pos().0 as u32,
+                    end: Some(call.end().0 as u32),
                     message: "replace wg.Add()...go {...wg.Done()...} with wg.Go(...)".into(),
                     ..Failure::default()
                 });
