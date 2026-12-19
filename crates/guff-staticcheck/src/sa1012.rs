@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use guff::ast::CallExpr;
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::{call_target_object, first_param_type, is_nil, type_with_name};
+use guff_analysis::code::{first_param_type, is_nil, type_with_name, used_object};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit};
 use guff_types::arena::ObjectData;
@@ -19,7 +19,13 @@ fn check_call(pass: &Pass<'_>, call: &CallExpr) -> Option<Diagnostic> {
     if !is_nil(pass, first) {
         return None;
     }
-    let obj = call_target_object(pass, &call.fun)?;
+    // `fun@(Symbol _)` binds `TypesInfo.ObjectOf(sel)` — not its `Origin()` —
+    // so a method of `B[context.Context]` (or of an instantiated interface)
+    // has the substituted signature, and its first parameter is
+    // `context.Context`, not `T`. A generic *function* `f[context.Context]`
+    // is different: `Uses` records the generic `f` itself, so `T` is seen and
+    // nothing is reported.
+    let obj = used_object(pass, &call.fun)?;
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
     if !matches!(artifacts.objects.get(obj), ObjectData::Func(_)) {
         return None;

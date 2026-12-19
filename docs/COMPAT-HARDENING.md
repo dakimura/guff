@@ -40565,3 +40565,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**: `qf1001/simplify.go`（22 形）と `qf1001/applied.go`（単一 fix の 5 形）を足した。2.16.0 の json と比べ、QF1001 の 25 診断すべてで `(file, line, col, Text)`・`SuggestedFixes[].Message`・`NewText` が一致した。単体テスト `qf1001_simplify_drops_every_parenthesis_and_rotates` で、行ごとに (Message, NewText) の列を assert している。golden（+32 key）と fix のベースライン（applied.go の書き換え）を撮り直し、純追加であることを確かめた。
 - **測定（続き）**: `compat/fix/divergent/staticcheck-qf.diff`（QF1004 の意図的な差）の本文にも同じ純追加を入れ、`# upstream-writes:` を 541 行の digest に更新した。
 - **残差**: 上流が元の AST をその場で書き換えてしまう 2 形は移植していない。`CopyExpr` は IndexListExpr の `Indices` と struct／interface 型を浅くコピーするので、`SimplifyParentheses` が元のソースの括弧まで外す。その結果 `!(g[(int), string]() == 0 && a)` で上流は fix 1 本（4 形とも括弧なし）、guff は 2 本になる。struct 型のフィールドの `(int)` も同じ。否定される bool 式の中に出る形はまず無い。
+
+### 2026-12-19 — SA1012 を generic 型の instance のメソッドでも報告する
+
+- **差**: guff の SA1012 は `call_target_object` で callee を引いていた。これは x/tools v0.50 の `typeutil.Callee` に合わせて `Origin()` を返す。そのため `B[context.Context]{}.M(nil)` では宣言側の `M(x T)` を見て、第 1 引数が `T` になり、何も報告しなかった。上流の `fun@(Symbol _)`（`pattern/match.go` の `Symbol.Match`）は `TypesInfo.ObjectOf(sel)` を束縛し、`Origin()` を取らない。置換済みの署名を見るので報告する。2.16.0 で 13 形を測ると、上流は 9 件、guff は 1 件だった（非 generic の interface メソッドだけ）。取りこぼしていたのは、値・ポインタレシーバ、`(&b).P`、埋め込みで昇格したメソッド、エイリアス `type A = B[context.Context]`、instance 化した interface `I[context.Context]` のメソッド、引数 2 つのメソッドの 7 形と、複数行の呼び出し。
+- **上流が黙る形**（guff も黙る）: generic 関数 `f[context.Context](nil)`（`Uses` は generic な `f` 自身を記録するので第 1 引数は `T`）、`B[*int]{}.M(nil)`、メソッド式（`nil` は第 1 引数の位置にない）、メソッド値を入れた変数 `g(nil)`（`*types.Func` でない）。
+- **修正**: `code::used_object`（`info.Uses[UsedIdent(fun)]`）を公開し、SA1012 だけがそれを使う。`call_target_object` は `typeutil.Callee` の移植なので変えていない。上流で `Symbol` の束縛から署名を読むのは SA1012 だけだった（S1038・S1039・QF1012 は `Name()` だけを見るので、instance でも origin でも同じ結果になる）。
+- **測定**: `sa1012/generic.go` を足した。golden は +7 key（2.16.0 で撮り直し、純追加）。fix のベースラインは変わらない（1 診断に 2 本の fix があり、上流はそのファイルの edit を全部捨てる）。単体テスト `sa1012_flags_methods_of_instantiated_types` で報告する行の集合を assert している。

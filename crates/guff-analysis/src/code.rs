@@ -844,7 +844,12 @@ pub fn call_target_object(pass: &Pass<'_>, fun: &Expr) -> Option<ObjectId> {
 }
 
 /// `info.Uses[typesinternal.UsedIdent(info, fun)]`.
-fn used_object(pass: &Pass<'_>, fun: &Expr) -> Option<ObjectId> {
+///
+/// Unlike [`call_target_object`], a method of an instantiated type is answered
+/// as the instance (`B[context.Context].M`, whose parameters are substituted),
+/// which is what staticcheck's `pattern.Symbol` binds: it calls
+/// `TypesInfo.ObjectOf` and never takes `Origin()`.
+pub fn used_object(pass: &Pass<'_>, fun: &Expr) -> Option<ObjectId> {
     let info = pass.types_info()?;
     let mut e = fun;
     while let Expr::ParenExpr(p) = e {

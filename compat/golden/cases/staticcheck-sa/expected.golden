@@ -129,6 +129,13 @@ sa1011/ok/ok.go:12:2:staticcheck::SA4017: TrimRight doesn't have side effects an
 sa1012/bad/bad.go:16:6:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
 sa1012/bad/bad.go:23:6:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
 sa1012/bad/bad.go:25:3:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/generic/generic.go:24:25:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/generic/generic.go:27:6:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/generic/generic.go:28:9:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/generic/generic.go:34:8:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/generic/generic.go:35:8:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/generic/generic.go:36:6:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
+sa1012/generic/generic.go:37:8:staticcheck::SA1012: do not pass a nil Context, even if a function permits it; pass context.TODO if you are unsure about which Context to use
 sa1013/bad/bad.go:7:2:staticcheck::SA1013: the first argument of io.Seeker is the offset, but an io.Seek* constant is being used instead
 sa1014/bad/bad.go:13:23:staticcheck::SA1014: json.Unmarshal expects to unmarshal into a pointer, but the provided value is not a pointer
 sa1014/bad/bad.go:14:23:staticcheck::SA1014: json.Unmarshal expects to unmarshal into a pointer, but the provided value is not a pointer

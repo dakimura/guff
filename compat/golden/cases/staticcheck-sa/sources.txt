@@ -38,6 +38,7 @@ sa1011/bad/bad.go                            crates/guff-staticcheck/tests/testd
 sa1011/ok/ok.go                              crates/guff-staticcheck/tests/testdata/sa1011/ok.go
 sa1012/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa1012/bad.go
 sa1012/ok/ok.go                              crates/guff-staticcheck/tests/testdata/sa1012/ok.go
+sa1012/generic/generic.go                    crates/guff-staticcheck/tests/testdata/sa1012/generic.go
 sa1013/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa1013/bad.go
 sa1013/ok/ok.go                              crates/guff-staticcheck/tests/testdata/sa1013/ok.go
 sa1014/bad/bad.go                            crates/guff-staticcheck/tests/testdata/sa1014/bad.go
