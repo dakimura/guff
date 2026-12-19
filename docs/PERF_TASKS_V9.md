@@ -3597,6 +3597,40 @@ clone を全部消しても、得られるのはこの差と同程度です。in
 
 **次の候補**: 単独で 1% を超える「確保の塊」は profile に見当たりません。cold をさらに縮めるなら、塊を消すのではなく、仕事の構造を変える必要があります。具体的には、パース（seed と target の二度読みの有無）か、formatter の 2 系統（gci＋gofumpt と goimports）の重複です。
 
+### V9-94 — goimports を gci・gofumpt の共有パースに載せ、gci と goimports の gofmt 印字を 1 回にする（**完了 / 2026-12-19。formatter 3 つの prometheus で cold の instructions −8.6%、gci＋goimports の cluster-api で −6.5%**）
+
+V9-93 の「次の候補」です。B-10 は gci と gofumpt の両方が有効なときだけ 1 回のパースを共有していました。goimports は `ALL_ERRORS` 付きの別 mode で自分でパースしていたので、formatter 3 つを有効にした repo では 1 ファイルを cold で 2 回パースしていました。さらに、import が正しいファイル（ほぼ全部）では、gci も goimports も答えが `gofmt(src)` です。そのため同じ AST を 2 回印字していました。
+
+**上限の測定**（V9-80 の「仕事を倍にして測る」）: goimports の `format_inner_impl` に、同じパース＋`resolve_file_names_only` を `black_box` で 1 回余分に足した release を作りました。prometheus の repo config を `--no-cache` で測ると、instructions は 67.4G から 69.6G（**+3.3%**）に増えました。閾値の 1% を超えるので GO としました。
+
+**変更**:
+- goimports の `format_inner_impl` を「パース」と、AST を書き換えずに判定だけする `analyze_parsed` に分けました。判定結果は `NeedsResolver`／`Gofmt`／`Rewritten(dist)` の 3 つです。
+- gci の共有側も同じ形にしました（`plan_shared`）。結果は `Unchanged`／`Gofmt`／`Rewritten`。
+- `native::format_shared` の処理順:
+  1. 1 回だけパースする。
+  2. goimports と gci が判定する。どちらも AST の位置を `src` と突き合わせて import の配置を読むので、in-place の import sort より前に済ませる必要がある。
+  3. どちらかが `Gofmt` なら、`source_parsed` で 1 回だけ印字する。
+  4. 最後に gofumpt が AST を書き換えて印字する。
+- 共有の対象は {gci, gofumpt, goimports} のうち **2 つ以上**が有効な構成に広げました（以前は gci＋gofumpt 限定）。cluster-api の gci＋goimports にも効きます。
+- 以下の場合、goimports は `None` を返し、runner が従来どおり単独の `format` を呼びます。cgo、未解決の third-party import、エラー、parser の bailout です。単独経路にある system goimports への fallback と、format-only への降格は、そのまま残ります。
+- 共有パースが失敗したファイルは、全員が単独経路に戻ります（従来どおり）。
+- `ALL_ERRORS` の有無、ファイル名、`FileSet` の base（gofumpt のダミーファイル）は、正常にパースできたファイルの木と位置の引き方を変えません。根拠は V9-36 の `gofmt_parsed` のコメントと同じです。
+
+**同一性**:
+- 46 の corpus repo（formatter を 2 つ以上有効にしたもの全部）で、repo の `formatters:` だけを持つ config を作り、`--no-cache` の出力を main と全件バイト比較しました。全件一致です。
+- 手製の module では、次の 16 形を 5 構成（3 つ全部、2 つずつ 3 通り、goimports 単独）で比べて全件一致しました。unsorted／missing stdlib／sibling／unused／third-party 未解決／no imports／body のみ／複数 decl／gci だけの並べ替え／グループ空行／重複／gofumpt だけ／cgo／CRLF／parse エラー。
+- `GUFF_DEBUG_CACHE=2` の段内訳で見ると、goimports が単独パースに落ちたのは 16 本中 2 本（cgo と未解決 import）だけです。
+- 単体テスト `shared_parse_matches_each_formatter_alone` は、13 形 × 4 構成で「共有の行＝各 formatter 単独の行」を確かめ、goimports が共有経路に乗っていることも assert します。
+
+**A/B**（instructions retired。各バイナリ 3 回連続で 1 回目を捨て、2 ラウンド。load 13 前後）:
+
+| repo | formatter | main | new | Δ |
+|---|---|---:|---:|---:|
+| prometheus | gci・gofumpt・goimports | 67.35〜67.46G | 61.61〜61.63G | **−8.6%** |
+| cluster-api | gci・goimports（＋gofmt） | 102.93〜102.96G | 96.29〜96.37G | **−6.5%** |
+
+減り幅はパースの上限（+3.3%）より大きくなりました。gci と goimports の `gofmt(src)` 印字が 1 回になった分が上乗せされています。warm は V9-86 の pack で引くので、パース自体が走らず、影響はありません。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

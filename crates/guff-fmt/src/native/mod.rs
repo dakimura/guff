@@ -101,31 +101,90 @@ pub struct NativeOptions {
     pub filename: String,
 }
 
-/// Role in B-10's shared skip-object parse (native gci + gofumpt only).
+/// Role in B-10's shared skip-object parse (native gci, gofumpt, goimports).
 #[derive(Debug, Clone)]
 pub enum SharedSkipObject {
     Gci(NativeOptions),
     Gofumpt(NativeOptions),
+    Goimports(NativeOptions),
 }
 
-/// Parse once (`PARSE_COMMENTS | SKIP_OBJECT_RESOLUTION`), run native gci then
-/// gofumpt. Returns `None` when either formatter is not participating in the
-/// shared path (subprocess / comment-strip opts / wrong role).
-pub fn format_gci_gofumpt_shared(
+/// Outputs of [`format_shared`], one per participant. `None` — for a
+/// participant that was asked — means "format this one on its own": the
+/// shared path hit an error, a parser bailout, or (goimports) a file it defers
+/// to the system binary, and the standalone formatter reproduces whatever it
+/// would have done there.
+#[derive(Default)]
+pub struct SharedOutputs {
+    pub gci: Option<Vec<u8>>,
+    pub gofumpt: Option<Vec<u8>>,
+    pub goimports: Option<Vec<u8>>,
+}
+
+/// Parse `src` once (`PARSE_COMMENTS | SKIP_OBJECT_RESOLUTION`) and run every
+/// participating native formatter on that AST (B-10; goimports joined in
+/// PERF_TASKS_V9 §V9-94). Returns `None` when the file does not parse — every
+/// participant then formats on its own, exactly as before.
+///
+/// Order matters. goimports and gci read the import layout through the AST's
+/// positions against `src`, so both decide before anything import-sorts the
+/// tree in place. Their "imports already right" answers are both
+/// `gofmt(src)`, printed once from the shared tree. gofumpt rewrites the tree
+/// and goes last.
+pub fn format_shared(
     src: &[u8],
     filename: &str,
-    gci: &dyn crate::Formatter,
-    gofumpt: &dyn crate::Formatter,
-) -> Option<(Result<Vec<u8>, FormatError>, Result<Vec<u8>, FormatError>)> {
-    let gci_opts = match gci.native_shared_skip_object(filename)? {
-        SharedSkipObject::Gci(o) => o,
-        _ => return None,
+    gci: Option<&NativeOptions>,
+    gofumpt: Option<&NativeOptions>,
+    goimports: Option<&NativeOptions>,
+) -> Option<SharedOutputs> {
+    use crate::timing::{self, Stage};
+    use guff::format as go_format;
+    use std::sync::Arc;
+
+    let fset = Arc::new(guff::FileSet::new());
+    // gofumpt inserts a dummy base file; keep the real name for positions.
+    let _ = fset.add_file("gofumpt_base.go", 1, 10);
+    let name = if filename.is_empty() { "gci.go" } else { filename };
+    let mut file = timing::timed(Stage::SharedParse, || {
+        guff::parser_interface::parse_file(&fset, name, Some(src), gci::SHARED_PARSER_MODE)
+    })
+    .ok()?;
+
+    let goimports_plan = goimports.and_then(|o| {
+        timing::timed(Stage::Goimports, || goimports::analyze_shared(&fset, &file, src, o))
+    });
+    let gci_plan =
+        gci.and_then(|o| timing::timed(Stage::Gci, || gci::plan_shared(src, &fset, &file, o).ok()));
+
+    let wants_gofmt = matches!(goimports_plan, Some(goimports::ParsedOutcome::Gofmt))
+        || matches!(gci_plan, Some(gci::SharedPlan::Gofmt));
+    let gofmt = if wants_gofmt {
+        timing::timed(Stage::Gci, || go_format::source_parsed(&fset, &mut file).ok())
+    } else {
+        None
     };
-    let fumpt_opts = match gofumpt.native_shared_skip_object(filename)? {
-        SharedSkipObject::Gofumpt(o) => o,
-        _ => return None,
+
+    let mut out = SharedOutputs::default();
+    out.goimports = match goimports_plan {
+        None | Some(goimports::ParsedOutcome::NeedsResolver) => None,
+        Some(goimports::ParsedOutcome::Gofmt) => gofmt.clone(),
+        Some(goimports::ParsedOutcome::Rewritten(dist)) => {
+            timing::timed(Stage::Goimports, || go_format::source(&dist).ok())
+        }
     };
-    Some(gci::format_shared_with_gofumpt(src, &gci_opts, &fumpt_opts))
+    out.gci = match gci_plan {
+        None => None,
+        Some(gci::SharedPlan::Unchanged) => Some(src.to_vec()),
+        Some(gci::SharedPlan::Gofmt) => gofmt,
+        Some(gci::SharedPlan::Rewritten(dist)) => {
+            timing::timed(Stage::Gci, || go_format::source(&dist).ok())
+        }
+    };
+    out.gofumpt = gofumpt.and_then(|o| {
+        timing::timed(Stage::Gofumpt, || gofumpt::format_parsed(&fset, &mut file, o).ok())
+    });
+    Some(out)
 }
 
 /// Format `src` with the requested native formatter.
