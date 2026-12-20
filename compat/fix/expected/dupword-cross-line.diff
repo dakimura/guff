@@ -1,0 +1,61 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh dupword-cross-line
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/dupword-cross-line/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/cross/cross.go
++++ b/cross/cross.go
+@@ -1,23 +1,22 @@
+ package cross
+ 
+-// Output: the the
++// Output: the
+ var A = 1
+ 
+ // foo the
+-// the bar
++// bar
+ var B = 2
+ 
+ // x y z
+ // z
+ var C = 3
+ 
+-// both the the
+-// the end
++// both the
++// end
+ var D = 4
+ 
+ // carried word only
+ // only
+-// only x
+ var E = 5
+ 
+ /* block the */
+@@ -37,11 +36,10 @@
+ // the lead
+ 
+ // a, b,
+-// b, c
+ var J = 10
+ 
+ // is it
+-//is it
++// is it
+ var K = 11
+ 
+ // last 1
+@@ -49,5 +47,6 @@
+ var L = 12
+ 
+ // ends the
+-//   the  // and the the
++//
++//	the  // and the
+ var M = 13

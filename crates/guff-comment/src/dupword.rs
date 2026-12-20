@@ -12,9 +12,6 @@
 //! `guff-staticcheck`, and an approximate quoter would have put approximate
 //! bytes into somebody's source file. Moving that module to `guff-gostd` is the
 //! whole of what unblocked it (COMPAT-HARDENING 続き 74).
-//!
-//! DEFERRED: cross-line duplicate detection spanning adjacent `//` lines;
-//! `skip-raw-strings`.
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -210,6 +207,41 @@ fn find_duplicates(
     find.then_some((update, keyword))
 }
 
+/// Upstream's second check inside a comment group (`fixDuplicateWordInComment`,
+/// v0.1.8): the previous comment's last field, a newline, and this comment's
+/// text after its first `//`, checked as one text — so `// foo the` followed by
+/// `// the bar` reports `the` on the second comment.
+///
+/// `this` is the comment's own rewrite when the first check found something.
+/// Returns the reported words and, when the rewrite still starts with the
+/// carried-over word, the fixed comment text (`before + "//" + rest`); without
+/// that there is a diagnostic but no fix, as upstream.
+///
+/// Upstream's `len(fields) < 1` guard cannot fire: a comment token always
+/// has a field, its own `//` or `/*`.
+///
+/// `strings.Cut` with no `//` in the text (a `/*` comment) leaves `after`
+/// empty, so only the carried word is checked and nothing can be found.
+fn check_across_lines(
+    pre: &str,
+    this: &str,
+    keywords: &[String],
+    ignore: &HashSet<&str>,
+) -> Option<(Option<String>, String)> {
+    let last = pre.split_whitespace().last()?;
+    let pre_content = format!("{last}\n");
+    let (before, after) = this.split_once(COMMENT_PREFIX).unwrap_or((this, ""));
+    let (update, words) = find_duplicates(&format!("{pre_content}{after}"), keywords, ignore)?;
+    let fixed = update.contains(&pre_content).then(|| {
+        let rest = update.strip_prefix(pre_content.as_str()).unwrap_or(&update);
+        format!("{before}{COMMENT_PREFIX}{rest}")
+    });
+    Some((fixed, words))
+}
+
+/// Upstream `CommentPrefix`.
+const COMMENT_PREFIX: &str = "//";
+
 fn is_example_output(comment: &str) -> bool {
     comment.starts_with("// Output:")
         || comment.starts_with("// output:")
@@ -300,35 +332,52 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 reparse_with_comments(path, pass.pkg().source_bytes(i))
             {
                 for cg in &parsed.comments {
-                    if is_test && !cg.list.is_empty() && is_example_output(&cg.list[0].text) {
+                    // Upstream skips a whole group, and only in a test file,
+                    // when its *first* comment opens an example's output. A
+                    // comment that merely starts with `// Output:` elsewhere
+                    // is checked like any other.
+                    if is_test && cg.list.first().is_some_and(|c| is_example_output(&c.text)) {
                         continue;
                     }
+                    let mut pre_line: Option<&guff::ast::Comment> = None;
                     for c in &cg.list {
-                        if is_example_output(&c.text) {
+                        let Some(pos) = reparsed_pos(&fset, file.pos(), &re_fset, c.slash) else {
+                            pre_line = Some(c);
                             continue;
+                        };
+                        // The edit spans the comment exactly: upstream uses
+                        // `c.Slash` to `c.End()`, and a comment ends where its
+                        // own text does.
+                        let end = pos + c.text.len() as u32;
+                        let edit = |new_text: String| TextEdit {
+                            pos,
+                            end,
+                            new_text,
+                            empty_non_nil: false,
+                        };
+                        let own = find_duplicates(&c.text, &options.keywords, &ignore);
+                        if let Some((update, words)) = &own {
+                            pending.push((
+                                pos,
+                                format!("Duplicate words ({words}) found"),
+                                Some(edit(update.clone())),
+                            ));
                         }
-                        if let Some((update, words)) =
-                            find_duplicates(&c.text, &options.keywords, &ignore)
-                        {
-                            if let Some(pos) =
-                                reparsed_pos(&fset, file.pos(), &re_fset, c.slash)
-                            {
-                                // The edit spans the comment exactly: upstream
-                                // uses `c.Slash` to `c.End()`, and a comment
-                                // ends where its own text does.
-                                let end = pos + c.text.len() as u32;
+                        if let Some(pre) = pre_line {
+                            if let Some((update, words)) = check_across_lines(
+                                &pre.text,
+                                own.as_ref().map_or(&c.text, |(u, _)| u),
+                                &options.keywords,
+                                &ignore,
+                            ) {
                                 pending.push((
                                     pos,
                                     format!("Duplicate words ({words}) found"),
-                                    Some(TextEdit {
-                                        pos,
-                                        end,
-                                        new_text: update,
-                                        empty_non_nil: false,
-                                    }),
+                                    update.map(edit),
                                 ));
                             }
                         }
+                        pre_line = Some(c);
                     }
                 }
             }

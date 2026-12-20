@@ -413,3 +413,39 @@ fn dupword_reports_the_column_the_comment_starts_at() {
     // The string literal, which came from the analysis FileSet all along.
     assert_eq!(at("(the)"), "5:10");
 }
+
+/// Upstream checks each comment of a group twice: on its own, and joined to
+/// the previous comment's last field (`// foo the` / `// the bar`). It skips
+/// example output only in a test file, and only a group whose *first* comment
+/// opens it; guff skipped every `// Output:` comment in any file and had no
+/// second check. `compat/golden/cases/dupword-cross-line` pins the same
+/// fixture against golangci-lint, and the fix tier its rewrites.
+#[test]
+fn dupword_checks_across_the_comments_of_a_group() {
+    let pkg = support::typecheck_fixture_dir("dupword/cross", "example.com/dupword/cross");
+    let mut found = support::run_analyzer_positions(dupword(), &pkg);
+    found.sort();
+    let want = [
+        // cross.go: an `Output:` comment outside a test file is checked.
+        "3:1  Duplicate words (the) found",
+        // `// foo the` / `// the bar`.
+        "7:1  Duplicate words (the) found",
+        // Its own duplicate, then the carried word, on consecutive lines.
+        "14:1  Duplicate words (the) found",
+        "15:1  Duplicate words (the) found",
+        "19:1  Duplicate words (only) found",
+        "20:1  Duplicate words (only) found",
+        // Words with their trailing comma.
+        "40:1  Duplicate words (b,) found",
+        // Both checks fire on one comment (the second on the text after its
+        // *first* `//`), with the same position and message, so the runner
+        // keeps one — as golangci-lint does.
+        "52:1  Duplicate words (the) found",
+        // cross_test.go: groups whose first comment is not the output.
+        "11:2  Duplicate words (hello) found",
+        "15:2  Duplicate words (hello) found",
+    ];
+    let mut want: Vec<String> = want.iter().map(|s| s.to_string()).collect();
+    want.sort();
+    assert_eq!(found, want);
+}
