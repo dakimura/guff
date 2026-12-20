@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use guff::position::FileSet;
 use guff_analysis::{Diagnostic, EncodedFact};
+use guff_packages::immutable::{immutable_dir, released_goroot, ReleasedGoroot};
 use guff_packages::Package;
 use serde::{Deserialize, Serialize};
 use blake3::Hasher as Blake3;
@@ -1423,7 +1424,7 @@ fn graph_key_for_packages(packages: &[Arc<Package>]) -> Result<String, CacheErro
     use rayon::prelude::*;
     let mut pkgs: Vec<&Package> = packages.iter().map(|p| p.as_ref()).collect();
     pkgs.sort_by(|a, b| a.id.cmp(&b.id).then_with(|| a.pkg_path.cmp(&b.pkg_path)));
-    let goroot = released_goroot(&pkgs);
+    let goroot = released_goroot(pkgs.iter().copied());
 
     let digests: Vec<[u8; 32]> = pkgs
         .par_iter()
@@ -1442,110 +1443,6 @@ fn graph_key_for_packages(packages: &[Arc<Package>]) -> Result<String, CacheErro
         h.update(d);
     }
     Ok(hex_encode(&h.finalize()))
-}
-
-/// The GOROOT the graph's standard library was listed from, when it is a
-/// released toolchain (has a `VERSION` file).
-///
-/// Its `src/` files are keyed by path and [`Self::identity`] instead of
-/// size+mtime: a toolchain's sources only change when it is reinstalled. A
-/// GOROOT without `VERSION` is a source build (`gotip`, a Go contributor's
-/// master checkout) whose files are edited in place, and keeps the stat. A
-/// release-branch checkout does carry `VERSION`, so editing its `src/` in place
-/// goes unnoticed until `guff cache clean` — the trade the owner accepted for
-/// GOROOT in #323.
-struct ReleasedGoroot {
-    /// `$GOROOT/src`.
-    src: PathBuf,
-    /// `$GOROOT/VERSION` verbatim, then the size and mtime of `VERSION` and of
-    /// `bin/go`. The text alone misses a distro package that backports a fix
-    /// into the same directory under the same `VERSION` (Debian's
-    /// `golang-1.NN`); a package update rewrites both files.
-    identity: String,
-}
-
-/// Find [`ReleasedGoroot`] from the graph itself — `runtime` is listed by
-/// every Go program and sits at `$GOROOT/src/runtime` — so the key follows
-/// whatever toolchain `go list` used rather than guff's own environment.
-///
-/// Standard-library packages have no `Module` unless the main module *is*
-/// `std` (linting inside `$GOROOT/src`), and then nothing is treated as
-/// immutable: those are the files being edited.
-fn released_goroot(pkgs: &[&Package]) -> Option<ReleasedGoroot> {
-    let runtime = pkgs
-        .iter()
-        .find(|p| p.pkg_path == "runtime" && p.module.is_none() && p.for_test.is_empty())?;
-    if runtime.dir.file_name()? != "runtime" {
-        return None;
-    }
-    let src = runtime.dir.parent()?;
-    if src.file_name()? != "src" {
-        return None;
-    }
-    let root = src.parent()?;
-    let version_file = root.join("VERSION");
-    let mut identity = fs::read_to_string(&version_file).ok()?;
-    if identity.trim().is_empty() {
-        return None;
-    }
-    let go_bin = root.join("bin").join(if cfg!(windows) { "go.exe" } else { "go" });
-    for f in [&version_file, &go_bin] {
-        // A missing `bin/go` (a GOROOT handed over without its binary) is
-        // part of the identity too, not a reason to fall back.
-        let (len, mtime) = fs::metadata(f).map_or((0, 0), |m| {
-            let mtime = m
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_nanos());
-            (u128::from(m.len()), mtime)
-        });
-        identity.push_str(&format!("\n{len} {mtime}"));
-    }
-    Some(ReleasedGoroot {
-        src: src.to_path_buf(),
-        identity,
-    })
-}
-
-/// The directory under which `pkg`'s files never change for a fixed path, if
-/// any: a non-main module extracted to the module cache
-/// (`.../<escaped path>@<version>`, read-only and checked against `go.sum`),
-/// or `$GOROOT/src` of a [`ReleasedGoroot`] for a standard-library package.
-///
-/// A module replaced by a local directory, a vendored one, and the main
-/// module all fail the `<path>@<version>` test and keep their stat, and so does
-/// a module-cache package whose directory is writable (`-modcacherw`). Files
-/// outside the directory (cgo's generated files in the build cache) do too.
-fn immutable_dir<'a>(pkg: &'a Package, goroot: Option<&'a ReleasedGoroot>) -> Option<&'a Path> {
-    match &pkg.module {
-        Some(m) => {
-            if m.main || m.version.is_empty() || m.replace.is_some() {
-                return None;
-            }
-            // `module.EscapeVersion` is the same escaping as the path's
-            // (`v1.0.0-RC1` is extracted to `@v1.0.0-!r!c1`).
-            let want = format!(
-                "{}@{}",
-                guff_golist::escape_path(&m.path)?,
-                guff_golist::escape_path(&m.version)?
-            );
-            if !m.dir.ends_with(Path::new(&want)) {
-                return None;
-            }
-            // Go extracts modules read-only (dirs 0555, files 0444). A
-            // writable package directory means `-modcacherw` (or a manual
-            // chmod): the user may be editing a dependency in place to debug
-            // it, so its files keep the stat. One stat per package instead of
-            // one per file.
-            let writable = fs::metadata(&pkg.dir).map_or(true, |md| !md.permissions().readonly());
-            (!writable).then_some(m.dir.as_path())
-        }
-        None => {
-            let g = goroot?;
-            pkg.dir.starts_with(&g.src).then_some(g.src.as_path())
-        }
-    }
 }
 
 /// One package's share of [`graph_key_for_packages`]: its id/path, sorted

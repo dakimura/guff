@@ -18,6 +18,7 @@ use blake3::Hasher as Blake3;
 use guff_types::{WorkerOverlays, SEED_OVERLAY_SCHEMA};
 
 use crate::package::Package;
+use crate::source_hints::SourceHints;
 
 /// Env var: set to `0`/`false`/`off` to disable seed persistence. Unset or any
 /// other value leaves it **enabled** (default ON).
@@ -122,6 +123,89 @@ pub fn pkg_self_hash_from_sources(pkg_path: &str, sources: &[(PathBuf, Vec<u8>)]
     hex_encode(h.finalize().as_bytes())
 }
 
+/// The seed key of `pkg` compiled from `files` when every file sits under its
+/// [`immutable_dir`](crate::immutable::immutable_dir): the
+/// [`pkg_immutable_self_hash`] of the paths, with the GOROOT identity for a
+/// standard-library package. `None` means the package is keyed by content
+/// ([`pkg_self_hash_from_sources`]).
+pub fn immutable_seed_hash(
+    pkg: &Package,
+    files: &[PathBuf],
+    goroot: Option<&crate::immutable::ReleasedGoroot>,
+) -> Option<String> {
+    let dir = crate::immutable::immutable_dir(pkg, goroot)?;
+    // cgo's generated files sit in the build cache, outside `dir`.
+    if !files.iter().all(|f| f.starts_with(dir)) {
+        return None;
+    }
+    let goroot_identity = pkg
+        .module
+        .is_none()
+        .then(|| goroot.map(|g| g.identity.as_str()))
+        .flatten();
+    Some(pkg_immutable_self_hash(&pkg.pkg_path, files, goroot_identity))
+}
+
+/// Self hash of a package whose files sit under an
+/// [`immutable_dir`](crate::immutable::immutable_dir), built from the paths
+/// alone so a seed hit does not read the sources (PERF V9-98).
+///
+/// The directory is `<escaped module path>@<version>` in the module cache, so a
+/// path names one version's bytes; for a standard-library package
+/// `goroot_identity` (the [`ReleasedGoroot`](crate::immutable::ReleasedGoroot)
+/// identity) stands in for the toolchain the path does not name. The file list
+/// is part of the key because build constraints, and whether the package's
+/// `_test.go` files are compiled into the seed, choose it.
+///
+/// The leading line keeps these keys apart from [`pkg_self_hash`]'s.
+pub fn pkg_immutable_self_hash(
+    pkg_path: &str,
+    files: &[PathBuf],
+    goroot_identity: Option<&str>,
+) -> String {
+    let mut files: Vec<&PathBuf> = files.iter().collect();
+    files.sort();
+    let mut h = Blake3::new();
+    h.update(b"immutable package hash\n");
+    h.update(format!("pkgpath {pkg_path}\n").as_bytes());
+    if let Some(id) = goroot_identity {
+        h.update(format!("goroot {}\n", id.len()).as_bytes());
+        h.update(id.as_bytes());
+        h.update(b"\n");
+    }
+    for f in files {
+        h.update(format!("file {}\n", f.to_string_lossy()).as_bytes());
+    }
+    hex_encode(h.finalize().as_bytes())
+}
+
+/// [`SourceHints`] of `sources`, one byte per file in sorted-path order: the
+/// trailer an overlay file carries so a seed hit that never read the sources
+/// can still answer the consumers' probes ([`record_hints`]).
+pub fn hint_bytes(sources: &[(PathBuf, Vec<u8>)]) -> Vec<u8> {
+    let mut files: Vec<&(PathBuf, Vec<u8>)> = sources.iter().collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files.iter().map(|(_, src)| SourceHints::of(src).bits()).collect()
+}
+
+/// Record the hints an overlay file carried for `files` (the package's seed
+/// files, any order). Nothing is recorded when the count differs from the
+/// file list (a file was unreadable when the overlay was written): the
+/// consumers then read the files themselves, as for any unrecorded path.
+pub fn record_hints(files: &[PathBuf], hints: &[u8]) {
+    if files.len() != hints.len() {
+        return;
+    }
+    let mut files: Vec<&PathBuf> = files.iter().collect();
+    files.sort();
+    crate::source_hints::record_bits(
+        files
+            .into_iter()
+            .zip(hints)
+            .map(|(f, &b)| (f.as_path(), SourceHints::from_bits(b))),
+    );
+}
+
 /// Inputs that identify the seed prefix a worker overlay was built against.
 #[derive(Debug, Clone)]
 pub struct BaseFingerprintInput<'a> {
@@ -178,11 +262,15 @@ pub fn base_fingerprint_extend(prev: &str, path: &str, self_hash: &str) -> Strin
 /// The `.sealed` infix names the file format of [`write_sealed`]
 /// (payload + [`seal_footer`]). Files from a binary that wrote the unsealed
 /// form under `….v{N}.bin` are never opened, rather than opened and deleted as
-/// corrupt.
+/// corrupt. The `.h{N}` infix names the payload layout of [`with_hints`] (the
+/// overlay followed by its hint trailer) and the meaning of its bits
+/// ([`crate::source_hints::BITS_VERSION`]); files written before it, or with
+/// other bits, are never opened either.
 pub fn overlay_path(seed_dir: &Path, path: &str, self_hash: &str, base_fp: &str) -> PathBuf {
     let path_key = hex_encode(blake3::hash(path.as_bytes()).as_bytes());
     seed_dir.join(format!(
-        "{path_key}.{self_hash}.{base_fp}.v{SEED_OVERLAY_SCHEMA}.sealed.bin"
+        "{path_key}.{self_hash}.{base_fp}.v{SEED_OVERLAY_SCHEMA}.h{}.sealed.bin",
+        crate::source_hints::BITS_VERSION
     ))
 }
 
@@ -221,12 +309,15 @@ fn unseal(bytes: &[u8]) -> Option<&[u8]> {
 /// rebuild's write (which never replaces an existing file) can land. If the
 /// file was in fact still being written by a concurrent run, that run's entry
 /// is lost — the cache is best-effort and the next run writes it again.
+///
+/// Returns the overlay and the hint trailer it was written with
+/// ([`with_hints`]).
 pub fn load_overlay(
     seed_dir: &Path,
     path: &str,
     self_hash: &str,
     base_fp: &str,
-) -> Option<WorkerOverlays> {
+) -> Option<(WorkerOverlays, Vec<u8>)> {
     let file = overlay_path(seed_dir, path, self_hash, base_fp);
     let bytes = match fs::read(&file) {
         Ok(b) => b,
@@ -239,8 +330,11 @@ pub fn load_overlay(
             return None;
         }
     };
-    match unseal(&bytes).map(WorkerOverlays::decode) {
-        Some(Ok(o)) => Some(o),
+    let decoded = unseal(&bytes)
+        .and_then(split_hints)
+        .map(|(overlay, hints)| (WorkerOverlays::decode(overlay), hints));
+    match decoded {
+        Some((Ok(o), hints)) => Some((o, hints.to_vec())),
         _ => {
             let _ = fs::remove_file(&file);
             None
@@ -259,11 +353,32 @@ pub fn save_overlay(
     self_hash: &str,
     base_fp: &str,
     overlay: &WorkerOverlays,
+    hints: &[u8],
 ) {
     let Ok(bytes) = overlay.encode() else {
         return;
     };
-    write_sealed(&overlay_path(seed_dir, path, self_hash, base_fp), &seal(bytes));
+    write_sealed(
+        &overlay_path(seed_dir, path, self_hash, base_fp),
+        &seal(with_hints(bytes, hints)),
+    );
+}
+
+/// The payload of an overlay file: the encoded overlay, then `hints`
+/// ([`hint_bytes`]), then the hint count as a u32 LE.
+pub fn with_hints(mut overlay: Vec<u8>, hints: &[u8]) -> Vec<u8> {
+    let n = u32::try_from(hints.len()).unwrap_or(0);
+    overlay.extend_from_slice(&hints[..n as usize]);
+    overlay.extend_from_slice(&n.to_le_bytes());
+    overlay
+}
+
+/// Split a [`with_hints`] payload into (encoded overlay, hints).
+fn split_hints(payload: &[u8]) -> Option<(&[u8], &[u8])> {
+    let body = payload.len().checked_sub(4)?;
+    let n = u32::from_le_bytes(payload[body..].try_into().ok()?) as usize;
+    let cut = body.checked_sub(n)?;
+    Some((&payload[..cut], &payload[cut..body]))
 }
 
 /// Append [`seal_footer`] to an encoded overlay payload, producing the exact
@@ -485,11 +600,12 @@ mod tests {
     #[test]
     fn write_then_load_roundtrips_and_creates_the_directory() {
         let dir = scratch_dir("roundtrip").join("nested").join("seed");
-        let bytes = sample_overlay().encode().unwrap();
+        let bytes = with_hints(sample_overlay().encode().unwrap(), &[3, 0, 1]);
         let path = overlay_path(&dir, KEY.0, KEY.1, KEY.2);
         write_overlay_bytes(&path, &bytes);
         assert_eq!(unseal(&fs::read(&path).unwrap()), Some(&bytes[..]));
-        assert!(load_overlay(&dir, KEY.0, KEY.1, KEY.2).is_some());
+        let (_, hints) = load_overlay(&dir, KEY.0, KEY.1, KEY.2).unwrap();
+        assert_eq!(hints, [3, 0, 1]);
         assert!(path.exists(), "a hit keeps the file");
         let _ = fs::remove_dir_all(dir.parent().unwrap().parent().unwrap());
     }
@@ -502,7 +618,7 @@ mod tests {
     fn unfinished_files_are_misses_and_are_removed() {
         let dir = scratch_dir("unfinished");
         let path = overlay_path(&dir, KEY.0, KEY.1, KEY.2);
-        save_overlay(&dir, KEY.0, KEY.1, KEY.2, &sample_overlay());
+        save_overlay(&dir, KEY.0, KEY.1, KEY.2, &sample_overlay(), &[]);
         let full = fs::read(&path).unwrap();
         assert!(full.len() > SEAL_LEN);
         let mut shapes: Vec<Vec<u8>> = (0..full.len()).map(|n| full[..n].to_vec()).collect();
@@ -521,7 +637,7 @@ mod tests {
             assert!(!path.exists(), "shape {i} left behind");
         }
         // After the removal the rebuild's write lands and hits again.
-        save_overlay(&dir, KEY.0, KEY.1, KEY.2, &sample_overlay());
+        save_overlay(&dir, KEY.0, KEY.1, KEY.2, &sample_overlay(), &[]);
         assert!(load_overlay(&dir, KEY.0, KEY.1, KEY.2).is_some());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -550,8 +666,16 @@ mod tests {
         let legacy = dir.join(name.replace(".sealed.bin", ".bin"));
         assert_ne!(legacy, sealed);
         fs::write(&legacy, sample_overlay().encode().unwrap()).unwrap();
+        // Sealed files without the hint trailer (before V9-98) sit under the
+        // name without the `.h{N}` infix.
+        let infix = format!(".h{}.sealed.bin", crate::source_hints::BITS_VERSION);
+        assert!(name.ends_with(&infix));
+        let no_hints = dir.join(name.replace(&infix, ".sealed.bin"));
+        assert_ne!(no_hints, sealed);
+        fs::write(&no_hints, seal(sample_overlay().encode().unwrap())).unwrap();
         assert!(load_overlay(&dir, KEY.0, KEY.1, KEY.2).is_none());
         assert!(legacy.exists());
+        assert!(no_hints.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -563,7 +687,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let path = overlay_path(&dir, KEY.0, KEY.1, KEY.2);
         fs::write(&path, b"someone else's").unwrap();
-        save_overlay(&dir, KEY.0, KEY.1, KEY.2, &sample_overlay());
+        save_overlay(&dir, KEY.0, KEY.1, KEY.2, &sample_overlay(), &[]);
         assert_eq!(fs::read(&path).unwrap(), b"someone else's");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -575,7 +699,7 @@ mod tests {
     #[test]
     fn writer_lands_every_file_of_every_batch() {
         let dir = scratch_dir("writer").join("seed");
-        let payload = sample_overlay().encode().unwrap();
+        let payload = with_hints(sample_overlay().encode().unwrap(), &[]);
         let keys: Vec<String> = (0..5).map(|i| format!("example.com/p{i}")).collect();
         let w = OverlayWriter::spawn();
         w.submit(Vec::new());
@@ -605,5 +729,153 @@ mod tests {
         let a = overlay_path(dir, "example.com/a", "samehash", "samefp");
         let b = overlay_path(dir, "example.com/b", "samehash", "samefp");
         assert_ne!(a, b);
+    }
+
+    /// Which seed packages are keyed by their paths (and so never read on a
+    /// hit), one shape per branch of `immutable_dir` plus the seed's own
+    /// conditions, and which changes move the key (PERF V9-98).
+    #[test]
+    fn immutable_seed_hash_covers_each_shape() {
+        use crate::immutable::released_goroot;
+        use crate::package::Module;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let tmp = scratch_dir(&format!("immutable-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        let modcache = tmp.join("gomodcache");
+        let goroot = tmp.join("goroot");
+        let mkdir = |d: &Path| {
+            fs::create_dir_all(d).unwrap();
+            d.to_path_buf()
+        };
+        let set_readonly = |dir: &Path, ro: bool| {
+            let mut perm = fs::metadata(dir).unwrap().permissions();
+            perm.set_readonly(ro);
+            fs::set_permissions(dir, perm).unwrap();
+        };
+        let module = |path: &str, version: &str, dir: &Path, main: bool| Module {
+            path: path.into(),
+            version: version.into(),
+            dir: dir.to_path_buf(),
+            main,
+            ..Module::default()
+        };
+        let pkg = |pkg_path: &str, dir: &Path, m: Option<Module>| Package {
+            id: pkg_path.into(),
+            pkg_path: pkg_path.into(),
+            dir: dir.to_path_buf(),
+            module: m,
+            ..Package::default()
+        };
+        let files = |dir: &Path, names: &[&str]| -> Vec<PathBuf> {
+            names.iter().map(|n| dir.join(n)).collect()
+        };
+
+        // A module-cache package (read-only, `<escaped path>@<escaped version>`).
+        let rc_dir = mkdir(&modcache.join("example.com/!foo@v1.0.0-!r!c1"));
+        let rc_mod = module("example.com/Foo", "v1.0.0-RC1", &rc_dir, false);
+        set_readonly(&rc_dir, true);
+        let rc = pkg("example.com/Foo", &rc_dir, Some(rc_mod.clone()));
+        let rc_files = files(&rc_dir, &["a.go", "b.go"]);
+        let key = immutable_seed_hash(&rc, &rc_files, None).expect("module cache is immutable");
+        // File order does not matter; the file set does (build tags, tests).
+        let mut reversed = rc_files.clone();
+        reversed.reverse();
+        assert_eq!(immutable_seed_hash(&rc, &reversed, None).as_deref(), Some(key.as_str()));
+        let with_test = files(&rc_dir, &["a.go", "b.go", "a_test.go"]);
+        assert_ne!(immutable_seed_hash(&rc, &with_test, None).unwrap(), key);
+        // Another version of the same path is another directory, and key.
+        let v2_dir = mkdir(&modcache.join("example.com/!foo@v1.0.0"));
+        set_readonly(&v2_dir, true);
+        let v2 = pkg("example.com/Foo", &v2_dir, Some(module("example.com/Foo", "v1.0.0", &v2_dir, false)));
+        let v2_key = immutable_seed_hash(&v2, &files(&v2_dir, &["a.go", "b.go"]), None).unwrap();
+        assert_ne!(v2_key, key);
+        // Content-keyed hashes never collide with path-keyed ones.
+        assert_ne!(pkg_self_hash_from_sources("example.com/Foo", &[]), pkg_immutable_self_hash("example.com/Foo", &[], None));
+
+        // A file outside the module directory (cgo output) keeps the content key.
+        let mut cgo = rc_files.clone();
+        cgo.push(tmp.join("go-build").join("_cgo_gotypes.go"));
+        assert_eq!(immutable_seed_hash(&rc, &cgo, None), None);
+        // A writable package directory (`-modcacherw`) keeps the content key.
+        set_readonly(&rc_dir, false);
+        assert_eq!(immutable_seed_hash(&rc, &rc_files, None), None);
+        set_readonly(&rc_dir, true);
+        // A directory that is not the escaped `<path>@<version>`.
+        let unescaped = mkdir(&modcache.join("example.com/Foo@v1.0.0-RC1"));
+        set_readonly(&unescaped, true);
+        let mut m = rc_mod.clone();
+        m.dir = unescaped.clone();
+        let bad = pkg("example.com/Foo", &unescaped, Some(m));
+        assert_eq!(immutable_seed_hash(&bad, &files(&unescaped, &["a.go"]), None), None);
+        // The main module, a local replace, and a vendored copy (no version
+        // directory) keep the content key.
+        let main_dir = mkdir(&tmp.join("main"));
+        let main = pkg("example.com/main", &main_dir, Some(module("example.com/main", "", &main_dir, true)));
+        assert_eq!(immutable_seed_hash(&main, &files(&main_dir, &["m.go"]), None), None);
+        let local = mkdir(&tmp.join("local"));
+        let mut rep = module("example.com/r", "v0.1.0", &local, false);
+        rep.replace = Some(Box::new(module("../local", "", &local, false)));
+        let replaced = pkg("example.com/r", &local, Some(rep));
+        assert_eq!(immutable_seed_hash(&replaced, &files(&local, &["r.go"]), None), None);
+        let vendored_dir = mkdir(&main_dir.join("vendor/example.com/v"));
+        let vendored = pkg("example.com/v", &vendored_dir, Some(module("example.com/v", "v1.2.0", &vendored_dir, false)));
+        assert_eq!(immutable_seed_hash(&vendored, &files(&vendored_dir, &["v.go"]), None), None);
+
+        // The standard library of a released GOROOT: keyed by path and the
+        // toolchain identity.
+        let rt_dir = mkdir(&goroot.join("src/runtime"));
+        let os_dir = mkdir(&goroot.join("src/os"));
+        let runtime = pkg("runtime", &rt_dir, None);
+        let os = pkg("os", &os_dir, None);
+        let os_files = files(&os_dir, &["file.go"]);
+        assert!(released_goroot([&runtime, &os]).is_none(), "no VERSION: a source build");
+        assert_eq!(immutable_seed_hash(&os, &os_files, None), None);
+        fs::write(goroot.join("VERSION"), "go1.27.5\n").unwrap();
+        let g = released_goroot([&runtime, &os]).unwrap();
+        let std_key = immutable_seed_hash(&os, &os_files, Some(&g)).expect("released GOROOT");
+        fs::write(goroot.join("VERSION"), "go1.27.6\n").unwrap();
+        let g2 = released_goroot([&runtime, &os]).unwrap();
+        assert_ne!(immutable_seed_hash(&os, &os_files, Some(&g2)).unwrap(), std_key);
+        // ...but not when `std` is the main module (linting GOROOT/src).
+        let std_main = pkg("os", &os_dir, Some(module("std", "", &goroot.join("src"), true)));
+        assert_eq!(immutable_seed_hash(&std_main, &os_files, Some(&g2)), None);
+        // A module-cache key does not carry the GOROOT identity.
+        assert_eq!(immutable_seed_hash(&rc, &rc_files, Some(&g2)).as_deref(), Some(key.as_str()));
+
+        for d in [&rc_dir, &v2_dir, &unescaped] {
+            set_readonly(d, false);
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// The hints an overlay is written with come back on a hit and are
+    /// recorded for the files the hit did not read, in any file order; a count
+    /// that does not match the file list records nothing (PERF V9-98).
+    #[test]
+    fn hints_round_trip_through_the_overlay_file() {
+        use crate::source_hints::lookup;
+        let dir = scratch_dir("hints");
+        let src_dir = Path::new("/seed-hints-test/pkg");
+        let (a, b, c) = (src_dir.join("a.go"), src_dir.join("b.go"), src_dir.join("c.go"));
+        let sources = vec![
+            (c.clone(), b"package p\n// Deprecated: x\n".to_vec()),
+            (a.clone(), b"package p\n//go:fix inline\n".to_vec()),
+            (b.clone(), b"package p\n".to_vec()),
+        ];
+        let hints = hint_bytes(&sources);
+        assert_eq!(hints.len(), 3);
+        save_overlay(&dir, KEY.0, KEY.1, KEY.2, &sample_overlay(), &hints);
+        let (_, loaded) = load_overlay(&dir, KEY.0, KEY.1, KEY.2).unwrap();
+        assert_eq!(loaded, hints);
+
+        // One file short (unreadable when written): nothing is recorded.
+        record_hints(&[b.clone(), a.clone()], &loaded);
+        assert_eq!(lookup(&a), None);
+        record_hints(&[b.clone(), c.clone(), a.clone()], &loaded);
+        let got = |p: &Path| lookup(p).map(|h| (h.may_contain_go_fix(), h.may_contain_deprecated()));
+        assert_eq!(got(&a), Some((true, false)));
+        assert_eq!(got(&b), Some((false, false)));
+        assert_eq!(got(&c), Some((false, true)));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -10,6 +10,7 @@
 
 mod config;
 mod hash;
+pub mod immutable;
 mod debug;
 mod dedup;
 mod driver;

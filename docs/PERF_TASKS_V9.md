@@ -3651,7 +3651,7 @@ scout は V9-40 の「次の候補」（`modernize::run` の AST 走査）を推
 **付記（測り方の事故）**: 最初の profile では、`corpus/cache/prometheus` から `../../../target/profiling/guff` をコピーしました。`corpus/cache` は本体の checkout への symlink なので、このパスは本体側にある 9 月の古いバイナリを指します。その profile では sa1019 の `dep_facts` の `open` が 4% に見えましたが、現行コードでは source hint が効いています。読み出しは 1 run あたり約 414 本（どれも `Deprecated:` を含むファイル）だけでした。worktree でバイナリを指すときは、絶対パスを使ってください。
 
 **次の候補**（同じ profile。CPU 合計 6.54s）:
-- seed の `fs::read` の `open` 4.3%。依存のソースを読んで self-hash とパースに使っている仕事そのものです。seed overlay が hit する run でも鍵のために全ファイルを読みます。V9-91 と同じく module cache を不変とみなせば、hit 時は読まずに済むかもしれません。ただし、キャッシュの意味論の変更なので未測定です。
+- seed の `fs::read` の `open` 4.3%。依存のソースを読んで self-hash とパースに使っている仕事そのものです。seed overlay が hit する run でも鍵のために全ファイルを読みます。V9-91 と同じく module cache を不変とみなせば、hit 時は読まずに済むかもしれません。ただし、キャッシュの意味論の変更なので未測定です。→ V9-98 で対応しました。
 - revive の `SharedFileRules::enter` 2.75%（self 0.53%）。
 - `underlying_depth` の self 1.56%。呼び出し元は SSA の builder・ctrlflow・testifylint などに散っています。→ V9-97 で対応しました。
 - `unparam` の `used.insert(id.name.clone())`（`crates/guff-style/src/unparam.rs:282`）も同じ形です。ただし prometheus の config では無効なので、測るなら unparam を有効にした repo で測ってください。→ V9-96 で対応しました。
@@ -3722,6 +3722,55 @@ V9-95 の「次の候補」の 3 つ目です。`underlying()` は、どの型�
 範囲は重ならず、全 8 ペアで同じ符号です。V9-52〜55 と同じ規模なので採用しました（基準は V9-55 の本文を参照）。
 
 **次の候補**: 呼び出し元の多くは、`underlying()` の直後に `arena.get(u)` で同じ型をもう一度引いています。`&TypeData` を直接返す版を作れば、その 1 回も省けます。ただし、呼び出し元は guff-types と guff-ssa だけで数百箇所あります。上限は今回の倍化の差（+1.2%）より小さいので、先に該当する呼び出し元を数えてください。
+
+### V9-98 — seed overlay が hit する run で、module cache と GOROOT の依存ソースを読まない（**完了 / 2026-12-20。seed hit の run の instructions は prometheus −8.0%、cluster-api −2.9%**）
+
+V9-95 の「次の候補」の 1 つ目です。source seed は依存の package ごとに、全ソースを読んで blake3 にかけ、その content hash を overlay cache の鍵にしていました。overlay が hit して parse も型検査も要らない run でも、鍵のために全ファイルを `open` + `read` していました。V9-95 の profile では、その `open` だけで CPU の 4.3% でした。
+
+**上限**: 先に「仕事を倍にして測る」手順（V9-80）で測りました。`resolve_one` で依存ソースをもう 1 回読み、hint の probe と self hash も 2 回目を `black_box` で計算する profiling ビルドです。prometheus（repo の config、`--no-cache`、seed は hit）で main 60.65〜60.68G に対して 64.23〜64.27G、**+5.9%** でした。
+
+**直し方**: V9-91 の述語（`immutable_dir` / `released_goroot`）を `crates/guff-packages/src/immutable.rs` に移しました。graph key（guff-runner）と seed の鍵が同じ述語を使います。移しただけで、graph key のバイト列は変わりません。seed の各 package は次のように鍵を作ります。
+
+- **パスで鍵を作る package**: 次の 2 つで、seed に入るファイルが全部 `immutable_dir` の下にあるもの。
+  - read-only の module cache（`<escape(path)>@<escape(version)>`）
+  - VERSION のある GOROOT の標準ライブラリ
+
+  鍵は `pkg_immutable_self_hash` で、`pkg_path` とソート済みのファイルパス、標準ライブラリなら GOROOT の identity から作ります。hit ならファイルを読みません。miss のときだけ読んで parse します。
+- **従来どおり content hash の package**: main module、local replace、vendor、`-modcacherw`、cgo の生成ファイルを含む package、VERSION の無い GOROOT です。
+
+**hint の永続化**: 読まない hit でも、govet `inline` と SA1019 は seed が記録する source hint（`go:fix` / `Deprecated:` の有無）を使って依存ファイルの読み出しを省いていました。そこで overlay ファイルの末尾に hint を 1 ファイル 1 バイト（ソート済みパスの順）で持たせました。読まない hit では、それを `source_hints::record_bits` で記録します。
+
+- ファイル名は `….v{N}.h{BITS_VERSION}.sealed.bin` です。古い形式のファイルは開きません。hint の bit を足すときは `source_hints::BITS_VERSION` を上げてください。上げないと、古いファイルが新しい bit を「無い」と読みます。
+- miss で読めなかったファイルがあるとき、パスの鍵ではそれを区別できません。そこで、パスの鍵の package では overlay を保存しません（事前レビューの指摘）。hit で hint の数がファイル数と合わないときは、miss として扱ってファイルを消します。
+
+**意味論**: V9-91 と同じく、#323 でオーナーが選んだ option 2（module cache と released GOROOT はその場で編集されない）の範囲です。module cache の依存を手で書き換えて調べるときは、chmod で dir を書き込み可能にしてください。書き込み可能な dir は content hash に戻ります。`--no-cache` は seed cache を止めないので、`GUFF_SEED_PERSIST=0` を使ってください。
+
+**fixture**: 出力を変えない変更なので、golden は足していません。`seed_cache` に単体テストを 2 つ足しました。
+
+- `immutable_seed_hash_covers_each_shape`:
+  - パスで鍵を作る側: module cache（版の escape `v1.0.0-!r!c1`）、ファイル順に依存しないこと、`_test.go` の有無と版違いで鍵が変わること、released GOROOT（VERSION を変えると鍵が変わる）
+  - content hash に戻る側: cgo の生成ファイル、`-modcacherw`、escape されていない dir、main、local replace、vendor、VERSION の無い GOROOT、`std` が main module
+- `hints_round_trip_through_the_overlay_file`: hint の往復、順序、数の不一致
+
+**同一性**: repo の config で、corpus の 12 repo（cluster-api・lnd・go-ethereum・syncthing・tailscale・helm・argo-cd・cert-manager・caddy・gitea・traefik・prometheus）の出力を main と比べました。新しい GUFF_CACHE で、次の 3 通りを測っています。
+
+- cold（seed miss）
+- warm（`--no-cache`、seed 全 hit。例: prometheus hits=1603 misses=0）
+- issue cache も warm
+
+sort 後の md5 は全 repo・全形で main と一致しました。例外は argo-cd の issue cache warm の 1 形だけです。repo の config の timeout で、main の cold は 0 行になります。warm だけが時間内に終わるので、比較になっていません。
+
+実測（`/usr/bin/time -l`、repo のフル config、`./...`、`--no-cache`、profiling ビルド 2 本。各バイナリを 3 回続けて走らせて 1 回目を捨て、順序を入れ替えて 2 ラウンド）。
+
+| | main | after | Δ |
+|---|---:|---:|---:|
+| prometheus（seed hit） | 60.66〜60.70G / 1.23〜1.30s | 55.77〜55.85G / 1.12〜1.18s | **instructions −8.0%、wall −9%** |
+| cluster-api（seed hit） | 95.11〜95.15G / 1.70〜1.77s | 92.39〜92.43G / 1.66〜1.70s | **instructions −2.9%** |
+| prometheus cold（新しい GUFF_CACHE） | 89.17〜89.19G | 88.54〜88.55G | −0.7% |
+
+効果は上限（+5.9%）より大きく出ました。構造変更では、連鎖して消える仕事（`source_stash` の take、`PathBuf` の複製、miss の判定）が倍化では測れないためです（memory の perf-upper-bound の付記と同じです）。peak RSS は両側とも 1.18〜1.23 GiB（warm）の揺れの範囲で、差は出ていません。読まない hit では、listing が stash したバイト列が seed で取られずに残ります。ただし、`release()` で型検査の終わりに捨てられるので、analyze の peak には載りません。
+
+**次の候補**: 残る候補は V9-95 の付記の revive `SharedFileRules::enter`（2.75%）と、V9-97 の付記の `underlying()` + `arena.get` の統合です。この変更の後で、seed hit の run の profile を取り直してから選んでください。
 
 ## 4. 次のセッションへの引き継ぎ
 
