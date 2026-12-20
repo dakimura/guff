@@ -1,0 +1,143 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh dupword-groups
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/dupword-groups/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/groups/bom.go
++++ b/groups/bom.go
+@@ -1,5 +1,5 @@
+-﻿package groups
++package groups
+ 
+ // bom ends with yes
+-// yes cross bom
+-var B2 = 1 // no no
+\ No newline at end of file
++// cross bom
++var B2 = 1 // no
+--- a/groups/crlf.go
++++ b/groups/crlf.go
+@@ -1,7 +1,7 @@
+ package groups
+ 
+ // crlf ends with up
+-// up cross crlf
++// cross crlf
+ var C = 1 // so
+ // so separate
+-/* x x */
++/* x */
+--- a/groups/groups.go
++++ b/groups/groups.go
+@@ -1,9 +1,9 @@
+ package groups
+ 
+-import "fmt" // the the import
++import "fmt" // the import
+ 
+ // Standalone lines form one group: foo the
+-// the bar is reported across the lines.
++// bar is reported across the lines.
+ func A() {
+ 	x := 1 // trailing ends with the
+ 	// the next line is its own group, so no cross-line finding.
+@@ -15,32 +15,32 @@
+ 
+ 	// and this starts a new group.
+ 	fmt.Println("a") /* same line one */ /* one more on the same line */
+-	// a a duplicate inside one comment.
++	// a duplicate inside one comment.
+ }
+ 
+ /* block ends with that
+-*/
++ */
+ // that line follows the multi-line block in one group.
+ func B() int {
+ 	return 1 /* trailing after
+-	return */ // the the inline
++	return */ // the inline
+ 	// still inside the group? ends with go
+ }
+ 
+-// go go at the end of a body
++// go at the end of a body
+ var _ = func() int {
+ 	// inner ends with to
+-	// to inner continued
++	// inner continued
+ 	return 2
+-}() // call call trailing
++}() // call trailing
+ 
+ const (
+ 	// c1 doc ends with of
+-	c1 = 1 // of of trailing
+-	// c2 is is detached
++	c1 = 1 // of trailing
++	// c2 is detached
+ 	c2 = 2
+ )
+ 
+ /* one */ /* one */
+ // last comment ends with it
+-// it closes the file
++// closes the file
+--- a/groups/groups_test.go
++++ b/groups/groups_test.go
+@@ -3,14 +3,14 @@
+ import "fmt"
+ 
+ func ExampleA() {
+-	fmt.Println("hi hi")
++	fmt.Println("hi")
+ 	// Output:
+ 	// hi hi
+ }
+ 
+ func ExampleB() {
+ 	fmt.Println("x")
+-	// note note before output
++	// note before output
+ 	// Output:
+ 	// x x
+ }
+--- a/groups/lined.go
++++ b/groups/lined.go
+@@ -1,15 +1,15 @@
+ package groups
+ 
+ // before ends with be
+-// be the directive
++// the directive
+ func L() {
+ //line gen.y:40
+-	// after the the directive
++	// after the directive
+ 	x := 1 // trailing ends with so
+ 	// so separate group
+ 	_ = x
+ }
+ 
+-/*line gen.y:90*/ // block directive then dup dup
++/*line gen.y:90*/ // block directive then dup
+ // ends with we
+-// we cross here
++// cross here
+--- a/groups/unicode.go
++++ b/groups/unicode.go
+@@ -2,7 +2,7 @@
+ 
+ var é = 1 // é ends with na
+ 
+-// na na unicode group
++// na unicode group
+ // ends with ok
+-// ok cross unicode
++// cross unicode
+ func U() int { return é }

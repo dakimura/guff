@@ -1,0 +1,30 @@
+# Golden case: dupword over every shape of how go/parser groups comments
+# (PERF_TASKS_V9 §V9-103 moved dupword off a full re-parse onto a comment-only
+# byte scan with go/parser's grouping; this pins the output of both).
+#
+# The cross-line check runs only within a group, so the shapes are the group
+# boundaries: a comment trailing code starts a group that takes only comments
+# on its own line, a blank line or any token ends a group, a multi-line
+# `/* */` extends it, and an example's `// Output:` skips a group only when it
+# is the group's first comment. Plus `//line` directives, non-ASCII code
+# (the scanner fallback), a BOM with no final newline, CRLF, and a cgo file
+# (the pass reads the cooked file, whose //line directives map back here).
+#
+# Not here: a multi-line `/* */` with CRLF line endings. Its text has the CRs
+# stripped, so `c.End()` falls short of the real end and upstream's own --fix
+# leaves `/* x *//`, a tree that does not compile (guff writes the same bytes);
+# the fix tier cannot record that.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - dupword
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -1,0 +1,13 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# Each file is a set of comment-group boundaries dupword's cross-line check
+# must respect (see config.yml).
+
+groups/groups.go       crates/guff-comment/tests/testdata/dupword-groups/groups.go
+groups/groups_test.go  crates/guff-comment/tests/testdata/dupword-groups/groups_test.go
+groups/lined.go        crates/guff-comment/tests/testdata/dupword-groups/lined.go
+groups/unicode.go      crates/guff-comment/tests/testdata/dupword-groups/unicode.go
+groups/bom.go          crates/guff-comment/tests/testdata/dupword-groups/bom.go
+groups/crlf.go         crates/guff-comment/tests/testdata/dupword-groups/crlf.go
+groups/cgo.go          crates/guff-comment/tests/testdata/dupword-groups/cgo.go
