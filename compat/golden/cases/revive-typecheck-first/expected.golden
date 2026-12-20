@@ -6,6 +6,7 @@
 
 # golangci-lint: 2.16.0
 
+atomiccg/cg.go:13:2:revive:warning:atomic: direct assignment to atomic value
 atomicpkg/at.go:20:2:revive:warning:atomic: direct assignment to atomic value
 atomicpkg/at.go:21:2:revive:warning:atomic: direct assignment to atomic value
 atomicpkg/at.go:22:2:revive:warning:atomic: direct assignment to atomic value
