@@ -359,7 +359,7 @@ fn collect_comments(src: &[u8], pass_file: &File) -> Vec<CommentGroup> {
 /// the statements' own first and last tokens), so the groups scanned there are
 /// the whole file's groups, comment for comment. The one token that does *not*
 /// end a group is a semicolon: when the first or last statement is an explicit
-/// `;` (an `EmptyStmt`, labelled or not), a group may run across it, so the whole block is
+/// `;` (see [`is_semicolon`]), a group may run across it, so the whole block is
 /// scanned instead — from `{`, which ends a group as well.
 fn block_comments(src: &[u8], pass_file: &File, block: &BlockStmt) -> Option<Vec<CommentGroup>> {
     let (first, last) = (block.list.first()?, block.list.last()?);
@@ -387,12 +387,16 @@ fn block_comments(src: &[u8], pass_file: &File, block: &BlockStmt) -> Option<Vec
     Some(groups)
 }
 
-/// An `EmptyStmt`, bare or labelled (`L: ;`): a statement whose last token
-/// may be a `;`, which does not end a comment group.
+/// A statement whose last token may be a `;`, which does not end a comment
+/// group: an `EmptyStmt`, bare or labelled (`L: ;`), or a `case` / `select`
+/// clause whose body ends in one (a clause ends where its last statement
+/// does).
 fn is_semicolon(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::EmptyStmt(_) => true,
         Stmt::LabeledStmt(l) => is_semicolon(&l.stmt),
+        Stmt::CaseClause(c) => c.body.last().is_some_and(is_semicolon),
+        Stmt::CommClause(c) => c.body.last().is_some_and(is_semicolon),
         _ => false,
     }
 }
@@ -626,6 +630,27 @@ func nested() {
 	}
 }
 
+func clauses(x int, c chan int) {
+	switch x { case 1: /* a
+	*/ ;
+	// b
+	}
+	switch x { case 1: /* a
+	*/ ; // b
+
+	}
+	select { default: /* a
+	*/ ;
+	// b
+	}
+	switch x {
+	case 1:
+		g()
+	// after the clause
+
+	}
+}
+
 func directive() {
 
 //line other.go:100
@@ -658,7 +683,7 @@ func g() {}
             }
             true
         });
-        assert_eq!(blocks.len(), 13);
+        assert_eq!(blocks.len(), 18);
 
         let (mut scanned, mut with_findings) = (0, 0);
         for b in blocks {
@@ -691,7 +716,7 @@ func g() {}
             assert_eq!(key(&a), key(&c), "findings of block at {:?}", b.lbrace);
             with_findings += usize::from(!a.is_empty());
         }
-        assert_eq!(scanned, 12);
+        assert_eq!(scanned, 17);
         assert!(with_findings >= 6, "{with_findings}");
     }
 }
