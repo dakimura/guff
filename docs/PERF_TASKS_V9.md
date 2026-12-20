@@ -3857,6 +3857,58 @@ gocritic は、有効な checker ごとに同じ call の `call_name(..).or_else
 
 **次の候補**: V9-99 の残り 2 つ（gocritic・revive のコメントスキャン共有、再パース群）。
 
+### V9-101 — コメントだけが要るスキャンは、Scanner を回さずバイト列を 1 回なめる（**完了 / 2026-12-20。repo のフル config で prometheus −1.6%、cluster-api ±0**）
+
+V9-99 の「次の候補」の 1 つ目です。scout は gocritic と revive のスキャンを package ごとに 1 回へ共有する案を出していました。しかし、corpus の repo の config で両方（gocritic とrevive `comment-spacings`）を有効にしているのは約 120 本中 6 本だけでした（prometheus・cometbft・fiber・jaeger・nerdctl・telegraf）。共有しても、ほとんどの repo で節約は 0 です。
+
+main の prometheus（repo の config、`--no-cache`、seed hit）の profile では、2 本の包含は gocritic `scan_comment_groups` 1.06%、revive `scan_comments` 0.75% でした。どちらも中身の 55〜74% は `Scanner::scan` の self です（確保は 1 割程度）。つまり、全 rune を decode し、識別子を keyword 表で引き、literal を作る仕事そのものが重いということです。そこで、共有ではなく、スキャン自体を安くしました。
+
+**直し方**: `guff::scanner::comment_tokens(file, src)`（`crates/guff-ast/src/scanner/comments.rs`）を足しました。バイト列を 1 回なめて、各コメントについて次の 3 つを返します。
+
+- offset
+- `Scanner::scan` と同じ literal（CR の除去を含む）
+- 直前の非コメントトークンの offset（自動挿入されるセミコロンを含む）
+
+`file` を渡すと、その line table も Scanner と同じに埋めます。トークンを区別するのは、コメントの開始位置か「直前のトークン」を変えうるものだけです。
+
+- string、rune、raw string（中の `//`）
+- 識別子と keyword（行末のセミコロン挿入を決める）
+- 数値と演算子（トークンの開始位置を決める）
+
+次のものはモデル化せず、従来の Scanner に落とします。
+
+- literal とコメントの外にある非 ASCII（Unicode 識別子、BOM、不正な文字）
+- `line ` で始まるコメント（`//line` directive の候補）
+
+gocritic の `scan_comment_groups`、revive の `scan_comments` と `scan_comment_groups` は、この関数の上に書き直しました。「前のコメント以降にトークンがあったか」は、`prev_tok < 前のコメントの offset` で判定します。
+
+**fixture**: 出力を変えない変更なので、golden は足していません。単体テストで、Scanner を回す版（`scanned_comment_tokens`）との一致を確かめます。比べるのは、コメント、直前トークン、line table です。
+
+- `shapes_match_the_scanner`: 次の形と、fallback する 7 形です。
+  - 末尾コメント、複数行の `/* */`、raw string の後のコメント
+  - 文字列中の `//` とエスケープ、閉じていない string／rune／raw string／コメント
+  - `++`／`--`／`<-`／`&^=`、`0x1e+2`／`1e+2`／`.5i`
+  - `break`／`return` などの keyword、不正な ASCII 文字、CRLF、NUL、不正な UTF-8
+- `random_soups_match_the_scanner`: 断片 70 種をつないだ乱択の 20,000 入力です。
+
+開発中に、corpus の全 .go ファイル 300,609 本でも一致を確かめました（一時テスト。fast 側で処理したのは 300,473 本）。
+
+**同一性**: corpus の repo で、出力を main と比べました。sort 後の内容は全組で一致しました。
+
+- gocritic `enable-all` と revive `comment-spacings`・`redundant-build-tag`・`if-return` の config で 18 repo（35,000 行強）
+- gocritic のグループ経路を通る 2 config で各 12 repo。`enable-all` は全体を再パースするので、グループの経路を通りません。
+  - `commentFormatting`・`todoCommentWithoutDetail`・`whyNoLint`（グループだけ）
+  - 上の 3 つに `deprecatedComment`・`codegenComment`・`commentedOutImport` を足したもの（decl の再パースとグループ）
+
+実測（instructions retired、repo の config、`./...`、`--no-cache`、seed hit、profiling ビルド 2 本。各 3 連続で 1 回目を捨て、2 ラウンド）:
+
+| repo | main | after | Δ |
+|---|---:|---:|---:|
+| prometheus | 52.193〜52.235G | 51.367〜51.418G | **−1.6%** |
+| cluster-api | 84.628〜84.671G | 84.583〜84.657G | ±0（gocritic のコメント check も comment-spacings も無効） |
+
+**次の候補**: whitespace の `collect_comments`（V9-99 の隙間スキャン）も Scanner を回しています。ただし、対象は候補ブロックの隙間だけなので、効果は小さいはずです。再パース群（godot `reparse_with_mode` 0.93%、gocritic `reparse_with_comments`、revive exported・blank_imports）は残っています。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

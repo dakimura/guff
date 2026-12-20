@@ -11,7 +11,7 @@ use guff::ast::{
 };
 use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::position::FileSet;
-use guff::scanner::{Scanner, SCAN_COMMENTS};
+use guff::scanner::comment_tokens;
 use guff::token::Token;
 use guff_analysis::Pass;
 use guff_types::arena::TypeData;
@@ -516,35 +516,16 @@ pub fn scan_comments(pass: &Pass<'_>, index: usize) -> Option<Vec<ScannedComment
         }
     };
 
-    // Scan against a private File so the shared FileSet's line table is not
-    // touched, then convert each offset into the pass's position space.
-    let scratch = FileSet::new();
-    let sfile = scratch.add_file(
-        path.file_name()?.to_str()?,
-        scratch.base(),
-        src.len() as i64,
-    );
+    // Only the comment tokens (PERF_TASKS_V9 §V9-101), at byte offsets that
+    // convert into the pass's position space.
     let target = pass.fset().file(pass.files().get(index)?.pos())?;
-
-    let mut s: Scanner<'_> = Scanner::new();
-    s.init(Arc::clone(&sfile), src, None, SCAN_COMMENTS);
     let mut out = Vec::new();
-    loop {
-        let (pos, tok, lit) = s.scan();
-        match tok {
-            Token::EOF => break,
-            Token::COMMENT => {
-                let offset = sfile.offset(pos);
-                if offset < 0 || offset > target.size() {
-                    continue;
-                }
-                out.push(ScannedComment {
-                    pos: target.pos(offset).0 as u32,
-                    text: lit.into_owned(),
-                });
-            }
-            _ => {}
+    for c in comment_tokens(None, src) {
+        let offset = c.offset as i64;
+        if offset > target.size() {
+            continue;
         }
+        out.push(ScannedComment { pos: target.pos(offset).0 as u32, text: c.text });
     }
     Some(out)
 }
@@ -566,43 +547,29 @@ pub fn scan_comment_groups(pass: &Pass<'_>, index: usize) -> Option<Vec<Vec<Scan
     let scratch = FileSet::new();
     let sfile = scratch.add_file(path.file_name()?.to_str()?, scratch.base(), src.len() as i64);
     let target = pass.fset().file(pass.files().get(index)?.pos())?;
-    let mut s: Scanner<'_> = Scanner::new();
-    s.init(Arc::clone(&sfile), src, None, SCAN_COMMENTS);
-    let line = |p: guff::Pos| sfile.position_for(p, false).line;
+    let line = |offset: usize| sfile.position_for(sfile.pos(offset as i64), false).line;
     let mut groups: Vec<Vec<ScannedComment>> = Vec::new();
-    let mut open = false; // the last group can still grow
-    let mut trailing = false; // ...and started after code on its line
+    let mut trailing = false; // the last group started after code on its line
     let mut last_end_line = 0i64;
-    let mut prev_tok_line = 0i64;
-    loop {
-        let (pos, tok, lit) = s.scan();
-        match tok {
-            Token::EOF => break,
-            Token::COMMENT => {
-                let offset = sfile.offset(pos);
-                if offset < 0 || offset > target.size() {
-                    continue;
-                }
-                let start = line(pos);
-                let end = start + lit.matches('\n').count() as i64;
-                let joins = open
-                    && if trailing { start == last_end_line } else { start <= last_end_line + 1 };
-                if !joins {
-                    groups.push(Vec::new());
-                    trailing = prev_tok_line == start;
-                }
-                groups.last_mut()?.push(ScannedComment {
-                    pos: target.pos(offset).0 as u32,
-                    text: lit.into_owned(),
-                });
-                open = true;
-                last_end_line = end;
-            }
-            _ => {
-                open = false;
-                prev_tok_line = line(pos);
-            }
+    let mut last: Option<usize> = None; // offset of the previous comment
+    for c in comment_tokens(Some(&sfile), src) {
+        let offset = c.offset as i64;
+        if offset > target.size() {
+            continue;
         }
+        // The last group can still grow when no token came after its last
+        // comment.
+        let open = last.is_some_and(|l| c.prev_tok.is_none_or(|p| p < l));
+        let start = line(c.offset);
+        let end = start + c.text.matches('\n').count() as i64;
+        let joins = open && if trailing { start == last_end_line } else { start <= last_end_line + 1 };
+        if !joins {
+            groups.push(Vec::new());
+            trailing = c.prev_tok.map_or(0, line) == start;
+        }
+        groups.last_mut()?.push(ScannedComment { pos: target.pos(offset).0 as u32, text: c.text });
+        last = Some(c.offset);
+        last_end_line = end;
     }
     Some(groups)
 }
