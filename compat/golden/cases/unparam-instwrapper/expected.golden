@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-instwrapper
+# Produced by running golangci-lint on compat/golden/cases/unparam-instwrapper/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+instwrapper/a.go:30:26:unparam::gunused - n is unused
+instwrapper/a.go:75:19:unparam::plain - result 0 (error) is always nil
+instwrapper/a.go:96:27:unparam::deadOnly - result 0 (error) is always nil
+instwrapper/a.go:111:28:unparam::viaHidden - result 0 (error) is always nil
+instwrapper/b.go:23:22:unparam::k - result 0 (T) is always nil
+instwrapper/b.go:59:20:unparam::(D).do - result 0 (error) is always nil
