@@ -107,30 +107,35 @@ pub fn line_pos(fset: &FileSet, file_pos: Pos, line: i64) -> Option<u32> {
 }
 
 /// Map a position from the comment-preserving **re-parse** back into the
-/// analysis `FileSet`, keeping the column.
+/// analysis `FileSet`.
 ///
-/// The two FileSets number positions independently, so the only shared
-/// coordinate is (line, column). Recovering just the line and taking
-/// `line_pos` — the line's *start* — reports column 1 for every doc comment,
-/// which is right only for declarations at the left margin. A doc comment
-/// inside a `const (` group is indented, and upstream reports where it actually
-/// begins: syncthing's `deviceid.go:22` is `:2` there and was `:1` here.
+/// The two FileSets number positions independently; the coordinate both
+/// parses share is the byte offset into the same source bytes (the reparse
+/// reads `source_bytes`, the bytes the pass's `File` was parsed from — the
+/// cooked file, for cgo). Reporting then goes through the pass's `FileSet`
+/// like every other linter's, `//line` handling included.
 ///
-/// Nothing could see it. godoclint's isolate fixture is a single top-level
-/// func, where both answers are 1, and the OSS/hunt comparison key has no
-/// column field at all (§1).
-///
-/// `Position::column` is a 1-based byte column and `line_start` a byte offset,
-/// so the arithmetic is exact rather than an approximation for ASCII.
+/// This used to bridge by (line, column) from `re_fset.position(pos)`, which
+/// is the *logical* line after a `//line` directive, looked up in the pass
+/// file's physical line table. Every cgo file (the cooked file is all `//line`
+/// directives) and any file with a `//line` reported on the wrong line, or
+/// lost the finding when the logical line ran past the file's end (golden
+/// `godoclint-line-directive`; dupword had the same defect, V9-103). The
+/// column is exact too: a doc comment inside a `const (` group is indented,
+/// and upstream reports where it actually begins (syncthing's
+/// `deviceid.go:22` is `:2`).
 pub fn reparsed_pos(
     fset: &guff::FileSet,
     file_pos: guff::Pos,
     re_fset: &guff::FileSet,
     pos: guff::Pos,
 ) -> Option<u32> {
-    let p = re_fset.position(pos);
-    let line_start = line_pos(fset, file_pos, p.line)?;
-    Some(line_start + u32::try_from(p.column.max(1) - 1).unwrap_or(0))
+    let offset = re_fset.file(pos)?.offset(pos);
+    let target = fset.file(file_pos)?;
+    if offset < 0 || offset > target.size() {
+        return None;
+    }
+    u32::try_from(target.pos(offset).0).ok()
 }
 
 /// Collect declaration doc comments (godot default `declarations` scope).
@@ -200,4 +205,47 @@ pub fn block_comments<'a>(fset: &FileSet, file: &'a File) -> Vec<&'a CommentGrou
         }
     }
     out
+}
+
+#[cfg(test)]
+mod reparsed_pos_tests {
+    use super::*;
+
+    fn func_doc_pos(f: &File, name: &str) -> guff::Pos {
+        for d in &f.decls {
+            if let Decl::FuncDecl(fd) = d {
+                if fd.name.name == name {
+                    return fd.doc.as_ref().expect("doc").pos();
+                }
+            }
+        }
+        panic!("no func {name}");
+    }
+
+    /// A `//line` directive moves the *logical* line (past the end of this
+    /// file, or onto an earlier line); the bridge must land on the physical
+    /// position, at the same column, in a FileSet with a different base.
+    #[test]
+    fn maps_by_offset_not_by_logical_line() {
+        let src: &[u8] = b"package p\n\n//line gen.y:400\n\n// F.\nfunc F() {}\n\n//line gen.y:2\n\nconst (\n\t// G.\n\tG = 1\n)\n\n// H.\nfunc H() {}\n";
+        let fset = FileSet::new();
+        let _pad = fset.add_file("pad.go", fset.base(), 100);
+        let file = parse_file(&fset, "a.go", src, COMMENTS_ONLY).unwrap();
+        let (re_fset, re) = reparse_with_comments(Path::new("a.go"), Some(src)).unwrap();
+        let target = fset.file(file.pos()).unwrap();
+
+        let f = reparsed_pos(&fset, file.pos(), &re_fset, func_doc_pos(&re, "F")).expect("F mapped");
+        assert_eq!(target.line_for(Pos(f as i64), false), 5);
+        assert_eq!(target.offset(Pos(f as i64)), 29);
+
+        let h = reparsed_pos(&fset, file.pos(), &re_fset, func_doc_pos(&re, "H")).expect("H mapped");
+        assert_eq!(target.line_for(Pos(h as i64), false), 15);
+
+        // The indented doc in the const group keeps its column.
+        let Decl::GenDecl(g) = &re.decls[1] else { panic!("const decl") };
+        let guff::ast::Spec::ValueSpec(vs) = &g.specs[0] else { panic!("value spec") };
+        let gp = reparsed_pos(&fset, file.pos(), &re_fset, vs.doc.as_ref().unwrap().pos()).unwrap();
+        assert_eq!(target.line_for(Pos(gp as i64), false), 11);
+        assert_eq!(target.offset(Pos(gp as i64)) - target.offset(target.line_start(11)), 1);
+    }
 }

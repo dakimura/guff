@@ -1,0 +1,26 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh godoclint-line-directive
+# Produced by running golangci-lint on compat/golden/cases/godoclint-line-directive/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+nodoc/n.go:21:0:godoclint::package should have a godoc ("nodoc")
+pkg/a.go:1:1:godoclint::package godoc should start with "Package lined "
+pkg/a.go:1:1:godoclint::package has more than one godoc ("lined")
+pkg/a.go:6:1:godoclint::godoc should start with symbol name ("Foo")
+pkg/a.go:9:1:godoclint::deprecation note should be formatted as "Deprecated: "
+pkg/a.go:14:6:godoclint::symbol should have a godoc ("Undocumented")
+pkg/a.go:18:1:godoclint::godoc has unused link ("unused")
+pkg/a.go:23:1:godoclint::godoc line is too long (88 > 77)
+pkg/a.go:26:1:godoclint::text "encoding/json.Marshal" should be replaced with "[encoding/json.Marshal]" to link to stdlib function
+pkg/a.go:30:2:godoclint::godoc line is too long (86 > 77)
+pkg/b.go:31:0:godoclint::package has more than one godoc ("lined")
+pkg/b.go:37:0:godoclint::godoc should start with symbol name ("Baz")
+pkg/cgo.go:8:1:godoclint::godoc should start with symbol name ("One")
+pkg/cgo.go:11:6:godoclint::symbol should have a godoc ("BareC")
+pkg/cgo.go:13:1:godoclint::deprecation note should be formatted as "Deprecated: "
+pkg/cgo.go:18:1:godoclint::godoc line is too long (89 > 77)
+pkg/cgo.go:21:1:godoclint::text "encoding/json.Marshal" should be replaced with "[encoding/json.Marshal]" to link to stdlib function
+pkg/cgo.go:24:1:godoclint::godoc has unused link ("nowhere")
