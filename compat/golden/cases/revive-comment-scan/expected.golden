@@ -1,0 +1,28 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-comment-scan
+# Produced by running golangci-lint on compat/golden/cases/revive-comment-scan/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+dens/a.go:2:1:revive:warning:comments-density: the file has a comment density of 63% (12 comment lines for 7 code lines) but expected a minimum of 90%
+dens/b.go:1:1:revive:warning:comments-density: the file has a comment density of 25% (1 comment lines for 3 code lines) but expected a minimum of 90%
+dens/crlf.go:1:1:revive:warning:comments-density: the file has a comment density of 57% (4 comment lines for 3 code lines) but expected a minimum of 90%
+lined/a.go:1:1:revive:warning:comments-density: the file has a comment density of 70% (14 comment lines for 6 code lines) but expected a minimum of 90%
+lined/b.go:31:0:revive:warning:comments-density: the file has a comment density of 64% (9 comment lines for 5 code lines) but expected a minimum of 90%
+lined/c.go:1:1:revive:warning:comments-density: the file has a comment density of 86% (6 comment lines for 1 code lines) but expected a minimum of 90%
+lined/plain.go:2:1:revive:warning:comments-density: the file has a comment density of 45% (13 comment lines for 16 code lines) but expected a minimum of 90%
+lines/crlf.go:1:1:revive:warning:comments-density: the file has a comment density of 38% (5 comment lines for 8 code lines) but expected a minimum of 90%
+lines/crlf.go:10:22:revive:warning:empty-lines: extra empty line at the start of a block
+lines/crlf.go:19:25:revive:warning:empty-lines: extra empty line at the end of a block
+lines/lined.go:1:1:revive:warning:comments-density: the file has a comment density of 33% (5 comment lines for 10 code lines) but expected a minimum of 90%
+lines/lined.go:100:0:revive:warning:empty-lines: extra empty line at the end of a block
+lines/lined.go:107:0:revive:warning:empty-lines: extra empty line at the start of a block
+lines/shapes.go:1:1:revive:warning:comments-density: the file has a comment density of 30% (13 comment lines for 31 code lines) but expected a minimum of 90%
+lines/shapes.go:11:23:revive:warning:empty-lines: extra empty line at the start of a block
+lines/shapes.go:17:22:revive:warning:empty-lines: extra empty line at the end of a block
+lines/shapes.go:47:38:revive:warning:empty-lines: extra empty line at the end of a block
+lines/shapes.go:47:38:revive:warning:empty-lines: extra empty line at the start of a block
+lines/shapes.go:67:11:revive:warning:empty-lines: extra empty line at the end of a block
+lines/shapes.go:67:11:revive:warning:empty-lines: extra empty line at the start of a block

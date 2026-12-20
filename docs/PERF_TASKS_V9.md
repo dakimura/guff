@@ -3970,6 +3970,34 @@ dupword を有効にしている corpus の config は 126 本中 15 本です�
 
 **次の候補**: gocritic と revive は、それぞれ同じ規則のグループ化（`scan_comment_groups`）を自前で持っています。`comment_groups` に寄せられます（挙動は同じはず。寄せるなら単体テストを残す）。再パースが残るのは godot・godoclint（decl の doc が要る）と revive の `blank_imports`・`empty_lines`・`comments_density`・`directives.rs` です。
 
+### V9-104 — revive の comments-density と empty-lines は再パースせず、コメントのスキャンで読む（**完了 / 2026-12-21。対象 2 rule だけの config の instructions −5.7%、gitea の repo config −1.0%**）
+
+V9-103 の「次の候補」の 1 つです。revive の `comments-density` と `empty-lines` は、どちらもファイルごとに `reparse_with_comments`（`COMMENTS_ONLY` のフルパース）を作り、`file.comments` を読んでいました。読むのはコメントだけで、AST は使いません。
+
+- `comments-density` は各グループの `Text()` の行数を数えます（上流 `len(strings.Split(group.Text(), "\n")) - 1`）。`guff::scanner::comment_groups` のグループから `CommentGroup` を組み、既存の `text()` で数えます。単体テスト `scanned_groups_match_the_parse` で、parser の `File.comments` とグループごとの text と行数が一致することを確かめます。
+- `empty-lines` はコメントの開始から終了（`Slash + len(Text)`、CR 除去後）までの行の集合です（上流は `file.CommentMap()` 全体を `file.ToPosition` で引く）。`comment_tokens` のバイトオフセットを pass の File に写して、ブロックの位置と同じ `line_of`（`//line` 適用後）で引きます。
+- 2 rule が全パースを要求するために付いていた `FULL_REPARSE_WANTED`（`exported`・`package-comments` の decl-only 再パースをフルに切り替える仕組み）は不要になったので外しました。
+
+**fixture**: golden case `revive-comment-scan`（20 keys、上流 2.16.0）。グループの切れ目（末尾コメント、空行）、`Text()` から落ちる directive（`//go:`・`//export`・`//extern`・`//line`）、複数行の `/* */`、コメントに見える文字列・raw string・rune、CRLF（`.gitattributes` で `-text`）、`//line` と `/*line*/`（`.go` 名へ）、`reparsed-lined` の `//line` ファイル。新版と main の両方が 20/20 です（挙動を変えない変更なので）。
+
+**golden に入れなかった既存の差**（main も同じ。別タスク）:
+- cgo ファイル: comments-density の行数が上流 14 に対して guff 17。golangci の revive はファイル名（`//line` 適用後＝元の `cgo.go`）からソースを読み直すので、上流は cooked ファイルではなく元のソースを見ているとみられます。revive の全 rule に効くはずです。
+- `//line` の先が `.go` 以外（`generated.y` など）: 上流では revive の finding が消えます（golangci の invalid_issue が `.go` 以外を捨てる）。guff は物理位置で出します。empty-lines だけでなく empty-block でも同じです。
+
+**同一性**: 該当 rule を有効にしている corpus の repo config 9 本（avalanchego・cometbft・docker-cli・fiber・gitea・jaeger・k3s・nerdctl・telegraf）と、2 rule だけの config（`max-same-issues: 0`、comments-density 50）で 15 repo を `--no-cache` で比べ、24 本すべてバイト一致しました（後者は計約 300 万行）。
+
+実測（instructions retired、`./...`、`--no-cache`、release ビルド 2 本。各 3 連続で 1 回目を捨て、2 ラウンド）:
+
+| target / config | main | after | Δ |
+|---|---:|---:|---:|
+| prometheus、2 rule だけ | 17.941〜17.977G | 16.919〜16.936G | **−5.7%** |
+| gitea、repo の config（empty-lines を有効） | 141.463〜141.846G | 140.180〜140.411G | **−1.0%** |
+| cometbft、repo の config（enable-all-rules） | 36.732〜36.842G | 36.738〜36.790G | ±0 |
+
+該当 rule を有効にしている corpus の config は 126 本中 9 本です。
+
+**次の候補**: 再パースが残るのは revive の `blank_imports`（blank import のあるファイルだけ）・`directives.rs`（`revive:` を含むファイルだけ）、godot・godoclint（decl の doc が要る）です。gocritic と revive の `scan_comment_groups` を `comment_groups` に寄せる整理も残っています。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
