@@ -305,6 +305,7 @@ impl Program {
                 stack.push((resolved, skip));
                 continue;
             }
+            self.push_method_signatures(t, &mut stack);
             match self.type_arena.get(t) {
                 guff_types::TypeData::Basic(_)
                 | guff_types::TypeData::Interface(_)
@@ -360,6 +361,135 @@ impl Program {
         out.sort_by_cached_key(|t| format!("{t:?}"));
         out.dedup();
         out
+    }
+
+    /// `ForEachElement`'s "recursion over signatures of each method": every
+    /// type it visits has the parameters and results of each method in its
+    /// method set walked, skipping methods with type parameters of their own.
+    /// A boxed `T` whose method returns `*inner` (or takes it, or returns a
+    /// `func(*inner)`) makes `inner` a runtime type, and with it every method
+    /// of `*inner` a root of [`crate::ssautil::all_functions`]. gosec's taint
+    /// engine reads that set as its call graph's nodes: without the walk such
+    /// a method was no node, its call to a log sink no edge, and G706 went
+    /// unreported.
+    ///
+    /// Upstream computes each visited type's full method set; this walks only
+    /// the methods each named type *declares*, plus an interface's methods,
+    /// which reaches the same signatures for far less work. A promoted method
+    /// has the signature its declaring type gave it, and that type is visited
+    /// too — an embedded field's type is visited like any other field's, and
+    /// visiting a named `T` visits `*T`, so the declared methods of `T` cover
+    /// the method sets of `T`, `*T` and of every struct that embeds either.
+    /// (Computing the method sets made runtime_types several times slower on
+    /// prometheus: the closure holds thousands of types per package.)
+    ///
+    /// A generic instance's declared methods are the origin's: guff's checker
+    /// leaves an instance's own list empty until something expands it, and
+    /// an instance that only appears as a field type is never expanded. So the
+    /// origin's methods are taken and the instance's type arguments are
+    /// substituted for their receiver type parameters — go/types'
+    /// `MethodSet` returns the expanded copies, so `Box[inner]` with
+    /// `Get() *T` reaches `inner` upstream. A `Box[inner]` whose methods never
+    /// mention `T` does not reach `inner`, upstream or here.
+    fn push_method_signatures(&mut self, t: TypeId, stack: &mut Vec<(TypeId, bool)>) {
+        use guff_types::TypeData;
+        let (methods, owner): (Vec<ObjectId>, Option<TypeId>) = match self.type_arena.get(t) {
+            TypeData::Interface(_) => {
+                let n = guff_types::interface::interface_num_methods(
+                    &mut self.type_arena,
+                    &self.object_arena,
+                    &self.package_arena,
+                    t,
+                );
+                let methods = (0..n)
+                    .map(|i| {
+                        guff_types::interface::interface_method(
+                            &mut self.type_arena,
+                            &self.object_arena,
+                            &self.package_arena,
+                            t,
+                            i,
+                        )
+                    })
+                    .collect();
+                (methods, None)
+            }
+            TypeData::Named(n) => {
+                let decl = match n.instance() {
+                    Some(inst) if n.num_methods() == 0 => inst.orig,
+                    _ => t,
+                };
+                let methods = (0..guff_types::named::named_num_methods(&self.type_arena, decl))
+                    .map(|i| guff_types::named::named_method(&self.type_arena, decl, i))
+                    .collect();
+                (methods, Some(t))
+            }
+            _ => return,
+        };
+        for m in methods {
+            let Some(sig) = m.typ(&self.object_arena) else { continue };
+            if guff_types::signature_type_params(&self.type_arena, sig).is_some_and(|p| !p.list().is_empty()) {
+                continue;
+            }
+            let mut subster = owner.and_then(|owner| self.receiver_subster(sig, owner));
+            let tuples = [
+                guff_types::signature::signature_params(&self.type_arena, sig),
+                guff_types::signature::signature_results(&self.type_arena, sig),
+            ];
+            for tup in tuples.into_iter().flatten() {
+                let tup = match subster.as_mut() {
+                    // A substitution builds fresh instances (`List[A]` gets a
+                    // new id each time), so a method whose signature mentions
+                    // its own type — `func (l List[T]) Next() List[T]` — would
+                    // feed the walk a new `List[A]` forever, and the walk would
+                    // run into `MAX_RUNTIME_TYPES` and drop everything after.
+                    // Canonicalizing maps identical results to one id, which
+                    // `visited` then recognizes (upstream dedups with
+                    // `typeutil.Map`, i.e. `types.Identical`).
+                    Some(s) => {
+                        let sub = s.typ(&mut self.type_arena, &mut self.object_arena, tup);
+                        self.canon.canonical_type(
+                            &mut self.type_arena,
+                            &self.object_arena,
+                            &self.package_arena,
+                            sub,
+                        )
+                    }
+                    None => tup,
+                };
+                stack.push((tup, false));
+            }
+        }
+    }
+
+    /// A substitution of `owner`'s type arguments for the receiver type
+    /// parameters of method signature `sig`, when `sig` is the origin's —
+    /// i.e. `owner` is an instance and `sig` still has receiver type
+    /// parameters. `None` when there is nothing to substitute.
+    fn receiver_subster(&self, sig: TypeId, owner: TypeId) -> Option<crate::subst::Subster> {
+        let ta = &self.type_arena;
+        if !matches!(ta.get(owner), guff_types::TypeData::Named(_)) {
+            return None;
+        }
+        let targs: Vec<TypeId> = guff_types::named::named_type_args(ta, owner)?.list().to_vec();
+        let rparams: Vec<TypeId> =
+            guff_types::signature::signature_recv_type_params(ta, sig)?.list().to_vec();
+        if targs.is_empty() || rparams.len() != targs.len() || targs == rparams {
+            return None;
+        }
+        // The origin's own type parameters too: a signature may be written in
+        // either, depending on how the method was declared and checked.
+        let origin = guff_types::named::named_origin(ta, owner);
+        let oparams: Vec<TypeId> = match ta.get(origin) {
+            guff_types::TypeData::Named(n) => n.type_params().map(|p| p.list().to_vec()).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let (oparams, oargs) = if oparams.len() == targs.len() {
+            (oparams, targs.clone())
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        Some(crate::subst::Subster::with_recv_and_type(&rparams, &targs, &oparams, &oargs))
     }
 
     /// emit_const returns a constant with the specified value and type.

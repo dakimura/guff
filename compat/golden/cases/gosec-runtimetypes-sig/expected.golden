@@ -1,0 +1,27 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-runtimetypes-sig
+# Produced by running golangci-lint on compat/golden/cases/gosec-runtimetypes-sig/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+rtsig/rtsig.go:17:46:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:29:46:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:41:46:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:53:46:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:65:46:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:89:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:105:46:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:119:46:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:131:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:154:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:168:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:180:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:192:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:227:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:241:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:255:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:267:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:279:47:gosec:low:G706: Log injection via taint analysis: log.Printf
+rtsig/rtsig.go:295:47:gosec:low:G706: Log injection via taint analysis: log.Printf

@@ -404,6 +404,16 @@ fn collect_method_names(
       let n = struct_num_fields(&prog.type_arena, u);
       for i in 0..n {
         let field = struct_field(&prog.type_arena, u, i);
+        // Only an embedded field promotes methods; `lookup_field_or_method`
+        // resolves a name through embedded fields alone, so a name collected
+        // from an ordinary field's type could never be found. Walking those
+        // too followed every field of every reachable struct — the whole type
+        // graph under `t`, once per method set — which made `all_functions`
+        // dominate gosec's run once `runtime_types` walks method signatures.
+        let embedded = matches!(prog.object_arena.get(field), ObjectData::Var(v) if v.embedded());
+        if !embedded {
+          continue;
+        }
         if let Some(ft) = field.typ(&prog.object_arena) {
           collect_method_names(prog, ft, names, seen);
         }
