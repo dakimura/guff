@@ -46,6 +46,12 @@ use crate::hash::HashMap;
 const GO_FIX: u8 = 1 << 0;
 const DEPRECATED: u8 = 1 << 1;
 
+/// Version of what the bits of [`SourceHints::bits`] mean. The seed overlay
+/// cache persists them (PERF V9-98) and names its files after this, so bump it
+/// when a bit is added or a probe changes: an older file would otherwise read
+/// a new bit as "absent" and a consumer would skip a file it must read.
+pub const BITS_VERSION: u32 = 1;
+
 /// The probe results for one file's bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SourceHints {
@@ -62,6 +68,18 @@ impl SourceHints {
         if memchr::memmem::find(src, b"Deprecated:").is_some() {
             bits |= DEPRECATED;
         }
+        Self { bits }
+    }
+
+    /// The probe results as one byte, for the seed overlay cache to persist
+    /// (PERF V9-98).
+    pub fn bits(self) -> u8 {
+        self.bits
+    }
+
+    /// Hints persisted by [`Self::bits`]. Unknown bits are kept: they only
+    /// ever say "may contain", which makes a consumer read the file.
+    pub fn from_bits(bits: u8) -> Self {
         Self { bits }
     }
 
@@ -94,6 +112,18 @@ pub fn record<'a>(files: impl IntoIterator<Item = (&'a Path, &'a [u8])>) {
         .into_iter()
         .map(|(path, src)| (key(path), SourceHints::of(src)))
         .collect();
+    if hints.is_empty() {
+        return;
+    }
+    if let Ok(mut map) = store().write() {
+        map.extend(hints);
+    }
+}
+
+/// Record hints computed when the files were read by an earlier run (a seed
+/// overlay hit that did not read them again, PERF V9-98).
+pub fn record_bits<'a>(files: impl IntoIterator<Item = (&'a Path, SourceHints)>) {
+    let hints: Vec<(u128, SourceHints)> = files.into_iter().map(|(p, h)| (key(p), h)).collect();
     if hints.is_empty() {
         return;
     }

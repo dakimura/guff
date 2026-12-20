@@ -1074,6 +1074,13 @@ fn build_source_seed_inner(
     let persist = crate::seed_cache::seed_persist_enabled()
         .then(crate::seed_cache::seed_cache_dir)
         .flatten();
+    // Dependencies extracted read-only into the module cache, and the standard
+    // library of a released GOROOT, are keyed by their file paths instead of
+    // their bytes, so a hit never reads them (PERF V9-98; the same files the
+    // issue cache's graph key stops stat'ing, V9-91).
+    let goroot = persist
+        .as_ref()
+        .and_then(|_| crate::immutable::released_goroot(by_id.values().map(|p| p.as_ref())));
 
     // Background overlay writer: encode is cheap and stays on the wave workers,
     // but the disk syscalls (create + write, ×N deps) are handed to a
@@ -1185,24 +1192,49 @@ fn build_source_seed_inner(
             }
             // Read each source file once; the bytes feed both the self-hash key
             // and (on a miss) the parser, so a miss never re-reads from disk.
-            let sources = read_dep_sources(&seed_files);
             // The analyzers that probe dependency files for a marker (govet
             // `inline`, SA1019) skip the ones these bytes rule out.
-            crate::source_hints::record(sources.iter().map(|(p, s)| (p.as_path(), s.as_slice())));
-            let self_hash = persist
-                .as_ref()
-                .map(|_| crate::seed_cache::pkg_self_hash_from_sources(&pkg.pkg_path, &sources));
+            let read_sources = || {
+                let sources = read_dep_sources(&seed_files);
+                crate::source_hints::record(sources.iter().map(|(p, s)| (p.as_path(), s.as_slice())));
+                sources
+            };
+            // An immutable package is keyed by its paths and read only on a
+            // miss; any other is read up front to key it by content.
+            let immutable_hash = persist.as_ref().and_then(|_| {
+                crate::seed_cache::immutable_seed_hash(pkg, &seed_files, goroot.as_ref())
+            });
+            let mut sources = immutable_hash.is_none().then(read_sources);
+            let self_hash = immutable_hash.or_else(|| {
+                let s = sources.as_ref()?;
+                persist
+                    .as_ref()
+                    .map(|_| crate::seed_cache::pkg_self_hash_from_sources(&pkg.pkg_path, s))
+            });
 
             // Cache hit: load the persisted overlay and skip type-checking.
             if let (Some(dir), Some(fp), Some(h)) =
                 (persist.as_ref(), base_fp.as_ref(), self_hash.as_ref())
             {
-                if let Some(o) = crate::seed_cache::load_overlay(dir, path, h, fp) {
-                    return Some((path.to_string(), o, true, self_hash, dep_secs(t_dep), None));
+                if let Some((o, hints)) = crate::seed_cache::load_overlay(dir, path, h, fp) {
+                    // Not read this run: the hints come from the run that wrote
+                    // the overlay, which read every file (see the miss below).
+                    // A trailer of another length is not trusted as a hit.
+                    if sources.is_some() || hints.len() == seed_files.len() {
+                        if sources.is_none() {
+                            crate::seed_cache::record_hints(&seed_files, &hints);
+                        }
+                        return Some((path.to_string(), o, true, self_hash, dep_secs(t_dep), None));
+                    }
+                    // Removed so the rebuild's write (never a replace) lands.
+                    let _ = std::fs::remove_file(crate::seed_cache::overlay_path(dir, path, h, fp));
                 }
             }
+            let path_keyed = sources.is_none();
 
-            // Miss: parse the bytes we already read, then type-check.
+            // Miss: parse the bytes (read now if the key did not need them),
+            // then type-check.
+            let sources = sources.take().unwrap_or_else(read_sources);
             let files = parse_dep_sources(&sources, fset);
             let mut o = check_sources(path, files, &seed)?;
             let mut pending = None;
@@ -1211,7 +1243,11 @@ fn build_source_seed_inner(
                 // seeds are identical: FileSet-absolute positions do not survive
                 // across runs.
                 o.clear_source_positions();
-                if let (Some(_), Some(dir), Some(fp), Some(h)) = (
+                // A path key does not see a file that failed to read: an
+                // overlay built without it would be hit by every later run.
+                let complete = !path_keyed || sources.len() == seed_files.len();
+                if let (true, Some(_), Some(dir), Some(fp), Some(h)) = (
+                    complete,
                     writer.as_ref(),
                     persist.as_ref(),
                     base_fp.as_ref(),
@@ -1220,9 +1256,10 @@ fn build_source_seed_inner(
                     // Encode and seal on the worker (cheap, parallel); the
                     // write itself runs on the background writer thread.
                     if let Ok(bytes) = o.encode() {
+                        let hints = crate::seed_cache::hint_bytes(&sources);
                         pending = Some((
                             crate::seed_cache::overlay_path(dir, path, h, fp),
-                            crate::seed_cache::seal(bytes),
+                            crate::seed_cache::seal(crate::seed_cache::with_hints(bytes, &hints)),
                         ));
                     }
                 }
