@@ -3772,6 +3772,57 @@ sort 後の md5 は全 repo・全形で main と一致しました。例外は a
 
 **次の候補**: 残る候補は V9-95 の付記の revive `SharedFileRules::enter`（2.75%）と、V9-97 の付記の `underlying()` + `arena.get` の統合です。この変更の後で、seed hit の run の profile を取り直してから選んでください。
 
+### V9-99 — whitespace は候補のブロックの「隙間」だけをスキャンし、ファイル全体を再スキャンしない（**完了 / 2026-12-20。whitespace だけの config の instructions −4.4%、フル config は prometheus −1.2%、cluster-api −0.5%**）
+
+V9-98 の「次の候補」に従って、seed hit の run（prometheus、repo の config、`--no-cache`）の profile を取り直しました（CPU 合計 6.12s）。linter 別の包含では、revive 4.4%・gocritic 4.1%・sa1019 2.9%・unused 2.4%・govet inline 1.8%・whitespace 1.6% の順です。`Scanner::scan` は self で 3.2% あり、そのうち parser 以外の呼び出し元は次の 3 つでした。どれも、ファイルを丸ごとトークン化してコメントを集めています。
+
+| 呼び出し元 | CPU |
+|---|---:|
+| gocritic `scan_comment_groups` | 0.83% |
+| whitespace `collect_comments` | 0.78% |
+| revive `scan_comments`（comment-spacings） | 0.43% |
+
+whitespace は「コメントを無視して finding があるファイルだけをスキャンする」ようにしていました（コメントは finding を消すだけなので）。しかし `if x {\n\t// c\n\tg()` のように、ブロックの先頭がコメントの形はコメントを無視すると候補になります。このため、ほぼ全ファイルがスキャンされていました。さらに、候補のあるファイルではコメント付きで関数全体をもう一度 walk していました（`walk::walk` が whitespace の 27%）。
+
+**直し方**: 候補の単位をファイルからブロックに変えました。1 回目の walk で、コメント無しで finding が出たブロックを記録します。2 回目の walk はしません。記録したブロックだけを、そのブロックのコメントで判定し直します。コメントは、次の 2 つの隙間だけをスキャンします。
+
+- `{` から最初の文まで
+- 最後の文から `}` まで
+
+`first_and_last` が使うのは、`first.0`、`last.1`、`opening` だけです。これを動かせるのは、次のどちらかのグループだけです。
+
+- 最初の文より前、または最後の文より後ろにあるグループ
+- 最初の文が `{` の行にあるとき、その行で最初の文の後ろにあるグループ。このときは leading-newline の finding が出ないので、`opening` が同じ行の中で動いても結果は変わりません。
+
+どちらの隙間も、グループを閉じるトークンで挟まれています。`{`、`}`、文の最初と最後のトークンです。したがって、隙間で作ったグループは、ファイル全体で作ったグループとコメント単位で一致します。例外はセミコロンです。セミコロンはグループを閉じないので、最初か最後の文が明示的な `;` で終わるときは、ブロック全体を `{` からスキャンします。該当するのは、`EmptyStmt`（ラベル付きの `L: ;` を含む）と、本体がそれで終わる `case`／`select` の節です（節の end は最後の文の end です。事前レビューの指摘）。行番号はパスの `File` から引きます。同じバイト列のパースで作られ、`//line` も登録済みなので、全体スキャンと同じ行になります。隙間に `/` が無ければ、Scanner も作りません。ブロックの位置がバイト列に合わないときは、従来どおりファイル全体をスキャンします（1 ファイル 1 回まで）。
+
+**fixture**: 出力を変えない変更なので、golden は足していません。単体テスト `block_comments_match_the_whole_file_scan` を足しました。18 ブロックすべてについて、ファイル全体のコメントで判定した結果と、隙間のコメントで判定した結果を比べます（`first.0`／`last.1`／`opening`／finding）。ブロックの形は次のとおりです。
+
+- 先頭と末尾のグループ
+- 文の間のコメント
+- 最後の文と同じ行のコメント
+- `{` 行のコメント（1 行のもの、複数行の `/* */`）
+- 最初の文が `{` 行にある形
+- 明示的な `;`、`L: /* a */ ;`、本体が `;` で終わる `case`／`select` の節（`case 1: /* a\n*/ ;` のようにグループが `;` をまたぐ形）
+- ネストした if・func lit・for
+- `//line`
+- `//` を含む文字列とraw 文字列
+
+**同一性**: whitespace だけの config で、corpus の 19 repo の出力を main と比べました。config は 2 通りで、既定と、`multi-if: true`／`multi-func: true` です。19 repo は prometheus・cluster-api・caddy・cobra・bubbletea・coredns・fiber・gorm・act・authelia・connect-go・controller-runtime・cert-manager・helm・traefik・syncthing・tailscale・gitea・lnd です。sort 後の内容は全 38 組で一致しました。行数は既定で計 17,625、multi で計 4,816 です（lnd の既定は 16,324）。
+
+実測（`/usr/bin/time -l` の instructions retired、`./...`、`--no-cache`、seed hit、profiling ビルド 2 本。各バイナリを 3 回続けて走らせて 1 回目を捨て、順序を入れ替えて 2 ラウンド）。
+
+| repo / config | main | after | Δ |
+|---|---:|---:|---:|
+| prometheus / whitespace だけ（multi-if・multi-func） | 15.655〜15.694G | 14.980〜14.989G | **−4.4%** |
+| prometheus / repo のフル config | 55.766〜55.788G | 55.091〜55.136G | **−1.2%** |
+| cluster-api / repo のフル config | 89.736〜89.762G | 89.275〜89.303G | **−0.5%** |
+
+**次の候補**（同じ profile）:
+- gocritic `scan_comment_groups`（0.83%）と revive `scan_comments`（0.43%）も、ファイル全体をトークン化しています。両者のグループの作り方は whitespace と違います（gocritic は go/parser と同じく前のトークンの行を見て、revive はグループを作りません）。そのため、共有するならトークン列（コメントの位置・本文・直前の非コメントトークンの位置）を package ごとに 1 回だけ作る形になります。上限は、2 本を 1 本にした分で約 0.4〜0.8% です。
+- 再パース: godot `reparse_with_mode` 0.98%、gocritic `reparse_with_comments` 0.61%、revive exported 0.54%・blank_imports 0.33%。parse mode が linter ごとに違うので、共有するには設計が要ります。
+- `guff_analysis::code::func_name` は包含 1.03% です。呼び出し元の大半（s1039・gocritic・s1038・hostport）は、作った `String` を定数と比べるだけです。確保しない比較版を作る余地があります。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

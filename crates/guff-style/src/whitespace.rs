@@ -8,8 +8,9 @@
 //! load uses `Mode::NONE` (no body comments on the typed AST), so we scan each
 //! file once for COMMENT tokens and remap them onto the Pass [`FileSet`]. That
 //! avoids a full `PARSE_COMMENTS` re-parse of every file. Comments can only
-//! remove findings, so the scan runs only for files that have a finding when
-//! comments are ignored (see `run`).
+//! remove findings, so only blocks that have a finding when comments are
+//! ignored are checked again, and only the gaps of those blocks before the
+//! first statement and after the last are scanned (see `block_comments`).
 //!
 //! Not ported: `ignore-leading` / `ignore-trailing`. They exist only after
 //! v0.2.0 (ultraware/whitespace#15); golangci-lint 2.15.0 pins v0.2.0 and its
@@ -19,7 +20,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::{Arc, OnceLock};
 
-use guff::ast::{BlockStmt, Comment, CommentGroup, Decl, FuncDecl};
+use guff::ast::{BlockStmt, Comment, CommentGroup, Decl, FuncDecl, Stmt};
 use guff::position::{File, FileSet, Pos};
 use guff::scanner::{Scanner, SCAN_COMMENTS};
 use guff::token::Token;
@@ -31,10 +32,12 @@ use guff_analysis::{
 
 use crate::options::WhitespaceOptions;
 
-struct WhitespaceVisitor<'a> {
+struct WhitespaceVisitor<'a, 'v> {
     fset: &'a FileSet,
-    comments: &'a [CommentGroup],
-    pending: &'a mut Vec<(u32, String, TextEdit)>,
+    pending: &'v mut Vec<(u32, String, TextEdit)>,
+    /// Blocks that have a finding when comments are ignored, in walk order,
+    /// with their `want_newline`. Only these can have one with comments.
+    candidates: &'v mut Vec<(&'a BlockStmt, bool)>,
     want_newline: HashMap<i64, bool>,
     multi_if: bool,
     multi_func: bool,
@@ -46,7 +49,7 @@ fn pos_line(fset: &FileSet, pos: Pos) -> i64 {
     fset.line_for(pos, true)
 }
 
-fn check_multi_line(v: &mut WhitespaceVisitor<'_>, body: &BlockStmt, start: Pos, end: Pos) {
+fn check_multi_line(v: &mut WhitespaceVisitor<'_, '_>, body: &BlockStmt, start: Pos, end: Pos) {
     if pos_line(v.fset, end) > pos_line(v.fset, start) {
         v.want_newline.insert(body.lbrace.0, true);
     }
@@ -158,22 +161,34 @@ fn check_end(fset: &FileSet, end: Pos, last: (Pos, Pos)) -> Option<(u32, String,
     }
 }
 
-fn check_block(v: &mut WhitespaceVisitor<'_>, stmt: &BlockStmt) {
+fn check_block<'a>(v: &mut WhitespaceVisitor<'a, '_>, stmt: &'a BlockStmt) {
     let want_newline = v.want_newline.get(&stmt.lbrace.0).copied().unwrap_or(false);
-    let comments = if want_newline {
-        &[][..]
-    } else {
-        v.comments
-    };
-    let (opening, first, last) = first_and_last(comments, v.fset, stmt);
+    let before = v.pending.len();
+    check_block_with(v.fset, &[], stmt, want_newline, v.pending);
+    if v.pending.len() > before {
+        v.candidates.push((stmt, want_newline));
+    }
+}
+
+/// The findings of one block, given the comments in its file (or any superset
+/// of the ones inside the block — [`first_and_last`] windows them).
+fn check_block_with(
+    fset: &FileSet,
+    comments: &[CommentGroup],
+    stmt: &BlockStmt,
+    want_newline: bool,
+    pending: &mut Vec<(u32, String, TextEdit)>,
+) {
+    let comments = if want_newline { &[][..] } else { comments };
+    let (opening, first, last) = first_and_last(comments, fset, stmt);
 
     if let Some(first) = first {
-        let start_msg = check_start(v.fset, opening, first);
+        let start_msg = check_start(fset, opening, first);
         if want_newline && start_msg.is_none() && !stmt.list.is_empty() {
             // The opposite direction: a multi-line header wants a blank line
             // after it, so this one *inserts* rather than collapsing.
             let at = stmt.list[0].pos();
-            v.pending.push((
+            pending.push((
                 opening.0 as u32,
                 "multi-line statement should be followed by a newline".into(),
                 TextEdit {
@@ -185,19 +200,19 @@ fn check_block(v: &mut WhitespaceVisitor<'_>, stmt: &BlockStmt) {
             ));
         } else if !want_newline {
             if let Some(msg) = start_msg {
-                v.pending.push(msg);
+                pending.push(msg);
             }
         }
     }
 
     if let Some(last) = last {
-        if let Some(msg) = check_end(v.fset, stmt.rbrace, last) {
-            v.pending.push(msg);
+        if let Some(msg) = check_end(fset, stmt.rbrace, last) {
+            pending.push(msg);
         }
     }
 }
 
-impl<'a> Visitor<'a> for WhitespaceVisitor<'a> {
+impl<'a> Visitor<'a> for WhitespaceVisitor<'a, '_> {
     fn enter(&mut self, node: NodeRef<'a>) -> bool {
         match node {
             NodeRef::IfStmt(stmt) if self.multi_if => {
@@ -220,21 +235,21 @@ impl<'a> Visitor<'a> for WhitespaceVisitor<'a> {
     }
 }
 
-fn run_func(
-    fset: &FileSet,
-    comments: &[CommentGroup],
-    decl: &FuncDecl,
+fn run_func<'a>(
+    fset: &'a FileSet,
+    decl: &'a FuncDecl,
     multi_if: bool,
     multi_func: bool,
     pending: &mut Vec<(u32, String, TextEdit)>,
+    candidates: &mut Vec<(&'a BlockStmt, bool)>,
 ) {
     if decl.body.is_none() {
         return;
     }
     let mut visitor = WhitespaceVisitor {
         fset,
-        comments,
         pending,
+        candidates,
         want_newline: HashMap::new(),
         multi_if,
         multi_func,
@@ -242,20 +257,23 @@ fn run_func(
     walk::walk(&mut visitor, NodeRef::FuncDecl(decl));
 }
 
-fn run_file_decls(
-    decls: &[Decl],
-    fset: &FileSet,
-    comments: &[CommentGroup],
+/// Every block of the file's functions with a finding when comments are
+/// ignored — the only blocks that can have one with them (see `run`).
+fn candidate_blocks<'a>(
+    decls: &'a [Decl],
+    fset: &'a FileSet,
     multi_if: bool,
     multi_func: bool,
-    pending: &mut Vec<(u32, String, TextEdit)>,
-) {
+) -> Vec<(&'a BlockStmt, bool)> {
+    let mut candidates = Vec::new();
+    let mut findings = Vec::new();
     for decl in decls {
         let Decl::FuncDecl(f) = decl else {
             continue;
         };
-        run_func(fset, comments, f, multi_if, multi_func, pending);
+        run_func(fset, f, multi_if, multi_func, &mut findings, &mut candidates);
     }
+    candidates
 }
 
 fn src_may_have_comments(src: &[u8]) -> bool {
@@ -327,6 +345,119 @@ fn collect_comments(src: &[u8], pass_file: &File) -> Vec<CommentGroup> {
     groups
 }
 
+/// The comment groups of `block` that [`first_and_last`] can act on, scanned
+/// from `src` (the bytes of `pass_file`) without tokenizing the rest of the
+/// file (PERF_TASKS_V9 §V9-99). `None` when the block's positions do not fit
+/// the bytes; the caller then scans the whole file.
+///
+/// `first_and_last` reads only the first statement's start, the last
+/// statement's end and `opening`, and a group can move them only when it lies
+/// before the first statement or after the last one — or on the `{` line after
+/// a first statement that shares it, where no leading-newline finding is
+/// possible. So only two gaps matter: `{` to the first statement, and the last
+/// statement to `}`. Both are bounded by tokens that end a group (`{`, `}` and
+/// the statements' own first and last tokens), so the groups scanned there are
+/// the whole file's groups, comment for comment. The one token that does *not*
+/// end a group is a semicolon: when the first or last statement is an explicit
+/// `;` (see [`is_semicolon`]), a group may run across it, so the whole block is
+/// scanned instead — from `{`, which ends a group as well.
+fn block_comments(src: &[u8], pass_file: &File, block: &BlockStmt) -> Option<Vec<CommentGroup>> {
+    let (first, last) = (block.list.first()?, block.list.last()?);
+    let base = pass_file.base();
+    let off = |p: Pos| -> Option<usize> {
+        let o = p.0.checked_sub(base)?;
+        (0..=src.len() as i64).contains(&o).then_some(o as usize)
+    };
+    let lbrace = off(block.lbrace)?;
+    let rbrace = off(block.rbrace)?;
+    if rbrace >= src.len() || src[lbrace] != b'{' || src[rbrace] != b'}' {
+        return None;
+    }
+    let mut groups = Vec::new();
+    if is_semicolon(first) || is_semicolon(last) {
+        scan_comment_range(src, pass_file, lbrace, rbrace + 1, &mut groups);
+    } else {
+        let (head_end, tail_start) = (off(first.pos())?, off(last.end())?);
+        if !(lbrace < head_end && head_end <= tail_start && tail_start <= rbrace) {
+            return None;
+        }
+        scan_comment_range(src, pass_file, lbrace + 1, head_end, &mut groups);
+        scan_comment_range(src, pass_file, tail_start, rbrace, &mut groups);
+    }
+    Some(groups)
+}
+
+/// A statement whose last token may be a `;`, which does not end a comment
+/// group: an `EmptyStmt`, bare or labelled (`L: ;`), or a `case` / `select`
+/// clause whose body ends in one (a clause ends where its last statement
+/// does).
+fn is_semicolon(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::EmptyStmt(_) => true,
+        Stmt::LabeledStmt(l) => is_semicolon(&l.stmt),
+        Stmt::CaseClause(c) => c.body.last().is_some_and(is_semicolon),
+        Stmt::CommClause(c) => c.body.last().is_some_and(is_semicolon),
+        _ => false,
+    }
+}
+
+/// [`collect_comments`] over `src[lo..hi]`, which must start at a token
+/// boundary, appending to `out`. Lines come from `pass_file`, which the parse
+/// of the same bytes built — `//line` directives included — so they are the
+/// lines a scan of the whole file would see.
+fn scan_comment_range(src: &[u8], pass_file: &File, lo: usize, hi: usize, out: &mut Vec<CommentGroup>) {
+    let part = &src[lo..hi];
+    if !part.contains(&b'/') {
+        return;
+    }
+    let temp_fset = FileSet::new();
+    let temp_file = temp_fset.add_file(pass_file.name(), -1, part.len() as i64);
+    let temp_base = temp_file.base();
+    let shift = pass_file.base() + lo as i64 - temp_base;
+
+    let mut sc = Scanner::new();
+    sc.init(Arc::clone(&temp_file), part, None, SCAN_COMMENTS);
+
+    let mut cur: Vec<Comment> = Vec::new();
+    let mut endline: i64 = -1;
+    loop {
+        let (pos, tok, lit) = sc.scan();
+        match tok {
+            Token::EOF => break,
+            Token::COMMENT => {
+                let at = Pos(pos.0 + shift);
+                let line = pass_file.line_for(at, true);
+                if !cur.is_empty() && (endline < 0 || line > endline + 1) {
+                    out.push(CommentGroup {
+                        list: std::mem::take(&mut cur),
+                    });
+                }
+                let mut el = line;
+                if lit.as_bytes().get(1) == Some(&b'*') {
+                    el += lit.bytes().filter(|&b| b == b'\n').count() as i64;
+                }
+                endline = el;
+                cur.push(Comment {
+                    slash: at,
+                    text: lit.into_owned(),
+                });
+            }
+            Token::SEMICOLON => {}
+            _ => {
+                if !cur.is_empty() {
+                    out.push(CommentGroup {
+                        list: std::mem::take(&mut cur),
+                    });
+                    endline = -1;
+                }
+            }
+        }
+    }
+    if !cur.is_empty() {
+        out.push(CommentGroup { list: cur });
+    }
+}
+
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let _ = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
@@ -356,52 +487,42 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // `last` later (never across a line that would create a gap), and an
         // opening-line comment keeps `opening` on the `{` line. A block with
         // no finding when comments are ignored therefore has none with them.
-        // So check the file without comments first and pay for the comment
-        // scan only when that pass found a candidate — most files have none.
-        let mut candidates = Vec::new();
-        run_file_decls(
-            &file.decls,
-            &fset,
-            &[],
-            options.multi_if,
-            options.multi_func,
-            &mut candidates,
-        );
+        // So check the file without comments first and look at comments only
+        // in the blocks that found a candidate — most blocks have none.
+        let candidates = candidate_blocks(&file.decls, &fset, options.multi_if, options.multi_func);
         if candidates.is_empty() {
             continue;
         }
 
         // Prefer a comment scan when the on-disk path is known. Fall back to
         // whatever comments the loaded AST already has (tests / overlays).
-        let comments = if let Some(bytes) = pass.pkg().source_bytes(i) {
-            if bytes.len() as i64 == pass_file.size() {
-                collect_comments(bytes, pass_file.as_ref())
-            } else {
-                file.comments.clone()
-            }
+        let read;
+        let src: Option<&[u8]> = if let Some(bytes) = pass.pkg().source_bytes(i) {
+            Some(bytes)
         } else if let Some(path) = paths.get(i) {
-            match fs::read(path) {
-                Ok(src) if src.len() as i64 == pass_file.size() => {
-                    collect_comments(&src, pass_file.as_ref())
-                }
-                Ok(_) | Err(_) => file.comments.clone(),
-            }
+            read = fs::read(path).ok();
+            read.as_deref()
         } else {
-            file.comments.clone()
+            None
         };
+        let src = src.filter(|b| b.len() as i64 == pass_file.size());
 
-        if comments.is_empty() {
-            pending.append(&mut candidates);
-            continue;
+        let mut whole_file: Option<Vec<CommentGroup>> = None;
+        for (block, want_newline) in candidates {
+            let scanned;
+            let comments: &[CommentGroup] = match src {
+                _ if want_newline => &[],
+                Some(src) => match block_comments(src, pass_file.as_ref(), block) {
+                    Some(groups) => {
+                        scanned = groups;
+                        &scanned
+                    }
+                    None => whole_file.get_or_insert_with(|| collect_comments(src, pass_file.as_ref())),
+                },
+                None => &file.comments,
+            };
+            check_block_with(&fset, comments, block, want_newline, &mut pending);
         }
-        run_file_decls(
-            &file.decls,
-            &fset,
-            &comments,
-            options.multi_if,
-            options.multi_func,
-            &mut pending,
-        );
     }
 
     // Upstream's `analysis.SuggestedFix` literals (whitespace.go:118, 203,
@@ -432,4 +553,170 @@ pub fn analyzer() -> &'static Analyzer {
         requires: vec![inspect::analyzer()],
         fact_types: vec![],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guff::parser::{parse_file, Mode};
+
+    /// Every block's findings from the gap scan equal the ones from the whole
+    /// file's comments, for every shape the gap argument in [`block_comments`]
+    /// leans on.
+    #[test]
+    fn block_comments_match_the_whole_file_scan() {
+        let src = "package p
+
+func f(x int) {
+
+	// leading group
+	// still leading
+
+	g()
+	// between
+	g()
+	g() // trailing on the last line
+	// trailing group
+
+}
+
+func onOpening() { // on the brace line
+	g()
+
+}
+
+func onOpeningBlock() { /* opens
+	and spans */
+
+	g()
+}
+
+func firstOnBrace() { g() // after first
+
+	g()
+}
+
+func semis() {
+	// a
+	;
+	// b
+
+}
+
+func labelled() {
+
+	g()
+L: /* a */ ;
+	// b
+
+}
+
+func nested() {
+	if true {
+
+		// c
+		g()
+
+	}
+	_ = func() {
+		/* x */ g() /* y */
+
+	}
+	for {
+		// only a comment
+
+
+		g()
+	}
+}
+
+func clauses(x int, c chan int) {
+	switch x { case 1: /* a
+	*/ ;
+	// b
+	}
+	switch x { case 1: /* a
+	*/ ; // b
+
+	}
+	select { default: /* a
+	*/ ;
+	// b
+	}
+	switch x {
+	case 1:
+		g()
+	// after the clause
+
+	}
+}
+
+func directive() {
+
+//line other.go:100
+	g()
+
+	/* tail */
+
+}
+
+func strings() {
+
+	_ = \"// not a comment\"
+	_ = `/* nor this
+	*/`
+
+}
+
+func g() {}
+";
+        let fset = FileSet::new();
+        let file = parse_file(&fset, "p.go", src.as_bytes(), Mode::NONE).expect("parses");
+        let pass_file = fset.file(file.pos()).expect("file");
+        let whole = collect_comments(src.as_bytes(), pass_file.as_ref());
+        assert!(whole.len() > 10, "fixture has comments: {}", whole.len());
+
+        let mut blocks: Vec<&BlockStmt> = Vec::new();
+        walk::inspect(NodeRef::File(&file), |n| {
+            if let Some(NodeRef::BlockStmt(b)) = n {
+                blocks.push(b);
+            }
+            true
+        });
+        assert_eq!(blocks.len(), 18);
+
+        let (mut scanned, mut with_findings) = (0, 0);
+        for b in blocks {
+            let Some(groups) = block_comments(src.as_bytes(), pass_file.as_ref(), b) else {
+                assert!(b.list.is_empty(), "block at {:?} fell back", b.lbrace);
+                continue;
+            };
+            scanned += 1;
+            let (o1, f1, l1) = first_and_last(&whole, &fset, b);
+            let (o2, f2, l2) = first_and_last(&groups, &fset, b);
+            // A first statement on the `{` line rules out a leading-newline
+            // finding, so a comment after it on that line (which the gap scan
+            // does not see) may move `opening` along the line harmlessly.
+            if pos_line(&fset, b.list[0].pos()) != pos_line(&fset, b.lbrace) {
+                assert_eq!(o1, o2, "opening of block at {:?}", b.lbrace);
+                assert_eq!(f1.map(|f| f.0), f2.map(|f| f.0), "first of block at {:?}", b.lbrace);
+            } else {
+                for o in [o1, o2] {
+                    assert_eq!(pos_line(&fset, o), pos_line(&fset, b.lbrace));
+                }
+            }
+            assert_eq!(l1.map(|l| l.1), l2.map(|l| l.1), "last of block at {:?}", b.lbrace);
+
+            let (mut a, mut c) = (Vec::new(), Vec::new());
+            check_block_with(&fset, &whole, b, false, &mut a);
+            check_block_with(&fset, &groups, b, false, &mut c);
+            let key = |v: &[(u32, String, TextEdit)]| -> Vec<(u32, String, u32, u32)> {
+                v.iter().map(|(p, m, e)| (*p, m.clone(), e.pos, e.end)).collect()
+            };
+            assert_eq!(key(&a), key(&c), "findings of block at {:?}", b.lbrace);
+            with_findings += usize::from(!a.is_empty());
+        }
+        assert_eq!(scanned, 17);
+        assert!(with_findings >= 6, "{with_findings}");
+    }
 }
