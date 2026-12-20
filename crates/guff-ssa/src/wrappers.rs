@@ -284,12 +284,9 @@ fn change_recv(prog: &mut Program, sig: TypeId, recv: Option<ObjectId>) -> TypeI
 /// Builds the body of an instantiation wrapper `fid`. The body calls the
 /// origin generic function, converting between the instance's argument/result
 /// types and the origin's parameter/result types via `ChangeType`.
+/// A method's receiver is the call's first argument. Returns without a body
+/// if `fid` has no `top_level_origin` (not an instantiation wrapper).
 /// (Go: `(*builder).buildInstantiationWrapper`.)
-///
-/// # Panics
-/// - if `fid` has no `top_level_origin` (not an instantiation wrapper);
-/// - if the instance has a receiver (method case, deferred);
-/// - if the origin has no results (0-result case, deferred).
 pub fn build_instantiation_wrapper(prog: &mut Program, fid: FuncId) {
     let Some(orig) = prog.functions.get(fid).top_level_origin else {
         return;
@@ -301,13 +298,23 @@ pub fn build_instantiation_wrapper(prog: &mut Program, fid: FuncId) {
         return;
     };
 
-    // Method instantiation wrappers are deferred; fall back to params-only so
-    // hybrid incomplete types do not abort the whole build.
-    if signature_recv(&prog.type_arena, sig).is_some() {
-        crate::create::create_params(prog, fid);
-        prog.functions.get_mut(fid).subst = None;
-        return;
-    }
+    // A method's wrapper passes its receiver as the call's first argument,
+    // coerced to the origin's receiver type (`w[int]` → `w[T]`). Without a
+    // body the wrapper had no edge to the generic method it stands for, so
+    // `ssautil.AllFunctions` stopped at the instance and never reached what
+    // the method calls. If the origin has no receiver to coerce to (an
+    // incomplete hybrid type), keep the params-only fallback.
+    let orig_recv_typ = match (
+        signature_recv(&prog.type_arena, sig),
+        signature_recv(&prog.type_arena, orig_sig),
+    ) {
+        (None, _) => None,
+        (Some(_), Some(orecv)) => match orecv.typ(&prog.object_arena) {
+            Some(t) => Some(t),
+            None => return params_only(prog, fid),
+        },
+        (Some(_), None) => return params_only(prog, fid),
+    };
 
     // startBody: create the instance's parameters from its signature, open the
     // entry block.
@@ -320,7 +327,7 @@ pub fn build_instantiation_wrapper(prog: &mut Program, fid: FuncId) {
     };
 
     // Call type: origin results len==1 → the single result type; else the whole
-    // results tuple. (0 results is deferred; see module docs.)
+    // results tuple, empty for none.
     let orig_results = signature_results(&prog.type_arena, orig_sig);
     let call_typ = match tuple_len(&prog.type_arena, orig_results) {
         0 => guff_types::tuple::empty_tuple(&mut prog.type_arena),
@@ -333,8 +340,12 @@ pub fn build_instantiation_wrapper(prog: &mut Program, fid: FuncId) {
     let orig_params = signature_params(&prog.type_arena, orig_sig);
     let param_ids: Vec<_> = prog.functions.get(fid).params.iter().map(|(id, _)| id).collect();
     let mut args: Vec<Value> = Vec::with_capacity(param_ids.len());
+    let arg_offset = usize::from(orig_recv_typ.is_some());
     for (i, pid) in param_ids.into_iter().enumerate() {
-        let target = tuple_elem_type(prog, orig_params.expect("origin has params"), i);
+        let target = match orig_recv_typ {
+            Some(t) if i == 0 => t,
+            _ => tuple_elem_type(prog, orig_params.expect("origin has params"), i - arg_offset),
+        };
         let coerced = emit_type_coercion(prog, fid, entry, Value::Param(pid), target);
         args.push(coerced);
     }
@@ -372,6 +383,13 @@ pub fn build_instantiation_wrapper(prog: &mut Program, fid: FuncId) {
     );
 
     prog.finish_function(fid);
+}
+
+/// The fallback for a method wrapper whose origin has no receiver: parameters
+/// only, no body.
+fn params_only(prog: &mut Program, fid: FuncId) {
+    crate::create::create_params(prog, fid);
+    prog.functions.get_mut(fid).subst = None;
 }
 
 /// The type of the `i`th element (a `Var`) of tuple type `tuple`.

@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-instance-methodset
+# Produced by running golangci-lint on compat/golden/cases/gosec-instance-methodset/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+im/im.go:20:42:gosec:low:G706: Log injection via taint analysis: log.Printf
+im/im.go:33:42:gosec:low:G706: Log injection via taint analysis: log.Printf
+im/im.go:46:44:gosec:low:G706: Log injection via taint analysis: log.Printf
+im/im.go:59:43:gosec:low:G706: Log injection via taint analysis: log.Printf
+im/im.go:72:43:gosec:low:G706: Log injection via taint analysis: log.Printf
+im/im.go:85:42:gosec:low:G706: Log injection via taint analysis: log.Printf
+im/im.go:99:44:gosec:low:G706: Log injection via taint analysis: log.Printf
+im/im.go:112:44:gosec:low:G706: Log injection via taint analysis: log.Printf
+im/im.go:125:43:gosec:low:G706: Log injection via taint analysis: log.Printf
+up/up.go:19:20:unparam::(g3[T]).get - a is unused

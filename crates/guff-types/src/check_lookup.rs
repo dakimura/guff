@@ -843,71 +843,23 @@ impl Checker {
     /// Expand `named`'s own method list, if it is a not-yet-expanded instance.
     /// No-op otherwise.
     fn expand_one_instance(&mut self, named: TypeId) {
-        let targs: Vec<TypeId> = match crate::named::named_type_args(&self.types, named) {
-            Some(list) => list.list().to_vec(),
-            None => return, // not an instance
-        };
-        if crate::named::named_num_methods(&self.types, named) > 0 {
-            return; // already expanded
+        if crate::named::named_type_args(&self.types, named).is_none()
+            || crate::named::named_num_methods(&self.types, named) > 0
+        {
+            return; // not an instance, or already expanded
         }
-        let origin = crate::named::named_origin(&self.types, named);
-        let n = crate::named::named_num_methods(&self.types, origin);
-        for i in 0..n {
-            let om = crate::named::named_method(&self.types, origin, i);
-            let expanded = self.expand_one_method(named, om, &targs);
-            crate::named::push_method(&mut self.types, named, expanded);
-        }
-    }
-
-    /// Instantiate origin method `om` for instance `inst` with type arguments
-    /// `targs`, substituting the method's receiver type parameters. Returns a
-    /// fresh `Func` with the substituted signature, or `om` unchanged when there
-    /// is nothing to substitute.
-    fn expand_one_method(&mut self, inst: TypeId, om: ObjectId, targs: &[TypeId]) -> ObjectId {
-        // Force the origin method's signature to be resolved before reading it,
-        // so we never capture an unresolved (placeholder) signature (Go's
+        // Force each origin method's signature to be resolved before reading
+        // it, so we never capture an unresolved (placeholder) signature (Go's
         // `Named.resolve` fully resolves the origin first). Matches the
         // `obj_decl` the selector runs on a found method.
-        if matches!(self.objects.get(om), ObjectData::Func(_)) {
-            self.obj_decl(om);
+        let origin = crate::named::named_origin(&self.types, named);
+        for i in 0..crate::named::named_num_methods(&self.types, origin) {
+            let om = crate::named::named_method(&self.types, origin, i);
+            if matches!(self.objects.get(om), ObjectData::Func(_)) {
+                self.obj_decl(om);
+            }
         }
-        let sig = match om.typ(&self.objects) {
-            Some(s) => s,
-            None => return om,
-        };
-        let rparams: Vec<TypeId> =
-            match crate::signature::signature_recv_type_params(&self.types, sig) {
-                Some(list) => list.list().to_vec(),
-                None => return om,
-            };
-        if rparams.is_empty() || rparams.len() != targs.len() {
-            return om;
-        }
-        let smap = crate::subst::make_subst_map(&rparams, targs);
-        let new_sig = crate::subst::subst(
-            &mut self.types,
-            &mut self.objects,
-            &smap,
-            Some(inst),
-            &mut self.ctxt,
-            sig,
-        );
-        let name = om.name(&self.objects).to_string();
-        let new_m = crate::object::func::new_func(&mut self.objects, name, Some(new_sig));
-        if let Some(pkg) = om.pkg(&self.objects) {
-            new_m.set_pkg(&mut self.objects, pkg);
-        }
-        // `expandMethod`: the copy sits at the declared method's position and
-        // its Origin is that method. Without it a consumer holding the copy —
-        // printf's `LookupFieldOrMethod(gen[int], "Logf")` — could not find
-        // the declaration its facts are recorded against.
-        let pos = om.pos(&self.objects);
-        new_m.set_pos(&mut self.objects, pos);
-        let origin = crate::object::func::func_origin(&self.objects, om);
-        if let ObjectData::Func(f) = self.objects.get_mut(new_m) {
-            f.set_origin(origin);
-        }
-        new_m
+        expand_instance_methods_resolved(&mut self.types, &mut self.objects, &mut self.ctxt, named);
     }
 
     /// Reports whether a value of type `v` can be asserted to have type `t`.
@@ -968,4 +920,116 @@ impl Checker {
         };
         self.error(e.pos().0 as u32, Code::ImpossibleAssert, msg);
     }
+}
+
+/// Populate the method list of generic instance `named` with copies of its
+/// origin's methods whose signatures are instantiated with the instance's type
+/// arguments — Go's lazy `Named.Method(i)` / `expandMethod`. No-op for a
+/// non-instance or an instance that already has methods.
+///
+/// Unlike [`Checker::expand_instance_methods`] this does not resolve the
+/// origin's method signatures first, so it is for use once checking is done
+/// (go/ssa reads `types.NewMethodSet`, which always sees the expanded copies).
+/// The checker only expands an instance it checks against an interface with
+/// methods; one that is only a field type, or is converted to `any`, keeps an
+/// empty list, and a method set read from it was empty.
+pub fn expand_instance_methods_resolved(
+    types: &mut crate::arena::TypeArena,
+    objects: &mut crate::arena::ObjectArena,
+    ctxt: &mut crate::context::Context,
+    named: TypeId,
+) {
+    let targs: Vec<TypeId> = match crate::named::named_type_args(types, named) {
+        Some(list) => list.list().to_vec(),
+        None => return, // not an instance
+    };
+    if crate::named::named_num_methods(types, named) > 0 {
+        return; // already expanded
+    }
+    let origin = crate::named::named_origin(types, named);
+    // `expandUnderlying` records the instance before substituting, so a
+    // method signature that mentions `G[A]` itself maps back to `named`
+    // instead of minting a second, distinct `G[A]`.
+    ctxt.update(origin, targs.clone(), named);
+    let n = crate::named::named_num_methods(types, origin);
+    for i in 0..n {
+        let om = crate::named::named_method(types, origin, i);
+        let expanded = expand_one_method(types, objects, ctxt, named, om, &targs);
+        crate::named::push_method(types, named, expanded);
+    }
+}
+
+/// Instantiate origin method `om` for instance `inst` with type arguments
+/// `targs`, substituting the method's receiver type parameters. Returns a
+/// fresh `Func` with the substituted signature, or `om` unchanged when there
+/// is nothing to substitute.
+fn expand_one_method(
+    types: &mut crate::arena::TypeArena,
+    objects: &mut crate::arena::ObjectArena,
+    ctxt: &mut crate::context::Context,
+    inst: TypeId,
+    om: ObjectId,
+    targs: &[TypeId],
+) -> ObjectId {
+    let sig = match om.typ(objects) {
+        Some(s) => s,
+        None => return om,
+    };
+    let rparams: Vec<TypeId> = match crate::signature::signature_recv_type_params(types, sig) {
+        Some(list) => list.list().to_vec(),
+        None => return om,
+    };
+    if rparams.is_empty() || rparams.len() != targs.len() {
+        return om;
+    }
+    let smap = crate::subst::make_subst_map(&rparams, targs);
+    let subst_sig = crate::subst::subst(types, objects, &smap, Some(inst), ctxt, sig);
+    // `expandMethod`: the receiver is re-typed to the instance (`*G[A]` for a
+    // pointer receiver) and the receiver type parameters dropped; `subst`
+    // leaves the receiver as the origin's `G[T]`, whose type arguments are
+    // what go/ssa's `receiverTypeArgs` reads.
+    let Some(orig_recv) = crate::signature::signature_recv(types, sig) else {
+        return om;
+    };
+    let recv_typ = match orig_recv.typ(objects).map(|t| types.get(t)) {
+        Some(TypeData::Pointer(_)) => crate::pointer::new_pointer(types, inst),
+        _ => inst,
+    };
+    let recv_name = orig_recv.name(objects).to_string();
+    let recv = crate::object::var::new_param(objects, recv_name, recv_typ);
+    if let Some(pkg) = orig_recv.pkg(objects) {
+        recv.set_pkg(objects, pkg);
+    }
+    let recv_pos = orig_recv.pos(objects);
+    recv.set_pos(objects, recv_pos);
+    crate::object::var::set_var_origin(objects, recv, orig_recv);
+    let (params, results, variadic, tparams) = match types.get(subst_sig) {
+        TypeData::Signature(s) => (s.params(), s.results(), s.variadic(), s.tparams.clone()),
+        _ => return om,
+    };
+    let new_sig = crate::signature::new_generic_signature_type(
+        types,
+        Some(recv),
+        None,
+        tparams,
+        params,
+        results,
+        variadic,
+    );
+    let name = om.name(objects).to_string();
+    let new_m = crate::object::func::new_func(objects, name, Some(new_sig));
+    if let Some(pkg) = om.pkg(objects) {
+        new_m.set_pkg(objects, pkg);
+    }
+    // `expandMethod`: the copy sits at the declared method's position and
+    // its Origin is that method. Without it a consumer holding the copy —
+    // printf's `LookupFieldOrMethod(gen[int], "Logf")` — could not find
+    // the declaration its facts are recorded against.
+    let pos = om.pos(objects);
+    new_m.set_pos(objects, pos);
+    let origin = crate::object::func::func_origin(objects, om);
+    if let ObjectData::Func(f) = objects.get_mut(new_m) {
+        f.set_origin(origin);
+    }
+    new_m
 }
