@@ -26,7 +26,7 @@ use crate::position::{File, Pos, Position, NO_POS};
 use crate::token::{self, Token};
 
 mod comments;
-pub use comments::{comment_tokens, CommentToken};
+pub use comments::{comment_groups, comment_tokens, CommentToken};
 
 // -- Mode flags --------------------------------------------------------
 

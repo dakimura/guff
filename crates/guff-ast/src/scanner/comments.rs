@@ -58,6 +58,47 @@ pub fn comment_tokens(file: Option<&Arc<File>>, src: &[u8]) -> Vec<CommentToken>
     }
 }
 
+/// [`comment_tokens`], grouped exactly as go/parser groups them into
+/// `File.Comments` (`ast.CommentGroup`s), without parsing.
+///
+/// The grouping is `parser.next`'s: a comment on the line of the previous
+/// token opens a group that takes only comments starting on the line the
+/// group has reached (`consumeCommentGroup(0)`); any other group takes
+/// comments starting at most one line after it (`consumeCommentGroup(1)`);
+/// any token ends a group. Only a `/*` comment can span lines. Lines are the
+/// file's own, not `//line`-adjusted, as `p.file.Line` reads them.
+///
+/// `file` is filled as [`comment_tokens`] fills it (its size must be
+/// `src.len()`), so `file.pos(c.offset)` resolves as a parse would.
+pub fn comment_groups(file: &Arc<File>, src: &[u8]) -> Vec<Vec<CommentToken>> {
+    let mut groups: Vec<Vec<CommentToken>> = Vec::new();
+    let mut slack = 1i64; // 0 for a group opened on the previous token's line
+    let mut end_line = 0i64; // where the last group's last comment ends
+    let mut last: Option<usize> = None; // offset of the previous comment
+    let line = |offset: usize| file.line_for(file.pos(offset as i64), false);
+    for c in comment_tokens(Some(file), src) {
+        // The last group can still grow when no token came after its last
+        // comment.
+        let open = last.is_some_and(|l| c.prev_tok.is_none_or(|p| p < l));
+        let start = line(c.offset);
+        if !(open && start <= end_line + slack) {
+            // The previous token's line matters only when a group opens; a
+            // line lookup is a binary search, so resolve it only here.
+            slack = if c.prev_tok.map_or(0, line) == start { 0 } else { 1 };
+            groups.push(Vec::new());
+        }
+        end_line = start;
+        if c.text.as_bytes().get(1) == Some(&b'*') {
+            end_line += c.text.bytes().filter(|b| *b == b'\n').count() as i64;
+        }
+        last = Some(c.offset);
+        if let Some(g) = groups.last_mut() {
+            g.push(c);
+        }
+    }
+    groups
+}
+
 /// [`comment_tokens`] by running the real scanner over the whole file.
 pub(crate) fn scanned_comment_tokens(file: &Arc<File>, src: &[u8]) -> Vec<CommentToken> {
     let mut s: Scanner<'_> = Scanner::new();
@@ -459,6 +500,47 @@ mod tests {
         assert!(check("s := \"é // x\" // é\nr := 'é' /* é\n */\n".as_bytes()));
         // Invalid UTF-8 inside a comment.
         assert!(check(b"x // \xff\xfe\n/* \xc0 */ y\n"));
+    }
+
+    /// `comment_groups` against go/parser's `File.comments` on valid files.
+    #[test]
+    fn groups_match_the_parser() {
+        let srcs = [
+            "package p\n",
+            "// a\n// b\n\n// c\npackage p // d\n// e\n",
+            "package p\n\nimport \"fmt\" // fmt\n// next\n\n/* a */ /* b */\n/* c\n*/\n// d\n\nvar x = 1 /* e */ /* f */ // g\n// h\nvar y = 2\n",
+            "package p\n\nfunc f() {\n\t// a\n\t// b\n\tx := 1 // c\n\t// d\n\n\t// e\n\t_ = x /* f\n\t*/ // g\n\t// h\n}\n",
+            "package p\n\nconst (\n\t// Deprecated: c1.\n\tc1 = 1\n\tc2 = 2 // c2 trailing\n\t// after c2\n)\n// detached at the end",
+            "package p\n\nvar v = func() int {\n\t// inside\n\treturn 1 // r\n}() // call\n\n// lead\n// lead2\nfunc g(a int, /* b */ c int) {} // tail\n",
+            "package p\n\nfunc f() {\n\tif true { // open\n\t\t// body\n\t} // close\n\t/* x */ y := 1 /* z */\n\t_ = y\n}\n",
+            "package p\n\nvar s = `a\n// not\nb` // yes\n// next line\n",
+            "//line a.go:10\npackage p // x\n// y\n\nfunc f() {\n//line b.go:1\n\t// z\n}\n",
+            "\u{feff}package p // bom\n// é\nvar é = 1 // a\n",
+            "package p\r\n\r\n// a\r\n// b\r\nvar x = 1 // c\r\n/* d\r\n */ // e\r\n",
+            "package p\n\nfunc f() {\n\treturn\n\t// after return\n}\n\nfunc g() int {\n\treturn 1 /* a\n\t*/\n\t// b\n}\n",
+            "package p\n\nvar _ = f(a, // x\n\t// y\n\tb, /* z */\n\t// w\n)\n",
+            "package p\n\nvar _ = f( /* a\n */ // b\n\t// c\n\t1)\n",
+        ];
+        for src in srcs {
+            let fset = FileSet::new();
+            let parsed =
+                crate::parser::parse_file(&fset, "a.go", src.as_bytes(), crate::parser::COMMENTS_ONLY)
+                    .unwrap_or_else(|e| panic!("{e:?}: {src:?}"));
+            let pf = fset.file(parsed.pos()).unwrap();
+            let want: Vec<Vec<(usize, String)>> = parsed
+                .comments
+                .iter()
+                .map(|g| g.list.iter().map(|c| (pf.offset(c.slash) as usize, c.text.clone())).collect())
+                .collect();
+            let fset2 = FileSet::new();
+            let file = fset2.add_file("a.go", fset2.base(), src.len() as i64);
+            let got: Vec<Vec<(usize, String)>> = comment_groups(&file, src.as_bytes())
+                .into_iter()
+                .map(|g| g.into_iter().map(|c| (c.offset, c.text)).collect())
+                .collect();
+            assert_eq!(got, want, "src = {src:?}");
+            assert_eq!(file.lines(), pf.lines(), "lines, src = {src:?}");
+        }
     }
 
     /// Random token soups: every fragment that changes where a comment

@@ -1,0 +1,35 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh dupword-groups
+# Produced by running golangci-lint on compat/golden/cases/dupword-groups/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+groups/bom.go:4:1:dupword::Duplicate words (yes) found
+groups/bom.go:5:12:dupword::Duplicate words (no) found
+groups/cgo.go:5:1:dupword::Duplicate words (in) found
+groups/cgo.go:7:1:dupword::Duplicate words (the) found
+groups/cgo.go:12:1:dupword::Duplicate words (calls) found
+groups/cgo.go:15:2:dupword::Duplicate words (by) found
+groups/cgo.go:16:32:dupword::Duplicate words (trailing) found
+groups/crlf.go:4:1:dupword::Duplicate words (up) found
+groups/crlf.go:7:1:dupword::Duplicate words (x) found
+groups/groups.go:3:14:dupword::Duplicate words (the) found
+groups/groups.go:6:1:dupword::Duplicate words (the) found
+groups/groups.go:18:2:dupword::Duplicate words (a) found
+groups/groups.go:26:12:dupword::Duplicate words (the) found
+groups/groups.go:30:1:dupword::Duplicate words (go) found
+groups/groups.go:33:2:dupword::Duplicate words (to) found
+groups/groups.go:35:5:dupword::Duplicate words (call) found
+groups/groups.go:39:9:dupword::Duplicate words (of) found
+groups/groups.go:40:2:dupword::Duplicate words (is) found
+groups/groups.go:46:1:dupword::Duplicate words (it) found
+groups/groups_test.go:6:14:dupword::Duplicate words (hi) found
+groups/groups_test.go:13:2:dupword::Duplicate words (note) found
+groups/lined.go:4:1:dupword::Duplicate words (be) found
+groups/lined.go:7:2:dupword::Duplicate words (the) found
+groups/lined.go:13:19:dupword::Duplicate words (dup) found
+groups/lined.go:15:1:dupword::Duplicate words (we) found
+groups/unicode.go:5:1:dupword::Duplicate words (na) found
+groups/unicode.go:7:1:dupword::Duplicate words (ok) found

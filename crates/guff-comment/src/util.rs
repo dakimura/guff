@@ -26,9 +26,10 @@ use guff::position::{FileSet, Pos};
 /// see PERF_TASKS_V3 §V1-4 NO-GO: retaining a second AST per file for the whole
 /// analyze phase cost +0.94 GiB RSS for +1.1% wall.)
 ///
-/// Parsed with [`COMMENTS_ONLY`]: godot, dupword and godoclint read comments
-/// and doc strings, never `Ident.obj`. godox needs only the comment tokens and
-/// uses `guff::scanner::comment_tokens` instead (PERF_TASKS_V9 §V9-102).
+/// Parsed with [`COMMENTS_ONLY`]: godot and godoclint read comments and doc
+/// strings, never `Ident.obj`. godox needs only the comment tokens and uses
+/// `guff::scanner::comment_tokens` instead (PERF_TASKS_V9 §V9-102); dupword
+/// needs them grouped and uses [`comment_groups_of`] (§V9-103).
 pub fn reparse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<(Arc<FileSet>, File)> {
     reparse_with_mode(path, cached, COMMENTS_ONLY)
 }
@@ -53,6 +54,47 @@ pub fn reparse_with_mode(
     let fset = FileSet::new();
     let file = parse_file(&fset, name, src, mode).ok()?;
     Some((fset, file))
+}
+
+/// One comment of [`comment_groups_of`], its `Slash` already in the pass's
+/// position space.
+pub struct ScannedComment {
+    pub pos: u32,
+    pub text: String,
+}
+
+/// File `index`'s comments, grouped as go/parser groups them into
+/// `File.Comments`, by scanning instead of re-parsing (PERF_TASKS_V9 §V9-103).
+///
+/// The bytes are the package's retained source (`source_bytes`), else the
+/// file on disk. Positions go through the byte offset, which is what both
+/// parses share: unlike [`reparsed_pos`]'s (line, column) bridge it is not
+/// moved by a `//line` directive.
+pub fn comment_groups_of(pass: &guff_analysis::Pass<'_>, index: usize) -> Option<Vec<Vec<ScannedComment>>> {
+    let pkg = pass.pkg();
+    let path = pkg.compiled_go_files.get(index)?;
+    let owned;
+    let src: &[u8] = match pkg.source_bytes(index) {
+        Some(b) => b,
+        None => {
+            owned = fs::read(path).ok()?;
+            &owned
+        }
+    };
+    let target = pass.fset().file(pass.files().get(index)?.pos())?;
+    let scratch = FileSet::new();
+    let sfile = scratch.add_file(path.file_name()?.to_str()?, scratch.base(), src.len() as i64);
+    let groups = guff::scanner::comment_groups(&sfile, src)
+        .into_iter()
+        .map(|g| {
+            g.into_iter()
+                .filter(|c| c.offset as i64 <= target.size())
+                .map(|c| ScannedComment { pos: target.pos(c.offset as i64).0 as u32, text: c.text })
+                .collect::<Vec<_>>()
+        })
+        .filter(|g| !g.is_empty())
+        .collect();
+    Some(groups)
 }
 
 /// Map a 1-based line in the AST file to a Pass-reportable byte offset.

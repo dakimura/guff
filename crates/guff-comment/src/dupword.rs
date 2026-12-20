@@ -26,7 +26,7 @@ use guff_analysis::{
 use guff_gostd::strconv;
 
 use crate::options::DupwordOptions;
-use crate::util::{reparse_with_comments, reparsed_pos};
+use crate::util::{comment_groups_of, ScannedComment};
 
 fn exclude_word(word: &str, ignore: &HashSet<&str>) -> bool {
     let word = word.strip_suffix(',').unwrap_or(word);
@@ -316,69 +316,64 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let mut pending = Vec::new();
     let paths: Vec<_> = pass.pkg().compiled_go_files.clone();
-    let fset = pass.fset().clone();
     let n = pass.files().len();
 
     for i in 0..n {
         let file = &pass.files()[i];
-        let path = paths.get(i);
-        let is_test = path
+        let is_test = paths
+            .get(i)
             .and_then(|p| p.to_str())
             .map(|s| s.ends_with("_test.go"))
             .unwrap_or(false);
 
-        if let Some(path) = path {
-            if let Some((re_fset, parsed)) =
-                reparse_with_comments(path, pass.pkg().source_bytes(i))
-            {
-                for cg in &parsed.comments {
-                    // Upstream skips a whole group, and only in a test file,
-                    // when its *first* comment opens an example's output. A
-                    // comment that merely starts with `// Output:` elsewhere
-                    // is checked like any other.
-                    if is_test && cg.list.first().is_some_and(|c| is_example_output(&c.text)) {
-                        continue;
-                    }
-                    let mut pre_line: Option<&guff::ast::Comment> = None;
-                    for c in &cg.list {
-                        let Some(pos) = reparsed_pos(&fset, file.pos(), &re_fset, c.slash) else {
-                            pre_line = Some(c);
-                            continue;
-                        };
-                        // The edit spans the comment exactly: upstream uses
-                        // `c.Slash` to `c.End()`, and a comment ends where its
-                        // own text does.
-                        let end = pos + c.text.len() as u32;
-                        let edit = |new_text: String| TextEdit {
+        // The comment groups go/parser would build, from the comment tokens
+        // alone (PERF_TASKS_V9 §V9-103): dupword reads each comment's text and
+        // `Slash`, and a group's boundaries, never the rest of the tree.
+        if let Some(groups) = comment_groups_of(pass, i) {
+            for cg in &groups {
+                // Upstream skips a whole group, and only in a test file,
+                // when its *first* comment opens an example's output. A
+                // comment that merely starts with `// Output:` elsewhere
+                // is checked like any other.
+                if is_test && cg.first().is_some_and(|c| is_example_output(&c.text)) {
+                    continue;
+                }
+                let mut pre_line: Option<&ScannedComment> = None;
+                for c in cg {
+                    // The edit spans the comment exactly: upstream uses
+                    // `c.Slash` to `c.End()`, and a comment ends where its
+                    // own text does.
+                    let pos = c.pos;
+                    let end = pos + c.text.len() as u32;
+                    let edit = |new_text: String| TextEdit {
+                        pos,
+                        end,
+                        new_text,
+                        empty_non_nil: false,
+                    };
+                    let own = find_duplicates(&c.text, &options.keywords, &ignore);
+                    if let Some((update, words)) = &own {
+                        pending.push((
                             pos,
-                            end,
-                            new_text,
-                            empty_non_nil: false,
-                        };
-                        let own = find_duplicates(&c.text, &options.keywords, &ignore);
-                        if let Some((update, words)) = &own {
+                            format!("Duplicate words ({words}) found"),
+                            Some(edit(update.clone())),
+                        ));
+                    }
+                    if let Some(pre) = pre_line {
+                        if let Some((update, words)) = check_across_lines(
+                            &pre.text,
+                            own.as_ref().map_or(&c.text, |(u, _)| u),
+                            &options.keywords,
+                            &ignore,
+                        ) {
                             pending.push((
                                 pos,
                                 format!("Duplicate words ({words}) found"),
-                                Some(edit(update.clone())),
+                                update.map(edit),
                             ));
                         }
-                        if let Some(pre) = pre_line {
-                            if let Some((update, words)) = check_across_lines(
-                                &pre.text,
-                                own.as_ref().map_or(&c.text, |(u, _)| u),
-                                &options.keywords,
-                                &ignore,
-                            ) {
-                                pending.push((
-                                    pos,
-                                    format!("Duplicate words ({words}) found"),
-                                    update.map(edit),
-                                ));
-                            }
-                        }
-                        pre_line = Some(c);
                     }
+                    pre_line = Some(c);
                 }
             }
         }

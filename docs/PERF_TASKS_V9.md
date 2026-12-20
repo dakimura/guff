@@ -3941,6 +3941,35 @@ scout の見込み（−0.3%）より大きく出ました。godox は全ファ�
 
 **次の候補**: 同じ形の再パースが残っています。dupword（`CommentGroup` 単位。`cg.list[0]` と `is_example_output` を読む）と godoclint・godot（decl の doc を読むので AST が要る）は、グループ境界か decl との対応が要ります。revive の `blank_imports`・`empty_lines`・`comments_density`・`directives.rs` も同様です。グループだけで足りるものは、revive の `scan_comment_groups` に載せられます。
 
+### V9-103 — dupword は再パースせず、`comment_groups` で go/parser と同じグループを作る（**完了 / 2026-12-21。dupword だけの config の instructions −5.5%、cluster-api の repo config −1.1%**）
+
+V9-102 の「次の候補」の 1 つです。dupword はファイルごとに `reparse_with_comments`（`COMMENTS_ONLY` のフルパース）で AST を作り、`file.comments` を読んでいました。読むのは各グループの境界（前行跨ぎ検査と `// Output:` の除外はグループ単位）と、各コメントの text と `Slash` だけです。
+
+**直し方**: `guff::scanner::comment_groups(file, src)` を足しました。`comment_tokens` のトークンを go/parser の `next`／`consumeCommentGroup` と同じ規則でグループにまとめます（gocritic の `scan_comment_groups` と同じ規則。前のトークンと同じ行で始まるグループはその行のコメントしか取らない、それ以外は 1 行以内、トークンが挟まれば切れる、行は `//line` 適用前）。単体テスト `groups_match_the_parser` が parser の `File.comments` と（オフセット・text・行表まで）一致することを確かめます。dupword は `guff-comment::util::comment_groups_of` 経由でそれを使います。位置は**バイトオフセット**で pass の File に写します。
+
+**ついでに直った互換の欠陥**: 旧コードは `reparsed_pos`（`//line` 適用後の line・column で pass の File の行を引く）で位置を写していました。そのため `//line` を含むファイルでは、directive 以降のコメントが別の行に出るか（行数を超えれば黙って）消えていました。**cgo のファイルがこれに当たります**。pass が読む cooked ファイルは `//line` だらけだからです。corpus では client_golang（`process_collector_mem_cgo_darwin.go` 15 行目→18 行目）と datadog-agent（`callbacks.go` 7 行目→10 行目）が main では間違った行に出ていました。上流 2.16.0 は 18 行目で、新版と一致します。
+
+**fixture**: golden case `dupword-groups`（27 keys、上流 2.16.0 で生成）を足しました。
+
+- 末尾コメントと次の行のコメント（別グループ＝跨ぎ検査が効かない）、独立した行の連続（同じグループ）、空行で切れるもの、同じ行の `/* */` 2 つ、複数行の `/* */` の後の `//`、関数リテラル・`const (` の中、ファイル末尾の改行なし
+- `_test.go` の Example（`// Output:` がグループ先頭のときだけ除外、末尾コメントの `// Output:` は単独グループ）
+- `//line` と `/*line*/`、非 ASCII の識別子（Scanner への fallback）、BOM、CRLF（`.gitattributes` で `-text`）、cgo ファイル
+
+新版は 27/27 で一致します。main は 19/27 でした（`lined.go` の 3 件と `cgo.go` の 5 件が欠けるか行がずれる）。fix tier の `dupword-groups.diff`（上流 `--fix`、133 行）も新版が一致します。CRLF の複数行 `/* */` は入れていません。text は CR を除くので `c.End()` が実際の終わりより短く、上流自身の `--fix` が `/* x *//` を書いてビルドできない木になるからです（guff も同じバイトを書く）。
+
+**同一性**: corpus 127 repo で、dupword だけの config（`max-same-issues: 0`、`--no-cache`）の出力を main と比べました。sort 後に 125 repo が一致しました（101 repo が非 0、計 6,710 行）。違ったのは上の cgo 2 件だけで、どちらも新版が上流と同じ行です。
+
+実測（instructions retired、cluster-api、`./...`、`--no-cache`、release ビルド 2 本。各 3 連続で 1 回目を捨て、2 ラウンド）:
+
+| config | main | after | Δ |
+|---|---:|---:|---:|
+| dupword だけ | 18.071〜18.119G | 17.084〜17.105G | **−5.5%** |
+| repo の config | 88.740〜88.802G | 87.707〜87.768G | **−1.1%** |
+
+dupword を有効にしている corpus の config は 126 本中 15 本です（cluster-api を含む）。
+
+**次の候補**: gocritic と revive は、それぞれ同じ規則のグループ化（`scan_comment_groups`）を自前で持っています。`comment_groups` に寄せられます（挙動は同じはず。寄せるなら単体テストを残す）。再パースが残るのは godot・godoclint（decl の doc が要る）と revive の `blank_imports`・`empty_lines`・`comments_density`・`directives.rs` です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
