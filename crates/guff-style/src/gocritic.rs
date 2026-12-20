@@ -3454,41 +3454,32 @@ fn scan_comment_groups(
     let name = path.file_name()?.to_str()?;
     let fset = FileSet::new();
     let sfile = fset.add_file(name, -1, src.len() as i64);
-    let mut s: guff::scanner::Scanner<'_> = guff::scanner::Scanner::new();
-    s.init(Arc::clone(&sfile), src, None, guff::scanner::SCAN_COMMENTS);
     let mut groups: Vec<CommentGroup> = Vec::new();
-    let mut open = false; // the last group can still grow
     let mut slack = 1i64; // 0 for a group opened on the previous token's line
     let mut end_line = 0i64; // where the last group's last comment ends
-    // The previous token's line is needed only when a group opens; a line
-    // lookup is a binary search, so keep the position and resolve it lazily.
-    let mut prev_tok = guff::Pos(0);
-    loop {
-        let (pos, tok, lit) = s.scan();
-        match tok {
-            Token::EOF => break,
-            Token::COMMENT => {
-                let start = sfile.line_for(pos, false);
-                if !(open && start <= end_line + slack) {
-                    let prev_line = if prev_tok.0 == 0 { 0 } else { sfile.line_for(prev_tok, false) };
-                    slack = if start == prev_line { 0 } else { 1 };
-                    groups.push(CommentGroup { list: Vec::new() });
-                }
-                end_line = start;
-                if lit.as_bytes().get(1) == Some(&b'*') {
-                    end_line += lit.bytes().filter(|b| *b == b'\n').count() as i64;
-                }
-                groups.last_mut()?.list.push(guff::ast::Comment {
-                    slash: pos,
-                    text: lit.into_owned(),
-                });
-                open = true;
-            }
-            _ => {
-                open = false;
-                prev_tok = pos;
-            }
+    let mut last: Option<usize> = None; // offset of the previous comment
+    // The comment tokens alone, with the offset of the token before each
+    // (PERF_TASKS_V9 §V9-101); they also fill `sfile`'s line table.
+    for c in guff::scanner::comment_tokens(Some(&sfile), src) {
+        // The last group can still grow when no token came after its last
+        // comment.
+        let open = last.is_some_and(|l| c.prev_tok.is_none_or(|p| p < l));
+        let pos = sfile.pos(c.offset as i64);
+        let start = sfile.line_for(pos, false);
+        if !(open && start <= end_line + slack) {
+            // The previous token's line is needed only when a group opens; a
+            // line lookup is a binary search, so resolve it only here.
+            let prev_line =
+                c.prev_tok.map_or(0, |p| sfile.line_for(sfile.pos(p as i64), false));
+            slack = if start == prev_line { 0 } else { 1 };
+            groups.push(CommentGroup { list: Vec::new() });
         }
+        end_line = start;
+        if c.text.as_bytes().get(1) == Some(&b'*') {
+            end_line += c.text.bytes().filter(|b| *b == b'\n').count() as i64;
+        }
+        groups.last_mut()?.list.push(guff::ast::Comment { slash: pos, text: c.text });
+        last = Some(c.offset);
     }
     Some((fset, groups))
 }
