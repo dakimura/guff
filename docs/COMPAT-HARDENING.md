@@ -40738,3 +40738,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 
   変更前の guff は 21/62（extra 17）で、修正後は 62/62。fix tier の `reparsed-line-directive.diff` も上流と一致した（変更前の guff の木はビルド不能）。z.go に fix 付きの check を置くと、上流の fixer が edit を表示位置（h.go）に当てて `out-of-bounds edits` で失敗し、記録できない。そのため z.go は ST1020 だけにした。単体テスト `remap_reparsed_pos_tests` を追加した。
 - **残り**: S1008 は FilterGenerated をファイル単位で package 句の位置から判定している（上流は finding ごとの表示位置）。生成ファイルの中に `.go` 行きの `//line` があるときだけずれる（変更前から）。revive の `map_reparsed_pos`・contextcheck の写像はもともとオフセット版である。`code.rs` に寄せる余地はある。godot の cgo preamble は別件。
+
+### 2026-12-21 — S1008: FilterGenerated を finding ごとに表示位置で判定する
+- **欠陥**: `guff-staticcheck/src/s1008.rs` は、ファイルの package 句の位置で `is_generated_file_at` を引き、生成ファイルならファイルごと飛ばしていた。上流 S1008 は `report.Report(pass, n1, …, report.FilterGenerated())` で、finding（`if` 文）ごとに表示位置のファイルで引く。生成ファイルの中に `//line plain.go:100` があると、その後ろの finding は plain.go として表示され、上流は出す。guff は黙っていた。
+- **修正**: ファイル単位の skip を外し、`check_block` の結果の位置で判定するようにした。候補が無いファイルでコメントマップを作らない早期脱出は残し、候補判定にも同じフィルタを掛けた（生成ファイルで無駄にマップを作らない）。
+- **測定**: 新 golden `s1008-line-directive`（5 keys、2.16.0、S1008 のみ有効）。次の形を通した。
+  - 通常ファイル（出る）
+  - 生成ファイル（出ない）
+  - 生成ファイル内の `//line plain.go:100`（出る、plain.go:101:0）
+  - 生成ファイル内の `//line other.y:1`（物理位置のまま、出ない）
+  - 通常ファイルの directive 前（出る）
+  - 通常ファイル内の `//line gen.go:200`（出ない。golangci 側の generated 除外も表示ファイルで効く）
+  - 通常ファイル内の `//line mixed.y:10`（出る）と `//line plain.go:300`（出る）
+
+  変更前の guff は 4/5、修正後は 5/5。上流は何も fix しない（fix tier は no file）。既存の `reparsed-line-directive`（62/62）は不変。
