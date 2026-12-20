@@ -1,0 +1,70 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh reparsed-line-directive
+# Produced by running golangci-lint on compat/golden/cases/reparsed-line-directive/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+gen/g.go:1:1:gocritic::commentFormatting: put a space between `//` and comment text
+gen/g.go:51:0:gocritic::codegenComment: comment should match `Code generated .* DO NOT EDIT.` regexp
+gen/h.go:3:1:gocritic::commentFormatting: put a space between `//` and comment text
+gen/h.go:5:1:staticcheck::ST1020: comment on exported function H should be of the form "H ..."
+gen/h.go:11:0:staticcheck::ST1020: comment on exported function Z should be of the form "Z ..."
+pkg/a.go:3:1:gocritic::commentFormatting: put a space between `//` and comment text
+pkg/a.go:5:1:govet::buildtag: misplaced +build comment
+pkg/a.go:7:1:govet::directive: //go:debug directive only valid in package main or test
+pkg/a.go:9:1:staticcheck::ST1020: comment on exported function A should be of the form "A ..."
+pkg/a.go:11:2:gocritic::commentFormatting: put a space between `//` and comment text
+pkg/a.go:15:1:gocritic::todoCommentWithoutDetail: may want to add detail/assignee to this TODO/FIXME/BUG comment
+pkg/a.go:18:1:staticcheck::ST1021: comment on exported type T1 should be of the form "T1 ..." (with optional leading article)
+pkg/a.go:21:1:staticcheck::ST1022: comment on exported var V1 should be of the form "V1 ..."
+pkg/a.go:24:1:gocritic::commentFormatting: put a space between `//` and comment text
+pkg/a.go:26:1:gocritic::whyNoLint: include an explanation for nolint directive
+pkg/a.go:30:1:gocritic::docStub: silencing go lint doc-comment warnings is unadvised
+pkg/a.go:34:1:gocritic::deprecatedComment: use `Deprecated: ` (note the casing) instead of `deprecated: `
+pkg/a.go:37:1:staticcheck::ST1020: comment on exported function A2 should be of the form "A2 ..."
+pkg/a.go:39:2:gocritic::commentFormatting: put a space between `//` and comment text
+pkg/b.go:1:1:gocritic::commentFormatting: put a space between `//` and comment text
+pkg/b.go:35:0:gocritic::commentedOutImport: remove commented-out "strings" import
+pkg/b.go:38:0:govet::buildtag: misplaced +build comment
+pkg/b.go:40:0:govet::directive: //go:debug directive only valid in package main or test
+pkg/b.go:42:0:staticcheck::ST1020: comment on exported function B should be of the form "B ..."
+pkg/b.go:44:0:gocritic::commentFormatting: put a space between `//` and comment text
+pkg/b.go:46:0:gocritic::commentedOutCode: may want to remove commented-out code
+pkg/b.go:49:0:gocritic::todoCommentWithoutDetail: may want to add detail/assignee to this TODO/FIXME/BUG comment
+pkg/b.go:52:0:staticcheck::ST1021: comment on exported type T2 should be of the form "T2 ..." (with optional leading article)
+pkg/b.go:55:0:staticcheck::ST1022: comment on exported var V2 should be of the form "V2 ..."
+pkg/b.go:58:0:gocritic::whyNoLint: include an explanation for nolint directive
+pkg/b.go:62:0:gocritic::docStub: silencing go lint doc-comment warnings is unadvised
+pkg/c.go:3:1:staticcheck::ST1020: comment on exported function C should be of the form "C ..."
+pkg/c.go:13:2:gocritic::commentFormatting: put a space between `//` and comment text
+pkg/c.go:17:1:staticcheck::ST1021: comment on exported type T3 should be of the form "T3 ..." (with optional leading article)
+pkg/c.go:20:1:staticcheck::ST1022: comment on exported var V3 should be of the form "V3 ..."
+pkg/cgo.go:10:1:govet::buildtag: misplaced +build comment
+pkg/cgo.go:12:1:govet::directive: //go:debug directive only valid in package main or test
+pkg/cgo.go:14:1:staticcheck::ST1020: comment on exported function One should be of the form "One ..."
+pkg/cgo.go:16:2:gocritic::commentFormatting: put a space between `//` and comment text
+pkg/cgo.go:21:1:gocritic::todoCommentWithoutDetail: may want to add detail/assignee to this TODO/FIXME/BUG comment
+pkg/cgo.go:24:1:staticcheck::ST1021: comment on exported type T4 should be of the form "T4 ..." (with optional leading article)
+pkg/cgo.go:27:1:staticcheck::ST1022: comment on exported var V4 should be of the form "V4 ..."
+pkg/cgo.go:30:1:gocritic::whyNoLint: include an explanation for nolint directive
+pkg/cgo.go:34:1:gocritic::docStub: silencing go lint doc-comment warnings is unadvised
+pkg/cgo.go:38:1:gocritic::deprecatedComment: use `Deprecated: ` (note the casing) instead of `deprecated: `
+pkg/cgo.go:42:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to b
+pkg/plain.go:7:2:gocritic::commentedOutImport: remove commented-out "strings" import
+pkg/plain.go:10:1:govet::buildtag: misplaced +build comment
+pkg/plain.go:12:1:govet::directive: //go:debug directive only valid in package main or test
+pkg/plain.go:14:1:staticcheck::ST1020: comment on exported function Plain should be of the form "Plain ..."
+pkg/plain.go:16:2:gocritic::commentFormatting: put a space between `//` and comment text
+pkg/plain.go:18:2:gocritic::commentedOutCode: may want to remove commented-out code
+pkg/plain.go:21:1:gocritic::todoCommentWithoutDetail: may want to add detail/assignee to this TODO/FIXME/BUG comment
+pkg/plain.go:24:1:staticcheck::ST1021: comment on exported type T0 should be of the form "T0 ..." (with optional leading article)
+pkg/plain.go:27:1:staticcheck::ST1022: comment on exported var V0 should be of the form "V0 ..."
+pkg/plain.go:30:1:gocritic::whyNoLint: include an explanation for nolint directive
+pkg/plain.go:34:1:gocritic::docStub: silencing go lint doc-comment warnings is unadvised
+pkg/plain.go:38:1:gocritic::deprecatedComment: use `Deprecated: ` (note the casing) instead of `deprecated: `
+pkg/plain.go:42:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to b
+pkg/plain.go:48:32:staticcheck::SA4000: identical expressions on the left and right side of the '==' operator
+pkg/plain.go:50:43:staticcheck::SA9005: struct type 'struct{a int}' doesn't have any exported fields, nor custom marshaling
+pkg/plain.go:54:20:staticcheck::ST1016: methods on the same type should have the same receiver name (seen 1x "a", 1x "b")

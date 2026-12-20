@@ -1,0 +1,15 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# Every re-parsing comment check's report site, in files whose //line
+# directives move the logical line away from the physical one (see config.yml).
+
+pkg/plain.go  crates/guff-analysis/tests/testdata/reparsed-lined/pkg/plain.go
+pkg/a.go      crates/guff-analysis/tests/testdata/reparsed-lined/pkg/a.go
+pkg/b.go      crates/guff-analysis/tests/testdata/reparsed-lined/pkg/b.go
+pkg/c.go      crates/guff-analysis/tests/testdata/reparsed-lined/pkg/c.go
+pkg/cgo.go    crates/guff-analysis/tests/testdata/reparsed-lined/pkg/cgo.go
+gen/g.go      crates/guff-analysis/tests/testdata/reparsed-lined/gen/g.go
+gen/h.go      crates/guff-analysis/tests/testdata/reparsed-lined/gen/h.go
+gen/y.go      crates/guff-analysis/tests/testdata/reparsed-lined/gen/y.go
+gen/z.go      crates/guff-analysis/tests/testdata/reparsed-lined/gen/z.go

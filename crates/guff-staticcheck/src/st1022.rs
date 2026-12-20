@@ -35,11 +35,22 @@ fn doc_pos(pass: &Pass<'_>, file: &File, re_fset: &FileSet, pos: Pos) -> Option<
     remap_reparsed_pos(pass.fset(), file.pos(), re_fset, pos).map(|p| p.0 as u32)
 }
 
-fn reparse(path: &std::path::Path) -> Option<(Arc<FileSet>, File)> {
-    let src = fs::read(path).ok()?;
+/// Re-parse the bytes the pass was built from: `cached` is
+/// `Package::source_bytes`, which for a cgo package is the cooked file. The
+/// file on disk is the original, whose offsets do not line up with the pass
+/// file's, so it is read only when the bytes were not retained.
+fn reparse(path: &std::path::Path, cached: Option<&[u8]>) -> Option<(Arc<FileSet>, File)> {
+    let owned;
+    let src: &[u8] = match cached {
+        Some(b) => b,
+        None => {
+            owned = fs::read(path).ok()?;
+            &owned
+        }
+    };
     let name = path.file_name()?.to_str()?;
     let fset = FileSet::new();
-    let file = parse_file(&fset, name, &src, PARSE_COMMENTS).ok()?;
+    let file = parse_file(&fset, name, src, PARSE_COMMENTS).ok()?;
     Some((fset, file))
 }
 
@@ -56,7 +67,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if is_in_test_at(pass, orig.package.0 as u32) {
             continue;
         }
-        let Some((re_fset, parsed)) = reparse(path) else {
+        let Some((re_fset, parsed)) = reparse(path, pass.pkg().source_bytes(i)) else {
             continue;
         };
 
