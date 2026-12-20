@@ -373,15 +373,6 @@ thread_local! {
     /// `REPARSE_CACHE` so a rule that reads body comments never gets one.
     static DECL_REPARSE_CACHE: RefCell<HashMap<PathBuf, Option<Arc<Reparsed>>>> =
         RefCell::new(HashMap::new());
-    /// Set by `revive::run` when an enabled rule reparses every file in full
-    /// anyway (empty-lines, comments-density): a decl-only reparse would then
-    /// be a second parse of the same file, not a cheaper first one.
-    static FULL_REPARSE_WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// See `FULL_REPARSE_WANTED`. Set once per package, before any rule runs.
-pub fn set_full_reparse_wanted(wanted: bool) {
-    FULL_REPARSE_WANTED.with(|c| c.set(wanted));
 }
 
 /// The mode of [`reparse_decls_with_comments`]: comments, but function bodies
@@ -400,12 +391,8 @@ const DECL_REPARSE_MODE: Mode =
 /// The body skipper does not register a `//line` or `/*line` directive inside
 /// a body, so a position after one would land on another line; such a file
 /// takes the full reparse. A full reparse already in the cache is reused (it
-/// is a superset), and so is one when a rule of this run will make it anyway
-/// ([`set_full_reparse_wanted`]).
+/// is a superset).
 pub fn reparse_decls_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<Arc<Reparsed>> {
-    if FULL_REPARSE_WANTED.with(std::cell::Cell::get) {
-        return reparse_with_comments(path, cached);
-    }
     if let Some(hit) = REPARSE_CACHE.with(|c| c.borrow().get(path).cloned()) {
         return hit;
     }
@@ -446,7 +433,8 @@ fn has_line_directive(src: &[u8]) -> bool {
 /// The analysis load runs with `Mode::NONE`, so the shared AST keeps only the
 /// comments the parser attaches as docs — a comment inside a function body is
 /// simply not there. Six rules need a reparse to see them (package-comments,
-/// blank-imports, exported, comments-density, empty-lines, comment-spacings)
+/// blank-imports, exported, comments-density, empty-lines, comment-spacings;
+/// comments-density and empty-lines now scan instead, PERF_TASKS_V9 §V9-104)
 /// and each one that forgot silently under-reported.
 ///
 /// They used to hold a private copy of this function each, so enabling *n* of

@@ -7,7 +7,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{line_of, reparse_with_comments};
+use crate::util::line_of;
 
 pub struct Checker<'a> {
     pass: &'a Pass<'a>,
@@ -35,18 +35,13 @@ impl<'a> Checker<'a> {
             .iter()
             .position(|f| std::ptr::eq(f, file))
             .unwrap_or(0);
-        let reparsed = self
-            .pass
-            .pkg()
-            .compiled_go_files
-            .get(fi)
-            .and_then(|path| reparse_with_comments(path, self.pass.pkg().source_bytes(fi)));
-        self.comment_lines = match &reparsed {
-            Some(rp) => comment_lines(&rp.file, |pos| {
-                rp.fset.position(guff::position::Pos(pos)).line.max(0) as usize
-            }),
-            None => comment_lines(file, |pos| line_of(self.pass, pos)),
-        };
+        self.comment_lines = comment_lines(self.pass, fi).unwrap_or_else(|| {
+            let mut lines = HashSet::new();
+            for c in file.comments.iter().flat_map(|g| &g.list) {
+                lines.extend(line_of(self.pass, c.slash.0)..=line_of(self.pass, c.end().0));
+            }
+            lines
+        });
     }
 
     pub fn visit(&mut self, n: NodeRef<'_>) {
@@ -75,20 +70,42 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     c.into_failures()
 }
 
-/// Lines covered by a comment. `line` resolves a position in `file`'s own
-/// `FileSet`, which is the reparse's, not the pass's.
-fn comment_lines(file: &File, line: impl Fn(i64) -> usize) -> HashSet<usize> {
+/// Lines covered by a comment of file `index`: every line from its `/` to
+/// its end, as upstream's `commentLines` walks `file.CommentMap()` (which holds
+/// every comment of the file) through `file.ToPosition`.
+///
+/// The comments come from a scan of the bytes the pass parsed (the package's
+/// retained source, else the file on disk) instead of a reparse
+/// (PERF_TASKS_V9 §V9-104). A comment's byte offsets are the same in both, so
+/// they resolve through the pass's own file, `//line` directives included, as
+/// the block positions they are compared with do. Its end is `Slash +
+/// len(Text)` with carriage returns stripped, as `ast.Comment.End` is.
+fn comment_lines(pass: &Pass<'_>, index: usize) -> Option<HashSet<usize>> {
+    let pkg = pass.pkg();
+    let path = pkg.compiled_go_files.get(index)?;
+    let owned;
+    let src: &[u8] = match pkg.source_bytes(index) {
+        Some(b) => b,
+        None => {
+            owned = std::fs::read(path).ok()?;
+            &owned
+        }
+    };
+    let target = pass.fset().file(pass.files().get(index)?.pos())?;
     let mut lines = HashSet::new();
-    for group in &file.comments {
-        for comment in &group.list {
-            let start = line(comment.slash.0);
-            let end = line(comment.end().0);
-            for l in start..=end {
-                lines.insert(l);
-            }
+    for c in guff::scanner::comment_tokens(None, src) {
+        let start = c.offset as i64;
+        let end = start + c.text.len() as i64;
+        if end > target.size() {
+            continue;
+        }
+        let start = line_of(pass, target.pos(start).0);
+        let end = line_of(pass, target.pos(end).0);
+        for l in start..=end {
+            lines.insert(l);
         }
     }
-    lines
+    Some(lines)
 }
 
 fn check_block(

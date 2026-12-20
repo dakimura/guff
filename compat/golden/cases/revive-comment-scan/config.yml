@@ -1,0 +1,29 @@
+# Golden case: comments-density and empty-lines read every comment of a file
+# (`file.AST.Comments`, `file.CommentMap()`), which guff takes from a scan of
+# the bytes rather than a reparse (PERF_TASKS_V9 §V9-104). The shapes: comment
+# groups split by trailing comments and blank lines, directive lines dropped
+# from `Text()`, multi-line block comments, comment-like strings, CRLF files,
+# and `//line` directives (here and in the reparsed-lined package) that
+# move the logical lines empty-lines compares.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      severity: warning
+      rules:
+        - name: empty-lines
+        - name: comments-density
+          arguments: [90]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
