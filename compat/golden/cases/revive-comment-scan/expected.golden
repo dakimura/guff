@@ -12,6 +12,7 @@ dens/crlf.go:1:1:revive:warning:comments-density: the file has a comment density
 lined/a.go:1:1:revive:warning:comments-density: the file has a comment density of 70% (14 comment lines for 6 code lines) but expected a minimum of 90%
 lined/b.go:31:0:revive:warning:comments-density: the file has a comment density of 64% (9 comment lines for 5 code lines) but expected a minimum of 90%
 lined/c.go:1:1:revive:warning:comments-density: the file has a comment density of 86% (6 comment lines for 1 code lines) but expected a minimum of 90%
+lined/cgo.go:1:1:revive:warning:comments-density: the file has a comment density of 47% (14 comment lines for 16 code lines) but expected a minimum of 90%
 lined/plain.go:2:1:revive:warning:comments-density: the file has a comment density of 45% (13 comment lines for 16 code lines) but expected a minimum of 90%
 lines/crlf.go:1:1:revive:warning:comments-density: the file has a comment density of 38% (5 comment lines for 8 code lines) but expected a minimum of 90%
 lines/crlf.go:10:22:revive:warning:empty-lines: extra empty line at the start of a block

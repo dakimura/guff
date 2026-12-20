@@ -195,7 +195,8 @@ pub fn import_paths(file: &File) -> impl Iterator<Item = &str> {
         })
 }
 
-fn file_is_generated(pass: &Pass<'_>, idx: usize, name: &str) -> bool {
+/// Is the `idx`-th file one `lintPackage` drops before any rule sees it?
+pub(crate) fn file_is_generated(pass: &Pass<'_>, idx: usize, name: &str) -> bool {
     match pass.pkg().source_bytes(idx) {
         Some(src) => is_generated(src),
         None => std::fs::read(name).map(|src| is_generated(&src)).unwrap_or(false),

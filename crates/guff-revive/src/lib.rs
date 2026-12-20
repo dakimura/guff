@@ -15,6 +15,7 @@ mod ifelse;
 mod names;
 mod revive;
 mod revive_types;
+mod source_view;
 mod rules;
 
 /// Whether the enabled revive rules read `ast::Ident.obj`, the parser's
