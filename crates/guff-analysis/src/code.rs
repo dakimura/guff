@@ -66,6 +66,36 @@ pub fn object_call_name_is(pass: &Pass<'_>, obj_id: ObjectId, want: &str) -> boo
     }
 }
 
+/// The object name of [`call_name`]'s callee when the callee is a function
+/// declared in package `path`: `call_name(pass, fun)` is `path + "." + name`.
+///
+/// For the analyzers that only care about one package's functions and match
+/// on the short name — `fmt.Sprintf`, `net/http.Error` — so the full name is
+/// never rendered just to strip its prefix again. Like [`func_name`] it does
+/// not tell methods from package functions: a method `Error` declared in
+/// `net/http` answers `Some("Error")` for `"net/http"`.
+pub fn call_name_in_package<'p>(pass: &'p Pass<'_>, fun: &Expr, path: &str) -> Option<&'p str> {
+    let obj_id = call_name_object(pass, fun)?;
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    if !matches!(artifacts.objects.get(obj_id), ObjectData::Func(_)) {
+        return None;
+    }
+    func_name_in_package(&artifacts.objects, &artifacts.packages, obj_id, path)
+}
+
+/// `Some(name)` exactly when `func_name(..) == path + "." + name`; `path` must
+/// not be empty (an object of a path-less package renders bare).
+pub fn func_name_in_package<'o>(
+    objects: &'o ObjectArena,
+    packages: &PackageArena,
+    obj_id: ObjectId,
+    path: &str,
+) -> Option<&'o str> {
+    debug_assert!(!path.is_empty(), "func_name renders a package-less name bare");
+    let pkg = obj_id.pkg(objects)?;
+    (packages.get(pkg).path() == path).then(|| obj_id.name(objects))
+}
+
 /// Returns the fully-qualified name of an object when used as a call target.
 pub fn object_call_name(pass: &Pass<'_>, obj_id: ObjectId) -> Option<String> {
     let artifacts = pass.pkg().type_artifacts.as_ref()?;

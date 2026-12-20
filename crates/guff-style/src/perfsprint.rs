@@ -247,13 +247,13 @@ fn check_call(
     options: &PerfsprintOptions,
     pending: &mut Vec<Pending>,
 ) {
-    let Some(name) = code::call_name(pass, &call.fun) else {
+    let Some(name) = code::call_name_in_package(pass, &call.fun, "fmt") else {
         return;
     };
 
-    let (fn_name, verb, value): (&str, String, &Expr) = match name.as_str() {
-        "fmt.Errorf" if call.args.len() == 1 => ("fmt.Errorf", "%s".into(), &call.args[0]),
-        "fmt.Sprint" if call.args.len() == 1 => ("fmt.Sprint", "%v".into(), &call.args[0]),
+    let (fn_name, verb, value): (&str, String, &Expr) = match name {
+        "Errorf" if call.args.len() == 1 => ("fmt.Errorf", "%s".into(), &call.args[0]),
+        "Sprint" if call.args.len() == 1 => ("fmt.Sprint", "%v".into(), &call.args[0]),
         // Upstream's arm carries the flag: `case calledObj == fmtSprintfObj &&
         // len(call.Args) == 1 && n.strFormat.sprintf1`. With `sprintf1` off no
         // other arm matches a one-argument `Sprintf`, so the call is passed
@@ -261,10 +261,10 @@ fn check_call(
         // `string_format || (sprintf1 && …)` — an *or*, so leaving
         // `string-format` at its default kept the finding alive however
         // `sprintf1` was set (velero writes `sprintf1: false`).
-        "fmt.Sprintf" if call.args.len() == 1 && options.sprintf1 => {
+        "Sprintf" if call.args.len() == 1 && options.sprintf1 => {
             ("fmt.Sprintf", "%s".into(), &call.args[0])
         }
-        "fmt.Sprintf" if call.args.len() == 2 => {
+        "Sprintf" if call.args.len() == 2 => {
             let Some(lit) = as_string_lit(&call.args[0]) else {
                 return;
             };

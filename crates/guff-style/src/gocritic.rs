@@ -1328,6 +1328,29 @@ fn call_qualified_name(call: &CallExpr) -> Option<String> {
     expr_text(&call.fun)
 }
 
+/// `code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call))`,
+/// rendered at most once per call.
+///
+/// Every `CallExpr` checker opens with that name, and with the default checker
+/// set five of them run on every call in the package: each built (and dropped)
+/// its own copy of the same string (PERF_TASKS_V9 V9-100).
+struct CallName<'c> {
+    call: &'c CallExpr,
+    name: std::cell::OnceCell<Option<String>>,
+}
+
+impl<'c> CallName<'c> {
+    fn new(call: &'c CallExpr) -> Self {
+        CallName { call, name: std::cell::OnceCell::new() }
+    }
+
+    fn get(&self, pass: &Pass<'_>) -> Option<&str> {
+        self.name
+            .get_or_init(|| code::call_name(pass, &self.call.fun).or_else(|| call_qualified_name(self.call)))
+            .as_deref()
+    }
+}
+
 /// `exitAfterDefer`: a call that exits the process, reached after a `defer`
 /// that will therefore not run.
 ///
@@ -1624,7 +1647,7 @@ fn check_flag_deref(pass: &Pass<'_>, star: &StarExpr, pending: &mut Pending) {
     );
 }
 
-fn check_bad_call(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
+fn check_bad_call(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
     // Builtin `append` only — go-critic's `append($_)` does not match methods
     // named `append` (e.g. `cmd.append(app)`).
     if matches!(call.fun.as_ref(), Expr::Ident(id) if id.name == "append")
@@ -1648,10 +1671,10 @@ fn check_bad_call(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
         return;
     }
 
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+    let Some(name) = name.get(pass) else {
         return;
     };
-    match name.as_str() {
+    match name {
         n if (n == "filepath.Join"
             || n == "path/filepath.Join"
             || n.ends_with("/filepath.Join"))
@@ -1802,7 +1825,7 @@ const DUP_ARG_CALLS: &[(&str, usize, usize, usize)] = &[
     ("image/draw.Draw", 5, 0, 2),
 ];
 
-fn check_dup_arg(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
+fn check_dup_arg(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
     // `m.Match(`$x.Equal($x)`, `$x.Equals($x)`, `$x.Compare($x)`, `$x.Cmp($x)`)
     //  .Where(m["x"].Pure)`
     //
@@ -1829,7 +1852,7 @@ fn check_dup_arg(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
     if call.args.len() < 2 {
         return;
     }
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+    let Some(name) = name.get(pass) else {
         return;
     };
     let Some(&(_, arity, i, j)) = DUP_ARG_CALLS.iter().find(|(n, ..)| *n == name) else {
@@ -2037,8 +2060,8 @@ fn unquote_basic_string(value: &str) -> Option<String> {
     }
 }
 
-fn check_flag_name(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_flag_name(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     let (pkg_ok, sym) = if let Some(rest) = name.strip_prefix("flag.") {
@@ -2729,11 +2752,11 @@ fn unlambda_fun_has_disallowed_vars(pass: &Pass<'_>, fun: &Expr) -> bool {
     found
 }
 
-fn check_regexp_must(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_regexp_must(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
-    let suggest = match name.as_str() {
+    let suggest = match name {
         "regexp.Compile" => "regexp.MustCompile",
         "regexp.CompilePOSIX" => "regexp.MustCompilePOSIX",
         _ => return,
@@ -2773,8 +2796,8 @@ fn is_bytes_splitn_literal_form(call: &CallExpr) -> bool {
     matches!(inner, Expr::BasicLit(lit) if lit.value == "\".\"")
 }
 
-fn check_wrapper_func(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_wrapper_func(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     // Method-style: x.Add(-1) / x.Truncate(0) — only on the concrete types
@@ -2809,7 +2832,7 @@ fn check_wrapper_func(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
             return;
         }
     }
-    match name.as_str() {
+    match name {
         // `strings.SplitN($_, $_, -1)` is a general pattern upstream, but the
         // bytes twin is written `bytes.SplitN(b, []byte("."), -1)` — literal
         // identifiers, so it only ever fires on that exact spelling.
@@ -2881,15 +2904,15 @@ fn call_qualified_name_of_expr(expr: &Expr) -> Option<String> {
     }
 }
 
-fn check_arg_order(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
+fn check_arg_order(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
     if call.args.len() < 2 {
         return;
     }
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+    let Some(name) = name.get(pass) else {
         return;
     };
     let watch = matches!(
-        name.as_str(),
+        name,
         "strings.HasPrefix"
             | "bytes.HasPrefix"
             | "strings.HasSuffix"
@@ -4407,8 +4430,8 @@ fn check_dup_import(pass: &Pass<'_>, file: &File, pending: &mut Pending) {
     }
 }
 
-fn check_filepath_join(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_filepath_join(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if !(name == "filepath.Join"
@@ -4900,11 +4923,11 @@ fn domain_pattern_re() -> &'static Regex {
     })
 }
 
-fn check_regexp_pattern(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_regexp_pattern(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
-    match name.as_str() {
+    match name {
         "regexp.Compile"
         | "regexp.CompilePOSIX"
         | "regexp.MustCompile"
@@ -4934,11 +4957,11 @@ fn check_regexp_pattern(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending)
     }
 }
 
-fn check_bad_regexp(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_bad_regexp(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
-    match name.as_str() {
+    match name {
         "regexp.Compile" | "regexp.MustCompile" => {}
         _ => return,
     }
@@ -4959,11 +4982,11 @@ fn check_bad_regexp(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
     }
 }
 
-fn check_regexp_simplify(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_regexp_simplify(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
-    match name.as_str() {
+    match name {
         "regexp.Compile" | "regexp.MustCompile" => {}
         _ => return,
     }
@@ -5116,11 +5139,11 @@ fn sort_less_params(ty: &FuncType) -> Option<(&Ident, &Ident)> {
     }
 }
 
-fn check_sort_slice(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
+fn check_sort_slice(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
     if call.args.len() != 2 {
         return;
     }
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if name != "sort.Slice" && name != "sort.SliceStable" {
@@ -6094,11 +6117,11 @@ fn is_stdlib_regexp_recv(pass: &Pass<'_>, expr: &Expr) -> bool {
     rendered == "*regexp.Regexp"
 }
 
-fn check_http_no_body(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_http_no_body(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
-    let nil_idx = match name.as_str() {
+    let nil_idx = match name {
         "http.NewRequest" | "net/http.NewRequest" if call.args.len() == 3 => 2,
         "http.NewRequestWithContext" | "net/http.NewRequestWithContext" if call.args.len() == 4 => {
             3
@@ -6254,8 +6277,8 @@ fn check_prefer_write_byte(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pendi
     );
 }
 
-fn check_index_alloc(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_index_alloc(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if name != "strings.Index" && !name.ends_with("/strings.Index") {
@@ -6532,8 +6555,8 @@ fn is_zero_byte_composite(expr: &Expr) -> bool {
     ty_ok && is_int_lit(&lit.elts[0], 0)
 }
 
-fn check_zero_byte_repeat(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_zero_byte_repeat(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if name != "bytes.Repeat" && !name.ends_with("/bytes.Repeat") {
@@ -6744,7 +6767,7 @@ fn fprint_args(pass: &Pass<'_>, args: &[Expr]) -> String {
         .join(", ")
 }
 
-fn check_prefer_fprint(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
+fn check_prefer_fprint(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
     // $w.Write([]byte(fmt.Sprint*(...)))
     if let Expr::SelectorExpr(sel) = call.fun.as_ref() {
         if sel.sel.name == "Write"
@@ -6800,7 +6823,7 @@ fn check_prefer_fprint(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) 
     }
 
     // io.WriteString($w, fmt.Sprint*(...))
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if name != "io.WriteString" && !name.ends_with("/io.WriteString") {
@@ -6829,7 +6852,7 @@ fn check_prefer_fprint(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) 
 /// `issues.uniq-by-line` keeping the first finding on the line — and only when
 /// that option is on. Suppressing here instead would drop the finding outright
 /// under `uniq-by-line: false`.
-fn check_prefer_string_writer(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
+fn check_prefer_string_writer(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
     // $w.Write([]byte($s)) where $w implements StringWriter
     if let Expr::SelectorExpr(sel) = call.fun.as_ref() {
         if sel.sel.name == "Write"
@@ -6857,7 +6880,7 @@ fn check_prefer_string_writer(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pe
     }
 
     // io.WriteString($w, $s) where $w implements StringWriter
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if name != "io.WriteString" && !name.ends_with("/io.WriteString") {
@@ -7008,8 +7031,8 @@ fn check_sync_map_load_and_delete(
     }
 }
 
-fn check_dynamic_fmt_string(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_dynamic_fmt_string(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if name != "fmt.Errorf" && !name.ends_with("/fmt.Errorf") {
@@ -7068,12 +7091,8 @@ fn is_string_slice_composite(expr: &Expr) -> Option<&[Expr]> {
     Some(&lit.elts)
 }
 
-fn check_string_concat_simplify(
-    pass: &Pass<'_>,
-    call: &CallExpr,
-    pending: &mut Pending,
-) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_string_concat_simplify(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if name != "strings.Join" && !name.ends_with("/strings.Join") {
@@ -7256,8 +7275,8 @@ fn check_equal_fold_strings(pass: &Pass<'_>, bin: &BinaryExpr, pending: &mut Pen
     );
 }
 
-fn check_equal_fold_bytes(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_equal_fold_bytes(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if name != "bytes.Equal" && !name.ends_with("/bytes.Equal") {
@@ -7310,8 +7329,8 @@ fn check_equal_fold_bytes(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pendin
     );
 }
 
-fn check_sprintf_quoted_string(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_sprintf_quoted_string(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     if name != "fmt.Sprintf" && !name.ends_with("/fmt.Sprintf") {
@@ -7720,8 +7739,8 @@ fn type_is_reflect_value(pass: &Pass<'_>, expr: &Expr) -> bool {
     s == "reflect.Value" || s.ends_with("/reflect.Value")
 }
 
-fn check_redundant_sprint(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
+fn check_redundant_sprint(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    let Some(name) = name.get(pass) else {
         return;
     };
     let arg = if name == "fmt.Sprint" || name.ends_with("/fmt.Sprint") {
@@ -10151,26 +10170,27 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     check_eval_order(pass, r, &mut pending);
                 }
                 NodeRef::CallExpr(c) => {
+                    let name = CallName::new(c);
                     if enabled(&set, "badCall") {
-                        check_bad_call(pass, c, &mut pending);
+                        check_bad_call(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "dupArg") {
-                        check_dup_arg(pass, c, &mut pending);
+                        check_dup_arg(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "flagName") {
-                        check_flag_name(pass, c, &mut pending);
+                        check_flag_name(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "argOrder") {
-                        check_arg_order(pass, c, &mut pending);
+                        check_arg_order(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "regexpMust") {
-                        check_regexp_must(pass, c, &mut pending);
+                        check_regexp_must(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "wrapperFunc") {
-                        check_wrapper_func(pass, c, &mut pending);
+                        check_wrapper_func(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "filepathJoin") {
-                        check_filepath_join(pass, c, &mut pending);
+                        check_filepath_join(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "dupOption") {
                         check_dup_option(pass, c, &mut pending);
@@ -10179,52 +10199,52 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         check_method_expr_call(pass, c, &mut pending);
                     }
                     if enabled(&set, "regexpPattern") {
-                        check_regexp_pattern(pass, c, &mut pending);
+                        check_regexp_pattern(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "badRegexp") {
-                        check_bad_regexp(pass, c, &mut pending);
+                        check_bad_regexp(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "regexpSimplify") {
-                        check_regexp_simplify(pass, c, &mut pending);
+                        check_regexp_simplify(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "sortSlice") {
-                        check_sort_slice(pass, c, &mut pending);
+                        check_sort_slice(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "httpNoBody") {
-                        check_http_no_body(pass, c, &mut pending);
+                        check_http_no_body(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "indexAlloc") {
-                        check_index_alloc(pass, c, &mut pending);
+                        check_index_alloc(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "preferWriteByte") {
                         check_prefer_write_byte(pass, c, &mut pending);
                     }
                     if enabled(&set, "preferFprint") {
-                        check_prefer_fprint(pass, c, &mut pending);
+                        check_prefer_fprint(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "preferStringWriter") {
-                        check_prefer_string_writer(pass, c, &mut pending);
+                        check_prefer_string_writer(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "dynamicFmtString") {
-                        check_dynamic_fmt_string(pass, c, &mut pending);
+                        check_dynamic_fmt_string(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "stringConcatSimplify") {
-                        check_string_concat_simplify(pass, c, &mut pending);
+                        check_string_concat_simplify(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "badSyncOnceFunc") {
                         check_bad_sync_once_func_call(pass, c, &mut pending);
                     }
                     if enabled(&set, "zeroByteRepeat") {
-                        check_zero_byte_repeat(pass, c, &mut pending);
+                        check_zero_byte_repeat(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "equalFold") {
-                        check_equal_fold_bytes(pass, c, &mut pending);
+                        check_equal_fold_bytes(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "sprintfQuotedString") {
-                        check_sprintf_quoted_string(pass, c, &mut pending);
+                        check_sprintf_quoted_string(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "redundantSprint") {
-                        check_redundant_sprint(pass, c, &mut pending);
+                        check_redundant_sprint(pass, c, &name, &mut pending);
                     }
                     if enabled(&set, "stringXbytes") {
                         check_string_xbytes(pass, NodeRef::CallExpr(c), &mut pending);

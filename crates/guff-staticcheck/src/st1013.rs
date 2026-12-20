@@ -85,12 +85,14 @@ fn http_status_codes() -> &'static HashMap<i64, &'static str> {
     })
 }
 
+/// `name` is the callee's object name within `net/http`
+/// ([`guff_analysis::code::call_name_in_package`]).
 fn arg_index_for(name: &str) -> Option<usize> {
     match name {
-        "net/http.Error" => Some(2),
-        "net/http.Redirect" => Some(3),
-        "net/http.StatusText" => Some(0),
-        "net/http.RedirectHandler" => Some(1),
+        "Error" => Some(2),
+        "Redirect" => Some(3),
+        "StatusText" => Some(0),
+        "RedirectHandler" => Some(1),
         _ => None,
     }
 }
@@ -113,10 +115,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             let NodeRef::CallExpr(call) = n else {
                 return;
             };
-            let Some(name) = guff_analysis::code::call_name(pass, &call.fun) else {
+            let Some(name) = guff_analysis::code::call_name_in_package(pass, &call.fun, "net/http") else {
                 return;
             };
-            let Some(arg_i) = arg_index_for(&name) else {
+            let Some(arg_i) = arg_index_for(name) else {
                 return;
             };
             let Some(arg) = call.args.get(arg_i) else {
