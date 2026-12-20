@@ -2471,3 +2471,79 @@ fn revive_exported_reports_each_file_separately() {
         "{found:?}"
     );
 }
+
+/// `confusing-naming` keeps one table per package, keyed by the name revive
+/// knows each file by (`lint.File.Name`, the name golangci-lint handed it). A
+/// duplicate in the same file reads "in the same source file"; one in another
+/// file of the package names that file — upstream prints the stored name, an
+/// absolute path. guff used one label for every file of the package, so every
+/// cross-file duplicate said "the same source file". Which of the two
+/// declarations upstream reports is a race (revive lints a package's files in
+/// parallel goroutines); guff takes them in file order.
+#[test]
+fn revive_confusing_naming_names_the_other_file() {
+    use guff_analysis::SettingsBag;
+    use guff_revive::{RuleSetting, Settings};
+    use guff_runner::{run_on_packages, RunnerOptions};
+    use std::sync::Arc;
+
+    let mut bag = SettingsBag::new();
+    bag.insert(
+        "revive",
+        Settings {
+            severity: None,
+            rules: Some(vec![RuleSetting {
+                name: "confusing-naming".into(),
+                arguments: Vec::new(),
+                disabled: false,
+                severity: None,
+                exclude: Vec::new(),
+            }]),
+            confidence: None,
+            ignore_generated_header: false,
+            enable_default_rules: false,
+            enable_all_rules: false,
+            go: None,
+            directives: Vec::new(),
+        },
+    );
+    let bag = Arc::new(bag);
+
+    let pkg = support::typecheck_fixture_dir(
+        "revive",
+        "confusing_naming_files",
+        "example.com/revive/confusingfiles",
+    );
+    // The fixture loader registers each file under its basename; a real run
+    // registers the absolute path go list reports, which is what upstream
+    // prints (measured: `... in /tmp/x/b.go`).
+    let a_go = "a.go";
+    let result = run_on_packages(
+        &[revive()],
+        std::slice::from_ref(&pkg),
+        &RunnerOptions {
+            sequential: true,
+            settings: bag,
+            ..RunnerOptions::default()
+        },
+    )
+    .expect("run revive");
+    let mut found: Vec<String> = result
+        .diagnostics()
+        .into_iter()
+        .map(|(_, d)| d.message.clone())
+        .filter(|m| m.contains("confusing-naming:"))
+        .collect();
+    found.sort();
+    let mut want = vec![
+        format!(
+            "confusing-naming: Method 'bar' differs only by capitalization to function 'Bar' in {a_go}"
+        ),
+        format!(
+            "confusing-naming: Method 'foo' differs only by capitalization to method 'Foo' in {a_go}"
+        ),
+        "confusing-naming: Method 'baz' differs only by capitalization to method 'Baz' in the same source file".to_string(),
+    ];
+    want.sort();
+    assert_eq!(found, want);
+}
