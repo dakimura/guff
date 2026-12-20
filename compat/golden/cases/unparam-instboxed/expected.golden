@@ -1,0 +1,22 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-instboxed
+# Produced by running golangci-lint on compat/golden/cases/unparam-instboxed/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+instboxed/instboxed.go:48:30:unparam::(nb[T]).helper - result 0 (error) is always nil
+instboxed/instboxed.go:135:29:unparam::(sl[T]).items - result 0 ([]T) is always nil
+instboxed/instboxed.go:146:30:unparam::(sln[T]).items - result 0 ([]T) is always nil
+instboxed/instboxed.go:168:31:unparam::(mc[T]).two - result 1 (error) is always nil
+instboxed/instboxed.go:265:23:unparam::gs - result 0 ([]T) is always nil
+instboxed/instboxed.go:274:31:unparam::(dsln[T]).items - result 0 ([]T) is always nil
+instboxed/instboxed.go:284:31:unparam::(*slp[T]).items - result 0 ([]T) is always nil
+instboxed/instboxed.go:294:34:unparam::(sle[T]).items - result 1 (error) is always nil
+instboxed/instboxed.go:308:30:unparam::(g1[T]).helper - result 0 (error) is always nil
+instboxed/instboxed.go:321:32:unparam::(*g1b[T]).helper - result 0 (error) is always nil
+instboxed/instboxed.go:334:30:unparam::(x2[T]).helper - result 0 (error) is always nil
+instboxed/instboxed.go:349:34:unparam::(inner4[T]).helper - result 0 (error) is always nil
+instboxed/instboxed.go:357:27:unparam::(Pub4).helper - result 0 (error) is always nil
+instboxed/instboxed.go:384:35:unparam::(g3[T]).conv - result 0 (error) is always nil

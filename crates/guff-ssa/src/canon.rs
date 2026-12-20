@@ -100,7 +100,7 @@ impl Canonizer {
         method: ObjectId,
         rtargs: &[TypeId],
         ctxt: &mut Context,
-    ) -> ObjectId {
+    ) -> (ObjectId, Option<TypeId>) {
         let recv_typ = crate::methods::recv_type_from_objects(arena, oarena, method)
             .expect("instantiate_method: method must have receiver");
         let mut recv = unalias(arena, recv_typ);
@@ -127,7 +127,18 @@ impl Canonizer {
                     matches!(oarena.get(obj), ObjectData::Func(_)),
                     "instantiate_method: {name} is not a method"
                 );
-                obj
+                // go/types' `Named.Method(i)` expands an instance's methods
+                // with the type arguments substituted. The checker expands an
+                // instance only when it checks it against an interface with
+                // methods, so for `S[int]{}.m()` the lookup falls back to the
+                // origin's `m`, whose signature still says `func() []T`. The
+                // instantiation wrapper then coerced no result, `return m()`
+                // fixed `m`'s results, and unparam's `result 0 ([]T) is always
+                // nil` went missing. The object stays the origin's — every
+                // pass's object arena knows it, an expanded copy minted here
+                // only this program's — and the signature is substituted.
+                let sig = guff_types::instance_method_signature(arena, oarena, ctxt, rep, obj);
+                (obj, sig)
             }
             other => panic!("instantiate_method: lookup {name} on {rep:?}: {other:?}"),
         }

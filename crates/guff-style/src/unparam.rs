@@ -1487,6 +1487,12 @@ struct CallSites {
         guff_ssa::ids::FuncId,
         Vec<(guff_ssa::ids::FuncId, guff_ssa::ids::InstrId, bool)>,
     >,
+    /// Callees with one more call site guff's IR does not hold: the body of
+    /// a method instantiation wrapper upstream builds and guff does not (see
+    /// [`Reach::instance_methods`]). Its arguments are the wrapper's
+    /// parameters, so no parameter always receives a constant, and its value
+    /// is returned (or coerced), so every result is really used.
+    opaque: HashSet<guff_ssa::ids::FuncId>,
 }
 
 impl CallSites {
@@ -1565,7 +1571,7 @@ impl CallSites {
                 }
             }
         }
-        CallSites { sites }
+        CallSites { sites, opaque: HashSet::new() }
     }
 
     fn for_func(
@@ -1594,7 +1600,7 @@ fn check_unused_results(
     use guff_ssa::value::Value;
 
     let n = fields.len();
-    if n == 0 {
+    if n == 0 || sites.opaque.contains(&fid) {
         return;
     }
     // `allRetsExtracting`: every returned value comes straight out of another
@@ -1697,6 +1703,10 @@ fn always_received_consts(
     let count: usize = params.iter().map(|f| f.names.len().max(1)).sum();
     let mut out = vec![None; count];
 
+    if ssa.sites.opaque.contains(&fid) {
+        // A wrapper upstream builds passes its own parameters.
+        return out;
+    }
     let sites = ssa.sites.for_func(fid);
     if sites.len() < 4 {
         // Too few calls to be sure; upstream would rather miss than guess.
@@ -2603,15 +2613,17 @@ fn rel_string(prog: &guff_ssa::program::Program, fid: guff_ssa::ids::FuncId) -> 
 fn package_funcs(
     ir: &buildir::BuildIrResult,
     dead: Option<&DeadView<'_>>,
-) -> Vec<guff_ssa::ids::FuncId> {
+) -> (Vec<guff_ssa::ids::FuncId>, HashSet<guff_ssa::ids::FuncId>) {
     let prog = &ir.prog;
+    let reach = all_functions_reach(ir, dead);
     let mut out: Vec<guff_ssa::ids::FuncId> = prog
         .functions
         .iter()
         .filter(|(_, f)| f.pkg == Some(ir.pkg))
         .map(|(fid, _)| fid)
         .collect();
-    let mut wrappers: Vec<_> = all_functions_reach(ir, dead)
+    let mut wrappers: Vec<_> = reach
+        .funcs
         .into_iter()
         .filter(|&w| {
             let wf = prog.functions.get(w);
@@ -2622,7 +2634,7 @@ fn package_funcs(
         .collect();
     wrappers.sort_unstable_by_key(|&w| guff_ssa::arena::ArenaId::index(w));
     out.extend(wrappers);
-    out
+    (out, reach.instance_methods)
 }
 
 /// go/ssa's instantiation wrapper of a generic function or method (`g[int]`,
@@ -2658,7 +2670,7 @@ fn is_instantiation_wrapper(f: &guff_ssa::function::Function) -> bool {
 fn all_functions_reach(
     ir: &buildir::BuildIrResult,
     dead: Option<&DeadView<'_>>,
-) -> HashSet<guff_ssa::ids::FuncId> {
+) -> Reach {
     use guff_ssa::instr::InstrData;
     use guff_ssa::member::MemberData;
     use guff_ssa::value::Value;
@@ -2683,7 +2695,7 @@ fn all_functions_reach(
     // whether the methods promoted through embedded fields are to be added
     // too. A runtime type's embedded fields are runtime types of their own,
     // so only the exported type hack needs the promotion walk.
-    let mut method_types: Vec<(guff_types::TypeId, bool)> = Vec::new();
+    let mut method_types: Vec<MethodType> = Vec::new();
     for mem in prog.packages.get(ir.pkg).members.values() {
         match *mem {
             MemberData::Function(fid) => roots.push(fid),
@@ -2696,7 +2708,7 @@ fn all_functions_reach(
                 }
                 let exported = n.obj().name(oa).chars().next().is_some_and(char::is_uppercase);
                 if exported && !guff_types::is_interface(ta, t) {
-                    method_types.push((t, true));
+                    method_types.push(MethodType { t, promote: true, wrapped: true, shadow: Vec::new() });
                 }
             }
             _ => {}
@@ -2715,12 +2727,18 @@ fn all_functions_reach(
     // `notArg` even when no method or field mentions `T` (upstream does not).
     // That only adds roots, so it can only keep unparam quiet.
     {
-        let mut visited: HashMap<guff_types::TypeId, bool> = HashMap::new();
-        let mut stack: Vec<(guff_types::TypeId, bool)> =
-            prog.make_interface_types().map(|t| (t, false)).collect();
-        stack.sort_by_cached_key(|(t, _)| format!("{t:?}"));
+        // `approx` marks a type reached only through the type-argument walk
+        // below — maybe not a runtime type upstream, so it is a root here
+        // (quiet) but its methods get no wrapper effect (which would be
+        // quieter still, and wrong).
+        let mut visited: HashMap<guff_types::TypeId, (bool, bool)> = HashMap::new();
+        let mut stack: Vec<(guff_types::TypeId, bool, bool)> =
+            prog.make_interface_types().map(|t| (t, false, false)).collect();
+        stack.sort_by_cached_key(|(t, _, _)| format!("{t:?}"));
         const MAX_RUNTIME_TYPES: usize = 100_000;
-        let push_sig = |stack: &mut Vec<(guff_types::TypeId, bool)>, m: guff_types::ObjectId| {
+        let push_sig = |stack: &mut Vec<(guff_types::TypeId, bool, bool)>,
+                        m: guff_types::ObjectId,
+                        approx: bool| {
             if let Some(sig) = m.typ(oa) {
                 if guff_types::signature_type_params(ta, sig).is_some_and(|p| !p.list().is_empty()) {
                     return;
@@ -2732,32 +2750,44 @@ fn all_functions_reach(
                 .into_iter()
                 .flatten()
                 {
-                    stack.push((tup, false));
+                    stack.push((tup, false, approx));
                 }
             }
         };
-        while let Some((t, skip)) = stack.pop() {
+        while let Some((t, skip, approx)) = stack.pop() {
             if visited.len() > MAX_RUNTIME_TYPES {
                 break;
             }
-            match visited.get(&t) {
-                Some(&prev) if !prev || skip => continue,
-                _ => {}
-            }
-            visited.insert(t, skip);
+            // Revisit only a type reached in a better way than before: as a
+            // runtime type rather than an underlying, or exactly rather than
+            // through a type argument.
+            let (skip, approx) = match visited.get(&t) {
+                Some(&(prev_skip, prev_approx)) => {
+                    if (!prev_skip || skip) && (!prev_approx || approx) {
+                        continue;
+                    }
+                    (prev_skip && skip, prev_approx && approx)
+                }
+                None => (skip, approx),
+            };
+            visited.insert(t, (skip, approx));
             let resolved = guff_types::alias::unalias_readonly(ta, t);
             if resolved != t {
-                stack.push((resolved, skip));
+                stack.push((resolved, skip, approx));
                 continue;
             }
             match ta.get(t) {
                 TypeData::Named(_) => {
                     if !skip {
-                        method_types.push((t, false));
+                        // A boxed `G[T]` in a generic body is no runtime type
+                        // upstream (`emitConv` skips parameterized types);
+                        // guff records it, so it stays a root but no wrapper.
+                        let wrapped = !approx && !mentions_type_param(ta, oa, t, 0);
+                        method_types.push(MethodType { t, promote: false, wrapped, shadow: Vec::new() });
                     }
                     let origin = guff_types::named::named_origin(ta, t);
                     for i in 0..guff_types::named::named_num_methods(ta, origin) {
-                        push_sig(&mut stack, guff_types::named::named_method(ta, origin, i));
+                        push_sig(&mut stack, guff_types::named::named_method(ta, origin, i), approx);
                     }
                     // An instance's method signatures and fields are the
                     // origin's with the type arguments substituted, and only
@@ -2765,46 +2795,53 @@ fn all_functions_reach(
                     // not even be expanded). Walking the arguments as well
                     // reaches what the substitution would: `Box[inner]` with
                     // `Get() T` makes `inner` a runtime type upstream.
+                    // An argument whose parameter the origin's fields or
+                    // method signatures mention is reached exactly; the
+                    // others (`generic[notArg]`) only approximately.
                     if let Some(args) = guff_types::named::named_type_args(ta, t) {
+                        let tparams = origin_type_params(ta, origin);
                         for i in 0..args.len() {
-                            stack.push((args.at(i), false));
+                            let exact = tparams.get(i).is_some_and(|&tp| {
+                                origin_mentions(ta, oa, origin, tp)
+                            });
+                            stack.push((args.at(i), false, approx || !exact));
                         }
                     }
-                    stack.push((t.underlying(ta), true));
+                    stack.push((t.underlying(ta), true, approx));
                 }
                 TypeData::Interface(it) => {
                     for i in 0..it.num_explicit_methods() {
-                        push_sig(&mut stack, it.explicit_method(i));
+                        push_sig(&mut stack, it.explicit_method(i), approx);
                     }
                     for i in 0..it.num_embeddeds() {
-                        stack.push((it.embedded_type(i), false));
+                        stack.push((it.embedded_type(i), false, approx));
                     }
                 }
-                TypeData::Pointer(p) => stack.push((p.elem(), false)),
-                TypeData::Slice(sl) => stack.push((sl.elem(), false)),
-                TypeData::Array(a) => stack.push((a.elem(), false)),
-                TypeData::Chan(c) => stack.push((c.elem(), false)),
+                TypeData::Pointer(p) => stack.push((p.elem(), false, approx)),
+                TypeData::Slice(sl) => stack.push((sl.elem(), false, approx)),
+                TypeData::Array(a) => stack.push((a.elem(), false, approx)),
+                TypeData::Chan(c) => stack.push((c.elem(), false, approx)),
                 TypeData::Map(m) => {
-                    stack.push((m.key(), false));
-                    stack.push((m.elem(), false));
+                    stack.push((m.key(), false, approx));
+                    stack.push((m.elem(), false, approx));
                 }
                 TypeData::Struct(st) => {
                     for i in 0..st.num_fields() {
                         if let Some(ft) = st.field(i).typ(oa) {
-                            stack.push((ft, false));
+                            stack.push((ft, false, approx));
                         }
                     }
                 }
                 TypeData::Tuple(tp) => {
                     for i in 0..tp.len() {
                         if let Some(vt) = tp.at(i).typ(oa) {
-                            stack.push((vt, false));
+                            stack.push((vt, false, approx));
                         }
                     }
                 }
                 TypeData::Signature(sig) => {
                     for tup in [sig.params(), sig.results()].into_iter().flatten() {
-                        stack.push((tup, false));
+                        stack.push((tup, false, approx));
                     }
                 }
                 _ => {}
@@ -2814,39 +2851,72 @@ fn all_functions_reach(
 
     // Every method of each such type, the promoted ones through the methods
     // they forward to.
-    let mut seen_types: HashSet<guff_types::TypeId> = HashSet::new();
-    while let Some((t, promote)) = method_types.pop() {
+    // Keyed by whether the methods were taken as wrapped, so a type seen
+    // first as a plain root and later as a runtime type is not skipped.
+    let mut seen_types: HashSet<(guff_types::TypeId, bool)> = HashSet::new();
+    let mut instance_methods: HashSet<guff_ssa::ids::FuncId> = HashSet::new();
+    while let Some(MethodType { t, promote, wrapped, shadow }) = method_types.pop() {
         let t = guff_types::alias::unalias_readonly(ta, t);
         let t = match ta.get(t) {
             TypeData::Pointer(p) => guff_types::alias::unalias_readonly(ta, p.elem()),
             _ => t,
         };
-        if !matches!(ta.get(t), TypeData::Named(_)) || !seen_types.insert(t) {
+        if !matches!(ta.get(t), TypeData::Named(_))
+            || seen_types.contains(&(t, true))
+            || !seen_types.insert((t, wrapped))
+        {
             continue;
         }
-        // DEFERRED: for an instance (`G[int]` boxed into `any`) upstream's
-        // `MethodValue` yields each method's instantiation wrapper, whose body
-        // `return m(recv, params…)` fixes the origin's results and is a
-        // non-constant call site of it. Without `&mut Program` no wrapper can
-        // be made here, so the origin's method is the root and
-        // `(G[T]).helper - result 0 (error) is always nil` stands
-        // (COMPAT-HARDENING 2026-12-20, instantiation wrappers).
+        // For an instance (`G[int]` boxed into `any`) upstream's `MethodValue`
+        // yields each method's instantiation wrapper, whose body `return
+        // m(recv, params…)` is what reaches the origin's method. Without
+        // `&mut Program` no wrapper can be made here, so the origin's method
+        // is the root, and what walking the wrapper would have added is
+        // recorded instead: see [`Reach::instance_methods`].
         let origin = guff_types::named::named_origin(ta, t);
+        let instance = guff_types::named::named_type_args(ta, t).is_some_and(|a| a.len() > 0);
         for i in 0..guff_types::named::named_num_methods(ta, origin) {
-            if let Some(&fid) = method_fn.get(&guff_types::named::named_method(ta, origin, i)) {
+            let m = guff_types::named::named_method(ta, origin, i);
+            if let Some(&fid) = method_fn.get(&m) {
                 roots.push(fid);
+                // `methodsOf` reads the method set: a method with type
+                // parameters of its own is not in it, and neither is one an
+                // outer type's method or field of the same name shadows.
+                let generic_method = m.typ(oa).is_some_and(|sig| {
+                    guff_types::signature_type_params(ta, sig).is_some_and(|p| !p.list().is_empty())
+                });
+                if instance
+                    && wrapped
+                    && !generic_method
+                    && !shadow.iter().any(|n| n == m.name(oa))
+                {
+                    instance_methods.insert(fid);
+                }
             }
         }
         if !promote {
             continue;
         }
         if let TypeData::Struct(st) = ta.get(t.underlying(ta)) {
+            // Names declared at this depth shadow the deeper ones.
+            let mut inner_shadow = shadow.clone();
+            for i in 0..guff_types::named::named_num_methods(ta, origin) {
+                inner_shadow.push(guff_types::named::named_method(ta, origin, i).name(oa).to_string());
+            }
+            for i in 0..st.num_fields() {
+                inner_shadow.push(st.field(i).name(oa).to_string());
+            }
             for i in 0..st.num_fields() {
                 let f = st.field(i);
                 let embedded = matches!(oa.get(f), guff_types::ObjectData::Var(v) if v.embedded());
                 if let (true, Some(ft)) = (embedded, f.typ(oa)) {
                     if !guff_types::is_interface(ta, ft) {
-                        method_types.push((ft, true));
+                        method_types.push(MethodType {
+                            t: ft,
+                            promote: true,
+                            wrapped,
+                            shadow: inner_shadow.clone(),
+                        });
                     }
                 }
             }
@@ -2890,7 +2960,149 @@ fn all_functions_reach(
             }
         }
     }
-    seen
+    Reach { funcs: seen, instance_methods }
+}
+
+/// A named type whose methods [`all_functions_reach`] takes as roots.
+struct MethodType {
+    t: guff_types::TypeId,
+    /// Also the methods promoted through its embedded fields (the exported
+    /// type hack; a runtime type's embedded fields are runtime types too).
+    promote: bool,
+    /// Whether upstream's `MethodValue` gives an instance's methods their
+    /// instantiation wrappers here — see [`Reach::instance_methods`].
+    wrapped: bool,
+    /// Method and field names declared by the outer types this one is
+    /// embedded in, which hide its methods of the same name.
+    shadow: Vec<String>,
+}
+
+/// Whether `t` mentions a type parameter anywhere (`isParameterized`).
+fn mentions_type_param(
+    ta: &guff_types::TypeArena,
+    oa: &guff_types::ObjectArena,
+    t: guff_types::TypeId,
+    depth: usize,
+) -> bool {
+    use guff_types::arena::TypeData;
+    if depth > 32 {
+        return false;
+    }
+    let t = guff_types::alias::unalias_readonly(ta, t);
+    let rec = |x: guff_types::TypeId| mentions_type_param(ta, oa, x, depth + 1);
+    match ta.get(t) {
+        TypeData::TypeParam(_) => true,
+        TypeData::Named(_) => guff_types::named::named_type_args(ta, t)
+            .is_some_and(|args| (0..args.len()).any(|i| rec(args.at(i)))),
+        TypeData::Pointer(p) => rec(p.elem()),
+        TypeData::Slice(sl) => rec(sl.elem()),
+        TypeData::Array(a) => rec(a.elem()),
+        TypeData::Chan(c) => rec(c.elem()),
+        TypeData::Map(m) => rec(m.key()) || rec(m.elem()),
+        TypeData::Struct(st) => (0..st.num_fields()).any(|i| st.field(i).typ(oa).is_some_and(rec)),
+        TypeData::Tuple(tp) => (0..tp.len()).any(|i| tp.at(i).typ(oa).is_some_and(rec)),
+        TypeData::Signature(sig) => [sig.params(), sig.results()].into_iter().flatten().any(rec),
+        _ => false,
+    }
+}
+
+/// The type parameters a generic type declares.
+fn origin_type_params(ta: &guff_types::TypeArena, origin: guff_types::TypeId) -> Vec<guff_types::TypeId> {
+    match ta.get(origin) {
+        guff_types::arena::TypeData::Named(n) => {
+            n.type_params().map(|p| p.list().to_vec()).unwrap_or_default()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Whether generic type `origin`'s underlying type or the signature of one of
+/// its methods (those without type parameters of their own, as
+/// `ForEachElement` walks) mentions its type parameter `tp`.
+fn origin_mentions(
+    ta: &guff_types::TypeArena,
+    oa: &guff_types::ObjectArena,
+    origin: guff_types::TypeId,
+    tp: guff_types::TypeId,
+) -> bool {
+    // A method's receiver type parameters are its own, distinct from the
+    // type declaration's: match by position.
+    let Some(index) = origin_type_params(ta, origin).iter().position(|&x| x == tp) else {
+        return false;
+    };
+    if guff_types::is_parameterized(ta, oa, &[tp], origin.underlying(ta)) {
+        return true;
+    }
+    (0..guff_types::named::named_num_methods(ta, origin)).any(|i| {
+        let m = guff_types::named::named_method(ta, origin, i);
+        let Some(sig) = m.typ(oa) else {
+            return false;
+        };
+        if guff_types::signature_type_params(ta, sig).is_some_and(|p| !p.list().is_empty()) {
+            return false;
+        }
+        let Some(rtp) = guff_types::signature::signature_recv_type_params(ta, sig)
+            .and_then(|p| p.list().get(index).copied())
+        else {
+            return false;
+        };
+        [
+            guff_types::signature::signature_params(ta, sig),
+            guff_types::signature::signature_results(ta, sig),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|tup| guff_types::is_parameterized(ta, oa, &[rtp], tup))
+    })
+}
+
+/// What [`all_functions_reach`] found.
+struct Reach {
+    funcs: HashSet<guff_ssa::ids::FuncId>,
+    /// Methods of a generic type that `AllFunctions` reaches through an
+    /// instance's method set (`G[int]` boxed into `any`, an embedded `e[int]`
+    /// of an exported type), i.e. through a method instantiation wrapper
+    /// `(G[int]).m` that guff's shared IR does not have. The wrapper's body is
+    /// `return (G[T]).m(recv, params…)`, which upstream walks: one call site
+    /// whose arguments are the wrapper's parameters (never constant) and whose
+    /// value is used, and — when no result needs a type coercion — a `return
+    /// m()` that fixes `m`'s results (`resultsRequiredBy`). See
+    /// [`CallSites::opaque`] and [`instance_wrapper_returns_call`].
+    instance_methods: HashSet<guff_ssa::ids::FuncId>,
+}
+
+/// Whether the instantiation wrapper of the generic method `fid` returns the
+/// call of `fid` itself, so that `callExtract` finds it: go/ssa's
+/// `buildInstantiationWrapper` coerces each result to the instance's type, and
+/// a coercion is a no-op only when the origin's result type does not mention
+/// the receiver's type parameters (`error` stays, `T` or `[]T` becomes a
+/// `ChangeType`). A method with no results returns nothing to extract.
+fn instance_wrapper_returns_call(
+    prog: &guff_ssa::program::Program,
+    fid: guff_ssa::ids::FuncId,
+) -> bool {
+    let ta = &prog.type_arena;
+    let oa = &prog.object_arena;
+    let Some(sig) = prog.functions.get(fid).signature else {
+        return false;
+    };
+    let tparams: Vec<guff_types::TypeId> = guff_types::signature::signature_recv_type_params(ta, sig)
+        .map(|p| p.list().to_vec())
+        .unwrap_or_default();
+    let Some(results) = guff_types::signature::signature_results(ta, sig) else {
+        return false;
+    };
+    let guff_types::arena::TypeData::Tuple(tup) = ta.get(results) else {
+        return false;
+    };
+    if tup.len() == 0 {
+        return false;
+    }
+    (0..tup.len()).all(|i| {
+        tup.at(i).typ(oa).is_some_and(|t| {
+            !guff_types::infer::is_parameterized(ta, oa, &tparams, t)
+        })
+    })
 }
 
 impl<'a> SsaFuncs<'a> {
@@ -2943,13 +3155,21 @@ impl<'a> SsaFuncs<'a> {
                 lit_funcs.insert(f.decl_pos.0 as u32, fid);
             }
         }
-        let pkg_funcs = package_funcs(ir, dead);
+        let (pkg_funcs, instance_methods) = package_funcs(ir, dead);
         let captured = captured_funcs(&ir.prog, &pkg_funcs);
-        let required = collect_required(ir, &pkg_funcs, &captured);
+        let mut required = collect_required(ir, &pkg_funcs, &captured);
+        required.results.extend(
+            instance_methods
+                .iter()
+                .copied()
+                .filter(|&fid| instance_wrapper_returns_call(&ir.prog, fid)),
+        );
+        let mut sites = CallSites::build(ir, &pkg_funcs, &captured, dead);
+        sites.opaque = instance_methods;
         SsaFuncs {
             prog: &ir.prog,
             by_object,
-            sites: CallSites::build(ir, &pkg_funcs, &captured, dead),
+            sites,
             results_required: required.results,
             params_required: required.params,
             sign_required: required.sign,

@@ -959,6 +959,28 @@ pub fn expand_instance_methods_resolved(
     }
 }
 
+/// The signature origin method `om` has as a method of generic instance
+/// `inst` — what `expandMethod` gives `Named.Method(i)` — without adding the
+/// expanded copy to `inst`'s method list. `None` when `inst` is not an
+/// instance or `om` has no receiver type parameters to substitute.
+///
+/// For go/ssa's `createInstance` of a method whose instance the checker never
+/// expanded (`S[int]{}.m()` with no interface check): the instance function
+/// keeps `om` as its object, which every pass's object arena knows, while its
+/// signature is the instance's (`func() []int`, not `func() []T`).
+pub fn instance_method_signature(
+    types: &mut crate::arena::TypeArena,
+    objects: &mut crate::arena::ObjectArena,
+    ctxt: &mut crate::context::Context,
+    inst: TypeId,
+    om: ObjectId,
+) -> Option<TypeId> {
+    let targs: Vec<TypeId> = crate::named::named_type_args(types, inst)?.list().to_vec();
+    let origin = crate::named::named_origin(types, inst);
+    ctxt.update(origin, targs.clone(), inst);
+    expand_method_signature(types, objects, ctxt, inst, om, &targs)
+}
+
 /// Instantiate origin method `om` for instance `inst` with type arguments
 /// `targs`, substituting the method's receiver type parameters. Returns a
 /// fresh `Func` with the substituted signature, or `om` unchanged when there
@@ -971,51 +993,9 @@ fn expand_one_method(
     om: ObjectId,
     targs: &[TypeId],
 ) -> ObjectId {
-    let sig = match om.typ(objects) {
-        Some(s) => s,
-        None => return om,
-    };
-    let rparams: Vec<TypeId> = match crate::signature::signature_recv_type_params(types, sig) {
-        Some(list) => list.list().to_vec(),
-        None => return om,
-    };
-    if rparams.is_empty() || rparams.len() != targs.len() {
-        return om;
-    }
-    let smap = crate::subst::make_subst_map(&rparams, targs);
-    let subst_sig = crate::subst::subst(types, objects, &smap, Some(inst), ctxt, sig);
-    // `expandMethod`: the receiver is re-typed to the instance (`*G[A]` for a
-    // pointer receiver) and the receiver type parameters dropped; `subst`
-    // leaves the receiver as the origin's `G[T]`, whose type arguments are
-    // what go/ssa's `receiverTypeArgs` reads.
-    let Some(orig_recv) = crate::signature::signature_recv(types, sig) else {
+    let Some(new_sig) = expand_method_signature(types, objects, ctxt, inst, om, targs) else {
         return om;
     };
-    let recv_typ = match orig_recv.typ(objects).map(|t| types.get(t)) {
-        Some(TypeData::Pointer(_)) => crate::pointer::new_pointer(types, inst),
-        _ => inst,
-    };
-    let recv_name = orig_recv.name(objects).to_string();
-    let recv = crate::object::var::new_param(objects, recv_name, recv_typ);
-    if let Some(pkg) = orig_recv.pkg(objects) {
-        recv.set_pkg(objects, pkg);
-    }
-    let recv_pos = orig_recv.pos(objects);
-    recv.set_pos(objects, recv_pos);
-    crate::object::var::set_var_origin(objects, recv, orig_recv);
-    let (params, results, variadic, tparams) = match types.get(subst_sig) {
-        TypeData::Signature(s) => (s.params(), s.results(), s.variadic(), s.tparams.clone()),
-        _ => return om,
-    };
-    let new_sig = crate::signature::new_generic_signature_type(
-        types,
-        Some(recv),
-        None,
-        tparams,
-        params,
-        results,
-        variadic,
-    );
     let name = om.name(objects).to_string();
     let new_m = crate::object::func::new_func(objects, name, Some(new_sig));
     if let Some(pkg) = om.pkg(objects) {
@@ -1032,4 +1012,54 @@ fn expand_one_method(
         f.set_origin(origin);
     }
     new_m
+}
+
+/// [`expand_one_method`]'s signature: `om`'s with the receiver type
+/// parameters substituted and the receiver re-typed to `inst`.
+fn expand_method_signature(
+    types: &mut crate::arena::TypeArena,
+    objects: &mut crate::arena::ObjectArena,
+    ctxt: &mut crate::context::Context,
+    inst: TypeId,
+    om: ObjectId,
+    targs: &[TypeId],
+) -> Option<TypeId> {
+    let sig = om.typ(objects)?;
+    let rparams: Vec<TypeId> =
+        crate::signature::signature_recv_type_params(types, sig)?.list().to_vec();
+    if rparams.is_empty() || rparams.len() != targs.len() {
+        return None;
+    }
+    let smap = crate::subst::make_subst_map(&rparams, targs);
+    let subst_sig = crate::subst::subst(types, objects, &smap, Some(inst), ctxt, sig);
+    // `expandMethod`: the receiver is re-typed to the instance (`*G[A]` for a
+    // pointer receiver) and the receiver type parameters dropped; `subst`
+    // leaves the receiver as the origin's `G[T]`, whose type arguments are
+    // what go/ssa's `receiverTypeArgs` reads.
+    let orig_recv = crate::signature::signature_recv(types, sig)?;
+    let recv_typ = match orig_recv.typ(objects).map(|t| types.get(t)) {
+        Some(TypeData::Pointer(_)) => crate::pointer::new_pointer(types, inst),
+        _ => inst,
+    };
+    let recv_name = orig_recv.name(objects).to_string();
+    let recv = crate::object::var::new_param(objects, recv_name, recv_typ);
+    if let Some(pkg) = orig_recv.pkg(objects) {
+        recv.set_pkg(objects, pkg);
+    }
+    let recv_pos = orig_recv.pos(objects);
+    recv.set_pos(objects, recv_pos);
+    crate::object::var::set_var_origin(objects, recv, orig_recv);
+    let (params, results, variadic, tparams) = match types.get(subst_sig) {
+        TypeData::Signature(s) => (s.params(), s.results(), s.variadic(), s.tparams.clone()),
+        _ => return None,
+    };
+    Some(crate::signature::new_generic_signature_type(
+        types,
+        Some(recv),
+        None,
+        tparams,
+        params,
+        results,
+        variadic,
+    ))
 }

@@ -11089,6 +11089,51 @@ fn unparam_walks_only_the_wrappers_all_functions_reaches() {
     );
 }
 
+/// Methods of a generic type reached through an instance's method set (`G[int]`
+/// boxed into `any`, as a field of a boxed struct, embedded in an exported
+/// type) are walked upstream through their instantiation wrappers, `return
+/// (G[T]).m(recv, …)`: a non-constant call site, and a fixed result unless the
+/// result's type mentions `T` (the wrapper coerces it). guff's shared IR has no
+/// such wrapper, so its effect is added instead; without it every boxed shape
+/// reported `result 0 (error) is always nil`. A directly called instance
+/// method's wrapper needs the instance's substituted signature: with the
+/// origin's (`func() []T`) nothing was coerced and `result 0 ([]T) is always
+/// nil` went missing. No wrapper where upstream makes none: `G[T]` boxed in a
+/// generic body, a type argument nothing mentions, a promoted method an outer
+/// method shadows, a method with type parameters of its own. Pinned against
+/// golangci-lint 2.16.0 by `compat/golden/cases/unparam-instboxed`.
+#[test]
+fn unparam_counts_the_wrappers_of_instance_methods() {
+    let pkg = support::typecheck_fixture(
+        "unparam",
+        "example.com/unparam/instboxed",
+        "instboxed/instboxed.go",
+    );
+    let messages = support::run_analyzer(unparam(), &pkg);
+    let mut got: Vec<&str> = messages.iter().map(|m| m.as_str()).collect();
+    got.sort_unstable();
+    assert_eq!(
+        got,
+        vec![
+            "(*g1b[T]).helper - result 0 (error) is always nil",
+            "(*slp[T]).items - result 0 ([]T) is always nil",
+            "(Pub4).helper - result 0 (error) is always nil",
+            "(dsln[T]).items - result 0 ([]T) is always nil",
+            "(g1[T]).helper - result 0 (error) is always nil",
+            "(g3[T]).conv - result 0 (error) is always nil",
+            "(inner4[T]).helper - result 0 (error) is always nil",
+            "(mc[T]).two - result 1 (error) is always nil",
+            "(nb[T]).helper - result 0 (error) is always nil",
+            "(sl[T]).items - result 0 ([]T) is always nil",
+            "(sle[T]).items - result 1 (error) is always nil",
+            "(sln[T]).items - result 0 ([]T) is always nil",
+            "(x2[T]).helper - result 0 (error) is always nil",
+            "gs - result 0 ([]T) is always nil",
+        ],
+        "{messages:?}"
+    );
+}
+
 /// "always receives" compares constant *values*, not their printed form.
 ///
 /// `constant.Value.String()` is "a short, quoted (human-readable) form … for
