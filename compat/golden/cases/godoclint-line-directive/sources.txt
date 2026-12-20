@@ -1,0 +1,10 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# Every godoclint rule's report site, in files whose //line directives move
+# the logical line away from the physical one (see config.yml).
+
+pkg/a.go    crates/guff-comment/tests/testdata/godoclint/lined/pkg/a.go
+pkg/b.go    crates/guff-comment/tests/testdata/godoclint/lined/pkg/b.go
+pkg/cgo.go  crates/guff-comment/tests/testdata/godoclint/lined/pkg/cgo.go
+nodoc/n.go  crates/guff-comment/tests/testdata/godoclint/lined/nodoc/n.go

@@ -1,0 +1,28 @@
+# Golden case: godoclint in files whose //line directives move positions.
+#
+# godoclint re-parses each file for its comments and used to bridge the two
+# parses by (line, column) — the *logical* line, after //line. Upstream
+# reports at the physical position. Every cgo file is affected (the pass reads
+# the cooked file, all //line directives), as is any file with a //line that
+# moves the line inside the file (finding on the wrong line) or past its end
+# (finding dropped). Each rule's report site is here: the package name
+# (require-pkg-doc), the package doc (pkg-doc, single-pkg-doc), a decl doc
+# (start-with-name, deprecated, no-unused-link, require-stdlib-doclink), an
+# identifier (require-doc), and a line inside a doc (max-len).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godoclint
+  settings:
+    godoclint:
+      default: all
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
