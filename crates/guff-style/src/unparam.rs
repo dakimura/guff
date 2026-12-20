@@ -2582,8 +2582,9 @@ fn rel_string(prog: &guff_ssa::program::Program, fid: guff_ssa::ids::FuncId) -> 
 }
 
 /// Every function of this package — upstream's `addSrcFunc` adds them all —
-/// plus the `$bound` / `$thunk` wrappers `ssautil.AllFunctions` reaches. go/ssa
-/// gives those wrappers no package, and neither does guff.
+/// plus the `$bound` / `$thunk` and instantiation wrappers
+/// `ssautil.AllFunctions` reaches. go/ssa gives those wrappers no package, and
+/// neither does guff.
 ///
 /// A wrapper's body calls the wrapped method with the wrapper's own
 /// parameters, and upstream walks it like any other function: `t.m(1)` ×4
@@ -2614,12 +2615,27 @@ fn package_funcs(
         .into_iter()
         .filter(|&w| {
             let wf = prog.functions.get(w);
-            wf.pkg.is_none() && is_method_wrapper(&wf.name) && !wf.blocks.is_empty()
+            wf.pkg.is_none()
+                && (is_method_wrapper(&wf.name) || is_instantiation_wrapper(wf))
+                && !wf.blocks.is_empty()
         })
         .collect();
     wrappers.sort_unstable_by_key(|&w| guff_ssa::arena::ArenaId::index(w));
     out.extend(wrappers);
     out
+}
+
+/// go/ssa's instantiation wrapper of a generic function or method (`g[int]`,
+/// `(S[int]).m`): what every call or value of an instance names when generics
+/// are not instantiated, as under `buildssa`. Its body is `return g(params…)`,
+/// so walking it — upstream walks everything `AllFunctions` reaches — fixes
+/// the origin's results and gives the origin a call site whose arguments are
+/// not constant: `_ = g(1, 2)` leaves `g - result 0 (error) is always nil`
+/// unreported, while a `g` called only where `AllFunctions` does not reach
+/// keeps it.
+fn is_instantiation_wrapper(f: &guff_ssa::function::Function) -> bool {
+    f.top_level_origin.is_some()
+        && f.synthetic.as_deref().is_some_and(|s| s.starts_with("instantiation wrapper of "))
 }
 
 /// What `ssautil.AllFunctions` reaches of this package, read off the built IR
@@ -2808,6 +2824,13 @@ fn all_functions_reach(
         if !matches!(ta.get(t), TypeData::Named(_)) || !seen_types.insert(t) {
             continue;
         }
+        // DEFERRED: for an instance (`G[int]` boxed into `any`) upstream's
+        // `MethodValue` yields each method's instantiation wrapper, whose body
+        // `return m(recv, params…)` fixes the origin's results and is a
+        // non-constant call site of it. Without `&mut Program` no wrapper can
+        // be made here, so the origin's method is the root and
+        // `(G[T]).helper - result 0 (error) is always nil` stands
+        // (COMPAT-HARDENING 2026-12-20, instantiation wrappers).
         let origin = guff_types::named::named_origin(ta, t);
         for i in 0..guff_types::named::named_num_methods(ta, origin) {
             if let Some(&fid) = method_fn.get(&guff_types::named::named_method(ta, origin, i)) {
