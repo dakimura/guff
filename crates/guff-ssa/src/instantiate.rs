@@ -116,7 +116,7 @@ impl Program {
 
         let (inst_object, sig) = if is_method {
             // Method: instantiate receiver and/or method type parameters.
-            let obj = if !rtargs.is_empty() {
+            let (obj, inst_sig) = if !rtargs.is_empty() {
                 self.canon.instantiate_method(
                     &mut self.type_arena,
                     &mut self.object_arena,
@@ -126,10 +126,11 @@ impl Program {
                     &mut self.ctxt,
                 )
             } else {
-                orig_object.expect("method origin has object")
+                (orig_object.expect("method origin has object"), None)
             };
+            let obj_sig =
+                inst_sig.unwrap_or_else(|| obj.typ(&self.object_arena).expect("method has type"));
             let sig = if !targs.is_empty() {
-                let obj_sig = obj.typ(&self.object_arena).expect("method has type");
                 instantiate(
                     &mut self.type_arena,
                     &mut self.object_arena,
@@ -138,7 +139,7 @@ impl Program {
                     targs.to_vec(),
                 )
             } else {
-                obj.typ(&self.object_arena).expect("method has type")
+                obj_sig
             };
             (Some(obj), sig)
         } else {

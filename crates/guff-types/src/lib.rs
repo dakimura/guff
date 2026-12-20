@@ -126,7 +126,7 @@ pub use check::{
     Action, Checker, Environment, ExportSeed, Predeclared, WorkerOverlays, SEED_OVERLAY_SCHEMA,
 };
 pub use check_expr_const::representable_const;
-pub use check_lookup::{expand_instance_methods_resolved, MissingMethod};
+pub use check_lookup::{expand_instance_methods_resolved, instance_method_signature, MissingMethod};
 pub use context::Context;
 pub use conversions::{
     convertible_to, is_bytes_or_runes, is_pointer, is_uintptr, is_unsafe_pointer,
