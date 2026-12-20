@@ -1,0 +1,57 @@
+# Golden case: comment checks that re-parse, in files whose //line
+# directives move positions.
+#
+# gocritic's comment checkers, ST1020-ST1022, and vet's buildtag and
+# directive re-parse each file for its comments and bridge back through
+# `code::remap_reparsed_pos`. It used to map by (line, column) — the
+# *logical* line, after //line — so every cgo file (the pass reads the cooked
+# file, all //line directives) and any file with a //line had findings on the
+# wrong line, or dropped when the logical line ran past the end of the file.
+# Upstream reports at the logical position when the //line points at a .go
+# file, at the physical one otherwise. The files cover: no directive (with a
+# non-ASCII line), //line into a non-Go file both in and out of the line
+# range, //line into a .go file, a /*line*/ that moves the column, a cgo file,
+# and a code-generation note under a //line.
+#
+# S1002 and ST1020 also pin staticcheck's FilterGenerated: upstream looks the
+# generated-file map up by the *display* file. A cgo file is cooked (and so
+# generated), but its findings display as the original file and are kept;
+# a generated file with //line into a .y file stays filtered (gen/y.go), one
+# with //line into a .go file is not (gen/z.go, displayed as gen/h.go).
+# SA4000, SA9005 and ST1016 instead ask code.IsGenerated, which ignores
+# //line: silent in the cgo file, reported in plain.go.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocritic
+    - staticcheck
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - buildtag
+        - directive
+    staticcheck:
+      checks: ["ST1020", "ST1021", "ST1022", "S1002", "SA4000", "SA9005", "ST1016"]
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - codegenComment
+        - commentFormatting
+        - commentedOutCode
+        - commentedOutImport
+        - deprecatedComment
+        - docStub
+        - todoCommentWithoutDetail
+        - whyNoLint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -171,7 +171,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // checked. The callcheck driver has no `Pass` to ask, so the filter runs on
     // what it reported: a call's diagnostics sit in the call's own file.
     for d in pass.take_diagnostics_from(start) {
-        if !guff_analysis::code::is_generated_file_at(pass, d.pos) {
+        if !guff_analysis::code::is_generated_file_physically_at(pass, d.pos) {
             pass.report(d);
         }
     }

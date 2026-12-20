@@ -3609,13 +3609,11 @@ fn run_comment_checks(
         let (re_fset, parsed) = match reparsed {
             Some((fs, f)) if need_full => (fs, f),
             Some((_, mut f)) => {
-                // The decl-scope parse skips bodies byte by byte, so it neither
-                // keeps their comments nor registers a `//line` directive
-                // inside one — and `remap_reparsed_pos` reads the line through
-                // those directives. The scan sees every token, as the full
-                // parse does; its one-file FileSet has the same base, so the
-                // parse's positions are valid in it, and its line table is the
-                // full parse's.
+                // The decl-scope parse skips bodies byte by byte, so it does
+                // not keep their comments; the scan sees every token, as the
+                // full parse does. Its one-file FileSet has the same base, so
+                // the parse's positions are valid in it, and
+                // `remap_reparsed_pos` maps them by byte offset.
                 let Some((scan_fset, groups)) = scan_comment_groups(path, src) else {
                     continue;
                 };
@@ -3639,7 +3637,7 @@ fn run_comment_checks(
                 let mut local = Vec::new();
                 check_codegen_comment(doc, &mut local);
                 for (pos, msg, edit) in local {
-                    // pos is from reparse fset; remap via line.
+                    // pos is from the re-parse FileSet; remap by offset.
                     if let Some(mapped) = code::remap_reparsed_pos(pass.fset(), file.pos(), &re_fset, Pos(pos as i64))
                         .map(|p| p.0 as u32) {
                         let edit = remap_edit(pass, file.pos(), &re_fset, edit);
