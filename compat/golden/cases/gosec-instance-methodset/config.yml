@@ -1,0 +1,23 @@
+# Golden case: the methods of a generic instance reached as a runtime type are
+# in ssautil.AllFunctions even when the checker never expanded the instance
+# (a field type, or boxed into any), and each is an instantiation wrapper
+# whose body calls the generic method — so gosec's CHA graph has the edge into
+# what that method calls (G706), and unparam sees the same functions.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+    - unparam
+  settings:
+    gosec:
+      includes:
+        - G706
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m

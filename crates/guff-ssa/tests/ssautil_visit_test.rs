@@ -191,7 +191,9 @@ fn test_all_functions_follows_function_operand() {
 /// methods never mention `T`, so `notArg` is not reached either. `inst`
 /// appears only as a field type, so nothing has expanded its methods: its
 /// method set has to come from the origin, and `Get`'s `*T` has to be
-/// substituted, for `f` to be reached.
+/// substituted, for `f` to be reached. `generic[notArg]` is a field type of
+/// `box` too, so its method `N` is itself a root (its method set is the
+/// expanded origin's), while `notArg`'s `g` still is not.
 const RUNTIME_SIGS: &str = "\
 package p
 
@@ -261,7 +263,7 @@ fn test_runtime_types_walk_method_signatures() {
     names.dedup();
     assert_eq!(
         names,
-        vec!["a", "b", "c", "d", "e", "f"],
+        vec!["N", "a", "b", "c", "d", "e", "f"],
         "methods of types reached only through a boxed type's method signatures"
     );
 }
@@ -315,5 +317,95 @@ fn test_runtime_types_terminate_on_a_self_referential_generic_method() {
     assert!(
         fns.iter().any(|&f| prog.functions.get(f).name == "z"),
         "(*inner).z is reached through Prev's *T"
+    );
+}
+
+/// A generic instance that is only a field type of a boxed struct, or is
+/// boxed straight into `any`: the checker never expands its methods (it only
+/// does when it checks the instance against an interface with methods), yet
+/// go/types' `NewMethodSet` does, so upstream's `AllFunctions` reaches the
+/// instance's methods and through their bodies everything they call.
+const FIELD_INSTANCE: &str = "\
+package p
+
+type s1 struct{}
+func (s1) a() {}
+type w1[T any] struct{}
+func (w1[T]) M() { s1{}.a() }
+type box1 struct{ in w1[int] }
+func Box1() any { return box1{} }
+
+type s2 struct{}
+func (s2) b() {}
+type w2[T any] struct{}
+func (*w2[T]) M() { s2{}.b() }
+type box2 struct{ in *w2[int] }
+func Box2() any { return box2{} }
+
+type s3 struct{}
+func (s3) c() {}
+type w3[T any] struct{}
+func (w3[T]) M() { s3{}.c() }
+type box3 struct{ w3[int] }
+func Box3() any { return box3{} }
+
+type s4 struct{}
+func (s4) d() {}
+type w4[T any] struct{}
+func (w4[T]) M() { s4{}.d() }
+func Box4() any { return w4[int]{} }
+
+type s5 struct{}
+func (s5) e() {}
+type w5[T any] struct{}
+func (w5[T]) M() { s5{}.e() }
+type box5 struct{ in w5[int] }
+func use5() { _ = box5{} }
+";
+
+#[test]
+fn test_all_functions_reaches_methods_of_unexpanded_instances() {
+    let fset = FileSet::new();
+    let file = parse_file(&fset, "p.go", FIELD_INSTANCE.as_bytes(), Mode::NONE).expect("parse");
+
+    let mut check = Checker::new(Config::default());
+    check.check_files(vec![file.clone()]);
+
+    let mut prog = Program::new(
+        BuilderMode::default(),
+        check.info,
+        check.types,
+        check.objects,
+        check.packages,
+    );
+    let ssa_pkg = create_package(&mut prog, check.pkg);
+    populate_package_members(&mut prog, ssa_pkg, &[file.clone()]);
+    build_package(&mut prog, ssa_pkg, &[file]);
+
+    let fns = all_functions(&mut prog);
+    let mut names: Vec<&str> = fns
+        .iter()
+        .map(|&f| prog.functions.get(f).name.as_str())
+        .filter(|n| n.len() == 1 && *n != "M")
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names, vec!["a", "b", "c", "d"], "e is never boxed");
+
+    // The expanded copy's receiver is the instance (`expandMethod`), so go/ssa's
+    // `receiverTypeArgs` reads `[int]`, not the origin's own `[T]`.
+    let Some(MemberData::Type(box1)) = prog.packages.get(ssa_pkg).members.get("box1").cloned() else {
+        panic!("box1 is a type member");
+    };
+    let st = guff_types::named::named_underlying(&prog.type_arena, box1).expect("box1 underlying");
+    let field = guff_types::struct_field(&prog.type_arena, st, 0);
+    let inst = field.typ(&prog.object_arena).expect("field type");
+    let sels = prog.method_set(inst).to_vec();
+    assert_eq!(sels.len(), 1, "w1[int] has M");
+    let rtargs = guff_ssa::methods::receiver_type_args(&prog, sels[0].obj());
+    assert_eq!(rtargs.len(), 1);
+    assert!(
+        matches!(prog.type_arena.get(rtargs[0]), guff_types::TypeData::Basic(_)),
+        "receiver type argument is int, not a type parameter"
     );
 }

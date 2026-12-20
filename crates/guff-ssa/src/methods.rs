@@ -390,6 +390,21 @@ fn collect_method_names(
       collect_method_names(prog, elem, names, seen)
     }
     TypeData::Named(_) => {
+      // go/types' `NewMethodSet` reads `Named.Method(i)`, which expands an
+      // instance's methods on demand. The checker expands an instance only
+      // when it checks it against an interface with methods, so `G[A]` that
+      // is only a field type, or is boxed into `any`, still had an empty
+      // list here: its methods fell out of the method set, out of
+      // `ssautil.AllFunctions`, and gosec's taint graph lost every edge out
+      // of them. Expanding (rather than reading the origin's list) also gives
+      // `lookup_field_or_method` the substituted copies, whose receiver is
+      // `G[A]` — the origin's would make `object_method` build `G[T]`.
+      guff_types::expand_instance_methods_resolved(
+        &mut prog.type_arena,
+        &mut prog.object_arena,
+        &mut prog.ctxt,
+        u,
+      );
       let n = named_num_methods(&prog.type_arena, u);
       for i in 0..n {
         let m = named_method(&prog.type_arena, u, i);
