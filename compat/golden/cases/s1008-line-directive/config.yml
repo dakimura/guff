@@ -1,0 +1,28 @@
+# Golden case: S1008's FilterGenerated is decided per finding.
+#
+# Upstream passes report.FilterGenerated() to each report.Report, which looks
+# the generated-file map up by the finding's *display* file. guff used to
+# skip a whole file when its package clause was in a generated file. The
+# files cover: a plain file (reported); a generated file (filtered) with a
+# //line into a non-generated .go file (reported, displayed as plain.go) and
+# a //line into a non-Go file (displayed physically, filtered); a plain file
+# with a finding before any directive (reported), a //line into the generated
+# gen.go (filtered), into a non-Go file (reported) and into plain.go
+# (reported).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks: ["S1008"]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

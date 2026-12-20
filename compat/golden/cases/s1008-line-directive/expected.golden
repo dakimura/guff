@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh s1008-line-directive
+# Produced by running golangci-lint on compat/golden/cases/s1008-line-directive/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+p/mixed.go:5:2:staticcheck::S1008: should use 'return x != 5' instead of 'if x != 5 { return true }; return false'
+p/mixed.go:21:2:staticcheck::S1008: should use 'return x > 7' instead of 'if x > 7 { return true }; return false'
+p/plain.go:6:2:staticcheck::S1008: should use 'return x == 1' instead of 'if x == 1 { return true }; return false'
+p/plain.go:101:0:staticcheck::S1008: should use 'return x != 3' instead of 'if x == 3 { return false }; return true'
+p/plain.go:301:0:staticcheck::S1008: should use 'return x < 8' instead of 'if x >= 8 { return false }; return true'

@@ -311,6 +311,15 @@ fn check_block(
         .map(|msg| (if_.if_.0 as u32, msg))
 }
 
+/// `report.FilterGenerated`, which upstream passes to each `report.Report`:
+/// decided per finding, by the file the finding *displays* in (a `//line`
+/// into another `.go` file moves it), with honnef's whole-file scan rather
+/// than the go/ast header rule (see `code::is_generated_file_at`). Not per
+/// file: a generated file's findings after `//line plain.go:N` are kept.
+fn filtered_as_generated(pass: &Pass<'_>, pos: u32) -> bool {
+    guff_analysis::code::is_generated_file_at(pass, pos)
+}
+
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let inspect = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
@@ -321,11 +330,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     {
         let files = pass.files();
         for file in files {
-            // `report.FilterGenerated`: honnef's whole-file scan, not the
-            // go/ast header rule (see `code::is_generated_file_at`).
-            if guff_analysis::code::is_generated_file_at(pass, file.package.0 as u32) {
-                continue;
-            }
             // The comment map below costs a disk read, a full `PARSE_COMMENTS`
             // reparse and a whole-file walk — more than every other S1008 check
             // put together, and it used to be paid for every file in the
@@ -342,7 +346,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 let NodeRef::BlockStmt(block) = n else {
                     return;
                 };
-                has_candidate = check_block(pass, block, None).is_some();
+                has_candidate = check_block(pass, block, None)
+                    .is_some_and(|(pos, _)| !filtered_as_generated(pass, pos));
             });
             if !has_candidate {
                 continue;
@@ -358,7 +363,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     return;
                 };
                 if let Some(diag) = check_block(pass, block, Some(&cm)) {
-                    pending.push(diag);
+                    if !filtered_as_generated(pass, diag.0) {
+                        pending.push(diag);
+                    }
                 }
             });
         }

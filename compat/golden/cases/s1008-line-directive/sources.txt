@@ -1,0 +1,9 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# S1008 findings in files whose //line directives display them as another
+# (generated or not) .go file, or as a non-Go file (see config.yml).
+
+p/plain.go  crates/guff-staticcheck/tests/testdata/s1008-lined/p/plain.go
+p/gen.go    crates/guff-staticcheck/tests/testdata/s1008-lined/p/gen.go
+p/mixed.go  crates/guff-staticcheck/tests/testdata/s1008-lined/p/mixed.go
