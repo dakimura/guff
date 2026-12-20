@@ -1,0 +1,32 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-cgo-source
+# Produced by running golangci-lint on compat/golden/cases/revive-cgo-source/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cg/cgo.go:22:24:revive:warning:empty-lines: extra empty line at the start of a block
+cg/cgo.go:27:1:revive:warning:exported: exported function Free should have comment or be unexported
+cg/cgo.go:32:1:revive:warning:exported: exported function Exported should have comment or be unexported
+cg/cgo.go:34:0:revive:warning:line-length-limit: line is 98 characters, out of limit 80
+cg/cgo.go:41:6:revive:warning:var-naming: don't use underscores in Go names; func unused_name should be unusedName
+cg/cgo.go:41:18:revive:warning:var-naming: don't use underscores in Go names; func parameter this_param should be thisParam
+cg/cgo.go:42:18:revive:warning:add-constant: avoid magic numbers like '0', create a named constant for it
+cg/cgo.go:43:10:revive:warning:add-constant: avoid magic numbers like '1', create a named constant for it
+cg/cgo.go:44:9:revive:warning:indent-error-flow: if block ends with a return statement, so drop this else and outdent its block
+cg/cgo.go:45:10:revive:warning:add-constant: avoid magic numbers like '2', create a named constant for it
+cg/cgo.go:52:7:revive:warning:unused-receiver: method receiver 't' is not referenced in method's body, consider removing or renaming it as _
+cg/cgo.go:56:6:revive:warning:exported: exported type U should have comment or be unexported
+cg/cgo.go:58:1:revive:warning:exported: exported function Err should have comment or be unexported
+cg/cgo.go:59:2:revive:warning:unhandled-error: Unhandled error in call to function errors.New
+cg/cgo.go:60:20:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+cg/cgo.go:65:9:revive:warning:errorf: should replace errors.New(fmt.Sprintf(...)) with fmt.Errorf(...)
+cg/plain.go:3:1:revive:warning:exported: exported function Plain should have comment or be unexported
+cg/second.go:7:1:revive:warning:exported: exported function Second should have comment or be unexported
+gencg/hand.go:1:1:revive:warning:package-comments: should have a package comment
+gencg/hand.go:8:1:revive:warning:exported: exported function Two should have comment or be unexported
+lined/headed.go:4:1:revive:warning:exported: exported function Headed should have comment or be unexported
+lined/headed.go:5:10:revive:warning:empty-block: this block is empty, you can remove it
+lined/mid.go:3:1:revive:warning:exported: exported function Mid should have comment or be unexported
+lined/mid.go:4:10:revive:warning:empty-block: this block is empty, you can remove it

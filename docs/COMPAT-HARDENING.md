@@ -40752,3 +40752,18 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - 通常ファイル内の `//line mixed.y:10`（出る）と `//line plain.go:300`（出る）
 
   変更前の guff は 4/5、修正後は 5/5。上流は何も fix しない（fix tier は no file）。既存の `reparsed-line-directive`（62/62）は不変。
+
+### 2026-12-21 — revive: golangci が渡すファイル名どおりに読む（cgo の元ソース）。`.go` 以外に飛ぶ finding を捨てる
+- **欠陥 1**: golangci の revive wrapper は pass の構文木ではなく、ファイル名を `GetGoFileNames`（package 句の `GetGoFilePosition`）で求めて `lint.New(os.ReadFile, …)` に渡す。revive はそのファイルを自分で読み直す。cgo パッケージでは cooked ファイル（GOCACHE の `-d`）の `//line` により元の `x.go` が読まれる（`import "C"`・プリアンブル・`C.f(…)` 入り）。名前が `.go` で終わらない build cache のファイル（`_cgo_gotypes.go`・`_cgo_import.go` 相当）は渡されない。guff は cooked ファイルの構文木で全 rule を走らせていた。そのため、生成コードの行で `line-length-limit`／`comment-spacings`、hash 名で `filename-format`／`package-directory-mismatch`、粗い `//line` で行のずれた finding が出ていた。修正では新モジュール `source_view.rs` で、該当ファイルを元ソースから pass の FileSet に再パースし、`compiled_go_files`／`source_bytes` を差し替えた shadow Package と、その型検査（guff が解決した import で `Checker::reopen`。`"C"` は解決しない＝revive の check と同じく invalid）で rule を走らせる。対象ファイルが無いパッケージ（cgo 以外のほぼ全部）は従来どおり。
+- **欠陥 2**: revive の `toIssue` は `failure.Position`（`//line` 適用後）から issue を作る。そのため `//line gen.y:N` の先の finding は `gen.y` の issue になり、`invalid_issue` が捨てる。例外は `filename_unadjuster` が戻す名前（物理 `.go` ファイルの package 句の adjusted 名）だけ。guff は物理位置で出していた。この 2 つを移植した。
+- **欠陥 3**: `package-comments` は、`lintPackage` が rule より先に落とす生成ファイルを数えていた。生成ファイルが「最初のファイル」になると、missing の報告がそこに付き、golangci の generated 除外と一緒に消えていた（cgo に限らない）。
+- **欠陥 4**: `exported`／`package-comments` の `remap_pos` は、再パース側の `//line` 適用後の行を pass の行表で引いていた（12-21 の godoclint・code.rs の写像と同型）。package 句の前に `//line x.y:1` があるファイルで 1 行ずれていた。修正ではバイトオフセット（`map_reparsed_pos`）に替えた。
+- **fix**: 上流の `toIssue` は `failure.Filename() == pass.Fset.File(…).Name()` のときだけ `ReplacementLine` の fix を付ける（"Skip cgo files"）。元ソースは pass の FileSet に無いので、cgo ファイルの finding には fix が付かない。guff は差し替えたファイルの finding から fix を外した（変更前は cache ファイル宛ての edit になり、適用されなかった）。通常ファイルの revive fix は `compat/fix/divergent/revive.diff` の方針のまま。
+- **測定**: 新 golden `revive-cgo-source`（24 keys、2.16.0、`enable-all-rules`）。次の形を通した。
+  - cgo ファイル 2 本（プリアンブルのコメント、`//export`、`//revive:disable`／`enable`、`#cgo` 行、fix 付きの `errorf`）
+  - 生成ファイルの cgo ＋手書き cgo
+  - package 句の前の `//line headed_gen.y:1`
+  - ファイル途中の `//line other_gen.y:40`／`mid_gen.y:200`
+
+  main は 16/24（extra 44）、新版は 24/24。fix tier は上流・新版とも書き換え無し（fix を外さないと cgo.go を書き換えて赤になる）。既存の `revive-comment-scan` には、除外していた `reparsed-lined/pkg/cgo.go` を戻した（comments-density の 14 vs 17 行。main 20/21、新版 21/21）。corpus の node_exporter は、repo config で新版＝上流。`enable-all-rules` で `./collector/`（cgo 22 ファイル）を測ると、上流 587 件に対して main は 651 件ずれ、新版は 1 件だけずれた（下の残り）。事前レビューの指摘 2 件（cgo ファイルの fix、view の Package に `predeclared`／`ill_typed` が無い）を直した。
+- **残り**: cgo パッケージでは、`typecheck.rs`（TypeCheck 第一呼び出し元）と `revive_types::rerun` が従来どおり `has_cgo` で降りる。上流の TypeCheck は `"C"` を import できず必ず失敗する。`time-equal` 等を単独で有効にした cgo パッケージは、上流では黙るはずで、未移植である。node_exporter の `confusing-naming`（time.go の `Update` と time_other.go の `update`）は、guff が「in the same source file」の文言で別ファイル側に出す。cgo とは無関係で、変更前から。package 句の前の `//line other.go:1`（`.go` 行き）は、上流の `filename_unadjuster` が other.go の finding を元のファイルの位置に戻すが、guff は other.go のまま出す（実用上まず無い形）。

@@ -246,17 +246,12 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
 }
 
 
+/// The pass position of `pos`, a position in the reparse `comments_fset`: by
+/// byte offset, the only coordinate the two parses share (a line would be the
+/// `//line`-adjusted one, which lands elsewhere in a file whose directives
+/// move it — the `//line gen.y:1` ahead of a package clause shifts every line).
 fn remap_pos(pass: &Pass<'_>, report: &File, comments_fset: &FileSet, pos: u32) -> u32 {
-    let p = comments_fset.position(guff::Pos(pos as i64));
-    let Some(ft) = pass.fset().file(report.pos()) else {
-        return pos;
-    };
-    if p.line <= 0 || p.line as usize > ft.line_count() {
-        return pos;
-    }
-    let start = ft.line_start(p.line as usize).0 as u32;
-    let col = p.column.max(1) as u32;
-    start.saturating_add(col.saturating_sub(1))
+    crate::util::map_reparsed_pos(pass, report, comments_fset, i64::from(pos)).unwrap_or(pos)
 }
 
 /// Methods that commonly implement std interfaces — upstream skips them.

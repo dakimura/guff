@@ -35,6 +35,13 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
         let Some(path) = paths.get(i) else {
             continue;
         };
+        // `lintPackage` drops generated files before building the package, so
+        // a generated file neither carries the package comment nor is the
+        // file the missing one is reported on (golangci-lint then filters the
+        // generated file's findings, and the report would be lost with them).
+        if crate::typecheck::file_is_generated(pass, i, &path.to_string_lossy()) {
+            continue;
+        }
         // Only `File.doc` and the comments before the package clause are read,
         // so the reparse may skip function bodies (PERF_TASKS_V9 §V9-51).
         match reparse_decls_with_comments(path, pass.pkg().source_bytes(i)) {
@@ -195,21 +202,16 @@ fn check_file_shape(
 }
 
 
+/// The pass position of `pos`, a position in the reparse `comments_fset`: by
+/// byte offset, the only coordinate the two parses share (a line would be the
+/// `//line`-adjusted one, which lands elsewhere in a file whose directives
+/// move it — the `//line gen.y:1` ahead of a package clause shifts every line).
 fn remap_pos(pass: &Pass<'_>, report: &File, comments_fset: &FileSet, pos: u32) -> u32 {
     // When comments_fset is the package FileSet, positions already match.
     if std::ptr::eq(comments_fset as *const FileSet, pass.fset().as_ref() as *const FileSet) {
         return pos;
     }
-    let p = comments_fset.position(guff::Pos(pos as i64));
-    let Some(ft) = pass.fset().file(report.pos()) else {
-        return pos;
-    };
-    if p.line <= 0 || p.line as usize > ft.line_count() {
-        return pos;
-    }
-    let start = ft.line_start(p.line as usize).0 as u32;
-    let col = p.column.max(1) as u32;
-    start.saturating_add(col.saturating_sub(1))
+    crate::util::map_reparsed_pos(pass, report, comments_fset, i64::from(pos)).unwrap_or(pos)
 }
 
 fn is_empty_doc(doc: Option<&CommentGroup>) -> bool {

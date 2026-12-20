@@ -11,3 +11,4 @@ lined/plain.go  crates/guff-analysis/tests/testdata/reparsed-lined/pkg/plain.go
 lined/a.go  crates/guff-analysis/tests/testdata/reparsed-lined/pkg/a.go
 lined/b.go  crates/guff-analysis/tests/testdata/reparsed-lined/pkg/b.go
 lined/c.go  crates/guff-analysis/tests/testdata/reparsed-lined/pkg/c.go
+lined/cgo.go  crates/guff-analysis/tests/testdata/reparsed-lined/pkg/cgo.go

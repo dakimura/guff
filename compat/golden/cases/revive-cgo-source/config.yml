@@ -1,0 +1,29 @@
+# Golden case: golangci-lint hands revive file *names* (`GetGoFileNames`),
+# and revive reads and parses them itself. In a cgo package those names are
+# the original sources (the package clause's `//line`), so revive lints the
+# file with `import "C"` and its preamble, not cmd/cgo's output; build-cache
+# files with no `.go` name are not linted at all. Shapes: preamble comments,
+# `//export`, `//revive:` directives, two cgo files, a generated cgo file
+# (dropped before `package-comments` looks for a doc), and plain files with a
+# `//line x.y` ahead of the package clause (positions unadjusted back) or in
+# the middle (findings past it are invalid issues upstream).
+#
+# `enable-all-rules` on purpose: every rule reads the substituted file. If
+# this golden grows a line, the fixture has reached a rule guff does not have.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      enable-all-rules: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

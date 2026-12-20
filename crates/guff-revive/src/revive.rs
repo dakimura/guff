@@ -1,9 +1,12 @@
 //! `revive` analyzer — runs enabled revive rules on each package.
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 use guff_analysis::passes::inspect;
-use guff_analysis::{code, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn};
+use guff_analysis::{
+    code, AnalysisResult, Analyzer, Diagnostic, FactStore, Pass, PassInput, RunError, RunFn,
+};
 
 use crate::config;
 use crate::rules;
@@ -26,6 +29,46 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "revive requires inspect analyzer".to_string())?;
 
+    // revive reads the files golangci-lint names, not the pass's syntax; in a
+    // cgo package those are the original sources (see `source_view`).
+    let Some(view) = crate::source_view::build(pass) else {
+        lint(pass);
+        return Ok(None);
+    };
+    let fset = Arc::clone(pass.fset());
+    let mut diagnostics = Vec::new();
+    let mut facts = FactStore::default();
+    let mut view_pass = PassInput {
+        analyzer: pass.analyzer,
+        fset: &fset,
+        files: &view.files,
+        pkg: &view.pkg,
+        pkg_arc: None,
+        types_info: view.info.as_deref(),
+        types_sizes: pass.types_sizes(),
+        diagnostics: &mut diagnostics,
+        result_of: HashMap::new(),
+        facts: &mut facts,
+        settings: pass.settings_arc(),
+    }
+    .build();
+    lint(&mut view_pass);
+    drop(view_pass);
+    for mut diagnostic in diagnostics {
+        if view
+            .replaced
+            .iter()
+            .any(|&(start, end)| (start..=end).contains(&diagnostic.pos))
+        {
+            diagnostic.suggested_fixes.clear();
+        }
+        pass.report(diagnostic);
+    }
+    Ok(None)
+}
+
+/// Run the enabled rules over `pass`'s files and report what survives.
+fn lint(pass: &mut Pass<'_>) {
     let settings = config::effective_settings(pass);
     // Rules that read comments share one PARSE_COMMENTS reparse per file; the
     // cache is scoped to this package so its ASTs are dropped with it.
@@ -87,8 +130,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // revive (`internal.GetGoFileNames`), so that is what the patterns see —
     // telegraf's are all `**/…` for exactly that reason.
     let excludes = config::rule_excludes(pass);
+    let unadjusted = unadjusted_names(pass);
     for failure in failures {
         if failure.confidence() < settings.confidence_threshold() {
+            continue;
+        }
+        if !reaches_a_go_file(pass, &unadjusted, failure.pos) {
             continue;
         }
         if let Some(filters) = excludes.get(failure.rule) {
@@ -122,7 +169,37 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             ..Diagnostic::default()
         });
     }
-    Ok(None)
+}
+
+/// The `//line`-adjusted file names golangci-lint's `filename_unadjuster`
+/// maps back to the physical file: the name a package clause is adjusted to,
+/// in a physical `.go` file (`processUnadjusterFile`). Built over the
+/// compiled files of every package of the run upstream; a `//line` naming
+/// another package's file is not followed here.
+fn unadjusted_names(pass: &Pass<'_>) -> std::collections::HashSet<String> {
+    let fset = pass.fset();
+    pass.files()
+        .iter()
+        .filter_map(|file| {
+            let physical = fset.file(file.pos())?.name().to_string();
+            let adjusted = fset.position(file.package).filename;
+            (!adjusted.is_empty() && adjusted != physical && physical.ends_with(".go")).then_some(adjusted)
+        })
+        .collect()
+}
+
+/// Does a revive failure at `pos` survive golangci-lint's `invalid_issue`?
+///
+/// `toIssue` builds the issue from `failure.Position.Start` as revive computed
+/// it — `fset.Position`, `//line`-adjusted — and not from a `token.Pos` the
+/// way analyzer diagnostics are, so a finding past a `//line gen.y:N` is an
+/// issue *in `gen.y`*. `filename_unadjuster` maps it back only for a name in
+/// `unadjusted`; anything else not ending in `.go` is dropped as invalid.
+fn reaches_a_go_file(pass: &Pass<'_>, unadjusted: &std::collections::HashSet<String>, pos: u32) -> bool {
+    let name = pass.fset().position(guff::position::Pos(i64::from(pos))).filename;
+    name.ends_with(".go")
+        || unadjusted.contains(&name)
+        || std::path::Path::new(&name).file_name().is_some_and(|n| n == "go.mod")
 }
 
 /// golangci's `toIssue`: `LineRange{From: Start.Line, To: End.Line}`, with
