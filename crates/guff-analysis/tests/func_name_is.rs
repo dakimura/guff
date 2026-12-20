@@ -5,7 +5,9 @@
 
 use guff::parser::{parse_file, Mode};
 use guff::position::FileSet;
-use guff_analysis::code::{func_name, func_name_is, type_func_name, type_func_name_is};
+use guff_analysis::code::{
+    func_name, func_name_in_package, func_name_is, type_func_name, type_func_name_is,
+};
 use guff_types::arena::ObjectData;
 use guff_types::{Checker, Config};
 
@@ -63,6 +65,7 @@ fn check(path: &str) {
     check.check_files(vec![file]);
 
     let mut funcs = 0;
+    let mut in_package_hits = 0;
     assert!(check.errors.is_empty(), "{:?}", check.errors);
     let mut objs: Vec<_> = check.info.defs.values().filter_map(|o| *o).collect();
     objs.extend(check.info.uses.values().copied());
@@ -73,6 +76,20 @@ fn check(path: &str) {
         funcs += 1;
         let plain = func_name(&check.objects, &check.packages, obj);
         let typed = type_func_name(&check.types, &check.objects, &check.packages, obj);
+        // `func_name_in_package(.., p) == Some(n)` iff the rendered name is `p.n`.
+        for p in ["example.com/p", "example.com", "example", "p", "com/p", "x"] {
+            match func_name_in_package(&check.objects, &check.packages, obj, p) {
+                Some(n) => {
+                    in_package_hits += 1;
+                    assert_eq!(plain, format!("{p}.{n}"), "in_package {p:?}");
+                }
+                None => assert!(
+                    plain.strip_prefix(p).and_then(|r| r.strip_prefix('.'))
+                        .is_none_or(|n| n != obj.name(&check.objects)),
+                    "in_package {p:?} missed {plain:?}"
+                ),
+            }
+        }
         for want in mutations(&plain).iter().chain(mutations(&typed).iter()) {
             assert_eq!(
                 func_name_is(&check.objects, &check.packages, obj, want),
@@ -88,6 +105,8 @@ fn check(path: &str) {
     }
     // F V P Gv Gp H M N use_ useErr declared, plus the instantiated methods and error.Error used.
     assert!(funcs >= 10, "only {funcs} func objects visited");
+    // Every declared function of a pathed package is found under its path.
+    assert_eq!(in_package_hits > 0, !path.is_empty(), "{in_package_hits} in_package hits");
 }
 
 #[test]

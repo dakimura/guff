@@ -33,12 +33,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let NodeRef::CallExpr(call) = node else {
             return;
         };
-        let Some(cname) = guff_analysis::code::call_name(pass, &call.fun) else {
+        let Some(cname) = guff_analysis::code::call_name_in_package(pass, &call.fun, "fmt") else {
             return;
         };
-        let short = match cname.as_str() {
-            "fmt.Sprint" => "Sprint",
-            "fmt.Sprintf" => "Sprintf",
+        let short = match cname {
+            "Sprint" => "Sprint",
+            "Sprintf" => "Sprintf",
             _ => return,
         };
         if call.args.len() != 1 {

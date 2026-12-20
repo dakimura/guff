@@ -15,7 +15,7 @@ use guff::ast::{AssignStmt, CallExpr, Expr, Ident, ValueSpec};
 use guff::token::Token;
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::{call_name, call_name_is, expr_to_bytes, unparen};
+use guff_analysis::code::{call_name_is, expr_to_bytes, is_call_to_any, unparen};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
@@ -181,9 +181,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let NodeRef::CallExpr(call) = n else {
             return;
         };
-        if !call_name(pass, &call.fun)
-            .is_some_and(|name| DIAL_CALLEES.iter().any(|d| *d == name))
-        {
+        if !is_call_to_any(pass, call, DIAL_CALLEES) {
             return;
         }
         let Some(address) = call.args.get(1) else {

@@ -3823,6 +3823,40 @@ whitespace は「コメントを無視して finding があるファイルだけ
 - 再パース: godot `reparse_with_mode` 0.98%、gocritic `reparse_with_comments` 0.61%、revive exported 0.54%・blank_imports 0.33%。parse mode が linter ごとに違うので、共有するには設計が要ります。
 - `guff_analysis::code::func_name` は包含 1.03% です。呼び出し元の大半（s1039・gocritic・s1038・hostport）は、作った `String` を定数と比べるだけです。確保しない比較版を作る余地があります。
 
+### V9-100 — 呼び出し先の名前を call ごとに 1 回だけ、必要なら作らずに比べる（**完了 / 2026-12-20。repo のフル config で prometheus −1.1%、cluster-api −0.8%**）
+
+V9-99 の「次の候補」の 3 つ目です。prometheus（repo の config、`--no-cache`）の profile を取り直すと、`code::func_name` の包含は CPU の 0.82% でした。呼び出し元は次のとおりで、どれも作った `"pkg/path.Name"` を定数と比べて捨てるだけです。
+
+| 呼び出し元 | CPU |
+|---|---:|
+| gocritic の CallExpr checker（dupArg・preferStringWriter・httpNoBody・zeroByteRepeat・badCall ほか） | 約 0.3% |
+| s1038（`fmt_print_message` の `call_name`、`pkg_log_message` の `type_func_name`） | 0.27%（run 全体） |
+| st1013 | 0.13%（run 全体） |
+| perfsprint・sloglint・errcheck・hostport・s1035・sa1006 | 各 0.01〜0.07% |
+
+gocritic は、有効な checker ごとに同じ call の `call_name(..).or_else(call_qualified_name)` を作り直していました。prometheus は `enable-all` なので、1 call あたり 20 回前後になります。
+
+**直し方**:
+- gocritic: CallExpr 分岐で `CallName`（`OnceCell`）を作り、21 個の checker に渡します。名前は最初に読んだ checker が 1 回だけ作ります。
+- `code::call_name_in_package(pass, fun, path)` を足しました。`call_name` が `path.name` になるときに `name` を借用で返します。func_name と同じく、メソッドとパッケージ関数を区別しません。st1013（`net/http`）、s1039・s1038 `fmt_print_message`・perfsprint（`fmt`）で使います。
+- s1038 `pkg_log_message`: `PKG_MAPPING` の各キーを `type_func_name_is` で比べます。callee の取り方は従来どおりで、instantiation を剥がしません。
+- hostport: `is_call_to_any`。
+
+**fixture**: 出力を変えない変更なので、golden は足していません。`tests/func_name_is.rs` で、`func_name_in_package(.., p) == Some(n)` と `func_name(..) == p + "." + n` の同値性を確かめます。パス 6 通り、パス無しのパッケージ、メソッド、generic、universe のメソッドを含みます。
+
+**同一性**: corpus の 18 repo（prometheus・cluster-api・caddy・cobra・bubbletea・coredns・fiber・gorm・act・authelia・connect-go・controller-runtime・cert-manager・helm・traefik・syncthing・tailscale・gitea）で、gocritic `enable-all`・staticcheck `all`・perfsprint・govet hostport の config を使い、main と比べました。sort 後の内容は全 repo で一致しました（計 63,997 行）。
+
+実測（instructions retired、repo の config、`./...`、`--no-cache`、seed hit、profiling ビルド 2 本。各 3 連続で 1 回目を捨て、2 ラウンド）:
+
+| repo | main | after | Δ |
+|---|---:|---:|---:|
+| prometheus | 55.018〜55.106G | 54.384〜54.446G | **−1.1%** |
+| cluster-api | 88.580〜88.759G | 87.934〜87.984G | **−0.8%** |
+
+包含 0.82% から見込んだ値より大きく出ました。`String` の確保と解放は呼び出し元の self と allocator に散るので、`func_name` の包含には全部は出ません。
+
+**次の候補**: V9-99 の残り 2 つ（gocritic・revive のコメントスキャン共有、再パース群）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

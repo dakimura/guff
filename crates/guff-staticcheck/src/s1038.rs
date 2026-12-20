@@ -27,10 +27,11 @@ use std::sync::OnceLock;
 use guff::ast::{CallExpr, Expr};
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::{call_name, is_call_to, type_func_name, unparen};
+use guff_analysis::code::{call_name_in_package, is_call_to, type_func_name, type_func_name_is, unparen};
 use guff_analysis::passes::inspect;
 use guff_analysis::{match_pos, AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::arena::ObjectData;
+use guff_types::arena::ObjectId;
 use guff_types::exprstring::expr_string;
 use guff_types::lookup::{lookup_field_or_method, LookupResult};
 use guff_types::OperandMode;
@@ -91,15 +92,9 @@ fn sprintf_arg<'a>(
     is_call_to(pass, inner, "fmt.Sprintf").then_some(inner)
 }
 
-/// The callee's `typeutil.FuncName`, which is what `code.CallName` hands the
-/// mapping.
-///
-/// Not [`call_name`]: that is package path plus object name, so the method
-/// `(*log.Logger).Print` comes back as `log.Print` — the same string as the
-/// package function. An earlier revision matched the mapping with it and
-/// answered `log.Printf(...) instead of log.Print(...)` for `l.Print(...)`,
-/// where upstream says `l.Printf(...) instead of l.Print(...)`.
-fn callee_func_name(pass: &Pass<'_>, fun: &Expr) -> Option<String> {
+/// The function [`callee_func_name`] names. No instantiation is peeled
+/// (unlike [`guff_analysis::code::call_name_object`]).
+fn callee_func_object(pass: &Pass<'_>, fun: &Expr) -> Option<ObjectId> {
     let info = pass.types_info()?;
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
     let obj = match unparen(fun) {
@@ -107,9 +102,20 @@ fn callee_func_name(pass: &Pass<'_>, fun: &Expr) -> Option<String> {
         Expr::SelectorExpr(sel) => info.uses.get(&sel.sel.id).copied(),
         _ => None,
     }?;
-    if !matches!(artifacts.objects.get(obj), ObjectData::Func(_)) {
-        return None;
-    }
+    matches!(artifacts.objects.get(obj), ObjectData::Func(_)).then_some(obj)
+}
+
+/// The callee's `typeutil.FuncName`, which is what `code.CallName` hands the
+/// mapping.
+///
+/// Not [`guff_analysis::code::call_name`]: that is package path plus object name, so the method
+/// `(*log.Logger).Print` comes back as `log.Print` — the same string as the
+/// package function. An earlier revision matched the mapping with it and
+/// answered `log.Printf(...) instead of log.Print(...)` for `l.Print(...)`,
+/// where upstream says `l.Printf(...) instead of l.Print(...)`.
+fn callee_func_name(pass: &Pass<'_>, fun: &Expr) -> Option<String> {
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    let obj = callee_func_object(pass, fun)?;
     Some(type_func_name(
         &artifacts.types,
         &artifacts.objects,
@@ -119,8 +125,7 @@ fn callee_func_name(pass: &Pass<'_>, fun: &Expr) -> Option<String> {
 }
 
 fn fmt_print_message(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
-    let name = call_name(pass, &call.fun)?;
-    let short = name.strip_prefix("fmt.")?;
+    let short = call_name_in_package(pass, &call.fun, "fmt")?;
     // `fmt.Fprint`/`fmt.Fprintln` take the writer first; the pattern spells
     // that `[_ (CallExpr (Symbol "fmt.Sprintf") f:_)]`.
     let (index, arity) = match short {
@@ -146,8 +151,13 @@ fn fmt_print_message(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
 }
 
 fn pkg_log_message(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
-    let key = callee_func_name(pass, &call.fun)?;
-    let (_, alt) = PKG_MAPPING.iter().find(|(k, _)| *k == key)?;
+    // `callee_func_name(..) == k` for each key, without rendering the name:
+    // this runs on every call that is neither of the other two shapes.
+    let obj = callee_func_object(pass, &call.fun)?;
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    let (key, alt) = PKG_MAPPING.iter().find(|(k, _)| {
+        type_func_name_is(&artifacts.types, &artifacts.objects, &artifacts.packages, obj, k)
+    })?;
     sprintf_arg(pass, call, 0, 1)?;
     Some(format!(
         "should use {alt}(...) instead of {key}(fmt.Sprintf(...))"
