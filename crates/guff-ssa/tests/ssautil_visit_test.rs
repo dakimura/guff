@@ -180,3 +180,140 @@ fn test_all_functions_follows_function_operand() {
     assert!(fns.contains(&caller));
     assert!(fns.contains(&callee));
 }
+
+/// `Program.RuntimeTypes` is `typesinternal.ForEachElement` from every boxed
+/// type, and that recurses into the parameters and results of each method in
+/// each visited type's method set. Boxing `box` therefore makes `*viaResult`,
+/// `*viaParam`, `*viaFunc` (inside a `func` result), `*viaIface` (through an
+/// interface field's method), `*viaPtr` (a method of `*box` only) and
+/// `*viaInst` (an instance method returning `*T`) runtime types, so their
+/// methods are roots. `unboxed` is reached by nothing, and `generic[notArg]`'s
+/// methods never mention `T`, so `notArg` is not reached either. `inst`
+/// appears only as a field type, so nothing has expanded its methods: its
+/// method set has to come from the origin, and `Get`'s `*T` has to be
+/// substituted, for `f` to be reached.
+const RUNTIME_SIGS: &str = "\
+package p
+
+type viaResult struct{}
+func (*viaResult) a() {}
+type viaParam struct{}
+func (*viaParam) b() {}
+type viaFunc struct{}
+func (*viaFunc) c() {}
+type viaIface struct{}
+func (*viaIface) d() {}
+type viaPtr struct{}
+func (*viaPtr) e() {}
+type viaInst struct{}
+func (*viaInst) f() {}
+type notArg struct{}
+func (*notArg) g() {}
+type unboxed struct{}
+func (*unboxed) h() {}
+
+type iface interface{ M() *viaIface }
+type inst[T any] struct{}
+func (inst[T]) Get() *T { return nil }
+type generic[T any] struct{}
+func (generic[T]) N() int { return 0 }
+
+type box struct {
+	i  iface
+	in inst[viaInst]
+	g  generic[notArg]
+}
+func (box) res() *viaResult { return nil }
+func (box) par(*viaParam) {}
+func (box) fn() func(*viaFunc) { return nil }
+func (*box) ptr() *viaPtr { return nil }
+
+func Box() any { return box{} }
+func noBox() *box { return nil }
+";
+
+#[test]
+fn test_runtime_types_walk_method_signatures() {
+    let fset = FileSet::new();
+    let file = parse_file(&fset, "p.go", RUNTIME_SIGS.as_bytes(), Mode::NONE).expect("parse");
+
+    let mut check = Checker::new(Config::default());
+    check.check_files(vec![file.clone()]);
+
+    let mut prog = Program::new(
+        BuilderMode::default(),
+        check.info,
+        check.types,
+        check.objects,
+        check.packages,
+    );
+    let ssa_pkg = create_package(&mut prog, check.pkg);
+    populate_package_members(&mut prog, ssa_pkg, &[file.clone()]);
+    build_package(&mut prog, ssa_pkg, &[file]);
+
+    let fns = all_functions(&mut prog);
+    let mut names: Vec<&str> = fns
+        .iter()
+        .map(|&f| prog.functions.get(f).name.as_str())
+        .filter(|n| n.len() == 1)
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(
+        names,
+        vec!["a", "b", "c", "d", "e", "f"],
+        "methods of types reached only through a boxed type's method signatures"
+    );
+}
+
+/// A generic method whose signature mentions its own type. Substituting the
+/// instance's arguments builds a fresh `list[inner]` each time, and without
+/// canonicalizing it the walk fed itself a new one forever, ran into the
+/// closure's size cap and dropped every type it had not reached yet — in gin's
+/// `binding` package that was the `Bind` methods, so gosec's call graph lost
+/// them and G120 reported a handler upstream does not.
+const RECURSIVE_GENERIC: &str = "\
+package p
+
+type inner struct{}
+func (*inner) z() {}
+
+type list[T any] struct{}
+func (l list[T]) Next() list[T] { return l }
+func (l list[T]) Prev() (list[T], *T) { return l, nil }
+
+type box struct{ l list[inner] }
+
+func Box() any { return box{} }
+";
+
+#[test]
+fn test_runtime_types_terminate_on_a_self_referential_generic_method() {
+    let fset = FileSet::new();
+    let file = parse_file(&fset, "p.go", RECURSIVE_GENERIC.as_bytes(), Mode::NONE).expect("parse");
+
+    let mut check = Checker::new(Config::default());
+    check.check_files(vec![file.clone()]);
+
+    let mut prog = Program::new(
+        BuilderMode::default(),
+        check.info,
+        check.types,
+        check.objects,
+        check.packages,
+    );
+    let ssa_pkg = create_package(&mut prog, check.pkg);
+    populate_package_members(&mut prog, ssa_pkg, &[file.clone()]);
+    build_package(&mut prog, ssa_pkg, &[file]);
+
+    // box, *box, list[inner], *list[inner], the tuples' element types, inner,
+    // *inner: a handful, not the 100 000 of the cap.
+    let n = prog.runtime_types().len();
+    assert!(n < 50, "runtime_types should close over a few types, got {n}");
+
+    let fns = all_functions(&mut prog);
+    assert!(
+        fns.iter().any(|&f| prog.functions.get(f).name == "z"),
+        "(*inner).z is reached through Prev's *T"
+    );
+}

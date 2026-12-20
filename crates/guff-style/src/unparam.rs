@@ -2689,10 +2689,15 @@ fn all_functions_reach(
 
     // `RuntimeTypes`: `typesinternal.ForEachElement` from every boxed type.
     // `skip` marks the underlying of a named type, whose own method set is
-    // empty and which is not itself a runtime type. Unlike
-    // `Program::runtime_types`, the signatures of each type's methods are
-    // walked too, as `ForEachElement` does — a boxed `T` whose method returns
-    // `*inner` makes `inner` a runtime type.
+    // empty and which is not itself a runtime type. The signatures of each
+    // type's methods are walked too, as `ForEachElement` does — a boxed `T`
+    // whose method returns `*inner` makes `inner` a runtime type. This is an
+    // over-approximation of `Program::runtime_types`, kept separate because
+    // that one needs `&mut Program` (it substitutes instance type arguments
+    // and canonicalizes) and this runs on the shared one: here every type
+    // argument of an instance is walked, so `generic[notArg]` reaches
+    // `notArg` even when no method or field mentions `T` (upstream does not).
+    // That only adds roots, so it can only keep unparam quiet.
     {
         let mut visited: HashMap<guff_types::TypeId, bool> = HashMap::new();
         let mut stack: Vec<(guff_types::TypeId, bool)> =

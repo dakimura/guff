@@ -1,0 +1,22 @@
+# Golden case: Program.RuntimeTypes walks the parameters and results of every
+# method of every type it visits (typesinternal.ForEachElement), so a method of
+# an unexported type reached only through a boxed type's method signature is a
+# node of gosec's CHA call graph — and its log sink a G706 finding.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G706
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
