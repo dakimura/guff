@@ -4,7 +4,11 @@
 //! Defaults match golangci-lint: keywords `TODO`, `BUG`, `FIXME`.
 //! Settings: `linters.settings.godox.keywords`.
 
+use std::path::Path;
 use std::sync::OnceLock;
+
+use guff::position::FileSet;
+use guff::scanner::comment_tokens;
 
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
@@ -72,6 +76,48 @@ fn display_comment(trimmed: &str) -> String {
     format!("{head}...")
 }
 
+/// Every comment of a file, in source order, as `(text, line, column)` with
+/// the position `FileSet::position` gives the comment's start (`//line`
+/// directives applied) — what upstream reads off `file.Comments`.
+///
+/// Only the comment tokens are needed, so the file is not re-parsed: a
+/// `PARSE_COMMENTS` parse collects exactly the comment tokens a
+/// `SCAN_COMMENTS` scan returns, and [`comment_tokens`] returns those without
+/// building a tree (PERF_TASKS_V9 §V9-102). The re-parse could also fail, and
+/// then the file was skipped; that cannot happen here because the pass only
+/// holds files the load parsed without error, from these same bytes.
+///
+/// Without the retained bytes (`source_bytes` is `None`) the file is read and
+/// re-parsed as before, failure included.
+fn file_comments(path: &Path, cached: Option<&[u8]>) -> Option<Vec<(String, i64, i64)>> {
+    let Some(src) = cached else {
+        let (re_fset, parsed) = reparse_with_comments(path, None)?;
+        return Some(
+            parsed
+                .comments
+                .iter()
+                .flat_map(|cg| &cg.list)
+                .map(|c| {
+                    let p = re_fset.position(c.slash);
+                    (c.text.clone(), p.line, p.column)
+                })
+                .collect(),
+        );
+    };
+    let name = path.file_name()?.to_str()?;
+    let scratch = FileSet::new();
+    let sfile = scratch.add_file(name, scratch.base(), src.len() as i64);
+    Some(
+        comment_tokens(Some(&sfile), src)
+            .into_iter()
+            .map(|c| {
+                let p = scratch.position(sfile.pos(c.offset as i64));
+                (c.text, p.line, p.column)
+            })
+            .collect(),
+    )
+}
+
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let _ = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
@@ -94,48 +140,43 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(path) = paths.get(i) else {
             continue;
         };
-        let Some((re_fset, parsed)) = reparse_with_comments(path, pass.pkg().source_bytes(i))
-        else {
+        let Some(comments) = file_comments(path, pass.pkg().source_bytes(i)) else {
             continue;
         };
-        for cg in &parsed.comments {
-            for c in &cg.list {
-                let Some(body) = extract_comment_body(&c.text) else {
+        for (c_text, start_line, start_col) in &comments {
+            let Some(body) = extract_comment_body(c_text) else {
+                continue;
+            };
+            for line in body.lines() {
+                let trimmed = line.trim();
+                if trimmed.len() < 4 {
                     continue;
-                };
-                let start = re_fset.position(c.slash);
-                let (start_line, start_col) = (start.line, start.column);
-                for line in body.lines() {
-                    let trimmed = line.trim();
-                    if trimmed.len() < 4 {
+                }
+                for kw in &keywords {
+                    if !keyword_match(trimmed, kw) {
                         continue;
                     }
-                    for kw in &keywords {
-                        if !keyword_match(trimmed, kw) {
-                            continue;
-                        }
-                        let display = display_comment(trimmed);
-                        // Upstream reports `fset.Position(comment.Pos())` — the
-                        // comment's *own* start — for every matching line in it,
-                        // never the line the keyword sits on. godox does add the
-                        // line offset, but only inside the message string it
-                        // formats itself, and golangci-lint throws that string
-                        // away and builds its own from `i.Pos`. So a `TODO` on
-                        // the third line of a block comment is reported at the
-                        // `/*`.
-                        //
-                        // The column is then `i.Pos.Column + 1` in golangci's
-                        // wrapper, which is why a comment in column 1 is
-                        // reported at column 2.
-                        if let Some(line_start) = line_pos(&fset, file.pos(), start_line) {
-                            let pos = line_start + start_col as u32;
-                            pending.push((
-                                pos,
-                                format!("Line contains {joined}: {display:?}"),
-                            ));
-                        }
-                        break;
+                    let display = display_comment(trimmed);
+                    // Upstream reports `fset.Position(comment.Pos())` — the
+                    // comment's *own* start — for every matching line in it,
+                    // never the line the keyword sits on. godox does add the
+                    // line offset, but only inside the message string it
+                    // formats itself, and golangci-lint throws that string
+                    // away and builds its own from `i.Pos`. So a `TODO` on
+                    // the third line of a block comment is reported at the
+                    // `/*`.
+                    //
+                    // The column is then `i.Pos.Column + 1` in golangci's
+                    // wrapper, which is why a comment in column 1 is
+                    // reported at column 2.
+                    if let Some(line_start) = line_pos(&fset, file.pos(), *start_line) {
+                        let pos = line_start + *start_col as u32;
+                        pending.push((
+                            pos,
+                            format!("Line contains {joined}: {display:?}"),
+                        ));
                     }
+                    break;
                 }
             }
         }

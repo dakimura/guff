@@ -8,3 +8,6 @@ crates/guff-fmt/tests/testdata/gofumpt_join_lone_decls.* text eol=lf
 # The html output template is embedded with include_str! and must match
 # golangci-lint's //go:embed bytes (LF) on every platform.
 crates/guff-lint/src/format/html_*.html text eol=lf
+
+# godox golden fixtures: one file is CRLF on purpose, keep bytes as written.
+crates/guff-comment/tests/testdata/godox/crlf.go -text

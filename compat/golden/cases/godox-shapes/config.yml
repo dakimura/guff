@@ -1,0 +1,21 @@
+# Golden case: godox over every shape of where a comment starts and where its
+# position resolves (PERF_TASKS_V9 §V9-102 moved godox off a full re-parse
+# onto a comment-only byte scan; this pins the output of both).
+#
+# godox reports each matching line at the comment's own start (`/*` for a
+# block whose keyword sits on its third line), with golangci's column + 1, and
+# at the line a `//line` directive maps it to.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godox
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -1,0 +1,14 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# godox reads every comment of a file. Each file is one shape of where a
+# comment can start or what its position resolves to: block comments with the
+# keyword past their first line, comment openers inside string/raw/rune
+# literals, `//line` and `/*line*/` directives, non-ASCII code, a BOM with no
+# final newline, and CRLF line endings.
+
+godox/shapes.go   crates/guff-comment/tests/testdata/godox/shapes.go
+godox/lined.go    crates/guff-comment/tests/testdata/godox/lined.go
+godox/unicode.go  crates/guff-comment/tests/testdata/godox/unicode.go
+godox/bom.go      crates/guff-comment/tests/testdata/godox/bom.go
+godox/crlf.go     crates/guff-comment/tests/testdata/godox/crlf.go

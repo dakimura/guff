@@ -26,8 +26,9 @@ use guff::position::{FileSet, Pos};
 /// see PERF_TASKS_V3 §V1-4 NO-GO: retaining a second AST per file for the whole
 /// analyze phase cost +0.94 GiB RSS for +1.1% wall.)
 ///
-/// Parsed with [`COMMENTS_ONLY`]: godot, dupword, godox and godoclint read
-/// comments and doc strings, never `Ident.obj`.
+/// Parsed with [`COMMENTS_ONLY`]: godot, dupword and godoclint read comments
+/// and doc strings, never `Ident.obj`. godox needs only the comment tokens and
+/// uses `guff::scanner::comment_tokens` instead (PERF_TASKS_V9 §V9-102).
 pub fn reparse_with_comments(path: &Path, cached: Option<&[u8]>) -> Option<(Arc<FileSet>, File)> {
     reparse_with_mode(path, cached, COMMENTS_ONLY)
 }
