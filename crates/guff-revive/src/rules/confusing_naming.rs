@@ -58,15 +58,8 @@ fn check_file(
     methods: &mut HashMap<String, HashMap<String, (String, String)>>,
     failures: &mut Vec<Failure>,
 ) {
-    let file_name = file.name.name.as_str();
-    // Preserve historical file label: always the first compiled path's basename.
-    let file_label = pass
-        .pkg()
-        .compiled_go_files
-        .first()
-        .and_then(|p| p.file_name())
-        .and_then(|s| s.to_str())
-        .unwrap_or(file_name);
+    let file_label = revive_file_name(pass, file);
+    let file_label = file_label.as_str();
 
     for decl in &file.decls {
         match decl {
@@ -92,6 +85,24 @@ fn check_file(
             _ => {}
         }
     }
+}
+
+/// The name revive knows `file` by: `lint.File.Name`, which is the name
+/// golangci-lint handed it (`internal.GetGoFileNames`) — the package clause's
+/// `//line`-adjusted file when that is a `.go` file, else the physical file.
+/// Upstream compares it with the name stored for the earlier declaration and
+/// prints the stored one when they differ, so a duplicate in another file of
+/// the package names that file (an absolute path), never "the same source
+/// file".
+fn revive_file_name(pass: &Pass<'_>, file: &File) -> String {
+    let fset = pass.fset();
+    let adjusted = fset.position(file.package).filename;
+    if adjusted.ends_with(".go") {
+        return adjusted;
+    }
+    fset.file(file.pos())
+        .map(|f| f.name().to_string())
+        .unwrap_or(adjusted)
 }
 
 fn receiver_holder(f: &FuncDecl) -> String {
