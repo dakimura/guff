@@ -1,0 +1,12 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# dupword's comment check, group by group: the second check that joins the
+# previous comment's last word to this comment's text after `//` (reported
+# with a fix, or without one when the rewrite no longer starts with the
+# carried word), the boundaries that stop it (blank line, trailing comment,
+# `/* */`), and the example-output skip — which applies only in a test file
+# and only when the group's *first* comment opens the output.
+
+cross/cross.go       crates/guff-comment/tests/testdata/dupword/cross/cross.go
+cross/cross_test.go  crates/guff-comment/tests/testdata/dupword/cross/cross_test.go

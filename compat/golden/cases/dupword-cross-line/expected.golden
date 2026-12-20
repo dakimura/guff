@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh dupword-cross-line
+# Produced by running golangci-lint on compat/golden/cases/dupword-cross-line/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cross/cross.go:3:1:dupword::Duplicate words (the) found
+cross/cross.go:7:1:dupword::Duplicate words (the) found
+cross/cross.go:14:1:dupword::Duplicate words (the) found
+cross/cross.go:15:1:dupword::Duplicate words (the) found
+cross/cross.go:19:1:dupword::Duplicate words (only) found
+cross/cross.go:20:1:dupword::Duplicate words (only) found
+cross/cross.go:40:1:dupword::Duplicate words (b,) found
+cross/cross.go:52:1:dupword::Duplicate words (the) found
+cross/cross_test.go:11:2:dupword::Duplicate words (hello) found
+cross/cross_test.go:15:2:dupword::Duplicate words (hello) found

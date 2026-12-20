@@ -1,0 +1,27 @@
+# Golden case: dupword across the comments of one group.
+#
+# Upstream (dupword v0.1.8, fixDuplicateWordInComment) checks each comment on
+# its own and then once more joined to the previous comment's last field, so
+# `// foo the` / `// the bar` reports `the` on the second line. guff deferred
+# that half, and skipped every comment starting with `// Output:` in any file,
+# where upstream skips a whole group only in a `_test.go` file and only when
+# its first comment opens the output. Both were silent: no golden case had a
+# duplicate across two comment lines, or an `Output:` comment outside a test.
+#
+# The fix tier materializes this case too, so the rewrites (and the one
+# diagnostic upstream reports without a fix) are pinned there.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - dupword
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
