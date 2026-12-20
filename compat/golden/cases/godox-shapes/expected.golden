@@ -1,0 +1,33 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh godox-shapes
+# Produced by running golangci-lint on compat/golden/cases/godox-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+godox/bom.go:3:2:godox::Line contains TODO/BUG/FIXME: "TODO: after a BOM, and no newline at the..."
+godox/crlf.go:3:2:godox::Line contains TODO/BUG/FIXME: "TODO: a CRLF line comment"
+godox/crlf.go:5:2:godox::Line contains TODO/BUG/FIXME: "FIXME: a CRLF block"
+godox/crlf.go:5:2:godox::Line contains TODO/BUG/FIXME: "TODO: second line of it"
+godox/crlf.go:8:15:godox::Line contains TODO/BUG/FIXME: "BUG: trailing"
+godox/lined.go:2:1:godox::Line contains TODO/BUG/FIXME: "TODO: after a //line directive, reported..."
+godox/lined.go:3:2:godox::Line contains TODO/BUG/FIXME: "TODO: before any line directive."
+godox/lined.go:3:23:godox::Line contains TODO/BUG/FIXME: "FIXME: after a /*line*/ directive"
+godox/lined.go:5:2:godox::Line contains TODO/BUG/FIXME: "BUG: the directive moves this one too."
+godox/shapes.go:5:2:godox::Line contains TODO/BUG/FIXME: "TODO: a line comment at the left margin."
+godox/shapes.go:6:2:godox::Line contains TODO/BUG/FIXME: "FIXME a second keyword in the same group"
+godox/shapes.go:8:2:godox::Line contains TODO/BUG/FIXME: "bug: lower case, still a keyword"
+godox/shapes.go:10:2:godox::Line contains TODO/BUG/FIXME: "todo(owner): parenthesised"
+godox/shapes.go:12:2:godox::Line contains TODO/BUG/FIXME: "FIXME: and again, at the same slash."
+godox/shapes.go:12:2:godox::Line contains TODO/BUG/FIXME: "TODO: reported at the slash, not on this..."
+godox/shapes.go:18:2:godox::Line contains TODO/BUG/FIXME: "TODO squeezed against the opener"
+godox/shapes.go:25:44:godox::Line contains TODO/BUG/FIXME: "BUG: but this trailing one counts"
+godox/shapes.go:27:14:godox::Line contains TODO/BUG/FIXME: "FIXME: after a rune"
+godox/shapes.go:30:3:godox::Line contains TODO/BUG/FIXME: "TODO: indented, inside a body"
+godox/shapes.go:31:12:godox::Line contains TODO/BUG/FIXME: "BUG: inside an expression"
+godox/shapes.go:32:14:godox::Line contains TODO/BUG/FIXME: "FIXME: trailing an if"
+godox/unicode.go:3:2:godox::Line contains TODO/BUG/FIXME: "TODO: non-ASCII code below sends the com..."
+godox/unicode.go:6:15:godox::Line contains TODO/BUG/FIXME: "FIXME: trailing a non-ASCII identifier"
+godox/unicode.go:7:17:godox::Line contains TODO/BUG/FIXME: "BUG: and in a block"
+godox/unicode.go:10:2:godox::Line contains TODO/BUG/FIXME: "TODO ✓ the keyword is followed by a mult..."

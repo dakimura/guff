@@ -3909,6 +3909,38 @@ gocritic の `scan_comment_groups`、revive の `scan_comments` と `scan_commen
 
 **次の候補**: whitespace の `collect_comments`（V9-99 の隙間スキャン）も Scanner を回しています。ただし、対象は候補ブロックの隙間だけなので、効果は小さいはずです。再パース群（godot `reparse_with_mode` 0.93%、gocritic `reparse_with_comments`、revive exported・blank_imports）は残っています。
 
+### V9-102 — godox は再パースせず、`comment_tokens` でコメントだけを取る（**完了 / 2026-12-21。godox だけの config の instructions −5.6%、cluster-api の repo config −1.1%**）
+
+V9-101 の「次の候補」の再パース群の 1 つです。godox はファイルごとに `reparse_with_comments`（`COMMENTS_ONLY` のフルパース）で AST を作っていました。ところが、読むのは `file.comments` の各コメントの text と開始位置（line・column）だけです。AST は一切使いません。`PARSE_COMMENTS` のパースが集めるコメントは、`SCAN_COMMENTS` のスキャンが返すコメントトークンと同じものです。なので、V9-101 の `guff::scanner::comment_tokens` で足ります。
+
+**直し方**: `crates/guff-comment/src/godox.rs` の `file_comments` が、package が保持しているソースバイト（`source_bytes(i)`）に対して `comment_tokens(Some(&sfile), src)` を呼びます。位置は scratch の `FileSet` で `position` を取ります。`comment_tokens` は `line ` で始まるコメントがあると Scanner に落ちて、`//line` の行情報も Scanner と同じに積みます。なので、再パースと同じ（directive 適用後の）line・column になります。
+
+再パースが失敗するとそのファイルは skip されていました。保持バイトがあるときは、それは起きません。load（`typecheck.rs`）は、同じバイトのパースに成功したファイルだけを `syntax` と `source_files` に入れるからです。保持バイトが無いとき（`-j 1` の trim など）は、従来どおり読んで再パースします（失敗時の skip も含む）。
+
+**fixture**: golden case `godox-shapes`（25 keys、上流 2.16.0 で生成）を足しました。形は分岐ごとです。
+
+- 行コメントの連続、3 行目にキーワードがある `/* */`（報告は `/*` の位置）、opener に密着した `/*TODO`
+- raw string・string・rune の中の `//`・`/*`、末尾コメント、式の中のブロックコメント、関数本体の中
+- `//line` と `/*line*/`（範囲内に写すもの）
+- 非 ASCII の識別子（Scanner への fallback）、BOM ＋末尾改行なし、CRLF（`.gitattributes` で `-text`）
+
+main と新版の両方が 25/25 で一致します。
+
+なお、上流は `//line` が実ファイルの行数を超える行番号に写すと `invalid line number 100 (should be < 10)` で run ごと落ちます。guff は `line_pos` が `None` を返して黙ってその finding を落とします（この PR では変えていません）。
+
+**同一性**: corpus 125 repo で、godox だけの config（`max-same-issues: 0`、`--no-cache`）の出力を main と比べました。sort 後に全組一致しました（113 repo が非 0、計 15,751 行）。
+
+実測（instructions retired、cluster-api、`./...`、`--no-cache`、release ビルド 2 本。各 3 連続で 1 回目を捨て、2 ラウンド）:
+
+| config | main | after | Δ |
+|---|---:|---:|---:|
+| godox だけ | 17.829〜17.850G | 16.831〜16.847G | **−5.6%** |
+| repo の config | 89.703〜89.749G | 88.685〜88.759G | **−1.1%** |
+
+scout の見込み（−0.3%）より大きく出ました。godox は全ファイルを再パースしていて、文と式の木を作る仕事がまるごと消えるからです。godox を有効にしている corpus の config は 127 本中 15 本です。
+
+**次の候補**: 同じ形の再パースが残っています。dupword（`CommentGroup` 単位。`cg.list[0]` と `is_example_output` を読む）と godoclint・godot（decl の doc を読むので AST が要る）は、グループ境界か decl との対応が要ります。revive の `blank_imports`・`empty_lines`・`comments_density`・`directives.rs` も同様です。グループだけで足りるものは、revive の `scan_comment_groups` に載せられます。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
