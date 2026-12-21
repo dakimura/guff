@@ -1,0 +1,32 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gocritic-bodyless
+# Produced by running golangci-lint on compat/golden/cases/gocritic-bodyless/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+bodyless.go:10:1:gocritic::paramTypeCombine: func(Upper blBig, len int, os int) could be replaced with func(Upper blBig, len, os int)
+bodyless.go:12:1:gocritic::paramTypeCombine: func() (a int, b string, c error, d int, e int, f int) could be replaced with func() (a int, b string, c error, d, e, f int)
+bodyless.go:20:1:gocritic::paramTypeCombine: func(Upper blBig, len int, os int) could be replaced with func(Upper blBig, len, os int)
+bodyless.go:20:17:gocritic::captLocal: `Upper' should not be capitalized
+bodyless.go:20:17:gocritic::hugeParam: Upper is heavy (800 bytes); consider passing it by pointer
+bodyless.go:20:30:gocritic::builtinShadow: shadowing of predeclared identifier: len
+bodyless.go:20:39:gocritic::importShadow: shadow of imported package 'os'
+bodyless.go:22:1:gocritic::paramTypeCombine: func() (a int, b string, c error, d int, e int, f int) could be replaced with func() (a int, b string, c error, d, e, f int)
+bodyless.go:22:1:gocritic::tooManyResultsChecker: function has more than 5 results, consider to simplify the function
+bodyless.go:24:1:gocritic::tooManyResultsChecker: function has more than 5 results, consider to simplify the function
+bodyless.go:24:1:gocritic::unnamedResult: consider giving a name to these results
+bodyless.go:26:16:gocritic::ptrToRefParam: consider `m' to be of non-pointer type
+bodyless.go:26:35:gocritic::ptrToRefParam: consider `c' to be of non-pointer type
+bodyless.go:26:48:gocritic::ptrToRefParam: consider to make non-pointer type for `*interface{}`
+bodyless.go:28:7:gocritic::builtinShadow: shadowing of predeclared identifier: len
+bodyless.go:28:7:gocritic::hugeParam: len is heavy (800 bytes); consider passing it by pointer
+bodyless.go:28:29:gocritic::builtinShadow: shadowing of predeclared identifier: cap
+bodyless.go:28:29:gocritic::hugeParam: cap is heavy (800 bytes); consider passing it by pointer
+bodyless.go:30:19:gocritic::ptrToRefParam: consider to make non-pointer type for `*interface {\n	M()	// comment\n}`
+bodyless.go:32:4:gocritic::ptrToRefParam: consider to make non-pointer type for `*interface{ M(int) }`
+bodyless.go:32:26:gocritic::ptrToRefParam: consider to make non-pointer type for `*map[string][]int`
+bodyless.go:32:45:gocritic::ptrToRefParam: consider to make non-pointer type for `*chan<- func(a, b int) error`
+bodyless.go:32:75:gocritic::ptrToRefParam: consider to make non-pointer type for `*(map[int]int)`
+bodyless.go:32:91:gocritic::ptrToRefParam: consider to make non-pointer type for `*(interface{})`

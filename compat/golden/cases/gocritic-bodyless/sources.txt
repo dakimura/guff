@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+bodyless.go  crates/guff-style/tests/testdata/gocritic/bodyless.go
+bodyless.s  crates/guff-style/tests/testdata/gocritic/bodyless.s

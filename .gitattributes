@@ -31,3 +31,7 @@ crates/guff-style/tests/testdata/gocritic/param_type_combine.go text eol=lf
 compat/golden/cases/gocritic-param-type-combine/expected.golden text eol=lf
 crates/guff-style/tests/testdata/gocritic/walkers_*.go text eol=lf
 compat/golden/cases/gocritic-walkers/expected.golden text eol=lf
+crates/guff-style/tests/testdata/gocritic/stmt_*.go text eol=lf
+crates/guff-style/tests/testdata/gocritic/bodyless.* text eol=lf
+compat/golden/cases/gocritic-stmt-residuals/expected.golden text eol=lf
+compat/golden/cases/gocritic-bodyless/expected.golden text eol=lf

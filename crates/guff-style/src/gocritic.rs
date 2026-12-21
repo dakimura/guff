@@ -61,7 +61,7 @@
 //! badRegexp dangling-anchor / flag edge-case full parity with quasilyte/regex,
 //! ruleguard's per-check `settings` params (every other checker's are wired),
 //! SuggestedFix, caseOrder expression-switch overlap,
-//! wrapperFunc/unlambda/typeSwitchVar full type-aware parity,
+//! wrapperFunc/unlambda full type-aware parity,
 //! sortSlice SideEffectFree full parity, sqlQuery embedded-field Exec walk,
 //! stringXbytes regexp method parity,
 //! preferFprint true `types.Implements(io.Writer)` (arity heuristic like QF1012),
@@ -92,18 +92,18 @@ use guff_analysis::{
 use guff_constant::{int64_val, make_from_literal};
 use guff_types::alias::unalias_readonly;
 use guff_types::api_predicates::{api_identical, api_implements};
-use guff_types::arena::{ObjectData, TypeData};
+use guff_types::arena::{ObjectArena, ObjectData, ObjectId, TypeArena, TypeData};
 use guff_types::basic::{
     basic_info, basic_kind, BasicKind, IS_BOOLEAN, IS_FLOAT, IS_INTEGER, IS_STRING,
 };
 use guff_types::lookup::{lookup_field_or_method, LookupResult};
-use guff_types::named::named_obj;
+use guff_types::named::{named_obj, named_type_args};
 use guff_types::operand::OperandMode;
-use guff_types::predicates::is_interface;
+use guff_types::predicates::{is_interface, is_type_param};
 use guff_types::signature::signature_results;
 use guff_types::tuple::{tuple_at, tuple_len};
 use guff_types::typestring::type_string;
-use guff_types::{default_sizes, TypeId};
+use guff_types::{default_sizes, Sizes, TypeId};
 use regex::Regex;
 
 use crate::options::GocriticOptions;
@@ -618,8 +618,7 @@ fn expr_text(expr: &Expr) -> Option<String> {
 ///
 /// Function literals (which would need a statement comparator) and any variant
 /// without an arm yield `false`. `StarExpr` and `UnaryExpr(MUL)` compare equal,
-/// and call ellipsis is ignored — both inherited from when this followed
-/// [`expr_text`], which prints them alike.
+/// inherited from when this followed [`expr_text`], which prints them alike.
 fn exprs_equal(a: &Expr, b: &Expr) -> bool {
     match (a, b) {
         (Expr::Ident(x), Expr::Ident(y)) => x.name == y.name,
@@ -636,6 +635,7 @@ fn exprs_equal(a: &Expr, b: &Expr) -> bool {
         }
         (Expr::CallExpr(x), Expr::CallExpr(y)) => {
             exprs_equal(&x.fun, &y.fun)
+                && x.ellipsis.is_valid() == y.ellipsis.is_valid()
                 && x.args.len() == y.args.len()
                 && x.args
                     .iter()
@@ -2470,27 +2470,50 @@ fn check_off_by1_list(pass: &Pass<'_>, stmts: &[Stmt], pending: &mut Pending) {
     }
 }
 
-fn type_assert_matches(assert: &TypeAssertExpr, want_x: &Expr, want_ty: &Expr) -> bool {
-    assert.ty.as_ref().is_some_and(|t| exprs_equal(t, want_ty)) && exprs_equal(&assert.x, want_x)
-}
-
-fn find_matching_assert(stmt: &Stmt, want_x: &Expr, want_ty: &Expr) -> bool {
-    let mut found = false;
-    walk::inspect(walk::stmt_ref(stmt), |n| {
-        let Some(n) = n else {
-            return true;
-        };
+/// `lintutil.FindNode(stmt, nil, astequal(x.(ty)))`: the first match of the
+/// statement, and only that one — a later one is never looked at.
+fn first_matching_assert<'s>(
+    stmt: &'s Stmt,
+    want_x: &Expr,
+    want_ty: &Expr,
+) -> Option<&'s TypeAssertExpr> {
+    let mut found = None;
+    walk::preorder(walk::stmt_ref(stmt), |n| {
         if let NodeRef::TypeAssertExpr(a) = n {
-            if type_assert_matches(a, want_x, want_ty) {
-                found = true;
+            if a.ty.as_ref().is_some_and(|t| exprs_equal(t, want_ty)) && exprs_equal(&a.x, want_x) {
+                found = Some(a);
             }
         }
-        true
+        found.is_none()
     });
     found
 }
 
-fn check_type_switch_var(stmt: &TypeSwitchStmt, pending: &mut Pending) {
+/// `identOf`: the identifier whose object stands for `x`. No arm for a
+/// parenthesized expression or a call, so those have none.
+fn ident_of(x: &Expr) -> Option<&Ident> {
+    match x {
+        Expr::Ident(id) => Some(id),
+        Expr::SelectorExpr(s) => Some(&s.sel),
+        Expr::TypeAssertExpr(a) => ident_of(&a.x),
+        Expr::IndexExpr(ix) => ident_of(&ix.x),
+        Expr::StarExpr(st) => ident_of(&st.x),
+        Expr::SliceExpr(sl) => ident_of(&sl.x),
+        _ => None,
+    }
+}
+
+/// `types.Info.ObjectOf`.
+fn object_of(pass: &Pass<'_>, id: &Ident) -> Option<ObjectId> {
+    let info = pass.types_info()?;
+    info.defs
+        .get(&id.id)
+        .copied()
+        .flatten()
+        .or_else(|| info.uses.get(&id.id).copied())
+}
+
+fn check_type_switch_var(pass: &Pass<'_>, stmt: &TypeSwitchStmt, pending: &mut Pending) {
     // Already has `v := x.(type)` form.
     if matches!(stmt.assign.as_ref(), Stmt::AssignStmt(_)) {
         return;
@@ -2505,6 +2528,11 @@ fn check_type_switch_var(stmt: &TypeSwitchStmt, pending: &mut Pending) {
         return; // not `.(type)`
     }
     let x = ta.x.as_ref();
+    // The assertion has to be about the *same* `x`: one that shadows it in the
+    // clause does not count.
+    let Some(object) = ident_of(x).and_then(|id| object_of(pass, id)) else {
+        return;
+    };
     let mut count = 0;
     for s in &stmt.body.list {
         let Stmt::CaseClause(cc) = s else {
@@ -2513,11 +2541,12 @@ fn check_type_switch_var(stmt: &TypeSwitchStmt, pending: &mut Pending) {
         if cc.list.len() != 1 {
             continue;
         }
-        if cc
-            .body
-            .iter()
-            .any(|body_stmt| find_matching_assert(body_stmt, x, &cc.list[0]))
-        {
+        if cc.body.iter().any(|body_stmt| {
+            first_matching_assert(body_stmt, x, &cc.list[0])
+                .and_then(|a| ident_of(&a.x))
+                .and_then(|id| object_of(pass, id))
+                == Some(object)
+        }) {
             count += 1;
         }
     }
@@ -4818,16 +4847,21 @@ fn check_defer_unlambda(pass: &Pass<'_>, d: &DeferStmt, pending: &mut Pending) {
     );
 }
 
-fn check_init_clause(name: &str, init: Option<&Stmt>, pos: u32, pending: &mut Pending) {
+fn check_init_clause(
+    nodes: &CommentedNodes<'_, '_>,
+    name: &str,
+    init: Option<&Stmt>,
+    pos: u32,
+    pending: &mut Pending,
+) {
     let Some(init) = init else {
         return;
     };
     if matches!(init, Stmt::AssignStmt(_)) {
         return;
     }
-    let clause = match init {
-        Stmt::ExprStmt(e) => expr_text(&e.x).unwrap_or_else(|| "…".into()),
-        _ => "…".into(),
+    let Some(clause) = nodes.stmt_text(init) else {
+        return;
     };
     report(
         pending,
@@ -4937,29 +4971,30 @@ fn check_builtin_shadow_value_spec(spec: &ValueSpec, pending: &mut Pending) {
     }
 }
 
+/// `astwalk.localDefWalker`: the signature (receiver last), then the body.
+/// Both an assignment (`:=` or not) and a declaration end the descent, so a
+/// function literal on the right of either is not looked into.
 fn check_builtin_shadow_func(pass: &Pass<'_>, f: &FuncDecl, pending: &mut Pending) {
-    check_builtin_shadow_fields(f.recv.as_ref(), pending);
-    check_builtin_shadow_fields(f.ty.params.as_ref(), pending);
-    check_builtin_shadow_fields(f.ty.results.as_ref(), pending);
     let Some(body) = &f.body else {
         return;
     };
-    walk::inspect(NodeRef::BlockStmt(body), |n| {
-        let Some(n) = n else {
-            return true;
-        };
-        match n {
-            NodeRef::AssignStmt(a) => check_builtin_shadow_assign(pass, a, pending),
-            NodeRef::GenDecl(g) => {
-                for spec in &g.specs {
-                    if let Spec::ValueSpec(vs) = spec {
-                        check_builtin_shadow_value_spec(vs, pending);
-                    }
+    check_builtin_shadow_fields(f.ty.params.as_ref(), pending);
+    check_builtin_shadow_fields(f.ty.results.as_ref(), pending);
+    check_builtin_shadow_fields(f.recv.as_ref(), pending);
+    walk::preorder_prune(NodeRef::BlockStmt(body), |n| match n {
+        NodeRef::AssignStmt(a) => {
+            check_builtin_shadow_assign(pass, a, pending);
+            false
+        }
+        NodeRef::GenDecl(g) => {
+            for spec in &g.specs {
+                if let Spec::ValueSpec(vs) = spec {
+                    check_builtin_shadow_value_spec(vs, pending);
                 }
             }
-            _ => {}
+            false
         }
-        true
+        _ => true,
     });
 }
 
@@ -5403,7 +5438,7 @@ fn check_method_expr_call(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pendin
 pub(crate) const DEFAULT_RANGE_EXPR_COPY_SIZE_THRESHOLD: i64 = 512;
 
 fn check_range_expr_copy(
-    pass: &Pass<'_>,
+    nodes: &CommentedNodes<'_, '_>,
     rs: &RangeStmt,
     size_threshold: i64,
     pending: &mut Pending,
@@ -5411,6 +5446,7 @@ fn check_range_expr_copy(
     if rs.key.is_none() || rs.value.is_none() {
         return;
     }
+    let pass = nodes.pass;
     let Some(info) = pass.types_info() else {
         return;
     };
@@ -5423,21 +5459,14 @@ fn check_range_expr_copy(
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return;
     };
-    let typ = unalias_readonly(&artifacts.types, tv.typ);
-    if !matches!(artifacts.types.get(typ), TypeData::Array(_)) {
+    // `tv.Type.(*types.Array)`: neither a defined array type nor an alias.
+    if !matches!(artifacts.types.get(tv.typ), TypeData::Array(_)) {
         return;
     }
-    let sizes = pass.pkg().types_sizes.unwrap_or_else(default_sizes);
-    let size = sizes.sizeof(
-        &artifacts.types,
-        &artifacts.objects,
-        &artifacts.packages,
-        typ,
-    );
-    if size < size_threshold {
+    let Some(size) = critic_size_of(pass, tv.typ).filter(|&size| size >= size_threshold) else {
         return;
-    }
-    let Some(x_t) = expr_text(&rs.x) else {
+    };
+    let Some(x_t) = nodes.expr_text(&rs.x) else {
         return;
     };
     report(
@@ -5935,12 +5964,15 @@ fn type_assert_from_if(stmt: &IfStmt) -> Option<&TypeAssertExpr> {
     }
 }
 
-fn count_type_assert_chain(stmt: &IfStmt, assertion: &TypeAssertExpr) -> usize {
-    let mut seen_types = HashSet::new();
-    let Some(first_ty) = assertion.ty.as_ref().and_then(|t| expr_text(t)) else {
-        return 0;
-    };
-    seen_types.insert(first_ty);
+/// `countTypeAssertions`. Each `else if` that extends the chain is marked
+/// visited as it is counted, and stays so when the chain is given up (0); the
+/// one that broke it does not, and starts a chain of its own when reached.
+fn count_type_assert_chain<'s>(
+    stmt: &'s IfStmt,
+    assertion: &'s TypeAssertExpr,
+    visited: &mut HashSet<usize>,
+) -> usize {
+    let mut types: Vec<Option<&Expr>> = vec![assertion.ty.as_deref()];
     let x = &assertion.x;
     let mut count = 1;
     let mut cur = stmt;
@@ -5951,17 +5983,17 @@ fn count_type_assert_chain(stmt: &IfStmt, assertion: &TypeAssertExpr) -> usize {
         let Some(next) = type_assert_from_if(else_if) else {
             return count;
         };
-        let Some(ty_t) = next.ty.as_ref().and_then(|t| expr_text(t)) else {
-            return count;
-        };
-        if !seen_types.insert(ty_t) {
+        let ty = next.ty.as_deref();
+        if types.iter().any(|t| opt_exprs_equal(*t, ty)) {
             return 0;
         }
+        types.push(ty);
         if !exprs_equal(x, &next.x) {
             return 0;
         }
-        count += 1;
         cur = else_if;
+        count += 1;
+        visited.insert(else_if as *const _ as usize);
     }
 }
 
@@ -5970,20 +6002,13 @@ fn check_type_assert_chain(
     visited: &mut HashSet<usize>,
     pending: &mut Pending,
 ) {
-    let key = stmt as *const _ as usize;
-    if !visited.insert(key) {
+    if visited.contains(&(stmt as *const _ as usize)) {
         return;
     }
     let Some(assertion) = type_assert_from_if(stmt) else {
         return;
     };
-    if count_type_assert_chain(stmt, assertion) >= 2 {
-        // Mark nested else-ifs visited so we only warn once at the chain head.
-        let mut cur = stmt;
-        while let Some(Stmt::IfStmt(else_if)) = cur.else_.as_deref() {
-            visited.insert(else_if as *const _ as usize);
-            cur = else_if;
-        }
+    if count_type_assert_chain(stmt, assertion, visited) >= 2 {
         report(
             pending,
             stmt.if_.0 as u32,
@@ -6106,7 +6131,7 @@ fn check_truncate_cmp_side(
     if !xb.info().contains(IS_INTEGER) || xb.info().0 != yb.info().0 {
         return;
     }
-    let sizes = pass.pkg().types_sizes.unwrap_or_else(default_sizes);
+    let sizes = critic_sizes();
     let xsize = sizes.sizeof(
         &artifacts.types,
         &artifacts.objects,
@@ -8104,20 +8129,40 @@ fn is_trivial_return(pass: &Pass<'_>, ret: &ReturnStmt) -> bool {
     ret.results.iter().all(|e| is_const_expr(pass, e))
 }
 
-fn defer_stmt_summary(d: &DeferStmt) -> String {
-    if matches!(d.call.fun.as_ref(), Expr::FuncLit(_)) {
-        "defer func(){...}(...)".into()
-    } else {
-        let call = Expr::CallExpr(d.call.clone());
-        match expr_text(&call) {
-            Some(t) => format!("defer {t}"),
-            None => "defer ...".into(),
+/// The deferred call through `astfmt.Sprint`, which prints with an **empty**
+/// `FileSet`: every position is on the same line, so the source's line breaks
+/// go, and comments pile up after the node.
+fn defer_stmt_summary(nodes: &CommentedNodes<'_, '_>, d: &DeferStmt) -> Option<String> {
+    let render = |d: &DeferStmt| {
+        let fset = Arc::new(FileSet::new());
+        if let Expr::FuncLit(fl) = d.call.fun.as_ref() {
+            let ty = Expr::FuncType(Box::new(fl.ty.clone()));
+            let ty = print_node(&fset, PrintNode::Expr(&ty))?;
+            Some(format!("defer {ty}{{...}}(...)"))
+        } else {
+            print_node(&fset, PrintNode::Stmt(&Stmt::DeferStmt(d.clone())))
         }
+    };
+    let stmt_pos = d.defer_;
+    match nodes.twin(
+        stmt_pos,
+        d.call.end(),
+        |n| match n {
+            NodeRef::DeferStmt(d) => Some((d.defer_, d.call.end())),
+            _ => None,
+        },
+        |n| match n {
+            NodeRef::DeferStmt(d) => Some(d.clone()),
+            _ => None,
+        },
+    ) {
+        Some((_, d)) => render(&d),
+        None => render(d),
     }
 }
 
 fn check_defer_before_return(
-    pass: &Pass<'_>,
+    nodes: &CommentedNodes<'_, '_>,
     body: &BlockStmt,
     is_func: bool,
     pending: &mut Pending,
@@ -8129,7 +8174,7 @@ fn check_defer_before_return(
             continue;
         };
         explicit_return = true;
-        if !is_trivial_return(pass, ret) {
+        if !is_trivial_return(nodes.pass, ret) {
             continue;
         }
         ret_index = i;
@@ -8142,7 +8187,9 @@ fn check_defer_before_return(
         return;
     };
     if is_func || explicit_return {
-        let summary = defer_stmt_summary(d);
+        let Some(summary) = defer_stmt_summary(nodes, d) else {
+            return;
+        };
         report(
             pending,
             d.defer_.0 as u32,
@@ -8152,116 +8199,27 @@ fn check_defer_before_return(
     }
 }
 
-fn walk_unnecessary_defer_stmt(pass: &Pass<'_>, stmt: &Stmt, pending: &mut Pending) {
-    match stmt {
-        Stmt::BlockStmt(b) => check_unnecessary_defer_block(pass, b, false, pending),
-        Stmt::IfStmt(i) => {
-            check_unnecessary_defer_block(pass, &i.body, false, pending);
-            if let Some(e) = &i.else_ {
-                walk_unnecessary_defer_stmt(pass, e, pending);
-            }
-        }
-        Stmt::ForStmt(f) => check_unnecessary_defer_block(pass, &f.body, false, pending),
-        Stmt::RangeStmt(r) => check_unnecessary_defer_block(pass, &r.body, false, pending),
-        Stmt::SwitchStmt(s) => {
-            for c in &s.body.list {
-                if let Stmt::CaseClause(cc) = c {
-                    // Case bodies are stmt lists; wrap via synthetic checks.
-                    let mut explicit = false;
-                    let mut ret_index = cc.body.len();
-                    for (i, st) in cc.body.iter().enumerate() {
-                        if let Stmt::ReturnStmt(ret) = st {
-                            explicit = true;
-                            if is_trivial_return(pass, ret) {
-                                ret_index = i;
-                                break;
-                            }
-                        }
-                    }
-                    if ret_index > 0 {
-                        if let Some(Stmt::DeferStmt(d)) = cc.body.get(ret_index - 1) {
-                            if explicit {
-                                let summary = defer_stmt_summary(d);
-                                report(
-                                    pending,
-                                    d.defer_.0 as u32,
-                                    "unnecessaryDefer",
-                                    format!("{summary} is placed just before return"),
-                                );
-                            }
-                        }
-                    }
-                    for st in &cc.body {
-                        walk_unnecessary_defer_stmt(pass, st, pending);
-                    }
-                }
-            }
-        }
-        Stmt::TypeSwitchStmt(s) => {
-            for c in &s.body.list {
-                if let Stmt::CaseClause(cc) = c {
-                    for st in &cc.body {
-                        walk_unnecessary_defer_stmt(pass, st, pending);
-                    }
-                }
-            }
-        }
-        Stmt::SelectStmt(s) => {
-            for c in &s.body.list {
-                if let Stmt::CommClause(cc) = c {
-                    for st in &cc.body {
-                        walk_unnecessary_defer_stmt(pass, st, pending);
-                    }
-                }
-            }
-        }
-        Stmt::DeferStmt(d) => {
-            if let Expr::FuncLit(fl) = d.call.fun.as_ref() {
-                check_unnecessary_defer_block(pass, &fl.body, true, pending);
-            }
-        }
-        Stmt::ExprStmt(e) => {
-            if let Expr::CallExpr(call) = &e.x {
-                if let Expr::FuncLit(fl) = call.fun.as_ref() {
-                    check_unnecessary_defer_block(pass, &fl.body, true, pending);
-                }
-            }
-            if let Expr::FuncLit(fl) = &e.x {
-                check_unnecessary_defer_block(pass, &fl.body, true, pending);
-            }
-        }
-        Stmt::GoStmt(g) => {
-            if let Expr::FuncLit(fl) = g.call.fun.as_ref() {
-                check_unnecessary_defer_block(pass, &fl.body, true, pending);
-            }
-        }
-        Stmt::AssignStmt(a) => {
-            for rhs in &a.rhs {
-                if let Expr::FuncLit(fl) = rhs {
-                    check_unnecessary_defer_block(pass, &fl.body, true, pending);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn check_unnecessary_defer_block(
-    pass: &Pass<'_>,
-    body: &BlockStmt,
-    is_func: bool,
+/// `unnecessaryDeferChecker.Visit`: `isFunc` is what the last visited node left
+/// behind. Every node that is not a block clears it — and so does leaving any
+/// node — so it survives only into the function's body and a block that opens
+/// that body. A literal sets it, but `ast.Walk` visits its type before its body.
+fn check_unnecessary_defer_func(
+    nodes: &CommentedNodes<'_, '_>,
+    f: &FuncDecl,
     pending: &mut Pending,
 ) {
-    check_defer_before_return(pass, body, is_func, pending);
-    for stmt in &body.list {
-        walk_unnecessary_defer_stmt(pass, stmt, pending);
-    }
-}
-
-fn check_unnecessary_defer_func(pass: &Pass<'_>, f: &FuncDecl, pending: &mut Pending) {
-    if let Some(body) = &f.body {
-        check_unnecessary_defer_block(pass, body, true, pending);
-    }
+    let Some(body) = &f.body else {
+        return;
+    };
+    let mut is_func = true;
+    walk::inspect(NodeRef::BlockStmt(body), |n| {
+        if let Some(NodeRef::BlockStmt(b)) = n {
+            check_defer_before_return(nodes, b, is_func, pending);
+        } else {
+            is_func = false;
+        }
+        true
+    });
 }
 
 fn has_string_method(pass: &Pass<'_>, expr: &Expr) -> bool {
@@ -8516,12 +8474,12 @@ fn check_import_shadow_func(
     // `astwalk.walkSignature` order: params, results, then the receiver.
     // Results were missing entirely, so a named result shadowing an import
     // went unreported (upstream flags `func C() (os int)`).
-    check_import_shadow_fields(f.ty.params.as_ref(), imports, pending);
-    check_import_shadow_fields(f.ty.results.as_ref(), imports, pending);
-    check_import_shadow_fields(f.recv.as_ref(), imports, pending);
     let Some(body) = &f.body else {
         return;
     };
+    check_import_shadow_fields(f.ty.params.as_ref(), imports, pending);
+    check_import_shadow_fields(f.ty.results.as_ref(), imports, pending);
+    check_import_shadow_fields(f.recv.as_ref(), imports, pending);
     // Mirrors `astwalk.localDefWalker.walkFuncBody`, whose two cases both end
     // in `return false`. What it does *not* visit is as load-bearing as what
     // it does — all three of these are unreported upstream, measured against
@@ -8886,6 +8844,68 @@ impl<'p, 'a> CommentedNodes<'p, 'a> {
         });
         Some((&rep.fset, found?))
     }
+
+    /// `astfmt` over the pass's `FileSet`, for a simple statement.
+    fn stmt_text(&self, stmt: &Stmt) -> Option<String> {
+        let own = |n: NodeRef<'_>| {
+            Some(match n {
+                NodeRef::ExprStmt(x) => Stmt::ExprStmt(x.clone()),
+                NodeRef::SendStmt(x) => Stmt::SendStmt(x.clone()),
+                NodeRef::IncDecStmt(x) => Stmt::IncDecStmt(x.clone()),
+                _ => return None,
+            })
+        };
+        let span = |n: NodeRef<'_>| match n {
+            NodeRef::ExprStmt(x) => Some((x.x.pos(), x.x.end())),
+            NodeRef::SendStmt(x) => Some((x.chan_.pos(), x.value.end())),
+            NodeRef::IncDecStmt(x) => Some((x.x.pos(), Pos(x.tok_pos.0 + 2))),
+            _ => None,
+        };
+        match self.twin(stmt.pos(), stmt.end(), span, own) {
+            Some((fset, st)) => print_node(fset, PrintNode::Stmt(&st)),
+            None => node_text_stmt(self.pass, stmt),
+        }
+    }
+
+    /// `astfmt` over the pass's `FileSet`, for a call or an operand.
+    fn expr_text(&self, expr: &Expr) -> Option<String> {
+        let kind = walk::expr_ref(expr).kind();
+        let twin = self.twin(
+            expr.pos(),
+            expr.end(),
+            |n| (n.kind() == kind).then(|| node_ref_expr_span(n)).flatten(),
+            node_ref_expr,
+        );
+        match twin {
+            Some((fset, e)) => print_node(fset, PrintNode::Expr(&e)),
+            None => node_text(self.pass, expr),
+        }
+    }
+}
+
+/// The addressable operands and calls [`CommentedNodes::expr_text`] prints, as
+/// owned expressions. Anything else cannot hold a comment and be printed here.
+fn node_ref_expr(n: NodeRef<'_>) -> Option<Expr> {
+    Some(match n {
+        NodeRef::CallExpr(x) => Expr::CallExpr(x.clone()),
+        NodeRef::SelectorExpr(x) => Expr::SelectorExpr(x.clone()),
+        NodeRef::IndexExpr(x) => Expr::IndexExpr(x.clone()),
+        NodeRef::StarExpr(x) => Expr::StarExpr(x.clone()),
+        NodeRef::ParenExpr(x) => Expr::ParenExpr(x.clone()),
+        _ => return None,
+    })
+}
+
+/// The span of a node [`node_ref_expr`] answers for, without the clone.
+fn node_ref_expr_span(n: NodeRef<'_>) -> Option<(Pos, Pos)> {
+    Some(match n {
+        NodeRef::CallExpr(x) => (x.fun.pos(), Pos(x.rparen.0 + 1)),
+        NodeRef::SelectorExpr(x) => (x.x.pos(), x.sel.end()),
+        NodeRef::IndexExpr(x) => (x.x.pos(), Pos(x.rbrack.0 + 1)),
+        NodeRef::StarExpr(x) => (x.star, x.x.end()),
+        NodeRef::ParenExpr(x) => (x.lparen, Pos(x.rparen.0 + 1)),
+        _ => return None,
+    })
 }
 
 fn print_node(fset: &Arc<FileSet>, node: PrintNode<'_>) -> Option<String> {
@@ -9135,6 +9155,51 @@ fn is_stringer_method(decl: &FuncDecl) -> bool {
     )
 }
 
+/// Whether `types.Sizes.Alignof` (`in_align`) or `Sizeof` of `typ` runs into a
+/// type parameter, where go/types panics.
+fn layout_has_type_param(types: &TypeArena, objects: &ObjectArena, typ: TypeId, in_align: bool) -> bool {
+    if is_type_param(types, typ) {
+        return true;
+    }
+    match types.get(typ.underlying(types)) {
+        // `Sizeof` stops at a zero length, `Alignof` does not look at it.
+        TypeData::Array(a) => {
+            (in_align || a.len() > 0) && layout_has_type_param(types, objects, a.elem(), in_align)
+        }
+        // `Sizeof(struct)` takes the offsets, hence every field's alignment.
+        TypeData::Struct(s) => (0..s.num_fields()).any(|i| match objects.get(s.field(i)) {
+            ObjectData::Var(v) => layout_has_type_param(types, objects, v.typ(), true),
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+/// The sizes golangci-lint hands go-critic: `types.SizesFor("gc",
+/// runtime.GOARCH)`, the architecture the linter itself *runs* on and not the
+/// `GOARCH` being linted for. Every host guff is built for is 64-bit, and those
+/// all share gc's `{8, 8}`.
+fn critic_sizes() -> Sizes {
+    default_sizes()
+}
+
+/// `CheckerContext.SizeOf`: no size for a type parameter, for a named generic
+/// type (instantiated included; an alias of one is not a `*types.Named`), nor
+/// where go/types would panic on a type parameter inside the layout.
+fn critic_size_of(pass: &Pass<'_>, typ: TypeId) -> Option<i64> {
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    let (types, objects) = (&artifacts.types, &artifacts.objects);
+    if let TypeData::Named(n) = types.get(typ) {
+        if n.type_params().is_some() || named_type_args(types, typ).is_some() {
+            return None;
+        }
+    }
+    if layout_has_type_param(types, objects, typ, false) {
+        return None;
+    }
+    Some(critic_sizes().sizeof(types, objects, &artifacts.packages, typ))
+}
+
 fn check_huge_param_fields(
     pass: &Pass<'_>,
     fields: Option<&FieldList>,
@@ -9150,7 +9215,6 @@ fn check_huge_param_fields(
     let Some(info) = pass.types_info() else {
         return;
     };
-    let sizes = pass.pkg().types_sizes.unwrap_or_else(default_sizes);
     for f in &fl.list {
         for id in &f.names {
             let typ = info
@@ -9166,12 +9230,9 @@ fn check_huge_param_fields(
             let Some(typ) = typ else {
                 continue;
             };
-            let size = sizes.sizeof(
-                &artifacts.types,
-                &artifacts.objects,
-                &artifacts.packages,
-                typ,
-            );
+            let Some(size) = critic_size_of(pass, typ) else {
+                continue;
+            };
             if size >= size_threshold {
                 report(
                     pending,
@@ -9223,27 +9284,13 @@ fn check_range_val_copy(
                 ObjectData::Var(v) => Some(v.typ()),
                 _ => None,
             }
-        })
-        .or_else(|| {
-            // Infer from range expression: []T / [N]T → T
-            let x_typ = type_of(pass, &rs.x)?;
-            let x_typ = unalias_readonly(&artifacts.types, x_typ);
-            match artifacts.types.get(x_typ) {
-                TypeData::Slice(s) => Some(s.elem()),
-                TypeData::Array(a) => Some(a.elem()),
-                _ => None,
-            }
         });
     let Some(typ) = typ else {
         return;
     };
-    let sizes = pass.pkg().types_sizes.unwrap_or_else(default_sizes);
-    let size = sizes.sizeof(
-        &artifacts.types,
-        &artifacts.objects,
-        &artifacts.packages,
-        typ,
-    );
+    let Some(size) = critic_size_of(pass, typ) else {
+        return;
+    };
     if size >= size_threshold {
         report(
             pending,
@@ -9277,10 +9324,11 @@ fn is_ref_type(pass: &Pass<'_>, typ: TypeId) -> bool {
 }
 
 fn check_ptr_to_ref_param_fields(
-    pass: &Pass<'_>,
+    nodes: &CommentedNodes<'_, '_>,
     fields: Option<&FieldList>,
     pending: &mut Pending,
 ) {
+    let pass = nodes.pass;
     let Some(fl) = fields else {
         return;
     };
@@ -9303,7 +9351,9 @@ fn check_ptr_to_ref_param_fields(
             continue;
         }
         if f.names.is_empty() {
-            let ty_text = expr_text(ty_expr).unwrap_or_else(|| "?".into());
+            let Some(ty_text) = nodes.expr_text(ty_expr) else {
+                continue;
+            };
             report(
                 pending,
                 f.pos().0 as u32,
@@ -9323,9 +9373,9 @@ fn check_ptr_to_ref_param_fields(
     }
 }
 
-fn check_ptr_to_ref_param(pass: &Pass<'_>, f: &FuncDecl, pending: &mut Pending) {
-    check_ptr_to_ref_param_fields(pass, f.ty.params.as_ref(), pending);
-    check_ptr_to_ref_param_fields(pass, f.ty.results.as_ref(), pending);
+fn check_ptr_to_ref_param(nodes: &CommentedNodes<'_, '_>, f: &FuncDecl, pending: &mut Pending) {
+    check_ptr_to_ref_param_fields(nodes, f.ty.params.as_ref(), pending);
+    check_ptr_to_ref_param_fields(nodes, f.ty.results.as_ref(), pending);
 }
 
 fn check_too_many_results(f: &FuncDecl, max_results: usize, pending: &mut Pending) {
@@ -9364,48 +9414,40 @@ fn call_contains_addr_of(call: &CallExpr, id: &Ident) -> bool {
     found
 }
 
+/// `hasPtrRecv`: the method object's own receiver, so a promoted method
+/// answers for the embedded type.
 fn has_ptr_recv(pass: &Pass<'_>, sel: &guff::ast::SelectorExpr) -> bool {
-    let Some(recv_type) = type_of(pass, &sel.x) else {
-        return false;
-    };
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return false;
     };
-    let mut types = artifacts.types.clone();
-    let LookupResult::Found { obj, .. } = lookup_field_or_method(
-        &mut types,
-        &artifacts.objects,
-        &artifacts.packages,
-        recv_type,
-        true,
-        None,
-        &sel.sel.name,
-    ) else {
+    let Some(ObjectData::Func(method)) =
+        object_of(pass, &sel.sel).map(|obj| artifacts.objects.get(obj))
+    else {
         return false;
     };
-    let ObjectData::Func(method) = artifacts.objects.get(obj) else {
+    let Some(TypeData::Signature(sig)) = method.typ().map(|t| artifacts.types.get(t)) else {
         return false;
     };
-    let Some(method_type) = method.typ() else {
+    let Some(ObjectData::Var(recv)) = sig.recv().map(|r| artifacts.objects.get(r)) else {
         return false;
     };
-    let TypeData::Signature(sig) = artifacts.types.get(method_type) else {
-        return false;
-    };
-    let Some(recv) = sig.recv() else {
-        return false;
-    };
-    let ObjectData::Var(v) = artifacts.objects.get(recv) else {
-        return false;
-    };
-    let typ = unalias_readonly(&artifacts.types, v.typ());
-    matches!(artifacts.types.get(typ), TypeData::Pointer(_))
+    matches!(artifacts.types.get(recv.typ()), TypeData::Pointer(_))
 }
 
-fn check_eval_order(pass: &Pass<'_>, ret: &ReturnStmt, pending: &mut Pending) {
+fn check_eval_order(nodes: &CommentedNodes<'_, '_>, ret: &ReturnStmt, pending: &mut Pending) {
     if ret.results.len() < 2 {
         return;
     }
+    let mut warn = |other: &Expr, call: &CallExpr| {
+        if let Some(call_text) = nodes.expr_text(other) {
+            report(
+                pending,
+                call.fun.pos().0 as u32,
+                "evalOrder",
+                format!("may want to evaluate {call_text} before the return statement"),
+            );
+        }
+    };
     for res in &ret.results {
         let Expr::Ident(id) = res else {
             continue;
@@ -9415,24 +9457,12 @@ fn check_eval_order(pass: &Pass<'_>, ret: &ReturnStmt, pending: &mut Pending) {
                 continue;
             };
             if let Expr::SelectorExpr(sel) = call.fun.as_ref() {
-                if exprs_equal(&sel.x, res) && has_ptr_recv(pass, sel) {
-                    let call_text = expr_text(other).unwrap_or_else(|| "call".into());
-                    report(
-                        pending,
-                        call.fun.pos().0 as u32,
-                        "evalOrder",
-                        format!("may want to evaluate {call_text} before the return statement"),
-                    );
+                if exprs_equal(&sel.x, res) && has_ptr_recv(nodes.pass, sel) {
+                    warn(other, call);
                 }
             }
             if call_contains_addr_of(call, id) {
-                let call_text = expr_text(other).unwrap_or_else(|| "call".into());
-                report(
-                    pending,
-                    call.fun.pos().0 as u32,
-                    "evalOrder",
-                    format!("may want to evaluate {call_text} before the return statement"),
-                );
+                warn(other, call);
             }
         }
     }
@@ -9594,21 +9624,24 @@ fn check_unlabel_stmt_func(f: &FuncDecl, pending: &mut Pending) {
     });
 }
 
+/// ``if $_ { $*_; http.Error($w, $err, $code) }``. gogrep compiles an `if`
+/// without init and else into an instruction that rejects both, and `http` into
+/// a package reference (so `(http.Error)(…)` is not it, and an alias is).
 fn check_return_after_http_error(pass: &Pass<'_>, stmt: &IfStmt, pending: &mut Pending) {
-    let last = stmt.body.list.last();
-    let Some(Stmt::ExprStmt(es)) = last else {
+    if stmt.init.is_some() || stmt.else_.is_some() {
+        return;
+    }
+    let Some(Stmt::ExprStmt(es)) = stmt.body.list.last() else {
         return;
     };
     let Expr::CallExpr(call) = &es.x else {
         return;
     };
-    let Some(name) = code::call_name(pass, &call.fun).or_else(|| call_qualified_name(call)) else {
-        return;
-    };
-    if name != "http.Error" && !name.ends_with("/http.Error") {
-        return;
-    }
-    if call.args.len() != 3 {
+    if call.args.len() != 3
+        || call.ellipsis.is_valid()
+        || !is_bare_pkg_selector_call(call)
+        || !code::call_name_is(pass, &call.fun, "net/http.Error")
+    {
         return;
     }
     report(
@@ -10475,7 +10508,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if enabled(&set, "unnecessaryDefer") {
             for decl in &file.decls {
                 if let Decl::FuncDecl(f) = decl {
-                    check_unnecessary_defer_func(pass, f, &mut pending);
+                    check_unnecessary_defer_func(&commented, f, &mut pending);
                 }
             }
         }
@@ -10560,7 +10593,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         check_nil_val_return(pass, s, &mut pending);
                     }
                     if scoped("initClause", s.if_) {
-                        check_init_clause("if", s.init.as_deref(), s.if_.0 as u32, &mut pending);
+                        check_init_clause(&commented, "if", s.init.as_deref(), s.if_.0 as u32, &mut pending);
                     }
                     if scoped("typeAssertChain", s.if_) {
                         check_type_assert_chain(s, &mut type_assert_visited, &mut pending);
@@ -10593,6 +10626,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     }
                     if scoped("initClause", s.switch) {
                         check_init_clause(
+                            &commented,
                             "switch",
                             s.init.as_deref(),
                             s.switch.0 as u32,
@@ -10605,7 +10639,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         check_single_case_type_switch(s, &mut pending);
                     }
                     if scoped("typeSwitchVar", s.switch) {
-                        check_type_switch_var(s, &mut pending);
+                        check_type_switch_var(pass, s, &mut pending);
                     }
                     if scoped("caseOrder", s.switch) {
                         check_case_order(pass, s, &mut pending);
@@ -10632,7 +10666,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     if scoped("rangeExprCopy", s.for_)
                         && !(in_test_func && params.range_expr_copy_skip_test_funcs)
                     {
-                        check_range_expr_copy(pass, s, params.range_expr_copy_size_threshold, &mut pending);
+                        check_range_expr_copy(&commented, s, params.range_expr_copy_size_threshold, &mut pending);
                     }
                     if scoped("rangeValCopy", s.for_)
                         && !(in_test_func && params.range_val_copy_skip_test_funcs)
@@ -10761,6 +10795,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         check_external_error_reassign(pass, a, &mut pending);
                     }
                 }
+                // `paramTypeCombine` alone overrides `EnterFunc`; the default
+                // skips a function without a body.
+                NodeRef::FuncDecl(f) if f.body.is_none() => {
+                    if enabled(&set, "paramTypeCombine") {
+                        check_param_type_combine(pass, f, &mut pending);
+                    }
+                }
                 NodeRef::FuncDecl(f) => {
                     if enabled(&set, "captLocal") {
                         check_capt_local(pass, f, params.capt_local_params_only, &mut pending);
@@ -10786,14 +10827,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         check_huge_param(pass, f, params.huge_param_size_threshold, &mut pending);
                     }
                     if enabled(&set, "ptrToRefParam") {
-                        check_ptr_to_ref_param(pass, f, &mut pending);
+                        check_ptr_to_ref_param(&commented, f, &mut pending);
                     }
                     if enabled(&set, "tooManyResultsChecker") {
                         check_too_many_results(f, params.too_many_results_max, &mut pending);
                     }
                 }
                 NodeRef::ReturnStmt(r) if scoped("evalOrder", r.return_) => {
-                    check_eval_order(pass, r, &mut pending);
+                    check_eval_order(&commented, r, &mut pending);
                 }
                 NodeRef::CallExpr(c) => {
                     let name = CallName::new(c);

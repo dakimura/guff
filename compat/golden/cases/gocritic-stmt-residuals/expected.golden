@@ -1,0 +1,184 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gocritic-stmt-residuals
+# Produced by running golangci-lint on compat/golden/cases/gocritic-stmt-residuals/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+stmt_defer.go:19:2:gocritic::unnecessaryDefer: defer udClose() is placed just before return
+stmt_defer.go:22:17:gocritic::unnecessaryDefer: defer udClose() is placed just before return
+stmt_defer.go:25:2:gocritic::unnecessaryDefer: defer udClose(1, "a") is placed just before return
+stmt_defer.go:30:2:gocritic::unnecessaryDefer: defer udClose(1 + 2) is placed just before return
+stmt_defer.go:45:2:gocritic::unnecessaryDefer: defer udClose() is placed just before return
+stmt_defer.go:51:2:gocritic::unnecessaryDefer: defer udClose() is placed just before return
+stmt_defer.go:60:3:gocritic::unnecessaryDefer: defer udClose() is placed just before return
+stmt_defer.go:78:3:gocritic::unnecessaryDefer: defer udClose("opening block") is placed just before return
+stmt_defer.go:88:4:gocritic::unnecessaryDefer: defer udClose("nested opening block") is placed just before return
+stmt_defer.go:114:3:gocritic::unnecessaryDefer: defer udClose("if return") is placed just before return
+stmt_defer.go:117:3:gocritic::unnecessaryDefer: defer udClose("else if return") is placed just before return
+stmt_defer.go:120:3:gocritic::unnecessaryDefer: defer udClose("else return") is placed just before return
+stmt_defer.go:124:3:gocritic::unnecessaryDefer: defer udClose("for return") is placed just before return
+stmt_defer.go:128:3:gocritic::unnecessaryDefer: defer udClose("range return") is placed just before return
+stmt_defer.go:137:4:gocritic::unnecessaryDefer: defer udClose("block in case return") is placed just before return
+stmt_defer.go:147:4:gocritic::unnecessaryDefer: defer udClose("if in type case return") is placed just before return
+stmt_defer.go:157:4:gocritic::unnecessaryDefer: defer udClose("for in comm return") is placed just before return
+stmt_defer.go:163:3:gocritic::unnecessaryDefer: defer udClose("labeled return") is placed just before return
+stmt_defer.go:174:3:gocritic::unnecessaryDefer: defer udClose("called literal return") is placed just before return
+stmt_defer.go:181:3:gocritic::unnecessaryDefer: defer udClose("go literal return") is placed just before return
+stmt_defer.go:185:3:gocritic::unnecessaryDefer: defer udClose("deferred literal return") is placed just before return
+stmt_defer.go:189:3:gocritic::unnecessaryDefer: defer udClose("assigned literal return") is placed just before return
+stmt_defer.go:196:3:gocritic::unnecessaryDefer: defer udClose("argument literal return") is placed just before return
+stmt_defer.go:200:3:gocritic::unnecessaryDefer: defer udClose("var literal return") is placed just before return
+stmt_defer.go:204:3:gocritic::unnecessaryDefer: defer udClose("composite literal return") is placed just before return
+stmt_defer.go:208:3:gocritic::unnecessaryDefer: defer udClose("header literal return") is placed just before return
+stmt_defer.go:219:3:gocritic::unnecessaryDefer: defer udClose("returned literal return") is placed just before return
+stmt_defer.go:225:2:gocritic::unnecessaryDefer: defer func(){...}(...) is placed just before return
+stmt_defer.go:229:2:gocritic::unnecessaryDefer: defer func(a int, b, c string, fs ...func() error) (n int, err error){...}(...) is placed just before return
+stmt_defer.go:237:2:gocritic::unnecessaryDefer: defer func(a int, b struct {\n	x	int\n	y	string	`json:"y"`\n})	// doc of x\n// trailing x\n{...}(...) is placed just before return
+stmt_defer.go:252:2:gocritic::unnecessaryDefer: defer udClose(1, "two", func() {\n	println()\n}, func() {\n	println()\n}, func(a int) {\n	println(a)\n	println(a + 1*2)\n}) is placed just before return
+stmt_defer.go:267:2:gocritic::unnecessaryDefer: defer m["a"+"b"].Close() is placed just before return
+stmt_defer.go:271:2:gocritic::unnecessaryDefer: defer (udClose)(1+2*3, [...]int{1, 2, 3}, struct{ a, b int }{1, 2}, map[string]int{"a": 1, "b": 2}) is placed just before return
+stmt_defer.go:279:2:gocritic::unnecessaryDefer: defer udClose(struct {\n	a	int\n	b	string\n}{})	// doc\n// trailing\n is placed just before return
+stmt_defer.go:287:2:gocritic::unnecessaryDefer: defer udClose(struct {\n	a int\n}{}, 2)	// only trailing\n is placed just before return
+stmt_defer.go:293:2:gocritic::unnecessaryDefer: defer func() func() {\n	return func() {\n	}\n}()() is placed just before return
+stmt_defer.go:299:2:gocritic::unnecessaryDefer: defer (func() {\n})() is placed just before return
+stmt_defer.go:303:2:gocritic::unnecessaryDefer: defer udClose(xs...) is placed just before return
+stmt_defer.go:309:2:gocritic::unnecessaryDefer: defer udClose(func() {\n	var a int\n	_ = a\n})	// leading\n// trailing a\n is placed just before return
+stmt_defer.go:319:2:gocritic::unnecessaryDefer: defer udFn2[T, int](g.v, 1) is placed just before return
+stmt_misc.go:25:2:gocritic::initClause: consider to move `scCall()` before if
+stmt_misc.go:27:2:gocritic::initClause: consider to move `n++` before if
+stmt_misc.go:28:9:gocritic::initClause: consider to move `n--` before if
+stmt_misc.go:29:9:gocritic::initClause: consider to move `ch <- n + 1*2` before if
+stmt_misc.go:31:2:gocritic::initClause: consider to move `<-ch` before if
+stmt_misc.go:33:2:gocritic::initClause: consider to move `scCall(func() {\n	println(n)\n})` before if
+stmt_misc.go:37:2:gocritic::initClause: consider to move `scCall(func() {}, []int{1, 2}, map[string]int{"a": 1}, n+1*2, p.a[1:2], -n, ch)` before if
+stmt_misc.go:39:2:gocritic::initClause: consider to move `scCall(\n	n,\n	"two",\n)` before if
+stmt_misc.go:44:2:gocritic::initClause: consider to move `scCall(struct {\n	// doc\n	a int	// trailing\n}{})` before if
+stmt_misc.go:49:2:gocritic::initClause: consider to move `(scCall)()` before if
+stmt_misc.go:59:2:gocritic::initClause: consider to move `scCall()` before switch
+stmt_misc.go:61:2:gocritic::initClause: consider to move `n++` before switch
+stmt_misc.go:67:2:gocritic::initClause: consider to move `ch <- 1` before switch
+stmt_misc.go:69:3:gocritic::initClause: consider to move `p.Ptr(p.a...)` before if
+stmt_misc.go:79:3:gocritic::initClause: consider to move `scCall()` before if
+stmt_misc.go:91:2:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:105:2:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:112:2:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:122:9:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:142:9:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:148:2:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:153:9:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:161:9:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:167:2:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:171:2:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:181:2:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:183:3:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:201:2:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:215:2:gocritic::typeAssertChain: rewrite if-else to type switch statement
+stmt_misc.go:226:2:gocritic::typeSwitchVar: 1 case can benefit from type switch with assignment
+stmt_misc.go:230:2:gocritic::typeSwitchVar: 3 cases can benefit from type switch with assignment
+stmt_misc.go:245:2:gocritic::typeSwitchVar: 2 cases can benefit from type switch with assignment
+stmt_misc.go:271:2:gocritic::typeSwitchVar: 2 cases can benefit from type switch with assignment
+stmt_misc.go:278:2:gocritic::typeSwitchVar: 1 case can benefit from type switch with assignment
+stmt_misc.go:296:2:gocritic::typeSwitchVar: 1 case can benefit from type switch with assignment
+stmt_misc.go:300:2:gocritic::typeSwitchVar: 1 case can benefit from type switch with assignment
+stmt_misc.go:308:2:gocritic::typeSwitchVar: 1 case can benefit from type switch with assignment
+stmt_misc.go:316:2:gocritic::typeSwitchVar: 1 case can benefit from type switch with assignment
+stmt_misc.go:334:46:gocritic::evalOrder: may want to evaluate x.Ptr() before the return statement
+stmt_misc.go:336:46:gocritic::evalOrder: may want to evaluate x.Ptr() before the return statement
+stmt_misc.go:338:43:gocritic::evalOrder: may want to evaluate x.Ptr(1+2*3, "a") before the return statement
+stmt_misc.go:339:46:gocritic::evalOrder: may want to evaluate scCall(&x) before the return statement
+stmt_misc.go:341:12:gocritic::evalOrder: may want to evaluate scCall(1, []any{&x}, func() { scCall(&x) }) before the return statement
+stmt_misc.go:345:51:gocritic::evalOrder: may want to evaluate x.Ptr(&x) before the return statement
+stmt_misc.go:346:54:gocritic::evalOrder: may want to evaluate x.Ptr() before the return statement
+stmt_misc.go:347:51:gocritic::evalOrder: may want to evaluate x.Ptr() before the return statement
+stmt_misc.go:347:60:gocritic::evalOrder: may want to evaluate x.Ptr(2) before the return statement
+stmt_misc.go:349:12:gocritic::evalOrder: may want to evaluate x.Ptr(\n	1,\n	func() {\n		println()\n	},\n) before the return statement
+stmt_misc.go:357:12:gocritic::evalOrder: may want to evaluate scCall(&x, struct {\n	// doc\n	a int	// trailing\n}{}) before the return statement
+stmt_misc.go:362:59:gocritic::evalOrder: may want to evaluate x.Ptr() before the return statement
+stmt_misc.go:369:59:gocritic::evalOrder: may want to evaluate x.Ptr() before the return statement
+stmt_misc.go:373:63:gocritic::evalOrder: may want to evaluate x.Ptr() before the return statement
+stmt_misc.go:376:39:gocritic::evalOrder: may want to evaluate x.Ptr() before the return statement
+stmt_misc.go:383:14:gocritic::returnAfterHttpError: Possibly return is missed after the http.Error call
+stmt_misc.go:387:14:gocritic::returnAfterHttpError: Possibly return is missed after the http.Error call
+stmt_misc.go:399:14:gocritic::returnAfterHttpError: Possibly return is missed after the http.Error call
+stmt_misc.go:416:13:gocritic::returnAfterHttpError: Possibly return is missed after the http.Error call
+stmt_misc.go:438:15:gocritic::returnAfterHttpError: Possibly return is missed after the http.Error call
+stmt_misc.go:453:14:gocritic::returnAfterHttpError: Possibly return is missed after the http.Error call
+stmt_shadow.go:9:19:gocritic::builtinShadow: shadowing of predeclared identifier: len
+stmt_shadow.go:9:28:gocritic::builtinShadow: shadowing of predeclared identifier: cap
+stmt_shadow.go:9:45:gocritic::builtinShadow: shadowing of predeclared identifier: real
+stmt_shadow.go:13:7:gocritic::builtinShadow: shadowing of predeclared identifier: new
+stmt_shadow.go:13:31:gocritic::builtinShadow: shadowing of predeclared identifier: copy
+stmt_shadow.go:15:41:gocritic::builtinShadow: shadowing of predeclared identifier: min
+stmt_shadow.go:17:38:gocritic::builtinShadow: shadowing of predeclared identifier: max
+stmt_shadow.go:23:9:gocritic::builtinShadow: shadowing of predeclared identifier: string
+stmt_shadow.go:30:6:gocritic::builtinShadow: shadowing of predeclared identifier: len
+stmt_shadow.go:33:3:gocritic::builtinShadow: shadowing of predeclared identifier: new
+stmt_shadow.go:41:3:gocritic::builtinShadow: shadowing of predeclared identifier: new
+stmt_shadow.go:57:3:gocritic::builtinShadow: shadowing of predeclared identifier: len
+stmt_shadow.go:61:6:gocritic::builtinShadow: shadowing of predeclared identifier: recover
+stmt_shadow.go:62:4:gocritic::builtinShadow: shadowing of predeclared identifier: println
+stmt_shadow.go:69:11:gocritic::builtinShadow: shadowing of predeclared identifier: close
+stmt_shadow.go:71:7:gocritic::builtinShadow: shadowing of predeclared identifier: delete
+stmt_shadow.go:71:15:gocritic::builtinShadow: shadowing of predeclared identifier: imag
+stmt_shadow.go:81:6:gocritic::builtinShadow: shadowing of predeclared identifier: len
+stmt_shadow.go:82:6:gocritic::builtinShadow: shadowing of predeclared identifier: cap
+stmt_shadow.go:83:9:gocritic::builtinShadow: shadowing of predeclared identifier: copy
+stmt_shadow.go:84:8:gocritic::builtinShadow: shadowing of predeclared identifier: true
+stmt_shadow.go:86:3:gocritic::builtinShadow: shadowing of predeclared identifier: iota
+stmt_shadow.go:87:3:gocritic::builtinShadow: shadowing of predeclared identifier: nil
+stmt_shadow.go:92:3:gocritic::builtinShadow: shadowing of predeclared identifier: print
+stmt_shadow.go:99:5:gocritic::builtinShadow: shadowing of predeclared identifier: len
+stmt_shadow.go:101:2:gocritic::builtinShadow: shadowing of predeclared identifier: new
+stmt_shadow.go:110:3:gocritic::builtinShadow: shadowing of predeclared identifier: imag
+stmt_shadow.go:114:7:gocritic::builtinShadow: shadowing of predeclared identifier: close
+stmt_shadow.go:116:7:gocritic::builtinShadow: shadowing of predeclared identifier: delete
+stmt_shadow.go:119:5:gocritic::builtinShadow: shadowing of predeclared identifier: min
+stmt_shadow.go:120:12:gocritic::builtinShadow: shadowing of predeclared identifier: max
+stmt_shadow.go:122:9:gocritic::builtinShadow: shadowing of predeclared identifier: any
+stmt_shadow.go:126:3:gocritic::builtinShadow: shadowing of predeclared identifier: clear
+stmt_shadow.go:131:3:gocritic::builtinShadow: shadowing of predeclared identifier: comparable
+stmt_shadow.go:131:15:gocritic::builtinShadow: shadowing of predeclared identifier: rune
+stmt_size.go:39:16:gocritic::hugeParam: a is heavy (128 bytes); consider passing it by pointer
+stmt_size.go:39:23:gocritic::hugeParam: b is heavy (864 bytes); consider passing it by pointer
+stmt_size.go:39:36:gocritic::hugeParam: c is heavy (160 bytes); consider passing it by pointer
+stmt_size.go:39:89:gocritic::hugeParam: _ is heavy (128 bytes); consider passing it by pointer
+stmt_size.go:43:7:gocritic::hugeParam: b is heavy (864 bytes); consider passing it by pointer
+stmt_size.go:43:29:gocritic::hugeParam: c is heavy (864 bytes); consider passing it by pointer
+stmt_size.go:51:7:gocritic::hugeParam: b is heavy (128 bytes); consider passing it by pointer
+stmt_size.go:51:21:gocritic::hugeParam: x is heavy (128 bytes); consider passing it by pointer
+stmt_size.go:55:7:gocritic::hugeParam: b is heavy (816 bytes); consider passing it by pointer
+stmt_size.go:57:79:gocritic::hugeParam: f is heavy (800 bytes); consider passing it by pointer
+stmt_size.go:60:4:gocritic::hugeParam: h is heavy (808 bytes); consider passing it by pointer
+stmt_size.go:63:12:gocritic::hugeParam: j is heavy (2400 bytes); consider passing it by pointer
+stmt_size.go:63:24:gocritic::hugeParam: k is heavy (1616 bytes); consider passing it by pointer
+stmt_size.go:63:52:gocritic::hugeParam: m is heavy (1616 bytes); consider passing it by pointer
+stmt_size.go:63:68:gocritic::hugeParam: n is heavy (2400 bytes); consider passing it by pointer
+stmt_size.go:66:18:gocritic::hugeParam: a is heavy (808 bytes); consider passing it by pointer
+stmt_size.go:66:30:gocritic::hugeParam: b is heavy (864 bytes); consider passing it by pointer
+stmt_size.go:66:42:gocritic::hugeParam: c is heavy (816 bytes); consider passing it by pointer
+stmt_size.go:66:54:gocritic::hugeParam: d is heavy (816 bytes); consider passing it by pointer
+stmt_size.go:66:67:gocritic::hugeParam: e is heavy (1616 bytes); consider passing it by pointer
+stmt_size.go:66:109:gocritic::hugeParam: h is heavy (808 bytes); consider passing it by pointer
+stmt_size.go:75:2:gocritic::rangeValCopy: each iteration copies 128 bytes (consider pointers or indexing)
+stmt_size.go:78:2:gocritic::rangeValCopy: each iteration copies 864 bytes (consider pointers or indexing)
+stmt_size.go:84:2:gocritic::rangeValCopy: each iteration copies 808 bytes (consider pointers or indexing)
+stmt_size.go:96:2:gocritic::rangeValCopy: each iteration copies 816 bytes (consider pointers or indexing)
+stmt_size.go:99:2:gocritic::rangeValCopy: each iteration copies 864 bytes (consider pointers or indexing)
+stmt_size.go:104:2:gocritic::rangeValCopy: each iteration copies 864 bytes (consider pointers or indexing)
+stmt_size.go:110:2:gocritic::rangeValCopy: each iteration copies 864 bytes (consider pointers or indexing)
+stmt_size.go:113:2:gocritic::rangeValCopy: each iteration copies 864 bytes (consider pointers or indexing)
+stmt_size.go:129:37:gocritic::hugeParam: h is heavy (1600 bytes); consider passing it by pointer
+stmt_size.go:131:2:gocritic::rangeExprCopy: copy of a (1600 bytes) can be avoided with &a
+stmt_size.go:134:2:gocritic::rangeExprCopy: copy of a (1600 bytes) can be avoided with &a
+stmt_size.go:140:2:gocritic::rangeExprCopy: copy of a (1600 bytes) can be avoided with &a
+stmt_size.go:154:2:gocritic::rangeExprCopy: copy of h.arr (1600 bytes) can be avoided with &h.arr
+stmt_size.go:157:2:gocritic::rangeExprCopy: copy of hs[len(hs)-1].arr (1600 bytes) can be avoided with &hs[len(hs)-1].arr
+stmt_size.go:160:2:gocritic::rangeExprCopy: copy of p.arr (1600 bytes) can be avoided with &p.arr
+stmt_size.go:163:2:gocritic::rangeExprCopy: copy of *pp (1600 bytes) can be avoided with &*pp
+stmt_size.go:166:2:gocritic::rangeExprCopy: copy of (a) (1600 bytes) can be avoided with &(a)
+stmt_size.go:178:2:gocritic::rangeExprCopy: copy of func() *holdsArr { return p }().arr (1600 bytes) can be avoided with &func() *holdsArr { return p }().arr
+stmt_size.go:182:2:gocritic::rangeExprCopy: copy of m["a"+"b"].arr (1600 bytes) can be avoided with &m["a"+"b"].arr
+stmt_size.go:185:2:gocritic::rangeExprCopy: copy of m[string([]byte{1, 2})].arr (1600 bytes) can be avoided with &m[string([]byte{1, 2})].arr
+stmt_size.go:188:2:gocritic::rangeExprCopy: copy of m[string([]byte{\n	1, 2})].arr (1600 bytes) can be avoided with &m[string([]byte{\n	1, 2})].arr

@@ -12,3 +12,5 @@ func (f *File) Write(p []byte) (int, error)       { return 0, nil }
 func (f *File) WriteString(s string) (int, error) { return 0, nil }
 
 var Stdout *File
+
+var Args []string

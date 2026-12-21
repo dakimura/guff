@@ -13191,3 +13191,91 @@ fn gocritic_walkers_match_golden() {
     }
     assert_eq!(total, 173, "golden keys");
 }
+
+/// Every finding `checks` make on `name` against the golden `case`'s lines for
+/// that file; returns how many there were.
+fn assert_gocritic_matches_golden(case: &str, name: &str, checks: &[&str]) -> usize {
+    let golden = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../compat/golden/cases/{case}/expected.golden")),
+    )
+    .expect("golden case");
+    let mut want: Vec<(i64, i64, String)> = golden
+        .lines()
+        .filter(|l| l.starts_with(&format!("{name}:")))
+        .map(|l| {
+            let p: Vec<&str> = l.splitn(6, ':').collect();
+            (p[1].parse().unwrap(), p[2].parse().unwrap(), p[5].to_string())
+        })
+        .collect();
+    want.sort();
+
+    let mut pkg = support::typecheck_fixture("gocritic", "example.com/gocritic/stmts", name);
+    // go-critic is given the *host's* sizes, so the target's must not matter.
+    Arc::make_mut(&mut pkg).types_sizes = guff_types::sizes_for("gc", "386");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut bag = guff_analysis::SettingsBag::new();
+    bag.insert(
+        "gocritic",
+        guff_style::GocriticOptions {
+            disable_all: true,
+            enabled_checks: checks.iter().map(|c| c.to_string()).collect(),
+            ..Default::default()
+        },
+    );
+    let diags = support::run_analyzer_diagnostics_with_settings(
+        gocritic(),
+        &pkg,
+        &guff_runner::RunnerOptions { settings: Arc::new(bag), ..Default::default() },
+    );
+    let mut got: Vec<(i64, i64, String)> = diags
+        .iter()
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column, d.message.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r"))
+        })
+        .collect();
+    got.sort();
+    assert_eq!(got, want, "{name}");
+    want.len()
+}
+
+/// The statement, local-definition and function walkers, `SizeOf` on generic
+/// types (which used to panic) and the go/printer rendering.
+#[test]
+fn gocritic_stmt_residuals_match_golden() {
+    let checks = [
+        "builtinShadow",
+        "evalOrder",
+        "hugeParam",
+        "initClause",
+        "rangeExprCopy",
+        "rangeValCopy",
+        "returnAfterHttpError",
+        "typeAssertChain",
+        "typeSwitchVar",
+        "unnecessaryDefer",
+    ];
+    let total: usize = ["stmt_defer.go", "stmt_misc.go", "stmt_shadow.go", "stmt_size.go"]
+        .iter()
+        .map(|f| assert_gocritic_matches_golden("gocritic-stmt-residuals", f, &checks))
+        .sum();
+    assert_eq!(total, 176, "golden keys");
+}
+
+/// Functions without a body: only paramTypeCombine looks at them.
+#[test]
+fn gocritic_bodyless_functions_match_golden() {
+    let checks = [
+        "builtinShadow",
+        "captLocal",
+        "hugeParam",
+        "importShadow",
+        "paramTypeCombine",
+        "ptrToRefParam",
+        "tooManyResultsChecker",
+        "unnamedResult",
+    ];
+    let total = assert_gocritic_matches_golden("gocritic-bodyless", "bodyless.go", &checks);
+    assert_eq!(total, 24, "golden keys");
+}
