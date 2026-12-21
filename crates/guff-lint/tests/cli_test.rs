@@ -2952,8 +2952,8 @@ fn cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         let got: Vec<String> = stdout
             .lines()
-            .filter(|l| l.starts_with("bad/") || l.starts_with("good/"))
             .map(|l| l.replace('\\', "/"))
+            .filter(|l| l.starts_with("bad/") || l.starts_with("good/"))
             .collect();
         assert_eq!(got, want, "{run}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         // The warm run serves the healthy root from the cache and checks the
