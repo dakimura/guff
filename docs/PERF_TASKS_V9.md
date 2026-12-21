@@ -4202,6 +4202,29 @@ scout の案です。embeddedstructfieldcheck は、空行の判定で最初の�
 
 **同一性**: embeddedstructfieldcheck だけの config（`max-same-issues: 0`）で、corpus 14 repo（gitea・cluster-api・controller-runtime・prometheus・k9s・tailscale・podman・ollama・tetragon・node_exporter・caddy・cilium・cri-o・kubernetes、計約 3700 行）が main とバイト一致しました。cgo を持つ repo でも差は出ていません（cgo ファイルで埋め込みの空行違反を持つ struct が無かった）。
 
+### V9-113 — goheader は再パースせず、package 句より前のコメントだけをスキャンする（**完了 / 2026-12-21。goheader だけの config で cert-manager −9.4%・cri-o −6.1%、atlas の repo config −7.6%**）
+
+scout の「再パース箇所の絞り込み」から、`parse_file(` の非テスト呼び出しを 1 つずつ読みました。sa1019（`Deprecated:` の前置フィルタ＋package 句までの切り詰め）、modernize（`+kubebuilder:` の memmem、package 行のゲート、`func name` の memmem）、exhaustruct（`DIRECTIVE_PREFIX` の memmem）、gocritic（対象 checker だけ）は既にゲートされていました。ゲートが無かったのは goheader です。template が設定されていると、**全ファイルを `fs::read` で読み直し、`PARSE_COMMENTS` でフルパース**していました。読むのは `file.comments[0]`（package 句より前にあるとき）だけです。
+
+**直し方**（`crates/guff-style/src/goheader.rs`）: `scanned_header_group` を足しました。pass の File の `package` キーワードのオフセットまでのバイト列（`source_bytes`。無ければディスク）を `guff::scanner::comment_groups`（V9-103）でグループ化し、最初のグループを pass の位置空間で `CommentGroup` にします。package キーワードはトークンなので、どのグループもそこで切れます。つまり、prefix の最初のグループと、フルパースの `comments[0]` は同じものです。`commentLine` は `//line` 適用後の行（上流は `GetFilePositionFor`）ですが、最初のグループより前にはコメントが無いので、directive が効くことはありません。物理行と同じ値になります。
+
+**同一性**:
+- 単体テスト `scanned_header_group_matches_the_parse` で、18 形について parser の `header_group` と比べました。オフセット・text・`Text()`・行がすべて一致します。対象の形は、`//line` と `/*line*/` が先頭・途中にあるもの、BOM、CRLF、非 ASCII、block＋末尾コメント、`/* */package`、空行、`//go:build` が先にあるもの、cgo の cooked の頭です。
+- golden case `goheader-header-scan`（12 keys、2.16.0）と fix baseline（110 行）を足しました。main も新版もどちらも一致します。挙動の変更は無いためです。上流は `buildtag_first.go` と cgo ファイルについて何も出しません。
+- goheader だけの config（`max-same-issues: 0`、`--no-cache`）で、corpus 15 repo が main と一致しました（sort 後）。対象は atlas・fx・karpenter・ingress-nginx・cert-manager・cri-o・pipeline・client_golang・podman・ebpf・buildah・node_exporter・syncthing・datadog-agent・pulumi で、計約 2.7 万行です。atlas は repo の config でも一致しました。
+
+**実測**（instructions retired、`./...`、`--no-cache`、release ビルド 2 本。各 3 連続で 1 回目を捨て、2 ラウンド）:
+
+| target / config | main | after | Δ |
+|---|---:|---:|---:|
+| cert-manager、goheader だけ | 15.93〜15.97G | 14.45〜14.47G | **−9.4%** |
+| cri-o、goheader だけ | 9.93〜9.94G | 9.31〜9.34G | −6.1% |
+| atlas、repo の config（template あり） | 7.07〜7.18G | 6.53〜6.62G | **−7.6%** |
+
+goheader を有効にしている corpus の config は 10 本です。そのうち template を持つのは atlas・cilium・fx・karpenter・pulumi の 5 本です。template が無いと goheader は何もしないため、cert-manager の repo config では差が出ません（±0.2%）。karpenter と pulumi は plugin が無いので、guff ではそもそも走りません。
+
+**残りの `parse_file(`**: `exhaustruct_v5::load_file`（pass 外のファイル。directive の memmem でゲート済み）と `doc_reparse`（V9-108 の共有分）です。どれも前置フィルタを持っています。次に効きそうなのは、godot・godoclint・revive の残り（V9-103 の「次の候補」）です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
