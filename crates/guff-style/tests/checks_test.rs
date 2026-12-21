@@ -13136,3 +13136,58 @@ fn gocritic_param_type_combine_matches_golden() {
     got.sort();
     assert_eq!(got, want);
 }
+
+/// deferInLoop, sloppyReassign and typeUnparen against the golden case:
+/// the walkers' reach and the go/printer rendering, comments included.
+#[test]
+fn gocritic_walkers_match_golden() {
+    let golden = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../compat/golden/cases/gocritic-walkers/expected.golden"),
+    )
+    .expect("golden case gocritic-walkers");
+    let mut total = 0;
+    for name in ["walkers_defer.go", "walkers_sloppy.go", "walkers_unparen.go"] {
+        let mut want: Vec<(i64, i64, String)> = golden
+            .lines()
+            .filter(|l| l.starts_with(&format!("{name}:")))
+            .map(|l| {
+                let p: Vec<&str> = l.splitn(6, ':').collect();
+                (p[1].parse().unwrap(), p[2].parse().unwrap(), p[5].to_string())
+            })
+            .collect();
+        want.sort();
+        total += want.len();
+
+        let pkg = support::typecheck_fixture("gocritic", "example.com/gocritic/walkers", name);
+        let fset = pkg.fset.clone().expect("fixture has a FileSet");
+        let mut bag = guff_analysis::SettingsBag::new();
+        bag.insert(
+            "gocritic",
+            guff_style::GocriticOptions {
+                disable_all: true,
+                enabled_checks: vec![
+                    "deferInLoop".into(),
+                    "sloppyReassign".into(),
+                    "typeUnparen".into(),
+                ],
+                ..Default::default()
+            },
+        );
+        let diags = support::run_analyzer_diagnostics_with_settings(
+            gocritic(),
+            &pkg,
+            &guff_runner::RunnerOptions { settings: Arc::new(bag), ..Default::default() },
+        );
+        let mut got: Vec<(i64, i64, String)> = diags
+            .iter()
+            .map(|d| {
+                let p = fset.position(guff::position::Pos(d.pos as i64));
+                (p.line, p.column, d.message.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r"))
+            })
+            .collect();
+        got.sort();
+        assert_eq!(got, want, "{name}");
+    }
+    assert_eq!(total, 173, "golden keys");
+}

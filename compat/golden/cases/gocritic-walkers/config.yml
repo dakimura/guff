@@ -1,0 +1,34 @@
+# Golden case: how go-critic's walkers reach deferInLoop, sloppyReassign and
+# typeUnparen, and how the two rendered messages print.
+#
+# - deferInLoop is an `ast.Inspect` over each function body: a literal anywhere
+#   (argument, return, composite literal, loop header) starts over, and labels
+#   are transparent. guff enumerated statement shapes by hand and missed those.
+# - sloppyReassign prints the whole assignment with `:=` through go/printer, so
+#   a multi-line call keeps its line breaks and a func literal has its body.
+#   guff dropped the finding when it could not render the right-hand side.
+# - typeUnparen visits every type expression (`astwalk.typeExprWalker`), but not
+#   receivers or a function's type parameters, not the arguments of
+#   `(*T)(x)` / `(func())(f)`, and not below a type it already compared.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocritic
+  settings:
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - deferInLoop
+        - sloppyReassign
+        - typeUnparen
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
