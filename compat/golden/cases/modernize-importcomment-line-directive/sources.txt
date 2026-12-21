@@ -1,0 +1,4 @@
+# The fixtures the Rust tests use, so the two cannot drift.
+importcommentline/directive.go   crates/guff-style/tests/testdata/modernize/importcommentline/directive.go
+importcommentline/shifted.go     crates/guff-style/tests/testdata/modernize/importcommentline/shifted.go
+importcommentline/plain.go       crates/guff-style/tests/testdata/modernize/importcommentline/plain.go

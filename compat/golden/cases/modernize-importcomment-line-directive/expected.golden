@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-importcomment-line-directive
+# Produced by running golangci-lint on compat/golden/cases/modernize-importcomment-line-directive/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+importcommentline/directive.go:5:27:modernize::importcomment: canonical import path comment is ignored in module mode
+importcommentline/plain.go:1:27:modernize::importcomment: canonical import path comment is ignored in module mode
+importcommentline/shifted.go:1:0:modernize::importcomment: canonical import path comment is ignored in module mode
