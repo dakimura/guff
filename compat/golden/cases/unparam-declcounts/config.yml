@@ -1,0 +1,20 @@
+# Golden case: unparam (golangci-lint 2.16.0) — declCounts. A function declared
+# more than once in the package directory (build-tag-excluded files included,
+# keyed by receiver base type + name, per package clause) is not reported. If
+# any .go file in the directory fails to parse, parser.ParseDir errors and
+# upstream counts nothing, so every twin is reported again.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unparam
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

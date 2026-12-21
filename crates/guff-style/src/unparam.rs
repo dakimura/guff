@@ -1354,7 +1354,7 @@ fn check_func_decl(
     sign_required_methods: &HashSet<String>,
     interface_methods: &HashSet<String>,
     types_implementing: &HashSet<String>,
-    decl_counts: &std::collections::HashMap<String, usize>,
+    decl_counts: &std::cell::OnceCell<HashMap<String, usize>>,
     ssa: Option<&SsaFuncs<'_>>,
     dead: Option<&DeadView<'_>>,
     pending: &mut Vec<(u32, String)>,
@@ -1414,7 +1414,10 @@ fn check_func_decl(
 
     // Multiple implementations via build tags: a parameter unused in this one
     // may well be used in the other.
+    // Computed on first use: most packages have no function that gets this
+    // far, and then the directory is never read at all.
     if decl_counts
+        .get_or_init(|| decl_counts_of(pass))
         .get(&format!("{}{}", recv_prefix(fd.recv.as_ref()), fd.name.name))
         .is_some_and(|&n| n > 1)
     {
@@ -1743,35 +1746,49 @@ fn always_received_consts(
 /// twice means a second implementation the analysis cannot see, where the
 /// parameter or result may well be used — thanos builds two
 /// `materializeForUnmarshal`s that way.
-fn decl_counts(pass: &Pass<'_>) -> std::collections::HashMap<String, usize> {
+///
+/// Upstream is `parser.ParseDir(fset, pkgDir, nil, 0)`: every `*.go` entry
+/// that is not a directory, parsed in full. Any file that fails to parse (or to
+/// read) makes `ParseDir` return an error, and then `declCounts` returns nil —
+/// no name counts as declared twice anywhere in the package, so an excluded
+/// file with a syntax error un-silences every build-tag twin.
+///
+/// The files of the pass itself were already parsed by the load, with the same
+/// mode, so their declarations are read from `pass.files()` rather than parsed
+/// a second time (on gitea that reparse was ~3% of CPU). That is only sound
+/// when the load kept every file it was given (no syntax error dropped one)
+/// and the files are the ones on disk (not cgo's cooked copies); otherwise
+/// every entry is parsed, as before.
+fn decl_counts_of(pass: &Pass<'_>) -> HashMap<String, usize> {
     use guff::parser::{parse_file, Mode};
     use guff::position::FileSet;
 
-    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let dir = &pass.pkg().dir;
-    let want = pass.pkg().name.clone();
+    let pkg = pass.pkg();
+    let dir = &pkg.dir;
+    let want = pkg.name.as_str();
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return counts;
+        return HashMap::new();
     };
-    let fset = FileSet::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("go") {
-            continue;
+
+    // File name → the pass's own syntax tree for it.
+    let mut loaded: HashMap<&std::ffi::OsStr, &guff::ast::File> = HashMap::new();
+    let files = pass.files();
+    if !pkg.has_cgo && pkg.errors.is_empty() && files.len() == pkg.compiled_go_files.len() {
+        for (path, file) in pkg.compiled_go_files.iter().zip(files) {
+            if path.parent() == Some(dir.as_path()) {
+                if let Some(name) = path.file_name() {
+                    loaded.insert(name, file);
+                }
+            }
         }
-        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let Ok(src) = std::fs::read(&path) else {
-            continue;
-        };
-        let Ok(file) = parse_file(&fset, name, &src, Mode::NONE) else {
-            continue;
-        };
+    }
+
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut count_decls = |file: &guff::ast::File| {
         // `parser.ParseDir` groups by package clause; only the one being
         // analysed counts (its `_test` variant declares its own names).
         if file.name.name != want {
-            continue;
+            return;
         }
         for decl in &file.decls {
             let Decl::FuncDecl(fd) = decl else {
@@ -1780,6 +1797,31 @@ fn decl_counts(pass: &Pass<'_>) -> std::collections::HashMap<String, usize> {
             let key = format!("{}{}", recv_prefix(fd.recv.as_ref()), fd.name.name);
             *counts.entry(key).or_default() += 1;
         }
+    };
+    let fset = FileSet::new();
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return HashMap::new();
+        };
+        let name = entry.file_name();
+        // `!d.IsDir() && strings.HasSuffix(d.Name(), ".go")`.
+        if !name.as_encoded_bytes().ends_with(b".go") {
+            continue;
+        }
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        if let Some(file) = loaded.get(name.as_os_str()) {
+            count_decls(file);
+            continue;
+        }
+        let Ok(src) = std::fs::read(entry.path()) else {
+            return HashMap::new();
+        };
+        let Ok(file) = parse_file(&fset, &name.to_string_lossy(), &src, Mode::NONE) else {
+            return HashMap::new();
+        };
+        count_decls(&file);
     }
     counts
 }
@@ -3460,7 +3502,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let sign_required_methods = collect_sign_required_methods(files, &call_fun_ids);
     let interface_methods = collect_interface_methods(files);
     let types_implementing = collect_types_implementing(pass);
-    let decl_counts = decl_counts(pass);
+    let decl_counts = std::cell::OnceCell::new();
     // `ctrlflow` answers "does this callee ever return?"; `DeadCode` turns that
     // into the source ranges upstream's IR drops. Both are absent only when the
     // package has no type information, and then nothing is dead.

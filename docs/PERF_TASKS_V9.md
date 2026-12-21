@@ -4108,6 +4108,34 @@ scout の見積り（再パースの重複分で最大約 −3%）より大き�
 
 **次の候補**: unparam の `parse_file`（gitea で 2.9%）。何を読んでいるかから確かめます。
 
+### V9-109 — unparam の `declCounts` は load 済みの構文木を使い、要るときだけ作る（上流の ParseDir エラーも移植）（**完了 / 2026-12-21。gitea の repo config で instructions −4.8%・cycles −4.3%**）
+
+V9-108 の「次の候補」です。`decl_counts` は package ごとに、ディレクトリの全 `.go` を `Mode::NONE` で再パースしていました。上流の `parser.ParseDir(fset, pkgDir, nil, 0)` と同じで、使うのはトップレベルの `FuncDecl` の受け手と名前だけです。ただし pass 自身のファイルは load が同じ mode で既にパースしています。テスト variant と非テスト variant もそれぞれ同じディレクトリを読み直していました。
+
+**直し方**（`crates/guff-style/src/unparam.rs` の `decl_counts_of`）:
+- pass のファイルはパースし直さず、`pass.files()` から数える。条件は 3 つ。cgo でない（cooked ファイルではない）、`pkg.errors` が空（構文エラーで落ちたファイルが無い）、`files` と `compiled_go_files` の数が一致する。この条件を満たさなければ、従来どおり全部パースする。パースするのはビルドから外れたファイル（build tag・別 package 句・非テスト variant から見た `_test.go`）だけになる。
+- `OnceCell` で、関数が `multipleImpls` の判定まで来たときに初めて作る。そこまで来る関数が無い package ではディレクトリを読まない。
+
+**挙動の修正（上流の移植）**: `ParseDir` はディレクトリのどれか 1 本でもパース（または読み込み）に失敗するとエラーを返し、`declCounts` は nil を返します。つまり、build tag で外れたファイルに構文エラーが 1 つあると、その package の二重宣言による抑制がすべて外れます。guff はそのファイルだけを飛ばしていたので、抑制が残って finding が 2 件欠けていました。本体だけの構文エラーも同じ扱いなので、外れたファイルを `SKIP_FUNC_BODIES` で読む最適化は採っていません。ほかに、`.go` で終わるディレクトリは飛ばし、名前は `HasSuffix` で判定するようにしました（`.go` という名前のファイルも数える）。
+
+**fixture**: golden case `unparam-declcounts`（6 keys、上流 2.16.0 で生成）。入れた形は次のとおりです。
+- build tag で外れた twin（関数、値受け手、括弧付きポインタ受け手、generic 受け手）で抑制される
+- 同名メソッドでも受け手の型が違えば数えない（`Foo.m` と `*Bar.m`）
+- 外部テスト package（`_test`）の同名関数は数えない。外部テスト package 自身の twin は数える
+- 関数リテラルと関数内の型宣言は数えない
+- 外れたファイルの宣言の構文エラー（`brokendecl`）と本体だけの構文エラー（`brokenbody`）で、抑制が全部外れる。main は missing 2、新版は 6/6 一致
+
+**実測**（instructions retired、gitea の `./...`、`--no-cache`、release ビルド 2 本。交互に 3 回ずつ）:
+
+| target / config | main | after | Δ |
+|---|---:|---:|---:|
+| gitea、repo の config | 114.66〜116.24G | 109.13〜109.16G | **−4.8%**（cycles 44.4〜45.0G → 42.5〜42.6G、wall 2.35s → 2.27s） |
+
+出力は 6 回ともバイト一致しました。
+
+**同一性**: corpus 17 repo（prometheus・gitea・thanos・minio・cometbft ほか）で unparam だけの config（`max-same-issues: 0`、`--no-cache`、`tests: true`）を main と比べ、全 repo でバイト一致しました（unparam の finding は計 313 件）。
+
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

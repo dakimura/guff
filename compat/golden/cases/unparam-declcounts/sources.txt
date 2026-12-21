@@ -1,0 +1,12 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+declcounts/twins/twins.go  crates/guff-style/tests/testdata/unparam/declcounts/twins/twins.go
+declcounts/twins/twin_other.go  crates/guff-style/tests/testdata/unparam/declcounts/twins/twin_other.go
+declcounts/twins/ext_test.go  crates/guff-style/tests/testdata/unparam/declcounts/twins/ext_test.go
+declcounts/twins/ext_other_test.go  crates/guff-style/tests/testdata/unparam/declcounts/twins/ext_other_test.go
+declcounts/brokendecl/a.go  crates/guff-style/tests/testdata/unparam/declcounts/brokendecl/a.go
+declcounts/brokendecl/twin_other.go  crates/guff-style/tests/testdata/unparam/declcounts/brokendecl/twin_other.go
+declcounts/brokendecl/broken.go  crates/guff-style/tests/testdata/unparam/declcounts/brokendecl/broken.go
+declcounts/brokenbody/a.go  crates/guff-style/tests/testdata/unparam/declcounts/brokenbody/a.go
+declcounts/brokenbody/twin_other.go  crates/guff-style/tests/testdata/unparam/declcounts/brokenbody/twin_other.go
+declcounts/brokenbody/broken.go  crates/guff-style/tests/testdata/unparam/declcounts/brokenbody/broken.go
