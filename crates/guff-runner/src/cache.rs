@@ -604,6 +604,12 @@ pub struct CacheStats {
     pub miss_packages: Vec<String>,
 }
 
+/// [`IssueCache::get_compile_check`]'s entry.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CachedCompileCheck {
+    error: Option<String>,
+}
+
 /// File-backed issues cache keyed by package content hash + salt.
 pub struct IssueCache {
     dir: PathBuf,
@@ -1179,6 +1185,57 @@ impl IssueCache {
         fs::rename(&tmp, &path)?;
         self.note_pack_entry(&key, Some(bytes));
         Ok(())
+    }
+
+    /// Whether a dependency that is not linted compiles (issue #351), as
+    /// [`Self::put_compile_check`] stored it: `Ok(None)` compiles,
+    /// `Ok(Some(report))` does not. Keyed like the issues of a root
+    /// ([`HashMode::NeedAllDeps`]), so an edit to the package or anything it
+    /// imports misses.
+    pub fn get_compile_check(&self, pkg: &Package) -> Result<Option<String>, CacheError> {
+        let key = self.action_id(pkg, HashMode::NeedAllDeps)?;
+        let bytes = match fs::read(self.compile_check_path(&key)) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(CacheError::Message("missing".into()));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let entry: CachedCompileCheck =
+            serde_json::from_slice(&bytes).map_err(|e| CacheError::Message(e.to_string()))?;
+        Ok(entry.error)
+    }
+
+    /// Store the result [`Self::get_compile_check`] reads.
+    pub fn put_compile_check(&self, pkg: &Package, error: Option<&str>) -> Result<(), CacheError> {
+        let key = self.action_id(pkg, HashMode::NeedAllDeps)?;
+        let entry = CachedCompileCheck {
+            error: error.map(str::to_string),
+        };
+        let bytes =
+            serde_json::to_vec(&entry).map_err(|e| CacheError::Message(e.to_string()))?;
+        let path = self.compile_check_path(&key);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let tmp = path.with_extension(format!("tmp.{}.{nanos}", std::process::id()));
+        if let Err(e) = fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, &path)) {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+        Ok(())
+    }
+
+    fn compile_check_path(&self, action_id_hex: &str) -> PathBuf {
+        let prefix = action_id_hex.get(..2).unwrap_or("00");
+        self.dir
+            .join("compile")
+            .join(prefix)
+            .join(format!("{action_id_hex}.json"))
     }
 
     /// Load persisted analyzer facts for `pkg` (golangci `loadPersistedFacts`).

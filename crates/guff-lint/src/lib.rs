@@ -156,7 +156,7 @@ use std::time::Duration;
 
 use guff_analysis::{Analyzer, SettingsBag};
 use guff_packages::{
-    load_for_go_analysis, load_graph, typecheck_roots_with_prebuilt_seed, Config, LoadMode,
+    load_for_go_analysis, load_graph, typecheck_roots_with_prebuilt_seed, Config, ErrorKind, LoadMode,
     TypecheckEnv, start_seed_speculation,
 };
 use guff_runner::{
@@ -979,6 +979,17 @@ pub(crate) fn run_linters_on_graph(
     // import` (`typecheck::issues_from_import_failures`). Read off the listed
     // graph, so a cache hit gets them too. A run whose linters all load
     // syntax only never type-checks a root upstream and reports none.
+    //
+    // With export data, `go list -export` also compiles every dependency, and
+    // one that does not compile fails its importers the same way (issue #351).
+    let checked_packages;
+    let all_packages = if env.compile_errors && analyzers_type_check_roots(&opts.analyzers) {
+        checked_packages =
+            with_dependency_compile_errors(roots, all_packages, &env, pack_cache.as_deref());
+        checked_packages.as_deref().unwrap_or(all_packages)
+    } else {
+        all_packages
+    };
     let import_failures = if analyzers_type_check_roots(&opts.analyzers) {
         crate::typecheck::issues_from_import_failures(roots, all_packages)
     } else {
@@ -1000,6 +1011,103 @@ pub(crate) fn run_linters_on_graph(
         path_mode: opts.path_mode,
         path_prefix: opts.path_prefix.clone(),
     })
+}
+
+/// `all` with the compiler's report added, as a `go list` error, to each
+/// main-module package that is not a root and does not compile; `None` when
+/// every one compiles (issue #351).
+///
+/// golangci-lint's `go list -export` compiles every package of the graph, so a
+/// broken dependency becomes `could not import` on its importers
+/// (`typecheck::issues_from_import_failures`). guff checks its dependencies
+/// without function bodies, so it compiles these itself. Only the packages of
+/// the main modules and of modules replaced by a local directory: the
+/// standard library and the module cache are taken to build, and checking
+/// their bodies would cost every run. A `./...` run has no
+/// such package at all; the others are answered from the issue cache once
+/// checked.
+fn with_dependency_compile_errors(
+    roots: &[std::sync::Arc<guff_packages::Package>],
+    all: &[std::sync::Arc<guff_packages::Package>],
+    env: &TypecheckEnv,
+    cache: Option<&IssueCache>,
+) -> Option<Vec<std::sync::Arc<guff_packages::Package>>> {
+    let id_path = |id: &str| id.split_once(" [").map_or(id, |(path, _)| path).to_string();
+    let root_paths: HashSet<String> = roots.iter().map(|r| id_path(&r.id)).collect();
+    let candidates: Vec<&std::sync::Arc<guff_packages::Package>> = all
+        .iter()
+        .filter(|p| {
+            guff_packages::in_local_module(p)
+                && !p.id.contains(" [")
+                && !p.compiled_go_files.is_empty()
+                && !root_paths.contains(&id_path(&p.id))
+                && !p.errors.iter().any(|e| e.kind == ErrorKind::List)
+        })
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    let mut reports: HashMap<String, Option<String>> = HashMap::new();
+    let mut misses: Vec<String> = Vec::new();
+    for pkg in &candidates {
+        match cache.map(|c| c.get_compile_check(pkg)) {
+            Some(Ok(report)) => {
+                reports.insert(pkg.id.clone(), report);
+            }
+            _ => misses.push(pkg.id.clone()),
+        }
+    }
+    if !misses.is_empty() {
+        let mut env = env.clone();
+        env.compile_errors = true;
+        env.syntax_only_run = false;
+        let checked = guff_packages::typecheck_roots(all, &misses, LoadMode::NEED_TYPES, &env);
+        for pkg in &checked {
+            let report = guff_packages::dependency_compile_error(pkg);
+            if let Some(c) = cache {
+                if let Some(listed) = candidates.iter().find(|p| p.id == pkg.id) {
+                    let _ = c.put_compile_check(listed, report.as_deref());
+                }
+            }
+            reports.insert(pkg.id.clone(), report);
+        }
+    }
+    // A package whose dependency failed is never built (`go build` stops at
+    // the dependency): only the dependency's report shows, through it.
+    let failed: HashSet<String> = reports
+        .iter()
+        .filter(|(_, r)| r.is_some())
+        .map(|(id, _)| id.clone())
+        .chain(
+            all.iter()
+                .filter(|p| p.errors.iter().any(|e| e.kind == ErrorKind::List))
+                .map(|p| p.id.clone()),
+        )
+        .collect();
+    for pkg in &candidates {
+        if pkg.deps.iter().any(|d| failed.contains(&**d)) {
+            reports.insert(pkg.id.clone(), None);
+        }
+    }
+    if reports.values().all(Option::is_none) {
+        return None;
+    }
+    Some(
+        all.iter()
+            .map(|p| match reports.get(&p.id) {
+                Some(Some(report)) => {
+                    let mut failed = (**p).clone();
+                    failed.errors.push(guff_packages::Error {
+                        pos: String::new(),
+                        msg: report.clone(),
+                        kind: ErrorKind::List,
+                    });
+                    std::sync::Arc::new(failed)
+                }
+                _ => std::sync::Arc::clone(p),
+            })
+            .collect(),
+    )
 }
 
 /// Whether any enabled analyzer needs same-module import packages typechecked

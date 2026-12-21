@@ -126,13 +126,17 @@
 //! pattern, `ui/web_test.go` present) upstream printed `ui`'s own line alone
 //! three times of three. On a two-package toy the race can go either way.
 //!
-//! The dependency's error is only what `go list` says. A dependency that does
-//! not compile carries `cmd/go`'s compiler text (`# P⏎a/a.go:4:1: syntax
-//! error: …`), which guff does not produce — the same boundary as above —
-//! so those roots stay silent. And when every enabled linter asks the
-//! runner for `LoadModeSyntax` (revive alone, say — not the same set as
-//! `fast`), upstream never type-checks a root and nothing is reported
-//! (`SYNTAX_LOAD_MODE_LINTERS` in `lib.rs`).
+//! A dependency that lists but does not compile fails the same way when the
+//! load uses export data: `go list -export` compiles it, and its `Errors[0]`
+//! is the compiler's report (`# P⏎a/a.go:3:23: cannot use …`). guff checks
+//! dependencies without function bodies, so `with_dependency_compile_errors`
+//! in `lib.rs` compiles the local ones itself and adds that report as their
+//! `go list` error (issue #351). A package whose dependency failed is not
+//! built at all, so its own errors never show. A syntax error in such a
+//! dependency is worded as go/parser's, not as the compiler's. And when
+//! every enabled linter asks the runner for `LoadModeSyntax` (revive alone,
+//! say — not the same set as `fast`), upstream never type-checks a root and
+//! nothing is reported (`SYNTAX_LOAD_MODE_LINTERS` in `lib.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

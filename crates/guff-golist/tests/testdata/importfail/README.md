@@ -13,11 +13,12 @@ cases lint them with both tools.
 |-----|-------|
 | `depgodebug/` | `r` → `dep/b` → `dep/a`, and `a` has an invalid `//go:debug`. Nested: `could not import …/b (dep/b/b.go:3:8: could not import …/a (-: # …/a⏎…))`, the middle position shortened by `PathShortener`. `r` also imports a clean `dep/c` in a grouped import |
 | `depembed/` | `r` imports `dep/e`, whose `//go:embed` pattern matches nothing |
+| `depcompile/` | `r` → `dep/b` → `dep/a`, and `a` lists but does not compile (issue #351). With export data `go list -export` compiles `a`, and its report nests the same way. Measured with golangci-lint 2.16.0 / go1.27.5 |
 
 The go.mod files are the golden cases' (`compat/golden/cases/typecheck-dep-*/`).
 
 A root importing a package that does not exist, an import cycle among
-dependencies, the `./...` form (the failing package is a root and cancels the
+dependencies, a main-module dependency that does not compile, the `./...` form (the failing package is a root and cancels the
 importer) and a syntax-only run are covered by
 `crates/guff-lint/tests/cli_test.rs` (`cli_run_reports_a_failing_dependency_on_its_importer`):
 the first two make the root ill-typed in guff as well, which a golden case may

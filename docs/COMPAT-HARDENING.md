@@ -40838,3 +40838,23 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - go.mod の版だけを書き換えると、warm でも結果が切り替わる。
   - golden `typecheck-compile-goversion`。
   - guff-types の単体テスト 3 本（conversion_cause・shift_errors・version_gates）が、ファイル版 go1.19 などで版の検査を確かめていた。上流でもファイル版は go1.21 に引き上げられて検査が効かないので、`Config.GoVersion` 側で版を与えるように直した。
+
+### 2026-12-21 — コンパイルできない依存を importer の `could not import` として報告する（issue #351）
+
+- **きっかけ**: #332 の残差の 1 つ。`a/a.go` がコンパイルできず（int を返す関数で `return "s"`）、`main.go` が `./a` を import している。`golangci-lint run .` は `main.go:3:8: could not import example.com/dep/a (-: # example.com/dep/a⏎a/a.go:3:23: cannot use …) (typecheck)` を出して exit 1 になる。guff は何も出さず exit 0 だった。
+- **原因**: export data を使う構成では、上流の `go list -export` が依存もすべてコンパイルする。コンパイルに失敗した依存の `Errors[0]` はコンパイラの報告になる。guff は依存を `ignore_func_bodies` で検査するので、本体のエラーがそもそも見えない。
+- **移植**: `guff-lint` の `with_dependency_compile_errors`。
+  - root ではないローカルの依存を本体まで型検査する（`in_local_module`: メインモジュールと、ローカルディレクトリへ replace されたモジュール。標準ライブラリ、module cache、`vendor/` は除く）。
+  - コンパイルできなければ、#332 の `compile_error` で組み立てた `# P⏎…` を `go list` エラーとして足す。あとは既存の `issues_from_import_failures`（入れ子の `could not import`、壊れた root による cancel）と `withdrawn_build_errors` がそのまま効く。
+  - 依存がすでに失敗しているパッケージは、上流ではビルドされない。なので自分のエラーは出さない。
+  - 結果は issue cache に `compile/` として、`NeedAllDeps` の鍵で保存する。warm ではハッシュで引くだけで済む。
+  - 構文エラーの依存は、go/parser の文言をコンパイラの形にして出す。位置は一致するが、文言（`syntax error: unexpected }, expected expression`）は一致しない。exit 1 にはなる。
+- **測定**: 2.16.0／go1.27.5 で次の形を比べた。
+  - 一致したもの: メインモジュール内の 2 段の連鎖、2 つの importer、replace したモジュール、途中のパッケージだけが壊れた形、両方壊れた形。
+  - 文言だけ違うもの: 構文エラーの依存。
+  - 上流と同じく何も出さないもの: syntax だけの linter の実行。
+  - golden `typecheck-dep-compile`。CLI テストに `compile-*` の 3 形を足した。
+  - 依存を直すと warm でも消え、また壊すと出る。
+- **費用**: `./...` には対象の依存が無いので変わらない。prometheus の `./cmd/prometheus/...` では次のとおり。出力は同一だった。
+  - `--no-cache`: 0.30s → 0.55s（ローカルの依存を毎回本体まで検査する）。
+  - warm: 0.02s → 0.03s。
