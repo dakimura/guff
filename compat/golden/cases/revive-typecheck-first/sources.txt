@@ -13,3 +13,13 @@ rva/rva.go  crates/guff-revive/tests/testdata/revive/typecheck-first/rva/rva.go
 sub/sub.go  crates/guff-revive/tests/testdata/revive/typecheck-first/sub/sub.go
 two/a.go  crates/guff-revive/tests/testdata/revive/typecheck-first/two/a.go
 two/b.go  crates/guff-revive/tests/testdata/revive/typecheck-first/two/b.go
+epochcg/cg.go  crates/guff-revive/tests/testdata/revive/typecheck-first/epochcg/cg.go
+splitcg/cg.go  crates/guff-revive/tests/testdata/revive/typecheck-first/splitcg/cg.go
+splitcg/plain.go  crates/guff-revive/tests/testdata/revive/typecheck-first/splitcg/plain.go
+mapcg/cg.go  crates/guff-revive/tests/testdata/revive/typecheck-first/mapcg/cg.go
+timecg/cg.go  crates/guff-revive/tests/testdata/revive/typecheck-first/timecg/cg.go
+atomiccg/cg.go  crates/guff-revive/tests/testdata/revive/typecheck-first/atomiccg/cg.go
+gencg/gen.go  crates/guff-revive/tests/testdata/revive/typecheck-first/gencg/gen.go
+gencg/hand.go  crates/guff-revive/tests/testdata/revive/typecheck-first/gencg/hand.go
+twocg/b.go  crates/guff-revive/tests/testdata/revive/typecheck-first/twocg/b.go
+twocg/cg.go  crates/guff-revive/tests/testdata/revive/typecheck-first/twocg/cg.go

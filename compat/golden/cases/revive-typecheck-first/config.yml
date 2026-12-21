@@ -7,6 +7,13 @@
 # (atomicpkg), which is when the outcome is deterministic upstream. Excludes
 # carve the pairs. Directory names must not end in another's name: revive's
 # `**/en/*.go` also matches `gen/use.go`.
+#
+# The `*cg` directories are cgo packages. revive reads the original sources
+# (with `import "C"`), and its `importer.Default()` cannot import "C", so
+# its check always fails there. A lone bail-rule call is silenced, even when
+# the cgo file itself is excluded (`splitcg`, `twocg`) or is generated and
+# left out (`gencg`, whose names then go undefined). `atomiccg` has no caller:
+# TypesInfo stays nil.
 version: "2"
 
 linters:
@@ -16,13 +23,13 @@ linters:
     revive:
       rules:
         - name: time-equal
-          exclude: ["**/two/b.go", "**/epoch/*.go", "**/maplookup/*.go", "**/atomicpkg/*.go"]
+          exclude: ["**/two/b.go", "**/epoch/*.go", "**/maplookup/*.go", "**/atomicpkg/*.go", "**/epochcg/*.go", "**/splitcg/*.go", "**/mapcg/*.go", "**/atomiccg/*.go", "**/gencg/*.go", "**/twocg/*.go"]
         - name: epoch-naming
-          exclude: ["**/sub/*.go", "**/one/*.go", "**/mainpkg/*.go", "**/two/*.go", "**/gen/*.go", "**/gen2/*.go", "**/rva/*.go", "**/maplookup/*.go", "**/atomicpkg/*.go"]
+          exclude: ["**/sub/*.go", "**/one/*.go", "**/mainpkg/*.go", "**/two/*.go", "**/gen/*.go", "**/gen2/*.go", "**/rva/*.go", "**/maplookup/*.go", "**/atomicpkg/*.go", "**/splitcg/cg.go", "**/mapcg/*.go", "**/timecg/*.go", "**/atomiccg/*.go", "**/gencg/gen.go", "**/twocg/cg.go"]
         - name: inefficient-map-lookup
-          exclude: ["**/sub/*.go", "**/one/*.go", "**/mainpkg/*.go", "**/two/*.go", "**/gen/*.go", "**/gen2/*.go", "**/rva/*.go", "**/epoch/*.go", "**/atomicpkg/*.go"]
+          exclude: ["**/sub/*.go", "**/one/*.go", "**/mainpkg/*.go", "**/two/*.go", "**/gen/*.go", "**/gen2/*.go", "**/rva/*.go", "**/epoch/*.go", "**/atomicpkg/*.go", "**/epochcg/*.go", "**/splitcg/*.go", "**/timecg/*.go", "**/atomiccg/*.go", "**/gencg/*.go", "**/twocg/*.go"]
         - name: unexported-return
-          exclude: ["**/sub/*.go", "**/one/*.go", "**/two/*.go", "**/gen/*.go", "**/gen2/*.go", "**/rva/*.go", "**/epoch/*.go", "**/maplookup/*.go"]
+          exclude: ["**/sub/*.go", "**/one/*.go", "**/two/*.go", "**/gen/*.go", "**/gen2/*.go", "**/rva/*.go", "**/epoch/*.go", "**/maplookup/*.go", "**/epochcg/*.go", "**/splitcg/*.go", "**/mapcg/*.go", "**/timecg/*.go", "**/atomiccg/*.go", "**/gencg/*.go", "**/twocg/*.go"]
         - name: range-val-address
         - name: atomic
 issues:
