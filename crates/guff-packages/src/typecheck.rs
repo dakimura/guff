@@ -554,6 +554,54 @@ fn compile_error(
     Some(format!("# {id}\n{out}"))
 }
 
+/// Whether `pkg` is the user's own code rather than something fetched: a
+/// package of a main module, or of a module replaced by a local directory.
+/// Not the standard library (no module), the module cache (a `path@version`
+/// directory under GOMODCACHE) or `vendor/`.
+pub fn in_local_module(pkg: &Package) -> bool {
+    let Some(module) = pkg.module.as_ref() else {
+        return false;
+    };
+    if module.main {
+        return true;
+    }
+    let dir = &module.dir;
+    !dir.as_os_str().is_empty()
+        && !dir.starts_with(guff_golist::default_gomodcache())
+        && !dir.components().any(|c| {
+            let c = c.as_os_str().to_string_lossy();
+            c == "vendor" || c.contains('@')
+        })
+}
+
+/// What `go list -export` says about a package that does not compile, for a
+/// package type-checked with [`TypecheckEnv::compile_errors`]: the rebuilt
+/// compiler report (`# P⏎<lines>`), or `None` when it compiles.
+///
+/// A syntax error carries go/parser's wording in the compiler's shape: the
+/// compiler's own syntax errors are worded differently (`syntax error:
+/// unexpected }, expected expression`), and guff does not phrase them. The
+/// run still fails, as upstream's does (issue #351).
+pub fn dependency_compile_error(pkg: &Package) -> Option<String> {
+    if let Some(e) = pkg.errors.iter().find(|e| e.kind == ErrorKind::List && e.msg.starts_with("# ")) {
+        return Some(e.msg.clone());
+    }
+    let parse: Vec<(guff::position::Position, &str)> = pkg
+        .errors
+        .iter()
+        .filter(|e| e.kind == ErrorKind::Parse)
+        .filter_map(|e| {
+            let mut it = e.pos.rsplitn(3, ':');
+            let column = it.next()?.parse().ok()?;
+            let line = it.next()?.parse().ok()?;
+            let filename = it.next()?.to_string();
+            let pos = guff::position::Position { filename, offset: 0, line, column };
+            Some((pos, e.msg.as_str()))
+        })
+        .collect();
+    compile_error(&pkg.id, &parse, &|_| String::new())
+}
+
 /// cmd/compile's `versionErrorRx`: `requires go[0-9]+\.[0-9]+ or later`.
 fn is_version_error(msg: &str) -> bool {
     msg.match_indices("requires go").any(|(i, m)| {
@@ -1995,6 +2043,50 @@ mod tests {
     }
 
     /// A DAG needs no back-edge, and every node comes out after its deps.
+    #[test]
+    fn dependency_reports_and_local_modules() {
+        let mut pkg = Package {
+            id: "example.com/m/a".into(),
+            ..Package::default()
+        };
+        assert_eq!(dependency_compile_error(&pkg), None);
+        // A syntax error: go/parser's text in the compiler's shape.
+        pkg.errors.push(Error {
+            pos: "/nowhere/a/a.go:3:28".into(),
+            msg: "expected operand, found '}'".into(),
+            kind: ErrorKind::Parse,
+        });
+        assert_eq!(
+            dependency_compile_error(&pkg).as_deref(),
+            Some("# example.com/m/a\n/nowhere/a/a.go:3:28: expected operand, found '}'")
+        );
+        // The rebuilt compiler report wins.
+        pkg.errors.push(Error {
+            pos: String::new(),
+            msg: "# example.com/m/a\na/a.go:3:23: undefined: x".into(),
+            kind: ErrorKind::List,
+        });
+        assert_eq!(
+            dependency_compile_error(&pkg).as_deref(),
+            Some("# example.com/m/a\na/a.go:3:23: undefined: x")
+        );
+
+        let module = |main: bool, dir: &str| Package {
+            module: Some(crate::Module {
+                main,
+                dir: PathBuf::from(dir),
+                ..crate::Module::default()
+            }),
+            ..Package::default()
+        };
+        assert!(!in_local_module(&Package::default()));
+        assert!(in_local_module(&module(true, "/src/m")));
+        assert!(in_local_module(&module(false, "/src/m/dep")));
+        assert!(!in_local_module(&module(false, "/x/pkg/mod/example.com/dep@v1.0.0")));
+        assert!(!in_local_module(&module(false, "/src/m/vendor/example.com/dep")));
+        assert!(!in_local_module(&module(false, "")));
+    }
+
     #[test]
     fn version_errors_get_the_compilers_hint() {
         assert!(is_version_error("cannot range over 10 (untyped int constant): requires go1.22 or later"));

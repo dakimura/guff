@@ -20,5 +20,6 @@ Not covered by a golden case, because guff does not phrase them: the
 compiler's own syntax-error line (printed besides the `go/parser` one when the
 run compiles), branch errors (`label L defined and not used` — cmd/compile's
 syntax checker, not types2), the `other declaration of f` part of a
-redeclaration, and a broken package that is only imported (`could not import
-…`).
+redeclaration. A broken package that is only imported is reported on its
+importers as `could not import …` (issue #351, `typecheck-dep-compile`); a
+syntax error there carries go/parser's wording.

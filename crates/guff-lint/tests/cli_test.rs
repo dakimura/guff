@@ -1786,7 +1786,8 @@ go.mod:5: usage: godebug key=value\\n\"\n"),
 /// type-checks each root with an importer returning the dependency's first
 /// error, and go/types prints `could not import P (…)` at the path literal,
 /// nested through non-root packages. Each `want` is golangci-lint 2.15.0's
-/// stdout for the same tree and patterns with go1.27.1
+/// stdout for the same tree and patterns with go1.27.1 (the `compile-*`
+/// cases, a dependency that lists but does not compile: 2.16.0 / go1.27.5)
 /// (crates/guff-golist/tests/testdata/importfail/README.md has the golden
 /// cases; these are the shapes a golden case cannot carry — the pattern is
 /// not `./...`, or the root is ill-typed in guff too).
@@ -1837,6 +1838,22 @@ func TestX(t *testing.T) { a.F() }\n"),
         ("r/r.go", "package r\n\nimport (\n\t_ \"embed\"\n\n\t\"example.com/m/a\"\n)\n\n\
 //go:embed missing.txt\nvar S string\n\nfunc G() { a.F() }\n"),
     ];
+    // Packages that list but do not compile (issue #351): `go list -export`
+    // compiles every dependency, so its compiler report is `Errors[0]`.
+    let broken_a = ("a/a.go", "package a\n\nfunc F() int { return \"s\" }\n");
+    let good_b = ("b/b.go", "package b\n\nimport \"example.com/m/a\"\n\nfunc H() { a.F() }\n");
+    let broken_b = (
+        "b/b.go",
+        "package b\n\nimport \"example.com/m/a\"\n\nfunc H() { a.F(); var x string = 1; _ = x }\n",
+    );
+    let r_on_b = ("r/r.go", "package r\n\nimport \"example.com/m/b\"\n\nfunc G() { b.H() }\n");
+    let compile_chain: &[(&str, &str)] = &[broken_a, good_b, r_on_b];
+    // `b` is not built at all once `a` fails: only `a`'s report shows.
+    let compile_both: &[(&str, &str)] = &[broken_a, broken_b, r_on_b];
+    let compile_middle: &[(&str, &str)] =
+        &[("a/a.go", "package a\n\nfunc F() int { return 1 }\n"), broken_b, r_on_b];
+    const A_COMPILE: &str = "# example.com/m/a\na/a.go:3:23: cannot use \"s\" (untyped string constant) as \
+int value in return statement";
     const A_ERR: &str = "# example.com/m/a\na/a.go:1:1: invalid //go:debug: unknown //go:debug setting \"foo\"";
     let a_import = |file: &str, line: &str, src: &str, caret: &str| {
         format!("{file}:{line}: could not import example.com/m/a (-: {A_ERR}) (typecheck)\n{src}\n{caret}^\n")
@@ -1867,6 +1884,15 @@ example.com/m/nope) (typecheck)\nimport \"example.com/m/nope\"\n       ^\n".to_s
         ("cycle", cycle, &["./r/..."], "r/r.go:3:10: could not import example.com/m/a (-: import \
 cycle not allowed: import stack: [example.com/m/r example.com/m/a example.com/m/c \
 example.com/m/a]) (typecheck)\nimport _ \"example.com/m/a\"\n         ^\n".to_string()),
+        ("compile-chain", compile_chain, &["./r/..."], format!(
+            "r/r.go:3:8: could not import example.com/m/b (b/b.go:3:8: could not import \
+example.com/m/a (-: {A_COMPILE})) (typecheck)\nimport \"example.com/m/b\"\n       ^\n")),
+        ("compile-both", compile_both, &["./r/..."], format!(
+            "r/r.go:3:8: could not import example.com/m/b (b/b.go:3:8: could not import \
+example.com/m/a (-: {A_COMPILE})) (typecheck)\nimport \"example.com/m/b\"\n       ^\n")),
+        ("compile-middle", compile_middle, &["./r/..."], "r/r.go:3:8: could not import example.com/m/b \
+(-: # example.com/m/b\nb/b.go:5:34: cannot use 1 (untyped int constant) as string value in variable \
+declaration) (typecheck)\nimport \"example.com/m/b\"\n       ^\n".to_string()),
     ];
     let lint = |module: &std::path::Path, config: &str, patterns: &[&str]| {
         std::fs::write(module.join(".golangci.yml"), config).unwrap();
