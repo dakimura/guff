@@ -23,3 +23,5 @@ crates/guff-style/tests/testdata/gocritic/wrapperfunc*.go text eol=lf
 crates/guff-style/tests/testdata/gocritic/offby1_stmts.go text eol=lf
 crates/guff-style/tests/testdata/gocritic/prefer_fprint*.go text eol=lf
 compat/golden/cases/gocritic-wrapperfunc/expected.golden text eol=lf
+crates/guff-style/tests/testdata/gocritic/ruleguard_*.go text eol=lf
+compat/golden/cases/gocritic-ruleguard-capture/expected.golden text eol=lf
