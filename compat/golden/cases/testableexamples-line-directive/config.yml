@@ -1,0 +1,23 @@
+# Golden case: testableexamples re-parses each _test.go with comments and maps
+# the reported positions back onto the analysis file. The map used the
+# position's line, which after a `//line` directive is the *adjusted* line — so
+# a finding after a directive landed on the wrong physical line or fell back to
+# 1:1 of the file. Positions are now mapped by byte offset.
+#
+# The fixture has findings before and after a directive, a directive with and
+# without a column, and a whole-file example whose package clause follows one.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - testableexamples
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

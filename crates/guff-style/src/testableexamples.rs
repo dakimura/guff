@@ -150,16 +150,15 @@ fn reparse(path: &std::path::Path) -> Option<(Arc<FileSet>, File)> {
     Some((fset, file))
 }
 
-/// Map a reparsed file position onto the pass FileSet via line/column.
+/// Map a reparsed file position onto the pass FileSet by byte offset.
+///
+/// Both parses read the same bytes, so the offset is exact. Mapping by the
+/// position's *line* went wrong after a `//line` directive (the adjusted line
+/// was used as a physical line of the pass file), which moved or dropped the
+/// finding.
 fn map_pos(pass: &Pass<'_>, pass_file: &File, re_fset: &FileSet, re_pos: Pos) -> u32 {
-    let Some(ft) = pass.fset().file(pass_file.pos()) else {
-        return re_pos.0 as u32;
-    };
-    let re_p = re_fset.position(re_pos);
-    if re_p.line < 1 || re_p.line as usize > ft.line_count() {
-        return pass_file.pos().0 as u32;
-    }
-    ft.line_start(re_p.line as usize).0 as u32 + (re_p.column as u32).saturating_sub(1)
+    guff_analysis::code::remap_reparsed_pos(pass.fset(), pass_file.pos(), re_fset, re_pos)
+        .map_or(pass_file.pos().0 as u32, |p| p.0 as u32)
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {

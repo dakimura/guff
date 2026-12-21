@@ -1,0 +1,34 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-importcomment-line-directive
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-importcomment-line-directive/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/importcommentline/directive.go
++++ b/importcommentline/directive.go
+@@ -2,6 +2,6 @@
+ // import comment, guff used to drop it (the adjusted line was out of range).
+ 
+ //line other.go:50
+-package importcommentline // import "example.com/modernizeimportcomment/importcommentline"
++package importcommentline
+ 
+ func G() {}
+--- a/importcommentline/plain.go
++++ b/importcommentline/plain.go
+@@ -1 +1 @@
+-package importcommentline // import "example.com/modernizeimportcomment/importcommentline"
++package importcommentline
+--- a/importcommentline/shifted.go
++++ b/importcommentline/shifted.go
+@@ -1,5 +1,5 @@
+ //line shifted.go:1
+-package importcommentline // import "example.com/modernizeimportcomment/importcommentline"
++package importcommentline
+ 
+ // A directive that moves the package line by only one line: guff used to
+ // report the comment on the wrong physical line.

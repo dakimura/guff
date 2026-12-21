@@ -40783,6 +40783,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: 写像をバイトオフセットに変えた（`reparsed_pos` と同じ方法。V9-112 の perf 変更と同じ PR）。
 - **golden**: `embeddedstructfieldcheck-reparse-gate`（8 keys、2.16.0）。main は missing 1・extra 1、新版は 8/8。
 
+### 2026-12-21 — testableexamples・modernize importcomment: 再パースした位置をバイトオフセットで写す
+- **欠陥**: embeddedstructfieldcheck（直前の項）と同じ形が 2 箇所に残っていた。どちらも、コメント付きで再パースした木の位置を `position()` の行・桁で pass のファイルに写していた。この行は `//line` 適用後の値である。testableexamples では、directive より後の Example が別の物理行に置かれるか、範囲外になって 1:1（ファイル先頭）に落ちていた。modernize の importcomment では、package 句の前の `//line other.go:50` で行が範囲外になり、finding が消えていた（どちらも scratch で確認）。
+- **修正**: 両方とも `code::remap_reparsed_pos`（buildtag・directive と同じ、バイトオフセットの写像）に寄せた。importcomment の行範囲 guard は不要になった。
+- **golden**: `testableexamples-line-directive`（5 keys、2.16.0）。形は、directive の前後、桁付き directive（`generated_test.go:300:5`）、package 句が directive の後にある whole-file example。`modernize-importcomment-line-directive`（3 keys）。形は、遠い directive、1 行だけずれる directive、directive の無い対照ファイル。fix baseline も撮った。上流は 3 ファイルとも直す。scratch では、main は testableexamples の 1 件を `ex_test.go:1:1` に出し、importcomment の 1 件を落としていた。新版は golden 5/5・3/3、fix も一致した。
+
 ### 2026-12-21 — dupl: cgo package では元ソースを読む（GetGoFileNames）
 - **欠陥**: 上流は dupl に `internal.GetGoFileNames(pass)` を渡す。これは、package 句の位置を `//line` で写したファイル名である。cgo package では cooked ファイルの `//line` が元の `x.go` を指すので、dupl は元ソースを読んで報告する。guff は `compiled_go_files`（build cache の cooked ファイル）を読んでいた。そのため、行番号は cooked ファイルの行になり、相手のパスは build cache の絶対パスになっていた。node_exporter では、上流に無い finding が 2 件出ていた。
 - **修正**: ファイル名を上流と同じ方法で決め、名前が違うファイルは元ソースを pass の FileSet にパースし直す（V9-111 の perf 変更と同じ PR。通常ファイルは load の木を使う）。

@@ -1,0 +1,20 @@
+# Golden case: modernize's `importcomment` re-parses the file with comments to
+# see the package-line comment, then maps it back onto the analysis file. The
+# map used the re-parsed position's line, which after a `//line` directive is
+# the adjusted line: a far directive put it out of range (the finding was
+# dropped) and a near one put it on the wrong physical line. Positions are now
+# mapped by byte offset. A plain file is the control.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

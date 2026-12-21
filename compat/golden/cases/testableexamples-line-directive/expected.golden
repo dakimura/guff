@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh testableexamples-line-directive
+# Produced by running golangci-lint on compat/golden/cases/testableexamples-line-directive/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+ex_test.go:6:17:testableexamples::missing output for example, go test can't validate it
+ex_test.go:200:0:testableexamples::missing output for example, go test can't validate it
+ex_test.go:209:0:testableexamples::missing output for example, go test can't validate it
+generated_test.go:300:29:testableexamples::missing output for example, go test can't validate it
+whole_test.go:40:0:testableexamples::missing output for example, go test can't validate it

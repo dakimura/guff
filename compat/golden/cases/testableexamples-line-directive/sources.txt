@@ -1,0 +1,4 @@
+# The fixtures the Rust tests use, so the two cannot drift.
+p.go            crates/guff-style/tests/testdata/testableexamples-line-directive/p.go
+ex_test.go      crates/guff-style/tests/testdata/testableexamples-line-directive/ex_test.go
+whole_test.go   crates/guff-style/tests/testdata/testableexamples-line-directive/whole_test.go

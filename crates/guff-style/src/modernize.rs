@@ -6116,12 +6116,14 @@ fn check_importcomment(
         if !is_import_comment(&text) {
             continue;
         }
-        if pkg_line < 1 || pkg_line as usize > ft.line_count() {
+        // Map by byte offset: both parses read the same bytes. The adjusted
+        // line of a `//line` file is not a physical line of the pass file.
+        let Some(mapped) =
+            guff_analysis::code::remap_reparsed_pos(pass.fset(), file.pos(), &re_fset, c.pos())
+        else {
             continue;
-        }
-        let re_pos = re_fset.position(c.pos());
-        let mapped_start =
-            ft.line_start(pkg_line as usize).0 as u32 + (re_pos.column as u32).saturating_sub(1);
+        };
+        let mapped_start = mapped.0 as u32;
         let mapped_end = mapped_start + (c.end().0 - c.pos().0) as u32;
         pending.push(Diagnostic {
             pos: mapped_start,
