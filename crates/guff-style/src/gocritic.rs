@@ -613,11 +613,12 @@ fn expr_text(expr: &Expr) -> Option<String> {
     }
 }
 
-/// Structural equality matching [`expr_text`] semantics (no String alloc).
+/// Structural equality after go-toolsmith's `astequal.Expr` (no String alloc).
 ///
-/// Variants that [`expr_text`] cannot print yield `false`. `StarExpr` and
-/// `UnaryExpr(MUL)` both print as `*x`, so they compare equal. Call ellipsis
-/// is ignored (not represented in [`expr_text`]).
+/// Function literals (which would need a statement comparator) and any variant
+/// without an arm yield `false`. `StarExpr` and `UnaryExpr(MUL)` compare equal,
+/// and call ellipsis is ignored — both inherited from when this followed
+/// [`expr_text`], which prints them alike.
 fn exprs_equal(a: &Expr, b: &Expr) -> bool {
     match (a, b) {
         (Expr::Ident(x), Expr::Ident(y)) => x.name == y.name,
