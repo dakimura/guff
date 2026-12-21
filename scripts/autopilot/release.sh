@@ -159,6 +159,8 @@ After merge the driver tags \`v$ver\` on the merge commit and updates the Homebr
     note "release: release.yml for v$ver ended '$concl', GitHub Release job '${rel_job:-missing}' (run $1); formula not updated"; return 1
   fi
   [[ "$concl" != success ]] && note "release: v$ver assets published, but release.yml ended '$concl' (run $1) — check the Docker jobs"
+  # Tell outside reporters whose merged fix this release carries (issues.py merged queued them).
+  issue_cmd "release v$ver" released --tag "v$ver" --git "$WT"
 
   # 4. formula / INSTALL.md PR.
   tmp="$(mktemp -d "$STATE/release-v$ver.XXXXXX")"

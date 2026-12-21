@@ -41,6 +41,8 @@
 #   AUTOPILOT_MAX_ITERS    default 10000
 #   AUTOPILOT_ITER_HOURS   wall-clock cap per iteration (default 5)
 #   AUTOPILOT_CI_HOURS     how long to wait for a PR's CI (default 3)
+#   AUTOPILOT_TRIAGE       0 disables the first answer to outside issues (triage-prompt.md)
+#   AUTOPILOT_TRIAGE_PER_DAY  triage sessions per day (default 10)
 set -uo pipefail
 
 # Call the real python3, not a version manager's shim. On macOS 26.2 every launch
@@ -109,10 +111,15 @@ tmo() {
 source "$SELF_DIR/release.sh"
 
 # Sleep in small steps so `stop` is honoured promptly.
+# $2 = "wake": also return early (0) when a triaged issue is waiting for a fix
+# (ISSUE-WAKE), so an idle or blocked driver starts a worker for it. Only the long
+# idle/blocked waits pass it — a short poll that returned early would spin.
 nap() {
   local end=$(( $(date +%s) + $1 ))
   while (( $(date +%s) < end )); do
     stopping && return 1
+    maybe_triage
+    [[ "${2:-}" == wake && -f "$STATE/ISSUE-WAKE" ]] && { log "issue waiting for a fix; waking"; return 0; }
     sleep 30
   done
   return 0
@@ -231,6 +238,7 @@ run_claude() {
     fi
     if [[ -f "$STATE/STOP-NOW" ]]; then kill -TERM "$pid" 2>/dev/null; break; fi
     battery_watch
+    [[ "$role" == worker ]] && maybe_triage
     sleep 15
   done
   wait "$pid" 2>/dev/null
@@ -347,7 +355,7 @@ start_scout() {  # $1 = pr being waited on
 # left #22 and #28 unmerged. After each worktree reset, adopt origin/main's copy
 # and re-exec (same pid, so the lock stays ours; drain_open_prs then runs again).
 RUN_FILES=(run.sh gate.sh signals.sh guard.py prompt.md review-prompt.md scout-prompt.md
-           release.sh update_formula.py human_issues.py)
+           release.sh update_formula.py human_issues.py issues.py triage-prompt.md)
 self_update() {
   local f changed=()
   for f in "${RUN_FILES[@]}"; do
@@ -519,6 +527,7 @@ else:
         sleep 5
         if [[ "$(tmo 60 gh pr view "$n" -R "$REPO" --json state --jq .state)" == "MERGED" ]]; then
           note "merged PR #$n ($branch) at ${head:0:10}"
+          [[ "$mode" != mech ]] && issue_cmd "merged #$n" merged --pr "$n"
           tmo 60 git -C "$MAIN" push -q origin --delete "$branch" 2>/dev/null || true
           return 0
         fi
@@ -544,6 +553,10 @@ main_health() {
   ( cd "$WT" && GATE_OUT="$out" AUTOPILOT_STATE="$STATE" "$RUN_DIR/gate.sh" --only build,regress ) > "$out/gate.out" 2>&1
   { printf '#sha\t%s\n#date\t%s\n' "$(git -C "$WT" rev-parse origin/main)" "$(date '+%F %T')"
     cat "$out/record.tsv" 2>/dev/null; } > "$STATE/main-health.tsv"
+  # The triage session reproduces reports with main's binary without building one.
+  if grep -q $'^build\tPASS' "$STATE/main-health.tsv" && [[ -x "$WT/target/release/guff" ]]; then
+    mkdir -p "$STATE/bin" && cp -f "$WT/target/release/guff" "$STATE/bin/guff-main"
+  fi
   if grep -q $'\tFAIL' "$STATE/main-health.tsv"; then
     note "main health: $(grep $'\tFAIL' "$STATE/main-health.tsv" | cut -f1 | tr '\n' ' ')FAIL on $(git -C "$WT" rev-parse --short origin/main) (logs $out)"
   fi
@@ -695,6 +708,139 @@ ingest_answers() {
   return 0
 }
 
+# ------------------------------------------------------ outside contributors' issues
+# Someone files an issue → within ~5 min (whatever the driver is doing: a worker, a CI
+# wait, an idle or blocked nap) the driver notices it (issues.py scan, no tokens) and
+# starts a read-only *triage* session (triage-prompt.md) that reproduces the report
+# with main's binary and the pinned golangci-lint, and drafts (1) a reply and (2) notes
+# for the worker. The driver posts the reply under the owner's account (issues.py post:
+# path/denylist/secret checks, per-issue and per-day caps, an automation footer),
+# opens a needs-human question when the issue needs a decision, and wakes an idle
+# driver when there is something to fix. The next worker takes the issue before P1
+# (prompt.md), says `Fixes #N`, and leaves a reply in $STATE/replies/N.md that the
+# driver posts; the merge and the release are announced on the issue by the driver.
+TRIAGE="${AUTOPILOT_TRIAGE:-1}"
+TRIAGE_PER_DAY="${AUTOPILOT_TRIAGE_PER_DAY:-10}"
+TRIAGE_PID="$STATE/issues/triage.pid"
+mkdir -p "$STATE/issues" "$STATE/replies"
+
+issue_cmd() {  # $1 what (for the note), then issues.py arguments
+  local what="$1" out; shift
+  if out="$(tmo 300 python3 "$RUN_DIR/issues.py" "$@" --repo "$REPO" --state "$STATE" 2>&1)"; then
+    [[ -n "$out" ]] && note "issue ($what): $out"
+    return 0
+  fi
+  note "issue ($what) failed: $out"
+  notify "issue step failed ($what) — see driver-notes"
+  return 1
+}
+
+triage_running() { local p; p="$(cat "$TRIAGE_PID" 2>/dev/null)"; [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null; }
+
+# Called from every wait of the driver; scans at most every 5 min, runs one triage at a time.
+maybe_triage() {
+  [[ "$TRIAGE" == 0 ]] && return 0
+  local stamp="$STATE/issues/.scanned" n f fails
+  [[ -f "$stamp" ]] && (( $(date +%s) - $(stat -f %m "$stamp") < 300 )) && return 0
+  touch "$stamp"
+  triage_running && return 0
+  (( $(spent_today) >= DAILY_USD )) && return 0
+  local today; today="$(grep -c "^$(date +%F).*	triage-#" "$STATE/iterations.tsv" 2>/dev/null)"
+  (( ${today:-0} >= TRIAGE_PER_DAY )) && return 0
+  for n in $(tmo 120 python3 "$RUN_DIR/issues.py" scan --repo "$REPO" --state "$STATE" 2>/dev/null \
+               | python3 -c 'import json,sys; [print(json.loads(l)["number"]) for l in sys.stdin if l.strip()]'); do
+    # A failed triage (limit, crash, refused post) is retried after an hour, twice at most.
+    f="$STATE/issues/$n.fail"
+    if [[ -f "$f" ]]; then
+      fails="$(wc -l < "$f" | tr -d ' ')"
+      (( fails >= 3 )) && continue
+      (( $(date +%s) - $(stat -f %m "$f") < 3600 )) && continue
+    fi
+    start_triage "$n"
+    return 0
+  done
+  return 0
+}
+
+start_triage() {  # $1 issue number
+  local n="$1" label logf prompt
+  label="triage-#$n-$(date +%Y%m%d-%H%M)"
+  logf="$STATE/issues/$label.jsonl"
+  prompt="$(render "$RUN_DIR/triage-prompt.md" "ISSUE=$n" "REPO=$REPO" "WT=$WT" "MAIN=$MAIN" \
+            "MEMORY_DIR=$MEMORY_DIR" "GUFF_BIN=$STATE/bin/guff-main")"
+  log "triage: issue #$n"
+  (
+    run_claude readonly "$prompt" "$logf" 2400 "${AUTOPILOT_MODEL:-}"
+    parse_session "$logf" "TRIAGE_DONE"
+    record_session "triage-#$n" "$logf"
+    finish_triage "$n" "$logf"
+  ) >> "$STATE/driver.log" 2>&1 &
+  echo $! > "$TRIAGE_PID"
+}
+
+finish_triage() {  # $1 issue, $2 log. Runs in the triage's background subshell.
+  local n="$1" d cls action out
+  if [[ "$RESULT_LINE" != TRIAGE_DONE* ]]; then
+    echo "$(date '+%F %T') $RESULT_KIND" >> "$STATE/issues/$n.fail"
+    note "triage of issue #$n ended without a result ($RESULT_KIND); retrying in 1h (log $2)"
+    return
+  fi
+  d="$(mktemp -d "$STATE/issues/triage-$n.XXXXXX")"
+  printf '%s\n' "$RESULT_TEXT" | python3 -c '
+import re, sys
+out, text = sys.argv[1], sys.stdin.read()
+def sec(name):
+    m = re.search(r"^=== " + name + r" ===[ \t]*\n(.*?)(?=^=== [A-Z]+ ===)", text, re.S | re.M)
+    return m.group(1).strip() if m else ""
+def field(name):
+    m = re.search(r"^" + name + r":\s*([a-z-]+)", text, re.M)
+    return m.group(1) if m else ""
+for k, v in (("class", field("TRIAGE_CLASS")), ("action", field("TRIAGE_ACTION")),
+             ("reply.md", sec("REPLY")), ("notes.md", sec("NOTES")), ("question.md", sec("QUESTION"))):
+    open(out + "/" + k, "w").write(v + "\n" if v else "")
+' "$d"
+  cls="$(tr -d '\n' < "$d/class")"; action="$(tr -d '\n' < "$d/action")"
+  case "$action" in fix|reply-only|human|silent) ;; *)
+    echo "$(date '+%F %T') bad action '$action'" >> "$STATE/issues/$n.fail"
+    note "triage of issue #$n: unknown action '$action' (log $2)"; return ;;
+  esac
+  { echo "<!-- $(basename "$2" .jsonl): $cls / $action -->"; cat "$d/notes.md"; } > "$STATE/issues/$n-triage.md"
+  if [[ "$action" != silent && -s "$d/reply.md" ]]; then
+    if ! issue_cmd "triage #$n" post --issue "$n" --file "$d/reply.md" --kind triage; then
+      echo "$(date '+%F %T') post refused" >> "$STATE/issues/$n.fail"
+      return   # the draft stays in $d for the owner
+    fi
+  fi
+  issue_cmd "triage #$n handled" handled --issue "$n" --class "$cls" --action "$action"
+  rm -f "$STATE/issues/$n.fail"
+  note "triage of issue #$n: $cls / $action"
+  case "$action" in
+    human)
+      if [[ -s "$d/question.md" ]] && out="$(python3 "$RUN_DIR/human_issues.py" ask --repo "$REPO" --file "$d/question.md" 2>&1)"; then
+        note "human question (issue #$n): $out"
+      fi
+      notify "issue #$n needs your decision ($cls)" ;;
+    fix) touch "$STATE/ISSUE-WAKE"; notify "issue #$n: answered; a worker will fix it" ;;
+    *)   notify "issue #$n answered ($cls)" ;;
+  esac
+}
+
+# Replies the worker left in $STATE/replies/<issue>.md (e.g. "the fix is up in #N").
+post_worker_replies() {  # $1 label
+  local f n
+  for f in "$STATE"/replies/*.md; do
+    [[ -f "$f" ]] || continue
+    n="$(basename "$f" .md)"
+    [[ "$n" =~ ^[0-9]+$ ]] || { mv -f "$f" "$STATE/replies/bad-$1-$(basename "$f")"; continue; }
+    mkdir -p "$STATE/replies/posted" "$STATE/replies/failed"
+    if issue_cmd "worker reply #$n" post --issue "$n" --file "$f" --kind worker; then
+      mv -f "$f" "$STATE/replies/posted/$1-$n.md"
+    else
+      mv -f "$f" "$STATE/replies/failed/$1-$n.md"
+    fi
+  done
+}
+
 # Sleep up to $1 seconds, waking early on STOP (→ 1) or a new HUMAN-DECISION (→ 0),
 # whether written into the journal by hand or answered on an issue (checked every 5 min).
 nap_for_human() {
@@ -703,6 +849,8 @@ nap_for_human() {
     stopping && return 1
     (( n++ % 10 == 0 )) && ingest_answers
     (( $(human_decisions) > h0 )) && { log "new HUMAN-DECISION; resuming"; return 0; }
+    maybe_triage
+    [[ -f "$STATE/ISSUE-WAKE" ]] && { log "issue waiting for a fix; resuming"; return 0; }
     sleep 30
   done
   return 0
@@ -790,6 +938,7 @@ loop() {
     label="iter-$(date +%Y%m%d-%H%M)"
     logf="$STATE/logs/$label.jsonl"
     reset_worktree || { note "worktree reset failed"; nap 600 || break; continue; }
+    rm -f "$STATE/ISSUE-WAKE"
     self_update
     target_hygiene
     status "$label running (worker log $logf)"
@@ -802,6 +951,7 @@ loop() {
     # The scout's brief was for this iteration; it is stale now.
     [[ -f "$STATE/next-task.md" ]] && mv -f "$STATE/next-task.md" "$STATE/scout/used-$label.md"
     (( $(needs_human_count) > nh0 )) && notify "NEEDS-HUMAN in journal ($label)"
+    post_worker_replies "$label"
     if [[ "$RESULT_KIND" == blocked ]]; then
       ask_human "$label" "$(printf '%s' "$RESULT_LINE" | sed -E 's/^.*AUTOPILOT_RESULT:[[:space:]]*blocked[[:space:]]*//')"
     else
@@ -835,7 +985,7 @@ loop() {
       no-task)
         fails=0; idle=$((idle + 1))
         status "idle (no task) — next check in $(( idle * 2 ))h"
-        nap $(( idle > 6 ? 43200 : idle * 7200 )) || break ;;
+        nap $(( idle > 6 ? 43200 : idle * 7200 )) wake || break ;;
       blocked)
         # Blocked means a human must act; asking again changes nothing. Back off
         # (1h, 2h, …), wake early on a new HUMAN-DECISION, and give up after
