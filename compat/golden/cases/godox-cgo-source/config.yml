@@ -1,0 +1,27 @@
+# Golden case: golangci-lint's godox wrapper takes the `//line`-adjusted line
+# godox computed (`fset.Position(c.Pos())`), shifts it by the package
+# clause's `//line` offset (`goanalysis.AdjustPos`) and reports
+# `f.LineStart(line) + column` in the pass's file. In a cgo package the pass
+# holds cmd/cgo's cooked copy, whose `//line` sits a few lines above the
+# package clause, so this lands back on the source line; guff took the line
+# start of the adjusted line itself and reported every finding in a cgo file a
+# few lines up. A file whose package clause names no `.go` file at all is
+# skipped (`goanalysis.GetGoFilePosition`). Shapes: line and block comments
+# and a trailing comment in a cgo file, a second cgo file, a plain file in the
+# cgo package, a package clause under `//line grammar.y:1` (checked, at the
+# physical lines), under `//line other.go:20` (shifted back), and `//line`
+# directives further down a file (upstream's report moves off the comment).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godox
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

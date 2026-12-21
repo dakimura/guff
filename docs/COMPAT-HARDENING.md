@@ -40783,6 +40783,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: ファイル名を上流と同じ方法で決め、名前が違うファイルは元ソースを pass の FileSet にパースし直す（V9-111 の perf 変更と同じ PR。通常ファイルは load の木を使う）。
 - **golden**: `dupl-loaded-ast`（10 keys、2.16.0）。main は missing 3・extra 3（cg の 3 件すべて）、新版は 10/10。node_exporter は dupl だけの config で上流と一致（9 件）。
 
+### 2026-12-21 — godox・nestif: 報告行を AdjustPos で求める（cgo で数行上にずれていた）。misspell・goheader は一致を確認
+- **欠陥**: 上流の godox・nestif の wrapper は、linter が `fset.Position`（`//line` 適用後）で出した行に package 句の `//line` のずれ（`goanalysis.AdjustPos`）を足し、pass のファイルの `LineStart` で報告する。guff は適用後の行をそのまま pass のファイルの行として `LineStart` していた。そのため、cgo の cooked ファイルでは、`//line` より上のヘッダ行の数（3 行）だけ、全 finding が上にずれた。package 句が `.go` でない名前を指すファイルの skip（`GetGoFilePosition`）も無かった。
+- **修正**: `guff_analysis::golinters::go_file_position`／`adjusted_line_start` を足し、godox と nestif をこれに乗せた。godox はコメントをバイトオフセットで持ち、上流と同じく「適用後の行＋shift の行頭＋適用後の列」で報告する。
+- **golden**: `godox-cgo-source`（12 keys）・`nestif-cgo-source`（8 keys、min-complexity 2）。fixture は `crates/guff-analysis/tests/testdata/go-file-position`。形は、cgo ファイルの行・block・行末コメント、2 本目の cgo ファイル、cgo package の通常ファイル、`//line grammar.y:1`（物理行で検査）、`//line other.go:20`（ずれを戻す）、ファイル途中の `//line`（上流の報告がコメントから外れる。`.txt` 領域の nestif は 6 行目に出る）。scratch では main は cgo ファイルの 11 件すべてが 3 行上だった。新版は 20/20。
+- **確認のみ**: misspell・goheader は cgo でも上流と一致した（uniq-by-line: false で測定。既定の uniq-by-line では godox と同じ行の misspell が消えるので、一見ずれて見える）。上流は `//line x.txt:100` のように範囲外の行を指すと godox で panic する（guff は skip）。
+
 ### 2026-12-21 — nolint: cgo ファイルの `//nolint` を元の `x.go` で索引する
 - **欠陥**: 上流の nolint filter は issue のパスのファイルを `parser.ParseFile` する（`getOrCreateFileData`）。cgo では、このパスは cooked の `//line` が指す元の `x.go` になる。nolintlint も cooked のコメントを `//line` 適用後の位置で報告するので、上流ではどちらも元ファイルの行と桁で一致する。guff の `NolintIndex` は `compiled_go_files`（build cache の cooked、名前が `.go` でない）を cache パスで索引していたので、issue と一致しなかった。その結果、cgo ファイルの `//nolint` は全 linter で何も抑制せず、unused も malformed も報告されなかった。
 - **修正**: `has_cgo` の package では、package 句の `//line` 適用後の名前が別の `.go` を指す compiled ファイルについて、その元ファイルを読んで、その名前で索引する（`cgo_original`）。`_cgo_gotypes.go` 相当（`//line` が無い）はそのまま扱う。cooked ファイルは package 句の行までしか読まず、パスごとに 1 回だけ判定する（warm では本来開かないファイルで、`_cgo_gotypes.go` は大きな C ヘッダで MB 級になるため）。nolintlint の出力順は上流の `CompiledGoFiles` に揃え、同じディレクトリでは通常ファイル → cgo ファイル（名前順）にした。fix は付けない。上流の fix は cooked のオフセットを元ファイルに当てる（scratch で json の `TextEdits.Pos` が元ファイルの長さを超えることを確認した）。
