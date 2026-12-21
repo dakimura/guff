@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+decls.go  crates/guff-style/tests/testdata/wsl_v5-comment-scan/decls.go
+linedir.go  crates/guff-style/tests/testdata/wsl_v5-comment-scan/linedir.go

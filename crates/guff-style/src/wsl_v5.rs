@@ -16,10 +16,14 @@
 //! - Deferred calls run in upstream's order (`checkAppend` after `checkAssign`,
 //!   `checkAfter*` last, the labeled statement after the label).
 //!
-//! The pass AST carries no comments, so the file is re-parsed with comments
-//! once ([`comments::reparse_with_comments`]) for `w.file.Comments` and for the
-//! `ValueSpec.Doc`/`Comment` that `asGenDeclWithValueSpecs` reads.
+//! The pass AST carries no comments. `w.file.Comments` comes from a scan of
+//! the file's bytes ([`comments::scanned_file_comments`], grouped as the
+//! parser groups them); the `ValueSpec.Doc`/`Comment` that
+//! `asGenDeclWithValueSpecs` reads comes from a comment-bearing re-parse
+//! ([`comments::reparse_with_comments`]), made only when a declaration it asks
+//! about has a comment on one of its lines (PERF_TASKS_V9 §V9-115).
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
@@ -153,10 +157,12 @@ struct ErrIface {
 struct Wsl<'a, 'p> {
     pass: &'a Pass<'p>,
     file: Arc<PosFile>,
+    /// The pass AST of the file, re-parsed for [`Self::commented_specs`].
+    ast_file: &'a guff::ast::File,
     comments: Vec<CommentGroupPos>,
     /// Start positions (pass `FileSet`) of `ValueSpec`s with a `Doc` or
-    /// `Comment` in the comment-bearing re-parse.
-    commented_specs: HashSet<i64>,
+    /// `Comment` in the comment-bearing re-parse; built on first use.
+    commented_specs: OnceCell<HashSet<i64>>,
     config: &'a WslV5Options,
     skip: &'a HashSet<u32>,
     err_iface: &'a mut Option<ErrIface>,
@@ -200,6 +206,33 @@ fn has_selector_call(node: NodeRef<'_>, names: &[&str]) -> bool {
         }
     });
     found
+}
+
+/// Start positions (pass `FileSet`) of the `ValueSpec`s of `file` with a
+/// `Doc` or `Comment` in the comment-bearing re-parse; empty when it fails.
+fn commented_specs(pass: &Pass<'_>, file: &guff::ast::File) -> HashSet<i64> {
+    let mut out = HashSet::new();
+    let Some(r) = comments::reparse_with_comments(pass, file) else {
+        return out;
+    };
+    // go/parser hands an ungrouped declaration's spec a nil Doc
+    // (`f(nil, keyword, 0)`; the lead comment is the GenDecl's), while guff's
+    // parser copies the GenDecl doc onto that spec — so a spec's own Doc only
+    // counts inside parentheses.
+    preorder_prune(NodeRef::File(&r.file), |n| {
+        if let NodeRef::GenDecl(g) = n {
+            let grouped = g.lparen.is_valid();
+            for spec in &g.specs {
+                if let Spec::ValueSpec(vs) = spec {
+                    if (grouped && vs.doc.is_some()) || vs.comment.is_some() {
+                        out.insert(r.rebase(value_spec_pos(vs)).0);
+                    }
+                }
+            }
+        }
+        true
+    });
+    out
 }
 
 fn gen_decl_of(n: &Stmt) -> Option<&GenDecl> {
@@ -1393,13 +1426,28 @@ impl<'a, 'p> Wsl<'a, 'p> {
 
     /// `asGenDeclWithValueSpecs`.
     fn as_gen_decl_with_value_specs(&self, n: Option<&'a Stmt>) -> Option<&'a GenDecl> {
-        let g = gen_decl_of(n?)?;
+        let stmt = n?;
+        let g = gen_decl_of(stmt)?;
+        if !g.specs.iter().all(|s| matches!(s, Spec::ValueSpec(_))) {
+            return None;
+        }
+        // A spec's `Doc` (inside the parentheses) or `Comment` (after it on its
+        // line) lies on the declaration's lines; with no comment there, no
+        // spec has either and the re-parse is not needed.
+        let (first, last) = (self.line_for(stmt.pos()), self.line_for(stmt.end()));
+        let near = self
+            .comments
+            .iter()
+            .any(|cg| self.line_for(cg.pos) <= last && self.line_for(cg.end) >= first);
+        if !near {
+            return Some(g);
+        }
+        let commented = self.commented_specs.get_or_init(|| commented_specs(self.pass, self.ast_file));
         for spec in &g.specs {
-            let Spec::ValueSpec(vs) = spec else {
-                return None;
-            };
-            if self.commented_specs.contains(&value_spec_pos(vs).0) {
-                return None;
+            if let Spec::ValueSpec(vs) = spec {
+                if commented.contains(&value_spec_pos(vs).0) {
+                    return None;
+                }
             }
         }
         Some(g)
@@ -1640,46 +1688,24 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             }
 
             let mut comments_out: Vec<CommentGroupPos> = Vec::new();
-            let mut commented_specs: HashSet<i64> = HashSet::new();
-            if let Some(r) = comments::reparse_with_comments(pass_ref, file) {
-                for cg in &r.file.comments {
-                    let list: Vec<CommentPos> = cg
-                        .list
-                        .iter()
-                        .map(|c| {
-                            let p = r.rebase(c.slash);
-                            CommentPos { pos: p, end: Pos(p.0 + c.text.len() as i64) }
-                        })
-                        .collect();
-                    let (Some(f), Some(l)) = (list.first(), list.last()) else {
-                        continue;
-                    };
-                    comments_out.push(CommentGroupPos { pos: f.pos, end: l.end, list });
-                }
-                // go/parser hands an ungrouped declaration's spec a nil Doc
-                // (`f(nil, keyword, 0)`; the lead comment is the GenDecl's),
-                // while guff's parser copies the GenDecl doc onto that spec —
-                // so a spec's own Doc only counts inside parentheses.
-                preorder_prune(NodeRef::File(&r.file), |n| {
-                    if let NodeRef::GenDecl(g) = n {
-                        let grouped = g.lparen.is_valid();
-                        for spec in &g.specs {
-                            if let Spec::ValueSpec(vs) = spec {
-                                if (grouped && vs.doc.is_some()) || vs.comment.is_some() {
-                                    commented_specs.insert(r.rebase(value_spec_pos(vs)).0);
-                                }
-                            }
-                        }
-                    }
-                    true
-                });
+            for cg in comments::scanned_file_comments(pass_ref, file).unwrap_or_default() {
+                let list: Vec<CommentPos> = cg
+                    .list
+                    .iter()
+                    .map(|c| CommentPos { pos: c.slash, end: Pos(c.slash.0 + c.text.len() as i64) })
+                    .collect();
+                let (Some(f), Some(l)) = (list.first(), list.last()) else {
+                    continue;
+                };
+                comments_out.push(CommentGroupPos { pos: f.pos, end: l.end, list });
             }
 
             let mut w = Wsl {
                 pass: pass_ref,
                 file: pfile,
+                ast_file: file,
                 comments: comments_out,
-                commented_specs,
+                commented_specs: OnceCell::new(),
                 config: &options,
                 skip: &skip,
                 err_iface: &mut err_iface,
@@ -1752,6 +1778,67 @@ mod tests {
         assert!(!o.allow_whole_block);
         assert_eq!(o.branch_max_lines, 2);
         assert_eq!(o.cuddle_max_statements, 1);
+    }
+
+    /// The re-parse for `commented_specs` is skipped when no scanned comment
+    /// group touches a declaration's lines (V9-115). Every declaration
+    /// statement of the golden fixtures with a spec that has a `Doc` (grouped)
+    /// or `Comment` in the comment-bearing parse must have one there.
+    #[test]
+    fn commented_specs_always_have_a_comment_on_their_lines() {
+        use guff::parser::{parse_file, PARSE_COMMENTS};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/testdata/wsl_v5-comment-scan");
+        let mut checked = 0;
+        let mut commented = 0;
+        for name in ["decls.go", "linedir.go"] {
+            let src = std::fs::read(dir.join(name)).unwrap();
+            let fset = guff::FileSet::new();
+            let f = parse_file(&fset, name, &src, PARSE_COMMENTS).unwrap();
+            let pf = fset.file(f.package).unwrap();
+            let line = |p: Pos| pf.line_for(p, false);
+            let sset = guff::FileSet::new();
+            let sfile = sset.add_file(name, sset.base(), src.len() as i64);
+            let scanned: Vec<Vec<(i64, usize)>> = guff::scanner::comment_groups(&sfile, &src)
+                .iter()
+                .map(|g| g.iter().map(|c| (c.offset as i64, c.text.len())).collect())
+                .collect();
+            // The scan groups exactly as the parse does, comment by comment.
+            let parsed: Vec<Vec<(i64, usize)>> = f
+                .comments
+                .iter()
+                .map(|g| g.list.iter().map(|c| (pf.offset(c.slash), c.text.len())).collect())
+                .collect();
+            assert_eq!(scanned, parsed, "{name}");
+            let groups: Vec<(i64, i64)> = scanned
+                .iter()
+                .map(|g| {
+                    let (a, b) = (g[0], g[g.len() - 1]);
+                    (line(pf.pos(a.0)), line(pf.pos(b.0 + b.1 as i64)))
+                })
+                .collect();
+            preorder_prune(NodeRef::File(&f), |n| {
+                if let NodeRef::DeclStmt(d) = n {
+                    let Decl::GenDecl(g) = &d.decl else { return true };
+                    checked += 1;
+                    let grouped = g.lparen.is_valid();
+                    let has = g.specs.iter().any(|s| match s {
+                        Spec::ValueSpec(vs) => (grouped && vs.doc.is_some()) || vs.comment.is_some(),
+                        _ => false,
+                    });
+                    if has {
+                        commented += 1;
+                        let (first, last) = (line(d.decl.pos()), line(d.decl.end()));
+                        assert!(
+                            groups.iter().any(|&(s, e)| s <= last && e >= first),
+                            "{name}:{first}: commented spec with no comment on its lines"
+                        );
+                    }
+                }
+                true
+            });
+        }
+        assert!(checked > 30 && commented >= 8, "checked {checked}, commented {commented}");
     }
 
     #[test]
