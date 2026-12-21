@@ -1,0 +1,308 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh gocritic-wrapperfunc
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/gocritic-wrapperfunc/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/prefer_fprint.go
++++ b/prefer_fprint.go
+@@ -20,29 +20,29 @@
+ func (*sw) WriteString(s string) (int, error) { return 0, nil }
+ 
+ func fprintShapes(w io.Writer, ws []io.Writer, x, y int, b *bytes.Buffer, s *sw) {
+-	_, _ = io.WriteString(w, fmt.Sprint(x))
+-	_, _ = io.WriteString(w, fmt.Sprintf("%d", x))
+-	_, _ = io.WriteString(w, fmt.Sprintln(x, y))
+-	_, _ = io.WriteString(w, fmt.Sprint())
+-	_, _ = io.WriteString(ws[0], fmt.Sprint(x))
+-	_, _ = io.WriteString(ws[1:][0], fmt.Sprint(x))
+-	_, _ = io.WriteString(w, fmt.Sprintf("%d %d",
++	_, _ = fmt.Fprint(w, x)
++	_, _ = fmt.Fprintf(w, "%d", x)
++	_, _ = fmt.Fprintln(w, x, y)
++	_, _ = fmt.Fprint(w)
++	_, _ = fmt.Fprint(ws[0], x)
++	_, _ = fmt.Fprint(ws[1:][0], x)
++	_, _ = fmt.Fprintf(w, "%d %d",
+ 		x,
+-		y))
+-	_, _ = io.WriteString(w, fmt.Sprintf("%d" /* c */, x+y))
+-	_, _ = io.WriteString(w, fmt.Sprintf("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa %d", x))
++		y)
++	_, _ = fmt.Fprintf(w, "%d" /* c */, x+y)
++	_, _ = fmt.Fprintf(w, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa %d", x)
+ 	_, _ = (io.WriteString)(w, fmt.Sprint(x))
+-	_, _ = b.WriteString(fmt.Sprintf("%d" /* c */, x))
+-	_, _ = s.WriteString(fmt.Sprint())
+-	_, _ = ws[0].Write([]byte(fmt.Sprint(x)))
++	_, _ = fmt.Fprintf(b, "%d" /* c */, x)
++	_, _ = fmt.Fprint(s)
++	_, _ = fmt.Fprint(ws[0], x)
+ }
+ 
+ func stringWriterShapes(s string, b bytes.Buffer, bs []bytes.Buffer, p *struct{ buf bytes.Buffer }) {
+-	_, _ = io.WriteString(&b, s)
+-	_, _ = io.WriteString(&bs[0], s)
+-	_, _ = io.WriteString(&p.buf, s+"x")
++	_, _ = b.WriteString(s)
++	_, _ = bs[0].WriteString(s)
++	_, _ = p.buf.WriteString(s + "x")
+ 	_, _ = b.Write([]byte(s +
+ 		"x"))
+-	_, _ = io.WriteString(&b, s+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
++	_, _ = b.WriteString(s + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+ 	_, _ = (io.WriteString)(&b, s)
+ }
+--- a/wrapperfunc.go
++++ b/wrapperfunc.go
+@@ -20,49 +20,48 @@
+ 	"image"
+ 	"image/draw"
+ 	"net/http"
++	"strings"
+ 	str "strings"
+-	"strings"
+ 	"sync"
++	"unicode"
+ 	u "unicode"
+-	"unicode"
+ )
+ 
+ func containsShapes(s, t string, r rune, b, c []byte) []bool {
+ 	return []bool{
+-		strings.Index(s, t) >= 0,
+-		strings.Index(s, t) != -1,
+-		strings.IndexAny(s, t) >= 0,
+-		strings.IndexAny(s, t) != -1,
+-		strings.IndexRune(s, r) >= 0,
+-		strings.IndexRune(s, r) != -1,
+-		bytes.Index(b, c) >= 0,
+-		bytes.Index(b, []byte("x")) != -1,
+-		bytes.IndexAny(b, t) >= 0,
+-		bytes.IndexAny(b, "xy") != -1,
+-		bytes.IndexRune(b, r) >= 0,
+-		bytes.IndexRune(b, 'x') != -1,
+-		str.Index(s, t) >= 0,
++		strings.Contains(s, t),
++		strings.Contains(s, t),
++		strings.ContainsAny(s, t),
++		strings.ContainsAny(s, t),
++		strings.ContainsRune(s, r),
++		strings.ContainsRune(s, r),
++		bytes.Contains(b, c),
++		bytes.Contains(b, []byte("x")),
++		bytes.ContainsAny(b, t),
++		bytes.ContainsAny(b, "xy"),
++		bytes.ContainsRune(b, r),
++		bytes.ContainsRune(b, 'x'),
++		strings.Contains(s, t),
+ 		(strings.Index(s, t)) >= 0,
+ 		strings.Index(s, t) >= (0),
+ 		0 <= strings.Index(s, t),
+ 		strings.Index(s, t) > -1,
+ 		strings.Index(s, t) == -1,
+ 		strings.Index(s, t) < 0,
+-		strings.Index(s, t) >= 0x0,
+-		strings.Index(s, t) != - 1,
+-		strings.Index(s,t)>=0,
+-		strings.Index(s, "x") >= 0 && strings.Index(s, "y") != -1,
+-		strings.Index(strings.ToLower(s), strings.ToLower("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")) >= 0,
+-		strings.Index(s,
+-			t) >= 0,
+-		strings.Index(s, t /* c */) != -1,
++		strings.Contains(s, t),
++		strings.Contains(s, t),
++		strings.Contains(s, t),
++		strings.Contains(s, "x") && strings.Contains(s, "y"),
++		strings.Contains(strings.ToLower(s), strings.ToLower("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")),
++		strings.Contains(s, t),
++		strings.Contains(s, t),
+ 		strings.LastIndex(s, t) >= 0,
+ 		strings.IndexByte(s, 'x') >= 0,
+ 	}
+ }
+ 
+ func inIf(s string) int {
+-	if strings.Index(s, "x") >= 0 {
++	if strings.Contains(s, "x") {
+ 		return 1
+ 	}
+ 	if i := strings.Index(s, "y"); i != -1 {
+@@ -93,8 +92,7 @@
+ 	draw.DrawMask(dst, r, src, sp, nil, image.Point{0, 0}, draw.Over)
+ 	draw.DrawMask(dst, r, src, sp, nil, image.ZP, draw.Over)
+ 	draw.DrawMask(dst, r, src, sp, (nil), image.Point{}, draw.Over)
+-	draw.DrawMask(dst, r, src, sp, nil, image.Point{
+-	}, draw.Over)
++	draw.DrawMask(dst, r, src, sp, nil, image.Point{}, draw.Over)
+ }
+ 
+ const minusOne = -1
+@@ -102,7 +100,7 @@
+ func existing(s string, b []byte, wg *sync.WaitGroup, buf *bytes.Buffer, n int) {
+ 	_ = strings.SplitN(s, ",", -1)
+ 	_ = strings.SplitN(s, ",", minusOne)
+-	_ = strings.SplitN(s, ",", - 1)
++	_ = strings.SplitN(s, ",", -1)
+ 	_ = strings.SplitN(s, ",", -0x1)
+ 	_ = str.SplitN(s, ",", -1)
+ 	_ = strings.Replace(s, "a", "b", -1)
+@@ -114,7 +112,7 @@
+ 	_ = bytes.SplitN(b, []byte("."), minusOne)
+ 	wg.Add(-1)
+ 	wg.Add(minusOne)
+-	wg.Add(- 1)
++	wg.Add(-1)
+ 	buf.Truncate(0)
+ 	buf.Truncate(0x0)
+ 	_ = http.HandlerFunc(http.NotFound)
+@@ -140,7 +138,7 @@
+ 	var wg sync.WaitGroup
+ 	wg.Add(-1)
+ 	wg.Add(minusOne)
+-	wg.Add(- 1)
++	wg.Add(-1)
+ 	wg.Add(-0x1)
+ 	var buf bytes.Buffer
+ 	buf.Truncate(0)
+--- a/wrapperfunc_cut.go
++++ b/wrapperfunc_cut.go
+@@ -13,75 +13,57 @@
+ 
+ func cutShapes(s string) (string, string) {
+ 	var x, y string
+-	i := strings.Index(s, "=")
+-	x, y = s[:i], s[i+1:]
++	x, y, _ = strings.Cut(s, "=")
+ 	return x, y
+ }
+ 
+ func cutShapes2(s string) (x, y string) {
+-	if i := strings.Index(s, "="); i != -1 {
+-		x, y = s[:i], s[i+1:]
+-	}
++	if x, y, ok = strings.Cut(s, "="); ok { ... }
+ 	return
+ }
+ 
+ type pair struct{ a, b string }
+ 
+ func cutMore(s, t string, ch chan int, p *pair) (x, y string) {
+-	i := strings.Index(s, "=")
+-	fmt.Println(i)
+-	x, y = s[:i], s[i+1:]
++	x, y, _ = strings.Cut(s, "=")
+ 
+-	j := strings.Index(t, ":")
+-	x = t[:j]
+-	fmt.Println(x)
+-	y = t[j+1:]
++	x, y, _ = strings.Cut(t, ":")
+ 
+ 	k := strings.Index(s, ",")
+ 	y = s[k+1:]
+ 	x = s[:k]
+ 
+ 	a := strings.Index(s, "a")
+-	b := strings.Index(s, "b")
+-	x, y = s[:b], s[b+1:]
++	x, y, _ = strings.Cut(s, "b")
+ 	_ = a
+ 
+-	c := strings.Index(s, "c")
+-	x, y = t[:c], s[c+1:]
+-	x, y = s[:c], s[c+2:]
+-	x, y = s[:c], s[c+0x1:]
++	x, y, _ = strings.Cut(s, "c")
+ 
+-	d := str.Index(p.a, "d")
+-	p.b, y = p.a[:d], p.a[d+1:]
++	p.b, y, _ = strings.Cut(p.a, "d")
+ 
+ 	e := strings.Index(s, "e")
+ 	x2, y2 := s[:e], s[e+1:]
+ 	_, _ = x2, y2
+ 
+-	f := strings.Index(s, "f")
+-	x, y = s[:f], s[f+1:]
++	x, y, _ = strings.Cut(s, "f")
+ 	x, y = s[:f], s[f+1:]
+ 
+ 	switch {
+ 	case len(s) > 0:
+-		m := strings.Index(s, "m")
+-		x, y = s[:m], s[m+1:]
++		x, y, _ = strings.Cut(s, "m")
+ 	}
+ 	select {
+ 	case <-ch:
+-		n := strings.Index(s, "n")
+-		x, y = s[:n], s[n+1:]
++		x, y, _ = strings.Cut(s, "n")
+ 	default:
+ 	}
+ 	for range 3 {
+ 		o := strings.Index(s, "o")
+ 		x, y = (s)[:o], s[o+1:]
+-		q := strings.Index(s, "q")
+-		_, y = s[:q], s[q+1:]
++		_, y, _ = strings.Cut(s, "q")
+ 	}
+ 	func() {
+-		r := strings.Index(s, "r")
+-		x, y = s[:r], s[r+1:]
++		x, y, _ = strings.Cut(s, "r")
+ 	}()
+ 	long := strings.Index(s+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "=")
+ 	x, y = (s+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")[:long], s[long+1:]
+@@ -89,16 +71,8 @@
+ }
+ 
+ func cutIf(s string) (x, y string) {
+-	if i := strings.Index(s, "="); i >= 0 {
+-		x, y = s[:i], s[i+1:]
+-	}
+-	if i := strings.Index(s, "="); i != -1 {
+-		fmt.Println(i)
+-		x = s[:i]
+-		fmt.Println(x)
+-		y = s[i+1:]
+-		fmt.Println(y)
+-	}
++	if x, y, ok = strings.Cut(s, "="); ok { ... }
++	if x, y, ok = strings.Cut(s, "="); ok { ... }
+ 	if i := strings.Index(s, "="); i >= 0 {
+ 		x = s[:i]
+ 		y = s[i+1:]
+@@ -116,24 +90,15 @@
+ 	if i := strings.Index(s, "="); -1 != i {
+ 		x, y = s[:i], s[i+1:]
+ 	}
+-	if j := strings.Index(s, "="); j != - 1 {
+-		y = s[j+1:]
+-		x = s[:j]
+-		x = s[:j]
+-		y = s[j+1:]
+-	}
++	if x, y, ok = strings.Cut(s, "="); ok { ... }
+ 	if i := strings.IndexByte(s, '='); i >= 0 {
+ 		x, y = s[:i], s[i+1:]
+ 	}
+-	if i := strings.Index(s, "="); i >= 0 {
+-		x, y = s[:i], s[i+1:]
+-		x, y = s[:i], s[i+1:]
+-	}
++	if x, y, ok = strings.Cut(s, "="); ok { ... }
+ 	return
+ }
+ 
+ func cutLong(s string) (x, y string) {
+-	l := strings.Index(strings.TrimSpace(s+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "=")
+-	x, y = strings.TrimSpace(s+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")[:l], strings.TrimSpace(s+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")[l+1:]
++	x, y, _ = strings.Cut(strings.TrimSpace(s+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "=")
+ 	return
+ }

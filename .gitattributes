@@ -17,3 +17,9 @@ crates/guff-comment/tests/testdata/dupword-groups/crlf.go -text
 crates/guff-style/tests/testdata/goheader-scan/crlf*.go -text
 # revive comment-scan golden fixtures: CRLF on purpose, keep bytes as written.
 crates/guff-revive/tests/testdata/revive/comment-scan/*/crlf.go -text
+# gocritic ruleguard fixtures: messages quote multi-line source as written, and
+# the unit test compares them with the golden case, so both stay LF.
+crates/guff-style/tests/testdata/gocritic/wrapperfunc*.go text eol=lf
+crates/guff-style/tests/testdata/gocritic/offby1_stmts.go text eol=lf
+crates/guff-style/tests/testdata/gocritic/prefer_fprint*.go text eol=lf
+compat/golden/cases/gocritic-wrapperfunc/expected.golden text eol=lf

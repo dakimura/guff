@@ -1,0 +1,10 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# The same fixtures the Rust unit test gocritic_wrapper_func_rules reads.
+wrapperfunc.go      crates/guff-style/tests/testdata/gocritic/wrapperfunc.go
+wrapperfunc_cut.go  crates/guff-style/tests/testdata/gocritic/wrapperfunc_cut.go
+offby1_stmts.go     crates/guff-style/tests/testdata/gocritic/offby1_stmts.go
+wrapperfunc_overlap.go  crates/guff-style/tests/testdata/gocritic/wrapperfunc_overlap.go
+prefer_fprint.go          crates/guff-style/tests/testdata/gocritic/prefer_fprint.go
+prefer_fprint_overlap.go  crates/guff-style/tests/testdata/gocritic/prefer_fprint_overlap.go

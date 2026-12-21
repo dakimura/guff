@@ -19,3 +19,14 @@ func Split(s, sep []byte) [][]byte              { return nil }
 func SplitAfter(s, sep []byte) [][]byte         { return nil }
 func SplitAfterN(s, sep []byte, n int) [][]byte { return nil }
 func ReplaceAll(s, old, new []byte) []byte      { return s }
+
+// wrapperFunc's comparison, Map and Truncate rules.
+func IndexAny(s []byte, chars string) int          { return -1 }
+func IndexRune(s []byte, r rune) int               { return -1 }
+func Map(mapping func(rune) rune, s []byte) []byte { return s }
+
+type Buffer struct{}
+
+func (b *Buffer) Truncate(n int)                   {}
+func (b *Buffer) Write(p []byte) (int, error)       { return 0, nil }
+func (b *Buffer) WriteString(s string) (int, error) { return 0, nil }

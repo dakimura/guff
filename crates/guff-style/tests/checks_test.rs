@@ -12886,3 +12886,115 @@ fn modernize_fix_edits_are_split_and_ordered_like_upstream() {
     assert_eq!(sb[0][1], r#"" string" => " strings.Builder""#, "{sb:?}");
     assert_eq!(sb[0][2], r#""" => """#, "{sb:?}");
 }
+
+/// gocritic's ruleguard rules over `strings.Index` and friends, file by file,
+/// against the golden case `gocritic-wrapperfunc` (golangci-lint 2.16.0, which
+/// is where these fixtures were measured):
+///
+/// * **`wrapperFunc`**: guff had the SplitN / Replace / Add / Truncate /
+///   HandlerFunc arms only, and matched their `-1` / `0` by constant value
+///   where gogrep matches a literal. The `strings.Map` / `bytes.Map`,
+///   `draw.DrawMask`, `Index(…) >= 0` → `Contains` and the two `strings.Cut`
+///   rules were missing, and long captures were never cut to `<...>`.
+/// * **`offBy1`**: the two statement-pair rules
+///   (`$i := strings.Index($s, $_); $_ = $s[:$i]`) were missing.
+/// * **`preferFprint`** / **`preferStringWriter`**: `io.WriteString(w,
+///   fmt.Sprint*(…))` had no fix, and both re-printed their captures where
+///   ruleguard quotes the source (and cuts it to `<...>` past 95 bytes).
+///
+/// Every Suggest rule's fix replaces the whole match with the suggestion
+/// itself, untruncated.
+#[test]
+fn gocritic_wrapper_func_and_off_by1_stmt_rules_match_golden() {
+    let golden = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../compat/golden/cases/gocritic-wrapperfunc/expected.golden"),
+    )
+    .expect("golden case gocritic-wrapperfunc");
+    let checkers = ["wrapperFunc: ", "offBy1: ", "preferFprint: ", "preferStringWriter: "];
+    let mut total = 0;
+    for file in [
+        "wrapperfunc.go",
+        "wrapperfunc_cut.go",
+        "wrapperfunc_overlap.go",
+        "offby1_stmts.go",
+        "prefer_fprint.go",
+        "prefer_fprint_overlap.go",
+    ] {
+        let mut want: Vec<(i64, i64, String)> = golden
+            .lines()
+            .map(|l| l.trim_end_matches('\r'))
+            .filter(|l| !l.starts_with('#'))
+            .filter_map(|l| {
+                let mut parts = l.splitn(6, ':');
+                let (f, line, col, _linter, _sev, text) =
+                    (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+                (f == file && checkers.iter().any(|c| text.starts_with(c)))
+                    .then(|| (line.parse().unwrap(), col.parse().unwrap(), text.to_string()))
+            })
+            .collect();
+        want.sort();
+        assert!(!want.is_empty(), "{file}: golden has no keys for it");
+
+        let pkg = support::typecheck_fixture("gocritic", "example.com/gocritic/wrapperfunc", file);
+        let fset = pkg.fset.clone().expect("fixture has a FileSet");
+        let src = std::fs::read(support::testdata("gocritic").join(file)).unwrap();
+        // The golden case runs `enable-all`; preferFprint and
+        // preferStringWriter are experimental.
+        let mut bag = guff_analysis::SettingsBag::new();
+        bag.insert("gocritic", guff_style::GocriticOptions { enable_all: true, ..Default::default() });
+        let diags: Vec<_> = support::run_analyzer_diagnostics_with_settings(
+            gocritic(),
+            &pkg,
+            &guff_runner::RunnerOptions { settings: Arc::new(bag), ..Default::default() },
+        )
+        .into_iter()
+        .filter(|d| checkers.iter().any(|c| d.message.starts_with(c)))
+        .collect();
+        let mut got: Vec<(i64, i64, String)> = diags
+            .iter()
+            .map(|d| {
+                let p = fset.position(guff::position::Pos(d.pos as i64));
+                (p.line, p.column, d.message.replace('\n', "\\n"))
+            })
+            .collect();
+        got.sort();
+        assert_eq!(got, want, "{file}");
+        total += got.len();
+
+        for d in &diags {
+            // preferFprint's and preferStringWriter's Report rules carry a
+            // Suggest too: the suggestion is the message's head.
+            let reported = d.message.split_once(" should be preferred to the ").map(|(head, _)| {
+                head.split_once(": ").map_or(head, |(_, s)| s)
+            });
+            let Some(suggestion) = d.message.split_once("suggestion: ").map(|(_, s)| s).or(reported) else {
+                assert!(d.suggested_fixes.is_empty(), "{file}: Report-only rule has a fix: {}", d.message);
+                continue;
+            };
+            assert_eq!(d.suggested_fixes.len(), 1, "{file}: {}", d.message);
+            let edits = &d.suggested_fixes[0].text_edits;
+            assert_eq!(edits.len(), 1, "{file}: {}", d.message);
+            let new_text = &edits[0].new_text;
+            match suggestion.split_once("<...>") {
+                None => assert_eq!(new_text, suggestion, "{file}"),
+                // One capture cut in the message; the fix keeps it whole.
+                Some((head, tail)) => assert!(
+                    new_text.len() > suggestion.len() && new_text.starts_with(head) && new_text.ends_with(tail),
+                    "{file}: truncated message {suggestion:?} vs fix {new_text:?}"
+                ),
+            }
+            // The fix starts where the finding is.
+            assert_eq!(edits[0].pos, d.pos, "{file}: {}", d.message);
+            let from = fset.position(guff::position::Pos(edits[0].pos as i64)).offset as usize;
+            let to = fset.position(guff::position::Pos(edits[0].end as i64)).offset as usize;
+            let replaced = std::str::from_utf8(&src[from..to]).unwrap();
+            assert!(
+                replaced.contains(".Index") || replaced.contains("Write"),
+                "{file}: fix replaces {replaced:?} for {}",
+                d.message
+            );
+        }
+    }
+    assert_eq!(total, 103, "wrapperFunc, offBy1, preferFprint and preferStringWriter keys across the six fixtures");
+}

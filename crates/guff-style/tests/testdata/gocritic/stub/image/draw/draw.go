@@ -15,3 +15,9 @@ type Image interface {
 }
 
 func Draw(dst Image, r image.Rectangle, src image.Image, sp image.Point, op Op) {}
+
+// wrapperFunc's `draw.DrawMask($_, $_, $_, $_, nil, image.Point{}, $_)`.
+const Over Op = 1
+
+func DrawMask(dst Image, r image.Rectangle, src image.Image, sp image.Point, mask image.Image, mp image.Point, op Op) {
+}

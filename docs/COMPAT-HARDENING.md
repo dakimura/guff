@@ -40886,3 +40886,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **費用**: `./...` には対象の依存が無いので変わらない。prometheus の `./cmd/prometheus/...` では次のとおり。出力は同一だった。
   - `--no-cache`: 0.30s → 0.55s（ローカルの依存を毎回本体まで検査する）。
   - warm: 0.02s → 0.03s。
+
+### 2026-12-22 — gocritic: wrapperFunc の残り 5 規則・offBy1 の文の並びの規則・ruleguard の capture の描き方
+- **欠陥**:
+  - wrapperFunc（既定で有効）は SplitN・Replace・Add・Truncate・HandlerFunc の枝しか無かった。`strings.Map(unicode.ToTitle, _)`・`bytes.Map(unicode.To{Upper,Lower,Title}, _)`・`draw.DrawMask(…, nil, image.Point{}, _)`・`{strings,bytes}.Index{,Any,Rune}(a, b) >= 0`／`!= -1`（→ `Contains*`、fix 付き）・`strings.Cut` の 2 規則（文の並び `$i := strings.Index($s, $sep); $*_; $x, $y = $s[:$i], $s[$i+1:]` と、else の無い `if`）が無く、診断ごと出ていなかった（module doc の DEFERRED）。既存の枝は `-1`／`0` を定数値で比べていたので、`strings.SplitN(s, sep, minusOne)` を余分に出していた。gogrep はリテラルを値で比べる（`0x0`・`- 1` は一致、名前付き定数は不一致）。
+  - offBy1（既定で有効）は、`$i := strings.Index($s, $_); $_ = $s[:$i]` などの 2 文の規則（`:=`／`=`、`[$i:]`／`[:$i]`、strings／bytes の 8 本、`At(m["slicing"])`、`$s` と `$slicing` は字面で比較）が無かった。
+  - preferFprint の `io.WriteString(w, fmt.Sprint*(…))` に fix が無かった。また preferFprint・preferStringWriter は capture を印字し直していた。上流は ruleguard の `nodeText`＝ソースの字面で描く。`$*args` は最初の引数から最後の引数までのバイト列なので、改行やコメントも残る。`&x` の後に `.` が続くときは `&` を外す（`fixedText`）。95 バイトを超える capture は、メッセージの中でだけ `<...>` に切り詰める（fix は切り詰めない）。
+- **移植**: gogrep v0.5.0 の照合規則に合わせた。呼び出し先（`strings.Index` など）はパッケージで解決するので、別名 import でも一致するが、括弧で包むと一致しない。引数の中の `unicode.ToTitle`・`image.Point{}`・`nil` は字面で照合する（`u.ToTitle` は不一致、`unicode` という名前のローカル変数は一致）。文の並びの規則は、`$*_` を少ない方から試す DFS で探す。一致したら、最後の文の次から探し直す。繰り返し現れる capture は構造で比べる（`(s)[:i]` は `s[:i]` と別物）。Go 1.18 未満（`run.go`）では Cut の規則を出さない。
+- **golden**: `gocritic-wrapperfunc`（120 keys、2.16.0、enable-all）。fixture は 6 ファイルで、fix が重なる形（上流はそのファイルの fix を丸ごと捨てる）を別ファイルに分けた。fix baseline は 298 行で一致した。上流の Cut の fix は `if x, y, ok = strings.Cut(s, sep); ok { ... }` で、ビルドできないコードになる。fix tier の「no longer build」は、この上流どおりの書き換えによる。scratch（wrapperFunc 59・offBy1 12・preferFprint/preferStringWriter 25 形）では、`run.go: 1.17` も含めて上流と全件一致した。main は 13/43 だった。単体テスト `gocritic_wrapper_func_and_off_by1_stmt_rules_match_golden` は、6 ファイルの 103 件を golden と照合し、fix の本文も検査する。既存の gocritic golden 14 case と fix はそのまま一致した（`gocritic` case の extras.go:452 は、上流と同じく fix が重なってファイルごと捨てられる）。
+- **残差**: ほかの ruleguard 規則（stringXbytes・httpNoBody など）は、capture の `<...>` 切り詰めと字面での描画を確認していない。`bytes.SplitN(b, []byte("."), -1)` の `"."` は値で比べるべきだが（`` `.` `` も一致）、guff は字面で比べている。`[]uint8(…)` も受けてしまう。capture の構造比較は、CompositeLit・FuncLit などの形を「不一致」として扱う（取りこぼす方向にしか働かない）。
