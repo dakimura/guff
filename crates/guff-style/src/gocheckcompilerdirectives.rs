@@ -5,17 +5,16 @@
 //! 1. Space after `//` (e.g. `// go:embed`) — silently ignored by the compiler.
 //! 2. Unknown directive names (e.g. `//go:genrate`) — also silently ignored.
 //!
-//! Re-parses with `PARSE_COMMENTS` because load uses `Mode::NONE` and drops
-//! `file.Comments`. Upstream only extracts a directive name when a space
+//! Load uses `Mode::NONE` and drops `file.Comments`, so the comments come
+//! from [`comment_tokens`] over the package's retained source bytes (no
+//! re-parse, PERF_TASKS_V9 §V9-107). Upstream only extracts a directive name when a space
 //! follows it (args / trailing text); bare `//go:name` with no trailing space
 //! is skipped — match that behavior for parity.
 
 use std::fs;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
-use guff::ast::File;
-use guff::parser::{parse_file, PARSE_COMMENTS};
-use guff::position::FileSet;
+use guff::scanner::comment_tokens;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
@@ -55,12 +54,33 @@ fn is_known(directive: &str) -> bool {
     KNOWN.iter().any(|&k| k == directive)
 }
 
-fn reparse(path: &std::path::Path) -> Option<(Arc<FileSet>, File)> {
-    let src = fs::read(path).ok()?;
-    let name = path.file_name()?.to_str()?;
-    let fset = FileSet::new();
-    let file = parse_file(&fset, name, &src, PARSE_COMMENTS).ok()?;
-    Some((fset, file))
+/// File `index`'s comments as `(pos, text)`, `pos` in the pass's position
+/// space — what upstream reads off `pass.Files[i].Comments`.
+///
+/// A `PARSE_COMMENTS` parse collects exactly the comment tokens a
+/// `SCAN_COMMENTS` scan returns, so [`comment_tokens`] gives them without
+/// building a tree. Positions go through the byte offset into the pass's own
+/// file: this used to report the `Slash` of a scratch `FileSet`'s re-parse
+/// as is, which is the right position only in a package's first file (a
+/// later file's findings landed in the first one, and collapsed there).
+fn file_comments(pass: &Pass<'_>, index: usize) -> Option<Vec<(u32, String)>> {
+    let pkg = pass.pkg();
+    let owned;
+    let src: &[u8] = match pkg.source_bytes(index) {
+        Some(b) => b,
+        None => {
+            owned = fs::read(pkg.compiled_go_files.get(index)?).ok()?;
+            &owned
+        }
+    };
+    let target = pass.fset().file(pass.files().get(index)?.pos())?;
+    Some(
+        comment_tokens(None, src)
+            .into_iter()
+            .filter(|c| c.offset as i64 <= target.size())
+            .map(|c| (target.pos(c.offset as i64).0 as u32, c.text))
+            .collect(),
+    )
 }
 
 /// Upstream `run` body for a single `//…` comment text.
@@ -107,21 +127,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .ok_or_else(|| "gocheckcompilerdirectives requires inspect analyzer".to_string())?;
 
     let mut pending = Vec::new();
-    let paths = pass.pkg().compiled_go_files.clone();
-    let n = pass.files().len();
-
-    for i in 0..n {
-        let Some(path) = paths.get(i) else {
+    for i in 0..pass.files().len() {
+        let Some(comments) = file_comments(pass, i) else {
             continue;
         };
-        let Some((_fset, parsed)) = reparse(path) else {
-            continue;
-        };
-        for cg in &parsed.comments {
-            for c in &cg.list {
-                for message in check_comment_text(&c.text) {
-                    pending.push((c.slash.0 as u32, message));
-                }
+        for (pos, text) in comments {
+            for message in check_comment_text(&text) {
+                pending.push((pos, message));
             }
         }
     }

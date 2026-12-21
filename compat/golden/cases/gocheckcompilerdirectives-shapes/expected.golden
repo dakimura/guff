@@ -1,0 +1,19 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gocheckcompilerdirectives-shapes
+# Produced by running golangci-lint on compat/golden/cases/gocheckcompilerdirectives-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:7:1:gocheckcompilerdirectives::compiler directive contains space: // go:embed
+b.go:3:1:gocheckcompilerdirectives::compiler directive unrecognized: //go:genrate
+b.go:4:1:gocheckcompilerdirectives::compiler directive contains space: // go:embed
+b.go:7:1:gocheckcompilerdirectives::compiler directive unrecognized: //go:genrate
+b.go:13:14:gocheckcompilerdirectives::compiler directive contains space: // go:noinline
+b.go:18:1:gocheckcompilerdirectives::compiler directive contains space: //  go:linkname
+c.go:6:1:gocheckcompilerdirectives::compiler directive unrecognized: //go:genrate
+d.go:42:0:gocheckcompilerdirectives::compiler directive unrecognized: //go:genrate
+d.go:92:0:gocheckcompilerdirectives::compiler directive contains space: // go:embed
+ext_test.go:3:1:gocheckcompilerdirectives::compiler directive contains space: // go:build
+shapes_test.go:5:1:gocheckcompilerdirectives::compiler directive unrecognized: //go:genrate
