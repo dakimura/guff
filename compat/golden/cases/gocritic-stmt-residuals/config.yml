@@ -1,0 +1,40 @@
+# Golden case: the gocritic checkers built on go-critic's statement, local
+# definition and function walkers that had drifted from upstream.
+#
+# - hugeParam / rangeValCopy / rangeExprCopy ask `CheckerContext.SizeOf`, which
+#   has no answer for generic types. guff panicked on `[100]T` and lost every
+#   gocritic finding of the package.
+# - unnecessaryDefer is an `ast.Walk`; it does not count the end of a function
+#   literal as a function's end, and prints with an empty FileSet.
+# - typeAssertChain gives up a chain on a repeated type and starts over at it.
+# - typeSwitchVar compares objects, evalOrder / initClause print through
+#   go/printer, returnAfterHttpError wants an `if` without init and else.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocritic
+  settings:
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - builtinShadow
+        - evalOrder
+        - hugeParam
+        - initClause
+        - rangeExprCopy
+        - rangeValCopy
+        - returnAfterHttpError
+        - typeAssertChain
+        - typeSwitchVar
+        - unnecessaryDefer
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

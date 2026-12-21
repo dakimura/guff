@@ -40926,3 +40926,14 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `gocritic-walkers`（173 keys、2.16.0、この 3 checker だけ）。単体テスト `gocritic_walkers_match_golden` は全件を golden と照合する。最初の 168 件の時点で、main は 69 件一致・26 件が余分または文言違いだった。
 - **corpus**（gocritic enable-all だけ、上流 2.16.0、9 repo: cobra・cert-manager・cluster-api・velero・weaviate・gitea・caddy・k9s・helm）: 3 checker の 450 件（60・344・46）が全件一致した。main は 339 件（37・295・7）。ほかの checker の出力は main と変わらない。
 - **残差（今回の範囲外）**: builtinShadow（11）、hugeParam（8）、evalOrder・returnAfterHttpError（各 7）、initClause・typeAssertChain・typeSwitchVar（各 6）、unnecessaryDefer（4）。boolExprSimplify の複数行の改行。paramTypeCombine の struct 型の中のコメント（今回の `CommentedNodes` がそのまま使えるはず。未測定）。
+
+### 2026-12-22 — gocritic の残差（文・ローカル定義・関数の walker）: generic で panic していた `SizeOf` ほか 11 checker
+- **panic**: `func f[T any](x [100]T)` のように配置が型引数に依存する型を、hugeParam・rangeValCopy・rangeExprCopy が `Sizes::sizeof` に渡すと `unreachable` で落ちていた。上流の `CheckerContext.SizeOf` は、型引数・generic な `*types.Named`（instance も含む。alias は含まない）・go/types が assert で落ちる形に「サイズ無し」を返す。`critic_size_of` に移した。
+- **走査**: builtinShadow は代入と宣言の右辺（関数リテラル）に降りない。unnecessaryDefer は `ast.Walk` の状態機械で、関数リテラルの末尾を「関数の末尾」と数えない（型を先に訪ねるので `isFunc` が落ちる）。関数本体の先頭にあるブロックは数える。typeAssertChain は型が重複した if から数え直す。本体の無い関数は、paramTypeCombine 以外の checker では対象外（既定の `EnterFunc`）。
+- **照合**: typeSwitchVar は、文ごとに最初の一致だけを見て object を比べる（shadow した `x` は数えない）。returnAfterHttpError は init も else も無い `if` だけ（gogrep の `opIfStmt`）。rangeExprCopy は defined な配列型と alias を見ない。
+- **比較とサイズ**: `exprs_equal` は `f(xs...)` と `f(xs)` を同じとみなしていた（astequal は区別する）。サイズは、上流では golangci-lint を動かしているホストの GOARCH で決まる（`types.SizesFor("gc", runtime.GOARCH)`）。guff は対象の GOARCH を使っていて、`GOARCH=386` でずれていた。
+- **描画**: initClause・evalOrder・rangeExprCopy・ptrToRefParam を go/printer の移植に替えた（`…`・`call`・`?` に落ちていた）。unnecessaryDefer だけは `astfmt.Sprint`＝**空の FileSet** で印字するので、改行が消え、コメントは node の後ろに溜まる。
+- **golden**: `gocritic-stmt-residuals`（176 keys、4 ファイル）と `gocritic-bodyless`（24 keys、`.s` 付き。main は 17 一致・14 余分）。単体テスト 2 本が全件を照合する。
+- **corpus**（gocritic enable-all だけ、上流 2.16.0、10 repo: cobra・cert-manager・caddy・helm・k9s・cluster-api・velero・weaviate・gitea・fx）: 11 checker の 2838 件が全件一致し、余分は 0（main は 2748 件一致・116 件余分）。gocritic 全体では 9636 件中 9628 件が一致、余分 3（main は 9538・119）。
+- **揃えない形**: `return x, x.fn()`（`fn` が func 型のフィールド）は、上流の evalOrder が nil 参照で panic して run ごと失敗する。guff は何も出さない。
+- **残差**: regexpSimplify 5（文字クラスの中の `\.`）、badRegexp 1（gitea）、unlabelStmt 1（caddy。報告する位置）、uncheckedInlineErr 1（helm）、boolExprSimplify 1（velero。改行）。関数リテラルを含む式の比較（astequal は本体まで比べる。guff は常に不一致）。未測定の気づき: govet `shift` は型引数の幅を interface として測っていて、上流の `structuralTypes` を見ていない。

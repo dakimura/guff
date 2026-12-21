@@ -1,0 +1,31 @@
+# Golden case: functions without a body (implemented in bodyless.s).
+#
+# go-critic's default `EnterFunc` skips them; only paramTypeCombine overrides
+# it. guff reported them in every checker that looks at a declaration.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocritic
+  settings:
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - builtinShadow
+        - captLocal
+        - hugeParam
+        - importShadow
+        - paramTypeCombine
+        - ptrToRefParam
+        - tooManyResultsChecker
+        - unnamedResult
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
