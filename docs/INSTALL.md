@@ -19,7 +19,7 @@ Pin a version:
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh \
-  | sh -s -- -b ~/.local/bin v0.10.0
+  | sh -s -- -b ~/.local/bin v0.12.0
 ```
 
 ## Windows
@@ -39,7 +39,7 @@ your `PATH` if it is not there yet.
 Pin a version or choose the directory:
 
 ```powershell
-.\install.ps1 -Version v0.10.0 -InstallDir C:\tools\guff
+.\install.ps1 -Version v0.12.0 -InstallDir C:\tools\guff
 ```
 
 If your execution policy blocks the downloaded script, run it once with
@@ -83,7 +83,7 @@ registries:
     ref: v4.430.0 # use a tag that includes dakimura/guff
 
 packages:
-  - name: dakimura/guff@v0.10.0
+  - name: dakimura/guff@v0.12.0
 ```
 
 ```bash
@@ -96,7 +96,7 @@ Prefer the curl installer or Homebrew until aqua-registry carries guff. Example 
 
 ```bash
 curl -sSfL https://raw.githubusercontent.com/dakimura/guff/main/scripts/install.sh \
-  | sh -s -- -b "$HOME/.local/bin" v0.10.0
+  | sh -s -- -b "$HOME/.local/bin" v0.12.0
 ```
 
 CI should use the GitHub Action or Docker image so local mise/aqua drift does not affect gates.
@@ -132,7 +132,7 @@ in lockstep with guff releases, so any release tag from the wrapper's
 first release onward can be pinned the same way.
 
 Environment overrides: `GUFF_VERSION` (release tag to run, e.g.
-`v0.10.0`), `GUFF_CACHE_DIR` (cache root), `GUFF_RELEASE_BASE_URL`
+`v0.12.0`), `GUFF_CACHE_DIR` (cache root), `GUFF_RELEASE_BASE_URL`
 (download base URL, for mirrors).
 
 Uninstall: `rm "$(go env GOPATH)/bin/guff"` (plus the cache directory
@@ -145,7 +145,7 @@ above, if you want it gone).
   with:
     go-version: stable
 
-- uses: dakimura/guff@v0.10.0
+- uses: dakimura/guff@v0.12.0
   with:
     args: run --out-format=github-actions ./...
 ```
@@ -157,7 +157,7 @@ and keeps the analysis cache key stable. Cache behavior and matrix setups are in
 ## Docker
 
 ```bash
-docker run --rm -v "$PWD":/app -w /app ghcr.io/dakimura/guff:0.10.0 run ./...
+docker run --rm -v "$PWD":/app -w /app ghcr.io/dakimura/guff:0.12.0 run ./...
 ```
 
 ## cargo (from source)
@@ -175,9 +175,9 @@ Release assets: <https://github.com/dakimura/guff/releases>
 ```bash
 # example: darwin arm64
 curl -fsSL -o guff.tgz \
-  https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_darwin_arm64.tar.gz
+  https://github.com/dakimura/guff/releases/download/v0.12.0/guff_0.12.0_darwin_arm64.tar.gz
 curl -fsSL -o guff.tgz.sha256 \
-  https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_darwin_arm64.tar.gz.sha256
+  https://github.com/dakimura/guff/releases/download/v0.12.0/guff_0.12.0_darwin_arm64.tar.gz.sha256
 shasum -a 256 -c guff.tgz.sha256
 tar -xzf guff.tgz
 install -m 755 guff ~/.local/bin/guff
@@ -187,8 +187,8 @@ Windows assets are zips (`guff_<version>_windows_amd64.zip` /
 `guff_<version>_windows_arm64.zip`, each with a `.sha256`):
 
 ```powershell
-Invoke-WebRequest https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_windows_amd64.zip -OutFile guff.zip
-Invoke-WebRequest https://github.com/dakimura/guff/releases/download/v0.10.0/guff_0.10.0_windows_amd64.zip.sha256 -OutFile guff.zip.sha256
+Invoke-WebRequest https://github.com/dakimura/guff/releases/download/v0.12.0/guff_0.12.0_windows_amd64.zip -OutFile guff.zip
+Invoke-WebRequest https://github.com/dakimura/guff/releases/download/v0.12.0/guff_0.12.0_windows_amd64.zip.sha256 -OutFile guff.zip.sha256
 (Get-FileHash guff.zip -Algorithm SHA256).Hash.ToLowerInvariant() # compare with guff.zip.sha256
 Expand-Archive guff.zip -DestinationPath $HOME\.local\bin
 ```
