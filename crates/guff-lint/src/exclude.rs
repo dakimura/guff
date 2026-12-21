@@ -187,7 +187,7 @@ fn package_clause_adjusted_name(fset: &FileSet, pos: guff::Pos, filename: &str) 
 
 /// Offset of the `package` keyword: the first token after whitespace and
 /// comments.
-fn package_keyword_offset(src: &[u8]) -> Option<usize> {
+pub(crate) fn package_keyword_offset(src: &[u8]) -> Option<usize> {
     let mut i = 0;
     while i < src.len() {
         match src[i] {

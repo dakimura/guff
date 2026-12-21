@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh nolint-cgo-order
+# Produced by running golangci-lint on compat/golden/cases/nolint-cgo-order/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cg/a.go:3:14:nolintlint::directive `//nolint:lll,gocyclo // why` is unused for linter "lll"
+cg/b_cgo.go:5:14:nolintlint::directive `//nolint:lll,gocyclo // why` is unused for linter "lll"
+cg/z.go:3:14:nolintlint::directive `//nolint:lll,gocyclo // why` is unused for linter "lll"

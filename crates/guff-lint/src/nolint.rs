@@ -8,12 +8,14 @@
 
 use guff_analysis::golinters::sharp_q;
 use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use guff::commentmap::{node_end, node_pos};
 use guff::parser::{
-    parse_file, parse_file_keeping_bodies, Mode, COMMENTS_ONLY, SKIP_STAMP_NODE_IDS,
+    parse_file, parse_file_keeping_bodies, Mode, COMMENTS_ONLY, PACKAGE_CLAUSE_ONLY,
+    SKIP_STAMP_NODE_IDS,
 };
 use guff::position::FileSet;
 use guff::walk::{preorder, NodeRef};
@@ -103,6 +105,9 @@ pub struct NolintIndex {
     /// with `run_despite_errors: false` are skipped there, so their `//nolint`
     /// directives cannot be consumed — do not report them as unused.
     ill_typed_files: HashSet<String>,
+    /// Original `x.go` files of cgo packages, scanned in place of cmd/cgo's
+    /// cooked copies (see [`cgo_original`]).
+    cgo_originals: HashSet<String>,
 }
 
 impl NolintIndex {
@@ -164,15 +169,32 @@ impl NolintIndex {
         // in the original order, every occurrence included, because the
         // unknown-linter set is order-dependent (`//nolint:x,all` clears it).
         let mut occurrences: Vec<usize> = Vec::new();
-        let mut unique: Vec<&Path> = Vec::new();
+        let mut unique: Vec<Cow<'_, Path>> = Vec::new();
         // Whether the file may fail to parse: a syntax error makes its package
         // ill-typed, so a package known not to be is known to parse.
         let mut unique_may_not_parse: Vec<bool> = Vec::new();
-        let mut slot_of: HashMap<&Path, usize> = HashMap::new();
+        let mut slot_of: HashMap<Cow<'_, Path>, usize> = HashMap::new();
+        // A package and its test variant list the same cooked files.
+        let mut originals: HashMap<&Path, Option<PathBuf>> = HashMap::new();
         for pkg in packages {
-            for path in &pkg.compiled_go_files {
+            for compiled in &pkg.compiled_go_files {
+                // Upstream's filter parses the file the *issue* names, which
+                // for cmd/cgo's cooked copy is the original `x.go` its
+                // `//line` points at — see [`cgo_original`].
+                let original = if pkg.has_cgo {
+                    originals.entry(compiled.as_path()).or_insert_with(|| cgo_original(compiled)).clone()
+                } else {
+                    None
+                };
+                let path: Cow<'_, Path> = match original {
+                    Some(original) => {
+                        index.cgo_originals.insert(original.to_string_lossy().replace('\\', "/"));
+                        Cow::Owned(original)
+                    }
+                    None => Cow::Borrowed(compiled.as_path()),
+                };
                 if let Some(needed) = only {
-                    if !path_is_needed(path, needed) {
+                    if !path_is_needed(&path, needed) {
                         continue;
                     }
                 }
@@ -182,11 +204,15 @@ impl NolintIndex {
                     let path_str = path.to_string_lossy().replace('\\', "/");
                     index.ill_typed_files.insert(path_str);
                 }
-                let slot = *slot_of.entry(path.as_path()).or_insert_with(|| {
-                    unique.push(path.as_path());
-                    unique_may_not_parse.push(false);
-                    unique.len() - 1
-                });
+                let slot = match slot_of.get(&path) {
+                    Some(&slot) => slot,
+                    None => {
+                        unique.push(path.clone());
+                        unique_may_not_parse.push(false);
+                        slot_of.insert(path, unique.len() - 1);
+                        unique.len() - 1
+                    }
+                };
                 unique_may_not_parse[slot] |= pkg.ill_typed || not_known_to_parse.contains(&pkg.id);
                 occurrences.push(slot);
             }
@@ -199,7 +225,7 @@ impl NolintIndex {
             .par_iter()
             .zip(&unique_may_not_parse)
             .map(|(path, &may_not_parse)| {
-                if without_nolint.contains(*path) {
+                if without_nolint.contains(path.as_ref()) {
                     return None;
                 }
                 scan_file(path, with_directives, may_not_parse)
@@ -357,6 +383,15 @@ impl NolintIndex {
     /// `None` when the range does not fit the file (an end past EOF; see the
     /// caller in [`Self::collect_unused`]).
     fn edit(&self, filename: &str, start: i64, end: i64, new_text: &str) -> Option<ResolvedFix> {
+        // Upstream's nolintlint reads the directive in cmd/cgo's cooked copy,
+        // so its edit carries an offset into *that* file while the issue
+        // names the original: applied there it lands on unrelated bytes, or
+        // past the end — golangci-lint 2.16.0's `--fix` then writes nothing to
+        // that file ("diff has out-of-bounds edits"). guff reads the original
+        // and does not attach one.
+        if self.cgo_originals.contains(filename) {
+            return None;
+        }
         let size = *self.sizes.get(filename)?;
         if start < 0 || end < start || end > size {
             return None;
@@ -490,7 +525,12 @@ impl NolintIndex {
     /// per-file vectors are already in comment order.
     fn directives_in_upstream_order(&self) -> Vec<(&String, &Vec<Directive>)> {
         let mut files: Vec<_> = self.directives.iter().collect();
-        files.sort_by_cached_key(|(name, _)| compiled_go_files_key(name));
+        // A cgo package lists its plain files first and cmd/cgo's outputs
+        // after them, in `CgoFiles` order (by name).
+        files.sort_by_cached_key(|(name, _)| {
+            let (dir, is_test, base) = compiled_go_files_key(name);
+            (dir, is_test, self.cgo_originals.contains(name.as_str()), base)
+        });
         files
     }
 
@@ -725,6 +765,53 @@ fn issue_path_keys(issues: &[Issue]) -> HashSet<String> {
         keys.insert(norm);
     }
     keys
+}
+
+/// The file a cgo package's compiled file stands for, when it is not itself.
+///
+/// The pass holds cmd/cgo's cooked copy of each cgo file — in the build cache,
+/// under a name that does not end in `.go` — whose `//line` before the package
+/// clause names the original `x.go`, so every issue in it is reported against
+/// the original. Upstream's nolint filter parses the file the issue names
+/// (`nolint_filter.go`, `getOrCreateFileData`), and nolintlint reports each
+/// directive where that `//line` puts it: both see the original's comments, at
+/// the original's lines and columns. Indexing the cooked file under its own
+/// path matched no issue at all, so no `//nolint` in a cgo file suppressed
+/// anything, and none was reported unused.
+///
+/// `None` for a file whose package clause is not moved to another `.go` file
+/// (`_cgo_gotypes.go` has no `//line`; a plain file is itself).
+///
+/// Only the head of the file up to the package clause's line is read: these
+/// are build-cache files the warm path otherwise never opens, and
+/// `_cgo_gotypes.go` runs to megabytes for a large C header.
+fn cgo_original(compiled: &Path) -> Option<PathBuf> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(compiled).ok()?;
+    let mut src = Vec::new();
+    let mut chunk = 8 * 1024;
+    let head = loop {
+        let before = src.len();
+        (&mut f).take(chunk as u64).read_to_end(&mut src).ok()?;
+        let eof = src.len() - before < chunk;
+        let clause_line = crate::exclude::package_keyword_offset(&src).and_then(|off| {
+            memchr::memchr(b'\n', &src[off..]).map(|nl| off + nl + 1)
+        });
+        match clause_line {
+            Some(end) => break end,
+            None if eof => break src.len(),
+            None => chunk *= 2,
+        }
+    };
+    let src = &src[..head];
+    if !has_line_directive(src) {
+        return None;
+    }
+    let name = compiled.to_string_lossy().replace('\\', "/");
+    let fset = FileSet::new();
+    let file = parse_file(&fset, &name, src, Mode(PACKAGE_CLAUSE_ONLY.0 | SKIP_STAMP_NODE_IDS.0)).ok()?;
+    let adjusted = fset.position(file.package).filename;
+    (adjusted.ends_with(".go") && adjusted != name).then(|| PathBuf::from(adjusted))
 }
 
 /// What one file contributes to a [`NolintIndex`].
@@ -1771,5 +1858,64 @@ mod tests {
         std::fs::write(&path, src).unwrap();
         assert!(scan_file_full_parse(&path, false).is_none());
         assert!(scan_file(&path, false, true).is_none());
+    }
+
+    /// A cgo package's compiled file is cmd/cgo's cooked copy, whose `//line`
+    /// before the package clause names the original: the index reads and keys
+    /// the original, so an issue reported there is suppressed, an unused
+    /// directive there is reported at the original's line, without a fix
+    /// (upstream's would be an offset into the cooked copy), and the cooked
+    /// copy itself is not indexed. A file whose package clause is not moved
+    /// (`_cgo_gotypes.go`), or a package without cgo, is indexed as itself.
+    // Unix only: the `//line` names an absolute path, and a drive letter's
+    // colon is not what this test is about.
+    #[cfg(unix)]
+    #[test]
+    fn cgo_cooked_files_are_indexed_as_their_originals() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("x.go");
+        std::fs::write(
+            &original,
+            "package p\n\nimport \"C\"\n\nfunc A() {} //nolint:lll\n\nfunc B() {} //nolint:lll\n",
+        )
+        .unwrap();
+        // The cooked copy holds the same comments two lines lower.
+        let cooked = dir.path().join("cooked-d");
+        let orig = original.to_str().unwrap().replace('\\', "/");
+        std::fs::write(
+            &cooked,
+            format!("// Code generated by cmd/cgo; DO NOT EDIT.\n\n//line {orig}:1:1\npackage p\n\nimport _ \"unsafe\"\n\nfunc A() {{}} //nolint:lll\n\nfunc B() {{}} //nolint:lll\n"),
+        )
+        .unwrap();
+        let gotypes = dir.path().join("gotypes-d");
+        std::fs::write(&gotypes, "package p\n\nvar _ = 1 //nolint:lll\n").unwrap();
+        assert_eq!(cgo_original(&cooked), Some(PathBuf::from(&orig)));
+        assert_eq!(cgo_original(&gotypes), None);
+        assert_eq!(cgo_original(&original), None);
+        // A head longer than the first read (a long license header).
+        let long_head = dir.path().join("long-d");
+        let license = "// license text, long enough to span several reads\n".repeat(1000);
+        std::fs::write(&long_head, format!("//line {orig}:1:1\n{license}package p\n")).unwrap();
+        assert_eq!(cgo_original(&long_head), Some(PathBuf::from(&orig)));
+        std::fs::write(&long_head, format!("{license}//line {orig}:1:1\npackage p")).unwrap();
+        assert_eq!(cgo_original(&long_head), Some(PathBuf::from(&orig)));
+
+        let pkg = Arc::new(Package {
+            compiled_go_files: vec![gotypes.clone(), cooked.clone()],
+            has_cgo: true,
+            ..Package::default()
+        });
+        let mut index = nolintlint_index(&[Arc::clone(&pkg)]);
+        let cooked_key = cooked.to_str().unwrap().replace('\\', "/");
+        assert!(index.files.contains_key(&orig) && !index.files.contains_key(&cooked_key));
+        let kept = index.filter_issues(vec![issue("lll", "x.go", 5, "long")], true);
+        let got: Vec<_> = kept.iter().map(|i| (i.filename.as_str(), i.line, i.column, i.fixes.len())).collect();
+        let gotypes_key = gotypes.to_str().unwrap().replace('\\', "/");
+        assert_eq!(got, vec![(gotypes_key.as_str(), 3, 11, 1), (orig.as_str(), 7, 13, 0)]);
+
+        // Without cgo the same file is not looked through.
+        let plain = Arc::new(Package { compiled_go_files: vec![cooked.clone()], ..Package::default() });
+        let index = nolintlint_index(&[plain]);
+        assert!(index.files.contains_key(&cooked_key) && !index.files.contains_key(&orig));
     }
 }

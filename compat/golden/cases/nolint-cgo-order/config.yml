@@ -1,0 +1,24 @@
+# Golden case: the order nolintlint's findings in a cgo package leave in,
+# which `max-same-issues` makes observable — four identical "is unused"
+# findings per linter, of which the default keeps the first three. A cgo package's
+# `CompiledGoFiles` lists its plain files by name and then cmd/cgo's cooked
+# copies of the cgo files in `CgoFiles` order, so upstream keeps a.go, z.go
+# and b_cgo.go, and drops c_cgo.go — not the name order a.go, b_cgo.go,
+# c_cgo.go. Each directive names two linters, so no finding has a fix: in a
+# cgo file upstream's would be an offset into cmd/cgo's cooked copy, which
+# `--fix` cannot write (see nolint-cgo-source).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - lll
+    - nolintlint
+    - gocyclo
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 3
+
+run:
+  timeout: 5m
