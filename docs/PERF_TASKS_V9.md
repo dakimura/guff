@@ -4137,7 +4137,7 @@ V9-108 の「次の候補」です。`decl_counts` は package ごとに、デ�
 
 ### V9-110 — fact decoder は payload を借用する（**完了 / 2026-12-21。gitea の repo config で instructions −0.85%・cycles −0.8%**）
 
-V9-106 の残りです。`decode_facts_into` は依存の fact を 1 件ずつ decode するたびに `ef.payload.clone()` で `serde_json::Value` を丸ごと複製し、decoder に渡していました。decoder 12 本はどれも payload を読むだけでした（`get`・`as_str`・`as_array` と、contextcheck の `from_value`）。中身を move で取り出すものはありません。
+V9-106 の残りです。`decode_facts_into` は依存の fact を 1 件ずつ decode するたびに `ef.payload.clone()` で `serde_json::Value` を丸ごと複製し、decoder に渡していました。decoder 11 本はどれも payload を読むだけでした（`get`・`as_str`・`as_array` と、contextcheck の `from_value`）。中身を move で取り出すものはありません。
 
 **直し方**: `FactDecoder` を `fn(&Value) -> Option<Box<dyn Fact>>` にしました。contextcheck は `serde_json::from_value` をやめて `<CtxFact as Deserialize>::deserialize(&Value)` にしています（`&Value` は `Deserializer` を実装している）。公開 API の `decode_fact(type_name, Value)` の署名は変えず、中で借用して渡します。cache の `EncodedFact` の形式は変えていません。
 
@@ -4150,7 +4150,7 @@ V9-106 の残りです。`decode_facts_into` は依存の fact を 1 件ずつ d
 | gitea、repo の config | 109.08〜109.12G | 108.16〜108.20G | **−0.85%**（cycles 42.3〜42.7G → 41.9〜42.2G） |
 | prometheus、repo の config | 53.94〜53.98G | 53.88〜53.92G | −0.1% |
 
-出力は両 repo とも 12 回すべてバイト一致しました。単体テストに「同じ encoded を 2 回 decode しても同じ fact が戻る（payload は書き換わらない）」を足しています。
+出力は両 repo とも 12 回すべてバイト一致しました。テストは足していません。`decode_facts_into` は `&[EncodedFact]` しか受け取らず、payload を書き換えられないことは型が保証しているためです。既存の単体テスト（V9-106 で足した 3 形）と golden で挙動の同一性を見ています。
 
 
 ## 4. 次のセッションへの引き継ぎ

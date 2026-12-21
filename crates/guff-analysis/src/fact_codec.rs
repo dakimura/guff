@@ -298,20 +298,5 @@ mod tests {
         assert_eq!(got.0, "pkg");
         assert_eq!(restored.all_object_facts().len(), 2);
         assert!(decode_fact("NoSuchFactType", serde_json::json!("x")).is_none());
-
-        // Decoders borrow the payload (V9-110): decoding leaves `encoded`
-        // untouched, so a second decode of the same slice restores the same
-        // facts.
-        assert_eq!(
-            encoded[0].payload,
-            StringFact("v".into()).encode_payload()
-        );
-        let mut again = FactStore::default();
-        decode_facts_into(&encoded, &arts, &pkg_path, &mut again);
-        assert!(again.import_object_fact(obj, &mut got));
-        assert_eq!(got.0, "v");
-        assert!(again.import_package_fact(arts.type_pkg, &mut got));
-        assert_eq!(got.0, "pkg");
-        assert_eq!(again.all_object_facts().len(), 2);
     }
 }
