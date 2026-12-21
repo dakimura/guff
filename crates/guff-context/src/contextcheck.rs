@@ -97,8 +97,8 @@ impl Fact for CtxFact {
     }
 }
 
-fn decode_ctx_fact(payload: serde_json::Value) -> Option<Box<dyn Fact>> {
-    serde_json::from_value::<CtxFact>(payload)
+fn decode_ctx_fact(payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
+    <CtxFact as serde::Deserialize>::deserialize(payload)
         .ok()
         .map(|f| Box::new(f) as Box<dyn Fact>)
 }
@@ -1313,7 +1313,7 @@ mod tests {
             },
         );
         let payload = fact.encode_payload();
-        let decoded = decode_ctx_fact(payload).unwrap();
+        let decoded = decode_ctx_fact(&payload).unwrap();
         let down = decoded.as_any().downcast_ref::<CtxFact>().unwrap();
         assert_eq!(down.entries["foo"].funcs, vec!["bar"]);
     }

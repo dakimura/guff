@@ -199,7 +199,7 @@ fn nilness_from_u8(n: u64) -> Option<Nilness> {
     })
 }
 
-fn decode_nilness_fact(payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+fn decode_nilness_fact(payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
     let arr = payload.as_array()?;
     let mut rets = Vec::with_capacity(arr.len());
     for pair in arr {
@@ -1350,7 +1350,7 @@ mod tests {
         let f = NilnessFact {
             rets: vec![ValueNilness::new(NeverNil, MaybeNil), ValueNilness::new(MaybeNilGlobal, AlwaysNilGlobal)],
         };
-        let back = decode_nilness_fact(f.encode_payload()).expect("decode");
+        let back = decode_nilness_fact(&f.encode_payload()).expect("decode");
         let back = back.as_any().downcast_ref::<NilnessFact>().expect("type");
         assert_eq!(back, &f);
         assert_eq!(f.to_string(), "nilness: [{NeverNil MaybeNil} {MaybeNilGlobal AlwaysNilGlobal}]");

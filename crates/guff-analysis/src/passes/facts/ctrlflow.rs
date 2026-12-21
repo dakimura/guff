@@ -106,7 +106,7 @@ impl Fact for NoReturn {
     }
 }
 
-fn decode_no_return(_payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+fn decode_no_return(_payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
     Some(Box::new(NoReturn))
 }
 

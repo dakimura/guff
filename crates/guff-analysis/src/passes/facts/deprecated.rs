@@ -43,7 +43,7 @@ impl Fact for IsDeprecated {
     }
 }
 
-fn decode_is_deprecated(payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+fn decode_is_deprecated(payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
     let msg = payload.get("msg")?.as_str()?.to_string();
     Some(Box::new(IsDeprecated { msg }))
 }

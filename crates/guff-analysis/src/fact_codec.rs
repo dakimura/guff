@@ -35,7 +35,7 @@ pub struct EncodedFact {
     pub payload: Value,
 }
 
-type FactDecoder = fn(Value) -> Option<Box<dyn Fact>>;
+type FactDecoder = fn(&Value) -> Option<Box<dyn Fact>>;
 
 /// Registered decoders by fact type name.
 ///
@@ -69,7 +69,7 @@ pub fn register_fact_decoder(type_name: &'static str, decode: FactDecoder) {
 /// Decode a fact payload previously produced by [`Fact::encode_payload`].
 pub fn decode_fact(type_name: &str, payload: Value) -> Option<Box<dyn Fact>> {
     let decode = lookup_decoder(type_name)?;
-    decode(payload)
+    decode(&payload)
 }
 
 /// Encode every fact in `store` using `artifacts` for objectpath resolution.
@@ -161,7 +161,7 @@ pub fn decode_facts_into(
         let decode = *decoders
             .entry(ef.fact_type.as_str())
             .or_insert_with(|| lookup_decoder(&ef.fact_type));
-        let Some(fact) = decode.and_then(|decode| decode(ef.payload.clone())) else {
+        let Some(fact) = decode.and_then(|decode| decode(&ef.payload)) else {
             continue;
         };
         if ef.object_path.is_empty() {
