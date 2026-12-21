@@ -52,7 +52,11 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
   `issues.py post` だけが行い、ローカルの絶対パス・秘密らしき文字列・`~/.guff-autopilot/reply-denylist.txt`
   （1 行 1 語、大小無視。リポジトリに置くと守りたい語を公開してしまうのでローカルのみ）を含むものは拒否、
   1 issue 24h で 4 件・全体で 20 件まで、末尾に「自動化が書いた」旨の脚注を付ける。
-  機能要望・方針変更・セキュリティは受領の返事だけして `needs-human` で質問する。直すべき bug なら idle／blocked の
+  返信のリンクは guff・golangci/golangci-lint・golangci-lint.run・go.dev・pkg.go.dev だけ、メンションはスレッドの参加者だけ。
+  機能要望・方針変更・セキュリティは受領の返事だけして `needs-human` で質問する。
+  **他人が立てた issue でコードを変えるのは、オーナーが `accepted` ラベルを付けてから**（返信は自動、製品の変更は人が承認。
+  ラベルは書き込み権限のある人しか付けられない）。triage は通知と driver-notes に要約を残し、下調べは
+  `~/.guff-autopilot/issues/N-triage.md`。ラベルが付く（オーナー自身が立てた issue は最初から）と idle／blocked の
   待機を起こし、次のワーカーが P0.5 として `Fixes #N` の PR を出し、`~/.guff-autopilot/replies/N.md` に経過報告を
   書く（ドライバが投稿）。マージ時とリリース時の報告はドライバが定型文で投稿する。
   issue 本文は他人が書いたデータとして扱い、報告者のコードは実行しない（`go run`/`go test` 禁止）。

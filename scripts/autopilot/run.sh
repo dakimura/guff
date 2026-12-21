@@ -716,7 +716,9 @@ ingest_answers() {
 # for the worker. The driver posts the reply under the owner's account (issues.py post:
 # path/denylist/secret checks, per-issue and per-day caps, an automation footer),
 # opens a needs-human question when the issue needs a decision, and wakes an idle
-# driver when there is something to fix. The next worker takes the issue before P1
+# driver when there is something to fix. An issue someone else opened is fixed only
+# after the owner labels it `accepted` (answering is automatic, changing guff is not:
+# a stranger's text must not steer code that ships). The next worker takes it before P1
 # (prompt.md), says `Fixes #N`, and leaves a reply in $STATE/replies/N.md that the
 # driver posts; the merge and the release are announced on the issue by the driver.
 TRIAGE="${AUTOPILOT_TRIAGE:-1}"
@@ -743,6 +745,10 @@ maybe_triage() {
   local stamp="$STATE/issues/.scanned" n f fails
   [[ -f "$stamp" ]] && (( $(date +%s) - $(stat -f %m "$stamp") < 300 )) && return 0
   touch "$stamp"
+  # The owner accepted an outside issue: wake an idle driver for it.
+  if [[ -n "$(tmo 120 python3 "$RUN_DIR/issues.py" accepted --repo "$REPO" --state "$STATE" 2>/dev/null)" ]]; then
+    log "issue accepted by the owner; waking"; touch "$STATE/ISSUE-WAKE"
+  fi
   triage_running && return 0
   (( $(spent_today) >= DAILY_USD )) && return 0
   local today; today="$(grep -c "^$(date +%F).*	triage-#" "$STATE/iterations.tsv" 2>/dev/null)"
@@ -779,7 +785,7 @@ start_triage() {  # $1 issue number
 }
 
 finish_triage() {  # $1 issue, $2 log. Runs in the triage's background subshell.
-  local n="$1" d cls action out
+  local n="$1" d cls action out rc
   if [[ "$RESULT_LINE" != TRIAGE_DONE* ]]; then
     echo "$(date '+%F %T') $RESULT_KIND" >> "$STATE/issues/$n.fail"
     note "triage of issue #$n ended without a result ($RESULT_KIND); retrying in 1h (log $2)"
@@ -820,7 +826,14 @@ for k, v in (("class", field("TRIAGE_CLASS")), ("action", field("TRIAGE_ACTION")
         note "human question (issue #$n): $out"
       fi
       notify "issue #$n needs your decision ($cls)" ;;
-    fix) touch "$STATE/ISSUE-WAKE"; notify "issue #$n: answered; a worker will fix it" ;;
+    fix)
+      tmo 120 python3 "$RUN_DIR/issues.py" may-fix --repo "$REPO" --state "$STATE" --issue "$n" >/dev/null 2>&1; rc=$?
+      if (( rc == 0 )); then
+        touch "$STATE/ISSUE-WAKE"; notify "issue #$n: answered; a worker will fix it"
+      else
+        note "issue #$n ($cls) is waiting for the owner: add the 'accepted' label to let a worker fix it (triage notes: $STATE/issues/$n-triage.md)"
+        notify "issue #$n: answered. Label it 'accepted' to let autopilot fix it"
+      fi ;;
     *)   notify "issue #$n answered ($cls)" ;;
   esac
 }

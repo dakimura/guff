@@ -21,6 +21,12 @@ and adds a footer saying that automation wrote the reply.
 Issue text is written by strangers. Nothing here turns it into an instruction: the
 triage session reads it as data, and only the owner's comments on `needs-human`
 issues reach the worker as decisions (human_issues.py).
+
+Answering is automatic; *changing guff* is not. An issue someone else opened reaches
+the worker only after the owner adds the `accepted` label (only people with write
+access can label, so a stranger cannot approve their own issue). Until then signals
+shows it as waiting for the owner, and `accepted` (the subcommand) tells the driver
+when a label appears so an idle driver wakes up for it.
 """
 import argparse
 import datetime as dt
@@ -34,6 +40,9 @@ MARK = "<!-- guff-autopilot -->"
 FOOTER = ("\n\n<sub>This reply was written by guff's development automation (Claude) "
           "on the maintainer's behalf.</sub>\n" + MARK)
 HUMAN_LABEL = "needs-human"
+ACCEPT_LABEL = "accepted"
+# Links a reply may carry. Anything else could be a stranger steering the reply.
+LINK_OK = re.compile(r"^https://(github\.com/({repo}|golangci/)|golangci-lint\.run/|go\.dev/|pkg\.go\.dev/)", re.I)
 RECENT_CLOSED_DAYS = 14
 PER_ISSUE_PER_DAY = int(os.environ.get("AUTOPILOT_ISSUE_POSTS_PER_ISSUE", "4"))
 PER_DAY = int(os.environ.get("AUTOPILOT_ISSUE_POSTS_PER_DAY", "20"))
@@ -105,7 +114,10 @@ def view(repo, owner, iss):
             own_last = max(filter(None, [own_last, t]))
         elif not is_bot(a):
             ext_last, external = max(filter(None, [ext_last, t])), True
-    return {"labels": labels, "ext_last": ext_last, "own_last": own_last, "external": external}
+    return {"labels": labels, "ext_last": ext_last, "own_last": own_last, "external": external,
+            "opened_by_other": author.get("login", "").lower() != owner,
+            "participants": {author.get("login", "").lower()} |
+                            {(c.get("author") or {}).get("login", "").lower() for c in iss.get("comments") or []}}
 
 
 def waiting(state, repo, owner):
@@ -166,7 +178,10 @@ def cmd_signals(a):
         n = iss["number"]
         rec = load(a.state, n)
         who = "外部" if v["external"] else "オーナー起票"
-        if n in prs:
+        if v["opened_by_other"] and ACCEPT_LABEL not in v["labels"]:
+            st = (f"**オーナーの承認待ち**（`{ACCEPT_LABEL}` ラベルが付くまで手を付けない。下調べも不要）"
+                  + (f"（triage: {rec['class']} / {rec['action']}）" if rec.get("class") else ""))
+        elif n in prs:
             st = "PR " + ", ".join(f"#{p}" for p in prs[n]) + " 進行中（P0 と同じ扱い：その PR を仕上げる）"
         elif rec.get("action") == "human":
             st = "**オーナーの判断待ち**（needs-human）。HUMAN-DECISION が出るまで手を付けない"
@@ -186,6 +201,39 @@ def cmd_signals(a):
     return 0
 
 
+def cmd_accepted(a):
+    """Issues the owner accepted since the last call (prints their numbers)."""
+    out = json.loads(gh("issue", "list", "-R", a.repo, "--state", "open", "--label", ACCEPT_LABEL,
+                        "--limit", "100", "--json", "number") or "[]")
+    for i in out:
+        rec = load(a.state, i["number"])
+        if rec.get("accepted_seen"):
+            continue
+        rec["accepted_seen"] = now().isoformat()
+        save(a.state, i["number"], rec)
+        print(i["number"])
+    return 0
+
+
+def ensure_accept_label(repo):
+    subprocess.run(["gh", "label", "create", ACCEPT_LABEL, "-R", repo, "--color", "0E8A16",
+                    "--description", "owner approved: autopilot may change guff for this issue"],
+                   capture_output=True, text=True, timeout=60)
+
+
+def cmd_may_fix(a):
+    """Exit 0 only when the worker may change guff for issue N: the owner opened it,
+    or the owner labelled it `accepted`. 3 = waiting for the owner; 1 = error (also no)."""
+    owner = a.repo.split("/")[0].lower()
+    iss = json.loads(gh("issue", "view", str(a.issue), "-R", a.repo, "--json", "author,labels"))
+    if (iss.get("author") or {}).get("login", "").lower() == owner:
+        return 0
+    if ACCEPT_LABEL in {l["name"] for l in iss.get("labels") or []}:
+        return 0
+    ensure_accept_label(a.repo)
+    return 3
+
+
 def posted_log(state):
     p = os.path.join(idir(state), "posted.tsv")
     try:
@@ -195,7 +243,7 @@ def posted_log(state):
         return p, []
 
 
-def check_text(state, text):
+def check_text(state, text, repo="", participants=None):
     home = os.path.expanduser("~")
     if not text.strip():
         return "empty reply"
@@ -214,13 +262,23 @@ def check_text(state, text):
     for d in deny:
         if d.lower() in low:
             return "reply contains a denylisted string (reply-denylist.txt)"
+    link_ok = re.compile(LINK_OK.pattern.replace("{repo}", re.escape(repo) + r"\b" if repo else "(?!)"), re.I)
+    for url in re.findall(r"(?:https?|ftp)://[^\s)>\]\"'`]+", text):
+        if not link_ok.match(url):
+            return f"reply links outside the allowed sites: {url[:80]}"
+    if participants is not None:
+        for m in re.findall(r"(?<![\w`/.-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\b", text):
+            if m.lower() not in participants:
+                return f"reply mentions @{m}, who is not in the thread"
     if re.search(r"(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|sk-ant-|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)", text):
         return "reply looks like it contains a secret"
     return None
 
 
 def post(state, repo, n, text, kind):
-    why = check_text(state, text)
+    owner = repo.split("/")[0].lower()
+    iss = json.loads(gh("issue", "view", str(n), "-R", repo, "--json", "author,createdAt,labels,comments"))
+    why = check_text(state, text, repo, view(repo, owner, iss)["participants"])
     p, log = posted_log(state)
     day = (now() - dt.timedelta(days=1)).isoformat()
     recent = [r for r in log if len(r) >= 3 and r[0] >= day]
@@ -298,7 +356,8 @@ def cmd_released(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["scan", "handled", "signals", "post", "merged", "released"])
+    ap.add_argument("cmd", choices=["scan", "handled", "signals", "post", "merged", "released",
+                                    "accepted", "may-fix"])
     ap.add_argument("--repo", required=True)
     ap.add_argument("--state", default=os.environ.get("AUTOPILOT_STATE", os.path.expanduser("~/.guff-autopilot")))
     ap.add_argument("--issue", type=int)
@@ -311,7 +370,8 @@ def main():
     ap.add_argument("--git")
     a = ap.parse_args()
     fn = {"scan": cmd_scan, "handled": cmd_handled, "signals": cmd_signals, "post": cmd_post,
-          "merged": cmd_merged, "released": cmd_released}[a.cmd]
+          "merged": cmd_merged, "released": cmd_released, "accepted": cmd_accepted,
+          "may-fix": cmd_may_fix}[a.cmd]
     try:
         return fn(a)
     except Exception as e:  # the driver logs this and carries on
