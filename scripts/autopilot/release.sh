@@ -189,6 +189,8 @@ After merge the driver tags \`v$ver\` on the merge commit and updates the Homebr
     note "release: re-running the failed jobs of run $1"
   done
   [[ "$concl" != success ]] && note "release: v$ver assets published, but release.yml ended '$concl' (run $1) — check the Docker and Go wrapper tag jobs"
+  # Tell outside reporters whose merged fix this release carries (issues.py merged queued them).
+  issue_cmd "release v$ver" released --tag "v$ver" --git "$WT"
 
   # 4. formula / INSTALL.md PR.
   tmp="$(mktemp -d "$STATE/release-v$ver.XXXXXX")"

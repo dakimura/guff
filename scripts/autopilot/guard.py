@@ -13,6 +13,10 @@ import json
 import re
 import sys
 
+# `git tag` that only lists (bare, -l/--list, --contains, --sort, ...) is a read;
+# anything else (a name, -a, -d, -f, -s) creates, moves or deletes a tag.
+TAG_WRITE = (r"\bgit\s+tag\b(?!\s*($|[;&|)]|(-l\b|-n\d*\b|--(list|contains|no-contains|sort|points-at|merged|no-merged|format|column|ignore-case)\b)))")
+
 # The driver's own records. A session that could write these could forge a gate pass
 # or a review approval, so nobody but the driver / gate.sh writes them.
 PROTECTED = r"\.guff-autopilot/(gates|reviews|run|main-health|lock\.d)\b"
@@ -23,7 +27,7 @@ WORKER_RULES = [
      "force-push は禁止。CI の緑が古い run のものになる。追加コミットで直す。"),
     (r"\bgit\s+push\b[^\n;&|]*[\s:](main|master)(\s|$|[;&|])",
      "main への直接 push は禁止。autopilot/<slug> ブランチから PR を出す。"),
-    (r"\bgit\s+tag\b|\bgit\s+push\b[^\n;&|]*(--tags|refs/tags/|\sv[0-9])|\bgh\s+release\s+(create|delete|edit|upload)\b",
+    (TAG_WRITE + r"|\bgit\s+push\b[^\n;&|]*(--tags|refs/tags/|\sv[0-9])|\bgh\s+release\s+(create|delete|edit|upload)\b",
      "タグと release はドライバ（release.sh）の仕事。ワーカーは作らない。"),
     (r"\bgh\s+pr\s+(merge|review)\b",
      "マージとレビュー判定はドライバ（run.sh）の仕事。PR を出したら AUTOPILOT_RESULT を出して終わる。"),
@@ -42,9 +46,10 @@ WORKER_RULES = [
 ]
 
 READONLY_RULES = [
-    (r"\bgit\s+(commit|push|switch|checkout|reset|stash|merge|rebase|cherry-pick|revert|tag|branch\s+-[dDmM]|add|rm|mv|restore|clean|worktree|am|apply)\b",
+    (TAG_WRITE, "読み取り専用セッション: タグは作らない（git tag -l / --contains / --sort は可）。"),
+    (r"\bgit\s+(commit|push|switch|checkout|reset|stash|merge|rebase|cherry-pick|revert|branch\s+-[dDmM]|add|rm|mv|restore|clean|worktree|am|apply)\b",
      "読み取り専用セッション: git の状態を変えるコマンドは使えない（git show / diff / log / grep は可）。"),
-    (r"\bgh\s+(pr\s+(create|merge|comment|review|edit|close|reopen|ready)|issue\s+(create|comment|edit|close)|release|repo\s+(edit|delete)|api\b[^\n]*-X\s*(POST|PATCH|PUT|DELETE))",
+    (r"\bgh\s+(pr\s+(create|merge|comment|review|edit|close|reopen|ready)|issue\s+(create|comment|edit|close)|release\s+(create|delete|delete-asset|edit|upload)|repo\s+(edit|delete)|api\b[^\n]*-X\s*(POST|PATCH|PUT|DELETE))",
      "読み取り専用セッション: GitHub への書き込みはできない。結果は最終メッセージに書く（ドライバが投稿する）。"),
     (r"\bsed\s+-i|\bperl\s+-[a-z]*i\b|\brm\b|\bcargo\s+fmt\b",
      "読み取り専用セッション: ファイルを書き換えない。"),
