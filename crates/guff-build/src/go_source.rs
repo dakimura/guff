@@ -173,6 +173,13 @@ fn scan_debug_directives(content: &[u8], end: usize) -> Vec<DebugDirective> {
     out
 }
 
+/// Length of the part of `content` before the `package` clause: the BOM,
+/// space and comments, which hold the build constraints and the `//go:debug`
+/// directives `readGoInfo` collects.
+pub fn leading_comments_len(content: &[u8]) -> usize {
+    content.len() - skip_space_and_comments(strip_bom(content)).len()
+}
+
 fn strip_bom(content: &[u8]) -> &[u8] {
     if content.starts_with(&[0xef, 0xbb, 0xbf]) {
         &content[3..]
