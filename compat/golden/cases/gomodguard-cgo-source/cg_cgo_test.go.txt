@@ -1,0 +1,9 @@
+package cg
+
+import (
+	"testing"
+
+	"github.com/sirupsen/logrus"
+)
+
+func TestF(t *testing.T) { logrus.Info(); _ = F() }

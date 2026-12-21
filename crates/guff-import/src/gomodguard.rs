@@ -16,6 +16,9 @@
 
 use std::sync::OnceLock;
 
+use guff::ast::File;
+use guff::position::FileSet;
+use guff_analysis::golinters;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
@@ -193,8 +196,12 @@ fn run_with(pass: &mut Pass<'_>, opts: &GomodguardOptions) -> Result<Option<Anal
         return Ok(None);
     }
 
+    let fset = pass.fset().clone();
     let mut pending = Vec::new();
     for file in pass.files() {
+        if !reads_own_source(&fset, file, &pass.pkg().go_files) {
+            continue;
+        }
         for imp in &file.imports {
             let pkg = unquote_import(&imp.path.value);
             // `imports[n].Pos()` — `ast.ImportSpec.Pos()` is the *name* when the
@@ -218,6 +225,47 @@ fn run_with(pass: &mut Pass<'_>, opts: &GomodguardOptions) -> Result<Option<Anal
         pass.reportf(pos, message);
     }
     Ok(None)
+}
+
+/// Whether the file golangci-lint hands gomodguard for this pass file
+/// (`internal.GetGoFileNames` → `goanalysis.GetGoFilePosition`) is this
+/// file's own source, so the pass's imports and their `//line`-adjusted
+/// positions are what gomodguard's own `os.ReadFile` + `parser.ParseFile`
+/// would see.
+///
+/// - No `.go` name at all (a cgo build-cache file no `//line` maps): skipped
+///   upstream.
+/// - The adjusted name is the physical file (no `//line` above the package
+///   clause, or one naming the file itself): the same source.
+/// - A cmd/cgo cooked file, whose package clause `//line` names the original
+///   `x.go`: the original holds the same imports at the positions the cooked
+///   copy's `//line`s map back to.
+/// - Any other `.go` name (`//line other.go:N` above a hand-written package
+///   clause): gomodguard reads *that* file. Missing or unparsable, it yields an
+///   issue at the zero position that golangci-lint drops, so nothing is
+///   reported for this file.
+///
+/// DEFERRED: a `//line` naming another readable `.go` file makes gomodguard
+/// lint that file's imports, and golangci-lint's filename unadjuster then
+/// maps their positions back through this file's `//line` to lines that need
+/// not exist (measured on 2.16.0: both copies land on the directive's line,
+/// at a column taken from the other file). The port reports nothing for such
+/// a file, which agrees whenever the named file imports no blocked module.
+fn reads_own_source(fset: &FileSet, file: &File, go_files: &[std::path::PathBuf]) -> bool {
+    let Some(target) = golinters::go_file_position(fset, file) else {
+        return false;
+    };
+    let Some(ft) = fset.file(file.package) else {
+        return false;
+    };
+    let physical = ft.position_for(file.package, false).filename;
+    if target.filename == physical {
+        return true;
+    }
+    let is_source = |name: &str| go_files.iter().any(|p| p.to_string_lossy() == name);
+    // The cooked copy lives in the build cache, outside `GoFiles`; the file its
+    // `//line` names is one of them.
+    !is_source(&physical) && is_source(&target.filename)
 }
 
 fn run_default(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {

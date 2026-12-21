@@ -1,0 +1,6 @@
+//line gram.y:1
+package lines
+
+import "github.com/sirupsen/logrus"
+
+func C() { logrus.Info() }

@@ -1,0 +1,6 @@
+//line self.go:1
+package lines
+
+import "github.com/sirupsen/logrus"
+
+func B() { logrus.Info() }

@@ -1,0 +1,6 @@
+//line other_target.go:100
+package lines
+
+import "github.com/sirupsen/logrus"
+
+func A() { logrus.Info() }

@@ -1,0 +1,17 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gomodguard-cgo-source
+# Produced by running golangci-lint on compat/golden/cases/gomodguard-cgo-source/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cg/cgo.go:10:2:gomodguard_v2::import of package `github.com/sirupsen/logrus` is blocked because the module is in the blocked modules list. use log/slog.
+cg/cgo.go:11:2:gomodguard_v2::import of package `github.com/sirupsen/logrus` is blocked because the module is in the blocked modules list. use log/slog.
+cg/cgo.go:12:2:gomodguard_v2::import of package `github.com/sirupsen/logrus` is blocked because the module is in the blocked modules list. use log/slog.
+cg/cgo_test.go:6:2:gomodguard_v2::import of package `github.com/sirupsen/logrus` is blocked because the module is in the blocked modules list. use log/slog.
+cg/plain.go:3:8:gomodguard_v2::import of package `github.com/sirupsen/logrus` is blocked because the module is in the blocked modules list. use log/slog.
+cg/second.go:6:8:gomodguard_v2::import of package `github.com/sirupsen/logrus` is blocked because the module is in the blocked modules list. use log/slog.
+lines/gram.go:4:8:gomodguard_v2::import of package `github.com/sirupsen/logrus` is blocked because the module is in the blocked modules list. use log/slog.
+lines/mid_moved.go:50:0:gomodguard_v2::import of package `github.com/sirupsen/logrus` is blocked because the module is in the blocked modules list. use log/slog.
+lines/self.go:3:0:gomodguard_v2::import of package `github.com/sirupsen/logrus` is blocked because the module is in the blocked modules list. use log/slog.
