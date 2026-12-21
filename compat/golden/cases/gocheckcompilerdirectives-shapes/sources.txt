@@ -1,0 +1,8 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+a.go             crates/guff-style/tests/testdata/gocheckcompilerdirectives/shapes/a.go
+b.go             crates/guff-style/tests/testdata/gocheckcompilerdirectives/shapes/b.go
+c.go             crates/guff-style/tests/testdata/gocheckcompilerdirectives/shapes/c.go
+d.go             crates/guff-style/tests/testdata/gocheckcompilerdirectives/shapes/d.go
+shapes_test.go   crates/guff-style/tests/testdata/gocheckcompilerdirectives/shapes/shapes_test.go
+ext_test.go      crates/guff-style/tests/testdata/gocheckcompilerdirectives/shapes/ext_test.go

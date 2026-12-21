@@ -1,0 +1,23 @@
+# Golden case: gocheckcompilerdirectives over a multi-file package.
+#
+# The isolate-seeded case has one file, the only shape in which positions from
+# the old per-file re-parse (a scratch FileSet, base 1) happened to be right:
+# every finding of a package's later files landed in its first file. Each file
+# here is one shape: a file that is not first, directives inside string / raw /
+# block / trailing comments, non-ASCII code (the comment scan's fallback),
+# `//line` and `/*line*/` directives, and both test packages.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocheckcompilerdirectives
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

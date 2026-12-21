@@ -4052,6 +4052,35 @@ prometheus の config は fact を持つ analyzer が少ないので、効果は
 
 **次の候補**: `decode_facts_into` の self（0.52s）は、主に payload の `serde_json::Value` の clone と、`objectpath_object` の解決です。decoder を `fn(&Value)` にすれば clone は消えますが、9 crate の decoder の署名が変わります。
 
+### V9-107 — gocheckcompilerdirectives は再パースせず、`comment_tokens` で読む（位置のずれも直した）（**完了 / 2026-12-21。gitea の repo config で instructions −3.4%・cycles −3.6%、k9s −1.7%**）
+
+scout の案は dupl の再パースでした。gitea の repo config で samply を取ると、`parse_file_with` の呼び出し元のうち dupl は CPU の 2.1% で、ST1020〜1022 の 3 つが計 3.7%、gocheckcompilerdirectives が 2.1% でした。gocheckcompilerdirectives は godox（V9-102）と同じ形で、読むのはコメントの text と開始位置だけです。
+
+**直し方**: `file_comments` が、package が保持しているソースバイト（無ければディスクから読む）に `comment_tokens` をかけます。位置はバイト offset を pass 自身のファイル（`pass.fset().file(files[i].pos())`）に写します（dupword の `comment_groups_of` と同じ）。
+
+**同時に直した欠陥**: 旧実装は、scratch の `FileSet`（base 1）で再パースした `Slash` を、そのまま `reportf` に渡していました。その pos が正しいのは、共有 FileSet の先頭ファイルと base が一致するときだけです。複数ファイルの package では、2 ファイル目以降の finding が別のファイルに出ていました。実際には、依存の module cache や GOROOT のファイルに出ることが多いです。さらに同じ位置に畳まれて件数も減っていました。corpus で finding のある 5 repo（beats・milvus・minio・tailscale・vault）は、5 件とも `golang.org/x/text`・`crypto/fips140` などのファイルに出ていました。新版では、5 件とも repo の該当行（`// go:build` など）に出ます。既存の golden は 1 ファイルの fixture だけだったので、どのゲートもこれを測っていませんでした。
+
+**fixture**: golden case `gocheckcompilerdirectives-shapes`（11 keys、上流 2.16.0 で生成）を足しました。6 ファイルの package で、次の形を入れています。
+- 先頭でないファイル
+- string・raw string・ブロックコメント・末尾コメントの中の `//go:`
+- 2 個の空白
+- 非 ASCII コード（Scanner への fallback）
+- `//line` と `/*line*/`（上流は桁なしの `d.go:42`）
+- 内部テストと外部テストの package
+
+新版は 11/11 で一致し、旧版は FAIL です。
+
+**同一性**: corpus 125 repo で、gocheckcompilerdirectives だけの config（`max-same-issues: 0`、`--no-cache`）を旧版と比べました。件数は全 repo で同じです。中身が変わったのは上の 5 件だけで、どれも位置の修正です。gitea の repo config の出力は main とバイト一致しました。k9s は gosec G602 の既知の揺れ（V9-105）を除いて一致しました。
+
+実測（instructions retired、`./...`、`--no-cache`、profiling ビルド 2 本。交互に走らせ、1 本目は捨てた）:
+
+| target / config | main | after | Δ |
+|---|---:|---:|---:|
+| gitea、repo の config | 123.91〜123.93G | 119.60〜119.71G | **−3.4%**（cycles 47.5〜47.8G → 45.7〜46.0G） |
+| k9s、repo の config | 37.14〜37.20G | 36.53〜36.55G | **−1.7%** |
+
+**次の候補**: ST1020・ST1021・ST1022（gitea で計 3.7%）は、`PARSE_COMMENTS` で再パースして宣言の doc を読みます。3 つとも同じファイルを別々にパースしているので、1 回の再パースを共有するか、`comment_groups` と decl の位置で doc を対応づけられないかを見ます。unparam の `parse_file`（2.9%）も、何を読んでいるかから確かめます。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
