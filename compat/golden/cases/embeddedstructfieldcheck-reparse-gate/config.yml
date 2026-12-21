@@ -1,0 +1,25 @@
+# Golden case: embeddedstructfieldcheck skips the comment-aware re-parse of a
+# file whose loaded tree has no struct with an embedded field (PERF_TASKS_V9
+# V9-112). The package mixes such files with ones that embed only in nested
+# struct types (function-local, composite-literal, package var), a test file,
+# and a cgo file — so a gate that looked at the wrong file of the pass, or only
+# at top-level type declarations, drops a finding here. `forbid-mutex` is on so
+# the mutex branch is measured with the gate too.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - embeddedstructfieldcheck
+  settings:
+    embeddedstructfieldcheck:
+      forbid-mutex: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

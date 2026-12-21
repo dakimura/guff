@@ -4182,6 +4182,26 @@ V9-105 の「次の候補」と scout の案です。dupl は pass ごとに `co
 
 **既存の差（この PR では変えていない）**: load がファイルを落とした package（構文エラー）では、guff は従来どおり全部をディスクから読みます。パースできないファイルがあると、dupl 全体がエラーになります。上流の `job.Parse` は、そのファイルを log して飛ばします。golangci が構文エラーの package で dupl を走らせるかどうかは測っていません。
 
+### V9-112 — embeddedstructfieldcheck は埋め込み field を持つファイルだけを再パースする（cgo の位置ずれも直した）（**完了 / 2026-12-21。embeddedstructfieldcheck だけの config で gitea −13.3%・cri-o −5.6%、cri-o の repo config −0.7%**）
+
+scout の案です。embeddedstructfieldcheck は、空行の判定で最初の通常 field の `Doc` を読むため、pass の全ファイルを `PARSE_COMMENTS` で読み直していました。ところが `analyze_struct` は、埋め込み field が 1 つも無い struct では何も報告しません。load は同じバイト列をパース済みです（無いのはコメントだけ）。
+
+**直し方**（`crates/guff-style/src/embeddedstructfieldcheck.rs`）: 再パースの前に、inspect の `preorder_typed(node_mask!(StructType))` で、そのファイル（`&pass.files()[i..=i]`）に埋め込み field を持つ struct があるかを調べます。無ければ飛ばします。入れ子の struct（関数内の型、composite literal の型、package 変数）も StructType として見つかります。scout の案 B（doc が要るのは empty-line の枝だけ）は、AST を 2 本持つ分岐が増えるので入れていません。
+
+**挙動の修正**: 再パースした木の位置を pass の FileSet に写すとき、`position()` の行・桁を使っていました。この行は `//line` 適用後なので、cgo の cooked ファイルでは、元の `x.go` の行番号を cooked ファイルの物理行として置いていました。その結果、finding が数行上にずれていました（`cgo.go:9` が `:6`）。写像をバイトオフセットに変えました（`guff-comment::reparsed_pos` と同じ方法）。
+
+**fixture**: golden case `embeddedstructfieldcheck-reparse-gate`（8 keys、2.16.0、`forbid-mutex: true`）。埋め込みの無いファイル、入れ子の struct だけに埋め込みがあるファイル、mutex／doc 付き、テストファイル、cgo ファイルを 1 package に入れています。main は missing 1・extra 1（cgo の 1 件）、新版は 8/8。fix tier の baseline も撮りました（上流は cgo ファイルを直さず、guff も直さない）。
+
+**実測**（instructions retired、`./...`、`--no-cache`、release ビルド 2 本を交互に 3 回）:
+
+| target / config | main | after | Δ |
+|---|---:|---:|---:|
+| gitea、embeddedstructfieldcheck だけ | 33.78〜34.01G | 29.33〜29.34G | **−13.3%**（cycles 10.14〜10.26G → 8.70〜8.74G） |
+| cri-o、embeddedstructfieldcheck だけ | 9.75〜9.77G | 9.20〜9.21G | −5.6% |
+| cri-o、repo の config（この linter を有効にしている） | 42.45〜42.46G | 42.12〜42.22G | −0.7%（peak RSS 中立） |
+
+**同一性**: embeddedstructfieldcheck だけの config（`max-same-issues: 0`）で、corpus 14 repo（gitea・cluster-api・controller-runtime・prometheus・k9s・tailscale・podman・ollama・tetragon・node_exporter・caddy・cilium・cri-o・kubernetes、計約 3700 行）が main とバイト一致しました。cgo を持つ repo でも差は出ていません（cgo ファイルで埋め込みの空行違反を持つ struct が無かった）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

@@ -8,7 +8,8 @@
 //!
 //! Re-parses with `PARSE_COMMENTS` because load uses `Mode::NONE` and upstream's
 //! empty-line check uses `Field.Doc.Pos()` when a doc comment precedes the first
-//! regular field (k8s CRDs, etc.).
+//! regular field (k8s CRDs, etc.). Only files whose loaded tree has a struct
+//! with an embedded field are re-parsed (PERF_TASKS_V9 V9-112).
 //!
 //! The missing-blank-line finding carries a fix; the misplaced-field and
 //! forbidden-embed ones do not, which is upstream's split too — only
@@ -18,6 +19,7 @@ use std::fs;
 use std::sync::{Arc, OnceLock};
 
 use guff::ast::{Expr, Field, File, StructType};
+use guff::node_mask;
 use guff::parser::{parse_file, PARSE_COMMENTS};
 use guff::position::{FileSet, Pos};
 use guff::walk::{preorder, NodeRef};
@@ -140,6 +142,21 @@ fn analyze_struct(
     }
 }
 
+/// Whether any struct type in `files` (one file) has an embedded field.
+fn has_embedded_field(inspect: &inspect::InspectResult, files: &[File]) -> bool {
+    let mut found = false;
+    inspect.preorder_typed(node_mask!(StructType), files, |n| {
+        if found {
+            return;
+        }
+        let NodeRef::StructType(st) = n else {
+            return;
+        };
+        found = st.fields.list.iter().any(is_embedded);
+    });
+    found
+}
+
 fn reparse(path: &std::path::Path) -> Option<(Arc<FileSet>, File)> {
     let src = fs::read(path).ok()?;
     let name = path.file_name()?.to_str()?;
@@ -148,20 +165,28 @@ fn reparse(path: &std::path::Path) -> Option<(Arc<FileSet>, File)> {
     Some((fset, file))
 }
 
-/// Map a reparsed file position onto the pass FileSet via line/column.
+/// Map a reparsed file position onto the pass FileSet by byte offset.
+///
+/// The re-parse reads the same bytes the load parsed, so the offset is exact.
+/// Mapping through `position()` instead (the line/column it reported before)
+/// takes the `//line`-adjusted line and plants it as a physical line of the
+/// pass file: a cgo file's cooked copy maps its lines onto the original `x.go`,
+/// and the finding landed a few lines up (golden `embeddedstructfieldcheck-
+/// reparse-gate`, `cgo.go:9` reported at `:6`).
 fn map_pos(pass: &Pass<'_>, pass_file: &File, re_fset: &FileSet, re_pos: Pos) -> u32 {
-    let Some(ft) = pass.fset().file(pass_file.pos()) else {
-        return re_pos.0 as u32;
+    let fallback = pass_file.pos().0 as u32;
+    let (Some(ft), Some(re_ft)) = (pass.fset().file(pass_file.pos()), re_fset.file(re_pos)) else {
+        return fallback;
     };
-    let re_p = re_fset.position(re_pos);
-    if re_p.line < 1 || re_p.line as usize > ft.line_count() {
-        return pass_file.pos().0 as u32;
+    let offset = re_ft.offset(re_pos);
+    if offset < 0 || offset > ft.size() {
+        return fallback;
     }
-    ft.line_start(re_p.line as usize).0 as u32 + (re_p.column as u32).saturating_sub(1)
+    ft.pos(offset).0 as u32
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
-    let _ = pass
+    let inspect = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "embeddedstructfieldcheck requires inspect analyzer".to_string())?;
 
@@ -178,6 +203,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(path) = paths.get(i) else {
             continue;
         };
+        // `analyze_struct` reports nothing for a struct without an embedded
+        // field, and the load parsed the same bytes (only comments are
+        // missing), so a file whose loaded tree has no such struct cannot
+        // produce a finding: skip the comment-aware re-parse.
+        if !has_embedded_field(inspect, &pass.files()[i..=i]) {
+            continue;
+        }
         let Some((re_fset, parsed)) = reparse(path) else {
             continue;
         };
