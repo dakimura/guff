@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh dupl-loaded-ast
+# Produced by running golangci-lint on compat/golden/cases/dupl-loaded-ast/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cg/cgo.go:10:0:dupl::10-23 lines are duplicate of `cg/cgo.go:25-38`
+cg/cgo.go:25:0:dupl::25-38 lines are duplicate of `cg/plain.go:5-18`
+cg/plain.go:5:0:dupl::5-18 lines are duplicate of `cg/cgo.go:10-23`
+p/a.go:1:0:dupl::1-18 lines are duplicate of `p/b_test.go:1-18`
+p/a.go:5:0:dupl::5-18 lines are duplicate of `p/b.go:9-22`
+p/b.go:9:0:dupl::9-22 lines are duplicate of `p/b_test.go:5-18`
+p/b_test.go:1:0:dupl::1-18 lines are duplicate of `p/a.go:1-18`
+p/b_test.go:5:0:dupl::5-18 lines are duplicate of `p/a.go:5-18`
+p/ext_test.go:3:0:dupl::3-16 lines are duplicate of `p/ext_test.go:18-31`
+p/ext_test.go:18:0:dupl::18-31 lines are duplicate of `p/ext_test.go:3-16`

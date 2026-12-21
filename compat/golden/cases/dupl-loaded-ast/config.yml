@@ -1,0 +1,28 @@
+# Golden case: dupl reads the pass's own syntax trees (V9-111).
+#
+# Upstream reads every file back from disk and parses it again; guff now hands
+# dupl the trees the load already parsed, when they are the files on disk. The
+# case covers each branch of that choice:
+#
+# - `p` (plain package): duplicates across two files of one pass, so the second
+#   tree sits at a non-zero base of the shared FileSet; the test variant
+#   (`b_test.go`) and the external test package (`ext_test.go`) are passes of
+#   their own; `ignored.go` is excluded by a build tag and must not be seen.
+# - `cg` (cgo package): the pass's trees are cgo's cooked copies, so dupl falls
+#   back to reading the files from disk.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - dupl
+  settings:
+    dupl:
+      threshold: 30
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m

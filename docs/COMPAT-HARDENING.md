@@ -40778,6 +40778,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: PR #376 以降、revive の rule は `source_view` の元ソース（`import "C"` 付き）の上で走る。そのため、`has_cgo` で降りる理由はもう無く、2 箇所の早期 return を外した。`revive_types::rerun`（typed rule を revive 自身の型で再実行する処理）も、cgo パッケージで動くようになった。time-naming／context-keys-type／string-of-int は scratch で上流 2.16.0 と一致した。
 - **golden**: `revive-typecheck-first` に cgo の 7 ディレクトリを足した。足した形は、cgo ファイル単独、cgo ファイルを exclude して通常ファイルだけが呼ぶ形、生成 cgo ファイル＋手書きファイル、cgo ファイル 2 つ（呼ぶ方の 1 つを exclude）、map／time／atomic。上流は 3 回とも同一だった（cache は毎回空）。旧版は、同じ形を scratch で測ると extra 6／missing 1 だった。新版は golden 19/19 で一致した。
 
+### 2026-12-21 — dupl: cgo package では元ソースを読む（GetGoFileNames）
+- **欠陥**: 上流は dupl に `internal.GetGoFileNames(pass)` を渡す。これは、package 句の位置を `//line` で写したファイル名である。cgo package では cooked ファイルの `//line` が元の `x.go` を指すので、dupl は元ソースを読んで報告する。guff は `compiled_go_files`（build cache の cooked ファイル）を読んでいた。そのため、行番号は cooked ファイルの行になり、相手のパスは build cache の絶対パスになっていた。node_exporter では、上流に無い finding が 2 件出ていた。
+- **修正**: ファイル名を上流と同じ方法で決め、名前が違うファイルは元ソースを pass の FileSet にパースし直す（V9-111 の perf 変更と同じ PR。通常ファイルは load の木を使う）。
+- **golden**: `dupl-loaded-ast`（10 keys、2.16.0）。main は missing 3・extra 3（cg の 3 件すべて）、新版は 10/10。node_exporter は dupl だけの config で上流と一致（9 件）。
+
 ### 2026-12-21 — unparam: ディレクトリのどれか 1 本がパースできなければ declCounts は空（ParseDir のエラー）
 - **欠陥**: 上流の `declCounts` は `parser.ParseDir` がエラーを返すと nil を返す。`ParseDir` は、ディレクトリの `.go` のどれか 1 本でもパースか読み込みに失敗するとエラーを返す。したがって、build tag で外れたファイルに構文エラー（本体の中だけでも）があると、その package では二重宣言による抑制（`multipleImpls`）が一切効かない。guff はそのファイルだけを飛ばしていたので、抑制が残り finding が欠けていた。
 - **修正**: 読み込みかパースに 1 本でも失敗したら空の表を返す（V9-109 の perf 変更と同じ PR）。`.go` で終わるディレクトリは飛ばす。
