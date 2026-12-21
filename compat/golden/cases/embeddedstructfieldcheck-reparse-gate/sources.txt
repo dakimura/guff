@@ -1,0 +1,7 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+noembed.go  crates/guff-style/tests/testdata/embeddedstructfieldcheck-gate/noembed.go
+nested.go  crates/guff-style/tests/testdata/embeddedstructfieldcheck-gate/nested.go
+mutex.go  crates/guff-style/tests/testdata/embeddedstructfieldcheck-gate/mutex.go
+embed_test.go  crates/guff-style/tests/testdata/embeddedstructfieldcheck-gate/embed_test.go
+cgo.go  crates/guff-style/tests/testdata/embeddedstructfieldcheck-gate/cgo.go

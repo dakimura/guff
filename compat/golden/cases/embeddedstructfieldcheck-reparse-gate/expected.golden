@@ -1,0 +1,16 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh embeddedstructfieldcheck-reparse-gate
+# Produced by running golangci-lint on compat/golden/cases/embeddedstructfieldcheck-reparse-gate/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cgo.go:9:2:embeddedstructfieldcheck::there must be an empty line separating embedded fields from regular fields
+embed_test.go:6:2:embeddedstructfieldcheck::there must be an empty line separating embedded fields from regular fields
+mutex.go:6:2:embeddedstructfieldcheck::sync.Mutex should not be embedded
+mutex.go:12:3:embeddedstructfieldcheck::sync.RWMutex should not be embedded
+nested.go:11:3:embeddedstructfieldcheck::there must be an empty line separating embedded fields from regular fields
+nested.go:17:3:embeddedstructfieldcheck::embedded fields should be listed before regular fields
+nested.go:22:2:embeddedstructfieldcheck::sync.Mutex should not be embedded
+nested.go:22:2:embeddedstructfieldcheck::there must be an empty line separating embedded fields from regular fields

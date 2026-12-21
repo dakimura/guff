@@ -1,0 +1,38 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh embeddedstructfieldcheck-reparse-gate
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/embeddedstructfieldcheck-reparse-gate/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/embed_test.go
++++ b/embed_test.go
+@@ -4,6 +4,7 @@
+ 
+ type testHelper struct {
+ 	Base
++
+ 	t *testing.T
+ }
+ 
+--- a/nested.go
++++ b/nested.go
+@@ -9,6 +9,7 @@
+ func nested() {
+ 	type local struct {
+ 		Base
++
+ 		X int
+ 	}
+ 	_ = local{}
+@@ -20,6 +21,7 @@
+ 
+ var v = struct {
+ 	sync.Mutex
++
+ 	// Doc comment on the first regular field.
+ 	Count int
+ }{}
