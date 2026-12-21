@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh lll-cgo-source
+# Produced by running golangci-lint on compat/golden/cases/lll-cgo-source/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cg/cgo.go:1:1:lll::The line is 69 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:4:1:lll::The line is 72 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:12:1:lll::The line is 75 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:21:1:lll::The line is 72 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:23:1:lll::The line is 71 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:26:1:lll::The line is 69 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:41:1:lll::The line is 71 characters long, which exceeds the maximum of 60 characters.
+cg/plain.go:3:1:lll::The line is 67 characters long, which exceeds the maximum of 60 characters.
+cg/plain.go:4:1:lll::The line is 67 characters long, which exceeds the maximum of 60 characters.
+cg/second.go:6:1:lll::The line is 63 characters long, which exceeds the maximum of 60 characters.
+cg/second.go:8:1:lll::The line is 93 characters long, which exceeds the maximum of 60 characters.
+plain/plain.go:8:1:lll::The line is 70 characters long, which exceeds the maximum of 60 characters.

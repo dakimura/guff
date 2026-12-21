@@ -1,0 +1,29 @@
+# Golden case: golangci-lint's lll opens the file named by the package
+# clause's `//line`-adjusted position (`goanalysis.GetGoFilePosition`) and
+# measures *its* lines. In a cgo package that is the original `x.go`, not
+# cmd/cgo's cooked copy in the build cache: `C.f(x)` is measured as written,
+# not as `_Cfunc_f` plus a pointer-check closure. Each original line number is
+# shifted by the package clause's offset (`goanalysis.AdjustPos`) onto the
+# cooked file to report. Build-cache files whose name does not end in `.go`
+# are not read at all. Shapes: a long C call, a short C call cmd/cgo makes
+# long, a long preamble comment, an import block after `import "C"`, a
+# `//go:` line, the package clause off line 1, a second cgo file, a plain
+# file in the cgo package and a package without cgo. (No `//nolint` in the
+# cgo files: upstream's nolint filter parses the issue's file, the original,
+# and guff indexes the cooked one — a separate defect.)
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - lll
+  settings:
+    lll:
+      line-length: 60
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
