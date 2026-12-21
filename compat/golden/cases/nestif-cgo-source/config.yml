@@ -1,0 +1,25 @@
+# Golden case: golangci-lint's nestif wrapper keeps only the *line* of the
+# `//line`-adjusted position nestif records for the `if`, shifts it by the
+# package clause's `//line` offset (`goanalysis.AdjustPos`) and reports column
+# 1 of that line in the pass's file. In a cgo package the pass holds cmd/cgo's
+# cooked copy, so this lands back on the source line; guff took the line start
+# of the adjusted line itself and reported every finding in a cgo file a few
+# lines up. A file whose package clause names no `.go` file at all is skipped
+# (`goanalysis.GetGoFilePosition`). Same fixture as godox-cgo-source.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - nestif
+  settings:
+    nestif:
+      min-complexity: 2
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

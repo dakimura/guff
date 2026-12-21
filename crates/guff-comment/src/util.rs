@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use guff::ast::{CommentGroup, Decl, File};
 use guff::parser::{parse_file, Mode, COMMENTS_ONLY};
-use guff::position::{FileSet, Pos};
+use guff::position::FileSet;
 
 /// Re-parse `path` with comments so free-floating comments are available.
 ///
@@ -97,14 +97,6 @@ pub fn comment_groups_of(pass: &guff_analysis::Pass<'_>, index: usize) -> Option
     Some(groups)
 }
 
-/// Map a 1-based line in the AST file to a Pass-reportable byte offset.
-pub fn line_pos(fset: &FileSet, file_pos: Pos, line: i64) -> Option<u32> {
-    let ft = fset.file(file_pos)?;
-    if line < 1 || line as usize > ft.line_count() {
-        return None;
-    }
-    Some(ft.line_start(line as usize).0 as u32)
-}
 
 /// Map a position from the comment-preserving **re-parse** back into the
 /// analysis `FileSet`.
@@ -210,6 +202,7 @@ pub fn block_comments<'a>(fset: &FileSet, file: &'a File) -> Vec<&'a CommentGrou
 #[cfg(test)]
 mod reparsed_pos_tests {
     use super::*;
+    use guff::position::Pos;
 
     fn func_doc_pos(f: &File, name: &str) -> guff::Pos {
         for d in &f.decls {

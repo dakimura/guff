@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use guff::ast::{Decl, Expr, Stmt};
 use guff::walk::{self, NodeRef};
-use guff_analysis::code;
+use guff_analysis::{code, golinters};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
@@ -226,8 +226,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .unwrap_or_default();
     let min_complexity = options.min_complexity;
 
-    let mut pending = Vec::new();
+    let fset = pass.fset().clone();
+    let mut reports = Vec::new();
     for file in pass.files() {
+        // `goanalysis.GetGoFilePosition`: a file whose package clause names
+        // no `.go` file (adjusted or physical) is not checked at all.
+        let Some(position) = golinters::go_file_position(&fset, file) else {
+            continue;
+        };
+        let mut pending = Vec::new();
         for decl in &file.decls {
             let Decl::FuncDecl(f) = decl else {
                 continue;
@@ -239,28 +246,29 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 find_root_ifs(pass, stmt, min_complexity, &mut pending);
             }
         }
+        // golangci-lint does not report where nestif says. nestif records
+        // `fset.Position(stmt.Pos())` — the `if` keyword, `//line`-adjusted —
+        // and the wrapper keeps only its *line*: it reports
+        // `f.LineStart(AdjustPos(line, …))`, column 1 of that line shifted by
+        // the package clause's `//line` offset, in the pass's file. Keeping
+        // the column would put guff a tab to the right of upstream on every
+        // finding; taking the line start of the adjusted line in the pass's
+        // file (as this did) moved every finding in a cgo file up by the
+        // cooked file's header (golden `nestif-cgo-source`).
+        for (pos, message) in pending {
+            let line = fset.position(guff::position::Pos(pos as i64)).line;
+            if let Some(at) =
+                golinters::adjusted_line_start(&fset, file.package, line, position.line_shift)
+            {
+                reports.push((at.0 as u32, message));
+            }
+        }
     }
 
-    // golangci-lint does not report where nestif says. Its wrapper takes the
-    // issue's *line* and reports `f.LineStart(line)` — column 1 — throwing the
-    // column away entirely. nestif itself records `fset.Position(stmt.Pos())`,
-    // the `if` keyword, and every one of those is indented; keeping it would
-    // put guff a tab to the right of upstream on every finding this linter has
-    // ever produced. (`AdjustPos` in the wrapper only matters under `//line`
-    // directives, which move the *line*, not the column.)
-    for (pos, message) in pending {
-        let at = line_start_of(pass, pos).unwrap_or(pos);
+    for (at, message) in reports {
         pass.reportf(at, message);
     }
     Ok(None)
-}
-
-/// Column 1 of the line containing `pos`, as `token.File.LineStart` returns.
-fn line_start_of(pass: &Pass<'_>, pos: u32) -> Option<u32> {
-    let fset = pass.fset();
-    let file = fset.file(guff::position::Pos(pos as i64))?;
-    let line = file.position(guff::position::Pos(pos as i64)).line;
-    Some(file.line_start(line as usize).0 as u32)
 }
 
 pub fn analyzer() -> &'static Analyzer {

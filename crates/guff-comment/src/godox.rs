@@ -7,14 +7,14 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use guff::position::FileSet;
 use guff::scanner::comment_tokens;
 
+use guff_analysis::golinters;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
 use crate::options::GodoxOptions;
-use crate::util::{line_pos, reparse_with_comments};
+use crate::util::reparse_with_comments;
 
 fn extract_comment_body(text: &str) -> Option<&str> {
     let bytes = text.as_bytes();
@@ -76,9 +76,10 @@ fn display_comment(trimmed: &str) -> String {
     format!("{head}...")
 }
 
-/// Every comment of a file, in source order, as `(text, line, column)` with
-/// the position `FileSet::position` gives the comment's start (`//line`
-/// directives applied) — what upstream reads off `file.Comments`.
+/// Every comment of a file, in source order, as `(text, offset)`: the byte
+/// offset of the comment's start in the file the pass parsed — the coordinate
+/// the pass's `FileSet` and any re-parse of the same bytes share. Upstream
+/// reads the same comments off `file.Comments`.
 ///
 /// Only the comment tokens are needed, so the file is not re-parsed: a
 /// `PARSE_COMMENTS` parse collects exactly the comment tokens a
@@ -89,7 +90,7 @@ fn display_comment(trimmed: &str) -> String {
 ///
 /// Without the retained bytes (`source_bytes` is `None`) the file is read and
 /// re-parsed as before, failure included.
-fn file_comments(path: &Path, cached: Option<&[u8]>) -> Option<Vec<(String, i64, i64)>> {
+fn file_comments(path: &Path, cached: Option<&[u8]>) -> Option<Vec<(String, i64)>> {
     let Some(src) = cached else {
         let (re_fset, parsed) = reparse_with_comments(path, None)?;
         return Some(
@@ -97,23 +98,14 @@ fn file_comments(path: &Path, cached: Option<&[u8]>) -> Option<Vec<(String, i64,
                 .comments
                 .iter()
                 .flat_map(|cg| &cg.list)
-                .map(|c| {
-                    let p = re_fset.position(c.slash);
-                    (c.text.clone(), p.line, p.column)
-                })
+                .filter_map(|c| Some((c.text.clone(), re_fset.file(c.slash)?.offset(c.slash))))
                 .collect(),
         );
     };
-    let name = path.file_name()?.to_str()?;
-    let scratch = FileSet::new();
-    let sfile = scratch.add_file(name, scratch.base(), src.len() as i64);
     Some(
-        comment_tokens(Some(&sfile), src)
+        comment_tokens(None, src)
             .into_iter()
-            .map(|c| {
-                let p = scratch.position(sfile.pos(c.offset as i64));
-                (c.text, p.line, p.column)
-            })
+            .map(|c| (c.text, c.offset as i64))
             .collect(),
     )
 }
@@ -140,13 +132,26 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(path) = paths.get(i) else {
             continue;
         };
+        // `goanalysis.GetGoFilePosition`: a file whose package clause names
+        // no `.go` file (adjusted or physical) is not checked at all.
+        let Some(position) = golinters::go_file_position(&fset, file) else {
+            continue;
+        };
+        let Some(ft) = fset.file(file.package) else {
+            continue;
+        };
         let Some(comments) = file_comments(path, pass.pkg().source_bytes(i)) else {
             continue;
         };
-        for (c_text, start_line, start_col) in &comments {
+        for (c_text, offset) in &comments {
             let Some(body) = extract_comment_body(c_text) else {
                 continue;
             };
+            if *offset < 0 || *offset > ft.size() {
+                continue;
+            }
+            // godox's `fset.Position(c.Pos())`: `//line`-adjusted.
+            let at = ft.position_for(ft.pos(*offset), true);
             for line in body.lines() {
                 let trimmed = line.trim();
                 if trimmed.len() < 4 {
@@ -166,11 +171,21 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     // the third line of a block comment is reported at the
                     // `/*`.
                     //
-                    // The column is then `i.Pos.Column + 1` in golangci's
-                    // wrapper, which is why a comment in column 1 is
-                    // reported at column 2.
-                    if let Some(line_start) = line_pos(&fset, file.pos(), *start_line) {
-                        let pos = line_start + *start_col as u32;
+                    // The wrapper reports `ft.LineStart(AdjustPos(line, …)) +
+                    // column`: the adjusted line shifted by the package
+                    // clause's `//line` offset, in the pass's file, plus the
+                    // adjusted column — which is why a comment in column 1 is
+                    // reported at column 2. Taking the line start of the
+                    // adjusted line itself moved every finding in a cgo file
+                    // up by the cooked file's header (golden
+                    // `godox-cgo-source`).
+                    if let Some(line_start) = golinters::adjusted_line_start(
+                        &fset,
+                        file.package,
+                        at.line,
+                        position.line_shift,
+                    ) {
+                        let pos = line_start.0 as u32 + at.column as u32;
                         pending.push((
                             pos,
                             format!("Line contains {joined}: {display:?}"),

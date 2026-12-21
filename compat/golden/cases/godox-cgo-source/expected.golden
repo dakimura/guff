@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh godox-cgo-source
+# Produced by running golangci-lint on compat/golden/cases/godox-cgo-source/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cg/cgo.go:11:2:godox::Line contains TODO/BUG/FIXME: "TODO: first thing to fix"
+cg/cgo.go:25:3:godox::Line contains TODO/BUG/FIXME: "FIXME: second thing"
+cg/cgo.go:33:3:godox::Line contains TODO/BUG/FIXME: "FIXME inner"
+cg/cgo.go:33:3:godox::Line contains TODO/BUG/FIXME: "TODO block"
+cg/cgo.go:44:12:godox::Line contains TODO/BUG/FIXME: "BUG: separate"
+cg/plain.go:3:2:godox::Line contains TODO/BUG/FIXME: "TODO: plain"
+cg/second.go:11:3:godox::Line contains TODO/BUG/FIXME: "TODO: second file"
+lines/gen.go:3:1:godox::Line contains TODO/BUG/FIXME: "TODO: in a generated parser"
+lines/mid.go:3:1:godox::Line contains TODO/BUG/FIXME: "BUG: in a .txt region"
+lines/mid.go:3:2:godox::Line contains TODO/BUG/FIXME: "TODO: before the directive"
+lines/mid.go:5:1:godox::Line contains TODO/BUG/FIXME: "FIXME: after the directive"
+lines/moved.go:4:1:godox::Line contains TODO/BUG/FIXME: "TODO: moved file"

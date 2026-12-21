@@ -1,0 +1,16 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh nestif-cgo-source
+# Produced by running golangci-lint on compat/golden/cases/nestif-cgo-source/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cg/cgo.go:16:1:nestif::`if x > 0` has complex nested blocks (complexity: 6)
+cg/cgo.go:35:1:nestif::`if x > 0` has complex nested blocks (complexity: 6)
+cg/plain.go:5:1:nestif::`if x > 0` has complex nested blocks (complexity: 6)
+cg/second.go:12:1:nestif::`if x > 0` has complex nested blocks (complexity: 6)
+lines/gen.go:5:1:nestif::`if x > 0` has complex nested blocks (complexity: 3)
+lines/mid.go:5:1:nestif::`if x > 0` has complex nested blocks (complexity: 3)
+lines/mid.go:6:1:nestif::`if x > 0` has complex nested blocks (complexity: 3)
+lines/moved.go:6:1:nestif::`if x > 0` has complex nested blocks (complexity: 3)
