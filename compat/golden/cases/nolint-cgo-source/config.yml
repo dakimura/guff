@@ -1,0 +1,41 @@
+# Golden case: `//nolint` in a cgo file. The pass holds cmd/cgo's cooked copy
+# of each cgo file (in the build cache, under a name not ending in `.go`),
+# whose `//line` before the package clause names the original `x.go`; every
+# issue in it is reported against the original. golangci-lint's nolint filter
+# parses the file the issue names, and nolintlint reports each directive where
+# that `//line` puts it — both see the original. guff indexed the cooked file
+# under its cache path, which no issue names, so no directive in a cgo file
+# suppressed anything and none was reported unused or unexplained. Shapes: an
+# inline directive, a directive above a function (expanded range), a bare
+# `//nolint`, an unused one, one without an explanation, a `//nolint` inside
+# the preamble's block comment (not a directive), a second cgo file, a
+# `_test.go` file, a plain file in the cgo package, a cgo file sharing its
+# basename with one in another package, and a package without cgo.
+# (cg/second.go:8 is unused but upstream does not report it — nor does guff;
+# measured, not explained.)
+#
+# Every directive in a cgo file that upstream reports names two linters, or
+# its finding has no fix: upstream's nolintlint fix carries an offset into the
+# cooked copy, and `--fix` fails on the original ("diff has out-of-bounds
+# edits"), which the fix tier refuses to record. A one-linter unused directive
+# or a leading space there is a fix upstream cannot write; guff attaches none.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - lll
+    - nolintlint
+    - gocyclo
+  settings:
+    lll:
+      line-length: 60
+    nolintlint:
+      require-explanation: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m

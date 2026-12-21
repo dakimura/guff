@@ -1,0 +1,27 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh nolint-cgo-source
+# Produced by running golangci-lint on compat/golden/cases/nolint-cgo-source/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cg/cg_test.go:5:81:nolintlint::directive `//nolint:lll` should provide explanation such as `//nolint:lll // this is why`
+cg/cg_test.go:7:34:nolintlint::directive `//nolint:lll // unused test` is unused for linter "lll"
+cg/cgo.go:5:1:lll::The line is 71 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:9:1:lll::The line is 69 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:12:1:lll::The line is 68 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:13:1:lll::The line is 66 characters long, which exceeds the maximum of 60 characters.
+cg/cgo.go:20:18:nolintlint::directive `//nolint:lll,gocyclo // nothing long here` is unused for linter "lll"
+cg/cgo.go:22:16:nolintlint::directive `//nolint:lll,gocyclo` is unused for linter "lll"
+cg/cgo.go:24:69:nolintlint::directive `//nolint` should provide explanation such as `//nolint // this is why`
+cg/plain.go:3:1:lll::The line is 81 characters long, which exceeds the maximum of 60 characters.
+cg/plain.go:6:77:nolintlint::directive `//nolint:lll` should provide explanation such as `//nolint:lll // this is why`
+cg/plain.go:8:23:nolintlint::directive `//nolint:lll // unused plain` is unused for linter "lll"
+cg/second.go:6:70:nolintlint::directive `//nolint:lll` should provide explanation such as `//nolint:lll // this is why`
+cg/second.go:8:19:nolintlint::directive `//nolint:lll,gocyclo // unused in the second cgo file` is unused for linter "gocyclo"
+other/cgo.go:6:1:lll::The line is 69 characters long, which exceeds the maximum of 60 characters.
+other/cgo.go:8:1:lll::The line is 77 characters long, which exceeds the maximum of 60 characters.
+other/cgo.go:10:17:nolintlint::directive `//nolint:lll,gocyclo // unused other` is unused for linter "lll"
+plain/plain.go:3:75:nolintlint::directive `//nolint:lll` should provide explanation such as `//nolint:lll // this is why`
+plain/plain.go:5:18:nolintlint::directive `//nolint:lll // unused plain package` is unused for linter "lll"

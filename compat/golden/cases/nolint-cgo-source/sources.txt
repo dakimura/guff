@@ -1,0 +1,8 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+cg/cgo.go  crates/guff-lint/tests/testdata/nolint-cgo/cg/cgo.go
+cg/second.go  crates/guff-lint/tests/testdata/nolint-cgo/cg/second.go
+cg/plain.go  crates/guff-lint/tests/testdata/nolint-cgo/cg/plain.go
+cg/cg_test.go  crates/guff-lint/tests/testdata/nolint-cgo/cg/cg_test.go
+other/cgo.go  crates/guff-lint/tests/testdata/nolint-cgo/other/cgo.go
+plain/plain.go  crates/guff-lint/tests/testdata/nolint-cgo/plain/plain.go
