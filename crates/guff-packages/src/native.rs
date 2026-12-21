@@ -161,7 +161,7 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
             "export data requested (dep_source off); only `go list -export` produces it",
         ));
     }
-    if let Some(cached) = crate::native_cache::try_load(cfg, patterns) {
+    if let Some(cached) = crate::native_cache::try_load(cfg, patterns, true) {
         if crate::debug::enabled() {
             eprintln!(
                 "guff:   native list cache hit ({} pkgs)",

@@ -132,8 +132,9 @@ struct CachedGraph {
     /// `CachedPackage::imports` string.
     dep_width: u8,
     packages: Vec<CachedPackage>,
-    /// What the lister read from each `.go` file of the main modules'
-    /// package directories, checked by [`validate_local`] on every load.
+    /// What the lister read from each `.go` file of the package directories
+    /// under the module (or its workspace), checked by [`validate_local`] on
+    /// every load.
     #[serde(default)]
     local: Vec<CachedDir>,
 }
@@ -214,7 +215,10 @@ fn peek_allowed() -> bool {
     true
 }
 
-pub(crate) fn try_load(cfg: &Config, patterns: &[String]) -> Option<DriverResponse> {
+/// `validate: false` is for the speculative peek only: a graph it guesses
+/// from is checked against the authoritative one before anything uses it
+/// (`SpeculativeSeed::matches`), so it need not pay for the file check.
+pub(crate) fn try_load(cfg: &Config, patterns: &[String], validate: bool) -> Option<DriverResponse> {
     if !peek_allowed() {
         return None;
     }
@@ -235,17 +239,10 @@ pub(crate) fn try_load(cfg: &Config, patterns: &[String]) -> Option<DriverRespon
     // patterns. Edits to the files the lister read are checked here: a stat
     // per file, and a re-read only of a file whose size or time moved.
     let mut cached = cached;
-    // The speculative peek and the load read the same entry in one run;
-    // check its files once.
-    static VALIDATED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
-    if VALIDATED.lock().ok().is_some_and(|v| v.as_deref() == Some(path.as_path())) {
+    if !validate {
         return cached.into_driver_response(cfg);
     }
-    let fresh = validate_local(&cached.local)?;
-    if let Ok(mut v) = VALIDATED.lock() {
-        *v = Some(path.clone());
-    }
-    match fresh {
+    match validate_local(&cached.local)? {
         Fresh::Unchanged => {}
         Fresh::Restat(local) => {
             // Same listing, new stats: store them, so the next run does not
@@ -366,14 +363,33 @@ fn listing_signature(content: &[u8]) -> String {
     hex_encode(&h.finalize()[..16])
 }
 
-/// The files of every main-module package directory in `response`.
-fn snapshot_local(response: &DriverResponse) -> Option<Vec<CachedDir>> {
+/// The directory whose packages are the user's own: the workspace holding
+/// the module, or the module. Not `Module::main`, which a load that does not
+/// ask for `NEED_MODULE` leaves empty.
+fn local_root(cfg: &Config) -> Option<PathBuf> {
+    let mod_dir = find_go_mod_dir(&cfg.dir)?;
+    if mod_dir.join("go.work").is_file() {
+        return Some(mod_dir);
+    }
+    Some(find_go_work_dir_above(&mod_dir).unwrap_or(mod_dir))
+}
+
+/// The files of every package directory under `root` in `response`.
+fn snapshot_local(response: &DriverResponse, root: &Option<PathBuf>) -> Option<Vec<CachedDir>> {
     use rayon::prelude::*;
 
+    let Some(root) = root else {
+        return Some(Vec::new());
+    };
+    // Package dirs may be the resolved path (`/private/var/…` for `/var/…`).
+    let real = std::fs::canonicalize(root).ok();
     let mut dirs: Vec<&Path> = response
         .packages
         .iter()
-        .filter(|p| p.module.as_ref().is_some_and(|m| m.main) && !p.dir.as_os_str().is_empty())
+        .filter(|p| {
+            !p.dir.as_os_str().is_empty()
+                && (p.dir.starts_with(root) || real.as_ref().is_some_and(|r| p.dir.starts_with(r)))
+        })
         .map(|p| p.dir.as_path())
         .collect();
     dirs.sort();
@@ -405,7 +421,7 @@ pub(crate) fn store(cfg: &Config, patterns: &[String], response: &DriverResponse
     }
     let mut cached = CachedGraph::from_driver_response(response);
     // A file that cannot be read now cannot be checked later: store nothing.
-    let Some(local) = snapshot_local(response) else {
+    let Some(local) = snapshot_local(response, &local_root(cfg)) else {
         return;
     };
     cached.local = local;
