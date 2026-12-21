@@ -1,0 +1,113 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gocritic-ruleguard-capture
+# Produced by running golangci-lint on compat/golden/cases/gocritic-ruleguard-capture/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+ruleguard_capture.go:38:6:gocritic::redundantSprint: use s.String() instead
+ruleguard_capture.go:39:6:gocritic::redundantSprint: use (s).String() instead
+ruleguard_capture.go:40:6:gocritic::redundantSprint: h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength is already string
+ruleguard_capture.go:41:6:gocritic::redundantSprint: h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>aptureIsWellPastNinetyFiveBytesInTotalLength+"x" is already string
+ruleguard_capture.go:45:6:gocritic::preferDecodeRune: consider replacing []rune(h.AVeryLongFieldNameThatKeepsGoingAndGoi<...>aptureIsWellPastNinetyFiveBytesInTotalLength)[0] with utf8.DecodeRuneInString(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength)
+ruleguard_capture.go:46:6:gocritic::preferDecodeRune: consider replacing []rune("a"+"b")[0] with utf8.DecodeRuneInString("a"+"b")
+ruleguard_capture.go:50:6:gocritic::emptyStringTest: replace `len(h.AVeryLongFieldNameThatKeepsGoingAndGoingS<...>tureIsWellPastNinetyFiveBytesInTotalLength) <= 0` with `h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength == ""`
+ruleguard_capture.go:50:6:gocritic::sloppyLen: len(h.AVeryLongFieldNameThatKeepsGoingAndGoingS<...>tureIsWellPastNinetyFiveBytesInTotalLength) <= 0 can be len(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength) == 0
+ruleguard_capture.go:51:6:gocritic::sloppyLen: len(h.Items)<=0 can be len(h.Items) == 0
+ruleguard_capture.go:52:6:gocritic::sloppyLen: len(h.Items) >= 0 is always true
+ruleguard_capture.go:53:6:gocritic::sloppyLen: len( h.Items ) < 0 is always false
+ruleguard_capture.go:57:2:gocritic::valSwap: can re-write as `a, b = b, a`
+ruleguard_capture.go:64:2:gocritic::singleCaseSwitch: found switch with default case only
+ruleguard_capture.go:64:2:gocritic::switchTrue: replace 'switch x:=x+1; true {}' with 'switch x:=x+1; {}'
+ruleguard_capture.go:71:6:gocritic::flagDeref: immediate deref in *flag.Bool("averyveryverylongflagnamethatgoeson<...>oralongtimetoexceedninetyfivebytes", false, "u") is most likely an error; consider using flag.BoolVar
+ruleguard_capture.go:72:6:gocritic::flagDeref: immediate deref in *flag.Int("n",0,"u") is most likely an error; consider using flag.IntVar
+ruleguard_capture.go:76:6:gocritic::emptyStringTest: replace `len(h.AVeryLongFieldNameThatKeepsGoingAndGoingS<...>tureIsWellPastNinetyFiveBytesInTotalLength) != 0` with `h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength != ""`
+ruleguard_capture.go:77:6:gocritic::emptyStringTest: replace `len(s+"x") > 0` with `s+"x" != ""`
+ruleguard_capture.go:78:6:gocritic::emptyStringTest: replace `len(s) == 0` with `s == ""`
+ruleguard_capture.go:82:2:gocritic::stringXbytes: can simplify `[]byte(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength)` to `h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength`
+ruleguard_capture.go:83:2:gocritic::stringXbytes: can simplify `[]byte(s+"x")` to `s+"x"`
+ruleguard_capture.go:87:6:gocritic::indexAlloc: consider replacing strings.Index(string(h.Bs), h.AVeryLongFieldNam<...>heCaptureIsWellPastNinetyFiveBytesInTotalLength) with bytes.Index(h.Bs, []byte(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength))
+ruleguard_capture.go:88:6:gocritic::indexAlloc: consider replacing strings.Index(string(h.Bs), s+"x") with bytes.Index(h.Bs, []byte(s+"x"))
+ruleguard_capture.go:94:9:gocritic::regexpMust: for const patterns like "averyveryverylongpatternnamethatgoesonandonandonforalongtimetoexceedninetyfivebytesinlength", use regexp.MustCompile
+ruleguard_capture.go:95:9:gocritic::regexpMust: for const patterns like "a"+"b", use regexp.MustCompile
+ruleguard_capture.go:96:9:gocritic::regexpMust: for const patterns like longPat+longPat, use regexp.MustCompilePOSIX
+ruleguard_capture.go:100:2:gocritic::assignOp: replace `x = x+1` with `x++`
+ruleguard_capture.go:101:2:gocritic::assignOp: replace `x = x + (y*2)` with `x += (y*2)`
+ruleguard_capture.go:102:2:gocritic::assignOp: replace `h.Items[0] = h.Items[0] + len(h.AVeryLongFieldN<...>heCaptureIsWellPastNinetyFiveBytesInTotalLength)` with `h.Items[0] += len(h.AVeryLongFieldNameThatKeepsGoingAndGoingS<...>heCaptureIsWellPastNinetyFiveBytesInTotalLength)`
+ruleguard_capture.go:108:2:gocritic::preferWriteByte: consider writing single byte rune 'x' with b.WriteByte('x')
+ruleguard_capture.go:109:2:gocritic::preferWriteByte: consider writing single byte rune 'y' with (b).WriteByte('y')
+ruleguard_capture.go:113:6:gocritic::dupArg: suspicious duplicated args in strings.Contains(h.AVeryLongFieldNameThatKeepsG<...>heCaptureIsWellPastNinetyFiveBytesInTotalLength)
+ruleguard_capture.go:114:6:gocritic::dupArg: suspicious duplicated args in strings.HasPrefix(s+"x", s+"x")
+ruleguard_capture.go:118:6:gocritic::preferFilepathJoin: filepath.Join(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength, s) should be preferred to the h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>ytesInTotalLength + string(os.PathSeparator) + s
+ruleguard_capture.go:119:6:gocritic::preferFilepathJoin: filepath.Join(s, s) should be preferred to the s+string(os.PathSeparator)+s
+ruleguard_capture.go:130:6:gocritic::offBy1: index expr always panics; maybe you wanted xs[len(xs)-1]?
+ruleguard_capture.go:131:6:gocritic::offBy1: index expr always panics; maybe you wanted h.Items[len(h.Items)-1]?
+ruleguard_capture.go:135:6:gocritic::unslice: could simplify h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>CaptureIsWellPastNinetyFiveBytesInTotalLength[:] to h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength
+ruleguard_capture.go:136:6:gocritic::unslice: could simplify (s)[:] to (s)
+ruleguard_capture.go:140:6:gocritic::yodaStyleExpr: consider to change order in expression to h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength == "abc"
+ruleguard_capture.go:141:6:gocritic::yodaStyleExpr: consider to change order in expression to s+"y" != "x"
+ruleguard_capture.go:142:6:gocritic::yodaStyleExpr: consider to change order in expression to p == nil
+ruleguard_capture.go:146:6:gocritic::equalFold: consider replacing with strings.EqualFold(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength, t)
+ruleguard_capture.go:147:6:gocritic::equalFold: consider replacing with !strings.EqualFold(s+"x", t)
+ruleguard_capture.go:148:6:gocritic::equalFold: consider replacing with bytes.EqualFold(h.Bs, []byte(t))
+ruleguard_capture.go:152:6:gocritic::argOrder: "averyveryverylongprefixliteralthatgoesonandonandonforalongtimetoexceedninetyfivebytesinlen" and s arguments order looks reversed
+ruleguard_capture.go:153:6:gocritic::argOrder: "x" and s+"y" arguments order looks reversed
+ruleguard_capture.go:157:6:gocritic::timeExprSimplify: use h.T.UnixMilli() instead of h.T.Unix() / 1000
+ruleguard_capture.go:158:6:gocritic::timeExprSimplify: use (h.T).UnixMicro() instead of (h.T).UnixNano()*1000
+ruleguard_capture.go:162:6:gocritic::dynamicFmtString: use errors.New(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength) or fmt.Errorf("%s", h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength) instead
+ruleguard_capture.go:163:6:gocritic::dynamicFmtString: use errors.New(strings.TrimSpace(s+"x")) or fmt.Errorf("%s", strings.TrimSpace(s+"x")) instead
+ruleguard_capture.go:164:9:gocritic::dynamicFmtString: use errors.New(s+"y") or fmt.Errorf("%s", s+"y") instead
+ruleguard_capture.go:171:8:gocritic::uncheckedInlineErr: err error is unchecked, maybe intended to check it instead of err2
+ruleguard_capture.go:178:2:gocritic::badSyncOnceFunc: possible sync.OnceFunc misuse, sync.OnceFunc(func() { _ = h }) result is not used
+ruleguard_capture.go:179:2:gocritic::badSyncOnceFunc: possible sync.OnceFunc misuse, consider to assign sync.OnceFunc(func() {}) to a variable
+ruleguard_capture.go:183:6:gocritic::zeroByteRepeat: avoid bytes.Repeat([]byte{0}, len(h.AVeryLongFieldNameThatKeepsGoingAndGoingS<...>heCaptureIsWellPastNinetyFiveBytesInTotalLength)); consider using make([]byte, len(h.AVeryLongFieldNameThatKeepsGoingAndGoingS<...>heCaptureIsWellPastNinetyFiveBytesInTotalLength)) instead
+ruleguard_capture.go:184:6:gocritic::zeroByteRepeat: avoid bytes.Repeat([]byte{0}, n+1); consider using make([]byte, n+1) instead
+ruleguard_capture.go:189:8:gocritic::badLock: maybe defer h.Mu.Unlock() was intended?
+ruleguard_capture.go:191:2:gocritic::unnecessaryDefer: defer h.RW.RLock() is placed just before return
+ruleguard_capture.go:191:8:gocritic::badLock: maybe defer h.RW.RUnlock() was intended?
+ruleguard_capture.go:195:2:gocritic::deferUnlambda: can rewrite as `defer fmt.Println("a", 1)`
+ruleguard_capture.go:196:2:gocritic::deferUnlambda: can rewrite as `defer println("a"+"b")`
+ruleguard_capture.go:196:2:gocritic::unnecessaryDefer: defer func(){...}(...) is placed just before return
+ruleguard_linedir.go:9:6:gocritic::emptyStringTest: replace `len(s+"x") <= 0` with `s+"x" == ""`
+ruleguard_linedir.go:9:6:gocritic::sloppyLen: len(s+"x") <= 0 can be len(s+"x") == 0
+ruleguard_linedir.go:10:1:gocritic::commentFormatting: put a space between `//` and comment text
+ruleguard_linedir_other.go:40:0:gocritic::emptyStringTest: replace `len(s+"y") <= 0` with `s+"y" == ""`
+ruleguard_linedir_other.go:40:0:gocritic::sloppyLen: len(s+"y") <= 0 can be len(s+"y") == 0
+ruleguard_nobody.go:17:9:gocritic::httpNoBody: http.NoBody should be preferred to the nil request body
+ruleguard_nobody.go:18:9:gocritic::httpNoBody: http.NoBody should be preferred to the nil request body
+ruleguard_nobody.go:20:6:gocritic::httpNoBody: http.NoBody should be preferred to the nil request body
+ruleguard_shapes.go:38:6:gocritic::stringXbytes: suggestion: len(h.BVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength)
+ruleguard_shapes.go:39:6:gocritic::stringXbytes: suggestion: len(h.BVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength) == 0
+ruleguard_shapes.go:40:6:gocritic::stringXbytes: suggestion: bytes.Equal(b, h.BVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength)
+ruleguard_shapes.go:41:6:gocritic::stringXbytes: suggestion: h.Re.MatchString(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength)
+ruleguard_shapes.go:42:6:gocritic::stringXbytes: suggestion: h.Re.FindAllStringIndex(s+"x", 1+1)
+ruleguard_shapes.go:43:6:gocritic::stringsCompare: suggestion: h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength == s
+ruleguard_shapes.go:44:6:gocritic::stringsCompare: suggestion: s+"a" < s
+ruleguard_shapes.go:48:6:gocritic::stringConcatSimplify: suggestion: h.AVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength + s
+ruleguard_shapes.go:49:6:gocritic::stringConcatSimplify: suggestion: s+"a" + "-"+"-" + s
+ruleguard_shapes.go:53:9:gocritic::preferFprint: suggestion: fmt.Fprintf(w, "%s-%s", h.AVeryLongFieldNameThatKeepsGoingAndG<...>ptureIsWellPastNinetyFiveBytesInTotalLength, "x")
+ruleguard_shapes.go:57:9:gocritic::httpNoBody: http.NoBody should be preferred to the nil request body
+ruleguard_shapes.go:61:2:gocritic::badSorting: suspicious sort.StringSlice usage, maybe sort.Strings was intended?
+ruleguard_shapes.go:80:6:gocritic::redundantSprint: use ms.String() instead
+ruleguard_shapes.go:81:6:gocritic::redundantSprint: "abc" is already string
+ruleguard_shapes.go:82:6:gocritic::redundantSprint: use ms.String() instead
+ruleguard_shapes.go:86:6:gocritic::zeroByteRepeat: avoid bytes.Repeat with a const 0; use make([]byte, 3) instead
+ruleguard_shapes.go:88:6:gocritic::zeroByteRepeat: avoid bytes.Repeat with a const 0; use make([]byte, 3) instead
+ruleguard_shapes.go:89:6:gocritic::sloppyLen: len(s) >= 0x0 is always true
+ruleguard_shapes.go:90:2:gocritic::assignOp: replace `x = x + 0x1` with `x++`
+ruleguard_shapes.go:91:2:gocritic::assignOp: replace `x = x - 1_0` with `x -= 1_0`
+ruleguard_shapes.go:93:9:gocritic::regexpMust: for const patterns like `a\\d+`, use regexp.MustCompile
+ruleguard_shapes.go:94:6:gocritic::argOrder: []byte("x") and []byte(s) arguments order looks reversed
+ruleguard_shapes.go:95:6:gocritic::equalFold: consider replacing with strings.EqualFold(s, ("abc"))
+ruleguard_shapes.go:103:2:gocritic::syncMapLoadAndDelete: use (&mm).LoadAndDelete to perform load+delete operations atomically
+ruleguard_shapes.go:110:6:gocritic::indexAlloc: consider replacing strings.Index(string(\n		h.BVeryLongFieldNameTha<...>ureIsWellPastNinetyFiveBytesInTotalLength),\n		s) with bytes.Index(h.BVeryLongFieldNameThatKeepsGoingAndGoingSoTha<...>TheCaptureIsWellPastNinetyFiveBytesInTotalLength, []byte(s))
+ruleguard_shapes.go:113:6:gocritic::redundantSprint: s +\n		"x" is already string
+ruleguard_shapes.go:125:6:gocritic::emptyStringTest: replace `len(sa) == 0` with `sa == ""`
+ruleguard_shapes.go:126:6:gocritic::unslice: could simplify sa[:] to sa
+ruleguard_shapes.go:127:6:gocritic::redundantSprint: sa is already string
+ruleguard_shapes.go:128:6:gocritic::preferDecodeRune: consider replacing []rune(sa)[0] with utf8.DecodeRuneInString(sa)
+ruleguard_shapes.go:130:6:gocritic::redundantSprint: use v.String() instead
+ruleguard_shapes.go:131:6:gocritic::stringConcatSimplify: suggestion: s + s
+ruleguard_shapes.go:132:6:gocritic::stringConcatSimplify: suggestion: s + s + s
+ruleguard_shapes.go:141:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do Index()+1

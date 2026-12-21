@@ -1,0 +1,305 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh gocritic-ruleguard-capture
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/gocritic-ruleguard-capture/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/ruleguard_capture.go
++++ b/ruleguard_capture.go
+@@ -32,25 +32,27 @@
+ 	T                                                                                              time.Time
+ }
+ 
+-func longName(h *Holder) string { return h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength }
++func longName(h *Holder) string {
++	return h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength
++}
+ 
+ func redundant(h *Holder, s S) {
+-	_ = fmt.Sprint(s)
+-	_ = fmt.Sprint((s))
+-	_ = fmt.Sprintf("%s", h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength)
+-	_ = fmt.Sprint(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength+"x")
++	_ = s.String()
++	_ = (s).String()
++	_ = h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength
++	_ = h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength + "x"
+ }
+ 
+ func decodeRune(h *Holder) {
+ 	_ = []rune(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength)[0]
+-	_ = []rune("a"+"b")[0]
++	_ = []rune("a" + "b")[0]
+ }
+ 
+ func sloppy(h *Holder) {
+ 	_ = len(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength) <= 0
+-	_ = len(h.Items)<=0
++	_ = len(h.Items) <= 0
+ 	_ = len(h.Items) >= 0
+-	_ = len( h.Items ) < 0
++	_ = len(h.Items) < 0
+ }
+ 
+ func swap(a, b int) {
+@@ -61,7 +63,7 @@
+ }
+ 
+ func swTrue(x int) {
+-	switch x:=x+1; true {
++	switch x := x + 1; true {
+ 	default:
+ 		_ = x
+ 	}
+@@ -69,7 +71,7 @@
+ 
+ func flags() {
+ 	_ = *flag.Bool("averyveryverylongflagnamethatgoesonandonandonforalongtimetoexceedninetyfivebytes", false, "u")
+-	_ = *flag.Int("n",0,"u")
++	_ = *flag.Int("n", 0, "u")
+ }
+ 
+ func empty(h *Holder, s string) {
+@@ -92,21 +94,20 @@
+ 
+ func reMust() {
+ 	_, _ = regexp.Compile("averyveryverylongpatternnamethatgoesonandonandonforalongtimetoexceedninetyfivebytesinlength")
+-	_, _ = regexp.Compile("a"+"b")
+-	_, _ = regexp.CompilePOSIX(longPat+longPat)
++	_, _ = regexp.Compile("a" + "b")
++	_, _ = regexp.CompilePOSIX(longPat + longPat)
+ }
+ 
+ func assign(h *Holder, x, y int) {
+-	x = x+1
+-	x = x + (y*2)
++	x = x + 1
++	x = x + (y * 2)
+ 	h.Items[0] = h.Items[0] + len(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength)
+ 	_ = x
+ }
+ 
+-
+ func writeByte(b *bytes.Buffer, h *Holder) {
+ 	b.WriteRune('x')
+-	(b).WriteRune( 'y' )
++	(b).WriteRune('y')
+ }
+ 
+ func dup(h *Holder, s string) {
+@@ -115,8 +116,8 @@
+ }
+ 
+ func pjoin(h *Holder, s string) {
+-	_ = h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength + string(os.PathSeparator) + s
+-	_ = s+string(os.PathSeparator)+s
++	_ = filepath.Join(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength, s)
++	_ = filepath.Join(s, s)
+ }
+ 
+ func loadDel(h *Holder) {
+@@ -127,13 +128,13 @@
+ }
+ 
+ func offby(h *Holder, xs []int) {
+-	_ = xs[len(xs)]
+-	_ = h.Items[len(h.Items)]
++	_ = xs[len(xs)-1]
++	_ = h.Items[len(h.Items)-1]
+ }
+ 
+ func uns(h *Holder, s string) {
+-	_ = h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength[:]
+-	_ = (s)[:]
++	_ = h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength
++	_ = (s)
+ }
+ 
+ func yoda(h *Holder, s string, p *int) {
+@@ -143,9 +144,9 @@
+ }
+ 
+ func efold(h *Holder, s, t string) {
+-	_ = strings.ToLower(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength) == t
+-	_ = strings.ToUpper(s+"x") != strings.ToUpper(t)
+-	_ = bytes.Equal(bytes.ToLower(h.Bs), []byte(t))
++	_ = strings.EqualFold(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength, t)
++	_ = !strings.EqualFold(s+"x", t)
++	_ = bytes.EqualFold(h.Bs, []byte(t))
+ }
+ 
+ func aorder(h *Holder, s string) {
+@@ -154,14 +155,14 @@
+ }
+ 
+ func texpr(h *Holder) {
+-	_ = h.T.Unix() / 1000
+-	_ = (h.T).UnixNano()*1000
++	_ = h.T.UnixMilli()
++	_ = (h.T).UnixMicro()
+ }
+ 
+ func dyn(h *Holder, s string) error {
+-	_ = fmt.Errorf(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength)
+-	_ = fmt.Errorf(strings.TrimSpace(s+"x"))
+-	return fmt.Errorf(s+"y")
++	_ = errors.New(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength)
++	_ = errors.New(strings.TrimSpace(s + "x"))
++	return errors.New(s + "y")
+ }
+ 
+ func f2() (int, error) { return 0, nil }
+@@ -180,8 +181,8 @@
+ }
+ 
+ func zeroRepeat(h *Holder, n int) {
+-	_ = bytes.Repeat([]byte{0}, len(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength))
+-	_ = bytes.Repeat([]byte{0x0}, n+1)
++	_ = make([]byte, len(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength))
++	_ = make([]byte, n+1)
+ }
+ 
+ func lock(h *Holder) {
+@@ -192,6 +193,6 @@
+ }
+ 
+ func dlam(s string) {
+-	defer func() { fmt.Println( "a", 1 ) }()
+-	defer func() { println("a"+"b") }()
++	defer func() { fmt.Println("a", 1) }()
++	defer func() { println("a" + "b") }()
+ }
+--- a/ruleguard_linedir.go
++++ b/ruleguard_linedir.go
+@@ -7,7 +7,7 @@
+ 
+ func lineDirective(s string) {
+ 	_ = len(s+"x") <= 0
+-//line ruleguard_linedir_other.go:40
++	// line ruleguard_linedir_other.go:40
+ 	_ = len(s+"y") <= 0
+-	_ = s[len(s+"z") : len(s+"z")]
++	_ = s[len(s+"z"):len(s+"z")]
+ }
+--- a/ruleguard_nobody.go
++++ b/ruleguard_nobody.go
+@@ -14,8 +14,7 @@
+ )
+ 
+ func newRequests(ctx context.Context, u string) {
+-	_, _ = nh.NewRequest("GET", u+"/a", nil)
+-	_, _ = nh.NewRequestWithContext(ctx, "GET",
+-		u, nil)
+-	_ = httptest.NewRequest("GET", u, nil)
++	_, _ = http.NewRequest("GET", u+"/a", http.NoBody)
++	_, _ = http.NewRequestWithContext(ctx, "GET", u, http.NoBody)
++	_ = httptest.NewRequest("GET", u, http.NoBody)
+ }
+--- a/ruleguard_shapes.go
++++ b/ruleguard_shapes.go
+@@ -35,30 +35,30 @@
+ const zeroConst = 0
+ 
+ func suggestOnly(h *H, b []byte, s string, w io.Writer) {
+-	_ = len(string(h.BVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength))
+-	_ = string(h.BVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength) == ""
+-	_ = string(b) == string(h.BVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength)
+-	_ = h.Re.Match([]byte(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength))
+-	_ = h.Re.FindAllIndex([]byte(s+"x"), 1+1)
+-	_ = strings.Compare(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength, s) == 0
+-	_ = strings.Compare(s+"a", s) == -1
++	_ = len(h.BVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength)
++	_ = len(h.BVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength) == 0
++	_ = bytes.Equal(b, h.BVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength)
++	_ = h.Re.MatchString(h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength)
++	_ = h.Re.FindAllStringIndex(s+"x", 1+1)
++	_ = h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength == s
++	_ = s+"a" < s
+ }
+ 
+ func concat(h *H, s string) {
+-	_ = strings.Join([]string{h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength, s}, "")
+-	_ = strings.Join([]string{s+"a", s}, "-"+"-")
++	_ = h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength + s
++	_ = s + "a" + "-" + "-" + s
+ }
+ 
+ func fprint(w io.Writer, h *H) {
+-	_, _ = io.WriteString(w, fmt.Sprintf("%s-%s", h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength, "x"))
++	_, _ = fmt.Fprintf(w, "%s-%s", h.AVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength, "x")
+ }
+ 
+ func nobody(u string) {
+-	_, _ = http.NewRequest("GET", u+"/a", nil)
++	_, _ = http.NewRequest("GET", u+"/a", http.NoBody)
+ }
+ 
+ func sorting(xs []string) {
+-	xs = sort.StringSlice(xs)
++	sort.Strings(xs)
+ }
+ 
+ func types(ms MyS, n Named, a Alias, arr [3]int, m map[int]int, f func() []int) {
+@@ -77,22 +77,22 @@
+ 	_ = f()[len(f())]
+ 	_ = len("abc") == 0
+ 	_ = len(ms) == 0
+-	_ = fmt.Sprint(ms)
+-	_ = fmt.Sprint("abc")
+-	_ = fmt.Sprintf(`%s`, ms)
++	_ = ms.String()
++	_ = "abc"
++	_ = ms.String()
+ }
+ 
+ func literals(x int, s string) {
+-	_ = bytes.Repeat([]byte{zeroConst}, 3)
++	_ = make([]byte, 3)
+ 	_ = bytes.Repeat([]uint8{0}, 3)
+-	_ = bytes.Repeat([]byte{'\x00'}, 3)
++	_ = make([]byte, 3)
+ 	_ = len(s) >= 0x0
+ 	x = x + 0x1
+ 	x = x - 1_0
+ 	_ = x
+ 	_, _ = regexp.Compile(`a\d+`)
+ 	_ = bytes.HasPrefix([]byte("x"), []byte(s))
+-	_ = strings.ToLower(s) == ("abc")
++	_ = strings.EqualFold(s, ("abc"))
+ 	_ = (strings.ToLower(s)) == "abc"
+ }
+ 
+@@ -110,8 +110,8 @@
+ 	_ = strings.Index(string(
+ 		h.BVeryLongFieldNameThatKeepsGoingAndGoingSoThatTheCaptureIsWellPastNinetyFiveBytesInTotalLength),
+ 		s)
+-	_ = fmt.Sprint(s +
+-		"x")
++	_ = s +
++		"x"
+ }
+ 
+ type StrAlias = string
+@@ -123,13 +123,13 @@
+ 
+ func reviewEdges(sa StrAlias, ba BytesAlias, b []byte, ms MyS, re *regexp.Regexp, f func() []byte, s string) {
+ 	_ = len(sa) == 0
+-	_ = sa[:]
+-	_ = fmt.Sprint(sa)
++	_ = sa
++	_ = sa
+ 	_ = []rune(sa)[0]
+ 	var v PtrStringer
+-	_ = fmt.Sprint(&v)
+-	_ = strings.Join([]string{s, s}, ``)
+-	_ = strings.Join([]string{s, s, s}, ``)
++	_ = v.String()
++	_ = s + s
++	_ = s + s + s
+ 	_ = re.Match([]byte(ms))
+ 	_ = re.Match([]uint8(s))
+ 	var dst []byte

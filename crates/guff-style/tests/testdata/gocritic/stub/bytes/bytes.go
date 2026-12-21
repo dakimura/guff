@@ -30,3 +30,7 @@ type Buffer struct{}
 func (b *Buffer) Truncate(n int)                   {}
 func (b *Buffer) Write(p []byte) (int, error)       { return 0, nil }
 func (b *Buffer) WriteString(s string) (int, error) { return 0, nil }
+
+// preferWriteByte's `$w.WriteRune($c)`.
+func (b *Buffer) WriteRune(r rune) (int, error) { return 0, nil }
+func (b *Buffer) WriteByte(c byte) error        { return nil }

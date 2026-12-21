@@ -1,0 +1,31 @@
+# Golden case: gocritic enable-all over the rules.go checkers whose Report or
+# Suggest interpolates a capture. ruleguard renders `$x` / `$$` as the source
+# text as written (`s+"x"`, not `s + "x"`) and, in a message only, cuts a
+# capture past 95 bytes to `<...>`; guff re-printed most of them and never cut.
+#
+# The shapes file pins the matching edges found on the way: `Type.Is("string")`
+# rejects untyped strings but unaliases (xtypes), `Type.Is("[]$_")` does not
+# unalias (opSlice), integer and string literals compare by value (`0x0`, `%s`
+# in backquotes), gogrep does not look through parentheses, argOrder's
+# ConstSlice (`[]byte("x")`), zeroByteRepeat's named-constant rule, and unslice
+# on strings. The linedir file pins nodeText under a mid-file `//line`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocritic
+  settings:
+    gocritic:
+      enable-all: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Compare the full finding set. With uniq-by-line on, a second checker firing
+  # on an already-reported line would be dropped before we ever see it.
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
