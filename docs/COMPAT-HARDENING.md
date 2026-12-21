@@ -40783,6 +40783,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: ファイル名を上流と同じ方法で決め、名前が違うファイルは元ソースを pass の FileSet にパースし直す（V9-111 の perf 変更と同じ PR。通常ファイルは load の木を使う）。
 - **golden**: `dupl-loaded-ast`（10 keys、2.16.0）。main は missing 3・extra 3（cg の 3 件すべて）、新版は 10/10。node_exporter は dupl だけの config で上流と一致（9 件）。
 
+### 2026-12-21 — lll: package 句の名前のファイルを読む（cgo の元ソース）。bufio.ErrTooLong の枝を移植
+- **欠陥 1**: 上流の lll は pass のファイルを読まない。package 句の `GetGoFilePosition`（`//line` 適用後の名前が `.go` ならそれ、でなければ物理名。どちらも `.go` でなければ skip）で `os.Open` し、その行を測る。報告位置は `ft.LineStart(AdjustPos(n, nonAdj, adj))`＝package 句のずれだけ cooked 側にずらした行で、表示は cooked の `//line` で元に戻る。guff は cooked ファイル（`compiled_go_files`）を測っていた。そのため `C.f(x)` が `_Cfunc_f`＋pointer-check closure の長さで測られ、短い `C.free(p)` が 100 字超になり、build cache の `_cgo_gotypes.go` 相当も測っていた。
+- **欠陥 2**: `bufio.Scanner` は 65536 バイト以上の行（`\n` 抜き、`\r` 込み）で `ErrTooLong` になる。上流は limit が 65536 未満なら、**最後に読めた行**に `line is more than 65536 characters` を出し、それ以降の行を読まない（EOF に改行が無い行も同じ）。guff は長さをそのまま報告し、後続の行も測っていた。上流は先頭行がそれだと `LineStart(0)` で panic して run ごと exit 3 になる（guff は報告しない）。行の分割は ScanLines に揃え、CRLF の `\r` を数えない。
+- **golden**: `lll-cgo-source`（12 keys、2.16.0、line-length 60）。形は、長い C 呼び出し、cmd/cgo で長くなる短い C 呼び出し、プリアンブルの長いコメント、`import "C"` の後の import ブロック、`//go:` 行、package 句が 6 行目、2 本目の cgo ファイル、cgo package の通常ファイル、cgo の無い package。main は missing 2・extra 7（nolint 行を外す前の fixture で測定）、新版は 12/12。ErrTooLong・CRLF は 70KB の fixture を避けて単体テスト（scratch で上流 2.16.0 と 4 件一致を確認）。
+- **残り（別の欠陥）**: cgo ファイルの `//nolint:lll` が guff では効かない。上流の nolint filter は issue のパス（＝元の `x.go`）を `parser.ParseFile` するが、guff の `NolintIndex` は `compiled_go_files`（cooked、build cache のパス）で索引を作るのでキーが合わない。linter を問わない。nolintlint の unused 判定（matched のキー）にも絡むので別 PR。
+
 ### 2026-12-21 — unparam: ディレクトリのどれか 1 本がパースできなければ declCounts は空（ParseDir のエラー）
 - **欠陥**: 上流の `declCounts` は `parser.ParseDir` がエラーを返すと nil を返す。`ParseDir` は、ディレクトリの `.go` のどれか 1 本でもパースか読み込みに失敗するとエラーを返す。したがって、build tag で外れたファイルに構文エラー（本体の中だけでも）があると、その package では二重宣言による抑制（`multipleImpls`）が一切効かない。guff はそのファイルだけを飛ばしていたので、抑制が残り finding が欠けていた。
 - **修正**: 読み込みかパースに 1 本でも失敗したら空の表を返す（V9-109 の perf 変更と同じ PR）。`.go` で終わるディレクトリは飛ばす。
