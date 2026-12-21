@@ -1,0 +1,16 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+adjacent.go        crates/guff-style/tests/testdata/goheader-scan/adjacent.go
+bom.go             crates/guff-style/tests/testdata/goheader-scan/bom.go
+buildtag_first.go  crates/guff-style/tests/testdata/goheader-scan/buildtag_first.go
+cgo.go             crates/guff-style/tests/testdata/goheader-scan/cgo.go
+crlf.go            crates/guff-style/tests/testdata/goheader-scan/crlf.go
+crlf_block.go      crates/guff-style/tests/testdata/goheader-scan/crlf_block.go
+inline_block.go    crates/guff-style/tests/testdata/goheader-scan/inline_block.go
+lined.go           crates/guff-style/tests/testdata/goheader-scan/lined.go
+lined_block.go     crates/guff-style/tests/testdata/goheader-scan/lined_block.go
+lined_mid.go       crates/guff-style/tests/testdata/goheader-scan/lined_mid.go
+none.go            crates/guff-style/tests/testdata/goheader-scan/none.go
+spaced.go          crates/guff-style/tests/testdata/goheader-scan/spaced.go
+tail_block.go      crates/guff-style/tests/testdata/goheader-scan/tail_block.go
+unicode.go         crates/guff-style/tests/testdata/goheader-scan/unicode.go

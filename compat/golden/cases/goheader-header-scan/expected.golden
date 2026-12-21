@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh goheader-header-scan
+# Produced by running golangci-lint on compat/golden/cases/goheader-header-scan/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+adjacent.go:2:29:goheader::Pattern (Apache-2\\.0|MIT) doesn't match.
+bom.go:1:14:goheader::Expected:2020, Actual: 2019 Example Corp
+crlf.go:1:14:goheader::Expected:2020, Actual: 2019 Example Corp
+crlf_block.go:2:27:goheader::Pattern (Apache-2\\.0|MIT) doesn't match.
+inline_block.go:1:12:goheader::Expected:2020, Actual: 2017 Example Corp
+lined.go:1:14:goheader::Expected:2020, Actual: 2019 Example Corp
+lined_block.go:1:2:goheader::Actual: line other.go:3:1\nExpected:Copyright {{ YEAR }} {{ COMPANY }}
+lined_mid.go:3:10:goheader::Pattern (Apache-2\\.0|MIT) doesn't match.
+none.go:1:1:goheader::Missed header for check
+spaced.go:4:11:goheader::Expected:2020, Actual: 2016 Example Corp
+tail_block.go:2:27:goheader::Pattern (Apache-2\\.0|MIT) doesn't match.
+unicode.go:1:19:goheader::Expected:Example Corp, Actual: Exämple Corp

@@ -1,0 +1,120 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh goheader-header-scan
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/goheader-header-scan/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/adjacent.go
++++ b/adjacent.go
+@@ -1,3 +1,4 @@
+ // Copyright 2020 Example Corp
+-// SPDX-License-Identifier: GPL
++// SPDX-License-Identifier: (Apache-2\.0|MIT)
++
+ package scan
+--- a/bom.go
++++ b/bom.go
+@@ -1,4 +1,5 @@
+-﻿// Copyright 2019 Example Corp
+-// SPDX-License-Identifier: MIT
++// Copyright 2020 Example Corp
++// SPDX-License-Identifier: (Apache-2\.0|MIT)
++IT
+ 
+ package scan
+--- a/crlf.go
++++ b/crlf.go
+@@ -1,4 +1,4 @@
+-// Copyright 2019 Example Corp
+-// SPDX-License-Identifier: MIT
++// Copyright 2020 Example Corp
++// SPDX-License-Identifier: (Apache-2\.0|MIT)
+ 
+ package scan
+--- a/crlf_block.go
++++ b/crlf_block.go
+@@ -1,4 +1,4 @@
+ /* Copyright 2020 Example Corp
+-SPDX-License-Identifier: BSD */
++SPDX-License-Identifier: (Apache-2\.0|MIT) */
+ 
+ package scan
+--- a/inline_block.go
++++ b/inline_block.go
+@@ -1 +1,3 @@
+-/* Copyright 2017 Example Corp */package scan
++/* Copyright 2020 Example Corp
++SPDX-License-Identifier: (Apache-2\.0|MIT) */
++ackage scan
+--- a/lined.go
++++ b/lined.go
+@@ -1,5 +1,4 @@
+-//line other.go:10
+-// Copyright 2019 Example Corp
+-// SPDX-License-Identifier: MIT
++// Copyright 2020 Example Corp
++// SPDX-License-Identifier: (Apache-2\.0|MIT)
+ 
+ package scan
+--- a/lined_block.go
++++ b/lined_block.go
+@@ -1,3 +1,5 @@
+-/*line other.go:3:1*/ // Copyright 2018 Example Corp
++/*Copyright 2020 Example Corp
++SPDX-License-Identifier: (Apache-2\.0|MIT)*/
++// Copyright 2018 Example Corp
+ // SPDX-License-Identifier: MIT
+ package scan
+--- a/lined_mid.go
++++ b/lined_mid.go
+@@ -1,6 +1,5 @@
+ // Copyright 2020 Example Corp
+-//line moved.go:50
+-// SPDX-License-Identifier: GPL
++// SPDX-License-Identifier: (Apache-2\.0|MIT)
+ 
+ package scan
+ 
+--- a/none.go
++++ b/none.go
+@@ -1,3 +1,6 @@
++// Copyright 2020 Example Corp
++// SPDX-License-Identifier: (Apache-2\.0|MIT)
++
+ package scan
+ 
+ // Copyright 2020 Example Corp
+--- a/spaced.go
++++ b/spaced.go
+@@ -1,7 +1,5 @@
+-
+-
+-
+-// Copyright 2016 Example Corp
++// Copyright 2020 Example Corp
++// SPDX-License-Identifier: (Apache-2\.0|MIT)
+ 
+ // SPDX-License-Identifier: MIT
+ 
+--- a/tail_block.go
++++ b/tail_block.go
+@@ -1,3 +1,4 @@
+ /* Copyright 2020 Example Corp
+-SPDX-License-Identifier: GPL */ // trailing
++SPDX-License-Identifier: (Apache-2\.0|MIT) */
++// trailing
+ package scan
+--- a/unicode.go
++++ b/unicode.go
+@@ -1,5 +1,5 @@
+-// Copyright 2020 Exämple Corp
+-// SPDX-License-Identifier: MIT
++// Copyright 2020 Example Corp
++// SPDX-License-Identifier: (Apache-2\.0|MIT)
+ 
+ package scan
+ 

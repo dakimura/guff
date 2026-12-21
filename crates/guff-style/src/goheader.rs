@@ -61,10 +61,13 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use guff::ast::{Comment, CommentGroup, File};
+use guff::ast::{Comment, CommentGroup};
+#[cfg(test)]
+use guff::ast::File;
+#[cfg(test)]
 use guff::parser::{parse_file, PARSE_COMMENTS};
 use guff::position::FileSet;
 use guff_analysis::passes::inspect;
@@ -595,10 +598,34 @@ impl<'a> Matcher<'a> {
 /// as go-header is concerned — not "look further down for a licence block".
 /// `// +build` is not a directive (`ast.IsDirective` wants `word:word`), so the
 /// old-style constraint *is* header text upstream, and reports as such.
+#[cfg(test)]
 fn header_group(file: &File) -> Option<&CommentGroup> {
     file.comments
         .first()
         .filter(|cg| cg.pos().0 < file.package.0)
+}
+
+/// [`header_group`] without a parse (PERF_TASKS_V9 §V9-113): the first comment
+/// group of `src[..package]`, its `Slash`es in `ft`'s position space.
+///
+/// Only the bytes before the `package` keyword can hold that group — the
+/// keyword is a token, and a token ends every group — so the scan stops there
+/// instead of re-parsing the whole file with comments (the production parse
+/// keeps none). `package` is the byte offset of the keyword in `src`, which is
+/// the source `ft` was parsed from, so offsets transfer one to one.
+fn scanned_header_group(ft: &guff::position::File, src: &[u8], package: usize) -> Option<CommentGroup> {
+    let prefix = src.get(..package)?;
+    let scratch = FileSet::new();
+    let sfile = scratch.add_file("", scratch.base(), prefix.len() as i64);
+    let first = guff::scanner::comment_groups(&sfile, prefix).into_iter().next()?;
+    let list: Vec<Comment> = first
+        .into_iter()
+        .map(|c| Comment {
+            slash: ft.pos(c.offset as i64),
+            text: c.text,
+        })
+        .collect();
+    (!list.is_empty()).then_some(CommentGroup { list })
 }
 
 fn starts_block(cg: &CommentGroup) -> bool {
@@ -755,14 +782,6 @@ fn generate_fix(
     })
 }
 
-fn reparse(path: &std::path::Path) -> Option<(Arc<FileSet>, File)> {
-    let src = fs::read(path).ok()?;
-    let name = path.file_name()?.to_str()?;
-    let fset = FileSet::new();
-    let file = parse_file(&fset, name, &src, PARSE_COMMENTS).ok()?;
-    Some((fset, file))
-}
-
 // ---------------------------------------------------------------------------
 // Analyzer
 // ---------------------------------------------------------------------------
@@ -810,11 +829,28 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if path.extension().and_then(|s| s.to_str()) != Some("go") {
             continue;
         }
-        let Some((re_fset, parsed)) = reparse(path) else {
+        let Some(ft) = pass.fset().file(pass.files()[i].pos()) else {
             continue;
         };
-
-        let cg = header_group(&parsed);
+        // The bytes the pass's File was parsed from (the cooked file, for
+        // cgo), else the same file from disk.
+        let owned;
+        let src: &[u8] = match pass.pkg().source_bytes(i) {
+            Some(bytes) => bytes,
+            None => match fs::read(path) {
+                Ok(bytes) => {
+                    owned = bytes;
+                    &owned
+                }
+                Err(_) => continue,
+            },
+        };
+        if src.len() as i64 != ft.size() {
+            continue;
+        }
+        let package = ft.offset(pass.files()[i].package);
+        let header_cg = scanned_header_group(&ft, src, package as usize);
+        let cg = header_cg.as_ref();
         let is_block = cg.is_some_and(starts_block);
         // `offset.Position` seeded into the header reader, and the amount the
         // golangci wrapper subtracts back off. They do not cancel: the residue
@@ -852,9 +888,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             continue;
         }
 
-        let Some(ft) = pass.fset().file(pass.files()[i].pos()) else {
-            continue;
-        };
         let line = issue.loc.line + 1;
         if line < 1 || line as usize > ft.line_count() {
             // Upstream `token.File.LineStart` would panic here.
@@ -868,12 +901,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // The wrapper's own span arithmetic. `commentLine` is where the header
         // starts — line 1 when there is no leading comment, so an insertion
         // lands above `package`.
-        // Line numbers, not positions: `parsed` came from its own `FileSet`,
-        // and mixing the two position spaces is the mistake `remap_reparsed_pos`
-        // exists to prevent. The two parses see the same bytes, so the line
-        // number transfers directly.
+        // Upstream reads it through `GetFilePositionFor`, the `//line`-adjusted
+        // line; no comment precedes the first group, so no directive can
+        // adjust it and the physical line is the same number.
         let comment_line = match cg {
-            Some(cg) => re_fset.position(cg.pos()).line as i64,
+            Some(cg) => ft.line_for(cg.pos(), false),
             None => 1,
         };
         let edit = values_for_fix
@@ -943,6 +975,57 @@ pub fn analyzer() -> &'static Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The scan that replaced the re-parse finds the parser's header group:
+    /// same comments, same offsets, same text, on every shape a header takes.
+    #[test]
+    fn scanned_header_group_matches_the_parse() {
+        let shapes: &[&str] = &[
+            "package p\n",
+            "// Copyright\n// SPDX: MIT\n\npackage p\n",
+            "// Copyright\n// SPDX: MIT\npackage p\n",
+            "/* Copyright\n * x\n */ // tail\npackage p\n",
+            "/* a */package p\n",
+            "//go:build linux\n\n// Copyright\n\npackage p\n",
+            "// +build linux\n\n// Copyright\npackage p\n",
+            "\u{feff}// Copyright\npackage p\n",
+            "// Copyright\r\n// two\r\n\r\npackage p\r\n",
+            "/* one\r\n two */\r\n// x\r\npackage p\r\n",
+            "//line other.go:10\n// Copyright\npackage p\n",
+            "// a\n//line other.go:10\n// b\n\n// c\npackage p\n",
+            "/*line other.go:3:1*/ // x\npackage p\n",
+            "// Copyright Ünïcode 2024\n// é\npackage p\n",
+            "\n\n\n   // indented\n\t/* b */\n\npackage p\n",
+            "// a\n\n\n// b\npackage p // trailing\n\n// after\nfunc f() {}\n",
+            "package p\n\n// not a header\nfunc f() {}\n",
+            "// Code generated by cmd/cgo; DO NOT EDIT.\n\n//line /tmp/x.go:1:1\n// Copyright\npackage p\n",
+        ];
+        for src in shapes {
+            let fset = FileSet::new();
+            let file = parse_file(&fset, "f.go", src.as_bytes(), PARSE_COMMENTS).expect("parse");
+            let ft = fset.file(file.pos()).expect("file");
+            let package = ft.offset(file.package) as usize;
+            let want = header_group(&file);
+            let got = scanned_header_group(&ft, src.as_bytes(), package);
+            let flat = |cg: Option<&CommentGroup>| {
+                cg.map(|cg| {
+                    cg.list
+                        .iter()
+                        .map(|c| (ft.offset(c.slash), c.text.clone()))
+                        .collect::<Vec<_>>()
+                })
+            };
+            assert_eq!(flat(got.as_ref()), flat(want), "{src:?}");
+            if let (Some(got), Some(want)) = (got.as_ref(), want) {
+                assert_eq!(got.text(), want.text(), "{src:?}");
+                assert_eq!(
+                    ft.line_for(got.pos(), false),
+                    fset.position(want.pos()).line as i64,
+                    "{src:?}"
+                );
+            }
+        }
+    }
 
     /// `//`-style header offset, the common case.
     const SLASH: i64 = 4;

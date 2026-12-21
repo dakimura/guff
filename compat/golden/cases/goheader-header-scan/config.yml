@@ -1,0 +1,33 @@
+# Golden case: the header group goheader reads, on every shape the scan that
+# replaced the comment re-parse has to agree with go/parser on (PERF_TASKS_V9
+# V9-113): `//line` and `/*line*/` directives before and inside the header, a
+# BOM, CRLF line endings (`.gitattributes` keeps them), non-ASCII text, block
+# headers with a trailing comment or with `package` on the same line, blank
+# lines around and between groups, a `//go:build` group first, no header at
+# all, and a cgo file (the pass reads the cooked file).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - goheader
+  settings:
+    goheader:
+      template: |-
+        Copyright {{ YEAR }} {{ COMPANY }}
+        SPDX-License-Identifier: {{ LICENSE }}
+      values:
+        const:
+          YEAR: "2020"
+          COMPANY: "Example Corp"
+        regexp:
+          LICENSE: "(Apache-2\\.0|MIT)"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
