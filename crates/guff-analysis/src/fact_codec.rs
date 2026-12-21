@@ -35,7 +35,7 @@ pub struct EncodedFact {
     pub payload: Value,
 }
 
-type FactDecoder = fn(Value) -> Option<Box<dyn Fact>>;
+type FactDecoder = fn(&Value) -> Option<Box<dyn Fact>>;
 
 /// Registered decoders by fact type name.
 ///
@@ -69,7 +69,7 @@ pub fn register_fact_decoder(type_name: &'static str, decode: FactDecoder) {
 /// Decode a fact payload previously produced by [`Fact::encode_payload`].
 pub fn decode_fact(type_name: &str, payload: Value) -> Option<Box<dyn Fact>> {
     let decode = lookup_decoder(type_name)?;
-    decode(payload)
+    decode(&payload)
 }
 
 /// Encode every fact in `store` using `artifacts` for objectpath resolution.
@@ -161,7 +161,7 @@ pub fn decode_facts_into(
         let decode = *decoders
             .entry(ef.fact_type.as_str())
             .or_insert_with(|| lookup_decoder(&ef.fact_type));
-        let Some(fact) = decode.and_then(|decode| decode(ef.payload.clone())) else {
+        let Some(fact) = decode.and_then(|decode| decode(&ef.payload)) else {
             continue;
         };
         if ef.object_path.is_empty() {
@@ -298,5 +298,20 @@ mod tests {
         assert_eq!(got.0, "pkg");
         assert_eq!(restored.all_object_facts().len(), 2);
         assert!(decode_fact("NoSuchFactType", serde_json::json!("x")).is_none());
+
+        // Decoders borrow the payload (V9-110): decoding leaves `encoded`
+        // untouched, so a second decode of the same slice restores the same
+        // facts.
+        assert_eq!(
+            encoded[0].payload,
+            StringFact("v".into()).encode_payload()
+        );
+        let mut again = FactStore::default();
+        decode_facts_into(&encoded, &arts, &pkg_path, &mut again);
+        assert!(again.import_object_fact(obj, &mut got));
+        assert_eq!(got.0, "v");
+        assert!(again.import_package_fact(arts.type_pkg, &mut got));
+        assert_eq!(got.0, "pkg");
+        assert_eq!(again.all_object_facts().len(), 2);
     }
 }

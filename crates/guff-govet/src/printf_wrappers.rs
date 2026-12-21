@@ -283,7 +283,7 @@ impl Fact for IsWrapper {
     }
 }
 
-fn decode_is_wrapper(payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+fn decode_is_wrapper(payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
     let kind = match payload.get("kind")?.as_str()? {
         "print" => Kind::Print,
         "printf" => Kind::Printf,

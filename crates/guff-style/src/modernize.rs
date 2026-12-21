@@ -6919,7 +6919,7 @@ impl Fact for NewLikeFact {
     }
 }
 
-fn decode_new_like_fact(_payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+fn decode_new_like_fact(_payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
     Some(Box::new(NewLikeFact))
 }
 

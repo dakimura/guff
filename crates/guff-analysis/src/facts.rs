@@ -153,7 +153,7 @@ impl Fact for StringFact {
     }
 }
 
-fn decode_string_fact(payload: Value) -> Option<Box<dyn Fact>> {
+fn decode_string_fact(payload: &Value) -> Option<Box<dyn Fact>> {
     let s = payload.get("s")?.as_str()?.to_string();
     Some(Box::new(StringFact(s)))
 }

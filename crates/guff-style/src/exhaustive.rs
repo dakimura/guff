@@ -87,7 +87,7 @@ impl Fact for EnumMembersFact {
     }
 }
 
-fn decode_enum_members_fact(payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+fn decode_enum_members_fact(payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
     let names = payload
         .get("names")?
         .as_array()?
@@ -152,7 +152,7 @@ impl Fact for ConstValueFact {
     }
 }
 
-fn decode_const_value_fact(payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+fn decode_const_value_fact(payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
     Some(Box::new(ConstValueFact {
         bitwise: payload.get("bitwise")?.as_bool()?,
         iota: payload.get("iota")?.as_bool()?,

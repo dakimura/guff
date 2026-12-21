@@ -131,7 +131,7 @@ impl Fact for SumTypeFact {
     }
 }
 
-fn decode_sum_type_fact(payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+fn decode_sum_type_fact(payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
     let mut fact = SumTypeFact::default();
     for d in payload.as_array()? {
         fact.definitions.push(SumTypeDefinitionFact {

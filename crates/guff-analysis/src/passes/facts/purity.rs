@@ -74,7 +74,7 @@ impl Fact for IsPure {
     }
 }
 
-fn decode_is_pure(_payload: serde_json::Value) -> Option<Box<dyn Fact>> {
+fn decode_is_pure(_payload: &serde_json::Value) -> Option<Box<dyn Fact>> {
     Some(Box::new(IsPure))
 }
 
