@@ -11,6 +11,13 @@ pub trait Token {
     fn val(&self) -> i32;
 }
 
+/// A bare node type (what the dupl engine feeds the tree).
+impl Token for i32 {
+    fn val(&self) -> i32 {
+        *self
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SuffixMatch {
     pub ps: Vec<Pos>,

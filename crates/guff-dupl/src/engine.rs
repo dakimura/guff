@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::rc::Rc;
 
 use guff::ast::File;
 use guff::position::FileSet;
@@ -31,7 +32,9 @@ pub struct DuplIssue {
 pub fn run(paths: &[&Path], threshold: i32) -> Result<Vec<DuplIssue>, std::io::Error> {
     let mut data: Vec<SyntaxNode> = Vec::new();
     let mut stream: Vec<usize> = Vec::new();
-    let mut tree = STree::new();
+    // The suffix tree only reads `Token::val` (the node type), so it gets the
+    // bare `i32`s; `data` keeps the rest for the unit search.
+    let mut tree: STree<i32> = STree::new();
 
     for path in paths {
         let src = fs::read_to_string(path)?;
@@ -45,11 +48,11 @@ pub fn run(paths: &[&Path], threshold: i32) -> Result<Vec<DuplIssue>, std::io::E
         ingest_file(&mut data, &mut stream, &mut tree, &fset, path, &file);
     }
 
-    let sentinel = SyntaxNode::new(-1, String::new(), 0, 0);
+    let sentinel = SyntaxNode::new(-1, Rc::from(""), 0, 0);
     let sentinel_idx = data.len();
     data.push(sentinel);
     stream.push(sentinel_idx);
-    tree.update(std::iter::once(data[sentinel_idx].clone()));
+    tree.update(std::iter::once(-1));
 
     let mut groups: BTreeMap<Vec<u8>, Vec<Vec<usize>>> = BTreeMap::new();
     for m in tree.find_dupl_over(threshold) {
@@ -83,47 +86,38 @@ pub fn run(paths: &[&Path], threshold: i32) -> Result<Vec<DuplIssue>, std::io::E
 fn ingest_file(
     data: &mut Vec<SyntaxNode>,
     stream: &mut Vec<usize>,
-    tree: &mut STree<SyntaxNode>,
+    tree: &mut STree<i32>,
     fset: &FileSet,
     path: &Path,
     file: &File,
 ) {
-    let filename = path.to_string_lossy().into_owned();
+    let filename: Rc<str> = Rc::from(path.to_string_lossy().as_ref());
     let mut root = transform_file(fset, &filename, file);
     let base = data.len();
     let local_stream = syntax::serialize(&mut root);
-    append_tree(&root, data);
+    append_tree(root, data);
     for local_idx in local_stream {
         let global = base + local_idx;
         stream.push(global);
-        tree.update(std::iter::once(data[global].clone()));
+        tree.update(std::iter::once(data[global].node_type));
     }
 }
 
-fn append_tree(node: &SyntaxNode, out: &mut Vec<SyntaxNode>) -> usize {
-    let idx = out.len();
-    out.push(SyntaxNode {
-        node_type: node.node_type,
-        filename: node.filename.clone(),
-        pos: node.pos,
-        end: node.end,
-        children: Vec::new(),
-        owns: node.owns,
-    });
-    let child_clones: Vec<SyntaxNode> = node
-        .children
-        .iter()
-        .map(|child| {
-            let child_idx = append_tree(child, out);
-            out[child_idx].clone()
-        })
-        .collect();
-    out[idx].children = child_clones;
-    idx
+/// Flatten `node` into `out` in preorder (every child, including those past
+/// `serialize`'s cap, as before). Nothing reads a node's `children` once
+/// `serialize` has set `owns`, so the flattened nodes carry none: this used to
+/// copy each node's whole subtree into it (and again into the suffix tree),
+/// work and memory proportional to size × depth.
+fn append_tree(mut node: SyntaxNode, out: &mut Vec<SyntaxNode>) {
+    let children = std::mem::take(&mut node.children);
+    out.push(node);
+    for child in children {
+        append_tree(child, out);
+    }
 }
 
 fn unique_frags(data: &[SyntaxNode], frags: Vec<Vec<usize>>) -> Vec<Vec<usize>> {
-    let mut file_map: HashMap<String, HashSet<i32>> = HashMap::new();
+    let mut file_map: HashMap<Rc<str>, HashSet<i32>> = HashMap::new();
     let mut out = Vec::new();
     for seq in frags {
         let node = &data[seq[0]];
@@ -140,10 +134,10 @@ fn prepare_clones(data: &[SyntaxNode], frags: &[Vec<usize>]) -> Result<Vec<Clone
     for dup in frags {
         let nstart = &data[dup[0]];
         let nend = &data[dup[dup.len() - 1]];
-        let file = fs::read_to_string(&nstart.filename)?;
+        let file = fs::read_to_string(&*nstart.filename)?;
         let (line_start, line_end) = block_lines(&file, nstart.pos, nend.end);
         clones.push(CloneLoc {
-            filename: nstart.filename.clone(),
+            filename: nstart.filename.to_string(),
             line_start,
             line_end,
         });
