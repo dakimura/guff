@@ -4081,6 +4081,33 @@ scout の案は dupl の再パースでした。gitea の repo config で samply
 
 **次の候補**: ST1020・ST1021・ST1022（gitea で計 3.7%）は、`PARSE_COMMENTS` で再パースして宣言の doc を読みます。3 つとも同じファイルを別々にパースしているので、1 回の再パースを共有するか、`comment_groups` と decl の位置で doc を対応づけられないかを見ます。unparam の `parse_file`（2.9%）も、何を読んでいるかから確かめます。
 
+### V9-108 — ST1020・ST1021・ST1022 は 1 回の再パースを共有し、関数本体を読み飛ばす（**完了 / 2026-12-21。gitea の repo config で instructions −6.0%・cycles −4.5%**）
+
+3 つとも、load が `Mode::NONE` で宣言の doc を捨てるため、package の非テストファイルを `PARSE_COMMENTS`（本体・object resolution・node id 込み）で別々に再パースしていました。同じファイルを 3 回パースしていたことになります。読むのはトップレベルの `FuncDecl`／`GenDecl`（とその spec）の doc だけで、上流も 3 つとも関数本体に降りません（ST1020 は `FuncDecl` だけを見ます。ST1021・ST1022 は `FuncDecl`／`FuncLit` で `false` を返します）。
+
+**直し方**: helper analyzer `stylecheck_doc_reparse`（`crates/guff-staticcheck/src/doc_reparse.rs`）が package ごとに 1 回だけ再パースし、3 check が `requires` で結果を読みます。mode は `COMMENTS_ONLY | SKIP_FUNC_BODIES | SKIP_STAMP_NODE_IDS` で、revive の `reparse_decls_with_comments`・godot・gocritic と同じです。本体を読み飛ばすときに本体の中の `//line` は登録されません。ただし、位置はバイト offset で写す（`remap_reparsed_pos`）ので影響しません。helper は `run_despite_errors: false` です（依存する 3 check も同じ）。
+
+**fixture**: golden case `st1020-22-shared-parse`（9 keys、上流 2.16.0 で生成）を足しました。入れた形は次のとおりです。
+- 本体の直後の doc。本体には文字列・rune・raw string・コメントの中の `}` があり、本体はコメントで終わる
+- 関数リテラルの中と関数の中の型宣言（上流は降りない）
+- 本体の中の `//line`（以降の位置が `other.go:5xx` に移る）
+- generic の関数とメソッド、括弧付きの type spec、package の 2 ファイル目、テストファイル（除外）
+
+既存の `reparsed-line-directive`（cgo・`//line`）と `staticcheck-st` も一致したままです。
+
+**同一性**: corpus 125 repo で ST1020〜1022 だけの config（`max-same-issues: 0`、`--no-cache`、exclusion preset なし）を main と比べました。125 repo すべてでバイト一致し、finding は計 20,008 件です。gitea の repo config の出力も main とバイト一致しました。
+
+実測（instructions retired、`./...`、`--no-cache`、release ビルド 2 本。交互に 3 回ずつ走らせ、1 回目は捨てた）:
+
+| target / config | main | after | Δ |
+|---|---:|---:|---:|
+| gitea、repo の config（staticcheck `all`） | 122.27〜122.30G | 114.84〜114.91G | **−6.0%**（cycles 48.2G → 45.5〜46.1G） |
+| k9s、repo の config（ST1020〜22 は無効） | 36.73〜36.75G | 36.72〜36.74G | 中立 |
+
+scout の見積り（再パースの重複分で最大約 −3%）より大きく効きました。重複を消しただけでなく、残る 1 回のパースからも本体・object resolution・node id の付与が消えたためです。
+
+**次の候補**: unparam の `parse_file`（gitea で 2.9%）。何を読んでいるかから確かめます。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

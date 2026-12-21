@@ -1,0 +1,30 @@
+# Golden case: ST1020, ST1021 and ST1022 read declaration docs off one shared
+# re-parse that skips function bodies byte by byte (PERF_TASKS_V9 §V9-108).
+#
+# Each shape is one the body skipper could get wrong: a doc right after a body
+# whose braces sit in strings, runes, raw strings and comments and that ends in
+# a comment; a type declared inside a function literal and inside a function
+# (upstream never descends into either); a `//line` directive inside a body,
+# which moves every later position of the file; generic functions and methods;
+# a grouped type spec; a second file of the package; and a test file (skipped).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - ST1020
+        - ST1021
+        - ST1022
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
