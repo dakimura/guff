@@ -40778,6 +40778,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: PR #376 以降、revive の rule は `source_view` の元ソース（`import "C"` 付き）の上で走る。そのため、`has_cgo` で降りる理由はもう無く、2 箇所の早期 return を外した。`revive_types::rerun`（typed rule を revive 自身の型で再実行する処理）も、cgo パッケージで動くようになった。time-naming／context-keys-type／string-of-int は scratch で上流 2.16.0 と一致した。
 - **golden**: `revive-typecheck-first` に cgo の 7 ディレクトリを足した。足した形は、cgo ファイル単独、cgo ファイルを exclude して通常ファイルだけが呼ぶ形、生成 cgo ファイル＋手書きファイル、cgo ファイル 2 つ（呼ぶ方の 1 つを exclude）、map／time／atomic。上流は 3 回とも同一だった（cache は毎回空）。旧版は、同じ形を scratch で測ると extra 6／missing 1 だった。新版は golden 19/19 で一致した。
 
+### 2026-12-21 — unparam: ディレクトリのどれか 1 本がパースできなければ declCounts は空（ParseDir のエラー）
+- **欠陥**: 上流の `declCounts` は `parser.ParseDir` がエラーを返すと nil を返す。`ParseDir` は、ディレクトリの `.go` のどれか 1 本でもパースか読み込みに失敗するとエラーを返す。したがって、build tag で外れたファイルに構文エラー（本体の中だけでも）があると、その package では二重宣言による抑制（`multipleImpls`）が一切効かない。guff はそのファイルだけを飛ばしていたので、抑制が残り finding が欠けていた。
+- **修正**: 読み込みかパースに 1 本でも失敗したら空の表を返す（V9-109 の perf 変更と同じ PR）。`.go` で終わるディレクトリは飛ばす。
+- **golden**: `unparam-declcounts`（6 keys、2.16.0）。main は missing 2（`brokendecl`・`brokenbody`）、新版は 6/6。
+
 ### 2026-12-19 — コンパイルできない root を typecheck として報告する（issue #332）
 
 - **きっかけ**: 外部の利用者から issue #332。`var s string = 5` の 1 ファイルで、golangci-lint は `typecheck` 1 件・exit 1、guff は `0 issues.`・exit 0 だった。`_test.go` の引数の数の誤り（リファクタ後に古いシグネチャで呼んでいた integration test）でも同じで、実リポジトリで踏まれていた。errcheck の指摘だけが残る形もあった（上流は typecheck で全部消す）。

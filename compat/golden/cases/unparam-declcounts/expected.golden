@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-declcounts
+# Produced by running golangci-lint on compat/golden/cases/unparam-declcounts/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+declcounts/brokenbody/a.go:5:14:unparam::twin - b is unused
+declcounts/brokendecl/a.go:5:14:unparam::twin - b is unused
+declcounts/twins/ext_test.go:5:14:unparam::lone - b is unused
+declcounts/twins/twins.go:7:14:unparam::lone - b is unused
+declcounts/twins/twins.go:15:18:unparam::(*Bar).m - b is unused
+declcounts/twins/twins.go:22:15:unparam::outer - b is unused
