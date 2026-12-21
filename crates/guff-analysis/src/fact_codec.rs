@@ -185,21 +185,6 @@ pub fn decode_facts_into(
     }
 }
 
-/// Remap facts from `src_artifacts` into `dst` using objectpath identity.
-///
-/// Used when inheriting facts from a dependency Action that ran in a different
-/// per-package Checker arena.
-pub fn remap_facts(
-    src: &FactStore,
-    src_artifacts: &TypecheckArtifacts,
-    src_pkg_path: &str,
-    dst_artifacts: &TypecheckArtifacts,
-    dst: &mut FactStore,
-) {
-    let encoded = encode_fact_store(src, src_artifacts, src_pkg_path);
-    decode_facts_into(&encoded, dst_artifacts, src_pkg_path, dst);
-}
-
 #[cfg(test)]
 mod tests {
     use guff::parser::{parse_file, Mode};

@@ -755,6 +755,7 @@ V9-9 の続きです。`Info`（`types`/`defs`/`uses`/`selections`… の map）
   `remap_facts` → `encode_fact_store`）だけです。importer の action が**依存側の** artifacts を
   読みます。依存側の action が全部終わった後でも読まれるので、**アリーナ（`types`/`objects`/
   `scopes`/`packages`）は落とせません**。ただし objectpath が使うのはアリーナだけで、`info` は読みません。
+  **2026-12-22（V9-116）: この経路はもう依存側の artifacts を読みません。** 依存の fact は action の完了時（または cache から）1 回だけ encode され、importer はその列を自分の arena に decode します。
 - `Pass::types_info` とその派生（typeindex・buildir・`code.rs` の helper 群）は、すべて自分の
   パッケージの `pkg.types_info` / `pass.pkg().type_artifacts` から借ります。`pass.pkg().imports` を
   辿る analyzer（bodyclose・inline）が読むのはファイルパスと `dir` だけです。
@@ -4258,6 +4259,23 @@ wsl_v5 は、関数本体を持つファイルをすべて `PARSE_COMMENTS` で�
 - cri-o の repo config: 1 ペア目を捨てて main 41.99〜42.00G → 41.51〜41.52G（**−1.1%**）。wall は 0.83s → 0.81s 前後です。
 
 **残り**: 前置フィルタの無いフル再パースは、revive の `empty_lines`・`comments_density` と godot の `declarations` 以外の scope です（V9-114 の「残り」と同じ）。`iface` の `build_docs` は診断が出るときだけ呼ばれますが、`DECL_DOCS_MODE` に替えられます（scout 案の 3 位）。
+
+### V9-116 — 依存の fact を importer ごとに encode し直さない（**完了 / 2026-12-22。repo config・`--no-cache` で weaviate instructions −6.6%・cycles −7.6%、gitea −4.0%、loki −3.2%**）
+
+`inherit_facts` は、依存の action が同じ run で走った場合に `remap_facts`（`encode_fact_store` → `decode_facts_into`）を呼んでいました。ところが依存の action は完了時に `encode_action_facts` で同じ store を同じ artifacts・同じ pkg_path で encode し、`encoded_facts` に保存しています。つまり **importer の数だけ同じ encode を繰り返していました**（`all_object_facts` の走査・`objectpath_for`・`String` 確保・payload の `Value` 構築）。scout の profile では weaviate で `encode_fact_store` が CPU の 10.0%（必要な 1 回分を含む上限）でした。
+
+**直し方**: `inherit_facts` は `decode_facts_into(&dep_state.encoded_facts, …)` だけにしました。cache から読んだ依存は元からこの経路です。`ActionState.facts`（読み手は `inherit_facts` だけ）を消し、action の `FactStore` は encode 後に捨てます。呼び出し元の無くなった `remap_facts` も消しました。
+
+**出力が変わらない理由**: 完了時の encode と `remap_facts` の encode は、引数（store・artifacts・pkg_path）が同じで、間に store は変わりません。同じ HashMap インスタンスを変更なしに 2 回走査するので順序も同じです。依存に artifacts が無ければ完了時の encode も空で、旧コードもその場合は（空の）`encoded_facts` に落ちていました。
+
+**同一性**: corpus 8 repo（gitea・loki・cri-o・cert-manager・prometheus・traefik（39007 行）・caddy・restic）の repo config で、`--no-cache` の出力が main とバイト一致しました。新版の cold／warm も、それぞれ main の cold／warm と一致します。loki だけは main でも warm が cold と違います（revive が生成ファイルと `.y` の `//line` 先に 7 件多く出す。既存の欠陥で、この変更とは無関係）。
+
+**実測**（release 2 本を交互、各 3 連続で 1 回目を捨てる、`--no-cache`、repo config）:
+- weaviate（2 ペア）: main 173.77〜173.86G → 162.27〜162.63G（**−6.6%**）、cycles 73.1〜77.1G → 68.4〜69.9G（−7.6%）、peak RSS 4.65〜4.69G → 4.52〜4.56G（−2.6%）。
+- gitea: 103.92〜103.94G → 99.74〜99.95G（**−4.0%**）。
+- loki: 130.25〜130.29G → 126.03〜126.20G（**−3.2%**）。
+
+**残り**: `decode_facts_into` は importer ごとに objectpath を解決します（weaviate で 6.8%）。依存の型 arena は fact の継承から読まれなくなったので、もっと早く捨てられる可能性があります（V9-10 の「アリーナは落とせない」の前提が変わった。別 PR）。
 
 ## 4. 次のセッションへの引き継ぎ
 

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use guff::position::FileSet;
 use guff_analysis::{
-    decode_facts_into, encode_fact_store, ensure_builtin_fact_decoders, remap_facts, AnalysisResult,
+    decode_facts_into, encode_fact_store, ensure_builtin_fact_decoders, AnalysisResult,
     Analyzer, Diagnostic, EncodedFact, FactStore, PassInput, SettingsBag, ValidateError, validate,
 };
 use guff_packages::Package;
@@ -42,8 +42,9 @@ struct ActionState {
     result: Option<Arc<AnalysisResult>>,
     error: Option<String>,
     diagnostics: Vec<Diagnostic>,
-    facts: FactStore,
-    /// Stable encoding for cross-arena inheritance and disk persistence.
+    /// Stable encoding for cross-arena inheritance and disk persistence. The
+    /// action's own `FactStore` is dropped once encoded: importers decode this
+    /// list into their arena (V9-116).
     encoded_facts: Vec<EncodedFact>,
 }
 
@@ -627,12 +628,10 @@ impl Action {
             Ok(Some(result)) => {
                 state.result = Some(Arc::new(result));
                 state.diagnostics = diagnostics;
-                state.facts = facts;
                 state.encoded_facts = encoded;
             }
             Ok(None) => {
                 state.diagnostics = diagnostics;
-                state.facts = facts;
                 state.encoded_facts = encoded;
             }
             Err(err) => {
@@ -654,15 +653,19 @@ impl Action {
         };
         let mut state = self.state.lock().unwrap();
         state.encoded_facts = encoded;
-        // FactStore stays empty here — consumers inherit via encoded_facts remapping.
+        // Consumers decode `encoded_facts` into their own arena (`inherit_facts`).
         true
     }
 }
 
 /// Inherit facts from a same-analyzer dependency action into `dst`.
 ///
-/// Prefer objectpath remapping when both packages have type artifacts; otherwise
-/// fall back to the dependency's encoded facts (from this run or the cache).
+/// The dependency's facts are already encoded once — when its action finished
+/// (`encode_action_facts`) or when they were read from the cache — so every
+/// importer decodes that one encoding against its own arena. Re-encoding the
+/// dependency's `FactStore` per importer produced the same list (same store,
+/// same artifacts, same package path) and cost up to 10% of a run's CPU on
+/// fact-heavy repos (V9-116).
 fn inherit_facts(
     self_act: &Action,
     dep: &Action,
@@ -673,21 +676,6 @@ fn inherit_facts(
     let Some(dst_arts) = self_act.package.type_artifacts.as_ref() else {
         return;
     };
-
-    if let (Some(src_arts), true) = (
-        dep.package.type_artifacts.as_ref(),
-        !dep_state.facts.is_empty(),
-    ) {
-        remap_facts(
-            &dep_state.facts,
-            src_arts,
-            &dep.package.pkg_path,
-            dst_arts,
-            dst,
-        );
-        return;
-    }
-
     if !dep_state.encoded_facts.is_empty() {
         decode_facts_into(
             &dep_state.encoded_facts,
