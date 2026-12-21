@@ -14,10 +14,11 @@ of the run is dropped. guff rebuilds that text from its own type checker
 | `toomany` | twelve errors: the compiler stops at the tenth with `too many errors` | `typecheck-compile-toomany` |
 | `syntaxonly` | a type error under `fast` linters only: nothing is compiled, nothing reported | `typecheck-compile-syntaxonly` |
 | `parse` | a syntax error under `fast` linters only: the `go/parser` issue | `typecheck-parse-syntaxonly` |
+| `goversion` | version errors under `go 1.20` in go.mod, in files with and without `//go:build` (issue #350) | `typecheck-compile-goversion` |
 
 Not covered by a golden case, because guff does not phrase them: the
 compiler's own syntax-error line (printed besides the `go/parser` one when the
 run compiles), branch errors (`label L defined and not used` — cmd/compile's
 syntax checker, not types2), the `other declaration of f` part of a
-redeclaration, version errors under an older `go` line in go.mod, and a broken
-package that is only imported (`could not import …`).
+redeclaration, and a broken package that is only imported (`could not import
+…`).

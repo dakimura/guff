@@ -342,7 +342,20 @@ impl Checker {
         let mut file_scopes: Vec<ScopeId> = Vec::new();
 
         for file in &files {
-            self.env.version = file.go_version.clone();
+            // `initFiles`: a file without a valid `//go:build go1.N` uses
+            // `Config.GoVersion` unaltered (the module's `go` line, as
+            // go/packages and golangci-lint pass it); one with it uses
+            // max(fileVersion, go1.21), which lets a file downgrade to
+            // go1.21 but no further. (The `TooNew` errors are not ported.)
+            let file_version = crate::version::as_go_version(&file.go_version);
+            self.env.version = if file_version.is_valid() {
+                let go1_21 = crate::version::go1_21();
+                if file_version.cmp(&go1_21) < 0 { go1_21 } else { file_version }
+                    .as_str()
+                    .to_string()
+            } else {
+                self.conf.go_version.clone()
+            };
             if self.record_info && !file.go_version.is_empty() {
                 self.info
                     .file_versions

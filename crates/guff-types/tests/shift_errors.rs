@@ -17,9 +17,10 @@ use guff_types::{Checker, Config};
 
 fn check(src: &str, go_version: &str) -> (Checker, std::sync::Arc<FileSet>, File) {
     let fset = FileSet::new();
-    let mut file = parse_file(&fset, "a.go", src.as_bytes(), Mode::NONE).expect("parse");
-    file.go_version = go_version.to_string();
-    let mut check = Checker::new(Config::default());
+    let file = parse_file(&fset, "a.go", src.as_bytes(), Mode::NONE).expect("parse");
+    // The package's version: a `//go:build` version below go1.21 is raised
+    // to go1.21 (`initFiles`).
+    let mut check = Checker::new(Config { go_version: go_version.to_string(), ..Config::default() });
     check.check_files(vec![file.clone()]);
     (check, fset, file)
 }

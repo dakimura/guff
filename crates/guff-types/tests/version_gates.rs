@@ -1,6 +1,7 @@
 //! Chunk-56 tests: builtin version gates wired through
 //! `Checker::verify_versionf` (chunk 55's `version.rs`). A file's effective Go
-//! version (`file.go_version`) flows through the resolver into `env.version`;
+//! version (`Config.go_version`, or a file's `//go:build` version raised to at
+//! least go1.21) flows through the resolver into `env.version`;
 //! builtins predating that version report `UnsupportedFeature`. An empty
 //! version disables the gates (Go's unset behaviour).
 
@@ -12,9 +13,10 @@ use guff_types_errors::Code;
 /// Parse `src`, stamp it with the given effective Go `version`, and type-check.
 fn check_versioned(src: &str, version: &str) -> Checker {
     let fset = FileSet::new();
-    let mut file = parse_file(&fset, "test.go", src.as_bytes(), Mode::NONE).expect("parse");
-    file.go_version = version.to_string();
-    let mut check = Checker::new(Config::default());
+    let file = parse_file(&fset, "test.go", src.as_bytes(), Mode::NONE).expect("parse");
+    // The package's version: a `//go:build` version below go1.21 would be
+    // raised to go1.21 (`initFiles`) and could not gate these.
+    let mut check = Checker::new(Config { go_version: version.to_string(), ..Config::default() });
     check.check_files(vec![file]);
     check
 }

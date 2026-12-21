@@ -416,3 +416,49 @@ fn range_version_gates_name_the_operand() {
     );
     assert!(run("go1.23").is_empty());
 }
+
+const PACKAGE_VERSION_SRC: &str = r#"package p
+
+func f() {
+	for range 10 {
+	}
+	_ = min(1, 2)
+}
+"#;
+
+/// `initFiles` (issue #350): a file without `//go:build` is checked at
+/// `Config.GoVersion` (the module's `go` line); one with it at
+/// max(fileVersion, go1.21).
+#[test]
+fn package_version_applies_to_files_without_a_build_version() {
+    let run = |package: &str, file_version: &str| {
+        let fset = FileSet::new();
+        let mut file = parse(&fset, "p.go", PACKAGE_VERSION_SRC);
+        file.go_version = file_version.to_string();
+        let mut check = Checker::new(Config { go_version: package.to_string(), ..Config::default() });
+        check.check_files(vec![file]);
+        check
+            .errors
+            .iter()
+            .map(|e| {
+                let p = fset.position(Pos(e.pos as i64));
+                format!("{}:{}: {}", p.line, p.column, e.msg)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        run("go1.20", ""),
+        [
+            "4:12: cannot range over 10 (untyped int constant): requires go1.22 or later",
+            "6:6: built-in min requires go1.21 or later",
+        ]
+    );
+    // go1.18 is raised to go1.21: min is allowed, range-over-int is not.
+    assert_eq!(
+        run("go1.20", "go1.18"),
+        ["4:12: cannot range over 10 (untyped int constant): requires go1.22 or later"]
+    );
+    assert!(run("go1.20", "go1.22").is_empty());
+    assert!(run("go1.20.3", "go1.22").is_empty());
+    assert!(run("", "").is_empty());
+}
