@@ -3998,6 +3998,33 @@ V9-103 の「次の候補」の 1 つです。revive の `comments-density` と 
 
 **次の候補**: 再パースが残るのは revive の `blank_imports`（blank import のあるファイルだけ）・`directives.rs`（`revive:` を含むファイルだけ）、godot・godoclint（decl の doc が要る）です。gocritic と revive の `scan_comment_groups` を `comment_groups` に寄せる整理も残っています。
 
+### V9-105 — dupl の平らな列と suffix tree に、部分木の複製を持たせない（**完了 / 2026-12-21。gitea の repo config で instructions −5.8%・peak RSS −40%、controller-runtime で −6.7%・−51%**）
+
+scout の案（revive `directives.rs` の再パース）は、先に対象を数えて見送りました。corpus で `revive:` を含むファイルは最多の datadog-agent でも 40 本で、効果の上限がほぼ 0 です。代わりに、gitea の repo config を samply で測りました。`guff_dupl::engine::run` 配下の `to_vec`（Vec の複製）と `drop_in_place<Vec<SyntaxNode>>` が CPU の約 5% を占めていました。
+
+**原因**: `engine::append_tree` は木を preorder の平らな列 `data` にするとき、各ノードの `children` に「子の部分木を丸ごと複製したもの」を入れていました。複製の中の子もまた部分木の複製を持つので、仕事とメモリは ノード数 × 深さ に比例します。さらに `ingest_file` は、stream の各ノードを `data[global].clone()`（部分木ごとの深い複製）にして suffix tree に渡していました。ところが、`serialize` が `owns` を数えた後に `children` を読む箇所はありません。suffix tree も `Token::val`（node type）しか読みません。加えて、ノードごとに filename の `String` を確保していました。
+
+**直し方**:
+- `append_tree` は木を値で受け取り、`children` を取り出してから push する。順序は同じ preorder（`MAX_CHILDREN_SERIAL` を超える子も含めて従来どおり全部）なので、`base + local_idx` の対応は変わらない。
+- suffix tree は `STree<i32>` にして、node type だけを渡す（`impl Token for i32`）。
+- filename は `Rc<str>` にして、ファイルごとに 1 回だけ確保する。比較・hash は中身で行うので結果は同じ。`CloneLoc` は `String` のまま。
+
+**同一性**: dupl を有効にしている corpus の repo 14 本（act・caddy・celestia-node・cometbft・controller-runtime・grype・helm・ingress-nginx・k9s・velero・viper・gitea・dagger・k6）で比べました。config は 3 種類で、dupl だけ（threshold 50・150、`max-same-issues: 0`）と repo の config です。`--no-cache` で 42 組中 41 組がバイト一致しました（dupl だけの組は計約 23 万行）。残る 1 組（k9s の repo config）の差は gosec G602 の 1 件だけです。`max-same-issues` で残る位置（`cust_cols.go` の 242 か 259 か）が、main 同士でも run ごとに入れ替わります（main を 5 回走らせて確認）。今回の変更とは無関係です。golden の `dupl-exclude-text`・`dupl-occurrence-order` と単体テストも通ります。
+
+実測（instructions retired・peak RSS、`./...`、`--no-cache`、profiling ビルド 2 本。各 3 連続で 1 回目を捨て、2 ラウンド）:
+
+| target / config | main | after | Δ instructions | peak RSS main → after |
+|---|---:|---:|---:|---:|
+| gitea、dupl だけ（150） | 84.27〜84.74G | 73.86〜74.18G | **−12.3%** | 2605〜2695 → 1167〜1195 MiB |
+| gitea、repo の config | 175.80〜176.89G | 165.96〜166.32G | **−5.8%** | 2723〜2830 → 1660〜1695 MiB |
+| controller-runtime、repo の config | 43.63〜43.76G | 40.74〜40.81G | **−6.7%** | 985〜1176 → 543〜553 MiB |
+
+dupl を有効にしている corpus の config は 127 本中 21 本です。
+
+**既存の差（この PR では変えていない）**: `syntax::serial` は stream に `0..n` の連番を積みますが、`append_tree` は全ノードを `data` に積みます。そのため、子が 10,001 を超えるノード（巨大な composite literal）があると、最初に skip された子より後で `base + local_idx` が別のノードを指します。上流の `Serialize` はノードのポインタそのものを返すので、このずれはありません。
+
+**次の候補**: dupl はまだ各ファイルを読み直して `parse_file`（`Mode::NONE`）しています（package の AST とは別）。上流もファイル名から読み直しているので、cgo の cooked ファイルとの違いを測ってからにします。gitea では `fact_codec::decode_facts_into` の mutex 待ち（`__psynch_mutexwait` が CPU 重みで 5%）が上位です。これは instructions には出ないので、cycles か wall で測ります。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

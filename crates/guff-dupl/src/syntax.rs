@@ -1,5 +1,7 @@
 //! Serialized syntax stream and clone matching (port of `syntax/syntax.go`).
 
+use std::rc::Rc;
+
 use sha1::{Digest, Sha1};
 
 use crate::suffixtree::{SuffixMatch, Token};
@@ -11,7 +13,8 @@ const MAX_CHILDREN_SERIAL: usize = 10_000;
 #[derive(Debug, Clone)]
 pub struct SyntaxNode {
     pub node_type: i32,
-    pub filename: String,
+    /// Shared by every node of a file (one allocation per file, not per node).
+    pub filename: Rc<str>,
     pub pos: i32,
     pub end: i32,
     pub children: Vec<SyntaxNode>,
@@ -20,7 +23,7 @@ pub struct SyntaxNode {
 }
 
 impl SyntaxNode {
-    pub fn new(node_type: i32, filename: String, pos: i32, end: i32) -> Self {
+    pub fn new(node_type: i32, filename: Rc<str>, pos: i32, end: i32) -> Self {
         Self {
             node_type,
             filename,

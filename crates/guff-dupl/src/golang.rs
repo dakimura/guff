@@ -5,13 +5,14 @@ use guff::ast::{
 };
 use guff::position::{FileSet, Pos};
 use guff::token::Token;
+use std::rc::Rc;
 
 use crate::node_type::*;
 use crate::syntax::SyntaxNode;
 
 struct Transformer<'a> {
     fset: &'a FileSet,
-    filename: String,
+    filename: Rc<str>,
 }
 
 impl<'a> Transformer<'a> {
@@ -503,10 +504,10 @@ impl<'a> Transformer<'a> {
 }
 
 /// Transform a parsed Go file into a uniform syntax tree for clone detection.
-pub fn transform_file(fset: &FileSet, filename: &str, file: &File) -> SyntaxNode {
+pub fn transform_file(fset: &FileSet, filename: &Rc<str>, file: &File) -> SyntaxNode {
     let t = Transformer {
         fset,
-        filename: filename.to_string(),
+        filename: Rc::clone(filename),
     };
     t.trans_file(file)
 }
