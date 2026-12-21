@@ -1,0 +1,212 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-v5-comment-scan
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-v5-comment-scan/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/decls.go
++++ b/decls.go
+@@ -6,20 +6,27 @@
+ // line Comment is never grouped; one without either is.
+ 
+ func plain() {
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
++
+ 	fmt.Println(a, b)
+ }
+ 
+ func lineComment() {
+ 	var a = 1 // trailing on the first
++
+ 	var b = 2
++
+ 	fmt.Println(a, b)
+ }
+ 
+ func lineCommentSecond() {
+ 	var a = 1
++
+ 	var b = 2 // trailing on the second
++
+ 	fmt.Println(a, b)
+ }
+ 
+@@ -28,7 +35,9 @@
+ 		// doc of a
+ 		a = 1
+ 	)
++
+ 	var b = 2
++
+ 	fmt.Println(a, b)
+ }
+ 
+@@ -36,43 +45,50 @@
+ 	var (
+ 		a = 1 // trailing inside parens
+ 	)
++
+ 	var b = 2
++
+ 	fmt.Println(a, b)
+ }
+ 
+ func ungroupedDocOnly() {
+ 	x := 0
+ 	// a lead comment of an ungrouped declaration is the GenDecl's
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
++
+ 	fmt.Println(a, b, x)
+ }
+ 
+ func commentAfterParen() {
+ 	var (
+ 		a = 1
+-	) // after the closing paren
+-	var b = 2
++		b = 2
++	)
++
+ 	fmt.Println(a, b)
+ }
+ 
+ func freeCommentInsideGroup() {
+ 	var (
+ 		a = 1
++		b = 2
++	)
+ 
+-		// free, ends a line before the paren
+-
+-	)
+-	var b = 2
+ 	fmt.Println(a, b)
+ }
+ 
+ func multiLineValue() {
+-	var a = []int{
+-		1, // inside the literal
+-		2,
+-	}
+-	var b = 2
++	var (
++		a = []int{
++			1,
++			2,
++		}
++		b = 2
++	)
++
+ 	fmt.Println(a, b)
+ }
+ 
+@@ -80,7 +96,9 @@
+ 	var a = func() int {
+ 		return 1
+ 	}() // trailing after a multi-line value
++
+ 	var b = 2
++
+ 	fmt.Println(a, b)
+ }
+ 
+@@ -88,13 +106,17 @@
+ 	var a = 1 /* block
+ 	spanning lines */
+ 	var b = 2
++
+ 	fmt.Println(a, b)
+ }
+ 
+ func blockBefore() {
+ 	x := 0 /* block
+-	ending on the declaration's line */ ; var a = 1
+-	var b = 2
++	ending on the declaration's line */var (
++		a = 1
++		b = 2
++	)
++
+ 	fmt.Println(a, b, x)
+ }
+ 
+@@ -102,30 +124,43 @@
+ 	var a = 1
+ 	// above the second declaration only
+ 	var b = 2
++
+ 	fmt.Println(a, b)
+ }
+ 
+ func constsMixed() {
+ 	const a = 1
++
+ 	const b = 2 // trailing
++
+ 	const c = 3
++
+ 	var d = 4
++
+ 	fmt.Println(a, b, c, d)
+ }
+ 
+ func three() {
+-	var a = 1
+-	var b = 2
++	var (
++		a = 1
++		b = 2
++	)
++
+ 	var c = 3 // trailing on the third
++
+ 	var d = 4
++
+ 	fmt.Println(a, b, c, d)
+ }
+ 
+ func inLiteral() {
+ 	f := func() {
+-		var a = "// not a comment"
+-		var b = `/* nor this */`
+-		var c = '/'
++		var (
++			a = "// not a comment"
++			b = `/* nor this */`
++			c = '/'
++		)
++
+ 		fmt.Println(a, b, c)
+ 	}
+ 	f()
+--- a/linedir.go
++++ b/linedir.go
+@@ -6,10 +6,14 @@
+ 	var a = 1
+ //line generated.txt:100
+ 	var b = 2 // trailing
++
+ 	var c = 3
++
+ 	fmt.Println(a, b, c)
++
+ 	if a > 0 {
+ 		fmt.Println(a)
+ 	}
++
+ 	fmt.Println(b)
+ }

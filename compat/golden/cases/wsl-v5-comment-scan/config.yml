@@ -1,0 +1,25 @@
+# Golden case: wsl_v5 `decl` on consecutive declarations next to comments
+# (PERF_TASKS_V9 §V9-115).
+#
+# guff's wsl_v5 takes `File.Comments` from a scan of the bytes and re-parses
+# only when a declaration it may group has a comment on one of its lines.
+# Docs inside parentheses, trailing comments (also after multi-line values and
+# a closing paren), block comments spanning lines, comments inside literals and
+# a `//line` directive must all come out as upstream reports them.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wsl_v5
+  settings:
+    wsl_v5:
+      default: all
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -130,6 +130,55 @@ pub fn reparse_with_comments(pass: &Pass<'_>, file: &File) -> Option<Reparsed> {
     })
 }
 
+/// The comment groups of `file`, positioned in the analysis `FileSet`, by
+/// scanning its bytes instead of re-parsing (PERF_TASKS_V9 §V9-115).
+///
+/// The groups are [`reparse_with_comments`]'s `File.comments`:
+/// `guff::scanner::comment_groups` groups exactly as the parser does (its
+/// unit tests compare the two). Positions go through the byte offset, as
+/// [`Reparsed::rebase`] does. `None` when the file cannot be located or read.
+pub fn scanned_file_comments(pass: &Pass<'_>, file: &File) -> Option<Vec<CommentGroup>> {
+    let fname = pass.fset().file(file.pos()).map(|f| f.name().to_string())?;
+    let base = std::path::Path::new(&fname)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(fname.as_str())
+        .to_string();
+    let (index, path) = pass
+        .pkg()
+        .compiled_go_files
+        .iter()
+        .enumerate()
+        .find(|(_, p)| p.file_name().and_then(|s| s.to_str()) == Some(base.as_str()))?;
+    let owned;
+    let src: &[u8] = match pass.pkg().source_bytes(index) {
+        Some(b) => b,
+        None => {
+            owned = std::fs::read(path).ok()?;
+            &owned
+        }
+    };
+    let name = path.file_name().and_then(|s| s.to_str())?;
+    let to = pass.fset().file(file.pos())?;
+    let fset = FileSet::new();
+    let sfile = fset.add_file(name, fset.base(), src.len() as i64);
+    let mut out = Vec::new();
+    for group in guff::scanner::comment_groups(&sfile, src) {
+        let list: Vec<Comment> = group
+            .into_iter()
+            .filter(|c| c.offset as i64 <= to.size())
+            .map(|c| Comment {
+                slash: to.pos(c.offset as i64),
+                text: c.text,
+            })
+            .collect();
+        if !list.is_empty() {
+            out.push(CommentGroup { list });
+        }
+    }
+    Some(out)
+}
+
 /// The comment groups of `file`, positioned in the analysis `FileSet`.
 ///
 /// Returns an empty vector when the file cannot be located or reparsed; every

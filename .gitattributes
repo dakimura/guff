@@ -25,3 +25,5 @@ crates/guff-style/tests/testdata/gocritic/prefer_fprint*.go text eol=lf
 compat/golden/cases/gocritic-wrapperfunc/expected.golden text eol=lf
 crates/guff-style/tests/testdata/gocritic/ruleguard_*.go text eol=lf
 compat/golden/cases/gocritic-ruleguard-capture/expected.golden text eol=lf
+# wsl_v5 comment-scan fixtures: the unit test maps comment ends by byte length.
+crates/guff-style/tests/testdata/wsl_v5-comment-scan/*.go text eol=lf

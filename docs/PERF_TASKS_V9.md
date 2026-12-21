@@ -4240,6 +4240,25 @@ V9-113 の「次の候補」から、godoclint を読みました。godoclint �
 
 **残り**: 前置フィルタも本体スキップも無い再パースは、revive の `empty_lines`・`comments_density`（本体のコメントを読む）と godot の `declarations` 以外の scope（同）だけです。どちらも本体が要ります。gocritic・revive の `scan_comment_groups` を `comment_groups` に寄せる整理（性能は中立）が残っています。
 
+### V9-115 — wsl_v5 は全ファイルを再パースせず、コメント群はスキャンで取る（**完了 / 2026-12-22。wsl だけの config で cert-manager instructions −7.0%、cri-o の repo config −1.1%**）
+
+wsl_v5 は、関数本体を持つファイルをすべて `PARSE_COMMENTS` でフル再パースしていました。読むのは 2 つだけです。1 つは `File.Comments`（グループの位置）、もう 1 つは「`Doc`（括弧の中）か行末 `Comment` を持つ `ValueSpec`」の集合です。後者は `asGenDeclWithValueSpecs` だけが読み、呼ばれるのは宣言文が宣言文の直後に来たときだけです。
+
+**直し方**:
+- コメント群は `comments::scanned_file_comments`（新設。`guff::scanner::comment_groups`（V9-103）でグループ化し、位置はバイトオフセットで pass の FileSet に写す）から取ります。
+- spec の集合は `OnceCell` で遅延させました。さらに、宣言文の行範囲（開始行〜終了行）に重なるコメント群が 1 つも無ければ、どの spec も Doc／Comment を持ちえないので、再パースせずに「コメント無し」と答えます。括弧内の Doc も行末 Comment も宣言の行の中にあるからです。再パースが起きるのは、連続する宣言の近くにコメントがあるファイルだけになりました。
+
+**同一性**:
+- golden case `wsl-v5-comment-scan`（42 keys、2.16.0）と fix の expected（202 行）を足しました。対象は、括弧内の doc・行末コメント・`)` の後のコメント・括弧内の自由なコメント・複数行の値の中と後・行をまたぐ block コメント・宣言の直前の行のコメント・3 連続の宣言・const 混在・リテラル内の `//`・`//line` です。main と新版のどちらも上流と一致します。
+- 単体テスト `commented_specs_always_have_a_comment_on_their_lines` で、fixture のすべての宣言文について次を assert しています。「Doc／Comment を持つ spec があるなら、行範囲に重なるスキャン済みグループがある」ことと、スキャンのグループ開始行がパースと同じであることです。
+- `wsl_v5 default: all` で、corpus 10 repo（cert-manager・prometheus・gitea・syncthing・caddy・cobra・atlas・bubbletea・coredns・cilium。計約 39 万行）が main とバイト一致しました。cri-o の repo config（wsl_v5 有効）も一致しました。
+
+**実測**（instructions retired、`--no-cache`、release 2 本を交互に 4 ペア）:
+- wsl_v5 だけ（`default: all`）、cert-manager: main 16.59〜16.83G → 15.43〜15.47G（**−7.0%**、4 ペアとも同符号）。
+- cri-o の repo config: 1 ペア目を捨てて main 41.99〜42.00G → 41.51〜41.52G（**−1.1%**）。wall は 0.83s → 0.81s 前後です。
+
+**残り**: 前置フィルタの無いフル再パースは、revive の `empty_lines`・`comments_density` と godot の `declarations` 以外の scope です（V9-114 の「残り」と同じ）。`iface` の `build_docs` は診断が出るときだけ呼ばれますが、`DECL_DOCS_MODE` に替えられます（scout 案の 3 位）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
