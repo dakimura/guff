@@ -1,0 +1,17 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh st1020-22-shared-parse
+# Produced by running golangci-lint on compat/golden/cases/st1020-22-shared-parse/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:19:1:staticcheck::ST1020: comment on exported function Bad1 should be of the form "Bad1 ..."
+a.go:22:1:staticcheck::ST1021: comment on exported type Bad2 should be of the form "Bad2 ..." (with optional leading article)
+a.go:27:1:staticcheck::ST1022: comment on exported var Bad3 should be of the form "Bad3 ..."
+a.go:36:1:staticcheck::ST1022: comment on exported const Bad4 should be of the form "Bad4 ..."
+other.go:504:0:staticcheck::ST1020: comment on exported function Answer should be of the form "Answer ..."
+other.go:512:0:staticcheck::ST1020: comment on exported method Method should be of the form "Method ..."
+other.go:516:0:staticcheck::ST1021: comment on exported type Grouped should be of the form "Grouped ..." (with optional leading article)
+other.go:520:0:staticcheck::ST1020: comment on exported function Gen should be of the form "Gen ..."
+other.go:527:0:staticcheck::ST1020: comment on exported method Get should be of the form "Get ..."

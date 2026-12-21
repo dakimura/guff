@@ -1,17 +1,14 @@
 //! ST1022 — documentation of an exported variable or constant should start with its name.
 //!
 //! Port of `honnef.co/go/tools/stylecheck/st1022`. Non-default in upstream.
-//! Re-parses with `PARSE_COMMENTS` because load uses `Mode::NONE`.
+//! Reads the declaration docs off [`crate::doc_reparse`] because load uses `Mode::NONE`.
 //! Only package-level decls are checked (does not descend into functions).
 
-use std::fs;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
-use guff::ast::{CommentGroup, Decl, File, Spec};
-use guff::parser::{parse_file, PARSE_COMMENTS};
-use guff::position::{FileSet, Pos};
+use guff::ast::{CommentGroup, Decl, Spec};
 use guff::token::Token;
-use guff_analysis::code::{is_in_test_at, remap_reparsed_pos};
+use crate::doc_reparse;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
 fn is_exported(name: &str) -> bool {
@@ -27,49 +24,15 @@ fn doc_text(doc: &CommentGroup) -> Option<String> {
     }
 }
 
-/// Map a position from the comment re-parse back into the analysis FileSet.
-///
-/// Mapping by line alone pins every finding to column 1 — the defect the
-/// gocritic comment checkers had. `remap_reparsed_pos` carries the column.
-fn doc_pos(pass: &Pass<'_>, file: &File, re_fset: &FileSet, pos: Pos) -> Option<u32> {
-    remap_reparsed_pos(pass.fset(), file.pos(), re_fset, pos).map(|p| p.0 as u32)
-}
-
-/// Re-parse the bytes the pass was built from: `cached` is
-/// `Package::source_bytes`, which for a cgo package is the cooked file. The
-/// file on disk is the original, whose offsets do not line up with the pass
-/// file's, so it is read only when the bytes were not retained.
-fn reparse(path: &std::path::Path, cached: Option<&[u8]>) -> Option<(Arc<FileSet>, File)> {
-    let owned;
-    let src: &[u8] = match cached {
-        Some(b) => b,
-        None => {
-            owned = fs::read(path).ok()?;
-            &owned
-        }
-    };
-    let name = path.file_name()?.to_str()?;
-    let fset = FileSet::new();
-    let file = parse_file(&fset, name, src, PARSE_COMMENTS).ok()?;
-    Some((fset, file))
-}
-
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut pending: Vec<(u32, String)> = Vec::new();
-    let paths = pass.pkg().compiled_go_files.clone();
-    let n = pass.files().len();
+    let shared = doc_reparse::result(pass)?;
 
-    for i in 0..n {
-        let orig = &pass.files()[i];
-        let Some(path) = paths.get(i) else {
+    for (i, re) in shared.files.iter().enumerate() {
+        let Some(re) = re else {
             continue;
         };
-        if is_in_test_at(pass, orig.package.0 as u32) {
-            continue;
-        }
-        let Some((re_fset, parsed)) = reparse(path, pass.pkg().source_bytes(i)) else {
-            continue;
-        };
+        let parsed = &re.file;
 
         for decl in &parsed.decls {
             let Decl::GenDecl(gen) = decl else {
@@ -111,7 +74,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             } else {
                 "var"
             };
-            let Some(mapped) = doc_pos(pass, orig, &re_fset, doc.pos()) else {
+            let Some(mapped) = shared.map_pos(pass, i, doc.pos()) else {
                 continue;
             };
             pending.push((
@@ -136,7 +99,7 @@ fn st1022_analyzer_impl() -> Analyzer {
         url: "https://staticcheck.dev/docs/checks/#ST1022",
         run: run as RunFn,
         run_despite_errors: false,
-        requires: vec![],
+        requires: vec![doc_reparse::analyzer()],
         fact_types: vec![],
     }
 }
