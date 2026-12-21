@@ -1,0 +1,20 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh typecheck-compile-syntaxonly
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/typecheck-compile-syntaxonly/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/main.go
++++ b/main.go
+@@ -1,7 +1,6 @@
+ package main
+ 
+ func main() {
+-
+ 	var s string = 5
+ 	_ = s
+ }

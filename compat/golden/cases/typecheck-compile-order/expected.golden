@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-compile-order
+# Produced by running golangci-lint on compat/golden/cases/typecheck-compile-order/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-compile-order\n./b.go:5:13: cannot use "s" (untyped string constant) as int value in variable declaration\n./a.go:4:17: cannot use 1 (untyped int constant) as string value in variable declaration\n./a.go:6:2: declared and not used: x

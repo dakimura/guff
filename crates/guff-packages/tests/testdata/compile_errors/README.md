@@ -1,0 +1,23 @@
+# Packages that do not compile (issue #332)
+
+golangci-lint asks `go list -export` to compile a root when a linter needs
+export data; a type error then becomes the package's `go list` error, printed
+as one `typecheck` issue on line 1 of the first file, and every other finding
+of the run is dropped. guff rebuilds that text from its own type checker
+(`compile_error` in `crates/guff-packages/src/typecheck.rs`).
+
+| dir | shape | golden case |
+|---|---|---|
+| `assign` | one type error, plus an errcheck finding the typecheck issue removes | `typecheck-compile-assign` |
+| `testfile` | the error is in a `_test.go` file: only `P [P.test]` fails | `typecheck-compile-testfile` |
+| `order` | two files; the package-level error in `b.go` is reported before the body errors in `a.go` | `typecheck-compile-order` |
+| `toomany` | twelve errors: the compiler stops at the tenth with `too many errors` | `typecheck-compile-toomany` |
+| `syntaxonly` | a type error under `fast` linters only: nothing is compiled, nothing reported | `typecheck-compile-syntaxonly` |
+| `parse` | a syntax error under `fast` linters only: the `go/parser` issue | `typecheck-parse-syntaxonly` |
+
+Not covered by a golden case, because guff does not phrase them: the
+compiler's own syntax-error line (printed besides the `go/parser` one when the
+run compiles), branch errors (`label L defined and not used` — cmd/compile's
+syntax checker, not types2), the `other declaration of f` part of a
+redeclaration, version errors under an older `go` line in go.mod, and a broken
+package that is only imported (`could not import …`).

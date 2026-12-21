@@ -59,6 +59,7 @@ fn lint_errcheck_fixture() -> LintResult {
         filter: guff_lint::IssueFilter::default(),
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
+        withdrawn_build_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     }
@@ -110,6 +111,7 @@ fn exit_code_is_zero_when_clean() {
         filter: guff_lint::IssueFilter::default(),
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
+        withdrawn_build_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };

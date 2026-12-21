@@ -1734,7 +1734,7 @@ fn resolve_embeds(
 
 /// `base.ShortPath`: the path relative to the listing directory when that is
 /// shorter, else the path itself.
-fn short_path(path: &Path, base: &Path) -> String {
+pub fn short_path(path: &Path, base: &Path) -> String {
     let full = path.to_string_lossy().into_owned();
     let Some(rel) = relative_to(path, base) else {
         return full;

@@ -7,5 +7,38 @@
     "are gated strictly at 0. Panics are never baselined \u2014 they always fail.",
     "Re-record with: ./compat/run.sh --oss --tier <t> --update-baseline"
   ],
-  "targets": {}
+  "targets": {
+    "golden-typecheck-compile-assign": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "golden-typecheck-compile-testfile": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "golden-typecheck-compile-order": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "golden-typecheck-compile-toomany": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-compile-assign": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-compile-testfile": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-compile-order": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-compile-toomany": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    }
+  }
 }

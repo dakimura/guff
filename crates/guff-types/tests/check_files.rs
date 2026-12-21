@@ -299,6 +299,27 @@ fn missing_return_in_function_with_results() {
     );
 }
 
+/// go1.27.1 go/types (and the compiler) put it on the closing brace:
+/// `func f() int {⏎}` → `2:1: missing return` (issue #332 measured `4:1`).
+#[test]
+fn missing_return_is_at_the_closing_brace() {
+    let src = "package p\nfunc f() int {\n}\nfunc g() int { if true { return 1 } }\n";
+    let fset = FileSet::new();
+    let file = parse_file(&fset, "a.go", src.as_bytes(), Mode::NONE).expect("parse");
+    let mut check = Checker::new(Config::default());
+    check.check_files(vec![file]);
+    let got: Vec<String> = check
+        .errors
+        .iter()
+        .filter(|e| e.code == guff_types_errors::Code::MissingReturn)
+        .map(|e| {
+            let p = fset.position(guff::position::Pos(e.pos as i64));
+            format!("{}:{}: {}", p.line, p.column, e.msg)
+        })
+        .collect();
+    assert_eq!(got, ["3:1: missing return", "4:37: missing return"]);
+}
+
 #[test]
 fn trailing_return_is_terminating() {
     let check = check_src("package p\nfunc f() int { return 1 }\n");

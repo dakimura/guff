@@ -90,6 +90,13 @@ pub struct TypecheckEnv {
     /// over an error upstream never sees (`x := 1; x = 2` is `declared and not
     /// used`). Default `false`.
     pub syntax_only_run: bool,
+    /// Report a root's type errors the way `go list -export` does: as the
+    /// compiler's output on the package (`# <ID>` and up to ten `file:line:col:
+    /// msg` lines), a `go list` error golangci-lint prints as one `typecheck`
+    /// issue. Only when upstream asks for export data at all
+    /// (`WithLoadForGoAnalysis`); otherwise nothing is compiled and a type
+    /// error is never seen (issue #332). Default `false`.
+    pub compile_errors: bool,
 }
 
 impl Default for TypecheckEnv {
@@ -102,6 +109,7 @@ impl Default for TypecheckEnv {
             parallel: true,
             skip_object_resolution: false,
             syntax_only_run: false,
+            compile_errors: false,
         }
     }
 }
@@ -131,6 +139,7 @@ impl TypecheckEnv {
             parallel: true,
             skip_object_resolution: false,
             syntax_only_run: false,
+            compile_errors: false,
         }
     }
 
@@ -451,6 +460,109 @@ fn collect_export_paths(by_id: &HashMap<String, Arc<Package>>) -> HashMap<String
     out
 }
 
+/// The compiler stops at its tenth error with `too many errors` at that
+/// error's position (`base.ErrorfAt`; `go build` passes no `-e`).
+const MAX_COMPILE_ERRORS: usize = 10;
+
+/// What `go list -export` puts in a root's `Error` when the type checker
+/// rejects it: `cmdError.Error()` over cmd/compile's output, as golangci-lint
+/// prints it on line 1 of the first file (issue #332):
+///
+/// ```text
+/// # example.com/tag [example.com/tag.test]
+/// ./plain_test.go:6:16: too many arguments in call to Create
+/// 	have (number, number)
+/// 	want (int)
+/// ```
+///
+/// `errors` are guff's type errors in the order the checker reported them,
+/// which stands in for types2's. The compiler (`base.ErrorfAt`) counts every
+/// report and exits at the tenth with `too many errors`; `FlushErrors` then
+/// sorts what it has by position — a file ranks by the order its first error
+/// was reported (its `PosBase` is registered then), lines and columns within
+/// it — and drops a line equal to the one before. `reportCmd` finally rewrites
+/// the package directory, and each of its parents, to `base.ShortPath` of it,
+/// wherever it starts a line, follows a space or follows a newline and a tab
+/// (`replacePrefix`), so a `\tother declaration of x` part gets it too.
+///
+/// `None` when there is nothing to say, or an error has no position: the
+/// compiler always has one, so the text could only be wrong.
+///
+/// The text is guff's type checker's, not types2's. The two agree on the
+/// shapes measured (assignability, arity, unused variables and imports, too
+/// many errors); where a message differs the issue still marks the run
+/// failed, which is what matters most (#332: guff printed `0 issues.`).
+fn compile_error(id: &str, errors: &[(guff::position::Position, &str)]) -> Option<String> {
+    if errors.is_empty() || errors.iter().any(|(pos, _)| !pos.is_valid() || pos.filename.is_empty()) {
+        return None;
+    }
+    // go/types reports the later parts of one error as errors of their own
+    // whose message starts with a tab (`\tother declaration of f`); types2
+    // keeps them in the one error, `msg⏎\t<pos>: <part>` (`error_.msg`).
+    let mut joined: Vec<(guff::position::Position, String)> = Vec::with_capacity(errors.len());
+    for (pos, msg) in errors {
+        match (msg.strip_prefix('\t'), joined.last_mut()) {
+            (Some(part), Some((_, prev))) => {
+                prev.push_str(&format!("\n\t{}:{}:{}: {part}", pos.filename, pos.line, pos.column));
+            }
+            _ => joined.push((pos.clone(), (*msg).to_string())),
+        }
+    }
+    let errors = &joined[..];
+    let reported = &errors[..errors.len().min(MAX_COMPILE_ERRORS)];
+    let mut rank: Vec<&str> = Vec::new();
+    for (pos, _) in reported {
+        if !rank.contains(&pos.filename.as_str()) {
+            rank.push(&pos.filename);
+        }
+    }
+    let file_rank = |name: &str| rank.iter().position(|f| *f == name).unwrap_or(usize::MAX);
+    let mut sorted: Vec<&(guff::position::Position, String)> = reported.iter().collect();
+    sorted.sort_by_key(|(pos, _)| (file_rank(&pos.filename), pos.line, pos.column));
+    let mut lines: Vec<String> = Vec::with_capacity(sorted.len() + 1);
+    for (pos, msg) in sorted {
+        let line = format!("{}:{}:{}: {msg}", pos.filename, pos.line, pos.column);
+        if lines.last() != Some(&line) {
+            lines.push(line);
+        }
+    }
+    if errors.len() >= MAX_COMPILE_ERRORS {
+        let (pos, _) = &errors[MAX_COMPILE_ERRORS - 1];
+        lines.push(format!("{}:{}:{}: too many errors", pos.filename, pos.line, pos.column));
+    }
+    let mut out = lines.join("\n");
+    // `reportCmd`: the directory is that of the package's files.
+    let cwd = guff_build::getwd().ok();
+    if let (Some(cwd), Some(dir)) = (cwd, Path::new(&errors[0].0.filename).parent()) {
+        let mut dir = Some(dir);
+        while let Some(d) = dir {
+            let full = d.to_string_lossy();
+            let short = guff_golist::short_path(d, &cwd);
+            if short != full {
+                out = replace_prefix(&out, &full, &short);
+            }
+            dir = d.parent();
+        }
+    }
+    Some(format!("# {id}\n{out}"))
+}
+
+/// cmd/go's `replacePrefix`: `old` → `new` where it starts the text, starts a
+/// line, follows a space, or follows a newline and a tab.
+fn replace_prefix(s: &str, old: &str, new: &str) -> String {
+    if old.is_empty() || !s.contains(old) {
+        return s.to_string();
+    }
+    let mut out = s
+        .replace(&format!(" {old}"), &format!(" {new}"))
+        .replace(&format!("\n{old}"), &format!("\n{new}"))
+        .replace(&format!("\n\t{old}"), &format!("\n\t{new}"));
+    if let Some(rest) = out.strip_prefix(old) {
+        out = format!("{new}{rest}");
+    }
+    out
+}
+
 /// Type-check a single loaded package from its `compiled_go_files`.
 ///
 /// Equivalent to [`typecheck_package_with_seed`] with no shared seed.
@@ -562,10 +674,12 @@ pub fn typecheck_package_with_seed(
             Err(errs) => {
                 pkg.ill_typed = true;
                 load_failed = true;
+                // golangci-lint's `convertError`: one error per entry of the
+                // `scanner.ErrorList`, `Pos: err.Pos.String()`, `Msg: err.Msg`.
                 for err in errs.iter() {
                     pkg.errors.push(Error {
-                        pos: path.display().to_string(),
-                        msg: err.to_string(),
+                        pos: err.pos.to_string(),
+                        msg: err.msg.clone(),
                         kind: ErrorKind::Parse,
                     });
                 }
@@ -627,16 +741,33 @@ pub fn typecheck_package_with_seed(
         // ill-typed even when the rest type-checks cleanly.
         pkg.ill_typed = load_failed || !check.errors.is_empty();
     }
-    for err in &check.errors {
-        pkg.errors.push(Error {
-            pos: if err.pos == 0 {
-                String::new()
+    let type_errors: Vec<(guff::position::Position, &str)> = check
+        .errors
+        .iter()
+        .map(|err| {
+            let pos = if err.pos == 0 {
+                guff::position::Position::default()
             } else {
-                err.pos.to_string()
-            },
-            msg: err.msg.clone(),
+                fset.position(guff::position::Pos(i64::from(err.pos)))
+            };
+            (pos, err.msg.as_str())
+        })
+        .collect();
+    for (pos, msg) in &type_errors {
+        pkg.errors.push(Error {
+            pos: if pos.is_valid() { pos.to_string() } else { String::new() },
+            msg: (*msg).to_string(),
             kind: ErrorKind::Type,
         });
+    }
+    if env.compile_errors && !load_failed && !pkg.errors.iter().any(|e| e.kind == ErrorKind::List) {
+        if let Some(msg) = compile_error(&pkg.id, &type_errors) {
+            pkg.errors.push(Error {
+                pos: String::new(),
+                msg,
+                kind: ErrorKind::List,
+            });
+        }
     }
 
     if mode.contains(LoadMode::NEED_TYPES) || mode.contains(LoadMode::NEED_TYPES_INFO) {
@@ -2182,6 +2313,7 @@ mod tests {
             parallel: true,
             skip_object_resolution: false,
             syntax_only_run: false,
+            compile_errors: false,
         };
         assert_eq!(env.sizes().word_size, 4);
     }

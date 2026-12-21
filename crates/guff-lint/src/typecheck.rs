@@ -7,28 +7,37 @@
 //! whatever the enabled set is, because a package that does not build makes
 //! every other answer unreliable.
 //!
-//! # Two halves, and only one of them is here
+//! # Type errors are reported too (issue #332)
 //!
 //! `packages.Error` carries both what `go list` said about a package and what
-//! the type checker said about its source. This module emits the **first** —
-//! [`ErrorKind::List`] — and nothing else. That is a measured boundary, not a
-//! convenience:
+//! the type checker said about its source. Until 2026-12-19 this module
+//! emitted only the first, on two grounds: a type error carries *guff's*
+//! wording, not the compiler's, and a `typecheck` issue deletes every other
+//! issue in the run ([`keep_only_typecheck`]), so a wrong one empties the
+//! report; and with more than one ill-typed package upstream's own set is a
+//! race (below). Both are compatibility arguments, and #332 showed their cost:
+//! guff printed `0 issues.` and exited 0 on code that does not compile, the
+//! one answer a CI gate must never give.
 //!
-//! - a `go list` error's text is `go list`'s own string, byte for byte in both
-//!   tools (`pattern app/dist: no matching files found`), so it can only match;
-//! - a type error carries *guff's* wording, and the 2026-08-11 measurement had
-//!   2 of 9 shapes differing from `go build`. Emitting those would be guessing
-//!   at upstream's text.
+//! Upstream's text is not go/types' either. With a linter that needs export
+//! data, go/packages runs `go list -export`, which compiles each root; a
+//! compile failure becomes the root's `go list` error, `# <ID>` and the
+//! compiler's lines. guff rebuilds that from its own type checker
+//! (`TypecheckEnv::compile_errors`, `compile_error` in guff-packages) and it
+//! reaches this module as an [`ErrorKind::List`] error like any other. Syntax
+//! errors are [`ErrorKind::Parse`] errors, one issue each at go/parser's
+//! position, as golangci-lint's `loadFromSource` reports them.
 //!
-//! And the cost of guessing here is not one wrong finding. Because a typecheck
-//! issue **deletes every other issue in the run** (see
-//! [`keep_only_typecheck`]), one spurious one empties the whole report.
+//! What still differs is listed in
+//! `crates/guff-packages/tests/testdata/compile_errors/README.md`; each of
+//! those still fails the run, with a differently worded issue or one fewer.
 //!
 //! # There is no set to match once more than one package is ill-typed
 //!
-//! The note above used to add that the second half was unobservable on the
-//! corpus anyway. That clause died with dagger (2026-09-08, 186 ill-typed
-//! packages of 481). What replaced it is a stronger reason to stay out.
+//! The section above used to end on why emitting type errors could not close a
+//! corpus target like dagger (2026-09-08, 186 ill-typed packages of 481). That
+//! remains true; what changed is that guff now fails such a run instead of
+//! staying silent. The measurement:
 //!
 //! `loadingPackage.analyze` runs a package's actions in an `errgroup`, and an
 //! ill-typed package makes every one of them fail with `IllTypedError`. On the
@@ -63,7 +72,11 @@
 //! inspektor-gadget could be excluded on a *stated* "the whole report is one
 //! typecheck finding" — each of them collapses at one point. dagger has 186.
 //!
-//! # Why this is inert on a default run today
+//! # History: when this module was inert on a default run (2026-08)
+//!
+//! Kept for the measurements. Since then the native lister resolves embed
+//! patterns and `//go:debug` directives itself, and type errors are emitted
+//! (above); the present tense below is that of 2026-08.
 //!
 //! guff's package lister has been **native** by default since 2026-07-31
 //! (`NativeListMode::from_env` answers `On` when `GUFF_NATIVE_LIST` is unset),
@@ -188,12 +201,32 @@ fn anchor_to_first_file(pos: &str, msg: &str, pkg: &Package, base: &Path) -> (St
 
 /// One issue per package that failed to load, deduplicated on
 /// `(file, line, column, text)` the way `BuildIssuesFromIllTypedError` does.
-pub fn issues_from_package_errors(packages: &[Arc<Package>], base: &Path) -> Vec<Issue> {
+///
+/// A `go list` error — including the compiler's report on a root that does not
+/// type-check (`TypecheckEnv::compile_errors`) — and each syntax error
+/// `go/parser` found while golangci-lint parsed the root
+/// (`loadingPackage.loadFromSource` → `convertError`). The compiler's own
+/// syntax-error report that upstream also prints (`# P⏎./a.go:5:1: syntax
+/// error: unexpected }, expected expression`) is cmd/compile's parser
+/// wording, which guff does not phrase: such a root shows its `go/parser`
+/// issues alone (issue #332).
+pub fn issues_from_package_errors(
+    packages: &[Arc<Package>],
+    base: &Path,
+    withdrawn: &HashSet<String>,
+) -> Vec<Issue> {
     let mut seen: HashSet<(String, i64, i64, String)> = HashSet::new();
     let mut out = Vec::new();
     for pkg in packages {
+        let withdrawn = withdrawn.contains(&pkg.id);
         for err in &pkg.errors {
-            if err.kind != ErrorKind::List {
+            if !matches!(err.kind, ErrorKind::List | ErrorKind::Parse) {
+                continue;
+            }
+            // A build-action error (the compiler's report, an invalid
+            // `//go:debug`, a missing function body) of a root that never got
+            // built: see [`withdrawn_build_errors`].
+            if withdrawn && err.kind == ErrorKind::List && err.pos.is_empty() && err.msg.starts_with("# ") {
                 continue;
             }
             let (pos, msg) = anchor_to_first_file(&err.pos, &err.msg, pkg, base);
@@ -221,6 +254,44 @@ pub fn issues_from_package_errors(packages: &[Arc<Package>], base: &Path) -> Vec
         }
     }
     out
+}
+
+/// Roots whose build `cmd/go` never runs, so the compiler's report that
+/// guff rebuilt from its type errors (`TypecheckEnv::compile_errors`) is not
+/// upstream's to print. `(*Builder).Do` runs an action only when its
+/// dependencies succeeded: a dependency that failed to list (`all`), or a root
+/// of this run that does not compile, withdraws it. With the latter, upstream
+/// also cancels the run before the importer is analyzed and prints the
+/// dependency's line alone, matched on the package path as in
+/// [`issues_from_import_failures`] (`P [P.test]` is linted, importers reach
+/// `P`). Measured: a root importing a package no module provides prints only
+/// `could not import` (cli test `cli_run_reports_a_failing_dependency_on_its_importer`).
+pub fn withdrawn_build_errors(packages: &[Arc<Package>], all: &[Arc<Package>]) -> HashSet<String> {
+    let failed_ids: HashSet<&str> = all
+        .iter()
+        .filter(|p| p.errors.iter().any(|e| e.kind == ErrorKind::List))
+        .map(|p| p.id.as_str())
+        .collect();
+    let failed_root_paths: HashSet<&str> = packages
+        .iter()
+        // The compiler's report is a `List` error; a type error alone (a run
+        // that compiles nothing) fails no build.
+        .filter(|p| p.errors.iter().any(|e| matches!(e.kind, ErrorKind::List | ErrorKind::Parse)))
+        .map(|p| id_path(&p.id))
+        .collect();
+    if failed_ids.is_empty() && failed_root_paths.is_empty() {
+        return HashSet::new();
+    }
+    packages
+        .iter()
+        .filter(|pkg| {
+            pkg.deps.iter().any(|d| {
+                let path = id_path(d);
+                failed_ids.contains(&**d) || (path != id_path(&pkg.id) && failed_root_paths.contains(path))
+            })
+        })
+        .map(|pkg| pkg.id.clone())
+        .collect()
 }
 
 /// The other branch of `BuildIssuesFromIllTypedError`: a `go list` error whose
@@ -636,7 +707,7 @@ mod tests {
             base,
         );
         assert_eq!(logged, vec![missing.to_string()]);
-        assert!(issues_from_package_errors(&[pkg("./nodir", vec![], "", missing)], base).is_empty());
+        assert!(issues_from_package_errors(&[pkg("./nodir", vec![], "", missing)], base, &HashSet::new()).is_empty());
     }
 
     #[test]
@@ -656,7 +727,7 @@ mod tests {
         let base = Path::new("/m");
         // `go list` gives an import cycle an empty `Pos`: upstream prints
         // `a/a.go:1: : import cycle not allowed: …`.
-        let issues = issues_from_package_errors(&[pkg(vec!["/m/a/a.go", "/m/a/b.go"], "")], base);
+        let issues = issues_from_package_errors(&[pkg(vec!["/m/a/a.go", "/m/a/b.go"], "")], base, &HashSet::new());
         assert_eq!(issues.len(), 1);
         assert_eq!(
             (issues[0].filename.as_str(), issues[0].line, issues[0].column),
@@ -667,9 +738,9 @@ mod tests {
             ": import cycle not allowed: import stack: [ex/a ex/b ex/a]"
         );
         // Without a Go file there is nowhere to anchor it: dropped.
-        assert!(issues_from_package_errors(&[pkg(vec![], "")], base).is_empty());
+        assert!(issues_from_package_errors(&[pkg(vec![], "")], base, &HashSet::new()).is_empty());
         // A position that parses is left alone.
-        let issues = issues_from_package_errors(&[pkg(vec!["/m/a/a.go"], "a/x.go:3:4")], base);
+        let issues = issues_from_package_errors(&[pkg(vec!["/m/a/a.go"], "a/x.go:3:4")], base, &HashSet::new());
         let filename = issues[0].filename.replace('\\', "/");
         assert_eq!(
             (filename.as_str(), issues[0].line, issues[0].column),

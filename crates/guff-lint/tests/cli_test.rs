@@ -2902,14 +2902,19 @@ fn cli_unknown_linter_names_in_either_list_refuse_to_start() {
     }
 }
 
-/// A warm run reports the same nolintlint findings as the cold run that
-/// filled the cache. Issue-cache hits are the listing's packages, never type
-/// checked this run, so their `ill_typed` is false whatever the source holds;
-/// the nolint index used to read it and call a `//nolint:staticcheck` in an
-/// ill-typed package unused on the warm run only — staticcheck is skipped on
-/// ill-typed packages, so nothing could have used the directive (syncthing
-/// `lib/api`, `//nolint:sloglint`). The cache entry records `ill_typed`; the
-/// well-typed control package keeps its unused directive on both runs.
+/// A warm run reports what the cold run that filled the cache did when a
+/// package does not compile. Issue-cache hits are the listing's packages,
+/// never type checked this run, so their `ill_typed` is false whatever the
+/// source holds; the nolint index used to read it and call a
+/// `//nolint:staticcheck` in an ill-typed package unused on the warm run only
+/// (syncthing `lib/api`, `//nolint:sloglint`).
+///
+/// Since issue #332 the ill-typed root is reported as `typecheck` — the
+/// compiler's report `go list -export` carries — and that issue removes every
+/// other one, the well-typed package's unused directive included. golangci-lint
+/// 2.16.0 prints exactly that line, three runs of three. The issue is rebuilt
+/// from the type checker every run, so the ill-typed root is never served from
+/// the cache (one miss on the warm run) while the healthy one is.
 #[test]
 fn cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -2931,7 +2936,7 @@ fn cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold() {
     let cfg = "version: \"2\"\nlinters:\n  default: none\n  enable: [nolintlint, staticcheck]\nissues:\n  max-same-issues: 0\n";
     std::fs::write(root.join(".golangci.yml"), cfg).unwrap();
 
-    let want = ["good/good.go:4:9: directive `//nolint:staticcheck` is unused for linter \"staticcheck\" (nolintlint)"];
+    let want = ["bad/bad.go:1: : # example.com/m/bad", "bad/bad.go:5:13: undefined: undefinedThing (typecheck)"];
     for run in ["cold", "warm"] {
         let out = Command::new(bin())
             .args(["run", "./..."])
@@ -2947,12 +2952,13 @@ fn cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         let got: Vec<String> = stdout
             .lines()
-            .filter(|l| l.ends_with("(nolintlint)"))
             .map(|l| l.replace('\\', "/"))
+            .filter(|l| l.starts_with("bad/") || l.starts_with("good/"))
             .collect();
         assert_eq!(got, want, "{run}\nstdout:\n{stdout}\nstderr:\n{stderr}");
-        // The warm run must actually be served from the cache, or it proves nothing.
-        let want_hits = if run == "cold" { "hits=0 misses=2" } else { "hits=2 misses=0" };
+        // The warm run serves the healthy root from the cache and checks the
+        // ill-typed one again.
+        let want_hits = if run == "cold" { "hits=0 misses=2" } else { "hits=1 misses=1" };
         assert!(
             stderr.contains(&format!("cache {want_hits}")),
             "{run}: want {want_hits}\nstderr:\n{stderr}"

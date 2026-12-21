@@ -70,6 +70,7 @@ fn nolint_errcheck_suppresses_finding() {
         filter,
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
+        withdrawn_build_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };
@@ -121,6 +122,7 @@ fn nolintlint_reports_unused_directive() {
         filter,
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
+        withdrawn_build_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };
@@ -185,6 +187,7 @@ fn an_excluded_finding_leaves_its_nolint_directive_unused() {
         filter,
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
+        withdrawn_build_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };
@@ -250,6 +253,7 @@ fn nolintlint_unused_is_cancelled_by_a_covering_directive_that_matched() {
         filter,
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
+        withdrawn_build_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };
