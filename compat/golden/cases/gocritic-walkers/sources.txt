@@ -1,0 +1,5 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+walkers_defer.go  crates/guff-style/tests/testdata/gocritic/walkers_defer.go
+walkers_sloppy.go  crates/guff-style/tests/testdata/gocritic/walkers_sloppy.go
+walkers_unparen.go  crates/guff-style/tests/testdata/gocritic/walkers_unparen.go

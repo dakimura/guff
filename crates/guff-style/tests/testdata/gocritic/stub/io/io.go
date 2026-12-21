@@ -20,3 +20,7 @@ type ReadCloser interface {
 var EOF error
 
 func WriteString(w Writer, s string) (n int, err error) { return 0, nil }
+
+type Closer interface {
+	Close() error
+}

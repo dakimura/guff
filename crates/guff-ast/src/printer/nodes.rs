@@ -1321,9 +1321,13 @@ impl<'a> Printer<'a> {
     }
 
     pub(crate) fn spec(&mut self, x: &Spec, n: usize, do_indent: bool) {
+        // The spec of an unparenthesized declaration: go/parser hangs the lead
+        // comment on the `GenDecl` only, guff's parser on both, so the
+        // declaration has already set it.
+        let lone = do_indent;
         match x {
             Spec::ImportSpec(x) => {
-                self.set_comment(x.doc.as_ref());
+                self.set_comment(x.doc.as_ref().filter(|_| !lone));
                 if let Some(name) = &x.name {
                     self.set_pos(name.pos());
                     self.print(&[Item::Ident(name), ws(BLANK)]);
@@ -1338,7 +1342,7 @@ impl<'a> Printer<'a> {
                 if n != 1 {
                     self.internal_error("expected n = 1");
                 }
-                self.set_comment(x.doc.as_ref());
+                self.set_comment(x.doc.as_ref().filter(|_| !lone));
                 self.ident_list(&x.names, do_indent);
                 if let Some(ty) = &x.ty {
                     self.print(&[ws(BLANK)]);
@@ -1351,7 +1355,7 @@ impl<'a> Printer<'a> {
                 self.set_comment(x.comment.as_ref());
             }
             Spec::TypeSpec(x) => {
-                self.set_comment(x.doc.as_ref());
+                self.set_comment(x.doc.as_ref().filter(|_| !lone));
                 self.set_pos(x.name.pos());
                 self.print(&[Item::Ident(&x.name)]);
                 if let Some(params) = &x.type_params {

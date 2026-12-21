@@ -65,22 +65,23 @@
 //! sortSlice SideEffectFree full parity, sqlQuery embedded-field Exec walk,
 //! stringXbytes regexp method parity,
 //! preferFprint true `types.Implements(io.Writer)` (arity heuristic like QF1012),
-//! redundantSprint true `fmt.Stringer` Implements (method-name heuristic),
-//! typeUnparen full astcopy/astequal pretty-print parity.
+//! redundantSprint true `fmt.Stringer` Implements (method-name heuristic).
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use guff::ast::{
-    AssignStmt, BasicLit, BinaryExpr, BlockStmt, CallExpr, ChanDir, CommentGroup, CompositeLit,
+    AssignStmt, BasicLit, BinaryExpr, BlockStmt, CallExpr, ChanDir, ChanType, CommentGroup, CompositeLit,
     Decl, DeferStmt, Expr, Field, FieldList, File, ForStmt, FuncDecl, FuncLit, FuncType, Ident,
     IfStmt, ImportSpec, IndexExpr, LabeledStmt, RangeStmt, ReturnStmt, SelectorExpr, SliceExpr,
     Spec, StarExpr, Stmt, SwitchStmt, TypeAssertExpr, TypeSwitchStmt, ValueSpec,
 };
 use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::position::{FileSet, Pos, NO_POS};
+use guff::printer::PrintNode;
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::code;
@@ -6200,67 +6201,30 @@ fn check_type_def_first(file: &File, pending: &mut Pending) {
     }
 }
 
-fn check_defer_in_loop_func(f: &FuncDecl, pending: &mut Pending) {
-    let Some(body) = &f.body else {
-        return;
-    };
-    walk_defer_in_loop_stmts(&body.list, false, pending);
-}
-
-fn walk_defer_in_loop_stmts(stmts: &[Stmt], in_for: bool, pending: &mut Pending) {
-    for stmt in stmts {
-        match stmt {
-            Stmt::DeferStmt(d) if in_for => {
-                report(
-                    pending,
-                    d.defer_.0 as u32,
-                    "deferInLoop",
-                    "Possible resource leak, 'defer' is called in the 'for' loop",
-                );
+/// `deferInLoopChecker`: an `ast.Inspect` over the function body. A `for` or
+/// `range` puts everything below it — header included — inside a loop, and a
+/// function literal, wherever it is written, starts over outside of one.
+fn check_defer_in_loop(root: NodeRef<'_>, in_for: bool, pending: &mut Pending) {
+    walk::preorder_prune(root, |n| {
+        match n {
+            NodeRef::DeferStmt(d) if in_for => report(
+                pending,
+                d.defer_.0 as u32,
+                "deferInLoop",
+                "Possible resource leak, 'defer' is called in the 'for' loop",
+            ),
+            NodeRef::ForStmt(_) | NodeRef::RangeStmt(_) if !in_for => {
+                check_defer_in_loop(n, true, pending);
+                return false;
             }
-            Stmt::ForStmt(fs) => {
-                walk_defer_in_loop_stmts(&fs.body.list, true, pending);
-            }
-            Stmt::RangeStmt(rs) => {
-                walk_defer_in_loop_stmts(&rs.body.list, true, pending);
-            }
-            Stmt::BlockStmt(b) => walk_defer_in_loop_stmts(&b.list, in_for, pending),
-            Stmt::IfStmt(s) => {
-                walk_defer_in_loop_stmts(&s.body.list, in_for, pending);
-                if let Some(els) = &s.else_ {
-                    walk_defer_in_loop_stmts(std::slice::from_ref(els.as_ref()), in_for, pending);
-                }
-            }
-            Stmt::SwitchStmt(s) => walk_defer_in_loop_stmts(&s.body.list, in_for, pending),
-            Stmt::TypeSwitchStmt(s) => walk_defer_in_loop_stmts(&s.body.list, in_for, pending),
-            Stmt::SelectStmt(s) => walk_defer_in_loop_stmts(&s.body.list, in_for, pending),
-            Stmt::CaseClause(c) => walk_defer_in_loop_stmts(&c.body, in_for, pending),
-            Stmt::CommClause(c) => walk_defer_in_loop_stmts(&c.body, in_for, pending),
-            Stmt::GoStmt(g) => {
-                if let Expr::FuncLit(fl) = g.call.fun.as_ref() {
-                    walk_defer_in_loop_stmts(&fl.body.list, false, pending);
-                }
-            }
-            Stmt::DeferStmt(d) => {
-                if let Expr::FuncLit(fl) = d.call.fun.as_ref() {
-                    walk_defer_in_loop_stmts(&fl.body.list, false, pending);
-                }
-            }
-            Stmt::ExprStmt(es) => {
-                if let Expr::FuncLit(fl) = &es.x {
-                    walk_defer_in_loop_stmts(&fl.body.list, false, pending);
-                }
-            }
-            Stmt::AssignStmt(a) => {
-                for rhs in &a.rhs {
-                    if let Expr::FuncLit(fl) = rhs {
-                        walk_defer_in_loop_stmts(&fl.body.list, false, pending);
-                    }
-                }
+            NodeRef::FuncLit(fl) => {
+                check_defer_in_loop(NodeRef::BlockStmt(&fl.body), false, pending);
+                return false;
             }
             _ => {}
         }
-    }
+        true
+    });
 }
 
 fn check_hex_literal(lit: &BasicLit, pending: &mut Pending) {
@@ -6473,7 +6437,7 @@ fn check_unnecessary_block_case(body: &[Stmt], pending: &mut Pending) {
     check_unnecessary_block_in_list(body, pending);
 }
 
-fn check_sloppy_reassign(ifs: &IfStmt, pending: &mut Pending) {
+fn check_sloppy_reassign(nodes: &CommentedNodes<'_, '_>, ifs: &IfStmt, pending: &mut Pending) {
     let Some(init) = &ifs.init else {
         return;
     };
@@ -6515,7 +6479,32 @@ fn check_sloppy_reassign(ifs: &IfStmt, pending: &mut Pending) {
     if !returns_err {
         return;
     }
-    let Some(rhs) = expr_text(&assign.rhs[0]) else {
+    // `suggest := astcopy.AssignStmt(assign); suggest.Tok = token.DEFINE`,
+    // printed whole by astfmt: a multi-line right-hand side keeps its breaks.
+    let define = |a: &AssignStmt| {
+        Stmt::AssignStmt(AssignStmt {
+            tok: Some(Token::DEFINE),
+            ..a.clone()
+        })
+    };
+    let (pos, end) = (init.pos(), init.end());
+    let twin = nodes.twin(
+        pos,
+        end,
+        |n| match n {
+            NodeRef::AssignStmt(a) => Some((a.lhs.first()?.pos(), a.rhs.last()?.end())),
+            _ => None,
+        },
+        |n| match n {
+            NodeRef::AssignStmt(a) => Some(define(a)),
+            _ => None,
+        },
+    );
+    let suggest = match twin {
+        Some((fset, st)) => print_node(fset, PrintNode::Stmt(&st)),
+        None => node_text_stmt(nodes.pass, &define(assign)),
+    };
+    let Some(suggest) = suggest else {
         return;
     };
     report(
@@ -6523,8 +6512,8 @@ fn check_sloppy_reassign(ifs: &IfStmt, pending: &mut Pending) {
         assign_pos(assign),
         "sloppyReassign",
         format!(
-            "re-assignment to `{}` can be replaced with `{} := {rhs}`",
-            re_assigned.name, re_assigned.name
+            "re-assignment to `{}` can be replaced with `{suggest}`",
+            re_assigned.name
         ),
     );
 }
@@ -8573,287 +8562,336 @@ fn check_import_shadow_func(
     });
 }
 
-fn type_expr_text(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Ident(id) => Some(id.name.clone()),
-        Expr::SelectorExpr(sel) => {
-            let x = type_expr_text(&sel.x)?;
-            Some(format!("{x}.{}", sel.sel.name))
-        }
-        Expr::StarExpr(s) => {
-            let x = type_expr_text(&s.x)?;
-            Some(format!("*{x}"))
-        }
-        Expr::ParenExpr(p) => type_expr_text(&p.x).map(|inner| format!("({inner})")),
-        Expr::ArrayType(a) => {
-            let elt = type_expr_text(&a.elt)?;
-            match &a.len {
-                None => Some(format!("[]{elt}")),
-                Some(len) => {
-                    let n = expr_text(len)?;
-                    Some(format!("[{n}]{elt}"))
-                }
-            }
-        }
-        Expr::MapType(m) => {
-            let k = type_expr_text(&m.key)?;
-            let v = type_expr_text(&m.value)?;
-            Some(format!("map[{k}]{v}"))
-        }
-        Expr::ChanType(c) => {
-            let v = type_expr_text(&c.value)?;
-            let prefix = match c.dir.0 {
-                d if d == ChanDir::SEND.0 => "chan<- ",
-                d if d == ChanDir::RECV.0 => "<-chan ",
-                _ => "chan ",
-            };
-            Some(format!("{prefix}{v}"))
-        }
-        Expr::FuncType(f) => {
-            let params = field_list_type_text(f.params.as_ref())?;
-            let results = match &f.results {
-                None => String::new(),
-                Some(r) if r.list.len() == 1 && r.list[0].names.is_empty() => {
-                    let t = type_expr_text(r.list[0].ty.as_ref()?)?;
-                    format!(" {t}")
-                }
-                Some(r) => format!(" ({})", field_list_type_text(Some(r))?),
-            };
-            Some(format!("func({params}){results}"))
-        }
-        Expr::StructType(_) => Some("struct{...}".to_string()),
-        Expr::InterfaceType(_) => Some("interface{...}".to_string()),
-        Expr::Ellipsis(e) => {
-            let elt = e.elt.as_ref().and_then(|x| type_expr_text(x))?;
-            Some(format!("...{elt}"))
-        }
-        _ => expr_text(expr),
-    }
-}
-
-fn field_list_type_text(fl: Option<&FieldList>) -> Option<String> {
-    let Some(fl) = fl else {
-        return Some(String::new());
-    };
-    let mut parts = Vec::new();
-    for f in &fl.list {
-        let ty = type_expr_text(f.ty.as_ref()?)?;
-        if f.names.is_empty() {
-            parts.push(ty);
-        } else {
-            let names: Vec<_> = f.names.iter().map(|n| n.name.as_str()).collect();
-            parts.push(format!("{} {ty}", names.join(", ")));
-        }
-    }
-    Some(parts.join(", "))
-}
-
-fn type_expr_text_stripped(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::ParenExpr(p) => type_expr_text_stripped(&p.x),
-        Expr::StarExpr(s) => {
-            let x = type_expr_text_stripped(&s.x)?;
-            Some(format!("*{x}"))
-        }
-        Expr::ArrayType(a) => {
-            let elt = type_expr_text_stripped(&a.elt)?;
-            match &a.len {
-                None => Some(format!("[]{elt}")),
-                Some(len) => {
-                    let n = expr_text(len)?;
-                    Some(format!("[{n}]{elt}"))
-                }
-            }
-        }
-        Expr::MapType(m) => {
-            let k = type_expr_text_stripped(&m.key)?;
-            let v = type_expr_text_stripped(&m.value)?;
-            Some(format!("map[{k}]{v}"))
-        }
-        Expr::ChanType(c) => {
-            let any = ChanDir::SEND.0 | ChanDir::RECV.0;
-            if let Expr::ParenExpr(inner) = c.value.as_ref() {
-                if let Expr::ChanType(nested) = inner.x.as_ref() {
-                    if nested.dir.0 != any || c.dir.0 != any {
-                        let v = type_expr_text_stripped(&inner.x)?;
-                        let prefix = match c.dir.0 {
-                            d if d == ChanDir::SEND.0 => "chan<- ",
-                            d if d == ChanDir::RECV.0 => "<-chan ",
-                            _ => "chan ",
-                        };
-                        return Some(format!("{prefix}({v})"));
-                    }
-                }
-            }
-            let v = type_expr_text_stripped(&c.value)?;
-            let prefix = match c.dir.0 {
-                d if d == ChanDir::SEND.0 => "chan<- ",
-                d if d == ChanDir::RECV.0 => "<-chan ",
-                _ => "chan ",
-            };
-            Some(format!("{prefix}{v}"))
-        }
-        Expr::FuncType(f) => {
-            let params = field_list_type_text_stripped(f.params.as_ref())?;
-            let results = match &f.results {
-                None => String::new(),
-                Some(r) if r.list.len() == 1 && r.list[0].names.is_empty() => {
-                    let t = type_expr_text_stripped(r.list[0].ty.as_ref()?)?;
-                    format!(" {t}")
-                }
-                Some(r) => format!(" ({})", field_list_type_text_stripped(Some(r))?),
-            };
-            Some(format!("func({params}){results}"))
-        }
-        Expr::StructType(s) => {
-            // Keep display token; nested field types checked separately when
-            // VisitTypeExpr would only walk nested fields for struct/interface.
-            let _ = s;
-            Some("struct{...}".to_string())
-        }
-        Expr::InterfaceType(i) => {
-            let _ = i;
-            Some("interface{...}".to_string())
-        }
-        Expr::Ident(id) => Some(id.name.clone()),
-        Expr::SelectorExpr(sel) => {
-            let x = type_expr_text_stripped(&sel.x)?;
-            Some(format!("{x}.{}", sel.sel.name))
-        }
-        Expr::Ellipsis(e) => {
-            let elt = e.elt.as_ref().and_then(|x| type_expr_text_stripped(x))?;
-            Some(format!("...{elt}"))
-        }
-        _ => type_expr_text(expr),
-    }
-}
-
-fn field_list_type_text_stripped(fl: Option<&FieldList>) -> Option<String> {
-    let Some(fl) = fl else {
-        return Some(String::new());
-    };
-    let mut parts = Vec::new();
-    for f in &fl.list {
-        let ty = type_expr_text_stripped(f.ty.as_ref()?)?;
-        if f.names.is_empty() {
-            parts.push(ty);
-        } else {
-            let names: Vec<_> = f.names.iter().map(|n| n.name.as_str()).collect();
-            parts.push(format!("{} {ty}", names.join(", ")));
-        }
-    }
-    Some(parts.join(", "))
-}
-
-fn check_type_unparen_compare(e: &Expr, pending: &mut Pending) {
-    let (Some(before), Some(after)) = (type_expr_text(e), type_expr_text_stripped(e)) else {
-        return;
-    };
-    if before != after {
-        report(
-            pending,
-            e.pos().0 as u32,
-            "typeUnparen",
-            format!("could simplify {before} to {after}"),
-        );
-    }
-}
-
-fn check_type_unparen_root(e: &Expr, pending: &mut Pending) {
+/// `typep.IsTypeExpr`: decided by syntax, with identifiers resolved to a type
+/// name. An instantiated generic type (`T[int]`) is *not* one.
+fn is_type_expr_syntax(pass: &Pass<'_>, e: &Expr) -> bool {
     match e {
-        Expr::ParenExpr(p) => match p.x.as_ref() {
-            Expr::StructType(_) => {
-                report(
-                    pending,
-                    p.lparen.0 as u32,
-                    "typeUnparen",
-                    "could simplify (struct{...}) to struct{...}",
-                );
+        Expr::StarExpr(s) => is_type_expr_syntax(pass, &s.x),
+        Expr::ParenExpr(p) => is_type_expr_syntax(pass, &p.x),
+        Expr::SelectorExpr(s) => is_type_name(pass, &s.sel),
+        Expr::Ident(id) => is_type_name(pass, id),
+        Expr::FuncType(_)
+        | Expr::StructType(_)
+        | Expr::InterfaceType(_)
+        | Expr::ArrayType(_)
+        | Expr::MapType(_)
+        | Expr::ChanType(_) => true,
+        _ => false,
+    }
+}
+
+fn is_type_name(pass: &Pass<'_>, id: &Ident) -> bool {
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    code::object_of(pass, id)
+        .is_some_and(|o| matches!(artifacts.objects.get(o), ObjectData::TypeName(_)))
+}
+
+/// `astwalk.typeExprWalker` driving `typeUnparenChecker`.
+struct TypeUnparen<'p, 'a> {
+    nodes: &'p CommentedNodes<'p, 'a>,
+    pending: &'p mut Pending,
+}
+
+impl TypeUnparen<'_, '_> {
+    fn walk_file(&mut self) {
+        let file = self.nodes.file;
+        for decl in &file.decls {
+            match decl {
+                // The receiver and the type parameters are not walked, and
+                // neither is a function without a body.
+                Decl::FuncDecl(f) => {
+                    if let Some(body) = &f.body {
+                        self.walk_signature(&f.ty);
+                        self.inspect(NodeRef::BlockStmt(body));
+                    }
+                }
+                Decl::GenDecl(g) if g.tok != Some(Token::IMPORT) => {
+                    self.inspect(NodeRef::GenDecl(g));
+                }
+                _ => {}
             }
-            Expr::InterfaceType(_) => {
-                report(
-                    pending,
-                    p.lparen.0 as u32,
-                    "typeUnparen",
-                    "could simplify (interface{...}) to interface{...}",
-                );
+        }
+    }
+
+    fn walk_signature(&mut self, ty: &FuncType) {
+        for list in [&ty.params, &ty.results].into_iter().flatten() {
+            for t in list.list.iter().filter_map(|f| f.ty.as_ref()) {
+                self.inspect(walk::expr_ref(t));
             }
-            _ => check_type_unparen_compare(e, pending),
+        }
+    }
+
+    fn inspect(&mut self, root: NodeRef<'_>) {
+        walk::preorder_prune(root, |n| self.walk(n));
+    }
+
+    /// `typeExprWalker.walk`; the answer is whether to descend.
+    fn walk(&mut self, n: NodeRef<'_>) -> bool {
+        match n {
+            NodeRef::ParenExpr(p) => {
+                if !is_type_expr_syntax(self.nodes.pass, &p.x) {
+                    return true;
+                }
+                let msg = match p.x.as_ref() {
+                    Expr::StructType(_) => "could simplify (struct{...}) to struct{...}",
+                    Expr::InterfaceType(_) => "could simplify (interface{...}) to interface{...}",
+                    _ => {
+                        self.check_type(n);
+                        return false;
+                    }
+                };
+                report(self.pending, p.lparen.0 as u32, "typeUnparen", msg);
+                true
+            }
+            NodeRef::StarExpr(s) => {
+                if !is_type_expr_syntax(self.nodes.pass, &s.x) {
+                    return true;
+                }
+                self.check_type(n);
+                false
+            }
+            NodeRef::ChanType(_)
+            | NodeRef::MapType(_)
+            | NodeRef::FuncType(_)
+            | NodeRef::ArrayType(_) => {
+                self.check_type(n);
+                false
+            }
+            // `(*T)(x)`, `(func())(f)` and `(*T).M` need the outer parentheses.
+            NodeRef::CallExpr(c) => self.inspect_inner(&c.fun),
+            NodeRef::SelectorExpr(s) => self.inspect_inner(&s.x),
+            NodeRef::InterfaceType(i) => {
+                for t in i.methods.list.iter().filter_map(|f| f.ty.as_ref()) {
+                    match t {
+                        Expr::FuncType(ft) => self.walk_signature(ft),
+                        // One `walk` call, not an `ast.Inspect`: a union's
+                        // terms are never reached.
+                        _ => {
+                            self.walk(walk::expr_ref(t));
+                        }
+                    }
+                }
+                false
+            }
+            _ => true,
+        }
+    }
+
+    /// When it answers `false` the rest of the node — a call's arguments — is
+    /// not visited either.
+    fn inspect_inner(&mut self, x: &Expr) -> bool {
+        if let Expr::ParenExpr(p) = x {
+            if matches!(p.x.as_ref(), Expr::StarExpr(_) | Expr::FuncType(_))
+                && is_type_expr_syntax(self.nodes.pass, &p.x)
+            {
+                self.inspect(walk::expr_ref(&p.x));
+                return false;
+            }
+        }
+        true
+    }
+
+    fn check_type(&mut self, n: NodeRef<'_>) {
+        if !has_redundant_parens(n) {
+            return;
+        }
+        let Some(cause) = type_node_expr(n) else {
+            return;
+        };
+        let (pos, end) = (cause.pos(), cause.end());
+        let (fset, cause) = self
+            .nodes
+            .twin(pos, end, type_node_span, type_node_expr)
+            .unwrap_or((self.nodes.pass.fset(), cause));
+        let rendered = print_node(fset, PrintNode::Expr(&cause)).and_then(|before| {
+            let after = remove_redundant_parens(cause);
+            Some((before, print_node(fset, PrintNode::Expr(&after))?))
+        });
+        if let Some((before, after)) = rendered {
+            report(
+                self.pending,
+                pos.0 as u32,
+                "typeUnparen",
+                format!("could simplify {before} to {after}"),
+            );
+        }
+    }
+}
+
+/// The node kinds `typeUnparen` compares, as an owned expression.
+fn type_node_expr(n: NodeRef<'_>) -> Option<Expr> {
+    Some(match n {
+        NodeRef::ParenExpr(x) => Expr::ParenExpr(x.clone()),
+        NodeRef::StarExpr(x) => Expr::StarExpr(x.clone()),
+        NodeRef::ArrayType(x) => Expr::ArrayType(x.clone()),
+        NodeRef::MapType(x) => Expr::MapType(x.clone()),
+        NodeRef::ChanType(x) => Expr::ChanType(x.clone()),
+        NodeRef::FuncType(x) => Expr::FuncType(Box::new(x.clone())),
+        _ => return None,
+    })
+}
+
+/// The span of a node [`type_node_expr`] answers for, without the clone.
+fn type_node_span(n: NodeRef<'_>) -> Option<(Pos, Pos)> {
+    Some(match n {
+        NodeRef::ParenExpr(x) => (x.lparen, Pos(x.rparen.0 + 1)),
+        NodeRef::StarExpr(x) => (x.star, x.x.end()),
+        NodeRef::ArrayType(x) => (x.lbrack, x.elt.end()),
+        NodeRef::MapType(x) => (x.map_, x.value.end()),
+        NodeRef::ChanType(x) => (x.begin, x.value.end()),
+        NodeRef::FuncType(x) => (x.pos(), x.end()),
+        _ => return None,
+    })
+}
+
+/// `chan (<-chan T)` and the like: `removeRedundantParens` keeps parentheses
+/// around a nested channel type unless both are bidirectional. Answers the
+/// nested channel type inside them.
+fn required_chan_parens(c: &ChanType) -> Option<&ChanType> {
+    let Expr::ParenExpr(p) = c.value.as_ref() else {
+        return None;
+    };
+    let Expr::ChanType(inner) = p.x.as_ref() else {
+        return None;
+    };
+    let both = |d: ChanDir| d.0 == ChanDir::SEND.0 | ChanDir::RECV.0;
+    (!both(inner.dir) || !both(c.dir)).then_some(inner)
+}
+
+/// Whether [`remove_redundant_parens`] would change `n` — upstream's
+/// `!astequal.Expr(e, noParens)`, without building the copy first.
+fn has_redundant_parens(n: NodeRef<'_>) -> bool {
+    let sub = |e: &Expr| has_redundant_parens(walk::expr_ref(e));
+    let list = |l: &Option<FieldList>| {
+        l.iter()
+            .flat_map(|l| &l.list)
+            .filter_map(|f| f.ty.as_ref())
+            .any(sub)
+    };
+    match n {
+        NodeRef::ParenExpr(_) => true,
+        NodeRef::ArrayType(a) => sub(&a.elt),
+        NodeRef::StarExpr(s) => sub(&s.x),
+        NodeRef::FuncType(f) => list(&f.params) || list(&f.results),
+        NodeRef::MapType(m) => sub(&m.key) || sub(&m.value),
+        NodeRef::ChanType(c) => match required_chan_parens(c) {
+            Some(inner) => has_redundant_parens(NodeRef::ChanType(inner)),
+            None => sub(&c.value),
         },
-        Expr::StructType(s) => {
-            for field in &s.fields.list {
-                if let Some(ty) = &field.ty {
-                    check_type_unparen_root(ty, pending);
-                }
-            }
-        }
-        Expr::InterfaceType(i) => {
-            for field in &i.methods.list {
-                if let Some(ty) = &field.ty {
-                    check_type_unparen_root(ty, pending);
-                }
-            }
-        }
-        _ => check_type_unparen_compare(e, pending),
+        _ => false,
     }
 }
 
-fn check_type_unparen_file(file: &File, pending: &mut Pending) {
-    for decl in &file.decls {
-        match decl {
-            Decl::GenDecl(g) => {
-                for spec in &g.specs {
-                    if let Spec::TypeSpec(ts) = spec {
-                        check_type_unparen_root(&ts.ty, pending);
-                    }
-                    if let Spec::ValueSpec(vs) = spec {
-                        if let Some(ty) = &vs.ty {
-                            check_type_unparen_root(ty, pending);
-                        }
-                    }
-                }
-            }
-            Decl::FuncDecl(f) => {
-                check_import_shadow_fields_types(&f.ty, pending);
-                if let Some(recv) = &f.recv {
-                    for field in &recv.list {
-                        if let Some(ty) = &field.ty {
-                            check_type_unparen_root(ty, pending);
-                        }
-                    }
-                }
-                if let Some(body) = &f.body {
-                    walk::inspect(NodeRef::BlockStmt(body), |n| {
-                        let Some(n) = n else {
-                            return true;
-                        };
-                        if let NodeRef::ValueSpec(vs) = n {
-                            if let Some(ty) = &vs.ty {
-                                check_type_unparen_root(ty, pending);
-                            }
-                        }
-                        if let NodeRef::FuncLit(fl) = n {
-                            check_import_shadow_fields_types(&fl.ty, pending);
-                        }
-                        true
-                    });
-                }
-            }
-            _ => {}
+/// `typeUnparenChecker.removeRedundantParens`. It does not look inside array
+/// lengths, `...T`, type arguments, or struct and interface bodies.
+fn remove_redundant_parens(e: Expr) -> Expr {
+    fn strip(b: &mut Box<Expr>) {
+        let e = std::mem::replace(b.as_mut(), Expr::Ident(Ident::default()));
+        **b = remove_redundant_parens(e);
+    }
+    match e {
+        Expr::ParenExpr(p) => remove_redundant_parens(*p.x),
+        Expr::ArrayType(mut a) => {
+            strip(&mut a.elt);
+            Expr::ArrayType(a)
         }
+        Expr::StarExpr(mut s) => {
+            strip(&mut s.x);
+            Expr::StarExpr(s)
+        }
+        Expr::FuncType(mut f) => {
+            let FuncType { params, results, .. } = &mut *f;
+            for field in [params, results].into_iter().flatten().flat_map(|l| &mut l.list) {
+                field.ty = field.ty.take().map(remove_redundant_parens);
+            }
+            Expr::FuncType(f)
+        }
+        Expr::MapType(mut m) => {
+            strip(&mut m.key);
+            strip(&mut m.value);
+            Expr::MapType(m)
+        }
+        Expr::ChanType(mut c) => {
+            let keep = required_chan_parens(&c).is_some();
+            match c.value.as_mut() {
+                Expr::ParenExpr(p) if keep => strip(&mut p.x),
+                _ => strip(&mut c.value),
+            }
+            Expr::ChanType(c)
+        }
+        other => other,
     }
 }
 
-fn check_import_shadow_fields_types(ty: &FuncType, pending: &mut Pending) {
-    for fl in [&ty.type_params, &ty.params, &ty.results] {
-        if let Some(list) = fl {
-            for field in &list.list {
-                if let Some(t) = &field.ty {
-                    check_type_unparen_root(t, pending);
-                }
-            }
+/// Renders nodes the way astfmt does, comments included.
+///
+/// go/printer writes the comments the parser hung on nodes (a struct field's
+/// doc and trailing comment, a declaration's doc) even when it prints a lone
+/// node. The analysis AST has none, so a node whose source holds a comment is
+/// printed from a re-parse. Both the comment scan and the re-parse happen at
+/// most once per file, and only once a finding needs them.
+struct CommentedNodes<'p, 'a> {
+    pass: &'p Pass<'a>,
+    file: &'p File,
+    groups: OnceCell<Vec<CommentGroup>>,
+    reparsed: OnceCell<Option<guff_analysis::comments::Reparsed>>,
+}
+
+impl<'p, 'a> CommentedNodes<'p, 'a> {
+    fn new(pass: &'p Pass<'a>, file: &'p File) -> Self {
+        Self {
+            pass,
+            file,
+            groups: OnceCell::new(),
+            reparsed: OnceCell::new(),
         }
     }
+
+    /// The re-parse, and the twin of the analysis node spanning `[pos, end)`
+    /// in it: the node of a kind `span` answers for whose span is the same.
+    /// `None` when the node's source has no comment.
+    fn twin<T>(
+        &self,
+        pos: Pos,
+        end: Pos,
+        span: impl Fn(NodeRef<'_>) -> Option<(Pos, Pos)>,
+        own: impl Fn(NodeRef<'_>) -> Option<T>,
+    ) -> Option<(&Arc<FileSet>, T)> {
+        let groups = self.groups.get_or_init(|| {
+            guff_analysis::comments::scanned_file_comments(self.pass, self.file).unwrap_or_default()
+        });
+        let next = groups.partition_point(|g| g.pos() < pos);
+        if groups.get(next).is_none_or(|g| g.pos() >= end) {
+            return None;
+        }
+        let rep = self
+            .reparsed
+            .get_or_init(|| {
+                guff_analysis::comments::reparse_with_comments(self.pass, self.file)
+            })
+            .as_ref()?;
+        let decl = rep
+            .file
+            .decls
+            .iter()
+            .find(|d| rep.rebase(d.pos()) <= pos && end <= rep.rebase(d.end()))?;
+        let mut found = None;
+        walk::preorder(walk::decl_ref(decl), |n| {
+            if span(n).is_some_and(|(p, e)| rep.rebase(p) == pos && rep.rebase(e) == end) {
+                found = own(n);
+            }
+            found.is_none()
+        });
+        Some((&rep.fset, found?))
+    }
+}
+
+fn print_node(fset: &Arc<FileSet>, node: PrintNode<'_>) -> Option<String> {
+    let mut buf: Vec<u8> = Vec::new();
+    guff::printer::fprint(&mut buf, fset, node).ok()?;
+    String::from_utf8(buf).ok()
 }
 
 /// `unnamedResultChecker.typeName`, which takes a **`types.Type`**, not a
@@ -10380,6 +10418,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut bool_expr_reported_end: u32 = 0;
 
     for file in pass.files() {
+        let commented = CommentedNodes::new(pass, file);
         if enabled(&set, "valSwap") {
             for decl in &file.decls {
                 if let guff::ast::Decl::FuncDecl(f) = decl {
@@ -10398,7 +10437,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             check_dup_import(pass, file, &mut pending);
         }
         if enabled(&set, "typeUnparen") {
-            check_type_unparen_file(file, &mut pending);
+            TypeUnparen {
+                nodes: &commented,
+                pending: &mut pending,
+            }
+            .walk_file();
         }
         if enabled(&set, "importShadow") {
             let imports = collect_import_names(pass, file);
@@ -10424,8 +10467,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
         if enabled(&set, "deferInLoop") {
             for decl in &file.decls {
-                if let Decl::FuncDecl(f) = decl {
-                    check_defer_in_loop_func(f, &mut pending);
+                if let Decl::FuncDecl(FuncDecl { body: Some(body), .. }) = decl {
+                    check_defer_in_loop(NodeRef::BlockStmt(body), false, &mut pending);
                 }
             }
         }
@@ -10523,7 +10566,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         check_type_assert_chain(s, &mut type_assert_visited, &mut pending);
                     }
                     if scoped("sloppyReassign", s.if_) {
-                        check_sloppy_reassign(s, &mut pending);
+                        check_sloppy_reassign(&commented, s, &mut pending);
                     }
                     if enabled(&set, "returnAfterHttpError") {
                         check_return_after_http_error(pass, s, &mut pending);

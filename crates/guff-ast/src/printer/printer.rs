@@ -298,6 +298,10 @@ pub struct Printer<'a> {
     /// lets `set_comment` install synthetic groups).
     pub(crate) comments: Vec<CommentGroup>,
     pub(crate) use_node_comments: bool,
+    /// The cached pending comment once [`Self::set_comment`] has replaced its
+    /// slot in `comments` (`comment_idx == Some(REPLACED_COMMENT)`). Go's
+    /// `p.comment` is a pointer, so there it simply outlives the slot.
+    replaced_comment: Option<CommentGroup>,
 
     comment: CommentInfo,
 
@@ -364,6 +368,7 @@ impl<'a> Printer<'a> {
             source_pos_err: None,
             comments: Vec::new(),
             use_node_comments: false,
+            replaced_comment: None,
             comment: CommentInfo {
                 comment_offset: INFINITY,
                 ..Default::default()
@@ -418,8 +423,10 @@ impl<'a> Printer<'a> {
     }
 
     fn current_comment(&self) -> Option<&CommentGroup> {
-        let idx = self.comment.comment_idx?;
-        self.comments.get(idx)
+        match self.comment.comment_idx? {
+            REPLACED_COMMENT => self.replaced_comment.as_ref(),
+            idx => self.comments.get(idx),
+        }
     }
 
     pub(crate) fn comment_before(&self, next: &PrinterPos) -> bool {
@@ -1161,23 +1168,27 @@ impl<'a> Printer<'a> {
         if !self.use_node_comments {
             return;
         }
-        if self.comments.is_empty() {
-            self.comments.push(g.clone());
-        } else if self.comment.cindex < self.comments.len() {
+        if self.comment.cindex < self.comments.len() {
             self.flush(self.pos_for(g.list[0].pos()), Token::ILLEGAL);
-            self.comments.clear();
-            self.comments.push(g.clone());
             self.internal_error("setComment found pending comments");
-        } else {
-            self.comments.clear();
-            self.comments.push(g.clone());
         }
+        // The cached comment may still be waiting to be printed: a line comment
+        // immediately followed by a lead comment, with no token in between.
+        if let Some(idx) = self.comment.comment_idx.filter(|&i| i < self.comments.len()) {
+            self.replaced_comment = Some(self.comments.swap_remove(idx));
+            self.comment.comment_idx = Some(REPLACED_COMMENT);
+        }
+        self.comments.clear();
+        self.comments.push(g.clone());
         self.comment.cindex = 0;
         if self.comment.comment_offset == INFINITY {
             self.next_comment();
         }
     }
 }
+
+/// See `Printer::replaced_comment`.
+const REPLACED_COMMENT: usize = usize::MAX;
 
 pub(crate) fn nlimit(n: i64) -> i64 {
     n.min(MAX_NEWLINES)
