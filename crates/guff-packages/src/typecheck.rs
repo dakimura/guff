@@ -492,7 +492,11 @@ const MAX_COMPILE_ERRORS: usize = 10;
 /// shapes measured (assignability, arity, unused variables and imports, too
 /// many errors); where a message differs the issue still marks the run
 /// failed, which is what matters most (#332: guff printed `0 issues.`).
-fn compile_error(id: &str, errors: &[(guff::position::Position, &str)]) -> Option<String> {
+fn compile_error(
+    id: &str,
+    errors: &[(guff::position::Position, &str)],
+    hint: &dyn Fn(&str) -> String,
+) -> Option<String> {
     if errors.is_empty() || errors.iter().any(|(pos, _)| !pos.is_valid() || pos.filename.is_empty()) {
         return None;
     }
@@ -504,6 +508,9 @@ fn compile_error(id: &str, errors: &[(guff::position::Position, &str)]) -> Optio
         match (msg.strip_prefix('\t'), joined.last_mut()) {
             (Some(part), Some((_, prev))) => {
                 prev.push_str(&format!("\n\t{}:{}:{}: {part}", pos.filename, pos.line, pos.column));
+            }
+            _ if is_version_error(msg) => {
+                joined.push((pos.clone(), format!("{msg} {}", hint(&pos.filename))));
             }
             _ => joined.push((pos.clone(), (*msg).to_string())),
         }
@@ -545,6 +552,33 @@ fn compile_error(id: &str, errors: &[(guff::position::Position, &str)]) -> Optio
         }
     }
     Some(format!("# {id}\n{out}"))
+}
+
+/// cmd/compile's `versionErrorRx`: `requires go[0-9]+\.[0-9]+ or later`.
+fn is_version_error(msg: &str) -> bool {
+    msg.match_indices("requires go").any(|(i, m)| {
+        let rest = &msg[i + m.len()..];
+        let major = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let Some(rest) = rest[major..].strip_prefix('.') else { return false };
+        let minor = rest.bytes().take_while(u8::is_ascii_digit).count();
+        major > 0 && minor > 0 && rest[minor..].starts_with(" or later")
+    })
+}
+
+/// What cmd/compile appends to a version error: the file's own
+/// `//go:build` when that is the version the file was checked at, otherwise
+/// the `-lang` that cmd/go derived from go.mod.
+fn version_error_hint(filename: &str, declared: &[(String, String)], lang: &str) -> String {
+    let declared = declared.iter().find(|(f, _)| f == filename).map(|(_, v)| v.as_str());
+    if let Some(v) = declared {
+        let file_version = guff_types::as_go_version(v);
+        let go1_21 = guff_types::as_go_version("go1.21");
+        let effective = if file_version.cmp(&go1_21) < 0 { go1_21 } else { file_version };
+        if effective.as_str() == v {
+            return format!("(file declares //go:build {v})");
+        }
+    }
+    format!("(-lang was set to {lang}; check go.mod)")
 }
 
 /// cmd/go's `replacePrefix`: `old` → `new` where it starts the text, starts a
@@ -596,6 +630,18 @@ pub fn typecheck_package(
 /// DEFERRED(R24.2): per-file incremental typecheck. Checker is whole-package;
 /// cross-file defs/methods/inits make partial `check_files` incorrect without a
 /// dedicated incremental engine.
+/// The `GoVersion` a root is checked with: golangci-lint's
+/// `loadPackage` (`runner_loadingpackage.go`) passes `"go" +` the module's
+/// `go` line, and falls back to the runtime version only for a package
+/// outside any module (issue #350: the toolchain's version let
+/// `range 10` through under `go 1.20`).
+fn root_go_version(pkg: &Package, env: &TypecheckEnv) -> String {
+    match pkg.module.as_ref().map(|m| m.go_version.trim()).filter(|v| !v.is_empty()) {
+        Some(v) => format!("go{}", v.trim_start_matches("go")),
+        None => env.go_version.clone(),
+    }
+}
+
 pub fn typecheck_package_with_seed(
     pkg: &mut Package,
     fset: &Arc<FileSet>,
@@ -694,7 +740,7 @@ pub fn typecheck_package_with_seed(
 
     let conf = TypeConfig {
         sizes: Some(sizes),
-        go_version: env.go_version.clone(),
+        go_version: root_go_version(pkg, env),
         ..TypeConfig::default()
     };
     let t_seed = detail::start(acct);
@@ -730,6 +776,18 @@ pub fn typecheck_package_with_seed(
     }
     detail::add(&detail::SEED_NS, t_seed);
 
+    // The `//go:build` version each file declares, for the compiler's hint on
+    // a version error (`checkFiles` in cmd/compile's irgen.go).
+    let declared_versions: Vec<(String, String)> = if env.compile_errors {
+        syntax
+            .iter()
+            .filter(|f| !f.go_version.is_empty())
+            .map(|f| (fset.position(f.pos()).filename, f.go_version.clone()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let lang = guff_types::as_go_version(&check.conf.go_version).as_str().to_string();
     let files = syntax;
     let t_check = detail::start(acct);
     check.check_files(files);
@@ -761,7 +819,8 @@ pub fn typecheck_package_with_seed(
         });
     }
     if env.compile_errors && !load_failed && !pkg.errors.iter().any(|e| e.kind == ErrorKind::List) {
-        if let Some(msg) = compile_error(&pkg.id, &type_errors) {
+        let hint = |filename: &str| version_error_hint(filename, &declared_versions, &lang);
+        if let Some(msg) = compile_error(&pkg.id, &type_errors, &hint) {
             pkg.errors.push(Error {
                 pos: String::new(),
                 msg,
@@ -1936,6 +1995,26 @@ mod tests {
     }
 
     /// A DAG needs no back-edge, and every node comes out after its deps.
+    #[test]
+    fn version_errors_get_the_compilers_hint() {
+        assert!(is_version_error("cannot range over 10 (untyped int constant): requires go1.22 or later"));
+        assert!(is_version_error("built-in min requires go1.21 or later"));
+        assert!(!is_version_error("requires go1 or later"));
+        assert!(!is_version_error("undefined: x"));
+        let declared = vec![
+            ("/m/new.go".to_string(), "go1.21".to_string()),
+            ("/m/old.go".to_string(), "go1.18".to_string()),
+        ];
+        assert_eq!(
+            version_error_hint("/m/new.go", &declared, "go1.20"),
+            "(file declares //go:build go1.21)"
+        );
+        // go1.18 is checked at go1.21, so the file's own line is not the cause.
+        for f in ["/m/old.go", "/m/plain.go"] {
+            assert_eq!(version_error_hint(f, &declared, "go1.20"), "(-lang was set to go1.20; check go.mod)");
+        }
+    }
+
     #[test]
     fn dep_load_order_is_leaves_first_and_reports_no_cycle() {
         let g = graph(&[("a", &["b", "c"]), ("b", &["c"]), ("c", &[])]);

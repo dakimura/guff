@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-compile-goversion
+# Produced by running golangci-lint on compat/golden/cases/typecheck-compile-goversion/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+main.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-compile-goversion\n./main.go:4:17: cannot range over 10 (untyped int constant): requires go1.22 or later (-lang was set to go1.20; check go.mod)\n./main.go:7:6: built-in min requires go1.21 or later (-lang was set to go1.20; check go.mod)\n./newer.go:7:12: cannot range over 3 (untyped int constant): requires go1.22 or later (file declares //go:build go1.21)\n./older.go:7:12: cannot range over 3 (untyped int constant): requires go1.22 or later (-lang was set to go1.20; check go.mod)

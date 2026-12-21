@@ -24,6 +24,10 @@
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
     },
+    "golden-typecheck-compile-goversion": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the version errors under an old go line (issue #350)"
+    },
     "fix-typecheck-compile-assign": {
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
@@ -39,6 +43,10 @@
     "fix-typecheck-compile-toomany": {
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-compile-goversion": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the version errors under an old go line (issue #350)"
     }
   }
 }

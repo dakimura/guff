@@ -1,0 +1,22 @@
+# Golden case: Version errors under an old `go` line (issue #350). The root is checked at
+# go.mod's `go 1.20`, a file with `//go:build` at max(that, go1.21); the compiler
+# appends `(-lang was set to go1.20; check go.mod)` or `(file declares
+# //go:build go1.21)` to each version error.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false
