@@ -1,0 +1,40 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gocritic-param-type-combine
+# Produced by running golangci-lint on compat/golden/cases/gocritic-param-type-combine/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+param_type_combine.go:8:1:gocritic::paramTypeCombine: func(a []byte, b []byte) could be replaced with func(a, b []byte)
+param_type_combine.go:10:1:gocritic::paramTypeCombine: func(a []byte, b []byte) []byte could be replaced with func(a, b []byte) []byte
+param_type_combine.go:12:1:gocritic::paramTypeCombine: func(a, b []byte, c []byte, d int) could be replaced with func(a, b, c []byte, d int)
+param_type_combine.go:15:1:gocritic::paramTypeCombine: func(a [3]int, b [3]int) could be replaced with func(a, b [3]int)
+param_type_combine.go:19:1:gocritic::paramTypeCombine: func(a [3]int, b [4]int, c int, d int) could be replaced with func(a [3]int, b [4]int, c, d int)
+param_type_combine.go:22:1:gocritic::paramTypeCombine: func(a map[string]int, b map[string]int) could be replaced with func(a, b map[string]int)
+param_type_combine.go:24:1:gocritic::paramTypeCombine: func(a chan int, b chan int) could be replaced with func(a, b chan int)
+param_type_combine.go:26:1:gocritic::paramTypeCombine: func(a <-chan int, b <-chan int) could be replaced with func(a, b <-chan int)
+param_type_combine.go:33:1:gocritic::paramTypeCombine: func(a func(int) error, b func(int) error) could be replaced with func(a, b func(int) error)
+param_type_combine.go:35:1:gocritic::paramTypeCombine: func(a interface{}, b interface{}) could be replaced with func(a, b interface{})
+param_type_combine.go:37:1:gocritic::paramTypeCombine: func(a interface{ M() }, b interface{ M() }) could be replaced with func(a, b interface{ M() })
+param_type_combine.go:39:1:gocritic::paramTypeCombine: func(a any, b any) could be replaced with func(a, b any)
+param_type_combine.go:41:1:gocritic::paramTypeCombine: func(a struct{}, b struct{}) could be replaced with func(a, b struct{})
+param_type_combine.go:43:1:gocritic::paramTypeCombine: func(a struct{ X int }, b struct{ X int }) could be replaced with func(a, b struct{ X int })
+param_type_combine.go:46:1:gocritic::paramTypeCombine: func(a *ptcS, b *ptcS, c io.Reader, d io.Reader) could be replaced with func(a, b *ptcS, c, d io.Reader)
+param_type_combine.go:48:1:gocritic::paramTypeCombine: func(a []*ptcS, b []*ptcS) could be replaced with func(a, b []*ptcS)
+param_type_combine.go:53:1:gocritic::paramTypeCombine: func(a int, b int, c ...int) could be replaced with func(a, b int, c ...int)
+param_type_combine.go:56:1:gocritic::paramTypeCombine: func[T any](a T, b T) could be replaced with func[T any](a, b T)
+param_type_combine.go:58:1:gocritic::paramTypeCombine: func[T any, U comparable](a []T, b []T) U could be replaced with func[T any, U comparable](a, b []T) U
+param_type_combine.go:60:1:gocritic::paramTypeCombine: func[T any](a []T, b []T, m map[string]T) could be replaced with func[T any](a, b []T, m map[string]T)
+param_type_combine.go:63:1:gocritic::paramTypeCombine: func(a []string, b []string) could be replaced with func(a, b []string)
+param_type_combine.go:65:1:gocritic::paramTypeCombine: func(a, b int, c int) (x, y int) could be replaced with func(a, b, c int) (x, y int)
+param_type_combine.go:68:1:gocritic::paramTypeCombine: func() (a []byte, b []byte) could be replaced with func() (a, b []byte)
+param_type_combine.go:70:1:gocritic::paramTypeCombine: func() (n int, m int, err error) could be replaced with func() (n, m int, err error)
+param_type_combine.go:73:1:gocritic::paramTypeCombine: func(a int, b int) (x int, y int) could be replaced with func(a, b int) (x, y int)
+param_type_combine.go:85:1:gocritic::paramTypeCombine: func(\n	a []byte,\n	b []byte,\n) (x []int, y []int) could be replaced with func(\n	a []byte,\n	b []byte,\n) (x, y []int)
+param_type_combine.go:93:1:gocritic::paramTypeCombine: func(a int, b int) could be replaced with func(a, b int)
+param_type_combine.go:96:1:gocritic::paramTypeCombine: func(a int, b int) func(int) int could be replaced with func(a, b int) func(int) int
+param_type_combine.go:98:1:gocritic::paramTypeCombine: func(a int, b int) (func(), error) could be replaced with func(a, b int) (func(), error)
+param_type_combine.go:101:1:gocritic::paramTypeCombine: func(f func(a int, b int), g func(a int, b int)) could be replaced with func(f, g func(a int, b int))
+param_type_combine.go:104:1:gocritic::paramTypeCombine: func(a func() (int, error), b func() (int, error)) could be replaced with func(a, b func() (int, error))
+param_type_combine.go:107:1:gocritic::paramTypeCombine: func(a int, b int) could be replaced with func(a, b int)

@@ -40911,3 +40911,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - paramTypeCombine が最多。`func(a []byte, b []byte)` などを取りこぼす。件数は weaviate 196、velero 38、cluster-api 25、cert-manager 23、cobra 2。結果型の無い関数では、型の後ろに空白が 2 つ入る。
   - typeUnparen（31）、sloppyReassign（17、複数行のメッセージ）、deferInLoop（16）、builtinShadow（11）、hugeParam（8）、evalOrder・returnAfterHttpError（各 7）、initClause・typeAssertChain・typeSwitchVar（各 6）、unnecessaryDefer（4）。
   - syncthing・dapr は、この config では両側とも typecheck で落ちたので測れていない。
+
+### 2026-12-22 — gocritic paramTypeCombine: 型式の組を astequal で比べ、両方の関数型を go/printer で描く
+- **欠陥**: 前回の残差の最多。guff は field の型を `expr_text` の文字列で比べていた。`expr_text` には slice・array・map・chan・func・interface・struct・可変長の枝が無く、そうした型の field が 1 つでもあると関数全体が報告されなかった（`a []byte, b []byte`）。メッセージも手で組み立てていた。結果が名前なしの 1 個で印字できない型だと空になった（`func(a int, b int)  could be …`、空白 2 つ）。`(func(), error)` は `(error)` に化けた。括弧付きの型（`a (int)`）は括弧が残った。
+- **移植**: 上流の `optimizeParams` に揃えた。名前なしの list、1 要素以下、`(` と `)` が別の行にある list はそのまま返す。それ以外は、隣り合う field を astequal で結合し、新しい FieldList（`(`/`)` の位置なし）を作る。メッセージは、元の FuncType と最適化後の FuncType を go/printer の移植（`node_text`）で描く。これは上流の astfmt と同じ。printer は `stripParensAlways` で括弧を外し、触らなかった複数行の list の改行を残し、コメントを落とす。共有の `exprs_equal` に、astequal の `astFuncTypeEq`・`astStructTypeEq`・`astInterfaceTypeEq`（field list の比較。tag は見ない、v1.2.0）を足した。FuncLit は引き続き不一致として扱う。
+- **golden**: `gocritic-param-type-combine`（32 keys、2.16.0、`enabled-checks: [paramTypeCombine]`）。fixture は 1 ファイル 42 形で、長さ違いの配列、向き違いの chan、可変長、generics、メソッド、結果だけ、複数行の params（結果だけ結合）、名前なし、括弧型、コメント入りを含む。単体テスト `gocritic_param_type_combine_matches_golden` は 32 件を golden と照合する。scratch では main が 6/32 だった。
+- **corpus**（gocritic enable-all だけ、上流 2.16.0）: paramTypeCombine は cobra 7・cert-manager 49・cluster-api 70・velero 164・weaviate 336 の計 626 件が全件一致した（main は 330 件を取りこぼしていた）。ほかの checker の差は前回の残差と同じ件数で、`exprs_equal` の拡張による増減は無かった。
+- **残差（今回の範囲外）**: typeUnparen（31）、sloppyReassign（17）、deferInLoop（16）、builtinShadow（11）、hugeParam（8）、evalOrder・returnAfterHttpError（各 7）、initClause・typeAssertChain・typeSwitchVar（各 6）、unnecessaryDefer（4）。boolExprSimplify は velero で 1 件が違う。複数行の式を書き換えた結果を、上流は元の改行のまま印字するが、guff は 1 行で印字する。

@@ -1,0 +1,29 @@
+# Golden case: gocritic paramTypeCombine over every parameter-type shape.
+#
+# guff compared the field types as hand-rendered strings, which had no case for
+# slice, array, map, chan, func, interface or struct types: one such field made
+# the whole function quiet (`a []byte, b []byte`). The message is go/printer's
+# rendering of both function types (astfmt), so parenthesized types lose their
+# parentheses, a single unnamed result prints bare (`func(int) int`), a
+# multi-line parameter list left alone keeps its line breaks, and comments are
+# dropped. Equality is astequal's, so `[3]int`/`[4]int` and `<-chan`/`chan<-`
+# stay apart while `func(int) error` and `struct{ X int }` pairs merge.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocritic
+  settings:
+    gocritic:
+      enabled-checks:
+        - paramTypeCombine
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
