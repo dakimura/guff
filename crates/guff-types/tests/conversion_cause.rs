@@ -118,10 +118,11 @@ fn check(src: &str, version: &str) -> Vec<String> {
     };
     let dep_fset = FileSet::new();
     let fset = FileSet::new();
-    let mut check = Checker::new(Config::default());
+    // The package's version (go.mod's `go` line): a `//go:build` version
+    // below go1.21 is raised to go1.21 (`initFiles`), so it cannot gate go1.20.
+    let mut check = Checker::new(Config { go_version: version.to_string(), ..Config::default() });
     check.add_dependency_source("example.com/q", vec![parse(&dep_fset, "q.go", DEP)]);
-    let mut file = parse(&fset, "p.go", src);
-    file.go_version = version.to_string();
+    let file = parse(&fset, "p.go", src);
     check.check_files(vec![file]);
     let mut got: Vec<(usize, usize, String)> = check
         .errors

@@ -40821,3 +40821,20 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   次の 2 つは今も exit 0 のまま。
   - go.mod の `go` 行が古いときの版エラー（`requires go1.22 or later (-lang was set to go1.20; check go.mod)`）。guff は型検査に toolchain の版を渡していて、モジュールの版を渡していない。
   - 依存だけが壊れていて root でない場合（`could not import …`）。依存は `ignore_func_bodies` で検査しているので、本体のエラーがそもそも見えない。
+
+### 2026-12-21 — root をモジュールの go 版で型検査する（issue #350）
+
+- **きっかけ**: #332 の残差の 1 つ。go.mod が `go 1.20` で `for i := range 10` を書くと、golangci-lint は `typecheck` 1 件・exit 1 を出す。guff は `0 issues.`・exit 0 だった。
+- **原因**: 2 つ重なっていた。
+  - `guff-packages` が root に toolchain の版を渡していた。上流（`runner_loadingpackage.go` の `loadPackage`）は `"go" + Module.GoVersion` を渡し、モジュール外のときだけ runtime の版を使う。
+  - `guff-types` の resolver が `Config.GoVersion` を見ていなかった。`env.version` にはファイルの `//go:build` の版だけを入れていたので、`//go:build` の無いファイルは版の検査が全部素通りだった。
+- **移植**:
+  - `initFiles` の版の決め方を resolver に入れた。`//go:build` の版が無いファイルは `Config.GoVersion` を使い、有れば max(その版, go1.21) を使う。`TooNew` のエラーは移植していない。
+  - root は `root_go_version` でモジュールの `go` 行を使う。依存（seed）は従来どおり toolchain の版。本体を見ないので、版のエラーは出ない。
+  - 再構成するコンパイラの報告に、cmd/compile（irgen.go の `checkFiles`）の注記を付けた。`versionErrorRx` に当たる文言には、`(-lang was set to go1.20; check go.mod)` を付ける。ファイルの `//go:build` がそのまま有効版になっている場合だけ、`(file declares //go:build go1.21)` を付ける。
+- **測定**: 2.16.0／go1.27.5 で 7 形を比較し、全文一致した。go.mod の版と `//go:build` は次の組み合わせ。
+  - `1.20` のファイルに `//go:build` なし、`go1.22`、`go1.21`、`go1.18` をそれぞれ付けたもの。
+  - `1.21.3`、`1.17`、`1.24` に `//go:build go1.21` を付けたもの。
+  - go.mod の版だけを書き換えると、warm でも結果が切り替わる。
+  - golden `typecheck-compile-goversion`。
+  - guff-types の単体テスト 3 本（conversion_cause・shift_errors・version_gates）が、ファイル版 go1.19 などで版の検査を確かめていた。上流でもファイル版は go1.21 に引き上げられて検査が効かないので、`Config.GoVersion` 側で版を与えるように直した。
