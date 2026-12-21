@@ -13081,3 +13081,58 @@ fn gocritic_ruleguard_captures_match_golden() {
     assert_eq!(total, 105, "keys across the four fixtures");
     assert_eq!(truncated, 25, "messages with a capture cut to <...>");
 }
+
+/// `paramTypeCombine` over every parameter-type shape, against the golden case
+/// `gocritic-param-type-combine` (golangci-lint 2.16.0). guff used to compare
+/// the field types as hand-rendered strings with no case for slice, array,
+/// map, chan, func, interface or struct types, so `a []byte, b []byte` was
+/// never reported; the messages are go/printer's rendering of both function
+/// types (parenthesized types unwrapped, a lone unnamed result bare, a
+/// multi-line list kept as written, comments dropped).
+#[test]
+fn gocritic_param_type_combine_matches_golden() {
+    let golden = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../compat/golden/cases/gocritic-param-type-combine/expected.golden"),
+    )
+    .expect("golden case gocritic-param-type-combine");
+    let mut want: Vec<(i64, i64, String)> = golden
+        .lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .filter_map(|l| {
+            let mut parts = l.splitn(6, ':');
+            let (_f, line, col, _linter, _sev, text) =
+                (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+            Some((line.parse().unwrap(), col.parse().unwrap(), text.to_string()))
+        })
+        .collect();
+    want.sort();
+    assert_eq!(want.len(), 32, "golden keys");
+
+    let pkg = support::typecheck_fixture("gocritic", "example.com/gocritic/ptc", "param_type_combine.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut bag = guff_analysis::SettingsBag::new();
+    bag.insert(
+        "gocritic",
+        guff_style::GocriticOptions {
+            disable_all: true,
+            enabled_checks: vec!["paramTypeCombine".into()],
+            ..Default::default()
+        },
+    );
+    let diags = support::run_analyzer_diagnostics_with_settings(
+        gocritic(),
+        &pkg,
+        &guff_runner::RunnerOptions { settings: Arc::new(bag), ..Default::default() },
+    );
+    let mut got: Vec<(i64, i64, String)> = diags
+        .iter()
+        .map(|d| {
+            let p = fset.position(guff::position::Pos(d.pos as i64));
+            (p.line, p.column, d.message.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r"))
+        })
+        .collect();
+    got.sort();
+    assert_eq!(got, want);
+}

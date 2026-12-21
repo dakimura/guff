@@ -613,11 +613,12 @@ fn expr_text(expr: &Expr) -> Option<String> {
     }
 }
 
-/// Structural equality matching [`expr_text`] semantics (no String alloc).
+/// Structural equality after go-toolsmith's `astequal.Expr` (no String alloc).
 ///
-/// Variants that [`expr_text`] cannot print yield `false`. `StarExpr` and
-/// `UnaryExpr(MUL)` both print as `*x`, so they compare equal. Call ellipsis
-/// is ignored (not represented in [`expr_text`]).
+/// Function literals (which would need a statement comparator) and any variant
+/// without an arm yield `false`. `StarExpr` and `UnaryExpr(MUL)` compare equal,
+/// and call ellipsis is ignored — both inherited from when this followed
+/// [`expr_text`], which prints them alike.
 fn exprs_equal(a: &Expr, b: &Expr) -> bool {
     match (a, b) {
         (Expr::Ident(x), Expr::Ident(y)) => x.name == y.name,
@@ -682,11 +683,17 @@ fn exprs_equal(a: &Expr, b: &Expr) -> bool {
         (Expr::ChanType(x), Expr::ChanType(y)) => {
             x.dir == y.dir && exprs_equal(&x.value, &y.value)
         }
-        // `astFuncLitEq` / `astStructTypeEq` / `astInterfaceTypeEq` /
-        // `astFuncTypeEq` compare a `FieldList` (and, for a literal, a whole
-        // `BlockStmt`); guff has no statement comparator here, so those four
-        // stay unequal — the conservative side, and the side guff was already
-        // on for every arm above.
+        // `astFuncTypeEq` / `astStructTypeEq` / `astInterfaceTypeEq` compare
+        // field lists: `paramTypeCombine` merges `f, g func(int) error` and
+        // `a, b struct{ X int }` on exactly this.
+        (Expr::FuncType(x), Expr::FuncType(y)) => func_types_equal(x, y),
+        (Expr::StructType(x), Expr::StructType(y)) => field_lists_equal(&x.fields, &y.fields),
+        (Expr::InterfaceType(x), Expr::InterfaceType(y)) => {
+            field_lists_equal(&x.methods, &y.methods)
+        }
+        // `astFuncLitEq` also compares a whole `BlockStmt`; guff has no
+        // statement comparator here, so a literal stays unequal — the
+        // conservative side.
         _ => false,
     }
 }
@@ -699,6 +706,33 @@ fn opt_exprs_equal(a: Option<&Expr>, b: Option<&Expr>) -> bool {
         (Some(x), Some(y)) => exprs_equal(x, y),
         _ => false,
     }
+}
+
+/// `astFuncTypeEq`: params, results and type parameters.
+fn func_types_equal(x: &FuncType, y: &FuncType) -> bool {
+    opt_field_lists_equal(x.params.as_ref(), y.params.as_ref())
+        && opt_field_lists_equal(x.results.as_ref(), y.results.as_ref())
+        && opt_field_lists_equal(x.type_params.as_ref(), y.type_params.as_ref())
+}
+
+/// `astFieldListEq` with the nil check in front.
+fn opt_field_lists_equal(x: Option<&FieldList>, y: Option<&FieldList>) -> bool {
+    match (x, y) {
+        (None, None) => true,
+        (Some(x), Some(y)) => field_lists_equal(x, y),
+        _ => false,
+    }
+}
+
+/// `astFieldListEq` → `astFieldSliceEq` → `astFieldEq`: names and type; the
+/// tag is not compared (astequal v1.2.0).
+fn field_lists_equal(x: &FieldList, y: &FieldList) -> bool {
+    x.list.len() == y.list.len()
+        && x.list.iter().zip(y.list.iter()).all(|(a, b)| {
+            a.names.len() == b.names.len()
+                && a.names.iter().zip(b.names.iter()).all(|(m, n)| m.name == n.name)
+                && opt_exprs_equal(a.ty.as_ref(), b.ty.as_ref())
+        })
 }
 
 /// `astExprSliceEq`.
@@ -5023,114 +5057,54 @@ fn check_filepath_join(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pe
     }
 }
 
-fn field_type_text(field: &Field) -> Option<String> {
-    field.ty.as_ref().and_then(expr_text)
-}
-
-fn format_field_list(fields: &[(Vec<String>, String)]) -> String {
-    fields
-        .iter()
-        .map(|(names, ty)| {
-            if names.is_empty() {
-                ty.clone()
-            } else {
-                format!("{} {ty}", names.join(", "))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn optimize_named_fields(fields: &[Field]) -> Option<Vec<(Vec<String>, String)>> {
-    if fields.len() < 2 || fields[0].names.is_empty() {
+/// `optimizeParams` (`paramTypeCombine_checker.go`): merge each run of
+/// adjacent fields whose types are `astequal`. `None` is upstream returning
+/// `params` itself (unnamed, fewer than two fields, or `(` and `)` on
+/// different lines); a merged list is a fresh `FieldList` with no `(`/`)`
+/// positions, which is what the printer then lays out on one line.
+///
+/// guff used to compare the types as `expr_text` strings, which has no case for
+/// `[]T`, `map`, `chan`, `func`, `interface` or `struct` types — any field typed
+/// that way made the whole function quiet (weaviate: 196 `[]byte` pairs).
+fn optimize_params(pass: &Pass<'_>, params: Option<&FieldList>) -> Option<FieldList> {
+    let params = params?;
+    if params.list.len() < 2 || params.list[0].names.is_empty() || params_are_multi_line(pass, params)
+    {
         return None;
     }
-    let mut out: Vec<(Vec<String>, String)> = Vec::new();
-    for field in fields {
-        let names: Vec<String> = field.names.iter().map(|n| n.name.clone()).collect();
-        let ty = field_type_text(field)?;
-        if let Some(last) = out.last_mut() {
-            if last.1 == ty {
-                last.0.extend(names);
-                continue;
+    let mut list: Vec<Field> = Vec::with_capacity(params.list.len());
+    for (i, p) in params.list.iter().enumerate() {
+        let same = i > 0
+            && match (&p.ty, &params.list[i - 1].ty) {
+                (Some(x), Some(y)) => exprs_equal(x, y),
+                (None, None) => true,
+                _ => false,
+            };
+        if same {
+            if let Some(last) = list.last_mut() {
+                last.names.extend(p.names.iter().cloned());
             }
-        }
-        out.push((names, ty));
-    }
-    if out.len() == fields.len() {
-        None
-    } else {
-        Some(out)
-    }
-}
-
-fn format_func_type_like(ty: &FuncType, params: Option<&str>, results: Option<&str>) -> String {
-    let mut s = String::from("func");
-    if let Some(tp) = &ty.type_params {
-        let parts: Vec<String> = tp
-            .list
-            .iter()
-            .filter_map(|f| {
-                let names = f
-                    .names
-                    .iter()
-                    .map(|n| n.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let t = field_type_text(f)?;
-                if names.is_empty() {
-                    Some(t)
-                } else {
-                    Some(format!("{names} {t}"))
-                }
-            })
-            .collect();
-        s.push('[');
-        s.push_str(&parts.join(", "));
-        s.push(']');
-    }
-    s.push('(');
-    if let Some(p) = params {
-        s.push_str(p);
-    } else if let Some(p) = &ty.params {
-        let cur: Vec<_> = p
-            .list
-            .iter()
-            .filter_map(|f| {
-                let names: Vec<_> = f.names.iter().map(|n| n.name.clone()).collect();
-                let t = field_type_text(f)?;
-                Some((names, t))
-            })
-            .collect();
-        s.push_str(&format_field_list(&cur));
-    }
-    s.push(')');
-    if let Some(r) = results {
-        if r.contains(',') || r.contains(' ') {
-            s.push_str(&format!(" ({r})"));
         } else {
-            s.push(' ');
-            s.push_str(r);
-        }
-    } else if let Some(r) = &ty.results {
-        let cur: Vec<_> = r
-            .list
-            .iter()
-            .filter_map(|f| {
-                let names: Vec<_> = f.names.iter().map(|n| n.name.clone()).collect();
-                let t = field_type_text(f)?;
-                Some((names, t))
-            })
-            .collect();
-        let text = format_field_list(&cur);
-        if r.list.len() > 1 || r.list.first().is_some_and(|f| !f.names.is_empty()) {
-            s.push_str(&format!(" ({text})"));
-        } else {
-            s.push(' ');
-            s.push_str(&text);
+            list.push(Field {
+                doc: None,
+                names: p.names.clone(),
+                ty: p.ty.clone(),
+                tag: None,
+                comment: None,
+                id: 0,
+            });
         }
     }
-    s
+    if list.len() == params.list.len() {
+        // Same fields, same names, same types: `astequal.Expr` would call the
+        // two function types equal and upstream would not warn.
+        return None;
+    }
+    Some(FieldList {
+        opening: Pos::default(),
+        list,
+        closing: Pos::default(),
+    })
 }
 
 fn params_are_multi_line(pass: &Pass<'_>, params: &FieldList) -> bool {
@@ -5142,37 +5116,29 @@ fn params_are_multi_line(pass: &Pass<'_>, params: &FieldList) -> bool {
     start != end
 }
 
+/// `paramTypeCombine`: both function types are interpolated with `astfmt`,
+/// i.e. `go/printer` over the real `FileSet`. The printer strips parentheses
+/// around parameter types (`stripParensAlways`), keeps the line breaks of a
+/// multi-line parameter list it did not touch, and drops comments, so the
+/// message is rendered by the printer port rather than assembled by hand.
 fn check_param_type_combine(pass: &Pass<'_>, f: &FuncDecl, pending: &mut Pending) {
-    let opt_params = f.ty.params.as_ref().and_then(|p| {
-        if params_are_multi_line(pass, p) {
-            None
-        } else {
-            optimize_named_fields(&p.list)
-        }
-    });
-    let opt_results = f.ty.results.as_ref().and_then(|r| {
-        if params_are_multi_line(pass, r) {
-            None
-        } else {
-            optimize_named_fields(&r.list)
-        }
-    });
+    let opt_params = optimize_params(pass, f.ty.params.as_ref());
+    let opt_results = optimize_params(pass, f.ty.results.as_ref());
     if opt_params.is_none() && opt_results.is_none() {
         return;
     }
-    let before = format_func_type_like(&f.ty, None, None);
-    let after_params = opt_params.as_ref().map(|p| format_field_list(p));
-    let after_results = opt_results.as_ref().map(|r| format_field_list(r));
-    let after = if opt_results.is_none() {
-        format_func_type_like(&f.ty, after_params.as_deref(), None)
-    } else if opt_params.is_none() {
-        format_func_type_like(&f.ty, None, after_results.as_deref())
-    } else {
-        format_func_type_like(&f.ty, after_params.as_deref(), after_results.as_deref())
-    };
-    if before == after {
-        return;
+    let mut optimized = f.ty.clone();
+    if let Some(p) = opt_params {
+        optimized.params = Some(p);
     }
+    if let Some(r) = opt_results {
+        optimized.results = Some(r);
+    }
+    let before = Expr::FuncType(Box::new(f.ty.clone()));
+    let after = Expr::FuncType(Box::new(optimized));
+    let (Some(before), Some(after)) = (node_text(pass, &before), node_text(pass, &after)) else {
+        return;
+    };
     report(
         pending,
         f.ty.pos().0 as u32,
