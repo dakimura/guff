@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use guff::ast::{CommentGroup, Decl, File};
-use guff::parser::{parse_file, Mode, COMMENTS_ONLY};
+use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::position::FileSet;
 
 /// Re-parse `path` with comments so free-floating comments are available.
@@ -54,6 +54,45 @@ pub fn reparse_with_mode(
     let fset = FileSet::new();
     let file = parse_file(&fset, name, src, mode).ok()?;
     Some((fset, file))
+}
+
+/// The mode of [`reparse_decl_docs`]: comments, but function bodies skipped
+/// byte by byte and no node ids (as godot's `DECL_SCOPE_MODE`, V9-25, and
+/// revive's `DECL_REPARSE_MODE`, V9-51).
+pub const DECL_DOCS_MODE: Mode = Mode(COMMENTS_ONLY.0 | SKIP_FUNC_BODIES.0 | SKIP_STAMP_NODE_IDS.0);
+
+/// [`reparse_with_comments`] for a caller that reads only the docs of
+/// top-level declarations and their specs (and trailing spec comments), never
+/// a comment inside a function body and never a node id: godoclint
+/// (PERF_TASKS_V9 §V9-114).
+///
+/// Skipping a body drops only the body's own comments; the next
+/// declaration's doc group is still formed after the `}` token.
+///
+/// A file holding `//line ` or `/*line ` takes the full reparse anyway, as in
+/// godot and revive. Today that is only caution: the body skipper does not
+/// register a directive inside a body, but guff's parser groups comments by
+/// *physical* line (`line_for(pos, false)`) and godoclint maps positions by
+/// byte offset ([`reparsed_pos`]), so neither reads the reparse's adjusted
+/// lines. go/parser groups by adjusted lines; if guff's parser is brought in
+/// line with that, a skipped body's directive would start to matter here.
+pub fn reparse_decl_docs(path: &Path, cached: Option<&[u8]>) -> Option<(Arc<FileSet>, File)> {
+    let owned;
+    let src: &[u8] = match cached {
+        Some(b) => b,
+        None => {
+            owned = fs::read(path).ok()?;
+            &owned
+        }
+    };
+    let mode = if memchr::memmem::find(src, b"//line ").is_some()
+        || memchr::memmem::find(src, b"/*line ").is_some()
+    {
+        COMMENTS_ONLY
+    } else {
+        DECL_DOCS_MODE
+    };
+    reparse_with_mode(path, Some(src), mode)
 }
 
 /// One comment of [`comment_groups_of`], its `Slash` already in the pass's

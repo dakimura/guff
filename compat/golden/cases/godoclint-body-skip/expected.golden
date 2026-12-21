@@ -1,0 +1,19 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh godoclint-body-skip
+# Produced by running golangci-lint on compat/golden/cases/godoclint-body-skip/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+bodies.go:1:1:godoclint::package godoc should start with "Package bodyskip "
+bodies.go:18:1:godoclint::godoc should start with symbol name ("H")
+bodies.go:35:1:godoclint::godoc should start with symbol name ("N")
+bodies.go:39:1:godoclint::deprecation note should be formatted as "Deprecated: "
+bodies.go:39:1:godoclint::godoc should start with symbol name ("Old")
+bodies.go:44:1:godoclint::godoc line is too long (91 > 77)
+groups.go:11:2:godoclint::godoc should start with symbol name ("Z")
+groups.go:18:1:godoclint::godoc should start with symbol name ("Lit")
+groups.go:32:1:godoclint::godoc should start with symbol name ("After")
+groups.go:44:2:godoclint::symbol should have a godoc ("C")
+groups.go:50:2:godoclint::symbol should have a godoc ("J")

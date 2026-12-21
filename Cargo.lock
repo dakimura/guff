@@ -443,6 +443,7 @@ dependencies = [
  "guff-packages",
  "guff-runner",
  "guff-types",
+ "memchr",
  "regex",
  "unicode-general-category",
 ]
