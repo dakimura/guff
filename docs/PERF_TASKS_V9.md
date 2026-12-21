@@ -4153,6 +4153,35 @@ V9-106 の残りです。`decode_facts_into` は依存の fact を 1 件ずつ d
 出力は両 repo とも 12 回すべてバイト一致しました。テストは足していません。`decode_facts_into` は `&[EncodedFact]` しか受け取らず、payload を書き換えられないことは型が保証しているためです。既存の単体テスト（V9-106 で足した 3 形）と golden で挙動の同一性を見ています。
 
 
+### V9-111 — dupl は load 済みの構文木を使う（cgo では上流と同じく元ソースを読む）（**完了 / 2026-12-21。gitea の repo config で instructions −4.2%・cycles −4.9%、dupl だけの config で −12%**）
+
+V9-105 の「次の候補」と scout の案です。dupl は pass ごとに `compiled_go_files` を全部ディスクから読み直し、`parse_file(Mode::NONE)` していました。上流（`syntax/golang.Parse` が `parser.ParseFile(fset, filename, nil, 0)`）と同じ手順です。ただ、pass 自身のファイルは load が同じバイト列を同じ mode（または object 解決なし。dupl の変換は obj もコメントも読まない）でパース済みです。テスト variant と非テスト variant でも、同じファイルを 2 回読み直していました。
+
+**直し方**（`crates/guff-dupl/src/dupl.rs` の `plan_inputs`、`engine::run_sources`）:
+- dupl に渡すファイルを上流の `internal.GetGoFileNames(pass)` と同じ方法で決める。package 句の位置を `//line` で写した名前が `.go` で終わればそれを使い、終わらなければ物理名を使う。どちらも `.go` でなければ外す。
+- 名前が物理名と同じファイル（通常のファイルはすべてこれ）は、pass の木をそのまま engine に渡す。変換はノードの種類と、ファイル内のバイトオフセット（`fset.file(pos).offset`）だけを読む。そのため、共有 FileSet の中の木でも結果は同じ。
+- 名前が違うファイル（cgo の cooked ファイル。`//line` が元の `x.go` を指す）は、元のファイルを pass の FileSet にパースし直して渡す。報告位置もその木から取る。読めない・パースできないファイルは、上流の `job.Parse` と同じく飛ばす。
+- load がファイルを落とした場合（`pkg.errors` が空でない、または木の数が `compiled_go_files` と違う）は、従来どおり全部ディスクから読む。
+
+**挙動の修正（上流の移植）**: guff は cgo package で cooked ファイル（build cache の `…-d`）を読んでいました。そのため、行番号は cooked ファイルの行になり、相手のパスは build cache の絶対パスになっていました。node_exporter（`collector/thermal_darwin*.go`）では、上流に無い finding が 2 件出ていました。
+
+**fixture**: golden case `dupl-loaded-ast`（10 keys、2.16.0）。形は 2 つの package に分けました。`p` には、同じ pass の 2 ファイル目（共有 FileSet の 0 でない base）、テスト variant、外部テスト package、build tag で外れたファイルを入れています。`cg` には、cgo ファイルと同じ package の通常ファイルを入れています。main は missing 3・extra 3（cg の 3 件すべて）、新版は 10/10 です。単体テスト `parsed_sources_in_a_shared_fileset_match_reading_from_disk` では、先に別ファイルを入れた共有 FileSet に木を置き、`run` とディスクから読んだ結果が一致することを確かめています（`order` の 4 形と `loaded-ast/p`）。
+
+**実測**（instructions retired、`./...`、`--no-cache`、release ビルド 2 本、交互に）:
+
+| target / config | main | after | Δ |
+|---|---:|---:|---:|
+| gitea、repo の config（4 回） | 107.72〜108.18G | 103.16〜103.22G | **−4.2%**（cycles 41.8〜42.3G → 39.7〜40.1G、wall 2.26s → 2.22s） |
+| gitea、dupl だけ（threshold 50） | 38.68〜38.79G | 33.99〜34.00G | **−12.1%**（peak RSS 1049〜1057 → 1018〜1021 MiB） |
+| gitea、repo の config、`-j 1` | 106.27〜106.35G | 101.62〜101.63G | −4.4%（peak RSS 1248〜1252 → 1230〜1234 MiB） |
+| controller-runtime、repo の config | 19.71〜19.82G | 19.05〜19.09G | −3.4%（peak RSS 中立） |
+
+出力はすべてバイト一致しました。gitea の repo config では、既定の並列度で peak RSS が 1451〜1491 → 1527〜1565 MiB（+5%）と一貫して増えました。`-j 1` では −1.3% で、dupl だけの config でも −3% です。dupl が速く終わる分、同時に生きる package が増えるスケジューリングの効果と見ています（この PR で確保量は増えていない）。
+
+**同一性**: corpus 22 repo で、dupl だけの config（threshold 50、`max-same-issues: 0`、`--no-cache`）を main と比べました。21 repo がバイト一致です（計約 37 万行）。cgo を持つ ollama・podman・tetragon・tailscale も一致しました。違ったのは node_exporter だけで、上の 2 件が消えました。node_exporter は上流 2.16.0 の出力（9 件）とも一致しています。
+
+**既存の差（この PR では変えていない）**: load がファイルを落とした package（構文エラー）では、guff は従来どおり全部をディスクから読みます。パースできないファイルがあると、dupl 全体がエラーになります。上流の `job.Parse` は、そのファイルを log して飛ばします。golangci が構文エラーの package で dupl を走らせるかどうかは測っていません。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

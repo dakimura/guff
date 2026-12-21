@@ -14,7 +14,7 @@ mod suffixtree;
 mod syntax;
 
 pub use dupl::{analyzer as dupl, Options};
-pub use engine::{run, CloneLoc, DuplIssue, DEFAULT_THRESHOLD};
+pub use engine::{run, run_sources, CloneLoc, Source, DuplIssue, DEFAULT_THRESHOLD};
 
 use guff_analysis::Analyzer;
 

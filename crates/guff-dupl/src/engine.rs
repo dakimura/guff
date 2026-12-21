@@ -28,24 +28,56 @@ pub struct DuplIssue {
     pub to: CloneLoc,
 }
 
+/// One input file of [`run_sources`].
+pub enum Source<'a> {
+    /// Read and parse the file, as upstream's `syntax/golang.Parse` does
+    /// (`parser.ParseFile(fset, filename, nil, 0)`).
+    Path(&'a Path),
+    /// A syntax tree the caller already parsed from this file's bytes on disk
+    /// with an equivalent mode. The transform reads only node kinds and byte
+    /// offsets (no comments, no object resolution), so the tree of the load
+    /// gives the same nodes as parsing the file again.
+    Parsed {
+        path: &'a Path,
+        fset: &'a FileSet,
+        file: &'a File,
+    },
+}
+
 /// Run dupl on the given source files.
 pub fn run(paths: &[&Path], threshold: i32) -> Result<Vec<DuplIssue>, std::io::Error> {
+    let sources: Vec<Source<'_>> = paths.iter().map(|p| Source::Path(p)).collect();
+    run_sources(&sources, threshold)
+}
+
+/// Run dupl on files that are either read from disk or already parsed.
+pub fn run_sources(sources: &[Source<'_>], threshold: i32) -> Result<Vec<DuplIssue>, std::io::Error> {
     let mut data: Vec<SyntaxNode> = Vec::new();
     let mut stream: Vec<usize> = Vec::new();
     // The suffix tree only reads `Token::val` (the node type), so it gets the
     // bare `i32`s; `data` keeps the rest for the unit search.
     let mut tree: STree<i32> = STree::new();
 
-    for path in paths {
-        let src = fs::read_to_string(path)?;
-        let fset = FileSet::new();
-        let name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("input.go");
-        let file = guff::parser::parse_file(&fset, name, src.as_bytes(), guff::parser::Mode::NONE)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
-        ingest_file(&mut data, &mut stream, &mut tree, &fset, path, &file);
+    for source in sources {
+        match *source {
+            Source::Path(path) => {
+                let src = fs::read_to_string(path)?;
+                let fset = FileSet::new();
+                let name = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("input.go");
+                let file =
+                    guff::parser::parse_file(&fset, name, src.as_bytes(), guff::parser::Mode::NONE)
+                        .map_err(|e| {
+                            std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())
+                        })?;
+                ingest_file(&mut data, &mut stream, &mut tree, &fset, path, &file);
+            }
+            Source::Parsed { path, fset, file } => {
+                ingest_file(&mut data, &mut stream, &mut tree, fset, path, file);
+            }
+        }
     }
 
     let sentinel = SyntaxNode::new(-1, Rc::from(""), 0, 0);
@@ -200,6 +232,58 @@ mod engine_tests {
         assert_eq!(issues("v2"), vec![]);
         assert_eq!(issues("v3"), clone);
         assert_eq!(issues("v4"), vec![]);
+    }
+
+    /// The analyzer hands the engine the load's trees, which all live in one
+    /// shared FileSet: every file after the first starts at a non-zero base,
+    /// and a file parsed earlier (`pad.go`) shifts even the first. The nodes'
+    /// offsets must be file-relative, so the result is exactly the one of
+    /// reading each file from disk. Fixtures: every `order` variant (v1/v3
+    /// report, v2/v4 do not) and the cross-file `loaded-ast/p` pair.
+    #[test]
+    fn parsed_sources_in_a_shared_fileset_match_reading_from_disk() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/testdata/dupl");
+        let mut sets: Vec<Vec<std::path::PathBuf>> = ["v1", "v2", "v3", "v4"]
+            .iter()
+            .map(|v| {
+                ["a1.go", "a2.go", "u1.go", "u2.go"]
+                    .iter()
+                    .map(|f| root.join("order").join(v).join(f))
+                    .collect()
+            })
+            .collect();
+        sets.push(vec![root.join("loaded-ast/p/a.go"), root.join("loaded-ast/p/b.go")]);
+
+        let mut reported = 0;
+        for files in &sets {
+            let refs: Vec<&Path> = files.iter().map(|p| p.as_path()).collect();
+            let from_disk = run(&refs, 30).expect("run");
+
+            let fset = FileSet::new();
+            guff::parser::parse_file(&fset, "pad.go", b"package pad\n\nvar x = 1\n", guff::parser::Mode::NONE)
+                .expect("parse pad");
+            let trees: Vec<File> = files
+                .iter()
+                .map(|p| {
+                    let src = fs::read(p).expect("read");
+                    guff::parser::parse_file(&fset, &p.to_string_lossy(), &src, guff::parser::Mode::NONE)
+                        .expect("parse")
+                })
+                .collect();
+            let sources: Vec<Source<'_>> = files
+                .iter()
+                .zip(&trees)
+                .map(|(path, file)| Source::Parsed {
+                    path: path.as_path(),
+                    fset: &fset,
+                    file,
+                })
+                .collect();
+            let parsed = run_sources(&sources, 30).expect("run_sources");
+            assert_eq!(parsed, from_disk, "{files:?}");
+            reported += from_disk.len();
+        }
+        assert!(reported > 0, "no fixture reported anything");
     }
 
     #[test]
