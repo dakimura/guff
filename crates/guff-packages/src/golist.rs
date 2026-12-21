@@ -1613,7 +1613,7 @@ fn peek_native_cached_graph(cfg: &Config, patterns: &[String]) -> Option<PeekedG
     ) {
         return None;
     }
-    let mut cached = crate::native_cache::try_load(cfg, patterns)?;
+    let mut cached = crate::native_cache::try_load(cfg, patterns, false)?;
     if cached.packages.is_empty() || cached.roots.is_empty() {
         return None;
     }

@@ -112,7 +112,12 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // giving each its own stub `Package` another 2ms; the stubs are now one per
 // distinct id, shared by every importer (`connect_imports` only reads their
 // `id` and replaces them).
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v11";
+//
+// v12: the graph carries the listing-relevant state of every `.go` file in
+// the main modules' package directories ([`CachedDir`]). The key holds only
+// file *names*, so an edit that added an import used to be served the graph
+// from before it, with the new import and its package missing.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v12";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -127,6 +132,29 @@ struct CachedGraph {
     /// `CachedPackage::imports` string.
     dep_width: u8,
     packages: Vec<CachedPackage>,
+    /// What the lister read from each `.go` file of the package directories
+    /// under the module (or its workspace), checked by [`validate_local`] on
+    /// every load.
+    #[serde(default)]
+    local: Vec<CachedDir>,
+}
+
+/// One main-module package directory: every `.go` file in it, by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct CachedDir {
+    dir: String,
+    /// Sorted by name.
+    files: Vec<CachedFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct CachedFile {
+    name: String,
+    size: u64,
+    /// Modification time, nanoseconds since the epoch.
+    mtime: u64,
+    /// [`listing_signature`] of the file.
+    sig: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -187,7 +215,10 @@ fn peek_allowed() -> bool {
     true
 }
 
-pub(crate) fn try_load(cfg: &Config, patterns: &[String]) -> Option<DriverResponse> {
+/// `validate: false` is for the speculative peek only: a graph it guesses
+/// from is checked against the authoritative one before anything uses it
+/// (`SpeculativeSeed::matches`), so it need not pay for the file check.
+pub(crate) fn try_load(cfg: &Config, patterns: &[String], validate: bool) -> Option<DriverResponse> {
     if !peek_allowed() {
         return None;
     }
@@ -204,9 +235,177 @@ pub(crate) fn try_load(cfg: &Config, patterns: &[String]) -> Option<DriverRespon
     if cached.version != NATIVE_LIST_CACHE_VERSION {
         return None;
     }
-    // Invalidation is the cache key (go.mod / .go name set / env). No per-file
-    // existence walk — that would dominate the warm hit path.
+    // The key covers go.mod, the env and the `.go` name set under the
+    // patterns. Edits to the files the lister read are checked here: a stat
+    // per file, and a re-read only of a file whose size or time moved.
+    let mut cached = cached;
+    if !validate {
+        return cached.into_driver_response(cfg);
+    }
+    match validate_local(&cached.local)? {
+        Fresh::Unchanged => {}
+        Fresh::Restat(local) => {
+            // Same listing, new stats: store them, so the next run does not
+            // read the edited files again.
+            cached.local = local;
+            if cache_enabled(cfg) {
+                if let Ok(bytes) = serde_json::to_vec(&cached) {
+                    let tmp = path.with_extension("tmp");
+                    if std::fs::write(&tmp, bytes).is_ok() {
+                        let _ = std::fs::rename(&tmp, &path);
+                    }
+                }
+            }
+        }
+    }
     cached.into_driver_response(cfg)
+}
+
+enum Fresh {
+    Unchanged,
+    /// Some file was touched without changing what the lister reads from it.
+    Restat(Vec<CachedDir>),
+}
+
+/// Whether the main-module files still read as they did when the graph was
+/// listed; `None` when one does not (or a `.go` file came or went).
+fn validate_local(local: &[CachedDir]) -> Option<Fresh> {
+    let checked: Vec<Option<CachedDir>> = local
+        .iter()
+        .map(|d| -> Option<Option<CachedDir>> {
+            let dir = Path::new(&d.dir);
+            let names = go_file_names(dir)?;
+            if names.len() != d.files.len() || names.iter().zip(&d.files).any(|(n, f)| *n != f.name) {
+                return None;
+            }
+            let mut refreshed: Option<Vec<CachedFile>> = None;
+            for (i, f) in d.files.iter().enumerate() {
+                let (size, mtime) = stat(&dir.join(&f.name))?;
+                if size == f.size && mtime == f.mtime {
+                    continue;
+                }
+                let now = snapshot_file(dir, &f.name)?;
+                if now.sig != f.sig {
+                    return None;
+                }
+                refreshed.get_or_insert_with(|| d.files.clone())[i] = now;
+            }
+            Some(refreshed.map(|files| CachedDir { dir: d.dir.clone(), files }))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if checked.iter().all(Option::is_none) {
+        return Some(Fresh::Unchanged);
+    }
+    Some(Fresh::Restat(
+        checked
+            .into_iter()
+            .zip(local)
+            .map(|(new, old)| new.unwrap_or_else(|| old.clone()))
+            .collect(),
+    ))
+}
+
+/// The `.go` file names in `dir`, sorted.
+fn go_file_names(dir: &Path) -> Option<Vec<String>> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".go"))
+        .collect();
+    names.sort();
+    Some(names)
+}
+
+fn stat(path: &Path) -> Option<(u64, u64)> {
+    let md = std::fs::metadata(path).ok()?;
+    let mtime = md
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos() as u64;
+    Some((md.len(), mtime))
+}
+
+fn snapshot_file(dir: &Path, name: &str) -> Option<CachedFile> {
+    let path = dir.join(name);
+    let (size, mtime) = stat(&path)?;
+    let content = std::fs::read(&path).ok()?;
+    Some(CachedFile {
+        name: name.to_string(),
+        size,
+        mtime,
+        sig: listing_signature(&content),
+    })
+}
+
+/// A digest of what `go/build` reads from a file to list its package: the
+/// comments before `package` (build constraints, `//go:debug`), the package
+/// name, the imports, and — when it imports `embed` — the `//go:embed`
+/// patterns with their positions. A body edit leaves it alone; a file that
+/// does not scan is digested whole.
+fn listing_signature(content: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(&content[..guff_build::go_source::leading_comments_len(content)]);
+    match guff_build::go_source::parse_go_file_info(content) {
+        Ok(info) => {
+            h.update(format!("\0{}\0{}\0{:?}", info.package_name, info.imports_c, info.imports).as_bytes());
+            if info.imports.iter().any(|i| i == "embed") {
+                h.update(format!("\0{:?}", guff_build::parse_go_embeds(content)).as_bytes());
+            }
+        }
+        Err(_) => {
+            h.update(b"\0unparsed\0");
+            h.update(content);
+        }
+    }
+    hex_encode(&h.finalize()[..16])
+}
+
+/// The directory whose packages are the user's own: the workspace holding
+/// the module, or the module. Not `Module::main`, which a load that does not
+/// ask for `NEED_MODULE` leaves empty.
+fn local_root(cfg: &Config) -> Option<PathBuf> {
+    let mod_dir = find_go_mod_dir(&cfg.dir)?;
+    if mod_dir.join("go.work").is_file() {
+        return Some(mod_dir);
+    }
+    Some(find_go_work_dir_above(&mod_dir).unwrap_or(mod_dir))
+}
+
+/// The files of every package directory under `root` in `response`.
+fn snapshot_local(response: &DriverResponse, root: &Option<PathBuf>) -> Option<Vec<CachedDir>> {
+    use rayon::prelude::*;
+
+    let Some(root) = root else {
+        return Some(Vec::new());
+    };
+    // Package dirs may be the resolved path (`/private/var/…` for `/var/…`).
+    let real = std::fs::canonicalize(root).ok();
+    let mut dirs: Vec<&Path> = response
+        .packages
+        .iter()
+        .filter(|p| {
+            !p.dir.as_os_str().is_empty()
+                && (p.dir.starts_with(root) || real.as_ref().is_some_and(|r| p.dir.starts_with(r)))
+        })
+        .map(|p| p.dir.as_path())
+        .collect();
+    dirs.sort();
+    dirs.dedup();
+    dirs.par_iter()
+        .map(|dir| {
+            let files = go_file_names(dir)?
+                .iter()
+                .map(|n| snapshot_file(dir, n))
+                .collect::<Option<Vec<_>>>()?;
+            Some(CachedDir {
+                dir: dir.to_str()?.to_string(),
+                files,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn store(cfg: &Config, patterns: &[String], response: &DriverResponse) {
@@ -220,7 +419,12 @@ pub(crate) fn store(cfg: &Config, patterns: &[String], response: &DriverResponse
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let cached = CachedGraph::from_driver_response(response);
+    let mut cached = CachedGraph::from_driver_response(response);
+    // A file that cannot be read now cannot be checked later: store nothing.
+    let Some(local) = snapshot_local(response, &local_root(cfg)) else {
+        return;
+    };
+    cached.local = local;
     if let Ok(bytes) = serde_json::to_vec(&cached) {
         let _ = std::fs::write(path, bytes);
     }
@@ -664,6 +868,7 @@ impl CachedGraph {
             dep_names,
             dep_width: width,
             packages,
+            local: Vec::new(),
         }
     }
 
