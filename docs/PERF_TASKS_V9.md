@@ -4025,6 +4025,33 @@ dupl を有効にしている corpus の config は 127 本中 21 本です。
 
 **次の候補**: dupl はまだ各ファイルを読み直して `parse_file`（`Mode::NONE`）しています（package の AST とは別）。上流もファイル名から読み直しているので、cgo の cooked ファイルとの違いを測ってからにします。gitea では `fact_codec::decode_facts_into` の mutex 待ち（`__psynch_mutexwait` が CPU 重みで 5%）が上位です。これは instructions には出ないので、cycles か wall で測ります。
 
+### V9-106 — fact decoder の registry を fact ごとにロックしない（**完了 / 2026-12-21。gitea の repo config で cycles −9%・wall 約 −9%、instructions −2.7%**）
+
+V9-105 の「次の候補」と scout の案です。gitea の repo config（`--no-cache`）を samply で測ると、`fact_codec::decode_facts_into` の包含が CPU 重みで **15.7%** ありました。その内訳の 61% が registry の `Mutex` の待ちと起こし（`__psynch_mutexwait` 1.35s・`__psynch_mutexdrop` 0.40s／全 18.4s）です。
+
+**原因**: dependency の fact を importer の arena に移すたびに、`decode_facts_into` が fact 1 件ごとに `decode_fact` を呼んでいました。`decode_fact` は、プロセス全体で 1 個の `Mutex<HashMap>` を取って decoder を引きます。package 並列の全 worker が、読み取りだけのために同じロックへ並んでいました。登録（`register_fact_decoder`）は analyzer の初期化時だけです。
+
+**直し方**:
+- `decode_facts_into` の中で、fact type ごとに decoder を 1 回だけ引いてローカルに持つ（owner の解決 V9-20 と同じ形）。ロックの回数は、fact の数から型の数（数個）に減る。
+- registry を `RwLock` にする。読み手どうしは待たない。poison は中身をそのまま使う（中身は `fn` ポインタの map だけ）。
+- `decode_fact`（公開 API）は同じ挙動のまま残す。
+- 単体テストを足した。同じ型の fact が複数あるケース、decoder の無い型を skip するケース、package fact を見る。
+
+**同一性**: gitea の repo config と prometheus の repo config（`--no-cache`）は、main と出力がバイト一致しました。gitea は cold と warm（同じ `GUFF_CACHE` で 2 回）でも一致しました。fact の cache 経路は変えていません。
+
+実測（`/usr/bin/time -l`、profiling ビルド 2 本、main/new/new/main を 3 ラウンド、1 本目は捨てた）:
+
+| target / config | 指標 | main | after | Δ |
+|---|---|---:|---:|---:|
+| gitea、repo の config | cycles elapsed | 52.7〜54.2G | 48.3〜48.8G | **−9%** |
+| | instructions retired | 128.6〜129.2G | 125.3〜125.7G | −2.7% |
+| | wall | 2.90〜3.05s | 2.55〜2.77s | 約 −9% |
+| prometheus、repo の config | instructions | 53.68〜53.84G | 53.64〜53.76G | 中立 |
+
+prometheus の config は fact を持つ analyzer が少ないので、効果はありません。gitea のように staticcheck・govet の fact 系を全部有効にしている config で効きます。ロックの取り合いは instructions に出ないので、cycles と wall で判定しました（memory: contention-invisible-to-instructions-retired）。
+
+**次の候補**: `decode_facts_into` の self（0.52s）は、主に payload の `serde_json::Value` の clone と、`objectpath_object` の解決です。decoder を `fn(&Value)` にすれば clone は消えますが、9 crate の decoder の署名が変わります。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

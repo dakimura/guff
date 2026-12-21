@@ -6,7 +6,7 @@
 //! objectpath.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{OnceLock, PoisonError, RwLock};
 
 use guff_packages::TypecheckArtifacts;
 use guff_types::arena::{ObjectId, PackageId};
@@ -37,9 +37,22 @@ pub struct EncodedFact {
 
 type FactDecoder = fn(Value) -> Option<Box<dyn Fact>>;
 
-fn decoder_registry() -> &'static Mutex<HashMap<&'static str, FactDecoder>> {
-    static REG: OnceLock<Mutex<HashMap<&'static str, FactDecoder>>> = OnceLock::new();
-    REG.get_or_init(|| Mutex::new(HashMap::new()))
+/// Registered decoders by fact type name.
+///
+/// Written only while analyzers initialize, read for every decoded fact by
+/// every worker at once — an `RwLock`, so the readers do not queue behind each
+/// other (V9-106: a `Mutex` here was ~9% of gitea's CPU in lock wait/wake).
+fn decoder_registry() -> &'static RwLock<HashMap<&'static str, FactDecoder>> {
+    static REG: OnceLock<RwLock<HashMap<&'static str, FactDecoder>>> = OnceLock::new();
+    REG.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn lookup_decoder(type_name: &str) -> Option<FactDecoder> {
+    decoder_registry()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(type_name)
+        .copied()
 }
 
 /// Register a decoder for `type_name`. Safe to call multiple times (last wins).
@@ -48,15 +61,14 @@ fn decoder_registry() -> &'static Mutex<HashMap<&'static str, FactDecoder>> {
 /// `analyzer()` singleton initializer.
 pub fn register_fact_decoder(type_name: &'static str, decode: FactDecoder) {
     decoder_registry()
-        .lock()
-        .unwrap()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
         .insert(type_name, decode);
 }
 
 /// Decode a fact payload previously produced by [`Fact::encode_payload`].
 pub fn decode_fact(type_name: &str, payload: Value) -> Option<Box<dyn Fact>> {
-    let guard = decoder_registry().lock().unwrap();
-    let decode = guard.get(type_name)?;
+    let decode = lookup_decoder(type_name)?;
     decode(payload)
 }
 
@@ -130,6 +142,10 @@ pub fn decode_facts_into(
     // encoded facts carry one owner path per fact (hundreds of facts, a
     // handful of owners), so resolve each owner once per call (V9-20).
     let mut owners: HashMap<&str, Option<PackageId>> = HashMap::new();
+    // Same for decoders: hundreds of facts, a handful of fact types. Looking
+    // each fact's decoder up in the shared registry made every worker take
+    // the registry lock once per fact (V9-106).
+    let mut decoders: HashMap<&str, Option<FactDecoder>> = HashMap::new();
     for ef in encoded {
         let owner_path = if ef.pkg_path.is_empty() {
             current_pkg_path
@@ -142,7 +158,10 @@ pub fn decode_facts_into(
         let Some(pkg) = pkg else {
             continue;
         };
-        let Some(fact) = decode_fact(&ef.fact_type, ef.payload.clone()) else {
+        let decode = *decoders
+            .entry(ef.fact_type.as_str())
+            .or_insert_with(|| lookup_decoder(&ef.fact_type));
+        let Some(fact) = decode.and_then(|decode| decode(ef.payload.clone())) else {
             continue;
         };
         if ef.object_path.is_empty() {
@@ -244,5 +263,40 @@ mod tests {
         let mut fact = StringFact(String::new());
         assert!(restored.import_package_fact(arts.type_pkg, &mut fact));
         assert_eq!(fact.0, "pkg");
+    }
+
+    /// One call decodes many facts of the same type through one decoder
+    /// lookup, and still skips facts whose type has no decoder (V9-106).
+    #[test]
+    fn decode_facts_into_shares_decoder_per_type_and_skips_unknown_types() {
+        crate::facts::ensure_builtin_fact_decoders();
+        let (arts, obj) = artifacts("package p\nvar V int\nvar W int\n");
+        let pkg_path = arts.packages.get(arts.type_pkg).path().to_string();
+        let scope = arts.packages.get(arts.type_pkg).scope();
+        let w = scope_lookup(&arts.scopes, scope, "W").expect("W");
+        let fact = |object_path: &str, fact_type: &str, s: &str| EncodedFact {
+            pkg_path: String::new(),
+            object_path: object_path.to_string(),
+            fact_type: fact_type.to_string(),
+            payload: StringFact(s.into()).encode_payload(),
+        };
+        let encoded = vec![
+            fact("V", "StringFact", "v"),
+            fact("W", "NoSuchFactType", "unknown"),
+            fact("W", "StringFact", "w"),
+            fact("", "StringFact", "pkg"),
+        ];
+        let mut restored = FactStore::default();
+        decode_facts_into(&encoded, &arts, &pkg_path, &mut restored);
+
+        let mut got = StringFact(String::new());
+        assert!(restored.import_object_fact(obj, &mut got));
+        assert_eq!(got.0, "v");
+        assert!(restored.import_object_fact(w, &mut got));
+        assert_eq!(got.0, "w");
+        assert!(restored.import_package_fact(arts.type_pkg, &mut got));
+        assert_eq!(got.0, "pkg");
+        assert_eq!(restored.all_object_facts().len(), 2);
+        assert!(decode_fact("NoSuchFactType", serde_json::json!("x")).is_none());
     }
 }
