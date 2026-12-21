@@ -1,0 +1,30 @@
+# Golden case: gocritic enable-all over every shape of wrapperFunc's call,
+# comparison and strings.Cut rules, offBy1's statement-pair rules, and the way
+# preferFprint / preferStringWriter quote their captures (source text, `<...>`
+# past 95 bytes) and fix io.WriteString.
+#
+# guff had only wrapperFunc's SplitN / Replace / Add / Truncate / HandlerFunc
+# arms (matching -1 / 0 by constant value rather than as a literal) and only
+# offBy1's single-node rules. Several fixes here are rewritten to code that no
+# longer builds (`if x, y, ok = strings.Cut(s, sep); ok { ... }`): that is
+# upstream's Suggest text, byte for byte.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gocritic
+  settings:
+    gocritic:
+      enable-all: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Compare the full finding set. With uniq-by-line on, a second checker firing
+  # on an already-reported line would be dropped before we ever see it.
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

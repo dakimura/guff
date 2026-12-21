@@ -10,3 +10,5 @@ type Rectangle struct{ Min, Max Point }
 type Image interface {
 	Bounds() Rectangle
 }
+
+var ZP Point

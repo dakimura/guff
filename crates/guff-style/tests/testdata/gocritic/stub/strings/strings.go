@@ -20,3 +20,10 @@ func LastIndex(s, substr string) int            { return -1 }
 func SplitAfter(s, sep string) []string         { return nil }
 func SplitAfterN(s, sep string, n int) []string { return nil }
 func ReplaceAll(s, old, new string) string      { return s }
+
+// wrapperFunc's comparison and Map rules.
+func IndexAny(s, chars string) int                  { return -1 }
+func IndexRune(s string, r rune) int                { return -1 }
+func IndexByte(s string, c byte) int                { return -1 }
+func Map(mapping func(rune) rune, s string) string { return s }
+func Repeat(s string, count int) string            { return s }

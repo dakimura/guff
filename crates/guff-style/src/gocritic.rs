@@ -56,8 +56,6 @@
 //! golangci-lint 2.12 with `gocritic.enable-all`.
 //!
 //! DEFERRED: remaining enable-all extras (`ruleguard` DSL host),
-//! wrapperFunc's `strings.Map` / `bytes.Map` / `draw.DrawMask` /
-//! `strings.Index(…) >= 0` / `strings.Cut` arms,
 //! regexpSimplify Go-only spellings (`[][]`) / full quasilyte/regex Value parity,
 //! boolExprSimplify SkipChilds (nested dual-report) / SideEffectFree full parity,
 //! badRegexp dangling-anchor / flag edge-case full parity with quasilyte/regex,
@@ -484,8 +482,14 @@ fn call_text(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
 /// The hand-written checkers are *not* this: they use `astfmt`, which is
 /// `go/printer`. Only the ruleguard templates quote source.
 fn rule_text(pass: &Pass<'_>, e: &Expr) -> Option<String> {
+    source_between(pass, e.pos(), e.end()).or_else(|| node_text(pass, e))
+}
+
+/// The source bytes in `[pos, end)` of the file holding them, if both ends lie
+/// in one file of the pass and the bytes are UTF-8.
+fn source_between(pass: &Pass<'_>, pos: Pos, end: Pos) -> Option<String> {
     let fset = pass.fset();
-    let (start, end) = (fset.position(e.pos()), fset.position(e.end()));
+    let (start, end) = (fset.position(pos), fset.position(end));
     if start.filename == end.filename && end.offset >= start.offset {
         for (i, f) in pass.files().iter().enumerate() {
             if fset.position(f.pos()).filename != start.filename {
@@ -519,7 +523,7 @@ fn rule_text(pass: &Pass<'_>, e: &Expr) -> Option<String> {
             break;
         }
     }
-    node_text(pass, e)
+    None
 }
 
 fn expr_text(expr: &Expr) -> Option<String> {
@@ -2305,6 +2309,113 @@ fn check_off_by1_slice(slice: &guff::ast::SliceExpr, pending: &mut Pending) {
     );
 }
 
+/// upstream `offBy1`'s second and third rules, on a statement list:
+///
+/// ```text
+/// m.Match(
+///     `$i := strings.Index($s, $_); $_ := $slicing[$i:]`,
+///     `$i := strings.Index($s, $_); $_ = $slicing[$i:]`,
+///     `$i := bytes.Index($s, $_); $_ := $slicing[$i:]`,
+///     `$i := bytes.Index($s, $_); $_ = $slicing[$i:]`).
+///     Where(m["s"].Text == m["slicing"].Text).
+///     Report(`Index() can return -1; maybe you wanted to do $s[$i+1:]`).
+///     At(m["slicing"])
+/// // and the same four with `$slicing[:$i]`, reporting `$s[:$i+1]`
+/// ```
+///
+/// The two statements are adjacent (no `$*_` between them). Each alternative
+/// is its own rule and reports every match in the list, resuming after the
+/// matched pair. `Text` is the source as written, so `(s)[:i]` after
+/// `strings.Index(s, …)` does not match. guff had only the fourth rule
+/// ([`check_off_by1_slice`]).
+fn check_off_by1_list(pass: &Pass<'_>, stmts: &[Stmt], pending: &mut Pending) {
+    if stmts.len() < 2 || !stmts.iter().any(|s| matches!(s, Stmt::AssignStmt(a) if a.tok == Some(Token::DEFINE))) {
+        return;
+    }
+    // `$i := strings.Index($s, $_)` / `bytes.Index` → `(pkg, $i, $s)`.
+    let index_def = |stmt: &'_ Stmt| -> Option<(&'static str, Expr, Expr)> {
+        let Stmt::AssignStmt(a) = stmt else {
+            return None;
+        };
+        if a.tok != Some(Token::DEFINE) || a.lhs.len() != 1 || a.rhs.len() != 1 {
+            return None;
+        }
+        let Expr::CallExpr(call) = &a.rhs[0] else {
+            return None;
+        };
+        if call.args.len() != 2 || call.ellipsis.is_valid() || !is_bare_pkg_selector_call(call) {
+            return None;
+        }
+        let pkg = match CallName::new(call).get(pass)? {
+            "strings.Index" => "strings",
+            "bytes.Index" => "bytes",
+            _ => return None,
+        };
+        Some((pkg, a.lhs[0].clone(), call.args[0].clone()))
+    };
+    // `$_ := $slicing[$i:]` / `$_ = $slicing[:$i]` → `($slicing, tok, from)`.
+    let slicing = |stmt: &'_ Stmt, i: &Expr| -> Option<(Expr, Token, bool)> {
+        let Stmt::AssignStmt(a) = stmt else {
+            return None;
+        };
+        let tok = a.tok?;
+        if !matches!(tok, Token::DEFINE | Token::ASSIGN) || a.lhs.len() != 1 || a.rhs.len() != 1 {
+            return None;
+        }
+        let Expr::SliceExpr(se) = &a.rhs[0] else {
+            return None;
+        };
+        if se.slice3 {
+            return None;
+        }
+        let from = match (se.low.as_deref(), se.high.as_deref()) {
+            (Some(low), None) if astequal_expr(low, i) => true,
+            (None, Some(high)) if astequal_expr(high, i) => false,
+            _ => return None,
+        };
+        Some(((*se.x).clone(), tok, from))
+    };
+    // One rule per (pkg, tok, from): each walks the list on its own.
+    for from_rule in [true, false] {
+        for pkg_rule in ["strings", "bytes"] {
+            for tok_rule in [Token::DEFINE, Token::ASSIGN] {
+                let mut at = 0;
+                while at + 1 < stmts.len() {
+                    let found = (at..stmts.len() - 1).find_map(|k| {
+                        let (pkg, i, s) = index_def(&stmts[k])?;
+                        if pkg != pkg_rule {
+                            return None;
+                        }
+                        let (x, tok, from) = slicing(&stmts[k + 1], &i)?;
+                        if tok != tok_rule || from != from_rule {
+                            return None;
+                        }
+                        let s_t = rule_text(pass, &s)?;
+                        let i_t = rule_text(pass, &i)?;
+                        (rule_text(pass, &x)? == s_t).then_some((k, x, s_t, i_t))
+                    });
+                    let Some((k, x, s_t, i_t)) = found else {
+                        break;
+                    };
+                    let (s_t, i_t) = (ruleguard_truncate(&s_t), ruleguard_truncate(&i_t));
+                    let suggest = if from_rule {
+                        format!("{s_t}[{i_t}+1:]")
+                    } else {
+                        format!("{s_t}[:{i_t}+1]")
+                    };
+                    report(
+                        pending,
+                        x.pos().0 as u32,
+                        "offBy1",
+                        format!("Index() can return -1; maybe you wanted to do {suggest}"),
+                    );
+                    at = k + 2;
+                }
+            }
+        }
+    }
+}
+
 fn type_assert_matches(assert: &TypeAssertExpr, want_x: &Expr, want_ty: &Expr) -> bool {
     assert.ty.as_ref().is_some_and(|t| exprs_equal(t, want_ty)) && exprs_equal(&assert.x, want_x)
 }
@@ -2796,50 +2907,127 @@ fn is_bytes_splitn_literal_form(call: &CallExpr) -> bool {
     matches!(inner, Expr::BasicLit(lit) if lit.value == "\".\"")
 }
 
+/// gogrep's non-strict literal match (`literalValue` in gogrep v0.5.0): an
+/// integer `BasicLit` compares by its `strconv.ParseInt(lit, 0, 64)` value, so
+/// `0x0` matches the pattern `0`. A negative pattern literal is
+/// `UnaryExpr(SUB, lit)`, so `-1` matches `- 1` and `-0x1`. Nothing else
+/// matches: not a named constant, a parenthesised literal, or `-(1)`. This is
+/// narrower than "the expression's constant value": the rules are syntax.
+fn gogrep_int_lit(expr: &Expr, want: i64) -> bool {
+    fn lit_value(expr: &Expr) -> Option<i64> {
+        let Expr::BasicLit(lit) = expr else {
+            return None;
+        };
+        if lit.kind != Some(Token::INT) {
+            return None;
+        }
+        let digits = lit.value.replace('_', "");
+        let lower = digits.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("0x") {
+            i64::from_str_radix(rest, 16).ok()
+        } else if let Some(rest) = lower.strip_prefix("0o") {
+            i64::from_str_radix(rest, 8).ok()
+        } else if let Some(rest) = lower.strip_prefix("0b") {
+            i64::from_str_radix(rest, 2).ok()
+        } else if lower.len() > 1 && lower.starts_with('0') {
+            i64::from_str_radix(&lower[1..], 8).ok()
+        } else {
+            lower.parse::<i64>().ok()
+        }
+    }
+    if want >= 0 {
+        return lit_value(expr) == Some(want);
+    }
+    match expr {
+        Expr::UnaryExpr(u) if u.op == Token::SUB => lit_value(&u.x) == Some(-want),
+        _ => false,
+    }
+}
+
+/// ruleguard's `truncateText` with go-critic's `TruncateLen: 100`: a captured
+/// node rendered into a **message** longer than 95 bytes keeps its first 47
+/// and last 48 bytes around `<...>`. A suggestion (the fix text) is rendered
+/// untruncated. The cut is by byte, as upstream's is.
+fn ruleguard_truncate(text: &str) -> String {
+    const MAX_LEN: usize = 100;
+    const PLACEHOLDER: &str = "<...>";
+    let bytes = text.as_bytes();
+    if bytes.len() <= MAX_LEN - PLACEHOLDER.len() {
+        return text.to_string();
+    }
+    let max = MAX_LEN - PLACEHOLDER.len();
+    let left = max / 2;
+    let right = max % 2 + left;
+    let mut out = String::from_utf8_lossy(&bytes[..left]).into_owned();
+    out.push_str(PLACEHOLDER);
+    out.push_str(&String::from_utf8_lossy(&bytes[bytes.len() - right..]));
+    out
+}
+
+/// A rule's called function written `pkg.F`, which gogrep compiles to a
+/// package-resolved selector (`compileSymbol`): the selector's operand must be
+/// a bare identifier — `(strings.Map)(…)` is a `ParenExpr` and never matches.
+/// Which package the identifier names is left to the resolved call name.
+fn is_bare_pkg_selector_call(call: &CallExpr) -> bool {
+    matches!(call.fun.as_ref(), Expr::SelectorExpr(sel) if matches!(sel.x.as_ref(), Expr::Ident(_)))
+}
+
+/// `$x.Sel` in a rule argument where `$x` is written as a name (`unicode`,
+/// `image`): gogrep compiles it as a plain identifier, so it matches the
+/// **text** — `u.ToTitle` under `import u "unicode"` does not match, and a local
+/// variable named `unicode` does.
+fn is_ident_selector(expr: &Expr, x: &str, sel_name: &str) -> bool {
+    matches!(expr, Expr::SelectorExpr(sel)
+        if sel.sel.name == sel_name && matches!(sel.x.as_ref(), Expr::Ident(id) if id.name == x))
+}
+
 fn check_wrapper_func(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
     let Some(name) = name.get(pass) else {
         return;
     };
+    // `Report("use … method in `$$`")`: `$$` is the whole match, as written,
+    // truncated the way every ruleguard message capture is.
+    let whole = |fallback: &str| ruleguard_truncate(&call_text(pass, call).unwrap_or_else(|| fallback.into()));
     // Method-style: x.Add(-1) / x.Truncate(0) — only on the concrete types
     // upstream wrapperFunc matches (`sync.WaitGroup`, `bytes.Buffer`).
     if let Expr::SelectorExpr(sel) = call.fun.as_ref() {
         if sel.sel.name == "Add"
             && call.args.len() == 1
-            && (code::is_integer_constant(pass, &call.args[0], -1) || is_int_lit(&call.args[0], -1))
+            && gogrep_int_lit(&call.args[0], -1)
             && type_is_sync_wait_group(pass, &sel.x)
         {
-            let whole = call_text(pass, call).unwrap_or_else(|| "Add(-1)".into());
             report(
                 pending,
                 call.fun.pos().0 as u32,
                 "wrapperFunc",
-                format!("use WaitGroup.Done method in `{whole}`"),
+                format!("use WaitGroup.Done method in `{}`", whole("Add(-1)")),
             );
             return;
         }
         if sel.sel.name == "Truncate"
             && call.args.len() == 1
-            && (code::is_integer_constant(pass, &call.args[0], 0) || is_int_lit(&call.args[0], 0))
+            && gogrep_int_lit(&call.args[0], 0)
             && type_is_bytes_buffer(pass, &sel.x)
         {
-            let whole = call_text(pass, call).unwrap_or_else(|| "Truncate(0)".into());
             report(
                 pending,
                 call.fun.pos().0 as u32,
                 "wrapperFunc",
-                format!("use Buffer.Reset method in `{whole}`"),
+                format!("use Buffer.Reset method in `{}`", whole("Truncate(0)")),
             );
             return;
         }
+    }
+    if !is_bare_pkg_selector_call(call) {
+        return;
     }
     match name {
         // `strings.SplitN($_, $_, -1)` is a general pattern upstream, but the
         // bytes twin is written `bytes.SplitN(b, []byte("."), -1)` — literal
         // identifiers, so it only ever fires on that exact spelling.
         "strings.SplitN" | "bytes.SplitN"
-            if call.args.len() >= 3
-                && (code::is_integer_constant(pass, &call.args[2], -1)
-                    || is_int_lit(&call.args[2], -1))
+            if call.args.len() == 3
+                && gogrep_int_lit(&call.args[2], -1)
                 && (name == "strings.SplitN" || is_bytes_splitn_literal_form(call)) =>
         {
             let pkg = if name.starts_with("bytes") {
@@ -2847,30 +3035,24 @@ fn check_wrapper_func(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pen
             } else {
                 "strings"
             };
-            let whole = call_text(pass, call).unwrap_or_else(|| format!("{name}(..., -1)"));
             report(
                 pending,
                 call.fun.pos().0 as u32,
                 "wrapperFunc",
-                format!("use {pkg}.Split method in `{whole}`"),
+                format!("use {pkg}.Split method in `{}`", whole(&format!("{name}(..., -1)"))),
             );
         }
-        "strings.Replace" | "bytes.Replace"
-            if call.args.len() >= 4
-                && (code::is_integer_constant(pass, &call.args[3], -1)
-                    || is_int_lit(&call.args[3], -1)) =>
-        {
+        "strings.Replace" | "bytes.Replace" if call.args.len() == 4 && gogrep_int_lit(&call.args[3], -1) => {
             let pkg = if name.starts_with("bytes") {
                 "bytes"
             } else {
                 "strings"
             };
-            let whole = call_text(pass, call).unwrap_or_else(|| format!("{name}(..., -1)"));
             report(
                 pending,
                 call.fun.pos().0 as u32,
                 "wrapperFunc",
-                format!("use {pkg}.ReplaceAll method in `{whole}`"),
+                format!("use {pkg}.ReplaceAll method in `{}`", whole(&format!("{name}(..., -1)"))),
             );
         }
         "http.HandlerFunc"
@@ -2880,17 +3062,361 @@ fn check_wrapper_func(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pen
                     Some("http.NotFound")
                 ) =>
         {
-            let whole =
-                call_text(pass, call).unwrap_or_else(|| "http.HandlerFunc(http.NotFound)".into());
             report(
                 pending,
                 call.fun.pos().0 as u32,
                 "wrapperFunc",
-                format!("use http.NotFoundHandler method in `{whole}`"),
+                format!(
+                    "use http.NotFoundHandler method in `{}`",
+                    whole("http.HandlerFunc(http.NotFound)")
+                ),
+            );
+        }
+        // `strings.Map(unicode.ToTitle, $_)`, and `bytes.Map` with ToUpper,
+        // ToLower and ToTitle (upstream has no `strings.Map(unicode.ToUpper)`
+        // or `ToLower` rule).
+        "strings.Map" | "bytes.Map" if call.args.len() == 2 => {
+            let (pkg, funcs): (&str, &[&str]) = if name == "strings.Map" {
+                ("strings", &["ToTitle"])
+            } else {
+                ("bytes", &["ToUpper", "ToLower", "ToTitle"])
+            };
+            let Some(func) = funcs.iter().find(|f| is_ident_selector(&call.args[0], "unicode", f)) else {
+                return;
+            };
+            report(
+                pending,
+                call.fun.pos().0 as u32,
+                "wrapperFunc",
+                format!("use {pkg}.{func} method in `{}`", whole(&format!("{name}(unicode.{func}, ...)"))),
+            );
+        }
+        // `draw.DrawMask($_, $_, $_, $_, nil, image.Point{}, $_)`.
+        "image/draw.DrawMask"
+            if call.args.len() == 7
+                && matches!(&call.args[4], Expr::Ident(id) if id.name == "nil")
+                && matches!(&call.args[5], Expr::CompositeLit(lit)
+                    if lit.elts.is_empty()
+                        && lit.ty.as_deref().is_some_and(|t| is_ident_selector(t, "image", "Point"))) =>
+        {
+            report(
+                pending,
+                call.fun.pos().0 as u32,
+                "wrapperFunc",
+                format!("use draw.Draw method in `{}`", whole("draw.DrawMask(...)")),
             );
         }
         _ => {}
     }
+}
+
+/// wrapperFunc's suggest-only rules on a comparison:
+/// `strings.Index($s1, $s2) >= 0` and `… != -1` → `strings.Contains($s1, $s2)`,
+/// likewise `IndexAny` → `ContainsAny`, `IndexRune` → `ContainsRune`, and the
+/// `bytes` twins. The finding sits on the comparison and its fix replaces it.
+fn check_wrapper_func_contains(pass: &Pass<'_>, bin: &BinaryExpr, pending: &mut Pending) {
+    let want = match bin.op {
+        Token::GEQ => 0,
+        Token::NEQ => -1,
+        _ => return,
+    };
+    if !gogrep_int_lit(&bin.y, want) {
+        return;
+    }
+    let Expr::CallExpr(call) = bin.x.as_ref() else {
+        return;
+    };
+    if call.args.len() != 2 || call.ellipsis.is_valid() || !is_bare_pkg_selector_call(call) {
+        return;
+    }
+    let Some(name) = CallName::new(call).get(pass).map(str::to_string) else {
+        return;
+    };
+    let (pkg, func) = match name.as_str() {
+        "strings.Index" => ("strings", "Contains"),
+        "strings.IndexAny" => ("strings", "ContainsAny"),
+        "strings.IndexRune" => ("strings", "ContainsRune"),
+        "bytes.Index" => ("bytes", "Contains"),
+        "bytes.IndexAny" => ("bytes", "ContainsAny"),
+        "bytes.IndexRune" => ("bytes", "ContainsRune"),
+        _ => return,
+    };
+    let (Some(a), Some(b)) = (rule_text(pass, &call.args[0]), rule_text(pass, &call.args[1])) else {
+        return;
+    };
+    report_fix(
+        pending,
+        bin.x.pos().0 as u32,
+        "wrapperFunc",
+        format!("suggestion: {pkg}.{func}({}, {})", ruleguard_truncate(&a), ruleguard_truncate(&b)),
+        bin.x.pos().0 as u32,
+        bin.y.end().0 as u32,
+        format!("{pkg}.{func}({a}, {b})"),
+    );
+}
+
+/// gogrep's capture equality (`equalNodes` → go-toolsmith `astequal.Expr`):
+/// structural, positions ignored, parentheses kept. A form this does not
+/// spell out compares unequal, which can only drop a match.
+fn astequal_expr(a: &Expr, b: &Expr) -> bool {
+    let opt = |a: &Option<Box<Expr>>, b: &Option<Box<Expr>>| match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => astequal_expr(a, b),
+        _ => false,
+    };
+    match (a, b) {
+        (Expr::Ident(x), Expr::Ident(y)) => x.name == y.name,
+        (Expr::BasicLit(x), Expr::BasicLit(y)) => x.kind == y.kind && x.value == y.value,
+        (Expr::SelectorExpr(x), Expr::SelectorExpr(y)) => {
+            x.sel.name == y.sel.name && astequal_expr(&x.x, &y.x)
+        }
+        (Expr::ParenExpr(x), Expr::ParenExpr(y)) => astequal_expr(&x.x, &y.x),
+        (Expr::StarExpr(x), Expr::StarExpr(y)) => astequal_expr(&x.x, &y.x),
+        (Expr::UnaryExpr(x), Expr::UnaryExpr(y)) => x.op == y.op && astequal_expr(&x.x, &y.x),
+        (Expr::BinaryExpr(x), Expr::BinaryExpr(y)) => {
+            x.op == y.op && astequal_expr(&x.x, &y.x) && astequal_expr(&x.y, &y.y)
+        }
+        (Expr::CallExpr(x), Expr::CallExpr(y)) => {
+            x.ellipsis.is_valid() == y.ellipsis.is_valid()
+                && x.args.len() == y.args.len()
+                && astequal_expr(&x.fun, &y.fun)
+                && x.args.iter().zip(&y.args).all(|(a, b)| astequal_expr(a, b))
+        }
+        (Expr::IndexExpr(x), Expr::IndexExpr(y)) => {
+            astequal_expr(&x.x, &y.x) && astequal_expr(&x.index, &y.index)
+        }
+        (Expr::SliceExpr(x), Expr::SliceExpr(y)) => {
+            x.slice3 == y.slice3
+                && astequal_expr(&x.x, &y.x)
+                && opt(&x.low, &y.low)
+                && opt(&x.high, &y.high)
+                && opt(&x.max, &y.max)
+        }
+        (Expr::TypeAssertExpr(x), Expr::TypeAssertExpr(y)) => {
+            astequal_expr(&x.x, &y.x) && opt(&x.ty, &y.ty)
+        }
+        _ => false,
+    }
+}
+
+/// What `$i := strings.Index($s, $sep)` captured.
+struct CutIndex<'a> {
+    i: &'a Expr,
+    s: &'a Expr,
+    sep: &'a Expr,
+}
+
+/// `$i := strings.Index($s, $sep)`: a one-to-one `:=` whose right side is a
+/// two-argument, non-variadic call to `strings.Index` written `pkg.Index`.
+fn cut_index_stmt<'a>(pass: &Pass<'_>, stmt: &'a Stmt) -> Option<CutIndex<'a>> {
+    let Stmt::AssignStmt(a) = stmt else {
+        return None;
+    };
+    if a.tok != Some(Token::DEFINE) || a.lhs.len() != 1 || a.rhs.len() != 1 {
+        return None;
+    }
+    let Expr::CallExpr(call) = &a.rhs[0] else {
+        return None;
+    };
+    if call.args.len() != 2 || call.ellipsis.is_valid() || !is_bare_pkg_selector_call(call) {
+        return None;
+    }
+    if CallName::new(call).get(pass) != Some("strings.Index") {
+        return None;
+    }
+    Some(CutIndex { i: &a.lhs[0], s: &call.args[0], sep: &call.args[1] })
+}
+
+/// `$s[:$i]`.
+fn is_cut_head(e: &Expr, ix: &CutIndex<'_>) -> bool {
+    matches!(e, Expr::SliceExpr(se)
+        if se.low.is_none() && !se.slice3
+            && se.high.as_deref().is_some_and(|h| astequal_expr(h, ix.i))
+            && astequal_expr(&se.x, ix.s))
+}
+
+/// `$s[$i+1:]`.
+fn is_cut_tail(e: &Expr, ix: &CutIndex<'_>) -> bool {
+    matches!(e, Expr::SliceExpr(se)
+        if se.high.is_none() && !se.slice3
+            && astequal_expr(&se.x, ix.s)
+            && matches!(se.low.as_deref(), Some(Expr::BinaryExpr(b))
+                if b.op == Token::ADD && astequal_expr(&b.x, ix.i) && gogrep_int_lit(&b.y, 1)))
+}
+
+/// `$x, $y = $s[:$i], $s[$i+1:]` → `($x, $y)`.
+fn cut_tuple_assign<'a>(stmt: &'a Stmt, ix: &CutIndex<'_>) -> Option<(&'a Expr, &'a Expr)> {
+    let Stmt::AssignStmt(a) = stmt else {
+        return None;
+    };
+    if a.tok != Some(Token::ASSIGN) || a.lhs.len() != 2 || a.rhs.len() != 2 {
+        return None;
+    }
+    (is_cut_head(&a.rhs[0], ix) && is_cut_tail(&a.rhs[1], ix)).then(|| (&a.lhs[0], &a.lhs[1]))
+}
+
+/// `$x = $s[:$i]` (`head`) or `$y = $s[$i+1:]` (`!head`) → the left side.
+fn cut_single_assign<'a>(stmt: &'a Stmt, ix: &CutIndex<'_>, head: bool) -> Option<&'a Expr> {
+    let Stmt::AssignStmt(a) = stmt else {
+        return None;
+    };
+    if a.tok != Some(Token::ASSIGN) || a.lhs.len() != 1 || a.rhs.len() != 1 {
+        return None;
+    }
+    let ok = if head {
+        is_cut_head(&a.rhs[0], ix)
+    } else {
+        is_cut_tail(&a.rhs[0], ix)
+    };
+    ok.then(|| &a.lhs[0])
+}
+
+/// The `$*_; $x, $y = …` and `$*_; $x = …; $*_; $y = …` tails of the Cut rules,
+/// searched in `stmts` the way gogrep's backtracking list matcher does: every
+/// `$*_` tries the fewest statements first, so the answer is the
+/// lexicographically first `(x index, y index)`. Returns the two captures and
+/// the index of the last matched statement.
+fn cut_tail_match<'a>(
+    stmts: &'a [Stmt],
+    ix: &CutIndex<'_>,
+    tuple: bool,
+) -> Option<(&'a Expr, &'a Expr, usize)> {
+    if tuple {
+        return stmts
+            .iter()
+            .enumerate()
+            .find_map(|(e, st)| cut_tuple_assign(st, ix).map(|(x, y)| (x, y, e)));
+    }
+    for (e1, st) in stmts.iter().enumerate() {
+        let Some(x) = cut_single_assign(st, ix, true) else {
+            continue;
+        };
+        if let Some((e2, y)) = stmts
+            .iter()
+            .enumerate()
+            .skip(e1 + 1)
+            .find_map(|(e2, st)| cut_single_assign(st, ix, false).map(|y| (e2, y)))
+        {
+            return Some((x, y, e2));
+        }
+    }
+    None
+}
+
+/// `m.GoVersion().GreaterEqThan("1.18")`: an unknown version passes
+/// (ruleguard's `GoVersion.IsAny`).
+fn gocritic_go_at_least_118(pass: &Pass<'_>) -> bool {
+    let v = gocritic_go_version(pass);
+    v.is_empty() || code::version_compare(&v, "go1.18") >= 0
+}
+
+/// wrapperFunc's first `strings.Cut` rule, on a statement list (a block, a
+/// `case` or a `select` clause body):
+///
+/// ```go
+/// m.Match(`$i := strings.Index($s, $sep); $*_; $x, $y = $s[:$i], $s[$i+1:]`,
+///     `$i := strings.Index($s, $sep); $*_; $x = $s[:$i]; $*_; $y = $s[$i+1:]`).
+///     Where(m.GoVersion().GreaterEqThan("1.18")).
+///     Suggest("$x, $y, _ = strings.Cut($s, $sep)")
+/// ```
+///
+/// Each alternative is its own rule, and a statement-list rule reports every
+/// match in the list: gogrep's `walkNodeSlice` resumes after the last
+/// statement of a match. The match is the statement range, so the finding sits
+/// on the `:=` and the fix replaces everything through the last assignment —
+/// the statements in between included, as upstream's does.
+fn check_wrapper_func_cut_list(pass: &Pass<'_>, stmts: &[Stmt], pending: &mut Pending) {
+    if !stmts.iter().any(|s| matches!(s, Stmt::AssignStmt(a) if a.tok == Some(Token::DEFINE))) {
+        return;
+    }
+    // ruleguard runs `Where` only on a match; so does this (the version lookup
+    // is not free, and nearly every block has a `:=`).
+    let go_ok = std::cell::OnceCell::new();
+    for tuple in [true, false] {
+        let mut from = 0;
+        while from < stmts.len() {
+            let found = (from..stmts.len()).find_map(|start| {
+                let ix = cut_index_stmt(pass, &stmts[start])?;
+                let (x, y, e) = cut_tail_match(&stmts[start + 1..], &ix, tuple)?;
+                Some((start, start + 1 + e, ix, x, y))
+            });
+            let Some((start, last, ix, x, y)) = found else {
+                break;
+            };
+            if !*go_ok.get_or_init(|| gocritic_go_at_least_118(pass)) {
+                return;
+            }
+            let texts = [x, y, ix.s, ix.sep].map(|e| rule_text(pass, e));
+            if let [Some(x), Some(y), Some(s), Some(sep)] = texts {
+                let t = ruleguard_truncate;
+                report_fix(
+                    pending,
+                    stmts[start].pos().0 as u32,
+                    "wrapperFunc",
+                    format!("suggestion: {}, {}, _ = strings.Cut({}, {})", t(&x), t(&y), t(&s), t(&sep)),
+                    stmts[start].pos().0 as u32,
+                    stmts[last].end().0 as u32,
+                    format!("{x}, {y}, _ = strings.Cut({s}, {sep})"),
+                );
+            }
+            from = last + 1;
+        }
+    }
+}
+
+/// wrapperFunc's second `strings.Cut` rule, on an `if` with no `else`:
+///
+/// ```go
+/// `if $i := strings.Index($s, $sep); $i != -1 { $*_; $x, $y = $s[:$i], $s[$i+1:]; $*_ }`
+/// `if $i := strings.Index($s, $sep); $i != -1 { $*_; $x = $s[:$i]; $*_; $y = $s[$i+1:]; $*_ }`
+/// // and the same two with `$i >= 0`
+/// Suggest("if $x, $y, ok = strings.Cut($s, $sep); ok { ... }")
+/// ```
+///
+/// The fix replaces the whole `if` with that text, `{ ... }` and all.
+fn check_wrapper_func_cut_if(pass: &Pass<'_>, stmt: &IfStmt, pending: &mut Pending) {
+    if stmt.else_.is_some() {
+        return;
+    }
+    let Some(init) = stmt.init.as_deref() else {
+        return;
+    };
+    let Some(ix) = cut_index_stmt(pass, init) else {
+        return;
+    };
+    let Expr::BinaryExpr(cond) = &stmt.cond else {
+        return;
+    };
+    let cond_ok = match cond.op {
+        Token::NEQ => gogrep_int_lit(&cond.y, -1),
+        Token::GEQ => gogrep_int_lit(&cond.y, 0),
+        _ => false,
+    };
+    if !cond_ok || !astequal_expr(&cond.x, ix.i) {
+        return;
+    }
+    let Some((x, y, _)) = cut_tail_match(&stmt.body.list, &ix, true)
+        .or_else(|| cut_tail_match(&stmt.body.list, &ix, false))
+    else {
+        return;
+    };
+    if !gocritic_go_at_least_118(pass) {
+        return;
+    }
+    let texts = [x, y, ix.s, ix.sep].map(|e| rule_text(pass, e));
+    let [Some(x), Some(y), Some(s), Some(sep)] = texts else {
+        return;
+    };
+    let t = ruleguard_truncate;
+    report_fix(
+        pending,
+        stmt.if_.0 as u32,
+        "wrapperFunc",
+        format!("suggestion: if {}, {}, ok = strings.Cut({}, {}); ok {{ ... }}", t(&x), t(&y), t(&s), t(&sep)),
+        stmt.if_.0 as u32,
+        stmt.body.rbrace.0 as u32 + 1,
+        format!("if {x}, {y}, ok = strings.Cut({s}, {sep}); ok {{ ... }}"),
+    );
 }
 
 fn call_qualified_name_of_expr(expr: &Expr) -> Option<String> {
@@ -6749,14 +7275,64 @@ fn is_fmt_sprint_call<'a>(pass: &Pass<'_>, expr: &'a Expr) -> Option<(&'static s
 /// Render the `$args` capture of the `fmt.Sprint*` operand — upstream splices
 /// the variadic match straight into `fmt.Fprint*($w, $args)`, so an empty
 /// capture really does leave a dangling `, `.
+///
+/// A `$*args` capture is a node slice, and ruleguard's `nodeText` of a slice is
+/// the source from its first node's start to its last node's end: line breaks
+/// and comments between the arguments stay as written.
 fn fprint_args(pass: &Pass<'_>, args: &[Expr]) -> String {
-    args.iter()
-        .map(|a| node_text(pass, a).unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join(", ")
+    let (Some(first), Some(last)) = (args.first(), args.last()) else {
+        return String::new();
+    };
+    source_between(pass, first.pos(), last.end()).unwrap_or_else(|| {
+        args.iter()
+            .map(|a| node_text(pass, a).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join(", ")
+    })
+}
+
+/// One `$x` of a ruleguard template, as `renderMessage` writes it: the source
+/// text ([`rule_text`]), minus the `&` of `&x` when the template continues with
+/// `.` (`fixedText`: `$w.WriteString` on `&buf` is `buf.WriteString`).
+fn ruleguard_capture(pass: &Pass<'_>, e: &Expr, before_dot: bool) -> Option<String> {
+    let text = rule_text(pass, e)?;
+    if before_dot {
+        if let Expr::UnaryExpr(u) = e {
+            if u.op == Token::AND
+                && matches!(u.x.as_ref(), Expr::Ident(_) | Expr::IndexExpr(_) | Expr::SelectorExpr(_))
+            {
+                return Some(text.strip_prefix('&').unwrap_or(&text).to_string());
+            }
+        }
+    }
+    Some(text)
 }
 
 fn check_prefer_fprint(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pending: &mut Pending) {
+    // Every arm suggests `fmt.Fprint*($w, $args)` over the whole call. The
+    // message quotes the captures (and `$$`) cut to `<...>`; the fix does not.
+    let emit = |pending: &mut Pending, w: &Expr, fprint: &str, args: &[Expr], report_whole: bool| {
+        let Some(w_t) = ruleguard_capture(pass, w, false) else {
+            return;
+        };
+        let args_t = fprint_args(pass, args);
+        let t = ruleguard_truncate;
+        let msg = if report_whole {
+            let whole = call_text(pass, call).unwrap_or_default();
+            format!("fmt.{fprint}({}, {}) should be preferred to the {}", t(&w_t), t(&args_t), t(&whole))
+        } else {
+            format!("suggestion: fmt.{fprint}({}, {})", t(&w_t), t(&args_t))
+        };
+        report_fix(
+            pending,
+            call.fun.pos().0 as u32,
+            "preferFprint",
+            msg,
+            call.pos().0 as u32,
+            call.end().0 as u32,
+            format!("fmt.{fprint}({w_t}, {args_t})"),
+        );
+    };
     // $w.Write([]byte(fmt.Sprint*(...)))
     if let Expr::SelectorExpr(sel) = call.fun.as_ref() {
         if sel.sel.name == "Write"
@@ -6767,18 +7343,7 @@ fn check_prefer_fprint(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pe
                 if let Some((fprint, args)) = is_fmt_sprint_call(pass, inner_s) {
                     if implements_writer_arity(pass, &sel.x) {
                         // Report("fmt.Fprint*($w, $args) should be preferred to the $$").
-                        let w = expr_text(&sel.x).unwrap_or_else(|| "w".into());
-                        let args = fprint_args(pass, args);
-                        let whole = call_text(pass, call).unwrap_or_default();
-                        report_fix(
-                            pending,
-                            call.fun.pos().0 as u32,
-                            "preferFprint",
-                            format!("fmt.{fprint}({w}, {args}) should be preferred to the {whole}"),
-                            call.pos().0 as u32,
-                            call.end().0 as u32,
-                            format!("fmt.{fprint}({w}, {args})"),
-                        );
+                        emit(pending, &sel.x, fprint, args, true);
                         return;
                     }
                 }
@@ -6794,45 +7359,23 @@ fn check_prefer_fprint(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pe
                     && implements_writer_arity(pass, &sel.x)
                 {
                     // Suggest-only rule: `suggestion: fmt.Fprint*($w, $args)`.
-                    let w = expr_text(&sel.x).unwrap_or_else(|| "w".into());
-                    let args = fprint_args(pass, args);
-                    report_fix(
-                        pending,
-                        call.fun.pos().0 as u32,
-                        "preferFprint",
-                        format!("suggestion: fmt.{fprint}({w}, {args})"),
-                        call.pos().0 as u32,
-                        call.end().0 as u32,
-                        format!("fmt.{fprint}({w}, {args})"),
-                    );
+                    emit(pending, &sel.x, fprint, args, false);
                     return;
                 }
             }
         }
     }
 
-    // io.WriteString($w, fmt.Sprint*(...))
-    let Some(name) = name.get(pass) else {
-        return;
-    };
-    if name != "io.WriteString" && !name.ends_with("/io.WriteString") {
-        return;
-    }
-    if call.args.len() != 2 {
+    // io.WriteString($w, fmt.Sprint*(...)): `io.WriteString` is a
+    // package-resolved callee, so the import path is exactly `io`.
+    if !is_bare_pkg_selector_call(call) || name.get(pass) != Some("io.WriteString") || call.args.len() != 2 {
         return;
     }
     let Some((fprint, args)) = is_fmt_sprint_call(pass, &call.args[1]) else {
         return;
     };
     // Suggest-only rule: `suggestion: fmt.Fprint*($w, $args)`.
-    let w = expr_text(&call.args[0]).unwrap_or_else(|| "w".into());
-    let args = fprint_args(pass, args);
-    report(
-        pending,
-        call.fun.pos().0 as u32,
-        "preferFprint",
-        format!("suggestion: fmt.{fprint}({w}, {args})"),
-    );
+    emit(pending, &call.args[0], fprint, args, false);
 }
 
 /// `preferStringWriter` overlaps `preferFprint` on `Write([]byte(fmt.Sprint*))`
@@ -6850,18 +7393,7 @@ fn check_prefer_string_writer(pass: &Pass<'_>, call: &CallExpr, name: &CallName<
         {
             if let Some(s) = is_byte_slice_conv(&call.args[0]) {
                 if implements_string_writer_arity(pass, &sel.x) {
-                    let w = expr_text(&sel.x).unwrap_or_else(|| "w".into());
-                    let s_t = node_text(pass, s).unwrap_or_else(|| "s".into());
-                    let whole = call_text(pass, call).unwrap_or_default();
-                    report_fix(
-                        pending,
-                        call.fun.pos().0 as u32,
-                        "preferStringWriter",
-                        format!("{w}.WriteString({s_t}) should be preferred to the {whole}"),
-                        call.pos().0 as u32,
-                        call.end().0 as u32,
-                        format!("{w}.WriteString({s_t})"),
-                    );
+                    report_prefer_string_writer(pass, call, &sel.x, s, pending);
                     return;
                 }
             }
@@ -6869,29 +7401,31 @@ fn check_prefer_string_writer(pass: &Pass<'_>, call: &CallExpr, name: &CallName<
     }
 
     // io.WriteString($w, $s) where $w implements StringWriter
-    let Some(name) = name.get(pass) else {
-        return;
-    };
-    if name != "io.WriteString" && !name.ends_with("/io.WriteString") {
-        return;
-    }
-    if call.args.len() != 2 {
+    if !is_bare_pkg_selector_call(call) || name.get(pass) != Some("io.WriteString") || call.args.len() != 2 {
         return;
     }
     if !implements_string_writer_arity(pass, &call.args[0]) {
         return;
     }
-    let w = expr_text(&call.args[0]).unwrap_or_else(|| "w".into());
-    let s = node_text(pass, &call.args[1]).unwrap_or_else(|| "s".into());
+    report_prefer_string_writer(pass, call, &call.args[0], &call.args[1], pending);
+}
+
+/// `Suggest("$w.WriteString($s)").Report("$w.WriteString($s) should be
+/// preferred to the $$")`, captures as ruleguard renders them.
+fn report_prefer_string_writer(pass: &Pass<'_>, call: &CallExpr, w: &Expr, s: &Expr, pending: &mut Pending) {
+    let (Some(w_t), Some(s_t)) = (ruleguard_capture(pass, w, true), ruleguard_capture(pass, s, false)) else {
+        return;
+    };
     let whole = call_text(pass, call).unwrap_or_default();
+    let t = ruleguard_truncate;
     report_fix(
         pending,
         call.fun.pos().0 as u32,
         "preferStringWriter",
-        format!("{w}.WriteString({s}) should be preferred to the {whole}"),
+        format!("{}.WriteString({}) should be preferred to the {}", t(&w_t), t(&s_t), t(&whole)),
         call.pos().0 as u32,
         call.end().0 as u32,
-        format!("{w}.WriteString({s})"),
+        format!("{w_t}.WriteString({s_t})"),
     );
 }
 
@@ -9905,6 +10439,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         inspect.preorder_typed(WALKED_KINDS, std::slice::from_ref(file), |n| {
             match n {
                 NodeRef::IfStmt(s) => {
+                    if enabled(&set, "wrapperFunc") {
+                        check_wrapper_func_cut_if(pass, s, &mut pending);
+                    }
                     if scoped("elseif", s.if_) {
                         check_elseif(s, params.elseif_skip_balanced, &mut pending);
                     }
@@ -10039,6 +10576,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     }
                     if enabled(&set, "stringXbytes") {
                         check_string_xbytes(pass, NodeRef::BinaryExpr(b), &mut pending);
+                    }
+                    if enabled(&set, "wrapperFunc") {
+                        check_wrapper_func_contains(pass, b, &mut pending);
                     }
                     if enabled(&set, "equalFold") {
                         check_equal_fold_strings(pass, b, &mut pending);
@@ -10261,6 +10801,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     if enabled(&set, "badLock") {
                         check_bad_lock(&b.list, &mut pending);
                     }
+                    if enabled(&set, "wrapperFunc") {
+                        check_wrapper_func_cut_list(pass, &b.list, &mut pending);
+                    }
+                    if enabled(&set, "offBy1") {
+                        check_off_by1_list(pass, &b.list, &mut pending);
+                    }
                 }
                 NodeRef::CaseClause(c) => {
                     if scoped("unnecessaryBlock", c.case) {
@@ -10272,6 +10818,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     if enabled(&set, "badLock") {
                         check_bad_lock(&c.body, &mut pending);
                     }
+                    if enabled(&set, "wrapperFunc") {
+                        check_wrapper_func_cut_list(pass, &c.body, &mut pending);
+                    }
+                    if enabled(&set, "offBy1") {
+                        check_off_by1_list(pass, &c.body, &mut pending);
+                    }
                 }
                 NodeRef::CommClause(c) => {
                     if scoped("unnecessaryBlock", c.case) {
@@ -10282,6 +10834,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     }
                     if enabled(&set, "badLock") {
                         check_bad_lock(&c.body, &mut pending);
+                    }
+                    if enabled(&set, "wrapperFunc") {
+                        check_wrapper_func_cut_list(pass, &c.body, &mut pending);
+                    }
+                    if enabled(&set, "offBy1") {
+                        check_off_by1_list(pass, &c.body, &mut pending);
                     }
                 }
                 _ => {}

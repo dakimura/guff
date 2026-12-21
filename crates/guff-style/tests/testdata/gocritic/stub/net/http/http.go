@@ -17,3 +17,8 @@ func NewRequestWithContext(ctx interface{}, method, url string, body io.Reader) 
 }
 
 func Error(w ResponseWriter, error string, code int) {}
+
+// wrapperFunc's `http.HandlerFunc(http.NotFound)`.
+type HandlerFunc func(ResponseWriter, *Request)
+
+func NotFound(w ResponseWriter, r *Request) {}

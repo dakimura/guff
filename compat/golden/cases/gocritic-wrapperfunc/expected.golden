@@ -1,0 +1,128 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gocritic-wrapperfunc
+# Produced by running golangci-lint on compat/golden/cases/gocritic-wrapperfunc/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+offby1_stmts.go:11:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 11 and 12
+offby1_stmts.go:12:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 11 and 12
+offby1_stmts.go:19:7:gocritic::offBy1: Index() can return -1; maybe you wanted to do s[i+1:]
+offby1_stmts.go:21:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do s[:j+1]
+offby1_stmts.go:23:7:gocritic::offBy1: Index() can return -1; maybe you wanted to do b[k+1:]
+offby1_stmts.go:25:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do b[:l+1]
+offby1_stmts.go:27:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do s[m+1:]
+offby1_stmts.go:29:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do r.name[:n+1]
+offby1_stmts.go:42:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do s[:z+1]
+offby1_stmts.go:44:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do s[:a+1]
+offby1_stmts.go:52:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do s[:f+1]
+offby1_stmts.go:54:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do s[:g+1]
+offby1_stmts.go:55:2:gocritic::singleCaseSwitch: should rewrite switch statement to if statement
+offby1_stmts.go:58:7:gocritic::offBy1: Index() can return -1; maybe you wanted to do s[h+1:]
+offby1_stmts.go:65:7:gocritic::offBy1: Index() can return -1; maybe you wanted to do strings.TrimSpace(s+"aaaaaaaaaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")[d+1:]
+prefer_fprint.go:23:9:gocritic::preferFprint: suggestion: fmt.Fprint(w, x)
+prefer_fprint.go:24:9:gocritic::preferFprint: suggestion: fmt.Fprintf(w, "%d", x)
+prefer_fprint.go:25:9:gocritic::preferFprint: suggestion: fmt.Fprintln(w, x, y)
+prefer_fprint.go:26:9:gocritic::preferFprint: suggestion: fmt.Fprint(w, )
+prefer_fprint.go:27:9:gocritic::preferFprint: suggestion: fmt.Fprint(ws[0], x)
+prefer_fprint.go:28:9:gocritic::preferFprint: suggestion: fmt.Fprint(ws[1:][0], x)
+prefer_fprint.go:29:9:gocritic::preferFprint: suggestion: fmt.Fprintf(w, "%d %d",\n		x,\n		y)
+prefer_fprint.go:32:9:gocritic::preferFprint: suggestion: fmt.Fprintf(w, "%d" /* c */, x+y)
+prefer_fprint.go:33:9:gocritic::preferFprint: suggestion: fmt.Fprintf(w, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa %d", x)
+prefer_fprint.go:35:9:gocritic::preferFprint: suggestion: fmt.Fprintf(b, "%d" /* c */, x)
+prefer_fprint.go:36:9:gocritic::preferFprint: suggestion: fmt.Fprint(s, )
+prefer_fprint.go:37:9:gocritic::preferFprint: fmt.Fprint(ws[0], x) should be preferred to the ws[0].Write([]byte(fmt.Sprint(x)))
+prefer_fprint.go:41:9:gocritic::preferStringWriter: b.WriteString(s) should be preferred to the io.WriteString(&b, s)
+prefer_fprint.go:42:9:gocritic::preferStringWriter: bs[0].WriteString(s) should be preferred to the io.WriteString(&bs[0], s)
+prefer_fprint.go:43:9:gocritic::preferStringWriter: p.buf.WriteString(s+"x") should be preferred to the io.WriteString(&p.buf, s+"x")
+prefer_fprint.go:46:9:gocritic::preferStringWriter: b.WriteString(s+"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") should be preferred to the io.WriteString(&b, s+"aaaaaaaaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+prefer_fprint_overlap.go:18:9:gocritic::preferFprint: fmt.Fprintf(b, "%d %d",\n		x, y) should be preferred to the b.Write([]byte(fmt.Sprintf("%d %d",\n		x, y)))
+prefer_fprint_overlap.go:18:9:gocritic::preferStringWriter: b.WriteString(fmt.Sprintf("%d %d",\n		x, y)) should be preferred to the b.Write([]byte(fmt.Sprintf("%d %d",\n		x, y)))
+prefer_fprint_overlap.go:20:9:gocritic::preferFprint: fmt.Fprintf(s, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa %d", x) should be preferred to the s.Write([]byte(fmt.Sprintf("aaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa %d", x)))
+prefer_fprint_overlap.go:20:9:gocritic::preferStringWriter: s.WriteString(fmt.Sprintf("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa %d", x)) should be preferred to the s.Write([]byte(fmt.Sprintf("aaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa %d", x)))
+prefer_fprint_overlap.go:21:9:gocritic::preferFprint: suggestion: fmt.Fprint(&buf, str)
+prefer_fprint_overlap.go:21:9:gocritic::preferStringWriter: buf.WriteString(fmt.Sprint(str)) should be preferred to the io.WriteString(&buf, fmt.Sprint(str))
+prefer_fprint_overlap.go:21:30:gocritic::redundantSprint: str is already string
+prefer_fprint_overlap.go:22:9:gocritic::preferFprint: suggestion: fmt.Fprint(os.Stdout, x+y, x*y)
+prefer_fprint_overlap.go:22:9:gocritic::preferStringWriter: os.Stdout.WriteString(fmt.Sprint(x+y, x*y)) should be preferred to the io.WriteString(os.Stdout, fmt.Sprint(x+y, x*y))
+wrapperfunc.go:23:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 23 and 24
+wrapperfunc.go:24:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 23 and 24
+wrapperfunc.go:26:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 26 and 27
+wrapperfunc.go:27:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 26 and 27
+wrapperfunc.go:32:3:gocritic::wrapperFunc: suggestion: strings.Contains(s, t)
+wrapperfunc.go:33:3:gocritic::wrapperFunc: suggestion: strings.Contains(s, t)
+wrapperfunc.go:34:3:gocritic::wrapperFunc: suggestion: strings.ContainsAny(s, t)
+wrapperfunc.go:35:3:gocritic::wrapperFunc: suggestion: strings.ContainsAny(s, t)
+wrapperfunc.go:36:3:gocritic::wrapperFunc: suggestion: strings.ContainsRune(s, r)
+wrapperfunc.go:37:3:gocritic::wrapperFunc: suggestion: strings.ContainsRune(s, r)
+wrapperfunc.go:38:3:gocritic::wrapperFunc: suggestion: bytes.Contains(b, c)
+wrapperfunc.go:39:3:gocritic::wrapperFunc: suggestion: bytes.Contains(b, []byte("x"))
+wrapperfunc.go:40:3:gocritic::wrapperFunc: suggestion: bytes.ContainsAny(b, t)
+wrapperfunc.go:41:3:gocritic::wrapperFunc: suggestion: bytes.ContainsAny(b, "xy")
+wrapperfunc.go:42:3:gocritic::wrapperFunc: suggestion: bytes.ContainsRune(b, r)
+wrapperfunc.go:43:3:gocritic::wrapperFunc: suggestion: bytes.ContainsRune(b, 'x')
+wrapperfunc.go:44:3:gocritic::wrapperFunc: suggestion: strings.Contains(s, t)
+wrapperfunc.go:51:3:gocritic::wrapperFunc: suggestion: strings.Contains(s, t)
+wrapperfunc.go:52:3:gocritic::wrapperFunc: suggestion: strings.Contains(s, t)
+wrapperfunc.go:53:3:gocritic::wrapperFunc: suggestion: strings.Contains(s, t)
+wrapperfunc.go:54:3:gocritic::wrapperFunc: suggestion: strings.Contains(s, "x")
+wrapperfunc.go:54:33:gocritic::wrapperFunc: suggestion: strings.Contains(s, "y")
+wrapperfunc.go:55:3:gocritic::wrapperFunc: suggestion: strings.Contains(strings.ToLower(s), strings.ToLower("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+wrapperfunc.go:56:3:gocritic::wrapperFunc: suggestion: strings.Contains(s, t)
+wrapperfunc.go:58:3:gocritic::wrapperFunc: suggestion: strings.Contains(s, t)
+wrapperfunc.go:65:5:gocritic::wrapperFunc: suggestion: strings.Contains(s, "x")
+wrapperfunc.go:75:6:gocritic::wrapperFunc: use strings.ToTitle method in `strings.Map(unicode.ToTitle, s)`
+wrapperfunc.go:78:6:gocritic::wrapperFunc: use bytes.ToUpper method in `bytes.Map(unicode.ToUpper, b)`
+wrapperfunc.go:79:6:gocritic::wrapperFunc: use bytes.ToLower method in `bytes.Map(unicode.ToLower, b)`
+wrapperfunc.go:80:6:gocritic::wrapperFunc: use bytes.ToTitle method in `bytes.Map(unicode.ToTitle, b)`
+wrapperfunc.go:84:6:gocritic::wrapperFunc: use bytes.ToUpper method in `bytes.Map(unicode.ToUpper, bytes.Repeat([]byte(<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), 3))`
+wrapperfunc.go:85:6:gocritic::wrapperFunc: use strings.ToTitle method in `strings.Map(unicode.ToTitle,\n		s)`
+wrapperfunc.go:90:2:gocritic::wrapperFunc: use draw.Draw method in `draw.DrawMask(dst, r, src, sp, nil, image.Point{}, draw.Over)`
+wrapperfunc.go:91:2:gocritic::wrapperFunc: use draw.Draw method in `draw.DrawMask(dst, r, src, sp, nil, image.Point{}, draw.Src)`
+wrapperfunc.go:96:2:gocritic::wrapperFunc: use draw.Draw method in `draw.DrawMask(dst, r, src, sp, nil, image.Point{\n	}, draw.Over)`
+wrapperfunc.go:103:6:gocritic::wrapperFunc: use strings.Split method in `strings.SplitN(s, ",", -1)`
+wrapperfunc.go:105:6:gocritic::wrapperFunc: use strings.Split method in `strings.SplitN(s, ",", - 1)`
+wrapperfunc.go:106:6:gocritic::wrapperFunc: use strings.Split method in `strings.SplitN(s, ",", -0x1)`
+wrapperfunc.go:107:6:gocritic::wrapperFunc: use strings.Split method in `str.SplitN(s, ",", -1)`
+wrapperfunc.go:108:6:gocritic::wrapperFunc: use strings.ReplaceAll method in `strings.Replace(s, "a", "b", -1)`
+wrapperfunc.go:110:6:gocritic::wrapperFunc: use strings.ReplaceAll method in `strings.Replace(s, "aaaaaaaaaaaaaaaaaaaaaaaaaaa<...> "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", -1)`
+wrapperfunc.go:111:6:gocritic::dupArg: suspicious duplicated args in bytes.Replace(b, b, b, -1)
+wrapperfunc.go:111:6:gocritic::wrapperFunc: use bytes.ReplaceAll method in `bytes.Replace(b, b, b, -1)`
+wrapperfunc.go:112:6:gocritic::dupArg: suspicious duplicated args in bytes.Replace(b, b, b, minusOne)
+wrapperfunc.go:113:6:gocritic::wrapperFunc: use bytes.Split method in `bytes.SplitN(b, []byte("."), -1)`
+wrapperfunc.go:120:6:gocritic::wrapperFunc: use http.NotFoundHandler method in `http.HandlerFunc(http.NotFound)`
+wrapperfunc.go:135:2:gocritic::importShadow: shadow of imported package 'unicode'
+wrapperfunc.go:136:9:gocritic::wrapperFunc: use strings.ToTitle method in `strings.Map(unicode.ToTitle, s)`
+wrapperfunc.go:141:2:gocritic::wrapperFunc: use WaitGroup.Done method in `wg.Add(-1)`
+wrapperfunc.go:143:2:gocritic::wrapperFunc: use WaitGroup.Done method in `wg.Add(- 1)`
+wrapperfunc.go:144:2:gocritic::wrapperFunc: use WaitGroup.Done method in `wg.Add(-0x1)`
+wrapperfunc.go:146:2:gocritic::wrapperFunc: use Buffer.Reset method in `buf.Truncate(0)`
+wrapperfunc.go:147:2:gocritic::wrapperFunc: use Buffer.Reset method in `buf.Truncate(0x0)`
+wrapperfunc_cut.go:10:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 10 and 11
+wrapperfunc_cut.go:11:2:gocritic::dupImport: package is imported 2 times under different aliases on lines 10 and 11
+wrapperfunc_cut.go:14:1:gocritic::unnamedResult: consider giving a name to these results
+wrapperfunc_cut.go:16:2:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "=")
+wrapperfunc_cut.go:22:2:gocritic::wrapperFunc: suggestion: if x, y, ok = strings.Cut(s, "="); ok { ... }
+wrapperfunc_cut.go:31:2:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "=")
+wrapperfunc_cut.go:35:2:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(t, ":")
+wrapperfunc_cut.go:36:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do t[:j+1]
+wrapperfunc_cut.go:45:2:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "b")
+wrapperfunc_cut.go:49:2:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "c")
+wrapperfunc_cut.go:54:2:gocritic::wrapperFunc: suggestion: p.b, y, _ = strings.Cut(p.a, "d")
+wrapperfunc_cut.go:61:2:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "f")
+wrapperfunc_cut.go:65:2:gocritic::singleCaseSwitch: should rewrite switch statement to if statement
+wrapperfunc_cut.go:66:7:gocritic::emptyStringTest: replace `len(s) > 0` with `s != ""`
+wrapperfunc_cut.go:67:3:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "m")
+wrapperfunc_cut.go:72:3:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "n")
+wrapperfunc_cut.go:79:3:gocritic::wrapperFunc: suggestion: _, y, _ = strings.Cut(s, "q")
+wrapperfunc_cut.go:83:3:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "r")
+wrapperfunc_cut.go:92:2:gocritic::wrapperFunc: suggestion: if x, y, ok = strings.Cut(s, "="); ok { ... }
+wrapperfunc_cut.go:95:2:gocritic::wrapperFunc: suggestion: if x, y, ok = strings.Cut(s, "="); ok { ... }
+wrapperfunc_cut.go:112:3:gocritic::unnecessaryBlock: block doesn't have definitions, can be simply deleted
+wrapperfunc_cut.go:119:2:gocritic::wrapperFunc: suggestion: if x, y, ok = strings.Cut(s, "="); ok { ... }
+wrapperfunc_cut.go:128:2:gocritic::wrapperFunc: suggestion: if x, y, ok = strings.Cut(s, "="); ok { ... }
+wrapperfunc_cut.go:136:2:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(strings.TrimSpace(s+"aaaaaaaaaaaaaaaaaaaaaaaaaa<...>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "=")
+wrapperfunc_overlap.go:11:2:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "g")
+wrapperfunc_overlap.go:12:6:gocritic::offBy1: Index() can return -1; maybe you wanted to do s[:g+1]
+wrapperfunc_overlap.go:13:2:gocritic::wrapperFunc: suggestion: x, y, _ = strings.Cut(s, "h")
