@@ -12998,3 +12998,86 @@ fn gocritic_wrapper_func_and_off_by1_stmt_rules_match_golden() {
     }
     assert_eq!(total, 103, "wrapperFunc, offBy1, preferFprint and preferStringWriter keys across the six fixtures");
 }
+
+/// Every go-critic rules.go checker that interpolates a capture renders it the
+/// way ruleguard's `renderMessage` does: `nodeText` (the source bytes as
+/// written) and, in a message only, `truncateText` at go-critic's 100 — a
+/// capture past 95 bytes keeps its first 47 and last 48 bytes around `<...>`.
+/// guff re-printed most captures (`s + "x"` for `s+"x"`, `flag.Int("n", 0,
+/// "u")` for `flag.Int("n",0,"u")`, constant values for regexpMust's pattern,
+/// `f` for a function literal) and cut none of them.
+///
+/// The shapes fixture also pins matching edges found against golangci-lint
+/// 2.16.0: `Type.Is("string")` and `Type.Is("[]$_")` see the recorded type
+/// without unaliasing and reject untyped strings, literals compare by value,
+/// gogrep does not look through parentheses, argOrder takes `[]byte("x")`
+/// as constant, zeroByteRepeat has a named-constant rule, unslice takes
+/// strings, and offBy1's `$x[len($x)]` wants a pure unnamed slice.
+#[test]
+fn gocritic_ruleguard_captures_match_golden() {
+    let golden = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../compat/golden/cases/gocritic-ruleguard-capture/expected.golden"),
+    )
+    .expect("golden case gocritic-ruleguard-capture");
+    let mut total = 0;
+    let mut truncated = 0;
+    for file in ["ruleguard_capture.go", "ruleguard_shapes.go", "ruleguard_nobody.go", "ruleguard_linedir.go"] {
+        // A finding under the linedir fixture's `//line` is keyed by the name
+        // the directive gives.
+        let names: &[&str] = if file == "ruleguard_linedir.go" {
+            &["ruleguard_linedir.go", "ruleguard_linedir_other.go"]
+        } else {
+            std::slice::from_ref(&file)
+        };
+        let mut want: Vec<(String, i64, i64, String)> = golden
+            .lines()
+            .map(|l| l.trim_end_matches('\r'))
+            .filter(|l| !l.starts_with('#'))
+            .filter_map(|l| {
+                let mut parts = l.splitn(6, ':');
+                let (f, line, col, _linter, _sev, text) =
+                    (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+                names
+                    .contains(&f)
+                    .then(|| (f.to_string(), line.parse().unwrap(), col.parse().unwrap(), text.to_string()))
+            })
+            .collect();
+        want.sort();
+        assert!(!want.is_empty(), "{file}: golden has no keys for it");
+
+        let pkg = support::typecheck_fixture("gocritic", "example.com/gocritic/rgcapture", file);
+        let fset = pkg.fset.clone().expect("fixture has a FileSet");
+        let mut bag = guff_analysis::SettingsBag::new();
+        bag.insert("gocritic", guff_style::GocriticOptions { enable_all: true, ..Default::default() });
+        let diags = support::run_analyzer_diagnostics_with_settings(
+            gocritic(),
+            &pkg,
+            &guff_runner::RunnerOptions { settings: Arc::new(bag), ..Default::default() },
+        );
+        let mut got: Vec<(String, i64, i64, String)> = diags
+            .iter()
+            .map(|d| {
+                let p = fset.position(guff::position::Pos(d.pos as i64));
+                let name = std::path::Path::new(&p.filename).file_name().unwrap().to_string_lossy().into_owned();
+                // golden.py's key escaping: `\` first, then the line breaks.
+                (name, p.line, p.column, d.message.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\r"))
+            })
+            .collect();
+        got.sort();
+        assert_eq!(got, want, "{file}");
+        total += got.len();
+
+        // A message capture is cut; the fix text of the same rule never is.
+        for d in diags.iter().filter(|d| d.message.contains("<...>")) {
+            truncated += 1;
+            for fix in &d.suggested_fixes {
+                for edit in &fix.text_edits {
+                    assert!(!edit.new_text.contains("<...>"), "{file}: fix cut like the message: {}", d.message);
+                }
+            }
+        }
+    }
+    assert_eq!(total, 105, "keys across the four fixtures");
+    assert_eq!(truncated, 25, "messages with a capture cut to <...>");
+}

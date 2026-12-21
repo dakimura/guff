@@ -1,0 +1,8 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# The same fixtures the Rust unit test gocritic_ruleguard_captures_match_golden reads.
+ruleguard_capture.go  crates/guff-style/tests/testdata/gocritic/ruleguard_capture.go
+ruleguard_shapes.go   crates/guff-style/tests/testdata/gocritic/ruleguard_shapes.go
+ruleguard_nobody.go   crates/guff-style/tests/testdata/gocritic/ruleguard_nobody.go
+ruleguard_linedir.go  crates/guff-style/tests/testdata/gocritic/ruleguard_linedir.go
