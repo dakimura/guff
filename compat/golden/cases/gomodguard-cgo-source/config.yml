@@ -1,0 +1,32 @@
+# Golden case: golangci-lint hands gomodguard the file names of
+# `internal.GetGoFileNames` — the package clause's `GetGoFilePosition` — and
+# gomodguard `os.ReadFile`s and re-parses each. In a cgo package that is the
+# original `x.go`, not cmd/cgo's cooked copy, at the same import positions; a
+# package clause under `//line other_target.go:100` names a file that does not
+# exist, so its blocked import is dropped (guff reported it); one under
+# `//line plain2.go:10` names a real file of the package that imports nothing
+# blocked, so it reports nothing either. Shapes: a cgo file with a grouped,
+# blank and named import, a second cgo file, a plain file and a test in the cgo
+# package, a package clause under `//line gram.y:1` (not `.go`: physical),
+# under `//line self.go:1` (itself: column 0), and a `//line` between the
+# package clause and the import (column 0 in the named file).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gomodguard_v2
+  settings:
+    gomodguard_v2:
+      blocked:
+      - module: github.com/sirupsen/logrus
+        reason: use log/slog
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

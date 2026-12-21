@@ -1,0 +1,3 @@
+package lines
+
+func P2() {}

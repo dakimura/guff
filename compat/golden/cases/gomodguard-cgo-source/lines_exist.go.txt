@@ -1,0 +1,9 @@
+//line plain2.go:10
+package lines
+
+import (
+	"fmt"
+	"github.com/sirupsen/logrus"
+)
+
+func E() { logrus.Info(); fmt.Println() }

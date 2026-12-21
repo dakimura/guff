@@ -1,0 +1,6 @@
+package lines
+
+//line mid_moved.go:50
+import "github.com/sirupsen/logrus"
+
+func D() { logrus.Info() }

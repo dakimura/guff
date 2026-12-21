@@ -1,0 +1,14 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+cg/cgo.go  compat/golden/cases/gomodguard-cgo-source/cg_cgo.go.txt
+cg/cgo_test.go  compat/golden/cases/gomodguard-cgo-source/cg_cgo_test.go.txt
+cg/second.go  compat/golden/cases/gomodguard-cgo-source/cg_second.go.txt
+cg/plain.go  compat/golden/cases/gomodguard-cgo-source/cg_plain.go.txt
+lines/other.go  compat/golden/cases/gomodguard-cgo-source/lines_other.go.txt
+lines/self.go  compat/golden/cases/gomodguard-cgo-source/lines_self.go.txt
+lines/gram.go  compat/golden/cases/gomodguard-cgo-source/lines_gram.go.txt
+lines/mid.go  compat/golden/cases/gomodguard-cgo-source/lines_mid.go.txt
+lines/exist.go  compat/golden/cases/gomodguard-cgo-source/lines_exist.go.txt
+lines/plain2.go  compat/golden/cases/gomodguard-cgo-source/lines_plain2.go.txt
+logrus/go.mod  compat/golden/cases/gomodguard-cgo-source/logrus.go.mod
+logrus/logrus.go  compat/golden/cases/gomodguard-cgo-source/logrus.go.txt

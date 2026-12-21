@@ -1,0 +1,8 @@
+package cg
+
+// #include <stdlib.h>
+import "C"
+
+import "github.com/sirupsen/logrus"
+
+func G() { logrus.Info(); C.free(nil) }

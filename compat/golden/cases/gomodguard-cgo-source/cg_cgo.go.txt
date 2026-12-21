@@ -1,0 +1,15 @@
+package cg
+
+/*
+#include <stdlib.h>
+static int two(void) { return 2; }
+*/
+import "C"
+
+import (
+	"github.com/sirupsen/logrus"
+	_ "github.com/sirupsen/logrus"
+	lg "github.com/sirupsen/logrus"
+)
+
+func F() int { logrus.Info(); lg.Info(); return int(C.two()) }

@@ -1,0 +1,5 @@
+package cg
+
+import "github.com/sirupsen/logrus"
+
+func H() { logrus.Info() }

@@ -40788,6 +40788,11 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: 両方とも `code::remap_reparsed_pos`（buildtag・directive と同じ、バイトオフセットの写像）に寄せた。importcomment の行範囲 guard は不要になった。
 - **golden**: `testableexamples-line-directive`（5 keys、2.16.0）。形は、directive の前後、桁付き directive（`generated_test.go:300:5`）、package 句が directive の後にある whole-file example。`modernize-importcomment-line-directive`（3 keys）。形は、遠い directive、1 行だけずれる directive、directive の無い対照ファイル。fix baseline も撮った。上流は 3 ファイルとも直す。scratch では、main は testableexamples の 1 件を `ex_test.go:1:1` に出し、importcomment の 1 件を落としていた。新版は golden 5/5・3/3、fix も一致した。
 
+### 2026-12-21 — gomodguard: package 句の `//line` が指すファイルを読む（GetGoFilePosition 系の最後）
+- **欠陥**: 上流の gomodguard（v1・v2 とも）は `internal.GetGoFileNames(pass)` のファイルを `os.ReadFile`＋`parser.ParseFile` し直す。package 句の前の `//line other_target.go:100` が存在しないファイルを指すと、読めずに位置 0 の issue になり、golangci が捨てる。`//line plain2.go:10` が同じ package の実在ファイルを指すと、そのファイルの import を見る。guff は pass のファイルの import をそのまま報告していたので、この 2 形で上流に無い finding が出ていた。cgo（元の `x.go` を読む）・`//line gram.y:1`（物理名）・`//line self.go:1`（列 0）・ファイル途中の `//line` は、もともと一致していた。
+- **修正**: `reads_own_source` を追加した。`GetGoFilePosition` の名前が物理ファイルそのものか、cgo の元ファイルのとき（cooked の物理名が `GoFiles` に無く、指す名前が `GoFiles` にある）だけ pass の import を使い、それ以外は報告しない。DEFERRED: 実在する別の `.go` が blocked import を持つ場合、上流はその位置を filename unadjuster で `//line` の行に写し戻して 2 件出す（2.16.0 で測定）。guff は 0 件。
+- **golden**: `gomodguard-cgo-source`（9 keys、2.16.0、gomodguard_v2、tests: true）。scratch では main は extra 2（`lines/other.go:4:8`・`lines/exist.go:6:2`）、新版は 9/9。fix baseline も撮った（上流は何も直さない）。
+
 ### 2026-12-21 — dupl: cgo package では元ソースを読む（GetGoFileNames）
 - **欠陥**: 上流は dupl に `internal.GetGoFileNames(pass)` を渡す。これは、package 句の位置を `//line` で写したファイル名である。cgo package では cooked ファイルの `//line` が元の `x.go` を指すので、dupl は元ソースを読んで報告する。guff は `compiled_go_files`（build cache の cooked ファイル）を読んでいた。そのため、行番号は cooked ファイルの行になり、相手のパスは build cache の絶対パスになっていた。node_exporter では、上流に無い finding が 2 件出ていた。
 - **修正**: ファイル名を上流と同じ方法で決め、名前が違うファイルは元ソースを pass の FileSet にパースし直す（V9-111 の perf 変更と同じ PR。通常ファイルは load の木を使う）。
