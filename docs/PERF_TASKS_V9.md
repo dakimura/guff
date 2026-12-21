@@ -4225,6 +4225,21 @@ goheader を有効にしている corpus の config は 10 本です。そのう
 
 **残りの `parse_file(`**: `exhaustruct_v5::load_file`（pass 外のファイル。directive の memmem でゲート済み）と `doc_reparse`（V9-108 の共有分）です。どれも前置フィルタを持っています。次に効きそうなのは、godot・godoclint・revive の残り（V9-103 の「次の候補」）です。
 
+### V9-114 — godoclint の再パースで関数本体を作らない（**完了 / 2026-12-21。godoclint だけの config（`default: all`）で cert-manager instructions −2.8%**）
+
+V9-113 の「次の候補」から、godoclint を読みました。godoclint は全ファイルを `COMMENTS_ONLY` でフル再パースしていました。読むのは、トップレベル宣言とその spec の doc・親グループの doc・spec の行末コメント・package doc・package 名だけです（`collect_symbol_decls`・`doc_set`）。`File.comments`・関数本体・node id はどこからも読みません。位置は `reparsed_pos` でバイトオフセット経由で写すので、再パース側の行表にも依存しません。
+
+**直し方**（`crates/guff-comment/src/util.rs` の `reparse_decl_docs`）: godot の `DECL_SCOPE_MODE`（V9-25）・revive の `DECL_REPARSE_MODE`（V9-51）と同じ `COMMENTS_ONLY | SKIP_FUNC_BODIES | SKIP_STAMP_NODE_IDS` で再パースします。`//line ` か `/*line ` を含むファイルは、godot・revive と同じくフル再パースに回します。ただし今は念のためです。本体スキッパは本体内の directive を登録しませんが、guff の parser はコメントを物理行でグループ化し（`line_for(pos, false)`）、godoclint はオフセットで位置を写すので、どちらも調整後の行を読みません（go/parser は調整後の行でグループ化するので、parser をそちらに寄せたら効いてきます）。godot と違って、`var (` 群の中の関数リテラルは除外しません。godoclint はグループ内の自由なコメントを読まないからです。
+
+**同一性**:
+- 単体テスト `decl_docs_reparse_matches_full_reparse` を足しました。5 形について、フル再パースと本体スキップ版から、godoclint が読むものをバイトオフセット付きで比べます。対象は symbol・doc・parent doc・trailing doc・doc set（exported だけ／全部）・package doc です。形は、本体内のコメント、`}` 直後の doc、メソッド、ジェネリクス、`var (` 内の複数行リテラルと行末コメント、本体内の raw string・rune・block コメント中の `}` です。本体スキップ版が実際に使われていること（コメント数が減ること）と、`//line` でフルに落ちることも assert しています。
+- golden case `godoclint-body-skip`（11 keys、2.16.0）を足しました。main も新版も一致します（挙動の変更は無いため）。上流の `--fix` は何も変えません。
+- godoclint `default: all`（`max-same-issues: 0`、`--no-cache`）で、corpus 9 repo が main とバイト一致しました。対象は cert-manager・prometheus・gitea・syncthing・caddy・cobra・atlas・bubbletea・coredns で、計約 6.2 万行です。
+
+**実測**（instructions retired、cert-manager `./...`、`--no-cache`、release ビルド 2 本を交互に 4 ペア）: main 15.59〜15.62G → 15.18〜15.21G（**−2.8%**、4 ペアとも同符号）。wall は 0.57s 前後で中立です。godoclint は既定で無効なので、効くのは有効にしている config だけです。
+
+**残り**: 前置フィルタも本体スキップも無い再パースは、revive の `empty_lines`・`comments_density`（本体のコメントを読む）と godot の `declarations` 以外の scope（同）だけです。どちらも本体が要ります。gocritic・revive の `scan_comment_groups` を `comment_groups` に寄せる整理（性能は中立）が残っています。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

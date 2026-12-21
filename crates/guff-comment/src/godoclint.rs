@@ -34,7 +34,7 @@ use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use regex::Regex;
 
 use crate::options::GodoclintOptions;
-use crate::util::{reparse_with_comments, reparsed_pos};
+use crate::util::{reparse_decl_docs, reparsed_pos};
 
 fn is_exported(name: &str) -> bool {
     name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
@@ -720,7 +720,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             continue;
         };
         let is_test = is_test_path(path);
-        let Some((re_fset, parsed)) = reparse_with_comments(path, pass.pkg().source_bytes(i))
+        let Some((re_fset, parsed)) = reparse_decl_docs(path, pass.pkg().source_bytes(i))
         else {
             continue;
         };
@@ -1023,6 +1023,7 @@ pub fn analyzer() -> &'static Analyzer {
 mod tests {
     use super::*;
     use crate::options::GodoclintOptions;
+    use crate::util::reparse_with_mode;
     use std::collections::HashSet;
 
     #[test]
@@ -1093,7 +1094,69 @@ mod tests {
     }
 
     fn parse(src: &str) -> (std::sync::Arc<guff::FileSet>, guff::ast::File) {
-        reparse_with_comments(Path::new("t.go"), Some(src.as_bytes())).expect("parse")
+        crate::util::reparse_with_comments(Path::new("t.go"), Some(src.as_bytes())).expect("parse")
+    }
+
+    /// Everything godoclint reads from its reparse, positions as byte
+    /// offsets (what `reparsed_pos` maps by).
+    fn decl_doc_fingerprint(re: &guff::FileSet, file: &guff::ast::File) -> Vec<String> {
+        let off = |p: guff::Pos| re.file(p).map(|f| f.offset(p)).unwrap_or(-1);
+        let group = |g: Option<&CommentGroup>| {
+            g.map(|g| {
+                let lines: Vec<String> = g.list.iter().map(|c| format!("{}:{}", off(c.pos()), c.text)).collect();
+                format!("{}[{}]", off(g.pos()), lines.join("|"))
+            })
+        };
+        let mut out = vec![
+            format!("pkg {} @{}", file.name.name, off(file.name.pos())),
+            format!("pkgdoc {:?}", group(file.doc.as_ref())),
+        ];
+        let symbols = collect_symbol_decls(file);
+        for d in &symbols {
+            out.push(format!(
+                "{} @{} exp={} multi={} doc={:?} parent={:?} trailing={:?}",
+                d.name,
+                off(d.ident.pos()),
+                d.exported_for_godoc(),
+                d.multi_name,
+                group(d.doc),
+                group(d.parent_doc),
+                group(d.trailing_doc),
+            ));
+        }
+        for exported_only in [false, true] {
+            for g in doc_set(file, &symbols, exported_only) {
+                out.push(format!("set{exported_only} {:?}", group(Some(g))));
+            }
+        }
+        out
+    }
+
+    /// V9-114: the reparse skips function bodies. Every tree godoclint reads
+    /// (symbols, their docs, parent and trailing docs, the doc set, the
+    /// package doc) must come out the same as from the full reparse,
+    /// including around bodies holding comments, function literals in
+    /// initializers and groups, and methods.
+    #[test]
+    fn decl_docs_reparse_matches_full_reparse() {
+        let srcs = [
+            "// Package p.\npackage p\n\n// F does.\nfunc F() {\n\t// inside\n\tx := 1 // trail\n\t_ = x\n}\n// G right after.\nfunc G() {}\n",
+            "package p\n\nfunc F() {\n\t// last line of body\n}\n\n// T doc.\ntype T struct {\n\t// A field.\n\tA int // a\n}\n\n// M doc.\nfunc (T) M() { /* c */ }\n\nfunc (t *T) m() {\n}\n",
+            "package p\n\n// V group.\nvar (\n\t// X doc.\n\tX = func() int {\n\t\t// in lit\n\t\treturn 1\n\t}() // x trail\n\tY = 2 // y trail\n)\n\n// Z doc.\nvar Z = func() {\n\t// z body\n}\n",
+            "package p\n\nfunc F() {\n\tfunc() {\n\t\t// nested\n\t}()\n}\n// Deprecated: use H.\n//\n// see [fmt.Println] and [strings].\nfunc H() {}\n\nconst (\n\tA, B = 1, 2\n\t_ = 3\n)\n\ntype (\n\t// I doc.\n\tI interface{ M() }\n)\n",
+            "package p\n\nfunc F() { s := `\n// not a comment\n}`\n\t_ = s\n}\n\n// After raw string.\nfunc G() { _ = '}' }\n// After rune.\nfunc K() { _ = \"}\" /* } */ }\n\n// L generic.\nfunc L[T any](t T) T {\n\treturn t\n}\n",
+        ];
+        for src in srcs {
+            let (fset_a, full) = reparse_with_mode(Path::new("t.go"), Some(src.as_bytes()), guff::parser::COMMENTS_ONLY).unwrap();
+            let (fset_b, decl) = reparse_decl_docs(Path::new("t.go"), Some(src.as_bytes())).unwrap();
+            assert_eq!(decl_doc_fingerprint(&fset_a, &full), decl_doc_fingerprint(&fset_b, &decl), "{src}");
+            // The fast mode is actually taken: body comments are gone.
+            assert!(decl.comments.len() < full.comments.len(), "{src}");
+        }
+        // A `//line` anywhere sends the file down the full reparse.
+        let src = "package p\n\nfunc F() {\n//line x.go:10\n\t// c\n}\n";
+        let (_f, decl) = reparse_decl_docs(Path::new("t.go"), Some(src.as_bytes())).unwrap();
+        assert_eq!(decl.comments.iter().map(|g| g.list.len()).sum::<usize>(), 2);
     }
 
     fn decls(src: &str) -> Vec<(String, Option<String>, Option<String>)> {

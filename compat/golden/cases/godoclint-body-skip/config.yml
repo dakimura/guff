@@ -1,0 +1,24 @@
+# Golden case: `godoclint.default: all` on files whose function bodies and
+# function literals hold comments (PERF_TASKS_V9 §V9-114).
+#
+# guff's godoclint reparse skips function bodies. Doc groups right after a
+# closing `}`, a `Deprecated:` inside a body, trailing comments on specs whose
+# value is a multi-line literal, and `}` inside raw strings, runes and block
+# comments in a body must all come out as upstream reports them.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godoclint
+  settings:
+    godoclint:
+      default: all
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
