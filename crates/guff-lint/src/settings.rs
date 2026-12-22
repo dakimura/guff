@@ -2745,8 +2745,8 @@ pub struct DepguardDenySetting {
 
 /// `linters.settings.gomoddirectives` / `linters-settings.gomoddirectives`.
 ///
-/// `ignore-forbidden` / `toolchain-pattern` / `go-version-pattern` /
-/// `check-module-path` remain DEFERRED.
+/// `toolchain-pattern` / `go-version-pattern` / `check-module-path` remain
+/// DEFERRED.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct GomoddirectivesSettings {
     #[serde(default, rename = "replace-allow-all")]

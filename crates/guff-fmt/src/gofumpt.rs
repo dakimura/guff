@@ -256,7 +256,8 @@ mod tests {
 
     /// gofumpt v0.10.0 counts a single-source-line func whose printed form
     /// exceeds 100 bytes as multi-line, and so puts a blank line between it and
-    /// its neighbours. **golangci-lint 2.12.2 pins v0.9.2**, which does not.
+    /// its neighbours. v0.9.2 (golangci-lint 2.12.2) does not, and neither does
+    /// v0.12.0 (golangci-lint 2.16.0, measured with `golangci-lint fmt --stdin`).
     ///
     /// dapr `pkg/actors/table/fake/fake.go` has a 100-byte one-line method
     /// between two multi-line ones, and golangci-lint reports the file as
