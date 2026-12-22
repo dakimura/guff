@@ -197,8 +197,8 @@ pub struct IssueFilter {
     /// without the literal `nolint` ([`guff_runner::IssueCache::read_without_nolint`]).
     /// The nolint index does not read them again.
     files_without_nolint: HashSet<PathBuf>,
-    max_issues_per_linter: i32,
-    max_same_issues: i32,
+    pub(crate) max_issues_per_linter: i32,
+    pub(crate) max_same_issues: i32,
     uniq_by_line: bool,
     default_severity: Option<String>,
     severity_rules: Vec<(CompiledRule, String)>,

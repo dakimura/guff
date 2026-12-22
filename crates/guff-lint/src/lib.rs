@@ -4,6 +4,7 @@
 //! `guff_runner::run` invocation.
 
 pub mod cli;
+mod compare;
 mod config;
 mod custom;
 mod debug;

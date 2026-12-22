@@ -58,12 +58,12 @@ Esperar importa.
 **guff deixa o lint de Go rápido de novo.**
 
 ```
-golangci-lint: 280s
-guff:            20s
+grafana, golangci-lint: 358s
+grafana, guff:           29s
 
 Mesmo repositório.
 Mesma configuração.
-97 linters com paridade total; 17 parciais.
+101 linters com paridade total; 14 parciais.
 ```
 
 ---
@@ -83,7 +83,7 @@ Repositórios open source reais com suas configurações existentes de `golangci
 | gin | 3.8s | **0.44s** | **9× faster** |
 | cobra | 1.4s | **0.26s** | **5× faster** |
 
-Benchmarks em cache frio no Darwin arm64.
+Cache frio, mediana de 3 execuções, com a configuração de cada repositório. Medido em 2026-10-02 em Apple Silicon (Darwin arm64) com guff 0.8.0 e golangci-lint 2.12.2; reproduza com `benchmarks/run.sh --oss`.
 
 Resultados completos:
 
@@ -147,7 +147,7 @@ guff lê automaticamente:
 
 Compatibilidade:
 
-- ✅ 114 / 114 linters do golangci-lint v2 implementados (97 com paridade total, 17 parciais)
+- ✅ 115 / 115 linters do golangci-lint v2 implementados (101 com paridade total, 14 parciais)
 - ✅ Configurações existentes suportadas
 - ✅ Vários formatos de saída
 - ✅ Anotações do GitHub Actions
@@ -201,6 +201,19 @@ guff run ./...
 ```
 
 É isso. Seu `.golangci.yml` existente funciona.
+
+### Confira no seu repositório
+
+Se você tem o golangci-lint v2 instalado, compare os dois primeiro no seu código:
+
+```bash
+guff compare ./...
+```
+
+Ele executa as duas ferramentas com a sua configuração e lista cada achado que
+só uma delas reporta (código de saída 0 quando concordam). Fora os
+[14 linters com diferenças conhecidas](docs/COMPATIBILITY.md), qualquer
+diferença é um bug; a saída explica como reportá-lo.
 
 Outros instaladores:
 
@@ -376,13 +389,13 @@ v1 → v2: `guff migrate`
 
 # Linters suportados
 
-guff implementa o conjunto de linters do golangci-lint v2: 97 linters têm paridade total e 17 são parciais. Os linters parciais são distribuídos, mas podem divergir do golangci-lint em casos extremos; veja [`docs/COMPARE.md`](docs/COMPARE.md).
+guff implementa o conjunto de linters do golangci-lint v2: 101 linters têm paridade total e 14 são parciais. Os linters parciais são distribuídos, mas podem divergir do golangci-lint em casos extremos; veja [`docs/COMPARE.md`](docs/COMPARE.md).
 
 Compatibilidade atual:
 
 ```
-114 / 114 linters implemented
-97 full parity, 17 partial
+115 / 115 linters implemented
+101 full parity, 14 partial
 ```
 
 Exemplos:

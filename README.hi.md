@@ -58,12 +58,12 @@
 **guff, Go लिंटिंग को फिर से तेज़ बनाता है।**
 
 ```
-golangci-lint: 280s
-guff:            20s
+grafana, golangci-lint: 358s
+grafana, guff:           29s
 
 Same repository.
 Same config.
-97 linters at full parity; 17 partial.
+101 linters at full parity; 14 partial.
 ```
 
 ---
@@ -83,7 +83,7 @@ Same config.
 | gin | 3.8s | **0.44s** | **9× faster** |
 | cobra | 1.4s | **0.26s** | **5× faster** |
 
-कोल्ड-कैश बेंचमार्क, Darwin arm64 पर।
+कोल्ड कैश, 3 रन का माध्य (median), हर रिपॉज़िटरी का अपना config। 2026-10-02 को Apple Silicon (Darwin arm64) पर guff 0.8.0 और golangci-lint 2.12.2 से मापा गया; `benchmarks/run.sh --oss` से दोहराएँ।
 
 पूरे बेंचमार्क परिणाम:
 
@@ -147,7 +147,7 @@ guff अपने आप ये फ़ाइलें पढ़ लेता ह
 
 संगतता:
 
-- ✅ golangci-lint v2 के 114 / 114 लिंटर लागू (97 पूर्ण समानता पर, 17 आंशिक)
+- ✅ golangci-lint v2 के 115 / 115 लिंटर लागू (101 पूर्ण समानता पर, 14 आंशिक)
 - ✅ मौजूदा कॉन्फ़िगरेशन समर्थित
 - ✅ कई आउटपुट फ़ॉर्मैट
 - ✅ GitHub Actions एनोटेशन
@@ -201,6 +201,17 @@ guff run ./...
 ```
 
 बस इतना ही। आपकी मौजूदा `.golangci.yml` काम करती रहेगी।
+
+### अपनी रिपॉज़िटरी पर जाँचें
+
+अगर golangci-lint v2 इंस्टॉल है, तो पहले अपने कोड पर दोनों की तुलना करें:
+
+```bash
+guff compare ./...
+```
+
+यह आपके config से दोनों टूल चलाता है और वे सभी findings दिखाता है जो सिर्फ़ एक ने रिपोर्ट कीं (दोनों मेल खाएँ तो exit code 0)।
+[ज्ञात अंतर वाले 14 लिंटर](docs/COMPATIBILITY.md) के अलावा हर अंतर एक बग है; रिपोर्ट करने का तरीका आउटपुट में बताया जाता है।
 
 अन्य इंस्टॉलर:
 
@@ -372,13 +383,13 @@ v1 → v2: `guff migrate`.
 
 # समर्थित लिंटर
 
-guff, golangci-lint v2 का लिंटर सेट लागू करता है: 97 लिंटर पूर्ण समानता पर हैं और 17 आंशिक हैं। आंशिक लिंटर उपलब्ध हैं, लेकिन एज केस में golangci-lint से भिन्न हो सकते हैं; [`docs/COMPARE.md`](docs/COMPARE.md) देखें।
+guff, golangci-lint v2 का लिंटर सेट लागू करता है: 101 लिंटर पूर्ण समानता पर हैं और 14 आंशिक हैं। आंशिक लिंटर उपलब्ध हैं, लेकिन एज केस में golangci-lint से भिन्न हो सकते हैं; [`docs/COMPARE.md`](docs/COMPARE.md) देखें।
 
 मौजूदा संगतता:
 
 ```
-114 / 114 linters implemented
-97 full parity, 17 partial
+115 / 115 linters implemented
+101 full parity, 14 partial
 ```
 
 उदाहरण:

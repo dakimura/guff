@@ -6,7 +6,7 @@ guff is a Rust-native reimplementation of the golangci-lint v2 analyzer set. It 
 
 ## Headline numbers
 
-Cold-cache wall time on Darwin arm64 (see [`benchmarks/results/SCOREBOARD.md`](../benchmarks/results/SCOREBOARD.md)):
+Cold-cache wall time, median of 3, each repository's own config. Measured 2026-10-02 on Apple Silicon (Darwin arm64) with guff 0.8.0 and golangci-lint 2.12.2 (see [`benchmarks/results/SCOREBOARD.md`](../benchmarks/results/SCOREBOARD.md); reproduce with `benchmarks/run.sh --oss`):
 
 | Repository | golangci-lint | guff | Speedup |
 |---|---:|---:|---:|
@@ -19,30 +19,36 @@ Cold-cache wall time on Darwin arm64 (see [`benchmarks/results/SCOREBOARD.md`](.
 
 | Area | Status |
 |---|---|
-| golangci-lint v2 linters | **114 / 114 implemented** (97 full ✅, 17 partial 🟡) |
+| golangci-lint v2 linters | **115 / 115 implemented** (101 full ✅, 14 partial 🟡) |
 | Config files | `.golangci.yml` / `.guff.yml` (v2; v1 via `guff migrate`) |
 | Output formats | text, json, checkstyle, sarif, github-actions, … |
 | Formatters | gofmt, gofumpt, goimports, gci, golines, swaggo |
 | Autofix | `--fix` where SuggestedFix exists (coverage still growing) |
 | Cache / watch | package issues cache, `guff run --watch` |
 
-Full matrix (detailed, JP): [COMPATIBILITY.md](COMPATIBILITY.md).
+Full matrix with the known gap of each partial linter: [COMPATIBILITY.md](COMPATIBILITY.md).
 
 ## Partial (🟡) areas worth knowing
 
-These ship, but can diverge from golangci-lint on edge cases:
+These ship, but can differ from golangci-lint in the cases listed in
+[COMPATIBILITY.md](COMPATIBILITY.md):
 
-| Linter / area | Why it may differ |
+| Linter / area | What may differ |
 |---|---|
-| bodyclose, rowserrcheck, sqlclosecheck, spancheck | AST approximation; SSA/ctrlflow parity deferred |
-| contextcheck | cross-package HTTP handler facts deferred |
-| gosec | some G* rules deferred |
-| revive | large rule set; some rules not implemented |
-| unused | single-package; whole-program deferred |
-| depguard / gomod* / errorlint / … | subset of settings deferred |
-| comment directives (`//gocyclo:ignore`, …) | often deferred; `//nolint` works at runner layer |
+| gosec | 9 of 60 rules not implemented; G122 / G124 approximated |
+| govet | asmdecl / atomicalign missing; only two analyzer flags read from settings |
+| unused | `//go:linkname` / `//go:cgo_export_*` targets reported as unused |
+| revive | `early-return` with `allowJump` |
+| contextcheck | facts shared per module, not per repository |
+| depguard, gomoddirectives, gomodguard(_v2) | some settings not read |
+| exhaustruct, godoclint, nilerr | some comment directives not honoured (`//nolint` always works) |
+| nilnesserr | some interface conversions not modelled |
+| wsl (deprecated v4) | only the core rules; use `wsl_v5` |
+| JSON output | the top-level `Report` is `null` |
 
-**Prefer fixing guff over silencing diffs** when adopting. If a gap blocks you, open an issue with a minimal repro.
+**Check your own repository with `guff compare ./...`**: it runs both tools with
+your config and lists every finding only one of them reports. A difference
+outside this table is a bug; please open an issue with a minimal repro.
 
 ## When guff is the better default
 
