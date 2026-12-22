@@ -1,0 +1,31 @@
+# Golden case: facts of a package recompiled for another package's test.
+#
+# b imports a, and a has in-package tests, so a_test imports `b [a.test]` — a
+# copy of b nothing else names. The facts of a package-level function reach
+# only its direct importers (golangci-lint's `exportedFrom`), so a_test sees
+# that b.Logf wraps Printf and that b.Pure is pure only if the import of the
+# copy is followed. c and d are the same shape without t's detour, and d has
+# in-package tests of its own.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - printf
+    staticcheck:
+      checks:
+        - SA4017
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

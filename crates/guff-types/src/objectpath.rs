@@ -19,9 +19,12 @@
 //! DEFERRED: the rest of upstream's traversal — interface methods,
 //! parameters, results, type parameters, nested composite types.
 
+use std::collections::hash_map::Entry;
+
 use crate::arena::{ObjectArena, ObjectData, ObjectId, PackageArena, PackageId, ScopeArena};
 use crate::arena::{TypeArena, TypeData, TypeId};
-use crate::scope::lookup;
+use crate::hash::HashMap;
+use crate::scope::{lookup, Scope};
 
 /// Opaque path identifying an object relative to its package.
 pub type Path = String;
@@ -29,7 +32,8 @@ pub type Path = String;
 /// Returns the path of `obj` relative to its package, or an error when the
 /// object has none guff can encode.
 ///
-/// Equivalent to `objectpath.For`, for the forms in the module comment.
+/// Equivalent to `objectpath.For`, for the forms in the module comment. To name
+/// many objects use one [`Encoder`], as upstream does.
 pub fn for_object(
     types: &TypeArena,
     packages: &PackageArena,
@@ -37,26 +41,128 @@ pub fn for_object(
     scopes: &ScopeArena,
     obj: ObjectId,
 ) -> Result<Path, String> {
-    let Some(pkg) = obj.pkg(objects) else {
-        return Err("object has no package".into());
-    };
-    let pkg_scope = packages.get(pkg).scope();
-    let name = obj.name(objects);
-    if obj.parent(objects) == Some(pkg_scope) {
-        return match lookup(scopes, pkg_scope, name) {
-            Some(found) if found == obj => Ok(name.to_string()),
-            _ => Err(format!(
-                "object `{name}` not found in package scope (shadowed or incomplete)"
-            )),
-        };
-    }
-    match objects.get(obj) {
-        ObjectData::Func(_) => concrete_method(types, packages, objects, scopes, obj),
-        ObjectData::Var(v) if v.kind() == crate::object::var::VarKind::Field => {
-            field_path(types, packages, objects, scopes, pkg, obj)
+    Encoder::new(types, packages, objects, scopes).for_object(obj)
+}
+
+/// Where a struct field is found from the package scope: `<name>.UF<i>`, or
+/// `<name>.F<i>` when `name` is a variable.
+struct FieldPath<'a> {
+    name: &'a str,
+    is_var: bool,
+    index: usize,
+}
+
+/// Names many objects of the same arenas, indexing the struct fields of each
+/// package once.
+///
+/// Equivalent to `objectpath.Encoder`: without the index every field walks all
+/// the structs of its package.
+pub struct Encoder<'a> {
+    types: &'a TypeArena,
+    packages: &'a PackageArena,
+    objects: &'a ObjectArena,
+    scopes: &'a ScopeArena,
+    fields: HashMap<PackageId, HashMap<ObjectId, FieldPath<'a>>>,
+}
+
+impl<'a> Encoder<'a> {
+    pub fn new(
+        types: &'a TypeArena,
+        packages: &'a PackageArena,
+        objects: &'a ObjectArena,
+        scopes: &'a ScopeArena,
+    ) -> Self {
+        Self {
+            types,
+            packages,
+            objects,
+            scopes,
+            fields: HashMap::default(),
         }
-        _ => Err(format!("no objectpath for `{name}` (DEFERRED)")),
     }
+
+    /// Equivalent to `Encoder.For`, for the forms in the module comment.
+    pub fn for_object(&mut self, obj: ObjectId) -> Result<Path, String> {
+        let Self { types, packages, objects, scopes, .. } = *self;
+        let Some(pkg) = obj.pkg(objects) else {
+            return Err("object has no package".into());
+        };
+        let pkg_scope = packages.get(pkg).scope();
+        let name = obj.name(objects);
+        if obj.parent(objects) == Some(pkg_scope) {
+            return match lookup(scopes, pkg_scope, name) {
+                Some(found) if found == obj => Ok(name.to_string()),
+                _ => Err(format!(
+                    "object `{name}` not found in package scope (shadowed or incomplete)"
+                )),
+            };
+        }
+        match objects.get(obj) {
+            ObjectData::Func(_) => concrete_method(types, packages, objects, scopes, obj),
+            ObjectData::Var(v) if v.kind() == crate::object::var::VarKind::Field => {
+                self.field_path(pkg, obj)
+            }
+            _ => Err(format!("no objectpath for `{name}` (DEFERRED)")),
+        }
+    }
+
+    /// `T.UF<i>` or `V.F<i>`: a field of a package-level named struct type, or
+    /// of the struct type of a package-level variable.
+    fn field_path(&mut self, pkg: PackageId, field: ObjectId) -> Result<Path, String> {
+        let field = crate::object::var::var_origin(self.objects, field);
+        let (types, objects) = (self.types, self.objects);
+        let scope = self.scopes.get(self.packages.get(pkg).scope());
+        let index = self
+            .fields
+            .entry(pkg)
+            .or_insert_with(|| index_fields(types, objects, scope));
+        match index.get(&field) {
+            Some(f) if f.is_var => Ok(format!("{}.F{}", f.name, f.index)),
+            Some(f) => Ok(format!("{}.UF{}", f.name, f.index)),
+            None => Err("field of no package-level struct (DEFERRED)".into()),
+        }
+    }
+}
+
+/// The fields reachable from `scope`. Declarations can share a field (`type B
+/// A`); the first name in sorted order wins, as in upstream's walk over
+/// `Scope.Names`.
+fn index_fields<'a>(
+    types: &TypeArena,
+    objects: &ObjectArena,
+    scope: &'a Scope,
+) -> HashMap<ObjectId, FieldPath<'a>> {
+    let mut out: HashMap<ObjectId, FieldPath<'a>> = HashMap::default();
+    for (name, member) in scope.elems() {
+        let (is_var, strct) = match objects.get(member) {
+            ObjectData::TypeName(tn) => {
+                let Some(t) = tn.typ() else { continue };
+                if !matches!(types.get(t), TypeData::Named(_)) {
+                    continue;
+                }
+                (false, t.underlying(types))
+            }
+            ObjectData::Var(v) => (true, v.typ()),
+            _ => continue,
+        };
+        if !matches!(types.get(strct), TypeData::Struct(_)) {
+            continue;
+        }
+        for index in 0..crate::r#struct::struct_num_fields(types, strct) {
+            let field = crate::r#struct::struct_field(types, strct, index);
+            let path = FieldPath { name, is_var, index };
+            match out.entry(field) {
+                Entry::Vacant(e) => {
+                    e.insert(path);
+                }
+                Entry::Occupied(mut e) if name < e.get().name => {
+                    e.insert(path);
+                }
+                Entry::Occupied(_) => {}
+            }
+        }
+    }
+    out
 }
 
 /// `Encoder.concreteMethod`: `T.M<i>` for a method declared on the named type
@@ -94,44 +200,6 @@ fn receiver_named(types: &TypeArena, objects: &ObjectArena, meth: ObjectId) -> O
         t = crate::alias::unalias_readonly(types, p.elem());
     }
     matches!(types.get(t), TypeData::Named(_)).then_some(t)
-}
-
-/// `T.UF<i>` or `V.F<i>`: a field of a package-level named struct type, or of
-/// the struct type of a package-level variable.
-fn field_path(
-    types: &TypeArena,
-    packages: &PackageArena,
-    objects: &ObjectArena,
-    scopes: &ScopeArena,
-    pkg: PackageId,
-    field: ObjectId,
-) -> Result<Path, String> {
-    let field = crate::object::var::var_origin(objects, field);
-    let scope = packages.get(pkg).scope();
-    for name in scopes.get(scope).names() {
-        let Some(member) = lookup(scopes, scope, &name) else {
-            continue;
-        };
-        let (prefix, strct) = match objects.get(member) {
-            ObjectData::TypeName(tn) => {
-                let Some(t) = tn.typ() else { continue };
-                if !matches!(types.get(t), TypeData::Named(_)) {
-                    continue;
-                }
-                (format!("{name}.U"), t.underlying(types))
-            }
-            ObjectData::Var(v) => (format!("{name}."), v.typ()),
-            _ => continue,
-        };
-        if !matches!(types.get(strct), TypeData::Struct(_)) {
-            continue;
-        }
-        let n = crate::r#struct::struct_num_fields(types, strct);
-        if let Some(i) = (0..n).find(|&i| crate::r#struct::struct_field(types, strct, i) == field) {
-            return Ok(format!("{prefix}F{i}"));
-        }
-    }
-    Err("field of no package-level struct (DEFERRED)".into())
 }
 
 fn package_scope_name(
@@ -279,5 +347,82 @@ mod tests {
         let check = check("package p\ntype I interface{ M() }\n");
         let pkg = check.pkg;
         assert!(object(&check.types, &check.packages, &check.objects, &check.scopes, pkg, "I.UM0").is_err());
+    }
+
+    /// The walk `Encoder`'s index replaces: every member in name order.
+    fn field_path_by_walk(
+        types: &TypeArena,
+        packages: &PackageArena,
+        objects: &ObjectArena,
+        scopes: &ScopeArena,
+        pkg: PackageId,
+        field: ObjectId,
+    ) -> Result<Path, String> {
+        let field = crate::object::var::var_origin(objects, field);
+        let scope = packages.get(pkg).scope();
+        for name in scopes.get(scope).names() {
+            let Some(member) = lookup(scopes, scope, &name) else {
+                continue;
+            };
+            let (prefix, strct) = match objects.get(member) {
+                ObjectData::TypeName(tn) => {
+                    let Some(t) = tn.typ() else { continue };
+                    if !matches!(types.get(t), TypeData::Named(_)) {
+                        continue;
+                    }
+                    (format!("{name}.U"), t.underlying(types))
+                }
+                ObjectData::Var(v) => (format!("{name}."), v.typ()),
+                _ => continue,
+            };
+            if !matches!(types.get(strct), TypeData::Struct(_)) {
+                continue;
+            }
+            let n = crate::r#struct::struct_num_fields(types, strct);
+            if let Some(i) = (0..n).find(|&i| crate::r#struct::struct_field(types, strct, i) == field) {
+                return Ok(format!("{prefix}F{i}"));
+            }
+        }
+        Err("field of no package-level struct (DEFERRED)".into())
+    }
+
+    /// The index names every field exactly as the walk in name order does —
+    /// including fields several declarations share, where the first name wins.
+    #[test]
+    fn encoder_matches_the_walk() {
+        let check = check(
+            "package p\n\
+             type Z struct{ a, b int }\ntype A Z\ntype M Z\n\
+             type Al = Z\n\
+             var V struct{ F, G func() }\nvar C Z\n\
+             type G[E any] struct{ v E; n struct{ deep int } }\nvar I G[int]\n\
+             type X struct{ c int; inner struct{ d int } }\ntype Y struct{ X; e int }\n\
+             func (Z) Meth() {}\nfunc (g G[E]) Get() E { return g.v }\n\
+             func f(p struct{ q int }) int { type L struct{ l int }; var x L; return x.l + p.q + I.v }\n",
+        );
+        let (t, p, o, s) = (&check.types, &check.packages, &check.objects, &check.scopes);
+        let mut enc = Encoder::new(t, p, o, s);
+        let mut named = Vec::new();
+        let mut unnamed = 0;
+        for obj in o.ids() {
+            let ObjectData::Var(v) = o.get(obj) else { continue };
+            if v.kind() != crate::object::var::VarKind::Field {
+                continue;
+            }
+            let Some(pkg) = obj.pkg(o) else { continue };
+            let got = enc.for_object(obj);
+            assert_eq!(got, field_path_by_walk(t, p, o, s, pkg, obj), "{}", obj.name(o));
+            match got {
+                Ok(path) => named.push(path),
+                Err(_) => unnamed += 1,
+            }
+        }
+        named.sort();
+        named.dedup();
+        assert_eq!(
+            named,
+            ["A.UF0", "A.UF1", "G.UF0", "G.UF1", "V.F0", "V.F1", "X.UF0", "X.UF1", "Y.UF0", "Y.UF1"]
+        );
+        assert!(unnamed > 0, "nested and local struct fields have no path");
     }
 }

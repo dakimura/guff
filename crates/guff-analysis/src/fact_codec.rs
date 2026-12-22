@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use std::sync::{OnceLock, PoisonError, RwLock};
 
 use guff_packages::TypecheckArtifacts;
-use guff_types::arena::{ObjectId, PackageId};
-use guff_types::{objectpath_for, objectpath_object};
+use guff_types::arena::{ObjectData, ObjectId, PackageId};
+use guff_types::{objectpath_object, signature_recv, ObjectPathEncoder, VarKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -72,56 +72,81 @@ pub fn decode_fact(type_name: &str, payload: Value) -> Option<Box<dyn Fact>> {
     decode(&payload)
 }
 
-/// Encode every fact in `store` using `artifacts` for objectpath resolution.
+/// Reports whether a fact about `obj` may be visible to a package that imports
+/// the one being encoded; `owned` says that `obj` belongs to the latter.
 ///
-/// Facts that cannot be addressed from a package scope are skipped (same as
-/// golangci dropping non-`objectpath.For` objects).
+/// Port of golangci-lint's `exportedFrom` (`goanalysis/runner_checker.go`),
+/// which its `objectFactVisible` applies to every fact read across an import:
+/// a package-level function or variable is reachable only through a direct
+/// import of its own package, so its facts stop there. Methods, fields, types
+/// and constants can surface through another package's API and travel on.
+fn exported_from(obj: ObjectId, owned: bool, artifacts: &TypecheckArtifacts) -> bool {
+    let objects = &artifacts.objects;
+    match objects.get(obj) {
+        ObjectData::Func(_) => {
+            owned && obj.exported(objects)
+                || obj
+                    .typ(objects)
+                    .is_some_and(|sig| signature_recv(&artifacts.types, sig).is_some())
+        }
+        ObjectData::Var(v) => v.kind() == VarKind::Field || owned,
+        ObjectData::TypeName(_) | ObjectData::Const(_) => true,
+        ObjectData::Nil(_) | ObjectData::Builtin(_) | ObjectData::PkgName(_) => false,
+    }
+}
+
+/// Encode the facts in `store` that importers can see, using `artifacts` for
+/// objectpath resolution.
+///
+/// Facts [`exported_from`] rules out are left behind, and so are facts that
+/// cannot be addressed from a package scope (same as golangci dropping
+/// non-`objectpath.For` objects).
 pub fn encode_fact_store(
     store: &FactStore,
     artifacts: &TypecheckArtifacts,
     current_pkg_path: &str,
 ) -> Vec<EncodedFact> {
     let mut out = Vec::new();
-
-    for of in store.all_object_facts() {
-        let Some(owner_pkg) = of.object.pkg(&artifacts.objects) else {
-            continue;
-        };
-        let owner_path = artifacts.packages.get(owner_pkg).path().to_string();
-        let Ok(object_path) = objectpath_for(
-            &artifacts.types,
-            &artifacts.packages,
-            &artifacts.objects,
-            &artifacts.scopes,
-            of.object,
-        ) else {
-            continue;
-        };
-        let pkg_path = if owner_path == current_pkg_path {
+    let mut paths = ObjectPathEncoder::new(
+        &artifacts.types,
+        &artifacts.packages,
+        &artifacts.objects,
+        &artifacts.scopes,
+    );
+    // Empty stands for the current package.
+    let wire_path = |owner: &str| {
+        if owner == current_pkg_path {
             String::new()
         } else {
-            owner_path
+            owner.to_string()
+        }
+    };
+
+    for (object, fact) in store.object_facts() {
+        let Some(owner_pkg) = object.pkg(&artifacts.objects) else {
+            continue;
+        };
+        let owner_path = artifacts.packages.get(owner_pkg).path();
+        if !exported_from(object, owner_path == current_pkg_path, artifacts) {
+            continue;
+        }
+        let Ok(object_path) = paths.for_object(object) else {
+            continue;
         };
         out.push(EncodedFact {
-            pkg_path,
+            pkg_path: wire_path(owner_path),
             object_path,
-            fact_type: of.fact.type_name().to_string(),
-            payload: of.fact.encode_payload(),
+            fact_type: fact.type_name().to_string(),
+            payload: fact.encode_payload(),
         });
     }
 
-    for pf in store.all_package_facts() {
-        let owner_path = artifacts.packages.get(pf.package).path().to_string();
-        let pkg_path = if owner_path == current_pkg_path {
-            String::new()
-        } else {
-            owner_path
-        };
+    for (package, fact) in store.package_facts() {
         out.push(EncodedFact {
-            pkg_path,
+            pkg_path: wire_path(artifacts.packages.get(package).path()),
             object_path: String::new(),
-            fact_type: pf.fact.type_name().to_string(),
-            payload: pf.fact.encode_payload(),
+            fact_type: fact.type_name().to_string(),
+            payload: fact.encode_payload(),
         });
     }
 
@@ -283,5 +308,40 @@ mod tests {
         assert_eq!(got.0, "pkg");
         assert_eq!(restored.all_object_facts().len(), 2);
         assert!(decode_fact("NoSuchFactType", serde_json::json!("x")).is_none());
+    }
+
+    /// golangci-lint's `exportedFrom`: what a direct importer sees of the
+    /// package's own facts, and what is left once they travel further.
+    #[test]
+    fn encode_keeps_only_facts_importers_can_see() {
+        crate::facts::ensure_builtin_fact_decoders();
+        let (arts, _) = artifacts(
+            "package p\nvar V int\nvar v int\nconst C = 1\nconst c = 1\n\
+             type T struct{ F, f int }\ntype t struct{ G int }\n\
+             func Fn() {}\nfunc fn() {}\nfunc (T) M() {}\nfunc (T) m() {}\nfunc (*t) N() {}\n",
+        );
+        let mut store = FactStore::default();
+        for obj in arts.objects.ids() {
+            if obj.pkg(&arts.objects) == Some(arts.type_pkg) {
+                store.export_object_fact(obj, Box::new(StringFact("x".into())));
+            }
+        }
+        store.export_package_fact(arts.type_pkg, Box::new(StringFact("pkg".into())));
+        let paths = |current: &str| {
+            let mut paths: Vec<String> = encode_fact_store(&store, &arts, current)
+                .into_iter()
+                .map(|f| f.object_path)
+                .collect();
+            paths.sort();
+            paths
+        };
+
+        let own = arts.packages.get(arts.type_pkg).path();
+        let travels = ["", "C", "T", "T.M0", "T.M1", "T.UF0", "T.UF1", "c", "t", "t.M0", "t.UF0"];
+        let mut direct = travels.to_vec();
+        direct.extend(["Fn", "V", "v"]);
+        direct.sort();
+        assert_eq!(paths(own), direct);
+        assert_eq!(paths("example.com/importer"), travels);
     }
 }

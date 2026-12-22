@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh facts-recompiled-dep
+# Produced by running golangci-lint on compat/golden/cases/facts-recompiled-dep/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a/a_x_test.go:13:10:govet::printf: example.com/b.Logf format %d has arg "x" of wrong type string
+a/a_x_test.go:14:2:staticcheck::SA4017: Pure doesn't have side effects and its return value is ignored
+c/c_x_test.go:10:10:govet::printf: example.com/d.Logf format %d has arg "x" of wrong type string
+c/c_x_test.go:11:2:staticcheck::SA4017: Pure doesn't have side effects and its return value is ignored
+d/d_in_test.go:5:32:govet::printf: example.com/d.Logf format %d has arg "own" of wrong type string
+t/t_in_test.go:9:34:govet::printf: example.com/b.Logf format %s has arg 1 of wrong type int

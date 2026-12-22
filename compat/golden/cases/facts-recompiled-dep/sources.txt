@@ -1,0 +1,13 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+a/a_in_test.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/a/a_in_test.go
+a/a_x_test.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/a/a_x_test.go
+a/a.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/a/a.go
+b/b.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/b/b.go
+c/c_in_test.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/c/c_in_test.go
+c/c_x_test.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/c/c_x_test.go
+c/c.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/c/c.go
+d/d_in_test.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/d/d_in_test.go
+d/d.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/d/d.go
+t/t_in_test.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/t/t_in_test.go
+t/t.go  crates/guff-analysis/tests/testdata/facts_recompiled_dep/t/t.go
