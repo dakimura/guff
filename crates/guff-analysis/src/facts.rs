@@ -4,9 +4,9 @@
 //! On-disk encoding lives in [`crate::fact_codec`].
 
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
 
 use guff_types::arena::{ObjectId, PackageId};
+use rustc_hash::FxHashMap;
 use serde_json::{json, Value};
 
 use crate::fact_codec::register_fact_decoder;
@@ -55,8 +55,8 @@ pub struct ObjectFact {
 /// In-memory fact store for a single analysis pass.
 #[derive(Default)]
 pub struct FactStore {
-    object_facts: HashMap<(FactTypeId, ObjectId), Box<dyn Fact>>,
-    package_facts: HashMap<(FactTypeId, PackageId), Box<dyn Fact>>,
+    object_facts: FxHashMap<(FactTypeId, ObjectId), Box<dyn Fact>>,
+    package_facts: FxHashMap<(FactTypeId, PackageId), Box<dyn Fact>>,
 }
 
 impl FactStore {
@@ -120,6 +120,20 @@ impl FactStore {
                 fact: fact.clone_fact(),
             })
             .collect()
+    }
+
+    /// [`Self::all_object_facts`] without copying the facts.
+    pub(crate) fn object_facts(&self) -> impl Iterator<Item = (ObjectId, &dyn Fact)> {
+        self.object_facts
+            .iter()
+            .map(|((_, object), fact)| (*object, &**fact))
+    }
+
+    /// [`Self::all_package_facts`] without copying the facts.
+    pub(crate) fn package_facts(&self) -> impl Iterator<Item = (PackageId, &dyn Fact)> {
+        self.package_facts
+            .iter()
+            .map(|((_, package), fact)| (*package, &**fact))
     }
 
     pub fn is_empty(&self) -> bool {

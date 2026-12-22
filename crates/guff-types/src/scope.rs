@@ -102,6 +102,11 @@ impl Scope {
         names
     }
 
+    /// Every element with its name, in no particular order.
+    pub(crate) fn elems(&self) -> impl Iterator<Item = (&str, ObjectId)> {
+        self.elems.iter().map(|(name, obj)| (name.as_str(), *obj))
+    }
+
     /// Direct (non-recursive) lookup. Returns `None` if no element by that
     /// name lives in this scope.
     pub fn lookup_local(&self, name: &str) -> Option<ObjectId> {

@@ -4277,6 +4277,30 @@ wsl_v5 は、関数本体を持つファイルをすべて `PARSE_COMMENTS` で�
 
 **残り**: `decode_facts_into` は importer ごとに objectpath を解決します（weaviate で 6.8%）。依存の型 arena は fact の継承から読まれなくなったので、もっと早く捨てられる可能性があります（V9-10 の「アリーナは落とせない」の前提が変わった。別 PR）。
 
+### V9-117 — importer から見えない fact を encode しない・field の objectpath を索引で引く（**完了 / 2026-12-22。repo config・`--no-cache` で weaviate instructions −3.5%・cycles −4.6%、gitea −3.5%、loki −1.7%、fact を使う linter だけの config で gitea −5.5%**）
+
+V9-116 で encode は action ごとに 1 回になりましたが、その 1 回が、継承した fact も含めて store の中身を全部書いていました。そのため fact は import グラフに沿って積み重なり、間接依存の非公開関数の fact まで、importer ごとに decode されていました。
+
+**直し方**:
+1. **上流の `exportedFrom` を移植**（golangci-lint 2.16.0 `goanalysis/runner_checker.go`。`runner_facts.go` の `objectFactVisible` が、import を越えて読む fact すべてに適用する）。パッケージ直下の関数は「自パッケージの公開関数」だけ、直下の変数は自パッケージのものだけを渡します。メソッド・field・型・定数はその先へも渡ります。`encoded_facts` を読むのは importer だけなので、encode 時に落とせます。自分の pass が見る store は変わりません。
+2. `objectpath.Encoder` の移植（`ObjectPathEncoder`）。field の fact 1 件ごとに `Scope::names()`（全キーの複製と sort）と全 struct の線形探索をしていたのを、パッケージごとに 1 回だけ作る索引に替えました。field を共有する宣言（`type B A`）では、従来どおり名前順で先の型が勝ちます。
+3. encode は fact を複製せずに借用して走査し、`FactStore` は FxHash を使います（std の HashMap は元から反復順が不定なので、順序に依存する読み手はいません）。
+
+**同一性**: 12 repo（weaviate・gitea・loki・cri-o・cert-manager・prometheus・traefik・caddy・restic・jaeger・helm・kitex）の repo config で、cold・warm とも main とバイト一致。staticcheck（all）・govet（enable-all）・contextcheck・exhaustive・gochecksumtype・modernize だけの config でも、6 repo（計約 4.8 万行）が一致しました。依存の fact だけを cache から読む形（先に一部のパッケージを実行し、同じ cache で `./...`）でも同じです。
+
+**実測**（release 2 本、各 3 連続で 1 回目を捨てる、毎回空の `GUFF_CACHE`、`--no-cache`）:
+
+| config | main | 新 | 差 |
+|---|---|---|---|
+| weaviate（repo） | 204.22G | 196.98〜197.06G | −3.5%（cycles −4.6%） |
+| gitea（repo） | 137.18〜137.45G | 132.49〜132.55G | −3.5% |
+| loki（repo） | 193.57〜193.58G | 190.20〜190.41G | −1.7% |
+| gitea（fact を使う linter だけ） | 219.40〜219.48G | 207.29G | −5.5%（RSS −1.5%） |
+
+peak RSS は repo config では差が出ませんでした。V9-116 と絶対値が違うのは、毎回空の cache から始めて seed の作成を含むためです。
+
+**残り**: 上流 2.16.0 は fact を複製せず、producer の action を直接参照します。guff はパッケージごとに arena が別なので decode が要りますが、メソッド・field・型・定数の fact は今も複数の依存から重複して届きます。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
