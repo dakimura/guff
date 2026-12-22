@@ -58,12 +58,12 @@ AI コーディングエージェントの反復のたび。
 **guff は、Go の lint を再び速くします。**
 
 ```
-golangci-lint: 280s
-guff:            20s
+grafana, golangci-lint: 358s
+grafana, guff:           29s
 
 同じリポジトリ。
 同じ設定。
-97件が完全互換、17件が部分互換。
+97件が完全互換、14件が部分互換。
 ```
 
 ---
@@ -83,7 +83,7 @@ guff:            20s
 | gin | 3.8s | **0.44s** | **9× faster** |
 | cobra | 1.4s | **0.26s** | **5× faster** |
 
-Darwin arm64・コールドキャッシュ。
+コールドキャッシュ・3 回の中央値・各リポジトリ自身の設定。2026-10-02 に Apple Silicon（Darwin arm64）で guff 0.8.0 と golangci-lint 2.12.2 を測定。再現は `benchmarks/run.sh --oss`。
 
 詳細:
 
@@ -145,7 +145,7 @@ guff が自動で読むファイル:
 
 互換性:
 
-- ✅ golangci-lint v2 の 114 / 114 リンターを実装（97件が完全互換、17件が部分互換）
+- ✅ golangci-lint v2 の 115 / 115 リンターを実装（97件が完全互換、14件が部分互換）
 - ✅ 既存設定に対応
 - ✅ 複数の出力フォーマット
 - ✅ GitHub Actions アノテーション
@@ -199,6 +199,18 @@ guff run ./...
 ```
 
 以上です。既存の `.golangci.yml` がそのままで動きます。
+
+### 自分のリポジトリで確かめる
+
+golangci-lint v2 が入っていれば、まず自分のコードで両者を突き合わせてください:
+
+```bash
+guff compare ./...
+```
+
+同じ設定で両方を走らせ、片方だけが報告した指摘を一覧にします（一致すれば終了コード 0）。
+guff は golangci-lint とまったく同じ指摘を出すことを目指しています。既知の差がある
+[14 個のリンター](docs/COMPATIBILITY.md)以外の差はすべてバグです。報告の仕方は出力に表示されます。
 
 その他の入れ方:
 
@@ -374,13 +386,13 @@ v1 → v2: `guff migrate`
 
 # 対応リンター
 
-guff は golangci-lint v2 のリンター一式を実装しています。97件が完全互換で、17件が部分互換です。部分互換のリンターも出荷されますが、エッジケースでは golangci-lint と結果が異なる場合があります。詳しくは [`docs/COMPARE.md`](docs/COMPARE.md) をご覧ください。
+guff は golangci-lint v2 のリンター一式を実装しています。97件が完全互換で、14件が部分互換です。部分互換のリンターも出荷されますが、エッジケースでは golangci-lint と結果が異なる場合があります。詳しくは [`docs/COMPARE.md`](docs/COMPARE.md) をご覧ください。
 
 現状:
 
 ```
-114 / 114 linters implemented
-97 full parity, 17 partial
+115 / 115 linters implemented
+101 full parity, 14 partial
 ```
 
 例:

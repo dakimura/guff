@@ -278,6 +278,32 @@ pub fn deprecation(name: &str) -> Option<(&'static str, &'static str, &'static s
     }
 }
 
+/// Linters marked 🟡 (partial) in `docs/COMPATIBILITY.md`: they run, but are
+/// known to diverge from golangci-lint in some cases. Kept in step with the
+/// table by `compatibility_doc_partial_rows_match_known_partial` (in
+/// `compare.rs`).
+pub const KNOWN_PARTIAL_LINTERS: &[&str] = &[
+    "contextcheck",
+    "depguard",
+    "exhaustruct",
+    "godoclint",
+    "gomoddirectives",
+    "gomodguard",
+    "gomodguard_v2",
+    "gosec",
+    "govet",
+    "nilerr",
+    "nilnesserr",
+    "revive",
+    "unused",
+    "wsl",
+];
+
+/// True for a linter with known gaps (see [`KNOWN_PARTIAL_LINTERS`]).
+pub fn known_partial(name: &str) -> bool {
+    KNOWN_PARTIAL_LINTERS.contains(&name)
+}
+
 /// True for linters implemented as post-processors (no Analyzer DAG nodes).
 pub fn is_meta_linter(name: &str) -> bool {
     matches!(name, "nolintlint")

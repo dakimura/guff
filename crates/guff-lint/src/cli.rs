@@ -46,6 +46,31 @@ enum Commands {
     Cache(CacheArgs),
     /// Build a custom guff binary with module plugins (golangci `custom`).
     Custom(CustomArgs),
+    /// Run golangci-lint and guff on the same packages and list the findings
+    /// only one of them reports.
+    Compare(CompareArgs),
+}
+
+#[derive(Parser)]
+struct CompareArgs {
+    /// Package patterns (default: `./...`).
+    patterns: Vec<String>,
+
+    /// Read config from this path (passed to both tools; default: discover).
+    #[arg(short = 'c', long, value_parser = config_path_arg())]
+    config: Option<PathBuf>,
+
+    /// Do not read a configuration file (passed to both tools).
+    #[arg(long)]
+    no_config: bool,
+
+    /// golangci-lint v2 binary to compare against.
+    #[arg(long = "golangci-lint", value_name = "PATH", default_value = "golangci-lint")]
+    golangci_lint: PathBuf,
+
+    /// How many differing findings to list per side (`0` lists all).
+    #[arg(long, default_value_t = 20)]
+    limit: usize,
 }
 
 #[derive(Parser)]
@@ -119,6 +144,16 @@ struct RunArgs {
     /// Run analyzers sequentially (tests / deterministic output).
     #[arg(long)]
     sequential: bool,
+
+    /// Maximum issues per linter (`issues.max-issues-per-linter`); `0` means
+    /// unlimited. Overrides the config.
+    #[arg(long = "max-issues-per-linter", value_name = "N")]
+    max_issues_per_linter: Option<i32>,
+
+    /// Maximum issues with the same text (`issues.max-same-issues`); `0` means
+    /// unlimited. Overrides the config.
+    #[arg(long = "max-same-issues", value_name = "N")]
+    max_same_issues: Option<i32>,
 
     /// Exit code when at least one issue is found (default: 1).
     #[arg(long, default_value_t = 1)]
@@ -288,6 +323,7 @@ pub fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => command_error(err),
         },
+        Commands::Compare(args) => compare_cmd(args),
         Commands::Custom(args) => match custom_cmd(args) {
             Ok(path) => {
                 println!("{}", path.display());
@@ -328,6 +364,28 @@ fn clap_exit(err: clap::Error) -> ExitCode {
             let _ = err.print();
             ExitCode::from(EXIT_FAILURE as u8)
         }
+    }
+}
+
+fn compare_cmd(args: CompareArgs) -> ExitCode {
+    let guff = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => return command_error(format!("cannot locate the guff binary: {e}")),
+    };
+    let opts = crate::compare::CompareOptions {
+        golangci_lint: args.golangci_lint,
+        guff,
+        config: args.config,
+        no_config: args.no_config,
+        patterns: if args.patterns.is_empty() { vec!["./...".into()] } else { args.patterns },
+        limit: args.limit,
+    };
+    match crate::compare::run_compare(&opts, crate::GOLANGCI_LINT_COMPAT, guff_version()) {
+        Ok((code, report)) => {
+            print!("{report}");
+            ExitCode::from(code as u8)
+        }
+        Err(e) => command_error(e),
     }
 }
 
@@ -431,6 +489,8 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         }
     }
 
+    note_partial_linters_once(&linter_names);
+
     // An empty selection means the config asked for nothing — `default: none`
     // with no `enable`, or every default linter listed under `disable`. It used
     // to fall back to the standard preset, which turned "disable everything"
@@ -456,6 +516,13 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
     }
 
     let mut filter = loaded.filter;
+    // pflag: the flag, when given, wins over the config key.
+    if let Some(n) = args.max_issues_per_linter {
+        filter.max_issues_per_linter = n;
+    }
+    if let Some(n) = args.max_same_issues {
+        filter.max_same_issues = n;
+    }
     filter.nolintlint = nolintlint_enabled.then(|| settings.nolintlint.to_style());
     filter.enabled_linters = linter_names.iter().cloned().collect();
 
@@ -567,6 +634,38 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         // package graph and type arenas to the kernel instead of walking them.
         run_and_write_with_teardown(&opts, &mut io::stdout(), Teardown::LeakOnProcessExit)
     }
+}
+
+/// On an interactive terminal, say once (per cache directory) which enabled
+/// linters have known gaps against golangci-lint, and how to check a
+/// repository. Never in CI or pipes: stderr must be a terminal.
+fn note_partial_linters_once(linter_names: &[String]) {
+    if !io::stderr().is_terminal() {
+        return;
+    }
+    let mut partial: Vec<&str> = linter_names
+        .iter()
+        .map(String::as_str)
+        .filter(|n| crate::registry::known_partial(n))
+        .collect();
+    if partial.is_empty() {
+        return;
+    }
+    let Ok(dir) = default_cache_dir() else { return };
+    let marker = dir.join("partial-linters-noted");
+    if marker.exists() {
+        return;
+    }
+    partial.sort_unstable();
+    eprintln!(
+        "guff: note: {} can differ from golangci-lint in some cases ({}). \
+         `guff compare` runs both on your code and lists any difference. \
+         (Shown once.)",
+        partial.join(", "),
+        crate::compare::COMPATIBILITY_URL
+    );
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(&marker, b"");
 }
 
 /// Build the `guff run` formatter-diagnostics config from `formatters` config.

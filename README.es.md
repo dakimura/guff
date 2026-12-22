@@ -58,12 +58,12 @@ Esperar importa.
 **guff vuelve a hacer rápido el lint de Go.**
 
 ```
-golangci-lint: 280s
-guff:            20s
+grafana, golangci-lint: 358s
+grafana, guff:           29s
 
 Mismo repositorio.
 Misma configuración.
-97 linters con paridad total; 17 parciales.
+101 linters con paridad total; 14 parciales.
 ```
 
 ---
@@ -83,7 +83,7 @@ Repositorios open source reales con sus configuraciones existentes de `golangci-
 | gin | 3.8s | **0.44s** | **9× faster** |
 | cobra | 1.4s | **0.26s** | **5× faster** |
 
-Benchmarks en frío en Darwin arm64.
+Caché en frío, mediana de 3 ejecuciones, con la configuración propia de cada repositorio. Medido el 2026-10-02 en Apple Silicon (Darwin arm64) con guff 0.8.0 y golangci-lint 2.12.2; se reproduce con `benchmarks/run.sh --oss`.
 
 Resultados completos:
 
@@ -147,7 +147,7 @@ guff lee automáticamente:
 
 Compatibilidad:
 
-- ✅ 114 / 114 linters de golangci-lint v2 implementados (97 con paridad total, 17 parciales)
+- ✅ 115 / 115 linters de golangci-lint v2 implementados (101 con paridad total, 14 parciales)
 - ✅ Configuraciones existentes soportadas
 - ✅ Múltiples formatos de salida
 - ✅ Anotaciones de GitHub Actions
@@ -201,6 +201,19 @@ guff run ./...
 ```
 
 Eso es todo. Tu `.golangci.yml` existente funciona.
+
+### Compruébalo en tu repositorio
+
+Si tienes golangci-lint v2 instalado, compara ambos primero con tu propio código:
+
+```bash
+guff compare ./...
+```
+
+Ejecuta las dos herramientas con tu configuración y lista cada hallazgo que solo
+una de ellas reporta (código de salida 0 si coinciden). Salvo los
+[14 linters con diferencias conocidas](docs/COMPATIBILITY.md), cualquier
+diferencia es un bug; la salida explica cómo reportarlo.
 
 Otros instaladores:
 
@@ -376,13 +389,13 @@ v1 → v2: `guff migrate`
 
 # Linters soportados
 
-guff implementa el conjunto de linters de golangci-lint v2: 97 linters tienen paridad total y 17 son parciales. Los linters parciales se distribuyen, pero pueden diferir de golangci-lint en casos límite; consulta [`docs/COMPARE.md`](docs/COMPARE.md).
+guff implementa el conjunto de linters de golangci-lint v2: 101 linters tienen paridad total y 14 son parciales. Los linters parciales se distribuyen, pero pueden diferir de golangci-lint en casos límite; consulta [`docs/COMPARE.md`](docs/COMPARE.md).
 
 Compatibilidad actual:
 
 ```
-114 / 114 linters implemented
-97 full parity, 17 partial
+115 / 115 linters implemented
+101 full parity, 14 partial
 ```
 
 Ejemplos:

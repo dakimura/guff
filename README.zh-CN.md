@@ -58,12 +58,12 @@
 **guff 让 Go lint 重新变快。**
 
 ```
-golangci-lint: 280s
-guff:            20s
+grafana, golangci-lint: 358s
+grafana, guff:           29s
 
 同一仓库。
 同一配置。
-97 个 linter 完全兼容；17 个部分兼容。
+101 个 linter 完全兼容；14 个部分兼容。
 ```
 
 ---
@@ -83,7 +83,7 @@ guff:            20s
 | gin | 3.8s | **0.44s** | **9× faster** |
 | cobra | 1.4s | **0.26s** | **5× faster** |
 
-Darwin arm64 冷缓存基准。
+冷缓存，3 次运行的中位数，使用各仓库自己的配置。2026-10-02 在 Apple Silicon（Darwin arm64）上用 guff 0.8.0 与 golangci-lint 2.12.2 测得；可用 `benchmarks/run.sh --oss` 复现。
 
 完整结果：
 
@@ -147,7 +147,7 @@ guff 会自动读取：
 
 兼容性：
 
-- ✅ 已实现 golangci-lint v2 的 114 / 114 个 linter（97 个完全兼容，17 个部分兼容）
+- ✅ 已实现 golangci-lint v2 的 115 / 115 个 linter（101 个完全兼容，14 个部分兼容）
 - ✅ 支持现有配置
 - ✅ 多种输出格式
 - ✅ GitHub Actions 注解
@@ -201,6 +201,17 @@ guff run ./...
 ```
 
 就这样。现有的 `.golangci.yml` 可以直接使用。
+
+### 在你的仓库上验证
+
+如果已安装 golangci-lint v2，先在你自己的代码上对比两者：
+
+```bash
+guff compare ./...
+```
+
+它会用你的配置运行两个工具，并列出只有其中一方报告的问题（一致时退出码为 0）。
+除了[有已知差异的 14 个 linter](docs/COMPATIBILITY.md)，任何差异都是 bug；输出中会说明如何报告。
 
 其他安装方式：
 
@@ -375,13 +386,13 @@ v1 → v2：`guff migrate`
 
 # 支持的 Linter
 
-guff 实现了 golangci-lint v2 的 linter 集合：97 个 linter 完全兼容，17 个部分兼容。部分兼容的 linter 也会发布，但在边缘情况下可能与 golangci-lint 的结果不同；见 [`docs/COMPARE.md`](docs/COMPARE.md)。
+guff 实现了 golangci-lint v2 的 linter 集合：101 个 linter 完全兼容，14 个部分兼容。部分兼容的 linter 也会发布，但在边缘情况下可能与 golangci-lint 的结果不同；见 [`docs/COMPARE.md`](docs/COMPARE.md)。
 
 当前兼容性：
 
 ```
-114 / 114 linters implemented
-97 full parity, 17 partial
+115 / 115 linters implemented
+101 full parity, 14 partial
 ```
 
 示例：

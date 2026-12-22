@@ -58,12 +58,12 @@ Waiting matters.
 **guff makes Go linting fast again.**
 
 ```
-golangci-lint: 280s
-guff:            20s
+grafana, golangci-lint: 358s
+grafana, guff:           29s
 
 Same repository.
 Same config.
-97 linters at full parity; 17 partial.
+101 linters at full parity; 14 partial.
 ```
 
 ---
@@ -83,7 +83,7 @@ Real-world open-source repositories with their existing `golangci-lint v2` confi
 | gin | 3.8s | **0.44s** | **9× faster** |
 | cobra | 1.4s | **0.26s** | **5× faster** |
 
-Cold-cache benchmarks on Darwin arm64.
+Cold cache, median of 3 runs, each repository's own config. Measured 2026-10-02 on Apple Silicon (Darwin arm64) with guff 0.8.0 and golangci-lint 2.12.2; reproduce with `benchmarks/run.sh --oss`.
 
 Full benchmark results:
 
@@ -147,7 +147,7 @@ guff automatically reads:
 
 Compatibility:
 
-- ✅ 114 / 114 golangci-lint v2 linters implemented (97 at full parity, 17 partial)
+- ✅ 115 / 115 golangci-lint v2 linters implemented (101 at full parity, 14 partial)
 - ✅ Existing configurations supported
 - ✅ Multiple output formats
 - ✅ GitHub Actions annotations
@@ -202,6 +202,19 @@ guff run ./...
 ```
 
 That's it. Your existing `.golangci.yml` works.
+
+### Check it on your repository
+
+If golangci-lint v2 is installed, compare the two on your own code first:
+
+```bash
+guff compare ./...
+```
+
+It runs both tools with your config and lists every finding only one of them
+reports (exit code 0 when they agree). guff aims to report exactly what
+golangci-lint reports; [14 linters have known gaps](docs/COMPATIBILITY.md).
+Any other difference is a bug, and the output says how to report it.
 
 Other installers:
 
@@ -380,15 +393,15 @@ v1 → v2: `guff migrate`.
 
 # Supported Linters
 
-guff implements the golangci-lint v2 linter set: 97 linters are at full
-parity and 17 are partial. Partial linters ship, but can diverge from
+guff implements the golangci-lint v2 linter set: 101 linters are at full
+parity and 14 are partial. Partial linters ship, but can diverge from
 golangci-lint on edge cases; see [`docs/COMPARE.md`](docs/COMPARE.md).
 
 Current compatibility:
 
 ```
-114 / 114 linters implemented
-97 full parity, 17 partial
+115 / 115 linters implemented
+101 full parity, 14 partial
 ```
 
 Examples:

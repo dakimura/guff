@@ -31,18 +31,23 @@ guff searches, in order:
 
 v1 configs: `guff migrate` rewrites to v2 (with a backup). Prefer upgrading with golangci-lint first if you can.
 
-## 3. Compare findings (optional but recommended)
+## 3. Compare findings (recommended)
 
-On a quiet machine:
+With golangci-lint v2 on `PATH` (or `--golangci-lint /path/to/golangci-lint`):
 
 ```bash
-# same enable set — use your real config
-golangci-lint run ./... > /tmp/golangci.txt || true
-guff run ./... > /tmp/guff.txt || true
-diff -u /tmp/golangci.txt /tmp/guff.txt | head
+guff compare ./...
 ```
 
-For per-linter parity work, this repo uses `./compat/run.sh --isolate` (maintainers). As a consumer, spot-check PRs and known-noisy linters (`revive`, `gosec`, SSA-heavy checks). See [COMPARE.md](COMPARE.md) for known partial gaps.
+`guff compare` runs both tools with the same config, with the per-linter and
+same-text caps turned off so the two lists are complete, and prints the
+findings only one of them reports. Exit code 0 means they agree. Pass `-c` for
+a config elsewhere and `--limit 0` to list every difference.
+
+guff should match golangci-lint 2.16.0 exactly, apart from the known gaps in
+[COMPATIBILITY.md](COMPATIBILITY.md). A few upstream linters are not
+deterministic, so if a difference looks odd, run compare once more. Anything
+else is a guff bug: please [report it](https://github.com/dakimura/guff/issues/new).
 
 ## 4. Wire CI
 
