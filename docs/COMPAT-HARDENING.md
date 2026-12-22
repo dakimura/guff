@@ -41025,7 +41025,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: 同じ fixture を 2 つの config で測る。`gosec-order`（`uniq-by-line` が既定）と `gosec-order-limits`（`max-same-issues: 3`）。
 - **corpus**（gosec だけ、`uniq-by-line` は既定）: 上流 2.16.0 と比べた 26 repo で、新しい差は 0 件。残った差は、次の「順序が決まらない組」か、main からある差だけだった。
 - **揃えられない組**: 上流はルールも analyzer も map を回して登録するので、同じノードに付く 2 ルール（`os.OpenFile` の G302 と G304 は 8 回中 4 回ずつ）と、analyzer 同士（G122 と G703）は実行ごとに入れ替わる。
-- **残差**（main からある、未調査）: ~~nats-server の G703 が 12 件余分~~（同日の次の節で解消）。rclone の G101（URL 内のパスワード）と G709 が不足。~~lima の `clone.go:88` の G122 が不足~~（同日の「gosec G122」の節で解消）。~~rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115~~（同日の「guff-ssa」の節で解消）、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。~~前節の残差 (2)（ドット入りキー）~~（同日の「`config` のキーと値」の節で解消）。
+- **残差**（main からある、未調査）: ~~nats-server の G703 が 12 件余分~~（同日の次の節で解消）。rclone の G709 が不足。~~rclone の G101（URL 内のパスワード）が不足~~（同日の「文字列リテラル」の節で解消）。~~lima の `clone.go:88` の G122 が不足~~（同日の「gosec G122」の節で解消）。~~rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115~~（同日の「guff-ssa」の節で解消）、~~external-dns の G101 が余分~~（同日の「文字列リテラル」の節で解消）。gitea の `vercmp.go:36` の G602 は列だけ違う。~~前節の残差 (2)（ドット入りキー）~~（同日の「`config` のキーと値」の節で解消）。
 
 ### 2026-12-23 — gosec の taint: 呼び出しグラフの辺と、可変長引数の数え方を上流に揃える
 - **欠陥 1（辺）**: 上流の CHA は、interface の呼び出し `I.m` を、`I` を実装する型の `m` にだけ張る（`types.Implements`。非公開名はパッケージも見る）。guff は同じ名前の全メソッドに張っていた。余分な呼び出し元から汚染が入るだけでなく、本当は呼び出し元の無い関数が entry point でなくなり、`*http.Request` などの引数の報告が消えていた。
@@ -41078,3 +41078,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **同時に直した差（G119）**: 共有する `dependencyChecker` が、可変長引数の中まで追っていた。go/ssa は可変長引数を新しい配列のスライスにまとめるので、そこで途切れる。
 - **golden**: `gosec-g122-ssa`（callback の見つけ方と、path・sink の 2 パッケージ、70 keys）。main は 44 件が一致し、不足が 26 件、余分が 9 件。G119 は `gosec` に 1 形を追加した。
 - **corpus**（G119・G122、77 repo を main と比較。メモリを使う 8 repo は除いた）: 560 → 559 件で、変わったのは 2 repo だけ。lima の `clone.go:88` が増え、rclone の `gendocs.go` の 2 件（パッケージ変数の初期化子の中）が消えた。どちらも該当パッケージの上流 2.16.0 と一致した。
+
+### 2026-12-23 — gosec: 文字列リテラルは綴りではなく値で判定する
+- **欠陥**: 上流の `GetString` は `strconv.Unquote` の結果を返す。guff は前後の引用符を剥がすだけで、エスケープを綴りのまま残していた。影響は G101・G102・G201・G202・G303（値を読むルール全部）。
+  - 不足: `"… \"https://user:pass@example.com\" …"`（URL の直後が `\` になり、パターンの末尾に一致しない）、`"\x41KIA…"`、`db.Query("SELECT\ta" + x)`、`addr := "\x3a8080"`。
+  - 余分: 綴りは長く複雑でも、値は 8 バイト未満か entropy が低いもの。
+- **同時に直した差**
+  - G201: 書式文字列が変数や定数のとき、上流は宣言の値を `+` ごと連結し（`GetStringRecursive`）、リテラルでない値も空文字列として数える。guff はリテラル 1 個の宣言しか読まなかった。
+  - G202: `("SELECT a")` のように括弧で包んだ値は、上流では空文字列。
+  - G101 の URL のパターン: Go の `\s` は ASCII の 5 文字だけ。
+  - `zxcvbn`: 入力をバイト列にした（不正な UTF-8 と、文字の途中での 16 バイト切り）。日付の区切りの `\s`、同じ日付が 2 回出たときの位置、大文字・小文字・数字の判定（Lu・Ll・Nd）、`EqualFold` も Go に揃えた。
+- **golden**: `gosec-string-values`（65 keys）。main は 28 件が一致し、不足が 37 件、余分が 12 件。
+- **zxcvbn**: 乱数で作った 6 万件（不正な UTF-8 を含む）で、entropy が Go の原本 v1.0.4 と全件一致した。
+- **corpus**（G101・G102・G117・G201・G202・G303、79 repo を main と比較）: 1904 → 1903 件で、変わったのは 3 repo だけ。rclone の `http.go:45` が増え、external-dns の `cloudflare_test.go:1075` と argo-cd の `dex_test.go:299` が消えた。該当 3 パッケージは上流 2.16.0 と全件一致した。命令数と RSS は gitea・loki で main と同じ。
+- **残差**（main からある、読んだだけで未計測）: G117 の既定パターンの `\b` は、Go では ASCII の単語境界、`regex` クレートでは Unicode の単語境界。`json:"épass"` のように非 ASCII の文字が直前にあると、guff だけ一致しない。

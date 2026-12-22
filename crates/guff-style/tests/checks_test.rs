@@ -884,6 +884,38 @@ fn gosec_g402_names_the_first_cipher_off_the_list() {
     );
 }
 
+/// gosec reads a literal with `strconv.Unquote`, so the value decides and not
+/// the spelling: `\"` ends a URL, `\x41` spells an `A`, and G101 measures the
+/// value's bytes. The same lines as the golden case `gosec-string-values`
+/// (golangci-lint 2.16.0), which also has the second file of `query`.
+#[test]
+fn gosec_reads_the_value_of_a_string_literal() {
+    for (name, want) in [
+        ("creds/creds", vec![14, 15, 16, 18, 21, 25, 26, 27, 28, 32, 33, 35, 41, 42, 43, 44, 47, 49, 57, 62, 63, 72, 73, 74, 75, 76, 77, 86, 89, 90, 91, 93, 94, 101, 102, 103, 107, 113, 114, 115]),
+        ("creds/crlf", vec![9]),
+        ("query/query", vec![22, 23, 24, 25, 34, 38, 46, 60, 62, 66, 68, 72, 74, 76, 80, 89, 91, 95, 101]),
+        ("addr/addr", vec![12, 14, 16, 24, 25]),
+    ] {
+        let pkg = support::typecheck_fixture(
+            "gosec",
+            &format!("example.com/gosec/{name}"),
+            &format!("string-values/{name}.go"),
+        );
+        let fset = pkg.fset.clone().expect("fixture has a FileSet");
+        let mut got: Vec<i64> = support::run_analyzer_diagnostics(gosec(), &pkg)
+            .into_iter()
+            .filter(|d| {
+                ["G101:", "G102:", "G201:", "G202:", "G303:"]
+                    .iter()
+                    .any(|rule| d.message.starts_with(rule))
+            })
+            .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+            .collect();
+        got.sort();
+        assert_eq!(got, want, "{name}.go");
+    }
+}
+
 /// G201, whose fixture is one function per shape: nine reported, nine silent.
 ///
 /// The rule never looks at the query expression it was handed — it demands a

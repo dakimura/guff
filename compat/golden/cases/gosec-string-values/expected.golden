@@ -1,0 +1,73 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-string-values
+# Produced by running golangci-lint on compat/golden/cases/gosec-string-values/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+addr/addr.go:12:9:gosec:medium:G102: Binds to all network interfaces
+addr/addr.go:14:9:gosec:medium:G102: Binds to all network interfaces
+addr/addr.go:16:9:gosec:medium:G102: Binds to all network interfaces
+addr/addr.go:24:6:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile
+addr/addr.go:25:6:gosec:medium:G303: File creation in shared tmp directory without using ioutil.Tempfile
+creds/creds.go:14:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:15:6:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:16:6:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:18:9:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:21:7:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:25:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:26:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:27:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:28:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:32:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:33:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:35:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:41:2:gosec:high:G101: Potential hardcoded credentials: AWS API Key
+creds/creds.go:42:2:gosec:high:G101: Potential hardcoded credentials: AWS API Key
+creds/creds.go:43:2:gosec:high:G101: Potential hardcoded credentials: AWS API Key
+creds/creds.go:44:2:gosec:high:G101: Potential hardcoded credentials: AWS API Key
+creds/creds.go:47:2:gosec:high:G101: Potential hardcoded credentials: Google (GCP) Service-account
+creds/creds.go:49:2:gosec:high:G101: Potential hardcoded credentials: Generic API Key
+creds/creds.go:57:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:62:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:63:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:72:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:73:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:74:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:75:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:76:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:77:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:86:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:89:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:90:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:91:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:93:2:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:94:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+creds/creds.go:101:6:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:102:6:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:103:6:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:107:6:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:113:7:gosec:high:G101: Potential hardcoded credentials
+creds/creds.go:114:7:gosec:high:G101: Potential hardcoded credentials: AWS API Key
+creds/creds.go:115:7:gosec:high:G101: Potential hardcoded credentials: AWS API Key
+creds/crlf.go:9:2:gosec:high:G101: Potential hardcoded credentials: Password in URL
+query/query.go:22:18:gosec:medium:G202: SQL string concatenation
+query/query.go:23:18:gosec:medium:G202: SQL string concatenation
+query/query.go:24:18:gosec:medium:G202: SQL string concatenation
+query/query.go:25:18:gosec:medium:G202: SQL string concatenation
+query/query.go:34:2:gosec:medium:G202: SQL string concatenation
+query/query.go:38:2:gosec:medium:G202: SQL string concatenation
+query/query.go:46:2:gosec:medium:G202: SQL string concatenation
+query/query.go:60:7:gosec:medium:G201: SQL string formatting
+query/query.go:62:7:gosec:medium:G201: SQL string formatting
+query/query.go:66:7:gosec:medium:G201: SQL string formatting
+query/query.go:68:7:gosec:medium:G201: SQL string formatting
+query/query.go:72:7:gosec:medium:G201: SQL string formatting
+query/query.go:74:7:gosec:medium:G201: SQL string formatting
+query/query.go:76:7:gosec:medium:G201: SQL string formatting
+query/query.go:80:7:gosec:medium:G201: SQL string formatting
+query/query.go:89:7:gosec:medium:G201: SQL string formatting
+query/query.go:91:7:gosec:medium:G201: SQL string formatting
+query/query.go:95:7:gosec:medium:G201: SQL string formatting
+query/query.go:101:7:gosec:medium:G201: SQL string formatting

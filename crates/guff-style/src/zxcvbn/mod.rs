@@ -18,10 +18,14 @@
 //!     the token.
 //!
 //! Byte and rune indexing follow the Go original: the dictionary matcher walks
-//! runes, everything else indexes bytes.
+//! runes, everything else indexes bytes. The password is bytes, because a Go
+//! string literal need not spell UTF-8 and gosec cuts at 16 bytes wherever that
+//! falls; a byte that starts no valid sequence is one U+FFFD to a rune loop.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
+
+use regex::Regex;
 
 const ENGLISH: &str = include_str!("data/english.txt");
 const FEMALE_NAMES: &str = include_str!("data/female_names.txt");
@@ -133,19 +137,56 @@ struct Match {
     entropy: f64,
 }
 
-impl Match {
-    fn token_str(&self) -> std::borrow::Cow<'_, str> {
-        String::from_utf8_lossy(&self.token)
+/// `for i, r := range s`: every rune with its byte offset, an invalid byte being
+/// one U+FFFD of width 1.
+fn runes(s: &[u8]) -> Vec<(usize, char)> {
+    let mut out = Vec::with_capacity(s.len());
+    let mut base = 0;
+    for chunk in s.utf8_chunks() {
+        out.extend(chunk.valid().char_indices().map(|(i, c)| (base + i, c)));
+        base += chunk.valid().len();
+        for _ in chunk.invalid() {
+            out.push((base, char::REPLACEMENT_CHARACTER));
+            base += 1;
+        }
     }
+    out
+}
+
+/// The offset of the first `needle`, which is not empty.
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// `unicode.IsUpper` / `IsLower` / `IsDigit` are the categories Lu, Ll and Nd;
+/// `char`'s methods also accept `ª`, `Ⅷ` or `½`.
+fn in_category(c: char, class: &'static LazyLock<Regex>) -> bool {
+    class.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
+static LU: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Lu}").expect("Lu"));
+static LL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Ll}").expect("Ll"));
+static ND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Nd}").expect("Nd"));
+
+fn is_upper(c: char) -> bool {
+    if c.is_ascii() { c.is_ascii_uppercase() } else { in_category(c, &LU) }
+}
+
+fn is_lower(c: char) -> bool {
+    if c.is_ascii() { c.is_ascii_lowercase() } else { in_category(c, &LL) }
+}
+
+fn is_digit(c: char) -> bool {
+    if c.is_ascii() { c.is_ascii_digit() } else { in_category(c, &ND) }
 }
 
 /// `zxcvbn.PasswordStrength(password, nil).Entropy`.
-pub fn entropy(password: &str) -> f64 {
+pub fn entropy(password: &[u8]) -> f64 {
     let matches = omnimatch(password);
     minimum_entropy_match_sequence(password, &matches)
 }
 
-fn omnimatch(password: &str) -> Vec<Match> {
+fn omnimatch(password: &[u8]) -> Vec<Match> {
     let mut matches = Vec::new();
     for (name, dict) in &DATA.dictionaries {
         matches.extend(dictionary_match(password, name, dict));
@@ -162,7 +203,7 @@ fn omnimatch(password: &str) -> Vec<Match> {
 
 // ---------------------------------------------------------------- scoring
 
-fn minimum_entropy_match_sequence(password: &str, matches: &[Match]) -> f64 {
+fn minimum_entropy_match_sequence(password: &[u8], matches: &[Match]) -> f64 {
     let n = password.len();
     if n == 0 {
         return 0.0;
@@ -223,14 +264,14 @@ fn n_choose_k(mut n: f64, k: f64) -> f64 {
     r
 }
 
-fn calc_brute_force_cardinality(password: &str) -> f64 {
+fn calc_brute_force_cardinality(password: &[u8]) -> f64 {
     let (mut lower, mut upper, mut digits, mut symbols) = (0.0, 0.0, 0.0, 0.0);
-    for ch in password.chars() {
-        if ch.is_lowercase() {
+    for (_, ch) in runes(password) {
+        if is_lower(ch) {
             lower = 26.0;
-        } else if ch.is_numeric() {
+        } else if is_digit(ch) {
             digits = 10.0;
-        } else if ch.is_uppercase() {
+        } else if is_upper(ch) {
             upper = 26.0;
         } else {
             symbols = 33.0;
@@ -244,13 +285,12 @@ fn dictionary_entropy(m: &Match, rank: f64) -> f64 {
 }
 
 fn extra_upper_case_entropy(m: &Match) -> f64 {
-    let word = m.token_str();
-    if !word.chars().any(|c| c.is_uppercase()) {
+    let chars: Vec<char> = runes(&m.token).into_iter().map(|(_, c)| c).collect();
+    if !chars.iter().any(|&c| is_upper(c)) {
         return 0.0;
     }
     // `^[A-Z][^A-Z]+$` and `^[A-Z]+$`. The third pattern upstream tries,
     // `^[^A-Z]+[A-Z]$'`, cannot match anything.
-    let chars: Vec<char> = word.chars().collect();
     let is_upper_ascii = |c: char| c.is_ascii_uppercase();
     let start_upper = chars.len() >= 2
         && is_upper_ascii(chars[0])
@@ -262,10 +302,10 @@ fn extra_upper_case_entropy(m: &Match) -> f64 {
 
     let mut count_upper = 0.0_f64;
     let mut count_lower = 0.0_f64;
-    for ch in word.chars() {
-        if ch.is_uppercase() {
+    for ch in chars {
+        if is_upper(ch) {
             count_upper += 1.0;
-        } else if ch.is_lowercase() {
+        } else if is_lower(ch) {
             count_lower += 1.0;
         }
     }
@@ -318,7 +358,7 @@ fn spatial_entropy(m: &Match, turns: i64, shift_count: i64) -> f64 {
 }
 
 fn repeat_entropy(m: &Match) -> f64 {
-    (calc_brute_force_cardinality(&m.token_str()) * m.token.len() as f64).log2()
+    (calc_brute_force_cardinality(&m.token) * m.token.len() as f64).log2()
 }
 
 fn sequence_entropy(m: &Match, dictionary_length: usize, ascending: bool) -> f64 {
@@ -356,15 +396,14 @@ fn date_entropy(year: i64, separator: &str) -> f64 {
 
 // ---------------------------------------------------------------- matchers
 
-fn dictionary_match(password: &str, name: &str, ranked: &HashMap<String, usize>) -> Vec<Match> {
-    let lower: Vec<char> = password.to_lowercase().chars().collect();
-    let original: Vec<char> = password.chars().collect();
-    // `strings.ToLower` can change the rune count (it does not here for the
-    // inputs G101 sees); fall back to the original when it does, as indexing
-    // both would otherwise disagree.
-    if lower.len() != original.len() {
-        return Vec::new();
-    }
+fn dictionary_match(password: &[u8], name: &str, ranked: &HashMap<String, usize>) -> Vec<Match> {
+    let original: Vec<char> = runes(password).into_iter().map(|(_, c)| c).collect();
+    // `strings.ToLower` maps rune to rune, so the counts agree. `İ` is the one
+    // character whose full lower case is longer, and its first is Go's answer.
+    let lower: Vec<char> = original
+        .iter()
+        .map(|c| c.to_lowercase().next().unwrap_or(*c))
+        .collect();
     let mut results = Vec::new();
     for i in 0..lower.len() {
         for j in i..lower.len() {
@@ -386,7 +425,7 @@ fn dictionary_match(password: &str, name: &str, ranked: &HashMap<String, usize>)
     results
 }
 
-fn spatial_match(password: &str) -> Vec<Match> {
+fn spatial_match(password: &[u8]) -> Vec<Match> {
     let mut matches = Vec::new();
     for graph in &DATA.graphs {
         matches.extend(spatial_match_helper(password, graph));
@@ -394,8 +433,8 @@ fn spatial_match(password: &str) -> Vec<Match> {
     matches
 }
 
-fn spatial_match_helper(password: &str, graph: &Graph) -> Vec<Match> {
-    let bytes = password.as_bytes();
+fn spatial_match_helper(password: &[u8], graph: &Graph) -> Vec<Match> {
+    let bytes = password;
     let mut matches = Vec::new();
     if bytes.is_empty() {
         return matches;
@@ -458,21 +497,21 @@ fn spatial_match_helper(password: &str, graph: &Graph) -> Vec<Match> {
     matches
 }
 
-fn repeat_match(password: &str) -> Vec<Match> {
+fn repeat_match(password: &[u8]) -> Vec<Match> {
     let mut matches = Vec::new();
     let mut current;
     let mut prev = String::new();
     let mut current_streak = 1usize;
     let mut last_i = 0usize;
 
-    for (i, ch) in password.char_indices() {
+    for (i, ch) in runes(password) {
         last_i = i;
         current = ch.to_string();
         if i == 0 {
             prev = current;
             continue;
         }
-        if current.to_lowercase() == prev.to_lowercase() {
+        if guff_gostd::unicode::equal_fold(&current, &prev) {
             current_streak += 1;
         } else if current_streak > 2 {
             let i_pos = i - current_streak;
@@ -481,7 +520,7 @@ fn repeat_match(password: &str) -> Vec<Match> {
                 pattern: "repeat",
                 i: i_pos,
                 j: j_pos,
-                token: password.as_bytes()[i_pos..=j_pos].to_vec(),
+                token: password[i_pos..=j_pos].to_vec(),
                 dictionary_name: prev.clone(),
                 entropy: 0.0,
             };
@@ -501,7 +540,7 @@ fn repeat_match(password: &str) -> Vec<Match> {
             pattern: "repeat",
             i: i_pos,
             j: j_pos,
-            token: password.as_bytes()[i_pos..=j_pos].to_vec(),
+            token: password[i_pos..=j_pos].to_vec(),
             dictionary_name: prev,
             entropy: 0.0,
         };
@@ -517,8 +556,8 @@ const SEQUENCES: &[(&str, &str)] = &[
     ("digits", "0123456789"),
 ];
 
-fn sequence_match(password: &str) -> Vec<Match> {
-    let bytes = password.as_bytes();
+fn sequence_match(password: &[u8]) -> Vec<Match> {
+    let bytes = password;
     let mut matches = Vec::new();
     let mut i = 0usize;
     while i < bytes.len() {
@@ -582,7 +621,7 @@ fn sequence_match(password: &str) -> Vec<Match> {
 /// the password. Upstream then adds the extra l33t entropy to a *copy* of each
 /// match and throws it away, so the matches keep their plain dictionary
 /// entropy — reproduced here by not adding it.
-fn l33t_match(password: &str) -> Vec<Match> {
+fn l33t_match(password: &[u8]) -> Vec<Match> {
     let mut matches = Vec::new();
     for permutation in get_permutations(password) {
         for (name, dict) in &DATA.dictionaries {
@@ -592,12 +631,12 @@ fn l33t_match(password: &str) -> Vec<Match> {
     matches
 }
 
-fn get_permutations(password: &str) -> Vec<String> {
+fn get_permutations(password: &[u8]) -> Vec<Vec<u8>> {
     let table = relevant_l33t_subtable(password);
     all_permutations_of_leet_substitutions(password, &table)
 }
 
-fn relevant_l33t_subtable(password: &str) -> Vec<(String, Vec<String>)> {
+fn relevant_l33t_subtable(password: &[u8]) -> Vec<(String, Vec<String>)> {
     let mut relevant: Vec<(String, Vec<String>)> = Vec::new();
     let mut keys: Vec<&String> = DATA.l33t.map.keys().collect();
     keys.sort();
@@ -605,7 +644,7 @@ fn relevant_l33t_subtable(password: &str) -> Vec<(String, Vec<String>)> {
         let values = &DATA.l33t.map[key];
         let hits: Vec<String> = values
             .iter()
-            .filter(|v| password.contains(v.as_str()))
+            .filter(|v| find_bytes(password, v.as_bytes()).is_some())
             .cloned()
             .collect();
         if !hits.is_empty() {
@@ -616,10 +655,10 @@ fn relevant_l33t_subtable(password: &str) -> Vec<(String, Vec<String>)> {
 }
 
 fn all_permutations_of_leet_substitutions(
-    password: &str,
+    password: &[u8],
     table: &[(String, Vec<String>)],
-) -> Vec<String> {
-    let mut result: Vec<String> = Vec::new();
+) -> Vec<Vec<u8>> {
+    let mut result: Vec<Vec<u8>> = Vec::new();
     for no_conflicts in list_of_tables_without_conflicts(table) {
         for substitutions in substitutions_maps_from_table(&no_conflicts) {
             let word = word_for_substitution_map(password, &substitutions);
@@ -725,10 +764,21 @@ fn substitutions_maps_from_table(table: &[(String, Vec<String>)]) -> Vec<Vec<(St
     result
 }
 
-fn word_for_substitution_map(word: &str, substitutions: &[(String, String)]) -> String {
-    let mut result = word.to_string();
+/// Every substituted character is ASCII, so replacing bytes is
+/// `strings.ReplaceAll`.
+fn word_for_substitution_map(word: &[u8], substitutions: &[(String, String)]) -> Vec<u8> {
+    let mut result = word.to_vec();
     for (key, value) in substitutions {
-        result = result.replace(value.as_str(), key);
+        let (from, to) = (value.as_bytes(), key.as_bytes());
+        let mut next = Vec::with_capacity(result.len());
+        let mut rest = &result[..];
+        while let Some(at) = find_bytes(rest, from) {
+            next.extend_from_slice(&rest[..at]);
+            next.extend_from_slice(to);
+            rest = &rest[at + from.len()..];
+        }
+        next.extend_from_slice(rest);
+        result = next;
     }
     result
 }
@@ -751,7 +801,7 @@ fn check_date(day: i64, month: i64, year: i64) -> Option<(i64, i64, i64)> {
 
 /// `((\d{1,2})(sep)(\d{1,2})(sep)(19\d{2}|200\d|201\d|\d{2}))` and the
 /// year-first spelling, hand-matched: the only regex features used are digit
-/// runs and a six-character separator class.
+/// runs and a separator class.
 fn scan_date_sep(bytes: &[u8], year_first: bool) -> Vec<(usize, usize, i64, i64, i64, String)> {
     fn digits(bytes: &[u8], at: usize, max: usize) -> usize {
         let mut n = 0;
@@ -761,7 +811,11 @@ fn scan_date_sep(bytes: &[u8], year_first: bool) -> Vec<(usize, usize, i64, i64,
         n
     }
     fn is_sep(b: u8) -> bool {
-        matches!(b, b' ' | b'-' | b'/' | b'\\' | b'_' | b'.')
+        // `\s|-|/|\\|_|\.`, where `\s` is Go's five ASCII characters.
+        matches!(
+            b,
+            b' ' | b'\t' | b'\n' | b'\x0c' | b'\r' | b'-' | b'/' | b'\\' | b'_' | b'.'
+        )
     }
     fn year_at(bytes: &[u8], at: usize) -> Option<usize> {
         // 19\d{2} | 200\d | 201\d | \d{2}
@@ -859,12 +913,16 @@ fn scan_date_sep(bytes: &[u8], year_first: bool) -> Vec<(usize, usize, i64, i64,
     out
 }
 
-fn date_sep_match(password: &str) -> Vec<Match> {
-    let bytes = password.as_bytes();
+fn date_sep_match(password: &[u8]) -> Vec<Match> {
+    let bytes = password;
     let mut matches = Vec::new();
     for year_first in [false, true] {
         for (i, j, day, month, year, sep) in scan_date_sep(bytes, year_first) {
             if let Some((_, _, year)) = check_date(day, month, year) {
+                // `strings.Index(password, v)`: a date written twice counts
+                // where it is first.
+                let first = find_bytes(bytes, &bytes[i..j]).unwrap_or(i);
+                let (i, j) = (first, first + (j - i));
                 matches.push(Match {
                     pattern: "",
                     i,
@@ -879,8 +937,8 @@ fn date_sep_match(password: &str) -> Vec<Match> {
     matches
 }
 
-fn date_without_sep_match(password: &str) -> Vec<Match> {
-    let bytes = password.as_bytes();
+fn date_without_sep_match(password: &[u8]) -> Vec<Match> {
+    let bytes = password;
     let mut matches = Vec::new();
     // `\d{4,8}`, leftmost-longest as Go's regexp finds it.
     let mut at = 0usize;
@@ -897,8 +955,8 @@ fn date_without_sep_match(password: &str) -> Vec<Match> {
             at = end.max(at + 1);
             continue;
         }
-        let v = &password[at..end];
-        let i = password.find(v).unwrap_or(at);
+        let i = find_bytes(bytes, &bytes[at..end]).unwrap_or(at);
+        let v: String = bytes[at..end].iter().map(|&b| b as char).collect();
         let j = i + v.len();
         let length = v.len();
         let last_index = length - 1;
@@ -951,7 +1009,7 @@ fn date_without_sep_match(password: &str) -> Vec<Match> {
                     i,
                     j,
                     // Upstream stores the whole password as the token here.
-                    token: password.as_bytes().to_vec(),
+                    token: password.to_vec(),
                     dictionary_name: "date_match".to_string(),
                     entropy: date_entropy(year, ""),
                 });
@@ -967,7 +1025,7 @@ mod tests {
     use super::*;
 
     /// Differential harness against the Go original: set `ZXCVBN_IN` to a file
-    /// of one string per line and `ZXCVBN_OUT` to where the entropies should
+    /// of one string per line, its bytes in hexadecimal, and `ZXCVBN_OUT` to where the entropies should
     /// be written. Not run in CI (no Go there); used while porting.
     #[test]
     fn differential_dump() {
@@ -983,9 +1041,10 @@ mod tests {
             if line.is_empty() {
                 continue;
             }
-            let s: String = line.chars().take_while(|_| true).collect();
-            let truncated = if s.len() > 16 { &s[..s.floor_char_boundary(16)] } else { &s };
-            out.push_str(&format!("{:.3}\n", entropy(truncated)));
+            let bytes: Vec<u8> = (0..line.len() / 2)
+                .map(|i| u8::from_str_radix(&line[2 * i..2 * i + 2], 16).expect("hex"))
+                .collect();
+            out.push_str(&format!("{:.3}\n", entropy(&bytes)));
         }
         std::fs::write(output, out).expect("write output");
     }
@@ -1007,7 +1066,7 @@ mod tests {
             ("key", 9.443),
         ];
         for (s, want) in cases {
-            let got = entropy(s);
+            let got = entropy(s.as_bytes());
             assert!(
                 (got - want).abs() < 0.001,
                 "{s:?}: got {got}, want {want}"

@@ -37,3 +37,5 @@ compat/golden/cases/gocritic-stmt-residuals/expected.golden text eol=lf
 compat/golden/cases/gocritic-bodyless/expected.golden text eol=lf
 crates/guff-govet/tests/testdata/shift/*.go text eol=lf
 compat/golden/cases/govet-shift/expected.golden text eol=lf
+# gosec string-value fixture: CRLF on purpose, keep bytes as written.
+crates/guff-style/tests/testdata/gosec/string-values/creds/crlf.go -text
