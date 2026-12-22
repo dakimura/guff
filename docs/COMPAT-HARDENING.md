@@ -40964,5 +40964,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 ### 2026-12-22 — 外部テストが import する「再コンパイルされた依存」の fact が届かない
 - **欠陥**: a に in-package テストがあり、b が a を import すると、`a_test` の import は `b [a.test]` になる。guff はこのコピーを型検査しないので、fact の辺ごと捨てていた。その結果、`a_test` で `b` の printf ラッパーや純粋関数を使っても報告しなかった（`b` の fact を運ぶ別の依存があるときだけ偶然届いた）。
 - **修正**: `typed_import` が `Q [P.test]` を `Q`、無ければ `Q [Q.test]` に解決する。同じ PR で、上流の `exportedFrom`（直接 import にしか渡らない関数・変数の fact）も移植した（PERF V9-117）。
+- **循環の切れ目は変えない**: guff は同じパスの variant を 1 つにまとめるので、in-package テスト同士が相互に import すると循環ができ、`mk_action` は辺を 1 本捨てる。どれを捨てるかは走査の入り口で決まるので、コピーを import する外部テストは最後に展開する（root の順序はそのまま）。
 - **golden**: `facts-recompiled-dep`（printf・SA4017、回り道のある形と無い形）。6 件が 2.16.0 と一致（main は 4 件）。
 - **corpus**: 12 repo の repo config と、fact を使う linter だけの config（6 repo、約 4.8 万行）で main と出力が同一。この形は golden でしか測れていない。
+- **残差**（main からある）: (1) 上の循環では、上流が 2 件とも報告する形（`c` と `z` の in-package テストが互いの printf ラッパーを誤用）で、guff は 1 件しか出さない。(2) warm で外部テストだけを編集すると、cache hit した依存は型検査されないので、同じ辺が欠ける見込み（コードを読んだだけで未測定）。

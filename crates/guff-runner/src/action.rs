@@ -840,6 +840,19 @@ fn typed_import<'a>(
         .unwrap_or(stub)
 }
 
+/// Whether `pkg` imports a package recompiled for a test that was not
+/// type-checked itself, so [`typed_import`] resolves it to another package.
+fn imports_untyped_copy(
+    typed_by_id: Option<&std::collections::HashMap<String, Arc<Package>>>,
+    pkg: &Package,
+) -> bool {
+    typed_by_id.is_some_and(|map| {
+        pkg.imports
+            .values()
+            .any(|dep| dep.id.contains(" [") && !map.contains_key(&dep.id))
+    })
+}
+
 /// Which fact producers follow an import to its type-checked package.
 ///
 /// Following an edge costs more than the fact: the importer's analyzers wait
@@ -1066,8 +1079,17 @@ pub fn analyze_with_typed_imports(
     // One memo for the whole pass: the transitive-import queries below are
     // repeated for every (analyzer, package) pair.
     let mut dep_memo = DepMemo::default();
+    // Packages importing an untyped recompiled copy are walked last. Which edge
+    // of a cycle `on_stack` drops depends on where the walk enters it, and the
+    // copy stands for a package that may be on a cycle the real graph does not
+    // have. Nothing imports these packages, so last means their extra edges
+    // decide nothing for the others. `roots` keeps the order of `packages`.
+    let (last, first): (Vec<usize>, Vec<usize>) = (0..packages.len())
+        .partition(|&i| imports_untyped_copy(typed_by_id.as_deref(), &packages[i]));
+    let mut pkg_roots: Vec<Option<Arc<Action>>> = vec![None; packages.len()];
     for &analyzer in analyzers {
-        for pkg in packages {
+        for &i in first.iter().chain(&last) {
+            let pkg = &packages[i];
             if !analyzer_applies_to_package(analyzer, pkg, &mut dep_memo) {
                 *gate_skip.entry(analyzer.name).or_default() += 1;
                 continue;
@@ -1118,8 +1140,9 @@ pub fn analyze_with_typed_imports(
                 continue;
             };
             act.is_root.store(true, Ordering::Relaxed);
-            roots.push(act);
+            pkg_roots[i] = Some(act);
         }
+        roots.extend(pkg_roots.iter_mut().filter_map(Option::take));
     }
     if timing_enabled() {
         report_import_gate("testifylint", &gate_keep, &gate_skip, "no testify import");
@@ -1799,6 +1822,80 @@ mod tests {
         let stub = pkg_stub("example.com/q");
         assert!(Arc::ptr_eq(typed_import(Some(&map), &stub), &stub));
         assert!(Arc::ptr_eq(typed_import(None, &stub), &stub));
+    }
+
+    /// `c` and `z` import each other from their in-package tests, so one of
+    /// the two edges has to go. `a_test`, which comes first and imports the copy
+    /// of `z` recompiled for it, must get z's facts without deciding which.
+    #[test]
+    fn a_recompiled_copy_does_not_decide_which_cycle_edge_is_dropped() {
+        fn run(_: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
+            Ok(None)
+        }
+        static FACTS: OnceLock<Analyzer> = OnceLock::new();
+        let facts: &'static Analyzer = FACTS.get_or_init(|| Analyzer {
+            name: "facts",
+            doc: "facts",
+            url: "",
+            run,
+            run_despite_errors: false,
+            requires: vec![],
+            fact_types: vec![guff_analysis::FactTypeId::of::<guff_analysis::StringFact>()],
+        });
+        let typed = |id: &str, imports: &[(&str, &str)]| {
+            let check = guff_types::Checker::new(guff_types::Config::default());
+            Arc::new(Package {
+                id: id.to_string(),
+                pkg_path: id.split(' ').next().unwrap().to_string(),
+                imports: imports
+                    .iter()
+                    .map(|(path, id)| (path.to_string(), pkg_stub(id)))
+                    .collect(),
+                type_artifacts: Some(guff_packages::TypecheckArtifacts {
+                    type_pkg: check.pkg,
+                    types: check.types,
+                    objects: check.objects,
+                    scopes: check.scopes,
+                    packages: check.packages,
+                    info: Arc::new(check.info.clone()).into(),
+                }),
+                ..Package::default()
+            })
+        };
+        let packages = [
+            typed("a_test [a.test]", &[("z", "z [a.test]")]),
+            typed("c [c.test]", &[("z", "z")]),
+            typed("z [z.test]", &[("c", "c")]),
+        ];
+        let by_id = packages.iter().map(|p| (p.id.clone(), Arc::clone(p))).collect();
+        let graph = analyze_with_typed_imports(
+            &[facts],
+            &packages,
+            true,
+            None,
+            Arc::new(SettingsBag::default()),
+            None,
+            Some(Arc::new(by_id)),
+            TypedImports::All,
+            false,
+        )
+        .expect("analyze");
+        let edges: Vec<(&str, Vec<&str>)> = graph
+            .roots
+            .iter()
+            .map(|act| {
+                let deps = act.deps.iter().map(|d| d.package.id.as_str()).collect();
+                (act.package.id.as_str(), deps)
+            })
+            .collect();
+        assert_eq!(
+            edges,
+            [
+                ("a_test [a.test]", vec!["z [z.test]"]),
+                ("c [c.test]", vec!["z [z.test]"]),
+                ("z [z.test]", vec![]),
+            ]
+        );
     }
 
     static ORDER: AtomicUsize = AtomicUsize::new(0);
