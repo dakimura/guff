@@ -41025,4 +41025,16 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: 同じ fixture を 2 つの config で測る。`gosec-order`（`uniq-by-line` が既定）と `gosec-order-limits`（`max-same-issues: 3`）。
 - **corpus**（gosec だけ、`uniq-by-line` は既定）: 上流 2.16.0 と比べた 26 repo で、新しい差は 0 件。残った差は、次の「順序が決まらない組」か、main からある差だけだった。
 - **揃えられない組**: 上流はルールも analyzer も map を回して登録するので、同じノードに付く 2 ルール（`os.OpenFile` の G302 と G304 は 8 回中 4 回ずつ）と、analyzer 同士（G122 と G703）は実行ごとに入れ替わる。
-- **残差**（main からある、未調査）: nats-server の G703 が 12 件余分（`disk_avail.go:25`、`filestore.go`、`raft.go` など）。rclone の G101（URL 内のパスワード）と G709、lima の `clone.go:88` の G122 が不足。rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。前節の残差 (2)（ドット入りキー）も残っている。
+- **残差**（main からある、未調査）: ~~nats-server の G703 が 12 件余分~~（同日の次の節で解消）。rclone の G101（URL 内のパスワード）と G709、lima の `clone.go:88` の G122 が不足。rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。前節の残差 (2)（ドット入りキー）も残っている。
+
+### 2026-12-23 — gosec の taint: 呼び出しグラフの辺と、可変長引数の数え方を上流に揃える
+- **欠陥 1（辺）**: 上流の CHA は、interface の呼び出し `I.m` を、`I` を実装する型の `m` にだけ張る（`types.Implements`。非公開名はパッケージも見る）。guff は同じ名前の全メソッドに張っていた。余分な呼び出し元から汚染が入るだけでなく、本当は呼び出し元の無い関数が entry point でなくなり、`*http.Request` などの引数の報告が消えていた。
+- **欠陥 2（可変長）**: go/ssa は可変長引数を 1 つの `*ssa.Slice` にまとめて渡す。guff は 1 個ずつ渡すので、引数の番号がパラメータの番号とずれていた。
+  - 不足: `pick("a", "b", os.Getenv("A"))` のように、2 個目以降の可変長引数にある汚染を見ていなかった。
+  - 余分: コンストラクタの中の `j.path = filepath.Join(dir, "x")` は、上流では汚染が途切れる（`isCalleValueTainted` は `Slice` に印を付けてから `isTainted` に渡すので、必ず false になる）。guff は追っていた。
+  - `append(out, s)` も同じくまとめる（可変長の組み込みはこれだけ）。逆に、合成ラッパー（thunk・bound・昇格・generic の instance）が自分の可変長引数を渡す所は、もうスライスなのでまとめない。
+  - 引数を読む箇所をすべて `Taint::operands` に通し、go/ssa と同じ並びで見る。
+- **欠陥 3（クロージャ）**: go/ssa の `StaticCallee()` は、その場で作ったクロージャとメソッド値（`f := x.M; f(s)`）も静的な呼び出し先として返す。guff は返さず、同じ signature の関数すべてに辺を張り、戻り値の汚染は見失っていた。
+- **golden**: `gosec-taint-cha`（4 パッケージ、G702 だけ、49 keys）。main は 49 件中 29 件が一致し、余分が 15 件あった。上流の invoke はレシーバの分を補正しないので、パラメータ i は 1 つ右の引数を読む。引数が 1 つのメソッドでは何も測れない。
+- **corpus**（G120・G702〜G706・G710、31 repo を main と比較）: 変わったのは 4 repo。argo-cd +1・minio +1・go-ethereum +2 は、該当パッケージの上流 2.16.0 も報告する。nats-server は −5 で、4 件は上流が一度も出さない報告、残る `filestore.go:960` は上流でも 30 回中 19 回しか出ない。
+- **nats-server の「12 件余分」の正体**: 上流の結果は実行ごとに変わる。CHA が関数の map を回して辺を張り、`maxTaintDepth`（50）で打ち切るため。`server` パッケージの G703 は、30 回の実行で 52〜82 件の間を動いた。12 件のうち、上流が一度も出さなかったのは 4 件だけ。いまは、guff だけの報告も、上流が毎回出すのに guff に無い報告も 0 件。
