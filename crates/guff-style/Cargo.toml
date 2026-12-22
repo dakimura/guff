@@ -27,6 +27,7 @@ regex-syntax = "0.8"
 serde_json = "1"
 
 [dev-dependencies]
+tempfile = "3"
 guff-packages = { path = "../guff-packages" }
 guff-runner = { path = "../guff-runner" }
 guff-types = { path = "../guff-types" }

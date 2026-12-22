@@ -9278,6 +9278,26 @@ fn modernize_newexpr_reads_a_wrapper_declared_in_a_dependency() {
     );
 }
 
+/// A dependency's *method* is not its function of the same name: `box.Ptr(v)`
+/// and a call through an interface were reported because `func Ptr` is
+/// new-like. golangci-lint 2.16.0 reports the function call only.
+#[test]
+fn modernize_newexpr_does_not_take_a_method_for_the_function_of_its_name() {
+    let dir = support::testdata("modernize");
+    let dep = dir.join("stub/dep/box/box.go");
+    let pkg = support::typecheck_with_deps(
+        "example.com/modernize/newexprdepmethod",
+        &dir.join("newexpr_dep_method.go"),
+        &[("example.com/dep/box", &dep)],
+    );
+    let messages = support::run_analyzer(modernize(), &pkg);
+    let calls = messages
+        .iter()
+        .filter(|m| m.contains("can be simplified to new(x)"))
+        .count();
+    assert_eq!(calls, 1, "only `box.Ptr`: {messages:?}");
+}
+
 /// The constant-argument shapes of the `call of F(x)` arm.
 ///
 /// `new(expr)` gives a constant its **default** type, so the rewrite is only

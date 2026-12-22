@@ -814,6 +814,7 @@ dependencies = [
  "regex-syntax",
  "rustc-hash",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
