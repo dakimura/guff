@@ -1,0 +1,16 @@
+# Golden case: the sources of `gosec-order` under golangci's default limits.
+# `max-same-issues` keeps the first three findings of a text in the order gosec
+# appended them, across the files of the package.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+
+run:
+  timeout: 5m
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 3

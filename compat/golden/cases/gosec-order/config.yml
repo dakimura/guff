@@ -1,0 +1,17 @@
+# Golden case: the order gosec v2.30.0 reports in. `uniq-by-line` is left at
+# its default, so each line shows only the finding gosec appended first: AST
+# rules in the order of one walk over the file (an enclosing node before the
+# nodes in it), then the SSA and taint analyzers.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
