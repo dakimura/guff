@@ -1,0 +1,20 @@
+# Golden case: which calls errcheck names, and which results it counts.
+#
+# A name needs a selector that resolves to a declared function: a field or
+# variable of function type has none, and neither does a dot-imported function
+# (which the default exclusions therefore do not reach). A result counts when
+# its recorded type is a named type or a pointer: an alias of `error` does not.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

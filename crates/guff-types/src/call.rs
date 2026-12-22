@@ -2040,6 +2040,13 @@ impl Checker {
     /// `(pkg.Box[int]).Get` and `typeutil.Callee` has an `Origin()` to take.
     /// guff used to record the declared method itself. Anything that is not
     /// an instance gets `method` back unchanged.
+    ///
+    /// A method of an interface belongs to the interface that declares it, not
+    /// to the one it is selected from: with `type Outer[T any] interface{
+    /// Inner[T] }`, selecting `M` on an `Outer[int]` — or on a type parameter
+    /// it constrains — denotes `(pkg.Inner[int]).M`. Upstream gets there by
+    /// giving each expanded interface its own methods (`replaceRecvType`),
+    /// which `subst_interface` does not do.
     pub(crate) fn instantiated_method(
         &mut self,
         recv_type: TypeId,
@@ -2050,7 +2057,39 @@ impl Checker {
             return method;
         };
         let recv_owner = self.walk_embedded_path(recv_type, index);
-        let (inst, _) = crate::lookup::deref(&self.types, recv_owner);
+        let (base, _) = crate::lookup::deref(&self.types, recv_owner);
+        // Through an alias: `type B = Box[int]` selects `(pkg.Box[int]).Get`.
+        let mut inst = crate::alias::unalias_readonly(&self.types, base);
+        if let TypeData::TypeParam(tp) = self.types.get(inst) {
+            if let Some(bound) = tp.constraint() {
+                inst = crate::alias::unalias_readonly(&self.types, bound);
+            }
+        }
+        let is_interface = matches!(self.types.get(inst.underlying(&self.types)), TypeData::Interface(_));
+        if is_interface {
+            // The receiver of an interface method is the declaring type, or the
+            // interface itself for a literal and for export data; only a
+            // generic declaring type has instances to tell apart.
+            let generic = crate::signature::signature_recv(&self.types, declared)
+                .and_then(|r| r.typ(&self.objects))
+                .is_some_and(|t| match self.types.get(t) {
+                    TypeData::Named(n) => n.type_params().is_some(),
+                    _ => false,
+                });
+            if !generic {
+                return method;
+            }
+            let path = crate::interface::path_to_method(
+                &self.types,
+                &self.objects,
+                &self.packages,
+                inst,
+                method,
+            );
+            if let Some(&owner) = path.as_ref().and_then(|p| p.last()) {
+                inst = owner;
+            }
+        }
         // Only a method of an instance is expanded — even when its signature
         // does not mention the type parameters, its receiver does.
         let is_instance = crate::lookup::as_named(&self.types, inst)
@@ -2061,7 +2100,12 @@ impl Checker {
         if let Some(&m) = self.instance_methods.get(&(inst, method)) {
             return m;
         }
-        let sig = self.method_sig_for_recv(recv_type, index, method);
+        // An interface's methods were substituted along with it.
+        let sig = if is_interface {
+            declared
+        } else {
+            self.method_sig_for_recv(recv_type, index, method)
+        };
         // The receiver, re-typed to the instance (`*Box[int]` for a pointer
         // receiver).
         let Some(orig_recv) = crate::signature::signature_recv(&self.types, declared) else {

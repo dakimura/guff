@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use guff::ast::{
     AssignStmt, CallExpr, Expr, ExprStmt, GenDecl, GoStmt, Ident, IndexExpr, IndexListExpr,
-    ParenExpr, RangeStmt, Spec, TypeAssertExpr, UnaryExpr,
+    ParenExpr, RangeStmt, SelectorExpr, Spec, TypeAssertExpr, UnaryExpr,
 };
 use guff::token::Token;
 use guff::node_mask;
@@ -19,8 +19,9 @@ use guff::walk::{NodeMask, NodeRef};
 use guff_analysis::code::{self, type_with_name};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
+use guff_types::alias::unalias_readonly;
 use guff_types::api_predicates::api_implements;
-use guff_types::arena::{ObjectData, TypeData};
+use guff_types::arena::{ObjectData, ObjectId, TypeData};
 use guff_types::basic::BasicKind;
 use guff_types::operand::OperandMode;
 use guff_types::TypeId;
@@ -93,27 +94,9 @@ fn build_exclude_set(opts: &Options) -> HashSet<String> {
             set.insert((*sym).to_string());
         }
     }
-    for raw in &opts.exclude_functions {
-        let sym = raw.trim();
-        if sym.is_empty() || sym.starts_with("//") {
-            continue;
-        }
-        set.insert(sym.to_string());
-        // A call through an interface reaches `types.Func.FullName()` as
-        // `(interface).M` for an imported interface (gcimporter gives the
-        // method the interface itself as its receiver) — upstream errcheck
-        // sidesteps that by building the name from the *selection's* receiver
-        // type instead (`namesForExcludeCheck` /
-        // `walkThroughEmbeddedInterfaces`). Until that walk is ported, accept
-        // `(interface).M` as an alias of any `(pkg.T).M` the config lists.
-        if let Some(rest) = sym.strip_prefix('(') {
-            if let Some((_, method)) = rest.split_once(").") {
-                if !method.is_empty() {
-                    set.insert(format!("(interface).{method}"));
-                }
-            }
-        }
-    }
+    // Verbatim, as `getChecker` appends them: the comment and blank-line rules
+    // belong to kisielk's exclude *file*, which golangci does not read.
+    set.extend(opts.exclude_functions.iter().cloned());
     set
 }
 
@@ -224,38 +207,46 @@ impl Visitor<'_, '_> {
     ///
     /// The wrapper picks `cmp.Or(err.SelectorName, err.FuncName)`, or
     /// `err.FuncName` alone under `errcheck.verbose`
-    /// (pkg/golinters/errcheck/errcheck.go). Both fields come from
-    /// `selectorAndFunc`, which requires the callee to be a **selector** whose
-    /// `Sel` resolves to a `*types.Func`, so a plain `f()` — a call to a
-    /// function in this package, or to a local variable of func type — has no
-    /// name at all and takes the short form.
+    /// (pkg/golinters/errcheck/errcheck.go). Both are empty for a call
+    /// [`Self::selector_and_func`] rejects.
     fn call_display_name(&self, call: &CallExpr) -> Option<String> {
+        let (sel, func) = self.selector_and_func(call)?;
+        if !self.opts.verbose {
+            let written = selector_name(sel);
+            if !written.is_empty() {
+                return Some(written);
+            }
+        }
+        self.full_name(func)
+    }
+
+    /// kisielk `selectorAndFunc`: the callee as a selector whose `Sel`
+    /// resolves to a declared function or method.
+    ///
+    /// A plain `f()` has no selector, and `x.f()` with `f` a field or variable
+    /// of function type resolves to a `*types.Var`. Such calls have no name:
+    /// none is printed, and no exclusion can match one.
+    ///
+    /// The object is the one `ObjectOf` answers — a method of `box[int]`, not
+    /// its `Origin()` — because its receiver is what `FullName` spells.
+    fn selector_and_func<'c>(&self, call: &'c CallExpr) -> Option<(&'c SelectorExpr, ObjectId)> {
         let Expr::SelectorExpr(sel) = base_call_expr(&call.fun) else {
             return None;
         };
-        // `fullName`: the receiver-qualified, import-path-qualified name
-        // (`(*os.File).Close`, `fmt.Printf`) — `types.Func.FullName()`.
-        let full = {
-            let obj = self.call_target_object(call)?;
-            let artifacts = self.pass.pkg().type_artifacts.as_ref()?;
-            let name = code::type_func_name(
-                &artifacts.types,
-                &artifacts.objects,
-                &artifacts.packages,
-                obj,
-            );
-            if name.is_empty() {
-                return None;
-            }
-            name
-        };
-        if self.opts.verbose {
-            return Some(full);
-        }
-        // `selectorName`: the selector as *written*, but only while it is a
-        // chain of plain identifiers. `foo().Close()` has no such spelling and
-        // falls back to the qualified name.
-        Some(selector_name(sel).unwrap_or(full))
+        let obj = code::object_of(self.pass, &sel.sel)?;
+        let artifacts = self.pass.pkg().type_artifacts.as_ref()?;
+        matches!(artifacts.objects.get(obj), ObjectData::Func(_)).then_some((sel, obj))
+    }
+
+    /// `types.Func.FullName()`: `fmt.Printf`, `(*os.File).Close`.
+    fn full_name(&self, func: ObjectId) -> Option<String> {
+        let artifacts = self.pass.pkg().type_artifacts.as_ref()?;
+        Some(code::type_func_name(
+            &artifacts.types,
+            &artifacts.objects,
+            &artifacts.packages,
+            func,
+        ))
     }
 
     /// Is this node inside a subtree upstream's `Visit` pruned? See
@@ -274,7 +265,7 @@ impl Visitor<'_, '_> {
             return;
         }
         if let Expr::CallExpr(call) = x {
-            if !self.ignore_call(call) && self.call_returns_error(call) {
+            if self.call_returns_error(call) && !self.ignore_call(call) {
                 self.report_unchecked(call.lparen.0 as u32, Some(call));
             }
         } else if let Some(unary) = unwrap_unary(x).filter(|u| u.op == Token::ARROW) {
@@ -387,7 +378,7 @@ impl Visitor<'_, '_> {
         if self.pruned(call.pos()) {
             return;
         }
-        if !self.ignore_call(call) && self.call_returns_error(call) {
+        if self.call_returns_error(call) && !self.ignore_call(call) {
             self.report_unchecked(call.lparen.0 as u32, Some(call));
         }
     }
@@ -566,7 +557,7 @@ impl Visitor<'_, '_> {
             return false;
         };
         pkg_ident.name == "errors"
-            || self.call_target_object(call).is_some_and(|obj| {
+            || self.selector_and_func(call).is_some_and(|(_, obj)| {
                 let Some(artifacts) = self.pass.pkg().type_artifacts.as_ref() else {
                     return false;
                 };
@@ -605,63 +596,51 @@ impl Visitor<'_, '_> {
         false
     }
 
+    /// kisielk `namesForExcludeCheck`: for a method reached through an
+    /// interface, that method qualified by each interface on the way to its
+    /// definition; for anything else its `FullName`. The two never mix — an
+    /// interface's own `FullName` is not consulted.
     fn names_for_exclude(&self, call: &CallExpr) -> Vec<String> {
-        let Some(obj) = self.call_target_object(call) else {
+        let Some((sel, func)) = self.selector_and_func(call) else {
             return Vec::new();
         };
-        let artifacts = match self.pass.pkg().type_artifacts.as_ref() {
-            Some(a) => a,
-            None => return Vec::new(),
-        };
-        let mut names = Vec::new();
-        if let Some(sel_name) = code::call_name(self.pass, &call.fun) {
-            names.push(sel_name);
-        }
-        names.push(code::type_func_name(
-            &artifacts.types,
-            &artifacts.objects,
-            &artifacts.packages,
-            obj,
-        ));
-        // Receiver expression type + embedded-interface walk (kisielk
-        // `walkThroughEmbeddedInterfaces`): `h.Write` with `h hash.Hash64`
-        // must also match default exclude `(hash.Hash).Write`.
-        if let Expr::SelectorExpr(sel) = base_call_expr(&call.fun) {
-            if let Some(info) = self.pass.types_info() {
-                if let Some(tav) = info.types.get(&sel.x.id()) {
-                    let mut ty = guff_types::alias::unalias_readonly(&artifacts.types, tav.typ);
-                    if let guff_types::arena::TypeData::Pointer(p) = artifacts.types.get(ty) {
-                        ty = guff_types::alias::unalias_readonly(&artifacts.types, p.elem());
-                    }
-                    push_iface_method_names(
-                        &artifacts.types,
-                        &artifacts.objects,
-                        &artifacts.packages,
-                        ty,
-                        &sel.sel.name,
-                        &mut names,
-                    );
-                }
-                // Selection-based walk when the method was reached via struct
-                // embedding of an interface (kisielk Index path).
-                if let Some(selection) = info.selections.get(&sel.id) {
-                    if let Some(more) = walk_embedded_iface_names(
-                        &artifacts.types,
-                        &artifacts.objects,
-                        &artifacts.packages,
-                        selection,
-                        &sel.sel.name,
-                    ) {
-                        for n in more {
-                            if !names.contains(&n) {
-                                names.push(n);
-                            }
-                        }
-                    }
-                }
+        self.interfaces_to_definition(sel, func)
+            .unwrap_or_else(|| self.full_name(func).into_iter().collect())
+    }
+
+    /// kisielk `walkThroughEmbeddedInterfaces`, rendered as
+    /// `(interface type).method`. `None` when the method is not selected from
+    /// an interface.
+    fn interfaces_to_definition(&self, sel: &SelectorExpr, func: ObjectId) -> Option<Vec<String>> {
+        let info = self.pass.types_info()?;
+        let artifacts = self.pass.pkg().type_artifacts.as_ref()?;
+        let (types, objects, packages) = (&artifacts.types, &artifacts.objects, &artifacts.packages);
+        let selection = info.selections.get(&sel.id)?;
+
+        // Down the struct fields the promotion goes through.
+        let mut current = selection.recv();
+        let (_, fields) = selection.index().split_last()?;
+        for &field in fields {
+            current = unalias_readonly(types, current);
+            if let TypeData::Pointer(p) = types.get(current) {
+                current = unalias_readonly(types, p.elem());
             }
+            let TypeData::Struct(s) = types.get(current.underlying(types)) else {
+                return None;
+            };
+            current = s.field(field as usize).typ(objects)?;
         }
-        names
+
+        let method = func.name(objects);
+        let path = guff_types::interface::path_to_method(types, objects, packages, current, func)?;
+        Some(
+            path.into_iter()
+                .map(|t| {
+                    let recv = guff_types::typestring::type_string(types, objects, packages, t, None);
+                    format!("({recv}).{method}")
+                })
+                .collect(),
+        )
     }
 
     fn arg_name(&self, expr: &Expr) -> String {
@@ -700,11 +679,6 @@ impl Visitor<'_, '_> {
         )
     }
 
-    fn call_target_object(&self, call: &CallExpr) -> Option<guff_types::arena::ObjectId> {
-        let fun = base_call_expr(&call.fun);
-        code::call_target_object(self.pass, fun)
-    }
-
     fn errors_by_arg(&self, call: &CallExpr) -> Vec<bool> {
         let info = match self.pass.types_info() {
             Some(i) => i,
@@ -729,20 +703,25 @@ impl Visitor<'_, '_> {
         self.result_type_errors(tav.typ)
     }
 
+    /// The type switch of kisielk's `errorsByArg`: a result counts only when
+    /// its type, as recorded, is a `*types.Named` or a `*types.Pointer`. An
+    /// alias (`type E = error`), an interface or struct literal and a type
+    /// parameter are not errors here, whatever they implement — unlike the
+    /// channel elements and yield parameters that go to `isErrorType` directly.
     fn result_type_errors(&self, typ: TypeId) -> Vec<bool> {
         let artifacts = match self.pass.pkg().type_artifacts.as_ref() {
             Some(a) => a,
             None => return vec![false],
         };
-        match artifacts.types.get(typ) {
-            guff_types::arena::TypeData::Tuple(t) => (0..t.len())
-                .map(|i| {
-                    t.at(i)
-                        .typ(&artifacts.objects)
-                        .is_some_and(|rt| self.is_error_type(rt))
-                })
+        let types = &artifacts.types;
+        let counts = |t: TypeId| {
+            matches!(types.get(t), TypeData::Named(_) | TypeData::Pointer(_)) && self.is_error_type(t)
+        };
+        match types.get(typ) {
+            TypeData::Tuple(t) => (0..t.len())
+                .map(|i| t.at(i).typ(&artifacts.objects).is_some_and(counts))
                 .collect(),
-            _ => vec![self.is_error_type(typ)],
+            _ => vec![counts(typ)],
         }
     }
 
@@ -806,23 +785,34 @@ impl Visitor<'_, '_> {
         self.errors_by_arg(call).iter().any(|&e| e)
     }
 
+    /// A call of the predeclared `recover`, spelled bare: `call.Fun` is not
+    /// unwrapped, and a local `recover` is some other function.
     fn is_recover(&self, call: &CallExpr) -> bool {
-        matches!(base_call_expr(&call.fun), Expr::Ident(Ident { name, .. }) if name == "recover")
+        let Expr::Ident(id) = &*call.fun else {
+            return false;
+        };
+        id.name == "recover"
+            && self.pass.types_info().zip(self.pass.pkg().type_artifacts.as_ref()).is_some_and(
+                |(info, artifacts)| {
+                    info.uses
+                        .get(&id.id)
+                        .is_some_and(|&obj| matches!(artifacts.objects.get(obj), ObjectData::Builtin(_)))
+                },
+            )
     }
 }
 
-/// kisielk `getSelectorName`: the selector spelled as it is in the source,
-/// defined only when every step of the chain is a plain identifier.
+/// kisielk `getSelectorName`: the selector spelled as it is in the source.
 ///
 /// `f.Close` → `f.Close`, `os.Stdout.Write` → `os.Stdout.Write`,
-/// `newFile().Close` → `None`.
-fn selector_name(sel: &guff::ast::SelectorExpr) -> Option<String> {
+/// `newFile().Close` → empty. Emptiness is only decided at the innermost
+/// step and does not propagate: `newConn().file.Close` is `.Close`, which is
+/// what upstream prints.
+fn selector_name(sel: &SelectorExpr) -> String {
     match &*sel.x {
-        Expr::Ident(ident) => Some(format!("{}.{}", ident.name, sel.sel.name)),
-        Expr::SelectorExpr(inner) => {
-            Some(format!("{}.{}", selector_name(inner)?, sel.sel.name))
-        }
-        _ => None,
+        Expr::Ident(ident) => format!("{}.{}", ident.name, sel.sel.name),
+        Expr::SelectorExpr(inner) => format!("{}.{}", selector_name(inner), sel.sel.name),
+        _ => String::new(),
     }
 }
 
@@ -865,81 +855,6 @@ fn base_call_expr(fun: &Expr) -> &Expr {
             Expr::ParenExpr(ParenExpr { x, .. }) => x,
             _ => return cur,
         };
-    }
-}
-
-/// Collect `(Iface).Method` names for `ty` and every embedded interface
-/// (kisielk-style). Covers `hash.Hash64` → `(hash.Hash).Write`.
-fn push_iface_method_names(
-    types: &guff_types::TypeArena,
-    objects: &guff_types::ObjectArena,
-    packages: &guff_types::PackageArena,
-    ty: TypeId,
-    method: &str,
-    names: &mut Vec<String>,
-) {
-    let ty = guff_types::alias::unalias_readonly(types, ty);
-    let underlying = ty.underlying(types);
-    let embeddeds: Vec<TypeId> = match types.get(underlying) {
-        TypeData::Interface(iface) => (0..iface.num_embeddeds())
-            .map(|i| iface.embedded_type(i))
-            .collect(),
-        _ => return,
-    };
-    let recv_str = guff_types::typestring::type_string(types, objects, packages, ty, None);
-    if !recv_str.is_empty() {
-        let n = format!("({recv_str}).{method}");
-        if !names.contains(&n) {
-            names.push(n);
-        }
-    }
-    for emb in embeddeds {
-        push_iface_method_names(types, objects, packages, emb, method, names);
-    }
-}
-
-/// Selection Index walk + embedded-interface descent (kisielk
-/// `walkThroughEmbeddedInterfaces`).
-fn walk_embedded_iface_names(
-    types: &guff_types::TypeArena,
-    objects: &guff_types::ObjectArena,
-    packages: &guff_types::PackageArena,
-    selection: &guff_types::selection::Selection,
-    method: &str,
-) -> Option<Vec<String>> {
-    if !matches!(objects.get(selection.obj()), ObjectData::Func(_)) {
-        return None;
-    }
-
-    let mut current = selection.recv();
-    let index = selection.index();
-    if index.len() > 1 {
-        for &field_index in &index[..index.len() - 1] {
-            current = guff_types::alias::unalias_readonly(types, current);
-            if let TypeData::Pointer(p) = types.get(current) {
-                current = guff_types::alias::unalias_readonly(types, p.elem());
-            }
-            current = current.underlying(types);
-            let TypeData::Struct(s) = types.get(current) else {
-                return None;
-            };
-            let field = s.field(field_index as usize);
-            current = field.typ(objects)?;
-        }
-    }
-
-    current = guff_types::alias::unalias_readonly(types, current);
-    let underlying = current.underlying(types);
-    if !matches!(types.get(underlying), TypeData::Interface(_)) {
-        return None;
-    }
-
-    let mut out = Vec::new();
-    push_iface_method_names(types, objects, packages, current, method, &mut out);
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
     }
 }
 

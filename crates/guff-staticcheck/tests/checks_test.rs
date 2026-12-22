@@ -4918,6 +4918,26 @@ fn qf1008_skips_selectors_enclosed_by_another_selector() {
 }
 
 #[test]
+fn qf1008_compares_declarations_across_instances() {
+    let dir = support::testdata("qf1008");
+    let pkg = support::typecheck_with_deps(
+        "example.com/qf1008/generic",
+        &dir.join("generic.go"),
+        &[("example.com/qf1008/dep", &dir.join("dep/dep.go"))],
+    );
+    support::assert_well_typed(&pkg);
+    let messages = support::run_analyzer(qf1008::analyzer(), &pkg);
+    // The count in compat/golden/cases/staticcheck-qf1008-generic. The runner
+    // folds identical diagnostics at one position, and no two share one here.
+    assert_eq!(messages.len(), 35, "{messages:?}");
+    // Shadowed or ambiguous without the embedded name.
+    assert!(
+        !messages.iter().any(|m| m.contains("\"other\"")),
+        "{messages:?}"
+    );
+}
+
+#[test]
 fn qf1008_allows_minimal_and_non_embedded() {
     let dir = support::testdata("qf1008");
     let pkg = support::typecheck_file(&dir, "ok.go", "example.com/staticcheck/qf1008/ok");

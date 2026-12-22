@@ -1,0 +1,25 @@
+# Golden case: QF1008 on fields and methods of generic instances.
+#
+# Upstream compares the object the short selector finds with the one the long
+# selector recorded. An instance's members are copies, so this is where guff
+# can compare two copies of one declaration and stay silent. A case of its own
+# because `staticcheck-qf` is deliberately divergent under `--fix`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - QF1008
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

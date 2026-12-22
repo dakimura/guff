@@ -209,6 +209,93 @@ fn set_method_receivers(
     }
 }
 
+/// The interfaces between `start` and the explicit declaration of `method`,
+/// both ends included: `[Outer, Middle, Inner]` for a method `Inner` declares
+/// and the others embed.
+///
+/// `None` unless `start` is an interface, or a name for one; an alias, a
+/// pointer or a type parameter is not looked through. The path stops early
+/// when no named embedded interface has the method.
+///
+/// Methods are matched by `Id()`: an interface has one method per id, and an
+/// explicit one takes precedence, so this finds the declaration that object
+/// identity would.
+pub fn path_to_method(
+    types: &TypeArena,
+    objects: &ObjectArena,
+    packages: &crate::arena::PackageArena,
+    start: TypeId,
+    method: ObjectId,
+) -> Option<Vec<TypeId>> {
+    let mut iface = match types.get(start) {
+        TypeData::Named(_) => start.underlying(types),
+        _ => start,
+    };
+    if !matches!(types.get(iface), TypeData::Interface(_)) {
+        return None;
+    }
+    let mut path = vec![start];
+    let mut walked = Vec::new();
+    while !declares_method(types, objects, packages, iface, method) {
+        walked.push(iface);
+        let TypeData::Interface(data) = types.get(iface) else { break };
+        let next = data
+            .embeddeds
+            .iter()
+            .map(|&e| crate::alias::unalias_readonly(types, e))
+            .find(|&e| {
+                matches!(types.get(e), TypeData::Named(_))
+                    && has_method(types, objects, packages, e.underlying(types), method, &mut walked.clone())
+            });
+        let Some(next) = next else { break };
+        path.push(next);
+        iface = next.underlying(types);
+    }
+    Some(path)
+}
+
+fn declares_method(
+    types: &TypeArena,
+    objects: &ObjectArena,
+    packages: &crate::arena::PackageArena,
+    iface: TypeId,
+    method: ObjectId,
+) -> bool {
+    let TypeData::Interface(data) = types.get(iface) else {
+        return false;
+    };
+    data.methods.iter().any(|&m| {
+        m == method
+            || (m.name(objects) == method.name(objects)
+                && m.id(objects, packages) == method.id(objects, packages))
+    })
+}
+
+/// `seen` ends the walk on interfaces that embed each other. Those do not
+/// compile, but callers also run on ill-typed packages.
+fn has_method(
+    types: &TypeArena,
+    objects: &ObjectArena,
+    packages: &crate::arena::PackageArena,
+    iface: TypeId,
+    method: ObjectId,
+    seen: &mut Vec<TypeId>,
+) -> bool {
+    if seen.contains(&iface) {
+        return false;
+    }
+    seen.push(iface);
+    if declares_method(types, objects, packages, iface, method) {
+        return true;
+    }
+    let TypeData::Interface(data) = types.get(iface) else {
+        return false;
+    };
+    data.embeddeds
+        .iter()
+        .any(|&e| has_method(types, objects, packages, e.underlying(types), method, seen))
+}
+
 // Free-function accessors.
 
 pub fn interface_num_explicit_methods(arena: &TypeArena, id: TypeId) -> usize {

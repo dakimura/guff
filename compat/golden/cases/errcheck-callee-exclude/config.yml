@@ -1,0 +1,36 @@
+# Golden case: the errcheck-callee fixture with `exclude-functions`.
+#
+# An interface method matches by the interfaces between the receiver and the
+# definition, so `(dep.Middle).Close` covers an Outer and not a Closer, an
+# Other or an interface literal. The last six entries name nothing a call can
+# have (a variable, an unqualified function, a field, `gen[T]` for a call on
+# `gen[int]`, a leading space) except `genImpl[int]`, which is one instance.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+  settings:
+    errcheck:
+      exclude-functions:
+        - '(example.com/errcheckcallee/dep.Middle).Close'
+        - '(example.com/errcheckcallee/walk.redeclared).Close'
+        - '(example.com/errcheckcallee/walk.hidden).done'
+        - '(example.com/errcheckcallee/walk.getter[int]).Get'
+        - '(io.Closer).Close'
+        - '(io.Writer).Write'
+        - 'example.com/errcheckcallee/dep.Hook'
+        - 'example.com/errcheckcallee/excl.local'
+        - '(example.com/errcheckcallee/excl.hooks).Run'
+        - '(example.com/errcheckcallee/excl.genImpl[int]).Put'
+        - '(example.com/errcheckcallee/excl.gen[T]).Get'
+        - ' (example.com/errcheckcallee/excl.hooks).Stop'
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

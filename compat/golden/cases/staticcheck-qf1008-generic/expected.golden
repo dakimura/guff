@@ -1,0 +1,43 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-qf1008-generic
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-qf1008-generic/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+generic/generic.go:19:8:staticcheck::QF1008: could remove embedded field "Fixed" from selector
+generic/generic.go:20:8:staticcheck::QF1008: could remove embedded field "Plain" from selector
+generic/generic.go:39:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:40:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:41:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:42:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:43:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:44:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:45:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:46:8:staticcheck::QF1008: could remove embedded field "intBase" from selector
+generic/generic.go:47:8:staticcheck::QF1008: could remove embedded field "intBase" from selector
+generic/generic.go:48:9:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:53:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:54:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:55:8:staticcheck::QF1008: could remove embedded field "getter" from selector
+generic/generic.go:63:8:staticcheck::QF1008: could remove embedded field "getter" from selector
+generic/generic.go:64:8:staticcheck::QF1008: could remove embedded field "getter" from selector
+generic/generic.go:79:8:staticcheck::QF1008: could remove embedded field "outer" from selector
+generic/generic.go:80:8:staticcheck::QF1008: could remove embedded field "Source" from selector
+generic/generic.go:81:8:staticcheck::QF1008: could remove embedded field "Base" from selector
+generic/generic.go:82:8:staticcheck::QF1008: could remove embedded field "Base" from selector
+generic/generic.go:83:8:staticcheck::QF1008: could remove embedded field "StrSource" from selector
+generic/generic.go:90:8:staticcheck::QF1008: could remove embedded field "viaInst" from selector
+generic/generic.go:90:16:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:91:8:staticcheck::QF1008: could remove embedded field "viaInst" from selector
+generic/generic.go:92:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:119:8:staticcheck::QF1008: could remove embedded field "base" from selector
+generic/generic.go:127:12:staticcheck::QF1008: could remove embedded field "Base" from selector
+generic/generic.go:128:12:staticcheck::QF1008: could remove embedded field "Base" from selector
+generic/generic.go:129:12:staticcheck::QF1008: could remove embedded field "Plain" from selector
+generic/generic.go:130:14:staticcheck::QF1008: could remove embedded field "Plain" from selector
+generic/generic.go:131:12:staticcheck::QF1008: could remove embedded field "Plain" from selector
+generic/generic.go:131:18:staticcheck::QF1008: could remove embedded field "Deep" from selector
+generic/generic.go:132:8:staticcheck::QF1008: could remove embedded field "Plain" from selector
+generic/generic.go:133:16:staticcheck::QF1008: could remove embedded field "Plain" from selector
