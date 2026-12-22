@@ -21,7 +21,7 @@
 //! - **G118** — context propagation failure: an uncalled `cancel`, a goroutine on
 //!   `context.Background`/`TODO`, or a non-terminating loop with no `ctx.Done()`
 //!   guard (SSA; see `gosec_g118`)
-//! - **G122** — `filepath.Walk`/`WalkDir` callback path into race-prone `os` sinks (AST approx of SSA)
+//! - **G122** — `filepath.Walk`/`WalkDir` callback path into race-prone `os` sinks (SSA, `gosec_g122`)
 //! - **G123** — `tls.Config` sets `VerifyPeerCertificate` but leaves session
 //!   resumption able to skip it (SSA; see `gosec_g123`)
 //! - **G124** — `http.Cookie` missing Secure / HttpOnly / SameSite (AST approx of SSA rule)
@@ -353,7 +353,6 @@ const G110_COPY_CALLS: &[(&str, &str)] = &[("io", "Copy"), ("io", "CopyBuffer")]
 const G303_TMP_PATTERN: &str = r"^(/(usr|var))?/tmp(/.*)?$";
 const G303_WHAT: &str = "File creation in shared tmp directory without using ioutil.Tempfile";
 const G107_WHAT: &str = "Potential HTTP request made with variable url";
-const G122_WHAT: &str = "Filesystem operation in filepath.Walk/WalkDir callback uses race-prone path; consider root-scoped APIs (e.g. os.Root) to prevent symlink TOCTOU traversal";
 const G109_WHAT: &str =
     "Potential Integer overflow made by strconv.Atoi result conversion to int16/32";
 const G110_WHAT: &str = "Potential DoS vulnerability via decompression bomb";
@@ -681,14 +680,6 @@ pub(crate) fn unquote_string_lit(value: &str) -> Option<String> {
     }
 }
 
-fn split_fq_name(fq: &str) -> Option<(&str, &str)> {
-    let idx = fq.rfind('.')?;
-    if idx == 0 || idx + 1 >= fq.len() {
-        return None;
-    }
-    Some((&fq[..idx], &fq[idx + 1..]))
-}
-
 fn cut_vendor(path: &str) -> &str {
     if let Some(i) = path.rfind("vendor/") {
         &path[i + "vendor/".len()..]
@@ -708,174 +699,6 @@ fn imported_pkg_path(pass: &Pass<'_>, pkg_ident: &Ident) -> Option<String> {
         }
         _ => None,
     }
-}
-
-/// AST approx of gosec G122 (SSA walk-symlink-race): race-prone `os`/`ioutil`
-/// sinks fed by the callback path of `filepath.Walk` / `WalkDir` / `io/fs.WalkDir`.
-///
-/// Covers inline `FuncLit` callbacks (the common case). Named-function callbacks
-/// and full SSA path-dependence remain DEFERRED.
-/// The callback of a `Walk` / `WalkDir` call, resolved to something with a
-/// body.
-///
-/// Upstream's `ResolveFuncs` answers an `*ssa.Value`, and its cases are exactly
-/// these two plus the ones that cannot reach a function here: an
-/// `*ssa.MakeClosure` (a literal, and also a **method value** — whose thunk
-/// takes the receiver as parameter 0, so the string test rejects it), a `Phi`,
-/// a `ChangeType` and a `*` load. A callback that arrives as a call result, a
-/// struct field or the caller's own parameter resolves to nothing at all;
-/// measured, upstream is silent on all three.
-enum G122Callback<'a> {
-    Lit(&'a guff::ast::FuncLit),
-    Decl(&'a guff::ast::FuncDecl),
-}
-
-impl<'a> G122Callback<'a> {
-    /// The name of the first parameter, which is the path the walk hands in.
-    fn path_param(&self) -> Option<&str> {
-        let params = match self {
-            G122Callback::Lit(fl) => fl.ty.params.as_ref()?,
-            G122Callback::Decl(fd) => fd.ty.params.as_ref()?,
-        };
-        let name = params
-            .list
-            .first()
-            .and_then(|f| f.names.first())
-            .map(|id| id.name.as_str())?;
-        (!name.is_empty() && name != "_").then_some(name)
-    }
-
-    fn body_pos(&self) -> Option<guff::Pos> {
-        match self {
-            G122Callback::Lit(fl) => Some(fl.body.pos()),
-            G122Callback::Decl(fd) => fd.body.as_ref().map(|b| b.pos()),
-        }
-    }
-
-    fn node(&self) -> NodeRef<'a> {
-        match self {
-            G122Callback::Lit(fl) => NodeRef::FuncLit(fl),
-            G122Callback::Decl(fd) => NodeRef::FuncDecl(fd),
-        }
-    }
-}
-
-fn check_g122_walk_call<'a>(
-    pass: &Pass<'_>,
-    call: &'a CallExpr,
-    pkg: &str,
-    name: &str,
-    funcs: &HashMap<guff_types::ObjectId, &'a guff::ast::FuncDecl>,
-    aliases: &HashMap<guff_types::ObjectId, guff_types::ObjectId>,
-    seen: &mut HashSet<u32>,
-    pending: &mut Vec<(u32, u32, String)>,
-) {
-    let cb_idx = match (pkg, name) {
-        ("path/filepath", "Walk" | "WalkDir") => 1usize,
-        ("io/fs", "WalkDir") => 2usize,
-        _ => return,
-    };
-    let Some(cb_expr) = call.args.get(cb_idx) else {
-        return;
-    };
-    let cb = match cb_expr {
-        Expr::FuncLit(fl) => G122Callback::Lit(fl),
-        // A plain identifier: either a package-level function or a local that
-        // was assigned one. In SSA both are the same `*ssa.Function` value.
-        Expr::Ident(id) => {
-            let Some(obj) = code::object_of(pass, id) else {
-                return;
-            };
-            let target = aliases.get(&obj).copied().unwrap_or(obj);
-            let Some(fd) = funcs.get(&target) else {
-                return;
-            };
-            G122Callback::Decl(fd)
-        }
-        _ => return,
-    };
-    let Some(path_param) = cb.path_param() else {
-        return;
-    };
-    let Some(body_pos) = cb.body_pos() else {
-        return;
-    };
-    // Upstream's `pathDependsOn` is a backward walk from the sink argument
-    // through BinOp / Convert / UnOp / **call arguments**, so anything derived
-    // from the callback's path is still the callback's path — `cleanPath :=
-    // filepath.Clean(path)` most of all, which is what coredns
-    // `plugin/auto/walk.go` writes before `os.Open(cleanPath)`. Matching the
-    // parameter's name alone saw none of it.
-    //
-    // Forward propagation over the body in source order stands in for the
-    // backward SSA walk: an assignment whose right side mentions a tainted name
-    // taints what it defines.
-    let mut tainted: HashSet<String> = HashSet::new();
-    tainted.insert(path_param.to_string());
-    let root = body_pos;
-    preorder(cb.node(), |n| {
-        match n {
-            // Upstream scans the callback's *own* blocks
-            // (`scanCallbackForRaceSinks` walks `fn.Blocks`). A nested function
-            // literal is a separate `ssa.Function` there, and the callback's
-            // path parameter reaches it as a free variable, not as
-            // `cb.Params[0]` — so `pathDependsOn` never matches and the sink is
-            // not reported. authelia's `templates/util_test.go` puts its
-            // `os.ReadFile(path)` inside a `t.Run(…, func(t *testing.T){ … })`
-            // for exactly this shape.
-            NodeRef::FuncLit(inner) if inner.body.pos() != root => return false,
-            NodeRef::AssignStmt(assign) => {
-                if assign
-                    .rhs
-                    .iter()
-                    .any(|e| {
-                        tainted
-                            .iter()
-                            .any(|t| expr_mentions_ident_nonvariadic(pass, e, t))
-                    })
-                {
-                    for lhs in &assign.lhs {
-                        if let Expr::Ident(id) = lhs {
-                            if id.name != "_" {
-                                tainted.insert(id.name.clone());
-                            }
-                        }
-                    }
-                }
-            }
-            NodeRef::ValueSpec(spec) => {
-                if spec
-                    .values
-                    .iter()
-                    .any(|e| {
-                        tainted
-                            .iter()
-                            .any(|t| expr_mentions_ident_nonvariadic(pass, e, t))
-                    })
-                {
-                    for id in &spec.names {
-                        if id.name != "_" {
-                            tainted.insert(id.name.clone());
-                        }
-                    }
-                }
-            }
-            NodeRef::CallExpr(inner) => {
-                for name in &tainted {
-                    if let Some(pos) = g122_sink_pos(pass, inner, name) {
-                        // `issuesByPos`: one named callback reached from three
-                        // `Walk` calls is one finding, not three.
-                        if seen.insert(pos) {
-                            pending.push((pos, pos, format!("G122: {G122_WHAT}")));
-                        }
-                        break;
-                    }
-                }
-            }
-            _ => {}
-        }
-        true
-    });
 }
 
 const G201_WHAT: &str = "SQL string formatting";
@@ -1506,112 +1329,6 @@ fn check_g202_call(pass: &Pass<'_>, file: &File, call: &CallExpr, pending: &mut 
     }
 }
 
-fn g122_sink_arg_indexes(pkg: &str, name: &str) -> Option<&'static [usize]> {
-    match (pkg, name) {
-        (
-            "os",
-            "Open" | "OpenFile" | "Create" | "WriteFile" | "ReadFile" | "Remove" | "RemoveAll"
-            | "Mkdir" | "MkdirAll" | "Chmod" | "Chown" | "Lchown" | "Chtimes",
-        ) => Some(&[0]),
-        ("os", "Rename" | "Symlink" | "Link") => Some(&[0, 1]),
-        ("io/ioutil", "ReadFile" | "WriteFile") => Some(&[0]),
-        _ => None,
-    }
-}
-
-fn g122_sink_pos(pass: &Pass<'_>, call: &CallExpr, path_param: &str) -> Option<u32> {
-    // Package funcs only — `root.Remove(path)` (*os.Root) is the safe alternative.
-    if !is_pkg_sel_call(pass, call) {
-        return None;
-    }
-    let (pkg, name) = resolve_pkg_call(pass, call)?;
-    let indexes = g122_sink_arg_indexes(&pkg, &name)?;
-    for &idx in indexes {
-        let Some(arg) = call.args.get(idx) else {
-            continue;
-        };
-        if expr_mentions_ident_nonvariadic(pass, arg, path_param) {
-            // `s.addIssue(instr.Pos())` on an `ssa.CallInstruction`, and
-            // go/ssa sets a call's pos to the CallExpr's **Lparen**, not to
-            // the callee. Same for G703 (taint's `call.Pos()`); the AST rules
-            // in this file report the node instead.
-            return Some(call.lparen.0 as u32);
-        }
-    }
-    None
-}
-
-/// [`expr_mentions_ident`], except that it does not look inside the arguments
-/// of a **variadic** call.
-///
-/// Upstream's `pathDependsOn` walks a call's `ssa.Call.Args`, and go/ssa packs a
-/// variadic call's arguments into a slice first — `t1 = new [2]string; *… =
-/// cleanPath; t5 = slice t1[:]; t6 = filepath.Join(t5...)` — so the one argument
-/// it sees is an `*ssa.Slice`, which `pathDependsOn` has no case for. The chain
-/// ends there. `os.Remove(filepath.Join(path, "sub"))` is therefore not a G122
-/// for gosec, and `filepath.Clean(path)` is.
-fn expr_mentions_ident_nonvariadic(pass: &Pass<'_>, expr: &Expr, name: &str) -> bool {
-    match expr {
-        Expr::CallExpr(c) if call_is_variadic(pass, c) => false,
-        Expr::CallExpr(c) => c
-            .args
-            .iter()
-            .any(|a| expr_mentions_ident_nonvariadic(pass, a, name)),
-        Expr::ParenExpr(p) => expr_mentions_ident_nonvariadic(pass, &p.x, name),
-        Expr::BinaryExpr(b) => {
-            expr_mentions_ident_nonvariadic(pass, &b.x, name)
-                || expr_mentions_ident_nonvariadic(pass, &b.y, name)
-        }
-        Expr::UnaryExpr(u) => expr_mentions_ident_nonvariadic(pass, &u.x, name),
-        Expr::StarExpr(st) => expr_mentions_ident_nonvariadic(pass, &st.x, name),
-        other => expr_mentions_ident(other, name),
-    }
-}
-
-/// Whether go/ssa packs this call's trailing arguments into a slice: the
-/// callee is variadic (for a built-in, the signature go/types records for the
-/// call — `append(s, x)` is `func([]T, ...T) []T`) and the call does not spread
-/// with `...`, which passes the slice through as an ordinary argument.
-fn call_is_variadic(pass: &Pass<'_>, call: &CallExpr) -> bool {
-    if call.ellipsis.is_valid() {
-        return false;
-    }
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let Some(tv) = info.types.get(&call.fun.id()) else {
-        return false;
-    };
-    guff_types::signature::signature_variadic(&artifacts.types, tv.typ)
-}
-
-fn expr_mentions_ident(expr: &Expr, name: &str) -> bool {
-    match expr {
-        Expr::Ident(id) => id.name == name,
-        Expr::ParenExpr(p) => expr_mentions_ident(&p.x, name),
-        Expr::CallExpr(c) => c.args.iter().any(|a| expr_mentions_ident(a, name)),
-        Expr::BinaryExpr(b) => {
-            expr_mentions_ident(&b.x, name) || expr_mentions_ident(&b.y, name)
-        }
-        Expr::SelectorExpr(s) => expr_mentions_ident(&s.x, name),
-        Expr::IndexExpr(i) => {
-            expr_mentions_ident(&i.x, name) || expr_mentions_ident(&i.index, name)
-        }
-        Expr::UnaryExpr(u) => expr_mentions_ident(&u.x, name),
-        Expr::StarExpr(s) => expr_mentions_ident(&s.x, name),
-        Expr::SliceExpr(s) => {
-            expr_mentions_ident(&s.x, name)
-                || s.low.as_ref().is_some_and(|e| expr_mentions_ident(e, name))
-                || s.high.as_ref().is_some_and(|e| expr_mentions_ident(e, name))
-                || s.max.as_ref().is_some_and(|e| expr_mentions_ident(e, name))
-        }
-        _ => false,
-    }
-}
-
 /// Resolve `(package_path, func_or_type_name)` for a call / conversion.
 /// The `(selector, ident)` pair gosec's `CallList.ContainsPkgCallExpr` matches
 /// a rule against — which is **not** the declaring package of the callee.
@@ -1639,44 +1356,6 @@ fn resolve_pkg_qualified_call(pass: &Pass<'_>, call: &CallExpr) -> Option<(Strin
     };
     let path = imported_pkg_path(pass, pkg_ident)?;
     Some((path, sel.sel.name.clone()))
-}
-
-/// Resolve `(declaring_package_path, name)` for a call — the *callee's* package,
-/// which is what upstream's **SSA** analyzers ask for (`callee.Pkg.Pkg.Path()`).
-///
-/// This is the wrong question for every `ContainsPkgCallExpr` rule: those match
-/// the receiver's *syntax*, so `root.Open(p)` on an `*os.Root` is not `os.Open`
-/// and a dot-imported `Open(p)` is not `os.Open` either. Use
-/// [`resolve_pkg_qualified_call`] there. The rule still asking this question is
-/// G122 (upstream `analyzers/walk_symlink_race.go`).
-fn resolve_pkg_call(pass: &Pass<'_>, call: &CallExpr) -> Option<(String, String)> {
-    if let Some(fq) = code::call_name(pass, &call.fun) {
-        if let Some((pkg, name)) = split_fq_name(&fq) {
-            return Some((cut_vendor(pkg).to_string(), name.to_string()));
-        }
-    }
-
-    let Expr::SelectorExpr(sel) = &*call.fun else {
-        return None;
-    };
-
-    // TypeName conversion (e.g. `unsafe.Pointer(x)`): Uses of Sel may be a type.
-    if let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref()) {
-        if let Some(&obj) = info.uses.get(&sel.sel.id) {
-            if let Some(pkg_id) = obj.pkg(&artifacts.objects) {
-                let path = cut_vendor(artifacts.packages.get(pkg_id).path()).to_string();
-                if !path.is_empty() {
-                    return Some((path, sel.sel.name.clone()));
-                }
-            }
-        }
-    }
-
-    let Expr::Ident(pkg_ident) = sel.x.as_ref() else {
-        return None;
-    };
-    let pkg_path = imported_pkg_path(pass, pkg_ident)?;
-    Some((pkg_path, sel.sel.name.clone()))
 }
 
 fn bind_all_pattern() -> &'static Regex {
@@ -5297,92 +4976,6 @@ fn g102_ident_string_values(
     out
 }
 
-/// G122 — a filesystem operation inside a `Walk`/`WalkDir` callback, on a path
-/// derived from the one the walk handed in.
-///
-/// A pass of its own rather than a branch of [`check_call`] because the
-/// callback does not have to be written at the call: it can be a function
-/// declared anywhere in the package, or a local that was assigned one. Upstream
-/// works on SSA, where both are the same `*ssa.Function` operand, and dedupes
-/// findings by position — a callback named at three `Walk` calls is one
-/// finding.
-fn check_g122(pass: &Pass<'_>, enabled: &HashSet<&'static str>, pending: &mut Vec<(u32, u32, String)>) {
-    if !enabled.contains("G122") {
-        return;
-    }
-    // Package-level functions, from every file: the callback may be declared in
-    // another one. Methods are skipped — a method value's SSA thunk takes the
-    // receiver as parameter 0, so upstream's `isStringType(cb.Params[0])`
-    // rejects it, and this list is what "is a callback" is answered from.
-    let mut funcs: HashMap<guff_types::ObjectId, &guff::ast::FuncDecl> = HashMap::new();
-    for file in pass.files() {
-        for decl in &file.decls {
-            let Decl::FuncDecl(fd) = decl else {
-                continue;
-            };
-            if fd.recv.is_some() || fd.body.is_none() {
-                continue;
-            }
-            if let Some(obj) = code::object_of(pass, &fd.name) {
-                funcs.insert(obj, fd);
-            }
-        }
-    }
-
-    let mut seen: HashSet<u32> = HashSet::new();
-    for file in pass.files() {
-        // `cb := namedCallback` — in SSA the register simply *is* the function.
-        let mut aliases: HashMap<guff_types::ObjectId, guff_types::ObjectId> = HashMap::new();
-        preorder(NodeRef::File(file), |n| {
-            match n {
-                NodeRef::AssignStmt(assign) => {
-                    if let (Some(Expr::Ident(lhs)), Some(Expr::Ident(rhs))) =
-                        (assign.lhs.first(), assign.rhs.first())
-                    {
-                        g122_record_alias(pass, lhs, rhs, &funcs, &mut aliases);
-                    }
-                }
-                NodeRef::ValueSpec(spec) => {
-                    if let (Some(lhs), Some(Expr::Ident(rhs))) =
-                        (spec.names.first(), spec.values.first())
-                    {
-                        g122_record_alias(pass, lhs, rhs, &funcs, &mut aliases);
-                    }
-                }
-                NodeRef::CallExpr(call) => {
-                    if let Some((pkg, name)) = resolve_pkg_call(pass, call) {
-                        check_g122_walk_call(
-                            pass, call, &pkg, &name, &funcs, &aliases, &mut seen, pending,
-                        );
-                    }
-                }
-                _ => {}
-            }
-            true
-        });
-    }
-}
-
-fn g122_record_alias(
-    pass: &Pass<'_>,
-    lhs: &Ident,
-    rhs: &Ident,
-    funcs: &HashMap<guff_types::ObjectId, &guff::ast::FuncDecl>,
-    aliases: &mut HashMap<guff_types::ObjectId, guff_types::ObjectId>,
-) {
-    if lhs.name == "_" {
-        return;
-    }
-    let (Some(lhs_obj), Some(rhs_obj)) = (code::object_of(pass, lhs), code::object_of(pass, rhs))
-    else {
-        return;
-    };
-    let target = aliases.get(&rhs_obj).copied().unwrap_or(rhs_obj);
-    if funcs.contains_key(&target) {
-        aliases.insert(lhs_obj, target);
-    }
-}
-
 fn check_g304(pass: &Pass<'_>, enabled: &HashSet<&'static str>, pending: &mut Vec<(u32, u32, String)>) {
     if !enabled.contains("G304") {
         return;
@@ -5989,7 +5582,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     check_g124_store_roots(pass, &enabled, &mut pending);
     check_g204(pass, &enabled, &mut pending);
     check_g102(pass, &enabled, &mut pending);
-    check_g122(pass, &enabled, &mut pending);
     check_g304(pass, &enabled, &mut pending);
     crate::gosec_g601::check_g601(pass, &enabled, &opts, &mut pending);
     crate::gosec_ssa::check_ssa_analyzers(pass, &enabled, &mut pending);
@@ -6331,13 +5923,6 @@ mod tests {
         assert!(!e.contains("G104"));
         assert!(e.contains("G103"));
         assert!(e.contains("G204"));
-    }
-
-    #[test]
-    fn split_fq_handles_dotted_paths() {
-        let (pkg, name) = split_fq_name("golang.org/x/crypto/md4.New").unwrap();
-        assert_eq!(pkg, "golang.org/x/crypto/md4");
-        assert_eq!(name, "New");
     }
 
     #[test]

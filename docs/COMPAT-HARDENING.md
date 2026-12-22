@@ -41025,7 +41025,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: 同じ fixture を 2 つの config で測る。`gosec-order`（`uniq-by-line` が既定）と `gosec-order-limits`（`max-same-issues: 3`）。
 - **corpus**（gosec だけ、`uniq-by-line` は既定）: 上流 2.16.0 と比べた 26 repo で、新しい差は 0 件。残った差は、次の「順序が決まらない組」か、main からある差だけだった。
 - **揃えられない組**: 上流はルールも analyzer も map を回して登録するので、同じノードに付く 2 ルール（`os.OpenFile` の G302 と G304 は 8 回中 4 回ずつ）と、analyzer 同士（G122 と G703）は実行ごとに入れ替わる。
-- **残差**（main からある、未調査）: ~~nats-server の G703 が 12 件余分~~（同日の次の節で解消）。rclone の G101（URL 内のパスワード）と G709、lima の `clone.go:88` の G122 が不足。~~rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115~~（同日の「guff-ssa」の節で解消）、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。~~前節の残差 (2)（ドット入りキー）~~（同日の「`config` のキーと値」の節で解消）。
+- **残差**（main からある、未調査）: ~~nats-server の G703 が 12 件余分~~（同日の次の節で解消）。rclone の G101（URL 内のパスワード）と G709 が不足。~~lima の `clone.go:88` の G122 が不足~~（同日の「gosec G122」の節で解消）。~~rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115~~（同日の「guff-ssa」の節で解消）、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。~~前節の残差 (2)（ドット入りキー）~~（同日の「`config` のキーと値」の節で解消）。
 
 ### 2026-12-23 — gosec の taint: 呼び出しグラフの辺と、可変長引数の数え方を上流に揃える
 - **欠陥 1（辺）**: 上流の CHA は、interface の呼び出し `I.m` を、`I` を実装する型の `m` にだけ張る（`types.Implements`。非公開名はパッケージも見る）。guff は同じ名前の全メソッドに張っていた。余分な呼び出し元から汚染が入るだけでなく、本当は呼び出し元の無い関数が entry point でなくなり、`*http.Request` などの引数の報告が消えていた。
@@ -41069,3 +41069,12 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `unused-reach` に 5 パッケージを足した（81 → 215 keys）。main は 136 件が一致し、不足が 79 件、余分が 16 件。
 - **corpus**（unused だけ、127 repo）: 2452 → 2458 件。消えた報告は無い。増えた 6 件（loki 3、boundary・go-redis・vitess 各 1）は、該当 4 パッケージで上流 2.16.0 と全件一致した。命令数と RSS は loki・vitess・gitea・nomad で main と同じ。
 - **残差**（main からある）: 未使用のメソッドに名前が `_` の結果（`func (T) m() (_ error)`）があると、上流は `var _ is unused` も出す。guff は出さない。
+
+### 2026-12-23 — gosec G122: AST の近似をやめ、上流と同じ SSA の解析にする
+- **欠陥**: guff は callback を、その場のリテラルか、パッケージ関数の名前（とその別名）でしか見つけられなかった。path は「名前を含む代入」を前向きに追っていた。
+  - 不足: ローカル変数に入れたリテラル（`cb := func…; filepath.WalkDir(d, cb)`）、分岐で 2 つのリテラルを代入した変数、`fs.WalkDirFunc(cb)`、`*p` から読む path、`f.Chmod(0)`（名前だけを見るので、os のメソッドも対象。`*os.Root` だけは除く）。`defer os.Remove(path)` と `go …` は報告位置も違った（上流はキーワード）。
+  - 余分: 上書き済みの変数、同名の別変数、map の添字、構造体のフィールド、パッケージ変数の初期化子の中の walk（`SrcFuncs` に入らない）。
+- **修正**: `walk_symlink_race.go` を `gosec_g122.rs` に移植した。SSA は gosec のほかの analyzer と共有するので、組み立ては増えない。AST 版と専用のヘルパは消した。
+- **同時に直した差（G119）**: 共有する `dependencyChecker` が、可変長引数の中まで追っていた。go/ssa は可変長引数を新しい配列のスライスにまとめるので、そこで途切れる。
+- **golden**: `gosec-g122-ssa`（callback の見つけ方と、path・sink の 2 パッケージ、70 keys）。main は 44 件が一致し、不足が 26 件、余分が 9 件。G119 は `gosec` に 1 形を追加した。
+- **corpus**（G119・G122、77 repo を main と比較。メモリを使う 8 repo は除いた）: 560 → 559 件で、変わったのは 2 repo だけ。lima の `clone.go:88` が増え、rclone の `gendocs.go` の 2 件（パッケージ変数の初期化子の中）が消えた。どちらも該当パッケージの上流 2.16.0 と一致した。

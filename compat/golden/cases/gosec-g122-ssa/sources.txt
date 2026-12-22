@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+callbacks/callbacks.go  crates/guff-style/tests/testdata/gosec/g122-ssa/callbacks.go
+paths/paths.go          crates/guff-style/tests/testdata/gosec/g122-ssa/paths.go

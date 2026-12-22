@@ -33,6 +33,7 @@ pub(crate) fn check_ssa_analyzers(
     let want_g115 = enabled.contains("G115");
     let want_g118 = enabled.contains("G118");
     let want_g119 = enabled.contains("G119");
+    let want_g122 = enabled.contains("G122");
     let want_g123 = enabled.contains("G123");
     let want_g407 = enabled.contains("G407");
     let taint_rules: Vec<&'static crate::gosec_taint::TaintRule> = crate::gosec_taint::TAINT_RULES
@@ -44,6 +45,7 @@ pub(crate) fn check_ssa_analyzers(
         && !want_g115
         && !want_g118
         && !want_g119
+        && !want_g122
         && !want_g123
         && !want_g407
         && taint_rules.is_empty()
@@ -95,6 +97,9 @@ pub(crate) fn check_ssa_analyzers(
     }
     if want_g119 {
         crate::gosec_g119::collect_g119(prog, &src_funcs, pending);
+    }
+    if want_g122 {
+        crate::gosec_g122::collect_g122(prog, &src_funcs, pending);
     }
     if want_g123 {
         crate::gosec_g123::collect_g123(prog, &src_funcs, pending);
