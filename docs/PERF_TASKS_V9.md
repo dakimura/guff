@@ -4302,6 +4302,43 @@ peak RSS は repo config では差が出ませんでした。V9-116 と絶対値
 
 **残り**: 上流 2.16.0 は fact を複製せず、producer の action を直接参照します。guff はパッケージごとに arena が別なので decode が要りますが、メソッド・field・型・定数の fact は今も複数の依存から重複して届きます。
 
+### V9-118 — 複数の依存から届く同じ fact を 1 回だけ decode する・使い終わった fact を捨てる（**完了 / 2026-12-22。fact を使う linter だけの config で gitea instructions −28%・wall −29%・peak RSS −41%、loki −13%・RSS −38%。repo config では gitea −4.2%、weaviate −3.3%、loki −2.6%**）
+
+V9-117 の「残り」です。メソッド・field・型・定数の fact は import グラフのどの道からも届くので、importer は同じ fact を依存の数だけ decode していました（payload の decode・objectpath の解決・Box の確保・insert）。一時カウンタで数えた、action が受け取った fact の数と、そのうち一意な数（repo config）:
+
+| repo | 受け取った数 | 一意 | 重複 |
+|---|---|---|---|
+| weaviate | 3,430,928 | 951,551 | 72% |
+| gitea | 1,071,235 | 195,029 | 82% |
+| loki | 1,165,674 | 293,696 | 75% |
+| prometheus | 71,560 | 24,289 | 66% |
+
+大半は `fact_nilness` です（weaviate で 96%、gitea で 70%）。`decode_facts_into` は `Action::execute` にインライン化されるので、profile では `execute` の self（4.4〜4.6%）として見えます。関数名で探しても出ません。
+
+**直し方**:
+1. `decode_facts_into` は依存全部の列をまとめて受け取り、`(package, object path, fact type)` ごとに 1 回だけ処理します。従来は「後の依存が上書きする」だったので、**後ろから読んで先に入ったものを残します**。decode できない payload はキーを占有しません（前の依存の fact が生きる）。同じ object を指す別の path（`type B A` の field）は、store 側の insert-if-absent で同じ結果になります。
+2. `encoded_facts` は `Arc` に入れました。importer は依存の lock を持たずに decode します（以前は decode の間ずっと持っていたので、同じ依存を持つ importer どうしが待ち合っていました）。
+3. 最後の importer が終わったら `encoded_facts` を捨てます（`release_finished_deps`）。これまでは run の終わりまで全 action の分が残っていました。
+4. `fact_type` は `Cow<'static, str>`（encode のたびに型名の `String` を作らない）。`put_facts` は複製せず借用して書きます。JSON の形は同じです。
+5. fact の読み手（nilness・purity・deprecated・SA1019）は、全 fact を複製した `Vec` ではなく、store を借用して走査します。nilness・purity の結果の表は FxHash にしました（読み手は点引きだけ）。
+
+**同一性**: 12 repo（weaviate・gitea・loki・cri-o・cert-manager・prometheus・traefik・caddy・restic・jaeger・helm・kitex）の repo config と、6 repo（gitea・loki・prometheus・restic・cri-o・helm）の fact 系だけの config（staticcheck all・govet enable-all・contextcheck・exhaustive・gochecksumtype・modernize。計約 4.8 万行）で、cold・warm の出力を main と比べました。kitex の cold を除いて全部バイト一致です。kitex の cold は、1 回目に **main 側**だけが QF1008 の 3 件（`Config`）を落としました。続けて両バイナリを空の cache で 32 回ずつ、`--no-cache` で 8 回ずつ走らせると、全部同じ出力でした（main 側の揺れ。原因は未調査）。
+
+**実測**（release 2 本、各 3 連続で 1 回目を捨てる、seed あり、`--no-cache`）:
+
+| config | instructions | cycles | wall | peak RSS |
+|---|---|---|---|---|
+| gitea（fact 系だけ） | 168.6G → 120.9G（**−28%**） | 84.7G → 54.7G | 4.57s → 3.25s | 8.2 → 4.8 GB |
+| loki（fact 系だけ） | 142.6G → 124.1G（**−13%**） | 63.2G → 53.9G | 4.52s → 3.80s | 6.6 → 4.1 GB |
+| gitea（repo） | 93.4G → 89.5G（−4.2%） | −3.4% | 差は誤差内 | 差は誤差内 |
+| weaviate（repo） | 154.0G → 148.9G（−3.3%） | −1.5% | 差は誤差内 | 差は誤差内 |
+| loki（repo） | 122.1G → 118.9G（−2.6%） | −2.0% | 差は誤差内 | 差は誤差内 |
+| prometheus（repo） | 53.4G → 53.1G（−0.4%） | −0.8% | 差は誤差内 | 差は誤差内 |
+
+loki（repo）と prometheus は、5 を入れる前の測定です。
+
+**残り**: 継承した fact は、importer ごとに一意な分だけ decode と encode をやり直します（weaviate で約 95 万件）。owner package ごとに列を共有できれば、これも消せる可能性があります。importer のいない root の action も、`--no-cache` では読まれない encode をしています。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

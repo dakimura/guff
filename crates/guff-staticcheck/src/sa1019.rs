@@ -870,14 +870,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .cloned()
         .unwrap_or_default();
 
-    for fact in pass.all_object_facts() {
-        if let Some(d) = fact.fact.as_any().downcast_ref::<IsDeprecated>() {
-            deprs.objects.insert(fact.object, d.clone());
+    for (object, fact) in pass.object_facts() {
+        if let Some(d) = fact.as_any().downcast_ref::<IsDeprecated>() {
+            deprs.objects.insert(object, d.clone());
         }
     }
-    for fact in pass.all_package_facts() {
-        if let Some(d) = fact.fact.as_any().downcast_ref::<IsDeprecated>() {
-            deprs.packages.insert(fact.package, d.clone());
+    for (package, fact) in pass.package_facts() {
+        if let Some(d) = fact.as_any().downcast_ref::<IsDeprecated>() {
+            deprs.packages.insert(package, d.clone());
         }
     }
 

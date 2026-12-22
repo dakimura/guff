@@ -290,14 +290,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
     }
 
-    for fact in pass.all_object_facts() {
-        if let Some(dep) = fact.fact.as_any().downcast_ref::<IsDeprecated>() {
-            result.objects.insert(fact.object, dep.clone());
+    for (object, fact) in pass.object_facts() {
+        if let Some(dep) = fact.as_any().downcast_ref::<IsDeprecated>() {
+            result.objects.insert(object, dep.clone());
         }
     }
-    for fact in pass.all_package_facts() {
-        if let Some(dep) = fact.fact.as_any().downcast_ref::<IsDeprecated>() {
-            result.packages.insert(fact.package, dep.clone());
+    for (package, fact) in pass.package_facts() {
+        if let Some(dep) = fact.as_any().downcast_ref::<IsDeprecated>() {
+            result.packages.insert(package, dep.clone());
         }
     }
 
@@ -308,14 +308,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         walk_file(pass, i, file);
     }
 
-    for fact in pass.all_object_facts() {
-        if let Some(dep) = fact.fact.as_any().downcast_ref::<IsDeprecated>() {
-            result.objects.insert(fact.object, dep.clone());
+    for (object, fact) in pass.object_facts() {
+        if let Some(dep) = fact.as_any().downcast_ref::<IsDeprecated>() {
+            result.objects.insert(object, dep.clone());
         }
     }
-    for fact in pass.all_package_facts() {
-        if let Some(dep) = fact.fact.as_any().downcast_ref::<IsDeprecated>() {
-            result.packages.insert(fact.package, dep.clone());
+    for (package, fact) in pass.package_facts() {
+        if let Some(dep) = fact.as_any().downcast_ref::<IsDeprecated>() {
+            result.packages.insert(package, dep.clone());
         }
     }
 
