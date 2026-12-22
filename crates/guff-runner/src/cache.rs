@@ -608,6 +608,12 @@ struct CachedFactsEntry {
     facts: Vec<EncodedFact>,
 }
 
+/// [`CachedFactsEntry`] as it is written: same JSON, facts borrowed.
+#[derive(Serialize)]
+struct CachedFactsEntryRef<'a> {
+    facts: &'a [EncodedFact],
+}
+
 /// Hit/miss counters for one runner invocation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CacheStats {
@@ -1296,9 +1302,7 @@ impl IssueCache {
         facts: &[EncodedFact],
     ) -> Result<(), CacheError> {
         let key = self.action_id(pkg, mode)?;
-        let entry = CachedFactsEntry {
-            facts: facts.to_vec(),
-        };
+        let entry = CachedFactsEntryRef { facts };
         let bytes =
             serde_json::to_vec(&entry).map_err(|e| CacheError::Message(e.to_string()))?;
         let path = self.facts_entry_path(&key, analyzer);

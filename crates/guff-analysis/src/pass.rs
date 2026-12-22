@@ -216,6 +216,16 @@ impl<'a> Pass<'a> {
         self.facts.export_package_fact(package, fact);
     }
 
+    /// [`Self::all_object_facts`] without copying the facts.
+    pub fn object_facts(&self) -> impl Iterator<Item = (ObjectId, &dyn Fact)> {
+        self.facts.object_facts()
+    }
+
+    /// [`Self::all_package_facts`] without copying the facts.
+    pub fn package_facts(&self) -> impl Iterator<Item = (PackageId, &dyn Fact)> {
+        self.facts.package_facts()
+    }
+
     pub fn all_object_facts(&self) -> Vec<ObjectFact> {
         self.facts.all_object_facts()
     }

@@ -37,6 +37,7 @@ use guff_ssa::program::Program;
 use guff_ssa::value::Value;
 use guff_types::arena::{ObjectId, TypeArena};
 use guff_types::TypeData;
+use rustc_hash::FxHashSet;
 
 use crate::analyzer::{AnalysisResult, Analyzer, RunError, RunFn};
 use crate::callcheck::static_callee;
@@ -88,7 +89,7 @@ pub(crate) fn register_purity_fact_decoder() {
 /// Port of `purity.Result`.
 #[derive(Clone, Default)]
 pub struct PurityResult {
-    pub pure: HashSet<ObjectId>,
+    pub pure: FxHashSet<ObjectId>,
 }
 
 impl PurityResult {
@@ -346,7 +347,7 @@ struct Purity<'a, 'p> {
     prog: &'a Program,
     root_pkg: guff_ssa::ids::PackageId,
     seen: HashSet<FuncId>,
-    pure: HashSet<ObjectId>,
+    pure: FxHashSet<ObjectId>,
     /// Memoized `check` answers, so a helper called from twenty places is not
     /// re-walked twenty times.
     answers: HashMap<FuncId, bool>,
@@ -509,7 +510,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         prog: &ir.prog,
         root_pkg: ir.pkg,
         seen: HashSet::new(),
-        pure: HashSet::new(),
+        pure: FxHashSet::default(),
         answers: HashMap::new(),
         blank_stores: None,
     };
@@ -526,9 +527,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         pass.export_object_fact(obj, Box::new(IsPure));
     }
     let mut result = PurityResult { pure };
-    for fact in pass.all_object_facts() {
-        if fact.fact.as_any().downcast_ref::<IsPure>().is_some() {
-            result.pure.insert(fact.object);
+    for (object, fact) in pass.object_facts() {
+        if fact.as_any().downcast_ref::<IsPure>().is_some() {
+            result.pure.insert(object);
         }
     }
     Ok(Some(Box::new(result)))

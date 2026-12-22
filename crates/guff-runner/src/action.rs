@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use guff::position::FileSet;
 use guff_analysis::{
-    decode_facts_into, encode_fact_store, ensure_builtin_fact_decoders, AnalysisResult,
+    decode_facts_into, encode_fact_store, ensure_builtin_fact_decoders, AnalysisResult, FactSource,
     Analyzer, Diagnostic, EncodedFact, FactStore, PassInput, SettingsBag, ValidateError, validate,
 };
 use guff_packages::Package;
@@ -44,8 +44,10 @@ struct ActionState {
     diagnostics: Vec<Diagnostic>,
     /// Stable encoding for cross-arena inheritance and disk persistence. The
     /// action's own `FactStore` is dropped once encoded: importers decode this
-    /// list into their arena (V9-116).
-    encoded_facts: Vec<EncodedFact>,
+    /// list into their arena (V9-116). Dropped once the last importer has run
+    /// ([`release_finished_deps`]). Behind an `Arc` so that importers decode it
+    /// without holding this action's lock.
+    encoded_facts: Arc<Vec<EncodedFact>>,
 }
 
 /// Debug-only per-analyzer wall-time + action-count accumulator, printed when
@@ -492,7 +494,7 @@ impl Action {
 
         let mut result_of: std::collections::HashMap<&'static str, Arc<_>> =
             std::collections::HashMap::new();
-        let mut facts = FactStore::default();
+        let mut inherited: Vec<(&str, Arc<Vec<EncodedFact>>)> = Vec::new();
 
         for dep in &self.deps {
             let dep_state = dep.state.lock().unwrap();
@@ -502,9 +504,12 @@ impl Action {
                     result_of.insert(dep.analyzer.name, Arc::clone(result));
                 }
             } else if std::ptr::eq(dep.analyzer, self.analyzer) {
-                inherit_facts(self, dep, &dep_state, &mut facts);
+                inherited.push((&dep.package.pkg_path, Arc::clone(&dep_state.encoded_facts)));
             }
         }
+        let mut facts = FactStore::default();
+        inherit_facts(self, &inherited, &mut facts);
+        drop(inherited);
 
         if self.package.ill_typed && !self.analyzer.run_despite_errors {
             let mut state = self.state.lock().unwrap();
@@ -628,11 +633,11 @@ impl Action {
             Ok(Some(result)) => {
                 state.result = Some(Arc::new(result));
                 state.diagnostics = diagnostics;
-                state.encoded_facts = encoded;
+                state.encoded_facts = Arc::new(encoded);
             }
             Ok(None) => {
                 state.diagnostics = diagnostics;
-                state.encoded_facts = encoded;
+                state.encoded_facts = Arc::new(encoded);
             }
             Err(err) => {
                 state.error = Some(err);
@@ -652,38 +657,36 @@ impl Action {
             return false;
         };
         let mut state = self.state.lock().unwrap();
-        state.encoded_facts = encoded;
+        state.encoded_facts = Arc::new(encoded);
         // Consumers decode `encoded_facts` into their own arena (`inherit_facts`).
         true
     }
 }
 
-/// Inherit facts from a same-analyzer dependency action into `dst`.
+/// Inherit facts from the same-analyzer dependency actions into `dst`.
 ///
-/// The dependency's facts are already encoded once — when its action finished
+/// A dependency's facts are already encoded once — when its action finished
 /// (`encode_action_facts`) or when they were read from the cache — so every
 /// importer decodes that one encoding against its own arena. Re-encoding the
 /// dependency's `FactStore` per importer produced the same list (same store,
 /// same artifacts, same package path) and cost up to 10% of a run's CPU on
-/// fact-heavy repos (V9-116).
+/// fact-heavy repos (V9-116). All dependencies are decoded together because
+/// most of what they carry is the same facts (V9-118).
 fn inherit_facts(
     self_act: &Action,
-    dep: &Action,
-    dep_state: &ActionState,
+    inherited: &[(&str, Arc<Vec<EncodedFact>>)],
     dst: &mut FactStore,
 ) {
     ensure_builtin_fact_decoders();
     let Some(dst_arts) = self_act.package.type_artifacts.as_ref() else {
         return;
     };
-    if !dep_state.encoded_facts.is_empty() {
-        decode_facts_into(
-            &dep_state.encoded_facts,
-            dst_arts,
-            &dep.package.pkg_path,
-            dst,
-        );
-    }
+    let sources: Vec<FactSource<'_>> = inherited
+        .iter()
+        .filter(|(_, facts)| !facts.is_empty())
+        .map(|(path, facts)| (*path, facts.as_slice()))
+        .collect();
+    decode_facts_into(&sources, dst_arts, dst);
 }
 
 /// Extract a human-readable message from a caught panic payload.
@@ -1730,7 +1733,8 @@ fn reverse_dep_counts(order: &[Arc<Action>]) -> HashMap<usize, AtomicUsize> {
 }
 
 /// After `act` has run, decrement each dependency's outstanding-consumer count;
-/// when a non-root dependency reaches zero, drop its now-unneeded result.
+/// when a dependency reaches zero, drop its encoded facts (only importers read
+/// them) and, unless it is a root, its now-unneeded result.
 fn release_finished_deps(act: &Arc<Action>, remaining: &HashMap<usize, AtomicUsize>) {
     for dep in &act.deps {
         let Some(count) = remaining.get(&(Arc::as_ptr(dep) as usize)) else {
@@ -1738,8 +1742,12 @@ fn release_finished_deps(act: &Arc<Action>, remaining: &HashMap<usize, AtomicUsi
         };
         // `AcqRel` so the thread that observes the transition to zero has seen
         // every other consumer's decrement (and their reads of the result).
-        if count.fetch_sub(1, Ordering::AcqRel) == 1 && !dep.is_root.load(Ordering::Relaxed) {
-            dep.state.lock().unwrap().result = None;
+        if count.fetch_sub(1, Ordering::AcqRel) == 1 {
+            let mut state = dep.state.lock().unwrap();
+            state.encoded_facts = Arc::default();
+            if !dep.is_root.load(Ordering::Relaxed) {
+                state.result = None;
+            }
         }
     }
 }

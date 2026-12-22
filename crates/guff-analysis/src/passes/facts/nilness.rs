@@ -52,6 +52,7 @@ use guff_ssa::program::{value_type_of, Program};
 use guff_ssa::value::Value;
 use guff_types::arena::{ObjectId, TypeArena, TypeId};
 use guff_types::TypeData;
+use rustc_hash::FxHashMap;
 
 use crate::analyzer::{AnalysisResult, Analyzer, RunError, RunFn};
 use crate::callcheck::static_callee;
@@ -219,7 +220,7 @@ pub(crate) fn register_nilness_fact_decoder() {
 /// `nilness.Result`: the facts of this package and its (linted) imports.
 #[derive(Clone, Default)]
 pub struct NilnessResult {
-    pub m: HashMap<ObjectId, Vec<ValueNilness>>,
+    pub m: FxHashMap<ObjectId, Vec<ValueNilness>>,
 }
 
 impl NilnessResult {
@@ -1264,10 +1265,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     for obj in &order {
         pass.export_object_fact(*obj, Box::new(NilnessFact { rets: exported[obj].clone() }));
     }
-    let mut result = NilnessResult { m: HashMap::new() };
-    for fact in pass.all_object_facts() {
-        if let Some(f) = fact.fact.as_any().downcast_ref::<NilnessFact>() {
-            result.m.insert(fact.object, f.rets.clone());
+    let mut result = NilnessResult { m: FxHashMap::default() };
+    for (object, fact) in pass.object_facts() {
+        if let Some(f) = fact.as_any().downcast_ref::<NilnessFact>() {
+            result.m.insert(object, f.rets.clone());
         }
     }
     Ok(Some(Box::new(result)))

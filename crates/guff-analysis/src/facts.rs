@@ -102,6 +102,18 @@ impl FactStore {
         self.package_facts.insert((id, package), fact);
     }
 
+    /// [`Self::export_object_fact`] that leaves a fact already stored alone.
+    pub(crate) fn inherit_object_fact(&mut self, object: ObjectId, fact: Box<dyn Fact>) {
+        let id = fact.fact_type_id();
+        self.object_facts.entry((id, object)).or_insert(fact);
+    }
+
+    /// [`Self::export_package_fact`] that leaves a fact already stored alone.
+    pub(crate) fn inherit_package_fact(&mut self, package: PackageId, fact: Box<dyn Fact>) {
+        let id = fact.fact_type_id();
+        self.package_facts.entry((id, package)).or_insert(fact);
+    }
+
     pub fn all_object_facts(&self) -> Vec<ObjectFact> {
         self.object_facts
             .iter()
