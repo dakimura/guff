@@ -794,7 +794,7 @@ fn cgo_original(compiled: &Path) -> Option<PathBuf> {
         let before = src.len();
         (&mut f).take(chunk as u64).read_to_end(&mut src).ok()?;
         let eof = src.len() - before < chunk;
-        let clause_line = crate::exclude::package_keyword_offset(&src).and_then(|off| {
+        let clause_line = guff_runner::package_keyword_offset(&src).and_then(|off| {
             memchr::memchr(b'\n', &src[off..]).map(|nl| off + nl + 1)
         });
         match clause_line {
