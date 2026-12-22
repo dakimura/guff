@@ -1,0 +1,23 @@
+# Golden case: the call graph and the call operands of gosec's taint engine.
+# An interface call reaches I.m only in types that implement all of I (CHA's
+# types.Implements), not every method of that name; and a variadic tail is one
+# go/ssa slice operand, so argument i is parameter i. G702 only: which of G702's
+# siblings reports is otherwise a matter of map order upstream.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G702
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -1364,6 +1364,34 @@ fn gosec_taint_loses_a_flow_through_a_packed_variadic_tail() {
     );
 }
 
+/// CHA's edge from an interface call goes to the method in every type that
+/// implements the interface, not to every method of that name; and a variadic
+/// tail is one operand, so argument *i* is parameter *i*. The same lines as the
+/// golden case `gosec-taint-cha` (golangci-lint 2.16.0).
+#[test]
+fn gosec_taint_call_edges_and_operands_match_cha() {
+    for (name, want) in [
+        ("invoke", vec![23, 29, 37, 64, 68]),
+        ("shapes", vec![26, 34, 47, 51, 55, 68, 79, 88, 100, 104]),
+        ("variadic", vec![50, 52, 53, 54, 55, 66, 67, 68, 71, 72, 76, 88]),
+        ("packed", vec![32, 33, 51, 58, 69, 85, 100, 101, 103, 105, 106, 108, 109, 113, 117, 131, 135, 137, 141, 145, 151, 157]),
+    ] {
+        let pkg = support::typecheck_fixture(
+            "gosec",
+            &format!("example.com/gosec/{name}"),
+            &format!("taint-cha/{name}.go"),
+        );
+        let fset = pkg.fset.clone().expect("fixture has a FileSet");
+        let mut got: Vec<i64> = support::run_analyzer_diagnostics(gosec(), &pkg)
+            .into_iter()
+            .filter(|d| d.message.starts_with("G702:"))
+            .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+            .collect();
+        got.sort();
+        assert_eq!(got, want, "{name}.go");
+    }
+}
+
 #[test]
 fn gosec_allows_strong_crypto() {
     let pkg = support::typecheck_fixture("gosec", "example.com/gosec/ok", "ok.go");

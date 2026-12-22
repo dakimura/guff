@@ -62,7 +62,8 @@
 //!
 //! Edges come from every `Call` / `Go` / `Defer` in those functions. CHA
 //! resolves three kinds of callee and so does this: a static one; an interface
-//! invoke, over-approximated to every same-named method of the package; and a
+//! invoke, over-approximated to that method of every type implementing the
+//! interface; and a
 //! call through a **func-typed value**, over-approximated to every bare
 //! function whose signature matches. The third is not a corner case —
 //! syncthing's `unixConfigDir(…, fileExists)` calls `os.Lstat` through a
@@ -83,17 +84,15 @@
 //! package. Adding a table that broke that would be the thing to re-read this
 //! for.
 //!
-//! ## Deliberate difference: variadic arguments
+//! ## Variadic arguments
 //!
 //! go/ssa packs a variadic call's arguments into a fresh array and passes one
 //! `*ssa.Slice`; guff passes them individually and records the spread in
-//! `CallCommon::ellipsis`. For an all-arguments sink the answer is the same
-//! either way — upstream reaches the elements through the array's `Alloc`
-//! referrers. It matters for `CheckArgs`: an index of a **fixed** parameter
-//! (`slog.Warn`'s `msg`, `http.Redirect`'s `url`) lines up as is, but
-//! `exec.CommandContext`'s `CheckArgs: [1, 2]` names the variadic parameter
-//! itself, so [`Taint::analyze_function_sinks`] reads that index as "every
-//! argument from here on" for a non-spread call.
+//! `CallCommon::ellipsis`. Everything here that reads `call.Call.Args` goes
+//! through [`Taint::operands`], which folds the tail back into one operand:
+//! argument indices then line up with the callee's parameters and with
+//! `CheckArgs`, and the walks that cannot see through the packed slice
+//! (`isCalleValueTainted`, `valueReachableFromParams`) stop there as upstream's.
 
 use std::collections::{HashMap, HashSet};
 
@@ -107,7 +106,7 @@ use guff_ssa::value::Value;
 use guff_types::api_predicates::api_implements;
 use guff_types::arena::{ObjectData, TypeData};
 use guff_types::pointer::new_pointer;
-use guff_types::TypeId;
+use guff_types::{ObjectId, TypeId};
 
 /// `maxTaintDepth`.
 const MAX_TAINT_DEPTH: u32 = 50;
@@ -574,7 +573,7 @@ struct CallGraph {
 }
 
 impl CallGraph {
-    fn build(prog: &Program, nodes: HashSet<FuncId>) -> Self {
+    fn build(prog: &mut Program, nodes: HashSet<FuncId>) -> Self {
         let funcs: Vec<FuncId> = {
             let mut v: Vec<FuncId> = nodes.iter().copied().collect();
             // Iteration order must not decide which caller edge is examined
@@ -590,12 +589,9 @@ impl CallGraph {
         Self::build_over(prog, &funcs, nodes)
     }
 
-    fn build_over(prog: &Program, funcs: &[FuncId], nodes: HashSet<FuncId>) -> Self {
-        // CHA resolves an interface call to every method that could implement
-        // it. Restricted to built functions that is "every method of this
-        // package with that name" — the same over-approximation, one package
-        // wide.
-        let mut by_method_name: HashMap<&str, Vec<FuncId>> = HashMap::new();
+    fn build_over(prog: &mut Program, funcs: &[FuncId], nodes: HashSet<FuncId>) -> Self {
+        let invoked = InvokedMethods::resolve(prog, funcs);
+        let prog: &Program = prog;
         // `funcsBySig`: CHA's answer for a call through a func value is every
         // *address-taken* bare function with that signature. Restricting to
         // functions the node set already holds is the same restriction upstream
@@ -604,8 +600,9 @@ impl CallGraph {
         for &fid in funcs {
             let f = prog.functions.get(fid);
             if func_recv_type(prog, f).is_some() {
-                by_method_name.entry(f.name.as_str()).or_default().push(fid);
-            } else if let Some(key) = f.signature.and_then(|sig| signature_key(prog, sig)) {
+                continue; // reached by static calls and `invoked`
+            }
+            if let Some(key) = f.signature.and_then(|sig| signature_key(prog, sig)) {
                 by_signature.entry(key).or_default().push(fid);
             }
         }
@@ -621,13 +618,13 @@ impl CallGraph {
                     let Some(common) = call_common(f.instrs.get(iid)) else {
                         continue;
                     };
-                    if let Some(callee) = static_callee(common) {
+                    if let Some(callee) = callee_or_closure(f, common) {
                         in_edges.entry(callee).or_default().push((caller, iid));
                         continue;
                     }
                     if let Some(method) = common.method {
-                        let name = method.name(&prog.object_arena);
-                        for &callee in by_method_name.get(name).into_iter().flatten() {
+                        let iface = invoked_interface(prog, f, common);
+                        for &callee in invoked.callees(iface, method) {
                             in_edges.entry(callee).or_default().push((caller, iid));
                         }
                         continue;
@@ -668,6 +665,94 @@ impl CallGraph {
 
     fn has_node(&self, fid: FuncId) -> bool {
         self.nodes.contains(&fid)
+    }
+}
+
+/// `(*types.Func).Id()`: an unexported name is only the same method inside the
+/// package that declares it.
+fn method_id(prog: &Program, m: ObjectId) -> (Option<guff_types::PackageId>, &str) {
+    let name = m.name(&prog.object_arena);
+    let exported = name.chars().next().is_some_and(char::is_uppercase);
+    let pkg = if exported { None } else { m.pkg(&prog.object_arena) };
+    (pkg, name)
+}
+
+/// `call.Value.Type().Underlying()` of an interface invoke.
+fn invoked_interface(prog: &Program, f: &Function, common: &CallCommon) -> TypeId {
+    value_type_of(prog, f, common.value).underlying(&prog.type_arena)
+}
+
+/// chautil's `methodsMemo`: for each abstract method `I.m` that is called, the
+/// concrete methods `C.m` of the types `C` that implement `I`.
+///
+/// The name alone is not enough. nats-server has a dozen unrelated `Stop`,
+/// `Name` and `Store` methods, and an edge to the wrong one hands its
+/// parameters a tainted argument no caller passes — or gives an entry point a
+/// caller, and takes its source-typed parameters' taint away.
+struct InvokedMethods {
+    by_iface: HashMap<(TypeId, ObjectId), Vec<FuncId>>,
+}
+
+impl InvokedMethods {
+    fn resolve(prog: &mut Program, funcs: &[FuncId]) -> Self {
+        // `methodsByID`, and the abstract methods the program calls. Collected
+        // up front because `types.Implements` computes type sets in place.
+        let mut wanted: Vec<(TypeId, ObjectId, Vec<(FuncId, TypeId)>)> = Vec::new();
+        {
+            let prog: &Program = prog;
+            let mut by_id: HashMap<_, Vec<(FuncId, TypeId)>> = HashMap::new();
+            for &fid in funcs {
+                let f = prog.functions.get(fid);
+                let (Some(recv), Some(obj)) = (func_recv_type(prog, f), f.object) else {
+                    continue;
+                };
+                by_id.entry(method_id(prog, obj)).or_default().push((fid, recv));
+            }
+            let mut seen = HashSet::new();
+            for &caller in funcs {
+                let f = prog.functions.get(caller);
+                for (_, block) in f.live_blocks() {
+                    for &iid in &block.instrs {
+                        let Some(common) = call_common(f.instrs.get(iid)) else {
+                            continue;
+                        };
+                        let Some(method) = common.method else { continue };
+                        let iface = invoked_interface(prog, f, common);
+                        if !seen.insert((iface, method)) {
+                            continue;
+                        }
+                        if let Some(c) = by_id.get(&method_id(prog, method)) {
+                            wanted.push((iface, method, c.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        let mut implements: HashMap<(TypeId, TypeId), bool> = HashMap::new();
+        let mut by_iface = HashMap::new();
+        for (iface, method, candidates) in wanted {
+            let callees = candidates
+                .into_iter()
+                .filter(|&(_, recv)| {
+                    *implements.entry((recv, iface)).or_insert_with(|| {
+                        api_implements(
+                            &mut prog.type_arena,
+                            &prog.object_arena,
+                            &prog.package_arena,
+                            recv,
+                            iface,
+                        )
+                    })
+                })
+                .map(|(fid, _)| fid)
+                .collect();
+            by_iface.insert((iface, method), callees);
+        }
+        InvokedMethods { by_iface }
+    }
+
+    fn callees(&self, iface: TypeId, method: ObjectId) -> &[FuncId] {
+        self.by_iface.get(&(iface, method)).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -725,6 +810,19 @@ fn func_string(prog: &Program, fid: FuncId) -> String {
         return format!("{}.{}", parena.get(tp).path(), fun.name);
     }
     fun.name.clone()
+}
+
+/// `(*ssa.CallCommon).StaticCallee()`, which also answers for a `MakeClosure`
+/// called in the function that made it: a capturing literal, or the `$bound`
+/// function of a method value. [`static_callee`] sees only the operand, and
+/// guff's `MakeClosure` is an instruction of `caller`.
+fn callee_or_closure(caller: &Function, common: &CallCommon) -> Option<FuncId> {
+    if let (None, Value::Instr(iid)) = (common.method, common.value) {
+        if let InstrData::MakeClosure(mc) = caller.instrs.get(iid) {
+            return Some(mc.fn_);
+        }
+    }
+    static_callee(common)
 }
 
 /// The `CallCommon` of any instruction that performs a call.
@@ -800,6 +898,15 @@ fn func_recv_type(prog: &Program, func: &Function) -> Option<TypeId> {
 /// function is part of the identity upstream gets for free from pointers.
 type Site = (FuncId, Value);
 
+/// One entry of go/ssa's `call.Call.Args`.
+#[derive(PartialEq)]
+enum Operand {
+    Value(Value),
+    /// The arguments go/ssa packs into a fresh array for a variadic parameter
+    /// and passes as one `*ssa.Slice` (see [`Taint::variadic_tail_start`]).
+    Packed(Vec<Value>),
+}
+
 struct Taint<'a> {
     prog: &'a Program,
     rule: &'a TaintRule,
@@ -823,7 +930,7 @@ struct Taint<'a> {
 }
 
 pub(crate) fn collect_taint(
-    prog: &Program,
+    prog: &mut Program,
     src_funcs: &[FuncId],
     reachable: HashSet<FuncId>,
     rules: &[&'static TaintRule],
@@ -833,6 +940,7 @@ pub(crate) fn collect_taint(
         return;
     }
     let cg = CallGraph::build(prog, reachable);
+    let prog: &Program = prog;
     for rule in rules {
         let mut taint = Taint {
             prog,
@@ -861,7 +969,7 @@ impl Taint<'_> {
         }
         // Collected first: the instruction arena is borrowed from `self.prog`,
         // and judging an argument needs `&mut self` for the parameter cache.
-        let mut candidates: Vec<(InstrId, &'static Sink, Vec<Value>, Option<usize>)> = Vec::new();
+        let mut candidates: Vec<(InstrId, &'static Sink, Vec<Value>, Vec<Operand>)> = Vec::new();
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
                 // `analyzeFunctionSinks` looks at `*ssa.Call` only: a `go` or
@@ -872,40 +980,31 @@ impl Taint<'_> {
                 let Some(sink) = self.sink_of(fid, &call.call) else {
                     continue;
                 };
-                let tail = self.variadic_tail_start(fid, &call.call);
-                candidates.push((iid, sink, call.call.args.clone(), tail));
+                let operands = self.operands(fid, &call.call);
+                candidates.push((iid, sink, call.call.args.clone(), operands));
             }
         }
         let mut hits: Vec<(InstrId, &'static Sink)> = Vec::new();
-        for (iid, sink, all_args, tail) in candidates {
+        for (iid, sink, all_args, operands) in candidates {
             // `guardsSatisfied` runs before the argument selection, not after:
             // a guarded sink whose writer is `os.Stderr` is not a sink at all,
             // however tainted the rest of the call is.
             if !self.guards_satisfied(fid, sink, &all_args) {
                 continue;
             }
-            let args: Vec<Value> = if sink.check_args.is_empty() {
-                all_args
+            // `CheckArgs` indexes go/ssa's operands, so `exec.CommandContext`'s
+            // argv (arg 2) stands for the whole variadic tail.
+            let hit = if sink.check_args.is_empty() {
+                operands
+                    .iter()
+                    .any(|arg| self.is_operand_tainted(arg, fid, &mut HashSet::new(), 0))
             } else {
-                // `CheckArgs` indexes go/ssa's operands, where a non-spread
-                // variadic tail is one packed slice. guff passes the tail
-                // through individually, so the variadic parameter's index
-                // (`exec.CommandContext`'s argv, arg 2) stands for every
-                // argument from there on, and an index past it for none.
-                let mut picked = Vec::new();
-                for &i in sink.check_args {
-                    match tail {
-                        Some(t) if i == t => picked.extend(all_args.iter().skip(t).copied()),
-                        Some(t) if i > t => {}
-                        _ => picked.extend(all_args.get(i).copied()),
-                    }
-                }
-                picked
+                sink.check_args
+                    .iter()
+                    .filter_map(|&i| operands.get(i))
+                    .any(|arg| self.is_operand_tainted(arg, fid, &mut HashSet::new(), 0))
             };
-            if args
-                .into_iter()
-                .any(|arg| self.is_tainted(arg, fid, &mut HashSet::new(), 0))
-            {
+            if hit {
                 hits.push((iid, sink));
             }
         }
@@ -930,6 +1029,7 @@ impl Taint<'_> {
     /// no receiver — matching it would hit the *package* function of the same
     /// name (`slog.InfoContext`) with every argument shifted by one.
     fn non_synthetic_callee(&self, common: &CallCommon) -> Option<&Function> {
+        // A closure is never one: a literal has no object, a bound method no `Pkg`.
         let fid = static_callee(common)?;
         let f = self.prog.functions.get(fid);
         if matches!(f.build_strategy, BuildStrategy::Wrapper | BuildStrategy::Bound) {
@@ -1321,6 +1421,24 @@ impl Taint<'_> {
         }
     }
 
+    /// `isTainted` of a call operand. A packed variadic tail is an
+    /// `*ssa.Slice` of an `*ssa.Alloc` whose `IndexAddr` stores hold the
+    /// elements: two steps deeper than an ordinary argument, sharing `visited`.
+    fn is_operand_tainted(
+        &mut self,
+        arg: &Operand,
+        fid: FuncId,
+        visited: &mut HashSet<Site>,
+        depth: u32,
+    ) -> bool {
+        match arg {
+            Operand::Value(v) => self.is_tainted(*v, fid, visited, depth),
+            Operand::Packed(vs) => vs
+                .iter()
+                .any(|&v| self.is_tainted(v, fid, visited, depth + 2)),
+        }
+    }
+
     fn is_call_tainted(
         &mut self,
         iid: InstrId,
@@ -1343,8 +1461,8 @@ impl Taint<'_> {
             (
                 common.method.is_some(),
                 common.value,
-                common.args.clone(),
-                static_callee(common),
+                self.operands(fid, common),
+                callee_or_closure(func, common),
                 matches!(common.value, Value::Builtin(_)),
             )
         };
@@ -1356,10 +1474,10 @@ impl Taint<'_> {
                 return true;
             }
             for arg in &args {
-                if self.arg_type_is_context(*arg, fid) {
+                if self.operand_is_context(arg, fid) {
                     continue;
                 }
-                if self.is_tainted(*arg, fid, visited, depth + 1) {
+                if self.is_operand_tainted(arg, fid, visited, depth + 1) {
                     return true;
                 }
             }
@@ -1371,7 +1489,7 @@ impl Taint<'_> {
             // look inside, and upstream propagates from every argument.
             if is_builtin {
                 for arg in &args {
-                    if self.is_tainted(*arg, fid, visited, depth + 1) {
+                    if self.is_operand_tainted(arg, fid, visited, depth + 1) {
                         return true;
                     }
                 }
@@ -1383,8 +1501,8 @@ impl Taint<'_> {
 
         if has_recv {
             // Static method call: the receiver is args[0].
-            if let Some(&recv_arg) = args.first() {
-                if self.is_tainted(recv_arg, fid, visited, depth + 1) {
+            if let Some(recv_arg) = args.first() {
+                if self.is_operand_tainted(recv_arg, fid, visited, depth + 1) {
                     return true;
                 }
             }
@@ -1392,10 +1510,10 @@ impl Taint<'_> {
                 return self.tainted_args_flow_to_return(iid, fid, callee, visited, depth + 1);
             }
             for arg in args.iter().skip(1) {
-                if self.arg_type_is_context(*arg, fid) {
+                if self.operand_is_context(arg, fid) {
                     continue;
                 }
-                if self.is_tainted(*arg, fid, visited, depth + 1) {
+                if self.is_operand_tainted(arg, fid, visited, depth + 1) {
                     return true;
                 }
             }
@@ -1412,19 +1530,20 @@ impl Taint<'_> {
         // Every string helper lands here, and a tainted argument taints the
         // result.
         for arg in &args {
-            if self.arg_type_is_context(*arg, fid) {
+            if self.operand_is_context(arg, fid) {
                 continue;
             }
-            if self.is_tainted(*arg, fid, visited, depth + 1) {
+            if self.is_operand_tainted(arg, fid, visited, depth + 1) {
                 return true;
             }
         }
         false
     }
 
-    fn arg_type_is_context(&self, v: Value, fid: FuncId) -> bool {
-        let t = value_type_of(self.prog, self.func(fid), v);
-        self.is_context_type(t)
+    /// `isContextType(arg.Type())`; a packed tail is a slice, never a context.
+    fn operand_is_context(&self, arg: &Operand, fid: FuncId) -> bool {
+        let Operand::Value(v) = arg else { return false };
+        self.is_context_type(value_type_of(self.prog, self.func(fid), *v))
     }
 
     /// `isParameterTainted`.
@@ -1493,11 +1612,11 @@ impl Taint<'_> {
                 let Some(common) = call_common(f.instrs.get(iid)) else {
                     continue;
                 };
-                common.args.get(idx).copied()
+                self.operand(caller, common, idx)
             };
             let Some(arg) = arg else { continue };
             edges_checked += 1;
-            if self.is_tainted(arg, caller, visited, depth + 1) {
+            if self.is_operand_tainted(&arg, caller, visited, depth + 1) {
                 self.param_cache.insert((fid, idx));
                 return true;
             }
@@ -1559,10 +1678,10 @@ impl Taint<'_> {
                 let kind = {
                     let f = self.func(fid);
                     match f.instrs.get(base_iid) {
-                        InstrData::Call(c) => Some(("call", static_callee(&c.call))),
+                        InstrData::Call(c) => Some(("call", callee_or_closure(f, &c.call))),
                         InstrData::Extract(e) => match e.tuple {
-                            Value::Instr(tid) => match self.func(fid).instrs.get(tid) {
-                                InstrData::Call(c) => Some(("extract", static_callee(&c.call))),
+                            Value::Instr(tid) => match f.instrs.get(tid) {
+                                InstrData::Call(c) => Some(("extract", callee_or_closure(f, &c.call))),
                                 _ => Some(("extract", None)),
                             },
                             _ => Some(("extract", None)),
@@ -1666,10 +1785,10 @@ impl Taint<'_> {
         let k = {
             let f = self.func(fid);
             match f.instrs.get(iid) {
-                InstrData::Call(c) => K::Call(static_callee(&c.call)),
+                InstrData::Call(c) => K::Call(callee_or_closure(f, &c.call)),
                 InstrData::Extract(e) => match e.tuple {
                     Value::Instr(t) => match f.instrs.get(t) {
-                        InstrData::Call(c) => K::ExtractOf(Some(t), static_callee(&c.call)),
+                        InstrData::Call(c) => K::ExtractOf(Some(t), callee_or_closure(f, &c.call)),
                         _ => K::Other,
                     },
                     _ => K::Other,
@@ -1875,9 +1994,10 @@ impl Taint<'_> {
             let Some(idx) = idx else { return false };
             let arg = {
                 let f = self.func(caller);
-                call_common(f.instrs.get(call)).and_then(|c| c.args.get(idx).copied())
+                call_common(f.instrs.get(call))
+                    .and_then(|c| self.operand(caller, c, idx))
             };
-            return arg.is_some_and(|a| self.is_tainted(a, caller, visited, depth));
+            return arg.is_some_and(|a| self.is_operand_tainted(&a, caller, visited, depth));
         }
         if matches!(v, Value::Const(_)) {
             return false;
@@ -1895,8 +2015,19 @@ impl Taint<'_> {
         let k = {
             let f = self.prog.functions.get(callee);
             match f.instrs.get(iid) {
+                // A packed tail ends the walk: upstream marks the `*ssa.Slice`
+                // visited, finds no case for it, and falls back to
+                // `isTainted`, which answers false for a visited value. So
+                // `j.path = filepath.Join(dir, name)` in a constructor does not
+                // carry `dir`'s taint, and `j.path = strings.TrimSpace(dir)` does.
                 InstrData::Call(c) => K::Call(
-                    c.call.args.clone(),
+                    self.operands(callee, &c.call)
+                        .into_iter()
+                        .filter_map(|a| match a {
+                            Operand::Value(v) => Some(v),
+                            Operand::Packed(_) => None,
+                        })
+                        .collect(),
                     self.is_sanitizer_call(&c.call),
                     self.is_source_func_call(&c.call),
                 ),
@@ -1941,19 +2072,19 @@ impl Taint<'_> {
         if depth > MAX_TAINT_DEPTH {
             return false;
         }
-        let args: Vec<Value> = {
+        let args: Vec<Operand> = {
             let f = self.func(caller);
             match call_common(f.instrs.get(call)) {
-                Some(c) => c.args.clone(),
+                Some(c) => self.operands(caller, c),
                 None => return false,
             }
         };
         let mut tainted_idx: Vec<usize> = Vec::new();
         for (i, arg) in args.iter().enumerate() {
-            if self.arg_type_is_context(*arg, caller) {
+            if self.operand_is_context(arg, caller) {
                 continue;
             }
-            if self.is_tainted(*arg, caller, visited, depth) {
+            if self.is_operand_tainted(arg, caller, visited, depth) {
                 tainted_idx.push(i);
             }
         }
@@ -1989,7 +2120,33 @@ impl Taint<'_> {
         false
     }
 
-    /// `valueReachableFromParams`: data-derivation inside one function body.
+    /// `call.Call.Args` as go/ssa has them: a non-spread variadic tail is one
+    /// operand, so operand *i* lines up with the callee's parameter *i*.
+    fn operands(&self, fid: FuncId, common: &CallCommon) -> Vec<Operand> {
+        let args = &common.args;
+        let cut = self
+            .variadic_tail_start(fid, common)
+            .map_or(args.len(), |k| k.min(args.len()));
+        let mut out: Vec<Operand> = args[..cut].iter().copied().map(Operand::Value).collect();
+        if cut < args.len() {
+            out.push(Operand::Packed(args[cut..].to_vec()));
+        }
+        out
+    }
+
+    /// `self.operands(fid, common)[i]`, without building the others.
+    fn operand(&self, fid: FuncId, common: &CallCommon, i: usize) -> Option<Operand> {
+        let args = &common.args;
+        match self.variadic_tail_start(fid, common) {
+            Some(cut) if i > cut => None,
+            Some(cut) if i == cut => args
+                .get(cut..)
+                .filter(|tail| !tail.is_empty())
+                .map(|tail| Operand::Packed(tail.to_vec())),
+            _ => args.get(i).copied().map(Operand::Value),
+        }
+    }
+
     /// Where the arguments go/ssa would have packed into a variadic array
     /// begin, for a call that did not spread a slice (`f(a, b, c)` against
     /// `func(a T, rest ...T)`). `None` when nothing is packed: a spread call
@@ -1999,14 +2156,24 @@ impl Taint<'_> {
     /// guff records the spread in [`CallCommon::ellipsis`] and passes the tail
     /// through as ordinary arguments rather than building the array, so an
     /// analyzer that wants go/ssa's *view* of the operands has to subtract the
-    /// tail back out. [`Self::value_reachable_from_params`] wants that, and so
-    /// does the `CheckArgs` selection in [`Self::analyze_function_sinks`],
-    /// whose indices are go/ssa operand positions — the taint walk itself
-    /// mirrors `isTainted`, which reaches varargs through the `IndexAddr`
-    /// stores and so needs the whole argument list.
+    /// tail back out ([`Self::operands`]).
     fn variadic_tail_start(&self, fid: FuncId, common: &CallCommon) -> Option<usize> {
         if common.ellipsis {
             return None;
+        }
+        // A synthetic wrapper hands on its own variadic parameter, which is the
+        // slice already; its call records no spread.
+        if matches!(
+            self.func(fid).build_strategy,
+            BuildStrategy::Wrapper | BuildStrategy::Bound | BuildStrategy::InstantiationWrapper
+        ) {
+            return None;
+        }
+        // `append` is the one variadic builtin. go/ssa gives it the signature
+        // recorded at the call and packs its tail like any other; guff's
+        // builtins have no signature.
+        if let Value::Builtin(b) = common.value {
+            return (self.prog.builtins.get(b).name == "append").then_some(1);
         }
         let sig = match common.method {
             Some(obj) => obj.typ(&self.prog.object_arena)?,
@@ -2030,6 +2197,7 @@ impl Taint<'_> {
         Some(recv_offset + n_params - 1)
     }
 
+    /// `valueReachableFromParams`: data-derivation inside one function body.
     fn value_reachable_from_params(
         &self,
         v: Value,
@@ -2146,15 +2314,20 @@ impl Taint<'_> {
         visited: &mut HashSet<Site>,
         depth: u32,
     ) -> bool {
-        let vals: Vec<Value> = {
+        let vals: Vec<Operand> = {
             let f = self.func(fid);
             let me = Value::Instr(iid);
             let mut out = Vec::new();
             for &r in referrers(f, me) {
                 match f.instrs.get(r) {
-                    InstrData::Store(st) => out.push(st.val),
+                    InstrData::Store(st) => out.push(Operand::Value(st.val)),
                     InstrData::Call(c) => {
-                        out.extend(c.call.args.iter().copied().filter(|a| *a != me));
+                        // In the packed tail the slice is stored into the
+                        // array, so the call is no referrer of it.
+                        let ops = self.operands(fid, &c.call);
+                        if ops.contains(&Operand::Value(me)) {
+                            out.extend(ops.into_iter().filter(|a| *a != Operand::Value(me)));
+                        }
                     }
                     _ => {}
                 }
@@ -2162,6 +2335,6 @@ impl Taint<'_> {
             out
         };
         vals.into_iter()
-            .any(|v| self.is_tainted(v, fid, visited, depth + 1))
+            .any(|v| self.is_operand_tainted(&v, fid, visited, depth + 1))
     }
 }

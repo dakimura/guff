@@ -1,0 +1,57 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-taint-cha
+# Produced by running golangci-lint on compat/golden/cases/gosec-taint-cha/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+invoke/invoke.go:23:52:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+invoke/invoke.go:29:56:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+invoke/invoke.go:37:53:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+invoke/invoke.go:64:54:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+invoke/invoke.go:68:55:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:32:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:33:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:51:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:58:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:69:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:85:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:100:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:101:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:103:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:105:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:106:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:108:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:109:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:113:48:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:117:46:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:131:41:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:135:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:137:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:141:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:145:52:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:151:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+packed/packed.go:157:51:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:26:50:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:34:47:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:47:51:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:51:48:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:55:45:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:68:49:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:79:51:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:88:51:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:100:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+shapes/shapes.go:104:45:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:50:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:52:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:53:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:54:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:55:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:66:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:67:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:68:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:71:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:72:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:76:48:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+variadic/variadic.go:88:64:gosec:high:G702: Command injection via taint analysis: os/exec.Command

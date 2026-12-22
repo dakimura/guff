@@ -103,7 +103,7 @@ pub(crate) fn check_ssa_analyzers(
         crate::gosec_g407::collect_g407(prog, &src_funcs, pending);
     }
     // G702 / G703 / G706 / G710 share one engine and one call graph.
-    crate::gosec_taint::collect_taint(prog, &src_funcs, reachable, &taint_rules, pending);
+    crate::gosec_taint::collect_taint(&mut built.prog, &src_funcs, reachable, &taint_rules, pending);
 }
 
 /// `buildssa.SrcFuncs`: the functions of this package that came from syntax,

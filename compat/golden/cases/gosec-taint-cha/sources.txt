@@ -1,0 +1,6 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+invoke/invoke.go      crates/guff-style/tests/testdata/gosec/taint-cha/invoke.go
+shapes/shapes.go      crates/guff-style/tests/testdata/gosec/taint-cha/shapes.go
+variadic/variadic.go  crates/guff-style/tests/testdata/gosec/taint-cha/variadic.go
+packed/packed.go      crates/guff-style/tests/testdata/gosec/taint-cha/packed.go
