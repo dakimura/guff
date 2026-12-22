@@ -41005,7 +41005,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - `//lint:ignore U1000` を alias に付けると、上流は元の型のメソッドとフィールドも使用済みにする。guff は alias だけだった。
 - **golden**: `unused-reach`（14 パッケージ、81 keys）。メソッド値・メソッド式・`go`/`defer`・昇格したメソッド・型引数 2 個・制約経由・generic interface・相互再帰・ローカル型。main は 81 件中 50 件が一致し、余分が 6 件あった。
 - **corpus**（unused だけ、main と比較）: 127 repo の 2452 件のうち、変わったのは boundary と vault だけ。上流 2.16.0 と比べた差は、vault が 7→0 行（230 件が全件一致）、boundary が 10→1 行（残りは下の残差）。どちらも generic な型ではなく、型と同名のオブジェクトがあるだけの形だった。
-- **残差**（main からある）: `iface_method_names` は、パッケージ内の generic でない interface のメソッド**名**しか見ない。上流は interface ごとに、型が全メソッドを signature まで満たすかを調べる。boundary の `(*genericIssuingCredentialLibrary).clone` は、戻り値の型が違う `MappingOverride.clone` と同名なので guff だけが黙る（1 件）。`lenient_implements` に通せば揃うが、型の arena を候補ごとに複製しているので、先に複製をなくす必要がある。
+- **残差**: interface を満たすかをメソッド**名**だけで見ていた件は、2026-12-23 に解消した（下の「unused: interface の照合を名前から signature に」）。
 
 ### 2026-12-22 — gosec G104: 許可リストを callee ではなく `getCallInfo` の綴りで引く
 - **欠陥**: 上流の `ContainsCallExpr` は、受け手の**構文**から作った文字列を完全一致で引く。guff は callee の宣言パッケージと型で引き、さらに「`hash.Hash` を実装しているか」まで見ていた（上流には無い判定）。そのため両方向にずれていた。
@@ -41059,3 +41059,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: 同じ fixture を 4 つの config で測る。`gosec-config-dotted`（21 keys。main は一致 10・余分 5）、`gosec-config-case`（27。13・4）、`gosec-config-types`（17。13・6）、`gosec-config-zero`（23。19・2。しきい値 0 では空文字列も報告する）。ほかに 53 通りの `config` を上流と比べ、51 通りが一致した。
 - **corpus**（G101・G104・G111・G117・G301・G302・G306 を有効にし、`config` は無し。main と 17 repo で比較）: 8034 件に差はない。
 - **残差**: (1) 引用符なしの `G306: 0644` は、上流では整数なので無視され、guff では効く（serde_yaml は `"0644"` と区別できない。`1_0` も同じ。以前からの既知の差）。(2) 値と親を兼ねるパス（`G104.fmt: [F]` と `G104.fmt.x: [G]`）は、上流が実行ごとに変わるので揃える対象が無い。(3) `pattern` は Go の正規表現を Rust の `regex` にそのまま渡す。`\Q…\E` は Rust で不正なので既定値に戻り、`\w` は Unicode に一致する。(4) YAML の merge key（`<<: *base`）は展開しない。(5) gosec 以外の linter の設定と、`config` より上の階層（`gosec.config.G104`）のドット入りキーは、まだ分割しない。
+
+### 2026-12-23 — unused: interface の照合を名前から signature に、メソッドではなく型ごとに
+- **欠陥**: 上流は、パッケージの全 named 型と、パッケージに書かれた全 interface を `implements` にかける。満たせば「型 → 実装メソッドと、経路上の埋め込みフィールド」の辺を張る。guff は、generic でない interface のメソッド**名**を 1 つの集合に集め、同名のメソッドと埋め込みフィールドをすべて使用済みにしていた。
+  - 取りこぼし: signature が違う、interface のメソッドが揃っていない、外側の型のメソッドに隠れている、同じ深さで曖昧、名前が同じだけのフィールド、のどれでも黙っていた。公開メソッドを持つ埋め込みフィールドも、隠れていれば上流は報告する。
+  - 誤検知: 埋め込んだ generic 型が generic interface を満たす形（`type o[T any] struct{ keep[T] }`）では、型・フィールド・メソッドの 3 件を余分に出していた。
+- **実装**: `method_sets.rs`（`processMethodSet`）。`lenient_implements` は全 interface に使い、選択の経路も返す。全メソッドが公開の interface は、(2.1) の辺に何も足さないので外す。残りは最初の非公開メソッド名で引くので、型 × interface の総当たりにはならない。arena の複製はパッケージごとに 1 回。
+- **同じ fixture で見つけた差**: (1) `noCopy` の判定（6.1）を `isNoCopyType` のとおりにした。`Lock()` だけの型も対象で、ほかのメソッドや引数がある型、ポインタ、埋め込みは対象外。(2) `type d mid` の値から昇格フィールドを読むと、`mid` の埋め込みフィールドが未使用になっていた。
+- **golden**: `unused-reach` に 5 パッケージを足した（81 → 215 keys）。main は 136 件が一致し、不足が 79 件、余分が 16 件。
+- **corpus**（unused だけ、127 repo）: 2452 → 2458 件。消えた報告は無い。増えた 6 件（loki 3、boundary・go-redis・vitess 各 1）は、該当 4 パッケージで上流 2.16.0 と全件一致した。命令数と RSS は loki・vitess・gitea・nomad で main と同じ。
+- **残差**（main からある）: 未使用のメソッドに名前が `_` の結果（`func (T) m() (_ error)`）があると、上流は `var _ is unused` も出す。guff は出さない。
