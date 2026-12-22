@@ -1,0 +1,16 @@
+# One directory per package, as in cases/unused: merging two would change what is
+# reachable. The Rust tests read the same files.
+aliases/aliases.go         crates/guff-unused/tests/testdata/reach/aliases.go
+calls/calls.go             crates/guff-unused/tests/testdata/reach/calls.go
+chain/chain.go             crates/guff-unused/tests/testdata/reach/chain.go
+fieldsg/fieldsg.go         crates/guff-unused/tests/testdata/reach/fieldsg.go
+ftypes/ftypes.go           crates/guff-unused/tests/testdata/reach/ftypes.go
+ifaces/ifaces.go           crates/guff-unused/tests/testdata/reach/ifaces.go
+ignalias/ignalias.go       crates/guff-unused/tests/testdata/reach/ignalias.go
+ignores/ignores.go         crates/guff-unused/tests/testdata/reach/ignores.go
+local/local.go             crates/guff-unused/tests/testdata/reach/local.go
+more/more.go               crates/guff-unused/tests/testdata/reach/more.go
+names/names.go             crates/guff-unused/tests/testdata/reach/names.go
+params/params.go           crates/guff-unused/tests/testdata/reach/params.go
+promoted/promoted.go       crates/guff-unused/tests/testdata/reach/promoted.go
+values/values.go           crates/guff-unused/tests/testdata/reach/values.go

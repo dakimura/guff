@@ -31,7 +31,6 @@ use guff_types::arena::{ObjectArena, ObjectData, ObjectId, TypeArena, TypeData, 
 use guff_types::interface::{interface_method, interface_num_methods};
 use guff_types::named::named_obj;
 use guff_types::unalias_readonly;
-use guff_types::{pointer_elem, signature_recv};
 
 /// `typString` (honnef `unused/unused.go`): the word that precedes the name in
 /// the diagnostic.
@@ -109,25 +108,14 @@ fn recv_type_ident(ty: &Expr) -> Option<&Ident> {
     }
 }
 
-/// Name of a method object's receiver base type — `streamer` for
-/// `func (s *streamer[T]) nextBatch()`. `None` for non-methods.
-fn method_recv_base_name(
-    types: &TypeArena,
-    objects: &ObjectArena,
-    obj: ObjectId,
-) -> Option<String> {
-    let sig = obj.typ(objects)?;
-    if !matches!(types.get(sig), TypeData::Signature(_)) {
-        return None;
-    }
-    let recv = signature_recv(types, sig)?;
-    let mut t = recv.typ(objects)?;
-    if matches!(types.get(t), TypeData::Pointer(_)) {
-        t = pointer_elem(types, t);
-    }
-    match types.get(t) {
-        TypeData::Named(n) => Some(n.obj().name(objects).to_string()),
-        _ => None,
+/// honnef's `origin`: a use of an instantiated method or field is a use of the
+/// one the source declares. `box[int]{}.get()` records the substituted copy in
+/// `Info.Uses`, and only the declaration is a node of the graph.
+fn origin_of(objects: &ObjectArena, obj: ObjectId) -> ObjectId {
+    match objects.get(obj) {
+        ObjectData::Func(_) => guff_types::object::func::func_origin(objects, obj),
+        ObjectData::Var(_) => guff_types::object::var::var_origin(objects, obj),
+        _ => obj,
     }
 }
 
@@ -853,9 +841,10 @@ fn note_uses(
     // reached-or-not; an import, a local, a field is decided
     // elsewhere and storing it would grow the graph by an order of
     // magnitude for nothing.
-    if cx.local.contains(target) {
+    let target = origin_of(cx.objects, *target);
+    if cx.local.contains(&target) {
         for owner in owners {
-            edges.entry(*owner).or_default().insert(*target);
+            edges.entry(*owner).or_default().insert(target);
         }
     }
 }
@@ -1104,6 +1093,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                                             info.defs.get(&type_ident.id).and_then(|d| *d)
                                         });
                                     if let Some(type_obj) = type_obj {
+                                        // `func (p *plainAlias) M()` is a
+                                        // method of the type the alias names.
+                                        let type_obj = type_obj
+                                            .typ(&artifacts.objects)
+                                            .and_then(|t| named_origin_obj(&artifacts.types, t))
+                                            .unwrap_or(type_obj);
                                         method_recv_type.insert(*obj, type_obj);
                                     }
                                     // `(*T).M` for a pointer receiver, `T.M`
@@ -1625,19 +1620,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
     }
 
-    // Calls through an *instantiated* generic receiver (`streamer[T].nextBatch`)
-    // record the substituted method copy in `Uses`, which is a different
-    // ObjectId from the declaration, so remember (receiver type name, method
-    // name) too. `guff_types::object::func::func_origin` now maps a clone back
-    // to the method the source declares (added for SA5010, COMPAT-HARDENING
-    // 続き 280) and would do this more precisely; the name pair is what the
-    // corpus has been gated on, so swapping it is its own measured change.
-    let mut used_methods: HashSet<(String, String)> = HashSet::default();
-    // Names that reachability can never retract: everything used that is not a
-    // package-level declaration of this package — imported objects, locals,
-    // fields. The receiver-type rules below match on names, and these were part
-    // of the old flat set.
-    let mut foreign_used_names: HashSet<String> = HashSet::default();
     // `used` starts empty and the roots go through the queue like any other
     // node: seeding it with them would make the very first `used.insert` say
     // "already there" and skip their outgoing edges.
@@ -1659,15 +1641,28 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // ignored declaration references is now reachable, as upstream has it.
     let ignores = collect_lint_ignores(pass);
     if !ignores.is_empty() {
+        // The named types an ignored declaration stands for: itself, or what it
+        // aliases ("ignoring the alias should ignore the aliased type").
+        let mut ignored_types: HashSet<ObjectId> = HashSet::default();
         for obj in local.iter().copied() {
             if ignores.covers(&fset, obj.pos(&artifacts.objects)) {
                 queue.push(obj);
+                if !matches!(artifacts.objects.get(obj), ObjectData::TypeName(_)) {
+                    continue;
+                }
+                let Some(typ) = obj.typ(&artifacts.objects) else {
+                    continue;
+                };
+                let named = unalias_readonly(&artifacts.types, typ);
+                if matches!(artifacts.types.get(named), TypeData::Named(_)) {
+                    ignored_types.extend(named_origin_obj(&artifacts.types, named));
+                }
             }
         }
         // Methods of an ignored named type, declared in any file of the
         // package.
         for (method, recv_ty) in &method_recv_type {
-            if ignores.covers(&fset, recv_ty.pos(&artifacts.objects)) {
+            if ignored_types.contains(recv_ty) {
                 queue.push(*method);
             }
         }
@@ -1676,43 +1671,24 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // fields, wherever the directive is written; the sweep above only
         // catches a field whose own line the directive covers.
         for (field, owner) in &fields.owner {
-            if ignores.covers(&fset, owner.pos(&artifacts.objects)) {
+            if ignored_types.contains(owner) {
                 queue.push(*field);
             }
         }
     }
     for (id, obj) in &info.uses {
         if !attributed.contains(id) {
-            queue.push(*obj);
-        }
-        // Both name-keyed sets take only uses that are *not* one of this
-        // package's own declarations. A plain method call records the
-        // declaration's own ObjectId and the reachability edge above already
-        // carries it; letting the name rule fire there too would put every
-        // called method back on the root set, which is what kept dapr's
-        // `recompileAll` alive.
-        if !candidates.contains(obj) {
-            foreign_used_names.insert(obj.name(&artifacts.objects).to_string());
-            if let Some(recv) = method_recv_base_name(&artifacts.types, &artifacts.objects, *obj) {
-                used_methods.insert((recv, obj.name(&artifacts.objects).to_string()));
-            }
+            queue.push(origin_of(&artifacts.objects, *obj));
         }
     }
 
-    // Reachability, then the two name-keyed rules, to a fixed point: an
+    // Reachability, then the const-group and method-set rules, to a fixed point: an
     // interface-satisfying method that becomes reachable can itself keep more
     // of the package alive.
-    let mut used_type_names: HashSet<String> = HashSet::default();
     loop {
         while let Some(obj) = queue.pop() {
             if !used.insert(obj) {
                 continue;
-            }
-            // Field names stay out: the receiver-type rules below match on
-            // names, and a field that happens to share a type's name would
-            // resurrect that type's interface-satisfying methods.
-            if !fields.owner.contains_key(&obj) {
-                used_type_names.insert(obj.name(&artifacts.objects).to_string());
             }
             if let Some(next) = edges.get(&obj) {
                 queue.extend(next.iter().copied());
@@ -1731,21 +1707,19 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
 
         // Methods that implement a package interface are used when their
-        // receiver type is used (even if never called by name). Compare by type
-        // *name* so hybrid typecheck ObjectId identity mismatches don't miss the
-        // link.
+        // receiver type is used (even if never called by name).
         for (method, recv_ty) in &method_recv_type {
             if used.contains(method) || !candidates.contains(method) {
                 continue;
             }
-            let recv_name = recv_ty.name(&artifacts.objects);
-            let known =
-                used_type_names.contains(recv_name) || foreign_used_names.contains(recv_name);
-            let name = method.name(&artifacts.objects);
             // (2.1) named types use exported methods, and (8.2) a used type
             // uses the methods that implement an interface. Both are edges out
-            // of the *type*, so both need `known`.
-            if known && (is_exported(name) || iface_method_names.contains(name)) {
+            // of the *type*.
+            if !used.contains(recv_ty) {
+                continue;
+            }
+            let name = method.name(&artifacts.objects);
+            if is_exported(name) || iface_method_names.contains(name) {
                 queue.push(*method);
                 continue;
             }
@@ -1756,7 +1730,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             // compatible, because upstream's checker binds a **bare** type
             // parameter and nothing else (see `lenient_implements`). Names
             // alone cannot tell the two apart.
-            if known && !iface_methods.is_empty() {
+            if !iface_methods.is_empty() {
                 if let Some(recv_typ) = recv_ty.typ(&artifacts.objects) {
                     let implements_one =
                         iface_methods.iter().any(|(iface, methods)| {
@@ -1780,10 +1754,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         continue;
                     }
                 }
-            }
-            let key = (recv_name.to_string(), name.to_string());
-            if used_methods.contains(&key) {
-                queue.push(*method);
             }
         }
 

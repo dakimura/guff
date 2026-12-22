@@ -1,0 +1,21 @@
+# Golden case: `unused` follows objects, not names.
+#
+# A call through an instance (`box[int]{}.get()`) records the substituted copy
+# of the method; upstream maps it back with `Origin()` and draws the edge from
+# the caller, so a method only dead code calls is a finding, and so is its type.
+# The receiver-type rules ask about the type object: a local variable that
+# happens to be called `cluster` does not keep `type cluster` alive.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unused
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
