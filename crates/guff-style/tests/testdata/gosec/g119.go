@@ -103,3 +103,15 @@ func unrelatedHeader(req *http.Request, via []*http.Request, h http.Header) erro
 	h.Set("Authorization", "x") // silent
 	return nil
 }
+
+func first(reqs ...*http.Request) *http.Request { return reqs[0] }
+
+func same(req *http.Request) *http.Request { return req }
+
+// A variadic call receives a slice of a fresh array, which derives from
+// nothing; an ordinary argument is followed.
+func throughCall(req *http.Request, via []*http.Request) error {
+	first(req).Header = http.Header{} // silent
+	same(req).Header = http.Header{}  // FINDING copy
+	return nil
+}

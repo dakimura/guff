@@ -297,7 +297,7 @@ fn go_referrers<'a>(prog: &Program, func: &'a Function, v: Value) -> &'a [InstrI
 }
 
 /// `(callee.Pkg.Pkg.Path(), callee.Name())` for a static call.
-fn callee_pkg_and_name<'a>(prog: &'a Program, common: &CallCommon) -> Option<(&'a str, &'a str)> {
+pub(crate) fn callee_pkg_and_name<'a>(prog: &'a Program, common: &CallCommon) -> Option<(&'a str, &'a str)> {
     let fid = static_callee(common)?;
     Some((func_pkg_path(prog, fid)?, prog.functions.get(fid).name.as_str()))
 }
@@ -322,7 +322,7 @@ fn func_pkg_path(prog: &Program, fid: FuncId) -> Option<&str> {
 }
 
 /// The receiver type of `func`'s signature, or `None` when it is not a method.
-fn func_recv_type(prog: &Program, func: &Function) -> Option<TypeId> {
+pub(crate) fn func_recv_type(prog: &Program, func: &Function) -> Option<TypeId> {
     let sig = func.signature?;
     let TypeData::Signature(s) = prog.type_arena.get(sig) else {
         return None;

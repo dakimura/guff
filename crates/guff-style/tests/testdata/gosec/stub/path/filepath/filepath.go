@@ -1,16 +1,23 @@
 package filepath
 
-import "os"
+import (
+	"io/fs"
+	"os"
+)
 
-func Walk(root string, fn func(path string, info os.FileInfo, err error) error) error {
+type WalkFunc func(path string, info os.FileInfo, err error) error
+
+func Walk(root string, fn WalkFunc) error {
 	return nil
 }
 
-func WalkDir(root string, fn func(path string, d os.DirEntry, err error) error) error {
+func WalkDir(root string, fn fs.WalkDirFunc) error {
 	return nil
 }
 
 func Clean(path string) string { return path }
+
+func Dir(path string) string { return path }
 
 func ToSlash(path string) string { return path }
 

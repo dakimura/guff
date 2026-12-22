@@ -814,12 +814,12 @@ fn gosec_g119_reports_redirect_policies_that_carry_headers() {
             ),
             count("G119: Sensitive headers should not be re-added in redirect policy callbacks"),
         ),
-        (5, 5),
+        (6, 5),
         "{messages:?}"
     );
     assert_eq!(
         messages.iter().filter(|m| m.starts_with("G119:")).count(),
-        10,
+        11,
         "{messages:?}"
     );
 }
@@ -999,6 +999,46 @@ fn gosec_g122_resolves_named_callbacks_and_dedupes_by_sink() {
     // one) and one reached only through a local. The other six callbacks are
     // silent, and each is silent for its own reason — see the fixture.
     assert_eq!(g122, 5, "{messages:?}");
+}
+
+/// G122's callback and path are SSA values: a literal held by a local, a phi or
+/// a type change is found and one in a cell, a field or a global is not; the
+/// path is followed through calls and a cell's stores, but not through a
+/// variadic tail. The same lines as the golden case `gosec-g122-ssa`
+/// (golangci-lint 2.16.0).
+#[test]
+fn gosec_g122_resolves_callback_and_path_as_ssa_values() {
+    for (name, want) in [
+        (
+            "callbacks",
+            vec![
+                18, 25, 32, 40, 47, 55, 63, 70, 76, 86, 94, 98, 111, 119, 171, 180, 186, 189, 197,
+                206, 212,
+            ],
+        ),
+        (
+            "paths",
+            vec![
+                26, 27, 28, 30, 31, 32, 34, 37, 39, 56, 74, 75, 81, 97, 106, 117, 118, 119, 132,
+                141, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171,
+                172, 173, 174, 181, 182, 184, 193, 194, 195, 211, 226, 228, 229, 231,
+            ],
+        ),
+    ] {
+        let pkg = support::typecheck_fixture(
+            "gosec",
+            &format!("example.com/gosec/{name}"),
+            &format!("g122-ssa/{name}.go"),
+        );
+        let fset = pkg.fset.clone().expect("fixture has a FileSet");
+        let mut got: Vec<i64> = support::run_analyzer_diagnostics(gosec(), &pkg)
+            .into_iter()
+            .filter(|d| d.message.starts_with("G122:"))
+            .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+            .collect();
+        got.sort();
+        assert_eq!(got, want, "{name}.go");
+    }
 }
 
 /// G304 over one fixture whose every function is one file-reading call.

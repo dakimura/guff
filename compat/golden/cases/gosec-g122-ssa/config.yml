@@ -1,0 +1,22 @@
+# Golden case: G122 resolves the walk's callback and the sink's path as SSA
+# values. callbacks/ is which function values are found (locals, phis, type
+# changes; not cells), paths/ is which arguments derive from the path and which
+# calls are sinks. G122 only: its siblings report the same lines.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G122
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

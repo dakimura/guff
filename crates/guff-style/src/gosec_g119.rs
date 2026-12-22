@@ -31,7 +31,7 @@ use guff_ssa::value::Value;
 use guff_types::arena::TypeData;
 use guff_types::TypeId;
 
-use crate::gosec_g118::call_common;
+use crate::gosec_g118::{call_common, unpacked_arg_count};
 use crate::gosec_g123::collect_analyzer_functions;
 
 const HTTP_PKG: &str = "net/http";
@@ -66,7 +66,14 @@ impl DependencyChecker {
         }
     }
 
-    fn depends_on(&mut self, func: &Function, value: Value, target: Value, depth: u32) -> bool {
+    fn depends_on(
+        &mut self,
+        prog: &Program,
+        func: &Function,
+        value: Value,
+        target: Value,
+        depth: u32,
+    ) -> bool {
         if depth > MAX_DEPTH {
             return false;
         }
@@ -85,42 +92,42 @@ impl DependencyChecker {
         if let Value::Instr(iid) = value {
             match func.instrs.get(iid) {
                 InstrData::ChangeType(x) => {
-                    result = self.depends_on(func, x.x, target, depth + 1);
+                    result = self.depends_on(prog, func, x.x, target, depth + 1);
                 }
                 InstrData::MakeInterface(x) => {
-                    result = self.depends_on(func, x.x, target, depth + 1);
+                    result = self.depends_on(prog, func, x.x, target, depth + 1);
                 }
                 InstrData::TypeAssert(x) => {
-                    result = self.depends_on(func, x.x, target, depth + 1);
+                    result = self.depends_on(prog, func, x.x, target, depth + 1);
                 }
                 InstrData::UnOp(x) => {
-                    result = self.depends_on(func, x.x, target, depth + 1);
+                    result = self.depends_on(prog, func, x.x, target, depth + 1);
                 }
                 InstrData::FieldAddr(x) => {
-                    result = self.depends_on(func, x.x, target, depth + 1);
+                    result = self.depends_on(prog, func, x.x, target, depth + 1);
                 }
                 InstrData::Field(x) => {
-                    result = self.depends_on(func, x.x, target, depth + 1);
+                    result = self.depends_on(prog, func, x.x, target, depth + 1);
                 }
                 InstrData::IndexAddr(x) => {
-                    result = self.depends_on(func, x.x, target, depth + 1)
-                        || self.depends_on(func, x.index, target, depth + 1);
+                    result = self.depends_on(prog, func, x.x, target, depth + 1)
+                        || self.depends_on(prog, func, x.index, target, depth + 1);
                 }
                 InstrData::Index(x) => {
-                    result = self.depends_on(func, x.x, target, depth + 1)
-                        || self.depends_on(func, x.index, target, depth + 1);
+                    result = self.depends_on(prog, func, x.x, target, depth + 1)
+                        || self.depends_on(prog, func, x.index, target, depth + 1);
                 }
                 InstrData::Slice(x) => {
-                    result = self.depends_on(func, x.x, target, depth + 1)
+                    result = self.depends_on(prog, func, x.x, target, depth + 1)
                         || x.low
-                            .is_some_and(|v| self.depends_on(func, v, target, depth + 1))
+                            .is_some_and(|v| self.depends_on(prog, func, v, target, depth + 1))
                         || x.high
-                            .is_some_and(|v| self.depends_on(func, v, target, depth + 1))
+                            .is_some_and(|v| self.depends_on(prog, func, v, target, depth + 1))
                         || x.max
-                            .is_some_and(|v| self.depends_on(func, v, target, depth + 1));
+                            .is_some_and(|v| self.depends_on(prog, func, v, target, depth + 1));
                 }
                 InstrData::Extract(x) => {
-                    result = self.depends_on(func, x.tuple, target, depth + 1);
+                    result = self.depends_on(prog, func, x.tuple, target, depth + 1);
                 }
                 InstrData::Phi(x) => {
                     // guff's `Phi.edges` are `Option<Value>`: a predecessor
@@ -129,14 +136,16 @@ impl DependencyChecker {
                         .edges
                         .iter()
                         .filter_map(|e| *e)
-                        .any(|e| self.depends_on(func, e, target, depth + 1));
+                        .any(|e| self.depends_on(prog, func, e, target, depth + 1));
                 }
                 InstrData::Call(c) => {
-                    result = self.depends_on(func, c.call.value, target, depth + 1)
-                        || c.call
-                            .args
+                    // The variadic tail is one `*ssa.Slice` of a fresh array,
+                    // which derives from nothing.
+                    let unpacked = unpacked_arg_count(prog, func, &c.call);
+                    result = self.depends_on(prog, func, c.call.value, target, depth + 1)
+                        || c.call.args[..unpacked]
                             .iter()
-                            .any(|&a| self.depends_on(func, a, target, depth + 1));
+                            .any(|&a| self.depends_on(prog, func, a, target, depth + 1));
                 }
                 _ => {}
             }
@@ -148,8 +157,15 @@ impl DependencyChecker {
     }
 }
 
-fn value_depends_on(func: &Function, value: Value, target: Value) -> bool {
-    DependencyChecker::new().depends_on(func, value, target, 0)
+/// `valueDependsOn`.
+pub(crate) fn value_depends_on(
+    prog: &Program,
+    func: &Function,
+    value: Value,
+    target: Value,
+    depth: u32,
+) -> bool {
+    DependencyChecker::new().depends_on(prog, func, value, target, depth)
 }
 
 /// `isHTTPRequestPointerType`: exactly `*net/http.Request`.
@@ -226,13 +242,13 @@ fn is_request_header_store(
     if !is_http_header_type(prog, fa.typ) {
         return false;
     }
-    value_depends_on(func, fa.x, req)
+    value_depends_on(prog, func, fa.x, req, 0)
 }
 
 /// `isRequestHeaderValue`: a `http.Header` derived from `req`.
 fn is_request_header_value(prog: &Program, func: &Function, v: Value, req: Value) -> bool {
     let t = value_type_of(prog, func, v);
-    is_http_header_type(prog, t) && value_depends_on(func, v, req)
+    is_http_header_type(prog, t) && value_depends_on(prog, func, v, req, 0)
 }
 
 /// `isHeaderMutationCall`: a *static* call to `Set` or `Add` whose receiver is
