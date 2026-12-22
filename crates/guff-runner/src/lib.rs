@@ -9,6 +9,7 @@
 
 mod action;
 mod cache;
+mod facts_store;
 mod hash;
 mod load_mode;
 mod memory;
