@@ -689,6 +689,27 @@ fn g115_findings(pkg_id: &str, file: &str) -> Vec<(i64, String)> {
     out
 }
 
+/// `x op= c` and `x++` have a constant operand, so the range follows them —
+/// around a loop too, where the phi is unrolled to `MaxDepth`: `x >>= 8`
+/// narrows to 0 and `n++` from 0 stays small. The same lines as the golden
+/// case `gosec-g115-ops` (golangci-lint 2.16.0).
+#[test]
+fn gosec_g115_follows_compound_assignments() {
+    for (name, want) in [
+        ("loops", vec![28, 35, 42, 81, 88, 96, 136, 144]),
+        ("ops", vec![4, 6, 23, 31, 47, 53, 57, 71, 81, 86, 92, 102, 106, 117, 121, 131, 133, 135, 169, 170]),
+    ] {
+        let got: Vec<i64> = g115_findings(
+            &format!("example.com/gosec/g115{name}"),
+            &format!("g115-ops/{name}.go"),
+        )
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect();
+        assert_eq!(got, want, "{name}.go");
+    }
+}
+
 /// A string range's value is go/ssa's `tRune` — int32 under the name "rune" —
 /// and gosec names every later conversion of the same kind pair after the
 /// first one it reached, so the `int32` parameter on line 28 reads "rune"

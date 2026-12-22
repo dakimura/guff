@@ -1,0 +1,36 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-g115-ops
+# Produced by running golangci-lint on compat/golden/cases/gosec-g115-ops/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+loops.go:28:14:gosec:high:G115: integer overflow conversion uint64 -> byte
+loops.go:35:14:gosec:high:G115: integer overflow conversion int -> byte
+loops.go:42:14:gosec:high:G115: integer overflow conversion uint64 -> byte
+loops.go:81:14:gosec:high:G115: integer overflow conversion uint64 -> byte
+loops.go:88:14:gosec:high:G115: integer overflow conversion uint64 -> byte
+loops.go:96:18:gosec:high:G115: integer overflow conversion uint64 -> byte
+loops.go:136:14:gosec:high:G115: integer overflow conversion uint16 -> byte
+loops.go:144:14:gosec:high:G115: integer overflow conversion uint16 -> byte
+ops.go:4:13:gosec:high:G115: integer overflow conversion uint64 -> byte
+ops.go:6:13:gosec:high:G115: integer overflow conversion uint64 -> byte
+ops.go:23:14:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:31:14:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:47:14:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:53:14:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:57:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:71:13:gosec:high:G115: integer overflow conversion int -> byte
+ops.go:81:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:86:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:92:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:102:14:gosec:high:G115: integer overflow conversion int -> byte
+ops.go:106:14:gosec:high:G115: integer overflow conversion int -> byte
+ops.go:117:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:121:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:131:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:133:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:135:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:169:13:gosec:high:G115: integer overflow conversion uint32 -> byte
+ops.go:170:13:gosec:high:G115: integer overflow conversion uint32 -> byte

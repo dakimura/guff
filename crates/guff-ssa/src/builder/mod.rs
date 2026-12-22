@@ -983,7 +983,7 @@ impl<'a> Builder<'a> {
                 let k_raw = self.expr(&ie.index);
                 let fid = self.func_id;
                 let block = self.block.expect("no current block");
-                let k = crate::emit::emit_type_coercion(self.prog, fid, block, k_raw, key);
+                let k = crate::emit::emit_conv(self.prog, fid, block, k_raw, key);
                 Box::new(crate::lvalue::Element { m, k, typ: elem, pos })
             }
             IndexMode::ArrVar => {

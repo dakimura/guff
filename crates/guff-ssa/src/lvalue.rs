@@ -269,7 +269,7 @@ impl LValue for Element {
     fn store(&self, b: &mut Builder, v: Value) {
         let block = b.block.expect("no current block");
         // Convert the stored value to the map's element type (Go: emitConv).
-        let value = crate::emit::emit_type_coercion(b.prog, b.func_id, block, v, self.typ);
+        let value = crate::emit::emit_conv(b.prog, b.func_id, block, v, self.typ);
         crate::emit::emit_with_pos(
             b.func_mut(),
             block,

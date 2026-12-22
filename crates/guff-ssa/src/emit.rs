@@ -228,7 +228,8 @@ fn tuple_elem_type(prog: &Program, tuple: TypeId, index: usize) -> Option<TypeId
 
 /// emit_type_coercion emits `v` coerced to `typ` via a [`ChangeType`], or
 /// returns `v` unchanged if it already has that type. Used to reconcile a
-/// generic instance's concrete types with the origin's type-parameter form.
+/// generic instance's concrete types with the origin's type-parameter form, in
+/// the synthetic wrappers only: source-level conversions are [`emit_conv`].
 /// (Go: `emitTypeCoercion`)
 pub fn emit_type_coercion(
     prog: &mut Program,

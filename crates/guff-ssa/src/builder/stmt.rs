@@ -157,7 +157,7 @@ impl<'a> Builder<'a> {
         if guff_types::is_untyped(&self.prog.type_arena, x_ty) {
             let int_ty = self.prog.basic_type(BasicKind::Int);
             let block = self.block.expect("no current block");
-            x = crate::emit::emit_type_coercion(self.prog, self.func_id, block, x, int_ty);
+            x = crate::emit::emit_conv(self.prog, self.func_id, block, x, int_ty);
         }
         let t = crate::program::value_type_of(self.prog, self.func(), x);
 
@@ -170,11 +170,10 @@ impl<'a> Builder<'a> {
             pos,
             "rangeint.iter".to_string(),
         );
-        let zero = {
-            let z = self.int_const(0);
-            let block = self.block.expect("no current block");
-            crate::emit::emit_type_coercion(self.prog, self.func_id, block, z, t)
-        };
+        // Go: `zeroConst(T)` — a constant of the operand's type.
+        let zero = self
+            .prog
+            .emit_const(Some(guff_constant::make_int64(0)), t);
         let body = self.new_basic_block("rangeint.body".to_string());
         let done = self.new_basic_block("rangeint.done".to_string());
         let cond = self.emit_compare(Token::LSS, zero, x, pos);
@@ -187,7 +186,7 @@ impl<'a> Builder<'a> {
         let one = self.int_const(1);
         let one_t = {
             let block = self.block.expect("no current block");
-            crate::emit::emit_type_coercion(self.prog, self.func_id, block, one, t)
+            crate::emit::emit_conv(self.prog, self.func_id, block, one, t)
         };
         let incr = self.emit_binop(Token::ADD, iter_val, one_t, t, pos);
         self.emit_store(iter_addr, incr, pos);
@@ -813,7 +812,7 @@ impl<'a> Builder<'a> {
         let elem = self.chan_elem_or_invalid(core);
         let x = self.expr(&s.value);
         let block = self.block.expect("no current block");
-        let x = crate::emit::emit_type_coercion(self.prog, self.func_id, block, x, elem);
+        let x = crate::emit::emit_conv(self.prog, self.func_id, block, x, elem);
         self.emit_pos(
             InstrData::Send(Send { chan: ch, x }),
             s.arrow,
@@ -828,7 +827,11 @@ impl<'a> Builder<'a> {
             Token::ADD
         };
         let loc = self.address(&s.x, false);
-        let one = self.int_const(1);
+        // Go: `NewConst(constant.MakeInt64(1), loc.typ())`.
+        let typ = loc.typ();
+        let one = self
+            .prog
+            .emit_const(Some(guff_constant::make_int64(1)), typ);
         self.assign_op(loc, one, op, s.tok_pos);
     }
 
@@ -843,8 +846,24 @@ impl<'a> Builder<'a> {
         let typ = loc.typ();
         let old = loc.load(self);
         let block = self.block.expect("no current block");
-        // Coerce `val` (often untyped int `1`) to the location's type.
-        let val = crate::emit::emit_type_coercion(self.prog, self.func_id, block, val, typ);
+        // The operand conversions of `emitArith`. They go through `emit_conv`,
+        // which folds a constant: `x >>= 8` has a constant right operand, and
+        // an analysis that asks for one (gosec's ranges, honnef's `ir.Const`
+        // matches) must not find a ChangeType around it.
+        let old = crate::emit::emit_conv(self.prog, self.func_id, block, old, typ);
+        let val = if matches!(op, Token::SHL | Token::SHR) {
+            // The shift count keeps its own type; only an untyped one becomes
+            // `uint`.
+            let vt = crate::program::value_type_of(self.prog, self.func(), val);
+            if guff_types::is_untyped(&self.prog.type_arena, vt.underlying(&self.prog.type_arena)) {
+                let uint_ty = self.prog.basic_type(BasicKind::Uint);
+                crate::emit::emit_conv(self.prog, self.func_id, block, val, uint_ty)
+            } else {
+                val
+            }
+        } else {
+            crate::emit::emit_conv(self.prog, self.func_id, block, val, typ)
+        };
         let result = self.emit_binop(op, old, val, typ, pos);
         loc.store(self, result);
     }
@@ -1103,10 +1122,11 @@ impl<'a> Builder<'a> {
                     let ch_ty = self.type_of_value(ch);
                     let core = ch_ty.underlying(&self.prog.type_arena);
                     let elem = self.chan_elem_or_invalid(core);
-                    let block = self.block.expect("no current block");
                     let val = self.expr(&send.value);
+                    // The value may have moved to another block (`a && b`).
+                    let block = self.block.expect("no current block");
                     let val =
-                        crate::emit::emit_type_coercion(self.prog, self.func_id, block, val, elem);
+                        crate::emit::emit_conv(self.prog, self.func_id, block, val, elem);
                     states.push(SelectState {
                         dir: ChanDir::SendOnly,
                         chan: ch,
@@ -2246,7 +2266,7 @@ impl<'a> Builder<'a> {
             };
 
             let block = self.block.expect("no current block");
-            let k = crate::emit::emit_type_coercion(self.prog, self.func_id, block, key, key_ty);
+            let k = crate::emit::emit_conv(self.prog, self.func_id, block, key, key_ty);
             let loc = Box::new(crate::lvalue::Element { m, k, typ: elem_ty, pos: kv.colon });
             // In-place update is impossible and no store buffer is needed; assign
             // still handles any implied `&`-operation for a composite value.
