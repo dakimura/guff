@@ -5,7 +5,14 @@ calls/calls.go             crates/guff-unused/tests/testdata/reach/calls.go
 chain/chain.go             crates/guff-unused/tests/testdata/reach/chain.go
 fieldsg/fieldsg.go         crates/guff-unused/tests/testdata/reach/fieldsg.go
 ftypes/ftypes.go           crates/guff-unused/tests/testdata/reach/ftypes.go
+ifacemix/ifacemix.go       crates/guff-unused/tests/testdata/reach/ifacemix.go
+ifacemix/second.go         crates/guff-unused/tests/testdata/reach/ifacemix_second.go
+ifacemix/zz_gen.go         crates/guff-unused/tests/testdata/reach/ifacemix_zz_gen.go
+ifacepath/ifacepath.go     crates/guff-unused/tests/testdata/reach/ifacepath.go
 ifaces/ifaces.go           crates/guff-unused/tests/testdata/reach/ifaces.go
+ifacescope/ifacescope.go   crates/guff-unused/tests/testdata/reach/ifacescope.go
+ifacesentinel/ifacesentinel.go  crates/guff-unused/tests/testdata/reach/ifacesentinel.go
+ifacesig/ifacesig.go       crates/guff-unused/tests/testdata/reach/ifacesig.go
 ignalias/ignalias.go       crates/guff-unused/tests/testdata/reach/ignalias.go
 ignores/ignores.go         crates/guff-unused/tests/testdata/reach/ignores.go
 local/local.go             crates/guff-unused/tests/testdata/reach/local.go

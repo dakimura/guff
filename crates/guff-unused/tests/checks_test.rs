@@ -589,3 +589,60 @@ fn unused_ignored_alias_covers_the_aliased_type() {
         ]
     );
 }
+
+/// A type uses the methods that implement an interface of the package, and
+/// that is a question of signatures: every method of the interface, unified
+/// with one binding per type parameter. Where the interface is written — a
+/// type assertion, a parameter, dead code — does not matter.
+#[test]
+fn unused_implements_interfaces_by_signature() {
+    assert_eq!(
+        reach("ifacescope"),
+        vec![
+            "field part2 is unused",
+            "func badNested.many is unused",
+            "func badNum.num is unused",
+            "func dead is unused",
+            "func mixedT.pop is unused",
+            "func mixedT.push is unused",
+            "func part2.piece2 is unused",
+            "func wrongAsserted.set is unused",
+            "type aliasIface is unused",
+            "type genericAlias is unused",
+            "type nested is unused",
+            "type neverUsed is unused",
+            "type numeric is unused",
+            "type part2 is unused",
+            "type piecer is unused",
+            "type piecer2 is unused",
+            "type pusher is unused",
+            "type pusher2 is unused",
+        ]
+    );
+}
+
+/// `isNoCopyType`, and the exported methods a type hides from the outer one.
+#[test]
+fn unused_no_copy_sentinels_are_named_types_with_lock_methods_only() {
+    assert_eq!(
+        reach("ifacesentinel"),
+        vec![
+            "field c is unused",
+            "field d is unused",
+            "field e is unused",
+            "field f is unused",
+            "field lockShadow is unused",
+            "func (*lockArg).Lock is unused",
+            "func (*lockArg).Unlock is unused",
+            "func (*lockMore).Lock is unused",
+            "func (*lockMore).Try is unused",
+            "func (*lockMore).Unlock is unused",
+            "func base.dead is unused",
+            "func lockShadow.Lock is unused",
+            "type lockArg is unused",
+            "type lockEmb is unused",
+            "type lockMore is unused",
+            "type lockShadow is unused",
+        ]
+    );
+}

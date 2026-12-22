@@ -5,6 +5,10 @@
 # the caller, so a method only dead code calls is a finding, and so is its type.
 # The receiver-type rules ask about the type object: a local variable that
 # happens to be called `cluster` does not keep `type cluster` alive.
+#
+# The `iface*` packages are about `implements`: a type uses the methods, and the
+# embedded fields on the way to them, with which it satisfies an interface
+# written in the package. Signatures decide, for the type as a whole.
 version: "2"
 
 linters:

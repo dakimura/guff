@@ -11,6 +11,7 @@
 //! set, reported only when their owner type came out used.
 
 mod lenient_implements;
+mod method_sets;
 mod unify;
 
 // FxHash rather than SipHash: `run` builds and probes these maps for every
@@ -28,7 +29,6 @@ use guff_analysis::code::is_generated_at;
 use guff_analysis::passes::facts::generated;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::arena::{ObjectArena, ObjectData, ObjectId, TypeArena, TypeData, TypeId};
-use guff_types::interface::{interface_method, interface_num_methods};
 use guff_types::named::named_obj;
 use guff_types::unalias_readonly;
 
@@ -198,65 +198,6 @@ fn struct_type_of(types: &TypeArena, typ: TypeId) -> Option<TypeId> {
     matches!(types.get(t), TypeData::Struct(_)).then_some(t)
 }
 
-/// Does `typ`'s method set — its own methods and, recursively, those of its
-/// embedded fields — contain a method `pred` accepts?
-///
-/// honnef's (6.4) "embedded fields that have exported methods (recursively)"
-/// and (6.3) "embedded fields that help implement interfaces" both ask a
-/// question of this shape.
-fn method_set_has(
-    types: &TypeArena,
-    objects: &ObjectArena,
-    typ: TypeId,
-    depth: u32,
-    pred: &dyn Fn(&str) -> bool,
-) -> bool {
-    if depth > 8 {
-        return false;
-    }
-    let mut t = unalias_readonly(types, typ);
-    if let TypeData::Pointer(p) = types.get(t.underlying(types)) {
-        t = unalias_readonly(types, p.elem());
-    }
-    if let TypeData::Named(n) = types.get(t) {
-        for i in 0..n.num_methods() {
-            if pred(n.method(i).name(objects)) {
-                return true;
-            }
-        }
-    }
-    // An embedded *interface* contributes every method it declares.
-    let u = t.underlying(types);
-    if let TypeData::Interface(iface) = types.get(u) {
-        for i in 0..iface.num_explicit_methods() {
-            if pred(iface.explicit_method(i).name(objects)) {
-                return true;
-            }
-        }
-        for i in 0..iface.num_embeddeds() {
-            if method_set_has(types, objects, iface.embedded_type(i), depth + 1, pred) {
-                return true;
-            }
-        }
-        return false;
-    }
-    if let TypeData::Struct(st) = types.get(u) {
-        for i in 0..st.num_fields() {
-            let f = st.field(i);
-            let embedded = matches!(objects.get(f), ObjectData::Var(v) if v.embedded());
-            if !embedded {
-                continue;
-            }
-            if let Some(ft) = f.typ(objects) {
-                if method_set_has(types, objects, ft, depth + 1, pred) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
 /// honnef (6.5): an embedded struct that has an exported field, recursively.
 fn has_exported_field(types: &TypeArena, objects: &ObjectArena, typ: TypeId, depth: u32) -> bool {
     if depth > 8 {
@@ -286,23 +227,31 @@ fn has_exported_field(types: &TypeArena, objects: &ObjectArena, typ: TypeId, dep
     false
 }
 
-/// honnef (6.1): `isNoCopyType` — a zero-sized struct with `Lock` and `Unlock`
-/// methods, i.e. the `noCopy` sentinel `go vet` looks for. A field of that type
-/// exists only to be found by a vet-style check, never to be read.
+/// honnef (6.1): `isNoCopyType` — a named struct without fields whose only
+/// methods are `Lock()` and/or `Unlock()`, i.e. the `noCopy` sentinel `go vet`
+/// looks for. A field of that type exists only to be found by a vet-style
+/// check, never to be read. A pointer to one is not a sentinel.
 fn is_no_copy_type(types: &TypeArena, objects: &ObjectArena, typ: TypeId) -> bool {
-    let Some(st_id) = struct_type_of(types, typ) else {
-        return false;
-    };
-    let TypeData::Struct(st) = types.get(st_id) else {
-        return false;
-    };
-    if st.num_fields() != 0 {
+    let t = unalias_readonly(types, typ);
+    if !matches!(types.get(t), TypeData::Named(_)) {
         return false;
     }
-    let has = |name: &str| {
-        method_set_has(types, objects, typ, 0, &|m: &str| m == name)
+    let TypeData::Named(n) = types.get(guff_types::named::named_origin(types, t)) else {
+        return false;
     };
-    has("Lock") && has("Unlock")
+    if !matches!(types.get(t.underlying(types)), TypeData::Struct(st) if st.num_fields() == 0) {
+        return false;
+    }
+    matches!(n.num_methods(), 1 | 2)
+        && (0..n.num_methods()).all(|i| {
+            let m = n.method(i);
+            matches!(m.name(objects), "Lock" | "Unlock")
+                && m.typ(objects).is_some_and(|sig| {
+                    matches!(types.get(sig), TypeData::Signature(s)
+                        if guff_types::tuple::tuple_len(types, s.params()) == 0
+                            && guff_types::tuple::tuple_len(types, s.results()) == 0)
+                })
+        })
 }
 
 /// Split a named struct declaration into the sub-trees each *field* owns.
@@ -562,28 +511,10 @@ fn note_field_uses(
             if writes.contains(&sel.sel.id) {
                 return;
             }
-            let mut cur = selection.recv();
-            for step in steps.iter() {
-                let Some(ty_obj) = named_origin_obj(types, cur) else {
-                    break;
-                };
-                let idx = *step as usize;
-                if let Some(&f) = fields.by_index.get(&(ty_obj, idx)) {
+            for f in method_sets::path_fields(types, objects, selection.recv(), steps) {
+                if fields.owner.contains_key(&f) {
                     use_field(edges, f);
                 }
-                let Some(st_id) = struct_type_of(types, cur) else {
-                    break;
-                };
-                let TypeData::Struct(st) = types.get(st_id) else {
-                    break;
-                };
-                if idx >= st.num_fields() {
-                    break;
-                }
-                let Some(next) = st.field(idx).typ(objects) else {
-                    break;
-                };
-                cur = next;
             }
         }
         guff::walk::NodeRef::CompositeLit(lit) => {
@@ -866,16 +797,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut const_groups: Vec<Vec<ObjectId>> = Vec::new();
     let mut method_recv_type: HashMap<ObjectId, ObjectId> = HashMap::default();
     let mut method_display: HashMap<ObjectId, String> = HashMap::default();
-    let mut iface_method_names: HashSet<String> = HashSet::default();
-    // Interface types whose methods have to be compared by signature rather
-    // than by name: the generic declarations in this package, and the
-    // instantiations of them the source writes. Upstream's `allInterfaces`
-    // holds both (`g.interfaceTypes` plus `g.info.Instances`).
-    let mut generic_ifaces: Vec<TypeId> = Vec::new();
+    // Upstream's `allInterfaces`: every interface type written in the package
+    // that lists something (`g.interfaceTypes`), and the instances of the
+    // package's own generic interfaces (`g.info.Instances`).
+    let mut ifaces: Vec<TypeId> = Vec::new();
 
-    // Every method name any interface *type* mentions — including an anonymous
-    // one written inline, which is how a package keeps a method private to
-    // itself and still calls it:
+    // Interfaces are collected wherever they are written, an anonymous one
+    // inline included, which is how a package keeps a method private to itself
+    // and still calls it:
     //
     //     if setReadSizer, ok := wrec.(interface{ setReadSize(*int) }); ok {
     //
@@ -899,7 +828,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // or `const` anywhere under that function, function literals included.
     let mut fn_decl_stmts: HashMap<usize, Vec<&guff::ast::DeclStmt>> = HashMap::default();
     // `(spec, in a generated file)` for every type spec, at any depth.
-    let mut struct_specs: Vec<(&TypeSpec, bool)> = Vec::new();
+    let mut type_specs: Vec<(&TypeSpec, bool)> = Vec::new();
     for file in pass.files() {
         let generated = is_generated_at(pass, file.file_start.0 as u32);
         for decl in &file.decls {
@@ -929,51 +858,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                             fn_decl_stmts.entry(key).or_default().push(ds);
                         }
                     }
-                    guff::walk::NodeRef::TypeSpec(ts) => struct_specs.push((ts, generated)),
+                    guff::walk::NodeRef::TypeSpec(ts) => type_specs.push((ts, generated)),
                     _ => {}
                 }
             };
-            guff::walk::preorder_prune(guff::walk::decl_ref(decl), |n| {
-                // A *generic* interface is skipped, and that is upstream's answer
-                // rather than a simplification. staticcheck's unused builds a graph
-                // edge from a concrete method to the interface method it implements,
-                // and for an interface with type parameters it does not: dapr's
-                //
-                //     type streamer[T differ.Resource] interface { list(…) … }
-                //     newResource[componentsapi.Component](…, new(components))
-                //
-                // leaves `(*components).list` unreachable, and golangci-lint reports
-                // all four methods of all ten streamers — forty findings dapr
-                // silences with `//nolint:unused`, which guff then called unused
-                // directives. The non-generic form still counts as a use, which the
-                // fixture pins beside this one.
-                if let guff::walk::NodeRef::TypeSpec(spec) = n {
-                    if spec.type_params.is_some()
-                        && matches!(spec.ty, guff::ast::Expr::InterfaceType(_))
-                    {
-                        // Not a hole: the *signatures* decide, and they are asked
-                        // below through `lenient_implements`. Adding these method
-                        // names to the flat set would silence dapr's ten
-                        // `streamer[T]` implementations, which upstream reports.
-                        if let Some(Some(obj)) = info.defs.get(&spec.name.id) {
-                            if let Some(t) = obj.typ(&artifacts.objects) {
-                                generic_ifaces.push(t);
-                            }
-                        }
-                        // The prune is this collector's alone; the others still
-                        // see the subtree, in the same order a full walk would.
-                        guff::walk::preorder(n, |m| {
-                            collect(m);
-                            true
-                        });
-                        return false;
-                    }
-                }
+            guff::walk::preorder(guff::walk::decl_ref(decl), |n| {
                 if let guff::walk::NodeRef::InterfaceType(iface) = n {
-                    for field in &iface.methods.list {
-                        for name in &field.names {
-                            iface_method_names.insert(name.name.clone());
-                        }
+                    if !iface.methods.list.is_empty() {
+                        ifaces.extend(info.types.get(&iface.id).map(|tv| tv.typ));
                     }
                 }
                 collect(n);
@@ -982,24 +874,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
     }
 
-    // The other half of `allInterfaces`, and the reason the skip above is a
-    // skip rather than a hole:
-    //
-    //     for _, ins := range g.info.Instances {
-    //         if typ, ok := ins.Type.(*types.Named); ok && typ.Obj().Pkg() == g.pkg {
-    //             if iface, ok := typ.Underlying().(*types.Interface); ok {
-    //                 allInterfaces[iface] = struct{}{}
-    //
-    // A generic interface *declaration* never matches a concrete method set —
-    // its signatures still mention `T` — so upstream builds no edge from it,
-    // which is why dapr's ten `streamer[T]` implementations are findings. An
-    // *instantiation* written in the package (`var _ ResultRef[cty.Value] =
-    // valueResultRef{}`) is a different type whose signatures are concrete, and
-    // that one does match. Keying on `Info.Instances`, as upstream does, keeps
-    // the two apart: dapr instantiates the generic *function*, opentofu names
-    // the instantiated *interface*.
+    // `if typ, ok := ins.Type.(*types.Named); ok && typ.Obj().Pkg() == g.pkg`
     for inst in info.instances.values() {
-        let named = unalias_readonly(&artifacts.types, inst.typ);
+        let named = inst.typ;
         if !matches!(artifacts.types.get(named), TypeData::Named(_)) {
             continue;
         }
@@ -1013,32 +890,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             artifacts.types.get(named.underlying(&artifacts.types)),
             TypeData::Interface(_)
         ) {
-            generic_ifaces.push(named);
+            ifaces.push(named);
         }
     }
-
-    // `(interface, [(method name, method signature)])`, resolved once.
-    let iface_methods: Vec<(TypeId, Vec<(String, TypeId)>)> = {
-        let mut types = artifacts.types.clone();
-        let mut out = Vec::new();
-        for &iface in &generic_ifaces {
-            let under = iface.underlying(&types);
-            let n =
-                interface_num_methods(&mut types, &artifacts.objects, &artifacts.packages, under);
-            let mut methods = Vec::with_capacity(n);
-            for i in 0..n {
-                let m =
-                    interface_method(&mut types, &artifacts.objects, &artifacts.packages, under, i);
-                if let Some(sig) = m.typ(&artifacts.objects) {
-                    methods.push((m.name(&artifacts.objects).to_string(), sig));
-                }
-            }
-            if !methods.is_empty() {
-                out.push((iface, methods));
-            }
-        }
-        out
-    };
 
     for file in pass.files() {
         if is_generated_at(pass, file.file_start.0 as u32) {
@@ -1195,7 +1049,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                             prev_end_line = Some(fset.position_for(spec.end(), false).line);
                         }
                         match spec {
-                            Spec::TypeSpec(TypeSpec { name, ty, .. }) => {
+                            Spec::TypeSpec(TypeSpec { name, .. }) => {
                                 let Some(Some(obj)) = info.defs.get(&name.id) else {
                                     continue;
                                 };
@@ -1374,17 +1228,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     for obj in info.uses.values() {
         obj_by_pos.entry(obj.pos(&artifacts.objects)).or_insert(*obj);
     }
-    for &(ts, generated) in &struct_specs {
-        // The struct has to be *written out here*. honnef's `namedType`
-        // walks the AST field list, so `type myConn tls.Conn` — a defined
-        // type whose underlying `types.Struct` is the *imported* one, field
-        // objects and all — contributes no fields. Reading the type instead
-        // of the syntax made `crypto/tls`'s `ekm` and one of gin's
-        // dependencies' `ctx` findings in caddy and gin, reported at
-        // position 0 because an imported object carries none.
-        // An alias (`type S = struct{…}`) declares no named type of its
-        // own, so there is nothing to own the fields.
-        if !matches!(ts.ty, Expr::StructType(_)) || ts.assign.0 != 0 {
+    let mut named_types: Vec<(ObjectId, TypeId)> = Vec::new();
+    for &(ts, generated) in &type_specs {
+        // `if !tspec.Assign.IsValid() { g.namedTypes = append(…) }`
+        if ts.assign.0 != 0 {
             continue;
         }
         let type_obj = match info.defs.get(&ts.name.id).copied().flatten() {
@@ -1397,6 +1244,19 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(typ) = type_obj.typ(&artifacts.objects) else {
             continue;
         };
+        named_types.push((type_obj, typ));
+        // The struct has to be *written out here*. honnef's `namedType`
+        // walks the AST field list, so `type myConn tls.Conn` — a defined
+        // type whose underlying `types.Struct` is the *imported* one, field
+        // objects and all — contributes no fields. Reading the type instead
+        // of the syntax made `crypto/tls`'s `ekm` and one of gin's
+        // dependencies' `ctx` findings in caddy and gin, reported at
+        // position 0 because an imported object carries none.
+        // An alias (`type S = struct{…}`) declares no named type of its
+        // own, so there is nothing to own the fields.
+        if !matches!(ts.ty, Expr::StructType(_)) {
+            continue;
+        }
         let Some(st_id) = struct_type_of(&artifacts.types, typ) else {
             continue;
         };
@@ -1436,37 +1296,17 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             };
             // (6.1) a `noCopy` sentinel exists to be found by `go vet`,
             // never to be read.
-            if is_no_copy_type(&artifacts.types, &artifacts.objects, ftyp) {
+            let embedded =
+                matches!(artifacts.objects.get(field), ObjectData::Var(v) if v.embedded());
+            if !embedded && is_no_copy_type(&artifacts.types, &artifacts.objects, ftyp) {
                 field_exempt.push((type_obj, field));
                 continue;
             }
-            let embedded =
-                matches!(artifacts.objects.get(field), ObjectData::Var(v) if v.embedded());
-            if embedded {
-                // (6.4) embedded fields that have exported methods,
-                // (6.3) or that contribute a method some interface requires,
-                // (6.5) or embedded structs that have exported fields.
-                let exported_method = method_set_has(
-                    &artifacts.types,
-                    &artifacts.objects,
-                    ftyp,
-                    0,
-                    &is_exported,
-                );
-                let iface_method = method_set_has(
-                    &artifacts.types,
-                    &artifacts.objects,
-                    ftyp,
-                    0,
-                    &|m: &str| iface_method_names.contains(m),
-                );
-                if exported_method
-                    || iface_method
-                    || has_exported_field(&artifacts.types, &artifacts.objects, ftyp, 0)
-                {
-                    field_exempt.push((type_obj, field));
-                    continue;
-                }
+            // (6.5) embedded structs that have exported fields. (6.3) and (6.4),
+            // which ask about methods, are `method_sets`'.
+            if embedded && has_exported_field(&artifacts.types, &artifacts.objects, ftyp, 0) {
+                field_exempt.push((type_obj, field));
+                continue;
             }
             field_candidates.insert(field);
         }
@@ -1493,6 +1333,22 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut edges: HashMap<ObjectId, HashSet<ObjectId>> = HashMap::default();
     for (type_obj, field) in field_exempt {
         edges.entry(type_obj).or_default().insert(field);
+    }
+    // (2.1) named types use exported methods, an edge out of the *type*.
+    for (method, recv_ty) in &method_recv_type {
+        if is_exported(method.name(&artifacts.objects)) {
+            edges.entry(*recv_ty).or_default().insert(*method);
+        }
+    }
+    for (type_obj, used) in method_sets::method_set_edges(
+        &artifacts.types,
+        &artifacts.objects,
+        &artifacts.packages,
+        &named_types,
+        &ifaces,
+        &field_candidates,
+    ) {
+        edges.entry(type_obj).or_default().insert(used);
     }
     let mut attributed: HashSet<u32> = HashSet::default();
     // Fields and every named struct type join `local`, so [`note_uses`]
@@ -1703,57 +1559,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         for group in &const_groups {
             if group.iter().any(|obj| used.contains(obj)) {
                 queue.extend(group.iter().copied().filter(|obj| !used.contains(obj)));
-            }
-        }
-
-        // Methods that implement a package interface are used when their
-        // receiver type is used (even if never called by name).
-        for (method, recv_ty) in &method_recv_type {
-            if used.contains(method) || !candidates.contains(method) {
-                continue;
-            }
-            // (2.1) named types use exported methods, and (8.2) a used type
-            // uses the methods that implement an interface. Both are edges out
-            // of the *type*.
-            if !used.contains(recv_ty) {
-                continue;
-            }
-            let name = method.name(&artifacts.objects);
-            if is_exported(name) || iface_method_names.contains(name) {
-                queue.push(*method);
-                continue;
-            }
-            // The generic half of `allInterfaces`, which has to be asked by
-            // *signature*. `streamer[T]`'s `list() ([]T, error)` and
-            // `ResultRef[T]`'s `sigil(T)` declare methods the concrete types
-            // also declare, under the same names; only the second is
-            // compatible, because upstream's checker binds a **bare** type
-            // parameter and nothing else (see `lenient_implements`). Names
-            // alone cannot tell the two apart.
-            if !iface_methods.is_empty() {
-                if let Some(recv_typ) = recv_ty.typ(&artifacts.objects) {
-                    let implements_one =
-                        iface_methods.iter().any(|(iface, methods)| {
-                            if !methods.iter().any(|(n, _)| n == name) {
-                                return false;
-                            }
-                            let mut types = artifacts.types.clone();
-                            lenient_implements::lenient_implements(
-                                &mut types,
-                                &artifacts.objects,
-                                &artifacts.packages,
-                                artifacts.type_pkg,
-                                recv_typ,
-                                *iface,
-                                methods,
-                            )
-                            .is_some()
-                        });
-                    if implements_one {
-                        queue.push(*method);
-                        continue;
-                    }
-                }
             }
         }
 
