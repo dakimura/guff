@@ -209,7 +209,7 @@ analyzer 本体（L）が入るまでは finding 0 件になる —— これは
 | gofumpt | `extra.group-params` / `extra.clothe-returns` / `extra.balance-calls`、`extra-rules` は deprecated | false ×3 | `extra-rules` だけ | **done (PR 13)** |
 | iface | `enable: [unusedmethod]`、`settings.unusedmethod.exclude` | 既定は identical のみ | `IfaceSettings` の `settings.{unused,unusedmethod}.exclude`（golangci の `valueToString` どおりカンマ連結した flag 文字列を渡し、analyzer 側で分割・TrimSpace・空除去） | **done (PR 14h)** |
 | modernize | `disable` に書ける名前: fmtappendf 削除、waitgroup → waitgroupgo、7 個追加 | 旧名は warn（照合は改名しない） | 任意文字列を受理（受理は一致）、警告なし | **PR 2: 警告は done**（Suite は PR 1） |
-| gosec | `config.global` の `nosec-require-rules` / `nosec-require-justification`、代替タグの `#` 正規化 | 無効 | `config.global` 全体が DEFERRED | **done (PR 14l)**：nosec / `#nosec` / show-ignored / nosec-require-*（audit は G104 だけに効くので DEFERRED） |
+| gosec | `config.global` の `nosec-require-rules` / `nosec-require-justification`、代替タグの `#` 正規化 | 無効 | `config.global` 全体が DEFERRED | **done (PR 14l)**：nosec / `#nosec` / show-ignored / nosec-require-*（audit は G104 だけに効く。2026-12-22 に移植） |
 | revive | `directives: specify-disable-rule`（と既存の specify-disable-reason） | — | directives を読まない | **done (PR 14l)** |
 | revive `line-length-limit` | map 引数 `{max, excludes}` | — | 整数だけ（map だと 80 に落ちる） | **done (PR 10)** |
 | revive `identical-switch-branches` | `allow-identical-default` | false | 引数を読まない | **done (PR 10)** |
