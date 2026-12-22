@@ -1,0 +1,30 @@
+# Golden case: wrapcheck-callee-sigs.
+#
+# Ignore patterns are matched against the whole ObjectString, and interface
+# regexps against the type written with its package *name*.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wrapcheck
+  settings:
+    wrapcheck:
+      report-internal-errors: true
+      extra-ignore-sigs:
+        - 'dep.New func('
+        - 'field Fn '
+      ignore-sig-regexps:
+        - '^var pkg'
+        - '^type .* string$'
+      ignore-interface-regexps:
+        - '^dep\.Doer$'
+        - '^funcs\.doer$'
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

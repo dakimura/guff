@@ -1,0 +1,8 @@
+# Every object a call can name, shared by the wrapcheck-callee* cases; only
+# config.yml differs.
+
+dep/dep.go        crates/guff-error/tests/testdata/wrapcheck/callee/dep/dep.go
+funcs/bad.go      crates/guff-error/tests/testdata/wrapcheck/callee/funcs/bad.go
+idents/bad.go     crates/guff-error/tests/testdata/wrapcheck/callee/idents/bad.go
+decls/bad.go      crates/guff-error/tests/testdata/wrapcheck/callee/decls/bad.go
+decls/other.go    crates/guff-error/tests/testdata/wrapcheck/callee/decls/other.go

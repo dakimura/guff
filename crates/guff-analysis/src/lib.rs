@@ -15,6 +15,7 @@ pub mod comments;
 pub mod golinters;
 mod diagnostic;
 mod fact_codec;
+pub mod file_decls;
 mod facts;
 pub mod irutil;
 mod pass;

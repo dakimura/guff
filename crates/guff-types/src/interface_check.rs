@@ -8,8 +8,6 @@
 //!
 //! ## Deferrals (chunk-33b, see §8)
 //!
-//! - `sortMethods` (API-stability sort) is skipped; method dedup is by
-//!   `Object.id` in `compute_interface_type_set`.
 //! - method type-parameter rejection and `Info` recording are omitted.
 //!
 //! `def`-based receiver naming is *not* deferred, but it is spelled differently:
@@ -28,6 +26,7 @@ use crate::object::func::new_func;
 use crate::exprstring::expr_string;
 use crate::interface::interface_typeset;
 use crate::predicates::{identical, is_interface, is_type_param, is_valid};
+use crate::typeset::sort_methods;
 use crate::typestring::type_string;
 use crate::typeterm::{disjoint, Term as TTerm};
 use crate::union::{new_term, new_union};
@@ -88,6 +87,9 @@ impl Checker {
             methods.push(m);
         }
 
+        // `sortMethods`, which shows wherever the interface is printed. The
+        // embedded elements keep their source order, as in go/types.
+        sort_methods(&mut methods, &self.objects, &self.packages);
         let iface = new_interface_type(&mut self.types, methods, embeddeds);
         // Give each method a receiver of the interface itself. A `type T
         // interface{…}` declaration re-points them at the named type once its

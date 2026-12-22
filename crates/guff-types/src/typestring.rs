@@ -28,7 +28,9 @@
 //! interfaces, maps, channels incl. the `chan (<-chan T)` parenthesisation,
 //! named/alias instances and parameterised forms) is faithful.
 
-use crate::arena::{ObjectArena, ObjectData, PackageArena, PackageId, TypeArena, TypeData, TypeId};
+use crate::arena::{
+    ObjectArena, ObjectData, ObjectId, PackageArena, PackageId, TypeArena, TypeData, TypeId,
+};
 use crate::chan::ChanDir;
 use crate::object::is_exported;
 
@@ -107,6 +109,23 @@ pub fn func_string(
     w.buf
 }
 
+/// Returns the string form of `obj`: `func path.Name(params) results`,
+/// `var path.Name T`, `field Name T`, `type path.Name underlying`, …
+///
+/// Equivalent to `ObjectString` (go/types `writeObject`); `Object.String()` is
+/// this with a `None` qualifier.
+pub fn object_string(
+    arena: &TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    obj: ObjectId,
+    qf: Qualifier<'_>,
+) -> String {
+    let mut w = TypeWriter::new(arena, oarena, parena, qf);
+    w.object(obj);
+    w.buf
+}
+
 const TERM_SEP: &str = " | ";
 
 struct TypeWriter<'a> {
@@ -135,6 +154,122 @@ impl<'a> TypeWriter<'a> {
             seen: Vec::new(),
             param_names: true,
         }
+    }
+
+    /// `writeObject`.
+    fn object(&mut self, obj: ObjectId) {
+        let mut typ = obj.typ(self.oarena);
+        let mut is_type_name = false;
+        match self.oarena.get(obj) {
+            ObjectData::PkgName(p) => {
+                let path = self.parena.get(p.imported()).path().to_string();
+                let name = obj.name(self.oarena).to_string();
+                self.string("package ");
+                self.string(&name);
+                if !path.is_empty() && path != name {
+                    self.string(&format!(" ({})", quote(&path)));
+                }
+                return;
+            }
+            ObjectData::Const(_) => self.string("const"),
+            ObjectData::TypeName(_) => {
+                is_type_name = true;
+                self.string("type");
+                if typ.is_some_and(|t| crate::predicates::is_type_param(self.arena, t)) {
+                    self.string(" parameter");
+                }
+            }
+            ObjectData::Var(v) if v.is_field() => self.string("field"),
+            ObjectData::Var(_) => self.string("var"),
+            ObjectData::Func(_) => {
+                self.string("func ");
+                self.func_name(obj);
+                if let Some(sig) = typ {
+                    self.signature(sig);
+                }
+                return;
+            }
+            ObjectData::Builtin(_) => {
+                self.string("builtin");
+                typ = None;
+            }
+            ObjectData::Nil(_) => {
+                self.string("nil");
+                return;
+            }
+        }
+        self.buf.push(' ');
+
+        // For package-level objects, qualify the name.
+        if let Some(pkg) = obj.pkg(self.oarena) {
+            if obj.parent(self.oarena) == Some(self.parena.get(pkg).scope()) {
+                let prefix = self.package_prefix(Some(pkg));
+                self.string(&prefix);
+            }
+        }
+        let name = obj.name(self.oarena).to_string();
+        self.string(&name);
+
+        let Some(mut t) = typ else {
+            return;
+        };
+        if is_type_name {
+            let tparams: Vec<TypeId> = match self.arena.get(t) {
+                // Nothing more to say about a basic type.
+                TypeData::Basic(_) => return,
+                TypeData::Named(n) => n.type_params().map(|l| l.list().to_vec()),
+                TypeData::Alias(a) => a.type_params().map(|l| l.list().to_vec()),
+                _ => None,
+            }
+            .unwrap_or_default();
+            if !tparams.is_empty() {
+                self.tparam_list(&tparams);
+            }
+            // `TypeName.IsAlias`, for the types that get here.
+            let is_alias = match self.arena.get(t) {
+                TypeData::Named(n) => n.obj() != obj,
+                TypeData::TypeParam(p) => p.obj() != obj,
+                _ => true,
+            };
+            if is_alias {
+                self.string(" =");
+                if let TypeData::Alias(a) = self.arena.get(t) {
+                    t = a.rhs().unwrap_or(t);
+                }
+            } else if let TypeData::TypeParam(p) = self.arena.get(t) {
+                t = p.constraint().unwrap_or(t);
+            } else {
+                t = t.underlying(self.arena);
+            }
+        }
+        // The predeclared `any` needs no special case: its right-hand side is
+        // already the empty interface, which prints as `interface{}`.
+        self.buf.push(' ');
+        self.typ(t);
+    }
+
+    /// `writeFuncName`.
+    fn func_name(&mut self, f: ObjectId) {
+        if let Some(sig) = f.typ(self.oarena) {
+            if let Some(recv) = crate::signature::signature_recv(self.arena, sig) {
+                self.string("(");
+                match recv.typ(self.oarena) {
+                    // The receiver of an anonymous interface's method, which is
+                    // not printed in full.
+                    Some(t) if matches!(self.arena.get(t), TypeData::Interface(_)) => {
+                        self.string("interface")
+                    }
+                    Some(t) => self.typ(t),
+                    None => self.error("nil"),
+                }
+                self.string(").");
+            } else {
+                let prefix = self.package_prefix(f.pkg(self.oarena));
+                self.string(&prefix);
+            }
+        }
+        let name = f.name(self.oarena).to_string();
+        self.string(&name);
     }
 
     fn byte(&mut self, b: u8) {

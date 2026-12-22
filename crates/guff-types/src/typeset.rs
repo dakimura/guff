@@ -575,8 +575,8 @@ fn is_valid_type(arena: &TypeArena, id: TypeId) -> bool {
 /// Sort methods using Go's canonical `Object.cmp` ordering: exported
 /// before unexported, then by name, then (for unexported) by owning
 /// package path. Equivalent to `types2.sortMethods`.
-fn sort_methods(
-    methods: &mut Vec<ObjectId>,
+pub(crate) fn sort_methods(
+    methods: &mut [ObjectId],
     object_arena: &ObjectArena,
     package_arena: &PackageArena,
 ) {

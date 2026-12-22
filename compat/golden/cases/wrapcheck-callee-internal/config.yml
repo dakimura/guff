@@ -1,0 +1,21 @@
+# Golden case: wrapcheck-callee-internal.
+#
+# report-internal-errors also prints what a bare identifier names: variables,
+# parameters and type conversions.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wrapcheck
+  settings:
+    wrapcheck:
+      report-internal-errors: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
