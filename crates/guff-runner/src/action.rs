@@ -817,6 +817,13 @@ pub fn analyze(
 /// `P [P.test]` is loaded beside it, so an importer's `Imports["P"]` names an id
 /// that no longer exists anywhere. The variant is P's files plus P's `_test.go`
 /// files in the same package — the same declarations, so the same facts.
+///
+/// The last lookups are for an external test package. `P_test [P.test]`
+/// imports `Q [P.test]`, the copy of Q recompiled against `P [P.test]`,
+/// whenever Q imports P. Only the producers of [`TypedImports::All`] have those
+/// copies type-checked; for the others the copy is Q's own files again, so Q
+/// has its facts. The edge has to exist: a function's facts reach only the
+/// packages that import it directly (`exported_from` in `guff_analysis`).
 fn typed_import<'a>(
     typed_by_id: Option<&'a std::collections::HashMap<String, Arc<Package>>>,
     stub: &'a Arc<Package>,
@@ -824,8 +831,12 @@ fn typed_import<'a>(
     let Some(map) = typed_by_id else {
         return stub;
     };
-    map.get(&stub.id)
-        .or_else(|| map.get(&guff_packages::same_package_test_variant_id(&stub.id)))
+    let by_id = |id: &str| {
+        map.get(id)
+            .or_else(|| map.get(&guff_packages::same_package_test_variant_id(id)))
+    };
+    by_id(&stub.id)
+        .or_else(|| by_id(stub.id.split_once(" [")?.0))
         .unwrap_or(stub)
 }
 
@@ -1765,6 +1776,21 @@ mod tests {
         );
         let stub = pkg_stub("example.com/p");
         assert!(Arc::ptr_eq(typed_import(Some(&map), &stub), &variant));
+    }
+
+    #[test]
+    fn typed_import_resolves_a_copy_recompiled_for_another_test() {
+        let stub = pkg_stub("example.com/q [example.com/p.test]");
+        for id in ["example.com/q", "example.com/q [example.com/q.test]"] {
+            let typed = pkg_stub(id);
+            let mut map = std::collections::HashMap::new();
+            map.insert(id.to_string(), Arc::clone(&typed));
+            assert!(Arc::ptr_eq(typed_import(Some(&map), &stub), &typed), "{id}");
+            // The copy itself wins when it was type-checked.
+            let copy = pkg_stub(&stub.id);
+            map.insert(stub.id.clone(), Arc::clone(&copy));
+            assert!(Arc::ptr_eq(typed_import(Some(&map), &stub), &copy), "{id}");
+        }
     }
 
     #[test]

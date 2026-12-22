@@ -4277,7 +4277,7 @@ wsl_v5 は、関数本体を持つファイルをすべて `PARSE_COMMENTS` で�
 
 **残り**: `decode_facts_into` は importer ごとに objectpath を解決します（weaviate で 6.8%）。依存の型 arena は fact の継承から読まれなくなったので、もっと早く捨てられる可能性があります（V9-10 の「アリーナは落とせない」の前提が変わった。別 PR）。
 
-### V9-117 — importer から見えない fact を encode しない・field の objectpath を索引で引く（**完了 / 2026-12-22。repo config・`--no-cache` で weaviate instructions −3.5%・cycles −4.6%、gitea −3.5%、loki −1.7%、fact を使う linter だけの config で gitea −5.5%**）
+### V9-117 — importer から見えない fact を encode しない・field の objectpath を索引で引く（**完了 / 2026-12-22。repo config・`--no-cache` で weaviate instructions −3.5%、gitea −3.4%、loki −1.3%、fact を使う linter だけの config で gitea −5.4%**）
 
 V9-116 で encode は action ごとに 1 回になりましたが、その 1 回が、継承した fact も含めて store の中身を全部書いていました。そのため fact は import グラフに沿って積み重なり、間接依存の非公開関数の fact まで、importer ごとに decode されていました。
 
@@ -4285,6 +4285,7 @@ V9-116 で encode は action ごとに 1 回になりましたが、その 1 回
 1. **上流の `exportedFrom` を移植**（golangci-lint 2.16.0 `goanalysis/runner_checker.go`。`runner_facts.go` の `objectFactVisible` が、import を越えて読む fact すべてに適用する）。パッケージ直下の関数は「自パッケージの公開関数」だけ、直下の変数は自パッケージのものだけを渡します。メソッド・field・型・定数はその先へも渡ります。`encoded_facts` を読むのは importer だけなので、encode 時に落とせます。自分の pass が見る store は変わりません。
 2. `objectpath.Encoder` の移植（`ObjectPathEncoder`）。field の fact 1 件ごとに `Scope::names()`（全キーの複製と sort）と全 struct の線形探索をしていたのを、パッケージごとに 1 回だけ作る索引に替えました。field を共有する宣言（`type B A`）では、従来どおり名前順で先の型が勝ちます。
 3. encode は fact を複製せずに借用して走査し、`FactStore` は FxHash を使います（std の HashMap は元から反復順が不定なので、順序に依存する読み手はいません）。
+4. **欠けていた import の辺を足した**（`typed_import`）。a に in-package テストがあり、b が a を import すると、`a_test` は `b [a.test]` を import します。このコピーは型検査しないので（`TypedImports::Only` の producer）、辺ごと捨てていました。main では、ほかの依存が b の fact を運んでくれば偶然届きましたが、1 の絞り込みでそれも止まります。`Q [P.test]` を `Q`（または `Q [Q.test]`）に解決するようにしました。回り道の無い形は **main も報告漏れでした**（printf・SA4017）。golden `facts-recompiled-dep` は 6 件で、2.16.0 と一致します（main は 4/6）。
 
 **同一性**: 12 repo（weaviate・gitea・loki・cri-o・cert-manager・prometheus・traefik・caddy・restic・jaeger・helm・kitex）の repo config で、cold・warm とも main とバイト一致。staticcheck（all）・govet（enable-all）・contextcheck・exhaustive・gochecksumtype・modernize だけの config でも、6 repo（計約 4.8 万行）が一致しました。依存の fact だけを cache から読む形（先に一部のパッケージを実行し、同じ cache で `./...`）でも同じです。
 
@@ -4292,12 +4293,12 @@ V9-116 で encode は action ごとに 1 回になりましたが、その 1 回
 
 | config | main | 新 | 差 |
 |---|---|---|---|
-| weaviate（repo） | 204.22G | 196.98〜197.06G | −3.5%（cycles −4.6%） |
-| gitea（repo） | 137.18〜137.45G | 132.49〜132.55G | −3.5% |
-| loki（repo） | 193.57〜193.58G | 190.20〜190.41G | −1.7% |
-| gitea（fact を使う linter だけ） | 219.40〜219.48G | 207.29G | −5.5%（RSS −1.5%） |
+| weaviate（repo） | 204.78〜204.82G | 197.02〜198.08G | −3.5% |
+| gitea（repo） | 137.20〜137.46G | 132.56〜132.81G | −3.4% |
+| loki（repo） | 193.76〜193.89G | 191.13〜191.32G | −1.3% |
+| gitea（fact を使う linter だけ） | 220.81〜221.12G | 208.90〜209.17G | −5.4%（RSS −1.2%） |
 
-peak RSS は repo config では差が出ませんでした。V9-116 と絶対値が違うのは、毎回空の cache から始めて seed の作成を含むためです。seed がある状態で測ると、weaviate は 161.07〜161.46G → 153.73〜154.11G（**−4.5%**）でした。
+peak RSS は repo config では差が出ませんでした。V9-116 と絶対値が違うのは、毎回空の cache から始めて seed の作成を含むためです。seed がある状態で測ると、weaviate は 161.07〜161.46G → 153.73〜154.11G（**−4.5%**）でした（4 を入れる前の測定）。
 
 **残り**: 上流 2.16.0 は fact を複製せず、producer の action を直接参照します。guff はパッケージごとに arena が別なので decode が要りますが、メソッド・field・型・定数の fact は今も複数の依存から重複して届きます。
 
