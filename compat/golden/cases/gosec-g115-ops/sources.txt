@@ -1,0 +1,4 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+loops.go  crates/guff-style/tests/testdata/gosec/g115-ops/loops.go
+ops.go    crates/guff-style/tests/testdata/gosec/g115-ops/ops.go

@@ -41025,7 +41025,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: 同じ fixture を 2 つの config で測る。`gosec-order`（`uniq-by-line` が既定）と `gosec-order-limits`（`max-same-issues: 3`）。
 - **corpus**（gosec だけ、`uniq-by-line` は既定）: 上流 2.16.0 と比べた 26 repo で、新しい差は 0 件。残った差は、次の「順序が決まらない組」か、main からある差だけだった。
 - **揃えられない組**: 上流はルールも analyzer も map を回して登録するので、同じノードに付く 2 ルール（`os.OpenFile` の G302 と G304 は 8 回中 4 回ずつ）と、analyzer 同士（G122 と G703）は実行ごとに入れ替わる。
-- **残差**（main からある、未調査）: ~~nats-server の G703 が 12 件余分~~（同日の次の節で解消）。rclone の G101（URL 内のパスワード）と G709、lima の `clone.go:88` の G122 が不足。rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。前節の残差 (2)（ドット入りキー）も残っている。
+- **残差**（main からある、未調査）: ~~nats-server の G703 が 12 件余分~~（同日の次の節で解消）。rclone の G101（URL 内のパスワード）と G709、lima の `clone.go:88` の G122 が不足。~~rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115~~（同日の「guff-ssa」の節で解消）、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。前節の残差 (2)（ドット入りキー）も残っている。
 
 ### 2026-12-23 — gosec の taint: 呼び出しグラフの辺と、可変長引数の数え方を上流に揃える
 - **欠陥 1（辺）**: 上流の CHA は、interface の呼び出し `I.m` を、`I` を実装する型の `m` にだけ張る（`types.Implements`。非公開名はパッケージも見る）。guff は同じ名前の全メソッドに張っていた。余分な呼び出し元から汚染が入るだけでなく、本当は呼び出し元の無い関数が entry point でなくなり、`*http.Request` などの引数の報告が消えていた。
@@ -41038,3 +41038,14 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `gosec-taint-cha`（4 パッケージ、G702 だけ、49 keys）。main は 49 件中 29 件が一致し、余分が 15 件あった。上流の invoke はレシーバの分を補正しないので、パラメータ i は 1 つ右の引数を読む。引数が 1 つのメソッドでは何も測れない。
 - **corpus**（G120・G702〜G706・G710、31 repo を main と比較）: 変わったのは 4 repo。argo-cd +1・minio +1・go-ethereum +2 は、該当パッケージの上流 2.16.0 も報告する。nats-server は −5 で、4 件は上流が一度も出さない報告、残る `filestore.go:960` は上流でも 30 回中 19 回しか出ない。
 - **nats-server の「12 件余分」の正体**: 上流の結果は実行ごとに変わる。CHA が関数の map を回して辺を張り、`maxTaintDepth`（50）で打ち切るため。`server` パッケージの G703 は、30 回の実行で 52〜82 件の間を動いた。12 件のうち、上流が一度も出さなかったのは 4 件だけ。いまは、guff だけの報告も、上流が毎回出すのに guff に無い報告も 0 件。
+
+### 2026-12-23 — guff-ssa: 文のオペランドの暗黙の変換を `emitConv` に揃える（gosec G115）
+- **欠陥**: go/ssa（と honnef の go/ir）は、`x op= y`・`x++`・`ch <- v`・`select` の送信・map のキーと値・`range n` の変換をすべて `emitConv` に通す。guff は、上流では合成ラッパー専用の `emitTypeCoercion` を使っていたので、どれも `ChangeType` になっていた。
+  - `x >>= 8` の右辺が定数ではなく命令になる。gosec の範囲解析は定数の右辺しか扱わないので、`x op= 定数` と `x++` の先の範囲がすべて不明になり、G115 が余分に出ていた。
+  - 定数でない `x <<= n` は、上流ではシフト量の型を変えない。guff は左辺の型に変えていた。
+  - `chan error` に `*E` を送ると、上流は `MakeInterface`。map のキーと値も同じ。
+  - `select` の `case ch <- a && b:` は、変換の命令を、値を作り終えたブロックではなく元のブロックに置いていた。
+- **G115 の動き**: 上流はループの phi を深さ 20 まで展開するので、`x >>= 8` は 0 まで狭まり、0 から始まる `n++` は小さい値に収まる（報告しない）。範囲解析の移植は正しく、直したのは SSA の側だけ。
+- **テスト**: `operand_conv_v052_test`（21 関数を x/tools v0.52.0 の `ssadump -build=F` と照合し、定数の型も見る）。golden `gosec-g115-ops`（28 keys）は、main では 27 件が一致し、余分が 12 件、不足が 1 件（`x <<= 1`）あった。
+- **corpus**（gosec・staticcheck・govet の全部など 20 linter を有効にし、main と 29 repo で比較）: 変わったのは 5 repo だけ。rclone・kitex・nats-server・go-ethereum・tailscale で余分な G115 が 1 件ずつ消え、tailscale ではもう 1 件の文言が変わった（`-> byte` が `-> uint8` に。文言は、同じ型の組で最初に報告したものを使うため）。該当する 5 パッケージの G115 は、上流 2.16.0 と全件一致した。
+- **残差**（main からある）: 二項演算と比較のオペランドは、まだ `emitArith`・`emitCompare` の変換を通していない（`x >> 8` の `8` が `uint` にならない、interface と具体値の比較に `MakeInterface` が無い）。

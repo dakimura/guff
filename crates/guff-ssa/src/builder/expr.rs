@@ -90,11 +90,6 @@ impl<'a> Builder<'a> {
     /// result tuple, so this is just [`emit_call`]) and the three comma-ok forms
     /// are handled. Each comma-ok form's recorded type is the 2-tuple `(v, ok)`
     /// that the type checker installed for the expression.
-    ///
-    /// DEFERRED vs go/ssa: the `IndexExpr` map-key conversion uses
-    /// [`emit_type_coercion`](crate::emit::emit_type_coercion) (ChangeType or
-    /// pass-through) in place of go's fuller `emitConv`; the two coincide when
-    /// the index already has the key type (the common case).
     pub(crate) fn expr_n(&mut self, e: &Expr) -> Value {
         let inner = crate::builder::unparen(e);
         // The checker records the comma-ok expression's type as a 2-tuple.
@@ -112,7 +107,7 @@ impl<'a> Builder<'a> {
                 let fid = self.func_id;
                 let block = self.block.expect("no current block");
                 let index =
-                    crate::emit::emit_type_coercion(self.prog, fid, block, index_raw, key_ty);
+                    crate::emit::emit_conv(self.prog, fid, block, index_raw, key_ty);
                 let id = crate::emit::emit_with_pos(
                     self.func_mut(),
                     block,
@@ -626,7 +621,7 @@ impl<'a> Builder<'a> {
                 let k_raw = self.expr(&ie.index);
                 let fid = self.func_id;
                 let block = self.block.expect("no current block");
-                let index = crate::emit::emit_type_coercion(self.prog, fid, block, k_raw, key);
+                let index = crate::emit::emit_conv(self.prog, fid, block, k_raw, key);
                 let id = crate::emit::emit_with_pos(
                     self.func_mut(),
                     block,
@@ -786,7 +781,7 @@ impl<'a> Builder<'a> {
                     .expect("bound has recv freevar");
                 let fid = self.func_id;
                 let block = self.block.expect("no current block");
-                let v = crate::emit::emit_type_coercion(self.prog, fid, block, v, fv_typ);
+                let v = crate::emit::emit_conv(self.prog, fid, block, v, fv_typ);
                 let id = crate::emit::emit(
                     self.func_mut(),
                     block,

@@ -1,0 +1,22 @@
+# Golden case: G115's range analysis over variables that `x op= c`, `x++` and
+# `range n` update. go/ssa gives each of them a constant operand (emitConv folds
+# it), so the range follows the operation; around a loop it unrolls the phi up
+# to MaxDepth and `x >>= 8` narrows to 0.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G115
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
