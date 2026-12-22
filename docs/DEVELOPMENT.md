@@ -121,7 +121,7 @@ golangci-lint / staticcheck が土台にしている `go/analysis` 相当:
 - Checker エンジン本体もほぼ完走（`check_files` 到達、宣言・式・文・呼び出し・組込・ジェネリクス
   end-to-end・importer・unused/dot/blank import・mono・sizes・version）。
 - **残**: D04（`any`-hijack; gotypesalias legacy・意図的非移植）、D07 の
-  多行 cycle 診断、D13 の `interfacePtrError` 詳細ヒント、D16 の
+  多行 cycle 診断（`mono.rs` は 2026-12-22 に済み）、D13 の `interfacePtrError` 詳細ヒント、D16 の
   gcexportdata バイナリローダ（→ 必要になったら個別タスク）。initorder /
   recording / util / D01/D02/D03/D10 は **R19 で完了**。
 

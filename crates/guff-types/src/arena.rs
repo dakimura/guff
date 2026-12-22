@@ -55,6 +55,11 @@ impl TypeId {
         TypeId(NonZeroU32::new(index as u32).expect("arena index never 0"))
     }
 
+    /// The 1-based arena index.
+    pub(crate) fn index(self) -> usize {
+        self.0.get() as usize
+    }
+
     /// Relocate an id when merging a worker overlay into a shared base (R25).
     /// Ids `<= base_len` point into the shared frozen base and are unchanged;
     /// worker-local ids (into the overlay) shift by `delta` elements.

@@ -15,7 +15,8 @@
 //! instantiation does.
 //!
 //! Every expectation was measured with go1.27.1's go/types (a small main that
-//! prints every `types.Error`; first line of each message).
+//! prints every `types.Error`; first line of each message); the positions
+//! of failed inferences are the compiler's, a call's `(`.
 
 use guff::parser::{parse_file, Mode};
 use guff::position::{FileSet, Pos};
@@ -299,10 +300,10 @@ func _() { k(g) }
     assert_eq!(
         errors(src),
         vec![
-            "8:9: in call to f, U (type Y) does not satisfy interface{M() invalid type} (wrong type for method M)",
-            "20:9: in call to g, P (type Z) does not satisfy interface{M() int} (missing method M)",
+            "8:10: in call to f, U (type Y) does not satisfy interface{M() invalid type} (wrong type for method M)",
+            "20:10: in call to g, P (type Z) does not satisfy interface{M() int} (missing method M)",
             "10:25: too many type arguments for type T2: have 2, want 1",
-            "24:12: in call to k, P (type Z) does not satisfy interface{M() int} (missing method M)",
+            "24:13: in call to k, P (type Z) does not satisfy interface{M() int} (missing method M)",
         ]
     );
 }
@@ -336,7 +337,7 @@ func _() { _ = f2[Y, int] }
     assert_eq!(
         errors(src),
         vec![
-            "10:9: in call to f2[Y], U (type Y) does not satisfy interface{M() invalid type} (wrong type for method M)",
+            "10:14: in call to f2[Y], U (type Y) does not satisfy interface{M() invalid type} (wrong type for method M)",
             "12:25: too many type arguments for type T2: have 2, want 1",
             "14:26: too many type arguments for type T2: have 2, want 1",
         ]

@@ -320,6 +320,7 @@ impl Checker {
             if base_tparams.len() == recv_tparams.len() {
                 let smap = make_subst_map(&base_tparams, &recv_tparams);
                 for (i, &recv_tp) in recv_tparams.iter().enumerate() {
+                    self.mono.record_canon(recv_tp, base_tparams[i]);
                     if let Some(b) = type_param_constraint(&self.types, base_tparams[i]) {
                         let nb = subst(
                             &mut self.types,

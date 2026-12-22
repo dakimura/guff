@@ -1,0 +1,19 @@
+# Golden case: errors about inferred type arguments. The compiler's syntax tree
+# puts a call at its opening parenthesis, where go/types has its start.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

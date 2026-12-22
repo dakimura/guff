@@ -15,6 +15,9 @@ of the run is dropped. guff rebuilds that text from its own type checker
 | `syntaxonly` | a type error under `fast` linters only: nothing is compiled, nothing reported | `typecheck-compile-syntaxonly` |
 | `parse` | a syntax error under `fast` linters only: the `go/parser` issue | `typecheck-parse-syntaxonly` |
 | `goversion` | version errors under `go 1.20` in go.mod, in files with and without `//go:build` (issue #350) | `typecheck-compile-goversion` |
+| `instcycletype`, `instcyclemethod` | unbounded recursive instantiation through a type and through generic methods | `typecheck-instcycle-type`, `typecheck-instcycle-method` |
+| `callposition` | constraint errors for inferred type arguments, reported at the call's `(` | `typecheck-call-position` |
+| `instvalid` | recursive generic types that compile, one of them with 5040 instances | `recursive-instances` |
 
 Not covered by a golden case, because guff does not phrase them: the
 compiler's own syntax-error line (printed besides the `go/parser` one when the

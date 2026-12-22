@@ -1,0 +1,24 @@
+# Golden case: recursive generic types that do compile. guff expands instances
+# eagerly and used to overflow the stack on them, so the findings after the
+# deep selectors are what this case is about.
+#
+# staticcheck and unused are left out: upstream's did not return within 40 s on a
+# type like U with a method.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

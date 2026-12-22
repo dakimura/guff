@@ -18,8 +18,11 @@
 //! A type argument that *does* unify with the core term but is outside the
 //! type set (`fcore(L{})`) is not step 2's business: `verify` reports it.
 //!
-//! Expected lines are go1.27.1's go/types output (source importer, module
-//! `example.com` with packages `q` and `p`), sorted by position.
+//! Expected lines are go1.27.5's `go build -gcflags=-e` output (module
+//! `example.com` with packages `q` and `p`), sorted by position. The messages
+//! are go/types' too; the positions of a call (its `(`) and of a function type
+//! used as a type argument (its `(` as well) are the compiler's, which is what
+//! golangci-lint prints.
 
 use guff::ast::File;
 use guff::parser::{parse_file, Mode};
@@ -144,29 +147,29 @@ fn infer_step2_failures_are_reported_with_their_cause() {
         .map(|(l, c, m)| format!("{}:{}: {}", l, c, m))
         .collect();
     let want = [
-        "38:2: in call to fm, X (type q.U) does not satisfy q.I (missing method M)",
-        "39:2: in call to fm, X (type q.T) does not satisfy q.I (method M has pointer receiver)",
-        "40:2: in call to fm, X (type q.W) does not satisfy q.I (wrong type for method M)\n\t\thave M(int)\n\t\twant M()",
-        "42:2: in call to fcore, X (type map[int]int) does not satisfy interface{[]int}",
-        "43:2: L does not satisfy interface{[]int} (possibly missing ~ for []int in interface{[]int})",
-        "44:2: in call to fcore, X (type []string) does not satisfy interface{[]int}",
-        "45:2: in call to ftil, X (type []string) does not satisfy interface{~[]int}",
-        "47:2: in call to ftil, X (type S) does not satisfy interface{~[]int}",
-        "48:2: in call to fmap, X (type []int) does not satisfy interface{map[int]int}",
-        "50:2: in call to fcl, X (type D) does not satisfy Cl[X] (wrong type for method Clone)\n\t\thave Clone() int\n\t\twant Clone() X",
-        "52:2: in call to fget, X (type q.U) does not satisfy q.Getter[V] (missing method Get)",
-        "53:2: in call to fpart[int], X (type []string) does not satisfy interface{~[]int}",
-        "54:2: in call to fpart, X (type []string) does not satisfy interface{~[]int}",
-        "55:2: in call to ap, X (type []string) does not satisfy interface{~[]int}",
-        "56:2: in call to two, X (type q.U) does not satisfy q.I (missing method M)",
+        "38:4: in call to fm, X (type q.U) does not satisfy q.I (missing method M)",
+        "39:4: in call to fm, X (type q.T) does not satisfy q.I (method M has pointer receiver)",
+        "40:4: in call to fm, X (type q.W) does not satisfy q.I (wrong type for method M)\n\t\thave M(int)\n\t\twant M()",
+        "42:7: in call to fcore, X (type map[int]int) does not satisfy interface{[]int}",
+        "43:7: L does not satisfy interface{[]int} (possibly missing ~ for []int in interface{[]int})",
+        "44:7: in call to fcore, X (type []string) does not satisfy interface{[]int}",
+        "45:6: in call to ftil, X (type []string) does not satisfy interface{~[]int}",
+        "47:6: in call to ftil, X (type S) does not satisfy interface{~[]int}",
+        "48:6: in call to fmap, X (type []int) does not satisfy interface{map[int]int}",
+        "50:5: in call to fcl, X (type D) does not satisfy Cl[X] (wrong type for method Clone)\n\t\thave Clone() int\n\t\twant Clone() X",
+        "52:6: in call to fget, X (type q.U) does not satisfy q.Getter[V] (missing method Get)",
+        "53:12: in call to fpart[int], X (type []string) does not satisfy interface{~[]int}",
+        "54:7: in call to fpart, X (type []string) does not satisfy interface{~[]int}",
+        "55:4: in call to ap, X (type []string) does not satisfy interface{~[]int}",
+        "56:5: in call to two, X (type q.U) does not satisfy q.I (missing method M)",
         "57:25: X (type []string) does not satisfy interface{~[]int}",
         "58:20: X (type q.U) does not satisfy q.I (missing method M)",
-        "59:2: in call to fg2, X (type q.G) does not satisfy q.Getter2[V] (missing method M)",
-        "60:2: in call to fg2v, X (type q.G) does not satisfy q.Getter2[V] (missing method M)",
+        "59:5: in call to fg2, X (type q.G) does not satisfy q.Getter2[V] (missing method M)",
+        "60:6: in call to fg2v, X (type q.G) does not satisfy q.Getter2[V] (missing method M)",
         "61:17: cannot use fr(q.U{}) (value of type int) as string value in variable declaration",
-        "61:17: in call to fr, X (type q.U) does not satisfy q.I (missing method M)",
-        "62:17: in call to frx, X (type q.U) does not satisfy q.I (missing method M)",
-        "63:2: in call to hc, Y (type q.U) does not satisfy q.I (missing method M)",
+        "61:19: in call to fr, X (type q.U) does not satisfy q.I (missing method M)",
+        "62:20: in call to frx, X (type q.U) does not satisfy q.I (missing method M)",
+        "63:4: in call to hc, Y (type q.U) does not satisfy q.I (missing method M)",
     ];
     assert_eq!(got, want);
 }

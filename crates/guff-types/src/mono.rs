@@ -28,21 +28,8 @@
 //! `check.mono`). The driver (`monomorph`) and the error report
 //! (`report_instance_loop`) are `Checker` methods because they emit
 //! diagnostics.
-//!
-//! **Deferred (D07-limited)**: object source positions are mostly `0` in this
-//! port, so `local_named_vertex`'s "declared before" position gate
-//! (`elem.pos < obj.pos`) finds no ambient type parameters — the
-//! locally-defined-type edge class therefore degrades to a no-op (it can miss
-//! some cycles, but never reports a false one). The direct type-parameter
-//! flow class — the common case, e.g. `func f[T any]() { f[*T]() }` — works.
-//! Also deferred: `record_canon` wiring at the generic-method receiver site
-//! (the canon map is built but never populated, so method type parameters get
-//! their own vertices = conservative), and the multi-line secondary-error
-//! detail (collapsed to a single message, matching this port's error policy).
 
 use crate::hash::HashMap;
-
-use guff::ast::Expr;
 
 use crate::alias::unalias_readonly;
 use crate::arena::{
@@ -83,12 +70,8 @@ pub struct MonoEdge {
     dst: usize,
     src: usize,
     weight: i64,
-    /// Source position of the instantiation. Retained for faithful porting:
-    /// Go positions each secondary cycle error at this `pos`. This port
-    /// collapses the cycle into a single primary message (see
-    /// `report_instance_loop`), and object positions are mostly `0` (D07), so
-    /// it is not yet read.
-    #[allow(dead_code)]
+    /// Source position of the instantiation, where `report_instance_loop`
+    /// reports this step of a cycle.
     pos: u32,
     typ: TypeId,
 }
@@ -100,8 +83,8 @@ pub struct MonoGraph {
     edges: Vec<MonoEdge>,
 
     /// Maps method-receiver type parameters to their receiver type's type
-    /// parameters (keyed/valued by `TypeParam` `TypeId`). Populated by
-    /// `record_canon` (currently unwired — see module docs).
+    /// parameters, and the fresh type parameters of an instance's generic
+    /// method to the declared ones (keyed/valued by `TypeParam` `TypeId`).
     canon: HashMap<TypeId, TypeId>,
 
     /// Maps a defined type or (canonical) type parameter `TypeName` to its
@@ -118,33 +101,12 @@ impl MonoGraph {
     }
 
     /// Records that the given type parameters were instantiated with the
-    /// corresponding type arguments (Go's `recordInstance`). `xlist` is the
-    /// explicit type-argument expression list (empty for inferred calls); it
-    /// is used only to pick a better error position.
+    /// corresponding type arguments (Go's `recordInstance`). `positions` are
+    /// those of the explicit type-argument expressions (empty for inferred
+    /// calls; the constraint check runs deferred, when the AST borrow is
+    /// gone); they are used only to pick a better error position.
     #[allow(clippy::too_many_arguments)]
     pub fn record_instance(
-        &mut self,
-        types: &TypeArena,
-        objects: &ObjectArena,
-        scopes: &ScopeArena,
-        packages: &PackageArena,
-        pkg: PackageId,
-        pos: u32,
-        tparams: &[TypeId],
-        targs: &[TypeId],
-        xlist: &[Expr],
-    ) {
-        let positions: Vec<u32> = xlist.iter().map(|e| e.pos().0 as u32).collect();
-        self.record_instance_at(
-            types, objects, scopes, packages, pkg, pos, tparams, targs, &positions,
-        );
-    }
-
-    /// Same, for callers that no longer hold the argument expressions — the
-    /// deferred constraint check in `typexpr.rs` runs after the AST borrow is
-    /// gone, so it carries the positions instead.
-    #[allow(clippy::too_many_arguments)]
-    pub fn record_instance_at(
         &mut self,
         types: &TypeArena,
         objects: &ObjectArena,
@@ -185,17 +147,13 @@ impl MonoGraph {
             return;
         }
 
-        // The destination vertex (the type parameter being instantiated) is
-        // fixed for the whole walk of `targ`.
-        let dst = self.type_param_vertex(types, tpar);
-
         // Recursively walk the type argument to find any defined types or
         // type parameters that flow into `tpar`.
-        self.do_walk(types, objects, scopes, packages, pkg, pos, dst, targ, targ);
+        self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, targ, targ);
     }
 
-    /// Walk helper for `assign`'s `do` closure. `dst` is the vertex of the
-    /// type parameter being instantiated; `targ` is the original (top-level)
+    /// Walk helper for `assign`'s `do` closure. `tpar` is the type
+    /// parameter being instantiated; `targ` is the original (top-level)
     /// type argument used for the weight-0 self-flow comparison.
     #[allow(clippy::too_many_arguments)]
     fn do_walk(
@@ -206,7 +164,7 @@ impl MonoGraph {
         packages: &PackageArena,
         pkg: PackageId,
         pos: u32,
-        dst: usize,
+        tpar: TypeId,
         typ: TypeId,
         targ: TypeId,
     ) {
@@ -214,49 +172,49 @@ impl MonoGraph {
         match types.get(typ) {
             TypeData::TypeParam(_) => {
                 let src = self.type_param_vertex(types, typ);
-                self.flow(dst, src, typ, targ, pos);
+                self.flow(types, tpar, src, typ, targ, pos);
             }
             TypeData::Named(_) => {
                 let origin = named_origin(types, typ);
                 let src = self.local_named_vertex(types, objects, scopes, packages, pkg, origin);
                 if src >= 0 {
-                    self.flow(dst, src as usize, typ, targ, pos);
+                    self.flow(types, tpar, src as usize, typ, targ, pos);
                 }
                 // Walk the type arguments.
                 let targs: Vec<TypeId> = named_type_args(types, typ)
                     .map(|tl| tl.list().to_vec())
                     .unwrap_or_default();
                 for t in targs {
-                    self.do_walk(types, objects, scopes, packages, pkg, pos, dst, t, targ);
+                    self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, t, targ);
                 }
             }
             TypeData::Array(_) => {
                 let e = array_elem(types, typ);
-                self.do_walk(types, objects, scopes, packages, pkg, pos, dst, e, targ);
+                self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, e, targ);
             }
             TypeData::Basic(_) => { /* ok — no flow */ }
             TypeData::Chan(_) => {
                 let e = chan_elem(types, typ);
-                self.do_walk(types, objects, scopes, packages, pkg, pos, dst, e, targ);
+                self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, e, targ);
             }
             TypeData::Map(_) => {
                 let k = map_key(types, typ);
                 let v = map_elem(types, typ);
-                self.do_walk(types, objects, scopes, packages, pkg, pos, dst, k, targ);
-                self.do_walk(types, objects, scopes, packages, pkg, pos, dst, v, targ);
+                self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, k, targ);
+                self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, v, targ);
             }
             TypeData::Pointer(_) => {
                 let e = pointer_elem(types, typ);
-                self.do_walk(types, objects, scopes, packages, pkg, pos, dst, e, targ);
+                self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, e, targ);
             }
             TypeData::Slice(_) => {
                 let e = slice_elem(types, typ);
-                self.do_walk(types, objects, scopes, packages, pkg, pos, dst, e, targ);
+                self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, e, targ);
             }
             TypeData::Interface(_) => {
                 for m in interface_methods_ro(types, typ) {
                     if let Some(mt) = m.typ(objects) {
-                        self.do_walk(types, objects, scopes, packages, pkg, pos, dst, mt, targ);
+                        self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, mt, targ);
                     }
                 }
             }
@@ -268,7 +226,7 @@ impl MonoGraph {
                             let v = tuple_at(types, tup, i);
                             if let Some(vt) = v.typ(objects) {
                                 self.do_walk(
-                                    types, objects, scopes, packages, pkg, pos, dst, vt, targ,
+                                    types, objects, scopes, packages, pkg, pos, tpar, vt, targ,
                                 );
                             }
                         }
@@ -280,7 +238,7 @@ impl MonoGraph {
                 for i in 0..n {
                     let f = struct_field(types, typ, i);
                     if let Some(ft) = f.typ(objects) {
-                        self.do_walk(types, objects, scopes, packages, pkg, pos, dst, ft, targ);
+                        self.do_walk(types, objects, scopes, packages, pkg, pos, tpar, ft, targ);
                     }
                 }
             }
@@ -290,10 +248,21 @@ impl MonoGraph {
         }
     }
 
-    /// Adds an edge from `src` into `dst`, with weight 0 if `typ` *is* the
+    /// Adds an edge from `src` into `tpar`, with weight 0 if `typ` *is* the
     /// original type argument `targ`, else weight 1 (Go's `flow` closure).
-    fn flow(&mut self, dst: usize, src: usize, typ: TypeId, targ: TypeId, pos: u32) {
+    /// `tpar` gets its vertex only here: the number of vertices decides where
+    /// `monomorph` finds a cycle, and so what is reported.
+    fn flow(
+        &mut self,
+        types: &TypeArena,
+        tpar: TypeId,
+        src: usize,
+        typ: TypeId,
+        targ: TypeId,
+        pos: u32,
+    ) {
         let weight = if typ == targ { 0 } else { 1 };
+        let dst = self.type_param_vertex(types, tpar);
         self.add_edge(dst, src, weight, pos, targ);
     }
 
@@ -361,7 +330,7 @@ impl MonoGraph {
                     });
                 }
                 let tpv = self.type_param_vertex(types, et);
-                self.add_edge(idx as usize, tpv, 1, elem.pos(objects), et);
+                self.add_edge(idx as usize, tpv, 1, obj_pos, et);
             }
             scope_opt = s.parent();
         }
@@ -415,6 +384,32 @@ fn interface_methods_ro(types: &TypeArena, id: TypeId) -> Vec<ObjectId> {
 }
 
 impl Checker {
+    /// Adds a verified instantiation to the flow graph (Go's
+    /// `check.mono.recordInstance(check.pkg, …)`).
+    pub(crate) fn record_mono_instance(
+        &mut self,
+        pos: u32,
+        tparams: &[TypeId],
+        targs: &[TypeId],
+        positions: &[u32],
+    ) {
+        // Go's `subst` records these as it makes them.
+        for (fresh, tpar) in self.ctxt.fresh_tparams.drain(..) {
+            self.mono.record_canon(fresh, tpar);
+        }
+        self.mono.record_instance(
+            &self.types,
+            &self.objects,
+            &self.scopes,
+            &self.packages,
+            self.pkg,
+            pos,
+            tparams,
+            targs,
+            positions,
+        );
+    }
+
     /// Detects unbounded instantiation cycles using a variant of
     /// Bellman-Ford (Go's `monomorph`). Instead of always running `|V|`
     /// iterations, it runs until a fixed point or until it finds a path of
@@ -452,8 +447,8 @@ impl Checker {
     }
 
     /// Reports an instantiation cycle ending at vertex `v` (Go's
-    /// `reportInstanceLoop`). The multi-line secondary detail is collapsed
-    /// into a single message, matching this port's simplified error policy.
+    /// `reportInstanceLoop`). As in go/types, each step of the cycle is an
+    /// error of its own whose message starts with a tab.
     fn report_instance_loop(&mut self, mut v: usize) {
         let n = self.mono.vertices.len();
         let mut stack: Vec<usize> = Vec::new();
@@ -473,11 +468,9 @@ impl Checker {
             stack.remove(0);
         }
 
-        // Build the (single-line) message: the cycle head plus each step.
         let obj0 = self.mono.vertices[v].obj;
-        let obj0_name = obj0.name(&self.objects).to_string();
-        let mut parts: Vec<String> = Vec::new();
         let pos0 = obj0.pos(&self.objects);
+        self.error(pos0, Code::InvalidInstanceCycle, "instantiation cycle:");
 
         for &sv in &stack {
             let pre = self.mono.vertices[sv].pre;
@@ -489,15 +482,12 @@ impl Checker {
                 TypeKind::Named => "implicitly parameterized by",
                 _ => "instantiated as",
             };
-            parts.push(format!("{} {} {}", obj_name, kind, typ_str));
+            self.push_error(
+                edge.pos,
+                Code::InvalidInstanceCycle,
+                format!("\t{obj_name} {kind} {typ_str}"),
+            );
         }
-
-        let msg = if parts.is_empty() {
-            format!("instantiation cycle: {}", obj0_name)
-        } else {
-            format!("instantiation cycle: {} ({})", obj0_name, parts.join("; "))
-        };
-        self.error(pos0, Code::InvalidInstanceCycle, msg);
     }
 }
 

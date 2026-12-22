@@ -17,7 +17,7 @@
 //! `(origin TypeId, type args Vec<TypeId>)`. No string hashing needed —
 //! and instance lookup is `O(args.len())` instead of `O(hash) + bucket`.
 
-use crate::hash::HashMap;
+use crate::hash::{HashMap, HashSet};
 
 use crate::arena::TypeId;
 
@@ -34,6 +34,16 @@ use crate::arena::TypeId;
 pub struct Context {
     /// `(origin, targs)` → instance TypeId.
     instances: HashMap<(TypeId, Vec<TypeId>), TypeId>,
+    /// The expansion of an instance in progress, with every instance it leads
+    /// to (see [`crate::instantiate`]'s `expand_named`).
+    pub(crate) expansion: Option<Box<crate::instantiate::Expansion>>,
+    /// Instances left without an underlying because their expansion does not
+    /// end (`type U[P any] struct{ u *U[U[P]] }`).
+    pub(crate) unexpanded: HashSet<TypeId>,
+    /// Fresh method type parameters made by [`crate::subst`], with the ones
+    /// they stand in for: go/types' `check.mono.recordCanon(ftp, tp)`. The
+    /// checker moves them to its `MonoGraph`.
+    pub(crate) fresh_tparams: Vec<(TypeId, TypeId)>,
 }
 
 impl Context {

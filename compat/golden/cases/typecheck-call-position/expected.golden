@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-call-position
+# Produced by running golangci-lint on compat/golden/cases/typecheck-call-position/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+callposition.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-call-position\n./callposition.go:12:3: string does not satisfy ~int (string missing in ~int)\n./callposition.go:13:11: in call to h[string], T (type string) does not satisfy ~int\n./callposition.go:14:3: string does not satisfy ~int (string missing in ~int)
