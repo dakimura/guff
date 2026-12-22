@@ -1,0 +1,21 @@
+# Golden case: gosec's `GetString` / `GetStringRecursive` give a literal's
+# value, not its spelling. creds/ is G101 (length, 16-byte cut, entropy, secret
+# patterns; crlf.go has raw strings with carriage returns), query/ is G201 and
+# G202 (including how a format string is joined), addr/ is G102 and G303.
+version: "2"
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G101
+        - G102
+        - G201
+        - G202
+        - G303
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

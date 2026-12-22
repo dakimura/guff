@@ -53,7 +53,7 @@ struct Tag {
 /// Not ported: a key is kept as bytes upstream, so an escaped non-UTF-8 key
 /// byte in a double-quoted tag (`"\xff:\"a\""`) is printed raw there and as
 /// U+FFFD here; a `String` message cannot hold it.
-fn go_unquote_bytes(s: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn go_unquote_bytes(s: &[u8]) -> Option<Vec<u8>> {
     if s.len() < 2 {
         return None;
     }

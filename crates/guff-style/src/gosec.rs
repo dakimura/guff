@@ -456,8 +456,9 @@ const G101_SECRET_PATTERNS: &[SecretPattern] = &[
         re: r"key-[0-9a-zA-Z]{32}",
     },
     SecretPattern {
+        // Go's `\s` is these five characters; the `regex` crate's is Unicode.
         name: "Password in URL",
-        re: r#"[a-zA-Z]{3,10}://[a-zA-Z0-9.\-_+]{1,64}:[a-zA-Z0-9.\-_!$%&*+=^()]{1,128}@[a-zA-Z0-9.\-_]+(:[0-9]+)?(/[^"'\s]*)?(["'\s]|$)"#,
+        re: r#"[a-zA-Z]{3,10}://[a-zA-Z0-9.\-_+]{1,64}:[a-zA-Z0-9.\-_!$%&*+=^()]{1,128}@[a-zA-Z0-9.\-_]+(:[0-9]+)?(/[^"'\t\n\f\r ]*)?(["'\t\n\f\r ]|$)"#,
     },
     SecretPattern {
         name: "Slack Webhook",
@@ -671,13 +672,24 @@ fn unquote_import(lit: &str) -> &str {
     lit.trim().trim_matches('"').trim_matches('`')
 }
 
+/// `strconv.Unquote` of a string literal's spelling, as text for a regular
+/// expression: a byte that is not UTF-8 reads as U+FFFD, as Go's `regexp` reads
+/// it. [`string_lit_bytes`] has the bytes, for what is measured in them.
 pub(crate) fn unquote_string_lit(value: &str) -> Option<String> {
-    let v = value.trim();
-    if (v.starts_with('"') && v.ends_with('"')) || (v.starts_with('`') && v.ends_with('`')) {
-        Some(v[1..v.len() - 1].to_string())
-    } else {
-        None
-    }
+    crate::tagalign::go_unquote_bytes(value.as_bytes()).map(bytes_to_text)
+}
+
+/// Every byte that is not part of a character is one U+FFFD;
+/// `String::from_utf8_lossy` makes one of a whole truncated sequence.
+fn bytes_to_text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).unwrap_or_else(|e| {
+        let mut out = String::new();
+        for chunk in e.as_bytes().utf8_chunks() {
+            out.push_str(chunk.valid());
+            out.extend(chunk.invalid().iter().map(|_| char::REPLACEMENT_CHARACTER));
+        }
+        out
+    })
 }
 
 fn cut_vendor(path: &str) -> &str {
@@ -984,8 +996,9 @@ fn g201_concat_string(pass: &Pass<'_>, file: &File, e: &Expr) -> Option<String> 
                 traverse(pass, file, &b.x, out) && traverse(pass, file, &b.y, out)
             }
             Expr::Ident(id) => {
-                // `GetIdentStringValuesRecursive`: the string values the
-                // identifier's declaration assigns.
+                // `GetIdentStringValuesRecursive`: `GetStringRecursive` of
+                // every value of the identifier's declaration. One that is not
+                // a literal is the empty string, and still counts.
                 let Some(obj) = code::object_of(pass, id) else {
                     return false;
                 };
@@ -998,14 +1011,10 @@ fn g201_concat_string(pass: &Pass<'_>, file: &File, e: &Expr) -> Option<String> 
                     Some(G202Decl::Values(v)) => v,
                     _ => return false,
                 };
-                let mut any = false;
                 for v in values {
-                    if let Some(s) = string_lit_from_expr(v) {
-                        out.push_str(&s);
-                        any = true;
-                    }
+                    out.push_str(&g202_string_recursive(v));
                 }
-                any
+                !values.is_empty()
             }
             _ => false,
         }
@@ -1143,10 +1152,10 @@ fn check_g201_call(
 ///
 /// That last part is the load-bearing half: `"SELECT a FROM t WHERE " + where`
 /// reduces to `"SELECT a FROM t WHERE "`, which is what makes the SQL pattern
-/// match on a query whose tainted part is unknowable.
+/// match on a query whose tainted part is unknowable. Parentheses are such a
+/// leaf: upstream does not look inside them.
 fn g202_string_recursive(expr: &Expr) -> String {
     match expr {
-        Expr::ParenExpr(inner) => g202_string_recursive(&inner.x),
         Expr::BinaryExpr(b) => {
             let mut out = g202_string_recursive(&b.x);
             out.push_str(&g202_string_recursive(&b.y));
@@ -1412,26 +1421,28 @@ impl G101Rt {
     }
 
     /// Upstream gates every G101 report on `ignoreEntropy || isHighEntropyString`.
-    fn entropy_ok(&self, s: &str) -> bool {
+    fn entropy_ok(&self, s: &[u8]) -> bool {
         self.ignore_entropy || self.is_high_entropy_string(s)
     }
 
-    fn is_high_entropy_string(&self, s: &str) -> bool {
+    fn is_high_entropy_string(&self, s: &[u8]) -> bool {
         if s.len() < self.min_entropy_length {
             return false;
         }
         // Empty is zero bits, which an `entropy_threshold` of 0 accepts.
-        let truncated = truncate_bytes(s, self.truncate);
+        // `truncate(str, n)` slices bytes, inside a character if it falls there.
+        let truncated = &s[..s.len().min(self.truncate)];
         let total = crate::zxcvbn::entropy(truncated);
         let per_char = total / truncated.len() as f64;
         total >= self.entropy_threshold
             || (total >= self.entropy_threshold / 2.0 && per_char >= self.per_char_threshold)
     }
 
-    fn is_secret_pattern(&self, s: &str) -> Option<&'static str> {
+    fn is_secret_pattern(&self, s: &[u8]) -> Option<&'static str> {
         if s.len() < self.min_entropy_length {
             return None;
         }
+        let s = &*String::from_utf8_lossy(s);
         for (i, re) in g101_secret_regexes().iter().enumerate() {
             if re.1.is_match(s) {
                 return Some(G101_SECRET_PATTERNS[i].name);
@@ -1456,25 +1467,6 @@ fn g101_secret_regexes() -> &'static [(String, Regex)] {
     })
 }
 
-/// `truncate(s, n)`: the first `n` **bytes**, as gosec takes them.
-///
-/// Go slices bytes and does not care whether the cut lands inside a character;
-/// `&str` does, so a cut that would split one steps back to the boundary. Only
-/// a credential whose first 16 bytes contain a multi-byte character can tell
-/// the difference, and the entropy either side of it stays on the same side of
-/// gosec's thresholds (measured over 20k corpus strings: 4 differ in value,
-/// none in verdict).
-fn truncate_bytes(s: &str, n: usize) -> &str {
-    if s.len() <= n {
-        return s;
-    }
-    let mut end = n;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
-}
-
 fn report_g101(
     pending: &mut Vec<(u32, u32, String)>,
     pos: u32,
@@ -1494,7 +1486,7 @@ fn check_cred_value(
     pos: u32,
     end: u32,
     name_matched: bool,
-    value: &str,
+    value: &[u8],
 ) -> bool {
     if name_matched {
         if rt.entropy_ok(value) {
@@ -1545,7 +1537,7 @@ fn check_g101_assign(rt: &G101Rt, assign: &AssignStmt, pending: &mut Vec<(u32, u
         let name_matched = rt.cred_name_match(&ident.name);
         if name_matched {
             for rhs in &assign.rhs {
-                if let Some(val) = string_lit_from_expr(rhs) {
+                if let Some(val) = string_lit_bytes(rhs) {
                     if check_cred_value(rt, pending, assign_pos(assign), node_end(NodeRef::AssignStmt(assign)).0 as u32, true, &val) {
                         return;
                     }
@@ -1553,7 +1545,7 @@ fn check_g101_assign(rt: &G101Rt, assign: &AssignStmt, pending: &mut Vec<(u32, u
             }
         }
         for rhs in &assign.rhs {
-            if let Some(val) = string_lit_from_expr(rhs) {
+            if let Some(val) = string_lit_bytes(rhs) {
                 if check_cred_value(rt, pending, assign_pos(assign), node_end(NodeRef::AssignStmt(assign)).0 as u32, false, &val) {
                     return;
                 }
@@ -1574,14 +1566,14 @@ fn check_g101_value_spec(rt: &G101Rt, spec: &ValueSpec, pending: &mut Vec<(u32, 
         } else {
             spec.values.len() - 1
         };
-        if let Some(val) = string_lit_from_expr(&spec.values[idx]) {
+        if let Some(val) = string_lit_bytes(&spec.values[idx]) {
             if check_cred_value(rt, pending, pos, end, true, &val) {
                 return;
             }
         }
     }
     for value in &spec.values {
-        if let Some(val) = string_lit_from_expr(value) {
+        if let Some(val) = string_lit_bytes(value) {
             if check_cred_value(rt, pending, pos, end, false, &val) {
                 return;
             }
@@ -1605,7 +1597,7 @@ fn check_g101_equality(rt: &G101Rt, bin: &BinaryExpr, pending: &mut Vec<(u32, u3
     };
     if let Some(ident) = ident {
         if rt.cred_name_match(&ident.name) {
-            if let Some(val) = string_lit_from_expr(value_node) {
+            if let Some(val) = string_lit_bytes(value_node) {
                 if check_cred_value(rt, pending, pos, end, true, &val) {
                     return;
                 }
@@ -1614,16 +1606,11 @@ fn check_g101_equality(rt: &G101Rt, bin: &BinaryExpr, pending: &mut Vec<(u32, u3
     }
 
     let lit = match (bin.x.as_ref(), bin.y.as_ref()) {
-        (Expr::BasicLit(lit), _) if lit.kind == Some(Token::STRING) => Some(lit),
-        (_, Expr::BasicLit(lit)) if lit.kind == Some(Token::STRING) => Some(lit),
-        _ => None,
+        (x @ Expr::BasicLit(_), _) => x,
+        (_, y) => y,
     };
-    if let Some(lit) = lit {
-        if let Some(val) = unquote_string_lit(&lit.value) {
-            if check_cred_value(rt, pending, pos, end, false, &val) {
-                return;
-            }
-        }
+    if let Some(val) = string_lit_bytes(lit) {
+        check_cred_value(rt, pending, pos, end, false, &val);
     }
 }
 
@@ -1650,13 +1637,13 @@ fn check_g101_composite(rt: &G101Rt, lit: &CompositeLit, pending: &mut Vec<(u32,
             }
         }
         if matched_key {
-            if let Some(val) = string_lit_from_expr(kv.value.as_ref()) {
+            if let Some(val) = string_lit_bytes(kv.value.as_ref()) {
                 if check_cred_value(rt, pending, pos, end, true, &val) {
                     return;
                 }
             }
         }
-        if let Some(val) = string_lit_from_expr(kv.value.as_ref()) {
+        if let Some(val) = string_lit_bytes(kv.value.as_ref()) {
             if check_cred_value(rt, pending, pos, end, false, &val) {
                 return;
             }
@@ -1688,11 +1675,19 @@ fn check_g101(
     }
 }
 
-fn string_lit_from_expr(expr: &Expr) -> Option<String> {
+/// `gosec.GetString`: the value of a string literal, and of nothing else.
+fn string_lit_bytes(expr: &Expr) -> Option<Vec<u8>> {
     match expr {
-        Expr::BasicLit(lit) if lit.kind == Some(Token::STRING) => unquote_string_lit(&lit.value),
+        Expr::BasicLit(lit) if lit.kind == Some(Token::STRING) => {
+            crate::tagalign::go_unquote_bytes(lit.value.as_bytes())
+        }
         _ => None,
     }
+}
+
+/// [`string_lit_bytes`] as text.
+fn string_lit_from_expr(expr: &Expr) -> Option<String> {
+    string_lit_bytes(expr).map(bytes_to_text)
 }
 
 fn is_resolvable_literal(expr: &Expr) -> bool {
@@ -5938,17 +5933,17 @@ mod tests {
     #[test]
     fn g101_entropy_flags_hex_password_not_secret() {
         let rt = G101Rt::new(&crate::options::G101Options::default());
-        assert!(rt.is_high_entropy_string("f62e5bcda4fae4f82370da0c6f20697b8f8447ef"));
-        assert!(!rt.is_high_entropy_string("secret"));
+        assert!(rt.is_high_entropy_string(b"f62e5bcda4fae4f82370da0c6f20697b8f8447ef"));
+        assert!(!rt.is_high_entropy_string(b"secret"));
         assert!(rt.cred_name_match("password"));
         assert!(rt.cred_name_match("apiKey"));
         assert!(!rt.cred_name_match("username"));
         assert_eq!(
-            rt.is_secret_pattern("AKIAI44QH8DHBEXAMPLE"),
+            rt.is_secret_pattern(b"AKIAI44QH8DHBEXAMPLE"),
             Some("AWS API Key")
         );
         assert_eq!(
-            rt.is_secret_pattern("ghp_iR54dhCYg9Tfmoywi9xLmmKZrrnAw438BYh3"),
+            rt.is_secret_pattern(b"ghp_iR54dhCYg9Tfmoywi9xLmmKZrrnAw438BYh3"),
             Some("GitHub personal access token")
         );
     }
@@ -5966,8 +5961,16 @@ mod tests {
     }
 
     #[test]
+    fn a_literal_reads_as_one_replacement_character_per_invalid_byte() {
+        let read = |lit: &str| unquote_string_lit(lit).unwrap();
+        assert_eq!(read(r#""pa\xe3\x81ss""#), "pa\u{fffd}\u{fffd}ss");
+        assert_eq!(read(r#""\xe3\x81\x82""#), "\u{3042}");
+        assert_eq!(read(r"`\x41`"), r"\x41");
+    }
+
+    #[test]
     fn g101_ignore_entropy_skips_the_gate() {
-        let low_entropy = "aaaaaaaaaaaaaaaa";
+        let low_entropy = b"aaaaaaaaaaaaaaaa";
         let strict = G101Rt::new(&crate::options::G101Options::default());
         assert!(!strict.entropy_ok(low_entropy));
         let relaxed = G101Rt::new(&crate::options::G101Options {
@@ -5979,7 +5982,7 @@ mod tests {
 
     #[test]
     fn g101_entropy_threshold_is_configurable() {
-        let value = "f62e5bcda4fae4f82370da0c6f20697b8f8447ef";
+        let value = b"f62e5bcda4fae4f82370da0c6f20697b8f8447ef";
         assert!(G101Rt::new(&crate::options::G101Options::default()).is_high_entropy_string(value));
         let strict = G101Rt::new(&crate::options::G101Options {
             entropy_threshold: 1_000.0,
