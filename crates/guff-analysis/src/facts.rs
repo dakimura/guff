@@ -4,12 +4,13 @@
 //! On-disk encoding lives in [`crate::fact_codec`].
 
 use std::any::{Any, TypeId};
+use std::sync::Arc;
 
 use guff_types::arena::{ObjectId, PackageId};
 use rustc_hash::FxHashMap;
 use serde_json::{json, Value};
 
-use crate::fact_codec::register_fact_decoder;
+use crate::fact_codec::{register_fact_decoder, WireFact};
 
 /// Identifies a concrete fact type (Go's `reflect.TypeOf(fact)`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -36,7 +37,7 @@ pub trait Fact: Any + Send + Sync {
     /// Stable name used in the persistent facts cache (golangci gob type key).
     fn type_name(&self) -> &'static str;
 
-    /// JSON payload for [`crate::fact_codec::EncodedFact`].
+    /// JSON payload of a persisted [`WireFact`].
     fn encode_payload(&self) -> Value;
 }
 
@@ -52,11 +53,28 @@ pub struct ObjectFact {
     pub fact: Box<dyn Fact>,
 }
 
+/// A fact in a [`FactStore`], by where it came from.
+pub(crate) enum StoredFact {
+    /// Exported by the pass that owns the store.
+    Own(Box<dyn Fact>),
+    /// Brought by a dependency, and handed on to importers as it is.
+    Inherited(Arc<WireFact>),
+}
+
+impl StoredFact {
+    fn fact(&self) -> &dyn Fact {
+        match self {
+            Self::Own(fact) => &**fact,
+            Self::Inherited(wire) => &*wire.fact,
+        }
+    }
+}
+
 /// In-memory fact store for a single analysis pass.
 #[derive(Default)]
 pub struct FactStore {
-    object_facts: FxHashMap<(FactTypeId, ObjectId), Box<dyn Fact>>,
-    package_facts: FxHashMap<(FactTypeId, PackageId), Box<dyn Fact>>,
+    object_facts: FxHashMap<(FactTypeId, ObjectId), StoredFact>,
+    package_facts: FxHashMap<(FactTypeId, PackageId), StoredFact>,
 }
 
 impl FactStore {
@@ -69,7 +87,7 @@ impl FactStore {
         let Some(stored) = self.object_facts.get(&(id, object)) else {
             return false;
         };
-        let Some(val) = stored.as_any().downcast_ref::<F>() else {
+        let Some(val) = stored.fact().as_any().downcast_ref::<F>() else {
             return false;
         };
         *fact = val.clone();
@@ -78,7 +96,7 @@ impl FactStore {
 
     pub fn export_object_fact(&mut self, object: ObjectId, fact: Box<dyn Fact>) {
         let id = fact.fact_type_id();
-        self.object_facts.insert((id, object), fact);
+        self.object_facts.insert((id, object), StoredFact::Own(fact));
     }
 
     pub fn import_package_fact<F: Fact + Clone>(
@@ -90,7 +108,7 @@ impl FactStore {
         let Some(stored) = self.package_facts.get(&(id, package)) else {
             return false;
         };
-        let Some(val) = stored.as_any().downcast_ref::<F>() else {
+        let Some(val) = stored.fact().as_any().downcast_ref::<F>() else {
             return false;
         };
         *fact = val.clone();
@@ -99,19 +117,35 @@ impl FactStore {
 
     pub fn export_package_fact(&mut self, package: PackageId, fact: Box<dyn Fact>) {
         let id = fact.fact_type_id();
-        self.package_facts.insert((id, package), fact);
+        self.package_facts.insert((id, package), StoredFact::Own(fact));
     }
 
-    /// [`Self::export_object_fact`] that leaves a fact already stored alone.
-    pub(crate) fn inherit_object_fact(&mut self, object: ObjectId, fact: Box<dyn Fact>) {
-        let id = fact.fact_type_id();
-        self.object_facts.entry((id, object)).or_insert(fact);
+    /// Take over a dependency's fact, unless the object already has one.
+    pub(crate) fn inherit_object_fact(&mut self, object: ObjectId, wire: &Arc<WireFact>) {
+        self.object_facts
+            .entry((wire.fact.fact_type_id(), object))
+            .or_insert_with(|| StoredFact::Inherited(Arc::clone(wire)));
     }
 
-    /// [`Self::export_package_fact`] that leaves a fact already stored alone.
-    pub(crate) fn inherit_package_fact(&mut self, package: PackageId, fact: Box<dyn Fact>) {
-        let id = fact.fact_type_id();
-        self.package_facts.entry((id, package)).or_insert(fact);
+    /// Take over a dependency's fact, unless the package already has one.
+    pub(crate) fn inherit_package_fact(&mut self, package: PackageId, wire: &Arc<WireFact>) {
+        self.package_facts
+            .entry((wire.fact.fact_type_id(), package))
+            .or_insert_with(|| StoredFact::Inherited(Arc::clone(wire)));
+    }
+
+    /// The facts themselves: about objects, then about packages.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn into_facts(
+        self,
+    ) -> (
+        impl Iterator<Item = (ObjectId, StoredFact)>,
+        impl Iterator<Item = (PackageId, StoredFact)>,
+    ) {
+        (
+            self.object_facts.into_iter().map(|((_, o), f)| (o, f)),
+            self.package_facts.into_iter().map(|((_, p), f)| (p, f)),
+        )
     }
 
     pub fn all_object_facts(&self) -> Vec<ObjectFact> {
@@ -119,7 +153,7 @@ impl FactStore {
             .iter()
             .map(|((_, object), fact)| ObjectFact {
                 object: *object,
-                fact: fact.clone_fact(),
+                fact: fact.fact().clone_fact(),
             })
             .collect()
     }
@@ -129,7 +163,7 @@ impl FactStore {
             .iter()
             .map(|((_, package), fact)| PackageFact {
                 package: *package,
-                fact: fact.clone_fact(),
+                fact: fact.fact().clone_fact(),
             })
             .collect()
     }
@@ -138,14 +172,14 @@ impl FactStore {
     pub(crate) fn object_facts(&self) -> impl Iterator<Item = (ObjectId, &dyn Fact)> {
         self.object_facts
             .iter()
-            .map(|((_, object), fact)| (*object, &**fact))
+            .map(|((_, object), fact)| (*object, fact.fact()))
     }
 
     /// [`Self::all_package_facts`] without copying the facts.
     pub(crate) fn package_facts(&self) -> impl Iterator<Item = (PackageId, &dyn Fact)> {
         self.package_facts
             .iter()
-            .map(|((_, package), fact)| (*package, &**fact))
+            .map(|((_, package), fact)| (*package, fact.fact()))
     }
 
     pub fn is_empty(&self) -> bool {

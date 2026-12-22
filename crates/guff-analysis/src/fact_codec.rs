@@ -1,49 +1,82 @@
-//! Serializable analysis facts (wire format + codec registry).
+//! Facts on their way from a package to its importers, and their persistent form.
 //!
-//! Complements the in-memory [`super::FactStore`] with a stable encoding used
-//! by the runner's persistent facts cache (golangci `runner_action_cache.go`).
+//! Complements the in-memory [`super::FactStore`] with an encoding used by the
+//! runner's persistent facts cache (golangci `runner_action_cache.go`).
 //! Object identity is `(pkg_path, objectpath)`; package facts use an empty
 //! objectpath.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::{OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use guff_packages::TypecheckArtifacts;
 use guff_types::arena::{ObjectData, ObjectId, PackageId};
 use guff_types::{objectpath_object, signature_recv, ObjectPathEncoder, VarKind};
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::facts::StoredFact;
 use super::{Fact, FactStore};
 
-/// One fact on disk / across arena boundaries.
+/// One fact as importers receive it: named by paths, so it means the same in
+/// every arena.
 ///
-/// Equivalent to golangci-lint's `goanalysis.Fact`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct EncodedFact {
-    /// Import path of the owning package. Empty means "the package that
-    /// produced this cache entry" (golangci backward-compat convention).
-    #[serde(default)]
-    pub pkg_path: String,
-    /// Non-empty only for object facts ([`objectpath_for`] relative to the
-    /// owning package). Empty = package fact.
-    #[serde(default)]
+/// Equivalent to golangci-lint's `goanalysis.Fact`. It is made once, by the
+/// package that exports the fact (or when that is read from the cache), and
+/// every package it reaches shares it: facts hold nothing arena-specific, so
+/// there is nothing to translate on the way (V9-119).
+pub struct WireFact {
+    /// Import path of the owning package.
+    pub pkg_path: Arc<str>,
+    /// Non-empty only for object facts (objectpath relative to the owning
+    /// package). Empty = package fact.
     pub object_path: String,
-    /// Stable fact type name (see [`Fact::type_name`]).
-    pub fact_type: Cow<'static, str>,
-    /// JSON payload produced by [`Fact::encode_payload`].
-    pub payload: Value,
+    pub fact: Box<dyn Fact>,
+}
+
+impl WireFact {
+    /// The persistent form: `[package path, object path, fact type, payload]`.
+    pub fn to_json(&self) -> Option<Vec<u8>> {
+        serde_json::to_vec(&(
+            &*self.pkg_path,
+            &self.object_path,
+            self.fact.type_name(),
+            self.fact.encode_payload(),
+        ))
+        .ok()
+    }
+
+    /// Reads [`Self::to_json`] back; `None` when the bytes are not that, or no
+    /// decoder accepts the payload.
+    pub fn from_json(bytes: &[u8]) -> Option<Self> {
+        let (pkg_path, object_path, fact_type, payload): (Arc<str>, String, String, Value) =
+            serde_json::from_slice::<(String, String, String, Value)>(bytes)
+                .ok()
+                .map(|(p, o, t, v)| (p.into(), o, t, v))?;
+        Some(Self {
+            pkg_path,
+            object_path,
+            fact: decode_fact(&fact_type, payload)?,
+        })
+    }
+}
+
+impl std::fmt::Debug for WireFact {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WireFact")
+            .field("pkg_path", &self.pkg_path)
+            .field("object_path", &self.object_path)
+            .field("fact_type", &self.fact.type_name())
+            .finish_non_exhaustive()
+    }
 }
 
 type FactDecoder = fn(&Value) -> Option<Box<dyn Fact>>;
 
 /// Registered decoders by fact type name.
 ///
-/// Written only while analyzers initialize, read for every decoded fact by
-/// every worker at once — an `RwLock`, so the readers do not queue behind each
-/// other (V9-106: a `Mutex` here was ~9% of gitea's CPU in lock wait/wake).
+/// Written only while analyzers initialize, read for every fact that comes from
+/// the cache by every worker at once — an `RwLock`, so the readers do not queue
+/// behind each other (V9-106).
 fn decoder_registry() -> &'static RwLock<HashMap<&'static str, FactDecoder>> {
     static REG: OnceLock<RwLock<HashMap<&'static str, FactDecoder>>> = OnceLock::new();
     REG.get_or_init(|| RwLock::new(HashMap::new()))
@@ -97,17 +130,18 @@ fn exported_from(obj: ObjectId, owned: bool, artifacts: &TypecheckArtifacts) -> 
     }
 }
 
-/// Encode the facts in `store` that importers can see, using `artifacts` for
-/// objectpath resolution.
+/// The facts in `store` that importers of `current_pkg_path` can see, using
+/// `artifacts` for objectpath resolution.
 ///
-/// Facts [`exported_from`] rules out are left behind, and so are facts that
+/// Facts [`exported_from`] rules out are left behind, and so are own facts that
 /// cannot be addressed from a package scope (same as golangci dropping
-/// non-`objectpath.For` objects).
-pub fn encode_fact_store(
-    store: &FactStore,
+/// non-`objectpath.For` objects). An inherited fact already has its address and
+/// is handed on as it came.
+pub fn outgoing_facts(
+    store: FactStore,
     artifacts: &TypecheckArtifacts,
     current_pkg_path: &str,
-) -> Vec<EncodedFact> {
+) -> Vec<Arc<WireFact>> {
     let mut out = Vec::new();
     let mut paths = ObjectPathEncoder::new(
         &artifacts.types,
@@ -115,16 +149,17 @@ pub fn encode_fact_store(
         &artifacts.objects,
         &artifacts.scopes,
     );
-    // Empty stands for the current package.
+    let current: Arc<str> = current_pkg_path.into();
     let wire_path = |owner: &str| {
         if owner == current_pkg_path {
-            String::new()
+            Arc::clone(&current)
         } else {
-            owner.to_string()
+            owner.into()
         }
     };
 
-    for (object, fact) in store.object_facts() {
+    let (object_facts, package_facts) = store.into_facts();
+    for (object, stored) in object_facts {
         let Some(owner_pkg) = object.pkg(&artifacts.objects) else {
             continue;
         };
@@ -132,111 +167,88 @@ pub fn encode_fact_store(
         if !exported_from(object, owner_path == current_pkg_path, artifacts) {
             continue;
         }
+        let fact = match stored {
+            StoredFact::Inherited(wire) => {
+                out.push(wire);
+                continue;
+            }
+            StoredFact::Own(fact) => fact,
+        };
         let Ok(object_path) = paths.for_object(object) else {
             continue;
         };
-        out.push(EncodedFact {
+        out.push(Arc::new(WireFact {
             pkg_path: wire_path(owner_path),
             object_path,
-            fact_type: Cow::Borrowed(fact.type_name()),
-            payload: fact.encode_payload(),
-        });
+            fact,
+        }));
     }
 
-    for (package, fact) in store.package_facts() {
-        out.push(EncodedFact {
-            pkg_path: wire_path(artifacts.packages.get(package).path()),
-            object_path: String::new(),
-            fact_type: Cow::Borrowed(fact.type_name()),
-            payload: fact.encode_payload(),
+    for (package, stored) in package_facts {
+        out.push(match stored {
+            StoredFact::Inherited(wire) => wire,
+            StoredFact::Own(fact) => Arc::new(WireFact {
+                pkg_path: wire_path(artifacts.packages.get(package).path()),
+                object_path: String::new(),
+                fact,
+            }),
         });
     }
 
     out
 }
 
-/// The encoded facts of one dependency: the import path of the package that
-/// produced them (it fills in empty [`EncodedFact::pkg_path`] entries) and the
-/// list itself.
-pub type FactSource<'a> = (&'a str, &'a [EncodedFact]);
-
-/// Decode the facts of every dependency in `sources` into `store`, resolving
+/// Put the facts every dependency in `sources` hands on into `store`, resolving
 /// identities in `artifacts`.
 ///
 /// Facts about the same object from different dependencies are the rule, not
 /// the exception: a method's fact travels along every import path that leads
 /// to its package, and on weaviate 72% of the facts an action received were
-/// ones another dependency had already brought. Each `(package, object path,
-/// fact type)` is therefore decoded and resolved once (V9-118).
+/// ones another dependency had already brought. Those are normally the same
+/// `Arc`, and each `Arc` is resolved once (V9-118, V9-119).
 ///
-/// Where the payloads differ, the last source wins, as if the lists had been
-/// written over each other in order: they are read backwards and what is in
-/// `store` stays. Unresolvable facts are skipped (lenient, matching golangci).
-pub fn decode_facts_into(
-    sources: &[FactSource<'_>],
+/// Where two sources disagree about an object, the last one wins, as if the
+/// lists had been written over each other in order: they are read backwards
+/// and what is in `store` stays. Unresolvable facts are skipped (lenient,
+/// matching golangci).
+pub fn inherit_facts_into(
+    sources: &[&[Arc<WireFact>]],
     artifacts: &TypecheckArtifacts,
     store: &mut FactStore,
 ) {
-    let Some(largest) = sources.iter().map(|(_, facts)| facts.len()).max() else {
+    let Some(largest) = sources.iter().map(|facts| facts.len()).max() else {
         return;
     };
     // `find_by_path` scans every package of the arena, and the facts name a
     // handful of owners, so resolve each owner once per call (V9-20).
     let mut owners: FxHashMap<&str, Option<PackageId>> = FxHashMap::default();
-    // Same for decoders: looking each fact's decoder up in the shared registry
-    // made every worker take the registry lock once per fact (V9-106). An
-    // analyzer has one or two fact types, so a scan finds them.
-    let mut decoders: Vec<(&str, Option<FactDecoder>)> = Vec::new();
-    let mut seen: FxHashSet<(PackageId, usize, &str)> = FxHashSet::default();
+    let mut seen: FxHashSet<*const WireFact> = FxHashSet::default();
     seen.reserve(largest);
 
-    for &(source_path, encoded) in sources.iter().rev() {
-        for ef in encoded.iter().rev() {
-            let owner_path = if ef.pkg_path.is_empty() {
-                source_path
-            } else {
-                ef.pkg_path.as_str()
-            };
-            let pkg = *owners
-                .entry(owner_path)
-                .or_insert_with(|| artifacts.packages.find_by_path(owner_path));
-            let Some(pkg) = pkg else {
-                continue;
-            };
-            let fact_type: &str = &ef.fact_type;
-            let slot = decoders
-                .iter()
-                .position(|(name, _)| *name == fact_type)
-                .unwrap_or_else(|| {
-                    decoders.push((fact_type, lookup_decoder(fact_type)));
-                    decoders.len() - 1
-                });
-            let Some(decode) = decoders[slot].1 else {
-                continue;
-            };
-            let key = (pkg, slot, ef.object_path.as_str());
-            if seen.contains(&key) {
-                continue;
-            }
-            // A payload that does not decode leaves the key to earlier sources.
-            let Some(fact) = decode(&ef.payload) else {
-                continue;
-            };
-            seen.insert(key);
-            if ef.object_path.is_empty() {
-                store.inherit_package_fact(pkg, fact);
-                continue;
-            }
-            if let Ok(obj) = objectpath_object(
-                &artifacts.types,
-                &artifacts.packages,
-                &artifacts.objects,
-                &artifacts.scopes,
-                pkg,
-                &ef.object_path,
-            ) {
-                store.inherit_object_fact(obj, fact);
-            }
+    for wire in sources.iter().rev().flat_map(|facts| facts.iter().rev()) {
+        if !seen.insert(Arc::as_ptr(wire)) {
+            continue;
+        }
+        let owner_path = &*wire.pkg_path;
+        let pkg = *owners
+            .entry(owner_path)
+            .or_insert_with(|| artifacts.packages.find_by_path(owner_path));
+        let Some(pkg) = pkg else {
+            continue;
+        };
+        if wire.object_path.is_empty() {
+            store.inherit_package_fact(pkg, wire);
+            continue;
+        }
+        if let Ok(obj) = objectpath_object(
+            &artifacts.types,
+            &artifacts.packages,
+            &artifacts.objects,
+            &artifacts.scopes,
+            pkg,
+            &wire.object_path,
+        ) {
+            store.inherit_object_fact(obj, wire);
         }
     }
 }
@@ -269,84 +281,89 @@ mod tests {
         (arts, obj)
     }
 
+    fn wire(pkg_path: &str, object_path: &str, s: &str) -> Arc<WireFact> {
+        Arc::new(WireFact {
+            pkg_path: pkg_path.into(),
+            object_path: object_path.into(),
+            fact: Box::new(StringFact(s.into())),
+        })
+    }
+
+    /// Out of the store, through the persistent form, into another store.
     #[test]
-    fn encode_decode_object_fact_roundtrip() {
+    fn object_and_package_facts_round_trip() {
         crate::facts::ensure_builtin_fact_decoders();
         let (arts, obj) = artifacts("package p\nvar V int\n");
         let pkg_path = arts.packages.get(arts.type_pkg).path().to_string();
         let mut store = FactStore::default();
         store.export_object_fact(obj, Box::new(StringFact("x".into())));
-        let encoded = encode_fact_store(&store, &arts, &pkg_path);
-        assert_eq!(encoded.len(), 1);
-        assert_eq!(encoded[0].object_path, "V");
-        assert!(encoded[0].pkg_path.is_empty());
+        store.export_package_fact(arts.type_pkg, Box::new(StringFact("pkg".into())));
+        let outgoing = outgoing_facts(store, &arts, &pkg_path);
+        assert_eq!(outgoing.len(), 2);
+        assert_eq!(outgoing[0].object_path, "V");
+        assert!(outgoing[1].object_path.is_empty());
+        assert!(outgoing.iter().all(|w| *w.pkg_path == *pkg_path));
 
+        let read_back: Vec<_> = outgoing
+            .iter()
+            .map(|w| Arc::new(WireFact::from_json(&w.to_json().unwrap()).unwrap()))
+            .collect();
         let mut restored = FactStore::default();
-        decode_facts_into(&[(&pkg_path, &encoded)], &arts, &mut restored);
+        inherit_facts_into(&[&read_back], &arts, &mut restored);
         let mut fact = StringFact(String::new());
         assert!(restored.import_object_fact(obj, &mut fact));
         assert_eq!(fact.0, "x");
-    }
-
-    #[test]
-    fn encode_decode_package_fact_roundtrip() {
-        crate::facts::ensure_builtin_fact_decoders();
-        let (arts, _) = artifacts("package p\nvar V int\n");
-        let pkg_path = arts.packages.get(arts.type_pkg).path().to_string();
-        let mut store = FactStore::default();
-        store.export_package_fact(arts.type_pkg, Box::new(StringFact("pkg".into())));
-        let encoded = encode_fact_store(&store, &arts, &pkg_path);
-        assert_eq!(encoded.len(), 1);
-        assert!(encoded[0].object_path.is_empty());
-
-        let mut restored = FactStore::default();
-        decode_facts_into(&[(&pkg_path, &encoded)], &arts, &mut restored);
-        let mut fact = StringFact(String::new());
         assert!(restored.import_package_fact(arts.type_pkg, &mut fact));
         assert_eq!(fact.0, "pkg");
     }
 
-    /// One call decodes many facts of the same type through one decoder
-    /// lookup, and still skips facts whose type has no decoder (V9-106).
     #[test]
-    fn decode_facts_into_shares_decoder_per_type_and_skips_unknown_types() {
+    fn facts_nobody_can_decode_are_not_read() {
         crate::facts::ensure_builtin_fact_decoders();
-        let (arts, obj) = artifacts("package p\nvar V int\nvar W int\n");
-        let pkg_path = arts.packages.get(arts.type_pkg).path().to_string();
-        let scope = arts.packages.get(arts.type_pkg).scope();
-        let w = scope_lookup(&arts.scopes, scope, "W").expect("W");
-        let fact = |object_path: &str, fact_type: &str, s: &str| EncodedFact {
-            pkg_path: String::new(),
-            object_path: object_path.to_string(),
-            fact_type: fact_type.to_string().into(),
-            payload: StringFact(s.into()).encode_payload(),
-        };
-        let encoded = vec![
-            fact("V", "StringFact", "v"),
-            fact("W", "NoSuchFactType", "unknown"),
-            fact("W", "StringFact", "w"),
-            fact("", "StringFact", "pkg"),
-        ];
-        let mut restored = FactStore::default();
-        decode_facts_into(&[(&pkg_path, &encoded)], &arts, &mut restored);
-
-        let mut got = StringFact(String::new());
-        assert!(restored.import_object_fact(obj, &mut got));
-        assert_eq!(got.0, "v");
-        assert!(restored.import_object_fact(w, &mut got));
-        assert_eq!(got.0, "w");
-        assert!(restored.import_package_fact(arts.type_pkg, &mut got));
-        assert_eq!(got.0, "pkg");
-        assert_eq!(restored.all_object_facts().len(), 2);
+        for bytes in [
+            &br#"["p","V","NoSuchFactType","x"]"#[..],
+            br#"["p","V","StringFact","not a StringFact"]"#,
+            br#"["p","V","StringFact"]"#,
+            b"",
+        ] {
+            assert!(WireFact::from_json(bytes).is_none());
+        }
         assert!(decode_fact("NoSuchFactType", serde_json::json!("x")).is_none());
     }
 
-    /// Every dependency brings its own copy of a fact: the last one wins, by
-    /// whatever spelling it names the owner, and a copy that cannot be decoded
-    /// does not hide an earlier one that can (V9-118).
+    /// An inherited fact travels on as the same `Arc`; one the pass replaces
+    /// does not (V9-119).
     #[test]
-    fn decode_facts_into_keeps_the_last_source_of_each_fact() {
-        crate::facts::ensure_builtin_fact_decoders();
+    fn inherited_facts_are_handed_on_unless_replaced() {
+        let (arts, v) = artifacts("package p\nvar V int\ntype T struct{ F, G int }\n");
+        let own = arts.packages.get(arts.type_pkg).path().to_string();
+        let facts = [
+            wire(&own, "T.UF0", "f"),
+            wire(&own, "V", "v"),
+            wire(&own, "", "pkg"),
+        ];
+        let mut store = FactStore::default();
+        inherit_facts_into(&[&facts, &facts[..1]], &arts, &mut store);
+        assert_eq!(store.all_object_facts().len(), 2);
+        store.export_object_fact(v, Box::new(StringFact("new".into())));
+        let out = outgoing_facts(store, &arts, &own);
+        assert_eq!(out.len(), 3);
+        for (path, inherited) in [("T.UF0", Some(&facts[0])), ("V", None), ("", Some(&facts[2]))] {
+            let got = out.iter().find(|w| w.object_path == path).expect(path);
+            match inherited {
+                Some(w) => assert!(Arc::ptr_eq(got, w), "{path}"),
+                None => {
+                    let got = got.fact.as_any().downcast_ref::<StringFact>().unwrap();
+                    assert_eq!(got.0, "new");
+                }
+            }
+        }
+    }
+
+    /// Where dependencies disagree about a fact the last one wins, by whatever
+    /// path it names the object (V9-118).
+    #[test]
+    fn inherit_facts_into_keeps_the_last_source_of_each_fact() {
         // `B`'s field is `A`'s: two paths, one object.
         let (mut arts, v) = artifacts(
             "package p\nvar V int\nvar W int\ntype A struct{ F int }\ntype B A\n",
@@ -355,30 +372,22 @@ mod tests {
         arts.packages.get_mut(arts.type_pkg).set_path(own.as_str());
         let scope = arts.packages.get(arts.type_pkg).scope();
         let w = scope_lookup(&arts.scopes, scope, "W").expect("W");
-        let fact = |pkg_path: &str, object_path: &str, payload: Value| EncodedFact {
-            pkg_path: pkg_path.to_string(),
-            object_path: object_path.to_string(),
-            fact_type: "StringFact".into(),
-            payload,
-        };
-        let s = |s: &str| serde_json::json!({ "s": s });
-        // The owner itself leaves its path empty; an importer spells it out.
         let owner = vec![
-            fact("", "V", s("v-owner")),
-            fact("", "W", s("w-owner")),
-            fact("", "", s("pkg-owner")),
-            fact("", "B.UF0", s("field-owner")),
+            wire(&own, "V", "v-owner"),
+            wire(&own, "W", "w-owner"),
+            wire(&own, "", "pkg-owner"),
+            wire(&own, "B.UF0", "field-owner"),
         ];
         let importer = vec![
-            fact(&own, "V", s("v-importer")),
-            fact(&own, "W", serde_json::json!("not a StringFact")),
-            fact(&own, "", s("pkg-importer")),
-            fact(&own, "A.UF0", s("field-importer")),
-            fact("example.com/unknown", "V", s("unknown")),
+            wire(&own, "V", "v-importer"),
+            wire(&own, "NoSuchObject", "unresolvable"),
+            wire(&own, "", "pkg-importer"),
+            wire(&own, "A.UF0", "field-importer"),
+            wire("example.com/unknown", "V", "unknown"),
         ];
-        let decode = |sources: &[FactSource<'_>]| {
+        let inherit = |sources: &[&[Arc<WireFact>]]| {
             let mut store = FactStore::default();
-            decode_facts_into(sources, &arts, &mut store);
+            inherit_facts_into(sources, &arts, &mut store);
             let field = objectpath_object(
                 &arts.types, &arts.packages, &arts.objects, &arts.scopes, arts.type_pkg, "A.UF0",
             )
@@ -394,11 +403,11 @@ mod tests {
             [object(v), object(w), object(field), pkg.0]
         };
         assert_eq!(
-            decode(&[(&own, &owner), ("example.com/q", &importer)]),
+            inherit(&[&owner, &importer]),
             ["v-importer", "w-owner", "field-importer", "pkg-importer"]
         );
         assert_eq!(
-            decode(&[("example.com/q", &importer), (&own, &owner)]),
+            inherit(&[&importer, &owner]),
             ["v-owner", "w-owner", "field-owner", "pkg-owner"]
         );
     }
@@ -407,23 +416,22 @@ mod tests {
     /// package's own facts, and what is left once they travel further.
     #[test]
     fn encode_keeps_only_facts_importers_can_see() {
-        crate::facts::ensure_builtin_fact_decoders();
         let (arts, _) = artifacts(
             "package p\nvar V int\nvar v int\nconst C = 1\nconst c = 1\n\
              type T struct{ F, f int }\ntype t struct{ G int }\n\
              func Fn() {}\nfunc fn() {}\nfunc (T) M() {}\nfunc (T) m() {}\nfunc (*t) N() {}\n",
         );
-        let mut store = FactStore::default();
-        for obj in arts.objects.ids() {
-            if obj.pkg(&arts.objects) == Some(arts.type_pkg) {
-                store.export_object_fact(obj, Box::new(StringFact("x".into())));
-            }
-        }
-        store.export_package_fact(arts.type_pkg, Box::new(StringFact("pkg".into())));
         let paths = |current: &str| {
-            let mut paths: Vec<String> = encode_fact_store(&store, &arts, current)
-                .into_iter()
-                .map(|f| f.object_path)
+            let mut store = FactStore::default();
+            for obj in arts.objects.ids() {
+                if obj.pkg(&arts.objects) == Some(arts.type_pkg) {
+                    store.export_object_fact(obj, Box::new(StringFact("x".into())));
+                }
+            }
+            store.export_package_fact(arts.type_pkg, Box::new(StringFact("pkg".into())));
+            let mut paths: Vec<String> = outgoing_facts(store, &arts, current)
+                .iter()
+                .map(|f| f.object_path.clone())
                 .collect();
             paths.sort();
             paths
@@ -436,5 +444,16 @@ mod tests {
         direct.sort();
         assert_eq!(paths(own), direct);
         assert_eq!(paths("example.com/importer"), travels);
+
+        // The same rule stops an inherited fact.
+        let inherited: Vec<_> = direct.iter().map(|path| wire(own, path, "x")).collect();
+        let mut store = FactStore::default();
+        inherit_facts_into(&[&inherited], &arts, &mut store);
+        let mut out: Vec<String> = outgoing_facts(store, &arts, "example.com/importer")
+            .iter()
+            .map(|f| f.object_path.clone())
+            .collect();
+        out.sort();
+        assert_eq!(out, travels);
     }
 }

@@ -50,8 +50,7 @@ pub use analyzer::{
 pub use diagnostic::{Diagnostic, LineRange, RelatedInformation, SuggestedFix, TextEdit};
 pub use passes::facts::generated::{GeneratedResult, Generator};
 pub use fact_codec::{
-    decode_fact, decode_facts_into, encode_fact_store, register_fact_decoder, FactSource,
-    EncodedFact,
+    decode_fact, inherit_facts_into, outgoing_facts, register_fact_decoder, WireFact,
 };
 pub use facts::{
     ensure_builtin_fact_decoders, Fact, FactStore, FactTypeId, ObjectFact, PackageFact, StringFact,

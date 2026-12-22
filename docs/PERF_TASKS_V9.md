@@ -4339,6 +4339,32 @@ loki（repo）と prometheus は、5 を入れる前の測定です。
 
 **残り**: 継承した fact は、importer ごとに一意な分だけ decode と encode をやり直します（weaviate で約 95 万件）。owner package ごとに列を共有できれば、これも消せる可能性があります。importer のいない root の action も、`--no-cache` では読まれない encode をしています。
 
+### V9-119 — fact を importer 間でそのまま共有し、fact のキャッシュを run ごとの 1 ファイルにする（**完了 / 2026-12-23。キャッシュ有りの cold run で cert-manager の cycles −8%・wall −6%、facts は 91 MB → 2.9 MB。fact を使う linter だけの config で gitea instructions −27%・wall −31%・peak RSS −57%**）
+
+V9 の測定は `--no-cache` が中心でしたが、利用者の初回と CI はキャッシュ有りで走ります。cert-manager の repo config では、キャッシュ有りの cold が `--no-cache` より instructions で 9% 多く、その大半が `put_facts` でした（open 0.23s・rename 0.24s・write 0.20s・JSON 化 約 0.25s／CPU 12.9s）。1 run で 1,998 ファイル・91 MB を書き、うち 1,044 ファイルは fact 0 件、バイト数の 87% は contextcheck の package fact（全 importer が依存の分を丸ごと持ち直す）でした。
+
+**直し方**:
+1. fact は arena に依存しない値なので、importer ごとの decode・再 encode をやめました。`WireFact`（持ち主の path・objectpath・fact 本体）を export した package が 1 回だけ作り、届く先はすべて同じ `Arc` を持ちます。引き継いだ fact は objectpath の再計算もしません。JSON にするのはキャッシュへ書くときの 1 回だけで、`--no-cache` では一度もしません。`exported_from` の判定は従来どおり import を 1 段越えるたびに行います。
+2. キャッシュは `facts/segments/<salt と cwd の hash>/` に、run ごとに 1 ファイル（segment）を書きます。一意な fact を 1 回ずつと、(package, analyzer) ごとの fact 番号の列です。先頭に BLAKE3 があり、壊れたファイルは無いものとして扱います。decode できない fact を含む entry は miss です（その package を解析し直す）。
+3. segment が 8 個たまったら、次に書く run が 1 つにまとめます。(package id, analyzer) ごとに最新の entry だけを残すので、大きさは lint の回数ではなく module の大きさで決まります。以前の `facts/` は減ることがありませんでした（開発機で 2 万ファイル・1.1 GB）。**以前の形式のファイルは読みも消しもしません**。
+
+**同一性**: main の `--no-cache` と、cold・warm を比べました。repo config 14 repo と fact 系だけの config 8 repo で、kitex を除き全部バイト一致です。kitex は main 側の 1 回が QF1008 の 3 件を落としたもので（V9-118 に書いた揺れ）、その後は両バイナリ各 24 回とも同じ出力でした。1 ファイルを編集した後の run（依存の fact をキャッシュから読む経路）は 6 組で確かめ、5 組が編集後の main `--no-cache` と一致しました。残る helm は、main を同じ順（cold → 編集）で走らせた出力と一致します（`max-same-issues` で残る 3 件が、キャッシュの効いた package の有無で変わる。以前からの差）。fact を読めているかは action 数で見ました（prometheus の `fact_nilness` は 38、facts を隠すと 120。main と同じ数）。
+
+**実測**（release 2 本、各 3 連続で 1 回目を捨てる、seed あり）:
+
+| 条件 | instructions | cycles | wall | peak RSS |
+|---|---|---|---|---|
+| cert-manager（repo、キャッシュ有り cold） | 113.1G → 106.4G（−6%） | 45.8G → 42.0G（−8%） | 2.37s → 2.25s | 差は誤差内 |
+| gitea（fact 系だけ、`--no-cache`） | 120.2G → 87.7G（**−27%**） | 55.4G → 34.4G | 3.08s → 2.12s | 5.1 → 2.1 GB |
+| gitea（repo、`--no-cache`） | 88.5G → 87.8G（−0.8%） | −2% | 差は誤差内 | 差は誤差内 |
+| weaviate（repo、`--no-cache`） | 147.2G → 143.9G（−2.3%） | −3.6% | 差は誤差内 | 差は誤差内 |
+| prometheus（fact 系だけ、1 ファイル編集後） | 53.4G → 49.7G（−7%） | — | 1.50s → 1.29s | 差は誤差内 |
+| restic（fact 系だけ、1 ファイル編集後） | 13.8G → 12.2G（−12%） | — | 0.37s → 0.33s | 481 → 444 MB |
+
+**測り方の注意**: A/B の最中に別プロセスの全ディスク検索が走り、weaviate の wall が +22% に見えました。負荷が抜けた後の測定が上の値です。instructions はその間もほぼ動きませんでした。
+
+**残り**: importer ごとの objectpath の解決は残っています。objectpath を arena の id に直すのは importer ごとに必要な仕事です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

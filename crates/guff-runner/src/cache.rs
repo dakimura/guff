@@ -10,7 +10,7 @@
 //! fall under GOCACHE (cgo preprocessed files) are filtered by the lint
 //! pipeline.
 //!
-//! Facts are stored per analyzer under `facts/` (R24). Sub-package incremental
+//! Facts are stored under `facts/` ([`crate::facts_store`]). Sub-package incremental
 //! typecheck / export-data sharing / `go list` metadata cache remain DEFERRED
 //! (R24 items 2–4).
 
@@ -21,8 +21,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::facts_store::FactsStore;
 use guff::position::FileSet;
-use guff_analysis::{Diagnostic, EncodedFact};
+use guff_analysis::{Diagnostic, WireFact};
 use guff_packages::immutable::{immutable_dir, released_goroot, ReleasedGoroot};
 use guff_packages::Package;
 use serde::{Deserialize, Serialize};
@@ -603,17 +604,6 @@ pub struct CachedResult {
     pub ill_typed: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct CachedFactsEntry {
-    facts: Vec<EncodedFact>,
-}
-
-/// [`CachedFactsEntry`] as it is written: same JSON, facts borrowed.
-#[derive(Serialize)]
-struct CachedFactsEntryRef<'a> {
-    facts: &'a [EncodedFact],
-}
-
 /// Hit/miss counters for one runner invocation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CacheStats {
@@ -654,6 +644,7 @@ pub struct IssueCache {
     pack_used: Mutex<HashMap<String, Option<Vec<u8>>>>,
     /// Whether this run needed an entry the pack lacked.
     pack_missed: std::sync::atomic::AtomicBool,
+    facts: FactsStore,
 }
 
 /// The issue cache's entries for one salt and one working directory, in a
@@ -739,6 +730,7 @@ impl IssueCache {
             pack: std::sync::OnceLock::new(),
             pack_used: Mutex::new(HashMap::default()),
             pack_missed: std::sync::atomic::AtomicBool::new(false),
+            facts: FactsStore::new(),
         })
     }
 
@@ -748,17 +740,11 @@ impl IssueCache {
     /// torn or unreadable pack is empty.
     fn pack(&self) -> &IssuePack {
         self.pack.get_or_init(|| {
-            let mut h = Sha256::new();
-            h.update(b"issue pack\n");
-            sha_line(&mut h, &[b"salt ", self.salt.as_bytes()]);
-            if let Ok(cwd) = env::current_dir() {
-                sha_line(&mut h, &[b"cwd ", cwd.as_os_str().as_encoded_bytes()]);
-            }
             let path = self
                 .dir
                 .join("issues")
                 .join("pack")
-                .join(hex_encode(&h.finalize()));
+                .join(self.salt_and_cwd_hash(b"issue pack\n"));
             let bytes = fs::read(&path).unwrap_or_default();
             match parse_issue_pack(&bytes) {
                 Some(index) => IssuePack { path, bytes, index },
@@ -768,6 +754,16 @@ impl IssueCache {
                 },
             }
         })
+    }
+
+    fn salt_and_cwd_hash(&self, what: &[u8]) -> String {
+        let mut h = Sha256::new();
+        h.update(what);
+        sha_line(&mut h, &[b"salt ", self.salt.as_bytes()]);
+        if let Ok(cwd) = env::current_dir() {
+            sha_line(&mut h, &[b"cwd ", cwd.as_os_str().as_encoded_bytes()]);
+        }
+        hex_encode(&h.finalize())
     }
 
     fn note_pack_entry(&self, key: &str, bytes: Option<Vec<u8>>) {
@@ -1278,54 +1274,38 @@ impl IssueCache {
         pkg: &Package,
         mode: HashMode,
         analyzer: &str,
-    ) -> Result<Vec<EncodedFact>, CacheError> {
+    ) -> Result<Arc<Vec<Arc<WireFact>>>, CacheError> {
         let key = self.action_id(pkg, mode)?;
-        let path = self.facts_entry_path(&key, analyzer);
-        let bytes = match fs::read(&path) {
-            Ok(b) => b,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Err(CacheError::Message("missing".into()));
-            }
-            Err(e) => return Err(e.into()),
-        };
-        let entry: CachedFactsEntry =
-            serde_json::from_slice(&bytes).map_err(|e| CacheError::Message(e.to_string()))?;
-        Ok(entry.facts)
+        self.facts
+            .get(&self.facts_dir(), &key, analyzer)
+            .ok_or_else(|| CacheError::Message("missing".into()))
     }
 
-    /// Persist analyzer facts for `pkg` (golangci `persistFactsToCache`).
+    /// Persist analyzer facts for `pkg` (golangci `persistFactsToCache`), once
+    /// [`Self::flush_facts`] is called.
     pub fn put_facts(
         &self,
         pkg: &Package,
         mode: HashMode,
         analyzer: &str,
-        facts: &[EncodedFact],
+        facts: Arc<Vec<Arc<WireFact>>>,
     ) -> Result<(), CacheError> {
         let key = self.action_id(pkg, mode)?;
-        let entry = CachedFactsEntryRef { facts };
-        let bytes =
-            serde_json::to_vec(&entry).map_err(|e| CacheError::Message(e.to_string()))?;
-        let path = self.facts_entry_path(&key, analyzer);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = path.with_extension("tmp");
-        fs::write(&tmp, bytes)?;
-        fs::rename(&tmp, &path)?;
+        self.facts.put(&key, &pkg.id, analyzer, facts);
         Ok(())
     }
 
-    fn facts_entry_path(&self, action_id_hex: &str, analyzer: &str) -> PathBuf {
-        let prefix = action_id_hex.get(..2).unwrap_or("00");
-        // Sanitize analyzer name for the filesystem (should already be a Go ident).
-        let safe: String = analyzer
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
-            .collect();
+    /// Write the facts of every [`Self::put_facts`] since the last call.
+    pub fn flush_facts(&self) -> Result<(), CacheError> {
+        Ok(self.facts.flush(&self.facts_dir())?)
+    }
+
+    /// Per working directory like [`Self::pack`], and for the same reason.
+    fn facts_dir(&self) -> PathBuf {
         self.dir
             .join("facts")
-            .join(prefix)
-            .join(format!("{action_id_hex}-{safe}.json"))
+            .join("segments")
+            .join(self.salt_and_cwd_hash(b"facts\n"))
     }
 
     fn entry_path(&self, action_id_hex: &str) -> PathBuf {
@@ -1912,27 +1892,36 @@ mod tests {
 
     #[test]
     fn facts_put_get_roundtrip() {
-        use guff_analysis::{ensure_builtin_fact_decoders, EncodedFact};
+        use guff_analysis::{ensure_builtin_fact_decoders, StringFact};
         ensure_builtin_fact_decoders();
         let tmp = TempDir::new().unwrap();
         let cache = IssueCache::open(tmp.path().to_path_buf(), "salt-v1").unwrap();
         let pkg_dir = tmp.path().join("src");
         fs::create_dir_all(&pkg_dir).unwrap();
         let pkg = pkg_with_file(&pkg_dir, "a.go", "package p\n");
-        let facts = vec![EncodedFact {
-            pkg_path: String::new(),
+        let facts = Arc::new(vec![Arc::new(WireFact {
+            pkg_path: "example.com/p".into(),
             object_path: "V".into(),
-            fact_type: "StringFact".into(),
-            payload: serde_json::json!({ "s": "hi" }),
-        }];
+            fact: Box::new(StringFact("hi".into())),
+        })]);
         cache
-            .put_facts(&pkg, HashMode::NeedAllDeps, "deprecated", &facts)
+            .put_facts(&pkg, HashMode::NeedAllDeps, "deprecated", facts)
             .unwrap();
-        let loaded = cache
+        cache.flush_facts().unwrap();
+        let next_run = IssueCache::open(tmp.path().to_path_buf(), "salt-v1").unwrap();
+        let loaded = next_run
             .get_facts(&pkg, HashMode::NeedAllDeps, "deprecated")
             .unwrap();
-        assert_eq!(loaded, facts);
-        assert!(cache
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(
+            loaded[0].to_json().unwrap(),
+            br#"["example.com/p","V","StringFact",{"s":"hi"}]"#
+        );
+        let other_salt = IssueCache::open(tmp.path().to_path_buf(), "salt-v2").unwrap();
+        assert!(other_salt
+            .get_facts(&pkg, HashMode::NeedAllDeps, "deprecated")
+            .is_err());
+        assert!(next_run
             .get_facts(&pkg, HashMode::NeedAllDeps, "other")
             .is_err());
     }
