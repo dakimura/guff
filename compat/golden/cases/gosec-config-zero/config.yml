@@ -1,0 +1,31 @@
+# Golden case: gosec v2.30.0 G101 with both limits at zero. Every value of a
+# credential-looking name is reported then, the empty string included. A
+# negative length is no limit either.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G101
+        - G104
+        - G111
+        - G117
+        - G301
+        - G302
+        - G306
+      config:
+        G101:
+          entropy_threshold: "0"
+          min_entropy_length: "-1"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

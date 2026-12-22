@@ -1182,6 +1182,8 @@ pub struct GosecOptions {
     pub g101: G101Options,
     /// `config.G104` call list and `config.global.audit`.
     pub g104: G104Options,
+    /// `config.G111` knobs.
+    pub g111: G111Options,
     /// `config.G117` knobs.
     pub g117: G117Options,
     /// `config.G301` / `G302` / `G306` — the file-permission thresholds.
@@ -1278,6 +1280,21 @@ impl Default for FilePermOptions {
             g301: 0o750,
             g302: 0o600,
             g306: 0o600,
+        }
+    }
+}
+
+/// `linters.settings.gosec.config.G111` — directory-traversal tuning.
+#[derive(Debug, Clone, PartialEq)]
+pub struct G111Options {
+    /// Regex over the call, spelled `x.Name(literal)` for each literal argument.
+    pub pattern: String,
+}
+
+impl Default for G111Options {
+    fn default() -> Self {
+        Self {
+            pattern: crate::gosec::G111_PATTERN.to_string(),
         }
     }
 }

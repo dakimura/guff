@@ -1,0 +1,29 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-config-dotted
+# Produced by running golangci-lint on compat/golden/cases/gosec-config-dotted/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+keys/dir.go:27:3:gosec:medium:G111: Potential directory traversal
+keys/dir.go:29:3:gosec:medium:G111: Potential directory traversal
+keys/dir.go:31:3:gosec:medium:G111: Potential directory traversal
+keys/dir.go:32:3:gosec:medium:G111: Potential directory traversal
+keys/main.go:19:2:gosec:low:G104: Errors unhandled
+keys/main.go:21:2:gosec:low:G104: Errors unhandled
+keys/main.go:23:2:gosec:low:G104: Errors unhandled
+keys/main.go:24:2:gosec:low:G104: Errors unhandled
+keys/main.go:29:2:gosec:high:G101: Potential hardcoded credentials
+keys/main.go:41:2:gosec:high:G101: Potential hardcoded credentials
+keys/main.go:42:2:gosec:high:G101: Potential hardcoded credentials
+keys/main.go:56:2:gosec:low:G104: Errors unhandled
+keys/main.go:57:2:gosec:low:G104: Errors unhandled
+keys/main.go:57:10:gosec:medium:G117: Marshaled struct field "Example" (JSON key "example") matches secret pattern
+keys/main.go:63:2:gosec:low:G104: Errors unhandled
+keys/main.go:63:2:gosec:medium:G301: Expect directory permissions to be 0750 or less
+keys/main.go:64:2:gosec:low:G104: Errors unhandled
+keys/main.go:64:2:gosec:medium:G302: Expect file permissions to be 0600 or less
+keys/main.go:65:2:gosec:low:G104: Errors unhandled
+keys/main.go:70:2:gosec:low:G104: Errors unhandled
+keys/main.go:73:2:gosec:low:G104: Errors unhandled

@@ -1,0 +1,46 @@
+# Golden case: gosec v2.30.0 `config` values of the wrong type. gosec takes its
+# numbers as strings and ignores everything else, so nothing here changes a
+# default: not the unquoted numbers, not the quoted bool, not the strings that
+# `strconv` rejects.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G101
+        - G104
+        - G111
+        - G117
+        - G301
+        - G302
+        - G306
+      config:
+        global.nosec: false
+        G101:
+          pattern: null
+          ignore_entropy: "true"
+          entropy_threshold: 10
+          per_char_threshold: 1.0
+          truncate: 40
+          min_entropy_length: " 4"
+        G104:
+          fmt: Fscanf
+        G111:
+          pattern: [Dir]
+        G117:
+          pattern: ""
+        G301: " 0777"
+        G302: "06__44"
+        G306: 420
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

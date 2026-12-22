@@ -337,14 +337,14 @@ pub fn parse_int(s: &str, base: u32, bit_size: u32) -> Result<i64, NumError> {
         return Err(NumError::Range);
     }
     let n = un as i64;
-    Ok(if neg { -n } else { n })
+    // Wraps for the minimum, whose magnitude has no positive `i64`.
+    Ok(if neg { n.wrapping_neg() } else { n })
 }
 
 /// Mirrors `strconv.ParseFloat(s, 64)`.
 ///
-/// The value is only as precise as Rust's own parser. Nothing in
-/// `text/template` reads it — only whether there was an error and which one —
-/// so what has to be Go's here is the accepted set and the overflow boundary.
+/// Decimal values are Rust's own parse, which rounds correctly as Go's does; a
+/// hexadecimal mantissa of more than 53 bits may round twice.
 pub fn parse_float(s: &str) -> Result<f64, NumError> {
     if let Some((v, n)) = float_special(s) {
         if n == s.len() {
