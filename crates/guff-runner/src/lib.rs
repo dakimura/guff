@@ -13,6 +13,7 @@ mod hash;
 mod load_mode;
 mod memory;
 mod runner;
+mod unadjust;
 
 pub use action::{analyze, analyze_with_settings, Action, Graph, TypedImports};
 pub use cache::{
@@ -27,6 +28,7 @@ pub use load_mode::{
     ast_only_load_mode, infer_load_mode, load_mode_for_analyzers, types_load_mode,
     union_load_modes,
 };
+pub use unadjust::{package_keyword_offset, unadjusted_position};
 pub use memory::{trim_package_memory, trim_packages};
 pub use runner::{run, run_on_packages, RunResult, RunnerError, RunnerOptions};
 

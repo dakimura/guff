@@ -318,7 +318,9 @@ fn walkdir(dir: &Path) -> io::Result<Vec<PathBuf>> {
 ///
 /// 2: suggested fixes and related information.
 /// 3: the line range (`result.Issue.LineRange`).
-const ISSUE_ENTRY_SCHEMA: u32 = 3;
+/// 4: the primary position with a `//line` directive's filename mapped back
+///    ([`crate::unadjusted_position`]), and the physical file to remap from.
+const ISSUE_ENTRY_SCHEMA: u32 = 4;
 
 /// Stable fingerprint for cache salt (analyzers + config + tool/Go versions +
 /// target platform).
@@ -425,7 +427,14 @@ pub fn detect_go_version() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CachedDiagnostic {
     pub analyzer: String,
+    /// The file the issue is reported in: golangci's `FilenameUnadjuster`
+    /// has already run ([`crate::unadjusted_position`]), so a `//line` to a
+    /// template is back on the `.go` file, as a cold run reports it.
     pub filename: String,
+    /// The file `offset` is a byte offset into, when it is not
+    /// [`Self::filename`] (a `//line` directive that stays adjusted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physical_filename: Option<String>,
     pub offset: i64,
     pub end_offset: i64,
     pub line: i64,
@@ -462,7 +471,11 @@ pub struct CachedDiagnostic {
 /// One `analysis.RelatedInformation`, stored like [`CachedDiagnostic`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CachedRelated {
+    /// `fset.Position` — adjusted, like the cold run's related issue.
     pub filename: String,
+    /// As [`CachedDiagnostic::physical_filename`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physical_filename: Option<String>,
     pub offset: i64,
     pub end_offset: i64,
     pub line: i64,
@@ -1043,9 +1056,10 @@ impl IssueCache {
             serde_json::from_slice(&bytes).map_err(|e| CacheError::Message(e.to_string()))?;
         let mut out = Vec::with_capacity(entry.diagnostics.len());
         for cd in entry.diagnostics {
-            let pos = remap_pos(fset, &cd.filename, cd.offset).unwrap_or(0);
+            let file = cd.physical_filename.as_deref().unwrap_or(&cd.filename);
+            let pos = remap_pos(fset, file, cd.offset).unwrap_or(0);
             let end = if cd.end_offset > 0 {
-                remap_pos(fset, &cd.filename, cd.end_offset).unwrap_or(0)
+                remap_pos(fset, file, cd.end_offset).unwrap_or(0)
             } else {
                 0
             };
@@ -1082,9 +1096,9 @@ impl IssueCache {
                         .related
                         .iter()
                         .map(|r| guff_analysis::RelatedInformation {
-                            pos: remap_pos(fset, &r.filename, r.offset).unwrap_or(0),
+                            pos: remap_pos(fset, r.physical_filename.as_deref().unwrap_or(&r.filename), r.offset).unwrap_or(0),
                             end: if r.end_offset > 0 {
-                                remap_pos(fset, &r.filename, r.end_offset).unwrap_or(0)
+                                remap_pos(fset, r.physical_filename.as_deref().unwrap_or(&r.filename), r.end_offset).unwrap_or(0)
                             } else {
                                 0
                             },
@@ -1111,17 +1125,26 @@ impl IssueCache {
     ) -> Result<(), CacheError> {
         let key = self.action_id(pkg, mode)?;
         let mut cached = Vec::with_capacity(diagnostics.len());
+        let mut package_clause_names = std::collections::HashMap::new();
         for (action_id, diag) in diagnostics {
             let analyzer = action_id
                 .split('@')
                 .next()
                 .unwrap_or(action_id)
                 .to_string();
-            let (filename, offset, line, column) = if diag.pos != 0 {
-                let pos = fset.position(guff::Pos(diag.pos as i64));
-                (pos.filename, pos.offset, pos.line, pos.column)
+            // The position `collect_issues` reports, not `fset.position`: a
+            // warm run builds its issues from this entry directly (golangci
+            // runs `FilenameUnadjuster` on cached issues as well), and an entry
+            // on a `//line` template name (`gram.y:3`) slipped past
+            // `exclusions.paths` and the generated-file filter.
+            let (filename, physical_filename, offset, line, column) = if diag.pos != 0 {
+                let pos = guff::Pos(diag.pos as i64);
+                let shown = crate::unadjusted_position(fset, pos, &mut package_clause_names);
+                let raw = fset.position_for(pos, false);
+                let physical = (raw.filename != shown.filename).then_some(raw.filename);
+                (shown.filename, physical, raw.offset, shown.line, shown.column)
             } else {
-                (String::new(), 0, 0, 0)
+                (String::new(), None, 0, 0, 0)
             };
             let column = diag.column.map_or(column, i64::from);
             let end_offset = if diag.end != 0 {
@@ -1132,6 +1155,7 @@ impl IssueCache {
             cached.push(CachedDiagnostic {
                 analyzer,
                 filename,
+                physical_filename,
                 offset,
                 end_offset,
                 line,
@@ -1146,11 +1170,14 @@ impl IssueCache {
                     .related
                     .iter()
                     .map(|info| {
-                        let (filename, offset, line, column) = if info.pos != 0 {
-                            let pos = fset.position(guff::Pos(i64::from(info.pos)));
-                            (pos.filename, pos.offset, pos.line, pos.column)
+                        let (filename, physical_filename, offset, line, column) = if info.pos != 0 {
+                            let p = guff::Pos(i64::from(info.pos));
+                            let pos = fset.position(p);
+                            let raw = fset.position_for(p, false);
+                            let physical = (raw.filename != pos.filename).then_some(raw.filename);
+                            (pos.filename, physical, pos.offset, pos.line, pos.column)
                         } else {
-                            (String::new(), 0, 0, 0)
+                            (String::new(), None, 0, 0, 0)
                         };
                         let end_offset = if info.end != 0 {
                             fset.position(guff::Pos(i64::from(info.end))).offset
@@ -1159,6 +1186,7 @@ impl IssueCache {
                         };
                         CachedRelated {
                             filename,
+                            physical_filename,
                             offset,
                             end_offset,
                             line,

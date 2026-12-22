@@ -40937,3 +40937,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **corpus**（gocritic enable-all だけ、上流 2.16.0、10 repo: cobra・cert-manager・caddy・helm・k9s・cluster-api・velero・weaviate・gitea・fx）: 11 checker の 2838 件が全件一致し、余分は 0（main は 2748 件一致・116 件余分）。gocritic 全体では 9636 件中 9628 件が一致、余分 3（main は 9538・119）。
 - **揃えない形**: `return x, x.fn()`（`fn` が func 型のフィールド）は、上流の evalOrder が nil 参照で panic して run ごと失敗する。guff は何も出さない。
 - **残差**: regexpSimplify 5（文字クラスの中の `\.`）、badRegexp 1（gitea）、unlabelStmt 1（caddy。報告する位置）、uncheckedInlineErr 1（helm）、boolExprSimplify 1（velero。改行）。関数リテラルを含む式の比較（astequal は本体まで比べる。guff は常に不一致）。未測定の気づき: govet `shift` は型引数の幅を interface として測っていて、上流の `structuralTypes` を見ていない。
+
+### 2026-12-22 — issue cache: `//line` のあるファイルを warm でも cold と同じ位置で報告する
+- **欠陥**: cache のエントリは `fset.Position`（`//line` 適用後）の filename／line／column を保存していた。cold は `collect_issues` が `FilenameUnadjuster` の移植（`unadjusted_position`）で `.go` に戻す。warm は保存値をそのまま使うので、`gram.y.go:4:4` が `gram.y:3` になっていた。その結果、`exclusions.paths: [.*\.y\.go]` をすり抜け、ST1019 には cold で primary に畳まれる `(related information)` が増えた。loki の repo config では warm だけ revive が 7 件多かった（生成ファイルの除外が存在しない `.y` パスで失敗する連鎖を含む）。
+- **上流**: golangci は `buildIssues` の後の issue を cache し、`FilenameUnadjuster` は cache より後の processor。warm も cold と同じになる（2.16.0 で 2 回測定）。
+- **修正**: `unadjusted_position`・`package_keyword_offset` を `guff-runner/src/unadjust.rs` に移し、`IssueCache::put` の primary もそれで作る。offset は物理ファイルのまま。filename と違うときは `physical_filename` に記録し、`get` の再写像に使う。`ISSUE_ENTRY_SCHEMA` は 3→4。
+- **測定**: e2e `cache_line_directive_test`（5 形＝package 句より前の `//line`＋除外／除外なし／句より後ろの `.go` 行き／`.qtpl`／related）。cold・warm とも上流 2.16.0 の json と一致。main の warm は 5 件ずれていた。
