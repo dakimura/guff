@@ -35,3 +35,5 @@ crates/guff-style/tests/testdata/gocritic/stmt_*.go text eol=lf
 crates/guff-style/tests/testdata/gocritic/bodyless.* text eol=lf
 compat/golden/cases/gocritic-stmt-residuals/expected.golden text eol=lf
 compat/golden/cases/gocritic-bodyless/expected.golden text eol=lf
+crates/guff-govet/tests/testdata/shift/*.go text eol=lf
+compat/golden/cases/govet-shift/expected.golden text eol=lf

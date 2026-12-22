@@ -444,6 +444,45 @@ fn shift_allows_small_shift() {
     assert!(support::run_analyzer(shift_analyzer(), &pkg).is_empty());
 }
 
+/// Every line marked `// want` reports, and no other: `want 8` / `want may be 8`
+/// also pins the width in the message, and `want two` a line with two reports.
+fn check_shift_marks(file: &str, total: usize) {
+    let path = support::testdata("shift").join(file);
+    let src = std::fs::read_to_string(&path).expect("read fixture");
+    let pkg = support::typecheck_pkg("example.com/govet/shift/marks", &path);
+    let fset = pkg.fset.clone().expect("fset");
+    let mut got: Vec<(usize, String)> = support::run_analyzer_diagnostics(shift_analyzer(), &pkg)
+        .into_iter()
+        .map(|d| (fset.position(guff::position::Pos(d.pos as i64)).line as usize, d.message.to_string()))
+        .collect();
+    got.sort();
+    assert_eq!(got.len(), total, "{file}: {got:#?}");
+    for (i, text) in src.lines().enumerate() {
+        let here: Vec<&str> =
+            got.iter().filter(|(l, _)| *l == i + 1).map(|(_, m)| m.as_str()).collect();
+        let want = text.split_once("// want").map(|(_, w)| w.trim());
+        let count = match want {
+            None => 0,
+            Some("two") => 2,
+            Some(_) => 1,
+        };
+        assert_eq!(here.len(), count, "{file}:{}: {here:?}", i + 1);
+        if let Some(w) = want.filter(|w| w.ends_with(|c: char| c.is_ascii_digit())) {
+            assert!(here[0].contains(&format!("({w} bits)")), "{file}:{}: {here:?}", i + 1);
+        }
+    }
+}
+
+#[test]
+fn shift_measures_type_sets_and_float_counts() {
+    check_shift_marks("typeset.go", 28);
+}
+
+#[test]
+fn shift_skips_dead_branches() {
+    check_shift_marks("dead.go", 29);
+}
+
 #[test]
 fn stringintconv_flags_int_to_string() {
     let dir = support::testdata("stringintconv");

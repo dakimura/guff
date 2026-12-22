@@ -1,0 +1,24 @@
+# Golden case: govet shift.
+#
+# upstream_* are the analyzer's own testdata (x/tools v0.53.0). typeset.go
+# covers operands whose type is a type parameter (the narrowest type in the
+# type set decides, "may be" when the widths differ) and constant counts that
+# are not recorded as integers. dead.go covers the branches a constant
+# condition makes unreachable, which upstream skips.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - shift
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # `x << 8 << 8` reports twice on one line.
+  uniq-by-line: false

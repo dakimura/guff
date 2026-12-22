@@ -1,0 +1,126 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-shift
+# Produced by running golangci-lint on compat/golden/cases/govet-shift/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a/a.go:16:6:govet::shift: (i8 + 1) (8 bits) too small for shift of 8
+a/a.go:17:6:govet::shift: i8 (8 bits) too small for shift of 8
+a/a.go:18:6:govet::shift: i8 (8 bits) too small for shift of 8
+a/a.go:19:2:govet::shift: i8 (8 bits) too small for shift of 8
+a/a.go:20:2:govet::shift: i8 (8 bits) too small for shift of 8
+a/a.go:23:6:govet::shift: i16 (16 bits) too small for shift of 16
+a/a.go:24:6:govet::shift: i16 (16 bits) too small for shift of 16
+a/a.go:25:2:govet::shift: i16 (16 bits) too small for shift of 16
+a/a.go:26:2:govet::shift: i16 (16 bits) too small for shift of 16
+a/a.go:29:6:govet::shift: i32 (32 bits) too small for shift of 32
+a/a.go:30:6:govet::shift: i32 (32 bits) too small for shift of 32
+a/a.go:31:2:govet::shift: i32 (32 bits) too small for shift of 32
+a/a.go:32:2:govet::shift: i32 (32 bits) too small for shift of 32
+a/a.go:35:6:govet::shift: i64 (64 bits) too small for shift of 64
+a/a.go:36:6:govet::shift: i64 (64 bits) too small for shift of 64
+a/a.go:37:2:govet::shift: i64 (64 bits) too small for shift of 64
+a/a.go:38:2:govet::shift: i64 (64 bits) too small for shift of 64
+a/a.go:41:6:govet::shift: u8 (8 bits) too small for shift of 8
+a/a.go:42:6:govet::shift: u8 (8 bits) too small for shift of 8
+a/a.go:43:2:govet::shift: u8 (8 bits) too small for shift of 8
+a/a.go:44:2:govet::shift: u8 (8 bits) too small for shift of 8
+a/a.go:47:6:govet::shift: u16 (16 bits) too small for shift of 16
+a/a.go:48:6:govet::shift: u16 (16 bits) too small for shift of 16
+a/a.go:49:2:govet::shift: u16 (16 bits) too small for shift of 16
+a/a.go:50:2:govet::shift: u16 (16 bits) too small for shift of 16
+a/a.go:53:6:govet::shift: u32 (32 bits) too small for shift of 32
+a/a.go:54:6:govet::shift: u32 (32 bits) too small for shift of 32
+a/a.go:55:2:govet::shift: u32 (32 bits) too small for shift of 32
+a/a.go:56:2:govet::shift: u32 (32 bits) too small for shift of 32
+a/a.go:59:6:govet::shift: u64 (64 bits) too small for shift of 64
+a/a.go:60:6:govet::shift: u64 (64 bits) too small for shift of 64
+a/a.go:61:2:govet::shift: u64 (64 bits) too small for shift of 64
+a/a.go:62:2:govet::shift: u64 (64 bits) too small for shift of 64
+a/a.go:68:6:govet::shift: i (64 bits) too small for shift of 64
+a/a.go:69:6:govet::shift: i (64 bits) too small for shift of 64
+a/a.go:70:2:govet::shift: i (64 bits) too small for shift of 64
+a/a.go:71:2:govet::shift: i (64 bits) too small for shift of 64
+a/a.go:81:6:govet::shift: u (64 bits) too small for shift of 64
+a/a.go:82:6:govet::shift: u (64 bits) too small for shift of 64
+a/a.go:83:2:govet::shift: u (64 bits) too small for shift of 64
+a/a.go:84:2:govet::shift: u (64 bits) too small for shift of 64
+a/a.go:94:6:govet::shift: p (64 bits) too small for shift of 64
+a/a.go:95:6:govet::shift: p (64 bits) too small for shift of 64
+a/a.go:96:2:govet::shift: p (64 bits) too small for shift of 64
+a/a.go:97:2:govet::shift: p (64 bits) too small for shift of 64
+a/a.go:108:2:govet::shift: h (64 bits) too small for shift of 64
+a/a.go:110:2:govet::shift: h (64 bits) too small for shift of 64
+a/a.go:153:7:govet::shift: i (64 bits) too small for shift of 64
+dead/dead.go:20:7:govet::shift: x (8 bits) too small for shift of 9
+dead/dead.go:23:7:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:28:7:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:32:3:govet::shift: x (8 bits) too small for shift of 10
+dead/dead.go:49:7:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:51:10:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:54:5:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:57:31:govet::shift: x (8 bits) too small for shift of 9
+dead/dead.go:58:16:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:68:7:govet::shift: x (8 bits) too small for shift of 10
+dead/dead.go:70:7:govet::shift: x (8 bits) too small for shift of 11
+dead/dead.go:72:7:govet::shift: x (8 bits) too small for shift of 12
+dead/dead.go:74:7:govet::shift: x (8 bits) too small for shift of 13
+dead/dead.go:76:14:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:81:38:govet::shift: x (8 bits) too small for shift of 9
+dead/dead.go:92:7:govet::shift: x (8 bits) too small for shift of 10
+dead/dead.go:94:7:govet::shift: x (8 bits) too small for shift of 11
+dead/dead.go:96:7:govet::shift: x (8 bits) too small for shift of 12
+dead/dead.go:98:7:govet::shift: x (8 bits) too small for shift of 13
+dead/dead.go:100:7:govet::shift: x (8 bits) too small for shift of 14
+dead/dead.go:106:7:govet::shift: x (8 bits) too small for shift of 9
+dead/dead.go:110:7:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:114:7:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:118:7:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:122:7:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:126:7:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:132:7:govet::shift: x (8 bits) too small for shift of 9
+dead/dead.go:136:7:govet::shift: x (8 bits) too small for shift of 8
+dead/dead.go:139:7:govet::shift: x (8 bits) too small for shift of 8
+typeparams/typeparams.go:12:6:govet::shift: d (may be 8 bits) too small for shift of 8
+typeparams/typeparams.go:13:6:govet::shift: d (may be 8 bits) too small for shift of 15
+typeparams/typeparams.go:14:6:govet::shift: (d + 1) (may be 8 bits) too small for shift of 8
+typeparams/typeparams.go:15:6:govet::shift: (d + 1) (may be 8 bits) too small for shift of 16
+typeparams/typeparams.go:16:6:govet::shift: d (may be 8 bits) too small for shift of 8
+typeparams/typeparams.go:17:6:govet::shift: d (may be 8 bits) too small for shift of 8
+typeparams/typeparams.go:18:2:govet::shift: d (may be 8 bits) too small for shift of 8
+typeparams/typeparams.go:19:2:govet::shift: d (may be 8 bits) too small for shift of 8
+typeparams/typeparams.go:27:6:govet::shift: s (8 bits) too small for shift of 8
+typeparams/typeparams.go:28:6:govet::shift: s (8 bits) too small for shift of 8
+typeparams/typeparams.go:29:6:govet::shift: s (8 bits) too small for shift of 8
+typeparams/typeparams.go:30:2:govet::shift: s (8 bits) too small for shift of 8
+typeparams/typeparams.go:31:2:govet::shift: s (8 bits) too small for shift of 8
+typeset/typeset.go:30:6:govet::shift: x (8 bits) too small for shift of 8
+typeset/typeset.go:34:6:govet::shift: x (8 bits) too small for shift of 8
+typeset/typeset.go:39:6:govet::shift: x (may be 8 bits) too small for shift of 10
+typeset/typeset.go:40:2:govet::shift: x (may be 8 bits) too small for shift of 20
+typeset/typeset.go:41:2:govet::shift: x (may be 8 bits) too small for shift of 8
+typeset/typeset.go:45:6:govet::shift: x (may be 8 bits) too small for shift of 8
+typeset/typeset.go:50:6:govet::shift: x (may be 32 bits) too small for shift of 32
+typeset/typeset.go:54:6:govet::shift: x (may be 8 bits) too small for shift of 9
+typeset/typeset.go:59:6:govet::shift: x (may be 16 bits) too small for shift of 16
+typeset/typeset.go:64:6:govet::shift: x (64 bits) too small for shift of 64
+typeset/typeset.go:68:6:govet::shift: b.f (may be 8 bits) too small for shift of 8
+typeset/typeset.go:69:2:govet::shift: b.a[1] (may be 8 bits) too small for shift of 9
+typeset/typeset.go:70:6:govet::shift: *p (may be 8 bits) too small for shift of 8
+typeset/typeset.go:71:2:govet::shift: m["k"] (may be 8 bits) too small for shift of 8
+typeset/typeset.go:72:6:govet::shift: -b.f (may be 8 bits) too small for shift of 8
+typeset/typeset.go:76:6:govet::shift: s[0] (may be 8 bits) too small for shift of 8
+typeset/typeset.go:79:8:govet::shift: v (may be 8 bits) too small for shift of 8
+typeset/typeset.go:83:6:govet::shift: int32(s[0]) (32 bits) too small for shift of 32
+typeset/typeset.go:90:6:govet::shift: x (8 bits) too small for shift of 8
+typeset/typeset.go:91:6:govet::shift: x (8 bits) too small for shift of 8
+typeset/typeset.go:93:6:govet::shift: x (8 bits) too small for shift of 8
+typeset/typeset.go:94:6:govet::shift: x (8 bits) too small for shift of 8
+typeset/typeset.go:95:2:govet::shift: x (8 bits) too small for shift of 8
+typeset/typeset.go:96:6:govet::shift: u (8 bits) too small for shift of 8
+typeset/typeset.go:97:6:govet::shift: s (8 bits) too small for shift of 8
+typeset/typeset.go:99:6:govet::shift: x (8 bits) too small for shift of 4611686018427387904
+typeset/typeset.go:103:6:govet::shift: x (8 bits) too small for shift of 8
+typeset/typeset.go:103:6:govet::shift: x << 8 (8 bits) too small for shift of 8

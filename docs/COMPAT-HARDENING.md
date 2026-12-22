@@ -40943,3 +40943,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **上流**: golangci は `buildIssues` の後の issue を cache し、`FilenameUnadjuster` は cache より後の processor。warm も cold と同じになる（2.16.0 で 2 回測定）。
 - **修正**: `unadjusted_position`・`package_keyword_offset` を `guff-runner/src/unadjust.rs` に移し、`IssueCache::put` の primary もそれで作る。offset は物理ファイルのまま。filename と違うときは `physical_filename` に記録し、`get` の再写像に使う。`ISSUE_ENTRY_SCHEMA` は 3→4。
 - **測定**: e2e `cache_line_directive_test`（5 形＝package 句より前の `//line`＋除外／除外なし／句より後ろの `.go` 行き／`.qtpl`／related）。cold・warm とも上流 2.16.0 の json と一致。main の warm は 5 件ずれていた。
+
+### 2026-12-22 — govet shift: 型引数は型集合の幅で測り、定数条件で到達しない枝を除く
+- **欠陥**: `type_bit_width` は型引数の underlying（interface＝128 bit）を測っていたので、`T ~int8|~int16` の `x << 10` を見逃していた。シフト量は `Kind::Int` の定数だけを見ていて、`x << c`（`const c = 8.0`）も見逃した。`dead.go` は未移植で、`if unsafe.Sizeof(int(0)) == 4 { … }` の中などを余分に報告していた。
+- **修正**: 上流の `checkLongShift`（`typeparams.TypeSetOf` の各項の最小幅。幅が 2 種類以上なら `may be `）と `updateDead`（if・tag 無し switch・整数定数 tag の switch）を移植した。型 arena の複製は、型引数のオペランドを 8 以上の定数でシフトしたときだけ、package に 1 回。dead の走査は候補がある package だけで行う。
+- **golden**: `govet-shift`（118 keys。上流 testdata の `a`・`typeparams` と、型集合・定数・dead の 2 ファイル）。単体テスト 2 本が `// want` の行と件数を照合する。
+- **corpus**（shift だけ、上流 2.16.0、6 repo: ebpf・fiber・go-redis・clickhouse-go・cometbft・gitea）: 上流・main・修正後とも 0 件。余分が出ないことだけを確かめた。今回の形は golden でしか測れていない。
