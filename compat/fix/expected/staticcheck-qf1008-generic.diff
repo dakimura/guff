@@ -1,0 +1,130 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh staticcheck-qf1008-generic
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/staticcheck-qf1008-generic/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/generic/generic.go
++++ b/generic/generic.go
+@@ -16,8 +16,8 @@
+ type viaPlain struct{ Plain }
+ 
+ func fixed(s viaFixed, p viaPlain) {
+-	_ = s.Fixed.Get("")
+-	_ = p.Plain.Close()
++	_ = s.Get("")
++	_ = p.Close()
+ }
+ 
+ type base[T any] struct{ F T }
+@@ -36,23 +36,23 @@
+ type viaAlias struct{ intBase }
+ 
+ func structs(a viaInst, b viaPtr, c viaParam[string], d viaAlias) {
+-	_ = a.base.Val()
+-	_ = a.base.Ptr()
+-	_ = a.base.F
+-	_ = b.base.Val()
+-	_ = b.base.Ptr()
+-	_ = c.base.Val()
+-	_ = c.base.F
+-	_ = d.intBase.Val()
+-	_ = d.intBase.F
+-	f := a.base.Val
++	_ = a.Val()
++	_ = a.Ptr()
++	_ = a.F
++	_ = b.Val()
++	_ = b.Ptr()
++	_ = c.Val()
++	_ = c.F
++	_ = d.Val()
++	_ = d.F
++	f := a.Val
+ 	_ = f
+ }
+ 
+ func inGeneric[T any](c viaParam[T], g viaGetter[T], v T) {
+-	_ = c.base.Val()
+-	_ = c.base.F
+-	_ = g.getter.Get(v)
++	_ = c.Val()
++	_ = c.F
++	_ = g.Get(v)
+ }
+ 
+ type viaGetter[T any] struct{ getter[T] }
+@@ -60,8 +60,8 @@
+ type viaGetterInt struct{ getter[int] }
+ 
+ func ifaces(g viaGetter[int], h viaGetterInt) {
+-	_ = g.getter.Get(1)
+-	_ = h.getter.Get(1)
++	_ = g.Get(1)
++	_ = h.Get(1)
+ }
+ 
+ type outer[T any] interface{ getter[T] }
+@@ -76,20 +76,20 @@
+ type viaDepFixed struct{ dep.StrSource }
+ 
+ func deps(o viaOuter, d viaDep, e viaDepFixed) {
+-	_ = o.outer.Get(1)
+-	_ = d.Source.Read()
+-	_ = d.Base.Do()
+-	_ = d.Base.V
+-	_ = e.StrSource.Read()
++	_ = o.Get(1)
++	_ = d.Read()
++	_ = d.Do()
++	_ = d.V
++	_ = e.Read()
+ }
+ 
+ // Two levels: both names can go.
+ type mid struct{ viaInst }
+ 
+ func levels(m mid) {
+-	_ = m.viaInst.base.Val()
+-	_ = m.viaInst.Val()
+-	_ = m.base.Val()
++	_ = m.Val()
++	_ = m.Val()
++	_ = m.Val()
+ }
+ 
+ // Shadowed or ambiguous without the embedded name: kept.
+@@ -116,7 +116,7 @@
+ 	_ = a.base.Val()
+ 	_ = a.other.Val()
+ 	_ = o.viaInst.Val()
+-	_ = o.base.Val()
++	_ = o.Val()
+ }
+ 
+ type plainOuter struct{ dep.Plain }
+@@ -124,13 +124,13 @@
+ // A chain that starts at a package name: only the part after the variable can
+ // be shortened.
+ func qualified() {
+-	_ = dep.V.Base.Do()
+-	_ = dep.V.Base.V
+-	_ = dep.P.Plain.F
+-	_ = (dep.P).Plain.F
+-	_ = dep.P.Plain.Deep.G
+-	dep.P.Plain.F = 1
+-	_ = dep.New().Plain.F
++	_ = dep.V.Do()
++	_ = dep.V.V
++	_ = dep.P.F
++	_ = (dep.P).F
++	_ = dep.P.G
++	dep.P.F = 1
++	_ = dep.New().F
+ 	_ = dep.P.F
+ 	_ = dep.P.Named.F
+ 	_ = dep.Plain.Get(plainOuter{}.Plain)

@@ -23,9 +23,11 @@ use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 use guff_types::alias::unalias_readonly;
-use guff_types::arena::ObjectData;
+use guff_types::arena::{ObjectArena, ObjectData};
 use guff_types::lookup::{lookup_field_or_method, LookupResult};
-use guff_types::TypeId;
+use guff_types::object::func::func_origin;
+use guff_types::object::var::var_origin;
+use guff_types::{ObjectId, TypeId};
 
 /// One continuous run of selectors in a chain: the expression it starts from
 /// and the field identifiers applied to it, left to right.
@@ -101,6 +103,20 @@ fn expr_type(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
     Some(info.types.get(&expr.id())?.typ)
 }
 
+/// The declared object behind a field or method of an instance.
+///
+/// go/types gives an instance one object per member, so upstream compares
+/// objects directly. Here a lookup on `Box[int]` and `Info.Uses` can hold
+/// different copies of the same method or field. Comparing declarations instead
+/// cannot confuse two instances: `check_segment` also requires both selectors to
+/// take the same path from the same base.
+fn origin(objects: &ObjectArena, obj: ObjectId) -> ObjectId {
+    match objects.get(obj) {
+        ObjectData::Var(_) => var_origin(objects, obj),
+        _ => func_origin(objects, obj),
+    }
+}
+
 fn check_selector(pass: &Pass<'_>, expr: &SelectorExpr, pending: &mut Vec<(u32, u32, String)>) {
     // Skip 1-level selectors (cannot omit anything).
     if !matches!(&*expr.x, Expr::SelectorExpr(_)) {
@@ -125,18 +141,26 @@ fn check_segment(
         None => return,
     };
 
-    let Some(mut base) = expr_type(pass, base_expr) else {
-        return;
-    };
-    base = unalias_readonly(&artifacts.types, base);
-
     let mut types = artifacts.types.clone();
     let mut i = 0;
+    let mut base = match expr_type(pass, base_expr) {
+        Some(t) if guff_types::predicates::is_valid(&types, t) => t,
+        // A package name has no type: `pkg.V` cannot be shortened, but the
+        // rest of the chain can, starting from the type of `V`.
+        _ => {
+            i = 1;
+            match object_of(pass, fields[0]).and_then(|o| o.typ(&artifacts.objects)) {
+                Some(t) => t,
+                None => return,
+            }
+        }
+    };
+    base = unalias_readonly(&types, base);
+
     while i + 1 < fields.len() {
         let hop1 = fields[i];
         let hop2 = fields[i + 1];
 
-        // Invalid / qualified-ident base.
         if !guff_types::predicates::is_valid(&types, base) {
             break;
         }
@@ -205,7 +229,7 @@ fn check_segment(
             i += 1;
             continue;
         };
-        if direct_obj != hop2_obj {
+        if origin(&artifacts.objects, direct_obj) != origin(&artifacts.objects, hop2_obj) {
             let Some(next_ty) = left_obj.typ(&artifacts.objects) else {
                 break;
             };

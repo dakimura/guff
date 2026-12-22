@@ -349,5 +349,5 @@ fn errcheck_excludes_by_function_and_interface_path_only() {
         },
     );
     let gone: Vec<_> = all.iter().filter(|p| !got.contains(p)).cloned().collect();
-    assert_eq!(gone.len(), 7, "{gone:?}");
+    assert_eq!(gone, ["28:9", "29:9", "37:9", "40:9", "41:9", "42:20", "43:17"], "{gone:?}");
 }
