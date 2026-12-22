@@ -41016,3 +41016,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: 同じ fixture を 2 つの config で測る。`gosec-g104-allow`（67 keys）、`gosec-g104-config`（76）。
 - **corpus**（G104 だけ、上流 2.16.0）: 21 repo（act・caddy・cometbft・fiber・helm・gitea・restic・rclone・traefik・coredns・weaviate・nats-server・telegraf・tailscale・buildkit・victoriametrics・celestia-node・lnd・nerdctl・vitess・loki）の 14198 件が全件一致した。main は不足 227 件、余分 47 件。errcheck の節の残差 (4) はこれで解消。
 - **残差（実測済み、main からある）**: (1) 既定の `uniq-by-line` で、同じ行に G104 と別のルールが出る文（`exec.Command("sh", p).Run()`、`os.Open(p)`）は、上流が G104 を残し、guff は G204・G304 などを残す。guff の `run()` はファイル全体を見るパスを先に回すので、`pending` が上流の走査順（外側の文 → 内側の呼び出し → SSA analyzer）になっていない。audit の `_ = f()` にも同じことが起きる。(2) `config` 直下のドット入りキー（`G104.fmt: [Fscanf]`、`global.audit: true`、`G101.pattern`）は、上流では viper が分割して効くが、guff は無視する。
+
+### 2026-12-23 — gosec: 報告する順序を上流の走査順に揃える
+- **欠陥**: golangci の既定では、`uniq-by-line` が同じ行の最初の 1 件を、`max-same-issues` が同じ文言の最初の 3 件を残す。guff の `run()` はファイル全体を見るパス（G101・G204・G304・SSA など）の結果を先に積んでいたので、残る 1 件が上流と違った。`os.Open(p)` の文なら、上流は G104、guff は G304。既存の gosec golden は `uniq-by-line: false` だったので、この差を測っていなかった。
+- **上流の順序**: ファイルごとに `ast.Walk` を 1 回回し、ノードごとに全 AST ルールを当てる（外側のノードが先）。全ファイルの後に SSA・taint の analyzer が走る。
+- **修正**: 報告の直前に、`pending` を「ルールがマッチしたノード」の走査順に並べる（`in_report_order`）。G402（フィールドの値）と G201/G202（クエリ式。別の行や別ファイルのこともある）は報告位置がマッチしたノードと違うので、歩いている間にノードを記録する。
+- **同時に直した差**: 代入の右辺に SQL 呼び出しが複数あるとき、上流の G202 は最初の 1 つしか見ない。guff は全部を見ていた。
+- **golden**: 同じ fixture を 2 つの config で測る。`gosec-order`（`uniq-by-line` が既定）と `gosec-order-limits`（`max-same-issues: 3`）。
+- **corpus**（gosec だけ、`uniq-by-line` は既定）: 上流 2.16.0 と比べた 26 repo で、新しい差は 0 件。残った差は、次の「順序が決まらない組」か、main からある差だけだった。
+- **揃えられない組**: 上流はルールも analyzer も map を回して登録するので、同じノードに付く 2 ルール（`os.OpenFile` の G302 と G304 は 8 回中 4 回ずつ）と、analyzer 同士（G122 と G703）は実行ごとに入れ替わる。
+- **残差**（main からある、未調査）: nats-server の G703 が 12 件余分（`disk_avail.go:25`、`filestore.go`、`raft.go` など）。rclone の G101（URL 内のパスワード）と G709、lima の `clone.go:88` の G122 が不足。rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。前節の残差 (2)（ドット入りキー）も残っている。

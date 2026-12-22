@@ -1,0 +1,51 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-order
+# Produced by running golangci-lint on compat/golden/cases/gosec-order/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+p/main.go:6:2:gosec:medium:G501: Blocklisted import crypto/md5: weak cryptographic primitive
+p/main.go:20:2:gosec:low:G104: Errors unhandled
+p/main.go:21:2:gosec:low:G104: Errors unhandled
+p/main.go:22:2:gosec:low:G104: Errors unhandled
+p/main.go:23:2:gosec:low:G104: Errors unhandled
+p/main.go:24:2:gosec:low:G104: Errors unhandled
+p/main.go:25:2:gosec:low:G104: Errors unhandled
+p/main.go:30:2:gosec:low:G104: Errors unhandled
+p/main.go:33:2:gosec:low:G104: Errors unhandled
+p/main.go:34:8:gosec:medium:G304: Potential file inclusion via variable
+p/main.go:40:47:gosec:medium:G401: Use of weak cryptographic primitive
+p/main.go:45:6:gosec:medium:G306: Expect WriteFile permissions to be 0600 or less
+p/main.go:46:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
+p/main.go:47:26:gosec:medium:G204: Subprocess launched with variable
+p/main.go:48:9:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)
+p/main.go:49:9:gosec:medium:G301: Expect directory permissions to be 0750 or less
+p/main.go:50:6:gosec:medium:G401: Use of weak cryptographic primitive
+p/main.go:55:19:gosec:medium:G304: Potential file inclusion via variable
+p/main.go:56:2:gosec:high:G101: Potential hardcoded credentials
+p/main.go:62:72:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/main.go:63:7:gosec:high:G402: TLS MinVersion too low.
+p/main.go:64:105:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/main.go:65:7:gosec:medium:G112: Potential Slowloris Attack because ReadHeaderTimeout is not configured in the http.Server
+p/main.go:66:4:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)
+p/main.go:67:39:gosec:high:G402: TLS InsecureSkipVerify set to true.
+p/main.go:75:65:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)
+p/main.go:77:47:gosec:medium:G304: Potential file inclusion via variable
+p/main.go:79:18:gosec:medium:G202: SQL string concatenation
+p/main.go:80:18:gosec:medium:G202: SQL string concatenation
+p/main.go:85:22:gosec:medium:G202: SQL string concatenation
+p/main.go:90:15:gosec:medium:G202: SQL string concatenation
+p/main.go:96:6:gosec:medium:G306: Expect WriteFile permissions to be 0600 or less
+p/main.go:97:18:gosec:medium:G301: Expect directory permissions to be 0750 or less
+p/main.go:98:16:gosec:high:G703: Path traversal via taint analysis: os.Open
+p/main.go:99:6:gosec:medium:G204: Subprocess launched with a potential tainted input or cmd arguments
+p/main.go:100:34:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)
+p/main.go:102:11:gosec:medium:G304: Potential file inclusion via variable
+p/main.go:104:3:gosec:low:G104: Errors unhandled
+p/main.go:107:23:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)
+p/other.go:10:49:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)
+p/other.go:11:2:gosec:low:G104: Errors unhandled
+p/other.go:14:18:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)
+p/other.go:18:48:gosec:high:G404: Use of weak random number generator (math/rand or math/rand/v2 instead of crypto/rand)

@@ -64,6 +64,7 @@
 //! `compat/golden/cases/gosec` — including the **severity** golangci attaches
 //! to gosec findings and to no other linter's.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -73,7 +74,7 @@ use guff::ast::{
     ValueSpec,
 };
 use guff::token::Token;
-use guff::commentmap::node_end;
+use guff::commentmap::{node_end, node_pos};
 use guff::walk::{preorder, NodeRef};
 use guff_analysis::code;
 use guff_analysis::passes::inspect;
@@ -5993,6 +5994,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         );
         major > 1 || (major == 1 && minor >= 18)
     };
+    let mut visits = VisitNodes::new(pending.len());
     for file in files {
         let mut g112_state: Option<G112FileState> = None;
         let g402 = G402Ctx { pass, files, file, safe_default: g402_safe_default };
@@ -6040,6 +6042,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                             if let Expr::CallExpr(call) = rhs {
                                 check_g202_call(pass, file, call, &mut pending);
                                 check_g202_ident_query(pass, files, file, call, &mut pending);
+                                // `Match` returns at the first SQL call,
+                                // whether or not its query is reported.
+                                if g202_query_arg(pass, file, call).is_some() {
+                                    break;
+                                }
                             }
                         }
                     }
@@ -6070,9 +6077,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 }
                 _ => {}
             }
+            visits.record(n, pending.len());
             true
         });
     }
+    let pending = in_report_order(pending, &visits, files);
 
     let min_severity = threshold_score(&opts.severity);
     let min_confidence = threshold_score(&opts.confidence);
@@ -6123,6 +6132,77 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         });
     }
     Ok(None)
+}
+
+/// The node being visited when each finding of `run`'s walk was pushed, for the
+/// rules that report somewhere else than at the node they match: G402 at a
+/// field's value inside the literal, G201/G202 at the query expression of the
+/// statement — which can be on an earlier line, or in another file.
+struct VisitNodes {
+    /// `pending[..first]` came from the whole-file passes, whose rules report
+    /// at the node they match.
+    first: usize,
+    /// One entry per `pending[first..]`.
+    nodes: Vec<VisitNode>,
+}
+
+/// `(pos, end, is a statement)`.
+type VisitNode = (u32, u32, bool);
+
+impl VisitNodes {
+    fn new(first: usize) -> Self {
+        Self { first, nodes: Vec::new() }
+    }
+
+    /// Notes `n` for whatever was pushed since the last call.
+    fn record(&mut self, n: NodeRef<'_>, pushed: usize) {
+        let missing = pushed - self.first - self.nodes.len();
+        if missing == 0 {
+            return;
+        }
+        let stmt = matches!(n, NodeRef::ExprStmt(_) | NodeRef::AssignStmt(_));
+        let node = (node_pos(n).0 as u32, node_end(n).0 as u32, stmt);
+        self.nodes.extend(std::iter::repeat_n(node, missing));
+    }
+}
+
+/// Puts the findings in the order gosec appends them, which decides what
+/// golangci keeps: `uniq-by-line` (on by default) leaves the first finding of a
+/// line, `max-same-issues` the first three of a text.
+///
+/// gosec walks each file once and offers every node to all the AST rules
+/// (`astVisitor.Visit`), so an enclosing node's findings come before those of
+/// the nodes inside it; the SSA and taint analyzers run after the last file
+/// (`CheckRules`, then `CheckAnalyzers`). Two rules on one node, and two
+/// analyzers, have no order upstream — both sets are built by ranging over a
+/// map — and keep the order they were collected in.
+fn in_report_order(
+    pending: Vec<(u32, u32, String)>,
+    visits: &VisitNodes,
+    files: &[File],
+) -> Vec<(u32, u32, String)> {
+    let mut keyed: Vec<_> = pending
+        .into_iter()
+        .enumerate()
+        .map(|(i, finding)| {
+            let rule = finding.2.split(':').next().unwrap_or("");
+            if reported_by_analyzer(rule) {
+                return ((true, 0, 0, Reverse(0), false), finding);
+            }
+            let (pos, end, stmt) = i
+                .checked_sub(visits.first)
+                .map_or((finding.0, finding.1, false), |i| visits.nodes[i]);
+            let file = files
+                .iter()
+                .position(|f| (f.file_start.0..=f.file_end.0).contains(&(pos as i64)))
+                .unwrap_or(files.len());
+            // Preorder: by start, the wider node first. Only an `ExprStmt` and
+            // its own expression share both ends.
+            ((false, file, pos, Reverse(end), !stmt), finding)
+        })
+        .collect();
+    keyed.sort_by_key(|(key, _)| *key);
+    keyed.into_iter().map(|(_, finding)| finding).collect()
 }
 
 /// Rules gosec reports from an `analysis.Analyzer` (`analyzers/` and
