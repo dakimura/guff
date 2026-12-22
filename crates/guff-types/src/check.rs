@@ -1131,7 +1131,7 @@ impl Checker {
                 let crate::arena::TypeData::Named(n) = self.types.get(id) else {
                     continue;
                 };
-                if n.underlying().is_some() {
+                if n.underlying().is_some() || self.ctxt.unexpanded.contains(&id) {
                     continue;
                 }
                 let Some(inst) = n.instance() else {
@@ -1169,21 +1169,23 @@ impl Checker {
                     },
                     _ => continue,
                 };
-                let smap = crate::subst::make_subst_map(&tparams, &targs);
+                let orig = crate::named::named_origin(&self.types, id);
                 let mut ctxt = crate::context::Context::default();
-                let new_rhs = crate::subst::subst(
+                crate::instantiate::expand_named(
                     &mut self.types,
                     &mut self.objects,
-                    &smap,
-                    Some(id),
                     &mut ctxt,
+                    id,
+                    orig,
                     rhs,
+                    tparams,
+                    targs,
                 );
-                if matches!(self.types.get(new_rhs), crate::arena::TypeData::Named(_)) {
-                    continue;
-                }
-                crate::named::set_underlying(&mut self.types, id, new_rhs);
-                changed = true;
+                changed |= crate::named::named_underlying(&self.types, id).is_some();
+                // An endless expansion stops somewhere; the next pass must
+                // not take it up again.
+                self.ctxt.unexpanded.extend(ctxt.unexpanded);
+                self.ctxt.fresh_tparams.extend(ctxt.fresh_tparams);
             }
             if !changed {
                 return;

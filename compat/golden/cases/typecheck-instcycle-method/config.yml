@@ -1,0 +1,20 @@
+# Golden case: an instantiation cycle through two generic methods of a generic
+# type: the methods' receiver type parameters, and the fresh type parameters of
+# an instance's method, stand for the declared ones (go/types' `recordCanon`).
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

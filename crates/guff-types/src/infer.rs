@@ -432,14 +432,17 @@ pub fn rename_tparams(
     // Allocate fresh TypeNames + TypeParams.
     let mut new_tparams = Vec::with_capacity(tparams.len());
     for (i, tp) in tparams.iter().enumerate() {
-        let (name, orig_idx) = match type_arena.get(*tp) {
-            TypeData::TypeParam(tparam) => {
-                let n = tparam.obj().name(object_arena).to_string();
-                (n, tparam.index())
-            }
+        let (old_obj, orig_idx) = match type_arena.get(*tp) {
+            TypeData::TypeParam(tparam) => (tparam.obj(), tparam.index()),
             _ => panic!("rename_tparams: tparam #{} is not a TypeParam", i),
         };
+        let name = old_obj.name(object_arena).to_string();
         let tname = crate::object::type_name::new_type_name(object_arena, name, None);
+        if let Some(pkg) = old_obj.pkg(object_arena) {
+            tname.set_pkg(object_arena, pkg);
+        }
+        let pos = old_obj.pos(object_arena);
+        tname.set_pos(object_arena, pos);
         let new_tp = crate::typeparam::new_type_param(type_arena, tname, None);
         // Set index directly (we don't call bind_tparams to avoid the
         // already-bound check, since the original tparam carries

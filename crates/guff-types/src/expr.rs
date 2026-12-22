@@ -312,7 +312,29 @@ impl Checker {
         // (Go's `rawExpr` tail `check.record(x)`, chunk 50).
         self.record(x, e);
         // DEFERRED: pendingType(x).
+        self.expand_unexpanded(x.typ);
         kind
+    }
+
+    /// Expand the type of an operand (or its pointer base) if it is one of the
+    /// instances whose endless expansion was cut short: a selector or an index
+    /// on the operand needs the underlying. go/types gets there through
+    /// `Named.Underlying`.
+    fn expand_unexpanded(&mut self, typ: Option<TypeId>) {
+        let Some(typ) = typ.filter(|_| !self.ctxt.unexpanded.is_empty()) else {
+            return;
+        };
+        let typ = crate::alias::unalias_readonly(&self.types, typ);
+        let typ = match self.types.get(typ) {
+            TypeData::Pointer(p) => crate::alias::unalias_readonly(&self.types, p.elem()),
+            _ => typ,
+        };
+        crate::instantiate::expand_unexpanded(
+            &mut self.types,
+            &mut self.objects,
+            &mut self.ctxt,
+            typ,
+        );
     }
 
     /// The core expression dispatch.

@@ -613,7 +613,7 @@ impl Checker {
         let tparams_for_later = tparams.clone();
         let targs_for_later = targs.clone();
         // The closure outlives the AST, so keep positions rather than `xlist`.
-        let arg_positions: Vec<u32> = xlist.iter().map(|e| e.pos().0 as u32).collect();
+        let arg_positions: Vec<u32> = xlist.iter().map(crate::util::type_arg_pos).collect();
         self.later(move |c| {
             if !c.validate_targ_len(
                 pos,
@@ -629,17 +629,7 @@ impl Checker {
             } else {
                 // Record the instantiation in the monomorphization flow graph
                 // (Go does this in the same closure's success path).
-                c.mono.record_instance_at(
-                    &c.types,
-                    &c.objects,
-                    &c.scopes,
-                    &c.packages,
-                    c.pkg,
-                    pos,
-                    &tparams_for_later,
-                    &targs_for_later,
-                    &arg_positions,
-                );
+                c.record_mono_instance(pos, &tparams_for_later, &targs_for_later, &arg_positions);
             }
         });
 

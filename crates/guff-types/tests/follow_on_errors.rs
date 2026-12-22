@@ -170,8 +170,11 @@ fn rolled_back_type_probes_do_not_count_as_errors() {
             "package p\n\nfunc F[T any]() {{ F[*T]() }}\n\nvar f = func(int) {{}}\nvar fs = []func(int){{f}}\n\ntype S struct{{ f func(int) }}\n\nvar s S\n\nfunc g() {{\n\t{body}\n}}\n"
         );
         let errs = errors(&src);
-        assert_eq!(errs.len(), 1, "{body}: {errs:?}");
-        assert!(errs[0].starts_with("3:8: instantiation cycle"), "{body}: {errs:?}");
+        assert_eq!(
+            errs,
+            ["3:8: instantiation cycle:", "3:21: \tT instantiated as *T"],
+            "{body}"
+        );
     }
 }
 

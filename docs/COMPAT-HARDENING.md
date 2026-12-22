@@ -40949,3 +40949,14 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **修正**: 上流の `checkLongShift`（`typeparams.TypeSetOf` の各項の最小幅。幅が 2 種類以上なら `may be `）と `updateDead`（if・tag 無し switch・整数定数 tag の switch）を移植した。型 arena の複製は、型引数のオペランドを 8 以上の定数でシフトしたときだけ、package に 1 回。dead の走査は候補がある package だけで行う。
 - **golden**: `govet-shift`（118 keys。上流 testdata の `a`・`typeparams` と、型集合・定数・dead の 2 ファイル）。単体テスト 2 本が `// want` の行と件数を照合する。
 - **corpus**（shift だけ、上流 2.16.0、6 repo: ebpf・fiber・go-redis・clickhouse-go・cometbft・gitea）: 上流・main・修正後とも 0 件。余分が出ないことだけを確かめた。今回の形は golden でしか測れていない。
+
+### 2026-12-22 — 自己参照する generic 型で stack overflow していた件と、instantiation cycle の報告
+- **欠陥**: `type U[P any] struct{ u *U[U[P]] }` は、使わなくても guff をプロセスごと abort させていた（全 finding が消える）。guff は Named の instance の underlying を即時展開する。この型は展開のたびに別の型になるので、`Context` の重複排除が効かなかった。コンパイルが通る型でも落ちた（`type Ignore[P any] = int` と `type U[P any] struct{ u *U[Ignore[P]] }`）。
+- **展開**: `expand_named` を再帰から幅優先のキューに替えた（`Expansion`）。型引数 7 個の並べ替え（`*Seven[B, C, D, E, F, G, A]` と `*Seven[B, A, C, D, E, F, G]`）は 5040 instance になり、再帰では深くなりすぎる。1 回の展開の中では、同じ形の型引数を持つ instance を使い回す。go/types の `Context` は型引数を同一性で比べる。guff は `TypeId` で比べるので、置換のたびに新しくできる `func(int) error` を別物とみなし、`type Node[K, V any] struct{ s *Node[K, func(K) error] }` が終わらなかった（main でも落ちる、コンパイルの通る形）。
+- **打ち切り**: 使い回しがあるので、終わらない展開では型引数が必ず深くなり続ける。同じ origin の instance が経由した深さの種類が、経路上の origin の型引数の総数（下限 4）を超えたら止め、`Context::unexpanded` に記録する。コンパイルの通る型でも、型引数が 1 つずつずれる間は深くなる（`type S[A, B, C any] []S[[]B, []C, int]`）。その回数は型引数の総数で抑えられる。その instance が式の型か instantiate の対象になったら、続きを展開する（`expand_unexpanded`）。
+- **`mono.go` の残り**: 循環の各段を、go/types と同じく `\t` で始まる別のエラーとして出す（`compile_error` がコンパイラの複数行の形に組む）。レシーバの型引数と、instance の generic メソッドで作り直した型引数を `recordCanon` で元に結ぶ。generic な関数引数の instance もグラフに入れる。頂点を作る順番と、辺を入れる順番（推論した呼び出しの検査も `later`）も揃えた。どちらも、循環のどこから報告するかを決める。これまで `func (t T[P]) M() T[*P]` などの循環を見逃していた。
+- **位置**: 推論した型引数のエラーは、コンパイラでは呼び出しの `(` に出る（types2 の `CallExpr` の位置）。型引数に書いた関数型も `(` に出る。guff は go/types の位置（式の先頭）を出していた。既存の単体テスト 4 本の期待値 37 行を、同じソースを `go build -gcflags=-e` に通した出力で置き換えた（全行一致）。
+- **golden**: `typecheck-instcycle-type`・`typecheck-instcycle-method`・`typecheck-call-position`・`recursive-instances`（コンパイルが通る側）。上流は、壊れた package が複数あるとそのうち 1 つだけを毎回ランダムに報告するので、1 case に 1 形しか入らない。残りの 33 形は、上流 2.16.0 の出力を表にした `crates/guff-types/tests/mono.rs` で測る。`mono_test.go` の goods・bads も移した。
+- **corpus**（govet・staticcheck・unused・errcheck・unparam・revive・gocritic）: 7 repo（fx・k9s・go-redis・weaviate・karpenter・celestia-node・cilium）で main と出力が同一。instructions は main の 0.98〜1.00 倍。
+- **揃えない形**: 終わらない instance にメソッドがあると、上流の staticcheck・unused は終わらない（40 秒で打ち切り）。guff は 0 件で終わる。
+- **残差（今回の範囲外）**: map のキー型の検査（`invalid map key type P (missing comparable constraint)`、`IncomparableMapKey`）が guff に無い。`type A[T any] struct{ _ A[*T] }` の `invalid recursive type` は、上流では instance の位置（3:25）、guff では宣言の位置（3:6）に出る（上流は instance ごとに TypeName を作る）。

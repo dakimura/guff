@@ -1,0 +1,22 @@
+# Golden case: a type that refers to ever larger instances of itself. guff's
+# eager expansion overflowed the stack; the compiler reports `instantiation
+# cycle:` with one tab-indented line per step. The other shapes measured are in
+# crates/guff-types/tests/mono.rs (upstream reports only one of several broken
+# packages, a random one, so each shape would need a case of its own).
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

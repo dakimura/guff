@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh recursive-instances
+# Produced by running golangci-lint on compat/golden/cases/recursive-instances/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+instvalid.go:20:5:errcheck::Error return value of `x.M` is not checked
+instvalid.go:21:14:govet::printf: fmt.Printf format %d has arg "endless" of wrong type string
+instvalid.go:32:14:govet::printf: fmt.Printf format %d has arg n.val of wrong type string
+instvalid.go:45:27:errcheck::Error return value of `r.l.l.l.l.l.l.l.s.s.close` is not checked
+instvalid.go:46:14:govet::printf: fmt.Printf format %s has arg r.l.l.l.l.l.l.l.s.s.a of wrong type int
+instvalid.go:52:14:govet::printf: fmt.Printf format %s has arg l.v[0].v[0].v[0].v[0].v[0].v[0].v[0] of wrong type int

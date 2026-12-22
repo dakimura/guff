@@ -63,7 +63,7 @@ impl Checker {
         self.push_error(pos, code, msg);
     }
 
-    fn push_error(&mut self, pos: u32, code: Code, msg: String) {
+    pub(crate) fn push_error(&mut self, pos: u32, code: Code, msg: String) {
         let mut msg = msg;
 
         // Report invalid syntax trees explicitly (mirrors handleError).

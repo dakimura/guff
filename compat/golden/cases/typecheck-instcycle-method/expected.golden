@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-instcycle-method
+# Produced by running golangci-lint on compat/golden/cases/typecheck-instcycle-method/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+instcyclemethod.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-instcycle-method\n./instcyclemethod.go:5:17: instantiation cycle:\n	./instcyclemethod.go:7:32: P instantiated as *Q\n	./instcyclemethod.go:5:32: Q instantiated as *P

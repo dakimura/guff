@@ -3,7 +3,7 @@
 //! method-set step).
 //!
 //! An inferred instantiation is verified like an explicit one: the error is
-//! `X does not satisfy Y (cause)` at the call (`call.Pos()`), or at the written
+//! `X does not satisfy Y (cause)` at the call (`call.Pos()`, its `(` in types2), or at the written
 //! type argument when the violating one was written (`f3[S](…)`). A generic
 //! function *argument* (`ap(fn, …)`) is verified with no written list, so it
 //! reports at the call too.
@@ -13,8 +13,11 @@
 //! not satisfy q.I (missing method M)`, and `verify` never runs
 //! (`tests/infer_step2_cause.rs` covers that step's shapes).
 //!
-//! Expected lines are go1.27.1's go/types output (source importer, module
-//! `example.com` with packages `q` and `p`), sorted by position.
+//! Expected lines are go1.27.5's `go build -gcflags=-e` output (module
+//! `example.com` with packages `q` and `p`), sorted by position. The messages
+//! are go/types' too; the positions of a call (its `(`) and of a function type
+//! used as a type argument (its `(` as well) are the compiler's, which is what
+//! golangci-lint prints.
 
 use guff::ast::File;
 use guff::parser::{parse_file, Mode};
@@ -92,19 +95,19 @@ fn inferred_type_arguments_are_verified() {
         .map(|(l, c, m)| format!("{}:{}: {}", l, c, m))
         .collect();
     let want = [
-        "17:2: S does not satisfy q.Num (S missing in ~int | ~float64)",
-        "18:2: string does not satisfy q.Num (string missing in ~int | ~float64)",
-        "19:2: []int does not satisfy comparable",
-        "20:2: func() does not satisfy comparable",
-        "21:2: in call to fm, X (type q.U) does not satisfy q.I (missing method M)",
-        "22:2: in call to fm, X (type q.T) does not satisfy q.I (method M has pointer receiver)",
-        "23:2: S does not satisfy q.Num (S missing in ~int | ~float64)",
-        "24:2: S does not satisfy q.Num (S missing in ~int | ~float64)",
+        "17:4: S does not satisfy q.Num (S missing in ~int | ~float64)",
+        "18:4: string does not satisfy q.Num (string missing in ~int | ~float64)",
+        "19:4: []int does not satisfy comparable",
+        "20:4: func() does not satisfy comparable",
+        "21:4: in call to fm, X (type q.U) does not satisfy q.I (missing method M)",
+        "22:4: in call to fm, X (type q.T) does not satisfy q.I (method M has pointer receiver)",
+        "23:4: S does not satisfy q.Num (S missing in ~int | ~float64)",
+        "24:9: S does not satisfy q.Num (S missing in ~int | ~float64)",
         "25:5: S does not satisfy q.Num (S missing in ~int | ~float64)",
-        "26:2: S does not satisfy q.Num (S missing in ~int | ~float64)",
-        "27:2: S does not satisfy q.Num (S missing in ~int | ~float64)",
-        "28:2: string does not satisfy q.Num (string missing in ~int | ~float64)",
-        "29:2: S does not satisfy q.Num (S missing in ~int | ~float64)",
+        "26:4: S does not satisfy q.Num (S missing in ~int | ~float64)",
+        "27:4: S does not satisfy q.Num (S missing in ~int | ~float64)",
+        "28:4: string does not satisfy q.Num (string missing in ~int | ~float64)",
+        "29:4: S does not satisfy q.Num (S missing in ~int | ~float64)",
         "30:18: S does not satisfy q.Num (S missing in ~int | ~float64)",
         "31:9: S does not satisfy q.Num (S missing in ~int | ~float64)",
     ];

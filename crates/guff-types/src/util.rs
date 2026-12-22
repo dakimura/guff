@@ -45,6 +45,17 @@ pub fn start_pos(e: &Expr) -> Pos {
     e.pos()
 }
 
+/// Where the compiler reports a type argument written as `e`: types2's
+/// `StartPos`, which has no case for a function type, whose own position is
+/// its `(`.
+pub(crate) fn type_arg_pos(e: &Expr) -> u32 {
+    let params = match e {
+        Expr::FuncType(f) => f.params.as_ref().map(|p| p.opening).filter(|p| p.is_valid()),
+        _ => None,
+    };
+    params.unwrap_or_else(|| e.pos()).0 as u32
+}
+
 /// End position of an expression.
 ///
 /// Equivalent to `endPos`.

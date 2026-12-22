@@ -11,8 +11,11 @@
 //! for, goes through `termlist.String` with a nil qualifier, so imported
 //! types there keep their full import path.
 //!
-//! Expected lines are go1.27.1's go/types output (source importer, module
-//! `example.com` with packages `q` and `p`), sorted by position.
+//! Expected lines are go1.27.5's `go build -gcflags=-e` output (module
+//! `example.com` with packages `q` and `p`), sorted by position. The messages
+//! are go/types' too; the positions of a call (its `(`) and of a function type
+//! used as a type argument (its `(` as well) are the compiler's, which is what
+//! golangci-lint prints.
 //!
 //! Not covered here: a constraint violated by an *inferred* type argument
 //! (`tests/infer_verify.rs`) and, where guff differs, a constraint interface
@@ -133,7 +136,7 @@ fn instantiation_causes_use_the_checker_qualifier() {
         "27:11: q.T does not satisfy L (q.T missing in ~int | ~string)",
         "28:11: q.Item[int] does not satisfy Cloner[q.Item[int]] (method Clone has pointer receiver)",
         "29:11: q.U does not satisfy q.I (missing method M)",
-        "30:13: func(q.T) does not satisfy comparable",
+        "30:17: func(q.T) does not satisfy comparable",
         "31:9: q.T does not satisfy q.Num (q.T missing in ~int | ~float64)",
         "32:11: *q.Item[int] does not satisfy I (missing method M)",
         "33:11: []q.T does not satisfy q.Num ([]q.T missing in ~int | ~float64)",

@@ -277,6 +277,7 @@ fn subst_signature(
             let pos = old_obj.pos(oarena);
             tname.set_pos(oarena, pos);
             m.insert(tp, ftp);
+            ctxt.fresh_tparams.push((ftp, tp));
             fresh.push(ftp);
         }
         for (i, &tp) in tparams.iter().enumerate() {

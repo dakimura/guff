@@ -654,6 +654,31 @@ impl Checker {
         self.instantiate_signature(x, base, sig, &tparams, targs, index_exprs, pos)
     }
 
+    /// Verify an instantiation at `pos` and add it to the monomorphization
+    /// graph; `arg_positions` are those of the written type arguments.
+    ///
+    /// Deferred, as in go/types (`instantiateSignature`'s `check.later`,
+    /// go.dev/issue/50450): a constraint may mention a type instance whose own
+    /// count error is reported by a deferred check, and a failure against it
+    /// is then a follow-on error (`f[Y]` with `f[U interface{ M() T2[int, int]
+    /// }]`). The order of the graph's edges decides which cycle is reported.
+    fn verify_later(
+        &mut self,
+        pos: u32,
+        tparams: Vec<TypeId>,
+        targs: Vec<TypeId>,
+        arg_positions: Vec<u32>,
+    ) {
+        self.later(move |c| {
+            if let Some((i, cause)) = c.verify_targs(&tparams, &targs) {
+                let at = arg_positions.get(i).copied().unwrap_or(pos);
+                c.error(at, Code::InvalidTypeArg, cause);
+            } else {
+                c.record_mono_instance(pos, &tparams, &targs, &arg_positions);
+            }
+        });
+    }
+
     /// Verify `targs` against `tparams`, instantiate `sig` with them, and write
     /// the resulting concrete signature onto `x`.
     ///
@@ -670,32 +695,8 @@ impl Checker {
         index_exprs: &[Expr],
         pos: u32,
     ) -> Vec<TypeId> {
-        // Verified lazily, as in go/types (`instantiateSignature`'s
-        // `check.later`, go.dev/issue/50450): a constraint may mention a
-        // type instance whose own count error is reported by a deferred
-        // check, and a failure against it is then a follow-on error
-        // (`f[Y]` with `f[U interface{ M() T2[int, int] }]`).
-        let tparams_for_later = tparams.to_vec();
-        let targs_for_later = targs.clone();
-        let arg_positions: Vec<u32> = index_exprs.iter().map(|e| e.pos().0 as u32).collect();
-        self.later(move |c| {
-            if let Some((i, cause)) = c.verify_targs(&tparams_for_later, &targs_for_later) {
-                let at = arg_positions.get(i).copied().unwrap_or(pos);
-                c.error(at, Code::InvalidTypeArg, cause);
-            } else {
-                c.mono.record_instance_at(
-                    &c.types,
-                    &c.objects,
-                    &c.scopes,
-                    &c.packages,
-                    c.pkg,
-                    pos,
-                    &tparams_for_later,
-                    &targs_for_later,
-                    &arg_positions,
-                );
-            }
-        });
+        let arg_positions = index_exprs.iter().map(crate::util::type_arg_pos).collect();
+        self.verify_later(pos, tparams.to_vec(), targs.clone(), arg_positions);
 
         let inst = instantiate(
             &mut self.types,
@@ -1253,10 +1254,12 @@ impl Checker {
             };
             self.infer_unsatisfied(&renamed_tparams, &inferred, &notes)
         };
+        // `call.Pos()`: the compiler's syntax tree puts a call at its `(`.
+        let at_call = call.lparen.0 as u32;
         if let Some(msg) = unsatisfied {
             let fun = crate::exprstring::expr_string(&call.fun);
             self.error(
-                call.pos().0 as u32,
+                at_call,
                 Code::CannotInferTypeArgs,
                 format!("in call to {}, {}", fun, msg),
             );
@@ -1277,6 +1280,7 @@ impl Checker {
                 // back onto the operand, so the assignment check that follows
                 // compares `func(S, S) bool` against `MatchFunc[S]` rather than
                 // the uninstantiated `func[T any](T, T) bool`.
+                let mut generic_arg_targs = Vec::new();
                 let mut j = callee_ntparams;
                 for &i in &generic_args {
                     let Some(at) = arg_types[i] else { continue };
@@ -1299,9 +1303,7 @@ impl Checker {
                     if let Some(atparams) = crate::signature::signature_type_params(&self.types, at)
                         .map(|l| l.list().to_vec())
                     {
-                        if let Some((_, cause)) = self.verify_targs(&atparams, &targs[j..k]) {
-                            self.error(call.pos().0 as u32, Code::InvalidTypeArg, cause);
-                        }
+                        generic_arg_targs.push((atparams, targs[j..k].to_vec()));
                     }
                     args[i].typ = Some(inst_arg);
                     // `instantiateSignature` records the argument's instance
@@ -1348,24 +1350,10 @@ impl Checker {
                         _ => &[],
                     }
                 };
-                if let Some((i, cause)) = self.verify_targs(tparam_ids, &targs) {
-                    let at = xlist
-                        .get(i)
-                        .map(|e| e.pos().0 as u32)
-                        .unwrap_or(call.pos().0 as u32);
-                    self.error(at, Code::InvalidTypeArg, cause);
-                } else {
-                    self.mono.record_instance(
-                        &self.types,
-                        &self.objects,
-                        &self.scopes,
-                        &self.packages,
-                        self.pkg,
-                        call.pos().0 as u32,
-                        tparam_ids,
-                        &targs,
-                        xlist,
-                    );
+                let positions = xlist.iter().map(crate::util::type_arg_pos).collect();
+                self.verify_later(at_call, tparam_ids.to_vec(), targs.clone(), positions);
+                for (atparams, atargs) in generic_arg_targs {
+                    self.verify_later(at_call, atparams, atargs, Vec::new());
                 }
                 // recordInstance: map the inferred callee identifier (`F` in
                 // `F(args)`) to its inferred type arguments and instantiated
