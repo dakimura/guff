@@ -41015,7 +41015,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **設定**: `config.G104` と `config.global.audit`（`_ = f()` も報告する）を移植した。viper がキーを小文字化して `.` で分割するので、型名のキー（`bytes.Buffer`）は上流でも効かない。リストでない値と、文字列でない要素は無視される。
 - **golden**: 同じ fixture を 2 つの config で測る。`gosec-g104-allow`（67 keys）、`gosec-g104-config`（76）。
 - **corpus**（G104 だけ、上流 2.16.0）: 21 repo（act・caddy・cometbft・fiber・helm・gitea・restic・rclone・traefik・coredns・weaviate・nats-server・telegraf・tailscale・buildkit・victoriametrics・celestia-node・lnd・nerdctl・vitess・loki）の 14198 件が全件一致した。main は不足 227 件、余分 47 件。errcheck の節の残差 (4) はこれで解消。
-- **残差（実測済み、main からある）**: (1) 既定の `uniq-by-line` で、同じ行に G104 と別のルールが出る文（`exec.Command("sh", p).Run()`、`os.Open(p)`）は、上流が G104 を残し、guff は G204・G304 などを残す。guff の `run()` はファイル全体を見るパスを先に回すので、`pending` が上流の走査順（外側の文 → 内側の呼び出し → SSA analyzer）になっていない。audit の `_ = f()` にも同じことが起きる。(2) `config` 直下のドット入りキー（`G104.fmt: [Fscanf]`、`global.audit: true`、`G101.pattern`）は、上流では viper が分割して効くが、guff は無視する。
+- **残差（実測済み、main からある）**: (1) 既定の `uniq-by-line` で、同じ行に G104 と別のルールが出る文（`exec.Command("sh", p).Run()`、`os.Open(p)`）は、上流が G104 を残し、guff は G204・G304 などを残す。guff の `run()` はファイル全体を見るパスを先に回すので、`pending` が上流の走査順（外側の文 → 内側の呼び出し → SSA analyzer）になっていない。audit の `_ = f()` にも同じことが起きる。~~(2) `config` 直下のドット入りキー（`G104.fmt: [Fscanf]`、`global.audit: true`、`G101.pattern`）は、上流では viper が分割して効くが、guff は無視する~~（2026-12-23 の「`config` のキーと値」の節で解消）。
 
 ### 2026-12-23 — gosec: 報告する順序を上流の走査順に揃える
 - **欠陥**: golangci の既定では、`uniq-by-line` が同じ行の最初の 1 件を、`max-same-issues` が同じ文言の最初の 3 件を残す。guff の `run()` はファイル全体を見るパス（G101・G204・G304・SSA など）の結果を先に積んでいたので、残る 1 件が上流と違った。`os.Open(p)` の文なら、上流は G104、guff は G304。既存の gosec golden は `uniq-by-line: false` だったので、この差を測っていなかった。
@@ -41025,7 +41025,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: 同じ fixture を 2 つの config で測る。`gosec-order`（`uniq-by-line` が既定）と `gosec-order-limits`（`max-same-issues: 3`）。
 - **corpus**（gosec だけ、`uniq-by-line` は既定）: 上流 2.16.0 と比べた 26 repo で、新しい差は 0 件。残った差は、次の「順序が決まらない組」か、main からある差だけだった。
 - **揃えられない組**: 上流はルールも analyzer も map を回して登録するので、同じノードに付く 2 ルール（`os.OpenFile` の G302 と G304 は 8 回中 4 回ずつ）と、analyzer 同士（G122 と G703）は実行ごとに入れ替わる。
-- **残差**（main からある、未調査）: ~~nats-server の G703 が 12 件余分~~（同日の次の節で解消）。rclone の G101（URL 内のパスワード）と G709、lima の `clone.go:88` の G122 が不足。~~rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115~~（同日の「guff-ssa」の節で解消）、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。前節の残差 (2)（ドット入りキー）も残っている。
+- **残差**（main からある、未調査）: ~~nats-server の G703 が 12 件余分~~（同日の次の節で解消）。rclone の G101（URL 内のパスワード）と G709、lima の `clone.go:88` の G122 が不足。~~rclone・kitex の `uint64 -> byte` と nats-server の `uint16 -> byte` の G115~~（同日の「guff-ssa」の節で解消）、external-dns の G101 が余分。gitea の `vercmp.go:36` の G602 は列だけ違う。~~前節の残差 (2)（ドット入りキー）~~（同日の「`config` のキーと値」の節で解消）。
 
 ### 2026-12-23 — gosec の taint: 呼び出しグラフの辺と、可変長引数の数え方を上流に揃える
 - **欠陥 1（辺）**: 上流の CHA は、interface の呼び出し `I.m` を、`I` を実装する型の `m` にだけ張る（`types.Implements`。非公開名はパッケージも見る）。guff は同じ名前の全メソッドに張っていた。余分な呼び出し元から汚染が入るだけでなく、本当は呼び出し元の無い関数が entry point でなくなり、`*http.Request` などの引数の報告が消えていた。
@@ -41049,3 +41049,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **テスト**: `operand_conv_v052_test`（21 関数を x/tools v0.52.0 の `ssadump -build=F` と照合し、定数の型も見る）。golden `gosec-g115-ops`（28 keys）は、main では 27 件が一致し、余分が 12 件、不足が 1 件（`x <<= 1`）あった。
 - **corpus**（gosec・staticcheck・govet の全部など 20 linter を有効にし、main と 29 repo で比較）: 変わったのは 5 repo だけ。rclone・kitex・nats-server・go-ethereum・tailscale で余分な G115 が 1 件ずつ消え、tailscale ではもう 1 件の文言が変わった（`-> byte` が `-> uint8` に。文言は、同じ型の組で最初に報告したものを使うため）。該当する 5 パッケージの G115 は、上流 2.16.0 と全件一致した。
 - **残差**（main からある）: 二項演算と比較のオペランドは、まだ `emitArith`・`emitCompare` の変換を通していない（`x >> 8` の `8` が `uint` にならない、interface と具体値の比較に `MakeInterface` が無い）。
+
+### 2026-12-23 — gosec: `config` のキーと値を viper と gosec の読み方に揃える
+- **欠陥 1（キー）**: golangci は設定を viper（v1.12.0）の `AllSettings` で読む。キーは小文字になり、`.` で分割されて入れ子の書き方と併合される。guff は YAML をそのまま見ていたので、`G104.fmt: [Fscanf]`・`global.audit: true`・`G101: {Pattern: …}` を黙って無視していた。`to_guff_gosec` の入口で一度だけ正規化する（`viper_settings`）。
+  - 同じ項目を 2 通りに書くと、順序に関係なくドット入りのキーが勝つ。値が null なら入れ子の側が残り、`{}` なら残らない（`audit` は無効になる）。
+  - 大文字小文字だけが違うキーが並ぶと、小文字でないほうが残る（`{G104: …, g104: …}` は `G104`）。
+- **欠陥 2（値）**: gosec は G101 の数値を文字列としてだけ受け取り、`strconv` に渡す。引用符なしの `entropy_threshold: 60` は無視される。guff は受け入れ、前後の空白も許していた。逆に `"0x1p3"` と `"1_0"` は上流では有効で、guff は無視していた。G301・G302・G306 も、空白入り（`" 0777"`）と `_` の位置の誤り（`"06__44"`）は既定値のままになる。
+- **欠陥 3（G111）**: `config.G111.pattern` が未移植だった。判定も違った。上流は `x.Name(リテラル)` という綴りに正規表現を当てるだけで、名前を解決しない。guff は型で判定していたので、raw string の `/` と `h.Dir("/")`（import の別名）を余分に出し、`myhttp.Dir("/")` を落としていた。
+- **golden**: 同じ fixture を 4 つの config で測る。`gosec-config-dotted`（21 keys。main は一致 10・余分 5）、`gosec-config-case`（27。13・4）、`gosec-config-types`（17。13・6）、`gosec-config-zero`（23。19・2。しきい値 0 では空文字列も報告する）。ほかに 53 通りの `config` を上流と比べ、51 通りが一致した。
+- **corpus**（G101・G104・G111・G117・G301・G302・G306 を有効にし、`config` は無し。main と 17 repo で比較）: 8034 件に差はない。
+- **残差**: (1) 引用符なしの `G306: 0644` は、上流では整数なので無視され、guff では効く（serde_yaml は `"0644"` と区別できない。`1_0` も同じ。以前からの既知の差）。(2) 値と親を兼ねるパス（`G104.fmt: [F]` と `G104.fmt.x: [G]`）は、上流が実行ごとに変わるので揃える対象が無い。(3) `pattern` は Go の正規表現を Rust の `regex` にそのまま渡す。`\Q…\E` は Rust で不正なので既定値に戻り、`\w` は Unicode に一致する。(4) YAML の merge key（`<<: *base`）は展開しない。(5) gosec 以外の linter の設定と、`config` より上の階層（`gosec.config.G104`）のドット入りキーは、まだ分割しない。

@@ -317,7 +317,8 @@ const G303_CALLS: &[(&str, &str)] = &[
     ("io/ioutil", "WriteFile"),
 ];
 const G403_CALLS: &[(&str, &str)] = &[("crypto/rsa", "GenerateKey")];
-const G111_CALLS: &[(&str, &str)] = &[("net/http", "Dir")];
+/// `NewDirectoryTraversal`'s default pattern.
+pub(crate) const G111_PATTERN: &str = r#"http\.Dir\("\/"\)|http\.Dir\('\/'\)"#;
 const G107_CALLS: &[(&str, &str)] = &[
     ("net/http", "Do"),
     ("net/http", "Get"),
@@ -1740,10 +1741,8 @@ impl G101Rt {
         if s.len() < self.min_entropy_length {
             return false;
         }
+        // Empty is zero bits, which an `entropy_threshold` of 0 accepts.
         let truncated = truncate_bytes(s, self.truncate);
-        if truncated.is_empty() {
-            return false;
-        }
         let total = crate::zxcvbn::entropy(truncated);
         let per_char = total / truncated.len() as f64;
         total >= self.entropy_threshold
@@ -5775,6 +5774,29 @@ fn check_g104_assign(
     }
 }
 
+/// `traversal.matchCallExpr`: the pattern is matched against the source
+/// spelling of the call with one literal argument, for each of them. Nothing is
+/// resolved, so any `http` counts and an import alias or a raw string does not.
+fn check_g111(pattern: &Regex, call: &CallExpr, pending: &mut Vec<(u32, u32, String)>) {
+    let Expr::SelectorExpr(sel) = &*call.fun else {
+        return;
+    };
+    let Expr::Ident(x) = &*sel.x else {
+        return;
+    };
+    let matches = call.args.iter().any(|arg| {
+        matches!(arg, Expr::BasicLit(lit)
+            if pattern.is_match(&format!("{}.{}({})", x.name, sel.sel.name, lit.value)))
+    });
+    if matches {
+        pending.push((
+            call.pos().0 as u32,
+            call.end().0 as u32,
+            "G111: Potential directory traversal".to_string(),
+        ));
+    }
+}
+
 fn check_call(
     pass: &Pass<'_>,
     call: &CallExpr,
@@ -5808,21 +5830,6 @@ fn check_call(
 
     // G204 needs the file's declarations, so it runs as its own pass over the
     // files (`check_g204`) rather than from here.
-
-    if enabled.contains("G111") && G111_CALLS.iter().any(|(p, n)| *p == pkg && *n == name) {
-        // Upstream matches `http.Dir("/")` / `http.Dir('/')` via regex on reconstructed call text.
-        if call.args.len() == 1 {
-            if let Some(arg) = string_lit_from_expr(&call.args[0]) {
-                if arg == "/" {
-                    pending.push((
-                        call.pos().0 as u32,
-                        call.end().0 as u32,
-                        "G111: Potential directory traversal".to_string(),
-                    ));
-                }
-            }
-        }
-    }
 
     if enabled.contains("G301") && G301_CALLS.iter().any(|(p, n)| *p == pkg && *n == name) {
         if let Some(mode_arg) = call.args.last() {
@@ -5994,6 +6001,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         );
         major > 1 || (major == 1 && minor >= 18)
     };
+    // As for G101, an invalid pattern falls back to the default; upstream dies.
+    let g111 = enabled.contains("G111").then(|| {
+        Regex::new(&opts.g111.pattern)
+            .unwrap_or_else(|_| Regex::new(G111_PATTERN).expect("G111 default pattern"))
+    });
     let mut visits = VisitNodes::new(pending.len());
     for file in files {
         let mut g112_state: Option<G112FileState> = None;
@@ -6002,6 +6014,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             match n {
                 NodeRef::CallExpr(call) => {
                     check_call(pass, call, &enabled, &opts.file_perms, &mut pending);
+                    if let Some(pattern) = &g111 {
+                        check_g111(pattern, call, &mut pending);
+                    }
                     if enabled.contains("G305") {
                         check_g305_call(pass, file, call, &mut pending);
                     }

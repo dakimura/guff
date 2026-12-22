@@ -2260,7 +2260,7 @@ pub struct GosecSettings {
     pub severity: String,
     #[serde(default)]
     pub confidence: String,
-    /// Per-rule `config` map. `G101` / `G117` sub-maps, the `G301` /
+    /// Per-rule `config` map. `G101` / `G111` / `G117` sub-maps, the `G301` /
     /// `G302` / `G306` scalars, the `G104` call list and the `global` options
     /// are interpreted.
     #[serde(default)]
@@ -2273,37 +2273,142 @@ pub struct GosecSettings {
     // DEFERRED: concurrency.
 }
 
-/// Read one key out of a `config.<rule>` sub-map.
+/// What viper v1.12.0's `AllSettings` makes of a mapping — the form in which
+/// golangci-lint's own decoder sees every setting.
 ///
-/// Upstream gosec takes the numeric G101 knobs as **strings** and keeps the
-/// default when `strconv` fails; YAML that writes them unquoted still parses
-/// here, which is strictly more forgiving and never changes a valid config.
+/// Keys are lower-cased, and `.` in a key is a path separator: `G104.fmt: [F]`
+/// is `G104: {fmt: [F]}`, and both spellings can be mixed. Each value is then
+/// looked up by its whole path, so when two entries name the same path the one
+/// with the longest dotted key wins, unless it is null. A null or `{}` that no
+/// other entry backs disappears.
+///
+/// Upstream walks Go maps, so two shapes come out differently from run to run
+/// there: a path that is both a value and the parent of another
+/// (`G104.fmt: [F]` beside `G104.fmt.x: [G]`), and keys that differ only in
+/// case when none of them is lower-case. Here the parent and the last one win.
+fn viper_settings(map: &serde_yaml::Mapping) -> serde_yaml::Mapping {
+    let source = viper_lower_keys(map);
+    let mut keys = std::collections::BTreeSet::new();
+    viper_leaf_keys(&source, "", &mut keys);
+    let mut out = serde_yaml::Mapping::new();
+    for key in &keys {
+        let path: Vec<&str> = key.split('.').collect();
+        if let Some(value) = viper_get(&source, &path) {
+            viper_set(&mut out, &path, value.clone());
+        }
+    }
+    out
+}
+
+/// `insensitiviseMap`: a key that had to be lower-cased replaces one that was
+/// lower-case already. Mappings inside a list are left alone.
+fn viper_lower_keys(map: &serde_yaml::Mapping) -> serde_yaml::Mapping {
+    let mut out = serde_yaml::Mapping::new();
+    for (key, value) in map {
+        let Some(key) = key.as_str() else {
+            continue;
+        };
+        let lower = key.to_lowercase();
+        if lower == key && out.contains_key(key) {
+            continue;
+        }
+        let value = match value {
+            serde_yaml::Value::Mapping(m) => serde_yaml::Value::Mapping(viper_lower_keys(m)),
+            other => other.clone(),
+        };
+        out.insert(serde_yaml::Value::String(lower), value);
+    }
+    out
+}
+
+/// `flattenAndMergeMap`: the dotted path of everything that is not a mapping.
+fn viper_leaf_keys(
+    map: &serde_yaml::Mapping,
+    prefix: &str,
+    out: &mut std::collections::BTreeSet<String>,
+) {
+    for (key, value) in map {
+        let Some(key) = key.as_str() else {
+            continue;
+        };
+        let full = format!("{prefix}{key}");
+        match value {
+            serde_yaml::Value::Mapping(m) => viper_leaf_keys(m, &format!("{full}."), out),
+            _ => {
+                out.insert(full);
+            }
+        }
+    }
+}
+
+/// `searchIndexableWithPathPrefixes`: the longest key first, backing out of one
+/// that leads nowhere. Upstream also indexes lists by number, which no gosec
+/// option name is.
+fn viper_get<'a>(map: &'a serde_yaml::Mapping, path: &[&str]) -> Option<&'a serde_yaml::Value> {
+    (1..=path.len()).rev().find_map(|n| {
+        let next = map.get(path[..n].join(".").as_str())?;
+        if n == path.len() {
+            return (!next.is_null()).then_some(next);
+        }
+        viper_get(next.as_mapping()?, &path[n..])
+    })
+}
+
+/// `deepSearch` and the store: a parent that is not a mapping becomes one.
+fn viper_set(map: &mut serde_yaml::Mapping, path: &[&str], value: serde_yaml::Value) {
+    let Some((first, rest)) = path.split_first() else {
+        return;
+    };
+    let key = serde_yaml::Value::String((*first).to_string());
+    if rest.is_empty() {
+        map.insert(key, value);
+        return;
+    }
+    let slot = map.entry(key).or_insert(serde_yaml::Value::Null);
+    if !slot.is_mapping() {
+        *slot = serde_yaml::Value::Mapping(serde_yaml::Mapping::new());
+    }
+    if let Some(next) = slot.as_mapping_mut() {
+        viper_set(next, rest, value);
+    }
+}
+
+/// `config.<rule>.<key>`, both lower-case as [`viper_settings`] leaves them.
+/// (`toGosecConfig` upper-cases the rule again, so `g306:` and `G306:` are one
+/// key upstream too.)
 fn gosec_config_key<'a>(
-    config: &'a serde_yaml::Value,
+    config: &'a serde_yaml::Mapping,
     rule: &str,
     key: &str,
 ) -> Option<&'a serde_yaml::Value> {
-    gosec_config_rule(config, rule)?.get(serde_yaml::Value::String(key.to_string()))
+    config.get(rule)?.get(key)
 }
 
-/// The `config.<rule>` entry, matched without regard to case.
+/// The numeric options are **strings** to gosec: it type-asserts `.(string)`
+/// before `strconv`, so an unquoted `entropy_threshold: 60` is ignored, and so
+/// is a string `strconv` rejects (a leading blank is enough).
 ///
-/// golangci-lint's loader lower-cases every mapping key, and `toGosecConfig`
-/// puts it back with `strings.ToUpper(k)` before handing it to gosec — so
-/// `g306:` and `G306:` are the same key upstream. Measured: both spellings
-/// change the threshold identically.
-fn gosec_config_rule<'a>(
-    config: &'a serde_yaml::Value,
+/// What this cannot see is a number only YAML 1.1 knows: a bare `0644` or `1_0`
+/// is an integer to yaml.v3 and a string to serde_yaml. See
+/// `gosec_file_perm_config_matches_upstream`.
+fn gosec_config_str<'a>(
+    config: &'a serde_yaml::Mapping,
     rule: &str,
-) -> Option<&'a serde_yaml::Value> {
-    if let Some(v) = config.get(serde_yaml::Value::String(rule.to_string())) {
-        return Some(v);
-    }
-    config
-        .as_mapping()?
-        .iter()
-        .find(|(k, _)| k.as_str().is_some_and(|k| k.eq_ignore_ascii_case(rule)))
-        .map(|(_, v)| v)
+    key: &str,
+) -> Option<&'a str> {
+    gosec_config_key(config, rule, key)?.as_str()
+}
+
+/// `strconv.ParseFloat(s, 64)`.
+fn gosec_config_f64(config: &serde_yaml::Mapping, rule: &str, key: &str) -> Option<f64> {
+    guff_gostd::strconv::parse_float(gosec_config_str(config, rule, key)?).ok()
+}
+
+/// `strconv.Atoi`, for the two lengths. A negative `min_entropy_length` is no
+/// minimum at all; a negative `truncate` makes gosec slice out of range.
+fn gosec_config_len(config: &serde_yaml::Mapping, rule: &str, key: &str) -> Option<usize> {
+    let n = guff_gostd::strconv::parse_int(gosec_config_str(config, rule, key)?, 10, 64).ok()?;
+    Some(usize::try_from(n).unwrap_or(0))
 }
 
 /// `rules.getConfiguredMode`: the file-permission threshold for one rule.
@@ -2318,117 +2423,85 @@ fn gosec_config_rule<'a>(
 /// `G306: 0644` unquoted changes nothing upstream, so guff must ignore it too.
 /// Being "more forgiving" here would invent a divergence rather than remove
 /// one.
-fn gosec_mode(config: &serde_yaml::Value, rule: &str, default: i64) -> i64 {
-    let Some(v) = gosec_config_rule(config, rule) else {
-        return default;
-    };
-    let Some(text) = v.as_str() else {
-        return default;
-    };
-    parse_go_int_base0(text.trim()).unwrap_or(default)
+fn gosec_mode(config: &serde_yaml::Mapping, rule: &str, default: i64) -> i64 {
+    config
+        .get(rule)
+        .and_then(|v| parse_go_int_base0(v.as_str()?))
+        .unwrap_or(default)
 }
 
 /// `strconv.ParseInt(s, 0, 64)`: base from the prefix, `_` separators allowed.
 fn parse_go_int_base0(s: &str) -> Option<i64> {
-    let (neg, s) = match s.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, s.strip_prefix('+').unwrap_or(s)),
-    };
-    let lower = s.to_ascii_lowercase();
-    let (digits, radix) = if let Some(d) = lower.strip_prefix("0x") {
-        (d, 16)
-    } else if let Some(d) = lower.strip_prefix("0o") {
-        (d, 8)
-    } else if let Some(d) = lower.strip_prefix("0b") {
-        (d, 2)
-    } else if lower.len() > 1 && lower.starts_with('0') {
-        (&lower[1..], 8)
-    } else {
-        (lower.as_str(), 10)
-    };
-    let digits: String = digits.chars().filter(|c| *c != '_').collect();
-    if digits.is_empty() {
-        return None;
-    }
-    let n = i64::from_str_radix(&digits, radix).ok()?;
-    Some(if neg { -n } else { n })
-}
-
-fn gosec_config_f64(config: &serde_yaml::Value, rule: &str, key: &str) -> Option<f64> {
-    let v = gosec_config_key(config, rule, key)?;
-    v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
-}
-
-fn gosec_config_usize(config: &serde_yaml::Value, rule: &str, key: &str) -> Option<usize> {
-    let v = gosec_config_key(config, rule, key)?;
-    v.as_u64()
-        .and_then(|n| usize::try_from(n).ok())
-        .or_else(|| v.as_str()?.trim().parse().ok())
+    guff_gostd::strconv::parse_int(s, 0, 64).ok()
 }
 
 impl GosecSettings {
     pub fn to_guff_gosec(&self) -> guff_style::GosecOptions {
+        let config = self
+            .config
+            .as_ref()
+            .and_then(|c| c.as_mapping())
+            .map(viper_settings)
+            .unwrap_or_default();
         let mut g101 = guff_style::G101Options::default();
-        if let Some(config) = &self.config {
-            if let Some(p) = gosec_config_key(config, "G101", "pattern").and_then(|v| v.as_str()) {
-                g101.pattern = p.to_string();
-            }
-            if let Some(b) =
-                gosec_config_key(config, "G101", "ignore_entropy").and_then(|v| v.as_bool())
-            {
-                g101.ignore_entropy = b;
-            }
-            if let Some(n) = gosec_config_f64(config, "G101", "entropy_threshold") {
-                g101.entropy_threshold = n;
-            }
-            if let Some(n) = gosec_config_f64(config, "G101", "per_char_threshold") {
-                g101.per_char_threshold = n;
-            }
-            if let Some(n) = gosec_config_usize(config, "G101", "truncate") {
-                g101.truncate = n;
-            }
-            if let Some(n) = gosec_config_usize(config, "G101", "min_entropy_length") {
-                g101.min_entropy_length = n;
-            }
+        if let Some(p) = gosec_config_str(&config, "g101", "pattern") {
+            g101.pattern = p.to_string();
+        }
+        if let Some(b) =
+            gosec_config_key(&config, "g101", "ignore_entropy").and_then(|v| v.as_bool())
+        {
+            g101.ignore_entropy = b;
+        }
+        if let Some(n) = gosec_config_f64(&config, "g101", "entropy_threshold") {
+            g101.entropy_threshold = n;
+        }
+        if let Some(n) = gosec_config_f64(&config, "g101", "per_char_threshold") {
+            g101.per_char_threshold = n;
+        }
+        if let Some(n) = gosec_config_len(&config, "g101", "truncate") {
+            g101.truncate = n;
+        }
+        if let Some(n) = gosec_config_len(&config, "g101", "min_entropy_length") {
+            g101.min_entropy_length = n;
+        }
+        let mut g111 = guff_style::G111Options::default();
+        if let Some(p) = gosec_config_str(&config, "g111", "pattern") {
+            g111.pattern = p.to_string();
         }
         let mut g117 = guff_style::G117Options::default();
-        if let Some(config) = &self.config {
-            if let Some(p) = gosec_config_key(config, "G117", "pattern").and_then(|v| v.as_str()) {
-                if !p.is_empty() {
-                    g117.pattern = p.to_string();
-                }
-            }
+        if let Some(p) = gosec_config_str(&config, "g117", "pattern").filter(|p| !p.is_empty()) {
+            g117.pattern = p.to_string();
         }
         let mut file_perms = guff_style::FilePermOptions::default();
-        if let Some(config) = &self.config {
-            file_perms.g301 = gosec_mode(config, "G301", file_perms.g301);
-            file_perms.g302 = gosec_mode(config, "G302", file_perms.g302);
-            file_perms.g306 = gosec_mode(config, "G306", file_perms.g306);
-        }
+        file_perms.g301 = gosec_mode(&config, "g301", file_perms.g301);
+        file_perms.g302 = gosec_mode(&config, "g302", file_perms.g302);
+        file_perms.g306 = gosec_mode(&config, "g306", file_perms.g306);
         guff_style::GosecOptions {
             includes: self.includes.clone(),
             excludes: self.excludes.clone(),
             severity: self.severity.clone(),
             confidence: self.confidence.clone(),
             g101,
-            g104: self.config.as_ref().map(gosec_g104).unwrap_or_default(),
+            g104: gosec_g104(&config),
+            g111,
             g117,
             file_perms,
             go: self.go.clone(),
-            nosec: self.config.as_ref().map(gosec_globals).unwrap_or_default(),
+            nosec: gosec_globals(&config),
         }
     }
 }
 
 /// `NewNoErrorCheck`'s configured call list, and `config.global.audit`.
 ///
-/// The loader (viper) lower-cases every key and splits it at `.`, so a type
-/// selector such as `bytes.Buffer` arrives as a nested map and gosec skips it:
-/// only package names and identifiers can be configured. A value that is not a
-/// list is skipped too, and so is a list element that is not a string.
-fn gosec_g104(config: &serde_yaml::Value) -> guff_style::G104Options {
+/// A type selector such as `bytes.Buffer` arrives as a nested map (see
+/// [`viper_settings`]) and gosec skips it: only package names and identifiers
+/// can be configured. A value that is not a list is skipped too, and so is a
+/// list element that is not a string.
+fn gosec_g104(config: &serde_yaml::Mapping) -> guff_style::G104Options {
     let mut out = guff_style::G104Options::default();
-    for (k, v) in gosec_config_rule(config, "G104")
+    for (k, v) in config
+        .get("g104")
         .and_then(|v| v.as_mapping())
         .into_iter()
         .flatten()
@@ -2436,15 +2509,12 @@ fn gosec_g104(config: &serde_yaml::Value) -> guff_style::G104Options {
         let (Some(selector), Some(funcs)) = (k.as_str(), v.as_sequence()) else {
             continue;
         };
-        if selector.contains('.') {
-            continue;
-        }
         let funcs = funcs.iter().filter_map(|f| f.as_str().map(str::to_string));
-        out.allow.push((selector.to_lowercase(), funcs.collect()));
+        out.allow.push((selector.to_string(), funcs.collect()));
     }
     out.audit = gosec_global_values(config)
         .iter()
-        .any(|(k, v)| k == "audit" && gosec_global_enabled(&v.1));
+        .any(|(k, v)| *k == "audit" && gosec_global_enabled(&v.1));
     out
 }
 
@@ -2453,10 +2523,11 @@ fn gosec_global_enabled(value: &str) -> bool {
     value == "true" || value == "enabled"
 }
 
-/// `convertGosecGlobals`: `config.global`, keys lower-cased as the loader
-/// leaves them, each value beside what `fmt.Sprintf("%v")` renders it as.
-fn gosec_global_values(config: &serde_yaml::Value) -> Vec<(String, (&serde_yaml::Value, String))> {
-    gosec_config_rule(config, "global")
+/// `convertGosecGlobals`: `config.global`, each value beside what
+/// `fmt.Sprintf("%v")` renders it as.
+fn gosec_global_values(config: &serde_yaml::Mapping) -> Vec<(&str, (&serde_yaml::Value, String))> {
+    config
+        .get("global")
         .and_then(|v| v.as_mapping())
         .into_iter()
         .flatten()
@@ -2467,18 +2538,18 @@ fn gosec_global_values(config: &serde_yaml::Value) -> Vec<(String, (&serde_yaml:
                 serde_yaml::Value::String(s) => s.clone(),
                 _ => return None,
             };
-            Some((k.as_str()?.to_ascii_lowercase(), (v, value)))
+            Some((k.as_str()?, (v, value)))
         })
         .collect()
 }
 
 /// The `config.global` options about `#nosec`, with `nosec: false` dropped as
 /// golangci-lint drops it.
-fn gosec_globals(config: &serde_yaml::Value) -> guff_style::GosecNosecOptions {
+fn gosec_globals(config: &serde_yaml::Mapping) -> guff_style::GosecNosecOptions {
     let mut out = guff_style::GosecNosecOptions::default();
     for (k, (v, value)) in gosec_global_values(config) {
         let enabled = gosec_global_enabled(&value);
-        match k.as_str() {
+        match k {
             "nosec" if v.as_bool() == Some(false) => {}
             "nosec" => out.nosec = Some(value),
             "#nosec" => out.alternative = Some(value),
@@ -5100,6 +5171,62 @@ mod tests {
         assert!(opts("config: {global: {audit: enabled}}").audit);
         assert!(!opts("config: {global: {audit: \"yes\"}}").audit);
         assert_eq!(opts("config: {global: {nosec: true}}"), Default::default());
+    }
+
+    /// The shapes `gosec-config-dotted` and `gosec-config-case` measure upstream.
+    #[test]
+    fn viper_settings_splits_and_merges_dotted_keys() {
+        let got = |yaml: &str| {
+            let v: serde_yaml::Mapping = serde_yaml::from_str(yaml).expect("yaml");
+            serde_yaml::Value::Mapping(viper_settings(&v))
+        };
+        let want = |yaml: &str| serde_yaml::from_str::<serde_yaml::Value>(yaml).expect("yaml");
+        for (input, expected) in [
+            ("G104.fmt: [F]", "g104: {fmt: [F]}"),
+            ("{G104: {os: [S]}, G104.fmt: [F]}", "g104: {os: [S], fmt: [F]}"),
+            ("G104.bytes.Buffer: [W]", "g104: {bytes: {buffer: [W]}}"),
+            // Both spellings of one path: the dotted key, whatever the order.
+            ("{global: {audit: false}, global.audit: true}", "global: {audit: true}"),
+            ("{global.audit: true, global: {audit: false}}", "global: {audit: true}"),
+            // Null leaves the other spelling alone; an empty mapping does not.
+            ("{global: {audit: true}, global.audit: null}", "global: {audit: true}"),
+            ("{global: {audit: true}, global.audit: {}}", "global: {audit: {}}"),
+            ("{G104.fmt: {x: [G]}, G104: {fmt: [F]}}", "g104: {fmt: {x: [G]}}"),
+            // Nothing backs these.
+            ("{a: null, b: {}, c: {d: null}, e.f: null, g: 1}", "g: 1"),
+            // A key that is not lower-case replaces its lower-case twin.
+            ("{G104: {fmt: [F]}, g104: {os: [S]}}", "g104: {fmt: [F]}"),
+            ("{g104: {os: [S]}, G104: {fmt: [F]}}", "g104: {fmt: [F]}"),
+            // Lists are values: their contents keep case and dots.
+            ("A: [{B.C: 1}]", "a: [{B.C: 1}]"),
+        ] {
+            assert_eq!(got(input), want(expected), "{input}");
+        }
+    }
+
+    /// `gosec-config-types` measures the rejected values upstream.
+    #[test]
+    fn gosec_g101_numbers_are_strings() {
+        let g101 = |yaml: &str| {
+            let g: GosecSettings = serde_yaml::from_str(yaml).expect("gosec settings");
+            g.to_guff_gosec().g101
+        };
+        let d = guff_style::G101Options::default();
+        for value in ["10", "10.5", "\" 10\"", "\"1__0\"", "\"1e999\"", "\"\"", "[\"10\"]"] {
+            assert_eq!(
+                g101(&format!("config: {{G101: {{entropy_threshold: {value}}}}}")),
+                d,
+                "{value}"
+            );
+        }
+        for (value, want) in [("\"10\"", 10.0), ("\"0\"", 0.0), ("\"1_0\"", 10.0), ("\"0x1p3\"", 8.0)] {
+            let got = g101(&format!("config: {{G101: {{entropy_threshold: {value}}}}}"));
+            assert_eq!(got.entropy_threshold, want, "{value}");
+        }
+        assert_eq!(g101("config: {G101: {truncate: 40, min_entropy_length: 4}}"), d);
+        assert_eq!(g101("config: {G101: {truncate: \"1_0\", min_entropy_length: \" 4\"}}"), d);
+        let got = g101("config: {G101: {truncate: \"+40\", min_entropy_length: \"-1\"}}");
+        assert_eq!((got.truncate, got.min_entropy_length), (40, 0));
     }
 
     /// Every row here was read off `golangci-lint run` on the same three
