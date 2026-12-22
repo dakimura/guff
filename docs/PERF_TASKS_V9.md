@@ -4365,6 +4365,41 @@ V9 の測定は `--no-cache` が中心でしたが、利用者の初回と CI �
 
 **残り**: importer ごとの objectpath の解決は残っています。objectpath を arena の id に直すのは importer ごとに必要な仕事です。
 
+### V9-120 — modernize の `newexpr` が依存のファイルを名前ごとに読み直すのをやめる（**完了 / 2026-12-23。gitea の repo config で instructions −0.7%・cycles −0.9%、modernize だけの config で cycles −1.7〜−5.3%。wall は repo config では誤差内**）
+
+`dep_is_new_like` は、run の対象外の package にある `F` が `func F(x T) *T { return &x }` かどうかを、依存のソースから答えます。memo の鍵が (package, 名前) だったので、名前が変わるたびに依存の全ファイルを読み直していました。前置フィルタも部分文字列 `func New` だったので、`func NewClient` しか無いファイルまで parse していました。
+
+一時カウンタで数えた問い合わせ（modernize だけの config）:
+
+| repo | 呼び出し | 一意な問い合わせ | package | うちメソッドの呼び出し | 答えが true |
+|---|---|---|---|---|---|
+| gitea | 3,137 | 231 | 109 | 1,642 | 0 |
+| weaviate | 12,697 | 562 | 270 | 7,321 | 164 |
+| loki | 2,868 | 290 | 163 | 606 | 99 |
+| beats | 3,578 | 235 | 153 | 922 | 250 |
+| cert-manager | 516 | 92 | 53 | 222 | 11 |
+
+**直し方**:
+1. package ごとに 1 回だけ非 test ファイルを読み、`func` の直後の識別子 → ファイルの索引（`DepFuncs`）を作ります。parse はせず、バイト列も持ちません。名前を聞かれたら、その名前を宣言していそうなファイルだけを読んで parse します（object resolution と node id は省く）。
+2. メソッドは聞きません。索引が知っているのは関数だけです。
+3. import に無い package への問い合わせは記憶しません。以前は `false` を process 全体の memo に入れていて、後から直接 import する package の答えまで決めうる形でした。
+
+**挙動の差**: 最小の 2 module を golangci-lint 2.16.0 で測り、次の点が上流と一致しました。依存に new-like な `func Ptr` があるときの `dep.Box{}.Ptr(v)`（同名のメソッド）と interface 経由の呼び出しは、誤検知でした（2 件）。`func\tTab(…)` と `func /* c */ Odd(…)` は取りこぼしでした（2 件）。**残る差**: 依存の*メソッド*が new-like なとき（`func (Box) Meth(v int) *int { return &v }`）、上流は呼び出しを報告しますが guff は報告しません（以前から）。索引をレシーバの型名まで広げれば答えられます。
+
+**同一性**: modernize だけの config で 7 repo（gitea・weaviate・loki・beats・cert-manager・argo-workflows・rclone）、repo config で gitea（modernize 有効）と weaviate・loki（無効）が main とバイト一致。
+
+**実測**（release 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`、seed あり）:
+
+| 条件 | instructions | cycles | CPU | wall |
+|---|---|---|---|---|
+| gitea（repo） | 90.3G → 89.7G（−0.7%） | −0.9% | −1.7% | 誤差内 |
+| weaviate・loki（repo。modernize は無効なので対照） | 誤差内 | 誤差内 | 誤差内 | 誤差内 |
+| gitea（modernize だけ） | 31.8G → 31.0G（−2.4%） | −4.0% | −3.5% | 誤差内 |
+| weaviate（modernize だけ） | 62.0G → 60.1G（−3.0%） | −5.3% | −5.6% | 1.83s → 1.79s |
+| beats（modernize だけ） | 75.2G → 74.6G（−0.9%） | −1.7% | −1.7% | 誤差内 |
+
+**残り**: `wastedassign` が `buildir` とは別に NAIVE_FORM の SSA を組み直していて、gitea で CPU の約 4.6%（0.48s、うち `build_syntactic_body` 0.35s）です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

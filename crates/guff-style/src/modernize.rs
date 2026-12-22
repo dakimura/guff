@@ -67,7 +67,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use guff::ast::{
     AssignStmt, BinaryExpr, BlockStmt, BranchStmt, CallExpr, ChanDir, CommentGroup, CompositeLit, Decl, Expr,
@@ -75,7 +76,9 @@ use guff::ast::{
     ForStmt, FuncDecl, FuncLit, GenDecl, GoStmt, Ident, IfStmt, IncDecStmt, InterfaceType,
     RangeStmt, SliceExpr, Spec, Stmt, StructType, UnaryExpr, ValueSpec,
 };
-use guff::parser::{parse_file, PARSE_COMMENTS};
+use guff::parser::{
+    parse_file, Mode, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS,
+};
 use guff::position::{FileSet, Pos};
 use guff::token::Token;
 use guff::commentmap::{node_end, node_pos};
@@ -7536,95 +7539,186 @@ fn export_newexpr_decls(
 /// syntax, so the dependency's own sources answer it without type-checking
 /// them.
 ///
-/// Three filters keep this off the cold wall: the caller only asks about a
-/// callee whose *signature* already matches, which is rare; the import has to
-/// resolve to a package carrying files; and each file is rejected by a
-/// substring search for `func <name>` before anything is parsed. The answer is
-/// memoised per (package path, name) for the process.
+/// Two filters keep this off the cold wall: the caller only asks about a callee
+/// whose *signature* already matches, and [`DepFuncs`] says which of the
+/// dependency's files declare a function of that name, so only those are
+/// parsed. The dependency's files are otherwise read once per process, not once
+/// per name asked about.
 fn dep_is_new_like(pass: &Pass<'_>, pkg_path: &str, name: &str) -> bool {
-    type Cache = HashMap<(String, String), bool>;
-    static STORE: OnceLock<std::sync::Mutex<Cache>> = OnceLock::new();
-    let store = STORE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
-    let key = (pkg_path.to_string(), name.to_string());
-    if let Ok(g) = store.lock() {
-        if let Some(hit) = g.get(&key) {
-            return *hit;
-        }
-    }
-    let answer = scan_dep_for_new_like(pass, pkg_path, name);
-    if let Ok(mut g) = store.lock() {
-        g.insert(key, answer);
-    }
-    answer
-}
-
-fn scan_dep_for_new_like(pass: &Pass<'_>, pkg_path: &str, name: &str) -> bool {
+    type Store = HashMap<String, Arc<OnceLock<DepFuncs>>>;
+    static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
+    // Not in this package's import graph (a method reached through another
+    // import): nothing to read, and nothing to remember for the packages that
+    // do import it.
     let Some(imp) = pass.pkg().imports.get(pkg_path) else {
         return false;
     };
-    let files = if !imp.compiled_go_files.is_empty() {
-        &imp.compiled_go_files
-    } else {
-        &imp.go_files
+    let slot = {
+        let mut store = STORE
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match store.get(pkg_path) {
+            Some(slot) => Arc::clone(slot),
+            None => Arc::clone(store.entry(pkg_path.to_string()).or_default()),
+        }
     };
-    let needle = format!("func {name}");
-    for path in files {
-        let Some(file_name) = path.file_name().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if file_name.ends_with("_test.go") {
-            continue;
-        }
-        let Ok(src) = fs::read(path) else {
-            continue;
-        };
-        // `memmem` rather than `windows().any()`: the same search vectorized,
-        // and this probe rejects nearly every file it reads.
-        if memchr::memmem::find(&src, needle.as_bytes()).is_none() {
-            continue;
-        }
-        let fset = FileSet::new();
-        let Ok(parsed) = parse_file(&fset, file_name, &src, guff::parser::Mode::NONE) else {
-            continue;
-        };
-        for decl in &parsed.decls {
-            let Decl::FuncDecl(fd) = decl else {
-                continue;
-            };
-            if fd.name.name != name || fd.recv.is_some() {
-                continue;
-            }
-            let Some(body) = fd.body.as_ref() else {
-                continue;
-            };
-            let Some(unary) = newlike_unary(body) else {
-                continue;
-            };
-            let Expr::Ident(returned) = unary.x.as_ref() else {
-                continue;
-            };
-            // `sig.Params().At(0) == v`: the returned variable *is* the
-            // parameter. Syntactically that is "the sole parameter's sole
-            // name", which is all this scan can see and all it needs — the
-            // caller has already checked the arity from export data.
-            let Some(params) = fd.ty.params.as_ref() else {
-                continue;
-            };
-            let names: Vec<&str> = params
-                .list
-                .iter()
-                .flat_map(|f| f.names.iter().map(|n| n.name.as_str()))
-                .collect();
-            if names.len() == 1 && names[0] == returned.name {
-                return true;
-            }
-        }
-    }
-    false
+    // Read outside the store's lock: only packages asking about the same
+    // dependency wait for each other.
+    let funcs = slot.get_or_init(|| {
+        DepFuncs::index(if !imp.compiled_go_files.is_empty() {
+            &imp.compiled_go_files
+        } else {
+            &imp.go_files
+        })
+    });
+    funcs.is_new_like(name)
 }
 
-/// The callee's signature, as export data has it: exactly one parameter, one
-/// pointer result, not variadic.
+/// The package-level functions a dependency declares, by name.
+#[derive(Default)]
+struct DepFuncs {
+    /// The files that declare at least one function.
+    files: Vec<PathBuf>,
+    by_name: HashMap<String, DepFunc>,
+}
+
+#[derive(Default)]
+struct DepFunc {
+    /// Indices into [`DepFuncs::files`]. Usually one; more when `func <name>`
+    /// also occurs in a comment or a string somewhere.
+    files: Vec<u32>,
+    new_like: OnceLock<bool>,
+}
+
+impl DepFuncs {
+    /// Reads the non-test files and records the names. Nothing is parsed and no
+    /// source is kept.
+    fn index(paths: &[PathBuf]) -> Self {
+        let mut out = Self::default();
+        for path in paths {
+            let Some(file_name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if file_name.ends_with("_test.go") {
+                continue;
+            }
+            let Ok(src) = fs::read(path) else {
+                continue;
+            };
+            let file = out.files.len() as u32;
+            let mut declares = false;
+            for name in func_decl_names(&src) {
+                if !out.by_name.contains_key(name) {
+                    out.by_name.insert(name.to_string(), DepFunc::default());
+                }
+                let files = &mut out.by_name.get_mut(name).expect("just inserted").files;
+                if files.last() != Some(&file) {
+                    files.push(file);
+                }
+                declares = true;
+            }
+            if declares {
+                out.files.push(path.clone());
+            }
+        }
+        out
+    }
+
+    fn is_new_like(&self, name: &str) -> bool {
+        self.by_name.get(name).is_some_and(|f| {
+            *f.new_like.get_or_init(|| {
+                f.files
+                    .iter()
+                    .any(|&i| file_declares_new_like(&self.files[i as usize], name))
+            })
+        })
+    }
+}
+
+/// Every identifier that follows the keyword `func` in `src`: the name of each
+/// package-level function, and nothing for a method or a function literal,
+/// whose `func` is followed by `(`.
+///
+/// A byte scan, so it also sees comments and strings — [`file_declares_new_like`]
+/// settles those — but it must not miss a declaration, hence the comments
+/// allowed between the keyword and the name.
+fn func_decl_names(src: &[u8]) -> impl Iterator<Item = &str> {
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80;
+    memchr::memmem::find_iter(src, b"func").filter_map(move |at| {
+        if at > 0 && is_ident(src[at - 1]) {
+            return None;
+        }
+        let mut rest = &src[at + 4..];
+        loop {
+            let trimmed = rest.trim_ascii_start();
+            let skip = if trimmed.starts_with(b"/*") {
+                memchr::memmem::find(&trimmed[2..], b"*/")? + 4
+            } else if trimmed.starts_with(b"//") {
+                memchr::memchr(b'\n', trimmed)?
+            } else {
+                // `function`: the keyword ends where something else begins.
+                if trimmed.len() == src.len() - at - 4 {
+                    return None;
+                }
+                rest = trimmed;
+                break;
+            };
+            rest = &trimmed[skip..];
+        }
+        let len = rest.iter().take_while(|&&b| is_ident(b)).count();
+        if len == 0 {
+            return None;
+        }
+        std::str::from_utf8(&rest[..len]).ok()
+    })
+}
+
+/// Does the file at `path` declare `func name(x T) *T { return &x }`?
+fn file_declares_new_like(path: &Path, name: &str) -> bool {
+    // The tree is read for names and shape only: no object resolution, no node
+    // ids.
+    const MODE: Mode = Mode(SKIP_OBJECT_RESOLUTION.0 | SKIP_STAMP_NODE_IDS.0);
+    let Ok(src) = fs::read(path) else {
+        return false;
+    };
+    let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let fset = FileSet::new();
+    let Ok(parsed) = parse_file(&fset, file_name, &src, MODE) else {
+        return false;
+    };
+    parsed.decls.iter().any(|decl| {
+        let Decl::FuncDecl(fd) = decl else {
+            return false;
+        };
+        if fd.name.name != name || fd.recv.is_some() {
+            return false;
+        }
+        let Some(unary) = fd.body.as_ref().and_then(newlike_unary) else {
+            return false;
+        };
+        let Expr::Ident(returned) = unary.x.as_ref() else {
+            return false;
+        };
+        // `sig.Params().At(0) == v`: the returned variable *is* the parameter.
+        // Syntactically that is "the sole parameter's sole name", which is all
+        // this scan can see and all it needs — the caller has already checked
+        // the arity from export data.
+        let Some(params) = fd.ty.params.as_ref() else {
+            return false;
+        };
+        let mut names = params.list.iter().flat_map(|f| &f.names);
+        matches!((names.next(), names.next()), (Some(n), None) if n.name == returned.name)
+    })
+}
+
+/// The callee's signature, as export data has it: a function rather than a
+/// method, exactly one parameter, one pointer result, not variadic.
+///
+/// Methods are out because [`DepFuncs`] knows functions only: asked about
+/// `box.Ptr(v)`, it would answer for an unrelated `func Ptr` of the same
+/// package. Upstream does report a call of a new-like *method* of a dependency,
+/// which stays unreported here; within the run set the fact covers it.
 ///
 /// This is the cheap half of upstream's predicate and the gate that keeps
 /// [`dep_is_new_like`] from ever looking at a dependency's sources for an
@@ -7636,7 +7730,9 @@ fn newexpr_signature_shape_ok(pass: &Pass<'_>, fn_obj: ObjectId) -> bool {
     let Some(sig) = fn_obj.typ(&artifacts.objects) else {
         return false;
     };
-    if signature_variadic(&artifacts.types, sig) {
+    if signature_recv(&artifacts.types, sig).is_some()
+        || signature_variadic(&artifacts.types, sig)
+    {
         return false;
     }
     let (Some(params), Some(results)) = (
@@ -10636,4 +10732,79 @@ pub fn analyzer() -> &'static Analyzer {
             fact_types: vec![FactTypeId::of::<NewLikeFact>()],
         }
     })
+}
+
+#[cfg(test)]
+mod dep_funcs_tests {
+    use super::*;
+
+    fn names(src: &str) -> Vec<&str> {
+        func_decl_names(src.as_bytes()).collect()
+    }
+
+    #[test]
+    fn func_decl_names_reads_every_spelling_of_a_declaration() {
+        assert_eq!(names("func New(x int) *int"), ["New"]);
+        assert_eq!(names("func Ptr[T any](v T) *T"), ["Ptr"]);
+        assert_eq!(names("func\tTab()\nfunc\r\n Line()"), ["Tab", "Line"]);
+        assert_eq!(
+            names("func /* a */ A()\nfunc/**/B()\nfunc // c\n\tC()"),
+            ["A", "B", "C"]
+        );
+        assert_eq!(names("func \u{e9}t\u{e9}()"), ["\u{e9}t\u{e9}"]);
+        // Not a package-level function: a method, a literal, a type, and words
+        // that only contain the keyword.
+        assert!(names("func (Box) M()\nf := func() {}\ntype F func(int)").is_empty());
+        assert!(names("functional xfunc A func1 x").is_empty());
+        assert!(names("func").is_empty());
+        assert!(names("func /* open").is_empty());
+    }
+
+    #[test]
+    fn dep_funcs_answers_across_the_files_of_a_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, src: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, src).unwrap();
+            path
+        };
+        let paths = [
+            write(
+                "a.go",
+                "package dep\n\n// func Late is in b.go.\n\
+                 func NewClient(x int) *int { y := x; return &y }\n\
+                 func Two(x int) *int { x++; return &x }\n\
+                 func Same(x *int) *int { return x }\n\
+                 func (Box) Method(v int) *int { return &v }\n",
+            ),
+            write(
+                "b.go",
+                "package dep\n\nfunc New(x int) *int { return &x }\n\
+                 func Ptr[T any](v T) *T { return &v }\n\
+                 func Late(x string) *string { return &x }\n\
+                 func\tTab(x string) *string { return &x }\n",
+            ),
+            write("bad.go", "package dep\n\nfunc Broken(x int) *int { return &x \n"),
+            write(
+                "a_test.go",
+                "package dep\n\nfunc InTest(x int) *int { return &x }\n",
+            ),
+            dir.path().join("missing.go"),
+        ];
+        let funcs = DepFuncs::index(&paths);
+        // Twice: the second answer comes from the memo.
+        for _ in 0..2 {
+            for yes in ["New", "Ptr", "Late", "Tab"] {
+                assert!(funcs.is_new_like(yes), "{yes}");
+            }
+            for no in [
+                "NewClient", "Two", "Same", "Method", "Broken", "InTest", "Absent", "Ne",
+            ] {
+                assert!(!funcs.is_new_like(no), "{no}");
+            }
+        }
+        // `Late` is mentioned in a.go and declared in b.go.
+        assert_eq!(funcs.by_name["Late"].files, [0, 1]);
+        assert_eq!(funcs.by_name["New"].files, [1]);
+    }
 }
