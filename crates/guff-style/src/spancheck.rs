@@ -13,18 +13,9 @@
 //! the `End` check. This module is therefore a line-for-line port over
 //! [`guff_analysis::cfg`], the `go/cfg` port, not an approximation of it.
 //!
-//! Two places translate rather than copy:
-//! - upstream compares `ident.Obj.Decl` — the go/parser object resolution, which
-//!   guff's lint inputs do not carry. [`Ctx::decl_key`] reproduces it from the
-//!   type checker: an identifier's declaration is the statement (assignment,
-//!   `ValueSpec`, parameter `Field`, `range`) that defines its object, when that
-//!   is in the same file; an object declared elsewhere — which go/parser leaves
-//!   unresolved — gets a key no local declaration shares.
-//! - `types.Object.String()` is rendered by [`Ctx::object_string`]: exact for
-//!   functions and methods (`func (recv).Name(params) results`, which every
-//!   start-span and ignore signature is written against); other objects as
-//!   `kind [pkgpath.]name type` (a type name with its underlying type), without
-//!   upstream's alias / type-parameter / predeclared-type nuances.
+//! One place translates rather than copies: upstream compares
+//! `ident.Obj.Decl` — the go/parser object resolution, which guff's lint inputs
+//! do not carry — and [`FileDecls`] reproduces it from the type checker.
 //!
 //! Where upstream would panic (`stack[len(stack)-3]` on a short stack, a span
 //! statement missing from the CFG) the port does nothing instead.
@@ -40,7 +31,7 @@ use guff::position::Pos;
 use guff::token::Token;
 use guff::walk::{inspect, NodeRef};
 use guff_analysis::cfg::{self, BlockKind, Cfg, CfgNode, ReturnRef};
-use guff_analysis::code;
+use guff_analysis::file_decls::{DeclKey, FileDecls};
 use guff_analysis::passes::facts::ctrlflow::{self, CtrlFlowResult};
 use guff_analysis::passes::inspect as inspect_pass;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
@@ -188,15 +179,6 @@ fn is_nested_block_kind(kind: BlockKind) -> bool {
     )
 }
 
-/// What `ident.Obj.Decl` identifies.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DeclKey {
-    /// The declaring statement in this file (its erased pointer).
-    Node(*const ()),
-    /// An object go/parser would not have resolved in this file.
-    Obj(ObjectId),
-}
-
 struct SpanVar<'a> {
     stmt: NodeRef<'a>,
     decl: Option<DeclKey>,
@@ -236,8 +218,7 @@ struct Ctx<'p, 'a> {
     info: &'p Info,
     cfg: &'p Config,
     flow: Option<&'p CtrlFlowResult>,
-    /// Defining identifier position → declaring statement, for the current file.
-    decls: HashMap<i64, *const ()>,
+    decls: FileDecls,
     cfgs: RefCell<HashMap<*const BlockStmt, Rc<Cfg<'a>>>>,
     err: &'p RefCell<ErrTypes>,
     /// `types.Object.String()` per object: `isSpanStart` renders the object
@@ -261,81 +242,22 @@ impl<'p, 'a> Ctx<'p, 'a> {
             .or_else(|| self.info.defs.get(&id.id).copied().flatten())
     }
 
-    /// `types.ObjectString(obj, nil)` — see the module doc for its extent.
-    fn object_string(&self, obj: ObjectId) -> String {
-        let Some(a) = self.pass.pkg().type_artifacts.as_ref() else {
-            return String::new();
-        };
-        let kind = match a.objects.get(obj) {
-            ObjectData::Func(_) => {
-                let mut s = String::from("func ");
-                s.push_str(&code::type_func_name(&a.types, &a.objects, &a.packages, obj));
-                if let Some(sig) = obj.typ(&a.objects) {
-                    s.push_str(&guff_types::typestring::signature_string(
-                        &a.types, &a.objects, &a.packages, sig, None,
-                    ));
-                }
-                return s;
-            }
-            ObjectData::Var(v) if v.is_field() => "field",
-            ObjectData::Var(_) => "var",
-            ObjectData::TypeName(_) => "type",
-            ObjectData::Const(_) => "const",
-            ObjectData::Nil(_) => return "nil".to_string(),
-            ObjectData::Builtin(_) => "builtin",
-            ObjectData::PkgName(_) => "package",
-        };
-        let mut s = format!("{kind} ");
-        // For package-level objects, qualify the name.
-        if let Some(pkg) = obj.pkg(&a.objects) {
-            if obj.parent(&a.objects) == Some(a.packages.get(pkg).scope()) {
-                s.push_str(a.packages.get(pkg).path());
-                s.push('.');
-            }
-        }
-        s.push_str(obj.name(&a.objects));
-        if kind == "builtin" {
-            return s;
-        }
-        if let Some(mut t) = obj.typ(&a.objects) {
-            if kind == "type" {
-                t = t.underlying(&a.types);
-            }
-            s.push(' ');
-            s.push_str(&guff_types::typestring::type_string(
-                &a.types, &a.objects, &a.packages, t, None,
-            ));
-        }
-        s
-    }
-
     fn ident_sig(&self, id: &Ident) -> Option<Rc<str>> {
         let obj = self.object_of(id)?;
         if let Some(s) = self.sigs.borrow().get(&obj) {
             return Some(s.clone());
         }
-        let s: Rc<str> = self.object_string(obj).into();
+        let a = self.pass.pkg().type_artifacts.as_ref()?;
+        let s: Rc<str> =
+            guff_types::typestring::object_string(&a.types, &a.objects, &a.packages, obj, None)
+                .into();
         self.sigs.borrow_mut().insert(obj, s.clone());
         Some(s)
     }
 
-    /// `ident.Obj.Decl` (see the module doc). `None` = `Obj == nil`.
+    /// `ident.Obj.Decl` (see [`FileDecls`]). `None` = `Obj == nil`.
     fn decl_key(&self, id: &Ident) -> Option<DeclKey> {
-        if id.name == "_" {
-            return None;
-        }
-        let obj = self.object_of(id)?;
-        let a = self.pass.pkg().type_artifacts.as_ref()?;
-        match a.objects.get(obj) {
-            ObjectData::Var(_) | ObjectData::Const(_) | ObjectData::TypeName(_) | ObjectData::Func(_) => {}
-            // Package names and universe objects are never resolved by go/parser.
-            _ => return None,
-        }
-        let pos = obj.pos(&a.objects) as i64;
-        Some(match self.decls.get(&pos) {
-            Some(p) => DeclKey::Node(*p),
-            None => DeclKey::Obj(obj),
-        })
+        self.decls.key(self.pass, id)
     }
 
     /// `isSpanStart`.
@@ -748,52 +670,6 @@ impl<'p, 'a> Ctx<'p, 'a> {
     }
 }
 
-/// Defining identifier position → declaring statement, for every declaration
-/// go/parser's resolver would give an `Obj.Decl` in this file.
-fn collect_decls(file: &File) -> HashMap<i64, *const ()> {
-    let mut decls = HashMap::new();
-    inspect(NodeRef::File(file), |n| {
-        let Some(n) = n else {
-            return true;
-        };
-        match n {
-            NodeRef::AssignStmt(a) if a.tok == Some(Token::DEFINE) => {
-                for l in &a.lhs {
-                    if let Expr::Ident(id) = l {
-                        decls.entry(id.name_pos.0).or_insert(n.erased_ptr());
-                    }
-                }
-            }
-            NodeRef::RangeStmt(r) if r.tok == Some(Token::DEFINE) => {
-                for e in [&r.key, &r.value].into_iter().flatten() {
-                    if let Expr::Ident(id) = e {
-                        decls.entry(id.name_pos.0).or_insert(n.erased_ptr());
-                    }
-                }
-            }
-            NodeRef::ValueSpec(vs) => {
-                for id in &vs.names {
-                    decls.entry(id.name_pos.0).or_insert(n.erased_ptr());
-                }
-            }
-            NodeRef::Field(f) => {
-                for id in &f.names {
-                    decls.entry(id.name_pos.0).or_insert(n.erased_ptr());
-                }
-            }
-            NodeRef::FuncDecl(fd) => {
-                decls.entry(fd.name.name_pos.0).or_insert(n.erased_ptr());
-            }
-            NodeRef::TypeSpec(ts) => {
-                decls.entry(ts.name.name_pos.0).or_insert(n.erased_ptr());
-            }
-            _ => {}
-        }
-        true
-    });
-    decls
-}
-
 fn universe_error(pass: &Pass<'_>) -> Option<TypeId> {
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
     for oid in artifacts.objects.ids() {
@@ -826,7 +702,7 @@ fn collect(pass: &Pass<'_>, options: &SpancheckOptions) -> Vec<(Pos, String)> {
             info,
             cfg: &cfg,
             flow,
-            decls: collect_decls(file),
+            decls: FileDecls::new(file),
             cfgs: RefCell::new(HashMap::new()),
             err: &err,
             sigs: &sigs,

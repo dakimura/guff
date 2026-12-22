@@ -292,6 +292,65 @@ fn wrapcheck_report_internal_errors() {
     );
 }
 
+/// The signature is go/types' `ObjectString` of whatever the callee names.
+/// Compared with golangci-lint 2.16.0, import paths included, by golden
+/// `wrapcheck-callee-internal`; this harness type-checks with an empty path.
+#[test]
+fn wrapcheck_prints_the_object_a_bare_identifier_names() {
+    use std::sync::Arc;
+
+    use guff_analysis::SettingsBag;
+    use guff_error::WrapcheckOptions;
+    use guff_runner::RunnerOptions;
+
+    let file = support::testdata("wrapcheck").join("callee/idents/bad.go");
+    let pkg = support::typecheck_pkg("example.com/idents", &file);
+    assert!(support::run_analyzer(wrapcheck(), &pkg).is_empty());
+
+    let mut bag = SettingsBag::new();
+    bag.insert(
+        "wrapcheck",
+        WrapcheckOptions {
+            report_internal_errors: true,
+            ..WrapcheckOptions::default()
+        },
+    );
+    let mut sigs: Vec<String> = support::run_analyzer_with_settings(
+        wrapcheck(),
+        &pkg,
+        &RunnerOptions {
+            settings: Arc::new(bag),
+            ..RunnerOptions::default()
+        },
+    )
+    .iter()
+    .map(|m| m.split_once("sig: ").expect(m).1.to_string())
+    .collect();
+    sigs.sort();
+    assert_eq!(
+        sigs,
+        [
+            "builtin max",
+            "func decl(b []byte, u []uint8, r []rune, i []int32) error",
+            "func gen[T any](v T) (err error)",
+            "type Err string",
+            "type coder interface{Code() int; error}",
+            "type errAlias = Err",
+            "type error interface{Error() string}",
+            "type inner struct{Err}",
+            "type parameter E coder",
+            "var f fnType",
+            "var f func() (int, error)",
+            "var f func(T) error",
+            "var f func(interface{A(); Z(); a(); b()}) error",
+            "var f func(n int) error",
+            "var pkgNamed fnType",
+            "var pkgVar func() error",
+            "var pkgVar func() error",
+        ]
+    );
+}
+
 #[test]
 fn wrapcheck_ignore_interface_regexps() {
     use std::sync::Arc;

@@ -40983,3 +40983,16 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **QF1008**（レビューで見つかった退行と、main からの取りこぼし）: 上流は、短いセレクタで引いたオブジェクトと `Uses` のオブジェクトが同じかを調べる。guff では instance のメンバの複製が一致しないことがあり、generic な型を埋め込んだ形で黙っていた。宣言（`Origin()`）どうしの比較にした。その後に経路の一致も調べるので、別の instance とは混ざらない。パッケージ名から始まる鎖（`pkg.V.Emb.F`）も、上流は `V` の先から調べ直すが、guff は全体を飛ばしていた。golden `staticcheck-qf1008-generic` は 35 keys が一致（main は 35 件中 11 件）。lazygit は 38→51 件。QF1008 だけの config で、lazygit・restic・caddy・rclone・k9s の計 268 件が上流と一致した。QF1008 以外の staticcheck と 12 linter は、lazygit・weaviate・k9s・karpenter で main と同一。
 - **次（main からある差）**: wrapcheck は、別パッケージの関数**変数**の呼び出し（`errors.New` を `var New = …` で再公開したもの）を報告しない。上流は `sig: var pkg.New func(message string) error`。restic で約 300 件。名前なしの結果が `(#rv1 error)` と印字される形も 3 件ある。
 - **残差（実測済み、main からある）**: (1) `type Def[T any] Node[T]` のメソッドは、上流が `(Node[int]).Val`、guff が `(Def[int]).Val`。(2) `interface{ interface{ Close() error }; Closer }` のようにリテラルを先に埋め込むと、`(pkg.Closer).Close` の除外を guff だけが適用する（上流は `(interface).Close` を報告）。(3) generic な型とそのメソッドが、未使用の関数からしか使われないとき、上流の unused は型とメソッドも報告するが guff は報告しない。(4) gosec G104 は、`hash.Hash64` などを受け手にした `h.Write(nil)` の 3 件が guff に無い。
+
+### 2026-12-22 — wrapcheck: `sig:` を go/types の `ObjectString` に、代入の追跡を `Obj.Decl` に揃える
+- **欠陥**: 上流の `sig:` は `ObjectOf(sel.Sel).String()`。guff は対象が何でも `func path.Name(…)` と組み立てていた。別パッケージの関数**変数**（`var New = errors.New`）は、上流では `var pkg.New func(text string) error` で既定の `errors.New(` に一致しない。guff では一致して消えていた（`.Errorf(`・`.Wrap(` なども同じ）。フィールドは `field Fn func() error`、型変換は `type pkg.ErrT struct{…}`、組み込みは `builtin max` と表示される。
+- **ほかに直した差**（すべて 2.16.0 で測定）:
+  - 返された名前の追跡は、オブジェクトではなく `ident.Obj.Decl`（宣言した**ノード**）の一致で行う。`var a, b error; a = f(); return b` は f に結び付く。別ファイルで宣言された変数は追跡されない。
+  - 代入の位置は `:=` / `=` ではなく先頭の左辺で比べる。`(err) = f()` は代入とみなさない。
+  - `(pkg.F)()` は対象外。
+  - `ignore-interface-regexps` は、パッケージの**名前**で修飾した型名に当てる（guff はパス）。
+  - `[]uint8` を `[]byte` に書き換えていた置換をやめた（上流は字面どおり）。
+- **型検査器**: interface の明示メソッドを `sortMethods` の順（公開名が先、次に名前順）で持つようにした。上流は `interface{A(); Z()}` と表示し、guff はソース順のままだった。埋め込みは両者ともソース順。restic の ireturn 1 件の文言もこれで直り、83 件が上流と一致する。全 linter の config では、caddy・flipt・k9s・lazygit・restic で変わったのはこの 1 件だけ。
+- **共有化**: `writeObject` を `guff_types::typestring::object_string` に、spancheck が持っていた `Obj.Decl` の再現を `guff_analysis::file_decls` に移した。spancheck も両方を使う。型名の表示（alias の `=`、型引数、基本型）が上流どおりになる。
+- **golden**: 同じ fixture を 3 つの config で測る。`wrapcheck-callee`（59 keys。最初の版の fixture では、修正前は 55 件中 26 件一致）、`-internal`（81）、`-sigs`（66）。
+- **corpus**（wrapcheck と spancheck、`report-internal-errors: true`、上流 2.16.0）: act・caddy・flipt・gitea・k9s・lazygit・rclone・restic・traefik・weaviate の 28886 件が全件一致した。直前の節にある「次」の wrapcheck の項目（関数変数、restic の `(#rv1 error)`）はこれで解消。

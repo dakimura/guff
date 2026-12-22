@@ -8,20 +8,20 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use guff::ast::{AssignStmt, CallExpr, Expr, Ident, ReturnStmt, SelectorExpr};
+use guff::ast::{AssignStmt, CallExpr, Expr, File, Ident, ReturnStmt, SelectorExpr, ValueSpec};
 use guff::walk::{self, NodeRef};
-use guff_analysis::code;
+use guff_analysis::file_decls::{DeclKey, FileDecls};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::api_predicates::{api_assignable_to, api_implements};
 use guff_types::arena::{ObjectId, TypeData};
 use guff_types::TypeId;
 use guff_types::predicates::is_interface;
-use guff_types::typestring::{signature_string, type_string};
+use guff_types::typestring::{object_string, type_string};
 use guff_style::gobwas_glob::{self, Glob};
 use regex::Regex;
 
-use crate::util::{type_of, universe_error, unparen};
+use crate::util::{type_of, universe_error};
 
 const DEFAULT_IGNORE_SIGS: &[&str] = &[
     ".Errorf(",
@@ -254,49 +254,16 @@ impl<'a> ErrTypes<'a> {
     }
 }
 
-fn call_sig(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
-    // Match upstream wrapcheck: `pass.TypesInfo.ObjectOf(...).String()`
-    // e.g. `func encoding/json.Marshal(v any) ([]byte, error)`.
-    let artifacts = pass.pkg().type_artifacts.as_ref()?;
-    let obj = match unparen(&call.fun) {
-        Expr::SelectorExpr(sel) => sel_func_obj(pass, sel)?,
-        Expr::Ident(id) => object_of_ident(pass, id)?,
-        _ => return code::call_name(pass, &call.fun).map(|n| format!("{n}(")),
-    };
-    let typ = obj.typ(&artifacts.objects)?;
-    // go/types' `writeFuncName`: a method is `(RecvType).Name` with the
-    // receiver written out, and only a bare function is `path.Name`. Building
-    // the name from `obj.pkg()` alone gave `os/exec.StdinPipe` for a method,
-    // dropping the receiver — a name Go never prints, so wrapcheck's message
-    // and every `ignoreSigs` pattern matched against it were both wrong.
-    // `code::type_func_name` is that function, including its interface case.
-    let qualified_name = code::type_func_name(
-        &artifacts.types,
-        &artifacts.objects,
-        &artifacts.packages,
-        obj,
-    );
-    // Upstream renders the signature with `obj.String()`, which is
-    // `types.TypeString(..., nil)` — a **nil** qualifier, and go/types writes
-    // the package *path* for one, not its name. So the message reads
-    // `req *net/http.Request`, and every `ignore-sigs` pattern is matched
-    // against that. guff wrote `req *http.Request`.
-    let qf = |pkg_id, parena: &guff_types::arena::PackageArena| {
-        parena.get(pkg_id).path().to_string()
-    };
-    let sig = match artifacts.types.get(typ) {
-        TypeData::Signature(_) => signature_string(
-            &artifacts.types,
-            &artifacts.objects,
-            &artifacts.packages,
-            typ,
-            Some(&qf),
-        ),
-        _ => "()".into(),
-    };
-    // go/types prints the `byte`/`rune` aliases; guff's Basic table uses uint8/int32.
-    let sig = sig.replace("[]uint8", "[]byte").replace("[]int32", "[]rune");
-    Some(format!("func {qualified_name}{sig}"))
+/// `pass.TypesInfo.ObjectOf(id).String()`: `func encoding/json.Marshal(v any)
+/// ([]byte, error)` for a declared function, but `var path.New func(text
+/// string) error`, `field Fn func() error` or `type path.ErrT struct{…}` for
+/// the other things a call can go through. The `ignore-sigs` patterns are
+/// matched against this whole string, so the default `errors.New(` does not
+/// cover `var New = errors.New`.
+fn call_sig(pass: &Pass<'_>, id: &Ident) -> Option<String> {
+    let a = pass.pkg().type_artifacts.as_ref()?;
+    let obj = object_of_ident(pass, id)?;
+    Some(object_string(&a.types, &a.objects, &a.packages, obj, None))
 }
 
 fn object_of_ident(pass: &Pass<'_>, id: &Ident) -> Option<ObjectId> {
@@ -343,13 +310,9 @@ fn is_iface_method(pass: &Pass<'_>, sel: &SelectorExpr) -> bool {
 fn interface_type_name(pass: &Pass<'_>, sel: &SelectorExpr) -> Option<String> {
     let typ = type_of(pass, &sel.x)?;
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
-    // Upstream renders the signature with `obj.String()`, which is
-    // `types.TypeString(..., nil)` — a **nil** qualifier, and go/types writes
-    // the package *path* for one, not its name. So the message reads
-    // `req *net/http.Request`, and every `ignore-sigs` pattern is matched
-    // against that. guff wrote `req *http.Request`.
+    // Unlike the signature, upstream qualifies this one with `p.Name()`.
     let qf = |pkg_id, parena: &guff_types::arena::PackageArena| {
-        parena.get(pkg_id).path().to_string()
+        parena.get(pkg_id).name().to_string()
     };
     Some(type_string(
         &artifacts.types,
@@ -367,11 +330,12 @@ fn report_unwrapped(
     opts: &CompiledOptions,
     pending: &mut Vec<(u32, String)>,
 ) {
-    if let Expr::Ident(_) = unparen(&call.fun) {
+    // No unparen: upstream asserts `call.Fun` itself, so `(pkg.F)()` is neither.
+    if let Expr::Ident(id) = &*call.fun {
         if !opts.report_internal_errors {
             return;
         }
-        let Some(sig) = call_sig(pass, call) else {
+        let Some(sig) = call_sig(pass, id) else {
             return;
         };
         if opts.ignored_sig(&sig) {
@@ -383,10 +347,10 @@ fn report_unwrapped(
         ));
         return;
     }
-    let Expr::SelectorExpr(sel) = unparen(&call.fun) else {
+    let Expr::SelectorExpr(sel) = &*call.fun else {
         return;
     };
-    let Some(sig) = call_sig(pass, call) else {
+    let Some(sig) = call_sig(pass, &sel.sel) else {
         return;
     };
     if opts.ignored_sig(&sig) {
@@ -421,37 +385,95 @@ fn report_unwrapped(
     }
 }
 
-fn prev_err_assign<'a>(
-    pass: &Pass<'_>,
-    file: &'a guff::ast::File,
-    return_ident: &Ident,
-) -> Option<&'a AssignStmt> {
-    let ret_obj = object_of_ident(pass, return_ident)?;
-    let ret_pos = return_ident.name_pos.0;
-    let mut most_recent: Option<&AssignStmt> = None;
-    walk::preorder(NodeRef::File(file), |n| {
-        let NodeRef::AssignStmt(ass) = n else {
-            return true;
-        };
-        if ass.tok_pos.0 as i64 > ret_pos {
-            return true;
-        }
-        for lhs in &ass.lhs {
-            let Expr::Ident(id) = unparen(lhs) else {
-                continue;
-            };
-            if object_of_ident(pass, id) == Some(ret_obj) {
-                most_recent = Some(ass);
-            }
-        }
-        true
-    });
-    most_recent
+/// What `ident.Obj` answers for one file. Upstream compares `Obj.Decl`, the
+/// declaring *node*, so `a = f(); return b` is traced to `f` when `a` and `b`
+/// were declared together, and a name declared in another file (`Obj == nil`)
+/// is never traced at all.
+struct FileObjs<'a> {
+    decls: FileDecls,
+    /// Every assignment to an error-typed name, in source order.
+    assigns: Vec<(DeclKey, &'a AssignStmt)>,
+    specs: HashMap<*const (), &'a ValueSpec>,
 }
 
-fn check_return(
+impl<'a> FileObjs<'a> {
+    fn new(pass: &Pass<'_>, file: &'a File, et: &ErrTypes<'_>) -> Self {
+        let mut objs = Self {
+            decls: FileDecls::new(file),
+            assigns: Vec::new(),
+            specs: HashMap::new(),
+        };
+        walk::preorder(NodeRef::File(file), |n| {
+            match n {
+                NodeRef::ValueSpec(spec) => {
+                    objs.specs.insert(n.erased_ptr(), spec);
+                }
+                NodeRef::AssignStmt(ass) => {
+                    for lhs in &ass.lhs {
+                        // `_` has no type in `=`, and in `:=` it shares its
+                        // Decl with the names beside it.
+                        let Expr::Ident(id) = lhs else {
+                            continue;
+                        };
+                        if id.name == "_" || !et.is_error(type_of_ident(pass, id)) {
+                            continue;
+                        }
+                        let Some(key) = objs.decl(pass, id) else {
+                            // `Obj == nil` ends the look at this assignment.
+                            break;
+                        };
+                        objs.assigns.push((key, ass));
+                    }
+                }
+                _ => {}
+            }
+            true
+        });
+        objs
+    }
+
+    /// `ident.Obj.Decl`, or `None` when `ident.Obj` is nil.
+    fn decl(&self, pass: &Pass<'_>, id: &Ident) -> Option<DeclKey> {
+        self.decls
+            .key(pass, id)
+            .filter(|k| matches!(k, DeclKey::Node(_)))
+    }
+
+    /// `prevErrAssign`: the last assignment to `decl` that starts at or before
+    /// `pos`.
+    fn prev_err_assign(&self, decl: DeclKey, pos: i64) -> Option<&'a AssignStmt> {
+        self.assigns
+            .iter()
+            .filter(|(k, _)| *k == decl)
+            .map(|(_, ass)| *ass)
+            .take_while(|ass| ass.lhs[0].pos().0 as i64 <= pos)
+            .last()
+    }
+
+    /// `ident.Obj.Decl.(*ast.ValueSpec)`.
+    fn value_spec(&self, decl: DeclKey) -> Option<&'a ValueSpec> {
+        match decl {
+            DeclKey::Node(p) => self.specs.get(&p).copied(),
+            DeclKey::Obj(_) => None,
+        }
+    }
+}
+
+/// `TypesInfo.TypeOf(id)`, which falls back to the object for a name that `:=`
+/// declares.
+fn type_of_ident(pass: &Pass<'_>, id: &Ident) -> Option<TypeId> {
+    let info = pass.types_info()?;
+    if let Some(tv) = info.types.get(&id.id) {
+        return Some(tv.typ);
+    }
+    let a = pass.pkg().type_artifacts.as_ref()?;
+    object_of_ident(pass, id)?.typ(&a.objects)
+}
+
+fn check_return<'a>(
     pass: &Pass<'_>,
-    file: &guff::ast::File,
+    file: &'a File,
+    objs: &mut Option<FileObjs<'a>>,
     ret: &ReturnStmt,
     stack: &[NodeRef<'_>],
     opts: &CompiledOptions,
@@ -504,54 +526,22 @@ fn check_return(
         // `var resp, err = http.ReadResponse(…)` has no `AssignStmt` anywhere,
         // so guff had nothing to fall back to and stayed silent on the whole
         // `var` form, inside a literal or not.
-        let call = if let Some(ass) = prev_err_assign(pass, file, ident) {
+        let objs = objs.get_or_insert_with(|| FileObjs::new(pass, file, et));
+        // A nil `Obj` has no assignment, and then no declaration either.
+        let Some(decl) = objs.decl(pass, ident) else {
+            return;
+        };
+        let source = match objs.prev_err_assign(decl, ident.name_pos.0) {
             // `shortAss.Rhs[0]`, not "the only Rhs": `a, err = 1, f()` reads
             // the `1` and gives up, it does not go looking for `f()`.
-            let Some(Expr::CallExpr(call)) = ass.rhs.first() else {
-                return;
-            };
-            call
-        } else if object_of_ident(pass, ident).is_none() {
-            // `isUnresolved`: nothing to follow.
+            Some(ass) => ass.rhs.first(),
+            None => objs.value_spec(decl).and_then(|spec| spec.values.first()),
+        };
+        let Some(Expr::CallExpr(call)) = source else {
             return;
-        } else {
-            let Some(spec) = decl_value_spec(pass, file, ident) else {
-                return;
-            };
-            let Some(Expr::CallExpr(call)) = spec.values.first() else {
-                return;
-            };
-            call
         };
         report_unwrapped(pass, call, ident.name_pos.0 as u32, opts, pending);
     }
-}
-
-/// The `var` declaration `ident` was declared by, if any. (Go:
-/// `ident.Obj.Decl.(*ast.ValueSpec)`.)
-fn decl_value_spec<'a>(
-    pass: &Pass<'_>,
-    file: &'a guff::ast::File,
-    ident: &Ident,
-) -> Option<&'a guff::ast::ValueSpec> {
-    let want = object_of_ident(pass, ident)?;
-    let mut found: Option<&guff::ast::ValueSpec> = None;
-    walk::preorder(NodeRef::File(file), |n| {
-        if found.is_some() {
-            return false;
-        }
-        let NodeRef::ValueSpec(spec) = n else {
-            return true;
-        };
-        for name in &spec.names {
-            if object_of_ident(pass, name) == Some(want) {
-                found = Some(spec);
-                return false;
-            }
-        }
-        true
-    });
-    found
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -569,9 +559,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut pending = Vec::new();
     for file in pass.files() {
         let mut stack = Vec::new();
+        let mut objs = None;
         walk::preorder_stack(NodeRef::File(file), &mut stack, |n, stack| {
             if let NodeRef::ReturnStmt(ret) = n {
-                check_return(pass, file, ret, stack, &opts, &et, &mut pending);
+                check_return(pass, file, &mut objs, ret, stack, &opts, &et, &mut pending);
             }
             true
         });

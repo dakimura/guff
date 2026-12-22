@@ -52,7 +52,7 @@ impl Interface {
     }
 
     /// The `i`'th explicitly declared method; ordered by unique Id (Go's
-    /// `sortMethods`). The sort is the caller's responsibility in chunk 2.
+    /// `sortMethods`), which `Checker.interface_type` and gc's export data see to.
     pub fn explicit_method(&self, i: usize) -> ObjectId {
         self.methods[i]
     }

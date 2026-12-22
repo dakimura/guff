@@ -1,0 +1,67 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wrapcheck-callee
+# Produced by running golangci-lint on compat/golden/cases/wrapcheck-callee/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+decls/bad.go:21:9:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:41:9:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:51:9:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:57:9:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:63:9:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:68:14:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:75:9:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:83:9:wrapcheck::error returned from external package is unwrapped: sig: func strconv.Atoi(s string) (int, error)
+decls/bad.go:88:9:wrapcheck::error returned from external package is unwrapped: sig: func strconv.Atoi(s string) (int, error)
+decls/bad.go:94:9:wrapcheck::error returned from external package is unwrapped: sig: func strconv.Atoi(s string) (int, error)
+decls/bad.go:115:10:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:126:10:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:137:10:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:153:10:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:164:9:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:171:10:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:173:9:wrapcheck::error returned from external package is unwrapped: sig: func os.Chdir(dir string) error
+decls/bad.go:187:29:wrapcheck::error returned from external package is unwrapped: sig: func strconv.Atoi(s string) (int, error)
+decls/bad.go:196:29:wrapcheck::error returned from external package is unwrapped: sig: func strconv.Atoi(s string) (int, error)
+funcs/bad.go:13:44:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.New func(text string) error
+funcs/bad.go:14:44:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.Errorf func(format string, a ...any) (err error)
+funcs/bad.go:15:44:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.Wrap func(err error, msg string) error
+funcs/bad.go:16:44:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.Wrapf func(err error, format string, args ...any) error
+funcs/bad.go:17:44:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.WithStack func(error) error
+funcs/bad.go:19:44:wrapcheck::error returned from external package is unwrapped: sig: func example.com/wrapcheckcallee/dep.WrapFn(err error) error
+funcs/bad.go:20:44:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.F example.com/wrapcheckcallee/dep.MyFunc
+funcs/bad.go:21:44:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.Bytes func(b []byte, r []rune, u []uint8, i []int32) error
+funcs/bad.go:22:44:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.Method func(*example.com/wrapcheckcallee/dep.Opts) error
+funcs/bad.go:26:9:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.Open func(name string) (io.ReadCloser, error)
+funcs/bad.go:29:37:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.Two func() (n int, err error)
+funcs/bad.go:31:36:wrapcheck::error returned from external package is unwrapped: sig: field Fn func() error
+funcs/bad.go:32:36:wrapcheck::error returned from external package is unwrapped: sig: field Fn func() error
+funcs/bad.go:33:36:wrapcheck::error returned from external package is unwrapped: sig: field Named example.com/wrapcheckcallee/dep.MyFunc
+funcs/bad.go:34:36:wrapcheck::error returned from external package is unwrapped: sig: field Fn func() error
+funcs/bad.go:35:36:wrapcheck::error returned from external package is unwrapped: sig: field Fn func() error
+funcs/bad.go:36:36:wrapcheck::error returned from interface method should be wrapped: sig: func (example.com/wrapcheckcallee/dep.Doer).Do() error
+funcs/bad.go:37:36:wrapcheck::error returned from external package is unwrapped: sig: func (*example.com/wrapcheckcallee/dep.Opts).Do() error
+funcs/bad.go:38:36:wrapcheck::error returned from external package is unwrapped: sig: func (*example.com/wrapcheckcallee/dep.Opts).Do() error
+funcs/bad.go:41:53:wrapcheck::error returned from external package is unwrapped: sig: field Fn func(int) (int, error)
+funcs/bad.go:43:9:wrapcheck::error returned from external package is unwrapped: sig: func (example.com/wrapcheckcallee/dep.Box[string]).Get() (v string, err error)
+funcs/bad.go:49:32:wrapcheck::error returned from external package is unwrapped: sig: func example.com/wrapcheckcallee/dep.Gen[T any](v T) error
+funcs/bad.go:52:34:wrapcheck::error returned from external package is unwrapped: sig: type example.com/wrapcheckcallee/dep.ErrT struct{N int}
+funcs/bad.go:53:34:wrapcheck::error returned from external package is unwrapped: sig: type example.com/wrapcheckcallee/dep.ErrS string
+funcs/bad.go:54:34:wrapcheck::error returned from external package is unwrapped: sig: type example.com/wrapcheckcallee/dep.ErrAlias = example.com/wrapcheckcallee/dep.ErrS
+funcs/bad.go:58:47:wrapcheck::error returned from external package is unwrapped: sig: type syscall.Errno uintptr
+funcs/bad.go:59:47:wrapcheck::error returned from external package is unwrapped: sig: type example.com/wrapcheckcallee/dep.ErrIface interface{Code() int; error}
+funcs/bad.go:61:42:wrapcheck::error returned from external package is unwrapped: sig: type example.com/wrapcheckcallee/dep.Wide interface{Alpha() error; Zed(interface{First(); Last()}) error; hidden(); error; fmt.Stringer}
+funcs/bad.go:62:42:wrapcheck::error returned from external package is unwrapped: sig: func example.com/wrapcheckcallee/dep.Literal(v interface{A(int); Z() error; z()}) error
+funcs/bad.go:63:42:wrapcheck::error returned from interface method should be wrapped: sig: func (example.com/wrapcheckcallee/dep.Wide).Zed(interface{First(); Last()}) error
+funcs/bad.go:69:9:wrapcheck::error returned from external package is unwrapped: sig: func path/filepath.WalkDir(root string, fn io/fs.WalkDirFunc) error
+funcs/bad.go:81:42:wrapcheck::error returned from external package is unwrapped: sig: field Fn func() error
+funcs/bad.go:82:42:wrapcheck::error returned from external package is unwrapped: sig: func (*example.com/wrapcheckcallee/dep.Opts).Do() error
+funcs/bad.go:83:42:wrapcheck::error returned from interface method should be wrapped: sig: func (example.com/wrapcheckcallee/dep.Doer).Do() error
+funcs/bad.go:85:48:wrapcheck::error returned from interface method should be wrapped: sig: func (example.com/wrapcheckcallee/dep.Doer).Do() error
+funcs/bad.go:92:39:wrapcheck::error returned from interface method should be wrapped: sig: func (example.com/wrapcheckcallee/funcs.doer).Do() error
+funcs/bad.go:95:53:wrapcheck::error returned from interface method should be wrapped: sig: func (interface).Do() error
+funcs/bad.go:99:9:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.New func(text string) error
+funcs/bad.go:104:9:wrapcheck::error returned from external package is unwrapped: sig: var example.com/wrapcheckcallee/dep.New func(text string) error
+funcs/bad.go:109:9:wrapcheck::error returned from external package is unwrapped: sig: type example.com/wrapcheckcallee/dep.ErrS string

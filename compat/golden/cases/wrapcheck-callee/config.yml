@@ -1,0 +1,18 @@
+# Golden case: wrapcheck-callee.
+#
+# The signature is go/types' ObjectString: a function variable is `var path.New
+# func(…) error`, which the default `errors.New(` / `.Errorf(` do not match.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wrapcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
