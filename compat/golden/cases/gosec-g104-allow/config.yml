@@ -1,0 +1,25 @@
+# Golden case: gosec v2.30.0 G104's built-in call list, matched on what
+# `getCallInfo` reads off the syntax: the type string of a variable declared in
+# the same file, of a selected field, of `new(T)` or of a same-file function's
+# first result; an identifier's own name otherwise; the current package's name
+# for a bare call. Every other receiver shape is reported, `*` is the only
+# thing stripped, and nothing asks whether a type implements `hash.Hash`.
+# assign.go is here to show that assignments are silent without `audit`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G104
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

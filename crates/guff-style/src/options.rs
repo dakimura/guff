@@ -1180,6 +1180,8 @@ pub struct GosecOptions {
     pub confidence: String,
     /// `config.G101` knobs.
     pub g101: G101Options,
+    /// `config.G104` call list and `config.global.audit`.
+    pub g104: G104Options,
     /// `config.G117` knobs.
     pub g117: G117Options,
     /// `config.G301` / `G302` / `G306` — the file-permission thresholds.
@@ -1190,6 +1192,16 @@ pub struct GosecOptions {
     pub go: Option<String>,
     /// `config.global`: how `#nosec` directives are read.
     pub nosec: GosecNosecOptions,
+}
+
+/// What `linters.settings.gosec.config` adds to G104.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct G104Options {
+    /// `config.G104`: `(selector, functions)` allowed on top of the built-in
+    /// list. Selectors are lower-case, as golangci-lint's loader leaves them.
+    pub allow: Vec<(String, Vec<String>)>,
+    /// `config.global.audit`: also report `_ = f()`.
+    pub audit: bool,
 }
 
 /// `linters.settings.gosec.config.global`, the options that decide what a

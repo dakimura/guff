@@ -57,7 +57,7 @@
 //! config-gated, and the taint rules the
 //! engine has no table for — G701 SQL, G704 SSRF, G707–G709),
 //! full `gosec:disable` block directives / per-rule
-//! `config` map, G104 audit mode + config allowlist extensions, G107 local
+//! `config` map, G107 local
 //! string-lit TryResolve, G102 Ident const resolution, concurrency.
 //!
 //! Every rule above is gated against golangci-lint 2.12.2 at check level by
@@ -79,15 +79,10 @@ use guff_analysis::code;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn};
 use guff_types::arena::{ObjectData, ObjectId, TypeData};
-use guff_types::check_lookup::implements_ok;
-use guff_types::new_pointer;
-use guff_types::scope::lookup;
 use guff_types::typestring::type_string;
-use guff_types::TypeId;
-use guff_types::alias::unalias_readonly;
 use regex::Regex;
 
-use crate::options::{FilePermOptions, GosecOptions};
+use crate::options::{FilePermOptions, G104Options, GosecOptions};
 
 struct RuleDef {
     id: &'static str,
@@ -1645,16 +1640,13 @@ fn resolve_pkg_qualified_call(pass: &Pass<'_>, call: &CallExpr) -> Option<(Strin
 }
 
 /// Resolve `(declaring_package_path, name)` for a call — the *callee's* package,
-/// which is what upstream's **SSA** analyzers ask for (`callee.Pkg.Pkg.Path()`)
-/// and what `CallList.ContainsCallExpr` falls back to.
+/// which is what upstream's **SSA** analyzers ask for (`callee.Pkg.Pkg.Path()`).
 ///
 /// This is the wrong question for every `ContainsPkgCallExpr` rule: those match
 /// the receiver's *syntax*, so `root.Open(p)` on an `*os.Root` is not `os.Open`
 /// and a dot-imported `Open(p)` is not `os.Open` either. Use
-/// [`resolve_pkg_qualified_call`] there. The rules still asking this question
-/// are G122 (upstream `analyzers/walk_symlink_race.go` is SSA and reads
-/// `callee.Pkg.Pkg.Path()`) and G104's whitelist (upstream `ContainsCallExpr`,
-/// whose keys are type strings — `bytes.Buffer`, `hash.Hash`, `io.PipeWriter`).
+/// [`resolve_pkg_qualified_call`] there. The rule still asking this question is
+/// G122 (upstream `analyzers/walk_symlink_race.go`).
 fn resolve_pkg_call(pass: &Pass<'_>, call: &CallExpr) -> Option<(String, String)> {
     if let Some(fq) = code::call_name(pass, &call.fun) {
         if let Some((pkg, name)) = split_fq_name(&fq) {
@@ -5669,10 +5661,6 @@ fn result_type_errors(pass: &Pass<'_>, typ: guff_types::TypeId) -> Vec<bool> {
     }
 }
 
-fn call_returns_error(pass: &Pass<'_>, call: &CallExpr) -> bool {
-    errors_by_arg(pass, call).iter().any(|&e| e)
-}
-
 fn errors_by_arg(pass: &Pass<'_>, call: &CallExpr) -> Vec<bool> {
     let info = match pass.types_info() {
         Some(i) => i,
@@ -5684,122 +5672,107 @@ fn errors_by_arg(pass: &Pass<'_>, call: &CallExpr) -> Vec<bool> {
     result_type_errors(pass, tav.typ)
 }
 
-/// Default G104 whitelist from securego/gosec `rules/errors.go` (non-audit).
-const G104_FMT_FUNCS: &[&str] = &[
-    "Print", "Printf", "Println", "Fprint", "Fprintf", "Fprintln",
-];
-const G104_BUFFER_METHODS: &[&str] = &["Write", "WriteByte", "WriteRune", "WriteString"];
+const G104_TEXT: &str = "G104: Errors unhandled";
 
-fn expr_type_id(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
-    let info = pass.types_info()?;
-    Some(info.types.get(&expr.id())?.typ)
-}
-
-fn imported_named_type(pass: &Pass<'_>, import_path: &str, name: &str) -> Option<TypeId> {
-    let artifacts = pass.pkg().type_artifacts.as_ref()?;
-    let pkg_id = artifacts.packages.find_by_path(import_path)?;
-    let scope = artifacts.packages.get(pkg_id).scope();
-    let obj = lookup(&artifacts.scopes, scope, name)?;
-    obj.typ(&artifacts.objects)
-}
-
-fn recv_implements_named_iface(
-    pass: &Pass<'_>,
-    recv: &Expr,
-    iface_path: &str,
-    iface_name: &str,
-) -> bool {
-    let Some(typ) = expr_type_id(pass, recv) else {
-        return false;
-    };
-    let Some(iface) = imported_named_type(pass, iface_path, iface_name) else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let resolved = unalias_readonly(&artifacts.types, typ);
-    let mut types = artifacts.types.clone();
-    let v = if matches!(types.get(resolved), TypeData::Named(_))
-        && !matches!(
-            types.get(resolved.underlying(&types)),
-            TypeData::Interface(_)
-        ) {
-        new_pointer(&mut types, resolved)
-    } else {
-        typ
-    };
-    implements_ok(
-        &mut types,
-        &artifacts.objects,
-        &artifacts.packages,
-        v,
-        iface,
-        false,
-    )
-}
-
-fn g104_whitelisted(pass: &Pass<'_>, call: &CallExpr) -> bool {
-    if let Some((pkg, name)) = resolve_pkg_call(pass, call) {
-        if pkg == "fmt" && G104_FMT_FUNCS.contains(&name.as_str()) {
-            return true;
+/// Default G104 call list from securego/gosec `rules/errors.go`.
+fn g104_default_allows(selector: &str, name: &str) -> bool {
+    match selector {
+        "bytes.Buffer" | "strings.Builder" => {
+            matches!(name, "Write" | "WriteByte" | "WriteRune" | "WriteString")
         }
-        if pkg == "os" && name == "Unsetenv" {
-            return true;
-        }
-        if (pkg == "math/rand" || pkg == "math/rand/v2") && name == "Read" {
-            return true;
-        }
+        "fmt" => matches!(
+            name,
+            "Print" | "Printf" | "Println" | "Fprint" | "Fprintf" | "Fprintln"
+        ),
+        "io.PipeWriter" => name == "CloseWithError",
+        "hash.Hash" => name == "Write",
+        "os" => name == "Unsetenv",
+        "rand" => name == "Read",
+        _ => false,
     }
-
-    let Expr::SelectorExpr(sel) = &*call.fun else {
-        return false;
-    };
-    let method = sel.sel.name.as_str();
-
-    if let Some(ty_name) = type_name_of(pass, sel.x.as_ref()) {
-        let bare = ty_name.strip_prefix('*').unwrap_or(&ty_name);
-        match bare {
-            "bytes.Buffer" | "strings.Builder"
-                if G104_BUFFER_METHODS.contains(&method) =>
-            {
-                return true;
-            }
-            "io.PipeWriter" if method == "CloseWithError" => return true,
-            "hash.Hash" if method == "Write" => return true,
-            _ => {}
-        }
-    }
-
-    // hash.Hash.Write — concrete digests (sha1, sha256, …) implement the iface.
-    if method == "Write" && recv_implements_named_iface(pass, sel.x.as_ref(), "hash", "Hash") {
-        return true;
-    }
-
-    false
 }
 
+/// `CallList.ContainsCallExpr` over G104's list.
+///
+/// The key is what `getCallInfo` reads off the *syntax*, not the callee: the
+/// receiver's type string for the shapes [`g202_recv_type`] knows, otherwise an
+/// identifier's own name, and the current package's name for a bare `f()`. So
+/// `rand.Read` is allowed whichever `rand` it is, a renamed `f.Println` is not,
+/// and neither is a method on a call or index expression. Only a leading `*` is
+/// stripped: nothing asks whether a type *implements* `hash.Hash`, so a
+/// `hash.Hash64` is reported.
+fn g104_allowed(pass: &Pass<'_>, file: &File, call: &CallExpr, opts: &G104Options) -> bool {
+    let (selector, name) = match &*call.fun {
+        Expr::Ident(id) => (file.name.name.clone(), id.name.as_str()),
+        Expr::SelectorExpr(sel) => {
+            let selector = match sel.x.as_ref() {
+                Expr::Ident(x) if !is_same_file_var(pass, file, x) => Some(x.name.clone()),
+                recv => g202_recv_type(pass, file, recv),
+            };
+            let Some(selector) = selector else {
+                return false;
+            };
+            (selector, sel.sel.name.as_str())
+        }
+        _ => return false,
+    };
+    let bare = selector.strip_prefix('*').unwrap_or(&selector);
+    g104_default_allows(bare, name)
+        || opts
+            .allow
+            .iter()
+            .any(|(pkg, funcs)| pkg == bare && funcs.iter().any(|f| f == name))
+}
+
+/// `returnsError`: the index of the first result whose type prints as `error`.
+fn g104_error_index(pass: &Pass<'_>, call: &CallExpr) -> Option<usize> {
+    errors_by_arg(pass, call).iter().position(|&e| e)
+}
+
+/// G104 on an expression statement. `go` and `defer` are not in upstream's
+/// node set, and neither is a parenthesized call.
 fn check_g104_call(
     pass: &Pass<'_>,
+    file: &File,
     call: &CallExpr,
-    enabled: &HashSet<&'static str>,
+    opts: &G104Options,
     pending: &mut Vec<(u32, u32, String)>,
 ) {
-    if !enabled.contains("G104") || g104_whitelisted(pass, call) {
-        return;
-    }
-    if call_returns_error(pass, call) {
+    if g104_error_index(pass, call).is_some() && !g104_allowed(pass, file, call, opts) {
         // `NewIssue(n, …)` where n is the ExprStmt, whose Pos() is the call's,
         // which is the callee's — not the `(`.
-        pending.push((call.pos().0 as u32, call.end().0 as u32, "G104: Errors unhandled".to_string()));
+        pending.push((call.pos().0 as u32, call.end().0 as u32, G104_TEXT.to_string()));
     }
 }
 
-// G104 AssignStmt / ValueSpec (`_ = err`-style) are only reported by upstream
-// gosec when global `audit` is enabled. golangci does not enable audit by
-// default, so guff matches non-audit behaviour (ExprStmt only — upstream's
-// registered node set excludes `go`/`defer`).
-// Audit mode + config allowlist remain DEFERRED.
+/// G104 on an assignment, which upstream looks at only under
+/// `config.global.audit`. The result index is compared with the *whole* left
+/// side, so `_, err = f(), g()` asks about `_` for both calls; and a listed
+/// call is passed over while one that returns no error ends the statement.
+fn check_g104_assign(
+    pass: &Pass<'_>,
+    file: &File,
+    stmt: &AssignStmt,
+    opts: &G104Options,
+    pending: &mut Vec<(u32, u32, String)>,
+) {
+    for rhs in &stmt.rhs {
+        let Expr::CallExpr(call) = rhs else {
+            continue;
+        };
+        if g104_allowed(pass, file, call, opts) {
+            continue;
+        }
+        let Some(lhs) = g104_error_index(pass, call).and_then(|i| stmt.lhs.get(i)) else {
+            return;
+        };
+        if matches!(lhs, Expr::Ident(id) if id.name == "_") {
+            let end = node_end(NodeRef::AssignStmt(stmt));
+            pending.push((stmt.lhs[0].pos().0 as u32, end.0 as u32, G104_TEXT.to_string()));
+            return;
+        }
+    }
+}
 
 fn check_call(
     pass: &Pass<'_>,
@@ -6043,7 +6016,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     // Upstream gosec G104 only visits AssignStmt + ExprStmt
                     // (not `go`/`defer`); match that node set for parity.
                     if let Expr::CallExpr(call) = &stmt.x {
-                        check_g104_call(pass, call, &enabled, &mut pending);
+                        if enabled.contains("G104") {
+                            check_g104_call(pass, file, call, &opts.g104, &mut pending);
+                        }
                         if enabled.contains("G202") {
                             check_g202_call(pass, file, call, &mut pending);
                             check_g202_ident_query(pass, files, file, call, &mut pending);
@@ -6054,7 +6029,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     }
                 }
                 NodeRef::AssignStmt(stmt) => {
-                    // G104 assign (`_ = f()`) is audit-mode only upstream; skip.
+                    if opts.g104.audit && enabled.contains("G104") {
+                        check_g104_assign(pass, file, stmt, &opts.g104, &mut pending);
+                    }
                     check_g402_assign(&g402, stmt, &enabled, &mut pending);
                     // G202's node set is the same two statements, and it looks
                     // at the calls on an assignment's right-hand side.

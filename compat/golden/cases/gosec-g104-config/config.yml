@@ -1,0 +1,34 @@
+# Golden case: gosec v2.30.0 G104 with `config.G104` and `config.global.audit`.
+# The loader lower-cases keys and splits them at `.`, so `MR` allows `mr.Read`
+# while every key naming a type is dropped, whatever its case. A value that is
+# not a list is ignored, and so is a list element that is not a string.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G104
+      config:
+        global:
+          audit: true
+        G104:
+          fmt: [Fscanf, 3]
+          os: Setenv
+          assign: [allowed]
+          bytes.Buffer: [WriteTo]
+          example.com/assign.lower: [Do]
+          example.com/assign.Upper: [Do]
+          MR: [Read]
+          p: [fnVar2]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

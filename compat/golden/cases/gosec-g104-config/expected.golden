@@ -1,0 +1,84 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-g104-config
+# Produced by running golangci-lint on compat/golden/cases/gosec-g104-config/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+assign/assign.go:37:2:gosec:low:G104: Errors unhandled
+assign/assign.go:40:2:gosec:low:G104: Errors unhandled
+assign/assign.go:42:2:gosec:low:G104: Errors unhandled
+assign/assign.go:43:2:gosec:low:G104: Errors unhandled
+assign/assign.go:44:2:gosec:low:G104: Errors unhandled
+assign/assign.go:46:2:gosec:low:G104: Errors unhandled
+assign/assign.go:49:2:gosec:low:G104: Errors unhandled
+assign/assign.go:56:2:gosec:low:G104: Errors unhandled
+assign/assign.go:61:5:gosec:low:G104: Errors unhandled
+assign/assign.go:63:6:gosec:low:G104: Errors unhandled
+assign/assign.go:63:27:gosec:low:G104: Errors unhandled
+assign/assign.go:65:2:gosec:low:G104: Errors unhandled
+assign/assign.go:69:2:gosec:low:G104: Errors unhandled
+assign/assign.go:71:2:gosec:low:G104: Errors unhandled
+assign/assign.go:74:2:gosec:low:G104: Errors unhandled
+assign/assign.go:75:2:gosec:low:G104: Errors unhandled
+assign/assign.go:77:2:gosec:low:G104: Errors unhandled
+assign/assign.go:78:2:gosec:low:G104: Errors unhandled
+assign/assign.go:81:3:gosec:low:G104: Errors unhandled
+fmt/selfname.go:19:2:gosec:low:G104: Errors unhandled
+fmt/selfname.go:20:2:gosec:low:G104: Errors unhandled
+fmt/selfname.go:21:2:gosec:low:G104: Errors unhandled
+names/names.go:19:2:gosec:low:G104: Errors unhandled
+names/names.go:20:2:gosec:low:G104: Errors unhandled
+names/names.go:21:2:gosec:low:G104: Errors unhandled
+names/names.go:22:2:gosec:low:G104: Errors unhandled
+names/names.go:23:2:gosec:low:G104: Errors unhandled
+names/names.go:24:2:gosec:low:G104: Errors unhandled
+p/main.go:57:2:gosec:low:G104: Errors unhandled
+p/main.go:58:2:gosec:low:G104: Errors unhandled
+p/main.go:59:2:gosec:low:G104: Errors unhandled
+p/main.go:60:2:gosec:low:G104: Errors unhandled
+p/main.go:64:2:gosec:low:G104: Errors unhandled
+p/main.go:66:2:gosec:low:G104: Errors unhandled
+p/main.go:69:2:gosec:low:G104: Errors unhandled
+p/main.go:75:2:gosec:low:G104: Errors unhandled
+p/main.go:79:2:gosec:low:G104: Errors unhandled
+p/main.go:80:2:gosec:low:G104: Errors unhandled
+p/main.go:81:2:gosec:low:G104: Errors unhandled
+p/main.go:82:2:gosec:low:G104: Errors unhandled
+p/main.go:83:2:gosec:low:G104: Errors unhandled
+p/main.go:85:2:gosec:low:G104: Errors unhandled
+p/main.go:87:2:gosec:low:G104: Errors unhandled
+p/main.go:89:2:gosec:low:G104: Errors unhandled
+p/main.go:92:2:gosec:low:G104: Errors unhandled
+p/main.go:93:2:gosec:low:G104: Errors unhandled
+p/main.go:94:2:gosec:low:G104: Errors unhandled
+p/main.go:95:2:gosec:low:G104: Errors unhandled
+p/main.go:102:2:gosec:low:G104: Errors unhandled
+p/main.go:104:2:gosec:low:G104: Errors unhandled
+p/main.go:106:2:gosec:low:G104: Errors unhandled
+p/main.go:107:2:gosec:low:G104: Errors unhandled
+p/main.go:108:2:gosec:low:G104: Errors unhandled
+p/main.go:111:2:gosec:low:G104: Errors unhandled
+p/main.go:112:2:gosec:low:G104: Errors unhandled
+p/main.go:116:2:gosec:low:G104: Errors unhandled
+p/main.go:117:2:gosec:low:G104: Errors unhandled
+p/main.go:118:2:gosec:low:G104: Errors unhandled
+p/main.go:125:3:gosec:low:G104: Errors unhandled
+p/main.go:142:2:gosec:low:G104: Errors unhandled
+p/main.go:146:2:gosec:low:G104: Errors unhandled
+p/main.go:147:2:gosec:low:G104: Errors unhandled
+p/main.go:151:2:gosec:low:G104: Errors unhandled
+p/main.go:152:2:gosec:low:G104: Errors unhandled
+p/main.go:156:2:gosec:low:G104: Errors unhandled
+p/main.go:157:2:gosec:low:G104: Errors unhandled
+p/main.go:159:2:gosec:low:G104: Errors unhandled
+p/main.go:166:2:gosec:low:G104: Errors unhandled
+p/main.go:167:2:gosec:low:G104: Errors unhandled
+p/other.go:25:2:gosec:low:G104: Errors unhandled
+p/other.go:26:2:gosec:low:G104: Errors unhandled
+p/other.go:27:2:gosec:low:G104: Errors unhandled
+p/other.go:28:2:gosec:low:G104: Errors unhandled
+p/other.go:30:2:gosec:low:G104: Errors unhandled
+p/other.go:32:2:gosec:low:G104: Errors unhandled
+p/other.go:35:2:gosec:low:G104: Errors unhandled

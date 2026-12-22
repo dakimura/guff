@@ -2261,8 +2261,8 @@ pub struct GosecSettings {
     #[serde(default)]
     pub confidence: String,
     /// Per-rule `config` map. `G101` / `G117` sub-maps, the `G301` /
-    /// `G302` / `G306` scalars and the `global` nosec options are
-    /// interpreted; `global.audit` is DEFERRED.
+    /// `G302` / `G306` scalars, the `G104` call list and the `global` options
+    /// are interpreted.
     #[serde(default)]
     pub config: Option<serde_yaml::Value>,
     /// What golangci-lint puts in `GOSECGOVERSION`: `run.go`, or when that is
@@ -2411,6 +2411,7 @@ impl GosecSettings {
             severity: self.severity.clone(),
             confidence: self.confidence.clone(),
             g101,
+            g104: self.config.as_ref().map(gosec_g104).unwrap_or_default(),
             g117,
             file_perms,
             go: self.go.clone(),
@@ -2419,33 +2420,65 @@ impl GosecSettings {
     }
 }
 
-/// `convertGosecGlobals`: `config.global`, keys compared without case (the
-/// loader lower-cases them), each value as `fmt.Sprintf("%v")` renders it,
-/// and `nosec: false` dropped as golangci-lint drops it.
-fn gosec_globals(config: &serde_yaml::Value) -> guff_style::GosecNosecOptions {
-    let mut out = guff_style::GosecNosecOptions::default();
-    let Some(map) = config.as_mapping() else {
-        return out;
-    };
-    let Some(global) = map
-        .iter()
-        .find(|(k, _)| k.as_str().is_some_and(|k| k.eq_ignore_ascii_case("global")))
-        .and_then(|(_, v)| v.as_mapping())
-    else {
-        return out;
-    };
-    for (k, v) in global {
-        let Some(k) = k.as_str() else {
+/// `NewNoErrorCheck`'s configured call list, and `config.global.audit`.
+///
+/// The loader (viper) lower-cases every key and splits it at `.`, so a type
+/// selector such as `bytes.Buffer` arrives as a nested map and gosec skips it:
+/// only package names and identifiers can be configured. A value that is not a
+/// list is skipped too, and so is a list element that is not a string.
+fn gosec_g104(config: &serde_yaml::Value) -> guff_style::G104Options {
+    let mut out = guff_style::G104Options::default();
+    for (k, v) in gosec_config_rule(config, "G104")
+        .and_then(|v| v.as_mapping())
+        .into_iter()
+        .flatten()
+    {
+        let (Some(selector), Some(funcs)) = (k.as_str(), v.as_sequence()) else {
             continue;
         };
-        let value = match v {
-            serde_yaml::Value::Bool(b) => b.to_string(),
-            serde_yaml::Value::Number(n) => n.to_string(),
-            serde_yaml::Value::String(s) => s.clone(),
-            _ => continue,
-        };
-        let enabled = value == "true" || value == "enabled";
-        match k.to_ascii_lowercase().as_str() {
+        if selector.contains('.') {
+            continue;
+        }
+        let funcs = funcs.iter().filter_map(|f| f.as_str().map(str::to_string));
+        out.allow.push((selector.to_lowercase(), funcs.collect()));
+    }
+    out.audit = gosec_global_values(config)
+        .iter()
+        .any(|(k, v)| k == "audit" && gosec_global_enabled(&v.1));
+    out
+}
+
+/// `IsGlobalEnabled`.
+fn gosec_global_enabled(value: &str) -> bool {
+    value == "true" || value == "enabled"
+}
+
+/// `convertGosecGlobals`: `config.global`, keys lower-cased as the loader
+/// leaves them, each value beside what `fmt.Sprintf("%v")` renders it as.
+fn gosec_global_values(config: &serde_yaml::Value) -> Vec<(String, (&serde_yaml::Value, String))> {
+    gosec_config_rule(config, "global")
+        .and_then(|v| v.as_mapping())
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| {
+            let value = match v {
+                serde_yaml::Value::Bool(b) => b.to_string(),
+                serde_yaml::Value::Number(n) => n.to_string(),
+                serde_yaml::Value::String(s) => s.clone(),
+                _ => return None,
+            };
+            Some((k.as_str()?.to_ascii_lowercase(), (v, value)))
+        })
+        .collect()
+}
+
+/// The `config.global` options about `#nosec`, with `nosec: false` dropped as
+/// golangci-lint drops it.
+fn gosec_globals(config: &serde_yaml::Value) -> guff_style::GosecNosecOptions {
+    let mut out = guff_style::GosecNosecOptions::default();
+    for (k, (v, value)) in gosec_global_values(config) {
+        let enabled = gosec_global_enabled(&value);
+        match k.as_str() {
             "nosec" if v.as_bool() == Some(false) => {}
             "nosec" => out.nosec = Some(value),
             "#nosec" => out.alternative = Some(value),
@@ -5043,6 +5076,30 @@ mod tests {
         let g: GosecSettings =
             serde_yaml::from_value(v.get("gosec").cloned().expect("gosec")).expect("gosec settings");
         g.to_guff_gosec().file_perms
+    }
+
+    /// The `gosec-g104-config` golden measures the first config upstream.
+    #[test]
+    fn gosec_g104_config_drops_what_the_loader_drops() {
+        let opts = |yaml: &str| {
+            let g: GosecSettings = serde_yaml::from_str(yaml).expect("gosec settings");
+            g.to_guff_gosec().g104
+        };
+        let got = opts(
+            "config:\n  global: {audit: true}\n  g104:\n    fmt: [Fscanf, 3]\n    os: Setenv\n    \
+             MR: [Read]\n    bytes.Buffer: [WriteTo]\n",
+        );
+        assert_eq!(
+            got.allow,
+            [
+                ("fmt".to_string(), vec!["Fscanf".to_string()]),
+                ("mr".to_string(), vec!["Read".to_string()]),
+            ]
+        );
+        assert!(got.audit);
+        assert!(opts("config: {global: {audit: enabled}}").audit);
+        assert!(!opts("config: {global: {audit: \"yes\"}}").audit);
+        assert_eq!(opts("config: {global: {nosec: true}}"), Default::default());
     }
 
     /// Every row here was read off `golangci-lint run` on the same three

@@ -41006,3 +41006,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `unused-reach`（14 パッケージ、81 keys）。メソッド値・メソッド式・`go`/`defer`・昇格したメソッド・型引数 2 個・制約経由・generic interface・相互再帰・ローカル型。main は 81 件中 50 件が一致し、余分が 6 件あった。
 - **corpus**（unused だけ、main と比較）: 127 repo の 2452 件のうち、変わったのは boundary と vault だけ。上流 2.16.0 と比べた差は、vault が 7→0 行（230 件が全件一致）、boundary が 10→1 行（残りは下の残差）。どちらも generic な型ではなく、型と同名のオブジェクトがあるだけの形だった。
 - **残差**（main からある）: `iface_method_names` は、パッケージ内の generic でない interface のメソッド**名**しか見ない。上流は interface ごとに、型が全メソッドを signature まで満たすかを調べる。boundary の `(*genericIssuingCredentialLibrary).clone` は、戻り値の型が違う `MappingOverride.clone` と同名なので guff だけが黙る（1 件）。`lenient_implements` に通せば揃うが、型の arena を候補ごとに複製しているので、先に複製をなくす必要がある。
+
+### 2026-12-22 — gosec G104: 許可リストを callee ではなく `getCallInfo` の綴りで引く
+- **欠陥**: 上流の `ContainsCallExpr` は、受け手の**構文**から作った文字列を完全一致で引く。guff は callee の宣言パッケージと型で引き、さらに「`hash.Hash` を実装しているか」まで見ていた（上流には無い判定）。そのため両方向にずれていた。
+- **直した差**（すべて 2.16.0 で測定）:
+  - guff が黙っていた形: `hash.Hash32`・`Hash64`・自作の Hash、`sha256.New().Write`、`arr[0].Write`、`(p).Write`、`s.get().Write`、別ファイルの変数の `buf.Write`、`import f "fmt"` の `f.Println`、ドットインポート、`mr "math/rand"` の `mr.Read`。
+  - guff が余分に出していた形: `crypto/rand` の `rand.Read`（名前が `rand` なので許可）、別ファイルにある `rand`・`os`・`fmt` という名前の変数、`package fmt` の中の裸の `Println()`。
+- **設定**: `config.G104` と `config.global.audit`（`_ = f()` も報告する）を移植した。viper がキーを小文字化して `.` で分割するので、型名のキー（`bytes.Buffer`）は上流でも効かない。リストでない値と、文字列でない要素は無視される。
+- **golden**: 同じ fixture を 2 つの config で測る。`gosec-g104-allow`（67 keys）、`gosec-g104-config`（76）。
+- **corpus**（G104 だけ、上流 2.16.0）: 21 repo（act・caddy・cometbft・fiber・helm・gitea・restic・rclone・traefik・coredns・weaviate・nats-server・telegraf・tailscale・buildkit・victoriametrics・celestia-node・lnd・nerdctl・vitess・loki）の 14198 件が全件一致した。main は不足 227 件、余分 47 件。errcheck の節の残差 (4) はこれで解消。
+- **残差（実測済み、main からある）**: (1) 既定の `uniq-by-line` で、同じ行に G104 と別のルールが出る文（`exec.Command("sh", p).Run()`、`os.Open(p)`）は、上流が G104 を残し、guff は G204・G304 などを残す。guff の `run()` はファイル全体を見るパスを先に回すので、`pending` が上流の走査順（外側の文 → 内側の呼び出し → SSA analyzer）になっていない。audit の `_ = f()` にも同じことが起きる。(2) `config` 直下のドット入りキー（`G104.fmt: [Fscanf]`、`global.audit: true`、`G101.pattern`）は、上流では viper が分割して効くが、guff は無視する。
