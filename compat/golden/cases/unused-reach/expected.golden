@@ -1,0 +1,89 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unused-reach
+# Produced by running golangci-lint on compat/golden/cases/unused-reach/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+aliases/aliases.go:6:18:unused::func (*box[T]).deadGet is unused
+aliases/aliases.go:12:6:unused::type deadIntBox is unused
+aliases/aliases.go:14:6:unused::func dead is unused
+aliases/aliases.go:20:22:unused::func (*plainAlias).private is unused
+aliases/aliases.go:30:6:unused::func deadDefd is unused
+calls/calls.go:4:6:unused::type deadBox is unused
+calls/calls.go:6:22:unused::func (*deadBox[T]).ptr is unused
+calls/calls.go:7:21:unused::func deadBox[T].val is unused
+calls/calls.go:8:22:unused::func (*deadBox[T]).never is unused
+calls/calls.go:9:22:unused::func (*deadBox[T]).Shown is unused
+calls/calls.go:11:6:unused::func deadCaller is unused
+calls/calls.go:22:22:unused::func (*liveBox[T]).never is unused
+calls/calls.go:35:22:unused::func (*halfBox[T]).onDead is unused
+calls/calls.go:38:6:unused::func deadHalf is unused
+calls/calls.go:43:2:unused::field v is unused
+calls/calls.go:47:21:unused::func pair[K, V].value is unused
+calls/calls.go:50:6:unused::func deadValue is unused
+chain/chain.go:15:19:unused::func (*node[T]).deadAfter is unused
+chain/chain.go:26:19:unused::func (*list[T]).cycle1 is unused
+chain/chain.go:27:19:unused::func (*list[T]).cycle2 is unused
+chain/chain.go:33:6:unused::func deadHelper is unused
+chain/chain.go:35:19:unused::func (*list[T]).onlyDeadHelper is unused
+fieldsg/fieldsg.go:5:2:unused::field dead is unused
+fieldsg/fieldsg.go:10:27:unused::field y is unused
+fieldsg/fieldsg.go:13:16:unused::func in[T].gety is unused
+fieldsg/fieldsg.go:20:6:unused::func dead is unused
+ftypes/ftypes.go:14:19:unused::func (*tree[T]).deadDepth is unused
+ftypes/ftypes.go:22:6:unused::func deadGenFn is unused
+ftypes/ftypes.go:23:6:unused::func deadOnly is unused
+ftypes/ftypes.go:32:18:unused::func getter[T].get is unused
+ifaces/ifaces.go:11:13:unused::func ints.prev is unused
+ifaces/ifaces.go:17:6:unused::type deadSource is unused
+ifaces/ifaces.go:25:6:unused::func deadPull is unused
+ifaces/ifaces.go:32:28:unused::field v is unused
+ifaces/ifaces.go:35:21:unused::func (*handle[T]).open is unused
+ifaces/ifaces.go:45:6:unused::type deadHandle is unused
+ifaces/ifaces.go:47:25:unused::func (*deadHandle[T]).shut is unused
+ifaces/ifaces.go:49:6:unused::func deadClose is unused
+ignalias/ignalias.go:17:6:unused::type loud is unused
+ignalias/ignalias.go:19:13:unused::func loud.quiet is unused
+ignalias/ignalias.go:21:6:unused::type loudAlias is unused
+ignores/ignores.go:13:20:unused::func (*inner[T]).loose is unused
+local/local.go:7:18:unused::func (*box[T]).inDeadLocal is unused
+local/local.go:16:6:unused::func dead is unused
+more/more.go:3:30:unused::field v is unused
+more/more.go:5:23:unused::func (*Exported[T]).hidden is unused
+more/more.go:25:22:unused::field z is unused
+more/more.go:28:16:unused::func argOnly.hidden is unused
+more/more.go:37:19:unused::func byPtr[T].lost is unused
+more/more.go:44:17:unused::func (*leaf[T]).open is unused
+more/more.go:48:22:unused::func Exported[_].blank is unused
+names/names.go:4:6:unused::type cluster is unused
+names/names.go:6:19:unused::func (*cluster).Start is unused
+names/names.go:7:19:unused::func (*cluster).stop is unused
+names/names.go:9:6:unused::type gcluster is unused
+names/names.go:11:23:unused::func (*gcluster[T]).Start is unused
+names/names.go:12:23:unused::func (*gcluster[T]).stop is unused
+names/names.go:22:23:unused::field v is unused
+names/names.go:25:15:unused::func b[T].get is unused
+names/names.go:34:6:unused::type shadow is unused
+names/names.go:36:15:unused::func shadow.halt is unused
+names/names.go:41:6:unused::type stop2 is unused
+names/names.go:42:14:unused::func stop2.Exported is unused
+params/params.go:8:13:unused::func impl.other is unused
+params/params.go:14:6:unused::type deadRunner is unused
+params/params.go:16:6:unused::type deadImpl is unused
+params/params.go:18:17:unused::func deadImpl.goNow is unused
+params/params.go:20:6:unused::func deadApply is unused
+params/params.go:22:6:unused::func dead is unused
+promoted/promoted.go:6:19:unused::func (*base[T]).deadGet is unused
+promoted/promoted.go:21:6:unused::func dead is unused
+promoted/promoted.go:26:6:unused::type deadBase is unused
+promoted/promoted.go:28:23:unused::func (*deadBase[T]).get is unused
+promoted/promoted.go:30:6:unused::type deadOuter is unused
+promoted/promoted.go:32:6:unused::func dead2 is unused
+values/values.go:8:18:unused::func (*box[T]).deadMval is unused
+values/values.go:9:18:unused::func (*box[T]).deadMexpr is unused
+values/values.go:10:17:unused::func box[T].deadVexpr is unused
+values/values.go:20:6:unused::func dead is unused
+values/values.go:28:5:unused::var fromVar is unused
+values/values.go:31:18:unused::func (*box[T]).viaVar is unused

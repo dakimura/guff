@@ -515,3 +515,77 @@ fn unused_settings_post_statements_are_reads() {
         "{messages:?}"
     );
 }
+
+fn reach(name: &str) -> Vec<String> {
+    let dir = support::testdata("reach");
+    let pkg = support::typecheck_pkg(
+        &format!("example.com/unused/{name}"),
+        &dir.join(format!("{name}.go")),
+    );
+    let mut messages = support::run_analyzer(analyzer(), &pkg);
+    messages.sort();
+    messages
+}
+
+/// A call through an instance records the substituted copy of the method in
+/// `Info.Uses`. Upstream's `node` takes its `Origin()`, so the edge runs from
+/// the caller to the declaration, and a dead caller keeps nothing alive.
+/// `compat/golden/cases/unused-reach` gates the whole directory.
+#[test]
+fn unused_follows_instantiated_methods_to_their_declaration() {
+    assert_eq!(
+        reach("calls"),
+        vec![
+            "field v is unused",
+            "func (*deadBox[T]).Shown is unused",
+            "func (*deadBox[T]).never is unused",
+            "func (*deadBox[T]).ptr is unused",
+            "func (*halfBox[T]).onDead is unused",
+            "func (*liveBox[T]).never is unused",
+            "func deadBox[T].val is unused",
+            "func deadCaller is unused",
+            "func deadHalf is unused",
+            "func deadValue is unused",
+            "func pair[K, V].value is unused",
+            "type deadBox is unused",
+        ]
+    );
+}
+
+/// "named types use exported methods" and "a used type uses the methods that
+/// implement an interface" are edges from the type *object*. A local variable
+/// or field that shares the type's name is not the type.
+#[test]
+fn unused_does_not_take_a_shared_name_for_a_use_of_the_type() {
+    assert_eq!(
+        reach("names"),
+        vec![
+            "field v is unused",
+            "func (*cluster).Start is unused",
+            "func (*cluster).stop is unused",
+            "func (*gcluster[T]).Start is unused",
+            "func (*gcluster[T]).stop is unused",
+            "func b[T].get is unused",
+            "func shadow.halt is unused",
+            "func stop2.Exported is unused",
+            "type cluster is unused",
+            "type gcluster is unused",
+            "type shadow is unused",
+            "type stop2 is unused",
+        ]
+    );
+}
+
+/// "ignoring the alias should ignore the aliased type": its methods and fields
+/// are used too. `loud` is the same shape without the directive.
+#[test]
+fn unused_ignored_alias_covers_the_aliased_type() {
+    assert_eq!(
+        reach("ignalias"),
+        vec![
+            "func loud.quiet is unused",
+            "type loud is unused",
+            "type loudAlias is unused",
+        ]
+    );
+}

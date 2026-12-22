@@ -40996,3 +40996,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **共有化**: `writeObject` を `guff_types::typestring::object_string` に、spancheck が持っていた `Obj.Decl` の再現を `guff_analysis::file_decls` に移した。spancheck も両方を使う。型名の表示（alias の `=`、型引数、基本型）が上流どおりになる。
 - **golden**: 同じ fixture を 3 つの config で測る。`wrapcheck-callee`（59 keys。最初の版の fixture では、修正前は 55 件中 26 件一致）、`-internal`（81）、`-sigs`（66）。
 - **corpus**（wrapcheck と spancheck、`report-internal-errors: true`、上流 2.16.0）: act・caddy・flipt・gitea・k9s・lazygit・rclone・restic・traefik・weaviate の 28886 件が全件一致した。直前の節にある「次」の wrapcheck の項目（関数変数、restic の `(#rv1 error)`）はこれで解消。
+
+### 2026-12-22 — unused: 名前ではなくオブジェクトで到達可能性をたどる
+- **欠陥**: `box[int]{}.get()` は、`Info.Uses` に置換後のメソッドの複製を記録する。上流は `node` で必ず `Origin()` に戻し、呼び出し元から辺を張る。guff は複製を宣言に戻さず、「(レシーバの型名, メソッド名) がどこかで使われた」という名前の規則で補っていた。この規則は呼び出し元が死んでいても効くので、未使用の関数からしか呼ばれない generic な型・メソッドを報告しなかった。
+- **同じ原因の差**（すべて 2.16.0 で測定）:
+  - 「使われている型は公開メソッドと interface を満たすメソッドを使う」の判定も型名で行っていた。型と同名のローカル変数・引数・フィールドがあるだけで、死んだ型とそのメソッドが消えていた（generic でなくても起きる）。型のオブジェクトで判定する。
+  - `type plainAlias = plain` をレシーバに書いたメソッドは `plain` のメソッド。guff は alias の側を見て、alias と公開メソッドを余分に報告していた。
+  - `//lint:ignore U1000` を alias に付けると、上流は元の型のメソッドとフィールドも使用済みにする。guff は alias だけだった。
+- **golden**: `unused-reach`（14 パッケージ、81 keys）。メソッド値・メソッド式・`go`/`defer`・昇格したメソッド・型引数 2 個・制約経由・generic interface・相互再帰・ローカル型。main は 81 件中 50 件が一致し、余分が 6 件あった。
+- **corpus**（unused だけ、main と比較）: 127 repo の 2452 件のうち、変わったのは boundary と vault だけ。上流 2.16.0 と比べた差は、vault が 7→0 行（230 件が全件一致）、boundary が 10→1 行（残りは下の残差）。どちらも generic な型ではなく、型と同名のオブジェクトがあるだけの形だった。
+- **残差**（main からある）: `iface_method_names` は、パッケージ内の generic でない interface のメソッド**名**しか見ない。上流は interface ごとに、型が全メソッドを signature まで満たすかを調べる。boundary の `(*genericIssuingCredentialLibrary).clone` は、戻り値の型が違う `MappingOverride.clone` と同名なので guff だけが黙る（1 件）。`lenient_implements` に通せば揃うが、型の arena を候補ごとに複製しているので、先に複製をなくす必要がある。
