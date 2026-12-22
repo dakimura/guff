@@ -1,0 +1,10 @@
+# Every shape kisielk's selectorAndFunc / namesForExcludeCheck / errorsByArg
+# tells apart, shared by the errcheck-callee-* cases; only config.yml differs.
+
+dep/dep.go        crates/guff-errcheck/tests/testdata/callee/dep/dep.go
+funcs/bad.go      crates/guff-errcheck/tests/testdata/callee/funcs/bad.go
+dot/bad.go        crates/guff-errcheck/tests/testdata/callee/dot/bad.go
+excl/bad.go       crates/guff-errcheck/tests/testdata/callee/excl/bad.go
+results/bad.go    crates/guff-errcheck/tests/testdata/callee/results/bad.go
+walk/bad.go       crates/guff-errcheck/tests/testdata/callee/walk/bad.go
+walk/generic.go   crates/guff-errcheck/tests/testdata/callee/walk/generic.go

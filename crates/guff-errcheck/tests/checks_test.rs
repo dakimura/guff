@@ -278,3 +278,76 @@ fn errcheck_assert_positions_and_pruning_match_upstream() {
         "{positions:?}"
     );
 }
+
+/// `line:col` keys of `file` in a golden recorded from golangci-lint.
+fn golden_positions(case: &str, file: &str) -> Vec<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../compat/golden/cases")
+        .join(case)
+        .join("expected.golden");
+    let golden = std::fs::read_to_string(&path).expect("read golden");
+    let prefix = format!("{file}:");
+    golden
+        .lines()
+        .filter_map(|l| l.strip_prefix(prefix.as_str()))
+        .map(|l| l.splitn(3, ':').take(2).collect::<Vec<_>>().join(":"))
+        .collect()
+}
+
+/// Runs `callee/<name>/bad.go` against its `dep` package.
+fn callee_positions(name: &str, opts: guff_errcheck::Options) -> Vec<String> {
+    use std::sync::Arc;
+
+    use guff_analysis::SettingsBag;
+    use guff_runner::RunnerOptions;
+
+    let dir = support::testdata("callee");
+    let dep = dir.join("dep/dep.go");
+    let pkg = support::typecheck_with_deps(
+        &format!("example.com/errcheckcallee/{name}"),
+        &dir.join(name).join("bad.go"),
+        &[("example.com/errcheckcallee/dep", dep.as_path())],
+    );
+    assert!(!pkg.ill_typed, "fixture must typecheck: {:?}", pkg.errors);
+    let mut bag = SettingsBag::new();
+    bag.insert("errcheck", opts);
+    support::run_analyzer_positions(
+        analyzer(),
+        &pkg,
+        &RunnerOptions {
+            settings: Arc::new(bag),
+            ..RunnerOptions::default()
+        },
+    )
+}
+
+#[test]
+fn errcheck_counts_only_named_and_pointer_results() {
+    // `func f() E` with `type E = error` is not a finding upstream: the type
+    // switch in `errorsByArg` never unaliases.
+    let got = callee_positions("results", guff_errcheck::Options::default());
+    assert_eq!(got, golden_positions("errcheck-callee", "results/bad.go"));
+    assert_eq!(got.len(), 15, "{got:?}");
+}
+
+#[test]
+fn errcheck_excludes_by_function_and_interface_path_only() {
+    let all = callee_positions("excl", guff_errcheck::Options::default());
+    assert_eq!(all, golden_positions("errcheck-callee", "excl/bad.go"));
+
+    // Only calls whose path from the receiver to `Close` passes `dep.Middle`
+    // go away. `dep.Hook` is a variable, so naming it excludes nothing; nor
+    // does an entry for one interface reach another's `Close`.
+    let got = callee_positions(
+        "excl",
+        guff_errcheck::Options {
+            exclude_functions: vec![
+                "(example.com/errcheckcallee/dep.Middle).Close".into(),
+                "example.com/errcheckcallee/dep.Hook".into(),
+            ],
+            ..Default::default()
+        },
+    );
+    let gone: Vec<_> = all.iter().filter(|p| !got.contains(p)).cloned().collect();
+    assert_eq!(gone.len(), 7, "{gone:?}");
+}

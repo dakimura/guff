@@ -40968,3 +40968,16 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `facts-recompiled-dep`（printf・SA4017、回り道のある形と無い形）。6 件が 2.16.0 と一致（main は 4 件）。
 - **corpus**: 12 repo の repo config と、fact を使う linter だけの config（6 repo、約 4.8 万行）で main と出力が同一。この形は golden でしか測れていない。
 - **残差**（main からある）: (1) 上の循環では、上流が 2 件とも報告する形（`c` と `z` の in-package テストが互いの printf ラッパーを誤用）で、guff は 1 件しか出さない。(2) warm で外部テストだけを編集すると、cache hit した依存は型検査されないので、同じ辺が欠ける見込み（コードを読んだだけで未測定）。
+
+### 2026-12-22 — errcheck: 名前を付ける呼び出し・除外の照合・error とみなす戻り値を上流に揃える
+- **欠陥**: `selectorAndFunc` は、セレクタが宣言された関数（`*types.Func`）に解決するときだけ名前を返す。guff は func 型のフィールドと変数（`a.f(1)`、`pkg.Hook()`）にも名前を付けていた。preset `std-error-handling` は文言で除外するので、func フィールドの `a.Close()` は報告ごと消えていた。
+- **ほかに見つかった差**（すべて 2.16.0 で測定）:
+  - `exclude-functions` は、変数名・修飾なしの関数・ドットインポートした関数にも効いていた（既定の除外の `fmt.Println` も含む）。
+  - `(pkg.T).M` を 1 つ書くと、`(interface).M` と表示されるメソッドがまとめて除外されていた。`walkThroughEmbeddedInterfaces` を移植するまでの代用だった。今回移植して、代用を外した。
+  - `errorsByArg` は、記録された型が `*types.Named` か `*types.Pointer` のときだけ数える。`type E = error` を返す関数・interface リテラル・型引数は対象外。guff は余分に報告していた。
+  - `box[int]` のメソッドは `(box[int]).Put` と表示される（guff は `box[T]`）。`newConn().w.Emit()` は `.Emit` と表示される（guff は修飾名）。
+  - `(recover)()` と、ローカルの `recover` という名前の関数は対象外。
+- **golden**: 同じ fixture を 4 つの config で測る。`errcheck-callee`（137 keys）、`-verbose`（150）、`-preset`（105）、`-exclude`（104）。単体テスト 2 本が `results`・`excl` の位置を golden と照合する。
+- **corpus**（errcheck だけ、`check-blank: true`、上流 2.16.0）: 10 repo（fx・k9s・go-redis・helm・caddy・restic・gitea・weaviate・rclone・lazygit）の 10557 件が全件一致した。main は、測った 8 repo の 9704 件のうち 654 件で文言が違っていた（weaviate だけで 639 件）。型検査器の変更は、16 linter の config で main と比べた。変わったのは wrapcheck の `sig:` のレシーバだけ（restic 4・karpenter 3・weaviate 6）。restic・karpenter は上流とも比べ、差は 315→309 件・6→1 件に減った。weaviate の 6 件は、該当 5 パッケージの上流の出力にすべてあった。
+- **型検査器**（`instantiated_method`）: 選択したメソッドのレシーバを 2 点直した。alias 経由（`type intBox = box[int]`）でも `box[int]` になる（以前は alias 名）。generic な interface のメソッドは、選択に使った型ではなく、宣言した interface の instance のものになる（`outer[int]` が埋め込む `getter[int]` の `Get`。型引数の制約 `C getter[int]` 経由も同じ）。上流は `replaceRecvType` でこうなる。guff の `subst_interface` は引き続きレシーバを替えないので、選択の時点で決める。errcheck の照合と同じ `interface::path_to_method` を使う。
+- **次（main からある差）**: wrapcheck は、別パッケージの関数**変数**の呼び出し（`errors.New` を `var New = …` で再公開したもの）を報告しない。上流は `sig: var pkg.New func(message string) error`。restic で約 300 件。名前なしの結果が `(#rv1 error)` と印字される形も 3 件ある。

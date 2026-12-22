@@ -1,0 +1,21 @@
+# Golden case: the errcheck-callee fixture under `std-error-handling`.
+#
+# The preset matches on the message, so a call without a name escapes it:
+# `a.Close()` is excluded for a method and reported for a function field.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+  exclusions:
+    presets:
+      - std-error-handling
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -1,0 +1,22 @@
+# Golden case: the errcheck-callee fixture with `verbose` and `check-blank`.
+#
+# `verbose` prints FuncName, so this is where the receiver of a method of an
+# instantiated type (`box[int]`, not `box[T]`) shows for every call.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+  settings:
+    errcheck:
+      check-blank: true
+      verbose: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

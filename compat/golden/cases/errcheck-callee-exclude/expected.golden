@@ -1,0 +1,112 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh errcheck-callee-exclude
+# Produced by running golangci-lint on compat/golden/cases/errcheck-callee-exclude/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+dot/bad.go:11:9:errcheck::Error return value is not checked
+dot/bad.go:12:9:errcheck::Error return value is not checked
+dot/bad.go:13:7:errcheck::Error return value is not checked
+dot/bad.go:19:7:errcheck::Error return value is not checked
+excl/bad.go:27:9:errcheck::Error return value of `c.Close` is not checked
+excl/bad.go:30:8:errcheck::Error return value of `o.Sync` is not checked
+excl/bad.go:31:9:errcheck::Error return value of `x.Close` is not checked
+excl/bad.go:32:9:errcheck::Error return value of `s.Close` is not checked
+excl/bad.go:33:9:errcheck::Error return value of `w.Close` is not checked
+excl/bad.go:38:8:errcheck::Error return value of `s.Sync` is not checked
+excl/bad.go:39:9:errcheck::Error return value of `a.Close` is not checked
+excl/bad.go:47:10:errcheck::Error return value is not checked
+excl/bad.go:48:7:errcheck::Error return value is not checked
+excl/bad.go:49:8:errcheck::Error return value of `h.Stop` is not checked
+excl/bad.go:50:12:errcheck::Error return value of `hooks.Stop` is not checked
+excl/bad.go:51:7:errcheck::Error return value is not checked
+excl/bad.go:52:7:errcheck::Error return value of `g.Get` is not checked
+excl/bad.go:53:8:errcheck::Error return value of `gs.Get` is not checked
+excl/bad.go:55:7:errcheck::Error return value of `j.Put` is not checked
+excl/bad.go:59:9:errcheck::Error return value of `t.Close` is not checked
+excl/bad.go:63:9:errcheck::Error return value of `a.Close` is not checked
+excl/bad.go:64:9:errcheck::Error return value of `b.Close` is not checked
+funcs/bad.go:53:5:errcheck::Error return value is not checked
+funcs/bad.go:54:5:errcheck::Error return value is not checked
+funcs/bad.go:55:9:errcheck::Error return value is not checked
+funcs/bad.go:56:13:errcheck::Error return value is not checked
+funcs/bad.go:57:11:errcheck::Error return value is not checked
+funcs/bad.go:58:15:errcheck::Error return value is not checked
+funcs/bad.go:59:23:errcheck::Error return value is not checked
+funcs/bad.go:60:7:errcheck::Error return value is not checked
+funcs/bad.go:61:7:errcheck::Error return value is not checked
+funcs/bad.go:62:11:errcheck::Error return value is not checked
+funcs/bad.go:63:9:errcheck::Error return value is not checked
+funcs/bad.go:64:7:errcheck::Error return value is not checked
+funcs/bad.go:65:9:errcheck::Error return value is not checked
+funcs/bad.go:66:7:errcheck::Error return value is not checked
+funcs/bad.go:67:10:errcheck::Error return value is not checked
+funcs/bad.go:68:20:errcheck::Error return value is not checked
+funcs/bad.go:69:21:errcheck::Error return value is not checked
+funcs/bad.go:70:8:errcheck::Error return value is not checked
+funcs/bad.go:71:15:errcheck::Error return value is not checked
+funcs/bad.go:72:16:errcheck::Error return value is not checked
+funcs/bad.go:85:2:errcheck::Error return value is not checked
+funcs/bad.go:87:2:errcheck::Error return value is not checked
+funcs/bad.go:89:2:errcheck::Error return value of `a.All` is not checked
+funcs/bad.go:98:8:errcheck::Error return value of `a.Emit` is not checked
+funcs/bad.go:99:9:errcheck::Error return value of `p.Flush` is not checked
+funcs/bad.go:100:8:errcheck::Error return value of `q.Emit` is not checked
+funcs/bad.go:101:7:errcheck::Error return value of `b.Put` is not checked
+funcs/bad.go:102:11:errcheck::Error return value of `(*example.com/errcheckcallee/funcs.box[int]).Drop` is not checked
+funcs/bad.go:103:19:errcheck::Error return value of `(example.com/errcheckcallee/funcs.box[string]).Put` is not checked
+funcs/bad.go:104:13:errcheck::Error return value of `holder.Emit` is not checked
+funcs/bad.go:105:17:errcheck::Error return value of `(*example.com/errcheckcallee/funcs.holder).Flush` is not checked
+funcs/bad.go:106:14:errcheck::Error return value of `(example.com/errcheckcallee/funcs.box[int]).Put` is not checked
+funcs/bad.go:107:14:errcheck::Error return value of `dep.Declared` is not checked
+funcs/bad.go:108:18:errcheck::Error return value of `(example.com/errcheckcallee/funcs.holder).Emit` is not checked
+funcs/bad.go:111:25:errcheck::Error return value of `(example.com/errcheckcallee/funcs.holder).Emit` is not checked
+funcs/bad.go:112:10:errcheck::Error return value of `(example.com/errcheckcallee/funcs.holder).Emit` is not checked
+funcs/bad.go:113:15:errcheck::Error return value is not checked
+funcs/bad.go:114:17:errcheck::Error return value of `os.Stdout.Close` is not checked
+funcs/bad.go:115:19:errcheck::Error return value of `(*os.File).Close` is not checked
+funcs/bad.go:117:21:errcheck::Error return value of `(example.com/errcheckcallee/dep.Outer).Sync` is not checked
+funcs/bad.go:128:19:errcheck::Error return value of `.Emit` is not checked
+funcs/bad.go:129:17:errcheck::Error return value of `.Emit` is not checked
+funcs/bad.go:130:22:errcheck::Error return value of `.Emit` is not checked
+funcs/bad.go:131:14:errcheck::Error return value is not checked
+funcs/bad.go:135:9:errcheck::Error return value of `t.Close` is not checked
+funcs/bad.go:136:8:errcheck::Error return value of `u.Sync` is not checked
+funcs/bad.go:137:9:errcheck::Error return value of `u.Close` is not checked
+results/bad.go:44:7:errcheck::Error return value is not checked
+results/bad.go:46:9:errcheck::Error return value is not checked
+results/bad.go:47:10:errcheck::Error return value is not checked
+results/bad.go:48:6:errcheck::Error return value is not checked
+results/bad.go:52:16:errcheck::Error return value is not checked
+results/bad.go:56:7:errcheck::Error return value is not checked
+results/bad.go:57:14:errcheck::Error return value is not checked
+results/bad.go:59:16:errcheck::Error return value is not checked
+results/bad.go:79:2:errcheck::Error return value is not checked
+results/bad.go:80:2:errcheck::Error return value is not checked
+results/bad.go:81:2:errcheck::Error return value is not checked
+results/bad.go:86:2:errcheck::Error return value is not checked
+results/bad.go:88:2:errcheck::Error return value is not checked
+results/bad.go:93:15:errcheck::Error return value is not checked
+results/bad.go:94:9:errcheck::Error return value is not checked
+walk/bad.go:27:9:errcheck::Error return value of `b.Close` is not checked
+walk/bad.go:43:9:errcheck::Error return value of `l.Close` is not checked
+walk/bad.go:67:15:errcheck::Error return value of `(io.Reader).Read` is not checked
+walk/generic.go:11:7:errcheck::Error return value of `s.Get` is not checked
+walk/generic.go:38:14:errcheck::Error return value of `(example.com/errcheckcallee/walk.box[int]).Put` is not checked
+walk/generic.go:40:7:errcheck::Error return value of `b.Put` is not checked
+walk/generic.go:41:8:errcheck::Error return value of `p.Drop` is not checked
+walk/generic.go:42:7:errcheck::Error return value of `a.Put` is not checked
+walk/generic.go:45:7:errcheck::Error return value of `e.Put` is not checked
+walk/generic.go:46:8:errcheck::Error return value of `e.Drop` is not checked
+walk/generic.go:48:7:errcheck::Error return value of `l.Put` is not checked
+walk/generic.go:72:7:errcheck::Error return value of `f.Get` is not checked
+walk/generic.go:73:7:errcheck::Error return value of `g.Get` is not checked
+walk/generic.go:74:7:errcheck::Error return value of `g.Set` is not checked
+walk/generic.go:75:7:errcheck::Error return value of `h.Get` is not checked
+walk/generic.go:79:7:errcheck::Error return value of `t.Get` is not checked
+walk/generic.go:80:7:errcheck::Error return value of `t.Set` is not checked
+walk/generic.go:81:7:errcheck::Error return value of `f.Get` is not checked
+walk/generic.go:90:8:errcheck::Error return value of `p.Ping` is not checked
+walk/generic.go:91:8:errcheck::Error return value of `i.Ping` is not checked
