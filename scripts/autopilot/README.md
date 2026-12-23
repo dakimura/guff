@@ -62,3 +62,10 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
 - **pyenv の shim を通さない**。macOS 26.2 では shim 経由の python3 起動 1 回ごとにカーネルの zone
   `data_shared.kalloc.1024` が約 17 個漏れ、再起動まで戻らない（2026-12-08 `sudo zprint` で特定。10 日で 15.6 GiB）。
   run.sh と gate.sh は起動時に本物のインタプリタのディレクトリを PATH の先頭に置く（golden 1 回の漏れ 28k → 3.6k）。
+- **ディスクはドライバが掃除する**（`disk.py`、各回の前）。2026-12-23 に `mktemp -d` の残り 68GB・go-build 59GB・
+  `compat/results` 19GB で空きが 9GB になったため。
+  - Go の build cache は専用（`~/Library/Caches/guff-autopilot/go-build`）。`AUTOPILOT_GOCACHE_GB`（20）を超えたら空にする。
+  - 一時ディレクトリは回ごとに `$(getconf DARWIN_USER_TEMP_DIR)/guff-autopilot/<label>/`。直近 2 回分だけ残す。
+    macOS の `mktemp -d` は `TMPDIR` を無視するので、`~/.guff-autopilot/shim/mktemp` を PATH の先頭に置く。
+  - `compat/results`・`regress/results` は `AUTOPILOT_RESULT_DAYS`（3）日分と、種類ごとの最新 1 件。
+  - それでも空きが `AUTOPILOT_MIN_FREE_GB`（30）未満なら、次の回を始めずに通知して待つ（トークンは使わない）。
