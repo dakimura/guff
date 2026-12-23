@@ -335,12 +335,23 @@ fn older_than(t: SystemTime, now: SystemTime, age: Duration) -> bool {
     now.duration_since(t).is_ok_and(|d| d > age)
 }
 
+/// Longest a run spends trimming. Deleting is slow (about 5,000 files a second
+/// on APFS), so a cache that has piled up is brought down over several runs
+/// instead of stalling one: the first full trim of 900k files took two minutes.
+const TRIM_BUDGET: Duration = Duration::from_secs(2);
+/// How soon a trim that ran out of [`TRIM_BUDGET`] is continued.
+const TRIM_RETRY: Duration = Duration::from_secs(10 * 60);
+
 /// Trim `seed_dir` if that has not happened for [`TRIM_INTERVAL`].
 ///
 /// Every edit to a package gives it and everything merged after it new keys, so
 /// without this the directory only ever grows (29 GB in 900k files after a few
 /// weeks of daily use).
 pub fn trim_if_due(seed_dir: &Path) {
+    trim_if_due_within(seed_dir, TRIM_BUDGET);
+}
+
+fn trim_if_due_within(seed_dir: &Path, budget: Duration) {
     let marker = seed_dir.join(TRIM_MARKER);
     let now = SystemTime::now();
     match fs::metadata(&marker).and_then(|m| m.modified()) {
@@ -351,48 +362,76 @@ pub fn trim_if_due(seed_dir: &Path) {
         Err(_) => {}
     }
     // Claimed before the work, so concurrent runs do not all scan.
-    if fs::write(&marker, b"").is_err() {
+    let Ok(claim) = fs::File::create(&marker) else {
         return;
+    };
+    // `create` leaves the mtime of an already empty file alone.
+    let _ = claim.set_modified(now);
+    if !trim(seed_dir, now, TRIM_AGE, TRIM_BYTES, budget) {
+        let _ = claim.set_modified(now - TRIM_INTERVAL + TRIM_RETRY);
     }
-    trim(seed_dir, now, TRIM_AGE, TRIM_BYTES);
 }
 
 /// Remove overlays unused for `max_age`, then the least recently used ones until
 /// at most `max_bytes` remain. A concurrent run that loses a file this way sees
 /// a miss and rebuilds it.
-fn trim(seed_dir: &Path, now: SystemTime, max_age: Duration, max_bytes: u64) {
+///
+/// Returns `false` if `budget` ran out first. Half of it may go to looking at
+/// files; what was seen by then is held to its share of `max_bytes`. The scan
+/// starts at a different file each time, so repeated calls cover them all.
+fn trim(
+    seed_dir: &Path,
+    now: SystemTime,
+    max_age: Duration,
+    max_bytes: u64,
+    budget: Duration,
+) -> bool {
+    let start = std::time::Instant::now();
     let Ok(entries) = fs::read_dir(seed_dir) else {
-        return;
+        return true;
     };
-    let mut kept: Vec<(SystemTime, u64, std::ffi::OsString)> = Vec::new();
+    // Overlays of every schema end in `.bin`; leave anything else alone.
+    let mut names: Vec<std::ffi::OsString> = entries
+        .flatten()
+        .map(|e| e.file_name())
+        .filter(|n| n.to_string_lossy().ends_with(".bin"))
+        .collect();
+    if names.is_empty() {
+        return true;
+    }
+    let count = names.len();
+    let nanos = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    names.rotate_left((nanos % count as u128) as usize);
+
+    let mut seen: Vec<(SystemTime, u64, std::ffi::OsString)> = Vec::new();
+    let mut looked_at = 0usize;
     let mut total = 0u64;
-    for e in entries.flatten() {
-        let name = e.file_name();
-        // Overlays of every schema end in `.bin`; leave anything else alone.
-        if !name.to_string_lossy().ends_with(".bin") {
-            continue;
-        }
-        let Ok(meta) = e.metadata() else { continue };
-        let Ok(mtime) = meta.modified() else { continue };
-        if older_than(mtime, now, max_age) {
-            let _ = fs::remove_file(e.path());
-        } else {
-            total += meta.len();
-            kept.push((mtime, meta.len(), name));
-        }
-    }
-    if total <= max_bytes {
-        return;
-    }
-    kept.sort_unstable();
-    for (_, len, name) in kept {
-        if total <= max_bytes {
+    for name in names {
+        if start.elapsed() > budget / 2 {
             break;
+        }
+        looked_at += 1;
+        let Ok(meta) = fs::metadata(seed_dir.join(&name)) else { continue };
+        let Ok(mtime) = meta.modified() else { continue };
+        total += meta.len();
+        seen.push((mtime, meta.len(), name));
+    }
+    let share = (max_bytes as u128 * looked_at as u128 / count as u128) as u64;
+    seen.sort_unstable();
+    for (mtime, len, name) in seen {
+        if total <= share && !older_than(mtime, now, max_age) {
+            break;
+        }
+        if start.elapsed() > budget {
+            return false;
         }
         if fs::remove_file(seed_dir.join(name)).is_ok() {
             total -= len;
         }
     }
+    looked_at == count
 }
 
 /// Load a persisted overlay. Returns `None` on miss, schema mismatch, or
@@ -709,7 +748,7 @@ mod tests {
         let middle = aged(&dir, "c.bin", 10, HOUR * 20);
         let newest = aged(&dir, "d.bin", 10, HOUR);
         let foreign = aged(&dir, "notes.txt", 10, HOUR * 200);
-        trim(&dir, SystemTime::now(), TRIM_AGE, 20);
+        assert!(trim(&dir, SystemTime::now(), TRIM_AGE, 20, HOUR));
         assert!(!expired.exists() && !oldest.exists());
         assert!(middle.exists() && newest.exists() && foreign.exists());
         let _ = fs::remove_dir_all(&dir);
@@ -730,6 +769,27 @@ mod tests {
         aged(&dir, TRIM_MARKER, 0, HOUR * 25);
         trim_if_due(&dir);
         assert!(!second.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Out of time: nothing more is removed, and the next attempt comes after
+    /// [`TRIM_RETRY`] rather than a day.
+    #[test]
+    fn trim_out_of_budget_is_continued_soon() {
+        let dir = scratch_dir("trim-budget");
+        fs::create_dir_all(&dir).unwrap();
+        let old = aged(&dir, "a.bin", 1, HOUR * 200);
+        trim_if_due_within(&dir, Duration::ZERO);
+        assert!(old.exists());
+        let last = fs::metadata(dir.join(TRIM_MARKER)).unwrap().modified().unwrap();
+        let now = SystemTime::now();
+        assert!(!older_than(last, now, TRIM_INTERVAL), "not at once");
+        assert!(older_than(last, now + TRIM_RETRY, TRIM_INTERVAL), "but soon");
+        trim_if_due(&dir);
+        assert!(old.exists());
+        aged(&dir, TRIM_MARKER, 0, HOUR * 25);
+        trim_if_due(&dir);
+        assert!(!old.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
