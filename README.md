@@ -271,6 +271,9 @@ guff cache status
 guff cache clean
 ```
 
+The type-checking part of the cache looks after itself: once a day guff drops
+entries unused for five days and keeps the rest under 10 GB.
+
 Editors, pre-commit, lefthook: [`docs/EDITORS.md`](docs/EDITORS.md).
 
 ---

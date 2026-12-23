@@ -13,6 +13,7 @@ use std::env;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use blake3::Hasher as Blake3;
 use guff_types::{WorkerOverlays, SEED_OVERLAY_SCHEMA};
@@ -302,6 +303,98 @@ fn unseal(bytes: &[u8]) -> Option<&[u8]> {
     (footer == seal_footer(n)).then_some(payload)
 }
 
+/// How long an overlay may go unused before [`trim`] removes it (the Go build
+/// cache's limit).
+const TRIM_AGE: Duration = Duration::from_secs(5 * 24 * 60 * 60);
+/// Total size [`trim`] brings the directory down to, least recently used first.
+/// A large repository's dependencies take about 250 MB.
+const TRIM_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+/// How often a cache directory is trimmed, and how stale an overlay's mtime may
+/// get before a hit refreshes it.
+const TRIM_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Its mtime is the time of the last trim.
+const TRIM_MARKER: &str = "trim.txt";
+
+/// `fs::read`, plus the mtime refresh that lets [`trim`] tell used overlays from
+/// abandoned ones. At most one extra write per file and day; failing to
+/// refresh only makes the file look older than it is.
+fn read_and_mark_used(file: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut f = fs::File::open(file)?;
+    let meta = f.metadata()?;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    f.read_to_end(&mut bytes)?;
+    let now = SystemTime::now();
+    if meta.modified().is_ok_and(|m| older_than(m, now, TRIM_INTERVAL)) {
+        let _ = f.set_modified(now);
+    }
+    Ok(bytes)
+}
+
+fn older_than(t: SystemTime, now: SystemTime, age: Duration) -> bool {
+    now.duration_since(t).is_ok_and(|d| d > age)
+}
+
+/// Trim `seed_dir` if that has not happened for [`TRIM_INTERVAL`].
+///
+/// Every edit to a package gives it and everything merged after it new keys, so
+/// without this the directory only ever grows (29 GB in 900k files after a few
+/// weeks of daily use).
+pub fn trim_if_due(seed_dir: &Path) {
+    let marker = seed_dir.join(TRIM_MARKER);
+    let now = SystemTime::now();
+    match fs::metadata(&marker).and_then(|m| m.modified()) {
+        Ok(last) if !older_than(last, now, TRIM_INTERVAL) => return,
+        Ok(_) => {}
+        // No marker: nothing to trim yet if the directory is missing too.
+        Err(_) if !seed_dir.is_dir() => return,
+        Err(_) => {}
+    }
+    // Claimed before the work, so concurrent runs do not all scan.
+    if fs::write(&marker, b"").is_err() {
+        return;
+    }
+    trim(seed_dir, now, TRIM_AGE, TRIM_BYTES);
+}
+
+/// Remove overlays unused for `max_age`, then the least recently used ones until
+/// at most `max_bytes` remain. A concurrent run that loses a file this way sees
+/// a miss and rebuilds it.
+fn trim(seed_dir: &Path, now: SystemTime, max_age: Duration, max_bytes: u64) {
+    let Ok(entries) = fs::read_dir(seed_dir) else {
+        return;
+    };
+    let mut kept: Vec<(SystemTime, u64, std::ffi::OsString)> = Vec::new();
+    let mut total = 0u64;
+    for e in entries.flatten() {
+        let name = e.file_name();
+        // Overlays of every schema end in `.bin`; leave anything else alone.
+        if !name.to_string_lossy().ends_with(".bin") {
+            continue;
+        }
+        let Ok(meta) = e.metadata() else { continue };
+        let Ok(mtime) = meta.modified() else { continue };
+        if older_than(mtime, now, max_age) {
+            let _ = fs::remove_file(e.path());
+        } else {
+            total += meta.len();
+            kept.push((mtime, meta.len(), name));
+        }
+    }
+    if total <= max_bytes {
+        return;
+    }
+    kept.sort_unstable();
+    for (_, len, name) in kept {
+        if total <= max_bytes {
+            break;
+        }
+        if fs::remove_file(seed_dir.join(name)).is_ok() {
+            total -= len;
+        }
+    }
+}
+
 /// Load a persisted overlay. Returns `None` on miss, schema mismatch, or
 /// corruption (caller rebuilds from source).
 ///
@@ -319,7 +412,7 @@ pub fn load_overlay(
     base_fp: &str,
 ) -> Option<(WorkerOverlays, Vec<u8>)> {
     let file = overlay_path(seed_dir, path, self_hash, base_fp);
-    let bytes = match fs::read(&file) {
+    let bytes = match read_and_mark_used(&file) {
         Ok(b) => b,
         Err(e) => {
             // A file that exists but cannot be read would otherwise block the
@@ -448,15 +541,17 @@ pub struct OverlayWriter {
 }
 
 impl OverlayWriter {
-    /// Spawn the writer thread. If the thread cannot be spawned, [`submit`]
+    /// Spawn the writer thread, which first trims `seed_dir` when that is due
+    /// ([`trim_if_due`]). If the thread cannot be spawned, [`submit`]
     /// becomes a no-op (bytes are dropped rather than buffered unboundedly).
     ///
     /// [`submit`]: OverlayWriter::submit
-    pub fn spawn() -> Self {
+    pub fn spawn(seed_dir: PathBuf) -> Self {
         let (tx, rx) = std::sync::mpsc::channel::<Vec<(PathBuf, Vec<u8>)>>();
         let handle = std::thread::Builder::new()
             .name("guff-seed-writer".into())
             .spawn(move || {
+                trim_if_due(&seed_dir);
                 for batch in rx {
                     for (file, sealed) in batch {
                         write_sealed(&file, &sealed);
@@ -595,6 +690,65 @@ mod tests {
         checker.into_worker_overlays("example.com/pkg".to_string(), pkg)
     }
 
+    fn aged(dir: &Path, name: &str, len: usize, age: Duration) -> PathBuf {
+        let p = dir.join(name);
+        fs::write(&p, vec![0u8; len]).unwrap();
+        let f = fs::OpenOptions::new().write(true).open(&p).unwrap();
+        f.set_modified(SystemTime::now() - age).unwrap();
+        p
+    }
+
+    const HOUR: Duration = Duration::from_secs(3600);
+
+    #[test]
+    fn trim_drops_unused_then_least_recently_used() {
+        let dir = scratch_dir("trim");
+        fs::create_dir_all(&dir).unwrap();
+        let expired = aged(&dir, "a.v1.bin", 10, HOUR * 200);
+        let oldest = aged(&dir, "b.bin", 10, HOUR * 30);
+        let middle = aged(&dir, "c.bin", 10, HOUR * 20);
+        let newest = aged(&dir, "d.bin", 10, HOUR);
+        let foreign = aged(&dir, "notes.txt", 10, HOUR * 200);
+        trim(&dir, SystemTime::now(), TRIM_AGE, 20);
+        assert!(!expired.exists() && !oldest.exists());
+        assert!(middle.exists() && newest.exists() && foreign.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trim_runs_once_per_interval() {
+        let dir = scratch_dir("trim-due");
+        trim_if_due(&dir);
+        assert!(!dir.exists(), "a missing cache is not created");
+        fs::create_dir_all(&dir).unwrap();
+        let first = aged(&dir, "a.bin", 1, HOUR * 200);
+        trim_if_due(&dir);
+        assert!(!first.exists());
+        let second = aged(&dir, "b.bin", 1, HOUR * 200);
+        trim_if_due(&dir);
+        assert!(second.exists(), "not due again yet");
+        aged(&dir, TRIM_MARKER, 0, HOUR * 25);
+        trim_if_due(&dir);
+        assert!(!second.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A hit must keep an overlay alive; otherwise a cache used every day would
+    /// still lose everything five days after it was written.
+    #[cfg(unix)]
+    #[test]
+    fn a_hit_refreshes_a_stale_mtime() {
+        let dir = scratch_dir("mark-used");
+        let path = overlay_path(&dir, KEY.0, KEY.1, KEY.2);
+        save_overlay(&dir, KEY.0, KEY.1, KEY.2, &sample_overlay(), &[]);
+        let old = SystemTime::now() - HOUR * 100;
+        fs::File::open(&path).unwrap().set_modified(old).unwrap();
+        assert!(load_overlay(&dir, KEY.0, KEY.1, KEY.2).is_some());
+        let m = fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(!older_than(m, SystemTime::now(), HOUR));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     const KEY: (&str, &str, &str) = ("example.com/pkg", "abc", "0123456789abcdef");
 
     #[test]
@@ -701,7 +855,7 @@ mod tests {
         let dir = scratch_dir("writer").join("seed");
         let payload = with_hints(sample_overlay().encode().unwrap(), &[]);
         let keys: Vec<String> = (0..5).map(|i| format!("example.com/p{i}")).collect();
-        let w = OverlayWriter::spawn();
+        let w = OverlayWriter::spawn(dir.clone());
         w.submit(Vec::new());
         for chunk in keys.chunks(2) {
             let batch = chunk

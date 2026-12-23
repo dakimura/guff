@@ -1326,7 +1326,9 @@ fn build_source_seed_inner(
     // on them. On an all-miss run (e.g. a fresh cache, as the regress harness
     // uses) this keeps persistence off the critical path entirely; writes drain
     // while later waves compute, and the handle is joined once before returning.
-    let writer = persist.as_ref().map(|_| crate::seed_cache::OverlayWriter::spawn());
+    let writer = persist
+        .as_ref()
+        .map(|dir| crate::seed_cache::OverlayWriter::spawn(dir.clone()));
 
     // Phase B: check each wave in parallel on top of the accumulated seed, then
     // fold the wave's overlays back in. Each worker reads+parses its own source,
