@@ -74,7 +74,7 @@ impl TypeId {
 }
 
 /// Handle to an object stored in an [`ObjectArena`].
-#[derive(Copy, Clone, Eq, PartialEq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ObjectId(NonZeroU32);
 

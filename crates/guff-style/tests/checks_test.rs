@@ -12206,6 +12206,63 @@ fn wastedassign_flags_unused_local_assignments() {
     );
 }
 
+/// wastedassign builds SSA only for functions whose syntax leaves room for a
+/// wasted store. `shapes.go` has one function per shape that decision turns on;
+/// the expected rows are golangci-lint 2.16.0's.
+#[test]
+fn wastedassign_reports_every_shape_the_prefilter_decides() {
+    let pkg = support::typecheck_fixture("wastedassign", "example.com/wastedassign/shapes", "shapes.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, String)> = support::run_analyzer_diagnostics(wastedassign(), &pkg)
+        .into_iter()
+        .map(|d| (fset.position(guff::position::Pos(d.pos as i64)).line, d.message))
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (38, "assigned to x, but never used afterwards".to_string()),
+            (50, "assigned to x, but never used afterwards".to_string()),
+            (85, "assigned to x, but never used afterwards".to_string()),
+            (100, "assigned to x, but never used afterwards".to_string()),
+            (116, "assigned to s, but never used afterwards".to_string()),
+            (126, "assigned to b, but never used afterwards".to_string()),
+            (133, "assigned to x, but never used afterwards".to_string()),
+            (139, "assigned to x, but never used afterwards".to_string()),
+            (150, "assigned to x, but reassigned without using the value".to_string()),
+            (153, "assigned to y, but reassigned without using the value".to_string()),
+            (171, "assigned to x, but reassigned without using the value".to_string()),
+            (178, "assigned to i, but reassigned without using the value".to_string()),
+            (193, "assigned to v, but never used afterwards".to_string()),
+            (212, "assigned to y, but never used afterwards".to_string()),
+            (229, "assigned to x, but never used afterwards".to_string()),
+            (235, "assigned to p, but never used afterwards".to_string()),
+            (255, "assigned to n, but reassigned without using the value".to_string()),
+            (266, "assigned to v, but never used afterwards".to_string()),
+            (272, "assigned to w, but never used afterwards".to_string()),
+            (306, "assigned to x, but never used afterwards".to_string()),
+            (322, "assigned to x, but never used afterwards".to_string()),
+            (339, "assigned to x, but never used afterwards".to_string()),
+            (364, "assigned to x, but never used afterwards".to_string()),
+            (395, "assigned to x, but never used afterwards".to_string()),
+            (423, "assigned to i, but reassigned without using the value".to_string()),
+            (442, "assigned to x, but reassigned without using the value".to_string()),
+            (450, "assigned to i, but reassigned without using the value".to_string()),
+            (462, "assigned to n, but never used afterwards".to_string()),
+            (481, "assigned to y, but never used afterwards".to_string()),
+            (489, "assigned to y, but reassigned without using the value".to_string()),
+            (489, "assigned to y, but reassigned without using the value".to_string()),
+            (498, "assigned to y, but reassigned without using the value".to_string()),
+            (500, "assigned to y, but reassigned without using the value".to_string()),
+            (519, "assigned to x, but reassigned without using the value".to_string()),
+            (529, "assigned to x, but reassigned without using the value".to_string()),
+            (536, "assigned to x, but reassigned without using the value".to_string()),
+            (544, "assigned to x, but never used afterwards".to_string()),
+        ],
+        "{got:?}"
+    );
+}
+
 /// `_` denotes no location: go/ssa's `addr` answers with its `blank` lvalue
 /// and allocates nothing, so a store through it is not an assignment anyone
 /// could read. guff's `Builder::address` had no such arm, and the one caller

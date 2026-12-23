@@ -6,7 +6,7 @@ pub mod switch;
 pub mod visit;
 
 pub use load::{
-    all_packages, build_package_for_analysis, build_package_from_loaded, build_package_from_source, packages,
+    all_packages, build_functions_for_analysis, build_package_for_analysis, build_package_from_loaded, build_package_from_source, packages,
     BuildFromLoadedError, BuildPackageResult, LoadedPackage,
 };
 pub use switch::{switches, ConstCase, Switch, TypeCase};

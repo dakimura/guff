@@ -4398,7 +4398,39 @@ V9 の測定は `--no-cache` が中心でしたが、利用者の初回と CI �
 | weaviate（modernize だけ） | 62.0G → 60.1G（−3.0%） | −5.3% | −5.6% | 1.83s → 1.79s |
 | beats（modernize だけ） | 75.2G → 74.6G（−0.9%） | −1.7% | −1.7% | 誤差内 |
 
-**残り**: `wastedassign` が `buildir` とは別に NAIVE_FORM の SSA を組み直していて、gitea で CPU の約 4.6%（0.48s、うち `build_syntactic_body` 0.35s）です。
+**残り**: ~~`wastedassign` が `buildir` とは別に NAIVE_FORM の SSA を組み直していて、gitea で CPU の約 4.6%（0.48s、うち `build_syntactic_body` 0.35s）です。~~ V9-121 で解消。
+
+### V9-121 — `wastedassign` は、無駄な代入がありうる関数だけ SSA を組む（**完了 / 2026-12-23。gitea の repo config で instructions −3.0%・cycles −5.4%・CPU −5%、`wastedassign` だけの config で instructions −6〜−9%・cycles −10〜−15%**）
+
+`wastedassign` は NAIVE_FORM の SSA を要るので `buildir` を共有できず、package 全体を組み直していました（上流も同じ）。費用のほとんどは SSA の構築で、報告は 127 repo で 1,879 件しかありません。ほとんどの代入は、次に読まれることが構文だけで分かります。
+
+**直し方**（`wastedassign_candidates.rs`）: 関数ごとに代入を並べ、次のどちらかが言えるものを除きます。1 つでも残った関数だけ SSA を組みます。
+1. `check_func` が必ず捨てる。次の言及が、囲むブロックの `return`・`break`・`continue` に遮られない読みである（`ast_value_is_read_before_redef` が成り立つ）か、変数がリテラルに捕捉されている。
+2. 代入から、別の代入を通らずに読みへ着く経路がある（SSA の答えが「無駄ではない」になる）。文の並びを外側へたどって調べ、迷ったら「無い」と答えます。
+
+合成 `init`、instance と wrapper、import 先の空 package も組みません（この linter は見ないため）。
+
+**2 で踏んだ誤り**（どれも乱数の Go プログラムかレビューで見つかり、corpus では 1 件も出なかった）:
+- 到達不能コードの中の読み（`for {}` の後ろの `z++`）。
+- `for x = range …` のヘッダの代入の後は必ず本体を通る。本体が `return` すればループの後ろへは行かない。
+- **`for` の post 文は、ソースでは本体より前、実行は後。**「ソース順で最初の言及＝時間順で最初」が崩れるのはこの文だけです。
+- `x, x = 1, 2` の 1 つ目。
+- リテラルの*型*の中の言及（`func(a [len(x)]int) {}`）は捕捉ではない。
+
+**同一性**: 乱数で作った関数 36 万個（報告 137,949 件）で新旧一致。corpus 127 repo は 1,879 件で同一。golden `wastedassign` に `shapes.go`（37 件）を足し、上流 2.16.0 と全件一致。main はこのうち 3 件が余分でした（`func _` の中の代入と、型引数越しの `range`・`make` の読み。guff-ssa がその部分を組まないため）。
+
+**実測**（release 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`）:
+
+| 条件 | instructions | cycles | CPU | peak RSS |
+|---|---|---|---|---|
+| gitea（repo） | 90.8G → 88.1G（−3.0%） | −5.4% | 16.4s → 15.5s | 誤差内 |
+| gitea（`wastedassign` だけ） | 32.9G → 30.1G（−8.5%） | −11.8% | −2.7% | 975 → 913 MiB |
+| weaviate（同） | 61.2G → 55.6G（−9.2%） | −14.6% | −14% | 3,126 → 3,063 MiB |
+| loki（同） | 53.3G → 50.0G（−6.2%） | −9.8% | −2.6% | 1,509 → 1,427 MiB |
+
+wall は誤差内です（1.3〜3.6 秒の run で ±6%、向きもそろわない）。SSA を使わない `unconvert` だけの gitea が 29.9G なので、この linter 自身の費用は約 3.1G → 0.2G です。
+
+**残り**: AST の補助走査（`ast_value_is_read_before_redef`）が本物の報告を隠しています。`panic` の直前の代入、全節が `return` する switch の前、`len(配列)` だけの読み、本体が `return` する `for x = range` の 4 形で、上流は報告しますが guff は報告しません（以前から。`shapes.go` では同名の変数で補助走査を外して測っています）。補助走査の理由は「NAIVE_FORM が Load を出さないことがある」で、今も要るかは未確認です。
 
 ## 4. 次のセッションへの引き継ぎ
 
