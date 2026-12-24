@@ -910,49 +910,227 @@ enum Operand {
 struct Taint<'a> {
     prog: &'a Program,
     rule: &'a TaintRule,
-    cg: &'a CallGraph,
+    /// `None` on the first pass (see [`collect_taint`]).
+    cg: Option<&'a CallGraph>,
+    /// Set when a question came up that only the call graph can answer while
+    /// `cg` is `None`; every answer given since is void.
+    needs_graph: bool,
     /// `paramTaintCache`. Only `true` results are cached, exactly as upstream:
     /// a `false` may become `true` once a different caller is explored.
     param_cache: HashSet<(FuncId, usize)>,
+    guards: Guards,
+}
+
+/// What the `ArgTypeGuards` test has worked out. It depends on neither the call
+/// graph nor the caller, so the second pass of a rule takes over the first's.
+#[derive(Default)]
+struct Guards {
     /// Cloned on first use by the `ArgTypeGuards` test: `api_implements`
     /// memoizes type sets and so needs `&mut TypeArena`, while the SSA program
     /// is shared read-only. Only G705 declares guards, and only its `fmt` and
     /// `io` sinks reach the test, so most runs never pay for this.
-    guard_types: Option<guff_types::TypeArena>,
+    types: Option<guff_types::TypeArena>,
     /// `(argument type, required type path)` → satisfied. One `fmt.Fprintf`
     /// shape repeats across a package.
-    guard_cache: HashMap<(TypeId, &'static str), bool>,
+    cache: HashMap<(TypeId, &'static str), bool>,
     /// `lookup_named_type` walks the whole object arena, so its answer — one
     /// per *rule*, not one per call site — is kept. Without this the walk runs
     /// once per distinct writer type per package, and the arena is the whole
     /// program's.
-    named_type_cache: HashMap<&'static str, Option<TypeId>>,
+    named_types: HashMap<&'static str, Option<TypeId>>,
 }
 
+/// A call that `isSinkCall` accepts, in the order `analyzeFunctionSinks`
+/// reaches it.
+type SinkCall = (FuncId, InstrId, &'static Sink);
+
+/// Runs `rules` over `src_funcs`.
+///
+/// The call graph is by far the most expensive part — it needs
+/// `ssautil.AllFunctions`, which builds the method sets of every runtime type —
+/// and most packages have no use for it, so it is built only when a rule asks:
+///
+/// * A rule with no sink call in the package has nothing to report. This is
+///   upstream's own `hasSinkCalls` precheck.
+/// * The graph is read in one place, [`Taint::is_parameter_tainted`]. A rule
+///   is first run without one; if it never gets there, its answer cannot
+///   depend on the graph and stands. If it does, the run is thrown away and
+///   repeated with the graph.
 pub(crate) fn collect_taint(
     prog: &mut Program,
     src_funcs: &[FuncId],
-    reachable: HashSet<FuncId>,
     rules: &[&'static TaintRule],
     pending: &mut Vec<(u32, u32, String)>,
 ) {
-    if rules.is_empty() || src_funcs.is_empty() {
-        return;
+    let sinks = collect_sink_calls(prog, src_funcs, rules);
+    let mut results: Vec<Result<Vec<(u32, u32, String)>, Guards>> = rules
+        .iter()
+        .zip(&sinks)
+        .map(|(rule, calls)| Taint::new(prog, rule, None, Guards::default()).analyze_sinks(calls))
+        .collect();
+    if results.iter().any(Result::is_err) {
+        // `cha.CallGraph`'s node set, which the engine also reads directly: a
+        // method of an unexported type that is never boxed into an interface is
+        // not in it, and so never learns taint from its callers.
+        let reachable = guff_ssa::ssautil::all_functions(prog).into_iter().collect();
+        let cg = CallGraph::build(prog, reachable);
+        for ((rule, calls), result) in rules.iter().zip(&sinks).zip(&mut results) {
+            if let Err(guards) = result {
+                let guards = std::mem::take(guards);
+                *result = Taint::new(prog, rule, Some(&cg), guards).analyze_sinks(calls);
+            }
+        }
     }
-    let cg = CallGraph::build(prog, reachable);
-    let prog: &Program = prog;
-    for rule in rules {
-        let mut taint = Taint {
+    // Rule by rule, as upstream's analyzers run.
+    pending.extend(results.into_iter().flatten().flatten());
+}
+
+/// The sink calls of each rule, by one walk over the package.
+fn collect_sink_calls(
+    prog: &Program,
+    src_funcs: &[FuncId],
+    rules: &[&'static TaintRule],
+) -> Vec<Vec<SinkCall>> {
+    let mut out: Vec<Vec<SinkCall>> = rules.iter().map(|_| Vec::new()).collect();
+    if rules.is_empty() {
+        return out;
+    }
+    for &fid in src_funcs {
+        let func = prog.functions.get(fid);
+        for (_, block) in func.live_blocks() {
+            for &iid in &block.instrs {
+                // `analyzeFunctionSinks` looks at `*ssa.Call` only: a `go` or
+                // `defer` of a sink is not one.
+                let InstrData::Call(call) = func.instrs.get(iid) else {
+                    continue;
+                };
+                let Some(callee) = CalleeName::of(prog, func, &call.call) else {
+                    continue;
+                };
+                for (rule, calls) in rules.iter().zip(&mut out) {
+                    if let Some(sink) = callee.sink_of(rule) {
+                        calls.push((fid, iid, sink));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What `isSinkCall` compares with a sink's key.
+struct CalleeName<'a> {
+    pkg: &'a str,
+    method: &'a str,
+    /// `(type name, is pointer)` of the receiver. The flag is `None` for an
+    /// interface method: upstream does not consult it there, an interface
+    /// method having no pointer-ness to compare against.
+    recv: Option<(&'a str, Option<bool>)>,
+}
+
+impl<'a> CalleeName<'a> {
+    /// Upstream tries the invoke branch first because an interface method call
+    /// has **no static callee** — `(net/http.ResponseWriter).Write` is only
+    /// reachable this way. The receiver is `CallCommon::value`, not an
+    /// argument.
+    fn of(prog: &'a Program, caller: &Function, common: &CallCommon) -> Option<Self> {
+        if let Some(m) = common.method {
+            let (pkg, recv) = named_of(prog, value_type_of(prog, caller, common.value))?;
+            return Some(CalleeName {
+                pkg,
+                method: m.name(&prog.object_arena),
+                recv: Some((recv, None)),
+            });
+        }
+        let f = non_synthetic_callee(prog, common)?;
+        let obj = f.object?;
+        let pkg = obj.pkg(&prog.object_arena)?;
+        let recv = func_recv_type(prog, f).and_then(|rt| {
+            let is_ptr = matches!(
+                prog.type_arena
+                    .get(guff_types::alias::unalias_readonly(&prog.type_arena, rt)),
+                TypeData::Pointer(_)
+            );
+            named_of(prog, rt).map(|(_, name)| (name, Some(is_ptr)))
+        });
+        Some(CalleeName {
+            pkg: prog.package_arena.get(pkg).path(),
+            method: obj.name(&prog.object_arena),
+            recv,
+        })
+    }
+
+    /// `isSinkCall`. A package-level sink requires a callee with no receiver,
+    /// and vice versa: `os.Open` must not match a method someone named `Open`.
+    fn sink_of(&self, rule: &TaintRule) -> Option<&'static Sink> {
+        rule.sinks.iter().find(|s| {
+            s.method == self.method
+                && s.pkg == self.pkg
+                && match self.recv {
+                    None => s.receiver.is_empty(),
+                    Some((name, ptr)) => {
+                        !s.receiver.is_empty()
+                            && s.receiver == name
+                            && ptr.is_none_or(|p| s.pointer == p)
+                    }
+                }
+        })
+    }
+}
+
+/// The static callee, unless it is a synthetic wrapper. Upstream reads the
+/// package from `callee.Pkg`, which go/ssa leaves nil on thunks
+/// (`(*slog.Logger).InfoContext(l, ctx, msg)`), bound-method closures and
+/// promotion wrappers, so none of them is ever a sink, sanitizer or source.
+/// guff's wrappers carry the method's object, and a thunk's signature has
+/// no receiver — matching it would hit the *package* function of the same
+/// name (`slog.InfoContext`) with every argument shifted by one.
+fn non_synthetic_callee<'a>(prog: &'a Program, common: &CallCommon) -> Option<&'a Function> {
+    // A closure is never one: a literal has no object, a bound method no `Pkg`.
+    let f = prog.functions.get(static_callee(common)?);
+    if matches!(f.build_strategy, BuildStrategy::Wrapper | BuildStrategy::Bound) {
+        return None;
+    }
+    Some(f)
+}
+
+/// The `(package path, type name)` of a named type, peeling pointers — the
+/// half of [`Taint::is_source_type`] that the sink tables also need.
+fn named_of(prog: &Program, t: TypeId) -> Option<(&str, &str)> {
+    let mut t = guff_types::alias::unalias_readonly(&prog.type_arena, t);
+    let mut hops = 0;
+    while let TypeData::Pointer(ptr) = prog.type_arena.get(t) {
+        t = guff_types::alias::unalias_readonly(&prog.type_arena, ptr.elem());
+        hops += 1;
+        if hops > 8 {
+            return None;
+        }
+    }
+    let TypeData::Named(n) = prog.type_arena.get(t) else {
+        return None;
+    };
+    let obj = n.obj();
+    let pkg = obj.pkg(&prog.object_arena)?;
+    Some((
+        prog.package_arena.get(pkg).path(),
+        obj.name(&prog.object_arena),
+    ))
+}
+
+impl<'a> Taint<'a> {
+    fn new(
+        prog: &'a Program,
+        rule: &'a TaintRule,
+        cg: Option<&'a CallGraph>,
+        guards: Guards,
+    ) -> Self {
+        Taint {
             prog,
             rule,
-            cg: &cg,
+            cg,
+            needs_graph: false,
             param_cache: HashSet::new(),
-        guard_types: None,
-        guard_cache: HashMap::new(),
-        named_type_cache: HashMap::new(),
-        };
-        for &fid in src_funcs {
-            taint.analyze_function_sinks(fid, pending);
+            guards,
         }
     }
 }
@@ -962,30 +1140,22 @@ impl Taint<'_> {
         self.prog.functions.get(fid)
     }
 
-    fn analyze_function_sinks(&mut self, fid: FuncId, pending: &mut Vec<(u32, u32, String)>) {
-        let func = self.func(fid);
-        if func.blocks.is_empty() {
-            return;
-        }
-        // Collected first: the instruction arena is borrowed from `self.prog`,
-        // and judging an argument needs `&mut self` for the parameter cache.
-        let mut candidates: Vec<(InstrId, &'static Sink, Vec<Value>, Vec<Operand>)> = Vec::new();
-        for (_, block) in func.live_blocks() {
-            for &iid in &block.instrs {
-                // `analyzeFunctionSinks` looks at `*ssa.Call` only: a `go` or
-                // `defer` of a sink is not one.
-                let InstrData::Call(call) = func.instrs.get(iid) else {
-                    continue;
-                };
-                let Some(sink) = self.sink_of(fid, &call.call) else {
-                    continue;
-                };
-                let operands = self.operands(fid, &call.call);
-                candidates.push((iid, sink, call.call.args.clone(), operands));
-            }
-        }
-        let mut hits: Vec<(InstrId, &'static Sink)> = Vec::new();
-        for (iid, sink, all_args, operands) in candidates {
+    /// `analyzeFunctionSinks` over the rule's sink calls, or `Err` if the
+    /// answer needs a call graph this run does not have.
+    fn analyze_sinks(
+        mut self,
+        calls: &[SinkCall],
+    ) -> Result<Vec<(u32, u32, String)>, Guards> {
+        let mut found = Vec::new();
+        for &(fid, iid, sink) in calls {
+            let func = self.func(fid);
+            // `SinkPos: call.Pos()` on an `*ssa.Call`, which go/ssa sets to the
+            // CallExpr's Lparen — not to the callee.
+            let pos = func.pos(iid);
+            let InstrData::Call(call) = func.instrs.get(iid) else {
+                continue;
+            };
+            let (all_args, operands) = (call.call.args.clone(), self.operands(fid, &call.call));
             // `guardsSatisfied` runs before the argument selection, not after:
             // a guarded sink whose writer is `os.Stderr` is not a sink at all,
             // however tainted the rest of the call is.
@@ -1004,43 +1174,21 @@ impl Taint<'_> {
                     .filter_map(|&i| operands.get(i))
                     .any(|arg| self.is_operand_tainted(arg, fid, &mut HashSet::new(), 0))
             };
-            if hit {
-                hits.push((iid, sink));
+            if self.needs_graph {
+                return Err(self.guards);
+            }
+            if hit && pos.is_valid() {
+                found.push((pos.0 as u32, pos.0 as u32, self.rule.message(sink)));
             }
         }
-        let func = self.func(fid);
-        for (iid, sink) in hits {
-            // `SinkPos: call.Pos()` on an `*ssa.Call`, which go/ssa sets to the
-            // CallExpr's Lparen — not to the callee.
-            let pos = func.pos(iid);
-            if pos.is_valid() {
-                pending.push((pos.0 as u32, pos.0 as u32, self.rule.message(sink)));
-            }
-        }
+        Ok(found)
     }
 
     // -- configuration lookups ---------------------------------------------
 
-    /// The static callee, unless it is a synthetic wrapper. Upstream reads the
-    /// package from `callee.Pkg`, which go/ssa leaves nil on thunks
-    /// (`(*slog.Logger).InfoContext(l, ctx, msg)`), bound-method closures and
-    /// promotion wrappers, so none of them is ever a sink, sanitizer or source.
-    /// guff's wrappers carry the method's object, and a thunk's signature has
-    /// no receiver — matching it would hit the *package* function of the same
-    /// name (`slog.InfoContext`) with every argument shifted by one.
-    fn non_synthetic_callee(&self, common: &CallCommon) -> Option<&Function> {
-        // A closure is never one: a literal has no object, a bound method no `Pkg`.
-        let fid = static_callee(common)?;
-        let f = self.prog.functions.get(fid);
-        if matches!(f.build_strategy, BuildStrategy::Wrapper | BuildStrategy::Bound) {
-            return None;
-        }
-        Some(f)
-    }
-
     /// `(package path, name, has receiver)` of a call's static callee.
     fn callee_of(&self, common: &CallCommon) -> Option<(String, String, bool)> {
-        let f = self.non_synthetic_callee(common)?;
+        let f = non_synthetic_callee(self.prog, common)?;
         let obj = f.object?;
         let pkg = obj.pkg(&self.prog.object_arena)?;
         Some((
@@ -1048,39 +1196,6 @@ impl Taint<'_> {
             obj.name(&self.prog.object_arena).to_string(),
             func_recv_type(self.prog, f).is_some(),
         ))
-    }
-
-    /// `isSinkCall`.
-    ///
-    /// Upstream tries the invoke branch first because an interface method call
-    /// has **no static callee** — `(net/http.ResponseWriter).Write` is only
-    /// reachable this way. The receiver is `CallCommon::value`, not an
-    /// argument, and the pointer flag is not consulted: an interface method has
-    /// no pointer-ness to compare against.
-    fn sink_of(&self, fid: FuncId, common: &CallCommon) -> Option<&'static Sink> {
-        if let Some(m) = common.method {
-            let name = m.name(&self.prog.object_arena);
-            let recv_typ = value_type_of(self.prog, self.func(fid), common.value);
-            if let Some((pkg, recv)) = self.named_of(recv_typ) {
-                if let Some(sink) = self.rule.sinks.iter().find(|s| {
-                    !s.receiver.is_empty() && s.pkg == pkg && s.receiver == recv && s.method == name
-                }) {
-                    return Some(sink);
-                }
-            }
-            return None;
-        }
-
-        let (pkg, name, recv) = self.static_callee_parts(common)?;
-        self.rule.sinks.iter().find(|s| match (&recv, s.receiver.is_empty()) {
-            // A package-level sink requires a callee with no receiver, and vice
-            // versa: `os.Open` must not match a method someone named `Open`.
-            (None, true) => s.pkg == pkg && s.method == name,
-            (Some((rname, rptr)), false) => {
-                s.pkg == pkg && s.receiver == *rname && s.method == name && s.pointer == *rptr
-            }
-            _ => false,
-        })
     }
 
     /// `guardsSatisfied`. An empty guard list always passes.
@@ -1100,7 +1215,7 @@ impl Taint<'_> {
                 return false;
             };
             let actual = self.resolve_original_type(fid, arg);
-            if let Some(&ok) = self.guard_cache.get(&(actual, want)) {
+            if let Some(&ok) = self.guards.cache.get(&(actual, want)) {
                 if !ok {
                     return false;
                 }
@@ -1122,7 +1237,8 @@ impl Taint<'_> {
                 // handler holding a value receiver still writes through a
                 // pointer method set.
                 let types = self
-                    .guard_types
+                    .guards
+                    .types
                     .get_or_insert_with(|| self.prog.type_arena.clone());
                 api_implements(types, &self.prog.object_arena, &self.prog.package_arena, actual, required)
                     || {
@@ -1138,7 +1254,7 @@ impl Taint<'_> {
             } else {
                 actual == required
             };
-            self.guard_cache.insert((actual, want), ok);
+            self.guards.cache.insert((actual, want), ok);
             if !ok {
                 return false;
             }
@@ -1167,11 +1283,11 @@ impl Taint<'_> {
     /// the SSA program here carries no scopes, so the equivalent walk is over
     /// the type-name objects.
     fn lookup_named_type(&mut self, path: &'static str) -> Option<TypeId> {
-        if let Some(&hit) = self.named_type_cache.get(path) {
+        if let Some(&hit) = self.guards.named_types.get(path) {
             return hit;
         }
         let found = self.lookup_named_type_uncached(path);
-        self.named_type_cache.insert(path, found);
+        self.guards.named_types.insert(path, found);
         found
     }
 
@@ -1192,54 +1308,6 @@ impl Taint<'_> {
             }
         }
         None
-    }
-
-    /// The `(package path, type name)` of a named type, peeling pointers — the
-    /// half of [`Self::is_source_type`] that the sink tables also need.
-    fn named_of(&self, t: TypeId) -> Option<(String, String)> {
-        let mut t = guff_types::alias::unalias_readonly(&self.prog.type_arena, t);
-        let mut hops = 0;
-        while let TypeData::Pointer(ptr) = self.prog.type_arena.get(t) {
-            t = guff_types::alias::unalias_readonly(&self.prog.type_arena, ptr.elem());
-            hops += 1;
-            if hops > 8 {
-                return None;
-            }
-        }
-        let TypeData::Named(n) = self.prog.type_arena.get(t) else {
-            return None;
-        };
-        let obj = n.obj();
-        let pkg = obj.pkg(&self.prog.object_arena)?;
-        Some((
-            self.prog.package_arena.get(pkg).path().to_string(),
-            obj.name(&self.prog.object_arena).to_string(),
-        ))
-    }
-
-    /// `(package path, name, receiver)` of a static callee, where `receiver` is
-    /// `(type name, is pointer)` for a method and `None` for a bare function.
-    fn static_callee_parts(
-        &self,
-        common: &CallCommon,
-    ) -> Option<(String, String, Option<(String, bool)>)> {
-        let f = self.non_synthetic_callee(common)?;
-        let obj = f.object?;
-        let pkg = obj.pkg(&self.prog.object_arena)?;
-        let recv = func_recv_type(self.prog, f).and_then(|rt| {
-            let is_ptr = matches!(
-                self.prog
-                    .type_arena
-                    .get(guff_types::alias::unalias_readonly(&self.prog.type_arena, rt)),
-                TypeData::Pointer(_)
-            );
-            self.named_of(rt).map(|(_, name)| (name, is_ptr))
-        });
-        Some((
-            self.prog.package_arena.get(pkg).path().to_string(),
-            obj.name(&self.prog.object_arena).to_string(),
-            recv,
-        ))
     }
 
     fn is_sanitizer_call(&self, common: &CallCommon) -> bool {
@@ -1564,8 +1632,12 @@ impl Taint<'_> {
         }
         // `node := a.callGraph.Nodes[fn]`, and the two ways it can be empty
         // mean different things below.
-        let has_node = self.cg.has_node(fid);
-        let callers = self.cg.callers(fid);
+        let Some(cg) = self.cg else {
+            self.needs_graph = true;
+            return false;
+        };
+        let has_node = cg.has_node(fid);
+        let callers = cg.callers(fid);
         let is_entry_point = !has_node || callers.is_empty();
 
         // The index came from a `position` over this same arena, so the lookup

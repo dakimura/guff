@@ -1,0 +1,8 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+graph/graph.go    crates/guff-style/tests/testdata/gosec/taint-precheck/graph.go
+local/local.go    crates/guff-style/tests/testdata/gosec/taint-precheck/local.go
+nosink/nosink.go  crates/guff-style/tests/testdata/gosec/taint-precheck/nosink.go
+iface/iface.go    crates/guff-style/tests/testdata/gosec/taint-precheck/iface.go
+iface/write.go    crates/guff-style/tests/testdata/gosec/taint-precheck/iface_write.go
+creds/creds.go    crates/guff-style/tests/testdata/gosec/taint-precheck/creds.go

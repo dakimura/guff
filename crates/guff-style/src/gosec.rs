@@ -1493,8 +1493,11 @@ fn check_cred_value(
             report_g101(pending, pos, end, None);
             return true;
         }
-    } else if rt.entropy_ok(value) {
-        if let Some(pattern) = rt.is_secret_pattern(value) {
+    } else if let Some(pattern) = rt.is_secret_pattern(value) {
+        // Upstream asks the entropy first. Both are pure, and this is every
+        // string literal of the package: a zxcvbn run for each costs far more
+        // than the patterns, which next to none of them match.
+        if rt.entropy_ok(value) {
             report_g101(pending, pos, end, Some(pattern));
             return true;
         }

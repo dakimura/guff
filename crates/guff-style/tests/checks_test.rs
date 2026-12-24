@@ -1485,6 +1485,33 @@ fn gosec_taint_call_edges_and_operands_match_cha() {
     }
 }
 
+/// A rule is first run without a call graph and again with one if a parameter
+/// came up. `graph.go` mixes sinks of both kinds, so a first pass whose answers
+/// leaked would lose or repeat a line. The same lines as the golden case
+/// `gosec-taint-precheck` (golangci-lint 2.16.0).
+#[test]
+fn gosec_taint_builds_the_call_graph_only_when_asked() {
+    for (name, want) in [
+        ("graph", vec![14, 18, 29, 33, 47, 53]),
+        ("local", vec![12, 21]),
+        ("nosink", vec![]),
+    ] {
+        let pkg = support::typecheck_fixture(
+            "gosec",
+            &format!("example.com/gosec/{name}"),
+            &format!("taint-precheck/{name}.go"),
+        );
+        let fset = pkg.fset.clone().expect("fixture has a FileSet");
+        let mut got: Vec<i64> = support::run_analyzer_diagnostics(gosec(), &pkg)
+            .into_iter()
+            .filter(|d| ["G702:", "G705:", "G706:"].iter().any(|id| d.message.starts_with(id)))
+            .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+            .collect();
+        got.sort();
+        assert_eq!(got, want, "{name}.go");
+    }
+}
+
 #[test]
 fn gosec_allows_strong_crypto() {
     let pkg = support::typecheck_fixture("gosec", "example.com/gosec/ok", "ok.go");

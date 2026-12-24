@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-taint-precheck
+# Produced by running golangci-lint on compat/golden/cases/gosec-taint-precheck/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+creds/creds.go:10:2:gosec:high:G101: Potential hardcoded credentials: AWS API Key
+creds/creds.go:14:41:gosec:high:G101: Potential hardcoded credentials: AWS Temporary Access Key
+graph/graph.go:14:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+graph/graph.go:18:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+graph/graph.go:29:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+graph/graph.go:33:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+graph/graph.go:47:11:gosec:low:G706: Log injection via taint analysis: log.Print
+graph/graph.go:53:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+iface/write.go:9:16:gosec:medium:G705: XSS via taint analysis: (net/http.ResponseWriter).Write
+iface/write.go:13:16:gosec:medium:G705: XSS via taint analysis: (net/http.ResponseWriter).Write
+local/local.go:12:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+local/local.go:21:32:gosec:high:G702: Command injection via taint analysis: os/exec.Command
