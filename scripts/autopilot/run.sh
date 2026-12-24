@@ -41,6 +41,8 @@
 #   AUTOPILOT_MAX_ITERS    default 10000
 #   AUTOPILOT_ITER_HOURS   wall-clock cap per iteration (default 5)
 #   AUTOPILOT_CI_HOURS     how long to wait for a PR's CI (default 3)
+#   AUTOPILOT_GOCACHE_GB   empty the autopilot's own Go build cache above this (default 20)
+#   AUTOPILOT_MIN_FREE_GB  start no iteration with less free disk than this (default 30)
 set -uo pipefail
 
 # Call the real python3, not a version manager's shim. On macOS 26.2 every launch
@@ -347,7 +349,7 @@ start_scout() {  # $1 = pr being waited on
 # left #22 and #28 unmerged. After each worktree reset, adopt origin/main's copy
 # and re-exec (same pid, so the lock stays ours; drain_open_prs then runs again).
 RUN_FILES=(run.sh gate.sh signals.sh guard.py prompt.md review-prompt.md scout-prompt.md
-           release.sh update_formula.py human_issues.py)
+           release.sh update_formula.py human_issues.py disk.py)
 self_update() {
   local f changed=()
   for f in "${RUN_FILES[@]}"; do
@@ -708,6 +710,60 @@ nap_for_human() {
   return 0
 }
 
+# ------------------------------------------------------------------------- disk
+# Nothing used to clean up after the workers (guard.py refuses `rm -r`), and by
+# 2026-12-23 the disk was at 98%. Sessions now get their own Go build cache and one
+# temp directory per iteration, and the driver prunes both between iterations.
+GOCACHE_GB="${AUTOPILOT_GOCACHE_GB:-20}"
+MIN_FREE_GB="${AUTOPILOT_MIN_FREE_GB:-30}"
+RESULT_DAYS="${AUTOPILOT_RESULT_DAYS:-3}"
+AP_GOCACHE="$HOME/Library/Caches/guff-autopilot/go-build"
+# Under the per-user temp dir, where these files have always been, so paths in
+# findings look the same as before.
+AP_TMP="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp/)guff-autopilot"
+disk() { python3 "$RUN_DIR/disk.py" "$@"; }
+
+disk_env() {  # environment every session and gate inherits
+  mkdir -p "$AP_GOCACHE" "$AP_TMP"
+  export GOCACHE="$AP_GOCACHE"
+  disk shim "$STATE/shim" && PATH="$STATE/shim:$PATH" && export PATH
+}
+
+use_tmp() {  # $1 = iteration label
+  mkdir -p "$AP_TMP/$1" && export TMPDIR="$AP_TMP/$1/"
+}
+
+# Runs with no session alive (after wait_scout). $1 = temp dirs to keep: the journal
+# points the next worker at measurements left in the last one or two.
+disk_prune() {
+  local out
+  out="$(disk prune-tmp "$AP_TMP" --keep "$1"
+         disk prune-results "$WT/compat/results" --days "$RESULT_DAYS"
+         disk prune-results "$WT/regress/results" --days "$RESULT_DAYS"
+         disk cap-gocache "$AP_GOCACHE" --gb "$2")"
+  [[ -n "$out" ]] && log "disk: $(printf '%s' "$out" | tr '\n' ';')"
+  return 0
+}
+
+# 0 = enough free space, 1 = still short after dropping everything we own.
+disk_ok() {
+  local free
+  disk_prune 2 "$GOCACHE_GB"
+  free="$(disk free "$STATE")"
+  if (( ${free:-0} < MIN_FREE_GB )); then
+    disk_prune 0 0
+    free="$(disk free "$STATE")"
+  fi
+  if (( ${free:-0} >= MIN_FREE_GB )); then rm -f "$STATE/disk-noted"; return 0; fi
+  if [[ ! -f "$STATE/disk-noted" ]]; then
+    touch "$STATE/disk-noted"
+    note "only ${free} GB free (< ${MIN_FREE_GB}) after clearing the autopilot's own caches; waiting (no tokens spent)"
+    notify "disk: ${free} GB free — free some space; autopilot is waiting"
+  fi
+  status "paused: ${free} GB of disk free, needs ${MIN_FREE_GB}; rechecking every 30 min"
+  return 1
+}
+
 # Pre-flight before each worker. Returns 1 when the loop should go round again
 # (after waiting), 2 when it should stop.
 preflight() {
@@ -729,6 +785,10 @@ preflight() {
   if on_battery; then
     nap_for_ac || return 2
     battery_watch
+    return 1
+  fi
+  if ! disk_ok; then
+    nap 1800 || return 2
     return 1
   fi
   w="$(wired_pct)"
@@ -773,6 +833,7 @@ loop() {
   rm -f "$STATE/STOP" "$STATE/STOP-NOW"
   [[ -f "$STATE/journal.md" ]] || printf '# guff autopilot journal\n\n' > "$STATE/journal.md"
   ensure_worktree || { log "worktree setup failed"; exit 1; }
+  disk_env
   log "driver up: repo=$REPO worktree=$WT state=$STATE"
 
   local i=0 fails=0 idle=0 blocked=0 short=0 secs label logf pr nh0 rc w0
@@ -792,6 +853,7 @@ loop() {
     reset_worktree || { note "worktree reset failed"; nap 600 || break; continue; }
     self_update
     target_hygiene
+    use_tmp "$label"
     status "$label running (worker log $logf)"
     log "$label start"
     nh0="$(needs_human_count)"
