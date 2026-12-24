@@ -28,6 +28,7 @@ pub(crate) mod hash;
 pub mod ids;
 pub mod instantiate;
 pub mod instr;
+pub mod irview;
 pub mod lift;
 pub mod lvalue;
 pub mod member;

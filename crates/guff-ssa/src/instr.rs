@@ -13,7 +13,7 @@ const _: () = assert!(std::mem::size_of::<Phi>() <= 48);
 
 /// InstrData represents an SSA instruction.
 /// (Go: `Instruction`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum InstrData {
     // Instructions that are also values
     Alloc(Alloc),
@@ -62,7 +62,7 @@ pub enum InstrData {
 
 /// Alloc allocates a fresh cell (stack `local` or heap `new`) and yields its
 /// address. (Go: `Alloc`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Alloc {
     /// The Alloc's own value type: the *pointer* type `*T`, where `T` is the
     /// allocated cell's type (Go: `Alloc.Type()` is `types.NewPointer(T)`). The
@@ -72,14 +72,14 @@ pub struct Alloc {
     pub comment: String,
     pub index: i32, // index within Function.Locals (if lifted) or -1
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct BinOp {
     pub op: Token,
     pub x: Value,
     pub y: Value,
     pub typ: TypeId,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CallCommon {
     pub value: Value,
     /// Non-`None` in interface invoke mode (`v.Method(args)`). (Go:
@@ -93,19 +93,19 @@ pub struct CallCommon {
     /// is what tells an analyzer that the operand count is unknown.
     pub ellipsis: bool,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Call {
     pub call: CallCommon,
     pub typ: TypeId,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Convert {
     pub x: Value,
     pub typ: TypeId,
 }
 /// Extract yields the `index`th component of the tuple value `tuple`.
 /// (Go: `Extract`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Extract {
     pub tuple: Value,
     pub index: usize,
@@ -113,7 +113,7 @@ pub struct Extract {
 }
 /// Field yields the value of the `field`th field of the struct value `x`.
 /// (Go: `Field`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Field {
     pub x: Value,
     pub field: usize,
@@ -122,7 +122,7 @@ pub struct Field {
 }
 /// FieldAddr yields the address of the `field`th field of the struct pointed to
 /// by `x` (`x` has type `*struct`). (Go: `FieldAddr`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct FieldAddr {
     pub x: Value,
     pub field: usize,
@@ -132,7 +132,7 @@ pub struct FieldAddr {
 /// Index yields the value of `x[index]` where `x` is an array (held in a
 /// register) or a string. Addressable arrays/slices use [`IndexAddr`] + load
 /// instead. (Go: `Index`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Index {
     pub x: Value,
     pub index: Value,
@@ -141,7 +141,7 @@ pub struct Index {
 }
 /// IndexAddr yields the address `&x[index]` of an element of an addressable
 /// array (`x` is `*array`) or slice. (Go: `IndexAddr`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct IndexAddr {
     pub x: Value,
     pub index: Value,
@@ -152,7 +152,7 @@ pub struct IndexAddr {
 /// When `comma_ok` is set the result is a 2-tuple `(v, ok)` reporting whether
 /// the key was present; otherwise it is the element value (the zero value if
 /// absent). String indexing is never comma-ok. (Go: `Lookup`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Lookup {
     pub x: Value,
     pub index: Value,
@@ -161,7 +161,7 @@ pub struct Lookup {
     /// (Go: `Lookup.Type()`).
     pub typ: TypeId,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MakeChan {
     /// Channel buffer size (`0` or absent ⇒ unbuffered). (Go: `MakeChan.Size`.)
     pub size: Option<Value>,
@@ -170,7 +170,7 @@ pub struct MakeChan {
 }
 /// MakeClosure yields a closure value whose code is `fn_` and whose free
 /// variables' values are supplied by `bindings`. (Go: `MakeClosure`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MakeClosure {
     /// the anonymous function whose body the closure runs.
     pub fn_: FuncId,
@@ -184,7 +184,7 @@ pub struct MakeClosure {
 /// MakeInterface constructs an instance of an interface type from a value of a
 /// concrete type: it boxes `x`, which becomes an operand (and so a referrer of
 /// whatever produced `x`). (Go: `MakeInterface`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MakeInterface {
     /// the boxed value; its type is always concrete (never an interface).
     pub x: Value,
@@ -193,14 +193,14 @@ pub struct MakeInterface {
 }
 /// MakeMap yields a new, empty map (`make(map[K]V)` or an empty map literal).
 /// `reserve`, when present, hints the initial capacity. (Go: `MakeMap`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MakeMap {
     /// initial space reservation (number of entries); `None` => default.
     pub reserve: Option<Value>,
     /// the map type (Go: `MakeMap.Type()`).
     pub typ: TypeId,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MakeSlice {
     pub len: Option<Value>,
     pub cap: Option<Value>,
@@ -213,7 +213,7 @@ pub struct MakeSlice {
 /// change of type for one term and a representation change for the other).
 /// It prints the cross product of the terms of `from` and `typ`.
 /// (Go: `MultiConvert`; honnef go/ir has the same instruction.)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MultiConvert {
     pub x: Value,
     /// The source type (Go: `MultiConvert.from`, `t_src` at the conversion).
@@ -230,7 +230,7 @@ pub struct MultiConvert {
     pub terms: Box<[((bool, TypeId), (bool, TypeId))]>,
 }
 /// Next advances a map or string range iterator. (Go: `Next`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Next {
     pub iter: Value,
     pub is_string: bool,
@@ -238,13 +238,13 @@ pub struct Next {
     pub typ: TypeId,
 }
 /// Range creates an iterator over a map or string. (Go: `Range`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Range {
     pub x: Value,
     /// opaque iterator type (Go: `tRangeIter`).
     pub typ: TypeId,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Phi {
     pub edges: Vec<Option<Value>>,
     /// `Box<str>`, not `String`: the spare capacity word made `Phi` the widest
@@ -267,7 +267,7 @@ pub struct SelectState {
 /// states is entered. Returns the tuple
 /// `(index int, recvOk bool, r0 T0, …, rn-1 Tn-1)`.
 /// (Go: `Select`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Select {
     pub states: Vec<SelectState>,
     pub blocking: bool,
@@ -278,7 +278,7 @@ pub struct Select {
 /// bounded by the optional `low`/`high`/`max` indices, as in `x[low:high:max]`.
 /// Composite slice literals use it to reslice a freshly built backing array
 /// (`slice t[:]`). (Go: `Slice`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Slice {
     pub x: Value,
     pub low: Option<Value>,
@@ -293,7 +293,7 @@ pub struct Slice {
 /// pointer only when `N == 0`. go/ssa also emits it, followed by a `*` load,
 /// for a slice-to-array conversion `[N]T(s)` with `N > 0`.
 /// (Go: `SliceToArrayPointer`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SliceToArrayPointer {
     pub x: Value,
     pub typ: TypeId,
@@ -304,7 +304,7 @@ pub struct SliceToArrayPointer {
     /// field (its `*SliceToArrayPointer` + `UnOp` is what guff builds).
     pub to_array: bool,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TypeAssert {
     pub x: Value,
     pub assert_type: TypeId,
@@ -314,7 +314,7 @@ pub struct TypeAssert {
     /// (Go: `TypeAssert.Type()`.)
     pub typ: TypeId,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct UnOp {
     pub op: Token,
     pub x: Value,
@@ -325,7 +325,7 @@ pub struct UnOp {
 /// runtime effect (e.g. between a named type and its underlying type, or a
 /// generic instance's concrete type and its type-parameter form).
 /// (Go: `ChangeType`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ChangeType {
     pub x: Value,
     pub typ: TypeId,
@@ -333,7 +333,7 @@ pub struct ChangeType {
 /// ChangeInterface yields `x` converted to a different interface type. The
 /// conversion always succeeds (the destination's method set is a subset of the
 /// source's), so unlike [`TypeAssert`] it cannot panic. (Go: `ChangeInterface`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ChangeInterface {
     pub x: Value,
     pub typ: TypeId,
@@ -344,7 +344,7 @@ pub struct ChangeInterface {
 /// (`is_addr == true`). It has no dynamic effect and is emitted only when
 /// debugging is enabled (see [`crate::builder::Builder::debug_info`]).
 /// (Go: `DebugRef`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DebugRef {
     /// the value or address of the referring expression
     pub x: Value,
@@ -364,45 +364,50 @@ pub struct DebugRef {
     /// non-ident expressions. Only consulted when `object` is `None`.
     /// (Go: `reflect.TypeOf(s.Expr)`)
     pub expr_descr: &'static str,
+    /// Not a reference but go/ir's `BlankStore`: `x` was assigned to `_`,
+    /// which is a use of it there and nothing in go/ssa. It is spelled as a
+    /// `DebugRef` (of no expression) because every go/ssa port already skips
+    /// those. Only under [`crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS`].
+    pub blank_store: bool,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Defer {
     pub call: CallCommon,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Go {
     pub call: CallCommon,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct If {
     pub cond: Value,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Jump {}
 /// MapUpdate updates the association of `map[key]` to `value`. (Go: `MapUpdate`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MapUpdate {
     pub map: Value,
     pub key: Value,
     pub value: Value,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Panic {
     pub x: Value,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Return {
     pub results: Vec<Value>,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RunDefers {}
 /// Send sends `x` on channel `chan`. (Go: `Send`)
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Send {
     pub chan: Value,
     pub x: Value,
 }
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Store {
     pub addr: Value,
     pub val: Value,

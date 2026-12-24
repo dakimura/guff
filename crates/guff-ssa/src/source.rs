@@ -286,7 +286,7 @@ impl Function {
             // Unstamped / hand-built node: it could never have been recorded.
             return None;
         }
-        for (_, block) in self.blocks.iter() {
+        for (_, block) in self.live_blocks() {
             for &instr_id in &block.instrs {
                 if let InstrData::DebugRef(dr) = self.instrs.get(instr_id) {
                     if dr.expr_id == target {
@@ -338,7 +338,7 @@ impl ExprValueIndex {
         let mut values: Vec<ExprValue> = Vec::new();
         for (order, &fid) in src_funcs.iter().enumerate() {
             let f = prog.functions.get(fid);
-            for (_, block) in f.blocks.iter() {
+            for (_, block) in f.live_blocks() {
                 for &instr_id in &block.instrs {
                     let InstrData::DebugRef(dr) = f.instrs.get(instr_id) else {
                         continue;

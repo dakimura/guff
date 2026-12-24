@@ -6,6 +6,7 @@ use crate::arena::ArenaId;
 
 /// BasicBlock represents an SSA basic block.
 /// (Go: `BasicBlock`)
+#[derive(Clone)]
 pub struct BasicBlock {
     /// index of this block within Parent().Blocks
     pub index: i32,

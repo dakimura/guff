@@ -3006,6 +3006,54 @@ fn sa4006_partial_array_literals_are_initialized_in_place() {
     );
 }
 
+/// The shapes where only the form of honnef's IR decides whether a value has a
+/// use (guff-ssa's `irview`). The fixture marks the lines golangci-lint 2.16.0
+/// reports; the golden case `staticcheck-sa4006-ssa-only` has the exact keys.
+#[test]
+fn uses_are_decided_by_honnefs_ir_alone() {
+    let pkg = typecheck_rule("sa4006", "ssa_only.go");
+    support::assert_well_typed(&pkg);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let lines = |a| -> std::collections::BTreeSet<i64> {
+        support::run_analyzer_diagnostics(a, &pkg)
+            .into_iter()
+            .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+            .collect()
+    };
+    let src = include_str!("testdata/sa4006/ssa_only.go");
+    let marked: std::collections::BTreeSet<i64> = (1..)
+        .zip(src.lines())
+        .filter(|(_, l)| l.contains("// reported"))
+        .map(|(n, _)| n)
+        .collect();
+    let mut got = lines(sa4006::analyzer());
+    got.extend(lines(sa4010::analyzer()));
+    got.extend(lines(sa4017::analyzer()));
+    assert_eq!(got, marked);
+
+    let funcs: Vec<&str> = lines(sa4009::analyzer())
+        .into_iter()
+        .map(|n| src.lines().nth(n as usize - 1).unwrap_or_default())
+        .filter_map(|l| l.strip_prefix("func ")?.split('(').next())
+        .collect();
+    assert_eq!(
+        funcs,
+        [
+            "splitDefer",
+            "splitByLocalPointer",
+            "selfAssign",
+            "uselessPhiIsAUse",
+            "everyArm",
+            "noReturn",
+            "literals",
+            "zeroArray",
+            "zeroNamedArray",
+            "appendsIntoOld",
+            "blankAddrParamRead",
+        ]
+    );
+}
+
 #[test]
 fn sa4006_allows_ok_cases() {
     let pkg = typecheck_rule("sa4006", "ok.go");

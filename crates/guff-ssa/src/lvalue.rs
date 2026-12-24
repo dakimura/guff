@@ -368,8 +368,8 @@ impl LValue for LazyIndexAddr {
 pub struct Blank;
 
 impl LValue for Blank {
-    fn store(&self, _b: &mut Builder, _v: Value) {
-        // do nothing
+    fn store(&self, b: &mut Builder, v: Value) {
+        b.emit_blank_store(v);
     }
 
     fn load(&self, _b: &mut Builder) -> Value {

@@ -3402,11 +3402,14 @@ impl LinterSettings {
             },
         );
         bag.insert("staticcheck", self.staticcheck.to_guff_stylecheck());
-        // SA4006/SA4031 need SSA DebugRefs (`BuilderMode::GLOBAL_DEBUG`).
+        // These need SSA DebugRefs (`BuilderMode::GLOBAL_DEBUG`): to find the
+        // value of an expression, or, like honnef's IR always has them, for
+        // blank stores and the φs they keep (`guff_ssa::irview`).
         bag.insert(
             "buildir_global_debug",
-            staticcheck_check_enabled(&self.staticcheck, "SA4006")
-                || staticcheck_check_enabled(&self.staticcheck, "SA4031"),
+            ["SA4006", "SA4009", "SA4010", "SA4017", "SA4031"]
+                .iter()
+                .any(|c| staticcheck_check_enabled(&self.staticcheck, c)),
         );
         bag.insert("revive", self.revive.to_guff_revive());
         bag.insert("dupl", self.dupl.to_guff_dupl());

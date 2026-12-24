@@ -1,0 +1,84 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-sa4006-ssa-only
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-sa4006-ssa-only/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+ssaonly/ssa_only.go:30:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:44:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:51:17:staticcheck::SA4009: argument a is overwritten before first use
+ssaonly/ssa_only.go:52:2:staticcheck::SA4006: this value of a is never used
+ssaonly/ssa_only.go:52:2:staticcheck::SA4009(related information): assignment to a
+ssaonly/ssa_only.go:59:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:70:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:80:26:staticcheck::SA4009: argument a is overwritten before first use
+ssaonly/ssa_only.go:81:2:staticcheck::SA4006: this value of a is never used
+ssaonly/ssa_only.go:81:2:staticcheck::SA4009(related information): assignment to a
+ssaonly/ssa_only.go:82:2:staticcheck::SA4006: this value of a is never used
+ssaonly/ssa_only.go:85:2:staticcheck::SA4006: this value of a is never used
+ssaonly/ssa_only.go:116:2:staticcheck::SA4006: this value of p is never used
+ssaonly/ssa_only.go:119:2:staticcheck::SA4006: this value of res is never used
+ssaonly/ssa_only.go:126:17:staticcheck::SA4009: argument a is overwritten before first use
+ssaonly/ssa_only.go:127:2:staticcheck::SA4006: this value of a is never used
+ssaonly/ssa_only.go:127:2:staticcheck::SA4009(related information): assignment to a
+ssaonly/ssa_only.go:135:2:staticcheck::SA4006: this value of a is never used
+ssaonly/ssa_only.go:139:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:141:3:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:142:3:staticcheck::SA4006: this value of a is never used
+ssaonly/ssa_only.go:147:26:staticcheck::SA4009: argument b is overwritten before first use
+ssaonly/ssa_only.go:149:3:staticcheck::SA4006: this value of a is never used
+ssaonly/ssa_only.go:152:2:staticcheck::SA4006: this value of b is never used
+ssaonly/ssa_only.go:152:2:staticcheck::SA4009(related information): assignment to b
+ssaonly/ssa_only.go:162:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:170:2:staticcheck::SA4006: this value of ok is never used
+ssaonly/ssa_only.go:196:2:staticcheck::SA4006: this value of res is never used
+ssaonly/ssa_only.go:203:15:staticcheck::SA4009: argument a is overwritten before first use
+ssaonly/ssa_only.go:204:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:213:9:staticcheck::SA4006: this value of a is never used
+ssaonly/ssa_only.go:213:9:staticcheck::SA4009(related information): assignment to a
+ssaonly/ssa_only.go:226:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:229:15:staticcheck::SA4009: argument a is overwritten before first use
+ssaonly/ssa_only.go:230:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:235:2:staticcheck::SA4009(related information): assignment to a
+ssaonly/ssa_only.go:240:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:243:2:staticcheck::SA4006: this value of y is never used
+ssaonly/ssa_only.go:253:7:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:264:2:staticcheck::SA4006: this value of p is never used
+ssaonly/ssa_only.go:269:15:staticcheck::SA4009: argument m is overwritten before first use
+ssaonly/ssa_only.go:269:30:staticcheck::SA4009: argument s is overwritten before first use
+ssaonly/ssa_only.go:271:3:staticcheck::SA4009(related information): assignment to m
+ssaonly/ssa_only.go:273:2:staticcheck::SA4006: this value of s is never used
+ssaonly/ssa_only.go:273:2:staticcheck::SA4009(related information): assignment to s
+ssaonly/ssa_only.go:295:16:staticcheck::SA4009: argument x is overwritten before first use
+ssaonly/ssa_only.go:297:3:staticcheck::SA4009(related information): assignment to x
+ssaonly/ssa_only.go:301:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:304:21:staticcheck::SA4009: argument x is overwritten before first use
+ssaonly/ssa_only.go:306:3:staticcheck::SA4009(related information): assignment to x
+ssaonly/ssa_only.go:318:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:362:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:362:6:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+ssaonly/ssa_only.go:368:7:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+ssaonly/ssa_only.go:370:2:staticcheck::SA4006: this value of p is never used
+ssaonly/ssa_only.go:377:21:staticcheck::SA4009: argument old is overwritten before first use
+ssaonly/ssa_only.go:378:2:staticcheck::SA4009(related information): assignment to old
+ssaonly/ssa_only.go:379:2:staticcheck::SA4006: this value of old is never used
+ssaonly/ssa_only.go:382:2:staticcheck::SA4006: this value of fresh is never used
+ssaonly/ssa_only.go:390:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:390:7:staticcheck::SA4017: pure doesn't have side effects and its return value is ignored
+ssaonly/ssa_only.go:393:2:staticcheck::SA4017: pure doesn't have side effects and its return value is ignored
+ssaonly/ssa_only.go:394:2:staticcheck::SA4006: this value of y is never used
+ssaonly/ssa_only.go:394:7:staticcheck::SA4017: pure doesn't have side effects and its return value is ignored
+ssaonly/ssa_only.go:434:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:442:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:468:25:staticcheck::SA4009: argument a is overwritten before first use
+ssaonly/ssa_only.go:469:2:staticcheck::SA4009(related information): assignment to a
+ssaonly/ssa_only.go:484:2:staticcheck::SA4006: this value of y is never used
+ssaonly/ssa_only.go:487:2:staticcheck::SA4006: this value of y is never used
+ssaonly/ssa_only.go:496:2:staticcheck::SA4006: this value of p is never used
+ssaonly/ssa_only.go:514:2:staticcheck::SA4006: this value of e is never used
+ssaonly/ssa_only.go:526:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:547:2:staticcheck::SA4006: this value of y is never used
+ssaonly/ssa_only.go:547:7:staticcheck::SA4017: pure doesn't have side effects and its return value is ignored
+ssaonly/ssa_only.go:558:2:staticcheck::SA4006: this value of y is never used

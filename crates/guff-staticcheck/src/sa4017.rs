@@ -9,76 +9,23 @@
 //! 26-name list of its own, which both over- and under-reported (`strconv.Itoa`
 //! is not pure to upstream; `time.Parse` and every `(time.Time)` method are).
 //!
-//! Upstream does not flag `_ = pure()` / `x := pure()` — only calls whose
-//! results are unused as expression statements (no assignment). guff's blank
-//! `LValue::store` is a no-op (like go/ssa), so SSA referrers alone would
-//! still report blank-assigns; we skip CallExprs that appear as assign RHS.
+//! "Ignored" means that nothing in honnef's IR refers to the call: `f(x)` on
+//! its own, but also `y = f(x)` when `y` is overwritten before it is read.
+//! `_ = f(x)` is a reference (a `BlankStore`).
 
-use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use guff::ast::Expr;
-use guff::walk::{preorder, NodeRef};
 use guff_analysis::code::is_in_test_at;
 use guff_analysis::passes::buildir;
 use guff_analysis::passes::facts::purity;
-use guff_analysis::{call_object, has_non_debug_referrer, referrers, short_call_name};
+use guff_analysis::{call_object, short_call_name};
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_ssa::function::Function;
 use guff_ssa::instr::{Call, InstrData};
 use guff_ssa::program::Program;
+use guff_ssa::irview::plainly_used;
 use guff_ssa::value::Value;
 use guff_types::TypeData;
-
-fn call_pos(expr: &Expr) -> Option<u32> {
-    match expr {
-        Expr::CallExpr(c) => Some(c.lparen.0 as u32),
-        Expr::ParenExpr(p) => call_pos(&p.x),
-        _ => None,
-    }
-}
-
-/// Positions of CallExprs that are (part of) an assignment RHS or return
-/// value — not ExprStmt discards — plus the `( -> CallExpr.Pos()` map this
-/// check needs to report where upstream does. Both come out of one walk;
-/// `call_node_starts` exists for checks that do not already walk the AST.
-fn assigned_call_positions(pass: &Pass<'_>) -> (HashSet<u32>, HashMap<u32, u32>) {
-    let mut out = HashSet::new();
-    let mut starts = HashMap::new();
-    for file in pass.files() {
-        preorder(NodeRef::File(file), |n| {
-            if let NodeRef::CallExpr(c) = n {
-                starts.insert(c.lparen.0 as u32, c.pos().0 as u32);
-            }
-            match n {
-                NodeRef::AssignStmt(a) => {
-                    for r in &a.rhs {
-                        if let Some(pos) = call_pos(r) {
-                            out.insert(pos);
-                        }
-                    }
-                }
-                NodeRef::ReturnStmt(r) => {
-                    for e in &r.results {
-                        if let Some(pos) = call_pos(e) {
-                            out.insert(pos);
-                        }
-                    }
-                }
-                NodeRef::ValueSpec(vs) => {
-                    for v in &vs.values {
-                        if let Some(pos) = call_pos(v) {
-                            out.insert(pos);
-                        }
-                    }
-                }
-                _ => {}
-            }
-            true
-        });
-    }
-    (out, starts)
-}
 
 /// Port of `typeutil.IsPointerToTypeWithName(typ, "testing.B")`.
 ///
@@ -141,7 +88,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let pure = pass
         .result_of::<purity::PurityResult>(purity::analyzer())
         .ok_or_else(|| "SA4017 requires the purity fact analyzer".to_string())?;
-    let (assigned, call_starts) = assigned_call_positions(pass);
     let in_fmt_test = pass.pkg().pkg_path == "fmt_test";
     let mut pending = Vec::new();
     // Upstream's SrcFuncs includes methods; guff's shared list may not.
@@ -155,14 +101,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 let InstrData::Call(Call { call, .. }) = func.instrs.get(iid) else {
                     continue;
                 };
-                let val = Value::Instr(iid);
-                if has_non_debug_referrer(referrers(func, val), func) {
-                    continue;
-                }
-                let pos = func.pos(iid).0 as u32;
-                if assigned.contains(&pos) {
-                    continue;
-                }
                 // Upstream requires a static callee with a type-checker object:
                 // interface invokes and anonymous functions are out of scope.
                 let Some(callee) = call_object(&ir.prog, call) else {
@@ -172,6 +110,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     continue;
                 }
                 if !pure.is_pure(&ir.prog, callee) {
+                    continue;
+                }
+                let val = Value::Instr(iid);
+                if plainly_used(func, val) || ir.view(fid).has_referrer(func, val) {
                     continue;
                 }
                 // Upstream's one hardcoded exemption: fmt's own benchmarks
@@ -188,14 +130,18 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 }
                 let name = short_call_name(&ir.prog, call).unwrap_or_default();
                 pending.push((
-                    call_starts.get(&pos).copied().unwrap_or(pos),
+                    func.pos(iid).0 as u32,
                     format!("{name} doesn't have side effects and its return value is ignored"),
                 ));
             }
         }
     }
+    // Remap only if we have findings: `call_node_starts` walks the AST.
+    let call_starts = (!pending.is_empty())
+        .then(|| guff_analysis::call_node_starts(pass))
+        .unwrap_or_default();
     for (pos, msg) in pending {
-        pass.reportf(pos, msg);
+        pass.reportf(call_starts.get(&pos).copied().unwrap_or(pos), msg);
     }
     Ok(None)
 }

@@ -3,6 +3,7 @@
 //! Port of go/ssa's `builder.go` (stmt part).
 
 use crate::builder::Builder;
+use crate::const_val::ArraySpelling;
 use crate::value::Value;
 use guff::ast::{
     Stmt, AssignStmt, DeclStmt, ReturnStmt, Decl, ValueSpec, IfStmt, ForStmt, DeferStmt, GoStmt,
@@ -766,6 +767,9 @@ impl<'a> Builder<'a> {
             InstrData::Defer(crate::instr::Defer { call: c }),
             s.defer_,
         );
+        // (Go: `createRecoverBlock(fn.source)`)
+        let source = self.func().source_func.unwrap_or(self.func_id);
+        self.prog.functions.get_mut(source).has_recover = true;
     }
 
     fn go_stmt(&mut self, s: &GoStmt) {
@@ -1235,6 +1239,7 @@ impl<'a> Builder<'a> {
                     }
                     let x = self.address(&as_.lhs[0], false);
                     let v = self.emit_extract(sel, r);
+                    self.emit_debug_ref(&as_.rhs[0], v, false);
                     x.store(self, v);
                     if as_.lhs.len() == 2 {
                         if as_.tok == Some(Token::DEFINE) {
@@ -1789,10 +1794,38 @@ impl<'a> Builder<'a> {
             if in_place_ok
                 && self.prog.mode.contains(crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS)
                 && loc.is_address()
-                && self.partial_array_in_place(cl, loc.typ())
+                && self.core_type_of(loc.typ()).is_some_and(|u| {
+                    !matches!(self.prog.type_arena.get(u), guff_types::TypeData::Interface(_))
+                })
             {
-                // x = [N]T{...} or x := [N]T{...} with fewer than N elements.
+                // honnef asks for the address of the location before anything
+                // else, which records a DebugRef for `x`: after lifting it
+                // names the value `x` has *before* the assignment, and keeps
+                // the φ that merges it alive (SA4009 then counts that φ as a
+                // use of the parameter it merges).
                 let addr = loc.address(self);
+                if !self.partial_array_in_place(cl, loc.typ()) {
+                    // The literal's value is the same one guff's copy yields.
+                    let mut rhs = self.expr(e);
+                    if cl.elts.is_empty() {
+                        let core = self.core_type_of(loc.typ());
+                        match core.map(|u| self.prog.type_arena.get(u)) {
+                            Some(guff_types::TypeData::Slice(_)) if !is_zero => {
+                                self.clear_slice_lit();
+                            }
+                            Some(guff_types::TypeData::Struct(_) | guff_types::TypeData::Array(_)) => {
+                                rhs = self.zero_of_empty_lit(cl, loc.typ(), is_zero);
+                            }
+                            _ => {}
+                        }
+                    }
+                    match sb {
+                        Some(sb) => sb.store(loc, rhs),
+                        None => loc.store(self, rhs),
+                    }
+                    return;
+                }
+                // x = [N]T{...} or x := [N]T{...} with fewer than N elements.
                 let lit = crate::lvalue::DebugExpr::of_composite_lit(cl);
                 match sb {
                     Some(sb) => {
@@ -1819,6 +1852,61 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// zero_of_empty_lit is the constant honnef's `compLit` stores for `x =
+    /// T{}` into a variable of type `loc_ty`: a zero of the variable's own type
+    /// for a struct. For an array it starts out with the core type of the
+    /// literal, which `emitConv` leaves alone if it is identical to the
+    /// variable's. (`is_zero`: nothing is stored, the variable has its zero.)
+    fn zero_of_empty_lit(
+        &mut self,
+        cl: &guff::ast::CompositeLit,
+        loc_ty: guff_types::TypeId,
+        is_zero: bool,
+    ) -> Value {
+        use guff_types::TypeData;
+        let zero = self.prog.emit_const(None, loc_ty);
+        let arena = &self.prog.type_arena;
+        let unnamed_array =
+            matches!(arena.get(guff_types::alias::unalias_readonly(arena, loc_ty)), TypeData::Array(_));
+        if let (false, true, Value::Const(id)) = (is_zero, unnamed_array, zero) {
+            let lit_ty = self.type_of(cl.id);
+            self.prog.constants.get_mut(id).array =
+                Some(match self.prog.type_arena.get(lit_ty) {
+                    TypeData::Array(_) => ArraySpelling::Literal(cl.id),
+                    _ => ArraySpelling::Named(lit_ty),
+                });
+        }
+        zero
+    }
+
+    /// clear_slice_lit stores the zero array into the backing array of `x =
+    /// []T{}`. honnef's `compLit` does so whenever the *location* is not known
+    /// to be zero (`final = zc`), although the array is fresh; SA4010 takes
+    /// that store for an alias of the slice and stays silent about appends to
+    /// it, while it reports them after `x := []T{}`.
+    fn clear_slice_lit(&mut self) {
+        // The literal was just built, so the nearest `Slice` is its own.
+        let block = self.block.expect("no current block");
+        let f = self.func();
+        let Some(slice) = f.blocks.get(block).instrs.iter().rev().find_map(|&id| {
+            match f.instrs.get(id) {
+                InstrData::Slice(s) => Some(s),
+                _ => None,
+            }
+        }) else {
+            return;
+        };
+        let array @ Value::Instr(alloc) = slice.x else {
+            return;
+        };
+        let InstrData::Alloc(a) = f.instrs.get(alloc) else {
+            return;
+        };
+        let typ = guff_types::pointer_elem(&self.prog.type_arena, a.typ);
+        let zero = self.prog.emit_const(None, typ);
+        self.emit_store(array, zero, guff::NO_POS);
+    }
+
     /// partial_array_in_place reports whether `assign` fills the array literal
     /// `cl` straight into a location of type `loc_ty`: an array (not slice)
     /// literal that lists at least one but not every element.
@@ -1836,13 +1924,9 @@ impl<'a> Builder<'a> {
     /// form), and doing that in place would keep the `Alloc` alive where
     /// honnef's is lifted. Slices and maps store a fresh value either way.
     ///
-    /// DEFERRED: a literal of type-parameter type (`t = T{g()}` or `ar =
-    /// T{g()}` with `T ~[3]int`), which honnef fills in place through
-    /// `CoreType(T)` (its `assign` exempts type parameters from the interface
-    /// check). `comp_lit` now builds such a literal through the core type,
-    /// but this check still reads the underlying types, so those copy. No
-    /// finding is known to differ: 2.16.0 and guff both report no SA4006 for
-    /// `ar := T{g()}; ar = T{1, 2, 3}` (golden `gosec-g602-typeparam-complit`).
+    /// A literal of type-parameter type (`t = T{g()}` with `T ~[3]int`) is
+    /// one through `CoreType(T)`; honnef's `assign` exempts type parameters
+    /// from the interface check.
     fn partial_array_in_place(
         &mut self,
         cl: &guff::ast::CompositeLit,
@@ -1850,16 +1934,18 @@ impl<'a> Builder<'a> {
     ) -> bool {
         use guff_types::TypeData;
         let lit_ty = self.type_of(cl.id);
-        let arena = &self.prog.type_arena;
-        if !matches!(arena.get(loc_ty.underlying(arena)), TypeData::Array(_)) {
+        let mut array_core = |ty| {
+            self.core_type_of(ty)
+                .filter(|&u| matches!(self.prog.type_arena.get(u), TypeData::Array(_)))
+        };
+        if array_core(loc_ty).is_none() {
             return false;
         }
-        let u = lit_ty.underlying(arena);
-        if !matches!(arena.get(u), TypeData::Array(_)) {
+        let Some(u) = array_core(lit_ty) else {
             return false;
-        }
+        };
         let n = cl.elts.len() as i64;
-        n > 0 && n != guff_types::array_len(arena, u)
+        n > 0 && n != guff_types::array_len(&self.prog.type_arena, u)
     }
 
     /// comp_lit emits code to initialize the aggregate at address `addr` from
