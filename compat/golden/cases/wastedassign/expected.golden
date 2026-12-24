@@ -46,3 +46,43 @@ branch/branch.go:72:4:wastedassign::assigned to offset, but never used afterward
 branch/branch.go:100:4:wastedassign::assigned to x, but reassigned without using the value
 branch/branch.go:129:5:wastedassign::assigned to x, but never used afterwards
 branch/branch.go:157:5:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:38:3:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:50:4:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:85:4:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:100:2:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:116:2:wastedassign::assigned to s, but never used afterwards
+shapes/shapes.go:126:5:wastedassign::assigned to b, but never used afterwards
+shapes/shapes.go:133:3:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:139:2:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:150:6:wastedassign::assigned to x, but reassigned without using the value
+shapes/shapes.go:153:6:wastedassign::assigned to y, but reassigned without using the value
+shapes/shapes.go:171:3:wastedassign::assigned to x, but reassigned without using the value
+shapes/shapes.go:178:6:wastedassign::assigned to i, but reassigned without using the value
+shapes/shapes.go:193:7:wastedassign::assigned to v, but never used afterwards
+shapes/shapes.go:212:3:wastedassign::assigned to y, but never used afterwards
+shapes/shapes.go:229:3:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:235:3:wastedassign::assigned to p, but never used afterwards
+shapes/shapes.go:255:2:wastedassign::assigned to n, but reassigned without using the value
+shapes/shapes.go:266:2:wastedassign::assigned to v, but never used afterwards
+shapes/shapes.go:272:2:wastedassign::assigned to w, but never used afterwards
+shapes/shapes.go:306:3:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:322:2:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:339:3:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:364:4:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:395:3:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:423:3:wastedassign::assigned to i, but reassigned without using the value
+shapes/shapes.go:442:3:wastedassign::assigned to x, but reassigned without using the value
+shapes/shapes.go:450:3:wastedassign::assigned to i, but reassigned without using the value
+shapes/shapes.go:462:6:wastedassign::assigned to n, but never used afterwards
+shapes/shapes.go:481:6:wastedassign::assigned to y, but never used afterwards
+shapes/shapes.go:489:6:wastedassign::assigned to y, but reassigned without using the value
+shapes/shapes.go:489:25:wastedassign::assigned to y, but reassigned without using the value
+shapes/shapes.go:498:3:wastedassign::assigned to y, but reassigned without using the value
+shapes/shapes.go:500:16:wastedassign::assigned to y, but reassigned without using the value
+shapes/shapes.go:519:3:wastedassign::assigned to x, but reassigned without using the value
+shapes/shapes.go:529:6:wastedassign::assigned to x, but reassigned without using the value
+shapes/shapes.go:536:2:wastedassign::assigned to x, but reassigned without using the value
+shapes/shapes.go:544:2:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:572:4:wastedassign::assigned to y, but reassigned without using the value
+shapes/shapes.go:584:4:wastedassign::assigned to y, but reassigned without using the value
+shapes/shapes.go:595:5:wastedassign::assigned to y, but reassigned without using the value

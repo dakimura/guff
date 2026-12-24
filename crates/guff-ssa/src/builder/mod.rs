@@ -383,9 +383,36 @@ pub fn file_before_go122(file_version: &str, pkg_version: &str) -> bool {
 /// functions present in the package's own syntax.
 pub fn build_package(prog: &mut Program, pkg_id: PackageId, files: &[File]) {
     // Build every function declared in syntax (package-level funcs and methods).
+    build_declared_functions(prog, pkg_id, files, |_| true);
+
+    // Build the synthesized package initializer.
+    build_package_init(prog, pkg_id, files);
+
+    // Build any instances/wrappers created on demand during the passes above.
+    prog.drain_build_queue();
+
+    // go/ssa runs sanityCheckPackage over the whole package under
+    // SanityCheckFunctions; we check the whole program's functions.
+    if prog.mode.contains(BuilderMode::SANITY_CHECK_FUNCTIONS) {
+        crate::sanity::sanity_check(prog);
+    }
+}
+
+/// The declared-function half of [`build_package`]: builds every top-level
+/// `FuncDecl` for which `wanted` holds, with the literals inside it. The
+/// package initializer and the queued instances and wrappers are the caller's.
+pub(crate) fn build_declared_functions(
+    prog: &mut Program,
+    pkg_id: PackageId,
+    files: &[File],
+    wanted: impl Fn(&FuncDecl) -> bool,
+) {
     for file in files {
         for decl in &file.decls {
             if let Decl::FuncDecl(fd) = decl {
+                if !wanted(fd) {
+                    continue;
+                }
                 let fid = prog
                     .info
                     .defs
@@ -401,18 +428,6 @@ pub fn build_package(prog: &mut Program, pkg_id: PackageId, files: &[File]) {
                 }
             }
         }
-    }
-
-    // Build the synthesized package initializer.
-    build_package_init(prog, pkg_id, files);
-
-    // Build any instances/wrappers created on demand during the passes above.
-    prog.drain_build_queue();
-
-    // go/ssa runs sanityCheckPackage over the whole package under
-    // SanityCheckFunctions; we check the whole program's functions.
-    if prog.mode.contains(BuilderMode::SANITY_CHECK_FUNCTIONS) {
-        crate::sanity::sanity_check(prog);
     }
 }
 

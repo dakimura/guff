@@ -18,9 +18,11 @@ use guff_ssa::function::Function;
 use guff_ssa::ids::{BlockId, InstrId};
 use guff_ssa::instr::{Alloc, InstrData};
 use guff_ssa::mode::BuilderMode;
-use guff_ssa::ssautil::build_package_for_analysis;
+use guff_ssa::ssautil::build_functions_for_analysis;
 use guff_ssa::value::Value;
 use guff_types::ObjectId;
+
+use crate::wastedassign_candidates::candidate_decls;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WastedReason {
@@ -160,7 +162,7 @@ fn for_loop_var_body_incdec_lines(pass: &Pass<'_>) -> HashSet<i64> {
     out
 }
 
-fn unparen(expr: &Expr) -> &Expr {
+pub(crate) fn unparen(expr: &Expr) -> &Expr {
     match expr {
         Expr::ParenExpr(p) => unparen(&p.x),
         other => other,
@@ -875,19 +877,23 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     if pass.pkg().ill_typed {
         return Ok(None);
     }
+    let candidates = candidate_decls(pass);
+    if candidates.is_empty() {
+        return Ok(None);
+    }
     let artifacts = pass
         .pkg()
         .type_artifacts
         .as_ref()
         .ok_or_else(|| "wastedassign requires type artifacts (load with types mode)".to_string())?
-        .snapshot();
-    let built = build_package_for_analysis(
+        .snapshot_for_ssa();
+    let built = build_functions_for_analysis(
         artifacts,
         pass.files(),
         pass.fset().clone(),
         BuilderMode::NAIVE_FORM,
-        Default::default(),
         &guff_analysis::code::module_go_version(pass),
+        |fd| candidates.contains(&fd.name.id),
     )
     .map_err(|e| format!("wastedassign: {e}"))?;
 
