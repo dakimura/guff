@@ -562,3 +562,55 @@ func makeOfTypeParameter[S ~[]int]() {
 		n = 1
 	}
 }
+
+// Each iteration sets `y` afresh on the way into the clause.
+func typeSwitchInRange(vs []any) {
+	for _, v := range vs {
+		switch y := v.(type) {
+		case int:
+			use(y)
+			y = 5
+		case string:
+			use(y)
+		}
+	}
+}
+
+func typeSwitchInFor(v any) {
+	for cond() {
+		switch y := v.(type) {
+		case int:
+			use(y)
+			y = 5
+		}
+	}
+}
+
+func typeSwitchInEndlessFor(v any) {
+	for {
+		switch y := v.(type) {
+		case int:
+			use(y)
+			if cond() {
+				y = 5
+				continue
+			}
+			use(num())
+		default:
+			return
+		}
+	}
+}
+
+// The inner loop does carry the value.
+func loopInTypeSwitch(v any) {
+	for cond() {
+		switch y := v.(type) {
+		case int:
+			for cond() {
+				use(y)
+				y = 5
+			}
+		}
+	}
+}

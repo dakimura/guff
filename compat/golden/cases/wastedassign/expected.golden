@@ -83,3 +83,6 @@ shapes/shapes.go:519:3:wastedassign::assigned to x, but reassigned without using
 shapes/shapes.go:529:6:wastedassign::assigned to x, but reassigned without using the value
 shapes/shapes.go:536:2:wastedassign::assigned to x, but reassigned without using the value
 shapes/shapes.go:544:2:wastedassign::assigned to x, but never used afterwards
+shapes/shapes.go:572:4:wastedassign::assigned to y, but reassigned without using the value
+shapes/shapes.go:584:4:wastedassign::assigned to y, but reassigned without using the value
+shapes/shapes.go:595:5:wastedassign::assigned to y, but reassigned without using the value

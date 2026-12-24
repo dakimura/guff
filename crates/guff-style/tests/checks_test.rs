@@ -12258,6 +12258,9 @@ fn wastedassign_reports_every_shape_the_prefilter_decides() {
             (529, "assigned to x, but reassigned without using the value".to_string()),
             (536, "assigned to x, but reassigned without using the value".to_string()),
             (544, "assigned to x, but never used afterwards".to_string()),
+            (572, "assigned to y, but reassigned without using the value".to_string()),
+            (584, "assigned to y, but reassigned without using the value".to_string()),
+            (595, "assigned to y, but reassigned without using the value".to_string()),
         ],
         "{got:?}"
     );

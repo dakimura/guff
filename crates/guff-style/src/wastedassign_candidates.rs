@@ -435,8 +435,7 @@ impl<'a, 'p> Scan<'a, 'p> {
         let first = self.index_of(obj, 0);
         let mut of_obj = self.mentions[first..].iter().take_while(|m| m.obj == obj);
         let Some(declared) = of_obj.clone().find(|m| m.kind == Kind::Declared) else {
-            // A type switch's variable: each clause has an object of its own,
-            // which no identifier declares.
+            // A type switch's variable: see [`Scan::is_declared`].
             return false;
         };
         let above = self.names.partition_point(|&(n, p, _)| (n, p) <= (s.id.name.as_str(), pos));
@@ -488,7 +487,7 @@ impl<'a, 'p> Scan<'a, 'p> {
     /// first stretch with a mention says.
     fn flows_to_read(&self, s: &StoreSite<'_>, at: usize) -> bool {
         let Mention { obj, pos, .. } = self.mentions[at];
-        if self.has_constant_len(obj) {
+        if self.has_constant_len(obj) || !self.is_declared(obj) {
             return false;
         }
         // `x, x = 1, 2` stores twice, the first time for nothing.
@@ -626,6 +625,17 @@ impl<'a, 'p> Scan<'a, 'p> {
             }
         }
         false
+    }
+
+    /// Whether an identifier declares `obj`. None does for a type switch's
+    /// variable: each clause has an object of its own, set on the way into the
+    /// clause. A loop around the switch does not carry the value to the reads
+    /// in the next iteration, and no mention says so.
+    fn is_declared(&self, obj: ObjectId) -> bool {
+        self.mentions[self.index_of(obj, 0)..]
+            .iter()
+            .take_while(|m| m.obj == obj)
+            .any(|m| m.kind == Kind::Declared)
     }
 
     /// Whether `len(obj)` is a constant, and so mentions the variable without
