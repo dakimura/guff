@@ -1,0 +1,26 @@
+# Golden case: what gosec's taint engine may skip. A rule with no sink call in
+# the package reports nothing (upstream's hasSinkCalls), and guff builds the
+# call graph only when a sink's answer depends on the callers. One package per
+# answer: no sink, sinks settled in place, sinks that need the graph, and an
+# interface sink in the second file. `creds` is G101's pattern/entropy pair.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G101
+        - G702
+        - G705
+        - G706
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

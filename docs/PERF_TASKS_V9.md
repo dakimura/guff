@@ -4433,6 +4433,38 @@ wall は誤差内です（1.3〜3.6 秒の run で ±6%、向きもそろわな�
 
 **残り（2026-12-25 に解消。補助走査と、それを根拠にした上の条件 1 の前半は消しました。COMPAT-HARDENING の同日の項）**: AST の補助走査（`ast_value_is_read_before_redef`）が本物の報告を隠しています。`panic` の直前の代入、全節が `return` する switch の前、`len(配列)` だけの読み、本体が `return` する `for x = range` の 4 形で、上流は報告しますが guff は報告しません（以前から。`shapes.go` では同名の変数で補助走査を外して測っています）。補助走査の理由は「NAIVE_FORM が Load を出さないことがある」で、今も要るかは未確認です。
 
+### V9-122 — gosec の call graph は、要るパッケージでだけ作る（**完了 / 2026-12-25。cert-manager の repo config で instructions −39%・CPU −44%・wall −29%・peak RSS −44%、gosec だけの config で gitea −19%・loki −16%**）
+
+gosec の taint ルール（G120・G702〜G706・G710）は CHA の call graph を共有します。guff はこれを毎パッケージで作っていました。高いのは `ssautil.AllFunctions` で、全 runtime type のメソッド集合と wrapper を組みます。gitea の gosec の CPU の約 36% でした。
+
+**直し方**（`gosec_taint.rs`）:
+1. sink の呼び出しが 1 つも無いルールは走らせない。上流 v2.30.0 の `hasSinkCalls` の移植です。sink 探しは、全ルールぶんを 1 回の走査にまとめました。
+2. graph を読む箇所は `is_parameter_tainted` だけです。各ルールをまず graph 無しで走らせ、そこに着かなければ答えは graph に依存しないので確定します。着いたら、そのルールの結果を捨てて graph 付きでやり直します。上流には無い絞り込みです。
+3. G101 は、名前が一致しない文字列で zxcvbn のエントロピーを先に計算していました。どちらも純粋関数なので、正規表現を先にしました。
+
+一時カウンタで数えたパッケージ数（gosec だけの config）:
+
+| repo | 全体 | sink あり | graph が要る |
+|---|---|---|---|
+| gitea | 407 | 105 | 58 |
+| cert-manager | 221 | 32 | 17 |
+| loki | 409 | 139 | 79 |
+| minio | 86 | 32 | 23 |
+
+**実測**（release 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| cert-manager（repo） | 111.5G → 68.1G（−39.0%） | −43.6% | 14.1s → 7.9s | 2.28s → 1.61s | 1,620 → 915 MiB |
+| cert-manager（gosec だけ） | 90.1G → 44.0G（−51.2%） | −58.7% | 10.7s → 4.3s | 1.95s → 1.28s | 1,560 → 779 MiB |
+| gitea（同） | 101.5G → 82.1G（−19.1%） | −23.9% | 9.6s → 7.1s | 2.72s → 2.45s | 1,311 → 1,245 MiB |
+| loki（同） | 151.7G → 127.1G（−16.2%） | −18.4% | 19.1s → 15.4s | 4.18s → 3.81s | 1,819 → 1,730 MiB |
+| k9s（repo） | 76.7G → 73.2G（−4.6%） | −6.0% | −5.7% | −3.5% | −4.0% |
+
+**同一性**: corpus 127 repo、gosec だけ・`uniq-by-line: false` で 73,112 件が一致（位置と文言を並べ替えて比較）。既定の uniq では loki と k9s が run ごとに変わりますが、main 同士でも変わる G602 の 2 件のどちらが残るかだけです。golden `gosec-taint-precheck`（12 件、上流 2.16.0）を足しました。
+
+**残り**: graph が要るパッケージの費用（`all_functions` と `CallGraph::build`）はそのままです。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

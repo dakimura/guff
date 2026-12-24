@@ -71,19 +71,7 @@ pub(crate) fn check_ssa_analyzers(
     };
 
     let src_funcs = collect_src_funcs_with_methods(&built.prog, built.pkg);
-    // `cha.CallGraph`'s node set, which the taint engine reads directly: a
-    // method of an unexported type that is never boxed into an interface is
-    // not in it, and so never learns taint from its callers. Computed here
-    // because it needs `&mut Program` (it may build methods on demand) while
-    // the analyzers below want `&Program`.
-    let reachable: HashSet<FuncId> = if taint_rules.is_empty() {
-        HashSet::new()
-    } else {
-        guff_ssa::ssautil::all_functions(&mut built.prog)
-            .into_iter()
-            .collect()
-    };
-    // G118 first, and it alone takes `&mut Program`: `types.Identical` has to
+    // G118 first: it takes `&mut Program`, because `types.Identical` has to
     // compute an interface's type set, which the arena caches in place.
     if want_g118 {
         crate::gosec_g118::collect_g118(&mut built.prog, &src_funcs, pending);
@@ -107,8 +95,9 @@ pub(crate) fn check_ssa_analyzers(
     if want_g407 {
         crate::gosec_g407::collect_g407(prog, &src_funcs, pending);
     }
-    // G702 / G703 / G706 / G710 share one engine and one call graph.
-    crate::gosec_taint::collect_taint(&mut built.prog, &src_funcs, reachable, &taint_rules, pending);
+    // The taint rules share one engine and one call graph. Last, because the
+    // graph needs `&mut Program`: it may build methods on demand.
+    crate::gosec_taint::collect_taint(&mut built.prog, &src_funcs, &taint_rules, pending);
 }
 
 /// `buildssa.SrcFuncs`: the functions of this package that came from syntax,
