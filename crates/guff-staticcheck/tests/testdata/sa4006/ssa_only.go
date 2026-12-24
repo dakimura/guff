@@ -395,3 +395,171 @@ func pureCalls() {
 	y = pure(5)
 	use(y, &y)
 }
+
+// --- `_ = &x` stores the address, so `x` stays in memory from there on
+
+func blankAddr() {
+	x := num()
+	_ = &x
+}
+
+func blankAddrVar() {
+	x := num()
+	var _ = &x
+	y := num()
+	var _ *int = (&y)
+}
+
+func blankAddrTuple() {
+	_, err := two()
+	_ = &err
+	a, b := num(), num()
+	_, _ = &a, &b
+}
+
+func blankAddrAfterRead() {
+	x := num()
+	use(x)
+	x = num()
+	_ = &x
+}
+
+func blankAddrOverwritten() {
+	x := num() // not reported: nothing loads `x`, so it is never lifted
+	x = num()
+	_ = &x
+}
+
+func blankAddrSplit() {
+	x := num() // reported
+	x = num()
+	use(x)
+	_ = &x
+	x = num() // in memory by now
+}
+
+func blankAddrBranch() {
+	x := num() // reported
+	x = num()
+	use(x)
+	if cond() {
+		_ = &x
+		x = num()
+	} else {
+		x = num()
+	}
+}
+
+func blankAddrLoop() {
+	x := num()
+	for cond() {
+		use(x)
+		x = num()
+		_ = &x
+	}
+	x = num()
+}
+
+func blankAddrParam(a int) {
+	a = num()
+	_ = &a
+}
+
+func blankAddrParamRead(a int) {
+	a = num()
+	use(a)
+	_ = &a
+}
+
+func blankAddrResult() (r int) {
+	r = num()
+	_ = &r
+	r = num()
+	return 1
+}
+
+func blankAddrOther() {
+	x := num()
+	_ = &x
+	y := num() // reported
+	y = num()
+	use(y)
+	y = num() // reported
+}
+
+func blankAddrField() {
+	t := T{f: 1}
+	_ = &t.f
+	t = T{f: 2}
+	p := ptr()
+	_ = &p.f
+	p = ptr() // reported
+}
+
+func blankAddrClosure() {
+	x := num()
+	func() {
+		y := num()
+		_ = &y
+		_ = &x
+		y = num()
+	}()
+	x = num()
+}
+
+func blankAddrGeneric[E any](e E) {
+	x := e
+	_ = &x
+	x = e
+	e = x // reported
+}
+
+func blankAddrRange(xs []int) {
+	for i, v := range xs {
+		_ = &i
+		v = num()
+		_ = &v
+	}
+}
+
+func blankAddrUnreachable() {
+	x := num() // reported
+	return
+	_ = &x
+}
+
+func blankAddrAppend() {
+	x := []int{}
+	x = append(x, 1)
+	_ = &x
+	y := []int{}
+	y = append(y, 1)
+	use(len(y))
+	y = append(y, 2)
+	_ = &y
+}
+
+func blankAddrPure() {
+	x := pure(1)
+	_ = &x
+	x = pure(2)
+	_ = &x
+	y := pure(3) // reported
+	y = pure(4)
+	use(y)
+	_ = &y
+}
+
+// What is read from `x` is not the value stored to it: `a` is used, the copy
+// in `y` is not.
+func blankAddrCopy(a int) {
+	x := a
+	_ = &x
+	y := x // reported
+	y = num()
+	use(a, x, y)
+	b := []int{}
+	b = append(b, 1)
+	_ = &b
+	use(b)
+}

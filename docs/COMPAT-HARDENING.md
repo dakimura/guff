@@ -41117,17 +41117,18 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **欠陥**: 4 つの check は、`_ = x` や、後で上書きされる値などを AST の近似で補っていた（識別子の後ろに読みがあるか、枝が必ず上書きするか、代入された呼び出しは除外、など）。近似は guff-ssa（go/ssa の形）と honnef の go/ir の差を埋めるためのものだったが、本物の報告も隠していた。乱数の Go プログラムでは、上流 9,119 行のうち SA4006 が 1,072 件、SA4009 が 231 件、SA4017 が 175 件不足していた。
 - **修正**: 近似を全部消し、`guff-ssa` に `irview` を足した。共有の IR は変えずに、関数ごとに「go/ir ならこうなる」という見え方を作る。直接の使用がある値では作らない（`plainly_used`）。
   - 部分的な lift（`liftable`）: 途中で脱出する変数を、脱出の手前までレジスタにする。1 ラウンド目は、共有 IR が消した「アドレスを変数へ入れる Store」も脱出と数える。
-  - 役に立たない φ（`simplifyPhis`）: 置き換えた φ も使用として残る。共有 IR の lift が捨てた分は `Function::useless_phi_uses` に記録する。死んだ φ はラウンドごとに消す。
+  - 役に立たない φ（`simplifyPhis`）: 置き換えた φ も使用として残る。共有 IR の lift が捨てた分は `LiftNotes::useless_phi_uses` に記録する。死んだ φ はラウンドごとに消す。
   - `BlankStore`: builder が `blank_store` 付きの `DebugRef` を出す（buildir だけ）。go/ssa の移植は `DebugRef` を読み飛ばすので影響しない。
     `DebugRef` は SA4006 か SA4031 が有効なときしか出していなかったので、4 check のどれかが有効なら出すようにした（SA4017 だけの golden `staticcheck-sa4017-blankstore` が見つけた）。
   - どこからも指されなくなった `new(T)`／`&T{}` のセルは値ごと消える。
   - φ の辺の定数は型も比べる。Go では型の比較がポインタなので、`[3]int` は書いた場所ごとに別の型（`ArraySpelling`）。
 - **guff-ssa も揃えた点**: 死んだコードや range-over-func の本体の `defer` でも名前付き結果をメモリに残す（`has_recover`）。`x = T{…}` は先に `x` のアドレスの DebugRef を出す。既存の変数への `[]T{}` は配列にゼロを書く。型パラメータ型の部分配列リテラルも in-place で埋める（以前の DEFERRED を解消）。`select` の受信式に DebugRef を付ける。
 - **測定**: 乱数で作った 11 セットで、上流 2.16.0 の約 14.8 万行と比べ、4 check の差は SA4006 の不足 1 件だけ（下の残差）。空リテラルの型の組み合わせ（24 種 × 15 形）は 389 件すべて一致。
-- **golden**: `staticcheck-sa4006-ssa-only`（64 keys）。main は 27 件不足・9 件余分。
+- **`_ = &x`**（PR のレビューで見つかった退行）: go/ir の `BlankStore` は `x` をメモリに残すが、共有 IR は go/ssa と同じく `x` を lift するので、上流が 0 件のコードに SA4006・SA4009・SA4010 が出ていた。この文がある関数だけ、`x` を残して lift した本体をもう 1 つ持ち（`LiftNotes::blank_cells_kept`）、view はそこから作る。`plainly_used` の近道も、この関数では使わない（`x` を読んだ値と、`x` に入れた値を同じと見てしまう）。
+  この形を多く混ぜた乱数 2 セット（上流 79,494 行）で、4 check の差は SA4006 の不足 1 件（下の残差と同じ形）。直す前は 1 セット目だけで、余分が SA4006 1,123・SA4009 266・SA4017 46、不足が SA4006 34。corpus にはこの形が単独では無いので、corpus では見えない。
+- **golden**: `staticcheck-sa4006-ssa-only`（76 keys）。`_ = &x` を足す前の 64 keys では、main は 27 件不足・9 件余分。
 - **corpus**（127 repo、SSA を使う 16 linter）: 消えた報告は無く、8 repo で 39 件増えた（vault 23、minio 6、lnd 3 など）。増えた行のある全パッケージで、4 check の結果は上流と全件一致した。
 - **費用**（staticcheck ほか 5 linter、`--no-cache`）: 命令数は nats-server で +2%、prometheus と minio は ±0.5% 以内。peak RSS は nats-server で +1〜3%、minio で +3〜4%。view を全部持ち続けると nats-server で +5〜7% だったので、直近 8 件だけ持つ。
 - **残差**
   - SA4006: 別々に書かれた `*int` 型の変数の間を `nil` が移ると、上流は型が違うと見て φ を残す（1 件）。guff は同じ型と見る。
-  - `_ = &x` のように、変数のアドレスを直接 `_` に入れる形は扱っていない（共有 IR が `x` を lift してしまう。読んだだけで未計測）。
   - 乱数で見えた別の check の差（未着手）: unusedwrite の余分（`x := [3]int{1}`）、generic での SA4004・SA9001、SA4008 が少数、`m` が後で捕捉される nil map への代入（SA5000）の不足。

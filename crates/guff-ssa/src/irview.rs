@@ -15,21 +15,20 @@
 //!    the φ itself) is replaced by that value: in `for { x = x }` the `x` read
 //!    in the loop *is* the `x` from before it, with that value's uses. The φ
 //!    stays behind as one of them, even if nothing ever read it; `lift` notes
-//!    those it drops in [`Function::useless_phi_uses`].
+//!    those it drops in [`LiftNotes::useless_phi_uses`].
 //! 3. **Blank stores**. `_ = x` is a use in go/ir and nothing at all in
-//!    go/ssa. The builder leaves a [`DebugRef`] marked `blank_store`.
+//!    go/ssa. The builder leaves a [`DebugRef`] marked `blank_store`. The `x`
+//!    of a `_ = &x` escapes there; `lift` keeps a second body for the view of
+//!    such a function, [`LiftNotes::blank_cells_kept`].
 //!
 //! [`IrView`] answers use questions as go/ir would without touching the shared
 //! IR: a function that needs a split gets a lifted copy, everything else is a
 //! small table over the original. Instruction ids of the original stay valid
 //! in the copy.
-//!
-//! Not covered: the address of a variable stored to `_` (`_ = &x`), which
-//! does not keep the shared IR from lifting `x`.
 
 use crate::arena::ArenaId;
 use crate::dom::DomFrontier;
-use crate::function::Function;
+use crate::function::{Function, LiftNotes};
 use crate::hash::{HashMap, HashSet};
 use crate::ids::{BlockId, ConstId, FuncId, InstrId};
 use crate::instr::{Alloc, DebugRef, InstrData, Phi, Store, UnOp};
@@ -42,7 +41,7 @@ use guff_types::TypeId;
 
 /// See the module documentation.
 pub struct IrView {
-    /// The function after go/ir's partial lifting, when that changes it.
+    /// The function after go/ir's lifting, when that differs from go/ssa's.
     split: Option<Box<Function>>,
     /// Expression node id → value, for `split` only.
     exprs: HashMap<u32, Value>,
@@ -53,7 +52,8 @@ pub struct IrView {
 impl IrView {
     pub fn build(prog: &Program, fid: FuncId) -> Self {
         let orig = prog.functions.get(fid);
-        let mut split: Option<Box<Function>> = None;
+        let kept = orig.lift_notes.as_ref().and_then(|n| n.blank_cells_kept.as_deref());
+        let mut split: Option<Box<Function>> = kept.map(|f| Box::new(copy_body(f)));
         // `for lift(f) {}`: a split leaves an Alloc that later rounds may
         // split again. Every round lifts at least one Alloc completely.
         let mut first = true;
@@ -95,7 +95,7 @@ impl IrView {
         self.split.as_deref().unwrap_or(orig)
     }
 
-    /// Whether go/ir's partial lifting changed the function, so expressions
+    /// Whether go/ir's lifting gives another function than go/ssa's, so expressions
     /// have to be resolved with [`Self::value_for_expr`] instead of the
     /// package-wide index.
     pub fn is_split(&self) -> bool {
@@ -122,7 +122,7 @@ impl IrView {
     /// `len(*v.Referrers()) != 0`.
     pub fn has_referrer(&self, orig: &Function, v: Value) -> bool {
         let f = self.func(orig);
-        f.useless_phi_uses.as_ref().is_some_and(|u| u.contains(&v))
+        f.lift_notes.as_ref().is_some_and(|n| n.useless_phi_uses.contains(&v))
             || refs(f, v).iter().any(|&r| match f.instrs.get(r) {
                 InstrData::DebugRef(d) => d.blank_store,
                 _ => true,
@@ -133,7 +133,13 @@ impl IrView {
 /// Whether instruction `r` of the original function is in every view of it, with
 /// the operands it has: it is not one lifting removes, nor a φ. A value with
 /// such a referrer has a use, and no view needs to be built to say so.
+///
+/// Nothing is said of a function with a `_ = &x`: there the view may read `x`
+/// from memory where the original has the value stored to it.
 pub fn survives(orig: &Function, r: InstrId) -> bool {
+    if orig.lift_notes.as_ref().is_some_and(|n| n.blank_cells_kept.is_some()) {
+        return false;
+    }
     match orig.instrs.get(r) {
         InstrData::Phi(_) => false,
         InstrData::DebugRef(d) => d.blank_store,
@@ -169,7 +175,7 @@ fn refs(f: &Function, v: Value) -> &[InstrId] {
 }
 
 /// A copy of what lifting and its readers need of `f`.
-fn copy_body(f: &Function) -> Function {
+pub(crate) fn copy_body(f: &Function) -> Function {
     let mut c = Function::new(f.name.clone(), f.parent, f.pkg);
     c.signature = f.signature;
     c.object = f.object;
@@ -177,7 +183,9 @@ fn copy_body(f: &Function) -> Function {
     c.blocks = f.blocks.clone();
     c.named_results = f.named_results.clone();
     c.has_recover = f.has_recover;
-    c.useless_phi_uses = f.useless_phi_uses.clone();
+    c.lift_notes = f.lift_notes.as_ref().filter(|n| !n.useless_phi_uses.is_empty()).map(|n| {
+        Box::new(LiftNotes { useless_phi_uses: n.useless_phi_uses.clone(), blank_cells_kept: None })
+    });
     c.instr_pos = f.instr_pos.clone();
     c.referrers = f.referrers.clone();
     c
@@ -642,7 +650,7 @@ fn lift_whole(consts: &mut Consts, f: &mut Function, allocs: &[InstrId]) {
         }
         f.blocks.get_mut(b).instrs = kept;
     }
-    for v in f.useless_phi_uses.iter_mut().flat_map(|u| u.iter_mut()) {
+    for v in f.lift_notes.iter_mut().flat_map(|n| n.useless_phi_uses.iter_mut()) {
         while let Some(&to) = subst.get(v) {
             *v = to;
         }

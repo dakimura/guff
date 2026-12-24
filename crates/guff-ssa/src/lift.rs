@@ -18,6 +18,12 @@ use guff::token::Token;
 /// Returns `true` if any Alloc was lifted. The CFG is never changed, so
 /// the dominator tree built before lifting stays valid.
 /// (Go: `lift`)
+///
+/// go/ssa, whose shape this gives the function, emits nothing for `_ = &x`, and
+/// `x` becomes a register. In go/ir the `BlankStore` keeps `x` in memory, which
+/// cannot be told once its cell is gone. For a buildir program such a function
+/// is therefore lifted a second time with those cells left alone, for
+/// [`crate::irview`] to start from.
 pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     let f = prog.functions.get_mut(func_id);
     if f.blocks.is_empty() {
@@ -25,6 +31,33 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     }
 
     f.compute_referrers();
+    if prog.mode.contains(crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS)
+        && blank_stores_a_cell(f)
+    {
+        let mut other = Box::new(crate::irview::copy_body(f));
+        std::mem::swap(prog.functions.get_mut(func_id), &mut *other);
+        lift_cells(prog, func_id, true);
+        std::mem::swap(prog.functions.get_mut(func_id), &mut *other);
+        prog.functions.get_mut(func_id).lift_notes.get_or_insert_default().blank_cells_kept = Some(other);
+    }
+    lift_cells(prog, func_id, false)
+}
+
+/// Whether the function has a `_ = &x` on a variable or `new(T)` itself.
+fn blank_stores_a_cell(f: &Function) -> bool {
+    f.live_blocks().any(|(_, block)| {
+        block.instrs.iter().any(|&id| match f.instrs.get(id) {
+            InstrData::DebugRef(d) if d.blank_store => {
+                matches!(d.x, Value::Instr(x) if matches!(f.instrs.get(x), InstrData::Alloc(_)))
+            }
+            _ => false,
+        })
+    })
+}
+
+/// `keep_blank`: a cell whose address is stored to `_` is not lifted.
+fn lift_cells(prog: &mut Program, func_id: FuncId, keep_blank: bool) -> bool {
+    let f = prog.functions.get_mut(func_id);
     let df = DomFrontier::build(f);
 
     let mut instr_to_block = HashMap::default();
@@ -67,7 +100,7 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
                 if has_recover && f.named_results.contains(&Value::Instr(instr_id)) {
                     continue;
                 }
-                if lift_alloc(f, prune, &prog.type_arena, &df, instr_id, &instr_to_block, &mut new_phis) {
+                if lift_alloc(f, prune, keep_blank, &prog.type_arena, &df, instr_id, &instr_to_block, &mut new_phis) {
                     if let InstrData::Alloc(alloc) = f.instrs.get_mut(instr_id) {
                         alloc.index = num_allocs;
                         num_allocs += 1;
@@ -100,7 +133,7 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
             .filter(|v| !matches!(v, Value::Const(_)))
             .collect();
         if !uses.is_empty() {
-            prog.functions.get_mut(func_id).useless_phi_uses = Some(Box::new(uses));
+            prog.functions.get_mut(func_id).lift_notes.get_or_insert_default().useless_phi_uses = uses;
         }
     }
 
@@ -240,6 +273,7 @@ struct NewPhi {
 fn lift_alloc(
     f: &mut Function,
     prune: bool,
+    keep_blank: bool,
     type_arena: &guff_types::TypeArena,
     df: &DomFrontier,
     alloc_id: InstrId,
@@ -265,7 +299,7 @@ fn lift_alloc(
             InstrData::UnOp(u) if u.op == Token::MUL => {
                 load_blocks.push(*instr_to_block.get(&instr_id).expect("block not found"));
             }
-            InstrData::DebugRef(_) => {}
+            InstrData::DebugRef(d) if !(keep_blank && d.blank_store) => {}
             _ => return false,
         }
     }

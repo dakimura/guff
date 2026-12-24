@@ -91,6 +91,18 @@ pub struct FreeVar {
     pub outer: Value,
 }
 
+/// What go/ir's lifting has that [`crate::lift::lift`], which follows go/ssa's,
+/// drops; [`crate::irview`] reads it.
+#[derive(Default)]
+pub struct LiftNotes {
+    /// Values a useless φ stood for when `lift` removed it: go/ir keeps the φ
+    /// and with it a use of the value.
+    pub useless_phi_uses: Vec<Value>,
+    /// The body with every `x` of a `_ = &x` still in memory; only for a
+    /// function with such a statement.
+    pub blank_cells_kept: Option<Box<Function>>,
+}
+
 // One per SSA function, ~56k on prometheus `./...` (most of them external
 // stubs with no body). `syntax_range` (320 B) and `subst` (144 B) are boxed:
 // only yield functions and generic instances set them (PERF_TASKS_V9 §V9-7).
@@ -194,10 +206,9 @@ pub struct Function {
     /// named results then stay in memory. (Go: `Function.Recover != nil`, set
     /// by `createRecoverBlock(fn.source)`; guff does not build the block.)
     pub has_recover: bool,
-    /// Values a useless φ stood for when `lift` removed it: go/ir keeps the φ
-    /// and with it a use of the value (see [`crate::irview`]). Filled only
-    /// under [`crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS`].
-    pub useless_phi_uses: Option<Box<Vec<Value>>>,
+    /// What `lift` notes for [`crate::irview`], when there is anything. Filled
+    /// only under [`crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS`].
+    pub lift_notes: Option<Box<LiftNotes>>,
     /// The function's syntax is older than go1.22, so `for i := …` and
     /// `for k, v := range …` share one variable across iterations. Set from
     /// the declaring file's version (see [`crate::builder::file_before_go122`])
@@ -287,7 +298,7 @@ impl Function {
             uniq: 0,
             from_syntax: false,
             has_recover: false,
-            useless_phi_uses: None,
+            lift_notes: None,
             pre_go122: false,
             syntax_decl: None,
             syntax_pos: None,

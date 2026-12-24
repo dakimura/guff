@@ -70,3 +70,15 @@ ssaonly/ssa_only.go:390:7:staticcheck::SA4017: pure doesn't have side effects an
 ssaonly/ssa_only.go:393:2:staticcheck::SA4017: pure doesn't have side effects and its return value is ignored
 ssaonly/ssa_only.go:394:2:staticcheck::SA4006: this value of y is never used
 ssaonly/ssa_only.go:394:7:staticcheck::SA4017: pure doesn't have side effects and its return value is ignored
+ssaonly/ssa_only.go:434:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:442:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:468:25:staticcheck::SA4009: argument a is overwritten before first use
+ssaonly/ssa_only.go:469:2:staticcheck::SA4009(related information): assignment to a
+ssaonly/ssa_only.go:484:2:staticcheck::SA4006: this value of y is never used
+ssaonly/ssa_only.go:487:2:staticcheck::SA4006: this value of y is never used
+ssaonly/ssa_only.go:496:2:staticcheck::SA4006: this value of p is never used
+ssaonly/ssa_only.go:514:2:staticcheck::SA4006: this value of e is never used
+ssaonly/ssa_only.go:526:2:staticcheck::SA4006: this value of x is never used
+ssaonly/ssa_only.go:547:2:staticcheck::SA4006: this value of y is never used
+ssaonly/ssa_only.go:547:7:staticcheck::SA4017: pure doesn't have side effects and its return value is ignored
+ssaonly/ssa_only.go:558:2:staticcheck::SA4006: this value of y is never used

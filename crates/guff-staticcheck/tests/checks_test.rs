@@ -3049,6 +3049,7 @@ fn uses_are_decided_by_honnefs_ir_alone() {
             "zeroArray",
             "zeroNamedArray",
             "appendsIntoOld",
+            "blankAddrParamRead",
         ]
     );
 }
