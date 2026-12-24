@@ -171,6 +171,12 @@ pub struct GovetSettings {
 }
 
 impl GovetSettings {
+    fn enables(&self, analyzer: &str) -> bool {
+        let enable = self.enable.iter().map(String::as_str).collect();
+        let disable = self.disable.iter().map(String::as_str).collect();
+        govet_analyzer_enabled(analyzer, self, &enable, &disable)
+    }
+
     /// The flag `analyzer.flag` as the analyzer would see it after
     /// `Flags.Set(valueToString(v))`, or `None` when it is not configured.
     /// Keys are matched case-insensitively: viper lowercases every key.
@@ -3411,6 +3417,8 @@ impl LinterSettings {
                 .iter()
                 .any(|c| staticcheck_check_enabled(&self.staticcheck, c)),
         );
+        // The one reader of `LiftNotes::go_ssa_body`.
+        bag.insert("buildir_go_ssa_body", self.govet.enables("unusedwrite"));
         bag.insert("revive", self.revive.to_guff_revive());
         bag.insert("dupl", self.dupl.to_guff_dupl());
         bag.insert("misspell", self.misspell.to_guff_misspell());

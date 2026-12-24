@@ -41132,3 +41132,19 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **残差**
   - SA4006: 別々に書かれた `*int` 型の変数の間を `nil` が移ると、上流は型が違うと見て φ を残す（1 件）。guff は同じ型と見る。
   - 乱数で見えた別の check の差（未着手）: unusedwrite の余分（`x := [3]int{1}`）、generic での SA4004・SA9001、SA4008 が少数、`m` が後で捕捉される nil map への代入（SA5000）の不足。
+
+### 2026-12-25 — govet unusedwrite: 部分配列リテラルの代入と、死んだ φ
+- **欠陥 1**（余分と不足）: buildir の共有 IR は、`x = [3]int{1}` を honnef の go/ir と同じく `x` そのものに組む。go/ssa（x/tools v0.53）は一時領域に組んで load し、1 回で store する。そのため guff だけが、リテラルの要素の store を「使われない書き込み」と報告していた。逆に、後に続く `x[0] = 1` は、リテラルの `IndexAddr` が別の使用に数えられて消えていた。
+- **欠陥 2**（不足）: `p = &T{f: 1}` の値が、`DebugRef` のためだけに残った φ に流れると、使用ありと判定していた。文言のレジスタ番号では読まれない φ を除いていたが、判定では除いていなかった。
+- **修正**: 共有 IR は変えない。この形のリテラルがある関数だけ、lift の前に go/ssa の形へ戻した本体をもう 1 つ持ち（`guff-ssa/src/literal_temps.rs`、`LiftNotes::go_ssa_body`）、unusedwrite はそちらを読む。
+  - 命令を後から読み替えるだけでは足りない。`x` を丸ごと読み書きするだけの関数では、go/ssa は `x` を lift するので、`Alloc` も load も消えて φ ができる。最初に試した「一時領域 2 個分を番号に足す」方法は、件数は全件一致したが、文言の `tN` を間違えた。
+  - `var a Arr = [3]int{}` のように変数と型が違う空リテラルも対象。共有 IR は変数の型の零値を直接 store するので、go/ssa の `ChangeType` が無い。
+  - range-over-func のループが使う `panic` の文字列は go/ssa では interface に包まれるので、番号に数える。
+- **測定**: 乱数で作った 10 セットの unusedwrite 15,681 行を上流 2.16.0 と比べた。報告の位置は全件一致し、文言の違いは 3 件（下の残差）。前から残っていた 2 セット（`ba1`・`ba2`）の不足 20・余分 104 はどちらも 0 になった。形ごとの probe 174 関数は番号まで一致。単体テスト `literal_temps_test` は、27 関数の `go_ssa_body` が、`DebugRef` の有無のどちらでも、go/ssa モードのビルドと命令列まで同じことを確かめる。
+- **golden**: `govet-unusedwrite` に `lit/lit.go`（30 件）を足して 196 件。
+- **corpus**（127 repo、unusedwrite だけ）: 1,081 件で変化なし。この形は corpus では表に出ない。
+- **費用**: 2 つ目の本体は、govet の unusedwrite が有効で（`KEEP_GO_SSA_BODY`）、その関数に対象のリテラルがあるときだけ作る。既定の構成では作らない。6 万要素のリテラルでも、2 万回の代入でも線形。
+- **セルフレビューで直した欠陥**: `DebugRef` を出さない構成（staticcheck の該当 check が無効）での panic、到達しない `x = [3]int{}` のせいで後の `x = y` を書き換える誤り、`x, x = y, [3]int{1}` で別の store を消す誤り。
+- **残差**
+  - unusedwrite: `defer` の後のレジスタ番号が小さいことがある（位置は合う）。guff-ssa は recover ブロック（名前付き結果 1 個につき load 1 個）と、range-over-func の中の `defer` が使う `ssa:deferstack()` を組まない。`_ = &x` だけの block の後も、`DebugRef` が block の統合を妨げて番号が大きくなることがある。どちらもモジュールの DEFERRED に書いた。
+  - 同じ原因の差が unparam と nilness にもある（未着手）。`func f(a [3]int) { a = [3]int{1} }` で、上流の unparam は「a is unused」を出すが、guff では `a` がメモリに残るので出ない。乱数 1 セットで上流 4,803 件のうち不足 805 件。`go_ssa_body` を読ませれば直る見込み（未確認）。

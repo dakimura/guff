@@ -24,6 +24,9 @@ use guff::token::Token;
 /// cannot be told once its cell is gone. For a buildir program such a function
 /// is therefore lifted a second time with those cells left alone, for
 /// [`crate::irview`] to start from.
+///
+/// The reverse holds for `x = [3]int{1}`, which the builder fills in place as
+/// go/ir does: go/ssa's body is lifted separately (see [`crate::literal_temps`]).
 pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     let f = prog.functions.get_mut(func_id);
     if f.blocks.is_empty() {
@@ -39,6 +42,16 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
         lift_cells(prog, func_id, true);
         std::mem::swap(prog.functions.get_mut(func_id), &mut *other);
         prog.functions.get_mut(func_id).lift_notes.get_or_insert_default().blank_cells_kept = Some(other);
+    }
+    let f = prog.functions.get_mut(func_id);
+    let lits = f.lift_notes.as_mut().map(|n| std::mem::take(&mut n.literals));
+    if let Some(lits) = lits.filter(|l| !l.is_empty()) {
+        let mut other = Box::new(crate::literal_temps::copy_with_params(f));
+        std::mem::swap(prog.functions.get_mut(func_id), &mut *other);
+        crate::literal_temps::use_temporaries(prog, func_id, &lits);
+        lift_cells(prog, func_id, false);
+        std::mem::swap(prog.functions.get_mut(func_id), &mut *other);
+        prog.functions.get_mut(func_id).lift_notes.get_or_insert_default().go_ssa_body = Some(other);
     }
     lift_cells(prog, func_id, false)
 }
