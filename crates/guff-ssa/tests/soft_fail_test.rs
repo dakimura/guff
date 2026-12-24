@@ -136,6 +136,18 @@ func walk(s []int) {
     build_all_funcs(SRC, poison_range_x);
 }
 
+/// A `range` over a function that is no iterator is ill-typed.
+#[test]
+fn range_over_non_iterator_function_soft_skips() {
+    for f in ["func()", "func(int)"] {
+        let src = format!(
+            "package p\n\nfunc F(f {f}) {{\n\tfor range f {{\n\t}}\n}}\n\n\
+             func G[T ~{f}](f T) {{\n\tfor range f {{\n\t}}\n}}\n"
+        );
+        build_all_funcs(&src, |_, _, _| {});
+    }
+}
+
 #[test]
 fn multi_value_assign_from_invalid_soft_extracts() {
     const SRC: &str = r#"

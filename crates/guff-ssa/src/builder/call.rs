@@ -465,8 +465,6 @@ impl<'a> Builder<'a> {
             .emit_const(Some(guff_constant::Value::Bool(false)), bool_ty)
     }
 
-    /// Lowers `make(T, …)` to `MakeSlice` / `MakeMap` / `MakeChan`. (Go:
-    /// `builder.expr` for `make`.)
     /// Lowers `new(T)` to a heap `Alloc`, as go/ssa's `builder.builtin` does
     /// (`emitNew(fn, mustDeref(typ), pos, "new")`).
     ///
@@ -496,12 +494,13 @@ impl<'a> Builder<'a> {
         alloc
     }
 
+    /// Lowers `make(T, …)` to `MakeSlice` / `MakeMap` / `MakeChan`. (Go: the
+    /// `make` case of `builder.builtin`.)
     fn emit_make(&mut self, e: &CallExpr) -> Value {
         let typ = self.type_of(e.id);
         let Some(u) = self.core_type_of(typ) else {
             return self.invalid_zero();
         };
-        let block = self.block.expect("no current block");
 
         let data = match self.prog.type_arena.get(u) {
             TypeData::Chan(_) => {
@@ -539,6 +538,7 @@ impl<'a> Builder<'a> {
                     let elem = guff_types::slice_elem(&self.prog.type_arena, u);
                     let at = guff_types::new_array(&mut self.prog.type_arena, elem, m);
                     let fid = self.func_id;
+                    let block = self.block.expect("no current block");
                     let alloc =
                         crate::emit::emit_new(self.prog, fid, block, at, e.lparen, "makeslice".to_string());
                     let id = crate::emit::emit_with_pos(
@@ -560,6 +560,8 @@ impl<'a> Builder<'a> {
             _ => return self.invalid_zero(),
         };
 
+        // The size may have moved to another block (`make(S, f(a && b))`).
+        let block = self.block.expect("no current block");
         let id = crate::emit::emit_with_pos(self.func_mut(), block, data, e.lparen);
         Value::Instr(id)
     }

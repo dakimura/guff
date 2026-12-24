@@ -41109,4 +41109,6 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - SSA を使う 16 linter を generic の乱数 1,440 関数（上流 26,617 行）で比べると、不足 1,740 → 658、余分 2,653 → 176。lo は 17 → 14 件で上流と全件一致。
   - corpus 127 repo（同じ 16 linter）で変わったのは 5 件で、すべて unparam の誤報が消えた（telegraf 2、mimir・opentofu・weaviate 各 1。例: opentofu `equalSlicesIgnoreOrder` の `fn`）。telegraf・mimir・weaviate の該当パッケージは上流と全件一致。opentofu は依存が go1.27 で壊れて測れないので、同じ形を golden `unparam`（`typeparamrange.go`、63 → 64 keys）で確かめた。
   - golden `wastedassign` は 127 → 149 keys（`typeparam.go`）。IR は `typeparam_core_type_v053_test.rs` で ssadump v0.53.0 と照合。
+  - ついでに直した guff-ssa の差: `make` の要素数の式が `f(a && b)` のように分岐すると、命令が分岐前のブロックに入っていた。イテレータでない関数への `range`（型エラー）は panic せず読み飛ばす。corpus の全 repo を測った後の修正で、8 repo を測り直して同一。
 - **残差**（range とは無関係で、型パラメータを具体型に置き換えても出る）: 上の 658 件・176 件の大半は staticcheck の SA4006・SA4009 と govet の unusedwrite（`x := [3]int{1}`）。未着手。
+- **残差**（読んだだけで未計測）: `P ~*S` の値を通した `(*p).x` は、`addr_selector` が core type を見ないので `FieldAddr` にならない。`p` の Load は残るので wastedassign には影響しない。

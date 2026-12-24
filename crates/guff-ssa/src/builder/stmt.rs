@@ -267,7 +267,11 @@ impl<'a> Builder<'a> {
                     self.range_soft_skip(s, label);
                 }
             }
-            TypeData::Signature(_) => self.range_func(s, x, u, label),
+            TypeData::Signature(_) => match self.yield_type(u) {
+                Some((yield_ty, y_sig)) => self.range_func(s, x, yield_ty, y_sig, label),
+                // Ill-typed: no iterator.
+                None => self.range_soft_skip(s, label),
+            },
             // Incomplete Named / … — soft-skip.
             _ => {
                 let _ = x;

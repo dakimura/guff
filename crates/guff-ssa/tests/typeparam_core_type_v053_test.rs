@@ -31,6 +31,7 @@ func Int[N ~int64](n N) { for i := range n { println(i) } }
 func Chans[C ~chan int | ~<-chan int](c C) { for v := range c { println(v) } }
 func Func[F ~func(func(int) bool)](f F) { for v := range f { println(v) } }
 func MakeSlice[S ~[]int](n int) S { return make(S, n) }
+func MakeBranch[S ~[]int](f func(bool) int, a, b bool) S { return make(S, f(a && b)) }
 func MakeMap[M ~map[int]int](n int) M { return make(M, n) }
 func MakeChan[C ~chan int](n int) C { return make(C, n) }
 func SliceArray[A ~[3]int](a A) []int { return a[:1] }
@@ -72,7 +73,8 @@ fn type_parameter_values_are_built_like_their_core_type() {
     }
 }
 
-/// The body is a function of its own, called through the iterator.
+/// The body is a function of its own, called through the iterator. (Not
+/// compared line by line.)
 #[test]
 fn range_over_a_type_parameter_function_calls_it_with_the_body() {
     let asm = build()("Func");
@@ -188,6 +190,18 @@ return
         r#"
 t0 = make S n n
 return t0
+"#,
+    ),
+    (
+        // The size is computed in a later block than the one `make` starts in.
+        "MakeBranch",
+        r#"
+if a goto 1 else 2
+jump 2
+t0 = phi [0: false, 1: b] #&&
+t1 = f(t0)
+t2 = make S t1 t1
+return t2
 "#,
     ),
     (
