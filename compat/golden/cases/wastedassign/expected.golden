@@ -46,6 +46,53 @@ branch/branch.go:72:4:wastedassign::assigned to offset, but never used afterward
 branch/branch.go:100:4:wastedassign::assigned to x, but reassigned without using the value
 branch/branch.go:129:5:wastedassign::assigned to x, but never used afterwards
 branch/branch.go:157:5:wastedassign::assigned to x, but never used afterwards
+reads/loopvar.go:10:4:wastedassign::assigned to i, but never used afterwards
+reads/loopvar.go:17:3:wastedassign::assigned to x, but reassigned without using the value
+reads/loopvar.go:19:4:wastedassign::assigned to i, but reassigned without using the value
+reads/reads.go:21:3:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:29:3:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:42:3:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:53:2:wastedassign::assigned to x, but reassigned without using the value
+reads/reads.go:54:2:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:60:6:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:68:3:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:78:3:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:90:3:wastedassign::assigned to t, but never used afterwards
+reads/reads.go:92:3:wastedassign::assigned to t, but reassigned without using the value
+reads/reads.go:108:2:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:115:3:wastedassign::assigned to err, but never used afterwards
+reads/reads.go:117:2:wastedassign::assigned to n, but reassigned without using the value
+reads/reads.go:117:5:wastedassign::assigned to err, but reassigned without using the value
+reads/reads.go:125:2:wastedassign::assigned to n, but reassigned without using the value
+reads/reads.go:125:5:wastedassign::assigned to err, but reassigned without using the value
+reads/reads.go:127:3:wastedassign::assigned to err, but never used afterwards
+reads/reads.go:136:4:wastedassign::assigned to i, but never used afterwards
+reads/reads.go:143:3:wastedassign::assigned to i, but reassigned without using the value
+reads/reads.go:149:5:wastedassign::assigned to v, but reassigned without using the value
+reads/reads.go:152:3:wastedassign::assigned to v, but reassigned without using the value
+reads/reads.go:158:9:wastedassign::assigned to r, but reassigned without using the value
+reads/reads.go:160:3:wastedassign::assigned to i, but reassigned without using the value
+reads/reads.go:168:6:wastedassign::assigned to x, but reassigned without using the value
+reads/reads.go:186:4:wastedassign::assigned to w, but never used afterwards
+reads/reads.go:198:4:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:203:4:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:228:2:wastedassign::assigned to x, but reassigned without using the value
+reads/reads.go:230:7:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:238:2:wastedassign::assigned to n, but reassigned without using the value
+reads/reads.go:239:2:wastedassign::assigned to n, but reassigned without using the value
+reads/reads.go:241:3:wastedassign::assigned to n, but reassigned without using the value
+reads/reads.go:265:3:wastedassign::assigned to d, but reassigned without using the value
+reads/reads.go:268:4:wastedassign::assigned to d, but never used afterwards
+reads/reads.go:279:2:wastedassign::assigned to v, but never used afterwards
+reads/reads.go:284:2:wastedassign::assigned to s, but reassigned without using the value
+reads/reads.go:286:2:wastedassign::assigned to s, but never used afterwards
+reads/reads.go:298:3:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:300:3:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:310:4:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:319:2:wastedassign::assigned to n, but reassigned without using the value
+reads/reads.go:325:2:wastedassign::assigned to x, but never used afterwards
+reads/reads.go:335:5:wastedassign::assigned to is, but never used afterwards
+reads/reads.go:346:2:wastedassign::assigned to t, but never used afterwards
 shapes/shapes.go:38:3:wastedassign::assigned to x, but never used afterwards
 shapes/shapes.go:50:4:wastedassign::assigned to x, but never used afterwards
 shapes/shapes.go:85:4:wastedassign::assigned to x, but never used afterwards

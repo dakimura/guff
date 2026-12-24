@@ -41092,3 +41092,16 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **zxcvbn**: 乱数で作った 6 万件（不正な UTF-8 を含む）で、entropy が Go の原本 v1.0.4 と全件一致した。
 - **corpus**（G101・G102・G117・G201・G202・G303、79 repo を main と比較）: 1904 → 1903 件で、変わったのは 3 repo だけ。rclone の `http.go:45` が増え、external-dns の `cloudflare_test.go:1075` と argo-cd の `dex_test.go:299` が消えた。該当 3 パッケージは上流 2.16.0 と全件一致した。命令数と RSS は gitea・loki で main と同じ。
 - **残差**（main からある、読んだだけで未計測）: G117 の既定パターンの `\b` は、Go では ASCII の単語境界、`regex` クレートでは Unicode の単語境界。`json:"épass"` のように非 ASCII の文字が直前にあると、guff だけ一致しない。
+
+### 2026-12-25 — wastedassign: 構文による抑制をやめ、上流と同じく SSA だけで決める
+- **欠陥**: guff は、SSA が「無駄」と答えた代入を、上流に無い 5 つの規則で捨てていた（ソース上の位置で後ろに読みがある、`if` の init を条件が読む、ループ変数の `i++`、リテラルが捕捉している、宣言の識別子が無い）。guff-ssa が go/ssa と違っていた頃の補償で、今は本物の報告を隠すだけだった。乱数の Go プログラム（約 7,000 関数）で、上流 6,078 件のうち 2,709 件が不足。余分は 0 件。
+  - 例: `panic` の直前、全節が `return` する switch の前、`len(配列)` だけの読み、本体が `return` する `for x = range`、`goto` で飛び越す読み、type switch の変数。
+- **修正**: 規則を全部消した。残るのは上流にもある「`switch` と同じ行の type switch の変数」だけ。
+- **消すと見えた guff-ssa の差（go/ssa に揃えた）**
+  - range-over-func のラベルを本体の各文にも渡していたので、本体の中のループがラベルを奪い、`break L`／`continue L` が内側のループの出口へ飛んでいた。
+  - `for range xs`（key 無し）で、本体の先頭の `rangeindex` の Load を省いていた。
+  - type switch の変数の Store に位置が無かった（`switch x := f();` の次の行に `y := x.(type)` と書くと、上流は報告する）。
+- **前置フィルタ**（V9-121）: 「抑制規則が必ず捨てる」という根拠が無くなったので消し、「読みへ着く経路がある」と「リテラルが捕捉している（ヒープに載るので `Function.Locals` に入らない）」の 2 つにした。命令数は gitea で同じ、loki（この linter だけ）で −1.7%。
+- **測定**: 乱数で作った約 6.4 万関数で、上流 2.16.0 の 56,560 件と全件一致。golden `wastedassign` は 80 → 127 keys（`reads.go`・`loopvar.go`）で、main は新しい 47 件のうち 22 件が不足。
+- **corpus**（127 repo）: 消えた報告は無く、27 件増えた（13 repo）。12 repo の 26 件は、該当パッケージで上流と全件一致した。残る opentofu の 1 件は、依存の grpc が go1.27 でコンパイルできず上流を測れないので、同じ形を fixture で確かめた。この確認の後に入れた type switch の修正は、corpus では測り直していない。SSA を使う他の linter は 10 repo で main と同一。
+- **残差**: 型パラメータの値を `range` する関数（`func f[T ~[]E, E any](t T) { for i := range t … }`）は、guff-ssa が本体を組まないので、中の代入を報告しない。上流は報告する。SSA を使う全 linter に効くので、別の PR で直す。

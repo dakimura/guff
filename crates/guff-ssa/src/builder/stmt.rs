@@ -354,9 +354,11 @@ impl<'a> Builder<'a> {
 
         self.set_block(Some(body));
 
-        let k = want_key.then(|| self.emit_load(index_addr, int_ty));
+        // go/ssa loads the index even if there is no key. Lifting removes the
+        // load; in NaiveForm it is what makes the store above a used one.
+        let k = self.emit_load(index_addr, int_ty);
         let v = want_value.then(|| self.range_indexed_value(x, x_ty, incr));
-        self.range_assign(s, k, v);
+        self.range_assign(s, want_key.then_some(k), v);
 
         // go/ssa sets the labelled statement's break/continue targets *before*
         // building the body (`label._break = done`). Setting them after left
@@ -1055,13 +1057,16 @@ impl<'a> Builder<'a> {
                 let block = self.block.expect("no current block");
                 let local = crate::emit::emit_local_var(self.prog, self.func_id, block, obj);
                 let block = self.block.expect("no current block");
-                crate::emit::emit(
+                // (Go: `obj.Pos()`, the variable in the switch's header.)
+                let pos = guff::Pos(i64::from(obj.pos(&self.prog.object_arena)));
+                crate::emit::emit_with_pos(
                     self.func_mut(),
                     block,
                     InstrData::Store(crate::instr::Store {
                         addr: local,
                         val: x,
                     }),
+                    pos,
                 );
             }
         }

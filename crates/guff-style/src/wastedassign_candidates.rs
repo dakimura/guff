@@ -8,27 +8,27 @@
 //! It must never drop a function that has a report. A store is ruled out by one
 //! of two arguments:
 //!
-//! - **`check_func` would drop it.** The next mention of the variable below it
-//!   is a read that no enclosing block's `return`/`break`/`continue` cuts off,
-//!   which implies `ast_value_is_read_before_redef`; or a literal captures the
-//!   variable. See [`Scan::read_below`].
-//! - **The SSA would call it read.** Control flow leads from the store to a
-//!   read of the variable with no other store on the way. See
-//!   [`Scan::flows_to_read`]. Everything it is unsure about counts as "no".
+//! - Control flow leads from the store to a read of the variable with no other
+//!   store on the way. See [`Scan::flows_to_read`]. Everything it is unsure
+//!   about counts as "no".
 //!   (guff-ssa leaves out some code of generic functions, such as the body of a
 //!   `range` over a type parameter. go/ssa does not, so the syntax is right
 //!   about the reads in there.)
+//! - A literal captures the variable. See [`Scan::is_captured`].
 //!
 //! The stores listed are the ones guff-ssa gives both a position and the
 //! address of a named local; the position is always the identifier's. No other
-//! store can be reported: a parameter's spill, a type switch's variable and a
-//! go1.22 loop variable's copy have no position, and a `return` that stores
-//! into named results loads them right back.
+//! store can be reported: a parameter's spill and a go1.22 loop variable's copy
+//! have no position, and a `return` that stores into named results loads them
+//! right back. Upstream skips the store to a type switch's variable if it is on
+//! the line of the `switch`; elsewhere, the function is kept without a look at
+//! the reads.
 
 use std::collections::HashSet;
 
 use guff::ast::{BlockStmt, Decl, Expr, ForStmt, FuncDecl, FuncType, Ident, RangeStmt, Stmt};
 use guff::commentmap::node_end;
+use guff::position::{FileSet, Pos};
 use guff::token::Token;
 use guff::walk::{preorder, NodeRef};
 use guff_analysis::Pass;
@@ -57,7 +57,7 @@ pub(crate) fn candidate_decls(pass: &Pass<'_>) -> HashSet<u32> {
             }
             let mut scan = Scan::new(&arenas.types, &arenas.objects, info, std::mem::take(&mut buf), !imports_unsafe);
             scan.walk(fd);
-            if scan.may_waste() {
+            if scan.has_split_type_switch(pass.fset()) || scan.may_waste() {
                 out.insert(fd.name.id);
             }
             buf = scan.mentions;
@@ -100,9 +100,6 @@ struct StoreSite<'a> {
     operands_end: u32,
     /// The statement reads the old value whatever its operands are.
     reads_old: bool,
-    /// End of the innermost block around the store that ends in a `return` or
-    /// a branch. Reads below it may be out of reach.
-    cut: u32,
     /// Innermost [`Frame`] around the store.
     frame: usize,
 }
@@ -111,7 +108,6 @@ struct StoreSite<'a> {
 struct Frame<'a> {
     parent: Option<usize>,
     end: u32,
-    cut: u32,
     kind: FrameKind<'a>,
 }
 
@@ -150,8 +146,8 @@ struct Scan<'a, 'p> {
     /// Sorted by object, then position, once the walk is over.
     mentions: Vec<Mention>,
     stores: Vec<StoreSite<'a>>,
-    /// Every definition, whatever it defines: (name, position, object).
-    names: Vec<(&'a str, u32, ObjectId)>,
+    /// Type switches that declare a variable: `switch`, and the variable.
+    type_switch_vars: Vec<(Pos, Pos)>,
     frames: Vec<Frame<'a>>,
     top: Option<usize>,
     /// Position ranges of the `for` post statements.
@@ -160,7 +156,7 @@ struct Scan<'a, 'p> {
     measured_end: u32,
     /// Off where `unsafe` is imported: `unsafe.Sizeof(x)` mentions `x` and
     /// reads nothing.
-    follow_flow: bool,
+    trust_mentions: bool,
 }
 
 impl<'a, 'p> Scan<'a, 'p> {
@@ -169,7 +165,7 @@ impl<'a, 'p> Scan<'a, 'p> {
         objects: &'p ObjectArena,
         info: &'p Info,
         mut mentions: Vec<Mention>,
-        follow_flow: bool,
+        trust_mentions: bool,
     ) -> Self {
         mentions.clear();
         Scan {
@@ -178,12 +174,12 @@ impl<'a, 'p> Scan<'a, 'p> {
             info,
             mentions,
             stores: Vec::new(),
-            names: Vec::new(),
+            type_switch_vars: Vec::new(),
             frames: Vec::new(),
             top: None,
             posts: Vec::new(),
             measured_end: 0,
-            follow_flow,
+            trust_mentions,
         }
     }
 
@@ -198,14 +194,9 @@ impl<'a, 'p> Scan<'a, 'p> {
         }
     }
 
-    fn push(&mut self, pos: u32, end: u32, ends_block: bool, kind: FrameKind<'a>) {
+    fn push(&mut self, pos: u32, end: u32, kind: FrameKind<'a>) {
         self.leave_ended(pos);
-        let cut = match self.top {
-            _ if ends_block => end,
-            Some(top) => self.frames[top].cut,
-            None => u32::MAX,
-        };
-        self.frames.push(Frame { parent: self.top, end, cut, kind });
+        self.frames.push(Frame { parent: self.top, end, kind });
         self.top = Some(self.frames.len() - 1);
     }
 
@@ -218,7 +209,7 @@ impl<'a, 'p> Scan<'a, 'p> {
             .filter_map(|id| object_of(self.info, id))
             .collect();
         let body = block.pos().0 as u32;
-        self.push(pos, block.end().0 as u32, false, FrameKind::Func { results, lit, body });
+        self.push(pos, block.end().0 as u32, FrameKind::Func { results, lit, body });
     }
 
     fn store(&mut self, e: &'a Expr, rhs: (u32, u32), operands_end: u32, reads_old: bool) {
@@ -236,8 +227,7 @@ impl<'a, 'p> Scan<'a, 'p> {
         let Some(frame) = self.top else {
             return;
         };
-        let cut = self.frames[frame].cut;
-        self.stores.push(StoreSite { id, rhs, operands_end, reads_old, cut, frame });
+        self.stores.push(StoreSite { id, rhs, operands_end, reads_old, frame });
     }
 
     /// The innermost function whose body is around `pos`, the current position:
@@ -275,30 +265,32 @@ impl<'a, 'p> Scan<'a, 'p> {
                 // The clauses do not follow one another; each is a list.
             }
             NodeRef::BlockStmt(b) => {
-                let ends = matches!(b.list.last(), Some(Stmt::ReturnStmt(_) | Stmt::BranchStmt(_)));
-                self.push(b.pos().0 as u32, b.end().0 as u32, ends, FrameKind::List(&b.list));
+                self.push(b.pos().0 as u32, b.end().0 as u32, FrameKind::List(&b.list));
             }
             NodeRef::CaseClause(c) => {
-                self.push(c.case.0 as u32, node_end(n).0 as u32, false, FrameKind::List(&c.body));
+                self.push(c.case.0 as u32, node_end(n).0 as u32, FrameKind::List(&c.body));
             }
             NodeRef::CommClause(c) => {
-                self.push(c.case.0 as u32, node_end(n).0 as u32, false, FrameKind::List(&c.body));
+                self.push(c.case.0 as u32, node_end(n).0 as u32, FrameKind::List(&c.body));
             }
             NodeRef::SwitchStmt(s) => {
-                self.push(s.switch.0 as u32, s.body.end().0 as u32, false, FrameKind::Switch);
+                self.push(s.switch.0 as u32, s.body.end().0 as u32, FrameKind::Switch);
             }
             NodeRef::TypeSwitchStmt(s) => {
-                self.push(s.switch.0 as u32, s.body.end().0 as u32, false, FrameKind::Switch);
+                if let Stmt::AssignStmt(a) = s.assign.as_ref() {
+                    self.type_switch_vars.extend(a.lhs.first().map(|v| (s.switch, v.pos())));
+                }
+                self.push(s.switch.0 as u32, s.body.end().0 as u32, FrameKind::Switch);
             }
             NodeRef::SelectStmt(s) => {
-                self.push(s.select_.0 as u32, s.body.end().0 as u32, false, FrameKind::Switch);
+                self.push(s.select_.0 as u32, s.body.end().0 as u32, FrameKind::Switch);
             }
             NodeRef::ForStmt(f) => {
-                self.push(f.for_.0 as u32, f.body.end().0 as u32, false, FrameKind::For(f));
+                self.push(f.for_.0 as u32, f.body.end().0 as u32, FrameKind::For(f));
                 self.posts.extend(f.post.as_deref().map(|p| (p.pos().0 as u32, p.end().0 as u32)));
             }
             NodeRef::RangeStmt(r) => {
-                self.push(r.for_.0 as u32, r.body.end().0 as u32, false, FrameKind::Range(r));
+                self.push(r.for_.0 as u32, r.body.end().0 as u32, FrameKind::Range(r));
                 let body = r.body.pos().0 as u32;
                 for e in [&r.key, &r.value].into_iter().flatten() {
                     self.store(e, (0, 0), body, false);
@@ -354,19 +346,22 @@ impl<'a, 'p> Scan<'a, 'p> {
                 let pos = id.name_pos.0 as u32;
                 self.leave_ended(pos);
                 let lit = self.func(pos).map_or(0, |(_, lit)| lit);
-                if kind == Kind::Declared {
-                    self.names.push((id.name.as_str(), pos, obj));
-                }
                 self.mentions.push(Mention { obj, pos, kind, lit });
             }
             _ => {}
         }
     }
 
+    /// Whether a type switch's variable is on another line than its `switch`:
+    /// `switch x := f();⏎ y := x.(type)`.
+    fn has_split_type_switch(&self, fset: &FileSet) -> bool {
+        let line = |pos| fset.position(pos).line;
+        self.type_switch_vars.iter().any(|&(switch, var)| line(switch) != line(var))
+    }
+
     /// Whether some store might be reported. Consumes the walk's results.
     fn may_waste(&mut self) -> bool {
         self.mentions.sort_unstable_by_key(|m| (m.obj, m.pos));
-        self.names.sort_unstable();
         let sites: Vec<(usize, usize)> = (0..self.stores.len())
             .filter_map(|i| {
                 let id = self.stores[i].id;
@@ -388,13 +383,14 @@ impl<'a, 'p> Scan<'a, 'p> {
                 self.mentions[at].kind = if reads { Kind::ReadStored } else { Kind::Stored };
             }
         }
-        let mut follow_flow = None;
+        let mut no_dead_code = None;
         sites.iter().any(|&(i, at)| {
-            let s = &self.stores[i];
-            !(self.is_package_var(self.mentions[at].obj)
-                || self.read_below(s, at)
-                || *follow_flow.get_or_insert_with(|| self.follow_flow && !self.may_have_dead_code())
-                    && self.flows_to_read(s, at))
+            let obj = self.mentions[at].obj;
+            let is_read = self.trust_mentions
+                && (self.is_captured(obj)
+                    || *no_dead_code.get_or_insert_with(|| !self.may_have_dead_code())
+                        && self.flows_to_read(&self.stores[i], at));
+            !(is_read || self.is_package_var(obj))
         })
     }
 
@@ -415,42 +411,19 @@ impl<'a, 'p> Scan<'a, 'p> {
         matches!(self.objects.get(obj), ObjectData::Var(v) if v.kind() == VarKind::Package)
     }
 
-    /// Whether `check_func` is certain to drop this store, whatever the SSA
-    /// says of it.
+    /// Whether a literal captures the variable. Its cell is then on the heap,
+    /// and upstream looks at `Function.Locals` only.
     ///
-    /// `check_func` finds the variable by *name* (`local_obj_for_alloc`: the
-    /// closest definition above the store), so under a shadowing declaration
-    /// that has gone out of scope it asks about the wrong variable, and nothing
-    /// is certain.
-    ///
-    /// Otherwise it drops the store when `ast_value_is_read_before_redef`
-    /// holds. A read above [`StoreSite::cut`] that is the next mention (the
-    /// right-hand side of the same assignment aside) implies that: every range
-    /// in `unreachable_use_ranges` starts at the end of a block that ends in a
-    /// `return` or a branch, so none covers the read, and the next definition,
-    /// whichever of them count, comes after it.
-    fn read_below(&self, s: &StoreSite<'_>, at: usize) -> bool {
-        let is_use = |m: &Mention| matches!(m.kind, Kind::Used | Kind::Measured);
-        let Mention { obj, pos, .. } = self.mentions[at];
-        let first = self.index_of(obj, 0);
-        let mut of_obj = self.mentions[first..].iter().take_while(|m| m.obj == obj);
+    /// The mention has to be one the SSA evaluates: a constant `len` is not,
+    /// nor is `unsafe.Sizeof` (see [`Scan::trust_mentions`]).
+    fn is_captured(&self, obj: ObjectId) -> bool {
+        let mut of_obj = self.mentions[self.index_of(obj, 0)..].iter().take_while(|m| m.obj == obj);
+        // None for a type switch's variable: see [`Scan::is_declared`].
         let Some(declared) = of_obj.clone().find(|m| m.kind == Kind::Declared) else {
-            // A type switch's variable: see [`Scan::is_declared`].
             return false;
         };
-        let above = self.names.partition_point(|&(n, p, _)| (n, p) <= (s.id.name.as_str(), pos));
-        if above == 0 || self.names[above - 1].2 != obj {
-            return false;
-        }
-        // Captured by a literal it is not declared in.
-        if of_obj.any(|m| m.lit > declared.pos) {
-            return true;
-        }
-        self.mentions[at + 1..]
-            .iter()
-            .take_while(|m| m.obj == obj)
-            .find(|m| !(is_use(m) && m.pos >= s.rhs.0 && m.pos < s.rhs.1))
-            .is_some_and(|m| is_use(m) && m.pos < s.cut)
+        of_obj.any(|m| m.lit > declared.pos && m.kind != Kind::Measured)
+            && !self.has_constant_len(obj)
     }
 
     /// The first mention of `obj` in `[from, to)`.

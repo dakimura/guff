@@ -237,3 +237,49 @@ L:
         "the parent must dispatch the goto's exit back to L:\n{asm}"
     );
 }
+
+/// `break L` and `continue L` leave the range-over-func, whatever loop or
+/// switch in its body they stand in. The label used to be handed on to the
+/// statements of the body, and the inner loop took it over: both jumped there.
+#[test]
+fn labelled_branch_in_inner_loop_leaves_the_range_func() {
+    // The inner loop is left for good either way: its `done` block has the
+    // loop's condition as its only predecessor.
+    for (branch, leaves) in [
+        ("break L", "\t*jump$1 = 1\n\treturn false\n"),
+        ("continue L", "\tjump "),
+    ] {
+        let src = format!(
+            "\
+package p
+
+func Seq(yield func(int) bool) {{}}
+
+func cond() bool {{ return true }}
+
+func use() {{
+L:
+	for range Seq {{
+		for cond() {{
+			println(1)
+			{branch}
+		}}
+		println(2)
+	}}
+}}
+"
+        );
+        let asm = build_yield(&src);
+        let (_, after) = asm.split_once("println(1)").expect("the inner body");
+        let (_, after) = after.split_once('\n').expect("a terminator");
+        assert!(after.starts_with(leaves), "{branch}:\n{asm}");
+        let block = |name: &str| {
+            let line = asm.lines().find(|l| l.contains(name));
+            line.unwrap_or_else(|| panic!("no {name}:\n{asm}")).to_string()
+        };
+        assert!(block(" for.done ").contains("P:1 "), "{branch}:\n{asm}");
+        if branch == "continue L" {
+            assert!(block(" yield-continue ").contains("P:2 "), "{branch}:\n{asm}");
+        }
+    }
+}

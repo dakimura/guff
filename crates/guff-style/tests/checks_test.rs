@@ -12150,8 +12150,8 @@ fn wastedassign_flags_unused_local_assignments() {
             (50, "assigned to x, but reassigned without using the value".to_string()),
             (54, "assigned to x, but reassigned without using the value".to_string()),
             // The declaration above the loop. The `if`-init store at line 66 is
-            // excused (NaiveForm does not Load what the condition reads), and
-            // excusing it *by object* used to cover this one too.
+            // read by the condition; excusing it *by object* used to cover
+            // this one too.
             (63, "assigned to exists, but reassigned without using the value".to_string()),
             // A right-hand side that mentions the variable is evaluated before
             // the store, so it is not a later read. Line 93 is the control: the
@@ -12193,8 +12193,7 @@ fn wastedassign_flags_unused_local_assignments() {
             (243, "assigned to mid, but reassigned without using the value".to_string()),
             (244, "assigned to mid, but reassigned without using the value".to_string()),
             // A read the store cannot reach: the block ends in `return`, so the
-            // mention of the variable on the next line is dead. The AST
-            // fallback is positional and called the store live. Three
+            // mention of the variable on the next line is dead. Three
             // spellings, because it has nothing to do with the closure beats
             // happens to write it in, plus the `return` one block out.
             (259, "assigned to offset, but never used afterwards".to_string()),
@@ -12266,6 +12265,30 @@ fn wastedassign_reports_every_shape_the_prefilter_decides() {
     );
 }
 
+/// Stores whose variable is mentioned again by something that does not read
+/// them. guff used to second-guess the SSA with a positional scan of the syntax
+/// and kept quiet about most of these. A `// want` in `reads.go` marks a line
+/// golangci-lint 2.16.0 reports, `// want 2` one it reports twice; the golden
+/// case has the messages and columns.
+#[test]
+fn wastedassign_trusts_the_ssa_about_reads() {
+    let pkg = support::typecheck_fixture("wastedassign", "example.com/wastedassign/reads", "reads.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<i64> = support::run_analyzer_diagnostics(wastedassign(), &pkg)
+        .into_iter()
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+        .collect();
+    got.sort();
+    let mut want = Vec::new();
+    for (line, text) in (1..).zip(include_str!("testdata/wastedassign/reads.go").lines()) {
+        if let Some((_, count)) = text.split_once("// want") {
+            want.extend(std::iter::repeat_n(line, count.trim().parse().unwrap_or(1)));
+        }
+    }
+    assert_eq!(want.len(), 44);
+    assert_eq!(got, want);
+}
+
 /// `_` denotes no location: go/ssa's `addr` answers with its `blank` lvalue
 /// and allocates nothing, so a store through it is not an assignment anyone
 /// could read. guff's `Builder::address` had no such arm, and the one caller
@@ -12303,8 +12326,8 @@ fn wastedassign_ignores_stores_to_the_blank_identifier() {
 }
 
 /// A store in a block ending in `break` / `continue`, with the variable
-/// mentioned later in the text: the AST fallback must not count a mention the
-/// branch jumps over. Six reports (D E F H J L) and three shapes that stay
+/// mentioned later in the text: a mention the branch jumps over is no read of
+/// it. Six reports (D E F H J L) and three shapes that stay
 /// silent (G: read on the next iteration, I: the break only leaves a switch,
 /// K: read after the loop) — the silent ones are what a "skip everything after
 /// a branch" rule would get wrong, and only a positional list can say so.

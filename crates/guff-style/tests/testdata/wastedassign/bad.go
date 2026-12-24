@@ -55,8 +55,8 @@ func wastedInsideIntegerRange(n int) {
 	}
 }
 
-// The `if`-init store whose value the condition reads is excused because
-// NaiveForm does not Load it. Keyed on the *object* rather than on the store,
+// The `if`-init store whose value the condition reads was once excused by
+// syntax. Keyed on the *object* rather than on the store,
 // that excuse also covered the declaration above the loop, which has nothing
 // to do with the `if`.
 func ifInitCondRead(tree map[string]map[string]int, components []string) int {
@@ -247,11 +247,11 @@ func nestedLitLocal(n int) func() int {
 	}
 }
 
-// A read that cannot be reached from the store. The AST fallback is positional,
-// and a position says nothing about reachability: beats'
+// A read that cannot be reached from the store. A positional scan of the
+// syntax once kept these quiet, and a position says nothing about reachability: beats'
 // `libbeat/reader/debug` makeNullCheck writes the store inside a block that
 // ends in `return`, and the `offset` on the line *after* that block made the
-// fallback call the store live. Nothing can get there. Three spellings, because
+// scan call the store live. Nothing can get there. Three spellings, because
 // the shape has nothing to do with the closure it happens to sit in.
 func nullCheckInLit(pattern []byte) func(int64, []byte) bool {
 	return func(offset int64, buf []byte) bool {

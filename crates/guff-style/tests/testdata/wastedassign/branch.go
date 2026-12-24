@@ -1,12 +1,12 @@
 package wastedassign_branch
 
 // A store in a block that ends in `break` or `continue`, with a mention of
-// the variable later in the text. guff's AST fallback (which excuses stores
-// its NaiveForm SSA calls wasted but go/ssa would not) is positional, and a
-// later mention kept the store "live" even when the branch jumps over it —
-// beats' packetbeat/protos/mysql row loop (shape D). The fallback now skips
-// what a branch jumps over: to the end of a `break`'s target, to the end of
-// a `continue`d loop's body.
+// the variable later in the text. guff once excused stores by a positional
+// scan of the syntax, and a later mention kept the store "live" even when the
+// branch jumps over it — beats' packetbeat/protos/mysql row loop (shape D).
+// The SSA alone decides now. A branch skips
+// - to the end of a `break`'s target, or
+// - to the end of a `continue`d loop's body.
 //
 // Measured against golangci-lint 2.12.2: D E F H J L are reported; G (read on
 // the next iteration), I (the break only leaves the switch) and K (read after

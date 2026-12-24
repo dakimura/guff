@@ -275,7 +275,9 @@ impl<'a> Builder<'a> {
             },
         );
         for stmt in &range.body.list {
-            yb.stmt_with_label(stmt, yield_label.as_deref());
+            // The label is the range statement's. Handed on, a loop or switch in
+            // the body took it over, and `break L` left that one instead.
+            yb.stmt_with_label(stmt, None);
         }
         yb.pop_targets();
 
