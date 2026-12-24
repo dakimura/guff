@@ -12,7 +12,7 @@ use guff::ast::RangeStmt;
 use guff::token::Token;
 use guff::{Pos, NO_POS};
 use guff_types::object::var::new_var;
-use guff_types::{signature, tuple, BasicKind};
+use guff_types::{signature, tuple, BasicKind, TypeId};
 
 /// Jump-state constants for range-over-func iterators. (Go: `jReady`/`jBusy`/`jDone`.)
 fn j_ready(b: &mut Builder<'_>) -> Value {
@@ -27,8 +27,14 @@ fn j_done(b: &mut Builder<'_>) -> Value {
 
 impl<'a> Builder<'a> {
     /// Emits code for `for … range f` where `f` is a function iterator. (Go:
-    /// `builder.rangeFunc`.)
-    pub(crate) fn range_func(&mut self, s: &RangeStmt, x: Value, label: Option<&str>) {
+    /// `builder.rangeFunc`.) `x_sig` is the core type of `x`.
+    pub(crate) fn range_func(
+        &mut self,
+        s: &RangeStmt,
+        x: Value,
+        x_sig: TypeId,
+        label: Option<&str>,
+    ) {
         let parent_fid = self.func_id;
         let loop_ = self.new_basic_block("rangefunc.loop".to_string());
         let done = self.new_basic_block("rangefunc.done".to_string());
@@ -60,8 +66,6 @@ impl<'a> Builder<'a> {
             .objects
             .insert(jump_obj, jump_addr);
 
-        let x_ty = crate::program::value_type_of(self.prog, self.func(), x);
-        let x_sig = x_ty.underlying(&self.prog.type_arena);
         let yield_sig = {
             let params = signature::signature_params(&self.prog.type_arena, x_sig).unwrap();
             let yield_var = tuple::tuple_at(&self.prog.type_arena, params, 0);
@@ -69,7 +73,9 @@ impl<'a> Builder<'a> {
                 .typ(&self.prog.object_arena)
                 .expect("yield param has type")
         };
-        let y_sig = yield_sig.underlying(&self.prog.type_arena);
+        let y_sig = self
+            .core_type_of(yield_sig)
+            .unwrap_or_else(|| yield_sig.underlying(&self.prog.type_arena));
 
         let (y_name, pkg, source_func) = {
             let parent = self.func();

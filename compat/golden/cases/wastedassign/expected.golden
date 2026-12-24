@@ -133,3 +133,25 @@ shapes/shapes.go:544:2:wastedassign::assigned to x, but never used afterwards
 shapes/shapes.go:572:4:wastedassign::assigned to y, but reassigned without using the value
 shapes/shapes.go:584:4:wastedassign::assigned to y, but reassigned without using the value
 shapes/shapes.go:595:5:wastedassign::assigned to y, but reassigned without using the value
+typeparam/typeparam.go:38:2:wastedassign::assigned to y, but reassigned without using the value
+typeparam/typeparam.go:41:3:wastedassign::assigned to y, but reassigned without using the value
+typeparam/typeparam.go:51:3:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:60:3:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:69:3:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:78:3:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:87:3:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:96:3:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:106:3:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:114:3:wastedassign::assigned to y, but reassigned without using the value
+typeparam/typeparam.go:115:3:wastedassign::assigned to y, but reassigned without using the value
+typeparam/typeparam.go:123:3:wastedassign::assigned to y, but reassigned without using the value
+typeparam/typeparam.go:132:6:wastedassign::assigned to x, but never used afterwards
+typeparam/typeparam.go:152:2:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:159:2:wastedassign::assigned to c, but reassigned without using the value
+typeparam/typeparam.go:167:2:wastedassign::assigned to n, but reassigned without using the value
+typeparam/typeparam.go:173:2:wastedassign::assigned to n, but reassigned without using the value
+typeparam/typeparam.go:189:2:wastedassign::assigned to a, but reassigned without using the value
+typeparam/typeparam.go:195:2:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:200:3:wastedassign::assigned to x, but never used afterwards
+typeparam/typeparam.go:206:2:wastedassign::assigned to x, but reassigned without using the value
+typeparam/typeparam.go:209:2:wastedassign::assigned to x, but never used afterwards

@@ -61,6 +61,7 @@ literal/literal.go:75:34:unparam::(*box).tagged - count always receives nil
 literal/literal.go:75:48:unparam::(*box).tagged - result 0 (int) is never used
 literal/literal.go:251:21:unparam::litLiveIIFE$1 - unused is unused
 literal/literal.go:263:21:unparam::litDeadIIFE$1 - unused is unused
+typeparamrange/typeparamrange.go:51:32:unparam::count - match is unused
 usedidents/usedidents.go:13:18:unparam::someUsed - b is unused
 usedidents/usedidents.go:13:24:unparam::someUsed - d is unused
 usedidents/usedidents.go:31:15:unparam::onlyDead - x is unused

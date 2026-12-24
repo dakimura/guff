@@ -10947,6 +10947,17 @@ fn unparam_asks_whether_this_type_implements_the_interface() {
     );
 }
 
+/// A parameter used only in the body of a `range` over a type-parameter value
+/// is used (opentofu's `equalSlicesIgnoreOrder`), and one the body does not
+/// mention is not.
+#[test]
+fn unparam_sees_uses_in_a_range_over_a_type_parameter() {
+    let path = "example.com/unparam/typeparamrange";
+    let pkg = support::typecheck_fixture("unparam", path, "typeparamrange.go");
+    let messages = support::run_analyzer(unparam(), &pkg);
+    assert_eq!(messages, vec!["count - match is unused".to_string()]);
+}
+
 /// "always receives" over call sites that spell the same constant two ways.
 ///
 /// go/ssa's `NewConst` normalizes a zero value, so the constant for `var s
@@ -12272,7 +12283,22 @@ fn wastedassign_reports_every_shape_the_prefilter_decides() {
 /// case has the messages and columns.
 #[test]
 fn wastedassign_trusts_the_ssa_about_reads() {
-    let pkg = support::typecheck_fixture("wastedassign", "example.com/wastedassign/reads", "reads.go");
+    assert_wastedassign_wants("reads", include_str!("testdata/wastedassign/reads.go"), 44);
+}
+
+/// `range`, `make` and slicing of a type-parameter value. guff-ssa used to
+/// build no body for such a `range`, so `seen` of samber/lo's `PartitionBy`,
+/// read only in there, was reported.
+#[test]
+fn wastedassign_sees_the_code_around_type_parameter_values() {
+    assert_wastedassign_wants("typeparam", include_str!("testdata/wastedassign/typeparam.go"), 22);
+}
+
+/// Checks `testdata/wastedassign/<name>.go` against its `// want` comments, of
+/// which there must be `total`, counted with their multiplicity.
+fn assert_wastedassign_wants(name: &str, src: &str, total: usize) {
+    let path = format!("example.com/wastedassign/{name}");
+    let pkg = support::typecheck_fixture("wastedassign", &path, &format!("{name}.go"));
     let fset = pkg.fset.clone().expect("fixture has a FileSet");
     let mut got: Vec<i64> = support::run_analyzer_diagnostics(wastedassign(), &pkg)
         .into_iter()
@@ -12280,12 +12306,12 @@ fn wastedassign_trusts_the_ssa_about_reads() {
         .collect();
     got.sort();
     let mut want = Vec::new();
-    for (line, text) in (1..).zip(include_str!("testdata/wastedassign/reads.go").lines()) {
+    for (line, text) in (1..).zip(src.lines()) {
         if let Some((_, count)) = text.split_once("// want") {
             want.extend(std::iter::repeat_n(line, count.trim().parse().unwrap_or(1)));
         }
     }
-    assert_eq!(want.len(), 44);
+    assert_eq!(want.len(), total);
     assert_eq!(got, want);
 }
 

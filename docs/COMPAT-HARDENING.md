@@ -41103,5 +41103,10 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - type switch の変数の Store に位置が無かった（`switch x := f();` の次の行に `y := x.(type)` と書くと、上流は報告する）。
 - **前置フィルタ**（V9-121）: 「抑制規則が必ず捨てる」という根拠が無くなったので消し、「読みへ着く経路がある」と「リテラルが捕捉している（ヒープに載るので `Function.Locals` に入らない）」の 2 つにした。命令数は gitea で同じ、loki（この linter だけ）で −1.7%。
 - **測定**: 乱数で作った約 6.4 万関数で、上流 2.16.0 の 56,560 件と全件一致。golden `wastedassign` は 80 → 127 keys（`reads.go`・`loopvar.go`）で、main は新しい 47 件のうち 22 件が不足。
-- **corpus**（127 repo）: 消えた報告は無く、27 件増えた（13 repo）。12 repo の 26 件は、該当パッケージで上流と全件一致した。残る opentofu の 1 件は、依存の grpc が go1.27 でコンパイルできず上流を測れないので、同じ形を fixture で確かめた。この確認の後に入れた type switch の修正は、corpus では測り直していない。SSA を使う他の linter は 10 repo で main と同一。
-- **残差**: 型パラメータの値を `range` する関数（`func f[T ~[]E, E any](t T) { for i := range t … }`）は、guff-ssa が本体を組まないので、中の代入を報告しない。上流は報告する。SSA を使う全 linter に効くので、別の PR で直す。
+- **corpus**（127 repo）: 消えた報告は無く、27 件増えた（13 repo）。12 repo の 26 件は、該当パッケージで上流と全件一致した。残る opentofu の 1 件は、依存の grpc が go1.27 でコンパイルできず上流を測れないので、同じ形を fixture で確かめた。type switch の修正を入れた後の版でも、件数は同じ。SSA を使う他の linter は 10 repo で main と同一。
+- **型パラメータの値（レビューで見つかった誤検出）**: guff-ssa は、型パラメータの値を `range` するループの本体を組んでいなかった。構文による抑制を消すと、本体の中だけで読まれる変数が「無駄」と報告された（samber/lo v1.46.0 の `PartitionBy` の `seen`。上流は 0 件）。go/ssa は `typeparams.CoreType` で型を決める。同じ見落としがあった `make`（要素数の式を捨てていた）、配列のスライス、`select` と送信の要素型、呼び出しの引数の変換も、共通の `core_type_of` に揃えた。向きだけが違うチャネルの core type も go/ssa と同じにした。
+  - generic な関数の乱数プログラム（約 2.3 万関数）で、上流の 21,987 件と全件一致。直す前は、うち 1,376 件に対して 391 件不足・180 件余分。
+  - SSA を使う 16 linter を generic の乱数 1,440 関数（上流 26,617 行）で比べると、不足 1,740 → 658、余分 2,653 → 176。lo は 17 → 14 件で上流と全件一致。
+  - corpus 127 repo（同じ 16 linter）で変わったのは 4 件で、すべて unparam の誤報が消えた（telegraf 2、mimir 1、opentofu 1。例: opentofu `equalSlicesIgnoreOrder` の `fn`）。telegraf と mimir の該当パッケージは上流と全件一致。opentofu は依存が go1.27 で壊れて測れないので、同じ形を golden `unparam`（`typeparamrange.go`、63 → 64 keys）で確かめた。
+  - golden `wastedassign` は 127 → 149 keys（`typeparam.go`）。IR は `typeparam_core_type_v053_test.rs` で ssadump v0.53.0 と照合。
+- **残差**（range とは無関係で、型パラメータを具体型に置き換えても出る）: 上の 658 件・176 件の大半は staticcheck の SA4006・SA4009 と govet の unusedwrite（`x := [3]int{1}`）。未着手。

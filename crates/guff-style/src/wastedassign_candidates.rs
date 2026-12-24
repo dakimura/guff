@@ -11,9 +11,6 @@
 //! - Control flow leads from the store to a read of the variable with no other
 //!   store on the way. See [`Scan::flows_to_read`]. Everything it is unsure
 //!   about counts as "no".
-//!   (guff-ssa leaves out some code of generic functions, such as the body of a
-//!   `range` over a type parameter. go/ssa does not, so the syntax is right
-//!   about the reads in there.)
 //! - A literal captures the variable. See [`Scan::is_captured`].
 //!
 //! The stores listed are the ones guff-ssa gives both a position and the

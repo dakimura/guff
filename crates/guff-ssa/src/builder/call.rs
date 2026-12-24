@@ -104,10 +104,13 @@ impl<'a> Builder<'a> {
             }
         }
         if let Some(tv) = self.prog.info.types.get(&unparen(&e.fun).id()) {
-            let sig = self.typ_type(tv.typ);
-            let u = sig.underlying(&self.prog.type_arena);
-            if matches!(self.prog.type_arena.get(u), TypeData::Signature(_)) {
-                return Some(u);
+            // The callee may be a value of type-parameter type (`F ~func(any)`).
+            let typ = tv.typ;
+            let sig = self.typ_type(typ);
+            if let Some(u) = self.core_type_of(sig) {
+                if matches!(self.prog.type_arena.get(u), TypeData::Signature(_)) {
+                    return Some(u);
+                }
             }
         }
         // Fall back to the callee *value*'s own type.
@@ -495,7 +498,9 @@ impl<'a> Builder<'a> {
 
     fn emit_make(&mut self, e: &CallExpr) -> Value {
         let typ = self.type_of(e.id);
-        let u = typ.underlying(&self.prog.type_arena);
+        let Some(u) = self.core_type_of(typ) else {
+            return self.invalid_zero();
+        };
         let block = self.block.expect("no current block");
 
         let data = match self.prog.type_arena.get(u) {

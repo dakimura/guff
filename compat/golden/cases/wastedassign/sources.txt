@@ -12,3 +12,5 @@ shapes/shapes.go  crates/guff-style/tests/testdata/wastedassign/shapes.go
 # loops with one variable for all iterations (go1.21).
 reads/reads.go  crates/guff-style/tests/testdata/wastedassign/reads.go
 reads/loopvar.go  crates/guff-style/tests/testdata/wastedassign/loopvar.go
+# Values of type-parameter type: range, make, slicing, send, call.
+typeparam/typeparam.go  crates/guff-style/tests/testdata/wastedassign/typeparam.go

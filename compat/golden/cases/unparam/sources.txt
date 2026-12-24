@@ -19,3 +19,6 @@ genericiface/genericiface.go   crates/guff-style/tests/testdata/unparam/generici
 # Which identifiers of a body count as a use: dead code, nested literals,
 # blank parameters, and the order of several reports (V9-96).
 usedidents/usedidents.go   crates/guff-style/tests/testdata/unparam/usedidents.go
+
+# Parameters used only in the body of a `range` over a type-parameter value.
+typeparamrange/typeparamrange.go   crates/guff-style/tests/testdata/unparam/typeparamrange.go

@@ -232,17 +232,22 @@ impl<'a> Builder<'a> {
         }
         let x = self.expr(&s.x);
         let x_ty = crate::program::value_type_of(self.prog, self.func(), x);
-        let u = x_ty.underlying(&self.prog.type_arena);
+        // A type parameter ranges like one of its terms (`S ~[]E`). Without a
+        // core type the code is ill-typed or its info incomplete.
+        let Some(u) = self.core_type_of(x_ty) else {
+            self.range_soft_skip(s, label);
+            return;
+        };
         match self.prog.type_arena.get(u) {
             TypeData::Chan(_) => self.range_chan(s, x, u, label),
-            TypeData::Slice(_) | TypeData::Array(_) => self.range_indexed(s, x, x_ty, label),
+            TypeData::Slice(_) | TypeData::Array(_) => self.range_indexed(s, x, u, label),
             TypeData::Pointer(_) => {
                 let elem = pointer_elem(&self.prog.type_arena, u);
                 if matches!(
                     self.prog.type_arena.get(elem.underlying(&self.prog.type_arena)),
                     TypeData::Array(_)
                 ) {
-                    self.range_indexed(s, x, x_ty, label);
+                    self.range_indexed(s, x, u, label);
                 } else {
                     // Incomplete hybrid info left a non-array pointer — soft-skip.
                     self.range_soft_skip(s, label);
@@ -262,8 +267,8 @@ impl<'a> Builder<'a> {
                     self.range_soft_skip(s, label);
                 }
             }
-            TypeData::Signature(_) => self.range_func(s, x, label),
-            // Incomplete Named / TypeParam / Interface / … — soft-skip.
+            TypeData::Signature(_) => self.range_func(s, x, u, label),
+            // Incomplete Named / … — soft-skip.
             _ => {
                 let _ = x;
                 self.range_soft_skip(s, label);
@@ -294,8 +299,8 @@ impl<'a> Builder<'a> {
     }
 
     /// range_indexed emits the header for a loop over an array, slice, or
-    /// `*array`. (Go: `builder.rangeIndexed`)
-    fn range_indexed(&mut self, s: &RangeStmt, x: Value, x_ty: TypeId, label: Option<&str>) {
+    /// `*array`; `core` is the core type of `x`. (Go: `builder.rangeIndexed`)
+    fn range_indexed(&mut self, s: &RangeStmt, x: Value, core: TypeId, label: Option<&str>) {
         let pos = s.for_;
         let int_ty = self.prog.basic_type(BasicKind::Int);
         let want_key = s
@@ -307,7 +312,6 @@ impl<'a> Builder<'a> {
             .as_ref()
             .is_some_and(|v| !is_blank_ident(v));
 
-        let core = x_ty.underlying(&self.prog.type_arena);
         let length = match self.prog.type_arena.get(core) {
             TypeData::Array(_) => self.int_const(array_len(&self.prog.type_arena, core)),
             // `len(p)` for `p *[N]T` is the constant N — Go computes it from the
@@ -357,7 +361,7 @@ impl<'a> Builder<'a> {
         // go/ssa loads the index even if there is no key. Lifting removes the
         // load; in NaiveForm it is what makes the store above a used one.
         let k = self.emit_load(index_addr, int_ty);
-        let v = want_value.then(|| self.range_indexed_value(x, x_ty, incr));
+        let v = want_value.then(|| self.range_indexed_value(x, core, incr));
         self.range_assign(s, want_key.then_some(k), v);
 
         // go/ssa sets the labelled statement's break/continue targets *before*
@@ -546,8 +550,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn range_indexed_value(&mut self, x: Value, x_ty: TypeId, index: Value) -> Value {
-        let core = x_ty.underlying(&self.prog.type_arena);
+    fn range_indexed_value(&mut self, x: Value, core: TypeId, index: Value) -> Value {
         let block = self.block.expect("no current block");
         // (Go: `instr.setPos(x.Pos())` in all three arms of `rangeIndexed` —
         // the range expression, not the `for` keyword. nilness reports
@@ -659,10 +662,11 @@ impl<'a> Builder<'a> {
     /// thread and drops every finding for the package, so fall back to Invalid
     /// the same way [`Builder::type_of`] does.
     fn chan_elem_or_invalid(&mut self, t: TypeId) -> TypeId {
-        if matches!(self.prog.type_arena.get(t), TypeData::Chan(_)) {
-            chan_elem(&self.prog.type_arena, t)
-        } else {
-            self.prog.basic_type(BasicKind::Invalid)
+        match self.core_type_of(t) {
+            Some(c) if matches!(self.prog.type_arena.get(c), TypeData::Chan(_)) => {
+                chan_elem(&self.prog.type_arena, c)
+            }
+            _ => self.prog.basic_type(BasicKind::Invalid),
         }
     }
 
@@ -672,10 +676,10 @@ impl<'a> Builder<'a> {
         &mut self,
         s: &RangeStmt,
         x: crate::value::Value,
-        u: guff_types::TypeId,
+        core: guff_types::TypeId,
         label: Option<&str>,
     ) {
-        let elem = self.chan_elem_or_invalid(u);
+        let elem = self.chan_elem_or_invalid(core);
         let bool_ty = self.prog.basic_type(BasicKind::Bool);
         let want_key = s
             .key
@@ -810,8 +814,7 @@ impl<'a> Builder<'a> {
     fn send_stmt(&mut self, s: &SendStmt) {
         let ch = self.expr(&s.chan_);
         let ch_ty = self.type_of_value(ch);
-        let core = ch_ty.underlying(&self.prog.type_arena);
-        let elem = self.chan_elem_or_invalid(core);
+        let elem = self.chan_elem_or_invalid(ch_ty);
         let x = self.expr(&s.value);
         let block = self.block.expect("no current block");
         let x = crate::emit::emit_conv(self.prog, self.func_id, block, x, elem);
@@ -1125,8 +1128,7 @@ impl<'a> Builder<'a> {
                 Some(Stmt::SendStmt(send)) => {
                     let ch = self.expr(&send.chan_);
                     let ch_ty = self.type_of_value(ch);
-                    let core = ch_ty.underlying(&self.prog.type_arena);
-                    let elem = self.chan_elem_or_invalid(core);
+                    let elem = self.chan_elem_or_invalid(ch_ty);
                     let val = self.expr(&send.value);
                     // The value may have moved to another block (`a && b`).
                     let block = self.block.expect("no current block");
@@ -1167,8 +1169,7 @@ impl<'a> Builder<'a> {
         for st in &states {
             if st.dir == ChanDir::RecvOnly {
                 let ch_ty = self.type_of_value(st.chan);
-                let core = ch_ty.underlying(&self.prog.type_arena);
-                let elem = self.chan_elem_or_invalid(core);
+                let elem = self.chan_elem_or_invalid(ch_ty);
                 vars.push(new_var(&mut self.prog.object_arena, "", elem));
             }
         }
@@ -1888,29 +1889,13 @@ impl<'a> Builder<'a> {
         // (`T{1: 2}` with `T ~map[int]int`) is built like one of its terms;
         // for any other type that is its underlying type. go/ssa v0.52/v0.53
         // and honnef go/ir v0.8.2 all switch this way.
-        // (The underlying type of a type parameter is itself until its
-        // implicit interface is made, else that interface.)
-        let u = typ.underlying(&self.prog.type_arena);
-        let u = if matches!(
-            self.prog.type_arena.get(u),
-            TypeData::TypeParam(_) | TypeData::Interface(_)
-        ) {
-            match crate::typeset::core_type(
-                &mut self.prog.type_arena,
-                &self.prog.object_arena,
-                &self.prog.package_arena,
-                typ,
-            ) {
-                Some(c) => {
-                    self.prog.literal_core_types.insert(typ, c);
-                    c
-                }
-                // No core type: the type checker rejects such a literal.
-                None => return,
-            }
-        } else {
-            u
+        // No core type: the type checker rejects such a literal.
+        let Some(u) = self.core_type_of(typ) else {
+            return;
         };
+        if u != typ.underlying(&self.prog.type_arena) {
+            self.prog.literal_core_types.insert(typ, u);
+        }
         match self.prog.type_arena.get(u) {
             TypeData::Struct(_) => self.comp_lit_struct(addr, cl, typ, u, is_zero, sb),
             TypeData::Array(_) | TypeData::Slice(_) => {
@@ -1921,6 +1906,26 @@ impl<'a> Builder<'a> {
             // aborting SSA for the whole package (needed for contextcheck parity).
             _ => {}
         }
+    }
+
+    /// core_type_of is the core type of `t`: its underlying type, unless `t` is
+    /// a type parameter (or interface), which has one only if its terms agree.
+    /// (Go: `typeparams.CoreType`.)
+    ///
+    /// The underlying type of a type parameter is itself until its implicit
+    /// interface is made, else that interface.
+    pub(crate) fn core_type_of(&mut self, t: guff_types::TypeId) -> Option<guff_types::TypeId> {
+        use guff_types::TypeData;
+        let u = t.underlying(&self.prog.type_arena);
+        if !matches!(self.prog.type_arena.get(u), TypeData::TypeParam(_) | TypeData::Interface(_)) {
+            return Some(u);
+        }
+        crate::typeset::core_type(
+            &mut self.prog.type_arena,
+            &self.prog.object_arena,
+            &self.prog.package_arena,
+            t,
+        )
     }
 
     /// pointer_core_elem is the element type of `t` when `t`'s core type is a
@@ -1934,16 +1939,7 @@ impl<'a> Builder<'a> {
         if guff_types::is_pointer(&self.prog.type_arena, t) {
             return Some(guff_types::pointer_elem(&self.prog.type_arena, t));
         }
-        let u = t.underlying(&self.prog.type_arena);
-        if !matches!(self.prog.type_arena.get(u), TypeData::TypeParam(_) | TypeData::Interface(_)) {
-            return None;
-        }
-        let c = crate::typeset::core_type(
-            &mut self.prog.type_arena,
-            &self.prog.object_arena,
-            &self.prog.package_arena,
-            t,
-        )?;
+        let c = self.core_type_of(t)?;
         matches!(self.prog.type_arena.get(c), TypeData::Pointer(_))
             .then(|| guff_types::pointer_elem(&self.prog.type_arena, c))
     }
