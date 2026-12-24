@@ -2,16 +2,21 @@
 //!
 //! Port of `honnef.co/go/tools/internal/passes/buildir`.
 
+use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::sync::OnceLock;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use guff::ast::Expr;
 use guff_ssa::ids::FuncId;
 use guff_ssa::mode::BuilderMode;
 use guff_ssa::program::Program;
 use guff_ssa::ids::PackageId;
+use guff_ssa::irview::IrView;
 use guff_ssa::source::ExprValueIndex;
 use guff_ssa::ssautil::build_package_for_analysis;
+use guff_ssa::value::Value;
 use guff_types::PackageId as TypePackageId;
 
 use crate::analyzer::{AnalysisResult, Analyzer, RunError, RunFn};
@@ -36,6 +41,8 @@ pub struct BuildIrResult {
     expr_values_all: OnceLock<ExprValueIndex>,
     /// Built on first use — see [`Self::call_sites`].
     call_sites: OnceLock<crate::callcheck::CallSites>,
+    /// The views asked for last, newest at the end — see [`Self::view`].
+    views: Arc<Mutex<VecDeque<(FuncId, Arc<IrView>)>>>,
     /// `GUFF_DEBUG_RSS` only: releases this program's bytes from the live
     /// SSA total when the last clone of the result is dropped.
     rss_live: Option<Arc<SsaLiveGuard>>,
@@ -79,6 +86,7 @@ impl BuildIrResult {
             src_funcs_all: OnceLock::new(),
             expr_values_all: OnceLock::new(),
             call_sites: OnceLock::new(),
+            views: Arc::default(),
             rss_live: None,
         }
     }
@@ -157,6 +165,38 @@ impl BuildIrResult {
     ) -> &crate::callcheck::CallSites {
         self.call_sites.get_or_init(build)
     }
+
+    /// Function `fid` as honnef's IR has it, for the checks that ask whether a
+    /// value has a use. See [`guff_ssa::irview`].
+    ///
+    /// Only the last few are kept: a check asks about one function after the
+    /// other, and a view can hold a copy of the body. Keeping all of them cost
+    /// nats-server 5% more memory.
+    pub fn view(&self, fid: FuncId) -> Arc<IrView> {
+        const KEEP: usize = 8;
+        let find = |views: &VecDeque<(FuncId, Arc<IrView>)>| {
+            views.iter().rev().find(|(f, _)| *f == fid).map(|(_, v)| v.clone())
+        };
+        if let Some(v) = find(&self.views.lock().expect("views lock")) {
+            return v;
+        }
+        let view = Arc::new(IrView::build(&self.prog, fid));
+        let mut views = self.views.lock().expect("views lock");
+        if views.len() == KEEP {
+            views.pop_front();
+        }
+        views.push_back((fid, view.clone()));
+        view
+    }
+
+    /// `fn.ValueForExpr(e)` in [`Self::view`] of the function that holds `e`,
+    /// methods included.
+    pub fn view_value(&self, e: &Expr) -> Option<(FuncId, Value)> {
+        let ev = self.expr_values_with_methods().get(e)?;
+        let view = self.view(ev.func);
+        let v = if view.is_split() { view.value_for_expr(e)? } else { ev.value };
+        Some((ev.func, view.resolve(v)))
+    }
 }
 
 // SSA results are immutable after construction. The type-checker arenas behind
@@ -203,8 +243,6 @@ fn collect_src_funcs_members_only(prog: &Program, pkg: PackageId) -> Vec<FuncId>
 /// Methods are absent from `Package.members`, so this is required for
 /// contextcheck on receivers like `(*ReadyChecker).IsReady` (helm).
 pub fn collect_src_funcs_with_methods(prog: &Program, pkg: PackageId) -> Vec<FuncId> {
-    use std::collections::HashSet;
-
     let mut seen = HashSet::new();
     let mut named: Vec<(String, FuncId)> = Vec::new();
     for (fid, f) in prog.functions.iter() {
@@ -269,7 +307,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let fset = pass.fset().clone();
     let timing = std::env::var_os("GUFF_DEBUG_CACHE").is_some();
     let t0 = timing.then(std::time::Instant::now);
-    // GLOBAL_DEBUG emits DebugRefs needed by ValueForExpr (SA4006/SA4031).
+    // GLOBAL_DEBUG emits DebugRefs needed by ValueForExpr (SA4006/SA4031) and
+    // by `guff_ssa::irview` (SA4006/SA4009/SA4010/SA4017).
     // When those checks are off, skip the extra IR — settings default to true
     // so unset bags (unit tests) stay conservative.
     let mut mode = if pass

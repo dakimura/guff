@@ -39,18 +39,19 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
 
     let mut new_phis = HashMap::default();
     let mut num_allocs = 0;
+    // buildir's program is read as honnef's IR, whose `liftAlloc` places a φ
+    // only where a load of the cell can still follow. Without debug info the
+    // others are dead and removed below, but a DebugRef for the cell's address
+    // (the `x` of `x = T{…}`) would keep one, and SA4009 would then take its
+    // edge from a parameter for a use.
+    let prune = prog.mode.contains(crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS);
 
     // A deferred call can assign to a named result, so those cells stay
     // addressable in a function that defers — their stores must survive as
     // stores. (Go: `liftAlloc`'s `fn.Recover != nil` guard; honnef's IR spells
     // the same condition `fn.hasDefer`.) Without this, SA4006 reads the
     // overwritten value as dead and reports rclone's `startRc`.
-    let has_defer = f.blocks.iter().any(|(_, b)| {
-        !b.deleted
-            && b.instrs
-                .iter()
-                .any(|&id| matches!(f.instrs.get(id), InstrData::Defer(_)))
-    });
+    let has_recover = f.has_recover;
 
     // Determine which allocs we can lift and number them densely.
     let block_ids: Vec<_> = f
@@ -63,10 +64,10 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
         let instrs = f.blocks.get(block_id).instrs.clone();
         for instr_id in instrs {
             if let InstrData::Alloc(_) = f.instrs.get(instr_id) {
-                if has_defer && f.named_results.contains(&Value::Instr(instr_id)) {
+                if has_recover && f.named_results.contains(&Value::Instr(instr_id)) {
                     continue;
                 }
-                if lift_alloc(f, &prog.type_arena, &df, instr_id, &instr_to_block, &mut new_phis) {
+                if lift_alloc(f, prune, &prog.type_arena, &df, instr_id, &instr_to_block, &mut new_phis) {
                     if let InstrData::Alloc(alloc) = f.instrs.get_mut(instr_id) {
                         alloc.index = num_allocs;
                         num_allocs += 1;
@@ -84,7 +85,24 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     let root_id = f.blocks.iter().next().map(|(id, _)| id).unwrap();
     rename(prog, func_id, root_id, &mut renaming, &new_phis);
 
-    remove_dead_phis(prog, func_id, &mut new_phis);
+    let dropped = remove_dead_phis(prog, func_id, &mut new_phis);
+    if prune && !dropped.is_empty() {
+        let kept = new_phis.values().flatten().map(|np| np.phi_id);
+        let phis: Vec<InstrId> = kept.chain(dropped.iter().copied()).collect();
+        let replaced = crate::irview::useless_phis(
+            &crate::irview::Consts { prog, zeros: Vec::new() },
+            prog.functions.get(func_id),
+            phis,
+        );
+        let uses: Vec<Value> = dropped
+            .iter()
+            .filter_map(|id| replaced.get(id).copied())
+            .filter(|v| !matches!(v, Value::Const(_)))
+            .collect();
+        if !uses.is_empty() {
+            prog.functions.get_mut(func_id).useless_phi_uses = Some(Box::new(uses));
+        }
+    }
 
     let f = prog.functions.get_mut(func_id);
     for (block_id, block) in f.blocks.iter_mut() {
@@ -221,6 +239,7 @@ struct NewPhi {
 
 fn lift_alloc(
     f: &mut Function,
+    prune: bool,
     type_arena: &guff_types::TypeArena,
     df: &DomFrontier,
     alloc_id: InstrId,
@@ -233,6 +252,7 @@ fn lift_alloc(
     }
 
     let mut def_blocks = HashSet::default();
+    let mut load_blocks = Vec::new();
     for &instr_id in referrers.unwrap() {
         let instr = f.instrs.get(instr_id);
         match instr {
@@ -242,7 +262,9 @@ fn lift_alloc(
                 }
                 def_blocks.insert(*instr_to_block.get(&instr_id).expect("block not found"));
             }
-            InstrData::UnOp(u) if u.op == Token::MUL => {}
+            InstrData::UnOp(u) if u.op == Token::MUL => {
+                load_blocks.push(*instr_to_block.get(&instr_id).expect("block not found"));
+            }
             InstrData::DebugRef(_) => {}
             _ => return false,
         }
@@ -273,9 +295,26 @@ fn lift_alloc(
     // missing for every `if … { ctx = context.Background() }`.
     let alloc_pos = f.pos(alloc_id);
 
+    // The blocks a load can follow; only worked out once a φ is wanted.
+    let mut before_load: Option<HashSet<BlockId>> = None;
     while let Some(u_id) = w.pop() {
         for &v_id in &df.frontier[u_id.index()] {
             if has_already.insert(v_id) {
+                if prune {
+                    let reaches = before_load.get_or_insert_with(|| {
+                        let mut seen = HashSet::default();
+                        let mut stack = std::mem::take(&mut load_blocks);
+                        while let Some(b) = stack.pop() {
+                            if seen.insert(b) {
+                                stack.extend(f.blocks.get(b).preds.iter().copied());
+                            }
+                        }
+                        seen
+                    });
+                    if !reaches.contains(&v_id) {
+                        continue;
+                    }
+                }
                 let v = f.blocks.get(v_id);
                 let phi = Phi {
                     edges: vec![None; v.preds.len()],
@@ -460,7 +499,13 @@ fn replace_all(f: &mut Function, x: Value, y: Value) {
     }
 }
 
-fn remove_dead_phis(prog: &mut Program, func_id: FuncId, new_phis: &mut HashMap<BlockId, Vec<NewPhi>>) {
+/// Drops the φs nothing reads and returns them.
+fn remove_dead_phis(
+    prog: &mut Program,
+    func_id: FuncId,
+    new_phis: &mut HashMap<BlockId, Vec<NewPhi>>,
+) -> Vec<InstrId> {
+    let mut dropped = Vec::new();
     let f = prog.functions.get_mut(func_id);
     let mut live_phis = HashSet::default();
     
@@ -502,10 +547,12 @@ fn remove_dead_phis(prog: &mut Program, func_id: FuncId, new_phis: &mut HashMap<
                         remove_referrer(f, val, np.phi_id);
                     }
                 }
+                dropped.push(np.phi_id);
                 false
             }
         });
     }
+    dropped
 }
 
 fn phi_has_direct_referrer(f: &Function, phi_id: InstrId) -> bool {

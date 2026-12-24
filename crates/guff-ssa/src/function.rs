@@ -94,7 +94,7 @@ pub struct FreeVar {
 // One per SSA function, ~56k on prometheus `./...` (most of them external
 // stubs with no body). `syntax_range` (320 B) and `subst` (144 B) are boxed:
 // only yield functions and generic instances set them (PERF_TASKS_V9 §V9-7).
-const _: () = assert!(std::mem::size_of::<Function>() <= 696);
+const _: () = assert!(std::mem::size_of::<Function>() <= 704);
 
 /// Function represents a Go function or method.
 /// (Go: `Function`)
@@ -189,6 +189,15 @@ pub struct Function {
     /// Proxy for go/ssa's `fn.syntax != nil`, consulted when choosing a generic
     /// instance's build strategy. Set when a `FuncDecl` body is recorded.
     pub from_syntax: bool,
+    /// The function has a `Recover` block: a `defer` statement occurs in it or
+    /// in the body of one of its range-over-func loops, reachable or not. Its
+    /// named results then stay in memory. (Go: `Function.Recover != nil`, set
+    /// by `createRecoverBlock(fn.source)`; guff does not build the block.)
+    pub has_recover: bool,
+    /// Values a useless φ stood for when `lift` removed it: go/ir keeps the φ
+    /// and with it a use of the value (see [`crate::irview`]). Filled only
+    /// under [`crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS`].
+    pub useless_phi_uses: Option<Box<Vec<Value>>>,
     /// The function's syntax is older than go1.22, so `for i := …` and
     /// `for k, v := range …` share one variable across iterations. Set from
     /// the declaring file's version (see [`crate::builder::file_before_go122`])
@@ -277,6 +286,8 @@ impl Function {
             yield_label: None,
             uniq: 0,
             from_syntax: false,
+            has_recover: false,
+            useless_phi_uses: None,
             pre_go122: false,
             syntax_decl: None,
             syntax_pos: None,

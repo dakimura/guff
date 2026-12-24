@@ -233,6 +233,8 @@ pub fn build_package_init(prog: &mut Program, pkg_id: PackageId, files: &[File])
                     .get(&obj)
                     .expect("SSA Global for package-level var");
                 b.emit_store(g, rval, pos);
+            } else {
+                b.emit_blank_store(rval);
             }
         } else {
             // n:1 initialization: var x, y = f()
@@ -817,8 +819,31 @@ impl<'a> Builder<'a> {
                 object,
                 expr_id: e.id,
                 expr_descr: e.descr,
+                blank_store: false,
             }),
             e.pos,
+        );
+    }
+
+    /// Records that `v` was assigned to `_`. (Go: `blank.store`, honnef go/ir
+    /// v0.8.2 lvalue.go; go/ssa's does nothing.)
+    pub(crate) fn emit_blank_store(&mut self, v: Value) {
+        use crate::mode::BuilderMode;
+        if !self.debug_info() || !self.prog.mode.contains(BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS) {
+            return;
+        }
+        let block = self.block.expect("no current block");
+        crate::emit::emit(
+            self.func_mut(),
+            block,
+            InstrData::DebugRef(crate::instr::DebugRef {
+                x: v,
+                is_addr: false,
+                object: None,
+                expr_id: 0,
+                expr_descr: "blank store",
+                blank_store: true,
+            }),
         );
     }
 

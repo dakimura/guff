@@ -1,19 +1,17 @@
 //! SA4010 — result of append will never be observed.
 //!
-//! Port of `honnef.co/go/tools/staticcheck/sa4010`.
+//! Port of `honnef.co/go/tools/staticcheck/sa4010`, asked of honnef's view of
+//! the IR ([`guff_ssa::irview`]).
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use guff::ast::Expr;
-use guff::position::Pos;
-use guff::walk::{expr_ref, preorder, NodeRef};
 use guff_analysis::passes::buildir;
-use guff_analysis::referrers;
-use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use guff_analysis::{referrers, AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_ssa::function::Function;
 use guff_ssa::ids::InstrId;
 use guff_ssa::instr::{Call, InstrData};
+use guff_ssa::irview::{survives, IrView};
 use guff_ssa::program::Program;
 use guff_ssa::value::Value;
 
@@ -30,128 +28,120 @@ fn is_append(prog: &Program, func: &Function, iid: InstrId) -> bool {
     }
 }
 
-/// True when the append result is only observed by Phi / further appends
-/// (upstream `walkRefs`).
-///
-/// Upstream skips when `Referrers()` is nil. Empty referrers here are treated
-/// the same (not proof of unused). Closed Phi/append-only graphs that miss a
-/// real Return use are suppressed by [`ast_append_result_observed`].
-fn append_result_unused(prog: &Program, func: &Function, append_iid: InstrId) -> bool {
-    let refs = referrers(func, Value::Instr(append_iid));
-    if refs.is_empty() {
-        return false;
-    }
-    let mut is_used = false;
-    let mut visited = HashSet::new();
-    let mut stack: Vec<InstrId> = refs.to_vec();
-    while let Some(rid) = stack.pop() {
-        if !visited.insert(rid) {
-            continue;
-        }
-        match func.instrs.get(rid) {
-            InstrData::DebugRef(_) => {}
-            InstrData::Phi(_) => {
-                stack.extend(referrers(func, Value::Instr(rid)).iter().copied());
+/// One function, as honnef's IR has it.
+struct Graph<'a> {
+    prog: &'a Program,
+    func: &'a Function,
+    view: &'a IrView,
+}
+
+impl Graph<'_> {
+    /// Whether anything but φs and further appends observes the append
+    /// (upstream `walkRefs`).
+    fn is_used(&self, append: InstrId) -> bool {
+        let mut visited = HashSet::new();
+        let mut stack = vec![append];
+        while let Some(iid) = stack.pop() {
+            if !visited.insert(iid) {
+                continue;
             }
-            other if other.is_value() => {
-                if is_append(prog, func, rid) {
-                    stack.extend(referrers(func, Value::Instr(rid)).iter().copied());
-                } else {
-                    is_used = true;
-                    break;
+            for &rid in referrers(self.func, Value::Instr(iid)) {
+                match self.func.instrs.get(rid) {
+                    InstrData::DebugRef(d) if !d.blank_store => {}
+                    InstrData::Phi(_) => stack.push(rid),
+                    _ if is_append(self.prog, self.func, rid) => stack.push(rid),
+                    _ => return true,
                 }
             }
-            _ => {
-                is_used = true;
-                break;
-            }
         }
+        false
     }
-    !is_used
-}
 
-fn validate_argument(
-    prog: &Program,
-    func: &Function,
-    v: Value,
-    seen: &mut HashSet<Value>,
-) -> bool {
-    if !seen.insert(v) {
-        return true;
-    }
-    match v {
-        Value::Const(_) => true,
-        Value::Instr(iid) => match func.instrs.get(iid) {
-            InstrData::Phi(p) => p
-                .edges
-                .iter()
-                .flatten()
-                .all(|&e| validate_argument(prog, func, e, seen)),
-            InstrData::Slice(s) => validate_argument(prog, func, s.x, seen),
-            InstrData::MakeSlice(_) | InstrData::Alloc(_) => true,
-            InstrData::Call(_) if is_append(prog, func, iid) => {
-                let InstrData::Call(Call { call, .. }) = func.instrs.get(iid) else {
-                    return false;
-                };
-                call.args
-                    .first()
-                    .copied()
-                    .is_some_and(|a| validate_argument(prog, func, a, seen))
-            }
+    /// Whether the slice appended to can only come from this function
+    /// (upstream `validateArgument`). `seen` collects the values on the way.
+    fn validate_argument(&self, v: Value, seen: &mut HashSet<Value>) -> bool {
+        let v = self.view.resolve(v);
+        if !seen.insert(v) {
+            return true;
+        }
+        match v {
+            Value::Const(_) => true,
+            Value::Instr(iid) => match self.func.instrs.get(iid) {
+                InstrData::Phi(p) => {
+                    p.edges.iter().flatten().all(|&e| self.validate_argument(e, seen))
+                }
+                InstrData::Slice(s) => self.validate_argument(s.x, seen),
+                InstrData::MakeSlice(_) | InstrData::Alloc(_) => true,
+                InstrData::Call(Call { call, .. }) if is_append(self.prog, self.func, iid) => {
+                    call.args.first().is_some_and(|&a| self.validate_argument(a, seen))
+                }
+                _ => false,
+            },
             _ => false,
-        },
-        _ => false,
+        }
     }
-}
 
-fn validate_referrers(func: &Function, v: Value, seen: &mut HashSet<InstrId>) -> bool {
-    for &rid in referrers(func, v) {
-        if !seen.insert(rid) {
-            continue;
+    /// Whether nothing that could retain the slice refers to `v` (upstream
+    /// `validateReferrers`).
+    fn validate_referrers(&self, v: Value, seen: &mut HashSet<InstrId>) -> bool {
+        // Constants have no referrers upstream; guff keeps a list for them.
+        if matches!(v, Value::Const(_)) {
+            return true;
         }
-        match func.instrs.get(rid) {
-            InstrData::Phi(_)
-            | InstrData::Slice(_)
-            | InstrData::MakeSlice(_)
-            | InstrData::Alloc(_)
-            | InstrData::DebugRef(_) => {}
-            _ => return false,
+        for &rid in referrers(self.func, v) {
+            match self.func.instrs.get(rid) {
+                InstrData::DebugRef(d) if !d.blank_store => continue,
+                _ if !seen.insert(rid) => continue,
+                InstrData::Phi(_)
+                | InstrData::Slice(_)
+                | InstrData::MakeSlice(_)
+                | InstrData::Alloc(_) => {}
+                _ => return false,
+            }
+            if !self.validate_referrers(Value::Instr(rid), seen) {
+                return false;
+            }
         }
-        if func.instrs.get(rid).is_value()
-            && !validate_referrers(func, Value::Instr(rid), seen)
-        {
-            return false;
-        }
+        true
     }
-    true
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let ir = pass
         .result_of::<buildir::BuildIrResult>(buildir::analyzer())
         .ok_or_else(|| "SA4010 requires buildir analyzer".to_string())?;
-    let mut pending: Vec<(u32, String)> = Vec::new();
+    let mut pending: Vec<u32> = Vec::new();
     for &fid in ir.src_funcs_with_methods() {
-        let func = ir.prog.functions.get(fid);
-        for (_, block) in func.live_blocks() {
+        let orig = ir.prog.functions.get(fid);
+        for (_, block) in orig.live_blocks() {
             for &iid in &block.instrs {
-                if !is_append(&ir.prog, func, iid) {
+                if !is_append(&ir.prog, orig, iid) {
                     continue;
                 }
-                if !append_result_unused(&ir.prog, func, iid) {
+                let v = Value::Instr(iid);
+                if referrers(orig, v)
+                    .iter()
+                    .any(|&r| survives(orig, r) && !is_append(&ir.prog, orig, r))
+                {
+                    continue; // observed in any view
+                }
+                let view = ir.view(fid);
+                let graph = Graph {
+                    prog: &ir.prog,
+                    func: view.func(orig),
+                    view: &view,
+                };
+                if graph.is_used(iid) {
                     continue;
                 }
-                let InstrData::Call(Call { call, .. }) = func.instrs.get(iid) else {
+                let InstrData::Call(Call { call, .. }) = graph.func.instrs.get(iid) else {
                     continue;
                 };
-                let Some(&arg0) = call.args.first() else {
-                    continue;
-                };
-                let mut seen_args = HashSet::new();
-                if !validate_argument(&ir.prog, func, arg0, &mut seen_args) {
+                let mut seen = HashSet::new();
+                if !call.args.first().is_some_and(|&a| graph.validate_argument(a, &mut seen)) {
                     continue;
                 }
-                let mut seen_refs: HashSet<InstrId> = seen_args
+                let mut seen_refs: HashSet<InstrId> = seen
                     .iter()
                     .filter_map(|v| match v {
                         Value::Instr(i) => Some(*i),
@@ -159,24 +149,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     })
                     .collect();
                 seen_refs.insert(iid);
-                let mut ok = true;
-                for v in &seen_args {
-                    if !validate_referrers(func, *v, &mut seen_refs) {
-                        ok = false;
-                        break;
-                    }
+                if seen.iter().all(|&v| graph.validate_referrers(v, &mut seen_refs)) {
+                    pending.push(orig.pos(iid).0 as u32);
                 }
-                if !ok {
-                    continue;
-                }
-                let pos = func.pos(iid).0 as u32;
-                if ast_append_result_observed(pass, pos) {
-                    continue;
-                }
-                pending.push((
-                    pos,
-                    "this result of append is never used, except maybe in other appends".into(),
-                ));
             }
         }
     }
@@ -184,133 +159,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let call_starts = (!pending.is_empty())
         .then(|| guff_analysis::call_node_starts(pass))
         .unwrap_or_default();
-    for (pos, msg) in pending {
-        pass.reportf(call_starts.get(&pos).copied().unwrap_or(pos), msg);
+    for pos in pending {
+        pass.reportf(
+            call_starts.get(&pos).copied().unwrap_or(pos),
+            "this result of append is never used, except maybe in other appends",
+        );
     }
     Ok(None)
-}
-
-/// AST fallback when SSA misses a use of `x = append(x, …)` (e.g. switch +
-/// shadowed locals). Match the append site by **line number** (avoids FileSet
-/// absolute/relative offset mismatches), then look for a later observing use
-/// of the same name in the enclosing function.
-fn ast_append_result_observed(pass: &Pass<'_>, pos: u32) -> bool {
-    let fset = pass.fset();
-    let report_line = fset.position(Pos(pos as i64)).line;
-    if report_line == 0 {
-        return false;
-    }
-
-    for file in pass.files() {
-        let mut hit: Option<(String, u32, u32)> = None; // name, assign_pos, func_end
-        preorder(NodeRef::File(file), |n| {
-            if hit.is_some() {
-                return false;
-            }
-            let NodeRef::FuncDecl(fd) = n else {
-                return true;
-            };
-            let Some(body) = &fd.body else {
-                return true;
-            };
-            let func_end = body.rbrace.0 as u32;
-            // Walk without nested preorder (return false would abort the outer walk).
-            let mut stack = vec![NodeRef::BlockStmt(body)];
-            while let Some(node) = stack.pop() {
-                if hit.is_some() {
-                    break;
-                }
-                if let NodeRef::AssignStmt(a) = node {
-                    if a.lhs.len() == 1 && a.rhs.len() == 1 {
-                        if let Expr::CallExpr(call) = &a.rhs[0] {
-                            if let Expr::Ident(fun) = call.fun.as_ref() {
-                                if fun.name == "append" {
-                                    let call_line = fset.position(fun.name_pos).line;
-                                    if call_line == report_line {
-                                        if let Expr::Ident(lhs) = &a.lhs[0] {
-                                            if lhs.name != "_" {
-                                                hit = Some((
-                                                    lhs.name.clone(),
-                                                    lhs.name_pos.0 as u32,
-                                                    func_end,
-                                                ));
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                guff::walk::for_each_child(node, |c| stack.push(c));
-            }
-            true
-        });
-        let Some((name, assign_pos, func_end)) = hit else {
-            continue;
-        };
-
-        let mut later_defs = HashSet::new();
-        preorder(NodeRef::File(file), |n| {
-            if let NodeRef::AssignStmt(a) = n {
-                for lhs in &a.lhs {
-                    if let Expr::Ident(id) = lhs {
-                        if id.name == name {
-                            let p = id.name_pos.0 as u32;
-                            if p > assign_pos && p < func_end {
-                                later_defs.insert(p);
-                            }
-                        }
-                    }
-                }
-            }
-            true
-        });
-
-        let mut ignore_pos = HashSet::new();
-        preorder(NodeRef::File(file), |n| {
-            if let NodeRef::CallExpr(call) = n {
-                if let Expr::Ident(fun) = call.fun.as_ref() {
-                    if fun.name == "append" {
-                        if let Some(arg0) = call.args.first() {
-                            preorder(expr_ref(arg0), |n| {
-                                if let NodeRef::Ident(id) = n {
-                                    if id.name == name {
-                                        ignore_pos.insert(id.name_pos.0 as u32);
-                                    }
-                                }
-                                true
-                            });
-                        }
-                    }
-                }
-            }
-            true
-        });
-
-        let mut observed = false;
-        preorder(NodeRef::File(file), |n| {
-            if observed {
-                return false;
-            }
-            if let NodeRef::Ident(id) = n {
-                let p = id.name_pos.0 as u32;
-                if id.name == name
-                    && p > assign_pos
-                    && p < func_end
-                    && !later_defs.contains(&p)
-                    && !ignore_pos.contains(&p)
-                {
-                    observed = true;
-                }
-            }
-            true
-        });
-        if observed {
-            return true;
-        }
-    }
-    false
 }
 
 fn sa4010_analyzer_impl() -> Analyzer {

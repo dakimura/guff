@@ -8,6 +8,20 @@ use guff_types::TypeId;
 pub struct Const {
     pub typ: TypeId,
     pub val: Option<ConstantValue>,
+    /// Set on the zero `x = [3]int{}` stores: see [`ArraySpelling`].
+    pub array: Option<ArraySpelling>,
+}
+
+/// Which `[3]int` the zero of an empty array literal has. Go compares the
+/// types of two constants by pointer when it looks for useless φs in go/ir, so
+/// each spelling of an unnamed array type is a type of its own there, while
+/// guff has one `TypeId` for all of them. (See `irview`.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArraySpelling {
+    /// The composite literal with this node id spells the type out.
+    Literal(u32),
+    /// It names this defined type or alias, which has one underlying array.
+    Named(TypeId),
 }
 
 impl Const {
@@ -24,7 +38,7 @@ impl Const {
     /// here would be the real repair, and touches every SSA consumer — see
     /// docs/DEVELOPMENT.md §8 R27.1.
     pub fn new(val: Option<ConstantValue>, typ: TypeId) -> Self {
-        Self { typ, val }
+        Self { typ, val, array: None }
     }
 
     /// Returns a new "zero" constant of the specified type.
