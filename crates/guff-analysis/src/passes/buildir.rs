@@ -321,10 +321,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         BuilderMode::default()
     };
     // staticcheck builds honnef's IR, which fills a partial array literal in
-    // place (SA4006 then never reports `ar = [3]int{g()}`). The go/ssa
-    // linters that also read this IR (nilness, nilerr, unparam, …) see no
-    // difference there: indexing a local array addresses it either way.
+    // place (SA4006 then never reports `ar = [3]int{g()}`). Of the go/ssa
+    // linters that also read this IR, unusedwrite reads those functions from
+    // `LiftNotes::go_ssa_body`.
+    // DEFERRED: unparam and nilness should too. `a = [3]int{1}` keeps the
+    // parameter `a` in memory here, so unparam misses "a is unused".
     mode |= BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS;
+    if pass.settings::<bool>("buildir_go_ssa_body").copied().unwrap_or(true) {
+        mode |= BuilderMode::KEEP_GO_SSA_BODY;
+    }
     // honnef's IR evaluates every element of a composite literal before the
     // one store of its `CompositeValue`; x/tools v0.52's go/ssa interleaves
     // the element stores with their evaluation. This IR is staticcheck's.

@@ -65,6 +65,12 @@ impl BuilderMode {
     /// Builds for go/ssa-based linters leave this off. Set by `buildir`. Has
     /// no letter in [`BuilderMode::set`].
     pub const IR_LEN_CORE_TYPE: Self = Self(1 << 12);
+    /// guff-only, with [`BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS`]: keep
+    /// go/ssa's body too for a function the two IRs assign a literal
+    /// differently in ([`crate::function::LiftNotes::go_ssa_body`]). Set by
+    /// `buildir` when an analyzer that reads it is enabled. Has no letter in
+    /// [`BuilderMode::set`].
+    pub const KEEP_GO_SSA_BODY: Self = Self(1 << 13);
 
     /// Returns `true` if `self` contains all of the flags in `other`.
     pub fn contains(&self, other: Self) -> bool {

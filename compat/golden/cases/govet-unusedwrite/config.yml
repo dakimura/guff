@@ -10,7 +10,8 @@
 # varargs.go pins the registers of the slice go/ssa packs a variadic tail
 # into, and the remaining Value.String() arms (min/max/cap/copy/<-c). mrv.go
 # pins the Extracts of a chained multi-value call f(g()), generic.go the
-# arguments of an inferred / explicit generic callee. xp/ names
+# arguments of an inferred / explicit generic callee. lit/ pins partial
+# array literals (go/ssa builds them in a temporary) and φs nothing reads. xp/ names
 # members and types of dep/, which print qualified by import path. ut/
 # imports unsafe only from its test file — golangci-lint analyzes only the test
 # variant of such a package, so its non-test write is not reported either.

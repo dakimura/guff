@@ -101,6 +101,36 @@ index2.go:106:3:govet::unusedwrite: unused write to array index t4 + 1:int
 index2.go:111:3:govet::unusedwrite: unused write to array index parameter i : int
 index2.go:113:3:govet::unusedwrite: unused write to array index multiconvert T <- int (i) [~int <- int | ~int8 <- int]
 index2.go:118:3:govet::unusedwrite: unused write to array index changetype int <- T (i)
+lit/lit.go:41:4:govet::unusedwrite: unused write to field a
+lit/lit.go:42:3:govet::unusedwrite: unused write to array index 1:int
+lit/lit.go:50:3:govet::unusedwrite: unused write to array index 0:int
+lit/lit.go:55:3:govet::unusedwrite: unused write to array index 1:int
+lit/lit.go:83:3:govet::unusedwrite: unused write to array index 0:int
+lit/lit.go:85:3:govet::unusedwrite: unused write to array index 0:int
+lit/lit.go:87:3:govet::unusedwrite: unused write to array index 0:int
+lit/lit.go:93:3:govet::unusedwrite: unused write to array index 1:int
+lit/lit.go:102:3:govet::unusedwrite: unused write to array index t5 * 2:int
+lit/lit.go:109:3:govet::unusedwrite: unused write to array index t15 * 2:int
+lit/lit.go:119:3:govet::unusedwrite: unused write to array index t41 * 2:int
+lit/lit.go:127:3:govet::unusedwrite: unused write to array index t15 * 2:int
+lit/lit.go:135:3:govet::unusedwrite: unused write to array index t13 * 2:int
+lit/lit.go:141:3:govet::unusedwrite: unused write to array index t2 * 2:int
+lit/lit.go:148:3:govet::unusedwrite: unused write to array index t6 * 2:int
+lit/lit.go:154:3:govet::unusedwrite: unused write to array index t9 * 2:int
+lit/lit.go:162:3:govet::unusedwrite: unused write to array index t6 * 2:int
+lit/lit.go:171:3:govet::unusedwrite: unused write to array index t7 * 2:int
+lit/lit.go:178:3:govet::unusedwrite: unused write to array index t9 * 2:int
+lit/lit.go:190:3:govet::unusedwrite: unused write to array index t8 * 2:int
+lit/lit.go:199:4:govet::unusedwrite: unused write to array index t9 * 2:int
+lit/lit.go:211:3:govet::unusedwrite: unused write to array index t13 * 2:int
+lit/lit.go:218:14:govet::unusedwrite: unused write to field f
+lit/lit.go:224:14:govet::unusedwrite: unused write to field n
+lit/lit.go:233:14:govet::unusedwrite: unused write to field f
+lit/lit.go:235:14:govet::unusedwrite: unused write to field f
+lit/lit.go:257:5:govet::unusedwrite: unused write to field n
+lit/lit.go:265:3:govet::unusedwrite: unused write to array index t16 * 2:int
+lit/lit.go:274:3:govet::unusedwrite: unused write to array index t2 * 2:int
+lit/lit.go:280:3:govet::unusedwrite: unused write to array index t4 * 2:int
 mrv.go:31:45:govet::unusedwrite: unused write to array index mTwoArgs(t2, t3)
 mrv.go:32:45:govet::unusedwrite: unused write to array index m8(t7...)
 mrv.go:33:45:govet::unusedwrite: unused write to array index m8(t9...)

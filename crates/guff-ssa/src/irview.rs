@@ -184,7 +184,7 @@ pub(crate) fn copy_body(f: &Function) -> Function {
     c.named_results = f.named_results.clone();
     c.has_recover = f.has_recover;
     c.lift_notes = f.lift_notes.as_ref().filter(|n| !n.useless_phi_uses.is_empty()).map(|n| {
-        Box::new(LiftNotes { useless_phi_uses: n.useless_phi_uses.clone(), blank_cells_kept: None })
+        Box::new(LiftNotes { useless_phi_uses: n.useless_phi_uses.clone(), ..Default::default() })
     });
     c.instr_pos = f.instr_pos.clone();
     c.referrers = f.referrers.clone();

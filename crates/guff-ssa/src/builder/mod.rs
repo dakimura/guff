@@ -1092,7 +1092,7 @@ impl<'a> Builder<'a> {
             crate::emit::emit_local(self.prog, fid, block, typ, cl.lbrace, "complit".to_string())
         };
         let mut sb = crate::lvalue::StoreBuf::new();
-        self.comp_lit(v, cl, true, &mut sb);
+        self.comp_lit(v, cl, true, &mut sb, None);
         sb.emit(self);
         Box::new(Address {
             addr: v,

@@ -30,6 +30,7 @@ pub mod instantiate;
 pub mod instr;
 pub mod irview;
 pub mod lift;
+pub(crate) mod literal_temps;
 pub mod lvalue;
 pub mod member;
 pub mod methods;

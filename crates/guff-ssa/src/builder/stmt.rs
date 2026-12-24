@@ -1566,7 +1566,7 @@ impl<'a> Builder<'a> {
             _ => false,
         };
         let mut replace: Vec<(Value, Value)> = Vec::new();
-        let mut dead: Vec<InstrId> = Vec::new();
+        let mut dead: Vec<crate::ids::InstrId> = Vec::new();
         for v in &vars {
             if is_heap(self.func(), v.next) {
                 continue;
@@ -1814,6 +1814,7 @@ impl<'a> Builder<'a> {
                                 self.clear_slice_lit();
                             }
                             Some(guff_types::TypeData::Struct(_) | guff_types::TypeData::Array(_)) => {
+                                self.note_zeroed_literal(cl, loc.typ(), addr, rhs);
                                 rhs = self.zero_of_empty_lit(cl, loc.typ(), is_zero);
                             }
                             _ => {}
@@ -1827,15 +1828,18 @@ impl<'a> Builder<'a> {
                 }
                 // x = [N]T{...} or x := [N]T{...} with fewer than N elements.
                 let lit = crate::lvalue::DebugExpr::of_composite_lit(cl);
+                let mut elems = Vec::with_capacity(cl.elts.len());
                 match sb {
                     Some(sb) => {
-                        self.comp_lit(addr, cl, is_zero, sb);
+                        self.comp_lit(addr, cl, is_zero, sb, Some(&mut elems));
+                        self.note_in_place_literal(cl, is_zero, elems);
                         // Not before the stores into `addr` have happened.
                         sb.store_addr_debug_ref(lit, addr);
                     }
                     None => {
                         let mut sb = crate::lvalue::StoreBuf::new();
-                        self.comp_lit(addr, cl, is_zero, &mut sb);
+                        self.comp_lit(addr, cl, is_zero, &mut sb, Some(&mut elems));
+                        self.note_in_place_literal(cl, is_zero, elems);
                         sb.emit(self);
                         self.emit_debug_ref_at(lit, addr, true);
                     }
@@ -1850,6 +1854,66 @@ impl<'a> Builder<'a> {
             Some(sb) => sb.store(loc, rhs),
             None => loc.store(self, rhs),
         }
+    }
+
+    /// Whether to note the literals [`crate::literal_temps`] works from. Not in
+    /// the package initializer: it holds every table of the package, and no
+    /// analyzer asks for its go/ssa body.
+    fn notes_literals(&self) -> bool {
+        self.prog.mode.contains(crate::mode::BuilderMode::KEEP_GO_SSA_BODY)
+            && self.func().synthetic.as_deref() != Some("package initializer")
+    }
+
+    /// note_zeroed_literal records that `x = T{}` is about to store a zero of
+    /// `x`'s type, `loc_ty`, instead of the literal's `value`, if go/ssa has to
+    /// convert that value: `var a Arr = [3]int{}`.
+    fn note_zeroed_literal(
+        &mut self,
+        cl: &guff::ast::CompositeLit,
+        loc_ty: guff_types::TypeId,
+        addr: Value,
+        value: Value,
+    ) {
+        if !self.notes_literals() {
+            return;
+        }
+        let typ = self.type_of(cl.id);
+        if guff_types::identical(
+            &mut self.prog.type_arena,
+            &self.prog.object_arena,
+            &self.prog.package_arena,
+            typ,
+            loc_ty,
+        ) {
+            return;
+        }
+        let f = self.func_mut();
+        let end = f.instrs.len();
+        f.lift_notes
+            .get_or_insert_default()
+            .literals
+            .push(crate::function::GoIrLiteral::Zeroed { addr, value, end });
+    }
+
+    /// note_in_place_literal records a literal that was just evaluated into an
+    /// existing variable through the element addresses `elems`, before any
+    /// store that follows from it.
+    fn note_in_place_literal(
+        &mut self,
+        cl: &guff::ast::CompositeLit,
+        is_zero: bool,
+        elems: Vec<crate::ids::InstrId>,
+    ) {
+        if !self.notes_literals() {
+            return;
+        }
+        let typ = self.type_of(cl.id);
+        let f = self.func_mut();
+        let end = f.instrs.len();
+        f.lift_notes
+            .get_or_insert_default()
+            .literals
+            .push(crate::function::GoIrLiteral::InPlace { elems, end, typ, is_zero });
     }
 
     /// zero_of_empty_lit is the constant honnef's `compLit` stores for `x =
@@ -1961,6 +2025,8 @@ impl<'a> Builder<'a> {
     /// `addr` may be an existing variable initialized in place (`is_zero`
     /// false, the memclear branches).
     ///
+    /// `elems`, if given, receives the element addresses of an array literal.
+    ///
     /// [`BuilderMode::IR_COMPLIT_STOREBUF`]: crate::mode::BuilderMode::IR_COMPLIT_STOREBUF
     pub(crate) fn comp_lit(
         &mut self,
@@ -1968,6 +2034,7 @@ impl<'a> Builder<'a> {
         cl: &guff::ast::CompositeLit,
         is_zero: bool,
         sb: &mut crate::lvalue::StoreBuf,
+        elems: Option<&mut Vec<crate::ids::InstrId>>,
     ) {
         use guff_types::TypeData;
         // typ = Deref(typeOf(cl)): retain the named/alias type, but strip the
@@ -1989,7 +2056,7 @@ impl<'a> Builder<'a> {
         match self.prog.type_arena.get(u) {
             TypeData::Struct(_) => self.comp_lit_struct(addr, cl, typ, u, is_zero, sb),
             TypeData::Array(_) | TypeData::Slice(_) => {
-                self.comp_lit_array_slice(addr, cl, typ, u, is_zero, sb)
+                self.comp_lit_array_slice(addr, cl, typ, u, is_zero, sb, elems)
             }
             TypeData::Map(_) => self.comp_lit_map(addr, cl, typ, u, sb),
             // Ill-typed packages can surface Invalid/basic here; skip rather than
@@ -2218,6 +2285,7 @@ impl<'a> Builder<'a> {
         u: guff_types::TypeId,
         is_zero: bool,
         sb: &mut crate::lvalue::StoreBuf,
+        mut elems: Option<&mut Vec<crate::ids::InstrId>>,
     ) {
         use guff_types::TypeData;
         let is_slice = matches!(self.prog.type_arena.get(u), TypeData::Slice(_));
@@ -2266,6 +2334,9 @@ impl<'a> Builder<'a> {
             let iaddr = crate::emit::emit_index_addr(
                 self.prog, self.func_id, block, array, index, ptr_elem, pos,
             );
+            if let (Some(elems), Value::Instr(id)) = (elems.as_deref_mut(), iaddr) {
+                elems.push(id);
+            }
             let loc = Box::new(crate::lvalue::Address {
                 addr: iaddr,
                 typ: elem,
