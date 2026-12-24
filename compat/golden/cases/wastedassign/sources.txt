@@ -8,3 +8,9 @@ branch/branch.go  crates/guff-style/tests/testdata/wastedassign/branch.go
 arraylit/arraylit.go  crates/guff-style/tests/testdata/wastedassign/arraylit.go
 # One function per shape that decides whether SSA is built for it at all.
 shapes/shapes.go  crates/guff-style/tests/testdata/wastedassign/shapes.go
+# Mentions that are no reads: only the control flow says so. loopvar.go has the
+# loops with one variable for all iterations (go1.21).
+reads/reads.go  crates/guff-style/tests/testdata/wastedassign/reads.go
+reads/loopvar.go  crates/guff-style/tests/testdata/wastedassign/loopvar.go
+# Values of type-parameter type: range, make, slicing, send, call.
+typeparam/typeparam.go  crates/guff-style/tests/testdata/wastedassign/typeparam.go

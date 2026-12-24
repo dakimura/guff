@@ -656,11 +656,10 @@ impl<'a> Builder<'a> {
         // every return is the zero constant, and unparam said "result 0
         // ([16]byte) is always nil" (pyroscope `pkg/pprof/pprof.go:1166`).
         // Every SSA check reading that function saw the same lost store.
-        let x_core = self.type_of(e.x.id()).underlying(&self.prog.type_arena);
-        let x = if matches!(
-            self.prog.type_arena.get(x_core),
-            guff_types::arena::TypeData::Array(_)
-        ) {
+        let xt = self.type_of(e.x.id());
+        let x = if self.core_type_of(xt).is_some_and(|c| {
+            matches!(self.prog.type_arena.get(c), guff_types::arena::TypeData::Array(_))
+        }) {
             self.address(&e.x, true).address(self)
         } else {
             self.expr(&e.x)

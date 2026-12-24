@@ -4431,7 +4431,7 @@ V9 の測定は `--no-cache` が中心でしたが、利用者の初回と CI �
 
 wall は誤差内です（1.3〜3.6 秒の run で ±6%、向きもそろわない）。SSA を使わない `unconvert` だけの gitea が 29.9G なので、この linter 自身の費用は約 3.1G → 0.2G です。
 
-**残り**: AST の補助走査（`ast_value_is_read_before_redef`）が本物の報告を隠しています。`panic` の直前の代入、全節が `return` する switch の前、`len(配列)` だけの読み、本体が `return` する `for x = range` の 4 形で、上流は報告しますが guff は報告しません（以前から。`shapes.go` では同名の変数で補助走査を外して測っています）。補助走査の理由は「NAIVE_FORM が Load を出さないことがある」で、今も要るかは未確認です。
+**残り（2026-12-25 に解消。補助走査と、それを根拠にした上の条件 1 の前半は消しました。COMPAT-HARDENING の同日の項）**: AST の補助走査（`ast_value_is_read_before_redef`）が本物の報告を隠しています。`panic` の直前の代入、全節が `return` する switch の前、`len(配列)` だけの読み、本体が `return` する `for x = range` の 4 形で、上流は報告しますが guff は報告しません（以前から。`shapes.go` では同名の変数で補助走査を外して測っています）。補助走査の理由は「NAIVE_FORM が Load を出さないことがある」で、今も要るかは未確認です。
 
 ## 4. 次のセッションへの引き継ぎ
 

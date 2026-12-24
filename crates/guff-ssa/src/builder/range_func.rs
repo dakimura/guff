@@ -12,7 +12,7 @@ use guff::ast::RangeStmt;
 use guff::token::Token;
 use guff::{Pos, NO_POS};
 use guff_types::object::var::new_var;
-use guff_types::{signature, tuple, BasicKind};
+use guff_types::{signature, tuple, BasicKind, TypeData, TypeId};
 
 /// Jump-state constants for range-over-func iterators. (Go: `jReady`/`jBusy`/`jDone`.)
 fn j_ready(b: &mut Builder<'_>) -> Value {
@@ -26,9 +26,30 @@ fn j_done(b: &mut Builder<'_>) -> Value {
 }
 
 impl<'a> Builder<'a> {
+    /// The type of the `yield` parameter of an iterator function type, and its
+    /// core type; `None` if `x_sig` has no parameter that is a function.
+    pub(crate) fn yield_type(&mut self, x_sig: TypeId) -> Option<(TypeId, TypeId)> {
+        let arena = &self.prog.type_arena;
+        let params = signature::signature_params(arena, x_sig)?;
+        if tuple::tuple_len(arena, Some(params)) == 0 {
+            return None;
+        }
+        let yield_ty = tuple::tuple_at(arena, params, 0).typ(&self.prog.object_arena)?;
+        let y_sig = self.core_type_of(yield_ty)?;
+        matches!(self.prog.type_arena.get(y_sig), TypeData::Signature(_)).then_some((yield_ty, y_sig))
+    }
+
     /// Emits code for `for … range f` where `f` is a function iterator. (Go:
-    /// `builder.rangeFunc`.)
-    pub(crate) fn range_func(&mut self, s: &RangeStmt, x: Value, label: Option<&str>) {
+    /// `builder.rangeFunc`.) `yield_sig` and `y_sig` are from
+    /// [`yield_type`](Builder::yield_type).
+    pub(crate) fn range_func(
+        &mut self,
+        s: &RangeStmt,
+        x: Value,
+        yield_sig: TypeId,
+        y_sig: TypeId,
+        label: Option<&str>,
+    ) {
         let parent_fid = self.func_id;
         let loop_ = self.new_basic_block("rangefunc.loop".to_string());
         let done = self.new_basic_block("rangefunc.done".to_string());
@@ -60,16 +81,6 @@ impl<'a> Builder<'a> {
             .objects
             .insert(jump_obj, jump_addr);
 
-        let x_ty = crate::program::value_type_of(self.prog, self.func(), x);
-        let x_sig = x_ty.underlying(&self.prog.type_arena);
-        let yield_sig = {
-            let params = signature::signature_params(&self.prog.type_arena, x_sig).unwrap();
-            let yield_var = tuple::tuple_at(&self.prog.type_arena, params, 0);
-            yield_var
-                .typ(&self.prog.object_arena)
-                .expect("yield param has type")
-        };
-        let y_sig = yield_sig.underlying(&self.prog.type_arena);
 
         let (y_name, pkg, source_func) = {
             let parent = self.func();
@@ -275,7 +286,9 @@ impl<'a> Builder<'a> {
             },
         );
         for stmt in &range.body.list {
-            yb.stmt_with_label(stmt, yield_label.as_deref());
+            // The label is the range statement's. Handed on, a loop or switch in
+            // the body took it over, and `break L` left that one instead.
+            yb.stmt_with_label(stmt, None);
         }
         yb.pop_targets();
 

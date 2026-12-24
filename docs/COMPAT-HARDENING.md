@@ -41092,3 +41092,23 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **zxcvbn**: 乱数で作った 6 万件（不正な UTF-8 を含む）で、entropy が Go の原本 v1.0.4 と全件一致した。
 - **corpus**（G101・G102・G117・G201・G202・G303、79 repo を main と比較）: 1904 → 1903 件で、変わったのは 3 repo だけ。rclone の `http.go:45` が増え、external-dns の `cloudflare_test.go:1075` と argo-cd の `dex_test.go:299` が消えた。該当 3 パッケージは上流 2.16.0 と全件一致した。命令数と RSS は gitea・loki で main と同じ。
 - **残差**（main からある、読んだだけで未計測）: G117 の既定パターンの `\b` は、Go では ASCII の単語境界、`regex` クレートでは Unicode の単語境界。`json:"épass"` のように非 ASCII の文字が直前にあると、guff だけ一致しない。
+
+### 2026-12-25 — wastedassign: 構文による抑制をやめ、上流と同じく SSA だけで決める
+- **欠陥**: guff は、SSA が「無駄」と答えた代入を、上流に無い 5 つの規則で捨てていた（ソース上の位置で後ろに読みがある、`if` の init を条件が読む、ループ変数の `i++`、リテラルが捕捉している、宣言の識別子が無い）。guff-ssa が go/ssa と違っていた頃の補償で、今は本物の報告を隠すだけだった。乱数の Go プログラム（約 7,000 関数）で、上流 6,078 件のうち 2,709 件が不足。余分は 0 件。
+  - 例: `panic` の直前、全節が `return` する switch の前、`len(配列)` だけの読み、本体が `return` する `for x = range`、`goto` で飛び越す読み、type switch の変数。
+- **修正**: 規則を全部消した。残るのは上流にもある「`switch` と同じ行の type switch の変数」だけ。
+- **消すと見えた guff-ssa の差（go/ssa に揃えた）**
+  - range-over-func のラベルを本体の各文にも渡していたので、本体の中のループがラベルを奪い、`break L`／`continue L` が内側のループの出口へ飛んでいた。
+  - `for range xs`（key 無し）で、本体の先頭の `rangeindex` の Load を省いていた。
+  - type switch の変数の Store に位置が無かった（`switch x := f();` の次の行に `y := x.(type)` と書くと、上流は報告する）。
+- **前置フィルタ**（V9-121）: 「抑制規則が必ず捨てる」という根拠が無くなったので消し、「読みへ着く経路がある」と「リテラルが捕捉している（ヒープに載るので `Function.Locals` に入らない）」の 2 つにした。命令数は gitea で同じ、loki（この linter だけ）で −1.7%。
+- **測定**: 乱数で作った約 6.4 万関数で、上流 2.16.0 の 56,560 件と全件一致。golden `wastedassign` は 80 → 127 keys（`reads.go`・`loopvar.go`）で、main は新しい 47 件のうち 22 件が不足。
+- **corpus**（127 repo）: 消えた報告は無く、27 件増えた（13 repo）。12 repo の 26 件は、該当パッケージで上流と全件一致した。残る opentofu の 1 件は、依存の grpc が go1.27 でコンパイルできず上流を測れないので、同じ形を fixture で確かめた。type switch の修正を入れた後の版でも、件数は同じ。SSA を使う他の linter は 10 repo で main と同一。
+- **型パラメータの値（レビューで見つかった誤検出）**: guff-ssa は、型パラメータの値を `range` するループの本体を組んでいなかった。構文による抑制を消すと、本体の中だけで読まれる変数が「無駄」と報告された（samber/lo v1.46.0 の `PartitionBy` の `seen`。上流は 0 件）。go/ssa は `typeparams.CoreType` で型を決める。同じ見落としがあった `make`（要素数の式を捨てていた）、配列のスライス、`select` と送信の要素型、呼び出しの引数の変換も、共通の `core_type_of` に揃えた。向きだけが違うチャネルの core type も go/ssa と同じにした。
+  - generic な関数の乱数プログラム（約 2.3 万関数）で、上流の 21,987 件と全件一致。直す前は、うち 1,376 件に対して 391 件不足・180 件余分。
+  - SSA を使う 16 linter を generic の乱数 1,440 関数（上流 26,617 行）で比べると、不足 1,740 → 658、余分 2,653 → 176。lo は 17 → 14 件で上流と全件一致。
+  - corpus 127 repo（同じ 16 linter）で変わったのは 5 件で、すべて unparam の誤報が消えた（telegraf 2、mimir・opentofu・weaviate 各 1。例: opentofu `equalSlicesIgnoreOrder` の `fn`）。telegraf・mimir・weaviate の該当パッケージは上流と全件一致。opentofu は依存が go1.27 で壊れて測れないので、同じ形を golden `unparam`（`typeparamrange.go`、63 → 64 keys）で確かめた。
+  - golden `wastedassign` は 127 → 149 keys（`typeparam.go`）。IR は `typeparam_core_type_v053_test.rs` で ssadump v0.53.0 と照合。
+  - ついでに直した guff-ssa の差: `make` の要素数の式が `f(a && b)` のように分岐すると、命令が分岐前のブロックに入っていた。イテレータでない関数への `range`（型エラー）は panic せず読み飛ばす。corpus の全 repo を測った後の修正で、8 repo を測り直して同一。
+- **残差**（range とは無関係で、型パラメータを具体型に置き換えても出る）: 上の 658 件・176 件の大半は staticcheck の SA4006・SA4009 と govet の unusedwrite（`x := [3]int{1}`）。未着手。
+- **残差**（読んだだけで未計測）: `P ~*S` の値を通した `(*p).x` は、`addr_selector` が core type を見ないので `FieldAddr` にならない。`p` の Load は残るので wastedassign には影響しない。

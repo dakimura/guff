@@ -196,8 +196,8 @@ func ElemStore() []int {
 	return s
 }
 
-// The `if`-init store whose value the condition reads is excused because
-// NaiveForm does not Load it. Keyed on the *object* rather than the store,
+// The `if`-init store whose value the condition reads was once excused by
+// syntax. Keyed on the *object* rather than the store,
 // that excuse also covered the declaration above the loop, which has nothing
 // to do with the `if` (beats `auditbeat/.../filetree.go:117`).
 func IfInitCondRead(tree map[string]map[string]int, components []string) int {
@@ -408,7 +408,7 @@ func NestedLitLocal(n int) func() int {
 
 // Controls: a local that is *free* in the literal. The store looks dead in the
 // enclosing function's NaiveForm SSA because only the closure reads it — the
-// shape the capture guard exists for (traefik's `bodySize`).
+// variable is on the heap, not in `Function.Locals` (traefik's `bodySize`).
 func OkFreeInLit(n int) func() int {
 	size := 0
 	size = n
@@ -429,10 +429,10 @@ func OkFreeInNestedLit(n int) func() func() int {
 	}
 }
 
-// A read the store cannot reach. The AST fallback is positional, and a position
+// A read the store cannot reach. guff once scanned positions, and a position
 // says nothing about reachability: beats' `libbeat/reader/debug` makeNullCheck
 // puts the store in a block that ends in `return`, and the `offset` on the line
-// after that block made the fallback call the store live.
+// after that block made that scan call the store live.
 func NullCheckInLit(pattern []byte) func(int64, []byte) bool {
 	return func(offset int64, buf []byte) bool {
 		if len(buf) < len(pattern) {

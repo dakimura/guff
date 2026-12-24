@@ -27,7 +27,7 @@
 //! file-level `const debug = false`) are omitted.
 
 use guff_types::{
-    array_elem, interface_typeset, is_string, lookup_basic, map_elem, pointer_elem, slice_elem,
+    ChanDir, array_elem, interface_typeset, is_string, lookup_basic, map_elem, pointer_elem, slice_elem,
     type_param_iface, unalias, BasicKind, ObjectArena, PackageArena, TypeArena, TypeData, TypeId,
 };
 
@@ -439,9 +439,9 @@ pub fn array_len_of_core_type(
 /// The one underlying type every term of the type set of `typ` shares; for a
 /// type that is not a type parameter or interface, its underlying type.
 /// `None` for an unrestricted or empty type set, or terms whose underlying
-/// types differ. Channel terms that differ only in direction have no core
-/// type here (Go gives the restricted one); the callers look for
-/// pointers, arrays and composite-literal types. (Go: `typeparams.CoreType`.)
+/// types differ — except for channels of one element type, where the core type
+/// takes the direction of the directional terms if those agree. (Go:
+/// `typeparams.CoreType`.)
 pub(crate) fn core_type(
     arena: &mut TypeArena,
     oarena: &ObjectArena,
@@ -455,8 +455,31 @@ pub(crate) fn core_type(
         match core {
             None => core = Some(u),
             Some(c) if guff_types::identical(arena, oarena, parena, c, u) => {}
-            Some(_) => return None,
+            Some(c) => core = Some(chan_core(arena, oarena, parena, c, u)?),
         }
     }
     core
+}
+
+/// The core type of two channel types that are not identical: the directional
+/// one, or `None` if both are, or the element types differ.
+fn chan_core(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    a: TypeId,
+    b: TypeId,
+) -> Option<TypeId> {
+    let (TypeData::Chan(ca), TypeData::Chan(cb)) = (arena.get(a), arena.get(b)) else {
+        return None;
+    };
+    let (da, ea, db, eb) = (ca.dir(), ca.elem(), cb.dir(), cb.elem());
+    if !guff_types::identical(arena, oarena, parena, ea, eb) {
+        return None;
+    }
+    match (da, db) {
+        (ChanDir::SendRecv, _) => Some(b),
+        (_, ChanDir::SendRecv) => Some(a),
+        _ => None,
+    }
 }
