@@ -49,7 +49,7 @@ fn unquote_fqn(x: &str) -> String {
 fn compile_scripts(scripts: &[String]) -> Vec<(String, Regex)> {
     scripts
         .iter()
-        .filter_map(|s| Regex::new(&format!(r"\p{{{s}}}")).ok().map(|re| (s.clone(), re)))
+        .filter_map(|s| guff_analysis::regex_cache::cached_regex(&format!(r"\p{{{s}}}")).ok().map(|re| (s.clone(), re)))
         .collect()
 }
 

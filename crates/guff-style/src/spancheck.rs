@@ -98,7 +98,7 @@ fn create_regex(sigs: &[String]) -> Option<Regex> {
     if sigs.is_empty() {
         return None;
     }
-    Regex::new(&format!("({})", sigs.join("|"))).ok()
+    guff_analysis::regex_cache::cached_regex(&format!("({})", sigs.join("|"))).ok()
 }
 
 /// `Config.finalize` after golangci's wrapper has filled the slices.
@@ -134,7 +134,7 @@ fn build_config(options: &SpancheckOptions) -> Config {
             "opencensus" => SpanType::OpenCensus,
             _ => continue,
         };
-        let Ok(re) = Regex::new(pat) else {
+        let Ok(re) = guff_analysis::regex_cache::cached_regex(pat) else {
             continue;
         };
         start_matchers.push(SpanStartMatcher {

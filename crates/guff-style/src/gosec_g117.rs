@@ -123,7 +123,7 @@ pub(crate) fn check_g117(
     if !enabled.contains("G117") {
         return;
     }
-    let Ok(pattern) = Regex::new(&opts.g117.pattern) else {
+    let Ok(pattern) = guff_analysis::regex_cache::cached_regex(&opts.g117.pattern) else {
         // Upstream compiles with MustCompile and would panic; a bad pattern
         // from a config file must not take the whole analyzer down.
         return;

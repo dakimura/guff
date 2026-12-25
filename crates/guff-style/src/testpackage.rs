@@ -13,8 +13,6 @@
 
 use std::sync::OnceLock;
 
-use regex::Regex;
-
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
 use crate::options::TestpackageOptions;
@@ -25,7 +23,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .cloned()
         .unwrap_or_default();
 
-    let skip_re = Regex::new(&opts.skip_regexp).map_err(|e| {
+    let skip_re = guff_analysis::regex_cache::cached_regex(&opts.skip_regexp).map_err(|e| {
         format!(
             "testpackage: invalid skip-regexp {:?}: {e}",
             opts.skip_regexp
@@ -83,6 +81,7 @@ pub fn analyzer() -> &'static Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use regex::Regex;
     use guff_analysis::validate;
 
     #[test]

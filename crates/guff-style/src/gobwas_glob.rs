@@ -448,7 +448,7 @@ pub fn compile_with_separators(pattern: &str, separators: &[char]) -> Result<Glo
     let mut re = String::from(r"\A");
     to_regex(&tree, sep.as_deref(), &mut re);
     re.push_str(r"\z");
-    Regex::new(&re)
+    guff_analysis::regex_cache::cached_regex(&re)
         .map(Glob)
         .map_err(|e| format!("could not compile glob: {e}"))
 }

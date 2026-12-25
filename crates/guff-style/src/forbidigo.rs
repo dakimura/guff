@@ -46,11 +46,11 @@ struct CompiledPattern {
 
 impl CompiledPattern {
     fn compile(p: &ForbidigoPattern) -> Option<Self> {
-        let re = Regex::new(&p.pattern).ok()?;
+        let re = guff_analysis::regex_cache::cached_regex(&p.pattern).ok()?;
         let pkg_re = if p.pkg.is_empty() {
             None
         } else {
-            Some(Regex::new(&p.pkg).ok()?)
+            Some(guff_analysis::regex_cache::cached_regex(&p.pkg).ok()?)
         };
         let mut msg = p.msg.clone();
         if msg.is_empty() {

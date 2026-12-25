@@ -26,7 +26,7 @@ const BUILTIN_EXCLUSIONS: &str =
 fn compile_excludes(opts: &AsasalintOptions) -> Vec<Regex> {
     let mut out = Vec::new();
     if opts.use_builtin_exclusions {
-        if let Ok(re) = Regex::new(BUILTIN_EXCLUSIONS) {
+        if let Ok(re) = guff_analysis::regex_cache::cached_regex(BUILTIN_EXCLUSIONS) {
             out.push(re);
         }
     }
@@ -34,7 +34,7 @@ fn compile_excludes(opts: &AsasalintOptions) -> Vec<Regex> {
         if pat.is_empty() {
             continue;
         }
-        if let Ok(re) = Regex::new(pat) {
+        if let Ok(re) = guff_analysis::regex_cache::cached_regex(pat) {
             out.push(re);
         }
     }

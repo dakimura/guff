@@ -303,7 +303,7 @@ impl Validator {
                 KW_GENERIC => quick |= IFaceKind::Generic as u8,
                 _ => {}
             }
-            if let Ok(re) = Regex::new(s) {
+            if let Ok(re) = guff_analysis::regex_cache::cached_regex(s) {
                 patterns.push(re);
             }
         }

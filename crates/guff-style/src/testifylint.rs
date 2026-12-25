@@ -3956,7 +3956,7 @@ impl<'a> RequireError<'a> {
         let fn_pat = opts
             .require_error_fn_pattern
             .as_deref()
-            .and_then(|p| Regex::new(p).ok());
+            .and_then(|p| guff_analysis::regex_cache::cached_regex(p).ok());
 
         let mut calls_by_block: HashMap<u32, Vec<usize>> = HashMap::new();
         for (i, c) in calls.iter().enumerate() {

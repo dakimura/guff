@@ -43,3 +43,7 @@ crates/guff-style/tests/testdata/gosec/string-values/creds/crlf.go -text
 crates/guff-staticcheck/tests/testdata/render/*.go text eol=lf
 crates/guff-staticcheck/tests/testdata/render/fixes.golden text eol=lf
 compat/golden/cases/staticcheck-render/expected.golden text eol=lf
+# protogetter / testableexamples comment-shape fixtures: one file each has a
+# carriage return on purpose, keep bytes as written.
+crates/guff-style/tests/testdata/protogetter/header/*.go -text
+crates/guff-style/tests/testdata/testableexamples-comment-shapes/*.go -text

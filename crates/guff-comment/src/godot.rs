@@ -237,7 +237,7 @@ fn is_special_line(comment: &str) -> bool {
 fn compile_excludes(patterns: &[String]) -> Vec<Regex> {
     patterns
         .iter()
-        .filter_map(|p| Regex::new(p).ok())
+        .filter_map(|p| guff_analysis::regex_cache::cached_regex(p).ok())
         .collect()
 }
 
