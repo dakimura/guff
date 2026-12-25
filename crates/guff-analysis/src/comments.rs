@@ -179,6 +179,28 @@ pub fn scanned_file_comments(pass: &Pass<'_>, file: &File) -> Option<Vec<Comment
     Some(out)
 }
 
+/// The source text of `[pos, end)`, two positions of the analysis `FileSet`
+/// in one file. `None` when the file cannot be located or read.
+pub fn source_between(pass: &Pass<'_>, pos: Pos, end: Pos) -> Option<Vec<u8>> {
+    if !pos.is_valid() || end < pos {
+        return None;
+    }
+    let file = pass.fset().file(pos)?;
+    let base = std::path::Path::new(file.name()).file_name()?;
+    let (index, path) = pass
+        .pkg()
+        .compiled_go_files
+        .iter()
+        .enumerate()
+        .find(|(_, p)| p.file_name() == Some(base))?;
+    let from = usize::try_from(file.offset(pos)).ok()?;
+    let to = from + usize::try_from(end.0 - pos.0).ok()?;
+    match pass.pkg().source_bytes(index) {
+        Some(src) => src.get(from..to).map(<[u8]>::to_vec),
+        None => std::fs::read(path).ok()?.get(from..to).map(<[u8]>::to_vec),
+    }
+}
+
 /// The comment groups of `file`, positioned in the analysis `FileSet`.
 ///
 /// Returns an empty vector when the file cannot be located or reparsed; every

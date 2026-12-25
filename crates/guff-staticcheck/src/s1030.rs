@@ -12,11 +12,13 @@ use guff_analysis::passes::inspect;
 use guff_analysis::{
     match_pos, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
+use guff_types::alias::unalias_readonly;
 use guff_types::arena::TypeData;
 use guff_types::basic::BasicKind;
 use guff_types::TypeId;
 
-use crate::render::{render_expr, render_node};
+use crate::astutil::{self, unparen};
+use crate::render::render_expr;
 
 fn expr_type(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
     pass.types_info()?.types.get(&expr.id()).map(|tv| tv.typ)
@@ -27,7 +29,7 @@ fn expr_type(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
 /// `code::is_call_to` cannot be used here: it goes through `func_name`, which
 /// drops the receiver, so every method would read as `bytes.Bytes`.
 fn method_name(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
-    let Expr::SelectorExpr(SelectorExpr { sel, .. }) = &*call.fun else {
+    let Expr::SelectorExpr(SelectorExpr { sel, .. }) = unparen(&call.fun) else {
         return None;
     };
     let obj = pass.types_info()?.uses.get(&sel.id).copied()?;
@@ -41,6 +43,7 @@ fn is_universe_string(pass: &Pass<'_>, t: TypeId) -> bool {
     let Some(a) = pass.pkg().type_artifacts.as_ref() else {
         return false;
     };
+    let t = unalias_readonly(&a.types, t);
     matches!(a.types.get(t), TypeData::Basic(b) if b.kind() == BasicKind::String)
 }
 
@@ -49,10 +52,13 @@ fn is_byte_slice(pass: &Pass<'_>, t: TypeId) -> bool {
     let Some(a) = pass.pkg().type_artifacts.as_ref() else {
         return false;
     };
-    let TypeData::Slice(s) = a.types.get(t) else {
+    let TypeData::Slice(s) = a.types.get(unalias_readonly(&a.types, t)) else {
         return false;
     };
-    matches!(a.types.get(s.elem()), TypeData::Basic(b) if b.kind() == guff_types::basic::BYTE)
+    // `types.Universe`'s `byte` is not its `uint8`: the two are identical, but
+    // upstream compares pointers.
+    let elem = unalias_readonly(&a.types, s.elem());
+    matches!(a.types.get(elem), TypeData::Basic(b) if b.name() == "byte")
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -86,7 +92,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if !inner.args.is_empty() {
             return;
         }
-        let Expr::SelectorExpr(SelectorExpr { x: recv, .. }) = &*inner.fun else {
+        let Expr::SelectorExpr(SelectorExpr { x: recv, .. }) = unparen(&inner.fun) else {
             return;
         };
 
@@ -112,10 +118,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
         // `edit.ReplaceWithPattern`: the outer conversion goes and the
         // receiver's own `String()` / `Bytes()` call takes its place.
-        let edit = render_node(pass, recv).map(|recv_text| TextEdit {
+        let edit = Some(TextEdit {
             pos: call.pos().0 as u32,
             end: call.end().0 as u32,
-            new_text: format!("{recv_text}.{method}()"),
+            new_text: render_expr(
+                pass,
+                &astutil::call(astutil::selector(unparen(recv).clone(), method), Vec::new()),
+            ),
             empty_non_nil: false,
         });
         pending.push((
@@ -123,9 +132,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             match_pos(node),
             format!(
                 "should use {}.{}() instead of {}",
-                render_expr(recv),
+                render_expr(pass, recv),
                 method,
-                render_expr(&Expr::CallExpr(call.clone()))
+                render_expr(pass, &Expr::CallExpr(call.clone()))
             ),
             edit,
         ));

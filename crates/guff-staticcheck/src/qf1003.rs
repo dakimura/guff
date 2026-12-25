@@ -2,7 +2,7 @@
 //!
 //! Port of `honnef.co/go/tools/quickfix/qf1003`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use guff::ast::{BinaryExpr, Expr, IfStmt, Stmt};
@@ -14,51 +14,8 @@ use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 
+use crate::astutil::{equal, unparen};
 use crate::render::render_expr;
-
-fn unparen(expr: &Expr) -> &Expr {
-    match expr {
-        Expr::ParenExpr(p) => unparen(&p.x),
-        _ => expr,
-    }
-}
-
-/// Port of honnef's `astutil.Equal`, which is **not** paren-insensitive: it
-/// opens with `reflect.TypeOf(a) != reflect.TypeOf(b) → false` and has an
-/// explicit `*ast.ParenExpr` arm that only matches another `ParenExpr`.
-///
-/// QF1003 leans on exactly that. The whole condition goes through
-/// `astutil.Unparen` (see `binary_cond` below), but the comparison operand is
-/// tested with `Equal(binexpr.X, pairs[0].X)` unwrapped by nothing, so
-/// `if x == 1 … else if (x) == 3` is a chain upstream refuses to call a tagged
-/// switch. Unparenthesizing here made guff report it.
-/// (compat/fuzz.py, COMPAT-HARDENING Phase 6.)
-fn expr_equal(a: &Expr, b: &Expr) -> bool {
-    if std::mem::discriminant(a) != std::mem::discriminant(b) {
-        return false;
-    }
-    match (a, b) {
-        (Expr::ParenExpr(x), Expr::ParenExpr(y)) => expr_equal(&x.x, &y.x),
-        (Expr::Ident(x), Expr::Ident(y)) => x.name == y.name,
-        (Expr::BasicLit(x), Expr::BasicLit(y)) => x.value == y.value && x.kind == y.kind,
-        (Expr::SelectorExpr(x), Expr::SelectorExpr(y)) => {
-            x.sel.name == y.sel.name && expr_equal(&x.x, &y.x)
-        }
-        (Expr::IndexExpr(x), Expr::IndexExpr(y)) => {
-            expr_equal(&x.x, &y.x) && expr_equal(&x.index, &y.index)
-        }
-        (Expr::UnaryExpr(x), Expr::UnaryExpr(y)) if x.op == y.op => expr_equal(&x.x, &y.x),
-        (Expr::BinaryExpr(x), Expr::BinaryExpr(y)) if x.op == y.op => {
-            expr_equal(&x.x, &y.x) && expr_equal(&x.y, &y.y)
-        }
-        (Expr::CallExpr(x), Expr::CallExpr(y)) => {
-            expr_equal(&x.fun, &y.fun)
-                && x.args.len() == y.args.len()
-                && x.args.iter().zip(&y.args).all(|(a, b)| expr_equal(a, b))
-        }
-        _ => false,
-    }
-}
 
 use crate::sideeffects::may_have_side_effects;
 
@@ -72,7 +29,7 @@ fn find_switch_pairs<'a>(expr: &'a Expr, pairs: &mut Vec<&'a BinaryExpr>) -> boo
             if may_have_side_effects(&binexpr.x) || may_have_side_effects(&binexpr.y) {
                 return false;
             }
-            if !pairs.is_empty() && !expr_equal(&binexpr.x, &pairs[0].x) {
+            if !pairs.is_empty() && !equal(&binexpr.x, &pairs[0].x) {
                 return false;
             }
             pairs.push(binexpr);
@@ -99,10 +56,11 @@ fn body_has_non_goto_branch(body: &guff::ast::BlockStmt) -> bool {
     skip
 }
 
-fn check_if_chain(ifstmt: &IfStmt, pending: &mut Vec<(u32, u32, String, Vec<TextEdit>)>) {
-    // Map condition expr id → equality pairs.
-    let mut m: HashMap<u32, Vec<&BinaryExpr>> = HashMap::new();
-    let mut chain_len = 0usize;
+fn check_if_chain(pass: &Pass<'_>, ifstmt: &IfStmt, pending: &mut Vec<(u32, u32, String, Vec<TextEdit>)>) {
+    // Each condition's equality pairs, in chain order. Upstream ranges over a
+    // map here, so which of several `Equal` operands it prints varies; the
+    // first one is as good an answer as any and always the same.
+    let mut chain: Vec<Vec<&BinaryExpr>> = Vec::new();
 
     let mut item = Some(ifstmt);
     while let Some(cur) = item {
@@ -116,8 +74,7 @@ fn check_if_chain(ifstmt: &IfStmt, pending: &mut Vec<(u32, u32, String, Vec<Text
         if !find_switch_pairs(&cur.cond, &mut pairs) {
             return;
         }
-        m.insert(cur.cond.id(), pairs);
-        chain_len += 1;
+        chain.push(pairs);
         item = match cur.else_.as_deref() {
             Some(Stmt::IfStmt(els)) => Some(els),
             Some(Stmt::BlockStmt(_)) | None => None,
@@ -126,13 +83,13 @@ fn check_if_chain(ifstmt: &IfStmt, pending: &mut Vec<(u32, u32, String, Vec<Text
     }
 
     let mut x: Option<&Expr> = None;
-    for pairs in m.values() {
+    for pairs in &chain {
         if pairs.is_empty() {
             continue;
         }
         match x {
             None => x = Some(&pairs[0].x),
-            Some(prev) if !expr_equal(prev, &pairs[0].x) => return,
+            Some(prev) if !equal(prev, &pairs[0].x) => return,
             _ => {}
         }
     }
@@ -140,11 +97,11 @@ fn check_if_chain(ifstmt: &IfStmt, pending: &mut Vec<(u32, u32, String, Vec<Text
         return;
     };
     // Require at least two `if`s to avoid clutter.
-    if chain_len < 2 {
+    if chain.len() < 2 {
         return;
     }
 
-    let x_render = render_expr(x);
+    let x_render = render_expr(pass, x);
     let mut edits = vec![TextEdit {
         pos: ifstmt.if_.0 as u32,
         end: ifstmt.if_.0 as u32,
@@ -152,17 +109,25 @@ fn check_if_chain(ifstmt: &IfStmt, pending: &mut Vec<(u32, u32, String, Vec<Text
         empty_non_nil: false,
     }];
 
+    let mut pairs = chain.iter();
     let mut item = Some(ifstmt);
     while let Some(cur) = item {
         let end = match cur.else_.as_deref() {
             Some(els) => els.pos().0 as u32,
             None => cur.body.rbrace.0 as u32,
         };
-        let conds: Vec<String> = m
-            .get(&cur.cond.id())
+        let conds: Vec<String> = pairs
+            .next()
             .into_iter()
             .flatten()
-            .map(|b| render_expr(unparen(&b.y)))
+            .map(|b| {
+                // One level of parentheses, as upstream strips.
+                let y = match &*b.y {
+                    Expr::ParenExpr(p) => &p.x,
+                    y => y,
+                };
+                render_expr(pass, y)
+            })
             .collect();
         let sconds = conds.join(", ");
         edits.push(TextEdit {
@@ -223,7 +188,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             if else_ifs.contains(&i.id) {
                 return;
             }
-            check_if_chain(i, &mut pending);
+            check_if_chain(pass, i, &mut pending);
         }
     });
 

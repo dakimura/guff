@@ -40,7 +40,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // Upstream reports the AssignStmt node, not the selector's name.
         pending.push((
             match_pos(node),
-            format!("should not assign to {}", render_expr(&lhs[0])),
+            format!("should not assign to {}", render_expr(pass, &lhs[0])),
         ));
     });
 

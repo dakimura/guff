@@ -72,8 +72,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             // full import path — `example.com/inner.Msg` where upstream writes
             // `inner.Msg` — in every message that named one. No golden case
             // has an imported type here, so nothing caught it.
-            let operand = crate::render::render_expr(&expr.x);
-            let typ = crate::render::render_expr(expr.ty.as_ref().unwrap());
+            let operand = crate::render::render_expr(pass, &expr.x);
+            let typ = crate::render::render_expr(pass, expr.ty.as_ref().unwrap());
             pending.push((
                 expr.x.pos().0 as u32,
                 format!("type assertion to the same type: {operand} already has type {typ}"),

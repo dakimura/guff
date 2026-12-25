@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 use guff::ast::Expr;
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::{is_call_to, unparen};
+use guff::token::Token;
+use guff_analysis::code::{is_call_to, is_integer_literal_syntax};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
@@ -17,6 +18,7 @@ use guff_types::arena::{ObjectData, TypeData};
 use guff_types::basic::BasicKind;
 use guff_types::TypeId;
 
+use crate::astutil::{binary, call, copyable, ident, simplify_parentheses, unparen};
 use crate::render::render_expr;
 
 use crate::sideeffects::may_have_side_effects;
@@ -134,80 +136,50 @@ fn needs_conversion(pass: &Pass<'_>, x: &Expr) -> Option<bool> {
     Some(!matches!(kind, BasicKind::UntypedFloat | BasicKind::Float64))
 }
 
-/// Parenthesize one factor the way upstream's printer ends up doing.
+/// The expansion, as upstream builds it: a tree of `*` over the base, run
+/// through `astutil.SimplifyParentheses` and printed. The printer supplies the
+/// parentheses the precedences need; the simplifier, which despite its name
+/// also rotates `a OP (b OP c)` into `(a OP b) OP c`, is why `x*y` cubed is
+/// `x * y * x * y * x * y`.
 ///
-/// Two rules, and the second one is not a printer rule at all.
-///
-/// Upstream builds a `BinaryExpr` and prints it with `format.Node`, so most of
-/// the parentheses are go/printer's: an operand below `*`'s precedence needs
-/// them on either side, an operand *at* that precedence needs them only on the
-/// right because `*` is left-associative, and a unary or primary expression
-/// never does. Parenthesizing every binary and unary operand instead — which is
-/// what this used to do — writes `(-x) * (-x)` and `(4 / 2) * (4 / 2)` where
-/// upstream writes `-x * -x` and `4 / 2 * (4 / 2)`.
-///
-/// The second rule is `astutil.SimplifyParentheses`, which despite its name
-/// does not only strip `ParenExpr`: it also **rotates** `a OP (b OP c)` into
-/// `(a OP b) OP c` whenever the two operators are the same, and repeats until
-/// nothing changes. The product's operator is always `*`, so a base that is
-/// itself a `*` flattens into the chain and never needs parentheses on either
-/// side — `math.Pow(x*y, 3)` is `x * y * x * y * x * y`, not
-/// `x * y * (x * y) * (x * y)`. A base at the same precedence but a *different*
-/// operator does not rotate, which is why `x/y` keeps its parens next to it.
-fn render_factor(expr: &Expr, right: bool) -> String {
-    let mul = guff::token::Token::MUL.precedence();
-    let needs_parens = match expr {
-        Expr::BinaryExpr(b) if b.op == guff::token::Token::MUL => false,
-        Expr::BinaryExpr(b) if right => b.op.precedence() <= mul,
-        Expr::BinaryExpr(b) => b.op.precedence() < mul,
-        _ => false,
-    };
-    let rendered = render_expr(expr);
-    if needs_parens {
-        format!("({rendered})")
-    } else {
-        rendered
-    }
-}
-
+/// `None` when upstream reports nothing: `astutil.CopyExpr` fails on a
+/// function literal or type in the base of a square or a cube.
 fn expand_pow(pass: &Pass<'_>, x: &Expr, n: i64) -> Option<String> {
-    // Upstream's `SimplifyParentheses`: the base is unwrapped before the
-    // product is built, so `math.Pow((2), 2)` expands to `2 * 2`.
     let x = unparen(x);
     let wrap = needs_conversion(pass, x)?;
     let product = match n {
         // `1.0` is already an untyped float, so the conversion is skipped for
         // n == 0 and only for n == 0.
         0 => return Some("1.0".into()),
-        1 => render_factor(x, false),
-        2 => format!("{} * {}", render_factor(x, false), render_factor(x, true)),
-        3 => format!(
-            "{} * {} * {}",
-            render_factor(x, false),
-            render_factor(x, true),
-            render_factor(x, true)
-        ),
+        1 => x.clone(),
+        2 | 3 => {
+            if !copyable(x) {
+                return None;
+            }
+            let mut r = binary(x.clone(), Token::MUL, x.clone());
+            if n == 3 {
+                r = binary(r, Token::MUL, x.clone());
+            }
+            simplify_parentheses(r)
+        }
         _ => return None,
     };
     // The conversion goes around the whole product, never around each factor.
-    Some(if wrap {
-        format!("float64({product})")
-    } else {
-        product
-    })
+    Some(render_expr(
+        pass,
+        &if wrap { call(ident("float64"), vec![product]) } else { product },
+    ))
 }
 
+/// `(IntegerLiteral n)`: a literal, signs and parentheses aside. A constant
+/// (`2.0`, `two`, `1+1`) is not one, whatever its value.
 fn pow_exponent(pass: &Pass<'_>, expr: &Expr) -> Option<i64> {
-    // Prefer AST integer literal (avoids float conversion of typed call args).
-    if let Expr::BasicLit(lit) = expr {
-        if lit.kind == Some(guff::token::Token::INT) {
-            return lit.value.parse().ok();
-        }
+    if !is_integer_literal_syntax(expr) {
+        return None;
     }
-    let info = pass.types_info()?;
-    let tav = info.types.get(&expr.id())?;
-    let val = tav.val.as_ref()?;
-    let as_int = to_int(val.clone());
+    // The checker converted the argument, so the value is a float's.
+    let val = pass.types_info()?.types.get(&expr.id())?.val.clone()?;
+    let as_int = to_int(val);
     if as_int.kind() == Kind::Unknown {
         return None;
     }
@@ -298,24 +270,5 @@ mod tests {
     #[test]
     fn qf1005_validates() {
         assert!(validate(&[analyzer()]).is_ok());
-    }
-
-    #[test]
-    fn render_factor_follows_the_printer_not_the_operand_kind() {
-        let ident = Expr::Ident(guff::ast::Ident::new_ident("x"));
-        // A primary expression never needs parentheses, on either side.
-        assert_eq!(render_factor(&ident, false), "x");
-        assert_eq!(render_factor(&ident, true), "x");
-    }
-
-    #[test]
-    fn mul_precedence_matches_go_token() {
-        use guff::token::Token;
-        let mul = Token::MUL.precedence();
-        // The three facts render_factor rests on. If go/token's table ever
-        // moves, the parenthesization moves with it and this says so first.
-        assert_eq!(Token::QUO.precedence(), mul, "/ is at *'s precedence");
-        assert_eq!(Token::SHL.precedence(), mul, "<< is at *'s precedence");
-        assert!(Token::ADD.precedence() < mul, "+ is below *");
     }
 }

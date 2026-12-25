@@ -9,9 +9,10 @@ use guff::node_mask;
 use guff::token::Token;
 use guff::walk::NodeRef;
 use guff_analysis::code::{is_call_to, object_of, refers_to};
-use crate::sideeffects::may_have_side_effects;
-use guff_analysis::passes::inspect;
-use crate::render::{render_expr, render_node};
+use guff_analysis::passes::{buildir, facts::purity, inspect};
+use crate::astutil::{self, match_ast, unparen};
+use crate::render::render_stmt;
+use crate::sideeffects::Purity;
 use guff_analysis::code;
 use guff_analysis::{
     match_pos, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
@@ -40,52 +41,14 @@ fn same_key(pass: &Pass<'_>, a: &Ident, b: &Ident) -> bool {
     }
 }
 
-/// Whether the two expressions are the *same* expression, structurally.
-///
-/// The append destination appears twice — `lhs = append(lhs, …)` — and upstream
-/// binds it once and recalls it, so the second occurrence goes through
-/// `matchAST`: every field compared, `token.Pos`, `*ast.Object` and comment
-/// groups skipped. Two syntactically identical subtrees are the same value.
-///
-/// This used to fall back to `a.id() == b.id()` for anything but a pair of
-/// identifiers — AST *node* ids, which two occurrences never share. So only a
-/// plain variable could be the destination, and `h.items`, `m[k]` and
-/// `(*t)[k]` were all invisible: boundary writes one of each.
-///
-/// Forms not listed answer `false`. That is a miss rather than a false
-/// positive, and the destination of an `append` is an addressable slice, which
-/// these five forms cover.
-fn same_expr(pass: &Pass<'_>, a: &Expr, b: &Expr) -> bool {
-    match (a, b) {
-        (Expr::Ident(ia), Expr::Ident(ib)) => same_key(pass, ia, ib),
-        (Expr::ParenExpr(pa), _) => same_expr(pass, &pa.x, b),
-        (_, Expr::ParenExpr(pb)) => same_expr(pass, a, &pb.x),
-        (Expr::SelectorExpr(sa), Expr::SelectorExpr(sb)) => {
-            sa.sel.name == sb.sel.name && same_expr(pass, &sa.x, &sb.x)
-        }
-        (Expr::IndexExpr(ia), Expr::IndexExpr(ib)) => {
-            same_expr(pass, &ia.x, &ib.x) && same_expr(pass, &ia.index, &ib.index)
-        }
-        (Expr::StarExpr(sa), Expr::StarExpr(sb)) => same_expr(pass, &sa.x, &sb.x),
-        (Expr::BasicLit(la), Expr::BasicLit(lb)) => la.kind == lb.kind && la.value == lb.value,
-        (Expr::CallExpr(ca), Expr::CallExpr(cb)) => {
-            ca.args.len() == cb.args.len()
-                && same_expr(pass, &ca.fun, &cb.fun)
-                && ca
-                    .args
-                    .iter()
-                    .zip(cb.args.iter())
-                    .all(|(x, y)| same_expr(pass, x, y))
-        }
-        _ => false,
-    }
-}
-
 fn is_append_to_lhs(pass: &Pass<'_>, call: &CallExpr, lhs: &Expr) -> bool {
-    is_call_to(pass, call, "append") && call.args.len() == 2 && same_expr(pass, &call.args[0], lhs)
+    is_call_to(pass, call, "append") && call.args.len() == 2 && match_ast(pass, &call.args[0], lhs)
 }
 
-fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr, &'a Expr)> {
+fn check_append_loop<'a>(
+    pass: &Pass<'_>,
+    purity: &Purity<'_, '_>,
+    rs: &'a RangeStmt) -> Option<(&'a Expr, &'a Expr)> {
     let key = rs.key.as_ref().and_then(|e| match e {
         Expr::Ident(id) => Some(id),
         _ => None,
@@ -93,7 +56,7 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
     let x = &rs.x;
     let body = &rs.body.list;
 
-    let (lhs, val_obj, idx_obj) = if let Some(val) = rs.value.as_ref().and_then(|e| match e {
+    let (lhs, idx_obj) = if let Some(val) = rs.value.as_ref().and_then(|e| match e {
         Expr::Ident(id) => Some(id),
         _ => None,
     }) {
@@ -106,13 +69,13 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
         if tok != &Some(Token::ASSIGN) || lhs.len() != 1 || rhs.len() != 1 {
             return None;
         }
-        let Expr::CallExpr(call) = &rhs[0] else {
+        let Expr::CallExpr(call) = unparen(&rhs[0]) else {
             return None;
         };
         if !is_append_to_lhs(pass, call, &lhs[0]) {
             return None;
         }
-        let Expr::Ident(arg_val) = &call.args[1] else {
+        let Expr::Ident(arg_val) = unparen(&call.args[1]) else {
             return None;
         };
         if !same_key(pass, arg_val, val) {
@@ -122,7 +85,7 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
         if refers_to(pass, &lhs[0], val_obj) {
             return None;
         }
-        (&lhs[0], Some(val_obj), None)
+        (&lhs[0], None)
     } else if body.len() == 1 {
         let Stmt::AssignStmt(AssignStmt { lhs, rhs, tok, .. }) = &body[0] else {
             return None;
@@ -130,16 +93,16 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
         if tok != &Some(Token::ASSIGN) || lhs.len() != 1 || rhs.len() != 1 {
             return None;
         };
-        let Expr::CallExpr(call) = &rhs[0] else {
+        let Expr::CallExpr(call) = unparen(&rhs[0]) else {
             return None;
         };
-        let Expr::IndexExpr(IndexExpr { x: ix, index, .. }) = call.args.get(1)? else {
+        let Expr::IndexExpr(IndexExpr { x: ix, index, .. }) = unparen(call.args.get(1)?) else {
             return None;
         };
-        if !same_expr(pass, ix, x) {
+        if !match_ast(pass, ix, x) {
             return None;
         }
-        let Expr::Ident(idx) = &**index else {
+        let Expr::Ident(idx) = unparen(index) else {
             return None;
         };
         if !same_key(pass, idx, key) || !is_append_to_lhs(pass, call, &lhs[0]) {
@@ -149,7 +112,7 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
         if refers_to(pass, &lhs[0], idx_obj) {
             return None;
         }
-        (&lhs[0], None, Some(idx_obj))
+        (&lhs[0], Some(idx_obj))
     } else if body.len() == 2 {
         let Stmt::AssignStmt(first) = &body[0] else {
             return None;
@@ -164,13 +127,13 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
             Expr::Ident(id) => id,
             _ => return None,
         };
-        let Expr::IndexExpr(IndexExpr { x: ix, index, .. }) = &first.rhs[0] else {
+        let Expr::IndexExpr(IndexExpr { x: ix, index, .. }) = unparen(&first.rhs[0]) else {
             return None;
         };
-        if !same_expr(pass, ix, x) {
+        if !match_ast(pass, ix, x) {
             return None;
         }
-        let Expr::Ident(idx) = &**index else {
+        let Expr::Ident(idx) = unparen(index) else {
             return None;
         };
         if !same_key(pass, idx, key) {
@@ -179,10 +142,10 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
         if !matches!(second.tok, Some(Token::ASSIGN)) || second.lhs.len() != 1 || second.rhs.len() != 1 {
             return None;
         }
-        let Expr::CallExpr(call) = &second.rhs[0] else {
+        let Expr::CallExpr(call) = unparen(&second.rhs[0]) else {
             return None;
         };
-        if !is_append_to_lhs(pass, call, &second.lhs[0]) || !same_key(pass, match &call.args[1] {
+        if !is_append_to_lhs(pass, call, &second.lhs[0]) || !same_key(pass, match unparen(&call.args[1]) {
             Expr::Ident(v) => v,
             _ => return None,
         }, val) {
@@ -192,7 +155,7 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
         if refers_to(pass, &second.lhs[0], val_obj) {
             return None;
         }
-        (&second.lhs[0], Some(val_obj), Some(object_of(pass, idx)?))
+        (&second.lhs[0], Some(object_of(pass, idx)?))
     } else {
         return None;
     };
@@ -204,7 +167,7 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
         // "When using an index-based loop, x gets evaluated repeatedly and thus
         // should be pure. This doesn't matter for value-based loops, because x
         // only gets evaluated once."
-        if may_have_side_effects(x) {
+        if purity.may_have_side_effects(x) {
             return None;
         }
     }
@@ -213,7 +176,7 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
     // upstream's own example being
     // `bar()[0] = append(bar()[0], x[i])`. Dead weight while the destination
     // had to be an identifier; load-bearing now that it need not be.
-    if may_have_side_effects(lhs) {
+    if purity.may_have_side_effects(lhs) {
         return None;
     }
 
@@ -222,9 +185,6 @@ fn check_append_loop<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<(&'a Expr
     if render_type(pass, src) != render_type(pass, dst) {
         return None;
     }
-    // The two nodes, not their text: the message and the fix ask different
-    // questions of them (COMPAT-HARDENING 続き 52). `render_expr` is the
-    // message's approximate renderer; the fix has to go through go/printer.
     Some((lhs, x))
 }
 
@@ -234,39 +194,44 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .ok_or_else(|| "S1011 requires inspect analyzer".to_string())?
         .clone();
 
-    let mut pending: Vec<(u32, String, Option<TextEdit>)> = Vec::new();
+    let purity =
+        Purity::of(pass).ok_or_else(|| "S1011 requires buildir and purity".to_string())?;
+    let mut pending: Vec<(u32, String, TextEdit)> = Vec::new();
     inspect.preorder_typed(node_mask!(RangeStmt), pass.files(), |node| {
         let NodeRef::RangeStmt(rs) = node else {
             return;
         };
-        let Some((dst, src)) = check_append_loop(pass, rs) else {
+        let Some((dst, src)) = check_append_loop(pass, &purity, rs) else {
             return;
         };
-        // `edit.ReplaceWithNode(fset, node, r)` where `r` is the AssignStmt
-        // `lhs = append(lhs, x...)`. The whole range statement goes.
-        let edit = render_node(pass, dst)
-            .zip(render_node(pass, src))
-            .map(|(d, s)| TextEdit {
-                pos: rs.for_.0 as u32,
-                end: rs.body.end().0 as u32,
-                new_text: format!("{d} = append({d}, {s}...)"),
-                empty_non_nil: false,
-            });
+        // `r` is the AssignStmt `lhs = append(lhs, x...)`: the message quotes
+        // it, and `edit.ReplaceWithNode(fset, node, r)` puts it in the place of
+        // the whole range statement.
+        let (dst, src) = (unparen(dst).clone(), unparen(src).clone());
+        let append = Expr::CallExpr(CallExpr {
+            fun: Box::new(astutil::ident("append")),
+            lparen: Default::default(),
+            args: vec![dst.clone(), src],
+            // Any valid position, as upstream's `Ellipsis: 1`.
+            ellipsis: guff::Pos(1),
+            rparen: Default::default(),
+            id: 0,
+        });
+        let Some(text) = render_stmt(pass, &astutil::assign(dst, append)) else {
+            return;
+        };
         pending.push((
             match_pos(node),
-            format!(
-                "should replace loop with {dst} = append({dst}, {src}...)",
-                dst = render_expr(dst),
-                src = render_expr(src),
-            ),
-            edit,
+            format!("should replace loop with {text}"),
+            TextEdit {
+                pos: rs.for_.0 as u32,
+                end: rs.body.end().0 as u32,
+                new_text: text,
+                empty_non_nil: false,
+            },
         ));
     });
     for (pos, message, edit) in pending {
-        let Some(edit) = edit else {
-            pass.report_unless_generated(pos, message);
-            continue;
-        };
         if code::is_generated_file_at(pass, pos) {
             continue;
         }
@@ -290,7 +255,7 @@ fn s1011_analyzer_impl() -> Analyzer {
         url: "https://staticcheck.dev/docs/checks/#S1011",
         run: run as RunFn,
         run_despite_errors: false,
-        requires: vec![inspect::analyzer()],
+        requires: vec![inspect::analyzer(), buildir::analyzer(), purity::analyzer()],
         fact_types: vec![],
     }
 }

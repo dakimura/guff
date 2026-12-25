@@ -1,11 +1,26 @@
-//! Render Go expressions as source-like strings for diagnostic suggestions.
+//! `report.Render`: Go expressions and statements as go/printer writes them.
+//!
+//! There used to be a hand-written printer here too, for messages. It put
+//! blanks around every binary operator, answered `<expr>` for the kinds it did
+//! not know, and dropped the parentheses a synthetic tree needs — so messages
+//! read `can be simplified to !<expr>`, two function literals compared equal
+//! (SA2001, SA4014, SA4018), and QF1006's fix turned `b || c && d` into a
+//! condition that is not its negation. Everything goes through
+//! `format::node` now; do not add a second one.
 
-use guff::ast::{CallExpr, Expr, IndexExpr, SelectorExpr, StarExpr, TypeAssertExpr};
+use std::borrow::Cow;
+
+use guff::ast::{Expr, Stmt};
 use guff::format;
+use guff::parser::{parse_expr_from, PARSE_COMMENTS};
+use guff::position::FileSet;
 use guff::printer::PrintNode;
-use guff::token::Token;
+use guff::walk::{expr_ref, preorder, NodeRef};
+use guff_analysis::comments::source_between;
 use guff_analysis::Pass;
 use guff_types::TypeId;
+
+use crate::astutil::for_each_child_mut;
 
 /// Render `typ` the way upstream does in messages: qualified by import path,
 /// except for types declared in the package under analysis, which appear bare.
@@ -32,23 +47,23 @@ pub fn type_string_rel(pass: &Pass<'_>, typ: TypeId) -> Option<String> {
 }
 
 /// `report.Render`: `format.Node(&buf, pass.Fset, x)`.
-///
-/// [`render_expr`] below is a hand-written approximation that falls back to
-/// `"<expr>"` for the expression kinds it does not know. That is tolerable in a
-/// message about an expression the check has already recognised; it is wrong in
-/// a *comparison*, because every kind it does not know renders identically and
-/// so compares equal to every other. SA4000 compares, and gitea declares
-///
-/// ```text
-/// [T func(db.EngineMigration) error | func(context.Context, …) error]
-/// ```
-///
-/// whose two union terms are `*ast.FuncType` — two `"<expr>"` renders, and a
-/// false "identical expressions on the left and right side of the '|' operator".
 pub fn render_node(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
+    let expr = with_comments(pass, expr);
     let mut buf = Vec::new();
-    format::node(&mut buf, pass.fset(), PrintNode::Expr(expr)).ok()?;
+    format::node(&mut buf, pass.fset(), PrintNode::Expr(&expr)).ok()?;
     Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// [`render_node`] where a string is needed whatever happens. The printer
+/// writes to a `Vec` and does not fail; upstream panics if it does.
+pub fn render_expr(pass: &Pass<'_>, expr: &Expr) -> String {
+    render_node(pass, expr).unwrap_or_default()
+}
+
+/// `report.RenderArgs`: each argument printed on its own.
+pub fn render_args(pass: &Pass<'_>, args: &[Expr]) -> String {
+    let args: Vec<String> = args.iter().map(|a| render_expr(pass, a)).collect();
+    args.join(", ")
 }
 
 /// [`render_node`] for a statement.
@@ -56,183 +71,84 @@ pub fn render_node(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
 /// `edit.ReplaceWithNode` takes an `ast.Node`, and a few checks replace one
 /// statement with another — S1036 collapses an `if`/`else` to the assignment in
 /// its then-branch — so the same go/printer path has to accept a `Stmt`.
-pub fn render_stmt(pass: &Pass<'_>, stmt: &guff::ast::Stmt) -> Option<String> {
+pub fn render_stmt(pass: &Pass<'_>, stmt: &Stmt) -> Option<String> {
     let mut buf = Vec::new();
-    format::node(&mut buf, pass.fset(), PrintNode::Stmt(stmt)).ok()?;
+    let print = |stmt: &Stmt, buf: &mut Vec<u8>| {
+        format::node(buf, pass.fset(), PrintNode::Stmt(stmt)).ok()
+    };
+    match stmt {
+        Stmt::AssignStmt(a) if a.lhs.iter().chain(&a.rhs).any(can_hold_comments) => {
+            let mut a = a.clone();
+            for e in a.lhs.iter_mut().chain(&mut a.rhs) {
+                attach_comments(pass, e);
+            }
+            print(&Stmt::AssignStmt(a), &mut buf)?;
+        }
+        _ => print(stmt, &mut buf)?,
+    }
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Render an expression for use in diagnostic messages.
-pub fn render_expr(expr: &Expr) -> String {
-    match expr {
-        Expr::Ident(id) => id.name.clone(),
-        Expr::BasicLit(lit) => lit.value.clone(),
-        Expr::ParenExpr(p) => format!("({})", render_expr(&p.x)),
-        Expr::UnaryExpr(u) => format!("{}{}", token_str(u.op), render_expr(&u.x)),
-        Expr::BinaryExpr(b) => format!(
-            "{} {} {}",
-            render_expr(&b.x),
-            token_str(b.op),
-            render_expr(&b.y)
-        ),
-        Expr::SelectorExpr(SelectorExpr { x, sel, .. }) => {
-            format!("{}.{}", render_expr(x), sel.name)
-        }
-        Expr::CallExpr(CallExpr { fun, args, .. }) => {
-            let mut s = render_expr(fun);
-            s.push('(');
-            for (i, arg) in args.iter().enumerate() {
-                if i > 0 {
-                    s.push_str(", ");
-                }
-                s.push_str(&render_expr(arg));
-            }
-            s.push(')');
-            s
-        }
-        Expr::CompositeLit(c) => {
-            let mut s = String::new();
-            if let Some(ty) = &c.ty {
-                s.push_str(&render_expr(ty));
-            }
-            s.push('{');
-            for (i, elt) in c.elts.iter().enumerate() {
-                if i > 0 {
-                    s.push_str(", ");
-                }
-                s.push_str(&render_expr(elt));
-            }
-            s.push('}');
-            s
-        }
-        Expr::KeyValueExpr(kv) => {
-            format!("{}: {}", render_expr(&kv.key), render_expr(&kv.value))
-        }
-        Expr::IndexExpr(IndexExpr { x, index, .. }) => {
-            format!("{}[{}]", render_expr(x), render_expr(index))
-        }
-        Expr::StarExpr(StarExpr { x, .. }) => format!("*{}", render_expr(x)),
-        // Without this, `a.(T).M() == b.(U).M()` collapses to identical
-        // `"<expr>.M()"` strings and SA4000 false-positives (traefik).
-        Expr::TypeAssertExpr(TypeAssertExpr { x, ty, .. }) => match ty {
-            Some(t) => format!("{}.({})", render_expr(x), render_expr(t)),
-            None => format!("{}.(type)", render_expr(x)),
-        },
-        Expr::SliceExpr(s) => {
-            let part = |e: &Option<Box<Expr>>| e.as_ref().map(|e| render_expr(e)).unwrap_or_default();
-            if s.slice3 {
-                format!(
-                    "{}[{}:{}:{}]",
-                    render_expr(&s.x),
-                    part(&s.low),
-                    part(&s.high),
-                    part(&s.max)
-                )
-            } else {
-                format!("{}[{}:{}]", render_expr(&s.x), part(&s.low), part(&s.high))
-            }
-        }
-        // Type expressions. Without these a conversion renders as `<expr>(x)`
-        // — S1003 said `bytes.Contains(b, <expr>("x"))` where upstream says
-        // `[]byte("x")`.
-        Expr::ArrayType(a) => match &a.len {
-            Some(len) => format!("[{}]{}", render_expr(len), render_expr(&a.elt)),
-            None => format!("[]{}", render_expr(&a.elt)),
-        },
-        Expr::MapType(m) => format!("map[{}]{}", render_expr(&m.key), render_expr(&m.value)),
-        Expr::ChanType(c) => {
-            let value = render_expr(&c.value);
-            if c.dir == guff::ast::ChanDir::SEND {
-                format!("chan<- {value}")
-            } else if c.dir == guff::ast::ChanDir::RECV {
-                format!("<-chan {value}")
-            } else {
-                format!("chan {value}")
-            }
-        }
-        Expr::Ellipsis(e) => match &e.elt {
-            Some(elt) => format!("...{}", render_expr(elt)),
-            None => "...".to_string(),
-        },
-        // Only the *empty* interface, which is what `x.(interface{})` writes
-        // and the one S1040 shape whose old rendering — through the resolved
-        // type rather than the source — happened to be right. A non-empty
-        // inline interface would need method signatures, so it keeps falling
-        // through to `"<expr>"` as before rather than being rendered wrong.
-        Expr::InterfaceType(i) if i.methods.list.is_empty() => "interface{}".to_string(),
-        _ => "<expr>".to_string(),
-    }
+/// Whether `expr` contains a node that go/parser hangs comments on: a struct
+/// field, an interface element, or a declaration in a function literal.
+fn can_hold_comments(expr: &Expr) -> bool {
+    let mut found = false;
+    preorder(expr_ref(expr), |n| {
+        found |= matches!(
+            n,
+            NodeRef::StructType(_) | NodeRef::InterfaceType(_) | NodeRef::FuncLit(_)
+        );
+        !found
+    });
+    found
 }
 
-fn token_str(op: Token) -> &'static str {
-    match op {
-        Token::NOT => "!",
-        Token::EQL => "==",
-        Token::NEQ => "!=",
-        Token::LSS => "<",
-        Token::LEQ => "<=",
-        Token::GTR => ">",
-        Token::GEQ => ">=",
-        Token::LOR => "||",
-        Token::LAND => "&&",
-        Token::OR => "|",
-        Token::AND => "&",
-        // The four that were missing. `_ => "?"` is silent about it, so
-        // `x ^ flagA` rendered as `x ? flagA` in every message that quotes the
-        // expression — SA4016's own, among others. Found by writing a fixture
-        // that exercised all three of its operators rather than just `|` and `&`.
-        Token::XOR => "^",
-        Token::SHL => "<<",
-        Token::SHR => ">>",
-        Token::AndNot => "&^",
-        Token::ADD => "+",
-        Token::SUB => "-",
-        Token::MUL => "*",
-        Token::QUO => "/",
-        Token::REM => "%",
-        Token::ARROW => "<-",
-        _ => "?",
+/// `expr` with the comments its fields and declarations carry upstream.
+///
+/// go/printer writes a node's own comments — a field's doc and its trailing
+/// comment — even when it prints the node alone, and the analysis AST is
+/// parsed without them. Free-standing comments are not printed either way.
+fn with_comments<'e>(pass: &Pass<'_>, expr: &'e Expr) -> Cow<'e, Expr> {
+    if !can_hold_comments(expr) {
+        return Cow::Borrowed(expr);
     }
+    let mut expr = expr.clone();
+    attach_comments(pass, &mut expr);
+    Cow::Owned(expr)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use guff::ast::{BinaryExpr, Ident, UnaryExpr};
-
-    #[test]
-    fn renders_ident_and_unary() {
-        let x = Expr::Ident(Ident::new_ident("x"));
-        assert_eq!(render_expr(&x), "x");
-        let not_x = Expr::UnaryExpr(UnaryExpr {
-            op_pos: Default::default(),
-            op: Token::NOT,
-            x: Box::new(x),
-            id: 0,
-        });
-        assert_eq!(render_expr(&not_x), "!x");
+fn attach_comments(pass: &Pass<'_>, expr: &mut Expr) {
+    if matches!(
+        expr,
+        Expr::StructType(_) | Expr::InterfaceType(_) | Expr::FuncLit(_) | Expr::FuncType(_)
+    ) {
+        if let Some(twin) = reparse_with_comments(pass, expr) {
+            *expr = twin;
+        }
+        return;
     }
+    for_each_child_mut(expr, &mut |c| attach_comments(pass, c));
+}
 
-    #[test]
-    fn renders_logical_and_or_distinctly() {
-        let lhs = Expr::Ident(Ident::new_ident("a"));
-        let rhs = Expr::Ident(Ident::new_ident("b"));
-        let land = Expr::BinaryExpr(BinaryExpr {
-            x: Box::new(lhs.clone()),
-            op_pos: Default::default(),
-            op: Token::LAND,
-            y: Box::new(rhs.clone()),
-            id: 0,
-        });
-        let lor = Expr::BinaryExpr(BinaryExpr {
-            x: Box::new(lhs),
-            op_pos: Default::default(),
-            op: Token::LOR,
-            y: Box::new(rhs),
-            id: 0,
-        });
-        assert_eq!(render_expr(&land), "a && b");
-        assert_eq!(render_expr(&lor), "a || b");
-        assert_ne!(render_expr(&land), render_expr(&lor));
+/// The node parsed again from its own source, with comments, at the positions
+/// it has in the pass's `FileSet`. `None` when its source has no comment.
+///
+/// Only the node is parsed, not the file: the cost is the finding's, however
+/// many findings a file has.
+fn reparse_with_comments(pass: &Pass<'_>, expr: &Expr) -> Option<Expr> {
+    let (pos, end) = (expr.pos(), expr.end());
+    let src = source_between(pass, pos, end)?;
+    if memchr::memmem::find(&src, b"//").is_none() && memchr::memmem::find(&src, b"/*").is_none() {
+        return None;
     }
+    let fset = FileSet::new();
+    if pos.0 < 2 {
+        return None;
+    }
+    // A pad that ends right before `pos`, so the source is added at `pos` and
+    // the new nodes need no rebasing.
+    fset.add_file("", 1, pos.0 - 2);
+    let twin = parse_expr_from(&fset, "", &src, PARSE_COMMENTS).ok()?;
+    let same = std::mem::discriminant(&twin) == std::mem::discriminant(expr);
+    (same && twin.pos() == pos && twin.end() == end).then_some(twin)
 }

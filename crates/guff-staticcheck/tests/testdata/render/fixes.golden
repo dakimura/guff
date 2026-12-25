@@ -1,0 +1,51 @@
+23 QF1006 | Lift into loop condition |  !b && (!c || x <= 1)
+23 QF1006 | Lift into loop condition | 
+29 QF1006 | Lift into loop condition |  (a && *p)
+29 QF1006 | Lift into loop condition | 
+29 QF1001 | Apply De Morgan's law | (!a || !*p)
+35 QF1006 | Lift into loop condition |  xs[x*2+1] >= x+1 && !a
+35 QF1006 | Lift into loop condition | 
+42 QF1006 | Lift into loop condition |  !(pair[string, int]{"k", 1}).ok()
+42 QF1006 | Lift into loop condition | 
+47 QF1001 | Apply De Morgan's law | !a || !(b || x == 1)
+47 QF1001 | Apply De Morgan's law recursively | !a || (!b && x != 1)
+47 QF1001 | Apply De Morgan's law recursively & simplify | !a || !b && x != 1
+48 QF1001 | Apply De Morgan's law | (!a && c)
+49 QF1001 | Apply De Morgan's law | !a || !b
+51 SA4013 | Turn into single negation | !*p
+51 SA4013 | Remove double negation | *p
+52 SA4013 | Turn into single negation | !(a || b)
+52 SA4013 | Remove double negation | a || b
+52 QF1001 | Apply De Morgan's law | !a && !b
+56 S1002 | Simplify bool comparison | !f.(bool)
+57 S1002 | Simplify bool comparison | !g(func() int { return 1 })
+58 S1002 | Simplify bool comparison | !(a || b)
+59 S1002 | Simplify bool comparison | *p
+60 ST1017 | Un-Yoda-fy | x*2+1 == 1+2
+62 ST1017 | Un-Yoda-fy | len([]int{1, 2}[x:]) == 3
+66 QF1002 | Replace with tagged switch | 1
+66 QF1002 | Replace with tagged switch | 2, 1 + 2*3
+66 QF1002 | Replace with tagged switch |  *p
+70 QF1003 | Replace with tagged switch | switch s[x+1] {\n
+70 QF1003 | Replace with tagged switch | case "a":
+70 QF1003 | Replace with tagged switch | 
+70 QF1003 | Replace with tagged switch | case "b", "c":
+70 QF1003 | Replace with tagged switch | 
+70 QF1003 | Replace with tagged switch | default:
+80 S1001 | Replace loop with call to copy() | copy(zs[n+1], xs)
+83 S1001 | Replace loop with call to copy() | copy(ys, a[:])
+86 S1001 | Replace loop with assignment | b = *q
+89 S1011 | Replace loop with call to append | ys = append(ys, zs[n*2]...)
+92 S1011 | Replace loop with call to append | ys = append(ys, []int{1, n}...)
+98 QF1005 | Expand call to math.Pow | (x + y) * (x + y)
+99 QF1005 | Expand call to math.Pow | -x * -x * -x
+100 QF1005 | Expand call to math.Pow | []float64{1}[0] * []float64{1}[0]
+101 QF1009 | Use time.Time.Equal method | (*t).Equal(*u)
+102 QF1009 | Use time.Time.Equal method | t.Add(1).Equal(*u)
+103 S1003 | Simplify use of strings.Index | strings.Contains(s[1:], "a"+s)
+104 S1003 | Simplify use of strings.IndexRune | !strings.ContainsRune(s, 'a')
+105 QF1004 | Use strings.ReplaceAll instead | strings.ReplaceAll
+105 QF1004 | Use strings.ReplaceAll instead | 
+106 S1030 | Simplify conversion | (*buf).String()
+107 QF1012 | Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...)) | fmt.Fprintf(sb, "%d %s", len(s)+1, s[1:])
+108 QF1012 | Use fmt.Fprintln(...) instead of Write([]byte(fmt.Sprintln(...))) | fmt.Fprintln(*buf, s, x*y+1)

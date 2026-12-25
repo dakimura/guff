@@ -1,0 +1,22 @@
+# Golden case: the staticcheck checks whose message quotes source or whose
+# report depends on comparing expressions as printed text (`report.Render`).
+# The fixture puts every expression shape under them: types, function
+# literals, composite literals, generics, comments, operands on several lines.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - all
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

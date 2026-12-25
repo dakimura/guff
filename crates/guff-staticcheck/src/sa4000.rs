@@ -14,6 +14,7 @@ use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
 use guff_types::arena::{TypeData, TypeId};
 use guff_types::basic::BasicKind;
 
+use crate::astutil::type_terms;
 use crate::render::render_node;
 
 /// `isFloat` — but over the type's **term set**, and recursing into arrays and
@@ -47,42 +48,11 @@ fn is_float_type(pass: &Pass<'_>, expr: &Expr) -> bool {
 }
 
 fn is_float(pass: &Pass<'_>, typ: TypeId) -> bool {
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let arena = &artifacts.types;
-    // A type parameter's terms are its constraint's; every other type is its
-    // own single term. "Could not be determined" reads as no terms, which
-    // upstream treats as "floats are a possibility".
-    //
-    // Asked of the type itself, not of its underlying: a type parameter's
-    // underlying *is* its constraint interface, so matching on that would
-    // never see the parameter at all.
-    let t = guff_types::unalias_readonly(arena, typ);
-    if let TypeData::TypeParam(tp) = arena.get(t) {
-        let Some(bound) = tp.constraint() else {
-            return true;
-        };
-        let bu = bound.underlying(arena);
-        let TypeData::Interface(iface) = arena.get(bu) else {
-            return is_float_term(pass, bound);
-        };
-        let Some(tset) = iface.cached_typeset() else {
-            return true;
-        };
-        let mut terms: Vec<TypeId> = Vec::new();
-        tset.is(|_tilde, term| {
-            if let Some(t) = term {
-                terms.push(t);
-            }
-            true
-        });
-        if terms.is_empty() {
-            return true;
-        }
-        return terms.iter().any(|t| is_float_term(pass, *t));
+    match type_terms(pass, typ) {
+        // No terms, so floats are a possibility.
+        terms if terms.is_empty() => true,
+        terms => terms.iter().any(|t| is_float_term(pass, *t)),
     }
-    is_float_term(pass, typ)
 }
 
 fn is_float_term(pass: &Pass<'_>, typ: TypeId) -> bool {
@@ -193,6 +163,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             Token::SUB
             | Token::QUO
             | Token::AND
+            | Token::AndNot
             | Token::REM
             | Token::OR
             | Token::XOR
@@ -238,6 +209,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             Token::SUB => "-",
             Token::QUO => "/",
             Token::AND => "&",
+            Token::AndNot => "&^",
             Token::REM => "%",
             Token::OR => "|",
             Token::XOR => "^",

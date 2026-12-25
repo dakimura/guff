@@ -24,6 +24,7 @@ use guff_analysis::{
 };
 use guff_types::ObjectId;
 
+use crate::astutil::{not, unparen};
 use crate::render::render_expr;
 
 /// `(stmt_pos, stmt_end, rhs_pos, rhs_end, if_pos, if_end, replacement)`: the
@@ -109,11 +110,8 @@ fn check_body(pass: &Pass<'_>, body: &BlockStmt, pending: &mut Vec<PendingMerge>
         if obj1 != obj2 || init == set {
             continue;
         }
-        let replacement = if init {
-            format!("!{}", render_factor_for_not(cond))
-        } else {
-            render_expr(cond)
-        };
+        let cond = unparen(cond).clone();
+        let replacement = render_expr(pass, &if init { not(cond) } else { cond });
         // Upstream reports the declaration statement; the edits still target
         // the RHS and the `if` that is folded into it.
         pending.push((
@@ -125,15 +123,6 @@ fn check_body(pass: &Pass<'_>, body: &BlockStmt, pending: &mut Vec<PendingMerge>
             if_end,
             replacement,
         ));
-    }
-}
-
-fn render_factor_for_not(expr: &Expr) -> String {
-    match expr {
-        Expr::Ident(_) | Expr::SelectorExpr(_) | Expr::ParenExpr(_) | Expr::CallExpr(_) => {
-            render_expr(expr)
-        }
-        _ => format!("({})", render_expr(expr)),
     }
 }
 
