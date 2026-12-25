@@ -6,6 +6,17 @@
 
 # golangci-lint: 2.16.0
 
+builtins/builtins.go:54:52:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:58:55:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:62:54:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:66:54:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:70:54:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:74:53:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:78:52:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:82:54:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:86:53:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:90:52:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+builtins/builtins.go:94:53:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 creds/creds.go:10:2:gosec:high:G101: Potential hardcoded credentials: AWS API Key
 creds/creds.go:14:41:gosec:high:G101: Potential hardcoded credentials: AWS Temporary Access Key
 external/external.go:21:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command

@@ -665,6 +665,13 @@ impl<'a> Builder<'a> {
         self.prog.emit_const(None, typ)
     }
 
+    /// The boxed message of a `Panic` the builder makes up itself. See
+    /// [`crate::emit::panic_message`].
+    pub(crate) fn panic_message(&mut self, msg: &str) -> Value {
+        let block = self.block.expect("no current block");
+        crate::emit::panic_message(self.prog, self.func_id, block, msg)
+    }
+
     /// set_block sets the current basic block.
     pub fn set_block(&mut self, block: Option<BlockId>) {
         self.block = block;

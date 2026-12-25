@@ -67,14 +67,13 @@ impl<'a> Builder<'a> {
     }
 
     /// The callee's signature, as recorded for the `Fun` expression. `None` when
-    /// it is not a signature (a builtin with no usable type, or incomplete
-    /// hybrid info), in which case the arguments are left unconverted.
+    /// it is not a signature (incomplete hybrid info), in which case the
+    /// arguments are left unconverted.
+    ///
+    /// A builtin is no exception: go/types records the signature the call was
+    /// checked against (`func([]any, ...any) []any` for `append([]any{}, x)`),
+    /// so `x` is boxed there like in any other call.
     fn call_signature(&mut self, e: &CallExpr, c: &CallCommon) -> Option<TypeId> {
-        // Builtins are typed ad hoc here and handled by their own lowering in
-        // go/ssa; converting against a synthesized signature would be wrong.
-        if matches!(c.value, Value::Builtin(_)) {
-            return None;
-        }
         // A generic callee, explicitly instantiated or inferred: go/types
         // records the *instantiated* signature for `g` in `g(i)`, and
         // go/ssa converts each actual against that (`func(int)`), which for an
@@ -352,7 +351,7 @@ impl<'a> Builder<'a> {
         }
 
         if self.is_builtin_named(c.value, "panic") {
-            return self.emit_panic(e);
+            return self.emit_panic(e, c);
         }
 
         if self.is_builtin_named(c.value, "new") {
@@ -444,9 +443,13 @@ impl<'a> Builder<'a> {
     /// two predecessors and the non-nil successor no longer dominated the
     /// deref — SA5011 then reported the guarded use (consul
     /// `internal/resource/sort.go`).
-    fn emit_panic(&mut self, e: &CallExpr) -> Value {
-        let x = match e.args.first() {
-            Some(arg) => self.expr(arg),
+    ///
+    /// The operand is boxed: `panic`'s recorded signature is
+    /// `func(interface{})`. (Go: `emitConv(fn, b.expr(fn, args[0]), tEface)`.)
+    fn emit_panic(&mut self, e: &CallExpr, mut c: CallCommon) -> Value {
+        self.emit_call_args(e, &mut c);
+        let x = match c.args.first() {
+            Some(&x) => x,
             None => self.invalid_zero(),
         };
         let block = self.block.expect("no current block");

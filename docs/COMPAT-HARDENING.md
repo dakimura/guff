@@ -41168,3 +41168,20 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **corpus**（127 repo、unparam だけ）: 6,198 件で変化なし。この形は corpus では表に出ない。
 - **費用**（unparam だけの config、`--no-cache`、3 回交互）: gitea・nats-server とも、命令数と peak RSS は main とノイズの範囲で同じ。
 - **残差**: nilness はまだ共有 IR を読む（`buildir.rs` の DEFERRED）。
+
+### 2026-12-25 — guff-ssa: 組み込み関数の引数と `panic` の値を仮引数の型に変換する
+- **欠陥**: guff-ssa は、組み込み関数の呼び出しだけ引数を変換していなかった。go/ssa（x/tools v0.53）も go/ir（honnef v0.8.2）も、go/types が呼び出しごとに記録したシグネチャ（`append([]any{}, x)` なら `func([]any, ...any) []any`）に合わせて変換し、`panic` の値は `interface{}` に包む。型チェッカ側はこのシグネチャを記録済みで、使っていないだけだった。
+  - gosec G702 など taint の不足: `append([]any{}, T{})`・`delete(m, T{})`・`panic(T{})` だけで箱詰めされる型のメソッドが、call graph に入らなかった。
+  - govet nilness の余分: `if p == nil { panic(p) }` に `panic with nil value` を出していた。nil ポインタを包んだ interface は nil ではないので、上流は出さない。
+  - staticcheck SA4010 の余分: `append(v, append([]any{}, n))` の内側の `append` を「使われない」と報告していた。
+- **修正**: `call_signature` の組み込み関数の除外をやめ、`panic` も同じ経路を通す。`select`・range-over-func が作る `panic` の文字列も interface に包む。unusedwrite がレジスタ番号に足していた補正（変換が無い分）は不要になったので消した。
+- **SA4010 のもう 1 つの穴**: 変換の要らない要素（`[][]int` に `append([]int{}, n)` を足す）でも、上流では可変長引数の配列への store が使用になる。`append` の要素として渡された値を使用と数えるようにした。スライス自身を要素に足す `x = append(x, x)`（`type tree []tree`）でも、同じ store が別名を作るので報告しない。
+- **測定**: 組み込み関数の呼び出しを多く混ぜた乱数を中心に 6 セット、SSA を使う 16 linter で上流 2.16.0 の 142,910 行と比べた。余分が 256 件減り（nilness 249、SA4010 7）、新しい余分と不足は 0。
+- **golden**: `gosec-taint-precheck` に 11 件、`govet-nilness-typeset` に 6 件、`staticcheck-sa4006-ssa-only` に 18 件。単体テスト `builtin_args_v053_test` は `ssadump` v0.53.0 の出力と比べる。
+- **corpus**（127 repo、同じ 16 linter）: 158,214 件のうち 4 件（containerd 2、beats 1、mimir 1）が消え、増えた報告は無い。4 件とも unparam の誤報で、`append(changes, &stopChange{…})` の箱詰めが見えず、interface のために必要な引数や結果を報告していた。該当 3 パッケージは上流と全件一致した。
+- **費用**（`--no-cache`、交互測定）: gosec だけの config で gitea・loki、16 linter の config で nats-server。命令数・peak RSS とも main との差は ±0.3% 以内。
+- **残差**（変更前からある。乱数と corpus で見えた）
+  - QF1011・ST1023: 型が関数のとき（`var f func() int = g`）、文言の型が `<expr>` になる。
+  - SA4031 の関連情報の文言と、SA4023 の少数の不足。
+  - 比較の両辺（`e == T{}`）は、まだ interface に変換していない（go/ssa の `emitCompare`）。
+  - cri-o で guff-types の `pointer_elem` が panic し（`expected Pointer, got Discriminant(0)`）、linter の結果が 1 つ黙って消える。main にもある。

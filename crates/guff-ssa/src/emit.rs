@@ -636,17 +636,22 @@ pub fn static_callee(prog: &Program, f: &Function, common: &CallCommon) -> Optio
     }
 }
 
-/// The operand go/ssa panics with behind a no-return call: the string
-/// `"noreturn"` boxed into `any`. (Go: `vNoReturn`, converted to `tEface`.)
+/// The operand of a `Panic` go/ssa makes up itself: the string `msg` boxed
+/// into `any`. (Go: `emitConv(fn, stringConst(msg), tEface)`.)
 ///
 /// Falls back to the bare string constant when the universe's `any` is not in
 /// the arena, which only happens for hand-built test programs; nothing reads
 /// this operand's type, and leaving the `Panic` out entirely would keep the
 /// dead code alive.
-fn no_return_operand(prog: &mut Program, fid: FuncId, block: BlockId) -> Value {
+pub(crate) fn panic_message(
+    prog: &mut Program,
+    fid: FuncId,
+    block: BlockId,
+    msg: &str,
+) -> Value {
     let string_ty = prog.basic_type(guff_types::BasicKind::String);
     let v = prog.emit_const(
-        Some(guff_constant::Value::String(std::sync::Arc::new(b"noreturn".to_vec()))),
+        Some(guff_constant::make_string(msg)),
         string_ty,
     );
     match universe_any(prog) {
@@ -695,7 +700,7 @@ pub fn emit_no_return_panic(
     if !prog.is_no_return(obj) {
         return None;
     }
-    let x = no_return_operand(prog, fid, block);
+    let x = panic_message(prog, fid, block, "noreturn");
     emit_with_pos(
         prog.functions.get_mut(fid),
         block,

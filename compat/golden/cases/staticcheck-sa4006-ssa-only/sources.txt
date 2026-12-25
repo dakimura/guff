@@ -1,3 +1,4 @@
 # Source files materialized into the case work dir before each run.
 # Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
 ssaonly/ssa_only.go  crates/guff-staticcheck/tests/testdata/sa4006/ssa_only.go
+boxed/boxed.go  crates/guff-staticcheck/tests/testdata/sa4010/boxed.go

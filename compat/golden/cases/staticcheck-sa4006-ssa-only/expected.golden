@@ -6,6 +6,24 @@
 
 # golangci-lint: 2.16.0
 
+boxed/boxed.go:16:2:staticcheck::SA4006: this value of v is never used
+boxed/boxed.go:16:6:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+boxed/boxed.go:21:2:staticcheck::SA4006: this value of v is never used
+boxed/boxed.go:21:6:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+boxed/boxed.go:26:2:staticcheck::SA4006: this value of v is never used
+boxed/boxed.go:26:6:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+boxed/boxed.go:31:2:staticcheck::SA4006: this value of v is never used
+boxed/boxed.go:31:6:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+boxed/boxed.go:36:2:staticcheck::SA4006: this value of v is never used
+boxed/boxed.go:36:6:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+boxed/boxed.go:41:2:staticcheck::SA4006: this value of v is never used
+boxed/boxed.go:41:6:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+boxed/boxed.go:41:16:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+boxed/boxed.go:60:2:staticcheck::SA4006: this value of x is never used
+boxed/boxed.go:65:2:staticcheck::SA4006: this value of x is never used
+boxed/boxed.go:70:2:staticcheck::SA4006: this value of x is never used
+boxed/boxed.go:76:2:staticcheck::SA4006: this value of x is never used
+boxed/boxed.go:76:6:staticcheck::SA4010: this result of append is never used, except maybe in other appends
 ssaonly/ssa_only.go:30:2:staticcheck::SA4006: this value of x is never used
 ssaonly/ssa_only.go:44:2:staticcheck::SA4006: this value of x is never used
 ssaonly/ssa_only.go:51:17:staticcheck::SA4009: argument a is overwritten before first use

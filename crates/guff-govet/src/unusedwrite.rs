@@ -421,17 +421,12 @@ impl Numbering {
                     let slice = if t.len == 0 {
                         None
                     } else {
-                        // `new [N]T`, N × `IndexAddr`, the conversions guff
-                        // did not make, then the `Slice`.
-                        n += 1 + t.len as u32 + t.missing_convs;
+                        // `new [N]T`, N × `IndexAddr`, then the `Slice`.
+                        n += 1 + t.len as u32;
                         n += 1;
                         Some(n - 1)
                     };
                     varargs.insert(iid, (t.start, slice, t.slice_type));
-                }
-                if let InstrData::Panic(p) = data {
-                    let t = value_type_of(prog, f, p.x);
-                    n += !guff_types::is_interface(&prog.type_arena, t) as u32;
                 }
                 if !data.is_value() || (matches!(data, InstrData::Phi(_)) && !live.contains(&iid)) {
                     continue;
@@ -451,9 +446,6 @@ struct VarargsTail {
     len: usize,
     /// The variadic parameter's type (`[]T`), for an empty tail's `nil`.
     slice_type: TypeId,
-    /// Element conversions go/ssa's `emitStore` emits as registers that
-    /// guff-ssa did not build (it converts no builtin's arguments).
-    missing_convs: u32,
 }
 
 /// `sig.Variadic() && e.Ellipsis == 0` in `emitCallArgs`, with the tail it
@@ -476,10 +468,8 @@ fn varargs_tail(prog: &Program, f: &Function, c: &CallCommon) -> Option<VarargsT
             return None;
         }
         let slice_type = value_type_of(prog, f, c.args[0]);
-        let elem = slice_elem_of(slice_type)?;
-        let missing_convs =
-            c.args[1..].iter().filter(|&&a| conv_is_register(prog, f, a, elem)).count() as u32;
-        return Some(VarargsTail { start: 1, len: c.args.len() - 1, slice_type, missing_convs });
+        slice_elem_of(slice_type)?;
+        return Some(VarargsTail { start: 1, len: c.args.len() - 1, slice_type });
     }
     let sig = match c.method {
         Some(m) => m.typ(&prog.object_arena)?,
@@ -503,8 +493,8 @@ fn varargs_tail(prog: &Program, f: &Function, c: &CallCommon) -> Option<VarargsT
         return None;
     }
     let slice_type = guff_types::tuple::tuple_at(ta, params?, np - 1).typ(&prog.object_arena)?;
-    let elem = slice_elem_of(slice_type)?;
-    Some(VarargsTail { start, len: c.args.len() - start, slice_type, missing_convs: 0 })
+    slice_elem_of(slice_type)?;
+    Some(VarargsTail { start, len: c.args.len() - start, slice_type })
 }
 
 /// `typeparams.CoreType(t)`, read-only: the underlying type, or for a type
@@ -532,29 +522,6 @@ fn core_type(ta: &guff_types::arena::TypeArena, t: TypeId) -> Option<TypeId> {
         }
     }
     core
-}
-
-/// Whether go/ssa's `emitConv(v, elem)` emits a register: not for identical
-/// types, and not for a constant unless it is boxed into an interface
-/// (a `nil` becomes the interface's zero constant).
-fn conv_is_register(prog: &Program, f: &Function, v: Value, elem: TypeId) -> bool {
-    let ta = &prog.type_arena;
-    let t = value_type_of(prog, f, v);
-    // `types.Identical`, approximated without the `&mut` arena: the same id,
-    // or the same underlying type with neither side named. A type parameter's
-    // underlying type is its constraint interface, which it is never
-    // identical to.
-    let plain = |t: TypeId| !matches!(ta.get(t), TypeData::Named(_) | TypeData::TypeParam(_));
-    let same = t == elem || (plain(t) && plain(elem) && t.underlying(ta) == elem.underlying(ta));
-    if same {
-        return false;
-    }
-    match v {
-        Value::Const(c) => {
-            prog.constants.get(c).val.is_some() && guff_types::is_interface(ta, elem)
-        }
-        _ => true,
-    }
 }
 
 /// `Value.Name()` of a register, parameter or free variable.
