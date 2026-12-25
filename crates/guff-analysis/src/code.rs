@@ -992,7 +992,10 @@ pub fn is_of_pointer_to_type_with_name_id(pass: &Pass<'_>, expr_id: u32, want: &
     let guff_types::arena::TypeData::Pointer(p) = artifacts.types.get(typ) else {
         return false;
     };
-    type_with_name(pass, p.elem(), want)
+    // `typeutil.IsTypeWithName` answers for an alias and for what it stands for.
+    let elem = p.elem();
+    type_with_name(pass, elem, want)
+        || type_with_name(pass, guff_types::alias::unalias_readonly(&artifacts.types, elem), want)
 }
 
 /// Reports whether `typ` renders as `want` (e.g. `"context.Context"`).

@@ -1,0 +1,635 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh staticcheck-pattern
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/staticcheck-pattern/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/aliases/aliases.go
++++ b/aliases/aliases.go
+@@ -13,20 +13,20 @@
+ )
+ 
+ type (
+-	PSS       = sort.StringSlice
+-	PP        = PSS
+-	G[T any]  = sort.IntSlice
+-	U         = url.URL
+-	Own       []string
+-	PU        = *url.URL
++	PSS      = sort.StringSlice
++	PP       = PSS
++	G[T any] = sort.IntSlice
++	U        = url.URL
++	Own      []string
++	PU       = *url.URL
+ )
+ 
+ func f(s []string, i []int, u *U, pu PU, own Own) {
+-	s = PSS(s)
+-	s = PP(s)
+-	s = al.SS(s)
+-	i = G[int](i)
+-	i = al.GS[int](i)
++	sort.Strings(s)
++	sort.Strings(s)
++	sort.Strings(s)
++	sort.Ints(i)
++	sort.Ints(i)
+ 	type L = sort.StringSlice
+ 	s = L(s)
+ 	type LL = al.IS
+@@ -35,10 +35,9 @@
+ 	s = Own(s)
+ 	u.Query().Add("a", "b")
+ 	pu.Query().Add("a", "b")
+-	_ = errors.New(((fmt.Sprintf(("%d"), (1)))))
+-	_ = errors.New(fmt.Sprintf("%d",
+-		1,
+-	))
++	_ = fmt.Errorf(("%d"), (1))
++	_ = fmt.Errorf("%d",
++		1)
+ 	_, _, _ = s, i, own
+ }
+ 
+--- a/blank/blank.go
++++ b/blank/blank.go
+@@ -6,7 +6,7 @@
+ import "example.com/rx/al"
+ 
+ func f(s []string) {
+-	s = al.SS(s)
++	sort.Strings(s)
+ 	_ = al.V().Len()
+ 	_ = s
+ }
+--- a/deletes/deletes.go
++++ b/deletes/deletes.go
+@@ -11,9 +11,7 @@
+ type G[K comparable, V any] struct{ m map[K]V }
+ 
+ func (g *G[K, V]) del(k K) {
+-	if _, ok := g.m[k]; ok {
+-		delete(g.m, k)
+-	}
++	delete(g.m, k)
+ }
+ 
+ func get() map[string]int { return nil }
+@@ -21,75 +19,32 @@
+ type key struct{ a, b string }
+ 
+ func deletes(t, u *T, m map[string]int, k string, ks []string, i int, p *map[string]int, mm []map[string]int, ck map[key]int, x any, ik map[int]int, ak map[any]int, fk map[[2]int]int) {
+-	if _, ok := t.m[k]; ok {
+-		delete(t.m, k)
+-	}
+-	if _, ok := t.in.m[k]; ok {
+-		delete(t.in.m, k)
+-	}
+-	if _, ok := m["a"]; ok {
+-		delete(m, "a")
+-	}
+-	if _, ok := m[ks[0]]; ok {
+-		delete(m, ks[0])
+-	}
+-	if _, ok := get()[k]; ok {
+-		delete(get(), k)
+-	}
+-	if _, ok := mm[i+1][k]; ok {
+-		delete(mm[i+1], k)
+-	}
+-	if _, ok := (*p)[k]; ok {
+-		delete(*p, k)
+-	}
+-	if _, ok := ck[key{"a", k}]; ok {
+-		delete(ck, key{"a", k})
+-	}
+-	if _, ok := ck[key{a: "a", b: k}]; ok {
+-		delete(ck, key{a: "a", b: k})
+-	}
+-	if _, ok := x.(map[string]int)[k]; ok {
+-		delete(x.(map[string]int), k)
+-	}
+-	if _, ok := m[string(k[1:])]; ok {
+-		delete(m, string(k[1:]))
+-	}
+-	if _, ok := ik[-i]; ok {
+-		delete(ik, -i)
+-	}
+-	if _, ok := fk[[2]int{1, 2}]; ok {
+-		delete(fk, [2]int{1, 2})
+-	}
+-	if _, ok := (t.m)[(k)]; (ok) {
+-		(delete)((t.m), ((k)))
+-	}
++	delete(t.m, k)
++	delete(t.in.m, k)
++	delete(m, "a")
++	delete(m, ks[0])
++	delete(get(), k)
++	delete(mm[i+1], k)
++	delete(*p, k)
++	delete(ck, key{"a", k})
++	delete(ck, key{a: "a", b: k})
++	delete(x.(map[string]int), k)
++	delete(m, string(k[1:]))
++	delete(ik, -i)
++	delete(fk, [2]int{1, 2})
++	(delete)((t.m), (k))
+ 	if _, ok := m[func() string { return "" }()]; ok {
+ 		delete(m, func() string { return "" }())
+ 	}
+ 	if _, ok := m[func(a int) string { return "" }(1)]; ok {
+ 		delete(m, func(a int) string { return "" }(1))
+ 	}
+-	if _, ok := m[k]; ok {
+-		{
+-			delete(m, k)
+-		}
+-	}
+-	if _, ok := m[k]; ok {
+-		delete(m, k)
+-	} else {
+-	}
+-	if _, ok := m[k]; ok {
+-		delete(m, k)
+-	} else {
+-		// comment
+-	}
+-	if _, ok := m[k]; ok {
+-		delete(m, k) // trailing
+-	}
++	delete(m, k)
++	delete(m, k)
++	delete(m, k)
++	delete(m, k)
+ 	if v := 1; v > 0 {
+-	} else if _, ok := m[k]; ok {
+-		delete(m, k)
+-	}
++	} else delete(m, k)
+ }
+ 
+ func silent(t, u *T, m map[string]int, k string, ks []string, ik map[int]int) {
+--- a/guards/guards.go
++++ b/guards/guards.go
+@@ -20,54 +20,18 @@
+ type num interface{ ~int }
+ 
+ func gen[K comparable, V num](m map[K]V, k K, v V) {
+-	if _, ok := m[k]; ok {
+-		m[k] += v
+-	} else {
+-		m[k] = v
+-	}
+-	if _, ok := m[k]; ok {
+-		m[k]++
+-	} else {
+-		m[k] = 1
+-	}
++	m[k] += v
++	m[k]++
+ }
+ 
+ func appends(t *T, m map[string][]int, l map[string]L, k string, v, w int, vs []int, x []any, sl map[string][][]int, st map[string][]struct{ a int }, pm map[string][]*T) {
+-	if _, ok := t.s[k]; ok {
+-		t.s[k] = append(t.s[k], v)
+-	} else {
+-		t.s[k] = []int{v}
+-	}
+-	if _, ok := m["a"]; ok {
+-		m["a"] = append(m["a"], v)
+-	} else {
+-		m["a"] = []int{v}
+-	}
+-	if _, ok := m[k]; ok {
+-		m[k] = append(m[k], v, w)
+-	} else {
+-		m[k] = []int{v, w}
+-	}
+-	if _, ok := m[k]; ok {
+-		m[k] = append(m[k], 1, 2, 3)
+-	} else {
+-		m[k] = []int{1, 2, 3}
+-	}
+-	if _, ok := l[k]; ok {
+-		l[k] = append(l[k], v+w)
+-	} else {
+-		l[k] = L{v + w}
+-	}
+-	if _, ok := m[k]; ok {
+-		m[k] = append(m[k])
+-	} else {
+-		m[k] = []int{}
+-	}
+-	if _, ok := m[k]; ok {
+-		m[k] = append(m[k], idx2(v))
+-	} else {
+-		m[k] = []int{idx2(v)}
+-	}
++	t.s[k] = append(t.s[k], v)
++	m["a"] = append(m["a"], v)
++	m[k] = append(m[k], v, w)
++	m[k] = append(m[k], 1, 2, 3)
++	l[k] = append(l[k], v+w)
++	m[k] = append(m[k])
++	m[k] = append(m[k], idx2(v))
+ 	if _, ok := st[k]; ok {
+ 		st[k] = append(st[k], struct{ a int }{1})
+ 	} else {
+@@ -78,25 +42,9 @@
+ 	} else {
+ 		st[k] = []struct{ a int }{{1}}
+ 	}
+-	if _, ok := pm[k]; ok {
+-		pm[k] = append(pm[k], t, t.in)
+-	} else {
+-		pm[k] = []*T{t, t.in}
+-	}
+-	if _, ok := m[k]; ok {
+-		{
+-			m[k] = append(m[k], v)
+-		}
+-	} else {
+-		{
+-			m[k] = []int{v}
+-		}
+-	}
+-	if _, ok := m[k]; (ok) {
+-		(m[k]) = (append)((m[k]), (v))
+-	} else {
+-		(m[k]) = ([]int{(v)})
+-	}
++	pm[k] = append(pm[k], t, t.in)
++	m[k] = append(m[k], v)
++	(m[k]) = (append)((m[k]), (v))
+ 	// no:
+ 	if _, ok := m[k]; ok {
+ 		m[k] = append(m[k], v)
+@@ -123,11 +71,7 @@
+ 	} else {
+ 		m[k] = []int{v, v}
+ 	}
+-	if _, ok := sl[k]; ok {
+-		sl[k] = append(sl[k], vs)
+-	} else {
+-		sl[k] = [][]int{vs}
+-	}
++	sl[k] = append(sl[k], vs)
+ 	if _, ok := sl[k]; ok {
+ 		sl[k] = append(sl[k], [][]int{vs}...)
+ 	} else {
+@@ -138,74 +82,20 @@
+ func idx2(int) int { return 0 }
+ 
+ func adds(t, u *T, m map[string]int, f map[string]float64, s map[string]string, k string, v int, ks []string, i int, mm map[string]map[string]int) {
+-	if _, ok := t.m[k]; ok {
+-		t.m[k] += v
+-	} else {
+-		t.m[k] = v
+-	}
+-	if _, ok := m["k"]; ok {
+-		m["k"] += 4
+-	} else {
+-		m["k"] = 4
+-	}
+-	if _, ok := m["k"]; ok {
+-		m["k"]++
+-	} else {
+-		m["k"] = 1
+-	}
+-	if _, ok := mm["k"]["l"]; ok {
+-		mm["k"]["l"]++
+-	} else {
+-		mm["k"]["l"] = 1
+-	}
+-	if _, ok := m[ks[i+1]]; ok {
+-		m[ks[i+1]]++
+-	} else {
+-		m[ks[i+1]] = 1
+-	}
+-	if _, ok := t.in.m[k]; ok {
+-		t.in.m[k]++
+-	} else {
+-		t.in.m[k] = 1
+-	}
+-	if _, ok := m[k]; ok {
+-		m[k] += len(k)
+-	} else {
+-		m[k] = len(k)
+-	}
+-	if _, ok := s[k]; ok {
+-		s[k] += "x" + k
+-	} else {
+-		s[k] = "x" + k
+-	}
+-	if _, ok := m[k]; ok {
+-		m[k]++
+-	} else {
+-		m[k] = +1
+-	}
+-	if _, ok := m[k]; ok {
+-		m[k]++
+-	} else {
+-		m[k] = 0x1
+-	}
+-	if _, ok := f[k]; ok {
+-		f[k]++
+-	} else {
+-		f[k] = 1
+-	}
+-	if _, ok := m[k]; ok {
+-		{
+-			m[k]++
+-		}
+-	} else {
+-		m[k] = (1)
+-	}
++	t.m[k] += v
++	m["k"] += 4
++	m["k"]++
++	mm["k"]["l"]++
++	m[ks[i+1]]++
++	t.in.m[k]++
++	m[k] += len(k)
++	s[k] += "x" + k
++	m[k]++
++	m[k]++
++	f[k]++
++	m[k]++
+ 	if v > 0 {
+-	} else if _, ok := m[k]; ok {
+-		m[k]++
+-	} else {
+-		m[k] = 1
+-	}
++	} else m[k]++
+ 	// no:
+ 	if _, ok := m[k]; ok {
+ 		m[k]++
+@@ -277,11 +167,7 @@
+ 	} else {
+ 		m[string(k[1:])] = 1
+ 	}
+-	if _, ok := m[k[1:]]; ok {
+-		m[k[1:]]++
+-	} else {
+-		m[k[1:]] = 1
+-	}
++	m[k[1:]]++
+ 	if _, ok := m[k]; ok {
+ 		m[k]++
+ 	} else if v > 0 {
+--- a/loops/loops.go
++++ b/loops/loops.go
+@@ -8,99 +8,47 @@
+ type N []int
+ 
+ func f(a, b []int, c [4]int, d *[4]int, e []I, t, u *T, n N, m map[string][]int, k string, x any, arr [][]int, p *[]int) {
+-	for i := range a {
+-		{
+-			b[i] = a[i]
+-		}
+-	}
+-	for i, v := range a {
+-		{
+-			(b)[(i)] = (v)
+-		}
+-	}
+-	for i := 0; i < len(a); i++ {
+-		b[i] = a[i]
+-	}
+-	for i := range (a) {
+-		b[i] = a[i]
+-	}
+-	for i := 0x0; (i) < (len)((a)); (i)++ {
+-		b[i] = a[i]
+-	}
++	copy(b, a)
++	copy(b, a)
++	copy(b, a)
++	copy(b, a)
++	copy(b, a)
+ 	const z = 0
+ 	for i := z; i < len(a); i++ {
+ 		b[i] = a[i]
+ 	}
+-	for i := range a {
+-		e[i] = a[i]
+-	}
+-	for i := range t.a {
+-		u.b[i] = t.a[i]
+-	}
+-	for i := range c {
+-		d[i] = c[i]
+-	}
+-	for i := range d {
+-		a[i] = d[i]
+-	}
+-	for i := range arr[0] {
+-		m[k][i] = arr[0][i]
+-	}
+-	for i, v := range a[1:] {
+-		b[i] = v
+-	}
+-	for i := range x.([]int) {
+-		b[i] = x.([]int)[i]
+-	}
+-	for i := range *p {
+-		b[i] = (*p)[i]
+-	}
+-	for i := range a {
+-		a[i] = a[i]
+-	}
++	copy(e, a)
++	copy(u.b, t.a)
++	*d = c
++	copy(a, d[:])
++	copy(m[k], arr[0])
++	copy(b, a[1:])
++	copy(b, x.([]int))
++	copy(b, *p)
++	copy(a, a)
+ 	for i := range a {
+ 		arr[i][i] = a[i]
+ 	}
+-	for i, _ := range a {
++	for i := range a {
+ 		b[i] = a[i]
+ 	}
+-	for _, v := range a {
+-		{
+-			b = append(b, v)
+-		}
+-	}
+-	for _, v := range t.a {
+-		u.b = append(u.b, v)
+-	}
+-	for _, v := range a {
+-		m["x"] = append(m["x"], v)
+-	}
+-	for i := range a {
+-		b = append(b, a[i])
+-	}
+-	for i := range t.a {
+-		v := t.a[i]
+-		b = append(b, v)
+-	}
++	b = append(b, a...)
++	u.b = append(u.b, t.a...)
++	m["x"] = append(m["x"], a...)
++	b = append(b, a...)
++	b = append(b, t.a...)
+ 	for i := range a {
+ 		{
+ 			v := a[i]
+ 			b = append(b, v)
+ 		}
+ 	}
+-	for i := range a {
+-		v := a[i]
+-		{
+-			b = append(b, v)
+-		}
+-	}
++	b = append(b, a...)
+ 	for i, v := range a {
+ 		_ = i
+ 		b = append(b, v)
+ 	}
+-	for _, v := range a {
+-		e = append(e, v)
+-	}
++	e = append(e, a...)
+ 	for _, v := range n {
+ 		b = append(b, v)
+ 	}
+@@ -108,13 +56,9 @@
+ 		b = append(b, v)
+ 	}
+ 	var v int
+-	for _, v = range a {
+-		b = append(b, v)
+-	}
++	b = append(b, a...)
+ 	var i int
+-	for i = range a {
+-		b = append(b, a[i])
+-	}
++	b = append(b, a...)
+ 	for i := range a {
+ 		v = a[i]
+ 		b = append(b, v)
+@@ -142,9 +86,7 @@
+ 	for i := range a {
+ 		c[i] = a[i]
+ 	}
+-	for _, v := range a {
+-		b = append(b, v)
+-	}
++	b = append(b, a...)
+ 	for _, v := range a {
+ 		c = append(c, v)
+ 	}
+--- a/nilchecks/nilchecks.go
++++ b/nilchecks/nilchecks.go
+@@ -11,12 +11,12 @@
+ }
+ 
+ const (
+-	fzero = 0.0
+-	fone  = 1.0
+-	czero = '\x00'
++	fzero     = 0.0
++	fone      = 1.0
++	czero     = '\x00'
+ 	tz    int = 0
+-	big   = 1 << 40
+-	str   = "a"
++	big       = 1 << 40
++	str       = "a"
+ )
+ 
+ func get() []int { return nil }
+@@ -65,7 +65,7 @@
+ 		c != nil && len(c) != 0,
+ 		(s) == (nil) || (len)((s)) == (0),
+ 		nil == s || len(s) == 0,
+-		s == nil || 0 == len(s),
++		s == nil || len(s) == 0,
+ 		s != nil && len(s) == fone,
+ 		s == nil || len(s) == fzero,
+ 		s == nil || len(s) < fone,
+--- a/shapes/shapes.go
++++ b/shapes/shapes.go
+@@ -29,9 +29,7 @@
+ 		}
+ 	}
+ 	n, off := 3, 1
+-	for i := 0; i < n; i++ {
+-		p[i] = p[off+i]
+-	}
++	copy(p[:n], p[off:])
+ }
+ 
+ func f(t *T, s []int, m map[int]int, c chan int, x any, a, b string, seq func(func(int) bool), n, off int, pa *[9]int, str []string) {
+@@ -51,7 +49,7 @@
+ 	} else {
+ 	}
+ 	if (s) != (nil) {
+-		for range (s) {
++		for range s {
+ 		}
+ 	}
+ 	if s != nil {
+@@ -113,33 +111,25 @@
+ 	}
+ 	if _, ok := x.(int); ok && nil != x {
+ 	}
+-	_ = s[n:len(s)]
+-	_ = (s)[n:(len)((s))]
++	_ = s[n:]
++	_ = (s)[n:]
+ 	_ = t.s[n:len(t.s)]
+-	_ = s[:len(s)]
++	_ = s[:]
+ 	_ = s[n:len(s):len(s)]
+-	_ = strings.ToLower(a) == strings.ToLower(b)
+-	_ = (strings.ToLower(a)) != (strings.ToLower((b)))
+-	_ = (strings.ToLower)(a) == strings.ToLower(b)
++	_ = strings.EqualFold(a, b)
++	_ = !strings.EqualFold(a, b)
++	_ = strings.EqualFold(a, b)
+ 	_ = strings.ToLower(a) == strings.ToUpper(b)
+-	_ = strings.ToLower(a+b) == strings.ToLower("x")
++	_ = strings.EqualFold(a+b, "x")
+ 	_ = strings.ToLower(a) == "x"
+-	s = sort.IntSlice(s)
+-	(s) = (sort.IntSlice((s)))
+-	str = sort.StringSlice(str)
+-	for i := 0; i < n; i++ {
+-		s[i] = s[off+i]
+-	}
+-	for i := 0; i < n; i++ {
+-		{
+-			(s)[(i)] = (s[(off + i)])
+-		}
+-	}
++	sort.Ints(s)
++	sort.Ints(s)
++	sort.Strings(str)
++	copy(s[:n], s[off:])
++	copy(s[:n], s[off:])
+ 	for i := 0; i < n; i++ {
+ 		pa[i] = pa[off+i]
+ 	}
+ 	var i int
+-	for i = 0; i < n; i++ {
+-		s[i] = s[off+i]
+-	}
++	copy(s[:n], s[off:])
+ }

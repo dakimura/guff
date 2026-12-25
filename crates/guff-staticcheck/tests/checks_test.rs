@@ -5631,3 +5631,17 @@ fn fix_texts_are_laid_out_like_go_printer() {
     }
     assert_eq!(got.len(), want.len());
 }
+
+/// The checks that name a binding twice compare the whole expression, whatever
+/// its shape. Counts are golangci-lint 2.16.0's (golden `staticcheck-pattern`).
+#[test]
+fn recalled_bindings_compare_whole_expressions() {
+    let dir = support::testdata("pattern");
+    let count = |file: &str, analyzer: &'static guff_analysis::Analyzer| {
+        let pkg = support::typecheck_file(&dir, file, "example.com/staticcheck/pattern");
+        support::assert_well_typed(&pkg);
+        support::run_analyzer(analyzer, &pkg).len()
+    };
+    assert_eq!(count("deletes.go", s1033::analyzer()), 20);
+    assert_eq!(count("guards.go", s1036::analyzer()), 27);
+}

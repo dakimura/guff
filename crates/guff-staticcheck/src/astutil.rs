@@ -1,4 +1,4 @@
-//! `honnef.co/go/tools/go/ast/astutil`, `pattern.matchAST`, and the synthetic
+//! `honnef.co/go/tools/go/ast/astutil`, `typeutil.All`, and the synthetic
 //! nodes the checks hand to go/printer.
 //!
 //! Upstream never assembles a replacement out of strings: it builds an AST
@@ -8,17 +8,15 @@
 //! depth, and keeps the line breaks between the original leaves.
 
 use guff::ast::{
-    AssignStmt, BinaryExpr, CallExpr, Expr, Field, FieldList, FuncType, Ident, ParenExpr,
+    AssignStmt, BinaryExpr, CallExpr, Expr, Field, FieldList, Ident, ParenExpr,
     SelectorExpr, SliceExpr, StarExpr, Stmt, UnaryExpr,
 };
 use guff::token::Token;
 use guff::walk::{expr_ref, preorder_prune, NodeRef};
 pub(crate) use guff_analysis::code::unparen;
-use guff_analysis::Pass;
+use guff_analysis::{Pass, SuggestedFix, TextEdit};
 use guff_types::arena::{TypeData, TypeId};
 use guff_types::basic::Basic;
-
-use crate::render::render_expr;
 
 /// `astutil.NegateDeMorgan`: the negation as a new tree whose leaves are the
 /// original nodes, positions and all. Synthetic nodes carry no position, as
@@ -311,11 +309,9 @@ fn all(a: &[Expr], b: &[Expr], eq: impl Fn(&Expr, &Expr) -> bool) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| eq(a, b))
 }
 
-/// `untagged` is the answer for two fields that both have no tag.
 fn fields(
     a: &FieldList,
     b: &FieldList,
-    untagged: bool,
     eq: impl Fn(&Expr, &Expr) -> bool,
 ) -> bool {
     let field = |a: &Field, b: &Field| {
@@ -327,7 +323,7 @@ fn fields(
                 _ => false,
             }
             && match (&a.tag, &b.tag) {
-                (None, None) => untagged,
+                (None, None) => true,
                 (Some(a), Some(b)) => a.kind == b.kind && a.value == b.value,
                 _ => false,
             }
@@ -390,10 +386,10 @@ pub(crate) fn equal(a: &Expr, b: &Expr) -> bool {
         }
         (E::Ellipsis(a), E::Ellipsis(b)) => opt(a.elt.as_deref(), b.elt.as_deref(), equal),
         (E::InterfaceType(a), E::InterfaceType(b)) => {
-            a.incomplete == b.incomplete && fields(&a.methods, &b.methods, true, equal)
+            a.incomplete == b.incomplete && fields(&a.methods, &b.methods, equal)
         }
         (E::StructType(a), E::StructType(b)) => {
-            a.incomplete == b.incomplete && fields(&a.fields, &b.fields, true, equal)
+            a.incomplete == b.incomplete && fields(&a.fields, &b.fields, equal)
         }
         (E::ChanType(a), E::ChanType(b)) => {
             a.dir == b.dir && a.arrow.is_valid() == b.arrow.is_valid()
@@ -402,85 +398,18 @@ pub(crate) fn equal(a: &Expr, b: &Expr) -> bool {
     }
 }
 
-/// `pattern.matchAST`: what a recalled binding asks of its second occurrence.
-/// Field by field, skipping positions, objects and comments, and looking
-/// through a `ParenExpr` on either side at every level.
-///
-/// Two fields without a tag never match: upstream compares the nil
-/// `*ast.BasicLit`s as `ast.Node`s, which are not nil interfaces, and finds
-/// no case for them. So `func() int { … }` does not match itself.
-pub(crate) fn match_ast(pass: &Pass<'_>, a: &Expr, b: &Expr) -> bool {
-    use Expr as E;
-    let eq = |a: &Expr, b: &Expr| match_ast(pass, a, b);
-    let opt = |a: Option<&Expr>, b: Option<&Expr>| match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => match_ast(pass, a, b),
-        _ => false,
-    };
-    let func = |a: &FuncType, b: &FuncType| {
-        [
-            (&a.type_params, &b.type_params),
-            (&a.params, &b.params),
-            (&a.results, &b.results),
-        ]
-        .into_iter()
-        .all(|(a, b)| match (a, b) {
-            (None, None) => true,
-            (Some(a), Some(b)) => fields(a, b, false, eq),
-            _ => false,
-        })
-    };
-    match (unparen(a), unparen(b)) {
-        (E::Ident(a), E::Ident(b)) => a.name == b.name,
-        (E::BasicLit(a), E::BasicLit(b)) => a.kind == b.kind && a.value == b.value,
-        (E::Ellipsis(a), E::Ellipsis(b)) => opt(a.elt.as_deref(), b.elt.as_deref()),
-        // The statements are compared as text.
-        (x @ E::FuncLit(a), y @ E::FuncLit(b)) => {
-            func(&a.ty, &b.ty) && render_expr(pass, x) == render_expr(pass, y)
-        }
-        (E::CompositeLit(a), E::CompositeLit(b)) => {
-            a.incomplete == b.incomplete
-                && opt(a.ty.as_deref(), b.ty.as_deref())
-                && all(&a.elts, &b.elts, eq)
-        }
-        (E::SelectorExpr(a), E::SelectorExpr(b)) => a.sel.name == b.sel.name && eq(&a.x, &b.x),
-        (E::IndexExpr(a), E::IndexExpr(b)) => eq(&a.x, &b.x) && eq(&a.index, &b.index),
-        (E::IndexListExpr(a), E::IndexListExpr(b)) => {
-            eq(&a.x, &b.x) && all(&a.indices, &b.indices, eq)
-        }
-        (E::SliceExpr(a), E::SliceExpr(b)) => {
-            a.slice3 == b.slice3
-                && eq(&a.x, &b.x)
-                && opt(a.low.as_deref(), b.low.as_deref())
-                && opt(a.high.as_deref(), b.high.as_deref())
-                && opt(a.max.as_deref(), b.max.as_deref())
-        }
-        (E::TypeAssertExpr(a), E::TypeAssertExpr(b)) => {
-            eq(&a.x, &b.x) && opt(a.ty.as_deref(), b.ty.as_deref())
-        }
-        (E::CallExpr(a), E::CallExpr(b)) => eq(&a.fun, &b.fun) && all(&a.args, &b.args, eq),
-        (E::StarExpr(a), E::StarExpr(b)) => eq(&a.x, &b.x),
-        (E::UnaryExpr(a), E::UnaryExpr(b)) => a.op == b.op && eq(&a.x, &b.x),
-        (E::BinaryExpr(a), E::BinaryExpr(b)) => {
-            a.op == b.op && eq(&a.x, &b.x) && eq(&a.y, &b.y)
-        }
-        (E::KeyValueExpr(a), E::KeyValueExpr(b)) => eq(&a.key, &b.key) && eq(&a.value, &b.value),
-        (E::ArrayType(a), E::ArrayType(b)) => {
-            opt(a.len.as_deref(), b.len.as_deref()) && eq(&a.elt, &b.elt)
-        }
-        (E::StructType(a), E::StructType(b)) => {
-            a.incomplete == b.incomplete && fields(&a.fields, &b.fields, false, eq)
-        }
-        (E::FuncType(a), E::FuncType(b)) => func(a, b),
-        (E::InterfaceType(a), E::InterfaceType(b)) => {
-            a.incomplete == b.incomplete && fields(&a.methods, &b.methods, false, eq)
-        }
-        (E::MapType(a), E::MapType(b)) => eq(&a.key, &b.key) && eq(&a.value, &b.value),
-        (E::ChanType(a), E::ChanType(b)) => a.dir == b.dir && eq(&a.value, &b.value),
-        _ => false,
+/// `types.Identical`. The clone of the arena is only for two ids: the common
+/// case, a type spelled twice, is one.
+pub(crate) fn identical(pass: &Pass<'_>, a: TypeId, b: TypeId) -> bool {
+    if a == b {
+        return true;
     }
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    let mut types = artifacts.types.clone();
+    guff_types::predicates::identical(&mut types, &artifacts.objects, &artifacts.packages, a, b)
 }
-
 
 /// The terms of `typeutil.NewTypeSet(typ)`: a type parameter's are its
 /// constraint's, an interface's are its own — none, for an interface a
@@ -509,6 +438,35 @@ pub(crate) fn type_terms(pass: &Pass<'_>, typ: TypeId) -> Vec<TypeId> {
         });
     }
     terms
+}
+
+/// `typeutil.All`: whether the underlying type of every term of `typ` satisfies
+/// `f`, and there is at least one.
+pub(crate) fn all_terms(pass: &Pass<'_>, typ: TypeId, mut f: impl FnMut(&TypeData) -> bool) -> bool {
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    let arena = &artifacts.types;
+    let terms = type_terms(pass, typ);
+    !terms.is_empty() && terms.iter().all(|t| f(arena.get(t.underlying(arena))))
+}
+
+/// `edit.Fix(message, edit.ReplaceWithNode(fset, node, …))` for a matched `if`:
+/// the statement, its `else` included, becomes `text`.
+pub(crate) fn replace_if(node: NodeRef<'_>, message: &str, text: Option<String>) -> Vec<SuggestedFix> {
+    let (NodeRef::IfStmt(ifs), Some(new_text)) = (node, text) else {
+        return Vec::new();
+    };
+    let end = ifs.else_.as_ref().map_or_else(|| ifs.body.end(), |e| e.end());
+    vec![SuggestedFix {
+        message: message.into(),
+        text_edits: vec![TextEdit {
+            pos: ifs.if_.0 as u32,
+            end: end.0 as u32,
+            new_text,
+            empty_non_nil: false,
+        }],
+    }]
 }
 
 /// `typeutil.All` over the basic types of the terms of expression `id`'s type: every term's

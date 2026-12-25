@@ -5,16 +5,14 @@
 use std::sync::OnceLock;
 
 use guff_pattern::{must_parse, Pattern};
-use guff_analysis::passes::inspect;
-use guff_analysis::code;
-use guff_analysis::{match_pos, matches, AnalysisResult, Analyzer, RunError, RunFn, Pass, Diagnostic, SuggestedFix, TextEdit};
+use guff_analysis::passes::{inspect, typeindex};
+use guff_analysis::{any_symbol_visible, match_pos, matches, AnalysisResult, Analyzer, RunError, RunFn, Pass, Diagnostic, SuggestedFix, TextEdit};
 
 
-use guff::ast::{CallExpr, Expr};
 use guff::walk::NodeRef;
-use guff_analysis::code::selector_name;
 
 use guff_types::arena::TypeData;
+use guff_types::typestring::type_string;
 use crate::render::{render_expr, render_node};
 
 static PAT: OnceLock<Pattern> = OnceLock::new();
@@ -26,15 +24,6 @@ fn slice_sort_type(name: &str) -> Option<(&'static str, &'static str)> {
         "sort.StringSlice" => Some(("sort.StringSlice", "Strings")),
         _ => None,
     }
-}
-
-fn conversion_name(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
-    if let Expr::CallExpr(CallExpr { fun, .. }) = expr {
-        if let Expr::SelectorExpr(sel) = fun.as_ref() {
-            return selector_name(pass, sel);
-        }
-    }
-    None
 }
 
 fn pat() -> &'static Pattern {
@@ -56,6 +45,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "SA4029 requires inspect analyzer".to_string())?
         .clone();
+    if !any_symbol_visible(pass, &["sort.Float64Slice", "sort.IntSlice", "sort.StringSlice"]) {
+        // Reached only through another package's alias.
+        return Ok(None);
+    }
     let mut pending: Vec<(u32, String, Option<SuggestedFix>)> = Vec::new();
     matches(pass, &inspect, pat(), |node, m| {
         let NodeRef::AssignStmt(assign) = node else { return true };
@@ -63,15 +56,18 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let info = pass.types_info().unwrap();
         let artifacts = pass.pkg().type_artifacts.as_ref().unwrap();
         let Some(tav) = info.types.get(&target.id) else { return true };
-        if !matches!(artifacts.types.get(tav.typ.underlying(&artifacts.types)), TypeData::Slice(_)) {
+        if !matches!(artifacts.types.get(guff_types::unalias_readonly(&artifacts.types, tav.typ)), TypeData::Slice(_)) {
             return true;
         }
         let typ = m
             .state
             .get("typ")
             .and_then(|v| v.as_object())
-            .and_then(|o| guff_analysis::code::object_call_name(pass, o))
-            .or_else(|| conversion_name(pass, &assign.rhs[0]))
+            .and_then(|o| o.typ(&artifacts.objects))
+            .map(|t| {
+                let t = guff_types::unalias_readonly(&artifacts.types, t);
+                type_string(&artifacts.types, &artifacts.objects, &artifacts.packages, t, None)
+            })
             .unwrap_or_default();
         let Some((typ, alt)) = slice_sort_type(&typ) else { return true };
         let rhs = render_expr(pass, &assign.rhs[0]);
@@ -120,7 +116,7 @@ fn sa4029_analyzer_impl() -> Analyzer {
         url: "https://staticcheck.dev/docs/checks/#SA4029",
         run: run as RunFn,
         run_despite_errors: false,
-        requires: vec![inspect::analyzer()],
+        requires: vec![inspect::analyzer(), typeindex::analyzer()],
         fact_types: vec![],
     }
 }

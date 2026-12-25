@@ -4,34 +4,24 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{AssignStmt, BinaryExpr, Expr, ForStmt, Ident, IncDecStmt, IndexExpr, RangeStmt, Stmt};
-use guff::node_mask;
-use guff::token::Token;
+use guff::ast::Expr;
+use guff::commentmap::node_end;
 use guff::walk::{expr_ref, preorder, NodeRef};
-use guff_analysis::code::{self, expr_to_int, is_call_to, object_of};
+use guff_analysis::code::{self, object_of};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
-    match_pos, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
+    match_pos, matches, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix,
+    TextEdit,
 };
+use guff_pattern::{must_parse, Matcher, Pattern};
+use guff_types::{TypeData, TypeId};
 
-use crate::astutil::{self, match_ast, unparen};
+use crate::astutil::{self, identical};
 use crate::render::{render_node, render_stmt};
 use crate::sideeffects::may_have_side_effects;
-use guff_types::{TypeData, TypeId};
 
 fn expr_type(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
     pass.types_info()?.types.get(&expr.id()).map(|tv| tv.typ)
-}
-
-fn render_type(pass: &Pass<'_>, typ: TypeId) -> Option<String> {
-    let a = pass.pkg().type_artifacts.as_ref()?;
-    Some(guff_types::typestring::type_string(
-        &a.types,
-        &a.objects,
-        &a.packages,
-        typ,
-        None,
-    ))
 }
 
 /// No side effect — `range h.GetPositiveCount()` cannot become `copy(…)` —
@@ -86,42 +76,6 @@ fn pointee(pass: &Pass<'_>, typ: TypeId) -> Option<TypeId> {
     }
 }
 
-fn same_key(pass: &Pass<'_>, a: &Ident, b: &Ident) -> bool {
-    match (object_of(pass, a), object_of(pass, b)) {
-        (Some(oa), Some(ob)) => oa == ob,
-        _ => a.name == b.name,
-    }
-}
-
-/// `(AssignStmt (IndexExpr dst key) "=" (IndexExpr src key))`, where `src` is
-/// the *same binding* the loop header bound — `range src`, or `len(src)` in the
-/// three-clause form.
-///
-/// A repeated binding in a `honnef.co/go/tools/pattern` query is not a wildcard:
-/// `Binding.Match` recalls the first value and compares it with `matchAST`,
-/// which walks the two trees field by field (positions, objects and comments
-/// skipped). So `for i := range dst { dst[i] = src[i] }` does not match — the
-/// header bound `src` to `dst`, and `src` is not `dst`. Without the comparison
-/// guff reported thanos' `pkg/compact/planner_test.go` three times over, a
-/// `metasByMinTime[i] = c.metas[i]` loop upstream is silent about.
-fn is_index_copy(pass: &Pass<'_>, dst: &Expr, src_expr: &Expr, src: &Expr, key: &Ident) -> bool {
-    let Expr::IndexExpr(IndexExpr { index: dst_key, .. }) = unparen(dst) else {
-        return false;
-    };
-    let Expr::IndexExpr(IndexExpr { x: src_x, index: src_key, .. }) = unparen(src_expr) else {
-        return false;
-    };
-    let Expr::Ident(dst_key_id) = unparen(dst_key) else {
-        return false;
-    };
-    let Expr::Ident(src_key_id) = unparen(src_key) else {
-        return false;
-    };
-    same_key(pass, dst_key_id, key)
-        && same_key(pass, src_key_id, key)
-        && match_ast(pass, src_x, src)
-}
-
 /// What the loop copies, and how upstream would rewrite it.
 struct CopyLoop<'a> {
     message: String,
@@ -161,64 +115,42 @@ fn copy_is_builtin_at(pass: &Pass<'_>, pos: u32) -> bool {
     }
 }
 
-fn check_copy_loop<'a>(
-    pass: &Pass<'_>,
-    pos: u32,
-    key: &Ident,
-    value: Option<&Ident>,
-    src: &'a Expr,
-    body: &'a [Stmt],
-) -> Option<CopyLoop<'a>> {
-    if body.len() != 1 {
-        return None;
-    }
-    let Stmt::AssignStmt(AssignStmt { lhs, rhs, tok, .. }) = &body[0] else {
-        return None;
-    };
-    if tok != &Some(Token::ASSIGN) || lhs.len() != 1 || rhs.len() != 1 {
-        return None;
-    }
-    let key_obj = object_of(pass, key);
-    let val_obj = value.and_then(|v| object_of(pass, v));
+static PAT: OnceLock<Pattern> = OnceLock::new();
 
-    let dst = &lhs[0];
-    let src_expr = &rhs[0];
-    // Upstream's pattern binds `dst` inside `(IndexExpr dst key)`, so the
-    // container is what gets checked and rewritten — never `dst[i]`, which
-    // contains the loop variable and can never be invariant. Passing the whole
-    // index expression made `isInvariant` answer a question nobody asked, and
-    // the three-clause `for` form went unreported because of it.
-    let Expr::IndexExpr(IndexExpr { x: dst_x, index: dst_key, .. }) = unparen(dst) else {
-        return None;
-    };
-    let matched = if let Some(val) = value {
-        let Expr::Ident(dst_key_id) = unparen(dst_key) else {
-            return None;
-        };
-        if !same_key(pass, dst_key_id, key) {
-            return None;
-        }
-        let Expr::Ident(v) = unparen(src_expr) else {
-            return None;
-        };
-        if !same_key(pass, v, val) {
-            return None;
-        }
-        is_invariant(pass, key_obj, val_obj, dst_x) && is_invariant(pass, key_obj, val_obj, src)
-    } else {
-        is_index_copy(pass, dst, src_expr, src, key)
-            && is_invariant(pass, key_obj, val_obj, dst_x)
-            && is_invariant(pass, key_obj, val_obj, src)
-    };
-    if !matched {
+fn pat() -> &'static Pattern {
+    PAT.get_or_init(|| {
+        must_parse(
+            r#"(Or
+                (RangeStmt
+                    key@(Ident _) value@(Ident _) ":=" src
+                    [(AssignStmt (IndexExpr dst key) "=" value)])
+                (RangeStmt
+                    key@(Ident _) nil ":=" src
+                    [(AssignStmt (IndexExpr dst key) "=" (IndexExpr src key))])
+                (ForStmt
+                    (AssignStmt key@(Ident _) ":=" (IntegerLiteral "0"))
+                    (BinaryExpr key "<" (CallExpr (Symbol "len") [src]))
+                    (IncDecStmt key "++")
+                    [(AssignStmt (IndexExpr dst key) "=" (IndexExpr src key))]))"#,
+        )
+    })
+}
+
+fn copy_loop<'a>(pass: &Pass<'_>, pos: u32, m: &Matcher<'a>) -> Option<CopyLoop<'a>> {
+    let object = |name| object_of(pass, m.state.get(name)?.as_ident()?);
+    let (key, value) = (object("key"), object("value"));
+    let src = m.state.get("src")?.as_expr()?;
+    // The container, never `dst[i]`.
+    let dst = m.state.get("dst")?.as_expr()?;
+    if !is_invariant(pass, key, value, dst) || !is_invariant(pass, key, value, src) {
         return None;
     }
 
     let tsrc = expr_type(pass, src)?;
-    let tdst = expr_type(pass, dst_x)?;
+    let tdst = expr_type(pass, dst)?;
     let (src_elem, src_arr, src_ptr) = elem_kind(pass, tsrc)?;
     let (dst_elem, dst_arr, dst_ptr) = elem_kind(pass, tdst)?;
-    if render_type(pass, src_elem) != render_type(pass, dst_elem) {
+    if !identical(pass, src_elem, dst_elem) {
         return None;
     }
     // Upstream compares the *pointees* when a side came through a pointer, so
@@ -226,7 +158,7 @@ fn check_copy_loop<'a>(
     let tsrc_cmp = if src_ptr { pointee(pass, tsrc)? } else { tsrc };
     let tdst_cmp = if dst_ptr { pointee(pass, tdst)? } else { tdst };
 
-    let assign = src_arr && dst_arr && render_type(pass, tsrc_cmp) == render_type(pass, tdst_cmp);
+    let assign = src_arr && dst_arr && identical(pass, tsrc_cmp, tdst_cmp);
     let message = if assign {
         "should copy arrays using assignment instead of using a loop".to_string()
     } else {
@@ -243,7 +175,7 @@ fn check_copy_loop<'a>(
     };
     Some(CopyLoop {
         message,
-        dst: dst_x,
+        dst,
         src,
         dst_arr,
         src_arr,
@@ -253,69 +185,6 @@ fn check_copy_loop<'a>(
     })
 }
 
-fn check_range<'a>(pass: &Pass<'_>, rs: &'a RangeStmt) -> Option<CopyLoop<'a>> {
-    if !matches!(rs.tok, Some(Token::DEFINE)) {
-        return None;
-    }
-    let key = rs.key.as_ref().and_then(|e| match e {
-        Expr::Ident(id) => Some(id),
-        _ => None,
-    })?;
-    let value = rs.value.as_ref().and_then(|e| match e {
-        Expr::Ident(id) => Some(id),
-        _ => None,
-    });
-    check_copy_loop(pass, rs.for_.0 as u32, key, value, &rs.x, &rs.body.list)
-}
-
-fn check_for<'a>(pass: &Pass<'_>, fs: &'a ForStmt) -> Option<CopyLoop<'a>> {
-    let init = fs.init.as_deref()?;
-    let Stmt::AssignStmt(init) = init else {
-        return None;
-    };
-    let key = match init.lhs.first() {
-        Some(Expr::Ident(id)) => id,
-        _ => return None,
-    };
-    if !matches!(init.tok, Some(Token::DEFINE)) || !expr_to_int(pass, init.rhs.first()?).is_some_and(|n| n == 0) {
-        return None;
-    }
-    let cond = fs.cond.as_ref()?;
-    let Expr::BinaryExpr(BinaryExpr { x, op, y, .. }) = unparen(cond) else {
-        return None;
-    };
-    if *op != Token::LSS {
-        return None;
-    }
-    let Expr::Ident(cond_key) = unparen(x) else {
-        return None;
-    };
-    if cond_key.name != key.name {
-        return None;
-    }
-    let Expr::CallExpr(call) = unparen(y) else {
-        return None;
-    };
-    if !is_call_to(pass, call, "len") || call.args.len() != 1 {
-        return None;
-    }
-    let src = &call.args[0];
-    let post = fs.post.as_deref()?;
-    let Stmt::IncDecStmt(IncDecStmt { x, tok, .. }) = post else {
-        return None;
-    };
-    if *tok != Token::INC {
-        return None;
-    }
-    let Expr::Ident(post_key) = unparen(x) else {
-        return None;
-    };
-    if post_key.name != key.name {
-        return None;
-    }
-    check_copy_loop(pass, fs.for_.0 as u32, key, None, src, &fs.body.list)
-}
-
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let inspect = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
@@ -323,28 +192,19 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .clone();
 
     let mut pending: Vec<(u32, String, Option<TextEdit>)> = Vec::new();
-    inspect.preorder_typed(node_mask!(ForStmt, RangeStmt), pass.files(), |node| {
-        let (found, span) = match node {
-            NodeRef::RangeStmt(rs) => (
-                check_range(pass, rs),
-                (rs.for_.0 as u32, rs.body.end().0 as u32),
-            ),
-            NodeRef::ForStmt(fs) => (
-                check_for(pass, fs),
-                (fs.for_.0 as u32, fs.body.end().0 as u32),
-            ),
-            _ => (None, (0, 0)),
-        };
-        let Some(found) = found else {
-            return;
+    matches(pass, &inspect, pat(), |node, m| {
+        let pos = match_pos(node);
+        let Some(found) = copy_loop(pass, pos, &m) else {
+            return true;
         };
         let edit = replacement(pass, &found).map(|new_text| TextEdit {
-            pos: span.0,
-            end: span.1,
+            pos,
+            end: node_end(node).0 as u32,
             new_text,
             empty_non_nil: false,
         });
-        pending.push((match_pos(node), found.message, edit));
+        pending.push((pos, found.message, edit));
+        true
     });
     for (pos, message, edit) in pending {
         let Some(edit) = edit else {
@@ -380,8 +240,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 /// `p[:]` is legal on a `*[N]T`, so the pointer needs no separate treatment
 /// there.
 fn replacement(pass: &Pass<'_>, c: &CopyLoop<'_>) -> Option<String> {
-    // The pattern binds both without their parentheses.
-    let (mut dst, mut src) = (unparen(c.dst).clone(), unparen(c.src).clone());
+    let (mut dst, mut src) = (c.dst.clone(), c.src.clone());
     if c.assign {
         if c.dst_ptr {
             dst = astutil::star(dst);

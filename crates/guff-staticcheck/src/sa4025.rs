@@ -10,7 +10,7 @@ use guff_analysis::{match_pos, matches, AnalysisResult, Analyzer, RunError, RunF
 
 
 use guff::walk::NodeRef;
-use guff_analysis::code::expr_to_int;
+use guff_constant::{to_int, uint64_val};
 
 use crate::render::render_expr;
 
@@ -28,10 +28,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut pending: Vec<(u32, String)> = Vec::new();
     matches(pass, &inspect, pat(), |node, _| {
         let NodeRef::BinaryExpr(bin) = node else { return true };
-        let Some(x) = expr_to_int(pass, &bin.x) else { return true };
-        let Some(y) = expr_to_int(pass, &bin.y) else { return true };
-        if y == 0 { return true; }
-        if x / y == 0 {
+        // `constant.Uint64Val(constant.ToInt(…))` of the whole division, whose
+        // operands may not fit any integer type.
+        let val = pass.types_info().and_then(|i| i.types.get(&bin.id)?.val.clone());
+        if val.is_some_and(|v| uint64_val(&to_int(v)) == (0, true)) {
             pending.push((match_pos(node), format!("the integer division '{}' results in zero", render_expr(pass, &guff::ast::Expr::BinaryExpr(bin.clone())))));
         }
         true
