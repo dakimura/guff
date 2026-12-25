@@ -10,4 +10,4 @@ pub use load::{
     BuildFromLoadedError, BuildPackageResult, LoadedPackage,
 };
 pub use switch::{switches, ConstCase, Switch, TypeCase};
-pub use visit::{all_functions, main_packages};
+pub use visit::{all_functions, all_functions_reaching_source, main_packages};

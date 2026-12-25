@@ -8,7 +8,7 @@ use guff_ssa::ids::FuncId;
 use guff_ssa::member::MemberData;
 use guff_ssa::mode::BuilderMode;
 use guff_ssa::program::Program;
-use guff_ssa::ssautil::{all_functions, main_packages};
+use guff_ssa::ssautil::{all_functions, all_functions_reaching_source, main_packages};
 use guff_ssa::value::Value;
 use guff_types::{Checker, Config};
 
@@ -408,4 +408,112 @@ fn test_all_functions_reaches_methods_of_unexpanded_instances() {
         matches!(prog.type_arena.get(rtargs[0]), guff_types::TypeData::Basic(_)),
         "receiver type argument is int, not a type parameter"
     );
+}
+
+const DEP: &str = "\
+package dep
+
+type Iface interface{ Hook() }
+
+type Plain struct{ inner }
+func (*Plain) SkipPlain() {}
+type inner struct{}
+func (*inner) SkipInner() {}
+type Level int
+func (Level) SkipLevel() {}
+
+type Wrap struct{ Iface }
+func (Wrap) KeepWrap() {}
+type Nested struct{ *Wrap }
+func (Nested) KeepNested() {}
+type Generic[T any] struct{}
+func (Generic[T]) KeepGeneric() {}
+
+type Named struct{}
+func (Named) KeepNamed() {}
+";
+
+const DEP_USER: &str = "\
+package p
+
+import \"dep\"
+
+type local struct{ dep.Plain }
+func (local) KeepLocal() {}
+type arg struct{}
+
+func Box() []any {
+	return []any{
+		&dep.Plain{}, dep.Level(1), dep.Wrap{}, dep.Nested{}, dep.Generic[arg]{},
+		local{}, struct{ dep.Named }{},
+	}
+}
+func Direct(l dep.Level) { l.SkipLevel() }
+";
+
+/// `all_functions_reaching_source` leaves out the methods of another package's
+/// type, unless an embedded interface lets one of them call back into the
+/// source, or the type is an instance. A type of the source package and an
+/// unnamed struct are kept whatever they embed, and so is a method the source
+/// calls itself.
+#[test]
+fn test_all_functions_reaching_source_skips_external_methods() {
+    let fset = FileSet::new();
+    let dep = parse_file(&fset, "dep.go", DEP.as_bytes(), Mode::NONE).expect("parse dep");
+    let file = parse_file(&fset, "p.go", DEP_USER.as_bytes(), Mode::NONE).expect("parse");
+
+    let mut check = Checker::new(Config::default());
+    check.add_dependency_source("dep", vec![dep]);
+    check.check_files(vec![file.clone()]);
+    assert!(check.errors.is_empty(), "{:?}", check.errors);
+
+    let mut built = guff_ssa::ssautil::build_package_for_analysis(
+        guff_packages::TypecheckArtifacts {
+            type_pkg: check.pkg,
+            types: check.types,
+            objects: check.objects,
+            scopes: check.scopes,
+            packages: check.packages,
+            info: std::sync::Arc::new(check.info).into(),
+        },
+        std::slice::from_ref(&file),
+        fset,
+        BuilderMode::SANITY_CHECK_FUNCTIONS,
+        Default::default(),
+        "",
+    )
+    .expect("ssa build");
+
+    let prog = &mut built.prog;
+    let some = all_functions_reaching_source(prog);
+    let all = all_functions(prog);
+    let names = |fns: &mut dyn Iterator<Item = FuncId>| {
+        let mut v: Vec<String> = fns
+            .map(|f| prog.functions.get(f).name.clone())
+            .filter(|n| n.starts_with("Keep") || n.starts_with("Skip") || n == "Hook")
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    assert_eq!(
+        names(&mut some.iter().copied()),
+        // `local` promotes both of Plain's; Direct calls SkipLevel.
+        vec![
+            "Hook", "KeepGeneric", "KeepLocal", "KeepNamed", "KeepNested", "KeepWrap", "SkipInner",
+            "SkipLevel", "SkipPlain",
+        ],
+    );
+    let left_out = |name: &str| {
+        all.iter()
+            .filter(|&&f| !some.contains(&f) && prog.functions.get(f).name == name)
+            .count()
+    };
+    assert!(left_out("SkipInner") > 0, "(*dep.Plain).SkipInner is a wrapper of its own");
+    assert!(left_out("SkipLevel") > 0, "(*dep.Level).SkipLevel is a wrapper");
+    // Not KeepNamed: `dep.Named` on its own qualifies, only the unnamed struct
+    // around it does not.
+    for kept in ["Hook", "KeepLocal", "KeepNested", "KeepWrap"] {
+        assert_eq!(left_out(kept), 0, "{kept}");
+    }
 }

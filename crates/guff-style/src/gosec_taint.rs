@@ -57,8 +57,9 @@
 //! `handler` is not a node, so `sink` has no incoming edge and its `id` never
 //! learns it came from a request. Make `rec` exported, or register it as an
 //! `http.Handler` — syncthing's `crashReceiver` does — and the same code
-//! reports. The node set here is [`guff_ssa::ssautil::all_functions`], guff's
-//! port of the same walk.
+//! reports. The node set here is guff's port of the same walk, less the methods
+//! of other packages' types that can neither call into this one nor be asked
+//! about ([`guff_ssa::ssautil::all_functions_reaching_source`]).
 //!
 //! Edges come from every `Call` / `Go` / `Defer` in those functions. CHA
 //! resolves three kinds of callee and so does this: a static one; an interface
@@ -98,6 +99,7 @@ use std::collections::{HashMap, HashSet};
 
 use guff_analysis::callcheck::{render_type, static_callee};
 use guff_analysis::referrers;
+use guff_ssa::arena::ArenaId;
 use guff_ssa::function::{BuildStrategy, Function};
 use guff_ssa::ids::{FuncId, InstrId};
 use guff_ssa::instr::{CallCommon, InstrData};
@@ -579,10 +581,12 @@ impl CallGraph {
             // Iteration order must not decide which caller edge is examined
             // first once `maxCallerEdges` truncates the list. Names are not
             // unique — two types' methods share one, and so do a function's
-            // literals — so the id breaks the tie. `FuncId` has no public
-            // `Ord`; its `Debug` is stable for a given arena.
-            v.sort_by_cached_key(|f| {
-                (prog.functions.get(*f).name.clone(), format!("{f:?}"))
+            // literals — so creation order breaks the tie. Compared as a
+            // number: leaving a function out of the walk must not reorder the
+            // rest, and "10" sorts before "9".
+            v.sort_unstable_by(|a, b| {
+                let name = |f: &FuncId| prog.functions.get(*f).name.as_str();
+                name(a).cmp(name(b)).then_with(|| a.index().cmp(&b.index()))
             });
             v
         };
@@ -947,8 +951,9 @@ type SinkCall = (FuncId, InstrId, &'static Sink);
 /// Runs `rules` over `src_funcs`.
 ///
 /// The call graph is by far the most expensive part — it needs
-/// `ssautil.AllFunctions`, which builds the method sets of every runtime type —
-/// and most packages have no use for it, so it is built only when a rule asks:
+/// `ssautil.AllFunctions`, less the methods that cannot matter, and so the
+/// method sets of many runtime types — and most packages have no use for it, so
+/// it is built only when a rule asks:
 ///
 /// * A rule with no sink call in the package has nothing to report. This is
 ///   upstream's own `hasSinkCalls` precheck.
@@ -972,7 +977,10 @@ pub(crate) fn collect_taint(
         // `cha.CallGraph`'s node set, which the engine also reads directly: a
         // method of an unexported type that is never boxed into an interface is
         // not in it, and so never learns taint from its callers.
-        let reachable = guff_ssa::ssautil::all_functions(prog).into_iter().collect();
+        // Methods that neither have a body nor call into this package are left
+        // out: the engine asks about the callers of functions with bodies only.
+        let reachable =
+            guff_ssa::ssautil::all_functions_reaching_source(prog).into_iter().collect();
         let cg = CallGraph::build(prog, reachable);
         for ((rule, calls), result) in rules.iter().zip(&sinks).zip(&mut results) {
             if let Err(guards) = result {

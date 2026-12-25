@@ -6,3 +6,6 @@ nosink/nosink.go  crates/guff-style/tests/testdata/gosec/taint-precheck/nosink.g
 iface/iface.go    crates/guff-style/tests/testdata/gosec/taint-precheck/iface.go
 iface/write.go    crates/guff-style/tests/testdata/gosec/taint-precheck/iface_write.go
 creds/creds.go    crates/guff-style/tests/testdata/gosec/taint-precheck/creds.go
+external/external.go  crates/guff-style/tests/testdata/gosec/taint-precheck/external.go
+externalquiet/externalquiet.go  crates/guff-style/tests/testdata/gosec/taint-precheck/external_quiet.go
+dep/dep.go        crates/guff-style/tests/testdata/gosec/taint-precheck/dep.go
