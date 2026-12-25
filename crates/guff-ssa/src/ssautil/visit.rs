@@ -3,7 +3,8 @@
 use crate::hash::HashSet;
 
 use guff_types::{
-    is_interface, named, new_pointer, signature_type_params, SelectionKind, TypeData, TypeId,
+    alias::unalias_readonly, is_interface, named, new_pointer, signature_type_params, struct_field,
+    struct_num_fields, ObjectData, SelectionKind, TypeData, TypeId,
 };
 
 use crate::ids::{FuncId, PackageId};
@@ -17,6 +18,24 @@ use crate::value::Value;
 ///
 /// Precondition: packages that should contribute have been built.
 pub fn all_functions(prog: &mut Program) -> HashSet<FuncId> {
+    walk_functions(prog, false)
+}
+
+/// [`all_functions`] for a caller that only asks which functions *call* which:
+/// it leaves out methods that cannot call, or be the only route to, a function
+/// with source. Those are the methods of a boxed type for which
+/// [`methods_stay_external`] holds — `*http.Request`, `time.Time`, most of a
+/// package's runtime types. Their declared methods have no body here, and the
+/// wrappers around them call nothing but those, so for every function with a
+/// body the set of callers is the same as in the full walk. One the source
+/// itself refers to is still found, through the instruction that does.
+///
+/// Not a port: upstream always takes `AllFunctions`.
+pub fn all_functions_reaching_source(prog: &mut Program) -> HashSet<FuncId> {
+    walk_functions(prog, true)
+}
+
+fn walk_functions(prog: &mut Program, skip_external: bool) -> HashSet<FuncId> {
     let mut seen = HashSet::default();
 
     let pkg_ids = prog.all_packages();
@@ -46,7 +65,13 @@ pub fn all_functions(prog: &mut Program) -> HashSet<FuncId> {
     }
 
     let runtime = prog.runtime_types();
+    // `methods_of` drains the queue, but only for a type that is not skipped;
+    // anything queued before this walk must be built either way.
+    prog.drain_build_queue();
     for t in runtime {
+        if skip_external && methods_stay_external(prog, t) {
+            continue;
+        }
         methods_of(prog, t, &mut seen);
     }
 
@@ -128,6 +153,62 @@ fn methods_of(prog: &mut Program, t: TypeId, seen: &mut HashSet<FuncId>) {
             visit_fn(prog, callee, seen);
         }
     }
+}
+
+/// Reports whether every method in the method set of `t` is declared, without a
+/// body, in a package that was not built from source.
+///
+/// True of a non-generic named type of such a package, or a pointer to one,
+/// whose embedded fields — the only other source of methods — all qualify in
+/// turn. An embedded interface does not: its promoted methods are invokes,
+/// which CHA resolves to methods of the source package. Generic instances are
+/// not looked into; their arguments may be the source package's types.
+fn methods_stay_external(prog: &Program, t: TypeId) -> bool {
+    let mut seen: Vec<TypeId> = Vec::new();
+    let mut pending = vec![t];
+    while let Some(t) = pending.pop() {
+        let mut t = unalias_readonly(&prog.type_arena, t);
+        if let TypeData::Pointer(p) = prog.type_arena.get(t) {
+            t = unalias_readonly(&prog.type_arena, p.elem());
+        }
+        if seen.contains(&t) {
+            continue;
+        }
+        seen.push(t);
+        let TypeData::Named(n) = prog.type_arena.get(t) else {
+            return false;
+        };
+        if n.instance().is_some() || n.type_params().is_some_and(|p| !p.list().is_empty()) {
+            return false;
+        }
+        let Some(pkg) = named::named_obj(&prog.type_arena, t).pkg(&prog.object_arena) else {
+            return false;
+        };
+        if prog.package_map.get(&pkg).is_some_and(|&p| prog.packages.get(p).is_syntactic()) {
+            return false;
+        }
+        let Some(under) = named::named_underlying(&prog.type_arena, t) else {
+            return false;
+        };
+        match prog.type_arena.get(under) {
+            // An unresolved chain is `Named` here: nothing is known about it.
+            TypeData::Interface(_) | TypeData::Named(_) | TypeData::Alias(_) => return false,
+            TypeData::Struct(_) => {
+                for i in 0..struct_num_fields(&prog.type_arena, under) {
+                    let field = struct_field(&prog.type_arena, under, i);
+                    if !matches!(prog.object_arena.get(field), ObjectData::Var(v) if v.embedded()) {
+                        continue;
+                    }
+                    let Some(ft) = field.typ(&prog.object_arena) else {
+                        return false;
+                    };
+                    pending.push(ft);
+                }
+            }
+            _ => {}
+        }
+    }
+    true
 }
 
 fn exported_type_hack(prog: &mut Program, pkg_id: PackageId, typ: TypeId, seen: &mut HashSet<FuncId>) {

@@ -3,6 +3,9 @@
 # call graph only when a sink's answer depends on the callers. One package per
 # answer: no sink, sinks settled in place, sinks that need the graph, and an
 # interface sink in the second file. `creds` is G101's pattern/entropy pair.
+# `external` (and `externalquiet`, its constant twin) boxes types of `dep`: guff
+# leaves the methods of other packages' plain types out of the call graph, and
+# must keep the ones that call back through an embedded interface.
 version: "2"
 
 linters:

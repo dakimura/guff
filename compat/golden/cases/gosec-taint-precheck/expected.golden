@@ -8,6 +8,12 @@
 
 creds/creds.go:10:2:gosec:high:G101: Potential hardcoded credentials: AWS API Key
 creds/creds.go:14:41:gosec:high:G101: Potential hardcoded credentials: AWS Temporary Access Key
+external/external.go:21:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+external/external.go:27:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+external/external.go:33:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+external/external.go:40:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+external/external.go:46:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+external/external.go:58:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 graph/graph.go:14:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 graph/graph.go:18:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
 graph/graph.go:29:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command

@@ -4463,7 +4463,33 @@ gosec の taint ルール（G120・G702〜G706・G710）は CHA の call graph �
 
 **同一性**: corpus 127 repo、gosec だけ・`uniq-by-line: false` で 73,112 件が一致（位置と文言を並べ替えて比較）。既定の uniq では loki と k9s が run ごとに変わりますが、main 同士でも変わる G602 の 2 件のどちらが残るかだけです。golden `gosec-taint-precheck`（12 件、上流 2.16.0）を足しました。
 
-**残り**: graph が要るパッケージの費用（`all_functions` と `CallGraph::build`）はそのままです。
+**残り**: ~~graph が要るパッケージの費用（`all_functions` と `CallGraph::build`）はそのままです。~~ V9-123 で縮めました。
+
+### V9-123 — gosec の call graph に、よそのパッケージの型のメソッドを入れない（**完了 / 2026-12-25。gosec だけの config で instructions −5%・CPU −6〜−7%・peak RSS −7〜−20%、k9s の repo config で CPU −16%・RSS −37%**）
+
+V9-122 のあとも、graph が要るパッケージでは `all_functions`（gosec だけの config の CPU の 6.8〜8.1%）と `CallGraph::build`（1.8〜2.6%）が残っていました。`all_functions` の 85% は、runtime type 1 つずつのメソッド集合と wrapper です。その大半は `*http.Request` や `time.Time` のような、よそのパッケージの型でした。
+
+**直し方**: `ssautil::all_functions_reaching_source` を足し、gosec だけがこれを使います。次を全部満たす型 `T` と `*T` は、メソッド集合を作る前に飛ばします。
+- 型引数の無い Named で、ソースから組んでいないパッケージの型。
+- 埋め込みフィールドが、どの深さでも同じ条件を満たす。interface の埋め込みがあれば残す（昇格した wrapper が interface を invoke し、CHA がローカルのメソッドへ辺を張る）。
+
+飛ばすメソッドには本体が無く、その wrapper が呼ぶのも本体の無いメソッドだけです。engine が呼び出し元を聞くのは本体のある関数だけなので、答えは変わりません。`all_functions` は上流の `AllFunctions` の移植なので、意味を変えていません。
+
+関数の並べ替えは、同名のときに `FuncId` の `Debug` 文字列で比べていました（"10" が "9" より前になる）。関数が減ると残りの順序まで動くので、番号で比べるようにしました。
+
+**実測**（release 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| cert-manager（gosec だけ） | 44.0G → 41.7G（−5.2%） | −6.4% | 4.06s → 3.81s | 1.21s → 1.14s | 776 → 625 MiB |
+| gitea（同） | 82.2G → 78.3G（−4.8%） | −7.1% | 7.17s → 6.64s | 2.45s → 2.40s | 1,231 → 1,098 MiB |
+| loki（同） | 127.1G → 120.5G（−5.2%） | −7.1% | 14.8s → 13.7s | 3.59s → 3.50s | 1,736 → 1,611 MiB |
+| cert-manager（repo） | 68.2G → 65.9G（−3.3%） | −4.5% | −4.5% | −2.8% | 928 → 796 MiB |
+| k9s（repo） | 73.2G → 63.3G（−13.6%） | −18.7% | 9.05s → 7.59s | 2.01s → 1.82s | 1,240 → 777 MiB |
+
+**同一性**: corpus 127 repo、gosec だけ・`uniq-by-line: false` で 73,112 件が main と一致。一時ビルドで graph も突き合わせました（graph 5,276 個、ノードは 2,750 万 → 684 万）。125 repo は、本体のある関数の呼び出し元が順序まで一致。残る dagger と external-dns は、1 プロセスで walk を 2 回呼ぶと外部 generic のメソッドが作り直されて比べられないので、別プロセスで名前と命令番号を比べ、残した関数は全部一致しました。golden `gosec-taint-precheck` に 6 件を足し（上流 2.16.0）、単体テスト `test_all_functions_reaching_source_skips_external_methods` を足しました。既定の uniq では gitea・loki・k9s が DIFF になりますが、V9-122 と同じ G602 の揺れです。
+
+**見つけた既存の差（未着手、main も同じ）**: 上流 2.16.0 が出す G702 を、guff が次の 2 つの形で落とします。(1) ローカル型の値を `append(s, x)`（`s` は `[]any`）だけで箱詰めする。`any(x)` なら出るので、append の引数が interface への変換にならないためと見ていますが、コードは未確認です。(2) よその `struct{ *Mid }` で、`Mid` が interface を埋め込む。値の埋め込み `struct{ Mid }` なら出ます。原因は未調査です。
 
 ## 4. 次のセッションへの引き継ぎ
 
