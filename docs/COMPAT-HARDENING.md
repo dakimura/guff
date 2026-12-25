@@ -41225,8 +41225,28 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `staticcheck-related`（1233 keys）と `staticcheck-varinit`（61 keys）。既存の 4 ケースに関連行が増えた。
 - **corpus**（127 repo、ST・QF 以外の全 check）: 13 repo で変化。差が出たパッケージだけを上流 2.16.0 に渡し、変わった行は全部一致した。consul の SA9008 2 件は誤報だったので消えた。warm と cold は 5 repo で一致。
 - **残差**（変更前からある）
-  - S1033 の不足: `if _, ok := t.m[k]; ok { delete(t.m, k) }` のように map か key が識別子でない形を全部落とす。`s1033.rs` の `same_expr` が識別子しか比べないため。`astutil.rs` の `matchAST` の移植を使えば直る見込み（argo-rollouts `experiments/replicaset.go:160`、vault `vault/rollback.go:267`）。
+  - ~~S1033 の不足: `if _, ok := t.m[k]; ok { delete(t.m, k) }` のように map か key が識別子でない形を全部落とす。~~ 次項で解消。
   - SA5012 は簡易な移植で、`strings.NewReplacer` しか見ず、引数 1 個のときも黙る。SA5005 は `x := new(int)` を finalizer が捕まえる形で余分に出す。SA5009 は引数の型を確かめない。
   - 定数は guff-ssa では共有されるので、SA9007 などが「どの行の定数か」を選ぶとき、ソースで直前にあるものを取る（`irsource.rs` の DEFERRED）。`a, c = c, a` の入れ替えや、`var u *E = nil; if b { u = nil }` のように同じ定数が合流する形で、SA4023 の関連行が別の代入を指す。
   - SA4008 は `for i := 0; i < 10; i++ { break }` を報告しない。
   - 型エラーの文言: go1.25 のモジュールで `new(5)` を書くと、上流は `new(5) requires go1.26 or later`、guff は `new(expr) requires …`。`switch` の外の `.(type)` では `invalid syntax tree: ` が付かない。
+
+### 2026-12-26 — staticcheck: `pattern` の照合器を上流どおりに移植し直す
+- **欠陥**: `if _, ok := t.m[k]; ok { delete(t.m, k) }`（S1033）、`m["a"] == nil || len(m["a"]) == 0`（S1009）、`if _, ok := t.m[k]; ok { t.m[k]++ } else { t.m[k] = 1 }`（S1036）を黙って落としていた。式の 2 回目の照合を、手書きの check が識別子など数種類でしか比べていなかったため。
+- **根本原因**: `guff-pattern` の `match.rs` 自体が近似だった。上流の `match` は次の 3 つを照合の**毎段**で、束縛に入れる前に行う。guff は括弧しか見ておらず、check を手書きした側もそれに倣っていた。
+  - 括弧・式文・宣言文・ラベルを外し、ブロックを文のリストとして扱う。要素 1 つのリストは要素そのものとも一致するので、`{ { delete(m, k) } }` は `delete(m, k)` と同じ。
+  - `nil` は空のリストとも一致する。`else {}` は `else` が無いのと同じ。
+  - 束縛の 2 回目は構造で比べる（`matchAST`）。
+- **修正**: `match.rs` を `match.go` に沿って書き直し、`matchAST` は文まで含めて `equal.rs` に移した。S1001・S1009・S1011・S1020・S1031・S1033・S1036 は手書きをやめて上流のパターンの文字列をそのまま使う。
+- **同時に直した判定**
+  - S1009・S1018・S1031 は型引数の term 全部を見る。S1009 は整数でない定数（`const z = 0.0`）も定数として扱う。
+  - S1036 は副作用のある map・key（`get()[k]++`）を報告していた（余分）。複数要素の `append(m[k], a, b)` は落としていた。
+  - SA4026 は 3 形のうち `-0.0` だけだった。`-float64(0)`・`float64(-0)` を追加。
+  - SA4029 は alias（`type S = sort.StringSlice`）と `(sort.StringSlice)(x)` を落とし、`sort.StringSlice` 型の変数に余分を出していた。関数の中で宣言した alias と、`sort` を参照しないパッケージでの別パッケージの alias は、上流でも対象外（`CouldMatchAny`）。
+  - S1001・S1011 は型を文字列で比べていて、`[]int` と `[]I`（`type I = int`）を別の型とみなした。S1001 は `for i := z`（`const z = 0`）に余分を出していた。
+  - SA4025 は int64 に入らない被演算子を、SA4027 は `url.URL` の alias へのポインタを落としていた。S1028 の修正文は改行と括弧を保つ。
+  - SA6005 は括弧付きの呼び出しを落とし、修正文の引数を単独で印字していた（`a + b` ではなく `a+b`）。
+- **測定**: 上の形を無作為に組む生成器で 2 セット 16,974 関数を作り、文言と修正文を json で上流 2.16.0 と比べた。12,823 件が不足 0・余分 0（2 セット目は最終版で、ループの形を含む）。
+- **golden**: `staticcheck-pattern`（273 keys）。`else if` の中の `if` を呼び出しに置き換える修正は、上流でもコンパイルできない結果になる（fix tier の出力も同じ）。
+- **corpus**（127 repo、ST・QF 以外の全 check）: 3 repo で 1 行ずつ増えた（argo-rollouts と vault の S1033、kubernetes の S1036）。差が出たパッケージだけを上流 2.16.0 に渡し、全件一致した。
+- **費用**（`--no-cache`、staticcheck だけの config で gitea・prometheus、交互 3 回）: 命令数 +0.2〜0.3%、peak RSS は揺れの範囲。

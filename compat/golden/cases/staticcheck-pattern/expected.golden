@@ -1,0 +1,281 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-pattern
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-pattern/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+al/al.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+aliases/aliases.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+aliases/aliases.go:24:42:staticcheck::SA4009: argument own is overwritten before first use
+aliases/aliases.go:25:2:staticcheck::SA4029: sort.StringSlice is a type, not a function, and PSS(s) doesn't sort your values; consider using sort.Strings instead
+aliases/aliases.go:26:2:staticcheck::SA4029: sort.StringSlice is a type, not a function, and PP(s) doesn't sort your values; consider using sort.Strings instead
+aliases/aliases.go:27:2:staticcheck::SA4029: sort.StringSlice is a type, not a function, and al.SS(s) doesn't sort your values; consider using sort.Strings instead
+aliases/aliases.go:28:2:staticcheck::SA4029: sort.IntSlice is a type, not a function, and G[int](i) doesn't sort your values; consider using sort.Ints instead
+aliases/aliases.go:29:2:staticcheck::SA4029: sort.IntSlice is a type, not a function, and al.GS[int](i) doesn't sort your values; consider using sort.Ints instead
+aliases/aliases.go:34:2:staticcheck::SA4009(related information): assignment to own
+aliases/aliases.go:36:2:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
+aliases/aliases.go:37:2:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
+aliases/aliases.go:38:6:staticcheck::S1028: should use fmt.Errorf(...) instead of errors.New(fmt.Sprintf(...))
+aliases/aliases.go:39:6:staticcheck::S1028: should use fmt.Errorf(...) instead of errors.New(fmt.Sprintf(...))
+aliases/aliases.go:47:6:staticcheck::SA4025: the integer division '1 / 200000000000000000000' results in zero
+aliases/aliases.go:48:6:staticcheck::SA4025: the integer division '9223372036854775807 / 9223372036854775808' results in zero
+aliases/aliases.go:49:6:staticcheck::SA4025: the integer division '-1 / 2' results in zero
+aliases/aliases.go:51:6:staticcheck::SA4025: the integer division '1 / 2' results in zero
+aliases/aliases.go:53:18:staticcheck::SA4025: the integer division '1 / 2' results in zero
+blank/blank.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+blank/blank.go:9:2:staticcheck::SA4029: sort.StringSlice is a type, not a function, and al.SS(s) doesn't sort your values; consider using sort.Strings instead
+deletes/deletes.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+deletes/deletes.go:14:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:24:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:27:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:30:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:33:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:36:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:39:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:42:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:45:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:48:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:51:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:54:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:57:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:60:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:63:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:72:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:77:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:79:9:staticcheck::SA9003: empty branch
+deletes/deletes.go:81:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:83:9:staticcheck::SA9003: empty branch
+deletes/deletes.go:86:2:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:90:9:staticcheck::S1033: unnecessary guard around call to delete
+deletes/deletes.go:142:5:staticcheck::SA4006: this value of o is never used
+deletes/deletes.go:144:9:staticcheck::SA9003: empty branch
+guards/guards.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+guards/guards.go:23:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:28:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:36:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:41:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:46:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:51:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:56:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:61:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:62:10:staticcheck::SA4021: x = append(y) is equivalent to x = y
+guards/guards.go:66:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:81:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:86:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:95:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:126:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:141:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:146:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:151:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:156:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:161:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:166:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:171:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:176:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:181:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:186:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:191:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:196:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:204:9:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:280:2:staticcheck::S1036: unnecessary guard around map access
+guards/guards.go:295:9:staticcheck::SA9003: empty branch
+guards/guards.go:299:9:staticcheck::SA9003: empty branch
+guards/guards.go:309:3:staticcheck::SA4018: self-assignment of v to v
+guards/guards.go:322:2:staticcheck::SA9003: empty branch
+literals/literals.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+literals/literals.go:25:6:staticcheck::SA4021: x = append(y) is equivalent to x = y
+literals/literals.go:26:6:staticcheck::SA4021: x = append(y) is equivalent to x = y
+literals/literals.go:27:6:staticcheck::SA4001: &*x will be simplified to x. It will not copy x.
+literals/literals.go:28:6:staticcheck::SA4001: &*x will be simplified to x. It will not copy x.
+literals/literals.go:29:6:staticcheck::SA4001: *&x will be simplified to x. It will not copy x.
+literals/literals.go:30:6:staticcheck::SA4001: *&x will be simplified to x. It will not copy x.
+literals/literals.go:31:6:staticcheck::SA4025: the integer division '1 / 2' results in zero
+literals/literals.go:32:6:staticcheck::SA4025: the integer division '(1) / (2)' results in zero
+literals/literals.go:33:6:staticcheck::SA4025: the integer division '1 / -2' results in zero
+literals/literals.go:36:6:staticcheck::SA4025: the integer division '+1 / +3' results in zero
+literals/literals.go:37:6:staticcheck::SA4024: builtin function len does not return negative values
+literals/literals.go:38:6:staticcheck::SA4024: builtin function cap does not return negative values
+literals/literals.go:39:6:staticcheck::SA4024: builtin function len does not return negative values
+literals/literals.go:40:6:staticcheck::SA4024: builtin function len does not return negative values
+literals/literals.go:43:6:staticcheck::SA4024: builtin function len does not return negative values
+literals/literals.go:44:6:staticcheck::SA4028: x % 1 is always zero
+literals/literals.go:45:6:staticcheck::SA4028: x % 1 is always zero
+literals/literals.go:47:6:staticcheck::SA4028: x % 1 is always zero
+literals/literals.go:48:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+literals/literals.go:49:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+literals/literals.go:50:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+literals/literals.go:50:8:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+literals/literals.go:51:6:staticcheck::SA4022: the address of a variable cannot be nil
+literals/literals.go:52:6:staticcheck::SA4022: the address of a variable cannot be nil
+literals/literals.go:54:6:staticcheck::SA4026: in Go, the floating-point literal '-0.0' is the same as '0.0', it does not produce a negative zero
+literals/literals.go:55:6:staticcheck::SA4026: in Go, the floating-point literal '-0.0' is the same as '0.0', it does not produce a negative zero
+literals/literals.go:56:6:staticcheck::SA4026: in Go, the floating-point expression '-float64(0)' is the same as 'float64(0)', it does not produce a negative zero
+literals/literals.go:57:6:staticcheck::SA4026: in Go, the floating-point expression '-float32(0.0)' is the same as 'float32(0.0)', it does not produce a negative zero
+literals/literals.go:58:6:staticcheck::SA4026: in Go, the floating-point expression 'float64(-0)' is the same as 'float64(0)', it does not produce a negative zero
+literals/literals.go:59:6:staticcheck::SA4026: in Go, the floating-point expression 'float64(-(0))' is the same as 'float64(0)', it does not produce a negative zero
+literals/literals.go:60:14:staticcheck::SA4026: in Go, the floating-point literal '-0.0' is the same as '0.0', it does not produce a negative zero
+literals/literals.go:62:6:staticcheck::SA4026: in Go, the floating-point expression '-(float64)(0)' is the same as 'float64(0)', it does not produce a negative zero
+literals/literals.go:63:6:staticcheck::S1028: should use fmt.Errorf(...) instead of errors.New(fmt.Sprintf(...))
+literals/literals.go:64:6:staticcheck::S1028: should use fmt.Errorf(...) instead of errors.New(fmt.Sprintf(...))
+literals/literals.go:65:6:staticcheck::S1028: should use fmt.Errorf(...) instead of errors.New(fmt.Sprintf(...))
+literals/literals.go:65:17:staticcheck::S1039: unnecessary use of fmt.Sprintf
+literals/literals.go:66:6:staticcheck::S1024: should use time.Until instead of t.Sub(time.Now())
+literals/literals.go:67:6:staticcheck::S1024: should use time.Until instead of t.Sub(time.Now())
+literals/literals.go:68:6:staticcheck::S1012: should use time.Since instead of time.Now().Sub
+literals/literals.go:68:6:staticcheck::S1024: should use time.Until instead of t.Sub(time.Now())
+literals/literals.go:69:2:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
+literals/literals.go:70:2:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
+literals/literals.go:71:2:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
+literals/literals.go:72:2:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
+literals/literals.go:74:2:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
+literals/literals.go:77:5:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
+literals/literals.go:78:8:staticcheck::SA4027: (*net/url.URL).Query returns a copy, modifying it doesn't change the URL
+literals/literals.go:81:25:staticcheck::SA1001: template: :1: unexpected {{end}}
+literals/literals.go:82:2:staticcheck::SA4029: sort.StringSlice is a type, not a function, and sort.StringSlice(strs) doesn't sort your values; consider using sort.Strings instead
+literals/literals.go:83:2:staticcheck::SA4029: sort.StringSlice is a type, not a function, and SS(strs) doesn't sort your values; consider using sort.Strings instead
+literals/literals.go:84:2:staticcheck::SA4029: sort.StringSlice is a type, not a function, and (sort.StringSlice)(strs) doesn't sort your values; consider using sort.Strings instead
+literals/literals.go:88:2:staticcheck::S1005: unnecessary assignment to the blank identifier
+literals/literals.go:89:2:staticcheck::S1005: unnecessary assignment to the blank identifier
+literals/literals.go:90:2:staticcheck::S1005: unnecessary assignment to the blank identifier
+literals/literals.go:91:2:staticcheck::S1005: unnecessary assignment to the blank identifier
+literals/literals.go:92:2:staticcheck::S1005: unnecessary assignment to the blank identifier
+literals/literals.go:93:2:staticcheck::S1005: unnecessary assignment to the blank identifier
+literals/literals.go:94:2:staticcheck::S1005: unnecessary assignment to the blank identifier
+literals/literals.go:96:2:staticcheck::SA9003: empty branch
+literals/literals.go:96:5:staticcheck::ST1017: don't use Yoda conditions
+literals/literals.go:98:2:staticcheck::SA9003: empty branch
+literals/literals.go:98:5:staticcheck::ST1017: don't use Yoda conditions
+literals/literals.go:100:2:staticcheck::SA9003: empty branch
+literals/literals.go:100:5:staticcheck::ST1017: don't use Yoda conditions
+literals/literals.go:102:2:staticcheck::SA9003: empty branch
+literals/literals.go:104:2:staticcheck::SA9003: empty branch
+literals/literals.go:106:2:staticcheck::SA9003: empty branch
+literals/literals.go:106:5:staticcheck::ST1017: don't use Yoda conditions
+literals/literals.go:108:2:staticcheck::SA9003: empty branch
+literals/literals.go:110:2:staticcheck::SA9003: empty branch
+literals/literals.go:110:5:staticcheck::ST1017: don't use Yoda conditions
+literals/literals.go:112:2:staticcheck::SA9003: empty branch
+literals/literals.go:114:2:staticcheck::SA9003: empty branch
+literals/literals.go:114:5:staticcheck::ST1017: don't use Yoda conditions
+literals/literals.go:116:2:staticcheck::SA9003: empty branch
+literals/literals.go:120:51:staticcheck::SA4026: in Go, the floating-point literal '-0.0' is the same as '0.0', it does not produce a negative zero
+literals/literals.go:128:6:staticcheck::S1024: should use time.Until instead of t.Sub(time.Now())
+literals/literals.go:129:6:staticcheck::S1024: should use time.Until instead of t.Sub(time.Now())
+literals/literals.go:130:6:staticcheck::S1024: should use time.Until instead of t.Sub(time.Now())
+literals/literals.go:131:6:staticcheck::S1024: should use time.Until instead of t.Sub(time.Now())
+loops/loops.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+loops/loops.go:11:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:16:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:21:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:24:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:27:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:34:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:37:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:40:2:staticcheck::S1001: should copy arrays using assignment instead of using a loop
+loops/loops.go:43:2:staticcheck::S1001: should use copy(to, from[:]) instead of a loop
+loops/loops.go:46:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:49:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:52:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:55:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:58:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+loops/loops.go:59:3:staticcheck::SA4018: self-assignment of a[i] to a[i]
+loops/loops.go:64:9:staticcheck::S1005: unnecessary assignment to the blank identifier
+loops/loops.go:67:2:staticcheck::S1011: should replace loop with b = append(b, a...)
+loops/loops.go:72:2:staticcheck::S1011: should replace loop with u.b = append(u.b, t.a...)
+loops/loops.go:75:2:staticcheck::S1011: should replace loop with m["x"] = append(m["x"], a...)
+loops/loops.go:78:2:staticcheck::S1011: should replace loop with b = append(b, a...)
+loops/loops.go:81:2:staticcheck::S1011: should replace loop with b = append(b, t.a...)
+loops/loops.go:91:2:staticcheck::S1011: should replace loop with b = append(b, a...)
+loops/loops.go:101:2:staticcheck::S1011: should replace loop with e = append(e, a...)
+loops/loops.go:111:2:staticcheck::S1011: should replace loop with b = append(b, a...)
+loops/loops.go:115:2:staticcheck::S1011: should replace loop with b = append(b, a...)
+loops/loops.go:145:2:staticcheck::S1011: should replace loop with b = append(b, a...)
+nilchecks/nilchecks.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+nilchecks/nilchecks.go:32:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:33:3:staticcheck::S1009: should omit nil check; len() for nil maps is defined as zero
+nilchecks/nilchecks.go:34:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:35:3:staticcheck::S1009: should omit nil check; len() for nil maps is defined as zero
+nilchecks/nilchecks.go:36:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:42:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:43:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:44:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:45:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:46:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:47:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:48:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:50:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:51:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:53:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:54:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:56:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:57:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:58:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:62:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:64:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:65:3:staticcheck::S1009: should omit nil check; len() for nil channels is defined as zero
+nilchecks/nilchecks.go:66:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:68:15:staticcheck::ST1017: don't use Yoda conditions
+nilchecks/nilchecks.go:69:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:71:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:72:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:73:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:74:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:75:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:77:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:78:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:80:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:81:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:85:25:staticcheck::SA4000: identical expressions on the left and right side of the '-' operator
+nilchecks/nilchecks.go:87:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:100:3:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+nilchecks/nilchecks.go:101:9:staticcheck::S1009: should omit nil check; len() for nil slices is defined as zero
+noimport/noimport.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+shapes/shapes.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
+shapes/shapes.go:19:2:staticcheck::S1031: unnecessary nil check around range
+shapes/shapes.go:23:2:staticcheck::S1031: unnecessary nil check around range
+shapes/shapes.go:27:2:staticcheck::S1031: unnecessary nil check around range
+shapes/shapes.go:32:2:staticcheck::S1018: should use copy() instead of loop for sliding slice elements
+shapes/shapes.go:38:2:staticcheck::S1031: unnecessary nil check around range
+shapes/shapes.go:42:2:staticcheck::S1031: unnecessary nil check around range
+shapes/shapes.go:48:2:staticcheck::S1031: unnecessary nil check around range
+shapes/shapes.go:51:9:staticcheck::SA9003: empty branch
+shapes/shapes.go:53:2:staticcheck::S1031: unnecessary nil check around range
+shapes/shapes.go:57:2:staticcheck::S1031: unnecessary nil check around range
+shapes/shapes.go:79:2:staticcheck::S1020: when ok is true, x can't be nil
+shapes/shapes.go:79:2:staticcheck::SA9003: empty branch
+shapes/shapes.go:81:2:staticcheck::S1020: when ok is true, x can't be nil
+shapes/shapes.go:81:2:staticcheck::SA9003: empty branch
+shapes/shapes.go:81:5:staticcheck::SA4006: this value of ok is never used
+shapes/shapes.go:83:2:staticcheck::S1020: when ok is true, x can't be nil
+shapes/shapes.go:83:2:staticcheck::SA9003: empty branch
+shapes/shapes.go:84:9:staticcheck::SA9003: empty branch
+shapes/shapes.go:86:2:staticcheck::SA9003: empty branch
+shapes/shapes.go:89:2:staticcheck::S1020: when ok is true, x can't be nil
+shapes/shapes.go:89:2:staticcheck::SA9003: empty branch
+shapes/shapes.go:92:3:staticcheck::S1020: when ok is true, x can't be nil
+shapes/shapes.go:92:3:staticcheck::SA9003: empty branch
+shapes/shapes.go:92:6:staticcheck::SA4006: this value of ok is never used
+shapes/shapes.go:97:4:staticcheck::S1020: when ok is true, x can't be nil
+shapes/shapes.go:97:4:staticcheck::SA9003: empty branch
+shapes/shapes.go:97:7:staticcheck::SA4006: this value of ok is never used
+shapes/shapes.go:102:3:staticcheck::S1020: when ok is true, x can't be nil
+shapes/shapes.go:102:3:staticcheck::SA9003: empty branch
+shapes/shapes.go:102:6:staticcheck::SA4006: this value of ok is never used
+shapes/shapes.go:103:10:staticcheck::SA9003: empty branch
+shapes/shapes.go:105:9:staticcheck::SA9003: empty branch
+shapes/shapes.go:114:2:staticcheck::SA9003: empty branch
+shapes/shapes.go:116:10:staticcheck::S1010: should omit second index in slice, s[a:len(s)] is identical to s[a:]
+shapes/shapes.go:117:12:staticcheck::S1010: should omit second index in slice, s[a:len(s)] is identical to s[a:]
+shapes/shapes.go:119:9:staticcheck::S1010: should omit second index in slice, s[a:len(s)] is identical to s[a:]
+shapes/shapes.go:121:6:staticcheck::SA6005: should use strings.EqualFold instead
+shapes/shapes.go:122:6:staticcheck::SA6005: should use !strings.EqualFold instead
+shapes/shapes.go:123:6:staticcheck::SA6005: should use strings.EqualFold instead
+shapes/shapes.go:125:6:staticcheck::SA6005: should use strings.EqualFold instead
+shapes/shapes.go:127:2:staticcheck::SA4029: sort.IntSlice is a type, not a function, and sort.IntSlice(s) doesn't sort your values; consider using sort.Ints instead
+shapes/shapes.go:128:2:staticcheck::SA4029: sort.IntSlice is a type, not a function, and (sort.IntSlice((s))) doesn't sort your values; consider using sort.Ints instead
+shapes/shapes.go:129:2:staticcheck::SA4029: sort.StringSlice is a type, not a function, and sort.StringSlice(str) doesn't sort your values; consider using sort.Strings instead
+shapes/shapes.go:130:2:staticcheck::S1018: should use copy() instead of loop for sliding slice elements
+shapes/shapes.go:133:2:staticcheck::S1018: should use copy() instead of loop for sliding slice elements
+shapes/shapes.go:142:2:staticcheck::S1018: should use copy() instead of loop for sliding slice elements

@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use guff::ast::{Expr, Stmt, TypeAssertExpr, TypeSwitchStmt};
 use guff::node_mask;
 use guff::walk::{preorder, stmt_ref, NodeRef};
+use crate::astutil;
 use guff_analysis::code::object_of;
 use guff_analysis::code;
 use guff_analysis::passes::inspect;
@@ -20,19 +21,6 @@ use guff_types::TypeId;
 fn type_of_expr(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
     pass.types_info()
         .and_then(|info| info.types.get(&expr.id()).map(|tv| tv.typ))
-}
-
-/// `types.Identical`. The clone of the arena is only for two ids: the common
-/// case, a type spelled twice, is one.
-fn types_equal(pass: &Pass<'_>, a: TypeId, b: TypeId) -> bool {
-    if a == b {
-        return true;
-    }
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let mut types = artifacts.types.clone();
-    guff_types::predicates::identical(&mut types, &artifacts.objects, &artifacts.packages, a, b)
 }
 
 /// Collect type assertions in `clause` that re-assert the switch tag `x` to the
@@ -74,7 +62,7 @@ fn clause_offenders(
             let Some(assert_typ) = type_of_expr(pass, ty) else {
                 return true;
             };
-            if !types_equal(pass, case_typ, assert_typ) {
+            if !astutil::identical(pass, case_typ, assert_typ) {
                 unrelated = true;
                 return false;
             }

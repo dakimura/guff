@@ -11,17 +11,30 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{BinaryExpr, Expr};
-use guff::node_mask;
+use guff::ast::Expr;
 use guff::token::Token;
-use guff::walk::NodeRef;
-use guff_analysis::code::{is_call_to, is_integer_literal, is_nil, unparen};
+use guff_analysis::code::{is_integer_literal, is_nil, object_of, unparen};
 use guff_analysis::passes::inspect;
-use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
+use guff_analysis::{match_pos, matches, AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_constant::{int64_val, Kind};
+use guff_pattern::{must_parse, Matcher, Pattern};
 use guff_types::arena::{ObjectData, TypeData};
 
+use crate::astutil::all_terms;
 use crate::sideeffects::may_have_side_effects;
+
+static PAT: OnceLock<Pattern> = OnceLock::new();
+
+fn pat() -> &'static Pattern {
+    PAT.get_or_init(|| {
+        must_parse(
+            r#"(BinaryExpr
+                (BinaryExpr x lhsOp@(Or "==" "!=") nilly)
+                outerOp@(Or "&&" "||")
+                (BinaryExpr (CallExpr (Builtin "len") [x]) rhsOp k))"#,
+        )
+    })
+}
 
 /// `isConstZero`: upstream answers **two** questions — is `k` a constant at
 /// all, and is it zero. A literal is always a constant; whether it is zero
@@ -41,125 +54,60 @@ fn is_const_zero(pass: &Pass<'_>, expr: &Expr) -> Option<bool> {
     let Expr::Ident(ident) = expr else {
         return None;
     };
-    let info = pass.types_info()?;
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
-    let obj_id = info.uses.get(&ident.id).copied()?;
-    let ObjectData::Const(c) = artifacts.objects.get(obj_id) else {
+    let ObjectData::Const(c) = artifacts.objects.get(object_of(pass, ident)?) else {
         return None;
     };
+    // `const zero = 0.0` is a constant whose value is not the *integer* zero.
     let val = c.val();
-    if val.kind() != Kind::Int {
+    Some(val.kind() == Kind::Int && int64_val(val) == (0, true))
+}
+
+/// `typeutil.All` over the type of `expr`, naming the kind of the last term.
+fn nil_type(pass: &Pass<'_>, expr: &Expr) -> Option<&'static str> {
+    let typ = pass.types_info()?.types.get(&expr.id())?.typ;
+    let mut name = None;
+    all_terms(pass, typ, |term| {
+        name = match term {
+            TypeData::Slice(_) => Some("nil slices"),
+            TypeData::Map(_) => Some("nil maps"),
+            TypeData::Chan(_) => Some("nil channels"),
+            _ => None,
+        };
+        name.is_some()
+    })
+    .then_some(name)?
+}
+
+fn check(pass: &Pass<'_>, m: &Matcher<'_>) -> Option<String> {
+    let expr = |name| m.state.get(name)?.as_expr();
+    let token = |name| m.state.get(name)?.as_token();
+    let x = expr("x")?;
+    if may_have_side_effects(x) {
         return None;
     }
-    Some(int64_val(val) == (0, true))
-}
-
-fn nil_check_type(pass: &Pass<'_>, expr: &Expr) -> Option<&'static str> {
-    let info = pass.types_info()?;
-    let artifacts = pass.pkg().type_artifacts.as_ref()?;
-    let tav = info.types.get(&expr.id())?;
-    let u = tav.typ.underlying(&artifacts.types);
-    match artifacts.types.get(u) {
-        TypeData::Slice(_) => Some("nil slices"),
-        TypeData::Map(_) => Some("nil maps"),
-        TypeData::Chan(_) => Some("nil channels"),
-        _ => None,
+    let eq_nil = token("outerOp")? == Token::LOR;
+    if token("lhsOp")? != (if eq_nil { Token::EQL } else { Token::NEQ }) {
+        return None;
     }
-}
-
-fn same_expr(pass: &Pass<'_>, a: &Expr, b: &Expr) -> bool {
-    // Unparenthesizing here is what makes `(x) != nil && len(x) > 0` compare
-    // equal, and it is also why there is no `ParenExpr` arm below: neither side
-    // can still be one.
-    let (a, b) = (unparen(a), unparen(b));
-    if std::mem::discriminant(a) != std::mem::discriminant(b) {
-        return false;
+    if !is_nil(pass, expr("nilly")?) {
+        return None;
     }
-    match (a, b) {
-        (Expr::Ident(x), Expr::Ident(y)) => {
-            if x.name != y.name {
-                return false;
-            }
-            if x.id != 0 && x.id == y.id {
-                return true;
-            }
-            if let Some(info) = pass.types_info() {
-                return info.uses.get(&x.id) == info.uses.get(&y.id);
-            }
-            true
-        }
-        (Expr::StarExpr(x), Expr::StarExpr(y)) => same_expr(pass, &x.x, &y.x),
-        (Expr::SelectorExpr(x), Expr::SelectorExpr(y)) => {
-            x.sel.name == y.sel.name && same_expr(pass, &x.x, &y.x)
-        }
-        (Expr::IndexExpr(x), Expr::IndexExpr(y)) => {
-            same_expr(pass, &x.x, &y.x) && same_expr(pass, &x.index, &y.index)
-        }
+    let is_zero = is_const_zero(pass, expr("k")?)?;
+    let redundant = match (eq_nil, token("rhsOp")?) {
+        (true, Token::EQL) => is_zero,
+        (true, Token::LEQ) => true,
+        (true, Token::LSS) => !is_zero,
+        (false, Token::EQL | Token::GEQ) => !is_zero,
+        (false, Token::NEQ) => is_zero,
+        (false, Token::GTR) => true,
         _ => false,
-    }
-}
-
-fn check_binary(pass: &Pass<'_>, outer: &BinaryExpr) -> Option<(u32, String)> {
-    if outer.op != Token::LAND && outer.op != Token::LOR {
-        return None;
-    }
-    let Expr::BinaryExpr(inner) = unparen(&outer.x) else {
-        return None;
     };
-    let Expr::BinaryExpr(rhs) = unparen(&outer.y) else {
-        return None;
-    };
-    let Expr::CallExpr(len_call) = unparen(&rhs.x) else {
-        return None;
-    };
-    if !is_call_to(pass, len_call, "len") || len_call.args.len() != 1 {
+    if !redundant {
         return None;
     }
-    if !same_expr(pass, &inner.x, &len_call.args[0]) {
-        return None;
-    }
-    if !is_nil(pass, &inner.y) {
-        return None;
-    }
-
-    let eq_nil = outer.op == Token::LOR;
-    if eq_nil && inner.op != Token::EQL {
-        return None;
-    }
-    if !eq_nil && inner.op != Token::NEQ {
-        return None;
-    }
-
-    let is_zero = is_const_zero(pass, &rhs.y)?;
-    if may_have_side_effects(&inner.x) {
-        return None;
-    }
-
-    let valid_rhs = if eq_nil {
-        match rhs.op {
-            Token::EQL => is_zero,
-            Token::LEQ => true,
-            Token::LSS => !is_zero,
-            _ => false,
-        }
-    } else {
-        match rhs.op {
-            Token::EQL => !is_zero,
-            Token::GEQ => !is_zero,
-            Token::NEQ => is_zero,
-            Token::GTR => true,
-            _ => false,
-        }
-    };
-    if !valid_rhs {
-        return None;
-    }
-
-    let nil_type = nil_check_type(pass, &inner.x)?;
-    Some((
-        outer.x.pos().0 as u32,
-        format!("should omit nil check; len() for {nil_type} is defined as zero"),
-    ))
+    let nil_type = nil_type(pass, x)?;
+    Some(format!("should omit nil check; len() for {nil_type} is defined as zero"))
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -169,13 +117,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .clone();
 
     let mut pending: Vec<(u32, String)> = Vec::new();
-    inspect.preorder_typed(node_mask!(BinaryExpr), pass.files(), |n| {
-        let NodeRef::BinaryExpr(expr) = n else {
-            return;
-        };
-        if let Some(diag) = check_binary(pass, expr) {
-            pending.push(diag);
+    matches(pass, &inspect, pat(), |node, m| {
+        if let Some(message) = check(pass, &m) {
+            pending.push((match_pos(node), message));
         }
+        true
     });
     for (pos, message) in pending {
         pass.report_unless_generated(pos, message);

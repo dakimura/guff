@@ -2,12 +2,13 @@
 //!
 //! Port of `honnef.co/go/tools/pattern`.
 
+mod equal;
 mod lexer;
 mod parser;
 mod pattern;
 pub mod r#match;
 
-pub use pattern::{must_parse, IndexSymbol, Parser, Pattern};
+pub use pattern::{must_parse, symbol_to_index_symbol, IndexSymbol, Parser, Pattern};
 
 /// Every node-kind name `Pattern::entry_kinds` can contain.
 ///
@@ -17,4 +18,5 @@ pub use pattern::{must_parse, IndexSymbol, Parser, Pattern};
 pub fn all_entry_kinds() -> &'static [&'static str] {
     pattern::ALL_ENTRY_KINDS
 }
-pub use r#match::{match_node, MatchEnv, Matcher, MatchValue};
+pub use equal::match_ast;
+pub use r#match::{match_node, MatchEnv, Matcher, MatchValue, State};

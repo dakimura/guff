@@ -4,7 +4,6 @@
 
 use std::sync::OnceLock;
 
-use guff::walk::NodeRef;
 use guff_analysis::code::is_of_pointer_to_type_with_name_id;
 use guff_analysis::passes::inspect;
 use guff_analysis::{match_pos, matches, AnalysisResult, Analyzer, RunError, RunFn, Pass};
@@ -20,28 +19,6 @@ fn pat() -> &'static Pattern {
     })
 }
 
-fn match_node_id(v: &MatchValue<'_>) -> Option<u32> {
-    match v {
-        MatchValue::Expr(e) => Some(e.id()),
-        MatchValue::Ident(i) => Some(i.id),
-        MatchValue::Node(NodeRef::Ident(i)) => Some(i.id),
-        MatchValue::Node(NodeRef::SelectorExpr(s)) => Some(s.id),
-        MatchValue::Node(NodeRef::CallExpr(c)) => Some(c.id),
-        MatchValue::Node(NodeRef::ParenExpr(p)) => Some(p.id),
-        MatchValue::Node(NodeRef::StarExpr(s)) => Some(s.id),
-        _ => None,
-    }
-}
-
-fn meth_name<'a>(v: &'a MatchValue<'_>) -> Option<&'a str> {
-    match v {
-        MatchValue::Ident(i) => Some(i.name.as_str()),
-        MatchValue::Node(NodeRef::Ident(i)) => Some(i.name.as_str()),
-        MatchValue::String(s) => Some(s.as_str()),
-        _ => None,
-    }
-}
-
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let inspect = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
@@ -52,7 +29,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(recv) = m.state.get("recv") else {
             return true;
         };
-        let Some(recv_id) = match_node_id(recv) else {
+        let Some(recv_id) = recv.expr_id() else {
             return true;
         };
         // Upstream: IsOfPointerToTypeWithName(..., "net/url.URL") — value-typed
@@ -60,12 +37,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if !is_of_pointer_to_type_with_name_id(pass, recv_id, "net/url.URL") {
             return true;
         }
-        let meth = m
-            .state
-            .get("meth")
-            .and_then(meth_name)
-            .unwrap_or("");
-        if !matches!(meth, "Add" | "Del" | "Set") {
+        if !matches!(m.state.get("meth"), Some(MatchValue::String("Add" | "Del" | "Set"))) {
             return true;
         }
         pending.push((

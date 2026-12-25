@@ -10,7 +10,8 @@ use guff::walk::NodeRef;
 use guff_analysis::code::{call_name_is, is_integer_literal};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
-use crate::astutil::{match_ast, type_terms, unparen};
+use crate::astutil::{type_terms, unparen};
+use guff_pattern::match_ast;
 use crate::render::render_expr;
 use guff_types::chan::ChanDir;
 use guff_types::{TypeData, TypeId};
@@ -62,7 +63,7 @@ fn check_make(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
         }
     }
     if call.args.len() == 3
-        && match_ast(pass, &call.args[1], &call.args[2])
+        && match_ast(&call.args[1], &call.args[2])
     {
         return Some(suggested_make(pass, call));
     }

@@ -32,7 +32,7 @@ impl Parser {
         Ok(Pattern {
             root,
             entry_kinds,
-            bindings,
+            bindings: bindings.into(),
             root_call_symbols,
         })
     }
