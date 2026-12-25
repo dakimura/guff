@@ -130,7 +130,7 @@ func n() { m(1, nil, 2) }
             "5:13: undefined: undef",
             "6:18: undefined: undef",
             "7:15: undefined: undef",
-            "4:14: not enough arguments in call to f\n\thave ()\n\twant ([]invalid type)",
+            "4:12: not enough arguments in call to f\n\thave ()\n\twant ([]invalid type)",
             "5:34: not enough return values\n\thave (nil)\n\twant ([]invalid type, int)",
             "6:40: too many return values\n\thave (number, number, number)\n\twant (int, []invalid type)",
             "8:22: too many arguments in call to m\n\thave (number, nil, number)\n\twant (int, []invalid type)",

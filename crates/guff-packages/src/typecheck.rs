@@ -477,7 +477,8 @@ const MAX_COMPILE_ERRORS: usize = 10;
 ///
 /// `errors` are guff's type errors in the order the checker reported them,
 /// which stands in for types2's. The compiler (`base.ErrorfAt`) counts every
-/// report and exits at the tenth with `too many errors`; `FlushErrors` then
+/// report, except one that repeats the last on its line, and exits at the
+/// tenth with `too many errors`; `FlushErrors` then
 /// sorts what it has by position — a file ranks by the order its first error
 /// was reported (its `PosBase` is registered then), lines and columns within
 /// it — and drops a line equal to the one before. `reportCmd` finally rewrites
@@ -515,6 +516,11 @@ fn compile_error(
             _ => joined.push((pos.clone(), (*msg).to_string())),
         }
     }
+    // `ErrorfAt` does not count a report equal to the one just before it on the
+    // same line, whatever its column (`g(1); g(2)`, both short an argument).
+    joined.dedup_by(|(pos, msg), (prev, prev_msg)| {
+        pos.line == prev.line && pos.filename == prev.filename && msg == prev_msg
+    });
     let errors = &joined[..];
     let reported = &errors[..errors.len().min(MAX_COMPILE_ERRORS)];
     let mut rank: Vec<&str> = Vec::new();

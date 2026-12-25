@@ -292,7 +292,7 @@ impl Checker {
             // from `make(f(), 1)`.
             _ => {
                 self.error(
-                    e.pos().0 as u32,
+                    crate::util::start_pos(e).0 as u32,
                     Code::NotAType,
                     format!("{} is not a type", expr_string(e)),
                 );
@@ -362,7 +362,7 @@ impl Checker {
             if x.mode != OperandMode::Invalid {
                 let xs = self.operand_string_of(&x);
                 self.error(
-                    e.pos().0 as u32,
+                    crate::util::start_pos(e).0 as u32,
                     Code::InvalidArrayLen,
                     format!("array length {} must be constant", xs),
                 );
@@ -613,7 +613,7 @@ impl Checker {
         let tparams_for_later = tparams.clone();
         let targs_for_later = targs.clone();
         // The closure outlives the AST, so keep positions rather than `xlist`.
-        let arg_positions: Vec<u32> = xlist.iter().map(crate::util::type_arg_pos).collect();
+        let arg_positions: Vec<u32> = xlist.iter().map(|e| crate::util::start_pos(e).0 as u32).collect();
         self.later(move |c| {
             if !c.validate_targ_len(
                 pos,

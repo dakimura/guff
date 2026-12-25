@@ -2316,12 +2316,12 @@ fn make_over_a_type_parameter_matches_the_toolchain() {
         // A slice still needs its length, type parameter or not.
         (
             "func f[E any, S ~[]E]() S { return make(S) }",
-            Some("make expects 2 or 3 arguments; found 1"),
+            Some("invalid operation: make(S) expects 2 or 3 arguments; found 1"),
         ),
         // Capacity below length is still caught.
         (
             "func f[E any, S ~[]E]() S { return make(S, 5, 2) }",
-            Some("length and capacity swapped"),
+            Some("invalid argument: length and capacity swapped"),
         ),
         // Terms with different underlying types have no common one.
         (

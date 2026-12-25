@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-arg-count
+# Produced by running golangci-lint on compat/golden/cases/typecheck-arg-count/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+argcount.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-arg-count\n./argcount.go:9:2: not enough arguments in call to two\n	have ()\n	want (int, int)\n./argcount.go:10:6: not enough arguments in call to two\n	have (int)\n	want (int, int)\n./argcount.go:11:2: cannot use ... in call to non-variadic two\n./argcount.go:12:6: invalid operation: not enough arguments for len() (expected 1, found 0)\n./argcount.go:13:6: invalid operation: too many arguments for len(ns, ns) (expected 1, found 2)\n./argcount.go:14:2: invalid operation: invalid use of ... with built-in println\n./argcount.go:15:6: invalid operation: make([]int) expects 2 or 3 arguments; found 1\n./argcount.go:16:18: invalid argument: length and capacity swapped\n./argcount.go:17:2: invalid operation: cannot send to receive-only channel <-chan int recv (variable of type <-chan int)

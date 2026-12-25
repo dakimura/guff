@@ -176,8 +176,8 @@ fn check(src: &str) -> Vec<String> {
 #[test]
 fn expr_and_type_errors_render_the_operand() {
     let want = [
-        "19:6: cannot index f (value of type func() int)",
-        "20:6: cannot index x (variable of type int)",
+        "19:7: cannot index f (value of type func() int)",
+        "20:7: cannot index x (variable of type int)",
         "21:7: invalid operation: cannot indirect x (variable of type int)",
         "22:7: invalid operation: cannot indirect m (variable of int type MyInt)",
         "23:7: invalid operation: cannot indirect s (variable of struct type S)",

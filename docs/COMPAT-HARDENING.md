@@ -41202,7 +41202,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **残差**（変更前からある）
   - ~~SA4023 の `func() {} == nil`、S1034 の「related information」の行（grafana の `pkg/util/xorm` だけで約 40 件）が出ない。~~ 次項で解消。
   - vault の `builtin/logical/pki/metrics.go:189` の S1017 は余分。
-  - guff-types: `make(D, 0)` を、`D` の制約が `chan int | <-chan int` のとき型エラーにする。上流は通す。
+  - ~~guff-types: `make(D, 0)` を、`D` の制約が `chan int | <-chan int` のとき型エラーにする。上流は通す。~~ 2026-12-26 の「`make` の型引数」の項で解消。
 
 ### 2026-12-26 — staticcheck: パッケージ変数の初期化子を見る。関連行（related information）を出す
 - **欠陥 1（大きい方）**: SSA を読む staticcheck の check は、パッケージ変数の初期化子の中を 1 つも見ていなかった。`var cmd = &cobra.Command{Run: func(…) {…}}`、Ginkgo の `var _ = Describe(…)`、`var re = regexp.MustCompile("[")` の中身が丸ごと死角だった。
@@ -41250,3 +41250,18 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `staticcheck-pattern`（273 keys）。`else if` の中の `if` を呼び出しに置き換える修正は、上流でもコンパイルできない結果になる（fix tier の出力も同じ）。
 - **corpus**（127 repo、ST・QF 以外の全 check）: 3 repo で 1 行ずつ増えた（argo-rollouts と vault の S1033、kubernetes の S1036）。差が出たパッケージだけを上流 2.16.0 に渡し、全件一致した。
 - **費用**（`--no-cache`、staticcheck だけの config で gitea・prometheus、交互 3 回）: 命令数 +0.2〜0.3%、peak RSS は揺れの範囲。
+
+### 2026-12-26 — guff-types: `make` の型引数と、型エラーの位置
+- **欠陥 1**: `func f[D chan int | <-chan int]() D { return make(D, 0) }` を型エラー（`have different underlying types`）にしていた。パッケージが ill-typed になり、ほかの指摘が全部消えて typecheck 1 件だけになる。
+  - `builtin_make` が `commonUnder` を手書きしていて、channel の向きの調停が無かった。send・receive が使っている `common_under_cond` に寄せた。向きが逆の組は `conflicting directions`、要素型の違いは `different element types` と、文言もコンパイラと同じになる。
+- **欠陥 2**: ユーザーが見る typecheck の行はコンパイラ（types2）の出力なのに、go/types の位置で出していた。
+  - `not enough arguments in call to f` は `)` ではなく最後の引数（引数が無ければ呼び出しの先頭）。組み込み関数の引数個数、`...` の誤用、channel への send は、呼び出し・文の先頭。
+  - `cannot index n` は `n` ではなく `[`。
+  - スライス式で始まる式（`s[1:]`、`s[1:][0]`、`s[1:] + x`）は、どのエラーでも `[`。関数型で始まる式は `(`。types2 の `syntax.StartPos` にその 2 つの場合分けが無いため。`util::start_pos` をその移植にし、`Operand::pos` もそれを使う。
+  - 文言: `make` の引数個数は `invalid operation: make([]int) expects …`、`length and capacity swapped` は `invalid argument: ` 付き、`&f()` は `invalid operation: cannot take address of f() (value of type int)`。
+  - 同じ行で直前と同じ文言のエラーは 1 件に畳み、10 件の上限にも数えない（`base.ErrorfAt`）。
+- **測定**: 期待値はすべて go1.27.5 の `go build -gcflags=-e`。1 行の宣言を並べた `tests/compiler_positions.rs`（202 個）で位置と文言が一致。go/types の位置を書いていた既存の単体テストの期待値は、同じソースをコンパイラに通して 1 行ずつ確かめてから直した。
+- **golden**: `generic-make-chan-core`（20 keys。修正前は 20 件とも欠落。SSA を読む linter も通す）、`typecheck-arg-count`（1 issue に 9 エラー。修正前は 9 行とも不一致）、`typecheck-start-position`（同じく 9 エラー）。
+- **残差**（変更前からある。どれも型エラーの文言か位置だけ）
+  - 文言の中の式は go/types の `ExprString` で印字している。関数リテラルは `(func() literal)` ではなく `func() {…}`、struct 型のタグは残すのがコンパイラ。
+  - `invalid use of [...] array` は `[`、`len.x` は `.`、式の位置に書いた `<-chan int` は `chan` を指すのがコンパイラ。

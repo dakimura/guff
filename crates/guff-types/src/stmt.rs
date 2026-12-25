@@ -832,7 +832,7 @@ impl Checker {
             if dup {
                 let vs = self.operand_string_of(&v);
                 self.error(
-                    e.pos().0 as u32,
+                    crate::util::start_pos(e).0 as u32,
                     Code::DuplicateCase,
                     format!("duplicate case {} in expression switch", vs),
                 );
@@ -903,7 +903,7 @@ impl Checker {
                         None => "nil".to_string(),
                     };
                     self.error(
-                        e.pos().0 as u32,
+                        crate::util::start_pos(e).0 as u32,
                         Code::DuplicateCase,
                         format!("duplicate case {} in type switch", ts),
                     );
@@ -1083,7 +1083,7 @@ impl Checker {
                         // Upstream prints the expression `s.X`, not the operand.
                         let (xs, ts) = (expr_string(&s.x), self.type_str(xtyp));
                         self.error(
-                            s.x.pos().0 as u32,
+                            crate::util::start_pos(&s.x).0 as u32,
                             Code::NonNumericIncDec,
                             format!(
                                 "invalid operation: {}{} (non-numeric type {})",
@@ -1119,7 +1119,8 @@ impl Checker {
                 self.expr(&mut ch, &s.chan_);
                 self.generic_expr(&mut val, &s.value, None);
                 if ch.mode != OperandMode::Invalid && val.mode != OperandMode::Invalid {
-                    if let Some(elem) = self.chan_elem(s.arrow.0 as u32, &ch, false) {
+                    // types2 reports at the statement's start (go/types: the `<-`).
+                    if let Some(elem) = self.chan_elem(ch.pos() as u32, &ch, false) {
                         self.assignment(&mut val, Some(elem), "send");
                     }
                 }
@@ -1136,7 +1137,7 @@ impl Checker {
                 self.expr(&mut x, &s.cond);
                 if x.mode != OperandMode::Invalid && !self.all_boolean(x.typ) {
                     self.error(
-                        s.cond.pos().0 as u32,
+                        crate::util::start_pos(&s.cond).0 as u32,
                         Code::InvalidCond,
                         "non-boolean condition in if statement",
                     );
@@ -1167,7 +1168,7 @@ impl Checker {
                     self.expr(&mut x, cond);
                     if x.mode != OperandMode::Invalid && !self.all_boolean(x.typ) {
                         self.error(
-                            cond.pos().0 as u32,
+                            crate::util::start_pos(cond).0 as u32,
                             Code::InvalidCond,
                             "non-boolean condition in for statement",
                         );
@@ -1320,14 +1321,14 @@ impl Checker {
                     } else if k.is_none() && s.key.is_some() {
                         let xs = self.operand_string_of(&x);
                         self.error(
-                            s.key.as_ref().unwrap().pos().0 as u32,
+                            crate::util::start_pos(s.key.as_ref().unwrap()).0 as u32,
                             Code::InvalidIterVar,
                             format!("range over {} permits no iteration variables", xs),
                         );
                     } else if v.is_none() && s.value.is_some() {
                         let xs = self.operand_string_of(&x);
                         self.error(
-                            s.value.as_ref().unwrap().pos().0 as u32,
+                            crate::util::start_pos(s.value.as_ref().unwrap()).0 as u32,
                             Code::InvalidIterVar,
                             format!("range over {} permits only one iteration variable", xs),
                         );
@@ -1443,7 +1444,7 @@ impl Checker {
                                 if !is_integer(&self.types, typ) {
                                     let ts = self.type_str(typ);
                                     self.error(
-                                        lhs_e.pos().0 as u32,
+                                        crate::util::start_pos(lhs_e).0 as u32,
                                         Code::InvalidRangeExpr,
                                         format!("cannot use iteration variable of type {}", ts),
                                     );

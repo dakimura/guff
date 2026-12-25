@@ -28,6 +28,14 @@
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
     },
+    "golden-typecheck-arg-count": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "golden-typecheck-start-position": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
     "golden-typecheck-call-position": {
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
@@ -57,6 +65,14 @@
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
     },
     "fix-typecheck-instcycle-method": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-arg-count": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-start-position": {
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
     },

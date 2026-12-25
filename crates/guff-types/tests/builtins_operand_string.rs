@@ -4,7 +4,7 @@
 //! and the argument-count / `...` errors. Shapes: identifiers, selectors,
 //! calls, parenthesised expressions, untyped constants, nil, named types, and
 //! type parameters (whose type sets drive the close/clear/delete/append/copy
-//! causes). Expected lines are go1.27.1's go/types output.
+//! causes). Expected lines are go1.27.5's `go build -gcflags=-e` output.
 
 use guff::ast::File;
 use guff::parser::{parse_file, Mode};
@@ -237,14 +237,14 @@ fn builtin_errors_render_the_operand() {
         "111:13: len (built-in) must be called",
         "112:19: h() (no value) used as value",
         "113:13: h() (no value) used as value",
-        "114:10: invalid operation: not enough arguments for len() (expected 1, found 0)",
-        "115:14: invalid operation: too many arguments for len(1, 2) (expected 1, found 2)",
-        "116:18: invalid operation: too many arguments for close(ints, ints) (expected 1, found 2)",
-        "117:13: invalid operation: not enough arguments for append() (expected 1, found 0)",
-        "118:18: invalid operation: too many arguments for new(MyInt, 1) (expected 1, found 2)",
-        "119:10: invalid operation: not enough arguments for min() (expected 1, found 0)",
-        "123:14: invalid operation: invalid use of ... with built-in len",
-        "124:12: invalid operation: invalid use of ... with built-in close",
+        "114:6: invalid operation: not enough arguments for len() (expected 1, found 0)",
+        "115:6: invalid operation: too many arguments for len(1, 2) (expected 1, found 2)",
+        "116:2: invalid operation: too many arguments for close(ints, ints) (expected 1, found 2)",
+        "117:6: invalid operation: not enough arguments for append() (expected 1, found 0)",
+        "118:6: invalid operation: too many arguments for new(MyInt, 1) (expected 1, found 2)",
+        "119:6: invalid operation: not enough arguments for min() (expected 1, found 0)",
+        "123:6: invalid operation: invalid use of ... with built-in len",
+        "124:2: invalid operation: invalid use of ... with built-in close",
     ];
     for (i, (g, w)) in got.iter().zip(want.iter()).enumerate() {
         if g != w {

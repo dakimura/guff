@@ -24,6 +24,7 @@
 //! - `record` / `hasCallOrRecv` are omitted (Info recording deferred, §18b).
 
 use guff::ast::{Expr, IndexExpr, SliceExpr};
+use guff::position::Pos;
 use guff_constant::{int64_val, sign, string_val, Kind, Value};
 use guff_types_errors::Code;
 
@@ -84,7 +85,7 @@ impl Checker {
     fn index_type_param<'a>(
         &mut self,
         x: &mut Operand<'a>,
-        ex: &'a Expr,
+        lbrack: Pos,
         indices: &'a [Expr],
         t: TypeId,
     ) -> bool {
@@ -175,7 +176,7 @@ impl Checker {
             _ => {
                 let xs = self.operand_string_of(x);
                 self.error(
-                    ex.pos().0 as u32,
+                    lbrack.0 as u32,
                     Code::NonIndexableOperand,
                     format!("cannot index {}", xs),
                 );
@@ -246,7 +247,7 @@ impl Checker {
                 None => {
                     let xs = self.operand_string_of(x);
                     self.error(
-                        e.x.pos().0 as u32,
+                        crate::util::start_pos(&e.x).0 as u32,
                         Code::NonSliceableOperand,
                         format!("cannot slice {}: no specific type in {}", xs, self.type_str(t)),
                     );
@@ -274,7 +275,7 @@ impl Checker {
                         let cts = ct.map(|c| self.type_str(c)).unwrap_or_default();
                         let ts = tt.map(|c| self.type_str(c)).unwrap_or_default();
                         self.error(
-                            e.x.pos().0 as u32,
+                            crate::util::start_pos(&e.x).0 as u32,
                             Code::NonSliceableOperand,
                             format!("cannot slice {}: {} and {} have different underlying types", xs, cts, ts),
                         );
@@ -287,7 +288,7 @@ impl Checker {
         if cu.is_none() {
             let xs = self.operand_string_of(x);
             self.error(
-                e.x.pos().0 as u32,
+                crate::util::start_pos(&e.x).0 as u32,
                 Code::NonSliceableOperand,
                 format!("cannot slice {}: no specific type in {}", xs, self.type_str(t)),
             );
@@ -310,7 +311,7 @@ impl Checker {
     ///
     /// Equivalent to `Checker.indexExpr` (chunk-28 subset, chunk-71 func inst).
     pub fn index_expr<'a>(&mut self, x: &mut Operand<'a>, e: &'a IndexExpr) -> bool {
-        self.indexed_expr(x, &e.x, std::slice::from_ref(&*e.index))
+        self.indexed_expr(x, &e.x, e.lbrack, std::slice::from_ref(&*e.index))
     }
 
     /// [`Checker::index_expr`] over Go's `indexedExpr`: `ex[indices...]`,
@@ -320,11 +321,14 @@ impl Checker {
     /// `IndexListExpr` reaches ordinary indexing too; `singleIndex` reports
     /// it there.
     ///
+    /// `lbrack` is the `[`, where types2 reports `cannot index x`.
+    ///
     /// Equivalent to `Checker.indexExpr` with go/types' `unpackIndexedExpr`.
     pub fn indexed_expr<'a>(
         &mut self,
         x: &mut Operand<'a>,
         ex: &'a Expr,
+        lbrack: Pos,
         indices: &'a [Expr],
     ) -> bool {
         self.raw_expr_or_type(x, ex, true);
@@ -376,16 +380,16 @@ impl Checker {
             _ => {}
         }
 
-        self.index_value(x, ex, indices)
+        self.index_value(x, lbrack, indices)
     }
 
     /// The ordinary-indexing half of `Checker.indexExpr`, for an operand `x`
-    /// (already evaluated from `ex`) that is neither invalid, a type, nor a
+    /// (already evaluated) that is neither invalid, a type, nor a
     /// generic function value.
     pub(crate) fn index_value<'a>(
         &mut self,
         x: &mut Operand<'a>,
-        ex: &'a Expr,
+        lbrack: Pos,
         indices: &'a [Expr],
     ) -> bool {
         let xtyp = x.typ.unwrap_or_else(|| self.invalid_type());
@@ -414,7 +418,7 @@ impl Checker {
         // type set is, and they agree on the element (and, for maps, the key)
         // type — `func Head[S ~[]E, E any](s S) E { return s[0] }`.
         if is_type_param(&self.types, xtyp) {
-            return self.index_type_param(x, ex, indices, xtyp);
+            return self.index_type_param(x, lbrack, indices, xtyp);
         }
 
         // Classify the operand's underlying type (snapshot before mutating).
@@ -472,7 +476,7 @@ impl Checker {
                 if x.mode == OperandMode::Builtin || is_valid(&self.types, under) {
                     let xs = self.operand_string_of(x);
                     self.error(
-                        ex.pos().0 as u32,
+                        lbrack.0 as u32,
                         Code::NonIndexableOperand,
                         format!("cannot index {}", xs),
                     );
@@ -598,7 +602,7 @@ impl Checker {
                 if x.mode != OperandMode::Variable {
                     let xs = self.operand_string_of(x);
                     self.error(
-                        e.x.pos().0 as u32,
+                        crate::util::start_pos(&e.x).0 as u32,
                         Code::NonSliceableOperand,
                         format!("cannot slice unaddressable value {}", xs),
                     );
@@ -629,7 +633,7 @@ impl Checker {
         if !valid {
             let xs = self.operand_string_of(x);
             self.error(
-                e.x.pos().0 as u32,
+                crate::util::start_pos(&e.x).0 as u32,
                 Code::NonSliceableOperand,
                 format!("cannot slice {}", xs),
             );
@@ -667,7 +671,7 @@ impl Checker {
             if x_i > 0 {
                 for (j, &y) in ind[i + 1..].iter().enumerate() {
                     if y >= 0 && y < x_i {
-                        let at = exprs[i + 1 + j].map(|x| x.pos().0 as u32).unwrap_or(0);
+                        let at = exprs[i + 1 + j].map(|x| crate::util::start_pos(x).0 as u32).unwrap_or(0);
                         self.error(
                             at,
                             Code::SwappedSliceIndices,
@@ -701,7 +705,7 @@ impl Checker {
                 let (val, _) = int64_val(v);
                 if max >= 0 && val >= max {
                     self.error(
-                        index.pos().0 as u32,
+                        crate::util::start_pos(index).0 as u32,
                         Code::InvalidIndex,
                         format!("invalid argument: index {} out of bounds [0:{}]", val, max),
                     );
