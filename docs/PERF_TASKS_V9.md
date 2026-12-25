@@ -4491,6 +4491,39 @@ V9-122 のあとも、graph が要るパッケージでは `all_functions`（gos
 
 **見つけた既存の差（未着手、main も同じ）**: 上流 2.16.0 が出す G702 を、guff が次の 2 つの形で落とします。(1) ローカル型の値を `append(s, x)`（`s` は `[]any`）だけで箱詰めする。`any(x)` なら出るので、append の引数が interface への変換にならないためと見ていますが、コードは未確認です。(2) よその `struct{ *Mid }` で、`Mid` が interface を埋め込む。値の埋め込み `struct{ Mid }` なら出ます。原因は未調査です。
 
+### V9-124 — unparam の到達集合は、答えが要るパッケージでだけ計算する（**完了 / 2026-12-26。cert-manager で instructions −6%（unparam だけ）・−4%（repo config）、CPU −9%・−6%。gitea・cluster-api・k9s・loki は unparam だけで instructions −1.2〜−1.5%**）
+
+unparam は上流の `ssautil.AllFunctions` に当たる集合を `all_functions_reach` で計算します。使い道は 2 つだけです。
+
+- `$thunk`・`$bound`・instantiation wrapper のうち、どれを数えるか。
+- このパッケージの generic 型のメソッドのうち、instance のメソッド集合から届くのはどれか（`Reach::instance_methods`）。
+
+これを全パッケージで計算していました。費用の大半は、箱詰めされた型から型の閉包を歩く部分です。依存の型が大きいほど重くなります。
+
+**直し方**:
+
+1. 先に IR から、本体がこのパッケージの関数を指す wrapper を集めます（`names_package_func`。`find_function` と同じく `$thunk`／`$bound` は中を見る）。それ以外の wrapper（`wg.Done`、`slices.Sort[[]int]`、interface の method value）は、unparam が調べる関数について何も言いません。1 つも無く、メソッドを持つ generic 型の宣言も無ければ、歩かずに終わります。
+2. 歩くときも、型引数の無いよそのパッケージの Named には降りません。import は循環しないので、その先にこのパッケージの型はありません。型引数があるとき（`atomic.Pointer[u]`）は降ります。
+
+**実測**（release 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall |
+|---|---|---|---|---|
+| cert-manager（unparam だけ） | 41.09G → 38.71G（−5.8%） | −8.5% | 3.89s → 3.54s | 1.13s → 1.10s |
+| cert-manager（repo） | 65.97G → 63.59G（−3.6%） | −5.9% | 7.13s → 6.68s | 1.49s → 1.43s |
+| gitea（unparam だけ） | 72.94G → 71.97G（−1.3%） | −1.9% | −2.3% | +0.4% |
+| gitea（repo） | 121.79G → 120.47G（−1.1%） | −1.3% | −1.0% | −0.7% |
+| cluster-api（unparam だけ） | 47.83G → 47.24G（−1.2%） | −3.1% | −3.4% | −2.3% |
+| cluster-api（repo） | 94.72G → 94.10G（−0.7%） | −1.1% | −1.4% | −1.0% |
+| k9s（unparam だけ） | 52.47G → 51.70G（−1.5%） | −4.0% | −2.2% | +0.3% |
+| loki（unparam だけ） | 110.74G → 109.18G（−1.4%） | −2.2% | −2.2% | +0.7% |
+
+peak RSS は ±3% で、差とは言えません。wall も cert-manager 以外は揺れの範囲です。
+
+**同一性**: corpus 127 repo、unparam だけ・`uniq-by-line: false` で 6,366 行が main と一致。乱数の Go パッケージ 1,600 個（wrapper・generic・よその型・箱詰め・到達しない場所の組み合わせ）でも 16,100 件が main と一致しました。golden `unparam-reachgate`（10 件、上流 2.16.0）と単体テスト `unparam_skips_the_reach_walk_only_when_nothing_depends_on_it` を足しました。飛ばす側と歩く側を、パッケージ単位で 1 つずつ置いています。
+
+**見つけた既存の差（main も同じ）**: 乱数では上流の 16,172 件のうち 72 件を落とします（余分は 0）。見た 1 件は、`atomic.Pointer[dep.Phantom[u]]` のように使われない型引数の中にある `u` を到達とみなすためでした。`all_functions_reach` のコメントにある、黙る側への近似です。残りの形は分類していません。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

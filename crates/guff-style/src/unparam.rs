@@ -2683,26 +2683,68 @@ fn package_funcs(
     dead: Option<&DeadView<'_>>,
 ) -> (Vec<guff_ssa::ids::FuncId>, HashSet<guff_ssa::ids::FuncId>) {
     let prog = &ir.prog;
+    let mut out: Vec<guff_ssa::ids::FuncId> = Vec::new();
+    let mut wrappers: Vec<guff_ssa::ids::FuncId> = Vec::new();
+    for (fid, f) in prog.functions.iter() {
+        if f.pkg == Some(ir.pkg) {
+            out.push(fid);
+        } else if f.pkg.is_none()
+            && (is_method_wrapper(&f.name) || is_instantiation_wrapper(f))
+            && names_package_func(ir, f)
+        {
+            wrappers.push(fid);
+        }
+    }
+    // The walk answers two questions: which of `wrappers` count, and which
+    // methods of this package's generic types an instance's method set reaches.
+    // Most packages have neither, and then there is nothing to ask.
+    if wrappers.is_empty() && !declares_generic_methods(ir) {
+        return (out, HashSet::new());
+    }
     let reach = all_functions_reach(ir, dead);
-    let mut out: Vec<guff_ssa::ids::FuncId> = prog
-        .functions
-        .iter()
-        .filter(|(_, f)| f.pkg == Some(ir.pkg))
-        .map(|(fid, _)| fid)
-        .collect();
-    let mut wrappers: Vec<_> = reach
-        .funcs
-        .into_iter()
-        .filter(|&w| {
-            let wf = prog.functions.get(w);
-            wf.pkg.is_none()
-                && (is_method_wrapper(&wf.name) || is_instantiation_wrapper(wf))
-                && !wf.blocks.is_empty()
-        })
-        .collect();
-    wrappers.sort_unstable_by_key(|&w| guff_ssa::arena::ArenaId::index(w));
-    out.extend(wrappers);
+    out.extend(wrappers.into_iter().filter(|w| reach.funcs.contains(w)));
     (out, reach.instance_methods)
+}
+
+/// Whether the body of wrapper `f` names a function of this package, directly
+/// or through a `$thunk` / `$bound` that stands for one ([`find_function`]).
+///
+/// Only such a wrapper can say anything about a function unparam checks. The
+/// rest — `wg.Done` as a value, `slices.Sort[[]int]`, a method value of an
+/// interface — call something declared elsewhere, or nothing static at all.
+fn names_package_func(ir: &buildir::BuildIrResult, f: &guff_ssa::function::Function) -> bool {
+    use guff_ssa::instr::InstrData;
+    use guff_ssa::value::Value;
+
+    let prog = &ir.prog;
+    let local = |fid: guff_ssa::ids::FuncId| {
+        let here = |fid| prog.functions.get(fid).pkg == Some(ir.pkg);
+        here(fid) || unwrap_method_wrapper(prog, fid).is_some_and(here)
+    };
+    f.live_blocks().flat_map(|(_, block)| &block.instrs).any(|&iid| {
+        let instr = f.instrs.get(iid);
+        let mut found = matches!(instr, InstrData::MakeClosure(mc) if local(mc.fn_));
+        instr.for_each_operand(|v| {
+            if let Value::Function(callee) = v {
+                found = found || local(*callee);
+            }
+        });
+        found
+    })
+}
+
+/// Whether this package declares a generic type with methods, without which
+/// [`Reach::instance_methods`] is empty.
+fn declares_generic_methods(ir: &buildir::BuildIrResult) -> bool {
+    let ta = &ir.prog.type_arena;
+    ir.prog.packages.get(ir.pkg).members.values().any(|mem| {
+        let guff_ssa::member::MemberData::Type(t) = *mem else {
+            return false;
+        };
+        matches!(ta.get(t), guff_types::arena::TypeData::Named(n)
+            if n.type_params().is_some_and(|p| !p.list().is_empty()))
+            && guff_types::named::named_num_methods(ta, t) > 0
+    })
 }
 
 /// go/ssa's instantiation wrapper of a generic function or method (`g[int]`,
@@ -2747,6 +2789,15 @@ fn all_functions_reach(
     let prog = &ir.prog;
     let ta = &prog.type_arena;
     let oa = &prog.object_arena;
+    // A type of another package without type arguments: imports are acyclic, so
+    // nothing it is made of — fields, embedded types, method signatures — can be
+    // declared here, and neither it nor what hangs off it has a method in
+    // `method_fn`. (`Box[inner]` from elsewhere can hold a type of ours.)
+    let here = prog.packages.get(ir.pkg).type_pkg();
+    let is_foreign = |t: guff_types::TypeId| {
+        matches!(ta.get(t), TypeData::Named(n) if n.obj().pkg(oa) != Some(here))
+            && guff_types::named::named_type_args(ta, t).is_none_or(|a| a.len() == 0)
+    };
     // This package's methods, by their `Func` object. A method of another
     // package has no body in this program, so it reaches nothing.
     let mut method_fn: HashMap<guff_types::ObjectId, guff_ssa::ids::FuncId> = HashMap::new();
@@ -2845,6 +2896,7 @@ fn all_functions_reach(
                 continue;
             }
             match ta.get(t) {
+                TypeData::Named(_) if is_foreign(t) => {}
                 TypeData::Named(_) => {
                     if !skip {
                         // A boxed `G[T]` in a generic body is no runtime type
@@ -2930,6 +2982,7 @@ fn all_functions_reach(
             _ => t,
         };
         if !matches!(ta.get(t), TypeData::Named(_))
+            || is_foreign(t)
             || seen_types.contains(&(t, true))
             || !seen_types.insert((t, wrapped))
         {
