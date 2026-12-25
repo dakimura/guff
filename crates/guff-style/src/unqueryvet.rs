@@ -92,7 +92,7 @@ fn normalize_sql_query(raw: &str) -> String {
 
 fn matches_allowed(query: &str, patterns: &[String]) -> bool {
     for p in patterns {
-        if let Ok(re) = Regex::new(p) {
+        if let Ok(re) = guff_analysis::regex_cache::cached_regex(p) {
             if re.is_match(query) {
                 return true;
             }

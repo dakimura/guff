@@ -1404,7 +1404,7 @@ impl G101Rt {
         // An invalid user pattern falls back to the upstream default rather
         // than killing the run; upstream would panic in `regexp.MustCompile`,
         // but a linter that still reports the other 30 rules is more useful.
-        let name_pattern = Regex::new(&opts.pattern)
+        let name_pattern = guff_analysis::regex_cache::cached_regex(&opts.pattern)
             .unwrap_or_else(|_| Regex::new(G101_NAME_PATTERN).expect("G101 default name pattern"));
         Self {
             name_pattern,
@@ -5593,7 +5593,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     };
     // As for G101, an invalid pattern falls back to the default; upstream dies.
     let g111 = enabled.contains("G111").then(|| {
-        Regex::new(&opts.g111.pattern)
+        guff_analysis::regex_cache::cached_regex(&opts.g111.pattern)
             .unwrap_or_else(|_| Regex::new(G111_PATTERN).expect("G111 default pattern"))
     });
     let mut visits = VisitNodes::new(pending.len());

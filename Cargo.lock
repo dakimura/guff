@@ -414,6 +414,7 @@ dependencies = [
  "guff-ssa",
  "guff-types",
  "memchr",
+ "regex",
  "rustc-hash",
  "serde",
  "serde_json",

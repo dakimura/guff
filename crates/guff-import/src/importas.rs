@@ -62,7 +62,7 @@ fn go_style_replacement(alias: &str) -> String {
 
 impl CompiledRule {
     fn compile(a: &ImportasAlias) -> Option<Self> {
-        let re = Regex::new(&format!("^{}$", a.pkg)).ok()?;
+        let re = guff_analysis::regex_cache::cached_regex(&format!("^{}$", a.pkg)).ok()?;
         Some(Self {
             re,
             alias: go_style_replacement(&a.alias),

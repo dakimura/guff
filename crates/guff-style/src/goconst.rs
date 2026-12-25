@@ -89,7 +89,7 @@ fn compile_ignore_strings(patterns: &[String]) -> Option<Regex> {
             continue;
         }
         // Validate each pattern individually so one bad entry doesn't drop all.
-        if Regex::new(p).is_err() {
+        if guff_analysis::regex_cache::cached_regex(p).is_err() {
             continue;
         }
         parts.push(format!("({p})"));
@@ -97,7 +97,7 @@ fn compile_ignore_strings(patterns: &[String]) -> Option<Regex> {
     if parts.is_empty() {
         return None;
     }
-    Regex::new(&parts.join("|")).ok()
+    guff_analysis::regex_cache::cached_regex(&parts.join("|")).ok()
 }
 
 /// The run's state: `Parser` and `treeVisitor` in one.

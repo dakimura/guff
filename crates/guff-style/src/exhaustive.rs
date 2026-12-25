@@ -742,7 +742,7 @@ struct Patterns {
 
 impl Patterns {
     fn new(options: &ExhaustiveOptions) -> Self {
-        let compile = |v: &[String]| v.iter().filter_map(|p| Regex::new(p).ok()).collect();
+        let compile = |v: &[String]| v.iter().filter_map(|p| guff_analysis::regex_cache::cached_regex(p).ok()).collect();
         Self {
             only_types: compile(&options.only_types),
             ignore_types: compile(&options.ignore_types),

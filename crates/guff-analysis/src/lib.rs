@@ -22,6 +22,7 @@ mod pass;
 mod pattern_match;
 pub mod passes;
 pub mod refactor;
+pub mod regex_cache;
 pub mod satisfy;
 mod settings;
 pub mod typesinternal;

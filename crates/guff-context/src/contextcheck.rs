@@ -33,6 +33,7 @@ use guff_ssa::value::Value;
 use guff_types::alias::unalias_readonly;
 use guff_types::arena::{ObjectData, TypeData};
 use guff_types::predicates::identical;
+use guff_types::scope::lookup as scope_lookup;
 use guff_types::signature::{signature_params, signature_recv, signature_results};
 use guff_types::tuple::{tuple_at, tuple_len};
 use guff_types::TypeId;
@@ -1073,35 +1074,32 @@ impl<'a> Runner<'a> {
     }
 }
 
-fn find_named_type(prog: &Program, pkg_path: &str, name: &str) -> Option<TypeId> {
-    for oid in prog.object_arena.ids() {
-        let ObjectData::TypeName(tn) = prog.object_arena.get(oid) else {
-            continue;
-        };
-        if tn.name() != name {
-            continue;
-        }
-        let Some(pkg) = oid.pkg(&prog.object_arena) else {
-            continue;
-        };
-        if prog.package_arena.get(pkg).path() != pkg_path {
+/// The type `name` declares at the top level of the package `pkg_path`, among
+/// the packages this one can see.
+///
+/// The ids are the ones buildir's program uses: it is built from a snapshot of
+/// these arenas.
+fn find_named_type(pass: &Pass<'_>, pkg_path: &str, name: &str) -> Option<TypeId> {
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    for i in 0..artifacts.packages.len() {
+        let pkg = artifacts.packages.get(artifacts.packages.id_at(i));
+        if pkg.path() != pkg_path {
             continue;
         }
-        return tn.typ();
+        let Some(oid) = scope_lookup(&artifacts.scopes, pkg.scope(), name) else {
+            continue;
+        };
+        if let ObjectData::TypeName(tn) = artifacts.objects.get(oid) {
+            return tn.typ();
+        }
     }
     None
 }
 
-fn collect_http_types(prog: &Program) -> (Vec<TypeId>, Vec<TypeId>) {
-    let mut res = Vec::new();
-    let mut req = Vec::new();
-    if let Some(t) = find_named_type(prog, HTTP_PKG, HTTP_RES) {
-        res.push(t);
-    }
-    if let Some(t) = find_named_type(prog, HTTP_PKG, HTTP_REQ) {
-        req.push(t);
-    }
-    (res, req)
+fn collect_http_types(pass: &Pass<'_>) -> (Vec<TypeId>, Vec<TypeId>) {
+    let res = find_named_type(pass, HTTP_PKG, HTTP_RES);
+    let req = find_named_type(pass, HTTP_PKG, HTTP_REQ);
+    (res.into_iter().collect(), req.into_iter().collect())
 }
 
 /// Upstream `nolintRe` is `^//\s?nolint:` — the slashes, **at most one**
@@ -1146,7 +1144,7 @@ fn collect_doc_flags(pass: &Pass<'_>) -> HashMap<i64, DocFlags> {
                 None => continue,
             },
         };
-        if !std::str::from_utf8(src).is_ok_and(|t| t.contains("contextcheck")) {
+        if memchr::memmem::find(src, b"contextcheck").is_none() || std::str::from_utf8(src).is_err() {
             continue;
         }
         let name = pkg
@@ -1214,10 +1212,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             .result_of::<BuildIrResult>(buildir::analyzer())
             .ok_or_else(|| "contextcheck requires buildir analyzer".to_string())?;
 
-        let Some(ctx_typ) = find_named_type(&ir.prog, CTX_PKG, CTX_NAME) else {
+        let Some(ctx_typ) = find_named_type(pass, CTX_PKG, CTX_NAME) else {
             return Ok(None);
         };
-        let (http_res, http_req) = collect_http_types(&ir.prog);
+        let (http_res, http_req) = collect_http_types(pass);
 
         let type_pkg = pass
             .pkg()

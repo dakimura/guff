@@ -1,0 +1,21 @@
+# Golden case: testableexamples-comment-shapes.
+#
+# The comments come from a scan of the file's bytes, grouped as go/parser
+# groups them, and only when the file declares an example. The fixtures cover
+# trailing, block, nested, one-line and CRLF output comments, comments that are
+# not the last group of the body, and a test file with no example at all.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - testableexamples
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
