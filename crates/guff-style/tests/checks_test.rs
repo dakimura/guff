@@ -11268,6 +11268,38 @@ fn unparam_walks_only_the_wrappers_all_functions_reaches() {
     );
 }
 
+/// The `AllFunctions` walk is skipped for a package where nothing could depend
+/// on it. Each fixture here is a package of its own, since that is what the
+/// decision is made on: wrappers of foreign or interface methods only (skip),
+/// a `$thunk` that reaches a method through an instantiation wrapper, generic
+/// functions only, and an instance's method set with no wrapper in the IR at
+/// all (walk). Pinned against golangci-lint 2.16.0, with the foreign generic
+/// types that hold a local one, by `compat/golden/cases/unparam-reachgate`.
+#[test]
+fn unparam_skips_the_reach_walk_only_when_nothing_depends_on_it() {
+    let run = |name: &str| {
+        let pkg = support::typecheck_fixture(
+            "unparam",
+            &format!("example.com/unparam/reachgate/{name}"),
+            &format!("reachgate/{name}/{name}.go"),
+        );
+        let mut got: Vec<String> =
+            support::run_analyzer(unparam(), &pkg).iter().map(|m| m.to_string()).collect();
+        got.sort_unstable();
+        got
+    };
+    assert_eq!(run("invoke"), ["(t).m - a always receives 1"]);
+    assert_eq!(
+        run("twostep"),
+        [
+            "(g[T]).none - result 0 (error) is always nil",
+            "(g[T]).unreached - result 0 (error) is always nil",
+        ]
+    );
+    assert_eq!(run("genericfunc"), ["unreached - result 0 (error) is always nil"]);
+    assert_eq!(run("instonly"), ["(h[T]).helper - result 0 (error) is always nil"]);
+}
+
 /// Methods of a generic type reached through an instance's method set (`G[int]`
 /// boxed into `any`, as a field of a boxed struct, embedded in an exported
 /// type) are walked upstream through their instantiation wrappers, `return
