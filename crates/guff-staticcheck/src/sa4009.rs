@@ -58,7 +58,7 @@ fn body_assigns_to(pass: &Pass<'_>, body: &BlockStmt, obj: ObjectId) -> Option<u
 /// exactly like the `find_map` it replaces.
 fn build_param_index(ir: &buildir::BuildIrResult) -> FxHashMap<ObjectId, (FuncId, ParamId)> {
     let mut index = FxHashMap::default();
-    for &fid in ir.src_funcs_with_methods() {
+    for &fid in ir.ir_src_funcs() {
         for (pid, p) in ir.prog.functions.get(fid).params.iter() {
             if let Some(obj) = p.object {
                 index.entry(obj).or_insert((fid, pid));

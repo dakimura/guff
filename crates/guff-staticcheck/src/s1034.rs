@@ -11,7 +11,7 @@ use guff_analysis::code::object_of;
 use guff_analysis::code;
 use guff_analysis::passes::inspect;
 use guff_analysis::{
-    AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
+    AnalysisResult, Analyzer, Diagnostic, Pass, RelatedInformation, RunError, RunFn, SuggestedFix, TextEdit,
 };
 
 use crate::render::render_node;
@@ -22,23 +22,17 @@ fn type_of_expr(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
         .and_then(|info| info.types.get(&expr.id()).map(|tv| tv.typ))
 }
 
+/// `types.Identical`. The clone of the arena is only for two ids: the common
+/// case, a type spelled twice, is one.
 fn types_equal(pass: &Pass<'_>, a: TypeId, b: TypeId) -> bool {
+    if a == b {
+        return true;
+    }
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
         return false;
     };
-    guff_types::typestring::type_string(
-        &artifacts.types,
-        &artifacts.objects,
-        &artifacts.packages,
-        a,
-        None,
-    ) == guff_types::typestring::type_string(
-        &artifacts.types,
-        &artifacts.objects,
-        &artifacts.packages,
-        b,
-        None,
-    )
+    let mut types = artifacts.types.clone();
+    guff_types::predicates::identical(&mut types, &artifacts.objects, &artifacts.packages, a, b)
 }
 
 /// Collect type assertions in `clause` that re-assert the switch tag `x` to the
@@ -117,22 +111,19 @@ fn type_switch_guard<'a>(
     let Expr::TypeAssertExpr(ta) = &es.x else {
         return None;
     };
-    match &*ta.x {
+    // The pattern sees through parentheses; the offenders' `X.(*ast.Ident)`
+    // does not.
+    match code::unparen(&ta.x) {
         Expr::Ident(id) => Some((id, &es.x)),
         _ => None,
     }
 }
 
-/// The diagnostic and, when upstream would offer one, its edits.
-///
 /// A clause holding an unrelated assertion contributes no offenders *and*
 /// blocks the fix for the whole switch: upstream reports it, because the other
 /// clauses still have eliminable assertions, but rewriting only some of them
 /// would leave the guard bound to a name the untouched ones do not use.
-fn check_type_switch(
-    pass: &Pass<'_>,
-    stmt: &TypeSwitchStmt,
-) -> Option<(u32, String, Option<Vec<TextEdit>>)> {
+fn check_type_switch(pass: &Pass<'_>, stmt: &TypeSwitchStmt) -> Option<Diagnostic> {
     let (ident, guard) = type_switch_guard(stmt)?;
     let x = object_of(pass, ident)?;
     let mut offenders: Vec<TextEdit> = Vec::new();
@@ -157,23 +148,33 @@ fn check_type_switch(
         "assigning the result of this type assertion to a variable (switch {} := {}.(type)) could eliminate type assertions in switch cases",
         ident.name, ident.name
     );
+    let related = offenders
+        .iter()
+        .map(|o| RelatedInformation {
+            pos: o.pos,
+            end: o.end,
+            message: "could eliminate this type assertion".into(),
+        })
+        .collect();
     // Upstream reports the guard (`i.(type)`), not the `switch` keyword.
     let pos = guard.pos().0 as u32;
-    let edits = if can_fix {
-        render_node(pass, guard).map(|g| {
-            let mut edits = vec![TextEdit {
-                pos,
-                end: guard.end().0 as u32,
-                new_text: format!("{} := {g}", ident.name),
-                empty_non_nil: false,
-            }];
-            edits.extend(offenders);
-            edits
-        })
-    } else {
-        None
-    };
-    Some((pos, message, edits))
+    let fix = can_fix.then(|| render_node(pass, guard)).flatten().map(|g| {
+        let mut text_edits = vec![TextEdit {
+            pos,
+            end: guard.end().0 as u32,
+            new_text: format!("{} := {g}", ident.name),
+            empty_non_nil: false,
+        }];
+        text_edits.extend(offenders);
+        SuggestedFix { message: "Simplify type switch".into(), text_edits }
+    });
+    Some(Diagnostic {
+        pos,
+        message,
+        related,
+        suggested_fixes: fix.into_iter().collect(),
+        ..Diagnostic::default()
+    })
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -182,33 +183,18 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .ok_or_else(|| "S1034 requires inspect analyzer".to_string())?
         .clone();
 
-    let mut pending: Vec<(u32, String, Option<Vec<TextEdit>>)> = Vec::new();
+    let mut pending: Vec<Diagnostic> = Vec::new();
     inspect.preorder_typed(node_mask!(TypeSwitchStmt), pass.files(), |node| {
         let NodeRef::TypeSwitchStmt(stmt) = node else {
             return;
         };
-        if let Some(found) = check_type_switch(pass, stmt) {
-            pending.push(found);
-        }
+        pending.extend(check_type_switch(pass, stmt));
     });
 
-    for (pos, message, edits) in pending {
-        let Some(edits) = edits else {
-            pass.report_unless_generated(pos, message);
-            continue;
-        };
-        if code::is_generated_file_at(pass, pos) {
-            continue;
+    for d in pending {
+        if !code::is_generated_file_at(pass, d.pos) {
+            pass.report(d);
         }
-        pass.report(Diagnostic {
-            pos,
-            message,
-            suggested_fixes: vec![SuggestedFix {
-                message: "Simplify type switch".into(),
-                text_edits: edits,
-            }],
-            ..Diagnostic::default()
-        });
     }
     Ok(None)
 }

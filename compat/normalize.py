@@ -125,7 +125,22 @@ _ERRCHECK_EQUIV = {
 }
 
 
+# SA9007 calls `os.TempDir()` and friends in the linter's own process and puts
+# the result in its related row, so the text depends on who runs it: a golden
+# written on one machine names a directory no other machine has.
+_SA9007_EXAMPLE = re.compile(
+    r"^(SA9007\(related information\): this call to os\.\w+ returns the user's \w+ directory), for example .*$",
+    re.S,
+)
+
+
+def strip_machine_dir(text: str) -> str:
+    """Replace the example directory of an SA9007 related row."""
+    return _SA9007_EXAMPLE.sub(r"\1, for example <dir>", text)
+
+
 def normalize_message(linter: str, text: str) -> str:
+    text = strip_machine_dir(text or "")
     # Collapse whitespace so multiline staticcheck / regex dumps stay one key.
     t = re.sub(r"\s+", " ", (text or "").strip())
     if linter == "errcheck":
@@ -176,31 +191,15 @@ def issue_key(issue: dict, root: str) -> str:
 # three checks and emitted none of it, and nothing could see that.
 #
 # The rows are compared now. These are the checks still excluded, each for a
-# measured reason (COMPAT-HARDENING §4, 2026-09-08):
+# measured reason (COMPAT-HARDENING §4, 2026-09-08 and 2026-12-26):
 #
-#   * `SA4031` / `SA5011` — guff *does* emit, at the wrong column. The position
-#     comes from a guff-ssa instruction, which records the `(` of the call or
-#     the `==` of the comparison where go/ssa records the expression's start.
-#     Fixing it is an SSA position-fidelity change, not a choice of AST node.
-#   * `S1034` / `SA2002` / `SA4023` / `SA9007` / `SA9008` / `grouper` — no
-#     related information is built at all; each needs its own port.
+#   * `grouper` — no related information is built at all; it needs its own port.
 #
 # This set only shrinks. A check that starts matching comes out of it, and one
 # that never modelled related info was never in the comparison to begin with —
 # so removing a name here is a tightening, and adding one needs a measurement
 # in §4 saying why.
-RELATED_NOT_MODELLED = frozenset(
-    {
-        "S1034",
-        "SA2002",
-        "SA4023",
-        "SA4031",
-        "SA5011",
-        "SA9007",
-        "SA9008",
-        "grouper",
-    }
-)
+RELATED_NOT_MODELLED = frozenset({"grouper"})
 
 _RELATED_RE = re.compile(r"^(\S+)\(related information\)")
 

@@ -270,6 +270,7 @@ sa2000/shapes/shapes.go:157:3:staticcheck::SA2000: should call wg.Add(n) before 
 sa2000/shapes/shapes.go:164:3:staticcheck::SA2000: should call h.wg.Add(1) before starting the goroutine to avoid a race
 sa2001/bad/bad.go:8:2:staticcheck::SA2001: empty critical section
 sa2002/bad/bad.go:6:2:staticcheck::SA2002: the goroutine calls T.Fatal, which must be called in the same goroutine as the test
+sa2002/bad/bad.go:7:3:staticcheck::SA2002(related information): call to T.Fatal
 sa2003/bad/bad.go:8:2:staticcheck::SA2003: deferring Lock right after having locked already; did you mean to defer Unlock?
 sa3001/bad/bad.go:6:2:staticcheck::SA3001: should not assign to b.N
 sa4000/bad/bad.go:4:9:staticcheck::SA4000: identical expressions on the left and right side of the '==' operator
@@ -444,21 +445,34 @@ sa4021/bad/bad.go:4:9:staticcheck::SA4021: x = append(y) is equivalent to x = y
 sa4021/ok/ok.go:4:5:staticcheck::SA4006: this value of s is never used
 sa4022/bad/bad.go:5:6:staticcheck::SA4022: the address of a variable cannot be nil
 sa4022/ok/ok.go:4:5:staticcheck::SA9003: empty branch
+sa4023/bad/bad.go:4:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:5:2:staticcheck::S1021: should merge variable declaration with assignment on next line
 sa4023/bad/bad.go:7:6:staticcheck::SA4023: this comparison is never true
+sa4023/bad/bad.go:23:17:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:24:9:staticcheck::SA4023: this comparison is always true
 sa4023/bad/bad.go:29:2:staticcheck::S1021: should merge variable declaration with assignment on next line
+sa4023/bad/bad.go:30:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:31:9:staticcheck::SA4023: this comparison is always true
+sa4023/bad/bad.go:36:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:37:9:staticcheck::SA4023: this comparison is always true
+sa4023/bad/bad.go:42:17:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:43:9:staticcheck::SA4023: this comparison is never true
+sa4023/bad/bad.go:48:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:49:2:staticcheck::S1021: should merge variable declaration with assignment on next line
 sa4023/bad/bad.go:51:9:staticcheck::SA4023: this comparison is never true
+sa4023/bad/bad.go:56:16:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:57:9:staticcheck::SA4023: this comparison is always true
+sa4023/bad/bad.go:64:37:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:66:9:staticcheck::SA4023: this comparison is always true
+sa4023/bad/bad.go:70:29:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:72:9:staticcheck::SA4023: this comparison is always true
+sa4023/bad/bad.go:77:36:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:79:9:staticcheck::SA4023: this comparison is always true
+sa4023/bad/bad.go:85:33:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:87:9:staticcheck::SA4023: this comparison is always true
+sa4023/bad/bad.go:96:40:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:98:9:staticcheck::SA4023: this comparison is always true
+sa4023/bad/bad.go:102:52:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023/bad/bad.go:104:9:staticcheck::SA4023: this comparison is always true
 sa4024/bad/bad.go:4:5:staticcheck::SA9003: empty branch
 sa4024/bad/bad.go:4:8:staticcheck::SA4024: builtin function len does not return negative values
@@ -470,10 +484,14 @@ sa4029/bad/bad.go:5:5:staticcheck::SA4029: sort.StringSlice is a type, not a fun
 sa4029/bad/bad.go:8:5:staticcheck::SA4029: sort.IntSlice is a type, not a function, and sort.IntSlice(y) doesn't sort your values; consider using sort.Ints instead
 sa4029/bad/bad.go:10:5:staticcheck::SA4029: sort.Float64Slice is a type, not a function, and sort.Float64Slice(z) doesn't sort your values; consider using sort.Float64s instead
 sa4030/bad/bad.go:3:15:staticcheck::SA4030: math/rand.Intn(n) generates a random value 0 <= x < n; that is, the generated values don't include n; rand.Intn(1) therefore always returns 0
+sa4031/bad/bad.go:10:7:staticcheck::SA4031(related information): this is the value of c
 sa4031/bad/bad.go:11:5:staticcheck::SA4031: this nil check is never true
+sa4031/bad/bad.go:14:7:staticcheck::SA4031(related information): this is the value of p
 sa4031/bad/bad.go:15:5:staticcheck::SA4031: this nil check is never true
+sa4031/bad/bad.go:18:7:staticcheck::SA4031(related information): this is the value of s
 sa4031/bad/bad.go:19:5:staticcheck::SA4031: this nil check is never true
 sa4031/bad/bad.go:23:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+sa4031/bad/bad.go:26:6:staticcheck::SA4031(related information): this is the value of q
 sa4031/bad/bad.go:28:5:staticcheck::SA4031: this nil check is never true
 sa4031/ok/ok.go:21:5:staticcheck::SA4022: the address of a variable cannot be nil
 sa4032/bad/bad.go:6:9:staticcheck::SA4032: due to the file's build constraints, runtime.GOOS will never equal "plan9"
@@ -572,7 +590,12 @@ sa9005/embed/embed.go:53:1:staticcheck::ST1021: comment on exported type P shoul
 sa9005/embed/embed.go:56:42:staticcheck::SA9005: struct type 'example.com/sa9005/embed.onlyHidden' doesn't have any exported fields, nor custom marshaling
 sa9006/bad/bad.go:2:30:staticcheck::SA9006: shifting 8-bit value by 8 bits will always clear it
 sa9007/bad/bad.go:3:12:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/bad/bad.go:3:25:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9008/bad/bad.go:7:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/bad/bad.go:7:14:staticcheck::SA9008(related information): this is the variable being shadowed
 sa9008/bad/bad.go:10:20:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/bad/bad.go:20:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/bad/bad.go:20:16:staticcheck::SA9008(related information): this is the variable being shadowed
 sa9008/bad/bad.go:23:28:staticcheck::SA9008: err refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
 sa9009/bad/bad.go:1:1:staticcheck::SA9009: ineffectual compiler directive due to extraneous space: "//  go:noinline"
 sa9009/header/header.go:14:1:staticcheck::SA9009: ineffectual compiler directive due to extraneous space: "// go:generate under a header"

@@ -129,7 +129,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<buildir::BuildIrResult>(buildir::analyzer())
         .ok_or_else(|| "SA4010 requires buildir analyzer".to_string())?;
     let mut pending: Vec<u32> = Vec::new();
-    for &fid in ir.src_funcs_with_methods() {
+    for &fid in ir.ir_src_funcs() {
         let orig = ir.prog.functions.get(fid);
         for (_, block) in orig.live_blocks() {
             for &iid in &block.instrs {

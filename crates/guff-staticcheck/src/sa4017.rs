@@ -91,7 +91,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let in_fmt_test = pass.pkg().pkg_path == "fmt_test";
     let mut pending = Vec::new();
     // Upstream's SrcFuncs includes methods; guff's shared list may not.
-    for &fid in ir.src_funcs_with_methods() {
+    for &fid in ir.ir_src_funcs() {
         let func = ir.prog.functions.get(fid);
         if skipped_as_benchmark(pass, &ir.prog, func) {
             continue;

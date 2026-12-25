@@ -1,0 +1,25 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+s1034/s1034.go  crates/guff-staticcheck/tests/testdata/related/s1034/s1034.go
+s1034gen/s1034gen.go  crates/guff-staticcheck/tests/testdata/related/s1034gen/s1034gen.go
+sa2002/sa2002.go  crates/guff-staticcheck/tests/testdata/related/sa2002/sa2002.go
+sa2002more/sa2002more.go  crates/guff-staticcheck/tests/testdata/related/sa2002more/sa2002more.go
+sa4023/sa4023.go  crates/guff-staticcheck/tests/testdata/related/sa4023/sa4023.go
+sa4023/other.go  crates/guff-staticcheck/tests/testdata/related/sa4023/other.go
+sa4023/dep/dep.go  crates/guff-staticcheck/tests/testdata/related/sa4023/dep/dep.go
+sa4023more/sa4023more.go  crates/guff-staticcheck/tests/testdata/related/sa4023more/sa4023more.go
+dep/dep.go  crates/guff-staticcheck/tests/testdata/related/dep/dep.go
+sa4031/sa4031.go  crates/guff-staticcheck/tests/testdata/related/sa4031/sa4031.go
+sa4031more/sa4031more.go  crates/guff-staticcheck/tests/testdata/related/sa4031more/sa4031more.go
+sa9007/sa9007.go  crates/guff-staticcheck/tests/testdata/related/sa9007/sa9007.go
+sa9007more/sa9007more.go  crates/guff-staticcheck/tests/testdata/related/sa9007more/sa9007more.go
+sa9008/sa9008.go  crates/guff-staticcheck/tests/testdata/related/sa9008/sa9008.go
+sa9008more/sa9008more.go  crates/guff-staticcheck/tests/testdata/related/sa9008more/sa9008more.go
+cells/cells.go  crates/guff-staticcheck/tests/testdata/related/cells/cells.go
+failed/failed.go  crates/guff-staticcheck/tests/testdata/related/failed/failed.go
+never/b.go  crates/guff-staticcheck/tests/testdata/related/never/b.go
+never/never.go  crates/guff-staticcheck/tests/testdata/related/never/never.go
+split/split.go  crates/guff-staticcheck/tests/testdata/related/split/split.go
+typeswitch/typeswitch.go  crates/guff-staticcheck/tests/testdata/related/typeswitch/typeswitch.go
+written/other.go  crates/guff-staticcheck/tests/testdata/related/written/other.go
+written/written.go  crates/guff-staticcheck/tests/testdata/related/written/written.go

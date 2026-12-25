@@ -23,7 +23,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // Cloned once for the whole run rather than per comparison.
         let mut types_scratch = ir.prog.type_arena.clone();
 
-        for &fid in ir.src_funcs_with_methods() {
+        for &fid in ir.ir_src_funcs() {
             let func = ir.prog.functions.get(fid);
             for (_, block) in func.live_blocks() {
                 for &iid in &block.instrs {
