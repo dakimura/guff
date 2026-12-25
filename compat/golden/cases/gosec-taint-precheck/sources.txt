@@ -9,3 +9,4 @@ creds/creds.go    crates/guff-style/tests/testdata/gosec/taint-precheck/creds.go
 external/external.go  crates/guff-style/tests/testdata/gosec/taint-precheck/external.go
 externalquiet/externalquiet.go  crates/guff-style/tests/testdata/gosec/taint-precheck/external_quiet.go
 dep/dep.go        crates/guff-style/tests/testdata/gosec/taint-precheck/dep.go
+builtins/builtins.go  crates/guff-style/tests/testdata/gosec/taint-precheck/builtins.go

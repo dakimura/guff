@@ -49,12 +49,26 @@ impl Graph<'_> {
                 match self.func.instrs.get(rid) {
                     InstrData::DebugRef(d) if !d.blank_store => {}
                     InstrData::Phi(_) => stack.push(rid),
-                    _ if is_append(self.prog, self.func, rid) => stack.push(rid),
+                    _ if is_append(self.prog, self.func, rid)
+                        && !self.is_appended_element(rid, Value::Instr(iid)) =>
+                    {
+                        stack.push(rid)
+                    }
                     _ => return true,
                 }
             }
         }
         false
+    }
+
+    /// Whether `v` is one of the elements `append` adds (`append(s, v)`).
+    /// go/ir stores those into the array it builds for the variadic parameter,
+    /// so there the append is no referrer of `v`, and the store is a use.
+    fn is_appended_element(&self, append: InstrId, v: Value) -> bool {
+        let InstrData::Call(Call { call, .. }) = self.func.instrs.get(append) else {
+            return false;
+        };
+        !call.ellipsis && call.args.iter().skip(1).any(|&a| a == v)
     }
 
     /// Whether the slice appended to can only come from this function
@@ -91,6 +105,10 @@ impl Graph<'_> {
         for &rid in referrers(self.func, v) {
             match self.func.instrs.get(rid) {
                 InstrData::DebugRef(d) if !d.blank_store => continue,
+                // The store of an appended element; the append may be in `seen`.
+                _ if is_append(self.prog, self.func, rid) && self.is_appended_element(rid, v) => {
+                    return false
+                }
                 _ if !seen.insert(rid) => continue,
                 InstrData::Phi(_)
                 | InstrData::Slice(_)

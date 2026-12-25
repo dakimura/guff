@@ -227,12 +227,7 @@ impl<'a> Builder<'a> {
         yb.emit_if(ready_cond, yloop, invalid);
 
         yb.set_block(Some(invalid));
-        let msg = yb.prog.emit_const(
-            Some(guff_constant::make_string(
-                "yield function called after range loop exit",
-            )),
-            yb.prog.basic_type(BasicKind::String),
-        );
+        let msg = yb.panic_message("yield function called after range loop exit");
         yb.emit(InstrData::Panic(Panic { x: msg }));
 
         yb.set_block(Some(yloop));
@@ -347,12 +342,7 @@ impl<'a> Builder<'a> {
         self.emit_if(busy_cond, isbusy, ifready);
 
         self.set_block(Some(isbusy));
-        let msg = self.prog.emit_const(
-            Some(guff_constant::make_string(
-                "iterator call did not preserve panic",
-            )),
-            self.prog.basic_type(BasicKind::String),
-        );
+        let msg = self.panic_message("iterator call did not preserve panic");
         self.emit(InstrData::Panic(Panic { x: msg }));
 
         self.set_block(Some(ifready));

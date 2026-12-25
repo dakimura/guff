@@ -1285,12 +1285,7 @@ impl<'a> Builder<'a> {
             self.pop_targets();
         } else {
             // A blocking select must match some case.
-            let msg = self.prog.emit_const(
-                Some(guff_constant::make_string(
-                    "blocking select matched no case",
-                )),
-                self.prog.basic_type(BasicKind::String),
-            );
+            let msg = self.panic_message("blocking select matched no case");
             self.emit(InstrData::Panic(Panic { x: msg }));
             let unreachable = self.new_basic_block("unreachable".to_string());
             self.set_block(Some(unreachable));

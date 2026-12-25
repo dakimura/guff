@@ -2250,8 +2250,8 @@ impl Taint<'_> {
             return None;
         }
         // `append` is the one variadic builtin. go/ssa gives it the signature
-        // recorded at the call and packs its tail like any other; guff's
-        // builtins have no signature.
+        // recorded at the call and packs its tail like any other; the
+        // SSA builtin itself carries no signature.
         if let Value::Builtin(b) = common.value {
             return (self.prog.builtins.get(b).name == "append").then_some(1);
         }

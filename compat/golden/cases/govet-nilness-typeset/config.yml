@@ -5,6 +5,7 @@
 # *array|slice mixes — and in isNillable, which now treats the zero value of
 # an interface, and of a type parameter whose terms are all nillable, as nil
 # after a failed comma-ok assertion. docs/PHASE10-LEDGER.md xtools #3 #4.
+# `panicnil` is the operand of panic, which is boxed into an `any` first.
 version: "2"
 
 linters:

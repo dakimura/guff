@@ -5,7 +5,8 @@
 # interface sink in the second file. `creds` is G101's pattern/entropy pair.
 # `external` (and `externalquiet`, its constant twin) boxes types of `dep`: guff
 # leaves the methods of other packages' plain types out of the call graph, and
-# must keep the ones that call back through an embedded interface.
+# must keep the ones that call back through an embedded interface. `builtins`
+# boxes types only by passing them to append, delete and panic.
 version: "2"
 
 linters:
