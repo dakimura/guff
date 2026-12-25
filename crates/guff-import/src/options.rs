@@ -75,8 +75,7 @@ pub struct DenyEntry {
 ///
 /// Defaults match golangci-lint (all forbid flags false; empty allow-list).
 ///
-/// DEFERRED: `ignore-forbidden`, `toolchain-pattern`, `go-version-pattern`,
-/// `check-module-path`.
+/// DEFERRED: `toolchain-pattern`, `go-version-pattern`, `check-module-path`.
 #[derive(Debug, Clone, Default)]
 pub struct GomoddirectivesOptions {
     /// When true, every `replace` directive is allowed (gomoddirectives v0.9.0,
