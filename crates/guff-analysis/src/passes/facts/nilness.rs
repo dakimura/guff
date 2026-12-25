@@ -1250,7 +1250,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // files (`src_funcs_with_methods` is sorted by name). Literals and
         // other object-less functions bail out at once and are skipped.
         let mut decls: Vec<FuncId> = ir
-            .src_funcs_with_methods()
+            .ir_src_funcs()
             .iter()
             .copied()
             .filter(|&f| ir.prog.functions.get(f).object.is_some())

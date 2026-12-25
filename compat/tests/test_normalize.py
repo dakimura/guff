@@ -151,7 +151,7 @@ class NormalizeTests(unittest.TestCase):
             ),
         )
 
-    def test_related_information_excluded_from_keys(self):
+    def test_unmodelled_related_information_excluded_from_keys(self):
         root = "/work/mod"
         issues = [
             {
@@ -166,7 +166,7 @@ class NormalizeTests(unittest.TestCase):
             },
             {
                 "FromLinter": "staticcheck",
-                "Text": "SA5011(related information): this check suggests that the pointer can be nil",
+                "Text": "grouper(related information): found here",
                 "Pos": {
                     "Filename": "/work/mod/a.go",
                     "Line": 11,

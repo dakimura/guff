@@ -10,6 +10,7 @@ mod fakejson;
 mod fakexml;
 pub mod gostd;
 mod redundant_type_decl;
+mod irsource;
 mod render;
 mod sideeffects;
 mod structtag;

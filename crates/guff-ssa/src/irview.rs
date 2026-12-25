@@ -43,8 +43,9 @@ use guff_types::TypeId;
 pub struct IrView {
     /// The function after go/ir's lifting, when that differs from go/ssa's.
     split: Option<Box<Function>>,
-    /// Expression node id → value, for `split` only.
-    exprs: HashMap<u32, Value>,
+    /// Expression node id → value and whether that is its address, for `split`
+    /// only.
+    exprs: HashMap<u32, (Value, bool)>,
     /// Useless φ → the value go/ir replaces it with, fully resolved.
     replaced: HashMap<InstrId, Value>,
 }
@@ -69,7 +70,7 @@ impl IrView {
             }
             first = false;
             let mut f = split.unwrap_or_else(|| Box::new(copy_body(orig)));
-            plan.apply(&mut consts, &mut f);
+            plan.apply(&mut consts, orig, &mut f);
             split = Some(f);
         }
         let mut exprs = HashMap::default();
@@ -78,7 +79,7 @@ impl IrView {
                 for &id in &block.instrs {
                     if let InstrData::DebugRef(dr) = f.instrs.get(id) {
                         if dr.expr_id != 0 {
-                            exprs.entry(dr.expr_id).or_insert(dr.x);
+                            exprs.entry(dr.expr_id).or_insert((dr.x, dr.is_addr));
                         }
                     }
                 }
@@ -108,7 +109,12 @@ impl IrView {
         while let Expr::ParenExpr(p) = e {
             e = &p.x;
         }
-        self.exprs.get(&e.id()).copied()
+        self.value_for_id(e.id()).map(|(v, _)| v)
+    }
+
+    /// [`Self::value_for_expr`] by node id, with `isAddr`.
+    pub fn value_for_id(&self, id: u32) -> Option<(Value, bool)> {
+        self.exprs.get(&id).copied()
     }
 
     /// The value go/ir has where guff's IR has `v`.
@@ -261,7 +267,8 @@ impl Plan {
         plan
     }
 
-    fn apply(self, consts: &mut Consts, f: &mut Function) {
+    /// `f` is the copy of `orig` made so far.
+    fn apply(self, consts: &mut Consts, orig: &Function, f: &mut Function) {
         let prog = consts.prog;
         // Rename first, over the instruction indices the plan was made with.
         let mut new_allocs = Vec::new();
@@ -270,12 +277,14 @@ impl Plan {
                 unreachable!("split of a non-Alloc")
             };
             let typ = a.typ;
+            let pos = cell_pos(prog, orig, f, s.alloc);
             let new = f.instrs.alloc(InstrData::Alloc(Alloc {
                 typ,
                 heap: true,
                 comment: "split alloc".into(),
                 index: -1,
             }));
+            f.set_pos(new, pos);
             for &(b, from) in &s.rename_from {
                 for i in from..f.blocks.get(b).instrs.len() {
                     let id = f.blocks.get(b).instrs[i];
@@ -327,6 +336,23 @@ impl Plan {
             f.blocks.get_mut(b).instrs = out;
         }
         lift_whole(consts, f, &self.lift);
+    }
+}
+
+/// Where the variable living in `alloc` is declared. The cell of a parameter
+/// has no position of its own; the parameter stored in it does.
+fn cell_pos(prog: &Program, orig: &Function, f: &Function, alloc: InstrId) -> guff::Pos {
+    let me = Value::Instr(alloc);
+    let param = refs(f, me).iter().find_map(|&r| match f.instrs.get(r) {
+        InstrData::Store(s) if s.addr == me && !f.pos(r).is_valid() => match s.val {
+            Value::Param(p) => orig.params.get(p).object,
+            _ => None,
+        },
+        _ => None,
+    });
+    match param {
+        Some(obj) => guff::Pos(i64::from(obj.pos(&prog.object_arena))),
+        None => f.pos(alloc),
     }
 }
 

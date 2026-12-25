@@ -175,7 +175,7 @@ impl CallSites {
     fn build(pass: &Pass<'_>, ir: &BuildIrResult, objects: &ObjectArena, packages: &PackageArena) -> Self {
         let mut by_name: HashMap<String, u32> = HashMap::new();
         let mut sites = Vec::new();
-        for &fid in ir.src_funcs_with_methods() {
+        for &fid in ir.ir_src_funcs() {
             let caller = ir.prog.functions.get(fid);
             for (_, block) in caller.live_blocks() {
                 for &iid in &block.instrs {

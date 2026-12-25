@@ -3413,9 +3413,11 @@ impl LinterSettings {
         // blank stores and the φs they keep (`guff_ssa::irview`).
         bag.insert(
             "buildir_global_debug",
-            ["SA4006", "SA4009", "SA4010", "SA4017", "SA4031"]
-                .iter()
-                .any(|c| staticcheck_check_enabled(&self.staticcheck, c)),
+            [
+                "SA4006", "SA4009", "SA4010", "SA4017", "SA4023", "SA4031", "SA9007", "SA9008",
+            ]
+            .iter()
+            .any(|c| staticcheck_check_enabled(&self.staticcheck, c)),
         );
         // The readers of `LiftNotes::go_ssa_body` are unusedwrite and unparam;
         // `run_cmd`, which knows the enabled linters, adds the latter.

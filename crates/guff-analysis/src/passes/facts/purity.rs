@@ -514,7 +514,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         answers: HashMap::new(),
         blank_stores: None,
     };
-    for &fid in ir.src_funcs_with_methods() {
+    for &fid in ir.ir_src_funcs() {
         state.check(fid);
     }
     let pure = state.pure;

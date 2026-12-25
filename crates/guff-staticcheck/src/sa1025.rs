@@ -56,7 +56,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             .ok_or_else(|| "SA1025 requires buildir analyzer".to_string())?;
 
         let mut pending = Vec::new();
-        for &fid in ir.src_funcs_with_methods() {
+        for &fid in ir.ir_src_funcs() {
             let func = ir.prog.functions.get(fid);
             for (bid, block) in func.live_blocks() {
                 for iid in iter_non_debug(&block.instrs, func) {

@@ -371,7 +371,11 @@ impl ExprValueIndex {
 
     /// The first `src_funcs` entry holding a value for `e`.
     pub fn get(&self, e: &Expr) -> Option<ExprValue> {
-        let target = unparen(e).id();
+        self.get_id(unparen(e).id())
+    }
+
+    /// [`Self::get`] by the node id of an unparenthesized expression.
+    pub fn get_id(&self, target: u32) -> Option<ExprValue> {
         if target == 0 {
             return None;
         }

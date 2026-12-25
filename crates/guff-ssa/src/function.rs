@@ -345,6 +345,11 @@ impl Function {
         }
     }
 
+    /// Whether this is the body of a range-over-func loop.
+    pub fn is_range_yield(&self) -> bool {
+        self.synthetic.as_deref() == Some("range-over-func yield")
+    }
+
     /// pos returns the source position of instruction `id`, or `NO_POS` if none
     /// was recorded. (Go: `Instruction.Pos`)
     pub fn pos(&self, id: InstrId) -> Pos {

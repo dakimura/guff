@@ -41182,7 +41182,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **費用**（`--no-cache`、交互測定）: gosec だけの config で gitea・loki、16 linter の config で nats-server。命令数・peak RSS とも main との差は ±0.3% 以内。
 - **残差**（変更前からある。乱数と corpus で見えた）
   - ~~QF1011・ST1023: 型が関数のとき（`var f func() int = g`）、文言の型が `<expr>` になる。~~ 2026-12-26 に解消。
-  - SA4031 の関連情報の文言と、SA4023 の少数の不足。
+  - ~~SA4031 の関連情報の文言と、SA4023 の少数の不足。~~ 2026-12-26 に解消。
   - 比較の両辺（`e == T{}`）は、まだ interface に変換していない（go/ssa の `emitCompare`）。
   - ~~cri-o で guff-types の `pointer_elem` が panic し（`expected Pointer, got Discriminant(0)`）、linter の結果が 1 つ黙って消える。main にもある。~~ 2026-12-26 に解消。
 
@@ -41200,6 +41200,33 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `staticcheck-render`（414 keys）。main は 160 件不足・111 件余分。複数択の修正文はどのゲートも比べないので、単体テスト `fix_texts_are_laid_out_like_go_printer` が上流の json から採った `render/fixes.golden` と比べる。
 - **corpus**（127 repo、staticcheck の全 check）: 6 repo で 16 行が変わり、どの行も上流と一致した（tailscale の S1002、clickhouse-go・grafana・kubernetes・vault の S1019、kubernetes の QF1003、lnd の SA4030）。
 - **残差**（変更前からある）
-  - SA4023 の `func() {} == nil`、S1034 の「related information」の行（grafana の `pkg/util/xorm` だけで約 40 件）が出ない。
+  - ~~SA4023 の `func() {} == nil`、S1034 の「related information」の行（grafana の `pkg/util/xorm` だけで約 40 件）が出ない。~~ 次項で解消。
   - vault の `builtin/logical/pki/metrics.go:189` の S1017 は余分。
   - guff-types: `make(D, 0)` を、`D` の制約が `chan int | <-chan int` のとき型エラーにする。上流は通す。
+
+### 2026-12-26 — staticcheck: パッケージ変数の初期化子を見る。関連行（related information）を出す
+- **欠陥 1（大きい方）**: SSA を読む staticcheck の check は、パッケージ変数の初期化子の中を 1 つも見ていなかった。`var cmd = &cobra.Command{Run: func(…) {…}}`、Ginkgo の `var _ = Describe(…)`、`var re = regexp.MustCompile("[")` の中身が丸ごと死角だった。
+  - 上流の `buildir` の `SrcFuncs` は `irpkg.Functions` で、合成された `init` も `_` という名前の関数も含む。guff は `buildssa`（go/analysis）の一覧を使っていた。そちらは初期化子を含まない。2 つの一覧は別物なので、`BuildIrResult::ir_src_funcs()` を新しく作り、honnef の check と fact だけがそれを読む。govet など go/ssa 側の linter は今までどおり。
+- **欠陥 2**: S1034・SA2002・SA4023・SA9008 が関連行を出していなかった。SA4031 は出していたが、列が `(` を指していた。
+  - go/ir の値は作った式を覚えていて、関連行はその式の先頭を指す。guff-ssa は go/ssa と同じ位置（`(` や演算子、または無し）しか持たない。式の先頭を引く処理を `irsource.rs` にまとめた。
+- **欠陥 3**: 本体の判定も上流と違っていた。
+  - SA9008 は `else` に入る値が型アサーションの失敗から来たかを確かめていなかった（main は probe で 21 件余分）。IR で確かめるようにした。
+  - SA9007 は構文だけを見ていた（同じ probe で 11 件不足）。上流と同じく IR の値をたどる。
+  - S1034 は `types.Identical` で比べ、括弧を外す。SA2002 は goroutine 1 つにつき最初の 1 件だけでなく全部の呼び出しを出す。SA4023 は具体型の値に由来する場合の文言を持ち、generic な型のメソッドは対象外。
+- **PR 前のレビューで見つけて直したもの**（変更前からある余分も含む）
+  - SA4023 が型 switch の `case nil` と、その節で宣言した変数の比較を報告していた。go/ir では型 switch は 1 つの命令で、`case nil` の比較は無い。
+    - 節の変数の比較で黙るのは、比較に届く値が「switch の対象そのもの」のときだけ。具体型の節（`case *E:`）の `y` を interface に入れると新しい `MakeInterface` になり、`y = &E{}` のように代入した後の `y` も switch の結果ではないので、どちらも報告する。届く代入は制御フローを逆にたどって決める（`irsource.rs` の `reaching`。代入も読み取りも `DebugRef` が場所を持つ）。
+    - 乱数の型 switch プログラム 2 セット（上流の SA4023 23,827 件）で、余分 0・不足 17。1 セット目の不足 14 件は main にもある差で、縮めた例はどれも、アドレスを取られるかクロージャに捕まった変数が同じ関数にある形（部分 lift）。
+  - SA4031 と SA9008 が range-over-func の本体の中を報告していた。上流の `ir.EnclosingFunction` は関数リテラルしかたどらないので、合成された yield 関数の中の値を見つけられない（`is_enclosing_func`）。
+  - SA4031 は `nil` を名前だけで見ていた（`nil := c` で隠した場合）。
+  - 関連行の位置: `x, y := …` の変数は文の先頭、`u = nil` の nil は文の先頭、パッケージ変数は宣言の先頭、別パッケージの変数は出所なし。go/ir の部分 lift が作るセルには元の変数の位置を付けた。
+- **ハーネス**: `RELATED_NOT_MODELLED` の staticcheck の check は全部消え、残りは grouper だけになった。SA9007 の関連行は lint した計算機の実際のディレクトリ（`for example /Users/…`）を含むので、`strip_machine_dir` で `<dir>` に置き換えて比べる。
+  - 関連行の位置（続き）: 型 switch の具体型の節の変数、複数の節がある `select` の受信、配列・slice を range した要素は、それぞれの文の先頭。合流した変数（φ）は宣言した文。generic 関数の instance は元の宣言。`*new(T)` のゼロは `new`。
+- **golden**: `staticcheck-related`（1233 keys）と `staticcheck-varinit`（61 keys）。既存の 4 ケースに関連行が増えた。
+- **corpus**（127 repo、ST・QF 以外の全 check）: 13 repo で変化。差が出たパッケージだけを上流 2.16.0 に渡し、変わった行は全部一致した。consul の SA9008 2 件は誤報だったので消えた。warm と cold は 5 repo で一致。
+- **残差**（変更前からある）
+  - S1033 の不足: `if _, ok := t.m[k]; ok { delete(t.m, k) }` のように map か key が識別子でない形を全部落とす。`s1033.rs` の `same_expr` が識別子しか比べないため。`astutil.rs` の `matchAST` の移植を使えば直る見込み（argo-rollouts `experiments/replicaset.go:160`、vault `vault/rollback.go:267`）。
+  - SA5012 は簡易な移植で、`strings.NewReplacer` しか見ず、引数 1 個のときも黙る。SA5005 は `x := new(int)` を finalizer が捕まえる形で余分に出す。SA5009 は引数の型を確かめない。
+  - 定数は guff-ssa では共有されるので、SA9007 などが「どの行の定数か」を選ぶとき、ソースで直前にあるものを取る（`irsource.rs` の DEFERRED）。`a, c = c, a` の入れ替えや、`var u *E = nil; if b { u = nil }` のように同じ定数が合流する形で、SA4023 の関連行が別の代入を指す。
+  - SA4008 は `for i := 0; i < 10; i++ { break }` を報告しない。
+  - 型エラーの文言: go1.25 のモジュールで `new(5)` を書くと、上流は `new(5) requires go1.26 or later`、guff は `new(expr) requires …`。`switch` の外の `.(type)` では `invalid syntax tree: ` が付かない。
