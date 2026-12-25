@@ -81,7 +81,7 @@ ST1023/QF1011 の言い回し、末尾ピリオド、govet の Go バージョ�
 
 - **ratchet**: `revive` / `staticcheck-{sa,st,qf,s}` の golden は**既知の差分件数を凍結**しています。
   増えたら落ちますが、**今ある差分は緑のまま**です。
-- **allowlist**: `compat/allowlists/*.txt` に記録した OSS の既知差分（例: consul 3 件）は
+- **allowlist**: `compat/allowlists/*.txt` に記録した OSS の既知差分（例: jaeger 2 件）は
   理由と日付つきで除外されています。
 - **比較キーの穴**: `compat/normalize.py` は OSS 比較で column / severity / SuggestedFix を見ません（§1）。
   **golden は column と severity までは見ますが、SuggestedFix の本文は見ません** ——
@@ -10326,7 +10326,7 @@ guff は 4 件を返した。**これを穴と呼ぶ前に**、同じソース�
 | 対象 | 件数 | key | 理由 | 記録日 |
 |------|-----:|-----|------|--------|
 | ~~consul~~ | ~~1~~ | ~~`agent/consul/catalog_endpoint.go:280` SA5011~~ | **解消 2026-08-13（15 本目）**。σ の**もう一方の向き**（参照外しと nil 検査の**間**にある分岐が値を改名する）を `renamed_before_check` で入れた。同日に見つかった 2 件目（`agent/xds/listeners_ingress.go:227`）も同時に消えた | 2026-08-09 / 解消 2026-08-13 |
-| consul | 2 | `agent/event_endpoint_test.go:115` / `agent/http_test.go:1728` SA9008 | 上流の IR 検証（`ValueForExpr` + `irutil.Flatten`）未移植。パターン自体は一致済み。誤検出。§4 の 2026-08-09（2 本目）に最小再現。 | 2026-08-09 |
+| ~~consul~~ | ~~2~~ | ~~`agent/event_endpoint_test.go:115` / `agent/http_test.go:1728` SA9008~~ | **解消 2026-12-26（#441）**。誤検出だった。上流の IR 検証を移植して消えた。consul の allowlist はこれで 0 件（両側 258 件で一致） | 2026-08-09 / 解消 2026-12-26 |
 | controller-runtime | 9 | `compat/allowlists/controller-runtime.txt` 参照 | ill-typed が 16 → 0 になった日（14 本目）に見えるようになった precision の穴。**17 件だったものが 15 本目で 9 件に**（SA9003 の 6 件は `irutil.IsExample`、SA1019 の 2 件は非推奨 fact の欠落）。残りは unparam 2（`MakeInterface` にオペランドが無い＝§7 と同根）、その症状としての nolintlint 5、nilerr 1、bodyclose 1 | 2026-08-13 |
 | gitea | 1 | `modules/setting/config_env.go:128` nolintlint（SA4006 の影） | 上流の `go/ir` が同じ値に**バイト同一の σ ノードを 2 つ**残し、`keyValue := envValue` の右辺が**深い枝の読みが辿らないほう**に束縛されるために出る SA4006。深い枝の綴りを `kv` に変えるだけで上流は黙り、ループの外に出すと `simplifyPhisAndSigmas` が 2 つを畳んで黙る —— **同じプログラムで答えが変わる**。guff の SSA に σ は無く 2 つの名前は 1 つの Value。gitea 自身が `// false positive` と書いている偽陽性。9 形の測定は §4 の 2026-08-31（続き 105）、全文は `compat/allowlists/gitea.txt` | 2026-08-31 |
 | jaeger | 2 | `…/handlers/search_traces.go:141` revive time-naming / `…/tracestore/from_dbmodel_test.go:27` revive epoch-naming | §6 の「revive の importer 盲目には追従しない」そのもの。**上流の沈黙はホスト依存**で、golangci-lint の `Env.Discover` が値レシーバ（`pkg/goutil/env.go`）なので `build.Default.GOROOT` がバイナリのビルド時 GOROOT のまま残り、この開発機ではそれが消えた Homebrew の go1.26.2 を指している。`GOROOT` を export すると**上流はこの 2 件を撃つ**。guff / revive v1.15.0 単体 / GOROOT を入れた golangci-lint の3 者は 13 形すべてで一致。測定は §4 の 2026-08-31（続き 106）、全文は `compat/allowlists/jaeger.txt` | 2026-08-31 |
