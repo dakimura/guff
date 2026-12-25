@@ -17,14 +17,13 @@ use guff::token::Token;
 use guff::walk::NodeRef;
 use guff_analysis::code::{is_nil, unparen};
 use guff_analysis::passes::inspect;
-use crate::render::render_expr;
 use guff_analysis::{match_pos, AnalysisResult, Analyzer, RunError, RunFn, Pass};
 
 fn type_assert_init(init: &Stmt) -> Option<(&Ident, &TypeAssertExpr)> {
-    let Stmt::AssignStmt(AssignStmt { lhs, rhs, tok, .. }) = init else {
+    let Stmt::AssignStmt(AssignStmt { lhs, rhs, .. }) = init else {
         return None;
     };
-    if tok != &Some(Token::DEFINE) || lhs.len() != 2 || rhs.len() != 1 {
+    if lhs.len() != 2 || rhs.len() != 1 {
         return None;
     };
     let Expr::Ident(blank) = unparen(&lhs[0]) else {
@@ -78,7 +77,10 @@ fn check_if(pass: &Pass<'_>, ifs: &IfStmt) -> Option<(String, String)> {
     if !is_redundant_nil_cond(pass, &ifs.cond, ok, &ta.x) {
         return None;
     }
-    Some((ok.name.clone(), render_expr(&ta.x)))
+    let Expr::Ident(asserted) = unparen(&ta.x) else {
+        return None;
+    };
+    Some((ok.name.clone(), asserted.name.clone()))
 }
 
 /// The nested form, `checkAssertNotNilFn2Q`.
@@ -135,7 +137,7 @@ fn check_nested_if(pass: &Pass<'_>, ifs: &IfStmt) -> Option<(u32, String, String
     Some((
         match_pos(NodeRef::IfStmt(inner)),
         ok.name.clone(),
-        render_expr(&ta.x),
+        lhs.name.clone(),
     ))
 }
 

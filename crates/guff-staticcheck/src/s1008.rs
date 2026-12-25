@@ -281,8 +281,8 @@ fn check_if_return(
     } else {
         negate(pass, orig_cond)
     };
-    let simplified = render_expr(&cond);
-    let orig = render_expr(orig_cond);
+    let simplified = render_expr(pass, &cond);
+    let orig = render_expr(pass, orig_cond);
     Some(format!(
         "should use 'return {simplified}' instead of 'if {orig} {{ return {} }}; return {}'",
         id1.name, id2.name

@@ -4,35 +4,33 @@
 
 use std::sync::OnceLock;
 
-use guff_analysis::passes::inspect;
+use guff_analysis::passes::{buildir, facts::purity, inspect};
 use guff_analysis::{match_pos, AnalysisResult, Analyzer, RunError, RunFn, Pass};
 
 
-use guff::ast::Expr;
 use guff::node_mask;
 use guff::token::Token;
 use guff::walk::NodeRef;
 
 use crate::render::render_expr;
-
-fn may_have_side_effects(expr: &Expr) -> bool {
-    matches!(expr, Expr::CallExpr(_) | Expr::UnaryExpr(_) | Expr::BinaryExpr(_))
-}
+use crate::sideeffects::Purity;
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let inspect = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "SA4018 requires inspect analyzer".to_string())?
         .clone();
+    let purity =
+        Purity::of(pass).ok_or_else(|| "SA4018 requires buildir and purity".to_string())?;
     let mut pending = Vec::new();
     inspect.preorder_typed(node_mask!(AssignStmt), pass.files(), |node| {
         let NodeRef::AssignStmt(assign) = node else { return };
         if assign.tok != Some(Token::ASSIGN) || assign.lhs.len() != assign.rhs.len() { return; }
         for (lhs, rhs) in assign.lhs.iter().zip(assign.rhs.iter()) {
-            if may_have_side_effects(lhs) || may_have_side_effects(rhs) { continue; }
             if std::mem::discriminant(lhs) != std::mem::discriminant(rhs) { continue; }
-            let rl = render_expr(lhs);
-            let rr = render_expr(rhs);
+            if purity.may_have_side_effects(lhs) || purity.may_have_side_effects(rhs) { continue; }
+            let rl = render_expr(pass, lhs);
+            let rr = render_expr(pass, rhs);
             if rl == rr {
                 // Upstream reports the AssignStmt node — the start of its
                 // first LHS operand, not the `=`.
@@ -52,7 +50,7 @@ fn sa4018_analyzer_impl() -> Analyzer {
         url: "https://staticcheck.dev/docs/checks/#SA4018",
         run: run as RunFn,
         run_despite_errors: false,
-        requires: vec![inspect::analyzer()],
+        requires: vec![inspect::analyzer(), buildir::analyzer(), purity::analyzer()],
         fact_types: vec![],
     }
 }

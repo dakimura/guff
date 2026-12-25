@@ -4,17 +4,19 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{AssignStmt, BinaryExpr, CallExpr, Expr, ForStmt, Ident, IncDecStmt, IndexExpr, RangeStmt, Stmt};
+use guff::ast::{AssignStmt, BinaryExpr, Expr, ForStmt, Ident, IncDecStmt, IndexExpr, RangeStmt, Stmt};
 use guff::node_mask;
 use guff::token::Token;
-use guff::walk::NodeRef;
+use guff::walk::{expr_ref, preorder, NodeRef};
 use guff_analysis::code::{self, expr_to_int, is_call_to, object_of};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
     match_pos, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 
-use crate::render::{render_expr, render_node};
+use crate::astutil::{self, match_ast, unparen};
+use crate::render::{render_node, render_stmt};
+use crate::sideeffects::may_have_side_effects;
 use guff_types::{TypeData, TypeId};
 
 fn expr_type(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
@@ -32,36 +34,27 @@ fn render_type(pass: &Pass<'_>, typ: TypeId) -> Option<String> {
     ))
 }
 
-fn is_invariant(pass: &Pass<'_>, key: Option<guff_types::ObjectId>, val: Option<guff_types::ObjectId>, expr: &Expr) -> bool {
-    fn walk(pass: &Pass<'_>, key: Option<guff_types::ObjectId>, val: Option<guff_types::ObjectId>, expr: &Expr) -> bool {
-        // Side-effecting expressions (calls) must not be treated as loop-invariant
-        // for S1001 — `range h.GetPositiveCount()` cannot become `copy(...)`.
-        if matches!(expr, Expr::CallExpr(_)) {
-            return false;
-        }
-        if let Expr::Ident(ident) = expr {
-            if let Some(obj) = object_of(pass, ident) {
-                if Some(obj) == key || Some(obj) == val {
-                    return false;
-                }
-            }
-        }
-        match expr {
-            Expr::UnaryExpr(e) => walk(pass, key, val, &e.x),
-            Expr::BinaryExpr(e) => walk(pass, key, val, &e.x) && walk(pass, key, val, &e.y),
-            Expr::IndexExpr(e) => walk(pass, key, val, &e.x) && walk(pass, key, val, &e.index),
-            Expr::SliceExpr(e) => {
-                walk(pass, key, val, &e.x)
-                    && e.low.as_ref().is_none_or(|l| walk(pass, key, val, l))
-                    && e.high.as_ref().is_none_or(|h| walk(pass, key, val, h))
-            }
-            Expr::SelectorExpr(e) => walk(pass, key, val, &e.x),
-            Expr::ParenExpr(e) => walk(pass, key, val, &e.x),
-            Expr::StarExpr(e) => walk(pass, key, val, &e.x),
-            _ => true,
-        }
+/// No side effect — `range h.GetPositiveCount()` cannot become `copy(…)` —
+/// and no mention of the loop variables anywhere, as in `a[i][i] = v`.
+fn is_invariant(
+    pass: &Pass<'_>,
+    key: Option<guff_types::ObjectId>,
+    val: Option<guff_types::ObjectId>,
+    expr: &Expr,
+) -> bool {
+    if may_have_side_effects(expr) {
+        return false;
     }
-    walk(pass, key, val, expr)
+    let mut invariant = true;
+    preorder(expr_ref(expr), |n| {
+        if let NodeRef::Ident(id) = n {
+            if let Some(obj) = object_of(pass, id) {
+                invariant &= Some(obj) != key && Some(obj) != val;
+            }
+        }
+        invariant
+    });
+    invariant
 }
 
 /// Upstream's `elType`: the element type, whether the value is an array, and
@@ -112,29 +105,21 @@ fn same_key(pass: &Pass<'_>, a: &Ident, b: &Ident) -> bool {
 /// guff reported thanos' `pkg/compact/planner_test.go` three times over, a
 /// `metasByMinTime[i] = c.metas[i]` loop upstream is silent about.
 fn is_index_copy(pass: &Pass<'_>, dst: &Expr, src_expr: &Expr, src: &Expr, key: &Ident) -> bool {
-    let Expr::IndexExpr(IndexExpr { index: dst_key, .. }) = dst else {
+    let Expr::IndexExpr(IndexExpr { index: dst_key, .. }) = unparen(dst) else {
         return false;
     };
-    let Expr::IndexExpr(IndexExpr { x: src_x, index: src_key, .. }) = src_expr else {
+    let Expr::IndexExpr(IndexExpr { x: src_x, index: src_key, .. }) = unparen(src_expr) else {
         return false;
     };
-    let Expr::Ident(dst_key_id) = &**dst_key else {
+    let Expr::Ident(dst_key_id) = unparen(dst_key) else {
         return false;
     };
-    let Expr::Ident(src_key_id) = &**src_key else {
+    let Expr::Ident(src_key_id) = unparen(src_key) else {
         return false;
     };
     same_key(pass, dst_key_id, key)
         && same_key(pass, src_key_id, key)
-        && same_source(src_x, src)
-}
-
-/// `matchAST` over the expressions a recalled binding can hold: structural
-/// equality with positions left out, which is what rendering the two trees and
-/// comparing the text gives. Identifiers compare by name, as upstream's does
-/// (`matchAST` skips the `Obj` field).
-fn same_source(a: &Expr, b: &Expr) -> bool {
-    render_expr(a) == render_expr(b)
+        && match_ast(pass, src_x, src)
 }
 
 /// What the loop copies, and how upstream would rewrite it.
@@ -203,17 +188,17 @@ fn check_copy_loop<'a>(
     // contains the loop variable and can never be invariant. Passing the whole
     // index expression made `isInvariant` answer a question nobody asked, and
     // the three-clause `for` form went unreported because of it.
-    let Expr::IndexExpr(IndexExpr { x: dst_x, index: dst_key, .. }) = dst else {
+    let Expr::IndexExpr(IndexExpr { x: dst_x, index: dst_key, .. }) = unparen(dst) else {
         return None;
     };
     let matched = if let Some(val) = value {
-        let Expr::Ident(dst_key_id) = &**dst_key else {
+        let Expr::Ident(dst_key_id) = unparen(dst_key) else {
             return None;
         };
         if !same_key(pass, dst_key_id, key) {
             return None;
         }
-        let Expr::Ident(v) = src_expr else {
+        let Expr::Ident(v) = unparen(src_expr) else {
             return None;
         };
         if !same_key(pass, v, val) {
@@ -296,19 +281,19 @@ fn check_for<'a>(pass: &Pass<'_>, fs: &'a ForStmt) -> Option<CopyLoop<'a>> {
         return None;
     }
     let cond = fs.cond.as_ref()?;
-    let Expr::BinaryExpr(BinaryExpr { x, op, y, .. }) = cond else {
+    let Expr::BinaryExpr(BinaryExpr { x, op, y, .. }) = unparen(cond) else {
         return None;
     };
     if *op != Token::LSS {
         return None;
     }
-    let Expr::Ident(cond_key) = &**x else {
+    let Expr::Ident(cond_key) = unparen(x) else {
         return None;
     };
     if cond_key.name != key.name {
         return None;
     }
-    let Expr::CallExpr(call) = &**y else {
+    let Expr::CallExpr(call) = unparen(y) else {
         return None;
     };
     if !is_call_to(pass, call, "len") || call.args.len() != 1 {
@@ -322,7 +307,7 @@ fn check_for<'a>(pass: &Pass<'_>, fs: &'a ForStmt) -> Option<CopyLoop<'a>> {
     if *tok != Token::INC {
         return None;
     }
-    let Expr::Ident(post_key) = &*x else {
+    let Expr::Ident(post_key) = unparen(x) else {
         return None;
     };
     if post_key.name != key.name {
@@ -395,34 +380,24 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 /// `p[:]` is legal on a `*[N]T`, so the pointer needs no separate treatment
 /// there.
 fn replacement(pass: &Pass<'_>, c: &CopyLoop<'_>) -> Option<String> {
-    let dst = render_node(pass, c.dst)?;
-    let src = render_node(pass, c.src)?;
+    // The pattern binds both without their parentheses.
+    let (mut dst, mut src) = (unparen(c.dst).clone(), unparen(c.src).clone());
     if c.assign {
-        let star = |ptr: bool, text: &str| {
-            if ptr {
-                format!("*{text}")
-            } else {
-                text.to_string()
-            }
-        };
-        return Some(format!(
-            "{} = {}",
-            star(c.dst_ptr, &dst),
-            star(c.src_ptr, &src)
-        ));
-    }
-    let slice = |arr: bool, text: &str| {
-        if arr {
-            format!("{text}[:]")
-        } else {
-            text.to_string()
+        if c.dst_ptr {
+            dst = astutil::star(dst);
         }
-    };
-    Some(format!(
-        "copy({}, {})",
-        slice(c.dst_arr, &dst),
-        slice(c.src_arr, &src)
-    ))
+        if c.src_ptr {
+            src = astutil::star(src);
+        }
+        return render_stmt(pass, &astutil::assign(dst, src));
+    }
+    if c.dst_arr {
+        dst = astutil::slice_all(dst);
+    }
+    if c.src_arr {
+        src = astutil::slice_all(src);
+    }
+    render_node(pass, &astutil::call(astutil::ident("copy"), vec![dst, src]))
 }
 
 fn s1001_analyzer_impl() -> Analyzer {

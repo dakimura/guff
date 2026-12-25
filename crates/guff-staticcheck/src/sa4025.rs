@@ -32,7 +32,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(y) = expr_to_int(pass, &bin.y) else { return true };
         if y == 0 { return true; }
         if x / y == 0 {
-            pending.push((match_pos(node), format!("the integer division '{}' results in zero", render_expr(&guff::ast::Expr::BinaryExpr(bin.clone())))));
+            pending.push((match_pos(node), format!("the integer division '{}' results in zero", render_expr(pass, &guff::ast::Expr::BinaryExpr(bin.clone())))));
         }
         true
     });

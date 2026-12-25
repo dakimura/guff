@@ -408,20 +408,22 @@ pub fn is_integer_constant(pass: &Pass<'_>, expr: &Expr, value: i64) -> bool {
 /// — a named constant that happens to be zero — read as `l >= 0` (velero,
 /// SA4003; S1004, SA4024 and SA4028 had the same shape).
 pub fn is_integer_literal(pass: &Pass<'_>, expr: &Expr, value: i64) -> bool {
-    fn is_literal_shape(expr: &Expr) -> bool {
-        match expr {
-            Expr::BasicLit(lit) => lit.kind == Some(guff::token::Token::INT),
-            Expr::UnaryExpr(u) => {
-                matches!(u.op, guff::token::Token::ADD | guff::token::Token::SUB)
-                    && is_literal_shape(&u.x)
-            }
-            // `pattern.match` strips parentheses before dispatching, so `(0)`
-            // is an integer literal to upstream as well.
-            Expr::ParenExpr(p) => is_literal_shape(&p.x),
-            _ => false,
+    is_integer_literal_syntax(expr) && expr_to_int(pass, expr) == Some(value)
+}
+
+/// The syntactic half of [`is_integer_literal`].
+pub fn is_integer_literal_syntax(expr: &Expr) -> bool {
+    match expr {
+        Expr::BasicLit(lit) => lit.kind == Some(guff::token::Token::INT),
+        Expr::UnaryExpr(u) => {
+            matches!(u.op, guff::token::Token::ADD | guff::token::Token::SUB)
+                && is_integer_literal_syntax(&u.x)
         }
+        // `pattern.match` strips parentheses before dispatching, so `(0)`
+        // is an integer literal to upstream as well.
+        Expr::ParenExpr(p) => is_integer_literal_syntax(&p.x),
+        _ => false,
     }
-    is_literal_shape(expr) && expr_to_int(pass, expr) == Some(value)
 }
 
 /// Which generator produced the file `pos` lies in, if any.

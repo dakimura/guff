@@ -15,7 +15,7 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{Expr, ForStmt, Stmt};
+use guff::ast::{ForStmt, Stmt};
 use guff::node_mask;
 use guff::token::Token;
 use guff::walk::NodeRef;
@@ -24,30 +24,8 @@ use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 
+use crate::astutil::{negate_de_morgan, unparen};
 use crate::render::render_expr;
-
-/// Negate an expression for a loop condition (non-recursive De Morgan for `&&`/`||`).
-fn negate_expr(expr: &Expr) -> String {
-    match expr {
-        Expr::UnaryExpr(u) if u.op == Token::NOT => render_expr(&u.x),
-        Expr::BinaryExpr(b) => match b.op {
-            Token::EQL => format!("{} != {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::NEQ => format!("{} == {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::LSS => format!("{} >= {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::GTR => format!("{} <= {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::LEQ => format!("{} > {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::GEQ => format!("{} < {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::LAND => format!("{} || {}", negate_expr(&b.x), negate_expr(&b.y)),
-            Token::LOR => format!("{} && {}", negate_expr(&b.x), negate_expr(&b.y)),
-            _ => format!("!({})", render_expr(expr)),
-        },
-        Expr::ParenExpr(_) => format!("!{}", render_expr(expr)),
-        Expr::Ident(_) | Expr::SelectorExpr(_) | Expr::CallExpr(_) | Expr::IndexExpr(_) => {
-            format!("!{}", render_expr(expr))
-        }
-        _ => format!("!({})", render_expr(expr)),
-    }
-}
 
 fn is_break_only(body: &guff::ast::BlockStmt) -> bool {
     if body.list.len() != 1 {
@@ -59,7 +37,7 @@ fn is_break_only(body: &guff::ast::BlockStmt) -> bool {
     )
 }
 
-fn check_for(for_stmt: &ForStmt, pending: &mut Vec<(u32, u32, u32, String)>) {
+fn check_for(pass: &Pass<'_>, for_stmt: &ForStmt, pending: &mut Vec<(u32, u32, u32, String)>) {
     if for_stmt.init.is_some() || for_stmt.cond.is_some() || for_stmt.post.is_some() {
         return;
     }
@@ -76,7 +54,7 @@ fn check_for(for_stmt: &ForStmt, pending: &mut Vec<(u32, u32, u32, String)>) {
     if !is_break_only(&if_.body) {
         return;
     }
-    let negated = negate_expr(&if_.cond);
+    let negated = render_expr(pass, &negate_de_morgan(unparen(&if_.cond), false));
     // Insert after `for` (3 bytes).
     let insert_pos = for_stmt.for_.0 as u32 + 3;
     pending.push((
@@ -98,7 +76,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let NodeRef::ForStmt(for_stmt) = node else {
             return;
         };
-        check_for(for_stmt, &mut pending);
+        check_for(pass, for_stmt, &mut pending);
     });
 
     for (if_pos, if_end, insert_pos, cond_text) in pending {

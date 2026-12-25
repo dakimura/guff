@@ -8,30 +8,16 @@ use guff_analysis::passes::inspect;
 use guff_analysis::{match_pos, AnalysisResult, Analyzer, RunError, RunFn, Pass};
 
 
-use guff::ast::{Decl, Expr, GenDecl, Spec};
+use guff::ast::Expr;
 use guff::node_mask;
 use guff::token::Token;
 use guff::walk::NodeRef;
 use guff_analysis::code::{is_integer_constant, is_integer_literal};
 use guff_types::arena::ObjectId;
 
-use guff_types::arena::TypeData;
-use guff_types::basic::BasicKind;
+use guff_types::basic::IS_INTEGER;
+use crate::astutil::all_terms_basic;
 use crate::render::render_expr;
-
-fn is_integer(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    let Some(tav) = info.types.get(&expr.id()) else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let u = tav.typ.underlying(&artifacts.types);
-    matches!(artifacts.types.get(u), TypeData::Basic(b) if matches!(b.kind(), BasicKind::Int | BasicKind::Int8 | BasicKind::Int16 | BasicKind::Int32 | BasicKind::Int64 | BasicKind::Uint | BasicKind::Uint8 | BasicKind::Uint16 | BasicKind::Uint32 | BasicKind::Uint64 | BasicKind::Uintptr))
-}
 
 /// Constants of this package declared as exactly `name = iota` — one name, one
 /// value, and that value the identifier `iota`.
@@ -40,35 +26,30 @@ fn is_integer(pass: &Pass<'_>, expr: &Expr) -> bool {
 /// object's position (`sa4016.go:66-83`); collecting them once per package is
 /// the same set. Membership also answers upstream's `obj.Pkg() != pass.Pkg`
 /// guard, since only this package's files are walked.
-fn iota_consts(pass: &Pass<'_>) -> std::collections::HashSet<ObjectId> {
+fn iota_consts(
+    pass: &Pass<'_>,
+    inspect: &inspect::InspectResult,
+) -> std::collections::HashSet<ObjectId> {
     let mut out = std::collections::HashSet::new();
     let Some(info) = pass.types_info() else {
         return out;
     };
-    for file in pass.files() {
-        for decl in &file.decls {
-            let Decl::GenDecl(GenDecl { tok, specs, .. }) = decl else {
-                continue;
-            };
-            if *tok != Some(Token::CONST) {
-                continue;
-            }
-            for spec in specs {
-                let Spec::ValueSpec(vs) = spec else { continue };
-                // "TODO(dh): we could support this" — upstream declines a spec
-                // that declares or assigns more than one thing.
-                if vs.names.len() != 1 || vs.values.len() != 1 {
-                    continue;
-                }
-                if !matches!(&vs.values[0], Expr::Ident(id) if id.name == "iota") {
-                    continue;
-                }
-                if let Some(Some(obj)) = info.defs.get(&vs.names[0].id) {
-                    out.insert(*obj);
-                }
-            }
+    // Every `ValueSpec`, a function's own constants included; `iota` is only
+    // legal in a constant's.
+    inspect.preorder_typed(node_mask!(ValueSpec), pass.files(), |node| {
+        let NodeRef::ValueSpec(vs) = node else { return };
+        // "TODO(dh): we could support this" — upstream declines a spec that
+        // declares or assigns more than one thing.
+        let ([name], [Expr::Ident(value)]) = (vs.names.as_slice(), vs.values.as_slice()) else {
+            return;
+        };
+        if value.name != "iota" {
+            return;
         }
-    }
+        if let Some(Some(obj)) = info.defs.get(&name.id) {
+            out.insert(*obj);
+        }
+    });
     out
 }
 
@@ -77,12 +58,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "SA4016 requires inspect analyzer".to_string())?
         .clone();
-    let iota_zero = iota_consts(pass);
+    let iota_zero = iota_consts(pass, &inspect);
     let mut pending = Vec::new();
     inspect.preorder_typed(node_mask!(BinaryExpr), pass.files(), |node| {
         let NodeRef::BinaryExpr(bin) = node else { return };
         if !matches!(bin.op, Token::AND | Token::OR | Token::XOR) { return; }
-        if !is_integer(pass, &bin.x) { return; }
+        if !all_terms_basic(pass, bin.id, |b| b.info().0 & IS_INTEGER.0 != 0) { return; }
         // The right operand must evaluate to zero either way — the folded
         // constant, not a literal: upstream's two branches ask different
         // questions of it. The ident branch takes `constant.Int64Val(obj.Val())`
@@ -91,8 +72,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // drop the iota branch entirely.
         if !is_integer_constant(pass, &bin.y, 0) { return; }
 
-        let rendered = render_expr(&Expr::BinaryExpr(bin.clone()));
-        let y_rendered = render_expr(&bin.y);
+        let rendered = render_expr(pass, &Expr::BinaryExpr(bin.clone()));
+        let y_rendered = render_expr(pass, &bin.y);
 
         // Branch 1: `x | FLAG` where FLAG is one of *this* package's constants
         // written `FLAG = iota`. Upstream reads that as a likely mistake for
@@ -111,7 +92,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 Token::OR | Token::XOR => format!(
                     "{rendered} always equals {}; {y_rendered} is defined as iota and has value 0, \
                      maybe {y_rendered} is meant to be 1 << iota?",
-                    render_expr(&bin.x)
+                    render_expr(pass, &bin.x)
                 ),
                 _ => return,
             }
@@ -119,7 +100,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             match bin.op {
                 Token::AND => format!("{rendered} always equals 0"),
                 Token::OR | Token::XOR => {
-                    format!("{rendered} always equals {}", render_expr(&bin.x))
+                    format!("{rendered} always equals {}", render_expr(pass, &bin.x))
                 }
                 _ => return,
             }

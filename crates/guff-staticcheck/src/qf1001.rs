@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use guff::ast::{BinaryExpr, Expr, Ident, ParenExpr, UnaryExpr};
+use guff::ast::Expr;
 use guff::node_mask;
 use guff::token::Token;
 use guff::walk::{NodeMask, NodeRef, expr_ref, preorder};
@@ -16,14 +16,8 @@ use guff_analysis::{
 use guff_types::alias::unalias_readonly;
 use guff_types::predicates::is_float;
 
+use crate::astutil::{copyable, negate_de_morgan, paren, simplify_parentheses, unparen};
 use crate::render::render_node;
-
-fn unparen(expr: &Expr) -> &Expr {
-    match expr {
-        Expr::ParenExpr(p) => unparen(&p.x),
-        _ => expr,
-    }
-}
 
 fn has_floats(pass: &Pass<'_>, expr: &Expr) -> bool {
     let Some(info) = pass.types_info() else {
@@ -65,209 +59,6 @@ fn has_floats(pass: &Pass<'_>, expr: &Expr) -> bool {
         true
     });
     found
-}
-
-/// `astutil.NegateDeMorgan`: the negation as a new tree whose leaves are the
-/// original nodes, positions and all. Synthetic nodes carry no position, as
-/// upstream's `&ast.BinaryExpr{}` / `&ast.UnaryExpr{}` do, so go/printer lays
-/// them out from the leaves.
-fn negate_de_morgan(expr: &Expr, recursive: bool) -> Expr {
-    match expr {
-        Expr::BinaryExpr(b) => {
-            let (op, x, y) = match b.op {
-                Token::EQL => (Token::NEQ, (*b.x).clone(), (*b.y).clone()),
-                Token::LSS => (Token::GEQ, (*b.x).clone(), (*b.y).clone()),
-                Token::GTR => (Token::LEQ, (*b.x).clone(), (*b.y).clone()),
-                Token::NEQ => (Token::EQL, (*b.x).clone(), (*b.y).clone()),
-                Token::LEQ => (Token::GTR, (*b.x).clone(), (*b.y).clone()),
-                Token::GEQ => (Token::LSS, (*b.x).clone(), (*b.y).clone()),
-                Token::LAND => (
-                    Token::LOR,
-                    negate_de_morgan(&b.x, recursive),
-                    negate_de_morgan(&b.y, recursive),
-                ),
-                Token::LOR => (
-                    Token::LAND,
-                    negate_de_morgan(&b.x, recursive),
-                    negate_de_morgan(&b.y, recursive),
-                ),
-                // Upstream leaves `out` zero-valued here; a boolean binary
-                // expression under `!` has no other operator.
-                _ => return not(expr.clone()),
-            };
-            Expr::BinaryExpr(BinaryExpr {
-                x: Box::new(x),
-                op_pos: Default::default(),
-                op,
-                y: Box::new(y),
-                id: 0,
-            })
-        }
-        Expr::ParenExpr(p) => {
-            if recursive {
-                paren(negate_de_morgan(&p.x, recursive))
-            } else {
-                not(expr.clone())
-            }
-        }
-        Expr::UnaryExpr(u) if u.op == Token::NOT => (*u.x).clone(),
-        _ => not(expr.clone()),
-    }
-}
-
-fn not(x: Expr) -> Expr {
-    Expr::UnaryExpr(UnaryExpr {
-        op_pos: Default::default(),
-        op: Token::NOT,
-        x: Box::new(x),
-        id: 0,
-    })
-}
-
-fn paren(x: Expr) -> Expr {
-    Expr::ParenExpr(ParenExpr {
-        lparen: Default::default(),
-        x: Box::new(x),
-        rparen: Default::default(),
-        id: 0,
-    })
-}
-
-/// `astutil.CopyExpr` fails on a `*ast.FuncLit` or `*ast.FuncType` anywhere it
-/// descends — everywhere but inside struct and interface types, which it
-/// copies shallowly — and the check then reports nothing at all.
-fn copyable(expr: &Expr) -> bool {
-    let mut ok = true;
-    preorder(expr_ref(expr), |node| {
-        if !ok {
-            return false;
-        }
-        match node {
-            NodeRef::FuncLit(_) | NodeRef::FuncType(_) => {
-                ok = false;
-                false
-            }
-            NodeRef::StructType(_) | NodeRef::InterfaceType(_) => false,
-            _ => true,
-        }
-    });
-    ok
-}
-
-/// Every expression directly below `e`, in the places `astutil.Apply` visits.
-///
-/// Struct and interface types are not entered: their field types are not
-/// rewritten here. Upstream strips parentheses there too, and — because
-/// `CopyExpr` copies those types and an IndexListExpr's `Indices` shallowly —
-/// does so in the original tree, so even its unsimplified renders lose them.
-/// That side effect is not reproduced.
-fn for_each_child_mut(e: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
-    match e {
-        Expr::CompositeLit(c) => {
-            if let Some(t) = c.ty.as_deref_mut() {
-                f(t);
-            }
-            c.elts.iter_mut().for_each(|x| f(x));
-        }
-        Expr::ParenExpr(p) => f(&mut p.x),
-        Expr::SelectorExpr(s) => f(&mut s.x),
-        Expr::IndexExpr(i) => {
-            f(&mut i.x);
-            f(&mut i.index);
-        }
-        Expr::IndexListExpr(i) => {
-            f(&mut i.x);
-            i.indices.iter_mut().for_each(|x| f(x));
-        }
-        Expr::SliceExpr(s) => {
-            f(&mut s.x);
-            for x in [&mut s.low, &mut s.high, &mut s.max].into_iter().flatten() {
-                f(x);
-            }
-        }
-        Expr::TypeAssertExpr(t) => {
-            f(&mut t.x);
-            if let Some(ty) = t.ty.as_deref_mut() {
-                f(ty);
-            }
-        }
-        Expr::CallExpr(c) => {
-            f(&mut c.fun);
-            c.args.iter_mut().for_each(|x| f(x));
-        }
-        Expr::StarExpr(s) => f(&mut s.x),
-        Expr::UnaryExpr(u) => f(&mut u.x),
-        Expr::BinaryExpr(b) => {
-            f(&mut b.x);
-            f(&mut b.y);
-        }
-        Expr::KeyValueExpr(kv) => {
-            f(&mut kv.key);
-            f(&mut kv.value);
-        }
-        Expr::ArrayType(a) => {
-            if let Some(l) = a.len.as_deref_mut() {
-                f(l);
-            }
-            f(&mut a.elt);
-        }
-        Expr::MapType(m) => {
-            f(&mut m.key);
-            f(&mut m.value);
-        }
-        Expr::ChanType(c) => f(&mut c.value),
-        Expr::Ellipsis(el) => {
-            if let Some(x) = el.elt.as_deref_mut() {
-                f(x);
-            }
-        }
-        Expr::BadExpr(_)
-        | Expr::Ident(_)
-        | Expr::BasicLit(_)
-        | Expr::FuncLit(_)
-        | Expr::StructType(_)
-        | Expr::FuncType(_)
-        | Expr::InterfaceType(_) => {}
-    }
-}
-
-fn placeholder() -> Expr {
-    Expr::Ident(Ident::new_ident("_"))
-}
-
-/// One `astutil.Apply` pass of `SimplifyParentheses`'s `post`: bottom-up, drop
-/// every `ParenExpr`, and turn `x op (y op z)` into `(x op y) op z` — for any
-/// operator, associative or not, as upstream does. Returns whether anything
-/// changed.
-fn simplify_pass(e: &mut Expr) -> bool {
-    let mut changed = false;
-    for_each_child_mut(e, &mut |c| changed |= simplify_pass(c));
-    if let Expr::ParenExpr(p) = e {
-        let x = std::mem::replace(&mut *p.x, placeholder());
-        *e = x;
-        changed = true;
-    }
-    let rotate = matches!(e, Expr::BinaryExpr(b) if matches!(&*b.y, Expr::BinaryExpr(r) if r.op == b.op));
-    if rotate {
-        let Expr::BinaryExpr(mut root) = std::mem::replace(e, placeholder()) else {
-            unreachable!()
-        };
-        let Expr::BinaryExpr(mut pivot) = std::mem::replace(&mut *root.y, placeholder()) else {
-            unreachable!()
-        };
-        root.y = std::mem::replace(&mut pivot.x, Box::new(placeholder()));
-        pivot.x = Box::new(Expr::BinaryExpr(root));
-        *e = Expr::BinaryExpr(pivot);
-        changed = true;
-    }
-    changed
-}
-
-/// `astutil.SimplifyParentheses`. go/printer puts back the parentheses the
-/// operator precedences need.
-fn simplify_parentheses(mut e: Expr) -> Expr {
-    while simplify_pass(&mut e) {}
-    e
 }
 
 /// The `!` expressions whose parent is a binary expression or the condition /

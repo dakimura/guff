@@ -56,7 +56,7 @@ fn check_block(pass: &Pass<'_>, block: &BlockStmt) -> Vec<(u32, String)> {
         let Some((sel2, method2)) = mutex_params(pass, &block.list[i + 1]) else {
             continue;
         };
-        if render_expr(sel1) != render_expr(sel2) {
+        if render_expr(pass, sel1) != render_expr(pass, sel2) {
             continue;
         }
         if (method1 == "Lock" && method2 == "Unlock")

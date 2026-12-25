@@ -5570,3 +5570,64 @@ fn sa1016_fixes_reprint_the_call() {
         ]
     );
 }
+
+/// Every fix text below comes out of go/printer upstream (`report.Render`,
+/// `edit.ReplaceWithNode`), and no gate compares it: the golden tier sees the
+/// message only, and the fix tier drops a file whose fixes overlap.
+///
+/// `fixes.golden` is golangci-lint 2.16.0's json output for the same file,
+/// one `<line> <check> | <fix message> | <new text>` per text edit, with `\\n`
+/// and `\\t` escaped.
+#[test]
+fn fix_texts_are_laid_out_like_go_printer() {
+    let dir = support::testdata("render");
+    let stubs = support::collect_stubs(&dir);
+    let deps: Vec<_> = stubs.iter().map(|(i, p)| (i.as_str(), p.as_path())).collect();
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/render/fixes",
+        &dir.join("fixes.go"),
+        &deps,
+    );
+    support::assert_well_typed(&pkg);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got = Vec::new();
+    for analyzer in [
+        qf1001::analyzer(),
+        qf1002::analyzer(),
+        qf1003::analyzer(),
+        qf1004::analyzer(),
+        qf1005::analyzer(),
+        qf1006::analyzer(),
+        qf1009::analyzer(),
+        qf1012::analyzer(),
+        s1001::analyzer(),
+        s1002::analyzer(),
+        s1003::analyzer(),
+        s1011::analyzer(),
+        s1030::analyzer(),
+        sa4013::analyzer(),
+        st1017::analyzer(),
+    ] {
+        for d in support::run_analyzer_diagnostics(analyzer, &pkg) {
+            let line = fset.position(guff::position::Pos(d.pos as i64)).line;
+            for fix in &d.suggested_fixes {
+                for edit in &fix.text_edits {
+                    let text = edit
+                        .new_text
+                        .replace('\\', "\\\\")
+                        .replace('\n', "\\n")
+                        .replace('\t', "\\t");
+                    got.push(format!("{line} {} | {} | {text}", analyzer.name, fix.message));
+                }
+            }
+        }
+    }
+    let golden = std::fs::read_to_string(dir.join("fixes.golden")).expect("read fixes.golden");
+    let mut want: Vec<_> = golden.lines().map(str::to_string).collect();
+    got.sort();
+    want.sort();
+    for (got, want) in got.iter().zip(&want) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(got.len(), want.len());
+}

@@ -14,26 +14,9 @@ use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, RunError, RunFn, SuggestedFix, TextEdit,
 };
 use guff_analysis::Pass;
-use guff_types::predicates::is_boolean;
+use guff_types::basic::BasicKind;
 
-fn expr_is_bool(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let info = match pass.types_info() {
-        Some(i) => i,
-        None => return false,
-    };
-    let artifacts = match pass.pkg().type_artifacts.as_ref() {
-        Some(a) => a,
-        None => return false,
-    };
-    let tav = match info.types.get(&expr.id()) {
-        Some(t) => t,
-        None => return false,
-    };
-    is_boolean(
-        &artifacts.types,
-        tav.typ.underlying(&artifacts.types),
-    )
-}
+use crate::astutil::all_terms_basic;
 
 /// `op + report.Render(pass, other)`, then upstream's parity trim.
 ///
@@ -47,13 +30,10 @@ fn expr_is_bool(pass: &Pass<'_>, expr: &Expr) -> bool {
 /// line and counted as a divergence on both sides, because guff wrote
 /// `!<expr>` where upstream wrote `!*corePP.KeepInputArtifact`.
 ///
-/// `crate::render::render_node` is the go/printer path (`format::node`), which
-/// is what `report.Render` is. The shared `render::render_expr` approximation
-/// is the fallback for the case the printer itself fails, and it already knows
-/// the shapes this file did not (`StarExpr`, `IndexExpr`, `TypeAssertExpr`, …).
+/// `crate::render::render_expr` is the go/printer path (`format::node`), which
+/// is what `report.Render` is.
 fn simplified_condition(pass: &Pass<'_>, op: Token, const_val: bool, other: &Expr) -> String {
-    let rendered = crate::render::render_node(pass, other)
-        .unwrap_or_else(|| crate::render::render_expr(other));
+    let rendered = crate::render::render_expr(pass, other);
     collapse_negations(op, const_val, &rendered)
 }
 
@@ -96,7 +76,8 @@ fn check_binary(pass: &Pass<'_>, expr: &BinaryExpr) -> Option<(u32, String, Text
     } else {
         (&expr.x, bool_const(pass, &expr.y))
     };
-    if !expr_is_bool(pass, other) {
+    // `bool` itself: an untyped operand (`a == b == true`) is left alone.
+    if !all_terms_basic(pass, other.id(), |b| b.kind() == BasicKind::Bool) {
         return None;
     }
     let simplified = simplified_condition(pass, expr.op, val, other);

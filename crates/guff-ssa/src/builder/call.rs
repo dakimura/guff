@@ -478,6 +478,12 @@ impl<'a> Builder<'a> {
     fn emit_new_builtin(&mut self, e: &CallExpr) -> Value {
         // The call's recorded type is `*T`; the Alloc allocates `T`.
         let ptr = self.type_of(e.id);
+        // `new(undefined.T)` has no type; go/ssa never builds such a package,
+        // and here it must not abort the build of the rest of it (cri-o's
+        // linux-only cgroup types on a mac).
+        if !guff_types::is_pointer(&self.prog.type_arena, ptr) {
+            return self.invalid_zero();
+        }
         let elem = guff_types::pointer::pointer_elem(&self.prog.type_arena, ptr);
         let block = self.block.expect("no current block");
         let fid = self.func_id;

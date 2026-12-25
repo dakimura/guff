@@ -41181,7 +41181,25 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **corpus**（127 repo、同じ 16 linter）: 158,214 件のうち 4 件（containerd 2、beats 1、mimir 1）が消え、増えた報告は無い。4 件とも unparam の誤報で、`append(changes, &stopChange{…})` の箱詰めが見えず、interface のために必要な引数や結果を報告していた。該当 3 パッケージは上流と全件一致した。
 - **費用**（`--no-cache`、交互測定）: gosec だけの config で gitea・loki、16 linter の config で nats-server。命令数・peak RSS とも main との差は ±0.3% 以内。
 - **残差**（変更前からある。乱数と corpus で見えた）
-  - QF1011・ST1023: 型が関数のとき（`var f func() int = g`）、文言の型が `<expr>` になる。
+  - ~~QF1011・ST1023: 型が関数のとき（`var f func() int = g`）、文言の型が `<expr>` になる。~~ 2026-12-26 に解消。
   - SA4031 の関連情報の文言と、SA4023 の少数の不足。
   - 比較の両辺（`e == T{}`）は、まだ interface に変換していない（go/ssa の `emitCompare`）。
-  - cri-o で guff-types の `pointer_elem` が panic し（`expected Pointer, got Discriminant(0)`）、linter の結果が 1 つ黙って消える。main にもある。
+  - ~~cri-o で guff-types の `pointer_elem` が panic し（`expected Pointer, got Discriminant(0)`）、linter の結果が 1 つ黙って消える。main にもある。~~ 2026-12-26 に解消。
+
+### 2026-12-26 — staticcheck: 文言と修正文を go/printer で書き出す
+- **欠陥**: 上流は `report.Render`（`format.Node`）で式を印字し、置き換えの文は AST を組んで印字する。guff は `render.rs` の手書きの印字と文字列の連結で作っていた。文言の空白だけの問題ではなかった。
+  - **QF1006 の修正文が誤った否定だった**: `if b || c && x > 1 { break }` を `!b && !c || x <= 1` にしていた。括弧を足す printer を通っていなかったため。QF1009 も `*p == q` を `*p.Equal(q)` にしていた。
+  - 知らない式を全部 `<expr>` にしていたので、別々の式が等しく見えた（SA2001・SA4014・SA4018 の余分）。
+  - 同じ式の 2 回目を確かめる所が識別子など数種類しか見ていなかった（S1019 の `make([]T, len(x), len(x))`、S1011、`*p == 1` の連なりの QF1003 の不足）。
+- **修正**: 手書きの印字を消し、`render_*` はすべて `format::node` を通す。置き換えは `astutil.rs`（honnef の `astutil`、`pattern.matchAST` の移植）で AST を組む。フィールドのコメントは printer が単独の node でも印字するので、その node のソースだけを読み直して付ける。
+  - `matchAST` は、タグの無いフィールドを自分自身とも一致させない（nil の `*ast.BasicLit` の比較）。`make([]int, f(func() int {…}), f(func() int {…}))` を上流は出さない。
+- **同時に直した判定**: S1002・SA4016・S1019 は型引数の term 全部を見る（untyped bool の比較は対象外、untyped int は対象）。SA4000 に `&^` を追加。SA4014 は一度見た if から数え直さない。SA4013 は 2 つ目の修正案を必ず出す。S1001 は `a[i]` の外側もコンポジットリテラルの中まで見る。SA5001 は関数型の値の呼び出しも見る。SA4030 は `rand/v2` とメソッドを含む上流の名前の表を使う。S1011 と SA4018 は purity の結果を使う。QF1011・ST1023 の関数型の `<expr>` も消えた（前項の残差）。
+- **括弧と interface**（PR 前のレビューで見つかった）: 上流の pattern はどの段でも括弧を外すので、`y[(i)] = (v)`、`append(y, (v))`、`(bytes.Compare(a, b)) == 0`、`w.WriteString((fmt.Sprintf(…)))` も対象になる（S1001・S1004・S1011・QF1012）。SA4000 は interface（`e == e`）と interface を含む struct・配列では黙る。QF1005 の指数は整数リテラルだけで、`0x2` は対象、`2.0` と定数は対象外。SA4016 は関数の中の `const L = iota` も見る。S1030 は `string` と `[]byte` の alias も見て、`[]uint8` は対象外。QF1012 も `[]uint8(…)` は対象外。S1020 は `=` の代入も見る。
+- **guff-ssa**: 型の付かない `new(undefined.T)` で panic しないようにした。cri-o で linter の結果が 1 つ黙って消えていた（前項の残差）。
+- **測定**: 式の形を無作為に組む生成器で 1 セット約 1,200 関数を作り、文言と修正文を json で上流 2.16.0 と比べた。最終版で、セットあたり約 3,200 件が不足 0・余分 0。main は同じセットで不足 1,250〜1,350・余分 1,120〜1,180。
+- **golden**: `staticcheck-render`（414 keys）。main は 160 件不足・111 件余分。複数択の修正文はどのゲートも比べないので、単体テスト `fix_texts_are_laid_out_like_go_printer` が上流の json から採った `render/fixes.golden` と比べる。
+- **corpus**（127 repo、staticcheck の全 check）: 6 repo で 16 行が変わり、どの行も上流と一致した（tailscale の S1002、clickhouse-go・grafana・kubernetes・vault の S1019、kubernetes の QF1003、lnd の SA4030）。
+- **残差**（変更前からある）
+  - SA4023 の `func() {} == nil`、S1034 の「related information」の行（grafana の `pkg/util/xorm` だけで約 40 件）が出ない。
+  - vault の `builtin/logical/pki/metrics.go:189` の S1017 は余分。
+  - guff-types: `make(D, 0)` を、`D` の制約が `chan int | <-chan int` のとき型エラーにする。上流は通す。

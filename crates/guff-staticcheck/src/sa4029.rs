@@ -74,7 +74,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             .or_else(|| conversion_name(pass, &assign.rhs[0]))
             .unwrap_or_default();
         let Some((typ, alt)) = slice_sort_type(&typ) else { return true };
-        let rhs = render_expr(&assign.rhs[0]);
+        let rhs = render_expr(pass, &assign.rhs[0]);
         // `edit.ReplaceWithNode(fset, node, sort.<Alt>(target))`: the whole
         // assignment becomes the call, so `x = sort.StringSlice(x)` turns into
         // `sort.Strings(x)` — the assignment itself goes with it.

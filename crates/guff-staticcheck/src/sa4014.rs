@@ -8,7 +8,7 @@ use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
 
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use guff::ast::{Expr, IfStmt, Stmt};
 use guff::node_mask;
@@ -18,16 +18,22 @@ use crate::render::render_expr;
 
 use crate::sideeffects::may_have_side_effects;
 
-fn collect_conds(if_: &IfStmt) -> Option<Vec<&Expr>> {
+/// The conditions of the chain starting at `if_`, or `None` when one of its
+/// ifs has an init statement or a side effect. Every if reached is marked,
+/// the one that stops the walk included: upstream does not start a new chain
+/// from an if it has already seen.
+fn collect_conds<'a>(
+    if_: &'a IfStmt,
+    conds: &mut Vec<&'a Expr>,
+    seen: &mut HashSet<*const IfStmt>,
+) -> Option<()> {
+    seen.insert(if_);
     if if_.init.is_some() || may_have_side_effects(&if_.cond) { return None; }
-    let mut conds = vec![&if_.cond];
-    let mut cur = if_.else_.as_deref();
-    while let Some(Stmt::IfStmt(elif)) = cur {
-        if elif.init.is_some() || may_have_side_effects(&elif.cond) { return None; }
-        conds.push(&elif.cond);
-        cur = elif.else_.as_deref();
+    conds.push(&if_.cond);
+    match if_.else_.as_deref() {
+        Some(Stmt::IfStmt(elif)) => collect_conds(elif, conds, seen),
+        _ => Some(()),
     }
-    Some(conds)
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -35,16 +41,18 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "SA4014 requires inspect analyzer".to_string())?
         .clone();
-    let mut seen_ifs: HashMap<u32, ()> = HashMap::new();
+    let mut seen: HashSet<*const IfStmt> = HashSet::new();
     let mut pending: Vec<(u32, String)> = Vec::new();
     inspect.preorder_typed(node_mask!(IfStmt), pass.files(), |node| {
         let NodeRef::IfStmt(if_) = node else { return };
+        if seen.contains(&std::ptr::from_ref(if_)) { return; }
         if if_.else_.is_none() { return; }
-        let Some(conds) = collect_conds(if_) else { return };
+        let mut conds = Vec::new();
+        if collect_conds(if_, &mut conds, &mut seen).is_none() { return; }
         if conds.len() < 2 { return; }
         let mut counts: HashMap<String, usize> = HashMap::new();
         for cond in conds {
-            let s = render_expr(cond);
+            let s = render_expr(pass, cond);
             let c = counts.entry(s).or_insert(0);
             *c += 1;
             if *c == 2 {
