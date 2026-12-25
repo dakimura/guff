@@ -10290,6 +10290,13 @@ guff は 4 件を返した。**これを穴と呼ぶ前に**、同じソース�
 - golden: staticcheck-st 220/220、staticcheck-qf 189/189 で、両 case の ratchet.json を削除した。`cross-package-facts` に `std/std.go` を足した。推論で pure になる 13 形（`strings.HasPrefix`・`CutSuffix`・`bits.TrailingZeros8`・`(time.Duration).Hours`・`time.Second.Round`・`http.NotFoundHandler` など）、表にある 3 形、隣の非純粋 6 形（`strconv.Itoa`・`bits.TrailingZeros64`・`(time.Duration).String` など）、std を呼ぶ自パッケージのラッパー 3 形を入れた。26 keys が 2.16.0 と一致した。
 - 残差: stdlib 以外の、リント対象外の依存（別モジュール）で推論される純粋性。
 
+### 2026-12-25 — consul: SA4006 の allowlist 行が stale（#433 で解消）
+
+- main の nightly（Compat R21、run 51675427976＝`886e4f2d`）が consul で赤: `stale allowlist (golangci-only, no longer a diff) agent/catalog_endpoint_test.go:1148:staticcheck:this value of req is never used`。guff=260 golangci=258 both=258 で、guff-only の 2 件は既存の SA9008 行。
+- #433（SA4006 を SSA だけで決める）で guff がこの finding を出すようになり、Phase 8 で入れた golangci-only 行が差分でなくなった。行と見出しコメントを `compat/allowlists/consul.txt` から削除（§5 の表には元から載っていない）。他の allowlist に SA4006/SA4009/SA4010・wastedassign の golangci-only 行は無い。
+
+---
+
 ## 5. 既知の「暗黙 allowlist」台帳
 
 `compat/normalize.py` が消している差分。Phase 3 の golden tier では正規化しないので、
