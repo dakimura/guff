@@ -434,6 +434,9 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
     // `formatters.enable` (`handleFormatterOverrides`); otherwise its settings
     // are the zero value and it stays quiet.
     let mut bag = (*settings.to_bag()).clone();
+    if linter_names.iter().any(|n| n == "unparam") {
+        bag.insert("buildir_go_ssa_body", true);
+    }
     let gofumpt_enabled = loaded.formatters.enable.iter().any(|n| n == "gofumpt");
     let gofumpt_settings = gofumpt_enabled.then(|| loaded.formatters.gofumpt_options());
     if let Some(g) = &gofumpt_settings {
