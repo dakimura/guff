@@ -41154,4 +41154,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **セルフレビューで直した欠陥**: `DebugRef` を出さない構成（staticcheck の該当 check が無効）での panic、到達しない `x = [3]int{}` のせいで後の `x = y` を書き換える誤り、`x, x = y, [3]int{1}` で別の store を消す誤り。
 - **残差**
   - unusedwrite: `defer` の後のレジスタ番号が小さいことがある（位置は合う）。guff-ssa は recover ブロック（名前付き結果 1 個につき load 1 個）と、range-over-func の中の `defer` が使う `ssa:deferstack()` を組まない。`_ = &x` だけの block の後も、`DebugRef` が block の統合を妨げて番号が大きくなることがある。どちらもモジュールの DEFERRED に書いた。
-  - 同じ原因の差が unparam と nilness にもある（未着手）。`func f(a [3]int) { a = [3]int{1} }` で、上流の unparam は「a is unused」を出すが、guff では `a` がメモリに残るので出ない。乱数 1 セットで上流 4,803 件のうち不足 805 件。`go_ssa_body` を読ませれば直る見込み（未確認）。
+  - 同じ原因の差が unparam と nilness にもある（unparam は下の項で解消、nilness は未着手）。`func f(a [3]int) { a = [3]int{1} }` で、上流の unparam は「a is unused」を出すが、guff では `a` がメモリに残るので出ない。乱数 1 セットで上流 4,803 件のうち不足 805 件。`go_ssa_body` を読ませれば直る見込み（未確認）。
+
+### 2026-12-25 — unparam: go/ssa の形の本体を読む
+- **欠陥 1**（不足）: 共有 IR は `a = [3]int{f()}` を引数 `a` そのものに組むので、`a` がメモリに残り、その store が使用に数えられて「a is unused」が出なかった。go/ssa では `a` は lift されて消える。
+- **欠陥 2**（余分）: `var x Arr = [3]int{}` は共有 IR では零値の定数、go/ssa では `ChangeType` の値になる。guff だけが、`return x` に `result 0 (Arr) is always nil` を、同じ `x` を 4 回渡す呼び出しに `always receives x (nil)` を出していた。
+- **欠陥 3**（不足、配列とは無関係）: 上流の SSA には `DebugRef` も、それだけが読む φ も無い。guff は次の所でそれらを数えていた。どれも `_ = v` で終わる変数で起きる。
+  - `q = &a` のあと `q` が読まれないとき（`insertedStore`）と、`x = f()` の結果が死んだ φ にしか流れないとき（`result N is never used`）。
+  - `f := g; if c { f = h }; _ = f` が `g` と `h` の署名を固定していた（`signRequiredBy`）。捕捉した関数変数の追跡（`capturedFuncs`）と、thunk への到達（`AllFunctions`）も同じ。
+- **修正**: unparam の中で命令を読む所はすべて `go_ssa_body(prog, fid)` を通す（`InstrId` は本体ごとに別なので、混ぜると壊れる）。参照の数え方は `real_referrers` にまとめた。2 つ目の本体は unparam が有効なときにも作る（`run_cmd` が `buildir_go_ssa_body` を立てる）。
+- **測定**: 乱数で作ったプログラムを上流 2.16.0 と比べた。生成器は 4 種（配列の引数と部分リテラル、その generic 版、13 種の型、関数を持つ変数と φ）。最終版で測った 12 セット、上流 234,260 行で、不足 0・余分 0（main は不足 55,459・余分 1）。このうち 3 セットは staticcheck・govet の全 check と併用、3 セットは `DebugRef` を出さない構成。
+- **golden**: `unparam-partialarrays`（28 keys）。main は 24 件不足・2 件余分。
+- **corpus**（127 repo、unparam だけ）: 6,198 件で変化なし。この形は corpus では表に出ない。
+- **費用**（unparam だけの config、`--no-cache`、3 回交互）: gitea・nats-server とも、命令数と peak RSS は main とノイズの範囲で同じ。
+- **残差**: nilness はまだ共有 IR を読む（`buildir.rs` の DEFERRED）。

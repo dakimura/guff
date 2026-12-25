@@ -3417,7 +3417,8 @@ impl LinterSettings {
                 .iter()
                 .any(|c| staticcheck_check_enabled(&self.staticcheck, c)),
         );
-        // The one reader of `LiftNotes::go_ssa_body`.
+        // The readers of `LiftNotes::go_ssa_body` are unusedwrite and unparam;
+        // `run_cmd`, which knows the enabled linters, adds the latter.
         bag.insert("buildir_go_ssa_body", self.govet.enables("unusedwrite"));
         bag.insert("revive", self.revive.to_guff_revive());
         bag.insert("dupl", self.dupl.to_guff_dupl());

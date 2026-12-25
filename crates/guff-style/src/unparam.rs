@@ -303,6 +303,21 @@ fn refers_to_param(
     }
 }
 
+/// The body of `fid` as go/ssa builds it. The shared one fills a partial array
+/// literal, `a = [3]int{1}`, into `a` itself as honnef's IR does, which keeps
+/// the parameter `a` in memory behind a store that reads as a use of it.
+///
+/// An `InstrId` belongs to one of the two bodies, so everything here that reads
+/// instructions goes through this. The copy lacks what is not part of the body
+/// (`decl_pos`, `synthetic`, ...).
+fn go_ssa_body(
+    prog: &guff_ssa::program::Program,
+    fid: guff_ssa::ids::FuncId,
+) -> &guff_ssa::function::Function {
+    let f = prog.functions.get(fid);
+    f.lift_notes.as_ref().and_then(|n| n.go_ssa_body.as_deref()).unwrap_or(f)
+}
+
 /// The function's IR, for reading a parameter's referrers the way upstream's
 /// `anyRealUse` does.
 struct ParamIr<'a> {
@@ -382,7 +397,7 @@ enum IrUse {
 fn phi_feeds_real_use(
     func: &guff_ssa::function::Function,
     phi: guff_ssa::ids::InstrId,
-    live: &HashSet<guff_ssa::ids::InstrId>,
+    live: Option<&HashSet<guff_ssa::ids::InstrId>>,
 ) -> bool {
     use guff_ssa::instr::InstrData;
     use guff_ssa::value::Value;
@@ -394,7 +409,7 @@ fn phi_feeds_real_use(
             continue;
         }
         for &r in guff_analysis::referrers(func, Value::Instr(p)) {
-            if !live.contains(&r) {
+            if live.is_some_and(|live| !live.contains(&r)) {
                 continue;
             }
             match func.instrs.get(r) {
@@ -433,7 +448,7 @@ fn ir_param_use(ir: &ParamIr<'_>, param_obj: guff_types::ObjectId) -> Option<IrU
         if !live.contains(&iid) {
             continue; // upstream's IR does not have it
         }
-        if matches!(data, InstrData::Phi(_)) && !phi_feeds_real_use(func, iid, live) {
+        if matches!(data, InstrData::Phi(_)) && !phi_feeds_real_use(func, iid, Some(live)) {
             continue; // upstream's lift removed it
         }
         match data {
@@ -452,7 +467,7 @@ fn ir_param_use(ir: &ParamIr<'_>, param_obj: guff_types::ObjectId) -> Option<IrU
             }
             InstrData::Store(_) => {
                 any = true;
-                if !inserted_store(func, iid) {
+                if !inserted_store(func, iid, Some(live)) {
                     return Some(IrUse::Real);
                 }
             }
@@ -1431,7 +1446,8 @@ fn check_func_decl(
     let mut ir_decided_stub = false;
     let mut param_ir = None;
     if let Some(ssa) = ssa {
-        if let Some((fid, func)) = ir_func {
+        if let Some((fid, _)) = ir_func {
+            let func = go_ssa_body(ssa.prog, fid);
             param_ir = Some(ParamIr::new(ssa.prog, func, fid, dead.map(|d| d.flow)));
             if dummy_impl(ssa.prog, func, dead.map(|d| d.flow)) {
                 return;
@@ -1548,6 +1564,7 @@ impl CallSites {
             // A method wrapper's body is synthesized: nothing in it is
             // written anywhere, so no source range can make it dead.
             let dead = if caller_dead || func.pkg.is_none() { None } else { dead };
+            let func = go_ssa_body(&ir.prog, caller);
             for (_, block) in func.live_blocks() {
                 for &iid in &block.instrs {
                     let (common, has_value) = match func.instrs.get(iid) {
@@ -1643,15 +1660,15 @@ fn check_unused_results(
                 count += 1;
                 continue;
             }
-            let caller_fn = prog.functions.get(caller);
-            for rid in real_referrers(caller_fn, Value::Instr(iid)) {
+            let caller_fn = go_ssa_body(prog, caller);
+            for rid in real_referrers(caller_fn, Value::Instr(iid), None) {
                 let InstrData::Extract(ex) = caller_fn.instrs.get(rid) else {
                     continue 'result; // direct, real use
                 };
                 if ex.index != i {
                     continue;
                 }
-                if real_referrers(caller_fn, Value::Instr(rid)).next().is_some() {
+                if real_referrers(caller_fn, Value::Instr(rid), None).next().is_some() {
                     continue 'result; // real use after extraction
                 }
             }
@@ -1669,19 +1686,23 @@ fn check_unused_results(
 /// Referrers as upstream sees them. `buildssa` builds with `ssa.BuilderMode(0)`,
 /// so there are no `DebugRef` instructions in the graph it walks; guff's SSA
 /// keeps them, and counting one as a use makes every call site look like a real
-/// use of the whole tuple.
+/// use of the whole tuple. Nor are there phis only a `DebugRef` reads, or, given
+/// [`reachable_instrs`] as `live`, instructions behind a no-return call.
 fn real_referrers<'a>(
     func: &'a guff_ssa::function::Function,
     value: guff_ssa::value::Value,
+    live: Option<&'a HashSet<guff_ssa::ids::InstrId>>,
 ) -> impl Iterator<Item = guff_ssa::ids::InstrId> + 'a {
+    use guff_ssa::instr::InstrData;
+
     guff_analysis::referrers(func, value)
         .iter()
         .copied()
-        .filter(|&rid| {
-            !matches!(
-                func.instrs.get(rid),
-                guff_ssa::instr::InstrData::DebugRef(_)
-            )
+        .filter(move |rid| live.is_none_or(|live| live.contains(rid)))
+        .filter(move |&rid| match func.instrs.get(rid) {
+            InstrData::DebugRef(_) => false,
+            InstrData::Phi(_) => phi_feeds_real_use(func, rid, live),
+            _ => true,
         })
 }
 
@@ -1867,7 +1888,7 @@ fn find_function(
 
     match value {
         Value::Function(fid) => unwrap_method_wrapper(prog, fid),
-        Value::Instr(iid) => match prog.functions.get(func).instrs.get(iid) {
+        Value::Instr(iid) => match go_ssa_body(prog, func).instrs.get(iid) {
             // closure of a func — a bound method value is `MakeClosure` of
             // its `$bound` wrapper
             InstrData::MakeClosure(mc) => unwrap_method_wrapper(prog, mc.fn_),
@@ -1953,7 +1974,7 @@ fn captured_funcs(
     > = std::collections::HashMap::new();
     let mut order = Vec::new();
     for &fid in pkg_funcs {
-        let func = prog.functions.get(fid);
+        let func = go_ssa_body(prog, fid);
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
                 let InstrData::MakeClosure(mc) = func.instrs.get(iid) else {
@@ -1994,7 +2015,7 @@ fn captured_funcs(
         let Some((owner, Value::Instr(alloc))) = val else {
             continue;
         };
-        if !matches!(prog.functions.get(owner).instrs.get(alloc), InstrData::Alloc(_)) {
+        if !matches!(go_ssa_body(prog, owner).instrs.get(alloc), InstrData::Alloc(_)) {
             continue;
         }
         let key = (owner, Value::Instr(alloc));
@@ -2015,14 +2036,11 @@ fn captured_funcs(
             }
             let mut found: Option<guff_ssa::ids::FuncId> = None;
             for &(vf, val) in vals {
-                let func = prog.functions.get(vf);
-                let refs = func.referrers.as_ref().and_then(|r| r.get(&val));
-                for &rid in refs.map(Vec::as_slice).unwrap_or(&[]) {
+                let func = go_ssa_body(prog, vf);
+                for rid in real_referrers(func, val, None) {
                     match func.instrs.get(rid) {
                         // loads, and bindings in nested closures
-                        InstrData::UnOp(_) | InstrData::MakeClosure(_) | InstrData::DebugRef(_) => {
-                            continue
-                        }
+                        InstrData::UnOp(_) | InstrData::MakeClosure(_) => continue,
                         InstrData::Store(st) if st.addr == val => {
                             if matches!(st.val, Value::Const(_)) {
                                 continue; // nil
@@ -2079,7 +2097,7 @@ fn collect_required(
     let mut results_required = HashSet::new();
     let mut params_required = HashSet::new();
     for &fid in pkg_funcs {
-        let func = ir.prog.functions.get(fid);
+        let func = go_ssa_body(&ir.prog, fid);
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
                 // fn(someFunc()) fixes params — a call, `go` or `defer`.
@@ -2105,8 +2123,9 @@ fn collect_required(
                             }
                         }
                     }
-                    // nonConstVar = fn
-                    InstrData::Phi(phi) => {
+                    // nonConstVar = fn; upstream has no phi for a variable
+                    // only a `DebugRef` reads (`_ = f`)
+                    InstrData::Phi(phi) if phi_feeds_real_use(func, iid, None) => {
                         for edge in phi.edges.iter().flatten() {
                             if let Some(t) = find_function(&ir.prog, captured, fid, *edge) {
                                 out.insert(t);
@@ -2251,7 +2270,7 @@ fn receives_extracted_args(
     if guff_types::signature::signature_recv(arena, sig).is_some() && args.len() > n_params {
         args = &args[1..];
     }
-    call_extract(arena, prog.functions.get(fid), parent, args).map(|_| callee)
+    call_extract(arena, go_ssa_body(prog, fid), parent, args).map(|_| callee)
 }
 
 /// `returnValues`: a return's values, with a load of a local replaced by the
@@ -2388,7 +2407,7 @@ fn dummy_impl(
         return false;
     };
     for &iid in &block.instrs {
-        if inserted_store(func, iid) {
+        if inserted_store(func, iid, None) {
             continue; // inserted by go/ssa, not from the code
         }
         let data = func.instrs.get(iid);
@@ -2465,7 +2484,14 @@ fn dummy_impl(
 
 /// `insertedStore`: a position-less store into an alloc that nothing else
 /// refers to — go/ssa's own spill, not the author's code.
-fn inserted_store(func: &guff_ssa::function::Function, iid: guff_ssa::ids::InstrId) -> bool {
+///
+/// `q = &a` with `q` never read leaves such an alloc, once what upstream's IR
+/// does not hold is left out ([`real_referrers`]).
+fn inserted_store(
+    func: &guff_ssa::function::Function,
+    iid: guff_ssa::ids::InstrId,
+    live: Option<&HashSet<guff_ssa::ids::InstrId>>,
+) -> bool {
     use guff_ssa::instr::InstrData;
     use guff_ssa::value::Value;
 
@@ -2481,7 +2507,7 @@ fn inserted_store(func: &guff_ssa::function::Function, iid: guff_ssa::ids::Instr
     if !matches!(func.instrs.get(addr), InstrData::Alloc(_)) {
         return false;
     }
-    guff_analysis::referrers(func, Value::Instr(addr)).len() == 1
+    real_referrers(func, Value::Instr(addr), live).count() == 1
 }
 
 /// The printed callee of a call, for `rxHarmlessCall`.
@@ -2991,6 +3017,12 @@ fn all_functions_reach(
                 if dead_pos(dead, func.pos(iid)) {
                     continue;
                 }
+                // Nor a phi for `f` if all that reads it is `_ = f`.
+                if matches!(instr, InstrData::Phi(p) if p.edges.iter().flatten().any(|e| matches!(e, Value::Function(_))))
+                    && !phi_feeds_real_use(func, iid, None)
+                {
+                    continue;
+                }
                 if let InstrData::MakeClosure(mc) = instr {
                     stack.push(mc.fn_);
                 }
@@ -3271,7 +3303,7 @@ impl<'a> SsaFuncs<'a> {
         use guff_ssa::instr::InstrData;
 
         for &(caller, iid, _) in sites {
-            let caller_fn = self.prog.functions.get(caller);
+            let caller_fn = go_ssa_body(self.prog, caller);
             let common = match caller_fn.instrs.get(iid) {
                 InstrData::Call(c) => &c.call,
                 InstrData::Go(g) => &g.call,
@@ -3313,7 +3345,7 @@ impl<'a> SsaFuncs<'a> {
         let mut seen_orig: Option<String> = None;
         let mut first = true;
         for &(caller, iid, _) in sites {
-            let caller_fn = self.prog.functions.get(caller);
+            let caller_fn = go_ssa_body(self.prog, caller);
             let common = match caller_fn.instrs.get(iid) {
                 InstrData::Call(c) => &c.call,
                 InstrData::Go(g) => &g.call,
@@ -3426,7 +3458,7 @@ fn check_func_lit(
     let mut param_ir = None;
     let mut always_const: Vec<Option<String>> = Vec::new();
     if let (Some(ssa), Some(fid)) = (ssa, lit_fid) {
-        let func = ssa.prog.functions.get(fid);
+        let func = go_ssa_body(ssa.prog, fid);
         param_ir = Some(ParamIr::new(ssa.prog, func, fid, dead.map(|d| d.flow)));
         if dummy_impl(ssa.prog, func, dead.map(|d| d.flow)) {
             return;
