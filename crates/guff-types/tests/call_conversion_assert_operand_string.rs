@@ -159,11 +159,11 @@ fn check(src: &str) -> Vec<String> {
 #[test]
 fn index_conversion_assertion_and_map_key_errors_match_go_types() {
     let want = [
-        "24:6: cannot index fn (variable of type func(int) int)",
-        "25:6: cannot index x (variable of type int)",
-        "26:6: cannot index c3 (untyped int constant 3)",
-        "27:6: cannot index gi (variable of struct type G[int])",
-        "28:6: cannot index f() (value of type int)",
+        "24:8: cannot index fn (variable of type func(int) int)",
+        "25:7: cannot index x (variable of type int)",
+        "26:8: cannot index c3 (untyped int constant 3)",
+        "27:8: cannot index gi (variable of struct type G[int])",
+        "28:9: cannot index f() (value of type int)",
         "32:11: constant 300 overflows int8",
         "33:13: cannot convert s (variable of struct type S) to type string",
         "34:10: cannot convert fn (variable of type func()) to type int",

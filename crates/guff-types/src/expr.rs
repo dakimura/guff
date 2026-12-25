@@ -410,7 +410,7 @@ impl Checker {
                 // a type instantiation `T[A, B]`, or an ordinary index written
                 // with several indices (`s[i, j]` — "more than one index").
                 // Go routes both forms through one `indexExpr`.
-                if self.indexed_expr(x, &ie.x, &ie.indices) {
+                if self.indexed_expr(x, &ie.x, ie.lbrack, &ie.indices) {
                     self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, true, t);
                 }
             }
@@ -508,7 +508,7 @@ impl Checker {
                 _ => {
                     let xs = self.operand_string_of(x);
                     self.error(
-                        e.x.pos().0 as u32,
+                        crate::util::start_pos(&e.x).0 as u32,
                         Code::InvalidIndirection,
                         format!("invalid operation: cannot indirect {}", xs),
                     );
@@ -520,7 +520,7 @@ impl Checker {
                 if !identical(&mut self.types, &self.objects, &self.packages, elem, b) {
                     let xs = self.operand_string_of(x);
                     self.error(
-                        e.x.pos().0 as u32,
+                        crate::util::start_pos(&e.x).0 as u32,
                         Code::InvalidIndirection,
                         format!(
                             "invalid operation: pointers of {} must have identical base types",
@@ -624,7 +624,7 @@ impl Checker {
         if is_type_param(&self.types, xtyp) {
             let xs = self.operand_string_of(x);
             self.error(
-                e.x.pos().0 as u32,
+                crate::util::start_pos(&e.x).0 as u32,
                 Code::InvalidAssert,
                 format!(
                     "invalid operation: cannot use type assertion on type parameter value {}",
@@ -638,7 +638,7 @@ impl Checker {
         if !is_interface(&self.types, xu) {
             let xs = self.operand_string_of(x);
             self.error(
-                e.x.pos().0 as u32,
+                crate::util::start_pos(&e.x).0 as u32,
                 Code::InvalidAssert,
                 format!("invalid operation: {} is not an interface", xs),
             );
@@ -689,10 +689,13 @@ impl Checker {
                 let is_composite_lit = matches!(operand, Expr::CompositeLit(_));
                 let is_star_deref = matches!(operand, Expr::StarExpr(_));
                 if !is_composite_lit && !is_star_deref && x.mode != OperandMode::Variable {
+                    // The compiler's parser drops the parentheses of `&(x)`.
+                    x.expr = Some(operand);
+                    let xs = self.operand_string_of(x);
                     self.error(
-                        e.x.pos().0 as u32,
+                        x.pos() as u32,
                         Code::UnaddressableOperand,
-                        "cannot take address of operand",
+                        format!("invalid operation: cannot take address of {}", xs),
                     );
                     x.mode = OperandMode::Invalid;
                     return;
@@ -861,7 +864,7 @@ impl Checker {
                 let (xs, ys) = (self.type_str(xt), self.type_str(yt));
                 let (pos, msg) = match e {
                     Some(e) => (
-                        e.pos().0 as u32,
+                        crate::util::start_pos(e).0 as u32,
                         format!(
                             "invalid operation: {} (mismatched types {} and {})",
                             expr_string(e),

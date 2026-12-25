@@ -1,0 +1,28 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh generic-make-chan-core
+# Produced by running golangci-lint on compat/golden/cases/generic-make-chan-core/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+chans/chans.go:19:6:errcheck::Error return value is not checked
+chans/chans.go:20:17:staticcheck::S1019: should use make(D) instead
+chans/chans.go:25:6:errcheck::Error return value is not checked
+chans/chans.go:26:2:wastedassign::assigned to last, but reassigned without using the value
+chans/chans.go:28:3:ineffassign::ineffectual assignment to last
+chans/chans.go:28:3:staticcheck::SA4006: this value of last is never used
+chans/chans.go:28:3:wastedassign::assigned to last, but reassigned without using the value
+chans/chans.go:32:2:ineffassign::ineffectual assignment to last
+chans/chans.go:32:2:wastedassign::assigned to last, but never used afterwards
+chans/chans.go:37:7:staticcheck::SA4031(related information): this is the value of d
+chans/chans.go:38:5:staticcheck::SA4031: this nil check is never true
+chans/chans.go:38:7:govet::nilness: impossible condition: non-nil == nil
+chans/chans.go:43:6:errcheck::Error return value is not checked
+chans/chans.go:47:35:unparam::sameNamed - unused is unused
+chans/chans.go:50:2:ineffassign::ineffectual assignment to v
+chans/chans.go:50:2:staticcheck::SA4006: this value of v is never used
+chans/chans.go:50:2:wastedassign::assigned to v, but reassigned without using the value
+chans/chans.go:59:13:govet::nilness: nil dereference in load
+chans/chans.go:72:5:staticcheck::SA4000: identical expressions on the left and right side of the '==' operator
+chans/chans.go:81:7:errcheck::Error return value is not checked

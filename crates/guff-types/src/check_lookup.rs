@@ -918,7 +918,7 @@ impl Checker {
                 cause
             )
         };
-        self.error(e.pos().0 as u32, Code::ImpossibleAssert, msg);
+        self.error(crate::util::start_pos(e).0 as u32, Code::ImpossibleAssert, msg);
     }
 }
 

@@ -1012,7 +1012,7 @@ impl Checker {
         if x.mode == OperandMode::Invalid {
             return (vec![x], false);
         }
-        let pos = e.pos().0;
+        let pos = crate::util::start_pos(e).0;
         if let Some(t) = x.typ {
             if matches!(self.types.get(t), TypeData::Tuple(_)) {
                 // One dummy operand per result, named `nth(i+1, "function
@@ -1083,7 +1083,7 @@ impl Checker {
                 None => {
                     self.use_n(std::slice::from_ref(l), true);
                     self.error(
-                        l.pos().0 as u32,
+                        crate::util::start_pos(l).0 as u32,
                         Code::BadDecl,
                         format!(
                             "non-name {} on left side of :=",
@@ -1174,7 +1174,7 @@ impl Checker {
     /// (`... but f returns 2 values`), which is the message `go build` prints
     /// for `_ = f()` when `f` is multi-valued.
     fn assign_error(&mut self, rhs: &[Expr], l: usize, r: usize) {
-        let pos = rhs.first().map(|e| e.pos().0 as u32).unwrap_or(0);
+        let pos = rhs.first().map(|e| crate::util::start_pos(e).0 as u32).unwrap_or(0);
         let vars = measure(l, "variable");
         let vals = measure(r, "value");
         if rhs.len() == 1 {
@@ -1211,7 +1211,7 @@ impl Checker {
                 // like go/types' `invalidate`, keeps the type, which the
                 // have list prints (`(func(), …)`).
                 self.expr(&mut x, e);
-                (e.pos().0 as u32, x.typ)
+                (crate::util::start_pos(e).0 as u32, x.typ)
             })
             .collect()
     }

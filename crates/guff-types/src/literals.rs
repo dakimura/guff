@@ -264,7 +264,7 @@ impl Checker {
                     Expr::KeyValueExpr(kv) => kv,
                     _ => {
                         self.error(
-                            el.pos().0 as u32,
+                            crate::util::start_pos(el).0 as u32,
                             Code::MixedStructLit,
                             "mixture of field:value and value elements in struct literal",
                         );
@@ -390,7 +390,7 @@ impl Checker {
             for (i, el) in e.elts.iter().enumerate() {
                 if let Expr::KeyValueExpr(_) = el {
                     self.error(
-                        el.pos().0 as u32,
+                        crate::util::start_pos(el).0 as u32,
                         Code::MixedStructLit,
                         "mixture of field:value and value elements in struct literal",
                     );
@@ -401,7 +401,7 @@ impl Checker {
                 if i >= field_objs.len() {
                     let bs = self.type_str(base);
                     self.error(
-                        el.pos().0 as u32,
+                        crate::util::start_pos(el).0 as u32,
                         Code::InvalidStructLit,
                         format!("too many values in struct literal of type {}", bs),
                     );
@@ -411,7 +411,7 @@ impl Checker {
                 if !fld.exported(&self.objects) && fld.pkg(&self.objects) != Some(self.pkg) {
                     let (name, bs) = (fld.name(&self.objects).to_string(), self.type_str(base));
                     self.error(
-                        el.pos().0 as u32,
+                        crate::util::start_pos(el).0 as u32,
                         Code::UnexportedLitField,
                         format!(
                             "implicit assignment to unexported field {} in struct literal of type {}",
@@ -475,7 +475,7 @@ impl Checker {
                 Expr::KeyValueExpr(kv) => kv,
                 _ => {
                     self.error(
-                        el.pos().0 as u32,
+                        crate::util::start_pos(el).0 as u32,
                         Code::MissingLitKey,
                         "missing key in map literal",
                     );
@@ -508,7 +508,7 @@ impl Checker {
                             // String), not the operand.
                             let ks = val.go_string();
                             self.error(
-                                kv.key.pos().0 as u32,
+                                crate::util::start_pos(&kv.key).0 as u32,
                                 Code::DuplicateLitKey,
                                 format!("duplicate key {} in map literal", ks),
                             );
@@ -548,15 +548,15 @@ impl Checker {
                         valid_index = true;
                     } else {
                         self.error(
-                            key.pos().0 as u32,
+                            crate::util::start_pos(key).0 as u32,
                             Code::InvalidLitIndex,
-                            "index must be integer constant",
+                            format!("index {} must be integer constant", crate::exprstring::expr_string(key)),
                         );
                     }
                 }
             } else if length >= 0 && index >= length {
                 self.error(
-                    el.pos().0 as u32,
+                    crate::util::start_pos(el).0 as u32,
                     Code::OversizeArrayLit,
                     format!("index {} is out of bounds (>= {})", index, length),
                 );
@@ -567,7 +567,7 @@ impl Checker {
             if valid_index {
                 if visited.contains(&index) {
                     self.error(
-                        el.pos().0 as u32,
+                        crate::util::start_pos(el).0 as u32,
                         Code::DuplicateLitKey,
                         format!("duplicate index {} in array or slice literal", index),
                     );

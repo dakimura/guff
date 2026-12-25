@@ -1,0 +1,30 @@
+# Golden case: `make(D, 0)` where D's terms are channels of different
+# directions (`chan int | <-chan int`). go/types' commonUnder keeps the more
+# restricted channel; guff called the terms "different underlying types", so the
+# package was ill-typed and lost all its findings. The linters are AST and SSA
+# ones, so the shapes also go through the SSA builder.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unparam
+    - wastedassign
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - nilness
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

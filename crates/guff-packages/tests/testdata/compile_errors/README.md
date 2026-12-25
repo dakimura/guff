@@ -17,6 +17,8 @@ of the run is dropped. guff rebuilds that text from its own type checker
 | `goversion` | version errors under `go 1.20` in go.mod, in files with and without `//go:build` (issue #350) | `typecheck-compile-goversion` |
 | `instcycletype`, `instcyclemethod` | unbounded recursive instantiation through a type and through generic methods | `typecheck-instcycle-type`, `typecheck-instcycle-method` |
 | `callposition` | constraint errors for inferred type arguments, reported at the call's `(` | `typecheck-call-position` |
+| `argcount` | argument counts, `...`, `make` and sends, reported at the last argument or the start of the call or statement | `typecheck-arg-count` |
+| `startpos` | operands that start with a slice expression, `cannot index`, and one message twice on a line | `typecheck-start-position` |
 | `instvalid` | recursive generic types that compile, one of them with 5040 instances | `recursive-instances` |
 
 Not covered by a golden case, because guff does not phrase them: the

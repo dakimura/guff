@@ -38,22 +38,36 @@ pub fn cmp_pos(p: Pos, q: Pos) -> i32 {
     (p.0 as i32).saturating_sub(q.0 as i32)
 }
 
-/// Start position of an expression.
+/// Where the compiler reports an error about the expression `e`: types2's
+/// `atPos`, which is `syntax.StartPos`.
 ///
-/// Equivalent to `startPos`.
+/// This is the first character of `e` (`e.pos()`) except where the leftmost
+/// operand chain runs into a node `StartPos` has no case for, whose own
+/// position is not its start: a slice expression is at its `[` (`s[1:]`,
+/// `s[1:][0]`, `s[1:] + x`), a function type at its `(`.
 pub fn start_pos(e: &Expr) -> Pos {
-    e.pos()
-}
-
-/// Where the compiler reports a type argument written as `e`: types2's
-/// `StartPos`, which has no case for a function type, whose own position is
-/// its `(`.
-pub(crate) fn type_arg_pos(e: &Expr) -> u32 {
-    let params = match e {
-        Expr::FuncType(f) => f.params.as_ref().map(|p| p.opening).filter(|p| p.is_valid()),
-        _ => None,
-    };
-    params.unwrap_or_else(|| e.pos()).0 as u32
+    let mut e = e;
+    loop {
+        e = match e {
+            Expr::SliceExpr(x) => return x.lbrack,
+            Expr::FuncType(x) => {
+                let opening = x.params.as_ref().map(|p| p.opening).filter(|p| p.is_valid());
+                return opening.unwrap_or_else(|| e.pos());
+            }
+            Expr::CompositeLit(x) => match &x.ty {
+                Some(t) => t,
+                None => return x.lbrace,
+            },
+            Expr::KeyValueExpr(x) => &x.key,
+            Expr::SelectorExpr(x) => &x.x,
+            Expr::IndexExpr(x) => &x.x,
+            Expr::IndexListExpr(x) => &x.x,
+            Expr::TypeAssertExpr(x) => &x.x,
+            Expr::BinaryExpr(x) => &x.x,
+            Expr::CallExpr(x) => &x.fun,
+            _ => return e.pos(),
+        };
+    }
 }
 
 /// End position of an expression.

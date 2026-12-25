@@ -145,7 +145,7 @@ impl Checker {
                     // otherwise `singleIndex`'s "more than one index" and the
                     // call goes on with the element the first index selects
                     // (`fs[0, i]()`).
-                    self.index_value(x, &ie.x, &ie.indices);
+                    self.index_value(x, ie.lbrack, &ie.indices);
                     x.expr = Some(call.fun.as_ref());
                     self.record(x, &call.fun);
                 }
@@ -212,7 +212,7 @@ impl Checker {
                             if has_dots {
                                 let ts = self.type_str(t);
                                 self.error(
-                                    call.args[0].pos().0 as u32,
+                                    crate::util::start_pos(&call.args[0]).0 as u32,
                                     Code::BadDotDotDotSyntax,
                                     format!("invalid use of ... in conversion to {}", ts),
                                 );
@@ -248,7 +248,7 @@ impl Checker {
                         self.use_args(&call.args);
                         let ts = self.type_str(t);
                         self.error(
-                            call.args[n - 1].pos().0 as u32,
+                            crate::util::start_pos(&call.args[n - 1]).0 as u32,
                             Code::WrongArgCount,
                             format!("too many arguments in conversion to {}", ts),
                         );
@@ -303,7 +303,7 @@ impl Checker {
                         .unwrap_or_default();
                     let xs = self.operand_string_of(x);
                     self.error(
-                        call.fun.pos().0 as u32,
+                        crate::util::start_pos(&call.fun).0 as u32,
                         Code::InvalidCall,
                         format!("invalid operation: cannot call {}: {}", xs, cause),
                     );
@@ -523,7 +523,7 @@ impl Checker {
             // `callExpr`: `xlist[want]`; `funcInst`: `ix.indices[got-1]`.
             let at = index_exprs
                 .get(if call_position { want } else { got - 1 })
-                .map(|e| e.pos().0 as u32)
+                .map(|e| crate::util::start_pos(e).0 as u32)
                 .unwrap_or(pos);
             self.error(
                 at,
@@ -695,7 +695,7 @@ impl Checker {
         index_exprs: &[Expr],
         pos: u32,
     ) -> Vec<TypeId> {
-        let arg_positions = index_exprs.iter().map(crate::util::type_arg_pos).collect();
+        let arg_positions = index_exprs.iter().map(|e| crate::util::start_pos(e).0 as u32).collect();
         self.verify_later(pos, tparams.to_vec(), targs.clone(), arg_positions);
 
         let inst = instantiate(
@@ -864,7 +864,7 @@ impl Checker {
         // `f()...` is not permitted if f() is multi-valued.
         if ddd && variadic && call.args.len() == 1 && nargs > 1 {
             self.error(
-                call.ellipsis.0 as u32,
+                crate::util::start_pos(&call.fun).0 as u32,
                 Code::InvalidDotDotDot,
                 format!(
                     "cannot use ... with {}-valued {}",
@@ -876,10 +876,10 @@ impl Checker {
         }
 
         // `...` is only valid in a call to a variadic function, reported at
-        // the `...` (`inNode(call, call.Ellipsis)`).
+        // the call in types2 (go/types: the `...`).
         if ddd && !variadic {
             self.error(
-                call.ellipsis.0 as u32,
+                crate::util::start_pos(&call.fun).0 as u32,
                 Code::NonVariadicDotDotDot,
                 format!(
                     "cannot use ... in call to non-variadic {}",
@@ -903,12 +903,13 @@ impl Checker {
             // Go's `arguments` compares nargs with npars after expanding a
             // non-`...` variadic signature to nargs parameters, so the only
             // failures left are: too many (reported at the first extra
-            // argument) and not enough (reported at the closing paren).
+            // argument) and not enough (types2 reports at the last argument, or
+            // at the call when there is none; go/types at the closing paren).
             let (qualifier, at) = if nargs > npars {
                 let at = args[npars].pos();
                 ("too many", at)
             } else {
-                ("not enough", call.rparen.0)
+                ("not enough", args.last().map_or(crate::util::start_pos(&call.fun).0, |a| a.pos()))
             };
             let have: Vec<Option<TypeId>> = args.iter().map(|a| a.typ).collect();
             let want: Vec<Option<TypeId>> = (0..npars)
@@ -1350,7 +1351,7 @@ impl Checker {
                         _ => &[],
                     }
                 };
-                let positions = xlist.iter().map(crate::util::type_arg_pos).collect();
+                let positions = xlist.iter().map(|e| crate::util::start_pos(e).0 as u32).collect();
                 self.verify_later(at_call, tparam_ids.to_vec(), targs.clone(), positions);
                 for (atparams, atargs) in generic_arg_targs {
                     self.verify_later(at_call, atparams, atargs, Vec::new());

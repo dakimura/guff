@@ -5,7 +5,8 @@
 //! conversions, builtins, untyped and typed constants (folded values),
 //! literals, nil, parenthesised expressions, type parameters, and the cause
 //! clauses for send / range. Expected lines are go1.27.1's go/types output
-//! (continuation lines such as "\tprevious case" omitted).
+//! (continuation lines such as "\tprevious case" omitted), with the send
+//! positions of go1.27.5's `go build -gcflags=-e` (the statement's start).
 
 use guff::ast::File;
 use guff::parser::{parse_file, Mode};
@@ -281,12 +282,12 @@ fn statement_errors_render_the_operand() {
         "33:2: nil is not used",
         "34:2: MyInt (type) is not an expression",
         "35:2: len (built-in) must be called",
-        "36:5: invalid operation: cannot send to receive-only channel <-chan int rc (variable of type <-chan int)",
-        "37:6: invalid operation: cannot send to receive-only channel <-chan int s.r (variable of type <-chan int)",
-        "38:4: invalid operation: cannot send to non-channel int x (variable of type int)",
-        "39:6: invalid operation: cannot send to non-channel int f() (value of type int)",
-        "40:6: invalid operation: cannot send to non-channel int s.a (variable of type int)",
-        "41:4: invalid operation: cannot send to non-channel untyped int 1 (untyped int constant)",
+        "36:2: invalid operation: cannot send to receive-only channel <-chan int rc (variable of type <-chan int)",
+        "37:2: invalid operation: cannot send to receive-only channel <-chan int s.r (variable of type <-chan int)",
+        "38:2: invalid operation: cannot send to non-channel int x (variable of type int)",
+        "39:2: invalid operation: cannot send to non-channel int f() (value of type int)",
+        "40:2: invalid operation: cannot send to non-channel int s.a (variable of type int)",
+        "41:2: invalid operation: cannot send to non-channel untyped int 1 (untyped int constant)",
         "42:2: invalid operation: str++ (non-numeric type string)",
         "45:2: invalid operation: \"s\"-- (non-numeric type untyped string)",
         "46:2: invalid operation: (str)++ (non-numeric type string)",
@@ -312,8 +313,8 @@ fn statement_errors_render_the_operand() {
         "102:9: f() (value of type int) is not an interface",
         "104:14: str (variable of type string) is not an interface",
         "108:9: (1) (untyped int constant 1) is not an interface",
-        "113:4: invalid operation: cannot send to t (variable of type T constrained by any): no specific channel type",
-        "114:4: invalid operation: cannot send to c (variable of type C constrained by ~chan int | ~chan string): channels chan int and chan string have different element types",
+        "113:2: invalid operation: cannot send to t (variable of type T constrained by any): no specific channel type",
+        "114:2: invalid operation: cannot send to c (variable of type C constrained by ~chan int | ~chan string): channels chan int and chan string have different element types",
         "115:2: invalid operation: t++ (non-numeric type T)",
         "116:9: cannot switch on t (variable of type T constrained by any) (T is not comparable)",
         "118:12: cannot range over t (variable of type T constrained by any): no specific type",
@@ -339,10 +340,10 @@ fn statement_errors_render_the_operand() {
         "176:8: invalid operation: cannot receive from u (variable of type U constrained by ~int | ~chan int): non-channel int",
         "177:8: invalid operation: cannot receive from non-channel MyInt m (variable of int type MyInt)",
         "178:8: invalid operation: cannot receive from non-channel untyped nil nil",
-        "179:4: invalid operation: cannot send to d (variable of type D constrained by ~chan int | ~<-chan int): receive-only channel <-chan int",
-        "181:4: invalid operation: cannot send to u (variable of type U constrained by ~int | ~chan int): non-channel int",
-        "182:5: invalid operation: cannot send to receive-only channel RC rc (variable of chan type RC)",
-        "183:4: invalid operation: cannot send to non-channel MyInt m (variable of int type MyInt)",
+        "179:2: invalid operation: cannot send to d (variable of type D constrained by ~chan int | ~<-chan int): receive-only channel <-chan int",
+        "181:2: invalid operation: cannot send to u (variable of type U constrained by ~int | ~chan int): non-channel int",
+        "182:2: invalid operation: cannot send to receive-only channel RC rc (variable of chan type RC)",
+        "183:2: invalid operation: cannot send to non-channel MyInt m (variable of int type MyInt)",
         "184:12: cannot range over e (variable of type E constrained by ~chan<- int | ~chan int): receive from send-only channel chan<- int",
         "191:12: cannot range over a (variable of type func(int)): func must be func(yield func(...) bool): argument is not func",
         "193:12: cannot range over b (variable of type func(func(int))): func must be func(yield func(...) bool): yield func does not return bool",
@@ -353,9 +354,9 @@ fn statement_errors_render_the_operand() {
         "203:12: cannot range over h (variable of type func(int, int)): func must be func(yield func(...) bool): wrong argument count",
         "210:12: cannot range over y (variable of type func(Y)): func must be func(yield func(...) bool): in yield type, func(int) bool and func(string) bool have different underlying types",
         "223:4: invalid operation: cannot receive from c (variable of type C constrained by interface{~chan A | ~chan B}): channels chan A and chan B have different element types",
-        "224:4: invalid operation: cannot send to c (variable of type C constrained by interface{~chan A | ~chan B}): channels chan A and chan B have different element types",
+        "224:2: invalid operation: cannot send to c (variable of type C constrained by interface{~chan A | ~chan B}): channels chan A and chan B have different element types",
         "225:12: cannot range over c (variable of type C constrained by interface{~chan A | ~chan B}): channels chan A and chan B have different element types",
-        "227:4: invalid operation: cannot send to k (variable of type K constrained by interface{CA | RA | chan<- A}): receive-only channel RA",
+        "227:2: invalid operation: cannot send to k (variable of type K constrained by interface{CA | RA | chan<- A}): receive-only channel RA",
         "228:12: cannot range over l (variable of type L constrained by interface{~[]A | ~[]B}): []A and []B have different underlying types",
         "230:12: cannot range over y (variable of type func(Y)): func must be func(yield func(...) bool): in yield type, func(A) bool and func(B) bool have different underlying types",
     ];

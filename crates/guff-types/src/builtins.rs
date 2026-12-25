@@ -45,7 +45,7 @@ use crate::signature::new_signature_type;
 use crate::sizes::{default_sizes, Sizes};
 use crate::slice::{new_slice, slice_elem};
 use crate::expr::{EXCLUDE_BUILTIN, EXCLUDE_NOVALUE, EXCLUDE_TYPEXPR};
-use crate::under::{all, common_under};
+use crate::under::{all, common_under, type_errorf};
 use crate::version::{go1_17, go1_20, go1_21, go1_26};
 
 impl Checker {
@@ -73,8 +73,9 @@ impl Checker {
 
         // `append` is the only built-in that permits `...` for the last arg.
         if has_dots && id != BuiltinId::Append {
+            // types2 `dddErrPos(call)` is the call itself (go/types: the `...`).
             self.error(
-                call.ellipsis.0 as u32,
+                call.pos().0 as u32,
                 Code::InvalidDotDotDot,
                 format!("invalid operation: invalid use of ... with built-in {}", bin.name),
             );
@@ -151,11 +152,11 @@ impl Checker {
         let too_many = !bin.variadic && nargs > bin.nargs as usize;
         if too_few || too_many {
             let msg = if too_few { "not enough" } else { "too many" };
-            // `argErrPos(call)` is the closing parenthesis; `%v` of the call
-            // is its source form.
+            // types2 `argErrPos(call)` is the call itself (go/types: the closing
+            // parenthesis); `%v` of the call is its source form.
             let cs = crate::exprstring::expr_string_call(call);
             self.error(
-                call.rparen.0 as u32,
+                call.pos().0 as u32,
                 Code::WrongArgCount,
                 format!(
                     "invalid operation: {} arguments for {} (expected {}, found {})",
@@ -664,7 +665,7 @@ impl Checker {
             Expr::SelectorExpr(s) => s,
             _ => {
                 self.error(
-                    arg0.pos().0 as u32,
+                    crate::util::start_pos(arg0).0 as u32,
                     Code::BadOffsetofSyntax,
                     "invalid argument: argument to unsafe.Offsetof is not a selector expression"
                         .to_string(),
@@ -1092,84 +1093,26 @@ impl Checker {
         if !is_valid(&self.types, t) {
             return false;
         }
-        // `commonUnder(T, cond)`: for a type parameter this is the underlying
-        // type shared by every term of its type set, with `cond` rejecting the
-        // terms `make` cannot build. Reading `underlying()` directly — what
-        // this did — sees the *constraint interface* of a type parameter and
-        // rejects it out of hand, so `make(T)` inside
-        // `func Set[K comparable, V any, T ~map[K]V]` was "cannot make T: type
-        // must be slice, map, or channel" and took tailscale's `util/mak` with
-        // it.
-        //
-        // The loop is written out rather than calling `under::common_under`
-        // because the condition has to look types up in the arena, and that
-        // function holds it mutably for the whole call.
-        let mut pairs: Vec<(Option<TypeId>, Option<TypeId>)> = Vec::new();
-        crate::under::typeset_iter(
-            &mut self.types,
-            &self.objects,
-            &self.packages,
-            t,
-            |tt, uu| {
-                pairs.push((tt, uu));
-                true
-            },
-        );
-        let mut cu: Option<TypeId> = None;
-        let mut ct: Option<TypeId> = None;
-        let mut cause: Option<String> = None;
-        for (tt, uu) in pairs {
-            // `cond` first, exactly as upstream orders it: a term `make`
-            // cannot build is reported as such even when the terms also differ.
-            match uu {
-                None => {
-                    cause = Some("no specific type".to_string());
-                }
-                Some(u) => match self.types.get(u) {
-                    TypeData::Slice(_) | TypeData::Map(_) | TypeData::Chan(_) => {}
-                    _ => cause = Some("type must be slice, map, or channel".to_string()),
-                },
-            }
-            if cause.is_some() {
-                break;
-            }
-            let u = uu.expect("checked above");
-            let this_t = tt.expect("tt is Some when uu is Some");
-            if let Some(prev) = cu {
-                if !crate::predicates::identical(
-                    &mut self.types,
-                    &self.objects,
-                    &self.packages,
-                    prev,
-                    u,
-                ) {
-                    // `commonUnder`'s own wording for terms that do not share
-                    // an underlying type.
-                    let (a, b) = (
-                        self.type_str(ct.expect("set with cu")),
-                        self.type_str(this_t),
-                    );
-                    cause = Some(format!("{a} and {b} have different underlying types"));
-                    break;
-                }
-            }
-            cu = Some(u);
-            ct = Some(this_t);
-        }
-        let u = match (cu, cause) {
-            (Some(u), None) => u,
-            (_, cause) => {
-                // go/types: `invalidArg+"cannot make %s: %s", arg0` — the argument
-                // expression as written, not its type.
-                let es = crate::exprstring::expr_string(&call.args[0]);
-                let cause = cause.unwrap_or_else(|| "no specific type".to_string());
-                self.error(
-                    call.args[0].pos().0 as u32,
-                    Code::InvalidMake,
-                    format!("invalid argument: cannot make {}: {}", es, cause),
-                );
-                return false;
-            }
+        // `commonUnder(T, cond)`: `T` may be a type parameter, whose own
+        // `underlying()` is its constraint interface. Channel terms may differ
+        // in direction (`chan int | <-chan int`), so the terms are compared by
+        // `common_under`, not by `identical`.
+        let (u, err) = self.common_under_cond(t, |c, _, u| match u.map(|u| c.types.get(u)) {
+            Some(TypeData::Slice(_) | TypeData::Map(_) | TypeData::Chan(_)) => None,
+            None => Some(type_errorf("no specific type", Vec::new())),
+            Some(_) => Some(type_errorf("type must be slice, map, or channel", Vec::new())),
+        });
+        let Some(u) = u else {
+            // `invalidArg+"cannot make %s: %s", arg0` — the argument expression
+            // as written, not its type.
+            let es = crate::exprstring::expr_string(&call.args[0]);
+            let cause = err.map(|e| e.format_with(|t| self.type_str(t))).unwrap_or_default();
+            self.error(
+                crate::util::start_pos(&call.args[0]).0 as u32,
+                Code::InvalidMake,
+                format!("invalid argument: cannot make {}: {}", es, cause),
+            );
+            return false;
         };
         let min = match self.types.get(u) {
             TypeData::Slice(_) => 2,
@@ -1181,7 +1124,8 @@ impl Checker {
                 call.pos().0 as u32,
                 Code::WrongArgCount,
                 format!(
-                    "make expects {} or {} arguments; found {}",
+                    "invalid operation: {} expects {} or {} arguments; found {}",
+                    crate::exprstring::expr_string_call(call),
                     min,
                     min + 1,
                     nargs
@@ -1203,9 +1147,9 @@ impl Checker {
         }
         if sizes.len() == 2 && sizes[0] > sizes[1] {
             self.error(
-                call.args[1].pos().0 as u32,
+                crate::util::start_pos(&call.args[1]).0 as u32,
                 Code::SwappedMakeArgs,
-                "length and capacity swapped".to_string(),
+                "invalid argument: length and capacity swapped".to_string(),
             );
             // safe to continue
         }
