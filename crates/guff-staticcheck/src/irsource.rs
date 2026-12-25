@@ -12,11 +12,13 @@ use std::collections::{HashMap, HashSet};
 use guff::ast::{Decl, Expr, Ident, Spec, Stmt};
 use guff::token::Token;
 use guff::walk::{preorder, stmt_ref, NodeRef};
+use guff_analysis::callcheck::flatten_ir_value;
 use guff_analysis::code::{is_nil, object_of, unparen};
+use guff_analysis::passes::buildir::BuildIrResult;
 use guff_analysis::Pass;
 use guff_ssa::arena::ArenaId;
 use guff_ssa::function::Function;
-use guff_ssa::ids::PackageId;
+use guff_ssa::ids::{BlockId, FuncId, InstrId, PackageId};
 use guff_ssa::instr::{Extract, InstrData};
 use guff_ssa::program::Program;
 use guff_ssa::value::Value;
@@ -63,8 +65,12 @@ pub(crate) struct Sources<'a> {
     /// The name in `var x, y …` → the start of the specification, the source of
     /// the variables of the package that it declares.
     specs: HashMap<u32, u32>,
-    /// The variable a type switch declares in a clause → the clause.
-    clause_vars: HashMap<ObjectId, u32>,
+    /// The variable a type switch declares in a clause → the clause and the
+    /// `x` of `x.(type)`.
+    clause_vars: HashMap<ObjectId, (u32, &'a Expr)>,
+    /// Variable → where it is given a value: the node id of the name and the
+    /// value, if there is one of its own.
+    writes: HashMap<ObjectId, Vec<(u32, Option<&'a Expr>)>>,
     /// The `nil`s of `case nil` in type switches.
     clause_nils: HashSet<u32>,
     /// The operator of a comparison → its left operand.
@@ -113,6 +119,7 @@ impl<'a> Sources<'a> {
             declared: HashMap::new(),
             specs: HashMap::new(),
             clause_vars: HashMap::new(),
+            writes: HashMap::new(),
             clause_nils: HashSet::new(),
             compared: HashMap::new(),
         };
@@ -150,14 +157,32 @@ impl<'a> Sources<'a> {
                 }
             }
             NodeRef::TypeSwitchStmt(x) => {
+                let tag = match x.assign.as_ref() {
+                    Stmt::AssignStmt(a) => a.rhs.first().map(unparen),
+                    _ => None,
+                };
                 for clause in &x.body.list {
                     let Stmt::CaseClause(cc) = clause else { continue };
                     let info = self.pass.types_info();
-                    if let Some(&obj) = info.and_then(|i| i.implicits.get(&cc.id)) {
-                        self.clause_vars.insert(obj, cc.case.0 as u32);
+                    let obj = info.and_then(|i| i.implicits.get(&cc.id));
+                    if let (Some(&obj), Some(Expr::TypeAssertExpr(ta))) = (obj, tag) {
+                        self.clause_vars.insert(obj, (cc.case.0 as u32, &ta.x));
+                        // guff-ssa has a type test at each `case`.
+                        self.tuples.insert(cc.case.0 as u32, Tuple::Stmt(x.assign.pos().0 as u32));
                     }
                     let nils = cc.list.iter().filter(|e| is_nil(self.pass, unparen(e)));
                     self.clause_nils.extend(nils.map(pos_of));
+                }
+            }
+            // `case y := <-c` takes the result of the select. A select with
+            // nothing else is a plain receive.
+            NodeRef::SelectStmt(x) if x.body.list.len() > 1 => {
+                for clause in &x.body.list {
+                    let Stmt::CommClause(cc) = clause else { continue };
+                    let Some(Stmt::AssignStmt(a)) = cc.comm.as_deref() else { continue };
+                    if let (Some(l), Some(Expr::UnaryExpr(recv))) = (a.lhs.first(), a.rhs.first().map(unparen)) {
+                        self.made.insert(recv.id, Made::Stmt(pos_of(l)));
+                    }
                 }
             }
             NodeRef::TypeAssertExpr(x) => start(x.lparen, x.x.pos()),
@@ -179,6 +204,9 @@ impl<'a> Sources<'a> {
             NodeRef::RangeStmt(x) => {
                 for e in x.key.iter().chain(&x.value) {
                     self.made.insert(unparen(e).id(), Made::Stmt(x.for_.0 as u32));
+                    if let Expr::Ident(id) = unparen(e) {
+                        self.write(id, None);
+                    }
                 }
             }
             NodeRef::AssignStmt(x) => {
@@ -196,11 +224,15 @@ impl<'a> Sources<'a> {
                         self.made.insert(l.id(), Made::Assigned(r));
                         if let Expr::Ident(id) = l {
                             self.define(id, self.def(r, at));
+                            self.write(id, Some(r));
                         }
                     }
                 } else {
                     for l in &x.lhs {
                         self.made.insert(unparen(l).id(), Made::Stmt(at));
+                        if let Expr::Ident(id) = unparen(l) {
+                            self.write(id, None);
+                        }
                     }
                     if let [r] = x.rhs.as_slice() {
                         self.tuples.insert(pos_of(unparen(r)), Tuple::Stmt(at));
@@ -214,10 +246,12 @@ impl<'a> Sources<'a> {
                     for (id, r) in x.names.iter().zip(&x.values) {
                         self.made.insert(id.id, Made::Assigned(r));
                         self.define(id, self.def(r, at));
+                        self.write(id, Some(r));
                     }
                 } else if let [r] = x.values.as_slice() {
                     let names = x.names.iter().map(|id| id.name_pos.0 as u32).collect();
                     self.tuples.insert(pos_of(unparen(r)), Tuple::Names(names));
+                    x.names.iter().for_each(|id| self.write(id, None));
                 } else {
                     for id in &x.names {
                         self.define(id, Def::Zero(id.name_pos.0 as u32));
@@ -238,33 +272,104 @@ impl<'a> Sources<'a> {
         }
     }
 
-    /// Whether the comparison with nil at `pos` is one go/ir does not have, or
-    /// one of a variable that a type switch declares: there `switch y :=
-    /// x.(type)` is an instruction of its own that yields the `y` of every
+    /// Whether the comparison of `x` with nil at `pos`, in `fid`, is one go/ir
+    /// does not have, or `x` may be the variable of a type switch: there `switch
+    /// y := x.(type)` is an instruction of its own that yields the `y` of every
     /// clause, and `case nil` compares nothing.
     ///
-    /// DEFERRED: guff-ssa lowers the switch to tests of `x` like go/ssa, so the
-    /// value of such a `y` is `x` itself. A copy of `y` is followed only if it
-    /// is assigned once.
-    pub(crate) fn from_type_switch(&self, pos: u32) -> bool {
+    /// guff-ssa lowers the switch to tests of `x` like go/ssa, so a `y` that
+    /// keeps the type of `x` *is* `x`. This follows the operand back through the
+    /// assignments that reach it; a `y` of a concrete type is boxed anew when it
+    /// is assigned to an interface, and so is not the value switched on.
+    pub(crate) fn from_type_switch(&self, ir: &BuildIrResult, fid: FuncId, pos: u32, x: Value) -> bool {
         if self.clause_nils.contains(&pos) {
             return true;
         }
-        let mut e = self.compared.get(&pos).copied();
-        let mut seen = HashSet::new();
-        while let Some(Expr::Ident(id)) = e.map(unparen) {
-            let Some(obj) = object_of(self.pass, id).filter(|&obj| seen.insert(obj)) else {
-                return false;
-            };
-            if self.clause_vars.contains_key(&obj) {
-                return true;
+        let Some(&e) = self.compared.get(&pos) else { return false };
+        let view = ir.view(fid);
+        let func = view.func(ir.prog.functions.get(fid));
+        let x = flatten_ir_value(func, x);
+        // Every expression is evaluated, and every variable written, at the
+        // `DebugRef` with the id of its node.
+        let mut at: HashMap<u32, (BlockId, usize)> = HashMap::new();
+        for (b, block) in func.live_blocks() {
+            for (i, &id) in block.instrs.iter().enumerate() {
+                if let InstrData::DebugRef(d) = func.instrs.get(id) {
+                    at.entry(d.expr_id).or_insert((b, i));
+                }
             }
-            e = match self.defs.get(&obj).map(Vec::as_slice) {
-                Some([(_, Def::Expr(value))]) => Some(value),
-                _ => None,
+        }
+        let (mut seen, mut todo) = (HashSet::new(), vec![e]);
+        while let Some(e) = todo.pop() {
+            let e = unparen(e);
+            if let Some(Made::Converts { arg, .. }) = self.made.get(&e.id()) {
+                todo.push(arg);
+                continue;
+            }
+            let Expr::Ident(id) = e else { continue };
+            if !seen.insert(id.id) {
+                continue;
+            }
+            let (Some(obj), Some(&read)) = (object_of(self.pass, id), at.get(&id.id)) else {
+                continue;
             };
+            let writes = self.writes.get(&obj).map_or(&[][..], Vec::as_slice);
+            let tag = self.clause_vars.get(&obj).map(|&(_, tag)| tag);
+            let (reaching, declared) =
+                self.reaching(func, &at, read, writes, tag.map(|t| unparen(t).id()));
+            if let Some(tag) = tag.filter(|_| declared) {
+                let tag = ir.view_value(tag);
+                if tag.is_some_and(|(f, v)| f == fid && flatten_ir_value(func, v) == x) {
+                    return true;
+                }
+            }
+            todo.extend(reaching);
         }
         false
+    }
+
+    /// The values that the `writes` of a variable reaching `read` give it, and
+    /// whether one reaches it from its declaration, for which `declared` is the
+    /// expression evaluated right before.
+    fn reaching(
+        &self,
+        func: &Function,
+        at: &HashMap<u32, (BlockId, usize)>,
+        read: (BlockId, usize),
+        writes: &[(u32, Option<&'a Expr>)],
+        declared: Option<u32>,
+    ) -> (Vec<&'a Expr>, bool) {
+        let mut stops: HashMap<BlockId, Vec<(usize, Option<&'a Expr>, bool)>> = HashMap::new();
+        for &(id, value) in writes {
+            if let Some(&(b, i)) = at.get(&id) {
+                stops.entry(b).or_default().push((i, value, false));
+            }
+        }
+        if let Some(&(b, i)) = declared.and_then(|id| at.get(&id)) {
+            stops.entry(b).or_default().push((i, None, true));
+        }
+        let (mut values, mut from_declaration) = (Vec::new(), false);
+        let (mut seen, mut todo) = (HashSet::new(), vec![read]);
+        while let Some((b, before)) = todo.pop() {
+            let stop = stops.get(&b).into_iter().flatten().filter(|s| s.0 < before).max_by_key(|s| s.0);
+            match stop {
+                Some(&(_, value, declaration)) => {
+                    values.extend(value);
+                    from_declaration |= declaration;
+                }
+                None => {
+                    let preds = &func.blocks.get(b).preds;
+                    todo.extend(preds.iter().filter(|&&p| seen.insert(p)).map(|&p| (p, usize::MAX)));
+                }
+            }
+        }
+        (values, from_declaration)
+    }
+
+    fn write(&mut self, id: &Ident, value: Option<&'a Expr>) {
+        if let Some(obj) = object_of(self.pass, id) {
+            self.writes.entry(obj).or_default().push((id.id, value));
+        }
     }
 
     fn define(&mut self, id: &'a Ident, value: Def<'a>) {
@@ -310,6 +415,8 @@ impl<'a> Sources<'a> {
             }
             Value::Function(fid) => {
                 let f = prog.functions.get(fid);
+                // An instance has the source of the generic function.
+                let f = f.top_level_origin.map_or(f, |origin| prog.functions.get(origin));
                 f.syntax_pos
                     .or_else(|| Some(f.decl_pos).filter(|p| p.is_valid() && f.parent.is_some()))
                     .map(|p| p.0 as u32)
@@ -347,16 +454,27 @@ impl<'a> Sources<'a> {
                         if let Some(p) = param {
                             return self.of_value(prog, orig, func, p, None);
                         }
-                        // The `y` of `switch y := x.(type)` is one variable per
-                        // clause, all with the position of the one name.
-                        let clause = first_ref(func, v)
-                            .and_then(|(e, _)| self.pass.types_info()?.uses.get(&e))
-                            .and_then(|obj| self.clause_vars.get(obj));
-                        if let Some(at) = clause.or_else(|| self.declared.get(&(func.pos(id).0 as u32))) {
-                            return Some(*at);
+                        if let Some(at) = self.variable(func, id) {
+                            return Some(at);
+                        }
+                    }
+                    // It stands for the variable, like the cell.
+                    InstrData::Phi(_) => {
+                        if let Some(at) = self.variable(func, id) {
+                            return Some(at);
                         }
                     }
                     _ => {}
+                }
+                // An element that a range loop hands over is made by the loop.
+                let element = match func.instrs.get(id) {
+                    InstrData::Index(_) => true,
+                    InstrData::UnOp(u) => matches!(u.x, Value::Instr(a)
+                        if matches!(func.instrs.get(a), InstrData::IndexAddr(_))),
+                    _ => false,
+                };
+                if let (true, Some(Made::Stmt(at))) = (element, self.first_ref(func, v)) {
+                    return Some(at);
                 }
                 let pos = func.pos(id);
                 // `b.expr` reads an addressable expression through its address
@@ -385,6 +503,19 @@ impl<'a> Sources<'a> {
             }
             _ => written.map(|e| pos_of(unparen(e))),
         }
+    }
+
+    /// The source of the variable that the cell or φ `id` stands for, unless
+    /// that is the name at its position.
+    fn variable(&self, func: &Function, id: InstrId) -> Option<u32> {
+        // The `y` of `switch y := x.(type)` is one variable per clause, all with
+        // the position of the one name.
+        first_ref(func, Value::Instr(id))
+            .and_then(|(e, _)| self.pass.types_info()?.uses.get(&e))
+            .and_then(|obj| self.clause_vars.get(obj))
+            .map(|(at, _)| at)
+            .or_else(|| self.declared.get(&(func.pos(id).0 as u32)))
+            .copied()
     }
 
     fn extract(&self, func: &Function, e: &Extract) -> Option<u32> {
@@ -448,6 +579,11 @@ impl<'a> Sources<'a> {
             before = before.min(at);
             if self.is_const(e) {
                 return at;
+            }
+            // The zero in `*new(T)` or `p := new(T); *p` comes from the `new`.
+            if let Expr::StarExpr(star) = e {
+                e = unparen(&star.x);
+                continue;
             }
             let Expr::Ident(id) = e else { return at };
             let def = object_of(self.pass, id)

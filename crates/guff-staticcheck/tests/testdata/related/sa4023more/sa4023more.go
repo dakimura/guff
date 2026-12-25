@@ -222,6 +222,70 @@ func specs(b bool) {
 	_ = e == nil
 	e = &m
 	_ = e == nil
+	p := new(int)
+	e = *p
+	_ = e == nil
+	e = dep.Gen[int]
+	_ = e == nil
+	arr2, sl, i := [2]int{}, []int{1}, 0
+	for i, v := range arr2 {
+		e = v
+		_ = e == nil
+		e = arr2[i]
+		_ = e == nil
+	}
+	for _, v := range sl {
+		e = v
+		_ = e == nil
+	}
+	for _, v := range &arr2 {
+		e = v
+		_ = e == nil
+	}
+	for _, i = range sl {
+	}
+	e = i
+	_ = e == nil
+	for _, r := range "x" {
+		e = r
+		_ = e == nil
+	}
+	select {
+	case v := <-ch:
+		e = v
+		_ = e == nil
+	}
+	select {
+	case v, ok := <-ch:
+		e = v
+		_ = e == nil
+		e = ok
+		_ = e == nil
+	}
+	select {
+	case v, ok := (<-ch):
+		e = v
+		_ = e == nil
+		e = ok
+		_ = e == nil
+	default:
+	}
+	var q, r = 1, 2
+	if b {
+		q, r = 3, 4
+	}
+	e = q
+	_ = e == nil
+	e = r
+	_ = e == nil
+	switch y := e.(type) {
+	case int:
+		if b {
+			y = 5
+		}
+		e = y
+		_ = e == nil
+	}
 	e = -(z)
 	_ = e == nil
 	e = (z + 1)
@@ -231,11 +295,12 @@ func specs(b bool) {
 	_ = e == nil
 }
 
-func mk() struct {
+func mk() (r struct {
 	v int
 	p *G[int]
-} {
-	panic(1)
+}) {
+	r.p = &G[int]{}
+	return
 }
 
 func arr() []int { return nil }

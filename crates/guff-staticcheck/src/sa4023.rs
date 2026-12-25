@@ -243,7 +243,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let sources = Sources::new(pass);
     found.retain(|f| {
         let pos = ir.prog.functions.get(f.func).pos(f.binop);
-        !sources.from_type_switch(pos.0 as u32)
+        !sources.from_type_switch(ir, f.func, pos.0 as u32, f.x)
     });
     let pending: Vec<Diagnostic> = found.iter().map(|f| diagnostic(ir, &sources, f)).collect();
     drop(sources);

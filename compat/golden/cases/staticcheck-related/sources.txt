@@ -15,6 +15,7 @@ sa9007/sa9007.go  crates/guff-staticcheck/tests/testdata/related/sa9007/sa9007.g
 sa9007more/sa9007more.go  crates/guff-staticcheck/tests/testdata/related/sa9007more/sa9007more.go
 sa9008/sa9008.go  crates/guff-staticcheck/tests/testdata/related/sa9008/sa9008.go
 sa9008more/sa9008more.go  crates/guff-staticcheck/tests/testdata/related/sa9008more/sa9008more.go
+clausevar/clausevar.go  crates/guff-staticcheck/tests/testdata/related/clausevar/clausevar.go
 cells/cells.go  crates/guff-staticcheck/tests/testdata/related/cells/cells.go
 failed/failed.go  crates/guff-staticcheck/tests/testdata/related/failed/failed.go
 never/b.go  crates/guff-staticcheck/tests/testdata/related/never/b.go

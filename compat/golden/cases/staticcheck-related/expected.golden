@@ -43,6 +43,109 @@ cells/cells.go:74:6:staticcheck::SA4023: this comparison is never true
 cells/cells.go:75:7:staticcheck::SA4031(related information): this is the value of z
 cells/cells.go:77:6:staticcheck::SA4031: this nil check is never true
 cells/cells.go:87:5:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:25:6:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:28:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:30:7:staticcheck::SA4023: this comparison is always true
+clausevar/clausevar.go:31:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:33:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:36:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:41:15:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:41:15:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:41:15:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:42:6:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:43:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:45:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:47:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:49:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:66:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:68:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:70:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:71:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:74:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:75:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:76:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:77:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:83:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:84:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:87:3:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:88:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:97:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:98:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:103:3:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:104:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:111:24:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:111:24:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:112:20:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:114:10:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:120:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:120:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:120:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:123:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:126:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:134:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:139:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:140:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:142:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:145:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:149:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:152:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:155:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:157:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:171:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:173:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:181:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:183:18:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:184:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:188:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:196:15:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:197:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:204:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:206:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:210:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:214:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:259:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:263:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:265:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:267:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:270:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:273:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:275:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:280:9:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:293:6:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:294:6:staticcheck::SA4023: this comparison is never true
 failed/failed.go:13:5:staticcheck::SA9008(related information): this is the variable being read
 failed/failed.go:13:16:staticcheck::SA9008(related information): this is the variable being shadowed
 failed/failed.go:18:20:staticcheck::SA9008: err refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
@@ -452,17 +555,139 @@ sa4023more/sa4023more.go:101:6:staticcheck::SA4023(related information): the lhs
 sa4023more/sa4023more.go:102:6:staticcheck::SA4023: this comparison is never true
 sa4023more/sa4023more.go:103:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
 sa4023more/sa4023more.go:104:6:staticcheck::SA4023: this comparison is never true
-sa4023more/sa4023more.go:248:16:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
-sa4023more/sa4023more.go:249:6:staticcheck::SA4023: this comparison is never true
-sa4023more/sa4023more.go:251:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
-sa4023more/sa4023more.go:252:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
-sa4023more/sa4023more.go:253:6:staticcheck::SA4023: this comparison is never true
-sa4023more/sa4023more.go:254:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
-sa4023more/sa4023more.go:255:6:staticcheck::SA4023: this comparison is never true
-sa4023more/sa4023more.go:256:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
-sa4023more/sa4023more.go:257:6:staticcheck::SA4023: this comparison is never true
-sa4023more/sa4023more.go:258:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
-sa4023more/sa4023more.go:259:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:105:11:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:106:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:107:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:108:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:109:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:110:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:111:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:112:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:113:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:114:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:115:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:116:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:117:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:118:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:119:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:120:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:123:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:123:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:125:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:126:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:128:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:129:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:130:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:131:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:133:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:134:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:135:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:136:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:138:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:139:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:141:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:142:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:144:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:145:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:147:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:148:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:148:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:149:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:149:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:151:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:153:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:155:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:157:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:159:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:161:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:162:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:164:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:166:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:168:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:170:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:172:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:174:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:174:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:176:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:178:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:180:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:180:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:182:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:184:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:186:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:188:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:190:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:191:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:192:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:193:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:194:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:195:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:196:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:197:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:199:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:201:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:202:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:203:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:205:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+sa4023more/sa4023more.go:206:18:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:208:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:211:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:218:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:218:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:219:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:220:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:221:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:222:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:224:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:225:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:227:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:229:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+sa4023more/sa4023more.go:230:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:231:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:233:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:234:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:235:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:237:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:239:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:241:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:243:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:248:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:249:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:251:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:254:12:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:256:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:259:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:259:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:261:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:263:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:266:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:266:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:268:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:270:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:273:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:273:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:278:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:280:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:282:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:287:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:289:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:290:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:291:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:292:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:293:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:295:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:308:1:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:313:16:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:314:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:316:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+sa4023more/sa4023more.go:317:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:318:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:319:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:320:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:321:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:322:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:323:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:324:6:staticcheck::SA4023: this comparison is never true
 sa4031/sa4031.go:5:1:staticcheck::SA4031(related information): this is one of the value of f
 sa4031/sa4031.go:8:7:staticcheck::SA4031(related information): this is the value of c
 sa4031/sa4031.go:8:7:staticcheck::SA4031(related information): this is the value of c
