@@ -6,7 +6,7 @@ use guff_analysis::Pass;
 
 use crate::config;
 use crate::failure::Failure;
-use crate::util::{is_ident, unparen};
+use crate::util::is_ident;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MapStyle {
@@ -99,5 +99,5 @@ fn map_style(pass: &Pass<'_>) -> MapStyle {
 }
 
 fn is_map_type(expr: &Expr) -> bool {
-    matches!(unparen(expr), Expr::MapType(_))
+    matches!(expr, Expr::MapType(_))
 }

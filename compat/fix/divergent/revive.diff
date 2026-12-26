@@ -28,8 +28,21 @@
 # Fails if guff's bytes move, and fails if upstream ever starts writing here —
 # at which point the reason above stops describing reality and someone has to
 # decide again.
+#
+# 2026-12-26: `range` offers its line as well (`for k, _ := range m {`), so the
+# file has a second hunk. Checked with 2.16.0 on bad.go alone in a module, where
+# upstream does keep the fixes: it writes both hunks, byte for byte.
 --- a/bad/revivetest/bad.go
 +++ b/bad/revivetest/bad.go
+@@ -36,7 +36,7 @@
+ }
+ 
+ func badRange(m map[string]int) {
+-	for k, _ := range m {
++	for k := range m {
+ 		_ = k
+ 	}
+ }
 @@ -73,7 +73,7 @@
  var zeroVar int = 0
  

@@ -1,21 +1,22 @@
 //! `unused-receiver` — warn on method receivers not referenced in the body.
 
-use guff::ast::Ident;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::config::AllowRegex;
 use crate::failure::Failure;
-use crate::util::is_blank;
+use crate::util::{is_blank, NamedUse};
 
-pub struct Checker {
+pub struct Checker<'a> {
+    pass: &'a Pass<'a>,
     allow: AllowRegex,
     failures: Vec<Failure>,
 }
 
-impl Checker {
-    pub fn new(pass: &Pass<'_>) -> Self {
+impl<'a> Checker<'a> {
+    pub fn new(pass: &'a Pass<'a>) -> Self {
         Self {
+            pass,
             allow: AllowRegex::new(pass, "unused-receiver"),
             failures: Vec::new(),
         }
@@ -46,15 +47,13 @@ impl Checker {
             return;
         };
         let mut used = false;
+        let mut uses = NamedUse::new(self.pass);
         walk::inspect(NodeRef::BlockStmt(body), |n| {
-            let Some(NodeRef::Ident(Ident { name, .. })) = n else {
-                return true;
-            };
-            if name == &recv_name.name {
-                used = true;
-                return false;
+            uses.enter(n);
+            if let Some(NodeRef::Ident(id)) = n {
+                used = used || id.name == recv_name.name && uses.is(id, recv_name.name_pos.0);
             }
-            true
+            !used
         });
         if !used {
             let name = &recv_name.name;

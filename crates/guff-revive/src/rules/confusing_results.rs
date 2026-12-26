@@ -3,7 +3,7 @@
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
-use crate::astfmt::expr_fmt;
+use crate::astfmt::expr_gofmt;
 use crate::failure::Failure;
 
 pub struct Checker {
@@ -35,7 +35,7 @@ impl Checker {
             let Some(ty_expr) = field.ty.as_ref() else {
                 continue;
             };
-            let ty = expr_fmt(ty_expr);
+            let ty = expr_gofmt(ty_expr);
             if ty == last_type {
                 self.failures.push(Failure {
                     rule: "confusing-results",

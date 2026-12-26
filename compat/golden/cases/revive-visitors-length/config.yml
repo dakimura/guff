@@ -1,0 +1,22 @@
+# file-length-limit without comment and blank lines, and line-length-limit, on
+# files whose lines are not one kind each.
+version: "2"
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: line-length-limit
+          arguments: [30]
+        - name: file-length-limit
+          arguments:
+            - max: 1
+              SkipComments: true
+              skip-blank-lines: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use guff::ast::{
-    BasicLit, BinaryExpr, CallExpr, Expr, File, Ident, IndexExpr, SelectorExpr, StarExpr, UnaryExpr,
+    BasicLit, Expr, File, Ident, SelectorExpr,
 };
 use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::position::FileSet;
@@ -52,28 +52,28 @@ pub fn is_blank(ident: &Ident) -> bool {
     ident.name == "_"
 }
 
+/// `astutils.IsPkgDotName`. Parentheses are not looked through, here or in
+/// [`is_ident`]: upstream asserts on the node it is given.
 pub fn is_pkg_dot_name(fun: &Expr, pkg: &str, name: &str) -> bool {
-    let Expr::SelectorExpr(SelectorExpr { x, sel, .. }) = unparen(fun) else {
+    let Expr::SelectorExpr(SelectorExpr { x, sel, .. }) = fun else {
         return false;
     };
-    matches!(unparen(x), Expr::Ident(Ident { name: pkg_name, .. }) if pkg_name == pkg)
-        && sel.name == name
-}
-
-pub fn basic_lit_string(lit: &BasicLit) -> Option<&str> {
-    if lit.kind != Some(Token::STRING) {
-        return None;
-    }
-    let raw = lit.value.as_str();
-    if raw.len() < 2 {
-        return None;
-    }
-    Some(&raw[1..raw.len() - 1])
+    is_ident(x, pkg) && sel.name == name
 }
 
 pub fn type_of(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
     let info = pass.types_info()?;
-    Some(info.types.get(&expr.id())?.typ)
+    if let Some(tv) = info.types.get(&expr.id()) {
+        return Some(tv.typ);
+    }
+    let Expr::Ident(id) = expr else {
+        return None;
+    };
+    let obj = match info.defs.get(&id.id) {
+        Some(Some(obj)) => *obj,
+        _ => *info.uses.get(&id.id)?,
+    };
+    obj.typ(&pass.pkg().type_artifacts.as_ref()?.objects)
 }
 
 pub fn is_duration_type(pass: &Pass<'_>, typ: TypeId) -> bool {
@@ -140,24 +140,17 @@ pub fn confusing_naming_holder(recv_ty: &Expr) -> String {
     }
 }
 
+/// `astutils.IsIdent`.
 pub fn is_ident(expr: &Expr, name: &str) -> bool {
-    matches!(unparen(expr), Expr::Ident(Ident { name: n, .. }) if n == name)
+    matches!(expr, Expr::Ident(Ident { name: n, .. }) if n == name)
 }
 
 pub fn is_blank_ident(expr: &Expr) -> bool {
-    matches!(unparen(expr), Expr::Ident(id) if is_blank(id))
+    matches!(expr, Expr::Ident(id) if is_blank(id))
 }
 
 pub fn is_pkg_dot_type(expr: &Expr, pkg: &str, name: &str) -> bool {
-    let Expr::SelectorExpr(SelectorExpr { x, sel, .. }) = unparen(expr) else {
-        return false;
-    };
-    matches!(unparen(x), Expr::Ident(Ident { name: pkg_name, .. }) if pkg_name == pkg)
-        && sel.name == name
-}
-
-pub fn is_test_package(pkg_name: &str) -> bool {
-    pkg_name.ends_with("_test")
+    is_pkg_dot_name(expr, pkg, name)
 }
 
 /// revive's `lint.File.IsTest`, which is a **filename** check:
@@ -167,8 +160,8 @@ pub fn is_test_package(pkg_name: &str) -> bool {
 /// ```
 ///
 /// Not the package name. `foo_test.go` declaring `package foo` — the ordinary
-/// internal test file — is a test file to every rule that asks, and asking
-/// [`is_test_package`] instead answers "no" for it. That mistake goes both
+/// internal test file — is a test file to every rule that asks, and `foo.go`
+/// declaring `package foo_test` is none. Asking the package name goes wrong both
 /// ways: rules that *skip* test files stopped skipping (unsecure-url-scheme,
 /// deep-exit), and a rule that only *runs* on them stopped running
 /// (redundant-test-main-exit).
@@ -182,8 +175,9 @@ pub fn file_is_test(pass: &Pass<'_>, file: &guff::ast::File) -> bool {
         .is_some_and(|name| name.ends_with("_test.go"))
 }
 
+/// The package half of `lint.File.IsImportable`; the other is [`file_is_test`].
 pub fn is_importable_package(pkg_name: &str) -> bool {
-    pkg_name != "main" && !is_test_package(pkg_name)
+    pkg_name != "main"
 }
 
 pub fn first_comment_line(doc: Option<&guff::ast::CommentGroup>) -> String {
@@ -242,40 +236,7 @@ pub fn is_error_ident_type(expr: &Expr) -> bool {
 }
 
 pub fn is_interface_type_expr(expr: &Expr) -> bool {
-    matches!(unparen(expr), Expr::InterfaceType(_))
-}
-
-pub fn expr_equal(a: &Expr, b: &Expr) -> bool {
-    match (unparen(a), unparen(b)) {
-        (Expr::Ident(Ident { name: na, .. }), Expr::Ident(Ident { name: nb, .. })) => na == nb,
-        (
-            Expr::BasicLit(BasicLit { value: va, kind: ka, .. }),
-            Expr::BasicLit(BasicLit { value: vb, kind: kb, .. }),
-        ) => va == vb && ka == kb,
-        (
-            Expr::SelectorExpr(SelectorExpr { x: xa, sel: sa, .. }),
-            Expr::SelectorExpr(SelectorExpr { x: xb, sel: sb, .. }),
-        ) => sa.name == sb.name && expr_equal(xa, xb),
-        (Expr::StarExpr(StarExpr { x: xa, .. }), Expr::StarExpr(StarExpr { x: xb, .. })) => {
-            expr_equal(xa, xb)
-        }
-        (
-            Expr::UnaryExpr(UnaryExpr { op: oa, x: xa, .. }),
-            Expr::UnaryExpr(UnaryExpr { op: ob, x: xb, .. }),
-        ) => oa == ob && expr_equal(xa, xb),
-        (
-            Expr::BinaryExpr(BinaryExpr { op: oa, x: xa, y: ya, .. }),
-            Expr::BinaryExpr(BinaryExpr { op: ob, x: xb, y: yb, .. }),
-        ) => oa == ob && expr_equal(xa, xb) && expr_equal(ya, yb),
-        (
-            Expr::CallExpr(CallExpr { fun: fa, args: aa, .. }),
-            Expr::CallExpr(CallExpr { fun: fb, args: ab, .. }),
-        ) => aa.len() == ab.len() && expr_equal(fa, fb) && aa.iter().zip(ab).all(|(x, y)| expr_equal(x, y)),
-        (Expr::IndexExpr(IndexExpr { x: xa, index: ia, .. }), Expr::IndexExpr(IndexExpr { x: xb, index: ib, .. })) => {
-            expr_equal(xa, xb) && expr_equal(ia, ib)
-        }
-        _ => false,
-    }
+    matches!(expr, Expr::InterfaceType(_))
 }
 
 pub fn is_named_type(pass: &Pass<'_>, typ: TypeId, pkg: &str, name: &str) -> bool {
@@ -349,10 +310,6 @@ pub fn is_exported_ident(name: &str) -> bool {
         .chars()
         .next()
         .is_some_and(|c| c.is_ascii_uppercase())
-}
-
-pub fn is_bool_type_expr(expr: &Expr) -> bool {
-    matches!(unparen(expr), Expr::Ident(Ident { name, .. }) if name == "bool")
 }
 
 /// A `PARSE_COMMENTS` reparse of one file, in its own private [`FileSet`].
@@ -639,21 +596,11 @@ fn parse_go_version(version: &str) -> (u32, u32) {
     (major, minor)
 }
 
-pub fn is_ident_dot_name(fun: &Expr, recv: &str, name: &str) -> bool {
-    let Expr::SelectorExpr(SelectorExpr { x, sel, .. }) = unparen(fun) else {
-        return false;
-    };
-    matches!(unparen(x), Expr::Ident(Ident { name: n, .. }) if n == recv) && sel.name == name
-}
-
 /// revive's `gofmt` (`rule/utils.go`) and `file.Render` (`lint/file.go`) —
 /// both are `printer.Fprint`, so this is `go/printer` and not an
 /// approximation.
 ///
-/// Named for the node, not the type: `time-equal` renders the compared
-/// *expressions* through the same helper.
-///
-/// It reaches the *message* of `time-equal`, `var-declaration` and
+/// It reaches the *message* of `var-declaration` and
 /// `enforce-repeated-arg-type-style`, and the allow-list comparison of
 /// `context-as-argument`. The hand-rolled walker this replaced answered
 /// `"<type>"` for map, chan, func, variadic and generic types, and collapsed a
@@ -673,6 +620,23 @@ pub fn import_spec_pos(imp: &guff::ast::ImportSpec) -> u32 {
         .as_ref()
         .map(|n| n.name_pos.0)
         .unwrap_or(imp.path.pos().0) as u32
+}
+
+/// The lines a Go `bufio.Scanner` yields, and whether it got to the end: it
+/// gives up at a line that does not fit its 64 KiB buffer with the newline.
+pub fn scanned_lines(src: &[u8]) -> (Vec<&[u8]>, bool) {
+    let mut lines = Vec::new();
+    let mut rest = src;
+    while !rest.is_empty() {
+        let end = memchr::memchr(b'\n', rest);
+        let line = &rest[..end.unwrap_or(rest.len())];
+        if line.len() >= 1 << 16 {
+            return (lines, false);
+        }
+        lines.push(line.strip_suffix(b"\r").unwrap_or(line));
+        rest = &rest[end.map_or(rest.len(), |i| i + 1)..];
+    }
+    (lines, true)
 }
 
 /// The text of the line holding `pos`, without its newline.
@@ -711,4 +675,130 @@ pub fn src_line_at(pass: &Pass<'_>, pos: u32) -> Option<String> {
         .position(|&b| b == b'\n')
         .map_or(src.len(), |i| off + i);
     String::from_utf8(src[start..end].to_vec()).ok()
+}
+
+/// `ident.Obj` as go/parser's per-file resolver sets it, identified by the
+/// position of the declaration. `None` is nil: a package name, a predeclared
+/// identifier, or anything declared in another file of the package.
+///
+/// Read off the type checker (guff's lint inputs do not carry `Obj`), so it is
+/// meaningful only where the resolver resolves at all: not for the selected
+/// name of a selector, nor for a composite literal's keys.
+pub fn parser_obj(pass: &Pass<'_>, file: &guff::ast::File, id: &Ident) -> Option<i64> {
+    let info = pass.types_info()?;
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    // Only a declaration gives the blank identifier an object.
+    if id.name == "_" && !info.defs.contains_key(&id.id) {
+        return None;
+    }
+    let obj = match info.defs.get(&id.id) {
+        Some(Some(obj)) => *obj,
+        // The symbolic variable of `switch x := y.(type)`: go/types gives each
+        // clause its own object, positioned at `x`.
+        Some(None) => return Some(id.name_pos.0),
+        None => match info.uses.get(&id.id) {
+            Some(obj) => *obj,
+            None => return Some(id.name_pos.0),
+        },
+    };
+    if matches!(
+        artifacts.objects.get(obj),
+        guff_types::arena::ObjectData::PkgName(_)
+    ) {
+        return None;
+    }
+    let pos = i64::from(obj.pos(&artifacts.objects));
+    (file.file_start.0..=file.file_end.0).contains(&pos).then_some(pos)
+}
+
+/// [`parser_obj`] of the key `T{x: 1}` gives a composite literal: go/parser
+/// resolves it as a name in scope, also where `x` is a field of `T`.
+pub fn parser_key_obj(pass: &Pass<'_>, file: &guff::ast::File, id: &Ident) -> Option<i64> {
+    let pos = name_in_scope(pass, id)?;
+    (file.file_start.0..=file.file_end.0).contains(&pos).then_some(pos)
+}
+
+/// The position of the variable, constant, type or function `id`'s name stands
+/// for where it is written.
+fn name_in_scope(pass: &Pass<'_>, id: &Ident) -> Option<i64> {
+    use guff_types::scope;
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    let pos = id.name_pos.0 as u32;
+    let package = artifacts.packages.get(artifacts.type_pkg).scope();
+    let inner = scope::innermost(&artifacts.scopes, package, pos)?;
+    let (_, obj) =
+        scope::lookup_parent(&artifacts.scopes, &artifacts.objects, inner, &id.name, pos)?;
+    let package_name = matches!(
+        artifacts.objects.get(obj),
+        guff_types::arena::ObjectData::PkgName(_)
+    );
+    (!package_name).then(|| i64::from(obj.pos(&artifacts.objects)))
+}
+
+/// The label a statement declares or jumps to.
+pub fn label_of(n: guff::walk::NodeRef<'_>) -> Option<&Ident> {
+    match n {
+        guff::walk::NodeRef::LabeledStmt(s) => Some(&s.label),
+        guff::walk::NodeRef::BranchStmt(s) => s.label.as_ref(),
+        _ => None,
+    }
+}
+
+/// Whether an identifier has the `ast.Object` of the declaration at a given
+/// position, as go/parser resolves it, for a walk over a body.
+///
+/// Ask only about identifiers of the right name. What the type checker did not
+/// record counts as a use: go/parser needs no types to resolve a name.
+pub struct NamedUse<'a> {
+    pass: &'a Pass<'a>,
+    /// Keys of composite literals seen so far. go/parser resolves `T{x: 1}`'s
+    /// `x` like any other name, so a parameter `x` is used there even when the
+    /// key is a field.
+    keys: std::collections::HashSet<u32>,
+    /// Labels, which the type checker does not record.
+    labels: std::collections::HashSet<u32>,
+}
+
+impl<'a> NamedUse<'a> {
+    pub fn new(pass: &'a Pass<'a>) -> Self {
+        Self {
+            pass,
+            keys: Default::default(),
+            labels: Default::default(),
+        }
+    }
+
+    pub fn enter(&mut self, n: Option<guff::walk::NodeRef<'_>>) {
+        let lit = match n {
+            Some(guff::walk::NodeRef::CompositeLit(lit)) => lit,
+            Some(n) => {
+                self.labels.extend(label_of(n).map(|id| id.id));
+                return;
+            }
+            None => return,
+        };
+        for elt in &lit.elts {
+            if let Expr::KeyValueExpr(kv) = elt {
+                if let Expr::Ident(id) = kv.key.as_ref() {
+                    self.keys.insert(id.id);
+                }
+            }
+        }
+    }
+
+    pub fn is(&self, id: &Ident, decl: i64) -> bool {
+        let (Some(info), Some(artifacts)) =
+            (self.pass.types_info(), self.pass.pkg().type_artifacts.as_ref())
+        else {
+            return true;
+        };
+        if info.defs.contains_key(&id.id) || self.labels.contains(&id.id) {
+            return false;
+        }
+        let Some(obj) = info.uses.get(&id.id) else {
+            return true;
+        };
+        i64::from(obj.pos(&artifacts.objects)) == decl
+            || self.keys.contains(&id.id) && name_in_scope(self.pass, id) == Some(decl)
+    }
 }

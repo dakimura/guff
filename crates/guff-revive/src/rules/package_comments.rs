@@ -2,36 +2,24 @@
 //!
 //! Load uses `Mode::NONE` (no `PARSE_COMMENTS`), so `File.doc` is empty on the
 //! type-checked AST. Re-parse with comments (same pattern as `blank-imports`)
-//! and match upstream revive: a package comment on *any* non-test file silences
-//! the missing-comment warning for the whole package.
+//! and match upstream revive: a comment above the package clause of *any* file
+//! silences the missing-comment warning for the whole package.
 
-use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 
 use guff::ast::{CommentGroup, File};
-use guff::parser::{parse_file, PARSE_COMMENTS};
 use guff::position::FileSet;
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
 use crate::util::Reparsed;
-use crate::util::{first_comment_line, has_prefix_insensitive, is_test_package, reparse_decls_with_comments};
+use crate::util::reparse_decls_with_comments;
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
-    if is_test_package(&pass.pkg().name) {
-        return Vec::new();
-    }
-
     let paths = &pass.pkg().compiled_go_files;
     let mut files: Vec<(usize, Arc<Reparsed>)> = Vec::new();
+    let mut tests = Vec::new();
     for (i, report) in pass.files().iter().enumerate() {
-        if paths
-            .get(i)
-            .is_some_and(|p| p.to_string_lossy().ends_with("_test.go"))
-        {
-            continue;
-        }
         let Some(path) = paths.get(i) else {
             continue;
         };
@@ -40,6 +28,10 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
         // file the missing one is reported on (golangci-lint then filters the
         // generated file's findings, and the report would be lost with them).
         if crate::typecheck::file_is_generated(pass, i, &path.to_string_lossy()) {
+            continue;
+        }
+        if path.to_string_lossy().ends_with("_test.go") {
+            tests.push(i);
             continue;
         }
         // Only `File.doc` and the comments before the package clause are read,
@@ -96,9 +88,22 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
         return failures;
     }
 
-    // Prefer doc.go, then $package.go, then lexicographically first file.
-    let report_idx = pick_missing_comment_file(&files, pkg_name);
-    let Some((fi, rp)) = files.iter().find(|(i, _)| *i == report_idx) else {
+    // `Pkg.Files()` holds the test files too: a doc on one of them silences the
+    // package, and one of them can be the file reported.
+    let mut all = files;
+    for &i in &tests {
+        let path = &paths[i];
+        if let Some(rp) = reparse_decls_with_comments(path, pass.pkg().source_bytes(i)) {
+            if rp.file.doc.is_some() {
+                return failures;
+            }
+            all.push((i, rp));
+        }
+    }
+    // Upstream means to prefer `doc.go` and `$package.go`, but it compares
+    // those with the names golangci-lint passes, which are full paths. What is
+    // left is the smallest path.
+    let Some((fi, rp)) = all.iter().min_by_key(|(i, _)| paths[*i].as_os_str()) else {
         return failures;
     };
     let report = &pass.files()[*fi];
@@ -112,46 +117,6 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
         ..Failure::default()
     });
     failures
-}
-
-fn pick_missing_comment_file(files: &[(usize, Arc<Reparsed>)], pkg_name: &str) -> usize {
-    let path_name = |i: usize, f: &File| -> String {
-        // Prefer basename from the FileSet when available; else package name.
-        let _ = f;
-        format!("{i}")
-    };
-    let mut doc_go: Option<usize> = None;
-    let mut package_go: Option<usize> = None;
-    let mut first: Option<(String, usize)> = None;
-    for (fi, rp) in files {
-        let name = rp
-            .fset
-            .file(rp.file.pos())
-            .map(|ft| {
-                Path::new(ft.name())
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_string()
-            })
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| path_name(*fi, &rp.file));
-        if name == "doc.go" {
-            doc_go = Some(*fi);
-        }
-        if name == format!("{pkg_name}.go") {
-            package_go = Some(*fi);
-        }
-        match &first {
-            None => first = Some((name, *fi)),
-            Some((prev, _)) if name < *prev => first = Some((name, *fi)),
-            _ => {}
-        }
-    }
-    doc_go
-        .or(package_go)
-        .or_else(|| first.map(|(_, i)| i))
-        .unwrap_or(0)
 }
 
 fn check_file_shape(
@@ -181,11 +146,9 @@ fn check_file_shape(
     }
 
     let text = file.doc.as_ref().map(|d| d.text()).unwrap_or_default();
-    if pkg_name != "main"
-        && !text.starts_with(prefix)
-        && !is_directive_comment(&text)
-        && !has_prefix_insensitive(&first_comment_line(file.doc.as_ref()), prefix)
-    {
+    // (`isDirectiveComment(s)` never holds: `Text()` has dropped directives and
+    // comment markers.)
+    if pkg_name != "main" && !text.starts_with(prefix) {
         let pos = file
             .doc
             .as_ref()
@@ -218,13 +181,6 @@ fn is_empty_doc(doc: Option<&CommentGroup>) -> bool {
     doc.is_none_or(|d| d.text().trim().is_empty())
 }
 
-fn is_directive_comment(s: &str) -> bool {
-    s.lines().all(|line| {
-        let line = line.trim();
-        line.is_empty() || line.starts_with("//go:")
-    })
-}
-
 fn detached_package_comment(file: &File, fset: &FileSet, prefix: &str) -> Option<u32> {
     let mut last_before_pkg: Option<&CommentGroup> = None;
     for cg in &file.comments {
@@ -249,6 +205,12 @@ fn detached_package_comment(file: &File, fset: &FileSet, prefix: &str) -> Option
         // Upstream anchors at `{Line: endLine + 1, Column: 1}`: the first of
         // the blank lines between the doc and the package statement.
         let ft = fset.file(file.pos())?;
+        // The position has no offset, and golangci-lint takes one from a
+        // `//line` file's name back to this file by offset: its start.
+        if fset.position(file.package).filename != ft.name() {
+            return Some(ft.pos(0).0 as u32);
+        }
+        let end_line = ft.line_for(last.slash, false) as usize + last.text.matches('\n').count();
         Some(ft.line_start(end_line + 1).0 as u32)
     } else {
         None

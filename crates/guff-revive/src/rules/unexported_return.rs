@@ -13,7 +13,7 @@ pub struct Checker<'a> {
     pass: &'a Pass<'a>,
     failures: Vec<Failure>,
     /// `!file.IsImportable()` for the current file: a test file. (A `main`
-    /// package or an external test package never gets a checker at all.)
+    /// package never gets a checker at all.)
     skip_file: bool,
 }
 

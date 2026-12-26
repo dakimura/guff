@@ -7,7 +7,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{confusing_naming_holder, unparen};
+use crate::util::confusing_naming_holder;
 
 const PACKAGE_FUNCS: &str = "_";
 
@@ -77,7 +77,7 @@ fn check_file(
                     let guff::ast::Spec::TypeSpec(ts) = spec else {
                         continue;
                     };
-                    if let Expr::StructType(st) = unparen(&ts.ty) {
+                    if let Expr::StructType(st) = &ts.ty {
                         check_struct_fields(&ts.name.name, &st.fields.list, failures);
                     }
                 }

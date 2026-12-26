@@ -1,0 +1,21 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-visitors-fix
+# Produced by running golangci-lint on compat/golden/cases/revive-visitors-fix/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+fix/fix.go:14:10:revive:warning:errorf: should replace errors.New(fmt.Sprintf(...)) with fmt.Errorf(...)
+fix/fix.go:16:9:revive:warning:errorf: should replace errors.New(fmt.Sprintf(...)) with fmt.Errorf(...)
+fix/fix.go:22:2:revive:warning:errorf: should replace t.Error(fmt.Sprintf(...)) with t.Errorf(...)
+fix/fix.go:23:2:revive:warning:errorf: should replace tt.T.Error(fmt.Sprintf(...)) with tt.T.Errorf(...)
+fix/fix.go:27:9:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for i := range ...`
+fix/fix.go:30:9:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for _ = range ...`
+fix/fix.go:32:11:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for b.i = range ...`
+fix/fix.go:33:10:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for k := range ...`
+fix/fix.go:37:12:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for s[0] = range ...`
+fix/fix.go:39:13:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for (b.i) = range ...`
+fix/fix.go:41:9:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for i := range ...`
+fix/fix.go:44:9:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for i := range ...`
+fix/fix.go:48:9:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for i := range ...`

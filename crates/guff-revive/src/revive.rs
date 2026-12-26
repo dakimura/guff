@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use guff_analysis::passes::inspect;
 use guff_analysis::{
-    code, AnalysisResult, Analyzer, Diagnostic, FactStore, Pass, PassInput, RunError, RunFn,
+    AnalysisResult, Analyzer, Diagnostic, FactStore, Pass, PassInput, RunError, RunFn,
 };
 
 use crate::config;
@@ -74,6 +74,23 @@ fn lint(pass: &mut Pass<'_>) {
     // cache is scoped to this package so its ASTs are dropped with it.
     crate::util::clear_reparse_cache();
     let mut failures = rules::run_enabled_rules(pass);
+    // `lintPackage` leaves generated files out of the package, whatever
+    // `linters.exclusions.generated` says: golangci-lint does not pass
+    // `ignore-generated-header` on. A line with the marker counts anywhere in
+    // the file, so a generator with its header in a raw string is one too.
+    if !failures.is_empty() {
+        let generated: Vec<(i64, i64)> = pass
+            .files()
+            .iter()
+            .zip(crate::typecheck::generated_files(pass))
+            .filter(|(_, generated)| *generated)
+            .map(|(file, _)| (file.file_start.0, file.file_end.0))
+            .collect();
+        failures.retain(|f| {
+            let pos = i64::from(f.pos);
+            !generated.iter().any(|&(start, end)| start <= pos && pos <= end)
+        });
+    }
     // What a typed rule reported from guff's own types, it reports only if
     // revive's own type check agrees (see `revive_types`). That check can
     // only take reports away, so the survivors keep their place: the order
@@ -81,7 +98,12 @@ fn lint(pass: &mut Pass<'_>) {
     let typed: Vec<&'static str> = crate::revive_types::TYPED_RULES
         .iter()
         .copied()
-        .filter(|r| failures.iter().any(|f| f.rule == *r))
+        .filter(|r| {
+            failures.iter().any(|f| {
+                // The zero-value half of `var-declaration` asks for no type.
+                f.rule == *r && (f.rule != "var-declaration" || f.message.contains("omit type"))
+            })
+        })
         .collect();
     if !typed.is_empty() {
         if let Some(replayed) = crate::revive_types::rerun(pass, &typed, rules::apply_typed_rule) {
@@ -145,9 +167,6 @@ fn lint(pass: &mut Pass<'_>) {
                     continue;
                 }
             }
-        }
-        if settings.ignore_generated_header && code::is_generated_at(pass, failure.pos) {
-            continue;
         }
         let message = failure.format();
         let line_range = line_range(pass, &failure);
@@ -244,9 +263,14 @@ fn replacement_fix(
     let Some(file) = pass.fset().file(fpos) else {
         return Vec::new();
     };
-    let start_line = file.line(guff::position::Pos(i64::from(failure.pos)));
+    // Under a `//line` naming another file the failure is that file's, and
+    // upstream attaches no fix.
+    if pass.fset().position(fpos).filename != file.name() {
+        return Vec::new();
+    }
+    let start_line = file.line_for(fpos, false);
     let end_pos = failure.replacement_end.unwrap_or(failure.pos);
-    let end_line = file.line(guff::position::Pos(i64::from(end_pos)));
+    let end_line = file.line_for(guff::position::Pos(i64::from(end_pos)), false);
     if start_line <= 0 || end_line < start_line {
         return Vec::new();
     }

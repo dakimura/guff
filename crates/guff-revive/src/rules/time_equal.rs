@@ -1,12 +1,13 @@
 //! `time-equal` — warn on `==` / `!=` comparisons of `time.Time` values.
 
-use guff::ast::{BinaryExpr, Expr};
+use guff::ast::BinaryExpr;
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
+use crate::astfmt::expr_gofmt;
 use crate::failure::Failure;
-use crate::util::{is_named_type, render_node, type_of};
+use crate::util::{is_named_type, type_of};
 
 pub struct Checker<'a> {
     pass: &'a Pass<'a>,
@@ -65,8 +66,8 @@ fn check_binary(pass: &Pass<'_>, expr: &BinaryExpr, failures: &mut Vec<Failure>)
             // `%q` on a `token.Token` quotes its `String()`, so this is
             // `"=="` / `"!="` — not the token's Go identifier.
             "use {negate}{}.Equal({}) instead of \"{}\" operator",
-            render_node(pass, &expr.x),
-            render_node(pass, &expr.y),
+            expr_gofmt(&expr.x),
+            expr_gofmt(&expr.y),
             op
         ),
         ..Failure::default()

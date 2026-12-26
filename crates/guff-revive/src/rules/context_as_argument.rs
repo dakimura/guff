@@ -13,21 +13,20 @@ use guff::ast::FuncDecl;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
+use crate::astfmt::expr_gofmt;
 use crate::config;
 use crate::failure::Failure;
 use crate::settings::RuleArgument;
-use crate::util::{is_pkg_dot_type, render_node};
+use crate::util::is_pkg_dot_type;
 
-pub struct Checker<'a> {
-    pass: &'a Pass<'a>,
+pub struct Checker {
     allow_types: HashSet<String>,
     failures: Vec<Failure>,
 }
 
-impl<'a> Checker<'a> {
-    pub fn new(pass: &'a Pass<'a>) -> Self {
+impl Checker {
+    pub fn new(pass: &Pass<'_>) -> Self {
         Self {
-            pass,
             allow_types: allow_types_before(pass),
             failures: Vec::new(),
         }
@@ -37,7 +36,7 @@ impl<'a> Checker<'a> {
         let NodeRef::FuncDecl(f) = n else {
             return;
         };
-        check_func(self.pass, f, &self.allow_types, &mut self.failures);
+        check_func(f, &self.allow_types, &mut self.failures);
     }
 
     pub fn into_failures(self) -> Vec<Failure> {
@@ -86,7 +85,6 @@ fn allow_types_before(pass: &Pass<'_>) -> HashSet<String> {
 }
 
 fn check_func(
-    pass: &Pass<'_>,
     f: &FuncDecl,
     allow_types: &HashSet<String>,
     failures: &mut Vec<Failure>,
@@ -119,7 +117,7 @@ fn check_func(
             // Upstream compares `gofmt(arg.Type)` against the configured
             // allow-list, so an approximation here silently stops a user's
             // `allow-types-before` entry from ever matching.
-            let rendered = render_node(pass, ty);
+            let rendered = expr_gofmt(ty);
             ctx_allowed = allow_types.contains(&rendered);
         } else {
             ctx_allowed = false;

@@ -2,15 +2,9 @@
 
 use std::sync::Arc;
 
-use guff::ast::{
-    BasicLit, BinaryExpr, BlockStmt, CallExpr, Expr, Ident, IndexExpr, SelectorExpr, StarExpr, Stmt,
-    UnaryExpr,
-};
+use guff::ast::{BlockStmt, Expr, Stmt};
 use guff::position::FileSet;
 use guff::printer::{Config, PrintNode};
-use guff::token::Token;
-
-use crate::util::unparen;
 
 /// `astutils.GoFmt`: `printer.Config{Tabwidth: 8}.Fprint` into a **fresh**
 /// `token.FileSet`.
@@ -71,51 +65,8 @@ pub fn block_fmt(block: &BlockStmt) -> String {
 }
 
 /// `astutils.GoFmt(expr)` through the real printer: binary spacing by
-/// precedence (`something+10 <= 0`), function literals laid out over lines.
-/// [`expr_fmt`] below is a smaller renderer that other rules' messages are
-/// pinned to; this one is for rules whose golden says the printer is needed.
+/// precedence (`something+10 <= 0`), function literals laid out over lines,
+/// parentheses kept.
 pub fn expr_gofmt(expr: &Expr) -> String {
     go_fmt(PrintNode::Expr(expr))
-}
-
-/// Render an expression the way `astutils.GoFmt` does — i.e. the way
-/// `go/printer` does, which **keeps** parentheses.
-///
-/// This used to open with `unparen(expr)`, which made the `ParenExpr` arm below
-/// unreachable and quietly dropped a level of parentheses from every message
-/// built out of it. `use-fmt-print` printed
-/// `replace it by "fmt.Fprintln(os.Stderr, "ok")"` where upstream prints
-/// `…, ("ok"))` for `println(("ok"))`. Same family as the `unnecessary-format`
-/// fix in the same session: revive never unwraps parentheses, in matching or in
-/// rendering (COMPAT-HARDENING §4, 2026-08-13).
-pub fn expr_fmt(expr: &Expr) -> String {
-    match expr {
-        Expr::Ident(Ident { name, .. }) => name.clone(),
-        Expr::BasicLit(BasicLit { value, kind, .. }) => {
-            if *kind == Some(Token::STRING) {
-                value.clone()
-            } else {
-                value.clone()
-            }
-        }
-        Expr::BinaryExpr(BinaryExpr { op, x, y, .. }) => {
-            format!("{} {} {}", expr_fmt(x), op.as_str(), expr_fmt(y))
-        }
-        Expr::UnaryExpr(UnaryExpr { op, x, .. }) => format!("{}{}", op.as_str(), expr_fmt(x)),
-        Expr::ParenExpr(p) => format!("({})", expr_fmt(&p.x)),
-        Expr::CallExpr(CallExpr { fun, args, .. }) => {
-            let args = args.iter().map(expr_fmt).collect::<Vec<_>>().join(", ");
-            format!("{}({args})", expr_fmt(fun))
-        }
-        Expr::SelectorExpr(SelectorExpr { x, sel, .. }) => {
-            format!("{}.{}", expr_fmt(x), sel.name)
-        }
-        Expr::StarExpr(StarExpr { x, .. }) => format!("*{}", expr_fmt(x)),
-        Expr::IndexExpr(IndexExpr { x, index, .. }) => {
-            format!("{}[{}]", expr_fmt(x), expr_fmt(index))
-        }
-        Expr::InterfaceType(it) if it.methods.list.is_empty() => "interface{}".into(),
-        Expr::FuncLit(f) => format!("func() {}", block_fmt(&f.body)),
-        other => format!("{other:?}"),
-    }
 }

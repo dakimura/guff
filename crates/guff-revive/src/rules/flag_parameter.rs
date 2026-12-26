@@ -2,12 +2,12 @@
 
 use std::collections::HashSet;
 
-use guff::ast::{Expr, FuncDecl, Ident};
-use guff::walk::{self, NodeRef};
+use guff::ast::{Expr, FuncDecl};
+use guff::walk::{self, expr_ref, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::is_bool_type_expr;
+use crate::util::is_ident;
 
 pub struct Checker {
     failures: Vec<Failure>,
@@ -51,6 +51,9 @@ impl Checker {
                     ),
                     ..Failure::default()
                 });
+                // Upstream's visitor returns nil here: nothing in this `if`
+                // is looked at again.
+                return false;
             }
             true
         });
@@ -80,7 +83,7 @@ fn collect_bool_params(f: &FuncDecl) -> HashSet<String> {
         return out;
     };
     for field in &params.list {
-        if !field.ty.as_ref().is_some_and(is_bool_type_expr) {
+        if !field.ty.as_ref().is_some_and(|t| is_ident(t, "bool")) {
             continue;
         }
         for name in &field.names {
@@ -90,14 +93,20 @@ fn collect_bool_params(f: &FuncDecl) -> HashSet<String> {
     out
 }
 
+/// `astutils.SeekNode`: the first identifier of the condition, however deep,
+/// spelled like one of the parameters. A field or a method of that name counts.
 fn cond_uses_bool_param(cond: &Expr, params: &HashSet<String>) -> Option<String> {
-    match cond {
-        Expr::Ident(Ident { name, .. }) if params.contains(name) => Some(name.clone()),
-        Expr::BinaryExpr(b) => {
-            cond_uses_bool_param(&b.x, params).or_else(|| cond_uses_bool_param(&b.y, params))
+    let mut found = None;
+    walk::inspect(expr_ref(cond), |n| {
+        if found.is_some() {
+            return false;
         }
-        Expr::UnaryExpr(u) => cond_uses_bool_param(&u.x, params),
-        Expr::ParenExpr(p) => cond_uses_bool_param(&p.x, params),
-        _ => None,
-    }
+        if let Some(NodeRef::Ident(id)) = n {
+            if params.contains(&id.name) {
+                found = Some(id.name.clone());
+            }
+        }
+        true
+    });
+    found
 }

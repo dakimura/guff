@@ -1,0 +1,53 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh revive-visitors-objects-go120
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/revive-visitors-objects-go120/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/objects/objects.go
++++ b/objects/objects.go
+@@ -41,10 +41,10 @@
+ 	alias  = []int
+ )
+ 
+-func (s slice) grow()          { s = append(s, 1) }
+-func (t table) reset()         { t = nil }
+-func (n number) set()          { n = 1 }
+-func (n number) back() number  { n = 1; return n }
++func (s slice) grow()         { s = append(s, 1) }
++func (t table) reset()        { t = nil }
++func (n number) set()         { n = 1 }
++func (n number) back() number { n = 1; return n }
+ 
+ func closes(c interface{ Close() error }, d interface{ closer }) {
+ 	c.Close()
+@@ -59,10 +59,10 @@
+ 	for _ = range s {
+ 		go func() { use(out, len(s), other); s[0]++; use(rec{x: 1}.x, nil) }()
+ 	}
+-	for _, _ = range s {
++	for _ = range s {
+ 		go func() { use(s) }()
+ 	}
+-	for i, _ := range s {
++	for i := range s {
+ 		go func() { use(i); use(rec{x: n}, rec{y: out}) }()
+ 	}
+ 	for elsewhere = range s {
+@@ -81,7 +81,11 @@
+ 	{
+ 		x := 1
+ 		for n = range s {
+-			go func() { use(rec{x: x}); goto end; end: }()
++			go func() {
++				use(rec{x: x})
++				goto end
++			end:
++			}()
+ 		}
+ 	}
+ 	for _, v := range m {

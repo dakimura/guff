@@ -1,0 +1,15 @@
+# <dest>  <repo-relative-source-path>
+api/a.go              crates/guff-revive/tests/testdata/revive/visitors/naming/api/a.go
+ast/a.go              crates/guff-revive/tests/testdata/revive/visitors/naming/ast/a.go
+camel/a.go            crates/guff-revive/tests/testdata/revive/visitors/naming/camel/a.go
+good/a.go             crates/guff-revive/tests/testdata/revive/visitors/naming/good/a.go
+helpers/a.go          crates/guff-revive/tests/testdata/revive/visitors/naming/helpers/a.go
+http/a.go             crates/guff-revive/tests/testdata/revive/visitors/naming/http/a.go
+legacy/a.go           crates/guff-revive/tests/testdata/revive/visitors/naming/legacy/a.go
+list/a.go             crates/guff-revive/tests/testdata/revive/visitors/naming/list/a.go
+pkg/a.go              crates/guff-revive/tests/testdata/revive/visitors/naming/pkg/a.go
+rand/a.go             crates/guff-revive/tests/testdata/revive/visitors/naming/rand/a.go
+root/a.go             crates/guff-revive/tests/testdata/revive/visitors/naming/root/a.go
+testonly/a_test.go    crates/guff-revive/tests/testdata/revive/visitors/naming/testonly/a_test.go
+under/a.go            crates/guff-revive/tests/testdata/revive/visitors/naming/under/a.go
+utils/a.go            crates/guff-revive/tests/testdata/revive/visitors/naming/utils/a.go

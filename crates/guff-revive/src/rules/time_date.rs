@@ -107,50 +107,15 @@ fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
             TimeDateArg::Month => {
                 month = parsed;
                 if parsed == 0 {
-                    failures.push(Failure {
-                        rule: "time-date",
-                        pos: arg.pos().0 as u32,
-                        end: Some(arg.end().0 as u32),
-                        message: "time.Date month argument should not be zero".into(),
-                        ..Failure::default()
-                    });
-                } else if !(1..=12).contains(&parsed) {
-                    failures.push(Failure {
-                        rule: "time-date",
-                        pos: arg.pos().0 as u32,
-                        end: Some(arg.end().0 as u32),
-                        message: format!(
-                            "time.Date month argument should be between 1 and 12: {}",
-                            gofmt_arg(arg)
-                        ),
-                        ..Failure::default()
-                    });
-                }
-            }
-            TimeDateArg::Day => {
-                if parsed == 0 {
-                    failures.push(Failure {
-                        rule: "time-date",
-                        pos: arg.pos().0 as u32,
-                        end: Some(arg.end().0 as u32),
-                        message: "time.Date day argument should not be zero".into(),
-                        ..Failure::default()
-                    });
+                    failures.push(arg_failure(
+                        arg,
+                        "time.Date month argument should not be zero".into(),
+                    ));
                 } else {
-                    let max = days_in_month(year, month);
-                    if parsed > max {
-                        failures.push(Failure {
-                            rule: "time-date",
-                            pos: arg.pos().0 as u32,
-                            end: Some(arg.end().0 as u32),
-                            message: format!(
-                                "time.Date day argument {parsed} exceeds days in month ({max})"
-                            ),
-                            ..Failure::default()
-                        });
-                    }
+                    check_bounds(arg, field, parsed, 1, 12, failures);
                 }
             }
+            TimeDateArg::Day => check_day(arg, year, month, parsed, failures),
             TimeDateArg::Hour => check_bounds(arg, field, parsed, 0, 23, failures),
             TimeDateArg::Minute => check_bounds(arg, field, parsed, 0, 59, failures),
             TimeDateArg::Second => check_bounds(arg, field, parsed, 0, 60, failures),
@@ -159,6 +124,57 @@ fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
         }
     }
 }
+
+fn arg_failure(arg: &Expr, message: String) -> Failure {
+    Failure {
+        rule: "time-date",
+        pos: arg.pos().0 as u32,
+        end: Some(arg.end().0 as u32),
+        message,
+        ..Failure::default()
+    }
+}
+
+/// The day, against the month before it. With no usable month — not a literal,
+/// zero, out of range — only 1 to 31 is known, but a month of 13 to 31 with a
+/// day that could be a month looks like the two were swapped.
+fn check_day(arg: &Expr, year: i64, month: i64, day: i64, failures: &mut Vec<Failure>) {
+    if day == 0 {
+        failures.push(arg_failure(
+            arg,
+            "time.Date day argument should not be zero".into(),
+        ));
+        return;
+    }
+    let mut max = 31;
+    if (1..=12).contains(&month) {
+        max = days_in_month(year, month);
+        if day > max {
+            let mut name = MONTH_NAMES[month as usize - 1].to_string();
+            if month == 2 {
+                name.push_str(&format!(" {year}"));
+            }
+            failures.push(arg_failure(
+                arg,
+                format!("time.Date day argument is {day}, but {name} has only {max} days"),
+            ));
+            return;
+        }
+    } else if (13..=31).contains(&month) && day <= 12 && month <= days_in_month(year, day) {
+        failures.push(arg_failure(
+            arg,
+            format!(
+                "time.Date month and day arguments appear to be swapped: {year}-{day:02}-{month:02} vs {year}-{month:02}-{day:02}"
+            ),
+        ));
+    }
+    check_bounds(arg, TimeDateArg::Day, day, 1, max, failures);
+}
+
+const MONTH_NAMES: [&str; 12] = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December",
+];
 
 fn check_bounds(
     arg: &Expr,
@@ -237,7 +253,7 @@ fn check_arg_sign<'a>(
             message: format!(
                 "time.Date {} argument is negative: {}",
                 field_name(field),
-                crate::astfmt::expr_fmt(arg)
+                gofmt_arg(arg)
             ),
             ..Failure::default()
         }),
@@ -248,7 +264,7 @@ fn check_arg_sign<'a>(
             message: format!(
                 "time.Date {} argument contains a useless plus sign: {}",
                 field_name(field),
-                crate::astfmt::expr_fmt(arg)
+                gofmt_arg(arg)
             ),
             ..Failure::default()
         }),
@@ -334,16 +350,19 @@ fn report_notation(
         }
         _ => 0.8,
     };
-    failures.push(Failure::with_confidence(
+    // `Node: bl`: the literal, past the sign of a negative year.
+    let mut failure = Failure::with_confidence(
         "time-date",
-        arg.pos().0 as u32,
+        bl.value_pos.0 as u32,
         format!(
             "use decimal digits for time.Date {} argument: {} found: {instructions}",
             field_name(field),
             notation.text(),
         ),
         confidence,
-    ));
+    );
+    failure.end = Some(bl.value_pos.0 as u32 + bl.value.len() as u32);
+    failures.push(failure);
 }
 
 /// Port of upstream `parseDecimalInteger`: the value plus, when the literal is
@@ -355,7 +374,7 @@ fn parse_decimal_integer(bl: &BasicLit) -> (i64, Option<Notation>) {
     }
     match bl.kind {
         Some(Token::FLOAT) => {
-            let Ok(value) = raw.parse::<f64>() else {
+            let Some(value) = parse_float(&raw) else {
                 return (0, Some(Notation::Invalid));
             };
             let notation = if raw.contains('e') {
@@ -394,6 +413,25 @@ fn parse_decimal_integer(bl: &BasicLit) -> (i64, Option<Notation>) {
         return (value, Some(Notation::Alternative));
     }
     (value, None)
+}
+
+/// `strconv.ParseFloat(s, 64)` of a Go float literal, hexadecimal ones
+/// included; out of range is an error.
+fn parse_float(s: &str) -> Option<f64> {
+    let t: String = s.chars().filter(|c| *c != '_').collect();
+    let value = match t.strip_prefix("0x") {
+        Some(rest) => {
+            let (mantissa, exp) = rest.split_once('p')?;
+            let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+            let mut value = 0f64;
+            for c in int.chars().chain(frac.chars()) {
+                value = value * 16.0 + f64::from(c.to_digit(16)?);
+            }
+            value * 2f64.powi(exp.parse::<i32>().ok()? - 4 * frac.len() as i32)
+        }
+        None => t.parse::<f64>().ok()?,
+    };
+    value.is_finite().then_some(value)
 }
 
 /// `strconv.ParseInt(s, 0, 64)` — base inferred from the prefix, `_` allowed.

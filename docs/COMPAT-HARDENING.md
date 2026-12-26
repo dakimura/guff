@@ -41320,3 +41320,20 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **corpus**: 127 repo の `.go` 全 300,655 ファイルに上流の `Replace`・`ReplaceGo` と guff の `Replacer` を直接かけ、43,337 件が一致した。`guff run`（`locale: US`）で見ると、修正前との差は既定 +46 件、restricted は +37 件・−63 件。
 - **速度**: loki・gitea（misspell だけ）と k9s（repo config）で命令数の差は ±0.1% 以内。
 - **golden**: `misspell-notwords`（48 keys）と `misspell-notwords-restricted`（35 keys）。
+
+### 2026-12-26 — revive: 各ルールの visitor・スコープ・文言を上流に揃える
+- **経緯**: 上流の testdata、乱数の Go ソース、corpus で revive v1.17.1（golangci-lint 2.16.0）と全ルールを比べた。手書きの 11 package では上流 437 件に対し、不足 91・余分 94 だった。原因は次の 6 つに分かれる。
+  - **括弧**: 上流は `n.(*ast.CallExpr)` のように生のノードを見る。guff は至る所で `unparen` していた。上流が括弧を外すのは `redundant-test-main-exit` だけ。
+  - **届く範囲**: 上流の visitor は `return nil` で部分木を飛ばす（`identical-branches`、`flag-parameter`、`unconditional-recursion`、`deep-exit`、`datarace` など）。guff は共有の走査で全部見るか、逆に関数宣言の中しか見ていなかった。
+  - **スコープ**: `unused-parameter`・`unused-receiver`・`range-val-in-closure`・`datarace` は名前ではなく `ident.Obj` で照合する。複合リテラルのキーも、フィールドかどうかに関係なく、スコープにある名前として解決される。`for _ = range s` のように `Obj` が nil になる形も再現した（`parser_obj`・`parser_key_obj`）。
+  - **文言**: ソースの字面ではなく go/printer の出力（空の FileSet）で書く（`optimize-operands-order`、`unhandled-error`、`time-date` ほか）。`error-strings` は引用符を外した値で判定する。
+  - **型**: revive は自分で型検査をやり直す。`var-declaration`・`unexported-return`・`var-naming` などはその結果で決まるので、同じ手順で再現する（`revive_types.rs`）。
+  - **package 単位**: `package-comments` はテストファイルの package コメントも数え、パスが最小のファイルに報告する（golangci が渡す名前は絶対パスなので、`doc.go` の優先は効かない）。`blank-imports` のコメントは括弧つきの import でだけ spec に付く。
+- **生成ファイル**: revive は `// Code generated … DO NOT EDIT.` の行が**ファイルのどこかに**あれば、そのファイルを報告しない。`exclusions.generated: disable` でも `ignore-generated-header` を変えても同じ（2.16.0 で実測）。guff は設定がある時だけ飛ばしていたので、`generated: disable` の構成で大量の誤報が出ていた。
+- **`--fix`**: `range` の書き換え（`for i, _ := range s {` → `for i := range s {`）が未実装だった。上流は元の行を丸ごと置き換えるので、1 行に本体やラベルがあると壊れた Go になる。guff はその形では修正文を出さない（単体テスト `revive_range_fix_keeps_what_else_is_on_the_line`）。
+- **ルールごとの誤り**: `use-slices-sort` に Go 1.21 未満の除外が無い。`modifies-value-receiver` が slice・map の名前付き型を除外しない。`deep-exit` が `Example_x` を例と認めない。`argument-limit` が無名の引数も数える。`error-strings` の `arguments` と `file-length-limit` の `skip-comments`・`skip-blank-lines` が未実装。`line-length-limit`・`file-length-limit` は `bufio.Scanner` が読めない 64 KiB 以上の行で止まる。
+- **panic**: `//line` のあるファイルで修正文を作るとき、付け替え後の行番号で行頭を引いて落ちることがあった。別名の `//line` の下では、上流と同じく修正文を出さない。
+- **測定**: 乱数の Go ソース 7 組（1 組あたり重複を除いて 5.5 万〜23.5 万件）は、型検査に失敗する 1 package の `time-equal` を除いて差 0。corpus は 127 repo を修正前と比べ、出力が変わった 117 repo の 697 package（変わったルールを広く覆うように選んだ）を上流と比べた。上流 865,540 件に対し、修正前は不足 1,626・余分 449,761（大半は生成ファイル）。修正後の差は 8 件で、どれも revive の importer が第三者の型を読めないことによる（§6）。ほかに `package-naming` と `confusing-naming` は、上流が報告先を実行ごとに変える。
+- **速度**: loki・gitea・prometheus・k9s の命令数は、既定ルールと各 repo の config で ±0.5% 以内。全ルール有効では +0.9〜2.5%（go/printer での描画と `Obj` の解決）、実時間は同等以下。
+- **golden**: `revive-visitors`・`-go121`・`-default-rules`・`-args`・`-fix`・`-objects`・`-objects-go120`・`-length`・`-names`・`-names-regex`。
+- **対象外**: `atomic` と、`package-naming` が報告するファイルは上流が実行ごとに変わる。型検査に失敗する package の `time-equal` は揃えない（§6）。

@@ -65,19 +65,8 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     c.into_failures()
 }
 
+/// Named parameters only: `func(int, string)` has none.
 fn count_params(f: &FuncDecl) -> usize {
-    let Some(params) = &f.ty.params else {
-        return 0;
-    };
-    params
-        .list
-        .iter()
-        .map(|field| {
-            if field.names.is_empty() {
-                1
-            } else {
-                field.names.len()
-            }
-        })
-        .sum()
+    let params = f.ty.params.iter().flat_map(|params| &params.list);
+    params.map(|field| field.names.len()).sum()
 }
