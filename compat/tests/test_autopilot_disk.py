@@ -76,6 +76,10 @@ class DiskTest(unittest.TestCase):
             self.assertTrue(os.path.isdir(p))
             self.assertEqual(os.path.dirname(p), tmp)
         self.assertTrue(run("-d", self.dir + "/own.XXXXXX").startswith(self.dir + "/own."))
+        for prefix in ("/tmp/", "/private/tmp/"):
+            p = run("-d", prefix + "rev.XXXX")
+            self.assertTrue(os.path.isdir(p))
+            self.assertTrue(p.startswith(tmp + "/rev."), p)
 
 
 if __name__ == "__main__":

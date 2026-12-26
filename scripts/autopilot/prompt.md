@@ -81,6 +81,9 @@ detached HEAD に揃え、終了後に PR をマージするかを機械的に�
 1. `git switch -c autopilot/<短い-slug>`（今は origin/main の detached HEAD）。P0 で既存 PR を
    直す場合はそのブランチを `git switch` する。
 2. 直す前に再現する。scratchpad（`mktemp -d`）で最小再現→上流で複数形を測る→全形を fixture に。
+   一時物・比較用の target dir・worktree は**すべて `$TMPDIR` の下**に置く。回ごとに専用で、Bash の呼び出しを
+   またいでも同じパスなので、`mkdir -p "$TMPDIR/work"` のように固定名で使える（パスを控えるファイルは要らない）。
+   `/tmp/...` への書き込みは guard が止める。
 3. 実装。規約は DEVELOPMENT §4。`// DEFERRED:` を黙って増やさない。
 4. **ゲート**（時間の大半はここ。回数を減らす）:
    - 開発中は `{{GATE}} --quick`（release build・golden・fix・変更したクレートの cargo test、数分）。

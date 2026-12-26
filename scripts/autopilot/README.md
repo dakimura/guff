@@ -66,6 +66,9 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
   `compat/results` 19GB で空きが 9GB になったため。
   - Go の build cache は専用（`~/Library/Caches/guff-autopilot/go-build`）。`AUTOPILOT_GOCACHE_GB`（20）を超えたら空にする。
   - 一時ディレクトリは回ごとに `$(getconf DARWIN_USER_TEMP_DIR)/guff-autopilot/<label>/`。直近 2 回分だけ残す。
-    macOS の `mktemp -d` は `TMPDIR` を無視するので、`~/.guff-autopilot/shim/mktemp` を PATH の先頭に置く。
+    macOS の `mktemp -d` は `TMPDIR` を無視するので、`~/.guff-autopilot/shim/mktemp` を PATH の先頭に置く
+    （`/tmp/<名前>.XXXX` のテンプレートも `$TMPDIR` に移す）。
+  - `/tmp` への書き込みは guard.py が断る。掃除の対象外で、`/tmp/x.dir` のような固定名は次の回が古いディレクトリを
+    拾って使い続ける（2026-12-27、3 日で 46GB）。
   - `compat/results`・`regress/results` は `AUTOPILOT_RESULT_DAYS`（3）日分と、種類ごとの最新 1 件。
   - それでも空きが `AUTOPILOT_MIN_FREE_GB`（30）未満なら、次の回を始めずに通知して待つ（トークンは使わない）。

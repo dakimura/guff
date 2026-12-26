@@ -28,21 +28,27 @@ RESULT_RE = re.compile(r"^(?:(?P<kind>.+)-)?20\d{6}T\d{6}Z")
 
 # macOS `mktemp` without a template ignores $TMPDIR (it asks confstr for the per-user
 # directory), so exporting TMPDIR alone would not catch `mktemp -d`, which is what
-# nearly every leftover came from. Only the template-less forms are rewritten.
+# nearly every leftover came from. A template directly under /tmp is moved as well: by
+# 2026-12-27 sessions had left 23 GB in /tmp/<name>.XXXX and the like.
 SHIM = r"""#!/bin/bash
-# Written by scripts/autopilot/disk.py: `mktemp` that honours $TMPDIR.
+# Written by scripts/autopilot/disk.py: `mktemp` that honours $TMPDIR, also for a
+# template directly under /tmp.
 real=/usr/bin/mktemp
 [[ -n "${TMPDIR:-}" && -d "$TMPDIR" ]] || exec "$real" "$@"
-opts=(); prefix=tmp
+opts=(); prefix=tmp; template=
 args=("$@")
 while (( $# )); do
   case "$1" in
     -d|-q|-u|-dq|-qd|-du|-ud) opts+=("$1"); shift ;;
     -t) [[ $# == 2 ]] || exec "$real" "${args[@]}"; prefix="$2"; shift 2 ;;
-    *) exec "$real" "${args[@]}" ;;   # a template or an option we do not know
+    /tmp/*|/private/tmp/*)
+      name="${1#/private}"; name="${name#/tmp/}"
+      [[ $# == 1 && -n "$name" && "$name" != */* ]] || exec "$real" "${args[@]}"
+      template="$name"; shift ;;
+    *) exec "$real" "${args[@]}" ;;   # another template or an option we do not know
   esac
 done
-exec "$real" ${opts[@]+"${opts[@]}"} "${TMPDIR%/}/$prefix.XXXXXXXXXX"
+exec "$real" ${opts[@]+"${opts[@]}"} "${TMPDIR%/}/${template:-$prefix.XXXXXXXXXX}"
 """
 
 

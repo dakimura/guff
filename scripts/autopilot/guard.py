@@ -50,7 +50,21 @@ READONLY_RULES = [
      "読み取り専用セッション: ファイルを書き換えない。"),
 ]
 
+# Only $TMPDIR is cleaned up (disk.py). What sessions put in /tmp stayed for good, and a
+# fixed name like /tmp/x.dir made later iterations pick up, and keep filling, an old
+# directory: 46 GB in three days (2026-12-27). Claude's own /tmp/claude-* is not ours.
+SHARED_TMP = r"[\"']?(?:/private)?/tmp/(?!claude-)"
+SHARED_TMP_WHY = ("/tmp には作らない（掃除されず、固定名は次の回が古い物を拾う）。\"$TMPDIR/<名前>\" を使う。"
+                  "$TMPDIR はこの回の間ずっと同じで、Bash の呼び出しをまたいでも変わらない。")
+
 ALWAYS_RULES = [
+    (r">\s*" + SHARED_TMP
+     + r"|\b(?:mkdir|tee)\b[^\n;&|]*\s" + SHARED_TMP
+     + r"|(?:^|[\s;&|(])\w+=" + SHARED_TMP
+     + r"|--target-dir[=\s]\s*" + SHARED_TMP
+     + r"|\bgit\b[^\n;&|]*\s(?:clone|worktree\s+add)\b[^\n;&|]*\s" + SHARED_TMP
+     + r"|\b(?:cp|mv|rsync|ditto)\b[^\n;&|]*\s" + SHARED_TMP + r"[^\s;&|]*\s*(?:$|[\n;&|)])",
+     SHARED_TMP_WHY),
     (PROTECTED + r"[^\n]*" + WRITEY + "|" + WRITEY + r"[^\n]*" + PROTECTED,
      "ドライバの記録（gates/・reviews/・run/・main-health）は書き換えない。ゲートは gate.sh を走らせて記録させる。"),
 ]
@@ -74,6 +88,9 @@ def main() -> int:
             return 2
         if re.search(PROTECTED, path):
             print("autopilot guard: ドライバの記録（gates/・reviews/・run/）は書き換えない。", file=sys.stderr)
+            return 2
+        if re.match(SHARED_TMP, path):
+            print(f"autopilot guard: {SHARED_TMP_WHY}（Write には `echo $TMPDIR` で得た絶対パスを渡す）", file=sys.stderr)
             return 2
         return 0
 
