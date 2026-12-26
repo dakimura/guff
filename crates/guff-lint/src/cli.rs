@@ -13,12 +13,12 @@ use crate::custom::{
     build_custom, discover_custom_config, load_custom_config, BuildCustomOptions, CustomError,
 };
 use crate::{
-    default_stdout_format, discover_config_for_args, expand_config_path, format_linters_listing, formats_from_output_config,
+    discover_config_for_args, expand_config_path, format_linters_listing, formats_from_output_config,
     guff_version, is_meta_linter, load_config, migrate_config_file, parse_go_duration,
-    partition_linters, resolve_linters_with_settings, resolve_out_formats,
+    partition_linters, resolve_linters_with_settings, resolve_out_formats, use_color,
     run_and_write_with_teardown, version_banner, ConfigError, ConfigFile, FormattersV2,
     IssueFilter, LinterDefault, LinterSelection, LinterSettings, LintOptions,
-    OutputSpec, PrinterOptions, RunError, Teardown, DEFAULT_TIMEOUT,
+    ColorWhen, FormatFlag, Formats, OutputSpec, RunError, Teardown, DEFAULT_TIMEOUT,
     EXIT_FAILURE, EXIT_LOG_FATAL, EXIT_TIMEOUT, NOLINTLINT_NAME,
 };
 use crate::watch::run_watch;
@@ -26,6 +26,11 @@ use crate::watch::run_watch;
 #[derive(Parser)]
 #[command(name = "guff", about = "Run Go linters through the guff analysis pipeline")]
 struct Cli {
+    /// Use color when printing: `always`, `auto` (a terminal, and neither
+    /// `NO_COLOR` nor `TERM=dumb`) or `never`. Only `run`'s report uses it.
+    #[arg(long, global = true, value_name = "WHEN", default_value = "auto", overrides_with = "color")]
+    color: ColorWhen,
+
     #[command(subcommand)]
     command: Commands,
 }
@@ -115,7 +120,9 @@ struct FmtArgs {
     stdin: bool,
 }
 
+/// A repeated flag takes its last value, as pflag's do; the list flags append.
 #[derive(Parser)]
+#[command(args_override_self = true)]
 struct RunArgs {
     /// Package patterns (default: `./...`; see [`build_args`]).
     patterns: Vec<String>,
@@ -178,8 +185,8 @@ struct RunArgs {
     #[arg(short = 'j', long = "concurrency")]
     concurrency: Option<usize>,
 
-    /// Output format (repeatable). Default: `colored-line-number` on a TTY,
-    /// `text` otherwise (golangci-compatible).
+    /// Output format (repeatable). Replaces what the config and the
+    /// `--output.*` flags select; the default is theirs, or else text.
     /// Supported: `text`, `line-number`, `colored-line-number`, `json`,
     /// `checkstyle`, `sarif`, `tab`, `colored-tab`, `github-actions`,
     /// `teamcity`, `junit-xml`, `code-climate`, `html`.
@@ -199,9 +206,12 @@ struct RunArgs {
         num_args = 0..=1,
         require_equals = true,
         default_missing_value = "true",
-        value_parser = clap::builder::BoolishValueParser::new()
+        value_parser = go_bool
     )]
     show_stats: Option<bool>,
+
+    #[command(flatten)]
+    output: OutputFormatArgs,
 
     /// Disable the persistent issues cache.
     #[arg(long = "no-cache")]
@@ -216,6 +226,90 @@ struct RunArgs {
     /// retain type/SSA arenas between passes (idle RSS stays warm-sized).
     #[arg(long)]
     watch: bool,
+}
+
+/// golangci-lint's `setupOutputFormatsFlagSet`: `output.formats` on the command
+/// line. A relative path is under the config file's directory, like the file's.
+#[derive(clap::Args)]
+struct OutputFormatArgs {
+    /// Write the text report to `stdout`, `stderr` or a file.
+    #[arg(long = "output.text.path", value_name = "PATH")]
+    text_path: Option<String>,
+    /// Print the linter name at the end of the issue text.
+    #[arg(long = "output.text.print-linter-name", value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    text_print_linter_name: Option<bool>,
+    /// Print the lines of code with the issue.
+    #[arg(long = "output.text.print-issued-lines", value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    text_print_issued_lines: Option<bool>,
+    /// Use colors.
+    #[arg(long = "output.text.colors", value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    text_colors: Option<bool>,
+    /// Write the json report to `stdout`, `stderr` or a file.
+    #[arg(long = "output.json.path", value_name = "PATH")]
+    json_path: Option<String>,
+    /// Write the tab report to `stdout`, `stderr` or a file.
+    #[arg(long = "output.tab.path", value_name = "PATH")]
+    tab_path: Option<String>,
+    /// Print the linter name before the issue text.
+    #[arg(long = "output.tab.print-linter-name", value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    tab_print_linter_name: Option<bool>,
+    /// Use colors.
+    #[arg(long = "output.tab.colors", value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    tab_colors: Option<bool>,
+    /// Write the html report to `stdout`, `stderr` or a file.
+    #[arg(long = "output.html.path", value_name = "PATH")]
+    html_path: Option<String>,
+    /// Write the checkstyle report to `stdout`, `stderr` or a file.
+    #[arg(long = "output.checkstyle.path", value_name = "PATH")]
+    checkstyle_path: Option<String>,
+    /// Write the code-climate report to `stdout`, `stderr` or a file.
+    #[arg(long = "output.code-climate.path", value_name = "PATH")]
+    code_climate_path: Option<String>,
+    /// Write the junit-xml report to `stdout`, `stderr` or a file.
+    #[arg(long = "output.junit-xml.path", value_name = "PATH")]
+    junit_xml_path: Option<String>,
+    /// Support extra JUnit XML fields.
+    #[arg(long = "output.junit-xml.extended", value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    junit_xml_extended: Option<bool>,
+    /// Write the teamcity report to `stdout`, `stderr` or a file.
+    #[arg(long = "output.teamcity.path", value_name = "PATH")]
+    teamcity_path: Option<String>,
+    /// Write the sarif report to `stdout`, `stderr` or a file.
+    #[arg(long = "output.sarif.path", value_name = "PATH")]
+    sarif_path: Option<String>,
+}
+
+impl OutputFormatArgs {
+    /// The flags that were given.
+    fn given(&self) -> Vec<FormatFlag> {
+        let all: [(&'static str, &'static str, Option<serde_yaml::Value>); 15] = [
+            ("text", "path", self.text_path.as_deref().map(Into::into)),
+            ("json", "path", self.json_path.as_deref().map(Into::into)),
+            ("tab", "path", self.tab_path.as_deref().map(Into::into)),
+            ("html", "path", self.html_path.as_deref().map(Into::into)),
+            ("checkstyle", "path", self.checkstyle_path.as_deref().map(Into::into)),
+            ("code-climate", "path", self.code_climate_path.as_deref().map(Into::into)),
+            ("junit-xml", "path", self.junit_xml_path.as_deref().map(Into::into)),
+            ("teamcity", "path", self.teamcity_path.as_deref().map(Into::into)),
+            ("sarif", "path", self.sarif_path.as_deref().map(Into::into)),
+            ("text", "print-linter-name", self.text_print_linter_name.map(Into::into)),
+            ("text", "print-issued-lines", self.text_print_issued_lines.map(Into::into)),
+            ("text", "colors", self.text_colors.map(Into::into)),
+            ("tab", "print-linter-name", self.tab_print_linter_name.map(Into::into)),
+            ("tab", "colors", self.tab_colors.map(Into::into)),
+            ("junit-xml", "extended", self.junit_xml_extended.map(Into::into)),
+        ];
+        all.into_iter().filter_map(|(format, key, v)| Some((format, key, v?))).collect()
+    }
+}
+
+/// A pflag bool (`strconv.ParseBool`).
+fn go_bool(s: &str) -> Result<bool, String> {
+    match s {
+        "1" | "t" | "T" | "TRUE" | "true" | "True" => Ok(true),
+        "0" | "f" | "F" | "FALSE" | "false" | "False" => Ok(false),
+        _ => Err("must be true or false".to_string()),
+    }
 }
 
 #[derive(Parser)]
@@ -284,7 +378,7 @@ pub fn main() -> ExitCode {
         Err(err) => return clap_exit(err),
     };
     match cli.command {
-        Commands::Run(args) => match run_cmd(args, startup) {
+        Commands::Run(args) => match run_cmd(args, cli.color, startup) {
             Ok(code) => ExitCode::from(code as u8),
             Err(err @ RunError::Timeout) => {
                 eprintln!("level=error msg=\"{err}\"");
@@ -413,7 +507,7 @@ fn custom_cmd(args: CustomArgs) -> Result<PathBuf, CustomError> {
     })
 }
 
-fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
+fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, RunError> {
     let loaded = load_run_config(
         args.no_config,
         args.config.as_ref(),
@@ -422,6 +516,7 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         &args.enable,
         &args.disable,
         args.modules_download_mode.as_deref(),
+        &args.output.given(),
     )?;
     let selection = loaded.selection;
     let linter_names = selection.resolve_names();
@@ -534,14 +629,28 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
     let concurrency = args.concurrency.or(loaded.concurrency);
     let sequential = args.sequential || concurrency == Some(1);
 
-    let out_formats = if args.out_format.is_empty() {
-        if loaded.out_formats.is_empty() {
-            vec![default_stdout_format(io::stdout().is_terminal())]
-        } else {
-            loaded.out_formats
-        }
+    let explicit = if args.out_format.is_empty() {
+        loaded.v1_formats
     } else {
         resolve_out_formats(&args.out_format).map_err(RunError::Message)?
+    };
+    let out_formats = if explicit.is_empty() || (args.out_format.is_empty() && !loaded.formats.is_empty()) {
+        let color = use_color(color, io::stdout().is_terminal(), |k| std::env::var_os(k));
+        loaded.formats.specs(loaded.base_path.as_deref(), color)
+    } else {
+        // These name colored and plain formats apart; only `--color never`
+        // overrides the name.
+        explicit
+            .into_iter()
+            .map(|mut spec| {
+                if color == ColorWhen::Never {
+                    spec.kind = spec.kind.plain();
+                }
+                spec.printer = loaded.formats.printer_options(spec.kind);
+                spec.extended |= loaded.formats.junit_xml.extended;
+                spec
+            })
+            .collect()
     };
 
     // `preRunE`'s `cache.NewCache`, after the config and the printers: a
@@ -621,7 +730,6 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         timeout,
         concurrency,
         out_formats,
-        printer: loaded.printer,
         use_cache: !args.no_cache,
         cache_dir: None,
         fix,
@@ -829,9 +937,12 @@ struct LoadedRun {
     timeout: Option<String>,
     issues_exit_code: Option<i32>,
     concurrency: Option<usize>,
-    /// Empty means "use CLI/TTY default" ([`default_stdout_format`]).
-    out_formats: Vec<OutputSpec>,
-    printer: PrinterOptions,
+    /// `output.formats`, `--output.*` flags included.
+    formats: Formats,
+    /// The formats a v1 config selects; empty for v2.
+    v1_formats: Vec<OutputSpec>,
+    /// `GetBasePath`: what a relative report path is under.
+    base_path: Option<PathBuf>,
     formatters: FormattersV2,
     /// `linters.exclusions.generated` after the v2 fold (strict when unset).
     ///
@@ -971,6 +1082,7 @@ fn load_run_config(
     enable: &[String],
     disable: &[String],
     modules_download_mode_flag: Option<&str>,
+    format_flags: &[FormatFlag],
 ) -> Result<LoadedRun, ConfigError> {
     reject_config_with_no_config(no_config, config)?;
     let (file, config_path): (Option<ConfigFile>, Option<PathBuf>) = if no_config {
@@ -997,6 +1109,11 @@ fn load_run_config(
         // without a config file (and under `--no-config`).
         crate::config::validate_modules_download_mode(modules_download_mode_flag)?;
     }
+
+    let formats = match &file {
+        Some(c) => c.output_formats(format_flags)?,
+        None => ConfigFile::empty_v2().output_formats(format_flags)?,
+    };
 
     let is_v1 = file.as_ref().is_some_and(ConfigFile::is_v1);
     let base = file
@@ -1061,14 +1178,16 @@ fn load_run_config(
     // golangci `run.relative-path-mode` (`fsutils.GetBasePath`): every issue's
     // `RelativePath` is taken against this directory, and both the exclusion
     // path regexes and the printed path use it.
-    if let Some(base) = relative_path_base(run.relative_path_mode.as_deref(), config_path.as_deref())? {
+    let base_path = relative_path_base(run.relative_path_mode.as_deref(), config_path.as_deref())?;
+    if let Some(base) = base_path.clone() {
         filter = filter.with_path_base(base);
     }
 
-    // Config `output.formats` / `output.format` — CLI `--out-format` overrides.
-    // Empty → CLI applies TTY-aware default (golangci colored-line-number on TTY).
-    let out_formats = formats_from_output_config(&output.formats, output.format.as_deref());
-    let printer = PrinterOptions::from_config(output.print_issued_lines, output.print_linter_name);
+    let v1_formats = if is_v1 {
+        formats_from_output_config(&output.formats, output.format.as_deref())
+    } else {
+        Vec::new()
+    };
 
     let formatters = file.as_ref().map(|c| c.formatters()).unwrap_or_default();
     let go_version = run.go.clone();
@@ -1184,8 +1303,9 @@ fn load_run_config(
         timeout: run.timeout,
         issues_exit_code: run.issues_exit_code,
         concurrency: run.concurrency.map(|n| n.max(0) as usize),
-        out_formats,
-        printer,
+        formats,
+        v1_formats,
+        base_path,
         formatters,
         linters_generated: guff_fmt::GeneratedMode::parse(issues_generated.as_deref()),
         go_version,
@@ -1215,6 +1335,7 @@ fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
         &args.enable,
         &args.disable,
         None,
+        &[],
     )?;
     // `linters` builds the same `lintersdb.Manager` as `run`, validator
     // included, so a name that would stop `run` stops the listing too.
@@ -1318,6 +1439,8 @@ fn load_formatters_config(
         return Ok((FormattersV2::default(), None));
     };
     let cfg = load_config(&path).map_err(|e| RunError::Message(e.to_string()))?;
+    // `fmt` prints no report, but it decodes the whole config like `run`.
+    cfg.output_formats(&[]).map_err(RunError::Config)?;
     let go = cfg.run().go.clone();
     Ok((cfg.formatters(), go))
 }

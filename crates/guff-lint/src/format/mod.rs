@@ -7,6 +7,7 @@
 mod checkstyle;
 mod codeclimate;
 mod color;
+mod formats;
 mod github;
 mod gojson;
 mod html;
@@ -18,6 +19,7 @@ mod tab;
 mod teamcity;
 mod text;
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -26,6 +28,7 @@ use crate::exclude::Issue;
 
 pub use checkstyle::CheckstyleFormatter;
 pub use codeclimate::CodeClimateFormatter;
+pub use formats::{FormatFlag, Formats, JunitXmlFormat, SimpleFormat, TabFormat, TextFormat};
 pub use github::GithubActionsFormatter;
 pub use html::HtmlFormatter;
 pub use json::{JsonFormatter, JsonReport, JsonWarning};
@@ -41,9 +44,8 @@ pub trait Formatter {
     fn print(&self, issues: &[Issue], w: &mut dyn Write) -> io::Result<()>;
 }
 
-/// golangci `output.print-issued-lines` / `output.print-linter-name` (and CLI equivalents).
-///
-/// Defaults match golangci: both `true`.
+/// golangci `print-issued-lines` / `print-linter-name`: under `output` in v1, under
+/// `output.formats.text` / `.tab` in v2. Both default to `true`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrinterOptions {
     /// Print the source line and a `^` caret under the column (text / colored-line-number).
@@ -57,16 +59,6 @@ impl Default for PrinterOptions {
         Self {
             print_issued_lines: true,
             print_linter_name: true,
-        }
-    }
-}
-
-impl PrinterOptions {
-    /// Build from optional config keys (`None` → golangci default `true`).
-    pub fn from_config(print_issued_lines: Option<bool>, print_linter_name: Option<bool>) -> Self {
-        Self {
-            print_issued_lines: print_issued_lines.unwrap_or(true),
-            print_linter_name: print_linter_name.unwrap_or(true),
         }
     }
 }
@@ -113,6 +105,8 @@ pub struct OutputSpec {
     /// `output.formats.junit-xml.extended`: add `file` / `line` attributes to
     /// each test case. Ignored by every other format.
     pub extended: bool,
+    /// What the text and tab formats print. Ignored by every other format.
+    pub printer: PrinterOptions,
 }
 
 impl OutputSpec {
@@ -121,6 +115,7 @@ impl OutputSpec {
             kind,
             path: None,
             extended: false,
+            printer: PrinterOptions::default(),
         }
     }
 
@@ -134,6 +129,7 @@ impl OutputSpec {
             kind,
             path,
             extended: false,
+            printer: PrinterOptions::default(),
         }
     }
 
@@ -143,8 +139,32 @@ impl OutputSpec {
             Some((n, p)) => (n, Some(p.to_string())),
             None => (raw, None),
         };
-        let kind = OutputFormatKind::parse(name)?;
-        Ok(Self::with_path(kind, path.unwrap_or_default()))
+        Self::named(name, path.as_deref())
+    }
+
+    /// v1 also had `junit-xml-extended`, which v2 spells as an option.
+    fn named(name: &str, path: Option<&str>) -> Result<Self, String> {
+        let extended = name == "junit-xml-extended";
+        let kind = if extended { OutputFormatKind::JunitXml } else { OutputFormatKind::parse(name)? };
+        Ok(Self { extended, ..Self::with_path(kind, path.unwrap_or_default()) })
+    }
+
+    pub fn formatter(&self) -> Box<dyn Formatter> {
+        let opts = &self.printer;
+        match self.kind {
+            OutputFormatKind::Text => Box::new(TextFormatter::new().with_printer_options(opts)),
+            OutputFormatKind::Colored => Box::new(TextFormatter::colored().with_printer_options(opts)),
+            OutputFormatKind::Json => Box::new(JsonFormatter::new()),
+            OutputFormatKind::Checkstyle => Box::new(CheckstyleFormatter::new()),
+            OutputFormatKind::Sarif => Box::new(SarifFormatter::new()),
+            OutputFormatKind::Tab => Box::new(TabFormatter::new().with_printer_options(opts)),
+            OutputFormatKind::ColoredTab => Box::new(TabFormatter::colored().with_printer_options(opts)),
+            OutputFormatKind::GithubActions => Box::new(GithubActionsFormatter::new()),
+            OutputFormatKind::TeamCity => Box::new(TeamCityFormatter::new()),
+            OutputFormatKind::JunitXml => Box::new(JunitXmlFormatter::new(self.extended)),
+            OutputFormatKind::CodeClimate => Box::new(CodeClimateFormatter::new()),
+            OutputFormatKind::Html => Box::new(HtmlFormatter::new()),
+        }
     }
 }
 
@@ -195,25 +215,12 @@ impl OutputFormatKind {
         }
     }
 
-    pub fn formatter(self) -> Box<dyn Formatter> {
-        self.formatter_with(&PrinterOptions::default())
-    }
-
-    /// Build a formatter applying golangci `output.print-*` options.
-    pub fn formatter_with(self, opts: &PrinterOptions) -> Box<dyn Formatter> {
+    /// The same format without colors.
+    pub fn plain(self) -> Self {
         match self {
-            Self::Text => Box::new(TextFormatter::new().with_printer_options(opts)),
-            Self::Colored => Box::new(TextFormatter::colored().with_printer_options(opts)),
-            Self::Json => Box::new(JsonFormatter::new()),
-            Self::Checkstyle => Box::new(CheckstyleFormatter::new()),
-            Self::Sarif => Box::new(SarifFormatter::new()),
-            Self::Tab => Box::new(TabFormatter::new().with_printer_options(opts)),
-            Self::ColoredTab => Box::new(TabFormatter::colored().with_printer_options(opts)),
-            Self::GithubActions => Box::new(GithubActionsFormatter::new()),
-            Self::TeamCity => Box::new(TeamCityFormatter::new()),
-            Self::JunitXml => Box::new(JunitXmlFormatter::new(false)),
-            Self::CodeClimate => Box::new(CodeClimateFormatter::new()),
-            Self::Html => Box::new(HtmlFormatter::new()),
+            Self::Colored => Self::Text,
+            Self::ColoredTab => Self::Tab,
+            other => other,
         }
     }
 }
@@ -222,9 +229,6 @@ impl OutputFormatKind {
 ///
 /// Accepts `format` or `format:path` (golangci-compatible). Paths other than
 /// `stdout`/`stderr` are written to disk by [`print_issues`].
-///
-/// Callers that want golangci's interactive default (`colored-line-number` on a
-/// TTY) should pass [`default_stdout_format`] instead of relying on empty CLI.
 pub fn resolve_out_formats(cli: &[String]) -> Result<Vec<OutputSpec>, String> {
     if cli.is_empty() {
         return Ok(vec![OutputSpec::new(OutputFormatKind::Text)]);
@@ -236,15 +240,39 @@ pub fn resolve_out_formats(cli: &[String]) -> Result<Vec<OutputSpec>, String> {
     Ok(out)
 }
 
-/// Implicit default when neither CLI nor config selects a format.
-///
-/// Matches golangci-lint: `colored-line-number` on a TTY, plain `text` otherwise
-/// (so pipes/CI stay free of ANSI).
-pub fn default_stdout_format(stdout_is_tty: bool) -> OutputSpec {
-    if stdout_is_tty {
-        OutputSpec::new(OutputFormatKind::Colored)
-    } else {
-        OutputSpec::new(OutputFormatKind::Text)
+/// fatih/color's `NoColor`, negated, with golangci-lint's `--color` on top:
+/// `auto` is a terminal on stdout and `TERM` not `dumb`. A non-empty `NO_COLOR`
+/// turns colors off even under `always` (`color.New` looks at it again).
+pub fn use_color(when: ColorWhen, stdout_is_tty: bool, env: impl Fn(&str) -> Option<OsString>) -> bool {
+    if env("NO_COLOR").is_some_and(|v| !v.is_empty()) {
+        return false;
+    }
+    match when {
+        ColorWhen::Always => true,
+        ColorWhen::Never => false,
+        ColorWhen::Auto => stdout_is_tty && env("TERM").is_none_or(|v| v != "dumb"),
+    }
+}
+
+/// `--color`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ColorWhen {
+    Always,
+    #[default]
+    Auto,
+    Never,
+}
+
+impl std::str::FromStr for ColorWhen {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "always" => Ok(Self::Always),
+            "auto" => Ok(Self::Auto),
+            "never" => Ok(Self::Never),
+            _ => Err("must be 'always', 'auto', or 'never'".to_string()),
+        }
     }
 }
 
@@ -252,66 +280,52 @@ pub fn default_stdout_format(stdout_is_tty: bool) -> OutputSpec {
 ///
 /// Specs without a path (or with `stdout`) use `default_out`. File paths create
 /// parent directories as needed (golangci `MkdirAll` + `OpenFile` O_TRUNC).
+/// Every file is opened before anything is printed, as `Printer.Print` does: a
+/// path that cannot be created stops the run with nothing on stdout, and two
+/// formats given the same file write over each other from its start.
 pub fn print_issues(
     formats: &[OutputSpec],
     issues: &[Issue],
     default_out: &mut dyn Write,
 ) -> io::Result<usize> {
-    print_issues_with(formats, &PrinterOptions::default(), issues, default_out)
-}
-
-/// Like [`print_issues`], applying golangci `output.print-*` options.
-pub fn print_issues_with(
-    formats: &[OutputSpec],
-    opts: &PrinterOptions,
-    issues: &[Issue],
-    default_out: &mut dyn Write,
-) -> io::Result<usize> {
-    if formats.is_empty() {
-        TextFormatter::new()
-            .with_printer_options(opts)
-            .print(issues, default_out)?;
-        return Ok(issues.len());
-    }
-    for spec in formats {
-        write_spec(spec, opts, issues, default_out)?;
+    let text = [OutputSpec::new(OutputFormatKind::Text)];
+    let formats = if formats.is_empty() { &text } else { formats };
+    let writers = formats.iter().map(create_writer).collect::<io::Result<Vec<_>>>()?;
+    for (spec, writer) in formats.iter().zip(writers) {
+        let formatter = spec.formatter();
+        match writer {
+            Some(mut w) => {
+                formatter.print(issues, &mut w)?;
+                w.flush()?;
+            }
+            None => formatter.print(issues, default_out)?,
+        }
     }
     Ok(issues.len())
 }
 
-fn write_spec(
-    spec: &OutputSpec,
-    opts: &PrinterOptions,
-    issues: &[Issue],
-    default_out: &mut dyn Write,
-) -> io::Result<()> {
-    let formatter: Box<dyn Formatter> = match spec.kind {
-        OutputFormatKind::JunitXml => Box::new(JunitXmlFormatter::new(spec.extended)),
-        kind => kind.formatter_with(opts),
+/// `Printer.createWriter`; `None` is stdout.
+fn create_writer(spec: &OutputSpec) -> io::Result<Option<Box<dyn Write>>> {
+    let path = match spec.path.as_deref() {
+        None | Some("stdout") => return Ok(None),
+        Some("stderr") => return Ok(Some(Box::new(io::stderr()))),
+        Some(path) => Path::new(path),
     };
-    match spec.path.as_deref() {
-        None | Some("stdout") => formatter.print(issues, default_out),
-        Some("stderr") => {
-            let mut err = io::stderr().lock();
-            formatter.print(issues, &mut err)
-        }
-        Some(path) => {
-            let p = Path::new(path);
-            if let Some(parent) = p.parent() {
-                if !parent.as_os_str().is_empty() {
-                    fs::create_dir_all(parent)?;
-                }
-            }
-            let mut f = fs::File::create(p)?;
-            formatter.print(issues, &mut f)
-        }
+    let failed = |e: io::Error| {
+        io::Error::new(e.kind(), format!("can't create output for {}: {e}", path.display()))
+    };
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(failed)?;
     }
+    let file = fs::File::create(path).map_err(failed)?;
+    Ok(Some(Box::new(io::BufWriter::new(file))))
 }
 
-/// Best-effort parse of `output.formats` / deprecated `output.format`.
+/// Best-effort parse of a **v1** config's `output.formats` / deprecated
+/// `output.format`. v2's is [`Formats`].
 ///
-/// Returns an empty list when neither key selects a format; the CLI then applies
-/// [`default_stdout_format`] (TTY → colored-line-number, else text).
+/// Returns an empty list when neither key selects a format; the run then prints
+/// text, as [`Formats::specs`] does.
 ///
 /// Unknown formats are skipped (caller may log). Supported shapes:
 /// - string: `json` / `json:path` / comma-separated
@@ -330,7 +344,7 @@ pub fn formats_from_output_config(
         }
         match OutputSpec::parse(raw) {
             Ok(spec) => {
-                if !specs.iter().any(|s| s.kind == spec.kind && s.path == spec.path) {
+                if !specs.iter().any(|s| *s == spec) {
                     specs.push(spec);
                 }
             }
@@ -345,14 +359,10 @@ pub fn formats_from_output_config(
                           name: &str,
                           path: Option<&str>,
                           extended: bool| {
-        match OutputFormatKind::parse(name) {
-            Ok(kind) => {
-                let mut spec = match path {
-                    Some(p) => OutputSpec::with_path(kind, p),
-                    None => OutputSpec::new(kind),
-                };
-                spec.extended = extended;
-                if !specs.iter().any(|s| s.kind == spec.kind && s.path == spec.path) {
+        match OutputSpec::named(name, path) {
+            Ok(mut spec) => {
+                spec.extended |= extended;
+                if !specs.iter().any(|s| *s == spec) {
                     specs.push(spec);
                 }
             }
@@ -423,7 +433,6 @@ pub fn formats_from_output_config(
     }
 
     if specs.is_empty() {
-        // No formats in config — caller applies [`default_stdout_format`] / Text.
         Vec::new()
     } else {
         specs
@@ -510,15 +519,36 @@ mod tests {
     }
 
     #[test]
-    fn default_stdout_format_matches_golangci_tty_rule() {
-        assert_eq!(
-            default_stdout_format(true),
-            OutputSpec::new(OutputFormatKind::Colored)
-        );
-        assert_eq!(
-            default_stdout_format(false),
-            OutputSpec::new(OutputFormatKind::Text)
-        );
+    fn use_color_is_fatih_color_plus_the_flag() {
+        use ColorWhen::*;
+        let on = |when, tty, vars: &[(&str, &str)]| {
+            use_color(when, tty, |k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.into()))
+        };
+        assert!(on(Auto, true, &[]));
+        assert!(on(Auto, true, &[("NO_COLOR", ""), ("TERM", "xterm")]));
+        assert!(!on(Auto, false, &[]));
+        assert!(!on(Auto, true, &[("NO_COLOR", "1")]));
+        assert!(!on(Auto, true, &[("TERM", "dumb")]));
+        assert!(!on(Never, true, &[]));
+        assert!(on(Always, false, &[("TERM", "dumb")]));
+        assert!(!on(Always, true, &[("NO_COLOR", "1")]));
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_created_prints_nothing() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("f");
+        fs::write(&file, "").unwrap();
+        let bad = file.join("r.json").to_string_lossy().into_owned();
+        let mut out = Vec::new();
+        let err = print_issues(
+            &[OutputSpec::new(OutputFormatKind::Text), OutputSpec::with_path(OutputFormatKind::Json, bad.clone())],
+            &[sample_issue()],
+            &mut out,
+        )
+        .unwrap_err();
+        assert!(out.is_empty());
+        assert!(err.to_string().starts_with(&format!("can't create output for {bad}: ")), "{err}");
     }
 
     #[test]
@@ -527,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn print_issues_with_respects_printer_options() {
+    fn print_issues_respects_printer_options() {
         let mut issue = sample_issue();
         issue.source_lines = Some(vec!["ab".into()]);
         issue.column = 2;
@@ -536,9 +566,8 @@ mod tests {
             print_linter_name: true,
         };
         let mut buf = Vec::new();
-        print_issues_with(
-            &[OutputSpec::new(OutputFormatKind::Text)],
-            &opts,
+        print_issues(
+            &[OutputSpec { printer: opts, ..OutputSpec::new(OutputFormatKind::Text) }],
             &[issue.clone()],
             &mut buf,
         )
@@ -552,9 +581,8 @@ mod tests {
             print_linter_name: false,
         };
         let mut buf = Vec::new();
-        print_issues_with(
-            &[OutputSpec::new(OutputFormatKind::Text)],
-            &opts_off,
+        print_issues(
+            &[OutputSpec { printer: opts_off, ..OutputSpec::new(OutputFormatKind::Text) }],
             &[issue],
             &mut buf,
         )

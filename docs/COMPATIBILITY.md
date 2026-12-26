@@ -213,23 +213,24 @@ a warning and that linter's defaults, where golangci-lint refuses to start.
 | `issues.whole-files` | ✅ | |
 | `issues.fix` | ✅ | Same as `--fix`. |
 | `severity.default` / `rules` | ✅ | |
-| `output.formats` | ✅ | See §3. |
-| `output.print-linter-name` / `print-issued-lines` | ✅ | |
+| `output.formats` | ✅ | See §3. Something other than a map, or a value that does not convert, is refused as upstream refuses it. |
+| `output.formats.text` / `.tab` options | ✅ | `print-linter-name`, `print-issued-lines` (text), `colors`. In a v1 file they are `output.print-*`. |
 | `output.sort-order` | ✅ | |
 | `output.path-mode` / `path-prefix` | ✅ | |
 | `output.show-stats` | ✅ | |
 
 `guff migrate` moves the linters that became formatters in v2 (gci, gofmt,
-gofumpt, goimports, golines, swaggo) and drops the ones v2 removed.
+gofumpt, goimports, golines, swaggo) and drops the ones v2 removed. It rewrites
+`output.formats` and `output.print-*` in v2's form.
 
 ---
 
-## 3. Output formats (`--out-format` / `output.formats`)
+## 3. Output formats (`output.formats` / `--output.*` / `--out-format`)
 
 | format | guff | notes |
 |--------|:----:|-------|
 | text | ✅ | With source lines and `^` (`print-issued-lines`). |
-| colored-line-number | ✅ | Default on a terminal. |
+| colored-line-number | ✅ | `text` with `colors: true` (the default) on a terminal. |
 | json | 🟡 | Issues match upstream's schema, including `SuggestedFixes`. The top-level `Report` is always `null`; upstream fills `Linters`, `Warnings` and `Error`. |
 | checkstyle | ✅ | |
 | sarif | ✅ | SARIF 2.1.0. |
@@ -240,8 +241,16 @@ gofumpt, goimports, golines, swaggo) and drops the ones v2 removed.
 | code-climate | ✅ | Including the MD5 fingerprint. |
 | html | ✅ | |
 
-`format:path` (for example `json:report.json`), `stdout`, `stderr`, and several
-formats at once all work as upstream.
+golangci-lint's flags work unchanged: `--output.json.path=report.json`,
+`--output.text.print-linter-name=false`, `--output.text.colors=false` and the
+rest, and `--color always|auto|never`. A format is printed when it has a `path`
+(`stdout`, `stderr` or a file; a relative one is under the config file's
+directory), and with none the report is text on stdout.
+
+`--out-format format[:path]` is golangci-lint v1's flag, which guff keeps. It
+replaces whatever the config and the `--output.*` flags select. `github-actions`
+is available only there, as v2 dropped it. Its paths are relative to the working
+directory.
 
 ---
 

@@ -255,27 +255,80 @@ fn parse_golangci_config_corpus() {
 }
 
 #[test]
-fn output_print_flags_parse_into_printer_options() {
-    use guff_lint::PrinterOptions;
+fn v1_print_flags_apply_to_text_and_tab() {
+    use guff_lint::{OutputFormatKind, PrinterOptions};
 
     // No `version:` line: `print-issued-lines` / `print-linter-name` are v1's
     // spelling of these two, and v2 moved them under `output.formats.text`.
-    let contents = r#"
-output:
-  print-issued-lines: false
-  print-linter-name: false
-"#;
-    let cfg = parse_config_str(contents).unwrap();
-    let out = cfg.output();
-    assert_eq!(out.print_issued_lines, Some(false));
-    assert_eq!(out.print_linter_name, Some(false));
-    let opts = PrinterOptions::from_config(out.print_issued_lines, out.print_linter_name);
-    assert!(!opts.print_issued_lines);
-    assert!(!opts.print_linter_name);
+    let cfg = parse_config_str("output:\n  print-issued-lines: false\n  print-linter-name: false\n").unwrap();
+    let formats = cfg.output_formats(&[]).unwrap();
+    let off = PrinterOptions { print_issued_lines: false, print_linter_name: false };
+    assert_eq!(formats.printer_options(OutputFormatKind::Text), off);
+    assert!(!formats.printer_options(OutputFormatKind::Tab).print_linter_name);
 
-    let defaults = PrinterOptions::from_config(None, None);
-    assert!(defaults.print_issued_lines);
-    assert!(defaults.print_linter_name);
+    let formats = parse_config_str("linters: {}\n").unwrap().output_formats(&[]).unwrap();
+    assert_eq!(formats.printer_options(OutputFormatKind::Text), PrinterOptions::default());
+}
+
+/// `migrate.toOutput`: v2 has no `output.print-*` and no list of formats, so
+/// carrying v1's over left a file whose output settings did nothing.
+#[test]
+fn migrate_rewrites_the_output_section() {
+    let migrate = |output: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".golangci.yml");
+        fs::write(&path, format!("linters:\n  enable: [errcheck]\n{output}")).unwrap();
+        migrate_config_file(&path, false).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let cfg = parse_config_str(&text).unwrap();
+        assert!(cfg.is_v2());
+        cfg.output_formats(&[]).unwrap();
+        let yaml: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+        yaml.get("output").cloned().unwrap_or_default()
+    };
+    let want = |yaml: &str| serde_yaml::from_str::<serde_yaml::Value>(yaml).unwrap();
+    assert_eq!(
+        migrate(
+            "output:
+  print-linter-name: false
+  print-issued-lines: true
+  show-stats: false
+  sort-results: true
+  sort-order: [file]
+  path-prefix: p
+  formats:
+    - format: line-number
+    - format: colored-line-number
+      path: stderr
+    - format: tab
+      path: t.txt
+    - format: github-actions
+    - format: json
+"
+        ),
+        want(
+            "{formats: {text: {path: stderr, print-linter-name: false, print-issued-lines: true},
+               tab: {path: t.txt, print-linter-name: false, colors: false}, json: {path: stdout}},
+              sort-order: [file], path-prefix: p}"
+        )
+    );
+    assert_eq!(
+        migrate("output:\n  formats: line-number:r.txt,checkstyle\n"),
+        want("{formats: {text: {path: r.txt, colors: false}, checkstyle: {path: stdout}}}")
+    );
+    for list in ["junit-xml-extended:a.xml,junit-xml:b.xml", "junit-xml:b.xml,junit-xml-extended:a.xml"] {
+        assert_eq!(
+            migrate(&format!("output:\n  formats: {list}\n")),
+            want("{formats: {junit-xml: {path: a.xml, extended: true}}}")
+        );
+    }
+    // Only the first plain entry gives way to the colored one.
+    assert_eq!(
+        migrate("output:\n  formats: colored-line-number,line-number,line-number:q\n"),
+        want("{formats: {text: {path: q, colors: false}}}")
+    );
+    // Nothing selected, nothing written.
+    assert_eq!(migrate("output:\n  print-linter-name: false\n"), want("~"));
 }
 
 #[test]

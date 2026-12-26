@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::format::{FormatFlag, Formats};
 use crate::registry::{known_linter_names, FAST_LINTER_NAMES, STANDARD_LINTER_NAMES};
 use crate::weak;
 
@@ -430,31 +431,31 @@ pub struct SeverityRule {
     pub severity: String,
 }
 
-/// `output` section. `formats` / deprecated `format` feed `--out-format` resolution (R6).
-/// JSON and other formatters: R7/R8.
+/// `output` section. A v2 file's `formats` is decoded by [`ConfigFile::output_formats`];
+/// a v1 file's, and the deprecated `format`, by [`crate::format::formats_from_output_config`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OutputConfig {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "serde_yaml::Value::is_null")]
     pub formats: serde_yaml::Value,
-    #[serde(default, rename = "print-issued-lines")]
+    #[serde(default, rename = "print-issued-lines", skip_serializing_if = "Option::is_none")]
     pub print_issued_lines: Option<bool>,
-    #[serde(default, rename = "print-linter-name")]
+    #[serde(default, rename = "print-linter-name", skip_serializing_if = "Option::is_none")]
     pub print_linter_name: Option<bool>,
-    #[serde(default, rename = "sort-results")]
+    #[serde(default, rename = "sort-results", skip_serializing_if = "Option::is_none")]
     pub sort_results: Option<bool>,
     /// golangci v2 `output.sort-order` (`linter`, `file`, `severity`); empty
     /// means `[linter, file]` — see `sort_results.rs`.
-    #[serde(default, rename = "sort-order")]
+    #[serde(default, rename = "sort-order", skip_serializing_if = "Vec::is_empty")]
     pub sort_order: Vec<String>,
-    #[serde(default, rename = "path-prefix")]
+    #[serde(default, rename = "path-prefix", skip_serializing_if = "Option::is_none")]
     pub path_prefix: Option<String>,
     /// golangci `output.path-mode`: empty/`rel` (default) or `abs`.
-    #[serde(default, rename = "path-mode")]
+    #[serde(default, rename = "path-mode", skip_serializing_if = "Option::is_none")]
     pub path_mode: Option<String>,
-    #[serde(default, rename = "show-stats")]
+    #[serde(default, rename = "show-stats", skip_serializing_if = "Option::is_none")]
     pub show_stats: Option<bool>,
     /// Deprecated single-format string.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
 }
 
@@ -1132,6 +1133,20 @@ impl ConfigFile {
             Self::V1(v1) => &v1.output,
             Self::V2(v2) => &v2.output,
         }
+    }
+
+    /// `output.formats` with the `--output.<format>.*` flags over it.
+    ///
+    /// For v1 this is only the `print-*` options, which were one pair for every
+    /// format; the formats a v1 file selects are
+    /// [`crate::format::formats_from_output_config`]'s.
+    pub fn output_formats(&self, flags: &[FormatFlag]) -> Result<Formats, ConfigError> {
+        let raw = match self {
+            Self::V1(v1) => v1_print_options(&v1.output),
+            Self::V2(v2) => v2.output.formats.clone(),
+        };
+        Formats::decode(raw, flags)
+            .map_err(|e| ConfigError::Validation(format!("error decoding 'output.formats': {e}")))
     }
 
     /// `formatters` section (v2). For v1, migrates linters that moved to formatters.
@@ -1918,7 +1933,74 @@ pub(crate) fn migrate_v1_to_v2(v1: &ConfigV1) -> ConfigV2 {
         issues: v1.issues.clone(),
         run: v1.run.clone(),
         severity: v1.severity.clone(),
-        output: v1.output.clone(),
+        output: migrate_output(&v1.output),
+    }
+}
+
+/// v1's `output.print-*` as v2's `output.formats.text` / `.tab` options.
+fn v1_print_options(v1: &OutputConfig) -> serde_yaml::Value {
+    let mut text = serde_yaml::Mapping::new();
+    let mut tab = serde_yaml::Mapping::new();
+    if let Some(b) = v1.print_linter_name {
+        text.insert("print-linter-name".into(), b.into());
+        tab.insert("print-linter-name".into(), b.into());
+    }
+    if let Some(b) = v1.print_issued_lines {
+        text.insert("print-issued-lines".into(), b.into());
+    }
+    let formats = [("text", text), ("tab", tab)];
+    formats.into_iter().map(|(k, v)| (k.into(), v.into())).collect::<serde_yaml::Mapping>().into()
+}
+
+/// `migrate.toOutput`: v1's list of formats becomes v2's map, each with the
+/// `print-*` options it had. `github-actions` has no v2 counterpart, and
+/// `show-stats` is dropped for v2's default to apply.
+fn migrate_output(v1: &OutputConfig) -> OutputConfig {
+    use crate::format::OutputFormatKind as Kind;
+
+    let mut specs = crate::format::formats_from_output_config(&v1.formats, v1.format.as_deref());
+    // `cleanIncompatibleFormats`: one plain entry goes, and of what is left the
+    // last wins.
+    for (kept, dropped) in [
+        ((Kind::Colored, false), (Kind::Text, false)),
+        ((Kind::ColoredTab, false), (Kind::Tab, false)),
+        ((Kind::JunitXml, true), (Kind::JunitXml, false)),
+    ] {
+        let find = |want| specs.iter().position(|s| (s.kind, s.extended) == want);
+        if let (Some(_), Some(i)) = (find(kept), find(dropped)) {
+            specs.remove(i);
+        }
+    }
+    let options = v1_print_options(v1);
+    let mut formats = serde_yaml::Mapping::new();
+    for spec in &specs {
+        let (name, plain) = match spec.kind {
+            Kind::GithubActions => continue,
+            Kind::Text => ("text", true),
+            Kind::Colored => ("text", false),
+            Kind::Tab => ("tab", true),
+            Kind::ColoredTab => ("tab", false),
+            other => (other.as_str(), false),
+        };
+        let mut format = serde_yaml::Mapping::new();
+        format.insert("path".into(), spec.path.as_deref().unwrap_or("stdout").into());
+        if let Some(options) = options.get(name).and_then(|o| o.as_mapping()) {
+            format.extend(options.clone());
+        }
+        if plain {
+            format.insert("colors".into(), false.into());
+        }
+        if spec.extended {
+            format.insert("extended".into(), true.into());
+        }
+        formats.insert(name.into(), format.into());
+    }
+    OutputConfig {
+        formats: if formats.is_empty() { serde_yaml::Value::Null } else { formats.into() },
+        sort_order: v1.sort_order.clone(),
+        path_prefix: v1.path_prefix.clone(),
+        path_mode: v1.path_mode.clone(),
+        ..OutputConfig::default()
     }
 }
 

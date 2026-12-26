@@ -19,7 +19,7 @@ use notify_debouncer_mini::{new_debouncer, DebouncedEventKind};
 
 use guff_runner::IssueCache;
 
-use crate::format::print_issues_with;
+use crate::format::print_issues;
 use crate::{
     prepare_linter_run, run_format_checks, run_format_checks_raw, run_linters_on_graph,
     LintOptions, PreparedLint, RunError,
@@ -177,7 +177,8 @@ fn run_one_pass(
 
     let tp = Instant::now();
     let mut out = io::stdout();
-    print_issues_with(&opts.out_formats, &opts.printer, &issues, &mut out).map_err(RunError::Io)?;
+    print_issues(&opts.out_formats, &issues, &mut out)
+        .map_err(|e| RunError::Failure(e.to_string(), crate::EXIT_RUN_FAILURE))?;
     let _ = out.flush();
     if timing {
         eprintln!("guff: phase print {:.2}s", tp.elapsed().as_secs_f64());

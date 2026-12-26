@@ -45,8 +45,8 @@ pub use exclude::{
     IssueFilter, DEFAULT_EXCLUDE_DIRS,
 };
 pub use format::{
-    default_stdout_format, format_diagnostic_text, format_issue_text, formats_from_output_config,
-    print_issues, print_issues_with, resolve_out_formats, CheckstyleFormatter, Formatter,
+    format_diagnostic_text, format_issue_text, formats_from_output_config,
+    print_issues, resolve_out_formats, use_color, CheckstyleFormatter, ColorWhen, FormatFlag, Formats, Formatter,
     GithubActionsFormatter, JsonFormatter, JsonReport, JsonWarning, OutputFormatKind, OutputSpec,
     PrinterOptions, SarifFormatter, TabFormatter, TextFormatter,
 };
@@ -204,8 +204,6 @@ pub struct LintOptions {
     /// Output formats (`--out-format`, default `[Text]` on stdout).
     /// Each entry may include a file path (`format:path`).
     pub out_formats: Vec<OutputSpec>,
-    /// golangci `output.print-issued-lines` / `output.print-linter-name`.
-    pub printer: PrinterOptions,
     /// Use persistent issues cache (default true). Disable with `--no-cache`.
     pub use_cache: bool,
     /// Override cache directory (`GUFF_CACHE` / `GOLANGCI_LINT_CACHE` otherwise).
@@ -464,7 +462,6 @@ impl LintOptions {
             timeout: None,
             concurrency: None,
             out_formats: vec![OutputSpec::new(OutputFormatKind::Text)],
-            printer: PrinterOptions::default(),
             use_cache: true,
             cache_dir: None,
             fix: false,
@@ -1380,18 +1377,7 @@ impl LintResult {
         formats: &[OutputSpec],
         out: &mut dyn Write,
     ) -> io::Result<usize> {
-        self.print_with_options(formats, &PrinterOptions::default(), out)
-    }
-
-    /// Print filtered diagnostics with golangci `output.print-*` options.
-    pub fn print_with_options(
-        &self,
-        formats: &[OutputSpec],
-        opts: &PrinterOptions,
-        out: &mut dyn Write,
-    ) -> io::Result<usize> {
-        let issues = self.issues();
-        print_issues_with(formats, opts, &issues, out)
+        print_issues(formats, &self.issues(), out)
     }
 
     /// Print filtered diagnostics in text format to `out`. Returns the number printed.
@@ -1707,7 +1693,8 @@ fn run_and_write_inner(
         }
     }
     let tp = std::time::Instant::now();
-    print_issues_with(&opts.out_formats, &opts.printer, &issues, out).map_err(RunError::Io)?;
+    print_issues(&opts.out_formats, &issues, out)
+        .map_err(|e| RunError::Failure(e.to_string(), EXIT_RUN_FAILURE))?;
     if opts.show_stats {
         write_stats(&issues, out).map_err(RunError::Io)?;
     }

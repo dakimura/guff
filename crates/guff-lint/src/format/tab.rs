@@ -2,6 +2,8 @@
 
 use std::io::{self, Write};
 
+use guff::tabwriter;
+
 use crate::exclude::Issue;
 
 use super::color::{bold, red};
@@ -52,68 +54,22 @@ impl Formatter for TabFormatter {
     }
 
     fn print(&self, issues: &[Issue], w: &mut dyn Write) -> io::Result<()> {
-        // Collect rows, then align like Go's tabwriter (pad with spaces; width ignores ANSI).
-        let mut rows: Vec<(String, Option<String>, String)> = Vec::with_capacity(issues.len());
+        // `tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)`. The escape sequences count
+        // towards a cell's width, as they do upstream; every row has the same.
+        let mut tw = tabwriter::Writer::new(w, 0, 0, 2, b' ', 0);
         for issue in issues {
-            // Bold only the `file:line` portion (matching fatih color.Bold on that prefix).
-            let file_line = format!("{}:{}", issue.filename, issue.line);
-            let colored_fl = bold(self.colors, &file_line);
-            let pos = if issue.column != 0 {
-                format!("{colored_fl}:{}", issue.column)
-            } else {
-                colored_fl
-            };
-            let linter = if self.print_linter_name {
-                Some(issue.from_linter.clone())
-            } else {
-                None
-            };
-            let text = red(self.colors, &issue.text);
-            rows.push((pos, linter, text));
-        }
-
-        // Widths from visible (strip ANSI) lengths so columns line up with colors on.
-        let mut w0 = 0usize;
-        let mut w1 = 0usize;
-        for (pos, linter, _) in &rows {
-            w0 = w0.max(visible_len(pos));
-            if let Some(l) = linter {
-                w1 = w1.max(l.len());
+            let pos = bold(self.colors, &format!("{}:{}", issue.filename, issue.line));
+            write!(tw, "{pos}")?;
+            if issue.column != 0 {
+                write!(tw, ":{}", issue.column)?;
             }
-        }
-
-        for (pos, linter, text) in &rows {
-            let pad0 = " ".repeat(w0.saturating_sub(visible_len(pos)));
-            if let Some(l) = linter {
-                let pad1 = " ".repeat(w1.saturating_sub(l.len()));
-                // Go tabwriter minwidth 0, padding 2 → two spaces between columns.
-                writeln!(w, "{pos}{pad0}  {l}{pad1}  {text}")?;
-            } else {
-                writeln!(w, "{pos}{pad0}  {text}")?;
+            if self.print_linter_name {
+                write!(tw, "\t{}", issue.from_linter)?;
             }
+            writeln!(tw, "\t{}", red(self.colors, &issue.text))?;
         }
-        Ok(())
+        tw.flush()
     }
-}
-
-fn visible_len(s: &str) -> usize {
-    let mut len = 0usize;
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            if chars.peek() == Some(&'[') {
-                chars.next();
-                for c2 in chars.by_ref() {
-                    if c2.is_ascii_alphabetic() {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        len += 1;
-    }
-    len
 }
 
 #[cfg(test)]
@@ -171,6 +127,23 @@ mod tests {
             s,
             "path/to/filea.go:10:4   some issue\n\
              path/to/fileb.go:300:9  another issue\n"
+        );
+    }
+
+    /// A message that spans lines ends the column block, so what follows is
+    /// aligned on its own.
+    #[test]
+    fn tab_with_a_multi_line_message() {
+        let issues = vec![
+            sample("l", "one\ntwo", "a.go", 1, 1),
+            sample("linter-b", "x", "path/to/b.go", 300, 9),
+            sample("l", "x", "c.go", 1, 0),
+        ];
+        let mut buf = Vec::new();
+        TabFormatter::new().print(&issues, &mut buf).unwrap();
+        assert_eq!(
+            String::from_utf8(buf).unwrap(),
+            "a.go:1:1  l  one\ntwo\npath/to/b.go:300:9  linter-b  x\nc.go:1              l         x\n"
         );
     }
 
