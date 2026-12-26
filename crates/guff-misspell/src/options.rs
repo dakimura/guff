@@ -9,7 +9,8 @@ pub struct Options {
     pub ignore_words: Vec<String>,
     /// Additional typo → correction pairs.
     pub extra_words: Vec<ExtraWord>,
-    /// `restricted` checks comments only; empty/default checks the whole file.
+    /// `restricted` corrects comments only, then checks the whole line of each
+    /// changed comment; empty/default checks the whole file.
     pub mode: String,
 }
 

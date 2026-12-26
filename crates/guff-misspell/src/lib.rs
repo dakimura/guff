@@ -6,6 +6,7 @@
 //! Registered as golangci-lint linter name [`misspell`].
 
 mod case;
+mod comments;
 mod misspell;
 mod notwords;
 mod options;
