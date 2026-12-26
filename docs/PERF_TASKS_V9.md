@@ -4579,6 +4579,38 @@ wall と RSS の差は揺れの範囲です。`ignore-rules` も `extra-words` �
 
 **見つけた既存の差（同日に修正済み。COMPAT-HARDENING 2026-12-26 の misspell の項）**: `mode: restricted` で、コメントに訂正がある行は、上流の `ReplaceGo` が**行全体**を調べ直します。そのため `fobar := 1 // LANGAUGE` では、コードの `fobar` も報告されます。guff はコメントの中だけを見るので落とします。
 
+### V9-127 — native で決められないファイルを、goimports 1 プロセスにまとめて渡す（**完了 / 2026-12-26。argo-cd の repo config で wall 61.8s → 約 11s、sys 289s → 約 26s**）
+
+native の goimports は、module cache を探さないと決められないファイル（`NeedsResolver`）と cgo のファイルを、system の `goimports` に渡します。これまでは 1 ファイルにつき 1 プロセスで、**プロセスごとに module cache 全体を走査していました**。argo-cd では `test/e2e/*_test.go` の 11 本だけが該当し、その走査が 8 並列で走って、`run` の時間の大半を占めていました（goimports を外した run は 3.4s）。
+
+**直し方**: check では、該当ファイルを後回しにします（`Formatter::format_or_defer` が `None` を返す）。全ファイルを見終えてから、まとめて 1 プロセスに渡します（`format_deferred`）。
+
+- `-l` は使いません。`-l` だと、整形だけが違うファイルももう 1 本ずつ聞き直すことになり、走査が繰り返されます。複数のパスを渡した goimports は整形結果を続けて stdout に書くので、間に 1 行だけの区切りファイル（`package guffsep_…`）を挟んで切り分けます。
+- **共有プロセスの答えは、import の追加・削除・改名が無いときだけ使います**（出力が元のまま、または native の format-only と同じ）。それ以外は従来どおり 1 本ずつ聞き直します。同じプロセスのファイルは resolver を共有し、1 回走査した後は、build tag で全ファイルが外れる package の名前も分かるようになります。すると 2 本目以降の答えが、単独で聞いたときと変わります（`run.build-tags: [e2e]` と、名前が推測と違う package の import 3 本の再現で、指摘が 5 行目から 6 行目にずれました）。golangci はファイルごとに新しい resolver を使うので（x/tools `imports.Process` が毎回 `ProcessEnv` を作る）、合わせる先は単独の答えです。2.16.0 の `fmt --diff` でも 3 本とも import が消えました。
+- 残る差: import を変えない共有の答えが、単独なら import を足していた場合。sibling が import する名前が推測と違う package で、その推測名を未解決の参照と sibling の両方が使っている形に限られます。実例は見つかっていません。
+- プロセスが失敗したとき（1 本でも構文エラーがあると非 0）と、区切りの数が合わないときは、従来どおり 1 本ずつに戻します。goimports が無い環境の挙動（format のみ）も同じです。
+- goimports は自分でファイルを読み直すので、読んだ後に内容が変わっていたら、その 1 本は結果を捨てて個別に整形します。古い内容の hash に新しい内容の結果を cache しないためです。
+- 結果がそろうまで cache（pack・複合レコード・単独レコード）には書きません。
+- コマンド行は 24,000 byte で分割します（Windows の上限が 32,767 文字）。
+- `guff fmt` と `--fix` は 1 本ずつのままです。
+
+**実測**（argo-cd の repo config、`--no-cache --timeout 10m`、go1.27.5、system goimports は x/tools v0.48.0）:
+
+| | wall | user | sys | instructions | peak RSS |
+|---|---|---|---|---|---|
+| main（1 回） | 61.79s | 104.7s | 289.0s | 115.2G | 1547 MB |
+| 変更後（2 回） | 10.70s・10.64s | 30.9s・28.9s | 26.6s・25.9s | 138.9G・114.1G | 1593・1566 MB |
+
+**効果は module cache の大きさで決まります。** この開発機の cache は数十 GB あり、CI のように小さい環境では差も小さくなります。該当ファイルが 0〜1 本の repo では、実行内容は変わりません。残りの約 7s は 1 回分の走査で、上流も同じ走査をします。instructions は guff 本体だけの値で、子プロセスの分は入っていません（同じバイナリでも 114〜139G と揺れたので、差は読み取れません）。
+
+**効かない repo**: 該当ファイルの import がどれも直される repo では、聞き直しになるので起動回数は減らず、最大で 1 バッチ分増えます（goimports だけの config で kubernetes 61 → 62、buildah 3 → 4、dagger 162 → 154）。goimports を CI で守っている repo は指摘がほぼ 0 件なので、この形にはなりません。
+
+**同一性**: argo-cd の repo config で出力（160 行）が main と一致しました。cache を使う 1 回目と 2 回目も同じです。goimports だけの config では、corpus 127 repo すべてが main と一致しました（`GOMODCACHE` を空にして測定。38 repo が system goimports を使い、うち 25 repo は 2 本以上）。goimports の起動回数は milvus で 86 → 1、ollama で 21 → 1、velero で 15 → 1、argo-cd で 11 → 1 です。module cache が空でも、milvus の wall は 6.4s → 3.5〜3.8s に縮みました。起動回数・cache・失敗時の戻り・import が変わるときの聞き直しは、記録用スクリプトを使う単体テスト（`goimports.rs` の `deferred`）で固定しました。
+
+**見つけた既存の差（未対応）**: 上の再現で import 宣言が丸ごと消えるとき、`golangci-lint run` 2.16.0 は 6 行目を、guff は main も含めて 5 行目を報告します。直し方の内容は同じで、報告行だけの差です。
+
+**同一性を速く測るには**: `GOMODCACHE` を空のディレクトリに、`GOPROXY=off` にして goimports だけを有効にすると、走査がなくなり 127 repo × 2 バイナリが 2 分半で終わります。import を追加する形はこの方法では測れないので、実際の cache で scratch module を別に測りました（追加・追加＋削除・CRLF・末尾改行なし・cgo・generated、main と一致）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

@@ -3,6 +3,7 @@
 //! Native path: delete unused imports, add from sibling files / stdlib, then
 //! group/sort + gofmt. When a missing import still needs module-cache
 //! resolution, falls back to the system `goimports` binary for that file.
+//! Check mode puts those files off and gives them to one process (V9-127).
 //!
 //! Set `GUFF_NATIVE_FMT=0` to force the subprocess for every file.
 //!
@@ -12,6 +13,9 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use rayon::prelude::*;
 
 use crate::native::{self, goimports::FormatOutcome, NativeOptions};
 use crate::runner::FormatError;
@@ -60,9 +64,9 @@ impl Goimports {
         }
     }
 
-    fn format_subprocess(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
-        let bin = self.binary.as_deref().unwrap_or("goimports");
-        let mut cmd = Command::new(bin);
+    /// The system `goimports` with this formatter's options.
+    fn command(&self) -> Command {
+        let mut cmd = Command::new(self.binary.as_deref().unwrap_or("goimports"));
         let locals: Vec<&str> = self
             .options
             .local_prefixes
@@ -73,6 +77,74 @@ impl Goimports {
         if !locals.is_empty() {
             cmd.arg("-local").arg(locals.join(","));
         }
+        cmd
+    }
+
+    /// Formats a file the native port hands back
+    /// ([`FormatOutcome::NeedsResolver`]).
+    fn format_unresolved(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
+        // Prefer system goimports for third-party resolution.
+        if let Ok(out) = self.format_subprocess(filename, src) {
+            return Ok(out);
+        }
+        // No binary: degrade to format-only so check mode still runs.
+        native::goimports::format_only(src, &self.native_opts(filename))
+    }
+
+    /// [`format_subprocess`](Self::format_subprocess) of several files in one
+    /// `goimports` process, so that they share its scan of the module cache.
+    /// That scan is nearly all the time an unresolved import costs, and one
+    /// process per file repeats it, in parallel, for every file.
+    ///
+    /// Given paths and no `-l` / `-w` / `-d`, goimports writes the formatted
+    /// files to stdout one after another. A separator file is passed after
+    /// each of them, and the output is cut where its text comes back.
+    ///
+    /// `None` when the process fails (one bad file fails all of them) or the
+    /// output does not divide into one piece per file: the caller then formats
+    /// each file on its own.
+    fn format_batch(&self, files: &[(&str, &[u8])]) -> Option<Vec<Vec<u8>>> {
+        let sep = Separator::create().ok()?;
+        let mut cmd = self.command();
+        cmd.arg("--");
+        for (name, _) in files {
+            // A path argument is its own `-srcdir`.
+            cmd.arg(name).arg(&sep.path);
+        }
+        let output = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        split_at_separator(&output.stdout, sep.text.as_bytes(), files.len())
+    }
+
+    /// Whether `out`, from [`format_batch`](Self::format_batch), is what
+    /// goimports says about `src` when asked about this file alone.
+    ///
+    /// The files of one process share a resolver, and after the first scan it
+    /// knows the names of packages it could not load before: those whose files
+    /// are all excluded by build constraints. A later file's import of one is
+    /// then given its name, where a process of its own deletes it. golangci-lint
+    /// starts every file with a new resolver, so that second answer is the one
+    /// to give. Knowing more names can only change which imports are added,
+    /// deleted or renamed, so an answer that does none of that stands.
+    fn batch_answer_stands(&self, filename: &str, src: &[u8], out: &[u8]) -> bool {
+        // goimports read the file itself, maybe after someone changed it.
+        if !std::fs::read(filename).is_ok_and(|now| now == src) {
+            return false;
+        }
+        out == src
+            || native::goimports::format_only(src, &self.native_opts(filename))
+                .is_ok_and(|formatted| formatted == out)
+    }
+
+    fn format_subprocess(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
+        let mut cmd = self.command();
         // When a real path is known, pass `-srcdir` so goimports can resolve
         // the module context for import fixes (golangci library does the same).
         if filename != "<standard input>" && !filename.is_empty() {
@@ -135,26 +207,48 @@ impl Formatter for Goimports {
     }
 
     fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
-        if self.use_native() {
-            match native::goimports::format_outcome(src, &self.native_opts(filename)) {
-                Ok(FormatOutcome::Formatted(out)) => return Ok(out),
-                Ok(FormatOutcome::NeedsResolver) => {
-                    // Prefer system goimports for third-party resolution.
-                    if let Ok(out) = self.format_subprocess(filename, src) {
-                        return Ok(out);
-                    }
-                    // No binary: degrade to format-only so check mode still runs.
-                    return native::goimports::format_only(src, &self.native_opts(filename));
-                }
-                Err(e) => {
-                    if let Ok(out) = self.format_subprocess(filename, src) {
-                        return Ok(out);
-                    }
-                    return Err(e);
-                }
-            }
+        match self.format_or_defer(filename, src)? {
+            Some(out) => Ok(out),
+            None => self.format_unresolved(filename, src),
         }
-        self.format_subprocess(filename, src)
+    }
+
+    fn format_or_defer(
+        &self,
+        filename: &str,
+        src: &[u8],
+    ) -> Result<Option<Vec<u8>>, FormatError> {
+        if !self.use_native() {
+            return self.format_subprocess(filename, src).map(Some);
+        }
+        match native::goimports::format_outcome(src, &self.native_opts(filename)) {
+            Ok(FormatOutcome::Formatted(out)) => Ok(Some(out)),
+            Ok(FormatOutcome::NeedsResolver) => Ok(None),
+            Err(e) => match self.format_subprocess(filename, src) {
+                Ok(out) => Ok(Some(out)),
+                Err(_) => Err(e),
+            },
+        }
+    }
+
+    fn format_deferred(&self, files: &[(&str, &[u8])]) -> Vec<Result<Vec<u8>, FormatError>> {
+        batches(files)
+            .into_par_iter()
+            .flat_map(|batch| {
+                let outs = if batch.len() > 1 { self.format_batch(batch) } else { None };
+                let mut outs = outs.map(Vec::into_iter);
+                let shared: Vec<Option<Vec<u8>>> =
+                    batch.iter().map(|_| outs.as_mut().and_then(Iterator::next)).collect();
+                batch
+                    .par_iter()
+                    .zip(shared)
+                    .map(|((name, src), out)| match out {
+                        Some(out) if self.batch_answer_stands(name, src, &out) => Ok(out),
+                        _ => self.format_unresolved(name, src),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     fn native_shared_skip_object(&self, filename: &str) -> Option<native::SharedSkipObject> {
@@ -188,6 +282,73 @@ impl Formatter for Goimports {
             c
         })
     }
+}
+
+/// Splits `files` so that each batch's command line stays below Windows'
+/// limit of 32,767 characters, the smallest of the supported systems.
+fn batches<'a, 'b>(files: &'a [(&'b str, &'b [u8])]) -> Vec<&'a [(&'b str, &'b [u8])]> {
+    const MAX_BYTES: usize = 24_000;
+    let sep = std::env::temp_dir().as_os_str().len() + 64;
+    let mut out = Vec::new();
+    let (mut start, mut bytes) = (0, 0);
+    for (i, (name, _)) in files.iter().enumerate() {
+        let cost = name.len() + sep;
+        if i > start && bytes + cost > MAX_BYTES {
+            out.push(&files[start..i]);
+            (start, bytes) = (i, 0);
+        }
+        bytes += cost;
+    }
+    if start < files.len() {
+        out.push(&files[start..]);
+    }
+    out
+}
+
+/// A one-line Go file that goimports prints back as it is. Removed on drop.
+struct Separator {
+    path: PathBuf,
+    text: String,
+}
+
+impl Separator {
+    fn create() -> std::io::Result<Self> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let id = format!(
+            "guffsep_{}_{}_{nanos}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = std::env::temp_dir().join(format!("{id}.go"));
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+        let sep = Self { path, text: format!("package {id}\n") };
+        file.write_all(sep.text.as_bytes())?;
+        Ok(sep)
+    }
+}
+
+impl Drop for Separator {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// The `n` pieces of `out`, each followed by the line `sep`; `None` if `out`
+/// is anything else.
+fn split_at_separator(out: &[u8], sep: &[u8], n: usize) -> Option<Vec<Vec<u8>>> {
+    let mut pieces = Vec::with_capacity(n);
+    let mut piece = Vec::new();
+    for line in out.split_inclusive(|&b| b == b'\n') {
+        if line == sep {
+            pieces.push(std::mem::take(&mut piece));
+        } else {
+            piece.extend_from_slice(line);
+        }
+    }
+    (piece.is_empty() && pieces.len() == n).then_some(pieces)
 }
 
 #[cfg(test)]
@@ -260,5 +421,184 @@ mod tests {
         // we only check that native doesn't panic / falsely claim success with
         // a wrong stdlib import.
         let _ = fmt.format(&path.to_string_lossy(), src);
+    }
+
+    #[test]
+    fn output_is_cut_at_the_separator_lines() {
+        let cut = |out: &str, n| split_at_separator(out.as_bytes(), b"package s\n", n);
+        let v = |p: &[&str]| Some(p.iter().map(|s| s.as_bytes().to_vec()).collect::<Vec<_>>());
+        assert_eq!(cut("package a\npackage s\npackage b\n\nvar x int\npackage s\n", 2),
+            v(&["package a\n", "package b\n\nvar x int\n"]));
+        assert_eq!(cut("package s\n", 1), v(&[""]));
+        // Too few pieces, too many, or something after the last separator.
+        assert_eq!(cut("package a\npackage s\n", 2), None);
+        assert_eq!(cut("package a\npackage s\npackage s\n", 1), None);
+        assert_eq!(cut("package a\npackage s\npackage b\n", 1), None);
+    }
+
+    #[test]
+    fn batches_cover_every_file_once_within_the_limit() {
+        let names: Vec<String> = (0..1000).map(|i| format!("./pkg/dir{i}/file_test.go")).collect();
+        let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b""[..])).collect();
+        let got = batches(&files);
+        assert!(got.len() > 1);
+        assert_eq!(got.concat(), files);
+        for b in &got {
+            assert!(b.iter().map(|(n, _)| n.len()).sum::<usize>() < 24_000);
+        }
+        // A name over the limit still gets a batch of its own.
+        let long = "x".repeat(50_000);
+        assert_eq!(batches(&[(&long, b""), ("a.go", b"")]).len(), 2);
+        assert!(batches(&[]).is_empty());
+    }
+
+    /// Check mode with a stand-in `goimports` that logs its arguments.
+    #[cfg(unix)]
+    mod deferred {
+        use super::*;
+        use crate::{check_files_multi, FormatCheckCache, Gofumpt, GofumptOptions, RunnerOptions};
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        /// Formats `()  {`. It also edits `notarealpkg.Y`, which stands for an
+        /// import fix, but on another line when given paths than on stdin. It
+        /// fails when a file holds `BAD`.
+        const TOOL: &str = r#"#!/bin/sh
+echo "$*" >> "$(dirname "$0")/log"
+[ "$1" = "-local" ] && shift 2
+if [ "$1" = "--" ]; then
+  shift
+  grep -q BAD "$@" && exit 2
+  exec sed -e 's/()  {/() {/' -e 's/^var one = notarealpkg\.Y/var one = notarealpkg.Z/' "$@"
+fi
+exec sed -e 's/()  {/() {/' -e 's/^var two = notarealpkg\.Y/var two = notarealpkg.Z/'
+"#;
+
+        struct Case {
+            dir: tempfile::TempDir,
+            files: Vec<PathBuf>,
+        }
+
+        impl Case {
+            /// `a` is left alone, `b` formatted (line 3), `c` resolved natively.
+            fn new(extra: &[(&str, &str)]) -> Self {
+                let dir = tempfile::tempdir().unwrap();
+                let tool = dir.path().join("goimports");
+                fs::write(&tool, TOOL).unwrap();
+                fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+                let base = [
+                    ("a.go", "package p\n\nfunc a() {\n\t_ = notarealpkg.X\n}\n"),
+                    ("b.go", "package p\n\nfunc b()  {\n\t_ = notarealpkg.X\n}\n"),
+                    ("c.go", "package p\n\nfunc c() {}\n"),
+                ];
+                let mut files = Vec::new();
+                for (name, src) in base.iter().chain(extra) {
+                    let path = dir.path().join(name);
+                    fs::write(&path, src).unwrap();
+                    files.push(path);
+                }
+                Case { dir, files }
+            }
+
+            fn check(&self, tool: &str, gofumpt: bool, cache: bool) -> Vec<String> {
+                let opts = RunnerOptions {
+                    format_cache: cache
+                        .then(|| FormatCheckCache::open(self.dir.path().join("cache")).unwrap()),
+                    ..RunnerOptions::default()
+                };
+                let goimports = Goimports::new(GoimportsOptions {
+                    local_prefixes: vec!["example.com/x".into()],
+                })
+                .with_binary(self.dir.path().join(tool).to_string_lossy());
+                let mut fmts: Vec<Box<dyn Formatter>> = vec![Box::new(goimports)];
+                if gofumpt {
+                    fmts.insert(0, Box::new(Gofumpt::new(GofumptOptions::default())));
+                }
+                check_files_multi(&fmts, &self.files, &opts)
+                    .unwrap()
+                    .into_iter()
+                    .map(|f| {
+                        let name = Path::new(&f.file).file_name().unwrap().to_string_lossy();
+                        format!("{} {name} {}", f.formatter, f.line)
+                    })
+                    .collect()
+            }
+
+            /// The tool's command lines since the last call.
+            fn log(&self) -> Vec<String> {
+                let log = self.dir.path().join("log");
+                let text = fs::read_to_string(&log).unwrap_or_default();
+                fs::write(&log, "").unwrap();
+                text.lines().map(str::to_string).collect()
+            }
+        }
+
+        fn skip() -> bool {
+            std::env::var_os("GUFF_NATIVE_FMT").is_some_and(|v| v == "0")
+        }
+
+        #[test]
+        fn one_process_for_every_unresolved_file_and_none_when_cached() {
+            if skip() {
+                return;
+            }
+            for gofumpt in [false, true] {
+                let want: &[&str] =
+                    if gofumpt { &["gofumpt b.go 3", "goimports b.go 3"] } else { &["goimports b.go 3"] };
+                let case = Case::new(&[]);
+                for cache in [false, true] {
+                    assert_eq!(case.check("goimports", gofumpt, cache), want);
+                    let log = case.log();
+                    assert_eq!(log.len(), 1, "{log:?}");
+                    assert!(log[0].starts_with("-local example.com/x -- "), "{log:?}");
+                    assert!(log[0].contains("/a.go ") && log[0].contains("/b.go "), "{log:?}");
+                    assert!(!log[0].contains("/c.go"), "{log:?}");
+                }
+                assert_eq!(case.check("goimports", gofumpt, true), want);
+                assert!(case.log().is_empty());
+            }
+        }
+
+        #[test]
+        fn a_file_the_tool_rejects_sends_each_file_on_its_own() {
+            if skip() {
+                return;
+            }
+            let case = Case::new(&[("d.go", "package p\n\n// BAD\nvar two = notarealpkg.Y\n")]);
+            assert_eq!(
+                case.check("goimports", false, false),
+                ["goimports b.go 3", "goimports d.go 4"]
+            );
+            let log = case.log();
+            assert_eq!(log.len(), 4, "{log:?}");
+            assert_eq!(log.iter().filter(|l| l.contains("-srcdir")).count(), 3, "{log:?}");
+        }
+
+        /// The shared process's import fixes may depend on the files before it,
+        /// so such a file is asked about again, alone.
+        #[test]
+        fn an_import_fix_is_taken_from_a_process_of_its_own() {
+            if skip() {
+                return;
+            }
+            let src = "package p\n\nvar one = notarealpkg.Y\nvar two = notarealpkg.Y\n";
+            let case = Case::new(&[("d.go", src)]);
+            assert_eq!(
+                case.check("goimports", false, false),
+                ["goimports b.go 3", "goimports d.go 4"]
+            );
+            let log = case.log();
+            assert_eq!(log.len(), 2, "{log:?}");
+            assert!(log[1].contains("-srcdir") && log[1].ends_with("/d.go"), "{log:?}");
+        }
+
+        #[test]
+        fn a_missing_tool_still_formats() {
+            if skip() {
+                return;
+            }
+            let case = Case::new(&[("d.go", "package p\n\nvar d  = notarealpkg.Y\n")]);
+            assert_eq!(case.check("no-such-tool", false, false), ["goimports b.go 3", "goimports d.go 3"]);
+        }
     }
 }

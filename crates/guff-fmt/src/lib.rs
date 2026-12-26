@@ -64,6 +64,27 @@ pub trait Formatter: Send + Sync {
         None
     }
 
+    /// [`format`](Self::format) for check mode, or `None` to put the file off:
+    /// the answer needs an external tool, and one invocation over every such
+    /// file is cheaper than one each. The caller collects the files it got
+    /// `None` for and passes them to [`format_deferred`](Self::format_deferred).
+    fn format_or_defer(
+        &self,
+        filename: &str,
+        src: &[u8],
+    ) -> Result<Option<Vec<u8>>, FormatError> {
+        self.format(filename, src).map(Some)
+    }
+
+    /// Formats the `(filename, src)` pairs [`format_or_defer`] put off, in
+    /// order, each with the result [`format`](Self::format) would give.
+    ///
+    /// [`format_or_defer`]: Self::format_or_defer
+    fn format_deferred(&self, files: &[(&str, &[u8])]) -> Vec<Result<Vec<u8>, FormatError>> {
+        use rayon::prelude::*;
+        files.par_iter().map(|(name, src)| self.format(name, src)).collect()
+    }
+
     /// Native options for B-10 shared skip-object parse, when this formatter
     /// participates as gci, gofumpt or goimports. Default: not participating.
     fn native_shared_skip_object(

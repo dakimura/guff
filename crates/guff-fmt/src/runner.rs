@@ -590,10 +590,12 @@ pub fn check_files_multi(
     let pack = cache.map(|c| c.pack(&fingerprints));
 
     // Per-file results: Vec of (formatter_index, lines). Empty lines = clean.
-    let per_file: Vec<Result<Vec<(usize, Vec<i64>)>, FormatError>> = files
+    let checked: Vec<Result<FileCheck, FormatError>> = files
         .par_iter()
         .map(|path| check_file_multi(path, formatters, &fingerprints, opts, cache, pack.as_ref()))
         .collect();
+    let per_file =
+        finish_deferred(files, checked, formatters, &fingerprints, cache, pack.as_ref());
     if let Some(pack) = pack {
         pack.finish();
     }
@@ -632,6 +634,124 @@ pub fn check_files_multi(
     Ok(out)
 }
 
+/// One file's result per formatter; `None` where the formatter put the file
+/// off ([`Formatter::format_or_defer`]).
+type PartialLines = Vec<(usize, Option<Vec<i64>>)>;
+
+/// What [`check_file_multi`] found out about one file.
+enum FileCheck {
+    Done(Vec<(usize, Vec<i64>)>),
+    /// Some formatter put the file off. Nothing is cached for the file until
+    /// [`finish_deferred`] has the missing results.
+    Deferred { src: Vec<u8>, lines: PartialLines },
+}
+
+/// The lines of a [`PartialLines`] with nothing put off.
+fn all_done(lines: PartialLines) -> Result<Vec<(usize, Vec<i64>)>, PartialLines> {
+    if lines.iter().any(|(_, l)| l.is_none()) {
+        return Err(lines);
+    }
+    Ok(lines.into_iter().map(|(i, l)| (i, l.unwrap_or_default())).collect())
+}
+
+fn cached_check(lines: &[i64]) -> crate::CachedCheck {
+    if lines.is_empty() {
+        crate::CachedCheck::Clean
+    } else {
+        crate::CachedCheck::Lines(lines.to_vec())
+    }
+}
+
+fn cached_lines(check: crate::CachedCheck) -> Vec<i64> {
+    match check {
+        crate::CachedCheck::Clean => Vec::new(),
+        crate::CachedCheck::Lines(lines) => lines,
+    }
+}
+
+/// The cache entries for a file, or `None` while some formatter's is missing.
+fn cached_checks(lines: &PartialLines) -> Option<Vec<crate::CachedCheck>> {
+    lines.iter().map(|(_, l)| l.as_deref().map(cached_check)).collect()
+}
+
+/// Runs each formatter over all the files it put off, then records those
+/// files in the caches the way a file checked in one go is.
+fn finish_deferred(
+    files: &[PathBuf],
+    checked: Vec<Result<FileCheck, FormatError>>,
+    formatters: &[Box<dyn Formatter>],
+    fingerprints: &[(&str, String)],
+    cache: Option<&crate::FormatCheckCache>,
+    pack: Option<&crate::fmt_cache::FormatCheckPack>,
+) -> Vec<Result<Vec<(usize, Vec<i64>)>, FormatError>> {
+    use crate::timing::{self, Stage};
+
+    let mut out: Vec<Result<Vec<(usize, Vec<i64>)>, FormatError>> =
+        Vec::with_capacity(checked.len());
+    // (index into `files`, path, source, results so far)
+    let mut deferred: Vec<(usize, String, Vec<u8>, PartialLines)> = Vec::new();
+    for (k, res) in checked.into_iter().enumerate() {
+        out.push(match res {
+            Ok(FileCheck::Done(lines)) => Ok(lines),
+            Ok(FileCheck::Deferred { src, lines }) => {
+                deferred.push((k, files[k].to_string_lossy().into_owned(), src, lines));
+                Ok(Vec::new())
+            }
+            Err(e) => Err(e),
+        });
+    }
+
+    for (i, formatter) in formatters.iter().enumerate() {
+        let todo: Vec<usize> =
+            (0..deferred.len()).filter(|&d| deferred[d].3[i].1.is_none()).collect();
+        if todo.is_empty() {
+            continue;
+        }
+        let input: Vec<(&str, &[u8])> =
+            todo.iter().map(|&d| (deferred[d].1.as_str(), deferred[d].2.as_slice())).collect();
+        let formatted = timing::timed(Stage::Format, || formatter.format_deferred(&input));
+        debug_assert_eq!(formatted.len(), todo.len());
+        for (d, res) in todo.into_iter().zip(formatted) {
+            let (k, _, src, lines) = &mut deferred[d];
+            match res {
+                Ok(new) if new == *src => lines[i].1 = Some(Vec::new()),
+                Ok(new) => {
+                    lines[i].1 =
+                        Some(timing::timed(Stage::Diff, || first_changed_lines(src, &new)));
+                }
+                Err(e) => {
+                    // The first formatter's error stands, as it would have
+                    // ended a one-go check of this file.
+                    if out[*k].is_ok() {
+                        out[*k] = Err(e);
+                    }
+                }
+            }
+        }
+    }
+
+    for (k, _, src, lines) in deferred {
+        let Ok(lines) = all_done(lines) else {
+            continue; // `out[k]` is the error
+        };
+        if let Some(cache) = cache {
+            let ch = crate::content_hash(&src);
+            let vals: Vec<crate::CachedCheck> =
+                lines.iter().map(|(_, l)| cached_check(l)).collect();
+            if let [(name, opts_fp)] = fingerprints {
+                cache.put(name, opts_fp, &ch, &vals[0]);
+            } else {
+                cache.put_multi(fingerprints, &ch, &vals);
+            }
+            if let Some(pack) = pack {
+                pack.add(&ch, vals);
+            }
+        }
+        out[k] = Ok(lines);
+    }
+    out
+}
+
 fn check_file_multi(
     path: &Path,
     formatters: &[Box<dyn Formatter>],
@@ -639,7 +759,7 @@ fn check_file_multi(
     opts: &RunnerOptions,
     cache: Option<&crate::FormatCheckCache>,
     pack: Option<&crate::fmt_cache::FormatCheckPack>,
-) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
+) -> Result<FileCheck, FormatError> {
     use crate::timing::{self, Stage};
 
     // One `Read` measurement covers the whole "can this file be skipped, and
@@ -682,12 +802,15 @@ fn check_file_multi(
         Ok(Some((path_str, src, true)))
     })?
     else {
-        return Ok(Vec::new());
+        return Ok(FileCheck::Done(Vec::new()));
     };
     let out = if checked {
-        check_src_packed(&path_str, &src, formatters, fingerprints, cache, pack)?
+        match all_done(check_src_packed(&path_str, &src, formatters, fingerprints, cache, pack)?) {
+            Ok(lines) => FileCheck::Done(lines),
+            Err(lines) => FileCheck::Deferred { src: src.clone(), lines },
+        }
     } else {
-        Vec::new()
+        FileCheck::Done(Vec::new())
     };
     if let Some(on_read) = opts.on_read {
         on_read(path.to_path_buf(), src);
@@ -704,8 +827,8 @@ fn check_src_packed(
     fingerprints: &[(&str, String)],
     cache: Option<&crate::FormatCheckCache>,
     pack: Option<&crate::fmt_cache::FormatCheckPack>,
-) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
-    use crate::{content_hash, timing, CachedCheck};
+) -> Result<PartialLines, FormatError> {
+    use crate::{content_hash, timing};
 
     let (Some(cache), Some(pack)) = (cache, pack) else {
         return check_src_multi(path_str, src, formatters, fingerprints, cache, None);
@@ -718,26 +841,14 @@ fn check_src_packed(
         return Ok(vals
             .into_iter()
             .enumerate()
-            .map(|(i, v)| match v {
-                CachedCheck::Clean => (i, Vec::new()),
-                CachedCheck::Lines(lines) => (i, lines),
-            })
+            .map(|(i, v)| (i, Some(cached_lines(v))))
             .collect());
     }
     let out = check_src_multi(path_str, src, formatters, fingerprints, Some(cache), Some(ch.clone()))?;
     debug_assert!(out.iter().enumerate().all(|(k, (i, _))| k == *i));
-    pack.add(
-        &ch,
-        out.iter()
-            .map(|(_, lines)| {
-                if lines.is_empty() {
-                    CachedCheck::Clean
-                } else {
-                    CachedCheck::Lines(lines.clone())
-                }
-            })
-            .collect(),
-    );
+    if let Some(vals) = cached_checks(&out) {
+        pack.add(&ch, vals);
+    }
     Ok(out)
 }
 
@@ -751,9 +862,9 @@ fn check_src_multi(
     fingerprints: &[(&str, String)],
     cache: Option<&crate::FormatCheckCache>,
     known_hash: Option<String>,
-) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
+) -> Result<PartialLines, FormatError> {
     use crate::timing::{self, Stage};
-    use crate::{content_hash, CachedCheck};
+    use crate::content_hash;
 
     let ch = cache.map(|_| known_hash.unwrap_or_else(|| content_hash(src)));
     // With several formatters, one combined record answers all of them: a
@@ -773,10 +884,7 @@ fn check_src_multi(
                 return Ok(vals
                     .into_iter()
                     .enumerate()
-                    .map(|(i, v)| match v {
-                        CachedCheck::Clean => (i, Vec::new()),
-                        CachedCheck::Lines(lines) => (i, lines),
-                    })
+                    .map(|(i, v)| (i, Some(cached_lines(v))))
                     .collect());
             }
         }
@@ -803,56 +911,40 @@ fn check_src_multi(
 
     for (i, formatter) in formatters.iter().enumerate() {
         if let Some(lines) = shared.as_ref().and_then(|s| s[i].clone()) {
-            out.push((i, lines));
+            out.push((i, Some(lines)));
             continue;
         }
 
         let name = fingerprints[i].0;
         let opts_fp = &fingerprints[i].1;
         if let (Some(cache), Some(ch)) = (cache, ch.as_ref()) {
-            match cache.get(name, opts_fp, ch) {
-                Some(CachedCheck::Clean) => {
-                    out.push((i, Vec::new()));
-                    continue;
-                }
-                Some(CachedCheck::Lines(lines)) => {
-                    out.push((i, lines));
-                    continue;
-                }
-                None => {}
+            if let Some(hit) = cache.get(name, opts_fp, ch) {
+                out.push((i, Some(cached_lines(hit))));
+                continue;
             }
         }
 
-        let formatted = timing::timed(Stage::Format, || formatter.format(path_str, src))?;
+        let formatted = timing::timed(Stage::Format, || formatter.format_or_defer(path_str, src))?;
+        let Some(formatted) = formatted else {
+            out.push((i, None));
+            continue;
+        };
         let lines = if formatted == src {
             Vec::new()
         } else {
             timing::timed(Stage::Diff, || first_changed_lines(src, &formatted))
         };
         if let (Some(cache), Some(ch)) = (cache, ch.as_ref()) {
-            let entry = if lines.is_empty() {
-                CachedCheck::Clean
-            } else {
-                CachedCheck::Lines(lines.clone())
-            };
-            cache.put(name, opts_fp, ch, &entry);
+            cache.put(name, opts_fp, ch, &cached_check(&lines));
         }
-        out.push((i, lines));
+        out.push((i, Some(lines)));
     }
     if let Some(cache) = multi_cache {
         if let Some(ch) = ch.as_ref() {
             debug_assert!(out.iter().enumerate().all(|(k, (i, _))| k == *i));
-            let vals: Vec<CachedCheck> = out
-                .iter()
-                .map(|(_, lines)| {
-                    if lines.is_empty() {
-                        CachedCheck::Clean
-                    } else {
-                        CachedCheck::Lines(lines.clone())
-                    }
-                })
-                .collect();
-            cache.put_multi(fingerprints, ch, &vals);
+            if let Some(vals) = cached_checks(&out) {
+                cache.put_multi(fingerprints, ch, &vals);
+            }
         }
     }
     Ok(out)
@@ -1291,7 +1383,7 @@ mod tests {
                     } else {
                         first_changed_lines(src.as_bytes(), &alone)
                     };
-                    assert_eq!(got[i], (i, want), "{name}: {} in {:?}", f.name(), fps);
+                    assert_eq!(got[i], (i, Some(want)), "{name}: {} in {:?}", f.name(), fps);
                 }
             }
             let out = crate::native::format_shared(
