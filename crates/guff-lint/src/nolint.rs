@@ -744,6 +744,7 @@ fn nolintlint_issue(
         column,
         source_lines: None,
         line_range: None,
+        hunk_pos: 0,
         fixes: fix.into_iter().collect(),
         diagnostic: Diagnostic {
             message: text,
@@ -1175,6 +1176,7 @@ mod tests {
             column: 1,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

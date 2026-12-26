@@ -70,6 +70,7 @@ mod tests {
             column: col,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

@@ -1,510 +1,399 @@
-//! Diff-based issue filtering (golangci `Diff` processor / revgrep).
+//! "New issues only" filtering: golangci's `Diff` processor and the parts of
+//! `golangci/revgrep` (v0.8.0) it runs on.
 //!
-//! Supports `issues.new`, `new-from-rev`, `new-from-merge-base`, `new-from-patch`,
-//! and `whole-files`. Git is invoked via subprocess (no git2 dependency).
+//! `issues.new`, `new-from-rev`, `new-from-merge-base`, `new-from-patch`,
+//! `whole-files`, the flags of the same names, and the patch in
+//! `$GOLANGCI_DIFF_PROCESSOR_PATCH`. git runs as a subprocess, in the working
+//! directory: the paths of a patch are relative to it.
 
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::collections::HashMap;
+use std::process::{Command, Output, Stdio};
 
 use crate::exclude::Issue;
 
-/// Config knobs that enable the Diff processor.
+/// `envGolangciDiffProcessorPatch`: a patch, as text.
+const PATCH_ENV: &str = "GOLANGCI_DIFF_PROCESSOR_PATCH";
+
+/// `processors.Diff`'s fields. An empty string is an unset option.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DiffFilterSpec {
     pub new: bool,
-    pub new_from_rev: Option<String>,
-    pub new_from_merge_base: Option<String>,
-    pub new_from_patch: Option<String>,
+    pub new_from_rev: String,
+    pub new_from_merge_base: String,
+    pub new_from_patch: String,
     pub whole_files: bool,
+    /// [`PATCH_ENV`]'s value.
+    pub patch: Vec<u8>,
 }
 
 impl DiffFilterSpec {
-    /// True when any `new*` option is set.
+    /// [`PATCH_ENV`], empty when unset.
+    pub fn patch_from_env() -> Vec<u8> {
+        std::env::var_os(PATCH_ENV).map(|v| v.into_encoded_bytes()).unwrap_or_default()
+    }
+
+    /// Whether any option asks for the filter. `whole-files` alone does not.
     pub fn enabled(&self) -> bool {
         self.new
-            || self.new_from_rev.as_ref().is_some_and(|s| !s.is_empty())
-            || self
-                .new_from_merge_base
-                .as_ref()
-                .is_some_and(|s| !s.is_empty())
-            || self.new_from_patch.as_ref().is_some_and(|s| !s.is_empty())
+            || !self.new_from_rev.is_empty()
+            || !self.new_from_merge_base.is_empty()
+            || !self.new_from_patch.is_empty()
+            || !self.patch.is_empty()
     }
 }
 
-/// Parsed new-side line ranges for one file (1-based inclusive).
+/// The changed lines of one file, each with its position from the file's
+/// first `@@`. `None` is a file that is new as a whole: no patch has it.
+type FileChanges = Option<HashMap<i64, i64>>;
+
+/// revgrep's `Checker` after `Prepare`.
 #[derive(Debug, Clone, Default)]
 pub struct DiffState {
-    pub(crate) repo_root: PathBuf,
-    pub(crate) whole_files: bool,
-    /// Normalized repo-relative path → new-side line ranges.
-    pub(crate) lines: HashMap<String, Vec<(i64, i64)>>,
-    pub(crate) changed_files: HashSet<String>,
-    /// Files git does not track yet (`git ls-files --others --exclude-standard`).
-    ///
-    /// revgrep seeds these into its changed-file map with a `nil` line list,
-    /// and `IsNew` reads a `nil` list as "the whole file is new" — so every
-    /// line of an untracked file is new, in line mode as well as under
-    /// `whole-files`. Without them a pre-commit / CI flow that lints before
-    /// `git add` lets brand-new files through with zero findings and a clean
-    /// exit code, which is the failure mode that looks like success.
-    pub(crate) new_files: HashSet<String>,
+    whole_files: bool,
+    /// By path from the working directory, with `/`.
+    changes: HashMap<String, FileChanges>,
 }
 
 impl DiffState {
-    /// Whether `issue` should be kept under this diff.
-    pub fn keeps(&self, issue: &Issue) -> bool {
-        let Some(rel) = self.rel_path(&issue.filename) else {
-            return false;
-        };
-        // An untracked file is new in its entirety: `whole-files` does not
-        // gate it, and no hunk covers it because it is in no patch.
-        if self.new_files.contains(&rel) && !self.changed_files.contains(&rel) {
+    /// `Checker.IsNew`: the hunk position of `line` in `path`, if it is new.
+    fn is_new(&self, path: &str, line: i64) -> Option<i64> {
+        let changes = self.changes.get(path)?;
+        if self.whole_files {
+            return Some(line);
+        }
+        match changes {
+            None => Some(0),
+            Some(lines) => lines.get(&line).copied(),
+        }
+    }
+
+    /// `Diff.Process` for one issue whose path from the working directory is
+    /// `path`: whether it stays. Sets the issue's `HunkPos`.
+    pub fn keep(&self, issue: &mut Issue, path: Option<&str>) -> bool {
+        // "Never hide typechecking errors."
+        if issue.from_linter == "typecheck" {
             return true;
         }
-        if self.whole_files {
-            return self.changed_files.contains(&rel);
+        match path.and_then(|p| self.is_new(p, issue.line)) {
+            Some(hunk_pos) => {
+                issue.hunk_pos = hunk_pos;
+                true
+            }
+            None => false,
         }
-        let Some(ranges) = self.lines.get(&rel) else {
-            return false;
+    }
+}
+
+/// The patch `spec` selects, read. On `Err` the caller warns with it and keeps
+/// every issue, as golangci's runner does for a processor that fails.
+pub fn build_diff_state(spec: &DiffFilterSpec) -> Result<DiffState, String> {
+    let (patch, new_files) = if !spec.new_from_patch.is_empty() {
+        let path = &spec.new_from_patch;
+        let patch = std::fs::read(path).map_err(|e| {
+            format!("can't read from patch file {path}: open {path}: {}", go_io_error(&e))
+        })?;
+        (patch, Vec::new())
+    } else if !spec.patch.is_empty() {
+        (spec.patch.clone(), Vec::new())
+    } else {
+        git_patch(&spec.new_from_rev, &spec.new_from_merge_base)
+            .map_err(|e| format!("can't prepare diff by revgrep: {e}"))?
+    };
+    let mut changes = new_files.into_iter().map(|f| (f, None)).collect();
+    lines_changed(&patch, &mut changes)
+        .map_err(|e| format!("can't prepare diff by revgrep: {e}"))?;
+    Ok(DiffState { whole_files: spec.whole_files, changes })
+}
+
+/// `syscall.Errno.Error` for what opening a patch usually fails with.
+fn go_io_error(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound if cfg!(unix) => "no such file or directory".into(),
+        std::io::ErrorKind::PermissionDenied if cfg!(unix) => "permission denied".into(),
+        _ => e.to_string(),
+    }
+}
+
+/// `revgrep.GitPatch`: a patch, and the files git does not track. Without a
+/// revision that is what is not staged, or else the last commit and whatever
+/// is staged on top of it.
+fn git_patch(rev: &str, merge_base: &str) -> Result<(Vec<u8>, Vec<String>), String> {
+    // Upstream runs these one after the other; none depends on another.
+    let status = git(&["status", "--porcelain"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let ls = git(&["ls-files", "--others", "--exclude-standard"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let version = git(&["version"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+
+    let is_repo = status.and_then(|mut c| c.wait()).is_ok_and(|s| s.success());
+    let ls = ls.and_then(|c| c.wait_with_output());
+    let default_prefix = version
+        .and_then(|c| c.wait_with_output())
+        .is_ok_and(|o| o.status.success() && has_default_prefix(&String::from_utf8_lossy(&o.stdout)));
+
+    if !is_repo {
+        return Err("no version control repository found".into());
+    }
+    let ls = ls.map_err(|e| format!("could not read git repo: error executing git ls-files: {e}"))?;
+    if !ls.status.success() {
+        return Err(format!(
+            "could not read git repo: error executing git ls-files: {}",
+            exit_status(&ls)
+        ));
+    }
+    let new_files: Vec<String> = String::from_utf8_lossy(&ls.stdout)
+        .split('\n')
+        // A trailing `/` is an ignored directory, listed instead of its files.
+        .filter(|f| !f.is_empty() && !f.ends_with('/'))
+        .map(str::to_string)
+        .collect();
+
+    let mut rev = rev.to_string();
+    if !merge_base.is_empty() {
+        let base = checked(&["merge-base", merge_base, "HEAD"])?;
+        let base = String::from_utf8_lossy(&base).trim().to_string();
+        if !base.is_empty() {
+            rev = base;
+        }
+    }
+
+    let diff = |rev: Option<&str>| {
+        let mut args = vec!["diff", "--color=never", "--no-ext-diff"];
+        if default_prefix {
+            args.push("--default-prefix");
+        }
+        args.push("--relative");
+        args.extend(rev);
+        args.push("--");
+        checked(&args)
+    };
+    if !rev.is_empty() {
+        return Ok((diff(Some(&rev))?, new_files));
+    }
+    let unstaged = diff(None)?;
+    if !unstaged.is_empty() || !new_files.is_empty() {
+        return Ok((unstaged, new_files));
+    }
+    Ok((diff(Some("HEAD~"))?, Vec::new()))
+}
+
+fn git(args: &[&str]) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.args(args).stdin(Stdio::null());
+    cmd
+}
+
+/// The stdout of a git command that has to succeed.
+fn checked(args: &[&str]) -> Result<Vec<u8>, String> {
+    let failed = |why: String, stderr: &[u8]| {
+        format!(
+            "could not read git repo: error executing {}: {why}: {}",
+            guff_gostd::strconv::quote(&format!("git {}", args.join(" "))),
+            String::from_utf8_lossy(stderr)
+        )
+    };
+    let out = git(args).output().map_err(|e| failed(e.to_string(), b""))?;
+    if !out.status.success() {
+        return Err(failed(exit_status(&out), &out.stderr));
+    }
+    Ok(out.stdout)
+}
+
+/// `exec.ExitError.Error`.
+fn exit_status(out: &Output) -> String {
+    match out.status.code() {
+        Some(code) => format!("exit status {code}"),
+        None => out.status.to_string(),
+    }
+}
+
+/// `isSupportedByGit(2, 41, 0)`, given `git version`'s output: a version
+/// without a third number counts as too old.
+fn has_default_prefix(output: &str) -> bool {
+    let Some(version) = output.trim().split(' ').nth(2) else {
+        return false;
+    };
+    let mut numbers = version.splitn(3, '.').map(|part| {
+        let digits = part.len() - part.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        part[..digits].parse::<u64>().ok()
+    });
+    let mut next = || numbers.next().flatten();
+    match (next(), next(), next()) {
+        (Some(major), Some(minor), Some(_)) => (major, minor) >= (2, 41),
+        _ => false,
+    }
+}
+
+/// `bufio.Reader`'s default buffer size.
+const READ_LINE_BUFFER: usize = 4096;
+
+/// `Checker.linesChanged`: the new-side lines of a unified diff, by file.
+///
+/// Kept to upstream's reading of a patch, which is looser than the format: any
+/// line starting with `+++ ` names a file, `\ No newline at end of file` counts
+/// as a line, and of a line that does not fit `bufio.Reader`'s buffer only the
+/// tail is seen, without its `+` or `-`. An `Err` is where upstream panics.
+fn lines_changed(patch: &[u8], changes: &mut HashMap<String, FileChanges>) -> Result<(), String> {
+    let mut file = String::new();
+    let mut line_no: i64 = 0;
+    let mut hunk_pos: i64 = 0;
+    let mut current: FileChanges = None;
+
+    let mut rest = patch;
+    while !rest.is_empty() {
+        // `ReadLine`, with the pieces it flags `isPrefix` skipped.
+        let window = &rest[..rest.len().min(READ_LINE_BUFFER)];
+        let line = match window.iter().position(|&b| b == b'\n') {
+            Some(end) => {
+                rest = &rest[end + 1..];
+                let line = &window[..end];
+                line.strip_suffix(b"\r").unwrap_or(line)
+            }
+            None if window.len() == READ_LINE_BUFFER => {
+                // A `\r` at the end is left for the next piece: it may belong
+                // to a `\r\n`.
+                let end = window.len() - usize::from(window.ends_with(b"\r"));
+                rest = &rest[end..];
+                continue;
+            }
+            None => {
+                rest = &[];
+                window
+            }
         };
-        let line = issue.line;
-        if line <= 0 {
-            // No line info: keep only under whole-files (handled above).
-            return false;
-        }
-        ranges.iter().any(|&(start, end)| line >= start && line <= end)
-    }
 
-    fn rel_path(&self, filename: &str) -> Option<String> {
-        let mut norm = filename.replace('\\', "/");
-        while let Some(stripped) = norm.strip_prefix("./") {
-            norm = stripped.to_string();
-        }
-        let path = Path::new(&norm);
-        let root = self.repo_root.as_path();
-        if let Ok(rel) = path.strip_prefix(root) {
-            let s = rel.to_string_lossy().replace('\\', "/");
-            if !s.is_empty() {
-                return Some(s);
+        line_no += 1;
+        hunk_pos += 1;
+
+        if line.starts_with(b"+++ ") && line.len() > 4 {
+            // `+++ b/` is six bytes.
+            let name = line
+                .get(6..)
+                .ok_or_else(|| format!("bad file header {:?}", String::from_utf8_lossy(line)))?;
+            if current.is_some() {
+                changes.insert(std::mem::take(&mut file), current.take());
             }
-        }
-        if path.is_relative() {
-            return Some(norm.trim_start_matches("./").to_string());
-        }
-        // Try canonicalize both sides.
-        if let (Ok(abs), Ok(root_abs)) = (path.canonicalize(), root.canonicalize()) {
-            if let Ok(rel) = abs.strip_prefix(&root_abs) {
-                let s = rel.to_string_lossy().replace('\\', "/");
-                if !s.is_empty() {
-                    return Some(s);
-                }
-            }
-        }
-        None
-    }
-}
-
-/// Build a [`DiffState`] from `spec`, or `None` when diff filtering is disabled.
-///
-/// On git/patch failure returns `Err` so the caller can warn and skip filtering
-/// (do not silently drop all issues).
-pub fn build_diff_state(spec: &DiffFilterSpec) -> Result<Option<DiffState>, String> {
-    if !spec.enabled() {
-        return Ok(None);
-    }
-
-    let cwd = std::env::current_dir().map_err(|e| format!("cwd: {e}"))?;
-    let repo_root = git_toplevel(&cwd)?;
-
-    // revgrep only collects untracked files when it derives the patch from git
-    // itself (`loadPatch` returns early when `Patch` is already set), so an
-    // explicit `new-from-patch` describes the change set on its own.
-    let from_patch_file = spec.new_from_patch.as_ref().is_some_and(|s| !s.is_empty());
-    let new_files = if from_patch_file {
-        HashSet::new()
-    } else {
-        git_untracked_files(&repo_root)?
-    };
-
-    let patch = if let Some(path) = spec.new_from_patch.as_ref().filter(|s| !s.is_empty()) {
-        std::fs::read_to_string(path).map_err(|e| format!("read new-from-patch {path}: {e}"))?
-    } else if let Some(ref_name) = spec
-        .new_from_merge_base
-        .as_ref()
-        .filter(|s| !s.is_empty())
-    {
-        let base = git_merge_base(&repo_root, ref_name)?;
-        git_diff_from(&repo_root, &base)?
-    } else if let Some(rev) = spec.new_from_rev.as_ref().filter(|s| !s.is_empty()) {
-        git_diff_from(&repo_root, rev)?
-    } else if spec.new {
-        // Working-tree changes (staged + unstaged), matching golangci `--new`.
-        let mut staged = git_diff_args(&repo_root, &["--cached"])?;
-        let unstaged = git_diff_args(&repo_root, &[])?;
-        if !staged.is_empty() && !unstaged.is_empty() && !staged.ends_with('\n') {
-            staged.push('\n');
-        }
-        staged.push_str(&unstaged);
-        staged
-    } else {
-        return Ok(None);
-    };
-
-    let mut state = DiffState {
-        repo_root,
-        whole_files: spec.whole_files,
-        lines: HashMap::new(),
-        changed_files: HashSet::new(),
-        new_files,
-    };
-    parse_unified_diff(&patch, &mut state);
-    Ok(Some(state))
-}
-
-/// Files git knows nothing about yet, repo-root-relative.
-///
-/// Port of the `git ls-files --others --exclude-standard` half of revgrep's
-/// `GitPatch`. Directories (trailing `/`) are dropped there because ls-files
-/// sometimes lists an ignored directory rather than its files; the same guard
-/// is kept here so a directory name can never shadow a real path.
-fn git_untracked_files(repo_root: &Path) -> Result<HashSet<String>, String> {
-    let out = Command::new("git")
-        .args(["ls-files", "--others", "--exclude-standard"])
-        .current_dir(repo_root)
-        .output()
-        .map_err(|e| format!("git ls-files: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git ls-files --others --exclude-standard failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(|l| l.replace('\\', "/"))
-        .filter(|l| !l.is_empty() && !l.ends_with('/'))
-        .collect())
-}
-
-fn git_toplevel(cwd: &Path) -> Result<PathBuf, String> {
-    let out = Command::new("git")
-        .args(["rev-parse", "--show-toplevel"])
-        .current_dir(cwd)
-        .output()
-        .map_err(|e| format!("git rev-parse --show-toplevel: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git rev-parse --show-toplevel failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if s.is_empty() {
-        return Err("empty git toplevel".into());
-    }
-    Ok(PathBuf::from(s))
-}
-
-fn git_merge_base(repo_root: &Path, reference: &str) -> Result<String, String> {
-    let out = Command::new("git")
-        .args(["merge-base", "HEAD", reference])
-        .current_dir(repo_root)
-        .output()
-        .map_err(|e| format!("git merge-base: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git merge-base HEAD {reference} failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if s.is_empty() {
-        return Err(format!("empty merge-base for {reference}"));
-    }
-    Ok(s)
-}
-
-fn git_diff_from(repo_root: &Path, rev: &str) -> Result<String, String> {
-    git_diff_args(repo_root, &[rev])
-}
-
-fn git_diff_args(repo_root: &Path, extra: &[&str]) -> Result<String, String> {
-    let mut args = vec!["diff", "--no-color", "--unified=0"];
-    args.extend_from_slice(extra);
-    args.extend_from_slice(&["--", "*.go", "go.mod", "go.sum"]);
-    let out = Command::new("git")
-        .args(&args)
-        .current_dir(repo_root)
-        .output()
-        .map_err(|e| format!("git diff: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "git diff failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-/// Parse a unified diff into `state` (new-side paths and line ranges).
-pub fn parse_unified_diff(patch: &str, state: &mut DiffState) {
-    let mut current: Option<String> = None;
-    for line in patch.lines() {
-        if let Some(path) = parse_diff_git_b_path(line) {
-            let norm = normalize_diff_path(&path);
-            state.changed_files.insert(norm.clone());
-            state.lines.entry(norm.clone()).or_default();
-            current = Some(norm);
-            continue;
-        }
-        if let Some(path) = parse_plus_plus_plus_path(line) {
-            let norm = normalize_diff_path(&path);
-            // Prefer +++ path when present (handles renames / /dev/null).
-            if norm != "/dev/null" {
-                state.changed_files.insert(norm.clone());
-                state.lines.entry(norm.clone()).or_default();
-                current = Some(norm);
-            } else {
-                current = None;
-            }
-            continue;
-        }
-        if let Some((start, count)) = parse_hunk_new_side(line) {
-            let Some(ref path) = current else {
-                continue;
-            };
-            if count == 0 {
-                // Pure deletion hunk — no new-side lines.
-                continue;
-            }
-            let end = start + count - 1;
-            state
-                .lines
-                .entry(path.clone())
-                .or_default()
-                .push((start, end));
+            file = String::from_utf8_lossy(name).into_owned();
+            line_no = 0;
+            hunk_pos = -1;
+            current = Some(HashMap::new());
+        } else if line.starts_with(b"@@ ") {
+            // `@@ -1 +2,4 @@`: the `2`.
+            line_no = String::from_utf8_lossy(line)
+                .split(' ')
+                .nth(2)
+                .and_then(|range| range.split(',').next()?.get(1..)?.parse::<i64>().ok())
+                .ok_or_else(|| format!("bad hunk header {:?}", String::from_utf8_lossy(line)))?
+                - 1;
+        } else if line.starts_with(b"-") {
+            line_no -= 1;
+        } else if line.starts_with(b"+") {
+            current.get_or_insert_default().entry(line_no).or_insert(hunk_pos);
         }
     }
-}
-
-fn normalize_diff_path(path: &str) -> String {
-    let p = path.replace('\\', "/");
-    // Strip `b/` prefix from `diff --git` / `+++ b/...`.
-    if let Some(rest) = p.strip_prefix("b/") {
-        return rest.to_string();
-    }
-    if let Some(rest) = p.strip_prefix("a/") {
-        return rest.to_string();
-    }
-    p
-}
-
-fn parse_diff_git_b_path(line: &str) -> Option<String> {
-    // diff --git a/foo.go b/foo.go
-    let rest = line.strip_prefix("diff --git ")?;
-    let mut parts = rest.split_whitespace();
-    let _a = parts.next()?;
-    let b = parts.next()?;
-    Some(b.to_string())
-}
-
-fn parse_plus_plus_plus_path(line: &str) -> Option<String> {
-    // +++ b/path\t…  or +++ /dev/null
-    let rest = line.strip_prefix("+++ ")?;
-    let path = rest.split('\t').next()?.trim();
-    if path.is_empty() {
-        return None;
-    }
-    Some(path.to_string())
-}
-
-/// Parse `@@ -old,oldcount +new,newcounter @@` → (new_start, new_count).
-fn parse_hunk_new_side(line: &str) -> Option<(i64, i64)> {
-    let rest = line.strip_prefix("@@ ")?;
-    let plus = rest.find('+')?;
-    let after_plus = &rest[plus + 1..];
-    let end = after_plus.find(' ').unwrap_or(after_plus.len());
-    let spec = &after_plus[..end];
-    // form: START or START,COUNT
-    let mut parts = spec.split(',');
-    let start: i64 = parts.next()?.parse().ok()?;
-    let count: i64 = match parts.next() {
-        Some(c) => c.parse().ok()?,
-        None => 1,
-    };
-    Some((start, count))
+    changes.insert(file, current);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use guff_analysis::Diagnostic;
 
-    fn issue(file: &str, line: i64) -> Issue {
-        Issue {
-            from_linter: "revive".into(),
-            analyzer: "revive".into(),
-            text: "x".into(),
-            severity: String::new(),
-            filename: file.into(),
-            line,
-            column: 1,
-            source_lines: None,
-            line_range: None,
-            fixes: Vec::new(),
-            diagnostic: Diagnostic::default(),
-        }
+    fn read(patch: &str) -> HashMap<String, FileChanges> {
+        let mut changes = HashMap::new();
+        lines_changed(patch.as_bytes(), &mut changes).unwrap();
+        changes
+    }
+
+    /// The changed lines of `file`, as (line, hunk position), sorted.
+    fn lines(patch: &str, file: &str) -> Vec<(i64, i64)> {
+        let mut v: Vec<_> = read(patch)[file].clone().unwrap().into_iter().collect();
+        v.sort_unstable();
+        v
     }
 
     #[test]
-    fn parse_hunk_ranges() {
-        let patch = "\
-diff --git a/pkg/a.go b/pkg/a.go
-index 111..222 100644
---- a/pkg/a.go
-+++ b/pkg/a.go
-@@ -10,0 +11,2 @@
-+line11
-+line12
-@@ -20 +22 @@
-+line22
-";
-        let mut state = DiffState {
-            repo_root: PathBuf::from("/repo"),
-            whole_files: false,
-            ..DiffState::default()
-        };
-        parse_unified_diff(patch, &mut state);
-        assert!(state.changed_files.contains("pkg/a.go"));
-        let ranges = state.lines.get("pkg/a.go").expect("ranges");
-        assert_eq!(ranges, &[(11, 12), (22, 22)]);
+    fn hunk_positions_count_from_the_first_hunk_header() {
+        let patch = "diff --git a/p/a.go b/p/a.go\nindex 111..222 100644\n--- a/p/a.go\n+++ b/p/a.go\n\
+                     @@ -1,3 +1,4 @@\n c\n+new\n c\n c\n@@ -20,2 +21,2 @@ func F() {\n-old\n+new\n c\n";
+        assert_eq!(lines(patch, "p/a.go"), [(2, 2), (21, 7)]);
     }
 
     #[test]
-    fn whole_files_keeps_any_line_in_changed_file() {
-        let mut state = DiffState {
-            repo_root: PathBuf::from("/repo"),
-            whole_files: true,
-            ..DiffState::default()
-        };
-        parse_unified_diff(
-            "diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n+hi\n",
-            &mut state,
-        );
-        assert!(state.keeps(&issue("/repo/x.go", 99)));
-        assert!(!state.keeps(&issue("/repo/other.go", 1)));
+    fn a_crlf_patch_names_the_same_files() {
+        let patch = "--- a/a.go\r\n+++ b/a.go\r\n@@ -1 +1 @@\r\n-x\r\n+y\r\n";
+        assert_eq!(lines(patch, "a.go"), [(1, 2)]);
     }
 
     #[test]
-    fn line_mode_requires_hunk_overlap() {
-        let mut state = DiffState {
-            repo_root: PathBuf::from("/repo"),
-            whole_files: false,
-            ..DiffState::default()
-        };
-        parse_unified_diff(
-            "diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -5,0 +6,1 @@\n+added\n",
-            &mut state,
-        );
-        assert!(state.keeps(&issue("/repo/x.go", 6)));
-        assert!(!state.keeps(&issue("/repo/x.go", 5)));
-        assert!(!state.keeps(&issue("/repo/x.go", 7)));
-    }
-
-    #[test]
-    fn relative_paths_match() {
-        let mut state = DiffState {
-            repo_root: PathBuf::from("/repo"),
-            whole_files: true,
-            ..DiffState::default()
-        };
-        parse_unified_diff(
-            "diff --git a/sub/y.go b/sub/y.go\n--- a/sub/y.go\n+++ b/sub/y.go\n@@ -1 +1 @@\n+z\n",
-            &mut state,
-        );
-        assert!(state.keeps(&issue("sub/y.go", 1)));
-        assert!(state.keeps(&issue("./sub/y.go", 1)));
-    }
-
-    #[test]
-    fn deletion_only_hunk_adds_file_but_no_lines() {
-        let mut state = DiffState {
-            repo_root: PathBuf::from("/repo"),
-            whole_files: false,
-            ..DiffState::default()
-        };
-        parse_unified_diff(
-            "diff --git a/z.go b/z.go\n--- a/z.go\n+++ b/z.go\n@@ -3,1 +2,0 @@\n-gone\n",
-            &mut state,
-        );
-        assert!(state.changed_files.contains("z.go"));
-        assert!(!state.keeps(&issue("/repo/z.go", 2)));
+    fn a_file_with_only_deletions_is_changed_without_new_lines() {
+        let patch = "--- a/z.go\n+++ b/z.go\n@@ -3,1 +2,0 @@\n-gone\n";
+        let mut state = DiffState { whole_files: false, changes: read(patch) };
+        assert_eq!(state.is_new("z.go", 2), None);
         state.whole_files = true;
-        assert!(state.keeps(&issue("/repo/z.go", 2)));
+        assert_eq!(state.is_new("z.go", 2), Some(2));
     }
 
-    /// Untracked files are new in their entirety — the whole point of
-    /// revgrep's `NewFiles`. Regression test for the 2026-08-17 report: with
-    /// `new-from-merge-base` set, guff reported *nothing* for a file that git
-    /// did not track yet, so any pre-commit flow that lints before `git add`
-    /// passed brand-new files with a clean exit code.
+    /// The marker is counted as a line, so what follows it is off by one.
     #[test]
-    fn untracked_file_is_new_in_line_mode() {
-        let mut state = DiffState {
-            repo_root: PathBuf::from("/repo"),
-            whole_files: false,
-            ..DiffState::default()
+    fn the_no_newline_marker_counts_as_a_line() {
+        let patch = "+++ b/a.go\n@@ -3 +3 @@\n-x\n\\ No newline at end of file\n+y\n";
+        assert_eq!(lines(patch, "a.go"), [(4, 3)]);
+    }
+
+    /// An added line longer than the reader's buffer is not seen as added, but
+    /// is counted.
+    #[test]
+    fn a_line_over_the_buffer_is_not_new() {
+        let patch = |n: usize| {
+            format!("+++ b/a.go\n@@ -0,0 +1,2 @@\n+{}\n+y\n", "x".repeat(n))
         };
-        state.new_files.insert("pkg/brand_new.go".into());
-        assert!(state.keeps(&issue("/repo/pkg/brand_new.go", 1)));
-        assert!(state.keeps(&issue("/repo/pkg/brand_new.go", 4242)));
-        assert!(state.keeps(&issue("pkg/brand_new.go", 7)));
-        assert!(!state.keeps(&issue("/repo/pkg/tracked.go", 1)));
+        // With its `+` and newline the first is exactly the buffer.
+        assert_eq!(lines(&patch(4094), "a.go"), [(1, 1), (2, 2)]);
+        assert_eq!(lines(&patch(4095), "a.go"), [(2, 2)]);
     }
 
     #[test]
-    fn untracked_file_is_new_under_whole_files() {
-        let mut state = DiffState {
-            repo_root: PathBuf::from("/repo"),
-            whole_files: true,
-            ..DiffState::default()
-        };
-        state.new_files.insert("pkg/brand_new.go".into());
-        assert!(state.keeps(&issue("/repo/pkg/brand_new.go", 99)));
-        assert!(!state.keeps(&issue("/repo/pkg/tracked.go", 99)));
-    }
-
-    /// revgrep seeds `NewFiles` first and lets the patch overwrite the entry,
-    /// so a path that is somehow in both is judged by its hunks.
-    #[test]
-    fn patch_wins_over_untracked_for_the_same_path() {
-        let mut state = DiffState {
-            repo_root: PathBuf::from("/repo"),
-            whole_files: false,
-            ..DiffState::default()
-        };
-        parse_unified_diff(
-            "diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -5,0 +6,1 @@\n+added\n",
-            &mut state,
-        );
-        state.new_files.insert("x.go".into());
-        assert!(state.keeps(&issue("/repo/x.go", 6)));
-        assert!(!state.keeps(&issue("/repo/x.go", 7)));
+    fn an_untracked_file_is_new_unless_the_patch_has_it() {
+        let mut changes = HashMap::from([("a.go".to_string(), None), ("b.go".to_string(), None)]);
+        lines_changed(b"+++ b/b.go\n@@ -5,0 +6 @@\n+x\n", &mut changes).unwrap();
+        let state = DiffState { whole_files: false, changes };
+        assert_eq!(state.is_new("a.go", 4242), Some(0));
+        assert_eq!(state.is_new("b.go", 6), Some(1));
+        assert_eq!(state.is_new("b.go", 7), None);
+        assert_eq!(state.is_new("c.go", 1), None);
     }
 
     #[test]
-    fn spec_enabled() {
-        assert!(!DiffFilterSpec::default().enabled());
-        assert!(DiffFilterSpec {
-            new: true,
-            ..Default::default()
+    fn a_malformed_header_is_an_error() {
+        for patch in ["+++ b\n", "+++ b/a.go\n@@ nonsense\n", "@@ -1 +x @@\n"] {
+            assert!(lines_changed(patch.as_bytes(), &mut HashMap::new()).is_err(), "{patch:?}");
         }
-        .enabled());
-        assert!(DiffFilterSpec {
-            new_from_merge_base: Some("origin/main".into()),
-            ..Default::default()
+    }
+
+    #[test]
+    fn default_prefix_needs_git_2_41() {
+        for (output, want) in [
+            ("git version 2.41.0\n", true),
+            ("git version 2.54.0 (Apple Git-157)\n", true),
+            ("git version 2.47.1.windows.2\n", true),
+            ("git version 3.0.0-rc1\n", true),
+            ("git version 2.40.9\n", false),
+            ("git version 1.99.0\n", false),
+            ("git version 2.45\n", false),
+            ("git version\n", false),
+            ("", false),
+        ] {
+            assert_eq!(has_default_prefix(output), want, "{output:?}");
         }
-        .enabled());
+    }
+
+    #[test]
+    fn whole_files_alone_does_not_enable_the_filter() {
+        assert!(!DiffFilterSpec { whole_files: true, ..Default::default() }.enabled());
+        assert!(DiffFilterSpec { new: true, ..Default::default() }.enabled());
+        assert!(DiffFilterSpec { patch: b"x".to_vec(), ..Default::default() }.enabled());
+        assert!(DiffFilterSpec { new_from_rev: "HEAD~".into(), ..Default::default() }.enabled());
     }
 }

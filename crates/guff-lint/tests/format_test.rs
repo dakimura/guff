@@ -34,6 +34,7 @@ fn sample_issue() -> Issue {
         column: 1,
         source_lines: None,
         line_range: None,
+        hunk_pos: 0,
         fixes: Vec::new(),
         diagnostic: Diagnostic {
             message: "Error return value is not checked".into(),

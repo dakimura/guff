@@ -470,6 +470,7 @@ mod tests {
             column: 2,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: "unchecked error".into(),
