@@ -1126,14 +1126,22 @@ impl Checker {
         // expected limit — one pass settles every case measured.
         for _ in 0..8 {
             let mut pending: Vec<(TypeId, TypeId, Vec<TypeId>)> = Vec::new();
-            for i in 1..=self.types.len() {
-                let id = TypeId::from_index(i);
+            debug_assert!(
+                self.types
+                    .instances_without_underlying()
+                    .eq((1..=self.types.len()).map(TypeId::from_index).filter(|&id| {
+                        matches!(self.types.get(id), crate::arena::TypeData::Named(n)
+                            if n.underlying().is_none() && n.is_instance())
+                    })),
+                "the arena lost track of a base instance without an underlying"
+            );
+            for id in self.types.instances_without_underlying() {
+                if self.ctxt.unexpanded.contains(&id) {
+                    continue;
+                }
                 let crate::arena::TypeData::Named(n) = self.types.get(id) else {
                     continue;
                 };
-                if n.underlying().is_some() || self.ctxt.unexpanded.contains(&id) {
-                    continue;
-                }
                 let Some(inst) = n.instance() else {
                     continue;
                 };
@@ -1353,5 +1361,108 @@ mod seed_persistence_tests {
         let err = WorkerOverlays::decode(&[0xff, 0x00, 0x01, 0x02])
             .expect_err("corrupt bytes must be rejected");
         assert!(!err.is_empty());
+    }
+}
+
+/// [`TypeArena::instances_without_underlying`] answers for the base from a
+/// list kept as the base grows; these compare it with a walk of every type
+/// over each way a base comes about.
+#[cfg(test)]
+mod open_instance_tests {
+    use super::{Checker, WorkerOverlays};
+    use crate::api::Config;
+    use crate::arena::{TypeArena, TypeData, TypeId};
+
+    /// Instances that lead to ever larger ones: the expansion is cut short, and
+    /// those it stops at keep no underlying.
+    const OPEN: &str = "package p\n\
+        type E[P any] struct{ next *E[[]P] }\n\
+        var e E[int]\n";
+    const OPEN_MAP: &str = "package p\n\
+        type M[K comparable, V any] struct{ next *M[K, map[K]V] }\n\
+        var m M[string, int]\n";
+    const CLOSED: &str = "package p\n\
+        type B[P any] struct{ v P }\n\
+        type S struct{ b B[int] }\n";
+
+    fn check(mut c: Checker, src: &str) -> Checker {
+        let fset = guff::FileSet::new();
+        let file = guff::parser::parse_file(&fset, "p.go", src.as_bytes(), guff::parser::Mode::NONE)
+            .expect("parse should succeed");
+        c.check_files(vec![file]);
+        c
+    }
+
+    fn walk(types: &TypeArena) -> Vec<TypeId> {
+        (1..=types.len())
+            .map(TypeId::from_index)
+            .filter(|&id| {
+                matches!(types.get(id), TypeData::Named(n)
+                    if n.underlying().is_none() && n.instance().is_some())
+            })
+            .collect()
+    }
+
+    fn listed(types: &TypeArena) -> Vec<TypeId> {
+        types.instances_without_underlying().collect()
+    }
+
+    fn overlay(c: Checker, path: &str) -> WorkerOverlays {
+        let pkg = c.pkg;
+        c.into_worker_overlays(path.to_string(), pkg)
+    }
+
+    #[test]
+    fn freezing_keeps_the_open_instances() {
+        for (src, open) in [(OPEN, true), (OPEN_MAP, true), (CLOSED, false)] {
+            let mut types = check(Checker::new(Config::default()), src).types;
+            let before = walk(&types);
+            assert_eq!(!before.is_empty(), open, "{src}");
+            assert_eq!(listed(&types), before);
+            types.freeze();
+            assert_eq!(listed(&types), before);
+            types.freeze();
+            assert_eq!(listed(&types), before, "a second freeze adds nothing");
+        }
+    }
+
+    #[test]
+    fn merged_waves_and_their_clones_list_what_a_walk_finds() {
+        let mut seed = Checker::new(Config::default()).capture_export_seed();
+        assert_eq!(listed(&seed.types), []);
+        let mut last = 0;
+        for wave in [[OPEN, CLOSED], [OPEN_MAP, OPEN]] {
+            let workers = wave
+                .iter()
+                .enumerate()
+                .map(|(i, src)| {
+                    let c = check(Checker::from_seed(&seed, Config::default()), src);
+                    assert_eq!(listed(&c.types), walk(&c.types));
+                    overlay(c, &format!("example.com/{i}"))
+                })
+                .collect();
+            seed.merge_wave(workers);
+            let open = walk(&seed.types);
+            assert!(open.len() > last, "each wave leaves some open");
+            assert_eq!(listed(&seed.types), open);
+            last = open.len();
+        }
+    }
+
+    /// Filling in a base instance happens in the reader's private patch: that
+    /// reader stops listing it, the others do not.
+    #[test]
+    fn an_instance_filled_in_by_a_patch_is_no_longer_listed() {
+        let mut c = check(Checker::new(Config::default()), OPEN);
+        let int = c.typ[crate::basic::BasicKind::Int as usize];
+        c.types.freeze();
+        let open = walk(&c.types);
+        let mut child = c.types.shared_clone();
+        crate::named::set_underlying(&mut child, open[0], int);
+        assert_eq!(listed(&child), open[1..]);
+        assert_eq!(listed(&child), walk(&child));
+        assert_eq!(listed(&c.types), open);
+        child.freeze();
+        assert_eq!(listed(&child), open[1..]);
     }
 }

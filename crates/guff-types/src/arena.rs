@@ -143,6 +143,16 @@ pub struct TypeArena {
     /// `Arc` for the same reason as [`Layered::overlay`] — see V1-1 there. A
     /// scratch clone that asks a question without interning never touches it.
     intern_overlay: Arc<HashMap<InternKey, TypeId>>,
+    /// The base elements that were instances without an underlying when they
+    /// entered the base, in id order. A superset of those that still are: a
+    /// private patch may have filled one in, and nothing takes an underlying
+    /// away again. Read through [`TypeArena::instances_without_underlying`].
+    base_open_instances: Arc<Vec<TypeId>>,
+}
+
+/// Is `t` an instance whose underlying was not filled in?
+fn is_open_instance(t: &TypeData) -> bool {
+    matches!(t, TypeData::Named(n) if n.underlying().is_none() && n.is_instance())
 }
 
 /// Storage for all Go objects (variables, functions, type names, etc.).
@@ -780,6 +790,16 @@ impl TypeArena {
     /// Fold appended types into the shared base so this arena can be shared
     /// read-only across packages (see [`TypeArena::shared_clone`]).
     pub fn freeze(&mut self) {
+        let (base, overlay) = self.types.parts();
+        let start = base.len();
+        let open: Vec<TypeId> = (start..)
+            .zip(overlay)
+            .filter(|(_, t)| is_open_instance(t))
+            .map(|(i, _)| TypeId::from_index(i + 1))
+            .collect();
+        if !open.is_empty() {
+            Arc::make_mut(&mut self.base_open_instances).extend(open);
+        }
         self.types.freeze();
         if !self.intern_overlay.is_empty() {
             let base = Arc::make_mut(&mut self.intern_base);
@@ -795,7 +815,24 @@ impl TypeArena {
             types: self.types.shared_clone(),
             intern_base: Arc::clone(&self.intern_base),
             intern_overlay: Arc::new(HashMap::default()),
+            base_open_instances: Arc::clone(&self.base_open_instances),
         }
+    }
+
+    /// Every instance that has no underlying, in id order.
+    ///
+    /// The base is not walked: it holds every type of every dependency
+    /// (hundreds of thousands), it is the same for each package checked over
+    /// it, and only a handful of its elements qualify
+    /// (docs/PERF_TASKS_V9.md §V9-128).
+    pub(crate) fn instances_without_underlying(&self) -> impl Iterator<Item = TypeId> + '_ {
+        let (base, _) = self.types.parts();
+        let overlay = base.len() + 1..=self.len();
+        self.base_open_instances
+            .iter()
+            .copied()
+            .chain(overlay.map(TypeId::from_index))
+            .filter(|&id| is_open_instance(self.get(id)))
     }
 
     /// Overlay length — this worker's own allocations (R25).
@@ -819,8 +856,11 @@ impl TypeArena {
         let intern = Arc::make_mut(&mut self.intern_base);
         for i in start..self.types.len() {
             let id = TypeId::from_index(i + 1);
-            if let Some(key) = InternKey::from_data(self.types.get(i)) {
+            let data = self.types.get(i);
+            if let Some(key) = InternKey::from_data(data) {
                 intern.entry(key).or_insert(id);
+            } else if is_open_instance(data) {
+                Arc::make_mut(&mut self.base_open_instances).push(id);
             }
         }
     }

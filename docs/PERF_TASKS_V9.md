@@ -4611,6 +4611,35 @@ native の goimports は、module cache を探さないと決められないフ�
 
 **同一性を速く測るには**: `GOMODCACHE` を空のディレクトリに、`GOPROXY=off` にして goimports だけを有効にすると、走査がなくなり 127 repo × 2 バイナリが 2 分半で終わります。import を追加する形はこの方法では測れないので、実際の cache で scratch module を別に測りました（追加・追加＋削除・CRLF・末尾改行なし・cgo・generated、main と一致）。
 
+### V9-128 — 未解決の instance を探すのに、依存の型を全部走査しない（**完了 / 2026-12-27。nomad の repo config で cold の wall −19%・hit −11%、prometheus の cold −14%**）
+
+`Checker::resolve_deferred_instances` は、underlying がまだ無い generic の instance を探すために、`1..=types.len()` を毎回全部見ていました。この範囲には、全パッケージで共有する seed の base も入ります（datadog-agent で最大 188 万型、argo-cd で 62 万型）。seed を作る側も含めてパッケージの型検査のたびに通るので、「型の総数 × パッケージ数」の費用でした（argo-cd で 3,664 回）。V9 が何度か「`check_files` の self 6〜7% は inline の塊」としていた箇所の、少なくとも nomad での中身がこれです。
+
+該当する要素は、overlay も含めた arena 全体で**最大 13 個**です（corpus 125 repo。全 127 のうち docker-cli と pulumi は load に失敗して型検査まで進まない）。
+
+**直し方**: `TypeArena` が、該当する base の id を昇順の列（`base_open_instances`）で持ちます。base が増えるのは `freeze` と `extend_base` だけなので、その時に追加分だけを調べて足します。`extend_base` は intern のために追加分をもともと 1 回走査しています。`shared_clone` では `Arc` を共有します。
+
+- 列は「base に入った時点で該当したもの」で、読むときに現在の値（private patch 込み）で判定し直します。underlying が `Some` から `None` に戻る経路は無いので、余分に持つことはあっても漏れません。
+- 「overlay だけを見る」にはしていません。展開を打ち切られて base に残った instance は、今は別パッケージの checker が展開し直しています。飛ばすと挙動が変わりえます。
+- overlay（そのパッケージ自身の型）は、これまでどおり全部見ます。`Layered::get` には触れていません。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。repo config・`--no-cache`。cold は `GUFF_SEED_PERSIST=0`、hit は保存済みの seed を使う run）:
+
+| 条件 | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| nomad（cold） | 64.94G → 54.46G（−16.1%） | −21.7% | 5.96s → 4.82s | 1.45s → 1.17s（−19%） | −0.1% |
+| nomad（hit） | 39.97G → 36.95G（−7.5%） | −10.7% | 4.34s → 3.96s | 0.79s → 0.70s（−11%） | −0.3% |
+| prometheus（cold） | 82.05G → 72.84G（−11.2%） | −11.4% | 9.95s → 8.73s | 2.13s → 1.84s（−14%） | 0.0% |
+| prometheus（hit） | 53.61G → 51.79G（−3.4%） | −3.0% | 7.59s → 7.28s | 1.37s → 1.30s（−5%） | −0.5% |
+| weaviate（cold） | 181.52G → 160.94G（−11.3%） | −12.1% | 22.55s → 19.51s | 4.99s → 4.30s（−14%） | +0.1% |
+| gitea（cold） | 118.44G → 108.92G（−8.0%） | −8.3% | 12.66s → 11.72s | 3.08s → 2.86s（−7%） | +0.1% |
+| podman（cold） | 30.60G → 27.72G（−9.4%） | −7.2% | 4.53s → 4.36s | 1.03s → 0.98s（−4%） | +1.9% |
+| podman（hit） | 18.29G → 17.67G（−3.4%） | −3.0% | 3.88s → 3.83s | 0.75s → 0.73s（−2%） | +0.8% |
+
+**同一性**: 旧走査と新しい列挙を両方呼んで id の列を比べる一時ビルドを corpus 125 repo に流し、228,717 回の呼び出しで不一致は 0 でした。同じ実行で、standard の 5 linter（`uniq-by-line: false`）の出力 33.5 万行も main と一致しています。debug ビルドでは同じ比較を `debug_assert!` で毎回行います。単体テストは、`freeze`・`merge_wave`（2 wave）・patch の 3 経路です。
+
+**次の候補（未着手）**: nomad の `is_generated_bytes`（seed hit で CPU の約 5.6%、下調べの profile）。`code::is_generated` 系が呼ばれるたびに、ファイル全体を行ごとに調べ直している可能性があります。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
