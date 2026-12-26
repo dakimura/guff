@@ -46,6 +46,15 @@ impl Const {
         Self::new(None, typ)
     }
 
+    /// The constant as an `int64`, or `None` when it has no value. Go converts
+    /// with `constant.ToInt` first: an untyped operand keeps the value it was
+    /// written with, so in `make([]int, 0, (4.0))` the constant of type `int`
+    /// holds a `Float`. (Go: `(*Const).Int64`)
+    pub fn int64(&self) -> Option<i64> {
+        let val = self.val.as_ref()?;
+        Some(guff_constant::int64_val(&guff_constant::to_int(val.clone())).0)
+    }
+
     /// Whether this constant has no value: it is nil, or the zero of a type that
     /// has no nil (a struct, an array). go/ssa's `IsNil` tells them apart with
     /// [`nillable`](crate::typeset::nillable), which needs the type arena.

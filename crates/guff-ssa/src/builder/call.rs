@@ -536,14 +536,7 @@ impl<'a> Builder<'a> {
                 // gosec's G407 (and its byte-range analysis) reads exactly
                 // that shape.
                 if let Some(Value::Const(cid)) = cap {
-                    let m = self
-                        .prog
-                        .constants
-                        .get(cid)
-                        .val
-                        .as_ref()
-                        .map(|v| guff_constant::int64_val(v).0)
-                        .unwrap_or(0);
+                    let m = self.prog.constants.get(cid).int64().unwrap_or(0);
                     let elem = guff_types::slice_elem(&self.prog.type_arena, u);
                     let at = guff_types::new_array(&mut self.prog.type_arena, elem, m);
                     let fid = self.func_id;

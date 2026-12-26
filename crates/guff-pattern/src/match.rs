@@ -415,6 +415,11 @@ impl<'a> Matcher<'a> {
                 self.go(&p.list, V::Exprs(&n.list))?;
                 self.go(&p.body, V::Stmts(&n.body))?;
             }
+            (Node::BranchStmt(p), NodeRef::BranchStmt(n)) => {
+                self.go(&p.tok, V::Token(n.tok))?;
+                let label = n.label.as_ref();
+                self.go(&p.label, label.map_or(V::Nil, |l| V::Node(NodeRef::Ident(l))))?;
+            }
             // DEFERRED: declarations and type expressions; no pattern in use
             // names one.
             _ => return None,

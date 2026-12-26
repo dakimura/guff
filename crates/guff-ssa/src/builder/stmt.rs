@@ -2551,15 +2551,11 @@ impl<'a> Builder<'a> {
     fn const_int64(&self, v: crate::value::Value) -> i64 {
         match v {
             crate::value::Value::Const(id) => {
-                let cv = self
-                    .prog
+                self.prog
                     .constants
                     .get(id)
-                    .val
-                    .as_ref()
-                    .expect("composite literal index key is not a constant");
-                let (i, _exact) = guff_constant::int64_val(cv);
-                i
+                    .int64()
+                    .expect("composite literal index key is not a constant")
             }
             _ => panic!("composite literal index key did not fold to a constant"),
         }

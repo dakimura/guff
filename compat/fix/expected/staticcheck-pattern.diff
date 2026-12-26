@@ -384,6 +384,308 @@
  	if _, ok := m[k]; ok {
  		m[k]++
  	} else if v > 0 {
+--- a/lifts/lifts.go
++++ b/lifts/lifts.go
+@@ -8,45 +8,30 @@
+ type V struct{ b bool }
+ 
+ func loops(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	for {
+-		if a {
+-			break
++	for !a {
++
++		n++
++	}
++	for !a {
++		{
++
+ 		}
+ 		n++
+ 	}
+-	for {
+-		{
+-			if a {
+-				break
+-			}
+-		}
++	for !a {
++
+ 		n++
+ 	}
+-	for {
+-		if a {
+-			{
+-				break
+-			}
+-		}
++	for !a {
++
+ 		n++
+ 	}
+-	for {
+-		if a {
+-			break
+-		} else {
+-		}
++	for !a {
++
+ 		n++
+ 	}
+-	for {
+-		if ((a)) {
+-			break
+-		}
+-		n++
+-	}
+-	for {
+-		if <-c {
+-			break
+-		}
++	for !<-c {
++
+ 		n++
+ 	}
+ 	for {
+@@ -85,11 +70,8 @@
+ 		}
+ 		n++
+ 	}
+-	for {
++	for !a {
+ 
+-		if a {
+-			break
+-		}
+ 		n++
+ 	}
+ 	for {
+@@ -99,20 +81,14 @@
+ 		}
+ 		n++
+ 	}
+-	for {
+-		if a && !b || n > 1 {
+-			break
+-		}
++	for (!a || b) && n <= 1 {
++
+ 		n++
+ 	}
+-	for {
++	for n != 1 {
+ 		{
+ 			{
+-				if n == 1 {
+-					{
+-						break
+-					}
+-				}
++
+ 			}
+ 		}
+ 		n++
+@@ -120,16 +96,12 @@
+ }
+ 
+ func loopAlone(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	for {
+-		if a {
+-			break
+-		}
++	for !a {
++
+ 	}
+-	for {
++	for !a {
+ 		{
+-			if a {
+-				break
+-			}
++
+ 		}
+ 	}
+ 	for {
+@@ -142,10 +114,8 @@
+ 			}
+ 		}
+ 	}
+-	for {
+-		if a {
+-			break
+-		}
++	for !a {
++
+ 	}
+ 	for b {
+ 		if a {
+@@ -182,11 +152,9 @@
+ 			}
+ 		}
+ 	}
+-	for {
++	for !a {
+ 	N:
+-		if a {
+-			break
+-		}
++
+ 		if b {
+ 			goto N
+ 		}
+@@ -194,71 +162,50 @@
+ }
+ 
+ func merge0(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := false
+-	if a {
+-		x = true
+-	}
++	x := a
++
+ 	_ = x
+ }
+ 
+ func merge1(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := true
+-	if a {
+-		x = false
+-	}
++	x := !a
++
+ 	_ = x
+ }
+ 
+ func merge2(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := (false)
+-	if a {
+-		x = (true)
+-	}
++	x := (a)
++
+ 	_ = x
+ }
+ 
+ func merge3(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := false
+-	if a {
+-		(x) = true
+-	}
++	x := a
++
+ 	_ = x
+ }
+ 
+ func merge4(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := true
+-	if (n > 1) {
+-		x = false
+-	}
++	x := !(n > 1)
++
+ 	_ = x
+ }
+ 
+ func merge5(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := false
+-	{
+-		if a {
+-			x = true
+-		}
+-	}
++	x := a
++
+ 	_ = x
+ }
+ 
+ func merge6(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := false
+-	if a {
+-		{
+-			x = true
+-		}
+-	}
++	x := a
++
+ 	_ = x
+ }
+ 
+ func merge7(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := false
+-	if a {
+-		x = true
+-	} else {
+-	}
++	x := a
++
+ 	_ = x
+ }
+ 
+@@ -314,18 +261,14 @@
+ }
+ 
+ func merge14(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := true
+-	if <-c {
+-		x = false
+-	}
++	x := !<-c
++
+ 	_ = x
+ }
+ 
+ func merge15(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+-	x := true
+-	if !a {
+-		x = false
+-	}
++	x := !!a
++
+ 	_ = x
+ }
+ 
+@@ -361,10 +304,8 @@
+ 	}
+ 	n++
+ L:
+-	x := false
+-	if a {
+-		x = true
+-	}
++	x := a
++
+ 	_ = x
+ 	y := false
+ 	goto M
+@@ -373,11 +314,8 @@
+ 		y = true
+ 	}
+ 	_ = y
+-	z := false
+-N:
+-	if a {
+-		z = true
+-	}
++	z := a
++
+ 	if z {
+ 		goto N
+ 	}
+@@ -398,12 +336,8 @@
+ 
+ func mergeLit(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) {
+ 	_ = func() {
+-		x := false
+-		{
+-			if a {
+-				x = true
+-			}
+-		}
++		x := a
++
+ 		_ = x
+ 	}
+ 	if b {
 --- a/loops/loops.go
 +++ b/loops/loops.go
 @@ -8,99 +8,47 @@
@@ -633,3 +935,58 @@
 -	}
 +	copy(s[:n], s[off:])
  }
+--- a/tails/tails.go
++++ b/tails/tails.go
+@@ -45,7 +45,7 @@
+ 	if a {
+ 		return true
+ 	} else {
+-		;
++
+ 	}
+ 	return false
+ }
+@@ -166,7 +166,7 @@
+ 	if b {
+ 		n++
+ 	}
+-	;
++
+ 	if a {
+ 		return true
+ 	}
+@@ -188,7 +188,7 @@
+ }
+ 
+ func parens(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) bool {
+-	if ((a)) {
++	if a {
+ 		return (true)
+ 	}
+ 	return (false)
+@@ -347,7 +347,7 @@
+ }
+ 
+ func negate6(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) bool {
+-	if (*p) {
++	if *p {
+ 		return false
+ 	}
+ 	return true
+@@ -501,14 +501,14 @@
+ }
+ 
+ func negate28(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) bool {
+-	if ((n > 0)) {
++	if n > 0 {
+ 		return false
+ 	}
+ 	return true
+ }
+ 
+ func negate29(a, b bool, n int, s []int, p *bool, m []bool, v V, t any, c chan bool, f func() bool) bool {
+-	if !(a && b) {
++	if !a || !b {
+ 		return false
+ 	}
+ 	return true

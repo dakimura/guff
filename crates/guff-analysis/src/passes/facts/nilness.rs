@@ -994,9 +994,11 @@ impl Nil<'_, '_> {
                     let check_bound = |b: Option<Value>| -> bool {
                         let Some(Value::Const(k)) = b else { return false };
                         match &prog.constants.get(k).val {
-                            // `kv, ok := constant.Int64Val(k.Value); !ok || kv != 0`.
+                            // `kv, ok := constant.Int64Val(k.Value); !ok || kv != 0`,
+                            // which panics on the `Float` that `s[(1.0):]` holds.
                             Some(val) => {
-                                let (n, ok) = guff_constant::int64_val(val);
+                                let (n, ok) =
+                                    guff_constant::int64_val(&guff_constant::to_int(val.clone()));
                                 !ok || n != 0
                             }
                             None => false,

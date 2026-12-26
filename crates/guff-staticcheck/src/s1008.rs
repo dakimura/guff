@@ -4,48 +4,36 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{BinaryExpr, BlockStmt, Comment, CommentGroup, Expr, IfStmt, ReturnStmt, Stmt};
+use guff::ast::{BlockStmt, Comment, CommentGroup, Expr, Stmt};
 use guff::commentmap::{new_comment_map, CommentMap};
 use guff::parser::{parse_file, PARSE_COMMENTS};
 use guff::position::FileSet;
 use guff::node_mask;
 use guff::token::Token;
-use guff::walk::NodeRef;
-use guff_analysis::code::predeclared_bool_ident;
+use guff::walk::{stmt_ref, NodeRef};
+use guff_analysis::code::{is_call_to_any, is_integer_literal};
 use guff_analysis::passes::inspect;
-use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
-use guff_constant::{int64_val, Kind};
+use guff_analysis::{match_pattern, match_pos, AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use guff_pattern::{must_parse, Pattern};
 
+use crate::astutil::{not, paren};
 use crate::render::render_expr;
 
-/// honnef's `pattern.match` unwraps `*ast.ParenExpr` on **both** sides before
-/// comparing, so every metavariable a pattern binds is bound to the unwrapped
-/// node. For S1008 that shows up three times over: `if (b == true)` still
-/// reaches the operator switch (`cond` is the `BinaryExpr`, not the paren),
-/// `return (true)` still matches `(Builtin (Or "true" "false"))`, and the
-/// rendered message says `b == true` rather than `(b == true)`.
-///
-/// This is the exact opposite of the revive rules in the same session, where
-/// upstream uses plain type assertions and guff had to *stop* unwrapping. The
-/// policy is per-linter and has to be read off the upstream matcher each time:
-/// honnef is pattern-based and always unwraps, revive asserts and never does.
-/// (compat/fuzz.py, COMPAT-HARDENING Phase 6.)
-fn unparen(e: &Expr) -> &Expr {
-    let mut cur = e;
-    while let Expr::ParenExpr(p) = cur {
-        cur = &p.x;
-    }
-    cur
+static IF_PAT: OnceLock<Pattern> = OnceLock::new();
+static RET_PAT: OnceLock<Pattern> = OnceLock::new();
+
+/// `checkIfReturnQIf`.
+fn if_pat() -> &'static Pattern {
+    IF_PAT.get_or_init(|| {
+        must_parse(
+            r#"(IfStmt nil cond [(ReturnStmt [ret@(Builtin (Or "true" "false"))])] nil)"#,
+        )
+    })
 }
 
-fn is_comparison_if_cond(cond: &Expr) -> bool {
-    let Expr::BinaryExpr(BinaryExpr { op, .. }) = cond else {
-        return true;
-    };
-    matches!(
-        *op,
-        Token::EQL | Token::LSS | Token::GTR | Token::NEQ | Token::LEQ | Token::GEQ
-    )
+/// `checkIfReturnQRet`.
+fn ret_pat() -> &'static Pattern {
+    RET_PAT.get_or_init(|| must_parse(r#"(ReturnStmt [ret@(Builtin (Or "true" "false"))])"#))
 }
 
 /// The file's comments, with positions in `pass.fset()`.
@@ -143,36 +131,13 @@ fn has_comments(cm: &CommentMap<'_>, n: NodeRef<'_>) -> bool {
     let filtered = cm.filter(n);
     for group in filtered.comments() {
         for cmt in &group.list {
-            if cmt.text.contains("//@ diag") {
+            if cmt.text.starts_with("//@ diag") {
                 continue;
             }
             return true;
         }
     }
     false
-}
-
-fn is_zero_int(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let info = match pass.types_info() {
-        Some(i) => i,
-        None => return false,
-    };
-    let tav = match info.types.get(&expr.id()) {
-        Some(t) => t,
-        None => return false,
-    };
-    let val = match tav.val.as_ref() {
-        Some(v) if v.kind() == Kind::Int => v,
-        _ => return false,
-    };
-    int64_val(val) == (0, true)
-}
-
-fn is_len_cap_copy_call(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let Expr::CallExpr(call) = expr else {
-        return false;
-    };
-    guff_analysis::code::is_call_to_any(pass, call, &["len", "cap", "copy"])
 }
 
 fn negate(pass: &Pass<'_>, expr: &Expr) -> Expr {
@@ -182,133 +147,87 @@ fn negate(pass: &Pass<'_>, expr: &Expr) -> Expr {
             out.op = match b.op {
                 Token::EQL => Token::NEQ,
                 Token::LSS => Token::GEQ,
-                Token::GTR => {
-                    if is_len_cap_copy_call(pass, &b.x) && is_zero_int(pass, &b.y) {
+                // Some builtins never return negative ints; "len(x) <= 0"
+                // should be "len(x) == 0".
+                Token::GTR => match &*b.x {
+                    Expr::CallExpr(call)
+                        if is_call_to_any(pass, call, &["len", "cap", "copy"])
+                            && is_integer_literal(pass, &b.y, 0) =>
+                    {
                         Token::EQL
-                    } else {
-                        Token::LEQ
                     }
-                }
+                    _ => Token::LEQ,
+                },
                 Token::NEQ => Token::EQL,
                 Token::LEQ => Token::GTR,
                 Token::GEQ => Token::LSS,
-                _ => {
-                    return Expr::UnaryExpr(guff::ast::UnaryExpr {
-                        op_pos: Default::default(),
-                        op: Token::NOT,
-                        x: Box::new(Expr::ParenExpr(guff::ast::ParenExpr {
-                            lparen: Default::default(),
-                            x: Box::new(expr.clone()),
-                            rparen: Default::default(),
-                            id: 0,
-                        })),
-                        id: 0,
-                    });
-                }
+                op => op,
             };
             Expr::BinaryExpr(out)
         }
-        Expr::Ident(_) | Expr::CallExpr(_) | Expr::IndexExpr(_) | Expr::StarExpr(_) => {
-            Expr::UnaryExpr(guff::ast::UnaryExpr {
-                op_pos: Default::default(),
-                op: Token::NOT,
-                x: Box::new(expr.clone()),
-                id: 0,
-            })
-        }
-        Expr::UnaryExpr(u) if u.op == Token::NOT => *u.x.clone(),
-        other => Expr::UnaryExpr(guff::ast::UnaryExpr {
-            op_pos: Default::default(),
-            op: Token::NOT,
-            x: Box::new(Expr::ParenExpr(guff::ast::ParenExpr {
-                lparen: Default::default(),
-                x: Box::new(other.clone()),
-                rparen: Default::default(),
-                id: 0,
-            })),
-            id: 0,
-        }),
+        Expr::UnaryExpr(u) if u.op == Token::NOT => (*u.x).clone(),
+        Expr::Ident(_)
+        | Expr::CallExpr(_)
+        | Expr::IndexExpr(_)
+        | Expr::StarExpr(_)
+        | Expr::UnaryExpr(_) => not(expr.clone()),
+        other => not(paren(other.clone())),
     }
 }
 
 /// `cm` is `None` during the structural pre-pass, which asks only whether this
 /// file contains the shape at all — see [`run`]. Everything above the comment
 /// test is pure AST and answers identically either way.
-fn check_if_return(
-    pass: &Pass<'_>,
-    if_: &IfStmt,
-    ret2: &ReturnStmt,
-    cm: Option<&CommentMap<'_>>,
-) -> Option<String> {
-    if if_.init.is_some() || if_.else_.is_some() {
-        return None;
-    }
-    if if_.body.list.len() != 1 {
-        return None;
-    }
-    let Stmt::ReturnStmt(ret1) = &if_.body.list[0] else {
-        return None;
-    };
-    if ret1.results.len() != 1 || ret2.results.len() != 1 {
-        return None;
-    }
-    let Expr::Ident(id1) = unparen(&ret1.results[0]) else {
-        return None;
-    };
-    let Expr::Ident(id2) = unparen(&ret2.results[0]) else {
-        return None;
-    };
-    let val1 = predeclared_bool_ident(pass, id1)?;
-    let val2 = predeclared_bool_ident(pass, id2)?;
-    if val1 == val2 {
-        return None;
-    }
-    if !is_comparison_if_cond(unparen(&if_.cond)) {
-        return None;
-    }
-
-    if let Some(cm) = cm {
-        let n1 = NodeRef::IfStmt(if_);
-        let n2 = NodeRef::ReturnStmt(ret2);
-        if has_comments(cm, n1) || has_comments(cm, n2) {
-            return None;
-        }
-    }
-
-    let orig_cond = unparen(&if_.cond);
-    let cond = if val1 {
-        orig_cond.clone()
-    } else {
-        negate(pass, orig_cond)
-    };
-    let simplified = render_expr(pass, &cond);
-    let orig = render_expr(pass, orig_cond);
-    Some(format!(
-        "should use 'return {simplified}' instead of 'if {orig} {{ return {} }}; return {}'",
-        id1.name, id2.name
-    ))
-}
-
 fn check_block(
     pass: &Pass<'_>,
     block: &BlockStmt,
     cm: Option<&CommentMap<'_>>,
 ) -> Option<(u32, String)> {
-    let l = block.list.len();
-    if l < 2 {
-        return None;
-    }
-    if l >= 3 && matches!(block.list[l - 3], Stmt::IfStmt(_)) {
-        return None;
-    }
-    let Stmt::IfStmt(if_) = &block.list[l - 2] else {
+    let [before @ .., n1, n2] = block.list.as_slice() else {
         return None;
     };
-    let Stmt::ReturnStmt(ret2) = &block.list[l - 1] else {
+    // A series of if statements. A plain type assertion: unlike the patterns,
+    // it does not look through a label or a block.
+    if matches!(before.last(), Some(Stmt::IfStmt(_))) {
         return None;
+    }
+    // Matched as statements and commented and reported as such: `n1` may be the
+    // block or the label around the `if`.
+    let (n1, n2) = (stmt_ref(n1), stmt_ref(n2));
+    let m1 = match_pattern(pass, if_pat(), n1)?;
+    let m2 = match_pattern(pass, ret_pat(), n2)?;
+    let cond = m1.state.get("cond")?.as_expr()?;
+    if let Expr::BinaryExpr(b) = cond {
+        if !matches!(
+            b.op,
+            Token::EQL | Token::LSS | Token::GTR | Token::NEQ | Token::LEQ | Token::GEQ
+        ) {
+            return None;
+        }
+    }
+    let ret1 = &m1.state.get("ret")?.as_ident()?.name;
+    let ret2 = &m2.state.get("ret")?.as_ident()?.name;
+    if ret1 == ret2 {
+        return None;
+    }
+    if let Some(cm) = cm {
+        if has_comments(cm, n1) || has_comments(cm, n2) {
+            return None;
+        }
+    }
+
+    let orig = render_expr(pass, cond);
+    let simplified = if ret1 == "false" {
+        render_expr(pass, &negate(pass, cond))
+    } else {
+        orig.clone()
     };
-    check_if_return(pass, if_, ret2, cm)
-        .map(|msg| (if_.if_.0 as u32, msg))
+    Some((
+        match_pos(n1),
+        format!(
+            "should use 'return {simplified}' instead of 'if {orig} {{ return {ret1} }}; return {ret2}'"
+        ),
+    ))
 }
 
 /// `report.FilterGenerated`, which upstream passes to each `report.Report`:

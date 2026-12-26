@@ -10,3 +10,6 @@ noimport/noimport.go  crates/guff-staticcheck/tests/testdata/pattern/noimport.go
 blank/blank.go  crates/guff-staticcheck/tests/testdata/pattern/blank.go
 loops/loops.go  crates/guff-staticcheck/tests/testdata/pattern/loops.go
 aliases/aliases.go  crates/guff-staticcheck/tests/testdata/pattern/aliases.go
+tails/tails.go  crates/guff-staticcheck/tests/testdata/pattern/tails.go
+lifts/lifts.go  crates/guff-staticcheck/tests/testdata/pattern/lifts.go
+floatsizes/floatsizes.go  crates/guff-staticcheck/tests/testdata/pattern/floatsizes.go

@@ -15,54 +15,25 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{ForStmt, Stmt};
-use guff::node_mask;
-use guff::token::Token;
-use guff::walk::NodeRef;
+use guff::commentmap::{node_end, node_pos};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
-    AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
+    matches, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
+use guff_pattern::{must_parse, Pattern};
 
-use crate::astutil::{negate_de_morgan, unparen};
+use crate::astutil::negate_de_morgan;
 use crate::render::render_expr;
 
-fn is_break_only(body: &guff::ast::BlockStmt) -> bool {
-    if body.list.len() != 1 {
-        return false;
-    }
-    matches!(
-        &body.list[0],
-        Stmt::BranchStmt(b) if b.tok == Token::BREAK && b.label.is_none()
-    )
-}
+static PAT: OnceLock<Pattern> = OnceLock::new();
 
-fn check_for(pass: &Pass<'_>, for_stmt: &ForStmt, pending: &mut Vec<(u32, u32, u32, String)>) {
-    if for_stmt.init.is_some() || for_stmt.cond.is_some() || for_stmt.post.is_some() {
-        return;
-    }
-    if for_stmt.body.list.is_empty() {
-        return;
-    }
-    let if_stmt = &for_stmt.body.list[0];
-    let Stmt::IfStmt(if_) = if_stmt else {
-        return;
-    };
-    if if_.init.is_some() || if_.else_.is_some() {
-        return;
-    }
-    if !is_break_only(&if_.body) {
-        return;
-    }
-    let negated = render_expr(pass, &negate_de_morgan(unparen(&if_.cond), false));
-    // Insert after `for` (3 bytes).
-    let insert_pos = for_stmt.for_.0 as u32 + 3;
-    pending.push((
-        if_stmt.pos().0 as u32,
-        if_stmt.end().0 as u32,
-        insert_pos,
-        format!(" {negated}"),
-    ));
+/// `checkForLoopIfBreak`.
+fn pat() -> &'static Pattern {
+    PAT.get_or_init(|| {
+        must_parse(
+            r#"(ForStmt nil nil nil if@(IfStmt nil cond (BranchStmt "BREAK" nil) nil):_)"#,
+        )
+    })
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -72,11 +43,22 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .clone();
 
     let mut pending: Vec<(u32, u32, u32, String)> = Vec::new();
-    inspect.preorder_typed(node_mask!(ForStmt), pass.files(), |node| {
-        let NodeRef::ForStmt(for_stmt) = node else {
-            return;
+    matches(pass, &inspect, pat(), |node, m| {
+        let bound = |name| m.state.get(name);
+        let (Some(if_), Some(cond)) = (
+            bound("if").and_then(|v| v.as_node()),
+            bound("cond").and_then(|v| v.as_expr()),
+        ) else {
+            return true;
         };
-        check_for(pass, for_stmt, &mut pending);
+        pending.push((
+            node_pos(if_).0 as u32,
+            node_end(if_).0 as u32,
+            // `node.Pos() + len("for")`
+            node_pos(node).0 as u32 + 3,
+            format!(" {}", render_expr(pass, &negate_de_morgan(cond, false))),
+        ));
+        true
     });
 
     for (if_pos, if_end, insert_pos, cond_text) in pending {
