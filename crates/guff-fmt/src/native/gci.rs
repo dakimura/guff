@@ -36,7 +36,10 @@ fn standard_packages() -> &'static HashSet<&'static str> {
     })
 }
 
-/// Format `src` like `gci print` with sections / order flags from `opts`.
+/// Format `src` like golangci-lint's `gci` formatter, with sections / order
+/// flags from `opts`: `gci.LoadFormat`, then `format.Source` whatever gci did.
+/// gci itself returns a file with at most one import byte for byte, which
+/// golangci-lint's wrapper calls an inconsistency and formats all the same.
 pub fn format(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, FormatError> {
     match format_inner(src, opts) {
         Ok(out) => Ok(out),
@@ -65,8 +68,8 @@ fn format_inner(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, AstFormatEr
     let sections = resolve_sections(opts)?;
     let parsed = parse_imports(src, &opts.filename)?;
     let Some(parsed) = parsed else {
-        // No imports (or only generated skip — we don't skip by default).
-        return Ok(src.to_vec());
+        // No imports: gci leaves the file alone, golangci-lint does not.
+        return go_format::source(src);
     };
     format_from_parsed_imports(src, &parsed, &sections)
 }
@@ -75,9 +78,8 @@ fn format_inner(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, AstFormatEr
 /// goimports (B-10, PERF_TASKS_V9 §V9-94). Reads `file` against `src` without
 /// rewriting it.
 pub(crate) enum SharedPlan {
-    /// gci leaves the bytes alone (`≤1` non-C import, or no imports).
-    Unchanged,
-    /// The reconstructed import block is byte-identical to the source, so
+    /// gci leaves the imports alone (`≤1` non-C import, or no imports), or the
+    /// reconstructed import block is byte-identical to the source, so
     /// gci's answer is `gofmt(src)` — [`go_format::source_parsed`] of the
     /// parse already held. That is the overwhelmingly common case (an
     /// already-gci-clean file reconstructs to itself), and it used to cost a
@@ -97,10 +99,10 @@ pub(crate) fn plan_shared(
 ) -> Result<SharedPlan, AstFormatError> {
     let sections = resolve_sections(opts)?;
     let Some(parsed) = extract_imports(src, fset, file)? else {
-        return Ok(SharedPlan::Unchanged);
+        return Ok(SharedPlan::Gofmt);
     };
     let Some(dist) = reconstructed(src, &parsed, &sections)? else {
-        return Ok(SharedPlan::Unchanged);
+        return Ok(SharedPlan::Gofmt);
     };
     crate::timing::add_gci_parse(dist == src);
     Ok(if dist == src {
@@ -136,7 +138,7 @@ fn format_from_parsed_imports(
     sections: &[Section],
 ) -> Result<Vec<u8>, AstFormatError> {
     match reconstructed(src, parsed, sections)? {
-        None => Ok(src.to_vec()),
+        None => go_format::source(src),
         Some(dist) => go_format::source(&dist),
     }
 }
@@ -754,6 +756,27 @@ func f() {}
         let bar_pos = s.find("\"github.com/foo/bar\"").unwrap();
         let pkg_pos = s.find("\"github.com/org/project/pkg\"").unwrap();
         assert!(fmt_pos < bar_pos && bar_pos < pkg_pos, "got:\n{s}");
+    }
+
+    /// gci returns these byte for byte; golangci-lint formats them anyway.
+    #[test]
+    fn at_most_one_import_is_still_gofmted() {
+        for (src, want) in [
+            ("package p\n\nfunc f() { println( ) }\n", "package p\n\nfunc f() { println() }\n"),
+            ("package p\n\nimport \"os\"\n\nvar _ =  os.Args\n", "package p\n\nimport \"os\"\n\nvar _ = os.Args\n"),
+        ] {
+            let o = opts(&["standard", "default"]);
+            assert_eq!(String::from_utf8(format(src.as_bytes(), &o).unwrap()).unwrap(), want);
+            let shared = crate::native::format_shared(
+                src.as_bytes(),
+                "a.go",
+                Some(&o),
+                Some(&NativeOptions::default()),
+                None,
+            )
+            .unwrap();
+            assert_eq!(String::from_utf8(shared.gci.unwrap()).unwrap(), want);
+        }
     }
 
     #[test]

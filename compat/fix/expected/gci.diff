@@ -1,0 +1,72 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh gci
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/gci/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/gci/no_import.go
++++ b/gci/no_import.go
+@@ -1,5 +1,5 @@
+ package gcishapes
+ 
+ func noImport() {
+-	println( )
++	println()
+ }
+--- a/gci/one_import.go
++++ b/gci/one_import.go
+@@ -2,4 +2,4 @@
+ 
+ import "os"
+ 
+-var _ =  os.Args
++var _ = os.Args
+--- a/gci/one_import_block.go
++++ b/gci/one_import_block.go
+@@ -1,7 +1,6 @@
+ package gcishapes
+ 
+ import (
+-
+ 	"io" // the only one
+ )
+ 
+--- a/gci/sorted.go
++++ b/gci/sorted.go
+@@ -5,5 +5,5 @@
+ 	"fmt"
+ )
+ 
+-var _ =  fmt.Sprint
++var _ = fmt.Sprint
+ var _ bytes.Buffer
+--- a/gci/two_decls.go
++++ b/gci/two_decls.go
+@@ -1,7 +1,9 @@
+ package gcishapes
+ 
+-import "net"
+-import "time"
++import (
++	"net"
++	"time"
++)
+ 
+ var _ net.IP
+ var _ time.Time
+--- a/gci/unsorted.go
++++ b/gci/unsorted.go
+@@ -1,8 +1,8 @@
+ package gcishapes
+ 
+ import (
++	"errors"
+ 	"strings"
+-	"errors"
+ )
+ 
+ var _ = errors.New

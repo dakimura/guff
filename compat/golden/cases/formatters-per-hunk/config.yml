@@ -1,0 +1,29 @@
+# Golden case: a formatter reports every change of a file, and one per file is
+# kept by a processor (`MaxPerFileFromLinter`) behind nolint, the exclusions
+# and `uniq-by-line`. So the change that is reported need not be the first, and
+# one that is not reported still takes its line from the linters behind it.
+# `uniq-by-line` stays at its default: off, most of these shapes are invisible.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - misspell
+    - nolintlint
+  exclusions:
+    rules:
+      - linters: [gofmt, golines]
+        source: "// legacy"
+
+formatters:
+  enable:
+    - gofmt
+    - golines
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m

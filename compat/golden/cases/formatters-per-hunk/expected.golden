@@ -1,0 +1,21 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh formatters-per-hunk
+# Produced by running golangci-lint on compat/golden/cases/formatters-per-hunk/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+perhunk/all_taken.go:15:11:errcheck::Error return value of `os.Remove` is not checked
+perhunk/all_taken.go:24:11:errcheck::Error return value of `os.Remove` is not checked
+perhunk/earlier_linter.go:15:11:errcheck::Error return value of `os.Remove` is not checked
+perhunk/earlier_linter.go:24:1:gofmt::File is not properly formatted
+perhunk/earlier_linter.go:33:11:errcheck::Error return value of `os.Remove` is not checked
+perhunk/later_linter.go:16:1:gofmt::File is not properly formatted
+perhunk/nolint.go:15:1:golines::File is not properly formatted
+perhunk/nolint.go:24:1:gofmt::File is not properly formatted
+perhunk/nolint_unused.go:15:1:golines::File is not properly formatted
+perhunk/nolint_unused.go:24:14:nolintlint::directive `//nolint:gofmt` is unused for linter "gofmt"
+perhunk/source_rule.go:24:1:gofmt::File is not properly formatted
+perhunk/two_formatters.go:15:1:gofmt::File is not properly formatted
+perhunk/two_formatters.go:24:1:golines::File is not properly formatted

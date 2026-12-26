@@ -137,7 +137,13 @@ impl Formatter for Gci {
         let out = if self.use_native() {
             native::format(native::NativeKind::Gci, src, &self.native_opts(filename))?
         } else {
-            self.format_subprocess(filename, src)?
+            // The binary leaves a file with at most one import as it is;
+            // golangci-lint's wrapper formats every file (`native::gci`).
+            let out = self.format_subprocess(filename, src)?;
+            native::format(native::NativeKind::Gofmt, &out, &NativeOptions {
+                filename: filename.to_string(),
+                ..Default::default()
+            })?
         };
 
         if self.options.no_inline_comments || self.options.no_prefix_comments {
@@ -162,41 +168,8 @@ impl Formatter for Gci {
         Some(native::SharedSkipObject::Gci(self.native_opts(filename)))
     }
 
-    fn list_unformatted(&self, files: &[&Path]) -> Option<Vec<PathBuf>> {
-        // Comment-stripping options need per-file format (list mode can't see them).
-        if self.options.no_inline_comments || self.options.no_prefix_comments {
-            return None;
-        }
-        // Native: skip list pre-pass — runner `check_file` formats once per file
-        // (avoids formatting flagged files twice). Comment-stripping opts already
-        // returned above; unset here so `format` matches check_file.
-        if self.use_native() {
-            return None;
-        }
-        // Subprocess prefilter (`GUFF_NATIVE_FMT=0`): system `gci list`.
-        let bin = self.binary.as_deref().unwrap_or("gci");
-        let sections: Vec<String> = if self.options.sections.is_empty() {
-            vec!["standard".to_string(), "default".to_string()]
-        } else {
-            self.options.sections.clone()
-        };
-        crate::runner::batch_list(files, || {
-            let mut c = Command::new(bin);
-            c.arg("list");
-            for section in &sections {
-                if !section.is_empty() {
-                    c.arg("-s").arg(section);
-                }
-            }
-            if self.options.custom_order {
-                c.arg("--custom-order");
-            }
-            if self.options.no_lex_order {
-                c.arg("--no-lex-order");
-            }
-            c
-        })
-    }
+    // No `list_unformatted`: `gci list` does not name a file whose imports are
+    // right but which is not gofmt'd, and golangci-lint reports that one too.
 }
 
 impl Gci {

@@ -41377,3 +41377,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**（2.16.0）: 実際の git リポジトリで 59 通りを比べ、指摘・`HunkPos`・終了コード・警告・`--fix` 後のファイルが 57 で一致（guff は `--fix` 以外を cold と warm の両方で）。残る 2 件は、不正なフラグ値の文言と、下の残差。パッチの読み取りは乱数のパッチ 4,000 本で revgrep 本体と完全に一致。formatter 3 種を有効にした OSS 10 repo では余分な指摘が 5 件減り、増えた差は無い。5 repo の写しで `--fix` した結果は全ファイル一致（gotify は修正前 53 ファイルが違った）。
 - **テスト**: `crates/guff-lint/tests/new_issues_test.rs`（同じテストを上流のバイナリでも走らせて期待値を確かめた）と `diff.rs` の単体テスト。golden tier は git リポジトリを持たないので case は無い。
 - **残差**: 競合マーカー（`<<<<<<<`）の残ったファイルで、上流は typecheck を `a.go:1` にも 1 件出し、guff は出さない（`--new` と無関係で、以前からある）。上流の `run` フラグのうち `--tests`・`--path-prefix`・`--enable-only`・`--fast-only`・`--allow-parallel-runners`・`--allow-serial-runners`・`-v` などは未対応。
+
+### 2026-12-27 — formatter の指摘を変更箇所ごとに出し、「ファイルごとに 1 件」は後ろの段で絞る。gci は常に gofmt を通す
+- **症状**: `act` に既定の linter と gofumpt・gci・golines を掛けると guff だけ ST1005 が 18 件多い。gorm・echo でも差が出ていた。
+- **原因 1（上限の位置）**: 上流の formatter は変更箇所ごとに指摘を作り、`MaxPerFileFromLinter` が `UniqByLine` の後で 1 件に絞る。guff は指摘を作る時点で最初の 1 件だけにしていた。その結果、(a) 2 件目以降が占めるはずの行に、名前順で後ろの linter の指摘が残る、(b) 最初の行が他の linter・`//nolint`・除外規則・差分フィルタで消えると、ファイルの指摘が丸ごと無くなる。`runner.rs` は全部を返し、`IssueFilter::apply_with_fixer` で絞る。`--fix` では上流どおり絞らない。
+- **原因 2（gci）**: 上流の wrapper は gci の結果を必ず `format.Source` に通す。guff は import が 1 個以下のファイルをそのまま返していたので、整形されていなくても報告しなかった。`guff fmt` と `--fix` も同じ。format cache の schema を v3 に上げた（鍵に実装の版が入らないため）。
+- **原因 3（nolintlint）**: `//nolint:gofmt` のように formatter を指す未使用の directive を報告していなかった。有効な linter の集合に formatter が入っていなかった。
+- **測定**（2.16.0）: 乱数で作った Go ファイルを formatter 1〜4 種の組で比べた。4 seed × 480 ファイルで差は 0（1 seed で約 8,700 件。修正前は 12 組すべてに差があった）。OSS 10 repo（cobra・echo・gin・gorm・gotify・logrus・fx・stern・goose・act）も差 0。`--new-from-rev` と `--fix` の 5 形も一致し、修正前は 2 形が違った。
+- **golden**: `formatters-per-hunk`・`gci`（gci には case が無かった）。差分フィルタとの組み合わせは `new_issues_test.rs`。
+- **罠**: anchored diff は一度しか現れない行だけを目印にする。同じ行を並べて間隔を空けた fixture は 1 つの変更にまとまり、何も測らない。
+- **残差**: `//line` のあるファイル。(1) 途中の `//line b.go:100` より後ろの変更を、上流は `b.go:109` のような調整後の位置で出し、guff は元のファイルの行で出す。(2) package 句より前の `//line` で名前のファイルが無い、または行の補正が負になると、上流は exit 3 で落ちる。guff は報告を続ける。

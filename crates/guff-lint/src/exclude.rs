@@ -747,6 +747,7 @@ impl IssueFilter {
         // therefore sees only what no fix consumed — dedup and the caps count
         // the *unfixed* remainder, as upstream's do.
         let mut fixes_applied = 0;
+        let fixing = fixer.is_some();
         if let Some(ctx) = fixer {
             match crate::fix::apply_fixes(&issues, ctx.formatter) {
                 Ok((remaining, n)) => {
@@ -766,6 +767,18 @@ impl IssueFilter {
             // same ignored call.
             let mut seen = std::collections::HashSet::new();
             issues.retain(|issue| seen.insert((issue.filename.clone(), issue.line)));
+        }
+
+        // `MaxPerFileFromLinter`: a formatter reports every change of a file
+        // and one is kept. After `UniqByLine`, so a later change still takes
+        // its line from the linters that sort behind the formatter, even though
+        // it is dropped here. Upstream does not limit a `--fix` run.
+        if !fixing {
+            let mut seen: HashSet<(String, String)> = HashSet::new();
+            issues.retain(|issue| {
+                !guff_fmt::is_formatter(&issue.from_linter)
+                    || seen.insert((issue.filename.clone(), issue.from_linter.clone()))
+            });
         }
 
         // Order matters when both limits are set, and it is `MaxSameIssues`
@@ -2046,6 +2059,57 @@ mod tests {
         );
         let texts: Vec<&str> = kept.iter().map(|i| i.text.as_str()).collect();
         assert_eq!(texts, vec!["dup", "tail"]);
+    }
+
+    #[test]
+    fn a_formatter_keeps_one_issue_per_file_after_uniq_by_line() {
+        let issues = || {
+            vec![
+                issue_at("gofmt", "a.go", 1, "fmt"),
+                issue_at("gofmt", "a.go", 5, "fmt"),
+                issue_at("gofmt", "a.go", 9, "fmt"),
+                issue_at("gofmt", "b.go", 1, "fmt"),
+                issue_at("golines", "a.go", 5, "fmt"),
+                issue_at("golines", "a.go", 7, "fmt"),
+                issue_at("errcheck", "a.go", 1, "err"),
+                issue_at("misspell", "a.go", 9, "typo"),
+                issue_at("misspell", "b.go", 1, "typo"),
+            ]
+        };
+        let mut cfg = IssuesConfig { max_same_issues: 0, ..Default::default() };
+        let run = |cfg: &IssuesConfig| -> Vec<(String, String, i64)> {
+            IssueFilter::from_config(cfg, &SeverityConfig::default())
+                .apply(issues(), &[])
+                .into_iter()
+                .map(|i| (i.from_linter, i.filename, i.line))
+                .collect()
+        };
+        let want = |w: &[(&str, &str, i64)]| -> Vec<(String, String, i64)> {
+            w.iter().map(|(l, f, n)| (l.to_string(), f.to_string(), *n)).collect()
+        };
+        // errcheck holds a.go:1, so gofmt's is a.go:5, which in turn moves
+        // golines to 7. gofmt's a.go:9 is dropped but took misspell's line.
+        assert_eq!(
+            run(&cfg),
+            want(&[
+                ("errcheck", "a.go", 1),
+                ("gofmt", "a.go", 5),
+                ("gofmt", "b.go", 1),
+                ("golines", "a.go", 7),
+            ])
+        );
+        cfg.uniq_by_line = Some(false);
+        assert_eq!(
+            run(&cfg),
+            want(&[
+                ("errcheck", "a.go", 1),
+                ("gofmt", "a.go", 1),
+                ("gofmt", "b.go", 1),
+                ("golines", "a.go", 5),
+                ("misspell", "a.go", 9),
+                ("misspell", "b.go", 1),
+            ])
+        );
     }
 
     #[test]

@@ -276,6 +276,18 @@ fn fix_formats_only_the_files_with_a_new_formatter_issue() {
     assert_eq!(repo.read("nolint.go"), nolint);
 }
 
+/// Every change of a file goes through the diff filter, not only the first.
+#[test]
+fn a_formatter_issue_is_the_first_new_change() {
+    let repo = Repo::new("formatters: {enable: [gofmt]}");
+    let old = "package x\n\nfunc G() {\n\tprintln( )\n\tprintln(1)\n\tprintln(2)\n\tprintln(3)\n\tprintln(4)\n}\n";
+    repo.write("g.go", old);
+    repo.commit();
+    repo.write("g.go", &format!("{old}\nfunc H() {{\n\tprintln( 9 )\n}}\n"));
+    assert_eq!(issues(&repo.run(".", &["--new-from-rev=HEAD"], &[])), ["g.go:12:6"]);
+    assert_eq!(issues(&repo.run(".", &["--new-from-rev=HEAD", "--whole-files"], &[])), ["g.go:4:4"]);
+}
+
 /// nolintlint's issues are filtered like the others', also when they are the
 /// only ones.
 #[test]
