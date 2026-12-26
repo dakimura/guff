@@ -271,7 +271,9 @@ fn diagnostic(ir: &BuildIrResult, sources: &Sources<'_>, found: &Found) -> Diagn
                 InstrData::MakeInterface(mi) => view.resolve(mi.x),
                 _ => unreachable!("Source::Boxed is a MakeInterface"),
             };
-            let written = sources.boxed(func, Value::Instr(id));
+            let written = sources
+                .boxed(func, Value::Instr(id))
+                .or_else(|| sources.boxed_by_comparison(orig.pos(found.binop).0 as u32));
             match sources.of_value(prog, orig, func, x, written) {
                 Some(at) => vec![related(
                     at,

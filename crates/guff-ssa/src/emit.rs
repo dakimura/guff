@@ -573,7 +573,7 @@ fn is_value_preserving(prog: &mut Program, ut_src: TypeId, ut_dst: TypeId) -> bo
 
 /// The default typed type for an untyped basic type (`untyped int` -> `int`),
 /// resolved against the program's predeclared basics. (Go: `types.Default`.)
-fn default_basic_type(prog: &Program, ut: TypeId) -> TypeId {
+pub(crate) fn default_basic_type(prog: &Program, ut: TypeId) -> TypeId {
     let kind = match prog.type_arena.get(ut) {
         TypeData::Basic(b) => b.kind(),
         _ => return ut,

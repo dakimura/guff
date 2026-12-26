@@ -616,9 +616,106 @@ impl<'a> Builder<'a> {
         Value::Instr(id)
     }
 
-    pub(crate) fn emit_compare(&mut self, op: Token, x: Value, y: Value, pos: guff::Pos) -> Value {
+    /// Converts an operand of a binary operation to `typ`.
+    ///
+    /// A type the checker could not determine is left alone: go/ssa never sees
+    /// one, and a conversion from or to it would say something about the value.
+    fn operand_conv(&mut self, v: Value, typ: TypeId) -> Value {
+        let vt = self.type_of_value(v);
+        let invalid = |t: TypeId| {
+            matches!(
+                self.prog.type_arena.get(t.underlying(&self.prog.type_arena)),
+                TypeData::Basic(b) if b.kind() == BasicKind::Invalid
+            )
+        };
+        if vt == typ || invalid(vt) || invalid(typ) {
+            return v;
+        }
+        let block = self.block.expect("no current block");
+        crate::emit::emit_conv(self.prog, self.func_id, block, v, typ)
+    }
+
+    /// emit_arith emits the eager shift, logical or arithmetic operation
+    /// `x op y` of type `typ`, converting the operands to it.
+    ///
+    /// The conversions fold a constant: `x >>= 8` has a constant right operand,
+    /// and an analysis that asks for one (gosec's ranges, honnef's `ir.Const`
+    /// matches) must not find a ChangeType around it.
+    /// (Go: `emitArith`)
+    pub(crate) fn emit_arith(
+        &mut self,
+        op: Token,
+        x: Value,
+        y: Value,
+        typ: TypeId,
+        pos: guff::Pos,
+    ) -> Value {
+        let x = self.operand_conv(x, typ);
+        let y = if matches!(op, Token::SHL | Token::SHR) {
+            // The shift count keeps its own type; only an untyped one becomes
+            // `uint`.
+            let yt = self.type_of_value(y);
+            if guff_types::is_untyped(&self.prog.type_arena, yt.underlying(&self.prog.type_arena)) {
+                let uint_ty = self.prog.basic_type(BasicKind::Uint);
+                self.operand_conv(y, uint_ty)
+            } else {
+                y
+            }
+        } else {
+            self.operand_conv(y, typ)
+        };
+        self.emit_binop(op, x, y, typ, pos)
+    }
+
+    /// emit_compare emits the comparison `x op y`, of type `bool`.
+    ///
+    /// When the operands' underlying types differ, the other one is converted
+    /// to the interface (`err == ErrT{}` boxes the struct), or else a constant
+    /// to the type of the other. Two channel types stay as they are.
+    ///
+    /// go/ssa also returns `y` for its own `true == y`, which only a tagless
+    /// switch passes, and there only for a case of interface type; honnef go/ir
+    /// does it for any constant `true`, which guff does not reproduce.
+    /// (Go: `emitCompare`)
+    pub(crate) fn emit_compare(
+        &mut self,
+        op: Token,
+        mut x: Value,
+        mut y: Value,
+        pos: guff::Pos,
+    ) -> Value {
+        let (xt, yt) = (self.type_of_value(x), self.type_of_value(y));
+        if xt != yt {
+            let arena = &self.prog.type_arena;
+            let (ux, uy) = (xt.underlying(arena), yt.underlying(arena));
+            if guff_types::predicates::identical(
+                &mut self.prog.type_arena,
+                &self.prog.object_arena,
+                &self.prog.package_arena,
+                ux,
+                uy,
+            ) {
+                // no conversion necessary
+            } else if guff_types::is_non_type_param_interface(&self.prog.type_arena, xt) {
+                y = self.operand_conv(y, xt);
+            } else if guff_types::is_non_type_param_interface(&self.prog.type_arena, yt) {
+                x = self.operand_conv(x, yt);
+            } else if matches!(x, Value::Const(_)) {
+                x = self.operand_conv(x, yt);
+            } else if matches!(y, Value::Const(_)) {
+                y = self.operand_conv(y, xt);
+            }
+        }
         let bool_ty = self.prog.basic_type(BasicKind::Bool);
         self.emit_binop(op, x, y, bool_ty, pos)
+    }
+
+    /// Converts the result of a comparison expression to the type the checker
+    /// gave it: `var b MyBool = x == y` is a `MyBool`.
+    pub(crate) fn conv_comparison(&mut self, cmp: Value, typ: TypeId) -> Value {
+        // "The type of x==y may be UntypedBool."
+        let typ = crate::emit::default_basic_type(self.prog, typ);
+        self.operand_conv(cmp, typ)
     }
 
     fn emit_len(&mut self, x: Value, pos: guff::Pos) -> Value {
@@ -858,26 +955,7 @@ impl<'a> Builder<'a> {
     ) {
         let typ = loc.typ();
         let old = loc.load(self);
-        let block = self.block.expect("no current block");
-        // The operand conversions of `emitArith`. They go through `emit_conv`,
-        // which folds a constant: `x >>= 8` has a constant right operand, and
-        // an analysis that asks for one (gosec's ranges, honnef's `ir.Const`
-        // matches) must not find a ChangeType around it.
-        let old = crate::emit::emit_conv(self.prog, self.func_id, block, old, typ);
-        let val = if matches!(op, Token::SHL | Token::SHR) {
-            // The shift count keeps its own type; only an untyped one becomes
-            // `uint`.
-            let vt = crate::program::value_type_of(self.prog, self.func(), val);
-            if guff_types::is_untyped(&self.prog.type_arena, vt.underlying(&self.prog.type_arena)) {
-                let uint_ty = self.prog.basic_type(BasicKind::Uint);
-                crate::emit::emit_conv(self.prog, self.func_id, block, val, uint_ty)
-            } else {
-                val
-            }
-        } else {
-            crate::emit::emit_conv(self.prog, self.func_id, block, val, typ)
-        };
-        let result = self.emit_binop(op, old, val, typ, pos);
+        let result = self.emit_arith(op, old, val, typ, pos);
         loc.store(self, result);
     }
 
@@ -940,7 +1018,7 @@ impl<'a> Builder<'a> {
                             .prog
                             .emit_const(Some(guff_constant::Value::Bool(true)), bool_ty);
                         let rhs = self.expr(cond);
-                        let c = self.emit_compare(Token::EQL, rhs, v_true, cond.pos());
+                        let c = self.emit_compare(Token::EQL, v_true, rhs, cond.pos());
                         self.emit_if(c, body, nc);
                     }
                 } else {
@@ -1309,7 +1387,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn type_of_value(&self, v: Value) -> guff_types::TypeId {
+    pub(crate) fn type_of_value(&self, v: Value) -> guff_types::TypeId {
         crate::program::value_type_of(self.prog, self.prog.functions.get(self.func_id), v)
     }
 

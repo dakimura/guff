@@ -9,6 +9,7 @@
 //! - [`nilnesserr`]
 //! - [`nilerr`]
 
+mod errtype;
 mod forcetypeassert;
 mod makezero;
 mod mirror;

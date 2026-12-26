@@ -72,6 +72,49 @@ pub fn typeset_pairs(
     }
 }
 
+/// Whether the type set of `typ` has specific terms: a type parameter that does
+/// cannot be instantiated as an interface.
+/// (Go: `terms, err := typeparams.NormalTerms(c); err == nil && len(terms) > 0`.)
+pub fn has_terms(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+) -> bool {
+    typeset_pairs(arena, oarena, parena, typ).iter().any(|(t, _)| t.is_some())
+}
+
+/// Whether `*new(typ) == nil` is legal. This looks at underlying types, not at
+/// the core type, and an interface is nillable. [`Const::is_nil`] is the first
+/// half of go/ssa's `IsNil`; this is the second: the zero value of a struct has
+/// no constant value either, and is not nil. (Go: `nillable`.)
+///
+/// [`Const::is_nil`]: crate::const_val::Const::is_nil
+pub fn nillable(
+    arena: &mut TypeArena,
+    oarena: &ObjectArena,
+    parena: &PackageArena,
+    typ: TypeId,
+) -> bool {
+    let under = |arena: &TypeArena, u: TypeId| match arena.get(u) {
+        TypeData::Pointer(_)
+        | TypeData::Slice(_)
+        | TypeData::Chan(_)
+        | TypeData::Map(_)
+        | TypeData::Signature(_)
+        | TypeData::Interface(_) => true,
+        // `unsafe.Pointer` joined in x/tools v0.50.
+        TypeData::Basic(b) => b.kind() == BasicKind::UnsafePointer,
+        _ => false,
+    };
+    if guff_types::predicates::is_type_param(arena, typ) {
+        // Empty type set (u == nil) => any underlying type => not nillable.
+        let pairs = typeset_pairs(arena, oarena, parena, typ);
+        return pairs.iter().all(|&(_, u)| u.is_some_and(|u| under(arena, u)));
+    }
+    under(arena, typ.underlying(arena))
+}
+
 /// Iterate the type set of `typ`, calling `yield_` once per `(type,
 /// underlying)` pair (or once with `(None, None)` for an empty term set).
 /// Returning `false` from `yield_` stops iteration. (Go: `typeset`.)

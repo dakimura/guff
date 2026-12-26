@@ -46,9 +46,10 @@ impl Const {
         Self::new(None, typ)
     }
 
-    /// IsNil returns true if this constant is a nil value.
+    /// Whether this constant has no value: it is nil, or the zero of a type that
+    /// has no nil (a struct, an array). go/ssa's `IsNil` tells them apart with
+    /// [`nillable`](crate::typeset::nillable), which needs the type arena.
     pub fn is_nil(&self) -> bool {
         self.val.is_none()
-        // DEFERRED: nillable(self.typ) check
     }
 }

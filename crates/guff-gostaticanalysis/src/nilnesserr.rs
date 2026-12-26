@@ -4,14 +4,12 @@
 //! checked non-nil. Combines control-flow nilness facts (from x/tools nilness)
 //! with nilerr-style error-value tracking.
 //!
-//! DEFERRED: full `ChangeInterface` / `MakeInterface` modeling (guff-ssa stubs)
-//! and type-parameter CoreType nillability.
+//! DEFERRED: type-parameter CoreType nillability of a type assertion.
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use guff::token::Token;
-use guff_analysis::callcheck::{flatten_ssa_value, is_nil_const, static_callee, SsaValue};
+use guff_analysis::callcheck::static_callee;
 use guff_analysis::passes::buildir;
 use guff_analysis::{AnalysisResult, Analyzer, Diagnostic, RunError, RunFn, Pass};
 use guff_ssa::function::Function;
@@ -19,11 +17,12 @@ use guff_ssa::ids::{BlockId, InstrId};
 use guff_ssa::instr::{BinOp, Call, If, InstrData, Return, Slice, UnOp};
 use guff_ssa::program::{value_type_of, Program};
 use guff_ssa::value::Value;
-use guff_types::api_predicates::api_implements;
-use guff_types::arena::{ObjectData, TypeData};
+use guff_types::arena::TypeData;
 use guff_types::basic::BasicKind;
 use guff_types::signature::signature_variadic;
 use guff_types::TypeId;
+
+use crate::errtype::ErrTypeCache;
 
 const MSG_RETURN: &str = "return a nil value error after check error";
 const MSG_CALL: &str = "call function with a nil value error after check error";
@@ -58,58 +57,6 @@ struct ErrFact {
     nilness: Nilness,
 }
 
-struct ErrTypeCache {
-    error_typ: TypeId,
-    types: guff_types::TypeArena,
-    cache: HashMap<TypeId, bool>,
-}
-
-impl ErrTypeCache {
-    fn new(prog: &Program) -> Option<Self> {
-        let error_typ = universe_error(prog)?;
-        Some(Self {
-            error_typ,
-            types: prog.type_arena.clone(),
-            cache: HashMap::new(),
-        })
-    }
-
-    fn is_err_type(&mut self, prog: &Program, typ: TypeId) -> bool {
-        if let Some(&cached) = self.cache.get(&typ) {
-            return cached;
-        }
-        let ok = api_implements(
-            &mut self.types,
-            &prog.object_arena,
-            &prog.package_arena,
-            typ,
-            self.error_typ,
-        );
-        self.cache.insert(typ, ok);
-        ok
-    }
-}
-
-fn universe_error(prog: &Program) -> Option<TypeId> {
-    for oid in prog.object_arena.ids() {
-        let ObjectData::TypeName(tn) = prog.object_arena.get(oid) else {
-            continue;
-        };
-        if tn.name() != "error" {
-            continue;
-        }
-        if oid.pkg(&prog.object_arena).is_some() {
-            continue;
-        }
-        return tn.typ();
-    }
-    None
-}
-
-fn is_const_nil(prog: &Program, func: &Function, v: Value) -> bool {
-    is_nil_const(prog, func, SsaValue::new(v))
-}
-
 fn extract_checked_error_value(
     prog: &Program,
     func: &Function,
@@ -118,10 +65,10 @@ fn extract_checked_error_value(
 ) -> Option<Value> {
     let xt = value_type_of(prog, func, bin.x);
     let yt = value_type_of(prog, func, bin.y);
-    if cache.is_err_type(prog, xt) && is_const_nil(prog, func, bin.y) {
+    if cache.is_err_type(prog, xt) && cache.is_nil_const(prog, bin.y) {
         return Some(bin.x);
     }
-    if cache.is_err_type(prog, yt) && is_const_nil(prog, func, bin.x) {
+    if cache.is_err_type(prog, yt) && cache.is_nil_const(prog, bin.x) {
         return Some(bin.y);
     }
     None
@@ -145,10 +92,10 @@ fn check_ssa_value(
     cache: &mut ErrTypeCache,
     res: Value,
     errors: &[ErrFact],
-    is_nilness: &dyn Fn(Value) -> bool,
+    is_nil: &dyn Fn(&mut ErrTypeCache, Value) -> bool,
 ) -> bool {
     let typ = value_type_of(prog, func, res);
-    if !cache.is_err_type(prog, typ) || is_const_nil(prog, func, res) || !is_nilness(res) {
+    if !cache.is_err_type(prog, typ) || cache.is_nil_const(prog, res) || !is_nil(cache, res) {
         return false;
     }
     find_last_nonnil_value(errors, res).is_some()
@@ -209,16 +156,12 @@ fn validate_variadic_alloc(
 /// no, and the finding disappeared — while `sink(err)`, which needs no
 /// widening, reported. syncthing `cmd/strelaysrv/pool.go` is the first shape.
 fn peel_iface_wrap(func: &Function, v: Value) -> Value {
-    let mut cur = flatten_ssa_value(func, v);
-    loop {
-        let Value::Instr(i) = cur else {
-            return cur;
-        };
-        match func.instrs.get(i) {
-            InstrData::ChangeInterface(ci) => cur = flatten_ssa_value(func, ci.x),
-            _ => return cur,
+    if let Value::Instr(i) = v {
+        if let InstrData::ChangeInterface(ci) = func.instrs.get(i) {
+            return ci.x;
         }
     }
+    v
 }
 
 fn extract_variadic_errors(func: &Function, alloc_id: InstrId) -> Vec<Value> {
@@ -258,13 +201,13 @@ fn report_if(
     func: &Function,
     cache: &mut ErrTypeCache,
     errors: &[ErrFact],
-    is_nilness: &dyn Fn(Value) -> bool,
+    is_nil: &dyn Fn(&mut ErrTypeCache, Value) -> bool,
     value: Value,
     pos: u32,
     message: &'static str,
     out: &mut Vec<(u32, &'static str)>,
 ) {
-    if check_ssa_value(prog, func, cache, value, errors, is_nilness) {
+    if check_ssa_value(prog, func, cache, value, errors, is_nil) {
         out.push((pos, message));
     }
 }
@@ -287,7 +230,7 @@ fn check_nilnesserr_block(
     cache: &mut ErrTypeCache,
     block: &guff_ssa::block::BasicBlock,
     errors: &[ErrFact],
-    is_nilness: &dyn Fn(Value) -> bool,
+    is_nil: &dyn Fn(&mut ErrTypeCache, Value) -> bool,
     out: &mut Vec<(u32, &'static str)>,
 ) {
     for &iid in &block.instrs {
@@ -304,7 +247,7 @@ fn check_nilnesserr_block(
                         func,
                         cache,
                         errors,
-                        is_nilness,
+                        is_nil,
                         value,
                         pos_u,
                         MSG_RETURN,
@@ -331,7 +274,7 @@ fn check_nilnesserr_block(
                         func,
                         cache,
                         errors,
-                        is_nilness,
+                        is_nil,
                         value,
                         pos_u,
                         msg,
@@ -346,7 +289,7 @@ fn check_nilnesserr_block(
                         func,
                         cache,
                         errors,
-                        is_nilness,
+                        is_nil,
                         value,
                         pos_u,
                         MSG_VARIADIC,
@@ -359,30 +302,49 @@ fn check_nilnesserr_block(
     }
 }
 
-fn expand_facts(f: Fact) -> Vec<Fact> {
-    // Upstream also expands ChangeInterface; stubbed in guff-ssa.
-    vec![f]
+/// What is known of the interface a value was converted from, along with `f`.
+/// (Go: `expandFacts`.)
+fn expand_facts(func: &Function, mut f: Fact) -> Vec<Fact> {
+    let mut out = vec![f];
+    while let Value::Instr(iid) = f.value {
+        let InstrData::ChangeInterface(ci) = func.instrs.get(iid) else {
+            break;
+        };
+        f.value = ci.x;
+        out.push(f);
+    }
+    out
 }
 
-fn nilness_of(prog: &Program, func: &Function, stack: &[Fact], v: Value) -> Nilness {
-    // Intrinsic unwraps (ChangeInterface / Slice / SliceToArrayPointer /
-    // MakeInterface) partially deferred when SSA modeling is incomplete.
+/// (Go: `nilnessOf`.)
+fn nilness_of(
+    prog: &Program,
+    func: &Function,
+    cache: &mut ErrTypeCache,
+    stack: &[Fact],
+    v: Value,
+) -> Nilness {
     if let Value::Instr(iid) = v {
         match func.instrs.get(iid) {
-            InstrData::ChangeType(ct) => {
-                let underlying = nilness_of(prog, func, stack, ct.x);
+            InstrData::ChangeInterface(ci) => {
+                let underlying = nilness_of(prog, func, cache, stack, ci.x);
                 if underlying != Nilness::Unknown {
                     return underlying;
                 }
             }
+            InstrData::MakeInterface(mi) => {
+                if cache.boxes_non_nil(prog, value_type_of(prog, func, mi.x)) {
+                    return Nilness::NonNil;
+                }
+            }
             InstrData::Slice(s) => {
-                let underlying = nilness_of(prog, func, stack, s.x);
+                let underlying = nilness_of(prog, func, cache, stack, s.x);
                 if underlying != Nilness::Unknown {
                     return underlying;
                 }
             }
             InstrData::SliceToArrayPointer(c) => {
-                let nn = nilness_of(prog, func, stack, c.x);
+                let nn = nilness_of(prog, func, cache, stack, c.x);
                 if slice2array_ptr_len(prog, c.typ) > 0 {
                     // `*(*[1]byte)(nil)` panics in the conversion; report
                     // nothing more about it. Otherwise the pointer is non-nil.
@@ -413,7 +375,7 @@ fn nilness_of(prog: &Program, func: &Function, stack: &[Fact], v: Value) -> Niln
         },
         Value::FreeVar(_) | Value::Function(_) | Value::Global(_) => return Nilness::NonNil,
         Value::Const(_) => {
-            return if is_const_nil(prog, func, v) {
+            return if cache.is_nil_const(prog, v) {
                 Nilness::Nil
             } else {
                 Nilness::Unknown
@@ -526,8 +488,10 @@ fn run_func(
         seen[idx] = true;
 
         {
-            let is_nilness = |v: Value| nilness_of(prog, func, &stack, v) == Nilness::Nil;
-            check_nilnesserr_block(prog, func, cache, block, &errors, &is_nilness, out);
+            let is_nil = |cache: &mut ErrTypeCache, v: Value| {
+                nilness_of(prog, func, cache, &stack, v) == Nilness::Nil
+            };
+            check_nilnesserr_block(prog, func, cache, block, &errors, &is_nil, out);
         }
 
         if let Some((binop_id, x, y, _op, tsucc, fsucc)) = eq_bin_op(func, bid) {
@@ -536,8 +500,8 @@ fn run_func(
             };
             let err_value = extract_checked_error_value(prog, func, cache, bin);
 
-            let xnil = nilness_of(prog, func, &stack, x);
-            let ynil = nilness_of(prog, func, &stack, y);
+            let xnil = nilness_of(prog, func, cache, &stack, x);
+            let ynil = nilness_of(prog, func, cache, &stack, y);
 
             if xnil != Nilness::Unknown
                 && ynil != Nilness::Unknown
@@ -564,12 +528,12 @@ fn run_func(
 
             if xnil == Nilness::Nil || ynil == Nilness::Nil {
                 let new_facts = if xnil == Nilness::Nil {
-                    expand_facts(Fact {
+                    expand_facts(func, Fact {
                         value: y,
                         nilness: Nilness::Nil,
                     })
                 } else {
-                    expand_facts(Fact {
+                    expand_facts(func, Fact {
                         value: x,
                         nilness: Nilness::Nil,
                     })

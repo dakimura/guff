@@ -360,12 +360,7 @@ fn nillable(types: &TypeArena, t: TypeId) -> bool {
         return all_terms(types, t, &mut |term| nillable(types, term));
     }
     match types.get(t.underlying(types)) {
-        // guff-ssa keeps the comparison operand of `x != nil` untyped where
-        // honnef's IR converts it to x's (nillable) type first.
-        TypeData::Basic(b) => matches!(
-            b.kind(),
-            guff_types::BasicKind::UnsafePointer | guff_types::BasicKind::UntypedNil
-        ),
+        TypeData::Basic(b) => b.kind() == guff_types::BasicKind::UnsafePointer,
         TypeData::Pointer(_)
         | TypeData::Slice(_)
         | TypeData::Chan(_)
