@@ -21,7 +21,7 @@ use guff_runner::IssueCache;
 
 use crate::format::print_issues;
 use crate::{
-    prepare_linter_run, run_format_checks, run_format_checks_raw, run_linters_on_graph,
+    prepare_linter_run, run_format_checks, run_linters_on_graph,
     LintOptions, PreparedLint, RunError,
 };
 
@@ -108,15 +108,16 @@ pub fn run_watch(opts: &LintOptions) -> Result<i32, RunError> {
         }
 
         // Drain events until we have a actionable batch.
-        let changes = wait_for_changes(&rx)?;
-        let class = classify_changes(&changes, &prepared.graph);
-        if !matches!(class, ChangeClass::Ignore) {
-            // The source lines printed under issues are read once per file
-            // and kept; the next pass must read the edited files again.
-            crate::exclude::clear_source_cache();
-        }
+        let class = loop {
+            let changes = wait_for_changes(&rx)?;
+            if let Some(class) = classify_changes(&changes, &prepared.graph) {
+                break class;
+            }
+        };
+        // The source lines printed under issues are read once per file
+        // and kept; the next pass must read the edited files again.
+        crate::exclude::clear_source_cache();
         match class {
-            ChangeClass::Ignore => continue,
             ChangeClass::Content(paths) => {
                 if crate::debug::enabled() {
                     eprintln!(
@@ -156,14 +157,7 @@ fn run_one_pass(
 
     if let Some(fmt_cfg) = &opts.formatters {
         let tfmt = Instant::now();
-        let fmt_issues = if fmt_cfg.fix {
-            // The formatters rewrite files the issue cache hashed, so what it
-            // saw of them no longer tells the nolint index anything (V9-80).
-            result.filter.set_files_without_nolint(Default::default());
-            run_format_checks(fmt_cfg, &opts.filter)?
-        } else {
-            run_format_checks_raw(fmt_cfg)?
-        };
+        let fmt_issues = run_format_checks(fmt_cfg)?;
         if timing {
             eprintln!("guff: phase format_checks {:.2}s", tfmt.elapsed().as_secs_f64());
         }
@@ -214,15 +208,15 @@ fn reclaim_and_invalidate(prepared: &mut PreparedLint, paths: &[PathBuf]) -> Res
 }
 
 enum ChangeClass {
-    Ignore,
     Content(Vec<PathBuf>),
     Structural,
 }
 
+/// What a batch of changes asks for; `None` if no change is to a linted file.
 fn classify_changes(
     paths: &[PathBuf],
     graph: &crate::MetadataGraph,
-) -> ChangeClass {
+) -> Option<ChangeClass> {
     let mut content = Vec::new();
     let mut structural = false;
     for p in paths {
@@ -263,11 +257,11 @@ fn classify_changes(
         }
     }
     if structural {
-        ChangeClass::Structural
+        Some(ChangeClass::Structural)
     } else if content.is_empty() {
-        ChangeClass::Ignore
+        None
     } else {
-        ChangeClass::Content(content)
+        Some(ChangeClass::Content(content))
     }
 }
 

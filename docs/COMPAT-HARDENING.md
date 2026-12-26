@@ -41363,3 +41363,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**（2.16.0）: 設定とフラグの組 102 通りで、終了コード・stdout・書き出したファイルを比べた（端末は pty で再現）。修正前は最初の 80 種のうち 55 種が違った。修正後の差は、`formats: json` のように壊れた設定にフラグを重ねた形だけ。上流は viper が Go の map を反復するので、同じ入力で受理と拒否が入れ替わる。guff は常に拒む。
 - **テスト**: `crates/guff-lint/tests/output_formats_test.rs`、`config_test.rs` の `migrate_rewrites_the_output_section`、`format/` の単体テスト。golden tier は JSON だけを比べるので case は無い。
 - **残差**: SARIF のツール名は意図的に `guff`。JSON の `Pos.Offset` は上流と 1 ずれることがある（以前からある）。`--color always` でも stderr のログには色を付けない。
+
+### 2026-12-27 — `--new*`・`--whole-files` などの `issues` フラグを追加し、差分フィルタを revgrep どおりにする
+- **症状**: `guff run --new-from-rev=HEAD~`（上流の help が CI で勧める形）は知らないフラグとして exit 3 になった。設定の `issues.new: true` は、変更の無い checkout で 0 件・exit 0 だった（上流は直前のコミットの変更を見る）。
+- **フラグ**: `setupIssuesFlagSet` を全部受け付ける（`-n`/`--new`、`--new-from-rev`、`--new-from-patch`、`--new-from-merge-base`、`--whole-files`、`--uniq-by-line`、`--fix=false`）。渡したフラグは空文字や false でも設定に勝つ。
+- **差分の取り方**（revgrep v0.8.0 の `GitPatch`）: `new` は「未 stage の変更か未追跡ファイルがあればそれだけ、無ければ `HEAD~` との差」。guff は staged と unstaged を足していた。git は作業ディレクトリで `--relative` を付けて動かす（guff はリポジトリの根）。サブディレクトリで根からのパッチを渡すと、上流と同じく 0 件になる。
+- **パッチの読み方**（`linesChanged`）: 形式より緩い上流の読み方をそのまま移した。`\ No newline at end of file` も 1 行と数えるので、後ろの行番号が 1 ずれる。4096 バイト以上の行は末尾しか見えず、追加行と認識されない。引用符つきのパス（非 ASCII の名前）は一致しない。
+- **その他**: typecheck の指摘は差分の外でも残す。`GOLANGCI_DIFF_PROCESSOR_PATCH` を読む。json に `HunkPos` を出す。パッチが取れないときの警告を上流の文言にした（指摘は全部残る）。
+- **symlink 下の作業ディレクトリ**（macOS の `/tmp`）: 上流は実体のパスからの相対で照合するので、どの指摘も差分に一致せず 0 件になる。guff は残していたが、上流に合わせた。
+- **`--fix` と formatter**: guff は `--fix` のとき、formatter を対象の全ファイルにかけ直していた。差分の外・`exclusions` で除外・`//nolint:gofmt` のファイルまで書き換えていたことになる。上流の Fixer と同じく、フィルタを通った formatter の指摘があるファイルだけを整形する（`fix.rs`）。
+- **formatter の指摘のパス**: `./a.go` のまま比べていたので、`uniq-by-line` が同じ行の他の linter の指摘と重複とみなさず、`--path-mode abs` でも相対で出ていた。絶対パスに揃えた。
+- **`--watch`**: 対象外のファイルの変更でも、待たずに次の lint を走らせていた。待ち続けるようにした。
+- **測定**（2.16.0）: 実際の git リポジトリで 59 通りを比べ、指摘・`HunkPos`・終了コード・警告・`--fix` 後のファイルが 57 で一致（guff は `--fix` 以外を cold と warm の両方で）。残る 2 件は、不正なフラグ値の文言と、下の残差。パッチの読み取りは乱数のパッチ 4,000 本で revgrep 本体と完全に一致。formatter 3 種を有効にした OSS 10 repo では余分な指摘が 5 件減り、増えた差は無い。5 repo の写しで `--fix` した結果は全ファイル一致（gotify は修正前 53 ファイルが違った）。
+- **テスト**: `crates/guff-lint/tests/new_issues_test.rs`（同じテストを上流のバイナリでも走らせて期待値を確かめた）と `diff.rs` の単体テスト。golden tier は git リポジトリを持たないので case は無い。
+- **残差**: 競合マーカー（`<<<<<<<`）の残ったファイルで、上流は typecheck を `a.go:1` にも 1 件出し、guff は出さない（`--new` と無関係で、以前からある）。上流の `run` フラグのうち `--tests`・`--path-prefix`・`--enable-only`・`--fast-only`・`--allow-parallel-runners`・`--allow-serial-runners`・`-v` などは未対応。

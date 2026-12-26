@@ -147,6 +147,9 @@ pub struct Issue {
     /// from [`Self::diagnostic`], because a cache hit rebuilds the issue
     /// without a whole diagnostic.
     pub line_range: Option<guff_analysis::LineRange>,
+    /// `HunkPos`: the line's position in the patch the `new*` options select,
+    /// from its file's first `@@`; 0 without one.
+    pub hunk_pos: i64,
     pub diagnostic: Diagnostic,
     /// `Issue.SuggestedFixes`: the diagnostic's fixes resolved to byte
     /// offsets in a file, as `goanalysis.buildIssues` leaves them. This, not
@@ -331,10 +334,11 @@ impl IssueFilter {
 
         let diff_spec = DiffFilterSpec {
             new: issues.new,
-            new_from_rev: issues.new_from_rev.clone(),
-            new_from_merge_base: issues.new_from_merge_base.clone(),
-            new_from_patch: issues.new_from_patch.clone(),
+            new_from_rev: issues.new_from_rev.clone().unwrap_or_default(),
+            new_from_merge_base: issues.new_from_merge_base.clone().unwrap_or_default(),
+            new_from_patch: issues.new_from_patch.clone().unwrap_or_default(),
             whole_files: issues.whole_files,
+            patch: DiffFilterSpec::patch_from_env(),
         };
         if diff_spec.enabled() {
             filter.diff_spec = Some(diff_spec);
@@ -408,6 +412,7 @@ impl IssueFilter {
                 column,
                 source_lines: None, // filled lazily in apply / for printing
                 line_range: diag.line_range,
+                hunk_pos: 0,
                 fixes: guff_runner::resolve_fixes(fset, diag),
                 diagnostic: diag.clone(),
             });
@@ -448,6 +453,7 @@ impl IssueFilter {
                     column: rel_col,
                     source_lines: None,
                     line_range: None,
+                    hunk_pos: 0,
                     // No fixes: upstream builds this issue with only
                     // FromLinter/Text/Pos/Pkg. Cloning the primary's
                     // `suggested_fixes` here would hand `--fix` the same edits
@@ -515,6 +521,8 @@ impl IssueFilter {
         // golangci attributes findings to the enabled alias name when the
         // deprecated parent is not also enabled (e.g. enable: [gomodguard_v2]).
         remap_enabled_alias_from_linters(&mut issues, &self.enabled_linters);
+
+        let had_issues = !issues.is_empty();
 
         // golangci runs linters in name order (`GetOptimizedLinters` sorts, and
         // `Runner.Run` appends each linter's issues in turn), so by the time the
@@ -709,15 +717,28 @@ impl IssueFilter {
 
         // Diff processor: keep only issues in the new/changed region.
         // Runs after excludes/nolint and before max-* (golangci Diff order).
-        if let Some(ref spec) = self.diff_spec {
+        // Upstream runs no processor when no linter reported anything. An
+        // issue that is here without one before is nolintlint's, a linter there.
+        let had_issues = had_issues || !issues.is_empty();
+        if let Some(spec) = self.diff_spec.as_ref().filter(|_| had_issues) {
             match build_diff_state(spec) {
-                Ok(Some(state)) => {
-                    issues.retain(|issue| state.keeps(issue));
+                Ok(state) => {
+                    // `WorkingDirectoryRelativePath`, from `fsutils.Getwd`: the
+                    // physical directory (see `shortener_wd`).
+                    let wd = std::env::current_dir().ok();
+                    issues.retain_mut(|issue| {
+                        let path = wd.as_deref().and_then(|wd| {
+                            rel_from_base(wd, &absolutize(&normalize_slashes(&issue.filename))?)
+                        });
+                        state.keep(issue, path.as_deref())
+                    });
                 }
-                Ok(None) => {}
-                Err(e) => {
-                    eprintln!("guff: diff filter disabled: {e}");
-                }
+                Err(e) => eprintln!(
+                    "level=warning msg={}",
+                    guff_gostd::strconv::quote(&format!(
+                        "[runner] Can't process results by diff processor: {e}"
+                    ))
+                ),
             }
         }
 
@@ -1102,7 +1123,7 @@ pub(crate) fn path_for_match<'a>(filename: &'a str, base: Option<&Path>) -> Cow<
 
 /// Resolve a relative path against the working directory (golangci
 /// `path_absoluter`). The cwd is read once — this runs per issue.
-fn absolutize(norm: &str) -> Option<String> {
+pub(crate) fn absolutize(norm: &str) -> Option<String> {
     if Path::new(norm).is_absolute() {
         return Some(norm.to_string());
     }
@@ -1203,7 +1224,7 @@ fn seg_eq(a: &str, b: &str) -> bool {
 
 /// `path.Clean` for slash-separated paths: collapse `//`, drop `.`, resolve
 /// `..` where a real element precedes it.
-fn clean_slash(p: &str) -> String {
+pub(crate) fn clean_slash(p: &str) -> String {
     let rooted = p.starts_with('/');
     // Segments `..` may not pop: a Windows drive letter (`C:`) or the
     // server+share of a UNC path anchor the path the way the root does —
@@ -1499,6 +1520,7 @@ pub fn issue_from_cached(
         column,
         source_lines: None,
         line_range: None,
+        hunk_pos: 0,
         fixes: Vec::new(),
         diagnostic: Diagnostic {
             message: message.to_string(),
@@ -1547,6 +1569,7 @@ pub fn issues_from_cached_diagnostic(d: guff_runner::CachedDiagnostic, out: &mut
             column,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: info.message,
@@ -1809,6 +1832,7 @@ mod tests {
             column: 1,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),
@@ -2418,10 +2442,7 @@ linters:
         let filter = IssueFilter::from_config(&issues_cfg, &SeverityConfig::default());
         let spec = filter.diff_spec.expect("diff enabled");
         assert!(spec.whole_files);
-        assert_eq!(
-            spec.new_from_merge_base.as_deref(),
-            Some("origin/main")
-        );
+        assert_eq!(spec.new_from_merge_base, "origin/main");
     }
 
     #[test]

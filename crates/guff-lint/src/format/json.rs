@@ -85,6 +85,8 @@ struct JsonIssue {
     pos: JsonPos,
     #[serde(rename = "LineRange", skip_serializing_if = "Option::is_none")]
     line_range: Option<JsonLineRange>,
+    #[serde(rename = "HunkPos", skip_serializing_if = "is_zero")]
+    hunk_pos: i64,
     /// `SuggestedFixes []analysis.SuggestedFix` with `json:",omitempty"`.
     #[serde(rename = "SuggestedFixes", skip_serializing_if = "Vec::is_empty")]
     suggested_fixes: Vec<JsonSuggestedFix>,
@@ -178,6 +180,10 @@ struct JsonLineRange {
     to: i64,
 }
 
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
 impl From<&Issue> for JsonIssue {
     fn from(issue: &Issue) -> Self {
         let source_lines = issue.source_lines.clone();
@@ -199,6 +205,7 @@ impl From<&Issue> for JsonIssue {
             line_range: issue
                 .line_range
                 .map(|r| JsonLineRange { from: r.from, to: r.to }),
+            hunk_pos: issue.hunk_pos,
             suggested_fixes: issue.fixes.iter().map(JsonSuggestedFix::from).collect(),
             // nolintlint ExpectNoLint plumbing is unused for ordinary issues.
             expect_no_lint: false,
@@ -223,6 +230,7 @@ mod tests {
             column: col,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 pos: offset,

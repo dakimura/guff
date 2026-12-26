@@ -207,9 +207,9 @@ a warning and that linter's defaults, where golangci-lint refuses to start.
 | `linters.exclusions.generated` | ✅ | `strict` (the default for `run`), `lax`, `disable`. |
 | `linters.exclusions.warn-unused` | ❌ | Parsed and ignored (also `formatters.exclusions.warn-unused`). |
 | `formatters.enable` / `settings` / `exclusions` | ✅ | See §1.1. |
-| `issues.max-issues-per-linter` / `max-same-issues` | ✅ | Defaults 50 / 3. |
+| `issues.max-issues-per-linter` / `max-same-issues` | ✅ | Defaults 50 / 3. Every `issues` key is also a flag of `run`, as upstream (`--new-from-rev=HEAD~`, `-n`, `--uniq-by-line=false`, …). |
 | `issues.uniq-by-line` | ✅ | |
-| `issues.new` / `new-from-rev` / `new-from-merge-base` / `new-from-patch` | ✅ | Untracked files count as entirely new, as in revgrep. |
+| `issues.new` / `new-from-rev` / `new-from-merge-base` / `new-from-patch` | ✅ | revgrep's reading of the patch, and `$GOLANGCI_DIFF_PROCESSOR_PATCH`. Paths are from the working directory; under a symlinked one (macOS `/tmp`) nothing matches, as upstream. |
 | `issues.whole-files` | ✅ | |
 | `issues.fix` | ✅ | Same as `--fix`. |
 | `severity.default` / `rules` | ✅ | |

@@ -152,15 +152,8 @@ struct RunArgs {
     #[arg(long)]
     sequential: bool,
 
-    /// Maximum issues per linter (`issues.max-issues-per-linter`); `0` means
-    /// unlimited. Overrides the config.
-    #[arg(long = "max-issues-per-linter", value_name = "N")]
-    max_issues_per_linter: Option<i32>,
-
-    /// Maximum issues with the same text (`issues.max-same-issues`); `0` means
-    /// unlimited. Overrides the config.
-    #[arg(long = "max-same-issues", value_name = "N")]
-    max_same_issues: Option<i32>,
+    #[command(flatten)]
+    issues: IssuesArgs,
 
     /// Exit code when at least one issue is found.
     /// Default: config `run.issues-exit-code`, else 1.
@@ -217,15 +210,72 @@ struct RunArgs {
     #[arg(long = "no-cache")]
     no_cache: bool,
 
-    /// Apply suggested fixes to source files and omit fixed issues from output.
-    #[arg(long)]
-    fix: bool,
-
     /// Stay running and re-lint when `.go` / `go.mod` files change (C-2).
     /// Keeps the package graph and issue-cache hashes in memory; does not
     /// retain type/SSA arenas between passes (idle RSS stays warm-sized).
     #[arg(long)]
     watch: bool,
+}
+
+/// golangci-lint's `setupIssuesFlagSet`: the `issues` keys as flags. pflag's
+/// precedence: a given flag wins over the config, with an empty or false value
+/// too.
+#[derive(clap::Args, Default)]
+struct IssuesArgs {
+    /// Maximum issues per linter; `0` means unlimited.
+    #[arg(long, value_name = "N")]
+    max_issues_per_linter: Option<i32>,
+    /// Maximum issues with the same text; `0` means unlimited.
+    #[arg(long, value_name = "N")]
+    max_same_issues: Option<i32>,
+    /// Report at most one issue per line.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    uniq_by_line: Option<bool>,
+    /// Show only new issues: those in unstaged changes and untracked files, or
+    /// without any, those in changes since HEAD~. In CI prefer
+    /// `--new-from-rev=HEAD~`: a file generated before guff runs hides the
+    /// commit from `--new`.
+    #[arg(short = 'n', long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    new: Option<bool>,
+    /// Show only new issues created after git revision `REV`.
+    #[arg(long, value_name = "REV")]
+    new_from_rev: Option<String>,
+    /// Show only new issues created in the git patch at `PATH`.
+    #[arg(long, value_name = "PATH")]
+    new_from_patch: Option<String>,
+    /// Show only new issues created after the merge base of `REV` and HEAD.
+    #[arg(long, value_name = "REV")]
+    new_from_merge_base: Option<String>,
+    /// With a `--new*` option, show the issues in any part of a changed file.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    whole_files: Option<bool>,
+    /// Apply suggested fixes to source files and omit fixed issues from output.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    fix: Option<bool>,
+}
+
+impl IssuesArgs {
+    /// Put the given flags over `issues`.
+    fn apply(&self, issues: &mut crate::config::IssuesConfig) {
+        fn set<T: Clone>(to: &mut T, flag: &Option<T>) {
+            if let Some(v) = flag {
+                *to = v.clone();
+            }
+        }
+        set(&mut issues.max_issues_per_linter, &self.max_issues_per_linter);
+        set(&mut issues.max_same_issues, &self.max_same_issues);
+        set(&mut issues.new, &self.new);
+        set(&mut issues.whole_files, &self.whole_files);
+        set(&mut issues.fix, &self.fix);
+        for (to, flag) in [
+            (&mut issues.new_from_rev, &self.new_from_rev),
+            (&mut issues.new_from_patch, &self.new_from_patch),
+            (&mut issues.new_from_merge_base, &self.new_from_merge_base),
+        ] {
+            *to = flag.clone().or(to.take());
+        }
+        issues.uniq_by_line = self.uniq_by_line.or(issues.uniq_by_line);
+    }
 }
 
 /// golangci-lint's `setupOutputFormatsFlagSet`: `output.formats` on the command
@@ -517,6 +567,7 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
         &args.disable,
         args.modules_download_mode.as_deref(),
         &args.output.given(),
+        &args.issues,
     )?;
     let selection = loaded.selection;
     let linter_names = selection.resolve_names();
@@ -615,13 +666,6 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
     }
 
     let mut filter = loaded.filter;
-    // pflag: the flag, when given, wins over the config key.
-    if let Some(n) = args.max_issues_per_linter {
-        filter.max_issues_per_linter = n;
-    }
-    if let Some(n) = args.max_same_issues {
-        filter.max_same_issues = n;
-    }
     filter.nolintlint = nolintlint_enabled.then(|| settings.nolintlint.to_style());
     filter.enabled_linters = linter_names.iter().cloned().collect();
 
@@ -660,8 +704,7 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
         guff_runner::require_cache_dir().map_err(RunError::Fatal)?;
     }
 
-    // `--fix` and `issues.fix` are the same switch; upstream ORs them.
-    let fix = args.fix || loaded.issues_fix;
+    let fix = loaded.issues_fix;
 
     // `lint.NewRunner` → `goformatters.NewMetaFormatter` builds the gofumpt
     // formatter a second time for the fix/format processor, so a `run` with
@@ -677,7 +720,6 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
         &loaded.formatters,
         loaded.go_version.as_deref(),
         &patterns,
-        fix,
         !args.no_cache,
         loaded.tests,
         build_tags.clone(),
@@ -786,7 +828,6 @@ fn build_formatter_run_config(
     formatters: &FormattersV2,
     go_version: Option<&str>,
     patterns: &[String],
-    fix: bool,
     use_format_cache: bool,
     include_tests: bool,
     build_tags: Vec<String>,
@@ -845,7 +886,6 @@ fn build_formatter_run_config(
         generated: linters_generated,
         exclude_paths: formatters.exclusion_paths(),
         paths,
-        fix,
         use_format_cache,
         cache_dir: None,
         include_tests,
@@ -1083,6 +1123,7 @@ fn load_run_config(
     disable: &[String],
     modules_download_mode_flag: Option<&str>,
     format_flags: &[FormatFlag],
+    issue_flags: &IssuesArgs,
 ) -> Result<LoadedRun, ConfigError> {
     reject_config_with_no_config(no_config, config)?;
     let (file, config_path): (Option<ConfigFile>, Option<PathBuf>) = if no_config {
@@ -1130,7 +1171,7 @@ fn load_run_config(
 
     let selection = base.with_cli_overrides(cli_default, enable, disable);
 
-    let (issues, severity, run, output, mut linter_settings, settings_fingerprint) = match &file {
+    let (mut issues, severity, run, output, mut linter_settings, settings_fingerprint) = match &file {
         Some(c) => (
             c.effective_issues(),
             c.effective_severity(),
@@ -1163,6 +1204,8 @@ fn load_run_config(
             )
         }
     };
+
+    issue_flags.apply(&mut issues);
 
     // `run.go` unset means `detect_run_go` below; let its `go env` run while
     // the exclusion regexes compile.
@@ -1336,6 +1379,7 @@ fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
         &args.disable,
         None,
         &[],
+        &IssuesArgs::default(),
     )?;
     // `linters` builds the same `lintersdb.Manager` as `run`, validator
     // included, so a name that would stop `run` stops the listing too.

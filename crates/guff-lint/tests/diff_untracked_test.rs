@@ -9,8 +9,8 @@
 //! therefore letting new files through completely unchecked — and doing it in
 //! the direction that looks clean.
 //!
-//! The unit tests in `diff.rs` cover `DiffState::keeps` on a hand-built state;
-//! they would still pass if nothing ever populated `new_files`. This one drives
+//! The unit tests in `diff.rs` cover `DiffState::is_new` on a hand-built state;
+//! they would still pass if git's list never got there. This one drives
 //! the real binary against a real git repository, so it fails if the
 //! `git ls-files` call is dropped, mis-parsed, or run from the wrong directory.
 //!

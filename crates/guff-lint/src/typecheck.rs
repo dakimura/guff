@@ -252,6 +252,7 @@ pub fn issues_from_package_errors(
                 column,
                 source_lines: None,
                 line_range: None,
+                hunk_pos: 0,
                 fixes: Vec::new(),
                 diagnostic: guff_analysis::Diagnostic::default(),
             });
@@ -454,6 +455,7 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
                 column: spec.column,
                 source_lines: None,
                 line_range: None,
+                hunk_pos: 0,
                 fixes: Vec::new(),
                 diagnostic: guff_analysis::Diagnostic::default(),
             });
@@ -828,6 +830,7 @@ mod tests {
             column: 1,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: guff_analysis::Diagnostic::default(),
         };
