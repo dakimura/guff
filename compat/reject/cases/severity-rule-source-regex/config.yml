@@ -1,0 +1,10 @@
+version: "2"
+linters:
+  default: none
+  enable: [errcheck]
+severity:
+  default: error
+  rules:
+    - severity: warning
+      # Rust takes possessive repetition apart as two operators; Go refuses it.
+      source: 'a++'

@@ -1,0 +1,1 @@
+can't load config: error in severity rule #0: invalid source regex: error parsing regexp: invalid nested repetition operator: `++`

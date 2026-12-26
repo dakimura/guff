@@ -14,7 +14,7 @@ use crate::custom::{
 };
 use crate::{
     discover_config_for_args, expand_config_path, format_linters_listing, formats_from_output_config,
-    guff_version, is_meta_linter, load_config, load_config_under_flags, migrate_config_file, parse_go_duration,
+    guff_version, is_meta_linter, load_config_under_flags, migrate_config_file, parse_go_duration,
     partition_linters, resolve_linters_with_settings, resolve_out_formats, use_color,
     run_and_write_with_teardown, version_banner, ConfigError, ConfigFile, FormattersV2,
     IssueFilter, LinterFlags, LinterSelection, LinterSettings, LintOptions,
@@ -912,6 +912,7 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
     let patterns = build_args(&args.patterns);
     let formatters = build_formatter_run_config(
         &loaded.formatters,
+        loaded.base_path.clone(),
         loaded.go_version.as_deref(),
         &patterns,
         !args.no_cache,
@@ -981,6 +982,12 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
         // pflag: the flag, when given, wins over the config key.
         show_stats: args.show_stats.unwrap_or(loaded.show_stats),
     };
+    if let Some(err) = loaded.exclusion_paths_error {
+        // `lint.NewRunner` finds it once the packages are loaded, and what is
+        // wrong with those is said first.
+        crate::prepare_linter_run(&opts)?;
+        return Err(RunError::Failure(err, crate::EXIT_RUN_FAILURE));
+    }
     if args.watch {
         run_watch(&opts)
     } else {
@@ -1030,6 +1037,7 @@ fn note_partial_linters_once(linter_names: &[String]) {
 /// Returns `None` when no (implemented) formatter is enabled.
 fn build_formatter_run_config(
     formatters: &FormattersV2,
+    base_path: Option<PathBuf>,
     go_version: Option<&str>,
     patterns: &[String],
     use_format_cache: bool,
@@ -1088,7 +1096,7 @@ fn build_formatter_run_config(
         // The formatters key is upstream's `golangci-lint fmt` default and is
         // still read there (`fmt_cmd`).
         generated: linters_generated,
-        exclude_paths: formatters.exclusion_paths(),
+        exclude: crate::exclude::formatter_path_exclusion(&formatters.exclusions.paths, base_path),
         paths,
         use_format_cache,
         cache_dir: None,
@@ -1172,6 +1180,9 @@ struct LoadedRun {
     unknown_linters: Vec<String>,
     /// [`ConfigFile::unknown_linter_group`]; refused after `unknown_linters`.
     unknown_group: Option<String>,
+    /// [`crate::exclude::exclusion_paths_error`]; only `run` builds the
+    /// processor that refuses it, after it has loaded the packages.
+    exclusion_paths_error: Option<String>,
     /// The file that was read.
     config_path: Option<PathBuf>,
     filter: IssueFilter,
@@ -1257,17 +1268,17 @@ fn relative_path_base(
     };
     let logical = guff_build::getwd().unwrap_or_else(|_| cwd.clone());
     let base = match mode.unwrap_or("").trim() {
-        // `filepath.Abs(filepath.Dir(cfg))`: `-c x.yml` is the working
-        // directory, logically.
         "" | "cfg" => match config_path {
-            Some(p) => guff_build::join_clean(&logical, p.parent().unwrap_or(Path::new(""))),
+            Some(p) => config_dir(&cwd, &logical, p),
             None => cwd,
         },
         "gomod" => logical
             .ancestors()
             .find(|d| d.join("go.mod").is_file())
             .map(Path::to_path_buf)
-            .unwrap_or(cwd),
+            // `go env GOMOD` is `/dev/null` outside a module, and its
+            // directory is the base (`NUL` on Windows, whose directory is `.`).
+            .unwrap_or_else(|| if cfg!(windows) { cwd } else { PathBuf::from("/dev") }),
         "gitroot" => {
             let out = std::process::Command::new("git")
                 .args(["rev-parse", "--show-toplevel"])
@@ -1275,7 +1286,9 @@ fn relative_path_base(
                 .ok()
                 .filter(|o| o.status.success())
                 .ok_or_else(|| {
-                    ConfigError::Validation("get git root: git rev-parse --show-toplevel failed".into())
+                    ConfigError::Validation(
+                        "get base path: get git root: git rev-parse --show-toplevel failed".into(),
+                    )
                 })?;
             PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())
         }
@@ -1283,6 +1296,25 @@ fn relative_path_base(
         _ => cwd,
     };
     Ok(Some(base))
+}
+
+/// `BaseLoader.setConfigDir`: the directory of `fsutils.ShortestRelPath` of the
+/// config. That is the path from the resolved working directory (`cwd`) to the
+/// *resolved* file, so a config that is a symlink has the directory of the
+/// file it names; `filepath.Abs` then puts it under the logical one.
+fn config_dir(cwd: &Path, logical: &Path, config: &Path) -> PathBuf {
+    let relative = || {
+        // Both canonical: on Windows that form has a prefix of its own.
+        let (from, to) = (cwd.canonicalize().ok()?, config.canonicalize().ok()?);
+        let shared = from.components().zip(to.components()).take_while(|(a, b)| a == b).count();
+        if shared == 0 {
+            return None;
+        }
+        let up = from.components().skip(shared).map(|_| std::path::Component::ParentDir);
+        Some(up.chain(to.components().skip(shared)).collect::<PathBuf>())
+    };
+    let relative = relative().unwrap_or_else(|| config.to_path_buf());
+    guff_build::join_clean(logical, relative.parent().unwrap_or(Path::new("")))
 }
 
 /// golangci-lint's `BaseLoader.evaluateOptions` refuses `--no-config` next to
@@ -1391,6 +1423,14 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
 
     if let Some(flags) = flags.issues {
         flags.apply(&mut issues);
+    }
+
+    let exclusion_paths_error =
+        file.exclusions().and_then(crate::exclude::exclusion_paths_error);
+    if exclusion_paths_error.is_some() {
+        // `run` ends with this error; no need for the filter's warning too.
+        issues.exclude_files.clear();
+        issues.paths_except.clear();
     }
 
     // `run.go` unset means `detect_run_go` below; let its `go env` run while
@@ -1521,6 +1561,7 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
         selection,
         unknown_linters,
         unknown_group: file.unknown_linter_group().map(str::to_string),
+        exclusion_paths_error,
         config_path,
         filter,
         settings_fingerprint,
@@ -1582,18 +1623,8 @@ fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
 }
 
 fn fmt_cmd(args: FmtArgs) -> Result<i32, RunError> {
-    let (formatters, go_version) = load_formatters_config(
-        args.no_config,
-        args.config.as_ref(),
-        args.paths.first().map(String::as_str),
-    )?;
-
-    let enable = if args.enable.is_empty() {
-        formatters.enable.clone()
-    } else {
-        args.enable.clone()
-    };
-    let enable = validate_formatters(&enable)?;
+    let LoadedFmt { formatters, go_version, base_path } = load_formatters_config(&args)?;
+    let enable = validate_formatters(&formatters.enable)?;
 
     let mut gofumpt = formatters.gofumpt_options();
     // `NewMetaFormatter` constructs gofumpt only when it is enabled (`-E`
@@ -1620,13 +1651,27 @@ fn fmt_cmd(args: FmtArgs) -> Result<i32, RunError> {
     )
     .map_err(|e| RunError::Message(e.to_string()))?;
 
+    // `NewRunnerOptions`. With a formatter enabled the config was refused
+    // before this, as an exclusion rule.
+    for p in &formatters.exclusions.paths {
+        if let Some(err) = crate::config::go_regexp_error(p) {
+            return Err(RunError::Message(format!(
+                "build walk options: compile path pattern {}: {err}",
+                guff_gostd::strconv::quote(p)
+            )));
+        }
+    }
+
     let color = args.diff && !args.no_color && io::stdout().is_terminal();
     let runner = Runner::new(
         meta,
         RunnerOptions {
             diff: args.diff,
             stdin: args.stdin,
-            exclude_paths: formatters.exclusion_paths(),
+            exclude: crate::exclude::formatter_path_exclusion(
+                &formatters.exclusions.paths,
+                base_path,
+            ),
             generated: formatters.exclusion_generated(),
             color,
             format_cache: None,
@@ -1654,28 +1699,50 @@ fn validate_formatters(enable: &[String]) -> Result<Vec<String>, RunError> {
     Ok(enable.to_vec())
 }
 
-/// Load `formatters` config plus the `run.go` version (for gofumpt `-lang`).
-fn load_formatters_config(
-    no_config: bool,
-    config_path: Option<&PathBuf>,
-    first_arg: Option<&str>,
-) -> Result<(FormattersV2, Option<String>), RunError> {
-    reject_config_with_no_config(no_config, config_path).map_err(RunError::Config)?;
-    if no_config {
-        return Ok((FormattersV2::default(), None));
+/// What `fmt` takes from the configuration.
+struct LoadedFmt {
+    /// `enable` is `-E`'s when that was given.
+    formatters: FormattersV2,
+    /// `run.go`, for gofumpt's `-lang`.
+    go_version: Option<String>,
+    /// `GetBasePath`: what `formatters.exclusions.paths` are matched under.
+    base_path: Option<PathBuf>,
+}
+
+/// `config.NewFormattersLoader`. `fmt` uses little of the config, but
+/// `Config.Validate` is over all of it, as in `run`.
+fn load_formatters_config(args: &FmtArgs) -> Result<LoadedFmt, ConfigError> {
+    reject_config_with_no_config(args.no_config, args.config.as_ref())?;
+    let config_path = if args.no_config {
+        None
+    } else {
+        match config_flag(args.config.as_ref())? {
+            Some(p) => Some(p),
+            None => discover_config_for_args(args.paths.first().map(String::as_str)),
+        }
+    };
+    let replaced: &[&str] = if args.enable.is_empty() { &[] } else { &["formatters.enable"] };
+    let mut file = match &config_path {
+        Some(p) => load_config_under_flags(p, replaced)?,
+        None => ConfigFile::empty_v2(),
+    };
+    if let (ConfigFile::V2(v2), false) = (&mut file, args.enable.is_empty()) {
+        v2.formatters.enable = args.enable.clone();
     }
-    let path = match config_flag(config_path).map_err(RunError::Config)? {
-        Some(p) => Some(p),
-        None => discover_config_for_args(first_arg),
-    };
-    let Some(path) = path else {
-        return Ok((FormattersV2::default(), None));
-    };
-    let cfg = load_config(&path).map_err(|e| RunError::Message(e.to_string()))?;
-    // `fmt` prints no report, but it decodes the whole config like `run`.
-    cfg.output_formats(&[]).map_err(RunError::Config)?;
-    let go = cfg.run().go.clone();
-    Ok((cfg.formatters(), go))
+    file.output_formats(&[])?;
+    file.apply_linter_flags(&LinterFlags::default())?;
+    file.validate_with_flags(None)?;
+
+    let mut formatters = file.formatters();
+    if !args.enable.is_empty() {
+        formatters.enable = args.enable.clone();
+    }
+    let run = file.run();
+    Ok(LoadedFmt {
+        formatters,
+        go_version: run.go.clone(),
+        base_path: relative_path_base(run.relative_path_mode.as_deref(), config_path.as_deref())?,
+    })
 }
 
 fn migrate_cmd(args: MigrateArgs) -> Result<(), ConfigError> {

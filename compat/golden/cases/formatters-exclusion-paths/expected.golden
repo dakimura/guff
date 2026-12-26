@@ -1,0 +1,28 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh formatters-exclusion-paths
+# Produced by running golangci-lint on compat/golden/cases/formatters-exclusion-paths/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+fmtexcl/anchored/a.go:6:23:misspell::`recieve` is a misspelling of `receive`
+fmtexcl/anchored/a.go:7:11:errcheck::Error return value of `os.Remove` is not checked
+fmtexcl/anchored/a.go:10:27:nolintlint::directive `//nolint:gofmt` is unused for linter "gofmt"
+fmtexcl/case_folded.go:6:21:misspell::`recieve` is a misspelling of `receive`
+fmtexcl/case_folded.go:7:11:errcheck::Error return value of `os.Remove` is not checked
+fmtexcl/case_folded.go:10:25:nolintlint::directive `//nolint:gofmt` is unused for linter "gofmt"
+fmtexcl/escaped.go:6:22:misspell::`recieve` is a misspelling of `receive`
+fmtexcl/escaped.go:7:11:errcheck::Error return value of `os.Remove` is not checked
+fmtexcl/escaped.go:10:26:nolintlint::directive `//nolint:gofmt` is unused for linter "gofmt"
+fmtexcl/escapedxgo.go:6:1:gofmt::File is not properly formatted
+fmtexcl/escapedxgo.go:7:11:errcheck::Error return value of `os.Remove` is not checked
+fmtexcl/nested/fmtexcl/anchored/b.go:6:1:gofmt::File is not properly formatted
+fmtexcl/nested/fmtexcl/anchored/b.go:7:11:errcheck::Error return value of `os.Remove` is not checked
+fmtexcl/one_or_two.go:6:26:misspell::`recieve` is a misspelling of `receive`
+fmtexcl/one_or_two.go:7:11:errcheck::Error return value of `os.Remove` is not checked
+fmtexcl/one_or_two.go:10:30:nolintlint::directive `//nolint:gofmt` is unused for linter "gofmt"
+fmtexcl/plain.go:6:1:gofmt::File is not properly formatted
+fmtexcl/plain.go:7:11:errcheck::Error return value of `os.Remove` is not checked
+fmtexcl/uppercase.go:6:1:gofmt::File is not properly formatted
+fmtexcl/uppercase.go:7:11:errcheck::Error return value of `os.Remove` is not checked

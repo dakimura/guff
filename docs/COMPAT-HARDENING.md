@@ -41399,4 +41399,15 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**（2.16.0）: 設定とフラグの組 246 通りで、終了コード・指摘・stdout を cold と warm の両方で比べた。修正前に違った組の大半はフラグの拒否だった。修正後に残る差は下の「残差」だけ。
 - **Windows の `uniq-by-line`**: nolintlint だけがファイル名を `/` 区切りで持つので、同じ行の他の linter の指摘と重複とみなされず両方出ていた（以前からある。このテストの windows job で見つかった）。区切りを揃えて比べる。
 - **テスト**: `crates/guff-lint/tests/run_flags_test.rs`。golden tier はフラグを渡せないので case は無い。
-- **残差**: (1) `formatters.exclusions.paths` を正規表現として照合していない（以前からある）。`paths: ['a\.go']` で gofmt の指摘が消えない。上流は `run` では除外規則、`fmt` では `GetBasePath` からの相対パスに正規表現を当てる。(2) `--path-mode=rel` は上流では不正だが、guff は以前から受け付ける。(3) 非推奨フラグの知らせは stderr に出す（上流は stdout で、`--output.json.path=stdout` と混ざる）。(4) profile 用の 3 つのフラグはファイルを書かない。(5) `linters --json` は無い。(6) `guff-plugin` に読み込みモードが無いので、module plugin は `syntax` のものも `--fast-only` で外れる。
+- **残差**: (1) ~~`formatters.exclusions.paths` を正規表現として照合していない~~（次の項で解消）。(2) `--path-mode=rel` は上流では不正だが、guff は以前から受け付ける。(3) 非推奨フラグの知らせは stderr に出す（上流は stdout で、`--output.json.path=stdout` と混ざる）。(4) profile 用の 3 つのフラグはファイルを書かない。(5) `linters --json` は無い。(6) `guff-plugin` に読み込みモードが無いので、module plugin は `syntax` のものも `--fast-only` で外れる。
+
+### 2026-12-27 — `formatters.exclusions.paths` を正規表現として照合し、不正な正規表現の設定を拒む
+- **症状**: `paths: ['a\.go']`・`['^sub/']`・`['_gen\.go$']` が効かず、`guff fmt` と `run --fix` は除外したはずのファイルを書き換えていた。照合は部分文字列か `*` だけの glob で、相手のパスも引数の書き方のままだった。
+- **`run`**: 上流の `handleFormatterExclusions` と同じく、有効な formatter を `linters` に持つ除外規則に変える。`--enable-only` より前なので、formatter が外れても規則は残る。他の linter の指摘は残り、除外された指摘を指す `//nolint:gofmt` は未使用になる。
+- **`fmt`**: `GetBasePath`（既定は設定ファイルのディレクトリ）からの相対パスに当てる。`fmt sub`・`fmt ./a.go`・絶対パスのどれでも同じ。stdin は除外しない。
+- **不正な正規表現**: 除外規則・severity 規則・`formatters.exclusions.paths` は設定エラー、`linters.exclusions.paths`／`paths-except` は `run` がパッケージを読んだ後のエラーにした（どれも exit 3）。「Go と Rust の方言が違うので移植しない」とあったが、SA1000 用に移植済みの Go の構文解析器を使えば、拒む条件も文言も上流と同じになる。
+- **`fmt` の検証**: 設定全体を `run` と同じく検証する。`linters.enable: [gofmt]` や `path-mode: rel` を黙って受け付けていた。
+- **基準ディレクトリ**: 設定ファイルが symlink なら、上流はリンク先のディレクトリを基準にする。guff はリンクの置き場所を使っていて、`run` のパスの表示と除外規則もずれていた。`relative-path-mode: gomod` をモジュールの外で使うと、基準は `/dev`（`go env GOMOD` が `/dev/null`）。
+- **測定**（2.16.0）: 設定・引数・作業ディレクトリの組 725 通りで、終了コード・指摘・エラー文・書き換わったファイルを比べた。違いは 391 から 51 に減り、50 は下の残差、1 はエラー文の中のコマンド名。symlink の設定・作業ディレクトリの 384 通りは差 0。`formatters.exclusions.paths` を持つ OSS 79 repo の `fmt -d -E gofmt` は 77 が一致し、残る 2（tailscale・woodpecker）は除外ではなく go1.27 の gofmt の字下げの違い。
+- **テスト**: golden `formatters-exclusion-paths`、reject tier に 6 case、`formatter_exclusions_test.rs`。
+- **残差**: Go が受け付けて Rust の `regex` が受け付けない正規表現（`\Q…\E`・`a{,2}`・`[[]`・`[a&&b]`）は、警告を出してその規則を無視するか、違う意味で照合する（除外規則全般で以前からある）。`warn-unused` は未実装。`fmt` は `run.go: "1.99"` や型の違う `linters.settings` を拒まず、`-E gofmt,gofumpt`・`-E ""` を受け付けない（どちらも上流と逆、以前から）。

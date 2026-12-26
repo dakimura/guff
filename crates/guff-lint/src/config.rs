@@ -583,11 +583,6 @@ impl FormattersV2 {
         parse_golines_settings(&self.settings)
     }
 
-    /// Path exclusion patterns from `formatters.exclusions.paths`.
-    pub fn exclusion_paths(&self) -> Vec<String> {
-        self.exclusions.paths.clone()
-    }
-
     /// `formatters.exclusions.generated` (`lax` when unset).
     pub fn exclusion_generated(&self) -> guff_fmt::GeneratedMode {
         guff_fmt::GeneratedMode::parse(self.exclusions.generated.as_deref())
@@ -1100,8 +1095,10 @@ impl ConfigFile {
     /// Put the linter flags over the file's `linters` section, in the order of
     /// `Loader.Load`: `--enable-only` is last and replaces everything but the
     /// settings and the exclusions, the other flags and `formatters` included.
-    /// It comes before [`Self::validate`], which therefore does not see the
-    /// lists it replaces.
+    /// Just before that, `handleFormatterExclusions` makes each
+    /// `formatters.exclusions.paths` an exclusion rule for the enabled
+    /// formatters, so those rules outlive `formatters`. It comes before
+    /// [`Self::validate`], which therefore does not see the lists it replaces.
     pub fn apply_linter_flags(&mut self, flags: &LinterFlags) -> Result<(), ConfigError> {
         // `typecheck` always runs, so naming it adds nothing.
         let only = |flags: &LinterFlags| {
@@ -1119,6 +1116,16 @@ impl ConfigFile {
                 if linters.enable.iter().chain(&linters.disable).any(|n| n == "typecheck") {
                     return Err(ConfigError::Validation(
                         "typecheck is not a linter, it cannot be enabled or disabled".to_string(),
+                    ));
+                }
+                let formatters = &v2.formatters;
+                if !formatters.enable.is_empty() {
+                    linters.exclusions.rules.extend(formatters.exclusions.paths.iter().map(
+                        |path| ExcludeRule {
+                            linters: formatters.enable.clone(),
+                            path: Some(path.clone()),
+                            ..ExcludeRule::default()
+                        },
                     ));
                 }
                 if !flags.enable_only.is_empty() {
@@ -1307,12 +1314,10 @@ impl ConfigFile {
 // across the 7th/8th/9th sessions; the tests for them live in
 // `crates/guff-lint/tests/config_validate_test.rs`.
 //
-// Deliberately *not* ported: upstream also compiles `path` / `path-except` /
-// `text` / `source` as Go regexes here and rejects the config if any fails to
-// compile. guff's regexes are Rust `regex` patterns, and the two dialects
-// disagree in both directions (lookarounds compile in Go, not in Rust), so
-// mirroring that check would reject configs upstream accepts. The other four
-// `BaseRule.Validate` conditions are dialect-free and are ported below.
+// The regexes are checked with the port of Go's `regexp/syntax` parser that
+// SA1000 uses, so what is refused, and the reason given, are Go's. What Go
+// accepts and Rust's `regex` does not (`\Q…\E`, `a{,2}`, `[[]`) is no config
+// error: the filter that compiles it warns and goes on without it.
 
 /// `linters.exclusions.presets` vocabulary (`config/linters_exclusions.go`).
 ///
@@ -1337,7 +1342,17 @@ fn is_set(value: Option<&String>) -> bool {
     value.is_some_and(|v| !v.is_empty())
 }
 
-/// `config.BaseRule.Validate`, minus the regex compilation (see above).
+/// The error of Go's `regexp.Compile`, if it returns one.
+pub(crate) fn go_regexp_error(pattern: &str) -> Option<String> {
+    use guff_staticcheck::gostd::regexp::{compile_bytes, CompileResult};
+    match compile_bytes(pattern.as_bytes()) {
+        CompileResult::Invalid(msg) => Some(String::from_utf8_lossy(&msg).into_owned()),
+        // `Undecided` is the port's own recursion limit, not an answer.
+        CompileResult::Valid | CompileResult::Undecided => None,
+    }
+}
+
+/// `config.BaseRule.Validate`.
 fn validate_base_rule(
     linters: &[String],
     path: Option<&String>,
@@ -1346,6 +1361,14 @@ fn validate_base_rule(
     source: Option<&String>,
     min_conditions: usize,
 ) -> Result<(), String> {
+    for (key, pattern) in
+        [("path", path), ("path-except", path_except), ("text", text), ("source", source)]
+    {
+        if let Some(err) = pattern.and_then(|p| go_regexp_error(p)) {
+            return Err(format!("invalid {key} regex: {err}"));
+        }
+    }
+
     if is_set(path) && is_set(path_except) {
         return Err("path and path-except should not be set at the same time".to_string());
     }
@@ -1531,6 +1554,15 @@ impl ConfigFile {
                 crate::sort_results::validate_sort_order(&v2.output.sort_order)
                     .map_err(ConfigError::Validation)?;
                 validate_path_mode(&v2.output)?;
+                // `config.Linters.Validate`: the exclusions, then the names.
+                validate_exclude_rules(&v2.linters.exclusions.rules)?;
+                for preset in &v2.linters.exclusions.presets {
+                    if !EXCLUSION_PRESET_NAMES.contains(&preset.as_str()) {
+                        return Err(ConfigError::Validation(format!(
+                            "invalid preset: {preset}"
+                        )));
+                    }
+                }
                 // `config.Linters.validateNoFormatters`: v2 moved these six to
                 // their own section, and naming one under `linters` is a config
                 // error rather than a linter guff has not got to yet — which is
@@ -1545,14 +1577,6 @@ impl ConfigFile {
                 for name in &v2.formatters.enable {
                     if !FORMATTER_NAMES.contains(&name.as_str()) {
                         return Err(ConfigError::Validation(format!("{name} is not a formatter")));
-                    }
-                }
-                validate_exclude_rules(&v2.linters.exclusions.rules)?;
-                for preset in &v2.linters.exclusions.presets {
-                    if !EXCLUSION_PRESET_NAMES.contains(&preset.as_str()) {
-                        return Err(ConfigError::Validation(format!(
-                            "invalid preset: {preset}"
-                        )));
                     }
                 }
                 // v2 spells the key `severity.default`; a v2 config carrying v1's

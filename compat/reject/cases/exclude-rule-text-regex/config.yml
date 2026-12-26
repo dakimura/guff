@@ -1,0 +1,9 @@
+version: "2"
+linters:
+  default: none
+  enable: [errcheck]
+  exclusions:
+    rules:
+      - linters: [errcheck]
+        # Rust's regex refuses this one too; Go's reason is the one to give.
+        text: 'Error return value of (os.Remove'

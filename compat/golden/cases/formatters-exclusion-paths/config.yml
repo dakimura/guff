@@ -1,0 +1,33 @@
+# Golden case: `formatters.exclusions.paths` are regular expressions over the
+# path relative to `relative-path-mode`'s directory (this file is not in the
+# module it checks, hence `gomod`). In a run each is an exclusion rule for the
+# enabled formatters: the other linters still report the file, a directive for
+# an excluded finding is unused, and an excluded finding does not take its line
+# from the linter behind it (misspell here; `uniq-by-line` is at its default).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - misspell
+    - nolintlint
+
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    paths:
+      - ^fmtexcl/anchored/
+      - escaped\.go
+      - (?i)CASE_
+      - UPPERCASE
+      - /(two|one)_.*
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  relative-path-mode: gomod
+  timeout: 5m

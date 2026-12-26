@@ -238,8 +238,9 @@ pub struct FormatterRunConfig {
     pub gci: guff_fmt::GciOptions,
     pub golines: guff_fmt::GolinesOptions,
     pub generated: guff_fmt::GeneratedMode,
-    /// `formatters.exclusions.paths`.
-    pub exclude_paths: Vec<String>,
+    /// `formatters.exclusions.paths`. The issue filter has them as exclusion
+    /// rules, as upstream; skipping the files here saves formatting them.
+    pub exclude: Option<guff_fmt::PathExclusion>,
     /// Filesystem roots derived from the run patterns.
     pub paths: Vec<std::path::PathBuf>,
     /// Enable `${GUFF_CACHE}/fmt_check` warm cache (off with `--no-cache`).
@@ -302,7 +303,7 @@ fn run_format_checks(cfg: &FormatterRunConfig) -> Result<Vec<Issue>, RunError> {
     .map_err(|e| RunError::Message(e.to_string()))?;
     let formatters = meta.into_formatters();
     let runner_opts = RunnerOptions {
-        exclude_paths: cfg.exclude_paths.clone(),
+        exclude: cfg.exclude.clone(),
         generated: cfg.generated,
         format_cache: format_cache.clone(),
         include_tests: cfg.include_tests,
@@ -1938,7 +1939,7 @@ mod format_check_tests {
             gci: guff_fmt::GciOptions::default(),
             golines: guff_fmt::GolinesOptions::default(),
             generated: guff_fmt::GeneratedMode::Lax,
-            exclude_paths: Vec::new(),
+            exclude: None,
             paths,
             use_format_cache: false,
             cache_dir: None,

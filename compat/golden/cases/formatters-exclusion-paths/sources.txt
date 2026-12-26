@@ -1,0 +1,10 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+fmtexcl/anchored/a.go  crates/guff-fmt/tests/testdata/fmtexcl/anchored/a.go
+fmtexcl/case_folded.go  crates/guff-fmt/tests/testdata/fmtexcl/case_folded.go
+fmtexcl/escaped.go  crates/guff-fmt/tests/testdata/fmtexcl/escaped.go
+fmtexcl/escapedxgo.go  crates/guff-fmt/tests/testdata/fmtexcl/escapedxgo.go
+fmtexcl/nested/fmtexcl/anchored/b.go  crates/guff-fmt/tests/testdata/fmtexcl/nested/fmtexcl/anchored/b.go
+fmtexcl/one_or_two.go  crates/guff-fmt/tests/testdata/fmtexcl/one_or_two.go
+fmtexcl/plain.go  crates/guff-fmt/tests/testdata/fmtexcl/plain.go
+fmtexcl/uppercase.go  crates/guff-fmt/tests/testdata/fmtexcl/uppercase.go

@@ -1,0 +1,1 @@
+can't load config: error in exclude rule #0: invalid path regex: error parsing regexp: missing argument to repetition operator: `*`
