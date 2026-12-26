@@ -1,0 +1,33 @@
+# Golden case: misspell-rules.
+#
+# misspell with `ignore-rules` and `extra-words`, in two packages: guff builds the
+# changed dictionary once and shares it.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - misspell
+  settings:
+    misspell:
+      locale: US
+      ignore-rules:
+        - ReciEve
+        - occured
+      extra-words:
+        - typo: Fobar
+          correction: FooBar
+        - typo: seperate
+          correction: separated
+        - typo: occured
+          correction: occurring
+        - typo: normalisque
+          correction: normalizque
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

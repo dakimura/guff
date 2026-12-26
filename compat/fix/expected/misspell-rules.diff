@@ -1,0 +1,63 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh misspell-rules
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/misspell-rules/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/a/a.go
++++ b/a/a.go
+@@ -1,22 +1,22 @@
+ // Package a has misspellings for a dictionary changed by the settings.
+ package a
+ 
+-// In the dictionary, untouched by the settings: langauge, Langauge, LANGAUGE.
++// In the dictionary, untouched by the settings: language, Language, LANGUAGE.
+ 
+ // Removed by ignore-rules, whatever the case: recieve, Recieve, RECIEVE.
+-// Only that key is removed, not the longer one: recieved.
++// Only that key is removed, not the longer one: received.
+ 
+-// Added by extra-words: fobar, Fobar, FOBAR, but not foBar.
++// Added by extra-words: foobar, Foobar, FOOBAR, but not foBar.
+ // The added key is looked up as a whole word: fobarr, xfobar.
+ 
+ // Added again with another correction, so neither is reported: seperate.
+ // Added again and removed by ignore-rules: occured.
+ 
+-// Added, but the dictionary's `normalis` comes first: normalisque.
++// Added, but the dictionary's `normals` comes first: normalisque.
+ 
+-// Regional: color, colour, Behaviour, behavior, normalise.
++// Regional: color, color, Behavior, behavior, normalise.
+ 
+ // F is documented.
+ func F() string {
+-	return "string langauge fobar recieve color colour"
++	return "string language foobar recieve color color"
+ }
+--- a/b/b.go
++++ b/b/b.go
+@@ -2,13 +2,13 @@
+ package b
+ 
+ /*
+-Block comment: langauge, fobar,
+-recieve, seperate, occured, color, colour.
++Block comment: language, foobar,
++recieve, seperate, occured, color, color.
+ */
+ 
+-// G is documented: Fobar and Langauge.
++// G is documented: Foobar and Language.
+ func G() int {
+-	fobar := 1
+-	_ = fobar
+-	return 0 // trailing: LANGAUGE
++	foobar := 1
++	_ = foobar
++	return 0 // trailing: LANGUAGE
+ }

@@ -4559,6 +4559,26 @@ gitea の repo config は、対象の linter をほとんど有効にしてい�
 
 **見つけ方**: `scripts/perf-profile.py --callers 'Regex::new$|parse_file$|fs::read::inner$'` で呼び出し元を並べると、analyzer の `run` が直接出てきます。linter 別の包含だけでは、1 つずつが小さくて目に留まりません。repo を変えて見ることも必要で、cri-o の 31% は cert-manager などの profile には出ませんでした。
 
+### V9-126 — misspell の訂正辞書を、設定があるときもプロセスで 1 回だけ作る（**完了 / 2026-12-26。`ignore-rules` のある loki の repo config で instructions −3.7%・CPU −5%、k9s −1.2%・−3%**）
+
+`misspell` は、既定の辞書（`DEFAULT_US` など）を共有していました。しかし `ignore-rules` か `extra-words` があると、`Replacer::from_options` が `run` のたびに（＝パッケージごとに）約 3 万件の map を作り直していました。上流は `New` で `createMisspellReplacer` を 1 回だけ呼びます。
+
+**直し方**: 正規化した `(locale, extra-words, ignore-rules)` をキーにして、作った `Replacer` をプロセス内で覚えます（`CONFIGURED`）。中身は `Arc` なので clone は安価です。`--watch` で設定が変わりうるので、キーなしの `OnceLock` にはしていません。`mode` は辞書に関係しないので、キーに入れていません。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に各 3 連続（loki の repo config だけ各 2 連続）、1 回目を捨てる。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| loki（misspell だけ） | 104.76G → 98.59G（−5.9%） | −5.5% | 11.36s → 10.70s | −1.8% | −4.0% |
+| loki（repo） | 168.75G → 162.54G（−3.7%） | −4.7% | 19.34s → 18.43s | −1.4% | −2.8% |
+| k9s（repo） | 63.64G → 62.87G（−1.2%） | −1.9% | 8.53s → 8.26s | −2.8% | −4.3% |
+
+wall と RSS の差は揺れの範囲です。`ignore-rules` も `extra-words` も無い設定では、通る経路は変わりません。直した後の misspell は、loki（misspell だけ）の CPU の 3.2% です。
+
+**同一性**: corpus で `ignore-rules` を持つ 9 repo を、misspell だけ・`uniq-by-line: false` で main と比べて一致。repo の設定のままだと grafana の 316 件以外は 0 件なので、`locale: UK` と `extra-words` を足した設定でも比べ、8 repo・82,807 件が一致しました（photoprism はこの設定を作れず対象外）。 golden `misspell-rules`（21 件）と `misspell-rules-uk-restricted`（16 件）を足しました（上流 2.16.0。main でも一致）。`misspell` の設定を測る golden はこれが最初です。
+
+**見つけた既存の差（未着手、main も同じ）**: `mode: restricted` で、コメントに訂正がある行は、上流の `ReplaceGo` が**行全体**を調べ直します。そのため `fobar := 1 // LANGAUGE` では、コードの `fobar` も報告されます。guff はコメントの中だけを見るので落とします。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

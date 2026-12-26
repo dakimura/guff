@@ -1,0 +1,29 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh misspell-rules
+# Produced by running golangci-lint on compat/golden/cases/misspell-rules/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a/a.go:4:50:misspell::`langauge` is a misspelling of `language`
+a/a.go:4:60:misspell::`Langauge` is a misspelling of `Language`
+a/a.go:4:70:misspell::`LANGAUGE` is a misspelling of `LANGUAGE`
+a/a.go:7:50:misspell::`recieved` is a misspelling of `received`
+a/a.go:9:26:misspell::`fobar` is a misspelling of `foobar`
+a/a.go:9:33:misspell::`Fobar` is a misspelling of `Foobar`
+a/a.go:9:40:misspell::`FOBAR` is a misspelling of `FOOBAR`
+a/a.go:15:33:misspell::`normalis` is a misspelling of `normals`
+a/a.go:17:21:misspell::`colour` is a misspelling of `color`
+a/a.go:17:29:misspell::`Behaviour` is a misspelling of `Behavior`
+a/a.go:21:17:misspell::`langauge` is a misspelling of `language`
+a/a.go:21:26:misspell::`fobar` is a misspelling of `foobar`
+a/a.go:21:46:misspell::`colour` is a misspelling of `color`
+b/b.go:5:16:misspell::`langauge` is a misspelling of `language`
+b/b.go:5:26:misspell::`fobar` is a misspelling of `foobar`
+b/b.go:6:36:misspell::`colour` is a misspelling of `color`
+b/b.go:9:21:misspell::`Fobar` is a misspelling of `Foobar`
+b/b.go:9:31:misspell::`Langauge` is a misspelling of `Language`
+b/b.go:11:2:misspell::`fobar` is a misspelling of `foobar`
+b/b.go:12:6:misspell::`fobar` is a misspelling of `foobar`
+b/b.go:13:24:misspell::`LANGAUGE` is a misspelling of `LANGUAGE`
