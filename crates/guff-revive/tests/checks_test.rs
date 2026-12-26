@@ -974,8 +974,12 @@ fn revive_filters_failures_below_confidence_threshold() {
     });
 }
 
+/// revive leaves generated files out of the package by itself, whatever
+/// golangci-lint is told: `ignore-generated-header` never reaches it
+/// (measured against 2.16.0 with the option on, off, and with
+/// `linters.exclusions.generated: disable`).
 #[test]
-fn revive_skips_generated_files_when_configured() {
+fn revive_never_reports_in_a_generated_file() {
     use guff_revive::{with_settings, Settings};
 
     let pkg = support::typecheck_fixture(
@@ -983,22 +987,16 @@ fn revive_skips_generated_files_when_configured() {
         "example.com/revive/generated",
         "generated_bad.go",
     );
-    let without = support::run_analyzer(revive(), &pkg);
-    assert!(
-        without.iter().any(|m| m.contains("dot-imports:")),
-        "generated file should be linted by default: {without:?}"
-    );
-
-    with_settings(Settings {
-        ignore_generated_header: true,
-        ..Settings::default()
-    }, || {
-        let messages = support::run_analyzer(revive(), &pkg);
-        assert!(
-            messages.is_empty(),
-            "ignore-generated-header should skip generated files: {messages:?}"
-        );
-    });
+    for ignore_generated_header in [false, true] {
+        let settings = Settings {
+            ignore_generated_header,
+            ..Settings::default()
+        };
+        with_settings(settings, || {
+            let messages = support::run_analyzer(revive(), &pkg);
+            assert!(messages.is_empty(), "{ignore_generated_header}: {messages:?}");
+        });
+    }
 }
 
 #[test]
@@ -2546,4 +2544,87 @@ fn revive_confusing_naming_names_the_other_file() {
     ];
     want.sort();
     assert_eq!(found, want);
+}
+
+/// `range` offers the loop's line without the blank value, and nothing where
+/// that line holds more than the header: upstream would replace the body or
+/// the label with it.
+#[test]
+fn revive_range_fix_keeps_what_else_is_on_the_line() {
+    let pkg = support::typecheck_fixture("revive", "example.com/rangefix", "range_fix.go");
+    let fset = pkg.fset.clone().expect("fset");
+    let got: Vec<(i64, Option<String>)> = support::run_analyzer_diagnostics(revive(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.starts_with("range:"))
+        .map(|d| {
+            let line = fset
+                .position(guff::position::Pos(i64::from(d.pos)))
+                .line;
+            let fix = d.suggested_fixes.first();
+            (line, fix.map(|f| f.text_edits[0].new_text.clone()))
+        })
+        .collect();
+    let fix = |s: &str| Some(s.to_string());
+    assert_eq!(
+        got,
+        [
+            (6, fix("\tfor i := range s {\n")),
+            (9, None),
+            (10, None),
+            (14, fix("\tfor i := range s {\n")),
+            (18, None),
+            (22, fix("\tfor i := range s {\n")),
+            (26, None),
+            (29, fix("\tfor i := range [2]string{\"// a\", \"b\" +\n")),
+        ]
+    );
+}
+
+/// Which nested nodes each of these rules reaches is upstream's visitor, not a
+/// top-to-bottom walk; the counts are golangci-lint 2.16.0's on the same file
+/// (`compat/golden/cases/revive-visitors`).
+#[test]
+fn revive_branch_rules_visit_what_upstream_visits() {
+    use guff_revive::{with_settings, RuleArgument, RuleSetting, Settings};
+
+    let want = [
+        ("cognitive-complexity", vec![RuleArgument::Integer(1)], 8),
+        ("identical-branches", vec![], 3),
+        ("identical-ifelseif-branches", vec![], 5),
+        ("identical-ifelseif-conditions", vec![], 2),
+        ("identical-switch-branches", vec![], 6),
+        ("identical-switch-conditions", vec![], 2),
+        ("max-control-nesting", vec![RuleArgument::Integer(4)], 5),
+        ("unnecessary-stmt", vec![], 15),
+        ("useless-break", vec![], 7),
+        ("useless-fallthrough", vec![], 5),
+    ];
+    let pkg = support::typecheck_fixture(
+        "revive",
+        "example.com/visitors/branches",
+        "visitors/branches/branches.go",
+    );
+    let settings = Settings {
+        confidence: Some(0.01),
+        rules: Some(
+            want.iter()
+                .map(|(name, arguments, _)| RuleSetting {
+                    name: (*name).into(),
+                    arguments: arguments.clone(),
+                    disabled: false,
+                    severity: None,
+                    exclude: Vec::new(),
+                })
+                .collect(),
+        ),
+        ..Settings::default()
+    };
+    with_settings(settings, || {
+        let messages = support::run_analyzer(revive(), &pkg);
+        for (rule, _, count) in &want {
+            let prefix = format!("{rule}: ");
+            let got = messages.iter().filter(|m| m.starts_with(&prefix)).count();
+            assert_eq!(got, *count, "{rule}: {messages:#?}");
+        }
+    });
 }

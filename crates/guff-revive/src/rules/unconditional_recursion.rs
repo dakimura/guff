@@ -1,33 +1,25 @@
 //! `unconditional-recursion` — warn on recursive calls not guarded by control flow.
+//!
+//! Port of revive v1.17.1 `rule/unconditional_recursion.go`. The visitor goes
+//! everywhere except into conditional statements, which only tell it whether
+//! control may leave the function there; that is one flag for the whole
+//! function, never reset.
 
-use guff::ast::{
-    BlockStmt, CallExpr, Expr, FuncDecl, GoStmt, ReturnStmt, Stmt,
-};
+use guff::ast::{BlockStmt, Decl, Expr, FuncDecl};
+use guff::walk::{self, expr_ref, stmt_ref, NodeRef};
 use guff_analysis::Pass;
 
+use super::deep_exit::is_call_to_exit_function;
 use crate::failure::Failure;
-use crate::util::{is_ident, is_pkg_dot_name, unparen};
-
-#[derive(Clone)]
-struct FuncDesc {
-    receiver: Option<String>,
-    name: String,
-}
-
-#[derive(Clone)]
-struct FuncStatus {
-    desc: FuncDesc,
-    seen_conditional_exit: bool,
-}
+use crate::util::is_ident;
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     let mut failures = Vec::new();
     for file in pass.files() {
         for decl in &file.decls {
-            let guff::ast::Decl::FuncDecl(f) = decl else {
-                continue;
-            };
-            check_func_decl(f, &mut failures);
+            if let Decl::FuncDecl(f) = decl {
+                check_func_decl(f, &mut failures);
+            }
         }
     }
     failures
@@ -56,150 +48,126 @@ fn check_func_decl(f: &FuncDecl, failures: &mut Vec<Failure>) {
             .and_then(|field| field.names.first().map(|id| id.name.clone()))
             .unwrap_or_else(|| "_".to_string())
     });
-    let status = FuncStatus {
-        desc: FuncDesc {
-            receiver,
-            name: f.name.name.clone(),
-        },
+    let mut v = Visitor {
+        receiver,
+        name: &f.name.name,
         seen_conditional_exit: false,
+        in_go: false,
+        failures,
     };
-    walk_body(body, status, false, failures);
+    v.walk(NodeRef::BlockStmt(body));
 }
 
-fn walk_body(
-    block: &BlockStmt,
-    mut status: FuncStatus,
+struct Visitor<'a> {
+    receiver: Option<String>,
+    name: &'a str,
+    seen_conditional_exit: bool,
     in_go: bool,
-    failures: &mut Vec<Failure>,
-) {
-    for stmt in &block.list {
-        walk_stmt(stmt, &mut status, in_go, failures);
+    failures: &'a mut Vec<Failure>,
+}
+
+impl Visitor<'_> {
+    fn walk(&mut self, node: NodeRef<'_>) {
+        walk::inspect(node, |n| n.is_none_or(|n| self.visit(n)));
+    }
+
+    fn visit(&mut self, n: NodeRef<'_>) -> bool {
+        match n {
+            NodeRef::CallExpr(call) => {
+                for arg in &call.args {
+                    self.walk(expr_ref(arg));
+                }
+                let (receiver, name) = match &*call.fun {
+                    Expr::Ident(id) => (None, &id.name),
+                    Expr::SelectorExpr(sel) => match &*sel.x {
+                        Expr::Ident(id) => (Some(&id.name), &sel.sel.name),
+                        _ => return false,
+                    },
+                    Expr::FuncLit(lit) => {
+                        self.walk(NodeRef::BlockStmt(&lit.body));
+                        return false;
+                    }
+                    _ => return true,
+                };
+                if !self.seen_conditional_exit
+                    && self.name == name
+                    && self.receiver.as_ref() == receiver
+                {
+                    self.failures.push(Failure {
+                        rule: "unconditional-recursion",
+                        pos: call.fun.pos().0 as u32,
+                        end: crate::failure::node_end(n),
+                        message: "unconditional recursive call".into(),
+                        ..Failure::default()
+                    });
+                }
+                false
+            }
+            NodeRef::IfStmt(s) => {
+                self.update(&s.body);
+                if let Some(e) = &s.else_ {
+                    self.update_with(stmt_ref(e));
+                }
+                false
+            }
+            NodeRef::SelectStmt(s) => self.update(&s.body),
+            NodeRef::RangeStmt(s) => self.update(&s.body),
+            NodeRef::TypeSwitchStmt(s) => self.update(&s.body),
+            NodeRef::SwitchStmt(s) => self.update(&s.body),
+            NodeRef::GoStmt(g) => {
+                self.in_go = true;
+                self.walk(NodeRef::CallExpr(&g.call));
+                self.in_go = false;
+                false
+            }
+            // An unconditional loop is walked, a conditional one is not even
+            // searched for an exit.
+            NodeRef::ForStmt(s) => s.cond.is_none(),
+            NodeRef::FuncLit(_) => self.in_go,
+            _ => true,
+        }
+    }
+
+    fn update(&mut self, body: &BlockStmt) -> bool {
+        self.update_with(NodeRef::BlockStmt(body));
+        false
+    }
+
+    fn update_with(&mut self, node: NodeRef<'_>) {
+        if !self.seen_conditional_exit {
+            self.seen_conditional_exit = has_control_exit(node);
+        }
     }
 }
 
-fn walk_stmt(stmt: &Stmt, status: &mut FuncStatus, in_go: bool, failures: &mut Vec<Failure>) {
-    match stmt {
-        Stmt::IfStmt(i) => {
-            update_conditional_exit(status, &i.body);
-            if let Some(else_) = &i.else_ {
-                if has_control_exit(else_) {
-                    status.seen_conditional_exit = true;
-                }
-            }
+/// Whether anything below `node` is an exit, function literals included. A
+/// `break` or a `goto` is not one.
+fn has_control_exit(node: NodeRef<'_>) -> bool {
+    let mut found = false;
+    walk::inspect(node, |n| {
+        if let Some(n) = n {
+            found = found || is_exit(n);
         }
-        Stmt::SelectStmt(s) => update_conditional_exit(status, &s.body),
-        Stmt::RangeStmt(r) => update_conditional_exit(status, &r.body),
-        Stmt::TypeSwitchStmt(s) => update_conditional_exit(status, &s.body),
-        Stmt::SwitchStmt(s) => update_conditional_exit(status, &s.body),
-        Stmt::ForStmt(f) if f.cond.is_none() => {
-            walk_body(&f.body, status.clone(), in_go, failures);
-        }
-        Stmt::GoStmt(g) => walk_call(&g.call, status, true, failures),
-        Stmt::ExprStmt(e) => {
-            if let Expr::CallExpr(call) = unparen(&e.x) {
-                walk_call(call, status, in_go, failures);
-            }
-        }
-        Stmt::AssignStmt(a) => {
-            for rhs in &a.rhs {
-                if let Expr::CallExpr(call) = unparen(rhs) {
-                    walk_call(call, status, in_go, failures);
-                }
-            }
-        }
-        Stmt::ReturnStmt(r) => {
-            for e in &r.results {
-                if let Expr::CallExpr(call) = unparen(e) {
-                    walk_call(call, status, in_go, failures);
-                }
-            }
-        }
-        Stmt::BlockStmt(b) => walk_body(b, status.clone(), in_go, failures),
-        _ => {}
-    }
+        !found
+    });
+    found
 }
 
-fn walk_call(call: &CallExpr, status: &mut FuncStatus, in_go: bool, failures: &mut Vec<Failure>) {
-    for arg in &call.args {
-        if let Expr::CallExpr(inner) = unparen(arg) {
-            walk_call(inner, status, in_go, failures);
-        }
-    }
-    if in_go {
-        return;
-    }
-    let (receiver, name) = match unparen(&call.fun) {
-        Expr::Ident(id) => (None, id.name.clone()),
-        Expr::SelectorExpr(sel) => {
-            let recv = match unparen(&sel.x) {
-                Expr::Ident(id) => Some(id.name.clone()),
-                _ => return,
+fn is_exit(n: NodeRef<'_>) -> bool {
+    match n {
+        NodeRef::ReturnStmt(_) => true,
+        NodeRef::CallExpr(call) => {
+            if is_ident(&call.fun, "panic") {
+                return true;
+            }
+            let Expr::SelectorExpr(sel) = &*call.fun else {
+                return false;
             };
-            (recv, sel.sel.name.clone())
+            let Expr::Ident(pkg) = &*sel.x else {
+                return false;
+            };
+            is_call_to_exit_function(&pkg.name, &sel.sel.name, call)
         }
-        Expr::FuncLit(_) => return,
-        _ => return,
-    };
-    if !status.seen_conditional_exit
-        && status.desc.name == name
-        && status.desc.receiver == receiver
-    {
-        failures.push(Failure {
-            rule: "unconditional-recursion",
-            pos: call.fun.pos().0 as u32,
-            end: crate::failure::node_end(guff::walk::NodeRef::CallExpr(call)),
-            message: "unconditional recursive call".into(),
-            ..Failure::default()
-        });
-    }
-}
-
-fn update_conditional_exit(status: &mut FuncStatus, block: &BlockStmt) {
-    if !status.seen_conditional_exit && has_control_exit_in_block(block) {
-        status.seen_conditional_exit = true;
-    }
-}
-
-fn has_control_exit(stmt: &Stmt) -> bool {
-    match stmt {
-        Stmt::ReturnStmt(_) => true,
-        Stmt::ExprStmt(e) => is_exit_call(&e.x),
-        Stmt::BlockStmt(b) => has_control_exit_in_block(b),
-        Stmt::IfStmt(i) => {
-            has_control_exit_in_block(&i.body)
-                || i.else_.as_ref().is_some_and(|s| has_control_exit(s))
-        }
-        Stmt::ForStmt(f) => has_control_exit_in_block(&f.body),
-        Stmt::RangeStmt(r) => has_control_exit_in_block(&r.body),
-        Stmt::SwitchStmt(s) => has_control_exit_in_block(&s.body),
-        Stmt::TypeSwitchStmt(s) => has_control_exit_in_block(&s.body),
-        Stmt::SelectStmt(s) => has_control_exit_in_block(&s.body),
-        Stmt::LabeledStmt(l) => has_control_exit(&l.stmt),
-        Stmt::BranchStmt(_) => true,
         _ => false,
-    }
-}
-
-fn has_control_exit_in_block(block: &BlockStmt) -> bool {
-    block.list.iter().any(has_control_exit)
-}
-
-fn is_exit_call(expr: &Expr) -> bool {
-    let Expr::CallExpr(call) = unparen(expr) else {
-        return false;
-    };
-    if is_ident(&call.fun, "panic") {
-        return true;
-    }
-    let Expr::SelectorExpr(sel) = unparen(&call.fun) else {
-        return false;
-    };
-    let Expr::Ident(pkg) = unparen(&sel.x) else {
-        return false;
-    };
-    match (pkg.name.as_str(), sel.sel.name.as_str()) {
-        ("os", "Exit") => true,
-        ("log", "Fatal" | "Fatalf" | "Fatalln" | "Panic" | "Panicf" | "Panicln") => true,
-        _ => is_pkg_dot_name(&call.fun, "log", "Fatal"),
     }
 }

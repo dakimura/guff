@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-visitors-length
+# Produced by running golangci-lint on compat/golden/cases/revive-visitors-length/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+length/length.go:1:0:revive:warning:line-length-limit: line is 46 characters, out of limit 30
+length/length.go:7:0:revive:warning:line-length-limit: line is 34 characters, out of limit 30
+length/length.go:12:0:revive:warning:file-length-limit: file length is 2 lines, which exceeds the limit of 1
+length/short.go:5:0:revive:warning:line-length-limit: line is 32 characters, out of limit 30
+length/short.go:6:0:revive:warning:file-length-limit: file length is 2 lines, which exceeds the limit of 1

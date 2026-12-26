@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-visitors-names
+# Produced by running golangci-lint on compat/golden/cases/revive-visitors-names/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+api/a.go:1:9:revive:warning:package-naming: don't use "api" because it is a bad package name (extra)
+ast/a.go:1:9:revive:warning:package-naming: don't use "ast" because it conflicts with Go standard library package "go/ast"
+camel/a.go:1:9:revive:warning:package-naming: don't use package name "camelCase" that contains MixedCaps
+good/a.go:1:9:revive:warning:package-naming: don't use "good" because it is a bad package name (user-defined)
+helpers/a.go:1:9:revive:warning:package-naming: don't use package name "Helpers" that contains MixedCaps
+http/a.go:1:9:revive:warning:package-naming: don't use "http" because it conflicts with Go standard library package "net/http"
+legacy/a.go:1:9:revive:warning:package-naming: don't use "legacy" because it is a bad package name (user-defined)
+list/a.go:1:9:revive:warning:package-naming: don't use "list" because it conflicts with Go standard library package "container/list"
+rand/a.go:1:9:revive:warning:package-naming: don't use "rand" because it conflicts with Go standard library package "crypto/rand"
+root/a.go:1:9:revive:warning:package-naming: don't use "pkg" as a root level package name
+under/a.go:1:9:revive:warning:package-naming: don't use package name "under_score" that contains an underscore
+utils/a.go:1:9:revive:warning:package-naming: don't use "utils" because it is a bad package name according to https://go.dev/blog/package-names#bad-package-names

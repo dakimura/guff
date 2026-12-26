@@ -6,18 +6,30 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{basic_lit_string, is_pkg_dot_name, unparen};
+use crate::settings::RuleArgument;
+use crate::util::is_pkg_dot_name;
 
 const MESSAGE: &str =
     "error strings should not be capitalized or end with punctuation or a newline";
 
 pub struct Checker {
+    /// `arguments: ["pkg.Function", …]`: checked besides the known functions.
+    custom: Vec<(String, String)>,
     failures: Vec<Failure>,
 }
 
 impl Checker {
-    pub fn new() -> Self {
+    pub fn new(pass: &Pass<'_>) -> Self {
+        let custom = crate::config::rule_arguments(pass, "error-strings")
+            .iter()
+            .filter_map(|arg| match arg {
+                RuleArgument::String(s) => s.trim().split_once('.'),
+                _ => None,
+            })
+            .map(|(pkg, function)| (pkg.to_string(), function.to_string()))
+            .collect();
         Self {
+            custom,
             failures: Vec::new(),
         }
     }
@@ -25,7 +37,7 @@ impl Checker {
     pub fn visit(&mut self, n: NodeRef<'_>) {
             
                     if let NodeRef::CallExpr(call) = n {
-                        check_call(call, &mut self.failures);
+                        check_call(call, &self.custom, &mut self.failures);
                     }
     }
 
@@ -35,7 +47,7 @@ impl Checker {
 }
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
-    let mut c = Checker::new();
+    let mut c = Checker::new(pass);
     for file in pass.files() {
         walk::inspect(NodeRef::File(file), |n| {
             if let Some(n) = n {
@@ -58,36 +70,31 @@ fn matches_error_fn(fun: &Expr) -> bool {
         || is_pkg_dot_name(fun, "errors", "Wrapf")
 }
 
-fn check_call(call: &CallExpr, failures: &mut Vec<Failure>) {
-    if !matches_error_fn(&call.fun) {
+fn check_call(call: &CallExpr, custom: &[(String, String)], failures: &mut Vec<Failure>) {
+    let known = matches_error_fn(&call.fun)
+        || custom
+            .iter()
+            .any(|(pkg, function)| is_pkg_dot_name(&call.fun, pkg, function));
+    if !known {
         return;
     }
-    let msg = call
-        .args
-        .first()
-        .and_then(|a| match unparen(a) {
-            Expr::BasicLit(lit) => Some(lit),
-            _ => None,
-        })
-        .or_else(|| {
-            call.args.get(1).and_then(|a| match unparen(a) {
-                Expr::BasicLit(lit) => Some(lit),
-                _ => None,
-            })
-        });
+    // `getMessage`: the first argument if it is a string literal, else the
+    // second.
+    let msg = call.args.iter().take(2).find_map(|a| match a {
+        Expr::BasicLit(lit) if lit.kind == Some(Token::STRING) => Some(lit),
+        _ => None,
+    });
     let Some(lit) = msg else {
         return;
     };
-    if lit.kind != Some(Token::STRING) {
-        return;
-    }
-    let Some(s) = basic_lit_string(lit) else {
+    // The value, not its spelling: `"…\n"` ends with a newline.
+    let Ok(s) = guff_gostd::strconv::unquote(&lit.value) else {
         return;
     };
     if s.is_empty() {
         return;
     }
-    let (clean, conf) = lint_error_string(s);
+    let (clean, conf) = lint_error_string(&s);
     if clean {
         return;
     }

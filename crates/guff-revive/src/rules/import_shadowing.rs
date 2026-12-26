@@ -8,6 +8,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
+use crate::util::{label_of, parser_obj};
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     let mut failures = Vec::new();
@@ -17,10 +18,13 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
             continue;
         }
         let mut walker = ImportShadowingWalker {
-            package_name: file.name.name.clone(),
+            pass,
+            file,
             import_names,
             already_seen: HashSet::new(),
             skip_idents: HashSet::new(),
+            label: None,
+            labels_seen: HashSet::new(),
             failures: &mut failures,
         };
         walk::inspect(NodeRef::File(file), |n| walker.visit(n));
@@ -54,7 +58,8 @@ fn import_name(spec: &ImportSpec) -> String {
     let path = spec.path.value.trim_matches('"');
     let mut parts: Vec<&str> = path.split('/').collect();
     let last = parts.pop().unwrap_or(path);
-    if is_version(last) && parts.len() >= 2 {
+    // `parts` no longer holds the last segment: upstream's `len(parts) >= 2`.
+    if is_version(last) && !parts.is_empty() {
         return parts[parts.len() - 1].to_string();
     }
     last.to_string()
@@ -62,15 +67,23 @@ fn import_name(spec: &ImportSpec) -> String {
 
 fn is_version(name: &str) -> bool {
     name.len() >= 2
-        && name.starts_with('v')
+        && name.starts_with(['v', 'V'])
         && name[1..].chars().all(|c| c.is_ascii_digit())
 }
 
 struct ImportShadowingWalker<'a> {
-    package_name: String,
+    pass: &'a Pass<'a>,
+    file: &'a File,
     import_names: HashSet<String>,
-    already_seen: HashSet<u32>,
+    /// `map[*ast.Object]struct{}`, keyed as [`parser_obj`] identifies one. nil
+    /// is a key too: every use of an import has no object, so the first one
+    /// reported silences the rest of the file's.
+    already_seen: HashSet<Option<i64>>,
     skip_idents: HashSet<u32>,
+    /// The label of the statement being entered. A label has one object per
+    /// function, which the type checker does not record.
+    label: Option<u32>,
+    labels_seen: HashSet<String>,
     failures: &'a mut Vec<Failure>,
 }
 
@@ -79,6 +92,9 @@ impl ImportShadowingWalker<'_> {
         let Some(n) = n else {
             return true;
         };
+        if let Some(label) = label_of(n) {
+            self.label = Some(label.id);
+        }
         match n {
             NodeRef::AssignStmt(assign) => {
                 if assign.tok == Some(Token::DEFINE) {
@@ -93,6 +109,7 @@ impl ImportShadowingWalker<'_> {
             | NodeRef::SelectorExpr(_)
             | NodeRef::StructType(_) => false,
             NodeRef::FuncDecl(f) => {
+                self.labels_seen.clear();
                 if f.recv.is_some() {
                     self.skip_idents.insert(f.name.id);
                 }
@@ -107,16 +124,25 @@ impl ImportShadowingWalker<'_> {
     }
 
     fn check_ident(&mut self, id: &Ident) {
-        if id.name == self.package_name || id.name == "_" {
+        // "skip the ident corresponding to the package name": that node only.
+        if std::ptr::eq(id, &self.file.name) || id.name == "_" {
             return;
         }
         if !self.import_names.contains(&id.name) {
             return;
         }
-        if self.already_seen.contains(&id.id) || self.skip_idents.contains(&id.id) {
+        if self.skip_idents.contains(&id.id) {
             return;
         }
-        self.already_seen.insert(id.id);
+        let new = if self.label == Some(id.id) {
+            self.labels_seen.insert(id.name.clone())
+        } else {
+            self.already_seen
+                .insert(parser_obj(self.pass, self.file, id))
+        };
+        if !new {
+            return;
+        }
         self.failures.push(Failure {
             rule: "import-shadowing",
             pos: id.name_pos.0 as u32,

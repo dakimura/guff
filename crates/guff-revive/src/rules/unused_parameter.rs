@@ -1,21 +1,22 @@
 //! `unused-parameter` — warn on unused function parameters.
 
-use guff::ast::{Expr, FuncDecl, FuncLit, Stmt};
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::config::AllowRegex;
 use crate::failure::Failure;
-use crate::util::is_blank;
+use crate::util::{is_blank, NamedUse};
 
-pub struct Checker {
+pub struct Checker<'a> {
+    pass: &'a Pass<'a>,
     allow: AllowRegex,
     failures: Vec<Failure>,
 }
 
-impl Checker {
-    pub fn new(pass: &Pass<'_>) -> Self {
+impl<'a> Checker<'a> {
+    pub fn new(pass: &'a Pass<'a>) -> Self {
         Self {
+            pass,
             allow: AllowRegex::new(pass, "unused-parameter"),
             failures: Vec::new(),
         }
@@ -26,13 +27,13 @@ impl Checker {
             NodeRef::FuncDecl(f) => {
                 if let Some(body) = &f.body {
                     if let Some(params) = &f.ty.params {
-                        check_func(&params.list, body, &self.allow, &mut self.failures);
+                        check_func(self.pass, &params.list, body, &self.allow, &mut self.failures);
                     }
                 }
             }
             NodeRef::FuncLit(f) => {
                 if let Some(params) = &f.ty.params {
-                    check_func(&params.list, &f.body, &self.allow, &mut self.failures);
+                    check_func(self.pass, &params.list, &f.body, &self.allow, &mut self.failures);
                 }
             }
             _ => {}
@@ -58,6 +59,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
 }
 
 fn check_func(
+    pass: &Pass<'_>,
     params: &[guff::ast::Field],
     body: &guff::ast::BlockStmt,
     allow: &AllowRegex,
@@ -75,21 +77,23 @@ fn check_func(
     if unused.is_empty() {
         return;
     }
-    // A parameter is "used" when any identifier in the body spells its name.
-    // Match each identifier against the handful of parameter names instead of
-    // cloning every identifier of the body into a set: on prometheus `./...`
+    // A parameter is "used" when an identifier in the body has its object, and
+    // a field, a label or a shadowing variable of that name does not. Match each
+    // identifier against the handful of parameter names instead of cloning every identifier of the body into a set: on prometheus `./...`
     // that set (a `String` per identifier, SipHash on every insert, rebuilt for
     // each nested `FuncLit`) was half of this rule's CPU. The walk stops
     // descending once every name has been seen, which cannot change the answer.
     let mut used = vec![false; unused.len()];
     let mut left = unused.len();
+    let mut uses = NamedUse::new(pass);
     walk::inspect(NodeRef::BlockStmt(body), |n| {
         if left == 0 {
             return false;
         }
+        uses.enter(n);
         if let Some(NodeRef::Ident(id)) = n {
-            for (seen, (name, _)) in used.iter_mut().zip(&unused) {
-                if !*seen && *name == id.name {
+            for (seen, (name, pos)) in used.iter_mut().zip(&unused) {
+                if !*seen && *name == id.name && uses.is(id, *pos) {
                     *seen = true;
                     left -= 1;
                 }

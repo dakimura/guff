@@ -1,0 +1,2 @@
+# <dest>  <repo-relative-source-path>
+args/args.go   crates/guff-revive/tests/testdata/revive/visitors/args/args.go

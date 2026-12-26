@@ -1,0 +1,18 @@
+# <dest>  <repo-relative-source-path>
+defaults/defaults.go           crates/guff-revive/tests/testdata/revive/visitors/defaults/defaults.go
+doccomments/a.go               crates/guff-revive/tests/testdata/revive/visitors/doccomments/a.go
+doccomments/b.go               crates/guff-revive/tests/testdata/revive/visitors/doccomments/b.go
+doccomments/doc.go             crates/guff-revive/tests/testdata/revive/visitors/doccomments/doc.go
+doccomments/intest/x.go        crates/guff-revive/tests/testdata/revive/visitors/doccomments/intest/x.go
+doccomments/intest/x_test.go   crates/guff-revive/tests/testdata/revive/visitors/doccomments/intest/x_test.go
+doccomments/zz/doc_test.go     crates/guff-revive/tests/testdata/revive/visitors/doccomments/zz/doc_test.go
+doccomments/zz/zz.go           crates/guff-revive/tests/testdata/revive/visitors/doccomments/zz/zz.go
+generated/block.go             crates/guff-revive/tests/testdata/revive/visitors/generated/block.go
+generated/hand.go              crates/guff-revive/tests/testdata/revive/visitors/generated/hand.go
+generated/header.go            crates/guff-revive/tests/testdata/revive/visitors/generated/header.go
+generated/indented.go          crates/guff-revive/tests/testdata/revive/visitors/generated/indented.go
+generated/lower.go             crates/guff-revive/tests/testdata/revive/visitors/generated/lower.go
+generated/noperiod.go          crates/guff-revive/tests/testdata/revive/visitors/generated/noperiod.go
+generated/trailing.go          crates/guff-revive/tests/testdata/revive/visitors/generated/trailing.go
+imports/a.go                   crates/guff-revive/tests/testdata/revive/visitors/imports/a.go
+imports/single.go              crates/guff-revive/tests/testdata/revive/visitors/imports/single.go

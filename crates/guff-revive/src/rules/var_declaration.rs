@@ -1,10 +1,10 @@
 //! `var-declaration` — drop redundant type or zero-value from var declarations.
 
-use guff::ast::{Expr, Ident, Spec, ValueSpec};
+use guff::ast::{Expr, Spec, ValueSpec};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
-use guff_types::arena::{ObjectData, TypeData};
+use guff_types::arena::TypeData;
 use guff_types::basic::BasicKind;
 use guff_types::predicates::is_untyped;
 use guff_types::TypeId;
@@ -52,6 +52,16 @@ fn types_identical(pass: &Pass<'_>, a: TypeId, b: TypeId) -> bool {
     guff_types::predicates::identical(&mut types, &artifacts.objects, &artifacts.packages, a, b)
 }
 
+fn valid_type(pass: &Pass<'_>, t: TypeId) -> bool {
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return false;
+    };
+    if matches!(artifacts.types.get(t), TypeData::Basic(b) if b.kind() == BasicKind::Invalid) {
+        return false;
+    }
+    !crate::util::type_string(pass, t).contains("invalid type")
+}
+
 fn check_value_spec(pass: &Pass<'_>, vs: &ValueSpec, failures: &mut Vec<Failure>) {
     if vs.names.len() != 1 || vs.ty.is_none() || vs.values.is_empty() {
         return;
@@ -62,7 +72,7 @@ fn check_value_spec(pass: &Pass<'_>, vs: &ValueSpec, failures: &mut Vec<Failure>
     }
     let ty = vs.ty.as_ref().expect("checked");
     let rhs = &vs.values[0];
-    if is_zero_rhs(pass, rhs, ty) {
+    if is_zero_rhs(rhs, ty) {
         failures.push(Failure {
             end: Some(rhs.end().0 as u32),
             ..Failure::new(
@@ -91,50 +101,16 @@ fn check_value_spec(pass: &Pass<'_>, vs: &ValueSpec, failures: &mut Vec<Failure>
     // intern the two spellings to the same entry, so every anonymous composite
     // type was a silent miss: `var c chan struct{} = make(chan struct{})` went
     // unreported while `var m map[string]int = map[string]int{}` did not.
+    //
+    // `validType` comes first upstream: "type checking failed (often due to
+    // missing imports)". revive resolves only the standard library, so that is
+    // no rare case; it is decided by replaying the rule on revive's own type
+    // information ([`crate::revive_types`]), where these types are invalid. An
+    // alias of such a type is valid there: `type a = qual.Case` prints as `a`.
+    if !valid_type(pass, lhs_typ) || !valid_type(pass, rhs_typ) {
+        return;
+    }
     if !types_identical(pass, lhs_typ, rhs_typ) {
-        return;
-    }
-    // Upstream's gate above `IsUntypedConst` is
-    // `if !validType(lhsTyp) || !validType(rhsTyp) { return }`, commented
-    // "Type checking failed (often due to missing imports)" — and for revive
-    // that is not a rare failure. It type-checks with its own `lint.Package`,
-    // so *any* operand reaching into an import comes back invalid and the rule
-    // bails before it ever asks about constants.
-    //
-    // Measured against golangci-lint 2.12.2, one var block per shape:
-    // `local1 + local1`, `localFunc()` and `localVar` are all reported, while
-    // `sub.EscapingKey`, `sub.Func()` and `sub.Var` are all silent. So the line
-    // is drawn at "does the right-hand side reach into another package", not at
-    // constness — `config/config.go:579` in prometheus
-    // (`model.EscapingKey + "=" + model.AllowUTF8`) is the silent side.
-    //
-    // The gate this replaces was removed wholesale on 2026-08-13 for firing on
-    // every literal. It was over-broad, but it was not baseless: it approximated
-    // this same behaviour through the one shape that had been noticed then.
-    if rhs_refers_to_other_package(pass, rhs) {
-        return;
-    }
-    // The same gate, on the *left* operand. Upstream's line is
-    // `if !validType(lhsTyp) || !validType(rhsTyp)` — quoted in full above —
-    // and guff only ever asked the right half, so every
-    // `var x pkg.T = <local expr>` was reported where upstream is silent.
-    // ingress-nginx's `internal/ingress/controller/location.go:74`
-    // (`var el ingress.Location = *location`) is one.
-    //
-    // Measured with the right-hand side held constant at a plain local
-    // identifier, in both package and function scope: `qual.Case`,
-    // dot-imported `Case` and `bytes.Buffer` are silent; `type a = qual.Case`,
-    // `type a = bytes.Buffer`, `type o qual.Case` and a wholly local type are
-    // all **reported**. So the line is drawn at the spelling, not at where the
-    // type lives — which is the same question, and the same helper, as the
-    // right-hand side.
-    //
-    // Syntactic, like the right-hand side's: the question is whether the type
-    // expression *names* another package, not whether the type it denotes
-    // lives there. A local alias is a local name — `type aliasStdlib =
-    // bytes.Buffer` is reported by upstream, `bytes.Buffer` written out is
-    // not — so unaliasing here would silence findings upstream makes.
-    if rhs_refers_to_other_package(pass, ty) {
         return;
     }
     // Upstream has exactly one gate here: `IsUntypedConst(rhs)` re-evaluates the
@@ -168,74 +144,6 @@ fn check_value_spec(pass: &Pass<'_>, vs: &ValueSpec, failures: &mut Vec<Failure>
         )
         )
     });
-}
-
-/// Reports whether any identifier in `expr` resolves to something declared in
-/// another package, i.e. whether the expression reaches into an import. See the
-/// call site for the measured upstream behaviour this stands in for.
-///
-/// This used to ask a narrower question — "is any identifier an import *name*"
-/// — which only ever sees the qualifier in `pkg.X`. Three ways of reaching into
-/// another package have no qualifier to see, and guff reported all of them
-/// while golangci-lint stayed silent (measured 2026-08-30, one `var` per shape,
-/// `revive` with only `var-declaration` enabled):
-///
-/// | right-hand side | qualifier? | upstream |
-/// |---|---|---|
-/// | `helper.Str()` | yes | silent |
-/// | `TestFunc(&Case{…})` — dot import | **no** | silent |
-/// | `Answer` — dot-imported const | **no** | silent |
-/// | `Case{Name: "n"}` — dot-imported type | **no** | silent |
-/// | `localBox.Method()` — method of an imported type | **no** | silent |
-/// | `localBox.S` — field of an imported type | **no** | silent |
-/// | `localFunc()` — same package | — | **reported** |
-///
-/// The dot-import row is velero's `test/e2e`, which writes
-/// `var NodePortTest func() = TestFunc(&NodePort{})` under
-/// `. ".../test/e2e/test"` 28 times; that block was the largest single body of
-/// guff-only findings the 2026-08-30 corpus expansion turned up.
-///
-/// Asking about the *owner* of each resolved object answers all seven rows with
-/// one rule. Objects from the universe scope (`nil`, `true`, `make`) have no
-/// package and are correctly not "another" one. The `PkgName` arm stays because
-/// a qualifier's own object belongs to the *importing* package, so the owner
-/// test alone cannot see it.
-fn rhs_refers_to_other_package(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let here = pass.pkg().types;
-    let mut found = false;
-    walk::preorder(walk::expr_ref(expr), |n| {
-        let NodeRef::Ident(ident) = n else {
-            return true;
-        };
-        let Some(obj) = info
-            .defs
-            .get(&ident.id)
-            .and_then(|o| *o)
-            .or_else(|| info.uses.get(&ident.id).copied())
-        else {
-            return true;
-        };
-        if matches!(artifacts.objects.get(obj), ObjectData::PkgName(_)) {
-            found = true;
-            return false;
-        }
-        // Compare package *identity*, not the import path string — the same
-        // reason `unhandled-error` gives: the Package metadata's path is not
-        // always the same spelling, and is empty under the unit-test harness.
-        let owner = obj.pkg(&artifacts.objects);
-        if owner.is_some() && owner != here {
-            found = true;
-            return false;
-        }
-        true
-    });
-    found
 }
 
 /// Approximate revive's `File.IsUntypedConst`: detect RHS expressions that are
@@ -292,6 +200,21 @@ fn untyped_const_default_name(pass: &Pass<'_>, expr: &Expr) -> Option<&'static s
             let r = untyped_const_default_name(pass, &b.y)?;
             Some(max_default_name(l, r))
         }
+        // A comparison is an untyped bool, constant or not; so is a logical
+        // operation on untyped bools.
+        Expr::BinaryExpr(b)
+            if matches!(
+                b.op,
+                Token::EQL | Token::NEQ | Token::LSS | Token::LEQ | Token::GTR | Token::GEQ
+            ) =>
+        {
+            Some("bool")
+        }
+        Expr::BinaryExpr(b) if matches!(b.op, Token::LAND | Token::LOR) => {
+            untyped_const_default_name(pass, &b.x)?;
+            untyped_const_default_name(pass, &b.y)
+        }
+        Expr::UnaryExpr(u) if u.op == Token::NOT => untyped_const_default_name(pass, &u.x),
         Expr::ParenExpr(p) => untyped_const_default_name(pass, &p.x),
         // `complex(2, 3)` is an untyped complex constant, `real`/`imag` of one
         // are untyped floats, and `min`/`max` of untyped constants are untyped
@@ -309,79 +232,6 @@ fn untyped_const_default_name(pass: &Pass<'_>, expr: &Expr) -> Option<&'static s
             untyped_basic_default(&artifacts.types, tv.typ)
         }
     }
-}
-
-fn types_entry_is_untyped(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let Some(tv) = info.types.get(&expr.id()) else {
-        return false;
-    };
-    is_untyped(&artifacts.types, tv.typ)
-}
-
-/// True when RHS is built from untyped const objects / literals (object type
-/// still untyped), ignoring assignment-context Types typing of the expr.
-fn rhs_names_untyped_const(pass: &Pass<'_>, expr: &Expr) -> bool {
-    match unparen(expr) {
-        Expr::BasicLit(lit) => matches!(
-            lit.kind,
-            Some(
-                Token::INT
-                    | Token::FLOAT
-                    | Token::IMAG
-                    | Token::CHAR
-                    | Token::STRING
-            )
-        ),
-        Expr::Ident(id) if id.name == "true" || id.name == "false" => true,
-        Expr::Ident(id) => const_object_is_untyped(pass, id.id()),
-        Expr::SelectorExpr(sel) => const_object_is_untyped(pass, sel.sel.id()),
-        Expr::UnaryExpr(u) if matches!(u.op, Token::ADD | Token::SUB | Token::XOR) => {
-            rhs_names_untyped_const(pass, &u.x)
-        }
-        Expr::BinaryExpr(b)
-            if matches!(
-                b.op,
-                Token::ADD
-                    | Token::SUB
-                    | Token::MUL
-                    | Token::QUO
-                    | Token::REM
-                    | Token::AND
-                    | Token::OR
-                    | Token::XOR
-                    | Token::SHL
-                    | Token::SHR
-            ) =>
-        {
-            rhs_names_untyped_const(pass, &b.x) && rhs_names_untyped_const(pass, &b.y)
-        }
-        Expr::ParenExpr(p) => rhs_names_untyped_const(pass, &p.x),
-        _ => false,
-    }
-}
-
-fn const_object_is_untyped(pass: &Pass<'_>, node_id: u32) -> bool {
-    use guff_types::arena::ObjectData;
-
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let Some(&obj) = info.uses.get(&node_id) else {
-        return false;
-    };
-    let ObjectData::Const(c) = artifacts.objects.get(obj) else {
-        return false;
-    };
-    is_untyped(&artifacts.types, c.typ())
 }
 
 fn untyped_basic_default(
@@ -463,24 +313,25 @@ fn max_default_name(a: &'static str, b: &'static str) -> &'static str {
     }
 }
 
-fn is_zero_rhs(_pass: &Pass<'_>, rhs: &Expr, ty: &Expr) -> bool {
-    if is_ident(rhs, "nil") {
-        return is_interface_type_expr(ty)
-            || matches!(unparen(ty), Expr::Ident(Ident { name, .. }) if name == "any");
-    }
-    let Expr::BasicLit(lit) = unparen(rhs) else {
-        return false;
+/// A literal by `isZeroValue`, or `nil` whatever the declared type is. An
+/// interface has no zero but nil: `var x any = 0` is not one.
+fn is_zero_rhs(rhs: &Expr, ty: &Expr) -> bool {
+    let lit = match rhs {
+        Expr::Ident(id) => return id.name == "nil",
+        Expr::BasicLit(lit) => lit,
+        _ => return false,
     };
-    match lit.value.as_str() {
-        "false" | "\"\"" | "``" | "0" | "0." | "0.0" | "0i" | "'\\x00'" | "'\\000'" => true,
-        _ => false,
-    }
+    !(is_ident(ty, "any") || is_interface_type_expr(ty))
+        && matches!(
+            lit.value.as_str(),
+            "\"\"" | "``" | "0" | "0." | "0.0" | "0i" | "'\\x00'" | "'\\000'"
+        )
 }
 
-fn expr_lit(expr: &Expr) -> String {
-    match unparen(expr) {
-        Expr::BasicLit(l) => l.value.clone(),
-        Expr::Ident(id) => id.name.clone(),
-        _ => "<expr>".into(),
+fn expr_lit(expr: &Expr) -> &str {
+    match expr {
+        Expr::BasicLit(l) => &l.value,
+        Expr::Ident(id) => &id.name,
+        _ => unreachable!("is_zero_rhs accepts nothing else"),
     }
 }

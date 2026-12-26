@@ -1,0 +1,17 @@
+# The two revive rules that offer a rewritten line, errorf and range. One package
+# with one file and no other linter, because golangci-lint keeps revive's fixes
+# only for the file at the start of its FileSet (compat/fix/README.md).
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - name: errorf
+        - name: range
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

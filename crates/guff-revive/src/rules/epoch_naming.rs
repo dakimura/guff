@@ -6,7 +6,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{is_named_type, unparen};
+use crate::util::is_named_type;
 
 const EPOCH_UNITS: &[(&str, &[&str])] = &[
     ("Unix", &["Sec", "Second", "Seconds"]),
@@ -41,7 +41,7 @@ impl<'a> Checker<'a> {
                 if matches!(assign.tok, Some(Token::DEFINE) | Some(Token::ASSIGN)) =>
             {
                 for (i, lhs) in assign.lhs.iter().enumerate() {
-                    let Expr::Ident(name) = unparen(lhs) else {
+                    let Expr::Ident(name) = lhs else {
                         continue;
                     };
                     if name.name == "_" {
@@ -75,10 +75,10 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
 }
 
 fn check_name(pass: &Pass<'_>, name: &Ident, value: &Expr, failures: &mut Vec<Failure>) {
-    let Expr::CallExpr(call) = unparen(value) else {
+    let Expr::CallExpr(call) = value else {
         return;
     };
-    let Expr::SelectorExpr(SelectorExpr { x, sel, .. }) = unparen(&call.fun) else {
+    let Expr::SelectorExpr(SelectorExpr { x, sel, .. }) = &*call.fun else {
         return;
     };
     let Some(recv_type) = pass.types_info().and_then(|info| info.types.get(&x.id())) else {

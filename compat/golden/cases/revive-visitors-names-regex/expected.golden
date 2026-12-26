@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-visitors-names-regex
+# Produced by running golangci-lint on compat/golden/cases/revive-visitors-names-regex/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+camel/a.go:1:9:revive:warning:package-naming: package name "camelCase" doesn't match the convention defined by conventionNameCheckRegex
+helpers/a.go:1:9:revive:warning:package-naming: package name "Helpers" doesn't match the convention defined by conventionNameCheckRegex
+legacy/a.go:1:9:revive:warning:package-naming: package name "legacy" doesn't match the convention defined by conventionNameCheckRegex
+root/a.go:1:9:revive:warning:package-naming: don't use "pkg" as a root level package name
+under/a.go:1:9:revive:warning:package-naming: package name "under_score" doesn't match the convention defined by conventionNameCheckRegex
+utils/a.go:1:9:revive:warning:package-naming: package name "utils" doesn't match the convention defined by conventionNameCheckRegex

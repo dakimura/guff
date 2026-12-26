@@ -64,6 +64,8 @@ pub const TYPED_RULES: &[&str] = &[
     "string-of-int",
     "time-equal",
     "time-naming",
+    "unhandled-error",
+    "var-declaration",
 ];
 
 /// Run each of `rules` again against revive's own type information, returning

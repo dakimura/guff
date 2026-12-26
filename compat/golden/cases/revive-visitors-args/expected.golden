@@ -1,0 +1,26 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-visitors-args
+# Produced by running golangci-lint on compat/golden/cases/revive-visitors-args/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+args/args.go:14:7:revive:warning:unused-receiver: method receiver 'c' is not referenced in method's body, consider removing or renaming it to match Unused$
+args/args.go:18:1:revive:warning:argument-limit: maximum number of arguments per function exceeded; max 2 but got 3
+args/args.go:20:2:revive:warning:unhandled-error: Unhandled error in call to function fmt.Fprintf
+args/args.go:21:2:revive:warning:unhandled-error: Unhandled error in call to function (fmt.Println)
+args/args.go:22:2:revive:warning:unhandled-error: Unhandled error in call to function write
+args/args.go:23:2:revive:warning:unhandled-error: Unhandled error in call to function args.closer.Close
+args/args.go:24:2:revive:warning:unhandled-error: Unhandled error in call to function args.closer.Close
+args/args.go:25:2:revive:warning:unhandled-error: Unhandled error in call to function args.closer.Flush
+args/args.go:27:2:revive:warning:unhandled-error: Unhandled error in call to function bytes.Buffer.WriteString
+args/args.go:30:2:revive:warning:unhandled-error: Unhandled error in call to function func() error {\n	return nil\n}
+args/args.go:37:6:revive:warning:unchecked-type-assertion: type cast result is unchecked in v.(bool) - type assertion will panic if not matched
+args/args.go:42:9:revive:warning:unchecked-type-assertion: type cast result is unchecked in v.(string) - type assertion will panic if not matched
+args/args.go:43:7:revive:warning:unchecked-type-assertion: type cast result is unchecked in v.(string) - type assertion will panic if not matched
+args/args.go:45:12:revive:warning:unchecked-type-assertion: type cast result is unchecked in v.([]int) - type assertion will panic if not matched
+args/args.go:55:1:revive:warning:argument-limit: maximum number of arguments per function exceeded; max 2 but got 4
+args/args.go:55:22:revive:warning:unused-parameter: parameter 'b' seems to be unused, consider removing or renaming it to match Unused$
+args/args.go:57:7:revive:warning:unused-receiver: method receiver 'b' is not referenced in method's body, consider removing or renaming it to match Unused$
+args/args.go:60:1:revive:warning:argument-limit: maximum number of arguments per function exceeded; max 2 but got 3

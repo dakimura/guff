@@ -6,62 +6,50 @@ use guff::ast::{Expr, FuncDecl, Ident};
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
-use crate::astfmt::expr_fmt;
+use crate::astfmt::expr_gofmt;
 use crate::failure::Failure;
-use crate::util::unparen;
 
 pub struct Checker {
+    /// The parameters of the last function declaration entered. Upstream sets
+    /// them there and never clears them, so a function literal in a package
+    /// `var` is checked against the declaration before it in the file.
+    params: HashSet<String>,
     failures: Vec<Failure>,
 }
 
 impl Checker {
     pub fn new() -> Self {
         Self {
+            params: HashSet::new(),
             failures: Vec::new(),
         }
     }
 
     pub fn visit(&mut self, n: NodeRef<'_>) {
-        let NodeRef::FuncDecl(f) = n else {
-            return;
-        };
-        let Some(body) = &f.body else {
-            return;
-        };
-        let params = collect_param_names(f);
-        if params.is_empty() {
-            return;
-        }
-        walk::inspect(NodeRef::BlockStmt(body), |n| {
-            match n {
-                Some(NodeRef::IncDecStmt(inc)) => {
-                    if let Expr::Ident(id) = unparen(&inc.x) {
-                        check_param(id, &params, &mut self.failures);
-                    }
+        // No `unparen` anywhere: upstream type-asserts the nodes as they are.
+        match n {
+            NodeRef::File(_) => self.params.clear(),
+            NodeRef::FuncDecl(f) => self.params = collect_param_names(f),
+            NodeRef::IncDecStmt(inc) => {
+                if let Expr::Ident(id) = &inc.x {
+                    check_param(id, &self.params, &mut self.failures);
                 }
-                Some(NodeRef::AssignStmt(assign)) => {
-                    for (i, lhs) in assign.lhs.iter().enumerate() {
-                        if let Expr::Ident(id) = unparen(lhs) {
-                            if i < assign.rhs.len() {
-                                check_modifying_call(&assign.rhs[i], &params, &mut self.failures);
-                            }
-                            check_param(id, &params, &mut self.failures);
-                        }
-                    }
-                }
-                Some(NodeRef::ExprStmt(expr)) => {
-                    if let Expr::CallExpr(call) = &expr.x {
-                        check_modifying_call(
-                            &Expr::CallExpr(call.clone()),
-                            &params,
-                            &mut self.failures,
-                        );
-                    }
-                }
-                _ => {}
             }
-            true
-        });
+            NodeRef::AssignStmt(assign) => {
+                for (i, lhs) in assign.lhs.iter().enumerate() {
+                    if let Expr::Ident(id) = lhs {
+                        if let Some(rhs) = assign.rhs.get(i) {
+                            check_modifying_call(rhs, &self.params, &mut self.failures);
+                        }
+                        check_param(id, &self.params, &mut self.failures);
+                    }
+                }
+            }
+            NodeRef::ExprStmt(expr) => {
+                check_modifying_call(&expr.x, &self.params, &mut self.failures);
+            }
+            _ => {}
+        }
     }
 
     pub fn into_failures(self) -> Vec<Failure> {
@@ -116,7 +104,7 @@ fn check_modifying_call(
     let Expr::CallExpr(call) = node else {
         return;
     };
-    let func_name = expr_fmt(&call.fun);
+    let func_name = expr_gofmt(&call.fun);
     let modifying = match func_name.as_str() {
         "slices.Delete" | "slices.DeleteFunc" => Some(0),
         _ => None,
@@ -127,7 +115,7 @@ fn check_modifying_call(
     let Some(arg) = call.args.get(pos) else {
         return;
     };
-    let Expr::Ident(id) = unparen(arg) else {
+    let Expr::Ident(id) = arg else {
         return;
     };
     if params.contains(&id.name) {

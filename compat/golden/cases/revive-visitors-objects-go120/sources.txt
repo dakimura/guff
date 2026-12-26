@@ -1,0 +1,5 @@
+# <dest>  <repo-relative-source-path>
+lines/lines.go              crates/guff-revive/tests/testdata/revive/visitors/lines/lines.go
+objects/objects.go          crates/guff-revive/tests/testdata/revive/visitors/objects/objects.go
+objects/objects_test.go     crates/guff-revive/tests/testdata/revive/visitors/objects/objects_test.go
+objects/other.go            crates/guff-revive/tests/testdata/revive/visitors/objects/other.go

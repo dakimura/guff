@@ -42,7 +42,8 @@ pub struct Settings {
     pub rules: Option<Vec<RuleSetting>>,
     /// Minimum failure confidence to report (revive default: 0.8).
     pub confidence: Option<f64>,
-    /// When true, skip diagnostics in generated files.
+    /// Accepted and without effect, as in golangci-lint: revive always leaves
+    /// generated files out.
     pub ignore_generated_header: bool,
     /// When true, also enable golint-default rules (golangci `enable-default-rules`).
     pub enable_default_rules: bool,

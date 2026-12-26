@@ -310,24 +310,6 @@ pub fn banned_characters(pass: &Pass<'_>) -> Vec<String> {
     rule_arg_strings(pass, "banned-characters")
 }
 
-/// `arguments: [{ max: 350, skipComments: true, skipBlankLines: true }]`.
-///
-/// Upstream takes a k,v map here and errors on a bare int, so guff reading
-/// argument 0 as an integer meant every valid config left the limit at 0 —
-/// which this rule treats as "no limit", i.e. the rule was off.
-pub fn file_length_limit_max(pass: &Pass<'_>) -> usize {
-    let Some(map) = rule_arg_map(pass, "file-length-limit", 0) else {
-        return 0;
-    };
-    map.iter()
-        .find(|(k, _)| is_rule_option(k, "max"))
-        .and_then(|(_, v)| match v {
-            RuleArgument::Integer(n) => usize::try_from(*n).ok(),
-            _ => None,
-        })
-        .unwrap_or(0)
-}
-
 /// All arguments of `name` that are strings, in order.
 pub fn rule_arg_strings(pass: &Pass<'_>, name: &str) -> Vec<String> {
     rule_arguments(pass, name)

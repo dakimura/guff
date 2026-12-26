@@ -5,7 +5,6 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::unparen;
 
 pub struct Checker {
     failures: Vec<Failure>,
@@ -61,15 +60,14 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     c.into_failures()
 }
 
+/// The prefix is compared case-insensitively (`getBar`, `GETBar`), and what
+/// follows it only has to not be a lowercase ASCII letter: `Get_x` is a getter.
 fn is_getter(name: &str) -> bool {
-    const PREFIX: &str = "Get";
-    if !name.starts_with(PREFIX) {
+    let Some(prefix) = name.get(..3) else {
         return false;
-    }
-    if name.len() == PREFIX.len() {
-        return false;
-    }
-    name.as_bytes()[PREFIX.len()].is_ascii_uppercase()
+    };
+    prefix.eq_ignore_ascii_case("get")
+        && name.as_bytes().get(3).is_some_and(|c| !c.is_ascii_lowercase())
 }
 
 fn has_results(ty: &FuncType) -> bool {
@@ -100,7 +98,7 @@ fn param_type_names(params: &guff::ast::FieldList) -> Vec<String> {
 }
 
 fn type_name(expr: &Expr) -> String {
-    match unparen(expr) {
+    match expr {
         Expr::Ident(id) => id.name.clone(),
         Expr::SelectorExpr(sel) => format!("{}.{}", type_name(&sel.x), sel.sel.name),
         Expr::StarExpr(star) => format!("*{}", type_name(&star.x)),

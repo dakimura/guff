@@ -19,7 +19,7 @@ use crate::config;
 use crate::failure::Failure;
 use crate::names::{canonical_name_with_lists, is_upper_underscore};
 use crate::settings::RuleArgument;
-use crate::util::{is_blank, unparen};
+use crate::util::is_blank;
 
 const KNOWN_EXCEPTIONS: &[&str] = &["LastInsertId", "kWh"];
 
@@ -40,14 +40,19 @@ struct Options {
     upper_case_const: bool,
 }
 
-pub struct Checker {
+pub struct Checker<'a> {
+    pass: &'a Pass<'a>,
+    /// `w.file.IsTest()`: only a test file's `TestX_y` is exempt.
+    file_is_test: bool,
     opts: Options,
     failures: Vec<Failure>,
 }
 
-impl Checker {
-    pub fn new(pass: &Pass<'_>) -> Self {
+impl<'a> Checker<'a> {
+    pub fn new(pass: &'a Pass<'a>) -> Self {
         Self {
+            pass,
+            file_is_test: false,
             opts: parse_options(pass),
             failures: Vec::new(),
         }
@@ -56,6 +61,10 @@ impl Checker {
     pub fn visit(&mut self, n: NodeRef<'_>) {
         match n {
             NodeRef::AssignStmt(a) => check_assign(a, &self.opts, &mut self.failures),
+            NodeRef::File(file) => {
+                self.file_is_test = crate::util::file_is_test(self.pass, file);
+            }
+            NodeRef::FuncDecl(f) if self.file_is_test && is_test_func(&f.name.name) => {}
             NodeRef::FuncDecl(f) => check_func(f, &self.opts, &mut self.failures),
             NodeRef::GenDecl(g) => check_gen(g, &self.opts, &mut self.failures),
             NodeRef::RangeStmt(r) => check_range(r, &self.opts, &mut self.failures),
@@ -73,7 +82,7 @@ impl Checker {
                     let Some(ty) = field.ty.as_ref() else {
                         continue;
                     };
-                    let Expr::FuncType(ft) = unparen(ty) else {
+                    let Expr::FuncType(ft) = ty else {
                         continue;
                     };
                     if let Some(params) = &ft.params {
@@ -195,10 +204,6 @@ fn check_assign(a: &AssignStmt, opts: &Options, failures: &mut Vec<Failure>) {
 }
 
 fn check_func(f: &FuncDecl, opts: &Options, failures: &mut Vec<Failure>) {
-    let name = &f.name.name;
-    if is_test_func(name) {
-        return;
-    }
     let thing = if f.recv.is_some() { "method" } else { "func" };
     check(&f.name, thing, opts, failures);
     if let Some(params) = &f.ty.params {

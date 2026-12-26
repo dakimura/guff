@@ -8,6 +8,7 @@ use regex::Regex;
 use crate::config;
 use crate::failure::Failure;
 use crate::settings::RuleArgument;
+use crate::util::scanned_lines;
 
 const DEFAULT_MAX_LINE_LENGTH: i64 = 80;
 
@@ -57,22 +58,27 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
         let Some(path) = pkg.compiled_go_files.get(i) else {
             continue;
         };
-        let src = if let Some(bytes) = pkg.source_bytes(i) {
-            match std::str::from_utf8(bytes) {
-                Ok(s) => s.to_owned(),
+        let owned;
+        let src: &[u8] = match pkg.source_bytes(i) {
+            Some(bytes) => bytes,
+            None => match fs::read(path) {
+                Ok(bytes) => {
+                    owned = bytes;
+                    &owned
+                }
                 Err(_) => continue,
-            }
-        } else {
-            match fs::read_to_string(path) {
-                Ok(s) => s,
-                Err(_) => continue,
-            }
+            },
         };
         let Some(ft) = fset.file(file.pos()) else {
             continue;
         };
         let tab_spaces = " ".repeat(TAB_WIDTH);
-        for (idx, raw_line) in src.lines().enumerate() {
+        for (idx, raw_line) in scanned_lines(src).0.into_iter().enumerate() {
+            // Cheap first: a byte or a tab is at most `TAB_WIDTH` characters.
+            if excludes.is_empty() && (raw_line.len() * TAB_WIDTH) as i64 <= max {
+                continue;
+            }
+            let raw_line = &*String::from_utf8_lossy(raw_line);
             let line_number = idx + 1;
             if excludes.iter().any(|re| re.is_match(raw_line)) {
                 continue;

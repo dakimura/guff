@@ -1,0 +1,49 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-visitors-go121
+# Produced by running golangci-lint on compat/golden/cases/revive-visitors-go121/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+defaults/defaults.go:12:3:revive:warning:useless-fallthrough: this "fallthrough" can be removed by consolidating this case clause with the next one
+defaults/defaults.go:15:3:revive:warning:useless-fallthrough: this "fallthrough" can be removed by consolidating this case clause with the next one
+defaults/defaults.go:17:3:revive:warning:useless-fallthrough: this "fallthrough" can be removed by consolidating this case clause with the next one
+defaults/defaults.go:19:3:revive:warning:unhandled-error: Unhandled error in call to function fmt.Println
+defaults/defaults.go:23:20:revive:warning:confusing-results: unnamed results of the same type may be confusing, consider using named results
+defaults/defaults.go:25:1:revive:warning:cognitive-complexity: function assigned has cognitive complexity 2 (> max enabled 1)
+defaults/defaults.go:26:2:revive:warning:redefines-builtin-id: redefinition of the built-in function len
+defaults/defaults.go:27:2:revive:warning:redefines-builtin-id: redefinition of the built-in function cap
+defaults/defaults.go:28:2:revive:warning:redefines-builtin-id: redefinition of the built-in function len
+defaults/defaults.go:29:2:revive:warning:redefines-builtin-id: redefinition of the built-in function print
+defaults/defaults.go:29:2:revive:warning:redefines-builtin-id: redefinition of the built-in function real
+defaults/defaults.go:37:2:revive:warning:redefines-builtin-id: redefinition of the built-in function append
+defaults/defaults.go:37:2:revive:warning:redefines-builtin-id: redefinition of the built-in function close
+defaults/defaults.go:44:2:revive:warning:redefines-builtin-id: redefinition of the built-in function clear
+defaults/defaults.go:44:2:revive:warning:redefines-builtin-id: redefinition of the built-in function max
+defaults/defaults.go:45:2:revive:warning:redefines-builtin-id: redefinition of the built-in function min
+defaults/defaults.go:50:17:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+defaults/defaults.go:51:17:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+defaults/defaults.go:52:17:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+defaults/defaults.go:54:17:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+defaults/defaults.go:56:17:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+defaults/defaults.go:57:17:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+defaults/defaults.go:59:6:revive:warning:use-errors-new: replace fmt.Errorf by errors.New
+defaults/defaults.go:61:17:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+loops/loops.go:6:1:revive:warning:cognitive-complexity: function loops has cognitive complexity 18 (> max enabled 1)
+loops/loops.go:9:11:revive:warning:datarace: datarace: range value i is captured (by-reference) in goroutine
+loops/loops.go:9:17:revive:warning:datarace: datarace: range value v is captured (by-reference) in goroutine
+loops/loops.go:9:20:revive:warning:datarace: datarace: range value v is captured (by-reference) in goroutine
+loops/loops.go:9:20:revive:warning:range-val-in-closure: loop variable v captured by func literal
+loops/loops.go:11:9:revive:warning:datarace: datarace: range value i is captured (by-reference) in goroutine
+loops/loops.go:11:9:revive:warning:range-val-in-closure: loop variable i captured by func literal
+loops/loops.go:16:22:revive:warning:range-val-in-closure: loop variable i captured by func literal
+loops/loops.go:26:20:revive:warning:datarace: datarace: range value i is captured (by-reference) in goroutine
+loops/loops.go:26:24:revive:warning:datarace: datarace: range value j is captured (by-reference) in goroutine
+loops/loops.go:26:24:revive:warning:range-val-in-closure: loop variable j captured by func literal
+loops/loops.go:29:16:revive:warning:datarace: potential datarace: return value out is captured (by-reference) in goroutine
+loops/loops.go:29:22:revive:warning:datarace: datarace: range value i is captured (by-reference) in goroutine
+loops/loops.go:29:22:revive:warning:range-val-in-closure: loop variable i captured by func literal
+loops/loops.go:39:15:revive:warning:redefines-builtin-id: redefinition of the built-in function max
+loops/loops.go:39:20:revive:warning:redefines-builtin-id: redefinition of the built-in function len
+loops/loops.go:39:31:revive:warning:redefines-builtin-id: redefinition of the built-in function min

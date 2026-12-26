@@ -1,0 +1,66 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh revive-visitors-fix
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/revive-visitors-fix/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/fix/fix.go
++++ b/fix/fix.go
+@@ -11,7 +11,7 @@
+ 
+ func wrapped(n int) error {
+ 	if n == 1 {
+-		return errors.New(fmt.Sprintf("x %d", n)) // kept
++		return fmt.Errorf("x %d", n) // kept
+ 	}
+ 	return errors.New(
+ 		fmt.Sprintf("x %d", n),
+@@ -19,33 +19,33 @@
+ }
+ 
+ func helper(t *testing.T, tt struct{ T *testing.T }) {
+-	t.Error(fmt.Sprintf("x %d", 1))
+-	tt.T.Error(fmt.Sprintf("x %d", 1))
++	t.Errorf("x %d", 1)
++	tt.T.Errorf("x %d", 1)
+ }
+ 
+ func ranges(s []int, m map[string][]int, b *box, ch []chan int) {
+-	for i, _ := range s {
++	for i := range s {
+ 		_ = i
+ 	}
+-	for _, _ = range s {
++	for _ = range s {
+ 	}
+-	for b.i, _ = range s {
+-		for k, _ := range m { // the comment goes
++	for b.i = range s {
++		for k := range m {
+ 			_ = k
+ 		}
+ 	}
+-	for s[0], _ = range m["a"] {
++	for s[0] = range m["a"] {
+ 	}
+-	for (b.i), _ = range (s) {
++	for (b.i) = range s {
+ 	}
+-	for i, _ := range append(s,1,2) {
++	for i := range append(s, 1, 2) {
+ 		_ = i
+ 	}
+-	for i, _ := range []int{1,2,
++	for i := range []int{1, 2,
+ 		3} {
+ 		_ = i
+ 	}
+-	for i, _ := range [...]func(){func() {}, nil} {
++	for i := range [...]func(){func() {}, nil} {
+ 		_ = i
+ 	}
+ }

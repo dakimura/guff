@@ -1,0 +1,25 @@
+# Rule arguments: accepted ignored assertion results, functions unhandled-error
+# leaves out (matched on the printed name), and allow-regex.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      confidence: 0.01
+      rules:
+        - name: unchecked-type-assertion
+          arguments: [{accept-ignored-assertion-result: true}]
+        - name: unhandled-error
+          arguments: ["fmt\\.Print.*", "os.Remove", "strings.Builder.WriteString", "\\*example.com/visitors/args.closer.Close", "example.com/visitors/args.write"]
+        - name: argument-limit
+          arguments: [2]
+        - name: unused-parameter
+          arguments: [{allow-regex: "Unused$"}]
+        - name: unused-receiver
+          arguments: [{allow-regex: "Unused$"}]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

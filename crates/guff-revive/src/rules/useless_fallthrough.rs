@@ -1,27 +1,60 @@
 //! `useless-fallthrough` — warn on redundant `fallthrough` in switch cases.
+//!
+//! Port of revive v1.17.1 `rule/useless_fallthrough.go`. Only function
+//! declarations are walked, and a switch with a tag is a dead end for the
+//! walker except for the clauses it reports.
 
-use guff::ast::{BranchStmt, CaseClause, Stmt, SwitchStmt};
+use std::collections::HashSet;
+
+use guff::ast::{BranchStmt, Decl, File, Stmt, SwitchStmt};
+use guff::commentmap::new_comment_map;
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
+use crate::util::{map_reparsed_pos, reparse_with_comments};
 
-pub struct Checker {
+pub struct Checker<'a> {
+    pass: &'a Pass<'a>,
     failures: Vec<Failure>,
 }
 
-impl Checker {
-    pub fn new() -> Self {
+impl<'a> Checker<'a> {
+    pub fn new(pass: &'a Pass<'a>) -> Self {
         Self {
+            pass,
             failures: Vec::new(),
         }
     }
 
-    pub fn visit(&mut self, n: NodeRef<'_>) {
-                    let NodeRef::SwitchStmt(sw) = n else { return; };
-                    check_switch(sw, &mut self.failures);
-        
+    pub fn on_file(&mut self, index: usize, file: &File) {
+        let mut found = Vec::new();
+        for decl in &file.decls {
+            let Decl::FuncDecl(f) = decl else {
+                continue;
+            };
+            if let Some(body) = &f.body {
+                collect(NodeRef::BlockStmt(body), &mut found);
+            }
+        }
+        if found.is_empty() {
+            return;
+        }
+        // Only a file with a finding pays for the comments.
+        let commented = commented_branches(self.pass, index);
+        for (pos, end) in found {
+            self.failures.push(Failure {
+                rule: "useless-fallthrough",
+                pos,
+                end: Some(end),
+                // Someone wrote down why it is there: below golangci's
+                // default confidence.
+                confidence: commented.contains(&pos).then_some(0.5),
+                message: r#"this "fallthrough" can be removed by consolidating this case clause with the next one"#.into(),
+                ..Failure::default()
+            });
+        }
     }
 
     pub fn into_failures(self) -> Vec<Failure> {
@@ -30,55 +63,63 @@ impl Checker {
 }
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
-    let mut c = Checker::new();
-    for file in pass.files() {
-        walk::inspect(NodeRef::File(file), |n| {
-            if let Some(n) = n {
-                c.visit(n);
-            }
-            true
-        });
+    let mut c = Checker::new(pass);
+    for (index, file) in pass.files().iter().enumerate() {
+        c.on_file(index, file);
     }
     c.into_failures()
 }
 
-
-fn check_switch(sw: &SwitchStmt, failures: &mut Vec<Failure>) {
-    if sw.tag.is_none() {
-        return;
-    }
-    let cases: Vec<&CaseClause> = sw
-        .body
-        .list
-        .iter()
-        .filter_map(|stmt| {
-            if let Stmt::CaseClause(c) = stmt {
-                Some(c)
-            } else {
-                None
-            }
-        })
-        .collect();
-    for i in 0..cases.len().saturating_sub(1) {
-        let case = cases[i];
-        if case.body.len() != 1 {
-            continue;
+fn collect(node: NodeRef<'_>, found: &mut Vec<(u32, u32)>) {
+    walk::inspect(node, |n| match n {
+        Some(NodeRef::SwitchStmt(sw)) if sw.tag.is_some() => {
+            check_switch(sw, found);
+            false
         }
-        let Stmt::BranchStmt(BranchStmt { tok, .. }) = &case.body[0] else {
+        _ => true,
+    });
+}
+
+fn check_switch(sw: &SwitchStmt, found: &mut Vec<(u32, u32)>) {
+    for pair in sw.body.list.windows(2) {
+        let [Stmt::CaseClause(case), Stmt::CaseClause(next)] = pair else {
             continue;
         };
-        if *tok != Token::FALLTHROUGH {
+        let [stmt @ Stmt::BranchStmt(BranchStmt {
+            tok: Token::FALLTHROUGH,
+            ..
+        })] = case.body.as_slice()
+        else {
             continue;
-        }
-        let next = cases[i + 1];
+        };
+        // `default:` next is a valid pattern.
         if next.list.is_empty() {
             continue;
         }
-        failures.push(Failure {
-            rule: "useless-fallthrough",
-            pos: case.body[0].pos().0 as u32,
-            message: r#"this "fallthrough" can be removed by consolidating this case clause with the next one"#.into(),
-            ..Failure::default()
-        });
+        found.push((stmt.pos().0 as u32, stmt.end().0 as u32));
+        collect(NodeRef::CaseClause(case), found);
     }
+}
+
+/// The branch statements `ast.NewCommentMap` attaches a comment to.
+fn commented_branches(pass: &Pass<'_>, index: usize) -> HashSet<u32> {
+    let mut out = HashSet::new();
+    let (Some(path), Some(file)) = (pass.pkg().compiled_go_files.get(index), pass.files().get(index)) else {
+        return out;
+    };
+    let cached = pass.pkg().source_files.get(index).map(|b| &b[..]);
+    let Some(reparsed) = reparse_with_comments(path, cached) else {
+        return out;
+    };
+    let map = new_comment_map(
+        &reparsed.fset,
+        NodeRef::File(&reparsed.file),
+        &reparsed.file.comments,
+    );
+    for (node, _) in map.iter() {
+        if let NodeRef::BranchStmt(b) = node {
+            out.extend(map_reparsed_pos(pass, file, &reparsed.fset, b.tok_pos.0));
+        }
+    }
+    out
 }

@@ -8,7 +8,7 @@ use regex::Regex;
 
 use crate::config;
 use crate::failure::Failure;
-use crate::util::{basic_lit_string_value, unparen};
+use crate::util::basic_lit_string_value;
 
 struct Subrule {
     func_name: String,
@@ -126,10 +126,10 @@ fn parse_scope(scope: &str) -> Option<(String, usize, Option<String>)> {
 }
 
 fn call_name(call: &CallExpr) -> Option<String> {
-    match unparen(&call.fun) {
+    match &*call.fun {
         Expr::Ident(Ident { name, .. }) => Some(name.clone()),
         Expr::SelectorExpr(SelectorExpr { x, sel, .. }) => {
-            let pkg = match unparen(x) {
+            let pkg = match &**x {
                 Expr::Ident(Ident { name, .. }) => name.clone(),
                 Expr::SelectorExpr(inner) => inner.sel.name.clone(),
                 _ => return None,
@@ -147,20 +147,20 @@ fn string_arg<'a>(
 ) -> Option<&'a BasicLit> {
     let arg = call.args.get(index)?;
     if let Some(field_name) = field {
-        let Expr::CompositeLit(comp) = unparen(arg) else {
+        let Expr::CompositeLit(comp) = arg else {
             return None;
         };
         for el in &comp.elts {
             let Expr::KeyValueExpr(KeyValueExpr { key, value, .. }) = el else {
                 continue;
             };
-            let Expr::Ident(Ident { name, .. }) = unparen(key) else {
+            let Expr::Ident(Ident { name, .. }) = &**key else {
                 continue;
             };
             if name != field_name {
                 continue;
             }
-            let Expr::BasicLit(lit) = unparen(value) else {
+            let Expr::BasicLit(lit) = &**value else {
                 return None;
             };
             if lit.kind == Some(Token::STRING) {
@@ -170,7 +170,7 @@ fn string_arg<'a>(
         }
         None
     } else {
-        let Expr::BasicLit(lit) = unparen(arg) else {
+        let Expr::BasicLit(lit) = arg else {
             return None;
         };
         if lit.kind == Some(Token::STRING) {

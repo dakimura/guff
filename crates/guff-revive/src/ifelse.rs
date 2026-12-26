@@ -7,7 +7,7 @@ use guff_analysis::Pass;
 
 use crate::config;
 use crate::failure::Failure;
-use crate::util::unparen;
+
 
 /// Arguments shared by early-return / indent-error-flow / superfluous-else
 /// (mirrors revive `internal/ifelse.Args`).
@@ -455,13 +455,13 @@ fn stmt_branch(stmt: &Stmt) -> Branch {
 /// The deviating call ending a branch, with the name upstream renders in the
 /// message (`panic`, `os.Exit`, `log.Fatalf`, …).
 fn deviating_call(expr: &Expr) -> Option<(BranchKind, String)> {
-    let Expr::CallExpr(CallExpr { fun, .. }) = unparen(expr) else {
+    let Expr::CallExpr(CallExpr { fun, .. }) = expr else {
         return None;
     };
-    match unparen(fun) {
+    match fun.as_ref() {
         Expr::Ident(id) if id.name == "panic" => Some((BranchKind::Panic, "panic".into())),
         Expr::SelectorExpr(sel) => {
-            let pkg = match unparen(&sel.x) {
+            let pkg = match &*sel.x {
                 Expr::Ident(id) => id.name.as_str(),
                 _ => return None,
             };

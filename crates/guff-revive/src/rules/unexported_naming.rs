@@ -1,12 +1,12 @@
 //! `unexported-naming` — warn when local symbols use exported (uppercase) names.
 
-use guff::ast::{AssignStmt, Decl, Expr, File, Ident, Spec};
+use guff::ast::{BlockStmt, Decl, Expr, File, FuncType, Ident, Spec};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{is_exported_ident, unparen};
+use crate::util::is_exported_ident;
 
 pub struct Checker {
     failures: Vec<Failure>,
@@ -20,22 +20,30 @@ impl Checker {
     }
 
     pub fn on_file(&mut self, file: &File) {
-        for decl in &file.decls {
-            let Decl::FuncDecl(f) = decl else {
-                continue;
-            };
-            lint_fields(&f.ty.params, &mut self.failures);
-            lint_fields(&f.ty.results, &mut self.failures);
-        }
+        self.walk(NodeRef::File(file));
     }
 
-    pub fn visit(&mut self, n: NodeRef<'_>) {
+    fn walk(&mut self, node: NodeRef<'_>) {
+        walk::inspect(node, |n| n.is_none_or(|n| self.visit(n)));
+    }
+
+    fn visit(&mut self, n: NodeRef<'_>) -> bool {
         match n {
-            NodeRef::FuncLit(f) => {
-                lint_fields(&f.ty.params, &mut self.failures);
-                lint_fields(&f.ty.results, &mut self.failures);
+            NodeRef::FuncDecl(f) => self.function(&f.ty, f.body.as_ref()),
+            NodeRef::FuncLit(f) => self.function(&f.ty, Some(&f.body)),
+            // An assignment that declares nothing is not looked into: a
+            // function literal on its right-hand side is out of sight.
+            NodeRef::AssignStmt(a) => {
+                if a.tok != Some(Token::DEFINE) {
+                    return false;
+                }
+                for lhs in &a.lhs {
+                    if let Expr::Ident(id) = lhs {
+                        lint_ident(id, &mut self.failures);
+                    }
+                }
+                true
             }
-            NodeRef::AssignStmt(a) => lint_assign(a, &mut self.failures),
             // Upstream only reaches value declarations through `*ast.DeclStmt`,
             // i.e. `var`/`const` *inside a function body*: package-level ones are
             // the exported API and are none of this rule's business. It also looks
@@ -43,17 +51,29 @@ impl Checker {
             // and stays quiet about B.
             NodeRef::DeclStmt(ds) => {
                 let Decl::GenDecl(gd) = &ds.decl else {
-                    return;
+                    return false;
                 };
                 let Some(Spec::ValueSpec(vs)) = gd.specs.first() else {
-                    return;
+                    return false;
                 };
                 for id in &vs.names {
                     lint_ident(id, &mut self.failures);
                 }
+                true
             }
-            _ => {}
+            _ => true,
         }
+    }
+
+    /// `lintFunction`: the names of the signature, then the body and nothing
+    /// else of the function.
+    fn function(&mut self, ty: &FuncType, body: Option<&BlockStmt>) -> bool {
+        lint_fields(&ty.params, &mut self.failures);
+        lint_fields(&ty.results, &mut self.failures);
+        if let Some(body) = body {
+            self.walk(NodeRef::BlockStmt(body));
+        }
+        false
     }
 
     pub fn into_failures(self) -> Vec<Failure> {
@@ -65,25 +85,8 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     let mut c = Checker::new();
     for file in pass.files() {
         c.on_file(file);
-        walk::inspect(NodeRef::File(file), |n| {
-            if let Some(n) = n {
-                c.visit(n);
-            }
-            true
-        });
     }
     c.into_failures()
-}
-
-fn lint_assign(a: &AssignStmt, failures: &mut Vec<Failure>) {
-    if a.tok != Some(Token::DEFINE) {
-        return;
-    }
-    for lhs in &a.lhs {
-        if let Expr::Ident(id) = unparen(lhs) {
-            lint_ident(id, failures);
-        }
-    }
 }
 
 fn lint_fields(fields: &Option<guff::ast::FieldList>, failures: &mut Vec<Failure>) {

@@ -124,6 +124,8 @@ pub fn apply_typed_rule(name: &str, pass: &Pass<'_>) -> Vec<Failure> {
         "string-of-int" => string_of_int::apply(pass),
         "time-equal" => time_equal::apply(pass),
         "time-naming" => time_naming::apply(pass),
+        "unhandled-error" => unhandled_error::apply(pass),
+        "var-declaration" => var_declaration::apply(pass),
         _ => unreachable!("{name} is not a typed rule"),
     }
 }
