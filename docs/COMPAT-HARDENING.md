@@ -41371,6 +41371,9 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **パッチの読み方**（`linesChanged`）: 形式より緩い上流の読み方をそのまま移した。`\ No newline at end of file` も 1 行と数えるので、後ろの行番号が 1 ずれる。4096 バイト以上の行は末尾しか見えず、追加行と認識されない。引用符つきのパス（非 ASCII の名前）は一致しない。
 - **その他**: typecheck の指摘は差分の外でも残す。`GOLANGCI_DIFF_PROCESSOR_PATCH` を読む。json に `HunkPos` を出す。パッチが取れないときの警告を上流の文言にした（指摘は全部残る）。
 - **symlink 下の作業ディレクトリ**（macOS の `/tmp`）: 上流は実体のパスからの相対で照合するので、どの指摘も差分に一致せず 0 件になる。guff は残していたが、上流に合わせた。
-- **測定**（2.16.0）: 実際の git リポジトリで 52 通りを比べ、指摘・`HunkPos`・終了コード・警告・`--fix` 後のファイルが 50 で一致（guff は `--fix` 以外を cold と warm の両方で）。残る 2 件は、不正なフラグ値の文言と、下の残差。パッチの読み取りは乱数のパッチ 4,000 本で revgrep 本体と完全に一致。
+- **`--fix` と formatter**: guff は `--fix` のとき、formatter を対象の全ファイルにかけ直していた。差分の外・`exclusions` で除外・`//nolint:gofmt` のファイルまで書き換えていたことになる。上流の Fixer と同じく、フィルタを通った formatter の指摘があるファイルだけを整形する（`fix.rs`）。
+- **formatter の指摘のパス**: `./a.go` のまま比べていたので、`uniq-by-line` が同じ行の他の linter の指摘と重複とみなさず、`--path-mode abs` でも相対で出ていた。絶対パスに揃えた。
+- **`--watch`**: 対象外のファイルの変更でも、待たずに次の lint を走らせていた。待ち続けるようにした。
+- **測定**（2.16.0）: 実際の git リポジトリで 59 通りを比べ、指摘・`HunkPos`・終了コード・警告・`--fix` 後のファイルが 57 で一致（guff は `--fix` 以外を cold と warm の両方で）。残る 2 件は、不正なフラグ値の文言と、下の残差。パッチの読み取りは乱数のパッチ 4,000 本で revgrep 本体と完全に一致。formatter 3 種を有効にした OSS 10 repo では余分な指摘が 5 件減り、増えた差は無い。5 repo の写しで `--fix` した結果は全ファイル一致（gotify は修正前 53 ファイルが違った）。
 - **テスト**: `crates/guff-lint/tests/new_issues_test.rs`（同じテストを上流のバイナリでも走らせて期待値を確かめた）と `diff.rs` の単体テスト。golden tier は git リポジトリを持たないので case は無い。
 - **残差**: 競合マーカー（`<<<<<<<`）の残ったファイルで、上流は typecheck を `a.go:1` にも 1 件出し、guff は出さない（`--new` と無関係で、以前からある）。上流の `run` フラグのうち `--tests`・`--path-prefix`・`--enable-only`・`--fast-only`・`--allow-parallel-runners`・`--allow-serial-runners`・`-v` などは未対応。

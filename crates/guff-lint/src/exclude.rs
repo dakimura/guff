@@ -520,9 +520,9 @@ impl IssueFilter {
     ) -> (Vec<Issue>, usize) {
         // golangci attributes findings to the enabled alias name when the
         // deprecated parent is not also enabled (e.g. enable: [gomodguard_v2]).
-        let had_issues = !issues.is_empty();
-
         remap_enabled_alias_from_linters(&mut issues, &self.enabled_linters);
+
+        let had_issues = !issues.is_empty();
 
         // golangci runs linters in name order (`GetOptimizedLinters` sorts, and
         // `Runner.Run` appends each linter's issues in turn), so by the time the
@@ -717,7 +717,9 @@ impl IssueFilter {
 
         // Diff processor: keep only issues in the new/changed region.
         // Runs after excludes/nolint and before max-* (golangci Diff order).
-        // Upstream runs no processor when no linter reported anything.
+        // Upstream runs no processor when no linter reported anything. An
+        // issue that is here without one before is nolintlint's, a linter there.
+        let had_issues = had_issues || !issues.is_empty();
         if let Some(spec) = self.diff_spec.as_ref().filter(|_| had_issues) {
             match build_diff_state(spec) {
                 Ok(state) => {
@@ -1121,7 +1123,7 @@ pub(crate) fn path_for_match<'a>(filename: &'a str, base: Option<&Path>) -> Cow<
 
 /// Resolve a relative path against the working directory (golangci
 /// `path_absoluter`). The cwd is read once — this runs per issue.
-fn absolutize(norm: &str) -> Option<String> {
+pub(crate) fn absolutize(norm: &str) -> Option<String> {
     if Path::new(norm).is_absolute() {
         return Some(norm.to_string());
     }
@@ -1222,7 +1224,7 @@ fn seg_eq(a: &str, b: &str) -> bool {
 
 /// `path.Clean` for slash-separated paths: collapse `//`, drop `.`, resolve
 /// `..` where a real element precedes it.
-fn clean_slash(p: &str) -> String {
+pub(crate) fn clean_slash(p: &str) -> String {
     let rooted = p.starts_with('/');
     // Segments `..` may not pop: a Windows drive letter (`C:`) or the
     // server+share of a UNC path anchor the path the way the root does —

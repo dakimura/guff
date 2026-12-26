@@ -119,7 +119,13 @@ fn go_io_error(e: &std::io::Error) -> String {
 /// is staged on top of it.
 fn git_patch(rev: &str, merge_base: &str) -> Result<(Vec<u8>, Vec<String>), String> {
     // Upstream runs these one after the other; none depends on another.
-    let status = git(&["status", "--porcelain"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    // Without its optional lock, `status` leaves `.git` alone: `--watch` would
+    // take that write for a change.
+    let status = git(&["status", "--porcelain"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
     let ls = git(&["ls-files", "--others", "--exclude-standard"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

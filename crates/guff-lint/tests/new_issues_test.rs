@@ -249,3 +249,48 @@ fn uniq_by_line_flag() {
     assert_eq!(repo.issues(&["--new"]), ["a.go:9:5"]);
     assert_eq!(repo.issues(&["--new", "--uniq-by-line=false"]), ["a.go:9:5", "a.go:9:5"]);
 }
+
+/// The formatters are linters to the filter: `--fix` formats the files whose
+/// issue it lets through, and no other.
+#[test]
+fn fix_formats_only_the_files_with_a_new_formatter_issue() {
+    let repo = Repo::new("formatters: {enable: [gofmt]}");
+    let ugly = |s: &str| s.replace("\tos.Remove(\"4\")", "  os.Remove(\"4\")");
+    let nolint = "package x\n\nvar  N = 1 //nolint:gofmt\n";
+    let (a, b) = (repo.read("a.go"), repo.read("sub/b.go"));
+    repo.write("sub/b.go", &ugly(&b));
+    repo.commit();
+    repo.write("a.go", &ugly(&a));
+    repo.write("nolint.go", nolint);
+    assert_eq!(repo.issues(&["--new"]), ["a.go:9:5"]);
+    assert_eq!(repo.issues(&["--new", "--uniq-by-line=false"]), ["a.go:9:5", "a.go:9:5"]);
+    let abs: Vec<String> = repo.issues(&["--new", "--uniq-by-line=false", "--path-mode=abs"]);
+    assert_eq!(abs.len(), 2);
+    assert_eq!(abs[0], abs[1]);
+    assert_eq!(repo.issues(&["--new", "--fix"]), ["a.go:9:5"]);
+    assert_eq!(repo.read("a.go"), a);
+    assert_eq!(repo.read("nolint.go"), nolint);
+    assert_eq!(repo.read("sub/b.go"), ugly(&b));
+    repo.issues(&["--fix"]);
+    assert_eq!(repo.read("sub/b.go"), b);
+    assert_eq!(repo.read("nolint.go"), nolint);
+}
+
+/// nolintlint's issues are filtered like the others', also when they are the
+/// only ones.
+#[test]
+fn an_old_unused_directive_is_filtered() {
+    let repo = Repo::new("");
+    let config = "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck, nolintlint]\n  settings: {nolintlint: {allow-unused: false}}\n";
+    repo.write(".golangci.yml", config);
+    let clean = "package x\n\nvar X int //nolint:errcheck\n";
+    repo.write("a.go", clean);
+    repo.write("sub/b.go", "package sub\n");
+    repo.write("sub/n.go", "package sub\n");
+    repo.commit();
+    assert_eq!(repo.issues(&[]), ["a.go:3:0"]);
+    assert_eq!(repo.issues(&["--new-from-rev=HEAD"]), [""; 0]);
+    assert_eq!(repo.issues(&["--new-from-rev=HEAD", "--fix"]), [""; 0]);
+    assert_eq!(repo.read("a.go"), clean);
+    assert_eq!(repo.issues(&["--new-from-rev=HEAD~"]), ["a.go:3:11"]);
+}
