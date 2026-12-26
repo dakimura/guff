@@ -608,22 +608,16 @@ pub fn check_files_multi(
         let path_str = path.to_string_lossy().to_string();
         for (fmt_idx, lines) in res? {
             let name = formatters[fmt_idx].name();
-            // One finding per file per formatter, at the first change.
-            //
-            // The diff can have several change groups and `first_changed_lines`
-            // returns all of them, but golangci-lint reports "File is not
-            // properly formatted" once for the file: measured on a file with
-            // two `func f(  )` declarations seven lines apart (two hunks),
-            // golangci reports line 3 only, with `max-same-issues: 0` and
-            // `uniq-by-line: false`. Its own golines testdata expects a single
-            // want-comment for a file with a dozen over-long lines.
-            if let Some(&line) = lines.first() {
-                by_fmt[fmt_idx].push(AttributedFinding {
-                    formatter: name.to_string(),
-                    file: path_str.clone(),
-                    line,
-                });
-            }
+            // One finding per change of the diff, as golangci-lint's formatter
+            // analyzers report (`ExtractDiagnosticFromPatch`). Its "once per
+            // file" is a processor, `MaxPerFileFromLinter`, which only runs
+            // after nolint, the exclusions, the diff filter and `uniq-by-line`
+            // have seen them all: see `IssueFilter::apply_with_fixer` in guff-lint.
+            by_fmt[fmt_idx].extend(lines.into_iter().map(|line| AttributedFinding {
+                formatter: name.to_string(),
+                file: path_str.clone(),
+                line,
+            }));
         }
     }
     let mut out = Vec::new();

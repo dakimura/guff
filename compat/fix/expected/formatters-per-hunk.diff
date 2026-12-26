@@ -1,0 +1,164 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh formatters-per-hunk
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/formatters-per-hunk/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/perhunk/all_taken.go
++++ b/perhunk/all_taken.go
+@@ -12,7 +12,7 @@
+ 	println(15)
+ 	println(16)
+ 	println(17)
+-	os.Remove( "x" )
++	os.Remove("x")
+ 	println(20)
+ 	println(21)
+ 	println(22)
+@@ -21,5 +21,5 @@
+ 	println(25)
+ 	println(26)
+ 	println(27)
+-	os.Remove( "x" )
++	os.Remove("x")
+ }
+--- a/perhunk/earlier_linter.go
++++ b/perhunk/earlier_linter.go
+@@ -12,7 +12,7 @@
+ 	println(15)
+ 	println(16)
+ 	println(17)
+-	os.Remove( "x" )
++	os.Remove("x")
+ 	println(20)
+ 	println(21)
+ 	println(22)
+@@ -21,7 +21,7 @@
+ 	println(25)
+ 	println(26)
+ 	println(27)
+-	_ =  os.Args
++	_ = os.Args
+ 	println(30)
+ 	println(31)
+ 	println(32)
+@@ -30,5 +30,5 @@
+ 	println(35)
+ 	println(36)
+ 	println(37)
+-	os.Remove( "x" )
++	os.Remove("x")
+ }
+--- a/perhunk/later_linter.go
++++ b/perhunk/later_linter.go
+@@ -13,7 +13,7 @@
+ 	println(15)
+ 	println(16)
+ 	println(17)
+-	_ =  os.Args
++	_ = os.Args
+ 	println(20)
+ 	println(21)
+ 	println(22)
+@@ -22,5 +22,5 @@
+ 	println(25)
+ 	println(26)
+ 	println(27)
+-	_ =  "recieve"
++	_ = "receive"
+ }
+--- a/perhunk/nolint.go
++++ b/perhunk/nolint.go
+@@ -12,7 +12,7 @@
+ 	println(15)
+ 	println(16)
+ 	println(17)
+-	_ =  os.Args //nolint:gofmt
++	_ = os.Args //nolint:gofmt
+ 	println(20)
+ 	println(21)
+ 	println(22)
+@@ -21,5 +21,5 @@
+ 	println(25)
+ 	println(26)
+ 	println(27)
+-	_ =  os.Args
++	_ = os.Args
+ }
+--- a/perhunk/nolint_unused.go
++++ b/perhunk/nolint_unused.go
+@@ -12,7 +12,7 @@
+ 	println(15)
+ 	println(16)
+ 	println(17)
+-	_ =  os.Args //nolint:gofmt
++	_ = os.Args //nolint:gofmt
+ 	println(20)
+ 	println(21)
+ 	println(22)
+@@ -21,7 +21,7 @@
+ 	println(25)
+ 	println(26)
+ 	println(27)
+-	_ = os.Args //nolint:gofmt
++	_ = os.Args
+ 	println(30)
+ 	println(31)
+ 	println(32)
+@@ -30,7 +30,7 @@
+ 	println(35)
+ 	println(36)
+ 	println(37)
+-	_ =  os.Args //nolint:gofmt
++	_ = os.Args //nolint:gofmt
+ 	println(40)
+ 	println(41)
+ 	println(42)
+--- a/perhunk/source_rule.go
++++ b/perhunk/source_rule.go
+@@ -12,7 +12,7 @@
+ 	println(15)
+ 	println(16)
+ 	println(17)
+-	_ =  os.Args // legacy
++	_ = os.Args // legacy
+ 	println(20)
+ 	println(21)
+ 	println(22)
+@@ -21,5 +21,5 @@
+ 	println(25)
+ 	println(26)
+ 	println(27)
+-	_ =  os.Args
++	_ = os.Args
+ }
+--- a/perhunk/two_formatters.go
++++ b/perhunk/two_formatters.go
+@@ -12,7 +12,7 @@
+ 	println(15)
+ 	println(16)
+ 	println(17)
+-	_ =  os.Args
++	_ = os.Args
+ 	println(20)
+ 	println(21)
+ 	println(22)
+@@ -21,5 +21,13 @@
+ 	println(25)
+ 	println(26)
+ 	println(27)
+-	println("abcdefghijklmnop", "abcdefghijklmnop", "abcdefghijklmnop", "abcdefghijklmnop", "abcdefghijklmnop", "abcdefghijklmnop", "abcdefghijklmnop")
++	println(
++		"abcdefghijklmnop",
++		"abcdefghijklmnop",
++		"abcdefghijklmnop",
++		"abcdefghijklmnop",
++		"abcdefghijklmnop",
++		"abcdefghijklmnop",
++		"abcdefghijklmnop",
++	)
+ }

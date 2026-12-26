@@ -131,6 +131,5 @@ silent one.
 
 This tier covers the `fmt` command. `run` *also* reports a formatter finding
 ("File is not properly formatted") when a formatter is enabled, and its
-position and text belong to the golden tier — which has no case with a
-`formatters:` block. Spot-checked by hand here and the two tools agree, but a
-spot check is not a gate.
+position and text belong to the golden tier (`formatters-anchored-diff`,
+`formatters-per-hunk`, and a case for each formatter but gofmt).

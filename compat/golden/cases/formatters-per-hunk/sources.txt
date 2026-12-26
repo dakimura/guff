@@ -1,0 +1,9 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+perhunk/all_taken.go  crates/guff-fmt/tests/testdata/perhunk/all_taken.go
+perhunk/earlier_linter.go  crates/guff-fmt/tests/testdata/perhunk/earlier_linter.go
+perhunk/later_linter.go  crates/guff-fmt/tests/testdata/perhunk/later_linter.go
+perhunk/nolint.go  crates/guff-fmt/tests/testdata/perhunk/nolint.go
+perhunk/nolint_unused.go  crates/guff-fmt/tests/testdata/perhunk/nolint_unused.go
+perhunk/source_rule.go  crates/guff-fmt/tests/testdata/perhunk/source_rule.go
+perhunk/two_formatters.go  crates/guff-fmt/tests/testdata/perhunk/two_formatters.go

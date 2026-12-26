@@ -1,7 +1,7 @@
 //! Persistent format-check cache (PERF_TASKS Task 1 warm path).
 //!
 //! Stores per-file results of `format(src) == src` (plus first differing lines)
-//! under `${GUFF_CACHE}/fmt_check/v2/`, keyed by
+//! under `${GUFF_CACHE}/fmt_check/v3/`, keyed by
 //! `sha256(formatter \\0 options_fp \\0 content_sha256)`.
 //! When two or more formatters run, the check uses one combined record per
 //! source file for the whole set instead ([`FormatCheckCache::get_multi`]), so
@@ -22,7 +22,8 @@ use sha2::{Digest, Sha256};
 /// formatter, its options and the source, not the binary that wrote it.
 ///
 /// v2: lines come from the anchored diff (`crate::godiff`), not Myers.
-pub const FMT_CHECK_SCHEMA: &str = "v2";
+/// v3: gci formats the files whose imports it leaves alone.
+pub const FMT_CHECK_SCHEMA: &str = "v3";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -51,7 +52,7 @@ pub struct FormatCheckCache {
 }
 
 impl FormatCheckCache {
-    /// `${cache_dir}/fmt_check/v2`. Creates the directory if needed.
+    /// `${cache_dir}/fmt_check/v3`. Creates the directory if needed.
     pub fn open(cache_dir: impl Into<PathBuf>) -> io::Result<Self> {
         let root = cache_dir.into().join("fmt_check").join(FMT_CHECK_SCHEMA);
         fs::create_dir_all(&root)?;

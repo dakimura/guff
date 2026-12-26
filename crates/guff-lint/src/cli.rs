@@ -725,6 +725,12 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
         build_tags.clone(),
         loaded.linters_generated,
     );
+    // An enabled formatter is a linter to upstream's `EnabledSet`: a directive
+    // that names one and suppresses nothing is unused. Not so when the format
+    // checks have no path to run on: nothing could have used the directive.
+    if let Some(cfg) = &formatters {
+        filter.enabled_linters.extend(cfg.enable.iter().cloned());
+    }
 
     let mut path_mode = loaded.path_mode;
     if let Some(raw) = args.path_mode.as_deref() {

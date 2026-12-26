@@ -1,0 +1,18 @@
+# Golden case: gci alone. golangci-lint runs `format.Source` on whatever gci
+# returns, so a file with at most one import, which gci itself returns byte for
+# byte, is still reported when it is not gofmt'd.
+version: "2"
+
+linters:
+  default: none
+
+formatters:
+  enable:
+    - gci
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m

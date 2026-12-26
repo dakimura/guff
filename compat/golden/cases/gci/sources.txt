@@ -1,0 +1,9 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+gci/no_import.go  crates/guff-fmt/tests/testdata/gci/no_import.go
+gci/one_import.go  crates/guff-fmt/tests/testdata/gci/one_import.go
+gci/one_import_block.go  crates/guff-fmt/tests/testdata/gci/one_import_block.go
+gci/one_import_clean.go  crates/guff-fmt/tests/testdata/gci/one_import_clean.go
+gci/sorted.go  crates/guff-fmt/tests/testdata/gci/sorted.go
+gci/two_decls.go  crates/guff-fmt/tests/testdata/gci/two_decls.go
+gci/unsorted.go  crates/guff-fmt/tests/testdata/gci/unsorted.go

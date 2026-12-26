@@ -175,7 +175,6 @@ pub fn format_shared(
     };
     out.gci = match gci_plan {
         None => None,
-        Some(gci::SharedPlan::Unchanged) => Some(src.to_vec()),
         Some(gci::SharedPlan::Gofmt) => gofmt,
         Some(gci::SharedPlan::Rewritten(dist)) => {
             timing::timed(Stage::Gci, || go_format::source(&dist).ok())
