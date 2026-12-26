@@ -1,0 +1,9 @@
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+bounds/bounds.go  crates/guff-staticcheck/tests/testdata/sa4003bounds/bounds/bounds.go
+forms/dot.go  crates/guff-staticcheck/tests/testdata/sa4003bounds/forms/dot.go
+forms/forms.go  crates/guff-staticcheck/tests/testdata/sa4003bounds/forms/forms.go
+generated/generated.go  crates/guff-staticcheck/tests/testdata/sa4003bounds/generated/generated.go
+generated/written.go  crates/guff-staticcheck/tests/testdata/sa4003bounds/generated/written.go
+shadow/math/math.go  crates/guff-staticcheck/tests/testdata/sa4003bounds/shadow/math/math.go
+shadow/shadow.go  crates/guff-staticcheck/tests/testdata/sa4003bounds/shadow/shadow.go
+typeparams/typeparams.go  crates/guff-staticcheck/tests/testdata/sa4003bounds/typeparams/typeparams.go

@@ -5,7 +5,7 @@
 
 use guff::ast::{is_generated, BasicLit, CallExpr, Expr, Ident, SelectorExpr};
 use guff::position::{FileSet, Pos};
-use guff_constant::{bool_val, int64_val, string_val, Kind};
+use guff_constant::{bool_val, compare, int64_val, string_val, Kind, Value};
 use guff_types::arena::{ObjectArena, ObjectData, ObjectId, PackageArena, TypeArena, TypeData};
 use guff_types::basic::BasicKind;
 use guff_types::operand::OperandMode;
@@ -409,6 +409,16 @@ pub fn is_integer_constant(pass: &Pass<'_>, expr: &Expr, value: i64) -> bool {
 /// SA4003; S1004, SA4024 and SA4028 had the same shape).
 pub fn is_integer_literal(pass: &Pass<'_>, expr: &Expr, value: i64) -> bool {
     is_integer_literal_syntax(expr) && expr_to_int(pass, expr) == Some(value)
+}
+
+/// [`is_integer_literal`] for a value that may not fit an `i64`, such as
+/// `math.MaxUint64`.
+pub fn is_integer_literal_value(pass: &Pass<'_>, expr: &Expr, value: &Value) -> bool {
+    is_integer_literal_syntax(expr)
+        && pass
+            .types_info()
+            .and_then(|info| info.types.get(&expr.id())?.val.clone())
+            .is_some_and(|v| compare(v, guff::token::Token::EQL, value.clone()))
 }
 
 /// The syntactic half of [`is_integer_literal`].

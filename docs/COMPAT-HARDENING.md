@@ -41286,3 +41286,14 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `ssa-binop-conv`（56 keys。修正前は 39 件不足・8 件余分）。
 - **corpus**（consul・grafana・containerd を除く 124 repo、同じ 17 linter）: 変わったのは 2 行。gitea の nilerr の行番号の列と、kitex の nilerr の誤報 1 件。差が出たパッケージを上流 2.16.0 に渡し、両方とも一致した。
 - **残差**（変更前からある）: SA4003 は 0 との比較しか移植しておらず、`uint16` の `n > 65535` のような上限側が出ない。上の不足 28 件は全部これ。比較中心のセットの不足 5 件は SA4023 の関連行など別の既存差。
+
+### 2026-12-26 — SA4003: 値域の両端と型パラメータを見る
+- **欠陥**: guff は符号なし整数と 0 の比較しか見ていなかった。上流は `math.MaxUint8`・`math.MinInt8` などの定数と、同じ値の整数リテラルも見る。型パラメータは黙らせていた（ファイル内の DEFERRED）。
+- **修正**: `sa4003.go` の `run` をそのまま移植した。
+  - 0 との比較は型集合の全 term が符号なしのとき、両端の比較は core type が 1 つの整数型のときだけ。`uint8 | uint16` は前者だけになる。
+  - `x >= math.MaxUint8` にも「no value … is greater than」と出すのが上流。`int`・`uint` は常に 64 bit の定数名で、`uintptr` に上限は無い。
+  - 値の比較は `constant.Value` のまま行う（`code::is_integer_literal_value`）。`i64` で比べると `math.MaxUint64` のリテラルが黙る。
+  - 名前付き定数、`1<<8-1`、`(math.MaxUint8)`、`math.MaxUint`・`math.MaxInt` は上流でも黙る。
+- **測定**: 比較だけを並べた乱数の Go プログラム（16 の型と 9 の制約）を上流 2.16.0 と比べた。80 package・上流 13,109 件に対し、修正前は不足 10,568・余分 0、修正後は不足 0・余分 0。
+- **golden**: `staticcheck-sa4003-bounds`（331 keys。修正前は 299 件不足）。
+- **corpus**（127 repo、SA4003 だけ）: 指摘は 4 repo の 8 件で、どれも 0 との比較。修正前と同じで、該当パッケージを上流に渡した結果とも一致した。両端の比較は corpus には 1 件も無い。
