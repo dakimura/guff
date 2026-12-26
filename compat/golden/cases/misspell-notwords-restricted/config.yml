@@ -1,0 +1,24 @@
+# Golden case: misspell-notwords-restricted.
+#
+# The sources of misspell-notwords with `mode: restricted`: a line is checked, code
+# included, when the corrections change one of its comments.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - misspell
+  settings:
+    misspell:
+      locale: US
+      mode: restricted
+      ignore-rules:
+        - amercia
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

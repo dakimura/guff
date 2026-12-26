@@ -1,10 +1,6 @@
 # Golden case: misspell-rules-uk-restricted.
 #
 # The sources of misspell-rules with the other locale, comments only.
-#
-# Not covered: a line with misspellings in both its code and its comment.
-# Upstream rechecks the whole line there and reports the code as well; guff does
-# not (PERF_TASKS_V9 V9-126).
 version: "2"
 
 linters:

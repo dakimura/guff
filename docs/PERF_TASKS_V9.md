@@ -4577,7 +4577,7 @@ wall と RSS の差は揺れの範囲です。`ignore-rules` も `extra-words` �
 
 **同一性**: corpus で `ignore-rules` を持つ 9 repo を、misspell だけ・`uniq-by-line: false` で main と比べて一致。repo の設定のままだと grafana の 316 件以外は 0 件なので、`locale: UK` と `extra-words` を足した設定でも比べ、8 repo・82,807 件が一致しました（photoprism はこの設定を作れず対象外）。 golden `misspell-rules`（21 件）と `misspell-rules-uk-restricted`（16 件）を足しました（上流 2.16.0。main でも一致）。`misspell` の設定を測る golden はこれが最初です。
 
-**見つけた既存の差（未着手、main も同じ）**: `mode: restricted` で、コメントに訂正がある行は、上流の `ReplaceGo` が**行全体**を調べ直します。そのため `fobar := 1 // LANGAUGE` では、コードの `fobar` も報告されます。guff はコメントの中だけを見るので落とします。
+**見つけた既存の差（同日に修正済み。COMPAT-HARDENING 2026-12-26 の misspell の項）**: `mode: restricted` で、コメントに訂正がある行は、上流の `ReplaceGo` が**行全体**を調べ直します。そのため `fobar := 1 // LANGAUGE` では、コードの `fobar` も報告されます。guff はコメントの中だけを見るので落とします。
 
 ## 4. 次のセッションへの引き継ぎ
 

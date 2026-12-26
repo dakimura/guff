@@ -41308,3 +41308,15 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**: 末尾の 2 文・ループの先頭・宣言と `if` の組を中心にした乱数の Go プログラムを、修正文込みの json で上流と比べた。3 セット、180 package・約 25,200 関数・上流 40,941 件で不足 0・余分 0。修正前は 1 セット目（13,723 件）だけで不足 2,592・余分 34。
 - **golden**: `staticcheck-pattern` に 102 keys を追加（修正前は 30 件不足・5 件余分）。fix tier の期待値も撮り直した。
 - **corpus**（consul・grafana・containerd を除く 124 repo、S1008・QF1006・QF1007・SA4006）: 修正前後とも 1,587 行で同一。命令数は k9s・loki・gitea（staticcheck 全 check）で差が ±0.2% 以内。
+
+### 2026-12-26 — misspell: パス・メール・URL の除去と `mode: restricted` を上流に揃える
+- **欠陥（全 mode）**: 綴りを調べる前に行からパスなどを消す処理（`notwords`）が上流と違っていた。
+  - パスかどうかは `/` の**直前の 1 文字**で決まる。guff は `/` 自身を見ていたので、`and/recieve` や `Canceled/Cancelled` の後ろの語を消していた。`(/x y)` と `[/x y]` の分岐には入らなかった。
+  - 行を改行なしで渡していたので、行末のメールアドレス（後ろに 1 文字要る）が消えず、誤報になっていた。行末のパスも同じ。
+  - Go の `\s` は ASCII だけ。Rust の `\s` は U+3000 や U+00A0 で URL を切っていた。
+- **欠陥（`mode: restricted`）**: コメントだけを調べていた。上流の `ReplaceGo` は、コメントに置換が起きた**行の全体**を調べ直すので、同じ行のコードの綴りも報告する。置換が URL の中や単語の途中でも引き金になる。また、guff は文字列リテラルの中の `//` と `/*` をコメントと数えていた。
+- **修正**: `RemovePath`・`ReplaceGo`・`recheckLine`・`genericReplacer.WriteString` をそのまま移植した。コメントの位置は `text/scanner` と同じ規則で求める（`comments.rs`）。置換エンジンは行や語をバイト列のまま扱い、`extra-words` と `ignore-rules` の大小変換は Go の 1 文字対 1 文字の規則に合わせた（`İ`・`ß`・`ᾳ`・`ſ`）。エンジンを行に掛けるのは、報告する語が見つかった行だけ。
+- **測定**: `/`・`@`・`.`・引用符・コメント記号・非 ASCII を混ぜた乱数の Go ソース（7 seed、460 package）を 4 設定（既定、restricted、UK と `extra-words`、restricted と `extra-words`）で上流 2.16.0 と比べた。上流 113,521 件で不足 0・余分 0。修正前は seed 1（10,036 件）だけで不足 729・余分 720。
+- **corpus**: 127 repo の `.go` 全 300,655 ファイルに上流の `Replace`・`ReplaceGo` と guff の `Replacer` を直接かけ、43,337 件が一致した。`guff run`（`locale: US`）で見ると、修正前との差は既定 +46 件、restricted は +37 件・−63 件。
+- **速度**: loki・gitea（misspell だけ）と k9s（repo config）で命令数の差は ±0.1% 以内。
+- **golden**: `misspell-notwords`（48 keys）と `misspell-notwords-restricted`（35 keys）。

@@ -1,0 +1,128 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh misspell-notwords
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/misspell-notwords/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/a.go
++++ b/a.go
+@@ -1,25 +1,25 @@
+ // Package a has misspellings next to paths, addresses and URLs.
+ package a
+ 
+-// Two words around a slash are not a path: and/recieve, recieve/or, a/b/recieve.
+-// A path starts after a space: /usr/recieve and /recieve/x then recieve.
+-// In parentheses (/x recieve) recieve, in brackets [/x recieve] recieve.
+-// Other brackets do not count: {/x recieve} </recieve>.
++// Two words around a slash are not a path: and/receive, receive/or, a/b/receive.
++// A path starts after a space: /usr/recieve and /recieve/x then receive.
++// In parentheses (/x recieve) receive, in brackets [/x recieve] receive.
++// Other brackets do not count: {/x receive} </receive>.
+ // Not closed on the line (/x recieve
+ // The last thing on the line: /usr/recieve
+-//recieve right after the slashes, recieve
+-// A slash after a multi-byte character: é/recieve あ/recieve.
++//recieve right after the slashes, receive
++// A slash after a multi-byte character: é/receive あ/receive.
+ 
+-// Addresses: recieve@example.com, <recieve@example.com> and recieve@localhost.
++// Addresses: recieve@example.com, <recieve@example.com> and receive@localhost.
+ // The last thing on the line: recieve@example.com
+ // Upper case, last thing on the line: recieve@Example.com
+ 
+-// Hosts: recieve.example.com, but recieve.Example.com is code.
+-// Escapes: \recieve \nrecieve.
++// Hosts: recieve.example.com, but receive.Example.com is code.
++// Escapes: \recieve \nreceive.
+ 
+-// URLs: https://example.com/recieve recieve ftp://example.com?recieve
+-// Only an ASCII space ends one: https://example.com/a　recieve recieve
++// URLs: https://example.com/recieve receive ftp://example.com?receive
++// Only an ASCII space ends one: https://example.com/a　recieve receive
+ 
+ func f() string {
+-	return "and/recieve /usr/recieve recieve@example.com"
++	return "and/receive /usr/recieve recieve@example.com"
+ }
+--- a/b.go
++++ b/b.go
+@@ -5,40 +5,49 @@
+ // The comment decides which lines are checked with mode: restricted, and then
+ // the code of the line is checked as well.
+ 
+-var recieve = 1
++var receive = 1
+ 
+ var (
+-	langauge = "seperate" // clean comment
+-	_        = "seperate" // recieve
+-	_        = "seperate" // see https://example.com/recieve
+-	_        = "seperate" // xrecieve
+-	_        = "seperate" // reCieve
+-	_        = "seperate" // normalise
+-	_        = "seperate" // amercia
++	language = "separate" // clean comment
++	_        = "separate" // receive
++	_        = "separate" // see https://example.com/recieve
++	_        = "separate" // xrecieve
++	_        = "separate" // reCieve
++	_        = "separate" // normalise
++	_        = "separate" // amercia
+ )
+ 
+-var _ = /* recieve */ "seperate" /* clean */ + "langauge"
++var _ = /* receive */ "separate" /* clean */ + "language"
+ 
+-/* recieve
+-clean */
+-var _ = "seperate"
++/*
++	receive
+ 
+-/* clean
+-recieve */ var _ = "seperate"
++clean
++*/
++var _ = "separate"
+ 
+-/* clean
+-seperate
+-clean */ var _ = "seperate"
++/*
++	clean
++
++receive
++*/var _ = "separate"
++
++/*
++	clean
++
++separate
++clean
++*/var _ = "separate"
+ 
+ // Comment markers inside literals.
+ var (
+-	_ = "// recieve"
+-	_ = "/* recieve"
+-	_ = '"' + len("seperate") // recieve
+-	_ = '\'' + len("seperate") // clean
+-	_ = "\"// recieve"
+-	_ = "\\" // recieve
+-	_ = `// recieve
+-/* recieve`
+-	_ = strings.ToLower("*/ seperate") // recieve
++	_ = "// receive"
++	_ = "/* receive"
++	_ = '"' + len("separate")  // receive
++	_ = '\'' + len("separate") // clean
++	_ = "\"// receive"
++	_ = "\\" // receive
++	_ = `// receive
++/* receive`
++	_ = strings.ToLower("*/ separate") // receive
+ )

@@ -1,19 +1,15 @@
 //! Spelling correction engine (port of `misspell/replace.go`).
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
-use regex::Regex;
 use rustc_hash::FxHashMap;
 
-use crate::case::{apply_case, case_style, CaseStyle};
+use crate::case::{apply_case, case_style, fold, go_lower, CaseStyle};
+use crate::comments::comment_spans;
 use crate::notwords::remove_not_words;
 use crate::options::Options;
-
-static LINE_COMMENT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"//[^\n]*").unwrap());
-static BLOCK_COMMENT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"/\*[\s\S]*?\*/").unwrap());
 
 /// Word characters matching golangci/misspell's `[a-zA-Z0-9']+`.
 #[inline]
@@ -51,7 +47,7 @@ struct DictKey {
     locale: String,
     /// Lower-cased `(typo, correction)` pairs, in the order of the settings.
     extra: Vec<(Box<str>, Box<str>)>,
-    /// Lower-cased.
+    /// Case-folded.
     ignore: Vec<String>,
 }
 
@@ -100,7 +96,9 @@ impl Entry {
 /// Spelling replacer backed by golangci/misspell dictionaries.
 #[derive(Clone)]
 pub struct Replacer {
-    entries: Arc<FxHashMap<Box<str>, Entry>>,
+    /// Keyed by bytes: the engine looks at every position of a line, also inside
+    /// a multi-byte character.
+    entries: Arc<FxHashMap<Box<[u8]>, Entry>>,
     /// Longest key, so the prefix scan stops instead of walking the word.
     max_key_len: usize,
     /// Shortest key. `correction_for` needs the whole word to be a key, so a
@@ -138,15 +136,15 @@ impl Replacer {
                 .filter(|w| !w.typo.is_empty() && !w.correction.is_empty())
                 .map(|w| {
                     (
-                        w.typo.to_ascii_lowercase().into_boxed_str(),
-                        w.correction.to_ascii_lowercase().into_boxed_str(),
+                        go_lower(&w.typo).into_boxed_str(),
+                        go_lower(&w.correction).into_boxed_str(),
                     )
                 })
                 .collect(),
             ignore: options
                 .ignore_words
                 .iter()
-                .map(|w| w.to_ascii_lowercase())
+                .map(|w| fold(w))
                 .collect(),
         };
         let slot = {
@@ -181,14 +179,16 @@ impl Replacer {
     where
         I: Iterator<Item = &'a (Box<str>, Box<str>)>,
     {
-        let mut entries: FxHashMap<Box<str>, Entry> = FxHashMap::default();
+        let mut entries: FxHashMap<Box<[u8]>, Entry> = FxHashMap::default();
         let mut max_key_len = 0usize;
         let mut min_key_len = usize::MAX;
         for (index, (key, value)) in pairs.enumerate() {
-            if ignore.iter().any(|w| w.as_str() == key.as_ref()) {
+            let ignored = |key: &str| ignore.iter().any(|w| w == key);
+            // The keys are lower-cased, which is folded already if ASCII.
+            if ignored(key) || (!key.is_ascii() && ignored(&fold(key))) {
                 continue;
             }
-            match entries.get_mut(key.as_ref()) {
+            match entries.get_mut(key.as_bytes()) {
                 Some(existing) => {
                     existing.last = (value != &existing.first).then(|| value.clone());
                 }
@@ -196,7 +196,7 @@ impl Replacer {
                     max_key_len = max_key_len.max(key.len());
                     min_key_len = min_key_len.min(key.len());
                     entries.insert(
-                        key.clone(),
+                        key.as_bytes().into(),
                         Entry {
                             index: index as u32,
                             first: value.clone(),
@@ -213,7 +213,8 @@ impl Replacer {
         }
     }
 
-    /// `genericReplacer.Replace` over one lowercase ASCII word.
+    /// `genericReplacer.WriteString`: append `text` to `out` with every
+    /// replacement made.
     ///
     /// Left to right, non-overlapping; at each position the winner is the
     /// **highest-priority** key that matches there, which is the one written
@@ -221,14 +222,17 @@ impl Replacer {
     /// upstream stays quiet on `normalise`: `DictMain`'s `normalis → normals`
     /// is written before `DictAmerican`'s `normalise → normalize`, so the
     /// prefix wins and the word becomes `normalse`.
-    fn engine_replace(&self, word: &str) -> String {
-        let mut out = String::with_capacity(word.len());
+    ///
+    /// Keys match without regard to case, and each match is written in the case
+    /// of the text it replaces.
+    fn engine_replace(&self, text: &[u8], out: &mut Vec<u8>) {
+        let lower = text.to_ascii_lowercase();
         let mut i = 0;
-        while i < word.len() {
-            let limit = (word.len() - i).min(self.max_key_len);
+        while i < text.len() {
+            let limit = (text.len() - i).min(self.max_key_len);
             let mut best: Option<(&Entry, usize)> = None;
-            for len in 1..=limit {
-                if let Some(e) = self.entries.get(&word[i..i + len]) {
+            for len in self.min_key_len..=limit {
+                if let Some(e) = self.entries.get(&lower[i..i + len]) {
                     if best.is_none_or(|(b, _)| e.index < b.index) {
                         best = Some((e, len));
                     }
@@ -236,20 +240,19 @@ impl Replacer {
             }
             match best {
                 Some((e, len)) => {
-                    out.push_str(&e.first);
+                    let style = case_style(&text[i..i + len]);
+                    out.extend_from_slice(apply_case(&e.first, style).as_bytes());
                     i += len;
                 }
                 None => {
-                    out.push_str(&word[i..i + 1]);
+                    out.push(text[i]);
                     i += 1;
                 }
             }
         }
-        out
     }
 
-    /// The correction upstream would report for `word` (already lowercase), or
-    /// `None`.
+    /// What upstream would report for `word`, or `None`.
     ///
     /// `recheckLine` runs the whole engine over the word and reports only when
     /// the result is the word's own correction:
@@ -262,53 +265,104 @@ impl Replacer {
     /// Looking the word up in a single merged map — which is what guff did —
     /// skips that check, and reports the 97 `locale: US` words (11 for UK) that
     /// an earlier `DictMain` prefix rule swallows.
-    fn correction_for(&self, word: &str) -> Option<&str> {
-        let entry = self.entries.get(word)?;
-        let corrected = entry.corrected();
-        self.engine_replace(word)
-            .eq_ignore_ascii_case(corrected)
-            .then_some(corrected)
+    fn correction_for(&self, word: &str) -> Option<String> {
+        if word.len() < self.min_key_len || word.len() > self.max_key_len {
+            return None;
+        }
+        // Dict keys are lowercase; skip the alloc when the word already is.
+        let entry = if word.bytes().any(|b| b.is_ascii_uppercase()) {
+            self.entries.get(word.to_ascii_lowercase().as_bytes())?
+        } else {
+            self.entries.get(word.as_bytes())?
+        };
+        if case_style(word.as_bytes()) == CaseStyle::Unknown {
+            return None;
+        }
+        let mut new_word = Vec::with_capacity(word.len() + 4);
+        self.engine_replace(word.as_bytes(), &mut new_word);
+        let new_word = String::from_utf8(new_word).ok()?;
+        (new_word != word && new_word.eq_ignore_ascii_case(entry.corrected())).then_some(new_word)
     }
 
-    /// Find misspellings in `input` (default golangci mode: full file as plain text).
+    /// Find misspellings in `input` (default golangci mode: full file as plain
+    /// text). Port of `Replace`.
     pub fn find_diffs(&self, input: &str) -> Vec<Diff> {
         let mut diffs = Vec::new();
         for (line_idx, line) in input.split_inclusive('\n').enumerate() {
-            let line_body = line.strip_suffix('\n').unwrap_or(line);
-            diffs.extend(self.diffs_in_line(line_body, line_idx + 1));
+            let whole = 0..line.len();
+            self.recheck_line(line, line_idx + 1, std::slice::from_ref(&whole), &mut diffs);
         }
         diffs
     }
 
-    /// Find misspellings in comments only (`mode: restricted`).
+    /// Find misspellings for `mode: restricted`. Port of `ReplaceGo`.
+    ///
+    /// Only comments are corrected, but a line whose comment changed is then
+    /// rechecked **whole**, so misspellings in its code are reported as well.
     pub fn find_diffs_in_comments(&self, input: &str) -> Vec<Diff> {
+        let spans = comment_spans(input);
+        let mut spans = spans.as_slice();
         let mut diffs = Vec::new();
-        for m in LINE_COMMENT_RE.find_iter(input) {
-            diffs.extend(self.diffs_in_region(input, m.start(), m.as_str()));
-        }
-        for m in BLOCK_COMMENT_RE.find_iter(input) {
-            diffs.extend(self.diffs_in_region(input, m.start(), m.as_str()));
+        let mut on_line: Vec<Range<usize>> = Vec::new();
+        let mut line_start = 0;
+        for (line_idx, line) in input.split_inclusive('\n').enumerate() {
+            let line_end = line_start + line.len();
+            while spans.first().is_some_and(|s| s.end <= line_start) {
+                spans = &spans[1..];
+            }
+            if spans.is_empty() {
+                break;
+            }
+            on_line.clear();
+            on_line.extend(spans.iter().take_while(|s| s.start < line_end).map(|s| {
+                s.start.max(line_start) - line_start..s.end.min(line_end) - line_start
+            }));
+            if !on_line.is_empty() {
+                self.recheck_line(line, line_idx + 1, &on_line, &mut diffs);
+            }
+            line_start = line_end;
         }
         diffs
     }
 
-    fn diffs_in_region(&self, input: &str, start: usize, text: &str) -> Vec<Diff> {
-        let (line, base_col) = offset_to_line_col(input, start);
-        let mut out = Vec::new();
-        for mut diff in self.diffs_in_line(text, line) {
-            diff.column += base_col;
-            out.push(diff);
+    /// Append the misspellings of `line` (with its newline), if the engine
+    /// changes it. `corrected` is the parts of the line the engine runs over.
+    ///
+    /// Upstream runs the engine first and `recheckLine` on the lines it changed.
+    /// The words are the cheap half here, so they go first.
+    fn recheck_line(
+        &self,
+        line: &str,
+        line_num: usize,
+        corrected: &[Range<usize>],
+        diffs: &mut Vec<Diff>,
+    ) {
+        let before = diffs.len();
+        self.diffs_in_line(line, line_num, diffs);
+        if diffs.len() == before {
+            return;
         }
-        out
+        let bytes = line.as_bytes();
+        let mut output = Vec::with_capacity(bytes.len() + 8);
+        let mut last = 0;
+        for part in corrected {
+            output.extend_from_slice(&bytes[last..part.start]);
+            self.engine_replace(&bytes[part.clone()], &mut output);
+            last = part.end;
+        }
+        output.extend_from_slice(&bytes[last..]);
+        if output == bytes {
+            diffs.truncate(before);
+        }
     }
 
-    fn diffs_in_line(&self, line: &str, line_num: usize) -> Vec<Diff> {
+    /// Port of `recheckLine`.
+    fn diffs_in_line(&self, line: &str, line_num: usize, out: &mut Vec<Diff>) {
         let redacted = remove_not_words(line);
         // Scan the redacted view so URL/path/email spans are skipped, but
         // report substrings from the original line (same byte ranges).
         let bytes = redacted.as_bytes();
         debug_assert_eq!(bytes.len(), line.len());
-        let mut out = Vec::new();
         let mut i = 0;
         while i < bytes.len() {
             if !is_word_byte(bytes[i]) {
@@ -322,28 +376,9 @@ impl Replacer {
             }
             // Word spans are ASCII `[a-zA-Z0-9']+`; same range is valid UTF-8 in `line`.
             let word = &line[start..i];
-            if word.len() < self.min_key_len || word.len() > self.max_key_len {
-                continue;
-            }
-            let style = case_style(word);
-            if style == CaseStyle::Unknown {
-                continue;
-            }
-            // Dict keys are lowercase; skip the alloc when the word already is.
-            let lower_owned;
-            let lower: &str = if word.bytes().any(|b| b.is_ascii_uppercase()) {
-                lower_owned = word.to_ascii_lowercase();
-                &lower_owned
-            } else {
-                word
-            };
-            let Some(corrected_lower) = self.correction_for(lower) else {
+            let Some(corrected) = self.correction_for(word) else {
                 continue;
             };
-            let corrected = apply_case(corrected_lower, style);
-            if corrected == word {
-                continue;
-            }
             out.push(Diff {
                 line: line_num,
                 column: start,
@@ -351,7 +386,6 @@ impl Replacer {
                 corrected,
             });
         }
-        out
     }
 }
 
@@ -368,16 +402,6 @@ fn load_dict_tsv(data: &str) -> Vec<(Box<str>, Box<str>)> {
         .filter_map(|line| line.split_once('\t'))
         .map(|(typo, correction)| (typo.into(), correction.into()))
         .collect()
-}
-
-fn offset_to_line_col(input: &str, offset: usize) -> (usize, usize) {
-    let before = &input[..offset.min(input.len())];
-    let line = before.matches('\n').count() + 1;
-    let column = before
-        .rfind('\n')
-        .map(|idx| offset - idx - 1)
-        .unwrap_or(offset);
-    (line, column)
 }
 
 #[cfg(test)]
@@ -456,14 +480,21 @@ mod tests {
     #[test]
     fn engine_replace_takes_the_earlier_rule_not_the_longer_one() {
         let r = Replacer::new();
+        let engine = |text: &str| {
+            let mut out = Vec::new();
+            r.engine_replace(text.as_bytes(), &mut out);
+            String::from_utf8(out).unwrap()
+        };
         // `normalis` (DictMain) beats `normalise` (DictAmerican) and leaves the
         // trailing `e` behind — which is not `normalize`, so nothing is
         // reported for the word.
-        assert_eq!(r.engine_replace("normalise"), "normalse");
+        assert_eq!(engine("normalise"), "normalse");
         // A word whose own rule is the earliest match replaces whole.
-        assert_eq!(r.engine_replace("analyse"), "analyze");
+        assert_eq!(engine("analyse"), "analyze");
         // A word with no rule at all is copied through byte by byte.
-        assert_eq!(r.engine_replace("endpoint"), "endpoint");
+        assert_eq!(engine("endpoint"), "endpoint");
+        // Each match keeps the case of the text it replaces.
+        assert_eq!(engine("\u{e9} Analyse ANALYSE aNalyse"), "\u{e9} Analyze ANALYZE analyze");
     }
 
     #[test]
@@ -523,6 +554,35 @@ mod tests {
         let diffs = r.find_diffs_in_comments(input);
         assert!(diffs.iter().any(|d| d.corrected == "broccoli"));
         assert!(!diffs.iter().any(|d| d.original == "Amercia"));
+    }
+
+    /// `(line, original)` of what `mode: restricted` reports.
+    fn restricted(input: &str) -> Vec<(usize, String)> {
+        Replacer::new()
+            .find_diffs_in_comments(input)
+            .into_iter()
+            .map(|d| (d.line, d.original))
+            .collect()
+    }
+
+    #[test]
+    fn restricted_mode_rechecks_the_whole_line() {
+        let both = |line| vec![(line, "Amercia".to_string()), (line, "brocoli".to_string())];
+        assert_eq!(restricted("\nx(\"Amercia\") // brocoli\n"), both(2));
+        // The comment changes the line without being reported itself.
+        for comment in ["https://a.example/brocoli", "xbrocoli", "BroColi", "normalise"] {
+            assert_eq!(
+                restricted(&format!("x(\"Amercia\") // {comment}\n")),
+                [(1, "Amercia".to_string())],
+                "{comment}"
+            );
+        }
+        // Only the changed lines of a block comment, and each line once.
+        assert_eq!(
+            restricted("x(\"Amercia\") /* a\nb */ x(\"Amercia\"); /* brocoli */ // c\n"),
+            both(2)
+        );
+        assert!(restricted("x(\"Amercia\") // broccoli\n").is_empty());
     }
 
     #[test]
