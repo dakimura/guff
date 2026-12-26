@@ -41397,5 +41397,6 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **その他**: 未知の `linters.default`／`--default` を拒む（黙って standard で走っていた）。`-E`・`-D`・`--build-tags` の値は pflag と同じく CSV の 1 行として読む（`-E ""` は何も足さない）。`guff linters` は非推奨の linter を最後に `[deprecated]` 付きで並べ、`ginkgolinter` が 2 回出るのを直した。
 - **`-v`**: 使った設定ファイル・有効な linter・所要時間を stderr に出す。上流のログの文言には合わせていない。
 - **測定**（2.16.0）: 設定とフラグの組 246 通りで、終了コード・指摘・stdout を cold と warm の両方で比べた。修正前に違った組の大半はフラグの拒否だった。修正後に残る差は下の「残差」だけ。
+- **Windows の `uniq-by-line`**: nolintlint だけがファイル名を `/` 区切りで持つので、同じ行の他の linter の指摘と重複とみなされず両方出ていた（以前からある。このテストの windows job で見つかった）。区切りを揃えて比べる。
 - **テスト**: `crates/guff-lint/tests/run_flags_test.rs`。golden tier はフラグを渡せないので case は無い。
 - **残差**: (1) `formatters.exclusions.paths` を正規表現として照合していない（以前からある）。`paths: ['a\.go']` で gofmt の指摘が消えない。上流は `run` では除外規則、`fmt` では `GetBasePath` からの相対パスに正規表現を当てる。(2) `--path-mode=rel` は上流では不正だが、guff は以前から受け付ける。(3) 非推奨フラグの知らせは stderr に出す（上流は stdout で、`--output.json.path=stdout` と混ざる）。(4) profile 用の 3 つのフラグはファイルを書かない。(5) `linters --json` は無い。(6) `guff-plugin` に読み込みモードが無いので、module plugin は `syntax` のものも `--fast-only` で外れる。
