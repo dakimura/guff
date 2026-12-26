@@ -249,14 +249,48 @@ fn gocritic_disable_all_with_something_enabled_is_fine() {
 
 #[test]
 fn a_regex_go_accepts_and_rust_does_not_is_still_accepted() {
-    // Upstream compiles these patterns with Go's regexp and rejects the config
-    // if one fails. guff does not port that check: the dialects differ, and a
-    // pattern that only Rust refuses would make guff reject a config
-    // golangci-lint runs. `(?i)` is fine in both; a lookahead is Go-invalid and
-    // Rust-invalid, so the neutral assertion is that we do not compile at all.
-    accept(&format!(
-        "{V2_HEAD}  exclusions:\n    rules:\n      - path: '(?P<x>a)(?=b'\n        text: 'y'\n"
-    ));
+    for pattern in [r"\Qa.go\E", "a{,2}", "[[]a"] {
+        for key in ["path", "path-except", "text", "source"] {
+            accept(&format!(
+                "{V2_HEAD}  exclusions:\n    rules:\n      - linters: [errcheck]\n        {key}: '{pattern}'\n"
+            ));
+        }
+    }
+}
+
+#[test]
+fn a_regex_go_does_not_compile_is_a_config_error() {
+    // Rust compiles the last one, as `(?:a+)+`.
+    for (pattern, why) in [
+        ("*.go", "missing argument to repetition operator: `*`"),
+        ("(", "missing closing ): `(`"),
+        ("(?=a)", "invalid or unsupported Perl syntax: `(?=`"),
+        ("a++", "invalid nested repetition operator: `++`"),
+    ] {
+        for key in ["path", "path-except", "text", "source"] {
+            let want = format!("#0: invalid {key} regex: error parsing regexp: {why}");
+            let err = reject(&format!(
+                "{V2_HEAD}  exclusions:\n    rules:\n      - linters: [errcheck]\n        {key}: '{pattern}'\n"
+            ));
+            assert_eq!(err, format!("can't load config: error in exclude rule {want}"));
+            let err = reject(&format!(
+                "{V2_HEAD}severity:\n  default: error\n  rules:\n    - severity: warning\n      {key}: '{pattern}'\n"
+            ));
+            assert_eq!(err, format!("can't load config: error in severity rule {want}"));
+        }
+    }
+}
+
+/// The patterns are compiled before anything else is said about the rule, and
+/// the exclusions are validated before the names of the linters.
+#[test]
+fn the_first_of_several_config_errors() {
+    let exclusions = "  exclusions:\n    rules:\n      - path: '('\n        path-except: b\n    presets: [zz]\n";
+    let formatter = "version: \"2\"\nlinters:\n  enable: [gofmt]\n";
+    let err = reject(&format!("{formatter}{exclusions}"));
+    assert!(err.contains("invalid path regex"), "{err}");
+    let err = reject(&format!("{formatter}  exclusions:\n    presets: [zz]\n"));
+    assert!(err.contains("invalid preset: zz"), "{err}");
 }
 
 #[test]

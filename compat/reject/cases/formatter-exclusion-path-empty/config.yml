@@ -1,0 +1,9 @@
+version: "2"
+linters:
+  default: none
+  enable: [errcheck]
+formatters:
+  enable: [gofmt]
+  exclusions:
+    # An exclude rule with an empty path has one condition.
+    paths: ['']

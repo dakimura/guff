@@ -205,7 +205,7 @@ OSS inventory, tiers, and clone/warm live in [`../corpus/`](../corpus/).
 
 | Gate | Trigger | Targets |
 |------|---------|---------|
-| `smoke` (+ golden + reject) | every PR and push | fixture, golden cases, 12 reject cases |
+| `smoke` (+ golden + reject) | every PR and push | fixture, golden cases, 25 reject cases |
 | `isolate` | every PR and push | 114 per-linter fixtures |
 | `oss-pr` | every PR and push | gin, caddy, helm |
 | `oss-nightly` | **push to main only** | consul, grafana, containerd |

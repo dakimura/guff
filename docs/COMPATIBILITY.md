@@ -204,11 +204,11 @@ a warning and that linter's defaults, where golangci-lint refuses to start.
 | `linters.enable` / `disable` | ✅ | Old names are normalised (e.g. gosimple → staticcheck). |
 | `linters.settings.*` | ✅ | Per linter; gaps are in the notes of §1. Unknown keys are ignored without a warning. |
 | `linters.exclusions.paths` / `paths-except` | ✅ | |
-| `linters.exclusions.rules` | ✅ | `linters` / `path` / `path-except` / `text` / `source`. A rule with fewer than two conditions is rejected with upstream's message. |
+| `linters.exclusions.rules` | ✅ | `linters` / `path` / `path-except` / `text` / `source`. A rule with fewer than two conditions, or with a pattern Go does not compile, is rejected with upstream's message. The few patterns only Rust's `regex` refuses (`\Q…\E`, `a{,2}`, `[[]`) are skipped with a warning. |
 | `linters.exclusions.presets` | ✅ | `comments`, `std-error-handling`, `common-false-positives`, `legacy`. |
 | `linters.exclusions.generated` | ✅ | `strict` (the default for `run`), `lax`, `disable`. |
 | `linters.exclusions.warn-unused` | ❌ | Parsed and ignored (also `formatters.exclusions.warn-unused`). |
-| `formatters.enable` / `settings` / `exclusions` | ✅ | See §1.1. |
+| `formatters.enable` / `settings` / `exclusions` | ✅ | See §1.1. `exclusions.paths` are regular expressions over the path relative to `run.relative-path-mode` (the config's directory), in `run` and `fmt`. |
 | `issues.max-issues-per-linter` / `max-same-issues` | ✅ | Defaults 50 / 3. Every `issues` key is also a flag of `run`, as upstream (`--new-from-rev=HEAD~`, `-n`, `--uniq-by-line=false`, …). |
 | `issues.uniq-by-line` | ✅ | |
 | `issues.new` / `new-from-rev` / `new-from-merge-base` / `new-from-patch` | ✅ | revgrep's reading of the patch, and `$GOLANGCI_DIFF_PROCESSOR_PATCH`. Paths are from the working directory; under a symlinked one (macOS `/tmp`) nothing matches, as upstream. |

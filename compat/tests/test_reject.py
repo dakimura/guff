@@ -55,6 +55,11 @@ class ReasonTests(unittest.TestCase):
         raw = 'level=error msg="[linters_context] unsupported output path mode \\"rel\\""\n'
         self.assertEqual(reason_golangci(raw), 'unsupported output path mode "rel"')
 
+    def test_running_error_is_the_frame(self):
+        raw = 'level=error msg="Running error: can\'t compile regexp \\"(\\": missing closing )"\n'
+        for reason in (reason_golangci, reason_guff):
+            self.assertEqual(reason(raw), 'can\'t compile regexp "(": missing closing )')
+
     def test_a_clean_run_has_no_reason(self):
         self.assertIsNone(reason_golangci("0 issues.\n"))
         self.assertIsNone(reason_guff(""))

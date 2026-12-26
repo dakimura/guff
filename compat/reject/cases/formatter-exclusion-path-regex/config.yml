@@ -1,0 +1,9 @@
+version: "2"
+linters:
+  default: none
+  enable: [errcheck]
+formatters:
+  enable: [gofmt]
+  exclusions:
+    # Each one is an exclude rule for the enabled formatters.
+    paths: ['*.pb.go']

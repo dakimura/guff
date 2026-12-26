@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use rayon::prelude::*;
 
@@ -58,6 +59,30 @@ impl std::fmt::Display for FormatError {
 
 impl std::error::Error for FormatError {}
 
+/// `formatters.exclusions.paths`, compiled: whether a file is not formatted.
+///
+/// A function rather than a list of patterns because what they are matched
+/// against — the path relative to `run.relative-path-mode`'s directory — is
+/// the business of the caller, which has the same rule for the linters.
+#[derive(Clone)]
+pub struct PathExclusion(Arc<dyn Fn(&Path) -> bool + Send + Sync>);
+
+impl PathExclusion {
+    pub fn new(excludes: impl Fn(&Path) -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(excludes))
+    }
+
+    fn excludes(&self, path: &Path) -> bool {
+        (self.0)(path)
+    }
+}
+
+impl std::fmt::Debug for PathExclusion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PathExclusion(..)")
+    }
+}
+
 /// Options for [`Runner`].
 #[derive(Debug, Clone)]
 pub struct RunnerOptions {
@@ -65,8 +90,8 @@ pub struct RunnerOptions {
     pub diff: bool,
     /// Read one file from stdin; write formatted result to stdout.
     pub stdin: bool,
-    /// Path exclusion regexes (relative path matched). Empty = none.
-    pub exclude_paths: Vec<String>,
+    /// Files left alone. Stdin is never one of them.
+    pub exclude: Option<PathExclusion>,
     /// `formatters.exclusions.generated` (`lax` default, matching golangci fmt).
     pub generated: GeneratedMode,
     /// Colorize `--diff` output with ANSI codes (default: off).
@@ -96,7 +121,7 @@ impl Default for RunnerOptions {
         Self {
             diff: false,
             stdin: false,
-            exclude_paths: Vec::new(),
+            exclude: None,
             generated: GeneratedMode::default(),
             color: false,
             format_cache: None,
@@ -109,6 +134,10 @@ impl Default for RunnerOptions {
 }
 
 impl RunnerOptions {
+    fn excludes(&self, path: &Path) -> bool {
+        self.exclude.as_ref().is_some_and(|e| e.excludes(path))
+    }
+
     /// Build context used to filter format-eligible files.
     fn build_context(&self) -> guff_build::Context {
         guff_build::DEFAULT.clone().with_build_tags(self.build_tags.iter())
@@ -275,7 +304,7 @@ impl Runner {
         let probed: Vec<(PathBuf, Probe)> = files
             .par_iter()
             .map(|path| {
-                if self.is_excluded(path) {
+                if self.opts.excludes(path) {
                     return (path.clone(), Probe::Skip);
                 }
                 let path_str = path.to_string_lossy().to_string();
@@ -393,7 +422,7 @@ impl Runner {
 
     fn check_file(&self, path: &Path) -> Result<Vec<FormatFinding>, FormatError> {
         let path_str = path.to_string_lossy();
-        if self.is_excluded(path) {
+        if self.opts.excludes(path) {
             return Ok(Vec::new());
         }
         if !self.opts.include_tests && is_test_go_path(path) {
@@ -476,7 +505,7 @@ impl Runner {
         stats: &mut RunStats,
     ) -> Result<(), FormatError> {
         let path_str = path.to_string_lossy();
-        if self.is_excluded(path) {
+        if self.opts.excludes(path) {
             stats.skipped += 1;
             return Ok(());
         }
@@ -532,17 +561,6 @@ impl Runner {
         })?;
         stats.rewritten += 1;
         Ok(())
-    }
-
-    fn is_excluded(&self, path: &Path) -> bool {
-        if self.opts.exclude_paths.is_empty() {
-            return false;
-        }
-        let s = path.to_string_lossy().replace('\\', "/");
-        self.opts
-            .exclude_paths
-            .iter()
-            .any(|pat| path_matches(&s, pat))
     }
 
     /// Whether `path`/`src` satisfies `run.build-tags` (and GOOS/GOARCH).
@@ -765,7 +783,7 @@ fn check_file_multi(
     // (generated, or excluded by its build constraints): its bytes still go
     // to `on_read`, since the package load may compile it all the same.
     let Some((path_str, src, checked)) = timing::timed(Stage::Read, || -> Result<_, FormatError> {
-        if is_excluded_path(path, &opts.exclude_paths) {
+        if opts.excludes(path) {
             return Ok(None);
         }
         if !opts.include_tests && is_test_go_path(path) {
@@ -1037,14 +1055,6 @@ fn try_shared_gci_gofumpt(
     Some(slots)
 }
 
-fn is_excluded_path(path: &Path, exclude_paths: &[String]) -> bool {
-    if exclude_paths.is_empty() {
-        return false;
-    }
-    let s = path.to_string_lossy().replace('\\', "/");
-    exclude_paths.iter().any(|pat| path_matches(&s, pat))
-}
-
 /// Recursively gather formatter-eligible `.go` files under `root`, applying the
 /// same directory skips as the in-place [`walk`](Runner::walk). Per-file
 /// exclusion / generated checks stay in [`Runner::check_file`].
@@ -1280,31 +1290,6 @@ fn colorize_diff(diff: &str) -> String {
         out.push_str(nl);
     }
     out
-}
-
-/// Substring match, or `*` wildcard glob (DEFERRED: full regex like golangci).
-fn path_matches(path: &str, pat: &str) -> bool {
-    if !pat.contains('*') {
-        return path.contains(pat);
-    }
-    let parts: Vec<&str> = pat.split('*').collect();
-    let mut rest = path;
-    if !parts[0].is_empty() {
-        match rest.find(parts[0]) {
-            Some(i) => rest = &rest[i + parts[0].len()..],
-            None => return false,
-        }
-    }
-    for part in &parts[1..] {
-        if part.is_empty() {
-            continue;
-        }
-        match rest.find(part) {
-            Some(i) => rest = &rest[i + part.len()..],
-            None => return false,
-        }
-    }
-    true
 }
 
 #[cfg(test)]

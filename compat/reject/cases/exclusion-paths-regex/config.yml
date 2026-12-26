@@ -1,0 +1,7 @@
+version: "2"
+linters:
+  default: none
+  enable: [errcheck]
+  exclusions:
+    # Compiled by the run, once the packages are loaded.
+    paths: ['**/*.pb.go']

@@ -19,7 +19,7 @@ use guff_runner::{default_go_cache_dir, is_under_go_cache, unadjusted_position};
 use guff_runner::package_keyword_offset;
 use regex::Regex;
 
-use crate::config::{ExcludeRule, IssuesConfig, SeverityConfig};
+use crate::config::{go_regexp_error, ExcludeRule, IssuesConfig, LinterExclusions, SeverityConfig};
 use crate::diff::{build_diff_state, DiffFilterSpec};
 use crate::nolint::NolintIndex;
 use crate::registry::linter_name_for_analyzer;
@@ -1000,6 +1000,37 @@ impl CompiledRule {
     }
 }
 
+/// `formatters.exclusions.paths` as `goformat.RunnerOptions` compiles them:
+/// a file is excluded when a pattern matches its path relative to `base`, in
+/// the sense of [`path_for_match`]. `None` when there is no pattern.
+pub(crate) fn formatter_path_exclusion(
+    patterns: &[String],
+    base: Option<PathBuf>,
+) -> Option<guff_fmt::PathExclusion> {
+    let mut res = Vec::new();
+    for p in patterns {
+        push_re(&mut res, &normalize_path_regex(p), "formatters.exclusions.paths");
+    }
+    if res.is_empty() {
+        return None;
+    }
+    Some(guff_fmt::PathExclusion::new(move |path| {
+        let path = path.to_string_lossy();
+        let rel = path_for_match(&path, base.as_deref());
+        res.iter().any(|re| re.is_match(&rel))
+    }))
+}
+
+/// The error of the first pattern of a v2 `linters.exclusions.paths` or
+/// `paths-except` that Go does not compile (`processors.NewExclusionPaths`).
+pub(crate) fn exclusion_paths_error(exclusions: &LinterExclusions) -> Option<String> {
+    exclusions.paths.iter().chain(&exclusions.paths_except).find_map(|p| {
+        let p = normalize_path_regex(p);
+        let err = go_regexp_error(&p)?;
+        Some(format!("can't compile regexp {}: {err}", guff_gostd::strconv::quote(&p)))
+    })
+}
+
 fn compile_rule(rule: &ExcludeRule, case_prefix: &str) -> Result<CompiledRule, String> {
     let path = match rule.path.as_deref() {
         Some(p) if !p.is_empty() => {
@@ -1062,7 +1093,7 @@ fn normalize_path_regex(pat: &str) -> Cow<'_, str> {
 
 #[cfg(windows)]
 fn normalize_path_regex(pat: &str) -> Cow<'_, str> {
-    let mut out = String::with_capacity(pat.len() + 8);
+    let mut out: Vec<u8> = Vec::with_capacity(pat.len() + 8);
     let bytes = pat.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -1075,22 +1106,23 @@ fn normalize_path_regex(pat: &str) -> Cow<'_, str> {
             let run = i - start;
             if i < bytes.len() && bytes[i] == b'/' && run % 2 == 1 {
                 // Drop the escape, then normalize the slash itself.
-                out.push_str(&"\\".repeat(run - 1));
-                out.push_str(r"[/\\]");
+                out.extend("\\".repeat(run - 1).bytes());
+                out.extend(br"[/\\]");
                 i += 1;
                 continue;
             }
-            out.push_str(&"\\".repeat(run));
+            out.extend("\\".repeat(run).bytes());
             continue;
         }
         if bytes[i] == b'/' {
-            out.push_str(r"[/\\]");
+            out.extend(br"[/\\]");
         } else {
-            out.push(bytes[i] as char);
+            out.push(bytes[i]);
         }
         i += 1;
     }
-    Cow::Owned(out)
+    // Only ASCII was replaced, and by ASCII.
+    Cow::Owned(String::from_utf8(out).expect("UTF-8 in, UTF-8 out"))
 }
 
 /// Relativize `filename` against `base` for path-pattern matching.

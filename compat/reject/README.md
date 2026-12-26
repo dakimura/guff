@@ -87,6 +87,10 @@ the rules themselves are asserted at the unit level in
 |---|---|
 | `exclude-rule-one-condition` | `BaseRule.Validate(2)` |
 | `exclude-rule-path-and-path-except` | `BaseRule.Validate` |
+| `exclude-rule-path-regex`, `exclude-rule-text-regex` | `BaseRule.Validate`: every pattern has to compile as a Go regexp |
+| `severity-rule-source-regex` | same, for `severity.rules`; the pattern is one Rust's `regex` accepts |
+| `exclusion-paths-regex` | `processors.NewExclusionPaths`, once the packages are loaded |
+| `formatter-exclusion-path-regex`, `formatter-exclusion-path-empty` | `Loader.handleFormatterExclusions`: each `formatters.exclusions.paths` is an exclude rule |
 | `exclusion-preset-camel-case` | `LinterExclusions.Validate` (kebab-case vocabulary only) |
 | `severity-rules-without-default` | `Severity.Validate` |
 | `severity-default-v1-spelling` | same rule; `default-severity` is v1's key and sets nothing in v2 |
@@ -102,10 +106,10 @@ the rules themselves are asserted at the unit level in
 | `unknown-linter-alias` | same; v1 aliases (`vet`, `gas`) are not v2 names |
 | `unknown-linter-all` | same; `all` is a value of `default`, not a linter |
 
-Not covered, deliberately: upstream also compiles `path` / `path-except` /
-`text` / `source` as **Go** regexes and rejects the config when one fails. guff
-matches with Rust's `regex`, and the dialects disagree in both directions, so
-porting that check would reject configs golangci-lint runs.
+guff matches with Rust's `regex`, but the check is a port of Go's
+`regexp/syntax` parser, so the same patterns are refused. A pattern only Rust
+refuses (`\Q…\E`, `a{,2}`, `[[]`) is not a config error: guff warns and goes on
+without it, which is a known difference.
 
 Both tools exit **3** on all of these (`exitcodes.Failure`; guff matched it in
 #124). The tier itself asserts "both refuse", not the number — the exit code is
