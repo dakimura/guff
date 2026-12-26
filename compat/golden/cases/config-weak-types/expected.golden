@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh config-weak-types
+# Produced by running golangci-lint on compat/golden/cases/config-weak-types/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:1:1:lll::The line is 78 characters long, which exceeds the maximum of 60 characters.
+a.go:6:1:godot::Comment should end in a period
+a.go:6:1:lll::The line is 64 characters long, which exceeds the maximum of 60 characters.
+a.go:7:1:gocyclo::cyclomatic complexity 3 of func `Long` is high (> 2)
+a.go:7:1:revive:warning:argument-limit: maximum number of arguments per function exceeded; max 1 but got 2
+a.go:7:33:misspell::`langauge` is a misspelling of `language`
+a.go:8:11:errcheck::Error return value of `os.Remove` is not checked
+a.go:9:2:errcheck::Error return value of `os.Remove` is not checked
+a.go:21:1:revive:warning:exported: exported function Undocumented should have comment or be unexported
+tagged.go:7:26:errcheck::Error return value of `os.Remove` is not checked

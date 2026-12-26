@@ -1,91 +1,105 @@
-//! Go-style duration parsing (`5m`, `1h30m`, `30s`, …) for `--timeout` / `run.timeout`.
+//! Go's `time.ParseDuration`, for `--timeout` / `run.timeout`.
 
 use std::time::Duration;
 
-/// Parse a Go `time.ParseDuration`–compatible string.
-///
-/// Accepts unit suffixes `ns`, `us`/`µs`, `ms`, `s`, `m`, `h` (optionally stacked,
-/// e.g. `1h30m`). A bare `0` is [`Duration::ZERO`].
+use guff_gostd::strconv::quote;
+
+/// `time.ParseDuration`. A negative duration comes back as zero: both mean no
+/// timeout (`if c.cfg.Run.Timeout > 0`).
 pub fn parse_go_duration(s: &str) -> Result<Duration, String> {
-    let s = s.trim();
-    if s.is_empty() {
-        return Err("empty duration".into());
+    let nanos = parse_nanos(s)?;
+    Ok(Duration::from_nanos(u64::try_from(nanos).unwrap_or(0)))
+}
+
+const MAX: u64 = 1 << 63;
+
+/// `leadingInt`: the digits at the start of `s`, or `None` on overflow.
+fn leading_int(s: &str) -> Option<(u64, &str)> {
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let mut x: u64 = 0;
+    for b in s[..end].bytes() {
+        x = x.checked_mul(10)?.checked_add(u64::from(b - b'0'))?;
+        if x > MAX {
+            return None;
+        }
     }
-    if s == "0" {
-        return Ok(Duration::ZERO);
-    }
+    Some((x, &s[end..]))
+}
 
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    let mut total = Duration::ZERO;
-    let mut saw_unit = false;
-
-    while i < bytes.len() {
-        // Optional leading sign (only `+` / no `-` for timeouts).
-        if bytes[i] == b'+' {
-            i += 1;
-        }
-        if i >= bytes.len() || !bytes[i].is_ascii_digit() {
-            return Err(format!("invalid duration {s:?}"));
-        }
-
-        let start = i;
-        while i < bytes.len() && bytes[i].is_ascii_digit() {
-            i += 1;
-        }
-        // Fractional part.
-        if i < bytes.len() && bytes[i] == b'.' {
-            i += 1;
-            while i < bytes.len() && bytes[i].is_ascii_digit() {
-                i += 1;
-            }
-        }
-        let num: f64 = std::str::from_utf8(&bytes[start..i])
-            .ok()
-            .and_then(|t| t.parse().ok())
-            .ok_or_else(|| format!("invalid duration number in {s:?}"))?;
-
-        if i >= bytes.len() {
-            return Err(format!("missing unit in duration {s:?}"));
-        }
-
-        let unit_start = i;
-        while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-            i += 1;
-        }
-        // Also accept µ (UTF-8 C2 B5) / μ (UTF-8 CE BC) as micro prefix.
-        if unit_start == i {
-            // Try multi-byte micro sign.
-            if s[unit_start..].starts_with('µ') || s[unit_start..].starts_with('μ') {
-                i = unit_start + s[unit_start..].chars().next().unwrap().len_utf8();
-                if i < bytes.len() && bytes[i] == b's' {
-                    i += 1;
-                }
-            } else {
-                return Err(format!("missing unit in duration {s:?}"));
-            }
-        }
-        let unit = &s[unit_start..i];
-        let unit_secs: f64 = match unit {
-            "ns" => 1e-9,
-            "us" | "µs" | "μs" => 1e-6,
-            "ms" => 1e-3,
-            "s" => 1.0,
-            "m" => 60.0,
-            "h" => 3600.0,
-            _ => return Err(format!("unknown duration unit {unit:?} in {s:?}")),
+/// `leadingFraction`: digits past the precision of an `i64` are dropped.
+fn leading_fraction(s: &str) -> (u64, f64, &str) {
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let (mut x, mut scale) = (0u64, 1.0);
+    for b in s[..end].bytes() {
+        let Some(y) = x.checked_mul(10).map(|y| y + u64::from(b - b'0')).filter(|&y| y <= MAX) else {
+            break;
         };
-        saw_unit = true;
-        let nanos = (num * unit_secs * 1e9).round() as u128;
-        total = total.saturating_add(Duration::from_nanos(
-            u64::try_from(nanos.min(u128::from(u64::MAX))).unwrap_or(u64::MAX),
-        ));
+        x = y;
+        scale *= 10.0;
     }
+    (x, scale, &s[end..])
+}
 
-    if !saw_unit {
-        return Err(format!("invalid duration {s:?}"));
+fn parse_nanos(orig: &str) -> Result<i64, String> {
+    let invalid = || format!("time: invalid duration {}", quote(orig));
+    let neg = orig.starts_with('-');
+    let mut s = orig.strip_prefix(['-', '+']).unwrap_or(orig);
+    if s == "0" {
+        return Ok(0);
     }
-    Ok(total)
+    if s.is_empty() {
+        return Err(invalid());
+    }
+    let mut total: u64 = 0;
+    while !s.is_empty() {
+        if !s.starts_with(|c: char| c == '.' || c.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        let (mut v, rest) = leading_int(s).ok_or_else(invalid)?;
+        let mut digits = rest.len() != s.len();
+        s = rest;
+        let (mut f, mut scale) = (0, 1.0);
+        if let Some(after) = s.strip_prefix('.') {
+            let rest;
+            (f, scale, rest) = leading_fraction(after);
+            digits |= rest.len() != after.len();
+            s = rest;
+        }
+        if !digits {
+            return Err(invalid());
+        }
+        let end = s.find(|c: char| c == '.' || c.is_ascii_digit()).unwrap_or(s.len());
+        if end == 0 {
+            return Err(format!("time: missing unit in duration {}", quote(orig)));
+        }
+        let name = &s[..end];
+        s = &s[end..];
+        let unit: u64 = match name {
+            "ns" => 1,
+            // U+00B5, the micro sign, and U+03BC, the Greek letter.
+            "us" | "\u{b5}s" | "\u{3bc}s" => 1_000,
+            "ms" => 1_000_000,
+            "s" => 1_000_000_000,
+            "m" => 60_000_000_000,
+            "h" => 3_600_000_000_000,
+            _ => {
+                return Err(format!(
+                    "time: unknown unit {} in duration {}",
+                    quote(name),
+                    quote(orig)
+                ))
+            }
+        };
+        v = v.checked_mul(unit).filter(|&v| v <= MAX).ok_or_else(invalid)?;
+        if f > 0 {
+            v += (f as f64 * (unit as f64 / scale)) as u64;
+        }
+        total = total.checked_add(v).filter(|&t| t <= MAX).ok_or_else(invalid)?;
+    }
+    if neg {
+        return Ok((total as i64).wrapping_neg());
+    }
+    i64::try_from(total).map_err(|_| invalid())
 }
 
 #[cfg(test)]
@@ -93,21 +107,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_common_timeouts() {
-        assert_eq!(parse_go_duration("0").unwrap(), Duration::ZERO);
-        assert_eq!(parse_go_duration("30s").unwrap(), Duration::from_secs(30));
-        assert_eq!(parse_go_duration("5m").unwrap(), Duration::from_secs(300));
-        assert_eq!(
-            parse_go_duration("1h30m").unwrap(),
-            Duration::from_secs(5400)
-        );
-        assert_eq!(parse_go_duration("1.5s").unwrap(), Duration::from_millis(1500));
+    fn parses_what_go_parses() {
+        for (s, nanos) in [
+            ("0", 0),
+            ("-0", 0),
+            ("+0", 0),
+            ("0s", 0),
+            ("30s", 30_000_000_000),
+            ("+5m", 300_000_000_000),
+            ("-1.5s", -1_500_000_000),
+            ("1h30m", 5_400_000_000_000),
+            (".5s", 500_000_000),
+            ("1.s", 1_000_000_000),
+            ("1\u{b5}s", 1_000),
+            ("1\u{3bc}s", 1_000),
+            ("2us3ns", 2_003),
+            ("0.3333333333333333333h", 1_200_000_000_000),
+            ("9223372036854775807ns", i64::MAX),
+            ("-9223372036854775808ns", i64::MIN),
+        ] {
+            assert_eq!(parse_nanos(s), Ok(nanos), "{s}");
+        }
+        assert_eq!(parse_go_duration("-1s"), Ok(Duration::ZERO));
+        assert_eq!(parse_go_duration("5m"), Ok(Duration::from_secs(300)));
     }
 
     #[test]
-    fn rejects_garbage() {
-        assert!(parse_go_duration("").is_err());
-        assert!(parse_go_duration("5").is_err());
-        assert!(parse_go_duration("5x").is_err());
+    fn rejects_what_go_rejects() {
+        for (s, err) in [
+            ("", "time: invalid duration \"\""),
+            ("-", "time: invalid duration \"-\""),
+            (".s", "time: invalid duration \".s\""),
+            (" 5m", "time: invalid duration \" 5m\""),
+            ("1h 30m", "time: unknown unit \"h \" in duration \"1h 30m\""),
+            ("5", "time: missing unit in duration \"5\""),
+            ("5x", "time: unknown unit \"x\" in duration \"5x\""),
+            ("5M", "time: unknown unit \"M\" in duration \"5M\""),
+            ("9223372036854775808ns", "time: invalid duration \"9223372036854775808ns\""),
+            ("3000000h", "time: invalid duration \"3000000h\""),
+        ] {
+            assert_eq!(parse_go_duration(s), Err(err.to_string()), "{s}");
+        }
     }
 }

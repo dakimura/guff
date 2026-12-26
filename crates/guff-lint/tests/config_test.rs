@@ -631,3 +631,82 @@ fn discover_config_prefers_yaml_over_yml_like_viper() {
     let found = discover_config(tmp.path()).unwrap();
     assert!(found.ends_with(".golangci.yaml"), "{}", found.display());
 }
+
+/// The values golangci-lint 2.16.0 loads although their YAML type is not the
+/// field's, or although the key is spelled another way.
+#[test]
+fn v2_values_are_decoded_weakly() {
+    let load = |yaml: &str| {
+        parse_config_str(&format!("version: \"2\"\n{yaml}")).unwrap_or_else(|e| panic!("{yaml}: {e}"))
+    };
+    assert_eq!(load("run: {go: 1.26}").run().go.as_deref(), Some("1.26"));
+    assert_eq!(load("run: {go: 1.20}").run().go.as_deref(), Some("1.2"));
+    assert_eq!(load("run: {tests: 0}").run().tests, Some(false));
+    assert_eq!(load("run: {timeout: 5}").run().timeout.as_deref(), Some("5ns"));
+    assert_eq!(load("run: {build-tags: 'a,b'}").run().build_tags, ["a", "b"]);
+    assert_eq!(load("Run: {Tests: false}").run().tests, Some(false));
+    assert_eq!(load("run.tests: false").run().tests, Some(false));
+    let selection = load("linters: {default: none, enable: 'godot,lll'}").linter_selection();
+    assert_eq!(selection.enable, ["godot", "lll"]);
+    let issues = load("linters: {exclusions: {rules: {path: a, linters: lll}}}").effective_issues();
+    assert_eq!(issues.exclude_rules[0].linters, ["lll"]);
+    // `<<` merges, and the map's own keys win.
+    let merged = load("x: &x {tests: false, go: '1.25'}\nrun: {<<: *x, go: '1.26'}");
+    assert_eq!((merged.run().tests, merged.run().go.as_deref()), (Some(false), Some("1.26")));
+    // viper leaves the keys inside a list alone; the decoder folds them.
+    let issues = load("linters: {exclusions: {rules: [{Path: a, Text: b}]}}").effective_issues();
+    assert_eq!(issues.exclude_rules[0].text.as_deref(), Some("b"));
+    // There is no `preset` key.
+    let exclusions = load("linters: {exclusions: {preset: comments, presets: legacy}}");
+    assert_eq!(exclusions.exclusions().unwrap().presets, ["legacy"]);
+    // One pattern, not a `[]string` to split.
+    let cfg = load("linters: {settings: {forbidigo: {forbid: '^a{1,2}$'}}}");
+    let settings = guff_lint::LinterSettings::from_yaml(cfg.linter_settings_raw());
+    assert_eq!(settings.forbidigo.forbid.len(), 1);
+    // A key that is not a string is spelled as one.
+    let cfg = load("linters: {settings: {depguard: {rules: {2024: {deny: [{Pkg: a}]}}}}}");
+    let settings = guff_lint::LinterSettings::from_yaml(cfg.linter_settings_raw());
+    assert_eq!(settings.depguard.rules["2024"].deny[0].pkg, "a");
+
+    for yaml in [
+        "run: {tests: maybe}",
+        "run: {tests: [true]}",
+        "run: {concurrency: x}",
+        "run: {go: [1]}",
+        "run: [tests]",
+        "linters: {enable: [[a]]}",
+        "linters: [a]",
+    ] {
+        assert!(parse_config_str(&format!("version: \"2\"\n{yaml}\n")).is_err(), "{yaml}");
+    }
+}
+
+#[test]
+fn formatter_settings_are_decoded_weakly() {
+    let cfg = parse_config_str(
+        r#"
+version: "2"
+formatters:
+  enable: gci,gofmt
+  settings:
+    gofmt: {simplify: "false", rewrite-rules: {pattern: a, replacement: b}}
+    gofumpt: {extra-rules: 1, extra: {group-params: "T"}, module-path: 5}
+    goimports: {local-prefixes: "a.com/x,b.com"}
+    gci: {sections: "standard,default", custom-order: "1"}
+    golines: {max-len: "80", shorten-comments: 1, reformat-tags: ""}
+"#,
+    )
+    .unwrap();
+    let fmt = cfg.formatters();
+    assert_eq!(fmt.enable, ["gci", "gofmt"]);
+    assert!(!fmt.gofmt_options().simplify);
+    assert_eq!(fmt.gofmt_options().rewrite_rules.len(), 1);
+    let gofumpt = fmt.gofumpt_options();
+    assert!(gofumpt.extra_rules && gofumpt.group_params && !gofumpt.clothe_returns);
+    assert_eq!(gofumpt.module_path.as_deref(), Some("5"));
+    assert_eq!(fmt.goimports_options().local_prefixes, ["a.com/x", "b.com"]);
+    assert_eq!(fmt.gci_options().sections, ["standard", "default"]);
+    assert!(fmt.gci_options().custom_order);
+    let golines = fmt.golines_options();
+    assert_eq!((golines.max_len, golines.shorten_comments, golines.reformat_tags), (80, true, false));
+}

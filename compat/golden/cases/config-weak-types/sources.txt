@@ -1,0 +1,6 @@
+a.go  crates/guff-lint/tests/testdata/config_weak/a.go
+tagged.go  crates/guff-lint/tests/testdata/config_weak/tagged.go
+skip1.go  crates/guff-lint/tests/testdata/config_weak/skip1.go
+skip2.go  crates/guff-lint/tests/testdata/config_weak/skip2.go
+rule.go  crates/guff-lint/tests/testdata/config_weak/rule.go
+a_test.go  crates/guff-lint/tests/testdata/config_weak/a_test.go

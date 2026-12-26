@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::registry::{known_linter_names, FAST_LINTER_NAMES, STANDARD_LINTER_NAMES};
+use crate::weak;
 
 /// Config file names tried in each search directory, in order.
 ///
@@ -339,8 +340,9 @@ pub struct RunConfig {
     pub tests: Option<bool>,
     #[serde(default)]
     pub go: Option<String>,
-    /// Enforced whole-run deadline (`--timeout` / default `1m`).
-    #[serde(default)]
+    /// Enforced whole-run deadline (`--timeout`; none by default), as a Go
+    /// duration string.
+    #[serde(default, deserialize_with = "duration_string")]
     pub timeout: Option<String>,
     /// Worker count for the action DAG (`-j`). `1` forces sequential; other
     /// values size the rayon thread pool (R9).
@@ -355,6 +357,21 @@ pub struct RunConfig {
     /// `cfg` (the config file's directory).
     #[serde(default, rename = "relative-path-mode")]
     pub relative_path_mode: Option<String>,
+}
+
+/// A `time.Duration` field: a string is parsed by `time.ParseDuration` (later,
+/// because `--timeout` replaces it), anything else is a number of nanoseconds.
+fn duration_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_yaml::Value::deserialize(d)? {
+        serde_yaml::Value::Null => None,
+        serde_yaml::Value::String(s) => Some(s),
+        other => Some(match weak::from_value::<i64>(other.clone()) {
+            Ok(0) => "0".to_string(),
+            Ok(ns) => format!("{ns}ns"),
+            // Not a duration, which is an error only if the value is used.
+            Err(_) => canonical_yaml(&other),
+        }),
+    })
 }
 
 impl RunConfig {
@@ -480,9 +497,8 @@ pub struct LinterExclusions {
     pub paths_except: Vec<String>,
     #[serde(default)]
     pub rules: Vec<ExcludeRule>,
-    /// Named exclusion presets (`comments`, `stdErrorHandling`, …).
-    /// Accepted under both `presets` (docs) and `preset` (Go mapstructure).
-    #[serde(default, alias = "preset")]
+    /// Named exclusion presets (`comments`, `std-error-handling`, …).
+    #[serde(default)]
     pub presets: Vec<String>,
     #[serde(default, rename = "warn-unused")]
     pub warn_unused: bool,
@@ -571,48 +587,31 @@ impl FormattersV2 {
     }
 }
 
+/// `formatters.settings.<name>`, if it is a map.
+fn formatter_block<'a>(settings: &'a serde_yaml::Value, name: &str) -> Option<&'a serde_yaml::Mapping> {
+    settings.get(name)?.as_mapping()
+}
+
 /// Parse gofmt settings from `formatters.settings` YAML mapping.
 pub fn parse_gofmt_settings(settings: &serde_yaml::Value) -> guff_fmt::GofmtOptions {
+    #[derive(Deserialize)]
+    struct Rule {
+        #[serde(default)]
+        pattern: String,
+        #[serde(default)]
+        replacement: String,
+    }
     let mut opts = guff_fmt::GofmtOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(gofmt) = formatter_block(settings, "gofmt") else {
         return opts;
     };
-    let Some(gofmt) = map.get(serde_yaml::Value::String("gofmt".into())) else {
-        return opts;
-    };
-    let Some(gmap) = gofmt.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("simplify".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.simplify = b;
-        }
+    if let Some(b) = weak::get(gofmt, "simplify") {
+        opts.simplify = b;
     }
-    if let Some(rules) = gmap.get(serde_yaml::Value::String("rewrite-rules".into())) {
-        if let Some(seq) = rules.as_sequence() {
-            for item in seq {
-                let Some(rmap) = item.as_mapping() else {
-                    continue;
-                };
-                let pattern = rmap
-                    .get(serde_yaml::Value::String("pattern".into()))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let replacement = rmap
-                    .get(serde_yaml::Value::String("replacement".into()))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                if !pattern.is_empty() {
-                    opts.rewrite_rules.push(guff_fmt::RewriteRule {
-                        pattern,
-                        replacement,
-                    });
-                }
-            }
-        }
-    }
+    let rules: Vec<Rule> = weak::get(gofmt, "rewrite-rules").unwrap_or_default();
+    opts.rewrite_rules.extend(rules.into_iter().filter(|r| !r.pattern.is_empty()).map(|r| {
+        guff_fmt::RewriteRule { pattern: r.pattern, replacement: r.replacement }
+    }));
     opts
 }
 
@@ -642,137 +641,56 @@ pub fn warn_gofumpt_deprecations(opts: &guff_fmt::GofumptOptions) {
 /// Parse gofumpt settings from `formatters.settings` YAML mapping.
 pub fn parse_gofumpt_settings(settings: &serde_yaml::Value) -> guff_fmt::GofumptOptions {
     let mut opts = guff_fmt::GofumptOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(gofumpt) = formatter_block(settings, "gofumpt") else {
         return opts;
     };
-    let Some(gofumpt) = map.get(serde_yaml::Value::String("gofumpt".into())) else {
-        return opts;
-    };
-    let Some(gmap) = gofumpt.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("extra-rules".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.extra_rules = b;
-        }
+    if let Some(b) = weak::get(gofumpt, "extra-rules") {
+        opts.extra_rules = b;
     }
-    if let Some(extra) = gmap
-        .get(serde_yaml::Value::String("extra".into()))
-        .and_then(|v| v.as_mapping())
-    {
-        let flag = |k: &str| {
-            extra
-                .get(serde_yaml::Value::String(k.into()))
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-        };
-        opts.group_params = flag("group-params");
-        opts.clothe_returns = flag("clothe-returns");
-        opts.balance_calls = flag("balance-calls");
+    if let Some(extra) = gofumpt.get("extra").and_then(|v| v.as_mapping()) {
+        opts.group_params = weak::get(extra, "group-params").unwrap_or(false);
+        opts.clothe_returns = weak::get(extra, "clothe-returns").unwrap_or(false);
+        opts.balance_calls = weak::get(extra, "balance-calls").unwrap_or(false);
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("module-path".into())) {
-        if let Some(s) = v.as_str() {
-            if !s.is_empty() {
-                opts.module_path = Some(s.to_string());
-            }
-        }
+    let text = |key: &str| weak::get(gofumpt, key).filter(|s: &String| !s.is_empty());
+    if let Some(path) = text("module-path") {
+        opts.module_path = Some(path);
     }
     // Non-standard convenience key; the CLI also injects `-lang` from `run.go`.
-    if let Some(v) = gmap.get(serde_yaml::Value::String("lang".into())) {
-        if let Some(s) = v.as_str() {
-            if !s.is_empty() {
-                opts.lang = Some(s.to_string());
-            }
-        }
+    if let Some(lang) = text("lang") {
+        opts.lang = Some(lang);
     }
     opts
 }
 
-/// Parse goimports settings from `formatters.settings` YAML mapping.
+/// Parse goimports settings from `formatters.settings` YAML mapping. An empty
+/// prefix is kept: beside another one it matches every import.
 pub fn parse_goimports_settings(settings: &serde_yaml::Value) -> guff_fmt::GoimportsOptions {
     let mut opts = guff_fmt::GoimportsOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(goimports) = formatter_block(settings, "goimports") else {
         return opts;
     };
-    let Some(goimports) = map.get(serde_yaml::Value::String("goimports".into())) else {
-        return opts;
-    };
-    let Some(gmap) = goimports.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("local-prefixes".into())) {
-        match v {
-            serde_yaml::Value::Sequence(seq) => {
-                for item in seq {
-                    if let Some(s) = item.as_str() {
-                        if !s.is_empty() {
-                            opts.local_prefixes.push(s.to_string());
-                        }
-                    }
-                }
-            }
-            // golangci also accepts a comma-separated string in some configs.
-            serde_yaml::Value::String(s) => {
-                for part in s.split(',') {
-                    let part = part.trim();
-                    if !part.is_empty() {
-                        opts.local_prefixes.push(part.to_string());
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
+    let prefixes: Vec<String> = weak::get(goimports, "local-prefixes").unwrap_or_default();
+    opts.local_prefixes.extend(prefixes);
     opts
 }
 
 /// Parse gci settings from `formatters.settings` YAML mapping.
 pub fn parse_gci_settings(settings: &serde_yaml::Value) -> guff_fmt::GciOptions {
     let mut opts = guff_fmt::GciOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(gci) = formatter_block(settings, "gci") else {
         return opts;
     };
-    let Some(gci) = map.get(serde_yaml::Value::String("gci".into())) else {
-        return opts;
-    };
-    let Some(gmap) = gci.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("sections".into())) {
-        let mut sections = Vec::new();
-        match v {
-            serde_yaml::Value::Sequence(seq) => {
-                for item in seq {
-                    if let Some(s) = item.as_str() {
-                        if !s.is_empty() {
-                            sections.push(s.to_string());
-                        }
-                    }
-                }
-            }
-            serde_yaml::Value::String(s) => {
-                for part in s.split(',') {
-                    let part = part.trim();
-                    if !part.is_empty() {
-                        sections.push(part.to_string());
-                    }
-                }
-            }
-            _ => {}
-        }
-        if !sections.is_empty() {
-            opts.sections = sections;
-        }
+    let mut sections: Vec<String> = weak::get(gci, "sections").unwrap_or_default();
+    sections.retain(|s| !s.is_empty());
+    if !sections.is_empty() {
+        opts.sections = sections;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("custom-order".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.custom_order = b;
-        }
+    if let Some(b) = weak::get(gci, "custom-order") {
+        opts.custom_order = b;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("no-lex-order".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.no_lex_order = b;
-        }
+    if let Some(b) = weak::get(gci, "no-lex-order") {
+        opts.no_lex_order = b;
     }
     // `no-inline-comments` / `no-prefix-comments` are accepted and ignored.
     // golangci-lint copies them into gci's config, and gci v0.13.7 (the version
@@ -787,53 +705,25 @@ pub fn parse_gci_settings(settings: &serde_yaml::Value) -> guff_fmt::GciOptions 
 /// Parse golines settings from `formatters.settings` YAML mapping.
 pub fn parse_golines_settings(settings: &serde_yaml::Value) -> guff_fmt::GolinesOptions {
     let mut opts = guff_fmt::GolinesOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(golines) = formatter_block(settings, "golines") else {
         return opts;
     };
-    let Some(golines) = map.get(serde_yaml::Value::String("golines".into())) else {
-        return opts;
-    };
-    let Some(gmap) = golines.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("max-len".into())) {
-        if let Some(n) = yaml_u32(v) {
-            opts.max_len = n;
-        }
+    if let Some(n) = weak::get(golines, "max-len") {
+        opts.max_len = n;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("tab-len".into())) {
-        if let Some(n) = yaml_u32(v) {
-            opts.tab_len = n;
-        }
+    if let Some(n) = weak::get(golines, "tab-len") {
+        opts.tab_len = n;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("shorten-comments".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.shorten_comments = b;
-        }
+    if let Some(b) = weak::get(golines, "shorten-comments") {
+        opts.shorten_comments = b;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("reformat-tags".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.reformat_tags = b;
-        }
+    if let Some(b) = weak::get(golines, "reformat-tags") {
+        opts.reformat_tags = b;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("chain-split-dots".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.chain_split_dots = b;
-        }
+    if let Some(b) = weak::get(golines, "chain-split-dots") {
+        opts.chain_split_dots = b;
     }
     opts
-}
-
-fn yaml_u32(v: &serde_yaml::Value) -> Option<u32> {
-    if let Some(n) = v.as_u64() {
-        return u32::try_from(n).ok();
-    }
-    if let Some(n) = v.as_i64() {
-        if n >= 0 {
-            return u32::try_from(n).ok();
-        }
-    }
-    None
 }
 
 /// golangci-lint v1 configuration (subset supported for migration).
@@ -1046,17 +936,14 @@ pub fn load_config(path: &Path) -> Result<ConfigFile, ConfigError> {
 /// Parse configuration YAML from a string.
 pub fn parse_config_str(contents: &str) -> Result<ConfigFile, ConfigError> {
     let mut raw: serde_yaml::Value = serde_yaml::from_str(contents)?;
-    if is_v2(&raw) {
-        // `version` is `Option<String>` on ConfigV2 and the file may spell it as
-        // a number; upstream's decoder coerces, serde does not.
-        if let Some(version) = raw.get_mut("version") {
-            *version = serde_yaml::Value::String("2".to_string());
-        }
+    weak::resolve_merges(&mut raw)?;
+    let settings = raw.as_mapping().map(crate::settings::viper_settings);
+    if let Some(mut raw) = settings.map(serde_yaml::Value::Mapping).filter(is_v2) {
         drop_v1_only_keys(&mut raw);
-        let cfg: ConfigV2 = serde_yaml::from_value(raw)?;
+        let cfg: ConfigV2 = weak::from_value(raw)?;
         Ok(ConfigFile::V2(cfg))
     } else {
-        let cfg: ConfigV1 = serde_yaml::from_str(contents)?;
+        let cfg: ConfigV1 = weak::from_value(raw)?;
         Ok(ConfigFile::V1(cfg))
     }
 }
@@ -2419,14 +2306,15 @@ goimports:
         let yaml: serde_yaml::Value = serde_yaml::from_str(
             r#"
 goimports:
-  local-prefixes: github.com/a, github.com/b
+  local-prefixes: github.com/a,github.com/b, github.com/c
 "#,
         )
         .unwrap();
         let opts = parse_goimports_settings(&yaml);
         assert_eq!(
             opts.local_prefixes,
-            vec!["github.com/a".to_string(), "github.com/b".to_string()]
+            // `strings.Split` keeps the blank, and no import path has one.
+            ["github.com/a", "github.com/b", " github.com/c"]
         );
     }
 

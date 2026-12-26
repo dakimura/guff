@@ -1130,12 +1130,13 @@ fn parse_v2_goheader_settings() {
     let cfg = parse_config_str(&contents).unwrap();
     let settings = LinterSettings::from_yaml(cfg.linter_settings_raw());
     assert!(settings.goheader.template.contains("Copyright"));
+    // viper lower-cases the keys; the template looks them up the same way.
     assert_eq!(
-        settings.goheader.values.const_values.get("COMPANY").map(String::as_str),
+        settings.goheader.values.const_values.get("company").map(String::as_str),
         Some("Example Corp")
     );
     assert_eq!(
-        settings.goheader.values.const_values.get("YEAR").map(String::as_str),
+        settings.goheader.values.const_values.get("year").map(String::as_str),
         Some("2020")
     );
     let bag = settings.to_bag();
@@ -1144,7 +1145,7 @@ fn parse_v2_goheader_settings() {
         .expect("goheader options");
     assert!(opts.template.contains("Copyright"));
     assert_eq!(
-        opts.const_values.get("COMPANY").map(String::as_str),
+        opts.const_values.get("company").map(String::as_str),
         Some("Example Corp")
     );
 }
