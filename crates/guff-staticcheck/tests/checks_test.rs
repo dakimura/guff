@@ -1434,6 +1434,29 @@ fn s1004_flags_bad_patterns() {
 }
 
 #[test]
+fn sa4003_compares_with_both_ends_of_the_range() {
+    let dir = support::testdata("sa4003");
+    let pkg =
+        support::typecheck_file(&dir, "range.go", "example.com/staticcheck/sa4003/range");
+    support::assert_well_typed(&pkg);
+    let mut got = support::run_analyzer(sa4003::analyzer(), &pkg);
+    got.sort();
+    let mut want = vec![
+        "no value of type uint8 is greater than math.MaxUint8",
+        "every value of type uint8 is <= math.MaxUint8",
+        "no value of type uint64 is greater than math.MaxUint64",
+        "no value of type int8 is less than math.MinInt8",
+        "every value of type int8 is >= math.MinInt8",
+        // `one` and `several`; the runner folds nothing, the positions differ.
+        "no value of type T is less than 0",
+        "no value of type T is greater than math.MaxUint8",
+        "no value of type T is less than 0",
+    ];
+    want.sort();
+    assert_eq!(got, want);
+}
+
+#[test]
 fn integer_literal_is_syntactic_not_a_folded_constant() {
     // honnef's `IntegerLiteral` is a pattern —
     // `(Or (BasicLit "INT" _) (UnaryExpr (Or "+" "-") (IntegerLiteral _)))` —

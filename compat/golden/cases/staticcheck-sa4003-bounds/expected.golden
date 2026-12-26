@@ -1,0 +1,339 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-sa4003-bounds
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-sa4003-bounds/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+bounds/bounds.go:13:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+bounds/bounds.go:14:6:staticcheck::SA4003: every value of type uint8 is <= math.MaxUint8
+bounds/bounds.go:15:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+bounds/bounds.go:16:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+bounds/bounds.go:18:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+bounds/bounds.go:19:6:staticcheck::SA4003: every value of type uint8 is <= math.MaxUint8
+bounds/bounds.go:25:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+bounds/bounds.go:26:6:staticcheck::SA4003: every value of type uint8 is <= math.MaxUint8
+bounds/bounds.go:27:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+bounds/bounds.go:28:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+bounds/bounds.go:30:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+bounds/bounds.go:31:6:staticcheck::SA4003: every value of type uint8 is <= math.MaxUint8
+bounds/bounds.go:36:6:staticcheck::SA4003: no value of type uint8 is less than 0
+bounds/bounds.go:39:6:staticcheck::SA4003: every value of type uint8 is >= 0
+bounds/bounds.go:41:6:staticcheck::SA4003: no value of type uint8 is less than 0
+bounds/bounds.go:42:6:staticcheck::SA4003: every value of type uint8 is >= 0
+bounds/bounds.go:52:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+bounds/bounds.go:53:6:staticcheck::SA4003: every value of type uint16 is <= math.MaxUint16
+bounds/bounds.go:54:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+bounds/bounds.go:55:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+bounds/bounds.go:57:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+bounds/bounds.go:58:6:staticcheck::SA4003: every value of type uint16 is <= math.MaxUint16
+bounds/bounds.go:64:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+bounds/bounds.go:65:6:staticcheck::SA4003: every value of type uint16 is <= math.MaxUint16
+bounds/bounds.go:66:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+bounds/bounds.go:67:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+bounds/bounds.go:69:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+bounds/bounds.go:70:6:staticcheck::SA4003: every value of type uint16 is <= math.MaxUint16
+bounds/bounds.go:75:6:staticcheck::SA4003: no value of type uint16 is less than 0
+bounds/bounds.go:78:6:staticcheck::SA4003: every value of type uint16 is >= 0
+bounds/bounds.go:80:6:staticcheck::SA4003: no value of type uint16 is less than 0
+bounds/bounds.go:81:6:staticcheck::SA4003: every value of type uint16 is >= 0
+bounds/bounds.go:91:6:staticcheck::SA4003: no value of type uint32 is greater than math.MaxUint32
+bounds/bounds.go:92:6:staticcheck::SA4003: every value of type uint32 is <= math.MaxUint32
+bounds/bounds.go:93:6:staticcheck::SA4003: no value of type uint32 is greater than math.MaxUint32
+bounds/bounds.go:94:6:staticcheck::SA4003: no value of type uint32 is greater than math.MaxUint32
+bounds/bounds.go:96:6:staticcheck::SA4003: no value of type uint32 is greater than math.MaxUint32
+bounds/bounds.go:97:6:staticcheck::SA4003: every value of type uint32 is <= math.MaxUint32
+bounds/bounds.go:103:6:staticcheck::SA4003: no value of type uint32 is greater than math.MaxUint32
+bounds/bounds.go:104:6:staticcheck::SA4003: every value of type uint32 is <= math.MaxUint32
+bounds/bounds.go:105:6:staticcheck::SA4003: no value of type uint32 is greater than math.MaxUint32
+bounds/bounds.go:106:6:staticcheck::SA4003: no value of type uint32 is greater than math.MaxUint32
+bounds/bounds.go:108:6:staticcheck::SA4003: no value of type uint32 is greater than math.MaxUint32
+bounds/bounds.go:109:6:staticcheck::SA4003: every value of type uint32 is <= math.MaxUint32
+bounds/bounds.go:114:6:staticcheck::SA4003: no value of type uint32 is less than 0
+bounds/bounds.go:117:6:staticcheck::SA4003: every value of type uint32 is >= 0
+bounds/bounds.go:119:6:staticcheck::SA4003: no value of type uint32 is less than 0
+bounds/bounds.go:120:6:staticcheck::SA4003: every value of type uint32 is >= 0
+bounds/bounds.go:130:6:staticcheck::SA4003: no value of type uint64 is greater than math.MaxUint64
+bounds/bounds.go:131:6:staticcheck::SA4003: every value of type uint64 is <= math.MaxUint64
+bounds/bounds.go:132:6:staticcheck::SA4003: no value of type uint64 is greater than math.MaxUint64
+bounds/bounds.go:133:6:staticcheck::SA4003: no value of type uint64 is greater than math.MaxUint64
+bounds/bounds.go:135:6:staticcheck::SA4003: no value of type uint64 is greater than math.MaxUint64
+bounds/bounds.go:136:6:staticcheck::SA4003: every value of type uint64 is <= math.MaxUint64
+bounds/bounds.go:142:6:staticcheck::SA4003: no value of type uint64 is greater than math.MaxUint64
+bounds/bounds.go:143:6:staticcheck::SA4003: every value of type uint64 is <= math.MaxUint64
+bounds/bounds.go:144:6:staticcheck::SA4003: no value of type uint64 is greater than math.MaxUint64
+bounds/bounds.go:145:6:staticcheck::SA4003: no value of type uint64 is greater than math.MaxUint64
+bounds/bounds.go:147:6:staticcheck::SA4003: no value of type uint64 is greater than math.MaxUint64
+bounds/bounds.go:148:6:staticcheck::SA4003: every value of type uint64 is <= math.MaxUint64
+bounds/bounds.go:153:6:staticcheck::SA4003: no value of type uint64 is less than 0
+bounds/bounds.go:156:6:staticcheck::SA4003: every value of type uint64 is >= 0
+bounds/bounds.go:158:6:staticcheck::SA4003: no value of type uint64 is less than 0
+bounds/bounds.go:159:6:staticcheck::SA4003: every value of type uint64 is >= 0
+bounds/bounds.go:169:6:staticcheck::SA4003: no value of type uint is greater than math.MaxUint64
+bounds/bounds.go:170:6:staticcheck::SA4003: every value of type uint is <= math.MaxUint64
+bounds/bounds.go:171:6:staticcheck::SA4003: no value of type uint is greater than math.MaxUint64
+bounds/bounds.go:172:6:staticcheck::SA4003: no value of type uint is greater than math.MaxUint64
+bounds/bounds.go:174:6:staticcheck::SA4003: no value of type uint is greater than math.MaxUint64
+bounds/bounds.go:175:6:staticcheck::SA4003: every value of type uint is <= math.MaxUint64
+bounds/bounds.go:181:6:staticcheck::SA4003: no value of type uint is greater than math.MaxUint64
+bounds/bounds.go:182:6:staticcheck::SA4003: every value of type uint is <= math.MaxUint64
+bounds/bounds.go:183:6:staticcheck::SA4003: no value of type uint is greater than math.MaxUint64
+bounds/bounds.go:184:6:staticcheck::SA4003: no value of type uint is greater than math.MaxUint64
+bounds/bounds.go:186:6:staticcheck::SA4003: no value of type uint is greater than math.MaxUint64
+bounds/bounds.go:187:6:staticcheck::SA4003: every value of type uint is <= math.MaxUint64
+bounds/bounds.go:192:6:staticcheck::SA4003: no value of type uint is less than 0
+bounds/bounds.go:195:6:staticcheck::SA4003: every value of type uint is >= 0
+bounds/bounds.go:197:6:staticcheck::SA4003: no value of type uint is less than 0
+bounds/bounds.go:198:6:staticcheck::SA4003: every value of type uint is >= 0
+bounds/bounds.go:208:6:staticcheck::SA4003: no value of type int8 is greater than math.MaxInt8
+bounds/bounds.go:209:6:staticcheck::SA4003: every value of type int8 is <= math.MaxInt8
+bounds/bounds.go:210:6:staticcheck::SA4003: no value of type int8 is greater than math.MaxInt8
+bounds/bounds.go:211:6:staticcheck::SA4003: no value of type int8 is greater than math.MaxInt8
+bounds/bounds.go:213:6:staticcheck::SA4003: no value of type int8 is greater than math.MaxInt8
+bounds/bounds.go:214:6:staticcheck::SA4003: every value of type int8 is <= math.MaxInt8
+bounds/bounds.go:220:6:staticcheck::SA4003: no value of type int8 is greater than math.MaxInt8
+bounds/bounds.go:221:6:staticcheck::SA4003: every value of type int8 is <= math.MaxInt8
+bounds/bounds.go:222:6:staticcheck::SA4003: no value of type int8 is greater than math.MaxInt8
+bounds/bounds.go:223:6:staticcheck::SA4003: no value of type int8 is greater than math.MaxInt8
+bounds/bounds.go:225:6:staticcheck::SA4003: no value of type int8 is greater than math.MaxInt8
+bounds/bounds.go:226:6:staticcheck::SA4003: every value of type int8 is <= math.MaxInt8
+bounds/bounds.go:231:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+bounds/bounds.go:233:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+bounds/bounds.go:234:6:staticcheck::SA4003: every value of type int8 is >= math.MinInt8
+bounds/bounds.go:236:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+bounds/bounds.go:237:6:staticcheck::SA4003: every value of type int8 is >= math.MinInt8
+bounds/bounds.go:238:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+bounds/bounds.go:243:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+bounds/bounds.go:245:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+bounds/bounds.go:246:6:staticcheck::SA4003: every value of type int8 is >= math.MinInt8
+bounds/bounds.go:248:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+bounds/bounds.go:249:6:staticcheck::SA4003: every value of type int8 is >= math.MinInt8
+bounds/bounds.go:250:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+bounds/bounds.go:259:6:staticcheck::SA4003: no value of type int16 is greater than math.MaxInt16
+bounds/bounds.go:260:6:staticcheck::SA4003: every value of type int16 is <= math.MaxInt16
+bounds/bounds.go:261:6:staticcheck::SA4003: no value of type int16 is greater than math.MaxInt16
+bounds/bounds.go:262:6:staticcheck::SA4003: no value of type int16 is greater than math.MaxInt16
+bounds/bounds.go:264:6:staticcheck::SA4003: no value of type int16 is greater than math.MaxInt16
+bounds/bounds.go:265:6:staticcheck::SA4003: every value of type int16 is <= math.MaxInt16
+bounds/bounds.go:271:6:staticcheck::SA4003: no value of type int16 is greater than math.MaxInt16
+bounds/bounds.go:272:6:staticcheck::SA4003: every value of type int16 is <= math.MaxInt16
+bounds/bounds.go:273:6:staticcheck::SA4003: no value of type int16 is greater than math.MaxInt16
+bounds/bounds.go:274:6:staticcheck::SA4003: no value of type int16 is greater than math.MaxInt16
+bounds/bounds.go:276:6:staticcheck::SA4003: no value of type int16 is greater than math.MaxInt16
+bounds/bounds.go:277:6:staticcheck::SA4003: every value of type int16 is <= math.MaxInt16
+bounds/bounds.go:282:6:staticcheck::SA4003: no value of type int16 is less than math.MinInt16
+bounds/bounds.go:284:6:staticcheck::SA4003: no value of type int16 is less than math.MinInt16
+bounds/bounds.go:285:6:staticcheck::SA4003: every value of type int16 is >= math.MinInt16
+bounds/bounds.go:287:6:staticcheck::SA4003: no value of type int16 is less than math.MinInt16
+bounds/bounds.go:288:6:staticcheck::SA4003: every value of type int16 is >= math.MinInt16
+bounds/bounds.go:289:6:staticcheck::SA4003: no value of type int16 is less than math.MinInt16
+bounds/bounds.go:294:6:staticcheck::SA4003: no value of type int16 is less than math.MinInt16
+bounds/bounds.go:296:6:staticcheck::SA4003: no value of type int16 is less than math.MinInt16
+bounds/bounds.go:297:6:staticcheck::SA4003: every value of type int16 is >= math.MinInt16
+bounds/bounds.go:299:6:staticcheck::SA4003: no value of type int16 is less than math.MinInt16
+bounds/bounds.go:300:6:staticcheck::SA4003: every value of type int16 is >= math.MinInt16
+bounds/bounds.go:301:6:staticcheck::SA4003: no value of type int16 is less than math.MinInt16
+bounds/bounds.go:310:6:staticcheck::SA4003: no value of type int32 is greater than math.MaxInt32
+bounds/bounds.go:311:6:staticcheck::SA4003: every value of type int32 is <= math.MaxInt32
+bounds/bounds.go:312:6:staticcheck::SA4003: no value of type int32 is greater than math.MaxInt32
+bounds/bounds.go:313:6:staticcheck::SA4003: no value of type int32 is greater than math.MaxInt32
+bounds/bounds.go:315:6:staticcheck::SA4003: no value of type int32 is greater than math.MaxInt32
+bounds/bounds.go:316:6:staticcheck::SA4003: every value of type int32 is <= math.MaxInt32
+bounds/bounds.go:322:6:staticcheck::SA4003: no value of type int32 is greater than math.MaxInt32
+bounds/bounds.go:323:6:staticcheck::SA4003: every value of type int32 is <= math.MaxInt32
+bounds/bounds.go:324:6:staticcheck::SA4003: no value of type int32 is greater than math.MaxInt32
+bounds/bounds.go:325:6:staticcheck::SA4003: no value of type int32 is greater than math.MaxInt32
+bounds/bounds.go:327:6:staticcheck::SA4003: no value of type int32 is greater than math.MaxInt32
+bounds/bounds.go:328:6:staticcheck::SA4003: every value of type int32 is <= math.MaxInt32
+bounds/bounds.go:333:6:staticcheck::SA4003: no value of type int32 is less than math.MinInt32
+bounds/bounds.go:335:6:staticcheck::SA4003: no value of type int32 is less than math.MinInt32
+bounds/bounds.go:336:6:staticcheck::SA4003: every value of type int32 is >= math.MinInt32
+bounds/bounds.go:338:6:staticcheck::SA4003: no value of type int32 is less than math.MinInt32
+bounds/bounds.go:339:6:staticcheck::SA4003: every value of type int32 is >= math.MinInt32
+bounds/bounds.go:340:6:staticcheck::SA4003: no value of type int32 is less than math.MinInt32
+bounds/bounds.go:345:6:staticcheck::SA4003: no value of type int32 is less than math.MinInt32
+bounds/bounds.go:347:6:staticcheck::SA4003: no value of type int32 is less than math.MinInt32
+bounds/bounds.go:348:6:staticcheck::SA4003: every value of type int32 is >= math.MinInt32
+bounds/bounds.go:350:6:staticcheck::SA4003: no value of type int32 is less than math.MinInt32
+bounds/bounds.go:351:6:staticcheck::SA4003: every value of type int32 is >= math.MinInt32
+bounds/bounds.go:352:6:staticcheck::SA4003: no value of type int32 is less than math.MinInt32
+bounds/bounds.go:361:6:staticcheck::SA4003: no value of type int64 is greater than math.MaxInt64
+bounds/bounds.go:362:6:staticcheck::SA4003: every value of type int64 is <= math.MaxInt64
+bounds/bounds.go:363:6:staticcheck::SA4003: no value of type int64 is greater than math.MaxInt64
+bounds/bounds.go:364:6:staticcheck::SA4003: no value of type int64 is greater than math.MaxInt64
+bounds/bounds.go:366:6:staticcheck::SA4003: no value of type int64 is greater than math.MaxInt64
+bounds/bounds.go:367:6:staticcheck::SA4003: every value of type int64 is <= math.MaxInt64
+bounds/bounds.go:373:6:staticcheck::SA4003: no value of type int64 is greater than math.MaxInt64
+bounds/bounds.go:374:6:staticcheck::SA4003: every value of type int64 is <= math.MaxInt64
+bounds/bounds.go:375:6:staticcheck::SA4003: no value of type int64 is greater than math.MaxInt64
+bounds/bounds.go:376:6:staticcheck::SA4003: no value of type int64 is greater than math.MaxInt64
+bounds/bounds.go:378:6:staticcheck::SA4003: no value of type int64 is greater than math.MaxInt64
+bounds/bounds.go:379:6:staticcheck::SA4003: every value of type int64 is <= math.MaxInt64
+bounds/bounds.go:384:6:staticcheck::SA4003: no value of type int64 is less than math.MinInt64
+bounds/bounds.go:386:6:staticcheck::SA4003: no value of type int64 is less than math.MinInt64
+bounds/bounds.go:387:6:staticcheck::SA4003: every value of type int64 is >= math.MinInt64
+bounds/bounds.go:389:6:staticcheck::SA4003: no value of type int64 is less than math.MinInt64
+bounds/bounds.go:390:6:staticcheck::SA4003: every value of type int64 is >= math.MinInt64
+bounds/bounds.go:391:6:staticcheck::SA4003: no value of type int64 is less than math.MinInt64
+bounds/bounds.go:396:6:staticcheck::SA4003: no value of type int64 is less than math.MinInt64
+bounds/bounds.go:398:6:staticcheck::SA4003: no value of type int64 is less than math.MinInt64
+bounds/bounds.go:399:6:staticcheck::SA4003: every value of type int64 is >= math.MinInt64
+bounds/bounds.go:401:6:staticcheck::SA4003: no value of type int64 is less than math.MinInt64
+bounds/bounds.go:402:6:staticcheck::SA4003: every value of type int64 is >= math.MinInt64
+bounds/bounds.go:403:6:staticcheck::SA4003: no value of type int64 is less than math.MinInt64
+bounds/bounds.go:412:6:staticcheck::SA4003: no value of type int is greater than math.MaxInt64
+bounds/bounds.go:413:6:staticcheck::SA4003: every value of type int is <= math.MaxInt64
+bounds/bounds.go:414:6:staticcheck::SA4003: no value of type int is greater than math.MaxInt64
+bounds/bounds.go:415:6:staticcheck::SA4003: no value of type int is greater than math.MaxInt64
+bounds/bounds.go:417:6:staticcheck::SA4003: no value of type int is greater than math.MaxInt64
+bounds/bounds.go:418:6:staticcheck::SA4003: every value of type int is <= math.MaxInt64
+bounds/bounds.go:424:6:staticcheck::SA4003: no value of type int is greater than math.MaxInt64
+bounds/bounds.go:425:6:staticcheck::SA4003: every value of type int is <= math.MaxInt64
+bounds/bounds.go:426:6:staticcheck::SA4003: no value of type int is greater than math.MaxInt64
+bounds/bounds.go:427:6:staticcheck::SA4003: no value of type int is greater than math.MaxInt64
+bounds/bounds.go:429:6:staticcheck::SA4003: no value of type int is greater than math.MaxInt64
+bounds/bounds.go:430:6:staticcheck::SA4003: every value of type int is <= math.MaxInt64
+bounds/bounds.go:435:6:staticcheck::SA4003: no value of type int is less than math.MinInt64
+bounds/bounds.go:437:6:staticcheck::SA4003: no value of type int is less than math.MinInt64
+bounds/bounds.go:438:6:staticcheck::SA4003: every value of type int is >= math.MinInt64
+bounds/bounds.go:440:6:staticcheck::SA4003: no value of type int is less than math.MinInt64
+bounds/bounds.go:441:6:staticcheck::SA4003: every value of type int is >= math.MinInt64
+bounds/bounds.go:442:6:staticcheck::SA4003: no value of type int is less than math.MinInt64
+bounds/bounds.go:447:6:staticcheck::SA4003: no value of type int is less than math.MinInt64
+bounds/bounds.go:449:6:staticcheck::SA4003: no value of type int is less than math.MinInt64
+bounds/bounds.go:450:6:staticcheck::SA4003: every value of type int is >= math.MinInt64
+bounds/bounds.go:452:6:staticcheck::SA4003: no value of type int is less than math.MinInt64
+bounds/bounds.go:453:6:staticcheck::SA4003: every value of type int is >= math.MinInt64
+bounds/bounds.go:454:6:staticcheck::SA4003: no value of type int is less than math.MinInt64
+bounds/bounds.go:463:6:staticcheck::SA4003: no value of type byte is greater than math.MaxUint8
+bounds/bounds.go:464:6:staticcheck::SA4003: every value of type byte is <= math.MaxUint8
+bounds/bounds.go:465:6:staticcheck::SA4003: no value of type byte is greater than math.MaxUint8
+bounds/bounds.go:466:6:staticcheck::SA4003: no value of type byte is greater than math.MaxUint8
+bounds/bounds.go:468:6:staticcheck::SA4003: no value of type byte is greater than math.MaxUint8
+bounds/bounds.go:469:6:staticcheck::SA4003: every value of type byte is <= math.MaxUint8
+bounds/bounds.go:475:6:staticcheck::SA4003: no value of type byte is greater than math.MaxUint8
+bounds/bounds.go:476:6:staticcheck::SA4003: every value of type byte is <= math.MaxUint8
+bounds/bounds.go:477:6:staticcheck::SA4003: no value of type byte is greater than math.MaxUint8
+bounds/bounds.go:478:6:staticcheck::SA4003: no value of type byte is greater than math.MaxUint8
+bounds/bounds.go:480:6:staticcheck::SA4003: no value of type byte is greater than math.MaxUint8
+bounds/bounds.go:481:6:staticcheck::SA4003: every value of type byte is <= math.MaxUint8
+bounds/bounds.go:486:6:staticcheck::SA4003: no value of type byte is less than 0
+bounds/bounds.go:489:6:staticcheck::SA4003: every value of type byte is >= 0
+bounds/bounds.go:491:6:staticcheck::SA4003: no value of type byte is less than 0
+bounds/bounds.go:492:6:staticcheck::SA4003: every value of type byte is >= 0
+bounds/bounds.go:502:6:staticcheck::SA4003: no value of type rune is greater than math.MaxInt32
+bounds/bounds.go:503:6:staticcheck::SA4003: every value of type rune is <= math.MaxInt32
+bounds/bounds.go:504:6:staticcheck::SA4003: no value of type rune is greater than math.MaxInt32
+bounds/bounds.go:505:6:staticcheck::SA4003: no value of type rune is greater than math.MaxInt32
+bounds/bounds.go:507:6:staticcheck::SA4003: no value of type rune is greater than math.MaxInt32
+bounds/bounds.go:508:6:staticcheck::SA4003: every value of type rune is <= math.MaxInt32
+bounds/bounds.go:514:6:staticcheck::SA4003: no value of type rune is greater than math.MaxInt32
+bounds/bounds.go:515:6:staticcheck::SA4003: every value of type rune is <= math.MaxInt32
+bounds/bounds.go:516:6:staticcheck::SA4003: no value of type rune is greater than math.MaxInt32
+bounds/bounds.go:517:6:staticcheck::SA4003: no value of type rune is greater than math.MaxInt32
+bounds/bounds.go:519:6:staticcheck::SA4003: no value of type rune is greater than math.MaxInt32
+bounds/bounds.go:520:6:staticcheck::SA4003: every value of type rune is <= math.MaxInt32
+bounds/bounds.go:525:6:staticcheck::SA4003: no value of type rune is less than math.MinInt32
+bounds/bounds.go:527:6:staticcheck::SA4003: no value of type rune is less than math.MinInt32
+bounds/bounds.go:528:6:staticcheck::SA4003: every value of type rune is >= math.MinInt32
+bounds/bounds.go:530:6:staticcheck::SA4003: no value of type rune is less than math.MinInt32
+bounds/bounds.go:531:6:staticcheck::SA4003: every value of type rune is >= math.MinInt32
+bounds/bounds.go:532:6:staticcheck::SA4003: no value of type rune is less than math.MinInt32
+bounds/bounds.go:537:6:staticcheck::SA4003: no value of type rune is less than math.MinInt32
+bounds/bounds.go:539:6:staticcheck::SA4003: no value of type rune is less than math.MinInt32
+bounds/bounds.go:540:6:staticcheck::SA4003: every value of type rune is >= math.MinInt32
+bounds/bounds.go:542:6:staticcheck::SA4003: no value of type rune is less than math.MinInt32
+bounds/bounds.go:543:6:staticcheck::SA4003: every value of type rune is >= math.MinInt32
+bounds/bounds.go:544:6:staticcheck::SA4003: no value of type rune is less than math.MinInt32
+bounds/bounds.go:553:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is greater than math.MaxUint16
+bounds/bounds.go:554:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Port is <= math.MaxUint16
+bounds/bounds.go:555:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is greater than math.MaxUint16
+bounds/bounds.go:556:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is greater than math.MaxUint16
+bounds/bounds.go:558:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is greater than math.MaxUint16
+bounds/bounds.go:559:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Port is <= math.MaxUint16
+bounds/bounds.go:565:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is greater than math.MaxUint16
+bounds/bounds.go:566:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Port is <= math.MaxUint16
+bounds/bounds.go:567:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is greater than math.MaxUint16
+bounds/bounds.go:568:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is greater than math.MaxUint16
+bounds/bounds.go:570:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is greater than math.MaxUint16
+bounds/bounds.go:571:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Port is <= math.MaxUint16
+bounds/bounds.go:576:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is less than 0
+bounds/bounds.go:579:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Port is >= 0
+bounds/bounds.go:581:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Port is less than 0
+bounds/bounds.go:582:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Port is >= 0
+bounds/bounds.go:592:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is greater than math.MaxInt8
+bounds/bounds.go:593:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Level is <= math.MaxInt8
+bounds/bounds.go:594:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is greater than math.MaxInt8
+bounds/bounds.go:595:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is greater than math.MaxInt8
+bounds/bounds.go:597:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is greater than math.MaxInt8
+bounds/bounds.go:598:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Level is <= math.MaxInt8
+bounds/bounds.go:604:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is greater than math.MaxInt8
+bounds/bounds.go:605:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Level is <= math.MaxInt8
+bounds/bounds.go:606:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is greater than math.MaxInt8
+bounds/bounds.go:607:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is greater than math.MaxInt8
+bounds/bounds.go:609:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is greater than math.MaxInt8
+bounds/bounds.go:610:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Level is <= math.MaxInt8
+bounds/bounds.go:615:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is less than math.MinInt8
+bounds/bounds.go:617:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is less than math.MinInt8
+bounds/bounds.go:618:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Level is >= math.MinInt8
+bounds/bounds.go:620:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is less than math.MinInt8
+bounds/bounds.go:621:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Level is >= math.MinInt8
+bounds/bounds.go:622:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is less than math.MinInt8
+bounds/bounds.go:627:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is less than math.MinInt8
+bounds/bounds.go:629:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is less than math.MinInt8
+bounds/bounds.go:630:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Level is >= math.MinInt8
+bounds/bounds.go:632:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is less than math.MinInt8
+bounds/bounds.go:633:6:staticcheck::SA4003: every value of type example.com/sa4003bounds/bounds.Level is >= math.MinInt8
+bounds/bounds.go:634:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/bounds.Level is less than math.MinInt8
+bounds/bounds.go:643:6:staticcheck::SA4003: no value of type uintptr is less than 0
+bounds/bounds.go:644:6:staticcheck::SA4003: every value of type uintptr is >= 0
+forms/forms.go:17:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:18:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:19:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:20:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:21:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:22:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:23:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:24:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:25:6:staticcheck::SA4003: no value of type int8 is greater than math.MaxInt8
+forms/forms.go:26:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+forms/forms.go:27:6:staticcheck::SA4003: no value of type int8 is less than math.MinInt8
+forms/forms.go:28:6:staticcheck::SA4003: no value of type uint64 is greater than math.MaxUint64
+forms/forms.go:45:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:57:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:58:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:59:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+forms/forms.go:60:6:staticcheck::SA4003: no value of type int is greater than math.MaxInt64
+forms/forms.go:61:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+forms/forms.go:62:6:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+forms/forms.go:62:33:staticcheck::SA4003: no value of type uint16 is less than 0
+forms/forms.go:63:5:staticcheck::SA4003: every value of type uint16 is <= math.MaxUint16
+forms/forms.go:63:21:staticcheck::SA4003: no value of type uint16 is greater than math.MaxUint16
+forms/forms.go:66:6:staticcheck::SA4003: every value of type uint16 is <= math.MaxUint16
+generated/written.go:3:24:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+shadow/shadow.go:8:6:staticcheck::SA4003: no value of type uint8 is greater than math.MaxUint8
+typeparams/typeparams.go:14:6:staticcheck::SA4003: no value of type T is less than 0
+typeparams/typeparams.go:15:6:staticcheck::SA4003: every value of type T is >= 0
+typeparams/typeparams.go:16:6:staticcheck::SA4003: no value of type T is greater than math.MaxUint8
+typeparams/typeparams.go:17:6:staticcheck::SA4003: every value of type T is <= math.MaxUint8
+typeparams/typeparams.go:18:6:staticcheck::SA4003: every value of type T is <= math.MaxUint8
+typeparams/typeparams.go:22:6:staticcheck::SA4003: no value of type T is less than 0
+typeparams/typeparams.go:23:6:staticcheck::SA4003: no value of type T is greater than math.MaxUint8
+typeparams/typeparams.go:24:6:staticcheck::SA4003: no value of type T is greater than math.MaxUint8
+typeparams/typeparams.go:28:6:staticcheck::SA4003: no value of type T is less than 0
+typeparams/typeparams.go:29:6:staticcheck::SA4003: every value of type T is >= 0
+typeparams/typeparams.go:30:6:staticcheck::SA4003: no value of type T is less than 0
+typeparams/typeparams.go:31:6:staticcheck::SA4003: every value of type T is >= 0
+typeparams/typeparams.go:36:41:staticcheck::SA4003: every value of type T is >= 0
+typeparams/typeparams.go:40:6:staticcheck::SA4003: no value of type T is less than math.MinInt8
+typeparams/typeparams.go:41:6:staticcheck::SA4003: every value of type T is >= math.MinInt8
+typeparams/typeparams.go:42:6:staticcheck::SA4003: no value of type T is greater than math.MaxInt8
+typeparams/typeparams.go:56:6:staticcheck::SA4003: every value of type T is >= 0
+typeparams/typeparams.go:57:6:staticcheck::SA4003: no value of type T is greater than math.MaxUint16
+typeparams/typeparams.go:61:6:staticcheck::SA4003: no value of type E is greater than math.MaxUint8
+typeparams/typeparams.go:62:6:staticcheck::SA4003: no value of type E is less than 0
+typeparams/typeparams.go:69:38:staticcheck::SA4003: no value of type T is greater than math.MaxUint32
+typeparams/typeparams.go:76:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/typeparams.alias is greater than math.MaxUint8
+typeparams/typeparams.go:77:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/typeparams.alias2[int] is greater than math.MaxUint8
+typeparams/typeparams.go:78:6:staticcheck::SA4003: no value of type example.com/sa4003bounds/typeparams.alias2[int] is less than 0
