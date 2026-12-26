@@ -1,6 +1,7 @@
 //! Spelling correction engine (port of `misspell/replace.go`).
 
-use std::sync::{Arc, LazyLock};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use regex::Regex;
 use rustc_hash::FxHashMap;
@@ -40,6 +41,25 @@ static DEFAULT_MAIN: LazyLock<Replacer> =
 /// DictMain + UK locale.
 static DEFAULT_UK: LazyLock<Replacer> =
     LazyLock::new(|| Replacer::build(DICT_MAIN.iter().chain(DICT_UK.iter()), &[]));
+
+/// What a replacer with `ignore-rules` or `extra-words` is built from, already
+/// normalized. `Options::mode` is left out: it picks the text to scan, not the
+/// words to look for.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct DictKey {
+    /// Upper-cased.
+    locale: String,
+    /// Lower-cased `(typo, correction)` pairs, in the order of the settings.
+    extra: Vec<(Box<str>, Box<str>)>,
+    /// Lower-cased.
+    ignore: Vec<String>,
+}
+
+type DictSlot = Arc<OnceLock<Replacer>>;
+
+/// Replacers built from settings, one per distinct [`DictKey`]. Keyed rather
+/// than a single `OnceLock` because `--watch` can reload the configuration.
+static CONFIGURED: LazyLock<Mutex<HashMap<DictKey, DictSlot>>> = LazyLock::new(Mutex::default);
 
 /// A single spelling correction in a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +115,11 @@ impl Replacer {
         DEFAULT_US.clone()
     }
 
-    /// Build a replacer from golangci-lint `linters.settings.misspell`.
+    /// The replacer for golangci-lint `linters.settings.misspell`.
+    ///
+    /// Called once per package, while upstream calls `createMisspellReplacer`
+    /// once, in `New`. Each distinct dictionary is therefore built once per
+    /// process and shared; building one walks all ~30k rules.
     pub fn from_options(options: &Options) -> Self {
         if options.extra_words.is_empty() && options.ignore_words.is_empty() {
             match options.locale.to_ascii_uppercase().as_str() {
@@ -106,35 +130,50 @@ impl Replacer {
             }
         }
 
+        let key = DictKey {
+            locale: options.locale.to_ascii_uppercase(),
+            extra: options
+                .extra_words
+                .iter()
+                .filter(|w| !w.typo.is_empty() && !w.correction.is_empty())
+                .map(|w| {
+                    (
+                        w.typo.to_ascii_lowercase().into_boxed_str(),
+                        w.correction.to_ascii_lowercase().into_boxed_str(),
+                    )
+                })
+                .collect(),
+            ignore: options
+                .ignore_words
+                .iter()
+                .map(|w| w.to_ascii_lowercase())
+                .collect(),
+        };
+        let slot = {
+            let mut map = CONFIGURED.lock().unwrap_or_else(PoisonError::into_inner);
+            match map.get(&key) {
+                Some(slot) => Arc::clone(slot),
+                None => Arc::clone(map.entry(key.clone()).or_default()),
+            }
+        };
+        // Built outside the map's lock: packages that ask for the same
+        // dictionary meanwhile wait for this one instead of building their own.
+        slot.get_or_init(|| Self::from_key(&key)).clone()
+    }
+
+    fn from_key(key: &DictKey) -> Self {
         // `appendExtraWords` is another `AddRuleList`, so the extra pairs land
         // after the locale list and carry the lowest priority. `RemoveRule`
         // then drops every pair with a matching key, which is why the ignore
         // list is applied to the built map rather than folded into the order.
-        let extra: Vec<(Box<str>, Box<str>)> = options
-            .extra_words
-            .iter()
-            .filter(|w| !w.typo.is_empty() && !w.correction.is_empty())
-            .map(|w| {
-                (
-                    w.typo.to_ascii_lowercase().into_boxed_str(),
-                    w.correction.to_ascii_lowercase().into_boxed_str(),
-                )
-            })
-            .collect();
-        let ignore: Vec<String> = options
-            .ignore_words
-            .iter()
-            .map(|w| w.to_ascii_lowercase())
-            .collect();
-        let locale = options.locale.to_ascii_uppercase();
-        let dict: &[(Box<str>, Box<str>)] = match locale.as_str() {
+        let dict: &[(Box<str>, Box<str>)] = match key.locale.as_str() {
             "US" => &DICT_US,
             "UK" | "GB" => &DICT_UK,
             _ => &[],
         };
         Self::build(
-            DICT_MAIN.iter().chain(dict.iter()).chain(extra.iter()),
-            &ignore,
+            DICT_MAIN.iter().chain(dict.iter()).chain(key.extra.iter()),
+            &key.ignore,
         )
     }
 
@@ -505,5 +544,62 @@ mod tests {
         });
         assert!(Arc::ptr_eq(&a.entries, &b.entries));
         assert!(!Arc::ptr_eq(&a.entries, &Replacer::new().entries));
+    }
+
+    #[test]
+    fn configured_dictionaries_are_built_once_and_not_mixed_up() {
+        let opts = |locale: &str, ignore: &str, typo: &str, correction: &str| Options {
+            locale: locale.into(),
+            ignore_words: vec![ignore.into()],
+            extra_words: vec![ExtraWord {
+                typo: typo.into(),
+                correction: correction.into(),
+            }],
+            ..Options::default()
+        };
+        let base = opts("US", "amercia", "iff", "if");
+        let a = Replacer::from_options(&base);
+        // Same dictionary: equal settings, another case, another mode.
+        for same in [
+            base.clone(),
+            opts("us", "Amercia", "IFF", "If"),
+            Options {
+                mode: "restricted".into(),
+                ..base.clone()
+            },
+        ] {
+            assert!(Arc::ptr_eq(
+                &a.entries,
+                &Replacer::from_options(&same).entries
+            ));
+        }
+        // Another dictionary: one setting differs at a time.
+        let text = "amercia seperate iff colour color";
+        let words = |o: &Options| -> Vec<String> {
+            Replacer::from_options(o)
+                .find_diffs(text)
+                .into_iter()
+                .map(|d| d.corrected)
+                .collect()
+        };
+        for _ in 0..2 {
+            assert_eq!(words(&base), ["separate", "if", "color"]);
+            assert_eq!(
+                words(&opts("UK", "amercia", "iff", "if")),
+                ["separate", "if", "colour"]
+            );
+            assert_eq!(
+                words(&opts("US", "seperate", "iff", "if")),
+                ["america", "if", "color"]
+            );
+            assert_eq!(
+                words(&opts("US", "amercia", "iff", "when")),
+                ["separate", "when", "color"]
+            );
+            assert_eq!(
+                words(&opts("US", "amercia", "ifff", "if")),
+                ["separate", "color"]
+            );
+        }
     }
 }

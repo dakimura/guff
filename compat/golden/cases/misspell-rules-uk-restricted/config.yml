@@ -1,0 +1,37 @@
+# Golden case: misspell-rules-uk-restricted.
+#
+# The sources of misspell-rules with the other locale, comments only.
+#
+# Not covered: a line with misspellings in both its code and its comment.
+# Upstream rechecks the whole line there and reports the code as well; guff does
+# not (PERF_TASKS_V9 V9-126).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - misspell
+  settings:
+    misspell:
+      locale: UK
+      mode: restricted
+      ignore-rules:
+        - ReciEve
+        - occured
+      extra-words:
+        - typo: Fobar
+          correction: FooBar
+        - typo: seperate
+          correction: separated
+        - typo: occured
+          correction: occurring
+        - typo: normalisque
+          correction: normalizque
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
