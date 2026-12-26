@@ -13,117 +13,85 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{BlockStmt, Expr, FuncDecl, FuncLit, Stmt};
+use guff::ast::{BlockStmt, FuncDecl, FuncLit, Stmt};
+use guff::commentmap::{node_end, node_pos};
 use guff::node_mask;
-use guff::token::Token;
-use guff::walk::NodeRef;
-use guff_analysis::code::object_of;
+use guff::walk::{stmt_ref, NodeRef};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
-    AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
+    match_pattern, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix,
+    TextEdit,
 };
-use guff_types::ObjectId;
+use guff_pattern::{must_parse, MatchValue, Matcher, Pattern};
 
-use crate::astutil::{not, unparen};
+use crate::astutil::not;
 use crate::render::render_expr;
 
 /// `(stmt_pos, stmt_end, rhs_pos, rhs_end, if_pos, if_end, replacement)`: the
 /// declaration statement upstream reports, plus the two ranges the fix edits.
 type PendingMerge = (u32, u32, u32, u32, u32, u32, String);
 
-fn bool_lit(expr: &Expr) -> Option<bool> {
-    match expr {
-        Expr::Ident(id) if id.name == "true" => Some(true),
-        Expr::Ident(id) if id.name == "false" => Some(false),
+static DEFINE_PAT: OnceLock<Pattern> = OnceLock::new();
+static IF_PAT: OnceLock<Pattern> = OnceLock::new();
+
+/// `checkConditionalAssignmentQ`.
+fn define_pat() -> &'static Pattern {
+    DEFINE_PAT.get_or_init(|| {
+        must_parse(
+            r#"(AssignStmt x@(Object _) ":=" assign@(Builtin b@(Or "true" "false")))"#,
+        )
+    })
+}
+
+/// `checkConditionalAssignmentIfQ`.
+fn if_pat() -> &'static Pattern {
+    IF_PAT.get_or_init(|| {
+        must_parse(
+            r#"(IfStmt nil cond [(AssignStmt x@(Object _) "=" (Builtin b@(Or "true" "false")))] nil)"#,
+        )
+    })
+}
+
+/// The binding `b`: `"true"` or `"false"`.
+fn bool_name<'a>(m: &Matcher<'a>) -> Option<&'a str> {
+    match m.state.get("b")? {
+        MatchValue::String(s) => Some(s),
         _ => None,
     }
 }
 
-fn define_bool(
-    pass: &Pass<'_>,
-    stmt: &Stmt,
-) -> Option<(ObjectId, u32, u32, bool)> {
-    let Stmt::AssignStmt(assign) = stmt else {
-        return None;
-    };
-    if assign.tok != Some(Token::DEFINE) || assign.lhs.len() != 1 || assign.rhs.len() != 1 {
+fn check_pair(pass: &Pass<'_>, first: &Stmt, second: &Stmt) -> Option<PendingMerge> {
+    let (first, second) = (stmt_ref(first), stmt_ref(second));
+    let m1 = match_pattern(pass, define_pat(), first)?;
+    let m2 = match_pattern(pass, if_pat(), second)?;
+    if m1.state.get("x")?.as_object()? != m2.state.get("x")?.as_object()? {
         return None;
     }
-    let Expr::Ident(lhs) = &assign.lhs[0] else {
-        return None;
-    };
-    let obj = object_of(pass, lhs)?;
-    let init = bool_lit(&assign.rhs[0])?;
-    Some((
-        obj,
-        assign.rhs[0].pos().0 as u32,
-        assign.rhs[0].end().0 as u32,
-        init,
-    ))
-}
-
-fn if_assign_bool<'a>(
-    pass: &Pass<'_>,
-    stmt: &'a Stmt,
-) -> Option<(ObjectId, &'a Expr, bool, u32, u32)> {
-    let Stmt::IfStmt(if_) = stmt else {
-        return None;
-    };
-    if if_.init.is_some() || if_.else_.is_some() {
+    let init = bool_name(&m1)?;
+    if init == bool_name(&m2)? {
         return None;
     }
-    if if_.body.list.len() != 1 {
-        return None;
-    }
-    let Stmt::AssignStmt(assign) = &if_.body.list[0] else {
-        return None;
+    let cond = m2.state.get("cond")?.as_expr()?;
+    let replacement = if init == "true" {
+        render_expr(pass, &not(cond.clone()))
+    } else {
+        render_expr(pass, cond)
     };
-    if assign.tok != Some(Token::ASSIGN) || assign.lhs.len() != 1 || assign.rhs.len() != 1 {
-        return None;
-    }
-    let Expr::Ident(lhs) = &assign.lhs[0] else {
-        return None;
-    };
-    let obj = object_of(pass, lhs)?;
-    let set = bool_lit(&assign.rhs[0])?;
-    Some((
-        obj,
-        &if_.cond,
-        set,
-        stmt.pos().0 as u32,
-        stmt.end().0 as u32,
-    ))
+    let assign = m1.state.get("assign")?.as_node()?;
+    let range = |n: NodeRef<'_>| (node_pos(n).0 as u32, node_end(n).0 as u32);
+    let ((pos, end), (rhs_pos, rhs_end), (if_pos, if_end)) =
+        (range(first), range(assign), range(second));
+    // Upstream reports the declaration statement; the edits still target the
+    // RHS and the statement that is folded into it.
+    Some((pos, end, rhs_pos, rhs_end, if_pos, if_end, replacement))
 }
 
 fn check_body(pass: &Pass<'_>, body: &BlockStmt, pending: &mut Vec<PendingMerge>) {
-    let stmts = &body.list;
-    if stmts.len() < 2 {
-        return;
-    }
-    for i in 0..stmts.len() - 1 {
-        let Some((obj1, rhs_pos, rhs_end, init)) = define_bool(pass, &stmts[i]) else {
-            continue;
-        };
-        let Some((obj2, cond, set, if_pos, if_end)) = if_assign_bool(pass, &stmts[i + 1]) else {
-            continue;
-        };
-        if obj1 != obj2 || init == set {
-            continue;
-        }
-        let cond = unparen(cond).clone();
-        let replacement = render_expr(pass, &if init { not(cond) } else { cond });
-        // Upstream reports the declaration statement; the edits still target
-        // the RHS and the `if` that is folded into it.
-        pending.push((
-            stmts[i].pos().0 as u32,
-            stmts[i].end().0 as u32,
-            rhs_pos,
-            rhs_end,
-            if_pos,
-            if_end,
-            replacement,
-        ));
-    }
+    pending.extend(
+        body.list
+            .windows(2)
+            .filter_map(|w| check_pair(pass, &w[0], &w[1])),
+    );
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {

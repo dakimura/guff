@@ -51,6 +51,13 @@ deletes/deletes.go:86:2:staticcheck::S1033: unnecessary guard around call to del
 deletes/deletes.go:90:9:staticcheck::S1033: unnecessary guard around call to delete
 deletes/deletes.go:142:5:staticcheck::SA4006: this value of o is never used
 deletes/deletes.go:144:9:staticcheck::SA9003: empty branch
+floatsizes/floatsizes.go:6:1:staticcheck::ST1000: at least one file in a package should have a package comment
+floatsizes/floatsizes.go:10:2:staticcheck::SA4006: this value of x is never used
+floatsizes/floatsizes.go:19:2:staticcheck::SA4006: this value of x is never used
+floatsizes/floatsizes.go:28:2:staticcheck::SA4006: this value of x is never used
+floatsizes/floatsizes.go:37:2:staticcheck::SA4006: this value of x is never used
+floatsizes/floatsizes.go:46:2:staticcheck::SA4006: this value of x is never used
+floatsizes/floatsizes.go:55:2:staticcheck::SA4006: this value of x is never used
 guards/guards.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
 guards/guards.go:23:2:staticcheck::S1036: unnecessary guard around map access
 guards/guards.go:28:2:staticcheck::S1036: unnecessary guard around map access
@@ -84,6 +91,41 @@ guards/guards.go:295:9:staticcheck::SA9003: empty branch
 guards/guards.go:299:9:staticcheck::SA9003: empty branch
 guards/guards.go:309:3:staticcheck::SA4018: self-assignment of v to v
 guards/guards.go:322:2:staticcheck::SA9003: empty branch
+lifts/lifts.go:6:1:staticcheck::ST1000: at least one file in a package should have a package comment
+lifts/lifts.go:12:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:19:4:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:26:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:34:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:36:10:staticcheck::SA9003: empty branch
+lifts/lifts.go:41:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:47:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:90:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:103:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:111:5:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:124:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:130:4:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:146:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:187:3:staticcheck::QF1006: could lift into loop condition
+lifts/lifts.go:197:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:205:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:213:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:221:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:229:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:237:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:247:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:257:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:260:9:staticcheck::SA9003: empty branch
+lifts/lifts.go:270:3:staticcheck::SA4006: this value of n is never used
+lifts/lifts.go:300:17:staticcheck::SA4009: argument b is overwritten before first use
+lifts/lifts.go:303:3:staticcheck::SA4009(related information): assignment to b
+lifts/lifts.go:317:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:325:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:344:3:staticcheck::SA4006: this value of n is never used
+lifts/lifts.go:351:2:staticcheck::SA4006: this value of n is never used
+lifts/lifts.go:362:2:staticcheck::SA4006: this value of n is never used
+lifts/lifts.go:363:1:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:376:2:staticcheck::QF1007: could merge conditional assignment into variable declaration
+lifts/lifts.go:401:3:staticcheck::QF1007: could merge conditional assignment into variable declaration
 literals/literals.go:4:1:staticcheck::ST1000: at least one file in a package should have a package comment
 literals/literals.go:25:6:staticcheck::SA4021: x = append(y) is equivalent to x = y
 literals/literals.go:26:6:staticcheck::SA4021: x = append(y) is equivalent to x = y
@@ -279,3 +321,63 @@ shapes/shapes.go:129:2:staticcheck::SA4029: sort.StringSlice is a type, not a fu
 shapes/shapes.go:130:2:staticcheck::S1018: should use copy() instead of loop for sliding slice elements
 shapes/shapes.go:133:2:staticcheck::S1018: should use copy() instead of loop for sliding slice elements
 shapes/shapes.go:142:2:staticcheck::S1018: should use copy() instead of loop for sliding slice elements
+tails/tails.go:5:1:staticcheck::ST1000: at least one file in a package should have a package comment
+tails/tails.go:12:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:19:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:28:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:37:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:39:9:staticcheck::SA9003: empty branch
+tails/tails.go:64:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:75:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:97:2:staticcheck::SA4006: this value of n is never used
+tails/tails.go:98:1:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:109:2:staticcheck::SA4006: this value of n is never used
+tails/tails.go:110:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:121:2:staticcheck::SA4006: this value of n is never used
+tails/tails.go:122:1:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:133:3:staticcheck::SA4006: this value of n is never used
+tails/tails.go:144:4:staticcheck::SA4006: this value of n is never used
+tails/tails.go:147:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:157:3:staticcheck::SA4006: this value of n is never used
+tails/tails.go:159:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:167:3:staticcheck::SA4006: this value of n is never used
+tails/tails.go:170:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:191:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:224:3:staticcheck::SA4006: this value of n is never used
+tails/tails.go:234:3:staticcheck::SA4006: this value of n is never used
+tails/tails.go:248:4:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:278:9:staticcheck::SA9003: empty branch
+tails/tails.go:294:2:staticcheck::S1008: should use 'return a' instead of 'if a { return true }; return false'
+tails/tails.go:308:2:staticcheck::S1008: should use 'return !a' instead of 'if a { return false }; return true'
+tails/tails.go:315:2:staticcheck::S1008: should use 'return !f()' instead of 'if f() { return false }; return true'
+tails/tails.go:322:2:staticcheck::S1008: should use 'return f()' instead of 'if !f() { return false }; return true'
+tails/tails.go:329:2:staticcheck::S1008: should use 'return (f())' instead of 'if !(f()) { return false }; return true'
+tails/tails.go:336:2:staticcheck::S1008: should use 'return !m[0]' instead of 'if m[0] { return false }; return true'
+tails/tails.go:343:2:staticcheck::S1008: should use 'return !*p' instead of 'if *p { return false }; return true'
+tails/tails.go:350:2:staticcheck::S1008: should use 'return !*p' instead of 'if *p { return false }; return true'
+tails/tails.go:357:2:staticcheck::S1008: should use 'return !(v.b)' instead of 'if v.b { return false }; return true'
+tails/tails.go:364:2:staticcheck::S1008: should use 'return !(t.(bool))' instead of 'if t.(bool) { return false }; return true'
+tails/tails.go:371:2:staticcheck::S1008: should use 'return !<-c' instead of 'if <-c { return false }; return true'
+tails/tails.go:378:2:staticcheck::S1008: should use 'return <-c' instead of 'if !<-c { return false }; return true'
+tails/tails.go:385:2:staticcheck::S1008: should use 'return !func() bool { return a }()' instead of 'if func() bool { return a }() { return false }; return true'
+tails/tails.go:392:2:staticcheck::S1008: should use 'return a != b' instead of 'if a == b { return false }; return true'
+tails/tails.go:399:2:staticcheck::S1008: should use 'return n == 1' instead of 'if n != 1 { return false }; return true'
+tails/tails.go:406:2:staticcheck::S1008: should use 'return n >= 1' instead of 'if n < 1 { return false }; return true'
+tails/tails.go:413:2:staticcheck::S1008: should use 'return n > 1' instead of 'if n <= 1 { return false }; return true'
+tails/tails.go:420:2:staticcheck::S1008: should use 'return n < 1' instead of 'if n >= 1 { return false }; return true'
+tails/tails.go:427:2:staticcheck::S1008: should use 'return n <= 1' instead of 'if n > 1 { return false }; return true'
+tails/tails.go:434:2:staticcheck::S1008: should use 'return len(s) == 0' instead of 'if len(s) > 0 { return false }; return true'
+tails/tails.go:441:2:staticcheck::S1008: should use 'return cap(s) == (0)' instead of 'if cap(s) > (0) { return false }; return true'
+tails/tails.go:448:2:staticcheck::S1008: should use 'return (len(s)) <= 0' instead of 'if (len(s)) > 0 { return false }; return true'
+tails/tails.go:455:2:staticcheck::S1008: should use 'return (len)(s) == 0' instead of 'if (len)(s) > 0 { return false }; return true'
+tails/tails.go:462:2:staticcheck::S1008: should use 'return len(s) == 0x0' instead of 'if len(s) > 0x0 { return false }; return true'
+tails/tails.go:469:2:staticcheck::S1008: should use 'return len(s) == +0' instead of 'if len(s) > +0 { return false }; return true'
+tails/tails.go:476:2:staticcheck::S1008: should use 'return len(s) <= Z' instead of 'if len(s) > Z { return false }; return true'
+tails/tails.go:483:2:staticcheck::S1008: should use 'return len(s) <= 1' instead of 'if len(s) > 1 { return false }; return true'
+tails/tails.go:490:2:staticcheck::S1008: should use 'return copy(s, s) == 0' instead of 'if copy(s, s) > 0 { return false }; return true'
+tails/tails.go:497:2:staticcheck::S1008: should use 'return n <= 0' instead of 'if n > 0 { return false }; return true'
+tails/tails.go:504:2:staticcheck::S1008: should use 'return n <= 0' instead of 'if n > 0 { return false }; return true'
+tails/tails.go:511:2:staticcheck::S1008: should use 'return (a && b)' instead of 'if !(a && b) { return false }; return true'
+tails/tails.go:511:5:staticcheck::QF1001: could apply De Morgan's law
+tails/tails.go:518:2:staticcheck::S1008: should use 'return ![]bool{a}[0]' instead of 'if []bool{a}[0] { return false }; return true'
+tails/tails.go:526:2:staticcheck::S1008: should use 'return len(s) <= 0' instead of 'if len(s) > 0 { return false }; return true'

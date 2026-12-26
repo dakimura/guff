@@ -56,7 +56,20 @@ func slice() []int           { return []int{1, 2, 3} }
 func slicekey() []int        { return []int{2: 9} }
 func mp() map[string]int     { return map[string]int{\"a\": 1, \"b\": 2} }
 func mpempty() map[string]int { return map[string]int{} }
+func floatkey() []int        { return []int{(2.0): 9} }
+func floatcap() []int        { return make([]int, 1, (4 + 0i)) }
 ";
+
+/// In parentheses an untyped constant keeps the value it was written with, a
+/// `Float` or a `Complex`, although its type is `int`. `(*Const).Int64` converts
+/// it; reading it as an `Int` panicked, and the package lost its IR.
+#[test]
+fn test_float_and_complex_sizes() {
+    let asm = build("floatkey", BuilderMode::default());
+    assert!(asm.contains("new [3]int (slicelit)"), "{asm}");
+    let asm = build("floatcap", BuilderMode::default());
+    assert!(asm.contains("new [4]int (makeslice)"), "{asm}");
+}
 
 /// A fully-specified array literal writes each element in place, each store
 /// right after its `IndexAddr` (x/tools v0.52; v0.50 buffered the stores
