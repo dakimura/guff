@@ -144,11 +144,9 @@ impl TextFormatter {
         }
         let col0 = (issue.column - 1) as usize;
         let mut prefix = String::new();
-        for (j, ch) in line.chars().enumerate() {
-            if j >= col0 {
-                break;
-            }
-            if ch == '\t' {
+        // The column is a byte offset, and upstream pads one blank per byte.
+        for b in line.bytes().take(col0) {
+            if b == b'\t' {
                 prefix.push('\t');
             } else {
                 prefix.push(' ');
@@ -192,6 +190,18 @@ mod tests {
         assert_eq!(
             String::from_utf8(buf).unwrap(),
             "bad.go:5:2: unchecked error (errcheck)\n\tx\n\t^\n"
+        );
+    }
+
+    #[test]
+    fn the_caret_is_padded_by_bytes() {
+        let mut issue = sample("errcheck", "m", "bad.go", 5, 6);
+        issue.source_lines = Some(vec!["é\té\tx".into()]);
+        let mut buf = Vec::new();
+        TextFormatter::new().print(&[issue], &mut buf).unwrap();
+        assert_eq!(
+            String::from_utf8(buf).unwrap(),
+            "bad.go:5:6: m (errcheck)\né\té\tx\n  \t  ^\n"
         );
     }
 

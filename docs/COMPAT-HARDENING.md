@@ -41349,4 +41349,17 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **`run.issues-exit-code`**: 設定ファイルの値を読んでいなかった（フラグの既定 1 が常に勝っていた）。
 - **測定**（2.16.0）: 手書きの設定 164 種で終了コードと出力を比べた。修正後に残る差は下の「残差」だけ。golden 全 706 case の config を機械的に弱い書き方へ変換（bool・数値を文字列に、文字列のリストを `,` 区切りに、要素 1 個のリストを map に、キーを大文字に）して guff で走らせ、元の config と同じ結果になった。例外は `gomodguard` の 1 case で、キーに `.` を含む map を `.` で分割する viper の規則により、上流でも結果が消える。
 - **golden**: `config-weak-types`。
-- **残差**: (1) `output.formats.text` の `print-linter-name`・`print-issued-lines` は、型に関係なく読んでいない（main からある）。(2) `output.formats` が map でないとき、上流は起動を拒み、guff は続ける。`linters.settings`・`formatters.settings` の中に変換できない値（`check-blank: yes` など）があるときも上流は拒み、guff は警告して既定値で続ける。(2b) 不正な `run.timeout` を `guff linters`・`guff fmt` は指摘しない。(2c) misspell の v1 の別名 `ignore-words` を読む。(3) `min-complexity: -1` のような負の数は、その linter の設定を既定に戻す（警告あり）。
+- **残差**: (1) `output.formats` の残差は次の項で解消。(2) `linters.settings`・`formatters.settings` の中に変換できない値（`check-blank: yes` など）があるときも上流は拒み、guff は警告して既定値で続ける。(2b) 不正な `run.timeout` を `guff linters`・`guff fmt` は指摘しない。(2c) misspell の v1 の別名 `ignore-words` を読む。(3) `min-complexity: -1` のような負の数は、その linter の設定を既定に戻す（警告あり）。
+
+### 2026-12-27 — `output.formats` と `--output.*` フラグを上流の `config.Formats` どおりに読む。`--color` を追加
+- **症状**: v2 の `output.formats.text.print-linter-name`・`print-issued-lines`・`colors` と `tab` の同名キーをどこも読んでいなかった（読んでいたのは v1 の `output.print-*` だけで、v2 の読み込みはそれを捨てる）。`--output.json.path=stdout` など CI でよく使う上流のフラグは、知らないフラグとして exit 3 になった。
+- **原因**: guff は v1 の「形式のリスト」の読み方を v2 の map にも使っていた。`crates/guff-lint/src/format/formats.rs` に上流の `Formats` を移し、設定にフラグを重ねてから `weak.rs` で decode する。フラグは値を decode の前に置き換えるので、設定側の値が不正でもフラグがあればエラーにならない。
+- **選び方**: `path` のある形式だけを出力する。`json: {}` や `tab: {colors: false}` は何も選ばず、全部空なら stdout に text。出力順は設定の順ではなく上流の固定順（text・json・tab・html・checkstyle・code-climate・junit-xml・teamcity・sarif）。相対 path は `GetBasePath`（既定は設定ファイルのディレクトリ）が基準で、guff は cwd 基準だった。
+- **エラー**: `formats` が map でない、値が変換できない、`--show-stats=yes` のように `strconv.ParseBool` が拒む値は exit 3。ファイルは全部開いてから印字するので、開けない path があれば何も印字しない。
+- **色**: `NO_COLOR`（空でない値）と `TERM=dumb` を見ていなかった。`--color always` でも `NO_COLOR` が勝つ（fatih/color の `color.New`）。色を付けるかは stdout だけで決まり、ファイルに書く text にも付く。
+- **印字**: tab は `text/tabwriter` の移植を使う（複数行の文言で列の揃え方が変わる）。text の `^` の字下げはバイト単位。
+- **`guff migrate`**: v1 の `output` をそのまま写していたので、書き出した v2 ファイルでは出力の設定が全部無効だった。上流の `toOutput` を移植した。
+- **フラグの重複**: `run` の値を取るフラグは、pflag と同じく最後の値が勝つ（clap は拒んでいた）。
+- **測定**（2.16.0）: 設定とフラグの組 102 通りで、終了コード・stdout・書き出したファイルを比べた（端末は pty で再現）。修正前は最初の 80 種のうち 55 種が違った。修正後の差は、`formats: json` のように壊れた設定にフラグを重ねた形だけ。上流は viper が Go の map を反復するので、同じ入力で受理と拒否が入れ替わる。guff は常に拒む。
+- **テスト**: `crates/guff-lint/tests/output_formats_test.rs`、`config_test.rs` の `migrate_rewrites_the_output_section`、`format/` の単体テスト。golden tier は JSON だけを比べるので case は無い。
+- **残差**: SARIF のツール名は意図的に `guff`。JSON の `Pos.Offset` は上流と 1 ずれることがある（以前からある）。`--color always` でも stderr のログには色を付けない。
