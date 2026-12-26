@@ -41265,3 +41265,24 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **残差**（変更前からある。どれも型エラーの文言か位置だけ）
   - 文言の中の式は go/types の `ExprString` で印字している。関数リテラルは `(func() literal)` ではなく `func() {…}`、struct 型のタグは残すのがコンパイラ。
   - `invalid use of [...] array` は `[`、`len.x` は `.`、式の位置に書いた `<-chan int` は `chan` を指すのがコンパイラ。
+
+### 2026-12-26 — guff-ssa: 二項演算と比較のオペランドを変換する
+- **欠陥**: go/ssa の `emitArith`・`emitCompare` にある変換が `binary_expr` と `emit_compare` に無かった。`err == T{}` に `MakeInterface` が無く、`p == nil` の `nil` は `untyped nil` のまま、`MyBool` 型の `x == y` も `bool` のままだった。
+  - nilness が「nil と箱詰めした値の比較」を判定できず、値を持たない定数 `T{}` は逆に nil と読まれて `nil == nil` と報告されていた。SA4023 は左辺が具体値の比較（`(T{}) == err`）を落としていた。
+- **修正**: `emit_arith`・`emit_compare` を移植し、`x op= y`・二項演算・switch の case で共用する。変換が入って不要になった近似も外した。
+  - nilness: `untyped nil` を nil とみなす特例を削除。`nillable` は `guff_ssa::typeset` に移し、nilerr・nilnesserr でも使う。
+  - nilnesserr: 省いていた `ChangeInterface`・`MakeInterface` の扱い（`nilnessOf`・`expandFacts`）を移植。
+  - nilerr: `binOpErrNil`・`isReturnNil` を上流どおりに（error の構造体のゼロ値 `V{}` は nil ではない）。行番号の列は重複を消さない。`lines [90 90 94]` が上流の出力。
+  - guff-ssa: `s[i]` の load に位置を付けた（go/ssa の `lazyAddress.load`）。nilerr の行番号が使う。
+  - SA4023: 比較が箱詰めした左辺（switch のタグを含む）の関連行を出す。
+- **測定**: IR は `ssadump -build=F`（x/tools v0.53.0）と 40 関数で一致（`guff-ssa/tests/binop_conv_v053_test.rs`）。
+  - 乱数の Go プログラムを SSA 系 17 linter で上流 2.16.0 と比べた。修正前に正しかった行が壊れた例は、どのセットでも 0。
+
+    | セット | 上流の行 | 修正前 不足／余分 | 修正後 不足／余分 |
+    |---|---|---|---|
+    | 比較が中心 | 52,268 | 397／483 | 5／0 |
+    | 同じ生成器、`DebugRef` 無し | 39,241 | 404／291 | 0／0 |
+    | 型パラメータと整数演算 | 23,377 | 102／302 | 28／0 |
+- **golden**: `ssa-binop-conv`（56 keys。修正前は 39 件不足・8 件余分）。
+- **corpus**（consul・grafana・containerd を除く 124 repo、同じ 17 linter）: 変わったのは 2 行。gitea の nilerr の行番号の列と、kitex の nilerr の誤報 1 件。差が出たパッケージを上流 2.16.0 に渡し、両方とも一致した。
+- **残差**（変更前からある）: SA4003 は 0 との比較しか移植しておらず、`uint16` の `n > 65535` のような上限側が出ない。上の不足 28 件は全部これ。比較中心のセットの不足 5 件は SA4023 の関連行など別の既存差。

@@ -5,11 +5,10 @@
 //! DEFERRED: `//lint:ignore nilerr` via commentmap (guff `//nolint` covers the
 //! common case at the runner layer).
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use guff::token::Token;
-use guff_analysis::callcheck::{is_nil_const, SsaValue};
 use guff_analysis::passes::buildir;
 use guff_analysis::{AnalysisResult, Analyzer, Diagnostic, RunError, RunFn, Pass};
 use guff_ssa::function::Function;
@@ -17,58 +16,11 @@ use guff_ssa::ids::BlockId;
 use guff_ssa::instr::{BinOp, If, InstrData, Return};
 use guff_ssa::program::{value_type_of, Program};
 use guff_ssa::value::Value;
-use guff_types::api_predicates::api_implements;
-use guff_types::arena::ObjectData;
-use guff_types::TypeId;
 
-struct ErrTypeCache {
-    error_typ: TypeId,
-    types: guff_types::TypeArena,
-    cache: HashMap<TypeId, bool>,
-}
+use crate::errtype::ErrTypeCache;
 
-impl ErrTypeCache {
-    fn new(prog: &Program) -> Option<Self> {
-        let error_typ = universe_error(prog)?;
-        Some(Self {
-            error_typ,
-            types: prog.type_arena.clone(),
-            cache: HashMap::new(),
-        })
-    }
-
-    fn is_err_type(&mut self, prog: &Program, typ: TypeId) -> bool {
-        if let Some(&cached) = self.cache.get(&typ) {
-            return cached;
-        }
-        let ok = api_implements(
-            &mut self.types,
-            &prog.object_arena,
-            &prog.package_arena,
-            typ,
-            self.error_typ,
-        );
-        self.cache.insert(typ, ok);
-        ok
-    }
-}
-
-fn universe_error(prog: &Program) -> Option<TypeId> {
-    for oid in prog.object_arena.ids() {
-        let ObjectData::TypeName(tn) = prog.object_arena.get(oid) else {
-            continue;
-        };
-        if tn.name() != "error" {
-            continue;
-        }
-        if oid.pkg(&prog.object_arena).is_some() {
-            continue;
-        }
-        return tn.typ();
-    }
-    None
-}
-
+/// The error value that `bid` compares with a constant to branch.
+/// (Go: `binOpErrNil`.)
 fn bin_op_err_nil(
     prog: &Program,
     func: &Function,
@@ -93,47 +45,17 @@ fn bin_op_err_nil(
     if *bop != op {
         return None;
     }
-    let xt = value_type_of(prog, func, *x);
-    let yt = value_type_of(prog, func, *y);
-    let x_err = cache.is_err_type(prog, xt);
-    let y_err = cache.is_err_type(prog, yt);
-    let x_nil = is_nil_const(prog, func, SsaValue::new(*x));
-    let y_nil = is_nil_const(prog, func, SsaValue::new(*y));
-    // Prefer typed-error vs nil (same as nilnesserr). Upstream also requires
-    // Implements on both sides; untyped-nil consts often fail that in guff.
-    // Hint lines come from the error *value* (gostaticanalysis/nilerr
-    // getValueLineNumbers), e.g. the `err := do()` assignment — not the `!=`.
-    match (x_err, y_nil, y_err, x_nil) {
-        (true, true, _, _) => Some(*x),
-        (_, _, true, true) => Some(*y),
+    for v in [*x, *y] {
+        if !cache.is_err_type(prog, value_type_of(prog, func, v)) {
+            return None;
+        }
+    }
+    match (x, y) {
+        (Value::Const(_), Value::Const(_)) => None,
+        (_, Value::Const(_)) => Some(*x), // err != nil or err == nil
+        (Value::Const(_), _) => Some(*y), // nil != err or nil == err
         _ => None,
     }
-}
-
-/// Is the function's `i`-th result an error?
-///
-/// Stands in for the type go/ssa would have given the returned constant.
-fn result_position_is_error(
-    prog: &Program,
-    func: &Function,
-    cache: &mut ErrTypeCache,
-    i: usize,
-) -> bool {
-    let Some(sig) = func.signature else {
-        return false;
-    };
-    let results = guff_types::signature::signature_results(&prog.type_arena, sig);
-    if guff_types::tuple::tuple_len(&prog.type_arena, results) <= i {
-        return false;
-    }
-    let Some(results) = results else {
-        return false;
-    };
-    let obj = guff_types::tuple::tuple_at(&prog.type_arena, results, i);
-    let Some(typ) = obj.typ(&prog.object_arena) else {
-        return false;
-    };
-    cache.is_err_type(prog, typ)
 }
 
 fn is_return_nil(
@@ -148,32 +70,17 @@ fn is_return_nil(
         return None;
     };
     let mut error_returns = 0;
-    for (i, &res) in results.iter().enumerate() {
-        let typ = value_type_of(prog, func, res);
-        // Upstream: `v, ok := res.(*ssa.Const); if !ok { return nil }` — the
-        // result itself, not what it flattens to. `return E(nil)` out of a
-        // func returning `error` (E a named error interface) is a ChangeType
-        // of the constant in go/ssa, so it is not "returns nil"; neither is a
-        // φ whose edges are all nil.
-        let is_nil = matches!(res, Value::Const(id) if prog.constants.get(id).is_nil());
-        let is_err = cache.is_err_type(prog, typ);
-        if is_err {
-            error_returns += 1;
-            if !is_nil {
-                return None;
-            }
-        } else if is_nil {
-            // go/ssa types the constant in `return nil, err` as `error`;
-            // guff sometimes leaves it untyped, so the value's own type cannot
-            // answer "is this the error result". Ask the *signature* instead
-            // of counting every nil, which is what this used to do — and which
-            // made `return nil, false` out of a function with no error result
-            // at all look like a swallowed error. jaeger's
-            // `internal/storage/elasticsearch/esclient/aggregation.go` returns
-            // `(*float64, bool)` six times over.
-            if result_position_is_error(prog, func, cache, i) {
-                error_returns += 1;
-            }
+    for &res in results {
+        if !cache.is_err_type(prog, value_type_of(prog, func, res)) {
+            continue;
+        }
+        error_returns += 1;
+        // The result itself, not what it flattens to: `return E(nil)` out of a
+        // func returning `error` (E a named error interface) is a ChangeType of
+        // the constant in go/ssa, so it is not "returns nil"; neither is a φ
+        // whose edges are all nil, nor the zero value of an error struct.
+        if !cache.is_nil_const(prog, res) {
+            return None;
         }
     }
     if error_returns == 0 {
@@ -258,111 +165,54 @@ fn uses_error_value(func: &Function, bid: BlockId, err_val: Value) -> bool {
     false
 }
 
-/// Position of an SSA value for line hints (gostaticanalysis/nilerr
-/// `getValueLineNumbers`). Peels `Extract` to the defining call/tuple.
-fn value_pos(prog: &Program, func: &Function, v: Value) -> guff::Pos {
-    // Upstream is one step, not a walk:
-    //
-    //     value := v
-    //     if extract, ok := value.(*ssa.Extract); ok { value = extract.Tuple }
-    //     pos := value.Pos()
-    //
-    // So the value's *own* position wins whenever it has one. That matters for
-    // an `err` captured by a closure: go/ssa loads it through a FreeVar and
-    // puts the identifier's position on the load, while peeling the load down
-    // to the FreeVar — which carries no position — printed "unknown", a word
-    // upstream has no way to produce.
-    {
-        let mut cur = v;
-        if let Value::Instr(iid) = cur {
-            if let InstrData::Extract(ex) = func.instrs.get(iid) {
-                cur = ex.tuple;
-            }
-        }
-        if let Value::Instr(iid) = cur {
-            let pos = func.pos(iid);
-            if pos.is_valid() {
-                return pos;
-            }
-        }
-    }
-
-    // guff's SSA does not always carry a position where go/ssa does. Peeling
-    // the value chain is a fallback for those, not the rule.
-    let mut cur = v;
-    for _ in 0..8 {
-        let Value::Instr(iid) = cur else {
-            break;
-        };
-        match func.instrs.get(iid) {
-            InstrData::Extract(ex) => cur = ex.tuple,
-            InstrData::ChangeType(ct) => cur = ct.x,
-            InstrData::UnOp(u) if u.op == Token::MUL => cur = u.x,
-            _ => break,
-        }
-    }
-    match cur {
-        Value::Instr(iid) => {
-            let pos = func.pos(iid);
-            if pos.is_valid() {
-                return pos;
-            }
-            // Alloc often carries the `err` Ident position when a Load has none.
-            if let InstrData::Alloc(_) = func.instrs.get(iid) {
-                return pos;
-            }
-            pos
-        }
-        Value::Param(pid) => {
-            let p = func.params.get(pid);
-            p.object
-                .map(|oid| guff::Pos(oid.pos(&prog.object_arena) as i64))
-                .unwrap_or(guff::NO_POS)
-        }
+/// `v.Pos()`, for a value of `func`.
+fn own_pos(prog: &Program, func: &Function, v: Value) -> guff::Pos {
+    let declared = |object: Option<guff_types::ObjectId>| {
+        object.map_or(guff::NO_POS, |o| guff::Pos(o.pos(&prog.object_arena) as i64))
+    };
+    match v {
+        Value::Instr(iid) => func.pos(iid),
+        Value::Param(pid) => declared(func.params.get(pid).object),
+        Value::Global(gid) => declared(prog.globals.get(gid).object),
+        // Where the captured variable is; it is a value of the function around.
+        Value::FreeVar(id) => func.parent.map_or(guff::NO_POS, |parent| {
+            own_pos(prog, prog.functions.get(parent), func.freevars.get(id).outer)
+        }),
         _ => guff::NO_POS,
     }
 }
 
-fn collect_value_lines(
+/// The lines `v` gets its value at. An edge that several φs share is there once
+/// for each of them, and only an `Extract` met for the first time stands for its
+/// call: upstream does not remove duplicates, `lines [12 12 15]` is its output.
+/// (Go: `getValueLineNumbers`, whose `seen` holds the names of the values.)
+fn value_lines(
     fset: &guff::position::FileSet,
     prog: &Program,
     func: &Function,
     v: Value,
-    seen: &mut HashMap<Value, ()>,
-    out: &mut Vec<i64>,
-) {
-    if seen.contains_key(&v) {
-        let pos = value_pos(prog, func, v);
-        if pos.is_valid() {
-            let p = fset.position(pos);
-            if p.is_valid() {
-                out.push(p.line);
-            }
-        }
-        return;
-    }
-    seen.insert(v, ());
-
-    if let Value::Instr(iid) = v {
-        if let InstrData::Phi(phi) = func.instrs.get(iid) {
-            for edge in &phi.edges {
-                if let Some(edge) = edge {
-                    collect_value_lines(fset, prog, func, *edge, seen, out);
+    seen: &mut HashSet<Value>,
+) -> Vec<i64> {
+    let line = |pos: guff::Pos| pos.is_valid().then(|| fset.position(pos).line);
+    let instr = match v {
+        Value::Instr(iid) => Some(func.instrs.get(iid)),
+        _ => None,
+    };
+    match instr {
+        Some(InstrData::Phi(phi)) => {
+            let mut lines = Vec::new();
+            for &edge in phi.edges.iter().flatten() {
+                if seen.insert(edge) {
+                    lines.extend(value_lines(fset, prog, func, edge, seen));
+                } else {
+                    lines.extend(line(own_pos(prog, func, edge)));
                 }
             }
-            out.sort_unstable();
-            out.dedup();
-            return;
+            lines.sort_unstable();
+            lines
         }
-    }
-
-    let pos = value_pos(prog, func, v);
-    if !pos.is_valid() {
-        return;
-    }
-    let p = fset.position(pos);
-    if p.is_valid() {
-        out.push(p.line);
+        Some(InstrData::Extract(e)) => line(own_pos(prog, func, e.tuple)).into_iter().collect(),
+        _ => line(own_pos(prog, func, v)).into_iter().collect(),
     }
 }
 
@@ -372,9 +222,7 @@ fn err_line_hint(
     func: &Function,
     err_val: Value,
 ) -> String {
-    let mut lines = Vec::new();
-    let mut seen = HashMap::new();
-    collect_value_lines(fset, prog, func, err_val, &mut seen, &mut lines);
+    let lines = value_lines(fset, prog, func, err_val, &mut HashSet::new());
     match lines.as_slice() {
         // Upstream builds this with `fmt.Sprintf("lines %v", errLines)` on a
         // `[]int`, and Go renders a slice space-separated: `lines [39 41]`.

@@ -499,21 +499,22 @@ impl<'a> Builder<'a> {
         let x = self.expr(&bin.x);
         let y = self.expr(&bin.y);
         let raw_typ = self.prog.info.types.get(&bin.id).map(|tv| tv.typ);
-        let typ = raw_typ
-            .map(|t| self.typ_type(t))
-            .unwrap_or_else(|| crate::program::value_type_of(self.prog, self.func(), x));
-        
-        let block = self.block.expect("no current block");
+        let typ = raw_typ.map(|t| self.typ_type(t));
         // go/ssa's `builder.binop` passes `e.OpPos` down to `emitArith`, which
         // calls `v.setPos(pos)`. Checks that report a BinOp map it back to the
         // BinaryExpr with `guff_analysis::call_node_starts`.
-        let id = crate::emit::emit_with_pos(self.func_mut(), block, InstrData::BinOp(crate::instr::BinOp {
-            op: bin.op,
-            x,
-            y,
-            typ,
-        }), bin.op_pos);
-        Value::Instr(id)
+        if matches!(
+            bin.op,
+            Token::EQL | Token::NEQ | Token::LSS | Token::LEQ | Token::GTR | Token::GEQ
+        ) {
+            let cmp = self.emit_compare(bin.op, x, y, bin.op_pos);
+            return match typ {
+                Some(t) => self.conv_comparison(cmp, t),
+                None => cmp,
+            };
+        }
+        let typ = typ.unwrap_or_else(|| self.type_of_value(x));
+        self.emit_arith(bin.op, x, y, typ, bin.op_pos)
     }
 
     /// If `v` is a package-level generic function and `id` has recorded type

@@ -73,7 +73,8 @@ pub(crate) struct Sources<'a> {
     writes: HashMap<ObjectId, Vec<(u32, Option<&'a Expr>)>>,
     /// The `nil`s of `case nil` in type switches.
     clause_nils: HashSet<u32>,
-    /// The operator of a comparison → its left operand.
+    /// The operator of a comparison → its left operand. For a switch with a tag,
+    /// the start of each case → the tag.
     compared: HashMap<u32, &'a Expr>,
 }
 
@@ -149,6 +150,13 @@ impl<'a> Sources<'a> {
                 start(x.op_pos, x.x.pos());
                 if matches!(x.op, Token::EQL | Token::NEQ) {
                     self.compared.insert(x.op_pos.0 as u32, &x.x);
+                }
+            }
+            NodeRef::SwitchStmt(x) => {
+                let Some(tag) = &x.tag else { return };
+                for clause in &x.body.list {
+                    let Stmt::CaseClause(cc) = clause else { continue };
+                    self.compared.extend(cc.list.iter().map(|e| (pos_of(e), tag)));
                 }
             }
             NodeRef::FuncType(x) => {
@@ -541,6 +549,13 @@ impl<'a> Sources<'a> {
             e = unparen(arg);
         }
         Some(e)
+    }
+
+    /// The left operand of the comparison at `pos` if the comparison boxes it, as
+    /// `T{} == err` does. The box has no expression of its own.
+    pub(crate) fn boxed_by_comparison(&self, pos: u32) -> Option<&'a Expr> {
+        let e = unparen(self.compared.get(&pos)?);
+        (!self.is_interface(e)).then_some(e)
     }
 
     fn is_interface(&self, e: &Expr) -> bool {
