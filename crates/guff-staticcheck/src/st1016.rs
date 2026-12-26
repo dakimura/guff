@@ -24,6 +24,7 @@ use guff::ast::Expr;
 use guff::node_mask;
 use guff::walk::NodeRef;
 use guff_analysis::code::is_generated_file_physically_at;
+use guff_analysis::passes::facts::generated;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
@@ -173,7 +174,8 @@ fn st1016_analyzer_impl() -> Analyzer {
         url: "https://staticcheck.dev/docs/checks/#ST1016",
         run: run as RunFn,
         run_despite_errors: false,
-        requires: vec![inspect::analyzer()],
+        // Asked once per method, so the fact rather than a scan each time.
+        requires: vec![inspect::analyzer(), generated::analyzer()],
         fact_types: vec![],
     }
 }
