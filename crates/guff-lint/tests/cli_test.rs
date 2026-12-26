@@ -77,6 +77,7 @@ fn partition_none_with_enable() {
         default: LinterDefault::None,
         enable: vec!["errcheck".into()],
         disable: vec![],
+        fast_only: false,
     };
     let (enabled, disabled) = partition_linters(&sel);
     assert_eq!(enabled, vec!["errcheck".to_string()]);

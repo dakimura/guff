@@ -765,8 +765,14 @@ impl IssueFilter {
             // the sort at the top of `apply`). Keying on the linter as well used
             // to let, say, errcheck and staticcheck's SA4017 both report the
             // same ignored call.
+            //
+            // One key per file, whichever separator names it: nolintlint's
+            // issues use `/` and every other linter's the native one, which
+            // differ on Windows.
             let mut seen = std::collections::HashSet::new();
-            issues.retain(|issue| seen.insert((issue.filename.clone(), issue.line)));
+            issues.retain(|issue| {
+                seen.insert((normalize_slashes(&issue.filename).into_owned(), issue.line))
+            });
         }
 
         // `MaxPerFileFromLinter`: a formatter reports every change of a file
@@ -2134,6 +2140,23 @@ mod tests {
         assert_eq!(kept[0].line, 7);
         assert_eq!(kept[1].line, 8);
         assert_eq!(kept[2].filename, "b.go");
+    }
+
+    /// On Windows nolintlint names a file with `/` and the others with `\`.
+    #[test]
+    fn uniq_by_line_takes_either_separator_for_one_file() {
+        let filter =
+            IssueFilter::from_config(&IssuesConfig::default(), &SeverityConfig::default());
+        let kept = filter.apply(
+            vec![
+                issue_at("errcheck", "C:\\m\\a.go", 13, "Error return value is not checked"),
+                issue_at("nolintlint", "C:/m/a.go", 13, "directive `//nolint:errcheck` is unused"),
+                issue_at("nolintlint", "C:/m/a.go", 14, "directive `//nolint:errcheck` is unused"),
+            ],
+            &[],
+        );
+        let kept: Vec<_> = kept.iter().map(|i| (i.from_linter.as_str(), i.line)).collect();
+        assert_eq!(kept, [("errcheck", 13), ("nolintlint", 14)]);
     }
 
     #[test]

@@ -191,14 +191,16 @@ a warning and that linter's defaults, where golangci-lint refuses to start.
 |-----|:----:|-------|
 | `version` | ✅ | `"2"` selects v2. |
 | `run.build-tags` | ✅ | |
-| `run.tests` | ✅ | |
+| `run.tests` | ✅ | Same as `--tests`. |
+| `run.allow-parallel-runners` / `allow-serial-runners` | ✅ | Nothing to do: guff takes no lock. The flags are accepted too. |
 | `run.go` | ✅ | Type-checker language version and gofumpt `-lang`. |
 | `run.timeout` | ✅ | No limit by default, like golangci-lint v2. |
 | `run.concurrency` | ✅ | Same as `-j`. |
 | `run.issues-exit-code` | ✅ | |
 | `run.modules-download-mode` | ✅ | Passed to go as `-mod=<mode>` (`mod` / `readonly` / `vendor`). |
 | `run.relative-path-mode` | ✅ | |
-| `linters.default` | ✅ | `standard` (5 linters), `fast` (46), `all`, `none`. |
+| `linters.default` | ✅ | `standard` (5 linters), `fast` (46), `all`, `none`. Anything else is refused. |
+| `linters.fast-only` | ✅ | Same as `--fast-only`. `--enable-only=a,b` also works as upstream: it replaces the lists and `formatters`, and keeps settings and exclusions. |
 | `linters.enable` / `disable` | ✅ | Old names are normalised (e.g. gosimple → staticcheck). |
 | `linters.settings.*` | ✅ | Per linter; gaps are in the notes of §1. Unknown keys are ignored without a warning. |
 | `linters.exclusions.paths` / `paths-except` | ✅ | |
@@ -216,7 +218,7 @@ a warning and that linter's defaults, where golangci-lint refuses to start.
 | `output.formats` | ✅ | See §3. Something other than a map, or a value that does not convert, is refused as upstream refuses it. |
 | `output.formats.text` / `.tab` options | ✅ | `print-linter-name`, `print-issued-lines` (text), `colors`. In a v1 file they are `output.print-*`. |
 | `output.sort-order` | ✅ | |
-| `output.path-mode` / `path-prefix` | ✅ | |
+| `output.path-mode` / `path-prefix` | ✅ | Same as `--path-mode` / `--path-prefix`. The prefix is not added to absolute paths. guff's flag also takes `rel`, which upstream refuses. |
 | `output.show-stats` | ✅ | |
 
 `guff migrate` moves the linters that became formatters in v2 (gci, gofmt,
