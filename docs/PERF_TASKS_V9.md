@@ -4638,7 +4638,32 @@ native の goimports は、module cache を探さないと決められないフ�
 
 **同一性**: 旧走査と新しい列挙を両方呼んで id の列を比べる一時ビルドを corpus 125 repo に流し、228,717 回の呼び出しで不一致は 0 でした。同じ実行で、standard の 5 linter（`uniq-by-line: false`）の出力 33.5 万行も main と一致しています。debug ビルドでは同じ比較を `debug_assert!` で毎回行います。単体テストは、`freeze`・`merge_wave`（2 wave）・patch の 3 経路です。
 
-**次の候補（未着手）**: nomad の `is_generated_bytes`（seed hit で CPU の約 5.6%、下調べの profile）。`code::is_generated` 系が呼ばれるたびに、ファイル全体を行ごとに調べ直している可能性があります。
+**次の候補**（V9-129 で完了）: nomad の `is_generated_bytes`（seed hit で CPU の約 5.6%、下調べの profile）。`code::is_generated` 系が呼ばれるたびに、ファイル全体を行ごとに調べ直している可能性があります。
+
+### V9-129 — 生成ファイルの判定で、メソッドごとにファイル全体を走査しない（**完了 / 2026-12-27。nomad の repo config・seed hit で instructions −6.3%、CPU −4.6%**）
+
+ST1016 は、レシーバのあるメソッドごとに「このファイルは生成されたものか」を聞きます。`generated` fact を `requires` していなかったので、そのたびにファイル全体を行ごとに走査していました。nomad の `structs.go`（301 KB、メソッド 366 個）だけで約 110 MB を読む計算です。profile では、nomad の CPU の 6.2% が `is_generated_bytes` で、うち 6.0% が ST1016 経由でした。
+
+**直し方**
+
+- ST1016 が、上流の `code.IsGenerated` と同じく `generated` の fact を引きます。走査は package ごとに 1 回です。
+- 走査そのものは、行に分けず、`// Code generated ` と `// Created by cgo - DO NOT EDIT` を `memmem` で探します。行頭にある一致だけを判定します。指摘のたびに走査する他の check にも効きます。
+- 行の判定を、メモリ上の版とディスクから読む版で共有しました（`classify_line`）。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。repo config・`--no-cache`・保存済みの seed を使う run）:
+
+| repo | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| nomad | 37.40G → 35.05G（−6.3%） | −4.8% | 3.84s → 3.67s | 0.70s → 0.69s（−2%） | −0.2% |
+| podman | 18.00G → 17.82G（−1.0%） | −0.8% | −0.6% | 0.0% | −0.5% |
+| gitea | 82.28G → 81.79G（−0.6%） | −0.6% | −0.6% | −0.8% | +0.2% |
+| prometheus | 51.84G → 51.73G（−0.2%） | −0.6% | −3.1% | −5.8% | +0.1% |
+
+prometheus の CPU と wall は、instructions の差から見て揺れの範囲です。効くのは ST1016 が有効で、メソッドの多い大きなファイルがある repo です。
+
+**同一性**: 旧実装と新実装を corpus と GOROOT の `.go` 308,364 本（うち生成 57,574 本）に直接かけて、差は 0 でした。staticcheck の全 check・unused・ineffassign を `generated: disable`・`uniq-by-line: false` で有効にした出力も、25 repo で main と一致しています。単体テストは、手で選んだ 25 形と、断片を乱数でつないだ 20 万件を、1 行ずつ見る参照実装と比べます。
+
+**ついでに上流に揃えた形**: ヘッダが改行の無い最終行にあって `\r` で終わるファイルを、保持バイトの版だけが「生成」と判定していました。golangci-lint 2.16.0 は「生成ではない」とします（ST1016 で確認）。prefix と suffix の間が UTF-8 でないヘッダは、上流のソースと同じく「生成」にしました。こちらは上流でも guff でも型エラーになるので、出力では確かめられません。
 
 ## 4. 次のセッションへの引き継ぎ
 
