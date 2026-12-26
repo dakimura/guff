@@ -41337,3 +41337,16 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **速度**: loki・gitea・prometheus・k9s の命令数は、既定ルールと各 repo の config で ±0.5% 以内。全ルール有効では +0.9〜2.5%（go/printer での描画と `Obj` の解決）、実時間は同等以下。
 - **golden**: `revive-visitors`・`-go121`・`-default-rules`・`-args`・`-fix`・`-objects`・`-objects-go120`・`-length`・`-names`・`-names-regex`。
 - **対象外**: `atomic` と、`package-naming` が報告するファイルは上流が実行ごとに変わる。型検査に失敗する package の `time-equal` は揃えない（§6）。
+
+### 2026-12-27 — 設定ファイルの値を viper・mapstructure と同じ規則で読む。timeout の既定を無しにする
+- **症状**: golangci-lint が受け付ける設定で guff が exit 3 になり、1 件も lint しなかった。`run.go: 1.26`（引用符なし）、`run.timeout: 0`、`enable: errcheck`、`tests: 0`、`max-same-issues: "0"` など。`linters.settings.<linter>` の中では、値が 1 つでもこの形だとその linter の設定が全部既定に戻っていた。
+- **原因**: 上流は viper（v1.12.0）が mapstructure（mitchellh v1.5.0）を `WeaklyTypedInput` で呼び、フィールドの Go の型に合わせて変換する。guff は serde が YAML の型だけで判断していた。`crates/guff-lint/src/weak.rs` に mapstructure の `decode*` を serde の `Deserializer` として移植し、設定全体・linter 設定・formatter 設定をそこに通した。
+  - 文字列 → `[]string` は `,` で分割する（空白は残る）。`""` は空リスト。1 個の値・1 個の map はリストに包む。null のキーは無いものとして扱う。float → 文字列は指数なしの最短表記（`1.20` は `1.2`）。
+  - 型が `any` の値（`gosec.config`、revive の `arguments`、`gocritic.settings`、`govet.settings`）は変換しない。
+- **キー**: 設定全体を viper の `AllSettings`（`viper_settings`、gosec 用に移植済みだったもの）に通した。大文字小文字を区別せず、`run.tests: false` のような `.` 区切りも、文字列でないキー（depguard の `2024:`）も読む。リストの中の map のキーは viper が触らないので、mapstructure と同じく decode 時に大文字小文字を無視してフィールドに当てる。`<<: *anchor` は入れ子も含めて展開する（serde_yaml は自動では展開しない）。上流に無い別名 `exclusions.preset` は外した。
+- **goimports**: `local-prefixes` の要素を trim せず、空の要素も残す（`"a,"` は全ての import を local とみなす）。
+- **timeout**: 2.16.0 の既定は無制限（v1 は 1m）。guff は 1 分で exit 4 にしていた。文字列は `time.ParseDuration` の移植で読み、数値はナノ秒、0 以下は無制限。`--timeout` は設定値を、読む前に置き換える。
+- **`run.issues-exit-code`**: 設定ファイルの値を読んでいなかった（フラグの既定 1 が常に勝っていた）。
+- **測定**（2.16.0）: 手書きの設定 164 種で終了コードと出力を比べた。修正後に残る差は下の「残差」だけ。golden 全 706 case の config を機械的に弱い書き方へ変換（bool・数値を文字列に、文字列のリストを `,` 区切りに、要素 1 個のリストを map に、キーを大文字に）して guff で走らせ、元の config と同じ結果になった。例外は `gomodguard` の 1 case で、キーに `.` を含む map を `.` で分割する viper の規則により、上流でも結果が消える。
+- **golden**: `config-weak-types`。
+- **残差**: (1) `output.formats.text` の `print-linter-name`・`print-issued-lines` は、型に関係なく読んでいない（main からある）。(2) `output.formats` が map でないとき、上流は起動を拒み、guff は続ける。`linters.settings`・`formatters.settings` の中に変換できない値（`check-blank: yes` など）があるときも上流は拒み、guff は警告して既定値で続ける。(2b) 不正な `run.timeout` を `guff linters`・`guff fmt` は指摘しない。(2c) misspell の v1 の別名 `ignore-words` を読む。(3) `min-complexity: -1` のような負の数は、その linter の設定を既定に戻す（警告あり）。

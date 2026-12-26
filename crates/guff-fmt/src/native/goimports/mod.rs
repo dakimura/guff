@@ -895,10 +895,8 @@ fn pos_gci_end(file: &guff::File, pos: Pos, src_len: usize) -> usize {
 pub(crate) fn import_group(local_prefix: &str, import_path: &str) -> i32 {
     if !local_prefix.is_empty() {
         for p in local_prefix.split(',') {
-            let p = p.trim();
-            if p.is_empty() {
-                continue;
-            }
+            // As upstream: a blank after the comma is part of the prefix, and
+            // the empty one in `a,` is a prefix of everything.
             if import_path.starts_with(p) || p.trim_end_matches('/') == import_path {
                 return 3;
             }

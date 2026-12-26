@@ -338,7 +338,7 @@ pub struct ReviveDirectiveSetting {
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct ReviveRuleSetting {
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::weak::any_list")]
     pub arguments: Vec<serde_yaml::Value>,
     #[serde(default)]
     pub disabled: bool,
@@ -585,11 +585,11 @@ pub struct WslSettings {
 /// scalar is split on `,` first, as golangci's `StringToSliceHookFunc(",")`.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct SpancheckSettings {
-    #[serde(default, deserialize_with = "comma_string_or_seq")]
+    #[serde(default, deserialize_with = "string_or_seq")]
     pub checks: Vec<String>,
-    #[serde(default, rename = "ignore-check-signatures", deserialize_with = "comma_string_or_seq")]
+    #[serde(default, rename = "ignore-check-signatures", deserialize_with = "string_or_seq")]
     pub ignore_check_signatures: Vec<String>,
-    #[serde(default, rename = "extra-start-span-signatures", deserialize_with = "comma_string_or_seq")]
+    #[serde(default, rename = "extra-start-span-signatures", deserialize_with = "string_or_seq")]
     pub extra_start_span_signatures: Vec<String>,
 }
 
@@ -1182,29 +1182,8 @@ pub struct NilnilSettings {
     pub detect_opposite: bool,
     /// A scalar is split on `,` first (golangci-lint's decode hook
     /// `StringToSliceHookFunc(",")`), which only shows in the error text.
-    #[serde(default, rename = "checked-types", deserialize_with = "comma_string_or_seq")]
+    #[serde(default, rename = "checked-types", deserialize_with = "string_or_seq")]
     pub checked_types: Vec<String>,
-}
-
-/// `string_or_seq`, except that a scalar is split on `,` the way
-/// golangci-lint's `mapstructure.StringToSliceHookFunc(",")` does
-/// (`strings.Split`, and `""` is the empty list).
-fn comma_string_or_seq<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum OneOrMany {
-        One(String),
-        Many(Vec<Option<String>>),
-    }
-    Ok(match Option::<OneOrMany>::deserialize(deserializer)? {
-        None => Vec::new(),
-        Some(OneOrMany::One(s)) if s.is_empty() => Vec::new(),
-        Some(OneOrMany::One(s)) => s.split(',').map(str::to_owned).collect(),
-        Some(OneOrMany::Many(v)) => v.into_iter().map(Option::unwrap_or_default).collect(),
-    })
 }
 
 impl NilnilSettings {
@@ -1248,9 +1227,9 @@ impl NilnilSettings {
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct ProtogetterSettings {
     /// A scalar is split on `,` (golangci-lint's `StringToSliceHookFunc(",")`).
-    #[serde(default, rename = "skip-generated-by", deserialize_with = "comma_string_or_seq")]
+    #[serde(default, rename = "skip-generated-by", deserialize_with = "string_or_seq")]
     pub skip_generated_by: Vec<String>,
-    #[serde(default, rename = "skip-files", deserialize_with = "comma_string_or_seq")]
+    #[serde(default, rename = "skip-files", deserialize_with = "string_or_seq")]
     pub skip_files: Vec<String>,
     #[serde(default, rename = "skip-any-generated")]
     pub skip_any_generated: bool,
@@ -1438,11 +1417,29 @@ pub struct GocriticSettings {
 }
 
 /// One `forbidigo.forbid` entry (string or `{pattern,msg,pkg}`).
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForbidigoForbidEntry {
     Pattern(String),
     Struct(ForbidigoPatternSettings),
+}
+
+/// Not a `[]string`, so one pattern is not split at its commas.
+fn forbidigo_entries<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<ForbidigoForbidEntry>, D::Error> {
+    let list = crate::weak::any_list(deserializer)?;
+    list.into_iter().map(crate::weak::from_value).collect::<Result<_, _>>().map_err(serde::de::Error::custom)
+}
+
+impl<'de> Deserialize<'de> for ForbidigoForbidEntry {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match serde_yaml::Value::deserialize(deserializer)? {
+            serde_yaml::Value::String(s) => Self::Pattern(s),
+            other => Self::Struct(
+                crate::weak::from_value(other).map_err(serde::de::Error::custom)?,
+            ),
+        })
+    }
 }
 
 /// `linters.settings.forbidigo.forbid[]` struct form.
@@ -1459,7 +1456,7 @@ pub struct ForbidigoPatternSettings {
 /// `linters.settings.forbidigo` / `linters-settings.forbidigo`.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct ForbidigoSettings {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "forbidigo_entries")]
     pub forbid: Vec<ForbidigoForbidEntry>,
     /// When absent, golangci default is `true`.
     #[serde(default, rename = "exclude-godoc-examples")]
@@ -2292,7 +2289,7 @@ pub struct GosecSettings {
 /// there: a path that is both a value and the parent of another
 /// (`G104.fmt: [F]` beside `G104.fmt.x: [G]`), and keys that differ only in
 /// case when none of them is lower-case. Here the parent and the last one win.
-fn viper_settings(map: &serde_yaml::Mapping) -> serde_yaml::Mapping {
+pub(crate) fn viper_settings(map: &serde_yaml::Mapping) -> serde_yaml::Mapping {
     let source = viper_lower_keys(map);
     let mut keys = std::collections::BTreeSet::new();
     viper_leaf_keys(&source, "", &mut keys);
@@ -2311,11 +2308,16 @@ fn viper_settings(map: &serde_yaml::Mapping) -> serde_yaml::Mapping {
 fn viper_lower_keys(map: &serde_yaml::Mapping) -> serde_yaml::Mapping {
     let mut out = serde_yaml::Mapping::new();
     for (key, value) in map {
-        let Some(key) = key.as_str() else {
-            continue;
+        // `cast.ToStringMap`, which unlike the decoder spells a bool out.
+        let key = match key {
+            serde_yaml::Value::Bool(b) => b.to_string(),
+            other => match crate::weak::from_value::<String>(other.clone()) {
+                Ok(key) => key,
+                Err(_) => continue,
+            },
         };
         let lower = key.to_lowercase();
-        if lower == key && out.contains_key(key) {
+        if lower == key && out.contains_key(key.as_str()) {
             continue;
         }
         let value = match value {
@@ -2721,7 +2723,7 @@ where
         if empty {
             continue;
         }
-        let rule: DepguardRuleSetting = serde_yaml::from_value(value).map_err(D::Error::custom)?;
+        let rule: DepguardRuleSetting = crate::weak::from_value(value).map_err(D::Error::custom)?;
         out.insert(name.to_lowercase(), rule);
     }
     Ok(out)
@@ -2795,7 +2797,7 @@ fn parse_settings<T: serde::de::DeserializeOwned>(
     name: &str,
     value: &serde_yaml::Value,
 ) -> Option<T> {
-    match serde_yaml::from_value::<T>(value.clone()) {
+    match crate::weak::from_value::<T>(value.clone()) {
         Ok(parsed) => Some(parsed),
         Err(err) => {
             eprintln!(
@@ -2845,34 +2847,6 @@ fn gocritic_param_bool(settings: &serde_yaml::Value, check: &str, param: &str) -
     v.as_bool().or_else(|| v.as_str()?.trim().parse().ok())
 }
 
-/// Accept either a bare string or a list of strings, and tolerate `null`
-/// wherever a string could stand.
-///
-/// golangci-lint decodes its config with mapstructure's `WeaklyTypedInput`, so
-/// `ignore-string-values: foo.+` and `ignore-string-values: [foo.+]` are the
-/// same config there. Without this, the scalar form fails to deserialize and
-/// (via [`parse_settings`]) discards *every* setting for that linter — the
-/// visible symptom is unrelated options like `ignore-calls` reverting to their
-/// defaults.
-///
-/// The `null` cases are the same failure with a different cause. A list item
-/// written as a bare `-` decodes to YAML null, which Go turns into `""`; the
-/// rejected element used to take the whole settings block down with it.
-/// cosmos-sdk v0.55.0 has one:
-///
-/// ```yaml
-/// gosec:
-///   excludes:
-///     - G101
-///     - G107
-///     - G118
-///     -
-///     - G404
-/// ```
-///
-/// guff dropped `linters.settings.gosec` entirely and reported every excluded
-/// rule. An empty entry matches no rule id, which is exactly what upstream does
-/// with it.
 /// [`string_or_seq`] for a key whose absence means something (a default
 /// list the value replaces).
 pub(crate) fn opt_string_or_seq<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
@@ -2882,25 +2856,18 @@ where
     string_or_seq(deserializer).map(Some)
 }
 
+/// A `[]string` as mapstructure decodes it ([`crate::weak`]), also for a caller
+/// that deserializes the block with plain serde.
+///
+/// `ignore-string-values: foo.+` and `ignore-string-values: [foo.+]` are the
+/// same config, a scalar is split at `,`, and a list item written as a bare
+/// `-` is `""` (cosmos-sdk v0.55.0 has one under `gosec.excludes`).
 pub(crate) fn string_or_seq<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    use serde::Deserialize as _;
-
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum OneOrMany {
-        One(String),
-        Many(Vec<Option<String>>),
-    }
-
-    Ok(match Option::<OneOrMany>::deserialize(deserializer)? {
-        // `excludes:` with nothing under it is an empty list, not an error.
-        None => Vec::new(),
-        Some(OneOrMany::One(s)) => vec![s],
-        Some(OneOrMany::Many(v)) => v.into_iter().map(Option::unwrap_or_default).collect(),
-    })
+    let value = serde_yaml::Value::deserialize(deserializer)?;
+    crate::weak::from_value(value).map_err(serde::de::Error::custom)
 }
 
 impl LinterSettings {
@@ -3378,7 +3345,7 @@ impl LinterSettings {
                     let Some(name) = key.as_str() else {
                         continue;
                     };
-                    match serde_yaml::from_value::<CustomLinterConfig>(val.clone()) {
+                    match crate::weak::from_value::<CustomLinterConfig>(val.clone()) {
                         Ok(cfg) => {
                             out.custom.insert(name.to_string(), cfg);
                         }
@@ -4319,26 +4286,18 @@ fn exhaustive_check_seq<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error
 where
     D: serde::Deserializer<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum OneOrMany {
-        One(String),
-        Many(Vec<Option<String>>),
-    }
-    Ok(match Option::<OneOrMany>::deserialize(deserializer)? {
-        None => Vec::new(),
-        Some(OneOrMany::One(s)) if s.is_empty() => Vec::new(),
-        Some(OneOrMany::One(s)) => s.split(',').map(str::to_owned).collect(),
-        Some(OneOrMany::Many(v)) => v
-            .into_iter()
-            .enumerate()
-            .map(|(i, s)| match s {
-                Some(s) => s,
-                None if i == 0 => "switch".to_owned(),
-                None => String::new(),
-            })
-            .collect(),
-    })
+    let value = serde_yaml::Value::deserialize(deserializer)?;
+    let list: Vec<Option<String>> =
+        crate::weak::from_value(value).map_err(serde::de::Error::custom)?;
+    Ok(list
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| match s {
+            Some(s) => s,
+            None if i == 0 => "switch".to_owned(),
+            None => String::new(),
+        })
+        .collect())
 }
 
 /// exhaustive v0.18.0 `parseSyntaxElements`: the `-check` flag value as
@@ -5009,57 +4968,42 @@ impl BidichkSettings {
 ///   local_replace_directives: true
 /// ```
 fn merge_gomodguard_v1(out: &mut GomodguardSettings, value: &serde_yaml::Value) {
-    let Some(map) = value.as_mapping() else {
+    let Some(blocked) = value.get("blocked").and_then(|v| v.as_mapping()) else {
         return;
     };
-    if let Some(blocked) = map
-        .get(serde_yaml::Value::String("blocked".into()))
-        .and_then(|v| v.as_mapping())
-    {
-        if let Some(modules) = blocked
-            .get(serde_yaml::Value::String("modules".into()))
-            .and_then(|v| v.as_sequence())
-        {
-            for entry in modules {
-                if let Some(entry_map) = entry.as_mapping() {
-                    for (k, v) in entry_map {
-                        let Some(name) = k.as_str() else {
-                            continue;
-                        };
-                        let entry_body = v.as_mapping();
-                        let reason = entry_body
-                            .and_then(|m| {
-                                m.get(serde_yaml::Value::String("reason".into()))
-                                    .and_then(|r| r.as_str())
-                            })
-                            .unwrap_or("")
-                            .to_string();
-                        let recommendations = entry_body
-                            .and_then(|m| {
-                                m.get(serde_yaml::Value::String("recommendations".into()))
-                                    .and_then(|r| r.as_sequence())
-                            })
-                            .map(|seq| {
-                                seq.iter()
-                                    .filter_map(|r| r.as_str().map(str::to_string))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        out.blocked_modules.push(guff_import::BlockedModule {
-                            module: name.to_string(),
-                            recommendations,
-                            reason,
-                        });
-                    }
-                }
-            }
+    let modules: Vec<serde_yaml::Mapping> =
+        crate::weak::get(blocked, "modules").unwrap_or_default();
+    for (name, body) in modules.iter().flatten() {
+        let Some(name) = name.as_str() else {
+            continue;
+        };
+        match crate::weak::from_value::<GomodguardBlocked>(body.clone()) {
+            Ok(body) => out.blocked_modules.push(body.into_module(name.to_string())),
+            Err(e) => eprintln!("guff: ignoring the gomodguard entry for {name} ({e})"),
         }
-        if let Some(v) = blocked.get(serde_yaml::Value::String(
-            "local_replace_directives".into(),
-        )) {
-            if let Some(b) = v.as_bool() {
-                out.local_replace_directives = b;
-            }
+    }
+    if let Some(b) = crate::weak::get(blocked, "local_replace_directives") {
+        out.local_replace_directives = b;
+    }
+}
+
+/// `config.GoModGuardModule` and `config.GoModGuardv2Blocked`.
+#[derive(Default, Deserialize)]
+struct GomodguardBlocked {
+    #[serde(default)]
+    module: Option<String>,
+    #[serde(default)]
+    recommendations: Vec<String>,
+    #[serde(default)]
+    reason: String,
+}
+
+impl GomodguardBlocked {
+    fn into_module(self, module: String) -> guff_import::BlockedModule {
+        guff_import::BlockedModule {
+            module,
+            recommendations: self.recommendations,
+            reason: self.reason,
         }
     }
 }
@@ -5077,46 +5021,13 @@ fn merge_gomodguard_v2(out: &mut GomodguardSettings, value: &serde_yaml::Value) 
     let Some(map) = value.as_mapping() else {
         return;
     };
-    if let Some(v) = map.get(serde_yaml::Value::String(
-        "local-replace-directives".into(),
-    )) {
-        if let Some(b) = v.as_bool() {
-            out.local_replace_directives = b;
-        }
+    if let Some(b) = crate::weak::get(map, "local-replace-directives") {
+        out.local_replace_directives = b;
     }
-    if let Some(blocked) = map
-        .get(serde_yaml::Value::String("blocked".into()))
-        .and_then(|v| v.as_sequence())
-    {
-        for entry in blocked {
-            let Some(entry_map) = entry.as_mapping() else {
-                continue;
-            };
-            let Some(module) = entry_map
-                .get(serde_yaml::Value::String("module".into()))
-                .and_then(|v| v.as_str())
-            else {
-                continue;
-            };
-            let reason = entry_map
-                .get(serde_yaml::Value::String("reason".into()))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let recommendations = entry_map
-                .get(serde_yaml::Value::String("recommendations".into()))
-                .and_then(|v| v.as_sequence())
-                .map(|seq| {
-                    seq.iter()
-                        .filter_map(|r| r.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default();
-            out.blocked_modules.push(guff_import::BlockedModule {
-                module: module.to_string(),
-                recommendations,
-                reason,
-            });
+    let blocked: Vec<GomodguardBlocked> = crate::weak::get(map, "blocked").unwrap_or_default();
+    for mut entry in blocked {
+        if let Some(module) = entry.module.take() {
+            out.blocked_modules.push(entry.into_module(module));
         }
     }
 }

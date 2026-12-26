@@ -141,9 +141,74 @@ fn cli_linters_respects_preset_none_and_enable() {
 }
 
 #[test]
-fn parse_default_timeout() {
-    let d = parse_go_duration(DEFAULT_TIMEOUT).unwrap();
-    assert_eq!(d.as_secs(), 60);
+fn there_is_no_timeout_by_default() {
+    assert!(parse_go_duration(DEFAULT_TIMEOUT).unwrap().is_zero());
+}
+
+/// `run.timeout` and `run.issues-exit-code`: the values a config can hold and
+/// the flags that replace them. Exit codes measured with golangci-lint 2.16.0.
+#[test]
+fn run_section_timeout_and_exit_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("go.mod"), "module x\n\ngo 1.24\n").unwrap();
+    std::fs::write(
+        dir.join("a.go"),
+        "package x\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"a\")\n}\n",
+    )
+    .unwrap();
+    let cases: &[(&str, &[&str], i32)] = &[
+        // Zero and less is no timeout, and a number is in nanoseconds.
+        ("timeout: 0", &[], 1),
+        ("timeout: -1s", &[], 1),
+        ("timeout: \"-0\"", &[], 1),
+        ("timeout: .5h", &[], 1),
+        ("timeout: 1e15", &[], 1),
+        ("timeout: ~", &[], 1),
+        ("timeout: false", &[], 1),
+        ("timeout: 1ns", &[], 4),
+        ("timeout: 5", &[], 4),
+        ("timeout: true", &[], 4),
+        ("timeout: \"5\"", &[], 3),
+        ("timeout: \"\"", &[], 3),
+        ("timeout: [1m]", &[], 3),
+        // The flag replaces the value before anything reads it.
+        ("timeout: 1ns", &["--timeout=0"], 1),
+        ("timeout: \"5\"", &["--timeout=1h"], 1),
+        ("timeout: [1m]", &["--timeout=1h"], 1),
+        ("tests: true", &["--timeout=-1s"], 1),
+        ("tests: true", &["--timeout=5"], 3),
+        ("tests: true", &["--timeout= 5m"], 3),
+        ("issues-exit-code: 0", &[], 0),
+        ("issues-exit-code: 7", &[], 7),
+        ("issues-exit-code: \"0x7\"", &[], 7),
+        ("issues-exit-code: 300", &[], 44),
+        ("issues-exit-code: ~", &[], 1),
+        ("issues-exit-code: 7", &["--issues-exit-code=2"], 2),
+        ("issues-exit-code: 7", &["--issues-exit-code=1"], 1),
+    ];
+    for (run, flags, want) in cases {
+        std::fs::write(
+            dir.join(".golangci.yml"),
+            format!("version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\nrun:\n  {run}\n"),
+        )
+        .unwrap();
+        let out = Command::new(bin())
+            .args(["run", "--no-cache"])
+            .args(*flags)
+            .current_dir(dir)
+            .output()
+            .expect("spawn");
+        assert_eq!(
+            out.status.code(),
+            Some(*want),
+            "{run} {flags:?} stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if *want == 4 {
+            assert!(String::from_utf8_lossy(&out.stderr).contains("Timeout exceeded"));
+        }
+    }
 }
 
 #[test]

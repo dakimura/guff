@@ -72,9 +72,8 @@ impl Goimports {
             .local_prefixes
             .iter()
             .map(|s| s.as_str())
-            .filter(|s| !s.is_empty())
             .collect();
-        if !locals.is_empty() {
+        if locals.iter().any(|s| !s.is_empty()) || locals.len() > 1 {
             cmd.arg("-local").arg(locals.join(","));
         }
         cmd
@@ -269,14 +268,13 @@ impl Formatter for Goimports {
             .local_prefixes
             .iter()
             .map(|s| s.as_str())
-            .filter(|s| !s.is_empty())
             .collect();
         // Batch `-l` reads each file from disk and infers `-srcdir` from its own
         // location, matching the per-file `-srcdir <path>` module resolution.
         crate::runner::batch_list(files, || {
             let mut c = Command::new(bin);
             c.arg("-l");
-            if !locals.is_empty() {
+            if locals.iter().any(|s| !s.is_empty()) || locals.len() > 1 {
                 c.arg("-local").arg(locals.join(","));
             }
             c

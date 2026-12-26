@@ -182,13 +182,18 @@ tree. v1 configs are converted with `guff migrate`. 52 real-world v2 configs
 from open-source projects are parsed in CI
 (`crates/guff-lint/tests/testdata/config_corpus/`).
 
+Values are converted to the type of the key the way golangci-lint does it: `go: 1.26`,
+`timeout: 0`, `tests: "false"` and `enable: errcheck,godot` all work. Keys are
+case-insensitive. A value under `linters.settings` that cannot be converted is
+a warning and that linter's defaults, where golangci-lint refuses to start.
+
 | key | guff | notes |
 |-----|:----:|-------|
 | `version` | ✅ | `"2"` selects v2. |
 | `run.build-tags` | ✅ | |
 | `run.tests` | ✅ | |
 | `run.go` | ✅ | Type-checker language version and gofumpt `-lang`. |
-| `run.timeout` | ✅ | |
+| `run.timeout` | ✅ | No limit by default, like golangci-lint v2. |
 | `run.concurrency` | ✅ | Same as `-j`. |
 | `run.issues-exit-code` | ✅ | |
 | `run.modules-download-mode` | ✅ | Passed to go as `-mod=<mode>` (`mod` / `readonly` / `vendor`). |

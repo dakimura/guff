@@ -155,9 +155,10 @@ struct RunArgs {
     #[arg(long = "max-same-issues", value_name = "N")]
     max_same_issues: Option<i32>,
 
-    /// Exit code when at least one issue is found (default: 1).
-    #[arg(long, default_value_t = 1)]
-    issues_exit_code: i32,
+    /// Exit code when at least one issue is found.
+    /// Default: config `run.issues-exit-code`, else 1.
+    #[arg(long)]
+    issues_exit_code: Option<i32>,
 
     /// Build tags passed to `go list` (repeatable; merged with `run.build-tags`).
     #[arg(long = "build-tags")]
@@ -169,7 +170,7 @@ struct RunArgs {
     modules_download_mode: Option<String>,
 
     /// Timeout for the whole run (Go duration: `1m`, `5m`, `30s`). `0` disables.
-    /// Default: config `run.timeout`, else `1m`.
+    /// Default: config `run.timeout`, else none.
     #[arg(long)]
     timeout: Option<String>,
 
@@ -286,7 +287,7 @@ pub fn main() -> ExitCode {
         Commands::Run(args) => match run_cmd(args, startup) {
             Ok(code) => ExitCode::from(code as u8),
             Err(err @ RunError::Timeout) => {
-                eprintln!("guff: {err}");
+                eprintln!("level=error msg=\"{err}\"");
                 ExitCode::from(EXIT_TIMEOUT as u8)
             }
             Err(RunError::Failure(msg, code)) => {
@@ -610,7 +611,7 @@ fn run_cmd(args: RunArgs, startup: Instant) -> Result<i32, RunError> {
         patterns,
         analyzers,
         sequential,
-        issues_exit_code: args.issues_exit_code,
+        issues_exit_code: args.issues_exit_code.or(loaded.issues_exit_code).unwrap_or(1),
         build_tags,
         modules_download_mode: loaded.modules_download_mode,
         tests: loaded.tests,
@@ -789,13 +790,23 @@ fn resolve_format_paths(patterns: &[String]) -> Vec<PathBuf> {
     out
 }
 
-/// Resolve timeout: CLI > config > default `1m`. `0` disables.
+/// Resolve timeout: CLI > config > default (none). Zero and less disable it.
 fn resolve_timeout(
     cli: Option<&str>,
     config: Option<&str>,
 ) -> Result<Option<Duration>, RunError> {
-    let raw = cli.or(config).unwrap_or(DEFAULT_TIMEOUT);
-    let d = parse_go_duration(raw).map_err(|e| RunError::Message(format!("invalid --timeout: {e}")))?;
+    // The flag replaces the config value before anything decodes that one.
+    let d = match (cli, config) {
+        (Some(raw), _) => parse_go_duration(raw).map_err(|_| {
+            RunError::Message(format!(
+                "invalid argument {} for \"--timeout\" flag: must be a duration like \"30s\" or \"5m\"",
+                guff_gostd::strconv::quote(raw)
+            ))
+        })?,
+        (None, raw) => parse_go_duration(raw.unwrap_or(DEFAULT_TIMEOUT)).map_err(|e| {
+            RunError::Message(format!("invalid config: error decoding 'run.timeout': {e}"))
+        })?,
+    };
     if d.is_zero() {
         Ok(None)
     } else {
@@ -816,6 +827,7 @@ struct LoadedRun {
     /// Canonical fingerprint of the raw linter-settings YAML (cache salt).
     settings_fingerprint: String,
     timeout: Option<String>,
+    issues_exit_code: Option<i32>,
     concurrency: Option<usize>,
     /// Empty means "use CLI/TTY default" ([`default_stdout_format`]).
     out_formats: Vec<OutputSpec>,
@@ -1170,6 +1182,7 @@ fn load_run_config(
         tests: run.tests.unwrap_or(true),
         linter_settings,
         timeout: run.timeout,
+        issues_exit_code: run.issues_exit_code,
         concurrency: run.concurrency.map(|n| n.max(0) as usize),
         out_formats,
         printer,

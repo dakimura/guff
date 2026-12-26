@@ -21,6 +21,7 @@ mod settings;
 mod sort_results;
 mod typecheck;
 mod watch;
+mod weak;
 
 pub use config::{
     backup_path, config_search_paths, discover_config, discover_config_for_args, expand_config_path,
@@ -147,8 +148,8 @@ pub const EXIT_FAILURE: i32 = 3;
 /// `internal/go/cache.initDefaultCache` cannot locate a cache directory.
 pub const EXIT_LOG_FATAL: i32 = 1;
 
-/// Default `run.timeout` when neither CLI nor config set one (golangci-lint default).
-pub const DEFAULT_TIMEOUT: &str = "1m";
+/// Default `run.timeout`: none, like golangci-lint v2 (v1's was `1m`).
+pub const DEFAULT_TIMEOUT: &str = "0";
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
@@ -460,7 +461,7 @@ impl LintOptions {
             settings_fingerprint: String::new(),
             filter: IssueFilter::default(),
             settings: std::sync::Arc::new(SettingsBag::default()),
-            timeout: Some(Duration::from_secs(60)),
+            timeout: None,
             concurrency: None,
             out_formats: vec![OutputSpec::new(OutputFormatKind::Text)],
             printer: PrinterOptions::default(),
@@ -1926,7 +1927,7 @@ impl std::fmt::Display for RunError {
             Self::Config(e) => write!(f, "{e}"),
             Self::Timeout => write!(
                 f,
-                "timeout exceeded: try increasing it by passing --timeout option"
+                "Timeout exceeded: try increasing it by passing --timeout option"
             ),
             Self::Message(m) => write!(f, "{m}"),
             Self::Failure(m, _) => write!(f, "Running error: {m}"),

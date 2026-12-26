@@ -1,0 +1,50 @@
+# Golden case: config-weak-types.
+#
+# Every value here has a YAML type other than the one its field has in
+# golangci-lint, which converts them (viper decodes with `WeaklyTypedInput`),
+# lower-cases the keys and splits them at a `.`. guff used to refuse the file.
+version: 2
+
+base: &base
+  min-complexity: "2"
+merged: &merged
+  <<: *base
+
+run:
+  go: 1.26
+  timeout: 0
+  tests: 0
+  build-tags: weak,types
+  concurrency: "4"
+  issues-exit-code: "0"
+
+Linters:
+  Default: none
+  enable: errcheck,godot,gocyclo,lll,misspell,revive
+  settings.lll.line-length: "60"
+  settings:
+    errcheck:
+      check-blank: "true"
+      exclude-functions: os.Chdir,os.Unsetenv
+    gocyclo:
+      <<: *merged
+    misspell:
+      ignore-rules: recieved
+    revive:
+      rules:
+        - Name: exported
+          disabled: 0
+          severity: ~
+        - name: argument-limit
+          Arguments: 1
+  exclusions:
+    paths: skip1.go,skip2.go
+    rules:
+      path: rule.go
+      linters: errcheck
+    warn-unused: "false"
+
+issues:
+  max-issues-per-linter: "0"
+  max-same-issues: 0.0
+  uniq-by-line: "F"
