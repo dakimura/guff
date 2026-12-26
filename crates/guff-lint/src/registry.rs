@@ -397,7 +397,6 @@ pub const KNOWN_LINTER_NAMES: &[&str] = &[
     "prealloc",
     "predeclared",
     "promlinter",
-    "ginkgolinter",
     "protogetter",
     "reassign",
     "recvcheck",
@@ -581,7 +580,11 @@ fn builtin_linter_description(name: &str) -> &'static str {
 /// so `guff linters` still reflects the config; they may not run.
 pub fn partition_linters(selection: &crate::config::LinterSelection) -> (Vec<String>, Vec<String>) {
     let mut enabled = selection.resolve_names();
-    enabled.sort();
+    // `printLinters`: the deprecated ones come last.
+    let order = |a: &String, b: &String| {
+        deprecation(a).is_some().cmp(&deprecation(b).is_some()).then_with(|| a.cmp(b))
+    };
+    enabled.sort_by(order);
     let enabled_set: std::collections::HashSet<String> = enabled.iter().cloned().collect();
 
     let mut disabled: Vec<String> = known_linter_names()
@@ -589,7 +592,7 @@ pub fn partition_linters(selection: &crate::config::LinterSelection) -> (Vec<Str
         .filter(|n| !enabled_set.contains(*n))
         .map(|s| s.to_string())
         .collect();
-    disabled.sort();
+    disabled.sort_by(order);
 
     (enabled, disabled)
 }
@@ -600,25 +603,22 @@ pub fn format_linters_listing(
     disabled: &[String],
     out: &mut dyn std::io::Write,
 ) -> std::io::Result<()> {
+    let list = |out: &mut dyn std::io::Write, names: &[String]| -> std::io::Result<()> {
+        for name in names {
+            let mark = if deprecation(name).is_some() { " [deprecated]" } else { "" };
+            let desc = linter_description(name);
+            if desc.is_empty() {
+                writeln!(out, "{name}{mark}")?;
+            } else {
+                writeln!(out, "{name}{mark}: {desc}")?;
+            }
+        }
+        Ok(())
+    };
     writeln!(out, "Enabled by your configuration linters:")?;
-    for name in enabled {
-        let desc = linter_description(name);
-        if desc.is_empty() {
-            writeln!(out, "{name}")?;
-        } else {
-            writeln!(out, "{name}: {desc}")?;
-        }
-    }
-    writeln!(out)?;
-    writeln!(out, "Disabled by your configuration linters:")?;
-    for name in disabled {
-        let desc = linter_description(name);
-        if desc.is_empty() {
-            writeln!(out, "{name}")?;
-        } else {
-            writeln!(out, "{name}: {desc}")?;
-        }
-    }
+    list(out, enabled)?;
+    writeln!(out, "\nDisabled by your configuration linters:")?;
+    list(out, disabled)?;
     Ok(())
 }
 

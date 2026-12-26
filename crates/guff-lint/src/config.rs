@@ -97,6 +97,9 @@ pub struct LinterSelection {
     pub default: LinterDefault,
     pub enable: Vec<String>,
     pub disable: Vec<String>,
+    /// `linters.fast-only`: of what the rest selects, only the linters of the
+    /// `fast` set run.
+    pub fast_only: bool,
 }
 
 impl Default for LinterSelection {
@@ -105,6 +108,7 @@ impl Default for LinterSelection {
             default: LinterDefault::Standard,
             enable: Vec::new(),
             disable: Vec::new(),
+            fast_only: false,
         }
     }
 }
@@ -126,21 +130,6 @@ impl LinterSelection {
             .filter(|n| !is_known(n))
             .cloned()
             .collect()
-    }
-
-    /// Merge CLI overrides on top of a file-based selection.
-    pub fn with_cli_overrides(
-        mut self,
-        cli_default: Option<LinterDefault>,
-        enable: &[String],
-        disable: &[String],
-    ) -> Self {
-        if let Some(d) = cli_default {
-            self.default = d;
-        }
-        self.enable.extend(enable.iter().cloned());
-        self.disable.extend(disable.iter().cloned());
-        self
     }
 
     /// Compute the final ordered linter name list.
@@ -175,6 +164,13 @@ impl LinterSelection {
             if !names.iter().any(|n| n == normalized) {
                 names.push(normalized.to_string());
             }
+        }
+
+        // Last, as in `Manager.build`: it also drops what `enable` names. The
+        // plugin API has no load mode, so a module plugin counts as slow,
+        // which is upstream's default for one.
+        if self.fast_only {
+            names.retain(|n| FAST_LINTER_NAMES.contains(&n.as_str()));
         }
 
         names
@@ -353,6 +349,12 @@ pub struct RunConfig {
     pub issues_exit_code: Option<i32>,
     #[serde(default, rename = "modules-download-mode")]
     pub modules_download_mode: Option<String>,
+    /// golangci-lint's lock against a second instance. guff takes none, so
+    /// these two change nothing, but a value that is not a bool is an error.
+    #[serde(default, rename = "allow-parallel-runners", skip_serializing_if = "Option::is_none")]
+    pub allow_parallel_runners: Option<bool>,
+    #[serde(default, rename = "allow-serial-runners", skip_serializing_if = "Option::is_none")]
+    pub allow_serial_runners: Option<bool>,
     /// `run.relative-path-mode`: the directory issue paths are relative to,
     /// both for `exclusions` path regexes and for the printed path. Unset is
     /// `cfg` (the config file's directory).
@@ -384,6 +386,8 @@ impl RunConfig {
             && self.concurrency.is_none()
             && self.issues_exit_code.is_none()
             && self.modules_download_mode.is_none()
+            && self.allow_parallel_runners.is_none()
+            && self.allow_serial_runners.is_none()
             && self.relative_path_mode.is_none()
     }
 }
@@ -481,6 +485,8 @@ pub struct LintersV2 {
     pub enable: Vec<String>,
     #[serde(default)]
     pub disable: Vec<String>,
+    #[serde(default, rename = "fast-only", skip_serializing_if = "std::ops::Not::not")]
+    pub fast_only: bool,
     #[serde(default, skip_serializing_if = "LinterExclusions::is_default")]
     pub exclusions: LinterExclusions,
     #[serde(default, skip_serializing_if = "serde_yaml::Value::is_null")]
@@ -756,6 +762,11 @@ struct LintersV1 {
     disable: Vec<String>,
     #[serde(default)]
     presets: Vec<String>,
+    /// `--default` and `--fast-only`; a v1 file spells neither.
+    #[serde(skip)]
+    default: Option<String>,
+    #[serde(skip)]
+    fast_only: bool,
 }
 
 /// Errors while loading or parsing configuration.
@@ -930,20 +941,40 @@ pub fn expand_config_path(path: &Path) -> Result<PathBuf, ConfigError> {
 
 /// Load configuration from `path`. Accepts golangci v1 or v2 YAML.
 pub fn load_config(path: &Path) -> Result<ConfigFile, ConfigError> {
+    load_config_under_flags(path, &[])
+}
+
+/// [`load_config`] without the keys a command line flag replaces, each written
+/// `section.key`. viper puts a given flag over the file before anything is
+/// decoded, so the file's value is not an error whatever it is.
+pub fn load_config_under_flags(path: &Path, replaced: &[&str]) -> Result<ConfigFile, ConfigError> {
     let contents = std::fs::read_to_string(path)?;
-    parse_config_str(&contents)
+    parse_config(&contents, replaced)
 }
 
 /// Parse configuration YAML from a string.
 pub fn parse_config_str(contents: &str) -> Result<ConfigFile, ConfigError> {
+    parse_config(contents, &[])
+}
+
+fn parse_config(contents: &str, replaced: &[&str]) -> Result<ConfigFile, ConfigError> {
+    let remove_replaced = |raw: &mut serde_yaml::Value| {
+        for (section, key) in replaced.iter().filter_map(|path| path.split_once('.')) {
+            if let Some(serde_yaml::Value::Mapping(section)) = raw.get_mut(section) {
+                section.remove(key);
+            }
+        }
+    };
     let mut raw: serde_yaml::Value = serde_yaml::from_str(contents)?;
     weak::resolve_merges(&mut raw)?;
     let settings = raw.as_mapping().map(crate::settings::viper_settings);
     if let Some(mut raw) = settings.map(serde_yaml::Value::Mapping).filter(is_v2) {
         drop_v1_only_keys(&mut raw);
+        remove_replaced(&mut raw);
         let cfg: ConfigV2 = weak::from_value(raw)?;
         Ok(ConfigFile::V2(cfg))
     } else {
+        remove_replaced(&mut raw);
         let cfg: ConfigV1 = weak::from_value(raw)?;
         Ok(ConfigFile::V1(cfg))
     }
@@ -1052,7 +1083,83 @@ pub enum ConfigFile {
     V2(ConfigV2),
 }
 
+/// golangci-lint's `setupLintersFlagSet`, as given on the command line.
+#[derive(Debug, Clone, Default)]
+pub struct LinterFlags {
+    /// `--default`.
+    pub default: Option<String>,
+    /// `--enable` and `--disable`, added to the file's lists.
+    pub enable: Vec<String>,
+    pub disable: Vec<String>,
+    /// `--enable-only`; empty is the same as not given.
+    pub enable_only: Vec<String>,
+    pub fast_only: Option<bool>,
+}
+
 impl ConfigFile {
+    /// Put the linter flags over the file's `linters` section, in the order of
+    /// `Loader.Load`: `--enable-only` is last and replaces everything but the
+    /// settings and the exclusions, the other flags and `formatters` included.
+    /// It comes before [`Self::validate`], which therefore does not see the
+    /// lists it replaces.
+    pub fn apply_linter_flags(&mut self, flags: &LinterFlags) -> Result<(), ConfigError> {
+        // `typecheck` always runs, so naming it adds nothing.
+        let only = |flags: &LinterFlags| {
+            flags.enable_only.iter().filter(|n| *n != "typecheck").cloned().collect()
+        };
+        match self {
+            Self::V2(v2) => {
+                let linters = &mut v2.linters;
+                if flags.default.is_some() {
+                    linters.default = flags.default.clone();
+                }
+                linters.enable.extend(flags.enable.iter().cloned());
+                linters.disable.extend(flags.disable.iter().cloned());
+                linters.fast_only = flags.fast_only.unwrap_or(linters.fast_only);
+                if linters.enable.iter().chain(&linters.disable).any(|n| n == "typecheck") {
+                    return Err(ConfigError::Validation(
+                        "typecheck is not a linter, it cannot be enabled or disabled".to_string(),
+                    ));
+                }
+                if !flags.enable_only.is_empty() {
+                    *linters = LintersV2 {
+                        default: Some("none".to_string()),
+                        enable: only(flags),
+                        settings: std::mem::take(&mut linters.settings),
+                        exclusions: std::mem::take(&mut linters.exclusions),
+                        ..Default::default()
+                    };
+                    v2.formatters = FormattersV2::default();
+                }
+            }
+            Self::V1(v1) => {
+                let linters = &mut v1.linters;
+                linters.default = flags.default.clone();
+                linters.enable.extend(flags.enable.iter().cloned());
+                linters.disable.extend(flags.disable.iter().cloned());
+                linters.fast_only = flags.fast_only.unwrap_or(false);
+                if !flags.enable_only.is_empty() {
+                    *linters = LintersV1 {
+                        default: Some("none".to_string()),
+                        enable: only(flags),
+                        ..Default::default()
+                    };
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A `linters.default` that names no set. `Manager.build` refuses it, after
+    /// the linter names were checked.
+    pub fn unknown_linter_group(&self) -> Option<&str> {
+        let default = match self {
+            Self::V1(v1) => &v1.linters.default,
+            Self::V2(v2) => &v2.linters.default,
+        };
+        default.as_deref().filter(|d| !d.is_empty() && LinterDefault::parse(d).is_none())
+    }
+
     pub fn linter_selection(&self) -> LinterSelection {
         match self {
             Self::V1(v1) => v1.linter_selection(),
@@ -1486,13 +1593,16 @@ impl ConfigV2 {
             default,
             enable: self.linters.enable.clone(),
             disable: self.linters.disable.clone(),
+            fast_only: self.linters.fast_only,
         }
     }
 }
 
 impl ConfigV1 {
     fn linter_selection(&self) -> LinterSelection {
-        let default = if self.linters.disable_all {
+        let default = if let Some(default) = &self.linters.default {
+            LinterDefault::parse(default).unwrap_or_default()
+        } else if self.linters.disable_all {
             LinterDefault::None
         } else if self.linters.enable_all {
             LinterDefault::All
@@ -1507,6 +1617,7 @@ impl ConfigV1 {
             default,
             enable,
             disable: self.linters.disable.clone(),
+            fast_only: self.linters.fast_only,
         }
     }
 }
@@ -1922,6 +2033,7 @@ pub(crate) fn migrate_v1_to_v2(v1: &ConfigV1) -> ConfigV2 {
             default,
             enable,
             disable,
+            fast_only: false,
             exclusions: LinterExclusions::default(),
             settings: linter_settings,
         },
@@ -2263,6 +2375,7 @@ linters:
                 default,
                 enable: vec!["staticcheck".into(), "ineffassign".into()],
                 disable: vec!["staticcheck".into()],
+                fast_only: false,
             };
             let names = sel.resolve_names();
             assert!(
@@ -2318,6 +2431,7 @@ linters:
             default: LinterDefault::Fast,
             enable: vec!["govet".into()],
             disable: vec!["ineffassign".into(), "wsl".into()],
+            fast_only: false,
         };
         let names = sel.resolve_names();
         assert_eq!(names.len(), 45);
@@ -2521,7 +2635,7 @@ formatters:
 
     #[test]
     fn cli_override_default() {
-        let sel = LinterSelection::default().with_cli_overrides(Some(LinterDefault::None), &[], &[]);
+        let sel = LinterSelection { default: LinterDefault::None, ..Default::default() };
         assert!(sel.resolve_names().is_empty());
     }
 

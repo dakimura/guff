@@ -41376,7 +41376,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **`--watch`**: 対象外のファイルの変更でも、待たずに次の lint を走らせていた。待ち続けるようにした。
 - **測定**（2.16.0）: 実際の git リポジトリで 59 通りを比べ、指摘・`HunkPos`・終了コード・警告・`--fix` 後のファイルが 57 で一致（guff は `--fix` 以外を cold と warm の両方で）。残る 2 件は、不正なフラグ値の文言と、下の残差。パッチの読み取りは乱数のパッチ 4,000 本で revgrep 本体と完全に一致。formatter 3 種を有効にした OSS 10 repo では余分な指摘が 5 件減り、増えた差は無い。5 repo の写しで `--fix` した結果は全ファイル一致（gotify は修正前 53 ファイルが違った）。
 - **テスト**: `crates/guff-lint/tests/new_issues_test.rs`（同じテストを上流のバイナリでも走らせて期待値を確かめた）と `diff.rs` の単体テスト。golden tier は git リポジトリを持たないので case は無い。
-- **残差**: 競合マーカー（`<<<<<<<`）の残ったファイルで、上流は typecheck を `a.go:1` にも 1 件出し、guff は出さない（`--new` と無関係で、以前からある）。上流の `run` フラグのうち `--tests`・`--path-prefix`・`--enable-only`・`--fast-only`・`--allow-parallel-runners`・`--allow-serial-runners`・`-v` などは未対応。
+- **残差**: 競合マーカー（`<<<<<<<`）の残ったファイルで、上流は typecheck を `a.go:1` にも 1 件出し、guff は出さない（`--new` と無関係で、以前からある）。上流の `run` の残りのフラグは後の項で対応した。
 
 ### 2026-12-27 — formatter の指摘を変更箇所ごとに出し、「ファイルごとに 1 件」は後ろの段で絞る。gci は常に gofmt を通す
 - **症状**: `act` に既定の linter と gofumpt・gci・golines を掛けると guff だけ ST1005 が 18 件多い。gorm・echo でも差が出ていた。
@@ -41387,3 +41387,15 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **golden**: `formatters-per-hunk`・`gci`（gci には case が無かった）。差分フィルタとの組み合わせは `new_issues_test.rs`。
 - **罠**: anchored diff は一度しか現れない行だけを目印にする。同じ行を並べて間隔を空けた fixture は 1 つの変更にまとまり、何も測らない。
 - **残差**: `//line` のあるファイル。(1) 途中の `//line b.go:100` より後ろの変更を、上流は `b.go:109` のような調整後の位置で出し、guff は元のファイルの行で出す。(2) package 句より前の `//line` で名前のファイルが無い、または行の補正が負になると、上流は exit 3 で落ちる。guff は報告を続ける。
+
+### 2026-12-27 — `run` の残りのフラグ（`--tests`・`--enable-only`・`--fast-only`・`--path-prefix`・`-v` など）を受け付ける
+- **症状**: `golangci-lint run -v --allow-parallel-runners` のような CI の行を guff に置き換えると、知らないフラグとして exit 3 になり 1 件も lint しなかった。設定の `linters.fast-only: true` はどこも読まず、型検査の要る linter も走っていた。
+- **読み込みの順序**: 上流は「設定を decode → フラグを重ねる → `--enable-only` で `linters` と `formatters` を置き換える → 検証」の順に進む。guff は設定の検証が先だった。`ConfigFile::apply_linter_flags` を検証の前に置いたので、置き換えられる側のリストが不正（未知の名前、formatter 名、未知の `default`）でも `--enable-only` があれば走る。設定に `typecheck` があるときだけは、上流と同じく拒む。設定ファイルが無いときは `version: "2"` だけの設定として同じ経路を通す。
+- **フラグに隠れた値**: viper はフラグがあれば設定の値を decode しない。渡されたフラグに対応するキーを decode の前に落とす（`load_config_under_flags`）。`tests: maybe` に `--tests=0` を渡しても動く。
+- **`--fast-only`**: `enable` で足した linter も含め、最後に `fast` の集合だけを残す。formatter は残る。全 linter に掛けたときの集合が上流と一致する。
+- **`path-prefix`**: `filepath.Join` と同じく正規化する（`x//y`・`./d`・`../up`）。`path-mode: abs` では付けない（guff は付けていた）。
+- **その他**: 未知の `linters.default`／`--default` を拒む（黙って standard で走っていた）。`-E`・`-D`・`--build-tags` の値は pflag と同じく CSV の 1 行として読む（`-E ""` は何も足さない）。`guff linters` は非推奨の linter を最後に `[deprecated]` 付きで並べ、`ginkgolinter` が 2 回出るのを直した。
+- **`-v`**: 使った設定ファイル・有効な linter・所要時間を stderr に出す。上流のログの文言には合わせていない。
+- **測定**（2.16.0）: 設定とフラグの組 246 通りで、終了コード・指摘・stdout を cold と warm の両方で比べた。修正前に違った組の大半はフラグの拒否だった。修正後に残る差は下の「残差」だけ。
+- **テスト**: `crates/guff-lint/tests/run_flags_test.rs`。golden tier はフラグを渡せないので case は無い。
+- **残差**: (1) `formatters.exclusions.paths` を正規表現として照合していない（以前からある）。`paths: ['a\.go']` で gofmt の指摘が消えない。上流は `run` では除外規則、`fmt` では `GetBasePath` からの相対パスに正規表現を当てる。(2) `--path-mode=rel` は上流では不正だが、guff は以前から受け付ける。(3) 非推奨フラグの知らせは stderr に出す（上流は stdout で、`--output.json.path=stdout` と混ざる）。(4) profile 用の 3 つのフラグはファイルを書かない。(5) `linters --json` は無い。(6) `guff-plugin` に読み込みモードが無いので、module plugin は `syntax` のものも `--fast-only` で外れる。

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use guff_lint::{
     config_search_paths, discover_config, load_config, migrate_config_file, parse_config_str, LinterDefault,
-    LinterSelection,
+    LinterFlags,
 };
 
 fn testdata(path: &str) -> std::path::PathBuf {
@@ -84,13 +84,12 @@ fn migrate_v1_writes_v2_and_backup() {
 
 #[test]
 fn cli_override_beats_file_default() {
-    let file_sel = LinterSelection {
-        default: LinterDefault::All,
-        enable: vec![],
-        disable: vec![],
-    };
-    let merged = file_sel.with_cli_overrides(Some(LinterDefault::None), &[], &[]);
-    assert!(merged.resolve_names().is_empty());
+    for text in ["version: \"2\"\nlinters: {default: all}\n", "linters: {enable-all: true}\n"] {
+        let mut config = parse_config_str(text).unwrap();
+        let flags = LinterFlags { default: Some("none".into()), ..Default::default() };
+        config.apply_linter_flags(&flags).unwrap();
+        assert!(config.linter_selection().resolve_names().is_empty(), "{text}");
+    }
 }
 
 #[test]

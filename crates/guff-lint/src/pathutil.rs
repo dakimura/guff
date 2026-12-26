@@ -30,7 +30,8 @@ impl PathMode {
 ///   config at the repo root, upstream prints `backend/svc/x.go`). Without a
 ///   base, relative to the working directory.
 /// - `PathMode::Abs`: leave as-is (typically already absolute from FileSet).
-/// - `path_prefix`: optional golangci `output.path-prefix` prepended after mode.
+/// - `path_prefix`: golangci `output.path-prefix`, put before a relative path
+///   by `filepath.Join` (so the result is clean). `PathMode::Abs` ignores it.
 pub fn format_issue_path(
     filename: &str,
     mode: PathMode,
@@ -40,24 +41,21 @@ pub fn format_issue_path(
     if filename.is_empty() {
         return String::new();
     }
-    let mut path = match (mode, base) {
-        (PathMode::Abs, _) => filename.replace('\\', "/"),
+    let path = match (mode, base) {
+        (PathMode::Abs, _) => return filename.replace('\\', "/"),
         (PathMode::Rel, Some(base)) => {
             crate::exclude::path_for_match(filename, Some(base)).into_owned()
         }
         (PathMode::Rel, None) => relativize_to_cwd(filename),
     };
-    if let Some(prefix) = path_prefix {
-        if !prefix.is_empty() {
-            let p = prefix.replace('\\', "/");
-            path = if p.ends_with('/') {
-                format!("{p}{path}")
-            } else {
-                format!("{p}/{path}")
-            };
+    match path_prefix {
+        Some(prefix) if !prefix.is_empty() => {
+            guff_build::clean_path(Path::new(&format!("{prefix}/{path}")))
+                .to_string_lossy()
+                .replace('\\', "/")
         }
+        _ => path,
     }
-    path
 }
 
 fn relativize_to_cwd(filename: &str) -> String {
@@ -125,7 +123,17 @@ mod tests {
 
     #[test]
     fn format_prefix() {
-        let p = format_issue_path("a.go", PathMode::Abs, Some("mod"), None);
-        assert_eq!(p, "mod/a.go");
+        for (prefix, want) in [
+            ("mod", "mod/a.go"),
+            ("mod/", "mod/a.go"),
+            ("./x//y/../z", "x/z/a.go"),
+            ("../up", "../up/a.go"),
+            ("/", "/a.go"),
+            (".", "a.go"),
+            ("", "a.go"),
+        ] {
+            assert_eq!(format_issue_path("a.go", PathMode::Rel, Some(prefix), None), want, "{prefix}");
+        }
+        assert_eq!(format_issue_path("/m/a.go", PathMode::Abs, Some("mod"), None), "/m/a.go");
     }
 }

@@ -14,10 +14,10 @@ use crate::custom::{
 };
 use crate::{
     discover_config_for_args, expand_config_path, format_linters_listing, formats_from_output_config,
-    guff_version, is_meta_linter, load_config, migrate_config_file, parse_go_duration,
+    guff_version, is_meta_linter, load_config, load_config_under_flags, migrate_config_file, parse_go_duration,
     partition_linters, resolve_linters_with_settings, resolve_out_formats, use_color,
     run_and_write_with_teardown, version_banner, ConfigError, ConfigFile, FormattersV2,
-    IssueFilter, LinterDefault, LinterSelection, LinterSettings, LintOptions,
+    IssueFilter, LinterFlags, LinterSelection, LinterSettings, LintOptions,
     ColorWhen, FormatFlag, Formats, OutputSpec, RunError, Teardown, DEFAULT_TIMEOUT,
     EXIT_FAILURE, EXIT_LOG_FATAL, EXIT_TIMEOUT, NOLINTLINT_NAME,
 };
@@ -30,6 +30,11 @@ struct Cli {
     /// `NO_COLOR` nor `TERM=dumb`) or `never`. Only `run`'s report uses it.
     #[arg(long, global = true, value_name = "WHEN", default_value = "auto", overrides_with = "color")]
     color: ColorWhen,
+
+    /// Say on stderr which config file is used, which linters run and how long
+    /// the run took.
+    #[arg(short = 'v', long, global = true, overrides_with = "verbose", value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    verbose: Option<bool>,
 
     #[command(subcommand)]
     command: Commands,
@@ -83,10 +88,6 @@ struct CustomArgs {
     /// Path to `.custom-gcl.yml` / `.custom-guff.yml` (default: discover).
     #[arg(short = 'c', long)]
     config: Option<PathBuf>,
-
-    /// Verbose cargo / build logs.
-    #[arg(short = 'v', long)]
-    verbose: bool,
 }
 
 #[derive(Parser)]
@@ -135,22 +136,16 @@ struct RunArgs {
     #[arg(long)]
     no_config: bool,
 
-    /// Preset linter set (`standard` = golangci-lint v2 default).
-    #[arg(long, visible_alias = "default")]
-    preset: Option<String>,
-
-    /// Enable an additional linter by name (repeatable; `a,b` is two names —
-    /// upstream's flag is a pflag `StringSlice`).
-    #[arg(short = 'E', long = "enable", value_delimiter = ',')]
-    enable: Vec<String>,
-
-    /// Disable a linter from the preset (repeatable).
-    #[arg(short = 'D', long = "disable", value_delimiter = ',')]
-    disable: Vec<String>,
+    #[command(flatten)]
+    linters: LinterArgs,
 
     /// Run analyzers sequentially (tests / deterministic output).
     #[arg(long)]
     sequential: bool,
+
+    /// Analyze `_test.go` files (`run.tests`, default true).
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    tests: Option<bool>,
 
     #[command(flatten)]
     issues: IssuesArgs,
@@ -161,8 +156,8 @@ struct RunArgs {
     issues_exit_code: Option<i32>,
 
     /// Build tags passed to `go list` (repeatable; merged with `run.build-tags`).
-    #[arg(long = "build-tags")]
-    build_tags: Vec<String>,
+    #[arg(long = "build-tags", value_name = "TAGS", allow_hyphen_values = true)]
+    build_tags: Vec<StringSlice>,
 
     /// Modules download mode (`run.modules-download-mode`). If not empty,
     /// passed as `-mod=<mode>` to go tools.
@@ -190,6 +185,11 @@ struct RunArgs {
     #[arg(long = "path-mode", value_name = "MODE")]
     path_mode: Option<String>,
 
+    /// Path prefix to add to the reported paths (`output.path-prefix`). Not
+    /// with `--path-mode abs`.
+    #[arg(long, value_name = "PREFIX", allow_hyphen_values = true)]
+    path_prefix: Option<String>,
+
     /// Print the `N issues:` / `0 issues.` summary after the report
     /// (`output.show-stats`, default true). `--show-stats=false` turns it off;
     /// like a Go bool flag, the value needs `=`.
@@ -206,6 +206,9 @@ struct RunArgs {
     #[command(flatten)]
     output: OutputFormatArgs,
 
+    #[command(flatten)]
+    accepted: AcceptedArgs,
+
     /// Disable the persistent issues cache.
     #[arg(long = "no-cache")]
     no_cache: bool,
@@ -215,6 +218,159 @@ struct RunArgs {
     /// retain type/SSA arenas between passes (idle RSS stays warm-sized).
     #[arg(long)]
     watch: bool,
+}
+
+/// One value of a pflag `StringSlice`: a line of CSV, so `a,"b,c"` is two
+/// strings and an empty value none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StringSlice(Vec<String>);
+
+impl std::str::FromStr for StringSlice {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        let mut out = Vec::new();
+        let mut rest = match s.trim_start_matches(['\r', '\n']) {
+            "" if s.is_empty() => return Ok(Self(out)),
+            "" => return Err("EOF".to_string()),
+            line => line,
+        };
+        loop {
+            if let Some(quoted) = rest.strip_prefix('"') {
+                let mut field = String::new();
+                rest = quoted;
+                loop {
+                    let Some((text, after)) = rest.split_once('"') else {
+                        return Err("extraneous or missing \" in quoted-field".to_string());
+                    };
+                    field.push_str(text);
+                    rest = after;
+                    match after.strip_prefix('"') {
+                        Some(after) => {
+                            field.push('"');
+                            rest = after;
+                        }
+                        None => break,
+                    }
+                }
+                out.push(field);
+                if !rest.is_empty() && !rest.starts_with([',', '\n']) && !rest.starts_with("\r\n") {
+                    return Err("extraneous or missing \" in quoted-field".to_string());
+                }
+            } else {
+                let end = rest.find([',', '\n']).unwrap_or(rest.len());
+                let mut field = &rest[..end];
+                rest = &rest[end..];
+                if !rest.starts_with(',') {
+                    field = field.strip_suffix('\r').unwrap_or(field);
+                }
+                if field.contains('"') {
+                    return Err("bare \" in non-quoted-field".to_string());
+                }
+                out.push(field.to_string());
+            }
+            match rest.strip_prefix(',') {
+                Some(next) => rest = next,
+                // Only the first record is read.
+                None => return Ok(Self(out)),
+            }
+        }
+    }
+}
+
+fn concat(values: &[StringSlice]) -> Vec<String> {
+    values.iter().flat_map(|v| v.0.iter().cloned()).collect()
+}
+
+/// golangci-lint's `setupLintersFlagSet`.
+#[derive(clap::Args, Default)]
+struct LinterArgs {
+    /// Preset linter set (`standard` = golangci-lint v2 default).
+    #[arg(long, visible_alias = "default")]
+    preset: Option<String>,
+
+    /// Enable an additional linter by name (repeatable; `a,b` is two names).
+    #[arg(short = 'E', long = "enable", value_name = "NAMES", allow_hyphen_values = true)]
+    enable: Vec<StringSlice>,
+
+    /// Disable a linter from the preset (repeatable).
+    #[arg(short = 'D', long = "disable", value_name = "NAMES", allow_hyphen_values = true)]
+    disable: Vec<StringSlice>,
+
+    /// Run only these linters (repeatable): the config's `linters` lists and
+    /// its `formatters` are ignored, as are `-E` and `-D`. Settings and
+    /// exclusions stay.
+    #[arg(long, value_name = "NAMES", allow_hyphen_values = true)]
+    enable_only: Vec<StringSlice>,
+
+    /// Of the enabled linters, run only the fast ones (those of the `fast` preset).
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    fast_only: Option<bool>,
+}
+
+impl LinterArgs {
+    fn given(&self) -> LinterFlags {
+        LinterFlags {
+            default: self.preset.clone(),
+            enable: concat(&self.enable),
+            disable: concat(&self.disable),
+            enable_only: concat(&self.enable_only),
+            fast_only: self.fast_only,
+        }
+    }
+}
+
+/// golangci-lint flags with nothing to do in guff, so that a command line
+/// written for golangci-lint runs.
+#[derive(clap::Args)]
+struct AcceptedArgs {
+    /// Accepted for golangci-lint: guff takes no lock, so runs are always parallel.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    allow_parallel_runners: Option<bool>,
+    /// Accepted for golangci-lint: guff takes no lock.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    allow_serial_runners: Option<bool>,
+    /// Deprecated upstream in favour of `--verbose`, and printed only with it.
+    #[arg(long, hide = true, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    print_resources_usage: Option<bool>,
+    /// Upstream ignores these two since v2.
+    #[arg(long, hide = true, allow_hyphen_values = true)]
+    skip_files: Vec<StringSlice>,
+    #[arg(long, hide = true, allow_hyphen_values = true)]
+    skip_dirs: Vec<StringSlice>,
+    /// Profiles of golangci-lint itself, which guff does not write.
+    #[arg(long, hide = true, allow_hyphen_values = true)]
+    cpu_profile_path: Option<String>,
+    #[arg(long, hide = true, allow_hyphen_values = true)]
+    mem_profile_path: Option<String>,
+    #[arg(long, hide = true, allow_hyphen_values = true)]
+    trace_path: Option<String>,
+}
+
+impl AcceptedArgs {
+    /// Upstream prints pflag's deprecation lines on stdout, ahead of a report
+    /// that may be JSON; here they go to stderr.
+    fn warn(&self) {
+        const SEE_DOCS: &str = "check the documentation for more information.";
+        for (flag, given, instead) in [
+            ("print-resources-usage", self.print_resources_usage.is_some(), "use --verbose instead"),
+            ("skip-files", !self.skip_files.is_empty(), SEE_DOCS),
+            ("skip-dirs", !self.skip_dirs.is_empty(), SEE_DOCS),
+        ] {
+            if given {
+                eprintln!("guff: Flag --{flag} has been deprecated, {instead}");
+            }
+        }
+        for (flag, path) in [
+            ("--cpu-profile-path", &self.cpu_profile_path),
+            ("--mem-profile-path", &self.mem_profile_path),
+            ("--trace-path", &self.trace_path),
+        ] {
+            if path.as_deref().is_some_and(|p| !p.is_empty()) {
+                eprintln!("guff: warning: {flag} is ignored, no profile is written");
+            }
+        }
+    }
 }
 
 /// golangci-lint's `setupIssuesFlagSet`: the `issues` keys as flags. pflag's
@@ -252,6 +408,36 @@ struct IssuesArgs {
     /// Apply suggested fixes to source files and omit fixed issues from output.
     #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
     fix: Option<bool>,
+}
+
+impl RunArgs {
+    /// The config keys the given flags replace.
+    fn replaced_keys(&self) -> Vec<&'static str> {
+        let i = &self.issues;
+        [
+            ("run.tests", self.tests.is_some()),
+            ("run.concurrency", self.concurrency.is_some()),
+            ("run.issues-exit-code", self.issues_exit_code.is_some()),
+            ("run.modules-download-mode", self.modules_download_mode.is_some()),
+            ("run.allow-parallel-runners", self.accepted.allow_parallel_runners.is_some()),
+            ("run.allow-serial-runners", self.accepted.allow_serial_runners.is_some()),
+            ("output.path-prefix", self.path_prefix.is_some()),
+            ("output.path-mode", self.path_mode.is_some()),
+            ("output.show-stats", self.show_stats.is_some()),
+            ("issues.max-issues-per-linter", i.max_issues_per_linter.is_some()),
+            ("issues.max-same-issues", i.max_same_issues.is_some()),
+            ("issues.uniq-by-line", i.uniq_by_line.is_some()),
+            ("issues.new", i.new.is_some()),
+            ("issues.new-from-rev", i.new_from_rev.is_some()),
+            ("issues.new-from-patch", i.new_from_patch.is_some()),
+            ("issues.new-from-merge-base", i.new_from_merge_base.is_some()),
+            ("issues.whole-files", i.whole_files.is_some()),
+            ("issues.fix", i.fix.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(key, given)| given.then_some(key))
+        .collect()
+    }
 }
 
 impl IssuesArgs {
@@ -381,6 +567,7 @@ struct VersionArgs {
 }
 
 #[derive(Parser)]
+#[command(args_override_self = true)]
 struct LintersArgs {
     /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
     #[arg(short = 'c', long, value_parser = config_path_arg())]
@@ -390,18 +577,8 @@ struct LintersArgs {
     #[arg(long)]
     no_config: bool,
 
-    /// Preset linter set (`standard` = golangci-lint v2 default).
-    #[arg(long, visible_alias = "default")]
-    preset: Option<String>,
-
-    /// Enable an additional linter by name (repeatable; `a,b` is two names —
-    /// upstream's flag is a pflag `StringSlice`).
-    #[arg(short = 'E', long = "enable", value_delimiter = ',')]
-    enable: Vec<String>,
-
-    /// Disable a linter from the preset (repeatable).
-    #[arg(short = 'D', long = "disable", value_delimiter = ',')]
-    disable: Vec<String>,
+    #[command(flatten)]
+    linters: LinterArgs,
 }
 
 #[derive(Parser)]
@@ -427,8 +604,9 @@ pub fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(err) => return clap_exit(err),
     };
+    let verbose = cli.verbose.unwrap_or(false);
     match cli.command {
-        Commands::Run(args) => match run_cmd(args, cli.color, startup) {
+        Commands::Run(args) => match run_cmd(args, cli.color, verbose, startup) {
             Ok(code) => ExitCode::from(code as u8),
             Err(err @ RunError::Timeout) => {
                 eprintln!("level=error msg=\"{err}\"");
@@ -469,7 +647,7 @@ pub fn main() -> ExitCode {
             Err(err) => command_error(err),
         },
         Commands::Compare(args) => compare_cmd(args),
-        Commands::Custom(args) => match custom_cmd(args) {
+        Commands::Custom(args) => match custom_cmd(args, verbose) {
             Ok(path) => {
                 println!("{}", path.display());
                 ExitCode::SUCCESS
@@ -534,7 +712,7 @@ fn compare_cmd(args: CompareArgs) -> ExitCode {
     }
 }
 
-fn custom_cmd(args: CustomArgs) -> Result<PathBuf, CustomError> {
+fn custom_cmd(args: CustomArgs, verbose: bool) -> Result<PathBuf, CustomError> {
     let cwd = std::env::current_dir().unwrap_or_default();
     let path = match args.config {
         Some(p) => p,
@@ -552,23 +730,29 @@ fn custom_cmd(args: CustomArgs) -> Result<PathBuf, CustomError> {
     build_custom(BuildCustomOptions {
         config,
         config_dir,
-        verbose: args.verbose,
+        verbose,
         build_dir: None,
     })
 }
 
-fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, RunError> {
-    let loaded = load_run_config(
-        args.no_config,
-        args.config.as_ref(),
-        args.patterns.first().map(String::as_str),
-        args.preset.as_deref(),
-        &args.enable,
-        &args.disable,
-        args.modules_download_mode.as_deref(),
-        &args.output.given(),
-        &args.issues,
-    )?;
+fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> Result<i32, RunError> {
+    args.accepted.warn();
+    let loaded = load_run_config(&ConfigFlags {
+        no_config: args.no_config,
+        config: args.config.as_ref(),
+        first_arg: args.patterns.first().map(String::as_str),
+        linters: args.linters.given(),
+        modules_download_mode: args.modules_download_mode.as_deref(),
+        formats: args.output.given(),
+        issues: Some(&args.issues),
+        replaced: args.replaced_keys(),
+    })?;
+    if verbose {
+        match &loaded.config_path {
+            Some(path) => eprintln!("guff: used config file {}", path.display()),
+            None => eprintln!("guff: no config file"),
+        }
+    }
     let selection = loaded.selection;
     let linter_names = selection.resolve_names();
     let settings = &loaded.linter_settings;
@@ -622,6 +806,15 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
         eprintln!("guff: {}", unknown_linters_message(&unknown));
         return Ok(crate::EXIT_CONFIG_ERROR);
     }
+    if let Some(group) = &loaded.unknown_group {
+        return Err(RunError::Message(format!("unknown group: {group}")));
+    }
+    if verbose {
+        let mut active = linter_names.clone();
+        active.extend(loaded.formatters.enable.iter().cloned());
+        active.sort();
+        eprintln!("guff: active {} linters: [{}]", active.len(), active.join(" "));
+    }
 
     // `printDeprecatedLinterMessages`: a deprecated linter runs, with a
     // warning. Upstream walks a map, so its order is random; guff sorts.
@@ -659,9 +852,9 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
     }
 
     let mut build_tags = loaded.build_tags;
-    for t in &args.build_tags {
-        if !build_tags.iter().any(|x| x == t) {
-            build_tags.push(t.clone());
+    for t in concat(&args.build_tags) {
+        if !build_tags.contains(&t) {
+            build_tags.push(t);
         }
     }
 
@@ -715,13 +908,14 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
         crate::config::warn_gofumpt_deprecations(g);
     }
 
+    let tests = args.tests.unwrap_or(loaded.tests);
     let patterns = build_args(&args.patterns);
     let formatters = build_formatter_run_config(
         &loaded.formatters,
         loaded.go_version.as_deref(),
         &patterns,
         !args.no_cache,
-        loaded.tests,
+        tests,
         build_tags.clone(),
         loaded.linters_generated,
     );
@@ -771,7 +965,7 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
         issues_exit_code: args.issues_exit_code.or(loaded.issues_exit_code).unwrap_or(1),
         build_tags,
         modules_download_mode: loaded.modules_download_mode,
-        tests: loaded.tests,
+        tests,
         filter,
         settings: std::sync::Arc::new(bag),
         settings_fingerprint: loaded.settings_fingerprint.clone(),
@@ -783,7 +977,7 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
         fix,
         formatters,
         path_mode,
-        path_prefix: loaded.path_prefix,
+        path_prefix: args.path_prefix.or(loaded.path_prefix),
         // pflag: the flag, when given, wins over the config key.
         show_stats: args.show_stats.unwrap_or(loaded.show_stats),
     };
@@ -792,7 +986,11 @@ fn run_cmd(args: RunArgs, color: ColorWhen, startup: Instant) -> Result<i32, Run
     } else {
         // One shot: the process exits as soon as this returns, so hand the
         // package graph and type arenas to the kernel instead of walking them.
-        run_and_write_with_teardown(&opts, &mut io::stdout(), Teardown::LeakOnProcessExit)
+        let result = run_and_write_with_teardown(&opts, &mut io::stdout(), Teardown::LeakOnProcessExit);
+        if verbose {
+            eprintln!("guff: execution took {:.3}s", startup.elapsed().as_secs_f64());
+        }
+        result
     }
 }
 
@@ -972,6 +1170,10 @@ struct LoadedRun {
     selection: LinterSelection,
     /// [`LinterSelection::unknown_names`]; the command refuses to start on it.
     unknown_linters: Vec<String>,
+    /// [`ConfigFile::unknown_linter_group`]; refused after `unknown_linters`.
+    unknown_group: Option<String>,
+    /// The file that was read.
+    config_path: Option<PathBuf>,
     filter: IssueFilter,
     build_tags: Vec<String>,
     /// `run.modules-download-mode`, already overridden by the flag.
@@ -1120,72 +1322,42 @@ fn config_flag(config: Option<&PathBuf>) -> Result<Option<PathBuf>, ConfigError>
         .transpose()
 }
 
-fn load_run_config(
+/// What the command line says about the configuration.
+#[derive(Default)]
+struct ConfigFlags<'a> {
     no_config: bool,
-    config: Option<&PathBuf>,
-    first_arg: Option<&str>,
-    preset: Option<&str>,
-    enable: &[String],
-    disable: &[String],
-    modules_download_mode_flag: Option<&str>,
-    format_flags: &[FormatFlag],
-    issue_flags: &IssuesArgs,
-) -> Result<LoadedRun, ConfigError> {
-    reject_config_with_no_config(no_config, config)?;
-    let (file, config_path): (Option<ConfigFile>, Option<PathBuf>) = if no_config {
-        (None, None)
+    config: Option<&'a PathBuf>,
+    /// The first package pattern: the config search starts there.
+    first_arg: Option<&'a str>,
+    linters: LinterFlags,
+    modules_download_mode: Option<&'a str>,
+    formats: Vec<FormatFlag>,
+    issues: Option<&'a IssuesArgs>,
+    /// The keys other given flags replace, see [`load_config_under_flags`].
+    replaced: Vec<&'static str>,
+}
+
+fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
+    reject_config_with_no_config(flags.no_config, flags.config)?;
+    let config_path = if flags.no_config {
+        None
     } else {
-        let path = match config_flag(config)? {
+        match config_flag(flags.config)? {
             Some(p) => Some(p),
-            None => discover_config_for_args(first_arg),
-        };
-        match path {
-            Some(p) => {
-                let cfg = load_config(&p)?;
-                // golangci-lint validates before it runs anything, so a config
-                // in this family produces no findings there. Running it here
-                // with a silently different enable set is not compatibility.
-                cfg.validate_with_flags(modules_download_mode_flag)?;
-                (Some(cfg), Some(p))
-            }
-            None => (None, None),
+            None => discover_config_for_args(flags.first_arg),
         }
     };
-    if file.is_none() {
-        // `Config.Validate` runs on the defaults too, so a bad flag is refused
-        // without a config file (and under `--no-config`).
-        crate::config::validate_modules_download_mode(modules_download_mode_flag)?;
-    }
-
-    let formats = match &file {
-        Some(c) => c.output_formats(format_flags)?,
-        None => ConfigFile::empty_v2().output_formats(format_flags)?,
-    };
-
-    let is_v1 = file.as_ref().is_some_and(ConfigFile::is_v1);
-    let base = file
-        .as_ref()
-        .map(|c| c.linter_selection())
-        .unwrap_or_default();
-
-    let cli_default = preset.map(|p| {
-        LinterDefault::parse(p).unwrap_or_else(|| {
-            eprintln!("guff: unknown preset {p:?}, using standard");
-            LinterDefault::Standard
-        })
-    });
-
-    let selection = base.with_cli_overrides(cli_default, enable, disable);
-
-    let (mut issues, severity, run, output, mut linter_settings, settings_fingerprint) = match &file {
-        Some(c) => (
-            c.effective_issues(),
-            c.effective_severity(),
-            c.run().clone(),
-            c.output().clone(),
-            LinterSettings::from_yaml(c.linter_settings_raw()),
-            c.linter_settings_fingerprint(),
-        ),
+    let mut file = match &config_path {
+        Some(p) => {
+            let mut replaced = flags.replaced.clone();
+            if flags.linters.fast_only.is_some() {
+                replaced.push("linters.fast-only");
+            }
+            if flags.linters.default.is_some() {
+                replaced.push("linters.default");
+            }
+            load_config_under_flags(p, &replaced)?
+        }
         // No config file found: golangci-lint v2 runs with its own defaults,
         // which are those of a config that says only `version: "2"` — no EXC*
         // default exclusions, no default excluded dirs, and generated files in
@@ -1198,20 +1370,28 @@ fn load_run_config(
         // defaults (`max-issues-per-linter: 50` / `max-same-issues: 3`,
         // `commands/flagsets.go`) and `Loader.Load` still makes `generated`
         // strict.
-        None => {
-            let empty = ConfigFile::empty_v2();
-            (
-                empty.effective_issues(),
-                empty.effective_severity(),
-                Default::default(),
-                Default::default(),
-                LinterSettings::default(),
-                String::new(),
-            )
-        }
+        None => ConfigFile::empty_v2(),
     };
+    file.apply_linter_flags(&flags.linters)?;
+    // golangci-lint validates before it runs anything, so a config in this
+    // family produces no findings there. Running it here with a silently
+    // different enable set is not compatibility. The defaults are validated
+    // too: a bad flag is refused without a config file.
+    file.validate_with_flags(flags.modules_download_mode)?;
 
-    issue_flags.apply(&mut issues);
+    let formats = file.output_formats(&flags.formats)?;
+    let is_v1 = file.is_v1();
+    let selection = file.linter_selection();
+    let mut issues = file.effective_issues();
+    let severity = file.effective_severity();
+    let run = file.run().clone();
+    let output = file.output().clone();
+    let mut linter_settings = LinterSettings::from_yaml(file.linter_settings_raw());
+    let settings_fingerprint = file.linter_settings_fingerprint();
+
+    if let Some(flags) = flags.issues {
+        flags.apply(&mut issues);
+    }
 
     // `run.go` unset means `detect_run_go` below; let its `go env` run while
     // the exclusion regexes compile.
@@ -1238,7 +1418,7 @@ fn load_run_config(
         Vec::new()
     };
 
-    let formatters = file.as_ref().map(|c| c.formatters()).unwrap_or_default();
+    let formatters = file.formatters();
     let go_version = run.go.clone();
 
     // `build linters` constructs every module plugin declared under
@@ -1340,10 +1520,13 @@ fn load_run_config(
     Ok(LoadedRun {
         selection,
         unknown_linters,
+        unknown_group: file.unknown_linter_group().map(str::to_string),
+        config_path,
         filter,
         settings_fingerprint,
         build_tags: run.build_tags,
-        modules_download_mode: modules_download_mode_flag
+        modules_download_mode: flags
+            .modules_download_mode
             .map(str::to_string)
             .or(run.modules_download_mode),
         // golangci-lint default for `run.tests` is true (analyze `*_test.go`).
@@ -1375,22 +1558,22 @@ fn unknown_linters_message(names: &[String]) -> String {
 }
 
 fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
-    let loaded = load_run_config(
-        args.no_config,
-        args.config.as_ref(),
-        // `linters` takes no arguments upstream: the search starts at `./...`.
-        None,
-        args.preset.as_deref(),
-        &args.enable,
-        &args.disable,
-        None,
-        &[],
-        &IssuesArgs::default(),
-    )?;
+    // `linters` takes no arguments upstream: the config search starts at `./...`.
+    let loaded = load_run_config(&ConfigFlags {
+        no_config: args.no_config,
+        config: args.config.as_ref(),
+        linters: args.linters.given(),
+        ..Default::default()
+    })?;
     // `linters` builds the same `lintersdb.Manager` as `run`, validator
     // included, so a name that would stop `run` stops the listing too.
     if !loaded.unknown_linters.is_empty() {
         return Err(ConfigError::LinterSettings(unknown_linters_message(&loaded.unknown_linters)));
+    }
+    if let Some(group) = &loaded.unknown_group {
+        return Err(ConfigError::LinterSettings(format!(
+            "can't get enabled linters: unknown group: {group}"
+        )));
     }
     let (enabled, disabled) = partition_linters(&loaded.selection);
     format_linters_listing(&enabled, &disabled, &mut std::io::stdout())
@@ -1994,5 +2177,32 @@ mod detect_run_go_tests {
         assert_eq!(parse_toolchain_version("go1.26.5"), "1.26.5");
         assert_eq!(parse_toolchain_version("go1.24rc1"), "1.24");
         assert_eq!(parse_toolchain_version(""), "");
+    }
+}
+
+#[cfg(test)]
+mod string_slice_tests {
+    use super::StringSlice;
+
+    /// `pflag.readAsCSV`, i.e. the first record of `encoding/csv`.
+    #[test]
+    fn is_one_line_of_csv() {
+        for (value, want) in [
+            ("", &[] as &[&str]),
+            ("a", &["a"]),
+            ("a,b", &["a", "b"]),
+            ("a, b", &["a", " b"]),
+            ("a,", &["a", ""]),
+            (",", &["", ""]),
+            ("\"a,b\",c", &["a,b", "c"]),
+            ("\"a\"\"b\"", &["a\"b"]),
+            ("a\r\nb", &["a"]),
+            ("\n\na,b\nc", &["a", "b"]),
+        ] {
+            assert_eq!(value.parse::<StringSlice>().unwrap().0, want, "{value:?}");
+        }
+        for value in ["a\"b", "\"a", "\"a\"b", "\n"] {
+            assert!(value.parse::<StringSlice>().is_err(), "{value:?}");
+        }
     }
 }

@@ -82,7 +82,7 @@ def _guff_linters() -> list[str]:
         out = subprocess.run(
             [binary, "linters"], cwd=tmp, capture_output=True, text=True
         ).stdout
-    names = re.findall(r"^([a-z][a-z0-9_]*): ", out, re.M)
+    names = re.findall(r"^([a-z][a-z0-9_]*)(?: \[deprecated\])?: ", out, re.M)
     if len(names) < 100:
         raise SystemExit(f"coverage: `guff linters` yielded only {len(names)} names")
     return sorted(set(names))
