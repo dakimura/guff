@@ -41449,4 +41449,15 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定（OSS）**: cgo を使う OSS 19 repo を、変更前後のバイナリで cold・warm・warm と走らせた（errcheck・staticcheck）。指摘は全 repo で前後同じ。16 repo は hit のままで、warm の時間は揺れの範囲。答えが保存されなくなったのは、手元で cgo が失敗する kubevirt（libvirt が無い）・milvus・datadog-agent（ビルドで作るヘッダーがまだ無い）の 3 つで、warm が 0.4〜0.9 秒ほど伸びた。
 - **テスト**: `crates/guff-lint/tests/cache_cgo_edits_test.rs`（e2e）と `golist.rs` の単体テスト 3 本。golden は cold しか測らないので case は無い。
 - **残差**: ディレクトリの外のヘッダー（`-I${SRCDIR}/../include`、システムのヘッダー）の変更には気付かない。`go build` 自身のキャッシュも追跡しないので、上流も同じ。C コンパイラを同じ `CC` のまま入れ替えた場合も気付かない（こちらは `go` は気付く）。`GUFF_NATIVE_LIST=off` で、cgo パッケージの依存先に解決できない import を足した場合は、`go list` の答えのキャッシュが古いままなので文言が違う（鍵の残差、前の項）。
-- **別の欠陥（未着手、以前から）**: `//go:embed` の対象が無いパッケージの `typecheck` が、2 回目の実行で消える（代わりに他の linter の指摘が出る。上流は毎回 `typecheck` だけ）。`embed` の 1 ファイルで再現し、ollama でも起きる。
+- **別の欠陥（以前から）**: `//go:embed` の対象が無いパッケージの `typecheck` が 2 回目の実行で消える。次の項で修正。
+
+### 2026-12-27 — パッケージのエラーの `typecheck` が、2 回目以降の実行で消えていた
+- **症状**: `//go:embed` の対象が無い・本体の無い関数・不正な `//go:debug` のあるパッケージは、1 回目は上流と同じ `typecheck` だけが出るのに、2 回目からは消え、他の linter の指摘に変わる（指摘が無ければ exit 0）。OSS では alertmanager・argo-workflows など、UI をビルドしていない checkout で起きる。
+- **原因**: native lister の一覧キャッシュ（`native_cache.rs`）にエラーの置き場が無く、保存するときに捨てていた。
+- **修正**: エラーのあるパッケージを含む一覧は保存しない。エラーごと保存すると、対象のファイルを作っても古いエラーが残る（`go list` の答えのキャッシュと同じ扱い）。
+- **後からエラーになる場合**: 照合していたのは `.go` のヘッダーだけなので、エラーの無い一覧を保存したあとの変化を見落としていた。足した照合は 3 つ。(1) `//go:embed` のパターンごとに、解決できるか（できなければその理由）。(2) 本体の無い関数を含むパッケージは、全 `.go` の内容と、`.s`・`.c` などのファイル名（`.s` か別ファイルの `//go:linkname` があれば合法になる）。(3) 鍵に「export data を使う load か」。構文だけの linter で作った一覧は、本体の無い関数を調べていない。
+- **測定**: 16 種の木と編集・引数・linter の組を native／`GUFF_NATIVE_LIST=off` の両方で走らせた 378 通りで、編集後の warm と空キャッシュの cold を比べた。食い違いは 65 → 26 で、native は 0。cold は上流 2.16.0（毎回空のキャッシュ）と 126 通り中 124 が一致し、残る 2 は依存先の本体の無い関数（`could not import`、既知の未移植）。
+- **上流の warm**: 上流も、エラーが無い状態でキャッシュしたあとに embed の対象を消すと `typecheck` を出さない。guff は cold の結果に合わせた。
+- **測定（OSS）**: 125 repo を misspell だけで cold・warm・warm と走らせた。cold の出力は全 repo で変更前と同じ。変更前は alertmanager・argo-workflows・gotify・ollama・woodpecker の 5 つで 2 回目に `typecheck` が消えていて、すべて直った。この 5 つは毎回一覧を作るので、warm が 0.01〜0.25 秒延びる。ほかの repo の hit は変わらず、warm の時間の差は交互測定で 0〜2%（prometheus・gitea は 0%、loki は 1.8%）。embed の対象が 1 万ファイルある合成の木では 10 → 30 ms（対象を毎回歩くため）。
+- **テスト**: `crates/guff-lint/tests/cache_load_errors_test.rs`（e2e 5 本）。golden は cold しか測らないので case は無い。
+- **残差**: `GUFF_NATIVE_LIST=off` と、native lister が `go list` に任せる構成では、エラーの無い答えを保存したあとに embed の対象を消しても気付かない（上の 26 通りのうち 24。残る 2 は import を足す形で、前からある鍵の残差）。`go list` の答えも native と同じように、載ったファイルを検証し直すのが本筋。

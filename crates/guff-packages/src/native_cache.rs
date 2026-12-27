@@ -14,6 +14,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use guff_build::func_bodies::may_have_bodyless_func;
+
 use crate::config::Config;
 use crate::package::{DriverResponse, Module, Package};
 use crate::typecheck::TypecheckEnv;
@@ -121,7 +123,13 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // v13: `...` reaches `node_modules`, leaves out go.mod's `ignore` directories
 // and matches nothing under `./_x/...`; a directory of another module or with
 // two package names bails. A v12 graph has the wrong roots under the same key.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v13";
+//
+// v14: a listing with a package error is not stored (a v13 graph had dropped
+// the error, so the second run lost its `typecheck` issue), and what decides
+// such an error outside the headers is checked: whether the `//go:embed`
+// patterns resolve, and the bodies and assembly of a package that declares a
+// function without a body.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v14";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -149,6 +157,18 @@ struct CachedDir {
     dir: String,
     /// Sorted by name.
     files: Vec<CachedFile>,
+    /// Each `//go:embed` pattern of the files, with the error it resolves to
+    /// (empty for none): the embedded files come and go without a `.go` file
+    /// changing. Per pattern, and with the files a build constraint leaves
+    /// out, so an error here need not be one of the package.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    embeds: Vec<(String, String)>,
+    /// Set when some file may declare a function without a body: the names of
+    /// the directory's non-Go sources. One of them, or a `//go:linkname` in
+    /// any of the Go files, is what makes such a function legal, so the
+    /// `sig` of every file here is of the whole file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bodyless: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,13 +308,19 @@ fn validate_local(local: &[CachedDir]) -> Option<Fresh> {
                 if size == f.size && mtime == f.mtime {
                     continue;
                 }
-                let now = snapshot_file(dir, &f.name)?;
+                let (now, _) = snapshot_file(dir, &f.name, d.bodyless.is_some())?;
                 if now.sig != f.sig {
                     return None;
                 }
                 refreshed.get_or_insert_with(|| d.files.clone())[i] = now;
             }
-            Some(refreshed.map(|files| CachedDir { dir: d.dir.clone(), files }))
+            if d.embeds.iter().any(|(p, e)| embed_error(dir, p) != *e) {
+                return None;
+            }
+            if d.bodyless.as_ref().is_some_and(|names| guff_golist::non_go_sources(dir) != *names) {
+                return None;
+            }
+            Some(refreshed.map(|files| CachedDir { files, ..d.clone() }))
         })
         .collect::<Option<Vec<_>>>()?;
     if checked.iter().all(Option::is_none) {
@@ -332,25 +358,83 @@ fn stat(path: &Path) -> Option<(u64, u64)> {
     Some((md.len(), mtime))
 }
 
-fn snapshot_file(dir: &Path, name: &str) -> Option<CachedFile> {
+/// The error `pattern` alone gives in `dir`; empty when it resolves.
+fn embed_error(dir: &Path, pattern: &str) -> String {
+    guff_golist::resolve_embed(dir, &[pattern.to_string()])
+        .err()
+        .map(|e| e.msg)
+        .unwrap_or_default()
+}
+
+/// The file's entry and its content. `whole`: see [`CachedDir::bodyless`].
+fn snapshot_file(dir: &Path, name: &str, whole: bool) -> Option<(CachedFile, Vec<u8>)> {
     let path = dir.join(name);
     let (size, mtime) = stat(&path)?;
     let content = std::fs::read(&path).ok()?;
-    Some(CachedFile {
+    let file = CachedFile {
         name: name.to_string(),
         size,
         mtime,
-        sig: listing_signature(&content),
+        sig: listing_signature(&content, whole),
+    };
+    Some((file, content))
+}
+
+/// `listed`: whether a file is in some package of the listing, which has no
+/// error. `None` as well when a pattern of such a file does not resolve: the
+/// target went away since, and the listing is not to be kept.
+fn snapshot_dir(dir: &Path, listed: &(dyn Fn(&Path) -> bool + Sync)) -> Option<CachedDir> {
+    let mut files = go_file_names(dir)?
+        .iter()
+        .map(|n| snapshot_file(dir, n, false))
+        .collect::<Option<Vec<_>>>()?;
+    let bodyless = files
+        .iter()
+        .any(|(_, content)| may_have_bodyless_func(content))
+        .then(|| guff_golist::non_go_sources(dir));
+    if bodyless.is_some() {
+        for (file, content) in &mut files {
+            file.sig = listing_signature(content, true);
+        }
+    }
+    let mut embeds: Vec<(String, String)> = Vec::new();
+    for (file, content) in files.iter().filter(|(_, content)| imports_embed(content)) {
+        for e in guff_build::parse_go_embeds(content) {
+            let error = embed_error(dir, &e.pattern);
+            if !error.is_empty() && listed(&dir.join(&file.name)) {
+                return None;
+            }
+            embeds.push((e.pattern, error));
+        }
+    }
+    embeds.sort();
+    embeds.dedup();
+    Some(CachedDir {
+        dir: dir.to_str()?.to_string(),
+        files: files.into_iter().map(|(f, _)| f).collect(),
+        embeds,
+        bodyless,
     })
+}
+
+fn imports_embed(content: &[u8]) -> bool {
+    guff_build::go_source::parse_go_file_info(content)
+        .is_ok_and(|info| info.imports.iter().any(|i| i == "embed"))
 }
 
 /// A digest of what `go/build` reads from a file to list its package: the
 /// comments before `package` (build constraints, `//go:debug`), the package
 /// name, the imports, and — when it imports `embed` — the `//go:embed`
 /// patterns with their positions. A body edit leaves it alone; a file that
-/// does not scan is digested whole.
-fn listing_signature(content: &[u8]) -> String {
+/// does not scan is digested whole, and so is one that may declare a function
+/// without a body (or, with `whole`, that shares a package with one).
+fn listing_signature(content: &[u8], whole: bool) -> String {
     let mut h = Sha256::new();
+    if whole || may_have_bodyless_func(content) {
+        h.update(b"\0whole\0");
+        h.update(content);
+        return hex_encode(&h.finalize()[..16]);
+    }
     h.update(&content[..guff_build::go_source::leading_comments_len(content)]);
     match guff_build::go_source::parse_go_file_info(content) {
         // One with an error in it is digested whole, too.
@@ -399,22 +483,25 @@ fn snapshot_local(response: &DriverResponse, root: &Option<PathBuf>) -> Option<V
         .collect();
     dirs.sort();
     dirs.dedup();
+    let go_files: std::collections::HashSet<&Path> = response
+        .packages
+        .iter()
+        .filter(|p| dirs.binary_search(&p.dir.as_path()).is_ok())
+        .flat_map(|p| p.go_files.iter().map(PathBuf::as_path))
+        .collect();
     dirs.par_iter()
-        .map(|dir| {
-            let files = go_file_names(dir)?
-                .iter()
-                .map(|n| snapshot_file(dir, n))
-                .collect::<Option<Vec<_>>>()?;
-            Some(CachedDir {
-                dir: dir.to_str()?.to_string(),
-                files,
-            })
-        })
+        .map(|dir| snapshot_dir(dir, &|file| go_files.contains(file)))
         .collect()
 }
 
 pub(crate) fn store(cfg: &Config, patterns: &[String], response: &DriverResponse) {
     if !cache_enabled(cfg) {
+        return;
+    }
+    // Neither the error nor what would make it go away is in the graph. That
+    // goes for a versioned dependency's too, which the `go list` cache does
+    // keep (`reports_local_error`): its entry has the error in it.
+    if response.packages.iter().any(|p| !p.errors.is_empty()) {
         return;
     }
     let key = cache_key(cfg, patterns);
@@ -442,6 +529,9 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
     h.update(format!("dir={}\n", cfg.dir.display()).as_bytes());
     h.update(format!("tests={}\n", cfg.tests).as_bytes());
     h.update(format!("mode={:?}\n", cfg.effective_mode()).as_bytes());
+    // Only such a load compiles the roots, and so finds the functions without
+    // a body: a clean graph listed for the other kind says nothing about them.
+    h.update(format!("export={}\n", cfg.upstream_export_data).as_bytes());
 
     let mut flags = cfg.build_flags.clone();
     flags.sort();
