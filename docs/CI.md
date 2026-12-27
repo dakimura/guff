@@ -48,7 +48,7 @@ jobs:
         with:
           go-version: stable
 
-      - uses: dakimura/guff@v0.12.0
+      - uses: dakimura/guff@v0.12.1
         with:
           args: run --out-format=github-actions ./...
 ```
