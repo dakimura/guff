@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "guff-analysis"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-ast",
  "guff-constant",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "guff-ast"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-gostd",
  "rustc-hash",
@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "guff-build"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-ast",
  "guff-goversion",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "guff-comment"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "guff-constant"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "dashu",
  "guff-ast",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "guff-context"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "guff-dupl"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "guff-errcheck"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "guff-error"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "guff-exportdata"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "dashu",
  "guff-ast",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "guff-fmt"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-ast",
  "guff-build",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "guff-golist"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-build",
  "guff-gover",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "guff-gostaticanalysis"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -571,19 +571,19 @@ dependencies = [
 
 [[package]]
 name = "guff-gostd"
-version = "0.12.0"
+version = "0.12.1"
 
 [[package]]
 name = "guff-gover"
-version = "0.12.0"
+version = "0.12.1"
 
 [[package]]
 name = "guff-goversion"
-version = "0.12.0"
+version = "0.12.1"
 
 [[package]]
 name = "guff-govet"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "guff-import"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "guff-ineffassign"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "guff-lint"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "clap",
  "embed-manifest",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "guff-misspell"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -684,7 +684,7 @@ dependencies = [
 
 [[package]]
 name = "guff-packages"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "blake3",
  "guff-ast",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "guff-pattern"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-ast",
  "guff-constant",
@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "guff-plugin"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "inventory",
@@ -722,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "guff-plugin-example"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -737,7 +737,7 @@ dependencies = [
 
 [[package]]
 name = "guff-revive"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "guff-runner"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "blake3",
  "guff-analysis",
@@ -770,7 +770,7 @@ dependencies = [
 
 [[package]]
 name = "guff-ssa"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-ast",
  "guff-constant",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "guff-staticcheck"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -800,11 +800,11 @@ dependencies = [
 
 [[package]]
 name = "guff-stdlib"
-version = "0.12.0"
+version = "0.12.1"
 
 [[package]]
 name = "guff-style"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -824,7 +824,7 @@ dependencies = [
 
 [[package]]
 name = "guff-types"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "bincode",
  "guff-ast",
@@ -842,11 +842,11 @@ dependencies = [
 
 [[package]]
 name = "guff-types-errors"
-version = "0.12.0"
+version = "0.12.1"
 
 [[package]]
 name = "guff-unused"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "guff-version"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "guff-gover",
 ]
