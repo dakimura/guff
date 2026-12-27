@@ -141,12 +141,7 @@ pub fn binary_op(x_in: Value, op: Token, y_in: Value) -> Value {
         Value::String(s) => {
             if let Value::String(t) = y {
                 if op == Token::ADD {
-                    // Exact capacity: `to_vec` + `extend` may double the
-                    // buffer, and the result lives as long as the constant.
-                    let mut combined = Vec::with_capacity(s.len() + t.len());
-                    combined.extend_from_slice(&s);
-                    combined.extend_from_slice(&t);
-                    return crate::value::make_string_bytes(combined);
+                    return Value::String(s.concat(t));
                 }
             }
         }
@@ -389,8 +384,8 @@ pub fn compare(x_in: Value, op: Token, y_in: Value) -> bool {
         }
         (Value::String(s), Value::String(t)) => {
             // Go orders strings bytewise, which is what `[u8]` does too.
-            let xs: &[u8] = s.as_ref();
-            let ys: &[u8] = t.as_ref();
+            let xs = s.as_bytes();
+            let ys = t.as_bytes();
             match op {
                 Token::EQL => xs == ys,
                 Token::NEQ => xs != ys,

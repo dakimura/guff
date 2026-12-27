@@ -556,7 +556,7 @@ impl Program {
         } else if state & IS_INTEGER.0 != 0 {
             Some(ConstantValue::Int64(0))
         } else if state & IS_STRING.0 != 0 {
-            Some(ConstantValue::String(std::sync::Arc::new(Vec::new())))
+            Some(ConstantValue::String(Vec::new().into()))
         } else {
             None
         }

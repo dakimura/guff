@@ -4687,7 +4687,33 @@ peak RSS の差は ±3% 以内で、向きも揃いません（揺れの範囲�
 
 **同一性**: `list_packages` の応答を `Debug` で全部書き出し、corpus 127 repo × テスト有無（延べ 32.5 万 package、bail の文言も含む）で main と一致しました。datadog-agent と loki の repo config の指摘も一致しています。テストは、同じ path を GOROOT とモジュールの両方が import する形（`from_standard` を鍵から外すと落ちる）、`go.work` で版の違う `require`・入れ子の module path・module の `replace`、`scan_dir` と `import_dir_with` の一致を足しました。
 
-**次の候補**: datadog-agent の CPU の約 5%（0.6s）が `guff_constant::ops::binary_op` の `memmove` です（`const_decl` 経由）。長い文字列定数を `+` でつなぐ宣言で、足すたびに左辺を丸ごと写しているように見えます（未確認）。
+**次の候補**（V9-131 で完了）: datadog-agent の CPU の約 5%（0.6s）が `guff_constant::ops::binary_op` の `memmove` です（`const_decl` 経由）。長い文字列定数を `+` でつなぐ宣言で、足すたびに左辺を丸ごと写しているように見えます（未確認）。
+
+### V9-131 — 文字列定数の `+` を、読まれるまで連結しない（**完了 / 2026-12-27。datadog-agent の repo config で peak RSS 13.0 GB → 2.9 GB・instructions −6%、beats の metricbeat で 10.8 GB → 1.7 GB・−8%**）
+
+型検査は、途中の式の値もすべて保持します。`"a" + "b" + …` が n 項なら値も n 個あり、guff は 1 個ずつ平らなバイト列で作っていたので、メモリがソースの長さの二乗で増えていました。実在する例は `cloud.google.com/go/compute/apiv1/computepb`（約 2 万 4 千項のファイル記述子）で、依存に入っているだけで約 10 GB を使います。メモリ 7 GB の CI runner には載らない量です。
+
+go/constant の `stringVal` と同じく、和は両辺への参照だけを持ち、中身を聞かれたときに 1 回だけ連結します（`guff_constant::StringVal`）。上流と変えた点は 2 つです。
+
+- 64 バイト以下の和はその場で連結します。遅延させるための node の方が大きいからです。普通のコードの短い連結は、今までと同じ形のままです。
+- 連結と解放は、再帰ではなく明示的なスタックで行います。Go の実装は右に深い鎖で再帰しますが、guff の worker のスタックは 8 MiB 固定です。
+
+長さは node が持つので、`len`・添字の範囲検査・2e9 バイトの上限検査は連結しません。連結の前に長さだけ調べていた `Checker::string_too_long` は不要になり、上流どおり `overflow` の中の検査だけにしました。
+
+**実測**（release 2 本を交互に各 2 回、キャッシュは毎回空。値は範囲の中ほど）:
+
+| 対象・設定 | peak RSS | instructions | wall |
+|---|---|---|---|
+| datadog-agent・repo config | 13.0 GB → 2.9 GB | 231G → 217G（−6%） | 7.6〜9.7s → 6.6s |
+| beats `./x-pack/metricbeat/...`・repo config | 10.8 GB → 1.7 GB | 103G → 95G（−8%） | 3.6〜4.4s → 2.9s |
+| beats の `gcp/metrics/compute` だけ・errcheck だけ | 10.5 GB → 0.5 GB | 22.7G → 12.4G | 1.7s → 0.5s |
+| 400 バイト × 4,000 項の合成例・errcheck だけ（1 回） | 3.6 GB → 38 MB | 3.8G → 0.4G | 0.36s → 0.02s |
+
+長い連結の無い repo では変わりません（cert-manager と gitea の repo config を各 3 回で、instructions の差は ±0.2% 以内、RSS は揺れの範囲）。
+
+**同一性**: 定数を読む linter（goconst の `match-constant`・gosec・staticcheck の全 check・govet の全 analyzer・modernize・revive など 16 個）を `uniq-by-line: false` で有効にした出力は、corpus 127 repo のうち 126 で main とバイト単位で一致しました。残る opa は G304 などの並び順が main 同士でも毎回変わる repo で、行を並べ替えると一致します。
+
+**次の候補**: この設定の opa は、変更の前後とも peak RSS が約 12 GB です。どの linter が使っているかは調べていません。
 
 ## 4. 次のセッションへの引き継ぎ
 
