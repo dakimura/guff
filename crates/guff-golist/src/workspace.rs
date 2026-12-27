@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use guff_build::{parse_mod_file, ModFile, Replace};
+use rustc_hash::FxHashMap;
 
 use crate::bail::{Bail, BailReason};
 
@@ -253,19 +254,92 @@ impl Workspace {
             .max_by_key(|m| m.dir.as_os_str().len())
     }
 
-    /// Longest-prefix workspace module whose module path matches `import_path`.
-    pub fn module_for_import(&self, import_path: &str) -> Option<&WorkspaceModule> {
+    /// Two modules that replace the same one by different things are an error
+    /// (`go: conflicting replacements`), unless `go.work` settles it.
+    pub fn check_replaces(&self) -> Result<(), Bail> {
+        // `toReplaceMap`: nor may one file say two things of the same version.
+        for replaces in self.modules.iter().map(|m| &m.mod_file.replaces).chain([&self.replaces]) {
+            let mut seen: FxHashMap<(&str, &str), (&str, &str)> = FxHashMap::default();
+            for r in replaces {
+                let new = (r.new_path.as_str(), r.new_version.as_str());
+                if *seen.entry((&r.old_path, &r.old_version)).or_insert(new) != new {
+                    return Err(Bail::new(
+                        BailReason::GoWork,
+                        format!("conflicting replacements for {}", r.old_path),
+                    ));
+                }
+            }
+        }
+        if self.modules.len() < 2 {
+            return Ok(());
+        }
+        let mut seen: FxHashMap<(&str, &str), (usize, PathBuf, &str)> = FxHashMap::default();
+        for (i, m) in self.modules.iter().enumerate() {
+            for r in &m.mod_file.replaces {
+                if self.replaces.iter().any(|w| w.old_path == r.old_path) {
+                    continue;
+                }
+                let target = if r.new_version.is_empty() {
+                    guff_build::join_clean(&m.dir, Path::new(&r.new_path))
+                } else {
+                    PathBuf::from(&r.new_path)
+                };
+                let (by, path, version) = seen
+                    .entry((&r.old_path, &r.old_version))
+                    .or_insert_with(|| (i, target.clone(), &r.new_version));
+                if *by != i && (*path != target || *version != r.new_version) {
+                    return Err(Bail::new(
+                        BailReason::GoWork,
+                        format!("conflicting replacements for {}", r.old_path),
+                    ));
+                }
+            }
+        }
+        // `replacementFrom`: nor may the one a module has for a version come
+        // after another module's for that version or for all of them. In the
+        // other order it is no error. Which versions `go list` asks about
+        // depends on the `go.mod` files of what is required too, so any
+        // version named will do. The paths are compared as they are written.
+        for r in self.modules.iter().flat_map(|m| &m.mod_file.replaces) {
+            if r.old_version.is_empty() || find_replace(&self.replaces, &r.old_path, &r.old_version).is_some() {
+                continue;
+            }
+            let mut found: Option<&Replace> = None;
+            for m in &self.modules {
+                let Some(next) = find_replace(&m.mod_file.replaces, &r.old_path, &r.old_version) else {
+                    continue;
+                };
+                let differs = |f: &Replace| (&f.new_path, &f.new_version) != (&next.new_path, &next.new_version);
+                if !next.old_version.is_empty() && found.is_some_and(differs) {
+                    return Err(Bail::new(
+                        BailReason::GoWork,
+                        format!("conflicting replacements found for {}@{}", r.old_path, r.old_version),
+                    ));
+                }
+                found = Some(next);
+            }
+        }
+        Ok(())
+    }
+
+    /// `modload.Replacement`: `go.work`'s, or else that of the last main module
+    /// to have one, with the directory of the file it is in. What is an error
+    /// there, `check_replaces` has refused.
+    pub fn replacement(&self, path: &str, version: &str) -> Option<(&Replace, &Path)> {
+        if let Some(r) = find_replace(&self.replaces, path, version) {
+            return Some((r, &self.root));
+        }
         self.modules
             .iter()
-            .filter(|m| path_prefix_match(import_path, &m.mod_file.module_path))
-            .max_by_key(|m| m.mod_file.module_path.len())
+            .rev()
+            .find_map(|m| Some((find_replace(&m.mod_file.replaces, path, version)?, m.dir.as_path())))
     }
 }
 
-fn path_prefix_match(import_path: &str, module_path: &str) -> bool {
-    import_path == module_path
-        || (import_path.starts_with(module_path)
-            && import_path.as_bytes().get(module_path.len()) == Some(&b'/'))
+/// One for this very version goes before one for all of them.
+fn find_replace<'a>(replaces: &'a [Replace], path: &str, version: &str) -> Option<&'a Replace> {
+    let of = |v: &str| replaces.iter().find(|r| r.old_path == path && r.old_version == v);
+    of(version).or_else(|| of(""))
 }
 
 #[cfg(test)]

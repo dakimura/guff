@@ -4,11 +4,12 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use guff_build::{module_import_dir, ModFile, Replace};
+use guff_build::{module_import_dir, Replace};
 
 use crate::bail::{Bail, BailReason};
+use crate::list::go_version_less;
 use crate::modcache::{module_dir, ModCache};
 use crate::vendor::VendorIndex;
 use crate::workspace::{Workspace, WorkspaceModule};
@@ -31,21 +32,59 @@ pub struct ResolvedModule {
 /// A package directory and the module that owns it.
 type Resolved = (PathBuf, ResolvedModule);
 
-/// [`resolve_import`] for one listing, answering each import path once.
+/// `modload`'s `importFromModules` for one listing, answering each import path
+/// once.
 ///
-/// The walk over every workspace module's `require` and `replace` lines (and
-/// the stats after it) depends on nothing but the path and `from_standard`:
-/// the workspace, GOROOT, GOMODCACHE and `vendor/` are read before the first
+/// The answer depends on nothing but the path and `from_standard`: the
+/// workspace, GOROOT, GOMODCACHE and `vendor/` are read before the first
 /// package is listed. A package graph names the same path once per importer —
 /// about 19 times over in datadog-agent, whose `go.work` has 190 modules.
 pub struct Resolver<'a> {
-    workspace: &'a Workspace,
     cache: &'a ModCache,
     goroot: &'a Path,
     vendor: Option<&'a VendorIndex>,
+    /// The build list, by module path.
+    modules: FxHashMap<&'a str, Module<'a>>,
+    /// Whether a directory of `vendor/` that `modules.txt` does not name is a
+    /// package all the same (before go1.23).
+    unlisted_vendored: bool,
+    /// Directories below a local module's root, by whether they hold a `go.mod`.
+    has_go_mod: RefCell<FxHashMap<PathBuf, bool>>,
+    rejected: RefCell<FxHashSet<Rejected>>,
     /// Indexed by `from_standard`: GOROOT's importers see `GOROOT/src/vendor`.
     /// Failures are not kept; nearly all of them end the listing.
     resolved: [RefCell<FxHashMap<String, Rc<Resolved>>>; 2],
+}
+
+/// A directory of a local module an import could have come from and did not:
+/// it is not there, has no Go file, or is behind another `go.mod`. A listing
+/// holds for as long as that is so.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Rejected {
+    pub dir: PathBuf,
+    pub module_dir: PathBuf,
+}
+
+impl Rejected {
+    pub fn still_holds(&self) -> bool {
+        !is_go_dir(&self.dir) || below(&self.module_dir, &self.dir).any(|d| d.join("go.mod").is_file())
+    }
+}
+
+/// `dir` and what is above it, short of `module_dir`.
+fn below<'d>(module_dir: &'d Path, dir: &'d Path) -> impl Iterator<Item = &'d Path> {
+    dir.ancestors().take_while(move |d| *d != module_dir && d.starts_with(module_dir))
+}
+
+/// A module of the build list.
+enum Module<'a> {
+    Main(&'a WorkspaceModule),
+    Required {
+        version: &'a str,
+        indirect: bool,
+        /// With the directory its relative path starts from.
+        replace: Option<(&'a Replace, &'a Path)>,
+    },
 }
 
 impl<'a> Resolver<'a> {
@@ -55,7 +94,19 @@ impl<'a> Resolver<'a> {
         goroot: &'a Path,
         vendor: Option<&'a VendorIndex>,
     ) -> Self {
-        Self { workspace, cache, goroot, vendor, resolved: Default::default() }
+        Self {
+            cache,
+            goroot,
+            vendor,
+            modules: build_list(workspace),
+            unlisted_vendored: workspace
+                .modules
+                .iter()
+                .any(|m| go_version_less(m.mod_file.go_version.as_deref().unwrap_or("1.16"), "1.23")),
+            rejected: Default::default(),
+            has_go_mod: Default::default(),
+            resolved: Default::default(),
+        }
     }
 
     pub fn resolve(&self, import_path: &str, from_standard: bool) -> Result<Rc<Resolved>, Bail> {
@@ -63,394 +114,387 @@ impl<'a> Resolver<'a> {
         if let Some(hit) = memo.borrow().get(import_path) {
             return Ok(Rc::clone(hit));
         }
-        let resolved = Rc::new(resolve_import(
-            import_path,
-            self.workspace,
-            self.cache,
-            self.goroot,
-            from_standard,
-            self.vendor,
-        )?);
+        let resolved = Rc::new(self.import(import_path, from_standard)?);
         memo.borrow_mut().insert(import_path.to_string(), Rc::clone(&resolved));
         Ok(resolved)
     }
-}
 
-/// Resolves `import_path` to a package directory.
-///
-/// `from_standard` is true when the importing package lives in GOROOT (so
-/// `GOROOT/src/vendor/` wins over GOMODCACHE, matching `go list`).
-///
-/// When `vendor` is `Some`, third-party imports resolve from `vendor/` (and
-/// GOMODCACHE is skipped), matching `-mod=vendor`.
-pub fn resolve_import(
-    import_path: &str,
-    workspace: &Workspace,
-    cache: &ModCache,
-    goroot: &Path,
-    from_standard: bool,
-    vendor: Option<&VendorIndex>,
-) -> Result<(PathBuf, ResolvedModule), Bail> {
-    if import_path == "unsafe" || import_path == "C" {
-        return Err(Bail::new(
-            BailReason::UnresolvedImport,
-            format!("{import_path} is handled by the caller"),
-        ));
+    /// What the answers so far rest on besides the packages themselves.
+    pub fn into_rejected(self) -> Vec<Rejected> {
+        let mut rejected: Vec<Rejected> = self.rejected.into_inner().into_iter().collect();
+        rejected.sort();
+        rejected
     }
 
-    // 1. Any workspace `use` module (all are main modules).
-    if let Some(wm) = workspace.module_for_import(import_path) {
-        if let Some(dir) = module_import_dir(&wm.dir, &wm.mod_file.module_path, import_path) {
-            if dir.is_dir() {
-                return Ok((
-                    dir,
-                    ResolvedModule {
-                        path: wm.mod_file.module_path.clone(),
-                        version: String::new(),
-                        dir: wm.dir.clone(),
-                        go_mod: wm.dir.join("go.mod"),
-                        main: true,
-                        indirect: false,
-                        go_version: wm.mod_file.go_version.clone().unwrap_or_default(),
-                        standard: false,
-                        pkg_id: import_path.to_string(),
-                    },
-                ));
-            }
-        }
+    fn reject(&self, dir: &Path, module_dir: &Path) {
+        self.rejected
+            .borrow_mut()
+            .insert(Rejected { dir: dir.to_path_buf(), module_dir: module_dir.to_path_buf() });
     }
 
-    // 2. GOROOT vendor — only when the importer is itself in GOROOT.
-    if from_standard && !goroot.as_os_str().is_empty() {
-        let vendor_dir = goroot.join("src").join("vendor").join(import_path);
-        if vendor_dir.is_dir() {
-            return Ok((
-                vendor_dir,
-                ResolvedModule {
-                    path: String::new(),
-                    version: String::new(),
-                    dir: goroot.to_path_buf(),
-                    go_mod: PathBuf::new(),
-                    main: false,
-                    indirect: false,
-                    go_version: String::new(),
-                    standard: true,
-                    pkg_id: format!("vendor/{import_path}"),
-                },
+    /// Resolves `import_path` to a package directory.
+    ///
+    /// `from_standard` is true when the importing package lives in GOROOT (so
+    /// `GOROOT/src/vendor/` wins over every module, matching `go list`).
+    ///
+    /// With a `vendor/`, everything but the main modules' own packages comes
+    /// from there (and GOMODCACHE is skipped), matching `-mod=vendor`.
+    ///
+    /// Every module that could hold the package is asked, not only the one
+    /// with the longest path: that one may not have it, and two that do are an
+    /// error. `go list` words that one, and the package no module has.
+    fn import(&self, import_path: &str, from_standard: bool) -> Result<Resolved, Bail> {
+        if import_path == "unsafe" || import_path == "C" {
+            return Err(Bail::new(
+                BailReason::UnresolvedImport,
+                format!("{import_path} is handled by the caller"),
             ));
         }
-    }
+        if !is_plain_import_path(import_path) {
+            return Err(Bail::new(
+                BailReason::UnresolvedImport,
+                format!("{import_path:?} may be malformed"),
+            ));
+        }
+        let is_std_path = is_standard_import_path(import_path);
+        let has_goroot = !self.goroot.as_os_str().is_empty();
 
-    // 3. Repo `vendor/` (`-mod=vendor`). ImportPath stays the module path;
-    // Dir is under vendor/. Module.Dir/GoMod are omitted by `go list`.
-    if let Some(v) = vendor {
-        if let Some(mod_meta) = v.module_for(import_path) {
-            let pkg_dir = v.dir.join(import_path);
-            if !pkg_dir.is_dir() {
+        // `stdVendor`: what GOROOT's packages import is GOROOT's own copy, even
+        // when the module it was copied from is the main one.
+        if from_standard && !is_std_path && has_goroot {
+            let dir = self.goroot.join("src").join("vendor").join(import_path);
+            if dir.is_dir() {
+                return Ok((dir, self.standard(format!("vendor/{import_path}"))));
+            }
+        }
+
+        let mut found: Vec<Resolved> = Vec::new();
+        if is_std_path && has_goroot {
+            let dir = self.goroot.join("src").join(import_path);
+            if dir.is_dir() {
+                found.push((dir, self.standard(import_path.to_string())));
+            }
+        }
+        for prefix in path_prefixes(import_path) {
+            match self.modules.get(prefix) {
+                Some(Module::Main(wm)) => found.extend(self.in_main_module(import_path, wm)),
+                Some(Module::Required { version, indirect, replace }) if self.vendor.is_none() => {
+                    found.extend(self.in_required_module(import_path, prefix, version, *indirect, *replace)?);
+                }
+                _ => {}
+            }
+        }
+        if let Some(v) = self.vendor {
+            let vendored = in_vendor(import_path, v)?;
+            if vendored.is_none()
+                && self.unlisted_vendored
+                && !found.is_empty()
+                && is_go_dir(&v.dir.join(import_path))
+            {
                 return Err(Bail::new(
-                    BailReason::UnresolvedImport,
-                    format!(
-                        "vendored package {import_path} listed in modules.txt but missing under {}",
-                        pkg_dir.display()
-                    ),
+                    BailReason::Vendor,
+                    format!("{import_path} is in vendor/ and not in modules.txt"),
                 ));
             }
-            return Ok((
-                pkg_dir,
+            found.extend(vendored);
+        }
+
+        // Linting GOROOT itself: the main module is where the package is.
+        if found.len() > 1 && found[0].1.standard && found[1..].iter().any(|f| f.0 == found[0].0) {
+            found.remove(0);
+        }
+        // A directory without a Go file is no package. With one candidate that
+        // needs no asking: listing it finds out.
+        if found.len() > 1 {
+            found.retain(|(dir, module)| {
+                let holds = is_go_dir(dir);
+                if !holds && module.version.is_empty() && !module.dir.as_os_str().is_empty() {
+                    self.reject(dir, &module.dir);
+                }
+                holds
+            });
+        }
+        if found.len() > 1 {
+            let dirs: Vec<String> = found.iter().map(|(dir, _)| dir.display().to_string()).collect();
+            return Err(Bail::new(
+                BailReason::UnresolvedImport,
+                format!("ambiguous import {import_path:?}: {}", dirs.join(", ")),
+            ));
+        }
+        found.pop().ok_or_else(|| {
+            Bail::new(
+                BailReason::UnresolvedImport,
+                format!("cannot find package {import_path:?}"),
+            )
+        })
+    }
+
+    fn standard(&self, pkg_id: String) -> ResolvedModule {
+        ResolvedModule {
+            path: String::new(),
+            version: String::new(),
+            dir: self.goroot.to_path_buf(),
+            go_mod: PathBuf::new(),
+            main: false,
+            indirect: false,
+            go_version: String::new(),
+            standard: true,
+            pkg_id,
+        }
+    }
+
+    fn in_main_module(&self, import_path: &str, wm: &WorkspaceModule) -> Option<Resolved> {
+        let dir = self.dir_in_module(import_path, &wm.mod_file.module_path, &wm.dir, true)?;
+        Some((
+            dir,
+            ResolvedModule {
+                path: wm.mod_file.module_path.clone(),
+                version: String::new(),
+                dir: wm.dir.clone(),
+                go_mod: wm.dir.join("go.mod"),
+                main: true,
+                indirect: false,
+                go_version: wm.mod_file.go_version.clone().unwrap_or_default(),
+                standard: false,
+                pkg_id: import_path.to_string(),
+            },
+        ))
+    }
+
+    fn in_required_module(
+        &self,
+        import_path: &str,
+        mod_path: &str,
+        version: &str,
+        indirect: bool,
+        replace: Option<(&Replace, &Path)>,
+    ) -> Result<Option<Resolved>, Bail> {
+        let (mod_dir, version, is_local) = match replace {
+            Some((r, anchor)) if r.new_version.is_empty() => {
+                // `filepath.Join`, lexical: `go list` keeps the path as written.
+                let local = guff_build::join_clean(anchor, Path::new(&r.new_path));
+                std::fs::metadata(&local).map_err(|e| {
+                    Bail::new(
+                        BailReason::Io,
+                        format!("replace {} => {}: {e}", r.old_path, r.new_path),
+                    )
+                })?;
+                (local, "", true)
+            }
+            Some((r, _)) => (self.cached_module(&r.new_path, &r.new_version)?, r.new_version.as_str(), false),
+            None => (self.cached_module(mod_path, version)?, version, false),
+        };
+        Ok(self.dir_in_module(import_path, mod_path, &mod_dir, is_local).map(|dir| {
+            (
+                dir,
                 ResolvedModule {
-                    path: mod_meta.path.clone(),
-                    version: mod_meta.version.clone(),
-                    dir: PathBuf::new(),
-                    go_mod: PathBuf::new(),
+                    path: mod_path.to_string(),
+                    version: version.to_string(),
+                    go_mod: mod_dir.join("go.mod"),
+                    dir: mod_dir,
                     main: false,
-                    indirect: false,
-                    go_version: mod_meta.go_version.clone(),
+                    indirect,
+                    go_version: String::new(),
                     standard: false,
                     pkg_id: import_path.to_string(),
                 },
-            ));
-        }
-        // Vendor mode: do not fall through to GOMODCACHE.
-    } else if let Some(resolved) = resolve_via_modules(import_path, workspace, cache)? {
-        // 4. replace / require → GOMODCACHE (workspace replaces first).
-        return Ok(resolved);
+            )
+        }))
     }
 
-    // 5. GOROOT stdlib.
-    if !goroot.as_os_str().is_empty() {
-        let dir = goroot.join("src").join(import_path);
-        if dir.is_dir() {
-            return Ok((
-                dir,
-                ResolvedModule {
-                    path: String::new(),
-                    version: String::new(),
-                    dir: goroot.to_path_buf(),
-                    go_mod: PathBuf::new(),
-                    main: false,
-                    indirect: false,
-                    go_version: String::new(),
-                    standard: true,
-                    pkg_id: import_path.to_string(),
-                },
+    /// The directory a module was extracted to. One that was not is `go list`'s
+    /// to download, whether or not it turns out to hold the package.
+    fn cached_module(&self, path: &str, version: &str) -> Result<PathBuf, Bail> {
+        let dir = module_dir(&self.cache.root, path, version).ok_or_else(|| {
+            Bail::new(BailReason::UnresolvedImport, format!("cannot escape module path {path}"))
+        })?;
+        if !dir.is_dir() {
+            return Err(Bail::new(
+                BailReason::ModuleNotInCache,
+                format!("{path}@{version} not in GOMODCACHE ({})", self.cache.root.display()),
             ));
         }
+        Ok(dir)
     }
 
-    Err(Bail::new(
-        BailReason::UnresolvedImport,
-        format!("cannot find package {import_path:?}"),
-    ))
+    /// `dirInModule`, but for whether the directory has a Go file in it.
+    ///
+    /// In a local tree a `go.mod` between the module's root and the package
+    /// makes it another module's.
+    fn dir_in_module(&self, import_path: &str, mod_path: &str, mod_dir: &Path, is_local: bool) -> Option<PathBuf> {
+        let dir = module_import_dir(mod_dir, mod_path, import_path)?;
+        let holds = dir.is_dir() && !(is_local && below(mod_dir, &dir).any(|d| self.has_go_mod(d)));
+        if !holds && is_local {
+            self.reject(&dir, mod_dir);
+        }
+        holds.then_some(dir)
+    }
+
+    fn has_go_mod(&self, dir: &Path) -> bool {
+        if let Some(known) = self.has_go_mod.borrow().get(dir) {
+            return *known;
+        }
+        let has = dir.join("go.mod").is_file();
+        self.has_go_mod.borrow_mut().insert(dir.to_path_buf(), has);
+        has
+    }
 }
 
-fn resolve_via_modules(
-    import_path: &str,
-    workspace: &Workspace,
-    cache: &ModCache,
-) -> Result<Option<(PathBuf, ResolvedModule)>, Bail> {
-    let Some((mod_path, version, indirect, replace, anchor)) =
-        select_module(import_path, workspace)
-    else {
+/// ImportPath stays the module path; Dir is under vendor/. Module.Dir/GoMod are
+/// omitted by `go list`.
+fn in_vendor(import_path: &str, v: &VendorIndex) -> Result<Option<Resolved>, Bail> {
+    let Some(mod_meta) = v.module_for(import_path) else {
         return Ok(None);
     };
-
-    let (mod_dir, effective_path, effective_version) = match replace {
-        Some(r) if r.new_version.is_empty() => {
-            // Relative replace is relative to the file that declared it:
-            // workspace replace → go.work dir; module replace → that module.
-            // `filepath.Join`, lexical: `go list` keeps the path as written.
-            let local = guff_build::join_clean(&anchor, Path::new(&r.new_path));
-            std::fs::metadata(&local).map_err(|e| {
-                Bail::new(
-                    BailReason::Io,
-                    format!("replace {} => {}: {e}", r.old_path, r.new_path),
-                )
-            })?;
-            (local, r.old_path.clone(), String::new())
-        }
-        Some(r) => {
-            let dir = module_dir(&cache.root, &r.new_path, &r.new_version).ok_or_else(|| {
-                Bail::new(
-                    BailReason::UnresolvedImport,
-                    format!("cannot escape replace target {}", r.new_path),
-                )
-            })?;
-            if !dir.is_dir() {
-                return Err(Bail::new(
-                    BailReason::ModuleNotInCache,
-                    format!("{}@{} not in GOMODCACHE", r.new_path, r.new_version),
-                ));
-            }
-            (dir, r.old_path.clone(), r.new_version.clone())
-        }
-        None => {
-            let dir = module_dir(&cache.root, &mod_path, &version).ok_or_else(|| {
-                Bail::new(
-                    BailReason::UnresolvedImport,
-                    format!("cannot escape module path {mod_path}"),
-                )
-            })?;
-            if !dir.is_dir() {
-                return Err(Bail::new(
-                    BailReason::ModuleNotInCache,
-                    format!(
-                        "{mod_path}@{version} not in GOMODCACHE ({})",
-                        cache.root.display()
-                    ),
-                ));
-            }
-            (dir, mod_path.clone(), version.clone())
-        }
-    };
-
-    let pkg_dir = module_import_dir(&mod_dir, &effective_path, import_path).ok_or_else(|| {
-        Bail::new(
-            BailReason::UnresolvedImport,
-            format!("{import_path} not under module {effective_path}"),
-        )
-    })?;
+    let pkg_dir = v.dir.join(import_path);
     if !pkg_dir.is_dir() {
         return Err(Bail::new(
             BailReason::UnresolvedImport,
             format!(
-                "package dir missing for {import_path} under {}",
+                "vendored package {import_path} listed in modules.txt but missing under {}",
                 pkg_dir.display()
             ),
         ));
     }
-
     Ok(Some((
         pkg_dir,
         ResolvedModule {
-            path: effective_path,
-            version: effective_version,
-            dir: mod_dir.clone(),
-            go_mod: mod_dir.join("go.mod"),
+            path: mod_meta.path.clone(),
+            version: mod_meta.version.clone(),
+            dir: PathBuf::new(),
+            go_mod: PathBuf::new(),
             main: false,
-            indirect,
-            go_version: String::new(),
+            indirect: false,
+            go_version: mod_meta.go_version.clone(),
             standard: false,
             pkg_id: import_path.to_string(),
         },
     )))
 }
 
-/// Longest-prefix require (after workspace + module replaces) matching `import_path`.
+/// The main modules and what they require: of a module two of them require,
+/// the higher version.
 ///
-/// Same-path requires across workspace modules are resolved with a crude MVS:
-/// the highest version string wins (semver-ish via Go's version sort rules for
-/// common `vN.N.N` forms; good enough for listing).
+/// DEFERRED: a workspace's version can be higher still, by what a required
+/// module requires itself: `go list` reads their `go.mod` files too.
 ///
-/// Returns `(module_path, version, indirect, replace, replace_anchor_dir)`.
-fn select_module(
-    import_path: &str,
-    workspace: &Workspace,
-) -> Option<(String, String, bool, Option<Replace>, PathBuf)> {
-    let mut best: Option<(String, String, bool, Option<Replace>, PathBuf)> = None;
-    let mut best_len = 0usize;
-
-    // Workspace-level replace alone can introduce a module.
-    for r in &workspace.replaces {
-        if !path_prefix_match(import_path, &r.old_path) {
-            continue;
+/// A `replace` without a `require` adds nothing: `go list` says `module m
+/// provides package p and is replaced but not required`.
+fn build_list(workspace: &Workspace) -> FxHashMap<&str, Module<'_>> {
+    let mut selected: FxHashMap<&str, &str> = FxHashMap::default();
+    // `directRequirements`: one main module that needs it itself is enough.
+    let mut direct: FxHashSet<&str> = FxHashSet::default();
+    for req in workspace.modules.iter().flat_map(|wm| &wm.mod_file.requires) {
+        let version = selected.entry(&req.path).or_insert(&req.version);
+        if version_cmp(&req.version, version).is_gt() {
+            *version = &req.version;
         }
-        if r.old_path.len() < best_len {
-            continue;
+        if !req.indirect {
+            direct.insert(&req.path);
         }
-        best = Some((
-            r.old_path.clone(),
-            r.old_version.clone(),
-            false,
-            Some(r.clone()),
-            workspace.root.clone(),
-        ));
-        best_len = r.old_path.len();
     }
-
+    let mut modules: FxHashMap<&str, Module<'_>> = selected
+        .into_iter()
+        .map(|(path, version)| {
+            let replace = workspace.replacement(path, version);
+            (path, Module::Required { version, indirect: !direct.contains(path), replace })
+        })
+        .collect();
     for wm in &workspace.modules {
-        for req in &wm.mod_file.requires {
-            if !path_prefix_match(import_path, &req.path) {
-                continue;
-            }
-            if req.path.len() < best_len {
-                continue;
-            }
-            if req.path.len() == best_len {
-                if let Some((_, ref ver, _, _, _)) = best {
-                    if version_cmp(&req.version, ver) != std::cmp::Ordering::Greater {
-                        continue;
-                    }
-                }
-            }
-            let replace = find_replace_ws(workspace, wm, &req.path, &req.version);
-            let anchor = match &replace {
-                Some(r) if workspace.replaces.iter().any(|w| w == r) => workspace.root.clone(),
-                _ => wm.dir.clone(),
-            };
-            best = Some((
-                req.path.clone(),
-                req.version.clone(),
-                req.indirect,
-                replace,
-                anchor,
-            ));
-            best_len = req.path.len();
-        }
-        for r in &wm.mod_file.replaces {
-            if !path_prefix_match(import_path, &r.old_path) {
-                continue;
-            }
-            if r.old_path.len() < best_len {
-                continue;
-            }
-            if workspace
-                .replaces
-                .iter()
-                .any(|w| w.old_path == r.old_path)
-            {
-                continue;
-            }
-            best = Some((
-                r.old_path.clone(),
-                r.old_version.clone(),
-                false,
-                Some(r.clone()),
-                wm.dir.clone(),
-            ));
-            best_len = r.old_path.len();
-        }
+        modules.insert(&wm.mod_file.module_path, Module::Main(wm));
     }
-
-    let _ = best_len;
-    best
+    modules
 }
 
-/// Compare Go module versions roughly (`v1.2.3` / pseudo-versions).
-fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    parse_semver(a).cmp(&parse_semver(b))
+/// `import_path` and everything above it, longest first.
+fn path_prefixes(import_path: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(import_path), |p| p.rfind('/').map(|i| &p[..i]))
 }
 
-fn parse_semver(v: &str) -> (u64, u64, u64, String) {
-    let v = v.strip_prefix('v').unwrap_or(v);
-    let (num, rest) = match v.find('-') {
-        Some(i) => (&v[..i], &v[i..]),
-        None => (v, ""),
-    };
-    let mut parts = num.split('.');
-    let major = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let minor = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let patch = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    (major, minor, patch, rest.to_string())
-}
-
-fn find_replace_ws(
-    workspace: &Workspace,
-    wm: &WorkspaceModule,
-    path: &str,
-    version: &str,
-) -> Option<Replace> {
-    // Workspace replaces take precedence.
-    if let Some(r) = workspace.replaces.iter().find(|r| {
-        r.old_path == path && (r.old_version.is_empty() || r.old_version == version)
-    }) {
-        return Some(r.clone());
-    }
-    wm.mod_file.replaces.iter().find_map(|r| {
-        if r.old_path != path {
-            return None;
-        }
-        if !r.old_version.is_empty() && r.old_version != version {
-            return None;
-        }
-        Some(r.clone())
+/// Whether `module.CheckImportPath` has nothing against it. Some paths it takes
+/// are refused here; `go list` has the last word.
+fn is_plain_import_path(path: &str) -> bool {
+    path.split('/').all(|elem| {
+        !elem.is_empty()
+            && !elem.ends_with('.')
+            && elem.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._~+".contains(&c))
     })
 }
 
-fn path_prefix_match(import_path: &str, module_path: &str) -> bool {
-    import_path == module_path
-        || (import_path.starts_with(module_path)
-            && import_path.as_bytes().get(module_path.len()) == Some(&b'/'))
+/// `search.IsStandardImportPath`.
+fn is_standard_import_path(path: &str) -> bool {
+    !path.split('/').next().is_some_and(|first| first.contains('.'))
 }
 
-/// Convenience for single-module callers / tests.
-#[allow(dead_code)]
-pub fn resolve_import_single(
-    import_path: &str,
-    module_root: &Path,
-    mod_file: &ModFile,
-    cache: &ModCache,
-    goroot: &Path,
-    from_standard: bool,
-) -> Result<(PathBuf, ResolvedModule), Bail> {
-    let ws = Workspace {
-        root: module_root.to_path_buf(),
-        go_version: mod_file.go_version.clone(),
-        modules: vec![WorkspaceModule {
-            dir: module_root.to_path_buf(),
-            mod_file: mod_file.clone(),
-        }],
-        replaces: Vec::new(),
-        godebugs: mod_file.godebugs.clone(),
+/// `fsys.IsGoDir`: a `.go` file, whatever its build constraints say.
+fn is_go_dir(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().ends_with(".go") && e.path().is_file())
+    })
+}
+
+/// `semver.Compare`, for the versions a `go.mod` holds.
+fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let (a_core, a_pre) = parse_semver(a);
+    let (b_core, b_pre) = parse_semver(b);
+    a_core.cmp(&b_core).then_with(|| match (a_pre, b_pre) {
+        (None, None) => std::cmp::Ordering::Equal,
+        // A release is above its pre-releases.
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (Some(a), Some(b)) => compare_prerelease(a, b),
+    })
+}
+
+fn parse_semver(v: &str) -> ([u64; 3], Option<&str>) {
+    let v = v.strip_prefix('v').unwrap_or(v);
+    let v = v.split_once('+').map_or(v, |(v, _build)| v);
+    let (core, pre) = v.split_once('-').map_or((v, None), |(core, pre)| (core, Some(pre)));
+    let mut parts = core.split('.').map(|s| s.parse().unwrap_or(0));
+    ([(); 3].map(|()| parts.next().unwrap_or(0)), pre)
+}
+
+/// Field by field: numbers by value and below words, words by their bytes, and
+/// the shorter list first when it is the start of the other.
+fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    // Digits alone, without leading zeros: the longer is the larger.
+    let key = |s: &str| {
+        let number = s.bytes().all(|c| c.is_ascii_digit());
+        (!number, if number { s.len() } else { 0 }, s.to_string())
     };
-    resolve_import(import_path, &ws, cache, goroot, from_standard, None)
+    a.split('.').map(key).cmp(b.split('.').map(key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version_cmp;
+
+    #[test]
+    fn versions_are_ordered_like_semver() {
+        // semver.org's own list, then what `go.mod` files hold.
+        let ascending = [
+            "v1.0.0-alpha",
+            "v1.0.0-alpha.1",
+            "v1.0.0-alpha.beta",
+            "v1.0.0-beta",
+            "v1.0.0-beta.2",
+            "v1.0.0-beta.11",
+            "v1.0.0-rc.1",
+            "v1.0.0",
+            "v1.0.1-0.20240101000000-aaaaaaaaaaaa",
+            "v1.0.1-0.20250101000000-000000000000",
+            "v1.0.1",
+            "v1.2.0",
+            "v1.10.0",
+            "v2.0.0+incompatible",
+        ];
+        for (i, a) in ascending.iter().enumerate() {
+            for (j, b) in ascending.iter().enumerate() {
+                assert_eq!(version_cmp(a, b), i.cmp(&j), "{a} {b}");
+            }
+        }
+        assert!(version_cmp("v2.0.0+incompatible", "v2.0.0").is_eq());
+    }
 }

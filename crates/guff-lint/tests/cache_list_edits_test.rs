@@ -390,3 +390,64 @@ fn a_go_list_answer_and_an_error_that_appears_later() {
     let (issues, hit) = t.run(&t.tmp.path().join("cache"));
     assert!(!hit && issues.iter().any(|i| i.contains("no matching files found")), "{issues:?}");
 }
+
+/// Where an import was looked for and not found is in no package of the list:
+/// a package there makes the import ambiguous.
+#[test]
+#[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
+fn a_directory_an_import_could_have_come_from() {
+    let nested = "module ex.com/m/b\n\ngo 1.22\n";
+    for (step, before, edit) in [
+        ("a package appears", vec![], ("m/b/b.go", Some(B))),
+        ("a file appears", vec![("m/b/README", "x")], ("m/b/b.go", Some(B))),
+        ("its go.mod goes", vec![("m/b/go.mod", nested), ("m/b/b.go", B)], ("m/b/go.mod", None)),
+    ] {
+        let mut files = vec![
+            ("m/go.mod", "module ex.com/m\n\ngo 1.22\n\nrequire ex.com/m/b v1.0.0\nreplace ex.com/m/b => ../other\n"),
+            ("m/a/a.go", CALLS_B),
+            ("other/go.mod", nested),
+            ("other/b.go", B),
+        ];
+        files.extend(before);
+        let t = Tree::new(NATIVE, &["./a/..."], &files);
+        t.check(step, 2);
+        match edit {
+            (name, Some(body)) => t.write(name, body),
+            (name, None) => t.remove(name),
+        }
+        // The last line of `ambiguous import: found package … in multiple modules`.
+        let (issues, hit) = t.run(&t.tmp.path().join("cache"));
+        assert!(!hit && issues.iter().any(|i| i.contains("ex.com/m/b v1.0.0 (") && i.ends_with("(typecheck)")), "{step}: hit={hit} {issues:?}");
+        match edit {
+            (name, Some(_)) => t.remove(name),
+            (name, None) => t.write(name, nested),
+        }
+        t.check(&format!("{step}, and back"), 2);
+    }
+}
+
+/// Every package of a program for another system may import one that is not
+/// built here. That error is kept with the list, and goes with its cause.
+#[test]
+#[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
+fn an_imported_package_the_build_excluded() {
+    let never = format!("//go:build never\n\n{B}");
+    for lister in [NATIVE, GO_LIST] {
+        for args in [["./..."], ["./a"]] {
+            let t = Tree::new(lister, &args, &[("m/a/a.go", CALLS_B), ("m/b/b.go", &never)]);
+            let cache = t.tmp.path().join("cache");
+            let (cold, _) = t.run(&cache);
+            assert!(
+                cold.len() == 1 && cold[0].contains("build constraints exclude all Go files in b"),
+                "{lister} {args:?}: {cold:?}"
+            );
+            assert_eq!(t.run(&cache), (cold.clone(), true), "{lister} {args:?}");
+            t.write("m/b/b.go", B);
+            t.check("constraint removed", 2);
+            t.write("m/b/b.go", &never);
+            assert_eq!(t.run(&cache).0, cold, "{lister} {args:?}: constraint back");
+            t.write("m/b/c.go", B);
+            t.check("another file", 2);
+        }
+    }
+}

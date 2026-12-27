@@ -174,7 +174,8 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
     let list_cfg = list_config_from(cfg)?;
     let started = std::time::SystemTime::now();
     let t0 = std::time::Instant::now();
-    let resp = list_packages(&list_cfg, patterns)?;
+    let mut resp = list_packages(&list_cfg, patterns)?;
+    let rejected = std::mem::take(&mut resp.rejected);
     let response = to_driver_response(cfg, resp);
     if crate::debug::enabled() {
         eprintln!(
@@ -184,7 +185,7 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
         );
     }
     if let Some(slot) = &slot {
-        crate::native_cache::store(cfg, slot, &response, started);
+        crate::native_cache::store(cfg, slot, &response, rejected, started);
     }
     Ok(response)
 }
@@ -460,6 +461,11 @@ pub fn diff_responses(native: &DriverResponse, golist: &DriverResponse) -> Vec<S
                     (nm.path.as_str(), nm.main),
                     (gm.path.as_str(), gm.main)
                 ));
+            }
+            // Which copy it is: a published module or the directory beside it.
+            // (The native lister leaves out a vendored module's.)
+            (Some(nm), Some(gm)) if !nm.dir.as_os_str().is_empty() && nm.dir != gm.dir => {
+                diffs.push(format!("{id}: module dir {:?} vs {:?}", nm.dir, gm.dir));
             }
             (None, Some(gm)) if !gm.path.is_empty() && !is_stdlib_id(id) => {
                 diffs.push(format!("{id}: module missing in native (golist {})", gm.path));

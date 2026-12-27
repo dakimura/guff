@@ -11,8 +11,8 @@ use rayon::prelude::*;
 use crate::bail::{Bail, BailReason};
 use crate::modcache::ModCache;
 use crate::modmeta::{self, ModMetaKey, ModMetaSession};
-use crate::resolve::{ResolvedModule, Resolver};
-use crate::vendor::load_vendor_index;
+use crate::resolve::{Rejected, ResolvedModule, Resolver};
+use crate::vendor::{is_workspace_vendor, load_vendor_index};
 use crate::workspace::{load_workspace, Workspace};
 
 /// Input for [`list_packages`] (mirrors the subset of `packages.Config` we need).
@@ -109,6 +109,8 @@ pub struct ListResponse {
     pub packages: Vec<ListPackage>,
     pub compiler: String,
     pub arch: String,
+    /// Directories that would change the listing by becoming packages.
+    pub rejected: Vec<Rejected>,
 }
 
 /// Lists packages for `patterns`, or [`Bail`] when the request is out of scope.
@@ -124,6 +126,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     })?;
 
     let workspace = load_workspace(&src_dir, &module_root)?;
+    workspace.check_replaces()?;
     let active = workspace.module_containing(&src_dir).ok_or_else(|| {
         Bail::new(
             BailReason::GoWork,
@@ -138,7 +141,11 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     let mod_file = active.mod_file.clone();
 
     // Repo vendor/: parse modules.txt. Workspace mode (go.work) ignores module
-    // vendor directories, matching cmd/go.
+    // vendor directories, matching cmd/go, but not that of `go work vendor`.
+    // One of either kind is no use to the other mode.
+    if is_workspace_vendor(&workspace.root) {
+        return Err(Bail::new(BailReason::Vendor, "vendor/ is a workspace's"));
+    }
     let vendor = if workspace.root.join("go.work").is_file() {
         None
     } else {
@@ -212,6 +219,13 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
 
     for dir in &root_dirs {
         let (pkg_path, module) = package_identity(dir, &workspace)?;
+        // Being in the main module does not make it the only one to have it.
+        if resolver.resolve(&pkg_path, false)?.0 != *dir {
+            return Err(Bail::new(
+                BailReason::UnresolvedImport,
+                format!("{pkg_path} is not only in {}", dir.display()),
+            ));
+        }
         if !seen.insert(pkg_path.clone()) {
             continue;
         }
@@ -230,6 +244,8 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         Some(v) if v.trim().parse::<u8>().unwrap_or(1).max(1) >= 2
     );
     let mut bfs_levels: Vec<(usize, u128, u128)> = Vec::new();
+    // What `...` reached and found no buildable file in.
+    let mut left_out: FxHashSet<String> = FxHashSet::default();
     while !queue.is_empty() {
         let batch: Vec<(String, PathBuf, ResolvedModule, bool)> = queue.drain(..).collect();
         let level_width = batch.len();
@@ -240,6 +256,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                 let key = ModMetaKey {
                     module_path: &module.path,
                     module_version: &module.version,
+                    module_dir: &module.dir,
                     pkg_path,
                     goos: &ctxt.goos,
                     goarch: &ctxt.goarch,
@@ -302,32 +319,10 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                         ));
                     }
                     if is_root {
+                        left_out.insert(pkg_path);
                         continue;
                     }
-                    packages.insert(
-                        pkg_path.clone(),
-                        ListPackage {
-                            id: pkg_path.clone(),
-                            name: String::new(),
-                            pkg_path: pkg_path.clone(),
-                            dir: dir.clone(),
-                            go_files: Vec::new(),
-                            compiled_go_files: Vec::new(),
-                            ignored_files: Vec::new(),
-                            imports: Vec::new(),
-                            deps: Vec::new(),
-                            module: Some(to_list_module(&module)),
-                            standard: module.standard,
-                            dep_only: true,
-                            for_test: String::new(),
-                            has_cgo: false,
-                            embed_patterns: Vec::new(),
-                            embed_files: Vec::new(),
-                            errors: Vec::new(),
-                        },
-                    );
-                    let _ = e;
-                    continue;
+                    return Err(imported_without_files(&pkg_path));
                 }
             };
 
@@ -387,6 +382,12 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         );
     }
 
+    if !left_out.is_empty() {
+        if let Some(id) = direct_imports.values().flatten().find(|id| left_out.contains(*id)) {
+            return Err(imported_without_files(id));
+        }
+    }
+
     // Packages that import the package-under-test (or another for-test variant)
     // must be recompiled as `Q [P.test]` — matching cmd/go list -test.
     let fortest_start = bfs_debug.then(std::time::Instant::now);
@@ -435,6 +436,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     pkgs.sort_by(|a, b| a.id.cmp(&b.id));
     response.roots.sort();
     response.packages = pkgs;
+    response.rejected = resolver.into_rejected();
     modmeta_session.flush();
     if bfs_debug {
         eprintln!(
@@ -445,6 +447,15 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         );
     }
     Ok(response)
+}
+
+/// `go list` words it: `no required module provides package p`, or `build
+/// constraints exclude all Go files in p`.
+fn imported_without_files(pkg_path: &str) -> Bail {
+    Bail::new(
+        BailReason::PackageError,
+        format!("{pkg_path} is imported and has no buildable Go file"),
+    )
 }
 
 /// `pkg` as `go list` without `-test` has it.
@@ -1258,7 +1269,7 @@ fn check_mod_file(mod_file: &ModFile) -> Result<(), Bail> {
 }
 
 /// Compares Go minor versions like `1.22` / `1.22.3`.
-fn go_version_less(a: &str, b: &str) -> bool {
+pub(crate) fn go_version_less(a: &str, b: &str) -> bool {
     parse_go_minor(a) < parse_go_minor(b)
 }
 
@@ -1573,7 +1584,6 @@ fn walk_packages(
         // once in the main loop — do not scan every directory twice.
         let mut has_go_file = false;
         for entry in entries.flatten() {
-            has_go_file |= entry.file_name().to_string_lossy().ends_with(".go");
             // `fsys.WalkDir` in `modload.matchPackages` does not follow a
             // symlinked directory below the walk root (it warns `ignoring
             // symlink` and moves on), so `./...` never reaches a package
@@ -1581,6 +1591,8 @@ fn walk_packages(
             // `Path::is_dir` would follow it.
             if entry.file_type().is_ok_and(|t| t.is_dir()) {
                 stack.push(entry.path());
+            } else {
+                has_go_file |= entry.file_name().to_string_lossy().ends_with(".go");
             }
         }
         if has_go_file {

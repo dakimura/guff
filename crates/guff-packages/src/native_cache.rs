@@ -136,7 +136,11 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // under the patterns that gave no package: with all its files excluded by a
 // build constraint, a directory was in no graph, so taking the constraint
 // away went unnoticed.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v15";
+//
+// v16: an import is looked for in every module that could hold it, and not in
+// a directory below another `go.mod`: a v15 graph has `x/api` in the module
+// `x`, read from `./api` even where the `go.mod` requires a published one.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v16";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -167,6 +171,11 @@ pub(crate) struct Local {
     /// The directories from a package's up to that `go.mod`: another one in
     /// them takes the package out of its module.
     inner: Vec<PathBuf>,
+    /// Where an import was looked for and not found, as `(directory, module
+    /// root)`: a package there makes the import ambiguous, or another's. Of
+    /// the native lister only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rejected: Vec<(PathBuf, PathBuf)>,
 }
 
 impl Local {
@@ -337,6 +346,9 @@ pub(crate) fn validate_local(local: &Local) -> Option<Fresh> {
 
     if local.mods.iter().any(|(path, digest)| file_digest(path) != *digest)
         || local.inner.par_iter().any(|d| d.join("go.mod").is_file())
+        || local.rejected.par_iter().any(|(dir, module_dir)| {
+            !guff_golist::Rejected { dir: dir.clone(), module_dir: module_dir.clone() }.still_holds()
+        })
     {
         return None;
     }
@@ -536,8 +548,8 @@ pub(crate) fn snapshot_local(
     for p in packages.iter().filter(|p| dirs.binary_search(&p.dir.as_path()).is_ok()) {
         go_files.extend(p.go_files.iter().map(PathBuf::as_path));
     }
-    // The `go.mod` that is there, not the one the listing names: the native
-    // lister puts the packages of `replace x/api => ./api` in the module `x`.
+    // The `go.mod` that is there: one added below the module the listing names
+    // takes the package out of it.
     for dir in dirs.iter().filter(|d| d.is_absolute()) {
         for d in dir.ancestors() {
             if inner.contains(d) || go_mods.contains(d) {
@@ -562,6 +574,7 @@ pub(crate) fn snapshot_local(
     let local = Local {
         inner: inner.iter().map(|d| d.to_path_buf()).collect(),
         mods: go_mods.iter().map(|m| (m.clone(), file_digest(m))).collect(),
+        rejected: Vec::new(),
         dirs: dirs
             .par_iter()
             .map(|dir| {
@@ -592,7 +605,13 @@ pub(crate) fn mutable_dirs(packages: &[Arc<Package>]) -> Vec<&Path> {
 }
 
 /// `started`: when the lister did.
-pub(crate) fn store(cfg: &Config, slot: &Slot, response: &DriverResponse, started: SystemTime) {
+pub(crate) fn store(
+    cfg: &Config,
+    slot: &Slot,
+    response: &DriverResponse,
+    rejected: Vec<guff_golist::Rejected>,
+    started: SystemTime,
+) {
     if !cache_enabled(cfg) {
         return;
     }
@@ -602,9 +621,10 @@ pub(crate) fn store(cfg: &Config, slot: &Slot, response: &DriverResponse, starte
     if response.packages.iter().any(|p| !p.errors.is_empty()) {
         return;
     }
-    let Some(local) = snapshot_local(&response.packages, &slot.walked, started) else {
+    let Some(mut local) = snapshot_local(&response.packages, &slot.walked, started) else {
         return;
     };
+    local.rejected = rejected.into_iter().map(|r| (r.dir, r.module_dir)).collect();
     if let Some(parent) = slot.path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -788,6 +808,8 @@ pub(crate) fn hash_workspace_modules(h: &mut impl Digest, dir: &Path) {
     };
     h.update(format!("workspace={}\n", ws_dir.display()).as_bytes());
     h.update(std::fs::read(ws_dir.join("go.work")).unwrap_or_default());
+    // `go work vendor`.
+    h.update(std::fs::read(ws_dir.join("vendor/modules.txt")).unwrap_or_default());
     // A `go.work` that does not load is `go list`'s to report.
     let Ok(workspace) = guff_golist::load_workspace(dir, dir) else {
         return;
