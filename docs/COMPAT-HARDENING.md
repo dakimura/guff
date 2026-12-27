@@ -41515,7 +41515,7 @@ corpus 127 repo は、出力が修正前と同じ。「2 回目に hit するか
 
 保存しない答え: 自分のパッケージのエラー、ダウンロードの失敗や go.sum の欠け（次は直っているかもしれない）。「どのモジュールにも無い」import は、文書用のコードにずっと残っている repo（dagger・milvus）があるので保存し、現れるはずの場所を照合する。`go.mod` の無い場所での実行（docker-cli・pulumi）は保存しなくなったが、`go list` が即座に失敗するだけなので遅くならない。
 
-残り (1): native lister は、import 先のディレクトリに別の `go.mod` があっても同じモジュールのパッケージとして通す。上流は `no required module provides package` を出す。
+残り (1): native lister は、import 先のディレクトリに別の `go.mod` があっても同じモジュールのパッケージとして通す。上流は `no required module provides package` を出す。→ 2026-12-28 に解消。
 残り (2): native lister は依存モジュールの `go_version` を空で返す。`replace` 先の go 1.21 のモジュールが `for range 3` を使うと、上流は `could not import` を出すが guff は出さない。
 
 ### 2026-12-27 — gocritic: `badRegexp` の文字範囲と `rangeAppendAll` の `[]T(nil)`（issue #430）
@@ -41546,3 +41546,43 @@ warm の wall は prometheus 20 → 20 ms、cluster-api 30 → 30 ms、gitea 120
 
 残り (1): 外部の `goimports` が module cache や、まだ誰も import していないパッケージから import を見つける場合、そこだけが変わっても古い答えが返る。そのファイルはもともとコンパイルできない。
 残り (2): 手元の `swag` では swaggo の指摘が上流より 1 行下に出る形がある（`// F does.` の直後の `@Summary`）。原因は調べていない。
+
+### 2026-12-28 — native lister: import がどのモジュールのものかを、上流と同じ手順で決める
+
+native lister は、パスが最も長く一致するモジュールを 1 つ選び、ディレクトリがあればそれで決めていた。
+上流（`modload` の `importFromModules`）は、持っている可能性のあるモジュールをすべて調べ、2 つ以上が持っていればエラーにする。同じ手順に書き直した（`crates/guff-golist/src/resolve.rs`）。
+
+**症状**（モジュール `x` の中に `api/go.mod` がある構成。モノレポで普通の形）:
+
+| 形 | 上流 | 修正前の guff |
+|---|---|---|
+| `require x/api v1.0.0` だけ | 公開版を読む | 手元の `./api` を読む。公開版と型が違うと誤った指摘が出る |
+| `require` が無い | `no required module provides package` | 通す |
+| `replace` だけで `require` が無い | `is replaced but not required` | 通す |
+| 両方が持つ | `ambiguous import` | 片方を選ぶ |
+| 長い方のモジュールが持っていない | 短い方を読む | `go list` に落ちる（遅い） |
+| go.work で、別のモジュールの `replace`・正式版とプレリリース | build list は 1 つ | `replace` を見落とす・rc を選ぶ |
+| import 先の全ファイルが build 制約で外れている | `could not import … build constraints exclude all Go files` | `undefined: p` を並べる |
+| `golang.org/x/net` 自身を lint する | `net/http` は GOROOT の写しを使う | 手元の `http/httpguts` を使う |
+
+**キャッシュの混同**: モジュールごとのメタデータ（`modmeta/`）の鍵が「パス@版」だった。`replace m => fork v1.0.0` と本物の `m v1.0.0`、各 repo の `vendor/` にある写しが同じ項目を共有し、別の repo のファイル一覧が返っていた。鍵にディレクトリを入れ、`vendor/` は保存しない（v6）。
+
+**`go list` に任せるもの**: エラーになる形はどれも `go list` が文言を決める。上の表のエラーのほか、誰も import していないパッケージの曖昧さ、go.work の `replace` の矛盾、`go work vendor` の `vendor/`、`modules.txt` に無い `vendor/` のパッケージ（go 1.22 以前）、`CheckImportPath` が断りそうなパス。
+
+**一覧のキャッシュ**: import を探して外れた場所（`Rejected`）も記録し、そこにパッケージが現れたら一覧を作り直す（native-list-v16）。`go list` の答えは、「build 制約で全ファイルが外れている」エラーだけのときは保存するようにした。ファイルの名前とヘッダだけで決まるので、照合で足りる。
+
+**測定**:
+- 41 通りの木のうち 39 で 2.16.0 と指摘が一致し、`go list` とも食い違わない。残る 2 つは go.mod が古くて両者ともエラーで終わる木で、終了コードだけが違う（上流 5、guff 3。以前から）。
+- corpus 127 repo の一覧を main と比べた。`lnd`・`vault` は公開版でなく手元を読んでいた。`mimir`・`traefik` は上のキャッシュの混同で、依存のファイルが欠けるか別の版になっていた。変化のあった 20 repo のうち 19 で、新しい一覧は `go list` と一致（残る `kubernetes` は変更前から `go list` に回る）。
+- 変化のあった 18 repo の errcheck・govet の指摘は、14 で main と同じ。違った 4 つ（`buildah`・`dapr`・`inspektor-gadget`・`tetragon`）は build 制約の形で、うち 3 つを 1 パッケージずつ 2.16.0 と比べて一致した（`inspektor-gadget` は未確認）。
+- `loki`・`tempo`・`thanos`・`signoz`・`weaviate`・`grafana` は `go list` に落ちなくなった。
+- wall は prometheus・vault・teleport・cilium・loki で main と同じ（cold・warm とも）。
+- **遅くなるもの**: `buildah`・`cri-o`・`dapr`・`datadog-agent`・`inspektor-gadget`・`k3s`・`tetragon` は、macOS では `go list` に回る。Linux 専用のパッケージを import していて、エラーを出す必要があるから。`datadog-agent` は cold 6.3 → 6.6 秒、warm 0.74 → 1.4 秒。`tetragon` は warm 0.03 → 0.16 秒。
+
+`GUFF_NATIVE_LIST=verify` は、モジュールのディレクトリも比べるようにした（パスが同じで中身の違う写しが見えなかった）。
+テスト: `crates/guff-golist/tests/module_lookup.rs`、`cache_list_edits_test.rs` に 2 本。
+
+残り (1): go.work では、`use` したモジュールの `require` だけから版を選ぶ。上流は依存の `go.mod` の `require` まで含めるので、上流の方が高い版になることがある（以前から）。
+残り (2): `go list` の答えのキャッシュは、解決できた import の「外れた場所」を記録していない。native が `go list` に任せる構成で、後から同じパスのパッケージを手元に作っても、曖昧さに気付かない（以前から）。
+残り (3): 依存モジュールの `go_version` は今も空（2026-12-27 の残り (2)）。
+残り (4): 大文字小文字だけが違う import（`case-insensitive import collision`）は、macOS で見逃す（以前から）。

@@ -2113,7 +2113,9 @@ fn peek_native_cached_graph(cfg: &Config, patterns: &[String]) -> Option<PeekedG
 }
 
 /// Keep `stdout`, unless a package of the user's own has an error in it: what
-/// repairs that need not be in a file recorded here.
+/// repairs that need not be in a file recorded here. It is when the build
+/// constraints exclude the whole package: a program for another system always
+/// has such imports.
 ///
 /// A package no module has ([`is_not_found`]) is no reason not to: some trees
 /// always have such an import in their documentation or examples. Its module
@@ -2126,7 +2128,11 @@ fn store_golist_cache(cfg: &Config, slot: &GolistSlot, args: &[String], stdout: 
     let Ok(listed) = listed else {
         return;
     };
-    let keeps = |p: &JsonPackage, e: &JsonPackageError| if p.dir.is_empty() { is_not_found(e) } else { !is_local(p) };
+    let keeps = |p: &JsonPackage, e: &JsonPackageError| if p.dir.is_empty() {
+        is_not_found(e)
+    } else {
+        !is_local(p) || is_excluded(e)
+    };
     if listed.iter().any(|p| p.error.as_ref().is_some_and(|e| !keeps(p, e))) {
         return;
     }
@@ -2149,6 +2155,11 @@ fn store_golist_cache(cfg: &Config, slot: &GolistSlot, args: &[String], stdout: 
 /// Whether `go list` looked for a package everywhere it could be.
 fn is_not_found(e: &JsonPackageError) -> bool {
     e.err.contains("is not in std") || e.err.contains("no required module provides package")
+}
+
+/// Whether the names and headers of the package's files alone are at fault.
+fn is_excluded(e: &JsonPackageError) -> bool {
+    e.err.contains("build constraints exclude all Go files in ")
 }
 
 /// Where packages that were not found would be in the modules whose files can

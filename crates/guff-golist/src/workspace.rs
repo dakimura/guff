@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use guff_build::{parse_mod_file, ModFile, Replace};
+use rustc_hash::FxHashMap;
 
 use crate::bail::{Bail, BailReason};
 
@@ -253,19 +254,36 @@ impl Workspace {
             .max_by_key(|m| m.dir.as_os_str().len())
     }
 
-    /// Longest-prefix workspace module whose module path matches `import_path`.
-    pub fn module_for_import(&self, import_path: &str) -> Option<&WorkspaceModule> {
-        self.modules
-            .iter()
-            .filter(|m| path_prefix_match(import_path, &m.mod_file.module_path))
-            .max_by_key(|m| m.mod_file.module_path.len())
+    /// Two modules that replace the same one by different things are an error
+    /// (`go: conflicting replacements`), unless `go.work` settles it.
+    pub fn check_replaces(&self) -> Result<(), Bail> {
+        if self.modules.len() < 2 {
+            return Ok(());
+        }
+        let mut seen: FxHashMap<(&str, &str), (usize, PathBuf, &str)> = FxHashMap::default();
+        for (i, m) in self.modules.iter().enumerate() {
+            for r in &m.mod_file.replaces {
+                if self.replaces.iter().any(|w| w.old_path == r.old_path) {
+                    continue;
+                }
+                let target = if r.new_version.is_empty() {
+                    guff_build::join_clean(&m.dir, Path::new(&r.new_path))
+                } else {
+                    PathBuf::from(&r.new_path)
+                };
+                let (by, path, version) = seen
+                    .entry((&r.old_path, &r.old_version))
+                    .or_insert_with(|| (i, target.clone(), &r.new_version));
+                if *by != i && (*path != target || *version != r.new_version) {
+                    return Err(Bail::new(
+                        BailReason::GoWork,
+                        format!("conflicting replacements for {}", r.old_path),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
-}
-
-fn path_prefix_match(import_path: &str, module_path: &str) -> bool {
-    import_path == module_path
-        || (import_path.starts_with(module_path)
-            && import_path.as_bytes().get(module_path.len()) == Some(&b'/'))
 }
 
 #[cfg(test)]

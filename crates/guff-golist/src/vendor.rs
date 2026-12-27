@@ -62,6 +62,17 @@ pub fn load_vendor_index(module_root: &Path) -> Result<Option<VendorIndex>, Bail
     Ok(Some(index))
 }
 
+/// `modulesTextIsForWorkspace`: whether `go work vendor` made `root/vendor`.
+pub fn is_workspace_vendor(root: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(root.join("vendor").join("modules.txt")) else {
+        return false;
+    };
+    text.lines()
+        .next()
+        .and_then(|line| line.strip_prefix("## "))
+        .is_some_and(|line| line.split(';').any(|entry| entry.trim() == "workspace"))
+}
+
 /// Parses `modules.txt` body. `vendor_dir` is stored on the index as-is.
 pub fn parse_modules_txt(vendor_dir: &Path, text: &str) -> Result<VendorIndex, Bail> {
     let mut packages = FxHashMap::default();

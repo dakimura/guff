@@ -30,7 +30,10 @@ use guff_build::{Context, EmbedPattern, Package as BuildPackage};
 // on a two-file module until the cache directory was replaced. Bumping the
 // version retires those blobs; the wider key stops the next baseline change
 // (or a user's `GOEXPERIMENT` / `CGO_ENABLED`) from doing the same.
-const MODMETA_VERSION: &str = "modmeta-v5";
+//
+// v6 keys a module blob on its directory: `replace m => fork v1.0.0` and `m
+// v1.0.0` itself shared one, and so did every repository's vendored copy.
+const MODMETA_VERSION: &str = "modmeta-v6";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedPkgMeta {
@@ -134,6 +137,9 @@ impl CachedPkgMeta {
 pub struct ModMetaKey<'a> {
     pub module_path: &'a str,
     pub module_version: &'a str,
+    /// Where the module was extracted to, which is not `path@version` for one
+    /// with a `replace`. Empty for a package of `vendor/`.
+    pub module_dir: &'a Path,
     pub pkg_path: &'a str,
     pub goos: &'a str,
     pub goarch: &'a str,
@@ -188,7 +194,10 @@ impl ModMetaSession {
         key: &ModMetaKey<'_>,
         include_tests: bool,
     ) -> Result<BuildPackage, guff_build::BuildError> {
-        if !cache_enabled() || (!key.standard && key.module_version.is_empty()) {
+        // A `vendor/` is the repository's own to edit, whatever version its
+        // `modules.txt` names.
+        let fixed = !key.module_version.is_empty() && !key.module_dir.as_os_str().is_empty();
+        if !cache_enabled() || !(key.standard || fixed) {
             return ctxt.scan_dir(dir, include_tests);
         }
 
@@ -350,6 +359,8 @@ fn module_key_hash(key: &ModMetaKey<'_>) -> String {
         h.update(b"@");
         h.update(key.module_version.as_bytes());
         h.update(b"\n");
+        h.update(key.module_dir.to_string_lossy().as_bytes());
+        h.update(b"\n");
     }
     // The toolchain identity for module blobs too: release tags (`go1.N`)
     // follow it, so a `//go:build go1.28` file in a GOMODCACHE module joins
@@ -421,6 +432,7 @@ mod tests {
         ModMetaKey {
             module_path: "std",
             module_version: "",
+            module_dir: Path::new(""),
             pkg_path: "encoding/json",
             goos: "linux",
             goarch: "amd64",
@@ -452,6 +464,10 @@ mod tests {
         let lib_127 = module_key_hash(&other_release);
         other_release.goroot_version = "go1.28.0";
         assert_ne!(lib_127, module_key_hash(&other_release), "module blob per toolchain");
+        // `replace example.com/lib => example.com/fork v1.0.0`.
+        other_release.goroot_version = "go1.27.1";
+        other_release.module_dir = Path::new("/mod/example.com/fork@v1.0.0");
+        assert_ne!(lib_127, module_key_hash(&other_release), "module blob per replacement");
         assert_ne!(base, module_key_hash(&key(&v2, true, "gc")), "tool tags");
         assert_ne!(base, module_key_hash(&key(&v1, false, "gc")), "cgo");
         assert_ne!(base, module_key_hash(&key(&v1, true, "gccgo")), "compiler");
