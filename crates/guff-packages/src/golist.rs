@@ -1304,11 +1304,7 @@ fn collect_go_files_for_pattern(
         return;
     }
     if recursive {
-        let ignores = module_root
-            .and_then(|d| guff_build::parse_mod_file(&d.join("go.mod")).ok())
-            .map(|m| m.ignores)
-            .unwrap_or_default();
-        walk_go_files(base, &root, module_root.unwrap_or(base), &ignores, out);
+        walk_go_files(base, &root, out);
     } else {
         collect_go_files_in_dir(base, &root, out);
     }
@@ -1353,15 +1349,19 @@ fn resolve_pattern_root(
     None
 }
 
-fn walk_go_files(
-    base: &Path,
-    root: &Path,
-    module_root: &Path,
-    ignores: &guff_build::IgnorePatterns,
-    out: &mut Vec<String>,
-) {
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
+/// Wider than what `...` matches: a nested module (through `replace`), a
+/// directory go.mod `ignore`s and one behind a symlink can all be imported, so
+/// their files are in the listing. Unlike the native lister's cache, nothing
+/// checks the files of a cached `go list` answer again.
+///
+/// `node_modules` is the exception, being large and linked in cycles: no
+/// symlink is followed in it, and `ignore` keeps the walk out.
+fn walk_go_files(base: &Path, root: &Path, out: &mut Vec<String>) {
+    let ignores = crate::native_cache::WalkIgnores::of(root);
+    // Where the followed symlinks led. Each is walked once, so cycles end.
+    let mut linked: HashSet<PathBuf> = HashSet::default();
+    let mut stack = vec![(root.to_path_buf(), false)];
+    while let Some((dir, mut in_node_modules)) = stack.pop() {
         if let Some(name) = dir.file_name().and_then(|s| s.to_str()) {
             // Match `go list ./...` skips (also mirrored in offline::walk_packages).
             if dir != root
@@ -1372,23 +1372,29 @@ fn walk_go_files(
             {
                 continue;
             }
+            if name == "node_modules" {
+                if dir != root && ignores.as_ref().is_some_and(|i| i.skips(&dir)) {
+                    continue;
+                }
+                in_node_modules = true;
+            }
         }
-        // Nor does `go list` reach a nested module or an `ignore`d directory.
-        if dir != root
-            && (dir.join("go.mod").is_file()
-                || dir.strip_prefix(module_root).is_ok_and(|rel| ignores.should_ignore(rel)))
-        {
-            continue;
-        }
-        collect_go_files_in_dir(base, &dir, out);
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
         for entry in entries.flatten() {
-            // Not a symlink to one, which `go list` does not follow either
-            // (and `node_modules` can have cycles of them).
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                stack.push(entry.path());
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                stack.push((path, in_node_modules));
+            } else if kind.is_symlink() && !in_node_modules && path.is_dir() {
+                if std::fs::canonicalize(&path).is_ok_and(|real| linked.insert(real)) {
+                    stack.push((path, in_node_modules));
+                }
+            } else {
+                push_go_file(base, &path, out);
             }
         }
     }
@@ -1399,17 +1405,14 @@ fn collect_go_files_in_dir(base: &Path, dir: &Path, out: &mut Vec<String>) {
         return;
     };
     for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if !name.ends_with(".go") {
-            continue;
-        }
-        let rel = path.strip_prefix(base).unwrap_or(&path);
+        push_go_file(base, &entry.path(), out);
+    }
+}
+
+fn push_go_file(base: &Path, path: &Path, out: &mut Vec<String>) {
+    let is_go = path.file_name().and_then(|s| s.to_str()).is_some_and(|n| n.ends_with(".go"));
+    if is_go && path.is_file() {
+        let rel = path.strip_prefix(base).unwrap_or(path);
         out.push(rel.to_string_lossy().replace('\\', "/"));
     }
 }

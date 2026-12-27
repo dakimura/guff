@@ -508,7 +508,14 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
     let module_path = mod_dir
         .as_ref()
         .and_then(|d| read_module_path(&d.join("go.mod")));
-    hash_go_file_names(&mut h, &base, mod_dir.as_deref(), &pats, module_path.as_deref());
+    hash_go_file_names(
+        &mut h,
+        &base,
+        mod_dir.as_deref(),
+        local_root(cfg).as_deref(),
+        &pats,
+        module_path.as_deref(),
+    );
 
     let env = cfg.resolved_env();
     let mut interesting: Vec<(String, String)> = Vec::new();
@@ -605,22 +612,41 @@ pub(crate) fn hash_workspace_modules(h: &mut impl Digest, dir: &Path) {
     }
 }
 
+/// The `ignore` directives a walk goes by: those of the module it starts in,
+/// which in a workspace need not be the working directory's.
+///
+/// What the listing does not walk need not be in the key, and `ignore` is how
+/// a module keeps `go` out of a large `node_modules`. An ignored package that
+/// is imported all the same is checked by [`validate_local`], if the module is
+/// under [`local_root`].
+pub(crate) struct WalkIgnores {
+    module_root: PathBuf,
+    patterns: guff_build::IgnorePatterns,
+}
+
+impl WalkIgnores {
+    pub(crate) fn of(walk_root: &Path) -> Option<Self> {
+        let module_root = guff_build::find_module_root(walk_root)?;
+        let patterns = guff_build::parse_mod_file(&module_root.join("go.mod")).ok()?.ignores;
+        Some(Self { module_root, patterns })
+    }
+
+    pub(crate) fn skips(&self, dir: &Path) -> bool {
+        dir.strip_prefix(&self.module_root).is_ok_and(|rel| self.patterns.should_ignore(rel))
+    }
+}
+
 fn hash_go_file_names(
     h: &mut impl Digest,
     base: &Path,
     module_root: Option<&Path>,
+    local_root: Option<&Path>,
     patterns: &[String],
     module_path: Option<&str>,
 ) {
     let mut files = Vec::new();
-    // What the listing does not walk need not be in the key: `ignore` is how a
-    // module keeps `go` out of a large `node_modules`.
-    let ignores = module_root
-        .and_then(|d| guff_build::parse_mod_file(&d.join("go.mod")).ok())
-        .map(|m| m.ignores)
-        .unwrap_or_default();
     for pat in patterns {
-        collect_go_names(base, module_root, pat, module_path, &ignores, &mut files);
+        collect_go_names(base, module_root, local_root, pat, module_path, &mut files);
     }
     files.sort();
     files.dedup();
@@ -634,9 +660,9 @@ fn hash_go_file_names(
 fn collect_go_names(
     base: &Path,
     module_root: Option<&Path>,
+    local_root: Option<&Path>,
     pattern: &str,
     module_path: Option<&str>,
-    ignores: &guff_build::IgnorePatterns,
     out: &mut Vec<String>,
 ) {
     let walk_root = match pattern {
@@ -653,7 +679,9 @@ fn collect_go_names(
     let recursive = pattern == "./..."
         || pattern == "..."
         || pattern.ends_with("/...");
-    walk_go_names(&walk_root, module_root.unwrap_or(base), recursive, ignores, out);
+    let ignores = if recursive { WalkIgnores::of(&walk_root) } else { None }
+        .filter(|i| local_root.is_some_and(|local| i.module_root.starts_with(local)));
+    walk_go_names(&walk_root, module_root.unwrap_or(base), recursive, ignores.as_ref(), out);
 }
 
 fn resolve_pattern_dir(
@@ -686,7 +714,7 @@ fn walk_go_names(
     dir: &Path,
     module_root: &Path,
     recursive: bool,
-    ignores: &guff_build::IgnorePatterns,
+    ignores: Option<&WalkIgnores>,
     out: &mut Vec<String>,
 ) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -731,7 +759,7 @@ fn walk_go_names(
         if path != module_root && path.join("go.mod").is_file() {
             return names;
         }
-        if path.strip_prefix(module_root).is_ok_and(|rel| ignores.should_ignore(rel)) {
+        if ignores.is_some_and(|i| i.skips(&path)) {
             return names;
         }
         walk_go_names(&path, module_root, true, ignores, &mut names);

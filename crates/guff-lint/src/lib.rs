@@ -1615,8 +1615,9 @@ fn run_and_write_inner(
     let timing = crate::debug::enabled();
 
     // Formatting reads files straight from disk and needs the package graph
-    // only to say which of them count (`FormatChecks::report`), while `run_linters` opens with a `go list` subprocess
-    // that leaves the cores idle for over a second. Start the checks now and
+    // only to say which of them count (`FormatChecks::report`), while
+    // `run_linters` opens with a `go list` subprocess that leaves the cores
+    // idle for over a second. Start the checks now and
     // collect them below, so they cost wall time only if they outlast the
     // analysis. That goes for `--fix` too: nothing is written before both are
     // done and their issues filtered.

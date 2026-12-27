@@ -40,10 +40,15 @@ impl Module {
     }
 
     fn run(&self, args: &[&str]) -> Output {
+        self.run_in("", args)
+    }
+
+    fn run_in(&self, dir: &str, args: &[&str]) -> Output {
+        let dir = self.0.path().join(dir);
         Command::new(env!("CARGO_BIN_EXE_guff"))
             .args([&["run", "--show-stats=false"], args].concat())
-            .current_dir(self.0.path())
-            .env("PWD", self.0.path())
+            .current_dir(&dir)
+            .env("PWD", &dir)
             .env("GUFF_CACHE", self.0.path().join(".cache"))
             .output()
             .unwrap()
@@ -137,6 +142,118 @@ fn a_new_ignore_directive_is_seen() {
     m.check(&["./x/sub/../keep/..."], 1, "x/keep/a");
     m.write("x/keep/new/a.go", BAD);
     m.check(&["./x/sub/../keep/..."], 1, "x/keep/a x/keep/new/a");
+}
+
+/// The `ignore` of the working directory's module says nothing about another.
+#[test]
+fn an_ignore_directive_is_its_own_modules() {
+    let m = Module::new(&[
+        ("go.work", "go 1.25\n\nuse (\n\t.\n\t./y\n)\n"),
+        ("go.mod", "module example.com/m\n\ngo 1.25\n\nignore gen\n"),
+        ("gen/a.go", BAD),
+        ("keep/a.go", BAD),
+        ("y/go.mod", "module example.com/y\n\ngo 1.25\n\nignore keep\n"),
+        ("y/gen/a.go", BAD),
+        ("y/keep/a.go", BAD),
+    ]);
+    m.check(&["./...", "./y/..."], 1, "keep/a y/gen/a");
+    m.check(&["./y/..."], 1, "y/gen/a");
+    m.check(&["./y/g..."], 1, "y/gen/a");
+    m.write("y/gen/new/a.go", BAD);
+    m.write("keep/new/a.go", BAD);
+    m.check(&["./...", "./y/..."], 1, "keep/a keep/new/a y/gen/a y/gen/new/a");
+    m.check(&["./y/..."], 1, "y/gen/a y/gen/new/a");
+    m.check(&["./y/g..."], 1, "y/gen/a y/gen/new/a");
+}
+
+/// `...` does not match an ignored directory or a nested module, but packages
+/// it does match can import them, and then their files are in the listing.
+#[test]
+fn a_new_file_of_an_imported_unmatched_package_is_seen() {
+    let m = Module::new(&[
+        (
+            "go.mod",
+            "module example.com/m\n\ngo 1.25\n\nignore gen\n\nrequire example.com/n v0.0.0\n\nreplace example.com/n => ./n\n",
+        ),
+        ("gen/a.go", "package gen\n\nvar A = 1\n"),
+        ("n/go.mod", "module example.com/n\n\ngo 1.25\n"),
+        ("n/a.go", "package n\n\nvar A = 1\n"),
+        (
+            "p/a.go",
+            &format!(
+                "package p\n\nimport (\n\t\"example.com/m/gen\"\n\t\"example.com/n\"\n)\n\nvar _ = gen.A + n.A\n{}",
+                BAD.trim_start_matches("package p\n")
+            ),
+        ),
+    ]);
+    // `misspell` alone would not have the packages type-checked.
+    m.write(".golangci.yml", &m.read(".golangci.yml").replace("[misspell]", "[misspell, errcheck]"));
+    // `./p...` is left to `go list`, the others are the native lister's.
+    let all = [&["./..."][..], &["./p/..."], &["./p..."], &["./...", "./p..."]];
+    for args in all {
+        m.check(args, 1, "p/a");
+    }
+    m.write("gen/b.go", "package gen\n\nvar B = 1\n");
+    m.write("n/b.go", "package n\n\nvar B = 1\n");
+    m.write("p/a.go", &m.read("p/a.go").replace("gen.A + n.A", "gen.B + n.B"));
+    for args in all {
+        let out = m.run(args);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(!stdout.contains("(typecheck)"), "{args:?}\n{stdout}");
+        m.check(args, 1, "p/a");
+    }
+}
+
+/// The same for an ignored package of a module outside the workspace's
+/// directory, whose files the native cache does not check again.
+#[test]
+fn a_new_file_of_an_ignored_package_beside_the_workspace_is_seen() {
+    let m = Module::new(&[
+        ("m/go.work", "go 1.25\n\nuse (\n\t.\n\t../y\n)\n"),
+        ("m/go.mod", "module example.com/m\n\ngo 1.25\n"),
+        ("m/a.go", "package m\n"),
+        ("y/go.mod", "module example.com/y\n\ngo 1.25\n\nignore gen\n"),
+        ("y/gen/a.go", "package gen\n\nvar A = 1\n"),
+        ("y/p/a.go", "package p\n\nimport \"example.com/y/gen\"\n\nvar _ = gen.A\n"),
+    ]);
+    m.write(".golangci.yml", "version: \"2\"\nlinters: {default: none, enable: [errcheck]}\n");
+    let clean = |what: &str| {
+        let out = m.run_in("m", &["../y/..."]);
+        let text = [out.stdout, out.stderr].map(|b| String::from_utf8_lossy(&b).into_owned()).concat();
+        assert_eq!(out.status.code(), Some(0), "{what}\n{text}");
+    };
+    clean("before");
+    m.write("y/gen/b.go", "package gen\n\nvar B = 1\n");
+    m.write("y/p/a.go", &m.read("y/p/a.go").replace("gen.A", "gen.B"));
+    clean("after");
+}
+
+/// `...` does not follow a symlink, an import does.
+#[cfg(unix)]
+#[test]
+fn a_new_file_of_an_imported_linked_package_is_seen() {
+    let m = Module::new(&[
+        ("m/go.mod", GO_MOD),
+        ("shared/a.go", "package shared\n\nvar A = 1\n"),
+        ("m/p/a.go", "package p\n\nimport \"example.com/m/link\"\n\nvar _ = link.A\n"),
+    ]);
+    m.write("m/p/a.go", &m.read("m/p/a.go").replace("import ", "import link "));
+    m.write(".golangci.yml", "version: \"2\"\nlinters: {default: none, enable: [errcheck]}\n");
+    std::os::unix::fs::symlink("../shared", m.0.path().join("m/link")).unwrap();
+    // A cycle, which must not keep the walk going.
+    std::os::unix::fs::symlink("..", m.0.path().join("m/p/up")).unwrap();
+    let args = [&["./..."][..], &["./p..."]];
+    let clean = |what: &str| {
+        for args in args {
+            let out = m.run_in("m", args);
+            let text = [out.stdout, out.stderr].map(|b| String::from_utf8_lossy(&b).into_owned()).concat();
+            assert_eq!(out.status.code(), Some(0), "{what} {args:?}\n{text}");
+        }
+    };
+    clean("before");
+    m.write("shared/b.go", "package shared\n\nvar B = 1\n");
+    m.write("m/p/a.go", &m.read("m/p/a.go").replace("link.A", "link.B"));
+    clean("after");
 }
 
 #[test]
