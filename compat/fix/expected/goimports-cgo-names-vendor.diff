@@ -1,0 +1,43 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh goimports-cgo-names-vendor
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/goimports-cgo-names-vendor/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/lower/lower.go
++++ b/lower/lower.go
+@@ -4,7 +4,7 @@
+ import "C"
+ 
+ import (
+-	"example.com/dep/go-odd"
++	strange "example.com/dep/go-odd"
+ )
+ 
+ func F() int { return int(C.n) + strange.X }
+--- a/own/own.go
++++ b/own/own.go
+@@ -4,7 +4,7 @@
+ import "C"
+ 
+ import (
+-	"example.com/names/lib/v1x"
++	lib "example.com/names/lib/v1x"
+ )
+ 
+ func F() int { return int(C.N) + lib.X }
+--- a/renamed/renamed.go
++++ b/renamed/renamed.go
+@@ -6,7 +6,7 @@
+ import (
+ 	"os"
+ 
+-	"example.com/dep/go-odd"
++	strange "example.com/dep/go-odd"
+ )
+ 
+ var _ = os.Args

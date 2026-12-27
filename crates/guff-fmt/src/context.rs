@@ -21,6 +21,7 @@ use guff::parser::{Mode as ParserMode, IMPORTS_ONLY, SKIP_OBJECT_RESOLUTION, SKI
 use guff::FileSet;
 
 use crate::content_hash;
+use crate::native::goimports::names::{self, Dependency};
 
 /// What an answer was made from, besides the formatter's options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -42,6 +43,7 @@ pub(crate) struct Contexts<'a> {
     outside_id: OnceLock<String>,
     packages: Memo<PathBuf, Package>,
     modules: Memo<(PathBuf, bool), String>,
+    dependencies: Memo<PathBuf, Vec<Dependency>>,
 }
 
 /// The `.go` files of a directory.
@@ -94,6 +96,7 @@ impl<'a> Contexts<'a> {
             outside_id: OnceLock::new(),
             packages: Memo::new(),
             modules: Memo::new(),
+            dependencies: Memo::new(),
         }
     }
 
@@ -110,10 +113,10 @@ impl<'a> Contexts<'a> {
     /// It covers go.mod and go.work, the packages that this one imports from
     /// the tree (its module, the others of the workspace, a local `replace`,
     /// `vendor`), the external tool and the environment. It does not cover the
-    /// module cache, or packages that nothing here imports: goimports looks for
-    /// a missing one in those, but the file does not compile then, and
-    /// golangci-lint, whose cache goes by a package's dependencies, does not
-    /// notice them either.
+    /// module cache, beyond whether the modules that go.mod names are there, or
+    /// packages that nothing here imports: goimports looks for a missing one in
+    /// those, but the file does not compile then, and golangci-lint, whose cache
+    /// goes by a package's dependencies, does not notice them either.
     pub(crate) fn module_key(&self, path: &Path, hash: &str) -> String {
         let (dir, _, tests) = self.locate(path);
         let module = self.modules.get((dir.clone(), tests), || self.module(&dir, tests));
@@ -178,14 +181,17 @@ impl<'a> Contexts<'a> {
         let Some(root) = guff_build::find_module_root(&start) else {
             return "none".into();
         };
-        let work = match std::env::var_os("GOWORK").filter(|v| !v.is_empty()) {
-            Some(path) => Some(PathBuf::from(path)).filter(|p| p.is_file()),
-            None => root.ancestors().map(|d| d.join("go.work")).find(|p| p.is_file()),
-        };
+        let work = go_work(&root);
         let mut parts = vec![
             file_hash(&root.join("go.mod")),
             work.as_deref().map_or_else(String::new, file_hash),
+            // goimports knows the modules of the working directory, and those
+            // of go.mod go by these two as well.
+            names::in_working_module(&root).to_string(),
+            file_hash(&root.join("go.sum")),
+            file_hash(&root.join("vendor/modules.txt")),
         ];
+        let dependencies = self.dependencies.get(root.clone(), || names::dependencies(&root));
         let modules = local_modules(&root, work.as_deref());
         let vendors: Vec<PathBuf> = [Some(root.as_path()), work.as_deref().and_then(Path::parent)]
             .into_iter()
@@ -200,6 +206,10 @@ impl<'a> Contexts<'a> {
             }
         }
         for import in imports {
+            // A module that is downloaded later has names that were unknown.
+            for dir in dependencies.iter().filter_map(|dep| dep.package_dir(&import)) {
+                parts.push(dir.is_dir().to_string());
+            }
             let found = modules
                 .iter()
                 .filter_map(|(path, dir)| guff_build::module_import_dir(dir, path, &import))
@@ -216,6 +226,14 @@ impl<'a> Contexts<'a> {
             }
         }
         digest(parts.iter().map(String::as_str))
+    }
+}
+
+/// The go.work file that is in effect for the module at `root`.
+pub(crate) fn go_work(root: &Path) -> Option<PathBuf> {
+    match std::env::var_os("GOWORK").filter(|v| !v.is_empty()) {
+        Some(path) => Some(PathBuf::from(path)).filter(|p| p.is_file()),
+        None => root.ancestors().map(|d| d.join("go.work")).find(|p| p.is_file()),
     }
 }
 
@@ -339,6 +357,8 @@ mod tests {
         assert_eq!(changed("p/c_test.go", "package p\n"), [false, false, true, true]);
         assert_eq!(changed("p/readme.md", "text\n"), [false; 4]);
         assert_eq!(changed("go.mod", "module example.com/m\n\ngo 1.27\n"), [false, true, false, true]);
+        assert_eq!(changed("go.sum", "example.com/x v1.0.0 h1:x=\n"), [false, true, false, true]);
+        assert_eq!(changed("vendor/modules.txt", "# example.com/x v1.0.0\n"), [false, true, false, true]);
         assert_eq!(changed("go.work", "go 1.27\n\nuse .\n"), [false, true, false, true]);
         assert_eq!(changed("dep/d.go", "package other\n"), [false, true, false, true]);
         assert_eq!(changed("dep/go.mod", "module example.com/x\n"), [false, true, false, true]);

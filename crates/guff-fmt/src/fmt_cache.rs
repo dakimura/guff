@@ -29,7 +29,8 @@ use sha2::{Digest, Sha256};
 /// v5: goimports moves import comments as upstream does.
 /// v6: goimports answers more files when there is no binary to ask.
 /// v7: answers made from more than the source are keyed by the rest, too.
-pub const FMT_CHECK_SCHEMA: &str = "v7";
+/// v8: goimports knows the names of the packages that go.mod requires.
+pub const FMT_CHECK_SCHEMA: &str = "v8";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";

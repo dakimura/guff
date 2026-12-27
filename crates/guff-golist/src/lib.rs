@@ -22,6 +22,6 @@ pub use escape::escape_path;
 pub use funcbody::non_go_sources;
 pub use list::{list_packages, short_path, ListConfig, ListModule, ListPackage, ListResponse};
 pub use modcache::{default_gomodcache, module_dir, ModCache};
-pub use resolve::{Rejected, ResolvedModule};
+pub use resolve::{version_cmp as compare_versions, Rejected, ResolvedModule};
 pub use vendor::{load_vendor_index, parse_modules_txt, VendorIndex, VendorModule};
 pub use workspace::{find_workspace_root, load_workspace, Workspace, WorkspaceModule};
