@@ -139,6 +139,24 @@ fn has_ext_files(ctxt: &guff_build::Context, dir: &Path) -> bool {
     })
 }
 
+/// The names in `dir` with an extension [`has_ext_files`] looks at, sorted,
+/// whatever GOOS/GOARCH they are for: what a cached listing compares to know
+/// that its answer still holds.
+pub fn non_go_sources(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| {
+            n.rsplit_once('.').is_some_and(|(_, ext)| EXT_FILE_EXTENSIONS.contains(&ext))
+        })
+        .collect();
+    names.sort();
+    names
+}
+
 /// Whether every key in `errors` (a function's name, a method's receiver
 /// type) is visited at its own place in `scope.Names()`: it is no alias, and
 /// the identifier occurs only where it is declared (the function's name, the

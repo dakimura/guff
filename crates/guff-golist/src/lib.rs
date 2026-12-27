@@ -19,6 +19,7 @@ mod workspace;
 pub use bail::{Bail, BailReason};
 pub use embed::{resolve_embed, EmbedError};
 pub use escape::escape_path;
+pub use funcbody::non_go_sources;
 pub use list::{list_packages, short_path, ListConfig, ListModule, ListPackage, ListResponse};
 pub use modcache::{default_gomodcache, module_dir, ModCache};
 pub use resolve::ResolvedModule;
