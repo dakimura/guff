@@ -457,7 +457,7 @@ A〜G に分解し、各タスク（R番号）に「目的 / なぜ必要 / ど�
 - **残**: revive の未実装 rule、`gocognit:ignore` 等のコメント除外（gocyclo は対応済み）、tagalign StrictStyle、wsl(v4) 完全パリティ、各種 SuggestedFix。
 
 #### R15. formatter（`guff-fmt` + `guff fmt` サブコマンド）✅ 完了 (2026-07-17)
-- gofmt / gofumpt / goimports / gci / golines / **swaggo**（`swag fmt` 経由）をシステムバイナリで実装。enable 順チェーン、`formatters.enable` / `settings` / `exclusions.paths` / `exclusions.generated`（`lax` 既定 / `strict` / `disable`）配線。フラグ: `-E/--enable` / `-d/--diff`（TTY で ANSI 色付け・`--no-color`）/ `--stdin` / `-c` / `--no-config`。enable 空 → gofmt フォールバック。
+- gofmt / gofumpt / goimports / gci / swaggo はネイティブ、golines はシステムバイナリ。適用順は `enable` の並びによらず上流と同じ固定順（gofmt → gofumpt → goimports → swaggo → gci → golines）、`formatters.enable` / `settings` / `exclusions.paths` / `exclusions.generated`（`lax` 既定 / `strict` / `disable`）配線。フラグ: `-E/--enable` / `-d/--diff`（TTY で ANSI 色付け・`--no-color`）/ `--stdin` / `-c` / `--no-config`。enable 空 → gofmt フォールバック。
 - **gofumpt `-lang`**: `run.go`（または `settings.gofumpt.lang`）から注入。
 - **gci `no-inline-comments` / `no-prefix-comments`**: gci `print` CLI が未対応のため import ブロックの後処理で実現。
 - **`guff run` 時の formatter 診断**: `formatters.enable` があると各フォーマッタを個別に走査し未整形ファイルを `File is not properly formatted (<formatter>)` として issue 化。`--fix` でチェーン整形して書き換え（issue は出さない）。パターン→パス変換は `./...`→`.` 等。

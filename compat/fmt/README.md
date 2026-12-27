@@ -125,6 +125,12 @@ one print (`twice-gofmt`, `twice-gci-none`, `twice-gci-one`,
 `twice-gofumpt-none`, `twice-gofumpt-single`) are the controls: a tool that
 always formatted twice would fail them.
 
+## `chain-order`
+
+Upstream's `MetaFormatter` applies the formatters in an order of its own (gofmt,
+gofumpt, goimports, swaggo, gci, golines). The config lists two of them the other
+way round, and the last one to run decides what the imports look like.
+
 ## `pending/` is a ledger, not an allowlist
 
 `pending/<case>.go` is what guff writes **today** for a case whose parity is
@@ -144,10 +150,9 @@ upstream — delete this file"*.
 
 ## Not covered yet
 
-`golines` and `swaggo` have no native port, so a case for either would fail on
-any machine without those binaries rather than measure anything. They are the
-obvious next cases once a port lands; until then this is a stated hole, not a
-silent one.
+`golines` has no native port, so a case for it would fail on any machine without
+the binary rather than measure anything. It is the obvious next case once a port
+lands; until then this is a stated hole, not a silent one.
 
 This tier covers the `fmt` command. `run` *also* reports a formatter finding
 ("File is not properly formatted") when a formatter is enabled, and its

@@ -45,7 +45,7 @@ These upstreams are ported into guff and linked into the `guff` binary:
 - [uudashr/iface](https://github.com/uudashr/iface)
 - [yeya24/promlinter](https://github.com/yeya24/promlinter)
 
-## MIT (71)
+## MIT (72)
 
 - [4meepo/tagalign](https://github.com/4meepo/tagalign)
 - [Abirdcfly/dupword](https://github.com/Abirdcfly/dupword)
@@ -80,6 +80,7 @@ These upstreams are ported into guff and linked into the `guff` binary:
 - [golangci/go-printf-func-name](https://github.com/golangci/go-printf-func-name)
 - [golangci/golines](https://github.com/golangci/golines)
 - [golangci/misspell](https://github.com/golangci/misspell)
+- [golangci/swaggoswag](https://github.com/golangci/swaggoswag)
 - [gordonklaus/ineffassign](https://github.com/gordonklaus/ineffassign)
 - [gostaticanalysis/forcetypeassert](https://github.com/gostaticanalysis/forcetypeassert)
 - [jgautheron/goconst](https://github.com/jgautheron/goconst)
@@ -148,5 +149,5 @@ These upstreams are ported into guff and linked into the `guff` binary:
 - **MPL-2.0** (`go-simpler/musttag`): file-level copyleft; the ported logic remains under MPL-2.0 terms.
 - `ashanbrown/forbidigo` and `ashanbrown/makezero` are listed as Apache-2.0 based on their LICENSE files
   (GitHub’s API reports `NOASSERTION`).
-- Formatters (`gofmt` / `gofumpt` / `goimports` / `gci` / `golines` / `swaggo`) are typically
+- Formatters (`gofmt` / `gofumpt` / `goimports` / `gci` / `golines`) are typically
   invoked as external binaries; install and license those tools separately.

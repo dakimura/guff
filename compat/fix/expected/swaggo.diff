@@ -8,6 +8,15 @@
 # guff must change nothing either.
 # golangci-lint: 2.16.0
 
+--- a/after_var.go
++++ b/after_var.go
+@@ -4,5 +4,5 @@
+ 
+ var x int
+ 
+-// @Summary  s
++// @Summary	s
+ func varr() {}
 --- a/bad.go
 +++ b/bad.go
 @@ -6,15 +6,15 @@
@@ -37,3 +46,143 @@
 +//	@Failure		404		{object}	web.APIError	"Can not find ID"
 +//	@Router			/testapi/get-string-by-int/{some_id} [get]
  func GetStringByInt(w http.ResponseWriter, r *http.Request) {}
+--- a/blank_above.go
++++ b/blank_above.go
+@@ -4,5 +4,5 @@
+ 
+ // A does.
+ //
+-// @Summary  s
++//	@Summary	s
+ func does1() {}
+--- a/brackets.go
++++ b/brackets.go
+@@ -4,8 +4,8 @@
+ 
+ // A does.
+ //
+-// @Param   a  path   int  true  "x  y"  Format(a  (b  c)  d)
+-// @FAILURE 400  {object}  web.E  "un  closed
+-// @success  200 [a  [b  c]  (d
+-// @Paramx  a  b
++//	@Param		a	path		int		true	"x  y"	Format(a  (b  c)  d)
++//	@FAILURE	400	{object}	web.E	"un  closed
++//	@success	200	[a  [b  c]  (d
++//	@Paramx		a  b
+ func param() {}
+--- a/inside_body.go
++++ b/inside_body.go
+@@ -3,6 +3,6 @@
+ // Not a doc comment.
+ 
+ func inner() {
+-	// @Summary    s
++	//	@Summary	s
+ 	_ = 1
+ }
+--- a/longer.go
++++ b/longer.go
+@@ -4,7 +4,7 @@
+ 
+ // A does.
+ //
+-// @ID x
+-// @Description y
+-// @ID z
++//	@ID				x
++//	@Description	y
++//	@ID				z
+ func grow() {}
+--- a/no_newline.go
++++ b/no_newline.go
+@@ -4,5 +4,5 @@
+ 
+ // A does.
+ //
+-// @Summary   s
+-func nonl() {}
+\ No newline at end of file
++//	@Summary	s
++func nonl() {}
+--- a/over_capacity.go
++++ b/over_capacity.go
+@@ -5,9 +5,9 @@
+ 
+ // A does.
+ //
+-// @ID x
+-// @Description y
+-// @ID z
++//	@ID				x
++//	@Description	y
++//	@ID				z
+ func big() {}
+ 
+ // pad 00 ......................................
+@@ -26,6 +26,6 @@
+ 
+ // B does.
+ //
+-// @ID x
+-// @Description  y
++//	@ID				x
++//	@Description	y
+ func big2() {}
+--- a/shapes_test.go
++++ b/shapes_test.go
+@@ -4,5 +4,5 @@
+ 
+ // A does.
+ //
+-// @Summary   s
++//	@Summary	s
+ func xt() {}
+--- a/shorter.go
++++ b/shorter.go
+@@ -4,8 +4,8 @@
+ 
+ // A does.
+ //
+-// @Summary      s
+-// @ID      z
++//	@Summary	s
++//	@ID			z
+ func bigshrink() {}
+ 
+ // pad 00 ......................................
+@@ -24,6 +24,6 @@
+ 
+ // B does.
+ //
+-// @ID     x
+-// @Description     y
++//	@ID				x
++//	@Description	y
+ func bigshrink2() {}
+--- a/text_above.go
++++ b/text_above.go
+@@ -3,5 +3,6 @@
+ // One line of text above the annotation: the report is on the text.
+ 
+ // A does.
+-// @Summary  s
++//
++//	@Summary	s
+ func does() {}
+--- a/two_groups.go
++++ b/two_groups.go
+@@ -4,11 +4,11 @@
+ 
+ // A does.
+ //
+-// @Summary    s
++//	@Summary	s
+ func two() {}
+ 
+ // B does.
+ //
+-// @Summary    s
+-// @ID    s
++//	@Summary	s
++//	@ID			s
+ func two2() {}
