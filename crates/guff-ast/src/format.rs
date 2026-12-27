@@ -318,7 +318,9 @@ fn format_buf(
     Ok(res)
 }
 
-fn has_unsorted_imports(file: &File) -> bool {
+/// go/format's `hasUnsortedImports`: whether the file has a parenthesized import
+/// declaration. [`node`] then prints, re-parses, sorts and prints again.
+pub fn has_unsorted_imports(file: &File) -> bool {
     for d in &file.decls {
         let Decl::GenDecl(g) = d else {
             return false;

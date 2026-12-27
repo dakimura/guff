@@ -1,0 +1,7 @@
+# A comment above an `import` without parentheses belongs to the declaration, not
+# to the import: joined into one block, `time` moves up without it.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt

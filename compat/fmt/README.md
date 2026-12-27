@@ -105,6 +105,16 @@ loop stopped at the tab and left the newline behind.
 after, on the *same* 10 residual diffs out of 5,608 GOROOT files — every corpus
 on disk is already correctly grouped, so neither path is ever entered.
 
+## The `twice-*` cases
+
+go/printer is not idempotent, so how often a tool formats a file shows in the
+bytes. gofmt prints once and goimports twice; gci and gofumpt depend on the
+imports. Every `twice-*` case has the same body, whose second print differs from
+the first, behind the imports that select one branch. The ones that must stay at
+one print (`twice-gofmt`, `twice-gci-none`, `twice-gci-one`,
+`twice-gofumpt-none`, `twice-gofumpt-single`) are the controls: a tool that
+always formatted twice would fail them.
+
 ## `pending/` is a ledger, not an allowlist
 
 `pending/<case>.go` is what guff writes **today** for a case whose parity is

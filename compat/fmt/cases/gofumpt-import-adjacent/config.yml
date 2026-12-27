@@ -1,0 +1,6 @@
+# An `import ( … )` right behind a documented import gets an empty line before it.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt

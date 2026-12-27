@@ -1,0 +1,7 @@
+# `var x = y` becomes `x := y`, and the rules for an assignment do not see the new
+# statement: its line break stays. The rules for what is inside `y` still apply.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt

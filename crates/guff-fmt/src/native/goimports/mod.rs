@@ -33,7 +33,7 @@ use guff::parser_resolver;
 use guff::token::Token;
 use guff::{FileSet, Pos, NO_POS};
 
-use crate::native::NativeOptions;
+use crate::native::{gofmt_again, gofmt_twice, NativeOptions};
 use crate::runner::FormatError;
 
 pub use fix::{FormatOutcome, ImportFix, ImportFixType, ImportInfo};
@@ -183,18 +183,23 @@ fn format_only_inner(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, AstFor
     );
     let file = match parser_interface::parse_file(&fset, filename, Some(src), MODE) {
         Ok(f) => f,
-        Err(_) => return go_format::source(src),
+        Err(_) => return gofmt_twice(src),
     };
     let region = import_region(&fset, &file, src)?;
     let imps = collect_imps(&fset, &file, src)?;
     if imps.is_empty() && !region.saw_import && region.c_chunks.is_empty() {
         // No imports to rewrite — but the body still has to be gofmt'd, since
         // goimports is gofmt plus import fixing. See `format_inner_impl`.
-        return go_format::source(src);
+        return gofmt_twice(src);
+    }
+    if has_documented_lone_import(&file) {
+        return Err(AstFormatError::Io(std::io::Error::other(
+            "cannot place the comment above an import without parentheses",
+        )));
     }
     let dist = reconstruct(src, &region, &imps, &local);
     let dist = strip_cr(&dist);
-    go_format::source(&dist)
+    gofmt_twice(&dist)
 }
 
 fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, AstFormatError> {
@@ -214,8 +219,10 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
     };
     Ok(match analyze_parsed(&fset, &file, src, opts)? {
         ParsedOutcome::NeedsResolver => FormatOutcome::NeedsResolver,
-        ParsedOutcome::Gofmt => FormatOutcome::Formatted(gofmt_parsed(&fset, &mut file)?),
-        ParsedOutcome::Rewritten(dist) => FormatOutcome::Formatted(go_format::source(&dist)?),
+        ParsedOutcome::Gofmt => {
+            FormatOutcome::Formatted(gofmt_again(src, gofmt_parsed(&fset, &mut file)?)?)
+        },
+        ParsedOutcome::Rewritten(dist) => FormatOutcome::Formatted(gofmt_twice(&dist)?),
     })
 }
 
@@ -223,10 +230,11 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
 pub(crate) enum ParsedOutcome {
     /// Defer to the system binary (see [`FormatOutcome::NeedsResolver`]).
     NeedsResolver,
-    /// The import block stays as written: goimports' answer is `gofmt(src)`,
-    /// which is [`go_format::source_parsed`] of the same parse.
+    /// The import block stays as written: goimports' answer is
+    /// `gofmt(gofmt(src))` ([`gofmt_again`]), and the first of the two is
+    /// [`go_format::source_parsed`] of the same parse.
     Gofmt,
-    /// The rewritten source, still to be gofmt'd ([`go_format::source`]).
+    /// The rewritten source, still to be gofmt'd ([`gofmt_twice`]).
     Rewritten(Vec<u8>),
 }
 
@@ -287,6 +295,9 @@ fn analyze_parsed(
         && !needs_import_decl_merge(file)
     {
         return Ok(ParsedOutcome::Gofmt);
+    }
+    if has_documented_lone_import(file) {
+        return Ok(ParsedOutcome::NeedsResolver);
     }
 
     let dist = reconstruct(src, &region, &imps, &local);
@@ -385,6 +396,21 @@ fn import_runs_need_group_blanks(imps: &[Imp], local: &str) -> bool {
             .windows(2)
             .any(|w| import_group(local, &w[0].path) != import_group(local, &w[1].path))
     })
+}
+
+/// Whether an `import` without parentheses has a comment above it.
+///
+/// goimports moves only the import when it merges declarations or adds to one,
+/// and go/printer then places the comment by position. [`reconstruct`] works on
+/// text and has no place for it, so such a file is left to the system binary.
+fn has_documented_lone_import(file: &guff::ast::File) -> bool {
+    file.decls
+        .iter()
+        .map_while(|d| match d {
+            Decl::GenDecl(g) if g.tok == Some(Token::IMPORT) => Some(g),
+            _ => None,
+        })
+        .any(|g| !g.lparen.is_valid() && g.doc.is_some())
 }
 
 /// goimports folds every non-C `import` decl into one parenthesized block.
@@ -1230,14 +1256,13 @@ var _ = strings.TrimSpace
     }
 
     /// The two exits that keep the import block print the AST `format_inner_impl`
-    /// already parsed (`gofmt_parsed`) instead of re-parsing `src`. The output
-    /// must stay byte-identical to `go_format::source(src)` — what those exits
-    /// returned before — across the shapes where a second parse could differ:
-    /// CRLF line endings, `//line` directives, comments in and around the
-    /// import block, a file with no imports, a cgo-free `import ()`, and
-    /// bodies that need gofmt.
+    /// already parsed (`gofmt_parsed`) instead of re-parsing `src`, and then
+    /// format once more. The output must be `go_format::source` applied twice
+    /// across the shapes where a second parse could differ: CRLF line endings,
+    /// `//line` directives, comments in and around the import block, a file
+    /// with no imports, a cgo-free `import ()`, and bodies that need gofmt.
     #[test]
-    fn unchanged_import_exits_print_like_go_format_source() {
+    fn unchanged_import_exits_print_like_go_format_source_twice() {
         let cases: &[&[u8]] = &[
             // Imports correct, body needs gofmt.
             b"package p\n\nimport \"strings\"\n\ntype a struct {\n\tx  int // one\n\tyy strings.Builder // two\n}\n",
@@ -1251,11 +1276,13 @@ var _ = strings.TrimSpace
             b"package p\n\nimport (\n\t// c1\n\t\"fmt\"    // trailing\n\t\"strings\"\n)\n\nvar _ = fmt.Sprint\nvar _ = strings.TrimSpace\n",
             // Empty parenthesised import decl.
             b"package p\n\nimport ()\n\nvar x = 1\n",
+            // The second print differs from the first.
+            b"package p\n\nvar x = [ // c\n]int{1, 2}\n",
             // Already gofmt-clean.
             b"package p\n\nimport \"strings\"\n\nvar _ = strings.TrimSpace\n",
         ];
         for (i, src) in cases.iter().enumerate() {
-            let want = go_format::source(src).unwrap();
+            let want = go_format::source(&go_format::source(src).unwrap()).unwrap();
             let got = format(src, &opts("", "p.go")).unwrap();
             assert_eq!(
                 String::from_utf8_lossy(&got),
@@ -1263,6 +1290,23 @@ var _ = strings.TrimSpace
                 "case {i}"
             );
         }
+    }
+
+    /// The comment above a lone `import` stays where it is when goimports moves
+    /// the import, which only the system binary reproduces. Rewriting the text
+    /// natively deleted such a comment or moved it along.
+    #[test]
+    fn comment_above_a_lone_import_is_left_to_the_system_binary() {
+        let merged = "package a\n\n// one\nimport _ \"image/png\"\n\n/* two */\nimport _ \"image/gif\"\n";
+        let added = "package a\n\n// doc\nimport \"os\"\n\nvar _ = fmt.Sprint(os.Args)\n";
+        for src in [merged, added] {
+            let got = format_outcome(src.as_bytes(), &opts("", "p.go")).unwrap();
+            assert!(matches!(got, FormatOutcome::NeedsResolver), "{src}");
+        }
+        assert!(format_only(merged.as_bytes(), &opts("", "p.go")).is_err());
+        // Nothing to move: the comment is printed where it stands.
+        let kept = "package a\n\n// doc\nimport \"os\"\n\nvar _ = os.Args\n";
+        assert_eq!(format(kept.as_bytes(), &opts("", "p.go")).unwrap(), kept.as_bytes());
     }
 
     /// `addImportSpaces`: goimports always separates import groups, even when

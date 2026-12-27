@@ -2720,7 +2720,9 @@ impl Parser {
                 value: path,
             },
             comment,
-            end_pos: end,
+            // go/parser leaves `EndPos` unset; only `ast.SortImports` fills it
+            // in, and go/printer moves to it when it is valid.
+            end_pos: NO_POS,
             id: 0,
         };
         self.imports.push(spec.clone());
@@ -2837,8 +2839,13 @@ impl Parser {
             rparen = self.expect(Token::RPAREN);
             self.expect_semi();
         } else {
-            // Match go/parser: attach the GenDecl lead comment to the single Spec.
-            let s = self.parse_spec(keyword, doc.clone());
+            // go/parser gives a lone spec no doc: the comment is the
+            // declaration's. gci cuts an import out of the source from its doc
+            // on, and would take the `import` keyword with it.
+            // DEFERRED: var, const and type specs still get a copy, which
+            // go/parser does not give them either; their readers need checking.
+            let spec_doc = if keyword == Token::IMPORT { None } else { doc.clone() };
+            let s = self.parse_spec(keyword, spec_doc);
             list.push(s);
         }
         GenDecl {

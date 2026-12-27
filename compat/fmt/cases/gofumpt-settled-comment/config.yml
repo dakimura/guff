@@ -1,0 +1,6 @@
+# As `gofumpt-settled-unsorted`, for imports in order: sorting them moves comments.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt

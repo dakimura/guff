@@ -41461,3 +41461,14 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定（OSS）**: 125 repo を misspell だけで cold・warm・warm と走らせた。cold の出力は全 repo で変更前と同じ。変更前は alertmanager・argo-workflows・gotify・ollama・woodpecker の 5 つで 2 回目に `typecheck` が消えていて、すべて直った。この 5 つは毎回一覧を作るので、warm が 0.01〜0.25 秒延びる。ほかの repo の hit は変わらず、warm の時間の差は交互測定で 0〜2%（prometheus・gitea は 0%、loki は 1.8%）。embed の対象が 1 万ファイルある合成の木では 10 → 30 ms（対象を毎回歩くため）。
 - **テスト**: `crates/guff-lint/tests/cache_load_errors_test.rs`（e2e 5 本）。golden は cold しか測らないので case は無い。
 - **残差**: `GUFF_NATIVE_LIST=off` と、native lister が `go list` に任せる構成では、エラーの無い答えを保存したあとに embed の対象を消しても気付かない（上の 26 通りのうち 24。残る 2 は import を足す形で、前からある鍵の残差）。`go list` の答えも native と同じように、載ったファイルを検証し直すのが本筋。
+
+### 2026-12-27 — goimports・gci・gofumpt の整形回数を上流に揃え、gofumpt の移植の食い違いを直す
+- **症状**: go/printer は 1 回では固定点にならない形があり（`[ // c` の改行など）、上流が 2 回整形する formatter でも guff は 1 回だった。`fmt` と `run --fix` が書くバイトが違う。
+- **上流の回数**: goimports は常に 2 回（`formatFile` の印字と `format.Source`）。gci は import が 1 個以下なら 1 回、2 個以上なら並べ替えの有無によらず 2 回。gofumpt は `format.Node` なので、括弧付きの `import (` があれば 2 回、無ければ 1 回。2 回目の再パースに失敗したファイルは上流もエラーにする（`run` は exit 3、`fmt` は警告して次へ）。
+- **2 回目を省く条件**: goimports と gci は 1 回目が入力と同じなら省ける。gofumpt はそれだけでは足りない（gofumpt の規則が行の表を変えた、import が未整列、import の中にコメントがある、のどれかで 2 回目が変わる。整列だけをずらした 4,545 本中 769 本で実際に違った）。
+- **比較で見つけた gofumpt の食い違い**: (1) 規則の前に import を整列していた。共有パースの経路でも、先に走る gofmt が木を整列させていたので、入力が gofmt 済みのときだけ共有する。(2) `var x = y` を `x := y` にした文へ代入の規則を掛けていた（`astutil.Apply` は置き換えたノードを歩かない）。(3) 複数行の条件の例外が `else` のブロックに効いていなかった。(4) `balance-calls` が `go` と `defer` の呼び出しに効いていなかった。(5) import の整列は宣言ごとに行う。(6) 代入の改行の規則を、右辺の括弧を外した後に掛けていた（`a := (改行 b)`）。
+- **パーサ**: 括弧の無い `import` の spec に宣言の doc を付けていた。gci が `import` の文字ごと切り出し、`// doc` の付いた単独の import が 2 つ以上あると run 全体が exit 3 になっていた。`ImportSpec.end_pos` も go/parser は設定しない（`import "C"` の直後の `import (` の前に空行が入らない原因）。goimports は、この doc のせいで組み直した文字列の再パースに失敗し、結果としてシステムの `goimports` に任せて正しい答えになっていた。セルフレビューの指摘で、コメント付きの単独の import を動かすときは明示的に任せるようにした。
+- **測定**: 上流の関数を go1.27.5 で直接呼び、出力のバイトを比べた。トークンの間にコメントや改行を挿した 28,228 本、その gofmt・gofumpt の出力、import をずらした 4,545 本、import 宣言を乱数で作った 12,000 本、GOROOT と OSS の 38,595 本。gofumpt（`extra-rules` の有無）は差 0、gci は下の残差の 91 本だけ、共有経路も単独と同じ。例外は types2 の testdata 2 本で、gofmt でも違う（以前から）。
+- **速度**: formatter だけの run（prometheus・loki・syncthing）で命令数 +1.5〜7.1%、wall の差は 0.02 秒以内。3 repo × 3 構成の指摘は前後同じ。
+- **テスト**: `compat/fmt` に 22 case（`twice-*` は回数ごとの対照付き）、共有経路は `shared_answers_match_each_formatter_alone`。format cache の版を v4 に上げた。
+- **残差**: (1) goimports は import を文字列で組み直しているので、整列や追加のときに `import ( // c` のようなコメントが**消える**。変異 26,882 本で 2,106 本（変更前は 2,585 本）、使う import を複数の宣言に分けた乱数の 12,000 本で 4,297 本（変更前は 4,520 本）が違う。`sortimports.go` と `astutil` の移植が要る。(2) gci で 13 個以上の import に名前もパスも同じものがあると順序が違う（Go の `sort.Sort` は安定ではない）。(3) `var`・`const`・`type` の単独の spec には、パーサが今も宣言の doc を付ける。
