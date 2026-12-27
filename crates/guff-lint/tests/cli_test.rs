@@ -794,22 +794,25 @@ fn cli_fmt_diff_output_is_plain_without_tty() {
 }
 
 #[test]
-fn cli_fmt_swaggo_enable_is_accepted() {
-    // swaggo is now a known/implemented formatter; enabling it must not error.
-    // (If `swag` is not installed, the file is left unchanged and exit is 0.)
+fn cli_fmt_swaggo_needs_no_other_program() {
     let tmp = tempfile::TempDir::new().unwrap();
     let path = tmp.path().join("main.go");
-    std::fs::write(&path, "package main\n\nfunc main() {}\n").unwrap();
+    std::fs::write(&path, "package main\n\n// @title  x\n// @version 1\nfunc main() {}\n").unwrap();
 
     let out = Command::new(bin())
         .args(["fmt", "--no-config", "-E", "swaggo"])
         .arg(&path)
+        .env("PATH", tmp.path())
         .output()
         .expect("spawn guff fmt -E swaggo");
     assert!(
         out.status.success(),
         "swaggo enable should not error; stderr={}",
         String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "package main\n\n// @title\t\tx\n// @version\t1\nfunc main() {}\n"
     );
 }
 

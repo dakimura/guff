@@ -835,10 +835,9 @@ fn format_deferred(
         debug_assert_eq!(results.len(), todo.len());
         for (f, res) in todo.iter_mut().zip(results) {
             match res {
-                Ok(new) if new == f.src => f.lines[i].1 = Some(Vec::new()),
                 Ok(new) => {
                     f.lines[i].1 =
-                        Some(timing::timed(Stage::Diff, || first_changed_lines(&f.src, &new)));
+                        Some(timing::timed(Stage::Diff, || formatter.changed_lines(&f.src, &new)));
                 }
                 Err(e) => {
                     // The first formatter's error stands, as it would have
@@ -987,11 +986,7 @@ fn format_src(
             all = Basis::Module;
             continue;
         };
-        let lines = if formatted == src {
-            Vec::new()
-        } else {
-            timing::timed(Stage::Diff, || first_changed_lines(src, &formatted))
-        };
+        let lines = timing::timed(Stage::Diff, || formatter.changed_lines(src, &formatted));
         out.push((i, Some(lines)));
         all = all.max(basis);
     }

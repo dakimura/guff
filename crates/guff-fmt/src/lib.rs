@@ -57,6 +57,16 @@ pub trait Formatter: Send + Sync {
         String::new()
     }
 
+    /// The 1-based lines at which `golangci-lint run` reports that `src` should
+    /// have been `formatted`; none if it does not.
+    fn changed_lines(&self, src: &[u8], formatted: &[u8]) -> Vec<i64> {
+        if formatted == src {
+            Vec::new()
+        } else {
+            runner::first_changed_lines(src, formatted)
+        }
+    }
+
     /// Batch pre-filter for check mode: given real file paths, return the subset
     /// whose formatting differs (equivalent to `format(read(f)) != read(f)` for
     /// each `f`) using a single tool invocation per chunk — most formatter

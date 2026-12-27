@@ -6,4 +6,15 @@
 
 # golangci-lint: 2.16.0
 
+after_var.go:7:1:swaggo::File is not properly formatted
 bad.go:9:1:swaggo::File is not properly formatted
+blank_above.go:8:1:swaggo::File is not properly formatted
+brackets.go:11:1:swaggo::File is not properly formatted
+inside_body.go:8:1:swaggo::File is not properly formatted
+longer.go:10:1:swaggo::File is not properly formatted
+no_newline.go:8:1:swaggo::File is not properly formatted
+over_capacity.go:8:1:swaggo::File is not properly formatted
+shapes_test.go:8:1:swaggo::File is not properly formatted
+shorter.go:29:1:swaggo::File is not properly formatted
+text_above.go:5:1:swaggo::File is not properly formatted
+two_groups.go:14:1:swaggo::File is not properly formatted

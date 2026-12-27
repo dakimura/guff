@@ -16,6 +16,10 @@ pub fn is_formatter(name: &str) -> bool {
     KNOWN_FORMATTERS.contains(&name)
 }
 
+/// The order `MetaFormatter.Format` applies the formatters in, whatever the
+/// order they are enabled in: golines and gci have the last word.
+const CHAIN: [&str; 6] = ["gofmt", "gofumpt", "goimports", "swaggo", "gci", "golines"];
+
 /// Chains enabled formatters. When none are enabled, falls back to plain `gofmt`
 /// (golangci falls back to `go/format.Source`).
 pub struct MetaFormatter {
@@ -26,7 +30,7 @@ impl MetaFormatter {
     /// Build from `formatters.enable` and per-formatter options.
     ///
     /// Unknown names return an error (golangci rejects invalid names).
-    /// Formatters are chained in `enable` order.
+    /// They are listed in `enable` order; [`Self::format`] has its own.
     pub fn new(
         enable: &[String],
         gofmt: GofmtOptions,
@@ -54,7 +58,11 @@ impl MetaFormatter {
                     formatters.push(Box::new(gci));
                 }
                 "golines" => formatters.push(Box::new(Golines::new(golines.clone()))),
-                "swaggo" => formatters.push(Box::new(Swaggo::new())),
+                "swaggo" => {
+                    let with_goimports = enable.iter().any(|n| n == "goimports");
+                    let imports = with_goimports.then(|| goimports.clone()).unwrap_or_default();
+                    formatters.push(Box::new(Swaggo::new(imports)));
+                }
                 _ => {}
             }
         }
@@ -88,7 +96,8 @@ impl MetaFormatter {
             };
         }
         let mut data = src.to_vec();
-        for formatter in &self.formatters {
+        let chain = CHAIN.iter().filter_map(|name| self.formatters.iter().find(|f| f.name() == *name));
+        for formatter in chain {
             match formatter.format(filename, &data) {
                 Ok(next) => data = next,
                 Err(e) => {
@@ -206,7 +215,25 @@ mod tests {
     }
 
     #[test]
-    fn chains_in_enable_order() {
+    fn format_has_its_own_order() {
+        // gci is told to put the standard library last, and gofumpt puts it
+        // first. golangci-lint 2.16.0 `fmt` runs gci after gofumpt either way.
+        let src = b"package p\n\nimport (\n\t\"fmt\"\n\n\t\"ex.com/q\"\n)\n\nvar _ = fmt.Sprint(q.Q)\n";
+        let want = "package p\n\nimport (\n\t\"ex.com/q\"\n\n\t\"fmt\"\n)\n\nvar _ = fmt.Sprint(q.Q)\n";
+        let gci = GciOptions {
+            sections: vec!["default".into(), "standard".into()],
+            custom_order: true,
+            ..Default::default()
+        };
+        for enable in [["gci", "gofumpt"], ["gofumpt", "gci"]] {
+            let (a, b, c, _, e) = opts();
+            let m = MetaFormatter::new(&enable.map(String::from), a, b, c, gci.clone(), e).unwrap();
+            assert_eq!(String::from_utf8(m.format("p.go", src).unwrap()).unwrap(), want, "{enable:?}");
+        }
+    }
+
+    #[test]
+    fn lists_in_enable_order() {
         let (a, b, c, d, e) = opts();
         let m = MetaFormatter::new(
             &[

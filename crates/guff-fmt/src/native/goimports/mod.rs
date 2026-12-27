@@ -132,10 +132,10 @@ thread_local! {
 
 /// RAII guard: sets the thread-local silence flag on construction and restores
 /// the previous value on drop (so nesting is safe).
-struct BailoutSilence(bool);
+pub(super) struct BailoutSilence(bool);
 
 impl BailoutSilence {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         BailoutSilence(SILENCE_PANIC.with(|s| s.replace(true)))
     }
 }
@@ -151,7 +151,7 @@ impl Drop for BailoutSilence {
 /// forwarded to the previously-installed hook. This is far narrower than
 /// matching on the panic's source location: real bugs — including ones in
 /// `parser.rs` outside our guarded parse windows — keep printing.
-fn install_bailout_silencer() {
+pub(super) fn install_bailout_silencer() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {

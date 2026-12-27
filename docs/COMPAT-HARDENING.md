@@ -41599,3 +41599,31 @@ native lister は、パスが最も長く一致するモジュールを 1 つ選
 - **テスト**: golden `goimports-cgo-names`・`goimports-cgo-names-vendor`、fmt `goimports-cgo-exported`、`names.rs` の単体テスト、`crates/guff-lint/tests/goimports_names_test.rs`。
 
 残り: 作業ディレクトリと違うモジュールのファイルで、追加と削除が両方あると、自分のモジュールの package 名を読んで答える。上流は知らないものとして扱う（以前から。`fmt` で入れ子のモジュールを整形するときだけ）。
+
+### 2026-12-28 — swaggo を自前で整形し、`run` が報告する行を上流に揃える。formatter の適用順を固定にする
+
+swaggo は外部の `swag fmt` を呼んでいた。`swag` が無いと `run` が exit 3 で終わり、あっても報告する行が上流とずれていた。
+上流の fork（`github.com/golangci/swaggoswag`）の整形を移植した（`crates/guff-fmt/src/native/swaggo.rs`。コメントの整列のあとは goimports をそのまま使う）。
+
+**行がずれていた原因は上流のバグ**: `edits.apply` の `append(contents[:begin], …)` は、渡されたバッファをその場で書き換える。`run` は書き換わった後のバッファを「元のファイル」として結果と比べる。そのため
+
+- コメントの長さが変わらないファイルは、整形が必要でも**報告されない**（`// @Summary s` → `//\t@Summary\ts`）。
+- 短くなるファイルは、後ろに古い末尾が残り、報告は注釈の下の関数の行などになる。
+- 長くなってバッファの容量（`max(サイズ+1, 512)`）を超えると、それ以降の置換は比較に現れない。
+
+guff も同じバッファを作って比べる（`overwritten`）。`fmt` と `--fix` は複製を渡すので影響が無く、出力は素直な整形結果のまま。
+
+**適用順**: `fmt` と `--fix` は `enable` に書かれた順に formatter を掛けていた。上流は並びによらず gofmt → gofumpt → goimports → swaggo → gci → golines。`enable: [gci, gofumpt]` で gci に独自の順を指定すると、guff は gofumpt の結果で終わっていた。
+
+**`local-prefixes`**: 上流ではグローバル変数なので、goimports も有効なときだけ swaggo にも効く。同じにした。
+
+**測定**:
+- 注釈・括弧・引用符・空白・CR・改ページなどを乱数で組んだ 30,000 ファイルを、上流の `Format` と golangci-lint の差分の読み取りに直接かけて比べ、整形結果・行（1 ファイル 1 件に絞る前の全部）・エラーの有無が全部一致。
+- corpus の注釈のある 721 ファイルのうち、外部の `goimports` に任せる 1 本を除く 720 本で一致（401 本が指摘あり）。
+- 2.16.0 の `run`・`fmt --diff`・`run --fix` と 20 ファイルの表で一致。main は 13 ファイルで行か有無が違った。
+- `swag` は最後に gofmt しか掛けないので、import の過不足や一部の字下げも見落としていた。`woodpecker` と `loki` の `fmt --diff` は 2.16.0 と一致する（main は woodpecker の 1 ファイルを落としていた）。
+- 1 ファイルごとのプロセス起動が無くなり、swaggo だけを有効にした `woodpecker` は `run --no-cache` が約 26 → 0.95 秒、`fmt` が約 37 → 0.15 秒（開発機、各 3 回）。
+
+テスト: golden `swaggo`（12 ファイル追加）、fmt `swaggo-shapes`・`chain-order`、`native/swaggo.rs` の単体テスト。CI は `swag` を入れない。
+
+残り: 改ページ（`\f`）を含む注釈は、上流では壊れた Go になり、`run` はエラーで終わる（guff も同じ）。`fmt` では、上流は壊れた途中のバッファをファイルに書き込む。guff は元のまま残す（意図的に揃えない）。
