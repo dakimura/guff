@@ -224,6 +224,14 @@ pub struct LintOptions {
     pub show_stats: bool,
 }
 
+/// A place [`FormatterRunConfig::paths`] names: a file, the files of a
+/// directory, or with `recursive` everything below it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormatRoot {
+    pub path: std::path::PathBuf,
+    pub recursive: bool,
+}
+
 /// Formatter configuration for `guff run` diagnostics (golangci `formatters`).
 ///
 /// Held as plain data (all fields `Clone`) so [`LintOptions`] stays cloneable;
@@ -241,8 +249,9 @@ pub struct FormatterRunConfig {
     /// `formatters.exclusions.paths`. The issue filter has them as exclusion
     /// rules, as upstream; skipping the files here saves formatting them.
     pub exclude: Option<guff_fmt::PathExclusion>,
-    /// Filesystem roots derived from the run patterns.
-    pub paths: Vec<std::path::PathBuf>,
+    /// Where to look for files before the packages are loaded, from the run
+    /// patterns. What is reported does not depend on it.
+    pub paths: Vec<FormatRoot>,
     /// Enable `${GUFF_CACHE}/fmt_check` warm cache (off with `--no-cache`).
     pub use_format_cache: bool,
     /// Explicit cache root (same as issue cache). `None` → env / default.
@@ -253,21 +262,73 @@ pub struct FormatterRunConfig {
     pub build_tags: Vec<String>,
 }
 
-/// Check formatting for `guff run`; returns issues for unformatted files.
+/// The format checks of the files the run patterns seem to name, made while
+/// the packages load. [`Self::report`] keeps what upstream would have said.
+struct FormatChecks {
+    /// Absolute, as the package listing names them.
+    files: HashSet<std::path::PathBuf>,
+    checked: guff_fmt::FilesCheck,
+}
+
+/// Check formatting for `guff run`, over the files [`FormatterRunConfig::paths`]
+/// lead to.
 ///
 /// Each enabled formatter is checked independently (matching golangci, which
 /// runs one analyzer per formatter), so issues are attributed to the specific
-/// formatter. They have not been through the filter: the caller merges them
-/// with the analysis' for one [`IssueFilter::apply`], so that
-/// `//nolint:gofumpt` marks correctly and `--fix` formats only what is left.
-fn run_format_checks(cfg: &FormatterRunConfig) -> Result<Vec<Issue>, RunError> {
-    use guff_fmt::{
-        format_cache_dir_from_env, FormatCheckCache, MetaFormatter, Runner, RunnerOptions,
-    };
-
-    if cfg.enable.is_empty() {
-        return Ok(Vec::new());
+/// formatter.
+fn run_format_checks(cfg: &FormatterRunConfig) -> Result<FormatChecks, RunError> {
+    // One tree walk + one read per file for all formatters (B-10). Attribution
+    // stays per-formatter (golangci-style). Native gci+gofumpt also share a
+    // skip-object parse inside `check_files_multi`.
+    let detail = crate::debug::detailed();
+    let t_collect = std::time::Instant::now();
+    let cwd = guff_build::getwd().map_err(RunError::Io)?;
+    let mut seen = HashSet::new();
+    let mut files = Vec::new();
+    for root in &cfg.paths {
+        // `..` is resolved in the path's text, as `go list` does: under a
+        // symlinked directory the file system would lead elsewhere.
+        let path = if root.path.components().any(|c| c == std::path::Component::ParentDir) {
+            guff_build::join_clean(&cwd, &root.path)
+        } else {
+            root.path.clone()
+        };
+        // A directory that cannot be walked is `go list`'s to complain about.
+        let found = guff_fmt::Runner::collect_package_files(&path, root.recursive).unwrap_or_default();
+        files.extend(found.into_iter().filter(|f| seen.insert(guff_build::join_clean(&cwd, f))));
     }
+    if detail {
+        eprintln!(
+            "guff:     format collect_paths {:.2}s ({} files, {} roots)",
+            t_collect.elapsed().as_secs_f64(),
+            files.len(),
+            cfg.paths.len(),
+        );
+    }
+    let mut checked = check_format(cfg, &files, false)?;
+    // `PathAbsoluter`: the paths here are what the walk from `.` spells
+    // (`./a.go`), and `uniq-by-line` compares them with the analysis'.
+    let abs = |p: &std::path::Path| guff_build::join_clean(&cwd, p);
+    for f in &mut checked.findings {
+        f.file = abs(f.file.as_ref()).to_string_lossy().into_owned();
+    }
+    for (path, _) in &mut checked.errors {
+        *path = abs(path);
+    }
+    for path in &checked.constrained {
+        seen.remove(&abs(path));
+    }
+    Ok(FormatChecks { files: seen, checked })
+}
+
+/// Run the enabled formatters over `files`. `loaded` says they are known to
+/// belong to a package, whatever their build constraints look like.
+fn check_format(
+    cfg: &FormatterRunConfig,
+    files: &[std::path::PathBuf],
+    loaded: bool,
+) -> Result<guff_fmt::FilesCheck, RunError> {
+    use guff_fmt::{format_cache_dir_from_env, FormatCheckCache, MetaFormatter, RunnerOptions};
 
     let format_cache = if cfg.use_format_cache {
         let dir = format_cache_dir_from_env()
@@ -277,21 +338,6 @@ fn run_format_checks(cfg: &FormatterRunConfig) -> Result<Vec<Issue>, RunError> {
     } else {
         None
     };
-
-    // One tree walk + one read per file for all formatters (B-10). Attribution
-    // stays per-formatter (golangci-style). Native gci+gofumpt also share a
-    // skip-object parse inside `check_files_multi`.
-    let detail = crate::debug::detailed();
-    let t_collect = std::time::Instant::now();
-    let files = Runner::collect_paths(&cfg.paths).map_err(|e| RunError::Message(e.to_string()))?;
-    if detail {
-        eprintln!(
-            "guff:     format collect_paths {:.2}s ({} files, {} roots)",
-            t_collect.elapsed().as_secs_f64(),
-            files.len(),
-            cfg.paths.len(),
-        );
-    }
     let meta = MetaFormatter::new(
         &cfg.enable,
         cfg.gofmt.clone(),
@@ -305,23 +351,22 @@ fn run_format_checks(cfg: &FormatterRunConfig) -> Result<Vec<Issue>, RunError> {
     let runner_opts = RunnerOptions {
         exclude: cfg.exclude.clone(),
         generated: cfg.generated,
-        format_cache: format_cache.clone(),
+        format_cache,
         include_tests: cfg.include_tests,
         build_tags: cfg.build_tags.clone(),
-        filter_build_constraints: true,
+        filter_build_constraints: !loaded,
         // The checks read every file of the linted directories, usually while
         // the package graph loads; the issue cache keys the root packages by
         // the same files' contents (PERF V9-83). A no-op outside the run's
         // stash scope and once the type check has released it.
-        on_read: Some(offer_format_read),
+        on_read: (!loaded).then_some(offer_format_read as fn(std::path::PathBuf, Vec<u8>)),
         ..Default::default()
     };
     let t_fmt = std::time::Instant::now();
-    let findings = guff_fmt::check_files_multi(&formatters, &files, &runner_opts)
-        .map_err(|e| RunError::Message(e.to_string()))?;
-    if detail {
+    let checked = guff_fmt::check_files_multi_each(&formatters, files, &runner_opts);
+    if crate::debug::detailed() {
         let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-        for f in &findings {
+        for f in &checked.findings {
             *counts.entry(f.formatter.as_str()).or_default() += 1;
         }
         let summary: Vec<String> = cfg
@@ -330,8 +375,9 @@ fn run_format_checks(cfg: &FormatterRunConfig) -> Result<Vec<Issue>, RunError> {
             .map(|n| format!("{n}={}", counts.get(n.as_str()).copied().unwrap_or(0)))
             .collect();
         eprintln!(
-            "guff:     format multi {:.2}s ({} formatters; unformatted {})",
+            "guff:     format multi {:.2}s ({} files, {} formatters; unformatted {})",
             t_fmt.elapsed().as_secs_f64(),
+            files.len(),
             formatters.len(),
             summary.join(", "),
         );
@@ -339,29 +385,77 @@ fn run_format_checks(cfg: &FormatterRunConfig) -> Result<Vec<Issue>, RunError> {
             eprintln!("{line}");
         }
     }
-    // `PathAbsoluter`: the paths here are what the walk from `.` spells
-    // (`./a.go`), and `uniq-by-line` compares them with the analysis'.
-    let cwd = guff_build::getwd().map_err(RunError::Io)?;
-    let mut issues = Vec::new();
-    for f in findings {
-        let file = guff_build::join_clean(&cwd, std::path::Path::new(&f.file));
-        issues.push(issue_from_cached(
-            &f.formatter,
-            &file.to_string_lossy(),
-            f.line,
-            1,
-            "File is not properly formatted",
-            "",
-            "",
-            // golangci-lint leaves a formatter issue's severity empty — gosec
-            // is the only linter it attaches one to by default. Hardcoding
-            // "error" here made every formatter finding differ from upstream in
-            // a field the finding-set diff does not key on, so only the
-            // check-level golden could see it.
-            "",
-        ));
+    Ok(checked)
+}
+
+impl FormatChecks {
+    /// Add the issues for unformatted files to `issues`, the analysis' own.
+    ///
+    /// golangci-lint's formatters are analyzers over `pass.Files`, so they see
+    /// the files of the loaded packages (`packages`, the run's roots) and no
+    /// others. The checks started from paths instead, which is not the same
+    /// set: what they found elsewhere (a directory go.mod's `ignore` names,
+    /// one outside the main module) is dropped, and loaded files they did not
+    /// come across (`./o...`, a symlink, `node_modules`) are checked now.
+    ///
+    /// The issues have not been through the filter: the caller has one
+    /// [`IssueFilter::apply`] for all, so that `//nolint:gofumpt` marks
+    /// correctly and `--fix` formats only what is left.
+    fn report(
+        self,
+        cfg: &FormatterRunConfig,
+        packages: &[std::sync::Arc<guff_packages::Package>],
+        issues: &mut Vec<Issue>,
+    ) -> Result<(), RunError> {
+        // `go_files`, not `compiled_go_files`: the files a cgo package compiles
+        // are cmd/go's, and upstream maps them back (`GetGoFilePosition`).
+        let loaded: HashSet<&std::path::Path> =
+            packages.iter().flat_map(|p| &p.go_files).map(|p| p.as_path()).collect();
+        let guff_fmt::FilesCheck { mut findings, mut errors, .. } = self.checked;
+        findings.retain(|f| loaded.contains(std::path::Path::new(&f.file)));
+        errors.retain(|(path, _)| loaded.contains(path.as_path()));
+
+        let mut missed: Vec<std::path::PathBuf> = loaded
+            .iter()
+            .filter(|p| !self.files.contains(**p))
+            .map(|p| p.to_path_buf())
+            .collect();
+        if !missed.is_empty() {
+            missed.sort_unstable();
+            let more = check_format(cfg, &missed, true)?;
+            findings.extend(more.findings);
+            errors.extend(more.errors);
+            let rank = |name: &str| cfg.enable.iter().position(|n| n == name);
+            findings.sort_by(|a, b| {
+                (rank(&a.formatter), &a.file, a.line).cmp(&(rank(&b.formatter), &b.file, b.line))
+            });
+        }
+        // A package that does not parse is ill-typed, and no analyzer runs on
+        // it: the `typecheck` issue is the whole report.
+        if !issues.iter().any(|i| i.from_linter == "typecheck") {
+            if let Some((_, e)) = errors.into_iter().next() {
+                return Err(RunError::Message(e.to_string()));
+            }
+        }
+        issues.extend(findings.into_iter().map(|f| {
+            issue_from_cached(
+                &f.formatter,
+                &f.file,
+                f.line,
+                1,
+                "File is not properly formatted",
+                "",
+                "",
+                // golangci-lint leaves a formatter issue's severity empty — gosec
+                // is the only linter it attaches one to by default. Hardcoding
+                // "error" here made every formatter finding differ from upstream in
+                // a field the finding-set diff does not key on, so only the
+                // check-level golden could see it.
+                "",
+            )
+        }));
+        Ok(())
     }
-    Ok(issues)
 }
 
 /// `RunnerOptions::on_read` for the format checks: hand a file's bytes to the
@@ -1520,8 +1614,8 @@ fn run_and_write_inner(
 ) -> Result<i32, RunError> {
     let timing = crate::debug::enabled();
 
-    // Formatting reads files straight from disk and needs neither the package
-    // graph nor types, while `run_linters` opens with a `go list` subprocess
+    // Formatting reads files straight from disk and needs the package graph
+    // only to say which of them count (`FormatChecks::report`), while `run_linters` opens with a `go list` subprocess
     // that leaves the cores idle for over a second. Start the checks now and
     // collect them below, so they cost wall time only if they outlast the
     // analysis. That goes for `--fix` too: nothing is written before both are
@@ -1599,7 +1693,9 @@ fn run_and_write_inner(
         let (fmt_result, ran) = job.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
         fmt_waited = Some(twait.elapsed());
         fmt_ran = Some(ran);
-        issues.extend(fmt_result?);
+        if let Some(cfg) = &opts.formatters {
+            fmt_result?.report(cfg, &result.packages, &mut issues)?;
+        }
     }
     let (issues, fixes_applied) = {
         // Same formatters the `formatters:` config selects, so a repo
@@ -1930,7 +2026,20 @@ impl From<FixError> for RunError {
 mod format_check_tests {
     use super::*;
 
-    fn cfg(paths: Vec<std::path::PathBuf>) -> FormatterRunConfig {
+    /// The issues for `path`, the only file of the only package loaded.
+    fn issues_of(path: &std::path::Path) -> Vec<Issue> {
+        let cfg = cfg(vec![FormatRoot { path: path.to_path_buf(), recursive: false }]);
+        let pkg = guff_packages::Package {
+            go_files: vec![path.to_path_buf()],
+            ..Default::default()
+        };
+        let mut issues = Vec::new();
+        let checks = run_format_checks(&cfg).unwrap();
+        checks.report(&cfg, &[std::sync::Arc::new(pkg)], &mut issues).unwrap();
+        issues
+    }
+
+    fn cfg(paths: Vec<FormatRoot>) -> FormatterRunConfig {
         FormatterRunConfig {
             enable: vec!["gofmt".to_string()],
             gofmt: guff_fmt::GofmtOptions::default(),
@@ -2030,7 +2139,7 @@ mod format_check_tests {
         let path = dir.path().join("main.go");
         std::fs::write(&path, "package main\nfunc main(  ) {\n}\n").unwrap();
 
-        let issues = run_format_checks(&cfg(vec![path.clone()])).unwrap();
+        let issues = issues_of(&path);
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].from_linter, "gofmt");
         assert_eq!(issues[0].text, "File is not properly formatted");
@@ -2046,7 +2155,7 @@ mod format_check_tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("main.go");
         std::fs::write(&path, "package main\n\nfunc main() {}\n").unwrap();
-        let issues = run_format_checks(&cfg(vec![path])).unwrap();
+        let issues = issues_of(&path);
         assert!(issues.is_empty(), "unexpected: {issues:?}");
     }
 }

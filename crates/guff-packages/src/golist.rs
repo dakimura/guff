@@ -1181,6 +1181,8 @@ fn golist_cache_key(
         } else {
             cfg.dir.clone()
         };
+        // Also without a go.mod above: `go list ./x/...` next to a go.work.
+        crate::native_cache::hash_workspace_modules(&mut h, &base);
         let module_path = mod_dir
             .as_ref()
             .and_then(|d| read_module_path(&d.join("go.mod")));
@@ -1276,6 +1278,18 @@ fn collect_go_files_for_pattern(
     module_path: Option<&str>,
     out: &mut Vec<String>,
 ) {
+    // `./o...` matches from the last directory it spells out.
+    let widened;
+    let pattern = match pattern.split_once("...") {
+        Some((dir, rest)) if !(rest.is_empty() && (dir.is_empty() || dir.ends_with('/'))) => {
+            widened = match dir.rfind('/') {
+                Some(i) => format!("{}/...", &dir[..i]),
+                None => "...".to_string(),
+            };
+            &widened
+        }
+        _ => pattern,
+    };
     let (root, recursive) = match resolve_pattern_root(base, module_root, pattern, module_path) {
         Some(v) => v,
         None => {
@@ -1290,7 +1304,11 @@ fn collect_go_files_for_pattern(
         return;
     }
     if recursive {
-        walk_go_files(base, &root, out);
+        let ignores = module_root
+            .and_then(|d| guff_build::parse_mod_file(&d.join("go.mod")).ok())
+            .map(|m| m.ignores)
+            .unwrap_or_default();
+        walk_go_files(base, &root, module_root.unwrap_or(base), &ignores, out);
     } else {
         collect_go_files_in_dir(base, &root, out);
     }
@@ -1315,12 +1333,7 @@ fn resolve_pattern_root(
         return Some((base.to_path_buf(), recursive));
     }
     if prefix.starts_with('.') || p.is_absolute() {
-        let root = if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            base.join(p)
-        };
-        return Some((root, recursive));
+        return Some((guff_build::clean_path(&base.join(p)), recursive));
     }
     // `example.com/mod/...` → filesystem under the go.mod directory.
     if let (Some(mod_path), Some(mod_root)) = (module_path, module_root) {
@@ -1340,7 +1353,13 @@ fn resolve_pattern_root(
     None
 }
 
-fn walk_go_files(base: &Path, root: &Path, out: &mut Vec<String>) {
+fn walk_go_files(
+    base: &Path,
+    root: &Path,
+    module_root: &Path,
+    ignores: &guff_build::IgnorePatterns,
+    out: &mut Vec<String>,
+) {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         if let Some(name) = dir.file_name().and_then(|s| s.to_str()) {
@@ -1348,21 +1367,28 @@ fn walk_go_files(base: &Path, root: &Path, out: &mut Vec<String>) {
             if dir != root
                 && (name == "vendor"
                     || name == "testdata"
-                    || name == "node_modules"
                     || name.starts_with('.')
                     || name.starts_with('_'))
             {
                 continue;
             }
         }
+        // Nor does `go list` reach a nested module or an `ignore`d directory.
+        if dir != root
+            && (dir.join("go.mod").is_file()
+                || dir.strip_prefix(module_root).is_ok_and(|rel| ignores.should_ignore(rel)))
+        {
+            continue;
+        }
         collect_go_files_in_dir(base, &dir, out);
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
         for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
+            // Not a symlink to one, which `go list` does not follow either
+            // (and `node_modules` can have cycles of them).
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(entry.path());
             }
         }
     }

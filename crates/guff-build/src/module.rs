@@ -24,6 +24,49 @@ pub struct ModFile {
     /// lister only decides whether `cmd/go` would accept them, and leaves
     /// every rejection — and its wording — to `go list`.
     pub godebugs: Vec<String>,
+    /// `ignore` directives (go1.25): directories a `...` pattern skips.
+    pub ignores: IgnorePatterns,
+}
+
+/// `cmd/go`'s `search.IgnorePatterns`: `./dir` is that directory of the
+/// module, `dir` one of that name (or path) anywhere in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IgnorePatterns {
+    relative: Vec<String>,
+    any: Vec<String>,
+    /// An entry `x/mod` refuses (`ignore directive expects exactly one
+    /// argument`), or one this parser does not read. Left to `go list`.
+    pub unsupported: bool,
+}
+
+impl IgnorePatterns {
+    fn add(&mut self, entry: &str) {
+        let pattern = entry.trim_matches(['"', '`']);
+        if pattern.is_empty() || pattern.contains([' ', '\t', '(', ')', '"', '`', '\\']) {
+            self.unsupported = true;
+            return;
+        }
+        match pattern.strip_prefix("./") {
+            Some(rel) => self.relative.push(slashed(rel)),
+            None => self.any.push(slashed(pattern)),
+        }
+    }
+
+    /// Whether a walk skips `dir`, given relative to the module root.
+    pub fn should_ignore(&self, dir: &Path) -> bool {
+        if self.relative.is_empty() && self.any.is_empty() {
+            return false;
+        }
+        let dir = slashed(&dir.to_string_lossy().replace('\\', "/"));
+        self.relative.iter().any(|p| dir.starts_with(p)) || self.any.iter().any(|p| dir.contains(p))
+    }
+}
+
+/// `search.normalizePath`: a slash at either end.
+fn slashed(path: &str) -> String {
+    let start = if path.starts_with('/') { "" } else { "/" };
+    let end = if path.ends_with('/') { "" } else { "/" };
+    format!("{start}{path}{end}")
 }
 
 /// A `require` directive entry.
@@ -79,6 +122,7 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
     let mut has_exclude = false;
     let mut has_retract = false;
     let mut godebugs = Vec::new();
+    let mut ignores = IgnorePatterns::default();
     let mut block: Option<BlockKind> = None;
 
     for raw in data.lines() {
@@ -89,6 +133,20 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
         }
         if line == ")" {
             block = None;
+            continue;
+        }
+        // Every line of an `ignore (` block is an entry: `require` is a directory
+        // there, not a directive.
+        if matches!(block, Some(BlockKind::IgnoreDirs)) {
+            ignores.add(line);
+            continue;
+        }
+        if let Some(rest) = directive(line, "ignore") {
+            match rest {
+                "(" => block = Some(BlockKind::IgnoreDirs),
+                "()" => {}
+                _ => ignores.add(rest),
+            }
             continue;
         }
         if line.starts_with("module ") {
@@ -178,6 +236,7 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
                 }
             }
             Some(BlockKind::Godebug) => unreachable!("handled before the directives"),
+            Some(BlockKind::IgnoreDirs) => unreachable!("handled before the directives"),
             Some(BlockKind::Ignore) => {}
             None => {}
         }
@@ -195,6 +254,7 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
         has_exclude,
         has_retract,
         godebugs,
+        ignores,
     })
 }
 
@@ -203,13 +263,18 @@ enum BlockKind {
     Require,
     Replace,
     Godebug,
+    IgnoreDirs,
     Ignore,
 }
 
 /// The text after a `godebug` verb, which `x/mod`'s lexer separates from it
 /// by a space, a tab or a `(`. `None` when the line is another directive.
 pub fn godebug_directive(line: &str) -> Option<&str> {
-    let rest = line.strip_prefix("godebug")?;
+    directive(line, "godebug")
+}
+
+fn directive<'a>(line: &'a str, verb: &str) -> Option<&'a str> {
+    let rest = line.strip_prefix(verb)?;
     match rest.chars().next() {
         None => Some(""),
         Some(' ' | '\t' | '\r') => Some(rest.trim_start_matches([' ', '\t', '\r'])),

@@ -1,0 +1,22 @@
+# Golden case: which files a formatter reports in a run. Upstream's are
+# analyzers over the loaded packages, so they see what the linters (misspell
+# here) see: not `_u`, a nested module or a directory go.mod says to `ignore`,
+# but `node_modules`, which `go list` knows nothing about.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - misspell
+
+formatters:
+  enable:
+    - gofmt
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

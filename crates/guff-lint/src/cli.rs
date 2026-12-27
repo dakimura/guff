@@ -921,8 +921,7 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
         loaded.linters_generated,
     );
     // An enabled formatter is a linter to upstream's `EnabledSet`: a directive
-    // that names one and suppresses nothing is unused. Not so when the format
-    // checks have no path to run on: nothing could have used the directive.
+    // that names one and suppresses nothing is unused.
     if let Some(cfg) = &formatters {
         filter.enabled_linters.extend(cfg.enable.iter().cloned());
     }
@@ -1056,9 +1055,6 @@ fn build_formatter_run_config(
     }
 
     let paths = resolve_format_paths(patterns);
-    if paths.is_empty() {
-        return None;
-    }
 
     let mut gofumpt = formatters.gofumpt_options();
     if gofumpt.lang.is_none() {
@@ -1128,23 +1124,27 @@ fn build_args(args: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Map `go list` patterns to filesystem roots for formatter checks.
-/// `./...` → `.`, `pkg/...` → `pkg`, `.`/`pkg` unchanged. Non-existent or
-/// non-path patterns (e.g. module paths) are skipped.
-fn resolve_format_paths(patterns: &[String]) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::new();
+/// Where the formatter checks may start before the packages are loaded:
+/// `./...` is everything under `.`, `./pkg` the directory (or file) alone.
+///
+/// Only a guess ([`crate::FormatRoot`]), so a pattern that names no path is
+/// left out: `./o...` (every package starting with `o`), `./nope`.
+fn resolve_format_paths(patterns: &[String]) -> Vec<crate::FormatRoot> {
+    let mut out: Vec<crate::FormatRoot> = Vec::new();
     for pat in patterns {
-        let mut p = pat.as_str();
-        if let Some(stripped) = p.strip_suffix("...") {
-            p = stripped.trim_end_matches('/');
-        }
-        let candidate = if p.is_empty() || p == "." || p == "./" {
-            PathBuf::from(".")
-        } else {
-            PathBuf::from(p)
+        let (path, recursive) = match pat.strip_suffix("...") {
+            Some(dir) => (dir.trim_end_matches('/'), true),
+            None => (pat.as_str(), false),
         };
-        if candidate.exists() && !out.contains(&candidate) {
-            out.push(candidate);
+        let path = match path {
+            // `/...`: walking the whole disk is not worth a guess.
+            "" if pat.starts_with('/') => continue,
+            "" => PathBuf::from("."),
+            path => PathBuf::from(path),
+        };
+        let root = crate::FormatRoot { path, recursive };
+        if root.path.exists() && !out.contains(&root) {
+            out.push(root);
         }
     }
     out

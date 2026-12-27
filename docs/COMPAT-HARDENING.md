@@ -41421,3 +41421,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **速度**: nomad の `fmt -d` は 11.6 秒 → 0.71 秒。ルールが無いときは 0.63 秒のまま（命令数 +0.3%）。
 - **テスト**: 上流 testdata の `rewrite*` 10 組と `crates/guff-ast/tests/gofmt_rewrite.rs`、`compat/fmt` の `gofmt-rewrite-shapes`・`gofmt-comment-positions`。
 - **残差**: ワイルドカードが入らない場所に当たると（`f(a)` → `x.a` で `a` が呼び出し）、上流は panic で落ちる。guff はそのファイルのエラーにする。インターフェースのメソッドの型を関数型以外に変えるルールも同じ（そのまま印字すると、メソッドが埋め込み型に化けて書き込まれる。セルフレビューで発見）。`continue` のようにラベルの無い分岐文を置換側に書くと上流は nil 参照で落ち、guff は普通に置き換える。`GUFF_NATIVE_FMT=0` では従来どおり `gofmt` を起動する。
+
+### 2026-12-27 — `run` の formatter と lister を、`go list` が読むファイルに揃える
+- **症状**: `run` の formatter は引数のパスからディレクトリを歩いていて、パッケージかどうかを見ていなかった。`run --fix` は `_u/`・`testdata` 起点・入れ子モジュール・go.mod の無いディレクトリのファイルまで書き換え、`./o...` のような部分一致では 1 件も出さず、パッケージ外の壊れた `.go` 1 つで exit 3 になった。
+- **formatter**: 上流の formatter は `pass.Files` を回す analyzer。検査はこれまでどおり load と並行に始め、終わってから root の `go_files` だけを残す。歩いて見つからなかったファイル（部分一致・symlink・`node_modules`・明示した build 制約外のファイル）はその時に検査する。構文エラーは、そのパッケージの `typecheck` に任せる。
+- **native lister**（全 linter に効く。上の比較で見つかった）: `search.MatchDirs` に合わせた。(1) `node_modules` を飛ばしていた（Go にその規則は無い）。(2) go.mod の `ignore`（go1.25）を見ていなかった。(3) `./_u/...`・`./testdata/...` を起点として受け入れていた。(4) 入れ子モジュールを自分のモジュールのパッケージとして扱っていた。(5) package 名が 2 つあるディレクトリを黙って落としていた（上流は `typecheck`）。(4)(5) は `go list` に任せる。
+- **listing のキャッシュ**: 鍵に go.work の全モジュールの go.mod を入れ、`./o...` は `o` の親から歩く。鍵を作る走査は symlink のディレクトリを辿らない（pnpm の `node_modules` は互いにリンクしていて、終わらなくなる。セルフレビューで発見）。
+- **測定**（2.16.0）: 17 種の木・引数・linter の組 428 通りで、終了コード・指摘・`--fix` で変わったファイルを cold と warm の両方で比べた。違いは 200 通り余りから 10 通りに減った。OSS 125 repo（gofmt＋misspell）の出力は 124 が前と同じで、残る teleport も指摘は同じ（`go list` に落ちなくなった）。
+- **速度**: prometheus・kubernetes とも遅くなっていない。6,000 ディレクトリの `node_modules` がある木は cold 9 → 69 ms、warm 11 → 39 ms（`go list` は 320 ms）。`ignore ./node_modules` を書けば歩かない。
+- **テスト**: golden・fix `formatters-loaded-files`、`crates/guff-lint/tests/loaded_files_test.rs`、`native_list.rs` の `wildcard_follows_match_dirs`。
+- **残差**: (1) package 句の前に `//line x.y:N` があるファイルの formatter の指摘は、上流では行 1 になる。(2) go.mod の無いディレクトリで `run .` を型の要る linter と使うと、上流は exit 5、guff は `go list` の失敗で exit 3。(3) `...` だけの引数は、上流では標準ライブラリまで対象になる。
