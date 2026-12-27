@@ -18,3 +18,6 @@ exitafterdefer.go  crates/guff-style/tests/testdata/gocritic/exitafterdefer.go
 # slice and unary shapes its AST comparison had no arm for.
 dupsubexpr.go  crates/guff-style/tests/testdata/gocritic/dupsubexpr.go
 builtinsig.go  crates/guff-style/tests/testdata/gocritic/builtinsig.go
+# Issue #430: badRegexp's low bound is `unicode.IsLetter`, and rangeAppendAll
+# takes `[]T(nil)` for a slice literal — each with the near misses.
+issue430.go  crates/guff-style/tests/testdata/gocritic/issue430.go

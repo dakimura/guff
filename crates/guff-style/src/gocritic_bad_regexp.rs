@@ -425,8 +425,10 @@ fn check_alt_anchor(pat: &Pat<'_>, alt: &regex_syntax::ast::Alternation, msgs: &
     }
 }
 
+/// Upstream: `unicode.IsLetter(ch) || (ch >= '0' && ch <= '9')`. `IsLetter` is
+/// category L, not Rust's `is_alphabetic`, which also holds for `Ⅰ` and `Ⓐ`.
 fn is_letter_or_digit(ch: char) -> bool {
-    ch.is_ascii_alphabetic() || ch.is_ascii_digit()
+    guff::doc::comment::is_letter(ch) || ch.is_ascii_digit()
 }
 
 fn check_char_class_ranges(
@@ -679,6 +681,15 @@ mod tests {
             (r"[\t-\r]", &[]),
             // A letter low bound is good whatever the high bound is.
             (r"[a-\|]", &[]),
+            // WAS WRONG (false positives, #430): any Unicode letter is good …
+            (r"[ぁ-ん]", &[]),
+            (r"[а-я]", &[]),
+            (r"[à-ü]", &[]),
+            (r"[ー-ヿ]", &[]),
+            // … but only category L, and only ASCII digits.
+            (r"[Ⅰ-Ⅹ]", &[r"suspicious char range `Ⅰ-Ⅹ` in [Ⅰ-Ⅹ]"]),
+            (r"[Ⓐ-Ⓩ]", &[r"suspicious char range `Ⓐ-Ⓩ` in [Ⓐ-Ⓩ]"]),
+            (r"[٠-٩]", &[r"suspicious char range `٠-٩` in [٠-٩]"]),
             // An escaped element that is not a range bound changes nothing.
             (
                 r#"[\|"-:]"#,
