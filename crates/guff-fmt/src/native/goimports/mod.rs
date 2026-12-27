@@ -10,6 +10,8 @@
 //!   exported C name (`C.CString`), which upstream searches for as well;
 //! - imports to add and to delete at once, when that hangs on the name of a
 //!   package of another module.
+//!
+//! Without that binary the answer is [`format_alone`]'s.
 
 mod apply;
 mod fix;
@@ -57,7 +59,22 @@ pub fn format(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, FormatError> 
 /// Like [`format`], but exposes unresolved third-party imports as
 /// [`FormatOutcome::NeedsResolver`] instead of an error.
 pub fn format_outcome(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, FormatError> {
-    match format_inner(src, opts) {
+    outcome(src, opts, false)
+}
+
+/// The answer to a file that [`format_outcome`] defers, when there is no
+/// binary to defer it to. A package name that is out of reach is guessed from
+/// the import path; if an import is still missing then, the imports are only
+/// grouped and sorted ([`format_only`]).
+pub fn format_alone(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, FormatError> {
+    match outcome(src, opts, true)? {
+        FormatOutcome::Formatted(out) => Ok(out),
+        FormatOutcome::NeedsResolver => format_only(src, opts),
+    }
+}
+
+fn outcome(src: &[u8], opts: &NativeOptions, alone: bool) -> Result<FormatOutcome, FormatError> {
+    match format_inner(src, opts, alone) {
         Ok(o) => Ok(o),
         Err(AstFormatError::Parse(e)) => Err(FormatError::Message {
             formatter: "native-goimports".into(),
@@ -80,13 +97,19 @@ fn path_label(opts: &NativeOptions) -> String {
     }
 }
 
-fn format_inner(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, AstFormatError> {
+fn format_inner(
+    src: &[u8],
+    opts: &NativeOptions,
+    alone: bool,
+) -> Result<FormatOutcome, AstFormatError> {
     // Bailout and other parser panics must not kill rayon workers. Degrade to
     // format-only (group/sort, no add/remove) which uses SkipObjectResolution
     // and matches full goimports on already-correct files.
     install_bailout_silencer();
     let _silence = BailoutSilence::new();
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| format_inner_impl(src, opts))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        format_inner_impl(src, opts, alone)
+    })) {
         Ok(r) => r,
         Err(_) => format_only_inner(src, opts).map(FormatOutcome::Formatted),
     }
@@ -179,13 +202,17 @@ fn file_name(opts: &NativeOptions) -> &str {
     }
 }
 
-fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, AstFormatError> {
+fn format_inner_impl(
+    src: &[u8],
+    opts: &NativeOptions,
+    alone: bool,
+) -> Result<FormatOutcome, AstFormatError> {
     let fset = Arc::new(FileSet::new());
     let Ok(mut file) = parser_interface::parse_file(&fset, file_name(opts), Some(src), PARSER_MODE)
     else {
         return format_only_inner(src, opts).map(FormatOutcome::Formatted);
     };
-    Ok(match analyze_parsed(&fset, &file, src, opts)? {
+    Ok(match analyze_parsed(&fset, &file, src, opts, alone)? {
         ParsedOutcome::NeedsResolver => FormatOutcome::NeedsResolver,
         ParsedOutcome::Gofmt => {
             FormatOutcome::Formatted(gofmt_again(src, gofmt_parsed(&fset, &mut file)?)?)
@@ -226,11 +253,12 @@ fn analyze_parsed(
     file: &guff::ast::File,
     src: &[u8],
     opts: &NativeOptions,
+    alone: bool,
 ) -> Result<ParsedOutcome, AstFormatError> {
     // Cheap names-only resolve: sets Ident.obj for locals without ObjDecl AST clones.
     parser_resolver::resolve_file_names_only(file);
 
-    let fixes = match fix::get_fixes(fset, file, file_name(opts), src)? {
+    let fixes = match fix::get_fixes(fset, file, file_name(opts), src, alone)? {
         fix::FixesResult::Fixes(f) => f,
         // Third-party resolution not ported — signal Formatter to subprocess.
         fix::FixesResult::NeedsResolver => return Ok(ParsedOutcome::NeedsResolver),
@@ -248,15 +276,19 @@ fn analyze_parsed(
 
 /// Carries out a [`ParsedOutcome::Rewrite`] that was decided on a shared tree.
 /// It moves specs and comments and edits the line table, so it gets a tree and
-/// a `FileSet` of its own.
-pub(crate) fn rewrite(
-    src: &[u8],
-    fixes: &[ImportFix],
-    opts: &NativeOptions,
-) -> Result<Vec<u8>, AstFormatError> {
-    let fset = Arc::new(FileSet::new());
-    let mut file = parser_interface::parse_file(&fset, file_name(opts), Some(src), PARSER_MODE)?;
-    apply::apply_and_format(&fset, &mut file, fixes, &opts.local_prefixes.join(","))
+/// a `FileSet` of its own. `None` on an error or a panic, as for
+/// [`analyze_shared`].
+pub(crate) fn rewrite(src: &[u8], fixes: &[ImportFix], opts: &NativeOptions) -> Option<Vec<u8>> {
+    install_bailout_silencer();
+    let _silence = BailoutSilence::new();
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let fset = Arc::new(FileSet::new());
+        let mut file =
+            parser_interface::parse_file(&fset, file_name(opts), Some(src), PARSER_MODE).ok()?;
+        apply::apply_and_format(&fset, &mut file, fixes, &opts.local_prefixes.join(",")).ok()
+    }))
+    .ok()
+    .flatten()
 }
 
 /// [`analyze_parsed`] for the shared-parse path: `None` whenever the
@@ -272,7 +304,7 @@ pub(crate) fn analyze_shared(
     install_bailout_silencer();
     let _silence = BailoutSilence::new();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        analyze_parsed(fset, file, src, opts)
+        analyze_parsed(fset, file, src, opts, false)
     })) {
         Ok(Ok(ParsedOutcome::NeedsResolver)) | Ok(Err(_)) | Err(_) => None,
         Ok(Ok(o)) => Some(o),
@@ -810,6 +842,42 @@ func F() {
         for elsewhere in ["\"example.org/log/def\"", "\"example.com/m/moved/def\""] {
             assert_eq!(outcome(elsewhere), "deferred", "{elsewhere}");
         }
+        // With nobody to ask, the unknown name is guessed and the known one is
+        // still used.
+        let src = "package p\n\nimport (\n\t\"example.com/m/log/def\"\n\t\"example.org/x\"\n)\n\ntype T struct{ log.Component }\n";
+        let got = format_alone(src.as_bytes(), &opts("", path.to_str().unwrap())).unwrap();
+        assert_eq!(String::from_utf8_lossy(&got), format!("package p\n\nimport (\n\t{named}\n){body}"));
+    }
+
+    /// The third pass also runs when the guessed names leave something missing:
+    /// `v1` is what the path of an `api/v1` does not say. Expected output measured
+    /// with golangci-lint 2.16.0.
+    #[test]
+    fn missing_name_is_found_among_the_imports() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("api/v1")).unwrap();
+        std::fs::write(dir.path().join("go.mod"), "module example.com/m\n").unwrap();
+        std::fs::write(dir.path().join("api/v1/x.go"), "package v1\n\ntype T struct{}\n").unwrap();
+        let path = dir.path().join("p.go");
+        let file = |imports: &str| {
+            format!("package p\n\nimport (\n{imports}\n)\n\nfunc F() {{ fmt.Println(v1.T{{}}) }}\n")
+        };
+        let src = file("\t\"os\"\n\n\t\"example.com/m/api/v1\"");
+        let got = format(src.as_bytes(), &opts("", path.to_str().unwrap())).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&got),
+            file("\t\"fmt\"\n\n\tv1 \"example.com/m/api/v1\"")
+        );
+    }
+
+    /// The standard library's names are known without a module around the file.
+    #[test]
+    fn add_with_delete_of_stdlib_needs_no_module() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.go");
+        let src = "package p\n\nimport \"os\"\n\nvar _ = fmt.Sprint()\n";
+        let got = format(src.as_bytes(), &opts("", path.to_str().unwrap())).unwrap();
+        assert_eq!(String::from_utf8_lossy(&got), src.replace("\"os\"", "\"fmt\""));
     }
 
     /// `C.CString` looks like a missing package to goimports, which searches

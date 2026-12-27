@@ -74,11 +74,16 @@ struct Pass<'a> {
 
 /// Compute import fixes for `file`. Mirrors `getFixesWithSource` without
 /// external/module-cache candidates.
+///
+/// `alone`: nobody else is there to ask. A package name that is out of reach
+/// is then taken from the import path rather than answered with
+/// [`FixesResult::NeedsResolver`].
 pub(crate) fn get_fixes(
     fset: &Arc<FileSet>,
     file: &File,
     filename: &str,
     _src: &[u8],
+    alone: bool,
 ) -> Result<FixesResult, AstFormatError> {
     let abs = std::fs::canonicalize(filename)
         .unwrap_or_else(|_| PathBuf::from(filename));
@@ -102,52 +107,54 @@ pub(crate) fn get_fixes(
     // Stdlib + sibling-derived candidates.
     p.assume_sibling_imports_valid();
     add_stdlib_candidates(&mut p);
-    if let Some(fixes) = p.fix() {
-        // Upstream takes the names it guessed from the paths only if nothing
-        // is deleted by them.
-        let fixes = if fixes.iter().any(|x| x.fix_type == ImportFixType::DeleteImport) {
-            fix_with_real_names(file, &src_dir, p.other_files)?
-        } else {
-            Some(fixes)
-        };
-        return Ok(match fixes {
-            Some(fixes) => FixesResult::Fixes(ensure_embed_import(file, fixes)),
-            None => FixesResult::NeedsResolver,
-        });
-    }
-
-    // No module resolver: give up for unresolved third-party refs.
-    Ok(FixesResult::NeedsResolver)
+    // Upstream takes the names it guessed from the paths only if they resolve
+    // everything and nothing is deleted by them.
+    let guess = p.fix();
+    let deletes = |fixes: &[ImportFix]| fixes.iter().any(|x| x.fix_type == ImportFixType::DeleteImport);
+    let fixes = match guess {
+        Some(fixes) if !deletes(&fixes) => Some(fixes),
+        guess => fix_with_real_names(file, &src_dir, p.other_files, alone)?.or(guess.filter(|_| alone)),
+    };
+    Ok(match fixes {
+        Some(fixes) => FixesResult::Fixes(ensure_embed_import(file, fixes)),
+        // No module resolver: give up for unresolved third-party refs.
+        None => FixesResult::NeedsResolver,
+    })
 }
 
-/// Upstream's third pass, for fixes that both add and delete: the import that
-/// looks unused may be the one that is missing, under a name its path does not
-/// show (`".../log/def"` is package `log`), and is then given that name instead.
+/// Upstream's third pass, for a name that is still missing and for fixes that
+/// both add and delete: the import that looks unused may be the one that is
+/// missing, under a name its path does not show (`".../log/def"` is package
+/// `log`), and is then given that name instead.
 /// The names come from disk ([`ModuleNames`]).
 ///
 /// `None` when the name of one of the file's own imports, or of one to be
-/// added, is out of reach. A sibling's import that is out of reach goes by its
-/// assumed name, where upstream knows it and might prefer it.
+/// added, is out of reach, unless `alone`: such an import then goes by its
+/// assumed name, as upstream's `importIdentifier` has it for a package it
+/// cannot load. A sibling's import that is out of reach always does, where
+/// upstream knows its name and might prefer it.
 fn fix_with_real_names(
     file: &File,
     src_dir: &Path,
     other_files: Vec<File>,
+    alone: bool,
 ) -> Result<Option<Vec<ImportFix>>, AstFormatError> {
-    let Some(names) = ModuleNames::of(src_dir) else {
-        return Ok(None);
-    };
+    // Without a module there still is the standard library, whose names need
+    // no reading.
+    let names = ModuleNames::of(src_dir);
     let guessed = |i: &ImportInfo| {
         i.name.is_empty() && !stdlib_exports().contains_key(i.import_path.as_str())
     };
     let mut p = Pass::new(file);
     for imp in std::iter::once(file).chain(&other_files).flat_map(collect_imports) {
         if guessed(&imp) && !p.real_names.contains_key(&imp.import_path) {
-            if let Some(name) = names.name_of(&imp.import_path) {
+            if let Some(name) = names.as_ref().and_then(|n| n.name_of(&imp.import_path)) {
                 p.real_names.insert(imp.import_path.clone(), name);
             }
         }
     }
-    if collect_imports(file).iter().any(|i| guessed(i) && !p.real_names.contains_key(&i.import_path)) {
+    let unknown = |i: &ImportInfo| guessed(i) && !p.real_names.contains_key(&i.import_path);
+    if !alone && collect_imports(file).iter().any(unknown) {
         return Ok(None);
     }
     p.other_files = other_files;
@@ -164,7 +171,8 @@ fn fix_with_real_names(
         }
     };
     let known = |x: &ImportFix| {
-        x.fix_type != ImportFixType::AddImport
+        alone
+            || x.fix_type != ImportFixType::AddImport
             || !guessed(&x.stmt)
             || p.real_names.contains_key(&x.stmt.import_path)
     };

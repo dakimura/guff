@@ -183,7 +183,7 @@ pub fn format_shared(
         None | Some(goimports::ParsedOutcome::NeedsResolver) => None,
         Some(goimports::ParsedOutcome::Gofmt) => twice.clone(),
         Some(goimports::ParsedOutcome::Rewrite(fixes)) => goimports.and_then(|o| {
-            timing::timed(Stage::Goimports, || goimports::rewrite(src, &fixes, o).ok())
+            timing::timed(Stage::Goimports, || goimports::rewrite(src, &fixes, o))
         }),
     };
     out.gci = match gci_plan {

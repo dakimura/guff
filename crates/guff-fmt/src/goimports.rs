@@ -86,8 +86,8 @@ impl Goimports {
         if let Ok(out) = self.format_subprocess(filename, src) {
             return Ok(out);
         }
-        // No binary: degrade to format-only so check mode still runs.
-        native::goimports::format_only(src, &self.native_opts(filename))
+        // No binary, or one that fails: answer as well as we can without.
+        native::goimports::format_alone(src, &self.native_opts(filename))
     }
 
     /// [`format_subprocess`](Self::format_subprocess) of several files in one
@@ -419,6 +419,47 @@ mod tests {
         // we only check that native doesn't panic / falsely claim success with
         // a wrong stdlib import.
         let _ = fmt.format(&path.to_string_lossy(), src);
+    }
+
+    /// Without a `goimports` to ask, imports to add and to delete at once are
+    /// still answered, by names guessed from the paths. Expected output measured
+    /// with golangci-lint 2.16.0 (`example.org/missing` is a package that it
+    /// cannot find either).
+    #[test]
+    fn add_with_delete_needs_no_binary() {
+        if std::env::var_os("GUFF_NATIVE_FMT").is_some_and(|v| v == "0") {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let fmt = Goimports::new(GoimportsOptions::default())
+            .with_binary(dir.path().join("no-such-tool").to_string_lossy());
+        let path = dir.path().join("p.go");
+        let file = |imports: &str, body: &str| format!("package p\n\nimport {imports}\n\nfunc F() {{ {body} }}\n");
+        let used = "fmt.Println(bar.X)";
+        let cases = [
+            (
+                file("(\n\t\"os\"\n\n\t\"github.com/foo/bar\"\n)", used),
+                file("(\n\t\"fmt\"\n\n\t\"github.com/foo/bar\"\n)", used),
+            ),
+            (
+                file("(\n\t\"fmt\"\n\n\t\"github.com/foo/bar\"\n)", "os.Exit(1)"),
+                file("\"os\"", "os.Exit(1)"),
+            ),
+            (
+                file("(\n\t\"os\"\n\n\t\"example.org/missing\"\n)", "fmt.Println(missing.X)"),
+                file("(\n\t\"fmt\"\n\n\t\"example.org/missing\"\n)", "fmt.Println(missing.X)"),
+            ),
+        ];
+        // Outside a module, then inside one.
+        for module in [false, true] {
+            if module {
+                std::fs::write(dir.path().join("go.mod"), "module example.com/m\n").unwrap();
+            }
+            for (src, want) in &cases {
+                let got = fmt.format(path.to_str().unwrap(), src.as_bytes()).unwrap();
+                assert_eq!(&String::from_utf8_lossy(&got), want, "module: {module}");
+            }
+        }
     }
 
     #[test]
