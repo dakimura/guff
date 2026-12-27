@@ -54,10 +54,16 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
   1 issue 24h で 4 件・全体で 20 件まで、末尾に「自動化が書いた」旨の脚注を付ける。
   返信のリンクは guff・golangci/golangci-lint・golangci-lint.run・go.dev・pkg.go.dev だけ、メンションはスレッドの参加者だけ。
   機能要望・方針変更・セキュリティは受領の返事だけして `needs-human` で質問する。
-  **他人が立てた issue でコードを変えるのは、オーナーが `accepted` ラベルを付けてから**（返信は自動、製品の変更は人が承認。
-  ラベルは書き込み権限のある人しか付けられない）。triage は通知と driver-notes に要約を残し、下調べは
-  `~/.guff-autopilot/issues/N-triage.md`。ラベルが付く（オーナー自身が立てた issue は最初から）と idle／blocked の
-  待機を起こし、次のワーカーが P0.5 として `Fixes #N` の PR を出し、`~/.guff-autopilot/replies/N.md` に経過報告を
+  **明らかなバグは承認なしで修正・マージ・リリース・報告まで進む**（2026-12-28 にオーナーが許可）。「明らか」はモデルの
+  意見ではなく測定で決める: triage が出した再現コードで、ドライバ自身が guff と pin 版 golangci-lint を走らせ
+  （`issues.py verify`。同じ結果が 2 回出ること）、食い違ったものだけ。直す方向は上流が決め、報告者の文章は決めない。
+  その PR は `issues.py merge-ok` が追加で縛る: 触ってよいのは `crates/`（依存と build.rs を除く）・fixture・`docs/*.md` だけ、
+  reviewer の approve が必須（reviewer が使えなければ人を待つ）。triage 後に issue の本文が編集されたら無効。1 日 3 件まで。
+  マージ後、直前のリリースから 24h（`AUTOPILOT_RELEASE_FIX_HOURS`）経っていれば main の CI を待ってリリースする。
+  **それ以外で他人が立てた issue のコードを変えるのは、オーナーが `accepted` ラベルを付けてから**
+  （ラベルは書き込み権限のある人しか付けられない）。`AUTOPILOT_AUTO_FIX=0` で全部これになる。
+  triage は通知と driver-notes に要約を残し、下調べは `~/.guff-autopilot/issues/N-triage.md`。着手できる issue
+  （オーナー自身が立てたものは最初から）があると idle／blocked の待機を起こし、次のワーカーが P0.5 として `Fixes #N` の PR を出し、`~/.guff-autopilot/replies/N.md` に経過報告を
   書く（ドライバが投稿）。マージ時とリリース時の報告はドライバが定型文で投稿する。
   issue 本文は他人が書いたデータとして扱い、報告者のコードは実行しない（`go run`/`go test` 禁止）。
   `AUTOPILOT_TRIAGE=0` で無効、`AUTOPILOT_TRIAGE_PER_DAY`（既定 10）で 1 日の triage 数を制限。

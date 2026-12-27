@@ -11,6 +11,10 @@
 #   - every workflow that ran on origin/main's head finished green, ignoring
 #     AUTOPILOT_RELEASE_IGNORE (default "Action self-test", which tests the
 #     *previous* release and so cannot gate the next one)
+# A merged fix for an outside contributor's issue (a row of issues/awaiting-release.tsv
+# without a tag) makes one due AUTOPILOT_RELEASE_FIX_HOURS (default 24) after the last
+# release instead, and the driver waits for main's CI rather than trying again after the
+# next iteration: by then another merge has usually started it over.
 # `touch $STATE/RELEASE-NOW` skips the day count and the CI check once.
 #
 # Version: if Cargo.toml is already ahead of the newest tag, that version.
@@ -23,6 +27,7 @@
 # docs/INSTALL.md and docs/CI.md at the release.
 
 RELEASE_DAYS="${AUTOPILOT_RELEASE_DAYS:-7}"
+RELEASE_FIX_HOURS="${AUTOPILOT_RELEASE_FIX_HOURS:-24}"
 RELEASE_IGNORE="${AUTOPILOT_RELEASE_IGNORE:-Action self-test}"
 RELEASE_PLUMBING='^(Bump version to |Formula: |Release v)'
 
@@ -40,7 +45,7 @@ a, b = (tuple(int(x) for x in v.split(".")) for v in sys.argv[1:3])
 sys.exit(0 if a > b else 1)' "$1" "$2"
 }
 
-main_head_green() {
+main_head_state() {  # green | red | pending
   local sha; sha="$(git -C "$WT" rev-parse origin/main)"
   gh run list -R "$REPO" --branch main --limit 40 \
     --json headSha,workflowName,status,conclusion 2>/dev/null | python3 -c '
@@ -51,9 +56,35 @@ for r in json.load(sys.stdin):
     if r["headSha"] == sha:
         latest.setdefault(r["workflowName"], r)
 runs = [r for n, r in latest.items() if n not in ignore]
-ok = runs and all(r["status"] == "completed" and r["conclusion"] in ("success", "skipped", "neutral") for r in runs)
-sys.exit(0 if ok else 1)
+done = [r for r in runs if r["status"] == "completed"]
+if any(r["conclusion"] not in ("success", "skipped", "neutral") for r in done):
+    print("red")
+else:
+    print("green" if runs and len(done) == len(runs) else "pending")
 ' "$sha" "$RELEASE_IGNORE"
+}
+
+main_head_green() { [[ "$(main_head_state)" == green ]]; }
+
+fix_awaits_release() { awk -F'\t' 'NF == 3 { n++ } END { exit !n }' "$STATE/issues/awaiting-release.tsv" 2>/dev/null; }
+
+release_age() {  # seconds since the newest tag's commit
+  local last; last="$(last_tag)"
+  [[ -n "$last" ]] || { echo 999999999; return; }
+  echo $(( $(date +%s) - $(git -C "$WT" log -1 --format=%ct "$last") ))
+}
+
+# Only when main's CI is all that is missing for the release of a reporter's fix.
+wait_for_main_ci() {
+  [[ "${AUTOPILOT_RELEASE:-1}" == 0 || -f "$STATE/RELEASE-NOW" ]] && return 0
+  fix_awaits_release && (( $(release_age) >= RELEASE_FIX_HOURS * 3600 )) || return 0
+  local t0; t0=$(date +%s)
+  while [[ "$(main_head_state)" != green ]]; do
+    [[ "$(main_head_state)" == red ]] && return 0
+    (( $(date +%s) - t0 > 5400 )) && { note "release: main's CI not done in 90 min; the fix waits for the next step"; return 0; }
+    status "waiting for main's CI to release a reported fix"
+    nap 60 || return 0
+  done
 }
 
 next_version() {
@@ -92,7 +123,9 @@ release_due() {
   last="$(last_tag)"
   if [[ -n "$last" ]]; then
     age=$(( ( $(date +%s) - $(git -C "$WT" log -1 --format=%ct "$last") ) / 86400 ))
-    (( age < RELEASE_DAYS )) && return 1
+    if (( age < RELEASE_DAYS )); then
+      fix_awaits_release && (( $(release_age) >= RELEASE_FIX_HOURS * 3600 )) || return 1
+    fi
     n="$(git -C "$WT" log --format=%s "$last..origin/main" | grep -cvE "$RELEASE_PLUMBING")"
     (( n == 0 )) && return 1
   fi
@@ -190,6 +223,8 @@ After merge the driver tags \`v$ver\` on the merge commit and updates the Homebr
   done
   [[ "$concl" != success ]] && note "release: v$ver assets published, but release.yml ended '$concl' (run $1) — check the Docker and Go wrapper tag jobs"
   # Tell outside reporters whose merged fix this release carries (issues.py merged queued them).
+  # The tag was pushed from the commit, so there is no local one yet for issues.py to read.
+  git -C "$WT" fetch -q origin "refs/tags/v$ver:refs/tags/v$ver"
   issue_cmd "release v$ver" released --tag "v$ver" --git "$WT"
 
   # 4. formula / INSTALL.md PR.
@@ -209,6 +244,7 @@ After merge the driver tags \`v$ver\` on the merge commit and updates the Homebr
 }
 
 maybe_release() {
+  wait_for_main_ci
   release_due || return 0
   cut_release
   reset_worktree

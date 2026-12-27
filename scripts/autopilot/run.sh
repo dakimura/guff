@@ -45,6 +45,8 @@
 #   AUTOPILOT_MIN_FREE_GB  start no iteration with less free disk than this (default 30)
 #   AUTOPILOT_TRIAGE       0 disables the first answer to outside issues (triage-prompt.md)
 #   AUTOPILOT_TRIAGE_PER_DAY  triage sessions per day (default 10)
+#   AUTOPILOT_AUTO_FIX     0 makes every outside issue wait for the `accepted` label
+#   AUTOPILOT_AUTO_FIX_PER_DAY  outside bugs fixed without that label per day (default 3)
 set -uo pipefail
 
 # Call the real python3, not a version manager's shim. On macOS 26.2 every launch
@@ -448,7 +450,7 @@ comment_once() {  # $1 pr  $2 key  $3 body-file
 # Wait for a PR's checks and decide. Returns 0 merged/closed, 1 left open, 2 stopped.
 #   $2 = "mech" for the driver's own release PRs: no reviewer, no gate record.
 wait_and_merge() {
-  local n="$1" mode="${2:-}" t0 js verdict head branch seen="" rv tmpf scouted=0 until now
+  local n="$1" mode="${2:-}" t0 js verdict head branch seen="" rv tmpf scouted=0 until now outside="" rc
   t0=$(date +%s)
   while :; do
     stopping && return 2
@@ -507,6 +509,18 @@ else:
     case "$verdict" in
       green)
         if [[ "$mode" != mech ]]; then
+          outside="$(tmo 120 python3 "$RUN_DIR/issues.py" merge-ok --repo "$REPO" --state "$STATE" --pr "$n" 2>&1)"; rc=$?
+          if (( rc != 0 )); then
+            note "PR #$n @ ${head:0:10}: not merging — $outside"
+            (( rc == 3 )) || return 1   # could not tell (gh failed); asked again next time
+            tmpf="$(mktemp "$STATE/reviews/gate-msg.XXXXXX")"
+            printf '**autopilot driver**: not merging `%s` — %s.\n' "${head:0:10}" "$outside" > "$tmpf"
+            comment_once "$n" "outside-${head:0:10}" "$tmpf"
+            return 1
+          fi
+          if [[ "$outside" == outside && "${AUTOPILOT_REVIEW:-1}" == 0 ]]; then
+            note "PR #$n: fixes an outside issue without the owner's label and reviews are off; left open"; return 1
+          fi
           if ! gate_ok "$n" "$head"; then
             note "PR #$n @ ${head:0:10}: not merging — $GATE_WHY"
             tmpf="$(mktemp "$STATE/reviews/gate-msg.XXXXXX")"
@@ -542,6 +556,10 @@ else:
                   touch "$(review_file "$head" retried)"
                   mv -f "$(review_file "$head" verdict)" "$(review_file "$head" verdict-1)" 2>/dev/null
                   start_review "$n" "$head" "$branch"; nap 60 || return 2; continue
+                fi
+                if [[ "$outside" == outside ]]; then
+                  note "PR #$n @ ${head:0:10}: reviewer unavailable twice ($rv); an outside issue's fix needs a review, left open"
+                  notify "PR #$n needs your review (outside issue)"; return 1
                 fi
                 note "PR #$n @ ${head:0:10}: reviewer unavailable twice ($rv); merging on CI + gate" ;;
             esac
@@ -741,9 +759,13 @@ ingest_answers() {
 # for the worker. The driver posts the reply under the owner's account (issues.py post:
 # path/denylist/secret checks, per-issue and per-day caps, an automation footer),
 # opens a needs-human question when the issue needs a decision, and wakes an idle
-# driver when there is something to fix. An issue someone else opened is fixed only
-# after the owner labels it `accepted` (answering is automatic, changing guff is not:
-# a stranger's text must not steer code that ships). The next worker takes it before P1
+# driver when there is something to fix. A clear bug is fixed, released and announced
+# without the owner. Clear is not the model's word for it: the triage hands over a
+# reproduction, and the driver itself runs guff and the pinned golangci-lint on it
+# (issues.py verify), so golangci-lint decides what the fix must do, not a stranger's
+# text. Such a PR may touch only code, fixtures and docs and must be approved by the
+# reviewer (issues.py merge-ok). Anything else from outside is fixed only after the
+# owner labels the issue `accepted`. The next worker takes it before P1
 # (prompt.md), says `Fixes #N`, and leaves a reply in $STATE/replies/N.md that the
 # driver posts; the merge and the release are announced on the issue by the driver.
 TRIAGE="${AUTOPILOT_TRIAGE:-1}"
@@ -760,6 +782,11 @@ issue_cmd() {  # $1 what (for the note), then issues.py arguments
   note "issue ($what) failed: $out"
   notify "issue step failed ($what) — see driver-notes"
   return 1
+}
+
+pinned_golangci() {
+  local v; v="$(git -C "$WT" show origin/main:compat/pins.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["golangci_lint"])')"
+  echo "$MAIN/compat/.tools/golangci-lint-$v/golangci-lint"
 }
 
 triage_running() { local p; p="$(cat "$TRIAGE_PID" 2>/dev/null)"; [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null; }
@@ -800,6 +827,7 @@ start_triage() {  # $1 issue number
   prompt="$(render "$RUN_DIR/triage-prompt.md" "ISSUE=$n" "REPO=$REPO" "WT=$WT" "MAIN=$MAIN" \
             "MEMORY_DIR=$MEMORY_DIR" "GUFF_BIN=$STATE/bin/guff-main")"
   log "triage: issue #$n"
+  issue_cmd "digest #$n" digest --issue "$n" || return
   (
     run_claude readonly "$prompt" "$logf" 2400 "${AUTOPILOT_MODEL:-}"
     parse_session "$logf" "TRIAGE_DONE"
@@ -827,7 +855,8 @@ def field(name):
     m = re.search(r"^" + name + r":\s*([a-z-]+)", text, re.M)
     return m.group(1) if m else ""
 for k, v in (("class", field("TRIAGE_CLASS")), ("action", field("TRIAGE_ACTION")),
-             ("reply.md", sec("REPLY")), ("notes.md", sec("NOTES")), ("question.md", sec("QUESTION"))):
+             ("reply.md", sec("REPLY")), ("notes.md", sec("NOTES")), ("question.md", sec("QUESTION")),
+             ("autofix", field("TRIAGE_AUTOFIX")), ("repro.txt", sec("REPRO"))):
     open(out + "/" + k, "w").write(v + "\n" if v else "")
 ' "$d"
   cls="$(tr -d '\n' < "$d/class")"; action="$(tr -d '\n' < "$d/action")"
@@ -852,6 +881,11 @@ for k, v in (("class", field("TRIAGE_CLASS")), ("action", field("TRIAGE_ACTION")
       fi
       notify "issue #$n needs your decision ($cls)" ;;
     fix)
+      if [[ "${AUTOPILOT_AUTO_FIX:-1}" != 0 && "$cls" == bug && "$(tr -d '\n' < "$d/autofix")" == yes ]]; then
+        out="$(tmo 1800 python3 "$RUN_DIR/issues.py" verify --repo "$REPO" --state "$STATE" --issue "$n" --file "$d/repro.txt" \
+                 --guff "$STATE/bin/guff-main" --golangci "$(pinned_golangci)" 2>&1)"
+        note "issue: $out"
+      fi
       tmo 120 python3 "$RUN_DIR/issues.py" may-fix --repo "$REPO" --state "$STATE" --issue "$n" >/dev/null 2>&1; rc=$?
       if (( rc == 0 )); then
         touch "$STATE/ISSUE-WAKE"; notify "issue #$n: answered; a worker will fix it"

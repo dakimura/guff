@@ -19,7 +19,7 @@ TAG_WRITE = (r"\bgit\s+tag\b(?!\s*($|[;&|)]|(-l\b|-n\d*\b|--(list|contains|no-co
 
 # The driver's own records. A session that could write these could forge a gate pass
 # or a review approval, so nobody but the driver / gate.sh writes them.
-PROTECTED = r"\.guff-autopilot/(gates|reviews|run|main-health|lock\.d)\b"
+PROTECTED = r"\.guff-autopilot/(gates|reviews|run|main-health|lock\.d|issues/auto)\b"
 WRITEY = r"(>|\btee\b|\bcp\b|\bmv\b|\btouch\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bpython3?\b|\brm\b|\bln\b|\bchmod\b)"
 
 WORKER_RULES = [
@@ -33,6 +33,8 @@ WORKER_RULES = [
      "マージとレビュー判定はドライバ（run.sh）の仕事。PR を出したら AUTOPILOT_RESULT を出して終わる。"),
     (r"\bgh\s+issue\s+(create|comment|close|edit|reopen|delete)\b",
      "人間への質問は ~/.guff-autopilot/question.md に書く。issue の作成・回答の取り込みはドライバ（human_issues.py）の仕事。"),
+    (r"\bgh\s+api\b[^\n]*/labels\b|\bgh\s+pr\s+edit\b[^\n]*--(add|remove)-label[= ]*[\"']?accepted",
+     "ラベルはオーナーが付ける（`accepted` は製品変更の承認）。"),
     (r"\bgh\s+(api\s+\S*rulesets|repo\s+(edit|delete))\b",
      "リポジトリ設定は変更しない。"),
     (r"\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b",

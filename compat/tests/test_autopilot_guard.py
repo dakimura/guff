@@ -52,5 +52,22 @@ class SharedTmpTest(unittest.TestCase):
         self.assertEqual(guard("Write", file_path="/repo/tmp/a.go"), 0)
 
 
+class ApprovalTest(unittest.TestCase):
+    """`accepted` and issues/auto/ decide what ships for a stranger's issue: not the sessions' to write."""
+
+    def test_refused(self):
+        for cmd in (
+            "gh api -X POST repos/o/r/issues/7/labels -f 'labels[]=accepted'",
+            "gh issue edit 7 --add-label accepted",
+            "echo '{}' > ~/.guff-autopilot/issues/auto/7.json",
+        ):
+            self.assertEqual(guard("Bash", command=cmd), 2, cmd)
+        self.assertEqual(guard("Write", file_path="/Users/x/.guff-autopilot/issues/auto/7.json"), 2)
+
+    def test_allowed(self):
+        self.assertEqual(guard("Bash", command="cat ~/.guff-autopilot/issues/7-triage.md 2>/dev/null"), 0)
+        self.assertEqual(guard("Bash", command="gh issue view 7 --comments"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

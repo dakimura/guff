@@ -7,6 +7,10 @@
     issues.py post     --repo O/R --state DIR --issue N --file F [--kind K]
     issues.py merged   --repo O/R --state DIR --pr N # announce a merged fix on the issues it closes
     issues.py released --repo O/R --state DIR --tag vX.Y.Z --git CHECKOUT
+    issues.py digest   --repo O/R --state DIR --issue N   # remember the text about to be triaged
+    issues.py verify   --repo O/R --state DIR --issue N --file REPRO --guff BIN --golangci BIN
+    issues.py may-fix  --repo O/R --state DIR --issue N
+    issues.py merge-ok --repo O/R --state DIR --pr N
 
 An issue is *waiting* when someone other than the owner (and not a bot) wrote in it —
 the issue itself or a comment — after the owner's last comment and after the last
@@ -22,19 +26,27 @@ Issue text is written by strangers. Nothing here turns it into an instruction: t
 triage session reads it as data, and only the owner's comments on `needs-human`
 issues reach the worker as decisions (human_issues.py).
 
-Answering is automatic; *changing guff* is not. An issue someone else opened reaches
-the worker only after the owner adds the `accepted` label (only people with write
-access can label, so a stranger cannot approve their own issue). Until then signals
-shows it as waiting for the owner, and `accepted` (the subcommand) tells the driver
-when a label appears so an idle driver wakes up for it.
+Answering is automatic. *Changing guff* for an issue someone else opened needs one of:
+
+- the owner's `accepted` label (only people with write access can label, so a stranger
+  cannot approve their own issue), or
+- `verify`: the driver itself ran guff and the pinned golangci-lint on the triage's
+  reproduction and they disagree. golangci-lint is then the arbiter of what the fix
+  must do, not the reporter. Such a fix may only touch code, fixtures and docs, and
+  needs a reviewer's approval (`merge-ok`); editing the issue afterwards voids it.
+
+Everything else waits for the owner: signals says so, and `accepted` (the subcommand)
+tells the driver when a label appears so an idle driver wakes up for it.
 """
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 MARK = "<!-- guff-autopilot -->"
 FOOTER = ("\n\n<sub>This reply was written by guff's development automation (Claude) "
@@ -47,6 +59,7 @@ RECENT_CLOSED_DAYS = 14
 PER_ISSUE_PER_DAY = int(os.environ.get("AUTOPILOT_ISSUE_POSTS_PER_ISSUE", "4"))
 PER_DAY = int(os.environ.get("AUTOPILOT_ISSUE_POSTS_PER_DAY", "20"))
 MAX_LEN = 8000
+AUTO_PER_DAY = int(os.environ.get("AUTOPILOT_AUTO_FIX_PER_DAY", "3"))
 
 
 def gh(*args, stdin=None):
@@ -92,7 +105,7 @@ def is_bot(user):
 
 def fetch(repo):
     """Open issues, and closed ones touched lately (a reply after closing counts)."""
-    fields = "number,title,author,createdAt,state,closedAt,updatedAt,labels,comments,url"
+    fields = "number,title,body,author,createdAt,state,closedAt,updatedAt,labels,comments,url"
     out = json.loads(gh("issue", "list", "-R", repo, "--state", "open", "--limit", "200", "--json", fields) or "[]")
     since = (now() - dt.timedelta(days=RECENT_CLOSED_DAYS)).date().isoformat()
     out += json.loads(gh("issue", "list", "-R", repo, "--state", "closed", "--limit", "100",
@@ -150,6 +163,8 @@ def cmd_handled(a):
     rec.update({"handled_at": (v["ext_last"] or now()).isoformat(), "class": a.cls,
                 "action": a.action, "title": iss["title"], "triaged_at": now().isoformat()})
     save(a.state, a.issue, rec)
+    if a.action == "human":
+        drop_auto(a.state, a.issue)
     return 0
 
 
@@ -178,7 +193,7 @@ def cmd_signals(a):
         n = iss["number"]
         rec = load(a.state, n)
         who = "外部" if v["external"] else "オーナー起票"
-        if v["opened_by_other"] and ACCEPT_LABEL not in v["labels"]:
+        if v["opened_by_other"] and ACCEPT_LABEL not in v["labels"] and not auto_ok(a.state, iss):
             st = (f"**オーナーの承認待ち**（`{ACCEPT_LABEL}` ラベルが付くまで手を付けない。下調べも不要）"
                   + (f"（triage: {rec['class']} / {rec['action']}）" if rec.get("class") else ""))
         elif n in prs:
@@ -221,17 +236,213 @@ def ensure_accept_label(repo):
                    capture_output=True, text=True, timeout=60)
 
 
+def approved_by_owner(repo, iss):
+    return ((iss.get("author") or {}).get("login", "").lower() == repo.split("/")[0].lower()
+            or ACCEPT_LABEL in {l["name"] for l in iss.get("labels") or []})
+
+
 def cmd_may_fix(a):
     """Exit 0 only when the worker may change guff for issue N: the owner opened it,
-    or the owner labelled it `accepted`. 3 = waiting for the owner; 1 = error (also no)."""
-    owner = a.repo.split("/")[0].lower()
-    iss = json.loads(gh("issue", "view", str(a.issue), "-R", a.repo, "--json", "author,labels"))
-    if (iss.get("author") or {}).get("login", "").lower() == owner:
-        return 0
-    if ACCEPT_LABEL in {l["name"] for l in iss.get("labels") or []}:
+    labelled it `accepted`, or `verify` measured the bug. 3 = waiting for the owner;
+    1 = error (also no)."""
+    iss = json.loads(gh("issue", "view", str(a.issue), "-R", a.repo, "--json", "number,title,body,author,labels"))
+    if approved_by_owner(a.repo, iss) or auto_ok(a.state, iss):
         return 0
     ensure_accept_label(a.repo)
     return 3
+
+
+# ---------------------------------------------------------------- fixing without the owner
+# issues/auto/ is the driver's own record; guard.py keeps the sessions from writing it.
+
+def digest_of(iss):
+    return hashlib.sha256(json.dumps([iss.get("title"), iss.get("body")]).encode()).hexdigest()
+
+
+def auto_path(state, n, ext="json"):
+    d = os.path.join(idir(state), "auto")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, f"{n}.{ext}")
+
+
+def auto_rec(state, n):
+    try:
+        with open(auto_path(state, n)) as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def auto_ok(state, iss):
+    """`verify` passed for this issue, and its text is still the one that was triaged."""
+    rec = auto_rec(state, iss["number"])
+    return bool(rec) and rec.get("digest") == digest_of(iss)
+
+
+def drop_auto(state, n):
+    try:
+        os.remove(auto_path(state, n))
+    except FileNotFoundError:
+        pass
+
+
+def cmd_digest(a):
+    iss = json.loads(gh("issue", "view", str(a.issue), "-R", a.repo, "--json", "title,body"))
+    with open(auto_path(a.state, a.issue, "digest"), "w") as f:
+        f.write(digest_of(iss))
+    return 0
+
+
+def parse_repro(text):
+    """`>>>> path` lines start a file. Refuses whatever could do more than be linted."""
+    files, cur = {}, None
+    for line in text.splitlines(True):
+        m = re.match(r">>>> (\S+)\s*$", line)
+        if m:
+            cur = m.group(1)
+            if cur in files:
+                raise ValueError(f"{cur} is given twice")
+            files[cur] = ""
+        elif cur is not None:
+            files[cur] += line
+        elif line.strip():
+            raise ValueError("text before the first `>>>> path` line")
+    for p, body in files.items():
+        parts = p.split("/")
+        config = p in (".golangci.yml", ".golangci.yaml")
+        if not config and (not re.fullmatch(r"[A-Za-z0-9_][\w./-]*", p) or ".." in parts or "" in parts
+                           or not (p.endswith(".go") or parts[-1] == "go.mod")):
+            raise ValueError(f"file not allowed in a reproduction: {p}")
+        if p.endswith(".go") and re.search(r'^\s*(import\s*)?\(?\s*[`"]C[`"]', body, re.M):
+            raise ValueError(f"{p} uses cgo")
+        # `output:` writes files, `custom:`/`plugins:` load code.
+        if config and re.search(r"^\s*[\"']?(output|custom|plugins)[\"']?\s*:|[{,]\s*[\"']?(output|custom|plugins)[\"']?\s*:",
+                                body, re.M | re.I):
+            raise ValueError(f"{p} has an output, custom or plugins section")
+        if parts[-1] == "go.mod" and re.search(r"^\s*(replace|toolchain)\b", body, re.M):
+            raise ValueError(f"{p} has a replace or toolchain line")
+    if len(files) > 20 or sum(map(len, files.values())) > 64000:
+        raise ValueError("reproduction too large")
+    if "go.mod" not in files or not any(p.endswith(".go") for p in files) \
+            or sum(p.startswith(".golangci.") for p in files) != 1:
+        raise ValueError("a reproduction needs go.mod, one .golangci.yml and a .go file")
+    return files
+
+
+def lint(binary, cwd, tmp):
+    """(exit code, sorted findings) of one run; findings is None when there is no JSON."""
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": os.path.join(tmp, "home"),
+           "TMPDIR": tmp, "GOCACHE": os.path.join(tmp, "gocache"), "GOMODCACHE": os.path.join(tmp, "gomod"),
+           "GUFF_CACHE": os.path.join(tmp, "guff"), "GOLANGCI_LINT_CACHE": os.path.join(tmp, "gcl"),
+           "GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "-mod=mod", "CGO_ENABLED": "0", "GOWORK": "off"}
+    r = subprocess.run([binary, "run", "--allow-parallel-runners", "--output.json.path=stdout", "--max-same-issues=0",
+                        "--max-issues-per-linter=0", "./..."],
+                       cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
+    at = r.stdout.find("{")
+    try:
+        issues = json.JSONDecoder().raw_decode(r.stdout[at:])[0]["Issues"] or [] if at >= 0 else None
+    except (ValueError, KeyError):
+        issues = None
+    if issues is None:
+        # Our command line, not the report: says nothing about the reproduction.
+        if re.search(r"unexpected argument|unknown (flag|option)|unrecognized", r.stderr, re.I):
+            raise ValueError(f"{os.path.basename(binary)} does not take our flags")
+        return r.returncode, None
+    return r.returncode, sorted((i["FromLinter"], i["Pos"]["Filename"], i["Pos"]["Line"], i["Pos"]["Column"], i["Text"])
+                                for i in issues)
+
+
+def disagree(files, guff, golangci):
+    """What guff does differently from golangci-lint on `files`, or raises ValueError."""
+    with tempfile.TemporaryDirectory(prefix="guff-repro-") as tmp:
+        tmp = os.path.realpath(tmp)
+        src = os.path.join(tmp, "src")
+        os.makedirs(os.path.join(tmp, "home"))
+        for p, body in files.items():
+            os.makedirs(os.path.dirname(os.path.join(src, p)), exist_ok=True)
+            with open(os.path.join(src, p), "w") as f:
+                f.write(body)
+        want, again = lint(golangci, src, tmp), lint(golangci, src, tmp)
+        if want[0] not in (0, 1) or want[1] is None:
+            raise ValueError(f"golangci-lint does not lint it (exit {want[0]})")
+        if want != again:
+            raise ValueError("golangci-lint's own output changes between runs")
+        got = lint(guff, src, tmp)
+        if got == want:
+            raise ValueError("guff and golangci-lint agree on it")
+        if got != lint(guff, src, tmp):
+            raise ValueError("guff's output changes between runs")
+        if got[1] is None:
+            return f"guff exits {got[0]} without a report, golangci-lint {want[0]}"
+        return (f"guff only {len([x for x in got[1] if x not in want[1]])}, "
+                f"golangci-lint only {len([x for x in want[1] if x not in got[1]])}, exit {got[0]} vs {want[0]}")
+
+
+def cmd_verify(a):
+    """Exit 0 and record the issue as fixable when the reproduction shows guff
+    disagreeing with the pinned golangci-lint. 3 = it does not qualify."""
+    drop_auto(a.state, a.issue)
+    iss = json.loads(gh("issue", "view", str(a.issue), "-R", a.repo, "--json", "number,title,body,state"))
+    try:
+        with open(auto_path(a.state, a.issue, "digest")) as f:
+            digest = f.read().strip()
+        if digest != digest_of(iss):
+            raise ValueError("the issue was edited during the triage")
+        if iss["state"] != "OPEN":
+            raise ValueError("the issue is closed")
+        day = (now() - dt.timedelta(days=1)).isoformat()
+        recent = [r for f in os.listdir(os.path.dirname(auto_path(a.state, 0))) if f.endswith(".json")
+                  for r in [auto_rec(a.state, f[:-5])] if r.get("at", "") >= day]
+        if len(recent) >= AUTO_PER_DAY:
+            raise ValueError(f"already {AUTO_PER_DAY} such fixes in 24h")
+        with open(a.file) as f:
+            files = parse_repro(f.read())
+        what = disagree(files, a.guff, a.golangci)
+    except (ValueError, FileNotFoundError) as e:
+        print(f"#{a.issue} does not qualify for a fix without the owner: {e}")
+        return 3
+    with open(auto_path(a.state, a.issue), "w") as f:
+        json.dump({"digest": digest, "at": now().isoformat(), "what": what}, f)
+    print(f"#{a.issue} is a measured difference ({what}); a worker may fix it")
+    return 0
+
+
+def path_ok(p):
+    """What a fix the owner did not approve may touch: code, fixtures and docs. Not CI,
+    scripts, gates, allowlists, dependencies, or anything that runs at build time."""
+    base = p.rsplit("/", 1)[-1]
+    if p.startswith("crates/"):
+        return base not in ("Cargo.toml", "Cargo.lock", "build.rs") and "/.cargo/" not in p
+    if re.match(r"compat/(golden/cases|fix|fmt|reject|isolate)/", p):
+        return not base.endswith((".py", ".sh")) and "allowlist" not in p
+    return p.startswith("docs/") and p.endswith(".md")
+
+
+def cmd_merge_ok(a):
+    """Before the driver merges PR N. 0 = fine (prints `outside` when it fixes an issue
+    the owner did not approve, so a review is mandatory); 3 = hold, reason on stdout."""
+    pr = json.loads(gh("pr", "view", str(a.pr), "-R", a.repo, "--json", "title,body,closingIssuesReferences"))
+    text = f"{pr.get('title')}\n{pr.get('body')}"
+    nums = {r["number"] for r in pr.get("closingIssuesReferences") or []}
+    nums |= {int(n) for n in re.findall(r"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|part of|refs?|addresses|for)\s+#(\d+)", text, re.I)}
+    opened = json.loads(gh("issue", "list", "-R", a.repo, "--state", "open", "--limit", "200",
+                           "--json", "number,title,body,author,labels") or "[]")
+    outside = [i for i in opened if i["number"] in nums and not approved_by_owner(a.repo, i)]
+    if not outside:
+        return 0
+    for i in outside:
+        if not auto_ok(a.state, i):
+            print(f"it is for #{i['number']}, which waits for the owner's `{ACCEPT_LABEL}` label")
+            return 3
+    names = gh("api", "--paginate", f"repos/{a.repo}/pulls/{a.pr}/files", "--jq",
+               ".[] | .filename, (.previous_filename // empty)").split("\n")
+    bad = [p for p in names if p and not path_ok(p)]
+    if bad:
+        print(f"it fixes #{outside[0]['number']} without the owner's approval and touches more than code, fixtures "
+              f"and docs ({', '.join(f'`{p}`' for p in bad[:5])}); label the issue `{ACCEPT_LABEL}` to allow it")
+        return 3
+    print("outside")
+    return 0
 
 
 def posted_log(state):
@@ -338,16 +549,20 @@ def cmd_released(a):
     keep, url = [], f"https://github.com/{a.repo}/releases/tag/{a.tag}"
     for row in rows:
         n, pr, sha = row[0], row[1], row[2] if len(row) > 2 else ""
-        inside = sha and subprocess.run(["git", "-C", a.git, "merge-base", "--is-ancestor", sha, a.tag],
+        if len(row) > 3:
+            tag, url_ = row[3], f"https://github.com/{a.repo}/releases/tag/{row[3]}"
+        else:
+            tag, url_ = a.tag, url
+        inside = sha and subprocess.run(["git", "-C", a.git, "merge-base", "--is-ancestor", sha, tag],
                                         capture_output=True).returncode == 0
         if not inside:
             keep.append(row)
             continue
         try:
-            post(a.state, a.repo, int(n), f"Released in **{a.tag}** (fix: #{pr}): {url}", "released")
+            post(a.state, a.repo, int(n), f"Released in **{tag}** (fix: #{pr}): {url_}", "released")
         except Exception as e:
             print(f"issues released: {e}", file=sys.stderr)
-            keep.append(row)
+            keep.append(row[:3] + [tag])   # 4th column: released, only the reply is missing
     with open(p + ".tmp", "w") as f:
         f.writelines("\t".join(r) + "\n" for r in keep)
     os.replace(p + ".tmp", p)
@@ -357,7 +572,7 @@ def cmd_released(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["scan", "handled", "signals", "post", "merged", "released",
-                                    "accepted", "may-fix"])
+                                    "accepted", "may-fix", "digest", "verify", "merge-ok"])
     ap.add_argument("--repo", required=True)
     ap.add_argument("--state", default=os.environ.get("AUTOPILOT_STATE", os.path.expanduser("~/.guff-autopilot")))
     ap.add_argument("--issue", type=int)
@@ -368,10 +583,13 @@ def main():
     ap.add_argument("--pr", type=int)
     ap.add_argument("--tag")
     ap.add_argument("--git")
+    ap.add_argument("--guff")
+    ap.add_argument("--golangci")
     a = ap.parse_args()
     fn = {"scan": cmd_scan, "handled": cmd_handled, "signals": cmd_signals, "post": cmd_post,
           "merged": cmd_merged, "released": cmd_released, "accepted": cmd_accepted,
-          "may-fix": cmd_may_fix}[a.cmd]
+          "may-fix": cmd_may_fix, "digest": cmd_digest, "verify": cmd_verify,
+          "merge-ok": cmd_merge_ok}[a.cmd]
     try:
         return fn(a)
     except Exception as e:  # the driver logs this and carries on
