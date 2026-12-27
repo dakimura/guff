@@ -834,6 +834,7 @@ loop() {
   [[ -f "$STATE/journal.md" ]] || printf '# guff autopilot journal\n\n' > "$STATE/journal.md"
   ensure_worktree || { log "worktree setup failed"; exit 1; }
   disk_env
+  use_tmp "iter-$(date +%Y%m%d-%H%M)"   # the reviews of PRs left open run before the first iteration
   log "driver up: repo=$REPO worktree=$WT state=$STATE"
 
   local i=0 fails=0 idle=0 blocked=0 short=0 secs label logf pr nh0 rc w0
