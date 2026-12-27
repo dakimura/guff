@@ -41523,3 +41523,26 @@ corpus 127 repo は、出力が修正前と同じ。「2 回目に hit するか
 - **原因**: `badRegexp` は範囲の下端を ASCII の英字だけで判定していた。上流は `unicode.IsLetter`（カテゴリ L）か `0`–`9`。Rust の `is_alphabetic` は `Ⅰ`・`Ⓐ` も含み、上流が報告する `[Ⅰ-Ⅹ]` を落とすので使えない。`rangeAppendAll` の `isSliceLiteral` には複合リテラルのほかに `[]T(nil)` の枝がある。通るのはこの綴りだけで、`([]int)(nil)`・名前付きの型・`nil` という名の変数は通らない。
 - **測定**（2.16.0）: 正規表現 14 種と `append` 15 種で、指摘が全件一致。
 - **golden**: `gocritic` に `issue430.go`（指摘しない形と、近いが指摘する形）を追加。
+
+### 2026-12-27 — 整形キャッシュの鍵に、答えを左右するファイル・設定・外部ツールを入れる
+
+`run` の整形キャッシュ（`fmt_check/`）の鍵は「formatter・設定・ソースの内容」だけだった。ソース以外を読む formatter では、それが変わっても古い答えが返っていた。
+正解は「空のキャッシュでの出力」。修正前は、下の形がすべて食い違った。
+
+- **goimports**: 同じパッケージの変数（`bytes.Buffer` の `bytes` を宣言したファイル）を消しても、import の不足が出なかった。import 先の package 名の変更、`go.mod` の module 名の変更、`goimports` の導入も同じ。
+- **gci の `localmodule`**: `go.mod` の module 名を変えても、前の名前で並べた答えが返っていた。
+- **golines**: 設定が鍵に 1 つも入っておらず、`max-len` を変えても結果が変わらなかった。`golines`・`swag` の入れ替えも鍵に入れた。
+
+鍵は 3 段にした（`crates/guff-fmt/src/context.rs`）。ソースの内容、同じディレクトリの他の `.go`、モジュール（`go.mod`・`go.work`・ツリー内の import 先・外部ツール・Go の環境）。ツリー内とは、同じモジュール、`replace => ../x`、go.work の `use`、`vendor` のこと。formatter は答えに何を使ったか（`Basis`）を返し、足りない段の記録には「次の段にある」とだけ書く。corpus では、2 段目以降が要るファイルは全体の 4% ほど。
+
+**挙動の変更（gci の `localmodule`）**: モジュールは、作業ディレクトリから上に見て最も近い `go.mod` のものを 1 回だけ読む（2.16.0 で実測）。guff はファイルごとに探していて、サブディレクトリから実行すると exit 3 で落ちた。環境変数 `GOMOD` は見ない。`go.work` しか無い場所では、上流と同じくエラーで終わる。
+
+測定: corpus 127 repo（gci・gofumpt・goimports、`goimports` の無い環境）で 51,222 件が修正前と同じ、2 回目に hit する数も同じ。差は `go.mod` の無い場所で走る docker-cli・pulumi だけで、上流と同じエラーになった。`goimports` のある環境では途中（約 80 repo）まで比べ、差は docker-cli だけ。
+warm の wall は prometheus 20 → 20 ms、cluster-api 30 → 30 ms、gitea 120 → 120 ms、cilium 150 → 155 ms。命令数は +0.5〜2.3%。
+
+テスト: `an_answer_does_not_outlive_the_files_it_was_made_from`・`every_basis_is_cached_until_what_it_covers_changes`（guff-fmt）、`crates/guff-lint/tests/cache_format_test.rs`。
+
+**swaggo**: `swag fmt` は `_test.go` を飛ばすので、guff はテストファイルを報告していなかった。上流はメモリ上で整形するので報告する（2.16.0 で実測）。一時ファイルの名前を固定して揃えた。
+
+残り (1): 外部の `goimports` が module cache や、まだ誰も import していないパッケージから import を見つける場合、そこだけが変わっても古い答えが返る。そのファイルはもともとコンパイルできない。
+残り (2): 手元の `swag` では swaggo の指摘が上流より 1 行下に出る形がある（`// F does.` の直後の `@Summary`）。原因は調べていない。

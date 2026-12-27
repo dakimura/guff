@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::native::{self, NativeOptions};
+use crate::fmt_cache::native_or_tool;
 use crate::runner::FormatError;
 use crate::Formatter;
 
@@ -214,7 +215,7 @@ impl Formatter for Gofmt {
         crate::fingerprint_parts(&[
             ("simplify", if self.options.simplify { "1" } else { "0" }),
             ("rules", &rules),
-            ("native", if self.use_native() { "1" } else { "0" }),
+            ("native", &native_or_tool(self.use_native(), self.binary.as_deref().unwrap_or("gofmt"))),
         ])
     }
 

@@ -10,6 +10,7 @@
 //! - **1d** [`goimports`] — delete unused + sibling/stdlib add + group/sort ✅ (default ON; module-cache → subprocess)
 //! - **1e** [`gci`] — import section sorting ✅ (default ON)
 
+use crate::context::Basis;
 use crate::runner::FormatError;
 
 pub mod gci;
@@ -97,7 +98,10 @@ pub struct NativeOptions {
     pub gci_custom_order: bool,
     /// `gci --no-lex-order`.
     pub gci_no_lex_order: bool,
-    /// Real path hint (goimports `-srcdir`, gci localmodule).
+    /// The module of gci's `localmodule` section. `None`: that of the working
+    /// directory.
+    pub gci_local_module: Option<String>,
+    /// Real path hint (goimports `-srcdir`).
     pub filename: String,
 }
 
@@ -118,7 +122,7 @@ pub enum SharedSkipObject {
 pub struct SharedOutputs {
     pub gci: Option<Vec<u8>>,
     pub gofumpt: Option<Vec<u8>>,
-    pub goimports: Option<Vec<u8>>,
+    pub goimports: Option<(Vec<u8>, Basis)>,
 }
 
 /// Parse `src` once (`PARSE_COMMENTS | SKIP_OBJECT_RESOLUTION`) and run every
@@ -151,9 +155,11 @@ pub fn format_shared(
     })
     .ok()?;
 
-    let goimports_plan = goimports.and_then(|o| {
-        timing::timed(Stage::Goimports, || goimports::analyze_shared(&fset, &file, src, o))
-    });
+    let (goimports_plan, basis) = goimports
+        .and_then(|o| {
+            timing::timed(Stage::Goimports, || goimports::analyze_shared(&fset, &file, src, o))
+        })
+        .map_or((None, Basis::Source), |(plan, basis)| (Some(plan), basis));
     let gci_plan =
         gci.and_then(|o| timing::timed(Stage::Gci, || gci::plan_shared(src, &fset, &file, o).ok()));
 
@@ -185,7 +191,8 @@ pub fn format_shared(
         Some(goimports::ParsedOutcome::Rewrite(fixes)) => goimports.and_then(|o| {
             timing::timed(Stage::Goimports, || goimports::rewrite(src, &fixes, o))
         }),
-    };
+    }
+    .map(|out| (out, basis));
     out.gci = match gci_plan {
         None => None,
         Some(gci::SharedPlan::Gofmt) => gofmt,
@@ -306,7 +313,7 @@ mod tests {
                     if let Some(out) = shared.gofumpt {
                         check(out, gofumpt::format(src, fumpt_opts).unwrap(), &mut gofumpt);
                     }
-                    if let Some(out) = shared.goimports {
+                    if let Some((out, _)) = shared.goimports {
                         check(out, goimports::format(src, &opts).unwrap(), &mut goimports);
                     }
                 }

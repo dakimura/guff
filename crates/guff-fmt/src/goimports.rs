@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use rayon::prelude::*;
 
 use crate::native::{self, goimports::FormatOutcome, NativeOptions};
+use crate::context::Basis;
+use crate::fmt_cache::{fingerprint_parts, native_or_tool, tool_id};
 use crate::runner::FormatError;
 use crate::Formatter;
 
@@ -192,6 +194,23 @@ impl Goimports {
     }
 }
 
+/// The file that `go env -w` writes to.
+fn go_env_file() -> Option<PathBuf> {
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(file) = var("GOENV") {
+        return Some(file);
+    }
+    // `os.UserConfigDir`.
+    let config = if cfg!(windows) {
+        var("AppData")
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|home| home.join("Library/Application Support"))
+    } else {
+        var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|home| home.join(".config")))
+    };
+    Some(config?.join("go").join("env"))
+}
+
 impl Formatter for Goimports {
     fn name(&self) -> &str {
         NAME
@@ -201,13 +220,31 @@ impl Formatter for Goimports {
         let locals = self.options.local_prefixes.join(",");
         crate::fingerprint_parts(&[
             ("local", &locals),
-            ("native", if self.use_native() { "1" } else { "0" }),
+            ("native", &native_or_tool(self.use_native(), self.binary.as_deref().unwrap_or("goimports"))),
         ])
+    }
+
+    fn outside(&self) -> String {
+        // What `go env` says about where modules are, as far as the variables
+        // set it and as far as `go env -w` does.
+        const VARS: [&str; 7] =
+            ["GOFLAGS", "GOPATH", "GOMODCACHE", "GOWORK", "GO111MODULE", "GOPROXY", "GOENV"];
+        let env_file = go_env_file().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+        let env_file = crate::content_hash(&env_file);
+        // Which files are built, by the platform, the experiments and the
+        // release of the Go toolchain.
+        let build = format!("{:?}", guff_build::default_context());
+        let tool = tool_id(self.binary.as_deref().unwrap_or("goimports"));
+        let values =
+            VARS.map(|v| std::env::var_os(v).unwrap_or_default().to_string_lossy().into_owned());
+        let mut parts = vec![("tool", tool.as_str()), ("env", &env_file), ("build", &build)];
+        parts.extend(VARS.into_iter().zip(values.iter().map(String::as_str)));
+        fingerprint_parts(&parts)
     }
 
     fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
         match self.format_or_defer(filename, src)? {
-            Some(out) => Ok(out),
+            Some((out, _)) => Ok(out),
             None => self.format_unresolved(filename, src),
         }
     }
@@ -216,15 +253,15 @@ impl Formatter for Goimports {
         &self,
         filename: &str,
         src: &[u8],
-    ) -> Result<Option<Vec<u8>>, FormatError> {
+    ) -> Result<Option<(Vec<u8>, Basis)>, FormatError> {
         if !self.use_native() {
-            return self.format_subprocess(filename, src).map(Some);
+            return self.format_subprocess(filename, src).map(|out| Some((out, Basis::Module)));
         }
         match native::goimports::format_outcome(src, &self.native_opts(filename)) {
-            Ok(FormatOutcome::Formatted(out)) => Ok(Some(out)),
+            Ok(FormatOutcome::Formatted(out, basis)) => Ok(Some((out, basis))),
             Ok(FormatOutcome::NeedsResolver) => Ok(None),
             Err(e) => match self.format_subprocess(filename, src) {
-                Ok(out) => Ok(Some(out)),
+                Ok(out) => Ok(Some((out, Basis::Module))),
                 Err(_) => Err(e),
             },
         }

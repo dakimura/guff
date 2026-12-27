@@ -159,7 +159,7 @@ enum Section {
     Blank,
     Dot,
     Alias,
-    LocalModule(Vec<String>),
+    LocalModule(String),
     NewLine,
 }
 
@@ -253,13 +253,13 @@ impl Section {
                     Specificity::Mismatch
                 }
             }
-            Self::LocalModule(paths) => {
-                for path in paths {
-                    if &imp.path == path || imp.path.starts_with(&format!("{path}/")) {
-                        return Specificity::LocalModule;
-                    }
+            Self::LocalModule(path) => {
+                let rest = imp.path.strip_prefix(path.as_str());
+                if rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/')) {
+                    Specificity::LocalModule
+                } else {
+                    Specificity::Mismatch
                 }
-                Specificity::Mismatch
             }
             Self::NewLine => Specificity::Mismatch,
         }
@@ -353,8 +353,8 @@ fn parse_section_strings(
         } else if s == "alias" {
             list.push(Section::Alias);
         } else if s == "localmodule" {
-            let paths = find_local_module_paths(opts)?;
-            list.push(Section::LocalModule(paths));
+            let path = opts.gci_local_module.clone().or_else(local_module);
+            list.push(Section::LocalModule(path.ok_or_else(|| io_err(NO_LOCAL_MODULE.into()))?));
         } else {
             err.push(' ');
             err.push_str(&s);
@@ -366,61 +366,37 @@ fn parse_section_strings(
     Ok(list)
 }
 
-fn find_local_module_paths(opts: &NativeOptions) -> Result<Vec<String>, AstFormatError> {
-    // Match gci CLI: GOMOD env, else ./go.mod from cwd. When --filename is set,
-    // also try walking from that file (helps harness / golangci paths).
-    if let Ok(gomod) = std::env::var("GOMOD") {
-        if !gomod.is_empty() && gomod != "/dev/null" {
-            if let Some(p) = read_module_path(Path::new(&gomod))? {
-                return Ok(vec![p]);
-            }
-        }
-    }
-    if let Some(p) = read_module_path(Path::new("go.mod"))? {
-        return Ok(vec![p]);
-    }
-    if !opts.filename.is_empty() && opts.filename != "<standard input>" {
-        if let Some(p) = find_go_mod_upwards(Path::new(&opts.filename))? {
-            return Ok(vec![p]);
-        }
-    }
-    Err(io_err(
-        "could not find module path for `localModule` configuration".into(),
-    ))
+pub(crate) const NO_LOCAL_MODULE: &str = "could not find module path for `localModule` configuration";
+
+/// The module that `localmodule` stands for: the one the working directory is
+/// in, as golangci-lint asks `go` for once per run. Neither a nested module
+/// that a file belongs to nor `GOMOD` in the environment has a say.
+pub(crate) fn local_module() -> Option<String> {
+    let root = guff_build::find_module_root(Path::new("."))?;
+    module_path(&std::fs::read_to_string(root.join("go.mod")).ok()?)
 }
 
-fn find_go_mod_upwards(start: &Path) -> Result<Option<String>, AstFormatError> {
-    let mut dir = if start.is_file() || start.extension().is_some() {
-        start.parent().unwrap_or(start).to_path_buf()
-    } else {
-        start.to_path_buf()
-    };
-    loop {
-        let candidate = dir.join("go.mod");
-        if let Some(p) = read_module_path(&candidate)? {
-            return Ok(Some(p));
-        }
-        if !dir.pop() {
-            return Ok(None);
-        }
-    }
-}
-
-fn read_module_path(path: &Path) -> Result<Option<String>, AstFormatError> {
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let raw = std::fs::read_to_string(path).map_err(AstFormatError::Io)?;
-    for line in raw.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("module ") {
-            let m = rest.trim().trim_matches('"');
-            if !m.is_empty() {
-                return Ok(Some(m.to_string()));
+/// `modfile.ModulePath`, and the `module ( … )` block that `go` accepts too.
+fn module_path(go_mod: &str) -> Option<String> {
+    let mut in_block = false;
+    for line in go_mod.lines() {
+        let line = line.split("//").next().unwrap_or("").trim();
+        let rest = if in_block {
+            line
+        } else {
+            match line.strip_prefix("module") {
+                Some(rest) if rest.starts_with([' ', '\t', '"', '`', '(']) => rest.trim(),
+                _ => continue,
             }
+        };
+        match rest {
+            "" => {}
+            "(" => in_block = true,
+            ")" => return None,
+            _ => return Some(rest.trim_matches(['"', '`']).to_string()),
         }
     }
-    Ok(None)
+    None
 }
 
 fn io_err(msg: String) -> AstFormatError {
@@ -671,6 +647,36 @@ fn reconstruct(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Measured on golangci-lint 2.16.0, but for the raw string, which its
+    /// `go` rejects.
+    #[test]
+    fn module_path_of_every_spelling() {
+        for (go_mod, want) in [
+            ("module ex.com/a\n\ngo 1.26\n", Some("ex.com/a")),
+            ("// c\n\tmodule\tex.com/a // c\n", Some("ex.com/a")),
+            ("module \"ex.com/a\"\n", Some("ex.com/a")),
+            ("module (\n\tex.com/a\n)\n", Some("ex.com/a")),
+            ("module `ex.com/a`\n", Some("ex.com/a")),
+            ("modules ex.com/a\ngo 1.26\n", None),
+            ("", None),
+        ] {
+            assert_eq!(module_path(go_mod).as_deref(), want, "{go_mod:?}");
+        }
+    }
+
+    #[test]
+    fn localmodule_is_the_given_module_and_what_is_below_it() {
+        let src = b"package p\n\nimport (\n\t\"ex.com/a\"\n\t\"ex.com/a/x\"\n\t\"ex.com/ab\"\n)\n";
+        let opts = NativeOptions {
+            gci_sections: vec!["standard".into(), "default".into(), "localmodule".into()],
+            gci_local_module: Some("ex.com/a".into()),
+            ..Default::default()
+        };
+        let out = String::from_utf8(format(src, &opts).unwrap()).unwrap();
+        let want = "import (\n\t\"ex.com/ab\"\n\n\t\"ex.com/a\"\n\t\"ex.com/a/x\"\n)\n";
+        assert!(out.ends_with(want), "{out}");
+    }
 
     fn opts(sections: &[&str]) -> NativeOptions {
         NativeOptions {

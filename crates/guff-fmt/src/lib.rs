@@ -3,6 +3,7 @@
 //! Implemented: **gofmt** / **gofumpt** / **goimports** / **gci** / **golines** /
 //! **swaggo**. Native ports under [`native`] (PERF_TASKS Task 1).
 
+mod context;
 mod fmt_cache;
 mod gci;
 mod generated;
@@ -17,9 +18,10 @@ mod runner;
 mod swaggo;
 mod timing;
 
+pub use context::Basis;
 pub use fmt_cache::{
     content_hash, fingerprint_parts, format_cache_dir_from_env, CachedCheck, FormatCheckCache,
-    FMT_CHECK_SCHEMA,
+    FormatRecord, FMT_CHECK_SCHEMA,
 };
 pub use gci::{Gci, GciOptions};
 pub use generated::{is_generated, GeneratedMode};
@@ -42,8 +44,16 @@ pub trait Formatter: Send + Sync {
     fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError>;
 
     /// Stable fingerprint of options that affect formatting output.
-    /// Used as part of the format-check cache key. Default: empty.
+    /// Used as part of the format-check cache key, so a formatter whose
+    /// [`format`](Self::format) reads anything but `src` has to cover that here
+    /// or report it as the [`Basis`] of its answer. Default: empty.
     fn options_fingerprint(&self) -> String {
+        String::new()
+    }
+
+    /// Identifies what else a [`Basis::Module`] answer depends on and is not a
+    /// file of the module: an external tool, the environment.
+    fn outside(&self) -> String {
         String::new()
     }
 
@@ -68,12 +78,13 @@ pub trait Formatter: Send + Sync {
     /// the answer needs an external tool, and one invocation over every such
     /// file is cheaper than one each. The caller collects the files it got
     /// `None` for and passes them to [`format_deferred`](Self::format_deferred).
+    /// An answer comes with its [`Basis`]; that of a file put off is the module.
     fn format_or_defer(
         &self,
         filename: &str,
         src: &[u8],
-    ) -> Result<Option<Vec<u8>>, FormatError> {
-        self.format(filename, src).map(Some)
+    ) -> Result<Option<(Vec<u8>, Basis)>, FormatError> {
+        self.format(filename, src).map(|out| Some((out, Basis::Source)))
     }
 
     /// Formats the `(filename, src)` pairs [`format_or_defer`] put off, in

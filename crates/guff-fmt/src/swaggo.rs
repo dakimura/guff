@@ -12,6 +12,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use crate::fmt_cache::tool_id;
 use crate::runner::FormatError;
 use crate::Formatter;
 
@@ -38,6 +39,10 @@ impl Swaggo {
 impl Formatter for Swaggo {
     fn name(&self) -> &str {
         NAME
+    }
+
+    fn options_fingerprint(&self) -> String {
+        crate::fingerprint_parts(&[("tool", &tool_id(self.binary.as_deref().unwrap_or("swag")))])
     }
 
     fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
@@ -87,6 +92,8 @@ impl Formatter for Swaggo {
 /// staging directory was skipped outright and every file came back byte-for-byte
 /// unchanged. The formatter therefore never reported anything, which is why
 /// `swaggo` sat in docs/COVERAGE.md as never having fired.
+/// Nor does the file have its own name: `swag fmt` passes over `_test.go`, which
+/// golangci-lint, formatting in memory, does not.
 fn stage_dir(filename: &str, src: &[u8]) -> Result<(PathBuf, PathBuf), FormatError> {
     let base = std::env::temp_dir();
     let pid = std::process::id();
@@ -94,8 +101,7 @@ fn stage_dir(filename: &str, src: &[u8]) -> Result<(PathBuf, PathBuf), FormatErr
         let dir = base.join(format!("guff-swaggo-{pid}-{n}"));
         match fs::create_dir(&dir) {
             Ok(()) => {
-                let name = go_file_name(filename);
-                let staged = dir.join(name);
+                let staged = dir.join("input.go");
                 fs::write(&staged, src).map_err(|e| FormatError::Io {
                     formatter: NAME.to_string(),
                     path: filename.to_string(),
@@ -120,18 +126,6 @@ fn stage_dir(filename: &str, src: &[u8]) -> Result<(PathBuf, PathBuf), FormatErr
     })
 }
 
-fn go_file_name(filename: &str) -> String {
-    if filename != "<standard input>" && !filename.is_empty() {
-        if let Some(name) = std::path::Path::new(filename).file_name() {
-            let n = name.to_string_lossy();
-            if n.ends_with(".go") {
-                return n.to_string();
-            }
-        }
-    }
-    "input.go".to_string()
-}
-
 struct DirGuard(PathBuf);
 
 impl Drop for DirGuard {
@@ -150,13 +144,6 @@ mod tests {
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false)
-    }
-
-    #[test]
-    fn go_file_name_defaults() {
-        assert_eq!(go_file_name("<standard input>"), "input.go");
-        assert_eq!(go_file_name("/a/b/api.go"), "api.go");
-        assert_eq!(go_file_name(""), "input.go");
     }
 
     #[test]
@@ -181,6 +168,8 @@ mod tests {
             text.contains("// @Summary\t"),
             "annotations should be tab-aligned:\n{text}"
         );
+        // golangci-lint 2.16.0 reports a test file, too.
+        assert_eq!(Swaggo::new().format("api_test.go", src).expect("swag fmt"), out);
     }
 
     #[test]

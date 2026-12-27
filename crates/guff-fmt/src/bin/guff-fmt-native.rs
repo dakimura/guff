@@ -28,7 +28,7 @@ options:
   --section <name>           gci -s (repeatable)
   --custom-order             gci --custom-order
   --no-lex-order             gci --no-lex-order
-  --filename <path>          path hint (goimports -srcdir / gci localmodule)
+  --filename <path>          path hint (goimports -srcdir)
 
 exit 2 = native formatter not implemented yet (PERF_TASKS Task 1)"
     );
