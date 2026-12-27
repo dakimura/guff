@@ -25,7 +25,7 @@
 
 use guff::ast::{Expr, IndexExpr, SliceExpr};
 use guff::position::Pos;
-use guff_constant::{int64_val, sign, string_val, Kind, Value};
+use guff_constant::{int64_val, sign, string_len, Kind, Value};
 use guff_types_errors::Code;
 
 use crate::arena::{TypeData, TypeId};
@@ -429,7 +429,7 @@ impl Checker {
             Indexable::Str => {
                 if x.mode == OperandMode::Constant {
                     if let Some(v) = &x.val {
-                        length = string_val(v).len() as i64;
+                        length = string_len(v);
                     }
                 }
                 // An indexed string yields a (non-constant) byte value.
@@ -588,7 +588,7 @@ impl Checker {
                 valid = true;
                 if x.mode == OperandMode::Constant {
                     if let Some(v) = &x.val {
-                        length = string_val(v).len() as i64;
+                        length = string_len(v);
                     }
                 }
                 // For untyped string operands the result is a non-constant

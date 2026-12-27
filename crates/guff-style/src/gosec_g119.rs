@@ -285,7 +285,7 @@ fn extract_string_const(prog: &Program, v: Value) -> Option<String> {
     let c = prog.constants.get(id);
     let val = c.val.as_ref()?;
     match val {
-        guff_constant::Value::String(bytes) => Some(String::from_utf8_lossy(bytes).into_owned()),
+        guff_constant::Value::String(s) => Some(String::from_utf8_lossy(s.as_bytes()).into_owned()),
         _ => None,
     }
 }

@@ -9,11 +9,9 @@
 //! and of an unknown constant. Expected lines are
 //! go1.27.1 go/types output (`types.Config{Error: …}` collecting every error).
 //!
-//! This test holds about 2.1 GB: `a` … `E` double a one-byte string 30 times
-//! and every constant keeps its value. It is alone in its test binary so that
-//! nothing else runs beside it. `F` and `I` are *not* built — guff checks the
-//! length before concatenating (see `Checker::string_too_long`); building them
-//! would take 2 GB more each — and `len(E)` does not copy `E`.
+//! `a` … `E` double a one-byte string 30 times. No long constant here is ever built:
+//! a sum is lazy (`guff_constant::StringVal`), and the check and `len` only
+//! read lengths. Building them would take more than 2 GB.
 
 use guff::parser::{parse_file, Mode};
 use guff::position::{FileSet, Pos};

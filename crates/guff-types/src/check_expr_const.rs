@@ -302,32 +302,17 @@ impl Checker {
 
         // String values must not become arbitrarily long (go.dev/issue/78346).
         if val.kind() == Kind::String {
-            self.string_too_long(x, op_pos, string_len(&val));
+            // The length is known without building the string.
+            let len = string_len(&val);
+            if len > MAX_CONST_STRING_LEN {
+                self.error(
+                    op_pos,
+                    Code::InvalidConstVal,
+                    format!("constant string too long ({len} bytes > {MAX_CONST_STRING_LEN} bytes)"),
+                );
+                x.val = Some(Value::Unknown);
+            }
         }
-    }
-
-    /// The length half of `overflow` for an untyped string constant of `len`
-    /// bytes: report it and make `x` unknown if `len` exceeds
-    /// [`MAX_CONST_STRING_LEN`]. Returns whether it did.
-    ///
-    /// Also called by the `+` fold *before* concatenating. go/constant's
-    /// `stringVal` is a lazy rope, so `constant.BinaryOp` costs nothing and
-    /// `overflow` reads the length off the tree. guff's `Value::String` is a
-    /// flat byte vector, and building the over-long result first would
-    /// allocate more than 2 GB — the go.dev/issue/78346 test file doubles a
-    /// one-byte string 31 times. Checking `len(x) + len(y)` before the fold
-    /// reports the same length at the same position without that allocation.
-    pub(crate) fn string_too_long(&mut self, x: &mut Operand, op_pos: u32, len: i64) -> bool {
-        if len <= MAX_CONST_STRING_LEN {
-            return false;
-        }
-        self.error(
-            op_pos,
-            Code::InvalidConstVal,
-            format!("constant string too long ({len} bytes > {MAX_CONST_STRING_LEN} bytes)"),
-        );
-        x.val = Some(Value::Unknown);
-        true
     }
 
     /// Choose the error code for a failed representation, mirroring

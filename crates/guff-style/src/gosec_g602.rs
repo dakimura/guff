@@ -451,7 +451,7 @@ fn static_slice_len(prog: &Program, func: &Function, v: Value, depth: u32) -> Op
             };
             let val = prog.constants.get(cid).val.as_ref()?;
             (val.kind() == guff_constant::Kind::String)
-                .then(|| guff_constant::string_val(val).len() as i32)
+                .then(|| guff_constant::string_len(val) as i32)
         }
         InstrData::Slice(sl) => {
             let Value::Instr(xid) = sl.x else {
