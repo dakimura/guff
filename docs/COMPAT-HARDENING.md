@@ -41517,3 +41517,9 @@ corpus 127 repo は、出力が修正前と同じ。「2 回目に hit するか
 
 残り (1): native lister は、import 先のディレクトリに別の `go.mod` があっても同じモジュールのパッケージとして通す。上流は `no required module provides package` を出す。
 残り (2): native lister は依存モジュールの `go_version` を空で返す。`replace` 先の go 1.21 のモジュールが `for range 3` を使うと、上流は `could not import` を出すが guff は出さない。
+
+### 2026-12-27 — gocritic: `badRegexp` の文字範囲と `rangeAppendAll` の `[]T(nil)`（issue #430）
+- **症状**（外部からの報告）: `[ぁ-ん]`・`[а-я]`・`[à-ü]` を `suspicious char range` とし、ループの中の `append([]int(nil), held...)` を `append all` としていた。上流はどちらも黙る。
+- **原因**: `badRegexp` は範囲の下端を ASCII の英字だけで判定していた。上流は `unicode.IsLetter`（カテゴリ L）か `0`–`9`。Rust の `is_alphabetic` は `Ⅰ`・`Ⓐ` も含み、上流が報告する `[Ⅰ-Ⅹ]` を落とすので使えない。`rangeAppendAll` の `isSliceLiteral` には複合リテラルのほかに `[]T(nil)` の枝がある。通るのはこの綴りだけで、`([]int)(nil)`・名前付きの型・`nil` という名の変数は通らない。
+- **測定**（2.16.0）: 正規表現 14 種と `append` 15 種で、指摘が全件一致。
+- **golden**: `gocritic` に `issue430.go`（指摘しない形と、近いが指摘する形）を追加。

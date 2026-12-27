@@ -316,6 +316,22 @@ extras.go:967:3:gocritic::mapKey: suspicious duplicate mapKeyIdent key
 extras.go:992:6:gocritic::stringXbytes: suggestion: len(b)
 extras.go:993:6:gocritic::stringXbytes: suggestion: len(b) == 0
 extras.go:994:6:gocritic::stringXbytes: suggestion: bytes.Equal(b, c)
+issue430.go:17:21:gocritic::badRegexp: suspicious char range `Ⅰ-Ⅹ` in [Ⅰ-Ⅹ]
+issue430.go:18:21:gocritic::badRegexp: suspicious char range `Ⓐ-Ⓩ` in [Ⓐ-Ⓩ]
+issue430.go:19:21:gocritic::badRegexp: suspicious char range `٠-٩` in [٠-٩]
+issue430.go:20:21:gocritic::badRegexp: suspicious char range `①-⑨` in [①-⑨]
+issue430.go:21:21:gocritic::badRegexp: suspicious char range `、-〜` in [、-〜]
+issue430.go:22:21:gocritic::badRegexp: suspicious char range `!-_` in [!-_]
+issue430.go:34:14:gocritic::typeUnparen: could simplify ([]int) to []int
+issue430.go:34:28:gocritic::rangeAppendAll: append all `held` data while range it
+issue430.go:35:28:gocritic::rangeAppendAll: append all `held` data while range it
+issue430.go:36:28:gocritic::rangeAppendAll: append all `held` data while range it
+issue430.go:37:33:gocritic::rangeAppendAll: append all `held` data while range it
+issue430.go:38:34:gocritic::rangeAppendAll: append all `held` data while range it
+issue430.go:39:27:gocritic::rangeAppendAll: append all `held` data while range it
+issue430.go:40:20:gocritic::rangeAppendAll: append all `held` data while range it
+issue430.go:45:6:gocritic::builtinShadow: shadowing of predeclared identifier: nil
+issue430.go:48:26:gocritic::rangeAppendAll: append all `held` data while range it
 ptrtoref.go:18:20:gocritic::ptrToRefParam: consider `v' to be of non-pointer type
 ptrtoref.go:19:15:gocritic::ptrToRefParam: consider `v' to be of non-pointer type
 ptrtoref.go:20:13:gocritic::ptrToRefParam: consider `v' to be of non-pointer type

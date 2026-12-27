@@ -5183,8 +5183,17 @@ fn check_param_type_combine(pass: &Pass<'_>, f: &FuncDecl, pending: &mut Pending
     );
 }
 
-fn is_slice_literal(expr: &Expr) -> bool {
-    matches!(expr, Expr::CompositeLit(_))
+/// `[]T{…}`, or the conversion `[]T(nil)` spelled exactly so: a named slice
+/// type, parentheses or any other operand is not a literal upstream.
+fn is_slice_literal(pass: &Pass<'_>, expr: &Expr) -> bool {
+    match expr {
+        Expr::CompositeLit(_) => true,
+        Expr::CallExpr(c) => {
+            matches!(c.fun.as_ref(), Expr::ArrayType(_))
+                && matches!(c.args.as_slice(), [arg @ Expr::Ident(_)] if code::is_nil(pass, arg))
+        }
+        _ => false,
+    }
 }
 
 fn check_range_append_all(pass: &Pass<'_>, rs: &RangeStmt, pending: &mut Pending) {
@@ -5211,7 +5220,7 @@ fn check_range_append_all(pass: &Pass<'_>, rs: &RangeStmt, pending: &mut Pending
             Expr::Ident(id) => id.name == "append",
             _ => false,
         };
-        if !is_append || is_slice_literal(&call.args[0]) {
+        if !is_append || is_slice_literal(pass, &call.args[0]) {
             return true;
         }
         let Expr::Ident(from) = &call.args[1] else {
