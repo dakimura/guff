@@ -1,6 +1,10 @@
 //! Import path → filesystem directory via workspace modules + requires + GOROOT.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use rustc_hash::FxHashMap;
 
 use guff_build::{module_import_dir, ModFile, Replace};
 
@@ -22,6 +26,54 @@ pub struct ResolvedModule {
     pub standard: bool,
     /// Package id as reported by `go list` (may be `vendor/...` for GOROOT).
     pub pkg_id: String,
+}
+
+/// A package directory and the module that owns it.
+type Resolved = (PathBuf, ResolvedModule);
+
+/// [`resolve_import`] for one listing, answering each import path once.
+///
+/// The walk over every workspace module's `require` and `replace` lines (and
+/// the stats after it) depends on nothing but the path and `from_standard`:
+/// the workspace, GOROOT, GOMODCACHE and `vendor/` are read before the first
+/// package is listed. A package graph names the same path once per importer —
+/// about 19 times over in datadog-agent, whose `go.work` has 190 modules.
+pub struct Resolver<'a> {
+    workspace: &'a Workspace,
+    cache: &'a ModCache,
+    goroot: &'a Path,
+    vendor: Option<&'a VendorIndex>,
+    /// Indexed by `from_standard`: GOROOT's importers see `GOROOT/src/vendor`.
+    /// Failures are not kept; nearly all of them end the listing.
+    resolved: [RefCell<FxHashMap<String, Rc<Resolved>>>; 2],
+}
+
+impl<'a> Resolver<'a> {
+    pub fn new(
+        workspace: &'a Workspace,
+        cache: &'a ModCache,
+        goroot: &'a Path,
+        vendor: Option<&'a VendorIndex>,
+    ) -> Self {
+        Self { workspace, cache, goroot, vendor, resolved: Default::default() }
+    }
+
+    pub fn resolve(&self, import_path: &str, from_standard: bool) -> Result<Rc<Resolved>, Bail> {
+        let memo = &self.resolved[usize::from(from_standard)];
+        if let Some(hit) = memo.borrow().get(import_path) {
+            return Ok(Rc::clone(hit));
+        }
+        let resolved = Rc::new(resolve_import(
+            import_path,
+            self.workspace,
+            self.cache,
+            self.goroot,
+            from_standard,
+            self.vendor,
+        )?);
+        memo.borrow_mut().insert(import_path.to_string(), Rc::clone(&resolved));
+        Ok(resolved)
+    }
 }
 
 /// Resolves `import_path` to a package directory.

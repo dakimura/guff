@@ -11,8 +11,8 @@ use rayon::prelude::*;
 use crate::bail::{Bail, BailReason};
 use crate::modcache::ModCache;
 use crate::modmeta::{self, ModMetaKey, ModMetaSession};
-use crate::resolve::{resolve_import, ResolvedModule};
-use crate::vendor::{load_vendor_index, VendorIndex};
+use crate::resolve::{ResolvedModule, Resolver};
+use crate::vendor::load_vendor_index;
 use crate::workspace::{load_workspace, Workspace};
 
 /// Input for [`list_packages`] (mirrors the subset of `packages.Config` we need).
@@ -188,6 +188,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         table: std::sync::OnceLock::new(),
     };
     let modmeta_session = ModMetaSession::new();
+    let resolver = Resolver::new(&workspace, &cache, &goroot, vendor.as_ref());
 
     let (root_dirs, named_dirs) = expand_patterns(
         &ctxt,
@@ -256,7 +257,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                     // same: one that is broken is the package's error, and a
                     // directory with nothing else is a package without
                     // GoFiles (caddy's `caddytest/integration`).
-                    ctxt.import_dir_with(dir, true).map(without_tests)
+                    ctxt.scan_dir(dir, true).map(without_tests)
                 } else {
                     modmeta_session.import_dir(&ctxt, dir, &key, include_tests)
                 };
@@ -341,10 +342,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
             process_listed_package(
                 cfg,
                 &src_dir,
-                &workspace,
-                &cache,
-                &goroot,
-                vendor.as_ref(),
+                &resolver,
                 &mut response,
                 &mut seen,
                 &mut queue,
@@ -519,10 +517,7 @@ fn linker_deps(goos: &str, goarch: &str, cgo_enabled: bool) -> Result<Vec<&'stat
 fn process_listed_package(
     cfg: &ListConfig,
     src_dir: &Path,
-    workspace: &Workspace,
-    cache: &ModCache,
-    goroot: &Path,
-    vendor: Option<&VendorIndex>,
+    resolver: &Resolver<'_>,
     response: &mut ListResponse,
     mut seen: &mut FxHashSet<String>,
     mut queue: &mut VecDeque<(String, PathBuf, ResolvedModule, bool)>,
@@ -565,21 +560,14 @@ fn process_listed_package(
                 ensure_unsafe(&mut packages, &mut seen);
                 continue;
             }
-            let (dep_dir, dep_mod) = resolve_import(
-                import_path,
-                &workspace,
-                &cache,
-                &goroot,
-                module.standard,
-                vendor,
-            )?;
-            let dep_id = dep_mod.pkg_id.clone();
+            let dep = resolver.resolve(import_path, module.standard)?;
+            let dep_id = dep.1.pkg_id.clone();
             import_list.push((import_path.clone(), dep_id.clone()));
             direct_ids.push(dep_id.clone());
 
             if (is_root || cfg.need_deps) && !seen.contains(&dep_id) {
                 if seen.insert(dep_id.clone()) {
-                    queue.push_back((dep_id, dep_dir, dep_mod, false));
+                    queue.push_back((dep_id, dep.0.clone(), dep.1.clone(), false));
                 }
             }
         }
@@ -633,17 +621,15 @@ fn process_listed_package(
         }
         let mut implicit_ids: Vec<String> = Vec::new();
         for dep in implicit {
-            if let Ok((dep_dir, dep_mod)) =
-                resolve_import(dep, &workspace, &cache, &goroot, false, vendor)
-            {
-                let dep_id = dep_mod.pkg_id.clone();
+            if let Ok(resolved) = resolver.resolve(dep, false) {
+                let dep_id = resolved.1.pkg_id.clone();
                 if implicit_ids.contains(&dep_id) {
                     continue;
                 }
                 // Deps only — do not add to import_list / Imports map.
                 implicit_ids.push(dep_id.clone());
                 if (is_root || cfg.need_deps) && seen.insert(dep_id.clone()) {
-                    queue.push_back((dep_id, dep_dir, dep_mod, false));
+                    queue.push_back((dep_id, resolved.0.clone(), resolved.1.clone(), false));
                 }
             }
         }
@@ -732,10 +718,7 @@ fn process_listed_package(
                     }
                     let (pairs, directs) = resolve_import_paths(
                         &internal_imps,
-                        &workspace,
-                        &cache,
-                        &goroot,
-                        vendor,
+                        resolver,
                         module.standard,
                         cfg.need_deps,
                         &mut packages,
@@ -830,10 +813,7 @@ fn process_listed_package(
                     let rewrite = [(pkg_path.as_str(), p_target.as_str())];
                     let (mut pairs, mut directs) = resolve_import_paths(
                         &build_pkg.xtest_imports,
-                        &workspace,
-                        &cache,
-                        &goroot,
-                        vendor,
+                        resolver,
                         false,
                         cfg.need_deps,
                         &mut packages,
@@ -935,25 +915,21 @@ fn process_listed_package(
                         }
                     };
                     for dep in tm_linker {
-                        if let Ok((dep_dir, dep_mod)) =
-                            resolve_import(dep, &workspace, &cache, &goroot, false, vendor)
-                        {
-                            let dep_id = dep_mod.pkg_id.clone();
+                        if let Ok(resolved) = resolver.resolve(dep, false) {
+                            let dep_id = resolved.1.pkg_id.clone();
                             tm_direct.push(dep_id.clone());
                             if cfg.need_deps && seen.insert(dep_id.clone()) {
-                                queue.push_back((dep_id, dep_dir, dep_mod, false));
+                                queue.push_back((dep_id, resolved.0.clone(), resolved.1.clone(), false));
                             }
                         }
                     }
                     for std in ["testing", "os", "reflect", "testing/internal/testdeps"] {
-                        if let Ok((dep_dir, dep_mod)) =
-                            resolve_import(std, &workspace, &cache, &goroot, false, vendor)
-                        {
-                            let dep_id = dep_mod.pkg_id.clone();
+                        if let Ok(resolved) = resolver.resolve(std, false) {
+                            let dep_id = resolved.1.pkg_id.clone();
                             tm_imports.push((std.to_string(), dep_id.clone()));
                             tm_direct.push(dep_id.clone());
                             if cfg.need_deps && seen.insert(dep_id.clone()) {
-                                queue.push_back((dep_id, dep_dir, dep_mod, false));
+                                queue.push_back((dep_id, resolved.0.clone(), resolved.1.clone(), false));
                             }
                         }
                     }
@@ -1374,10 +1350,7 @@ fn ensure_unsafe(packages: &mut FxHashMap<String, ListPackage>, seen: &mut FxHas
 /// external tests import `P [P.test]` instead of plain `P`).
 fn resolve_import_paths(
     imports: &[String],
-    workspace: &Workspace,
-    cache: &ModCache,
-    goroot: &Path,
-    vendor: Option<&VendorIndex>,
+    resolver: &Resolver<'_>,
     from_stdlib: bool,
     need_deps: bool,
     packages: &mut FxHashMap<String, ListPackage>,
@@ -1404,13 +1377,12 @@ fn resolve_import_paths(
             ensure_unsafe(packages, seen);
             continue;
         }
-        let (dep_dir, dep_mod) =
-            resolve_import(import_path, workspace, cache, goroot, from_stdlib, vendor)?;
-        let dep_id = dep_mod.pkg_id.clone();
+        let resolved = resolver.resolve(import_path, from_stdlib)?;
+        let dep_id = resolved.1.pkg_id.clone();
         import_list.push((import_path.clone(), dep_id.clone()));
         direct_ids.push(dep_id.clone());
         if need_deps && seen.insert(dep_id.clone()) {
-            queue.push_back((dep_id, dep_dir, dep_mod, false));
+            queue.push_back((dep_id, resolved.0.clone(), resolved.1.clone(), false));
         }
     }
     import_list.sort_by(|a, b| a.0.cmp(&b.0));

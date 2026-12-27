@@ -284,9 +284,8 @@ fn directive<'a>(line: &'a str, verb: &str) -> Option<&'a str> {
 }
 
 fn starts_directive(line: &str, name: &str) -> bool {
-    line == name
-        || line.starts_with(&format!("{name} "))
-        || line.starts_with(&format!("{name}("))
+    line.strip_prefix(name)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '(']))
 }
 
 /// Returns `Some(rest)` when `line` opens a parenthesized block (`name (`).

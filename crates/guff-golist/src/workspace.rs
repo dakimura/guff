@@ -200,9 +200,8 @@ enum BlockKind {
 }
 
 fn starts_directive(line: &str, name: &str) -> bool {
-    line == name
-        || line.starts_with(&format!("{name} "))
-        || line.starts_with(&format!("{name}("))
+    line.strip_prefix(name)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '(']))
 }
 
 fn open_block<'a>(line: &'a str, name: &str) -> Option<&'a str> {
