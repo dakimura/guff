@@ -35,7 +35,7 @@ pub(crate) enum Stage {
     Gofumpt = 3,
     /// A formatter's own `format` call — everything not on the shared path.
     /// Since V9-94 that is gofmt, a lone shared-capable formatter, and the
-    /// rare file the shared path hands back (cgo, unresolved imports, errors).
+    /// rare file the shared path hands back (unresolved imports, errors).
     Format = 4,
     /// The anchored diff + `first_changed_lines`, only for files that
     /// actually changed.

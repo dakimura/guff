@@ -1,0 +1,6 @@
+# collapse: a duplicate goes unless it has a trailing comment; another name is
+# another import. (`x.` is used so that the renamed import stays.)
+version: "2"
+formatters:
+  enable:
+    - goimports

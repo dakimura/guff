@@ -1,0 +1,5 @@
+# Deletes come first, then adds next to the import with the longest shared path.
+version: "2"
+formatters:
+  enable:
+    - goimports

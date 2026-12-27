@@ -1,0 +1,6 @@
+# The imports are sorted and need no work, except that goimports takes every
+# comment up to the end of the last import's line along, also one behind `)`.
+version: "2"
+formatters:
+  enable:
+    - goimports

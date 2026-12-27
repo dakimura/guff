@@ -1,0 +1,6 @@
+# Declarations that import "C" are not merged and keep their place and preamble,
+# also when they import something else.
+version: "2"
+formatters:
+  enable:
+    - goimports

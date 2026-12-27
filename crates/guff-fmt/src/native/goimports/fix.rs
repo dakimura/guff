@@ -1,5 +1,6 @@
 //! Import fix pass — port of `golang.org/x/tools/internal/imports` getFixes
-//! (delete unused + sibling/stdlib add). Module-cache resolution omitted.
+//! (delete unused + sibling/stdlib add). Module-cache resolution omitted; real
+//! package names are read for the file's own module only.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -7,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use guff::ast::{ast_is_exported, Decl, Expr, File, Spec, ValueSpec};
 use guff::format::FormatError as AstFormatError;
-use guff::parser::{Mode as ParserMode, ALL_ERRORS, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
+use guff::parser::{Mode as ParserMode, ALL_ERRORS, PACKAGE_CLAUSE_ONLY, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
 use guff::parser_interface;
 use guff::walk::{self, NodeRef};
 use guff::FileSet;
@@ -60,6 +61,8 @@ struct Pass<'a> {
     f: &'a File,
     other_files: Vec<File>,
     load_real_package_names: bool,
+    /// By import path, for `load_real_package_names`.
+    real_names: HashMap<String, String>,
     last_try: bool,
 
     existing_imports: HashMap<String, Vec<ImportInfo>>,
@@ -85,17 +88,7 @@ pub(crate) fn get_fixes(
         .unwrap_or_else(|| PathBuf::from("."));
 
     // Pass 1: self only, assumed package names.
-    let mut p = Pass {
-        f: file,
-        other_files: Vec::new(),
-        load_real_package_names: false,
-        last_try: false,
-        existing_imports: HashMap::new(),
-        all_refs: References::new(),
-        missing_refs: References::new(),
-        candidates: Vec::new(),
-        known_packages: HashMap::new(),
-    };
+    let mut p = Pass::new(file);
     if let Some(fixes) = p.load()? {
         return Ok(FixesResult::Fixes(ensure_embed_import(file, fixes)));
     }
@@ -110,11 +103,133 @@ pub(crate) fn get_fixes(
     p.assume_sibling_imports_valid();
     add_stdlib_candidates(&mut p);
     if let Some(fixes) = p.fix() {
-        return Ok(FixesResult::Fixes(ensure_embed_import(file, fixes)));
+        // Upstream takes the names it guessed from the paths only if nothing
+        // is deleted by them.
+        let fixes = if fixes.iter().any(|x| x.fix_type == ImportFixType::DeleteImport) {
+            fix_with_real_names(file, &src_dir, p.other_files)?
+        } else {
+            Some(fixes)
+        };
+        return Ok(match fixes {
+            Some(fixes) => FixesResult::Fixes(ensure_embed_import(file, fixes)),
+            None => FixesResult::NeedsResolver,
+        });
     }
 
     // No module resolver: give up for unresolved third-party refs.
     Ok(FixesResult::NeedsResolver)
+}
+
+/// Upstream's third pass, for fixes that both add and delete: the import that
+/// looks unused may be the one that is missing, under a name its path does not
+/// show (`".../log/def"` is package `log`), and is then given that name instead.
+/// The names come from disk ([`ModuleNames`]).
+///
+/// `None` when the name of one of the file's own imports, or of one to be
+/// added, is out of reach. A sibling's import that is out of reach goes by its
+/// assumed name, where upstream knows it and might prefer it.
+fn fix_with_real_names(
+    file: &File,
+    src_dir: &Path,
+    other_files: Vec<File>,
+) -> Result<Option<Vec<ImportFix>>, AstFormatError> {
+    let Some(names) = ModuleNames::of(src_dir) else {
+        return Ok(None);
+    };
+    let guessed = |i: &ImportInfo| {
+        i.name.is_empty() && !stdlib_exports().contains_key(i.import_path.as_str())
+    };
+    let mut p = Pass::new(file);
+    for imp in std::iter::once(file).chain(&other_files).flat_map(collect_imports) {
+        if guessed(&imp) && !p.real_names.contains_key(&imp.import_path) {
+            if let Some(name) = names.name_of(&imp.import_path) {
+                p.real_names.insert(imp.import_path.clone(), name);
+            }
+        }
+    }
+    if collect_imports(file).iter().any(|i| guessed(i) && !p.real_names.contains_key(&i.import_path)) {
+        return Ok(None);
+    }
+    p.other_files = other_files;
+    p.load_real_package_names = true;
+    let fixes = match p.load()? {
+        Some(fixes) => fixes,
+        None => {
+            add_stdlib_candidates(&mut p);
+            p.assume_sibling_imports_valid();
+            match p.fix() {
+                Some(fixes) => fixes,
+                None => return Ok(None),
+            }
+        }
+    };
+    let known = |x: &ImportFix| {
+        x.fix_type != ImportFixType::AddImport
+            || !guessed(&x.stmt)
+            || p.real_names.contains_key(&x.stmt.import_path)
+    };
+    Ok(fixes.iter().all(known).then_some(fixes))
+}
+
+/// `ModuleResolver.loadPackageNames`, for the packages of the module that a
+/// file belongs to and of the modules nested in it. Those are looked up in the
+/// tree although the build may use another version of them; the name is hardly
+/// going to differ. Other modules take the module graph to find.
+struct ModuleNames {
+    root: PathBuf,
+    path: String,
+    ctx: guff_build::Context,
+}
+
+impl ModuleNames {
+    fn of(dir: &Path) -> Option<Self> {
+        let root = guff_build::find_module_root(dir)?;
+        let path = guff_build::parse_mod_file(&root.join("go.mod")).ok()?.module_path;
+        Some(Self { root, path, ctx: guff_build::default_context() })
+    }
+
+    /// `findPackage` and `packageDirToName`.
+    fn name_of(&self, import_path: &str) -> Option<String> {
+        let dir = guff_build::module_import_dir(&self.root, &self.path, import_path)?;
+        // A nested module has its own path, which need not be the one that its
+        // place suggests.
+        let nested = guff_build::find_module_root(&dir)?;
+        if nested != self.root {
+            let path = guff_build::parse_mod_file(&nested.join("go.mod")).ok()?.module_path;
+            if guff_build::module_import_dir(&nested, &path, import_path)? != dir {
+                return None;
+            }
+        }
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "go"))
+            .collect();
+        files.sort();
+        let mut buildable = false;
+        let mut name = None;
+        for path in files {
+            let (Some(base), Ok(src)) = (path.file_name().and_then(|n| n.to_str()), std::fs::read(&path))
+            else {
+                continue;
+            };
+            buildable = buildable || self.ctx.match_file(base, &src).unwrap_or(false);
+            if name.is_none() && !base.ends_with("_test.go") {
+                name = package_clause(&src).filter(|n| n != "documentation" && n != "main");
+            }
+            if buildable && name.is_some() {
+                break;
+            }
+        }
+        name.filter(|_| buildable)
+    }
+}
+
+fn package_clause(src: &[u8]) -> Option<String> {
+    let fset = Arc::new(FileSet::new());
+    let mode = ParserMode(PACKAGE_CLAUSE_ONLY.0 | SKIP_OBJECT_RESOLUTION.0);
+    parser_interface::parse_file(&fset, "", Some(src), mode).ok().map(|f| f.name.name)
 }
 
 /// Port of x/tools v0.52 `ensureEmbedImport` (internal/imports/fix.go): a file
@@ -281,7 +396,22 @@ fn parse_other_files(
     Ok(files)
 }
 
-impl Pass<'_> {
+impl<'a> Pass<'a> {
+    fn new(f: &'a File) -> Self {
+        Pass {
+            f,
+            other_files: Vec::new(),
+            load_real_package_names: false,
+            real_names: HashMap::new(),
+            last_try: false,
+            existing_imports: HashMap::new(),
+            all_refs: References::new(),
+            missing_refs: References::new(),
+            candidates: Vec::new(),
+            known_packages: HashMap::new(),
+        }
+    }
+
     fn load(&mut self) -> Result<Option<Vec<ImportFix>>, AstFormatError> {
         self.known_packages.clear();
         self.missing_refs.clear();
@@ -300,8 +430,12 @@ impl Pass<'_> {
         }
 
         let imports = collect_imports(self.f);
-        // load_real_package_names left false → assumed names only.
-        let _ = self.load_real_package_names;
+        if self.load_real_package_names {
+            for (path, name) in &self.real_names {
+                let info = PackageInfo { name: name.clone(), exports: HashSet::new() };
+                self.known_packages.insert(path.clone(), info);
+            }
+        }
 
         for imp in &imports {
             let ident = self.import_identifier(imp);
@@ -349,7 +483,14 @@ impl Pass<'_> {
                     });
                     continue;
                 }
-                // SetImportName skipped without loadRealPackageNames.
+                let name = self.import_spec_name(imp);
+                if name != imp.name {
+                    fixes.push(ImportFix {
+                        stmt: ImportInfo { name, import_path: imp.import_path.clone() },
+                        ident_name: ident,
+                        fix_type: ImportFixType::SetImportName,
+                    });
+                }
             }
         }
         sort_fixes(&mut fixes);

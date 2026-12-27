@@ -1,0 +1,6 @@
+# AddNamedImport without an import: the new one goes behind the comment on the
+# package line.
+version: "2"
+formatters:
+  enable:
+    - goimports

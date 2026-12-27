@@ -48,3 +48,5 @@ compat/golden/cases/staticcheck-render/expected.golden text eol=lf
 # carriage return on purpose, keep bytes as written.
 crates/guff-style/tests/testdata/protogetter/header/*.go -text
 crates/guff-style/tests/testdata/testableexamples-comment-shapes/*.go -text
+# fmt tier: CRLF input on purpose, keep bytes as written.
+compat/fmt/cases/goimports-sort-crlf/input.go -text

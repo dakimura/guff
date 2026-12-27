@@ -1,0 +1,5 @@
+# Comments lose their \r before they are moved.
+version: "2"
+formatters:
+  enable:
+    - goimports

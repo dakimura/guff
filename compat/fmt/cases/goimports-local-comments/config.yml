@@ -1,0 +1,9 @@
+# Groups within one run are separated after the print, by path.
+version: "2"
+formatters:
+  enable:
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - example.com/own
