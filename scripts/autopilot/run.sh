@@ -247,12 +247,17 @@ parse_session() {
 import json, re, shlex, sys, time
 path, marker = sys.argv[1], sys.argv[2]
 result, is_err, cost, turns = None, True, 0.0, 0
+rate = {}
 raw = open(path, errors="replace").read()
 for line in raw.splitlines():
     try:
         ev = json.loads(line)
     except Exception:
         continue
+    if not isinstance(ev, dict):
+        continue
+    if ev.get("type") == "rate_limit_event":
+        rate = ev.get("rate_limit_info") or {}
     if ev.get("type") == "result":
         result = ev.get("result") or ""
         is_err = bool(ev.get("is_error"))
@@ -264,7 +269,12 @@ for l in (result or "").splitlines():
     if l.strip().startswith(marker):
         m = l.strip()
 limit_until = 0
-if re.search(r"usage limit|rate limit|hit your limit|limit reached|resets? (at )?\d|overloaded", text, re.I) and (is_err or not m):
+# The last rate_limit_event says it exactly. The wording does not: "hit your weekly
+# limit · resets Jan 1 at 11am" matches nothing below, so it counted as a failure and
+# MAX_FAILS of those ended the driver.
+if rate.get("status") == "rejected" and (is_err or not m):
+    limit_until = int(rate.get("resetsAt") or time.time() + 1800)
+elif re.search(r"usage limit|rate limit|hit your (?:[\w-]+ )?limit|limit reached|resets? (at )?\d|overloaded", text, re.I) and (is_err or not m):
     e = re.search(r"\|(\d{10})\b", text)
     limit_until = int(e.group(1)) if e else int(time.time()) + 1800
 kind = "error"
@@ -313,6 +323,7 @@ start_review() {  # $1 pr $2 head $3 branch
     parse_session "$logf" "REVIEW_VERDICT:"
     record_session "review-#$pr" "$logf"
     printf '%s\n' "$RESULT_TEXT" > "$(review_file "$head" md)"
+    echo "$LIMIT_UNTIL" > "$(review_file "$head" limit-until)"
     case "$RESULT_KIND" in approve|changes) echo "$RESULT_KIND" ;; limit) echo limit ;; *) echo error ;; esac \
       > "$(review_file "$head" verdict)"
   ) >> "$STATE/driver.log" 2>&1 &
@@ -429,7 +440,7 @@ comment_once() {  # $1 pr  $2 key  $3 body-file
 # Wait for a PR's checks and decide. Returns 0 merged/closed, 1 left open, 2 stopped.
 #   $2 = "mech" for the driver's own release PRs: no reviewer, no gate record.
 wait_and_merge() {
-  local n="$1" mode="${2:-}" t0 js verdict head branch seen="" rv tmpf scouted=0
+  local n="$1" mode="${2:-}" t0 js verdict head branch seen="" rv tmpf scouted=0 until now
   t0=$(date +%s)
   while :; do
     stopping && return 2
@@ -504,8 +515,20 @@ else:
                 note "PR #$n @ ${head:0:10}: reviewer requested changes; left open"
                 comment_once "$n" "review-${head:0:10}" "$(review_file "$head" md)"
                 return 1 ;;
+              limit)
+                # Out of usage is not "reviewer unavailable": wait for the reset and
+                # review then, instead of merging unreviewed.
+                until="$(cat "$(review_file "$head" limit-until)" 2>/dev/null)"; now=$(date +%s)
+                if (( ${until:-0} > now )); then
+                  status "PR #$n: review waits for the usage limit, until $(date -r $((until + 120)) '+%F %T')"
+                  log "usage limit; review of PR #$n waits $(( until + 120 - now ))s"
+                  nap $(( until + 120 - now )) || return 2
+                fi
+                mv -f "$(review_file "$head" verdict)" "$(review_file "$head" verdict-limit)"
+                t0=$(date +%s)   # the wait is not CI time
+                start_review "$n" "$head" "$branch"; nap 60 || return 2; continue ;;
               *)
-                # One retry for an errored / rate-limited review; after that, fail open
+                # One retry for an errored review; after that, fail open
                 # with a note (CI and the gate record still hold).
                 if [[ ! -f "$(review_file "$head" retried)" ]]; then
                   touch "$(review_file "$head" retried)"
