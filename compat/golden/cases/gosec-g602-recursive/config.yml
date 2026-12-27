@@ -1,0 +1,23 @@
+# Golden case: G602 where one walk reaches the same (slice, capacity) pair more
+# than once: self and mutual recursion on p[1:], one slice re-sliced twice, a
+# callee entered twice, a len guard found on a second visit. guff enters each
+# pair once (V9-132); these pin that nothing below a repeated pair is lost.
+# Kept small: gosec keeps duplicates, and grows exponentially with the depth.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+  settings:
+    gosec:
+      includes:
+        - G602
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

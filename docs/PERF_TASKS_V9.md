@@ -4713,7 +4713,23 @@ go/constant の `stringVal` と同じく、和は両辺への参照だけを持�
 
 **同一性**: 定数を読む linter（goconst の `match-constant`・gosec・staticcheck の全 check・govet の全 analyzer・modernize・revive など 16 個）を `uniq-by-line: false` で有効にした出力は、corpus 127 repo のうち 126 で main とバイト単位で一致しました。残る opa は G304 などの並び順が main 同士でも毎回変わる repo で、行を並べ替えると一致します。
 
-**次の候補**: この設定の opa は、変更の前後とも peak RSS が約 12 GB です。どの linter が使っているかは調べていません。
+**次の候補**: この設定の opa は、変更の前後とも peak RSS が約 12 GB です。どの linter が使っているかは調べていません。→ gosec G602 でした（V9-132 で完了）。
+
+### V9-132 — gosec G602 が、同じ slice の指摘を訪問のたびに複製しない（**完了 / 2026-12-27。G602 だけを有効にした opa で peak RSS 12.7 GB → 0.68 GB・instructions 59G → 14G**）
+
+`track_slice_bounds` は上流の `trackCache` と同じく、(slice, 容量) ごとに見つけた指摘の列を持ち、同じ組に当たるたびに列を足し直していました。1 つの再スライスは 2 回たどられる（`check_all_slices_bounds` と呼び出し元）ので、`path[1:]` を 8 か所で自分に渡す関数では、列が段ごとに何倍にもなります。opa の `internal/edittree` がこの形です。
+
+**直し方**: 列を持つのをやめ、訪問済みの組の集合だけにしました。見つけた指摘は、走査の入口が渡した列へ直接書きます。キャッシュは入口ごとに空から始まるので、当たったときに足される指摘は、必ず同じ列に入ります。列の行き先は命令を鍵にした map なので、重複は結果に効きません。集合を入口の間で共有すると結果が変わりえます。深さ 20 の近くで初めて入った組は途中で打ち切られ、後から浅い深さで来た走査がその先へ進めなくなるためです。
+
+| 対象（`--no-cache`・G602 だけ、各 1 回） | peak RSS | instructions |
+|---|---|---|
+| opa `./internal/edittree/...` | 11.8 GB → 0.16 GB | 64.8G → 1.6G |
+| opa `./...` | 12.7 GB → 0.68 GB | 59.4G → 14.1G |
+| 単体テストの fixture（8 か所の再帰・長さ 4） | 2.2 GB → 17 MB | 未測定 |
+
+opa 自身の config は gosec が無効なので、その設定での実行は変わりません。上流 2.16.0 は `internal/edittree` でも単体テストの fixture でも終わりませんでした（それぞれ 8 分・約 3 分で停止）。
+
+**同一性**: G602 だけを `uniq-by-line: false` で有効にした出力は、corpus 127 repo（うち docker-cli と pulumi は両側とも読み込みに失敗し、比較になっていません）と、再スライス・再帰・`append`・`len` の guard を乱数で組んだ 60 パッケージ（約 790 件）で、main とバイト単位で一致しました。上流とは、終わる大きさの形を集めた golden `gosec-g602-recursive`（16 件）で一致しています。
 
 ## 4. 次のセッションへの引き継ぎ
 

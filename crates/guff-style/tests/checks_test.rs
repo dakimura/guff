@@ -90,6 +90,25 @@ fn gosec_g602_tracks_bounds_through_reslices() {
     assert_eq!((bounds, index), (1, 3), "{messages:?}");
 }
 
+/// A function that calls itself with `path[1:]` from eight places. Each finding
+/// is reported once. When a visited `(slice, capacity)` pair handed its findings
+/// on again, these four elements took 2.2 GB. The small shapes upstream can measure are in the golden case
+/// `gosec-g602-recursive`.
+#[test]
+fn gosec_g602_visits_each_slice_and_capacity_once() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/g602_unfold", "g602_unfold.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, String)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G602:"))
+        .map(|d| (fset.position(guff::position::Pos(d.pos as i64)).line, d.message))
+        .collect();
+    got.sort();
+    let mut want = vec![(8, "G602: slice index out of range".to_string())];
+    want.extend((0..8).map(|i| (10 + 2 * i, "G602: slice bounds out of range".to_string())));
+    assert_eq!(got, want);
+}
+
 /// G601 — implicit memory aliasing in a `range` loop — over the 32 shapes of
 /// `g601.go`, each tagged FIRES or silent with what golangci-lint 2.12.2
 /// (gosec v2.26.1) does in a `go 1.18` module. 21 fire.

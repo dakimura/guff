@@ -49,7 +49,7 @@
 //! The SSA program and the `SrcFuncs` list come from [`crate::gosec_ssa`], which
 //! builds them once for every SSA-based gosec analyzer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use guff::token::Token;
 use guff_analysis::callcheck::{extract_const_int, static_callee, SsaValue};
@@ -95,11 +95,20 @@ struct CacheKey {
     slice_cap: i32,
 }
 
-struct TrackCacheValue {
-    violations: Vec<(FuncId, InstrId, bool)>,
-    /// `(func, if_instr) → binop_instr` (gosec `map[*ssa.If]*ssa.BinOp`).
-    ifs: HashMap<(FuncId, InstrId), InstrId>,
-}
+/// The `(node, cap)` pairs one walk has entered.
+///
+/// Upstream's `trackCache` keeps each pair's violations and `ifs`, and appends
+/// them again at every hit. Within one walk that adds nothing: whatever a pair
+/// found is on its way to the lists the walk was entered with, and those end up
+/// as map keys. The copies are not free, though. A re-slice of a parameter or
+/// of another slice is walked from [`check_all_slices_bounds`] and again from
+/// its caller, so a function that calls itself with `path[1:]` in eight places
+/// multiplied the list at every level: 12 GB for opa's `internal/edittree`.
+///
+/// Each entry point starts with an empty set. A pair first entered near
+/// [`MAX_DEPTH`] is cut short, and a shared set would keep a later, shallower
+/// walk from going further.
+type Visited = HashSet<CacheKey>;
 
 /// Collects G602 out of the SSA build [`crate::gosec_ssa`] shares between the
 /// gosec analyzers, appending `(pos, message)` into `pending`.
@@ -166,7 +175,7 @@ fn collect_reports(
                                 Node::Instr(fid, ref_id),
                                 &mut violations,
                                 &mut ifs,
-                                &mut HashMap::new(),
+                                &mut Visited::new(),
                             );
                             for (vf, vi, is_bounds) in violations {
                                 if is_bounds {
@@ -211,7 +220,7 @@ fn collect_reports(
                             Node::Instr(fid, iid),
                             &mut violations,
                             &mut ifs,
-                            &mut HashMap::new(),
+                            &mut Visited::new(),
                         );
                         for (vf, vi, is_bounds) in violations {
                             reports.insert((vf, vi), if is_bounds { MSG_BOUNDS } else { MSG_INDEX });
@@ -250,7 +259,7 @@ fn collect_reports(
                             Node::Param(callee, pid),
                             &mut violations,
                             &mut ifs,
-                            &mut HashMap::new(),
+                            &mut Visited::new(),
                         );
                         for (vf, vi, is_bounds) in violations {
                             reports.insert((vf, vi), if is_bounds { MSG_BOUNDS } else { MSG_INDEX });
@@ -675,27 +684,15 @@ fn track_slice_bounds(
     node: Node,
     violations: &mut Vec<(FuncId, InstrId, bool)>,
     ifs: &mut HashMap<(FuncId, InstrId), InstrId>,
-    cache: &mut HashMap<CacheKey, Option<TrackCacheValue>>,
+    visited: &mut Visited,
 ) {
     if depth >= MAX_DEPTH {
         return;
     }
-    let key = CacheKey { node, slice_cap };
-    if let Some(cached) = cache.get(&key) {
-        if let Some(v) = cached {
-            violations.extend_from_slice(&v.violations);
-            for (k, b) in &v.ifs {
-                ifs.insert(*k, *b);
-            }
-        }
+    if !visited.insert(CacheKey { node, slice_cap }) {
         return;
     }
-    cache.insert(key, None); // visiting
 
-    let mut local = TrackCacheValue {
-        violations: Vec::new(),
-        ifs: HashMap::new(),
-    };
     let fid = node.func();
     let func = prog.functions.get(fid);
     let val = node.value();
@@ -709,9 +706,9 @@ fn track_slice_bounds(
                     slice_cap,
                     fid,
                     ref_id,
-                    &mut local.violations,
-                    &mut local.ifs,
-                    cache,
+                    violations,
+                    ifs,
+                    visited,
                 );
                 // Upstream recurses for `Alloc | Parameter | Slice` and omits
                 // MakeSlice — but that omission is unreachable there, not a
@@ -735,9 +732,9 @@ fn track_slice_bounds(
                             depth + 1,
                             new_cap,
                             Node::Instr(fid, ref_id),
-                            &mut local.violations,
-                            &mut local.ifs,
-                            cache,
+                            violations,
+                            ifs,
+                            visited,
                         );
                     }
                     SliceXKind::Other => {}
@@ -747,12 +744,12 @@ fn track_slice_bounds(
                 if let Some(idx) = extract_const_int(prog, func, SsaValue::new(ia.index)).map(|n| n as i32)
                 {
                     if !is_slice_index_inside_bounds(slice_cap, idx) {
-                        local.violations.push((fid, ref_id, false));
+                        violations.push((fid, ref_id, false));
                     }
                 }
                 if let Some(idx) = extract_int_value_index_addr(prog, fid, ref_id, slice_cap) {
                     if !is_slice_index_inside_bounds(slice_cap, idx) {
-                        local.violations.push((fid, ref_id, false));
+                        violations.push((fid, ref_id, false));
                     }
                 }
             }
@@ -765,15 +762,15 @@ fn track_slice_bounds(
                         depth + 1,
                         slice_cap + added,
                         Node::Instr(fid, ref_id),
-                        &mut local.violations,
-                        &mut local.ifs,
-                        cache,
+                        violations,
+                        ifs,
+                        visited,
                     );
                     continue;
                 }
                 // Always try len→If collection (including when tracking a Param).
                 if let Some((if_id, binop_id)) = extract_slice_if_len_condition(prog, func, ref_id) {
-                    local.ifs.insert((fid, if_id), binop_id);
+                    ifs.insert((fid, if_id), binop_id);
                     continue;
                 }
                 // Call→Param only when the tracked node is the slice *value*
@@ -817,21 +814,15 @@ fn track_slice_bounds(
                         depth + 1,
                         slice_cap,
                         Node::Param(callee, pid),
-                        &mut local.violations,
-                        &mut local.ifs,
-                        cache,
+                        violations,
+                        ifs,
+                        visited,
                     );
                 }
             }
             _ => {}
         }
     }
-
-    violations.extend_from_slice(&local.violations);
-    for (k, b) in &local.ifs {
-        ifs.insert(*k, *b);
-    }
-    cache.insert(key, Some(local));
 }
 
 fn check_all_slices_bounds(
@@ -842,7 +833,7 @@ fn check_all_slices_bounds(
     slice_id: InstrId,
     violations: &mut Vec<(FuncId, InstrId, bool)>,
     ifs: &mut HashMap<(FuncId, InstrId), InstrId>,
-    cache: &mut HashMap<CacheKey, Option<TrackCacheValue>>,
+    visited: &mut Visited,
 ) {
     if depth >= MAX_DEPTH {
         return;
@@ -866,7 +857,7 @@ fn check_all_slices_bounds(
                 Node::Instr(fid, slice_id),
                 violations,
                 ifs,
-                cache,
+                visited,
             );
         }
         SliceXKind::MakeSlice | SliceXKind::Other => {}
@@ -1611,7 +1602,7 @@ fn can_normalize_to_base(func: &Function, bin: InstrId, index_addr: InstrId) -> 
 /// `errorMsgs{}.Last()` in a test) is found only here.
 fn queue_search(prog: &Program, func: &Function, base: Value, offset: i32, slice_cap: i32) -> Option<i32> {
     let mut queue: Vec<(Value, i32)> = vec![(base, offset)];
-    let mut visited: std::collections::HashSet<Value> = std::collections::HashSet::new();
+    let mut visited: HashSet<Value> = HashSet::new();
     let mut head = 0usize;
     let mut depth = 0u32;
     while head < queue.len() && depth < MAX_DEPTH {
