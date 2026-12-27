@@ -96,7 +96,7 @@ impl Checker {
             if s.type_params().is_some_and(|l| !l.is_empty()))
         {
             if let Some(t) = t {
-                self.func_inst(x, e, &[], e.pos().0 as u32, true, Some(t));
+                self.func_inst(x, e, &[], e.pos().0 as u32, e.pos().0 as u32, true, Some(t));
                 return;
             }
             "function"
@@ -400,6 +400,7 @@ impl Checker {
                         &ie.x,
                         std::slice::from_ref(&*ie.index),
                         ie.x.pos().0 as u32,
+                        ie.lbrack.0 as u32,
                         true,
                         t,
                     );
@@ -411,7 +412,7 @@ impl Checker {
                 // with several indices (`s[i, j]` — "more than one index").
                 // Go routes both forms through one `indexExpr`.
                 if self.indexed_expr(x, &ie.x, ie.lbrack, &ie.indices) {
-                    self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, true, t);
+                    self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, ie.lbrack.0 as u32, true, t);
                 }
             }
             Expr::SliceExpr(se) => self.slice_expr(x, se),
@@ -551,10 +552,27 @@ impl Checker {
         x.typ = Some(base);
     }
 
+    /// Reports a numeric literal whose spelling needs go1.13.
+    ///
+    /// Equivalent to `Checker.langCompat`.
+    pub(crate) fn lang_compat(&mut self, lit: &BasicLit, kind: Token) {
+        let s = lit.value.as_bytes();
+        if s.len() <= 2 {
+            return;
+        }
+        let feature = match (s[0], s[1]) {
+            _ if s.contains(&b'_') => "underscore in numeric literal",
+            (b'0', b'b' | b'B') => "binary literal",
+            (b'0', b'o' | b'O') => "0o/0O-style octal literal",
+            (b'0', b'x' | b'X') if kind != Token::INT => "hexadecimal floating-point literal",
+            _ => return,
+        };
+        self.verify_versionf(lit.value_pos.0 as u32, &crate::version::go1_13(), feature);
+    }
+
     /// Type-check a basic literal (int/float/imag/char/string).
     ///
-    /// Equivalent to `Checker.basicLit` — the overflow recheck (`overflow`)
-    /// and the go1.13 digit-separator `langCompat` gate are deferred.
+    /// Equivalent to `Checker.basicLit`.
     fn basic_lit<'a>(&mut self, x: &mut Operand<'a>, e: &BasicLit) {
         let kind = match e.kind {
             Some(k) => k,
@@ -563,6 +581,9 @@ impl Checker {
                 return;
             }
         };
+        if matches!(kind, Token::INT | Token::FLOAT | Token::IMAG) {
+            self.lang_compat(e, kind);
+        }
         // Cap absurdly long constants (go/constant would choke).
         if matches!(kind, Token::INT | Token::FLOAT | Token::IMAG) && e.value.len() > 10000 {
             self.error(
@@ -1423,7 +1444,9 @@ impl Checker {
             Some(o) => o,
         };
 
-        // DEFERRED: verifyVersionf gate for predeclared comparable/any.
+        if !self.verify_predeclared(e, obj) {
+            return; // avoid follow-on errors
+        }
         self.record_use(e, obj);
 
         let is_type_name = matches!(self.objects.get(obj), ObjectData::TypeName(_));

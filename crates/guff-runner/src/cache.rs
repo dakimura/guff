@@ -1330,6 +1330,10 @@ impl IssueCache {
         h.update(b"action ID\n");
         sha_line(&mut h, &[b"pkgpath ", pkg.pkg_path.as_bytes()]);
         sha_line(&mut h, &[b"pkghash ", pkg_hash.as_bytes()]);
+        // The language version the package is checked as: an edit to its
+        // module's `go` line changes no source file.
+        let go_version = pkg.module.as_ref().map_or("", |m| m.go_version.as_str());
+        sha_line(&mut h, &[b"goversion ", go_version.as_bytes()]);
         sha_line(&mut h, &[b"salt ", self.salt.as_bytes()]);
         Ok(hex_encode(&h.finalize()))
     }
@@ -2410,6 +2414,8 @@ mod tests {
             h.update(b"action ID\n");
             h.update(format!("pkgpath {}\n", pkg.pkg_path).as_bytes());
             h.update(format!("pkghash {pkg_hash}\n").as_bytes());
+            let go_version = pkg.module.as_ref().map_or("", |m| m.go_version.as_str());
+            h.update(format!("goversion {go_version}\n").as_bytes());
             h.update(format!("salt {}\n", cache.salt).as_bytes());
             hex_encode(&h.finalize())
         }

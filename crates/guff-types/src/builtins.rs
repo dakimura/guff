@@ -1238,7 +1238,7 @@ impl Checker {
         }
         // Report the version error only once the argument itself checks out,
         // matching Go's ordering.
-        self.verify_versionf(call.fun.pos().0 as u32, &go1_26(), "new(expr)");
+        self.verify_versionf(call.fun.pos().0 as u32, &go1_26(), format!("new({})", crate::exprstring::expr_string(arg)));
 
         let elem = x.typ.unwrap_or_else(|| self.invalid_type());
         x.mode = OperandMode::Value;

@@ -31,11 +31,12 @@ use crate::instantiate::instantiate;
 use crate::map::new_map;
 use crate::operand::{Operand, OperandMode};
 use crate::pointer::new_pointer;
-use crate::predicates::{is_generic, is_valid};
+use crate::predicates::{comparable_type, is_generic, is_valid, typeset_is_comparable};
 use crate::scope::lookup_chain;
 use crate::slice::new_slice;
 use crate::subst::{make_subst_map, subst};
 use crate::typeparam::type_param_constraint;
+use crate::version::{go1_18, go1_20};
 use guff_types_errors::Code;
 
 impl Checker {
@@ -240,11 +241,13 @@ impl Checker {
 
             // T[A] — single-argument generic instantiation (chunk 35a).
             Expr::IndexExpr(ix) => {
+                self.verify_versionf(crate::util::start_pos(e).0 as u32, &go1_18(), "type instantiation");
                 let args = std::slice::from_ref(ix.index.as_ref());
                 self.instantiated_type(&ix.x, args, ix.x.pos().0 as u32)
             }
             // T[A, B, ...] — multi-argument generic instantiation (chunk 35a).
             Expr::IndexListExpr(ix) => {
+                self.verify_versionf(crate::util::start_pos(e).0 as u32, &go1_18(), "type instantiation");
                 self.instantiated_type(&ix.x, &ix.indices, ix.x.pos().0 as u32)
             }
 
@@ -320,6 +323,7 @@ impl Checker {
                 if val.kind() == Kind::Int {
                     if let (n, true) = int64_val(&val) {
                         if n >= 0 {
+                            self.lang_compat(lit, Token::INT);
                             return Some(n);
                         }
                     }
@@ -423,6 +427,9 @@ impl Checker {
             }
         };
 
+        if !self.verify_predeclared(id, obj) {
+            return self.invalid_type(); // avoid follow-on errors
+        }
         self.record_use(id, obj);
 
         // Classify the object without holding an arena borrow across the
@@ -461,6 +468,18 @@ impl Checker {
             Some(t) => t,
             None => self.invalid_type(),
         }
+    }
+
+    /// `any` and `comparable` need go1.18 (the `universeAny` /
+    /// `universeComparable` case of `Checker.ident`). Reports whether `obj`,
+    /// which `id` resolved to, may be used.
+    pub(crate) fn verify_predeclared(&mut self, id: &Ident, obj: ObjectId) -> bool {
+        let feature = match id.name.as_str() {
+            "any" => "predeclared any",
+            "comparable" => "predeclared comparable",
+            _ => return true,
+        };
+        obj.pkg(&self.objects).is_some() || self.verify_versionf(id.pos().0 as u32, &go1_18(), feature)
     }
 
     /// Type-check `x` as a type expression that must denote a *generic* type.
@@ -725,8 +744,28 @@ impl Checker {
             ) {
                 return Some((i, cause));
             }
+            if let Some(cause) = self.needs_dynamic_comparability(targs[i], bound) {
+                return Some((i, cause));
+            }
         }
         None
+    }
+
+    /// Before go1.20 an ordinary interface does not satisfy `comparable`: the
+    /// `allowVersion(go1_20)` case of `Checker.implements`, for a `targ` that
+    /// satisfies `bound` otherwise.
+    fn needs_dynamic_comparability(&mut self, targ: TypeId, bound: TypeId) -> Option<String> {
+        if self.allow_version(&go1_20()) {
+            return None;
+        }
+        let u = bound.underlying(&self.types);
+        if !matches!(self.types.get(u), TypeData::Interface(_)) || !is_valid(&self.types, targ.underlying(&self.types)) {
+            return None;
+        }
+        let (types, objects, packages) = (&mut self.types, &self.objects, &self.packages);
+        let refused = typeset_is_comparable(types, objects, packages, u, &mut Default::default())
+            && comparable_type(types, objects, packages, targ, false, &mut Default::default()).is_err();
+        refused.then(|| format!("{} to satisfy comparable requires {} or later", self.type_str(targ), go1_20()))
     }
 }
 

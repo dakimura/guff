@@ -1,0 +1,8 @@
+2:9: type parameter requires go1.18 or later
+3:8: type parameter requires go1.18 or later
+4:7: type instantiation requires go1.18 or later
+5:9: type instantiation requires go1.18 or later
+6:10: type instantiation requires go1.18 or later
+7:9: type instantiation requires go1.18 or later
+8:9: type instantiation requires go1.18 or later
+9:11: type instantiation requires go1.18 or later

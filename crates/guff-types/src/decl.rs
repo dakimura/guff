@@ -47,6 +47,7 @@ use crate::operand::Operand;
 use crate::predicates::{is_const_type, is_type_param, is_valid};
 use crate::typelists::bind_tparams;
 use crate::typeparam::{new_type_param, set_constraint};
+use crate::version::{go1_18, go1_23, go1_9};
 use crate::ObjectId;
 use guff::ast::{Field, FieldList, Ident, InterfaceType};
 
@@ -637,11 +638,23 @@ impl Checker {
     ///
     /// Equivalent to `Checker.typeDecl` (non-generic subset).
     fn type_decl(&mut self, obj: ObjectId, tdecl: &TypeSpec) {
+        // First type parameter, if any.
+        let ty_pos = crate::util::start_pos(crate::stmt::unparen(&tdecl.ty)).0 as u32;
+        let tparam0 = tdecl
+            .type_params
+            .as_ref()
+            .and_then(|fl| fl.list.first())
+            .map(|f| f.pos().0 as u32);
+
         // alias declaration: `type T = U`, possibly generic (`type A[P any] = B[P]`,
         // go1.24). The Alias is allocated before the RHS is checked — it
         // back-fills obj.typ, and a generic alias needs somewhere to hang its
         // type parameters while the RHS that mentions them is resolved.
         if tdecl.assign.is_valid() {
+            // The highest requirement first, and only one of the two.
+            let version_ok = tparam0
+                .is_none_or(|at| self.verify_versionf(at, &go1_23(), "generic type alias"))
+                && self.verify_versionf(tdecl.name.pos().0 as u32, &go1_9(), "type alias");
             let alias = new_alias(&mut self.types, &mut self.objects, obj, None);
 
             let has_tparams = tdecl
@@ -669,6 +682,9 @@ impl Checker {
             }
 
             alias_set_rhs(&mut self.types, alias, rhs);
+            if version_ok {
+                self.later_verify_constraint_use(ty_pos, rhs);
+            }
             if has_tparams {
                 self.close_scope();
             }
@@ -676,6 +692,7 @@ impl Checker {
         }
 
         // type definition or generic type declaration: `type T[P ...] U`.
+        let version_ok = tparam0.is_none_or(|at| self.verify_versionf(at, &go1_18(), "type parameter"));
         // Create the named type up-front (it back-fills obj.typ) so the RHS can
         // refer to T recursively.
         let named = new_named(&mut self.types, &mut self.objects, obj, None, Vec::new());
@@ -711,6 +728,9 @@ impl Checker {
         }
 
         let rhs = self.typ(&tdecl.ty);
+        if version_ok {
+            self.later_verify_constraint_use(ty_pos, rhs);
+        }
 
         // spec: "In a type definition the given type cannot be a type
         // parameter." (go.dev/issue/45639)
@@ -777,6 +797,19 @@ impl Checker {
             self.close_scope();
         }
 
+    }
+
+    /// `type T pkg.Constraint` needs go1.18, checked once `rhs` is complete.
+    fn later_verify_constraint_use(&mut self, pos: u32, rhs: TypeId) {
+        if self.allow_version(&go1_18()) {
+            return;
+        }
+        self.later(move |c| {
+            if c.is_imported_constraint(rhs) {
+                let msg = format!("using type constraint {}", c.type_str(rhs));
+                c.version_errorf(pos, &go1_18(), msg);
+            }
+        });
     }
 
     /// `Checker.cycleError(makeObjList(path[start:]), 0)` from `validType`:

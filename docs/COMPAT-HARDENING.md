@@ -41586,7 +41586,7 @@ native lister は、パスが最も長く一致するモジュールを 1 つ選
 
 残り (1): go.work では、`use` したモジュールの `require` だけから版を選ぶ。上流は依存の `go.mod` の `require` まで含めるので、上流の方が高い版になることがある（以前から）。
 残り (2): `go list` の答えのキャッシュは、解決できた import の「外れた場所」を記録していない。native が `go list` に任せる構成で、後から同じパスのパッケージを手元に作っても、曖昧さに気付かない（以前から）。
-残り (3): 依存モジュールの `go_version` は今も空（2026-12-27 の残り (2)）。
+残り (3): 依存モジュールの `go_version` は今も空（2026-12-27 の残り (2)）。→ 手元のモジュールは 2026-12-28 の「依存モジュールの `go` 行」で解消。
 残り (4): 大文字小文字だけが違う import（`case-insensitive import collision`）は、macOS で見逃す（以前から）。
 
 ### 2026-12-28 — goimports: cgo のファイルと、依存モジュールの package 名を自前で答える（V9-133）
@@ -41627,3 +41627,26 @@ guff も同じバッファを作って比べる（`overwritten`）。`fmt` と `
 テスト: golden `swaggo`（12 ファイル追加）、fmt `swaggo-shapes`・`chain-order`、`native/swaggo.rs` の単体テスト。CI は `swag` を入れない。
 
 残り: 改ページ（`\f`）を含む注釈は、上流では壊れた Go になり、`run` はエラーで終わる（guff も同じ）。`fmt` では、上流は壊れた途中のバッファをファイルに書き込む。guff は元のまま残す（意図的に揃えない）。
+
+### 2026-12-28 — 依存モジュールの `go` 行より新しい構文を、importer の `typecheck` として報告する
+
+`replace => ./x` の `x/go.mod` が `go 1.20` で、中に `for range 10` があると、上流は `go list -export` のコンパイルに失敗し、import した側に `could not import … requires go1.22 or later (-lang was set to go1.20; check go.mod)` を出す。guff は何も言わず、他の linter の指摘を出していた。コンパイルの検査自体は #351 からあり、native lister が版を空にしていたので、いつも toolchain の版で検査していた。
+
+- **版**: 手元のディレクトリに `replace` したモジュールの `go` 行を読む（`resolve.rs` の `local_go_version`）。`go.mod` が無い・版の書き方が不正・main モジュール（go.work では toolchain）より高い go1.21 以上の版は、`go list` がエラーにする形なので任せる。
+- **`go` 行の無いモジュール**: cmd/go は go1.16 としてコンパイルし、golangci-lint の型検査は toolchain の版で読む。先に go1.16 で検査し、通ったときだけ従来どおりに進む。go.work の `use` 先（root）にも効く。
+- **版の検査の不足**（guff-types）: go1.20 の `interface{}` による `comparable`、go1.18 の `any`・`comparable`・型と関数の実体化・型引数・制約の埋め込み、go1.13 の数値リテラル、go1.9 と go1.23 の型の別名、go1.21 の関数値の推論が未移植だった。main モジュールが古い版のときにも効く。
+- **キャッシュ**: パッケージの版を issue・コンパイル結果の鍵に入れた。一覧は v17。
+
+**測定**（golangci-lint 2.16.0・go1.27.5）:
+- 木の形 77 通り（`replace`・go.work・vendor・2 段・test だけの import・版の書き方）で、一致は 36 → 71。
+- 構文 32 種 × 版 7 通り（224 形）をコンパイラの報告と文字単位で比べ、一致は 119 → 223。
+- Go 本体の型検査テスト 1,770 パッケージ（独立レビュー）で、コンパイルできるものへの誤報は 0。
+- corpus 127 repo（errcheck、cold と warm）は main と同じ出力で、一覧が 2 回目に hit する repo も同じ。
+
+`module_lookup.rs` の fixture は置き換え先に `go.mod` が無かった。`go list` が必ず拒否する形なので `go.mod` を足し、無い形は退避することを 1 行加えた。
+
+テスト: golden `typecheck-dep-go-version`、`go_line_features.rs`（24 形）、`cache_list_edits_test.rs` の `the_go_line_of_a_local_module`。
+
+残り (1): `vendor/` と module cache のパッケージは、従来どおりコンパイルできるものとして検査しない（毎回の本体検査が要るため）。`modules.txt` の版より新しい構文を使う形は見逃す。
+残り (2): go1.14 未満の埋め込みメソッドの重複と、go1.13 未満で暗黙に繰り返される定数式の 2 行目以降は報告しない。go1.18 未満の `interface{ (int) | string }` は列が 1 つ左にずれる。go1.18 未満で map のキーに `comparable` でない型引数を使う形は、続けて出る `invalid map key type` を落とす。
+残り (3): 型エラーの文言の関数リテラルが `(func() literal)` になる（コンパイラは `func() {}`。以前から）。

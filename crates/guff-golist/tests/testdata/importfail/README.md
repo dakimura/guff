@@ -14,6 +14,7 @@ cases lint them with both tools.
 | `depgodebug/` | `r` → `dep/b` → `dep/a`, and `a` has an invalid `//go:debug`. Nested: `could not import …/b (dep/b/b.go:3:8: could not import …/a (-: # …/a⏎…))`, the middle position shortened by `PathShortener`. `r` also imports a clean `dep/c` in a grouped import |
 | `depembed/` | `r` imports `dep/e`, whose `//go:embed` pattern matches nothing |
 | `depcompile/` | `r` → `dep/b` → `dep/a`, and `a` lists but does not compile (issue #351). With export data `go list -export` compiles `a`, and its report nests the same way. Measured with golangci-lint 2.16.0 / go1.27.5 |
+| `depgoversion/` | `r` → `dep/b` → `dep/a`, and `dep`'s `go.mod` has no `go` line, so `a` is compiled as go1.16: generics, `any`, `comparable`, explicit and implicit instantiation, `min` and `range 1_0` are all refused. Measured with golangci-lint 2.16.0 / go1.27.5 |
 
 The go.mod files are the golden cases' (`compat/golden/cases/typecheck-dep-*/`).
 

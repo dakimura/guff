@@ -236,6 +236,53 @@ fn modules_outside_the_working_directory() {
     }
 }
 
+/// The `go` line of a local module decides whether its packages compile, on
+/// the first run and after an edit to nothing but that line.
+///
+/// Each step was measured with golangci-lint 2.16.0 (go1.27.5).
+#[test]
+#[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
+fn the_go_line_of_a_local_module() {
+    const MAIN: &str = "module ex.com/m\n\ngo 1.27\n\nrequire ex.com/o v0.0.0\n\nreplace ex.com/o => ../o\n";
+    let imports_o = CALLS_B.replace("ex.com/m/b", "ex.com/o");
+    let o = "package b\n\nfunc B() error {\n\tfor range 3 {\n\t}\n\treturn nil\n}\n";
+    let too_old = |lang: &str| {
+        format!(
+            "4:12: cannot range over 3 (untyped int constant): requires go1.22 or later \
+             (-lang was set to {lang}; check go.mod)"
+        )
+    };
+    for lister in [NATIVE, GO_LIST] {
+        let t = Tree::new(
+            lister,
+            &["./..."],
+            &[("m/go.mod", MAIN), ("m/a/a.go", &imports_o), ("o/o.go", o)],
+        );
+        // The `go` line, and the version the compiler refuses the loop at.
+        for (line, lang) in [
+            ("go 1.22", None),
+            ("go 1.20", Some("go1.20")),
+            ("go 1.21.5", Some("go1.21")),
+            ("", Some("go1.16")),
+            ("go 1.27", None),
+        ] {
+            let step = format!("GUFF_NATIVE_LIST={lister}, {line:?}");
+            t.write("o/go.mod", &format!("module ex.com/o\n\n{line}\n"));
+            let Some(lang) = lang else {
+                t.check(line, 2);
+                continue;
+            };
+            let empty = TempDir::new().unwrap();
+            let (cold, _) = t.run(empty.path());
+            // The report is on the second line of the one issue.
+            assert!(cold.len() == 1 && cold[0].contains(&too_old(lang)), "{step}: {cold:?}");
+            let cache = t.tmp.path().join("cache");
+            assert_eq!(t.run(&cache).0, cold, "{step}, first warm run");
+            assert_eq!(t.run(&cache).0, cold, "{step}, second warm run");
+        }
+    }
+}
+
 /// What a `go list` answer depends on besides the files of its packages.
 #[test]
 #[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]

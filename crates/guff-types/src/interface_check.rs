@@ -30,6 +30,7 @@ use crate::typeset::sort_methods;
 use crate::typestring::type_string;
 use crate::typeterm::{disjoint, Term as TTerm};
 use crate::union::{new_term, new_union};
+use crate::version::go1_18;
 use crate::{ObjectId, TypeId};
 
 impl Checker {
@@ -39,6 +40,7 @@ impl Checker {
     pub fn interface_type(&mut self, e: &InterfaceType) -> TypeId {
         let mut methods: Vec<ObjectId> = Vec::new();
         let mut embeddeds: Vec<TypeId> = Vec::new();
+        let mut embed_pos: Vec<u32> = Vec::new();
 
         for f in &e.methods.list {
             if f.names.is_empty() {
@@ -46,6 +48,7 @@ impl Checker {
                 if let Some(te) = &f.ty {
                     let emb = self.parse_interface_embedded(te);
                     embeddeds.push(emb);
+                    embed_pos.push(crate::util::start_pos(crate::stmt::unparen(te)).0 as u32);
                 }
                 continue;
             }
@@ -90,6 +93,7 @@ impl Checker {
         // `sortMethods`, which shows wherever the interface is printed. The
         // embedded elements keep their source order, as in go/types.
         sort_methods(&mut methods, &self.objects, &self.packages);
+        let embedded: Vec<(u32, TypeId)> = embed_pos.into_iter().zip(embeddeds.iter().copied()).collect();
         let iface = new_interface_type(&mut self.types, methods, embeddeds);
         // Give each method a receiver of the interface itself. A `type T
         // interface{…}` declaration re-points them at the named type once its
@@ -111,9 +115,66 @@ impl Checker {
         // computed lazily on demand (lookup, assignability), so nothing
         // depends on it being ready before the delayed queue drains.
         self.later(move |check| {
+            check.verify_embedded(iface, &embedded);
             interface_compute_typeset(&mut check.types, &check.objects, &check.packages, iface);
         });
         iface
+    }
+
+    /// Embedding anything but an ordinary interface needs go1.18. A refused
+    /// element is reported and left out of `iface`'s type set.
+    ///
+    /// Equivalent to the version checks of `computeInterfaceTypeSet`.
+    fn verify_embedded(&mut self, iface: TypeId, embedded: &[(u32, TypeId)]) {
+        if self.allow_version(&go1_18()) {
+            return;
+        }
+        let mut allowed = Vec::with_capacity(embedded.len());
+        for &(pos, typ) in embedded {
+            let u = typ.underlying(&self.types);
+            let imported_constraint = self.is_imported_constraint(typ);
+            let what = match self.types.get(u) {
+                TypeData::Interface(_) if imported_constraint => "constraint interface",
+                TypeData::Union(_) => "interface element",
+                TypeData::Interface(_) => {
+                    allowed.push(typ);
+                    continue;
+                }
+                _ if !is_valid(&self.types, u) => continue,
+                _ => "non-interface type",
+            };
+            let msg = format!("embedding {what} {}", self.type_str(typ));
+            self.version_errorf(pos, &go1_18(), msg);
+        }
+        if allowed.len() == embedded.len() {
+            return;
+        }
+        // The type itself keeps the element: that is how it prints.
+        if let TypeData::Interface(i) = self.types.get_mut(iface) {
+            i.tset = None;
+            let all = std::mem::replace(&mut i.embeddeds, allowed);
+            interface_compute_typeset(&mut self.types, &self.objects, &self.packages, iface);
+            if let TypeData::Interface(i) = self.types.get_mut(iface) {
+                i.embeddeds = all;
+            }
+        }
+    }
+
+    /// Whether `typ` is another package's constraint interface. One of this
+    /// package was reported where it is declared.
+    ///
+    /// Equivalent to `Checker.isImportedConstraint`.
+    pub(crate) fn is_imported_constraint(&mut self, typ: TypeId) -> bool {
+        let TypeData::Named(n) = self.types.get(crate::alias::unalias_readonly(&self.types, typ)) else {
+            return false;
+        };
+        let pkg = n.obj().pkg(&self.objects);
+        if pkg.is_none() || pkg == Some(self.pkg) {
+            return false;
+        }
+        let u = typ.underlying(&self.types);
+        matches!(self.types.get(u), TypeData::Interface(_))
+            && !interface_typeset(&mut self.types, &self.objects, &self.packages, u).is_method_set()
     }
 
     /// Parse an embedded interface element: a plain type, or a type-constraint

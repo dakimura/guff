@@ -1,0 +1,2 @@
+2:9: new(1 + 2) requires go1.26 or later
+3:9: new(f()) requires go1.26 or later

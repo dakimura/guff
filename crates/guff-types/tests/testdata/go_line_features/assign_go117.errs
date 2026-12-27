@@ -1,0 +1,5 @@
+2:8: type parameter requires go1.18 or later
+3:9: type parameter requires go1.18 or later
+4:23: function instantiation requires go1.18 or later
+5:29: function instantiation requires go1.18 or later
+6:33: function instantiation requires go1.18 or later
