@@ -1,0 +1,8 @@
+# A comment above an `import` without parentheses belongs to the declaration, not
+# to the import. gci cuts the imports out of the source; with the comment, guff cut
+# out the `import` keyword too and then failed on its own text.
+version: "2"
+
+formatters:
+  enable:
+    - gci

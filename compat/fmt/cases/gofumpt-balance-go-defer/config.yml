@@ -1,0 +1,10 @@
+# `balance-calls` applies to the call of a `go` and a `defer` statement as well.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt
+  settings:
+    gofumpt:
+      extra:
+        balance-calls: true

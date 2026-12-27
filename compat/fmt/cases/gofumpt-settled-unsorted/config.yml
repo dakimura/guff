@@ -1,0 +1,7 @@
+# gofumpt's first print gives this file back unchanged; the second, which sorts the
+# imports, does not. A tool that stops when nothing changed leaves them unsorted.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt

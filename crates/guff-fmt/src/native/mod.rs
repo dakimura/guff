@@ -128,7 +128,7 @@ pub struct SharedOutputs {
 ///
 /// Order matters. goimports and gci read the import layout through the AST's
 /// positions against `src`, so both decide before anything import-sorts the
-/// tree in place. Their "imports already right" answers are both
+/// tree in place. Their "imports already right" answers both start from
 /// `gofmt(src)`, printed once from the shared tree. gofumpt rewrites the tree
 /// and goes last.
 pub fn format_shared(
@@ -158,32 +158,72 @@ pub fn format_shared(
         gci.and_then(|o| timing::timed(Stage::Gci, || gci::plan_shared(src, &fset, &file, o).ok()));
 
     let wants_gofmt = matches!(goimports_plan, Some(goimports::ParsedOutcome::Gofmt))
-        || matches!(gci_plan, Some(gci::SharedPlan::Gofmt));
+        || matches!(gci_plan, Some(gci::SharedPlan::Gofmt | gci::SharedPlan::GofmtTwice));
     let gofmt = if wants_gofmt {
         timing::timed(Stage::Gci, || go_format::source_parsed(&fset, &mut file).ok())
     } else {
         None
     };
 
+    // Printing sorted the imports of the shared tree, and moved the positions
+    // of their comments with them. gofumpt's rules look at both and upstream
+    // gives it an unsorted tree, so it only shares one the sort left alone: a
+    // file that gofmt prints back as it was.
+    let gofumpt_can_share = gofmt.as_deref().is_none_or(|out| out == src);
+
+    // goimports and gci both format once more than gofmt does.
+    let wants_twice = matches!(goimports_plan, Some(goimports::ParsedOutcome::Gofmt))
+        || matches!(gci_plan, Some(gci::SharedPlan::GofmtTwice));
+    let twice = gofmt.clone().filter(|_| wants_twice).and_then(|first| {
+        timing::timed(Stage::Gci, || gofmt_again(src, first).ok())
+    });
+
     let mut out = SharedOutputs::default();
     out.goimports = match goimports_plan {
         None | Some(goimports::ParsedOutcome::NeedsResolver) => None,
-        Some(goimports::ParsedOutcome::Gofmt) => gofmt.clone(),
+        Some(goimports::ParsedOutcome::Gofmt) => twice.clone(),
         Some(goimports::ParsedOutcome::Rewritten(dist)) => {
-            timing::timed(Stage::Goimports, || go_format::source(&dist).ok())
+            timing::timed(Stage::Goimports, || gofmt_twice(&dist).ok())
         }
     };
     out.gci = match gci_plan {
         None => None,
         Some(gci::SharedPlan::Gofmt) => gofmt,
+        Some(gci::SharedPlan::GofmtTwice) => twice,
         Some(gci::SharedPlan::Rewritten(dist)) => {
-            timing::timed(Stage::Gci, || go_format::source(&dist).ok())
+            timing::timed(Stage::Gci, || gofmt_twice(&dist).ok())
         }
     };
-    out.gofumpt = gofumpt.and_then(|o| {
-        timing::timed(Stage::Gofumpt, || gofumpt::format_parsed(&fset, &mut file, o).ok())
+    out.gofumpt = gofumpt.filter(|_| gofumpt_can_share).and_then(|o| {
+        timing::timed(Stage::Gofumpt, || gofumpt::format_parsed(src, &fset, &mut file, o).ok())
     });
     Some(out)
+}
+
+/// `gofmt(gofmt(src))`, what goimports and gci answer for the source they have
+/// rewritten.
+///
+/// Neither upstream stops at its own print. `x/tools/internal/imports`'
+/// `formatFile` prints the tree and hands the text to `format.Source`; gci's
+/// `LoadFormat` ends in `format.Source`, and golangci-lint's wrapper calls it
+/// again. go/printer is not idempotent — a comment that stands inside an
+/// expression is laid out differently once it has been moved — so the second
+/// pass is visible in the answer.
+pub(crate) fn gofmt_twice(src: &[u8]) -> Result<Vec<u8>, guff::format::FormatError> {
+    gofmt_again(src, guff::format::source(src)?)
+}
+
+/// The second pass of [`gofmt_twice`], given `first == gofmt(src)`. When that
+/// is `src` itself, as for every file that is already formatted, the second
+/// pass has the same input as the first and need not run.
+pub(crate) fn gofmt_again(
+    src: &[u8],
+    first: Vec<u8>,
+) -> Result<Vec<u8>, guff::format::FormatError> {
+    if first == src {
+        return Ok(first);
+    }
+    guff::format::source(&first)
 }
 
 /// Format `src` with the requested native formatter.
@@ -218,5 +258,61 @@ pub fn is_not_implemented(err: &FormatError) -> bool {
     match err {
         FormatError::Message { message, .. } => message.contains("not implemented yet"),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `run` formats with several formatters from one parse, and `fmt` with one
+    /// after the other. Whatever [`format_shared`] answers must be the answer of
+    /// the formatter alone. The inputs are those of the `fmt` tier, which pins
+    /// the latter to upstream.
+    #[test]
+    fn shared_answers_match_each_formatter_alone() {
+        let cases = concat!(env!("CARGO_MANIFEST_DIR"), "/../../compat/fmt/cases");
+        let opts = NativeOptions {
+            filename: "p.go".into(),
+            lang: Some("go1.27".into()),
+            ..Default::default()
+        };
+        let extra = NativeOptions { extra_rules: true, ..opts.clone() };
+        let (mut gci, mut gofumpt, mut goimports) = (0, 0, 0);
+        for case in std::fs::read_dir(cases).unwrap() {
+            let path = case.unwrap().path().join("input.go");
+            let Ok(input) = std::fs::read(&path) else { continue };
+            // Formatted sources take other branches than unformatted ones.
+            let mut sources = vec![input.clone()];
+            sources.extend(guff::format::source(&input));
+            sources.extend(gofumpt::format(&input, &opts));
+            for src in &sources {
+                for fumpt_opts in [&opts, &extra] {
+                    let shared =
+                        format_shared(src, "p.go", Some(&opts), Some(fumpt_opts), Some(&opts));
+                    let Some(shared) = shared else { continue };
+                    let check = |out: Vec<u8>, alone: Vec<u8>, n: &mut usize| {
+                        *n += 1;
+                        assert_eq!(
+                            String::from_utf8_lossy(&out),
+                            String::from_utf8_lossy(&alone),
+                            "{}",
+                            path.display()
+                        );
+                    };
+                    if let Some(out) = shared.gci {
+                        check(out, gci::format(src, &opts).unwrap(), &mut gci);
+                    }
+                    if let Some(out) = shared.gofumpt {
+                        check(out, gofumpt::format(src, fumpt_opts).unwrap(), &mut gofumpt);
+                    }
+                    if let Some(out) = shared.goimports {
+                        check(out, goimports::format(src, &opts).unwrap(), &mut goimports);
+                    }
+                }
+            }
+        }
+        // Each of them must have been compared, not deferred every time.
+        assert!(gci > 100 && gofumpt > 100 && goimports > 100, "{gci} {gofumpt} {goimports}");
     }
 }

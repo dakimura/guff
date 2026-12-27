@@ -1,0 +1,9 @@
+# go/printer is not idempotent: printing its own output of this body changes it
+# again. So the bytes tell how often upstream formats a file.
+# gci formats a file with two imports, moved or not, and golangci-lint formats it
+# again: twice.
+version: "2"
+
+formatters:
+  enable:
+    - gci

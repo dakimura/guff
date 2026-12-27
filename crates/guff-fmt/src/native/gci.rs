@@ -1,6 +1,6 @@
 //! Native `gci` — PERF_TASKS Task 1e.
 //!
-//! Port of `github.com/daixiang0/gci` v0.14 `LoadFormat`: parse → extract
+//! Port of `github.com/daixiang0/gci` v0.13.7 `LoadFormat`: parse → extract
 //! import byte ranges → assign to sections → reconstruct `import (` block →
 //! native gofmt. Does not add/remove imports; only reorders groups.
 
@@ -16,7 +16,7 @@ use guff::parser_interface;
 use guff::token::Token;
 use guff::{FileSet, Pos};
 
-use crate::native::NativeOptions;
+use crate::native::{gofmt_twice, NativeOptions};
 use crate::runner::FormatError;
 
 /// No node ids (PERF_TASKS_V9 §V9-34): the AST is only rewritten and printed,
@@ -27,6 +27,8 @@ const C_IMPORT: &str = "\"C\"";
 
 static STANDARD_PACKAGES: OnceLock<HashSet<&'static str>> = OnceLock::new();
 
+/// golangci-lint's table (`pkg/goformatters/gci/internal/section`), not the
+/// older one in gci itself: `uuid` and `crypto/hpke` are only in the former.
 fn standard_packages() -> &'static HashSet<&'static str> {
     STANDARD_PACKAGES.get_or_init(|| {
         include_str!("gci_std_packages.txt")
@@ -78,14 +80,18 @@ fn format_inner(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, AstFormatEr
 /// goimports (B-10, PERF_TASKS_V9 §V9-94). Reads `file` against `src` without
 /// rewriting it.
 pub(crate) enum SharedPlan {
-    /// gci leaves the imports alone (`≤1` non-C import, or no imports), or the
-    /// reconstructed import block is byte-identical to the source, so
-    /// gci's answer is `gofmt(src)` — [`go_format::source_parsed`] of the
-    /// parse already held. That is the overwhelmingly common case (an
-    /// already-gci-clean file reconstructs to itself), and it used to cost a
-    /// second full parse of every file with two or more imports.
+    /// gci leaves the file alone (`≤1` non-C import, or no imports), so only
+    /// golangci-lint's wrapper formats it: the answer is `gofmt(src)` —
+    /// [`go_format::source_parsed`] of the parse already held.
     Gofmt,
-    /// The rewritten source, still to be gofmt'd ([`go_format::source`]).
+    /// The reconstructed import block is byte-identical to the source, so the
+    /// answer is `gofmt(gofmt(src))` ([`gofmt_again`](super::gofmt_again)):
+    /// gci formats what it reconstructed and the wrapper formats that. This is
+    /// the overwhelmingly common case (an already-gci-clean file reconstructs
+    /// to itself), and it used to cost a second full parse of every file with
+    /// two or more imports.
+    GofmtTwice,
+    /// The rewritten source, still to be gofmt'd ([`gofmt_twice`]).
     Rewritten(Vec<u8>),
 }
 
@@ -106,7 +112,7 @@ pub(crate) fn plan_shared(
     };
     crate::timing::add_gci_parse(dist == src);
     Ok(if dist == src {
-        SharedPlan::Gofmt
+        SharedPlan::GofmtTwice
     } else {
         SharedPlan::Rewritten(dist)
     })
@@ -139,7 +145,7 @@ fn format_from_parsed_imports(
 ) -> Result<Vec<u8>, AstFormatError> {
     match reconstructed(src, parsed, sections)? {
         None => go_format::source(src),
-        Some(dist) => go_format::source(&dist),
+        Some(dist) => gofmt_twice(&dist),
     }
 }
 

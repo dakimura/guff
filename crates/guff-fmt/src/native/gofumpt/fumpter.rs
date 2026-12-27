@@ -106,9 +106,6 @@ pub(crate) fn apply_file(fset: &Arc<FileSet>, file: &mut File, mut opts: Options
 
     f.file_rules(file);
     walk_file(&mut f, file);
-    if f.need_import_sort {
-        sort_imports(fset, file);
-    }
 }
 
 struct Fumpter {
@@ -594,8 +591,13 @@ impl Fumpter {
 }
 
 fn walk_file(f: &mut Fumpter, file: &mut File) {
-    for d in &mut file.decls {
-        walk_decl(f, d, true);
+    for i in 0..file.decls.len() {
+        walk_decl(f, &mut file.decls[i], true);
+        // Upstream sorts from inside `joinStdImports`. That sorts every import
+        // declaration, so the next one is joined from its sorted form.
+        if std::mem::take(&mut f.need_import_sort) {
+            sort_imports(&f.fset, file);
+        }
     }
 }
 
@@ -859,34 +861,40 @@ fn walk_block(f: &mut Fumpter, node: &mut BlockStmt, parent: BlockParent) {
     f.block_level -= 1;
 }
 
+/// The left-hand side and token of the assignment that replaces `decl`, when it
+/// is a single `var` specification without a type.
+fn short_var_names(decl: &Decl) -> Option<(Vec<Expr>, Token)> {
+    let Decl::GenDecl(decl) = decl else { return None };
+    let (Some(Token::VAR), [Spec::ValueSpec(spec)]) = (decl.tok, decl.specs.as_slice()) else {
+        return None;
+    };
+    if spec.ty.is_some() {
+        return None;
+    }
+    let tok = if spec.names.iter().any(|n| n.name != "_") { Token::DEFINE } else { Token::ASSIGN };
+    Some((spec.names.iter().cloned().map(Expr::Ident).collect(), tok))
+}
+
 fn walk_stmt(f: &mut Fumpter, stmt: &mut Stmt) {
-    // DeclStmt → short var
+    // `var x = y` → `x := y`. `astutil.Apply` does not walk a replacement: it
+    // goes on with the children of the declaration it replaced, so none of the
+    // rules for an assignment apply to the new statement. It has no `TokPos`.
     if let Stmt::DeclStmt(d) = stmt {
-        if let Decl::GenDecl(decl) = &d.decl {
-            if decl.tok == Some(Token::VAR) && decl.specs.len() == 1 {
-                if let Spec::ValueSpec(spec) = &decl.specs[0] {
-                    if spec.ty.is_none() {
-                        let mut tok = Token::ASSIGN;
-                        let names: Vec<Expr> = spec
-                            .names
-                            .iter()
-                            .map(|n| {
-                                if n.name != "_" {
-                                    tok = Token::DEFINE;
-                                }
-                                Expr::Ident(n.clone())
-                            })
-                            .collect();
-                        *stmt = Stmt::AssignStmt(AssignStmt {
-                            lhs: names,
-                            tok_pos: decl.tok_pos,
-                            tok: Some(tok),
-                            rhs: spec.values.clone(),
-                        });
-                        // fall through to AssignStmt handling
-                    }
-                }
-            }
+        if let Some((names, tok)) = short_var_names(&d.decl) {
+            walk_decl(f, &mut d.decl, false);
+            let Decl::GenDecl(decl) = &mut d.decl else {
+                unreachable!("short_var_names takes a GenDecl")
+            };
+            let Some(Spec::ValueSpec(spec)) = decl.specs.first_mut() else {
+                unreachable!("short_var_names takes a ValueSpec")
+            };
+            *stmt = Stmt::AssignStmt(AssignStmt {
+                lhs: names,
+                tok_pos: NO_POS,
+                tok: Some(tok),
+                rhs: std::mem::take(&mut spec.values),
+            });
+            return;
         }
     }
 
@@ -899,9 +907,12 @@ fn walk_stmt(f: &mut Fumpter, stmt: &mut Stmt) {
             }
             walk_expr(f, &mut i.cond);
             let cond = i.cond.clone();
-            walk_block(f, &mut i.body, BlockParent::If { cond });
-            if let Some(e) = &mut i.else_ {
-                walk_stmt(f, e);
+            walk_block(f, &mut i.body, BlockParent::If { cond: cond.clone() });
+            // The parent of an `else` block is the same `if` statement.
+            match i.else_.as_deref_mut() {
+                Some(Stmt::BlockStmt(b)) => walk_block(f, b, BlockParent::If { cond }),
+                Some(e) => walk_stmt(f, e),
+                None => {}
             }
         }
         Stmt::ForStmt(fo) => {
@@ -955,12 +966,6 @@ fn walk_stmt(f: &mut Fumpter, stmt: &mut Stmt) {
             }
         }
         Stmt::AssignStmt(a) => {
-            for e in &mut a.lhs {
-                walk_expr(f, e);
-            }
-            for e in &mut a.rhs {
-                walk_expr(f, e);
-            }
             // gofumpt v0.12: not across a comment — joining its lines leaves
             // the right-hand side at an indentation gofmt would not produce.
             if a.rhs.len() == 1
@@ -968,6 +973,12 @@ fn walk_stmt(f: &mut Fumpter, stmt: &mut Stmt) {
                 && f.comments_between(a.tok_pos, a.rhs[0].pos()).is_empty()
             {
                 f.remove_lines(f.line(a.tok_pos), f.line(a.rhs[0].pos()));
+            }
+            for e in &mut a.lhs {
+                walk_expr(f, e);
+            }
+            for e in &mut a.rhs {
+                walk_expr(f, e);
             }
         }
         Stmt::ReturnStmt(r) => {
@@ -982,8 +993,14 @@ fn walk_stmt(f: &mut Fumpter, stmt: &mut Stmt) {
             walk_expr(f, &mut s.value);
         }
         Stmt::IncDecStmt(i) => walk_expr(f, &mut i.x),
-        Stmt::GoStmt(g) => walk_call(f, &mut g.call),
-        Stmt::DeferStmt(d) => walk_call(f, &mut d.call),
+        Stmt::GoStmt(g) => {
+            walk_call(f, &mut g.call);
+            call_post(f, &g.call);
+        }
+        Stmt::DeferStmt(d) => {
+            walk_call(f, &mut d.call);
+            call_post(f, &d.call);
+        }
         Stmt::LabeledStmt(l) => walk_stmt(f, &mut l.stmt),
         Stmt::BadStmt(_) | Stmt::EmptyStmt(_) | Stmt::BranchStmt(_) => {}
     }
@@ -1390,7 +1407,7 @@ fn contains_any_directive(group: Option<&CommentGroup>) -> bool {
     })
 }
 
-fn unquote_path(s: &str) -> String {
+pub(super) fn unquote_path(s: &str) -> String {
     let b = s.as_bytes();
     if b.len() >= 2 && (b[0] == b'"' || b[0] == b'`') && b[b.len() - 1] == b[0] {
         s[1..s.len() - 1].to_string()
@@ -1461,12 +1478,12 @@ fn import_end(s: &ImportSpec) -> Pos {
     }
 }
 
+/// `setPos`: every position of the spec, set or not.
 fn set_import_pos(s: &mut ImportSpec, pos: Pos) {
     if let Some(n) = &mut s.name {
         n.name_pos = pos;
     }
     s.path.value_pos = pos;
-    if s.end_pos.is_valid() {
-        s.end_pos = pos;
-    }
+    s.path.value_end = pos;
+    s.end_pos = pos;
 }
