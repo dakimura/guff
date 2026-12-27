@@ -189,7 +189,7 @@ impl ModMetaSession {
         include_tests: bool,
     ) -> Result<BuildPackage, guff_build::BuildError> {
         if !cache_enabled() || (!key.standard && key.module_version.is_empty()) {
-            return ctxt.import_dir_with(dir, include_tests);
+            return ctxt.scan_dir(dir, include_tests);
         }
 
         if let Some(meta) = self.lookup(key) {
@@ -206,7 +206,7 @@ impl ModMetaSession {
         // Immutable modules are never list roots, so tests are never needed.
         // Always scan without tests so the cached blob stays lean and matches
         // what dep walks ask for.
-        let pkg = ctxt.import_dir_with(dir, false)?;
+        let pkg = ctxt.scan_dir(dir, false)?;
         // The entry has no room for what is wrong with a package.
         if pkg.invalid_go_files.is_empty() {
             self.insert(key, CachedPkgMeta::from_build(&pkg));

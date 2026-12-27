@@ -954,3 +954,61 @@ fn main_packages_list_the_linkers_implicit_deps() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+/// `golang.org/x/net/http/httpguts` is `vendor/golang.org/…` to `net/http`
+/// and the module's own package to everyone else, in one listing, whichever
+/// of the two importers is listed first.
+#[test]
+fn std_and_module_importers_resolve_the_same_path_apart() {
+    const PATH: &str = "golang.org/x/net/http/httpguts";
+    // `near`: the root imports it before `net/http` is listed.
+    // `far`: a package two imports down does, after `net/http` was.
+    for near in [true, false] {
+        let tmp = std::env::temp_dir().join(format!(
+            "guff-golist-stdvendor-{}-{}",
+            std::process::id(),
+            unique_suffix()
+        ));
+        let main = tmp.join("main");
+        let cache = tmp.join("modcache");
+        write(
+            &main.join("go.mod"),
+            "module example.com/app\n\ngo 1.22\n\nrequire golang.org/x/net v0.1.0\n",
+        );
+        let importer = if near { "main.go" } else { "a/b/b.go" };
+        write(
+            &main.join("main.go"),
+            &format!(
+                "package main\n\nimport (\n\t_ \"net/http\"\n\t_ \"{}\"\n)\n\nfunc main() {{}}\n",
+                if near { PATH } else { "example.com/app/a" }
+            ),
+        );
+        if !near {
+            write(&main.join("a/a.go"), "package a\n\nimport _ \"example.com/app/a/b\"\n");
+            write(&main.join(importer), &format!("package b\n\nimport _ \"{PATH}\"\n"));
+        }
+        let lib = cache.join("golang.org/x/net@v0.1.0");
+        write(&lib.join("go.mod"), "module golang.org/x/net\n\ngo 1.22\n");
+        write(&lib.join("http/httpguts/g.go"), "package httpguts\n");
+
+        let cfg = ListConfig {
+            dir: main.clone(),
+            need_deps: true,
+            gomodcache: Some(cache),
+            ..ListConfig::default()
+        };
+        let resp = list_packages(&cfg, &[".".to_string()]).expect("list");
+        let import_of = |id: &str| {
+            let pkg = resp.packages.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("no {id}"));
+            pkg.imports.iter().find(|(path, _)| path == PATH).map(|(_, id)| id.clone())
+        };
+        let ours = if near { "example.com/app" } else { "example.com/app/a/b" };
+        assert_eq!(import_of(ours).as_deref(), Some(PATH), "near={near}");
+        assert_eq!(import_of("net/http"), Some(format!("vendor/{PATH}")), "near={near}");
+        let dir_of = |id: &str| resp.packages.iter().find(|p| p.id == id).unwrap().dir.clone();
+        assert_eq!(dir_of(PATH), lib.join("http/httpguts"));
+        assert!(dir_of(&format!("vendor/{PATH}")).ends_with(format!("src/vendor/{PATH}")));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

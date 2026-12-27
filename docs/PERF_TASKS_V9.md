@@ -4665,6 +4665,30 @@ prometheus の CPU と wall は、instructions の差から見て揺れの範囲
 
 **ついでに上流に揃えた形**: ヘッダが改行の無い最終行にあって `\r` で終わるファイルを、保持バイトの版だけが「生成」と判定していました。golangci-lint 2.16.0 は「生成ではない」とします（ST1016 で確認）。prefix と suffix の間が UTF-8 でないヘッダは、上流のソースと同じく「生成」にしました。こちらは上流でも guff でも型エラーになるので、出力では確かめられません。
 
+### V9-130 — native lister が、import path の解決と go.mod の読み取りを繰り返さない（**完了 / 2026-12-27。datadog-agent の repo config・cold で wall −16%・instructions −16%、loki は instructions −7%**）
+
+パッケージ一覧（native list）は、一覧キャッシュに当たらない run の最初に必ず走ります。datadog-agent（`go.work` に 190 モジュール）では 3.2s かかり、うち約 2.0s は 1 スレッドで進む fan-out でした。profile で見つかった無駄は 2 つです。
+
+- **`resolve_import`（CPU 1.97s）**: import 1 本ごとに、全モジュールの `require` と `replace` を先頭から走査していました。同じ path を importer の数だけ解決し直します。答えは path と「import 元が GOROOT か」だけで決まるので、一覧 1 回の間だけ覚える `Resolver` を挟みました。失敗は覚えません。
+- **`fill_roots`（CPU 1.05s、うち go.mod のパース 0.79s）**: package ごとに、GOROOT・GOPATH・自分のディレクトリの symlink を解決し、モジュールの go.mod を読み直していました。lister は、そこで決まる `root`・`goroot`・`import_path` を 1 つも読みません。省いた入口 `Context::scan_dir` を足して、lister だけがそちらを使います。
+
+`starts_directive` が呼ばれるたびに文字列を 2 本作っていたのも、`strip_prefix` にしました。
+
+**実測**（release 2 本を交互に、キャッシュは毎回空。misspell だけの行は datadog-agent 3 回・他 2 回、repo config の行は各 3 回のうち後の 2 回。括弧の無い値は範囲の中ほど）:
+
+| repo・設定 | native list | instructions | wall |
+|---|---|---|---|
+| datadog-agent・misspell だけ | 3.15s → 1.18s | 164.0G → 119.9G（−27%） | 7.05s → 5.1s |
+| datadog-agent・repo config | 3.28s → 1.35s | 273.2G → 229.4G（−16%） | 10.2s → 8.6s |
+| loki・repo config | 0.97〜1.27s → 0.77s | 162.8G → 151.0G（−7%） | 4.1〜4.5s → 3.9s |
+| prometheus・misspell だけ | 0.25s → 0.20s（2 回目） | 43.5G → 41.6G（−4%） | 1.19s → 1.15s |
+
+peak RSS の差は ±3% 以内で、向きも揃いません（揺れの範囲）。一覧キャッシュに当たる run には効きません。
+
+**同一性**: `list_packages` の応答を `Debug` で全部書き出し、corpus 127 repo × テスト有無（延べ 32.5 万 package、bail の文言も含む）で main と一致しました。datadog-agent と loki の repo config の指摘も一致しています。テストは、同じ path を GOROOT とモジュールの両方が import する形（`from_standard` を鍵から外すと落ちる）、`go.work` で版の違う `require`・入れ子の module path・module の `replace`、`scan_dir` と `import_dir_with` の一致を足しました。
+
+**次の候補**: datadog-agent の CPU の約 5%（0.6s）が `guff_constant::ops::binary_op` の `memmove` です（`const_decl` 経由）。長い文字列定数を `+` でつなぐ宣言で、足すたびに左辺を丸ごと写しているように見えます（未確認）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

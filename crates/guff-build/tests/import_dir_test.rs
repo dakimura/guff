@@ -37,6 +37,21 @@ fn import_dir_with_skips_tests_without_opening() {
     assert!(pkg.test_imports.is_empty());
 }
 
+/// `scan_dir` reads the same files; it only leaves out who owns them.
+#[test]
+fn scan_dir_is_import_dir_without_the_owner() {
+    for dir in ["simple", "module/pkg/sub"] {
+        for include_tests in [true, false] {
+            let mut want = ctx("linux").import_dir_with(testdata(dir), include_tests).unwrap();
+            assert_ne!((want.import_path.as_str(), want.root.as_str()), (".", ""), "{dir}");
+            want.import_path = ".".into();
+            want.root = String::new();
+            want.goroot = false;
+            assert_eq!(ctx("linux").scan_dir(testdata(dir), include_tests).unwrap(), want, "{dir}");
+        }
+    }
+}
+
 #[test]
 fn import_dir_ignores_linux_file_on_darwin() {
     let dir = testdata("simple");

@@ -45,6 +45,26 @@ impl Context {
         Ok(pkg)
     }
 
+    /// [`Context::import_dir_with`] for a caller that knows which module the
+    /// directory belongs to: `import_path` stays `"."`, and `root` and
+    /// `goroot` are left unset.
+    ///
+    /// Finding them resolves the links of GOROOT, GOPATH and the directory,
+    /// and parses the module's go.mod, once per package.
+    pub fn scan_dir(
+        &self,
+        dir: impl AsRef<Path>,
+        include_tests: bool,
+    ) -> Result<Package, BuildError> {
+        let mut pkg = Package {
+            dir: abs_or_canonicalize(dir.as_ref())?,
+            import_path: ".".to_string(),
+            ..Package::default()
+        };
+        self.load_package_files(&mut pkg, include_tests)?;
+        Ok(pkg)
+    }
+
     /// Classifies `.go` files in `pkg.dir` into [`Package`] file lists.
     pub(crate) fn load_package_files(
         &self,
