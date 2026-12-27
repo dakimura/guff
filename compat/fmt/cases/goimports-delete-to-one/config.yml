@@ -1,0 +1,6 @@
+# DeleteNamedImport: when one import is left, the comments of the deleted one go
+# and the remaining documentation moves up to the paren.
+version: "2"
+formatters:
+  enable:
+    - goimports

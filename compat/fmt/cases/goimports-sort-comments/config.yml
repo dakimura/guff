@@ -1,0 +1,7 @@
+# sortSpecs moves every comment to the end of the import it follows, so a
+# doc comment above an import is printed behind the one before it; the comment
+# after `(` stays.
+version: "2"
+formatters:
+  enable:
+    - goimports

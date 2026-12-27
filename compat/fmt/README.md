@@ -105,6 +105,16 @@ loop stopped at the tab and left the newline behind.
 after, on the *same* 10 residual diffs out of 5,608 GOROOT files — every corpus
 on disk is already correctly grouped, so neither path is ever entered.
 
+## The `goimports-*` comment cases
+
+goimports moves an import by giving it another position, and a comment follows
+only as far as its own position is moved. Where one ends up is therefore a
+result of arithmetic, and often looks odd (`goimports-add-to-none` leaves
+`)        // F doc`). Each case pins one operation: sorting, merging, dedup,
+deleting, adding, and the blank lines between groups.
+`goimports-sorted-then-comment`, `-paren-comment` and `-line-directive` have
+imports that look finished, which is where a shortcut goes wrong.
+
 ## The `twice-*` cases
 
 go/printer is not idempotent, so how often a tool formats a file shows in the

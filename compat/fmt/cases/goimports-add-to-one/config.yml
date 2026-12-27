@@ -1,0 +1,6 @@
+# AddNamedImport to a lone import: it goes behind the trailing comment, and the
+# documentation above stays above the block.
+version: "2"
+formatters:
+  enable:
+    - goimports

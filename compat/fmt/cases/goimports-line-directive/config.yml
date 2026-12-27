@@ -1,0 +1,6 @@
+# A `//line` among the imports: lines are the adjusted ones when goimports looks
+# for the comments to move, so the sorted import below it goes above.
+version: "2"
+formatters:
+  enable:
+    - goimports

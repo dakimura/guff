@@ -1,0 +1,6 @@
+# mergeImports: the comments of merged declarations stay where they were, which
+# after the merge may be behind the block.
+version: "2"
+formatters:
+  enable:
+    - goimports

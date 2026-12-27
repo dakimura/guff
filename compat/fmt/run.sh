@@ -83,6 +83,14 @@ echo "  mode:     $MODE"
 echo "  results:  $RUN_DIR"
 echo
 
+# goimports hands a file it cannot answer to the `goimports` on PATH. A
+# developer has one and CI has none, so with it this gate would pass on a case
+# that fails in CI. Put one that always fails in front of it.
+mkdir -p "$RUN_DIR/bin"
+printf '#!/bin/sh\nexit 1\n' >"$RUN_DIR/bin/goimports"
+chmod +x "$RUN_DIR/bin/goimports"
+export PATH="$RUN_DIR/bin:$PATH"
+
 FAILED=0
 SELECTED=0
 UNCHANGED=0

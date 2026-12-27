@@ -16,6 +16,7 @@ pub mod doc;
 pub mod errors;
 pub mod filter;
 pub mod format;
+pub mod gosort;
 pub mod import;
 pub mod parser;
 pub mod parser_interface;

@@ -1,0 +1,6 @@
+# DeleteNamedImport: with two or more imports left, the comments of a deleted one
+# stay behind. The hole is closed unless a blank line precedes it.
+version: "2"
+formatters:
+  enable:
+    - goimports

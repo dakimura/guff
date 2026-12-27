@@ -24,7 +24,9 @@ use sha2::{Digest, Sha256};
 /// v2: lines come from the anchored diff (`crate::godiff`), not Myers.
 /// v3: gci formats the files whose imports it leaves alone.
 /// v4: goimports, gci and gofumpt format as many times as upstream does.
-pub const FMT_CHECK_SCHEMA: &str = "v4";
+/// v5: goimports moves import comments as upstream does.
+/// v6: goimports answers more files when there is no binary to ask.
+pub const FMT_CHECK_SCHEMA: &str = "v6";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";

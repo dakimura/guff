@@ -182,9 +182,9 @@ pub fn format_shared(
     out.goimports = match goimports_plan {
         None | Some(goimports::ParsedOutcome::NeedsResolver) => None,
         Some(goimports::ParsedOutcome::Gofmt) => twice.clone(),
-        Some(goimports::ParsedOutcome::Rewritten(dist)) => {
-            timing::timed(Stage::Goimports, || gofmt_twice(&dist).ok())
-        }
+        Some(goimports::ParsedOutcome::Rewrite(fixes)) => goimports.and_then(|o| {
+            timing::timed(Stage::Goimports, || goimports::rewrite(src, &fixes, o))
+        }),
     };
     out.gci = match gci_plan {
         None => None,
@@ -200,8 +200,8 @@ pub fn format_shared(
     Some(out)
 }
 
-/// `gofmt(gofmt(src))`, what goimports and gci answer for the source they have
-/// rewritten.
+/// `gofmt(gofmt(src))`, what gci answers for the source it has rewritten and
+/// goimports for one it has nothing to do to but format.
 ///
 /// Neither upstream stops at its own print. `x/tools/internal/imports`'
 /// `formatFile` prints the tree and hands the text to `format.Source`; gci's
