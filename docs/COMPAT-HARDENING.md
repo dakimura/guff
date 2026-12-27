@@ -41438,3 +41438,15 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **残差（ヘッダー、131 通り）**: 115 通りは変更前から `go list` に任せても同じ（コンパイラの文言の `typecheck` が 1 件欠ける・`other declaration of` の行が無い・`package _` を型の要る linter でもエラーにしない・Go ファイルが 1 つも残らないパッケージのエラーを上流は `typecheck` か exit 7 にする、など）。残り 16 通りは不正な `#cgo` 行を lister が見ないもの。
 - **鍵の残差**: `go list` に任せる構成では、サブディレクトリから `...` を渡したときの cwd の外と、go.work の別モジュールを import path で指すパターン（`example.com/y/...`）が鍵に入らず、足したパッケージが出ない（この変更の前から）。`ignore` されたディレクトリに、`require` したモジュールと同じ import path のパッケージを後から作った場合も気付かない（`go` では曖昧な import のエラー）。build 制約で全ファイルが外れたディレクトリは native の一覧に載らないので、制約を消しても、ファイルの増減があるまで気付かない。`go list` に任せた一覧は、エラーが無ければ import を足しても古いまま（`run a.go` など）。`replace => ../x` の先の import の編集も同じ（どれもこの変更の前から。セルフレビューでコードを読んで見つけた）。
 - **その他の残差**: root でない依存先の、壊れたテストファイルのヘッダーは見ない（`go list` は依存先のエラーにする）。
+
+### 2026-12-27 — cgo パッケージを編集しても、2 回目以降の実行が編集前のコードを解析していた
+- **症状**: `import "C"` のあるパッケージは、一度 lint すると、次からは編集が反映されなかった。足した指摘が出ず、直した指摘が残り、cgo の失敗を直しても `typecheck` が出続ける。`GUFF_CACHE` を消すまで直らない。
+- **原因**: cgo パッケージの `CompiledGoFiles` は 2 本目の `go list -compiled -test` で取り、答えをキャッシュする。その照合は「載っているファイルが存在するか」だけだった。cgo が古いソースから作ったファイルは編集後も GOCACHE に残るので、必ず一致する。
+- **修正**: 答えと一緒に、パッケージのディレクトリにある `go/build` の対象ファイル（`.go`・`.c`・`.h`・`.s`・`.swig` など）の大きさ・時刻・内容のハッシュを記録して照合する。時刻だけが動いたファイルは内容で比べる。記録は `go list` を起動する前に取るので、取得中の編集も次の実行で気付く。module cache と GOROOT は issue cache と同じ述語（`immutable.rs`）で省く。
+- **鍵**: import path とディレクトリの組を入れた（`replace`・go.work・`vendor/` の付け替え）。`CC`・`CGO_*`・`PKG_CONFIG*` と `go env -w` のファイルも入れた。
+- **失敗した答えは保存しない**: cgo が失敗したパッケージ（自分のものは test variant も）と、それを import するパッケージは、`CompiledGoFiles` が空で返る。直るきっかけは C ライブラリのインストールのように記録の外にあり得る。上流も毎回 `go list` を呼ぶ。
+- **測定**: 編集の形 20 種 × native／`GUFF_NATIVE_LIST=off` の 40 通りで、編集後の warm・その次の warm・空のキャッシュの cold を比べた。食い違いは 25 → 0。無編集と時刻だけの変更は hit のまま。
+- **測定（OSS）**: cgo を使う OSS 19 repo を、変更前後のバイナリで cold・warm・warm と走らせた（errcheck・staticcheck）。指摘は全 repo で前後同じ。16 repo は hit のままで、warm の時間は揺れの範囲。答えが保存されなくなったのは、手元で cgo が失敗する kubevirt（libvirt が無い）・milvus・datadog-agent（ビルドで作るヘッダーがまだ無い）の 3 つで、warm が 0.4〜0.9 秒ほど伸びた。
+- **テスト**: `crates/guff-lint/tests/cache_cgo_edits_test.rs`（e2e）と `golist.rs` の単体テスト 3 本。golden は cold しか測らないので case は無い。
+- **残差**: ディレクトリの外のヘッダー（`-I${SRCDIR}/../include`、システムのヘッダー）の変更には気付かない。`go build` 自身のキャッシュも追跡しないので、上流も同じ。C コンパイラを同じ `CC` のまま入れ替えた場合も気付かない（こちらは `go` は気付く）。`GUFF_NATIVE_LIST=off` で、cgo パッケージの依存先に解決できない import を足した場合は、`go list` の答えのキャッシュが古いままなので文言が違う（鍵の残差、前の項）。
+- **別の欠陥（未着手、以前から）**: `//go:embed` の対象が無いパッケージの `typecheck` が、2 回目の実行で消える（代わりに他の linter の指摘が出る。上流は毎回 `typecheck` だけ）。`embed` の 1 ファイルで再現し、ollama でも起きる。
