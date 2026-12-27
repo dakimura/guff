@@ -289,6 +289,80 @@ fn a_syntax_error_does_not_end_the_run() {
     assert!(stdout.contains("expected 'IDENT', found '{'"), "{stdout}");
 }
 
+/// The same when the file has no package clause to go by, or none that
+/// parses, next to a good one or not. Such a file vanished from the run, and
+/// so did its package if it had no other.
+#[test]
+fn a_file_without_a_readable_header_is_reported() {
+    let headers = [
+        ("pakage p\n", "1:1: expected 'package', found pakage"),
+        ("<<<<<<< HEAD\npackage p\n", "1:1: expected 'package', found '<<'"),
+        ("", "1:1: expected 'package', found 'EOF'"),
+        ("package p\n\nimport (\n\t\"fmt\"\n<<<<<<< HEAD\n)\n", "5:1: missing import path"),
+    ];
+    for (text, want) in headers {
+        for (name, good, args) in [
+            ("b/a.go", false, &[][..]),
+            ("b/a.go", true, &[]),
+            ("b/z.go", true, &[]),
+            ("b/z_test.go", true, &[]),
+            // `go list` reads the tests to leave them out.
+            ("b/z_test.go", true, &["--tests=false"]),
+        ] {
+            let m = Module::new(&[("go.mod", GO_MOD), ("a.go", BAD), (name, text)]);
+            if good {
+                m.write("b/ok.go", BAD);
+            }
+            m.check(args, 1, "");
+            let out = m.run(args);
+            let stdout = String::from_utf8_lossy(&out.stdout).replace('\\', "/");
+            assert!(stdout.contains(&format!("{name}:{want}")), "{text:?} {name} {args:?}\n{stdout}");
+        }
+    }
+}
+
+/// `go list` answers for such a package, and its error quotes the file: an
+/// answer kept under the file names alone would outlive the next edit.
+#[test]
+fn an_edit_of_a_broken_header_is_seen() {
+    let m = Module::new(&[("go.mod", GO_MOD), ("a.go", BAD), ("b/a.go", "pakage p\n"), ("b/ok.go", BAD)]);
+    let shows = |what: &str| {
+        let out = m.run(&[]);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(stdout.contains(what) && stdout.contains("(typecheck)"), "{what}\n{stdout}");
+    };
+    shows("a.go:1:1: expected 'package', found pakage");
+    m.write("b/a.go", "// Moved.\npackag p\n");
+    shows("a.go:2:1: expected 'package', found packag");
+    m.write("b/a.go", "package p\n");
+    m.check(&[], 1, "a b/ok");
+    m.write("b/a.go", "package p\n\nimport (\n");
+    m.check(&[], 1, "");
+    shows("a.go");
+}
+
+/// On the second run the linted files come from the cache, which has no
+/// `typecheck` issues: a package with a broken file next to a good one was
+/// clean then, or failed the run if a formatter was on.
+#[test]
+fn a_syntax_error_is_still_there_on_the_second_run() {
+    let m = Module::new(&[("go.mod", GO_MOD), ("a.go", BAD), ("b/a.go", BROKEN), ("b/ok.go", BAD)]);
+    for config in [
+        "linters: {default: none, enable: [misspell]}\n",
+        "linters: {default: none}\nformatters: {enable: [gofmt]}\n",
+        "linters: {default: none, enable: [misspell, revive]}\nformatters: {enable: [gofmt]}\n",
+        "linters: {default: none, enable: [errcheck]}\n",
+    ] {
+        m.write(".golangci.yml", &format!("version: \"2\"\n{config}"));
+        for pass in 0..3 {
+            let out = m.run(&[]);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(stdout.contains("expected 'IDENT', found '{' (typecheck)"), "{config} {pass}\n{stdout}");
+            assert_eq!(out.status.code(), Some(1), "{config} {pass}\n{stdout}");
+        }
+    }
+}
+
 /// A directory with two package names vanished from the run.
 #[test]
 fn two_packages_in_a_directory_are_reported() {

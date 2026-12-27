@@ -822,8 +822,14 @@ pub(crate) fn run_linters_on_graph(
                     // (`unfiltered_issues`), so a hit would drop it and print
                     // the other linters' findings instead (issue #332). Such a
                     // root is checked again; a package that does not compile
-                    // is a passing state.
-                    Some(diags) if diags.ill_typed == Some(true) && compile_errors => Part::Miss,
+                    // is a passing state. Syntax errors are `typecheck`
+                    // issues whatever the linters load.
+                    Some(diags)
+                        if diags.ill_typed == Some(true)
+                            && (compile_errors || diags.unparsed != Some(false)) =>
+                    {
+                        Part::Miss
+                    }
                     Some(diags) => Part::Hit(diags),
                     None => Part::Miss,
                 }

@@ -353,13 +353,14 @@ fn listing_signature(content: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(&content[..guff_build::go_source::leading_comments_len(content)]);
     match guff_build::go_source::parse_go_file_info(content) {
-        Ok(info) => {
+        // One with an error in it is digested whole, too.
+        Ok(info) if guff_build::go_source::header_is_plain(content) => {
             h.update(format!("\0{}\0{}\0{:?}", info.package_name, info.imports_c, info.imports).as_bytes());
             if info.imports.iter().any(|i| i == "embed") {
                 h.update(format!("\0{:?}", guff_build::parse_go_embeds(content)).as_bytes());
             }
         }
-        Err(_) => {
+        _ => {
             h.update(b"\0unparsed\0");
             h.update(content);
         }

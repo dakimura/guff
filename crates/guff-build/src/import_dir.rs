@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::context::Context;
 use crate::embed::parse_go_embeds;
-use crate::go_source::parse_go_file_info;
+use crate::go_source::{header_is_plain, parse_go_file_info, rest_after_plain_header};
 use crate::package::{
     BuildError, Directive, EmbedPattern, MultiplePackageError, NoGoError, Package,
 };
@@ -69,7 +69,14 @@ impl Context {
 
         let entries = fs::read_dir(&pkg.dir)?;
         let mut names: Vec<String> = entries
-            .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                // A directory can be called `x.go`, and so can a link to one.
+                let is_dir = name.ends_with(".go")
+                    && e.file_type().is_ok_and(|t| t.is_dir() || (t.is_symlink() && e.path().is_dir()));
+                (!is_dir).then_some(name)
+            })
             .collect();
         names.sort();
 
@@ -96,13 +103,22 @@ impl Context {
             // reads dominate listing of GOMODCACHE (C-3c). 64 KiB covers large
             // leading block comments (e.g. math/big/natdiv.go places `package`
             // past 24 KiB) while still avoiding a full read of huge std files.
-            let content = match read_go_header(&path) {
+            let mut content = match read_go_header(&path) {
                 Ok(c) => c,
                 Err(e) => {
                     pkg.invalid_go_files.push(name);
                     return Err(BuildError::Io(e));
                 }
             };
+
+            // A header can be longer still: the preamble of `import "C"` in
+            // libvirt's generated files, the comment of cmd/go's alldocs.go.
+            // `import` may be cut in two, so a few bytes must be left over.
+            if content.len() as u64 == GO_HEADER_BYTES
+                && rest_after_plain_header(&content).is_none_or(|rest| rest.len() < "import ".len())
+            {
+                content = fs::read(&path)?;
+            }
 
             let matched = match self.match_file(&name, &content) {
                 Ok(m) => m,
@@ -117,6 +133,7 @@ impl Context {
                 continue;
             }
 
+            let plain = header_is_plain(&content);
             let mut info = match parse_go_file_info(&content) {
                 Ok(i) => i,
                 Err(_) => {
@@ -125,16 +142,22 @@ impl Context {
                 }
             };
 
+            let is_test = name.ends_with("_test.go");
+            // `badGoFile`: the file stays in its list, and the package has an
+            // error. The second is `use of cgo in test … not supported`.
+            if !plain || (is_test && info.imports_c) {
+                pkg.invalid_go_files.push(name.clone());
+            }
+
             if info.package_name == "documentation" {
                 pkg.ignored_go_files.push(name);
                 continue;
             }
 
-            let is_test = name.ends_with("_test.go");
             let mut pkg_name = info.package_name.clone();
             let is_xtest = is_test && pkg_name.ends_with("_test") && pkg.name != pkg_name;
             if is_xtest {
-                pkg_name = pkg_name.trim_end_matches("_test").to_string();
+                pkg_name.truncate(pkg_name.len() - "_test".len());
             }
 
             if pkg.name.is_empty() {
@@ -157,8 +180,8 @@ impl Context {
             // without the import contributes no pattern and `go list` stays
             // silent about it (the compiler is what rejects that program).
             // A header read that stopped short of `GO_HEADER_BYTES` holds the
-            // whole file.
-            let whole_file = (content.len() as u64) < GO_HEADER_BYTES;
+            // whole file, and so does one that had to go past it.
+            let whole_file = content.len() as u64 != GO_HEADER_BYTES;
             let file_embeds = if info.imports.iter().any(|imp| imp == "embed") {
                 if whole_file {
                     parse_go_embeds(&content)
@@ -246,6 +269,12 @@ impl Context {
             && pkg.test_go_files.is_empty()
             && pkg.xtest_go_files.is_empty()
         {
+            if !pkg.invalid_go_files.is_empty() {
+                return Err(BuildError::InvalidGoFiles(
+                    pkg.dir.clone(),
+                    std::mem::take(&mut pkg.invalid_go_files),
+                ));
+            }
             return Err(BuildError::NoGo(NoGoError {
                 dir: pkg.dir.clone(),
             }));

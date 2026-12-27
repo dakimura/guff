@@ -74,9 +74,10 @@ pub enum BailReason {
     /// all Go files in <dir>` — what golangci-lint ends the run on (exit 5)
     /// or logs (exit 7) — so it is left to `go list`.
     NoGoFilesInNamedDir,
-    /// A matched directory that is no package, though it has Go files:
-    /// `found packages a (x.go) and b (y.go) in <dir>`. `go list -e` lists it
-    /// with that as its `Error`, and golangci-lint reports it (`typecheck`).
+    /// A directory `go/build` finds an error in: `found packages a (x.go) and
+    /// b (y.go) in <dir>`, or a file whose package clause or imports do not
+    /// parse. `go list -e` lists it with that as its `Error`, and golangci-lint
+    /// reports it (`typecheck`).
     PackageError,
     /// Filesystem / parse error while listing.
     Io,

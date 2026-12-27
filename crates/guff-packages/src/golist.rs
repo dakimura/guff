@@ -989,7 +989,9 @@ fn load_or_invoke_go(
     };
     let exec = t_exec.elapsed();
     let t_store = std::time::Instant::now();
-    store_golist_cache(cfg, patterns, args, &stdout);
+    if !reports_local_error(&stdout) {
+        store_golist_cache(cfg, patterns, args, &stdout);
+    }
     if detail {
         eprintln!(
             "guff:     golist subprocess {:.2}s ({} bytes), cache store {:.2}s",
@@ -1064,7 +1066,7 @@ fn adhoc_error_entry(err: &GoListError) -> Option<String> {
 
 /// Bump when the key composition changes so stale entries under the old hash
 /// space are never looked up (they just rot and get cleaned eventually).
-const GOLIST_CACHE_VERSION: &str = "golist-v2";
+const GOLIST_CACHE_VERSION: &str = "golist-v3";
 
 fn golist_cache_enabled(cfg: &Config) -> bool {
     if cfg.disable_cache {
@@ -1701,6 +1703,26 @@ fn store_golist_cache(cfg: &Config, patterns: &[String], args: &[String], stdout
     if std::fs::write(&tmp, stdout).is_ok() {
         let _ = std::fs::rename(&tmp, &path);
     }
+}
+
+/// Whether a package of the user's own has an error in a `go list` answer.
+///
+/// Such an answer is not cached. The error quotes the package's files (`b/b.go:
+/// 1:1: expected 'package', found pakage`), and the key has only their names,
+/// so the next edit would be answered with the old error. What is missing
+/// altogether (no `Dir`) is go.mod's matter, which the key has.
+fn reports_local_error(stdout: &str) -> bool {
+    serde_json::Deserializer::from_str(stdout)
+        .into_iter::<JsonPackage>()
+        .map_while(Result::ok)
+        .any(|p| {
+            p.error.is_some()
+                && !p.dir.is_empty()
+                && !p.standard
+                && p.module.as_ref().is_none_or(|m| {
+                    m.main || m.replace.as_ref().is_some_and(|r| r.version.is_none())
+                })
+        })
 }
 
 /// Returns false when any non-empty Export path in the cached stdout is missing

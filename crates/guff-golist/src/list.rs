@@ -251,31 +251,15 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                 };
                 // Test files are only attached to `P [P.test]` for pattern roots.
                 let include_tests = cfg.tests && *is_root;
-                let mut result = modmeta_session.import_dir(&ctxt, dir, &key, include_tests);
-                // `go list` without `-test` still lists a matched directory
-                // whose only buildable files are `*_test.go` — as a package
-                // with no GoFiles and no error (go/build's NoGoError counts
-                // test files too). The scan above skipped tests unopened, so
-                // it called such a directory empty and the root vanished
-                // (caddy's `caddytest/integration` under `tests: false`).
-                // Rescan with tests only for that case: the test files must
-                // still pass the build constraints, and nothing but the
-                // package's existence is used — `cfg.tests` is off, so no
-                // test variant is built from them.
-                if *is_root
-                    && !include_tests
-                    && matches!(result, Err(guff_build::BuildError::NoGo(_)))
-                {
-                    if let Ok(mut p) = ctxt.import_dir_with(dir, true) {
-                        p.test_go_files.clear();
-                        p.xtest_go_files.clear();
-                        p.test_imports.clear();
-                        p.xtest_imports.clear();
-                        p.test_embed_patterns.clear();
-                        p.xtest_embed_patterns.clear();
-                        result = Ok(p);
-                    }
-                }
+                let result = if *is_root && !cfg.tests {
+                    // `go list` without `-test` reads the test files all the
+                    // same: one that is broken is the package's error, and a
+                    // directory with nothing else is a package without
+                    // GoFiles (caddy's `caddytest/integration`).
+                    ctxt.import_dir_with(dir, true).map(without_tests)
+                } else {
+                    modmeta_session.import_dir(&ctxt, dir, &key, include_tests)
+                };
                 // Only roots are compiled where it shows: a dependency's
                 // compile error is compiler text on the importer's
                 // `could not import`, which guff does not phrase.
@@ -301,22 +285,22 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                     // buildable files (build tags / empty) are not roots.
                     // A directory named outright is: `go list -e` lists it
                     // with the error, which only `go list` words.
+                    if is_root && named_dirs.contains(&dir) {
+                        return Err(Bail::new(
+                            BailReason::NoGoFilesInNamedDir,
+                            format!("{}: {e}", dir.display()),
+                        ));
+                    }
+                    // `MatchDirs` leaves out only what has no Go file. Any
+                    // other error (`found packages a and b`) is reported on
+                    // the package, or on what imports it.
+                    if !matches!(e, guff_build::BuildError::NoGo(_)) {
+                        return Err(Bail::new(
+                            BailReason::PackageError,
+                            format!("{}: {e}", dir.display()),
+                        ));
+                    }
                     if is_root {
-                        if named_dirs.contains(&dir) {
-                            return Err(Bail::new(
-                                BailReason::NoGoFilesInNamedDir,
-                                format!("{}: {e}", dir.display()),
-                            ));
-                        }
-                        // `MatchDirs` leaves out only what has no Go file. Any
-                        // other error (`found packages a and b`) is reported
-                        // on the package, in `go list`'s words.
-                        if !matches!(e, guff_build::BuildError::NoGo(_)) {
-                            return Err(Bail::new(
-                                BailReason::PackageError,
-                                format!("{}: {e}", dir.display()),
-                            ));
-                        }
                         continue;
                     }
                     packages.insert(
@@ -345,6 +329,13 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                     continue;
                 }
             };
+
+            if !build_pkg.invalid_go_files.is_empty() {
+                return Err(Bail::new(
+                    BailReason::PackageError,
+                    format!("{}: {}", dir.display(), build_pkg.invalid_go_files.join(" ")),
+                ));
+            }
 
             // ... rest of package processing continues below via helper
             process_listed_package(
@@ -456,6 +447,20 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         );
     }
     Ok(response)
+}
+
+/// `pkg` as `go list` without `-test` has it.
+fn without_tests(mut pkg: guff_build::Package) -> guff_build::Package {
+    for name in pkg.test_go_files.drain(..).chain(pkg.xtest_go_files.drain(..)) {
+        guff_build::source_stash::discard(&pkg.dir.join(name));
+    }
+    pkg.test_imports.clear();
+    pkg.xtest_imports.clear();
+    pkg.test_embed_patterns.clear();
+    pkg.xtest_embed_patterns.clear();
+    pkg.test_debug_directives.clear();
+    pkg.xtest_debug_directives.clear();
+    pkg
 }
 
 /// `LinkerDeps` in cmd/go's load/pkg.go: the packages the linker adds to

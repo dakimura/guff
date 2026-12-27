@@ -161,6 +161,12 @@ fn take(path: &Path) -> Option<Vec<u8>> {
     Some(Arc::try_unwrap(bytes).unwrap_or_else(|shared| (*shared).clone()))
 }
 
+/// Drop the stashed bytes of `path`, a file the listing looked at but does not
+/// list.
+pub fn discard(path: &Path) {
+    drop(take(path));
+}
+
 /// `f` applied to the stashed bytes of `path`, leaving them for the reader
 /// that takes them; `None` when nothing is stashed.
 ///
