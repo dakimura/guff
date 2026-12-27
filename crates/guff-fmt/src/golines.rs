@@ -118,7 +118,7 @@ impl Formatter for Golines {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        // See the note in `swaggo.rs`: a spawn failure is about the binary, and
+        // A spawn failure is about the binary, not the source file, and
         // naming the source file here made "golines is not installed" look like
         // a missing input.
         let mut child = cmd.spawn().map_err(|e| FormatError::Io {

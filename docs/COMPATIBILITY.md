@@ -169,7 +169,7 @@ Used by `guff fmt` and by `guff run` for formatter findings.
 | goimports | ✅ | Native, with `local-prefixes`. A file whose missing import has to be searched for in the module cache falls back to the system `goimports`. |
 | gci | ✅ | Native. `sections`, `custom-order`, `no-lex-order`, `no-inline-comments`, `no-prefix-comments`. |
 | golines | ✅ | Runs the `golines` binary. `max-len`, `tab-len`, `shorten-comments`, `reformat-tags`, `chain-split-dots`. |
-| swaggo | ✅ | Runs `swag fmt`. |
+| swaggo | ✅ | Native. It ends with goimports, so the note there applies. |
 
 `GUFF_NATIVE_FMT=0` makes the native formatters use the system binaries instead.
 
