@@ -41588,3 +41588,14 @@ native lister は、パスが最も長く一致するモジュールを 1 つ選
 残り (2): `go list` の答えのキャッシュは、解決できた import の「外れた場所」を記録していない。native が `go list` に任せる構成で、後から同じパスのパッケージを手元に作っても、曖昧さに気付かない（以前から）。
 残り (3): 依存モジュールの `go_version` は今も空（2026-12-27 の残り (2)）。
 残り (4): 大文字小文字だけが違う import（`case-insensitive import collision`）は、macOS で見逃す（以前から）。
+
+### 2026-12-28 — goimports: cgo のファイルと、依存モジュールの package 名を自前で答える（V9-133）
+
+速度のための変更（`docs/PERF_TASKS_V9.md` §V9-133）だが、`goimports` の無い環境（CI など）では指摘も変わる。
+これまでは、`C.CString` のような大文字の C の名前を使うファイルと、別モジュールの package 名が絡むファイルは外部に任せ、外部が無ければ import の過不足を見ずに整列だけしていた。パスから名前の分からない import（`k8s.io/api/apps/v1` は `v1`、`dchapes-mode` は `mode`）に名前を書き足せという指摘が、上流では出て guff では落ちていた。
+
+- **測定**: corpus で自前になった 128 本は、全部 2.16.0 の `fmt --diff` と一致。依存の置き方 8 通り × 225 形の表で、main で一致していて外れたものは 0。
+- **独立レビューで見つけて直した形**: 初版は go.mod を信じすぎて、`GOWORK=off`・`go 1.27rc1` と `vendor/`・古い go.mod・go.sum の不足・`modules.txt` の不一致などで上流と違う答えを出した。どれも外部に任せる。整形キャッシュの鍵には、go.sum・`modules.txt`・依存のディレクトリの有無・作業ディレクトリが同じモジュールか、を足した。
+- **テスト**: golden `goimports-cgo-names`・`goimports-cgo-names-vendor`、fmt `goimports-cgo-exported`、`names.rs` の単体テスト、`crates/guff-lint/tests/goimports_names_test.rs`。
+
+残り: 作業ディレクトリと違うモジュールのファイルで、追加と削除が両方あると、自分のモジュールの package 名を読んで答える。上流は知らないものとして扱う（以前から。`fmt` で入れ子のモジュールを整形するときだけ）。

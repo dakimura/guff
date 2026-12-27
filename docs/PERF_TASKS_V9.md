@@ -4731,6 +4731,35 @@ opa 自身の config は gosec が無効なので、その設定での実行は�
 
 **同一性**: G602 だけを `uniq-by-line: false` で有効にした出力は、corpus 127 repo（うち docker-cli と pulumi は両側とも読み込みに失敗し、比較になっていません）と、再スライス・再帰・`append`・`len` の guard を乱数で組んだ 60 パッケージ（約 790 件）で、main とバイト単位で一致しました。上流とは、終わる大きさの形を集めた golden `gosec-g602-recursive`（16 件）で一致しています。
 
+### V9-133 — cgo のファイルと、依存モジュールの package 名を、外部の `goimports` に聞かない（**完了 / 2026-12-28。repo config で tailscale の wall 6.4s → 1.7s、teleport 12.0s → 5.9s**）
+
+V9-127 でまとめて渡すようにした後も、外部の `goimports` は起動 1 回ごとに module cache 全体を走査します。該当ファイルが 1 本でもあれば、その 1 回が run の大半を占めていました。渡す理由の多くは、走査しなくても答えの出るものでした。
+
+- **`C.CString`**: goimports は `C` を「import していないパッケージ」とみなして探します。`C` という名のパッケージは無いので必ず見つからず、上流は手元の修正だけで終えます（`lastTry`）。
+- **依存モジュールの package 名**: go.mod の `require`・`replace` か `vendor/` から、ディレクトリが決まります。上流はここで `go list -m` を使います。
+
+**直し方**（`crates/guff-fmt/src/native/goimports/names.rs`）: go.mod から依存のディレクトリを引き、package 句を読みます。cgo のファイルは、足りないものが `C` だけなら自前で答えます。**go.mod だけでは `go list -m` の答えが決まらない構成は、これまでどおり外部に任せます**: go.work、`GOWORK`・`-mod`・`-modfile` の指定、作業ディレクトリが別のモジュール、go.sum に無い版、ツリー内の `replace` 先がより新しい版を要求している、`modules.txt` と go.mod の不一致、`vendor/` がある `go 1.27rc1`、引用符やタブを使った go.mod の行。
+
+**実測**（release 2 本を交互に 2 回ずつ、`--no-cache`。開発機の module cache は 53 GB、`goimports` は x/tools v0.48.0）:
+
+| repo・設定 | wall | user | sys |
+|---|---|---|---|
+| tailscale（repo config） | 6.4s → 1.7s | 13.4s → 5.8s | 25.8s → 1.4s |
+| teleport（repo config） | 12.0s → 5.9s | 45.1s → 26.4s | 29.4s → 2.5s |
+| tailscale（goimports だけ） | 5.7s → 1.3s | 9.1s → 2.3s | 24.0s → 1.0s |
+| teleport（goimports だけ） | 10.2s → 3.1s | 20.8s → 7.7s | 29.6s → 1.7s |
+| ollama（goimports だけ） | 8.1s → 0.63s | 10.3s → 1.1s | 23.0s → 0.54s |
+| node_exporter（goimports だけ、1 回） | 5.8s → 0.42s | 7.4s → 0.33s | 22.1s → 0.59s |
+| prometheus（goimports だけ、該当ファイル無し） | 0.58s → 0.58s | 同じ | 同じ |
+
+効果は module cache の大きさで決まるので、小さい環境ではこれより小さくなります（未測定）。peak RSS は変わりません。整形キャッシュに当たる run と、`goimports` を入れていない環境の時間も変わりません。
+
+**corpus 127 repo**（goimports だけの config）: 外部に渡すファイルは 571 → 443 本。13 repo（buildah・cosmos-sdk・dubbo-go・harness・lima・node_exporter・ollama・rclone・skopeo・tailscale・telegraf・teleport・trivy）で 0 本になりました。
+
+**上流との一致**: 自前で答えるようになった 128 本を 1 本ずつ 2.16.0 の `fmt --diff` と比べ、全部一致しました。依存の置き方 8 通り × import の形 225 通りでは、`goimports` のある環境で main から悪くなったものは 0、無い環境で上流と一致する数は 814 → 1,098 です。**`goimports` が無い環境では指摘が増えます**: buildah 3・telegraf 6・skopeo 1・trivy 1 件（どれも上流が出す、名前の書き足し）。
+
+**残り**: argo-cd（11 本）は、dot import した変数（`X.Group`）が未解決の参照に見えるため、まだ外部に渡ります。kubernetes・dagger・datadog-agent も大半が残っています。「見つからない」と言うには module cache のディレクトリ名を走査する必要があり、その費用を測ってから決めます。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

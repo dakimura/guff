@@ -1,15 +1,17 @@
 //! Import fix pass — port of `golang.org/x/tools/internal/imports` getFixes
-//! (delete unused + sibling/stdlib add). Module-cache resolution omitted; real
-//! package names are read for the file's own module only.
+//! (delete unused + sibling/stdlib add). Packages that nothing imports yet are
+//! not searched for; the real names of imported ones are read from the file's
+//! own module and the modules that its go.mod requires.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use super::names::{self, ModuleNames};
 use crate::context::Basis;
 use guff::ast::{ast_is_exported, Decl, Expr, File, Spec, ValueSpec};
 use guff::format::FormatError as AstFormatError;
-use guff::parser::{Mode as ParserMode, ALL_ERRORS, PACKAGE_CLAUSE_ONLY, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
+use guff::parser::{Mode as ParserMode, ALL_ERRORS, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
 use guff::parser_interface;
 use guff::walk::{self, NodeRef};
 use guff::FileSet;
@@ -146,7 +148,8 @@ fn fix_with_real_names(
 ) -> Result<Option<Vec<ImportFix>>, AstFormatError> {
     // Without a module there still is the standard library, whose names need
     // no reading.
-    let names = ModuleNames::of(src_dir);
+    let working = names::in_working_module(src_dir);
+    let names = ModuleNames::of(src_dir, working);
     let guessed = |i: &ImportInfo| {
         i.name.is_empty() && !stdlib_exports().contains_key(i.import_path.as_str())
     };
@@ -159,9 +162,11 @@ fn fix_with_real_names(
         }
     }
     let unknown = |i: &ImportInfo| guessed(i) && !p.real_names.contains_key(&i.import_path);
-    if !alone && collect_imports(file).iter().any(unknown) {
+    let own_unknown = collect_imports(file).iter().any(unknown);
+    if !alone && own_unknown {
         return Ok(None);
     }
+    let sibling_unknown = other_files.iter().flat_map(collect_imports).any(|i| unknown(&i));
     p.other_files = other_files;
     p.load_real_package_names = true;
     let fixes = match p.load()? {
@@ -169,6 +174,9 @@ fn fix_with_real_names(
         None => {
             add_stdlib_candidates(&mut p);
             p.assume_sibling_imports_valid();
+            // A sibling's import may be the one to add, once its name is known.
+            let sure = !own_unknown && (p.missing_refs.len() == 1 || !sibling_unknown);
+            p.last_try = working && sure && p.only_c_is_missing();
             match p.fix() {
                 Some(fixes) => fixes,
                 None => return Ok(None),
@@ -182,67 +190,6 @@ fn fix_with_real_names(
             || p.real_names.contains_key(&x.stmt.import_path)
     };
     Ok(fixes.iter().all(known).then_some(fixes))
-}
-
-/// `ModuleResolver.loadPackageNames`, for the packages of the module that a
-/// file belongs to and of the modules nested in it. Those are looked up in the
-/// tree although the build may use another version of them; the name is hardly
-/// going to differ. Other modules take the module graph to find.
-struct ModuleNames {
-    root: PathBuf,
-    path: String,
-    ctx: guff_build::Context,
-}
-
-impl ModuleNames {
-    fn of(dir: &Path) -> Option<Self> {
-        let root = guff_build::find_module_root(dir)?;
-        let path = guff_build::parse_mod_file(&root.join("go.mod")).ok()?.module_path;
-        Some(Self { root, path, ctx: guff_build::default_context() })
-    }
-
-    /// `findPackage` and `packageDirToName`.
-    fn name_of(&self, import_path: &str) -> Option<String> {
-        let dir = guff_build::module_import_dir(&self.root, &self.path, import_path)?;
-        // A nested module has its own path, which need not be the one that its
-        // place suggests.
-        let nested = guff_build::find_module_root(&dir)?;
-        if nested != self.root {
-            let path = guff_build::parse_mod_file(&nested.join("go.mod")).ok()?.module_path;
-            if guff_build::module_import_dir(&nested, &path, import_path)? != dir {
-                return None;
-            }
-        }
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .ok()?
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "go"))
-            .collect();
-        files.sort();
-        let mut buildable = false;
-        let mut name = None;
-        for path in files {
-            let (Some(base), Ok(src)) = (path.file_name().and_then(|n| n.to_str()), std::fs::read(&path))
-            else {
-                continue;
-            };
-            buildable = buildable || self.ctx.match_file(base, &src).unwrap_or(false);
-            if name.is_none() && !base.ends_with("_test.go") {
-                name = package_clause(&src).filter(|n| n != "documentation" && n != "main");
-            }
-            if buildable && name.is_some() {
-                break;
-            }
-        }
-        name.filter(|_| buildable)
-    }
-}
-
-fn package_clause(src: &[u8]) -> Option<String> {
-    let fset = Arc::new(FileSet::new());
-    let mode = ParserMode(PACKAGE_CLAUSE_ONLY.0 | SKIP_OBJECT_RESOLUTION.0);
-    parser_interface::parse_file(&fset, "", Some(src), mode).ok().map(|f| f.name.name)
 }
 
 /// Port of x/tools v0.52 `ensureEmbedImport` (internal/imports/fix.go): a file
@@ -523,6 +470,20 @@ impl<'a> Pass<'a> {
         sort_fixes(&mut selected_fixes);
         fixes.extend(selected_fixes);
         Some(fixes)
+    }
+
+    /// Whether nothing is missing but the `C` of a cgo file.
+    ///
+    /// Upstream takes `C.CString` for a reference to a package that is not
+    /// imported and searches all of the module cache for it. There is none to
+    /// find, since it would have to be a package named `C`, and upstream then
+    /// settles for the fixes it has.
+    fn only_c_is_missing(&self) -> bool {
+        self.f.imports.iter().any(|imp| imp.path.value == C_IMPORT)
+            && self
+                .missing_refs
+                .iter()
+                .all(|(left, rights)| left == "C" || self.find_missing_import(left, rights).is_some())
     }
 
     fn find_missing_import(&self, pkg: &str, syms: &BTreeSet<String>) -> Option<ImportInfo> {

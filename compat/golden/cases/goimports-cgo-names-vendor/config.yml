@@ -1,0 +1,27 @@
+# Golden case: goimports in cgo files that use an exported C name.
+#
+# goimports takes `C.N` for a reference to a package that is not imported, so it
+# goes on to read the real names of the packages that are. An import whose path
+# does not show the name (`dep/go-odd` is package `strange`) is then reported,
+# to have the name written before it. Those names are in the vendor
+# directory and in the module itself.
+#
+# Quiet shapes: a name that the path does show, and one that is written down.
+# `lower` uses no exported C name, but its import looks unused.
+version: "2"
+
+linters:
+  default: none
+
+formatters:
+  enable:
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

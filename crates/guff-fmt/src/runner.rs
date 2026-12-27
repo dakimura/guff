@@ -1380,12 +1380,12 @@ mod tests {
         }
     }
 
-    /// Files the standalone goimports defers to the system binary (here for the
-    /// package it takes `C.CString` to need) come back from the shared path as
-    /// `None`, so the caller runs that fallback. Any other cgo file does not.
+    /// Files the standalone goimports defers to the system binary (here for a
+    /// package that nothing says where to find) come back from the shared path
+    /// as `None`, so the caller runs that fallback. A cgo file does not.
     #[test]
     fn shared_parse_hands_unresolved_files_back_to_goimports() {
-        let src = "package p\n\n// #include <stdio.h>\nimport \"C\"\n\nimport \"fmt\"\n\nfunc A() { fmt.Println(C.CString(nil)) }\n";
+        let src = "package p\n\n// #include <stdio.h>\nimport \"C\"\n\nimport \"fmt\"\n\nfunc A() { fmt.Println(nosuchpkg.CString(nil)) }\n";
         let opts = crate::native::NativeOptions::default();
         let shared = |src: &str| {
             crate::native::format_shared(src.as_bytes(), "c.go", Some(&opts), Some(&opts), Some(&opts))
@@ -1393,7 +1393,7 @@ mod tests {
         let out = shared(src).unwrap();
         assert!(out.goimports.is_none());
         assert!(out.gci.is_some() && out.gofumpt.is_some());
-        assert!(shared(&src.replace("CString", "puts")).unwrap().goimports.is_some());
+        assert!(shared(&src.replace("nosuchpkg", "C")).unwrap().goimports.is_some());
         // And a file that does not parse is no shared result at all.
         assert!(shared("package p\nfunc (").is_none());
     }

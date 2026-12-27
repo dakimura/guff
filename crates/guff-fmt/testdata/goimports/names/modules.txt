@@ -1,0 +1,4 @@
+# example.com/dep v1.0.0
+## explicit; go 1.22
+example.com/dep/go-odd
+example.com/dep/plain

@@ -436,7 +436,7 @@ fn is_go_dir(dir: &Path) -> bool {
 }
 
 /// `semver.Compare`, for the versions a `go.mod` holds.
-fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+pub fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     let (a_core, a_pre) = parse_semver(a);
     let (b_core, b_pre) = parse_semver(b);
     a_core.cmp(&b_core).then_with(|| match (a_pre, b_pre) {

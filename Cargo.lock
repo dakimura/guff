@@ -533,6 +533,8 @@ version = "0.12.0"
 dependencies = [
  "guff-ast",
  "guff-build",
+ "guff-golist",
+ "guff-gover",
  "guff-stdlib",
  "rayon",
  "regex",

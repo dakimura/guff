@@ -166,7 +166,7 @@ Used by `guff fmt` and by `guff run` for formatter findings.
 |-----------|:----:|-------|
 | gofmt | ✅ | Native Rust, including `simplify` and `rewrite-rules`. No Go toolchain is needed. |
 | gofumpt | ✅ | Native. `extra-rules` and the newer `extra.*` keys, `module-path`, `-lang` from `run.go`. |
-| goimports | ✅ | Native, with `local-prefixes`. A file whose missing import has to be found in the module cache falls back to the system `goimports`. |
+| goimports | ✅ | Native, with `local-prefixes`. A file whose missing import has to be searched for in the module cache falls back to the system `goimports`. |
 | gci | ✅ | Native. `sections`, `custom-order`, `no-lex-order`, `no-inline-comments`, `no-prefix-comments`. |
 | golines | ✅ | Runs the `golines` binary. `max-len`, `tab-len`, `shorten-comments`, `reformat-tags`, `chain-split-dots`. |
 | swaggo | ✅ | Runs `swag fmt`. |

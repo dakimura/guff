@@ -195,7 +195,7 @@ impl Goimports {
 }
 
 /// The file that `go env -w` writes to.
-fn go_env_file() -> Option<PathBuf> {
+pub(crate) fn go_env_file() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     if let Some(file) = var("GOENV") {
         return Some(file);

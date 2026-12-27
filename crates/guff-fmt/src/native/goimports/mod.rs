@@ -6,15 +6,16 @@
 //!
 //! What needs a module resolver, which is not ported, defers to the system
 //! `goimports` binary via [`FormatOutcome::NeedsResolver`]:
-//! - an unresolved third-party import, and with it any cgo file that uses an
-//!   exported C name (`C.CString`), which upstream searches for as well;
-//! - imports to add and to delete at once, when that hangs on the name of a
-//!   package of another module.
+//! - an unresolved third-party import;
+//! - imports to add and to delete at once, or a cgo file that uses an exported
+//!   C name (`C.CString`), when that hangs on the name of a package that is not
+//!   where go.mod says.
 //!
 //! Without that binary the answer is [`format_alone`]'s.
 
 mod apply;
 mod fix;
+pub(crate) mod names;
 
 use std::sync::Arc;
 
@@ -887,13 +888,43 @@ func F() {
         assert_eq!(String::from_utf8_lossy(&got), src.replace("\"os\"", "\"fmt\""));
     }
 
+    fn native(src: &str) -> String {
+        match format_outcome(src.as_bytes(), &opts("", "p.go")).unwrap() {
+            FormatOutcome::Formatted(out, _) => String::from_utf8(out).unwrap(),
+            FormatOutcome::NeedsResolver => "deferred".into(),
+        }
+    }
+
     /// `C.CString` looks like a missing package to goimports, which searches
-    /// the module cache for it before giving up.
+    /// the module cache for it and then goes on without. Expected outputs
+    /// measured with golangci-lint 2.16.0.
     #[test]
-    fn exported_c_name_defers_to_resolver() {
-        let src = b"package p\n\nimport \"C\"\n\nvar _ = C.CString(\"\")\n";
-        let got = format_outcome(src, &opts("", "p.go")).unwrap();
-        assert!(matches!(got, FormatOutcome::NeedsResolver));
+    fn exported_c_name_is_no_missing_import() {
+        let file = |imports: &str, uses: &str| {
+            format!("package p\n\nimport \"C\"\n\n{imports}var _ = C.CString(\"\")\n{uses}")
+        };
+        let clean = file("import \"os\"\n\n", "var _ = os.Args\n");
+        assert_eq!(native(&clean), clean);
+        let alone = file("", "");
+        assert_eq!(native(&alone), alone);
+        // The others are still added and deleted.
+        assert_eq!(native(&file("import \"os\"\n\n", "")), alone);
+        let swapped = native(&file("import \"fmt\"\n\n", "var _ = os.Args\n"));
+        assert_eq!(swapped, clean.replace("\"C\"\n\n", "\"C\"\n"));
+    }
+
+    #[test]
+    fn c_defers_when_something_else_is_unknown() {
+        for src in [
+            // The name of an import, without a module to look it up in.
+            "package p\n\nimport \"C\"\nimport \"example.com/x\"\n\nvar _ = C.CString(x.S)\n",
+            // Another reference.
+            "package p\n\nimport \"C\"\n\nvar _ = C.CString(nosuchpkg.S)\n",
+            // Not a cgo file.
+            "package p\n\nvar _ = C.CString(\"\")\n",
+        ] {
+            assert_eq!(native(src), "deferred", "{src}");
+        }
     }
 
     #[test]
