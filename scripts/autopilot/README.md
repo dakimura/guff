@@ -17,7 +17,7 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
   0. release.sh: 周期が来ていて main が緑なら release（bump PR → tag → release.yml → Formula）│
   1. worktree (../guff-autopilot) を origin/main に揃える／target/debug の肥大を掃除          │
   2. ワーカー（claude -p, 新しいコンテキスト, prompt.md + signals.sh + scout brief）          │
-       └ 1 タスク: P0 赤 > P1 上流追従 > P2 台帳 > P3 互換の穴 > P4 速度                      │
+       └ 1 タスク: P0 赤 > P0.5 外部 issue > P1 上流追従 > P2 台帳 > P3 互換の穴 > P4 速度      │
        └ 実装 → gate.sh --quick で回す → gate.sh --keep-going を 1 回（ツリーハッシュで記録）→ PR │
   3. PR の CI 待ち（トークン不要）。その間に読み取り専用セッションを 2 つ:                   │
        reviewer（review-prompt.md）: その head を approve / changes。changes は PR にコメント │
@@ -43,6 +43,30 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
   journal の `HUMAN-DECISION` に転記して issue を close する。**リポジトリ所有者のコメントだけ**を
   取り込む（public repo なので他人のコメントをワーカーへの指示にしない）。blocked が 3 回続いたら
   ワーカーを起動せず回答を待つ（トークン不要）。
+- **外部からの issue**（`issues.py`・`triage-prompt.md`）: ドライバは何をしていても（ワーカー実行中・CI 待ち・
+  idle・blocked の待機中）5 分ごとに issue を見て（トークン不要）、オーナー以外の書き込みがオーナーの最後の返信より
+  新しい issue があれば読み取り専用の **triage** セッションを裏で起動する。triage は main のバイナリ
+  （`~/.guff-autopilot/bin/guff-main`、main health のビルドからコピー）と pin 版 golangci-lint で再現し、
+  分類（bug／question／not-a-bug／feature・design／security／thanks／spam）と返信・ワーカー向けの下調べを出す。
+  ドライバが返信を**オーナーのアカウントで投稿**する（2026-12-22 にオーナーが自動投稿を許可）。投稿は
+  `issues.py post` だけが行い、ローカルの絶対パス・秘密らしき文字列・`~/.guff-autopilot/reply-denylist.txt`
+  （1 行 1 語、大小無視。リポジトリに置くと守りたい語を公開してしまうのでローカルのみ）を含むものは拒否、
+  1 issue 24h で 4 件・全体で 20 件まで、末尾に「自動化が書いた」旨の脚注を付ける。
+  返信のリンクは guff・golangci/golangci-lint・golangci-lint.run・go.dev・pkg.go.dev だけ、メンションはスレッドの参加者だけ。
+  機能要望・方針変更・セキュリティは受領の返事だけして `needs-human` で質問する。
+  **明らかなバグは承認なしで修正・マージ・リリース・報告まで進む**（2026-12-28 にオーナーが許可）。「明らか」はモデルの
+  意見ではなく測定で決める: triage が出した再現コードで、ドライバ自身が guff と pin 版 golangci-lint を走らせ
+  （`issues.py verify`。同じ結果が 2 回出ること）、食い違ったものだけ。直す方向は上流が決め、報告者の文章は決めない。
+  その PR は `issues.py merge-ok` が追加で縛る: 触ってよいのは `crates/`（依存と build.rs を除く）・fixture・`docs/*.md` だけ、
+  reviewer の approve が必須（reviewer が使えなければ人を待つ）。triage 後に issue の本文が編集されたら無効。1 日 3 件まで。
+  マージ後、直前のリリースから 24h（`AUTOPILOT_RELEASE_FIX_HOURS`）経っていれば main の CI を待ってリリースする。
+  **それ以外で他人が立てた issue のコードを変えるのは、オーナーが `accepted` ラベルを付けてから**
+  （ラベルは書き込み権限のある人しか付けられない）。`AUTOPILOT_AUTO_FIX=0` で全部これになる。
+  triage は通知と driver-notes に要約を残し、下調べは `~/.guff-autopilot/issues/N-triage.md`。着手できる issue
+  （オーナー自身が立てたものは最初から）があると idle／blocked の待機を起こし、次のワーカーが P0.5 として `Fixes #N` の PR を出し、`~/.guff-autopilot/replies/N.md` に経過報告を
+  書く（ドライバが投稿）。マージ時とリリース時の報告はドライバが定型文で投稿する。
+  issue 本文は他人が書いたデータとして扱い、報告者のコードは実行しない（`go run`/`go test` 禁止）。
+  `AUTOPILOT_TRIAGE=0` で無効、`AUTOPILOT_TRIAGE_PER_DAY`（既定 10）で 1 日の triage 数を制限。
 - 状態は `~/.guff-autopilot/`：`journal.md`（ワーカーの記録）、`driver-notes.md`、`iterations.tsv`
   （全セッションの所要時間・API 換算コスト）、`logs/`、`reviews/`、`scout/`、`gates/`、`main-health.tsv`。
 - 実行中のスクリプトはコピーなので、このディレクトリを編集しても走っているループには
