@@ -41498,3 +41498,22 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **残差**: (1) 別のモジュールの import が絡む追加と削除は、外部の `goimports` の版に左右される。無ければ、読めない名前をパスから推測して答える（変更前と同じ答え）。別モジュールでパスと違う名前のパッケージ（`.../odd` が package `strange`）を使っていると推測では解けず、import の指摘は落ちる（変更前も同じ）。(2) 兄弟ファイルが使う別モジュールの実際の名前は読まず、パスから推測した名前で候補を選ぶ。
 - **`goimports` の無い環境（レビューと CI の指摘）**: 初版は、別モジュールの無名の import が 1 つあるか `go.mod` が無いだけで、追加と削除の両方があるファイルを外部に任せた。PATH に `goimports` が無いと `format_only` に落ち、変更前は出ていた `"os"` → `"fmt"` のような指摘まで消えていた。外部が無いときは `format_alone` が答え、標準ライブラリだけなら `go.mod` が無くても自前で答える。あわせて、推測名で解けない名前が残ったときも上流と同じく実名の段に進める（同じモジュールの `api/v1` が package `v1` のとき、名前を書き足せず指摘ごと落ちていた。main も同じ）。開発機には `goimports` があって `compat/fmt` が緑だったので、`run.sh` は必ず失敗する `goimports` を PATH の先頭に置くようにした。
   追加・削除・未解決を混ぜた 748 ファイル（標準・同じモジュール・別モジュール・見つからないパッケージ、兄弟ファイルあり）を、`goimports` の無い PATH で golangci-lint 2.16.0 の `fmt` と比べた: 一致は 457（main）→ 617、main で一致していて外れたものは 0。残る 131 本はどれもモジュールの探索が要る。`run` が指摘するファイルと `fmt` が書き換えるファイルは 563 本で同じ。
+
+### 2026-12-27 — パッケージ一覧のキャッシュを、編集のたびに実際のファイルと照合する
+
+一覧のキャッシュ（native lister の `native_list/` と `go list` の `golist/`）が、編集前の一覧を返す形をまとめて塞いだ。
+指摘が黙って欠けるか、`undefined: b` のような偽の `typecheck` が出ていた。上流は一覧をキャッシュしないので、正解は「空のキャッシュでの出力」。
+
+- **native**: 全ファイルが build 制約で外れたディレクトリは一覧に無く、照合の対象にも無かった。制約を外しても指摘が出なかった。パターンの下で `.go` のあるディレクトリはすべて照合する。
+- **native**: 照合の範囲を「go.work か go.mod の下」から「変わりうる全ディレクトリ」（`immutable_dir` が保証しないもの）に広げた。`replace => ../x`、go.work の `use ../x`、`go.work` だけの場所からの実行が対象になった。その `go.mod` も照合する。
+- **`go list`**: 照合が何も無かった。`guff run a.go` の後に import を足すと必ず壊れた。native と同じ照合を項目の先頭 1 行に持つ（`ListedFiles`、`golist-v4`）。`-export`・`-compiled` の答えはファイルの本体まで見る。
+- **`go list`**: 無かったパッケージを後から作る形、途中のディレクトリに `go.mod` を足す形、`GOWORK=<ファイル>` の中身、`vendor/modules.txt` も見る。
+- 一覧を作っている間に編集されたら保存しない（ファイルとディレクトリの時刻で判定）。`nats.go/` のような名前のディレクトリや `.#a.go` のリンクがあっても保存できる。
+
+テストは `crates/guff-lint/tests/cache_list_edits_test.rs`（9 本。両方の lister で「編集後の warm ＝ 空キャッシュの cold」と「変えていなければ hit」を見る）。最初の 6 本は修正前のバイナリで全部落ちることを確認した。
+corpus 127 repo は、出力が修正前と同じ。「2 回目に hit するか」も、上の docker-cli・pulumi を除いて同じ。warm の wall は prometheus 32.1 → 30.6 ms、kubernetes（`go list` 経路）483.9 → 486.9 ms。後者は照合に約 1.4G 命令増えた分を、`-export` でない答えの 2 度目の JSON パースを省いて相殺した。
+
+保存しない答え: 自分のパッケージのエラー、ダウンロードの失敗や go.sum の欠け（次は直っているかもしれない）。「どのモジュールにも無い」import は、文書用のコードにずっと残っている repo（dagger・milvus）があるので保存し、現れるはずの場所を照合する。`go.mod` の無い場所での実行（docker-cli・pulumi）は保存しなくなったが、`go list` が即座に失敗するだけなので遅くならない。
+
+残り (1): native lister は、import 先のディレクトリに別の `go.mod` があっても同じモジュールのパッケージとして通す。上流は `no required module provides package` を出す。
+残り (2): native lister は依存モジュールの `go_version` を空で返す。`replace` 先の go 1.21 のモジュールが `for range 3` を使うと、上流は `could not import` を出すが guff は出さない。

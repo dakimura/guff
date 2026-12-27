@@ -6,11 +6,13 @@ use crate::hash::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 use crate::load_mode::LoadMode;
+use crate::native_cache::{go_file_names, mutable_dirs, snapshot_local, validate_local, Fresh, Local};
 use crate::package::{DriverResponse, Error, ErrorKind, Module, ModuleError, Package};
 use crate::typecheck::TypecheckEnv;
 
@@ -1238,8 +1240,13 @@ fn load_or_invoke_go(
     // subprocess (cold, and the one C-3 would have to replace).
     let detail = crate::debug::detailed();
     let t_probe = std::time::Instant::now();
-    if let Some(cached) = try_load_golist_cache(cfg, patterns, args) {
-        if export_paths_exist(&cached) {
+    // Made before `go list` runs, and used for the store as well: a file that
+    // appears meanwhile must not end up in the key of an answer without it.
+    let slot = golist_cache_enabled(cfg).then(|| golist_slot(cfg, patterns, args)).flatten();
+    if let Some(cached) = slot.as_ref().and_then(try_load_golist_cache) {
+        // Another parse of the whole answer (0.14s on kubernetes), for paths
+        // that only an `-export` one has.
+        if !args.iter().any(|a| a == "-export=true") || export_paths_exist(&cached) {
             if detail {
                 eprintln!(
                     "guff:     golist cache probe {:.2}s (hit, {} bytes)",
@@ -1256,6 +1263,7 @@ fn load_or_invoke_go(
             t_probe.elapsed().as_secs_f64(),
         );
     }
+    let started = SystemTime::now();
     let t_exec = std::time::Instant::now();
     let stdout = match invoke_go(cfg, args) {
         Ok(stdout) => stdout,
@@ -1268,8 +1276,8 @@ fn load_or_invoke_go(
     };
     let exec = t_exec.elapsed();
     let t_store = std::time::Instant::now();
-    if !reports_local_error(&stdout) {
-        store_golist_cache(cfg, patterns, args, &stdout);
+    if let Some(slot) = &slot {
+        store_golist_cache(cfg, slot, args, &stdout, started);
     }
     if detail {
         eprintln!(
@@ -1345,7 +1353,10 @@ fn adhoc_error_entry(err: &GoListError) -> Option<String> {
 
 /// Bump when the key composition changes so stale entries under the old hash
 /// space are never looked up (they just rot and get cleaned eventually).
-const GOLIST_CACHE_VERSION: &str = "golist-v3";
+///
+/// v4: an entry starts with the state of the files it was made from
+/// ([`ListedFiles`]).
+const GOLIST_CACHE_VERSION: &str = "golist-v4";
 
 fn golist_cache_enabled(cfg: &Config) -> bool {
     if cfg.disable_cache {
@@ -1402,7 +1413,8 @@ fn guff_cache_dir() -> Option<PathBuf> {
 /// When `include_go_files` is true (main `go list` stdout cache only), the
 /// sorted set of `.go` **file names** under the root patterns is folded in so
 /// that adding or deleting a package directory invalidates the cache (X-1).
-/// File contents are not hashed — content edits are the issue cache's job.
+/// File contents are not hashed: an entry is checked against the files it was
+/// made from ([`ListedFiles`]).
 /// Stdlib/dep-export callers pass `false` so local package churn does not
 /// needlessly bust their keys.
 fn golist_cache_key(
@@ -1411,6 +1423,17 @@ fn golist_cache_key(
     args: &[String],
     include_go_files: bool,
 ) -> String {
+    golist_cache_key_and_dirs(cfg, patterns, args, include_go_files).0
+}
+
+/// The key, and the directories under `patterns` that hold a `.go` file (none
+/// unless `include_go_files`).
+fn golist_cache_key_and_dirs(
+    cfg: &Config,
+    patterns: &[String],
+    args: &[String],
+    include_go_files: bool,
+) -> (String, Vec<PathBuf>) {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     h.update(GOLIST_CACHE_VERSION.as_bytes());
@@ -1441,7 +1464,8 @@ fn golist_cache_key(
     // Fingerprint go.mod / go.sum near cfg.dir (walk up a few levels).
     let mod_dir = find_go_mod_dir(&cfg.dir);
     if let Some(mod_dir) = mod_dir.as_ref() {
-        for name in ["go.mod", "go.sum"] {
+        // `vendor/modules.txt`: vendoring moves the dependencies' directories.
+        for name in ["go.mod", "go.sum", "vendor/modules.txt"] {
             let path = mod_dir.join(name);
             match std::fs::read(&path) {
                 Ok(bytes) => {
@@ -1456,6 +1480,7 @@ fn golist_cache_key(
         }
     }
 
+    let mut walked = Vec::new();
     if include_go_files {
         let base = if cfg.dir.as_os_str().is_empty() {
             std::env::current_dir().unwrap_or_default()
@@ -1467,7 +1492,7 @@ fn golist_cache_key(
         let module_path = mod_dir
             .as_ref()
             .and_then(|d| read_module_path(&d.join("go.mod")));
-        hash_go_file_set(
+        walked = hash_go_file_set(
             &mut h,
             &base,
             mod_dir.as_deref(),
@@ -1491,6 +1516,7 @@ fn golist_cache_key(
                     | "GOFLAGS"
                     | "GOVERSION"
                     | "GOEXPERIMENT"
+                    | "GOWORK"
             ) {
                 interesting.push((k.to_string(), v.to_string()));
             }
@@ -1499,10 +1525,13 @@ fn golist_cache_key(
     interesting.sort();
     for (k, v) in interesting {
         h.update(format!("env {k}={v}\n").as_bytes());
+        if k == "GOWORK" {
+            crate::native_cache::hash_named_workspace(&mut h, &v);
+        }
     }
     hash_toolchain(&mut h);
 
-    hex_encode(&h.finalize())
+    (hex_encode(&h.finalize()), walked)
 }
 
 /// Fold the toolchain `go` resolves to into a cache key: its GOROOT, the
@@ -1527,14 +1556,15 @@ pub(crate) fn hash_toolchain(h: &mut impl sha2::Digest) {
 /// Fold the sorted set of relative `.go` paths under `patterns` into `h`.
 ///
 /// Cost on prometheus `./...` is ~4–6 ms (725 files) — fine next to warm
-/// `load_graph` of ~0.07 s. Names only; see [`golist_cache_key`].
+/// `load_graph` of ~0.07 s. Names only; see [`golist_cache_key`]. Returns the
+/// directories they are in.
 fn hash_go_file_set(
     h: &mut impl sha2::Digest,
     base: &Path,
     module_root: Option<&Path>,
     patterns: &[String],
     module_path: Option<&str>,
-) {
+) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for pat in patterns {
         collect_go_files_for_pattern(base, module_root, pat, module_path, &mut files);
@@ -1546,7 +1576,14 @@ fn hash_go_file_set(
         h.update(f.as_bytes());
         h.update(b"\n");
     }
+    files.retain(|f| !f.starts_with(UNRESOLVED) && !f.starts_with(MISSING));
+    crate::native_cache::parent_dirs(&files).map(|d| base.join(d)).collect()
 }
+
+/// What [`collect_go_files_for_pattern`] lists for a pattern it finds no
+/// directory for.
+const UNRESOLVED: &str = "unresolved:";
+const MISSING: &str = "missing:";
 
 /// Collect `.go` file paths (relative to `base`, `/`-separated) matching a
 /// single `go list` pattern. Local (`./…`, `.`, absolute) and current-module
@@ -1576,12 +1613,12 @@ fn collect_go_files_for_pattern(
         None => {
             // Record the unresolved pattern so a later resolution (e.g. after
             // `go get`) still changes the key rather than silently sticking.
-            out.push(format!("unresolved:{pattern}"));
+            out.push(format!("{UNRESOLVED}{pattern}"));
             return;
         }
     };
     if !root.exists() {
-        out.push(format!("missing:{}", root.display()));
+        out.push(format!("{MISSING}{}", root.display()));
         return;
     }
     if recursive {
@@ -1632,8 +1669,7 @@ fn resolve_pattern_root(
 
 /// Wider than what `...` matches: a nested module (through `replace`), a
 /// directory go.mod `ignore`s and one behind a symlink can all be imported, so
-/// their files are in the listing. Unlike the native lister's cache, nothing
-/// checks the files of a cached `go list` answer again.
+/// their files are in the listing.
 ///
 /// `node_modules` is the exception, being large and linked in cycles: no
 /// symlink is followed in it, and `ignore` keeps the walk out.
@@ -1675,6 +1711,10 @@ fn walk_go_files(base: &Path, root: &Path, out: &mut Vec<String>) {
                     stack.push((path, in_node_modules));
                 }
             } else {
+                // A `go.mod` takes its directory out of the module around it.
+                if entry.file_name() == "go.mod" {
+                    out.push(path.strip_prefix(base).unwrap_or(&path).to_string_lossy().replace('\\', "/"));
+                }
                 push_go_file(base, &path, out);
             }
         }
@@ -1737,13 +1777,115 @@ fn golist_cache_path(key: &str) -> Option<PathBuf> {
     Some(dir.join("golist").join(prefix).join(format!("{key}.json")))
 }
 
-fn try_load_golist_cache(cfg: &Config, patterns: &[String], args: &[String]) -> Option<String> {
-    if !golist_cache_enabled(cfg) {
-        return None;
+/// Where one `go list` answer is cached.
+struct GolistSlot {
+    path: PathBuf,
+    /// The directories under the patterns that hold a `.go` file.
+    walked: Vec<PathBuf>,
+}
+
+fn golist_slot(cfg: &Config, patterns: &[String], args: &[String]) -> Option<GolistSlot> {
+    let (key, walked) = golist_cache_key_and_dirs(cfg, patterns, args, true);
+    Some(GolistSlot { path: golist_cache_path(&key)?, walked })
+}
+
+/// The files a `go list` answer was made from, as far as they can change: the
+/// first line of a cache entry, before the answer.
+#[derive(Debug, Serialize, Deserialize)]
+struct ListedFiles {
+    /// What decides the graph (headers, `//go:embed` targets).
+    local: Local,
+    /// The non-Go sources of each directory (`SFiles`, `CFiles`, …), by name.
+    others: Vec<(PathBuf, Vec<String>)>,
+    /// Every source, by content, when the answer names build products
+    /// (`-export`, `-compiled`): those are of the bodies too.
+    sources: Vec<SourceDir>,
+    /// The directories in which the packages that were not found would be.
+    absent: Vec<PathBuf>,
+}
+
+impl ListedFiles {
+    /// `None` when the answer is not to be kept; see [`snapshot_local`].
+    fn snapshot(
+        packages: &[Arc<Package>],
+        walked: &[PathBuf],
+        missing: Missing,
+        builds: bool,
+        started: SystemTime,
+    ) -> Option<Self> {
+        // Files in there, and still not found: it is not known what mends it.
+        let Missing { absent, go_mods } = missing;
+        if !absent.iter().all(|d| has_no_go_file(d)) {
+            return None;
+        }
+        let mut local = snapshot_local(packages, walked, started)?;
+        for go_mod in go_mods {
+            local.watch_mod(go_mod);
+        }
+        let dirs = mutable_dirs(packages);
+        let sources = if builds { dirs.as_slice() } else { &[] };
+        Some(Self {
+            local,
+            others: dirs.iter().map(|d| (d.to_path_buf(), guff_golist::non_go_sources(d))).collect(),
+            sources: sources.iter().map(|d| SourceDir::snapshot(d)).collect::<Option<_>>()?,
+            absent,
+        })
     }
-    let key = golist_cache_key(cfg, patterns, args, true);
-    let path = golist_cache_path(&key)?;
-    std::fs::read_to_string(path).ok()
+
+    fn validate(&self) -> Option<Fresh> {
+        use rayon::prelude::*;
+
+        let same = self.absent.iter().all(|d| has_no_go_file(d))
+            && self.others.par_iter().all(|(dir, names)| guff_golist::non_go_sources(dir) == *names)
+            && self.sources.iter().all(SourceDir::is_unchanged);
+        if !same {
+            return None;
+        }
+        validate_local(&self.local)
+    }
+}
+
+fn has_no_go_file(dir: &Path) -> bool {
+    go_file_names(dir).is_none_or(|names| names.is_empty())
+}
+
+/// An entry's [`ListedFiles`] line and its answer.
+fn read_golist_entry(path: &Path) -> Option<(String, String)> {
+    let mut files = std::fs::read_to_string(path).ok()?;
+    let answer = files.split_off(files.find('\n')? + 1);
+    Some((files, answer))
+}
+
+fn write_golist_entry(path: &Path, files: &ListedFiles, answer: &str) {
+    use std::io::Write;
+
+    let Ok(mut head) = serde_json::to_vec(files) else {
+        return;
+    };
+    head.push(b'\n');
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    // Of this write alone: half an entry reads as a shorter answer. The time
+    // is for containers that share a cache, and their process ids.
+    let nanos = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let tmp = path.with_extension(format!("{}-{nanos}.tmp", std::process::id()));
+    let written = std::fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(&head).and_then(|()| f.write_all(answer.as_bytes())));
+    if written.is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+fn try_load_golist_cache(slot: &GolistSlot) -> Option<String> {
+    let (files, answer) = read_golist_entry(&slot.path)?;
+    let mut files: ListedFiles = serde_json::from_str(&files).ok()?;
+    if let Fresh::Restat(local) = files.validate()? {
+        // The next run need not read the touched files again.
+        files.local = local;
+        write_golist_entry(&slot.path, &files, &answer);
+    }
+    Some(answer)
 }
 
 /// Like [`try_load_golist_cache`], but ignores `cfg.disable_cache`.
@@ -1751,6 +1893,7 @@ fn try_load_golist_cache(cfg: &Config, patterns: &[String], args: &[String]) -> 
 /// Used by C-7 speculation: `--no-cache` still wants to *read* a previous warm
 /// run's golist stdout so seed can start while the authoritative `go list`
 /// subprocess is in flight. Writes remain gated by [`golist_cache_enabled`].
+/// The files are not checked: the seed is, against the authoritative graph.
 fn try_peek_golist_cache(cfg: &Config, patterns: &[String], args: &[String]) -> Option<String> {
     for key in ["GUFF_CACHE", "GOLANGCI_LINT_CACHE"] {
         if let Ok(v) = std::env::var(key) {
@@ -1764,9 +1907,8 @@ fn try_peek_golist_cache(cfg: &Config, patterns: &[String], args: &[String]) -> 
     if !dir.join("golist").is_dir() {
         return None;
     }
-    let key = golist_cache_key(cfg, patterns, args, true);
-    let path = golist_cache_path(&key)?;
-    std::fs::read_to_string(path).ok()
+    let slot = golist_slot(cfg, patterns, args)?;
+    read_golist_entry(&slot.path).map(|(_, answer)| answer)
 }
 
 /// Read-only stdlib-export map from disk (no subprocess). `None` on miss.
@@ -1924,7 +2066,8 @@ fn peek_native_cached_graph(cfg: &Config, patterns: &[String]) -> Option<PeekedG
     ) {
         return None;
     }
-    let mut cached = crate::native_cache::try_load(cfg, patterns, false)?;
+    let slot = crate::native_cache::slot(cfg, patterns)?;
+    let mut cached = crate::native_cache::try_load(cfg, &slot, false)?;
     if cached.packages.is_empty() || cached.roots.is_empty() {
         return None;
     }
@@ -1969,40 +2112,122 @@ fn peek_native_cached_graph(cfg: &Config, patterns: &[String]) -> Option<PeekedG
     Some(PeekedGraph { roots, packages })
 }
 
-fn store_golist_cache(cfg: &Config, patterns: &[String], args: &[String], stdout: &str) {
-    if !golist_cache_enabled(cfg) {
-        return;
-    }
-    let key = golist_cache_key(cfg, patterns, args, true);
-    let Some(path) = golist_cache_path(&key) else {
+/// Keep `stdout`, unless a package of the user's own has an error in it: what
+/// repairs that need not be in a file recorded here.
+///
+/// A package no module has ([`is_not_found`]) is no reason not to: some trees
+/// always have such an import in their documentation or examples. Its module
+/// is go.mod's matter, which the key has, and if the module is one of the
+/// user's, the package appears where [`Missing`] says. Any other error without
+/// a `Dir` — a download that failed, a missing go.sum entry — may be gone the
+/// next time.
+fn store_golist_cache(cfg: &Config, slot: &GolistSlot, args: &[String], stdout: &str, started: SystemTime) {
+    let listed: Result<Vec<JsonPackage>, _> = serde_json::Deserializer::from_str(stdout).into_iter().collect();
+    let Ok(listed) = listed else {
         return;
     };
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    let keeps = |p: &JsonPackage, e: &JsonPackageError| if p.dir.is_empty() { is_not_found(e) } else { !is_local(p) };
+    if listed.iter().any(|p| p.error.as_ref().is_some_and(|e| !keeps(p, e))) {
+        return;
     }
-    let tmp = path.with_extension("tmp");
-    if std::fs::write(&tmp, stdout).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
+    let packages: Result<Vec<_>, _> = listed.iter().map(|p| json_package_to_package(p, cfg).map(Arc::new)).collect();
+    let Ok(packages) = packages else {
+        return;
+    };
+    let missing: Vec<&str> = listed
+        .iter()
+        .filter(|p| p.error.is_some() && p.dir.is_empty())
+        .map(|p| p.import_path.as_str())
+        .collect();
+    let missing = if missing.is_empty() { Missing::default() } else { Missing::locate(cfg, &missing, &packages) };
+    let builds = args.iter().any(|a| a == "-export=true" || a == "-compiled=true");
+    if let Some(files) = ListedFiles::snapshot(&packages, &slot.walked, missing, builds, started) {
+        write_golist_entry(&slot.path, &files, stdout);
     }
 }
 
-/// Whether a package of the user's own has an error in a `go list` answer.
-///
-/// Such an answer is not cached. The error quotes the package's files (`b/b.go:
-/// 1:1: expected 'package', found pakage`), and the key has only their names,
-/// so the next edit would be answered with the old error. What is missing
-/// altogether (no `Dir`) is go.mod's matter, which the key has.
-fn reports_local_error(stdout: &str) -> bool {
-    serde_json::Deserializer::from_str(stdout)
-        .into_iter::<JsonPackage>()
-        .map_while(Result::ok)
-        .any(|p| {
-            p.error.is_some()
-                && !p.dir.is_empty()
-                && !p.standard
-                && p.module.as_ref().is_none_or(|m| {
-                    m.main || m.replace.as_ref().is_some_and(|r| r.version.is_none())
-                })
+/// Whether `go list` looked for a package everywhere it could be.
+fn is_not_found(e: &JsonPackageError) -> bool {
+    e.err.contains("is not in std") || e.err.contains("no required module provides package")
+}
+
+/// Where packages that were not found would be in the modules whose files can
+/// change: the main ones, and those a `replace` finds in a directory.
+#[derive(Default)]
+struct Missing {
+    absent: Vec<PathBuf>,
+    /// The `go.mod` of a module inside such a module, which is why a package
+    /// whose directory is there was not found.
+    go_mods: Vec<PathBuf>,
+}
+
+impl Missing {
+    fn locate(cfg: &Config, paths: &[&str], packages: &[Arc<Package>]) -> Self {
+        let modules = local_modules(cfg, packages);
+        let mut out = Self::default();
+        for (module, root) in &modules {
+            for path in paths {
+                let Some(rel) = path.strip_prefix(module.as_str()) else {
+                    continue;
+                };
+                if !(rel.is_empty() || rel.starts_with('/')) {
+                    continue;
+                }
+                let dir = root.join(rel.trim_start_matches('/'));
+                let own = dir.ancestors().take_while(|d| d != root).map(|d| d.join("go.mod")).find(|m| m.is_file());
+                match own {
+                    Some(go_mod) => out.go_mods.push(go_mod),
+                    None => out.absent.push(dir),
+                }
+            }
+        }
+        for v in [&mut out.absent, &mut out.go_mods] {
+            v.sort();
+            v.dedup();
+        }
+        out
+    }
+}
+
+/// `(path, directory)` of the modules whose files can change.
+fn local_modules(cfg: &Config, packages: &[Arc<Package>]) -> Vec<(String, PathBuf)> {
+    let mut modules: Vec<(String, PathBuf)> = Vec::new();
+    // The listed ones: with `GOWORK` set, no directory leads to the others.
+    let dirs = mutable_dirs(packages);
+    for p in packages.iter().filter(|p| dirs.binary_search(&p.dir.as_path()).is_ok()) {
+        if let Some(m) = p.module.as_ref().filter(|m| !m.dir.as_os_str().is_empty()) {
+            modules.push((m.path.clone(), m.dir.clone()));
+        }
+    }
+    let base = if cfg.dir.as_os_str().is_empty() {
+        std::env::current_dir().unwrap_or_default()
+    } else {
+        cfg.dir.clone()
+    };
+    let root = find_go_mod_dir(&base).unwrap_or_else(|| base.clone());
+    if let Ok(ws) = guff_golist::load_workspace(&base, &root) {
+        let mut add = |from: &Path, replaces: &[guff_build::Replace]| {
+            for r in replaces.iter().filter(|r| r.new_version.is_empty()) {
+                modules.push((r.old_path.clone(), guff_build::join_clean(from, Path::new(&r.new_path))));
+            }
+        };
+        add(&ws.root, &ws.replaces);
+        for m in &ws.modules {
+            add(&m.dir, &m.mod_file.replaces);
+        }
+        modules.extend(ws.modules.iter().map(|m| (m.mod_file.module_path.clone(), m.dir.clone())));
+    }
+    modules.sort();
+    modules.dedup();
+    modules
+}
+
+/// Whether `p` is a package found in a directory of the user's own.
+fn is_local(p: &JsonPackage) -> bool {
+    !p.dir.is_empty()
+        && !p.standard
+        && p.module.as_ref().is_none_or(|m| {
+            m.main || m.replace.as_ref().is_some_and(|r| r.version.is_none())
         })
 }
 
