@@ -29,6 +29,7 @@
 
 use crate::ast::*;
 use crate::token::Token;
+use crate::walk::expr_ref;
 
 /// `gofmt -s`: simplify `f` in place.
 pub fn simplify(f: &mut File) {
@@ -444,157 +445,11 @@ fn walk_spec(s: &mut Spec) {
     }
 }
 
-// ============================================================
-// `match(nil, pattern, val)` from cmd/gofmt/rewrite.go
-// ============================================================
-//
-// With a nil binding map, upstream's reflection-based `match` collapses to
-// deep structural equality over the AST with three carve-outs: identifiers
-// compare by name alone, `token.Pos` and `*ast.Object` always match, and
-// `CallExpr` additionally requires the two `Ellipsis` positions to agree in
-// *validity* (that is how `f(x)` and `f(x...)` differ).
-//
-// Deliberately not routed through any existing expression comparison in this
-// workspace: `parser`'s `expr_eq_shallow` answers a different question (should
-// these parameters share a type group) and the analysis crates' helpers are
-// ports of other upstream functions. Collapsing them would replace one
-// faithful port with an approximation of another.
-
 /// `match(nil, pattern, val)` where either side may be absent.
 fn match_expr_opt(pattern: Option<&Expr>, val: Option<&Expr>) -> bool {
     match (pattern, val) {
         (None, None) => true,
-        (Some(p), Some(v)) => match_expr(p, v),
-        _ => false,
-    }
-}
-
-fn match_exprs(a: &[Expr], b: &[Expr]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| match_expr(x, y))
-}
-
-fn match_expr(p: &Expr, v: &Expr) -> bool {
-    match (p, v) {
-        // For identifiers, only the names need to match (and none of the other
-        // *ast.Object information).
-        (Expr::Ident(a), Expr::Ident(b)) => a.name == b.name,
-        (Expr::BadExpr(_), Expr::BadExpr(_)) => true,
-        (Expr::BasicLit(a), Expr::BasicLit(b)) => a.kind == b.kind && a.value == b.value,
-        (Expr::Ellipsis(a), Expr::Ellipsis(b)) => {
-            match_expr_opt(a.elt.as_deref(), b.elt.as_deref())
-        }
-        // No `FuncLit` arm: `match` is only ever called on *type* expressions
-        // (a composite literal's element type against an inner literal's own
-        // type), and a function literal is not a type. Rather than approximate
-        // upstream's reflection over statement bodies for an input that cannot
-        // occur, the pair falls through to `false` below — the conservative
-        // direction, since a false answer only declines to elide.
-        (Expr::CompositeLit(a), Expr::CompositeLit(b)) => {
-            match_expr_opt(a.ty.as_deref(), b.ty.as_deref())
-                && match_exprs(&a.elts, &b.elts)
-                && a.incomplete == b.incomplete
-        }
-        (Expr::ParenExpr(a), Expr::ParenExpr(b)) => match_expr(&a.x, &b.x),
-        (Expr::SelectorExpr(a), Expr::SelectorExpr(b)) => {
-            match_expr(&a.x, &b.x) && a.sel.name == b.sel.name
-        }
-        (Expr::IndexExpr(a), Expr::IndexExpr(b)) => {
-            match_expr(&a.x, &b.x) && match_expr(&a.index, &b.index)
-        }
-        (Expr::IndexListExpr(a), Expr::IndexListExpr(b)) => {
-            match_expr(&a.x, &b.x) && match_exprs(&a.indices, &b.indices)
-        }
-        (Expr::SliceExpr(a), Expr::SliceExpr(b)) => {
-            match_expr(&a.x, &b.x)
-                && match_expr_opt(a.low.as_deref(), b.low.as_deref())
-                && match_expr_opt(a.high.as_deref(), b.high.as_deref())
-                && match_expr_opt(a.max.as_deref(), b.max.as_deref())
-                && a.slice3 == b.slice3
-        }
-        (Expr::TypeAssertExpr(a), Expr::TypeAssertExpr(b)) => {
-            match_expr(&a.x, &b.x) && match_expr_opt(a.ty.as_deref(), b.ty.as_deref())
-        }
-        (Expr::CallExpr(a), Expr::CallExpr(b)) => {
-            // For calls, the Ellipsis fields must match since that is how f(x)
-            // and f(x...) are different.
-            a.ellipsis.is_valid() == b.ellipsis.is_valid()
-                && match_expr(&a.fun, &b.fun)
-                && match_exprs(&a.args, &b.args)
-        }
-        (Expr::StarExpr(a), Expr::StarExpr(b)) => match_expr(&a.x, &b.x),
-        (Expr::UnaryExpr(a), Expr::UnaryExpr(b)) => a.op == b.op && match_expr(&a.x, &b.x),
-        (Expr::BinaryExpr(a), Expr::BinaryExpr(b)) => {
-            a.op == b.op && match_expr(&a.x, &b.x) && match_expr(&a.y, &b.y)
-        }
-        (Expr::KeyValueExpr(a), Expr::KeyValueExpr(b)) => {
-            match_expr(&a.key, &b.key) && match_expr(&a.value, &b.value)
-        }
-        (Expr::ArrayType(a), Expr::ArrayType(b)) => {
-            match_expr_opt(a.len.as_deref(), b.len.as_deref()) && match_expr(&a.elt, &b.elt)
-        }
-        (Expr::StructType(a), Expr::StructType(b)) => {
-            a.incomplete == b.incomplete && match_field_list(&a.fields, &b.fields)
-        }
-        (Expr::FuncType(a), Expr::FuncType(b)) => match_func_type(a, b),
-        (Expr::InterfaceType(a), Expr::InterfaceType(b)) => {
-            a.incomplete == b.incomplete && match_field_list(&a.methods, &b.methods)
-        }
-        (Expr::MapType(a), Expr::MapType(b)) => {
-            match_expr(&a.key, &b.key) && match_expr(&a.value, &b.value)
-        }
-        (Expr::ChanType(a), Expr::ChanType(b)) => a.dir == b.dir && match_expr(&a.value, &b.value),
-        // Different types never match.
-        _ => false,
-    }
-}
-
-fn match_func_type(a: &FuncType, b: &FuncType) -> bool {
-    match_field_list_opt(a.type_params.as_ref(), b.type_params.as_ref())
-        && match_field_list_opt(a.params.as_ref(), b.params.as_ref())
-        && match_field_list_opt(a.results.as_ref(), b.results.as_ref())
-}
-
-fn match_field_list_opt(a: Option<&FieldList>, b: Option<&FieldList>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(x), Some(y)) => match_field_list(x, y),
-        _ => false,
-    }
-}
-
-fn match_field_list(a: &FieldList, b: &FieldList) -> bool {
-    a.list.len() == b.list.len()
-        && a.list.iter().zip(&b.list).all(|(x, y)| {
-            x.names.len() == y.names.len()
-                && x.names
-                    .iter()
-                    .zip(&y.names)
-                    .all(|(n, m)| n.name == m.name)
-                && match_expr_opt(x.ty.as_ref(), y.ty.as_ref())
-                && match_basic_lit_opt(x.tag.as_ref(), y.tag.as_ref())
-                && match_comment_group_opt(x.doc.as_ref(), y.doc.as_ref())
-                && match_comment_group_opt(x.comment.as_ref(), y.comment.as_ref())
-        })
-}
-
-fn match_basic_lit_opt(a: Option<&BasicLit>, b: Option<&BasicLit>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(x), Some(y)) => x.kind == y.kind && x.value == y.value,
-        _ => false,
-    }
-}
-
-/// Upstream reaches these through plain reflection — a `*ast.CommentGroup` is
-/// not one of the always-match types — so the text is compared, and only the
-/// `Slash` positions inside are ignored.
-fn match_comment_group_opt(a: Option<&CommentGroup>, b: Option<&CommentGroup>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(x), Some(y)) => {
-            x.list.len() == y.list.len()
-                && x.list.iter().zip(&y.list).all(|(c, d)| c.text == d.text)
-        }
+        (Some(p), Some(v)) => crate::rewrite::matches(None, expr_ref(p), expr_ref(v)),
         _ => false,
     }
 }

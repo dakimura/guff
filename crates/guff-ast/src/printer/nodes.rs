@@ -613,6 +613,7 @@ impl<'a> Printer<'a> {
                         self.print(&[ws(sep)]);
                     }
                     self.print(&[ws(sep)]);
+                    self.set_pos(tag.pos());
                     self.print(&[Item::Lit(tag)]);
                     extra_tabs = 0;
                 }
@@ -1116,7 +1117,9 @@ impl<'a> Printer<'a> {
             Stmt::DeclStmt(x) => self.decl(&x.decl),
             Stmt::EmptyStmt(_) => {}
             Stmt::LabeledStmt(x) => {
-                self.print(&[ws(UNINDENT), Item::Ident(&x.label)]);
+                self.print(&[ws(UNINDENT)]);
+                self.set_pos(x.label.pos());
+                self.print(&[Item::Ident(&x.label)]);
                 self.set_pos(x.colon);
                 self.print(&[tok(Token::COLON), ws(INDENT)]);
                 if let Stmt::EmptyStmt(empty) = &*x.stmt {
@@ -1201,7 +1204,9 @@ impl<'a> Printer<'a> {
             Stmt::BranchStmt(x) => {
                 self.print(&[tok(x.tok)]);
                 if let Some(label) = &x.label {
-                    self.print(&[ws(BLANK), Item::Ident(label)]);
+                    self.print(&[ws(BLANK)]);
+                    self.set_pos(label.pos());
+                    self.print(&[Item::Ident(label)]);
                 }
             }
             Stmt::BlockStmt(x) => self.block(x, 1),
@@ -1412,10 +1417,10 @@ impl<'a> Printer<'a> {
         }
     }
 
-    pub(crate) fn func_body(&mut self, header_size: usize, sep: WhiteSpace, body: &BlockStmt) {
+    pub(crate) fn func_body(&mut self, header_size: i64, sep: WhiteSpace, body: &BlockStmt) {
         let level = self.level;
         self.level = 0;
-        if header_size + self.body_size(body, 100) <= 100 {
+        if header_size + self.body_size(body, 100) as i64 <= 100 {
             self.print(&[ws(sep)]);
             self.set_pos(body.lbrace);
             self.print(&[tok(Token::LBRACE)]);
@@ -1450,6 +1455,7 @@ impl<'a> Printer<'a> {
             self.parameters(recv, ParamMode::FUNC_PARAM);
             self.print(&[ws(BLANK)]);
         }
+        self.set_pos(x.name.pos());
         self.print(&[Item::Ident(&x.name)]);
         self.signature(&x.ty);
         if let Some(body) = &x.body {
@@ -1493,7 +1499,9 @@ impl<'a> Printer<'a> {
     pub(crate) fn file(&mut self, src: &File) {
         self.set_comment(src.doc.as_ref());
         self.set_pos(src.pos());
-        self.print(&[tok(Token::PACKAGE), ws(BLANK), Item::Ident(&src.name)]);
+        self.print(&[tok(Token::PACKAGE), ws(BLANK)]);
+        self.set_pos(src.name.pos());
+        self.print(&[Item::Ident(&src.name)]);
         self.decl_list(&src.decls);
         self.print(&[ws(NEWLINE)]);
     }

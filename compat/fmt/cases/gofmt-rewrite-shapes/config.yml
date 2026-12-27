@@ -1,0 +1,33 @@
+# `gofmt -r` in every kind of place a rule can reach, with the default `-s`.
+# The rules run in order on one parse, so the third sees what the second wrote.
+version: "2"
+formatters:
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      rewrite-rules:
+        - pattern: 'interface{}'
+          replacement: 'any'
+        - pattern: 'old(a, b)'
+          replacement: 'mid(b, a)'
+        - pattern: 'mid(a, b)'
+          replacement: 'pkg.New(a, nil, b)'
+        # The same wildcard twice: both must be the same expression.
+        - pattern: 'a == a'
+          replacement: 'true'
+        # `f(x...)` and `f(x)` are different calls.
+        - pattern: 'spread(a...)'
+          replacement: 'spreadAll(a)'
+        # Names, not only expressions.
+        - pattern: 'oldName'
+          replacement: 'newName'
+        # Only an identifier can replace the name in a declaration, a selector
+        # or a label; everywhere else this one applies.
+        - pattern: 'limit'
+          replacement: 'cfg.Limit'
+        - pattern: '"example.com/old"'
+          replacement: '"example.com/anew"'
+        # The nodes of the replacement all share one position.
+        - pattern: 'Handler'
+          replacement: 'interface{ Serve() }'

@@ -24,6 +24,7 @@ pub mod position;
 pub mod print;
 pub mod printer;
 pub mod resolve;
+pub mod rewrite;
 pub mod scanner;
 pub mod simplify;
 pub mod scope;
