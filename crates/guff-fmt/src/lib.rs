@@ -30,8 +30,8 @@ pub use golines::{Golines, GolinesOptions};
 pub use meta::{is_formatter, MetaFormatter, KNOWN_FORMATTERS};
 pub use native::{NativeKind, NativeOptions, SharedSkipObject};
 pub use runner::{
-    check_files_multi, clean_args, AttributedFinding, FormatError, FormatFinding, PathExclusion, Runner,
-    RunnerOptions, RunStats,
+    check_files_multi, check_files_multi_each, clean_args, AttributedFinding, FilesCheck, FormatError,
+    FormatFinding, PathExclusion, Runner, RunnerOptions, RunStats,
 };
 pub use swaggo::Swaggo;
 pub use timing::report as format_stage_report;

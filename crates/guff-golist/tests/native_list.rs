@@ -503,6 +503,65 @@ fn wildcard_skips_underscore_dot_and_testdata_dirs() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+/// The rest of `search.MatchDirs`, measured against `go list` 1.27.5: where a
+/// walk may start, `ignore` directives, `node_modules` (no rule at all), and
+/// what is left to `go list` because it reports an error.
+#[test]
+fn wildcard_follows_match_dirs() {
+    let tmp = std::env::temp_dir().join(format!(
+        "guff-golist-matchdirs-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    let main = tmp.join("main");
+    write(
+        &main.join("go.mod"),
+        "module ex\n\ngo 1.25\n\nignore ./gen // only here\n\nignore (\n\tskipped\n\t\"a/b\"\n\trequire\n)\n",
+    );
+    for dir in [
+        "keep", "keep/gen", "keep/skipped", "keep/a/b", "keep/a/bc", "gen", "gen/in", "gen2",
+        "_skip", "testdata", "node_modules/n", "require",
+    ] {
+        write(&main.join(dir).join("a.go"), "package p\n");
+    }
+    write(&main.join("nested/go.mod"), "module nested\n\ngo 1.25\n");
+    write(&main.join("nested/in/a.go"), "package p\n");
+
+    let list = |dir: &str, pattern: &str| {
+        let cfg = ListConfig { dir: main.join(dir), ..ListConfig::default() };
+        list_packages(&cfg, &[pattern.to_string()]).map_err(|b| b.reason).map(|r| {
+            let mut roots = r.roots;
+            roots.sort();
+            roots.join(" ")
+        })
+    };
+    let all = "ex/gen2 ex/keep ex/keep/a/bc ex/keep/gen ex/node_modules/n";
+    assert_eq!(list(".", "./..."), Ok(all.to_string()));
+    assert_eq!(list("keep", "./..."), Ok("ex/keep ex/keep/a/bc ex/keep/gen".to_string()));
+    assert_eq!(list("_skip", "./..."), Ok("ex/_skip".to_string()));
+    assert_eq!(list(".", "./gen"), Ok("ex/gen".to_string()));
+    // Nothing matched, or an error: `go list` words both.
+    for pattern in ["./_skip/...", "./testdata/...", "./gen/...", "./nested", "./nested/in", "./nested/..."] {
+        assert_eq!(list(".", pattern), Err(BailReason::UnsupportedPattern), "{pattern}");
+    }
+    // `x/mod`'s spellings, and what it refuses.
+    for (ignore, want) in [
+        ("ignore\t./keep", Ok("ex/a/b")),
+        ("ignore ./keep ./a", Err(BailReason::Io)),
+        ("ignore ()", Ok("ex/a/b ex/keep")),
+    ] {
+        let dir = format!("spelled-{}", ignore.len());
+        write(&tmp.join(&dir).join("go.mod"), &format!("module ex\n\ngo 1.25\n\n{ignore}\n"));
+        write(&tmp.join(&dir).join("keep/a.go"), "package p\n");
+        write(&tmp.join(&dir).join("a/b/a.go"), "package p\n");
+        assert_eq!(list(&format!("../{dir}"), "./..."), want.map(String::from), "{ignore}");
+    }
+    write(&main.join("keep/b.go"), "package q\n");
+    assert_eq!(list(".", "./..."), Err(BailReason::PackageError));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
 /// An import cycle is left to `go list`: which package carries the error and
 /// the `ImportStack` it prints follow `cmd/go`'s load order. The test-only
 /// form (`b`'s in-package test imports `a`, which imports `b`) is a cycle only

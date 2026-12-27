@@ -41421,3 +41421,20 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **速度**: nomad の `fmt -d` は 11.6 秒 → 0.71 秒。ルールが無いときは 0.63 秒のまま（命令数 +0.3%）。
 - **テスト**: 上流 testdata の `rewrite*` 10 組と `crates/guff-ast/tests/gofmt_rewrite.rs`、`compat/fmt` の `gofmt-rewrite-shapes`・`gofmt-comment-positions`。
 - **残差**: ワイルドカードが入らない場所に当たると（`f(a)` → `x.a` で `a` が呼び出し）、上流は panic で落ちる。guff はそのファイルのエラーにする。インターフェースのメソッドの型を関数型以外に変えるルールも同じ（そのまま印字すると、メソッドが埋め込み型に化けて書き込まれる。セルフレビューで発見）。`continue` のようにラベルの無い分岐文を置換側に書くと上流は nil 参照で落ち、guff は普通に置き換える。`GUFF_NATIVE_FMT=0` では従来どおり `gofmt` を起動する。
+
+### 2026-12-27 — `run` の formatter と lister を、`go list` が読むファイルに揃える
+- **症状**: `run` の formatter は引数のパスからディレクトリを歩いていて、パッケージかどうかを見ていなかった。`run --fix` は `_u/`・`testdata` 起点・入れ子モジュール・go.mod の無いディレクトリのファイルまで書き換え、`./o...` のような部分一致では 1 件も出さず、パッケージ外の壊れた `.go` 1 つで exit 3 になった。
+- **formatter**: 上流の formatter は `pass.Files` を回す analyzer。検査はこれまでどおり load と並行に始め、終わってから root の `go_files` だけを残す。歩いて見つからなかったファイル（部分一致・symlink・`node_modules`・明示した build 制約外のファイル）はその時に検査する。構文エラーは、そのパッケージの `typecheck` に任せる。
+- **native lister**（全 linter に効く。上の比較で見つかった）: `search.MatchDirs` に合わせた。(1) `node_modules` を飛ばしていた（Go にその規則は無い）。(2) go.mod の `ignore`（go1.25）を見ていなかった。(3) `./_u/...`・`./testdata/...` を起点として受け入れていた。(4) 入れ子モジュールを自分のモジュールのパッケージとして扱っていた。(5) package 名が 2 つあるディレクトリを黙って落としていた（上流は `typecheck`）。(4)(5) は `go list` に任せる。
+- **ヘッダーの壊れたファイル**（独立レビューで発見）: `package` 句の読めない `.go`（`pakage p`・先頭の衝突マーカー・空ファイル）を lister が黙って落とし、formatter のエラーも「読み込まれていないファイル」として捨てたので、壊れたパッケージが exit 0 で通った。`header_is_plain` で package 句と import を厳密に読み、少しでも怪しければ `go list` に任せる。`tests: false` でも root のテストファイルのヘッダーは読む（`go list` も読んでエラーにする）。依存先のエラーも同じ。
+- **2 回目の実行で `typecheck` が消える**（main から。上の比較で発見）: 正常なファイルと構文エラーのファイルが同居するパッケージは、構文だけを見る linter（misspell など）の構成だと 2 回目に exit 0、formatter があると exit 3 になった。issue cache が構文エラーを覚えていなかった。`unparsed` を記録し、そういう root は検査し直す。
+- **エラーのある `go list` の答えはキャッシュしない**: エラーはファイルの中身を引用するのに、鍵はファイル名しか見ないので、次の編集のあとも古いエラーが出る。
+- **listing のキャッシュ**: 鍵に go.work の全モジュールの go.mod を入れ、`./o...` は `o` の親から歩く。鍵を作る走査は symlink のディレクトリを辿らない（pnpm の `node_modules` は互いにリンクしていて、終わらなくなる。セルフレビューで発見）。`ignore` で走査を省くときは、起点を含むモジュールの go.mod を見る（最初の版は cwd の go.mod を見ていて、go.work の別モジュールに足したパッケージが一覧に出なかった。独立レビューで発見）。`go list` の答えのキャッシュは中のファイルを検証し直さないので、`ignore` されたディレクトリ・入れ子モジュール・symlink の先も鍵に入れる（import で一覧に入る）。省くのは `ignore` された `node_modules` だけ。
+- **測定**（2.16.0）: 17 種の木・引数・linter の組 428 通りで、終了コード・指摘・`--fix` で変わったファイルを cold と warm の両方で比べた。違いは 200 通り余りから 10 通りに減った。OSS 125 repo（gofmt＋misspell）の出力は 124 が前と同じで、残る teleport も指摘は同じ（`go list` に落ちなくなった）。
+- **測定（ヘッダー）**: 壊れ方 41 種 × 置き方 6 種 × linter 3 種など 1,230 通り。違いは 549 → 131、cold と warm の食い違いは 126 → 0。
+- **速度**: prometheus・kubernetes とも遅くなっていない。6,000 ディレクトリの `node_modules` がある木は cold 9 → 69 ms、warm 11 → 39 ms（`go list` は 320 ms）。`ignore ./node_modules` を書けば歩かない。
+- **テスト**: golden・fix `formatters-loaded-files`、`crates/guff-lint/tests/loaded_files_test.rs`、`native_list.rs` の `wildcard_follows_match_dirs`。
+- **残差**（10 通りの内訳）: (1) package 句の前に `//line x.y:N` があるファイルの formatter の指摘は、上流では行 1 になる（4 通り）。(2) go.mod の無いディレクトリで `run .`・`run ./b` を型の要る linter と使うと、上流は exit 5、guff は `go list` の失敗で exit 3（4 通り）。(3) 構文エラーのあるパッケージで型の要る linter を使うと、上流は `# pkg` で始まる `typecheck` をもう 1 件出す（2 通り）。このほか、`...` だけの引数は上流では標準ライブラリまで対象になる（比べていない）。
+- **残差（ヘッダー、131 通り）**: 115 通りは変更前から `go list` に任せても同じ（コンパイラの文言の `typecheck` が 1 件欠ける・`other declaration of` の行が無い・`package _` を型の要る linter でもエラーにしない・Go ファイルが 1 つも残らないパッケージのエラーを上流は `typecheck` か exit 7 にする、など）。残り 16 通りは不正な `#cgo` 行を lister が見ないもの。
+- **鍵の残差**: `go list` に任せる構成では、サブディレクトリから `...` を渡したときの cwd の外と、go.work の別モジュールを import path で指すパターン（`example.com/y/...`）が鍵に入らず、足したパッケージが出ない（この変更の前から）。`ignore` されたディレクトリに、`require` したモジュールと同じ import path のパッケージを後から作った場合も気付かない（`go` では曖昧な import のエラー）。build 制約で全ファイルが外れたディレクトリは native の一覧に載らないので、制約を消しても、ファイルの増減があるまで気付かない。`go list` に任せた一覧は、エラーが無ければ import を足しても古いまま（`run a.go` など）。`replace => ../x` の先の import の編集も同じ（どれもこの変更の前から。セルフレビューでコードを読んで見つけた）。
+- **その他の残差**: root でない依存先の、壊れたテストファイルのヘッダーは見ない（`go list` は依存先のエラーにする）。

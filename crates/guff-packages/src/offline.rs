@@ -340,7 +340,6 @@ fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<
             // or `_`, nor `testdata`.
             if name == "vendor"
                 || name == "testdata"
-                || name == "node_modules"
                 || name.starts_with('.')
                 || name.starts_with('_')
             {

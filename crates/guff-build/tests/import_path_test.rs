@@ -28,6 +28,7 @@ fn parse_mod_file_extracts_module_and_requires() {
             has_exclude: false,
             has_retract: false,
             godebugs: vec![],
+            ignores: Default::default(),
         }
     );
 }

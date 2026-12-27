@@ -173,6 +173,174 @@ fn scan_debug_directives(content: &[u8], end: usize) -> Vec<DebugDirective> {
     out
 }
 
+/// Whether `go/build` reads the package clause and imports of `content`
+/// without an error, which would be the package's in `go list`.
+///
+/// `false` means "maybe not". [`parse_go_file_info`] is lenient, taking what it
+/// understands from a file cut short by a conflict marker, say; here anything
+/// out of the ordinary is refused, so that `go list` gets to judge it.
+pub fn header_is_plain(content: &[u8]) -> bool {
+    rest_after_plain_header(content).is_some()
+}
+
+/// What follows the imports of a [plain](header_is_plain) header, and the space
+/// and comments after them.
+pub(crate) fn rest_after_plain_header(content: &[u8]) -> Option<&[u8]> {
+    let body = strip_bom(content);
+    let mut s = HeaderScan { data: body };
+    s.scan()?;
+    let header = &body[..body.len() - s.data.len()];
+    let clean = !header.contains(&0)
+        && (header.is_ascii()
+            || std::str::from_utf8(header).is_ok_and(|text| !text.contains('\u{feff}')));
+    clean.then_some(s.data)
+}
+
+struct HeaderScan<'a> {
+    data: &'a [u8],
+}
+
+/// What a run of space and comments separates its neighbours by.
+struct Gap {
+    newline: bool,
+    semicolons: usize,
+    /// `newline` was set when the first semicolon came: the scanner has
+    /// inserted one there already.
+    late_semicolon: bool,
+    eof: bool,
+}
+
+impl Gap {
+    /// Exactly one semicolon, written or inserted.
+    fn ends_clause(&self) -> bool {
+        match self.semicolons {
+            0 => self.newline || self.eof,
+            1 => !self.late_semicolon,
+            _ => false,
+        }
+    }
+}
+
+impl<'a> HeaderScan<'a> {
+    /// `None` at the first thing `go/parser` may object to. Stops after the
+    /// imports.
+    fn scan(&mut self) -> Option<()> {
+        self.space()?;
+        if self.word()? != b"package" {
+            return None;
+        }
+        self.space()?;
+        if !is_plain_name(self.word()?) || !self.gap()?.ends_clause() {
+            return None;
+        }
+        while parse_word(self.data).is_some_and(|(word, _)| word == b"import") {
+            self.word()?;
+            self.space()?;
+            if self.data.first() == Some(&b'(') {
+                self.data = &self.data[1..];
+                self.space()?;
+                while self.data.first() != Some(&b')') {
+                    self.import_spec()?;
+                    let gap = self.gap()?;
+                    let last = self.data.first() == Some(&b')') && gap.semicolons == 0;
+                    if !last && !gap.ends_clause() {
+                        return None;
+                    }
+                }
+                self.data = &self.data[1..];
+            } else {
+                self.import_spec()?;
+            }
+            if !self.gap()?.ends_clause() {
+                return None;
+            }
+        }
+        // `go/build` reads one byte on. A form feed is space to it, and an
+        // illegal character to `go/parser`.
+        (!matches!(self.data.first(), Some(b'\0' | b'\x0c'))).then_some(())
+    }
+
+    fn import_spec(&mut self) -> Option<()> {
+        if self.data.first() == Some(&b'.') {
+            self.data = &self.data[1..];
+            self.space()?;
+        } else if !is_quote(self.data.first()) {
+            let name = self.word()?;
+            let gap = self.gap()?;
+            if !(name == b"_" || is_plain_name(name)) || gap.newline || gap.semicolons > 0 {
+                return None;
+            }
+        }
+        let (path, len) = read_quoted(self.data)?;
+        self.data = &self.data[len..];
+        // `isValidImport`; the backslash also stands for the escapes, which are not
+        // decoded here.
+        let illegal = |c: char| {
+            c.is_control() || c.is_whitespace() || "!\"#$%&'()*,:;<=>?[\\]^{|}`\u{fffd}".contains(c)
+        };
+        (!path.is_empty() && !path.contains(illegal)).then_some(())
+    }
+
+    fn word(&mut self) -> Option<&'a [u8]> {
+        let (word, rest) = parse_word(self.data)?;
+        self.data = rest;
+        Some(word)
+    }
+
+    /// Space and comments where a semicolon is out of place.
+    fn space(&mut self) -> Option<()> {
+        (self.gap()?.semicolons == 0).then_some(())
+    }
+
+    /// `None` for a comment without an end.
+    fn gap(&mut self) -> Option<Gap> {
+        let mut gap = Gap { newline: false, semicolons: 0, late_semicolon: false, eof: false };
+        loop {
+            match self.data {
+                [] => {
+                    gap.eof = true;
+                    return Some(gap);
+                }
+                [b' ' | b'\t' | b'\r', rest @ ..] => self.data = rest,
+                [b'\n', rest @ ..] => {
+                    gap.newline = true;
+                    self.data = rest;
+                }
+                [b';', rest @ ..] => {
+                    gap.late_semicolon |= gap.semicolons == 0 && gap.newline;
+                    gap.semicolons += 1;
+                    self.data = rest;
+                }
+                [b'/', b'/', rest @ ..] => {
+                    let end = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
+                    self.data = &rest[end..];
+                }
+                [b'/', b'*', rest @ ..] => {
+                    let end = find_subslice(rest, b"*/")?;
+                    gap.newline |= rest[..end].contains(&b'\n');
+                    self.data = &rest[end + 2..];
+                }
+                _ => return Some(gap),
+            }
+        }
+    }
+}
+
+/// An identifier that can name a package: no keyword, and not `_`.
+fn is_plain_name(word: &[u8]) -> bool {
+    const KEYWORDS: [&str; 25] = [
+        "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough",
+        "for", "func", "go", "goto", "if", "import", "interface", "map", "package", "range",
+        "return", "select", "struct", "switch", "type", "var",
+    ];
+    std::str::from_utf8(word).is_ok_and(|w| {
+        w != "_"
+            && !KEYWORDS.contains(&w)
+            && w.starts_with(|c: char| c == '_' || c.is_alphabetic())
+            && w.chars().all(|c| c == '_' || c.is_alphanumeric())
+    })
+}
+
 /// Length of the part of `content` before the `package` clause: the BOM,
 /// space and comments, which hold the build constraints and the `//go:debug`
 /// directives `readGoInfo` collects.

@@ -154,6 +154,9 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     // Version / exclude gates apply to the active module (the one we list from).
     // Other workspace modules are only used for path resolution.
     check_mod_file(&mod_file)?;
+    if workspace.modules.iter().any(|m| m.mod_file.ignores.unsupported) {
+        return Err(Bail::new(BailReason::Io, "an `ignore` entry of go.mod only `go list` reads"));
+    }
 
     let cache = match &cfg.gomodcache {
         Some(p) => ModCache::with_root(p.clone()),
@@ -191,6 +194,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         &src_dir,
         &module_root,
         &mod_file,
+        &workspace,
         patterns,
     )?;
 
@@ -247,31 +251,15 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                 };
                 // Test files are only attached to `P [P.test]` for pattern roots.
                 let include_tests = cfg.tests && *is_root;
-                let mut result = modmeta_session.import_dir(&ctxt, dir, &key, include_tests);
-                // `go list` without `-test` still lists a matched directory
-                // whose only buildable files are `*_test.go` — as a package
-                // with no GoFiles and no error (go/build's NoGoError counts
-                // test files too). The scan above skipped tests unopened, so
-                // it called such a directory empty and the root vanished
-                // (caddy's `caddytest/integration` under `tests: false`).
-                // Rescan with tests only for that case: the test files must
-                // still pass the build constraints, and nothing but the
-                // package's existence is used — `cfg.tests` is off, so no
-                // test variant is built from them.
-                if *is_root
-                    && !include_tests
-                    && matches!(result, Err(guff_build::BuildError::NoGo(_)))
-                {
-                    if let Ok(mut p) = ctxt.import_dir_with(dir, true) {
-                        p.test_go_files.clear();
-                        p.xtest_go_files.clear();
-                        p.test_imports.clear();
-                        p.xtest_imports.clear();
-                        p.test_embed_patterns.clear();
-                        p.xtest_embed_patterns.clear();
-                        result = Ok(p);
-                    }
-                }
+                let result = if *is_root && !cfg.tests {
+                    // `go list` without `-test` reads the test files all the
+                    // same: one that is broken is the package's error, and a
+                    // directory with nothing else is a package without
+                    // GoFiles (caddy's `caddytest/integration`).
+                    ctxt.import_dir_with(dir, true).map(without_tests)
+                } else {
+                    modmeta_session.import_dir(&ctxt, dir, &key, include_tests)
+                };
                 // Only roots are compiled where it shows: a dependency's
                 // compile error is compiler text on the importer's
                 // `could not import`, which guff does not phrase.
@@ -297,13 +285,22 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                     // buildable files (build tags / empty) are not roots.
                     // A directory named outright is: `go list -e` lists it
                     // with the error, which only `go list` words.
+                    if is_root && named_dirs.contains(&dir) {
+                        return Err(Bail::new(
+                            BailReason::NoGoFilesInNamedDir,
+                            format!("{}: {e}", dir.display()),
+                        ));
+                    }
+                    // `MatchDirs` leaves out only what has no Go file. Any
+                    // other error (`found packages a and b`) is reported on
+                    // the package, or on what imports it.
+                    if !matches!(e, guff_build::BuildError::NoGo(_)) {
+                        return Err(Bail::new(
+                            BailReason::PackageError,
+                            format!("{}: {e}", dir.display()),
+                        ));
+                    }
                     if is_root {
-                        if named_dirs.contains(&dir) {
-                            return Err(Bail::new(
-                                BailReason::NoGoFilesInNamedDir,
-                                format!("{}: {e}", dir.display()),
-                            ));
-                        }
                         continue;
                     }
                     packages.insert(
@@ -332,6 +329,13 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                     continue;
                 }
             };
+
+            if !build_pkg.invalid_go_files.is_empty() {
+                return Err(Bail::new(
+                    BailReason::PackageError,
+                    format!("{}: {}", dir.display(), build_pkg.invalid_go_files.join(" ")),
+                ));
+            }
 
             // ... rest of package processing continues below via helper
             process_listed_package(
@@ -443,6 +447,20 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         );
     }
     Ok(response)
+}
+
+/// `pkg` as `go list` without `-test` has it.
+fn without_tests(mut pkg: guff_build::Package) -> guff_build::Package {
+    for name in pkg.test_go_files.drain(..).chain(pkg.xtest_go_files.drain(..)) {
+        guff_build::source_stash::discard(&pkg.dir.join(name));
+    }
+    pkg.test_imports.clear();
+    pkg.xtest_imports.clear();
+    pkg.test_embed_patterns.clear();
+    pkg.xtest_embed_patterns.clear();
+    pkg.test_debug_directives.clear();
+    pkg.xtest_debug_directives.clear();
+    pkg
 }
 
 /// `LinkerDeps` in cmd/go's load/pkg.go: the packages the linker adds to
@@ -1407,6 +1425,7 @@ fn expand_patterns(
     src_dir: &Path,
     module_root: &Path,
     mod_file: &ModFile,
+    workspace: &Workspace,
     patterns: &[String],
 ) -> Result<(Vec<PathBuf>, FxHashSet<PathBuf>), Bail> {
     // Directories named without `...`: one with no buildable file is still
@@ -1423,19 +1442,27 @@ fn expand_patterns(
         // run from `backend/svc`, it is that directory's packages, not the
         // module's. Only the bare `...` means everything in the main module.
         if pattern == "./..." {
-            walk_packages(ctxt, src_dir, &mut dirs)?;
+            walk_packages(ctxt, src_dir, workspace, &mut dirs)?;
             continue;
         }
         if pattern == "..." {
-            walk_packages(ctxt, module_root, &mut dirs)?;
+            walk_packages(ctxt, module_root, workspace, &mut dirs)?;
             continue;
         }
         if let Some(prefix) = pattern.strip_suffix("/...") {
             let dir = resolve_pattern_dir(src_dir, module_root, mod_file, prefix)?;
-            walk_packages(ctxt, &dir, &mut dirs)?;
+            check_in_main_module(&dir, workspace)?;
+            // The walk's rule for names holds for where it starts too, as the
+            // pattern spells it: `./_x/...` is nothing, `./...` in `_x` is not.
+            let start = guff_build::clean_path(Path::new(prefix));
+            if start.file_name().and_then(|s| s.to_str()).is_some_and(is_unmatched_dir_name) {
+                continue;
+            }
+            walk_packages(ctxt, &dir, workspace, &mut dirs)?;
             continue;
         }
         let dir = resolve_pattern_dir(src_dir, module_root, mod_file, pattern)?;
+        check_in_main_module(&dir, workspace)?;
         named.insert(dir.clone());
         dirs.push(dir);
     }
@@ -1509,8 +1536,37 @@ fn path_prefix_match(import_path: &str, module_path: &str) -> bool {
             && import_path.as_bytes().get(module_path.len()) == Some(&b'/'))
 }
 
-fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<(), Bail> {
+/// Refuse a directory whose nearest `go.mod` is not a main module's: `go list`
+/// says `main module (m) does not contain package m/nested`, or for a pattern
+/// `directory prefix nested does not contain main module`.
+fn check_in_main_module(dir: &Path, workspace: &Workspace) -> Result<(), Bail> {
+    let own = workspace.module_containing(dir).map(|m| m.dir.as_path());
+    let nested = dir
+        .ancestors()
+        .take_while(|d| Some(*d) != own)
+        .find(|d| own.is_none() || d.join("go.mod").is_file());
+    match nested {
+        None => Ok(()),
+        Some(_) => Err(Bail::new(
+            BailReason::UnsupportedPattern,
+            format!("{} is outside the main modules", dir.display()),
+        )),
+    }
+}
+
+/// `search.MatchDirs`: `...` does not descend into a directory with this name.
+fn is_unmatched_dir_name(name: &str) -> bool {
+    name.starts_with('.') || name.starts_with('_') || name == "testdata"
+}
+
+fn walk_packages(
+    ctxt: &Context,
+    root: &Path,
+    workspace: &Workspace,
+    out: &mut Vec<PathBuf>,
+) -> Result<(), Bail> {
     let _ = ctxt; // build tags applied later in import_dir
+    let module = workspace.module_containing(root);
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         if let Some(name) = dir.file_name().and_then(|s| s.to_str()) {
@@ -1521,13 +1577,15 @@ fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<
             // `go list ./examples/_templates/` resolves happily when named, and
             // `./...` never reaches — was linted, with nothing upstream to
             // compare against (pyroscope, 3 goconst findings).
-            if (name == "vendor"
-                || name == "testdata"
-                || name == "node_modules"
-                || name.starts_with('.')
-                || name.starts_with('_'))
-                && dir != root
-            {
+            //
+            // Not `node_modules`: `go list` has no rule for it, and go.mod's
+            // `ignore` directive is there for those who want one.
+            if (name == "vendor" || is_unmatched_dir_name(name)) && dir != root {
+                continue;
+            }
+        }
+        if let Some(m) = module {
+            if dir.strip_prefix(&m.dir).is_ok_and(|rel| m.mod_file.ignores.should_ignore(rel)) {
                 continue;
             }
         }
@@ -1536,15 +1594,14 @@ fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<
         if dir != root && dir.join("go.mod").is_file() {
             continue;
         }
-        // Cheap gate: any `.go` name. Full import_dir (build tags / NoGo) runs
-        // once in the main loop — do not scan every directory twice.
-        if dir_has_go_file(&dir) {
-            out.push(dir.clone());
-        }
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
+        // Cheap gate: any `.go` name. Full import_dir (build tags / NoGo) runs
+        // once in the main loop — do not scan every directory twice.
+        let mut has_go_file = false;
         for entry in entries.flatten() {
+            has_go_file |= entry.file_name().to_string_lossy().ends_with(".go");
             // `fsys.WalkDir` in `modload.matchPackages` does not follow a
             // symlinked directory below the walk root (it warns `ignoring
             // symlink` and moves on), so `./...` never reaches a package
@@ -1554,19 +1611,11 @@ fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<
                 stack.push(entry.path());
             }
         }
+        if has_go_file {
+            out.push(dir);
+        }
     }
     Ok(())
-}
-
-fn dir_has_go_file(dir: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return false;
-    };
-    entries.flatten().any(|e| {
-        e.file_name()
-            .to_string_lossy()
-            .ends_with(".go")
-    })
 }
 
 fn abs_join(dir: &Path, files: &[String]) -> Vec<PathBuf> {

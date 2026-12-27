@@ -117,7 +117,11 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // the main modules' package directories ([`CachedDir`]). The key holds only
 // file *names*, so an edit that added an import used to be served the graph
 // from before it, with the new import and its package missing.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v12";
+//
+// v13: `...` reaches `node_modules`, leaves out go.mod's `ignore` directories
+// and matches nothing under `./_x/...`; a directory of another module or with
+// two package names bails. A v12 graph has the wrong roots under the same key.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v13";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -349,13 +353,14 @@ fn listing_signature(content: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(&content[..guff_build::go_source::leading_comments_len(content)]);
     match guff_build::go_source::parse_go_file_info(content) {
-        Ok(info) => {
+        // One with an error in it is digested whole, too.
+        Ok(info) if guff_build::go_source::header_is_plain(content) => {
             h.update(format!("\0{}\0{}\0{:?}", info.package_name, info.imports_c, info.imports).as_bytes());
             if info.imports.iter().any(|i| i == "embed") {
                 h.update(format!("\0{:?}", guff_build::parse_go_embeds(content)).as_bytes());
             }
         }
-        Err(_) => {
+        _ => {
             h.update(b"\0unparsed\0");
             h.update(content);
         }
@@ -481,6 +486,7 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
                 Err(_) => h.update(b"file=ancestor go.work=unreadable\n"),
             }
         }
+        hash_workspace_modules(&mut h, mod_dir);
         // Vendor mode changes resolution without touching go.mod contents.
         let modules_txt = mod_dir.join("vendor").join("modules.txt");
         match std::fs::read(&modules_txt) {
@@ -503,7 +509,14 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
     let module_path = mod_dir
         .as_ref()
         .and_then(|d| read_module_path(&d.join("go.mod")));
-    hash_go_file_names(&mut h, &base, mod_dir.as_deref(), &pats, module_path.as_deref());
+    hash_go_file_names(
+        &mut h,
+        &base,
+        mod_dir.as_deref(),
+        local_root(cfg).as_deref(),
+        &pats,
+        module_path.as_deref(),
+    );
 
     let env = cfg.resolved_env();
     let mut interesting: Vec<(String, String)> = Vec::new();
@@ -580,16 +593,61 @@ fn read_module_path(go_mod: &Path) -> Option<String> {
     None
 }
 
+/// Fold the `go.work` that holds for `dir` into a cache key, with the `go.mod`
+/// of every module it uses: each has a say in what is listed under it
+/// (`ignore`, `replace`, `require`).
+pub(crate) fn hash_workspace_modules(h: &mut impl Digest, dir: &Path) {
+    let Some(ws_dir) = guff_golist::find_workspace_root(dir) else {
+        return;
+    };
+    h.update(format!("workspace={}\n", ws_dir.display()).as_bytes());
+    h.update(std::fs::read(ws_dir.join("go.work")).unwrap_or_default());
+    // A `go.work` that does not load is `go list`'s to report.
+    let Ok(workspace) = guff_golist::load_workspace(dir, dir) else {
+        return;
+    };
+    for m in &workspace.modules {
+        h.update(format!("use={}\n", m.dir.display()).as_bytes());
+        h.update(std::fs::read(m.dir.join("go.mod")).unwrap_or_default());
+        h.update(b"\n");
+    }
+}
+
+/// The `ignore` directives a walk goes by: those of the module it starts in,
+/// which in a workspace need not be the working directory's.
+///
+/// What the listing does not walk need not be in the key, and `ignore` is how
+/// a module keeps `go` out of a large `node_modules`. An ignored package that
+/// is imported all the same is checked by [`validate_local`], if the module is
+/// under [`local_root`].
+pub(crate) struct WalkIgnores {
+    module_root: PathBuf,
+    patterns: guff_build::IgnorePatterns,
+}
+
+impl WalkIgnores {
+    pub(crate) fn of(walk_root: &Path) -> Option<Self> {
+        let module_root = guff_build::find_module_root(walk_root)?;
+        let patterns = guff_build::parse_mod_file(&module_root.join("go.mod")).ok()?.ignores;
+        Some(Self { module_root, patterns })
+    }
+
+    pub(crate) fn skips(&self, dir: &Path) -> bool {
+        dir.strip_prefix(&self.module_root).is_ok_and(|rel| self.patterns.should_ignore(rel))
+    }
+}
+
 fn hash_go_file_names(
     h: &mut impl Digest,
     base: &Path,
     module_root: Option<&Path>,
+    local_root: Option<&Path>,
     patterns: &[String],
     module_path: Option<&str>,
 ) {
     let mut files = Vec::new();
     for pat in patterns {
-        collect_go_names(base, module_root, pat, module_path, &mut files);
+        collect_go_names(base, module_root, local_root, pat, module_path, &mut files);
     }
     files.sort();
     files.dedup();
@@ -603,6 +661,7 @@ fn hash_go_file_names(
 fn collect_go_names(
     base: &Path,
     module_root: Option<&Path>,
+    local_root: Option<&Path>,
     pattern: &str,
     module_path: Option<&str>,
     out: &mut Vec<String>,
@@ -621,7 +680,9 @@ fn collect_go_names(
     let recursive = pattern == "./..."
         || pattern == "..."
         || pattern.ends_with("/...");
-    walk_go_names(&walk_root, module_root.unwrap_or(base), recursive, out);
+    let ignores = if recursive { WalkIgnores::of(&walk_root) } else { None }
+        .filter(|i| local_root.is_some_and(|local| i.module_root.starts_with(local)));
+    walk_go_names(&walk_root, module_root.unwrap_or(base), recursive, ignores.as_ref(), out);
 }
 
 fn resolve_pattern_dir(
@@ -635,11 +696,8 @@ fn resolve_pattern_dir(
     }
     let p = Path::new(pattern);
     if pattern.starts_with('.') || p.is_absolute() {
-        return Some(if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            base.join(p)
-        });
+        // Clean, as the lister has it: `sub/../keep` is not under `sub`.
+        return Some(guff_build::clean_path(&base.join(p)));
     }
     let (root, mpath) = (module_root?, module_path?);
     if pattern == mpath || pattern.starts_with(&format!("{mpath}/")) {
@@ -653,7 +711,13 @@ fn resolve_pattern_dir(
     None
 }
 
-fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<String>) {
+fn walk_go_names(
+    dir: &Path,
+    module_root: &Path,
+    recursive: bool,
+    ignores: Option<&WalkIgnores>,
+    out: &mut Vec<String>,
+) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -662,21 +726,17 @@ fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        // `read_dir` already knows the entry's type; only a symlink needs the
-        // `stat` that `Path::is_dir` does (it follows the link, and so must
-        // this walk to keep the key unchanged). Saves one syscall per entry on
-        // every warm run (PERF V9-64).
-        let is_dir = match entry.file_type() {
-            Ok(ft) if !ft.is_symlink() => ft.is_dir(),
-            _ => path.is_dir(),
-        };
+        // The entry's own type, without a `stat` (PERF V9-64). A symlinked
+        // directory is not followed, as `go list` does not: the workspaces of
+        // pnpm and yarn link the packages under `node_modules` to each other.
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         if is_dir {
             if !recursive {
                 continue;
             }
             if matches!(
                 name.as_ref(),
-                "vendor" | "testdata" | "node_modules"
+                "vendor" | "testdata"
             ) || name.starts_with('.')
             {
                 continue;
@@ -700,7 +760,10 @@ fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<
         if path != module_root && path.join("go.mod").is_file() {
             return names;
         }
-        walk_go_names(&path, module_root, true, &mut names);
+        if ignores.is_some_and(|i| i.skips(&path)) {
+            return names;
+        }
+        walk_go_names(&path, module_root, true, ignores, &mut names);
         names
     };
     match subdirs.len() {

@@ -157,11 +157,10 @@ fn run_one_pass(
 
     if let Some(fmt_cfg) = &opts.formatters {
         let tfmt = Instant::now();
-        let fmt_issues = run_format_checks(fmt_cfg)?;
+        run_format_checks(fmt_cfg)?.report(fmt_cfg, &result.packages, &mut issues)?;
         if timing {
             eprintln!("guff: phase format_checks {:.2}s", tfmt.elapsed().as_secs_f64());
         }
-        issues.extend(fmt_issues);
     }
 
     let issues = result.filter_issues(issues);

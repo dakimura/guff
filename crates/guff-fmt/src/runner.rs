@@ -244,8 +244,17 @@ impl Runner {
         };
         let mut files = Vec::new();
         for root in &roots {
-            collect_go_files(root, &mut files)?;
+            collect_go_files(root, true, &mut files)?;
         }
+        Ok(files)
+    }
+
+    /// The `.go` files `go list` may load for a package pattern: those under
+    /// `root` (`root/...`), or with `recursive` unset those directly in it.
+    /// A guess made before the packages are known; see `guff run`.
+    pub fn collect_package_files(root: &Path, recursive: bool) -> Result<Vec<PathBuf>, FormatError> {
+        let mut files = Vec::new();
+        collect_go_files(root, recursive, &mut files)?;
         Ok(files)
     }
 
@@ -593,8 +602,36 @@ pub fn check_files_multi(
     files: &[PathBuf],
     opts: &RunnerOptions,
 ) -> Result<Vec<AttributedFinding>, FormatError> {
+    let mut checked = check_files_multi_each(formatters, files, opts);
+    if checked.errors.is_empty() {
+        Ok(checked.findings)
+    } else {
+        Err(checked.errors.swap_remove(0).1)
+    }
+}
+
+/// What [`check_files_multi_each`] found out about its files.
+#[derive(Debug, Default)]
+pub struct FilesCheck {
+    /// As [`check_files_multi`] returns them, without the files in `errors`.
+    pub findings: Vec<AttributedFinding>,
+    /// The files that could not be read or formatted, in the order given.
+    pub errors: Vec<(PathBuf, FormatError)>,
+    /// The files left alone because of their build constraints
+    /// ([`RunnerOptions::filter_build_constraints`]).
+    pub constrained: Vec<PathBuf>,
+}
+
+/// [`check_files_multi`] for a caller that does not know yet which of the
+/// files matter: one that fails leaves the others' results alone.
+pub fn check_files_multi_each(
+    formatters: &[Box<dyn Formatter>],
+    files: &[PathBuf],
+    opts: &RunnerOptions,
+) -> FilesCheck {
+    let mut out = FilesCheck::default();
     if formatters.is_empty() {
-        return Ok(Vec::new());
+        return out;
     }
 
     let cache = opts.format_cache.as_ref();
@@ -612,6 +649,12 @@ pub fn check_files_multi(
         .par_iter()
         .map(|path| check_file_multi(path, formatters, &fingerprints, opts, cache, pack.as_ref()))
         .collect();
+    out.constrained = files
+        .iter()
+        .zip(&checked)
+        .filter(|(_, res)| matches!(res, Ok(FileCheck::Constrained)))
+        .map(|(path, _)| path.clone())
+        .collect();
     let per_file =
         finish_deferred(files, checked, formatters, &fingerprints, cache, pack.as_ref());
     if let Some(pack) = pack {
@@ -623,8 +666,15 @@ pub fn check_files_multi(
     let mut by_fmt: Vec<Vec<AttributedFinding>> =
         (0..formatters.len()).map(|_| Vec::new()).collect();
     for (path, res) in files.iter().zip(per_file) {
+        let res = match res {
+            Ok(res) => res,
+            Err(e) => {
+                out.errors.push((path.clone(), e));
+                continue;
+            }
+        };
         let path_str = path.to_string_lossy().to_string();
-        for (fmt_idx, lines) in res? {
+        for (fmt_idx, lines) in res {
             let name = formatters[fmt_idx].name();
             // One finding per change of the diff, as golangci-lint's formatter
             // analyzers report (`ExtractDiagnosticFromPatch`). Its "once per
@@ -638,12 +688,11 @@ pub fn check_files_multi(
             }));
         }
     }
-    let mut out = Vec::new();
     for mut group in by_fmt {
         group.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
-        out.append(&mut group);
+        out.findings.append(&mut group);
     }
-    Ok(out)
+    out
 }
 
 /// One file's result per formatter; `None` where the formatter put the file
@@ -653,6 +702,8 @@ type PartialLines = Vec<(usize, Option<Vec<i64>>)>;
 /// What [`check_file_multi`] found out about one file.
 enum FileCheck {
     Done(Vec<(usize, Vec<i64>)>),
+    /// Not checked: its build constraints exclude it.
+    Constrained,
     /// Some formatter put the file off. Nothing is cached for the file until
     /// [`finish_deferred`] has the missing results.
     Deferred { src: Vec<u8>, lines: PartialLines },
@@ -705,6 +756,7 @@ fn finish_deferred(
     for (k, res) in checked.into_iter().enumerate() {
         out.push(match res {
             Ok(FileCheck::Done(lines)) => Ok(lines),
+            Ok(FileCheck::Constrained) => Ok(Vec::new()),
             Ok(FileCheck::Deferred { src, lines }) => {
                 deferred.push((k, files[k].to_string_lossy().into_owned(), src, lines));
                 Ok(Vec::new())
@@ -779,10 +831,10 @@ fn check_file_multi(
     // formatters do, and splitting them would time three things nobody can act
     // on separately.
     //
-    // `checked` is false for a file that was read but is not checked
+    // `skipped` is the answer for a file that was read but is not checked
     // (generated, or excluded by its build constraints): its bytes still go
     // to `on_read`, since the package load may compile it all the same.
-    let Some((path_str, src, checked)) = timing::timed(Stage::Read, || -> Result<_, FormatError> {
+    let Some((path_str, src, skipped)) = timing::timed(Stage::Read, || -> Result<_, FormatError> {
         if opts.excludes(path) {
             return Ok(None);
         }
@@ -797,7 +849,7 @@ fn check_file_multi(
         })?;
         timing::add_bytes(src.len() as u64);
         if is_generated(&src, opts.generated) {
-            return Ok(Some((path_str, src, false)));
+            return Ok(Some((path_str, src, Some(FileCheck::Done(Vec::new())))));
         }
         let name = path
             .file_name()
@@ -805,24 +857,24 @@ fn check_file_multi(
             .unwrap_or("file.go");
         if opts.filter_build_constraints {
             match opts.build_context().match_file(name, &src) {
-                Ok(false) => return Ok(Some((path_str, src, false))),
+                Ok(false) => return Ok(Some((path_str, src, Some(FileCheck::Constrained)))),
                 Ok(true) => {}
                 // Malformed build lines: still format (golangci loads what it can).
                 Err(_) => {}
             }
         }
-        Ok(Some((path_str, src, true)))
+        Ok(Some((path_str, src, None)))
     })?
     else {
         return Ok(FileCheck::Done(Vec::new()));
     };
-    let out = if checked {
+    let out = if let Some(skipped) = skipped {
+        skipped
+    } else {
         match all_done(check_src_packed(&path_str, &src, formatters, fingerprints, cache, pack)?) {
             Ok(lines) => FileCheck::Done(lines),
             Err(lines) => FileCheck::Deferred { src: src.clone(), lines },
         }
-    } else {
-        FileCheck::Done(Vec::new())
     };
     if let Some(on_read) = opts.on_read {
         on_read(path.to_path_buf(), src);
@@ -1055,10 +1107,12 @@ fn try_shared_gci_gofumpt(
     Some(slots)
 }
 
-/// Recursively gather formatter-eligible `.go` files under `root`, applying the
-/// same directory skips as the in-place [`walk`](Runner::walk). Per-file
-/// exclusion / generated checks stay in [`Runner::check_file`].
-fn collect_go_files(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), FormatError> {
+/// Gather formatter-eligible `.go` files under `root` (only directly in it
+/// unless `recursive`), applying the same directory skips as the in-place
+/// [`walk`](Runner::walk), and go's own: a name that starts with `_` is not
+/// part of any package. Per-file exclusion / generated checks stay in
+/// [`Runner::check_file`].
+fn collect_go_files(root: &Path, recursive: bool, out: &mut Vec<PathBuf>) -> Result<(), FormatError> {
     let meta = fs::metadata(root).map_err(FormatError::Walk)?;
     if meta.is_file() {
         if is_go_path(root) {
@@ -1074,11 +1128,11 @@ fn collect_go_files(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), FormatErr
         let name = name.to_string_lossy();
         let ft = entry.file_type().map_err(FormatError::Walk)?;
         if ft.is_dir() {
-            if skip_dir(&name) || is_nested_module(&path) {
+            if !recursive || skip_dir(&name) || name.starts_with('_') || is_nested_module(&path) {
                 continue;
             }
-            collect_go_files(&path, out)?;
-        } else if ft.is_file() && is_go_path(&path) {
+            collect_go_files(&path, true, out)?;
+        } else if ft.is_file() && is_go_path(&path) && !name.starts_with('_') {
             out.push(path);
         }
     }
@@ -1594,7 +1648,7 @@ mod tests {
         fs::write(dir.join("nested/pkg/b.go"), "package pkg\n").unwrap();
 
         let mut files = Vec::new();
-        collect_go_files(&dir, &mut files).unwrap();
+        collect_go_files(&dir, true, &mut files).unwrap();
         let names: Vec<String> = files
             .iter()
             .map(|p| {

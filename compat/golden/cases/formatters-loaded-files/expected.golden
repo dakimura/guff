@@ -1,0 +1,16 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh formatters-loaded-files
+# Produced by running golangci-lint on compat/golden/cases/formatters-loaded-files/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+node_modules/n/a.go:3:17:misspell::`recieve` is a misspelling of `receive`
+node_modules/n/a.go:4:1:gofmt::File is not properly formatted
+ok/a.go:3:17:misspell::`recieve` is a misspelling of `receive`
+ok/a.go:4:1:gofmt::File is not properly formatted
+ok/a_test.go:3:24:misspell::`recieve` is a misspelling of `receive`
+ok/a_test.go:4:1:gofmt::File is not properly formatted
+ok/gen/a.go:3:17:misspell::`recieve` is a misspelling of `receive`
+ok/gen/a.go:4:1:gofmt::File is not properly formatted

@@ -30,7 +30,7 @@ use guff_build::{Context, EmbedPattern, Package as BuildPackage};
 // on a two-file module until the cache directory was replaced. Bumping the
 // version retires those blobs; the wider key stops the next baseline change
 // (or a user's `GOEXPERIMENT` / `CGO_ENABLED`) from doing the same.
-const MODMETA_VERSION: &str = "modmeta-v4";
+const MODMETA_VERSION: &str = "modmeta-v5";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedPkgMeta {
@@ -207,7 +207,10 @@ impl ModMetaSession {
         // Always scan without tests so the cached blob stays lean and matches
         // what dep walks ask for.
         let pkg = ctxt.import_dir_with(dir, false)?;
-        self.insert(key, CachedPkgMeta::from_build(&pkg));
+        // The entry has no room for what is wrong with a package.
+        if pkg.invalid_go_files.is_empty() {
+            self.insert(key, CachedPkgMeta::from_build(&pkg));
+        }
         Ok(pkg)
     }
 
