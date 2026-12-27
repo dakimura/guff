@@ -396,7 +396,7 @@ fn build_list(workspace: &Workspace) -> FxHashMap<&str, Module<'_>> {
     let mut modules: FxHashMap<&str, Module<'_>> = selected
         .into_iter()
         .map(|(path, version)| {
-            let replace = replacement(workspace, path, version);
+            let replace = workspace.replacement(path, version);
             (path, Module::Required { version, indirect: !direct.contains(path), replace })
         })
         .collect();
@@ -404,23 +404,6 @@ fn build_list(workspace: &Workspace) -> FxHashMap<&str, Module<'_>> {
         modules.insert(&wm.mod_file.module_path, Module::Main(wm));
     }
     modules
-}
-
-/// `modload.Replacement`: `go.work`'s, or else that of any main module, with
-/// the directory of the file it is in. One for this very version goes before
-/// one for all of them.
-fn replacement<'a>(workspace: &'a Workspace, path: &str, version: &str) -> Option<(&'a Replace, &'a Path)> {
-    let find = |replaces: &'a [Replace]| {
-        let of = |v: &str| replaces.iter().find(|r| r.old_path == path && r.old_version == v);
-        of(version).or_else(|| of(""))
-    };
-    if let Some(r) = find(&workspace.replaces) {
-        return Some((r, &workspace.root));
-    }
-    workspace
-        .modules
-        .iter()
-        .find_map(|wm| Some((find(&wm.mod_file.replaces)?, wm.dir.as_path())))
 }
 
 /// `import_path` and everything above it, longest first.

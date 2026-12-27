@@ -257,6 +257,19 @@ impl Workspace {
     /// Two modules that replace the same one by different things are an error
     /// (`go: conflicting replacements`), unless `go.work` settles it.
     pub fn check_replaces(&self) -> Result<(), Bail> {
+        // `toReplaceMap`: nor may one file say two things of the same version.
+        for replaces in self.modules.iter().map(|m| &m.mod_file.replaces).chain([&self.replaces]) {
+            let mut seen: FxHashMap<(&str, &str), (&str, &str)> = FxHashMap::default();
+            for r in replaces {
+                let new = (r.new_path.as_str(), r.new_version.as_str());
+                if *seen.entry((&r.old_path, &r.old_version)).or_insert(new) != new {
+                    return Err(Bail::new(
+                        BailReason::GoWork,
+                        format!("conflicting replacements for {}", r.old_path),
+                    ));
+                }
+            }
+        }
         if self.modules.len() < 2 {
             return Ok(());
         }
@@ -282,8 +295,51 @@ impl Workspace {
                 }
             }
         }
+        // `replacementFrom`: nor may the one a module has for a version come
+        // after another module's for that version or for all of them. In the
+        // other order it is no error. Which versions `go list` asks about
+        // depends on the `go.mod` files of what is required too, so any
+        // version named will do. The paths are compared as they are written.
+        for r in self.modules.iter().flat_map(|m| &m.mod_file.replaces) {
+            if r.old_version.is_empty() || find_replace(&self.replaces, &r.old_path, &r.old_version).is_some() {
+                continue;
+            }
+            let mut found: Option<&Replace> = None;
+            for m in &self.modules {
+                let Some(next) = find_replace(&m.mod_file.replaces, &r.old_path, &r.old_version) else {
+                    continue;
+                };
+                let differs = |f: &Replace| (&f.new_path, &f.new_version) != (&next.new_path, &next.new_version);
+                if !next.old_version.is_empty() && found.is_some_and(differs) {
+                    return Err(Bail::new(
+                        BailReason::GoWork,
+                        format!("conflicting replacements found for {}@{}", r.old_path, r.old_version),
+                    ));
+                }
+                found = Some(next);
+            }
+        }
         Ok(())
     }
+
+    /// `modload.Replacement`: `go.work`'s, or else that of the last main module
+    /// to have one, with the directory of the file it is in. What is an error
+    /// there, `check_replaces` has refused.
+    pub fn replacement(&self, path: &str, version: &str) -> Option<(&Replace, &Path)> {
+        if let Some(r) = find_replace(&self.replaces, path, version) {
+            return Some((r, &self.root));
+        }
+        self.modules
+            .iter()
+            .rev()
+            .find_map(|m| Some((find_replace(&m.mod_file.replaces, path, version)?, m.dir.as_path())))
+    }
+}
+
+/// One for this very version goes before one for all of them.
+fn find_replace<'a>(replaces: &'a [Replace], path: &str, version: &str) -> Option<&'a Replace> {
+    let of = |v: &str| replaces.iter().find(|r| r.old_path == path && r.old_version == v);
+    of(version).or_else(|| of(""))
 }
 
 #[cfg(test)]

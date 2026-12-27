@@ -193,6 +193,44 @@ fn a_workspace_selects_and_replaces_for_all_its_modules() {
     }
 }
 
+/// `replacementFrom`: the last module to replace a version has its way, unless
+/// it names the version and one before it says otherwise. `a` and `b` are the
+/// lines the two `go.mod` files add, and `uses` the order of `go.work`.
+#[test]
+fn which_modules_replace_a_workspace_uses() {
+    let conflict = Err(BailReason::GoWork);
+    let ok = |dir: &str| Ok(format!("{dir} ex.com/d"));
+    let any = "replace ex.com/d => ../d1";
+    let this = "replace ex.com/d v1.0.0 => ../d2";
+    for (what, uses, a, b, work, want) in [
+        ("this version, then any", "b a", any, this, "", ok("d1")),
+        ("any, then this version", "a b", any, this, "", conflict.clone()),
+        ("any, then this version, the same", "a b", any, "replace ex.com/d v1.0.0 => ../d1", "", ok("d1")),
+        ("any, then a module with none", "a b", any, "", "", ok("d1")),
+        ("any, then both", "a b", any, "replace ex.com/d => ../d1\nreplace ex.com/d v1.0.0 => ../d2", "", conflict.clone()),
+        ("both, then any", "b a", any, "replace ex.com/d => ../d1\nreplace ex.com/d v1.0.0 => ../d2", "", ok("d1")),
+        ("go.work settles it", "a b", any, this, "replace ex.com/d v1.0.0 => ./d2", ok("d2")),
+        ("go.work, another version", "a b", any, this, "replace ex.com/d v1.9.0 => ./d2", conflict.clone()),
+        ("go.work twice", "a b", "", "", "replace ex.com/d => ./d1\nreplace ex.com/d => ./d2", conflict.clone()),
+        ("one module twice", "a", "replace ex.com/d => ../d1\nreplace ex.com/d => ../d2", "", "", conflict.clone()),
+        ("one module twice the same", "a", "replace ex.com/d => ../d1\nreplace ex.com/d => ../d1", "", "", ok("d1")),
+    ] {
+        let uses: String = uses.split(' ').map(|m| format!("use ./{m}\n")).collect();
+        let go_mod = |m: &str, more: &str| format!("module ex.com/{m}\n\ngo 1.22\n\nrequire ex.com/d v1.0.0\n{more}\n");
+        let root = tree(&[
+            ("go.work", &format!("go 1.22\n\n{uses}{work}\n")),
+            ("a/go.mod", &go_mod("a", a)),
+            ("a/a.go", "package a\n\nimport _ \"ex.com/d\"\n"),
+            ("b/go.mod", &go_mod("b", b)),
+            ("b/b.go", "package b\n"),
+            ("d1/a.go", P),
+            ("d2/a.go", P),
+        ]);
+        assert_eq!(found(&root, "a", "ex.com/d"), want, "{what}");
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
 /// `text/template` of a module `text` is ambiguous; `text/mine` is not. And
 /// `net/http` keeps to its own `golang.org/x/net` while that one is linted.
 #[test]
