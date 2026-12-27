@@ -288,7 +288,7 @@ jobs:
         with:
           go-version: stable
 
-      - uses: dakimura/guff@v0.12.0
+      - uses: dakimura/guff@v0.12.1
         with:
           args: run --out-format=github-actions ./...
 ```
@@ -307,7 +307,7 @@ jobs:
 docker run --rm \
   -v "$PWD":/app \
   -w /app \
-  ghcr.io/dakimura/guff:0.12.0 \
+  ghcr.io/dakimura/guff:0.12.1 \
   run ./...
 ```
 
@@ -321,7 +321,7 @@ docker run --rm \
   -v "$(go env GOCACHE)":/root/.cache/go-build \
   -e GOMODCACHE=/go/pkg/mod \
   -e GOCACHE=/root/.cache/go-build \
-  ghcr.io/dakimura/guff:0.12.0 \
+  ghcr.io/dakimura/guff:0.12.1 \
   run ./...
 ```
 
