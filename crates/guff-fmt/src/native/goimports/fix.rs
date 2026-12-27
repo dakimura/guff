@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use crate::context::Basis;
 use guff::ast::{ast_is_exported, Decl, Expr, File, Spec, ValueSpec};
 use guff::format::FormatError as AstFormatError;
 use guff::parser::{Mode as ParserMode, ALL_ERRORS, PACKAGE_CLAUSE_ONLY, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
@@ -41,12 +42,13 @@ pub struct ImportFix {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FormatOutcome {
-    Formatted(Vec<u8>),
+    /// With what it took to decide on the imports.
+    Formatted(Vec<u8>, Basis),
     NeedsResolver,
 }
 
 pub(crate) enum FixesResult {
-    Fixes(Vec<ImportFix>),
+    Fixes(Vec<ImportFix>, Basis),
     NeedsResolver,
 }
 
@@ -95,13 +97,13 @@ pub(crate) fn get_fixes(
     // Pass 1: self only, assumed package names.
     let mut p = Pass::new(file);
     if let Some(fixes) = p.load()? {
-        return Ok(FixesResult::Fixes(ensure_embed_import(file, fixes)));
+        return Ok(FixesResult::Fixes(ensure_embed_import(file, fixes), Basis::Source));
     }
 
     // Pass 2: siblings.
     p.other_files = parse_other_files(fset, &src_dir, filename)?;
     if let Some(fixes) = p.load()? {
-        return Ok(FixesResult::Fixes(ensure_embed_import(file, fixes)));
+        return Ok(FixesResult::Fixes(ensure_embed_import(file, fixes), Basis::Package));
     }
 
     // Stdlib + sibling-derived candidates.
@@ -111,12 +113,15 @@ pub(crate) fn get_fixes(
     // everything and nothing is deleted by them.
     let guess = p.fix();
     let deletes = |fixes: &[ImportFix]| fixes.iter().any(|x| x.fix_type == ImportFixType::DeleteImport);
-    let fixes = match guess {
-        Some(fixes) if !deletes(&fixes) => Some(fixes),
-        guess => fix_with_real_names(file, &src_dir, p.other_files, alone)?.or(guess.filter(|_| alone)),
+    let (fixes, basis) = match guess {
+        Some(fixes) if !deletes(&fixes) => (Some(fixes), Basis::Package),
+        guess => {
+            let named = fix_with_real_names(file, &src_dir, p.other_files, alone)?;
+            (named.or(guess.filter(|_| alone)), Basis::Module)
+        }
     };
     Ok(match fixes {
-        Some(fixes) => FixesResult::Fixes(ensure_embed_import(file, fixes)),
+        Some(fixes) => FixesResult::Fixes(ensure_embed_import(file, fixes), basis),
         // No module resolver: give up for unresolved third-party refs.
         None => FixesResult::NeedsResolver,
     })

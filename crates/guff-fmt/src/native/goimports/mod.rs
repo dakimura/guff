@@ -24,6 +24,7 @@ use guff::parser_interface;
 use guff::parser_resolver;
 use guff::FileSet;
 
+use crate::context::Basis;
 use crate::native::{gofmt_again, gofmt_twice, NativeOptions};
 use crate::runner::FormatError;
 
@@ -47,7 +48,7 @@ const PARSER_MODE: ParserMode = ParserMode(
 /// is available.
 pub fn format(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, FormatError> {
     match format_outcome(src, opts)? {
-        FormatOutcome::Formatted(out) => Ok(out),
+        FormatOutcome::Formatted(out, _) => Ok(out),
         FormatOutcome::NeedsResolver => Err(FormatError::Message {
             formatter: "native-goimports".into(),
             path: path_label(opts),
@@ -68,7 +69,7 @@ pub fn format_outcome(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome,
 /// grouped and sorted ([`format_only`]).
 pub fn format_alone(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, FormatError> {
     match outcome(src, opts, true)? {
-        FormatOutcome::Formatted(out) => Ok(out),
+        FormatOutcome::Formatted(out, _) => Ok(out),
         FormatOutcome::NeedsResolver => format_only(src, opts),
     }
 }
@@ -111,7 +112,10 @@ fn format_inner(
         format_inner_impl(src, opts, alone)
     })) {
         Ok(r) => r,
-        Err(_) => format_only_inner(src, opts).map(FormatOutcome::Formatted),
+        // No telling how far it had got.
+        Err(_) => {
+            format_only_inner(src, opts).map(|out| FormatOutcome::Formatted(out, Basis::Module))
+        }
     }
 }
 
@@ -210,19 +214,20 @@ fn format_inner_impl(
     let fset = Arc::new(FileSet::new());
     let Ok(mut file) = parser_interface::parse_file(&fset, file_name(opts), Some(src), PARSER_MODE)
     else {
-        return format_only_inner(src, opts).map(FormatOutcome::Formatted);
+        return format_only_inner(src, opts)
+            .map(|out| FormatOutcome::Formatted(out, Basis::Source));
     };
-    Ok(match analyze_parsed(&fset, &file, src, opts, alone)? {
+    let (outcome, basis) = analyze_parsed(&fset, &file, src, opts, alone)?;
+    Ok(match outcome {
         ParsedOutcome::NeedsResolver => FormatOutcome::NeedsResolver,
         ParsedOutcome::Gofmt => {
-            FormatOutcome::Formatted(gofmt_again(src, gofmt_parsed(&fset, &mut file)?)?)
+            FormatOutcome::Formatted(gofmt_again(src, gofmt_parsed(&fset, &mut file)?)?, basis)
         },
-        ParsedOutcome::Rewrite(fixes) => FormatOutcome::Formatted(apply::apply_and_format(
-            &fset,
-            &mut file,
-            &fixes,
-            &opts.local_prefixes.join(","),
-        )?),
+        ParsedOutcome::Rewrite(fixes) => {
+            let local = opts.local_prefixes.join(",");
+            let out = apply::apply_and_format(&fset, &mut file, &fixes, &local)?;
+            FormatOutcome::Formatted(out, basis)
+        }
     })
 }
 
@@ -254,14 +259,16 @@ fn analyze_parsed(
     src: &[u8],
     opts: &NativeOptions,
     alone: bool,
-) -> Result<ParsedOutcome, AstFormatError> {
+) -> Result<(ParsedOutcome, Basis), AstFormatError> {
     // Cheap names-only resolve: sets Ident.obj for locals without ObjDecl AST clones.
     parser_resolver::resolve_file_names_only(file);
 
-    let fixes = match fix::get_fixes(fset, file, file_name(opts), src, alone)? {
-        fix::FixesResult::Fixes(f) => f,
+    let (fixes, basis) = match fix::get_fixes(fset, file, file_name(opts), src, alone)? {
+        fix::FixesResult::Fixes(f, basis) => (f, basis),
         // Third-party resolution not ported — signal Formatter to subprocess.
-        fix::FixesResult::NeedsResolver => return Ok(ParsedOutcome::NeedsResolver),
+        fix::FixesResult::NeedsResolver => {
+            return Ok((ParsedOutcome::NeedsResolver, Basis::Module))
+        }
     };
     // Even with nothing to do to the imports the file has to be formatted:
     // goimports is gofmt plus import fixing, and upstream reports a body that
@@ -269,9 +276,9 @@ fn analyze_parsed(
     if fixes.is_empty()
         && !apply::imports_need_work(fset, file, &opts.local_prefixes.join(","))
     {
-        return Ok(ParsedOutcome::Gofmt);
+        return Ok((ParsedOutcome::Gofmt, basis));
     }
-    Ok(ParsedOutcome::Rewrite(fixes))
+    Ok((ParsedOutcome::Rewrite(fixes), basis))
 }
 
 /// Carries out a [`ParsedOutcome::Rewrite`] that was decided on a shared tree.
@@ -300,13 +307,13 @@ pub(crate) fn analyze_shared(
     file: &guff::ast::File,
     src: &[u8],
     opts: &NativeOptions,
-) -> Option<ParsedOutcome> {
+) -> Option<(ParsedOutcome, Basis)> {
     install_bailout_silencer();
     let _silence = BailoutSilence::new();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         analyze_parsed(fset, file, src, opts, false)
     })) {
-        Ok(Ok(ParsedOutcome::NeedsResolver)) | Ok(Err(_)) | Err(_) => None,
+        Ok(Ok((ParsedOutcome::NeedsResolver, _))) | Ok(Err(_)) | Err(_) => None,
         Ok(Ok(o)) => Some(o),
     }
 }
@@ -828,7 +835,7 @@ func F() {
         let outcome = |import: &str| {
             let src = format!("package p\n\nimport (\n\t{import}\n)\n\ntype T struct{{ log.Component }}\n");
             match format_outcome(src.as_bytes(), &opts("", path.to_str().unwrap())).unwrap() {
-                FormatOutcome::Formatted(out) => String::from_utf8(out).unwrap(),
+                FormatOutcome::Formatted(out, _) => String::from_utf8(out).unwrap(),
                 FormatOutcome::NeedsResolver => "deferred".into(),
             }
         };

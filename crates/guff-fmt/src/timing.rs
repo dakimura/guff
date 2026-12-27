@@ -101,12 +101,6 @@ thread_local! {
     };
 }
 
-/// Whether the stage breakdown is being collected (`GUFF_DEBUG_CACHE` ≥ 2).
-#[inline]
-pub(crate) fn enabled() -> bool {
-    *ENABLED
-}
-
 /// Times `f` against `stage` when accounting is on, and is `f()` when it is not.
 ///
 /// The `Instant::now()` pair is taken per *file per stage*, never per line or

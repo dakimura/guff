@@ -48,7 +48,11 @@ impl MetaFormatter {
                 "gofmt" => formatters.push(Box::new(Gofmt::new(gofmt.clone()))),
                 "gofumpt" => formatters.push(Box::new(Gofumpt::new(gofumpt.clone()))),
                 "goimports" => formatters.push(Box::new(Goimports::new(goimports.clone()))),
-                "gci" => formatters.push(Box::new(Gci::new(gci.clone()))),
+                "gci" => {
+                    let gci = Gci::new(gci.clone());
+                    gci.check_local_module()?;
+                    formatters.push(Box::new(gci));
+                }
                 "golines" => formatters.push(Box::new(Golines::new(golines.clone()))),
                 "swaggo" => formatters.push(Box::new(Swaggo::new())),
                 _ => {}
@@ -106,16 +110,6 @@ impl MetaFormatter {
     /// so each formatter stays independently attributable).
     pub fn into_formatters(self) -> Vec<Box<dyn Formatter>> {
         self.formatters
-    }
-
-    /// Primary formatter name when this meta wraps exactly one formatter.
-    pub fn primary_name(&self) -> Option<&str> {
-        (self.formatters.len() == 1).then(|| self.formatters[0].name())
-    }
-
-    /// Options fingerprint for the sole formatter (format-check cache key).
-    pub fn options_fingerprint(&self) -> Option<String> {
-        (self.formatters.len() == 1).then(|| self.formatters[0].options_fingerprint())
     }
 
     /// Fast check-mode pre-filter. If this meta wraps exactly one formatter with

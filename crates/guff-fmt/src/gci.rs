@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::native::{self, NativeOptions};
+use crate::fmt_cache::native_or_tool;
 use crate::runner::FormatError;
 use crate::Formatter;
 
@@ -56,16 +57,33 @@ impl Default for GciOptions {
 #[derive(Debug, Clone, Default)]
 pub struct Gci {
     options: GciOptions,
+    /// The module that the `localmodule` section stands for, if there is one.
+    local_module: Option<String>,
     /// Override binary path (tests / non-standard installs / subprocess path).
     binary: Option<String>,
 }
 
 impl Gci {
     pub fn new(options: GciOptions) -> Self {
+        let local_module = if uses_local_module(&options) { native::gci::local_module() } else { None };
         Self {
             options,
+            local_module,
             binary: None,
         }
+    }
+
+    /// The error upstream ends the run with when there is a `localmodule`
+    /// section and no module for it.
+    pub(crate) fn check_local_module(&self) -> Result<(), FormatError> {
+        if self.local_module.is_none() && uses_local_module(&self.options) {
+            return Err(FormatError::Message {
+                formatter: NAME.to_string(),
+                path: "go.mod".into(),
+                message: native::gci::NO_LOCAL_MODULE.into(),
+            });
+        }
+        Ok(())
     }
 
     pub fn with_binary(mut self, path: impl Into<String>) -> Self {
@@ -86,10 +104,15 @@ impl Gci {
             },
             gci_custom_order: self.options.custom_order,
             gci_no_lex_order: self.options.no_lex_order,
+            gci_local_module: self.local_module.clone(),
             filename: filename.to_string(),
             ..Default::default()
         }
     }
+}
+
+fn uses_local_module(options: &GciOptions) -> bool {
+    options.sections.iter().any(|s| s.eq_ignore_ascii_case("localmodule"))
 }
 
 impl Formatter for Gci {
@@ -105,6 +128,7 @@ impl Formatter for Gci {
         };
         crate::fingerprint_parts(&[
             ("sections", &sections),
+            ("local_module", self.local_module.as_deref().unwrap_or("")),
             (
                 "custom_order",
                 if self.options.custom_order { "1" } else { "0" },
@@ -129,7 +153,7 @@ impl Formatter for Gci {
                     "0"
                 },
             ),
-            ("native", if self.use_native() { "1" } else { "0" }),
+            ("native", &native_or_tool(self.use_native(), self.binary.as_deref().unwrap_or("gci"))),
         ])
     }
 

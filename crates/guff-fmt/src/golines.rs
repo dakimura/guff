@@ -15,6 +15,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+use crate::fmt_cache::tool_id;
 use crate::runner::FormatError;
 use crate::Formatter;
 
@@ -72,6 +73,20 @@ impl Golines {
 impl Formatter for Golines {
     fn name(&self) -> &str {
         NAME
+    }
+
+    fn options_fingerprint(&self) -> String {
+        let GolinesOptions { max_len, tab_len, shorten_comments, reformat_tags, chain_split_dots } =
+            &self.options;
+        let flag = |on: &bool| if *on { "1" } else { "0" };
+        crate::fingerprint_parts(&[
+            ("max_len", &max_len.to_string()),
+            ("tab_len", &tab_len.to_string()),
+            ("shorten_comments", flag(shorten_comments)),
+            ("reformat_tags", flag(reformat_tags)),
+            ("chain_split_dots", flag(chain_split_dots)),
+            ("tool", &tool_id(self.binary.as_deref().unwrap_or("golines"))),
+        ])
     }
 
     fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
@@ -147,6 +162,22 @@ impl Formatter for Golines {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_setting_is_in_the_fingerprint() {
+        let base = GolinesOptions::default;
+        let all = [
+            base(),
+            GolinesOptions { max_len: 80, ..base() },
+            GolinesOptions { tab_len: 8, ..base() },
+            GolinesOptions { shorten_comments: true, ..base() },
+            GolinesOptions { reformat_tags: false, ..base() },
+            GolinesOptions { chain_split_dots: false, ..base() },
+        ];
+        let prints: std::collections::HashSet<String> =
+            all.iter().map(|o| Golines::new(o.clone()).options_fingerprint()).collect();
+        assert_eq!(prints.len(), all.len());
+    }
 
     fn golines_available() -> bool {
         Command::new("golines")
