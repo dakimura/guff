@@ -161,7 +161,8 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
             "export data requested (dep_source off); only `go list -export` produces it",
         ));
     }
-    if let Some(cached) = crate::native_cache::try_load(cfg, patterns, true) {
+    let slot = crate::native_cache::slot(cfg, patterns);
+    if let Some(cached) = slot.as_ref().and_then(|s| crate::native_cache::try_load(cfg, s, true)) {
         if crate::debug::enabled() {
             eprintln!(
                 "guff:   native list cache hit ({} pkgs)",
@@ -171,6 +172,7 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
         return Ok(cached);
     }
     let list_cfg = list_config_from(cfg)?;
+    let started = std::time::SystemTime::now();
     let t0 = std::time::Instant::now();
     let resp = list_packages(&list_cfg, patterns)?;
     let response = to_driver_response(cfg, resp);
@@ -181,7 +183,9 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
             response.packages.len()
         );
     }
-    crate::native_cache::store(cfg, patterns, &response);
+    if let Some(slot) = &slot {
+        crate::native_cache::store(cfg, slot, &response, started);
+    }
     Ok(response)
 }
 
