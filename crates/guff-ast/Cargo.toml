@@ -13,3 +13,5 @@ path = "src/lib.rs"
 
 [dependencies]
 rustc-hash = "2"
+guff-gostd = { path = "../guff-gostd" }
+unicode-general-category = "1"

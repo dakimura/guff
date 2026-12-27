@@ -611,7 +611,9 @@ pub fn parse_gofmt_settings(settings: &serde_yaml::Value) -> guff_fmt::GofmtOpti
         opts.simplify = b;
     }
     let rules: Vec<Rule> = weak::get(gofmt, "rewrite-rules").unwrap_or_default();
-    opts.rewrite_rules.extend(rules.into_iter().filter(|r| !r.pattern.is_empty()).map(|r| {
+    // An empty pattern is kept: like any other that does not parse, it makes
+    // the formatter fail with a warning and leave every file alone.
+    opts.rewrite_rules.extend(rules.into_iter().map(|r| {
         guff_fmt::RewriteRule { pattern: r.pattern, replacement: r.replacement }
     }));
     opts

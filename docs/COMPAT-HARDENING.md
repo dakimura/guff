@@ -15865,7 +15865,7 @@ guff fmt: (gofmt) formatting <standard input>: gofmt: No such file or directory 
 |---|---|---|
 | `cmd/gofmt/simplify.go` | 169 | **した** → `crates/guff-ast/src/simplify.rs` |
 | `cmd/gofmt/rewrite.go` の `match(nil, …)` | のうち | **した**（同じファイル内） |
-| `cmd/gofmt/rewrite.go` の `-r` 一式 | 309 | **しない** → `crate::gofmt` は今も subprocess |
+| `cmd/gofmt/rewrite.go` の `-r` 一式 | 309 | ~~しない~~ → 2026-12-27 に移植（`crates/guff-ast/src/rewrite.rs`） |
 
 **walk は独立に書いた。** `crate::walk` は読み取り専用、`crate::stamp` の可変走査は流用できない ——
 simplifier は `ast.Walk` の**「nil を返して降りるのをやめる」**が要る
@@ -15909,7 +15909,7 @@ GOROOT も prometheus も**既に `-s` 済み**なので、5,608/5,608 が言う
 
 #### 残り
 
-`-r`（rewrite rules）は subprocess のまま。上流 testdata の 27 本中 10 本がそれで、
+（2026-12-27 に解消）`-r`（rewrite rules）は subprocess のまま。上流 testdata の 27 本中 10 本がそれで、
 `gofmt -r` は**単数フラグ**なので続き 88 で 1 ルール 1 起動に直してある。
 native 化するなら `rewrite.go` の残り（ワイルドカード束縛と `subst`）が要る。
 
@@ -41411,3 +41411,13 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**（2.16.0）: 設定・引数・作業ディレクトリの組 725 通りで、終了コード・指摘・エラー文・書き換わったファイルを比べた。違いは 391 から 51 に減り、50 は下の残差、1 はエラー文の中のコマンド名。symlink の設定・作業ディレクトリの 384 通りは差 0。`formatters.exclusions.paths` を持つ OSS 79 repo の `fmt -d -E gofmt` は 77 が一致し、残る 2（tailscale・woodpecker）は除外ではなく go1.27 の gofmt の字下げの違い。
 - **テスト**: golden `formatters-exclusion-paths`、reject tier に 6 case、`formatter_exclusions_test.rs`。
 - **残差**: Go が受け付けて Rust の `regex` が受け付けない正規表現（`\Q…\E`・`a{,2}`・`[[]`・`[a&&b]`）は、警告を出してその規則を無視するか、違う意味で照合する（除外規則全般で以前からある）。`warn-unused` は未実装。`fmt` は `run.go: "1.99"` や型の違う `linters.settings` を拒まず、`-E gofmt,gofumpt`・`-E ""` を受け付けない（どちらも上流と逆、以前から）。
+
+### 2026-12-27 — `gofmt.rewrite-rules` をプロセス内で実行する
+- **症状**: ルールがあると、ファイル×ルールごとに PATH の `gofmt` を起動していた。結果がその Go の版で変わり（go1.26 では tailscale と woodpecker の指摘が 1 件ずつ欠ける）、`gofmt` が無ければ指摘 0 件のまま `fmt` が exit 0 で終わる。`pattern` が空のルールは黙って捨てていた。
+- **移植**: `cmd/gofmt/rewrite.go` を `crates/guff-ast/src/rewrite.rs` に。上流は reflect で全フィールドを歩くので、照合はノードの種類・自前の値・子の数を比べてから子を `for_each_child` の順に比べ、置換は `inspect` と同じ順の可変走査 1 つで行う。`simplify` の `match(nil, …)` も同じ関数にした。
+- **コメント**: 上流の `CommentMap` はポインタが鍵なので、置き換えた木では使えない（同じ番地に別のノードが来る）。元の木での通し番号で対応付け、置き換えた範囲の番号を持つコメントだけを落とす。
+- **比較で見つけた printer などの欠陥**: (1) `node_sizes` の鍵が位置だけで、同じ位置のノードを取り違えた。(2) タグ・ラベル・関数名・パッケージ名の前で位置を設定せず、直前のコメントが後ろへずれた（ルール無しの gofmt でも起きる。k6 の生成ファイルで実測）。(3) `distanceFrom` の負の値を 0 に丸めていた。(4) `node_pos`／`node_end` の `Field` が doc とコメントを含み、`CommentMap` の対応付けが Go と違った。
+- **測定**（golangci の `gofmt.Source` を go1.27.5 で直接呼んで比較）: OSS の `.go` 299,653 本に `interface{}`→`any` と `a[b:len(a)]`→`a[b:]` を掛け、書き換わった 35,008 本を含めて一致（1 本は (2) の修正後）。癖の強い 28 通りのルール×9,988 本と、トークンの間にコメントや改行を無作為に挿した 15,464 本×6 通りも、上流が panic する組を除いて差 0。`rewrite-rules` を使う 7 repo の `fmt -d -E gofmt` は本文まで一致。
+- **速度**: nomad の `fmt -d` は 11.6 秒 → 0.71 秒。ルールが無いときは 0.63 秒のまま（命令数 +0.3%）。
+- **テスト**: 上流 testdata の `rewrite*` 10 組と `crates/guff-ast/tests/gofmt_rewrite.rs`、`compat/fmt` の `gofmt-rewrite-shapes`・`gofmt-comment-positions`。
+- **残差**: ワイルドカードが入らない場所に当たると（`f(a)` → `x.a` で `a` が呼び出し）、上流は panic で落ちる。guff はそのファイルのエラーにする。インターフェースのメソッドの型を関数型以外に変えるルールも同じ（そのまま印字すると、メソッドが埋め込み型に化けて書き込まれる。セルフレビューで発見）。`continue` のようにラベルの無い分岐文を置換側に書くと上流は nil 参照で落ち、guff は普通に置き換える。`GUFF_NATIVE_FMT=0` では従来どおり `gofmt` を起動する。

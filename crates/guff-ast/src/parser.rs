@@ -3345,7 +3345,7 @@ pub fn parse_expr_from(
         }
         if p.tok != Token::EOF {
             let pos = p.pos;
-            p.error_expected(pos, "EOF");
+            p.error_expected(pos, "'EOF'");
         }
         x
     }));

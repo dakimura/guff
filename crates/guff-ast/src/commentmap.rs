@@ -97,17 +97,9 @@ pub fn node_pos(n: NodeRef<'_>) -> crate::position::Pos {
     match n {
         NodeRef::Comment(c) => c.pos(),
         NodeRef::CommentGroup(c) => c.pos(),
-        NodeRef::Field(f) => {
-            if let Some(d) = &f.doc {
-                d.pos()
-            } else if let Some(first) = f.names.first() {
-                first.pos()
-            } else if let Some(t) = &f.ty {
-                t.pos()
-            } else {
-                crate::position::Pos::default()
-            }
-        }
+        // Go's `Field.Pos` starts at the names: a doc comment is not part of the
+        // node, or it could never be found to come before it.
+        NodeRef::Field(f) => f.pos(),
         NodeRef::FieldList(fl) => fl.pos(),
         NodeRef::BadExpr(x) => x.from,
         NodeRef::Ident(x) => x.pos(),
@@ -175,19 +167,7 @@ pub fn node_end(n: NodeRef<'_>) -> crate::position::Pos {
     match n {
         NodeRef::Comment(c) => c.end(),
         NodeRef::CommentGroup(c) => c.end(),
-        NodeRef::Field(f) => {
-            if let Some(c) = &f.comment {
-                c.end()
-            } else if let Some(t) = &f.tag {
-                t.end()
-            } else if let Some(t) = &f.ty {
-                t.end()
-            } else if let Some(last) = f.names.last() {
-                last.end()
-            } else {
-                crate::position::Pos::default()
-            }
-        }
+        NodeRef::Field(f) => f.end(),
         NodeRef::FieldList(fl) => fl.end(),
         NodeRef::BadExpr(x) => x.to,
         NodeRef::Ident(x) => x.end(),
@@ -220,7 +200,7 @@ pub fn node_end(n: NodeRef<'_>) -> crate::position::Pos {
         NodeRef::ChanType(x) => x.value.end(),
         NodeRef::BadStmt(x) => x.to,
         NodeRef::DeclStmt(x) => Decl_end(&x.decl),
-        NodeRef::EmptyStmt(x) => crate::position::Pos(x.semicolon.0 + 1),
+        NodeRef::EmptyStmt(x) => crate::position::Pos(x.semicolon.0 + i64::from(!x.implicit)),
         NodeRef::LabeledStmt(x) => Stmt_end(&x.stmt),
         NodeRef::ExprStmt(x) => x.x.end(),
         NodeRef::SendStmt(x) => x.value.end(),
@@ -237,7 +217,7 @@ pub fn node_end(n: NodeRef<'_>) -> crate::position::Pos {
             if let Some(l) = &x.label {
                 l.end()
             } else {
-                crate::position::Pos(x.tok_pos.0 + 1)
+                crate::position::Pos(x.tok_pos.0 + x.tok.as_str().len() as i64)
             }
         }
         NodeRef::BlockStmt(x) => crate::position::Pos(x.rbrace.0 + 1),
@@ -499,16 +479,18 @@ pub fn new_comment_map<'a>(
     if comments.is_empty() {
         return cmap;
     }
+    let nodes = node_list(root);
+    for (n, c) in associate(fset, &nodes, comments) {
+        cmap.add_comment(nodes[n], comments[c].clone());
+    }
+    cmap
+}
 
-    // Sort a copy of `comments` in source order. We'll keep our own
-    // indices into the slice for the reader state.
-    let mut sorted_indices: Vec<usize> = (0..comments.len()).collect();
-    sorted_indices.sort_by(|&a, &b| comments[a].pos().cmp(&comments[b].pos()));
-
-    // Collect AST nodes in source order, dropping CommentGroup/Comment
-    // (their associations are recorded via owning nodes, not by
-    // visiting them directly).
-    let mut nodes: Vec<NodeRef<'a>> = Vec::new();
+/// `nodeList`: the nodes under `root` in the order [`inspect`] visits them,
+/// without comments (their associations are recorded via owning nodes, not by
+/// visiting them directly).
+pub(crate) fn node_list(root: NodeRef<'_>) -> Vec<NodeRef<'_>> {
+    let mut nodes = Vec::new();
     inspect(root, |n| {
         if let Some(node) = n {
             match node {
@@ -518,28 +500,52 @@ pub fn new_comment_map<'a>(
         }
         true
     });
+    nodes
+}
+
+/// The association step of `NewCommentMap`: for every comment group, in source
+/// order, the index in `nodes` (a [`node_list`]) of the node it belongs to and
+/// its own index in `comments`.
+///
+/// [`new_comment_map`] keys the result by node address, as Go does.
+/// [`crate::rewrite`] mutates the tree, which reuses addresses, so it keeps
+/// the indices.
+pub(crate) fn associate(
+    fset: &Arc<FileSet>,
+    nodes: &[NodeRef<'_>],
+    comments: &[CommentGroup],
+) -> Vec<(usize, usize)> {
+    let mut out = Vec::with_capacity(comments.len());
+    if comments.is_empty() {
+        return out;
+    }
+
+    // Sort a copy of `comments` in source order. We'll keep our own
+    // indices into the slice for the reader state.
+    let mut sorted_indices: Vec<usize> = (0..comments.len()).collect();
+    sorted_indices.sort_by(|&a, &b| comments[a].pos().cmp(&comments[b].pos()));
 
     let mut r = CommentListReader {
         fset,
         list: comments,
         order: &sorted_indices,
         index: 0,
-        comment: None,
+        comment: 0,
         pos: Position::default(),
         end: Position::default(),
     };
     r.next();
 
-    let mut p: Option<NodeRef<'a>> = None;
+    let mut p: Option<usize> = None;
     let mut pend = Position::default();
-    let mut pg: Option<NodeRef<'a>> = None;
+    let mut pg: Option<usize> = None;
     let mut pgend = Position::default();
-    let mut stack: Vec<NodeRef<'a>> = Vec::new();
+    let mut stack: Vec<usize> = Vec::new();
 
-    let q_iter = nodes.iter().copied().map(Some).chain(std::iter::once(None));
+    let q_iter = (0..nodes.len()).map(Some).chain(std::iter::once(None));
     for q in q_iter {
         let qpos = if let Some(q) = q {
-            fset.position(node_pos(q))
+            fset.position(node_pos(nodes[q]))
         } else {
             // Sentinel "infinity" position to flush remaining comments.
             Position {
@@ -553,45 +559,39 @@ pub fn new_comment_map<'a>(
         // Process comments before the current node.
         while r.end.offset <= qpos.offset {
             // Pop the stack of "important" nodes whose extent ended.
-            if let Some(top) = nodestack_pop(&mut stack, r.comment.unwrap().pos()) {
+            if let Some(top) = nodestack_pop(nodes, &mut stack, comments[r.comment].pos()) {
                 pg = Some(top);
-                pgend = fset.position(node_end(top));
+                pgend = fset.position(node_end(nodes[top]));
             }
 
             // Decide which node to associate with.
-            let assoc: NodeRef<'a> = if pg.is_some()
-                && (pgend.line == r.pos.line
-                    || (pgend.line + 1 == r.pos.line && r.end.line + 1 < qpos.line))
-            {
-                pg.unwrap()
-            } else if p.is_some()
-                && (pend.line == r.pos.line
-                    || (pend.line + 1 == r.pos.line && r.end.line + 1 < qpos.line)
-                    || q.is_none())
-            {
-                p.unwrap()
-            } else {
-                match q {
-                    Some(q) => q,
-                    None => panic!("internal error: comment with no node to attach to"),
-                }
+            let near = |end: &Position| {
+                end.line == r.pos.line
+                    || (end.line + 1 == r.pos.line && r.end.line + 1 < qpos.line)
             };
-            cmap.add_comment(assoc, r.comment.unwrap().clone());
+            let assoc = match (pg, p, q) {
+                (Some(pg), _, _) if near(&pgend) => pg,
+                (_, Some(p), _) if near(&pend) || q.is_none() => p,
+                (_, _, Some(q)) => q,
+                (_, _, None) => panic!("internal error: comment with no node to attach to"),
+            };
+            out.push((assoc, r.comment));
             if r.eol() {
-                return cmap;
+                return out;
             }
             r.next();
         }
 
         if let Some(q) = q {
             p = Some(q);
-            pend = fset.position(node_end(q));
-            if is_important(q) {
-                nodestack_push(&mut stack, q);
+            pend = fset.position(node_end(nodes[q]));
+            if is_important(nodes[q]) {
+                nodestack_pop(nodes, &mut stack, node_pos(nodes[q]));
+                stack.push(q);
             }
         }
     }
-    cmap
+    out
 }
 
 fn is_important(n: NodeRef<'_>) -> bool {
@@ -629,23 +629,20 @@ fn is_important(n: NodeRef<'_>) -> bool {
     )
 }
 
-fn nodestack_push<'a>(stack: &mut Vec<NodeRef<'a>>, n: NodeRef<'a>) {
-    nodestack_pop(stack, node_pos(n));
-    stack.push(n);
-}
-
-fn nodestack_pop<'a>(
-    stack: &mut Vec<NodeRef<'a>>,
+/// `nodeStack.pop`: pops every node that ends at or before `pos` and returns
+/// the last one popped.
+fn nodestack_pop(
+    nodes: &[NodeRef<'_>],
+    stack: &mut Vec<usize>,
     pos: crate::position::Pos,
-) -> Option<NodeRef<'a>> {
-    let mut top: Option<NodeRef<'a>> = None;
-    while let Some(last) = stack.last() {
-        if node_end(*last) <= pos {
-            top = Some(*last);
-            stack.pop();
-        } else {
+) -> Option<usize> {
+    let mut top = None;
+    while let Some(&last) = stack.last() {
+        if node_end(nodes[last]) > pos {
             break;
         }
+        top = Some(last);
+        stack.pop();
     }
     top
 }
@@ -655,7 +652,8 @@ struct CommentListReader<'a, 's> {
     list: &'a [CommentGroup],
     order: &'s [usize],
     index: usize,
-    comment: Option<&'a CommentGroup>,
+    /// Index in `list` of the current group.
+    comment: usize,
     pos: Position,
     end: Position,
 }
@@ -668,7 +666,7 @@ impl<'a, 's> CommentListReader<'a, 's> {
         if !self.eol() {
             let idx = self.order[self.index];
             let c = &self.list[idx];
-            self.comment = Some(c);
+            self.comment = idx;
             self.pos = self.fset.position(c.pos());
             self.end = self.fset.position(c.end());
             self.index += 1;

@@ -121,11 +121,14 @@ struct CommentInfo {
     comment_newline: bool,
 }
 
-/// Cache key for `node_sizes`. Uses source span + a type tag so we never
-/// rely on pointer identity of cloned AST values.
+/// Cache key for `node_sizes`. Go keys on the node pointer. The address alone
+/// is not enough here, because a cloned AST value can reuse one; the source
+/// span alone is not either, because `gofmt -r` gives every node of a
+/// replacement the same position. Both have to agree.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(crate) struct SizeKey {
     pub tag: u8,
+    pub addr: usize,
     pub pos: i64,
     pub end: i64,
 }
@@ -492,14 +495,16 @@ impl<'a> Printer<'a> {
         }));
     }
 
-    pub(crate) fn distance_from(&self, start_pos: Pos, start_out_col: i64) -> usize {
+    /// Negative when a comment inside the header moved the output to a new line;
+    /// the caller adds it to the body size as it is.
+    pub(crate) fn distance_from(&self, start_pos: Pos, start_out_col: i64) -> i64 {
         if start_pos.is_valid()
             && self.pos.is_valid()
             && self.pos_for(start_pos).line == self.pos.line
         {
-            (self.out.column - start_out_col).max(0) as usize
+            self.out.column - start_out_col
         } else {
-            INFINITY as usize
+            i64::from(INFINITY)
         }
     }
 
@@ -536,6 +541,7 @@ impl<'a> Printer<'a> {
         }
         let key = SizeKey {
             tag: size_tag::EXPR,
+            addr: std::ptr::from_ref(n) as usize,
             pos: n.pos().0,
             end: n.end().0,
         };
@@ -575,6 +581,7 @@ impl<'a> Printer<'a> {
         }
         let key = SizeKey {
             tag: size_tag::STMT,
+            addr: std::ptr::from_ref(n) as usize,
             pos: n.pos().0,
             end: n.end().0,
         };
