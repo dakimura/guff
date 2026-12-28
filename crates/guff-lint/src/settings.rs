@@ -108,7 +108,8 @@ pub struct LinterSettings {
 /// One entry under `linters.settings.custom.<name>`.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 pub struct CustomLinterConfig {
-    /// Must be `"module"` for guff module plugins (golangci also has `"goplugin"`).
+    /// `"module"`, or `"goplugin"` (also when empty), which guff refuses. Any
+    /// other value declares nothing, as upstream.
     #[serde(default, rename = "type")]
     pub type_: String,
     #[serde(default)]
@@ -116,11 +117,21 @@ pub struct CustomLinterConfig {
     /// Nested settings passed to the plugin's `New` factory.
     #[serde(default)]
     pub settings: serde_yaml::Value,
-    /// golangci goplugin path (unsupported; accepted for forward-compat).
+    /// The `.so` of a goplugin.
     #[serde(default)]
     pub path: Option<String>,
     #[serde(default, rename = "original-url")]
     pub original_url: Option<String>,
+}
+
+impl CustomLinterConfig {
+    pub fn is_module(&self) -> bool {
+        self.type_ == "module"
+    }
+
+    pub fn is_go_plugin(&self) -> bool {
+        self.type_.is_empty() || self.type_ == "goplugin"
+    }
 }
 
 /// `linters.settings.errcheck` / `linters-settings.errcheck`.
@@ -3502,14 +3513,7 @@ impl LinterSettings {
         bag.insert("grouper", self.grouper.to_guff_grouper());
         bag.insert("ireturn", self.ireturn.to_guff_ireturn());
         bag.insert("gosec", self.gosec.to_guff_gosec());
-        for (name, cfg) in &self.custom {
-            if !cfg.type_.is_empty() && cfg.type_ != "module" {
-                eprintln!(
-                    "guff: linters.settings.custom.{name}: type {:?} is not supported (only \"module\")",
-                    cfg.type_
-                );
-                continue;
-            }
+        for (name, cfg) in self.custom.iter().filter(|(_, cfg)| cfg.is_module()) {
             // Nested settings for Pass-time `pass.settings::<Value>(name)`.
             bag.insert(name.clone(), cfg.settings.clone());
         }

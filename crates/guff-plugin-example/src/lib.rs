@@ -15,7 +15,7 @@ use guff::parser::{parse_file, PARSE_COMMENTS};
 use guff::position::FileSet;
 use guff_plugin::guff_analysis::passes::inspect;
 use guff_plugin::{
-    decode_settings, AnalysisResult, Analyzer, LinterPlugin, Pass, PluginError, RunError, RunFn,
+    decode_settings, AnalysisResult, Analyzer, LinterPlugin, LoadMode, Pass, PluginError, RunError, RunFn,
 };
 use serde::Deserialize;
 use serde_yaml::Value;
@@ -48,6 +48,10 @@ impl LinterPlugin for PluginExample {
     fn build_analyzers(&self) -> Result<Vec<&'static Analyzer>, PluginError> {
         let _ = &self.settings;
         Ok(vec![analyzer()])
+    }
+
+    fn load_mode(&self) -> LoadMode {
+        LoadMode::Syntax
     }
 
     fn description(&self) -> &'static str {

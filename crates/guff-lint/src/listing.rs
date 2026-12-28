@@ -63,14 +63,21 @@ fn parse<T: for<'de> Deserialize<'de>>(lines: &str) -> Vec<T> {
 }
 
 /// Splits the linters by whether `enabled` names them, in registration order.
-/// A name golangci-lint has no linter for comes last: a module plugin the
-/// config declares, or what only a v1 config can still enable.
+/// Then come the module plugins the config declares — listed beside a built-in
+/// linter of the same name, as upstream — and what only a v1 config can still
+/// enable.
 pub fn partition_linter_help(
     enabled: &[String],
     settings: &LinterSettings,
 ) -> (Vec<LinterHelp>, Vec<LinterHelp>) {
     let mut all = builtin_linters().to_vec();
-    let mut others: Vec<&String> = settings.custom.keys().chain(enabled).collect();
+    let mut plugins: Vec<&String> =
+        settings.custom.iter().filter(|(_, c)| c.is_module()).map(|(name, _)| name).collect();
+    // `linters` leaves out what is named like a formatter.
+    plugins.retain(|name| !guff_fmt::is_formatter(name));
+    plugins.sort_unstable();
+    all.extend(plugins.into_iter().map(|name| other_linter(name, settings)));
+    let mut others: Vec<&String> = enabled.iter().collect();
     others.sort_unstable();
     for name in others {
         if !all.iter().any(|l| l.name == *name) {
@@ -80,20 +87,27 @@ pub fn partition_linter_help(
     all.into_iter().partition(|l| enabled.contains(&l.name))
 }
 
-/// `PluginModuleBuilder.Build`'s `linter.Config`. The plugin API has no load
-/// mode, so a plugin counts as slow, upstream's default for one.
+/// `PluginModuleBuilder.Build`'s `linter.Config`.
 fn other_linter(name: &str, settings: &LinterSettings) -> LinterHelp {
-    let custom = settings.custom.get(name);
+    let custom = settings.custom.get(name).filter(|c| c.is_module());
     let description = custom
         .map(|c| format_description(&c.description))
         .filter(|d| !d.is_empty())
         .unwrap_or_else(|| linter_description(name));
-    let groups: &[&str] = if custom.is_some() { &["all", "standard"] } else { &["all"] };
+    let fast = custom.is_some()
+        && guff_plugin::instantiated_load_mode(name) == Some(guff_plugin::LoadMode::Syntax);
+    let mut groups = vec!["all"];
+    if fast {
+        groups.push("fast");
+    }
+    if custom.is_some() {
+        groups.push("standard");
+    }
     LinterHelp {
         name: name.to_string(),
         description,
-        groups: groups.iter().map(|g| g.to_string()).collect(),
-        fast: false,
+        groups: groups.into_iter().map(str::to_string).collect(),
+        fast,
         auto_fix: false,
         deprecated: false,
         since: String::new(),
@@ -267,6 +281,7 @@ mod tests {
     fn a_module_plugin_follows_the_builtin_linters() {
         let mut settings = LinterSettings::default();
         let custom = CustomLinterConfig {
+            type_: "module".into(),
             description: "says <hi>".into(),
             original_url: Some("https://example.com/p".into()),
             ..Default::default()

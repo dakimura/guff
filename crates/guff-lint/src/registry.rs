@@ -99,6 +99,17 @@ pub fn analyzers_for_linter_with_settings(
     name: &str,
     settings: &LinterSettings,
 ) -> Option<Vec<&'static Analyzer>> {
+    // A module plugin the config declares takes the name, also from a built-in
+    // linter: `Manager.build` stores both under it, and the plugin comes last.
+    if let Some(cfg) = settings.custom.get(name).filter(|cfg| cfg.is_module()) {
+        return match guff_plugin::instantiate_with_description(name, &cfg.settings, &cfg.description) {
+            Ok(analyzers) => Some(analyzers),
+            Err(e) => {
+                eprintln!("guff: plugin({name}): {e}");
+                None
+            }
+        };
+    }
     let analyzers = match name {
         "staticcheck" => Some(guff_staticcheck::analyzers()),
         "govet" => Some(guff_govet::analyzers()),
@@ -222,43 +233,7 @@ pub fn analyzers_for_linter_with_settings(
         "importas" => Some(vec![guff_import::importas()]),
         // Meta / post-processor linters (no go/analysis passes).
         "nolintlint" => Some(Vec::new()),
-        _ => {
-            // Module plugins (golangci `linters.settings.custom`).
-            if let Some(analyzers) = guff_plugin::instantiated_analyzers(name) {
-                Some(analyzers)
-            } else if guff_plugin::is_registered(name) {
-                if let Some(cfg) = settings.custom.get(name) {
-                    if !cfg.type_.is_empty() && cfg.type_ != "module" {
-                        eprintln!(
-                            "guff: plugin {name:?}: type {:?} unsupported (need \"module\")",
-                            cfg.type_
-                        );
-                        return None;
-                    }
-                    match guff_plugin::instantiate_with_description(
-                        name,
-                        &cfg.settings,
-                        &cfg.description,
-                    ) {
-                        Ok(a) => Some(a),
-                        Err(e) => {
-                            eprintln!("guff: plugin {name:?}: {e}");
-                            None
-                        }
-                    }
-                } else {
-                    match guff_plugin::instantiate(name, &serde_yaml::Value::Null) {
-                        Ok(a) => Some(a),
-                        Err(e) => {
-                            eprintln!("guff: plugin {name:?}: {e}");
-                            None
-                        }
-                    }
-                }
-            } else {
-                None
-            }
-        }
+        _ => None,
     }?;
     Some(settings.apply_to_analyzers(name, analyzers))
 }
@@ -427,17 +402,6 @@ pub const KNOWN_LINTER_NAMES: &[&str] = &[
     "wsl_v5",
     "zerologlint",
 ];
-
-/// All linter names known to the registry (built-in + linked module plugins).
-pub fn known_linter_names() -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = KNOWN_LINTER_NAMES.to_vec();
-    for n in guff_plugin::registered_names() {
-        if !names.contains(&n) {
-            names.push(n);
-        }
-    }
-    names
-}
 
 /// Resolves a list of linter names to analyzers. Unknown names are skipped with
 /// a warning via `on_unknown`.
@@ -664,13 +628,13 @@ mod tests {
 
     #[test]
     fn gomodguard_v2_is_known() {
-        assert!(known_linter_names().contains(&"gomodguard_v2"));
+        assert!(KNOWN_LINTER_NAMES.contains(&"gomodguard_v2"));
         assert!(!linter_description("gomodguard_v2").is_empty());
     }
 
     #[test]
     fn exhaustruct_v5_is_known_and_attributed_to_itself() {
-        assert!(known_linter_names().contains(&"exhaustruct_v5"));
+        assert!(KNOWN_LINTER_NAMES.contains(&"exhaustruct_v5"));
         assert!(!linter_description("exhaustruct_v5").is_empty());
         assert!(analyzers_for_linter("exhaustruct_v5").is_some());
         // v4 and v5 are separate analyzers, each reporting under its own
@@ -752,7 +716,6 @@ mod tests {
             analyzers_for_linter_with_settings("plugtest", &settings).expect("plugtest");
         assert_eq!(analyzers.len(), 1);
         assert_eq!(analyzers[0].name, "plug_test_pass");
-        assert!(known_linter_names().contains(&"plugtest"));
         assert_eq!(linter_description("plugtest"), "Registry plugin test.");
 
         guff_plugin::clear_instances();

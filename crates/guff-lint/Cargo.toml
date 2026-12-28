@@ -15,6 +15,11 @@ path = "src/main.rs"
 name = "guff_lint"
 path = "src/lib.rs"
 
+# Its own `main`: the test runs itself as a guff with module plugins linked in.
+[[test]]
+name = "module_plugins_test"
+harness = false
+
 [dependencies]
 mimalloc = "0.1"
 # Debug-only: `mi_collect` / `mi_process_info` behind `GUFF_DEBUG_RSS`, to tell
