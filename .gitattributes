@@ -11,6 +11,8 @@ crates/guff-fmt/tests/testdata/gofumpt_join_lone_decls.* text eol=lf
 crates/guff-lint/src/format/html_*.html text eol=lf
 # What `golangci-lint help linters` prints, compared with stdout.
 crates/guff-lint/tests/testdata/help-linters.txt text eol=lf
+# Embedded with include_str! and split into lines.
+crates/guff-lint/src/golangci-config-types.txt text eol=lf
 
 # godox golden fixtures: one file is CRLF on purpose, keep bytes as written.
 crates/guff-comment/tests/testdata/godox/crlf.go -text

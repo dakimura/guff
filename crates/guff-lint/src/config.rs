@@ -393,7 +393,7 @@ pub struct RunConfig {
 fn duration_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(match serde_yaml::Value::deserialize(d)? {
         serde_yaml::Value::Null => None,
-        serde_yaml::Value::String(s) => Some(s),
+        serde_yaml::Value::String(s) if weak::yaml_v3_number(&s).is_none() => Some(s),
         other => Some(match weak::from_value::<i64>(other.clone()) {
             Ok(0) => "0".to_string(),
             Ok(ns) => format!("{ns}ns"),
@@ -962,42 +962,77 @@ pub fn expand_config_path(path: &Path) -> Result<PathBuf, ConfigError> {
     Ok(guff_build::clean_path(&home.join(rest)))
 }
 
-/// Load configuration from `path`. Accepts golangci v1 or v2 YAML.
-pub fn load_config(path: &Path) -> Result<ConfigFile, ConfigError> {
-    load_config_under_flags(path, &[])
-}
-
-/// [`load_config`] without the keys a command line flag replaces, each written
+/// How the flags of a command bear on the keys of the file, each written
 /// `section.key`. viper puts a given flag over the file before anything is
 /// decoded, so the file's value is not an error whatever it is.
-pub fn load_config_under_flags(path: &Path, replaced: &[&str]) -> Result<ConfigFile, ConfigError> {
+#[derive(Debug, Clone, Default)]
+pub struct FlagKeys {
+    /// The keys whose flag was given.
+    pub given: Vec<String>,
+    /// Every key the command has a flag for. An empty map under one of these is
+    /// an error; under any other key it is the same as no value.
+    pub bound: &'static [&'static str],
+}
+
+/// Load configuration from `path`. Accepts golangci v1 or v2 YAML.
+pub fn load_config(path: &Path) -> Result<ConfigFile, ConfigError> {
+    load_config_under_flags(path, &FlagKeys::default())
+}
+
+/// [`load_config`] for a command with flags.
+pub fn load_config_under_flags(path: &Path, flags: &FlagKeys) -> Result<ConfigFile, ConfigError> {
     let contents = std::fs::read_to_string(path)?;
-    parse_config(&contents, replaced)
+    parse_config(&contents, flags)
 }
 
 /// Parse configuration YAML from a string.
 pub fn parse_config_str(contents: &str) -> Result<ConfigFile, ConfigError> {
-    parse_config(contents, &[])
+    parse_config(contents, &FlagKeys::default())
 }
 
-fn parse_config(contents: &str, replaced: &[&str]) -> Result<ConfigFile, ConfigError> {
-    let remove_replaced = |raw: &mut serde_yaml::Value| {
-        for (section, key) in replaced.iter().filter_map(|path| path.split_once('.')) {
-            if let Some(serde_yaml::Value::Mapping(section)) = raw.get_mut(section) {
-                section.remove(key);
-            }
+/// Take the value at a dotted path out of `raw`. A parent that is not a map
+/// stays, and is an error. Upstream walks a Go map there, and the flag replaces
+/// the parent in about half of the runs.
+fn remove_path(raw: &mut serde_yaml::Value, path: &str) {
+    let (parents, key) = path.rsplit_once('.').unwrap_or(("", path));
+    let parent = parents.split('.').filter(|p| !p.is_empty()).try_fold(raw, |v, p| v.get_mut(p));
+    if let Some(serde_yaml::Value::Mapping(parent)) = parent {
+        parent.remove(key);
+    }
+}
+
+fn parse_config(contents: &str, flags: &FlagKeys) -> Result<ConfigFile, ConfigError> {
+    decode_config(contents, flags, true)
+}
+
+fn decode_config(
+    contents: &str,
+    flags: &FlagKeys,
+    check_types: bool,
+) -> Result<ConfigFile, ConfigError> {
+    let remove_given = |raw: &mut serde_yaml::Value| {
+        for path in &flags.given {
+            remove_path(raw, path);
         }
     };
     let mut raw: serde_yaml::Value = serde_yaml::from_str(contents)?;
     weak::resolve_merges(&mut raw)?;
-    let settings = raw.as_mapping().map(crate::settings::viper_settings);
-    if let Some(mut raw) = settings.map(serde_yaml::Value::Mapping).filter(is_v2) {
+    let settings =
+        raw.as_mapping().map(|m| crate::settings::viper_settings_with_flags(m, flags.bound));
+    // `version: [2]` is no version at all, and is refused as a mismatch too.
+    let versioned = |raw: &serde_yaml::Value| {
+        is_v2(raw) || raw.get("version").is_some_and(|v| v.is_sequence() || v.is_mapping())
+    };
+    if let Some(mut raw) = settings.map(serde_yaml::Value::Mapping).filter(versioned) {
+        remove_given(&mut raw);
+        if check_types {
+            crate::config_types::check(&raw).map_err(ConfigError::Validation)?;
+        }
         drop_v1_only_keys(&mut raw);
-        remove_replaced(&mut raw);
         let cfg: ConfigV2 = weak::from_value(raw)?;
         Ok(ConfigFile::V2(cfg))
     } else {
-        remove_replaced(&mut raw);
+        remove_given(&mut raw);
         let cfg: ConfigV1 = weak::from_value(raw)?;
         Ok(ConfigFile::V1(cfg))
     }
@@ -2173,7 +2208,8 @@ fn migrate_output(v1: &OutputConfig) -> OutputConfig {
 /// Migrate configuration from a file path, writing backup and migrated output.
 pub fn migrate_config_file(path: &Path, skip_validation: bool) -> Result<ConfigV2, ConfigError> {
     let contents = std::fs::read_to_string(path)?;
-    let cfg = parse_config_str(&contents)?;
+    // A v2 file is turned away for being one, whatever is in it.
+    let cfg = decode_config(&contents, &FlagKeys::default(), false)?;
 
     let v1 = match cfg {
         ConfigFile::V2(v2) => {

@@ -53,6 +53,9 @@ advice, not the reason, and guff printing golangci-lint's command at a user
 would be a bug rather than compatibility, so both spellings collapse to one
 token. Everything else is compared verbatim, which is the point of this tier.
 
+A config that does not decode is reported with one `* …` line per value. All of
+them are part of the reason.
+
 Three things are asserted per case: golangci-lint **still** refuses it, guff
 refuses it, and the reasons are equal. The first of those matters as much as the
 others — a recorded expectation upstream has stopped producing is a case that

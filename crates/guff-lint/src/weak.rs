@@ -14,7 +14,7 @@
 
 use guff_gostd::strconv;
 use serde::de::{self, DeserializeOwned, IntoDeserializer, Visitor};
-use serde_yaml::{Error, Mapping, Value};
+use serde_yaml::{Error, Mapping, Number, Value};
 
 /// `mapstructure.Decode` with `WeaklyTypedInput`.
 pub(crate) fn from_value<T: DeserializeOwned>(value: Value) -> Result<T, Error> {
@@ -78,6 +78,36 @@ fn lift(value: Value) -> Vec<Value> {
         Value::Mapping(m) if m.is_empty() => Vec::new(),
         other => vec![other],
     }
+}
+
+/// What yaml.v3 may have read `s` as where serde_yaml saw no number: `0644`,
+/// `1_000.5`. Upstream refuses the quoted form of one that does not convert as a
+/// string, but guff cannot tell which was written.
+pub(crate) fn yaml_v3_number(s: &str) -> Option<Number> {
+    if !s.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '+' | '-' | '.'))
+        || !matches!(serde_yaml::from_str(s), Ok(Value::String(_)))
+    {
+        return None;
+    }
+    let plain = s.replace('_', "");
+    if let Ok(n) = strconv::parse_int(&plain, 0, 64) {
+        return Some(n.into());
+    }
+    if let Ok(n) = strconv::parse_uint(&plain, 0, 64) {
+        return Some(n.into());
+    }
+    // `^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?$`
+    let decimal =
+        plain.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b'e' | b'E'));
+    strconv::parse_float(&plain).ok().filter(|_| decimal).map(Number::from)
+}
+
+/// `convert`, once more with the number [`yaml_v3_number`] finds in a string.
+fn or_number<T>(value: &Value, convert: fn(&Value) -> Result<T, Error>) -> Result<T, Error> {
+    convert(value).or_else(|e| match value.as_str().and_then(yaml_v3_number) {
+        Some(n) => convert(&Value::Number(n)),
+        None => Err(e),
+    })
 }
 
 struct Weak(Value);
@@ -172,7 +202,7 @@ macro_rules! ints {
         /// Go's field is an `int`; what does not fit guff's is the nearest
         /// value that does, except that a negative count stays an error.
         fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-            let n = to_i64(&self.0)?;
+            let n = or_number(&self.0, to_i64)?;
             match <$ty>::try_from(n) {
                 Ok(n) => visitor.$visit(n),
                 Err(_) if n < 0 && <$ty>::MIN == 0 => visitor.visit_i64(n),
@@ -195,7 +225,7 @@ impl<'de> de::Deserializer<'de> for Weak {
     }
 
     fn deserialize_bool<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_bool(to_bool(&self.0)?)
+        visitor.visit_bool(or_number(&self.0, to_bool)?)
     }
 
     ints! {
@@ -214,7 +244,7 @@ impl<'de> de::Deserializer<'de> for Weak {
     }
 
     fn deserialize_f64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_f64(to_f64(&self.0)?)
+        visitor.visit_f64(or_number(&self.0, to_f64)?)
     }
 
     fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
@@ -278,7 +308,8 @@ impl<'de> de::Deserializer<'de> for Weak {
     /// `decodeStruct`: only a map will do. A null value leaves its field at the
     /// default, as if the key were not there. A key matches its field whatever
     /// the case (`strings.EqualFold`), an exact match first; viper has already
-    /// lower-cased the keys except those inside a list.
+    /// lower-cased the keys except those inside a list. A key that is not a
+    /// string matches nothing.
     fn deserialize_struct<V: Visitor<'de>>(
         self,
         _name: &'static str,
@@ -296,9 +327,10 @@ impl<'de> de::Deserializer<'de> for Weak {
             match key.as_str() {
                 _ if value.is_null() => {}
                 Some(k) if !fields.contains(&k) => folded.push((k.to_lowercase(), value)),
-                _ => {
+                Some(_) => {
                     out.insert(key, value);
                 }
+                None => {}
             }
         }
         for (key, value) in folded {
@@ -373,6 +405,7 @@ mod tests {
             ("\"\"", 0),
             ("2.9", 2),
             ("-2.9", -2),
+            ("1_000.5", 1000),
             ("true", 1),
             ("3000000000", i32::MAX),
             ("-3000000000", i32::MIN),
@@ -387,11 +420,13 @@ mod tests {
             ("\"\"", false),
             ("\"T\"", true),
             ("\"False\"", false),
+            ("0644", true),
         ] {
             assert_eq!(ok::<bool>(yaml), want, "{yaml}");
         }
         assert_eq!(ok::<f64>("\"0.5\""), 0.5);
         assert_eq!(ok::<f64>("3"), 3.0);
+        assert_eq!(ok::<f64>("1_0.5"), 10.5);
         assert_eq!(ok::<usize>("\"3\""), 3);
     }
 
@@ -466,6 +501,9 @@ mod tests {
         }
         let s: S = ok("{Name: a, N: 1, n: 2, ON: 1}");
         assert_eq!((s.name.as_str(), s.n, s.on), ("a", 2, Some(true)));
+        // serde would take these for the index of a field and for a bad name.
+        let s: S = ok("{0: a, true: b, n: 3}");
+        assert_eq!((s.name.as_str(), s.n), ("", 3));
         let merged: BTreeMap<String, i32> = ok("[{a: 1}, {b: \"2\"}, {a: 3}]");
         assert_eq!(merged, BTreeMap::from([("a".into(), 3), ("b".into(), 2)]));
     }

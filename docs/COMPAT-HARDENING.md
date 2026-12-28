@@ -41753,4 +41753,23 @@ golangci-lint 用のスクリプトが `linters --json`・`formatters`・`config
 
 テスト: `crates/guff-lint/tests/module_plugins_test.rs`（自分自身を plugin 入りの guff として起動する）と、`compat/reject` の 4 case。
 
-残り: (1) `custom` の値の型が合わないとき（`custom: [a]`、`x: 3`、`type: [module]`）、上流は設定の読み込みで止まり、guff は警告するか黙って、その項目を無視する（ほかの linter の設定と同じ、以前から）。(2) formatter と同名の plugin を `formatters.enable` で有効にすると、上流は plugin を走らせる。guff は formatter だけを走らせる。(3) `errcheck` のように `WithIssuesReporter` で報告する linter と同名の plugin は、同じ行にほかの指摘があるとき、`uniq-by-line` で残る側が上流と違う。(4) `default: fast` で、fast の組み込み linter と同名の `TypesInfo` の plugin を宣言すると、上流は組み込みを、guff は plugin を走らせる（コードを読んだだけで、測っていない）。
+残り: (1) ~~`custom` の値の型が合わないとき（`custom: [a]`、`x: 3`、`type: [module]`）、上流は設定の読み込みで止まり、guff は警告するか黙って、その項目を無視する（ほかの linter の設定と同じ、以前から）~~（次の項で解消）。(2) formatter と同名の plugin を `formatters.enable` で有効にすると、上流は plugin を走らせる。guff は formatter だけを走らせる。(3) `errcheck` のように `WithIssuesReporter` で報告する linter と同名の plugin は、同じ行にほかの指摘があるとき、`uniq-by-line` で残る側が上流と違う。(4) `default: fast` で、fast の組み込み linter と同名の `TypesInfo` の plugin を宣言すると、上流は組み込みを、guff は plugin を走らせる（コードを読んだだけで、測っていない）。
+
+### 2026-12-29 — 設定値の型が合わないとき、上流と同じ文言で止まる
+
+viper は設定全体を `config.Config` に decode してから動き出すので、型の合わない値が 1 つでもあれば、上流はどのコマンドでも exit 3 で止まる。その linter が無効でも同じである。guff は linter ごとに、知っているキーだけを読むので、`lll.line-length: abc` は警告して既定値で続け、`gofmt.simplify: maybe` は何も言わなかった。
+
+- **型の表**: `compat/config-types/`（Go の reflect）が、pin した golangci-lint の `config.Config` から全キーの型を書き出す。結果は `crates/guff-lint/src/golangci-config-types.txt`（738 行）。**pin を上げたら `./compat/config-types/run.sh > crates/guff-lint/src/golangci-config-types.txt` で取り直す**（忘れると単体テストが落ちる）。guff が移植していないキーも検査でき、guff の構造体の型が上流と違っていても、正しい設定を拒む原因にはならない。
+- **検査**: `config_types.rs`。`parse_config` で viper の正規化の直後に 1 回だけ行う（v2 の設定だけ）。規則と文言は mapstructure v1.5.0 のもの。合わない値を全部集め、並べ替えて出す。
+- **フラグとの関係**: 指定されたフラグは、ファイルの値を検査の前に置き換える（`--timeout` と `--output.*` が漏れていた）。フラグに結び付いたキーだけは、値が `{}` でもエラーになる。どのキーかはコマンドで違う（`run` は 36 個、`linters` は 2 個）。ほかのキーの `{}` は消える。
+- yaml.v3 だけが数と読む書き方（`0644`、`1_000.5`）を、数・bool の欄で受け付けるようにした。以前は `run.tests: 0644` などが exit 3 だった。
+- リストの中の map にある文字列でないキー（`rules: [{1: x, path: a}]`）で exit 3 になっていたのを直した。上流は無視する。
+- `version: [2]` のような、スカラーでない版も拒む。
+- `compat/reject` は理由の 1 行目しか比べていなかった。decode のエラーは `* …` の行も全部比べる。
+- `v2_values_are_decoded_weakly` の `forbidigo.forbid: '^a{1,2}$'` は、上流では拒まれる（実測）。受け付けられる `{pattern: …}` の形に直した。
+
+**測定**（2.16.0）: 値 36 通りを全キーに深さごとに入れた 504 組と、無作為な設定 2,500 組を、`run`・`linters`・`formatters`・`fmt`・`config path` で比べた。3,004 組のうち、型のエラーが出る 2,109 組は文言まで全部一致し、上流だけ・guff だけがエラーにした組は無い。型の検査を通った後の違いが 2 組ある（gci の `sections` の値の検査、下の `0x_1`）。 実在の設定と golden の設定 893 個で、新しく拒むようになったものは無い。
+
+テスト: `config_types.rs` の単体テスト、`crates/guff-lint/tests/config_types_test.rs`、`compat/reject` の 6 case。
+
+残り: (1) 引用符の無い日付（`2024-01-01`）を、上流は `time.Time` と読んで文字列の欄では拒む。serde_yaml では引用符の有無が分からないので、guff は通す。同じ理由で、引用符付きの `"0644"` を bool の欄に書くと、上流は拒み、guff は通す。文字列の欄の `0x_1` は、上流では `1` になり、guff では字面のまま。(2) v1 の設定は検査しない（上流は v1 を拒む）。(3) gocritic の `sizeThreshold: abc` のように、値の型が `any` で、上流が実行時に止まるものは別の話で、変えていない。(4) `run: 5` に `--timeout` を付けるように、フラグの親が map でないとき、上流は実行ごとに通ったり拒んだりする。guff は必ず拒む。

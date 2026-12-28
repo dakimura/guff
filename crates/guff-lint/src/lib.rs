@@ -6,6 +6,7 @@
 pub mod cli;
 mod compare;
 mod config;
+mod config_types;
 mod custom;
 mod debug;
 mod diff;
@@ -27,7 +28,7 @@ mod weak;
 
 pub use config::{
     backup_path, config_search_paths, discover_config, discover_config_for_args, expand_config_path,
-    load_config, load_config_under_flags, migrate_config_file, normalize_linter_name,
+    load_config, load_config_under_flags, FlagKeys, migrate_config_file, normalize_linter_name,
     parse_config_str, parse_gofmt_settings, validate_gocritic_options, ConfigError, ConfigFile,
     ConfigV2, ExcludeRule,
     FormatterExclusions, FormattersV2, IssuesConfig, LinterDefault, LinterExclusions,

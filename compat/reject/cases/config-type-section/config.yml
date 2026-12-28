@@ -1,0 +1,6 @@
+# `run: 5` would do as well, but the harness passes a flag of that section, and
+# then viper's map order decides whether upstream sees the 5.
+version: "2"
+issues: 5
+linters: [errcheck]
+severity: {rules: x}
