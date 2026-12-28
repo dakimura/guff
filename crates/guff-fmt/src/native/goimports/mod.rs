@@ -16,6 +16,7 @@
 mod apply;
 mod fix;
 pub(crate) mod names;
+mod search;
 
 use std::sync::Arc;
 

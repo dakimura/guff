@@ -4760,6 +4760,30 @@ V9-127 でまとめて渡すようにした後も、外部の `goimports` は起
 
 **残り**: argo-cd（11 本）は、dot import した変数（`X.Group`）が未解決の参照に見えるため、まだ外部に渡ります。kubernetes・dagger・datadog-agent も大半が残っています。「見つからない」と言うには module cache のディレクトリ名を走査する必要があり、その費用を測ってから決めます。
 
+### V9-134 — 見つからない package を、ツリーの中で答えが決まるときは外部の `goimports` に探させない（**完了 / 2026-12-28。dagger の goimports だけの run で wall 約 18 分 → 22s**）
+
+V9-133 の残りのうち dagger（162 本）を片付けた。docs のスニペット（`dagger/my-module/internal/dagger` を import し、`dag.Container()` を呼ぶ `main.go`）は、生成コードが無いので `dag` が未解決の参照になる。上流はそれを module cache 全体から探し、`replace dagger.io/dagger => ./sdk/go` が指すツリー内の `dagger.io/dagger/dag` を足す。外部の `goimports` はファイル 1 本ごとに module cache 全体を走査するので、dagger では 1 本 5 秒前後かかり、run 全体が 10 分を超えていた。
+
+**直し方**（`crates/guff-fmt/src/native/goimports/search.rs`・`names.rs`・`fix.rs`）:
+
+- **どのモジュールにも無い import パス**（`names.rs` の `no_module_provides`）: 上流の `findPackage` は build list のモジュールを**文字列の前方一致**で探す。最初の要素にドットの無いパスに前方一致しうるのは、ドットの無いモジュール（主モジュールか go.mod の `replace` でしか build list に入らない）だけなので、go.mod と go.sum から「無い」と言える。上流はそのとき、パスから推した名前を使う。vendor と go.work のときは使わない。
+- **ツリーの中での探索**（`search.rs`）: 上流の `ResolveReferences` は候補を `distance`（ファイルのディレクトリからの相対パスの要素数）、import パスの長さ、パスの順に並べ、記号のそろう最初の候補を採る。module cache と GOROOT の下の候補は、そのルートまでの距離＋1 より近くならない。ツリー内（主モジュールとローカルの `replace` 先）の候補がそれより**厳密に近い**ときだけ自前で答える。
+- **外部に任せる形**: ツリーに symlink がある、ファイルのディレクトリやルートが実体パスでない、入れ子のモジュール（build list に無い）か最上位の `vendor/` に候補がある、package 名の違う近い候補が記号を持つ（module cache の版が `canonicalize` で名前を変えうる）、module cache に、ローカルのモジュールパスに文字が続くだけのモジュール（`example.com/m` に対する `example.com/mx`）か、親モジュールの中のそういうディレクトリ（`example.com/repo/sdk` に対する `example.com/repo@v1/sdkgo`）がある、ツリー内のモジュール同士で同じことが起きる、2 つの `replace` が同じディレクトリを指す、参照名が予約語か `C`。
+
+**実測**（開発機、module cache 53 GB、外部の `goimports` は x/tools v0.48.0）:
+
+| repo・設定 | 外部に渡す本数 | wall |
+|---|---|---|
+| dagger（goimports だけ、`--no-cache`） | 162 → 10 | 1,072s（1 回。途中でビルドと競合）→ 22s（2 回） |
+
+本物の `goimports` を使った dagger の run は、main と issue の集合が同じ（161 件）。
+
+**corpus 127 repo**（goimports だけの config）: 外部に渡す本数は 443 → 291。変わったのは dagger だけ。外部を必ず失敗させた比較で、dagger 以外の 126 repo は issue の集合が main と同じ（計 1,282 件）。
+
+**上流との一致**: 自前で答えるようになった dagger の 152 本を、x/tools v0.53.0 の `imports.Process(filename, src, nil)`（golangci-lint 2.16.0 の goimports と同じ呼び方）と 1 本ずつ比べ、全部バイト一致。単体テストの 11 形は同じ道具で測った（入れ子のモジュール・名前の違う近い候補の 2 形は、上流は答えを出すが guff は外部に任せる）。
+
+**残り**: kubernetes（104 本）・datadog-agent（79 本）は go.work があるので、依存の名前を引かない（V9-133）。argo-cd（11 本）は dot import した変数が未解決の参照に見え、ツリー内に同名の package が無いので module cache 次第。build 制約の release タグは PATH の `go` から取る（上流は golangci-lint を建てた Go。`names.rs` と同じ近似）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
