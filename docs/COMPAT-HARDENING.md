@@ -41661,3 +41661,23 @@ guff も同じバッファを作って比べる（`overwritten`）。`fmt` と `
 - **テスト**: `crates/guff-fmt/src/native/goimports/search.rs` の単体テスト（上流で測った 11 形、`matchesPath`・`CanUse`・前方一致の判定）。
 
 残り: 入れ子のモジュール（build list に無い）の package と、ツリー外の候補が要る形（argo-cd の dot import など）は外部に任せたまま。build 制約の release タグは PATH の `go` から取る（上流は golangci-lint を建てた Go）。
+
+### 2026-12-28 — golines を自前にした（外部バイナリが必須の formatter は無くなった）
+
+golines は外部の `golines` を 1 ファイルごとに起動していた。バイナリが無いと `run` は exit 3 で終わる。上流の `Shortener.Process`（v0.16.1）を `crates/guff-fmt/src/native/golines/` に移植した。
+
+- **`dave/dst` の往復ごと移植した**: 上流は長い行に印のコメントを付け、dst でコメントと改行を node に結び付け、改行の指定を変えてから元に戻して印字する。往復だけでもコメントや空行が動くので、省くと差になる。decorator（`decorate.rs`）と restorer（`restore.rs`）は上流では同じ表から生成されている。guff では 1 本の走査（`visit.rs`）を共有し、前者は位置を読み、後者は位置を書く。木は作り直さない。
+- **上流の癖もそのまま**: decorator は `File.Imports` も辿るので、import の spec を 2 回訪ねる。タグの値は `%q` で書き直す（`\x60` があると壊れた Go になり、エラーで終わる）。コメントの折り返しは、行の長さを文字数、語の長さをバイト数で数える。
+
+**測定**（上流の `Process` を直接呼んで、ファイル全体のハッシュとエラーの有無を比べた）:
+- corpus から無作為に選んだ 6,000 ファイル × 設定 2 通りで差 0。
+- 別の約 9,000 ファイルに、コメント・改行・CRLF・`//line` を無作為に挿したもの × 設定 3 通り（26,385 件）で差 0。
+- 乱数のタグを持つ struct 20,000 ファイル × 設定 2 通りで差 0（エラーになる 4,680 件も同じ）。
+- 2.16.0 の `fmt --diff` は `celestia-node` と `woodpecker` で変更行が全部一致。
+- golines だけの `run --no-cache`: `celestia-node` 1.07 → 0.52 秒、`woodpecker` 1.31 → 0.33 秒（開発機、main と交互に各 2 回の速い方）。
+
+**共有の `unquote_char` のパニックも直した**（セルフレビューが発見）: `\é` のように、バックスラッシュの次が非 ASCII の文字だと文字の途中で切って落ちていた。上流は構文エラー。revive の `struct-tag` と errchkjson も同じ関数を使う。
+
+テスト: fmt `golines-shapes`・`golines-options`・`golines-default`、`native/golines/` の単体テスト。CI は `golines` を入れない。
+
+残り: 型の無い引数や制約の無い型引数（`missing parameter type`・`missing type constraint`）を guff のパーサが受け入れるファイルは、上流がエラーにするところで整形結果を返す（パーサの寛容さで、どの formatter も同じ。コンパイルできないファイルだけ）。

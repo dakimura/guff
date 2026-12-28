@@ -17,6 +17,7 @@ pub mod gci;
 pub mod gofmt;
 pub mod gofumpt;
 pub mod goimports;
+pub(crate) mod golines;
 pub(crate) mod swaggo;
 
 /// Which native formatter the CLI / harness is targeting.
