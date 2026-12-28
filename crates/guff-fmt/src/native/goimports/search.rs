@@ -118,21 +118,55 @@ pub(super) fn find_in_tree(
     Some(found)
 }
 
-/// Whether the module cache may hold a module whose path is that of `local`
-/// with more characters after it (`example.com/mx` for `example.com/m`).
+/// Whether the module cache may hold a package whose import path is that of
+/// `local` with more characters after it, other than a slash
+/// (`example.com/mx/y` for `example.com/m`).
 ///
 /// `findPackage` goes by string prefix, so upstream's `canonicalize` puts a
-/// directory of `local` in place of each package of that module, under the
-/// other's shorter import path: `example.com/mx/y` is then `/m/x/y`.
+/// directory of `local` in place of such a package, under the other's shorter
+/// import path: `example.com/mx/y` is then `/m/x/y`. The package is in a module
+/// with such a path itself, or in a directory of one that `local` is below:
+/// `sdkgo` of `example.com/repo` for `example.com/repo/sdk`.
 fn cache_extends(cache: &Path, local: &str) -> bool {
     let Some(escaped) = guff_golist::escape_path(local) else { return true };
     let (parent, base) = escaped.rsplit_once('/').unwrap_or(("", escaped.as_str()));
-    let Ok(entries) = std::fs::read_dir(cache.join(parent)) else {
+    if has_longer_name(&cache.join(parent), base) {
+        return true;
+    }
+    local.match_indices('/').any(|(at, _)| {
+        let Some(module) = guff_golist::escape_path(&local[..at]) else { return true };
+        // Below the version, the names are not escaped.
+        let (inner, base) = local[at + 1..].rsplit_once('/').unwrap_or(("", &local[at + 1..]));
+        let (parent, module) = module.rsplit_once('/').unwrap_or(("", module.as_str()));
+        let Ok(entries) = std::fs::read_dir(cache.join(parent)) else {
+            return false;
+        };
+        entries.flatten().any(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.strip_prefix(module).is_some_and(|rest| rest.starts_with('@'))
+                && has_longer_name(&e.path().join(inner), base)
+        })
+    })
+}
+
+/// Whether `dir` has an entry named `base` and more, other than a version.
+fn has_longer_name(dir: &Path, base: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return false;
     };
     entries.flatten().any(|e| {
         let name = e.file_name().to_string_lossy().into_owned();
         name.strip_prefix(base).is_some_and(|rest| !rest.is_empty() && !rest.starts_with('@'))
+    })
+}
+
+/// [`cache_extends`] for a package in the tree: whether `findPackage` would
+/// put a directory of one of `locals` in its place by string prefix alone.
+fn taken_by_prefix(import_path: &str, locals: &[Local<'_>]) -> bool {
+    locals.iter().any(|l| {
+        import_path
+            .strip_prefix(l.path)
+            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/') && l.dir.join(rest).is_dir())
     })
 }
 
@@ -199,7 +233,15 @@ impl Tree {
             locals.push(Local { path: &dep.path, dir: &dep.dir });
         }
         // Deeper directories first, as `modsByDir`.
-        locals.sort_by_key(|l| std::cmp::Reverse(l.dir.components().count()));
+        locals.sort_by(|a, b| {
+            let depth = |l: &Local<'_>| l.dir.components().count();
+            depth(b).cmp(&depth(a)).then_with(|| a.dir.cmp(b.dir))
+        });
+        // Of two modules in one directory, upstream takes the first that
+        // `go list -m` prints.
+        if locals.windows(2).any(|w| w[0].dir == w[1].dir) {
+            return None;
+        }
         // A root that `gopathwalk` does not enter still has its packages put in
         // place of those of the module cache.
         if locals.iter().any(|l| l.dir.file_name().is_none_or(|n| skipped(&n.to_string_lossy()))) {
@@ -213,6 +255,9 @@ impl Tree {
                     dirs.push(classify(dir, root.dir, &locals, modules, &names.path));
                 }
             })?;
+        }
+        if dirs.iter().any(|d| taken_by_prefix(&d.import_path, &locals)) {
+            return None;
         }
         Some(Self { dirs, locals: locals.iter().map(|l| l.path.to_string()).collect() })
     }
@@ -558,6 +603,49 @@ mod tests {
         }
     }
 
+    /// Upstream adds the path in the comment, which is not that of the
+    /// directory it takes.
+    #[test]
+    fn modules_that_stand_in_for_each_other_are_left_alone() {
+        let dag = ("lib/dag/dag.go", "package dag\n\nfunc New() int { return 0 }\n");
+        let require = |path: &str, dir: &str| format!("\nrequire {path} v0.0.0\n\nreplace {path} => {dir}\n");
+        let find = |go_mod: String, files: &[(&str, &str)], file: &str, name: &str| {
+            let tmp = tempfile::tempdir().unwrap();
+            let tree = Tree(std::fs::canonicalize(tmp.path()).unwrap().join("m"), tmp);
+            tree.write("go.mod", &go_mod);
+            for (name, text) in files {
+                tree.write(name, text);
+            }
+            tree.write(file, "package p\n");
+            tree.find(file, "p", name, "New")
+        };
+        // Two modules in one directory.
+        let one = format!("module example.com/m\n{}", require("example.com/lib", "./lib"));
+        let lib = ("lib/go.mod", "module example.com/lib\n");
+        assert_eq!(find(one.clone(), &[lib, dag], "p/a.go", "dag").as_deref(), Some("example.com/lib/dag"));
+        // example.com/aib/dag
+        let two = one.clone() + &require("example.com/aib", "./lib");
+        assert_eq!(find(two, &[lib, dag], "p/a.go", "dag"), None);
+        // example.com/a/b/lib/dag
+        let two = one + &require("example.com/a/b/lib", "./lib");
+        assert_eq!(find(two, &[lib, dag], "p/a.go", "dag"), None);
+
+        // example.com/mx/q/r/z, which is x/q/r/z.
+        let z = "package z\n\nfunc New() int { return 0 }\n";
+        let go_mod = format!("module example.com/m\n{}", require("example.com/mx", "./y"));
+        let mx = ("y/go.mod", "module example.com/mx\n");
+        let near = ("x/q/r/z/z.go", z);
+        assert_eq!(find(go_mod.clone(), &[mx, near, ("y/q/r/z/z.go", z)], "x/q/a.go", "z"), None);
+        assert_eq!(find(go_mod, &[mx, near, ("y/z/z.go", z)], "x/q/a.go", "z").as_deref(), Some("example.com/m/x/q/r/z"));
+
+        // example.com/repo/sdkgo/z, which is p/q/sdk/go/z.
+        let go_mod = format!("module example.com/repo\n{}", require("example.com/repo/sdk", "./p/q/sdk"));
+        let sdk = ("p/q/sdk/go.mod", "module example.com/repo/sdk\n");
+        let near = ("p/q/sdk/go/z/z.go", z);
+        assert_eq!(find(go_mod.clone(), &[sdk, near, ("sdkgo/z/z.go", z)], "p/q/a.go", "z"), None);
+        assert_eq!(find(go_mod, &[sdk, near], "p/q/a.go", "z").as_deref(), Some("example.com/repo/sdk/go/z"));
+    }
+
     #[test]
     fn a_symlink_in_the_tree_leaves_it_to_upstream() {
         let tree = Tree::new();
@@ -650,5 +738,21 @@ mod cache_tests {
         assert!(!cache_extends(cache.path(), "example.com/Big"));
         std::fs::create_dir_all(cache.path().join("example.com/!bigger@v1.0.0")).unwrap();
         assert!(cache_extends(cache.path(), "example.com/Big"));
+    }
+
+    #[test]
+    fn a_directory_of_a_cached_module_extends_a_local_one_below_it() {
+        let cache = tempfile::tempdir().unwrap();
+        for dir in ["example.com/!org/repo@v1.0.0/sdk/go", "example.com/!org/repo@v1.1.0/a/Sdk", "example.com/!org/repo2@v1.0.0/sdkgo"] {
+            std::fs::create_dir_all(cache.path().join(dir)).unwrap();
+        }
+        assert!(!cache_extends(cache.path(), "example.com/Org/repo/sdk"));
+        assert!(!cache_extends(cache.path(), "example.com/Org/repo/a/Sdk"));
+        // In any version of it.
+        std::fs::create_dir_all(cache.path().join("example.com/!org/repo@v1.1.0/sdkgo/client")).unwrap();
+        assert!(cache_extends(cache.path(), "example.com/Org/repo/sdk"));
+        assert!(!cache_extends(cache.path(), "example.com/Org/repo/a/Sdk"));
+        std::fs::create_dir_all(cache.path().join("example.com/!org/repo@v1.0.0/a/Sdkgo")).unwrap();
+        assert!(cache_extends(cache.path(), "example.com/Org/repo/a/Sdk"));
     }
 }

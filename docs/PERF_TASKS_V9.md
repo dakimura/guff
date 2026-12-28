@@ -4768,7 +4768,7 @@ V9-133 の残りのうち dagger（162 本）を片付けた。docs のスニペ
 
 - **どのモジュールにも無い import パス**（`names.rs` の `no_module_provides`）: 上流の `findPackage` は build list のモジュールを**文字列の前方一致**で探す。最初の要素にドットの無いパスに前方一致しうるのは、ドットの無いモジュール（主モジュールか go.mod の `replace` でしか build list に入らない）だけなので、go.mod と go.sum から「無い」と言える。上流はそのとき、パスから推した名前を使う。vendor と go.work のときは使わない。
 - **ツリーの中での探索**（`search.rs`）: 上流の `ResolveReferences` は候補を `distance`（ファイルのディレクトリからの相対パスの要素数）、import パスの長さ、パスの順に並べ、記号のそろう最初の候補を採る。module cache と GOROOT の下の候補は、そのルートまでの距離＋1 より近くならない。ツリー内（主モジュールとローカルの `replace` 先）の候補がそれより**厳密に近い**ときだけ自前で答える。
-- **外部に任せる形**: ツリーに symlink がある、ファイルのディレクトリやルートが実体パスでない、入れ子のモジュール（build list に無い）か最上位の `vendor/` に候補がある、package 名の違う近い候補が記号を持つ（module cache の版が `canonicalize` で名前を変えうる）、module cache に、ローカルのモジュールパスに文字が続くだけのモジュール（`example.com/m` に対する `example.com/mx`）がある、参照名が予約語か `C`。
+- **外部に任せる形**: ツリーに symlink がある、ファイルのディレクトリやルートが実体パスでない、入れ子のモジュール（build list に無い）か最上位の `vendor/` に候補がある、package 名の違う近い候補が記号を持つ（module cache の版が `canonicalize` で名前を変えうる）、module cache に、ローカルのモジュールパスに文字が続くだけのモジュール（`example.com/m` に対する `example.com/mx`）か、親モジュールの中のそういうディレクトリ（`example.com/repo/sdk` に対する `example.com/repo@v1/sdkgo`）がある、ツリー内のモジュール同士で同じことが起きる、2 つの `replace` が同じディレクトリを指す、参照名が予約語か `C`。
 
 **実測**（開発機、module cache 53 GB、外部の `goimports` は x/tools v0.48.0）:
 

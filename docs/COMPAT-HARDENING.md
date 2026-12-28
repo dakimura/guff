@@ -41657,7 +41657,7 @@ guff も同じバッファを作って比べる（`overwritten`）。`fmt` と `
 
 - **自前で答える範囲**: ツリー内の候補が、module cache と GOROOT のどの候補よりも厳密に近く、ツリー内で他に前に立ちうる候補が無いときだけ。それ以外（入れ子のモジュール・名前の違う近い候補・symlink・`example.com/m` に対する `example.com/mx` が module cache にある、など）は外部に任せる。
 - **測定**: dagger で自前になった 152 本は、x/tools v0.53.0 の `imports.Process` と全部バイト一致。corpus の他の 126 repo は main と同じ出力。
-- **独立レビューで見つけて直した形**: `findPackage` の文字列の前方一致で、module cache の `example.com/mx/y` がツリーの `/m/x/y` に付け替えられ、同じ距離でより短い import パスになる。module cache にそういうモジュールがあれば外部に任せる。
+- **独立レビューで見つけて直した形**: `findPackage` の文字列の前方一致で、module cache の `example.com/mx/y` がツリーの `/m/x/y` に付け替えられ、同じ距離でより短い import パスになる。module cache にそういうモジュールがあれば外部に任せる。2 回目のレビューで残りも塞いだ: 親モジュールの `@版` の中のディレクトリ（`example.com/repo@v1/sdkgo` と `example.com/repo/sdk`）、ツリー内のモジュール同士の同じ付け替え、同じディレクトリを指す 2 つの `replace`（上流は `go list -m` の順で選ぶ）。
 - **テスト**: `crates/guff-fmt/src/native/goimports/search.rs` の単体テスト（上流で測った 11 形、`matchesPath`・`CanUse`・前方一致の判定）。
 
 残り: 入れ子のモジュール（build list に無い）の package と、ツリー外の候補が要る形（argo-cd の dot import など）は外部に任せたまま。build 制約の release タグは PATH の `go` から取る（上流は golangci-lint を建てた Go）。
