@@ -1445,7 +1445,7 @@ fn validate_severity(severity: &SeverityConfig, default: Option<&String>) -> Res
 /// `Run.Validate` has a check for this too, but the loader computes the base
 /// path first (`fsutils.GetBasePath`, before `Config.Validate` runs), so that
 /// is the one a user meets — ahead of every other validation error.
-fn validate_relative_path_mode(run: &RunConfig) -> Result<(), ConfigError> {
+pub(crate) fn validate_relative_path_mode(run: &RunConfig) -> Result<(), ConfigError> {
     match run.relative_path_mode.as_deref() {
         None | Some("") | Some("gomod") | Some("gitroot") | Some("cfg") | Some("wd") => Ok(()),
         Some(other) => Err(ConfigError::Validation(format!(

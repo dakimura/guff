@@ -13,6 +13,7 @@ mod duration;
 mod exclude;
 mod fix;
 mod format;
+mod listing;
 mod nolint;
 pub mod nolintlint;
 mod pathutil;
@@ -50,13 +51,13 @@ pub use format::{
     GithubActionsFormatter, JsonFormatter, JsonReport, JsonWarning, OutputFormatKind, OutputSpec,
     PrinterOptions, SarifFormatter, TabFormatter, TextFormatter,
 };
+pub use listing::linter_description;
 pub use nolint::{NolintIndex, NOLINTLINT_NAME};
 pub use nolintlint::NolintlintStyle;
 pub use pathutil::{format_issue_path, PathMode};
 pub use registry::{
-    analyzers_for_linter, analyzers_for_linter_with_settings, format_linters_listing,
-    is_meta_linter, known_linter_names, linter_description, linter_name_for_analyzer,
-    partition_linters, resolve_linters, resolve_linters_with_settings, standard_analyzers,
+    analyzers_for_linter, analyzers_for_linter_with_settings,
+    is_meta_linter, known_linter_names, linter_name_for_analyzer, resolve_linters, resolve_linters_with_settings, standard_analyzers,
     KNOWN_LINTER_NAMES, STANDARD_LINTER_NAMES,
 };
 pub use fix::{apply_fixes, FixError};
@@ -143,6 +144,9 @@ pub const EXIT_TIMEOUT: i32 = 4;
 /// error — a config that does not load, a bad flag value, an unknown flag or
 /// command — with `os.Exit(exitcodes.Failure)`, whatever the subcommand.
 pub const EXIT_FAILURE: i32 = 3;
+
+/// `exitcodes.NoConfigFileDetected`: `config path` without a config file.
+pub const EXIT_NO_CONFIG_FILE: i32 = 6;
 
 /// Exit code of Go's `log.Fatal`, which golangci-lint reaches when
 /// `internal/go/cache.initDefaultCache` cannot locate a cache directory.

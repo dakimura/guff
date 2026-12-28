@@ -211,7 +211,8 @@ Then run the binary you built, not the stock `guff`:
 
 `linters.settings.custom.<name>.settings` is handed to your factory verbatim as
 YAML, so `decode_settings::<T>()` maps it onto any `serde::Deserialize` type.
-`description` is used by `guff linters` when the plugin returns an empty one.
+`guff linters` shows `description` (its first line, as a sentence), and
+`guff linters --json` also `original-url`.
 
 ## API reference
 

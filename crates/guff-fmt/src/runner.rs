@@ -408,8 +408,7 @@ impl Runner {
             let display = path_str.replace('\\', "/");
             let patch = crate::godiff::diff(&format!("{display}.orig"), &input, &display, &output);
             if self.opts.color {
-                let rendered = colorize_diff(&String::from_utf8_lossy(&patch));
-                stdout.write_all(rendered.as_bytes())
+                stdout.write_all(crate::highlight::diff(&patch).as_bytes())
             } else {
                 // The bytes as they are: a file need not be UTF-8.
                 stdout.write_all(&patch)
@@ -1249,43 +1248,6 @@ pub(crate) fn first_changed_lines(old: &[u8], new: &[u8]) -> Vec<i64> {
     crate::godiff::changes(old, new).into_iter().map(|c| c.from).collect()
 }
 
-/// Apply ANSI colors to a unified diff (golangci-style `fmt -d`).
-fn colorize_diff(diff: &str) -> String {
-    const RESET: &str = "\x1b[0m";
-    const RED: &str = "\x1b[31m";
-    const GREEN: &str = "\x1b[32m";
-    const CYAN: &str = "\x1b[36m";
-    const BOLD: &str = "\x1b[1m";
-
-    let mut out = String::with_capacity(diff.len() + 64);
-    for line in diff.split_inclusive('\n') {
-        let (body, nl) = match line.strip_suffix('\n') {
-            Some(b) => (b, "\n"),
-            None => (line, ""),
-        };
-        let color = if body.starts_with("+++") || body.starts_with("---") {
-            BOLD
-        } else if body.starts_with("@@") {
-            CYAN
-        } else if body.starts_with('+') {
-            GREEN
-        } else if body.starts_with('-') {
-            RED
-        } else {
-            ""
-        };
-        if color.is_empty() {
-            out.push_str(body);
-        } else {
-            out.push_str(color);
-            out.push_str(body);
-            out.push_str(RESET);
-        }
-        out.push_str(nl);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1948,16 +1910,6 @@ mod tests {
         let runner = Runner::new(meta_gofmt(), RunnerOptions::default());
         let findings = runner.check(&[path.clone()]).unwrap();
         assert!(findings.is_empty(), "unexpected findings: {findings:?}");
-    }
-
-    #[test]
-    fn colorize_diff_wraps_added_and_removed() {
-        let diff = "--- a.go.orig\n+++ a.go\n@@ -1,2 +1,2 @@\n-old\n+new\n ctx\n";
-        let colored = colorize_diff(diff);
-        assert!(colored.contains("\x1b[32m+new\x1b[0m"), "green add:\n{colored}");
-        assert!(colored.contains("\x1b[31m-old\x1b[0m"), "red del:\n{colored}");
-        assert!(colored.contains("\x1b[36m@@"), "cyan hunk:\n{colored}");
-        assert!(colored.contains(" ctx\n"), "context unchanged:\n{colored}");
     }
 
     #[test]

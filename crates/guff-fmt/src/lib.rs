@@ -13,6 +13,7 @@ pub mod godiff;
 mod goimports;
 mod golines;
 mod meta;
+mod highlight;
 pub mod native;
 mod runner;
 mod swaggo;

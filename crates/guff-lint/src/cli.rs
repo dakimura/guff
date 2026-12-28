@@ -13,21 +13,23 @@ use crate::custom::{
     build_custom, discover_custom_config, load_custom_config, BuildCustomOptions, CustomError,
 };
 use crate::{
-    discover_config_for_args, expand_config_path, format_linters_listing, formats_from_output_config,
+    discover_config_for_args, expand_config_path, formats_from_output_config,
     guff_version, is_meta_linter, load_config_under_flags, migrate_config_file, parse_go_duration,
-    partition_linters, resolve_linters_with_settings, resolve_out_formats, use_color,
+    resolve_linters_with_settings, resolve_out_formats, use_color,
     run_and_write_with_teardown, version_banner, ConfigError, ConfigFile, FormattersV2,
     IssueFilter, LinterFlags, LinterSelection, LinterSettings, LintOptions,
     ColorWhen, FormatFlag, Formats, OutputSpec, RunError, Teardown, DEFAULT_TIMEOUT,
-    EXIT_FAILURE, EXIT_LOG_FATAL, EXIT_TIMEOUT, NOLINTLINT_NAME,
+    EXIT_FAILURE, EXIT_LOG_FATAL, EXIT_NO_CONFIG_FILE, EXIT_TIMEOUT, NOLINTLINT_NAME,
 };
+use crate::listing;
 use crate::watch::run_watch;
 
 #[derive(Parser)]
-#[command(name = "guff", about = "Run Go linters through the guff analysis pipeline")]
+#[command(name = "guff", about = "Run Go linters through the guff analysis pipeline", disable_help_subcommand = true)]
 struct Cli {
     /// Use color when printing: `always`, `auto` (a terminal, and neither
-    /// `NO_COLOR` nor `TERM=dumb`) or `never`. Only `run`'s report uses it.
+    /// `NO_COLOR` nor `TERM=dumb`) or `never`. `run`'s report and the lists of
+    /// linters and formatters use it.
     #[arg(long, global = true, value_name = "WHEN", default_value = "auto", overrides_with = "color")]
     color: ColorWhen,
 
@@ -52,6 +54,13 @@ enum Commands {
     Version(VersionArgs),
     /// List enabled / disabled linters for the current configuration.
     Linters(LintersArgs),
+    /// List enabled / disabled formatters for the current configuration.
+    Formatters(FormattersArgs),
+    /// Configuration file information.
+    Config(ConfigArgs),
+    /// Display extra help: every linter (`help linters`), every formatter
+    /// (`help formatters`), or a command's usage.
+    Help(HelpArgs),
     /// Cache control and information.
     Cache(CacheArgs),
     /// Build a custom guff binary with module plugins (golangci `custom`).
@@ -91,6 +100,7 @@ struct CustomArgs {
 }
 
 #[derive(Parser)]
+#[command(args_override_self = true)]
 struct FmtArgs {
     /// Paths to format (default: `.`).
     #[arg(default_value = ".")]
@@ -101,24 +111,44 @@ struct FmtArgs {
     config: Option<PathBuf>,
 
     /// Do not read a configuration file.
-    #[arg(long)]
+    #[arg(long, action = clap::ArgAction::Set, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_value = "false", default_missing_value = "true", hide_default_value = true, value_parser = go_bool)]
     no_config: bool,
 
-    /// Enable a formatter by name (repeatable; default: config `formatters.enable`, else gofmt).
-    #[arg(short = 'E', long = "enable")]
-    enable: Vec<String>,
+    #[command(flatten)]
+    formatters: FormatterArgs,
 
     /// Display diffs instead of rewriting files.
-    #[arg(short = 'd', long = "diff")]
-    diff: bool,
+    #[arg(short = 'd', long = "diff", value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    diff: Option<bool>,
+
+    /// Display diffs instead of rewriting files, with colors whether or not
+    /// stdout is a terminal.
+    #[arg(long = "diff-colored", value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    diff_colored: Option<bool>,
 
     /// Disable ANSI colors in `--diff` output (colors are on by default on a TTY).
     #[arg(long = "no-color")]
     no_color: bool,
 
     /// Read source from stdin; write formatted result to stdout.
-    #[arg(long)]
-    stdin: bool,
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    stdin: Option<bool>,
+}
+
+/// golangci-lint's `setupFormattersFlagSet`.
+#[derive(clap::Args)]
+struct FormatterArgs {
+    /// Enable these formatters instead of the config's `formatters.enable`
+    /// (repeatable; `a,b` is two names; an empty value is none).
+    #[arg(short = 'E', long = "enable", value_name = "NAMES", allow_hyphen_values = true)]
+    enable: Vec<StringSlice>,
+}
+
+impl FormatterArgs {
+    /// What replaces `formatters.enable`. `-E ""` replaces it with nothing.
+    fn given(&self) -> Option<Vec<String>> {
+        (!self.enable.is_empty()).then(|| concat(&self.enable))
+    }
 }
 
 /// A repeated flag takes its last value, as pflag's do; the list flags append.
@@ -133,7 +163,7 @@ struct RunArgs {
     config: Option<PathBuf>,
 
     /// Do not read a configuration file.
-    #[arg(long)]
+    #[arg(long, action = clap::ArgAction::Set, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_value = "false", default_missing_value = "true", hide_default_value = true, value_parser = go_bool)]
     no_config: bool,
 
     #[command(flatten)]
@@ -574,11 +604,72 @@ struct LintersArgs {
     config: Option<PathBuf>,
 
     /// Do not read a configuration file.
-    #[arg(long)]
+    #[arg(long, action = clap::ArgAction::Set, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_value = "false", default_missing_value = "true", hide_default_value = true, value_parser = go_bool)]
     no_config: bool,
 
     #[command(flatten)]
     linters: LinterArgs,
+
+    /// Display as JSON.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    json: Option<bool>,
+}
+
+#[derive(Parser)]
+#[command(args_override_self = true)]
+struct FormattersArgs {
+    /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
+    #[arg(short = 'c', long, value_parser = config_path_arg())]
+    config: Option<PathBuf>,
+
+    /// Do not read a configuration file.
+    #[arg(long, action = clap::ArgAction::Set, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_value = "false", default_missing_value = "true", hide_default_value = true, value_parser = go_bool)]
+    no_config: bool,
+
+    #[command(flatten)]
+    formatters: FormatterArgs,
+
+    /// Display as JSON.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    json: Option<bool>,
+}
+
+#[derive(Parser)]
+#[command(args_override_self = true)]
+struct ConfigArgs {
+    /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
+    #[arg(short = 'c', long, global = true, value_parser = config_path_arg())]
+    config: Option<PathBuf>,
+
+    /// Do not read a configuration file.
+    #[arg(long, global = true, action = clap::ArgAction::Set, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_value = "false", default_missing_value = "true", hide_default_value = true, value_parser = go_bool)]
+    no_config: bool,
+
+    #[command(subcommand)]
+    command: Option<ConfigCommand>,
+}
+
+#[derive(Subcommand)]
+enum ConfigCommand {
+    /// Print the path of the configuration file in use, on stderr as
+    /// golangci-lint does. Exits with 6 when there is none.
+    #[command(args_override_self = true)]
+    Path {
+        /// Display as JSON, on stdout.
+        #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+        json: Option<bool>,
+    },
+}
+
+#[derive(Parser)]
+#[command(args_override_self = true)]
+struct HelpArgs {
+    /// `linters`, `formatters`, or a command.
+    topic: Vec<String>,
+
+    /// Display `linters` or `formatters` as JSON.
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
+    json: Option<bool>,
 }
 
 #[derive(Parser)]
@@ -638,10 +729,19 @@ pub fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Commands::Linters(args) => match linters_cmd(args) {
+        Commands::Linters(args) => match linters_cmd(args, cli.color) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => command_error(err),
         },
+        Commands::Formatters(args) => match formatters_cmd(args, cli.color) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => command_error(err),
+        },
+        Commands::Config(args) => match config_cmd(args) {
+            Ok(code) => ExitCode::from(code as u8),
+            Err(err) => command_error(err),
+        },
+        Commands::Help(args) => help_cmd(args, cli.color),
         Commands::Cache(args) => match cache_cmd(args) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => command_error(err),
@@ -739,9 +839,11 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
     args.accepted.warn();
     let loaded = load_run_config(&ConfigFlags {
         no_config: args.no_config,
+        listing: false,
         config: args.config.as_ref(),
         first_arg: args.patterns.first().map(String::as_str),
         linters: args.linters.given(),
+        formatters: None,
         modules_download_mode: args.modules_download_mode.as_deref(),
         formats: args.output.given(),
         issues: Some(&args.issues),
@@ -1303,18 +1405,21 @@ fn relative_path_base(
 /// *resolved* file, so a config that is a symlink has the directory of the
 /// file it names; `filepath.Abs` then puts it under the logical one.
 fn config_dir(cwd: &Path, logical: &Path, config: &Path) -> PathBuf {
-    let relative = || {
-        // Both canonical: on Windows that form has a prefix of its own.
-        let (from, to) = (cwd.canonicalize().ok()?, config.canonicalize().ok()?);
-        let shared = from.components().zip(to.components()).take_while(|(a, b)| a == b).count();
-        if shared == 0 {
-            return None;
-        }
-        let up = from.components().skip(shared).map(|_| std::path::Component::ParentDir);
-        Some(up.chain(to.components().skip(shared)).collect::<PathBuf>())
-    };
-    let relative = relative().unwrap_or_else(|| config.to_path_buf());
+    let relative = shortest_rel_path(cwd, config).unwrap_or_else(|| config.to_path_buf());
     guff_build::join_clean(logical, relative.parent().unwrap_or(Path::new("")))
+}
+
+/// `fsutils.ShortestRelPath`: from the resolved working directory to the
+/// resolved file.
+fn shortest_rel_path(cwd: &Path, path: &Path) -> Option<PathBuf> {
+    // Both canonical: on Windows that form has a prefix of its own.
+    let (from, to) = (cwd.canonicalize().ok()?, path.canonicalize().ok()?);
+    let shared = from.components().zip(to.components()).take_while(|(a, b)| a == b).count();
+    if shared == 0 {
+        return None;
+    }
+    let up = from.components().skip(shared).map(|_| std::path::Component::ParentDir);
+    Some(up.chain(to.components().skip(shared)).collect::<PathBuf>())
 }
 
 /// golangci-lint's `BaseLoader.evaluateOptions` refuses `--no-config` next to
@@ -1358,10 +1463,14 @@ fn config_flag(config: Option<&PathBuf>) -> Result<Option<PathBuf>, ConfigError>
 #[derive(Default)]
 struct ConfigFlags<'a> {
     no_config: bool,
+    /// `linters` and `formatters`: nothing is going to run.
+    listing: bool,
     config: Option<&'a PathBuf>,
     /// The first package pattern: the config search starts there.
     first_arg: Option<&'a str>,
     linters: LinterFlags,
+    /// What `-E` replaces `formatters.enable` with.
+    formatters: Option<Vec<String>>,
     modules_download_mode: Option<&'a str>,
     formats: Vec<FormatFlag>,
     issues: Option<&'a IssuesArgs>,
@@ -1388,6 +1497,9 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
             if flags.linters.default.is_some() {
                 replaced.push("linters.default");
             }
+            if flags.formatters.is_some() {
+                replaced.push("formatters.enable");
+            }
             load_config_under_flags(p, &replaced)?
         }
         // No config file found: golangci-lint v2 runs with its own defaults,
@@ -1404,6 +1516,9 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
         // strict.
         None => ConfigFile::empty_v2(),
     };
+    if let (ConfigFile::V2(v2), Some(enable)) = (&mut file, &flags.formatters) {
+        v2.formatters.enable = enable.clone();
+    }
     file.apply_linter_flags(&flags.linters)?;
     // golangci-lint validates before it runs anything, so a config in this
     // family produces no findings there. Running it here with a silently
@@ -1514,7 +1629,10 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
     // gocritic validates its own option combinations from the linter's context
     // setter, so upstream only rejects them when gocritic is enabled — a stale
     // settings block under a disabled linter starts fine there and must here.
-    if unknown_linters.is_empty() && selection.resolve_names().iter().any(|n| n == "gocritic") {
+    // The listings never get to a context setter.
+    if !flags.listing
+        && unknown_linters.is_empty()
+        && selection.resolve_names().iter().any(|n| n == "gocritic") {
         let gc = &linter_settings.gocritic;
         crate::config::validate_gocritic_options(
             gc.enable_all,
@@ -1598,28 +1716,170 @@ fn unknown_linters_message(names: &[String]) -> String {
     )
 }
 
-fn linters_cmd(args: LintersArgs) -> Result<(), ConfigError> {
+/// Whether the listings on stdout are colored.
+fn listing_color(color: ColorWhen) -> bool {
+    use_color(color, io::stdout().is_terminal(), |k| std::env::var_os(k))
+}
+
+/// `linters` and `formatters` build the same `lintersdb.Manager` as `run`,
+/// validator included, so a name that would stop `run` stops the listing too.
+fn check_linter_names(loaded: &LoadedRun, what: &str) -> Result<(), ConfigError> {
+    if !loaded.unknown_linters.is_empty() {
+        return Err(ConfigError::LinterSettings(unknown_linters_message(&loaded.unknown_linters)));
+    }
+    match &loaded.unknown_group {
+        Some(group) => Err(ConfigError::LinterSettings(format!(
+            "can't get enabled {what}: unknown group: {group}"
+        ))),
+        None => Ok(()),
+    }
+}
+
+fn linters_cmd(args: LintersArgs, color: ColorWhen) -> Result<(), ConfigError> {
     // `linters` takes no arguments upstream: the config search starts at `./...`.
     let loaded = load_run_config(&ConfigFlags {
         no_config: args.no_config,
+        listing: true,
         config: args.config.as_ref(),
         linters: args.linters.given(),
         ..Default::default()
     })?;
-    // `linters` builds the same `lintersdb.Manager` as `run`, validator
-    // included, so a name that would stop `run` stops the listing too.
-    if !loaded.unknown_linters.is_empty() {
-        return Err(ConfigError::LinterSettings(unknown_linters_message(&loaded.unknown_linters)));
+    check_linter_names(&loaded, "linters")?;
+    let (enabled, disabled) = listing::partition_linter_help(
+        &loaded.selection.resolve_names(),
+        &loaded.linter_settings,
+    );
+    let mut out = Vec::new();
+    if args.json.unwrap_or(false) {
+        listing::write_json(&enabled, &disabled, &mut out)?;
+    } else {
+        let color = listing_color(color);
+        listing::enabled_heading(&mut out, color, "Enabled by your configuration linters")?;
+        listing::write_linters(&enabled, color, &mut out)?;
+        listing::disabled_heading(&mut out, color, "Disabled by your configuration linters")?;
+        listing::write_linters(&disabled, color, &mut out)?;
     }
-    if let Some(group) = &loaded.unknown_group {
-        return Err(ConfigError::LinterSettings(format!(
-            "can't get enabled linters: unknown group: {group}"
-        )));
-    }
-    let (enabled, disabled) = partition_linters(&loaded.selection);
-    format_linters_listing(&enabled, &disabled, &mut std::io::stdout())
-        .map_err(|e| ConfigError::Io(e))?;
+    io::stdout().write_all(&out)?;
     Ok(())
+}
+
+fn formatters_cmd(args: FormattersArgs, color: ColorWhen) -> Result<(), ConfigError> {
+    let formatters = args.formatters.given();
+    let loaded = load_run_config(&ConfigFlags {
+        no_config: args.no_config,
+        listing: true,
+        config: args.config.as_ref(),
+        formatters: formatters.clone(),
+        ..Default::default()
+    })?;
+    check_linter_names(&loaded, "formatters")?;
+    let enable = formatters.unwrap_or(loaded.formatters.enable);
+    let (enabled, disabled): (Vec<_>, Vec<_>) =
+        listing::builtin_formatters().iter().cloned().partition(|f| enable.contains(&f.name));
+    let mut out = Vec::new();
+    if args.json.unwrap_or(false) {
+        listing::write_json(&enabled, &disabled, &mut out)?;
+    } else {
+        let color = listing_color(color);
+        listing::enabled_heading(&mut out, color, "Enabled by your configuration formatters")?;
+        listing::write_formatters(&enabled, color, &mut out)?;
+        listing::disabled_heading(&mut out, color, "Disabled by your configuration formatters")?;
+        listing::write_formatters(&disabled, color, &mut out)?;
+    }
+    io::stdout().write_all(&out)?;
+    Ok(())
+}
+
+/// `config` and `config path`. The file has to load, but is not validated.
+fn config_cmd(args: ConfigArgs) -> Result<i32, ConfigError> {
+    reject_config_with_no_config(args.no_config, args.config.as_ref())?;
+    let config_path = if args.no_config {
+        None
+    } else {
+        match config_flag(args.config.as_ref())? {
+            Some(p) => Some(p),
+            None => discover_config_for_args(None),
+        }
+    };
+    if let Some(path) = &config_path {
+        let mut file = load_config_under_flags(path, &[])?;
+        file.output_formats(&[])?;
+        file.apply_linter_flags(&LinterFlags::default())?;
+        crate::config::validate_relative_path_mode(file.run())?;
+        relative_path_base(file.run().relative_path_mode.as_deref(), Some(path))?;
+    }
+
+    let Some(ConfigCommand::Path { json }) = args.command else {
+        print_usage(&["config"]);
+        return Ok(0);
+    };
+    let cwd = std::env::current_dir()?;
+    let used = config_path.map(|p| shortest_rel_path(&cwd, &p).unwrap_or(p));
+    if json.unwrap_or(false) {
+        let used = used.unwrap_or_default();
+        // `filepath.Abs`: under the logical working directory.
+        let absolute = guff_build::join_clean(&guff_build::getwd().unwrap_or(cwd), &used);
+        let paths = std::collections::BTreeMap::from([
+            ("absolutePath", absolute.display().to_string()),
+            ("path", used.display().to_string()),
+        ]);
+        crate::format::gojson::encode(&mut io::stdout(), &paths)?;
+        return Ok(0);
+    }
+    match used {
+        Some(path) => {
+            // `cmd.Println` is stderr.
+            eprintln!("{}", path.display());
+            Ok(0)
+        }
+        None => {
+            eprintln!("level=warning msg=\"No config file detected\"");
+            Ok(EXIT_NO_CONFIG_FILE)
+        }
+    }
+}
+
+/// `help linters` and `help formatters`; anything else is a command, as with
+/// clap's own `help`.
+fn help_cmd(args: HelpArgs, color: ColorWhen) -> ExitCode {
+    let color = listing_color(color);
+    let json = args.json.unwrap_or(false);
+    let topic: Vec<&str> = args.topic.iter().map(String::as_str).collect();
+    let mut out = Vec::new();
+    let written = match topic[..] {
+        ["linters"] if json => listing::write_json_list(listing::builtin_linters(), &mut out),
+        ["formatters"] if json => listing::write_json_list(listing::builtin_formatters(), &mut out),
+        ["linters"] => write_linters_help(color, &mut out),
+        ["formatters"] => listing::enabled_heading(&mut out, color, "Disabled by default formatters")
+            .and_then(|()| listing::write_formatters(listing::builtin_formatters(), color, &mut out)),
+        _ => return print_usage(&topic),
+    };
+    match written.and_then(|()| io::stdout().write_all(&out)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => command_error(err),
+    }
+}
+
+/// What `<command> --help` prints.
+fn print_usage(command: &[&str]) -> ExitCode {
+    let program = std::env::args_os().next().unwrap_or_else(|| "guff".into());
+    let args = command.iter().chain(&["--help"]).map(std::ffi::OsString::from);
+    match Cli::try_parse_from(std::iter::once(program).chain(args)) {
+        Err(help) => clap_exit(help),
+        // `--help` is always an error to clap.
+        Ok(_) => ExitCode::SUCCESS,
+    }
+}
+
+fn write_linters_help(color: bool, out: &mut dyn Write) -> io::Result<()> {
+    let (enabled, disabled): (Vec<_>, Vec<_>) = listing::builtin_linters()
+        .iter()
+        .cloned()
+        .partition(|l| l.groups.iter().any(|g| g == "standard"));
+    listing::enabled_heading(out, color, "Enabled by default linters")?;
+    listing::write_linters(&enabled, color, out)?;
+    listing::disabled_heading(out, color, "Disabled by default linters")?;
+    listing::write_linters(&disabled, color, out)
 }
 
 fn fmt_cmd(args: FmtArgs) -> Result<i32, RunError> {
@@ -1662,12 +1922,14 @@ fn fmt_cmd(args: FmtArgs) -> Result<i32, RunError> {
         }
     }
 
-    let color = args.diff && !args.no_color && io::stdout().is_terminal();
+    let diff_colored = args.diff_colored.unwrap_or(false);
+    let diff = args.diff.unwrap_or(false) || diff_colored;
+    let color = diff_colored || (diff && !args.no_color && io::stdout().is_terminal());
     let runner = Runner::new(
         meta,
         RunnerOptions {
-            diff: args.diff,
-            stdin: args.stdin,
+            diff,
+            stdin: args.stdin.unwrap_or(false),
             exclude: crate::exclude::formatter_path_exclusion(
                 &formatters.exclusions.paths,
                 base_path,
@@ -1721,21 +1983,22 @@ fn load_formatters_config(args: &FmtArgs) -> Result<LoadedFmt, ConfigError> {
             None => discover_config_for_args(args.paths.first().map(String::as_str)),
         }
     };
-    let replaced: &[&str] = if args.enable.is_empty() { &[] } else { &["formatters.enable"] };
+    let enable = args.formatters.given();
+    let replaced: &[&str] = if enable.is_some() { &["formatters.enable"] } else { &[] };
     let mut file = match &config_path {
         Some(p) => load_config_under_flags(p, replaced)?,
         None => ConfigFile::empty_v2(),
     };
-    if let (ConfigFile::V2(v2), false) = (&mut file, args.enable.is_empty()) {
-        v2.formatters.enable = args.enable.clone();
+    if let (ConfigFile::V2(v2), Some(enable)) = (&mut file, &enable) {
+        v2.formatters.enable = enable.clone();
     }
     file.output_formats(&[])?;
     file.apply_linter_flags(&LinterFlags::default())?;
     file.validate_with_flags(None)?;
 
     let mut formatters = file.formatters();
-    if !args.enable.is_empty() {
-        formatters.enable = args.enable.clone();
+    if let Some(enable) = enable {
+        formatters.enable = enable;
     }
     let run = file.run();
     Ok(LoadedFmt {

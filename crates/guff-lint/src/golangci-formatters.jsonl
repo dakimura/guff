@@ -1,0 +1,6 @@
+{"name":"gci","description":"Check if code and import statements are formatted, with additional rules.","deprecated":false,"since":"v1.30.0","originalURL":"https://github.com/daixiang0/gci"}
+{"name":"gofmt","description":"Check if the code is formatted according to 'gofmt' command.","deprecated":false,"since":"v1.0.0","originalURL":"https://pkg.go.dev/cmd/gofmt"}
+{"name":"gofumpt","description":"Enforce a stricter format than gofmt, while being backwards compatible.","deprecated":false,"since":"v1.28.0","originalURL":"https://github.com/mvdan/gofumpt"}
+{"name":"golines","description":"Checks if code is formatted, and fixes long lines.","deprecated":false,"since":"v2.0.0","originalURL":"https://github.com/golangci/golines"}
+{"name":"goimports","description":"Checks if the code and import statements are formatted according to the 'goimports' command.","deprecated":false,"since":"v1.20.0","originalURL":"https://pkg.go.dev/golang.org/x/tools/cmd/goimports"}
+{"name":"swaggo","description":"Check if swaggo comments are formatted.","deprecated":false,"since":"v2.2.0","originalURL":"https://github.com/swaggo/swag"}

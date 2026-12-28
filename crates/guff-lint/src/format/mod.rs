@@ -9,7 +9,7 @@ mod codeclimate;
 mod color;
 mod formats;
 mod github;
-mod gojson;
+pub(crate) mod gojson;
 mod html;
 mod json;
 mod junitxml;
