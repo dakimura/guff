@@ -9,6 +9,7 @@ pub mod embed;
 mod escape;
 mod funcbody;
 mod godebug;
+mod graph;
 mod list;
 mod modcache;
 mod modmeta;

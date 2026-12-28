@@ -1,0 +1,29 @@
+package a
+
+import (
+	plain "example.com/plain/x"
+	quoted "example.com/quoted/x"
+	pruned "example.com/pruned/x"
+	unpruned "example.com/unpruned/x"
+	noline "example.com/noline/x"
+	raised "example.com/raised/x"
+	excluded "example.com/excluded/x"
+)
+
+// One of each two returns an error: Low in v1.0.0, High in v1.2.0.
+func F() {
+	plain.Low()
+	plain.High()
+	quoted.Low()
+	quoted.High()
+	pruned.Low()
+	pruned.High()
+	unpruned.Low()
+	unpruned.High()
+	noline.Low()
+	noline.High()
+	raised.Low()
+	raised.High()
+	excluded.Low()
+	excluded.High()
+}

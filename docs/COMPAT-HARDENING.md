@@ -41681,3 +41681,28 @@ golines は外部の `golines` を 1 ファイルごとに起動していた。�
 テスト: fmt `golines-shapes`・`golines-options`・`golines-default`、`native/golines/` の単体テスト。CI は `golines` を入れない。
 
 残り: 型の無い引数や制約の無い型引数（`missing parameter type`・`missing type constraint`）を guff のパーサが受け入れるファイルは、上流がエラーにするところで整形結果を返す（パーサの寛容さで、どの formatter も同じ。コンパイルできないファイルだけ）。
+
+### 2026-12-28 — go.work の版選択で、依存の `go.mod` も読む
+
+go.work では、guff は `use` したモジュールの `require` の最大値だけで依存の版を決めていた。`go list` は依存の `go.mod` も読むので、より高い版を選ぶことがある。そのとき guff は古い版のソースを読み、指摘の誤りや欠けになっていた（`resolve.rs` に DEFERRED と書いてあった穴）。
+
+`modload` の `readModGraph` を `crates/guff-golist/src/graph.rs` に移植した。
+
+- **どこまで辿るか**: `use` したモジュールの `require` 先は `go.mod` を読み、その `require` も数える。その先は、読んだ `go.mod` が go1.17 未満（`go` 行が無いものを含む）のときだけ、末端まで辿る。要求より高い版が選ばれたモジュールは、選ばれた版の `go.mod` を起点と同じ深さで読み直す。
+- **`replace` と `exclude`**: `replace` は読む `go.mod` にも効く。`exclude` は、どの `use` 先に書いてあっても全体に効く（これまで guff は `exclude` を無視していた）。
+- **`go list` に任せる形**: `go.mod` が module cache に無い、宣言した path が違う、`go` 行が toolchain より新しい、`go.work` の `go` 行が `use` 先より古い、`use` 先が「間接的にしか要求されていないモジュール」を直接 import している、1 つの置き換え先を 2 つのモジュールが使っている。後ろの 3 つは、これまでエラーにせず lint していた。最後の 1 つは単一モジュールでも見る。
+- **キャッシュ**: `replace` 先のディレクトリの `go.mod` を一覧の鍵に入れた（パッケージが 1 つも一覧に載らないモジュールでも版を動かすため）。一覧は v18。
+
+**測定**（go1.27.5 の `go list -deps`、golangci-lint 2.16.0）:
+- 無作為な go.work の木 9,300 本（`use` 1〜4・依存 3〜9・`replace`・`exclude`・`go` 行）で、パッケージごとのディレクトリと版を比べた。違う答えは 0。guff だけが `go list` に回したのは 5 本（`replace` の衝突を広めに見る既存の検査）。うち 6,300 本で main と比べると、main には、答えが違うかエラーを見落とす木と、不要に `go list` に回す木が合わせて約 2,400 本あった。
+- build list 全体を `go list -m all` と比べ、avalanchego（663）・datadog-agent（2,218）・grafana（1,467）・prometheus（546）で全部一致。
+- corpus 127 repo の一覧は main と同じ。実在の go.work は `go work sync` で揃えてあることが多く、差は見えない。
+- 時間（一覧だけ、cold）: `go.mod` を読む分、grafana は +0.02〜0.05 秒、datadog-agent（190 モジュール）は +0.1 秒。warm の一覧はキャッシュから返る。
+
+**セルフレビューで見つけて直した形**（乱数の木は `go.mod` の書き方を揺らしていなかった）: `use` 先の `go.mod` にマージの衝突が残っているとパニックする、`go 1.21rc1` を go1.17 未満と読む、タブや引用符つきの `exclude` を読み落とす、path の合わない `go.mod`・path と合わないメジャー版・閉じていない括弧を見逃す。`use` 先の `go.mod` も `graph.rs` の厳密なパーサで読み直し、はっきり読めない行は `go list` に任せる。
+
+既存の `gowork.rs` と `module_lookup.rs` の fixture は、module cache に `.mod` が無かった。`go list` は必ず読むので、ファイルを足した。
+
+テスト: golden `gowork-selected-versions`（7 形）、`module_lookup.rs` の 3 本、`cache_list_edits_test.rs` の `the_requirements_of_a_module_without_a_listed_package`、`graph.rs` の単体テスト。
+
+残り: `go work vendor` した木（kubernetes・kubevirt）は `go list` に任せたまま。

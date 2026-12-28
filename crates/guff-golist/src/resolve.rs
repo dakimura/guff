@@ -9,6 +9,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use guff_build::{module_import_dir, Replace};
 
 use crate::bail::{Bail, BailReason};
+use crate::graph;
 use crate::list::go_version_less;
 use crate::modcache::{module_dir, ModCache};
 use crate::vendor::VendorIndex;
@@ -27,6 +28,23 @@ pub struct ResolvedModule {
     pub standard: bool,
     /// Package id as reported by `go list` (may be `vendor/...` for GOROOT).
     pub pkg_id: String,
+    /// In a workspace: a module whose own `go.mod` had no bearing on the
+    /// versions selected.
+    pub implicit: bool,
+}
+
+impl ResolvedModule {
+    /// Whether a main module may import `import_path` from it: `package p
+    /// imports q from implicitly required module` is `go list`'s to word.
+    pub(crate) fn check_direct(&self, import_path: &str) -> Result<(), Bail> {
+        if self.implicit {
+            return Err(Bail::new(
+                BailReason::UnresolvedImport,
+                format!("{import_path} is in {}, which is implicitly required", self.path),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// A package directory and the module that owns it.
@@ -44,7 +62,7 @@ pub struct Resolver<'a> {
     goroot: &'a Path,
     vendor: Option<&'a VendorIndex>,
     /// The build list, by module path.
-    modules: FxHashMap<&'a str, Module<'a>>,
+    modules: FxHashMap<String, Module<'a>>,
     /// Whether a directory of `vendor/` that `modules.txt` does not name is a
     /// package all the same (before go1.23).
     unlisted_vendored: bool,
@@ -84,8 +102,10 @@ fn below<'d>(module_dir: &'d Path, dir: &'d Path) -> impl Iterator<Item = &'d Pa
 enum Module<'a> {
     Main(&'a WorkspaceModule),
     Required {
-        version: &'a str,
+        version: String,
         indirect: bool,
+        /// See [`ResolvedModule::implicit`].
+        implicit: bool,
         /// With the directory its relative path starts from.
         replace: Option<(&'a Replace, &'a Path)>,
     },
@@ -97,12 +117,14 @@ impl<'a> Resolver<'a> {
         cache: &'a ModCache,
         goroot: &'a Path,
         vendor: Option<&'a VendorIndex>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, Bail> {
+        let modules = build_list(workspace, cache, goroot)?;
+        check_multiple_paths(&modules)?;
+        Ok(Self {
             cache,
             goroot,
             vendor,
-            modules: build_list(workspace),
+            modules,
             unlisted_vendored: workspace
                 .modules
                 .iter()
@@ -115,7 +137,7 @@ impl<'a> Resolver<'a> {
             rejected: Default::default(),
             has_go_mod: Default::default(),
             resolved: Default::default(),
-        }
+        })
     }
 
     pub fn resolve(&self, import_path: &str, from_standard: bool) -> Result<Rc<Resolved>, Bail> {
@@ -187,8 +209,8 @@ impl<'a> Resolver<'a> {
         for prefix in path_prefixes(import_path) {
             match self.modules.get(prefix) {
                 Some(Module::Main(wm)) => found.extend(self.in_main_module(import_path, wm)),
-                Some(Module::Required { version, indirect, replace }) if self.vendor.is_none() => {
-                    found.extend(self.in_required_module(import_path, prefix, version, *indirect, *replace)?);
+                Some(Module::Required { version, indirect, implicit, replace }) if self.vendor.is_none() => {
+                    found.extend(self.in_required_module(import_path, prefix, version, *indirect, *implicit, *replace)?);
                 }
                 _ => {}
             }
@@ -249,6 +271,7 @@ impl<'a> Resolver<'a> {
             go_version: String::new(),
             standard: true,
             pkg_id,
+            implicit: false,
         }
     }
 
@@ -266,6 +289,7 @@ impl<'a> Resolver<'a> {
                 go_version: wm.mod_file.go_version.clone().unwrap_or_default(),
                 standard: false,
                 pkg_id: import_path.to_string(),
+                implicit: false,
             },
         ))
     }
@@ -276,6 +300,7 @@ impl<'a> Resolver<'a> {
         mod_path: &str,
         version: &str,
         indirect: bool,
+        implicit: bool,
         replace: Option<(&Replace, &Path)>,
     ) -> Result<Option<Resolved>, Bail> {
         let (mod_dir, version, is_local) = match replace {
@@ -296,6 +321,10 @@ impl<'a> Resolver<'a> {
         let Some(dir) = self.dir_in_module(import_path, mod_path, &mod_dir, is_local) else {
             return Ok(None);
         };
+        if implicit && !is_local {
+            let declared = replace.map_or(mod_path, |(r, _)| r.new_path.as_str());
+            graph::check_implicit(&mod_dir, &[mod_path, declared], toolchain_version(self.goroot).as_deref())?;
+        }
         // Only a local module's is read: its packages are the ones checked for
         // whether they compile (`in_local_module`), and nothing else asks.
         let go_version = if is_local { self.local_go_version(&mod_dir)? } else { String::new() };
@@ -311,6 +340,7 @@ impl<'a> Resolver<'a> {
                 go_version,
                 standard: false,
                 pkg_id: import_path.to_string(),
+                implicit,
             },
         )))
     }
@@ -333,7 +363,7 @@ impl<'a> Resolver<'a> {
         // From go1.21 on the line is a requirement: on the main module's, which
         // has to be as high, and in a workspace on the toolchain itself.
         if guff_gover::compare(&version, "1.21") >= 0 {
-            let toolchain = self.main_go.is_none().then(|| self.toolchain_version()).flatten();
+            let toolchain = self.main_go.is_none().then(|| toolchain_version(self.goroot)).flatten();
             let highest = self.main_go.or(toolchain.as_deref());
             if highest.is_none_or(|highest| guff_gover::compare(&version, highest) > 0) {
                 return Err(Bail::new(
@@ -344,13 +374,6 @@ impl<'a> Resolver<'a> {
         }
         self.local_go.borrow_mut().insert(mod_dir.to_path_buf(), version.clone());
         Ok(version)
-    }
-
-    /// The version of the Go in GOROOT, off its `VERSION` file.
-    fn toolchain_version(&self) -> Option<String> {
-        let text = std::fs::read_to_string(self.goroot.join("VERSION")).ok()?;
-        let version = text.lines().next()?.trim().strip_prefix("go")?;
-        guff_gover::is_valid(version).then(|| version.to_string())
     }
 
     /// The directory a module was extracted to. One that was not is `go list`'s
@@ -389,6 +412,13 @@ impl<'a> Resolver<'a> {
         self.has_go_mod.borrow_mut().insert(dir.to_path_buf(), has);
         has
     }
+}
+
+/// The version of the Go in GOROOT, off its `VERSION` file.
+fn toolchain_version(goroot: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(goroot.join("VERSION")).ok()?;
+    let version = text.lines().next()?.trim().strip_prefix("go")?;
+    guff_gover::is_valid(version).then(|| version.to_string())
 }
 
 /// The version of `go.mod`'s `go` line, empty without one. `Err` holds a line
@@ -438,42 +468,84 @@ fn in_vendor(import_path: &str, v: &VendorIndex) -> Result<Option<Resolved>, Bai
             go_version: mod_meta.go_version.clone(),
             standard: false,
             pkg_id: import_path.to_string(),
+            implicit: false,
         },
     )))
 }
 
-/// The main modules and what they require: of a module two of them require,
-/// the higher version.
-///
-/// DEFERRED: a workspace's version can be higher still, by what a required
-/// module requires itself: `go list` reads their `go.mod` files too.
+/// The main modules and what they require: in a workspace of each module the
+/// version [`graph::select`] finds, and otherwise what the `go.mod` says.
 ///
 /// A `replace` without a `require` adds nothing: `go list` says `module m
 /// provides package p and is replaced but not required`.
-fn build_list(workspace: &Workspace) -> FxHashMap<&str, Module<'_>> {
-    let mut selected: FxHashMap<&str, &str> = FxHashMap::default();
+fn build_list<'a>(
+    workspace: &'a Workspace,
+    cache: &ModCache,
+    goroot: &Path,
+) -> Result<FxHashMap<String, Module<'a>>, Bail> {
     // `directRequirements`: one main module that needs it itself is enough.
-    let mut direct: FxHashSet<&str> = FxHashSet::default();
-    for req in workspace.modules.iter().flat_map(|wm| &wm.mod_file.requires) {
-        let version = selected.entry(&req.path).or_insert(&req.version);
-        if version_cmp(&req.version, version).is_gt() {
-            *version = &req.version;
-        }
-        if !req.indirect {
-            direct.insert(&req.path);
-        }
-    }
-    let mut modules: FxHashMap<&str, Module<'_>> = selected
-        .into_iter()
-        .map(|(path, version)| {
-            let replace = workspace.replacement(path, version);
-            (path, Module::Required { version, indirect: !direct.contains(path), replace })
-        })
+    let direct: FxHashSet<&str> = workspace
+        .modules
+        .iter()
+        .flat_map(|wm| &wm.mod_file.requires)
+        .filter(|req| !req.indirect)
+        .map(|req| req.path.as_str())
         .collect();
+    let required = |path: String, version: String, implicit: bool| {
+        let replace = workspace.replacement(&path, &version);
+        let indirect = !direct.contains(path.as_str());
+        (path, Module::Required { version, indirect, implicit, replace })
+    };
+    let mut modules: FxHashMap<String, Module<'a>> = if workspace.root.join("go.work").is_file() {
+        let mut selection = graph::select(workspace, cache, toolchain_version(goroot).as_deref())?;
+        std::mem::take(&mut selection.versions)
+            .into_iter()
+            .map(|(path, version)| {
+                let implicit = !selection.is_loaded(&path, &version);
+                required(path, version, implicit)
+            })
+            .collect()
+    } else {
+        let mut selected: FxHashMap<&str, &str> = FxHashMap::default();
+        for req in workspace.modules.iter().flat_map(|wm| &wm.mod_file.requires) {
+            let version = selected.entry(&req.path).or_insert(&req.version);
+            if version_cmp(&req.version, version).is_gt() {
+                *version = &req.version;
+            }
+        }
+        selected.into_iter().map(|(path, version)| required(path.into(), version.into(), false)).collect()
+    };
     for wm in &workspace.modules {
-        modules.insert(&wm.mod_file.module_path, Module::Main(wm));
+        modules.insert(wm.mod_file.module_path.clone(), Module::Main(wm));
     }
-    modules
+    Ok(modules)
+}
+
+/// `checkMultiplePaths`: no module may stand for two, itself and another or
+/// two others.
+fn check_multiple_paths(modules: &FxHashMap<String, Module<'_>>) -> Result<(), Bail> {
+    let mut sources: FxHashMap<(PathBuf, &str), &str> = FxHashMap::default();
+    for (path, module) in modules {
+        let Module::Required { replace: Some((r, anchor)), .. } = module else {
+            continue;
+        };
+        let source = if r.new_version.is_empty() {
+            guff_build::join_clean(anchor, Path::new(&r.new_path))
+        } else {
+            PathBuf::from(&r.new_path)
+        };
+        let itself = match modules.get(&r.new_path) {
+            Some(Module::Required { version, replace: None, .. }) => *version == r.new_version && r.new_path != *path,
+            _ => false,
+        };
+        if itself || sources.insert((source, &r.new_version), path).is_some() {
+            return Err(Bail::new(
+                BailReason::UnresolvedImport,
+                format!("{} {} is used for two different module paths", r.new_path, r.new_version),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `import_path` and everything above it, longest first.

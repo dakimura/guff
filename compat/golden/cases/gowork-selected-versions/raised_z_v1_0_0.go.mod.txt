@@ -1,0 +1,3 @@
+module example.com/raised/z
+
+go 1.22

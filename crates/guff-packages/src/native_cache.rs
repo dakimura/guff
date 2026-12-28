@@ -143,7 +143,10 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 //
 // v17: a module replaced by a local directory carries the `go` line of its
 // `go.mod`; a v16 graph has it empty, which now reads as go1.16.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v17";
+//
+// v18: in a workspace the `go.mod` files of the dependencies have a say in the
+// versions; a v17 graph can hold sources older than those `go list` selects.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v18";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -804,7 +807,9 @@ fn read_module_path(go_mod: &Path) -> Option<String> {
 
 /// Fold the `go.work` that holds for `dir` into a cache key, with the `go.mod`
 /// of every module it uses: each has a say in what is listed under it
-/// (`ignore`, `replace`, `require`).
+/// (`ignore`, `replace`, `require`). So has that of a directory one of them
+/// puts in the place of a module, whether or not a package of it is listed:
+/// what it requires counts towards the versions selected.
 pub(crate) fn hash_workspace_modules(h: &mut impl Digest, dir: &Path) {
     let Some(ws_dir) = guff_golist::find_workspace_root(dir) else {
         return;
@@ -820,6 +825,24 @@ pub(crate) fn hash_workspace_modules(h: &mut impl Digest, dir: &Path) {
     for m in &workspace.modules {
         h.update(format!("use={}\n", m.dir.display()).as_bytes());
         h.update(std::fs::read(m.dir.join("go.mod")).unwrap_or_default());
+        h.update(b"\n");
+    }
+    let used: std::collections::HashSet<&Path> = workspace.modules.iter().map(|m| m.dir.as_path()).collect();
+    let replaced: std::collections::BTreeSet<PathBuf> = workspace
+        .modules
+        .iter()
+        .map(|m| (&m.dir, &m.mod_file.replaces))
+        .chain([(&workspace.root, &workspace.replaces)])
+        .flat_map(|(dir, replaces)| replaces.iter().map(move |r| (dir, r)))
+        .filter(|(_, r)| r.new_version.is_empty())
+        // The lister leaves quotes to `go list`, whose answers are kept by
+        // this key too.
+        .map(|(dir, r)| guff_build::join_clean(dir, Path::new(r.new_path.trim_matches(['"', '`']))))
+        .filter(|dir| !used.contains(dir.as_path()))
+        .collect();
+    for dir in replaced {
+        h.update(format!("replace={}\n", dir.display()).as_bytes());
+        h.update(std::fs::read(dir.join("go.mod")).unwrap_or_default());
         h.update(b"\n");
     }
 }

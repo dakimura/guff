@@ -1,0 +1,5 @@
+module example.com/plain/y
+
+go 1.22
+
+require example.com/plain/x v1.2.0

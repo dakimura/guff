@@ -1,0 +1,5 @@
+module example.com/unpruned/y
+
+go 1.16
+
+require example.com/unpruned/z v1.0.0

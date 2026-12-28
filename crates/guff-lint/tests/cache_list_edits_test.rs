@@ -236,6 +236,44 @@ fn modules_outside_the_working_directory() {
     }
 }
 
+/// In a workspace the `go.mod` of a module nothing is imported from says which
+/// version of another is read, so an edit to it alone changes the findings.
+#[test]
+#[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
+fn the_requirements_of_a_module_without_a_listed_package() {
+    let calls_x = CALLS_B.replace("ex.com/m/b", "ex.com/x");
+    let y = |version: &str| format!("module ex.com/y\n\ngo 1.22\n\nrequire ex.com/x {version}\n");
+    for lister in [NATIVE, GO_LIST] {
+        for (go_mod, work) in [("replace ex.com/y => ../y", ""), ("", "replace ex.com/y => ../y")] {
+            let t = Tree::new(
+                lister,
+                &["./..."],
+                &[
+                    ("m/a/a.go", &calls_x),
+                    ("x0/go.mod", "module ex.com/x\n\ngo 1.22\n"),
+                    ("x0/x.go", "package b\n\nfunc B() {}\n"),
+                    ("x1/go.mod", "module ex.com/x\n\ngo 1.22\n"),
+                    ("x1/x.go", B),
+                    ("y/go.mod", &y("v1.0.0")),
+                    (
+                        "m/go.mod",
+                        &format!(
+                            "module ex.com/m\n\ngo 1.22\n\nrequire ex.com/x v1.0.0\nrequire ex.com/y v1.0.0\n\n\
+                             replace ex.com/x v1.0.0 => ../x0\nreplace ex.com/x v1.1.0 => ../x1\n{go_mod}\n"
+                        ),
+                    ),
+                    ("m/go.work", &format!("go 1.22\n\nuse .\n\n{work}\n")),
+                ],
+            );
+            t.check("v1.0.0, whose B returns nothing", 1);
+            t.write("y/go.mod", &y("v1.1.0"));
+            t.check("v1.1.0, whose B returns an error", 2);
+            t.write("y/go.mod", &y("v1.0.0"));
+            t.check("v1.0.0 again", 1);
+        }
+    }
+}
+
 /// The `go` line of a local module decides whether its packages compile, on
 /// the first run and after an edit to nothing but that line.
 ///

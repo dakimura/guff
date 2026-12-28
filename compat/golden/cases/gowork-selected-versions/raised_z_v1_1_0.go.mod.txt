@@ -1,0 +1,5 @@
+module example.com/raised/z
+
+go 1.22
+
+require example.com/raised/w v1.0.0

@@ -1,0 +1,3 @@
+module example.com/noline/y
+
+require example.com/noline/z v1.0.0

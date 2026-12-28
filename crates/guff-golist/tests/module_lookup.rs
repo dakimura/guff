@@ -196,10 +196,170 @@ fn a_workspace_selects_and_replaces_for_all_its_modules() {
             ("cache/ex.com/d@v1.0.0-rc.9/a.go", P),
             ("cache/ex.com/d@v1.0.0-rc.10/a.go", P),
             ("cache/ex.com/d@v1.1.0/a.go", P),
+            ("cache/cache/download/ex.com/d/@v/v1.0.0.mod", D),
+            ("cache/cache/download/ex.com/d/@v/v1.0.0-rc.1.mod", D),
+            ("cache/cache/download/ex.com/d/@v/v1.0.0-rc.9.mod", D),
+            ("cache/cache/download/ex.com/d/@v/v1.0.0-rc.10.mod", D),
         ]);
         for dir in ["a", "b"] {
             assert_eq!(found(&root, dir, "ex.com/d"), Ok(want.to_string()), "{what}, from {dir}");
         }
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+/// `readModGraph`: in a workspace what a dependency requires counts too, as
+/// far down as its `go` line has it. `a` requires `ex.com/x` v1.0.0.
+///
+/// The golden case `gowork-selected-versions` has the main rows as
+/// golangci-lint sees them.
+#[test]
+fn a_dependency_raises_the_versions_a_workspace_selects() {
+    const Y: &str = "require ex.com/y v1.0.0";
+    const V12: &str = "require ex.com/x v1.2.0";
+    let ok = |s: &str| Ok(s.to_string());
+    let x = |v: &str| Ok(format!("cache/ex.com/x@{v} ex.com/x"));
+    let y = |go: &str, more: &str| format!("module ex.com/y\n\n{go}\n\n{more}\n");
+    let z = |go: &str, more: &str| format!("module ex.com/z\n\n{go}\n\n{more}\n");
+    let z1 = "require ex.com/z v1.0.0";
+    let quoted = "require (\n\t\"ex.com/x\" v1.2 // indirect\n)";
+    const YM: &str = "ex.com/y/@v/v1.0.0.mod";
+    const ZM: &str = "ex.com/z/@v/v1.0.0.mod";
+    const Z1M: &str = "ex.com/z/@v/v1.1.0.mod";
+    for (what, a, work, mods, want) in [
+        ("nobody asks for more", Y, "", vec![(YM, y("go 1.22", ""))], x("v1.0.0")),
+        ("a dependency does", Y, "", vec![(YM, y("go 1.22", V12))], x("v1.2.0")),
+        ("in the older spelling", Y, "", vec![(YM, y("", quoted))], x("v1.2.0")),
+        ("one of a dependency's", Y, "", vec![(YM, y("go 1.22", z1)), (ZM, z("go 1.22", V12))], x("v1.0.0")),
+        ("and it is unpruned", Y, "", vec![(YM, y("go 1.16", z1)), (ZM, z("go 1.22", V12))], x("v1.2.0")),
+        ("and it has no go line", Y, "", vec![(YM, y("", z1)), (ZM, z("go 1.22", V12))], x("v1.2.0")),
+        // The version of z that is selected is followed from the start again.
+        (
+            "one that was raised",
+            "require ex.com/y v1.0.0\nrequire ex.com/z v1.0.0",
+            "",
+            vec![
+                (YM, y("go 1.22", "require ex.com/z v1.1.0")),
+                (ZM, z("go 1.22", "")),
+                (Z1M, z("go 1.22", "require ex.com/w v1.0.0")),
+                ("ex.com/w/@v/v1.0.0.mod", format!("module ex.com/w\n\ngo 1.22\n\n{V12}\n")),
+            ],
+            x("v1.2.0"),
+        ),
+        // Whatever stands for a module speaks for it.
+        ("replaced in go.mod", "require ex.com/y v1.0.0\nreplace ex.com/y => ../y", "", vec![], x("v1.2.0")),
+        ("replaced in go.work", Y, "replace ex.com/y v1.0.0 => ./y", vec![], x("v1.2.0")),
+        (
+            "replaced by another",
+            "require ex.com/y v1.0.0\nreplace ex.com/y => ex.com/z v1.0.0",
+            "",
+            vec![(ZM, z("go 1.22", V12))],
+            x("v1.2.0"),
+        ),
+        ("the version raised to is replaced", Y, "replace ex.com/x v1.2.0 => ./x", vec![(YM, y("go 1.22", V12))], ok("x ex.com/x")),
+        ("excluded", "require ex.com/y v1.0.0\nexclude ex.com/x v1.2.0", "", vec![(YM, y("go 1.22", V12))], x("v1.0.0")),
+        (
+            "excluded, in a block",
+            "require ex.com/y v1.0.0\nexclude (\n\tex.com/x v1.2.0\n)",
+            "",
+            vec![(YM, y("go 1.22", V12))],
+            x("v1.0.0"),
+        ),
+        // For `go list` to fetch, or to refuse.
+        ("no go.mod of it", Y, "", vec![], Err(BailReason::ModuleNotInCache)),
+        ("no sources", Y, "", vec![(YM, y("go 1.22", "require ex.com/x v1.3.0"))], Err(BailReason::ModuleNotInCache)),
+        ("another module's go.mod", Y, "", vec![(YM, z("go 1.22", V12))], Err(BailReason::Io)),
+        ("a go1.21rc1 prunes", Y, "", vec![(YM, y("go 1.21rc1", z1)), (ZM, z("go 1.22", V12))], x("v1.0.0")),
+        ("excluded, a tab", "require ex.com/y v1.0.0\nexclude\tex.com/x v1.2.0", "", vec![(YM, y("go 1.22", V12))], x("v1.0.0")),
+        ("excluded, quoted", "require ex.com/y v1.0.0\nexclude \"ex.com/x\" v1.2.0", "", vec![(YM, y("go 1.22", V12))], x("v1.0.0")),
+        ("a block that is a tool's", "require ex.com/y v1.0.0\nrequire ()\ntool (\n\tex.com/x\n)", "", vec![(YM, y("go 1.22", V12))], x("v1.2.0")),
+        ("a merge conflict", "require (\n\tex.com/y v1.0.0\n=======\n)", "", vec![(YM, y("go 1.22", V12))], Err(BailReason::Io)),
+        ("a major version not in the path", Y, "", vec![(YM, y("go 1.22", "require ex.com/x v2.0.0"))], Err(BailReason::Io)),
+        ("too new a go", Y, "", vec![(YM, y("go 1.999", ""))], Err(BailReason::Io)),
+        ("not a version", Y, "", vec![(YM, y("go 1.22", "require ex.com/x master"))], Err(BailReason::Io)),
+        (
+            "one directory for two",
+            "require ex.com/y v1.0.0\nreplace ex.com/y => ../y\nreplace ex.com/x => ../y",
+            "",
+            vec![],
+            Err(BailReason::UnresolvedImport),
+        ),
+    ] {
+        let mods: Vec<(String, String)> =
+            mods.into_iter().map(|(file, text)| (format!("cache/cache/download/{file}"), text)).collect();
+        let work = format!("go 1.22\n\nuse ./a\n\n{work}\n");
+        let go_mod = format!("module ex.com/a\n\ngo 1.22\n\nrequire ex.com/x v1.0.0\n{a}\n");
+        let local = y("go 1.22", V12);
+        let mut files = vec![
+            ("go.work", work.as_str()),
+            ("a/go.mod", &go_mod),
+            ("a/a.go", "package a\n\nimport _ \"ex.com/x\"\n"),
+            ("y/go.mod", &local),
+            ("x/go.mod", "module ex.com/x\n"),
+            ("x/a.go", P),
+            ("cache/ex.com/x@v1.0.0/a.go", P),
+            ("cache/ex.com/x@v1.2.0/a.go", P),
+            ("cache/cache/download/ex.com/x/@v/v1.0.0.mod", "module ex.com/x\n"),
+            ("cache/cache/download/ex.com/x/@v/v1.2.0.mod", "module ex.com/x\n"),
+            ("cache/cache/download/ex.com/x/@v/v1.3.0.mod", "module ex.com/x\n"),
+        ];
+        files.extend(mods.iter().map(|(file, text)| (file.as_str(), text.as_str())));
+        let root = tree(&files);
+        assert_eq!(found(&root, "a", "ex.com/x"), want, "{what}");
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+/// A module nobody requires but a dependency of a dependency is not one to
+/// import from, though it is there for the dependency.
+#[test]
+fn what_a_workspace_requires_implicitly() {
+    let mods = [
+        ("go.work", "go 1.22\n\nuse ./a\n"),
+        ("a/go.mod", "module ex.com/a\n\ngo 1.22\n\nrequire ex.com/y v1.0.0\n"),
+        ("cache/ex.com/y@v1.0.0/a.go", "package y\n\nimport _ \"ex.com/z\"\n"),
+        ("cache/ex.com/z@v1.0.0/a.go", "package z\n\nimport _ \"ex.com/w\"\n"),
+        ("cache/ex.com/w@v1.0.0/a.go", P),
+        ("cache/cache/download/ex.com/y/@v/v1.0.0.mod", "module ex.com/y\n\ngo 1.22\n\nrequire ex.com/z v1.0.0\n"),
+        ("cache/cache/download/ex.com/z/@v/v1.0.0.mod", "module ex.com/z\n\ngo 1.22\n\nrequire ex.com/w v1.0.0\n"),
+    ];
+    let with = |more: &[(&'static str, &'static str)]| tree(&[&mods[..], more].concat());
+    let a = ("a/a.go", "package a\n\nimport _ \"ex.com/y\"\n");
+    // Neither z's go.mod nor w's is read, so w is not in the build list at all.
+    let root = with(&[a, ("cache/ex.com/z@v1.0.0/a.go", P)]);
+    assert_eq!(found(&root, "a", "ex.com/z"), Ok("cache/ex.com/z@v1.0.0 ex.com/z".to_string()));
+    let _ = fs::remove_dir_all(&root);
+    let root = with(&[a]);
+    assert_eq!(found(&root, "a", "ex.com/w").err(), Some(BailReason::UnresolvedImport));
+    let _ = fs::remove_dir_all(&root);
+    let root = with(&[
+        a,
+        ("cache/ex.com/z@v1.0.0/a.go", P),
+        ("cache/ex.com/z@v1.0.0/go.mod", "module ex.com/other\n"),
+    ]);
+    assert_eq!(list(&root, "a", false).err(), Some(BailReason::Io), "another module's go.mod");
+    let _ = fs::remove_dir_all(&root);
+    for (file, body) in [
+        ("a/a.go", "package a\n\nimport _ \"ex.com/z\"\n"),
+        ("a/a_test.go", "package a\n\nimport _ \"ex.com/z\"\n"),
+    ] {
+        let root = with(&[a, ("cache/ex.com/z@v1.0.0/a.go", P), (file, body)]);
+        assert_eq!(list(&root, "a", true).err(), Some(BailReason::UnresolvedImport), "{file}");
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+/// `module . listed in go.work file requires go >= 1.23`.
+#[test]
+fn a_workspace_older_than_its_modules() {
+    for (work, go, fails) in [("1.22", "1.23", true), ("1.23", "1.23", false), ("1.18", "1.20", false), ("", "1.21", true)] {
+        let work = if work.is_empty() { String::new() } else { format!("go {work}\n") };
+        let root = tree(&[
+            ("go.work", &format!("{work}\nuse ./a\n")),
+            ("a/go.mod", &format!("module ex.com/a\n\ngo {go}\n")),
+            ("a/a.go", P),
+        ]);
+        assert_eq!(list(&root, "a", false).err(), fails.then_some(BailReason::GoWork), "{work:?} {go}");
         let _ = fs::remove_dir_all(&root);
     }
 }

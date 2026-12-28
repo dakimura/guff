@@ -1,0 +1,20 @@
+# Golden case: which version of a module a workspace reads.
+#
+# The module requires v1.0.0 of every example.com/*/x, and something it requires
+# asks for v1.2.0. In a go.work that counts, depending on how far `go list`
+# follows the requirements (modload's readModGraph): "pruned" and "excluded"
+# stay at v1.0.0, the others do not. errcheck tells the copies apart.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
