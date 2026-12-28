@@ -1205,22 +1205,6 @@ pub(crate) fn analyzers_need_same_module_fact_packages(
     analyzers.iter().any(|a| needs(a))
 }
 
-/// Module path used to bound fact-package typecheck expansion (kkHAIKE/contextcheck
-/// `getPkgRoot` / same-module facts). Prefer `Package.module.path`.
-fn package_module_key(pkg: &guff_packages::Package) -> String {
-    if let Some(m) = pkg.module.as_ref() {
-        if !m.path.is_empty() {
-            return m.path.clone();
-        }
-    }
-    let parts: Vec<&str> = pkg.pkg_path.split('/').collect();
-    if parts.len() < 3 || !parts[0].contains('.') {
-        parts.first().copied().unwrap_or("").to_string()
-    } else {
-        parts[..3].join("/")
-    }
-}
-
 /// Extend cache-miss root ids with same-module imported packages that have
 /// source files, so contextcheck fact producers can run on them.
 fn expand_fact_typecheck_ids(
@@ -1236,7 +1220,7 @@ fn expand_fact_typecheck_ids(
     let mut stack = miss_ids.to_vec();
     let root_modules: HashSet<String> = miss_ids
         .iter()
-        .filter_map(|id| by_id.get(id.as_str()).map(|p| package_module_key(p)))
+        .filter_map(|id| by_id.get(id.as_str()).map(|p| guff_packages::package_module_key(p)))
         .collect();
     while let Some(id) = stack.pop() {
         let Some(pkg) = by_id.get(id.as_str()) else {
@@ -1246,7 +1230,7 @@ fn expand_fact_typecheck_ids(
             if dep.compiled_go_files.is_empty() {
                 continue;
             }
-            if !root_modules.contains(&package_module_key(dep)) {
+            if !root_modules.contains(&guff_packages::package_module_key(dep)) {
                 continue;
             }
             // The import names the plain `P`, which is exactly the id

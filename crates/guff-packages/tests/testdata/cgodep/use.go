@@ -1,4 +1,4 @@
-// Package use imports three cgo dependencies. Each finding needs the type of
+// Package use imports four cgo dependencies. Each finding needs the type of
 // something the dependency declares.
 package use
 
@@ -7,6 +7,7 @@ import (
 
 	"example.com/dep/api"
 	"example.com/dep/body"
+	"example.com/dep/named"
 	"example.com/dep/split"
 )
 
@@ -36,4 +37,10 @@ func throughAlias() {
 	fmt.Printf("%s\n", b.N)
 }
 
-var _ = []func(){bodyOnly, inAPI, throughAlias}
+func generatedName() {
+	named.Get()
+	r, _ := named.Get()
+	fmt.Printf("%s %s\n", r.N, named.One())
+}
+
+var _ = []func(){bodyOnly, inAPI, throughAlias, generatedName}

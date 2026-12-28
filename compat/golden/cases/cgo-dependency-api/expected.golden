@@ -6,15 +6,17 @@
 
 # golangci-lint: 2.16.0
 
-use/use.go:14:12:errcheck::Error return value of `body.Twice` is not checked
-use/use.go:15:11:errcheck::Error return value is not checked
-use/use.go:17:9:errcheck::Error return value of `g.Close` is not checked
-use/use.go:18:7:govet::copylocks: assignment copies lock value to h: example.com/dep/body.Guard contains sync.Mutex
-use/use.go:19:19:staticcheck::SA1019: example.com/dep/body.Old is deprecated: use Twice. 
-use/use.go:20:14:govet::printf: fmt.Printf format %s has arg g.N of wrong type int
-use/use.go:24:9:errcheck::Error return value of `api.New` is not checked
-use/use.go:26:14:govet::printf: fmt.Printf format %s has arg h.N of wrong type example.com/dep/api._Ctype_int
-use/use.go:27:14:govet::printf: fmt.Printf format %s has arg api.Count of wrong type example.com/dep/api._Ctype_int
-use/use.go:30:14:govet::printf: fmt.Printf format %s has arg small of wrong type [7]int
-use/use.go:34:12:errcheck::Error return value of `split.Open` is not checked
-use/use.go:36:14:govet::printf: fmt.Printf format %s has arg b.N of wrong type example.com/dep/split.cint
+use/use.go:15:12:errcheck::Error return value of `body.Twice` is not checked
+use/use.go:16:11:errcheck::Error return value is not checked
+use/use.go:18:9:errcheck::Error return value of `g.Close` is not checked
+use/use.go:19:7:govet::copylocks: assignment copies lock value to h: example.com/dep/body.Guard contains sync.Mutex
+use/use.go:20:19:staticcheck::SA1019: example.com/dep/body.Old is deprecated: use Twice. 
+use/use.go:21:14:govet::printf: fmt.Printf format %s has arg g.N of wrong type int
+use/use.go:25:9:errcheck::Error return value of `api.New` is not checked
+use/use.go:27:14:govet::printf: fmt.Printf format %s has arg h.N of wrong type example.com/dep/api._Ctype_int
+use/use.go:28:14:govet::printf: fmt.Printf format %s has arg api.Count of wrong type example.com/dep/api._Ctype_int
+use/use.go:31:14:govet::printf: fmt.Printf format %s has arg small of wrong type [7]int
+use/use.go:35:12:errcheck::Error return value of `split.Open` is not checked
+use/use.go:37:14:govet::printf: fmt.Printf format %s has arg b.N of wrong type example.com/dep/split.cint
+use/use.go:41:11:errcheck::Error return value of `named.Get` is not checked
+use/use.go:43:14:govet::printf: fmt.Printf format %s has arg r.N of wrong type example.com/dep/named._Ctype_int

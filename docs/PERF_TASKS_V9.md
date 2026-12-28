@@ -4837,6 +4837,41 @@ wall は teleport の SA1019 だけの設定で 4.46s → 4.28s（−4%）です
 
 **次の候補**（同じ profile）: forbidigo が 2.2%、govet の `inline` が 2.3%（0.69s。うち 0.23s は、依存を探す import グラフの走査をパッケージごとにやり直す `DepDecls::get`）。
 
+### V9-137 — API に C が出てこない cgo の依存のために、`go list -compiled` を起動しない（**完了 / 2026-12-29。prometheus `./tsdb/...` の cold で wall 約 −9%・CPU −13%**）
+
+native lister は、cgo を使う package があると、cmd/cgo の生成物（`_cgo_gotypes.go`・`x.cgo1.go`）の場所を `go list -compiled=true` に聞きます。prometheus の tsdb では依存の `runtime/cgo` と `client_golang/prometheus` の 2 つだけが対象で、この 1 プロセスが `load_graph` 0.20s のうち 0.09s を**直列に**占めていました。ファイルキャッシュが冷えていた回は 0.21s でした。
+
+**依存は、関数本体を捨てた木で API だけを型検査します**（`parse_dep_sources`）。本体の外に `C` も、cgo が生成する名前（`_Ctype_int` など）も出てこなければ、cgo を通しても通さなくても、その木は同じ API になります。違いは本体の中と、残った木のどこからも参照されない宣言だけです。
+
+**直し方**（`crates/guff-packages/src/cgo_api.rs`）: seed と同じモードで cgo のファイル（と、`_C` を含むほかのファイル）をパースし、識別子 `C` も `_C…` も 1 つも無い依存は、元のソースのまま使います。次のものは従来どおり聞きます。
+
+- root と、利用者が編集できる module（main・ローカルの `replace`）の package。どちらも本体まで型検査します（後者は `with_dependency_compile_errors`）。
+- root と同じ module とみなされる package。contextcheck が fact のために本体まで検査します（`expand_fact_typecheck_ids`）。`in_local_module` に当たらないのは、GOPATH モードと、vendor 内の package を直接 lint する場合です。
+- API に `C` が出てくる依存（`type T struct{ p *C.x }`、`const N = C.N`、`type cint = C.int` など）。
+- 読めない・パースできないファイルを含む依存と、SWIG の依存。
+- `guff_packages::load` の呼び出し（`Config::deps_api_only` が false）。`NEED_DEPS` では全 package の本体を検査するためです。
+
+`go list` に落ちた場合の経路と、投機 seed の下見にも、同じ判定を使います。
+
+**実測**（release、main と新版を交互に 4 回ずつ、Go 1.27.5、`--no-cache`・`GUFF_SEED_PERSIST=0`、prometheus の repo config、`./tsdb/...`）:
+
+| | main | 新版 |
+|---|---|---|
+| wall | 0.98〜0.99s | 0.88〜0.91s |
+| CPU | 3.30〜3.31s | 2.84〜2.87s |
+| instructions | 31.87〜31.90G | 31.60〜31.61G |
+| peak RSS | 616〜633 MiB | 608〜634 MiB |
+
+どちらも 4 回のうち 1 回は外れ値（main 1.07s、新版 1.26s）だったので、表は残りの 3 回です。
+
+ファイルキャッシュが冷えると差は開きます。20 秒休ませた直後にキャッシュが消えていた回は、main 1.18s、新版 0.78s でした（1 回ずつ）。後で測り直したときは main も遅くならず、0.84〜0.87s と 0.77s でした。
+
+**同一性**: corpus 127 repo を全 linter 有効（`max-*: 0`、`uniq-by-line: false`）で main と比べ、差は 0 でした（計 約 670 万件）。46 repo は `go list` の起動が無くなりました。ただし 18 repo は、読み込みの失敗・型エラーなどで両側とも指摘が 0〜11 件しか無く、比較になっていません。この比較は、判定を 2 点厳しくする前の版で行いました（`_C…` の名前と、root と同じ module）。厳しくした分は main と同じ経路に戻るだけですが、最終版でも 8 repo を取り直して一致しています。
+
+golden case `cgo-dependency-api`（14 keys、2.16.0）は、vendor に置いた 4 つの依存（本体だけ・API・別ファイルの alias 経由・生成された型の名指し）の型に依存する指摘を見ます。main も新版も一致します。
+
+**残り**: Linux では `net` と `os/user` が `type _C_int = C.int` のような非公開の宣言を持つので、これらを import するプログラムは今も `go list` を 1 回起動します。「C に触れる宣言が、公開された API から届くか」まで見れば省けます。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
