@@ -4784,6 +4784,29 @@ V9-133 の残りのうち dagger（162 本）を片付けた。docs のスニペ
 
 **残り**: kubernetes（104 本）・datadog-agent（79 本）は go.work があるので、依存の名前を引かない（V9-133）。argo-cd（11 本）は dot import した変数が未解決の参照に見え、ツリー内に同名の package が無いので module cache 次第。build 制約の release タグは PATH の `go` から取る（上流は golangci-lint を建てた Go。`names.rs` と同じ近似）。
 
+### V9-135 — depguard の設定を、パッケージごとにコンパイルし直さない（**完了 / 2026-12-28。teleport の repo config で instructions −2.5%・CPU −2.7%、depguard だけの設定で −5.9%・−6.3%**）
+
+`depguard` は `run` のたびに（＝パッケージごとに）設定を複製し、全ルールをコンパイルしていました。上流は、golangci の context setter が `UncompiledAnalyzer.Compile` を 1 回呼ぶだけです。teleport（13 ルール）では depguard が CPU の 3.1%（0.96s / 30.6s）で、内訳は次の 2 つでした。
+
+- **コンパイルそのもの**が 0.29s。glob の構文解析と、`cached_regex` の mutex の待ち（0.08s）を含みます。
+- **glob の照合**の多くは、正規表現の DFA を空から作り直す時間でした（`Lazy::init_cache` だけで 0.13s）。`cached_regex` が覚えるのはコンパイル済みのプログラムだけです。**clone ごとに DFA の作業領域は空から始まる**ので、パッケージごとに clone すると毎回作り直しになります。
+
+**直し方**（`crates/guff-import/src/depguard.rs` の `configured`）: 設定の値（`DepguardOptions`）で引き、コンパイル結果をプロセス内で 1 つ共有します。照合に使う `Regex` も共有なので、DFA の状態も引き継がれます。鍵の文字列は組み立てず、`==` で比べます。コンパイルに失敗した設定は、これまでどおり全パッケージに同じエラーを返します。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に走らせ、各組の 1 回目を捨てた平均。teleport は各 2 連続、woodpecker は各 3 連続。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall |
+|---|---|---|---|---|
+| teleport（repo、13 ルール） | 287.25G → 280.14G（−2.5%） | −3.0% | 31.84s → 30.97s | +0.9% |
+| teleport（depguard だけ） | 122.04G → 114.86G（−5.9%） | −5.7% | 9.79s → 9.18s | −1.4% |
+| woodpecker（repo、8 ルール） | 38.58G → 38.26G（−0.8%） | −1.4% | 3.76s → 3.68s | −2.6% |
+
+wall の差は揺れの範囲です。peak RSS は、最初の teleport の組で +6.9% と出たので、交互に 5 回ずつ測り直しました。中央値は 3,627 → 3,685 MiB で、分布は重なっています（main 3,535〜3,799、new 3,603〜3,782）。
+
+**同一性**: corpus で depguard の設定を持つ 47 repo を、depguard だけ・`uniq-by-line: false` で main と比べて全部一致。repo の設定のままだと指摘がほとんど出ないので、全ルールを `list-mode: strict` にした設定でも比べました（約 265 万行、47 repo とも一致）。docker-cli と pulumi は両側とも読み込みに失敗する（exit 7）ので、実際に比べたのは 45 repo です。
+
+**次の候補**（同じ profile）: SA1019 が CPU の 5.7%（1.75s）、forbidigo が 2.2%（0.66s）、govet の inline が 1.9%（0.58s）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
