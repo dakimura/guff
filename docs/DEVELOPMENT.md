@@ -318,13 +318,13 @@ staticcheck の `pattern` パッケージ相当。Go の AST ノードを s 式�
 | ビルド設定 | `.custom-gcl.yml` | 同じ（`.custom-guff.yml` も可） |
 | ビルド | `golangci-lint custom` | `guff custom` |
 | 実行時設定 | `.golangci.yml` → `linters.settings.custom` | 同じ |
-| 有効化 | `linters.enable: [name]` | 同じ |
+| 有効化 | `custom` に宣言すれば既定（`standard`）で有効 | 同じ |
 | 実行 | `./custom-gcl run` | `./custom-guff run` |
 
 **1. プラグイン crate**（参考: `crates/guff-plugin-example`）:
 
 ```rust
-use guff_plugin::{decode_settings, LinterPlugin, PluginError, Analyzer, /* ... */};
+use guff_plugin::{decode_settings, LinterPlugin, LoadMode, PluginError, Analyzer, /* ... */};
 
 guff_plugin::register!("example", new_example);
 
@@ -337,6 +337,7 @@ fn new_example(settings: &serde_yaml::Value) -> Result<Box<dyn LinterPlugin>, Pl
 
 impl LinterPlugin for PluginExample {
     fn build_analyzers(&self) -> Result<Vec<&'static Analyzer>, PluginError> { /* ... */ }
+    fn load_mode(&self) -> LoadMode { LoadMode::Syntax } // 省略すると TypesInfo
     fn description(&self) -> &'static str { "find TODOs without an author" }
 }
 ```

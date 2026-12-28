@@ -1,0 +1,11 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - errcheck
+  settings:
+    # An empty `type` means `goplugin`. guff took it for `module`. The missing
+    # `path` is not what golangci-lint complains about.
+    custom:
+      private:
+        description: no type, no path

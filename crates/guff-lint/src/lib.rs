@@ -58,7 +58,7 @@ pub use nolintlint::NolintlintStyle;
 pub use pathutil::{format_issue_path, PathMode};
 pub use registry::{
     analyzers_for_linter, analyzers_for_linter_with_settings,
-    is_meta_linter, known_linter_names, linter_name_for_analyzer, resolve_linters, resolve_linters_with_settings, standard_analyzers,
+    is_meta_linter, linter_name_for_analyzer, resolve_linters, resolve_linters_with_settings, standard_analyzers,
     KNOWN_LINTER_NAMES, STANDARD_LINTER_NAMES,
 };
 pub use fix::{apply_fixes, FixError};
@@ -553,6 +553,12 @@ fn analyzers_need_ast_object_resolution(analyzers: &[&Analyzer]) -> bool {
         .any(|a| AST_OBJECT_RESOLUTION_ANALYZERS.contains(&a.name))
 }
 
+/// For an analyzer a module plugin built, whether the plugin asks for syntax
+/// only: `PluginModuleBuilder` then skips `WithLoadForGoAnalysis()` as well.
+fn plugin_is_syntax(analyzer: &Analyzer) -> Option<bool> {
+    guff_plugin::analyzer_load_mode(analyzer).map(|mode| mode == guff_plugin::LoadMode::Syntax)
+}
+
 /// Whether golangci-lint would load this run with `LoadModeSyntax`: every
 /// enabled analyzer belongs to a linter of the `fast` set (the linters built
 /// without `WithLoadForGoAnalysis()`, [`crate::registry::FAST_LINTER_NAMES`]).
@@ -565,7 +571,7 @@ fn analyzers_are_syntax_only(analyzers: &[&Analyzer]) -> bool {
         .flatten()
         .map(|a| a.name)
         .collect();
-    analyzers.iter().all(|a| fast.contains(a.name))
+    analyzers.iter().all(|a| plugin_is_syntax(a).unwrap_or_else(|| fast.contains(a.name)))
 }
 
 /// Linters golangci-lint 2.15.0 builds without `WithLoadForGoAnalysis()` that
@@ -587,7 +593,7 @@ fn upstream_load_uses_export_data(analyzers: &[&Analyzer]) -> bool {
         .flatten()
         .map(|a| a.name)
         .collect();
-    !analyzers.iter().all(|a| no_export.contains(a.name))
+    !analyzers.iter().all(|a| plugin_is_syntax(a).unwrap_or_else(|| no_export.contains(a.name)))
 }
 
 /// Linters golangci-lint 2.15.0 builds with `WithLoadMode(goanalysis.LoadModeSyntax)`
@@ -621,7 +627,7 @@ fn analyzers_type_check_roots(analyzers: &[&Analyzer]) -> bool {
         .flatten()
         .map(|a| a.name)
         .collect();
-    analyzers.iter().any(|a| !syntax.contains(a.name))
+    !analyzers.iter().all(|a| plugin_is_syntax(a).unwrap_or_else(|| syntax.contains(a.name)))
 }
 
 /// The same question for revive, which cannot be answered from the analyzer

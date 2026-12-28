@@ -41399,7 +41399,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**（2.16.0）: 設定とフラグの組 246 通りで、終了コード・指摘・stdout を cold と warm の両方で比べた。修正前に違った組の大半はフラグの拒否だった。修正後に残る差は下の「残差」だけ。
 - **Windows の `uniq-by-line`**: nolintlint だけがファイル名を `/` 区切りで持つので、同じ行の他の linter の指摘と重複とみなされず両方出ていた（以前からある。このテストの windows job で見つかった）。区切りを揃えて比べる。
 - **テスト**: `crates/guff-lint/tests/run_flags_test.rs`。golden tier はフラグを渡せないので case は無い。
-- **残差**: (1) ~~`formatters.exclusions.paths` を正規表現として照合していない~~（次の項で解消）。(2) `--path-mode=rel` は上流では不正だが、guff は以前から受け付ける。(3) 非推奨フラグの知らせは stderr に出す（上流は stdout で、`--output.json.path=stdout` と混ざる）。(4) profile 用の 3 つのフラグはファイルを書かない。(5) ~~`linters --json` は無い~~（2026-12-28 に解消）。(6) `guff-plugin` に読み込みモードが無いので、module plugin は `syntax` のものも `--fast-only` で外れる。
+- **残差**: (1) ~~`formatters.exclusions.paths` を正規表現として照合していない~~（次の項で解消）。(2) `--path-mode=rel` は上流では不正だが、guff は以前から受け付ける。(3) 非推奨フラグの知らせは stderr に出す（上流は stdout で、`--output.json.path=stdout` と混ざる）。(4) profile 用の 3 つのフラグはファイルを書かない。(5) ~~`linters --json` は無い~~（2026-12-28 に解消）。(6) ~~`guff-plugin` に読み込みモードが無いので、module plugin は `syntax` のものも `--fast-only` で外れる~~（2026-12-28 に解消）。
 
 ### 2026-12-27 — `formatters.exclusions.paths` を正規表現として照合し、不正な正規表現の設定を拒む
 - **症状**: `paths: ['a\.go']`・`['^sub/']`・`['_gen\.go$']` が効かず、`guff fmt` と `run --fix` は除外したはずのファイルを書き換えていた。照合は部分文字列か `*` だけの glob で、相手のパスも引数の書き方のままだった。
@@ -41719,7 +41719,7 @@ golangci-lint 用のスクリプトが `linters --json`・`formatters`・`config
 
 テスト: `crates/guff-lint/tests/listing_test.rs`、`listing.rs` と `highlight.rs` の単体テスト。
 
-残り: (1) `config verify`（JSON schema での検証）は無い。(2) TOML の設定は読めない（以前から）。空の設定ファイルを上流は拒み、guff は受け付ける（以前から）。(3) `linters`・`formatters` で出る gofumpt の `extra-rules` の警告は出さない。(4) `run.go: "1.99"` は `run` を含めどのコマンドも拒まない（以前から。同じ日の次の項で対応）。(5) `-E=` を上流は `=` という名前として拒み、guff は空として受け付ける。(6) 設定に書いた module plugin を、上流は `standard` の一員として既定で有効にする。guff は `run` と同じく、`enable` に書かれるまで無効として並べる（以前から）。
+残り: (1) `config verify`（JSON schema での検証）は無い。(2) TOML の設定は読めない（以前から）。空の設定ファイルを上流は拒み、guff は受け付ける（以前から）。(3) `linters`・`formatters` で出る gofumpt の `extra-rules` の警告は出さない。(4) `run.go: "1.99"` は `run` を含めどのコマンドも拒まない（以前から。同じ日の次の項で対応）。(5) `-E=` を上流は `=` という名前として拒み、guff は空として受け付ける。(6) ~~設定に書いた module plugin を、上流は `standard` の一員として既定で有効にする。guff は `run` と同じく、`enable` に書かれるまで無効として並べる（以前から）~~（同じ日の「module plugin」の項で解消）。
 
 ### 2026-12-28 — `run.go` の検査（`goutil.CheckGoVersion`）
 
@@ -41735,3 +41735,22 @@ golangci-lint 用のスクリプトが `linters --json`・`formatters`・`config
 テスト: `compat/reject` の 9 case、`crates/guff-lint/tests/run_go_test.rs`、`go_version.rs` と `cli.rs` の単体テスト。
 
 残り: (1) `run.go: 1_000` は YAML の数の読み方が違い、理由の文言が変わる（どちらも exit 3）。(2) go.mod の検査は `require` などの引数の誤りまでは見ない。そこが壊れていて `go` 行も 1.28 以上だと、上流は `go` 自身の版を使って通し、guff は拒む。
+
+### 2026-12-28 — 設定に宣言した module plugin を、上流と同じ条件で有効にする
+
+`guff custom` のバイナリで plugin を `linters.settings.custom` に書いただけだと、上流では走り、guff では何も言わずに走らなかった。`PluginModuleBuilder` は宣言された plugin を `standard` に入れるためである。
+
+直したこと:
+
+- 宣言された plugin は `standard` と `all` に入る。`LoadMode::Syntax` の plugin は `fast` にも入り、`fast-only` でも残る。そのために `guff_plugin::LinterPlugin::load_mode()` を足した（既定は `TypesInfo`。既存の plugin はそのままビルドできる）。syntax の plugin だけの run は、型エラーを報告しない。
+- バイナリに入っていても、宣言していない plugin は存在しない（`enable` に書くと unknown linters、`default: all` にも入らない）。
+- 宣言された plugin は、有効かどうかに関係なく設定の読み込み中に組み立てる。失敗すると `build linters: plugin(x): newPlugin …`／`BuildAnalyzers …` で exit 3。以前は、有効な plugin の失敗が unknown linters になっていた。
+- 組み込みの linter と同名の plugin は、組み込みを置き換える。`vet` のような古い別名の plugin も、`enable` と `//nolint` でその名前のまま扱う。
+- `type` が空か `goplugin` なら Go の `.so` plugin として扱い、exit 3 で拒む。公式の golangci-lint は cgo 無しのビルドなので、同じ文言（`plugin: not implemented`）で必ず拒む。guff は空を `module` と読み、`goplugin` は警告だけで続けていた。それ以外の `type`（`Module` など）は、上流と同じく何も宣言しない。
+- `path` 付きの `type: module` は上流も受け付ける。`CustomLinterSettings.Validate` は拒むように書いてあるが、2.16.0 では呼ばれていない（実測）。
+
+**測定**: 同じ plugin 11 個を入れた golangci-lint 2.16.0（`golangci-lint custom`）と guff を、設定 72 通り × コマンド 11 通りの 792 組で比べた。違いは 42 組で、内訳は残り (1) が 33、(2) と (3) が 7、上流が map の順に並べる一覧が 2。
+
+テスト: `crates/guff-lint/tests/module_plugins_test.rs`（自分自身を plugin 入りの guff として起動する）と、`compat/reject` の 4 case。
+
+残り: (1) `custom` の値の型が合わないとき（`custom: [a]`、`x: 3`、`type: [module]`）、上流は設定の読み込みで止まり、guff は警告するか黙って、その項目を無視する（ほかの linter の設定と同じ、以前から）。(2) formatter と同名の plugin を `formatters.enable` で有効にすると、上流は plugin を走らせる。guff は formatter だけを走らせる。(3) `errcheck` のように `WithIssuesReporter` で報告する linter と同名の plugin は、同じ行にほかの指摘があるとき、`uniq-by-line` で残る側が上流と違う。(4) `default: fast` で、fast の組み込み linter と同名の `TypesInfo` の plugin を宣言すると、上流は組み込みを、guff は plugin を走らせる（コードを読んだだけで、測っていない）。

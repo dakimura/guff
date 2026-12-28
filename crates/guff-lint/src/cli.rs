@@ -21,6 +21,7 @@ use crate::{
     ColorWhen, FormatFlag, Formats, OutputSpec, RunError, Teardown, DEFAULT_TIMEOUT,
     EXIT_FAILURE, EXIT_LOG_FATAL, EXIT_NO_CONFIG_FILE, EXIT_TIMEOUT, NOLINTLINT_NAME,
 };
+use crate::config::ModulePlugin;
 use crate::listing;
 use crate::watch::run_watch;
 
@@ -879,12 +880,14 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
     // nolintlint enables no analyzer of its own: it reports on the `//nolint`
     // comments, which the issue filter is already parsing.
     // `settings.nolintlint.allow-unused` rides along inside the style.
-    let nolintlint_enabled = linter_names.iter().any(|n| n == NOLINTLINT_NAME);
+    let is_plugin = |name: &str| selection.plugins.iter().any(|p| p.name == name);
+    let nolintlint_enabled =
+        linter_names.iter().any(|n| n == NOLINTLINT_NAME) && !is_plugin(NOLINTLINT_NAME);
 
     let mut unknown = Vec::new();
     let real: Vec<String> = linter_names
         .iter()
-        .filter(|n| !is_meta_linter(n))
+        .filter(|n| !is_meta_linter(n) || is_plugin(n))
         .cloned()
         .collect();
     let analyzers = resolve_linters_with_settings(&real, settings, &mut |n| unknown.push(n.to_string()));
@@ -901,8 +904,8 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
     // here is genuinely not a linter.
     //
     // The names as written are checked first (`LoadedRun::unknown_linters`, the
-    // upstream check); what is left for the resolver to refuse is a declared
-    // plugin that failed to build, which has already said why.
+    // upstream check); what is left for the resolver to refuse comes from a v1
+    // config, which that check skips.
     let unknown = if loaded.unknown_linters.is_empty() { unknown } else { loaded.unknown_linters.clone() };
     if !unknown.is_empty() {
         eprintln!("guff: {}", unknown_linters_message(&unknown));
@@ -1319,25 +1322,40 @@ struct LoadedRun {
     issues_fix: bool,
 }
 
-/// The first module plugin `linters.settings.custom` declares that this binary
-/// was not built with, in sorted order.
+/// `PluginModuleBuilder.Build`, then `PluginGoBuilder.Build`: every plugin
+/// `linters.settings.custom` declares is built, enabled or not, and the first
+/// failure ends the process. A `type` neither of them knows is skipped.
 ///
-/// `type` values other than `module` are left alone: upstream loads those
-/// through a different path (`goplugin`, a `.so`) whose failure message guff
-/// has no port of, and inventing one would reject configs on a reason
-/// golangci-lint does not give.
-fn missing_module_plugin(settings: &LinterSettings) -> Option<String> {
-    let mut names: Vec<&String> = settings
-        .custom
-        .iter()
-        .filter(|(_, cfg)| cfg.type_.is_empty() || cfg.type_ == "module")
-        .map(|(name, _)| name)
-        .collect();
-    names.sort();
-    names
-        .into_iter()
-        .find(|n| !guff_plugin::is_registered(n))
-        .cloned()
+/// guff cannot load a Go plugin (`.so`), and neither can the golangci-lint that
+/// is released: it is built without cgo, where `plugin.Open` always answers
+/// `plugin: not implemented`.
+///
+/// Upstream ranges over a Go map, so which of two failures it reports varies;
+/// here it is the first by name.
+fn build_plugins(settings: &LinterSettings) -> Result<Vec<ModulePlugin>, ConfigError> {
+    use guff_gostd::strconv::quote;
+    let error = |msg: String| ConfigError::LinterSettings(format!("build linters: {msg}"));
+    let mut custom: Vec<_> = settings.custom.iter().collect();
+    custom.sort_by_key(|(name, _)| *name);
+
+    let mut plugins = Vec::new();
+    for (name, cfg) in custom.iter().filter(|(_, cfg)| cfg.is_module()) {
+        if !guff_plugin::is_registered(name) {
+            return Err(error(format!("plugin({name}): plugin {} not found", quote(name))));
+        }
+        guff_plugin::instantiate_with_description(name, &cfg.settings, &cfg.description)
+            .map_err(|e| error(format!("plugin({name}): {e}")))?;
+        let fast = guff_plugin::instantiated_load_mode(name) == Some(guff_plugin::LoadMode::Syntax);
+        plugins.push(ModulePlugin { name: name.to_string(), fast });
+    }
+    if let Some((name, cfg)) = custom.iter().find(|(_, cfg)| cfg.is_go_plugin()) {
+        return Err(error(format!(
+            "unable to load custom analyzer {}: {}, plugin: not implemented",
+            quote(name),
+            cfg.path.as_deref().unwrap_or("")
+        )));
+    }
+    Ok(plugins)
 }
 
 /// `fsutils.GetBasePath(mode, cfgDir)`.
@@ -1532,7 +1550,7 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
     })?;
 
     let is_v1 = file.is_v1();
-    let selection = file.linter_selection();
+    let mut selection = file.linter_selection();
     let mut issues = file.effective_issues();
     let severity = file.effective_severity();
     let run = file.run().clone();
@@ -1601,16 +1619,9 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
     //    built. So this has to run before `run_cmd`'s unknown-name check, which
     //    is why it lives here in the shared loader rather than there.
     //
-    // Upstream ranges over a Go map, so with two missing plugins the name it
-    // prints is whichever came out of the map first — pulumi's two alternate
-    // across runs. guff reports the first in sorted order, so its message is a
-    // function of the config rather than of the run, and the reject case
-    // declares exactly one plugin for the same reason.
-    if let Some(name) = missing_module_plugin(&linter_settings) {
-        return Err(ConfigError::LinterSettings(format!(
-            "build linters: plugin({name}): plugin {name:?} not found"
-        )));
-    }
+    // Those that are there join the selection: a declared plugin is on unless
+    // the config turns it off.
+    selection.plugins = build_plugins(&linter_settings)?;
 
     // `lintersdb.NewManager` validates the names once the plugins are built
     // (above) and before any linter's context setter runs (gocritic, below).
@@ -1622,14 +1633,7 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
     // (`gofumpt`), aliases (`vet`) and linters v2 dropped (`golint`) — the
     // corpus's uber-go/fx config enables `gofumpt`. Those keep going through
     // the resolver's check in `run_cmd` only, as before.
-    let known = crate::registry::known_linter_names();
-    let unknown_linters = if is_v1 {
-        Vec::new()
-    } else {
-        selection.unknown_names(|name| {
-            known.contains(&name) || linter_settings.custom.contains_key(name)
-        })
-    };
+    let unknown_linters = if is_v1 { Vec::new() } else { selection.unknown_names() };
 
     // gocritic validates its own option combinations from the linter's context
     // setter, so upstream only rejects them when gocritic is enabled — a stale

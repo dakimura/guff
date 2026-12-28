@@ -1,0 +1,11 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - errcheck
+    - private
+  settings:
+    # Neither plugin builder knows this `type`, so nothing declares `private`.
+    custom:
+      private:
+        type: Module

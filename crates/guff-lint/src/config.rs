@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::format::{FormatFlag, Formats};
-use crate::registry::{known_linter_names, FAST_LINTER_NAMES, STANDARD_LINTER_NAMES};
+use crate::registry::{FAST_LINTER_NAMES, KNOWN_LINTER_NAMES, STANDARD_LINTER_NAMES};
 use crate::weak;
 
 /// Config file names tried in each search directory, in order.
@@ -82,9 +82,7 @@ impl LinterDefault {
     fn base_linters(self) -> &'static [&'static str] {
         match self {
             Self::Standard => STANDARD_LINTER_NAMES,
-            // `All` is resolved via `known_linter_names()` in `resolve_names`
-            // (includes module plugins); this is only a fallback.
-            Self::All => STANDARD_LINTER_NAMES,
+            Self::All => KNOWN_LINTER_NAMES,
             Self::Fast => FAST_LINTER_NAMES,
             Self::None => &[],
         }
@@ -100,6 +98,18 @@ pub struct LinterSelection {
     /// `linters.fast-only`: of what the rest selects, only the linters of the
     /// `fast` set run.
     pub fast_only: bool,
+    /// The module plugins `linters.settings.custom` declares, built. They are
+    /// in the `standard` group, whatever the config says about them. A plugin
+    /// the binary has but the config does not declare is no linter at all.
+    pub plugins: Vec<ModulePlugin>,
+}
+
+/// One entry of [`LinterSelection::plugins`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModulePlugin {
+    pub name: String,
+    /// In the `fast` group too: the plugin asks for syntax only.
+    pub fast: bool,
 }
 
 impl Default for LinterSelection {
@@ -109,6 +119,7 @@ impl Default for LinterSelection {
             enable: Vec::new(),
             disable: Vec::new(),
             fast_only: false,
+            plugins: Vec::new(),
         }
     }
 }
@@ -123,34 +134,51 @@ impl LinterSelection {
     /// clean and `guff linters` validated nothing at all. The CLI's `-E` / `-D`
     /// are appended to the lists by then (viper binds them to the same keys),
     /// which is why they come after the config's names in the message.
-    pub fn unknown_names(&self, is_known: impl Fn(&str) -> bool) -> Vec<String> {
+    pub fn unknown_names(&self) -> Vec<String> {
         self.enable
             .iter()
             .chain(&self.disable)
-            .filter(|n| !is_known(n))
+            .filter(|n| !KNOWN_LINTER_NAMES.contains(&n.as_str()) && self.plugin(n).is_none())
             .cloned()
             .collect()
     }
 
+    fn plugin(&self, name: &str) -> Option<&ModulePlugin> {
+        self.plugins.iter().find(|p| p.name == name)
+    }
+
+    /// `!IsSlowLinter()`.
+    fn is_fast(&self, name: &str) -> bool {
+        match self.plugin(name) {
+            Some(plugin) => plugin.fast,
+            None => FAST_LINTER_NAMES.contains(&name),
+        }
+    }
+
     /// Compute the final ordered linter name list.
     pub fn resolve_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = match self.default {
-            LinterDefault::All => known_linter_names()
-                .into_iter()
-                .map(|s| s.to_string())
-                .collect(),
-            other => other
-                .base_linters()
-                .iter()
-                .map(|s| (*s).to_string())
-                .collect(),
-        };
+        let mut names: Vec<String> =
+            self.default.base_linters().iter().map(|s| (*s).to_string()).collect();
+        for plugin in &self.plugins {
+            let selected = match self.default {
+                LinterDefault::Standard | LinterDefault::All => true,
+                LinterDefault::Fast => plugin.fast,
+                LinterDefault::None => false,
+            };
+            // `linterConfigsToMap` leaves out what is named like a formatter.
+            if selected && !FORMATTER_NAMES.contains(&plugin.name.as_str()) && !names.contains(&plugin.name) {
+                names.push(plugin.name.clone());
+            }
+        }
 
         let disable: HashSet<&str> = self.disable.iter().map(|s| s.as_str()).collect();
         names.retain(|n| !disable.contains(n.as_str()));
 
         for e in &self.enable {
-            let normalized = normalize_linter_name(e);
+            let normalized = match self.plugin(e) {
+                Some(plugin) => plugin.name.as_str(),
+                None => normalize_linter_name(e),
+            };
             // A linter named in *both* lists stays off. Upstream applies
             // `disable` last, so it wins whichever order the two lists are
             // written in and whatever `default` is — measured against
@@ -166,11 +194,9 @@ impl LinterSelection {
             }
         }
 
-        // Last, as in `Manager.build`: it also drops what `enable` names. The
-        // plugin API has no load mode, so a module plugin counts as slow,
-        // which is upstream's default for one.
+        // Last, as in `Manager.build`: it also drops what `enable` names.
         if self.fast_only {
-            names.retain(|n| FAST_LINTER_NAMES.contains(&n.as_str()));
+            names.retain(|n| self.is_fast(n));
         }
 
         names
@@ -1620,6 +1646,7 @@ impl ConfigV2 {
             enable: self.linters.enable.clone(),
             disable: self.linters.disable.clone(),
             fast_only: self.linters.fast_only,
+            plugins: Vec::new(),
         }
     }
 }
@@ -1644,6 +1671,7 @@ impl ConfigV1 {
             enable,
             disable: self.linters.disable.clone(),
             fast_only: self.linters.fast_only,
+            plugins: Vec::new(),
         }
     }
 }
@@ -2402,6 +2430,7 @@ linters:
                 enable: vec!["staticcheck".into(), "ineffassign".into()],
                 disable: vec!["staticcheck".into()],
                 fast_only: false,
+                plugins: Vec::new(),
             };
             let names = sel.resolve_names();
             assert!(
@@ -2443,7 +2472,7 @@ linters:
         for on in ["ineffassign", "godot", "misspell", "whitespace", "nolintlint", "wsl", "gomodguard", "gomodguard_v2"] {
             assert!(names.iter().any(|n| n == on), "{on} is in fast");
         }
-        let known = known_linter_names();
+        let known = KNOWN_LINTER_NAMES;
         for n in &names {
             assert!(known.contains(&n.as_str()), "{n} is a known linter");
         }
@@ -2458,6 +2487,7 @@ linters:
             enable: vec!["govet".into()],
             disable: vec!["ineffassign".into(), "wsl".into()],
             fast_only: false,
+            plugins: Vec::new(),
         };
         let names = sel.resolve_names();
         assert_eq!(names.len(), 45);

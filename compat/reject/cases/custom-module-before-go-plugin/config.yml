@@ -1,0 +1,16 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - errcheck
+    - nosuch
+  settings:
+    # The module plugins are built first, then the Go plugins, and the names in
+    # `enable` are checked last.
+    custom:
+      a:
+        type: goplugin
+        path: a.so
+      b:
+        type: module
+        path: ignored.so
