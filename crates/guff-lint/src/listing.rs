@@ -62,17 +62,18 @@ fn parse<T: for<'de> Deserialize<'de>>(lines: &str) -> Vec<T> {
     lines.lines().map(|l| serde_json::from_str(l).expect("an embedded JSON line")).collect()
 }
 
-/// Splits every linter guff knows by whether `enabled` names it, in
-/// registration order. A name golangci-lint has no linter for comes last: a
-/// module plugin, or what only a v1 config can still enable.
+/// Splits the linters by whether `enabled` names them, in registration order.
+/// A name golangci-lint has no linter for comes last: a module plugin the
+/// config declares, or what only a v1 config can still enable.
 pub fn partition_linter_help(
     enabled: &[String],
-    known: &[&str],
     settings: &LinterSettings,
 ) -> (Vec<LinterHelp>, Vec<LinterHelp>) {
     let mut all = builtin_linters().to_vec();
-    for name in known.iter().copied().chain(enabled.iter().map(String::as_str)) {
-        if !all.iter().any(|l| l.name == name) {
+    let mut others: Vec<&String> = settings.custom.keys().chain(enabled).collect();
+    others.sort_unstable();
+    for name in others {
+        if !all.iter().any(|l| l.name == *name) {
             all.push(other_linter(name, settings));
         }
     }
@@ -271,7 +272,7 @@ mod tests {
             ..Default::default()
         };
         settings.custom.insert("plug".into(), custom);
-        let (on, off) = partition_linter_help(&["plug".into()], KNOWN_LINTER_NAMES, &settings);
+        let (on, off) = partition_linter_help(&["plug".into()], &settings);
         assert_eq!(off.len(), KNOWN_LINTER_NAMES.len());
         let mut out = Vec::new();
         write_json(&on, &[], &mut out).unwrap();

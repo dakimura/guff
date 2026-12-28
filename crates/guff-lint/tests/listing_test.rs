@@ -185,7 +185,13 @@ fn listings_refuse_what_the_run_refuses() {
     group.refused(&["formatters"], "can't load config: nosuch is not a formatter");
     group.refused(&["formatters", "-E", "gofmt"], "can't get enabled formatters: unknown group: bogus");
     group.refused(&["formatters", "-E", "gofmt,zip"], "can't load config: zip is not a formatter");
-    group.refused(&["help", "nosuch"], "unknown command");
+    group.refused(&["help", "nosuch"], "nosuch");
+    // gocritic's own checks belong to a run.
+    let gocritic = "linters: {enable: [gocritic], settings: {gocritic: {enable-all: true, disable-all: true}}}\n";
+    let gocritic = Module::new(Some(gocritic));
+    assert_eq!(gocritic.guff(&["linters"]).0, 0);
+    assert_eq!(gocritic.guff(&["formatters"]).0, 0);
+    gocritic.refused(&["run"], "gocritic");
     // Another command's usage, as before.
     assert!(group.guff(&["help", "cache", "clean"]).1.contains("Remove the cache directory"));
     assert_eq!(group.guff(&["help"]).0, 0);
@@ -220,7 +226,22 @@ fn config_path() {
     assert_eq!(path, "");
     assert!(Path::new(&absolute).ends_with("m/sub"), "{absolute}");
 
-    for config in ["linters: {enable: [typecheck]}\n", "run: {relative-path-mode: zip}\n", "linters: [\n"] {
+    for (args, code, path) in [
+        (&["config", "path", "--no-config=false"][..], 0, ".golangci.yml\n"),
+        (&["config", "--no-config", "path"], 6, none),
+        (&["config", "--no-config", "path", "--no-config=false"], 0, ".golangci.yml\n"),
+    ] {
+        assert_eq!(m.guff(args), (code, String::new(), path.to_string()), "{args:?}");
+    }
+    m.refused(&["config", "path", "--no-config=zip"], "zip");
+    // Alone it prints the usage, once the config has loaded.
+    let (code, usage, _) = m.guff(&["config"]);
+    assert!(code == 0 && usage.contains("config [OPTIONS] [COMMAND]"), "{usage}");
+    let broken = Module::new(Some("linters: [\n"));
+    broken.refused(&["config"], "");
+    assert_eq!(broken.guff(&["config", "--no-config"]).0, 0);
+
+    for config in ["output: {formats: [{format: json}]}\n", "linters: {enable: [typecheck]}\n", "run: {relative-path-mode: zip}\n", "linters: [\n"] {
         Module::new(Some(config)).refused(&["config", "path"], "");
     }
 }

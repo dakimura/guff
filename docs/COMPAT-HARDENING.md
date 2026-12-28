@@ -41713,10 +41713,10 @@ golangci-lint 用のスクリプトが `linters --json`・`formatters`・`config
 
 - **一覧**: 上流の `help linters --json`・`help formatters --json` を 1 行 1 件で埋め込み、文面と JSON の両方をそこから作る（`crates/guff-lint/src/listing.rs`）。guff の linter 名・`standard`・`fast`・非推奨の表がこの JSON と一致することを単体テストで確かめる。pin を上げたら `golangci-lint help linters --json | jq -c '.[]'` で取り直す。
 - **上流の癖もそのまま**: JSON の並びは名前順ではなく登録順（`err113` は `godox` の次、`nolintlint` は最後）。空の一覧は `[]` ではなく `null`。`config path` はパスを stderr に出し、設定が無ければ exit 6。`config path --json` は stdout で、設定が無くても exit 0。`--diff-colored` は `--color never` でも色を付ける。
-- **`fmt`**: `-E a,b`、`-E ""`（設定の `formatters.enable` も使わず gofmt になる）、`--diff-colored`、`--diff=false` の形、同じフラグの繰り返しを受け付ける。色は chroma の `diff`・`terminal`・`native` の組と同じ（`crates/guff-fmt/src/highlight.rs`）。端末での `--diff` の色（guff 独自）もこれに変えた。
+- **`fmt`**: `-E a,b`、`-E ""`（設定の `formatters.enable` も使わず gofmt になる）、`--diff-colored`、`--diff=false` の形、同じフラグの繰り返しを受け付ける。`--no-config=false` の形は `run`・`linters` でも通る。色は chroma の `diff`・`terminal`・`native` の組と同じ（`crates/guff-fmt/src/highlight.rs`）。端末での `--diff` の色（guff 独自）もこれに変えた。
 
-**測定**（2.16.0）: 設定 22 通り × 引数 69 通りの 1,518 組で、終了コード・stdout・書き換わったファイル（`config path` は stderr も）を比べた。違いは 44 で、全部 v1 の設定（上流は拒否、guff は動かす）。エラー文は比べていない。`config path` はディレクトリ・symlink・`$PWD`・`$HOME` の 352 組で違い 32、全部が下の残差。端末・`NO_COLOR`・`TERM` の 32 組は一致。修正前の main は、最初の 1,474 組のうち 684 が違っていた。
+**測定**（2.16.0）: 設定 24 通り × 引数 77 通りの 1,848 組で、終了コード・stdout・書き換わったファイル（`config path` は stderr も）を比べた。違いは 48 で、全部 v1 の設定（上流は拒否、guff は動かす）。エラー文は比べていない。`config path` はディレクトリ・symlink・`$PWD`・`$HOME` の 352 組で違い 32、全部が下の残差。端末・`NO_COLOR`・`TERM` の 32 組は一致。修正前の main は、最初の 1,474 組のうち 684 が違っていた。
 
 テスト: `crates/guff-lint/tests/listing_test.rs`、`listing.rs` と `highlight.rs` の単体テスト。
 
-残り: (1) `config verify`（JSON schema での検証）は無い。(2) TOML の設定は読めない（以前から）。空の設定ファイルを上流は拒み、guff は受け付ける（以前から）。(3) `linters`・`formatters` で出る gofumpt の `extra-rules` の警告は出さない。(4) `run.go: "1.99"` は `run` を含めどのコマンドも拒まない（以前から）。(5) `-E=` を上流は `=` という名前として拒み、guff は空として受け付ける。
+残り: (1) `config verify`（JSON schema での検証）は無い。(2) TOML の設定は読めない（以前から）。空の設定ファイルを上流は拒み、guff は受け付ける（以前から）。(3) `linters`・`formatters` で出る gofumpt の `extra-rules` の警告は出さない。(4) `run.go: "1.99"` は `run` を含めどのコマンドも拒まない（以前から）。(5) `-E=` を上流は `=` という名前として拒み、guff は空として受け付ける。(6) 設定に書いた module plugin を、上流は `standard` の一員として既定で有効にする。guff は `run` と同じく、`enable` に書かれるまで無効として並べる（以前から）。
