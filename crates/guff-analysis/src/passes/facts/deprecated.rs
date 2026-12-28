@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use guff::ast::{File, GenDecl, Ident};
+use guff::parser::{Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::token::Token;
 use guff::walk::{preorder_prune, NodeRef};
 use guff_types::arena::{ObjectId, PackageId};
@@ -178,6 +179,14 @@ fn deprecated_docs_by_offset(pass: &Pass<'_>, file_idx: usize, file: &File) -> H
     docs_by_offset_from_source(&base, &src)
 }
 
+/// The walk below returns `false` on a `FuncDecl` and a `ValueSpec`, and it
+/// reads names and docs, never a node id. The one body it could reach is that
+/// of a function literal inside a type (an array length), whose declarations
+/// are local: no other package can use them, and SA1019 does not ask about
+/// this package's own. Offsets are byte offsets, which a `//line` in a skipped
+/// body cannot move.
+const DECL_DOCS_MODE: Mode = Mode(COMMENTS_ONLY.0 | SKIP_FUNC_BODIES.0 | SKIP_STAMP_NODE_IDS.0);
+
 /// The reparse half of [`deprecated_docs_by_offset`], split out so the walk can
 /// be tested without a `Pass`: `Deprecated:` messages declared in `src`, keyed
 /// by the byte offset of the declared name.
@@ -197,8 +206,7 @@ fn docs_by_offset_from_source(base: &str, src: &[u8]) -> HashMap<i64, String> {
         return out;
     }
     let rfset = guff::position::FileSet::new();
-    let Ok(rfile) = guff::parser::parse_file(&rfset, base, src, guff::parser::COMMENTS_ONLY)
-    else {
+    let Ok(rfile) = guff::parser::parse_file(&rfset, base, src, DECL_DOCS_MODE) else {
         return out;
     };
 
@@ -403,7 +411,7 @@ pub fn analyzer() -> &'static Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use guff::parser::{parse_file, Mode};
+    use guff::parser::parse_file;
     use guff::FileSet;
     use crate::validate;
 
@@ -565,6 +573,25 @@ type Iface interface {
                 ("TypeB".into(), "type group message. ".into()),
             ],
             "{msgs:?}"
+        );
+    }
+
+    /// The reparse skips bodies: a declaration right after one keeps its doc
+    /// and its offset, and a `Deprecated:` inside one marks nothing.
+    #[test]
+    fn skipped_bodies_do_not_move_or_add_docs() {
+        let src = b"package dep\n\nfunc F() {\n\t// Deprecated: inner.\n\t_ = \"}\" + `{`\n//line x.go:9\n}\n// Deprecated: glued.\nfunc G() {}\n\nvar V = func() int {\n\t// Deprecated: in a literal.\n\treturn '}'\n}\n\n// Deprecated: last.\nvar W = 1\n";
+        let mut got: Vec<(String, String)> = docs_by_offset_from_source("dep.go", src)
+            .into_iter()
+            .map(|(off, msg)| (ident_at(src, off), msg))
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                ("G".to_string(), "glued. ".to_string()),
+                ("W".to_string(), "last. ".to_string()),
+            ]
         );
     }
 

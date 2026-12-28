@@ -15,7 +15,8 @@ use std::sync::{Arc, OnceLock};
 use guff::ast::{CompositeLit, Decl, Expr, GenDecl, ImportSpec, SelectorExpr, Spec};
 use guff::node_mask;
 use guff::parser::{
-    parse_file, Mode, COMMENTS_ONLY, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS,
+    parse_file, Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_OBJECT_RESOLUTION,
+    SKIP_STAMP_NODE_IDS,
 };
 use guff::position::FileSet;
 use guff::token::Token;
@@ -280,7 +281,7 @@ fn deref_named(types: &guff_types::arena::TypeArena, id: guff_types::TypeId) -> 
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq)]
 struct PkgDeprecatedFacts {
     package: Option<String>,
     /// Package-level funcs / vars / consts / types (no receiver).
@@ -611,6 +612,20 @@ fn resolve_import<'a>(pkg: &'a Package, pkg_path: &str) -> Option<&'a Package> {
     None
 }
 
+/// How a dependency file is parsed for its objects' `Deprecated:` docs.
+///
+/// Upstream's `deprecated` fact reads the docs of top-level declarations, their
+/// specs, interface methods and struct fields, and returns `false` on a
+/// `FuncDecl`: nothing inside a body is ever read. So bodies are skipped byte
+/// by byte, as `doc_reparse` does for ST1020–ST1022. A `//line` directive in a
+/// skipped body only moves line numbers, and this scan reads no position.
+///
+/// A file whose only syntax error is inside a body parses here. The source
+/// seed that type-checks the same dependency skips bodies too, so the two now
+/// agree on which files the package has.
+const OBJECT_DOCS_MODE: Mode =
+    Mode(COMMENTS_ONLY.0 | SKIP_FUNC_BODIES.0 | SKIP_STAMP_NODE_IDS.0);
+
 fn scan_import_deprecated(
     pass: &Pass<'_>,
     pkg_path: &str,
@@ -637,7 +652,7 @@ fn scan_import_deprecated(
     // reaches it. The loop below reads doc comments and identifier *names*
     // only, never an id or the `File.imports` that stamping rebuilds (V9-35).
     let parse_mode = if need_objects {
-        Mode(COMMENTS_ONLY.0 | SKIP_STAMP_NODE_IDS.0)
+        OBJECT_DOCS_MODE
     } else {
         Mode(SKIP_OBJECT_RESOLUTION.0 | SKIP_STAMP_NODE_IDS.0)
     };
@@ -675,10 +690,17 @@ fn scan_import_deprecated(
             Some(bytes) => bytes,
             None => {
                 // Both probes below search for a form of `Deprecated:`; a file
-                // the seed read without one cannot be `interesting`.
-                if guff_analysis::source_hints::lookup(path)
-                    .is_some_and(|h| !h.may_contain_deprecated())
-                {
+                // the seed read without one cannot be `interesting`. When only
+                // the package doc is wanted, neither can a file whose marker
+                // sits after the `package` clause — generated API clients are
+                // full of those.
+                if guff_analysis::source_hints::lookup(path).is_some_and(|h| {
+                    if need_objects {
+                        !h.may_contain_deprecated()
+                    } else {
+                        !h.may_contain_package_deprecated()
+                    }
+                }) {
                     continue;
                 }
                 let read = if need_objects {
@@ -765,103 +787,108 @@ fn scan_import_deprecated(
             }
             continue;
         }
-        for decl in &file.decls {
-            match decl {
-                Decl::FuncDecl(fd) => {
-                    if let Some(msg) = extract_deprecated_message(&fd.doc) {
-                        if let Some(recv) = fd.recv.as_ref().and_then(|r| r.list.first()) {
-                            if let Some(ty) = &recv.ty {
-                                if let Some(type_name) = receiver_type_name(ty) {
-                                    out.methods.insert(
-                                        method_fact_key(type_name, &fd.name.name),
-                                        msg,
-                                    );
-                                }
-                            }
-                        } else {
-                            out.objects.insert(fd.name.name.clone(), msg);
-                        }
-                    }
-                }
-                Decl::GenDecl(GenDecl {
-                    doc: decl_doc,
-                    tok: Some(tok),
-                    specs,
-                    ..
-                }) if matches!(tok, Token::CONST | Token::VAR | Token::TYPE) => {
-                    let decl_msg = extract_deprecated_message(decl_doc);
-                    for spec in specs {
-                        match spec {
-                            Spec::ValueSpec(vs) => {
-                                let msg = extract_deprecated_message(&vs.doc).or_else(|| {
-                                    decl_msg.clone()
-                                });
-                                if let Some(msg) = msg {
-                                    for n in &vs.names {
-                                        out.objects.insert(n.name.clone(), msg.clone());
-                                    }
-                                }
-                            }
-                            Spec::TypeSpec(ts) => {
-                                let msg = extract_deprecated_message(&ts.doc).or_else(|| {
-                                    decl_msg.clone()
-                                });
-                                if let Some(msg) = msg {
-                                    out.objects.insert(ts.name.name.clone(), msg);
-                                }
-                                // An interface's *methods* carry their own
-                                // `Deprecated:` docs, and a call through the
-                                // interface value is what the caller writes.
-                                // Only concrete methods (`Decl::FuncDecl` with
-                                // a receiver) were being collected, so a
-                                // deprecated interface method was silent for
-                                // every importer.
-                                if let Expr::InterfaceType(it) = &ts.ty {
-                                    for m in &it.methods.list {
-                                        let Some(mmsg) = extract_deprecated_message(&m.doc)
-                                        else {
-                                            continue;
-                                        };
-                                        for name in &m.names {
-                                            out.methods.insert(
-                                                method_fact_key(&ts.name.name, &name.name),
-                                                mmsg.clone(),
-                                            );
-                                        }
-                                    }
-                                }
-                                // …and a struct's *fields*, for the same reason
-                                // one level over: `Deprecated:` on a field is
-                                // what the writer of `opts.Old = x` is warned
-                                // about, and reading it needs the struct's own
-                                // doc comments. Keyed by `Type.Field` rather
-                                // than by the bare name, because a field called
-                                // `Old` and a package-level `Old` are different
-                                // objects that would otherwise collide.
-                                if let Expr::StructType(st) = &ts.ty {
-                                    for f in &st.fields.list {
-                                        let Some(fmsg) = extract_deprecated_message(&f.doc)
-                                        else {
-                                            continue;
-                                        };
-                                        for name in &f.names {
-                                            out.fields.insert(
-                                                method_fact_key(&ts.name.name, &name.name),
-                                                fmsg.clone(),
-                                            );
-                                        }
-                                    }
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
+        collect_object_docs(&file, &mut out);
     }
     out
+}
+
+/// The `Deprecated:` docs of one file's top-level declarations.
+fn collect_object_docs(file: &guff::ast::File, out: &mut PkgDeprecatedFacts) {
+    for decl in &file.decls {
+        match decl {
+            Decl::FuncDecl(fd) => {
+                if let Some(msg) = extract_deprecated_message(&fd.doc) {
+                    if let Some(recv) = fd.recv.as_ref().and_then(|r| r.list.first()) {
+                        if let Some(ty) = &recv.ty {
+                            if let Some(type_name) = receiver_type_name(ty) {
+                                out.methods.insert(
+                                    method_fact_key(type_name, &fd.name.name),
+                                    msg,
+                                );
+                            }
+                        }
+                    } else {
+                        out.objects.insert(fd.name.name.clone(), msg);
+                    }
+                }
+            }
+            Decl::GenDecl(GenDecl {
+                doc: decl_doc,
+                tok: Some(tok),
+                specs,
+                ..
+            }) if matches!(tok, Token::CONST | Token::VAR | Token::TYPE) => {
+                let decl_msg = extract_deprecated_message(decl_doc);
+                for spec in specs {
+                    match spec {
+                        Spec::ValueSpec(vs) => {
+                            let msg = extract_deprecated_message(&vs.doc).or_else(|| {
+                                decl_msg.clone()
+                            });
+                            if let Some(msg) = msg {
+                                for n in &vs.names {
+                                    out.objects.insert(n.name.clone(), msg.clone());
+                                }
+                            }
+                        }
+                        Spec::TypeSpec(ts) => {
+                            let msg = extract_deprecated_message(&ts.doc).or_else(|| {
+                                decl_msg.clone()
+                            });
+                            if let Some(msg) = msg {
+                                out.objects.insert(ts.name.name.clone(), msg);
+                            }
+                            // An interface's *methods* carry their own
+                            // `Deprecated:` docs, and a call through the
+                            // interface value is what the caller writes.
+                            // Only concrete methods (`Decl::FuncDecl` with
+                            // a receiver) were being collected, so a
+                            // deprecated interface method was silent for
+                            // every importer.
+                            if let Expr::InterfaceType(it) = &ts.ty {
+                                for m in &it.methods.list {
+                                    let Some(mmsg) = extract_deprecated_message(&m.doc)
+                                    else {
+                                        continue;
+                                    };
+                                    for name in &m.names {
+                                        out.methods.insert(
+                                            method_fact_key(&ts.name.name, &name.name),
+                                            mmsg.clone(),
+                                        );
+                                    }
+                                }
+                            }
+                            // …and a struct's *fields*, for the same reason
+                            // one level over: `Deprecated:` on a field is
+                            // what the writer of `opts.Old = x` is warned
+                            // about, and reading it needs the struct's own
+                            // doc comments. Keyed by `Type.Field` rather
+                            // than by the bare name, because a field called
+                            // `Old` and a package-level `Old` are different
+                            // objects that would otherwise collide.
+                            if let Expr::StructType(st) = &ts.ty {
+                                for f in &st.fields.list {
+                                    let Some(fmsg) = extract_deprecated_message(&f.doc)
+                                    else {
+                                        continue;
+                                    };
+                                    for name in &f.names {
+                                        out.fields.insert(
+                                            method_fact_key(&ts.name.name, &name.name),
+                                            fmsg.clone(),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -1094,6 +1121,9 @@ fn struct_lit_diagnostics(
         return Vec::new();
     }
     let mut out = Vec::new();
+    // One selector for the whole literal: only its key changes, and cloning
+    // the type expression for every key allocates it again each time.
+    let mut synthetic: Option<SelectorExpr> = None;
     for elt in &lit.elts {
         let Expr::KeyValueExpr(kv) = elt else {
             continue;
@@ -1101,12 +1131,18 @@ fn struct_lit_diagnostics(
         let Expr::Ident(key) = &*kv.key else {
             continue;
         };
-        let sel = SelectorExpr {
-            x: typ_expr.clone(),
-            sel: key.clone(),
-            id: 0,
+        let sel = match &mut synthetic {
+            Some(sel) => {
+                sel.sel = key.clone();
+                &*sel
+            }
+            None => &*synthetic.insert(SelectorExpr {
+                x: typ_expr.clone(),
+                sel: key.clone(),
+                id: 0,
+            }),
         };
-        if let Some(d) = selector_diagnostic(pass, deprs, dep_cache, &sel, current_fn) {
+        if let Some(d) = selector_diagnostic(pass, deprs, dep_cache, sel, current_fn) {
             out.push(d);
         }
     }
@@ -1390,5 +1426,155 @@ mod tests {
             got[0].1.file_name().and_then(|s| s.to_str()),
             Some("doc.go")
         );
+    }
+
+    fn object_docs(src: &[u8], mode: Mode) -> Option<PkgDeprecatedFacts> {
+        let file = parse_file(&FileSet::new(), "dep.go", src, mode).ok()?;
+        let mut out = PkgDeprecatedFacts {
+            package: extract_deprecated_message(&file.doc),
+            ..PkgDeprecatedFacts::default()
+        };
+        collect_object_docs(&file, &mut out);
+        Some(out)
+    }
+
+    const FULL_MODE: Mode = Mode(COMMENTS_ONLY.0 | SKIP_STAMP_NODE_IDS.0);
+
+    /// Every place a skipped body could disturb the docs around it.
+    const BODIES: &str = r##"// Package dep is old.
+//
+// Deprecated: package message.
+package dep
+
+// Deprecated: before.
+func Before() {
+	// Deprecated: inside a body.
+	type local struct {
+		// Deprecated: inside a local type.
+		F int
+	}
+	_ = "}" + `}
+// Deprecated: in a raw string.
+func NotReal() {}
+`
+	_ = '}'
+	_ = '\''
+	_ = "\"}"
+	/* } */
+	// }
+//line other.go:100
+	if true {
+		_ = func() { _ = map[string]struct{}{"{": {}} }
+	}
+	// trailing
+}
+// Deprecated: glued to the previous brace.
+func Glued() {}
+
+// Deprecated: no body.
+func NoBody(x int) int
+
+type T struct {
+	// Deprecated: field message.
+	Old, Older int
+	New        int // Deprecated: trailing, not a doc.
+}
+
+// Deprecated: value receiver.
+func (t T) ByValue() { _ = "{" }
+
+// Deprecated: pointer receiver.
+func (t *T) ByPointer() {
+}
+
+type G[P any] struct{ p P }
+
+// Deprecated: generic receiver.
+func (g *G[P]) Get() P { return g.p }
+
+// Deprecated: generic function.
+func Generic[P interface{ ~int }](p P) { _ = p }
+
+var V = func() int {
+	// Deprecated: inside a literal.
+	return len("}")
+}()
+
+// Deprecated: after a literal.
+var W = 1
+
+// Deprecated: group message.
+var (
+	A = func() { _ = `{` }
+	// Deprecated: spec message.
+	B = 2
+)
+
+type I interface {
+	// Deprecated: interface method.
+	Old()
+	New()
+}
+
+// Deprecated: last.
+const Last = 1
+"##;
+
+    #[test]
+    fn skipping_bodies_keeps_every_object_doc() {
+        let skipped = object_docs(BODIES.as_bytes(), OBJECT_DOCS_MODE).expect("parse");
+        assert_eq!(
+            Some(&skipped),
+            object_docs(BODIES.as_bytes(), FULL_MODE).as_ref()
+        );
+
+        let sorted = |m: &HashMap<String, String>| {
+            let mut v: Vec<String> = m.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(skipped.package.as_deref(), Some("package message. "));
+        assert_eq!(
+            sorted(&skipped.objects),
+            [
+                "A: group message. ",
+                "B: spec message. ",
+                "Before: before. ",
+                "Generic: generic function. ",
+                "Glued: glued to the previous brace. ",
+                "Last: last. ",
+                "NoBody: no body. ",
+                "W: after a literal. ",
+            ]
+        );
+        assert_eq!(skipped.methods.len(), 4, "{:?}", skipped.methods);
+        assert_eq!(skipped.fields.len(), 2, "{:?}", skipped.fields);
+    }
+
+    /// The package-doc scan skips a file on the seed's hint alone, so the hint
+    /// must say "may" for every file the scan's own probe would accept.
+    #[test]
+    fn package_hint_never_rules_out_an_interesting_file() {
+        use guff_analysis::source_hints::SourceHints;
+        // (source, may the hint keep the file)
+        let cases: &[(&str, bool)] = &[
+            ("// Deprecated: x.\npackage p\n", true),
+            ("/*\nDeprecated: x.\n*/\npackage p\n", true),
+            ("/*\n * Deprecated: x.\n */\npackage p\n", true),
+            ("// Deprecated: x.\r\npackage p\r\n", true),
+            ("/* Deprecated: x. */ package p\n", true),
+            ("package p\n\n// Deprecated: x.\nfunc F() {}\n", false),
+            ("// Doc.\npackage p\n\n// Deprecated: x.\nfunc F() {}\n", false),
+            ("package p\n\n// Deprecated: x.\nvar s = `\npackage q\n`\n", true),
+            ("package p\n", false),
+        ];
+        for (src, keeps) in cases {
+            let hint = SourceHints::of(src.as_bytes()).may_contain_package_deprecated();
+            assert_eq!(hint, *keeps, "{src:?}");
+            assert!(
+                hint || !src_has_package_deprecated_doc(src.as_bytes()),
+                "{src:?} is interesting but the hint rules it out"
+            );
+        }
     }
 }
