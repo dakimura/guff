@@ -279,6 +279,7 @@ fn to_package(p: ListPackage, interner: &mut crate::package::DepInterner) -> Pac
         module: p.module.map(to_module),
         for_test: p.for_test,
         has_cgo: p.has_cgo,
+        cgo_files: p.cgo_files,
         // `go list`'s converter joins patterns onto the package dir
         // (`abs_join`), odd as that is for a glob; match it so the two routes
         // are comparable under `GUFF_NATIVE_LIST=verify`.
@@ -315,19 +316,12 @@ fn to_module(m: ListModule) -> Module {
     }
 }
 
-/// Native graphs keep stdlib on the source path (C-3d). Cgo packages get real
-/// `CompiledGoFiles` (including GOCACHE `_cgo_*.go`) via a scoped
-/// `go list -compiled=true` — same second call as C-3a, only for packages with
-/// `has_cgo`. Non-cgo repos never invoke `go`.
-fn attach_hybrid_exports(
-    cfg: &Config,
-    mut response: DriverResponse,
-) -> Result<DriverResponse, LoadError> {
-    if !cfg.dep_source {
-        return Ok(response);
-    }
-    let mut want: Vec<String> = response
-        .packages
+/// The import paths [`attach_hybrid_exports`] asks `go list -compiled` about.
+///
+/// Also what the seed speculation has to peek at (`peek_native_cached_graph`):
+/// its graph only counts when it is the one this run ends up with.
+pub(crate) fn cgo_query_paths(cfg: &Config, roots: &[String], packages: &[Arc<Package>]) -> Vec<String> {
+    let mut want: Vec<String> = packages
         .iter()
         .filter(|p| p.has_cgo && p.errors.is_empty() && !p.id.contains(' '))
         .map(|p| {
@@ -341,6 +335,22 @@ fn attach_hybrid_exports(
         .collect();
     want.sort();
     want.dedup();
+    crate::cgo_api::drop_unneeded(cfg, &mut want, roots, packages);
+    want
+}
+
+/// Native graphs keep stdlib on the source path (C-3d). Cgo packages get real
+/// `CompiledGoFiles` (including GOCACHE `_cgo_*.go`) via a scoped
+/// `go list -compiled=true` — same second call as C-3a, only for packages with
+/// `has_cgo` that need it ([`crate::cgo_api`]). Other repos never invoke `go`.
+fn attach_hybrid_exports(
+    cfg: &Config,
+    mut response: DriverResponse,
+) -> Result<DriverResponse, LoadError> {
+    if !cfg.dep_source {
+        return Ok(response);
+    }
+    let want = cgo_query_paths(cfg, &response.roots, &response.packages);
     if want.is_empty() {
         return Ok(response);
     }

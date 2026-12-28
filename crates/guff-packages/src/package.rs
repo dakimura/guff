@@ -255,6 +255,8 @@ pub struct Package {
     /// True when the package has cgo sources (`CgoFiles`). Used by C-3e to
     /// decide which packages need a `go list -compiled=true` attach.
     pub has_cgo: bool,
+    /// `CgoFiles`: the sources that import "C". They are in `go_files` as well.
+    pub cgo_files: Vec<PathBuf>,
 
     // -- Filled in Phase 4; left empty in Phase 2 --
 
@@ -337,6 +339,7 @@ impl Clone for Package {
             for_test: self.for_test.clone(),
             production_deps: self.production_deps.clone(),
             has_cgo: self.has_cgo,
+            cgo_files: self.cgo_files.clone(),
             types: self.types,
             type_artifacts: None,
             predeclared: self.predeclared.clone(),

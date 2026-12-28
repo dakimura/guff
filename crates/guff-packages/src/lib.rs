@@ -8,6 +8,7 @@
 //!   Copyright 2018 The Go Authors. All rights reserved.
 //!   Use of this source code is governed by a BSD-style license.
 
+mod cgo_api;
 mod config;
 mod hash;
 pub mod immutable;
@@ -57,6 +58,6 @@ pub use rss::{
 };
 pub use speculate::{start_seed_speculation, SpeculativeSeed, SpeculativeSeedJob};
 pub use typecheck::{
-    dependency_compile_error, in_local_module, needs_typecheck, typecheck_package, typecheck_package_with_seed, typecheck_packages,
+    dependency_compile_error, in_local_module, needs_typecheck, package_module_key, typecheck_package, typecheck_package_with_seed, typecheck_packages,
     typecheck_roots, typecheck_roots_with_prebuilt_seed, TypecheckEnv,
 };

@@ -44,6 +44,12 @@ pub struct Config {
     /// `-mod=vendor`, and only a syntax-only load falls back to `go list -m`).
     /// Default `true`.
     pub upstream_export_data: bool,
+    /// The caller reads nothing but the exported API of the packages that are
+    /// not roots, apart from those of a module the user can edit. The load may
+    /// then leave a cgo dependency with its own sources in `CompiledGoFiles`
+    /// where cmd/cgo's output would type-check to the same API. Default
+    /// `false`: [`super::load`] with `NEED_DEPS` checks every package in full.
+    pub deps_api_only: bool,
 }
 
 impl Default for Config {
@@ -58,6 +64,7 @@ impl Default for Config {
             disable_cache: false,
             dep_source: true,
             upstream_export_data: true,
+            deps_api_only: false,
         }
     }
 }
