@@ -13,6 +13,7 @@ mod duration;
 mod exclude;
 mod fix;
 mod format;
+mod go_version;
 mod listing;
 mod nolint;
 pub mod nolintlint;

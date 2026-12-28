@@ -39406,7 +39406,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - `GOLANGCI_LINT_CACHE=rel/dir` と `=off` での `run`（1）と `cache status`（3／0）
 - **残り（未着手）**:
   - 文言は guff のまま。上流は `Error: <msg>` と `The command is terminated due to an error: <msg>` の 2 行で、config エラーは `can't load config: …` で包む。
-  - `run.go: "abc"` は上流では `can't load config: malformed version: abc`（rc=3）になるが、guff は検証せず rc=0。
+  - `run.go: "abc"` は上流では `can't load config: malformed version: abc`（rc=3）になるが、guff は検証せず rc=0。（2026-12-28 に対応）
   - `guff --version` は未対応（上流は rc=0）。
   - 以前からある差。`linters -c <未知の linter を含む config>`: 上流は rc=3、guff は一覧を出して rc=0。`help run`: 上流は rc=3、guff は 0。`completion`／`config`: 上流は help を出して 0、guff は未知コマンドで 3。`run --fast-only`: guff は未知フラグで 3。
 
@@ -41719,4 +41719,19 @@ golangci-lint 用のスクリプトが `linters --json`・`formatters`・`config
 
 テスト: `crates/guff-lint/tests/listing_test.rs`、`listing.rs` と `highlight.rs` の単体テスト。
 
-残り: (1) `config verify`（JSON schema での検証）は無い。(2) TOML の設定は読めない（以前から）。空の設定ファイルを上流は拒み、guff は受け付ける（以前から）。(3) `linters`・`formatters` で出る gofumpt の `extra-rules` の警告は出さない。(4) `run.go: "1.99"` は `run` を含めどのコマンドも拒まない（以前から）。(5) `-E=` を上流は `=` という名前として拒み、guff は空として受け付ける。(6) 設定に書いた module plugin を、上流は `standard` の一員として既定で有効にする。guff は `run` と同じく、`enable` に書かれるまで無効として並べる（以前から）。
+残り: (1) `config verify`（JSON schema での検証）は無い。(2) TOML の設定は読めない（以前から）。空の設定ファイルを上流は拒み、guff は受け付ける（以前から）。(3) `linters`・`formatters` で出る gofumpt の `extra-rules` の警告は出さない。(4) `run.go: "1.99"` は `run` を含めどのコマンドも拒まない（以前から。同じ日の次の項で対応）。(5) `-E=` を上流は `=` という名前として拒み、guff は空として受け付ける。(6) 設定に書いた module plugin を、上流は `standard` の一員として既定で有効にする。guff は `run` と同じく、`enable` に書かれるまで無効として並べる（以前から）。
+
+### 2026-12-28 — `run.go` の検査（`goutil.CheckGoVersion`）
+
+上流は `run.go`（未指定なら go.mod の `toolchain`／`go` 行）が版として読めないとき、またはビルドに使った Go（2.16.0 は go1.27）より新しいときに exit 3 で止まる。guff は何も言わずに走り、`run.go: abc` と gofumpt の組み合わせでは panic していた。
+
+- **検査**: `crates/guff-lint/src/go_version.rs`。`TrimGoVersion` と hashicorp/go-version の正規表現を写した。ビルドの版は `UPSTREAM_BUILD_GO` から取るので、pin を上げれば追従する。
+- **順序**: `typecheck` の検査の後、base path と `Config.Validate` の前。`run`・`linters`・`formatters`・`fmt`・`config`・`config path` で行う。
+- **go.mod からの検出**: 上流は `modfile.Parse` が失敗すると `go` 自身の版を使う。guff の読み取りは壊れた行を飛ばしていたので、`go`・`toolchain` 行の形、重複、未知のディレクティブを見るようにした。拒む値になったときだけ `go env` に聞き直す（`go` が無い環境では、上流と同じく 1.22 になって通る）。拒まれない go.mod では `go` の起動は増えない。
+- v1 の設定にも同じ検査をする。guff は v1 を `migrate` した形で走らせるので、移行後と同じ結果になる。
+
+**測定**（2.16.0、go1.27.5）: `run.go` の値 62 通りと、go.mod・設定・環境（`GOTOOLCHAIN=local`／`auto`、`GOFLAGS`、`go` なし）の組を 8 通りのコマンドで比べた 2,098 組。終了コードの違いは 694 から 130 に減った。残りは全部 `run` で、`go` が無いか go.mod を読めず、上流が package の読み込みで止まる形（以前から）。この表に、上流が通して guff が拒む組は無い（残り (2) の形は入れていない）。
+
+テスト: `compat/reject` の 9 case、`crates/guff-lint/tests/run_go_test.rs`、`go_version.rs` と `cli.rs` の単体テスト。
+
+残り: (1) `run.go: 1_000` は YAML の数の読み方が違い、理由の文言が変わる（どちらも exit 3）。(2) go.mod の検査は `require` などの引数の誤りまでは見ない。そこが壊れていて `go` 行も 1.28 以上だと、上流は `go` 自身の版を使って通し、guff は拒む。

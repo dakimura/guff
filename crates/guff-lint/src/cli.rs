@@ -1015,7 +1015,7 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
     let formatters = build_formatter_run_config(
         &loaded.formatters,
         loaded.base_path.clone(),
-        loaded.go_version.as_deref(),
+        &loaded.go_version,
         &patterns,
         !args.no_cache,
         tests,
@@ -1139,7 +1139,7 @@ fn note_partial_linters_once(linter_names: &[String]) {
 fn build_formatter_run_config(
     formatters: &FormattersV2,
     base_path: Option<PathBuf>,
-    go_version: Option<&str>,
+    go_version: &str,
     patterns: &[String],
     use_format_cache: bool,
     include_tests: bool,
@@ -1164,13 +1164,7 @@ fn build_formatter_run_config(
         // empty after `handleGoVersion` (see `detect_run_go`). Empty must not
         // become "go1" (that disables the 0o octal rewrite — gin's
         // `//nolint:gofumpt` on time.Date(…, 07, 01, …)).
-        gofumpt.lang = Some(
-            go_version
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(detect_run_go),
-        );
+        gofumpt.lang = Some(go_version.to_string());
     }
     gofumpt.match_golangci = !std::env::var_os("GUFF_GOFUMPT_MATCH_GOLANGCI")
         .is_some_and(|v| v == "0");
@@ -1310,7 +1304,7 @@ struct LoadedRun {
     /// The formatters that run inside `guff run` are filtered by *this*, not by
     /// `formatters.exclusions.generated` — see `build_formatter_run_config`.
     linters_generated: guff_fmt::GeneratedMode,
-    go_version: Option<String>,
+    go_version: String,
     path_mode: crate::PathMode,
     path_prefix: Option<String>,
     /// `output.show-stats` (golangci default true, also under `--no-config`).
@@ -1519,14 +1513,24 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
     if let (ConfigFile::V2(v2), Some(enable)) = (&mut file, &flags.formatters) {
         v2.formatters.enable = enable.clone();
     }
+    let formats = file.output_formats(&flags.formats)?;
     file.apply_linter_flags(&flags.linters)?;
+    let configured_go = file.run().go.clone().filter(|v| !v.is_empty());
+    match &configured_go {
+        Some(v) => check_run_go(v)?,
+        // Let its `go env` run while the exclusion regexes compile.
+        None => prefetch_run_go(),
+    }
     // golangci-lint validates before it runs anything, so a config in this
     // family produces no findings there. Running it here with a silently
     // different enable set is not compatibility. The defaults are validated
     // too: a bad flag is refused without a config file.
-    file.validate_with_flags(flags.modules_download_mode)?;
+    file.validate_with_flags(flags.modules_download_mode).map_err(|err| {
+        // The detected version is checked before any of this.
+        let version = configured_go.is_none().then(|| check_run_go(&detect_run_go()));
+        version.and_then(Result::err).unwrap_or(err)
+    })?;
 
-    let formats = file.output_formats(&flags.formats)?;
     let is_v1 = file.is_v1();
     let selection = file.linter_selection();
     let mut issues = file.effective_issues();
@@ -1548,17 +1552,19 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
         issues.paths_except.clear();
     }
 
-    // `run.go` unset means `detect_run_go` below; let its `go env` run while
-    // the exclusion regexes compile.
-    if run.go.as_deref().map(str::trim).is_none_or(str::is_empty) {
-        prefetch_run_go();
-    }
-
     // The generated-file mode the *linters* pipeline uses.
     let issues_generated: Option<String> = issues.generated.clone();
 
     let mut filter =
         IssueFilter::from_config(&issues, &severity).with_sort_order(output.sort_order.clone());
+    let run_go = match configured_go {
+        Some(v) => v,
+        None => {
+            let detected = detect_run_go();
+            check_run_go(&detected)?;
+            detected
+        }
+    };
     // golangci `run.relative-path-mode` (`fsutils.GetBasePath`): every issue's
     // `RelativePath` is taken against this directory, and both the exclusion
     // path regexes and the printed path use it.
@@ -1574,7 +1580,6 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
     };
 
     let formatters = file.formatters();
-    let go_version = run.go.clone();
 
     // `build linters` constructs every module plugin declared under
     // `linters.settings.custom` before any linter name is validated, and a
@@ -1657,12 +1662,6 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
     // It also has to reach the cache key — two runs of the same tree that
     // differ only in `run.go` are two different analyses, and the raw
     // `linters.settings` fingerprint cannot see the difference.
-    let run_go = go_version
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(detect_run_go);
     linter_settings.apply_go_version(Some(&run_go));
     linter_settings.gosec.go = Some(run_go.clone());
     let settings_fingerprint = format!("{settings_fingerprint}\nrun.go={run_go}");
@@ -1699,7 +1698,7 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
         base_path,
         formatters,
         linters_generated: guff_fmt::GeneratedMode::parse(issues_generated.as_deref()),
-        go_version,
+        go_version: run_go,
         path_mode,
         path_prefix: output.path_prefix.clone(),
         show_stats: output.show_stats.unwrap_or(true),
@@ -1801,13 +1800,15 @@ fn config_cmd(args: ConfigArgs) -> Result<i32, ConfigError> {
             None => discover_config_for_args(None),
         }
     };
-    if let Some(path) = &config_path {
-        let mut file = load_config_under_flags(path, &[])?;
-        file.output_formats(&[])?;
-        file.apply_linter_flags(&LinterFlags::default())?;
-        crate::config::validate_relative_path_mode(file.run())?;
-        relative_path_base(file.run().relative_path_mode.as_deref(), Some(path))?;
-    }
+    let mut file = match &config_path {
+        Some(path) => load_config_under_flags(path, &[])?,
+        None => ConfigFile::empty_v2(),
+    };
+    file.output_formats(&[])?;
+    file.apply_linter_flags(&LinterFlags::default())?;
+    checked_run_go(file.run())?;
+    crate::config::validate_relative_path_mode(file.run())?;
+    relative_path_base(file.run().relative_path_mode.as_deref(), config_path.as_deref())?;
 
     let Some(ConfigCommand::Path { json }) = args.command else {
         print_usage(&["config"]);
@@ -1893,12 +1894,7 @@ fn fmt_cmd(args: FmtArgs) -> Result<i32, RunError> {
         crate::config::warn_gofumpt_deprecations(&gofumpt);
     }
     if gofumpt.lang.is_none() {
-        // `run.go` as `handleGoVersion` fills it in (see `detect_run_go`).
-        gofumpt.lang = Some(
-            go_version
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(detect_run_go),
-        );
+        gofumpt.lang = Some(go_version);
     }
 
     let meta = MetaFormatter::new(
@@ -1965,8 +1961,8 @@ fn validate_formatters(enable: &[String]) -> Result<Vec<String>, RunError> {
 struct LoadedFmt {
     /// `enable` is `-E`'s when that was given.
     formatters: FormattersV2,
-    /// `run.go`, for gofumpt's `-lang`.
-    go_version: Option<String>,
+    /// `run.go`, configured or detected, for gofumpt's `-lang`.
+    go_version: String,
     /// `GetBasePath`: what `formatters.exclusions.paths` are matched under.
     base_path: Option<PathBuf>,
 }
@@ -1994,6 +1990,7 @@ fn load_formatters_config(args: &FmtArgs) -> Result<LoadedFmt, ConfigError> {
     }
     file.output_formats(&[])?;
     file.apply_linter_flags(&LinterFlags::default())?;
+    let go_version = checked_run_go(file.run())?;
     file.validate_with_flags(None)?;
 
     let mut formatters = file.formatters();
@@ -2003,7 +2000,7 @@ fn load_formatters_config(args: &FmtArgs) -> Result<LoadedFmt, ConfigError> {
     let run = file.run();
     Ok(LoadedFmt {
         formatters,
-        go_version: run.go.clone(),
+        go_version,
         base_path: relative_path_base(run.relative_path_mode.as_deref(), config_path.as_deref())?,
     })
 }
@@ -2109,6 +2106,22 @@ fn prettify_bytes(n: u64) -> String {
     }
 }
 
+/// `Loader.Load` refuses a `run.go` that [`check_go_version`] does, after
+/// `typecheck` in the linter lists and before the base path and
+/// `Config.Validate`.
+///
+/// [`check_go_version`]: crate::go_version::check_go_version
+fn check_run_go(version: &str) -> Result<(), ConfigError> {
+    crate::go_version::check_go_version(version).map_err(ConfigError::Validation)
+}
+
+/// `run.go`, detected when it is unset, and checked.
+fn checked_run_go(run: &crate::config::RunConfig) -> Result<String, ConfigError> {
+    let version = run.go.clone().filter(|v| !v.is_empty()).unwrap_or_else(detect_run_go);
+    check_run_go(&version)?;
+    Ok(version)
+}
+
 /// golangci-lint's `detectGoVersion` (`pkg/config/config.go`): what `run.go`
 /// becomes when the config leaves it unset.
 ///
@@ -2212,14 +2225,16 @@ fn run_go_from_go_command(mut go: std::process::Command) -> String {
 /// `go env` path makes. The one difference is a `go` that fails before it
 /// prints anything (not on PATH, a toolchain switch that fails, a go.work it
 /// cannot read): the old path fell back to `1.22`, this one keeps the go.mod's
-/// version. Such a run cannot load packages either.
+/// version. Such a run cannot load packages either. A version that would be
+/// refused is left to `go`, so that the refusal is the one upstream makes:
+/// without a `go` that runs the go.mod, there it is `1.22` and passes.
 ///
 /// `go env` costs about 5ms of wall and was on the critical path of every
 /// cached run: the config is read in under 1ms, so the prefetch thread was
 /// still waiting on it when the linter settings needed the value (V9-72).
 fn run_go_without_go_command() -> Option<String> {
     let wd = guff_build::getwd().ok()?;
-    run_go_from_files(&wd, &|k| std::env::var_os(k))
+    run_go_from_files(&wd, &|k| std::env::var_os(k)).filter(|v| check_run_go(v).is_ok())
 }
 
 fn run_go_from_files(
@@ -2314,23 +2329,61 @@ fn go_user_config_dir(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Optio
     }
 }
 
-/// The go.mod half of [`detect_run_go`]: `toolchain` wins over `go`.
+/// The go.mod half of [`detect_run_go`]: `toolchain` wins over `go`. `None`
+/// when it names neither, or when `modfile.Parse` would refuse the file for
+/// one of the two or for a directive it does not know; the arguments of the
+/// other directives are not looked at.
 fn run_go_from_go_mod(text: &str) -> Option<String> {
     let mut go = None;
     let mut toolchain = None;
+    let mut in_block = false;
     for line in text.lines() {
         let line = line.split("//").next().unwrap_or("").trim();
-        let mut fields = line.split_whitespace();
-        match (fields.next(), fields.next()) {
-            (Some("toolchain"), Some(name)) => toolchain = Some(name.to_string()),
-            (Some("go"), Some(v)) => go = Some(v.to_string()),
-            _ => {}
+        if line.is_empty() {
+            continue;
+        }
+        if in_block {
+            in_block = line != ")";
+            continue;
+        }
+        // The characters that end a word in modfile's lexer (`isIdent`).
+        let verb = line
+            .split(|c: char| c.is_whitespace() || "()[]{},".contains(c))
+            .next()
+            .unwrap_or("");
+        let args = line[verb.len()..].trim();
+        match verb {
+            "go" if go.is_none() && is_go_mod_version(args) => go = Some(args),
+            "toolchain" if toolchain.is_none() && is_toolchain_name(args) => toolchain = Some(args),
+            "module" | "godebug" | "require" | "exclude" | "replace" | "retract" | "tool"
+            | "ignore" => in_block = args.ends_with('('),
+            _ => return None,
         }
     }
-    if let Some(name) = toolchain.filter(|n| !n.is_empty()) {
-        return Some(parse_toolchain_version(&name));
-    }
-    go.filter(|v| !v.is_empty())
+    toolchain.map(parse_toolchain_version).or_else(|| go.map(str::to_string))
+}
+
+/// `modfile.GoVersionRE`.
+fn is_go_mod_version(v: &str) -> bool {
+    let number = |n: &str| {
+        !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && (n == "0" || !n.starts_with('0'))
+    };
+    let numbers = v.find(|c: char| c.is_ascii_lowercase()).unwrap_or(v.len());
+    let (numbers, prerelease) = v.split_at(numbers);
+    let digits = prerelease.trim_start_matches(|c: char| c.is_ascii_lowercase());
+    let parts: Vec<&str> = numbers.split('.').collect();
+    matches!(parts.len(), 2 | 3)
+        && parts[0] != "0"
+        && parts.iter().all(|n| number(n))
+        && (prerelease.is_empty()
+            || (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())))
+}
+
+/// `modfile.ToolchainRE`.
+fn is_toolchain_name(name: &str) -> bool {
+    name == "default"
+        || name.split_whitespace().count() == 1
+            && name.strip_prefix("go1").is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 /// golangci `parseGoVersion`: trim `go`, cut at the first rune that is neither
@@ -2500,6 +2553,30 @@ mod detect_run_go_tests {
             Some("1.24")
         );
         assert_eq!(run_go_from_go_mod("module m\n"), None);
+        assert_eq!(run_go_from_go_mod("module m\ngo 1.21\ntoolchain default\n").as_deref(), Some(""));
+        assert_eq!(run_go_from_go_mod("module m\ngo 1.28rc1\n").as_deref(), Some("1.28rc1"));
+    }
+
+    /// A line of a block is not a directive, and `require(` opens one.
+    #[test]
+    fn go_mod_blocks_are_skipped() {
+        for require in ["require (", "require(", "require ( // go 1.30"] {
+            let text = format!("module m\n{require}\n\tgo v1.99.0\n)\n\ngo 1.21\nretract[v1.0.0, v1.0.1]\n");
+            assert_eq!(run_go_from_go_mod(&text).as_deref(), Some("1.21"), "{require}");
+        }
+    }
+
+    /// golangci-lint takes `GOVERSION` when `modfile.Parse` fails.
+    #[test]
+    fn malformed_go_mod_has_no_version() {
+        for rest in [
+            "go abc", "go 2", "go v1.21", "go go1.21", "go 1.21.x", "go 01.21", "go 1.021",
+            "go 1.21rc", "go \"1.21\"", "go 1.21 1.22", "go", "go (\n1.21\n)", "go 1.21\ngo 1.22",
+            "go 1.21\ntoolchain local", "go 1.21\ntoolchain go2.0", "go 1.21\nfoo bar",
+            "go 1.21\ntoolchain go1.22.0\ntoolchain go1.23.0",
+        ] {
+            assert_eq!(run_go_from_go_mod(&format!("module m\n{rest}\n")), None, "{rest:?}");
+        }
     }
 
     #[test]
