@@ -193,7 +193,7 @@ a warning and that linter's defaults, where golangci-lint refuses to start.
 | `run.build-tags` | ✅ | |
 | `run.tests` | ✅ | Same as `--tests`. |
 | `run.allow-parallel-runners` / `allow-serial-runners` | ✅ | Nothing to do: guff takes no lock. The flags are accepted too. |
-| `run.go` | ✅ | Type-checker language version and gofumpt `-lang`. |
+| `run.go` | ✅ | Type-checker language version and gofumpt `-lang`. As in golangci-lint, a value that is not a version, or is newer than the Go the matching golangci-lint release was built with, is an error; so is a newer `go`/`toolchain` line in go.mod when `run.go` is unset. |
 | `run.timeout` | ✅ | No limit by default, like golangci-lint v2. |
 | `run.concurrency` | ✅ | Same as `-j`. |
 | `run.issues-exit-code` | ✅ | |

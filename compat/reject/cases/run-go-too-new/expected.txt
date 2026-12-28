@@ -1,0 +1,1 @@
+can't load config: the Go language version (go1.27) used to build golangci-lint is lower than the targeted Go version (1.99)

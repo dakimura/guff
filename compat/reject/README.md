@@ -105,6 +105,10 @@ the rules themselves are asserted at the unit level in
 | `unknown-linters-both-lists` | same; every unknown name, `enable` first, joined `'a,b,c'` |
 | `unknown-linter-alias` | same; v1 aliases (`vet`, `gas`) are not v2 names |
 | `unknown-linter-all` | same; `all` is a value of `default`, not a linter |
+| `run-go-malformed`, `run-go-blank` | `goutil.CheckGoVersion`: `run.go` has to be a version (`go1.22` is not, `go1.22.3` is) |
+| `run-go-too-new`, `run-go-too-new-prerelease` | same; it may not be newer than the Go golangci-lint was built with |
+| `run-go-before-base-path`, `run-go-before-unknown-linter`, `run-go-after-typecheck` | where `Loader.Load` makes that check |
+| `run-go-patch-of-build`, `run-go-v-prefix` | accepted (control cases) |
 
 guff matches with Rust's `regex`, but the check is a port of Go's
 `regexp/syntax` parser, so the same patterns are refused. A pattern only Rust
