@@ -41399,7 +41399,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **測定**（2.16.0）: 設定とフラグの組 246 通りで、終了コード・指摘・stdout を cold と warm の両方で比べた。修正前に違った組の大半はフラグの拒否だった。修正後に残る差は下の「残差」だけ。
 - **Windows の `uniq-by-line`**: nolintlint だけがファイル名を `/` 区切りで持つので、同じ行の他の linter の指摘と重複とみなされず両方出ていた（以前からある。このテストの windows job で見つかった）。区切りを揃えて比べる。
 - **テスト**: `crates/guff-lint/tests/run_flags_test.rs`。golden tier はフラグを渡せないので case は無い。
-- **残差**: (1) ~~`formatters.exclusions.paths` を正規表現として照合していない~~（次の項で解消）。(2) `--path-mode=rel` は上流では不正だが、guff は以前から受け付ける。(3) 非推奨フラグの知らせは stderr に出す（上流は stdout で、`--output.json.path=stdout` と混ざる）。(4) profile 用の 3 つのフラグはファイルを書かない。(5) `linters --json` は無い。(6) `guff-plugin` に読み込みモードが無いので、module plugin は `syntax` のものも `--fast-only` で外れる。
+- **残差**: (1) ~~`formatters.exclusions.paths` を正規表現として照合していない~~（次の項で解消）。(2) `--path-mode=rel` は上流では不正だが、guff は以前から受け付ける。(3) 非推奨フラグの知らせは stderr に出す（上流は stdout で、`--output.json.path=stdout` と混ざる）。(4) profile 用の 3 つのフラグはファイルを書かない。(5) ~~`linters --json` は無い~~（2026-12-28 に解消）。(6) `guff-plugin` に読み込みモードが無いので、module plugin は `syntax` のものも `--fast-only` で外れる。
 
 ### 2026-12-27 — `formatters.exclusions.paths` を正規表現として照合し、不正な正規表現の設定を拒む
 - **症状**: `paths: ['a\.go']`・`['^sub/']`・`['_gen\.go$']` が効かず、`guff fmt` と `run --fix` は除外したはずのファイルを書き換えていた。照合は部分文字列か `*` だけの glob で、相手のパスも引数の書き方のままだった。
@@ -41410,7 +41410,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **基準ディレクトリ**: 設定ファイルが symlink なら、上流はリンク先のディレクトリを基準にする。guff はリンクの置き場所を使っていて、`run` のパスの表示と除外規則もずれていた。`relative-path-mode: gomod` をモジュールの外で使うと、基準は `/dev`（`go env GOMOD` が `/dev/null`）。
 - **測定**（2.16.0）: 設定・引数・作業ディレクトリの組 725 通りで、終了コード・指摘・エラー文・書き換わったファイルを比べた。違いは 391 から 51 に減り、50 は下の残差、1 はエラー文の中のコマンド名。symlink の設定・作業ディレクトリの 384 通りは差 0。`formatters.exclusions.paths` を持つ OSS 79 repo の `fmt -d -E gofmt` は 77 が一致し、残る 2（tailscale・woodpecker）は除外ではなく go1.27 の gofmt の字下げの違い。
 - **テスト**: golden `formatters-exclusion-paths`、reject tier に 6 case、`formatter_exclusions_test.rs`。
-- **残差**: Go が受け付けて Rust の `regex` が受け付けない正規表現（`\Q…\E`・`a{,2}`・`[[]`・`[a&&b]`）は、警告を出してその規則を無視するか、違う意味で照合する（除外規則全般で以前からある）。`warn-unused` は未実装。`fmt` は `run.go: "1.99"` や型の違う `linters.settings` を拒まず、`-E gofmt,gofumpt`・`-E ""` を受け付けない（どちらも上流と逆、以前から）。
+- **残差**: Go が受け付けて Rust の `regex` が受け付けない正規表現（`\Q…\E`・`a{,2}`・`[[]`・`[a&&b]`）は、警告を出してその規則を無視するか、違う意味で照合する（除外規則全般で以前からある）。`warn-unused` は未実装。`fmt` は `run.go: "1.99"` や型の違う `linters.settings` を拒まない（上流と逆、以前から）。~~`-E gofmt,gofumpt`・`-E ""` を受け付けない~~（2026-12-28 に解消）。
 
 ### 2026-12-27 — `gofmt.rewrite-rules` をプロセス内で実行する
 - **症状**: ルールがあると、ファイル×ルールごとに PATH の `gofmt` を起動していた。結果がその Go の版で変わり（go1.26 では tailscale と woodpecker の指摘が 1 件ずつ欠ける）、`gofmt` が無ければ指摘 0 件のまま `fmt` が exit 0 で終わる。`pattern` が空のルールは黙って捨てていた。
@@ -41706,3 +41706,17 @@ go.work では、guff は `use` したモジュールの `require` の最大値�
 テスト: golden `gowork-selected-versions`（7 形）、`module_lookup.rs` の 3 本、`cache_list_edits_test.rs` の `the_requirements_of_a_module_without_a_listed_package`、`graph.rs` の単体テスト。
 
 残り: `go work vendor` した木（kubernetes・kubevirt）は `go list` に任せたまま。
+
+### 2026-12-28 — 一覧と設定のコマンドを揃える（`linters --json`・`formatters`・`help linters`・`config path`）、`fmt` のフラグ
+
+golangci-lint 用のスクリプトが `linters --json`・`formatters`・`config path` を呼ぶと、guff は使い方のエラー（exit 3）で終わっていた。`linters` の文面も guff 独自の説明文で、`[fast, auto-fix]` が無かった。
+
+- **一覧**: 上流の `help linters --json`・`help formatters --json` を 1 行 1 件で埋め込み、文面と JSON の両方をそこから作る（`crates/guff-lint/src/listing.rs`）。guff の linter 名・`standard`・`fast`・非推奨の表がこの JSON と一致することを単体テストで確かめる。pin を上げたら `golangci-lint help linters --json | jq -c '.[]'` で取り直す。
+- **上流の癖もそのまま**: JSON の並びは名前順ではなく登録順（`err113` は `godox` の次、`nolintlint` は最後）。空の一覧は `[]` ではなく `null`。`config path` はパスを stderr に出し、設定が無ければ exit 6。`config path --json` は stdout で、設定が無くても exit 0。`--diff-colored` は `--color never` でも色を付ける。
+- **`fmt`**: `-E a,b`、`-E ""`（設定の `formatters.enable` も使わず gofmt になる）、`--diff-colored`、`--diff=false` の形、同じフラグの繰り返しを受け付ける。色は chroma の `diff`・`terminal`・`native` の組と同じ（`crates/guff-fmt/src/highlight.rs`）。端末での `--diff` の色（guff 独自）もこれに変えた。
+
+**測定**（2.16.0）: 設定 22 通り × 引数 69 通りの 1,518 組で、終了コード・stdout・書き換わったファイル（`config path` は stderr も）を比べた。違いは 44 で、全部 v1 の設定（上流は拒否、guff は動かす）。エラー文は比べていない。`config path` はディレクトリ・symlink・`$PWD`・`$HOME` の 352 組で違い 32、全部が下の残差。端末・`NO_COLOR`・`TERM` の 32 組は一致。修正前の main は、最初の 1,474 組のうち 684 が違っていた。
+
+テスト: `crates/guff-lint/tests/listing_test.rs`、`listing.rs` と `highlight.rs` の単体テスト。
+
+残り: (1) `config verify`（JSON schema での検証）は無い。(2) TOML の設定は読めない（以前から）。空の設定ファイルを上流は拒み、guff は受け付ける（以前から）。(3) `linters`・`formatters` で出る gofumpt の `extra-rules` の警告は出さない。(4) `run.go: "1.99"` は `run` を含めどのコマンドも拒まない（以前から）。(5) `-E=` を上流は `=` という名前として拒み、guff は空として受け付ける。

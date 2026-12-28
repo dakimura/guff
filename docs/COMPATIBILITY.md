@@ -262,7 +262,10 @@ directory.
 |------|:----:|-------|
 | `//nolint` / `//nolint:linter` | ✅ | |
 | `--fix` | 🟡 | Applies SuggestedFixes; per-linter coverage is still growing. |
-| Exit codes | ✅ | 0 clean, `--issues-exit-code` (default 1) for findings, 3 failure, 4 timeout, 5 no Go files, 7 an error was logged. |
+| Exit codes | ✅ | 0 clean, `--issues-exit-code` (default 1) for findings, 3 failure, 4 timeout, 5 no Go files, 6 `config path` without a config, 7 an error was logged. |
+| `linters`, `formatters`, `help linters`, `help formatters` | ✅ | Same text and `--json` as golangci-lint. |
+| `config path` | ✅ | `config verify` (JSON schema) is not implemented. |
+| `fmt` flags | ✅ | All of golangci-lint's. `--no-color`, and colors for a plain `--diff` on a terminal, are guff's own. |
 | Config validation | ✅ | Configs upstream refuses are refused with the same message (gated by `compat/reject/`). Upstream's Go-regexp compile check is not copied. |
 | Cache | ✅ | Per-package issues, analyzer facts and type-check data are cached. |
 | Parallelism | ✅ | |

@@ -439,189 +439,6 @@ pub fn known_linter_names() -> Vec<&'static str> {
     names
 }
 
-/// One-line description for `guff linters` (golangci-style).
-pub fn linter_description(name: &str) -> String {
-    let builtin = builtin_linter_description(name);
-    if !builtin.is_empty() {
-        return builtin.to_string();
-    }
-    if let Some(d) = guff_plugin::instantiated_description(name) {
-        if !d.is_empty() {
-            return d;
-        }
-    }
-    String::new()
-}
-
-fn builtin_linter_description(name: &str) -> &'static str {
-    match name {
-        "arangolint" => "Opinionated best practices for arangodb client.",
-        "asasalint" => "Checks for pass []any as any in variadic func(...any).",
-        "asciicheck" => "Checks that identifiers do not contain non-ASCII characters.",
-        "bidichk" => "Checks for dangerous unicode character sequences.",
-        "canonicalheader" => "canonicalheader checks whether net/http.Header uses canonical header",
-        "clickhouselint" => "Detects common mistakes with the ClickHouse native Go driver API.",
-        "copyloopvar" => "Detects unnecessary copies of loop variables (Go 1.22+).",
-        "cyclop" => "Checks function and package cyclomatic complexity.",
-        "decorder" => "Check declaration order and count of types, constants, variables and functions.",
-        "depguard" => "Go linter that checks if package imports are in a list of acceptable packages.",
-        "dogsled" => "Checks assignments with too many blank identifiers.",
-        "dupl" => "Detects duplicate fragments of code.",
-        "dupword" => "Checks for duplicate words in the source code.",
-        "durationcheck" => "Checks for multiplying duration by duration.",
-        "embeddedstructfieldcheck" => "Embedded types should be at the top of the field list of a struct, and there must be an empty line separating embedded fields from regular fields.",
-        "err113" => "Checks the errors handling expressions according to Go 1.13.",
-        "errcheck" => "Checks for unchecked errors.",
-        "errchkjson" => "Checks types passed to json encoding functions and their error handling.",
-        "errname" => "Checks that sentinel errors are prefixed with Err and types with Error.",
-        "errorlint" => "Finds error comparison and type assertion issues with wrapped errors.",
-        "exhaustruct" => "Checks if all structure fields are initialized.",
-        "exhaustruct_v5" => "Checks if all structure fields are initialized.",
-        "exhaustive" => "Check exhaustiveness of enum switch statements.",
-        "exptostd" => "Detects functions from golang.org/x/exp/ that can be replaced by std functions.",
-        "fatcontext" => "Detects nested contexts in loops and function literals.",
-        "bodyclose" => "Checks whether HTTP response body is closed successfully",
-        "sqlclosecheck" => "Checks that sql.Rows, sql.Stmt, sqlx.NamedStmt, pgx.Query are closed",
-        "forbidigo" => "Forbids identifiers",
-        "forcetypeassert" => "Finds forced type assertions that may panic.",
-        "funcorder" => "Checks the order of functions, methods, and constructors.",
-        "funlen" => "Checks for long functions.",
-        "gocheckcompilerdirectives" => "Checks that go compiler directive comments (//go:) are valid.",
-        "gochecknoglobals" => "Checks that no global variables exist in Go code.",
-        "gochecknoinits" => "Checks that no init functions are present in Go code.",
-        "gochecksumtype" => "Run exhaustiveness checks on Go \"sum types\".",
-        "gocognit" => "Computes and checks the cognitive complexity of functions.",
-        "goconst" => "Finds repeated strings that could be replaced by a constant.",
-        "gocritic" => "Provides diagnostics that check for bugs, performance and style issues.",
-        "gocyclo" => "Computes and checks the cyclomatic complexity of functions.",
-        "maintidx" => "Measures the maintainability index of each function.",
-        "godoclint" => "Checks Golang's documentation practice (godoc).",
-        "godot" => "Checks that comments end in a period.",
-        "godox" => "Detects FIXME, TODO and other keywords inside comments.",
-        "gomoddirectives" => "Manage the use of 'replace', 'retract', and 'excludes' directives in go.mod.",
-        "gomodguard" => "Allow and blocklist linter for direct Go module dependencies.",
-        "gomodguard_v2" => "Allow and blocklist linter for direct Go module dependencies.",
-        "goprintffuncname" => "Checks that printf-like functions are named with an f suffix.",
-        "gosec" => "Inspects source code for security problems.",
-        "gosmopolitan" => "Report certain i18n/l10n anti-patterns in your Go codebase.",
-        "goheader" => "Check if file header matches to pattern",
-        "govet" => "Vet examines Go source code and reports suspicious constructs.",
-        "iface" => "Detect the incorrect use of interfaces, helping developers avoid interface pollution.",
-        "interfacebloat" => "A linter that checks the number of methods inside an interface.",
-        "inamedparam" => "Reports interfaces with unnamed method parameters.",
-        "intrange" => "intrange is a linter to find places where for loops could make use of an integer range.",
-        "iotamixing" => "checks if iotas are being used in const blocks with other non-iota declarations",
-        "grouper" => "Analyze expression groups; require grouped/single import/const/var/type decls.",
-        "ireturn" => "Accept Interfaces, Return Concrete Types.",
-        "tagliatelle" => "Checks the struct tags.",
-        "containedctx" => "A linter that detects structs containing a context.Context field.",
-        "nonamedreturns" => "Reports all named returns.",
-        "paralleltest" => "Detects missing usage of t.Parallel() method in your Go test codes.",
-        "testableexamples" => "Checks if examples are testable (have an expected output).",
-        "testpackage" => "linter that makes you use a separate _test package",
-        "tparallel" => "tparallel detects inappropriate usage of t.Parallel() method in your Go test codes",
-        "importas" => "Enforces consistent import aliases.",
-        "ineffassign" => "Detects when assignments to existing variables are not used.",
-        "lll" => "Reports long lines.",
-        "loggercheck" => "Checks key value pairs for common logger libraries (kitlog,klog,logr,slog,zap).",
-        "makezero" => "Finds slice declarations with non-zero initial length and later appends.",
-        "mirror" => "Reports wrong mirror patterns of bytes/strings usage.",
-        "mnd" => "An analyzer to detect magic numbers.",
-        "misspell" => "Finds commonly misspelled English words.",
-        "modernize" => "Suggests simplifications to Go code using modern language and library features.",
-        "musttag" => "Enforce field tags in (un)marshaled structs.",
-        "nakedret" => "Checks that functions with naked returns are not longer than a maximum size.",
-        "nestif" => "Reports deeply nested if statements.",
-        "nilerr" => "Finds code that returns nil even though it checks that error is not nil.",
-        "nilnesserr" => "Reports returning a different nil error after checking err != nil.",
-        "nilnil" => "Checks that there is no simultaneous return of nil error and an invalid value.",
-        "nlreturn" => "Checks for a new line before return and branch statements to increase code clarity.",
-        "noctx" => "Finds HTTP/DB/network calls that should take a context.",
-        "contextcheck" => "Checks whether a function uses a non-inherited context.",
-        "noinlineerr" => "Disallows inline error handling (if err := ...; err != nil {).",
-        "nolintlint" => "Reports unused //nolint directives.",
-        "nosprintfhostport" => "Checks for misuse of Sprintf to construct a host with port in a URL.",
-        "perfsprint" => "Checks that fmt.Sprintf can be replaced with a faster alternative.",
-        "prealloc" => "Finds slice declarations that could potentially be pre-allocated.",
-        "spancheck" => "Checks for mistakes with OpenTelemetry/Census spans.",
-        "wastedassign" => "Finds wasted assignment statements.",
-        "zerologlint" => "Detects the wrong usage of zerolog that a user forgets to dispatch with Send or Msg.",
-        "predeclared" => "Finds code that shadows one of Go's predeclared identifiers.",
-        "promlinter" => "Check Prometheus metrics naming via promlint",
-        "ginkgolinter" => "Enforces standards of using ginkgo and gomega.",
-        "protogetter" => "Reports direct reads from proto message fields when getters should be used.",
-        "reassign" => "Checks that package variables are not reassigned.",
-        "recvcheck" => "Checks for receiver type consistency.",
-        "revive" => "Fast, configurable, extensible, flexible, and beautiful linter for Go. Drop-in replacement of golint.",
-        "sloglint" => "Ensures consistent code style when using log/slog.",
-        "staticcheck" => "Checks for bugs, performance and style issues.",
-        "tagalign" => "Checks that struct tags are well aligned.",
-        "testifylint" => "Checks usage of github.com/stretchr/testify.",
-        "thelper" => "Detects test helpers without t.Helper() call and checks the consistency of test helpers.",
-        "unconvert" => "Remove unnecessary type conversions.",
-        "unparam" => "Reports unused function parameters.",
-        "unqueryvet" => "Detects SELECT * in SQL queries and encourages explicit column selection.",
-        "unused" => "Checks Go code for unused constants, variables, functions and types.",
-        "usestdlibvars" => "Suggests replacing magic literals with stdlib constants.",
-        "usetesting" => "Reports uses of functions with replacements in the testing package.",
-        "varnamelen" => "checks that the length of a variable's name matches its scope",
-        "whitespace" => "Checks for unnecessary newlines at the start and end of blocks.",
-        "rowserrcheck" => "Checks whether Rows.Err is checked",
-        "wrapcheck" => "Checks that errors returned from external packages are wrapped.",
-        "wsl" => "Add or remove empty lines.",
-        "wsl_v5" => "Add or remove empty lines.",
-        _ => "",
-    }
-}
-
-/// Split known linters into enabled / disabled sets for the current selection.
-///
-/// Unknown names in the selection (not yet implemented) are listed under enabled
-/// so `guff linters` still reflects the config; they may not run.
-pub fn partition_linters(selection: &crate::config::LinterSelection) -> (Vec<String>, Vec<String>) {
-    let mut enabled = selection.resolve_names();
-    // `printLinters`: the deprecated ones come last.
-    let order = |a: &String, b: &String| {
-        deprecation(a).is_some().cmp(&deprecation(b).is_some()).then_with(|| a.cmp(b))
-    };
-    enabled.sort_by(order);
-    let enabled_set: std::collections::HashSet<String> = enabled.iter().cloned().collect();
-
-    let mut disabled: Vec<String> = known_linter_names()
-        .into_iter()
-        .filter(|n| !enabled_set.contains(*n))
-        .map(|s| s.to_string())
-        .collect();
-    disabled.sort_by(order);
-
-    (enabled, disabled)
-}
-
-/// Format golangci-lint–style enabled/disabled listing to `out`.
-pub fn format_linters_listing(
-    enabled: &[String],
-    disabled: &[String],
-    out: &mut dyn std::io::Write,
-) -> std::io::Result<()> {
-    let list = |out: &mut dyn std::io::Write, names: &[String]| -> std::io::Result<()> {
-        for name in names {
-            let mark = if deprecation(name).is_some() { " [deprecated]" } else { "" };
-            let desc = linter_description(name);
-            if desc.is_empty() {
-                writeln!(out, "{name}{mark}")?;
-            } else {
-                writeln!(out, "{name}{mark}: {desc}")?;
-            }
-        }
-        Ok(())
-    };
-    writeln!(out, "Enabled by your configuration linters:")?;
-    list(out, enabled)?;
-    writeln!(out, "\nDisabled by your configuration linters:")?;
-    list(out, disabled)?;
-    Ok(())
-}
-
 /// Resolves a list of linter names to analyzers. Unknown names are skipped with
 /// a warning via `on_unknown`.
 pub fn resolve_linters(
@@ -748,6 +565,7 @@ fn is_staticcheck_check_id(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::linter_description;
     use crate::settings::{GovetSettings, LinterSettings, StaticcheckSettings};
 
     #[test]
@@ -935,7 +753,7 @@ mod tests {
         assert_eq!(analyzers.len(), 1);
         assert_eq!(analyzers[0].name, "plug_test_pass");
         assert!(known_linter_names().contains(&"plugtest"));
-        assert_eq!(linter_description("plugtest"), "registry plugin test");
+        assert_eq!(linter_description("plugtest"), "Registry plugin test.");
 
         guff_plugin::clear_instances();
         guff_plugin::clear_manual_factories();

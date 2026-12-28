@@ -3,7 +3,7 @@
 use std::process::Command;
 
 use guff_lint::{
-    format_linters_listing, guff_version, parse_go_duration, partition_linters, version_banner,
+    guff_version, parse_go_duration, version_banner,
     LinterDefault, LinterSelection, DEFAULT_TIMEOUT, GOLANGCI_LINT_COMPAT,
 };
 
@@ -59,46 +59,6 @@ fn cli_version_short() {
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
     assert_eq!(stdout, guff_version());
-}
-
-#[test]
-fn partition_standard_enables_five() {
-    let sel = LinterSelection::default();
-    let (enabled, disabled) = partition_linters(&sel);
-    for name in ["errcheck", "govet", "ineffassign", "staticcheck", "unused"] {
-        assert!(enabled.iter().any(|e| e == name), "missing enabled {name}");
-    }
-    assert!(disabled.iter().any(|d| d == "nolintlint"));
-}
-
-#[test]
-fn partition_none_with_enable() {
-    let sel = LinterSelection {
-        default: LinterDefault::None,
-        enable: vec!["errcheck".into()],
-        disable: vec![],
-        fast_only: false,
-    };
-    let (enabled, disabled) = partition_linters(&sel);
-    assert_eq!(enabled, vec!["errcheck".to_string()]);
-    assert!(disabled.contains(&"govet".to_string()));
-    assert!(disabled.contains(&"staticcheck".to_string()));
-}
-
-#[test]
-fn format_linters_listing_has_sections() {
-    let mut buf = Vec::new();
-    format_linters_listing(
-        &["errcheck".into()],
-        &["govet".into()],
-        &mut buf,
-    )
-    .unwrap();
-    let text = String::from_utf8(buf).unwrap();
-    assert!(text.contains("Enabled by your configuration linters:"));
-    assert!(text.contains("Disabled by your configuration linters:"));
-    assert!(text.contains("errcheck"));
-    assert!(text.contains("govet"));
 }
 
 #[test]
