@@ -175,7 +175,10 @@ impl LinterSelection {
         names.retain(|n| !disable.contains(n.as_str()));
 
         for e in &self.enable {
-            let normalized = normalize_linter_name(e);
+            let normalized = match self.plugin(e) {
+                Some(plugin) => plugin.name.as_str(),
+                None => normalize_linter_name(e),
+            };
             // A linter named in *both* lists stays off. Upstream applies
             // `disable` last, so it wins whichever order the two lists are
             // written in and whatever `default` is — measured against

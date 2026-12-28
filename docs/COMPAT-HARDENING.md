@@ -41745,7 +41745,7 @@ golangci-lint 用のスクリプトが `linters --json`・`formatters`・`config
 - 宣言された plugin は `standard` と `all` に入る。`LoadMode::Syntax` の plugin は `fast` にも入り、`fast-only` でも残る。そのために `guff_plugin::LinterPlugin::load_mode()` を足した（既定は `TypesInfo`。既存の plugin はそのままビルドできる）。syntax の plugin だけの run は、型エラーを報告しない。
 - バイナリに入っていても、宣言していない plugin は存在しない（`enable` に書くと unknown linters、`default: all` にも入らない）。
 - 宣言された plugin は、有効かどうかに関係なく設定の読み込み中に組み立てる。失敗すると `build linters: plugin(x): newPlugin …`／`BuildAnalyzers …` で exit 3。以前は、有効な plugin の失敗が unknown linters になっていた。
-- 組み込みの linter と同名の plugin は、組み込みを置き換える。
+- 組み込みの linter と同名の plugin は、組み込みを置き換える。`vet` のような古い別名の plugin も、`enable` と `//nolint` でその名前のまま扱う。
 - `type` が空か `goplugin` なら Go の `.so` plugin として扱い、exit 3 で拒む。公式の golangci-lint は cgo 無しのビルドなので、同じ文言（`plugin: not implemented`）で必ず拒む。guff は空を `module` と読み、`goplugin` は警告だけで続けていた。それ以外の `type`（`Module` など）は、上流と同じく何も宣言しない。
 - `path` 付きの `type: module` は上流も受け付ける。`CustomLinterSettings.Validate` は拒むように書いてあるが、2.16.0 では呼ばれていない（実測）。
 

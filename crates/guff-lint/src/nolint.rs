@@ -1064,7 +1064,10 @@ fn extract_range(
             unknown.push(UnknownOp::Clear);
             return Some(build(Vec::new()));
         }
-        let canonical = normalize_linter_name(&name).to_string();
+        // A module plugin may be named like an old alias (`vet`).
+        let is_plugin = guff_plugin::instantiated_load_mode(&name).is_some();
+        let canonical =
+            if is_plugin { name } else { normalize_linter_name(&name).to_string() };
         if !is_known_nolint_target(&canonical) {
             unknown.push(UnknownOp::Insert(canonical.clone()));
         }

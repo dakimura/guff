@@ -69,6 +69,9 @@ plugin!(undeclared, "undeclared", LoadMode::Syntax);
 // Named like a linter outside `standard`, one inside, and a formatter.
 plugin!(dogsled, "dogsled", LoadMode::Syntax);
 plugin!(errcheck, "errcheck", LoadMode::TypesInfo);
+// An alias `enable` and `//nolint` rewrite, and a linter without analyzers.
+plugin!(vet, "vet", LoadMode::Syntax);
+plugin!(nolintlint, "nolintlint", LoadMode::Syntax);
 plugin!(gofmt, "gofmt", LoadMode::Syntax);
 
 /// Two analyzers, neither named like the plugin.
@@ -120,6 +123,7 @@ fn main() -> ExitCode {
     declared_plugins_are_standard_linters();
     findings_name_the_analyzer_and_belong_to_the_plugin();
     a_plugin_replaces_the_linter_it_is_named_like();
+    nolint_knows_the_declared_plugins();
     names_and_types_are_read_as_viper_leaves_them();
     what_cannot_be_built_ends_the_process();
     settings_reach_the_plugin_in_lower_case();
@@ -243,6 +247,9 @@ fn a_plugin_replaces_the_linter_it_is_named_like() {
     assert_eq!(Module::new(&format!("  default: fast\n{errcheck}")).ran(&[]), "");
     let dogsled = custom(&["dogsled: {type: module}"]);
     assert_eq!(Module::new(&dogsled).ran(&[]), "dogsled! errcheck");
+    let vet = custom(&["vet: {type: module}"]);
+    assert_eq!(Module::new(&format!("  default: none\n  enable: [vet]\n{vet}")).ran(&[]), "vet!");
+    assert_eq!(Module::new(&custom(&["nolintlint: {type: module}"])).ran(&[]), "errcheck nolintlint!");
     // A formatter's name is not selected by any group.
     assert_eq!(Module::new(&custom(&["gofmt: {type: module}"])).ran(&[]), "errcheck");
 }
@@ -255,6 +262,21 @@ fn findings_name_the_analyzer_and_belong_to_the_plugin() {
     assert_eq!(findings, [multi("first: hello"), multi("second: hello")]);
     let excluded = format!("{linters}  exclusions: {{rules: [{{linters: [multi], text: '^first: '}}]}}\n");
     assert_eq!(Module::new(&excluded).findings(&[]), [multi("second: hello")]);
+}
+
+fn nolint_knows_the_declared_plugins() {
+    let entries = custom(&[SYN, "vet: {type: module}"]);
+    let linters = format!("  default: none\n  enable: [syn, vet, nolintlint]\n{entries}");
+    let run = |directive: &str| {
+        let module = Module::with_source(&linters, &format!("//nolint:{directive} // why\npackage m\n"));
+        let (_, _, stderr) = module.guff(&["run", "--no-cache"]);
+        (module.ran(&[]), stderr.lines().find(|l| l.contains("unknown linters")).map(str::to_string))
+    };
+    assert_eq!(run("syn,vet"), (String::new(), None));
+    assert_eq!(run("vet"), ("syn!".into(), None));
+    let (ran, warning) = run("syn,undeclared");
+    assert_eq!(ran, "vet!");
+    assert!(warning.is_some_and(|w| w.ends_with("undeclared")));
 }
 
 fn names_and_types_are_read_as_viper_leaves_them() {

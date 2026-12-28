@@ -101,6 +101,10 @@ pub fn analyzers_for_linter_with_settings(
 ) -> Option<Vec<&'static Analyzer>> {
     // A module plugin the config declares takes the name, also from a built-in
     // linter: `Manager.build` stores both under it, and the plugin comes last.
+    // Once it is built, callers without the settings (`//nolint`) see it too.
+    if let Some(analyzers) = guff_plugin::instantiated_analyzers(name) {
+        return Some(analyzers);
+    }
     if let Some(cfg) = settings.custom.get(name).filter(|cfg| cfg.is_module()) {
         return match guff_plugin::instantiate_with_description(name, &cfg.settings, &cfg.description) {
             Ok(analyzers) => Some(analyzers),

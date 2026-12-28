@@ -880,12 +880,14 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
     // nolintlint enables no analyzer of its own: it reports on the `//nolint`
     // comments, which the issue filter is already parsing.
     // `settings.nolintlint.allow-unused` rides along inside the style.
-    let nolintlint_enabled = linter_names.iter().any(|n| n == NOLINTLINT_NAME);
+    let is_plugin = |name: &str| selection.plugins.iter().any(|p| p.name == name);
+    let nolintlint_enabled =
+        linter_names.iter().any(|n| n == NOLINTLINT_NAME) && !is_plugin(NOLINTLINT_NAME);
 
     let mut unknown = Vec::new();
     let real: Vec<String> = linter_names
         .iter()
-        .filter(|n| !is_meta_linter(n))
+        .filter(|n| !is_meta_linter(n) || is_plugin(n))
         .cloned()
         .collect();
     let analyzers = resolve_linters_with_settings(&real, settings, &mut |n| unknown.push(n.to_string()));
