@@ -552,7 +552,7 @@ A〜G に分解し、各タスク（R番号）に「目的 / なぜ必要 / ど�
   - ~~**R25.2 残・隔離済み非致命 panic**~~ — `int64(x)` 等の明示型変換未対応（`expr.rs` ident TypeName）と `as_signature` が Named を解けない件、MethodVal 誤タグ時の `recv_type` panic を修正。`./tsdb/...` は prometheus `.golangci.yml` 下で panic 0・完走を確認。
   - **hybrid peak RSS** — 依存 AST 早期破棄で full ~13.4 GiB→~10.7 GiB。さらなる削減は未着手。
 - **計測**: `GUFF_DEBUG_CACHE=1` で phase 別時間 + per-analyzer 集計（`report_analyzer_timing`）+ slow buildir(>1s) pkg。`=2` でサブ phase の内訳（§9.3.1）。RSS は `/usr/bin/time -l`。base 溢れの切り分けは `position.rs::add_file` に一時プローブ（`next_base > u32::MAX` で eprintln）。
-- **回帰ゲート（ローカル）**: `regress/` — prometheus 本体の `.golangci.yml` で guff の wall / peak RSS と golangci-lint との finding-set 差分を比較し、悪化時のみ FAIL（絶対一致は不要）。`tsdb`（既定）と `full`（`./...`）の 2 プロファイル。`./regress/run.sh` / `--profile full` / `--update-baseline`。詳細は [`regress/README.md`](../regress/README.md)。
+- **回帰ゲート（ローカル）**: `regress/` — prometheus 本体の `.golangci.yml` で guff の wall / peak RSS と golangci-lint との finding-set 差分を比較し、悪化時のみ FAIL（絶対一致は不要）。guff は 2 回続けて走らせ、1 回目は捨てる（休止直後の 1 回はファイルの読み直しで揺れる。2026-12-29）。`tsdb`（既定）と `full`（`./...`）の 2 プロファイル。`./regress/run.sh` / `--profile full` / `--update-baseline`。詳細は [`regress/README.md`](../regress/README.md)。
 - **完了（2026-07-20）— 決定性 + hybrid seed AST 早期破棄**: govet `unreachable` 報告順の pos ソート；ineffassign multi-var の `(pos, name)` ソート；`import_package` の `sources.remove`。`full` peak **~13.4 GiB→~10.7 GiB**。
 - **テスト**: `cargo test --workspace`（green）+ `-j 1` / `RAYON_NUM_THREADS=1` diff で 3 モード一致確認。
 
