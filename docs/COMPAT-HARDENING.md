@@ -41650,3 +41650,14 @@ guff も同じバッファを作って比べる（`overwritten`）。`fmt` と `
 残り (1): `vendor/` と module cache のパッケージは、従来どおりコンパイルできるものとして検査しない（毎回の本体検査が要るため）。`modules.txt` の版より新しい構文を使う形は見逃す。
 残り (2): go1.14 未満の埋め込みメソッドの重複と、go1.13 未満で暗黙に繰り返される定数式の 2 行目以降は報告しない。go1.18 未満の `interface{ (int) | string }` は列が 1 つ左にずれる。go1.18 未満で map のキーに `comparable` でない型引数を使う形は、続けて出る `invalid map key type` を落とす。
 残り (3): 型エラーの文言の関数リテラルが `(func() literal)` になる（コンパイラは `func() {}`。以前から）。
+
+### 2026-12-28 — goimports: 見つからない package をツリーの中で探す（V9-134）
+
+速度のための変更（`docs/PERF_TASKS_V9.md` §V9-134）だが、`goimports` の無い環境では指摘も変わる。どのモジュールにも無い import パス（`dagger/my-module/internal/dagger`）を持つファイルと、未解決の参照が残るファイルは、これまで外部に任せ、外部が無ければ足りない import を足さなかった。上流は module cache・GOROOT・ツリーを走査して足す。
+
+- **自前で答える範囲**: ツリー内の候補が、module cache と GOROOT のどの候補よりも厳密に近く、ツリー内で他に前に立ちうる候補が無いときだけ。それ以外（入れ子のモジュール・名前の違う近い候補・symlink・`example.com/m` に対する `example.com/mx` が module cache にある、など）は外部に任せる。
+- **測定**: dagger で自前になった 152 本は、x/tools v0.53.0 の `imports.Process` と全部バイト一致。corpus の他の 126 repo は main と同じ出力。
+- **独立レビューで見つけて直した形**: `findPackage` の文字列の前方一致で、module cache の `example.com/mx/y` がツリーの `/m/x/y` に付け替えられ、同じ距離でより短い import パスになる。module cache にそういうモジュールがあれば外部に任せる。
+- **テスト**: `crates/guff-fmt/src/native/goimports/search.rs` の単体テスト（上流で測った 11 形、`matchesPath`・`CanUse`・前方一致の判定）。
+
+残り: 入れ子のモジュール（build list に無い）の package と、ツリー外の候補が要る形（argo-cd の dot import など）は外部に任せたまま。build 制約の release タグは PATH の `go` から取る（上流は golangci-lint を建てた Go）。

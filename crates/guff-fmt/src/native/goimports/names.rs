@@ -18,20 +18,23 @@ use guff_build::ModFile;
 /// tree although the build may use another version of them; the name is hardly
 /// going to differ.
 pub(super) struct ModuleNames {
-    root: PathBuf,
-    path: String,
-    deps: Vec<Dependency>,
-    ctx: guff_build::Context,
+    pub(super) root: PathBuf,
+    pub(super) path: String,
+    pub(super) deps: Vec<Dependency>,
+    pub(super) ctx: guff_build::Context,
+    /// The paths of all the modules that the build list may hold, when go.mod
+    /// and go.sum tell them: see [`module_paths`].
+    pub(super) modules: Option<Vec<String>>,
 }
 
 /// Where the packages below an import path are.
 pub(crate) struct Dependency {
     /// Empty for the vendor directory.
-    path: String,
-    dir: PathBuf,
+    pub(super) path: String,
+    pub(super) dir: PathBuf,
     /// A `replace` with a directory. A module nested in it is none of its
     /// packages; the module cache holds no nested modules.
-    local: bool,
+    pub(super) local: bool,
 }
 
 impl Dependency {
@@ -49,7 +52,23 @@ impl ModuleNames {
         let root = guff_build::find_module_root(dir)?;
         let path = guff_build::parse_mod_file(&root.join("go.mod")).ok()?.module_path;
         let deps = if working { dependencies(&root) } else { Vec::new() };
-        Some(Self { root, path, deps, ctx: guff_build::default_context() })
+        let modules = if working { module_paths(&root, &path) } else { None };
+        Some(Self { root, path, deps, ctx: guff_build::default_context(), modules })
+    }
+
+    /// Whether no module of the build list can hold `import_path`, so that
+    /// upstream's `findPackage` finds nothing and the name is the one the path
+    /// suggests.
+    ///
+    /// `findPackage` goes by `strings.HasPrefix` of the module path. Where the
+    /// first element of the import path has no dot, only a module whose path
+    /// has none either can be a prefix, and such a module is in the build list
+    /// only as the main module or by a `replace` of go.mod: one that the go
+    /// command would have to download is refused.
+    pub(super) fn no_module_provides(&self, import_path: &str) -> bool {
+        let Some(modules) = &self.modules else { return false };
+        let first = import_path.split('/').next().unwrap_or("");
+        !first.contains('.') && !modules.iter().any(|m| import_path.starts_with(m.as_str()))
     }
 
     pub(super) fn name_of(&self, import_path: &str) -> Option<String> {
@@ -244,6 +263,39 @@ fn dependencies_in(root: &Path, cache: &Path) -> Option<Vec<Dependency>> {
     Some(deps)
 }
 
+/// The main module, what go.mod requires and replaces, and every module that
+/// go.sum knows of: a superset of the build list. `None` where go.mod is
+/// spelled in a way the parser does not read, where a workspace or the vendor
+/// directory decides instead, or where a directory replaces a module that go.mod
+/// does not require (it may be in the build list all the same, and its
+/// directory is then searched).
+fn module_paths(root: &Path, main: &str) -> Option<Vec<String>> {
+    if crate::context::go_work(root).is_some() || root.join("vendor").is_dir() {
+        return None;
+    }
+    let text = std::fs::read_to_string(root.join("go.mod")).ok()?;
+    let unread = |line: &str| {
+        let line = line.split("//").next().unwrap_or("").trim_start();
+        line.contains(['"', '`']) || line.starts_with("replace\t") || line.starts_with("require\t")
+    };
+    if text.lines().any(unread) {
+        return None;
+    }
+    let go_mod = guff_build::parse_mod_contents(&text).ok()?;
+    let required = |path: &str| go_mod.requires.iter().any(|r| r.path == path);
+    if go_mod.replaces.iter().any(|r| r.new_version.is_empty() && !required(&r.old_path)) {
+        return None;
+    }
+    let mut paths = vec![main.to_string()];
+    paths.extend(go_mod.requires.iter().map(|r| r.path.clone()));
+    paths.extend(go_mod.replaces.iter().flat_map(|r| [r.old_path.clone(), r.new_path.clone()]));
+    let sums = std::fs::read_to_string(root.join("go.sum")).unwrap_or_default();
+    paths.extend(sums.lines().filter_map(|line| line.split_whitespace().next()).map(str::to_string));
+    paths.sort();
+    paths.dedup();
+    Some(paths)
+}
+
 fn replacement<'a>(go_mod: &'a ModFile, path: &str, version: &str) -> Option<&'a guff_build::Replace> {
     let find = |version: &str| {
         go_mod.replaces.iter().find(|r| r.old_path == path && r.old_version == version)
@@ -335,7 +387,8 @@ require (
             self.write("m/go.mod", &format!("module example.com/m\n{go_mod}"));
             let root = self.root().join("m");
             let deps = dependencies_in(&root, &self.root().join("mod")).unwrap_or_default();
-            ModuleNames { root, path: "example.com/m".into(), deps, ctx: guff_build::default_context() }
+            let modules = module_paths(&root, "example.com/m");
+            ModuleNames { root, path: "example.com/m".into(), deps, ctx: guff_build::default_context(), modules }
         }
 
         fn name(&self, go_mod: &str, import: &str) -> Option<String> {

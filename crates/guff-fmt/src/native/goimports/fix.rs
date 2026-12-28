@@ -1,13 +1,15 @@
 //! Import fix pass — port of `golang.org/x/tools/internal/imports` getFixes
 //! (delete unused + sibling/stdlib add). Packages that nothing imports yet are
-//! not searched for; the real names of imported ones are read from the file's
-//! own module and the modules that its go.mod requires.
+//! searched for only in the tree, where that settles it ([`search`]); the real
+//! names of imported ones are read from the file's own module and the modules
+//! that its go.mod requires.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use super::names::{self, ModuleNames};
+use super::search;
 use crate::context::Basis;
 use guff::ast::{ast_is_exported, Decl, Expr, File, Spec, ValueSpec};
 use guff::format::FormatError as AstFormatError;
@@ -118,7 +120,7 @@ pub(crate) fn get_fixes(
     let (fixes, basis) = match guess {
         Some(fixes) if !deletes(&fixes) => (Some(fixes), Basis::Package),
         guess => {
-            let named = fix_with_real_names(file, &src_dir, p.other_files, alone)?;
+            let named = fix_with_real_names(file, filename, &src_dir, p.other_files, alone)?;
             (named.or(guess.filter(|_| alone)), Basis::Module)
         }
     };
@@ -142,6 +144,7 @@ pub(crate) fn get_fixes(
 /// upstream knows its name and might prefer it.
 fn fix_with_real_names(
     file: &File,
+    filename: &str,
     src_dir: &Path,
     other_files: Vec<File>,
     alone: bool,
@@ -161,7 +164,10 @@ fn fix_with_real_names(
             }
         }
     }
-    let unknown = |i: &ImportInfo| guessed(i) && !p.real_names.contains_key(&i.import_path);
+    // Upstream finds no package for a path that no module can hold, and then
+    // goes by the name the path suggests, as here.
+    let nowhere = |i: &ImportInfo| names.as_ref().is_some_and(|n| n.no_module_provides(&i.import_path));
+    let unknown = |i: &ImportInfo| guessed(i) && !p.real_names.contains_key(&i.import_path) && !nowhere(i);
     let own_unknown = collect_imports(file).iter().any(unknown);
     if !alone && own_unknown {
         return Ok(None);
@@ -179,6 +185,18 @@ fn fix_with_real_names(
             p.last_try = working && sure && p.only_c_is_missing();
             match p.fix() {
                 Some(fixes) => fixes,
+                // Then upstream searches everywhere for what is still missing.
+                None if working && !own_unknown && !sibling_unknown => {
+                    let Some(names) = names.as_ref() else { return Ok(None) };
+                    if !p.add_tree_candidates(names, filename) {
+                        return Ok(None);
+                    }
+                    p.last_try = true;
+                    match p.fix() {
+                        Some(fixes) => fixes,
+                        None => return Ok(None),
+                    }
+                }
                 None => return Ok(None),
             }
         }
@@ -551,6 +569,27 @@ impl<'a> Pass<'a> {
                 }
             }
         }
+    }
+
+    /// `addExternalCandidates` for the names that are still missing, where
+    /// [`search::find_in_tree`] is sure of them all.
+    fn add_tree_candidates(&mut self, names: &ModuleNames, filename: &str) -> bool {
+        let all: Vec<&str> = self.missing_refs.keys().map(String::as_str).collect();
+        let wanted: Vec<(String, BTreeSet<String>)> = self
+            .missing_refs
+            .iter()
+            .filter(|(left, rights)| self.find_missing_import(left, rights).is_none())
+            .map(|(left, rights)| (left.clone(), rights.clone()))
+            .collect();
+        let Some(found) = search::find_in_tree(names, filename, &self.f.name.name, &all, &wanted) else {
+            return false;
+        };
+        for found in found {
+            let imp = ImportInfo { name: String::new(), import_path: found.import_path };
+            self.real_names.insert(imp.import_path.clone(), found.name.clone());
+            self.add_candidate(imp, PackageInfo { name: found.name, exports: found.symbols.into_iter().collect() });
+        }
+        true
     }
 
     fn add_candidate(&mut self, imp: ImportInfo, pkg: PackageInfo) {
