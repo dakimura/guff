@@ -1,0 +1,3 @@
+4:23: implicitly instantiated function in assignment requires go1.21 or later
+5:29: partially instantiated function in assignment requires go1.21 or later
+6:33: implicitly instantiated function in assignment requires go1.21 or later

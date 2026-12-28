@@ -1,0 +1,4 @@
+2:19: binary literal requires go1.13 or later
+3:33: binary literal requires go1.13 or later
+3:65: 0o/0O-style octal literal requires go1.13 or later
+3:87: binary literal requires go1.13 or later

@@ -362,6 +362,11 @@ impl Checker {
                     ),
                 );
             }
+            self.verify_versionf(
+                base.pos().0 as u32,
+                &crate::version::go1_18(),
+                "type instantiation",
+            );
         }
 
         self.check_single_recv_name(field);

@@ -50,6 +50,10 @@ pub struct Resolver<'a> {
     unlisted_vendored: bool,
     /// Directories below a local module's root, by whether they hold a `go.mod`.
     has_go_mod: RefCell<FxHashMap<PathBuf, bool>>,
+    /// The `go` line of the one main module; `None` in a workspace.
+    main_go: Option<&'a str>,
+    /// [`Self::local_go_version`]'s answers, by module directory.
+    local_go: RefCell<FxHashMap<PathBuf, String>>,
     rejected: RefCell<FxHashSet<Rejected>>,
     /// Indexed by `from_standard`: GOROOT's importers see `GOROOT/src/vendor`.
     /// Failures are not kept; nearly all of them end the listing.
@@ -103,6 +107,11 @@ impl<'a> Resolver<'a> {
                 .modules
                 .iter()
                 .any(|m| go_version_less(m.mod_file.go_version.as_deref().unwrap_or("1.16"), "1.23")),
+            main_go: match &workspace.modules[..] {
+                [main] if !workspace.root.join("go.work").is_file() => main.mod_file.go_version.as_deref(),
+                _ => None,
+            },
+            local_go: Default::default(),
             rejected: Default::default(),
             has_go_mod: Default::default(),
             resolved: Default::default(),
@@ -284,22 +293,64 @@ impl<'a> Resolver<'a> {
             Some((r, _)) => (self.cached_module(&r.new_path, &r.new_version)?, r.new_version.as_str(), false),
             None => (self.cached_module(mod_path, version)?, version, false),
         };
-        Ok(self.dir_in_module(import_path, mod_path, &mod_dir, is_local).map(|dir| {
-            (
-                dir,
-                ResolvedModule {
-                    path: mod_path.to_string(),
-                    version: version.to_string(),
-                    go_mod: mod_dir.join("go.mod"),
-                    dir: mod_dir,
-                    main: false,
-                    indirect,
-                    go_version: String::new(),
-                    standard: false,
-                    pkg_id: import_path.to_string(),
-                },
-            )
-        }))
+        let Some(dir) = self.dir_in_module(import_path, mod_path, &mod_dir, is_local) else {
+            return Ok(None);
+        };
+        // Only a local module's is read: its packages are the ones checked for
+        // whether they compile (`in_local_module`), and nothing else asks.
+        let go_version = if is_local { self.local_go_version(&mod_dir)? } else { String::new() };
+        Ok(Some((
+            dir,
+            ResolvedModule {
+                path: mod_path.to_string(),
+                version: version.to_string(),
+                go_mod: mod_dir.join("go.mod"),
+                dir: mod_dir,
+                main: false,
+                indirect,
+                go_version,
+                standard: false,
+                pkg_id: import_path.to_string(),
+            },
+        )))
+    }
+
+    /// The `go` line of the module a `replace` keeps in `mod_dir`, empty when
+    /// it has none.
+    ///
+    /// Bails where `go list` has an error to word: no `go.mod`, a version it
+    /// does not take, one the main module would have to be raised to.
+    fn local_go_version(&self, mod_dir: &Path) -> Result<String, Bail> {
+        if let Some(known) = self.local_go.borrow().get(mod_dir) {
+            return Ok(known.clone());
+        }
+        let go_mod = mod_dir.join("go.mod");
+        let text = std::fs::read_to_string(&go_mod)
+            .map_err(|e| Bail::new(BailReason::Io, format!("{}: {e}", go_mod.display())))?;
+        let version = go_line(&text).map_err(|line| {
+            Bail::new(BailReason::Io, format!("{}: `{line}` is `go list`'s to read", go_mod.display()))
+        })?;
+        // From go1.21 on the line is a requirement: on the main module's, which
+        // has to be as high, and in a workspace on the toolchain itself.
+        if guff_gover::compare(&version, "1.21") >= 0 {
+            let toolchain = self.main_go.is_none().then(|| self.toolchain_version()).flatten();
+            let highest = self.main_go.or(toolchain.as_deref());
+            if highest.is_none_or(|highest| guff_gover::compare(&version, highest) > 0) {
+                return Err(Bail::new(
+                    BailReason::Io,
+                    format!("{} requires go {version}", go_mod.display()),
+                ));
+            }
+        }
+        self.local_go.borrow_mut().insert(mod_dir.to_path_buf(), version.clone());
+        Ok(version)
+    }
+
+    /// The version of the Go in GOROOT, off its `VERSION` file.
+    fn toolchain_version(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.goroot.join("VERSION")).ok()?;
+        let version = text.lines().next()?.trim().strip_prefix("go")?;
+        guff_gover::is_valid(version).then(|| version.to_string())
     }
 
     /// The directory a module was extracted to. One that was not is `go list`'s
@@ -338,6 +389,25 @@ impl<'a> Resolver<'a> {
         self.has_go_mod.borrow_mut().insert(dir.to_path_buf(), has);
         has
     }
+}
+
+/// The version of `go.mod`'s `go` line, empty without one. `Err` holds a line
+/// that is repeated or whose version is not spelled the way `x/mod` takes it.
+fn go_line(text: &str) -> Result<String, &str> {
+    let mut version = String::new();
+    for line in text.lines() {
+        let mut words = line.split("//").next().unwrap_or("").split_whitespace();
+        if words.next() != Some("go") {
+            continue;
+        }
+        match (words.next(), words.next()) {
+            (Some(v), None) if version.is_empty() && v.contains('.') && guff_gover::is_valid(v) => {
+                version = v.to_string();
+            }
+            _ => return Err(line.trim()),
+        }
+    }
+    Ok(version)
 }
 
 /// ImportPath stays the module path; Dir is under vendor/. Module.Dir/GoMod are
@@ -469,7 +539,7 @@ fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
 
 #[cfg(test)]
 mod tests {
-    use super::version_cmp;
+    use super::{go_line, version_cmp};
 
     #[test]
     fn versions_are_ordered_like_semver() {
@@ -496,5 +566,21 @@ mod tests {
             }
         }
         assert!(version_cmp("v2.0.0+incompatible", "v2.0.0").is_eq());
+    }
+
+    /// Which of these `go list` takes was measured with go1.27.5.
+    #[test]
+    fn go_line_is_read_or_left_to_go_list() {
+        for (text, want) in [
+            ("module x\n\ngo 1.20\n", "1.20"),
+            ("module x\r\n\r\ngo 1.20.3\r\n", "1.20.3"),
+            ("module x\n\ngo\t1.21rc1 // why\n", "1.21rc1"),
+            ("module x\n// go 1.20\ntoolchain go1.27.5\n", ""),
+        ] {
+            assert_eq!(go_line(text).as_deref(), Ok(want), "{text:?}");
+        }
+        for text in ["go abc", "go 1", "go \"1.20\"", "go v1.20", "go 1.020", "go 1.20.x", "go (\n\t1.20\n)", "go 1.20\ngo 1.21"] {
+            assert!(go_line(text).is_err(), "{text:?}");
+        }
     }
 }

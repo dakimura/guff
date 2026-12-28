@@ -45,6 +45,8 @@ fn found(root: &Path, dir: &str, import: &str) -> Result<String, BailReason> {
 }
 
 const P: &str = "package p\n";
+const D: &str = "module ex.com/d\n";
+const Y: &str = "module ex.com/y\n";
 
 /// The module `ex/x` at `main`, whose only package imports `import`. `ex/x/api`
 /// v1.0.0, `ex/y` v1.0.0 and `ex/y/in` v1.0.0 and v1.1.0 are in the cache.
@@ -137,8 +139,16 @@ fn an_import_is_looked_for_in_every_module_that_could_hold_it() {
             "two replaces",
             "require ex.com/y v1.0.0\nreplace ex.com/y => ../any\nreplace ex.com/y v1.0.0 => ../this",
             "ex.com/y",
-            &[("any/a.go", P), ("this/a.go", P)],
+            &[("any/go.mod", Y), ("any/a.go", P), ("this/go.mod", Y), ("this/a.go", P)],
             ok("this ex.com/y"),
+        ),
+        // `go list` reads the `go.mod` of the directory, and fails without one.
+        (
+            "replaced by no module",
+            "require ex.com/y v1.0.0\nreplace ex.com/y => ../y",
+            "ex.com/y",
+            &[("y/a.go", P)],
+            Err(BailReason::Io),
         ),
     ] {
         let root = module(go_mod, import, more);
@@ -179,6 +189,7 @@ fn a_workspace_selects_and_replaces_for_all_its_modules() {
             ("a/a.go", "package a\n\nimport _ \"ex.com/d\"\n"),
             ("b/go.mod", &go_mod("b", b)),
             ("b/b.go", "package b\n\nimport _ \"ex.com/d\"\n"),
+            ("d/go.mod", D),
             ("d/a.go", P),
             ("cache/ex.com/d@v1.0.0/a.go", P),
             ("cache/ex.com/d@v1.0.0-rc.1/a.go", P),
@@ -223,7 +234,9 @@ fn which_modules_replace_a_workspace_uses() {
             ("a/a.go", "package a\n\nimport _ \"ex.com/d\"\n"),
             ("b/go.mod", &go_mod("b", b)),
             ("b/b.go", "package b\n"),
+            ("d1/go.mod", D),
             ("d1/a.go", P),
+            ("d2/go.mod", D),
             ("d2/a.go", P),
         ]);
         assert_eq!(found(&root, "a", "ex.com/d"), want, "{what}");
@@ -345,7 +358,9 @@ fn what_is_left_to_go_list() {
             ("a/a.go", "package a\n\nimport _ \"ex.com/d\"\n"),
             ("b/go.mod", &go_mod("b", b)),
             ("b/b.go", "package b\n"),
+            ("d1/go.mod", D),
             ("d1/a.go", P),
+            ("d2/go.mod", D),
             ("d2/a.go", P),
             ("vendor/modules.txt", modules_txt),
         ]);

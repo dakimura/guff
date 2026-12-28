@@ -1,0 +1,3 @@
+2:19: embedding interface element ~int | ~string requires go1.18 or later
+3:19: embedding non-interface type int requires go1.18 or later
+4:19: embedding interface element ~int requires go1.18 or later

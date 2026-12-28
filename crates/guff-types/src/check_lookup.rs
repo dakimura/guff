@@ -460,7 +460,7 @@ fn implements_impl(
         if constraint {
             let mut seen2 = HashSet::default();
             if comparable_type(types, oarena, parena, v, true, &mut seen2).is_ok() {
-                // DEFERRED: go1.20 version gate — treated as satisfied.
+                // Needs go1.20, which `Checker::verify_targs` checks.
                 return Ok(());
             }
         }

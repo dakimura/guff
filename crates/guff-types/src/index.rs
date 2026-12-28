@@ -353,6 +353,11 @@ impl Checker {
                 // then read `p.Apply` as a bare identifier, `p` had no
                 // referrers, and SA4006 called it dead: grafana/tempo's
                 // `modules/frontend/pipeline/pipeline.go:152`.
+                self.verify_versionf(
+                    crate::util::start_pos(ex).0 as u32,
+                    &crate::version::go1_18(),
+                    "type instantiation",
+                );
                 let t = self.instantiated_type(ex, indices, ex.pos().0 as u32);
                 // go/types evaluates `e.orig` with `varType`: an instance of a
                 // generic constraint interface is rejected here too.

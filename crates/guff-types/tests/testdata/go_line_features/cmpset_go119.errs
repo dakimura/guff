@@ -1,0 +1,4 @@
+3:11: interface{} to satisfy comparable requires go1.20 or later
+6:11: st to satisfy comparable requires go1.20 or later
+8:20: error to satisfy comparable requires go1.20 or later
+9:37: cannot use type interface{comparable} outside a type constraint: interface is (or embeds) comparable

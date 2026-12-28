@@ -140,7 +140,10 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // v16: an import is looked for in every module that could hold it, and not in
 // a directory below another `go.mod`: a v15 graph has `x/api` in the module
 // `x`, read from `./api` even where the `go.mod` requires a published one.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v16";
+//
+// v17: a module replaced by a local directory carries the `go` line of its
+// `go.mod`; a v16 graph has it empty, which now reads as go1.16.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v17";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

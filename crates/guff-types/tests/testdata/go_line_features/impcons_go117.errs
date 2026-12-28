@@ -1,0 +1,4 @@
+3:8: using type constraint cmp.Ordered requires go1.18 or later
+4:10: using type constraint cmp.Ordered requires go1.18 or later
+5:19: embedding constraint interface cmp.Ordered requires go1.18 or later
+6:8: type parameter requires go1.18 or later

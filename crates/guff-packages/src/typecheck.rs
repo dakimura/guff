@@ -19,7 +19,7 @@ use guff_types::sizes_for;
 use guff_types::{Checker, ExportSeed, WorkerOverlays};
 
 use crate::load_mode::LoadMode;
-use crate::package::{Error, ErrorKind, Package, TypecheckArtifacts};
+use crate::package::{Error, ErrorKind, Module, Package, TypecheckArtifacts};
 
 /// Sub-phase accounting inside [`typecheck_package_with_seed`], summed across
 /// rayon workers (so the totals are CPU, not wall — `PERF_TASKS.md` §1.6).
@@ -696,6 +696,10 @@ fn root_go_version(pkg: &Package, env: &TypecheckEnv) -> String {
     }
 }
 
+/// What cmd/go compiles a module without a `go` line as
+/// (`gover.DefaultGoModVersion`).
+const DEFAULT_GO_MOD_VERSION: &str = "1.16";
+
 pub fn typecheck_package_with_seed(
     pkg: &mut Package,
     fset: &Arc<FileSet>,
@@ -718,6 +722,23 @@ pub fn typecheck_package_with_seed(
             pkg.fset = Some(FileSet::new());
         }
         return;
+    }
+
+    // Without a `go` line the compiler and golangci-lint's own type check read
+    // the package as different versions. The compiler runs first, and what it
+    // refuses is never type-checked.
+    if env.compile_errors {
+        let undeclared = pkg.module.as_ref().filter(|m| m.go_version.trim().is_empty());
+        if let Some(module) = undeclared {
+            let mut compiled = pkg.clone();
+            compiled.module = Some(Module { go_version: DEFAULT_GO_MOD_VERSION.to_string(), ..module.clone() });
+            typecheck_package_with_seed(&mut compiled, fset, export_paths, dep_graph, sizes, env, mode, seed);
+            if compiled.ill_typed {
+                compiled.module = pkg.module.take();
+                *pkg = compiled;
+                return;
+            }
+        }
     }
 
     let acct = crate::debug::detailed();

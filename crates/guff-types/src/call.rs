@@ -39,6 +39,7 @@ use crate::signature::new_signature_type;
 use crate::slice::slice_elem;
 use crate::tuple::{new_tuple, tuple_at, tuple_len};
 use crate::under::type_errorf;
+use crate::version::{go1_18, go1_21};
 
 impl Checker {
     /// Type-check a call expression `fun(args...)`, recording the result in `x`.
@@ -450,7 +451,8 @@ impl Checker {
     /// arguments that were written are returned and `x` keeps its generic
     /// signature, so [`Checker::arguments`] can hand them and the argument
     /// types to one `infer`. The returned vector is empty in every other case
-    /// (fully instantiated, invalid, or `infer` true).
+    /// (fully instantiated, invalid, or `infer` true). `at_inst` is where a
+    /// version error goes: the `[`, or `x` when there is none.
     ///
     /// **Deferred**: inference from an assignment target (Go's `target`
     /// machinery, `var f func(int) = g` for generic `g`) — with `infer` true
@@ -462,10 +464,11 @@ impl Checker {
         base: &Expr,
         index_exprs: &[Expr],
         pos: u32,
+        at_inst: u32,
         infer: bool,
         t: Option<crate::expr::Target>,
     ) -> Vec<TypeId> {
-        self.func_inst_at(x, base, index_exprs, pos, infer, t, false)
+        self.func_inst_at(x, base, index_exprs, pos, at_inst, infer, t, false)
     }
 
     /// [`Checker::func_inst`] for the callee of a call (`f[A, B, C](x)`).
@@ -482,7 +485,7 @@ impl Checker {
         index_exprs: &[Expr],
         pos: u32,
     ) -> Vec<TypeId> {
-        self.func_inst_at(x, base, index_exprs, pos, false, None, true)
+        self.func_inst_at(x, base, index_exprs, pos, pos, false, None, true)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -492,11 +495,14 @@ impl Checker {
         base: &Expr,
         index_exprs: &[Expr],
         pos: u32,
+        at_inst: u32,
         infer: bool,
         t: Option<crate::expr::Target>,
         call_position: bool,
     ) -> Vec<TypeId> {
-        // Go: verifyVersionf(go1_18, "function instantiation") — gate deferred.
+        // The callee of a call checks its version when the list of type
+        // arguments is complete; `arguments` does for one that is not.
+        let version_ok = call_position || self.verify_versionf(at_inst, &go1_18(), "function instantiation");
 
         // A function value's type is a Signature directly.
         let sig = x.typ.unwrap_or_else(|| self.invalid_type());
@@ -564,10 +570,14 @@ impl Checker {
             let mut synth_params: Option<TypeId> = None;
             if let Some(tg) = t {
                 if !tparams.is_empty() {
-                    // DEFERRED: the go1.21 version error upstream reports here
-                    // ("implicitly instantiated function in assignment") for
-                    // code that asks for an older language version — reporting
-                    // it would be a new diagnostic, not a new acceptance.
+                    if version_ok {
+                        let how = if index_exprs.is_empty() { "implicitly" } else { "partially" };
+                        self.verify_versionf(
+                            at_inst,
+                            &go1_21(),
+                            format!("{how} instantiated function in assignment"),
+                        );
+                    }
                     let gsig = new_signature_type(
                         &mut self.types,
                         None,
@@ -651,6 +661,9 @@ impl Checker {
         }
 
         // got == want: verify constraints (soft error) and instantiate.
+        if call_position && want > 0 {
+            self.verify_versionf(crate::util::start_pos(base).0 as u32, &go1_18(), "function instantiation");
+        }
         self.instantiate_signature(x, base, sig, &tparams, targs, index_exprs, pos)
     }
 
@@ -940,6 +953,13 @@ impl Checker {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        if !tparam_ids.is_empty() {
+            let what = match call.fun.as_ref() {
+                Expr::IndexExpr(_) | Expr::IndexListExpr(_) => "function instantiation",
+                _ => "implicit function instantiation",
+            };
+            self.verify_versionf(crate::util::start_pos(&call.fun).0 as u32, &go1_18(), what);
+        }
         // Inference runs when the *callee* is generic — and also when only an
         // **argument** is: `take(objMatches)`, a fully generic function value
         // passed where a concrete `func(*Dep) bool` is wanted, has all its type
@@ -1020,6 +1040,7 @@ impl Checker {
                     &ie.x,
                     std::slice::from_ref(&*ie.index),
                     ie.x.pos().0 as u32,
+                    ie.lbrack.0 as u32,
                     infer,
                     None,
                 )
@@ -1034,7 +1055,7 @@ impl Checker {
                     *x = Operand::invalid();
                     return None;
                 }
-                self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, infer, None)
+                self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, ie.lbrack.0 as u32, infer, None)
             }
             _ => return None,
         };
@@ -1178,34 +1199,39 @@ impl Checker {
         // Where each generic argument's type parameters start in the joint
         // list, so its own written type arguments seed the right slots.
         let mut arg_targ_slots: Vec<(usize, usize)> = Vec::new();
-        if self.allow_version(&crate::version::go1_21()) {
-            for i in 0..arg_types.len() {
-                let Some(at) = arg_types[i] else { continue };
-                // A generic argument cannot have a defined (*Named) type, so
-                // there is no underlying() step here — as upstream notes.
-                let atparams: Vec<TypeId> =
-                    match crate::signature::signature_type_params(&self.types, at) {
-                        Some(l) if !l.is_empty() => l.list().to_vec(),
-                        _ => continue,
-                    };
-                let (new_tparams, renamed) =
-                    rename_tparams(&mut self.types, &mut self.objects, &atparams, at);
-                // `rename_tparams` does not touch the signature's own tparam
-                // list, so re-point it at the fresh parameters.
-                crate::signature::signature_set_type_params(
-                    &mut self.types,
-                    renamed,
-                    crate::typelists::TypeParamList::from_bound(new_tparams.clone()),
-                );
-                // Renaming is a substitution, which keeps `recvold`.
-                if let Some(old) = self.recvold.get(&at).copied() {
-                    self.recvold.insert(renamed, old);
-                }
-                arg_types[i] = Some(renamed);
-                arg_targ_slots.push((all_tparams.len(), new_tparams.len()));
-                all_tparams.extend(new_tparams);
-                generic_args.push(i);
+        for i in 0..arg_types.len() {
+            let Some(at) = arg_types[i] else { continue };
+            // A generic argument cannot have a defined (*Named) type, so
+            // there is no underlying() step here — as upstream notes.
+            let atparams: Vec<TypeId> =
+                match crate::signature::signature_type_params(&self.types, at) {
+                    Some(l) if !l.is_empty() => l.list().to_vec(),
+                    _ => continue,
+                };
+            let (new_tparams, renamed) =
+                rename_tparams(&mut self.types, &mut self.objects, &atparams, at);
+            // `rename_tparams` does not touch the signature's own tparam
+            // list, so re-point it at the fresh parameters.
+            crate::signature::signature_set_type_params(
+                &mut self.types,
+                renamed,
+                crate::typelists::TypeParamList::from_bound(new_tparams.clone()),
+            );
+            // Renaming is a substitution, which keeps `recvold`.
+            if let Some(old) = self.recvold.get(&at).copied() {
+                self.recvold.insert(renamed, old);
             }
+            arg_types[i] = Some(renamed);
+            arg_targ_slots.push((all_tparams.len(), new_tparams.len()));
+            all_tparams.extend(new_tparams);
+            generic_args.push(i);
+        }
+        if let Some(arg) = generic_args.first().and_then(|&i| call.args.get(i)) {
+            self.verify_versionf(
+                crate::util::start_pos(arg).0 as u32,
+                &go1_21(),
+                "implicitly instantiated function as argument",
+            );
         }
         let renamed_tparams = all_tparams;
 

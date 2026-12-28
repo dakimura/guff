@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-dep-go-version
+# Produced by running golangci-lint on compat/golden/cases/typecheck-dep-go-version/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+r/r.go:3:8:typecheck::could not import example.com/dep/b (dep/b/b.go:3:8: could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:3:11: type parameter requires go1.18 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:3:13: predeclared any requires go1.18 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:5:12: type parameter requires go1.18 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:5:14: predeclared comparable requires go1.18 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:5:28: type instantiation requires go1.18 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:9:12: cannot range over 1_0 (untyped int constant 10): requires go1.22 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:10:8: function instantiation requires go1.18 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:10:24: built-in min requires go1.21 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:10:31: implicit function instantiation requires go1.18 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:10:37: type instantiation requires go1.18 or later (-lang was set to go1.16; check go.mod)\ndep/a/a.go:10:24: too many errors))
