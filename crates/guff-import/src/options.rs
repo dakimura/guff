@@ -5,13 +5,13 @@
 /// Empty `rules` → golangci default: one `Main` rule allowing only `$gostd`.
 ///
 /// DEFERRED: path placeholders `${base-path}` / `${config-path}`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DepguardOptions {
     pub rules: Vec<DepguardRule>,
 }
 
 /// One named depguard rule (YAML map key under `rules:`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DepguardRule {
     pub name: String,
     /// `original` (default) / `strict` / `lax`.
@@ -65,7 +65,7 @@ impl ListMode {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DenyEntry {
     pub pkg: String,
     pub desc: String,

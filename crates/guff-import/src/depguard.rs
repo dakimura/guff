@@ -21,7 +21,7 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
@@ -489,6 +489,47 @@ pub fn compile_error(opts: &DepguardOptions) -> Option<String> {
     compile(opts, gostd_stand_in).err()
 }
 
+/// Settings and what [`compile`] makes of them, filled in by the first package
+/// that needs it.
+struct Configured {
+    opts: DepguardOptions,
+    lists: OnceLock<Result<Vec<CompiledList>, String>>,
+}
+
+/// The entry for `opts`, whose compiled form is built once per process.
+///
+/// golangci's context setter calls `UncompiledAnalyzer.Compile` once, before
+/// any package runs. The answer depends only on the settings (`$gostd` is
+/// itself expanded once), and sharing it lets the globs keep the DFA states
+/// they have already worked out.
+/// Looked up by value, so callers with different settings in one process never
+/// see each other's lists. A run has one configuration, which keeps the list
+/// a handful of entries long.
+fn configured(opts: &DepguardOptions) -> Arc<Configured> {
+    static CONFIGURED: Mutex<Vec<Arc<Configured>>> = Mutex::new(Vec::new());
+    let mut all = CONFIGURED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(c) = all.iter().find(|c| c.opts == *opts) {
+        return Arc::clone(c);
+    }
+    let c = Arc::new(Configured {
+        opts: opts.clone(),
+        lists: OnceLock::new(),
+    });
+    all.push(Arc::clone(&c));
+    c
+}
+
+impl Configured {
+    /// Compiles on first use, outside [`configured`]'s lock: `$gostd` may have
+    /// to wait for `go list std`.
+    fn lists(&self) -> Result<&[CompiledList], String> {
+        match self.lists.get_or_init(|| compile(&self.opts, gostd_packages)) {
+            Ok(lists) => Ok(lists),
+            Err(e) => Err(e.clone()),
+        }
+    }
+}
+
 impl CompiledList {
     /// `list.importAllowed`.
     fn import_allowed(&self, imp: &str) -> (bool, Option<&str>) {
@@ -525,12 +566,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "depguard requires inspect analyzer".to_string())?;
 
-    let opts = pass
-        .settings::<DepguardOptions>("depguard")
-        .cloned()
-        .unwrap_or_default();
-    // `LinterSettings.run` recompiles on every package; an error fails it.
-    let lists = compile(&opts, gostd_packages).map_err(guff_analysis::run_failure)?;
+    let configured = match pass.settings::<DepguardOptions>("depguard") {
+        Some(opts) => configured(opts),
+        None => configured(&DepguardOptions::default()),
+    };
+    // Settings that do not compile fail every package: upstream's `Run` is then
+    // still the one that compiles first.
+    let lists = configured.lists().map_err(guff_analysis::run_failure)?;
 
     let mut pending = Vec::new();
 
@@ -897,6 +939,61 @@ mod tests {
                  must have an Allow and/or Deny package list"
             )
         );
+    }
+
+    /// Equal settings share one compiled form; settings that differ in any
+    /// field do not, however alternately they are asked for.
+    #[test]
+    fn configured_is_keyed_by_the_whole_settings() {
+        let base = || DepguardRule {
+            name: "keyed".into(),
+            list_mode: ListMode::Lax,
+            files: vec!["**/a.go".into()],
+            allow: vec!["os".into()],
+            deny: vec![DenyEntry { pkg: "fmt".into(), desc: "one".into() }],
+        };
+        let one = |edit: fn(&mut DepguardRule)| {
+            let mut r = base();
+            edit(&mut r);
+            DepguardOptions { rules: vec![r] }
+        };
+        let all = [
+            one(|_| {}),
+            one(|r| r.name = "other".into()),
+            one(|r| r.list_mode = ListMode::Strict),
+            one(|r| r.files = vec!["**/b.go".into()]),
+            one(|r| r.allow = vec!["io".into()]),
+            one(|r| r.deny[0].pkg = "log".into()),
+            one(|r| r.deny[0].desc = "two".into()),
+        ];
+        let first: Vec<_> = all.iter().map(configured).collect();
+        for (i, opts) in all.iter().enumerate() {
+            assert!(Arc::ptr_eq(&first[i], &configured(&opts.clone())), "{i}");
+            for (j, other) in first.iter().enumerate() {
+                assert_eq!(i == j, Arc::ptr_eq(&first[i], other), "{i} {j}");
+            }
+            let want = compile(opts, gostd_packages).expect("compiles");
+            let got = first[i].lists().expect("compiles");
+            assert_eq!(format!("{got:?}"), format!("{want:?}"), "{i}");
+            // Compiled once: the second caller gets the same lists.
+            let again = configured(opts);
+            assert!(std::ptr::eq(got, again.lists().expect("compiles")), "{i}");
+        }
+    }
+
+    /// golangci fails every package on settings that do not compile, so the
+    /// error must come back each time, not only to the package that compiled.
+    #[test]
+    fn configured_repeats_the_error() {
+        let mut r = rule(ListMode::Unknown("bogus".into()), &["os"], &[]);
+        r.name = "broken".into();
+        let opts = DepguardOptions { rules: vec![r] };
+        for _ in 0..2 {
+            assert_eq!(
+                configured(&opts).lists().err().as_deref(),
+                Some("broken: bogus is not a known list mode")
+            );
+        }
     }
 
     #[test]
