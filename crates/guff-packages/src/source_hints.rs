@@ -26,6 +26,10 @@
 //!   `src_has_package_deprecated_doc` searches for (`// Deprecated:`,
 //!   `* Deprecated:`, `\nDeprecated:`) contains it, and the package-doc probe
 //!   searches a prefix of the file.
+//! - [`SourceHints::may_contain_package_deprecated`]: that marker appears
+//!   before the first `\npackage`, where `src_has_package_deprecated_doc` stops
+//!   looking. Most files with a `Deprecated:` have it on a declaration, and
+//!   opening each of them for a package doc cost 1% of teleport's CPU.
 //!
 //! The store is process-wide and keyed by path, like the per-analyzer caches
 //! it sits under (`inline`'s decl cache, `SA1019`'s dep store). A later seed
@@ -45,12 +49,13 @@ use crate::hash::HashMap;
 
 const GO_FIX: u8 = 1 << 0;
 const DEPRECATED: u8 = 1 << 1;
+const PACKAGE_DEPRECATED: u8 = 1 << 2;
 
 /// Version of what the bits of [`SourceHints::bits`] mean. The seed overlay
 /// cache persists them (PERF V9-98) and names its files after this, so bump it
 /// when a bit is added or a probe changes: an older file would otherwise read
 /// a new bit as "absent" and a consumer would skip a file it must read.
-pub const BITS_VERSION: u32 = 1;
+pub const BITS_VERSION: u32 = 2;
 
 /// The probe results for one file's bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,8 +70,17 @@ impl SourceHints {
         if memchr::memmem::find(src, b"go:fix").is_some() {
             bits |= GO_FIX;
         }
-        if memchr::memmem::find(src, b"Deprecated:").is_some() {
+        if let Some(first) = memchr::memmem::find(src, b"Deprecated:") {
             bits |= DEPRECATED;
+            // `SA1019` ends the preamble at the first `\npackage`, or at byte 0
+            // when the file starts with the clause. Neither: say "may".
+            let in_preamble = match memchr::memmem::find(src, b"\npackage") {
+                Some(clause) => first < clause,
+                None => !src.starts_with(b"package"),
+            };
+            if in_preamble {
+                bits |= PACKAGE_DEPRECATED;
+            }
         }
         Self { bits }
     }
@@ -91,6 +105,12 @@ impl SourceHints {
     /// The file contains `Deprecated:` (a deprecation doc is possible).
     pub fn may_contain_deprecated(self) -> bool {
         self.bits & DEPRECATED != 0
+    }
+
+    /// The file contains `Deprecated:` above its `package` clause (a package
+    /// deprecation doc is possible).
+    pub fn may_contain_package_deprecated(self) -> bool {
+        self.bits & PACKAGE_DEPRECATED != 0
     }
 }
 
@@ -175,6 +195,13 @@ mod tests {
             assert!(h.may_contain_deprecated());
             assert!(!h.may_contain_go_fix());
         }
+
+        // Only a marker above the clause can be a package doc.
+        let pkg = SourceHints::of(b"// Deprecated: x.\npackage p\n");
+        assert!(pkg.may_contain_package_deprecated());
+        let decl = SourceHints::of(b"package p\n\n// Deprecated: x.\nfunc F() {}\n");
+        assert!(decl.may_contain_deprecated());
+        assert!(!decl.may_contain_package_deprecated());
     }
 
     #[test]

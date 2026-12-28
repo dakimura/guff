@@ -4807,6 +4807,36 @@ wall の差は揺れの範囲です。peak RSS は、最初の teleport の組�
 
 **次の候補**（同じ profile）: SA1019 が CPU の 5.7%（1.75s）、forbidigo が 2.2%（0.66s）、govet の inline が 1.9%（0.58s）。
 
+### V9-136 — SA1019 が、依存ファイルの関数本体を組み立てず、package の doc のためだけに開かない（**完了 / 2026-12-28。teleport で SA1019 だけの設定なら instructions −5.3%・cycles −8%・peak RSS −17%、repo config で instructions −2.6%・RSS −9%**）
+
+V9-135 の「次の候補」です。teleport の repo config の profile では、SA1019 が CPU の 6.9%（2.13s / 30.6s）でした。大半は依存パッケージのソースから `Deprecated:` を探す `dep_facts`（1.81s）で、内訳は次の 2 つです。
+
+- **オブジェクトの doc を読むための再パース**（パース自体で 0.96s、ほかに木の確保と解放）。読むのはトップレベルの宣言・spec・interface のメソッド・struct のフィールドの doc だけなのに、関数本体も全部組み立てていました。
+- **package の doc を探す読み込み**（`read` で 0.26s、`open` で 0.04s）。seed のヒントは「`Deprecated:` がファイルのどこかにある」しか言えず、宣言側にだけ書いてあるファイルも、import されたパッケージごとに 1 回は先頭 8 KiB を読んでいました。
+
+**直し方**:
+
+- `crates/guff-staticcheck/src/sa1019.rs`: 再パースに `SKIP_FUNC_BODIES` を付けます（V9-108・V9-114 と同じ）。上流の `deprecated` も `FuncDecl` の中には入りません。解析対象のパッケージ側の再パース（`guff-analysis` の `facts/deprecated.rs`）も同じにしました。
+- `crates/guff-packages/src/source_hints.rs`: 「`Deprecated:` が package 句より前にある」の bit を足し、package の doc だけが要るときはそれで判断します。`BITS_VERSION` を 2 に上げたので、古い seed overlay は 1 回だけ作り直しになります。
+- struct リテラルのキーごとに型の式を複製していたのを、リテラルごとに 1 回にしました。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に走らせた。SA1019 だけの設定は各 3 連続で 1 回目を捨てた平均、repo config は各 2 連続の全平均。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | peak RSS |
+|---|---|---|---|---|
+| teleport（SA1019 だけ） | 152.63G → 144.52G（−5.3%） | −7.8% | 12.11s → 11.19s | 3,756 → 3,126 MiB |
+| teleport（repo） | 279.95G → 272.66G（−2.6%） | −3.7% | 31.98s → 31.03s | 4,473 → 4,075 MiB |
+| cluster-api（SA1019 だけ） | 35.21G → 34.91G（−0.8%） | −2.0% | 2.86s → 2.78s | 変わらず |
+
+wall は teleport の SA1019 だけの設定で 4.46s → 4.28s（−4%）です。repo config の wall と CPU の差は、揺れと同じくらいの大きさです。
+
+**同一性**:
+
+- 抽出結果の直接比較: module cache・GOROOT・corpus の `.go` 約 145 万本のうち、`Deprecated:` の doc の形を含む 79,132 本を本体スキップとフルの両方でパースし、結果の違いは 0、フルでは構文エラーなのに本体スキップで通るものも 0 でした（関数本体の中だけが壊れた依存があれば、これまで読み飛ばしていたその doc を読むようになります。seed の型検査は以前から本体を飛ばしています）。新しい bit が、package の doc がありうるファイル（8,618 本）を落とした例も 0 です。
+- corpus 127 repo を SA1019 だけの設定（`max-same-issues: 0`）で main と比べ、全部一致（9,086 件）。docker-cli と pulumi は両側とも読み込みに失敗する（exit 7）ので、実際に比べたのは 125 repo です。teleport では、保存済みの seed overlay からヒントを読む 2 回目の run も同じ出力でした。
+
+**次の候補**（同じ profile）: forbidigo が 2.2%、govet の `inline` が 2.3%（0.69s。うち 0.23s は、依存を探す import グラフの走査をパッケージごとにやり直す `DepDecls::get`）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
