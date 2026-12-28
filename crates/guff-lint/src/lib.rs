@@ -708,6 +708,7 @@ fn metadata_and_full_cfg(opts: &LintOptions) -> (Config, Config, LoadMode, bool,
         disable_cache: !opts.use_cache,
         dep_source,
         upstream_export_data,
+        deps_api_only: true,
         ..Config::default()
     };
     let full_cfg = Config {

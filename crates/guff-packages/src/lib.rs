@@ -8,6 +8,7 @@
 //!   Copyright 2018 The Go Authors. All rights reserved.
 //!   Use of this source code is governed by a BSD-style license.
 
+mod cgo_api;
 mod config;
 mod hash;
 pub mod immutable;

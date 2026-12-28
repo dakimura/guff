@@ -146,7 +146,7 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 //
 // v18: in a workspace the `go.mod` files of the dependencies have a say in the
 // versions; a v17 graph can hold sources older than those `go list` selects.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v18";
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v19";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -247,6 +247,8 @@ struct CachedPackage {
     for_test: String,
     #[serde(default)]
     has_cgo: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    cgo_files: Vec<PathBuf>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1170,6 +1172,7 @@ impl CachedGraph {
                 }),
                 for_test: p.for_test.clone(),
                 has_cgo: p.has_cgo,
+                cgo_files: p.cgo_files.clone(),
             })
             .collect();
         Self {
@@ -1272,6 +1275,7 @@ impl CachedPackage {
             }),
             for_test: self.for_test,
             has_cgo: self.has_cgo,
+            cgo_files: self.cgo_files,
             ..Package::default()
         })
     }

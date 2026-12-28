@@ -1,0 +1,6 @@
+use/use.go  crates/guff-packages/tests/testdata/cgodep/use.go
+vendor/modules.txt  crates/guff-packages/tests/testdata/cgodep/modules.txt
+vendor/example.com/dep/body/body.go  crates/guff-packages/tests/testdata/cgodep/body.go
+vendor/example.com/dep/api/api.go  crates/guff-packages/tests/testdata/cgodep/api.go
+vendor/example.com/dep/split/split.go  crates/guff-packages/tests/testdata/cgodep/split.go
+vendor/example.com/dep/split/split_api.go  crates/guff-packages/tests/testdata/cgodep/split_api.go

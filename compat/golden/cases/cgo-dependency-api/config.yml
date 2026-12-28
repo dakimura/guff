@@ -1,0 +1,29 @@
+# Golden case: findings that depend on the types of a cgo dependency.
+#
+# guff asks `go list -compiled` for cmd/cgo's output only when the dependency
+# mentions C outside its function bodies (docs/PERF_TASKS_V9.md V9-137). `body`
+# does not, `api` does, and `split` does in an unexported alias that another
+# file exports. A wrong answer for either of the last two leaves `use` ill-typed
+# or with other types, and every finding there goes.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+  settings:
+    staticcheck:
+      # guff has only the argument-count half of SA5009 (`sa5009.rs`); govet's
+      # `printf` reports the same types here.
+      checks: ["all", "-SA5009"]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

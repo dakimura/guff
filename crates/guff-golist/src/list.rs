@@ -71,6 +71,8 @@ pub struct ListPackage {
     pub for_test: String,
     /// True when the package has `CgoFiles` (needs `go list -compiled` for real CompiledGoFiles).
     pub has_cgo: bool,
+    /// `CgoFiles`, absolute; also at the end of the package's own `go_files`.
+    pub cgo_files: Vec<PathBuf>,
     /// `EmbedPatterns`: the sorted `//go:embed` patterns of this variant.
     pub embed_patterns: Vec<String>,
     /// `EmbedFiles`: what they resolved to, relative to `dir` and slash-separated.
@@ -547,9 +549,10 @@ fn process_listed_package(
             body_scan?.error(files, variant, &short_path(&build_pkg.dir, src_dir), desc)
         };
         let go_files = abs_join(&build_pkg.dir, &build_pkg.go_files);
+        let cgo_files = abs_join(&build_pkg.dir, &build_pkg.cgo_files);
         // Match go list's Package.GoFiles which merges CgoFiles into GoFiles.
         let mut go_files_with_cgo = go_files.clone();
-        go_files_with_cgo.extend(abs_join(&build_pkg.dir, &build_pkg.cgo_files));
+        go_files_with_cgo.extend(cgo_files.iter().cloned());
         let has_cgo = !build_pkg.cgo_files.is_empty();
         // Plain package stays production-only. Test files go on `P [P.test]`.
         let compiled = go_files_with_cgo.clone();
@@ -696,6 +699,7 @@ fn process_listed_package(
                 dep_only: !is_root,
                 for_test: String::new(),
                 has_cgo,
+                cgo_files: cgo_files.clone(),
                 embed_patterns: prod_patterns.clone(),
                 embed_files: prod_files.clone(),
                 errors: prod_error.clone().into_iter().collect(),
@@ -783,6 +787,7 @@ fn process_listed_package(
                             dep_only: false,
                             for_test: pkg_path.clone(),
                             has_cgo,
+                            cgo_files: cgo_files.clone(),
                             // `*ptest = *p` copies EmbedPatterns verbatim; only
                             // the file list gains the test patterns' output.
                             embed_patterns: prod_patterns.clone(),
@@ -867,6 +872,7 @@ fn process_listed_package(
                             dep_only: false,
                             for_test: pkg_path.clone(),
                             has_cgo: false,
+                            cgo_files: Vec::new(),
                             // `pxtest` is built fresh: no EmbedPatterns, only
                             // XTestEmbedFiles and its own error.
                             embed_patterns: Vec::new(),
@@ -968,6 +974,7 @@ fn process_listed_package(
                             dep_only: false,
                             for_test: String::new(),
                             has_cgo: false,
+                            cgo_files: Vec::new(),
                             embed_patterns: Vec::new(),
                             embed_files: Vec::new(),
                             errors: Vec::new(),
@@ -1352,6 +1359,7 @@ fn ensure_unsafe(packages: &mut FxHashMap<String, ListPackage>, seen: &mut FxHas
             dep_only: true,
             for_test: String::new(),
             has_cgo: false,
+            cgo_files: Vec::new(),
             embed_patterns: Vec::new(),
             embed_files: Vec::new(),
             errors: Vec::new(),
