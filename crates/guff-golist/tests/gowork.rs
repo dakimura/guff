@@ -41,6 +41,11 @@ fn lists_across_gowork_modules() {
     );
     write(&lib.join("go.mod"), "module example.com/lib\n\ngo 1.22\n");
     write(&lib.join("lib.go"), "package lib\n\nconst V = 1\n");
+    // Used or not, the version required is one of the module graph.
+    write(
+        &tmp.join("empty-cache/cache/download/example.com/lib/@v/v0.0.0.mod"),
+        "module example.com/lib\n",
+    );
 
     let cfg = ListConfig {
         dir: app.clone(),
@@ -79,6 +84,7 @@ fn gowork_modules_share_one_resolution_per_import_path() {
         "module example.com/lib\n\ngo 1.22\n\nrequire (\n\texample.com/dep v1.10.0\n\texample.com/dep/sub v0.1.0\n\texample.com/local v0.0.0\n)\n\nreplace example.com/local => ../local\n",
     );
     write(&tmp.join("lib/lib.go"), &format!("package lib\n\n{imports}"));
+    write(&cache.join("cache/download/example.com/lib/@v/v0.0.0.mod"), "module example.com/lib\n");
     write(&tmp.join("local/go.mod"), "module example.com/local\n\ngo 1.22\n");
     write(&tmp.join("local/local.go"), "package local\n");
     for (dir, module, name) in [
@@ -87,7 +93,10 @@ fn gowork_modules_share_one_resolution_per_import_path() {
         ("example.com/dep/sub@v0.1.0", "example.com/dep/sub", "sub"),
         ("example.com/dep/sub@v0.3.0", "example.com/dep/sub", "sub"),
     ] {
-        write(&cache.join(dir).join("go.mod"), &format!("module {module}\n\ngo 1.22\n"));
+        let go_mod = format!("module {module}\n\ngo 1.22\n");
+        let (path, version) = dir.split_once('@').unwrap();
+        write(&cache.join("cache/download").join(path).join(format!("@v/{version}.mod")), &go_mod);
+        write(&cache.join(dir).join("go.mod"), &go_mod);
         write(&cache.join(dir).join("x.go"), &format!("package {name}\n"));
     }
 

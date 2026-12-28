@@ -1,0 +1,15 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gowork-selected-versions
+# Produced by running golangci-lint on compat/golden/cases/gowork-selected-versions/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+main.go:16:12:errcheck::Error return value of `plain.High` is not checked
+main.go:18:13:errcheck::Error return value of `quoted.High` is not checked
+main.go:19:12:errcheck::Error return value of `pruned.Low` is not checked
+main.go:22:15:errcheck::Error return value of `unpruned.High` is not checked
+main.go:24:13:errcheck::Error return value of `noline.High` is not checked
+main.go:26:13:errcheck::Error return value of `raised.High` is not checked
+main.go:27:14:errcheck::Error return value of `excluded.Low` is not checked

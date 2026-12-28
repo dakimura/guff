@@ -22,6 +22,11 @@ pub fn escape_path(path: &str) -> Option<String> {
     Some(out)
 }
 
+/// `module.EscapeVersion`: the same, of a version.
+pub(crate) fn escape_version(version: &str) -> Option<String> {
+    escape_path(version)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

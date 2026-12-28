@@ -195,7 +195,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         table: std::sync::OnceLock::new(),
     };
     let modmeta_session = ModMetaSession::new();
-    let resolver = Resolver::new(&workspace, &cache, &goroot, vendor.as_ref());
+    let resolver = Resolver::new(&workspace, &cache, &goroot, vendor.as_ref())?;
 
     let (root_dirs, named_dirs) = expand_patterns(
         &ctxt,
@@ -572,6 +572,9 @@ fn process_listed_package(
                 continue;
             }
             let dep = resolver.resolve(import_path, module.standard)?;
+            if module.main {
+                dep.1.check_direct(import_path)?;
+            }
             let dep_id = dep.1.pkg_id.clone();
             import_list.push((import_path.clone(), dep_id.clone()));
             direct_ids.push(dep_id.clone());
@@ -1311,6 +1314,7 @@ fn package_identity(dir: &Path, workspace: &Workspace) -> Result<(String, Resolv
             go_version: wm.mod_file.go_version.clone().unwrap_or_default(),
             standard: false,
             pkg_id: pkg_path,
+            implicit: false,
         },
     ))
 }
@@ -1389,6 +1393,8 @@ fn resolve_import_paths(
             continue;
         }
         let resolved = resolver.resolve(import_path, from_stdlib)?;
+        // The files of a root, which is a main module's.
+        resolved.1.check_direct(import_path)?;
         let dep_id = resolved.1.pkg_id.clone();
         import_list.push((import_path.clone(), dep_id.clone()));
         direct_ids.push(dep_id.clone());

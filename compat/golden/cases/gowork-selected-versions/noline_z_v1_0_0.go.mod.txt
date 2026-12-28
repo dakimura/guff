@@ -1,0 +1,5 @@
+module example.com/noline/z
+
+go 1.22
+
+require example.com/noline/x v1.2.0

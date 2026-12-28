@@ -1,0 +1,5 @@
+package x
+
+func Low() {}
+
+func High() error { return nil }
