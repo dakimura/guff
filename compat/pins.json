@@ -12,11 +12,10 @@
   ],
   "golangci_lint": "2.16.0",
 
-  "_shelled_out_why": [
-    "A tool golangci-lint *links* and guff *shells out to*. A different version",
-    "on either side turns a formatting difference into a false compat diff, so",
-    "the isolate tier installs exactly what golangci-lint embeds at the pin.",
-    "Read it off golangci-lint's go.mod."
+  "_golines_why": [
+    "The version crates/guff-fmt/src/native/golines is ported from: golangci-lint",
+    "2.16.0 links v0.16.1, which differs from this in go.mod only. No tier runs",
+    "the binary any more; scripts/autopilot/gate.sh still checks for this one."
   ],
   "golines": "v0.16.0",
 

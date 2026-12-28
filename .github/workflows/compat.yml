@@ -95,17 +95,6 @@ jobs:
           ./scripts/ci/install-golangci-lint.sh "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # cases/golines needs the binary: guff shells out to it, so without it
-      # the golden gate reports a *file* error (`./bad.go: No such file or
-      # directory`) for a missing formatter and every other case still passes —
-      # a green tier with a linter silently unmeasured. The isolate job installs
-      # it for the same reason; the version lives in compat/pins.json so bumping
-      # it is visibly a decision about golangci-lint's embedded copy too.
-      - name: Install golines (version golangci-lint embeds)
-        run: |
-          GOLINES="$(python3 -c 'import json;print(json.load(open("compat/pins.json"))["golines"])')"
-          go install "github.com/golangci/golines@$GOLINES"
-
       - name: Unit-test normalize / isolate harness
         run: python3 -m unittest discover -s compat/tests -v
 
@@ -296,16 +285,6 @@ jobs:
           # 504s on its own (see the script).
           ./scripts/ci/install-golangci-lint.sh "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      # The isolate golines target needs the binary: guff shells out to it,
-      # golangci-lint links the library. A different version on either side
-      # turns a formatting difference into a false diff, so the version lives in
-      # compat/pins.json next to the golangci-lint pin — where bumping one is
-      # visibly a decision about both.
-      - name: Install golines (version golangci-lint embeds)
-        run: |
-          GOLINES="$(python3 -c 'import json;print(json.load(open("compat/pins.json"))["golines"])')"
-          go install "github.com/golangci/golines@$GOLINES"
 
       - name: Prefetch isolate fixture modules
         run: |

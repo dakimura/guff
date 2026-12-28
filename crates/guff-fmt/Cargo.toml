@@ -20,6 +20,7 @@ rayon = "1.10"
 guff-ast = { path = "../guff-ast" }
 guff-build = { path = "../guff-build" }
 guff-golist = { path = "../guff-golist" }
+guff-gostd = { path = "../guff-gostd" }
 guff-gover = { path = "../guff-gover" }
 guff-stdlib = { path = "../guff-stdlib" }
 regex = "1"

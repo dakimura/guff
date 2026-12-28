@@ -148,11 +148,13 @@ The directory is currently empty. Its one entry, `goimports-local`, was closed
 the way the mechanism intends: the run started failing with *"guff now matches
 upstream — delete this file"*.
 
-## Not covered yet
+## `golines-*`
 
-`golines` has no native port, so a case for it would fail on any machine without
-the binary rather than measure anything. It is the obvious next case once a port
-lands; until then this is a stated hole, not a silent one.
+`golines-shapes` and `golines-options` share one input, with every setting on the
+other side: a line of each kind that golines breaks, and of each that it leaves.
+`golines-default` has no long line. Its tags are aligned, which sends the file
+through the decorator that golines uses; the rest of the input is comments and
+empty lines in places where that library has to decide what they belong to.
 
 This tier covers the `fmt` command. `run` *also* reports a formatter finding
 ("File is not properly formatted") when a formatter is enabled, and its

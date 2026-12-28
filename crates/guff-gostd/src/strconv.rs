@@ -613,6 +613,10 @@ pub fn unquote_char(s: &str, quote: u8) -> Result<(char, bool, &str), NumError> 
         return Err(NumError::Syntax);
     }
     let c = b[1];
+    if !c.is_ascii() {
+        // No escape, and `s[2..]` would start inside of the character.
+        return Err(NumError::Syntax);
+    }
     let mut rest = &s[2..];
 
     let value: char;
@@ -748,6 +752,12 @@ mod dupword_contract_tests {
     //! failure names the function rather than the linter.
 
     use super::{quote, unquote};
+
+    #[test]
+    fn an_escaped_multibyte_character_is_an_error() {
+        assert!(unquote("\"\\é\"").is_err());
+        assert!(unquote("\"a\\日\"").is_err());
+    }
 
     #[test]
     fn escapes_unquote_to_the_byte_they_stand_for() {

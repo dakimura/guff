@@ -726,15 +726,6 @@ formatters:
 
 #[test]
 fn cli_fmt_golines_max_len_from_config() {
-    if Command::new("golines")
-        .arg("--version")
-        .output()
-        .map(|o| !o.status.success())
-        .unwrap_or(true)
-    {
-        eprintln!("skip: golines not on PATH");
-        return;
-    }
     let tmp = tempfile::TempDir::new().unwrap();
     let cfg = tmp.path().join(".golangci.yml");
     std::fs::write(
@@ -771,7 +762,7 @@ formatters:
     );
     let got = std::fs::read_to_string(&path).unwrap();
     assert!(
-        got.contains("foo(\n") || got.lines().count() > 5,
+        got.contains("foo(\n\t\taaaa"),
         "expected golines wrap from max-len: 60, got:\n{got}"
     );
 }

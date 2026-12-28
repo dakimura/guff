@@ -108,36 +108,15 @@ fn gci_localmodule_needs_a_module() {
     assert!(stderr.contains("could not find module path for `localModule`"), "{stderr}");
 }
 
-/// `golines` is an external tool: a stand-in whose answer is its `-m`.
-#[cfg(unix)]
 #[test]
 fn a_changed_setting_is_a_new_question() {
-    use std::os::unix::fs::PermissionsExt;
-
     let tmp = TempDir::new().unwrap();
-    let root = tmp.path().join("m");
+    let (root, cache) = (tmp.path().join("m"), tmp.path().join("cache"));
     write(&root, "go.mod", "module m\n\ngo 1.26\n");
-    write(&root, "a.go", "package m\n");
-    let tool = tmp.path().join("bin/golines");
-    write(tmp.path(), "bin/golines", "#!/bin/sh\ncat\n[ \"$2\" -lt 50 ] && echo '// long'\nexit 0\n");
-    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
-    let path = std::env::join_paths(
-        std::iter::once(tmp.path().join("bin"))
-            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-    )
-    .unwrap();
-    let count = |max_len: u32| {
+    write(&root, "a.go", "package m\n\nvar v = max(1000000000, 2000000000, 3000000000)\n");
+    let found = |max_len: u32| {
         write(&root, ".golangci.yml", &config("golines", &format!("{{max-len: {max_len}}}")));
-        let out = Command::new(env!("CARGO_BIN_EXE_guff"))
-            .current_dir(&root)
-            .env("GUFF_CACHE", tmp.path().join("cache"))
-            .env("PATH", &path)
-            .args(["run", "--issues-exit-code", "0", "--out-format", "json", "./..."])
-            .output()
-            .expect("run guff");
-        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        stdout.matches("\"FromLinter\":\"golines\"").count()
+        issues(&root, &cache, &["./..."]).len()
     };
-    assert_eq!([count(100), count(40), count(100), count(40)], [0, 1, 0, 1]);
+    assert_eq!([found(100), found(40), found(100), found(40)], [0, 1, 0, 1]);
 }

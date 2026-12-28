@@ -2143,20 +2143,8 @@ mod tests {
         );
     }
 
-    fn golines_available() -> bool {
-        Command::new("golines")
-            .arg("--version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    }
-
     #[test]
     fn golines_shortens_in_place() {
-        if !golines_available() {
-            eprintln!("skip: golines not on PATH");
-            return;
-        }
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.go");
         fs::write(
@@ -2183,7 +2171,7 @@ mod tests {
         assert_eq!(stats.rewritten, 1);
         let got = fs::read_to_string(&path).unwrap();
         assert!(
-            got.contains("foo(\n") || got.lines().count() > 5,
+            got.contains("foo(\n\t\taaaa"),
             "expected golines wrap, got:\n{got}"
         );
     }

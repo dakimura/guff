@@ -31,7 +31,8 @@ use sha2::{Digest, Sha256};
 /// v7: answers made from more than the source are keyed by the rest, too.
 /// v8: goimports knows the names of the packages that go.mod requires.
 /// v9: swaggo is native, and reports the lines upstream does.
-pub const FMT_CHECK_SCHEMA: &str = "v9";
+/// v10: golines is native.
+pub const FMT_CHECK_SCHEMA: &str = "v10";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";

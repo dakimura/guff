@@ -534,6 +534,7 @@ dependencies = [
  "guff-ast",
  "guff-build",
  "guff-golist",
+ "guff-gostd",
  "guff-gover",
  "guff-stdlib",
  "rayon",
