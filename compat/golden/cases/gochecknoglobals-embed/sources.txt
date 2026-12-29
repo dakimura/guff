@@ -1,0 +1,4 @@
+crlf.go  crates/guff-style/tests/testdata/gochecknoglobals-embed/crlf.go
+data.txt  crates/guff-style/tests/testdata/gochecknoglobals-embed/data.txt
+embed.go  crates/guff-style/tests/testdata/gochecknoglobals-embed/embed.go
+plain.go  crates/guff-style/tests/testdata/gochecknoglobals-embed/plain.go

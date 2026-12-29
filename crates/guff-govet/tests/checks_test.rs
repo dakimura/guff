@@ -736,17 +736,21 @@ fn inline_exp_gate_reads_the_module_cache_declaration() {
     for (fixture, want) in [("inline_exp_modcache_old", 0), ("inline_exp_modcache_new", 1)] {
         let dir = support::testdata(fixture);
         let stub = dir.join("exp/maps/maps.go");
-        let pkg = support::typecheck_with_deps(
+        let mut pkg = support::typecheck_with_deps(
             "example.com/govet/inlineexpmodcache",
             &dir.join("bad.go"),
             &[("golang.org/x/exp/maps", &stub)],
         );
-        let messages = support::run_analyzer(inline_analyzer(), &pkg);
-        assert_eq!(
-            messages.len(),
-            want,
-            "{fixture}: expected {want} finding(s), got {messages:?}"
-        );
+        // The directory the load found, then `go list` when it found none.
+        for asked in ["load", "go list"] {
+            let messages = support::run_analyzer(inline_analyzer(), &pkg);
+            assert_eq!(
+                messages.len(),
+                want,
+                "{fixture} ({asked}): expected {want} finding(s), got {messages:?}"
+            );
+            support::forget_dep_dir(&mut pkg, "golang.org/x/exp/maps");
+        }
     }
 }
 
@@ -754,11 +758,13 @@ fn inline_exp_gate_reads_the_module_cache_declaration() {
 fn inline_flags_exp_maps_clone_type_param_gap() {
     let dir = support::testdata("inline_exp");
     let stub = dir.join("stub/golang.org/x/exp/maps/maps.go");
-    let pkg = support::typecheck_with_deps(
+    let mut pkg = support::typecheck_with_deps(
         "example.com/govet/inline_exp",
         &dir.join("bad.go"),
         &[("golang.org/x/exp/maps", &stub)],
     );
+    // No source to read and no module to ask: the table answers.
+    support::forget_dep_dir(&mut pkg, "golang.org/x/exp/maps");
     let messages = support::run_analyzer(inline_analyzer(), &pkg);
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert_eq!(

@@ -144,7 +144,7 @@ fn blocked_v2(opts: &GomodguardV2Options, gomod: &GoMod, wd: &Path) -> Blocked {
         // A module of the same repository is no development override.
         let is_sibling = |dir: &str, module: &str| {
             let path = guff_build::join_clean(wd, &Path::new(dir).join("go.mod"));
-            parse_gomod(&path).is_some_and(|m| versions_are_strict(&m) && m.module.is_some_and(|m| m.value == module))
+            parse_gomod(&path).is_some_and(|m| versions_are_strict(&m) && m.module.as_ref().is_some_and(|m| m.value == module))
         };
         for r in gomod.replaces.iter().filter(|r| r.is_local() && !is_sibling(&r.new_path, &r.old_path)) {
             blocked.add(&r.old_path, HAS_LOCAL_REPLACE.to_string());

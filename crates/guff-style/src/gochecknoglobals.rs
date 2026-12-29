@@ -9,9 +9,10 @@
 //! approximates `ast.CommentMap` by scanning comments between the previous
 //! sibling and the current node.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use guff::ast::{
     CommentGroup, Decl, Expr, File, GenDecl, Ident, Spec, ValueSpec,
@@ -189,12 +190,27 @@ fn collect_embed_names(file: &File) -> HashSet<String> {
     names
 }
 
-fn reparse(path: &std::path::Path) -> Option<(Arc<FileSet>, File)> {
-    let src = fs::read(path).ok()?;
+/// Whether a comment of `src` can start with `//go:embed `. The scanner drops
+/// the carriage returns of a comment, so a file that has any may spell the
+/// directive with one inside.
+fn may_have_embed(src: &[u8]) -> bool {
+    memchr::memmem::find(src, b"//go:embed ").is_some() || memchr::memchr(b'\r', src).is_some()
+}
+
+/// The `//go:embed` variables of the pass's `i`-th file, which is at `path`.
+/// The loaded AST has no comments, so a file that may have the directive is
+/// parsed again; almost none does.
+fn embed_names_of(pass: &Pass<'_>, i: usize, path: &std::path::Path) -> Option<HashSet<String>> {
+    let src = match pass.pkg().source_bytes(i) {
+        Some(bytes) => Cow::Borrowed(bytes),
+        None => Cow::Owned(fs::read(path).ok()?),
+    };
+    if !may_have_embed(&src) {
+        return None;
+    }
     let name = path.file_name()?.to_str()?;
-    let fset = FileSet::new();
-    let file = parse_file(&fset, name, &src, PARSE_COMMENTS).ok()?;
-    Some((fset, file))
+    let file = parse_file(&FileSet::new(), name, &src, PARSE_COMMENTS).ok()?;
+    Some(collect_embed_names(&file))
 }
 
 fn check_value_spec(
@@ -246,9 +262,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     for i in 0..n {
         let orig = &pass.files()[i];
         let embed_names = if let Some(path) = paths.get(i) {
-            reparse(path)
-                .map(|(_fset, parsed)| collect_embed_names(&parsed))
-                .unwrap_or_default()
+            embed_names_of(pass, i, path).unwrap_or_default()
         } else {
             // Fallback: use whatever docs survived on the loaded AST.
             collect_embed_names(orig)

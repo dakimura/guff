@@ -57,3 +57,5 @@ crates/guff-style/tests/testdata/protogetter/header/*.go -text
 crates/guff-style/tests/testdata/testableexamples-comment-shapes/*.go -text
 # fmt tier: CRLF input on purpose, keep bytes as written.
 compat/fmt/cases/goimports-sort-crlf/input.go -text
+# gochecknoglobals `//go:embed` fixture: CRLF on purpose, keep bytes as written.
+crates/guff-style/tests/testdata/gochecknoglobals-embed/crlf.go -text

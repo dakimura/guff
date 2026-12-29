@@ -1,0 +1,15 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gochecknoglobals-embed
+# Produced by running golangci-lint on compat/golden/cases/gochecknoglobals-embed/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+crlf.go:8:5:gochecknoglobals::crlfPlain is a global variable
+embed.go:13:5:gochecknoglobals::before is a global variable
+embed.go:19:2:gochecknoglobals::after is a global variable
+embed.go:22:2:gochecknoglobals::spaced is a global variable
+embed.go:29:5:gochecknoglobals::last is a global variable
+plain.go:4:5:gochecknoglobals::plain is a global variable
+plain.go:6:5:gochecknoglobals::text is a global variable

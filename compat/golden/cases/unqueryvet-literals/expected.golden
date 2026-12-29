@@ -1,0 +1,17 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unqueryvet-literals
+# Produced by running golangci-lint on compat/golden/cases/unqueryvet-literals/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+q.go:6:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+q.go:7:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+q.go:8:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+q.go:9:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+q.go:10:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+q.go:11:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+q.go:22:26:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+q.go:23:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+q.go:28:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability

@@ -91,14 +91,9 @@ fn normalize_sql_query(raw: &str) -> String {
 }
 
 fn matches_allowed(query: &str, patterns: &[String]) -> bool {
-    for p in patterns {
-        if let Ok(re) = guff_analysis::regex_cache::cached_go_regex(p) {
-            if re.is_match(query) {
-                return true;
-            }
-        }
-    }
-    false
+    patterns.iter().any(|p| {
+        guff_analysis::regex_cache::cached_go_regex(p).is_ok_and(|re| re.is_match(query))
+    })
 }
 
 fn effective_allowed(opts: &UnqueryvetOptions) -> Vec<String> {
@@ -117,12 +112,14 @@ enum Hit {
     Aliased,
 }
 
+/// Upstream asks for the allowed patterns first. Both answers are pure, and
+/// almost no string is a hit, so they are asked last here.
 fn classify_select_star(query: &str, opts: &UnqueryvetOptions) -> Option<Hit> {
-    let allowed = effective_allowed(opts);
-    if matches_allowed(query, &allowed) {
-        return None;
-    }
+    let hit = select_star(query, opts)?;
+    (!matches_allowed(query, &effective_allowed(opts))).then_some(hit)
+}
 
+fn select_star(query: &str, opts: &UnqueryvetOptions) -> Option<Hit> {
     let upper = query.to_uppercase();
     if upper.contains("SELECT *") {
         const KEYWORDS: &[&str] = &[
@@ -147,7 +144,19 @@ fn classify_select_star(query: &str, opts: &UnqueryvetOptions) -> Option<Hit> {
     None
 }
 
+/// Whether [`normalize_sql_query`] of `raw` can contain `SELECT`, which every
+/// hit does. Uppercasing turns some letters outside ASCII into ASCII ones
+/// (`ſ` into `S`), so a literal that has any goes on.
+fn may_select(raw: &str) -> bool {
+    let raw = raw.as_bytes();
+    let select_at = |i: usize| raw.get(i..i + 6).is_some_and(|w| w.eq_ignore_ascii_case(b"select"));
+    !raw.is_ascii() || memchr::memchr2_iter(b's', b'S', raw).any(select_at)
+}
+
 fn check_string_lit(lit_value: &str, lit_pos: u32, opts: &UnqueryvetOptions, pending: &mut Vec<(u32, String)>) {
+    if !may_select(lit_value) {
+        return;
+    }
     let normalized = normalize_sql_query(lit_value);
     if normalized.is_empty() {
         return;
@@ -234,6 +243,23 @@ pub fn analyzer() -> &'static Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_keeps_every_literal_that_can_hit() {
+        let opts = UnqueryvetOptions::default();
+        for raw in [
+            r#""SELECT * FROM t""#,
+            r#""select * from t""#,
+            r#""(sElEcT *)""#,
+            r#""select t.* from t""#,
+            "`\n\tselect -- all\n\t* from t`",
+            "\"\u{17f}elect * from t\"",
+        ] {
+            assert!(classify_select_star(&normalize_sql_query(raw), &opts).is_some(), "{raw}");
+            assert!(may_select(raw), "{raw}");
+        }
+        assert!(!may_select(r#""sel ect * from t""#));
+    }
 
     #[test]
     fn count_star_is_allowed() {

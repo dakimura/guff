@@ -6,8 +6,10 @@
 //! validated: `go list` has read the same file before any linter runs, and the
 //! run ends there if it is wrong.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use guff_gostd::strconv::{is_print, unquote};
 
@@ -71,8 +73,19 @@ pub fn find_gomod(start: &Path) -> Option<PathBuf> {
     }
 }
 
-pub fn parse_gomod(path: &Path) -> Option<GoMod> {
-    parse_gomod_str(&fs::read_to_string(path).ok()?)
+/// [`parse_gomod_str`] of the file at `path`. Every package of a module asks
+/// for the same file, so the last answer is kept with the text it came from.
+pub fn parse_gomod(path: &Path) -> Option<Arc<GoMod>> {
+    type Cache = HashMap<PathBuf, (String, Option<Arc<GoMod>>)>;
+    static PARSED: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let text = fs::read_to_string(path).ok()?;
+    let mut parsed = PARSED.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, gomod)) = parsed.get(path).filter(|(from, _)| *from == text) {
+        return gomod.clone();
+    }
+    let gomod = parse_gomod_str(&text).map(Arc::new);
+    parsed.insert(path.to_path_buf(), (text, gomod.clone()));
+    gomod
 }
 
 pub fn parse_gomod_str(text: &str) -> Option<GoMod> {
@@ -417,6 +430,23 @@ pub fn is_package_in_module(pkg: &str, module: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_gomod_follows_the_file() {
+        let dir = std::env::temp_dir().join(format!("guff-parse-gomod-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("go.mod");
+        let module = || parse_gomod(&path).map(|m| m.module.as_ref().unwrap().value.clone());
+        fs::write(&path, "module a\n").unwrap();
+        assert_eq!(module().as_deref(), Some("a"));
+        assert_eq!(module().as_deref(), Some("a"));
+        fs::write(&path, "module b\n").unwrap();
+        assert_eq!(module().as_deref(), Some("b"));
+        fs::write(&path, "module (\n").unwrap();
+        assert!(module().is_none());
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(module().is_none());
+    }
 
     #[test]
     fn retract_comments() {
