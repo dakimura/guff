@@ -1,0 +1,340 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-sa5009
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-sa5009/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+CheckPrintf/CheckPrintf.go:69:13:staticcheck::SA5009: Printf format %b has arg #1 of wrong type string
+CheckPrintf/CheckPrintf.go:70:18:staticcheck::SA5009: Printf format %b has arg #1 of wrong type string
+CheckPrintf/CheckPrintf.go:71:25:staticcheck::SA5009: Printf format %b has arg #1 of wrong type string
+CheckPrintf/CheckPrintf.go:72:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type complex64
+CheckPrintf/CheckPrintf.go:73:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type complex128
+CheckPrintf/CheckPrintf.go:74:13:staticcheck::SA5009: Printf format %c has arg #1 of wrong type float64
+CheckPrintf/CheckPrintf.go:75:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type float64
+CheckPrintf/CheckPrintf.go:76:13:staticcheck::SA5009: Printf format %e has arg #1 of wrong type string
+CheckPrintf/CheckPrintf.go:77:13:staticcheck::SA5009: Printf format %E has arg #1 of wrong type bool
+CheckPrintf/CheckPrintf.go:78:13:staticcheck::SA5009: Printf format %f has arg #1 of wrong type string
+CheckPrintf/CheckPrintf.go:79:13:staticcheck::SA5009: Printf format %F has arg #1 of wrong type rune
+CheckPrintf/CheckPrintf.go:80:13:staticcheck::SA5009: Printf format %g has arg #1 of wrong type string
+CheckPrintf/CheckPrintf.go:81:13:staticcheck::SA5009: Printf format %g has arg #1 of wrong type map[int]int
+CheckPrintf/CheckPrintf.go:82:13:staticcheck::SA5009: Printf format %G has arg #1 of wrong type int
+CheckPrintf/CheckPrintf.go:83:13:staticcheck::SA5009: Printf format %o has arg #1 of wrong type float64
+CheckPrintf/CheckPrintf.go:84:13:staticcheck::SA5009: Printf format %p has arg #1 of wrong type int
+CheckPrintf/CheckPrintf.go:85:13:staticcheck::SA5009: Printf format %q has arg #1 of wrong type float64
+CheckPrintf/CheckPrintf.go:86:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type bool
+CheckPrintf/CheckPrintf.go:87:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type byte
+CheckPrintf/CheckPrintf.go:88:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type int
+CheckPrintf/CheckPrintf.go:89:13:staticcheck::SA5009: Printf format %U has arg #1 of wrong type float64
+CheckPrintf/CheckPrintf.go:92:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/CheckPrintf.ptrStringer
+CheckPrintf/CheckPrintf.go:93:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/CheckPrintf.ptrStringer
+CheckPrintf/CheckPrintf.go:94:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/CheckPrintf.embeddedStringer
+CheckPrintf/CheckPrintf.go:95:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/CheckPrintf.embeddedStringer
+CheckPrintf/CheckPrintf.go:96:13:staticcheck::SA5009: Printf format %q has arg #1 of wrong type example.com/CheckPrintf.notstringer
+CheckPrintf/CheckPrintf.go:97:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/CheckPrintf.notstringer
+CheckPrintf/CheckPrintf.go:98:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/CheckPrintf.stringerarray
+CheckPrintf/CheckPrintf.go:99:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/CheckPrintf.notstringerarray
+CheckPrintf/CheckPrintf.go:100:13:staticcheck::SA5009: Printf format %q has arg #1 of wrong type example.com/CheckPrintf.notstringerarray
+CheckPrintf/CheckPrintf.go:101:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/CheckPrintf.BoolFormatter
+CheckPrintf/CheckPrintf.go:105:13:staticcheck::SA5009: Printf format %6g has arg #4 of wrong type rune
+CheckPrintf/CheckPrintf.go:106:13:staticcheck::SA5009: Printf call needs 1 args but has 2 args
+CheckPrintf/CheckPrintf.go:107:13:staticcheck::SA5009: Printf call needs 1 args but has 2 args
+CheckPrintf/CheckPrintf.go:112:13:staticcheck::SA5009: Printf call needs 2 args but has 4 args
+CheckPrintf/CheckPrintf.go:113:13:staticcheck::SA5009: Printf format %.*d reads non-int arg #1 as argument of *
+CheckPrintf/CheckPrintf.go:115:13:staticcheck::SA5009: Printf format %.*d reads non-int arg #1 as argument of *
+CheckPrintf/CheckPrintf.go:116:13:staticcheck::SA5009: Printf format %*% reads non-int arg #1 as argument of *
+CheckPrintf/CheckPrintf.go:121:13:staticcheck::SA5009: Printf format %s reads arg #2, but call has only 1 args
+CheckPrintf/CheckPrintf.go:122:13:staticcheck::SA5009: Printf format %.3v reads arg #3, but call has only 2 args
+CheckPrintf/CheckPrintf.go:125:13:staticcheck::SA5009: couldn't parse format string
+CheckPrintf/CheckPrintf.go:128:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/CheckPrintf.notPercentDStruct
+CheckPrintf/CheckPrintf.go:129:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type *example.com/CheckPrintf.notPercentDStruct
+CheckPrintf/CheckPrintf.go:131:13:staticcheck::SA5009: Printf format %q has arg #1 of wrong type *example.com/CheckPrintf.percentDStruct
+CheckPrintf/CheckPrintf.go:141:13:staticcheck::SA5009: couldn't parse format string
+CheckPrintf/CheckPrintf.go:142:13:staticcheck::SA5009: couldn't parse format string
+CheckPrintf/CheckPrintf.go:143:13:staticcheck::SA5009: Printf format %[3]*s reads arg #3, but call has only 2 args
+CheckPrintf/CheckPrintf.go:144:13:staticcheck::SA5009: Printf format %[3]d reads arg #3, but call has only 1 args
+CheckPrintf/CheckPrintf.go:145:13:staticcheck::SA5009: Printf format %[2]*.[1]*[3]d reads non-int arg #2 as argument of *
+CheckPrintf/CheckPrintf.go:146:13:staticcheck::SA5009: Printf format %[0]s reads invalid arg 0; indices are 1-based
+CheckPrintf/CheckPrintf.go:147:13:staticcheck::SA5009: Printf format %[0]d reads invalid arg 0; indices are 1-based
+CheckPrintf/CheckPrintf.go:155:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type func()
+CheckPrintf/CheckPrintf.go:168:13:staticcheck::SA5009: Printf format %[0]d reads invalid arg 0; indices are 1-based
+CheckPrintf/CheckPrintf.go:169:13:staticcheck::SA5009: couldn't parse format string
+CheckPrintf/CheckPrintf.go:170:13:staticcheck::SA5009: Printf format %[5]d reads arg #5, but call has only 4 args
+CheckPrintf/CheckPrintf.go:171:13:staticcheck::SA5009: Printf format %-10d reads arg #4, but call has only 3 args
+CheckPrintf/CheckPrintf.go:172:13:staticcheck::SA5009: couldn't parse format string
+CheckPrintf/CheckPrintf.go:196:14:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/CheckPrintf.T1
+CheckPrintf/CheckPrintf.go:198:14:staticcheck::SA5009: Printf format %p has arg #1 of wrong type struct{A *int}
+CheckPrintf/CheckPrintf.go:200:14:staticcheck::SA5009: Printf format %p has arg #1 of wrong type [2]int
+CheckPrintf/CheckPrintf.go:371:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/CheckPrintf.unexportedStringer
+CheckPrintf/CheckPrintf.go:372:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *example.com/CheckPrintf.unexportedStringer
+CheckPrintf/CheckPrintf.go:378:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/CheckPrintf.unexportedStringerOtherFields
+CheckPrintf/CheckPrintf.go:379:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *example.com/CheckPrintf.unexportedStringerOtherFields
+CheckPrintf/CheckPrintf.go:382:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type []int
+CheckPrintf/CheckPrintf.go:384:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type [1]example.com/CheckPrintf.unexportedStringer
+CheckPrintf/CheckPrintf.go:420:14:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:16:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:21:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:26:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+ir/ir.go:28:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:33:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+ir/ir.go:35:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+ir/ir.go:36:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:42:14:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+ir/ir.go:52:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+ir/ir.go:55:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:67:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+ir/ir.go:73:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:76:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:82:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:84:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:88:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:98:14:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:101:14:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:109:13:staticcheck::SA5009: Printf format %*d reads non-int arg #1 as argument of *
+ir/ir.go:112:14:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:114:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:116:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:129:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:133:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:138:19:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:141:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:143:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:144:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:145:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:146:18:staticcheck::SA5009: couldn't parse format string
+ir/ir.go:148:18:staticcheck::SA5009: Printf call needs 0 args but has 1 args
+ir/ir.go:151:28:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:178:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/ir.gen[int]
+ir/ir.go:180:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/ir.list[string]
+ir/ir.go:182:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/ir.grow[int]
+ir/ir.go:183:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/ir.alias[int]
+ir/ir.go:186:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type []example.com/ir.gen[string]
+ir/ir.go:217:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/ir.byVal
+ir/ir.go:221:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/ir.ifacePtr
+ir/ir.go:222:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *example.com/ir.bytesT
+ir/ir.go:223:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *example.com/ir.bytesA
+ir/ir.go:226:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *example.com/ir.any2
+ir/ir.go:228:13:staticcheck::SA5009: Printf format %q has arg #1 of wrong type *example.com/ir.bytesT
+ir/ir.go:235:14:staticcheck::SA5009: Printf format %s has arg #2 of wrong type int
+ir/ir.go:236:14:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:239:20:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+ir/ir.go:242:17:staticcheck::SA5009: Printf format %d has arg #1 of wrong type bool
+ir/ir.go:245:14:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+ir/ir.go:248:14:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:254:47:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:258:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/ir.T
+ir/ir.go:260:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/ir.T2
+ir/ir.go:262:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type func(a int, b ...string) (c error, d error)
+ir/ir.go:263:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type <-chan <-chan int
+ir/ir.go:265:13:staticcheck::SA5009: Printf format %p has arg #1 of wrong type struct{i interface{M()}}
+ir/ir.go:266:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type int
+ir/ir.go:267:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type bool
+ir/ir.go:268:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:269:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+ir/ir.go:270:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type complex128
+ir/ir.go:271:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type float64
+ir/ir.go:272:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type bool
+ir/ir.go:282:15:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:285:14:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:291:16:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+ir/ir.go:302:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:304:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:310:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:316:14:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+ir/ir.go:325:13:staticcheck::SA5009: Printf call needs 0 args but has 1 args
+ir/ir.go:328:13:staticcheck::SA5009: Printf call needs 0 args but has 1 args
+ir/ir.go:353:13:staticcheck::SA5009: Printf format %[99999999999999999999]d reads arg #9223372036854775807, but call has only 1 args
+ir/ir.go:354:13:staticcheck::SA5009: Printf format %[99999999999999999999]*d reads arg #9223372036854775807, but call has only 2 args
+ir/ir.go:355:13:staticcheck::SA5009: Printf format %[9223372036854775807]*d reads arg #9223372036854775807, but call has only 2 args
+misc/misc.go:11:13:staticcheck::SA5009: Printf format %*d reads non-int arg #1 as argument of *
+misc/misc.go:12:13:staticcheck::SA5009: Printf format %.*d reads non-int arg #1 as argument of *
+misc/misc.go:13:13:staticcheck::SA5009: Printf format %*.*d reads non-int arg #1 as argument of *
+misc/misc.go:13:13:staticcheck::SA5009: Printf format %*.*d reads non-int arg #2 as argument of *
+misc/misc.go:14:13:staticcheck::SA5009: Printf format %*.*d has arg #3 of wrong type string
+misc/misc.go:14:13:staticcheck::SA5009: Printf format %*.*d reads non-int arg #1 as argument of *
+misc/misc.go:14:13:staticcheck::SA5009: Printf format %*.*d reads non-int arg #2 as argument of *
+misc/misc.go:15:13:staticcheck::SA5009: Printf format %*d reads non-int arg #1 as argument of *
+misc/misc.go:15:13:staticcheck::SA5009: Printf format %d has arg #3 of wrong type string
+misc/misc.go:16:13:staticcheck::SA5009: Printf format %*d reads non-int arg #1 as argument of *
+misc/misc.go:16:13:staticcheck::SA5009: Printf format %*d reads non-int arg #3 as argument of *
+misc/misc.go:17:13:staticcheck::SA5009: Printf format %*d reads non-int arg #1 as argument of *
+misc/misc.go:17:13:staticcheck::SA5009: Printf format %d reads arg #3, but call has only 2 args
+misc/misc.go:18:13:staticcheck::SA5009: Printf call needs 2 args but has 3 args
+misc/misc.go:18:13:staticcheck::SA5009: Printf format %*d reads non-int arg #1 as argument of *
+misc/misc.go:19:13:staticcheck::SA5009: Printf format %[1]*.[1]*d reads non-int arg #1 as argument of *
+misc/misc.go:20:13:staticcheck::SA5009: Printf format %*d reads non-int arg #1 as argument of *
+misc/misc.go:24:13:staticcheck::SA5009: Printf format %*d reads non-int arg #1 as argument of *
+misc/misc.go:28:13:staticcheck::SA5009: Printf format %*% reads non-int arg #1 as argument of *
+misc/misc.go:29:13:staticcheck::SA5009: Printf format %*% reads arg #1, but call has only 0 args
+misc/misc.go:30:13:staticcheck::SA5009: Printf format %[0]*d reads invalid arg 0; indices are 1-based
+misc/misc.go:31:13:staticcheck::SA5009: Printf format %.[0]*d reads invalid arg 0; indices are 1-based
+misc/misc.go:32:13:staticcheck::SA5009: Printf format %[2]*d reads non-int arg #2 as argument of *
+misc/misc.go:33:13:staticcheck::SA5009: Printf format %[2]*[1]d reads non-int arg #2 as argument of *
+misc/misc.go:34:13:staticcheck::SA5009: Printf format %[2]*[1]d has arg #3 of wrong type int
+misc/misc.go:34:13:staticcheck::SA5009: Printf format %[2]*[1]d reads non-int arg #2 as argument of *
+misc/misc.go:42:13:staticcheck::SA5009: Printf format %[1]d has arg #1 of wrong type string
+misc/misc.go:43:13:staticcheck::SA5009: Printf format %[2]d has arg #1 of wrong type int
+misc/misc.go:44:13:staticcheck::SA5009: Printf format %[2]d has arg #1 of wrong type string
+misc/misc.go:45:13:staticcheck::SA5009: Printf format %[2]d has arg #1 of wrong type bool
+misc/misc.go:47:13:staticcheck::SA5009: Printf format %[1]s has arg #2 of wrong type int
+misc/misc.go:48:13:staticcheck::SA5009: Printf format %[3]s has arg #1 of wrong type int
+misc/misc.go:49:13:staticcheck::SA5009: Printf format %s has arg #3 of wrong type int
+misc/misc.go:50:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:51:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:53:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:54:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:55:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:56:13:staticcheck::SA5009: Printf format %+d has arg #1 of wrong type string
+misc/misc.go:57:13:staticcheck::SA5009: Printf format %-10.3d has arg #1 of wrong type string
+misc/misc.go:61:19:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:62:16:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:63:17:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:64:25:staticcheck::SA5009: Printf format %*d reads non-int arg #1 as argument of *
+misc/misc.go:65:17:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:67:3:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:71:8:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:73:19:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:75:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:79:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:82:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:101:14:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+misc/misc.go:105:26:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:107:50:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:110:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+misc/misc.go:116:34:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/misc.t
+spread/spread.go:17:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:18:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:19:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:21:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:23:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:25:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:26:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:29:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:36:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:38:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:40:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:42:14:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:43:14:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:44:14:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:47:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:53:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:63:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:64:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:66:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:70:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:78:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:81:14:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:88:14:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:102:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:104:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:105:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:117:13:staticcheck::SA5009: Printf format %d has arg #2 of wrong type string
+spread/spread.go:119:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:122:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:129:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:133:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:135:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:139:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:145:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:148:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:163:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:185:18:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:186:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+spread/spread.go:187:18:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+spread/spread.go:188:18:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+types/types.go:105:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type byte
+types/types.go:106:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type rune
+types/types.go:107:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type uint8
+types/types.go:108:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int32
+types/types.go:109:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type rune
+types/types.go:110:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+types/types.go:111:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type float64
+types/types.go:112:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type bool
+types/types.go:113:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+types/types.go:116:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type uintptr
+types/types.go:118:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type chan int
+types/types.go:122:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type unsafe.Pointer
+types/types.go:124:13:staticcheck::SA5009: Printf format %e has arg #1 of wrong type unsafe.Pointer
+types/types.go:125:13:staticcheck::SA5009: Printf format %b has arg #1 of wrong type bool
+types/types.go:126:13:staticcheck::SA5009: Printf format %o has arg #1 of wrong type string
+types/types.go:127:13:staticcheck::SA5009: Printf format %O has arg #1 of wrong type string
+types/types.go:129:13:staticcheck::SA5009: Printf format %U has arg #1 of wrong type string
+types/types.go:130:13:staticcheck::SA5009: Printf format %X has arg #1 of wrong type bool
+types/types.go:132:13:staticcheck::SA5009: Printf format %c has arg #1 of wrong type string
+types/types.go:133:13:staticcheck::SA5009: Printf format %q has arg #1 of wrong type bool
+types/types.go:134:13:staticcheck::SA5009: Printf format %q has arg #1 of wrong type float64
+types/types.go:142:17:staticcheck::SA5009: Printf format %d has arg #2 of wrong type string
+types/types.go:146:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.namedInt
+types/types.go:147:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/types.namedStr
+types/types.go:148:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.namedByte
+types/types.go:151:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.namedPtr
+types/types.go:154:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/types.namedSl
+types/types.go:156:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/types.namedMap
+types/types.go:157:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.namedMap
+types/types.go:159:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.namedFn
+types/types.go:162:13:staticcheck::SA5009: Printf format %p has arg #1 of wrong type example.com/types.emptySt
+types/types.go:167:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.aliasInt
+types/types.go:169:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *any
+types/types.go:171:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type *any
+types/types.go:173:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *example.com/types.aliasAny
+types/types.go:174:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *example.com/types.namedAny
+types/types.go:175:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type *example.com/types.namedAny
+types/types.go:177:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type *error
+types/types.go:181:13:staticcheck::SA5009: Printf format %e has arg #1 of wrong type *fmt.Stringer
+types/types.go:187:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *int
+types/types.go:189:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type **int
+types/types.go:190:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *[]int
+types/types.go:192:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *map[string]int
+types/types.go:193:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *[2]int
+types/types.go:194:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *chan int
+types/types.go:195:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *func()
+types/types.go:197:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type *int
+types/types.go:198:13:staticcheck::SA5009: Printf format %f has arg #1 of wrong type *int
+types/types.go:201:13:staticcheck::SA5009: Printf format %U has arg #1 of wrong type *string
+types/types.go:208:13:staticcheck::SA5009: Printf format %t has arg #2 of wrong type example.com/types.valStringer
+types/types.go:209:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.ptrStringer
+types/types.go:212:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.badStringer
+types/types.go:213:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.badStringer2
+types/types.go:214:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.namedRes
+types/types.go:216:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.fieldFormat
+types/types.go:217:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.ptrError
+types/types.go:220:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type *example.com/types.ptrError
+types/types.go:227:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type []example.com/types.ptrStringer
+types/types.go:230:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type map[example.com/types.valStringer]example.com/types.ptrError
+types/types.go:235:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/types.badFormatter
+types/types.go:236:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/types.badFormatter1
+types/types.go:237:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/types.ptrFormatter
+types/types.go:240:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type []example.com/types.badFormatter
+types/types.go:244:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/types.node
+types/types.go:245:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.node
+types/types.go:246:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type *example.com/types.node
+types/types.go:248:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/types.wrap
+types/types.go:250:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/types.deep
+types/types.go:251:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/types.deep
+types/types.go:252:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/types.gen[bool]
+types/types.go:253:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type example.com/types.gen[bool]
+types/types.go:254:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type []string
+types/types.go:255:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type [2]string
+types/types.go:257:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type [2][]*string
+types/types.go:258:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type map[string]int
+types/types.go:259:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type map[int]string
+types/types.go:265:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type struct{a int; b string "json:\\"b\\""}
+types/types.go:271:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type []chan string
+types/types.go:275:13:staticcheck::SA5009: Printf format %p has arg #1 of wrong type struct{p *int}
+types/types.go:282:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type []rune
+types/types.go:285:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type []byte
+types/types.go:286:13:staticcheck::SA5009: Printf format %x has arg #1 of wrong type []bool
+types/types.go:293:13:staticcheck::SA5009: Printf format %f has arg #1 of wrong type time.Duration
+types/types.go:295:13:staticcheck::SA5009: Printf format %t has arg #2 of wrong type time.Month
+types/types.go:297:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type bytes.Buffer
+types/types.go:300:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type *io.SectionReader
+types/types.go:302:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type func() time.Time
+types/types.go:318:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *T
+types/types.go:319:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type *I
+types/types.go:322:13:staticcheck::SA5009: Printf format %t has arg #1 of wrong type *S
+types/types.go:327:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type example.com/types.gen[I]
+types/types.go:328:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type chan T
+xerr/xerr.go:14:21:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+xerr/xerr.go:16:21:staticcheck::SA5009: Printf format %s reads arg #1, but call has only 0 args
+xerr/xerr.go:17:21:staticcheck::SA5009: Printf format %t has arg #1 of wrong type example.com/xerr.S

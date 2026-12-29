@@ -408,7 +408,7 @@ testdata 列は fixture にする上流ファイル（`—` は無し）。
 | 17 | sa4010.go | behavior | Sigma / DebugRef を外す | sa4010.rs | unsure | M | CheckIneffectiveAppend.go |
 | 18 | sa6001.go | behavior | MapLookup が 1 つ以上必要 | sa6001.rs | already-matches | S | — |
 | 19 | sa6002.go MaybePointerLike | behavior | term の無い type-set 制約（comparable 等）を pointer-like に | guff-analysis/src/callcheck.rs:721 | already-matches | S | — |
-| 20 | sa5009.go MaybePointerLike | behavior | 同上 | sa5009.rs（型照合なし） | not-applicable | S | — |
+| 20 | sa5009.go MaybePointerLike | behavior | 同上 | sa5009.rs（型照合は 2026-12-29 に v0.8.2 から移植） | done | S | golden `staticcheck-sa5009` |
 | 21 | sa4023.go | behavior | nilness Outer/Inner、IsTrivial | sa4023.rs（Call 枝なし） | not-applicable | L | CheckTypedNilInterface*.go, 28241.go |
 | 22 | sa5012.go | behavior | 全 Return を支配 | sa5012.rs（簡略移植） | not-applicable | M | — |
 | 23 | sa4008.go | behavior | Phi なら常に非報告（2.14 は報告が増える） | sa4008.rs | already-matches | S | — |

@@ -1880,13 +1880,15 @@ impl<'a> Builder<'a> {
                 if !self.partial_array_in_place(cl, loc.typ()) {
                     // The literal's value is the same one guff's copy yields.
                     let mut rhs = self.expr(e);
-                    if cl.elts.is_empty() {
+                    if cl.elts.is_empty() || !is_zero {
                         let core = self.core_type_of(loc.typ());
                         match core.map(|u| self.prog.type_arena.get(u)) {
                             Some(guff_types::TypeData::Slice(_)) if !is_zero => {
-                                self.clear_slice_lit();
+                                self.clear_slice_lit(cl.elts.len());
                             }
-                            Some(guff_types::TypeData::Struct(_) | guff_types::TypeData::Array(_)) => {
+                            Some(guff_types::TypeData::Struct(_) | guff_types::TypeData::Array(_))
+                                if cl.elts.is_empty() =>
+                            {
                                 self.note_zeroed_literal(cl, loc.typ(), addr, rhs);
                                 rhs = self.zero_of_empty_lit(cl, loc.typ(), is_zero);
                             }
@@ -2017,11 +2019,14 @@ impl<'a> Builder<'a> {
     }
 
     /// clear_slice_lit stores the zero array into the backing array of `x =
-    /// []T{}`. honnef's `compLit` does so whenever the *location* is not known
-    /// to be zero (`final = zc`), although the array is fresh; SA4010 takes
-    /// that store for an alias of the slice and stays silent about appends to
-    /// it, while it reports them after `x := []T{}`.
-    fn clear_slice_lit(&mut self) {
+    /// []T{}`, or of `x = []T{2: v}`, which leaves elements out. honnef's
+    /// `compLit` does so whenever the *location* is not known to be zero (`final
+    /// = zc`), although the array is fresh; SA4010 takes that store for an alias
+    /// of the slice and stays silent about appends to it, while it reports them
+    /// after `x := []T{}`.
+    ///
+    /// `listed` is the number of elements the literal lists.
+    fn clear_slice_lit(&mut self, listed: usize) {
         // The literal was just built, so the nearest `Slice` is its own.
         let block = self.block.expect("no current block");
         let f = self.func();
@@ -2040,6 +2045,9 @@ impl<'a> Builder<'a> {
             return;
         };
         let typ = guff_types::pointer_elem(&self.prog.type_arena, a.typ);
+        if listed > 0 && guff_types::array_len(&self.prog.type_arena, typ) == listed as i64 {
+            return;
+        }
         let zero = self.prog.emit_const(None, typ);
         self.emit_store(array, zero, guff::NO_POS);
     }
