@@ -41992,3 +41992,27 @@ go.mod を行ごとに読む近似をやめ、`x/mod/modfile` の字句解析・
 テスト: golden `unused-field-paths`（154 件）・`unused-field-paths-nowrite`（193 件）、`unused_reports_the_fields_of_an_alias_of_a_struct` ほか 3 本。
 
 残り: (1) golangci-lint は、同じ行に同じ名前の使われているオブジェクトがあると指摘を捨てる（`pkg/golinters/unused` の `used[key]`、キーはファイル・行・名前）。guff には無い。`type t0 struct{ a int }; type t1 struct{ t0 }` のように 1 行に並べたときだけ差が出る。(2) パッケージ変数の初期化子の中で宣言した型と定数は、使われていなくても guff は報告しない（`FuncDecl` の中だけを候補にしている）。
+
+### 2026-12-30 — unqueryvet: 文字列の連結、format 文字列、エスケープ、`ignored-functions`
+
+guff の unqueryvet は、リテラル 1 個ずつしか見ていなかった。上流 v1.5.4 が既定で行う 2 つの検査（`+` の連結と format 文字列）が無く、リテラルの読み方と文言も違っていた。
+
+**直った差**（どれも 2.16.0 で測った）:
+- **連結**（`check-string-concat`）: `"select * from " + table` を「in concatenated query」の文言で出す。部品はリテラル・括弧・定数の名前。変数や呼び出しは飛ばして、残りをつなげる。
+- **format 文字列**（`check-format-strings`）: `fmt.Sprintf` など、上流の表にある名前の呼び出しを「in format string」の文言で、呼び出しの位置に出す。名前は綴りだけで照合する（自作の `Errorf` は当たり、`q.Printf` は当たらない）。当たった呼び出しでは、ほかの引数を見ない。
+- **エスケープ**: `"select\t*\tfrom t"`・`"\x53ELECT …"`・`"\n"` の後の `--` コメントを、解いてから読む。連結では、つないだ後に解く。解けなければ書かれたまま読む。
+- **`SELECT t.*`**: 上流の文言は `SELECT *` と同じ。guff は別の文言（上流のソースにあるが使われていない）を出していた。
+- **`ignored-functions`**: 未実装だった。`allowed-patterns` を含めてどれか 1 つでも正規表現として不正なら、上流は無視する関数の指定を全部捨てる。それも同じにした。
+- 空白は Go の `\s`（`\v` を含まない）、大文字化は 1 文字を 1 文字に（`ß` を `SS` にしない）。
+
+**定数の名前**は go/parser の `ident.Obj` で引く。上流は構文だけの load で動くので、型情報は使えない。guff の lint 用の AST は `Obj` を持たないため、必要になったファイルだけ複製して解決する（`parser_resolver::resolved_copy`）。必要になるのは、連結か format に出てくる名前が、そのファイルの文字列定数の名前と一致し、部品のどれかに `*` がありうるときだけ。別のファイルの定数は、上流でも解決されない。`const a, b = "x", "y"` の `a` は、連結では両方の値になる（上流の仕様）。
+
+**篩い分け**（`may_select`）: 上流は `+` の連なりの段ごとに、部品を集めてつなぎ直す。protoc-gen-go の descriptor は 25,000 行（1.7 MB）の 1 つの連なりなので、そのまま移植すると guff でも 73 秒かかった（`cloud.google.com/go/compute` の `compute.pb.go`）。`SELECT` の後に空白・名前・ドット・コメントだけを挟んで `*` があるかを、つないだ全体で 1 回見る。無ければ、内側の連なりも当たらないので飛ばす（0.03 秒）。vitess と boundary での instructions の増加は約 1%。
+
+`resolve_file` は、`for m[k] = range xs`（`:=` でなく、左辺に識別子が 1 つも無い形）の `m` と `k` を解決していなかった。go/parser に合わせた。
+
+**測定**: 乱数の 2,400 package（定数のスコープ・連結・format・エスケープと、篩い分けの境目を狙った形）で、上流の 7,011 件と全部一致（直す前は 3,614 件しか出していなかった）。corpus 127 repo では上流 1,583 件に対し、直す前の 1,470 件が 1,586 件になった。差は datadog-agent だけで、上流は cgo のヘッダが無くて typecheck のエラー 1 件で止まる（直す前から同じ差）。
+
+テスト: golden `unqueryvet-concat-format`（85 件）・`unqueryvet-first-on-line`（既定の `uniq-by-line`＝報告順）・`unqueryvet-checks-off`・`unqueryvet-ignored`・`unqueryvet-ignored-invalid`、単体テスト `chains_and_formats_need_no_types` ほか。
+
+残り: **SQL builder の検査**（`check-sql-builders`、既定で有効。squirrel・gorm・sqlx・ent・pgx・bun・sqlboiler・jet）が無い。上流でも、unqueryvet だけの構成では型情報が無いので何も出ない。型の要る linter（errcheck など）を一緒に有効にすると出る（squirrel の `Select("*")` で確かめた）。N+1・SQL インジェクション・トランザクション漏れの検査は golangci-lint の既定で無効で、これも未移植。

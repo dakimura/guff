@@ -1,0 +1,16 @@
+# Golden case: unqueryvet-ignored-invalid.
+#
+# One pattern that does not compile turns the ignored functions off.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet]
+  settings:
+    unqueryvet:
+      ignored-functions: ['^fmt\.', '(']
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

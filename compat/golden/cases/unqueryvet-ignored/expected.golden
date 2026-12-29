@@ -1,0 +1,50 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unqueryvet-ignored
+# Produced by running golangci-lint on compat/golden/cases/unqueryvet-ignored/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:23:28:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:27:17:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:29:17:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:31:17:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:38:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:43:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:44:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:45:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:59:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:60:8:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:61:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:61:8:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:62:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:63:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:64:18:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:67:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:68:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:69:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:72:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:74:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:77:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:85:36:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:98:10:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:101:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:120:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:121:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:122:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:123:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:125:7:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:139:2:unqueryvet::avoid SELECT * in format string - explicitly specify needed columns
+a.go:140:2:unqueryvet::avoid SELECT * in format string - explicitly specify needed columns
+a.go:142:6:unqueryvet::avoid SELECT * in format string - explicitly specify needed columns
+a.go:145:18:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:158:6:unqueryvet::avoid SELECT * in format string - explicitly specify needed columns
+a.go:159:2:unqueryvet::avoid SELECT * in format string - explicitly specify needed columns
+a.go:163:11:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:164:2:unqueryvet::avoid SELECT * in format string - explicitly specify needed columns
+a.go:165:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:166:15:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:169:9:unqueryvet::avoid SELECT * in format string - explicitly specify needed columns
+a.go:170:6:unqueryvet::avoid SELECT * in format string - explicitly specify needed columns
+consts.go:3:19:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability

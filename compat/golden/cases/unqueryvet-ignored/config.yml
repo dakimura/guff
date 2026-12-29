@@ -1,0 +1,17 @@
+# Golden case: unqueryvet-ignored.
+#
+# Ignored functions and allowed patterns, which also hold for chains and formats.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet]
+  settings:
+    unqueryvet:
+      ignored-functions: ['^fmt\.S', '^Printf$', '^q\.Logger\.']
+      allowed-patterns: ['FROM T$']
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

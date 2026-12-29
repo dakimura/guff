@@ -1859,17 +1859,22 @@ impl UnparamSettings {
 
 /// `linters.settings.unqueryvet` / `linters-settings.unqueryvet`.
 ///
-/// Core SELECT * keys only. SQL builders / N+1 / injection / tx-leak / custom
-/// DSL are DEFERRED.
+/// SQL builders / N+1 / injection / tx-leak are DEFERRED.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct UnqueryvetSettings {
     #[serde(default = "default_true", rename = "check-aliased-wildcard")]
     pub check_aliased_wildcard: bool,
     #[serde(default = "default_true", rename = "check-subqueries")]
     pub check_subqueries: bool,
+    #[serde(default = "default_true", rename = "check-string-concat")]
+    pub check_string_concat: bool,
+    #[serde(default = "default_true", rename = "check-format-strings")]
+    pub check_format_strings: bool,
     /// Empty → upstream defaults (`COUNT(*)`, system catalogs, …).
     #[serde(default, rename = "allowed-patterns", deserialize_with = "string_or_seq")]
     pub allowed_patterns: Vec<String>,
+    #[serde(default, rename = "ignored-functions", deserialize_with = "string_or_seq")]
+    pub ignored_functions: Vec<String>,
 }
 
 impl Default for UnqueryvetSettings {
@@ -1877,7 +1882,10 @@ impl Default for UnqueryvetSettings {
         Self {
             check_aliased_wildcard: true,
             check_subqueries: true,
+            check_string_concat: true,
+            check_format_strings: true,
             allowed_patterns: Vec::new(),
+            ignored_functions: Vec::new(),
         }
     }
 }
@@ -1887,7 +1895,10 @@ impl UnqueryvetSettings {
         guff_style::UnqueryvetOptions {
             check_aliased_wildcard: self.check_aliased_wildcard,
             check_subqueries: self.check_subqueries,
+            check_string_concat: self.check_string_concat,
+            check_format_strings: self.check_format_strings,
             allowed_patterns: self.allowed_patterns.clone(),
+            ignored_functions: self.ignored_functions.clone(),
         }
     }
 }

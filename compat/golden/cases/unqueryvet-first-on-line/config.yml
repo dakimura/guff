@@ -1,0 +1,12 @@
+# Golden case: unqueryvet-first-on-line.
+#
+# The same, with one finding for each line: which one stays depends on the order.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
