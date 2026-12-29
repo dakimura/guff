@@ -1,13 +1,13 @@
 //! Shared helpers for revive rules.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use guff::ast::{
-    BasicLit, Expr, File, Ident, SelectorExpr,
+    BasicLit, CommentGroup, Decl, Expr, File, FuncDecl, Ident, SelectorExpr,
 };
 use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::position::FileSet;
@@ -17,6 +17,8 @@ use guff_analysis::Pass;
 use guff_types::arena::TypeData;
 use guff_types::basic::{BasicKind, IS_INTEGER};
 use guff_types::TypeId;
+
+use crate::names::to_lower;
 
 /// Can revive's own type check see the package at `path`?
 ///
@@ -197,11 +199,10 @@ pub fn first_comment_line(doc: Option<&guff::ast::CommentGroup>) -> String {
     String::new()
 }
 
+/// `strings.HasPrefix(strings.ToLower(s), strings.ToLower(prefix))`.
 pub fn has_prefix_insensitive(s: &str, prefix: &str) -> bool {
-    s.len() >= prefix.len()
-        && s.chars()
-            .zip(prefix.chars())
-            .all(|(a, b)| a.eq_ignore_ascii_case(&b))
+    let mut s = s.chars().map(to_lower);
+    prefix.chars().all(|p| s.next() == Some(to_lower(p)))
 }
 
 /// Render `typ` the way a revive message does.
@@ -337,13 +338,6 @@ pub fn imports_package(pass: &Pass<'_>, import_path: &str) -> bool {
     false
 }
 
-pub fn is_exported_ident(name: &str) -> bool {
-    name
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_uppercase())
-}
-
 /// A `PARSE_COMMENTS` reparse of one file, in its own private [`FileSet`].
 ///
 /// Positions belong to `fset`, not to `pass.fset()`. Line numbers agree because
@@ -415,6 +409,64 @@ pub fn reparse_decls_with_comments(path: &Path, cached: Option<&[u8]>) -> Option
 /// only costs the full reparse).
 fn has_line_directive(src: &[u8]) -> bool {
     memchr::memmem::find(src, b"//line ").is_some() || memchr::memmem::find(src, b"/*line ").is_some()
+}
+
+/// `astutils.IsCgoExported` for the functions of one file: the names a
+/// `//export` line of their own doc comment exports to C.
+///
+/// The analysis load keeps no comments, so the answer takes a reparse; it is
+/// made on the first question, and only for a file with `//export ` in it.
+#[derive(Default)]
+pub struct CgoExports {
+    /// Name positions, in the pass's position space.
+    names: Option<HashSet<u32>>,
+}
+
+impl CgoExports {
+    /// Whether the naming rules leave the name of `f` alone: exported to C, but
+    /// not exported in the Go API. `file` is the file of the pass `f` is in.
+    pub fn exempts(&mut self, pass: &Pass<'_>, file: &File, f: &FuncDecl) -> bool {
+        if f.recv.is_some() || guff::token::is_exported(&f.name.name) {
+            return false;
+        }
+        self.names
+            .get_or_insert_with(|| cgo_exported_names(pass, file).unwrap_or_default())
+            .contains(&(f.name.name_pos.0 as u32))
+    }
+}
+
+fn cgo_exported_names(pass: &Pass<'_>, file: &File) -> Option<HashSet<u32>> {
+    let pkg = pass.pkg();
+    let index = pass.files().iter().position(|f| std::ptr::eq(f, file))?;
+    let path = pkg.compiled_go_files.get(index)?;
+    let owned;
+    let src: &[u8] = match pkg.source_bytes(index) {
+        Some(b) => b,
+        None => {
+            owned = fs::read(path).ok()?;
+            &owned
+        }
+    };
+    memchr::memmem::find(src, b"//export ")?;
+    let reparsed = reparse_decls_with_comments(path, Some(src))?;
+    let mut names = HashSet::new();
+    for decl in &reparsed.file.decls {
+        let Decl::FuncDecl(f) = decl else {
+            continue;
+        };
+        if f.recv.is_none() && f.doc.as_ref().is_some_and(|doc| exports(doc, &f.name.name)) {
+            names.extend(map_reparsed_pos(pass, file, &reparsed.fset, f.name.name_pos.0));
+        }
+    }
+    Some(names)
+}
+
+/// `(?m)^//export <name>$` in the text of one comment: a whole line, which in a
+/// block comment may be any of its lines.
+fn exports(doc: &CommentGroup, name: &str) -> bool {
+    doc.list
+        .iter()
+        .any(|c| c.text.split('\n').any(|line| line.strip_prefix("//export ") == Some(name)))
 }
 
 /// Re-parse `path` with `PARSE_COMMENTS`, reusing the result within a package.

@@ -41931,4 +41931,18 @@ go.mod を行ごとに読む近似をやめ、`x/mod/modfile` の字句解析・
 
 テスト: golden `typecheck-embed-syntaxonly`・`-testfile`・`-xtest`・`-godebug`、`guff-golist/tests/embed_load.rs`、`json_flag_leaves_embed_files_out_of_a_load_without_export_data`。
 
-残り: (1) revive の `var-naming` は、`//export name` の付いた cgo の関数を報告しない。guff は報告する（ollama の 3 件）。(2) 型の要る構成で、本体と外部テストの embed が両方とも対象なしのとき、上流は本体の 1 件だけ、guff は 2 件。(3) `//go:embed "dist`（閉じない引用符）は、型の要る構成で上流がコンパイルエラーを出す。guff は出さない。
+残り: (1) ~~revive の `var-naming` は、`//export name` の付いた cgo の関数を報告しない。guff は報告する（ollama の 3 件）~~（次の項で対応）。(2) 型の要る構成で、本体と外部テストの embed が両方とも対象なしのとき、上流は本体の 1 件だけ、guff は 2 件。(3) `//go:embed "dist`（閉じない引用符）は、型の要る構成で上流がコンパイルエラーを出す。guff は出さない。
+
+### 2026-12-30 — revive の命名ルール: cgo の `//export`、ASCII 以外の名前、関数の中の型
+
+`var-naming`・`confusing-naming`・`unexported-naming` を v1.17.1 と突き合わせて、次を直した。
+
+- **`//export name`**（`astutils.IsCgoExported`）: 関数の doc コメントのどれかの行がちょうど `//export <関数名>` で、名前が Go として公開されていなければ、関数名を検査しない。引数と結果の名前は検査する。`confusing-naming` は、その関数を覚えもしない。`import "C"` の有無は関係ない。解析用の構文木にコメントは無いので、`//export ` を含むファイルだけ宣言を再パースする。
+- **ASCII 以外の名前**: `É_x` のように 2 バイト以上の文字で始まり `_` を含む名前で `var-naming` が panic し、**その package の revive の指摘が全部消えていた**。大文字・小文字・数字の判定と変換は Go の `unicode`（1 文字を 1 文字に写す）に合わせた。`ToUpper`・`ToLower`・`IsLower`・`IsUpper` は、go1.27.5 と全部の文字・数字 146,442 字で一致。
+- **`_cgo…`・`_Cfunc_…`・`runtime_throw`**: 手で書いた名前は上流では報告される。revive は元のソースを読む（`source_view`）ので、除外は要らなくなっていた。
+- **`confusing-naming` のフィールド**: 関数の中で宣言した struct も見る。
+- **`exported`**: package 名の繰り返しの検査も、名前の途中の文字を割って panic していた（package `k` の `Ωmega`）。照合は `strings.EqualFold` と `strings.ToLower` に合わせた（`EqualFold` は全 1,112,064 文字で確認）。`var a, B int` の `should have its own declaration` は、公開された名前ではなく宣言の先頭（`a`）の列に出す。この文言を踏む golden が無く、列のずれが見えていなかった。
+
+**測定**: golden `revive-naming-shapes` の 67 件が 2.16.0 と全部一致（直す前の版は、ASCII 以外の名前がある package で 0 件）。golden `revive-exported-unicode` の 15 件も一致。乱数で作った 3,000 個の名前（`//export` 付きを含む）は 1,148 件が全部一致。corpus 127 repo で命名の 3 ルールだけを動かし、変わったのは 5 件（ollama −3、datadog-agent −1／+1）。どちらも該当 package を 2.16.0 に渡して一致を確かめた。
+
+テスト: golden `revive-naming-shapes`・`revive-exported-unicode`、`revive_var_naming_leaves_cgo_exports_alone`、`letters_outside_ascii_have_case`・`equal_fold_is_simple_folding`。

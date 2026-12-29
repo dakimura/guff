@@ -1,0 +1,29 @@
+# Golden case: revive's naming rules on the names that are not plain ASCII Go
+# identifiers in a plain Go file.
+#
+# `var-naming` and `confusing-naming` leave a function alone when a line of its
+# own doc comment is `//export <name>` and the name is not exported in Go
+# (`astutils.IsCgoExported`); its parameters are still checked, and
+# `confusing-naming` does not remember it. The rest is Unicode case (`É_x` once
+# took down every revive finding of its package), names that look like cmd/cgo's
+# own, and struct types declared inside functions.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: var-naming
+        - name: confusing-naming
+        - name: unexported-naming
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

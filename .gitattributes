@@ -23,6 +23,8 @@ crates/guff-comment/tests/testdata/dupword-groups/crlf.go -text
 crates/guff-style/tests/testdata/goheader-scan/crlf*.go -text
 # revive comment-scan golden fixtures: CRLF on purpose, keep bytes as written.
 crates/guff-revive/tests/testdata/revive/comment-scan/*/crlf.go -text
+# revive naming-shapes: `//export` lines that end in CRLF.
+crates/guff-revive/tests/testdata/revive/naming-shapes/crlf/crlf.go -text
 # gocritic ruleguard fixtures: messages quote multi-line source as written, and
 # the unit test compares them with the golden case, so both stay LF.
 crates/guff-style/tests/testdata/gocritic/wrapperfunc*.go text eol=lf

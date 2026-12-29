@@ -6,7 +6,6 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::is_exported_ident;
 
 pub struct Checker {
     failures: Vec<Failure>,
@@ -101,7 +100,7 @@ fn lint_fields(fields: &Option<guff::ast::FieldList>, failures: &mut Vec<Failure
 }
 
 fn lint_ident(id: &Ident, failures: &mut Vec<Failure>) {
-    if is_exported_ident(&id.name) {
+    if guff::token::is_exported(&id.name) {
         failures.push(Failure {
             rule: "unexported-naming",
             pos: id.name_pos.0 as u32,

@@ -2555,6 +2555,31 @@ fn revive_confusing_naming_names_the_other_file() {
     assert_eq!(found, want);
 }
 
+/// A `//export <name>` line in a function's doc comment takes its name, not its
+/// parameters, out of `var-naming` (`astutils.IsCgoExported`), and the scanner
+/// drops the carriage return the line ends in.
+#[test]
+fn revive_var_naming_leaves_cgo_exports_alone() {
+    let names = |file: &str| -> Vec<String> {
+        let pkg = support::typecheck_fixture("revive", "example.com/revive/namingshapes", file);
+        support::run_analyzer(revive(), &pkg)
+            .iter()
+            .filter_map(|m| m.split_once("don't use underscores in Go names; "))
+            .filter_map(|(_, rest)| rest.split_once(" should be "))
+            .map(|(what, _)| what.to_string())
+            .collect()
+    };
+    assert_eq!(names("naming-shapes/crlf/crlf.go"), ["func crlf_none"]);
+    let plain = names("naming-shapes/plain/plain.go");
+    assert_eq!(plain.len(), 19, "{plain:?}");
+    for kept in ["func parameter this_param", "func right_name", "method on_method"] {
+        assert!(plain.iter().any(|n| n == kept), "{kept}: {plain:?}");
+    }
+    for exempt in ["func direct_name", "func middle_line", "func block_line", "func other_name"] {
+        assert!(!plain.iter().any(|n| n == exempt), "{exempt}: {plain:?}");
+    }
+}
+
 /// `range` offers the loop's line without the blank value, and nothing where
 /// that line holds more than the header: upstream would replace the body or
 /// the label with it.
