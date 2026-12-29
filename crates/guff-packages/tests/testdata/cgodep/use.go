@@ -1,4 +1,4 @@
-// Package use imports five cgo dependencies. Each finding needs the type of
+// Package use imports seven cgo dependencies. Each finding needs the type of
 // something the dependency declares.
 // On Linux `net` and `os/user` are cgo packages too.
 package use
@@ -8,11 +8,13 @@ import (
 	"net"
 	"os/user"
 
+	"example.com/dep/aliased"
 	"example.com/dep/api"
 	"example.com/dep/body"
 	"example.com/dep/hidden"
 	"example.com/dep/named"
 	"example.com/dep/split"
+	"example.com/dep/sumtype"
 )
 
 func bodyOnly() {
@@ -67,4 +69,21 @@ func standardLibrary() {
 	u.GroupIds()
 }
 
-var _ = []func(){bodyOnly, inAPI, throughAlias, generatedName, unexportedOnly, standardLibrary}
+func methodOfAnAlias() {
+	n, _ := (&aliased.Handle{}).Fd()
+	fmt.Printf("%s\n", n)
+}
+
+func sumType(s sumtype.Shape) {
+	switch s.(type) {
+	case sumtype.Circle, sumtype.Square:
+	}
+	switch s.(type) {
+	case sumtype.Circle:
+	}
+}
+
+var _ = []func(){
+	bodyOnly, inAPI, throughAlias, generatedName, unexportedOnly, standardLibrary, methodOfAnAlias,
+	func() { sumType(nil) },
+}

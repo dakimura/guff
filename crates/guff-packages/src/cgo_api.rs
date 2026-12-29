@@ -91,6 +91,12 @@ fn api_is_free_of_c(pkg: &Package) -> bool {
     if decls.iter().any(|d| d.exported && d.mentions.contains("C")) {
         return false;
     }
+    // gochecksumtype looks for the variants of a sum type among all the types of
+    // its package, and a type made of an unknown one passes for a variant.
+    let has_sum_type = |path: &Path| with_source(path, |src| memchr::memmem::find(src, SUM_TYPE).is_some());
+    if pkg.go_files.iter().any(|path| has_sum_type(path) != Some(false)) {
+        return false;
+    }
     let others: Option<Vec<Vec<Declaration>>> =
         rest.par_iter().map(|path| with_source(path, declarations).flatten()).collect();
     let Some(others) = others else {
@@ -111,6 +117,9 @@ fn with_source<R>(path: &Path, f: impl Fn(&[u8]) -> R) -> Option<R> {
 /// (`validateIdents`), but the package's other files can use them.
 const GENERATED: &str = "_C";
 
+/// The directive of gochecksumtype.
+const SUM_TYPE: &[u8] = b"//sumtype:decl";
+
 /// Any `C`, not just `C.x`: a package's own `C` costs a query.
 fn is_cgo_name(name: &str) -> bool {
     name == "C" || name.starts_with(GENERATED)
@@ -121,9 +130,10 @@ struct Declaration {
     names: Vec<String>,
     /// An importer can name it.
     exported: bool,
-    /// For a method, the type it belongs to: whoever gets to the type gets to
-    /// the method, unexported ones included (they are in its method set).
-    receiver: Option<String>,
+    /// The type that leads to it, for a method (whoever gets to the type gets to
+    /// its method set, unexported methods included) and for an alias, whose
+    /// methods are those of the type it stands for.
+    of_type: Option<String>,
     is_const: bool,
     /// Every identifier in it. What an identifier refers to is not resolved, so
     /// a field or parameter named like a declaration counts as a use of it.
@@ -145,10 +155,14 @@ fn declarations(src: &[u8]) -> Option<Vec<Declaration>> {
                 let mut repeated: Option<&ValueSpec> = None;
                 for spec in &d.specs {
                     let mut mentions = HashSet::new();
+                    let mut of_type = None;
                     let names: Vec<String> = match spec {
                         Spec::ImportSpec(_) => continue,
                         Spec::TypeSpec(t) => {
                             mention(NodeRef::TypeSpec(t), &mut mentions);
+                            if t.assign.is_valid() {
+                                of_type = base_type(&t.ty);
+                            }
                             vec![t.name.name.to_string()]
                         }
                         Spec::ValueSpec(v) => {
@@ -162,7 +176,7 @@ fn declarations(src: &[u8]) -> Option<Vec<Declaration>> {
                         }
                     };
                     let exported = names.iter().any(|n| is_exported(n));
-                    out.push(Declaration { names, exported, receiver: None, is_const, mentions });
+                    out.push(Declaration { names, exported, of_type, is_const, mentions });
                 }
             }
         }
@@ -176,22 +190,22 @@ fn func_declaration(f: &FuncDecl) -> Declaration {
     let name = f.name.name.to_string();
     let Some(recv) = &f.recv else {
         let exported = is_exported(&name);
-        return Declaration { names: vec![name], exported, receiver: None, is_const: false, mentions };
+        return Declaration { names: vec![name], exported, of_type: None, is_const: false, mentions };
     };
-    let receiver = recv.list.first().and_then(|r| r.ty.as_ref()).and_then(receiver_base);
+    let of_type = recv.list.first().and_then(|r| r.ty.as_ref()).and_then(base_type);
     // A receiver that is not understood belongs to a type anyone may get to.
-    let exported = receiver.is_none();
-    Declaration { names: Vec::new(), exported, receiver, is_const: false, mentions }
+    let exported = of_type.is_none();
+    Declaration { names: Vec::new(), exported, of_type, is_const: false, mentions }
 }
 
-/// `T` of the receiver type `T`, `*T`, `(T)`, `T[P]` or `T[P, Q]`.
-fn receiver_base(ty: &Expr) -> Option<String> {
+/// `T` of the type `T`, `*T`, `(T)`, `T[P]` or `T[P, Q]`.
+fn base_type(ty: &Expr) -> Option<String> {
     match ty {
         Expr::Ident(id) => Some(id.name.to_string()),
-        Expr::ParenExpr(p) => receiver_base(&p.x),
-        Expr::StarExpr(s) => receiver_base(&s.x),
-        Expr::IndexExpr(i) => receiver_base(&i.x),
-        Expr::IndexListExpr(i) => receiver_base(&i.x),
+        Expr::ParenExpr(p) => base_type(&p.x),
+        Expr::StarExpr(s) => base_type(&s.x),
+        Expr::IndexExpr(i) => base_type(&i.x),
+        Expr::IndexListExpr(i) => base_type(&i.x),
         _ => None,
     }
 }
@@ -210,13 +224,14 @@ fn mention(node: NodeRef<'_>, into: &mut HashSet<String>) {
 /// Whether no declaration reachable from an exported one mentions a name that
 /// cgo declares.
 fn exported_are_free_of_c(decls: &[Declaration]) -> bool {
-    // By the names that lead to a declaration: its own, and a method's receiver.
+    let declared: HashSet<&str> = decls.iter().flat_map(|d| &d.names).map(String::as_str).collect();
+    // By the names that lead to a declaration.
     let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
     // A constant of a type is one of its members to whoever lists the package's
     // scope (`exhaustive`), exported or not, so the names in it lead to it too.
     let mut consts: HashMap<&str, Vec<usize>> = HashMap::new();
     for (i, d) in decls.iter().enumerate() {
-        for name in d.names.iter().chain(&d.receiver) {
+        for name in d.names.iter().chain(&d.of_type) {
             by_name.entry(name).or_default().push(i);
         }
         if d.is_const {
@@ -233,16 +248,15 @@ fn exported_are_free_of_c(decls: &[Declaration]) -> bool {
         }
         for name in decls[i].names.iter().chain(&decls[i].mentions) {
             let name = name.as_str();
-            let declared = by_name.get(name);
             // `net` declares its own `_C_int`; that one is followed instead.
-            if name == "C" || (is_cgo_name(name) && declared.is_none()) {
+            if name == "C" || (is_cgo_name(name) && !declared.contains(name)) {
                 return false;
             }
-            let Some(declared) = declared else {
+            if !declared.contains(name) {
                 continue;
-            };
-            let consts = consts.get(name).into_iter().flatten();
-            queue.extend(declared.iter().chain(consts).filter(|&&j| !reached[j]));
+            }
+            let led_to = by_name.get(name).into_iter().chain(consts.get(name)).flatten();
+            queue.extend(led_to.filter(|&&j| !reached[j]));
         }
     }
     true
@@ -366,6 +380,8 @@ mod tests {
             ("func (T) m() C.int { return 0 }", "type T int"),
             ("func (t *T[P]) m() C.int { return 0 }", "type T[P any] struct{}"),
             ("func (t *T[P, Q]) m() C.int { return 0 }", "type T[P, Q any] struct{}"),
+            ("type t = *T\n\nfunc (t) M() C.int { return 0 }", "type T int"),
+            ("type t = (T)\n\ntype u = t\n\nfunc (*u) M() C.int { return 0 }", "type T int"),
             // The type of a variable or constant comes from its value.
             ("func f() C.int { return 0 }", "var V = f()"),
             ("var v = C.f()", "var V = v"),
@@ -378,9 +394,12 @@ mod tests {
             ("const c T = C.N", "type T int"),
             ("const c = T(C.N)", "type T int"),
             ("const c = d + C.N", "type T int\n\nconst d T = 1"),
+            // gochecksumtype goes through every type of the package.
+            ("type t C.int", "//sumtype:decl\ntype T interface{ m() }"),
             // The package's own `_C…` names are followed, cgo's are not.
             ("type _C_int = C.int", "type T struct{ N _C_int }"),
             ("type _C_int = C.int", "type T struct{ N _Ctype_int }"),
+            ("func (_Ctype_int) m() {}", "type T struct{ N _Ctype_int }"),
         ] {
             assert!(!free_with(body, other), "{body} / {other}");
         }

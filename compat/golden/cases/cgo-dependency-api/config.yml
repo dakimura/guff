@@ -6,7 +6,9 @@
 # and in `hidden` only what no importer can get to, as in `net` and `os/user` on
 # Linux. `api` exports it, `split` does through an unexported alias in another
 # file, and `named` has a file that names a generated type without importing
-# "C". A wrong answer for any of the last three leaves `use` ill-typed
+# "C". `aliased` exports it by a method declared on an alias of the exported type,
+# and `sumtype` has it in unexported types only, which gochecksumtype goes
+# through. A wrong answer for any of the last five leaves `use` ill-typed
 # or with other types, and every finding there goes.
 version: "2"
 
@@ -14,6 +16,7 @@ linters:
   default: none
   enable:
     - errcheck
+    - gochecksumtype
     - govet
     - staticcheck
   settings:

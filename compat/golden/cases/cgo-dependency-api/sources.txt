@@ -8,3 +8,7 @@ vendor/example.com/dep/named/named.go  crates/guff-packages/tests/testdata/cgode
 vendor/example.com/dep/named/named_api.go  crates/guff-packages/tests/testdata/cgodep/named_api.go
 vendor/example.com/dep/split/split.go  crates/guff-packages/tests/testdata/cgodep/split.go
 vendor/example.com/dep/split/split_api.go  crates/guff-packages/tests/testdata/cgodep/split_api.go
+vendor/example.com/dep/aliased/aliased.go  crates/guff-packages/tests/testdata/cgodep/aliased.go
+vendor/example.com/dep/aliased/aliased_api.go  crates/guff-packages/tests/testdata/cgodep/aliased_api.go
+vendor/example.com/dep/sumtype/sumtype.go  crates/guff-packages/tests/testdata/cgodep/sumtype.go
+vendor/example.com/dep/sumtype/sumtype_api.go  crates/guff-packages/tests/testdata/cgodep/sumtype_api.go
