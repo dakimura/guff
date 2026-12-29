@@ -18,7 +18,7 @@ pub struct SyntaxNode {
     pub pos: i32,
     pub end: i32,
     pub children: Vec<SyntaxNode>,
-    /// Number of nodes owned by this subtree (excluding self), set by [`serialize`].
+    /// Number of nodes below this one in the stream, set by [`serialize`].
     pub owns: i32,
 }
 
@@ -44,103 +44,67 @@ impl Token for SyntaxNode {
 #[derive(Debug, Clone)]
 pub struct SyntaxMatch {
     pub hash: Vec<u8>,
-    pub frags: Vec<Vec<usize>>,
+    /// Per occurrence, the stream indexes of the first and the last unit's
+    /// node. Upstream keeps every unit's; nothing reads the ones between.
+    pub frags: Vec<(usize, usize)>,
 }
 
-/// Flatten a syntax tree into a preorder stream and set `owns` counts.
-pub fn serialize(root: &mut SyntaxNode) -> Vec<usize> {
-    let mut stream = Vec::with_capacity(10);
-    serial(root, &mut stream);
-    stream
-}
-
-fn serial(node: &mut SyntaxNode, stream: &mut Vec<usize>) -> i32 {
+/// Append a syntax tree to `stream` in preorder and set the `owns` counts.
+///
+/// As upstream, a node's children past the cap are in neither the stream nor
+/// the counts. The nodes in the stream carry no `children`: nothing reads them
+/// once `owns` is set.
+pub fn serialize(mut node: SyntaxNode, stream: &mut Vec<SyntaxNode>) -> i32 {
+    let children = std::mem::take(&mut node.children);
     let idx = stream.len();
-    stream.push(idx);
+    stream.push(node);
     let mut count = 0;
-    for (i, child) in node.children.iter_mut().enumerate() {
-        if i > MAX_CHILDREN_SERIAL {
-            break;
-        }
-        count += serial(child, stream);
+    // Upstream breaks at `i > maxChildrenSerial`, one child past the cap.
+    for child in children.into_iter().take(MAX_CHILDREN_SERIAL + 1) {
+        count += serialize(child, stream);
     }
-    node.owns = count;
+    stream[idx].owns = count;
     count + 1
 }
 
 /// Find complete syntax units in a suffix-tree match group.
 pub fn find_syntax_units(
     data: &[SyntaxNode],
-    stream: &[usize],
     m: &SuffixMatch,
     threshold: i32,
-) -> SyntaxMatch {
-    if m.ps.is_empty() {
-        return SyntaxMatch {
-            hash: Vec::new(),
-            frags: Vec::new(),
-        };
-    }
-    let first_start = m.ps[0] as usize;
-    let first_end = first_start + m.len as usize;
-    if first_end > stream.len() {
-        return SyntaxMatch {
-            hash: Vec::new(),
-            frags: Vec::new(),
-        };
-    }
-    let first_seq: Vec<usize> = stream[first_start..first_end].to_vec();
-    let mut indexes = get_units_indexes(&first_seq, data, threshold);
+) -> Option<SyntaxMatch> {
+    let first_start = *m.ps.first()? as usize;
+    let first_seq = &data[first_start..first_start + m.len as usize];
+    let mut indexes = get_units_indexes(first_seq, threshold);
 
-    let index_cnt = indexes.len();
-    if index_cnt > 0 {
-        let lasti = indexes[index_cnt - 1];
-        let firstn_idx = first_seq[lasti];
-        let firstn = &data[firstn_idx];
-        for i in 1..m.ps.len() {
-            let n_idx = stream[m.ps[i] as usize + lasti];
-            let n = &data[n_idx];
-            if firstn.owns != n.owns {
-                indexes.truncate(index_cnt - 1);
-                break;
-            }
+    if let Some(&last) = indexes.last() {
+        let owns = first_seq[last].owns;
+        if m.ps[1..].iter().any(|&p| data[p as usize + last].owns != owns) {
+            indexes.pop();
         }
     }
-    if indexes.is_empty()
-        || is_cyclic(&indexes, &first_seq, data)
-        || spans_multiple_files(&indexes, &first_seq, data)
-    {
-        return SyntaxMatch {
-            hash: Vec::new(),
-            frags: Vec::new(),
-        };
+    let (&first, &last) = (indexes.first()?, indexes.last()?);
+    if is_cyclic(&indexes, first_seq) || spans_multiple_files(&indexes, first_seq) {
+        return None;
     }
 
-    let mut frags = Vec::with_capacity(m.ps.len());
-    for &pos in &m.ps {
-        let mut frag = Vec::with_capacity(indexes.len());
-        for &index in &indexes {
-            frag.push(stream[pos as usize + index]);
-        }
-        frags.push(frag);
-    }
-
-    let last_index = indexes[indexes.len() - 1];
-    let last_node_idx = first_seq[last_index];
-    let last_node = &data[last_node_idx];
-    let hash_end = last_index + 1 + last_node.owns as usize;
-    let hash_nodes: Vec<usize> = first_seq[indexes[0]..hash_end].to_vec();
-    let hash = hash_seq(&hash_nodes, data);
-
-    SyntaxMatch { hash, frags }
+    let frags = m
+        .ps
+        .iter()
+        .map(|&p| (p as usize + first, p as usize + last))
+        .collect();
+    // Upstream's slice stops one short: the last unit has `owns + 1` nodes, and
+    // its last one is not hashed. Clones that differ only there share a group.
+    let hash = hash_seq(&first_seq[first..last + first_seq[last].owns as usize]);
+    Some(SyntaxMatch { hash, frags })
 }
 
-fn get_units_indexes(node_seq: &[usize], data: &[SyntaxNode], threshold: i32) -> Vec<usize> {
+fn get_units_indexes(node_seq: &[SyntaxNode], threshold: i32) -> Vec<usize> {
     let mut indexes = Vec::new();
     let mut split = false;
     let mut i = 0;
     while i < node_seq.len() {
-        let n = &data[node_seq[i]];
+        let n = &node_seq[i];
         // Match mibk/dupl: incomplete if owns >= remaining length (needs owns+1 slots).
         if n.owns >= (node_seq.len() - i) as i32 {
             i += 1;
@@ -161,7 +125,7 @@ fn get_units_indexes(node_seq: &[usize], data: &[SyntaxNode], threshold: i32) ->
     indexes
 }
 
-fn is_cyclic(indexes: &[usize], nodes: &[usize], data: &[SyntaxNode]) -> bool {
+fn is_cyclic(indexes: &[usize], nodes: &[SyntaxNode]) -> bool {
     let cnt = indexes.len();
     if cnt <= 1 {
         return false;
@@ -175,7 +139,7 @@ fn is_cyclic(indexes: &[usize], nodes: &[usize], data: &[SyntaxNode]) -> bool {
     }
 
     for i in 0..indexes[cnt / 2] {
-        let nstart = &data[nodes[i + indexes[0]]];
+        let nstart = &nodes[i + indexes[0]];
         let mut to_remove = Vec::new();
         for &alt in &alts {
             let mut ok = true;
@@ -183,7 +147,7 @@ fn is_cyclic(indexes: &[usize], nodes: &[usize], data: &[SyntaxNode]) -> bool {
             while j < cnt {
                 let index = i + indexes[j];
                 if index < nodes.len() {
-                    let nalt = &data[nodes[index]];
+                    let nalt = &nodes[index];
                     if nstart.owns == nalt.owns && nstart.node_type == nalt.node_type {
                         j += alt;
                         continue;
@@ -208,22 +172,22 @@ fn is_cyclic(indexes: &[usize], nodes: &[usize], data: &[SyntaxNode]) -> bool {
     true
 }
 
-fn spans_multiple_files(indexes: &[usize], nodes: &[usize], data: &[SyntaxNode]) -> bool {
+fn spans_multiple_files(indexes: &[usize], nodes: &[SyntaxNode]) -> bool {
     if indexes.len() < 2 {
         return false;
     }
-    let f = &data[nodes[indexes[0]]].filename;
+    let f = &nodes[indexes[0]].filename;
     for i in 1..indexes.len() {
-        if &data[nodes[indexes[i]]].filename != f {
+        if &nodes[indexes[i]].filename != f {
             return true;
         }
     }
     false
 }
 
-fn hash_seq(nodes: &[usize], data: &[SyntaxNode]) -> Vec<u8> {
+fn hash_seq(nodes: &[SyntaxNode]) -> Vec<u8> {
     let mut h = Sha1::new();
-    let bytes: Vec<u8> = nodes.iter().map(|&idx| data[idx].node_type as u8).collect();
+    let bytes: Vec<u8> = nodes.iter().map(|n| n.node_type as u8).collect();
     h.update(bytes);
     h.finalize().to_vec()
 }
@@ -238,8 +202,8 @@ mod tests {
         let mut root = SyntaxNode::new(FILE, "a.go".into(), 0, 100);
         root.children.push(SyntaxNode::new(IDENT, "a.go".into(), 1, 5));
         root.children.push(SyntaxNode::new(IDENT, "a.go".into(), 6, 10));
-        let stream = serialize(&mut root);
-        assert_eq!(stream.len(), 3);
-        assert_eq!(root.owns, 2);
+        let mut stream = Vec::new();
+        assert_eq!(serialize(root, &mut stream), 3);
+        assert_eq!(stream.iter().map(|n| n.owns).collect::<Vec<_>>(), [2, 0, 0]);
     }
 }

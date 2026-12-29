@@ -1,0 +1,28 @@
+# Golden case: the last node of a clone is not part of its hash.
+#
+# dupl puts clones with one hash in one group and reports each as a duplicate
+# of the next. `FindSyntaxUnits` hashes `firstSeq[first : last+Owns]`, which
+# stops one node short, so clones that differ only in their last node share a
+# group. In `differs`, f1/f2 end in `return total` and g1/g2 in `return 1`:
+# upstream reports one ring of four. guff hashed the last node too and
+# reported two pairs, each naming the wrong next clone.
+#
+# `earlier` is the control (the difference comes before the last node: two
+# groups). `single` has one function of each kind and reports nothing.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - dupl
+  settings:
+    dupl:
+      threshold: 25
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

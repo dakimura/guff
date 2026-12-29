@@ -1,0 +1,27 @@
+# Golden case: clones after a composite literal with more than 10,000 elements.
+#
+# dupl keeps a node's first 10,001 children (`maxChildrenSerial`) and drops the
+# rest from the token stream. guff dropped them from the stream but not from
+# the node table it looks stream positions up in, so every node after such a
+# literal was read from the wrong entry. The literal's type is a child too:
+# `atcap` (10,000 elements) loses nothing, `pastcap` loses one.
+#
+# The equal elements also make the suffix tree 10,000 states deep; guff's walk
+# was recursive and overflowed the stack on longer repeats.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - dupl
+  settings:
+    dupl:
+      threshold: 25
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
