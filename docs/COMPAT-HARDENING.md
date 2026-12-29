@@ -41773,3 +41773,20 @@ viper は設定全体を `config.Config` に decode してから動き出すの�
 テスト: `config_types.rs` の単体テスト、`crates/guff-lint/tests/config_types_test.rs`、`compat/reject` の 6 case。
 
 残り: (1) 引用符の無い日付（`2024-01-01`）を、上流は `time.Time` と読んで文字列の欄では拒む。serde_yaml では引用符の有無が分からないので、guff は通す。同じ理由で、引用符付きの `"0644"` を bool の欄に書くと、上流は拒み、guff は通す。文字列の欄の `0x_1` は、上流では `1` になり、guff では字面のまま。(2) v1 の設定は検査しない（上流は v1 を拒む）。(3) gocritic の `sizeThreshold: abc` のように、値の型が `any` で、上流が実行時に止まるものは別の話で、変えていない。(4) `run: 5` に `--timeout` を付けるように、フラグの親が map でないとき、上流は実行ごとに通ったり拒んだりする。guff は必ず拒む。
+
+### 2026-12-29 — `dupl`: 長い繰り返しで落ちる、相手先が違う、長い literal の後を見失う
+
+`dupl` を有効にすると、vitess では run ごと落ちていた（exit 134、スタックオーバーフロー）。上流のソースと並べて読むと、ほかに 2 つの食い違いがあった。
+
+- **落ちる**: 接尾辞木の `walkTrans` は再帰で、木は一番長い繰り返しの分だけ深くなる。Go のスタックは伸びるので上流は落ちない。`find_dupl_over` は自前のスタックで回し、一致は 1 件ずつ渡す（位置の一覧の合計が、繰り返しの数の 2 乗になるため）。
+- **相手先が違う**: 上流の `FindSyntaxUnits` がハッシュに入れるのは `firstSeq[first : last+Owns]` で、最後の node が抜ける。最後の node だけが違う重複（`return total` と `return 1`）は同じグループになり、輪になって報告される。guff は最後の node も入れていた。
+- **長い literal の後**: 上流は、子が 10,001 個を超えた分を列に入れない。guff は、列では捨てて node の表には残していたので、それより後の node を全部ずれた位置で読んでいた。列と表を 1 つにした。
+- 同じ行から始まる重複の並びも、Go の `sort.Sort` に合わせた。
+
+**測定**: 上流の `lib.Run` と `guff_dupl::run` に、corpus の全 package（ディレクトリ × package 名、59,453 組）を同じファイル一覧で渡した。しきい値 150 で 122,645 行が、順序も含めて全部一致した。外したのは、上流が 7 分待っても終わらなかった分の原因と見られる vendor の `modernc.org/sqlite` と `libc` の 2 組。しきい値 50 では、1/10 の標本と vitess で一致した。修正前の main は、大きいスタックで走らせても、1/10 の標本（しきい値 50）で上流の 422 行が無く、34 行が余分だった。
+
+vitess の `./go/...` は、`dupl` だけでも `--preset all` でも最後まで走る（main はどちらも exit 134）。`dupl` だけの結果は上流 859 件、guff 853 件で、6 件の差は下の残り。
+
+テスト: golden `dupl-hash-last-node`・`dupl-long-literal`（どちらも main で不一致）、`guff-dupl` の単体テスト（上流の `TestFindingDupl`、再帰版との乱数比較、256 KiB のスタックでの 1 万回の繰り返し）。
+
+残り: 開始位置の違う 2 つの重複が同じ行範囲になると、上流は同じ文言を 2 件出す。guff の runner は同じ位置・同じ文言の診断を 1 件に畳むので、1 件になる（以前から）。`uniq-by-line: false` のときだけ見える。上流で畳まれないのは `WithIssuesReporter` で報告する linter なので、`dupl` だけの話ではないかもしれない（ほかの linter は未確認）。

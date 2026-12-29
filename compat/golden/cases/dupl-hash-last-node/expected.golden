@@ -1,0 +1,16 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh dupl-hash-last-node
+# Produced by running golangci-lint on compat/golden/cases/dupl-hash-last-node/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+differs/a.go:3:0:dupl::3-13 lines are duplicate of `differs/a.go:15-25`
+differs/a.go:15:0:dupl::15-25 lines are duplicate of `differs/a.go:27-37`
+differs/a.go:27:0:dupl::27-37 lines are duplicate of `differs/a.go:39-49`
+differs/a.go:39:0:dupl::39-49 lines are duplicate of `differs/a.go:3-13`
+earlier/a.go:3:0:dupl::3-13 lines are duplicate of `earlier/a.go:15-25`
+earlier/a.go:15:0:dupl::15-25 lines are duplicate of `earlier/a.go:3-13`
+earlier/a.go:27:0:dupl::27-37 lines are duplicate of `earlier/a.go:39-49`
+earlier/a.go:39:0:dupl::39-49 lines are duplicate of `earlier/a.go:27-37`

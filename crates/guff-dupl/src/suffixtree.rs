@@ -24,56 +24,36 @@ pub struct SuffixMatch {
     pub len: Pos,
 }
 
-struct PosList {
-    positions: Vec<Pos>,
-}
-
-impl PosList {
-    fn new() -> Self {
-        Self {
-            positions: Vec::new(),
-        }
-    }
-
-    fn append(&mut self, other: &PosList) {
-        self.positions.extend_from_slice(&other.positions);
-    }
-
-    fn add(&mut self, pos: Pos) {
-        self.positions.push(pos);
-    }
-}
-
+/// Occurrences grouped by the token before each one, keys ascending.
+#[derive(Default)]
 struct ContextList {
-    lists: BTreeMap<i32, PosList>,
+    lists: BTreeMap<i32, Vec<Pos>>,
 }
 
 impl ContextList {
-    fn new() -> Self {
-        Self {
-            lists: BTreeMap::new(),
-        }
+    fn add(&mut self, context: i32, pos: Pos) {
+        self.lists.entry(context).or_default().push(pos);
     }
 
     fn get_all(&self) -> Vec<Pos> {
-        let mut ps = Vec::new();
-        for pl in self.lists.values() {
-            ps.extend_from_slice(&pl.positions);
-        }
-        ps
+        self.lists.values().flatten().copied().collect()
     }
 
-    fn append(&mut self, other: &ContextList) {
-        for (lc, pl) in &other.lists {
-            self.lists.entry(*lc).or_default().append(pl);
+    fn append(&mut self, other: ContextList) {
+        for (context, mut positions) in other.lists {
+            self.lists.entry(context).or_default().append(&mut positions);
         }
     }
 }
 
-impl Default for PosList {
-    fn default() -> Self {
-        Self::new()
-    }
+/// A state [`STree::find_dupl_over`] is in the middle of.
+struct Frame {
+    state: StateId,
+    /// Tokens from the root to `state`.
+    length: i64,
+    /// Next transition of `state` to follow.
+    next: usize,
+    cl: ContextList,
 }
 
 /// Suffix tree over a stream of tokens.
@@ -268,74 +248,71 @@ impl<T: Token + Clone> STree<T> {
         }
     }
 
-    /// Find duplicate sequences at least `threshold` tokens long.
-    pub fn find_dupl_over(&self, threshold: i32) -> Vec<SuffixMatch> {
-        let mut out = Vec::new();
-        let aux = Tran {
-            start: 0,
-            end: 0,
+    /// Hand `emit` every maximal duplicate at least `threshold` tokens long,
+    /// in upstream's order (a state's children before the state).
+    ///
+    /// Upstream's `walkTrans` is recursive, which Go's growing stacks allow.
+    /// The tree is as deep as the longest repeat: a vitess test file with
+    /// thousands of identical statements overflowed the worker's stack here, so
+    /// the walk keeps its own. Matches are handed over one at a time (upstream
+    /// sends them on a channel) because on such a file their position lists
+    /// add up to the square of the repeat count.
+    pub fn find_dupl_over(&self, threshold: i32, mut emit: impl FnMut(SuffixMatch)) {
+        let threshold = i64::from(threshold);
+        let mut stack = vec![Frame {
             state: self.root,
-            _marker: std::marker::PhantomData,
-        };
-        walk_trans(self, &aux, 0, threshold, &mut out);
-        out
-    }
-}
-
-fn walk_trans<T: Token + Clone>(
-    tree: &STree<T>,
-    parent: &Tran<T>,
-    length: i64,
-    threshold: i32,
-    out: &mut Vec<SuffixMatch>,
-) -> ContextList {
-    let s = parent.state;
-    let mut cl = ContextList::new();
-    let threshold = threshold as i64;
-
-    if tree.states[s].trans.is_empty() {
-        let mut pl = PosList::new();
-        let act_end = if parent.end == INFINITY {
-            tree.data.len() as i32 - 1
-        } else {
-            parent.end
-        };
-        let start = act_end + 1 - length as i32;
-        pl.add(start);
-        let ch = if start > 0 {
-            tree.data[(start - 1) as usize].val()
-        } else {
-            0
-        };
-        cl.lists.insert(ch, pl);
-        return cl;
-    }
-
-    for tr in &tree.states[s].trans {
-        let ln = length + tree.tran_len(tr);
-        let cl2 = walk_trans(tree, tr, ln, threshold as i32, out);
-        if ln >= threshold {
-            cl.append(&cl2);
+            length: 0,
+            next: 0,
+            cl: ContextList::default(),
+        }];
+        while let Some(top) = stack.last_mut() {
+            if let Some(tr) = self.states[top.state].trans.get(top.next) {
+                top.next += 1;
+                let length = top.length + self.tran_len(tr);
+                if !self.states[tr.state].trans.is_empty() {
+                    stack.push(Frame {
+                        state: tr.state,
+                        length,
+                        next: 0,
+                        cl: ContextList::default(),
+                    });
+                } else if length >= threshold {
+                    // A leaf: one occurrence, running to the end of the data.
+                    let start = i64::from(self.tran_act_end(tr)) + 1 - length;
+                    let context = if start > 0 {
+                        self.data[start as usize - 1].val()
+                    } else {
+                        0
+                    };
+                    top.cl.add(context, start as Pos);
+                }
+                continue;
+            }
+            let Some(done) = stack.pop() else { break };
+            if done.length < threshold {
+                continue;
+            }
+            if done.cl.lists.len() > 1 {
+                // Upstream's order, not position order: `getAll` concatenates
+                // the lists by ascending left-context key, each in the order
+                // the walk appended to it. `find_syntax_units` judges units on
+                // `ps[0]` alone, so which occurrence is first decides what is
+                // reported. Sorting by position made grype's longer
+                // `affected_package_store_test.go` the first occurrence, whose
+                // File node is incomplete, and guff reported its 961-line
+                // body; upstream's first occurrence is the shorter
+                // `unaffected_…` file, whose File node is one complete unit
+                // that the last-unit size check then drops.
+                emit(SuffixMatch {
+                    ps: done.cl.get_all(),
+                    len: done.length as Pos,
+                });
+            }
+            if let Some(parent) = stack.last_mut() {
+                parent.cl.append(done.cl);
+            }
         }
     }
-
-    if length >= threshold && cl.lists.len() > 1 {
-        // Upstream's order, not position order: `getAll` concatenates the
-        // lists by ascending left-context key, each in the order the walk
-        // appended to it. `find_syntax_units` judges units on `ps[0]` alone,
-        // so which occurrence is first decides what is reported. Sorting by
-        // position made grype's longer `affected_package_store_test.go` the
-        // first occurrence, whose File node is incomplete, and guff reported
-        // its 961-line body; upstream's first occurrence is the shorter
-        // `unaffected_…` file, whose File node is one complete unit that the
-        // last-unit size check then drops.
-        let ps = cl.get_all();
-        out.push(SuffixMatch {
-            ps,
-            len: length as i32,
-        });
-    }
-    cl
 }
 
 #[cfg(test)]
@@ -359,16 +336,113 @@ mod tests {
         }
     }
 
-    #[test]
-    fn finds_abab_duplicate() {
+    fn matches(tokens: &[i32], threshold: i32) -> Vec<(Vec<Pos>, Pos)> {
         let mut t = STree::new();
-        for &b in b"abab$" {
-            t.update(std::iter::once(CharTok(b)));
+        t.update(tokens.iter().copied());
+        let mut out = Vec::new();
+        t.find_dupl_over(threshold, |m| out.push((m.ps, m.len)));
+        out
+    }
+
+    /// Upstream's `TestFindingDupl`, which compares sorted positions.
+    #[test]
+    fn finds_upstream_test_cases() {
+        let line = "All work and no play makes Jack a dull boy";
+        let twice = format!("{line}\n{line}$");
+        let cases: &[(&str, i32, &[(&[Pos], Pos)])] = &[
+            ("abab$", 3, &[]),
+            ("abab$", 2, &[(&[0, 2], 2)]),
+            ("abcbcabc$", 3, &[(&[0, 5], 3)]),
+            ("abcbcabc$", 2, &[(&[0, 5], 3), (&[1, 3, 6], 2)]),
+            (&twice, 4, &[(&[0, 43], 42)]),
+        ];
+        for (text, threshold, want) in cases {
+            let tokens: Vec<i32> = text.bytes().map(i32::from).collect();
+            let mut got = matches(&tokens, *threshold);
+            for (ps, _) in &mut got {
+                ps.sort_unstable();
+            }
+            let want: Vec<(Vec<Pos>, Pos)> =
+                want.iter().map(|(ps, len)| (ps.to_vec(), *len)).collect();
+            assert_eq!(got, want, "{text:?} at {threshold}");
         }
-        let matches = t.find_dupl_over(2);
-        assert!(
-            matches.iter().any(|m| m.len == 2 && m.ps.len() >= 2),
-            "{matches:?}"
-        );
+    }
+
+    /// Upstream's `walkTrans`, recursion and all: the reference for the order
+    /// of the matches and of the positions inside each.
+    fn walk_recursive(
+        tree: &STree<i32>,
+        state: StateId,
+        end: Pos,
+        length: i64,
+        threshold: i64,
+        out: &mut Vec<(Vec<Pos>, Pos)>,
+    ) -> BTreeMap<i32, Vec<Pos>> {
+        let mut cl: BTreeMap<i32, Vec<Pos>> = BTreeMap::new();
+        if tree.states[state].trans.is_empty() {
+            let start = (i64::from(end) + 1 - length) as Pos;
+            let context = if start > 0 { tree.data[start as usize - 1] } else { 0 };
+            cl.insert(context, vec![start]);
+            return cl;
+        }
+        for tr in &tree.states[state].trans {
+            let ln = length + tree.tran_len(tr);
+            let child = walk_recursive(tree, tr.state, tree.tran_act_end(tr), ln, threshold, out);
+            if ln >= threshold {
+                for (context, ps) in child {
+                    cl.entry(context).or_default().extend(ps);
+                }
+            }
+        }
+        if length >= threshold && cl.len() > 1 {
+            out.push((cl.values().flatten().copied().collect(), length as Pos));
+        }
+        cl
+    }
+
+    #[test]
+    fn iterative_walk_matches_the_recursive_one() {
+        let mut seed = 1u32;
+        let mut rand = |n: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) % n
+        };
+        let mut total = 0;
+        for round in 0..600 {
+            let alphabet = 1 + round % 4;
+            let mut tokens: Vec<i32> =
+                (0..rand(80)).map(|_| rand(alphabet) as i32).collect();
+            tokens.push(-1);
+            let threshold = 1 + rand(5) as i32;
+            let mut tree = STree::new();
+            tree.update(tokens.iter().copied());
+            let mut want = Vec::new();
+            walk_recursive(&tree, tree.root, 0, 0, i64::from(threshold), &mut want);
+            assert_eq!(matches(&tokens, threshold), want, "{tokens:?} at {threshold}");
+            total += want.len();
+        }
+        assert!(total > 1000, "only {total} matches compared");
+    }
+
+    /// The tree of `n` equal tokens is `n` states deep.
+    #[test]
+    fn long_repeats_do_not_overflow_the_stack() {
+        let count = std::thread::Builder::new()
+            .stack_size(256 << 10)
+            .spawn(|| {
+                let mut tokens = vec![7; 10_000];
+                tokens.push(-1);
+                let mut t = STree::new();
+                t.update(tokens);
+                let mut count = 0;
+                t.find_dupl_over(10, |_| count += 1);
+                count
+            })
+            .expect("spawn")
+            .join()
+            .expect("walk");
+        // Every length from 10 to 9999 repeats, at the start of the data
+        // (context 0) and after another 7.
+        assert_eq!(count, 9_990);
     }
 }

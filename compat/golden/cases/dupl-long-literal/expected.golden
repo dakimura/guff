@@ -1,0 +1,16 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh dupl-long-literal
+# Produced by running golangci-lint on compat/golden/cases/dupl-long-literal/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+atcap/a.go:206:0:dupl::206-216 lines are duplicate of `atcap/a.go:218-228`
+atcap/a.go:218:0:dupl::218-228 lines are duplicate of `atcap/a.go:206-216`
+farpast/a.go:207:0:dupl::207-217 lines are duplicate of `farpast/a.go:219-229`
+farpast/a.go:219:0:dupl::219-229 lines are duplicate of `farpast/a.go:207-217`
+otherfile/b.go:3:0:dupl::3-13 lines are duplicate of `otherfile/b.go:15-25`
+otherfile/b.go:15:0:dupl::15-25 lines are duplicate of `otherfile/b.go:3-13`
+pastcap/a.go:207:0:dupl::207-217 lines are duplicate of `pastcap/a.go:219-229`
+pastcap/a.go:219:0:dupl::219-229 lines are duplicate of `pastcap/a.go:207-217`

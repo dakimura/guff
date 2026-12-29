@@ -1,0 +1,9 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# The fixtures the guff-dupl unit test reads.
+atcap/a.go  crates/guff-dupl/tests/testdata/dupl/long-literal/atcap/a.go
+pastcap/a.go  crates/guff-dupl/tests/testdata/dupl/long-literal/pastcap/a.go
+farpast/a.go  crates/guff-dupl/tests/testdata/dupl/long-literal/farpast/a.go
+otherfile/a.go  crates/guff-dupl/tests/testdata/dupl/long-literal/otherfile/a.go
+otherfile/b.go  crates/guff-dupl/tests/testdata/dupl/long-literal/otherfile/b.go

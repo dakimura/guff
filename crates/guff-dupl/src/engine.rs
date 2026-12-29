@@ -1,11 +1,13 @@
 //! Clone detection engine (port of `lib/lib.go`).
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 
 use guff::ast::File;
+use guff::gosort::sort_func;
 use guff::position::FileSet;
 
 use crate::golang::transform_file;
@@ -53,7 +55,6 @@ pub fn run(paths: &[&Path], threshold: i32) -> Result<Vec<DuplIssue>, std::io::E
 /// Run dupl on files that are either read from disk or already parsed.
 pub fn run_sources(sources: &[Source<'_>], threshold: i32) -> Result<Vec<DuplIssue>, std::io::Error> {
     let mut data: Vec<SyntaxNode> = Vec::new();
-    let mut stream: Vec<usize> = Vec::new();
     // The suffix tree only reads `Token::val` (the node type), so it gets the
     // bare `i32`s; `data` keeps the rest for the unit search.
     let mut tree: STree<i32> = STree::new();
@@ -72,40 +73,31 @@ pub fn run_sources(sources: &[Source<'_>], threshold: i32) -> Result<Vec<DuplIss
                         .map_err(|e| {
                             std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())
                         })?;
-                ingest_file(&mut data, &mut stream, &mut tree, &fset, path, &file);
+                ingest_file(&mut data, &mut tree, &fset, path, &file);
             }
             Source::Parsed { path, fset, file } => {
-                ingest_file(&mut data, &mut stream, &mut tree, fset, path, file);
+                ingest_file(&mut data, &mut tree, fset, path, file);
             }
         }
     }
 
-    let sentinel = SyntaxNode::new(-1, Rc::from(""), 0, 0);
-    let sentinel_idx = data.len();
-    data.push(sentinel);
-    stream.push(sentinel_idx);
+    // Upstream's end marker. It matches nothing, so no match reaches past `data`.
     tree.update(std::iter::once(-1));
 
-    let mut groups: BTreeMap<Vec<u8>, Vec<Vec<usize>>> = BTreeMap::new();
-    for m in tree.find_dupl_over(threshold) {
-        let sm = syntax::find_syntax_units(&data, &stream, &m, threshold);
-        if sm.frags.is_empty() {
-            continue;
+    let mut groups: BTreeMap<Vec<u8>, Group> = BTreeMap::new();
+    tree.find_dupl_over(threshold, |m| {
+        if let Some(sm) = syntax::find_syntax_units(&data, &m, threshold) {
+            groups.entry(sm.hash).or_default().add(&data, sm.frags);
         }
-        let hash = sm.hash;
-        let entry = groups.entry(hash).or_default();
-        for frag in sm.frags {
-            entry.push(frag);
-        }
-    }
+    });
 
+    let mut lines = LineTables::default();
     let mut issues = Vec::new();
-    for frags in groups.into_values() {
-        let uniq = unique_frags(&data, frags);
-        if uniq.len() <= 1 {
+    for group in groups.into_values() {
+        if group.frags.len() <= 1 {
             continue;
         }
-        let clones = prepare_clones(&data, &uniq)?;
+        let clones = prepare_clones(&data, &group.frags, &mut lines)?;
         for i in 0..clones.len() {
             let from = clones[i].clone();
             let to = clones[(i + 1) % clones.len()].clone();
@@ -117,64 +109,54 @@ pub fn run_sources(sources: &[Source<'_>], threshold: i32) -> Result<Vec<DuplIss
 
 fn ingest_file(
     data: &mut Vec<SyntaxNode>,
-    stream: &mut Vec<usize>,
     tree: &mut STree<i32>,
     fset: &FileSet,
     path: &Path,
     file: &File,
 ) {
     let filename: Rc<str> = Rc::from(path.to_string_lossy().as_ref());
-    let mut root = transform_file(fset, &filename, file);
     let base = data.len();
-    let local_stream = syntax::serialize(&mut root);
-    append_tree(root, data);
-    for local_idx in local_stream {
-        let global = base + local_idx;
-        stream.push(global);
-        tree.update(std::iter::once(data[global].node_type));
-    }
+    syntax::serialize(transform_file(fset, &filename, file), data);
+    tree.update(data[base..].iter().map(|n| n.node_type));
 }
 
-/// Flatten `node` into `out` in preorder (every child, including those past
-/// `serialize`'s cap, as before). Nothing reads a node's `children` once
-/// `serialize` has set `owns`, so the flattened nodes carry none: this used to
-/// copy each node's whole subtree into it (and again into the suffix tree),
-/// work and memory proportional to size × depth.
-fn append_tree(mut node: SyntaxNode, out: &mut Vec<SyntaxNode>) {
-    let children = std::mem::take(&mut node.children);
-    out.push(node);
-    for child in children {
-        append_tree(child, out);
-    }
+/// The clones of one hash: upstream's `groups[k]` after `unique`, which keeps
+/// the first fragment seen at each start position.
+#[derive(Default)]
+struct Group {
+    seen: HashSet<(Rc<str>, i32)>,
+    frags: Vec<(usize, usize)>,
 }
 
-fn unique_frags(data: &[SyntaxNode], frags: Vec<Vec<usize>>) -> Vec<Vec<usize>> {
-    let mut file_map: HashMap<Rc<str>, HashSet<i32>> = HashMap::new();
-    let mut out = Vec::new();
-    for seq in frags {
-        let node = &data[seq[0]];
-        let file = file_map.entry(node.filename.clone()).or_default();
-        if file.insert(node.pos) {
-            out.push(seq);
+impl Group {
+    fn add(&mut self, data: &[SyntaxNode], frags: Vec<(usize, usize)>) {
+        for frag in frags {
+            let node = &data[frag.0];
+            if self.seen.insert((Rc::clone(&node.filename), node.pos)) {
+                self.frags.push(frag);
+            }
         }
     }
-    out
 }
 
-fn prepare_clones(data: &[SyntaxNode], frags: &[Vec<usize>]) -> Result<Vec<CloneLoc>, std::io::Error> {
+fn prepare_clones(
+    data: &[SyntaxNode],
+    frags: &[(usize, usize)],
+    lines: &mut LineTables,
+) -> Result<Vec<CloneLoc>, std::io::Error> {
     let mut clones = Vec::with_capacity(frags.len());
-    for dup in frags {
-        let nstart = &data[dup[0]];
-        let nend = &data[dup[dup.len() - 1]];
-        let file = fs::read_to_string(&*nstart.filename)?;
-        let (line_start, line_end) = block_lines(&file, nstart.pos, nend.end);
+    for &(first, last) in frags {
+        let filename = &data[first].filename;
+        let (line_start, line_end) =
+            lines.get(filename)?.block_lines(data[first].pos, data[last].end);
         clones.push(CloneLoc {
-            filename: nstart.filename.to_string(),
+            filename: filename.to_string(),
             line_start,
             line_end,
         });
     }
-    clones.sort_by(|a, b| {
+    // `sort.Sort`: clones that start on one line keep the order Go leaves them in.
+    sort_func(&mut clones, |a, b| {
         a.filename
             .cmp(&b.filename)
             .then_with(|| a.line_start.cmp(&b.line_start))
@@ -286,6 +268,68 @@ mod engine_tests {
         assert!(reported > 0, "no fixture reported anything");
     }
 
+    /// `(from, to)` of every issue, each as `file.go:first line`.
+    fn pairs(dir: &str, files: &[&str]) -> Vec<(String, String)> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/testdata/dupl").join(dir);
+        let files: Vec<std::path::PathBuf> = files.iter().map(|f| dir.join(f)).collect();
+        let refs: Vec<&Path> = files.iter().map(|p| p.as_path()).collect();
+        let at = |c: &CloneLoc| {
+            let name = c.filename.rsplit(['/', '\\']).next().unwrap_or("");
+            format!("{name}:{}", c.line_start)
+        };
+        let mut got: Vec<_> = run(&refs, 25)
+            .expect("run")
+            .iter()
+            .map(|i| (at(&i.from), at(&i.to)))
+            .collect();
+        got.sort();
+        got
+    }
+
+    fn owned(want: &[(&str, &str)]) -> Vec<(String, String)> {
+        want.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    /// Golden case `dupl-hash-last-node`.
+    #[test]
+    fn clones_that_differ_in_the_last_node_share_a_group() {
+        assert_eq!(
+            pairs("hash-last-node/differs", &["a.go"]),
+            owned(&[
+                ("a.go:15", "a.go:27"),
+                ("a.go:27", "a.go:39"),
+                ("a.go:3", "a.go:15"),
+                ("a.go:39", "a.go:3"),
+            ])
+        );
+        assert_eq!(
+            pairs("hash-last-node/earlier", &["a.go"]),
+            owned(&[
+                ("a.go:15", "a.go:3"),
+                ("a.go:27", "a.go:39"),
+                ("a.go:3", "a.go:15"),
+                ("a.go:39", "a.go:27"),
+            ])
+        );
+    }
+
+    /// Golden case `dupl-long-literal`.
+    #[test]
+    fn clones_after_a_literal_past_the_child_cap() {
+        for (dir, first) in [("atcap", 206), ("pastcap", 207), ("farpast", 207)] {
+            let (a, b) = (format!("a.go:{first}"), format!("a.go:{}", first + 12));
+            assert_eq!(
+                pairs(&format!("long-literal/{dir}"), &["a.go"]),
+                owned(&[(&a, &b), (&b, &a)]),
+                "{dir}"
+            );
+        }
+        assert_eq!(
+            pairs("long-literal/otherfile", &["a.go", "b.go"]),
+            owned(&[("b.go:15", "b.go:3"), ("b.go:3", "b.go:15")])
+        );
+    }
+
     #[test]
     fn run_on_bad_fixture() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -305,21 +349,41 @@ mod engine_tests {
     }
 }
 
-fn block_lines(file: &str, from: i32, to: i32) -> (i32, i32) {
-    let mut line = 1i32;
-    let mut line_start = 0i32;
-    let mut line_end = 0i32;
-    for (offset, b) in file.bytes().enumerate() {
-        if b == b'\n' {
-            line += 1;
-        }
-        if offset == from as usize {
-            line_start = line;
-        }
-        if offset == (to - 1) as usize {
-            line_end = line;
-            break;
+/// The line tables of the files with clones. Upstream reads and scans the file
+/// again for every clone.
+#[derive(Default)]
+struct LineTables(HashMap<Rc<str>, LineTable>);
+
+impl LineTables {
+    fn get(&mut self, filename: &Rc<str>) -> Result<&LineTable, std::io::Error> {
+        match self.0.entry(Rc::clone(filename)) {
+            Entry::Occupied(e) => Ok(e.into_mut()),
+            Entry::Vacant(e) => Ok(e.insert(LineTable::new(&fs::read(&**filename)?))),
         }
     }
-    (line_start, line_end)
+}
+
+struct LineTable {
+    len: usize,
+    newlines: Vec<usize>,
+}
+
+impl LineTable {
+    fn new(file: &[u8]) -> Self {
+        let newlines = file.iter().enumerate().filter(|&(_, &b)| b == b'\n');
+        Self {
+            len: file.len(),
+            newlines: newlines.map(|(i, _)| i).collect(),
+        }
+    }
+
+    /// Upstream's `blockLines`: the lines of the bytes at `from` and `to - 1`,
+    /// 0 for one the scan does not reach.
+    fn block_lines(&self, from: i32, to: i32) -> (i32, i32) {
+        let line = |offset: i32| match usize::try_from(offset) {
+            Ok(o) if o < self.len => 1 + self.newlines.partition_point(|&n| n <= o) as i32,
+            _ => 0,
+        };
+        (line(from), line(to - 1))
+    }
 }
