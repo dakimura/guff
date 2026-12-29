@@ -79,6 +79,12 @@ pub enum BailReason {
     /// parse. `go list -e` lists it with that as its `Error`, and golangci-lint
     /// reports it (`typecheck`).
     PackageError,
+    /// A setting of the `go` command (`GOFLAGS`, `GOWORK`, …) that changes
+    /// what it lists, or makes it refuse to.
+    Environment,
+    /// The module asks for a toolchain that is neither the one at GOROOT nor
+    /// in the module cache, or `GOTOOLCHAIN` names none.
+    Toolchain,
     /// Filesystem / parse error while listing.
     Io,
 }

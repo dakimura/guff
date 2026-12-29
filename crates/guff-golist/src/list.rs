@@ -189,6 +189,11 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     }
     let goroot = PathBuf::from(&ctxt.goroot);
     let goroot_ver = modmeta::goroot_version(&goroot);
+    // Without a version to go by, whether the files are read is `go`'s to say.
+    let local = crate::resolve::toolchain_version(&goroot)
+        .ok_or_else(|| Bail::new(BailReason::Toolchain, format!("no version in {}", goroot.display())))?;
+    let go_env = crate::goenv::GoEnv::load(&goroot);
+    crate::modcheck::check(&workspace, &go_env, &local, guff_build::host_platform())?;
     check_mod_godebugs(&goroot, &goroot_ver, &workspace)?;
     let linker_deps = linker_deps(&ctxt.goos, &ctxt.goarch, ctxt.cgo_enabled);
     let godebug = GodebugCheck {
@@ -481,8 +486,8 @@ fn without_tests(mut pkg: guff_build::Package) -> guff_build::Package {
 ///
 /// Only the reasons a plain `go list` can hit are modelled. `-race`, `-msan`,
 /// `-asan`, `-cover`, `-buildmode`, `-linkshared` and `-ldflags` are build
-/// flags, which the native lister refuses up front (`UnsupportedBuildFlags`);
-/// the same flags arriving through `GOFLAGS` are not seen by it at all.
+/// flags, which the native lister refuses up front (`UnsupportedBuildFlags`),
+/// in `GOFLAGS` too ([`crate::goenv::check`]).
 fn linker_deps(goos: &str, goarch: &str, cgo_enabled: bool) -> Result<Vec<&'static str>, String> {
     let mut deps = vec!["runtime"];
     // `platform.MustLinkExternal(goos, goarch, false)`.
@@ -1239,17 +1244,13 @@ fn pattern_supported(pattern: &str) -> bool {
 ///
 /// In workspace mode `CheckGodebug` runs on `go.work`'s entries only, but
 /// every `use`d module's `go.mod` is still parsed, so its entries must at
-/// least be well-formed. `GOWORK` (unread by this lister) can switch the
-/// mode or the file; when it is set, any entry at all bails.
+/// least be well-formed.
 fn check_mod_godebugs(goroot: &Path, goroot_ver: &str, workspace: &Workspace) -> Result<(), Bail> {
     let module_entries = || workspace.modules.iter().flat_map(|m| m.mod_file.godebugs.iter());
     if workspace.godebugs.is_empty() && module_entries().next().is_none() {
         return Ok(());
     }
     let bail = |entry: &str| Err(Bail::new(BailReason::InvalidGodebug, format!("godebug {entry}")));
-    if std::env::var_os("GOWORK").is_some_and(|v| !v.is_empty()) {
-        return bail("(GOWORK is set)");
-    }
     if let Some(entry) = module_entries().find(|e| crate::godebug::mod_entry_syntax(e).is_none()) {
         return bail(entry);
     }

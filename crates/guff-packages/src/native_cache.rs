@@ -146,7 +146,10 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 //
 // v18: in a workspace the `go.mod` files of the dependencies have a say in the
 // versions; a v17 graph can hold sources older than those `go list` selects.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v19";
+//
+// v20: a graph is only made of `go.mod` / `go.work` files that `go` reads
+// without an error; a v19 one may stand for files `go list` refuses.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v20";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

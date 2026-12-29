@@ -20,7 +20,10 @@ use crate::typecheck::TypecheckEnv;
 #[derive(Debug)]
 pub enum GoListError {
     GoNotFound(String),
-    CommandFailed { status: String, stderr: String },
+    CommandFailed { status: String, stderr: String, stdout: String },
+    /// A failure go/packages returns from `Load` in these words, which ends
+    /// golangci-lint's run ([`answer_to_failure`]).
+    GoPackages(String),
     Json(String),
     List(Error),
     Internal(String),
@@ -30,7 +33,8 @@ impl std::fmt::Display for GoListError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::GoNotFound(msg) => write!(f, "'go list' driver requires 'go': {msg}"),
-            Self::CommandFailed { status, stderr } => {
+            Self::GoPackages(msg) => write!(f, "{msg}"),
+            Self::CommandFailed { status, stderr, .. } => {
                 write!(f, "go list failed ({status}): {stderr}")
             }
             Self::Json(msg) => write!(f, "JSON decoding failed: {msg}"),
@@ -43,33 +47,12 @@ impl std::fmt::Display for GoListError {
 impl std::error::Error for GoListError {}
 
 impl GoListError {
-    /// The error go/packages returns for this failure when golangci-lint's
-    /// load would fail on it too: `gocommand`'s friendly error, `err:
-    /// <ExitError>: stderr: <stderr>`.
-    ///
-    /// golangci-lint always asks for export files, so `invokeGo` tolerates a
-    /// failing `go list` whatever its stderr (it keeps stdout). What fails the
-    /// load is `getSizesForArgs` — `go list -f … -- unsafe`, run alongside —
-    /// and that fails only when the module itself does not load (outside a
-    /// module it falls back to `go env`). So only `cmd/go`'s module-file
-    /// errors answer here, which both commands print the same way; anything
-    /// else stays a guff error of its own.
-    pub fn go_packages_error(&self) -> Option<String> {
-        let Self::CommandFailed { status, stderr } = self else {
-            return None;
-        };
-        const MODULE_FILE: [&str; 5] = [
-            "go: error loading go.mod:",
-            // A `use`d module's go.mod that does not parse, in workspace mode.
-            "go: cannot load module ",
-            "go: errors parsing go.mod:",
-            "go: error loading go.work:",
-            "go: errors parsing go.work:",
-        ];
-        MODULE_FILE
-            .iter()
-            .any(|p| stderr.starts_with(p))
-            .then(|| format!("err: {status}: stderr: {stderr}"))
+    /// `gocommand`'s friendly error, `err: <ExitError>: stderr: <stderr>`.
+    fn friendly(&self) -> Option<String> {
+        match self {
+            Self::CommandFailed { status, stderr, .. } => Some(format!("err: {status}: stderr: {stderr}")),
+            _ => None,
+        }
     }
 }
 
@@ -81,9 +64,9 @@ impl From<GoListError> for crate::LoadError {
         if let GoListError::List(err) = &value {
             return Self::GoPackages(err.to_string());
         }
-        match value.go_packages_error() {
-            Some(msg) => Self::GoPackages(msg),
-            None => Self::Driver(value.to_string()),
+        match value {
+            GoListError::GoPackages(msg) => Self::GoPackages(msg),
+            _ => Self::Driver(value.to_string()),
         }
     }
 }
@@ -1267,12 +1250,10 @@ fn load_or_invoke_go(
     let t_exec = std::time::Instant::now();
     let stdout = match invoke_go(cfg, args) {
         Ok(stdout) => stdout,
-        Err(err) => match adhoc_error_entry(&err) {
-            // Not cached: it answers for a file or directory that is not
-            // there, and the cache key would not notice it appearing.
-            Some(entry) => return Ok(entry),
-            None => return Err(err),
-        },
+        // Not cached: it answers for a file or directory that is not there,
+        // or a setting that is wrong, and the cache key would not notice that
+        // changing.
+        Err(err) => return answer_to_failure(cfg, args, err),
     };
     let exec = t_exec.elapsed();
     let t_store = std::time::Instant::now();
@@ -1290,31 +1271,63 @@ fn load_or_invoke_go(
     Ok(stdout)
 }
 
+/// What go/packages makes of a main `go list` that exits non-zero: the stdout
+/// to go on with, or the error `Load` returns.
+///
+/// Two commands have a say, as in `goListDriver`:
+///
+/// - `getSizesForArgs`, `go list -f … -- unsafe`, which runs alongside when the
+///   load wants types ([`Config::upstream_export_data`]) and whose failure
+///   wins. It fails when the module does not load, or the `go` command does
+///   not run at all. Asked for here only once the main command has failed: a
+///   `go` that lists packages lists `unsafe`.
+/// - the main command (`invokeGo`): first what it knows from the stderr
+///   ([`adhoc_error_entry`]); then a load of export data keeps the stdout,
+///   whatever there is of it, and any other fails.
+fn answer_to_failure(cfg: &Config, args: &[String], err: GoListError) -> Result<String, GoListError> {
+    let GoListError::CommandFailed { stderr, stdout, .. } = &err else {
+        return Err(err);
+    };
+    if cfg.upstream_export_data {
+        if let Some(msg) = sizes_error(cfg) {
+            return Err(GoListError::GoPackages(msg));
+        }
+    }
+    let fatal = ["flag provided but not defined", "unexpected directory layout", "go: no such tool"];
+    if !fatal.iter().any(|m| stderr.contains(m)) {
+        if let Some(entry) = adhoc_error_entry(stderr) {
+            return Ok(entry);
+        }
+        // `containsGoFile`.
+        if cfg.upstream_export_data || args.iter().any(|a| a.ends_with(".go")) {
+            return Ok(stdout.clone());
+        }
+    }
+    Err(err.friendly().map_or(err, GoListError::GoPackages))
+}
+
+/// `getSizesForArgs`, for its error. `unsafe` lists outside a module too.
+fn sizes_error(cfg: &Config) -> Option<String> {
+    let mut args = vec!["list".to_string()];
+    args.extend(cfg.build_flags.iter().cloned());
+    args.extend(["-f", "{{context.GOARCH}} {{context.Compiler}}", "--", "unsafe"].map(String::from));
+    invoke_go(cfg, &args).err()?.friendly()
+}
+
 /// `invokeGo`'s workarounds for a `go list -e` that exits non-zero over an
 /// argument it could not load (golang/go#29280, #31344, #34273): instead of
 /// failing, go/packages answers with one synthesized entry carrying the
 /// trimmed stderr as its error, which golangci-lint later logs as
 /// `typechecking error: …`. Checked in upstream's order (x/tools v0.52.0
-/// `golist.go`); the earlier branches that keep the failure (`flag provided
-/// but not defined`, `unexpected directory layout`, `go: no such tool`) and
-/// the module-file errors golangci-lint's `go list unsafe` query fails the
-/// run on first ([`GoListError::go_packages_error`]) stay errors.
+/// `golist.go`).
 ///
 /// Shapes this reaches today: `./a.go ./x/missing.go` and `./a.go ./a/gone.go`
 /// (`stat ./x/missing.go: no such file or directory`), `./p/a.go ./q/b.go`
-/// (`named files must all be in one directory; have p and q`). The `no Go
-/// files in` branch (which keeps a non-empty stdout) is not ported.
-fn adhoc_error_entry(err: &GoListError) -> Option<String> {
-    let GoListError::CommandFailed { stderr, .. } = err else {
-        return None;
-    };
-    if stderr.is_empty()
-        || err.go_packages_error().is_some()
-        || ["flag provided but not defined", "unexpected directory layout", "go: no such tool"]
-            .iter()
-            .any(|m| stderr.contains(m))
-        || stderr.starts_with("# ")
-    {
+/// (`named files must all be in one directory; have p and q`), and in a load
+/// without types a `go.work` that uses a directory without a `go.mod`. The `no
+/// Go files in` branch (which keeps a non-empty stdout) is not ported.
+fn adhoc_error_entry(stderr: &str) -> Option<String> {
+    if stderr.is_empty() || stderr.starts_with("# ") {
         return None;
     }
     let msg = stderr.trim_matches('\n');
@@ -1550,6 +1563,11 @@ pub(crate) fn hash_toolchain(h: &mut impl sha2::Digest) {
     h.update(format!("cgo={}\n", ctxt.cgo_enabled).as_bytes());
     for t in ctxt.tool_tags.iter().chain(&ctxt.release_tags) {
         h.update(format!("tag={t}\n").as_bytes());
+    }
+    // Set by `go env -w` as well as by the environment.
+    let go_env = guff_golist::goenv::GoEnv::load(Path::new(&ctxt.goroot));
+    for key in guff_golist::goenv::KEYS {
+        h.update(format!("{key}={}\n", go_env.get(key)).as_bytes());
     }
 }
 
@@ -2775,6 +2793,7 @@ fn invoke_go(cfg: &Config, args: &[String]) -> Result<String, GoListError> {
         return Err(GoListError::CommandFailed {
             status: go_exit_error(&output.status),
             stderr,
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())

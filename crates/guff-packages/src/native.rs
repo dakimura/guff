@@ -9,7 +9,7 @@
 //! Default is on once warm disk cache + full `-test` variants land (C-3c).
 //! `GUFF_NATIVE_LIST=off` restores the previous `go list`-first path.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use guff_golist::{
@@ -161,6 +161,10 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
             "export data requested (dep_source off); only `go list -export` produces it",
         ));
     }
+    // Also before it: what a setting makes of the listing, the cache does not know.
+    let go_env = guff_golist::goenv::GoEnv::load(Path::new(&guff_build::DEFAULT.goroot));
+    let dir = if cfg.dir.as_os_str().is_empty() { PathBuf::from(".") } else { cfg.dir.clone() };
+    let env_mod_flag = guff_golist::goenv::check(&go_env, &dir)?;
     let slot = crate::native_cache::slot(cfg, patterns);
     if let Some(cached) = slot.as_ref().and_then(|s| crate::native_cache::try_load(cfg, s, true)) {
         if crate::debug::enabled() {
@@ -171,7 +175,8 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
         }
         return Ok(cached);
     }
-    let list_cfg = list_config_from(cfg)?;
+    let mut list_cfg = list_config_from(cfg)?;
+    list_cfg.mod_flag = list_cfg.mod_flag.or(env_mod_flag);
     let started = std::time::SystemTime::now();
     let t0 = std::time::Instant::now();
     let mut resp = list_packages(&list_cfg, patterns)?;

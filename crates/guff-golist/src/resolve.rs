@@ -414,10 +414,11 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// The version of the Go in GOROOT, off its `VERSION` file.
-fn toolchain_version(goroot: &Path) -> Option<String> {
+/// The version of the Go in GOROOT, off its `VERSION` file, without the suffix
+/// a distribution may add (`gover.FromToolchain`): `go1.27.5 (Red Hat …)`.
+pub(crate) fn toolchain_version(goroot: &Path) -> Option<String> {
     let text = std::fs::read_to_string(goroot.join("VERSION")).ok()?;
-    let version = text.lines().next()?.trim().strip_prefix("go")?;
+    let version = text.lines().next()?.trim().strip_prefix("go")?.split([' ', '\t', '-']).next()?;
     guff_gover::is_valid(version).then(|| version.to_string())
 }
 
