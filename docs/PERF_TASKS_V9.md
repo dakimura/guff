@@ -4870,7 +4870,41 @@ native lister は、cgo を使う package があると、cmd/cgo の生成物（
 
 golden case `cgo-dependency-api`（14 keys、2.16.0）は、vendor に置いた 4 つの依存（本体だけ・API・別ファイルの alias 経由・生成された型の名指し）の型に依存する指摘を見ます。main も新版も一致します。
 
-**残り**: Linux では `net` と `os/user` が `type _C_int = C.int` のような非公開の宣言を持つので、これらを import するプログラムは今も `go list` を 1 回起動します。「C に触れる宣言が、公開された API から届くか」まで見れば省けます。
+**残り**: ~~Linux では `net` と `os/user` が `type _C_int = C.int` のような非公開の宣言を持つので、これらを import するプログラムは今も `go list` を 1 回起動します。「C に触れる宣言が、公開された API から届くか」まで見れば省けます。~~ → V9-138。
+
+### V9-138 — 公開 API から C に届かない cgo の依存でも、`go list -compiled` を起動しない（**完了 / 2026-12-29。Linux の CI 相当で prometheus `./tsdb/...` の cold が 2.87s → 1.38s、`net` だけのプログラムが 1.34s → 0.10s**）
+
+V9-137 の判定は「関数本体の外に `C` があるか」をファイルごとに見ていました。Linux の `net` と `os/user` は `type _C_int = C.int` のような**非公開の**宣言を持つので、必ず外れます。標準ライブラリの `net` を import するプログラムは多く、そのたびに cmd/cgo が gcc を動かします。mac の `net` は cgo を使わないので、手元の測定には出ていませんでした。
+
+**直し方**（`crates/guff-packages/src/cgo_api.rs`）: package の全ファイルから宣言を集め、公開の宣言から名前をたどって、`C` か cgo の生成名に触れる宣言に届くかを見ます。識別子は解決せず、名前が同じなら参照とみなします（余計に聞く側に倒れる）。名前だけでは届かないものは、次のように足しています。
+
+- メソッドは、非公開のものも含めてレシーバの型から届く。レシーバは**別名**でも書ける（`type handle = *Handle` に付けた `Fd() C.int` は `Handle` のメソッド）ので、別名の宣言も元の型から届くことにする。
+- 値を省いた定数は、直前の定数の式を引き継ぐ。
+- 定数は、中に出てくる名前からも届く。`exhaustive` は package の scope から列挙型のメンバーを集める。
+- `//sumtype:decl` のある package は、C に触れる宣言が 1 つでもあれば聞く。`gochecksumtype` は依存の**非公開の型まで**列挙し、中身の分からない型（`type handle C.int`）を実装の 1 つと数えてしまう。
+
+別名と sumtype の 2 つは、レビュー用の subagent が見つけました。corpus は、直す前の版でも差 0 でした。
+
+**warm**: `net` は約 90 ファイルあり、毎回パースすると warm の run が 2〜3ms 遅くなりました（prometheus tsdb で 34ms → 37ms）。GOROOT と module cache の package は中身が変わらないので（V9-98 と同じ鍵）、答えを `$GUFF_CACHE/cgo_api/` に保存します。判定を変えたら `Answers::VERSION` を上げてください。
+
+**実測**（GitHub の ubuntu-latest、4 vCPU、Go 1.27.5。main と新版を交互に、中央値。cold は GOCACHE も guff の cache も空。既定の linter）:
+
+| | main | 新版 | n |
+|---|---|---|---|
+| prometheus `./tsdb/...` cold | 2873ms | 1378ms | 5 |
+| 同、GOCACHE だけ温かい | 1880ms | 1345ms | 3 |
+| 同、warm | 38.5ms | 36.4ms | 60 |
+| `net` を import するだけの main cold | 1343ms | 105ms | 5 |
+| 同、GOCACHE だけ温かい | 537ms | 104ms | 3 |
+| 同、warm | 18.0ms | 17.9ms | 60 |
+
+起動直後の runner では、gcc も読み込みから始まるので差が開きます（`net` だけの最初の 1 回は main で 5.7s）。mac でも、聞く package が 1 つも無くなった repo では縮みます（`errcheck` と `ineffassign` だけの設定で、coredns 0.51s → 0.47s、colima 0.20s → 0.14s）。
+
+**同一性**: corpus 127 repo のうち、聞く package が減ったのは 21（うち 10 は `go list` の起動が無くなった）で、8 割強の repo は main と同じ経路のままです。その 21 を全 linter 有効（`max-*: 0`、`uniq-by-line: false`）で main と比べ、差は 0 でした（計 約 695 万行。nomad と syncthing は両側とも読み込みに失敗していて、比較になっていません）。Linux では prometheus・k9s・`net` だけのプログラムを、全 linter 有効の `./...` で、cold と warm の両方を比べて一致しています。
+
+golden case `cgo-dependency-api` に、非公開の宣言だけの依存、別名のメソッド、sumtype、`net`・`os/user` を足しました（26 keys、2.16.0）。
+
+**測り方**: Docker Desktop が起動しなかったので、workflow だけを含むコミットを捨てブランチに push し、`on: push` で runner に main と新版を建てさせて比べました。CI の利用者と同じ環境で測れます。
 
 ## 4. 次のセッションへの引き継ぎ
 

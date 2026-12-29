@@ -4,7 +4,7 @@
 //! (`CompiledGoFiles`: `_cgo_gotypes.go`, `x.cgo1.go`) come from a second
 //! `go list -compiled=true`. On a cold prometheus `./tsdb/...` that one
 //! subprocess was a tenth of the wall time, for `runtime/cgo` and client_golang
-//! (docs/PERF_TASKS_V9.md §V9-137).
+//! (docs/PERF_TASKS_V9.md §V9-137, §V9-138).
 //!
 //! A dependency is only ever type-checked for its API, from a tree without
 //! function bodies (`parse_dep_sources`), and its type errors are not reported.
