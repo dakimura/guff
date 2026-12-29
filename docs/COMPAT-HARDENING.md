@@ -41954,14 +41954,20 @@ go.mod を行ごとに読む近似をやめ、`x/mod/modfile` の字句解析・
 **直したもの**: `varnamelen`、`testifylint`（`require-error`）、`modernize`（`atomictypes`）、`gosec`（G118・G123・G602）、`tagliatelle`、`iface`（`identical`・`unused`・`unusedmethod`）、`zerologlint`、`bidichk`、`clickhouselint`、`exhaustruct_v5`（重なった directive）、`contextcheck`、`staticcheck`（ST1019・SA5008）、`gocritic`（`dupImport`、同じ行に並んだときだけ）。上流もほとんどが map の走査で、実行ごとに変わる。guff は、上流が取りうる順序の 1 つに固定した。多くはソースの位置順。`bidichk` は文字の名前順、`contextcheck` は代入を全部出してから phi、SA5008 はオプションの名前順。
 
 **上流の順が決まっていた 3 つ**は、揺れではなく互換の差だった:
-- `unused` は `FxHashSet` の順（毎回同じだが任意）で出していた。上流は、対象に最初に出会った順（宣言か、それより前の参照）。`var a, b T` は `a`・`T`・`b`、関数の中の宣言はスコープごとに名前順（`scope.Names()`）、フィールドもほかと混ざる。`first_met` が同じ順に歩く。指摘が 2 件以上あるときだけ動く。
+- `unused` は `FxHashSet` の順（毎回同じだが任意）で出していた。上流は、対象に最初に出会った順（宣言か、それより前の参照）。`var a, b T` は `a`・`T`・`b`、関数の中の宣言はスコープごとに名前順（`scope.Names()`）、フィールドもほかと混ざる。`FirstMet` が上流の `read`・`write` と同じ順に歩く。指摘が 2 件以上あるときだけ動く。
+  - 書き込みは読みと違う。`late = 1`・`late++`・`for late = range xs` の `late` は、代入では出会わない（例外は `_test.go` で宣言されたパッケージ変数）。`late[i] = 1`・`*late = 1` は読む。`field-writes-are-uses: false` なら `p.mu = 1` の `mu` とリテラルのキーも出会わない。最初の版はここを読みと同じに扱っていて、レビューで見つかった。
+  - 名前が書かれていないフィールドにも順がある。`t.deep` は `deep` の後に途中の埋め込みフィールド、`T{1, 2}` は値より先に全フィールド、構造体どうしや `unsafe.Pointer` との変換は両側の全フィールド。`struct{ g[arg] }` は型引数 `arg` が型 `g` より先（型引数が 2 つ以上なら、上流は型引数を見ない）。
 - `varnamelen` は変数と定数 → 引数 → 名前付き戻り値 → 型引数の順に終える。`fn := func(q int) {` で残るのは `fn`。
 - `tagliatelle` は `extended-rules` を `rules` より先に見る。
 
 **ついでに見つかった差**: `varnamelen` の `check-receiver: true` で、レシーバの文言は上流では `parameter name 'z' …`。guff は `method receiver name 'z' …` と出していた。この設定を使う golden が無かった。
 
+**`structs.HostLayout` へのポインタ**も目印として扱っていた（`_ *structs.HostLayout`）。上流はポインタを外さないので、その構造体の使われないフィールドを見落としていた。
+
 **測定**: 直した版は、全 linter を有効にした既定の設定で 31 repo が 3 回とも同じ（ほかに型エラーで typecheck しか出ない 5 repo も回したが、順序の証拠にはならない）。gosec だけの設定でも、揺れていた k9s・loki・minio が 10 回とも同じ。上限を外した集合は 12 repo で main と同じ。`unused` だけの既定の設定を 16 repo で 2.16.0 と比べると、gitea（50 件）の食い違いが 62 行から 0 行になり、ほかは前から一致。
 
-テスト: golden `varnamelen-order`・`tagliatelle-order`・`unused-order`（どれも `uniq-by-line` は既定のまま）・`unused-order-limits`（`max-same-issues: 3`）。2.16.0 は 6〜10 回とも同じ結果。上流も揺れる check は golden にできないので、単体テスト `findings_come_in_source_order` ほか 5 本が順序を見る。`src` だけ main に戻すと、見ている check は全部落ちる。
+`unused` の順は、65 の形と乱数の package でも `field-writes-are-uses`・`post-statements-are-reads` の 4 通りで 2.16.0 と比べた。1 行に指摘が 2 件以上あって集合が一致する行のうち、残る指摘が違ったのは 0 行（乱数 500 package。最初の版では、そのうち 250 package で 102 行）。乱数では、順ではなく集合の差が 3 つ見つかり、まだ直していない（どれも guff の誤報で、前からある）: `T{deep: 1}`（Go 1.27 の昇格フィールドのキー）で途中の埋め込みフィールドを使用に数えない（その型ごと未使用と誤ると、上流が出すフィールドの指摘のほうは消える）。`unsafe.Pointer` との変換で、入れ子の構造体のフィールドまで使用に数えない（上流は `useAllFieldsRecursively`）。`[]*T{{f: 1}}` の内側は上流では構造体のリテラルとして扱われず、キーは読みになる（`field-writes-are-uses: false` で差が出る）。
+
+テスト: golden `varnamelen-order`・`tagliatelle-order`・`unused-order`（どれも `uniq-by-line` は既定のまま）・`unused-order-limits`（`max-same-issues: 3`）・`unused-order-field-writes`（`field-writes-are-uses: false`）。2.16.0 は 6〜10 回とも同じ結果。上流も揺れる check は golden にできないので、単体テスト `findings_come_in_source_order` ほか 5 本が順序を見る。`src` だけ main に戻すと、見ている check は全部落ちる。
 
 **新しい check を書くとき**: ハッシュの map や set を走査しながら `report` しない。上流が map を走査していても、並べ替えてから報告する。

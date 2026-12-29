@@ -1,1 +1,3 @@
 order.go  compat/golden/cases/unused-order/order.go
+met.go  compat/golden/cases/unused-order/met.go
+sink_test.go  compat/golden/cases/unused-order/sink_test.go
