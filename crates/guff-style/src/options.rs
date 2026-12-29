@@ -1513,8 +1513,7 @@ pub struct BidichkOptions {
 
 /// Empty `forbid` → upstream default `^(fmt\.Print(|f|ln)|print|println)$`.
 /// `exclude_godoc_examples` defaults to true (golangci-lint).
-/// `analyze_types` is accepted but DEFERRED (literal source matching only).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForbidigoOptions {
     pub forbid: Vec<ForbidigoPattern>,
     pub exclude_godoc_examples: bool,

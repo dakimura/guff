@@ -8,7 +8,9 @@
 //! resolves the text a pattern is matched against (`expandMatchText`) as well
 //! as the package the `pkg` filter sees.
 
-use std::sync::OnceLock;
+use std::cell::OnceCell;
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use guff::ast::{
     Decl, Expr, Field, FieldList, File, FuncDecl, FuncType, GenDecl, Spec, Stmt, TypeSpec,
@@ -18,8 +20,8 @@ use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::alias::unalias_readonly;
 use guff_types::arena::{ObjectData, TypeData};
-use guff_types::TypeId;
-use regex::Regex;
+use guff_types::{PackageId, TypeId};
+use regex::{Regex, RegexSet, RegexSetBuilder};
 
 use crate::options::{ForbidigoOptions, ForbidigoPattern};
 
@@ -65,17 +67,110 @@ impl CompiledPattern {
             msg,
         })
     }
+}
 
-    fn matches(&self, texts: &[&str]) -> bool {
-        texts.iter().any(|t| self.re.is_match(t))
+/// Settings and what [`compile_patterns`] makes of them.
+struct Configured {
+    opts: ForbidigoOptions,
+    patterns: Vec<CompiledPattern>,
+    /// Every pattern at once, to turn a text away with one search. `None` when
+    /// there is only one pattern, or when the set does not build; each pattern
+    /// is then asked on its own.
+    any: Option<RegexSet>,
+}
+
+impl Configured {
+    fn new(opts: &ForbidigoOptions) -> Self {
+        let patterns = compile_patterns(opts);
+        let any = (patterns.len() > 1)
+            .then(|| {
+                RegexSetBuilder::new(patterns.iter().map(|p| p.re.as_str()))
+                    // The default limit is per program, and the set is one
+                    // program made of patterns that each passed it.
+                    .size_limit(patterns.len().saturating_mul(10 << 20))
+                    .build()
+                    .ok()
+            })
+            .flatten();
+        Self {
+            opts: opts.clone(),
+            patterns,
+            any,
+        }
+    }
+}
+
+/// The entry for `opts`, compiled once per process as golangci does (`New`
+/// builds the linter once, before any package runs).
+///
+/// Looked up by value, so callers with different settings in one process never
+/// see each other's patterns. A run has one configuration.
+fn configured(opts: &ForbidigoOptions) -> Arc<Configured> {
+    static CONFIGURED: Mutex<Vec<Arc<Configured>>> = Mutex::new(Vec::new());
+    let mut all = CONFIGURED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(c) = all.iter().find(|c| c.opts == *opts) {
+        return Arc::clone(c);
+    }
+    let c = Arc::new(Configured::new(opts));
+    all.push(Arc::clone(&c));
+    c
+}
+
+/// One package's view of the patterns.
+///
+/// The regexes are asked about every identifier, so each package searches with
+/// clones of its own: a clone shares the program but not the scratch space,
+/// which packages analysed in parallel would otherwise contend on. The
+/// patterns behind the set are cloned only once a text gets past it.
+struct Matcher<'a> {
+    configured: &'a Configured,
+    any: Option<RegexSet>,
+    each: OnceCell<Vec<Regex>>,
+}
+
+impl<'a> Matcher<'a> {
+    fn new(configured: &'a Configured) -> Self {
+        Self {
+            configured,
+            any: configured.any.clone(),
+            each: OnceCell::new(),
+        }
+    }
+
+    /// Whether some pattern may match one of `texts`. `false` is definite.
+    fn may_match(&self, texts: &[&str]) -> bool {
+        match &self.any {
+            Some(any) => texts.iter().any(|t| any.is_match(t)),
+            None => true,
+        }
+    }
+
+    /// The patterns that match one of `texts`, in configuration order.
+    fn matching<'t>(
+        &'t self,
+        texts: &'t [&'t str],
+    ) -> impl Iterator<Item = &'a CompiledPattern> + 't {
+        let patterns = &self.configured.patterns;
+        let each = self
+            .each
+            .get_or_init(|| patterns.iter().map(|p| p.re.clone()).collect());
+        patterns
+            .iter()
+            .zip(each)
+            .filter(|(_, re)| texts.iter().any(|t| re.is_match(t)))
+            .map(|(p, _)| p)
     }
 }
 
 struct ForbidState<'a> {
     pass: &'a Pass<'a>,
-    patterns: &'a [CompiledPattern],
+    matcher: &'a Matcher<'a>,
     analyze_types: bool,
     pending: &'a mut Vec<(u32, String)>,
+    /// Buffers for the source text and the resolved text, reused for every
+    /// identifier.
+    src: String,
+    resolved: String,
 }
 
 fn compile_patterns(opts: &ForbidigoOptions) -> Vec<CompiledPattern> {
@@ -94,45 +189,69 @@ fn compile_patterns(opts: &ForbidigoOptions) -> Vec<CompiledPattern> {
         .collect()
 }
 
-fn expr_text(expr: &Expr) -> String {
+/// Appends the source text of `expr` to `out`.
+fn write_expr_text(expr: &Expr, out: &mut String) {
     match expr {
-        Expr::Ident(id) => id.name.clone(),
-        Expr::SelectorExpr(sel) => format!("{}.{}", expr_text(&sel.x), sel.sel.name),
-        Expr::ParenExpr(p) => expr_text(&p.x),
-        Expr::StarExpr(s) => format!("*{}", expr_text(&s.x)),
+        Expr::Ident(id) => out.push_str(&id.name),
+        Expr::SelectorExpr(sel) => {
+            write_expr_text(&sel.x, out);
+            out.push('.');
+            out.push_str(&sel.sel.name);
+        }
+        Expr::ParenExpr(p) => write_expr_text(&p.x, out),
+        Expr::StarExpr(s) => {
+            out.push('*');
+            write_expr_text(&s.x, out);
+        }
         Expr::CallExpr(c) => {
-            let mut s = expr_text(&c.fun);
-            s.push('(');
+            write_expr_text(&c.fun, out);
+            out.push('(');
             for (i, a) in c.args.iter().enumerate() {
                 if i > 0 {
-                    s.push_str(", ");
+                    out.push_str(", ");
                 }
-                s.push_str(&expr_text(a));
+                write_expr_text(a, out);
             }
             if c.ellipsis.is_valid() {
                 if !c.args.is_empty() {
-                    s.push_str(", ");
+                    out.push_str(", ");
                 }
-                s.push_str("...");
+                out.push_str("...");
             }
-            s.push(')');
-            s
+            out.push(')');
         }
-        Expr::IndexExpr(i) => format!("{}[{}]", expr_text(&i.x), expr_text(&i.index)),
-        Expr::UnaryExpr(u) => format!("{}{}", u.op, expr_text(&u.x)),
-        Expr::BinaryExpr(b) => format!("{} {} {}", expr_text(&b.x), b.op, expr_text(&b.y)),
-        Expr::BasicLit(lit) => lit.value.clone(),
-        _ => String::new(),
+        Expr::IndexExpr(i) => {
+            write_expr_text(&i.x, out);
+            out.push('[');
+            write_expr_text(&i.index, out);
+            out.push(']');
+        }
+        Expr::UnaryExpr(u) => {
+            let _ = write!(out, "{}", u.op);
+            write_expr_text(&u.x, out);
+        }
+        Expr::BinaryExpr(b) => {
+            write_expr_text(&b.x, out);
+            let _ = write!(out, " {} ", b.op);
+            write_expr_text(&b.y, out);
+        }
+        Expr::BasicLit(lit) => out.push_str(&lit.value),
+        _ => {}
     }
 }
 
-/// `typeNameWithPackage`: `pkg.Name() + "." + TypeName`, and the package path.
+/// `typeNameWithPackage`: writes `pkg.Name() + "." + TypeName` to `out` and
+/// returns the package.
 ///
 /// A pointer is dereferenced first, an alias is followed to its right-hand
 /// side, and a named type outside any package (the universe) keeps its bare
-/// name with an empty path. Anything else — an anonymous struct, a slice — has
+/// name and has no package. Anything else — an anonymous struct, a slice — has
 /// no name, and upstream then matches *nothing* rather than the source text.
-fn type_name_with_package(pass: &Pass<'_>, typ: TypeId) -> Option<(String, String)> {
+fn type_name_with_package(
+    pass: &Pass<'_>,
+    typ: TypeId,
+    out: &mut String,
+) -> Option<Option<PackageId>> {
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
     let types = &artifacts.types;
     let mut t = unalias_readonly(types, typ);
@@ -143,14 +262,27 @@ fn type_name_with_package(pass: &Pass<'_>, typ: TypeId) -> Option<(String, Strin
         return None;
     };
     let obj = guff_types::named::named_obj(types, t);
-    let name = obj.name(&artifacts.objects).to_string();
-    match obj.pkg(&artifacts.objects) {
-        None => Some((name, String::new())),
-        Some(pid) => {
-            let pkg = artifacts.packages.get(pid);
-            Some((format!("{}.{}", pkg.name(), name), pkg.path().to_string()))
-        }
+    let pkg = obj.pkg(&artifacts.objects);
+    out.clear();
+    if let Some(pid) = pkg {
+        out.push_str(artifacts.packages.get(pid).name());
+        out.push('.');
     }
+    out.push_str(obj.name(&artifacts.objects));
+    Some(pkg)
+}
+
+/// Which texts a pattern is matched against; see [`expand_match_text`].
+#[derive(Clone, Copy)]
+enum MatchText {
+    /// "Match nothing" (upstream's anonymous-type arm).
+    Nothing,
+    /// The source text.
+    Source,
+    /// The text written to the caller's buffer.
+    Resolved,
+    /// Either of the two.
+    ResolvedOrSource,
 }
 
 /// `expandMatchText`: with `analyze-types`, the text a pattern is matched
@@ -162,25 +294,27 @@ fn type_name_with_package(pass: &Pass<'_>, typ: TypeId) -> Option<(String, Strin
 /// under `pkg: ^os/user$`, and guff matched the source text, so a file that
 /// imports the package under any alias went silent.
 ///
-/// Returns the texts to match and the package path the `pkg` filter sees. An
-/// empty text list means "match nothing" (upstream's anonymous-type arm).
-fn expand_match_text(pass: &Pass<'_>, expr: &Expr, src: &str) -> (Vec<String>, Option<String>) {
+/// Returns which texts to match and the package whose path the `pkg` filter
+/// sees. A resolved text is written to `resolved`.
+fn expand_match_text(
+    pass: &Pass<'_>,
+    expr: &Expr,
+    resolved: &mut String,
+) -> (MatchText, Option<PackageId>) {
     let Some(info) = pass.types_info() else {
-        return (vec![src.to_string()], None);
+        return (MatchText::Source, None);
     };
     let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return (vec![src.to_string()], None);
+        return (MatchText::Source, None);
     };
     match expr {
         Expr::Ident(id) => {
             let Some(obj) = info.uses.get(&id.id).copied() else {
-                return (vec![src.to_string()], None);
+                return (MatchText::Source, None);
             };
             let Some(pid) = obj.pkg(&artifacts.objects) else {
-                return (vec![src.to_string()], None);
+                return (MatchText::Source, None);
             };
-            let pkg = artifacts.packages.get(pid);
-            let path = pkg.path().to_string();
             // A method keeps the bare source text: its receiver, not its
             // package, is what the name is qualified by.
             let is_method = obj
@@ -190,57 +324,67 @@ fn expand_match_text(pass: &Pass<'_>, expr: &Expr, src: &str) -> (Vec<String>, O
                     matches!(artifacts.types.get(u), TypeData::Signature(sig) if sig.recv().is_some())
                 });
             if is_method {
-                (vec![src.to_string()], Some(path))
+                (MatchText::Source, Some(pid))
             } else {
-                (
-                    vec![format!("{}.{}", pkg.name(), src), src.to_string()],
-                    Some(path),
-                )
+                resolved.clear();
+                resolved.push_str(artifacts.packages.get(pid).name());
+                resolved.push('.');
+                resolved.push_str(&id.name);
+                (MatchText::ResolvedOrSource, Some(pid))
             }
         }
         Expr::SelectorExpr(sel) => {
-            let field = sel.sel.name.clone();
-            let mut texts = vec![src.to_string()];
-            let mut pkg_path = None;
-            // "If we are lucky, the entire selector expression has a known
-            // type" — the type of `X`, not of the selector.
-            if let Some(tv) = info.types.get(&sel.x.id()) {
-                match type_name_with_package(pass, tv.typ) {
-                    Some((type_name, path)) => {
-                        texts = vec![format!("{type_name}.{field}")];
-                        pkg_path = Some(path);
-                    }
-                    None => texts = Vec::new(),
-                }
-            }
-            // Then the special cases, which override what the type said.
+            // The special cases override what the type of `X` says, so they
+            // are asked first.
             if let Expr::Ident(x) = sel.x.as_ref() {
                 if let Some(obj) = info.uses.get(&x.id).copied() {
                     match artifacts.objects.get(obj) {
                         ObjectData::PkgName(pn) => {
-                            let imported = artifacts.packages.get(pn.imported());
-                            texts = vec![format!("{}.{}", imported.name(), field)];
-                            pkg_path = Some(imported.path().to_string());
+                            let imported = pn.imported();
+                            resolved.clear();
+                            resolved.push_str(artifacts.packages.get(imported).name());
+                            resolved.push('.');
+                            resolved.push_str(&sel.sel.name);
+                            return (MatchText::Resolved, Some(imported));
                         }
                         ObjectData::Var(_) => {
-                            match obj
-                                .typ(&artifacts.objects)
-                                .and_then(|t| type_name_with_package(pass, t))
-                            {
-                                Some((type_name, path)) => {
-                                    texts = vec![format!("{type_name}.{field}")];
-                                    pkg_path = Some(path);
-                                }
-                                None => texts = Vec::new(),
-                            }
+                            return selector_on_type(
+                                pass,
+                                obj.typ(&artifacts.objects),
+                                &sel.sel.name,
+                                resolved,
+                            );
                         }
                         _ => {}
                     }
                 }
             }
-            (texts, pkg_path)
+            // "If we are lucky, the entire selector expression has a known
+            // type" — the type of `X`, not of the selector.
+            match info.types.get(&sel.x.id()) {
+                Some(tv) => selector_on_type(pass, Some(tv.typ), &sel.sel.name, resolved),
+                None => (MatchText::Source, None),
+            }
         }
-        _ => (vec![src.to_string()], None),
+        _ => (MatchText::Source, None),
+    }
+}
+
+/// `field` selected from a value of type `typ`: `pkg.Type.field`, or nothing
+/// when the type has no name.
+fn selector_on_type(
+    pass: &Pass<'_>,
+    typ: Option<TypeId>,
+    field: &str,
+    resolved: &mut String,
+) -> (MatchText, Option<PackageId>) {
+    match typ.and_then(|t| type_name_with_package(pass, t, resolved)) {
+        Some(pkg) => {
+            resolved.push('.');
+            resolved.push_str(field);
+            (MatchText::Resolved, pkg)
+        }
+        None => (MatchText::Nothing, None),
     }
 }
 
@@ -264,23 +408,45 @@ fn expr_pkg_path(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
 
 fn check_ident_or_selector(st: &mut ForbidState<'_>, expr: &Expr) {
     match expr {
-        Expr::Ident(_) | Expr::SelectorExpr(_) => {}
+        Expr::Ident(id) if !id.name.is_empty() => {}
+        Expr::SelectorExpr(_) => {}
         _ => return,
     }
-    let src = expr_text(expr);
-    if src.is_empty() {
+    let (text, pkg) = if st.analyze_types {
+        expand_match_text(st.pass, expr, &mut st.resolved)
+    } else {
+        (MatchText::Source, None)
+    };
+    // An identifier is its own source text; a selector's is only put together
+    // when something reads it.
+    let write_src = |src: &mut String| {
+        src.clear();
+        write_expr_text(expr, src);
+    };
+    let src: &str = match expr {
+        Expr::Ident(id) => &id.name,
+        _ => {
+            if matches!(text, MatchText::Source) {
+                write_src(&mut st.src);
+            }
+            &st.src
+        }
+    };
+    let both = [st.resolved.as_str(), src];
+    let texts = match text {
+        MatchText::Nothing => return,
+        MatchText::Source => &both[1..],
+        MatchText::Resolved => &both[..1],
+        MatchText::ResolvedOrSource => &both[..],
+    };
+    if !st.matcher.may_match(texts) {
         return;
     }
-    let (owned_texts, pkg_path) = if st.analyze_types {
-        expand_match_text(st.pass, expr, &src)
-    } else {
-        (vec![src.clone()], None)
-    };
-    let texts: Vec<&str> = owned_texts.iter().map(String::as_str).collect();
-    for p in st.patterns {
-        if !p.matches(&texts) {
-            continue;
-        }
+    let mut pkg_path = "";
+    if let (Some(pkg), Some(artifacts)) = (pkg, st.pass.pkg().type_artifacts.as_ref()) {
+        pkg_path = artifacts.packages.get(pkg).path();
+    }
+    for p in st.matcher.matching(texts) {
         // `p.Package == "" || p.pkgRe.MatchString(pkgText)`, with `pkgText`
         // empty whenever it was not resolved — always without
         // `analyze-types`, and with it for an object that has no package (a
@@ -288,7 +454,7 @@ fn check_ident_or_selector(st: &mut ForbidState<'_>, expr: &Expr) {
         // unless its regex matches "" (nerdctl's `pkg: …/nerdctl/v2/pkg`
         // rules are dormant upstream), and `pkg: ^$` does fire on `println`.
         if let Some(pkg_re) = &p.pkg_re {
-            if !pkg_re.is_match(pkg_path.as_deref().unwrap_or("")) {
+            if !pkg_re.is_match(pkg_path) {
                 continue;
             }
         }
@@ -304,6 +470,8 @@ fn check_ident_or_selector(st: &mut ForbidState<'_>, expr: &Expr) {
             // newline) and leaves printable non-ASCII alone, as `%q` does.
             format!(" because {:?}", p.msg)
         };
+        let mut src = String::new();
+        write_src(&mut src);
         st.pending.push((
             expr.pos().0 as u32,
             format!("use of `{src}` forbidden{explanation}"),
@@ -629,15 +797,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "forbidigo requires inspect analyzer".to_string())?;
 
-    let options = pass
-        .settings::<ForbidigoOptions>("forbidigo")
-        .cloned()
-        .unwrap_or_default();
-
-    let patterns = compile_patterns(&options);
-    if patterns.is_empty() {
+    let configured = match pass.settings::<ForbidigoOptions>("forbidigo") {
+        Some(opts) => configured(opts),
+        None => configured(&ForbidigoOptions::default()),
+    };
+    if configured.patterns.is_empty() {
         return Ok(None);
     }
+    let options = &configured.opts;
+    let matcher = Matcher::new(&configured);
 
     let mut pending = Vec::new();
     let pkg = pass.pkg();
@@ -652,9 +820,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             .unwrap_or(fallback.as_str());
         let mut st = ForbidState {
             pass,
-            patterns: &patterns,
+            matcher: &matcher,
             analyze_types: options.analyze_types,
             pending: &mut pending,
+            src: String::new(),
+            resolved: String::new(),
         };
         visit_file(file, filename, options.exclude_godoc_examples, &mut st);
     }
@@ -682,13 +852,84 @@ pub fn analyzer() -> &'static Analyzer {
 mod tests {
     use super::*;
 
+    fn matching(opts: &ForbidigoOptions, text: &str) -> Vec<String> {
+        let configured = configured(opts);
+        let matcher = Matcher::new(&configured);
+        let hits: Vec<String> = matcher
+            .matching(&[text])
+            .map(|p| p.pattern.clone())
+            .collect();
+        // The set may only turn away what no pattern matches.
+        if matcher.any.is_some() {
+            assert_eq!(matcher.may_match(&[text]), !hits.is_empty(), "{text}");
+        } else {
+            assert!(matcher.may_match(&[text]));
+        }
+        hits
+    }
+
+    fn forbid(patterns: &[&str]) -> ForbidigoOptions {
+        ForbidigoOptions {
+            forbid: patterns
+                .iter()
+                .map(|p| ForbidigoPattern {
+                    pattern: p.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn default_pattern_matches_fmt_println() {
         let opts = ForbidigoOptions::default();
-        let pats = compile_patterns(&opts);
-        assert!(pats[0].matches(&["fmt.Println"]));
-        assert!(pats[0].matches(&["print"]));
-        assert!(!pats[0].matches(&["fmt.Sprintf"]));
+        assert_eq!(matching(&opts, "fmt.Println"), [DEFAULT_PATTERN]);
+        assert_eq!(matching(&opts, "print"), [DEFAULT_PATTERN]);
+        assert!(matching(&opts, "fmt.Sprintf").is_empty());
+    }
+
+    #[test]
+    fn the_set_agrees_with_the_patterns() {
+        // Anchored, unanchored, a word boundary, case folding, a pattern that
+        // does not compile (dropped), and one that matches everything named é.
+        let opts = forbid(&[
+            r"^fmt\.Print.*$",
+            r"Print",
+            r"\bioutil\b",
+            r"(?i)^OS\.exit$",
+            r"(",
+            r"é",
+        ]);
+        assert_eq!(configured(&opts).patterns.len(), 5);
+        assert!(configured(&opts).any.is_some());
+        assert_eq!(
+            matching(&opts, "fmt.Println"),
+            [r"^fmt\.Print.*$", r"Print"]
+        );
+        assert_eq!(matching(&opts, "log.Printf"), ["Print"]);
+        assert_eq!(matching(&opts, "ioutil.ReadAll"), [r"\bioutil\b"]);
+        assert_eq!(matching(&opts, "os.Exit"), [r"(?i)^OS\.exit$"]);
+        assert_eq!(matching(&opts, "caf\u{e9}.ioutil"), [r"\bioutil\b", "é"]);
+        assert!(matching(&opts, "myioutil.X").is_empty());
+        assert!(matching(&opts, "").is_empty());
+    }
+
+    #[test]
+    fn configured_is_keyed_by_the_whole_settings() {
+        let base = forbid(&["^a$"]);
+        let first = configured(&base);
+        assert!(Arc::ptr_eq(&first, &configured(&base.clone())));
+        let mut others = vec![base.clone(), base.clone(), base.clone(), base.clone()];
+        others[0].analyze_types = true;
+        others[1].exclude_godoc_examples = false;
+        others[2].forbid[0].msg = "m".into();
+        others[3].forbid[0].pkg = "p".into();
+        for o in &others {
+            let c = configured(o);
+            assert!(!Arc::ptr_eq(&first, &c));
+            assert_eq!(c.opts, *o);
+        }
     }
 
     #[test]
