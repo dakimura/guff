@@ -14,3 +14,8 @@ hex.go  crates/guff-style/tests/testdata/perfsprint/hex.go
 # a package of their own.
 concat/bad.go  crates/guff-style/tests/testdata/perfsprint/concat_loop_bad.go
 concat/ok.go   crates/guff-style/tests/testdata/perfsprint/concat_loop_ok.go
+
+# Where a loop can stand: three deep, inner only, siblings, inside a function
+# literal (local and package-level), under a `switch` and a label. The two files
+# above nest once, so a walk that found one loop per outermost loop passed them.
+nested/nested.go  crates/guff-style/tests/testdata/perfsprint/concat_loop_nested.go
